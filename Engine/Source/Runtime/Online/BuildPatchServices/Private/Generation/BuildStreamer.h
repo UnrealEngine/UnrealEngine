@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "BuildPatchManifest.h"
-#include "Common/StatsCollector.h"
+#include "CoreMinimal.h"
+#include "Misc/SecureHash.h"
+#include "HAL/FileManager.h"
+
 #include "Core/BlockStructure.h"
 #include "Core/Factory.h"
 #include "Core/FileSpan.h"
-#include "CoreMinimal.h"
-#include "HAL/FileManager.h"
+#include "Common/StatsCollector.h"
 #include "Installer/ChunkReferenceTracker.h"
 #include "Installer/CloudChunkSource.h"
-#include "Misc/SecureHash.h"
+#include "BuildPatchManifest.h"
 
 namespace BuildPatchServices
 {
@@ -39,6 +40,27 @@ namespace BuildPatchServices
 		: public IBuildStreamer
 	{
 	public:
+		/**
+		 * Retrieves the file details for a specific start index.
+		 * @param   IN  StartingIdx     The data index into the build image.
+		 * @param   OUT FileSpan        Receives a copy of the file span data.
+		 * @return true if the data byte at StartingIdx is the start of a file, false indicates that FileSpan was not set.
+		 */
+		virtual bool GetFileSpan(uint64 StartingIdx, FFileSpan& FileSpan) const = 0;
+
+		/**
+		 * Gets a list of empty files that the build contains.
+		 * @return array of empty files in the build.
+		 */
+		virtual TArray<FString> GetEmptyFiles() const = 0;
+
+		/**
+		 * Gets a list of all filenames that the build contains.
+		 * Will block until the list of files is enumerated and ignored files have been stripped out.
+		 * @return array of filenames in the build.
+		 */
+		virtual TArray<FString> GetAllFilenames() const = 0;
+
 		/**
 		 * Get the total build size that was streamed.
 		 * MUST be called only after IsEndOfData returns true.
@@ -81,11 +103,8 @@ namespace BuildPatchServices
 	{
 	public:
 		const FString BuildRoot;
-		const TArray<FString> BuildFiles;
-		const bool bFollowSymlinks = false;
-		const bool bDetectMimeType = true;
-		const bool bCalculateMD5 = true;
-		const bool bCalculateSHA256 = true;
+		const FString InputListFile;
+		const FString IgnoreListFile;
 	};
 
 	// Holds all dependencies for constructing a directory build streamer.
@@ -100,7 +119,7 @@ namespace BuildPatchServices
 	struct FManifestBuildStreamerConfig
 	{
 	public:
-		TArray<FString> CloudDirectories;
+		FString CloudDirectory;
 		FBlockStructure DesiredBytes;
 	};
 

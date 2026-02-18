@@ -20,12 +20,6 @@ namespace BuildPatchServices
 		bool bIsRepair;
 	};
 
-	struct FUninstallActionInfo
-	{
-		FString Path;
-		FString Args;
-	};
-
 	/**
 	 * FBuildPatchInstallerAction
 	 * This class decorates an FInstallerAction instance with downcasted functions for internal manifest implementation.
@@ -58,13 +52,11 @@ namespace BuildPatchServices
 		bool IsInstall() const { return InstallerAction.IsInstall(); }
 		bool IsUpdate() const { return InstallerAction.IsUpdate(); }
 		bool IsRepair() const { return InstallerAction.IsRepair(); }
-		bool IsVerifyOnly() const { return InstallerAction.IsVerifyOnly(); }
 		bool IsUninstall() const { return InstallerAction.IsUninstall(); }
 		const TSet<FString>& GetInstallTags() const { return InstallTags; }
 		const TSet<FString>& GetTaggedFiles() const { return TaggedFiles; }
 		const FString& GetInstallSubdirectory() const { return InstallerAction.GetInstallSubdirectory(); }
 		const FString& GetCloudSubdirectory() const { return InstallerAction.GetCloudSubdirectory(); }
-		FString GetUniqueBuildId() const { return InstallManifest.IsValid() ? InstallManifest->GetUniqueBuildId() : FString(); }
 		const FBuildPatchAppManifest& GetCurrentManifest() const { return *CurrentManifest; }
 		const FBuildPatchAppManifest& GetInstallManifest() const { return *InstallManifest; }
 		const FBuildPatchAppManifest* TryGetCurrentManifest() const { return CurrentManifest.Get(); }
@@ -100,24 +92,16 @@ namespace BuildPatchServices
 
 		// Data enumeration
 		virtual void GetReferencedChunks(TSet<FGuid>& DataGuids) const = 0;
-		virtual void GetReferencedChunks(TArray<FGuid>& DataGuids) const = 0;
 		virtual uint64 GetDownloadSize(const FGuid& DataGuid) const = 0;
 		virtual uint64 GetDownloadSize(const TSet<FGuid>& DataGuids) const = 0;
 		virtual FChunkInfo const* GetChunkInfo(const FGuid& DataGuid) const = 0;
 		virtual bool GetChunkShaHash(const FGuid& ChunkGuid, FSHAHash& OutHash) const = 0;
 		virtual FString GetDataFilename(const FGuid& DataGuid) const = 0;
-		virtual FGuid GetDataSecretId(const FGuid& DataGuid) const = 0;
-		virtual FString GetChunkCloudSubdirectory(const FGuid& DataGuid) const = 0;
-		virtual FString GetChunkFilename(const FGuid& DataGuid) const = 0;
-		virtual FString GetChunkUniqueBuildId(const FGuid& DataGuid) const = 0;
-		virtual bool GetChunkFromDeltaStatus(const FGuid& DataGuid) const = 0;
 
 		// File enumeration
 		virtual int32 GetNumExpectedFiles() const = 0;
 		virtual void GetExpectedFiles(TSet<FString>& Filenames) const = 0;
 		virtual void GetOutdatedFiles(const FString& InstallDirectory, TSet<FString>& OutdatedFiles) const = 0;
-		// Gets files from the current manifest that are missing from disk.
-		virtual void GetMissedFiles(const FString& InstallDirectory, TSet<FString>& OutMissedFiles) const = 0;
 		virtual void GetRemovableFiles(TSet<FString>& FilesToRemove) const = 0;
 		virtual const FFileManifest* GetCurrentFileManifest(const FString& BuildFile) const = 0;
 		virtual const FFileManifest* GetNewFileManifest(const FString& BuildFile) const = 0;
@@ -129,12 +113,8 @@ namespace BuildPatchServices
 
 		// Misc actions
 		virtual bool ContainsUpdate() const = 0;
-		virtual bool IsExclusivelyRepairing() const = 0;
+		virtual bool IsRepairOnly() const = 0;
 		virtual bool HasFileAttributes() const = 0;
-		virtual bool IsExclusivelyVerifying() const = 0;
-
-		// Custom Uninstall Action support
-		virtual void GetUninstallActionInfo(TArray<FUninstallActionInfo>& UninstallActionsInfo) const = 0;
 	};
 
 	class FBuildManifestSetFactory

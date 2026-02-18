@@ -69,8 +69,6 @@ namespace BuildPatchServices
 		void ProcessMessage(FDataState& Message);
 		void ProcessMessage(FFileState& Message);
 		void ProcessMessage(FFileByteRangeState& Message);
-		static void LogOperationState(const FFileOperation* FileOperation);
-		static void LogOperationState(const FFileOperation* FileOperation, const FByteRange& ByteRange);
 
 	private:
 		static FOperationInitialiser BuildOperationInitialiser(IBuildManifestSet* ManifestSet);
@@ -195,16 +193,6 @@ namespace BuildPatchServices
 		return true;
 	}
 
-	void FFileOperationTracker::LogOperationState(const FFileOperation* FileOperation)
-	{
-		UE_LOG(LogFileOperationTracker, Log, TEXT("LogFileOperationTracker: file %s state %s."), *FileOperation->Filename, LexToString(FileOperation->CurrentState));
-	}
-
-	void FFileOperationTracker::LogOperationState(const FFileOperation* FileOperation, const FByteRange& ByteRange)
-	{
-		UE_LOG(LogFileOperationTracker, Log, TEXT("LogFileOperationTracker: file %s state %s start %llu end %llu offset + size %llu."), *FileOperation->Filename, LexToString(FileOperation->CurrentState), ByteRange.Key, ByteRange.Value, FileOperation->Offest + FileOperation->Size);
-	}
-
 	void FFileOperationTracker::ProcessMessage(FOperationInitialiser& Message)
 	{
 		FileOperationStates = MoveTemp(Message.Get<0>());
@@ -231,7 +219,6 @@ namespace BuildPatchServices
 				if (FileOp->CurrentState <= EFileOperationState::DataInMemoryStore)
 				{
 					FileOp->CurrentState = Message.Get<1>();
-					LogOperationState(FileOp);
 				}
 			}
 		}
@@ -244,7 +231,6 @@ namespace BuildPatchServices
 			for (FFileOperation* FileOp : FileOperationStatesFilenameLookup[Message.Get<0>()])
 			{
 				FileOp->CurrentState = Message.Get<1>();
-				LogOperationState(FileOp);
 			}
 		}
 	}
@@ -262,7 +248,6 @@ namespace BuildPatchServices
 				if (FileByteFirst < FileByteEnd && FileByteLast > FileByteStart)
 				{
 					FileOp->CurrentState = Message.Get<2>();
-					LogOperationState(FileOp, Message.Get<1>());
 				}
 				if (FileByteFirst >= FileByteEnd)
 				{
@@ -280,26 +265,20 @@ namespace BuildPatchServices
 		// Get the list of files in the build.
 		TSet<FString> Filenames;
 		ManifestSet->GetExpectedFiles(Filenames);
+		Filenames.Sort(TLess<FString>());
 
 		// Initialise all file operations to Unknown, use dummy operations for empty files.
 		for (const FString& Filename : Filenames)
 		{
-			if (const FFileManifest* FileManifest = ManifestSet->GetNewFileManifest(Filename))
+			const FFileManifest* FileManifest = ManifestSet->GetNewFileManifest(Filename);
+			uint64 FileOffset = 0;
+			for (const FChunkPart& FileChunkPart : FileManifest->ChunkParts)
 			{
-				uint64 FileOffset = 0;
-				for (const FChunkPart& FileChunkPart : FileManifest->ChunkParts)
-				{
-					FileOperationStates.Emplace(Filename, FileChunkPart.Guid, FileOffset, FileChunkPart.Size, EFileOperationState::Unknown);
-					FileOffset += FileChunkPart.Size;
-				}
-				if (FileManifest->ChunkParts.Num() == 0)
-				{
-					DummyOperationStates.Emplace(Filename, FGuid(), 0, 0, EFileOperationState::Unknown);
-				}
+				FileOperationStates.Emplace(Filename, FileChunkPart.Guid, FileOffset, FileChunkPart.Size, EFileOperationState::Unknown);
+				FileOffset += FileChunkPart.Size;
 			}
-			else
+			if (FileManifest->ChunkParts.Num() == 0)
 			{
-				UE_LOG(LogFileOperationTracker, Error, TEXT("LogFileOperationTracker: Failed to get manifest for file %s"), *Filename);
 				DummyOperationStates.Emplace(Filename, FGuid(), 0, 0, EFileOperationState::Unknown);
 			}
 		}

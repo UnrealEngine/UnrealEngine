@@ -9,8 +9,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "BuildPatchFeatureLevel.h"
-#include "Misc/SecureHash.h"
 
 class IBuildManifest;
 class IManifestField;
@@ -19,21 +17,6 @@ typedef TSharedPtr< class IManifestField, ESPMode::ThreadSafe > IManifestFieldPt
 typedef TSharedRef< class IManifestField, ESPMode::ThreadSafe > IManifestFieldRef;
 typedef TSharedPtr< class IBuildManifest, ESPMode::ThreadSafe > IBuildManifestPtr;
 typedef TSharedRef< class IBuildManifest, ESPMode::ThreadSafe > IBuildManifestRef;
-
-/**
- * Declares flags for meta or attributes associated with a file.
- */
-enum class EFileMetaFlags : uint8
-{
-	None = 0,
-	// Flag for readonly file.
-	ReadOnly = 1,
-	// Flag for natively compressed.
-	Compressed = 1 << 1,
-	// Flag for unix executable.
-	UnixExecutable = 1 << 2
-};
-ENUM_CLASS_FLAGS(EFileMetaFlags);
 
 /**
  * Interface to a manifest field, which is used for accessing custom fields in the manifest
@@ -75,13 +58,7 @@ public:
 	 * Virtual destructor.
 	 */
 	virtual ~IBuildManifest() = default;
-
-	/**
-	 * Gets the manifest feature level
-	 * @return		the feature level this manifest was built with
-	 */
-	virtual BuildPatchServices::EFeatureLevel GetFeatureLevel() const = 0;
-
+	
 	/**
 	 * Get the App ID that this manifest belongs to
 	 * @return		the app ID
@@ -99,31 +76,6 @@ public:
 	 * @return		the version string
 	 */
 	virtual const FString& GetVersionString() const = 0;
-
-	/**
-	 * Get the unique string generated when producing the manifest
-	 * @return		the unique build id string
-	 */
-	virtual const FString& GetUniqueBuildId() const = 0;
-
-	/**
-	 * If this manifest is or was encrypted, returns the GUID that identifies the secret key required for decryption.
-	 * @param OUT	If the manifest in memory is currently encrypted.
-	 * @return		the secret id
-	 */
-	virtual const FGuid& GetEncryptionSecretId(bool* bOutIsManifestEncrypted = nullptr) const = 0;
-
-	/**
-	 * Regardless of whether the manifest was ever encrypted, returns whether the manifest is currently encrypted.
-	 * @return		If the manifest in memory is currently encrypted
-	 */
-	virtual bool IsManifestEncrypted() const = 0;
-
-	/**
-	 * Get all necessary secret key IDs.
-	 * @return		full set of necessary secret ids
-	 */
-	virtual TSet<FGuid> GetNecessaryEncryptionSecretIds() const = 0;
 	
 	/**
 	 * Get the local install path to the exe that launches the App
@@ -160,18 +112,6 @@ public:
 	 * @return		the prerequisites installer command line arguments
 	 */
 	virtual const FString& GetPrereqArgs() const = 0;
-
-	/**
-	 * Get the path to the custom uninstall action exe
-	 * @return		local path to the custom uninstall action exe
-	 */
-	virtual const FString& GetUninstallActionPath() const = 0;
-
-	/**
-	 * Get the command line arguments that should be passed to the custom uninstall action exe
-	 * @return		the custom uninstall action command line arguments
-	 */
-	virtual const FString& GetUninstallActionArgs() const = 0;
 
 	/**
 	 * Get the size of this download, assuming fresh install
@@ -265,40 +205,13 @@ public:
 	virtual int64 GetFileSize(const TSet<FString>& Filenames) const = 0;
 
 	/**
-	 * Get the file meta flags assigned to a particular file in the build.
-	 * @param Filename      The file.
-	 * @return		the file meta flags
+	 * Gets the file hash for a given file
+	 * @param Filename		IN		The filename in the build
+	 * @param OutHash		OUT		Receives the hash value if found
+	 * @return	true if we had the hash for this file
 	 */
-	virtual EFileMetaFlags GetFileMetaFlags(const FString& Filename) const = 0;
-
-	/**
-	 * Gets the MD5 hash for a given file
-	 * @param Filename      The file.
-	 * @return ptr to the MD5 for the given file. Nullptr if not found.
-	 */
-	virtual const FMD5Hash* GetFileMD5Hash(const FString& Filename) const = 0;
-
-	/**
-	 * Gets the SHA1 hash for a given file
-	 * @param Filename      The file.
-	 * @return ptr to the SHA1 for the given file. Nullptr if not found.
-	 */
-	virtual const FSHAHash* GetFileSHA1Hash(const FString& Filename) const = 0;
-
-	/**
-	 * Gets the SHA256 hash for a given file
-	 * @param Filename      The file.
-	 * @return ptr to the SHA256 for the given file. Nullptr if not found.
-	 */
-	virtual const FSHA256Signature* GetFileSHA256Hash(const FString& Filename) const = 0;
-
-	/**
-	 * Gets the MIME type calculated for a given file
-	 * @param Filename      The file.
-	 * @return ptr to the MIME type string for the given file. Nullptr if not found.
-	 */
-	virtual const FString* GetFileMIMEType(const FString& Filename) const = 0;
-
+	virtual bool GetFileHash(const FString& Filename, FSHAHash& OutHash) const = 0;
+	
 	/**
 	 * Get the list of install tags in this manifest
 	 * @return the tags referenced.
@@ -333,36 +246,6 @@ public:
 	virtual void GetRemovableFiles(const TCHAR* InstallPath, TArray<FString>& RemovableFiles) const = 0;
 
 	/**
-	 * Provides the set of chunks required to produce the given files.
-	 * @param Filenames         IN      The set of files.
-	 * @param RequiredChunks    OUT     The set of chunk GUIDs needed for those files.
-	 */
-	virtual void GetChunksRequiredForFiles(const TSet<FString>& Filenames, TSet<FGuid>& RequiredChunks) const = 0;
-
-	/**
-	 * Returns the size of a particular data file by it's GUID.
-	 * @param DataGuid		The GUID for the data
-	 * @return		File size, or 0 if this data is not in the manifest.
-	 */
-	virtual int64 GetDataSize(const FGuid& DataGuid) const = 0;
-
-	/**
-	 * Gets the SHA1 hash for a given chunk
-	 * @param ChunkGuid		IN		The guid of the chunk to get hash for
-	 * @param OutHash		OUT		Receives the hash value if found
-	 * @return	true if we had the hash for this chunk
-	 */
-	virtual bool GetChunkShaHash(const FGuid& ChunkGuid, FSHAHash& OutHash) const = 0;
-
-	/**
-	 * Gets the secret ID of the chunk
-	 * @param ChunkGuid					IN		The guid of the chunk to get secret ID for
-	 * @param OutEncryptionSecretId		OUT		The guid value of chunk's secret ID if found
-	 * @return true the chunk has encryption secret
-	 */
-	virtual bool GetChunkEncryptionSecretId(const FGuid& ChunkGuid, FGuid& OutEncryptionSecretId) const = 0;
-
-	/**
 	 * Checks the manifest format version to see if this manifest was loaded from latest data
 	 * @return True if the manifest was created from the latest format
 	 */
@@ -374,12 +257,6 @@ public:
 	 * @param bClobber	Whether to overwrite any already existing fields
 	 */
 	virtual void CopyCustomFields(const IBuildManifestRef& Other, bool bClobber) = 0;
-
-	/**
-	 * Get the list of custom field names in this manifest
-	 * @return an array containing custom field names
-	 */
-	virtual TArray<FString> GetCustomFieldNames() const = 0;
 
 	/**
 	 * Get a custom field from the manifest

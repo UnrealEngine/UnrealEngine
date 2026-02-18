@@ -13,7 +13,7 @@ namespace BuildPatchServices
 	{
 	public:
 		FMockDownloadConnectionCount(uint32 InCount)
-			: Count(InCount)
+			:Count(InCount)
 		{
 
 		}
@@ -23,7 +23,6 @@ namespace BuildPatchServices
 
 		}
 		uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth) { return Count; }
-		void SetConnectionScaling(bool bInEnableScaling) { }
 	private:
 		const uint32 Count;
 	};

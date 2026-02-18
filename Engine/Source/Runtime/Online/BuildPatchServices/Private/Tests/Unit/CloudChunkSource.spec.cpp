@@ -233,18 +233,13 @@ void FCloudChunkSourceSpec::Define()
 				CloudSourceConfig->PreFetchMaximum = InitialDownloadSet.Num() + 1;
 				CloudSourceConfig->bBeginDownloadsOnFirstGet = false;
 				ForceConnectionCount = 1;
-				FakeDownloadService->RequestFileFunc = [this](const FString&, const FDownloadCompleteDelegate&, const FDownloadProgressDelegate&, int32* OutRequestId) -> bool
+				FakeDownloadService->RequestFileFunc = [this](const FString&, const FDownloadCompleteDelegate&, const FDownloadProgressDelegate&)
 				{
 					if (++CallCount == 2)
 					{
 						PauseFor(PauseTime);
 					}
-					const int32 NewRequestId = ++FakeDownloadService->Count;
-					if (OutRequestId)
-					{
-						*OutRequestId = NewRequestId;
-					}
-					return true;
+					return ++FakeDownloadService->Count;
 				};
 				MakeUnit(InitialDownloadSet);
 				FakeDownloadService->StartService();

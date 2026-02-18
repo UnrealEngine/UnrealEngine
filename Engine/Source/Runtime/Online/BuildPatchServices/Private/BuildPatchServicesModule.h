@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
-#include "Misc/Optional.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
 #include "BuildPatchInstaller.h"
 #include "Containers/Ticker.h"
@@ -39,10 +38,7 @@ public:
 	virtual IBuildInstallerRef CreateBuildInstaller(BuildPatchServices::FBuildInstallerConfiguration Configuration, FBuildPatchInstallerDelegate OnComplete) const override;
 	virtual IBuildInstallerSharedContextRef CreateBuildInstallerSharedContext(const TCHAR* DebugName) const override;
 	virtual BuildPatchServices::IBuildStatisticsRef CreateBuildStatistics(const IBuildInstallerRef& Installer) const override;
-	virtual BuildPatchServices::IDirectoryChunkerRef CreateDirectoryChunker(BuildPatchServices::FDirectoryChunkerConfiguration Configuration) const override;
 	virtual BuildPatchServices::IPatchDataEnumerationRef CreatePatchDataEnumeration(BuildPatchServices::FPatchDataEnumerationConfiguration Configuration) const override;
-	virtual BuildPatchServices::IChunkDeltaOptimiserRef CreateChunkDeltaOptimiser(BuildPatchServices::FChunkDeltaOptimiserConfiguration Configuration) const override;
-	virtual BuildPatchServices::IChunkHarvesterRef CreateChunkHarvester(BuildPatchServices::FChunkHarvesterConfiguration Configuration) const override;
 	virtual IBuildManifestPtr LoadManifestFromFile(const FString& Filename) override;
 	virtual IBuildManifestPtr MakeManifestFromData(const TArray<uint8>& ManifestData) override;
 	virtual bool SaveManifestToFile(const FString& Filename, IBuildManifestRef Manifest) override;
@@ -55,15 +51,14 @@ public:
 	virtual void SetAnalyticsProvider(TSharedPtr< IAnalyticsProvider > AnalyticsProvider) override;
 	virtual void RegisterAppInstallation(IBuildManifestRef AppManifest, const FString AppInstallDirectory) override;
 	virtual bool UnregisterAppInstallation(const FString AppInstallDirectory) override;
-	virtual void RegisterEncryptionSecret(const FGuid& EncryptionSecretId, TArray<uint8> EncryptionSecretKey) override;
-	virtual bool UnregisterEncryptionSecret(const FGuid& EncryptionSecretId) override;
-	virtual bool CreateRandomBytes(const TArrayView<uint8> OutData) override;
 	virtual void CancelAllInstallers(bool WaitForThreads) override;
+	virtual bool ChunkBuildDirectory(const BuildPatchServices::FChunkBuildConfiguration& Configuration) override;
+	virtual bool OptimiseChunkDelta(const BuildPatchServices::FChunkDeltaOptimiserConfiguration& Configuration) override;
 	virtual bool CompactifyCloudDirectory(const BuildPatchServices::FCompactifyConfiguration& Configuration) override;
+	virtual bool EnumeratePatchData(const BuildPatchServices::FPatchDataEnumerationConfiguration& Configuration) override;
 	virtual bool VerifyChunkData(const FString& SearchPath, const FString& OutputFile) override;
 	virtual bool PackageChunkData(const BuildPatchServices::FPackageChunksConfiguration& Configuration) override;
 	virtual bool MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath) override;
-	virtual IBuildManifestPtr MergeManifests(const IBuildManifestRef& ManifestA, const IBuildManifestRef& ManifestB, const FString& NewVersionString, const TSet<FString>& FilesFromA, const TSet<FString>& FilesFromB) override;
 	virtual bool DiffManifests(const BuildPatchServices::FDiffManifestsConfiguration& Configuration) override;
 	virtual FSimpleEvent& OnStartBuildInstall() override;
 	virtual IBuildManifestPtr MakeManifestFromJSON(const FString& ManifestJSON) override;
@@ -117,15 +112,6 @@ private:
 	 */
 	void NormalizeCloudPaths(TArray<FString>& InOutCloudPaths);
 
-	// Get the encryption secret by the specified secret ID.
-	TOptional<TArray<uint8>> FindEncryptionSecret(const FGuid& EncryptionSecretId) const;
-
-	// Get all registered encryption secrets.
-	TMap<FGuid, TArray<uint8>> GetEncryptionSecrets() const;
-
-	// Decrypt manifest when the manifest's encryption secret is available
-	void DecryptManifestIfNecessary(FBuildPatchAppManifest& Manifest) const;
-
 private:
 	// The analytics provider interface
 	static TSharedPtr<IAnalyticsProvider> Analytics;
@@ -153,12 +139,6 @@ private:
 
 	// Holds available installations used for recycling install data
 	TMultiMap<FString, FBuildPatchAppManifestRef> AvailableInstallations;
-
-	// Critical section for multi-threaded access to AvailableEncryptionSecrets
-	mutable FCriticalSection AvailableEncryptionSecretsCS;
-
-	// Holds available encryption secrets used for decrypting installation data
-	TMap<FGuid, TArray<uint8>> AvailableEncryptionSecrets;
 
 	// Handle to the registered Tick delegate
 	FTSTicker::FDelegateHandle TickDelegateHandle;

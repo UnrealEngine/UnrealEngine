@@ -38,13 +38,12 @@ namespace BuildPatchServices
 		: public IDeltaChunkEnumeration
 	{
 	public:
-		FDeltaChunkEnumeration(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize, const TMap<FString, FString>& InAliasedTags);
+		FDeltaChunkEnumeration(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize);
 		~FDeltaChunkEnumeration();
 
 		// FDeltaChunkEnumeration interface begin.
 		virtual void Run() override;
 		virtual bool IsComplete() const override;
-		virtual bool IsSuccess() const override;
 		virtual const TMap<uint64, TSet<FDeltaChunkId>>& GetChunkInventory() const override;
 		virtual const TMap<FDeltaChunkId, FShaId>& GetChunkShaHashes() const override;
 		virtual const TMap<FDeltaChunkId, FChunkBuildReference>& GetChunkBuildReferences() const override;
@@ -73,16 +72,14 @@ namespace BuildPatchServices
 		TSet<FString> FilenameTable;
 		TSet<FSHAHash> ShaTable;
 		bool bHasRan;
-		bool bIsSuccess;
 		TMap<uint64, TSet<FDeltaChunkId>> ChunkInventory;
 		TMap<FDeltaChunkId, uint64> ChunkHashes;
 		TMap<FDeltaChunkId, FShaId> ChunkShaHashes;
 		TMap<FDeltaChunkId, FChunkBuildReference> ChunkBuildReferences;
 		TMap<FShaId, TSet<FDeltaChunkId>> IdenticalChunks;
-		TMap<FString, FString> AliasedTags;
 	};
 
-	FDeltaChunkEnumeration::FDeltaChunkEnumeration(IManifestBuildStreamer* InStreamer, FStatsCollector* InStatsCollector, const FBuildPatchAppManifest& InManifest, const uint32 InWindowSize, const TMap<FString, FString>& InAliasedTags)
+	FDeltaChunkEnumeration::FDeltaChunkEnumeration(IManifestBuildStreamer* InStreamer, FStatsCollector* InStatsCollector, const FBuildPatchAppManifest& InManifest, const uint32 InWindowSize)
 		: Streamer(InStreamer)
 		, StatsCollector(InStatsCollector)
 		, ChunkSearcher(InManifest)
@@ -90,21 +87,19 @@ namespace BuildPatchServices
 		, WindowSize(InWindowSize)
 		, UniqueWindowSizes({WindowSize})
 		, bHasRan(false)
-		, bIsSuccess(true)
-		, AliasedTags(InAliasedTags)
 	{
 		// Make sure we enumerate special chunk SHAs.
 		FDeltaChunkId PaddingChunkId = PaddingChunk::MakePaddingGuid(0);
 		FShaId PaddingShaId = MakeShaId(DeltaChunkEnumerationHelpers::GetPaddingChunkSha(0, WindowSize));
 		uint64 PaddingHash = DeltaChunkEnumerationHelpers::GetPaddingChunkHash(0, WindowSize);
 		FChunkBuildReference PaddingReference;
-		PaddingReference.ChunkParts.AddDefaulted_GetRef().Guid = PaddingChunkId;
-		PaddingReference.ChunkParts[0].Offset = 0;
-		PaddingReference.ChunkParts[0].Size = WindowSize;
-		PaddingReference.FileReferences.AddDefaulted_GetRef().Location = 0;
+		PaddingReference.Get<0>().AddDefaulted_GetRef().Guid = PaddingChunkId;
+		PaddingReference.Get<0>()[0].Offset = 0;
+		PaddingReference.Get<0>()[0].Size = WindowSize;
+		PaddingReference.Get<3>() = 0;
 
 		// Add already setup variables for byte 0.
-		ChunkInventory.Add(PaddingHash);
+		ChunkInventory.FindOrAdd(PaddingHash).Add(PaddingChunkId);
 		ChunkHashes.Add(PaddingChunkId, PaddingHash);
 		ChunkShaHashes.Add(PaddingChunkId, PaddingShaId);
 		ChunkBuildReferences.Add(PaddingChunkId, PaddingReference);
@@ -115,8 +110,8 @@ namespace BuildPatchServices
 			PaddingChunkId.D = Byte;
 			PaddingShaId = MakeShaId(DeltaChunkEnumerationHelpers::GetPaddingChunkSha(Byte, WindowSize));
 			PaddingHash = DeltaChunkEnumerationHelpers::GetPaddingChunkHash(Byte, WindowSize);
-			PaddingReference.ChunkParts[0].Guid = PaddingChunkId;
-			ChunkInventory.Add(PaddingHash);
+			PaddingReference.Get<0>()[0].Guid = PaddingChunkId;
+			ChunkInventory.FindOrAdd(PaddingHash).Add(PaddingChunkId);
 			ChunkHashes.Add(PaddingChunkId, PaddingHash);
 			ChunkShaHashes.Add(PaddingChunkId, PaddingShaId);
 			ChunkBuildReferences.Add(PaddingChunkId, PaddingReference);
@@ -130,11 +125,6 @@ namespace BuildPatchServices
 	bool FDeltaChunkEnumeration::IsComplete() const
 	{
 		return bHasRan;
-	}
-
-	bool FDeltaChunkEnumeration::IsSuccess() const
-	{
-		return bHasRan && bIsSuccess;
 	}
 
 	const TMap<uint64, TSet<FDeltaChunkId>>& FDeltaChunkEnumeration::GetChunkInventory() const
@@ -174,14 +164,7 @@ namespace BuildPatchServices
 			// Calculate the buffer's build structure.
 			FBlockStructure StreamBuildStructure;
 			const uint64 StreamStructureSize = StreamerBlocks.SelectSerialBytes(StreamStartPosition, StreamBuffer.Num(), StreamBuildStructure);
-
-			if (!(SizeRead == StreamBufferReadSize || Streamer->IsEndOfData()))
-			{
-				UE_LOG(LogDeltaEnumeration, Error, TEXT("Failed to read from chunk stream."));
-				bIsSuccess = false;
-				break;
-			}
-
+			check(SizeRead == StreamBufferReadSize || Streamer->IsEndOfData());
 			check(StreamStructureSize == StreamBuffer.Num());
 
 			// Chunk up data.
@@ -297,7 +280,7 @@ namespace BuildPatchServices
 		if (ChunkHash != 0)
 		{
 			FDeltaChunkId ChunkId = FGuid::NewGuid();
-			ChunkInventory.Add(ChunkHash);
+			ChunkInventory.FindOrAdd(ChunkHash).Add(ChunkId);
 			ChunkHashes.Add(ChunkId, ChunkHash);
 			ChunkShaHashes.Add(ChunkId, MakeShaId(GetShaForDataSet(&StreamBuffer[StreamBufferPosition], WindowSize)));
 			FBlockStructure ChunkBuildStructure;
@@ -307,24 +290,21 @@ namespace BuildPatchServices
 			{
 				const FChunkSearcher::FChunkNode& ChunkNode = Chunk->GetValue();
 				FChunkBuildReference& ChunkBuildReference = ChunkBuildReferences.FindOrAdd(ChunkId);
+				TArray<FChunkPart>& ChunkParts = ChunkBuildReference.Get<0>();
+				FFilenameId& FirstFile = ChunkBuildReference.Get<1>();
+				TSet<FString>& FirstFileTagset = ChunkBuildReference.Get<2>();
+				uint64& FirstFileLocation = ChunkBuildReference.Get<3>();
 				const int64 ChunkLeftChop = OverlapRange.GetFirst() - ChunkNode.BuildRange.GetFirst();
 				const int64 ChunkRightChop = ChunkNode.BuildRange.GetLast() - OverlapRange.GetLast();
 				const int64 SizeChop = ChunkLeftChop + ChunkRightChop;
-
-				// Track where we came from.
-				const FChunkSearcher::FFileNode& FileNode = File->GetValue();
-				FChunkBuildReferenceSourceFile& SourceFile = ChunkBuildReference.FileReferences.AddDefaulted_GetRef();
-				SourceFile.Filename = MakeFilenameId(FileNode.Manifest->Filename);
-				SourceFile.Location = (ChunkNode.BuildRange.GetFirst() - FileNode.BuildRange.GetFirst()) + ChunkLeftChop;
-				// If we have any tag aliases, swap out the tags so that they all match the same.
-				SourceFile.Tagset.Reserve(FileNode.Manifest->InstallTags.Num());
-				for (const FString& InstallTag : FileNode.Manifest->InstallTags)
+				if (ChunkParts.Num() == 0)
 				{
-					const FString* AliasedTag = AliasedTags.Find(InstallTag);
-					SourceFile.Tagset.Add(AliasedTag ? *AliasedTag : InstallTag);
+					const FChunkSearcher::FFileNode& FileNode = File->GetValue();
+					FirstFile = MakeFilenameId(FileNode.Manifest->Filename);
+					FirstFileTagset.Append(FileNode.Manifest->InstallTags);
+					FirstFileLocation = (ChunkNode.BuildRange.GetFirst() - FileNode.BuildRange.GetFirst()) + ChunkLeftChop;
 				}
-				
-				ChunkBuildReference.ChunkParts.Emplace(ChunkNode.ChunkPart.Guid, ChunkNode.ChunkPart.Offset + ChunkLeftChop, ChunkNode.ChunkPart.Size - SizeChop);
+				ChunkParts.Emplace(ChunkNode.ChunkPart.Guid, ChunkNode.ChunkPart.Offset + ChunkLeftChop, ChunkNode.ChunkPart.Size - SizeChop);
 			});
 		}
 	}
@@ -336,8 +316,8 @@ namespace BuildPatchServices
 		return SHAHash;
 	}
 
-	IDeltaChunkEnumeration* FDeltaChunkEnumerationFactory::Create(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize, const TMap<FString, FString>& AliasedTags)
+	IDeltaChunkEnumeration* FDeltaChunkEnumerationFactory::Create(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize)
 	{
-		return new FDeltaChunkEnumeration(Streamer, StatsCollector, Manifest, WindowSize, AliasedTags);
+		return new FDeltaChunkEnumeration(Streamer, StatsCollector, Manifest, WindowSize);
 	}
 }

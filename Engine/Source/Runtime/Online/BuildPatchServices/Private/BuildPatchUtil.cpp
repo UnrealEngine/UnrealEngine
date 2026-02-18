@@ -14,87 +14,54 @@
 
 using namespace BuildPatchServices;
 
-namespace BuildPatchUtils
-{
-	void B64UriSafe(FString& B64)
-	{
-		// Make URI safe.
-		B64.ReplaceInline(TEXT("+"), TEXT("-"), ESearchCase::CaseSensitive);
-		B64.ReplaceInline(TEXT("/"), TEXT("_"), ESearchCase::CaseSensitive);
-		// Trim = characters.
-		B64.ReplaceInline(TEXT("="), TEXT(""), ESearchCase::CaseSensitive);
-	}
-
-	FString ToMiniUriString(const FGuid& Val)
-	{
-		FString Mini = FBase64::Encode((uint8*)&Val, sizeof(Val));
-		B64UriSafe(Mini);
-		return Mini;
-	}
-
-	bool FromMiniUriString(const FString& String, FGuid& Val)
-	{
-		if (String.Len() == 22)
-		{
-			FString Mini = String.Replace(TEXT("-"), TEXT("+"), ESearchCase::CaseSensitive)
-			                     .Replace(TEXT("_"), TEXT("/"), ESearchCase::CaseSensitive);
-			return FBase64::Decode(Mini.GetCharArray().GetData(), 22, (uint8*)&Val);
-		}
-		return false;
-	}
-
-	FString ToMiniUriString(const uint64& Val)
-	{
-		FString Mini = FBase64::Encode((uint8*)&Val, sizeof(Val));
-		B64UriSafe(Mini);
-		return Mini;
-	}
-
-	int32 DataIdToGroupId(const FGuid& DataId)
-	{
-		return FCrc::MemCrc32(&DataId, sizeof(FGuid)) % 100;
-	}
-
-	FString GetChunkNewFilename(BuildPatchServices::EFeatureLevel FeatureLevel, const FGuid& ChunkId, const uint64& RollingHash, const FGuid& EncryptionSecretId)
-	{
-		if (FeatureLevel < EFeatureLevel::DataFileRenames)
-		{
-			return FBuildPatchUtils::GetChunkOldFilename(ChunkId);
-		}
-		else if (FeatureLevel < EFeatureLevel::ChunksStoredBySecret)
-		{
-			return FString::Printf(TEXT("%s/%02d/%016llX_%s.chunk"), ManifestVersionHelpers::GetChunkSubdir(FeatureLevel), DataIdToGroupId(ChunkId), RollingHash, *ChunkId.ToString());
-		}
-		else
-		{
-			const FString SecretPathComponent = EncryptionSecretId.IsValid() ? ToMiniUriString(EncryptionSecretId) : TEXT("plain");
-			return FString::Printf(TEXT("%s/%s/%02d/%s_%s.chunk"), ManifestVersionHelpers::GetChunkSubdir(FeatureLevel), *SecretPathComponent, DataIdToGroupId(ChunkId), *ToMiniUriString(RollingHash), *ToMiniUriString(ChunkId));
-		}
-	}
-}
-
 /* FBuildPatchUtils implementation
 *****************************************************************************/
-FString FBuildPatchUtils::GetChunkNewFilename(BuildPatchServices::EFeatureLevel FeatureLevel, const BuildPatchServices::FChunkInfo& Chunk)
+FString FBuildPatchUtils::GetChunkNewFilename(const EFeatureLevel FeatureLevel, const FGuid& ChunkGUID, const uint64& ChunkHash)
 {
-	return BuildPatchUtils::GetChunkNewFilename(FeatureLevel, Chunk.Guid, Chunk.Hash, Chunk.EncryptionSecretId);
-}
-
-FString FBuildPatchUtils::GetChunkNewFilename(BuildPatchServices::EFeatureLevel FeatureLevel, const BuildPatchServices::FChunkHeader& Chunk)
-{
-	return BuildPatchUtils::GetChunkNewFilename(FeatureLevel, Chunk.Guid, Chunk.RollingHash, Chunk.EncryptionSecretId);
+	check(ChunkGUID.IsValid());
+	if (FeatureLevel < EFeatureLevel::DataFileRenames)
+	{
+		return GetChunkOldFilename(ChunkGUID);
+	}
+	return FString::Printf(TEXT("%s/%02d/%016llX_%s.chunk"), ManifestVersionHelpers::GetChunkSubdir(FeatureLevel), FCrc::MemCrc32(&ChunkGUID, sizeof(FGuid)) % 100, ChunkHash, *ChunkGUID.ToString());
 }
 
 FString FBuildPatchUtils::GetFileNewFilename(const EFeatureLevel FeatureLevel, const FGuid& FileGUID, const FSHAHash& FileHash)
 {
 	check(FileGUID.IsValid());
-	return FString::Printf(TEXT("%s/%02d/%s_%s.file"), ManifestVersionHelpers::GetFileSubdir(FeatureLevel), BuildPatchUtils::DataIdToGroupId(FileGUID), *FileHash.ToString(), *FileGUID.ToString());
+	return FString::Printf(TEXT("%s/%02d/%s_%s.file"), ManifestVersionHelpers::GetFileSubdir(FeatureLevel), FCrc::MemCrc32(&FileGUID, sizeof(FGuid)) % 100, *FileHash.ToString(), *FileGUID.ToString());
 }
 
 FString FBuildPatchUtils::GetFileNewFilename(const EFeatureLevel FeatureLevel, const FGuid& FileGUID, const uint64& FileHash)
 {
 	check(FileGUID.IsValid());
-	return FString::Printf(TEXT("%s/%02d/%016llX_%s.file"), ManifestVersionHelpers::GetFileSubdir(FeatureLevel), BuildPatchUtils::DataIdToGroupId(FileGUID), FileHash, *FileGUID.ToString());
+	return FString::Printf(TEXT("%s/%02d/%016llX_%s.file"), ManifestVersionHelpers::GetFileSubdir(FeatureLevel), FCrc::MemCrc32(&FileGUID, sizeof(FGuid)) % 100, FileHash, *FileGUID.ToString());
+}
+
+void FBuildPatchUtils::GetChunkDetailFromNewFilename( const FString& ChunkNewFilename, FGuid& ChunkGUID, uint64& ChunkHash )
+{
+	const FString ChunkFilename = FPaths::GetBaseFilename( ChunkNewFilename );
+	FString GuidString;
+	FString HashString;
+	ChunkFilename.Split( TEXT( "_" ), &HashString, &GuidString );
+	// Check that the strings are exactly as we expect otherwise this is not being used properly
+	check( GuidString.Len() == 32 );
+	check( HashString.Len() == 16 );
+	ChunkHash = FCString::Strtoui64( *HashString, NULL, 16 );
+	FGuid::Parse( GuidString, ChunkGUID );
+}
+
+void FBuildPatchUtils::GetFileDetailFromNewFilename(const FString& FileNewFilename, FGuid& FileGUID, FSHAHash& FileHash)
+{
+	const FString FileFilename = FPaths::GetBaseFilename( FileNewFilename );
+	FString GuidString;
+	FString HashString;
+	FileFilename.Split( TEXT( "_" ), &HashString, &GuidString );
+	// Check that the strings are exactly as we expect otherwise this is not being used properly
+	check( GuidString.Len() == 32 );
+	check( HashString.Len() == 40 );
+	HexToBytes( HashString, FileHash.Hash );
+	FGuid::Parse( GuidString, FileGUID );
 }
 
 FString FBuildPatchUtils::GetChunkOldFilename(const FGuid& ChunkGUID)
@@ -138,12 +105,13 @@ FString FBuildPatchUtils::GetDataFilename(const FBuildPatchAppManifest&    Manif
 	{
 		return FBuildPatchUtils::GetDataTypeOldFilename(DataType, DataGUID);
 	}
-	else if (DataType == EBuildPatchDataType::ChunkData)
+	else if (!Manifest.IsFileDataManifest())
 	{
-		const FChunkInfo* ChunkInfo = Manifest.GetChunkInfo(DataGUID);
+		uint64 ChunkHash;
+		const bool bFound = Manifest.GetChunkHash(DataGUID, ChunkHash);
 		// Should be impossible to not exist
-		check(ChunkInfo != nullptr);
-		return FBuildPatchUtils::GetChunkNewFilename(Manifest.GetFeatureLevel(), *ChunkInfo);
+		check(bFound);
+		return FBuildPatchUtils::GetChunkNewFilename(Manifest.GetFeatureLevel(), DataGUID, ChunkHash);
 	}
 	else if (Manifest.GetFeatureLevel() <= EFeatureLevel::StoredAsCompressedUClass)
 	{
@@ -163,19 +131,21 @@ FString FBuildPatchUtils::GetDataFilename(const FBuildPatchAppManifest&    Manif
 	}
 }
 
-bool FBuildPatchUtils::GetGUIDFromFilename(const FString& DataFilename, FGuid& DataGUID)
+bool FBuildPatchUtils::GetGUIDFromFilename( const FString& DataFilename, FGuid& DataGUID )
 {
-	const FString DataBaseFilename = FPaths::GetBaseFilename(DataFilename);
+	const FString DataBaseFilename = FPaths::GetBaseFilename( DataFilename );
 	FString GuidString;
-	if (DataBaseFilename.Len() == 49)
+	if( DataBaseFilename.Contains( TEXT( "_" ) ) )
 	{
-		GuidString = DataBaseFilename.Right(32);
-		return FGuid::Parse(GuidString, DataGUID);
+		DataBaseFilename.Split( TEXT( "_" ), NULL, &GuidString );
 	}
-	else if (DataBaseFilename.Len() == 34)
+	else
 	{
-		GuidString = DataBaseFilename.Right(22);
-		return BuildPatchUtils::FromMiniUriString(GuidString, DataGUID);
+		GuidString = DataBaseFilename;
+	}
+	if(GuidString.Len() == 32)
+	{
+		return FGuid::Parse(GuidString, DataGUID);
 	}
 	return false;
 }
@@ -228,7 +198,7 @@ FString FBuildPatchUtils::GetChunkDeltaDirectory(const FBuildPatchAppManifest& D
 
 FString FBuildPatchUtils::GetChunkDeltaFilename(const FBuildPatchAppManifest& SourceManifest, const FBuildPatchAppManifest& DestinationManifest, const FString& FilenameTrailer)
 {
-	if (FilenameTrailer.Len())
+    if (FilenameTrailer.Len())
 	{
 		return GetChunkDeltaDirectory(DestinationManifest) / SourceManifest.GetBuildId() + TEXT("-") + FilenameTrailer + TEXT(".delta");
 	}
@@ -289,31 +259,6 @@ uint8 FBuildPatchUtils::VerifyFile(IFileSystem* FileSystem, const FString& FileT
 	return ReturnValue;
 }
 
-void FBuildPatchUtils::SHAToBase32(const FSHAHash& SHA, FString& OutString)
-{
-	// For alphabet we'll use the "Extended hex" set.
-	static const TCHAR* Alphabet = TEXT("0123456789ABCDEFGHIJKLMNOPQRSTUV");
-	OutString.Empty(32);
-	const uint8* Bytes = SHA.Hash;
-	for (int32 Idx = 0; (Idx + 4) < 20; Idx += 5)
-	{
-		const uint64 Data =
-			((uint64)Bytes[Idx]) << 32 |
-			((uint64)Bytes[Idx + 1]) << 24 |
-			((uint64)Bytes[Idx + 2]) << 16 |
-			((uint64)Bytes[Idx + 3]) << 8 |
-			((uint64)Bytes[Idx + 4]);
-
-		// 5 bytes produce 8 chars
-		// We shift 35, 30, 25 and so on to isolate each 5bit group starting from highest.
-		for (int32 Shift = 35; Shift >= 0; Shift -= 5)
-		{
-			uint64 ThisRange = Data >> Shift;
-			OutString += Alphabet[ThisRange & 0x1F];
-		}
-	}
-}
-
 FString FBuildPatchUtils::ResolveInstallationFileName(const FString& BaseInstallationDirectory, const TMap<FString, FString>& PerFileSubdirectories, const FString& BuildFilename)
 {
 	const FString* PerFileSubdir = PerFileSubdirectories.Find(BuildFilename);
@@ -327,66 +272,60 @@ FString FBuildPatchUtils::ResolveInstallationFileName(const FString& BaseInstall
 uint64 FBuildPatchUtils::CalculateDiskSpaceRequirementsWithDeleteDuringInstall(
 	const TArray<FString>& InFilesToConstruct, 
 	int32 InCompletedFileCount, 
-	int64 InProgressFileSize,
 	IBuildManifestSet* InManifestSet,
 	const TArray<uint64>& InChunkDbSizesAtPosition,
-	const FString& InstallDirectory,
-	EInstallMode InstallMode)
+	uint64 InTotalChunkDbSize
+	)
 {
 	uint64 TotalDeletedSize = 0;
 	uint64 TotalWrittenSize = 0;
 
-	int64 MaxDiskSize = 0;
+	uint64 MaxDiskSize = 0;
 	int32 MaxDiskSizeFileIndex = 0;
 
-	TSet<FString> MissedCurrentFiles; // Files that were not installed, possibly due to filtering by tags.
-	if (InstallMode == EInstallMode::DestructiveInstall)
-	{
-		// This data is used only when we overwrite existing files on the fly.
-		InManifestSet->GetMissedFiles(InstallDirectory, MissedCurrentFiles);
-	}
+	// We start off with full chunk db size.
+	uint64 TotalChunkDbSizeAtLastFile = InTotalChunkDbSize;
 
 	for (int32 FileIndex = InCompletedFileCount; FileIndex < InFilesToConstruct.Num(); FileIndex++)
 	{
-		const FString& Filename = InFilesToConstruct[FileIndex];
+		uint64 ChunkDbSize = InChunkDbSizesAtPosition[FileIndex];
+
 		// We've completed this file
-		if (const FFileManifest* IncomingFileManifest = InManifestSet->GetNewFileManifest(Filename))
+		uint64 NewFileSize = 0;
 		{
-			TotalWrittenSize += IncomingFileManifest->FileSize;
-			if (FileIndex == InCompletedFileCount && InProgressFileSize > 0)
+			const FFileManifest* IncomingFileManifest = InManifestSet->GetNewFileManifest(InFilesToConstruct[FileIndex]);			
+			if (IncomingFileManifest)
 			{
-				// If the first file in the list is only partially completed, adjust TotalWrittenSize accordingly.
-				TotalWrittenSize -= FMath::Min<uint64>(InProgressFileSize, IncomingFileManifest->FileSize);
+				NewFileSize = IncomingFileManifest->FileSize;
 			}
 		}
+
+		TotalWrittenSize += NewFileSize;
+
 		// We delete the chunkdbs _after_ we write the output so we can't use this size until 
 		// the next file gets done. Be sure to handle the case where we've deleted so much data
 		// we are below the waterline.
-		const uint64 TotalChunkDbSizeAtLastFile = InChunkDbSizesAtPosition[FileIndex];
-		const int64 CurrentDiskSize = static_cast<int64>(TotalChunkDbSizeAtLastFile + TotalWrittenSize) - static_cast<int64>(TotalDeletedSize);
-		if (CurrentDiskSize > MaxDiskSize)
+		if (TotalDeletedSize < (TotalWrittenSize + TotalChunkDbSizeAtLastFile) &&
+			(TotalChunkDbSizeAtLastFile + TotalWrittenSize - TotalDeletedSize) > MaxDiskSize)
 		{
-			MaxDiskSize = CurrentDiskSize;
+			MaxDiskSize = TotalChunkDbSizeAtLastFile + TotalWrittenSize - TotalDeletedSize;
 			MaxDiskSizeFileIndex = FileIndex;
 		}
 
 		//UE_LOG(LogTemp, Display, TEXT("...@ file %d chunks = %llu, install = %llu"), FileIndex, TotalChunkDbSizeAtLastFile, TotalWrittenSize);
 
-		// We should take old files into account only if we will overwrite them on the fly.
-		if (InstallMode == EInstallMode::DestructiveInstall)
+		// If we are patching, we can now delete the output file, which decreases our disk presence, however
+		// we update this after the check because we can't delete until after we have the file fully constructed.
+		const FFileManifest* OnDiskFileManifest = InManifestSet->GetCurrentFileManifest(InFilesToConstruct[FileIndex]);
+		if (OnDiskFileManifest)
 		{
-			// If we are patching, we can now delete the output file, which decreases our disk presence, however
-			// we update this after the check because we can't delete until after we have the file fully constructed.
-			const FFileManifest* OnDiskFileManifest = InManifestSet->GetCurrentFileManifest(Filename);
-			// If old manifest contains file and file was not missed from disk due to filtering by tags
-			if (OnDiskFileManifest && !MissedCurrentFiles.Contains(Filename))
-			{
-				TotalDeletedSize += OnDiskFileManifest->FileSize;
-			}
+			TotalDeletedSize += OnDiskFileManifest->FileSize;
 		}
+
+		TotalChunkDbSizeAtLastFile = ChunkDbSize;
 	}
 
 	//UE_LOG(LogTemp, Display, TEXT("Max disk use %llu (+%llu after d/l) (install size: %llu: +%llu) after file %d"), MaxDiskSize, PostDlSize, TotalWrittenSize, MaxDiskSize - TotalWrittenSize, MaxDiskSizeFileIndex);
 
-	return static_cast<uint64>(MaxDiskSize);
+	return MaxDiskSize;
 }

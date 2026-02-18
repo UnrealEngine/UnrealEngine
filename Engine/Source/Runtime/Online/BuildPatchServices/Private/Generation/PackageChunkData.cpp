@@ -5,7 +5,6 @@
 #include "Async/Async.h"
 #include "Async/Future.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
@@ -17,16 +16,12 @@
 
 #include "Core/Platform.h"
 #include "Common/ChunkDataSizeProvider.h"
-#include "Common/Crypto.h"
 #include "Common/FileSystem.h"
 #include "Common/HttpManager.h"
 #include "Common/SpeedRecorder.h"
-#include "Common/StatsCollector.h"
 #include "Generation/ChunkDatabaseWriter.h"
-#include "Installer/Statistics/CloudChunkSourceStat.h"
 #include "Installer/Statistics/CloudChunkSourceStatistics.h"
 #include "Installer/Statistics/DownloadServiceStatistics.h"
-#include "Installer/Statistics/FileConstructorStatistics.h"
 #include "Installer/Statistics/FileOperationTracker.h"
 #include "Installer/Statistics/MemoryChunkStoreStatistics.h"
 #include "Installer/ChunkEvictionPolicy.h"
@@ -35,7 +30,6 @@
 #include "Installer/DownloadService.h"
 #include "Installer/InstallerAnalytics.h"
 #include "Installer/InstallerError.h"
-#include "Installer/InstallerSharedContext.h"
 #include "Installer/MemoryChunkStore.h"
 #include "Installer/MessagePump.h"
 #include "Installer/OptimisedDelta.h"
@@ -44,8 +38,7 @@
 #include "IBuildManifestSet.h"
 #include "Core/AsyncHelpers.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogPackageChunkData, Log, All);
-DEFINE_LOG_CATEGORY(LogPackageChunkData);
+DECLARE_LOG_CATEGORY_CLASS(LogPackageChunkData, Log, All);
 
 // For the output file we'll use pretty json in debug, otherwise condensed.
 #if UE_BUILD_DEBUG
@@ -108,36 +101,6 @@ namespace PackageChunksHelpers
 
 namespace BuildPatchServices
 {
-	namespace ChunkDbHelpers
-	{
-		uint32 GetChunkDbHeaderSize()
-		{
-			static const uint32 ChunkDbHeaderSize = []()
-			{
-				TArray<uint8> HeaderData;
-				FMemoryWriter HeaderWriter(HeaderData);
-				FChunkDatabaseHeader ChunkDbHeader;
-				HeaderWriter << ChunkDbHeader;
-				return HeaderData.Num();
-			}();
-			return ChunkDbHeaderSize;
-		}
-
-		uint32 GetPerChunkEntryHeaderSize()
-		{
-			static const uint32 PerEntryHeaderSize = []()
-			{
-				TArray<uint8> HeaderData;
-				FMemoryWriter HeaderWriter(HeaderData);
-				FChunkDatabaseHeader ChunkDbHeader;
-				ChunkDbHeader.Contents.Add({ FGuid::NewGuid(), 0, 0 });
-				HeaderWriter << ChunkDbHeader;
-				return HeaderData.Num() - GetChunkDbHeaderSize();
-			}();
-			return PerEntryHeaderSize;
-		}
-	}
-
 	class FPackageChunks
 		: public IPackageChunks
 	{
@@ -153,8 +116,6 @@ namespace BuildPatchServices
 		void HandleDownloadComplete(int32 RequestId, const FDownloadRef& Download);
 		void HandleManifestComplete();
 		void HandleManifestSelection(const IOptimisedDelta::FResultValueOrError& ResultValueOrError);
-		bool TagsAreValid(const FBuildPatchAppManifestPtr& ManifestPtr, const TArray<TSet<FString>>& ProvidedTagSetArray, const FString& BuildType);
-		bool TagsAreValid(const FBuildPatchAppManifestPtr& ManifestPtr, const TSet<FString>& ProvidedTagSetArray, const FString& BuildType);
 		void BeginPackageProcess();
 		void OnPackageComplete(bool bInSuccess);
 
@@ -196,30 +157,25 @@ namespace BuildPatchServices
 
 		// Declare constructed systems last, to ensure they are destructed before our data members.
 		TUniquePtr<IPlatform> Platform;
-		TSharedPtr<IHttpManager> HttpManager;
-		TSharedPtr<IFileSystem> FileSystem;
-		TUniquePtr<ICrypto> Crypto;
+		TUniquePtr<IHttpManager> HttpManager;
+		TUniquePtr<IFileSystem> FileSystem;
 		TUniquePtr<IMessagePump> MessagePump;
 		TUniquePtr<IInstallerError> InstallerError;
 		TUniquePtr<ISpeedRecorder> DownloadSpeedRecorder;
-		TUniquePtr<ISpeedRecorder> DiskReadSpeedRecorder;
-		TUniquePtr<ISpeedRecorder> DiskWriteSpeedRecorder;
 		TUniquePtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
-		TSharedPtr<IInstallerAnalytics> InstallerAnalytics;
-		TSharedPtr<IDownloadServiceStatistics> DownloadServiceStatistics;
+		TUniquePtr<IInstallerAnalytics> InstallerAnalytics;
+		TUniquePtr<IDownloadServiceStatistics> DownloadServiceStatistics;
 		TUniquePtr<IDownloadService> DownloadService;
 		TUniquePtr<IChunkReferenceTracker> ChunkReferenceTracker;
 		TUniquePtr<IFileOperationTracker> FileOperationTracker;
-		TSharedPtr<IOptimisedDelta> OptimisedDelta;
+		TUniquePtr<IOptimisedDelta> OptimisedDelta;
 		FBuildPatchProgress BuildProgress;
 		TUniquePtr<IMemoryChunkStoreStatistics> MemoryChunkStoreStatistics;
 		TUniquePtr<ICloudChunkSourceStatistics> CloudChunkSourceStatistics;
-		TUniquePtr<IFileConstructorStatistics> FileConstructorStatistics;
 		TUniquePtr<IChunkDataSerialization> ChunkDataSerialization;
 		TUniquePtr<IChunkEvictionPolicy> MemoryEvictionPolicy;
 		TUniquePtr<IMemoryChunkStore> CloudChunkStore;
 		TUniquePtr<IDownloadConnectionCount> DownloadConnectionCount;
-		IBuildInstallerSharedContextPtr CloudSourceSharedContext;
 		TUniquePtr<ICloudChunkSource> CloudChunkSource;
 		TUniquePtr<IChunkDatabaseWriter> ChunkDatabaseWriter;
 	};
@@ -242,16 +198,13 @@ namespace BuildPatchServices
 		, Platform(FPlatformFactory::Create())
 		, HttpManager(FHttpManagerFactory::Create())
 		, FileSystem(FFileSystemFactory::Create())
-		, Crypto(FCryptoFactory::Create())
 		, MessagePump(FMessagePumpFactory::Create())
 		, InstallerError(FInstallerErrorFactory::Create())
 		, DownloadSpeedRecorder(FSpeedRecorderFactory::Create())
-		, DiskReadSpeedRecorder(FSpeedRecorderFactory::Create())
-		, DiskWriteSpeedRecorder(FSpeedRecorderFactory::Create())
-		, ChunkDataSizeProvider(FChunkDataSizeProviderFactory::Create({}))
+		, ChunkDataSizeProvider(FChunkDataSizeProviderFactory::Create())
 		, InstallerAnalytics(FInstallerAnalyticsFactory::Create(nullptr))
 		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder.Get(), ChunkDataSizeProvider.Get(), InstallerAnalytics.Get()))
-		, DownloadService(FDownloadServiceFactory::Create(HttpManager, FileSystem, DownloadServiceStatistics, InstallerAnalytics))
+		, DownloadService(FDownloadServiceFactory::Create(HttpManager.Get(), FileSystem.Get(), DownloadServiceStatistics.Get(), InstallerAnalytics.Get()))
 		, FileOperationTracker(FFileOperationTrackerFactory::Create(CoreTicker))
 	{
 		// Make sure the cloud chunk source gets the abort signal if an error occurred.
@@ -277,12 +230,8 @@ namespace BuildPatchServices
 		FHttpModule::Get();
 
 		// Kick off Manifest downloads.
-		bShouldRun = bShouldRun && DownloadService->RequestFile(Configuration.ManifestFilePath, DownloadCompleteDelegate, DownloadProgressDelegate, &RequestIdManifestFile);
-		bShouldRun = bShouldRun && DownloadService->RequestFile(Configuration.PrevManifestFilePath, DownloadCompleteDelegate, DownloadProgressDelegate, &RequestIdPrevManifestFile);
-		if (!bShouldRun)
-		{
-			bSuccess = false;
-		}
+		RequestIdManifestFile = DownloadService->RequestFile(Configuration.ManifestFilePath, DownloadCompleteDelegate, DownloadProgressDelegate);
+		RequestIdPrevManifestFile = DownloadService->RequestFile(Configuration.PrevManifestFilePath, DownloadCompleteDelegate, DownloadProgressDelegate);
 
 		// Main timers.
 		double DeltaTime = 0.0;
@@ -368,63 +317,19 @@ namespace BuildPatchServices
 				bSuccess = false;
 				bShouldRun = false;
 			}
-
-			if ((Manifest.IsValid() && !Configuration.bIgnoreManifestFileInvalidTags && !TagsAreValid(Manifest, Configuration.TagSetArray, TEXT("build")))
-				|| (PrevManifest.IsValid() && !Configuration.bIgnorePrevManifestFileInvalidTags && !TagsAreValid(PrevManifest, Configuration.PrevTagSet, TEXT("previous build"))))
-			{
-				bSuccess = false;
-				bShouldRun = false;
-			}
-
 			if (bSuccess)
 			{
 				// Check for delta file, replacing Manifest if we find one
 				FOptimisedDeltaConfiguration OptimisedDeltaConfiguration(Manifest.ToSharedRef());
 				OptimisedDeltaConfiguration.SourceManifest = PrevManifest;
 				OptimisedDeltaConfiguration.DeltaPolicy = Configuration.FeatureLevel >= EFeatureLevel::FirstOptimisedDelta ? EDeltaPolicy::TryFetchContinueWithout : EDeltaPolicy::Skip;
-				OptimisedDeltaConfiguration.DeltaFilenameTrailer = Configuration.DeltaFilenameTrailer;
-				TSharedRef<IUriProvider, ESPMode::ThreadSafe> UriProvider = FUriProviderFactory::Create(MessagePump.Get(), { FPaths::GetPath(Configuration.ManifestFilePath) });
-				FOptimisedDeltaDependencies OptimisedDeltaDependencies(MoveTemp(UriProvider));
+				OptimisedDeltaConfiguration.CloudDirectories = { FPaths::GetPath(Configuration.ManifestFilePath) };
+				FOptimisedDeltaDependencies OptimisedDeltaDependencies;
 				OptimisedDeltaDependencies.DownloadService = DownloadService.Get();
 				OptimisedDeltaDependencies.OnComplete = MakeOptimiseCompleteDelegate(&FPackageChunks::HandleManifestSelection);
-				OptimisedDelta = FOptimisedDeltaFactory::Create(OptimisedDeltaConfiguration, MoveTemp(OptimisedDeltaDependencies));
+				OptimisedDelta.Reset(FOptimisedDeltaFactory::Create(OptimisedDeltaConfiguration, MoveTemp(OptimisedDeltaDependencies)));
 			}
 		}
-	}
-
-	bool FPackageChunks::TagsAreValid(const FBuildPatchAppManifestPtr& ManifestPtr, const TArray<TSet<FString>>& ProvidedTagSetArray, const FString& BuildType)
-	{
-		TSet<FString> ProvidedTags;
-		for (const TSet<FString>& ProvidedTagSet : ProvidedTagSetArray)
-		{
-			ProvidedTags.Append(ProvidedTagSet);
-		}
-		return TagsAreValid(ManifestPtr, ProvidedTags, BuildType);
-	}
-
-	bool FPackageChunks::TagsAreValid(const FBuildPatchAppManifestPtr& ManifestPtr, const TSet<FString>& ProvidedTagSet, const FString& BuildType)
-	{
-		bool bTagsAreValid = true;
-		TArray<FString> UnknownManifestTags;
-
-		TSet<FString> ValidTagSet;
-		ManifestPtr->GetFileTagList(ValidTagSet);
-		for (const FString& ProvidedTag : ProvidedTagSet)
-		{
-			if (!ValidTagSet.Contains(ProvidedTag))
-			{
-				UnknownManifestTags.Add(ProvidedTag);
-				bTagsAreValid = false;
-			}
-		}
-
-		if (!bTagsAreValid)
-		{
-			UE_LOG(LogPackageChunkData, Error, TEXT("The provided tags were invalid for the %s: %s"), *BuildType, *FString::Join(UnknownManifestTags, TEXT(",")));
-			UE_LOG(LogPackageChunkData, Error, TEXT("Valid tags for the %s are: %s"), *BuildType, *FString::Join(ValidTagSet.Array(), TEXT(",")));
-		}
-
-		return bTagsAreValid;
 	}
 
 	void FPackageChunks::HandleManifestSelection(const IOptimisedDelta::FResultValueOrError& ResultValueOrError)
@@ -481,12 +386,20 @@ namespace BuildPatchServices
 			ChunkReferenceTracker.Reset(FChunkReferenceTrackerFactory::Create(PackageChunksHelpers::GetCustomChunkReferences(TagSetArray, Manifest.ToSharedRef())));
 		}
 
+		// Programmatically calculate header file size effects, so that we automatically handle any changes to the header spec.
+		TArray<uint8> HeaderData;
+		FMemoryWriter HeaderWriter(HeaderData);
+		FChunkDatabaseHeader ChunkDbHeader;
+		HeaderWriter << ChunkDbHeader;
+		const uint64 ChunkDbHeaderSize = HeaderData.Num();
+		HeaderWriter.Seek(0);
+		HeaderData.Reset();
+		ChunkDbHeader.Contents.Add({ FGuid::NewGuid(), 0, 0 });
+		HeaderWriter << ChunkDbHeader;
+		const uint64 PerEntryHeaderSize = HeaderData.Num() - ChunkDbHeaderSize;
+
 		// Enumerate the chunks, allocating them to chunk db files.
-		const uint64 ChunkDbHeaderSize = ChunkDbHelpers::GetChunkDbHeaderSize();
-		const uint64 PerEntryHeaderSize = ChunkDbHelpers::GetPerChunkEntryHeaderSize();
-		TArray<FGuid> FullDataSetArray;
-		ChunkReferenceTracker->CopyOutOrderedUseList(FullDataSetArray);
-		TSet<FGuid> FullDataSet(MoveTemp(FullDataSetArray));
+		TSet<FGuid> FullDataSet = ChunkReferenceTracker->GetReferencedChunks();
 		if (FullDataSet.Num() > 0)
 		{
 			// Create the data set for each tagset.
@@ -580,27 +493,10 @@ namespace BuildPatchServices
 				}
 			}
 
-			CloudSourceSharedContext = FBuildInstallerSharedContextFactory::Create(TEXT("PackageChunks"));
-			CloudSourceSharedContext->PreallocateThreads(1);
-
-			// Cloud config defaults.
+			// Cloud config.
 			FCloudSourceConfig CloudSourceConfig({ Configuration.CloudDir });
 			CloudSourceConfig.bBeginDownloadsOnFirstGet = false;
 			CloudSourceConfig.MaxRetryCount = 30;
-
-			// Load max download retry count from engine config.
-			GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkRetries"), CloudSourceConfig.MaxRetryCount, GEngineIni);
-			CloudSourceConfig.MaxRetryCount = FMath::Clamp<int32>(CloudSourceConfig.MaxRetryCount, -1, 1000);
-
-			// Load the number of retries before enabling detailed logging.
-			GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("RetriesToEnableVerbose"), CloudSourceConfig.RetriesToEnableVerbose, GEngineIni);
-			CloudSourceConfig.RetriesToEnableVerbose = FMath::Clamp<int32>(CloudSourceConfig.RetriesToEnableVerbose, 0, 1000);
-			CloudSourceConfig.SharedContext = CloudSourceSharedContext.Get();
-
-			TUniquePtr<FStatsCollector> StatsCollector(FStatsCollectorFactory::Create());
-			TUniquePtr<ICloudChunkSourceStat> CloudChunkSourceStat(FCloudChunkSourceStatFactory::Create(StatsCollector.Get()));
-			FChunkDataSerializationConfig ChunkDataSerializationConfig;
-			// UE5 MERGE TODO: ChunkDataSerializationConfig.CloudChunkSourceStat = CloudChunkSourceStat.Get();
 
 			// Create systems.
 			const int32 CloudStoreId = 0;
@@ -610,13 +506,8 @@ namespace BuildPatchServices
 				InstallerAnalytics.Get(),
 				&BuildProgress,
 				FileOperationTracker.Get()));
-			FileConstructorStatistics.Reset(FFileConstructorStatisticsFactory::Create(
-				DiskReadSpeedRecorder.Get(),
-				DiskWriteSpeedRecorder.Get(),
-				&BuildProgress,
-				FileOperationTracker.Get()));
 			ChunkDataSerialization.Reset(FChunkDataSerializationFactory::Create(
-				FileSystem.Get(), Crypto.Get(), ChunkDataSerializationConfig));
+				FileSystem.Get()));
 			MemoryEvictionPolicy.Reset(FChunkEvictionPolicyFactory::Create(
 				ChunkReferenceTracker.Get()));
 			CloudChunkStore.Reset(FMemoryChunkStoreFactory::Create(
@@ -641,16 +532,13 @@ namespace BuildPatchServices
 				FullDataSet));
 
 			// Start an IO output thread which saves all the chunks to the chunkdbs.
-			FChunkDbWriterConfig ChunkDbWriterConfig(ChunkDbFiles);
 			ChunkDatabaseWriter.Reset(FChunkDatabaseWriterFactory::Create(
-				ChunkDbWriterConfig,
 				CloudChunkSource.Get(),
 				FileSystem.Get(),
 				InstallerError.Get(),
 				ChunkReferenceTracker.Get(),
 				ChunkDataSerialization.Get(),
-				FileConstructorStatistics.Get(),
-				[](float) {},
+				ChunkDbFiles,
 				[this](bool bInSuccess) { OnPackageComplete(bInSuccess); }));
 		}
 		// If there are no chunks required to install or patch the provided manifests and tags, we don't create any chunkdbs.

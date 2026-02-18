@@ -4,7 +4,6 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "Common/SpeedRecorder.h"
-#include "Interfaces/IHttpBase.h"
 
 namespace BuildPatchServices
 {
@@ -74,13 +73,12 @@ namespace BuildPatchServices
 		 * @param FileUri               The uri for the file request. For http(s), this should begin with the protocol.
 		 * @param OnCompleteDelegate    The delegate that will be called with the completed download.
 		 * @param OnProgressDelegate    The delegate that will be called with updates to the ongoing download.
-		 * @param OutRequestId          The request id for this download, which will match that provided to the delegates.
-		 * @return if the request was queued successfully.
+		 * @return the request id for this download, which will match that provided to the delegates.
 		 */
-		virtual bool RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate, int32* OutRequestId = nullptr) = 0;
+		virtual int32 RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) = 0;
 
 		/** As per RequestFile, except adds the given headers to the request as a <Name, Value> pair. */
-		virtual bool RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate, int32* OutRequestId = nullptr) = 0;
+		virtual int32 RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) = 0;
 
 		/**
 		 * Requests the cancellation of a requested file.
@@ -109,7 +107,7 @@ namespace BuildPatchServices
 		 * @param InstallerAnalytics    The analytics implementation for tracking HTTP requests.
 		 * @return the new IDownloadService instance created.
 		 */
-		static IDownloadService* Create(TSharedPtr<IHttpManager> HttpManager, TSharedPtr<IFileSystem> FileSystem, TSharedPtr<IDownloadServiceStat> DownloadServiceStat, TSharedPtr<IInstallerAnalytics> InstallerAnalytics);
+		static IDownloadService* Create(IHttpManager* HttpManager, IFileSystem* FileSystem, IDownloadServiceStat* DownloadServiceStat, IInstallerAnalytics* InstallerAnalytics);
 	};
 
 	/**
@@ -136,8 +134,6 @@ namespace BuildPatchServices
 			int32 ResponseCode;
 			// The timing record.
 			ISpeedRecorder::FRecord SpeedRecord;
-			// If failed, the reason why the request failed
-			EHttpFailureReason FailureReason;
 		};
 
 		/**

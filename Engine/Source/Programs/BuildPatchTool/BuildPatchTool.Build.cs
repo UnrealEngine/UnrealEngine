@@ -1,13 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
-using System.IO;
 
 public class BuildPatchTool : ModuleRules
 {
-	public BuildPatchTool(ReadOnlyTargetRules Target) : base(Target)
+	public BuildPatchTool( ReadOnlyTargetRules Target ) : base(Target)
 	{
-		PublicIncludePaths.Add("Runtime/Launch/Public");
+		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
@@ -16,14 +15,26 @@ public class BuildPatchTool : ModuleRules
 				"CoreUObject",
 				"BuildPatchServices",
 				"Projects",
-				"Networking",
 				"HTTP",
-				"PlatformCryptoOpenSSL",
+				// The below items are not strictly needed by BPT, but core appears to need them during initialization
+				"PakFile",
+				"SandboxFile",
+				"NetworkFile",
+				"StreamingFile"
 			}
 		);
-		
-		PublicDefinitions.Add("WITH_GOOGLE_MOCK=0");
-		PublicDefinitions.Add("WITH_GOOGLE_TEST=0");
-		PublicDefinitions.Add("WITH_ONLINEMCP=0");
+
+
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"ApplicationCore", // Required by AutomationController
+					"Messaging",
+					"AutomationWorker",
+					"AutomationController"
+				}
+			);
+		}
 	}
 }

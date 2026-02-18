@@ -30,8 +30,6 @@ namespace BuildPatchServices
 				return NSLOCTEXT("BuildPatchInstallError", "BuildPatchInstallShortError_UserCanceled", "User cancelled.");
 			case EBuildPatchInstallError::PrerequisiteError: 
 				return NSLOCTEXT("BuildPatchInstallError", "BuildPatchInstallShortError_PrerequisiteError", "The necessary prerequisites have failed to install. Please contact support.");
-			case EBuildPatchInstallError::CustomUninstallActionError: 
-				return NSLOCTEXT("BuildPatchInstallError", "BuildPatchInstallShortError_UninstallCustomActionError", "The application's uninstall action has failed to execute. Please contact support.");
 			case EBuildPatchInstallError::InitializationError: 
 				return NSLOCTEXT("BuildPatchInstallError", "BuildPatchInstallShortError_InitializationError", "The installer failed to initialize. Please contact support.");
 			case EBuildPatchInstallError::PathLengthExceeded: 
@@ -158,11 +156,11 @@ namespace BuildPatchServices
 			RegisteredDelegates.GenerateValueArray(DelegatesToCall);
 			if (IsCancelled())
 			{
-				UE_LOG(LogBuildPatchServices, Log, TEXT("EBuildPatchInstallError::%s %s"), LexToString(ErrorType), *ErrorCode);
+				UE_LOG(LogBuildPatchServices, Log, TEXT("%s %s"), *EnumToString(ErrorType), *ErrorCode);
 			}
 			else
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("EBuildPatchInstallError::%s %s"), LexToString(ErrorType), *ErrorCode);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("%s %s"), *EnumToString(ErrorType), *ErrorCode);
 			}
 		}
 		ThreadLockCs.Unlock();
@@ -198,4 +196,25 @@ namespace BuildPatchServices
 	{
 		return new FInstallerError();
 	}
+
+	FString EnumToString(const EBuildPatchInstallError& InErrorType)
+	{
+		switch (InErrorType)
+		{
+			case EBuildPatchInstallError::NoError: return TEXT("SUCCESS");
+			case EBuildPatchInstallError::DownloadError: return TEXT("EBuildPatchInstallError::DownloadError");
+			case EBuildPatchInstallError::FileConstructionFail: return TEXT("EBuildPatchInstallError::FileConstructionFail");
+			case EBuildPatchInstallError::MoveFileToInstall: return TEXT("EBuildPatchInstallError::MoveFileToInstall");
+			case EBuildPatchInstallError::BuildVerifyFail: return TEXT("EBuildPatchInstallError::BuildVerifyFail");
+			case EBuildPatchInstallError::ApplicationClosing: return TEXT("EBuildPatchInstallError::ApplicationClosing");
+			case EBuildPatchInstallError::ApplicationError: return TEXT("EBuildPatchInstallError::ApplicationError");
+			case EBuildPatchInstallError::UserCanceled: return TEXT("EBuildPatchInstallError::UserCanceled");
+			case EBuildPatchInstallError::PrerequisiteError: return TEXT("EBuildPatchInstallError::PrerequisiteError");
+			case EBuildPatchInstallError::InitializationError: return TEXT("EBuildPatchInstallError::InitializationError");
+			case EBuildPatchInstallError::PathLengthExceeded: return TEXT("EBuildPatchInstallError::PathLengthExceeded");
+			case EBuildPatchInstallError::OutOfDiskSpace: return TEXT("EBuildPatchInstallError::OutOfDiskSpace");
+			default: return TEXT("EBuildPatchInstallError::InvalidOrMax");
+		}
+	}
+
 }

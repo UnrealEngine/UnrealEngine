@@ -39,7 +39,7 @@ namespace BuildPatchServices
 			return Result;
 		}
 
-		virtual EChunkSaveResult SaveToFile(const FString& Filename, IChunkDataAccess* ChunkDataAccess) const override
+		virtual EChunkSaveResult SaveToFile(const FString& Filename, const IChunkDataAccess* ChunkDataAccess) const override
 		{
 			RxSaveToFile.Emplace(Filename, ChunkDataAccess);
 			return EChunkSaveResult::Success;
@@ -58,7 +58,7 @@ namespace BuildPatchServices
 			return Result;
 		}
 
-		virtual EChunkSaveResult SaveToMemory(TArray<uint8>& Memory, IChunkDataAccess* ChunkDataAccess) const override
+		virtual EChunkSaveResult SaveToMemory(TArray<uint8>& Memory, const IChunkDataAccess* ChunkDataAccess) const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockChunkDataSerialization::SaveToMemory");
 			return EChunkSaveResult::SerializationError;
@@ -76,22 +76,8 @@ namespace BuildPatchServices
 			RxLoadFromArchive.Emplace(OutLoadResult);
 			return Result;
 		}
-		
-		virtual TFunction<TPair<EChunkLoadResult, IChunkDataAccess*>()> LoadFromArchiveAsync(FArchive& Archive) const override
-		{
-			EChunkLoadResult LoadResult;
-			IChunkDataAccess* Result = nullptr;
-			if (TxLoadFromArchive.Num())
-			{
-				FTxLoadFromFile LoadFromArchiveResult = TxLoadFromArchive.Pop();
-				Result = LoadFromArchiveResult.Get<0>();
-				LoadResult = LoadFromArchiveResult.Get<1>();
-			}
-			RxLoadFromArchive.Emplace(LoadResult);
-			return [LoadResult, Result]() {return TPair<EChunkLoadResult, IChunkDataAccess*>(LoadResult, Result); };
-		}
 
-		virtual EChunkSaveResult SaveToArchive(FArchive& Archive, IChunkDataAccess* ChunkDataAccess) const override
+		virtual EChunkSaveResult SaveToArchive(FArchive& Archive, const IChunkDataAccess* ChunkDataAccess) const override
 		{
 			EChunkSaveResult Result = EChunkSaveResult::Success;
 			if (SaveToArchiveFunc)
@@ -102,17 +88,16 @@ namespace BuildPatchServices
 			return Result;
 		}
 
-		virtual bool InjectShaToChunkData(TArray<uint8>& Memory, const FSHAHash& ShaHashData) const override
+		virtual void InjectShaToChunkData(TArray<uint8>& Memory, const FSHAHash& ShaHashData) const override
 		{
 			RxInjectShaToChunkData.Emplace(Memory, ShaHashData);
-			return true;
 		}
 
 		virtual bool ValidateAndRead(FArchive& InArchive, FMutableMemoryView InDestinationBuffer, FChunkHeader& OutHeader, FUniqueBuffer& OutCompressedBuffer) const
 		{
 			return false;
 		}
-		virtual bool DecompressAndDecryptValidatedRead(const FChunkHeader& InHeader, FMutableMemoryView InDestionationBuffer, const FUniqueBuffer& InCompressedBuffer) const
+		virtual bool DecompressValidatedRead(const FChunkHeader& InHeader, FMutableMemoryView InDestionationBuffer, const FUniqueBuffer& InCompressedBuffer) const
 		{
 			return false;
 		}

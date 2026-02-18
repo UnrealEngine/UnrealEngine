@@ -1,22 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolModes/VerifyChunksMode.h"
-
-#include "Algo/Find.h"
-#include "BuildPatchTool.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
+#include "BuildPatchTool.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
-#include "ToolModes/ToolModesHelp.h"
+#include "Algo/Find.h"
 
 using namespace BuildPatchTool;
 
 class FVerifyChunksToolMode : public IToolMode
 {
 public:
-	FVerifyChunksToolMode(IBuildPatchServicesModule& InBpsInterface, const TCHAR* InCommandLine)
+	FVerifyChunksToolMode(IBuildPatchServicesModule& InBpsInterface)
 		: BpsInterface(InBpsInterface)
-		, CommandLine(InCommandLine)
 	{}
 
 	virtual ~FVerifyChunksToolMode()
@@ -33,16 +30,18 @@ public:
 		// Print help if requested.
 		if (bHelp)
 		{
-			PrintHelp<FVerifyChunksToolModeHelp>();
+			UE_LOG(LogBuildPatchTool, Display, TEXT("VERIFY CHUNKS MODE"));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("This tool mode allows you to verify the integrity of patch data. It will load chunk or chunkdb files to verify they are not corrupt."));
+			UE_LOG(LogBuildPatchTool, Display, TEXT(""));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("Required arguments:"));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("  -mode=VerifyChunks  Must be specified to launch the tool in verify chunks mode."));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("  -SearchPath=\"\"      Specifies in quotes the directory path which contains data to verify."));
+			UE_LOG(LogBuildPatchTool, Display, TEXT(""));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("Optional arguments:"));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("  -OutputFile=\"\"      When specified, full file path for each bad data will be saved to this file as \\r\\n seperated list."));
+			UE_LOG(LogBuildPatchTool, Display, TEXT(""));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("NB: All checks are logged, normal log for good data, error log for any bad data found."));
 			return EReturnCode::OK;
-		}
-
-		LogConfig();
-
-		// Register secrets.
-		for (const TPair<FGuid, TArray<uint8>>& IdKeyPair : EncryptionSecrets)
-		{
-			BpsInterface.RegisterEncryptionSecret(IdKeyPair.Key, IdKeyPair.Value);
 		}
 
 		// Run the enumeration routine.
@@ -57,7 +56,7 @@ private:
 #define HAS_SWITCH(Switch) (Algo::FindByPredicate(Switches, [](const FString& Elem){ return Elem.StartsWith(TEXT(#Switch "="));}) != nullptr)
 #define PARSE_SWITCH(Switch) ParseSwitch(TEXT(#Switch "="), Switch, Switches)
 		TArray<FString> Tokens, Switches;
-		FCommandLine::Parse(CommandLine, Tokens, Switches);
+		FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
 
 		bHelp = ParseOption(TEXT("help"), Switches);
 		if (bHelp)
@@ -71,51 +70,25 @@ private:
 			UE_LOG(LogBuildPatchTool, Error, TEXT("SearchPath is a required parameter"));
 			return false;
 		}
-
-		if (SearchPath.IsEmpty())
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("SearchPath argument can't be empty"));
-			return false;
-		}
-
 		NormalizeUriPath(SearchPath);
 
 		// Get optional parameters.
 		PARSE_SWITCH(OutputFile);
 		NormalizeUriFile(OutputFile);
 
-		// Parse all the secret key and ID pairs.
-		FString ParseErrorMessage;
-		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
-			return false;
-		}
-
 		return true;
 #undef PARSE_SWITCH
 #undef HAS_SWITCH
 	}
 
-	void LogConfig() const
-	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for VerifyChunksMode------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   SearchPath: %s"), *SearchPath);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputFile: %s"), *OutputFile);
-		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
-		}
-	}
-
 private:
-	static TCHAR const* const MODE_NAME;
 	IBuildPatchServicesModule& BpsInterface;
-	const TCHAR* CommandLine;
 	bool bHelp;
 	FString SearchPath;
 	FString OutputFile;
-	TMap<FGuid, TArray<uint8>> EncryptionSecrets;
 };
 
-IMPLEMENT_BPT_MODE(VerifyChunks, FVerifyChunksToolMode);
+BuildPatchTool::IToolModeRef BuildPatchTool::FVerifyChunksToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
+{
+	return MakeShareable(new FVerifyChunksToolMode(BpsInterface));
+}

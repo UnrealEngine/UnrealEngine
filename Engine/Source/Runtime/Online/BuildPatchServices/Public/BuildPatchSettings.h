@@ -4,9 +4,7 @@
 #include "BuildPatchDelta.h"
 #include "BuildPatchFeatureLevel.h"
 #include "BuildPatchInstall.h"
-#include "BuildPatchMessage.h"
 #include "BuildPatchVerify.h"
-#include "BuildPatchState.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -16,7 +14,6 @@
 #include "HAL/Platform.h"
 #include "Interfaces/IBuildManifest.h"
 #include "Interfaces/IBuildInstallerSharedContext.h"
-#include "Misc/Optional.h"
 #include "Misc/Variant.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -25,20 +22,6 @@ class FVariant;
 namespace BuildPatchServices
 {
 	enum class EInstallActionIntent : int32;
-
-	// A delegate returning a bool.
-	DECLARE_DELEGATE_RetVal(bool, FChunkBuildBooleanDelegate);
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FChunkBuildFilesEnumeratedDelegate, const TArray<FString>& /* Filenames */);
-	/**
-	 * An enum defining the method of sorting files in a build.
-	 */
-	enum class EFileSortOrder : uint8
-	{
-		AlphabeticalFilename = 0,
-		AlphabeticalTagThenFilename,
-
-		InvalidOrMax
-	};
 
 	/**
 	 * Defines a list of all build patch services initialization settings, can be used to override default init behaviors.
@@ -86,8 +69,8 @@ namespace BuildPatchServices
 		static BUILDPATCHSERVICES_API FInstallerAction MakeUpdate(const IBuildManifestRef& CurrentManifest, const IBuildManifestRef& InstallManifest, TSet<FString> InstallTags = TSet<FString>(), FString InstallSubdirectory = FString(), FString CloudSubdirectory = FString());
 
 		/**
-		 * Creates a verify and repair action.
-		 * @param Manifest          The manifest for the build being repaired.
+		 * Creates an install action.
+		 * @param Manifest          The manifest for the build to be installed.
 		 * @param InstallTags       The install tags to use if selectively installing files. If empty set, all files will be repaired.
 		 * @param InstallSubdirectory  The subdirectory to install this data to inside of the main install directory.
 		 * @param CloudSubdirectory    The subdirectory of the cloud distribution root that this patch data should be sourced.
@@ -95,16 +78,6 @@ namespace BuildPatchServices
 		 */
 		static BUILDPATCHSERVICES_API FInstallerAction MakeRepair(const IBuildManifestRef& Manifest, TSet<FString> InstallTags = TSet<FString>(), FString InstallSubdirectory = FString(), FString CloudSubdirectory = FString());
 
-		/**
-		 * Creates a verify only action. Note that MakeRepair should be used usually, which will verify and try to repair any issues right away.
-		 * This action will only check integrity and fail or succeed based on results.
-		 * @param Manifest          The manifest for the build being verified.
-		 * @param InstallTags       The install tags to use if selectively installing files. If empty set, all files will be repaired.
-		 * @param InstallSubdirectory  The subdirectory to install this data to inside of the main install directory.
-		 * @param CloudSubdirectory    The subdirectory of the cloud distribution root that this patch data should be sourced.
-		 * @return the action setup forcing an SHA check, and repair of all tagged files.
-		 */
-		static BUILDPATCHSERVICES_API FInstallerAction MakeVerifyOnly(const IBuildManifestRef& Manifest, TSet<FString> InstallTags = TSet<FString>(), FString InstallSubdirectory = FString(), FString CloudSubdirectory = FString());
 
 		/**
 		 * Creates an uninstall action.
@@ -136,6 +109,16 @@ namespace BuildPatchServices
 			}
 		}
 
+		/**
+		 * Copy constructor.
+		 */
+		BUILDPATCHSERVICES_API FInstallerAction(const FInstallerAction& CopyFrom);
+
+		/**
+		 * RValue constructor to allow move semantics.
+		 */
+		BUILDPATCHSERVICES_API FInstallerAction(FInstallerAction&& MoveFrom);
+
 	public:
 		/**
 		 * @return true if this action intent is to perform a fresh installation.
@@ -151,11 +134,6 @@ namespace BuildPatchServices
 		 * @return true if this action intent is to repair an existing installation.
 		 */
 		BUILDPATCHSERVICES_API bool IsRepair() const;
-
-		/**
-		 * @return true if this action intent is to only verify an existing installation, without repair or modification.
-		 */
-		BUILDPATCHSERVICES_API bool IsVerifyOnly() const;
 
 		/**
 		 * @return true if this action intent is to uninstall an installation.
@@ -194,7 +172,7 @@ namespace BuildPatchServices
 		 */
 		IBuildManifestPtr TryGetCurrentManifest() const
 		{
-			if (IsUpdate() || IsRepair() || IsVerifyOnly() || IsUninstall())
+			if (IsUpdate() || IsRepair() || IsUninstall())
 			{
 				return GetCurrentManifest();
 			}
@@ -203,11 +181,11 @@ namespace BuildPatchServices
 
 		/**
 		 * Helper for getting the install manifest if nullable is preferred.
-		 * @return the manifest for the new installation, if valid.
+		 * @return true is this action intent it to perform a fresh installation.
 		 */
 		IBuildManifestPtr TryGetInstallManifest() const
 		{
-			if (IsInstall() || IsUpdate() || IsRepair() || IsVerifyOnly())
+			if (IsInstall() || IsUpdate() || IsRepair())
 			{
 				return GetInstallManifest();
 			}
@@ -252,20 +230,20 @@ namespace BuildPatchServices
 		BUILDPATCHSERVICES_API FInstallerConfiguration(FInstallerConfiguration&& MoveFrom);
 
 	public:
+		IBuildManifestPtr CurrentManifest;
 		IBuildManifestRef InstallManifest;
-		IBuildManifestPtr CurrentManifest = nullptr;
 		FString InstallDirectory;
 		FString StagingDirectory;
 		FString BackupDirectory;
 		TArray<FString> ChunkDatabaseFiles;
 		TArray<FString> CloudDirectories;
 		TSet<FString> InstallTags;
-		EInstallMode InstallMode = EInstallMode::NonDestructiveInstall;
-		EVerifyMode VerifyMode = EVerifyMode::ShaVerifyAllFiles;
-		EDeltaPolicy DeltaPolicy = EDeltaPolicy::Skip;
-		bool bIsRepair = false;
-		bool bRunRequiredPrereqs = true;
-		bool bAllowConcurrentExecution = false;
+		EInstallMode InstallMode;
+		EVerifyMode VerifyMode;
+		EDeltaPolicy DeltaPolicy;
+		bool bIsRepair;
+		bool bRunRequiredPrereqs;
+		bool bAllowConcurrentExecution;
 	};
 
 	/**
@@ -293,9 +271,6 @@ namespace BuildPatchServices
 		TArray<FString> ChunkDatabaseFiles;
 		// If set, when we've read everything we're going to read from a chunkdb file, we delete it to minimize required disk space for install/patch.
 		bool bDeleteChunkDbFilesAfterUse = false;
-		// If set, as we use chunks from a chunkdb file, we reduce it's size on disk to minimize required disk space for install/patch. This is only effective if the ChunkDB files are produced
-		// with reverse chunk ordering.
-		bool bTruncateChunkDbFilesAsUsed = false;
 
 		// If set, don't actually do an installation, just figure out how much disk space is required if we are using entirely
 		// chunkdbs and we delete them as we go.
@@ -305,33 +280,18 @@ namespace BuildPatchServices
 		// other sources (i.e. chunkdbs or install directory for patches). If the chunk can not be serviced from here, it's a failure.
 		TArray<FString> CloudDirectories;
 
-		// Map of available encryption secrets.
-		TMap<FGuid, TArray<uint8>> EncryptionSecrets;
-
 		// The mode for installation.
-		EInstallMode InstallMode = EInstallMode::NonDestructiveInstall;
+		EInstallMode InstallMode;
 		// The mode for verification. This will be overridden for any files referenced by a repair action.
-		EVerifyMode VerifyMode = EVerifyMode::ShaVerifyAllFiles;
+		EVerifyMode VerifyMode;
 		// The policy to follow for requesting an optimised delta.
-		EDeltaPolicy DeltaPolicy = EDeltaPolicy::Skip;
-		// Optional specification for non-standard optimized delta
-		FString DeltaFilenameTrailer;
+		EDeltaPolicy DeltaPolicy;
 		// Whether to run the prerequisite installer provided if it hasn't been ran before on this machine.
-		bool bRunRequiredPrereqs = true;
-		// Whether to skip the prerequisite installer provided if it already ran.
-		bool bSkipPrereqIfAlreadyRan = true;
+		bool bRunRequiredPrereqs;
 		// Whether to allow this installation to run concurrently with any existing installations.
-		bool bAllowConcurrentExecution = false;
-		// Download rate limit in bytes per second. (0 means unlimited)
-		uint64 DownloadRateLimitBps = 0;
-		// Use raw filenames for staging files
-		bool bStageWithRawFilenames = false;
-		// If true, fail the installation if the manifest contains a symlink.
-		bool bRejectSymlinks = false;
-		// Whether to run the custom uninstall action or not
-		bool bSkipCustomUninstallAction = false;
+		bool bAllowConcurrentExecution;
 		// Whether to gather individual file operation statistics during install
-		bool bTrackFileOperations = false;
+		bool bTrackFileOperations;
 
 		// Whether the file constructor is allowed to spawn multiple threads for IO read/write servicing.
 		// Unset uses Engine.ini value [Portal.BuildPatch]ConstructorSpawnAdditionalIOThreads if present, FFileConstructorConfig::bDefaultSpawnAdditionalIOThreads otherwise.
@@ -375,20 +335,28 @@ namespace BuildPatchServices
 
 		// If set, no initial size check will be performed prior to starting the installation. Running out of disk space during installation is unchanged.
 		bool bSkipInitialDiskSizeCheck = false;
+		// Optional specification for non-standard optimized delta
+		FString DeltaFilenameTrailer;
 	};
 
 	/**
 	 * Defines a list of all options for the build chunking task.
 	 */
-	struct FDirectoryChunkerConfiguration
+	struct FChunkBuildConfiguration
 	{
 	public:
+		/**
+		 * Default constructor
+		 */
+		BUILDPATCHSERVICES_API FChunkBuildConfiguration();
+
+	public:
 		// The client feature level to output data for.
-		EFeatureLevel FeatureLevel = EFeatureLevel::Latest;
+		EFeatureLevel FeatureLevel;
 		// The directory to analyze.
 		FString RootDirectory;
 		// The ID of the app of this build.
-		uint32 AppId = 0;
+		uint32 AppId;
 		// The name of the app of this build.
 		FString AppName;
 		// The version string for this build.
@@ -403,8 +371,6 @@ namespace BuildPatchServices
 		FString IgnoreListFile;
 		// The path to a file containing a \r\n separated list of RootDirectory relative files followed by attribute keywords.
 		FString AttributeListFile;
-		// The order in which to stream the build files.
-		EFileSortOrder FileSortOrder = EFileSortOrder::AlphabeticalTagThenFilename;
 		// The set of identifiers which the prerequisites satisfy.
 		TSet<FString> PrereqIds;
 		// The display name of the prerequisites installer.
@@ -413,26 +379,14 @@ namespace BuildPatchServices
 		FString PrereqPath;
 		// The command line arguments for the prerequisites installer.
 		FString PrereqArgs;
-		// The path to the uninstall custom action executable.
-		FString UninstallActionPath;
-		// The command line arguments for the uninstall custom action executable.
-		FString UninstallActionArgs;
 		// The maximum age (in days) of existing data files which can be reused in this build.
-		float DataAgeThreshold = TNumericLimits<float>::Max();
+		float DataAgeThreshold;
 		// Indicates whether data age threshold should be honored. If false, ALL data files can be reused.
-		bool bShouldHonorReuseThreshold = false;
+		bool bShouldHonorReuseThreshold;
 		// The chunk window size to be used when saving out new data.
-		uint32 OutputChunkWindowSize = 1024 * 1024;
+		uint32 OutputChunkWindowSize;
 		// Indicates whether any window size chunks should be matched, rather than just out output window size.
-		bool bShouldMatchAnyWindowSize = true;
-		// Indicates that if a chunk was already found in the cloud directory, to resave it anyway.
-		bool bResaveExistingChunks = false;
-		// Indicates that if a chunk was matched from a previous build, to resave it anyway.
-		bool bResaveKnownChunks = false;
-		// The encryption secret key to use for newly created chunk files, and the manifest itself.
-		TArray<uint8> EncryptionSecretKey;
-		// An ID that identifies the secret key above, used to know which secrets are required for each manifest & chunk.
-		FGuid EncryptionSecretId;
+		bool bShouldMatchAnyWindowSize;
 		// Map of custom fields to add to the manifest.
 		TMap<FString, FVariant> CustomFields;
 		// The cloud directory that all patch data will be saved to. An empty value will use module's global setting.
@@ -440,52 +394,11 @@ namespace BuildPatchServices
 		// The output manifest filename.
 		FString OutputFilename;
 		// Allow Manifest Creation for builds with no data
-		bool bAllowEmptyBuild = false;
-		// Whether to follow symlinks, or if false, replicate them. True would process the build as if all links were actual files and directories.
-		// Note that this currently only affects mac and linux systems.
-		bool bFollowSymlinks = false;
-		// SHA256 and MD5 are expensive and can slow down the chunking process, set this true to skip calculation and save as zeroed values.
-		bool bSHA1Only = false;
+		bool bAllowEmptyBuild;
 	};
 
-	// Temporary for use with deprecated module functions.
-	typedef FDirectoryChunkerConfiguration FGenerationConfiguration;
-	typedef FDirectoryChunkerConfiguration FChunkBuildConfiguration;
-
-	/**
-	 * An enum defining the units of DiffAbortThreshold value.
-	 */
-	enum class EDiffAbortThresholdUnits : uint8
-	{
-		Absolute = 0,
-		Percentage,
-	};
-
-	/**
-	 * Defines the threshold for the original delta size, for which we would abort and not process.
-	 */
-	struct FDiffAbortThreshold
-	{
-	public:
-
-		// A threshold for the original delta size, for which we would abort and not process.
-		uint64 Value = 0ULL;
-
-		// A units of measurement for Value field. 
-		EDiffAbortThresholdUnits Unit = EDiffAbortThresholdUnits::Absolute;
-	};
-
-	/**
-	 * Defines a namespace for threshold value limits.
-	 */
-	namespace DiffAbortThresholdLimits
-	{
-		// Minimum threshold value limit, expressed as a percentage
-		constexpr uint64 MinPercentage = 1ULL;
-
-		// Minimum threshold value limit, expressed in absolute units.
-		constexpr uint64 MinAbsolute = 1000ULL * 1000ULL * 1000ULL;
-	}
+	// Temporary for use with deprecated module function.
+	typedef FChunkBuildConfiguration FGenerationConfiguration;
 
 	/**
 	 * Defines a list of all options for the chunk delta optimisation task.
@@ -504,37 +417,13 @@ namespace BuildPatchServices
 		// A full file or http path for the manifest to be used as the destination build.
 		FString ManifestBUri;
 		// The cloud directory that all patch data will be saved to. An empty value will use ManifestB's directory.
-		FString OutputCloudDirectory;
-		// The cloud directories that existing patch data can be downloaded from. An empty array will use ManifestB's directory.
-		TArray<FString> DownloadCloudDirectories;
+		FString CloudDirectory;
 		// The window size to use for find new matches.
 		uint32 ScanWindowSize;
 		// The chunk size to use for saving new diff data.
 		uint32 OutputChunkSize;
-		// Indicates that if a chunk was already found in the cloud directory, to resave it anyway.
-		bool bResaveExistingChunks;
 		// A threshold for the original delta size, for which we would abort and not process.
-		TOptional<FDiffAbortThreshold> DiffAbortThreshold;
-		// Map of available encryption secrets, if any are missing, the process will fail.
-		TMap<FGuid, TArray<uint8>> EncryptionSecrets;
-		// Array of message handlers to provide signed URLs for source build chunks downloads.
-		TArray<FMessageHandler*> MessageHandlersA;
-		// Array of message handlers to provide signed URLs for destination build chunks and delta file downloads.
-		TArray<FMessageHandler*> MessageHandlersB;
-
-		// The old and new build aliases. Tags in the old and new build will be wholesale replaced by any aliases
-		// in these maps, allowing for control over what data is available for the patching system to match from. By default
-		// matches are only allowed from the same tag, with this one can virtually replace a set of tags with the same tag, allowing
-		// the patcher to select matches from all of the aliased tags.
-		TMap<FString, FString> ManifestATagAliases;
-		TMap<FString, FString> ManifestBTagAliases;
-		
-		// The custom optimized delta filename to use for generating this optimized delta. If used, all BPS modes
-		// that request an optimized delta will need the same trailer passed in.
-		FString DeltaFilenameTrailer;
-
-		// If specified, the source information for where each chunk matches from will be output to this file.
-		FString SourceDetailsLogFilename;
+		uint64 DiffAbortThreshold;
 	};
 
 	/**
@@ -563,43 +452,38 @@ namespace BuildPatchServices
 	struct FDiffManifestsConfiguration
 	{
 	public:
+		/**
+		 * Default constructor
+		 */
+		BUILDPATCHSERVICES_API FDiffManifestsConfiguration();
+
+	public:
 		// A full file or http path for the manifest to be used as the source build.
 		FString ManifestAUri;
 		// A full file or http path for the manifest to be used as the destination build.
 		FString ManifestBUri;
-		// List of directories or http paths that can be used to request patch data. If empty, then path to ManifestA will be used.
-		TArray<FString> CloudDirs;
 		// The tag set to use to filter desired files from ManifestA.
 		TSet<FString> TagSetA;
 		// The tag set to use to filter desired files from ManifestB.
 		TSet<FString> TagSetB;
 		// Tag sets that will be used to calculate additional differential size statistics between manifests.
-		// They must all be a subset of anything used in TagSetA.
-		TArray<TSet<FString>> CompareTagSetsA;
-		// If set, the tagset comparison will use these as the new tags and CompareTagSets will be the old installed tags, to allow for
-		// comparing the diff when the installed set of tags changes.
-		TArray<TSet<FString>> CompareTagSetsB;
+		// They must all be a subset of anything used in TagSetB.
+		TArray<TSet<FString>> CompareTagSets;
 		// A full file path where a JSON object will be saved for the diff details.Empty string if not desired.
 		FString OutputFilePath;
-		// Array of message handlers to provide signed URIs for delta file.
-		TArray<FMessageHandler*> MessageHandlers;
 
 		// A destination base directory to use for writing out patch description files for the patch between the two
 		// manifest.
 		FString OutputPatchDescriptorPath;
 
-		// By default, DiffManifest will use TryFetchContinueWithout and will, as a result, show large patches. If your workflows are such that
-		// you always expect an optimized delta, set this to cause DiffManifest to fail instead of show irrelevant data.
-		bool bRequireOptimizedDelta = false;
+		// If true, the tool will throw an error if the optimized delta file is missing.
+		bool bRequireOptimizedDelta=false;
 
 		// If true, only emit patch descriptors and not the entirety of the diff manifests output.
-		bool bOnlyPatchDescriptors = false;
-
+		bool bOnlyPatchDescriptors=false;
+		
 		// If true, emit simulated installation time estimations
-		bool bSimulateInstallTimes = false;
-
-		// The custom optimized delta filename to use, if desired.
-		FString DeltaFilenameTrailer;
+		bool bEmitInstallTime=true;
 	};
 
 	/**
@@ -654,101 +538,6 @@ namespace BuildPatchServices
 		uint64 MaxOutputFileSize;
 		// A full file path to use when saving the json output data.
 		FString ResultDataFilePath;
-		// Optional flag for ignoring manifest file invalid tags
-		bool bIgnoreManifestFileInvalidTags;
-		// Optional flag for ignoring manifest describing a previous build file invalid tags
-		bool bIgnorePrevManifestFileInvalidTags;
-
-		// Optional specification for non-standard optimized delta
-		FString DeltaFilenameTrailer;
-	};
-
-	/**
-	 * Defines a list of all options for the chunk harvesting task.
-	 */
-	struct FChunkHarvesterConfiguration
-	{
-	public:
-		/**
-		 * Default constructor
-		 */
-		BUILDPATCHSERVICES_API FChunkHarvesterConfiguration();
-
-	public:
-		// Set an override feature level to output newer format.
-		EFeatureLevel FeatureLevelOverride;
-		// A full file path to the manifest to enumerate chunks from.
-		FString ManifestFilePath;
-		// The directory containing the binary image to be read.
-		FString BuildRoot;
-		// The directory where existing data will be recognized from, and new data added to.
-		FString CloudDir;
-		// Indicates that if a chunk was already found in the cloud directory, to resave it anyway.
-		bool bResaveExistingChunks;
 	};
 }
 
-static_assert((uint32)BuildPatchServices::EFileSortOrder::InvalidOrMax == 2, "Please add support for the extra values to the Lex functions below.");
-
-inline const TCHAR* LexToString(BuildPatchServices::EFileSortOrder FileSortOrder)
-{
-#define CASE_ENUM_TO_STR(Value) case BuildPatchServices::EFileSortOrder::Value: return TEXT(#Value)
-	switch (FileSortOrder)
-	{
-		CASE_ENUM_TO_STR(AlphabeticalFilename);
-		CASE_ENUM_TO_STR(AlphabeticalTagThenFilename);
-		default: return TEXT("InvalidOrMax");
-	}
-#undef CASE_ENUM_TO_STR
-}
-
-inline void LexFromString(BuildPatchServices::EFileSortOrder& FileSortOrder, const TCHAR* Buffer)
-{
-#define RETURN_IF_EQUAL(Value) if (FCString::Stricmp(Buffer, TEXT(#Value)) == 0) { FileSortOrder = BuildPatchServices::EFileSortOrder::Value; return; }
-	const TCHAR* const Prefix = TEXT("EFileSortOrder::");
-	const SIZE_T PrefixLen = FCString::Strlen(Prefix);
-	if (FCString::Strnicmp(Buffer, Prefix, PrefixLen) == 0)
-	{
-		Buffer += PrefixLen;
-	}
-	RETURN_IF_EQUAL(AlphabeticalFilename);
-	RETURN_IF_EQUAL(AlphabeticalTagThenFilename);
-	// Did not match
-	FileSortOrder = BuildPatchServices::EFileSortOrder::InvalidOrMax;
-#undef RETURN_IF_EQUAL
-}
-inline FString LexToString(const TOptional<BuildPatchServices::FDiffAbortThreshold>& DiffAbortThreshold)
-{
-	constexpr auto* DiffAbortThresholdString = TEXT("Never Abort");
-	if (!DiffAbortThreshold.IsSet())
-	{
-		return DiffAbortThresholdString;
-	}
-
-	switch (DiffAbortThreshold.GetValue().Unit)
-	{
-	case BuildPatchServices::EDiffAbortThresholdUnits::Absolute:
-		return FString::FormatAsNumber(int32(DiffAbortThreshold.GetValue().Value / (1024 * 1024))) + TEXT(" MiB");
-	case BuildPatchServices::EDiffAbortThresholdUnits::Percentage:
-		return FString::FormatAsNumber(int32(DiffAbortThreshold.GetValue().Value)) + TEXT("%");
-	default:
-		checkf(false, TEXT("Unexpected EDiffAbortThresholdUnits value: %hhu"), DiffAbortThreshold.GetValue().Unit);
-		break;
-	}
-
-	return DiffAbortThresholdString;
-}
-
-inline FString LexToString(BuildPatchServices::EDiffAbortThresholdUnits Unit)
-{
-	#define CASE_ENUM_TO_STR(Value) case BuildPatchServices::EDiffAbortThresholdUnits::Value: return TEXT(#Value)
-
-	switch (Unit)
-	{
-		CASE_ENUM_TO_STR(Absolute);
-		CASE_ENUM_TO_STR(Percentage);
-		default: return FString::Printf(TEXT("Unexpected value: %hhu"), Unit);
-	}
-
-	#undef CASE_ENUM_TO_STR
-}

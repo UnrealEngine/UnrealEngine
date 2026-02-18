@@ -11,5 +11,5 @@ BUILDPATCHSERVICES_API FString BuildPatchServices::GetChunkDeltaFilename(const I
 
 BUILDPATCHSERVICES_API IBuildManifestPtr BuildPatchServices::MergeDeltaManifest(const IBuildManifestRef& Manifest, const IBuildManifestRef& Delta)
 {
-	return FBuildMergeManifests::MergeDeltaManifest(StaticCastSharedRef<FBuildPatchAppManifest>(Manifest).Get(), StaticCastSharedRef<FBuildPatchAppManifest>(Delta).Get());
+	return FBuildMergeManifests::MergeDeltaManifest(StaticCastSharedRef<FBuildPatchAppManifest>(Manifest), StaticCastSharedRef<FBuildPatchAppManifest>(Delta));
 }

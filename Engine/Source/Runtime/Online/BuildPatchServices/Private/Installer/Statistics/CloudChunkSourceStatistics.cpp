@@ -2,7 +2,6 @@
 
 #include "Installer/Statistics/CloudChunkSourceStatistics.h"
 #include "Misc/ScopeLock.h"
-#include "Algo/Find.h"
 #include "Core/AsyncHelpers.h"
 #include "Common/StatsCollector.h"
 #include "Installer/InstallerAnalytics.h"
@@ -30,16 +29,11 @@ namespace BuildPatchServices
 		virtual void OnDownloadHealthUpdated(EBuildPatchDownloadHealth DownloadHealth) override;
 		virtual void OnSuccessRateUpdated(float SuccessRate) override;
 		virtual void OnActiveRequestCountUpdated(uint32 RequestCount) override;
-		virtual void OnActiveRequestCountAvgUpdated(int32 AverageRequestCount) override;
 		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override;
-		virtual void OnChunkDecrypted(uint64 DecryptionCycles) override;
-		virtual void OnCloudDirectoryDataReceived(const FString& CloudDirectory, uint64 BytesDownloaded) override;
-		virtual void OnCloudDirectoryError(const FString& CloudDirectory) override;
 		// ICloudChunkSourceStat interface end.
 
 		// ICloudChunkSourceStatistics interface begin.
 		virtual uint64 GetRequiredDownloadSize() const override;
-		virtual uint64 GetDownloadedBytes() const override;
 		virtual uint64 GetNumCorruptChunkDownloads() const override;
 		virtual uint64 GetNumAbortedChunkDownloads() const override;
 		virtual float GetDownloadSuccessRate() const override;
@@ -47,10 +41,6 @@ namespace BuildPatchServices
 		virtual TArray<float> GetDownloadHealthTimers() const override;
 		virtual uint32 GetCurrentRequestCount() const override;
 		virtual uint32 GetPeakRequestCount() const override;
-		virtual uint32 GetAvgRequestCount() const override;
-		virtual const TCHAR* GetExperimentVariant() const override;
-		virtual double GetTotalDecryptTime() const override;
-		virtual const TArray<FCloudDirectoryStats>& GetCloudDirectoryStats() const override;
 		// ICloudChunkSourceStatistics interface end.
 
 	private:
@@ -64,13 +54,10 @@ namespace BuildPatchServices
 		FThreadSafeInt32 ChunkSuccessRate;
 		FThreadSafeInt32 CurrentRequestCount;
 		volatile uint32 PeakRequestCount;
-		FThreadSafeInt32 AvgRequestCount;
 		mutable FCriticalSection ThreadLockCs;
 		EBuildPatchDownloadHealth CurrentHealth;
 		int64 CyclesAtLastHealthState;
 		TArray<float> HealthStateTimes;
-		FThreadSafeInt64 TotalDecryptCycles;
-		TArray<FCloudDirectoryStats> CloudDirectoryStats;
 	};
 
 	FCloudChunkSourceStatistics::FCloudChunkSourceStatistics(IInstallerAnalytics* InInstallerAnalytics, FBuildPatchProgress* InBuildProgress, IFileOperationTracker* InFileOperationTracker)
@@ -84,12 +71,9 @@ namespace BuildPatchServices
 		, ChunkSuccessRate(0)
 		, CurrentRequestCount(0)
 		, PeakRequestCount(0)
-		, AvgRequestCount(0)
 		, ThreadLockCs()
 		, CurrentHealth(EBuildPatchDownloadHealth::Excellent)
 		, CyclesAtLastHealthState(0)
-		, TotalDecryptCycles(0)
-		, CloudDirectoryStats()
 	{
 		// Initialize health states to zero time.
 		HealthStateTimes.AddZeroed((int32)EBuildPatchDownloadHealth::NUM_Values);
@@ -171,61 +155,14 @@ namespace BuildPatchServices
 		AsyncHelpers::LockFreePeak<int32>((volatile int32*)&PeakRequestCount, (int32)RequestCount);
 	}
 
-	void FCloudChunkSourceStatistics::OnActiveRequestCountAvgUpdated(int32 InAverageRequestCount)
-	{
-		AvgRequestCount.Set(InAverageRequestCount);
-	}
-
 	void FCloudChunkSourceStatistics::OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds)
 	{
 		FileOperationTracker->OnDataStateUpdate(ChunkIds, EFileOperationState::PendingRemoteCloudData);
 	}
 
-	void FCloudChunkSourceStatistics::OnChunkDecrypted(uint64 DecryptionCycles)
-	{
-		TotalDecryptCycles.Add(DecryptionCycles);
-	}
-
-	void FCloudChunkSourceStatistics::OnCloudDirectoryDataReceived(const FString& CloudDirectory, uint64 ReceivedData)
-	{
-		FCloudDirectoryStats* Stats = Algo::FindBy(CloudDirectoryStats, CloudDirectory, &FCloudDirectoryStats::CloudDirectory);
-		if (Stats != nullptr)
-		{
-			Stats->TotalReceivedData += ReceivedData;
-		}
-		else
-		{
-			FCloudDirectoryStats NewStats;
-			NewStats.CloudDirectory = CloudDirectory;
-			NewStats.TotalReceivedData = ReceivedData;
-			CloudDirectoryStats.Add(NewStats);
-		}
-	}
-
-	void FCloudChunkSourceStatistics::OnCloudDirectoryError(const FString& CloudDirectory)
-	{
-		FCloudDirectoryStats* Stats = Algo::FindBy(CloudDirectoryStats, CloudDirectory, &FCloudDirectoryStats::CloudDirectory);
-		if (Stats != nullptr)
-		{
-			Stats->ErrorCount += 1;
-		}
-		else
-		{
-			FCloudDirectoryStats NewStats;
-			NewStats.CloudDirectory = CloudDirectory;
-			NewStats.ErrorCount = 1;
-			CloudDirectoryStats.Add(NewStats);
-		}
-	}
-
 	uint64 FCloudChunkSourceStatistics::GetRequiredDownloadSize() const
 	{
 		return TotalBytesRequired.GetValue();
-	}
-
-	uint64 FCloudChunkSourceStatistics::GetDownloadedBytes() const
-	{
-		return TotalBytesReceived.GetValue();
 	}
 
 	uint64 FCloudChunkSourceStatistics::GetNumCorruptChunkDownloads() const
@@ -263,26 +200,6 @@ namespace BuildPatchServices
 	uint32 FCloudChunkSourceStatistics::GetPeakRequestCount() const
 	{
 		return PeakRequestCount;
-	}
-
-	uint32 FCloudChunkSourceStatistics::GetAvgRequestCount() const
-	{
-		return AvgRequestCount.GetValue();
-	}
-
-	const TCHAR* FCloudChunkSourceStatistics::GetExperimentVariant() const
-	{
-		return nullptr;
-	}
-
-	double FCloudChunkSourceStatistics::GetTotalDecryptTime() const
-	{
-		return FStatsCollector::CyclesToSeconds(TotalDecryptCycles.GetValue());
-	}
-
-	const TArray<FCloudDirectoryStats>& FCloudChunkSourceStatistics::GetCloudDirectoryStats() const
-	{
-		return CloudDirectoryStats;
 	}
 
 	ICloudChunkSourceStatistics* FCloudChunkSourceStatisticsFactory::Create(IInstallerAnalytics* InstallerAnalytics, FBuildPatchProgress* BuildProgress, IFileOperationTracker* FileOperationTracker)

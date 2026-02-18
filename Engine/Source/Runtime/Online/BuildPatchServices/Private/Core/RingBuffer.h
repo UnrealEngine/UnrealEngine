@@ -193,12 +193,7 @@ template< typename DataType >
 void TRingBuffer< DataType >::Enqueue(const DataType& Val)
 {
 	Data[DataIndex++] = Val;
-
-	if (DataIndex == BufferDataSize)
-	{
-		DataIndex = 0;
-	}
-
+	DataIndex %= BufferDataSize;
 	++TotalNumDataPushed;
 	NumDataAvailable = FMath::Clamp< uint32 >(NumDataAvailable + 1, 0, BufferDataSize);
 }
@@ -214,10 +209,7 @@ void TRingBuffer< DataType >::Enqueue(const DataType* ValBuf, const uint32& BufL
 		FMemory::Memcpy(Data, ValBuf + FirstPartLen, sizeof(DataType)* (BufLen - FirstPartLen));
 	}
 	DataIndex += BufLen;
-	if (DataIndex >= BufferDataSize)
-	{
-		DataIndex -= BufferDataSize;
-	}
+	DataIndex %= BufferDataSize;
 	TotalNumDataPushed += BufLen;
 	NumDataAvailable = FMath::Clamp<uint32>(NumDataAvailable + BufLen, 0, BufferDataSize);
 }

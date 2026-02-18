@@ -131,13 +131,6 @@ namespace BuildPatchServices
 			return false;
 		}
 
-		virtual TArray<FString> GetCustomFieldNames() const override
-		{
-			TArray<FString> CustomFieldNames;
-			CustomFields.GenerateKeyArray(CustomFieldNames);
-			return CustomFieldNames;
-		}
-
 		virtual const IManifestFieldPtr GetCustomField(const FString& FieldName) const override
 		{
 			return MakeShareable(new FMockManifestField(CustomFields[FieldName]));
@@ -183,7 +176,7 @@ namespace BuildPatchServices
 			return true;
 		}
 
-		virtual bool SaveToFile(const FString& Filename, EFeatureLevel InFeatureLevel, FSHAHash* OutSHA1Hash, FMD5Hash* OutMD5Hash) override
+		virtual bool SaveToFile(const FString& Filename, EFeatureLevel InFeatureLevel) override
 		{
 			return true;
 		}
@@ -240,31 +233,6 @@ namespace BuildPatchServices
 		virtual int64 GetFileSize(const TSet <FString>& Filenames) const override
 		{
 			return GetFileSize(Filenames.Array());
-		}
-
-		virtual EFileMetaFlags GetFileMetaFlags(const FString& Filename) const override
-		{
-			return FileManifests[Filename].FileMetaFlags;
-		}
-
-		virtual const FMD5Hash* GetFileMD5Hash(const FString& Filename) const override
-		{
-			return &FileManifests[Filename].MD5Hash;
-		}
-
-		virtual const FSHAHash* GetFileSHA1Hash(const FString& Filename) const override
-		{
-			return &FileManifests[Filename].SHA1Hash;
-		}
-
-		virtual const FSHA256Signature* GetFileSHA256Hash(const FString& Filename) const override
-		{
-			return &FileManifests[Filename].SHA256Hash;
-		}
-
-		virtual const FString* GetFileMIMEType(const FString& Filename) const override
-		{
-			return &FileManifests[Filename].MIMEType;
 		}
 
 		virtual uint32 GetNumFiles() const override
@@ -339,16 +307,6 @@ namespace BuildPatchServices
 			{
 				OutHash = ChunkInfos[ChunkGuid].ShaHash;
 				return FMemory::Memcmp(OutHash.Hash, Zero, FSHA1::DigestSize) != 0;
-			}
-			return false;
-		}
-
-		virtual bool GetChunkEncryptionSecretId(const FGuid& ChunkGuid, FGuid& OutEncryptionSecretId) const override
-		{
-			if (ChunkInfos.Contains(ChunkGuid))
-			{
-				OutEncryptionSecretId = ChunkInfos[ChunkGuid].EncryptionSecretId;
-				return OutEncryptionSecretId.IsValid();
 			}
 			return false;
 		}

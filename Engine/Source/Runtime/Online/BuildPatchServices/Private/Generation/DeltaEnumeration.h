@@ -19,19 +19,7 @@ namespace BuildPatchServices
 	typedef FGuid FDeltaChunkId;
 	typedef FSetElementId FFilenameId;
 	typedef FSetElementId FShaId;
-
-	struct FChunkBuildReferenceSourceFile
-	{
-		FFilenameId Filename;
-		TSet<FString> Tagset;
-		uint64 Location;
-	};
-
-	struct FChunkBuildReference
-	{
-		TArray<FChunkPart> ChunkParts;
-		TArray<FChunkBuildReferenceSourceFile> FileReferences;
-	};
+	typedef TTuple<TArray<FChunkPart>, FFilenameId, TSet<FString>, uint64> FChunkBuildReference;
 
 	class IDeltaChunkEnumeration
 	{
@@ -39,7 +27,6 @@ namespace BuildPatchServices
 		virtual ~IDeltaChunkEnumeration() = default;
 		virtual void Run() = 0;
 		virtual bool IsComplete() const = 0;
-		virtual bool IsSuccess() const = 0;
 		virtual const TMap<uint64, TSet<FDeltaChunkId>>& GetChunkInventory() const = 0;
 		virtual const TMap<FDeltaChunkId, FShaId>& GetChunkShaHashes() const = 0;
 		virtual const TMap<FDeltaChunkId, FChunkBuildReference>& GetChunkBuildReferences() const = 0;
@@ -57,6 +44,6 @@ namespace BuildPatchServices
 	class FDeltaChunkEnumerationFactory
 	{
 	public:
-		static IDeltaChunkEnumeration* Create(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize, const TMap<FString, FString>& InAliasedTags);
+		static IDeltaChunkEnumeration* Create(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize);
 	};
 }

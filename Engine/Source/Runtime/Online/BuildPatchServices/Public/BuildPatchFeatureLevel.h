@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/Platform.h"
 
 namespace BuildPatchServices
 {
@@ -47,20 +48,6 @@ namespace BuildPatchServices
 		UsesRuntimeGeneratedBuildId,
 		// Manifest uses a build id generated unique at build time, and stored in manifest.
 		UsesBuildTimeGeneratedBuildId,
-		// Manifests generated with this feature level onwards will store the MD5 hash and the calculated MIME type of each file.
-		StoresFileMD5HashesAndMIMEType,
-		// Manifests generated with this feature level onwards will store the SHA256 hash of each file.
-		StoresFileSHA256Hashes,
-		// Added support for Uninstall Actions.
-		StoresUninstallActions,
-		// Added full support for chunk encryption, additionally stores encyption secrets, as well as the CompressedDataSize and AuthTag
-		// for each chunk. Chunks from here onwards are stored in ChunksV5.
-		ChunkEncryptionSupport,
-		// Added the secretID as part of the chunk pathing within a CloudDir
-		ChunksStoredBySecret,
-		// Completed full support for BPS data encryption, if a manifest got encrypted, it will additionally store encryption data
-		// and most fields will have been replaced by empty or functional but not accurate data.
-		ManifestEncryptionSupport,
 
 		// !! Always after the latest version entry, signifies the latest version plus 1 to allow the following Latest alias.
 		LatestPlusOne,
@@ -70,10 +57,6 @@ namespace BuildPatchServices
 		LatestNoChunks = StoresChunkFileSizes,
 		// An alias to provide the latest version of a manifest supported by a json serialized format.
 		LatestJson = StoresPrerequisiteIds,
-		// An alias to provide the latest version of a manifest supported by generation runs on platforms without OpenSSL module support.
-		LatestNoOpenSSL = StoresFileMD5HashesAndMIMEType,
-		// An alias to provide the latest version of a manifest with unencrypted chunks.
-		LatestUnencryptedChunks = StoresUninstallActions,
 		// An alias to provide the first available version of optimised delta manifest saving.
 		FirstOptimisedDelta = UsesRuntimeGeneratedBuildId,
 
@@ -86,89 +69,19 @@ namespace BuildPatchServices
 		// This is for UObject default, so that we always serialize it.
 		Invalid = -1
 	};
-}
 
-inline const TCHAR* LexToString(BuildPatchServices::EFeatureLevel FeatureLevel)
-{
-	static_assert((int32)BuildPatchServices::EFeatureLevel::Latest == 24, "Please add support for the extra values below.");
-#define CASE_ENUM_TO_STR(Value) case BuildPatchServices::EFeatureLevel::Value: return TEXT(#Value)
-	switch (FeatureLevel)
-	{
-		CASE_ENUM_TO_STR(Original);
-		CASE_ENUM_TO_STR(CustomFields);
-		CASE_ENUM_TO_STR(StartStoringVersion);
-		CASE_ENUM_TO_STR(DataFileRenames);
-		CASE_ENUM_TO_STR(StoresIfChunkOrFileData);
-		CASE_ENUM_TO_STR(StoresDataGroupNumbers);
-		CASE_ENUM_TO_STR(ChunkCompressionSupport);
-		CASE_ENUM_TO_STR(StoresPrerequisitesInfo);
-		CASE_ENUM_TO_STR(StoresChunkFileSizes);
-		CASE_ENUM_TO_STR(StoredAsCompressedUClass);
-		CASE_ENUM_TO_STR(UNUSED_0);
-		CASE_ENUM_TO_STR(UNUSED_1);
-		CASE_ENUM_TO_STR(StoresChunkDataShaHashes);
-		CASE_ENUM_TO_STR(StoresPrerequisiteIds);
-		CASE_ENUM_TO_STR(StoredAsBinaryData);
-		CASE_ENUM_TO_STR(VariableSizeChunksWithoutWindowSizeChunkInfo);
-		CASE_ENUM_TO_STR(VariableSizeChunks);
-		CASE_ENUM_TO_STR(UsesRuntimeGeneratedBuildId);
-		CASE_ENUM_TO_STR(UsesBuildTimeGeneratedBuildId);
-		CASE_ENUM_TO_STR(StoresFileMD5HashesAndMIMEType);
-		CASE_ENUM_TO_STR(StoresFileSHA256Hashes);
-		CASE_ENUM_TO_STR(StoresUninstallActions);
-		CASE_ENUM_TO_STR(ChunkEncryptionSupport);
-		CASE_ENUM_TO_STR(ChunksStoredBySecret);
-		CASE_ENUM_TO_STR(ManifestEncryptionSupport);
-		CASE_ENUM_TO_STR(BrokenJsonVersion);
-		default: return TEXT("InvalidOrMax");
-	}
-#undef CASE_ENUM_TO_STR
-}
+	/**
+	 * Returns the string representation of the EFeatureLevel value. Used for analytics and logging only.
+	 * @param FeatureLevel  The feature level enum value.
+	 * @return The string representation.
+	 */
+	BUILDPATCHSERVICES_API const TCHAR* FeatureLevelToString(const EFeatureLevel& FeatureLevel);
 
-inline void LexFromString(BuildPatchServices::EFeatureLevel& FeatureLevel, const TCHAR* Buffer)
-{
-	static_assert((int32)BuildPatchServices::EFeatureLevel::Latest == 24, "Please add support for the extra values below.");
-#define RETURN_IF_EQUAL(Value) if (FCString::Stricmp(Buffer, TEXT(#Value)) == 0) { FeatureLevel = BuildPatchServices::EFeatureLevel::Value; return; }
-	const TCHAR* const Prefix = TEXT("EFeatureLevel::");
-	const SIZE_T PrefixLen = FCString::Strlen(Prefix);
-	if (FCString::Strnicmp(Buffer, Prefix, PrefixLen) == 0)
-	{
-		Buffer += PrefixLen;
-	}
-	RETURN_IF_EQUAL(Original);
-	RETURN_IF_EQUAL(CustomFields);
-	RETURN_IF_EQUAL(StartStoringVersion);
-	RETURN_IF_EQUAL(DataFileRenames);
-	RETURN_IF_EQUAL(StoresIfChunkOrFileData);
-	RETURN_IF_EQUAL(StoresDataGroupNumbers);
-	RETURN_IF_EQUAL(ChunkCompressionSupport);
-	RETURN_IF_EQUAL(StoresPrerequisitesInfo);
-	RETURN_IF_EQUAL(StoresChunkFileSizes);
-	RETURN_IF_EQUAL(StoredAsCompressedUClass);
-	RETURN_IF_EQUAL(UNUSED_0);
-	RETURN_IF_EQUAL(UNUSED_1);
-	RETURN_IF_EQUAL(StoresChunkDataShaHashes);
-	RETURN_IF_EQUAL(StoresPrerequisiteIds);
-	RETURN_IF_EQUAL(StoredAsBinaryData);
-	RETURN_IF_EQUAL(VariableSizeChunksWithoutWindowSizeChunkInfo);
-	RETURN_IF_EQUAL(VariableSizeChunks);
-	RETURN_IF_EQUAL(UsesRuntimeGeneratedBuildId);
-	RETURN_IF_EQUAL(UsesBuildTimeGeneratedBuildId);
-	RETURN_IF_EQUAL(StoresFileMD5HashesAndMIMEType);
-	RETURN_IF_EQUAL(StoresFileSHA256Hashes);
-	RETURN_IF_EQUAL(StoresUninstallActions);
-	RETURN_IF_EQUAL(ChunkEncryptionSupport);
-	RETURN_IF_EQUAL(ChunksStoredBySecret);
-	RETURN_IF_EQUAL(ManifestEncryptionSupport);
-	RETURN_IF_EQUAL(LatestPlusOne);
-	RETURN_IF_EQUAL(Latest);
-	RETURN_IF_EQUAL(LatestNoChunks);
-	RETURN_IF_EQUAL(LatestJson);
-	RETURN_IF_EQUAL(LatestUnencryptedChunks);
-	RETURN_IF_EQUAL(FirstOptimisedDelta);
-	RETURN_IF_EQUAL(StoresUniqueBuildId);
-	RETURN_IF_EQUAL(BrokenJsonVersion);
-	// Did not match
-	FeatureLevel = BuildPatchServices::EFeatureLevel::Invalid;
-#undef RETURN_IF_EQUAL
+	/**
+	 * Parses the provided string into the relevant EFeatureLevel value, if it matches.
+	 * @param FeatureLevelString    The string to try parse.
+	 * @param FeatureLevel          Receives the enum value if successful.
+	 * @return true if successfully parsed.
+	 */
+	BUILDPATCHSERVICES_API bool FeatureLevelFromString(const TCHAR* FeatureLevelString, EFeatureLevel& FeatureLevel);
 }

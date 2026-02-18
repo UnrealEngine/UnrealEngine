@@ -100,13 +100,13 @@ namespace BuildPatchServices
 		: public TSharedFromThis<FDownloadServiceImpl>
 	{
 	public:
-		FDownloadServiceImpl(TSharedPtr<IHttpManager> HttpManager, TSharedPtr<IFileSystem> FileSystem, TSharedPtr<IDownloadServiceStat> DownloadServiceStat, TSharedPtr<IInstallerAnalytics> InstallerAnalytics);
+		FDownloadServiceImpl(IHttpManager* HttpManager, IFileSystem* FileSystem, IDownloadServiceStat* DownloadServiceStat, IInstallerAnalytics* InstallerAnalytics);
 		~FDownloadServiceImpl();
 
 		void CancelAllRequests();
 
 		// IDownloadService interface begin.
-		bool RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate, int32* OutRequestId = nullptr);
+		int32 RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate);
 		void RequestCancel(int32 RequestId);
 		void RequestAbandon(int32 RequestId);
 		// IDownloadService interface end.
@@ -117,10 +117,10 @@ namespace BuildPatchServices
 		IDownloadServiceStat::FDownloadRecord MakeDownloadRecord(int32 RequestId, FString Uri);
 
 	private:
-		TSharedPtr<IHttpManager> HttpManager;
-		TSharedPtr<IFileSystem> FileSystem;
-		TSharedPtr<IDownloadServiceStat> DownloadServiceStat;
-		TSharedPtr<IInstallerAnalytics> InstallerAnalytics;
+		IHttpManager* HttpManager = nullptr;
+		IFileSystem* FileSystem = nullptr;
+		IDownloadServiceStat* DownloadServiceStat = nullptr;
+		IInstallerAnalytics* InstallerAnalytics = nullptr;
 
 		std::atomic<int32> RequestIdCounter;
 
@@ -136,7 +136,7 @@ namespace BuildPatchServices
 		: public IDownloadService
 	{
 	public:
-		FDownloadService(TSharedPtr<IHttpManager> HttpManager, TSharedPtr<IFileSystem> FileSystem, TSharedPtr<IDownloadServiceStat> DownloadServiceStat, TSharedPtr<IInstallerAnalytics> InstallerAnalytics)
+		FDownloadService(IHttpManager* HttpManager, IFileSystem* FileSystem, IDownloadServiceStat* DownloadServiceStat, IInstallerAnalytics* InstallerAnalytics)
 			: Impl(MakeShared<FDownloadServiceImpl>(HttpManager, FileSystem, DownloadServiceStat, InstallerAnalytics))
 		{}
 		~FDownloadService()
@@ -145,14 +145,14 @@ namespace BuildPatchServices
 		}
 
 		// IDownloadService interface begin.
-		virtual bool RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate, int32* OutRequestId = nullptr) override
+		virtual int32 RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) override
 		{
 			TMap<FString, FString> RequestHeaders;
-			return Impl->RequestFileWithHeaders(FileUri, RequestHeaders, OnCompleteDelegate, OnProgressDelegate, OutRequestId);
+			return Impl->RequestFileWithHeaders(FileUri, RequestHeaders, OnCompleteDelegate, OnProgressDelegate);
 		}
-		virtual bool RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate, int32* OutRequestId = nullptr) override
+		int32 RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate)
 		{
-			return Impl->RequestFileWithHeaders(FileUri, RequestHeaders, OnCompleteDelegate, OnProgressDelegate, OutRequestId);
+			return Impl->RequestFileWithHeaders(FileUri, RequestHeaders, OnCompleteDelegate, OnProgressDelegate);
 		}
 		virtual void RequestCancel(int32 RequestId) override { Impl->RequestCancel(RequestId); }
 		virtual void RequestAbandon(int32 RequestId) override { Impl->RequestAbandon(RequestId); }
@@ -162,7 +162,7 @@ namespace BuildPatchServices
 		TSharedRef<FDownloadServiceImpl> Impl;
 	};
 
-	FDownloadServiceImpl::FDownloadServiceImpl(TSharedPtr<IHttpManager> InHttpManager, TSharedPtr<IFileSystem> InFileSystem, TSharedPtr<IDownloadServiceStat> InDownloadServiceStat, TSharedPtr<IInstallerAnalytics> InInstallerAnalytics)
+	FDownloadServiceImpl::FDownloadServiceImpl(IHttpManager* InHttpManager, IFileSystem* InFileSystem, IDownloadServiceStat* InDownloadServiceStat, IInstallerAnalytics* InInstallerAnalytics)
 		: HttpManager(InHttpManager)
 		, FileSystem(InFileSystem)
 		, DownloadServiceStat(InDownloadServiceStat)
@@ -191,14 +191,9 @@ namespace BuildPatchServices
 		// callbacks and removal handled by completion delegates
 	}
 
-	bool FDownloadServiceImpl::RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate, int32* OutRequestId)
+	int32 FDownloadServiceImpl::RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& RequestHeaders, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate)
 	{
 		const int32 RequestId = ++RequestIdCounter;
-		if (OutRequestId)
-		{
-			*OutRequestId = RequestId;
-		}
-
 
 		// Save the delegates.
 		{
@@ -249,10 +244,9 @@ namespace BuildPatchServices
 				InstallerAnalytics->TrackRequest(Request);
 
 				DownloadRecord.bSuccess = bSucceeded;
-				DownloadRecord.ResponseCode = Response.IsValid() ? Response->GetResponseCode() : (int32)Request->GetFailureReason();
+				DownloadRecord.ResponseCode = Response.IsValid() ? Response->GetResponseCode() : INDEX_NONE;
 				DownloadRecord.SpeedRecord.CyclesEnd = FStatsCollector::GetCycles();
 				DownloadRecord.SpeedRecord.Size = Response.IsValid() ? Response->GetContent().Num() : 0;
-				DownloadRecord.FailureReason = Request->GetFailureReason();
 				
 				FDownloadDelegates Delegates;
 				bool bFoundDelegates = false;
@@ -281,23 +275,16 @@ namespace BuildPatchServices
 		{
 			// Load file from drive/network.
 			TUniquePtr<FFileRequest> FileRequest = MakeUnique<FFileRequest>();
-			FFileRequest* FileRequestPtr = FileRequest.Get();
+			FileRequest->Task = MakeFileLoadTask(RequestId, FileUri, FileRequest.Get());
+
 			{
 				FScopeLock ScopeLock(&ActiveRequestsCS);
 				ActiveFileRequests.Add(RequestId, MoveTemp(FileRequest));
 			}
-
-			UE::Tasks::FTask FileLoadTask = MakeFileLoadTask(RequestId, FileUri, FileRequestPtr);
-			{
-				FScopeLock ScopeLock(&ActiveRequestsCS);
-				if (ActiveFileRequests.Contains(RequestId))
-				{
-					FileRequestPtr->Task = MoveTemp(FileLoadTask);
-				}
-			}
 		}
 		DownloadServiceStat->OnDownloadStarted(RequestId, FileUri);
-		return true;
+
+		return RequestId;
 	}
 
 	void FDownloadServiceImpl::RequestCancel(int32 RequestId)
@@ -350,9 +337,10 @@ namespace BuildPatchServices
 						FileDataArray.Reset();
 						FileDataArray.AddUninitialized(FileSize);
 						int64 BytesRead = 0;
-						while (BytesRead < FileSize)
+						bool bIsCanceled = false;
+						while (BytesRead < FileSize && !FileRequest->ShouldCancel.IsCanceled())
 						{
-							bool bIsCanceled = FileRequest->ShouldCancel.IsCanceled();
+							bIsCanceled = FileRequest->ShouldCancel.IsCanceled();
 							if (bIsCanceled)
 							{
 								bSuccess = false;
@@ -423,7 +411,7 @@ namespace BuildPatchServices
 		return DownloadRecord;
 	}
 
-	IDownloadService* FDownloadServiceFactory::Create(TSharedPtr<IHttpManager> HttpManager, TSharedPtr<IFileSystem> FileSystem, TSharedPtr<IDownloadServiceStat> DownloadServiceStat, TSharedPtr<IInstallerAnalytics> InstallerAnalytics)
+	IDownloadService* FDownloadServiceFactory::Create(IHttpManager* HttpManager, IFileSystem* FileSystem, IDownloadServiceStat* DownloadServiceStat, IInstallerAnalytics* InstallerAnalytics)
 	{
 		check(HttpManager != nullptr);
 		check(FileSystem != nullptr);

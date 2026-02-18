@@ -562,7 +562,6 @@ void FVerifierSpec::MakeUnit(BuildPatchServices::EVerifyMode Mode)
 		ManifestSet.Get(),
 		VerifyDirectory,
 		StagedFileDirectory,
-		false,
 		PerFileSubdirectories));
 
 	if (EVerifyMode::FileSizeCheckTouchedFiles == Mode || EVerifyMode::ShaVerifyTouchedFiles == Mode)

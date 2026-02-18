@@ -65,6 +65,8 @@ FChunkPartData::FChunkPartData()
 *****************************************************************************/
 FFileManifestData::FFileManifestData()
 	: Filename(TEXT(""))
+	, FileHash()
+	, FileChunkParts()
 	, bIsUnixExecutable(false)
 	, SymlinkTarget(TEXT(""))
 	, bIsReadOnly(false)
@@ -99,14 +101,6 @@ UBuildPatchManifest::~UBuildPatchManifest()
 
 namespace ManifestUObjectHelpers
 {
-	UBuildPatchManifest* CreateUBuildPatchManifestFromAsync()
-	{
-		FGCScopeGuard GCGuard;
-		UBuildPatchManifest* Data = NewObject<UBuildPatchManifest>();
-		Data->AddToRoot();
-		return Data;
-	}
-
 	BuildPatchServices::FChunkPart FromChunkPartData(const FChunkPartData& Input)
 	{
 		BuildPatchServices::FChunkPart Output;
@@ -120,14 +114,14 @@ namespace ManifestUObjectHelpers
 	{
 		BuildPatchServices::FFileManifest Output;
 		Output.Filename = Input.Filename;
-		FMemory::Memcpy(Output.SHA1Hash.Hash, Input.FileHash.Hash, FSHA1::DigestSize);
+		FMemory::Memcpy(Output.FileHash.Hash, Input.FileHash.Hash, FSHA1::DigestSize);
 		Output.ChunkParts.Empty(Input.FileChunkParts.Num());
 		Algo::Transform(Input.FileChunkParts, Output.ChunkParts, &ManifestUObjectHelpers::FromChunkPartData);
 		Output.InstallTags = Input.InstallTags;
 		Output.SymlinkTarget = Input.SymlinkTarget;
-		Output.FileMetaFlags |= Input.bIsReadOnly ? EFileMetaFlags::ReadOnly : EFileMetaFlags::None;
-		Output.FileMetaFlags |= Input.bIsCompressed ? EFileMetaFlags::Compressed : EFileMetaFlags::None;
-		Output.FileMetaFlags |= Input.bIsUnixExecutable ? EFileMetaFlags::UnixExecutable : EFileMetaFlags::None;
+		Output.FileMetaFlags |= Input.bIsReadOnly ? BuildPatchServices::EFileMetaFlags::ReadOnly : BuildPatchServices::EFileMetaFlags::None;
+		Output.FileMetaFlags |= Input.bIsCompressed ? BuildPatchServices::EFileMetaFlags::Compressed : BuildPatchServices::EFileMetaFlags::None;
+		Output.FileMetaFlags |= Input.bIsUnixExecutable ? BuildPatchServices::EFileMetaFlags::UnixExecutable : BuildPatchServices::EFileMetaFlags::None;
 		return Output;
 	}
 
@@ -155,14 +149,14 @@ namespace ManifestUObjectHelpers
 	{
 		FFileManifestData Output;
 		Output.Filename = Input.Filename;
-		FMemory::Memcpy(Output.FileHash.Hash, Input.SHA1Hash.Hash, FSHA1::DigestSize);
+		FMemory::Memcpy(Output.FileHash.Hash, Input.FileHash.Hash, FSHA1::DigestSize);
 		Output.FileChunkParts.Empty(Input.ChunkParts.Num());
 		Algo::Transform(Input.ChunkParts, Output.FileChunkParts, &ManifestUObjectHelpers::ToChunkPartData);
 		Output.InstallTags = Input.InstallTags;
-		Output.bIsUnixExecutable = EnumHasAllFlags(Input.FileMetaFlags, EFileMetaFlags::UnixExecutable);
+		Output.bIsUnixExecutable = EnumHasAllFlags(Input.FileMetaFlags, BuildPatchServices::EFileMetaFlags::UnixExecutable);
 		Output.SymlinkTarget = Input.SymlinkTarget;
-		Output.bIsReadOnly = EnumHasAllFlags(Input.FileMetaFlags, EFileMetaFlags::ReadOnly);
-		Output.bIsCompressed = EnumHasAllFlags(Input.FileMetaFlags, EFileMetaFlags::Compressed);
+		Output.bIsReadOnly = EnumHasAllFlags(Input.FileMetaFlags, BuildPatchServices::EFileMetaFlags::ReadOnly);
+		Output.bIsCompressed = EnumHasAllFlags(Input.FileMetaFlags, BuildPatchServices::EFileMetaFlags::Compressed);
 		return Output;
 	}
 
@@ -398,7 +392,6 @@ void FManifestUObject::Init()
 	// We make sure that NewObject<UBuildPatchManifest>() has been called from main thread before it can be called for the 'first time' concurrently
 	// on multiple threads, otherwise a race condition can hit unprotected Emplace on UPackage::ClassUniqueNameIndexMap.
 	// The object will be GC'd on next GC run.
-	check(IsInGameThread());
 	NewObject<UBuildPatchManifest>();
 #endif // !BUILDPATCHSERVICES_NOUOBJECT
 }
@@ -492,7 +485,7 @@ bool FManifestUObject::SaveToArchive(FArchive& Ar, const FBuildPatchAppManifest&
 
 			FManifestHeader Header;
 			Header.Version = AppManifest.ManifestMeta.FeatureLevel;
-			Header.StoredAs = bDataIsCompressed ? EManifestStorageFlags::Compressed : EManifestStorageFlags::RawData;
+			Header.StoredAs = bDataIsCompressed ? EManifestStorageFlags::Compressed : EManifestStorageFlags::None;
 			Header.DataSizeUncompressed = DataSize;
 			Header.DataSizeCompressed = bDataIsCompressed ? CompressedSize : Header.DataSizeUncompressed;
 			FSHA1::HashBuffer(FileData.GetData(), FileData.Num(), Header.SHAHash.Hash);
@@ -524,7 +517,8 @@ bool FManifestUObject::LoadInternal(FArchive& Ar, FBuildPatchAppManifest& AppMan
 	using namespace BuildPatchServices;
 #if !BUILDPATCHSERVICES_NOUOBJECT
 
-	UBuildPatchManifest* Data = ManifestUObjectHelpers::CreateUBuildPatchManifestFromAsync();
+	UBuildPatchManifest* Data = NewObject<UBuildPatchManifest>();
+	Data->AddToRoot();
 
 	// Make sure we use the correct serialization version, this is now fixed and must never use a newer version,
 	// because the property tag has changed in structure meaning older clients would not read correctly.
@@ -606,7 +600,8 @@ bool FManifestUObject::SaveInternal(FArchive& Ar, const FBuildPatchAppManifest& 
 {
 #if !BUILDPATCHSERVICES_NOUOBJECT
 
-	UBuildPatchManifest* Data = ManifestUObjectHelpers::CreateUBuildPatchManifestFromAsync();
+	UBuildPatchManifest* Data = NewObject<UBuildPatchManifest>();
+	Data->AddToRoot();
 
 	// Make sure we use the correct serialization version, this is now fixed and must never use a newer version,
 	// because the property tag has changed in structure meaning older clients would not read correctly.

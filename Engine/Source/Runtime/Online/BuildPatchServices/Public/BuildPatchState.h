@@ -29,9 +29,6 @@ namespace BuildPatchServices
 		// The patch process is installing files
 		Installing,
 
-		// The patch process is running custom uninstall action
-		RunningCustomUninstallAction,
-
 		// The patch process is moving staged files to the install
 		MovingToInstall,
 
@@ -66,7 +63,7 @@ namespace BuildPatchServices
 	BUILDPATCHSERVICES_API const FText& StateToText(const EBuildPatchState& State);
 }
 
-static_assert((uint32)BuildPatchServices::EBuildPatchState::NUM_PROGRESS_STATES == 13, "Please add support for the extra values to the Lex functions below.");
+static_assert((uint32)BuildPatchServices::EBuildPatchState::NUM_PROGRESS_STATES == 12, "Please add support for the extra values to the Lex functions below.");
 
 inline const TCHAR* LexToString(BuildPatchServices::EBuildPatchState State)
 {
@@ -78,7 +75,6 @@ inline const TCHAR* LexToString(BuildPatchServices::EBuildPatchState State)
 		CASE_ENUM_TO_STR(Resuming);
 		CASE_ENUM_TO_STR(Downloading);
 		CASE_ENUM_TO_STR(Installing);
-		CASE_ENUM_TO_STR(RunningCustomUninstallAction);
 		CASE_ENUM_TO_STR(MovingToInstall);
 		CASE_ENUM_TO_STR(SettingAttributes);
 		CASE_ENUM_TO_STR(BuildVerification);
@@ -105,7 +101,6 @@ inline void LexFromString(BuildPatchServices::EBuildPatchState& Error, const TCH
 	RETURN_IF_EQUAL(Resuming);
 	RETURN_IF_EQUAL(Downloading);
 	RETURN_IF_EQUAL(Installing);
-	RETURN_IF_EQUAL(RunningCustomUninstallAction);
 	RETURN_IF_EQUAL(MovingToInstall);
 	RETURN_IF_EQUAL(SettingAttributes);
 	RETURN_IF_EQUAL(BuildVerification);

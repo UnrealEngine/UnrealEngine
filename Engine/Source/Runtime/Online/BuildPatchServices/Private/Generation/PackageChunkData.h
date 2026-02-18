@@ -7,12 +7,6 @@
 
 namespace BuildPatchServices
 {
-	namespace ChunkDbHelpers
-	{
-		uint32 GetChunkDbHeaderSize();
-		uint32 GetPerChunkEntryHeaderSize();
-	};
-
 	class IPackageChunks
 	{
 	public:

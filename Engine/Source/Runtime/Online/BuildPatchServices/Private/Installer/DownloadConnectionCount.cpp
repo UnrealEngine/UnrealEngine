@@ -33,9 +33,10 @@ namespace BuildPatchServices
 
 	public:
 		FDownloadConnectionCount(FDownloadConnectionCountConfig InConfiguration, IDownloadServiceStatistics* InDownloadStatistics);
-		virtual ~FDownloadConnectionCount();
-		virtual uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth);
-		void SetConnectionScaling(bool bEnableScaling) override;
+		virtual ~FDownloadConnectionCount() override;
+
+		// IDownloadConnectionCount Interface
+		virtual uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth) override;
 
 	private:
 		EDownloadSpeedStatus GetSpeedStatus(double Speed) const;
@@ -52,7 +53,6 @@ namespace BuildPatchServices
 		void UpdateSpeedStatus(EDownloadSpeedStatus SpeedStatus);
 		void UpdateAllowance(int32 Adjustment);
 		void UpdateHealth(EBuildPatchDownloadHealth CurrentHealth);
-		void Reset();
 
 	private:
 		IDownloadServiceStatistics* DownloadStatistics;
@@ -66,8 +66,6 @@ namespace BuildPatchServices
 		uint32 AveragesSeen;
 		const uint32 MinimumAveragesBeforeHighSet = 4;
 		const uint32 MaximumAllowanceExcess = 16;
-		TAtomic<bool> bConnectionScalingEnabled;
-		bool bPreviousConnectionScalingEnabledStatus;
 	};
 
 	FDownloadConnectionCount::FDownloadConnectionCount(FDownloadConnectionCountConfig InConfiguration, IDownloadServiceStatistics* InDownloadStatistics)
@@ -77,26 +75,11 @@ namespace BuildPatchServices
 		, RequestAllowance(Configuration.FallbackCount)
 		, ConsecutiveIncreases(0U)
 		, ConsecutiveFailedHealth(0U)
-		, HighBandwidthLevel(0.0)
-		, LowBandwidthLevel(0.0)
+		, HighBandwidthLevel(0.0L)
+		, LowBandwidthLevel(0.0L)
 		, AveragesSeen(0U)
-		, bConnectionScalingEnabled(!Configuration.bDisableConnectionScaling)
-		, bPreviousConnectionScalingEnabledStatus(!Configuration.bDisableConnectionScaling)
 	{
-	}
 
-	void FDownloadConnectionCount::Reset()
-	{
-		ConsecutiveDecreases = 0U;
-		RequestAllowance = Configuration.FallbackCount;
-		ConsecutiveIncreases = 0U;
-		ConsecutiveFailedHealth = 0U;
-		HighBandwidthLevel = 0.0;
-		LowBandwidthLevel = 0.0;
-		AveragesSeen = 0U;
-
-		// Calling with 0 resets the internal values.
-		DownloadStatistics->GetImmediateAverageSpeedPerRequest(0);
 	}
 
 	FDownloadConnectionCount::~FDownloadConnectionCount()
@@ -105,16 +88,10 @@ namespace BuildPatchServices
 
 	uint32 FDownloadConnectionCount::GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth)
 	{
-		if (bConnectionScalingEnabled == false)
+		if (Configuration.bDisableConnectionScaling)
 		{
-			bPreviousConnectionScalingEnabledStatus = false;
 			return Configuration.FallbackCount;
 		}
-		else if (!bPreviousConnectionScalingEnabledStatus)
-		{
-			Reset();
-		}
-		bPreviousConnectionScalingEnabledStatus = true;
 
 		uint32 OldCount = GetAllowance();
 		// Prevent request allowance getting too far ahead of what is being processed currently.
@@ -179,11 +156,6 @@ namespace BuildPatchServices
 		}
 
 		return GetAllowance();
-	}
-
-	void FDownloadConnectionCount::SetConnectionScaling(bool bEnableScaling)
-	{
-		bConnectionScalingEnabled = bEnableScaling;
 	}
 
 	bool FDownloadConnectionCount::IsHealthAcceptable(EBuildPatchDownloadHealth CurrentHealth) const

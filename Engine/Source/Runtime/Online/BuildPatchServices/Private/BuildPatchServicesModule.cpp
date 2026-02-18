@@ -21,7 +21,6 @@
 #include "Enumeration/PatchDataEnumeration.h"
 #include "Generation/ChunkDeltaOptimiser.h"
 #include "Generation/PackageChunkData.h"
-#include "Generation/ChunkHarvester.h"
 #include "Installer/BuildStatistics.h"
 #include "Installer/InstallerSharedContext.h"
 #include "Installer/MachineConfig.h"
@@ -122,9 +121,6 @@ IBuildInstallerRef FBuildPatchServicesModule::CreateBuildInstaller(BuildPatchSer
 	{
 		Configuration.bRunRequiredPrereqs = false;
 	}
-	TMap<FGuid, TArray<uint8>> InstallerSecrets = GetEncryptionSecrets();
-	InstallerSecrets.Append(MoveTemp(Configuration.EncryptionSecrets));
-	Configuration.EncryptionSecrets = MoveTemp(InstallerSecrets);
 	FBuildPatchInstallerRef Installer = MakeShared<FBuildPatchInstaller>(MoveTemp(Configuration), AvailableInstallations, LocalMachineConfigFile, Analytics, InstallerStartDelegate, MoveTemp(CompleteDelegate));
 	return Installer;
 }
@@ -140,50 +136,10 @@ IBuildStatisticsRef FBuildPatchServicesModule::CreateBuildStatistics(const IBuil
 	return MakeShareable(FBuildStatisticsFactory::Create(StaticCastSharedRef<FBuildPatchInstaller>(Installer)));
 }
 
-IDirectoryChunkerRef FBuildPatchServicesModule::CreateDirectoryChunker(BuildPatchServices::FDirectoryChunkerConfiguration Configuration) const
-{
-	using namespace BuildPatchServices;
-	return MakeShareable(FDirectoryChunkerFactory::Create(MoveTemp(Configuration)));
-}
-
 IPatchDataEnumerationRef FBuildPatchServicesModule::CreatePatchDataEnumeration(BuildPatchServices::FPatchDataEnumerationConfiguration Configuration) const
 {
 	using namespace BuildPatchServices;
 	return MakeShareable(FPatchDataEnumerationFactory::Create(MoveTemp(Configuration)));
-}
-
-IChunkDeltaOptimiserRef FBuildPatchServicesModule::CreateChunkDeltaOptimiser(BuildPatchServices::FChunkDeltaOptimiserConfiguration Configuration) const
-{
-	using namespace BuildPatchServices;
-	TMap<FGuid, TArray<uint8>> AllSecrets = GetEncryptionSecrets();
-	AllSecrets.Append(MoveTemp(Configuration.EncryptionSecrets));
-	Configuration.EncryptionSecrets = MoveTemp(AllSecrets);
-	return MakeShareable(FChunkDeltaOptimiserFactory::Create(MoveTemp(Configuration)));
-}
-
-IChunkHarvesterRef FBuildPatchServicesModule::CreateChunkHarvester(BuildPatchServices::FChunkHarvesterConfiguration Configuration) const
-{
-	using namespace BuildPatchServices;
-	return MakeShareable(FChunkHarvesterFactory::Create(MoveTemp(Configuration)));
-}
-
-void FBuildPatchServicesModule::DecryptManifestIfNecessary(FBuildPatchAppManifest& Manifest) const
-{
-	bool bIsManifestEncrypted = false;
-	const FGuid EncryptionSecretId = Manifest.GetEncryptionSecretId(&bIsManifestEncrypted);
-	if (!bIsManifestEncrypted)
-	{
-		return;
-	}
-
-	const TOptional<TArray<uint8>> EncryptionSecret = FindEncryptionSecret(EncryptionSecretId);
-	if (!EncryptionSecret.IsSet())
-	{
-		return;
-	}
-
-	const TMap<FGuid, TArray<uint8>> EncryptionSecrets = { {EncryptionSecretId, *EncryptionSecret} };
-	Manifest.DecryptData(EncryptionSecrets);
 }
 
 IBuildManifestPtr FBuildPatchServicesModule::LoadManifestFromFile( const FString& Filename )
@@ -191,13 +147,11 @@ IBuildManifestPtr FBuildPatchServicesModule::LoadManifestFromFile( const FString
 	FBuildPatchAppManifestRef Manifest = MakeShareable( new FBuildPatchAppManifest() );
 	if( Manifest->LoadFromFile( Filename ) )
 	{
-		DecryptManifestIfNecessary(*Manifest);
 		return Manifest;
 	}
 	else
 	{
-		GLog->Log(FString::Printf(TEXT("BuildPatchServicesModule: '%s' file is absent or can't be loaded."), *Filename));
-		return nullptr;
+		return NULL;
 	}
 }
 
@@ -206,10 +160,9 @@ IBuildManifestPtr FBuildPatchServicesModule::MakeManifestFromData(const TArray<u
 	FBuildPatchAppManifestRef Manifest = MakeShareable(new FBuildPatchAppManifest());
 	if (Manifest->DeserializeFromData(ManifestData))
 	{
-		DecryptManifestIfNecessary(*Manifest);
 		return Manifest;
 	}
-	return nullptr;
+	return NULL;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -226,7 +179,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FBuildPatchServicesModule::SaveManifestToFile(const FString& Filename, IBuildManifestRef Manifest)
 {
-	return StaticCastSharedRef<FBuildPatchAppManifest>(Manifest)->SaveToFile(Filename, Manifest->GetFeatureLevel());
+	return StaticCastSharedRef<FBuildPatchAppManifest>(Manifest)->SaveToFile(Filename);
 }
 
 TSet<FString> FBuildPatchServicesModule::GetInstalledPrereqIds() const
@@ -271,11 +224,30 @@ bool FBuildPatchServicesModule::Tick(float Delta)
 	return true;
 }
 
+bool FBuildPatchServicesModule::ChunkBuildDirectory(const BuildPatchServices::FChunkBuildConfiguration& Configuration)
+{
+	return FBuildDataGenerator::ChunkBuildDirectory(Configuration);
+}
+
+bool FBuildPatchServicesModule::OptimiseChunkDelta(const BuildPatchServices::FChunkDeltaOptimiserConfiguration& Configuration)
+{
+	using namespace BuildPatchServices;
+	TUniquePtr<IChunkDeltaOptimiser> ChunkDeltaOptimiser(FChunkDeltaOptimiserFactory::Create(Configuration));
+	return ChunkDeltaOptimiser->Run();
+}
+
 bool FBuildPatchServicesModule::CompactifyCloudDirectory(const BuildPatchServices::FCompactifyConfiguration& Configuration)
 {
 	using namespace BuildPatchServices;
 	TUniquePtr<IPatchDataCompactifier> PatchDataCompactifier(FPatchDataCompactifierFactory::Create(Configuration));
 	return PatchDataCompactifier->Run();
+}
+
+bool FBuildPatchServicesModule::EnumeratePatchData(const BuildPatchServices::FPatchDataEnumerationConfiguration& Configuration)
+{
+	using namespace BuildPatchServices;
+	TUniquePtr<IPatchDataEnumeration> PatchDataEnumeration(FPatchDataEnumerationFactory::Create(Configuration));
+	return PatchDataEnumeration->Run();
 }
 
 bool FBuildPatchServicesModule::VerifyChunkData(const FString& SearchPath, const FString& OutputFile)
@@ -292,12 +264,7 @@ bool FBuildPatchServicesModule::PackageChunkData(const BuildPatchServices::FPack
 
 bool FBuildPatchServicesModule::MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath)
 {
-	return FBuildMergeManifests::MergeManifests(ManifestFilePathA, ManifestFilePathB, ManifestFilePathC, NewVersionString, SelectionDetailFilePath, GetEncryptionSecrets());
-}
-
-IBuildManifestPtr FBuildPatchServicesModule::MergeManifests(const IBuildManifestRef& ManifestA, const IBuildManifestRef& ManifestB, const FString& NewVersionString, const TSet<FString>& FilesFromA, const TSet<FString>& FilesFromB)
-{
-	return FBuildMergeManifests::MergeManifests(ManifestA, ManifestB, NewVersionString, FilesFromA, FilesFromB);
+	return FBuildMergeManifests::MergeManifests(ManifestFilePathA, ManifestFilePathB, ManifestFilePathC, NewVersionString, SelectionDetailFilePath);
 }
 
 bool FBuildPatchServicesModule::DiffManifests(const BuildPatchServices::FDiffManifestsConfiguration& Configuration)
@@ -371,48 +338,11 @@ bool FBuildPatchServicesModule::UnregisterAppInstallation(FString AppInstallDire
 {
 	FPaths::NormalizeDirectoryName(AppInstallDirectory);
 	FPaths::CollapseRelativeDirectories(AppInstallDirectory);
-	if (AvailableInstallations.Remove(AppInstallDirectory) > 0)
+	if (AvailableInstallations.Remove(AppInstallDirectory) == 1)
 	{
 		return true;
 	}
 	return false;
-}
-
-void FBuildPatchServicesModule::RegisterEncryptionSecret(const FGuid& EncryptionSecretId, TArray<uint8> EncryptionSecretKey)
-{
-	FScopeLock ScopeLock(&AvailableEncryptionSecretsCS);
-	AvailableEncryptionSecrets.Add(EncryptionSecretId, MoveTemp(EncryptionSecretKey));
-}
-
-bool FBuildPatchServicesModule::UnregisterEncryptionSecret(const FGuid& EncryptionSecretId)
-{
-	FScopeLock ScopeLock(&AvailableEncryptionSecretsCS);
-	if (AvailableEncryptionSecrets.Remove(EncryptionSecretId) > 0)
-	{
-		return true;
-	}
-	return false;
-}
-
-TOptional<TArray<uint8>> FBuildPatchServicesModule::FindEncryptionSecret(const FGuid& EncryptionSecretId) const
-{
-	FScopeLock ScopeLock(&AvailableEncryptionSecretsCS);
-	const TArray<uint8>* EncryptionSecret = AvailableEncryptionSecrets.Find(EncryptionSecretId);
-	return EncryptionSecret ? TOptional<TArray<uint8>>{*EncryptionSecret} : TOptional<TArray<uint8>>{};
-}
-
-TMap<FGuid, TArray<uint8>> FBuildPatchServicesModule::GetEncryptionSecrets() const
-{
-	FScopeLock ScopeLock(&AvailableEncryptionSecretsCS);
-	return AvailableEncryptionSecrets;
-}
-
-
-bool FBuildPatchServicesModule::CreateRandomBytes(const TArrayView<uint8> OutData)
-{
-	TUniquePtr<ICrypto> Crypto{ FCryptoFactory::Create() };
-
-	return Crypto->CreateRandomBytes(OutData);
 }
 
 void FBuildPatchServicesModule::CancelAllInstallers(bool WaitForThreads)

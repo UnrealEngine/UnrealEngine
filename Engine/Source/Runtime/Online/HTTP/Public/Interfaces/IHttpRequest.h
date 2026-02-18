@@ -148,7 +148,6 @@ namespace HttpRequestOptions
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
 	extern HTTP_API const FName UnixSocketPath;
 #endif //UE_HTTP_SUPPORT_UNIX_SOCKET
-	extern HTTP_API const FName EnableCookies;
 }
 
 /**

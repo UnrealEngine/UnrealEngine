@@ -8,7 +8,6 @@
 
 #include "CoreMinimal.h"
 #include "BuildPatchManifest.h"
-#include "BuildPatchInstall.h"
 
 namespace BuildPatchServices
 {
@@ -34,27 +33,18 @@ DECLARE_DELEGATE_OneParam(FBuildPatchFloatDelegate, float);
 DECLARE_DELEGATE_RetVal(bool, FBuildPatchBoolRetDelegate);
 
 /**
- * Some constants
- */
-namespace BuildPatchConstants
-{
-	// Result of converting SHA1 to base32 string value length
-	static const int32 SHAToBase32StringLength = 32;
-}
-
-/**
  * Some utility functions
  */
 struct FBuildPatchUtils
 {
 	/**
-	 * Gets the relative cloud filename for a chunk in the newest format.
+	 * Gets the the relative cloud filename for a chunk generated from it's GUID and Hash, which is the new format.
 	 * @param FeatureLevel   The manifest version that references this chunk.
-	 * @param Chunk          The chunk we need a path for
+	 * @param ChunkGuid      The chunk Guid.
+	 * @param ChunkHash      The chunk rolling hash value.
 	 * @return the chunk path.
 	 */
-	static FString GetChunkNewFilename(BuildPatchServices::EFeatureLevel FeatureLevel, const BuildPatchServices::FChunkInfo& Chunk);
-	static FString GetChunkNewFilename(BuildPatchServices::EFeatureLevel FeatureLevel, const BuildPatchServices::FChunkHeader& Chunk);
+	static FString GetChunkNewFilename(BuildPatchServices::EFeatureLevel FeatureLevel, const FGuid& ChunkGUID, const uint64& ChunkHash);
 
 	/**
 	 * Gets the the relative cloud filename for a file chunk generated from it's GUID and Hash, which is the new format.
@@ -65,6 +55,22 @@ struct FBuildPatchUtils
 	 */
 	static FString GetFileNewFilename(BuildPatchServices::EFeatureLevel FeatureLevel, const FGuid& FileGUID, const FSHAHash& FileHash);
 	static FString GetFileNewFilename(BuildPatchServices::EFeatureLevel FeatureLevel, const FGuid& FileGUID, const uint64& FilePartHash);
+
+	/**
+	 * Gets the chunk GUID and Hash, from the filename, which is the new format.
+	 * @param ChunkNewFilename	IN	The chunk filename that would have been generated from GetChunkNewFilename
+	 * @param ChunkGuid			OUT	The chunk Guid
+	 * @param ChunkHash			OUT	The chunk rolling hash value
+	 */
+	static void GetChunkDetailFromNewFilename(const FString& ChunkNewFilename, FGuid& ChunkGUID, uint64& ChunkHash);
+
+	/**
+	 * Gets the file chunk GUID and file hash, from the filename, which is the new format.
+	 * @param FileNewFilename	IN	The file chunk filename that would have been generated from GetChunkNewFilename
+	 * @param FileGUID			OUT	The file chunk Guid
+	 * @param FileHash			OUT	The file chunk rolling hash value
+	 */
+	static void GetFileDetailFromNewFilename(const FString& FileNewFilename, FGuid& FileGUID, FSHAHash& FileHash);
 
 	/**
 	 * Gets the the relative cloud filename for a chunk generated from it's GUID
@@ -130,7 +136,7 @@ struct FBuildPatchUtils
 	 * Based on the source and destination manifests, get the filename for the delta that optimises patching from source to destination.
 	 * @param SourceManifest        The source manifest.
 	 * @param DestinationManifest   The destination manifest.
-	 * @param FilenameTrailer       This is an optional parameter to allow for multiple optimized deltas for the same build pairing. If unneeded, leave as "".
+	 * @param FilenameTrailer		If a nonstandard optimized delta is used, this is the trailer to add to the filename.
 	 * @return the CloudDir relative delta filename.
 	 */
 	static FString GetChunkDeltaFilename(const FBuildPatchAppManifest& SourceManifest, const FBuildPatchAppManifest& DestinationManifest, const FString& FilenameTrailer);
@@ -159,22 +165,13 @@ struct FBuildPatchUtils
 	 * @return		0 if no match, 1 for match with Hash1, and 2 for match with Hash2
 	 */
 	static uint8 VerifyFile(BuildPatchServices::IFileSystem* FileSystem, const FString& FileToVerify, const FSHAHash& Hash1, const FSHAHash& Hash2);
-	
-	/**
-	 * Encodes SHA hash to base32 and convert its to out string
-	 * @param SHA					IN		SHA hash to encode
-	 * @param OutString				OUT		String with base32 encoded value
-	 */
-	static void SHAToBase32(const FSHAHash& SHA, FString& OutString);
 
 	static uint64 CalculateDiskSpaceRequirementsWithDeleteDuringInstall(
 		const TArray<FString>& InFilesToConstruct, 
 		int32 InCompletedFileCount, 
-		int64 InProgressFileSize,
 		BuildPatchServices::IBuildManifestSet* InManifestSet, 
 		const TArray<uint64>& InChunkDbSizesAtPosition, 
-		const FString& InstallDirectory,
-		BuildPatchServices::EInstallMode mode);
+		uint64 InTotalChunkDbSize);
 
     /**
 	* Generates the path to the file we're installing by adjusting the path for per file subdirectories. Currently this does not handle

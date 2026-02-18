@@ -93,8 +93,8 @@ namespace BuildPatchServices
 			TSet<FString> InstalledPrereqs = MachineConfig->LoadInstalledPrereqIds();
 
 			// Check to see if we stored a successful run of this prerequisite already, and can therefore skip it.
-			// We skip if the prerequisites installer already run and we are not attempting a repair.
-			if (Configuration.bSkipPrereqIfAlreadyRan && !PreReq.bIsRepair && PreReq.IdSet.Num() > 0)
+			// We only skip if we are not attempting a repair.
+			if (!PreReq.bIsRepair && PreReq.IdSet.Num() > 0)
 			{
 				const TSet<FString> MissingPrereqs = PreReq.IdSet.Difference(InstalledPrereqs);
 				if (MissingPrereqs.Num() == 0)
@@ -108,7 +108,10 @@ namespace BuildPatchServices
 			bool bUsingStageRoot = false;
 			if (Configuration.InstallMode == EInstallMode::StageFiles)
 			{
-				PrereqPath = StageDirWithSlash + PreReq.Path;
+				if (PrereqPath.ReplaceInline(RootDirectoryVariable, *StageDirWithSlash) == 0)
+				{
+					PrereqPath = StageDirWithSlash + PreReq.Path;
+				}
 				int64 FileSize;
 				if (FileSystem->GetFileSize(*PrereqPath, FileSize))
 				{
@@ -117,7 +120,10 @@ namespace BuildPatchServices
 			}
 			if (!bUsingStageRoot)
 			{
-				PrereqPath = InstallDirWithSlash + PreReq.Path;
+				if (PrereqPath.ReplaceInline(RootDirectoryVariable, *InstallDirWithSlash) == 0)
+				{
+					PrereqPath = InstallDirWithSlash + PreReq.Path;
+				}
 				int64 FileSize;
 				if (FileSystem->GetFileSize(*PrereqPath, FileSize))
 				{
@@ -155,35 +161,10 @@ namespace BuildPatchServices
 			{
 				if (ReturnCode != 0)
 				{
-					bool bSuspectedSuccess = false;
-					if (!PreReq.bIsRepair)
-					{
-						// Here we try to catch any non-zero error codes that may represent a successful install.  For example, Microsoft installers like VCRedist
-						//  installers that are passed the /norestart commandline arg will not show restart UX but will still return the 3010 error code.  Given this
-						//  info, we can assume a successful run if we see /norestart AND a returned 3010 error code.  Another example would perhaps be if we saw a the
-						//  well known Microsoft 1638 error which for things like VCRedist installer imply a newer version of VCRedist is already installed.  Since the
-						//  newer VCRedist should be backwards compatible with the older version, we can assume this prereq is installed already.
-						if (ReturnCode == 1638)
-						{
-							bSuspectedSuccess = true;
-						}
-						else if (ReturnCode == 3010 && PrereqCommandline.Contains(TEXT("/norestart")))
-						{
-							bSuspectedSuccess = true;
-						}
-					}
-
-					if (bSuspectedSuccess)
-					{
-						UE_LOG(LogPrerequisites, Log, TEXT("Prerequisites executable returned with code %u. This was interpreted as a successful run."), ReturnCode);
-					}
-					else
-					{
-						UE_LOG(LogPrerequisites, Error, TEXT("Prerequisites executable failed with code %u"), ReturnCode);
-						InstallerAnalytics->RecordPrereqInstallationError(PreReq.AppName, PreReq.VersionString, PrereqPath, PrereqCommandline, ReturnCode, TEXT("Failed to install"));
-						bPrereqInstallSuccessful = false;
-						InstallerError->SetError(EBuildPatchInstallError::PrerequisiteError, *FString::Printf(TEXT("%s%u"), PrerequisiteErrorPrefixes::ReturnCode, ReturnCode));
-					}
+					UE_LOG(LogPrerequisites, Error, TEXT("Prerequisites executable failed with code %u"), ReturnCode);
+					InstallerAnalytics->RecordPrereqInstallationError(PreReq.AppName, PreReq.VersionString, PrereqPath, PrereqCommandline, ReturnCode, TEXT("Failed to install"));
+					bPrereqInstallSuccessful = false;
+					InstallerError->SetError(EBuildPatchInstallError::PrerequisiteError, *FString::Printf(TEXT("%s%u"), PrerequisiteErrorPrefixes::ReturnCode, ReturnCode));
 				}
 			}
 

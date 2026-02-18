@@ -21,21 +21,25 @@ namespace BuildPatchServices
 		{
 		}
 
-		virtual bool RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate, int32* OutRequestId = nullptr) override
+		virtual int32 RequestFile(const FString& FileUri, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) override
 		{
 			FScopeLock ScopeLock(&ThreadLock);
-			bool bSuccess = false;
+			int32 ReturnId;
 			if (RequestFileFunc)
 			{
-				bSuccess = RequestFileFunc(FileUri, OnCompleteDelegate, OnProgressDelegate, OutRequestId);
+				ReturnId = RequestFileFunc(FileUri, OnCompleteDelegate, OnProgressDelegate);
 			}
-			RxRequestFile.Emplace(FStatsCollector::GetSeconds(), OutRequestId ? *OutRequestId : -1, FileUri, OnCompleteDelegate, OnProgressDelegate);
-			return bSuccess;
+			else
+			{
+				ReturnId = ++Count;
+			}
+			RxRequestFile.Emplace(FStatsCollector::GetSeconds(), ReturnId, FileUri, OnCompleteDelegate, OnProgressDelegate);
+			return ReturnId;
 		}
 
-		virtual bool RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& Headers, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate, int32* OutRequestId = nullptr) override
+		virtual int32 RequestFileWithHeaders(const FString& FileUri, const TMap<FString, FString>& Headers, const FDownloadCompleteDelegate& OnCompleteDelegate, const FDownloadProgressDelegate& OnProgressDelegate) override
 		{
-			return RequestFile(FileUri, OnCompleteDelegate, OnProgressDelegate, OutRequestId);
+			return RequestFile(FileUri, OnCompleteDelegate, OnProgressDelegate);
 		}
 
 		virtual void RequestCancel(int32 RequestId) override
@@ -63,7 +67,7 @@ namespace BuildPatchServices
 		int32 Count;
 		TArray<FRequestFile> RxRequestFile;
 		TArray<FRequestCancel> RxRequestCancel;
-		TFunction<bool(const FString&, const FDownloadCompleteDelegate&, const FDownloadProgressDelegate&, int32*)> RequestFileFunc;
+		TFunction<int32(const FString&, const FDownloadCompleteDelegate&, const FDownloadProgressDelegate&)> RequestFileFunc;
 		TFunction<void(int32)> RequestCancelFunc;
 	};
 }

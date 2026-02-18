@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Data/ManifestData.h"
-#include "Misc/Base64.h"
 #include "Misc/Compression.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryWriter.h"
@@ -33,12 +31,10 @@ namespace BuildPatchServices
 		// This remained the same all up to including EFeatureLevel::StoresPrerequisiteIds.
 		37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37,
 		// EFeatureLevel::StoredAsBinaryData is 41B, (296b Original, 32b Version).
-		// This remained the same all up to including EFeatureLevel::StoresUninstallActions.
-		41, 41, 41, 41, 41, 41, 41, 41,
-		// EFeatureLevel::ChunkEncryptionSupport added a 128b SecretId GUID, plus 128b AuthTag
-		73, 73, 73
+		// This remained the same all up to including EFeatureLevel::UsesBuildTimeGeneratedBuildId.
+		41, 41, 41, 41, 41
 	};
-	static_assert((int32)EFeatureLevel::Latest == 24, "Please adjust ManifestHeaderVersionSizes values accordingly.");
+	static_assert((int32)EFeatureLevel::Latest == 18, "Please adjust ManifestHeaderVersionSizes values accordingly.");
 
 	/**
 	 * Enum which describes the FManifestMeta data version.
@@ -47,8 +43,6 @@ namespace BuildPatchServices
 	{
 		Original = 0,
 		SerialisesBuildId,
-		SerialisesUnistallActions,
-		SerialisesManifestEncryptionSecretId,
 
 		// Always after the latest version, signifies the latest version plus 1 to allow initialization simplicity.
 		LatestPlusOne,
@@ -61,9 +55,6 @@ namespace BuildPatchServices
 	enum class EChunkDataListVersion : uint8
 	{
 		Original = 0,
-		SerialisesEncryptionSecretId,
-		SerialisesCompressesDataSize,
-		SerialisesAESAuthTag,
 
 		// Always after the latest version, signifies the latest version plus 1 to allow initialization simplicity.
 		LatestPlusOne,
@@ -74,20 +65,6 @@ namespace BuildPatchServices
 	 * Enum which describes the FFileManifestList data version.
 	 */
 	enum class EFileManifestListVersion : uint8
-	{
-		Original = 0,
-		HasMD5AndMIMEType,
-		HasSHA256,
-
-		// Always after the latest version, signifies the latest version plus 1 to allow initialization simplicity.
-		LatestPlusOne,
-		Latest = (LatestPlusOne - 1)
-	};
-
-	/**
-	 * Enum which describes the EEncryptedDataVersion data version.
-	 */
-	enum class EEncryptedDataVersion : uint8
 	{
 		Original = 0,
 
@@ -101,22 +78,20 @@ namespace BuildPatchServices
 		const TCHAR* GetChunkSubdir(EFeatureLevel FeatureLevel)
 		{
 			return FeatureLevel < EFeatureLevel::DataFileRenames ? TEXT("Chunks")
-				 : FeatureLevel < EFeatureLevel::ChunkCompressionSupport ? TEXT("ChunksV2")
-				 : FeatureLevel < EFeatureLevel::VariableSizeChunksWithoutWindowSizeChunkInfo ? TEXT("ChunksV3")
-				 : FeatureLevel < EFeatureLevel::ChunkEncryptionSupport ? TEXT("ChunksV4")
-				 : TEXT("ChunksV5");
+				: FeatureLevel < EFeatureLevel::ChunkCompressionSupport ? TEXT("ChunksV2")
+				: FeatureLevel < EFeatureLevel::VariableSizeChunksWithoutWindowSizeChunkInfo ? TEXT("ChunksV3")
+				: TEXT("ChunksV4");
 		}
 
 		const TCHAR* GetFileSubdir(EFeatureLevel FeatureLevel)
 		{
 			return FeatureLevel < EFeatureLevel::DataFileRenames ? TEXT("Files")
-				 : FeatureLevel < EFeatureLevel::StoresChunkDataShaHashes ? TEXT("FilesV2")
-				 : TEXT("FilesV3");
+				: FeatureLevel < EFeatureLevel::StoresChunkDataShaHashes ? TEXT("FilesV2")
+				: TEXT("FilesV3");
 		}
 
 		EManifestMetaVersion FeatureLevelToManifestMetaVersion(EFeatureLevel FeatureLevel)
 		{
-			static_assert((uint32)EFeatureLevel::Latest == 24, "Please adjust the switch below for new feature levels.");
 			switch (FeatureLevel)
 			{
 			case BuildPatchServices::EFeatureLevel::Original:
@@ -139,131 +114,13 @@ namespace BuildPatchServices
 			case BuildPatchServices::EFeatureLevel::UsesRuntimeGeneratedBuildId:
 				return EManifestMetaVersion::Original;
 			case BuildPatchServices::EFeatureLevel::UsesBuildTimeGeneratedBuildId:
-			case BuildPatchServices::EFeatureLevel::StoresFileMD5HashesAndMIMEType:
-			case BuildPatchServices::EFeatureLevel::StoresFileSHA256Hashes:
 				return EManifestMetaVersion::SerialisesBuildId;
-			case BuildPatchServices::EFeatureLevel::StoresUninstallActions:
-				return EManifestMetaVersion::SerialisesUnistallActions;
-			case BuildPatchServices::EFeatureLevel::ChunkEncryptionSupport:
-			case BuildPatchServices::EFeatureLevel::ChunksStoredBySecret:
-			case BuildPatchServices::EFeatureLevel::ManifestEncryptionSupport:
-				return EManifestMetaVersion::SerialisesManifestEncryptionSecretId;
 			}
-			checkf(false, TEXT("Unhandled FeatureLevel %s"), LexToString(FeatureLevel));
+			checkf(false, TEXT("Unhandled FeatureLevel %s"), FeatureLevelToString(FeatureLevel));
 			return EManifestMetaVersion::Latest;
 		}
-
-		EChunkDataListVersion FeatureLevelToChunkDataListVersion(EFeatureLevel FeatureLevel)
-		{
-			static_assert((uint32)EFeatureLevel::Latest == 24, "Please adjust the switch below for new feature levels.");
-			switch (FeatureLevel)
-			{
-			case BuildPatchServices::EFeatureLevel::Original:
-			case BuildPatchServices::EFeatureLevel::CustomFields:
-			case BuildPatchServices::EFeatureLevel::StartStoringVersion:
-			case BuildPatchServices::EFeatureLevel::DataFileRenames:
-			case BuildPatchServices::EFeatureLevel::StoresIfChunkOrFileData:
-			case BuildPatchServices::EFeatureLevel::StoresDataGroupNumbers:
-			case BuildPatchServices::EFeatureLevel::ChunkCompressionSupport:
-			case BuildPatchServices::EFeatureLevel::StoresPrerequisitesInfo:
-			case BuildPatchServices::EFeatureLevel::StoresChunkFileSizes:
-			case BuildPatchServices::EFeatureLevel::StoredAsCompressedUClass:
-			case BuildPatchServices::EFeatureLevel::UNUSED_0:
-			case BuildPatchServices::EFeatureLevel::UNUSED_1:
-			case BuildPatchServices::EFeatureLevel::StoresChunkDataShaHashes:
-			case BuildPatchServices::EFeatureLevel::StoresPrerequisiteIds:
-			case BuildPatchServices::EFeatureLevel::StoredAsBinaryData:
-			case BuildPatchServices::EFeatureLevel::VariableSizeChunksWithoutWindowSizeChunkInfo:
-			case BuildPatchServices::EFeatureLevel::VariableSizeChunks:
-			case BuildPatchServices::EFeatureLevel::UsesRuntimeGeneratedBuildId:
-			case BuildPatchServices::EFeatureLevel::UsesBuildTimeGeneratedBuildId:
-			case BuildPatchServices::EFeatureLevel::StoresFileMD5HashesAndMIMEType:
-			case BuildPatchServices::EFeatureLevel::StoresFileSHA256Hashes:
-			case BuildPatchServices::EFeatureLevel::StoresUninstallActions:
-				return EChunkDataListVersion::Original;
-			case BuildPatchServices::EFeatureLevel::ChunkEncryptionSupport:
-			case BuildPatchServices::EFeatureLevel::ChunksStoredBySecret:
-			case BuildPatchServices::EFeatureLevel::ManifestEncryptionSupport:
-				return EChunkDataListVersion::SerialisesAESAuthTag;
-			}
-			checkf(false, TEXT("Unhandled FeatureLevel %s"), LexToString(FeatureLevel));
-			return EChunkDataListVersion::Latest;
-		}
-
-		EFileManifestListVersion FeatureLevelToFileManifestListVersion(EFeatureLevel FeatureLevel)
-		{
-			static_assert((uint32)EFeatureLevel::Latest == 24, "Please adjust the switch below for new feature levels.");
-			switch (FeatureLevel)
-			{
-				case BuildPatchServices::EFeatureLevel::Original:
-				case BuildPatchServices::EFeatureLevel::CustomFields:
-				case BuildPatchServices::EFeatureLevel::StartStoringVersion:
-				case BuildPatchServices::EFeatureLevel::DataFileRenames:
-				case BuildPatchServices::EFeatureLevel::StoresIfChunkOrFileData:
-				case BuildPatchServices::EFeatureLevel::StoresDataGroupNumbers:
-				case BuildPatchServices::EFeatureLevel::ChunkCompressionSupport:
-				case BuildPatchServices::EFeatureLevel::StoresPrerequisitesInfo:
-				case BuildPatchServices::EFeatureLevel::StoresChunkFileSizes:
-				case BuildPatchServices::EFeatureLevel::StoredAsCompressedUClass:
-				case BuildPatchServices::EFeatureLevel::UNUSED_0:
-				case BuildPatchServices::EFeatureLevel::UNUSED_1:
-				case BuildPatchServices::EFeatureLevel::StoresChunkDataShaHashes:
-				case BuildPatchServices::EFeatureLevel::StoresPrerequisiteIds:
-				case BuildPatchServices::EFeatureLevel::StoredAsBinaryData:
-				case BuildPatchServices::EFeatureLevel::VariableSizeChunksWithoutWindowSizeChunkInfo:
-				case BuildPatchServices::EFeatureLevel::VariableSizeChunks:
-				case BuildPatchServices::EFeatureLevel::UsesRuntimeGeneratedBuildId:
-				case BuildPatchServices::EFeatureLevel::UsesBuildTimeGeneratedBuildId:
-					return EFileManifestListVersion::Original;
-				case BuildPatchServices::EFeatureLevel::StoresFileMD5HashesAndMIMEType:
-					return EFileManifestListVersion::HasMD5AndMIMEType;
-				case BuildPatchServices::EFeatureLevel::StoresFileSHA256Hashes:
-				case BuildPatchServices::EFeatureLevel::StoresUninstallActions:
-				case BuildPatchServices::EFeatureLevel::ChunkEncryptionSupport:
-				case BuildPatchServices::EFeatureLevel::ChunksStoredBySecret:
-				case BuildPatchServices::EFeatureLevel::ManifestEncryptionSupport:
-					return EFileManifestListVersion::HasSHA256;
-			}
-			checkf(false, TEXT("Unhandled FeatureLevel %s"), LexToString(FeatureLevel));
-			return EFileManifestListVersion::Latest;
-		}
-
-		EEncryptedDataVersion FeatureLevelToEncryptedDataVersion(EFeatureLevel FeatureLevel)
-		{
-			static_assert((uint32)EFeatureLevel::Latest == 24, "Please adjust the switch below for new feature levels.");
-			switch (FeatureLevel)
-			{
-				case BuildPatchServices::EFeatureLevel::Original:
-				case BuildPatchServices::EFeatureLevel::CustomFields:
-				case BuildPatchServices::EFeatureLevel::StartStoringVersion:
-				case BuildPatchServices::EFeatureLevel::DataFileRenames:
-				case BuildPatchServices::EFeatureLevel::StoresIfChunkOrFileData:
-				case BuildPatchServices::EFeatureLevel::StoresDataGroupNumbers:
-				case BuildPatchServices::EFeatureLevel::ChunkCompressionSupport:
-				case BuildPatchServices::EFeatureLevel::StoresPrerequisitesInfo:
-				case BuildPatchServices::EFeatureLevel::StoresChunkFileSizes:
-				case BuildPatchServices::EFeatureLevel::StoredAsCompressedUClass:
-				case BuildPatchServices::EFeatureLevel::UNUSED_0:
-				case BuildPatchServices::EFeatureLevel::UNUSED_1:
-				case BuildPatchServices::EFeatureLevel::StoresChunkDataShaHashes:
-				case BuildPatchServices::EFeatureLevel::StoresPrerequisiteIds:
-				case BuildPatchServices::EFeatureLevel::StoredAsBinaryData:
-				case BuildPatchServices::EFeatureLevel::VariableSizeChunksWithoutWindowSizeChunkInfo:
-				case BuildPatchServices::EFeatureLevel::VariableSizeChunks:
-				case BuildPatchServices::EFeatureLevel::UsesRuntimeGeneratedBuildId:
-				case BuildPatchServices::EFeatureLevel::UsesBuildTimeGeneratedBuildId:
-				case BuildPatchServices::EFeatureLevel::StoresFileMD5HashesAndMIMEType:
-				case BuildPatchServices::EFeatureLevel::StoresFileSHA256Hashes:
-				case BuildPatchServices::EFeatureLevel::StoresUninstallActions:
-				case BuildPatchServices::EFeatureLevel::ChunkEncryptionSupport:
-				case BuildPatchServices::EFeatureLevel::ChunksStoredBySecret:
-				case BuildPatchServices::EFeatureLevel::ManifestEncryptionSupport:
-					return EEncryptedDataVersion::Original;
-			}
-			checkf(false, TEXT("Unhandled FeatureLevel %s"), LexToString(FeatureLevel));
-			return EEncryptedDataVersion::Latest;
-		}
 	}
+	static_assert((uint32)EFeatureLevel::Latest == 18, "Please adjust ManifestVersionHelpers::FeatureLevelToManifestMetaVersion for new feature levels.");
 
 	namespace ManifestDataHelpers
 	{
@@ -284,105 +141,6 @@ namespace BuildPatchServices
 				return TUniquePtr<FArchive>(new FMemoryWriter(Memory));
 			}
 		}
-
-		EManifestStorageFlags CompressManifestMemory(TArray<uint8>& Data)
-		{
-			const uint32 DataSizeUncompressed = Data.Num();
-			// Compression format selection - we only have one right now.
-			const FName CompressionFormat = NAME_Zlib;
-			const ECompressionFlags CompressionFlags = ECompressionFlags::COMPRESS_BiasMemory;
-
-			// Sanely clamp compression effort.
-			int MinCompressionBytes = 64 * 1024;
-			int MinCompressionPct = 10;
-			GConfig->GetInt(TEXT("BuildPatchTool"), TEXT("MinCompressionBytes"), MinCompressionBytes, GEngineIni);
-			GConfig->GetInt(TEXT("BuildPatchTool"), TEXT("MinCompressionPct"), MinCompressionPct, GEngineIni);
-
-			// Perform compression
-			TArray<uint8> TempCompressed;
-			uint32 DataSizeCompressed = FCompression::CompressMemoryBound(CompressionFormat, DataSizeUncompressed, CompressionFlags);
-			TempCompressed.AddUninitialized(DataSizeCompressed);
-			const bool bDataIsCompressed = FCompression::CompressMemoryIfWorthDecompressing(
-				CompressionFormat,
-				MinCompressionBytes, // bytes is the minimum worth compressing.
-				MinCompressionPct, // percent is the minimum worth compressing.
-				TempCompressed.GetData(),
-				(int32&)DataSizeCompressed,
-				Data.GetData(),
-				Data.Num(),
-				CompressionFlags);
-			EManifestStorageFlags StoredAs;
-			if (bDataIsCompressed)
-			{
-				TempCompressed.SetNum(DataSizeCompressed, EAllowShrinking::No);
-				Data = MoveTemp(TempCompressed);
-				StoredAs = EManifestStorageFlags::Compressed;
-			}
-			else
-			{
-				DataSizeCompressed = Data.Num();
-				StoredAs = EManifestStorageFlags::RawData;
-			}
-			return StoredAs;
-		}
-
-		bool UncompressManifestMemory(TArray<uint8>& Data, uint32 DataSizeUncompressed)
-		{
-			// Compression format selection - we only have one right now.
-			const FName CompressionFormat = NAME_Zlib;
-			const ECompressionFlags CompressionFlags = ECompressionFlags::COMPRESS_BiasMemory;
-
-			TArray<uint8> CompressedData = MoveTemp(Data);
-			Data.AddUninitialized(DataSizeUncompressed);
-			return FCompression::UncompressMemory(
-				CompressionFormat,
-				Data.GetData(),
-				Data.Num(),
-				CompressedData.GetData(),
-				CompressedData.Num(),
-				CompressionFlags);
-		}
-
-		FString ObfuscateString(const FString& String)
-		{
-			if (String.Len() > 0)
-			{
-				FSHA1 Sha;
-				FSHAHash Hash;
-				FTCHARToUTF8 UTF8String(*String);
-				FSHA1::HashBuffer((const uint8*)UTF8String.Get(), UTF8String.Length(), Hash.Hash);
-				FString ObfuscatedString;
-				FBuildPatchUtils::SHAToBase32(Hash, ObfuscatedString);
-				return ObfuscatedString;
-			}
-			return String;
-		}
-
-		TArray<FString> ObfuscateStrings(const TArray<FString>& Strings)
-		{
-			TArray<FString> Result = Strings;
-			for (FString& Val : Result)
-			{
-				Val = ObfuscateString(Val);
-			}
-			return Result;
-		}
-
-		TSet<FString> ObfuscateStrings(const TSet<FString>& Strings)
-		{
-			TSet<FString> Result = Strings;
-			for (FString& Val : Result)
-			{
-				Val = ObfuscateString(Val);
-			}
-			return Result;
-		}
-	}
-
-	FArchive& operator<<(FArchive& Ar, FSHA256Signature& Hash)
-	{
-		Ar.Serialize(&Hash.Signature, sizeof(Hash.Signature));
-		return Ar;
 	}
 
 	/* FManifestHeader - The header for a compressed/encoded manifest file.
@@ -393,7 +151,7 @@ namespace BuildPatchServices
 		, HeaderSize(0)
 		, DataSizeCompressed(0)
 		, DataSizeUncompressed(0)
-		, StoredAs(EManifestStorageFlags::RawData)
+		, StoredAs(EManifestStorageFlags::None)
 		, SHAHash()
 	{
 	}
@@ -440,22 +198,6 @@ namespace BuildPatchServices
 			{
 				Header.Version = EFeatureLevel::StoredAsCompressedUClass;
 			}
-
-			// With encryption support, came the encryption secretID in the manifest header
-			// We also stored the AuthTag for the manifest.
-			if (!Ar.IsError() && Header.Version >= EFeatureLevel::ChunkEncryptionSupport)
-			{
-				Ar << Header.EncryptionSecretId;
-				Ar.Serialize(Header.EncryptionAuthTag, AES256_GCM_AuthTagSizeInBytes);
-				ExpectedSerializedBytes = ManifestHeaderVersionSizes[(int32)EFeatureLevel::ChunkEncryptionSupport];
-			}
-
-			//// Here we would check for later data versions to serialise additional values.
-			//if (!Ar.IsError() && Header.Version >= EFeatureLevel::SomeShinyNewVersion)
-			//{
-			//	Ar << Header.SomeShinyNewVariable;
-			//	ExpectedSerializedBytes = ManifestHeaderVersionSizes[(int32)EFeatureLevel::SomeShinyNewVersion];
-			//}
 		}
 
 		// Make sure the expected number of bytes were serialized. In practice this will catch errors where type
@@ -540,13 +282,6 @@ namespace BuildPatchServices
 			Meta.BuildId = FBuildPatchUtils::GetBackwardsCompatibleBuildId(Meta);
 		}
 
-		// Serialise the Uninstall Actions.
-		if (!Ar.IsError() && DataVersion >= EManifestMetaVersion::SerialisesUnistallActions)
-		{
-			Ar << Meta.UninstallActionPath;
-			Ar << Meta.UninstallActionArgs;
-		}
-
 		//// Here we would check for later data versions to serialise additional values.
 		//if (!Ar.IsError() && DataVersion >= ManifestMetaVersion::SomeShinyNewVersion)
 		//{
@@ -572,7 +307,6 @@ namespace BuildPatchServices
 	*****************************************************************************/
 
 	FChunkDataList::FChunkDataList()
-		: FeatureLevel(BuildPatchServices::EFeatureLevel::Invalid)
 	{
 	}
 
@@ -586,7 +320,7 @@ namespace BuildPatchServices
 		// Serialise the data header type values.
 		const int64 StartPos = Ar.Tell();
 		uint32 DataSize = 0;
-		EChunkDataListVersion DataVersion = Ar.IsSaving() ? ManifestVersionHelpers::FeatureLevelToChunkDataListVersion(ChunkDataList.FeatureLevel) : EChunkDataListVersion::Latest;
+		EChunkDataListVersion DataVersion = EChunkDataListVersion::Latest;
 		int32 ElementCount = ChunkDataList.ChunkList.Num();
 		{
 			uint8 DataVersionInt = (uint8)DataVersion;
@@ -610,22 +344,8 @@ namespace BuildPatchServices
 			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar << ChunkInfo.Hash; }
 			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar << ChunkInfo.ShaHash; }
 			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar << ChunkInfo.GroupNumber; }
-			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar << ChunkInfo.DataSizeUncompressed; }
+			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar << ChunkInfo.WindowSize; }
 			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar << ChunkInfo.FileSize; }
-		}
-
-		// If we also have encryption, serialise these members.
-		if (!Ar.IsError() && DataVersion >= EChunkDataListVersion::SerialisesEncryptionSecretId)
-		{
-			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar << ChunkInfo.EncryptionSecretId; }
-		}
-		if (!Ar.IsError() && DataVersion >= EChunkDataListVersion::SerialisesCompressesDataSize)
-		{
-			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar << ChunkInfo.DataSizeCompressed; }
-		}
-		if (!Ar.IsError() && DataVersion >= EChunkDataListVersion::SerialisesAESAuthTag)
-		{
-			for (FChunkInfo& ChunkInfo : ChunkDataList.ChunkList) { Ar.Serialize(ChunkInfo.AESAuthTag.AuthTag, AES256_GCM_AuthTagSizeInBytes); }
 		}
 
 		//// Here we would check for later data versions to serialise additional values.
@@ -662,12 +382,13 @@ namespace BuildPatchServices
 	*****************************************************************************/
 
 	FFileManifestList::FFileManifestList()
-		: FeatureLevel(BuildPatchServices::EFeatureLevel::Invalid)
 	{
 	}
 
 	void FFileManifestList::OnPostLoad()
 	{
+		Algo::SortBy(FileList, [](const FFileManifest& FileManifest) -> const FString& { return FileManifest.Filename; }, TLess<FString>());
+
 		for (FFileManifest& FileManifest : FileList)
 		{
 			FileManifest.FileSize = Algo::Accumulate<int64>(FileManifest.ChunkParts, 0, [](int64 Count, const FChunkPart& ChunkPart){ return Count + ChunkPart.Size; });
@@ -684,7 +405,7 @@ namespace BuildPatchServices
 		// Serialise the data header type values.
 		const int64 StartPos = Ar.Tell();
 		uint32 DataSize = 0;
-		EFileManifestListVersion DataVersion = Ar.IsSaving() ? ManifestVersionHelpers::FeatureLevelToFileManifestListVersion(FileDataList.FeatureLevel) : EFileManifestListVersion::Latest;
+		EFileManifestListVersion DataVersion = EFileManifestListVersion::Latest;
 		int32 ElementCount = FileDataList.FileList.Num();
 		{
 			uint8 DataVersionInt = (uint8)DataVersion;
@@ -703,7 +424,7 @@ namespace BuildPatchServices
 		{
 			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.Filename; }
 			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.SymlinkTarget; }
-			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.SHA1Hash; }
+			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.FileHash; }
 			for (FFileManifest& FileManifest : FileDataList.FileList)
 			{
 				uint8 FileMetaFlagsInt = (uint8)FileManifest.FileMetaFlags;
@@ -712,19 +433,6 @@ namespace BuildPatchServices
 			}
 			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.InstallTags; }
 			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.ChunkParts; }
-		}
-
-		// Serialise the ManifestMetaVersion::HasMD5AndMIMEType version variables.
-		if (!Ar.IsError() && DataVersion >= EFileManifestListVersion::HasMD5AndMIMEType)
-		{
-			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.MD5Hash; }
-			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.MIMEType; }
-		}
-
-		// Serialise the ManifestMetaVersion::HasSHA256 version variables.
-		if (!Ar.IsError() && DataVersion >= EFileManifestListVersion::HasSHA256)
-		{
-			for (FFileManifest& FileManifest : FileDataList.FileList) { Ar << FileManifest.SHA256Hash; }
 		}
 
 		//// Here we would check for later data versions to serialise additional values.
@@ -758,7 +466,6 @@ namespace BuildPatchServices
 	*****************************************************************************/
 
 	FCustomFields::FCustomFields()
-		: FeatureLevel(BuildPatchServices::EFeatureLevel::Invalid)
 	{
 	}
 
@@ -829,65 +536,6 @@ namespace BuildPatchServices
 		return Ar;
 	}
 
-	/* FEncryptedData - The data implementation for manifest ciphertext.
-	*****************************************************************************/
-
-	FEncryptedData::FEncryptedData()
-		: FeatureLevel(BuildPatchServices::EFeatureLevel::Invalid)
-	{
-	}
-
-	FArchive& operator<<(FArchive& Ar, FEncryptedData& EncryptedData)
-	{
-		if (Ar.IsError())
-		{
-			return Ar;
-		}
-
-		// We didn't start serialising any encrypted manifest data until EFeatureLevel::ManifestEncryptionSupport, so early out if necessary.
-		if(EncryptedData.FeatureLevel < EFeatureLevel::ManifestEncryptionSupport)
-		{
-			return Ar;
-		}
-
-		// Serialise the data header type values.
-		const int64 StartPos = Ar.Tell();
-		uint32 DataSize = 0;
-		EEncryptedDataVersion DataVersion = Ar.IsSaving() ? ManifestVersionHelpers::FeatureLevelToEncryptedDataVersion(EncryptedData.FeatureLevel) : EEncryptedDataVersion::Latest;
-		{
-			uint8 DataVersionInt = (uint8)DataVersion;
-			Ar << DataSize;
-			Ar << DataVersionInt;
-			DataVersion = (EEncryptedDataVersion)DataVersionInt;
-		}
-
-		// Serialise the Original version, just the data itself.
-		if (!Ar.IsError() && DataVersion >= EEncryptedDataVersion::Original)
-		{
-			Ar << EncryptedData.Data;
-		}
-
-		//// Here we would check for later data versions to serialise additional values.
-		//if (!Ar.IsError() && DataVersion >= EEncryptedDataVersion::SomeShinyNewVersion)
-		//{
-		//	Ar << Meta.SomeShinyNewVariable;
-		//}
-
-		// If saving, we need to go back and set the data size.
-		if (!Ar.IsError() && Ar.IsSaving())
-		{
-			const int64 EndPos = Ar.Tell();
-			DataSize = EndPos - StartPos;
-			Ar.Seek(StartPos);
-			Ar << DataSize;
-			Ar.Seek(EndPos);
-		}
-
-		// We must always make sure to seek the archive to the correct end location.
-		Ar.Seek(StartPos + DataSize);
-		return Ar;
-	}
-
 	/* FManifestData - The public interface to load/saving manifest files.
 	*****************************************************************************/
 	void FManifestData::Init()
@@ -913,7 +561,6 @@ namespace BuildPatchServices
 
 	bool FManifestData::Serialize(FArchive& Ar, FBuildPatchAppManifest& AppManifest, BuildPatchServices::EFeatureLevel SaveFormat)
 	{
-		const EFeatureLevel OriginalFormat = AppManifest.GetFeatureLevel();
 		if (Ar.IsError())
 		{
 			return false;
@@ -935,14 +582,6 @@ namespace BuildPatchServices
 			{
 				Ar << Header;
 				bSuccess = !Ar.IsError();
-				AppManifest.EncryptionSecretId = Header.EncryptionSecretId;
-				FMemory::Memcpy(AppManifest.EncryptionAuthTag.AuthTag, Header.EncryptionAuthTag, AES256_GCM_AuthTagSizeInBytes);
-			}
-			// Otherwise set header values for saving
-			else
-			{
-				Header.EncryptionSecretId = AppManifest.EncryptionSecretId;
-				FMemory::Memcpy(Header.EncryptionAuthTag, AppManifest.EncryptionAuthTag.AuthTag, AES256_GCM_AuthTagSizeInBytes);
 			}
 
 			// If we are loading an old format, defer to the old code!
@@ -959,11 +598,15 @@ namespace BuildPatchServices
 			}
 			else
 			{
+				// Compression format selection - we only have one right now.
+				const FName CompressionFormat = NAME_Zlib;
+				const ECompressionFlags CompressionFlags = ECompressionFlags::COMPRESS_BiasMemory;
+				// Yay shiny new format!
 				TArray<uint8> ManifestRawData;
 				// Fill the array with loaded data.
 				if (bSuccess && Ar.IsLoading())
 				{
-					// DataSizeCompressed always equals the size of the data following the header, even if not compressed.
+					// DataSizeCompressed always equals the size of the data following the header.
 					ManifestRawData.AddUninitialized(Header.DataSizeCompressed);
 					Ar.Serialize(ManifestRawData.GetData(), Header.DataSizeCompressed);
 					bSuccess = !Ar.IsError();
@@ -971,7 +614,15 @@ namespace BuildPatchServices
 				// Uncompress from input archive.
 				if (bSuccess && Ar.IsLoading() && EnumHasAllFlags(Header.StoredAs, EManifestStorageFlags::Compressed))
 				{
-					bSuccess = ManifestDataHelpers::UncompressManifestMemory(ManifestRawData, Header.DataSizeUncompressed);
+					TArray<uint8> CompressedData = MoveTemp(ManifestRawData);
+					ManifestRawData.AddUninitialized(Header.DataSizeUncompressed);
+					bSuccess = FCompression::UncompressMemory(
+						CompressionFormat,
+						ManifestRawData.GetData(),
+						ManifestRawData.Num(),
+						CompressedData.GetData(),
+						CompressedData.Num(),
+						CompressionFlags);
 				}
 				// If loading, check the raw data SHA
 				if (bSuccess && Ar.IsLoading())
@@ -982,62 +633,20 @@ namespace BuildPatchServices
 				}
 				if (bSuccess)
 				{
-					// If we are saving, set the save format on each complex serialisable member
-					if (Ar.IsSaving())
-					{
-						AppManifest.ManifestMeta.FeatureLevel = SaveFormat;
-						AppManifest.ChunkDataList.FeatureLevel = SaveFormat;
-						AppManifest.FileManifestList.FeatureLevel = SaveFormat;
-						AppManifest.CustomFields.FeatureLevel = SaveFormat;
-						AppManifest.EncryptedData.FeatureLevel = SaveFormat;
-					}
-
 					// Create the directional interface to the raw data array.
 					TUniquePtr<FArchive> RawAr = ManifestDataHelpers::CreateMemoryArchive(Ar.IsLoading(), ManifestRawData);
 					// Serialise each of the manifest's data members.
 					*RawAr << AppManifest.ManifestMeta;
-
-					// If we are loading, set the load format on each complex serialisable member, after getting it from the meta block.
-					if (Ar.IsLoading())
-					{
-						AppManifest.ChunkDataList.FeatureLevel = AppManifest.ManifestMeta.FeatureLevel;
-						AppManifest.FileManifestList.FeatureLevel = AppManifest.ManifestMeta.FeatureLevel;
-						AppManifest.CustomFields.FeatureLevel = AppManifest.ManifestMeta.FeatureLevel;
-						AppManifest.EncryptedData.FeatureLevel = AppManifest.ManifestMeta.FeatureLevel;
-					}
-
 					*RawAr << AppManifest.ChunkDataList;
 					*RawAr << AppManifest.FileManifestList;
 					*RawAr << AppManifest.CustomFields;
 					bSuccess = !RawAr->IsError();
-
-					// If we support encryption, serialise the encryption data if necessary.
-					if (bSuccess && Header.Version >= EFeatureLevel::ManifestEncryptionSupport)
-					{
-						if (Header.EncryptionSecretId.IsValid())
-						{
-							*RawAr << AppManifest.EncryptedData;
-							bSuccess = !RawAr->IsError();
-							AppManifest.bIsManifestEncrypted = AppManifest.EncryptedData.Data.Num() > 0;
-						}
-					}
-
 					//// Here we would check for later header versions to serialise additional structures.
 					//if (bSuccess && Header.Version >= EFeatureLevel::SomeShinyNewVersion)
 					//{
 					//	*RawAr << AppManifest.CustomFields;
 					//	bSuccess = !RawAr->IsError();
 					//}
-
-					// If we are saving, restore the original manifest format on each complex serialisable member
-					if (Ar.IsSaving())
-					{
-						AppManifest.ManifestMeta.FeatureLevel = OriginalFormat;
-						AppManifest.ChunkDataList.FeatureLevel = OriginalFormat;
-						AppManifest.FileManifestList.FeatureLevel = OriginalFormat;
-						AppManifest.CustomFields.FeatureLevel = OriginalFormat;
-						AppManifest.EncryptedData.FeatureLevel = OriginalFormat;
-					}
 				}
 				// If saving, calculate the raw data SHA.
 				if (bSuccess && Ar.IsSaving())
@@ -1046,21 +655,30 @@ namespace BuildPatchServices
 					FSHA1::HashBuffer(ManifestRawData.GetData(), ManifestRawData.Num(), DataHash.Hash);
 					Header.SHAHash = DataHash;
 				}
-				// Compress if saving.
+				// Compress to input archive.
 				if (bSuccess && Ar.IsSaving())
 				{
+					TArray<uint8> TempCompressed;
 					Header.DataSizeUncompressed = ManifestRawData.Num();
-					Header.StoredAs = ManifestDataHelpers::CompressManifestMemory(ManifestRawData);
 					Header.DataSizeCompressed = ManifestRawData.Num();
-				}
-				// Set encryption info if saving.
-				if (bSuccess && Ar.IsSaving() && AppManifest.EncryptionSecretId.IsValid())
-				{
-					Header.EncryptionSecretId = AppManifest.EncryptionSecretId;
-					FMemory::Memcpy(Header.EncryptionAuthTag, AppManifest.EncryptionAuthTag.AuthTag, AES256_GCM_AuthTagSizeInBytes);
-					if (AppManifest.bIsManifestEncrypted)
+					TempCompressed.AddUninitialized(Header.DataSizeCompressed);
+					const bool bDataIsCompressed = FCompression::CompressMemory(
+						CompressionFormat,
+						TempCompressed.GetData(),
+						(int32&)Header.DataSizeCompressed,
+						ManifestRawData.GetData(),
+						ManifestRawData.Num(),
+						CompressionFlags);
+					if (bDataIsCompressed)
 					{
-						EnumAddFlags(Header.StoredAs, EManifestStorageFlags::Encrypted);
+						TempCompressed.SetNum(Header.DataSizeCompressed, EAllowShrinking::No);
+						ManifestRawData = MoveTemp(TempCompressed);
+						Header.StoredAs = EManifestStorageFlags::Compressed;
+					}
+					else
+					{
+						Header.DataSizeCompressed = ManifestRawData.Num();
+						Header.StoredAs = EManifestStorageFlags::None;
 					}
 				}
 				// If saving, go back to fill out header and then write data.

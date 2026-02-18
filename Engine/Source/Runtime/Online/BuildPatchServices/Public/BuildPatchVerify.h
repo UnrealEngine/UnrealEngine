@@ -60,7 +60,7 @@ inline const TCHAR* LexToString(BuildPatchServices::EVerifyMode VerifyMode)
 		CASE_ENUM_TO_STR(ShaVerifyTouchedFiles);
 		CASE_ENUM_TO_STR(FileSizeCheckAllFiles);
 		CASE_ENUM_TO_STR(FileSizeCheckTouchedFiles);
-		default: return TEXT("InvalidOrMax");
+	default: return TEXT("InvalidOrMax");
 	}
 #undef CASE_ENUM_TO_STR
 }
@@ -94,7 +94,7 @@ inline const TCHAR* LexToString(BuildPatchServices::EVerifyError VerifyError)
 		CASE_ENUM_TO_STR(OpenFileFailed);
 		CASE_ENUM_TO_STR(HashCheckFailed);
 		CASE_ENUM_TO_STR(FileSizeFailed);
-		default: return TEXT("InvalidOrMax");
+	default: return TEXT("InvalidOrMax");
 	}
 #undef CASE_ENUM_TO_STR
 }

@@ -4,10 +4,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
-#include "Common/Crypto.h"
 #include "Common/FileSystem.h"
-#include "Common/StatsCollector.h"
-#include "Installer/Statistics/CloudChunkSourceStat.h"
 #include "Data/ChunkData.h"
 #include "Async/Async.h"
 #include "Generation/ChunkDatabaseWriter.h"
@@ -46,7 +43,6 @@ bool FBuildVerifyChunkData::VerifyChunkData(const FString& SearchPath, const FSt
 
 	TSet<FGuid> BadChunkData;
 	TSet<FGuid> GoodChunkData;
-	TSet<FGuid> SkippedChunkData;
 	TArray<FString> ChunkFiles;
 	TArray<FString> ChunkDbFiles;
 	TArray<FString> ManifestFiles;
@@ -73,15 +69,10 @@ bool FBuildVerifyChunkData::VerifyChunkData(const FString& SearchPath, const FSt
 
 	// Systems.
 	TUniquePtr<IFileSystem> FileSystem(FFileSystemFactory::Create());
-	TUniquePtr<ICrypto> Crypto(FCryptoFactory::Create());
-	TUniquePtr<FStatsCollector> StatsCollector(FStatsCollectorFactory::Create());
-	TUniquePtr<ICloudChunkSourceStat> CloudChunkSourceStat(FCloudChunkSourceStatFactory::Create(StatsCollector.Get()));
-	FChunkDataSerializationConfig ChunkDataSerializationConfig;
-	// UE5 MERGE TODO: ChunkDataSerializationConfig.CloudChunkSourceStat = CloudChunkSourceStat.Get();
-	TUniquePtr<IChunkDataSerialization> ChunkDataSerialization(FChunkDataSerializationFactory::Create(FileSystem.Get(), Crypto.Get(), ChunkDataSerializationConfig));
+	TUniquePtr<IChunkDataSerialization> ChunkDataSerialization(FChunkDataSerializationFactory::Create(FileSystem.Get()));
 
 	// Kick off a verify chunk files.
-	typedef TTuple<FString, EChunkLoadResult, FGuid> FChunkFileResult;
+	typedef TTuple<FString, bool, FGuid> FChunkFileResult;
 	TArray<TFuture<FChunkFileResult>> ChunkFileResults;
 	for (const FString& ChunkFile : ChunkFiles)
 	{
@@ -93,15 +84,15 @@ bool FBuildVerifyChunkData::VerifyChunkData(const FString& SearchPath, const FSt
 			FBuildPatchUtils::GetGUIDFromFilename(ChunkFile, ChunkId);
 			TUniquePtr<IChunkDataAccess> ChunkDataAccess(ChunkDataSerialization->LoadFromFile(ChunkFile, LoadResult));
 			Result.Get<0>() = ChunkFile;
-			Result.Get<1>() = LoadResult;
+			Result.Get<1>() = LoadResult == EChunkLoadResult::Success && ChunkDataAccess.IsValid();
 			Result.Get<2>() = ChunkId;
-			if (ChunkDataAccess)
+			if (Result.Get<1>())
 			{
 				// Ensure we can get GUID from readable chunks.
 				FScopeLockedChunkData ScopeLockedChunkData(ChunkDataAccess.Get());
 				if (ChunkId != ScopeLockedChunkData.GetHeader()->Guid)
 				{
-					Result.Get<1>() = EChunkLoadResult::CorruptHeader;
+					Result.Get<1>() = false;
 				}
 			}
 			return Result;
@@ -130,15 +121,10 @@ bool FBuildVerifyChunkData::VerifyChunkData(const FString& SearchPath, const FSt
 	for (const TFuture<FChunkFileResult>& ChunkFileResult : ChunkFileResults)
 	{
 		FChunkFileResult Result = ChunkFileResult.Get();
-		if (Result.Get<1>() == EChunkLoadResult::Success)
+		if (Result.Get<1>())
 		{
 			UE_LOG(LogVerifyChunkData, Display, TEXT("[%d/%d]: Chunk file good: %s"), ChunkCount++, ChunkNum, *Result.Get<0>());
 			GoodChunkData.Add(Result.Get<2>());
-		}
-		else if (Result.Get<1>() == EChunkLoadResult::MissingSecretKey)
-		{
-			UE_LOG(LogVerifyChunkData, Display, TEXT("[%d/%d]: Chunk file cannot be verified without secret key: %s"), ChunkCount++, ChunkNum, *Result.Get<0>());
-			SkippedChunkData.Add(Result.Get<2>());
 		}
 		else
 		{
@@ -205,6 +191,7 @@ bool FBuildVerifyChunkData::VerifyChunkData(const FString& SearchPath, const FSt
 		}
 	}
 
+
 	// Collect all the manifest file loads, and see if any are referencing bad data.
 	const int32 ManifestNum = ManifestFileResults.Num();
 	int32 ManifestCount = 0;
@@ -219,13 +206,8 @@ bool FBuildVerifyChunkData::VerifyChunkData(const FString& SearchPath, const FSt
 			{
 				TSet<FGuid> ReferencedData;
 				ManifestFile.Get<0>()->GetDataList(ReferencedData);
-				TSet<FGuid> ReferencedSkippedChunkData = ReferencedData.Intersect(SkippedChunkData);
 				TSet<FGuid> ReferencedBadData = ReferencedData.Intersect(BadChunkData);
 				TSet<FGuid> ReferencedMissingData = ReferencedData.Difference(BadChunkData).Difference(GoodChunkData);
-				if (ReferencedSkippedChunkData.Num() > 0)
-				{
-					UE_LOG(LogVerifyChunkData, Warning, TEXT("[%d/%d]: Skipped data referenced by %s file: %s"), ManifestCount, ManifestNum, *FPaths::GetExtension(ManifestFile.Get<1>()), *ManifestFile.Get<1>());
-				}
 				if (ReferencedBadData.Num() > 0)
 				{
 					UE_LOG(LogVerifyChunkData, Error, TEXT("[%d/%d]: Bad data referenced by %s file: %s"), ManifestCount, ManifestNum, *FPaths::GetExtension(ManifestFile.Get<1>()), *ManifestFile.Get<1>());

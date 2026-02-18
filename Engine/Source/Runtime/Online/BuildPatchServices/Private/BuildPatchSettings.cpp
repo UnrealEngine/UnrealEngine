@@ -19,13 +19,12 @@ namespace BuildPatchServices
 		Install,
 		Update,
 		Repair,
-		VerifyOnly,
 		Uninstall,
 
 		Invalid
 	};
 
-	FInstallerAction FInstallerAction::MakeInstall(const IBuildManifestRef& Manifest, TSet<FString> InstallTags /*= TSet<FString>()*/, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
+	BuildPatchServices::FInstallerAction FInstallerAction::MakeInstall(const IBuildManifestRef& Manifest, TSet<FString> InstallTags /*= TSet<FString>()*/, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
 	{
 		FInstallerAction InstallerAction;
 		InstallerAction.InstallManifest = Manifest;
@@ -36,7 +35,7 @@ namespace BuildPatchServices
 		return InstallerAction;
 	}
 
-	FInstallerAction FInstallerAction::MakeUpdate(const IBuildManifestRef& CurrentManifest, const IBuildManifestRef& InstallManifest, TSet<FString> InstallTags /*= TSet<FString>()*/, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
+	BuildPatchServices::FInstallerAction FInstallerAction::MakeUpdate(const IBuildManifestRef& CurrentManifest, const IBuildManifestRef& InstallManifest, TSet<FString> InstallTags /*= TSet<FString>()*/, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
 	{
 		FInstallerAction InstallerAction;
 		InstallerAction.CurrentManifest = CurrentManifest;
@@ -48,7 +47,7 @@ namespace BuildPatchServices
 		return InstallerAction;
 	}
 
-	FInstallerAction FInstallerAction::MakeRepair(const IBuildManifestRef& Manifest, TSet<FString> InstallTags /*= TSet<FString>()*/, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
+	BuildPatchServices::FInstallerAction FInstallerAction::MakeRepair(const IBuildManifestRef& Manifest, TSet<FString> InstallTags /*= TSet<FString>()*/, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
 	{
 		FInstallerAction InstallerAction;
 		InstallerAction.CurrentManifest = Manifest;
@@ -60,19 +59,7 @@ namespace BuildPatchServices
 		return InstallerAction;
 	}
 
-	FInstallerAction FInstallerAction::MakeVerifyOnly(const IBuildManifestRef& Manifest, TSet<FString> InstallTags /*= TSet<FString>()*/, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
-	{
-		FInstallerAction InstallerAction;
-		InstallerAction.CurrentManifest = Manifest;
-		InstallerAction.InstallManifest = Manifest;
-		InstallerAction.InstallTags = MoveTemp(InstallTags);
-		InstallerAction.InstallSubdirectory = MoveTemp(InstallSubdirectory);
-		InstallerAction.CloudSubdirectory = MoveTemp(CloudSubdirectory);
-		InstallerAction.ActionIntent = EInstallActionIntent::VerifyOnly;
-		return InstallerAction;
-	}
-
-	FInstallerAction FInstallerAction::MakeUninstall(const IBuildManifestRef& Manifest, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
+	BuildPatchServices::FInstallerAction FInstallerAction::MakeUninstall(const IBuildManifestRef& Manifest, FString InstallSubdirectory /*= FString()*/, FString CloudSubdirectory /*= FString()*/)
 	{
 		FInstallerAction InstallerAction;
 		InstallerAction.CurrentManifest = Manifest;
@@ -80,6 +67,26 @@ namespace BuildPatchServices
 		InstallerAction.CloudSubdirectory = MoveTemp(CloudSubdirectory);
 		InstallerAction.ActionIntent = EInstallActionIntent::Uninstall;
 		return InstallerAction;
+	}
+
+	FInstallerAction::FInstallerAction(const FInstallerAction& CopyFrom)
+		: CurrentManifest(CopyFrom.CurrentManifest)
+		, InstallManifest(CopyFrom.InstallManifest)
+		, InstallTags(CopyFrom.InstallTags)
+		, InstallSubdirectory(CopyFrom.InstallSubdirectory)
+		, CloudSubdirectory(CopyFrom.CloudSubdirectory)
+		, ActionIntent(CopyFrom.ActionIntent)
+	{
+	}
+
+	FInstallerAction::FInstallerAction(FInstallerAction&& MoveFrom)
+		: CurrentManifest(MoveTemp(MoveFrom.CurrentManifest))
+		, InstallManifest(MoveTemp(MoveFrom.InstallManifest))
+		, InstallTags(MoveTemp(MoveFrom.InstallTags))
+		, InstallSubdirectory(MoveTemp(MoveFrom.InstallSubdirectory))
+		, CloudSubdirectory(MoveTemp(MoveFrom.CloudSubdirectory))
+		, ActionIntent(MoveFrom.ActionIntent)
+	{
 	}
 
 	FInstallerAction::FInstallerAction()
@@ -100,11 +107,6 @@ namespace BuildPatchServices
 	bool FInstallerAction::IsRepair() const
 	{
 		return ActionIntent == EInstallActionIntent::Repair;
-	}
-
-	bool FInstallerAction::IsVerifyOnly() const
-	{
-		return ActionIntent == EInstallActionIntent::VerifyOnly;
 	}
 
 	bool FInstallerAction::IsUninstall() const
@@ -139,18 +141,44 @@ namespace BuildPatchServices
 
 	FBuildInstallerConfiguration::FBuildInstallerConfiguration(TArray<FInstallerAction> InInstallerActions)
 		: InstallerActions(MoveTemp(InInstallerActions))
+		, InstallDirectory()
+		, StagingDirectory()
+		, BackupDirectory()
+		, ChunkDatabaseFiles()
+		, CloudDirectories()
+		, InstallMode(EInstallMode::NonDestructiveInstall)
+		, VerifyMode(EVerifyMode::ShaVerifyAllFiles)
+		, DeltaPolicy(EDeltaPolicy::Skip)
+		, bRunRequiredPrereqs(true)
+		, bAllowConcurrentExecution(false)
+		, bTrackFileOperations(true)
+	{
+	}
+
+	FChunkBuildConfiguration::FChunkBuildConfiguration()
+		: FeatureLevel(EFeatureLevel::Latest)
+		, AppId(0)
+		, DataAgeThreshold(TNumericLimits<float>::Max())
+		, bShouldHonorReuseThreshold(false)
+		, OutputChunkWindowSize(1024 * 1024)
+		, bShouldMatchAnyWindowSize(true)
+		, bAllowEmptyBuild(false)
 	{
 	}
 
 	FChunkDeltaOptimiserConfiguration::FChunkDeltaOptimiserConfiguration()
 		: ScanWindowSize(8191)
 		, OutputChunkSize(1024 * 1024)
-		, bResaveExistingChunks(false)
+		, DiffAbortThreshold(TNumericLimits<int64>::Max())
 	{
 	}
 
 	FPatchDataEnumerationConfiguration::FPatchDataEnumerationConfiguration()
 		: bIncludeSizes(false)
+	{
+	}
+
+	FDiffManifestsConfiguration::FDiffManifestsConfiguration()
 	{
 	}
 
@@ -167,13 +195,56 @@ namespace BuildPatchServices
 	}
 
 	FInstallerConfiguration::FInstallerConfiguration(const IBuildManifestRef& InInstallManifest)
-		: InstallManifest(InInstallManifest)
+		: CurrentManifest(nullptr)
+		, InstallManifest(InInstallManifest)
+		, InstallDirectory()
+		, StagingDirectory()
+		, BackupDirectory()
+		, ChunkDatabaseFiles()
+		, CloudDirectories()
+		, InstallTags()
+		, InstallMode(EInstallMode::NonDestructiveInstall)
+		, VerifyMode(EVerifyMode::ShaVerifyAllFiles)
+		, DeltaPolicy(EDeltaPolicy::Skip)
+		, bIsRepair(false)
+		, bRunRequiredPrereqs(true)
+		, bAllowConcurrentExecution(false)
 	{
 	}
 
-	FChunkHarvesterConfiguration::FChunkHarvesterConfiguration()
-		: FeatureLevelOverride(EFeatureLevel::Invalid)
-		, bResaveExistingChunks(false)
+	FInstallerConfiguration::FInstallerConfiguration(FInstallerConfiguration&& MoveFrom)
+		: CurrentManifest(MoveTemp(MoveFrom.CurrentManifest))
+		, InstallManifest(MoveTemp(MoveFrom.InstallManifest))
+		, InstallDirectory(MoveTemp(MoveFrom.InstallDirectory))
+		, StagingDirectory(MoveTemp(MoveFrom.StagingDirectory))
+		, BackupDirectory(MoveTemp(MoveFrom.BackupDirectory))
+		, ChunkDatabaseFiles(MoveTemp(MoveFrom.ChunkDatabaseFiles))
+		, CloudDirectories(MoveTemp(MoveFrom.CloudDirectories))
+		, InstallTags(MoveTemp(MoveFrom.InstallTags))
+		, InstallMode(MoveFrom.InstallMode)
+		, VerifyMode(MoveFrom.VerifyMode)
+		, DeltaPolicy(MoveFrom.DeltaPolicy)
+		, bIsRepair(MoveFrom.bIsRepair)
+		, bRunRequiredPrereqs(MoveFrom.bRunRequiredPrereqs)
+		, bAllowConcurrentExecution(MoveFrom.bAllowConcurrentExecution)
+	{
+	}
+
+	FInstallerConfiguration::FInstallerConfiguration(const FInstallerConfiguration& CopyFrom)
+		: CurrentManifest(CopyFrom.CurrentManifest)
+		, InstallManifest(CopyFrom.InstallManifest)
+		, InstallDirectory(CopyFrom.InstallDirectory)
+		, StagingDirectory(CopyFrom.StagingDirectory)
+		, BackupDirectory(CopyFrom.BackupDirectory)
+		, ChunkDatabaseFiles(CopyFrom.ChunkDatabaseFiles)
+		, CloudDirectories(CopyFrom.CloudDirectories)
+		, InstallTags(CopyFrom.InstallTags)
+		, InstallMode(CopyFrom.InstallMode)
+		, VerifyMode(CopyFrom.VerifyMode)
+		, DeltaPolicy(CopyFrom.DeltaPolicy)
+		, bIsRepair(CopyFrom.bIsRepair)
+		, bRunRequiredPrereqs(CopyFrom.bRunRequiredPrereqs)
+		, bAllowConcurrentExecution(CopyFrom.bAllowConcurrentExecution)
 	{
 	}
 }

@@ -3,3 +3,12 @@
 
 #include "CoreMinimal.h"
 #include "Interfaces/ToolMode.h"
+
+namespace BuildPatchTool
+{
+	class FDiffManifestToolModeFactory
+	{
+	public:
+		static IToolModeRef Create(IBuildPatchServicesModule& BpsInterface);
+	};
+}

@@ -8,10 +8,9 @@
 #include "Common/FileSystem.h"
 #include "Data/ChunkData.h"
 #include "BuildPatchManifest.h"
-#include "BuildPatchMergeManifests.h"
 #include "BuildPatchUtil.h"
 
-DEFINE_LOG_CATEGORY(LogDataEnumeration);
+DECLARE_LOG_CATEGORY_CLASS(LogDataEnumeration, Log, All);
 
 namespace EnumerationHelpers
 {
@@ -78,7 +77,7 @@ namespace BuildPatchServices
 	{
 	public:
 
-		FPatchDataEnumeration(FPatchDataEnumerationConfiguration InConfiguration);
+		FPatchDataEnumeration(const FPatchDataEnumerationConfiguration& InConfiguration);
 		~FPatchDataEnumeration();
 
 		// IPatchDataEnumeration interface begin.
@@ -97,8 +96,8 @@ namespace BuildPatchServices
 		TUniquePtr<IFileSystem> FileSystem;
 	};
 
-	FPatchDataEnumeration::FPatchDataEnumeration(FPatchDataEnumerationConfiguration InConfiguration)
-		: Configuration(MoveTemp(InConfiguration))
+	FPatchDataEnumeration::FPatchDataEnumeration(const FPatchDataEnumerationConfiguration& InConfiguration)
+		: Configuration(InConfiguration)
 		, CloudDir(FPaths::GetPath(Configuration.InputFile))
 		, FileSystem(FFileSystemFactory::Create())
 	{
@@ -136,10 +135,6 @@ namespace BuildPatchServices
 		if (File.IsValid())
 		{
 			bSuccess = RunInternal(*File, FullOutputList);
-		}
-		else
-		{
-			UE_LOG(LogDataEnumeration, Error, TEXT("Failed to open the file %s"), *Configuration.InputFile);
 		}
 		return bSuccess;
 	}
@@ -205,17 +200,9 @@ namespace BuildPatchServices
 				EnumerationHelpers::AppendManifestDataList(*Manifest.Get(), OutFiles, VisitedDataSet, Configuration.bIncludeSizes);
 				for (const TUniquePtr<FBuildPatchAppManifest>& DeltaFile : DeltaFiles)
 				{
-					FBuildPatchAppManifestPtr MergedManifest = FBuildMergeManifests::MergeDeltaManifest(*Manifest.Get(), *DeltaFile.Get());
-					if (MergedManifest.IsValid())
-					{
-						EnumerationHelpers::AppendManifestDataList(*MergedManifest.Get(), OutFiles, VisitedDataSet, Configuration.bIncludeSizes);
-					}
+					EnumerationHelpers::AppendManifestDataList(*DeltaFile.Get(), OutFiles, VisitedDataSet, Configuration.bIncludeSizes);
 				}
 			}
-		}
-		else
-		{
-			UE_LOG(LogDataEnumeration, Error, TEXT("Failed to extract a manifest data from archive"));
 		}
 		return bSuccess;
 	}
@@ -257,15 +244,11 @@ namespace BuildPatchServices
 				}
 			}
 		}
-		else
-		{
-			UE_LOG(LogDataEnumeration, Error, TEXT("Archive serialization failed because of internal error"));
-		}
 		return bSuccess;
 	}
 
-	IPatchDataEnumeration* FPatchDataEnumerationFactory::Create(FPatchDataEnumerationConfiguration Configuration)
+	IPatchDataEnumeration* FPatchDataEnumerationFactory::Create(const FPatchDataEnumerationConfiguration& Configuration)
 	{
-		return new FPatchDataEnumeration(MoveTemp(Configuration));
+		return new FPatchDataEnumeration(Configuration);
 	}
 }

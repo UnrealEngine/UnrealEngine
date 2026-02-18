@@ -77,7 +77,7 @@ namespace BuildPatchServices
 		virtual ~FStatsCollectorImpl();
 
 		virtual volatile FAtomicValue* CreateStat(const FString& Name, EStatFormat Type, FAtomicValue InitialValue = 0) override;
-		virtual bool LogStats(float TimeBetweenLogs = 0.0f) override;
+		virtual void LogStats(float TimeBetweenLogs = 0.0f) override;
 
 	private:
 		FCriticalSection DataCS;
@@ -130,7 +130,7 @@ namespace BuildPatchServices
 		return AddedStats[Name];
 	}
 
-	bool FStatsCollectorImpl::LogStats(float TimeBetweenLogs)
+	void FStatsCollectorImpl::LogStats(float TimeBetweenLogs)
 	{
 		const uint64 Cycles = FStatsCollector::GetCycles();
 		if (FStatsCollector::CyclesToSeconds(Cycles - LastLogged) >= TimeBetweenLogs)
@@ -138,7 +138,7 @@ namespace BuildPatchServices
 			LastLogged = Cycles;
 			FScopeLock ScopeLock(&DataCS);
 			GLog->Log(TEXT("/-------- FStatsCollector Log ---------------------"));
-			for (const auto& Stat : AddedStats)
+			for (auto& Stat : AddedStats)
 			{
 				FAtomicValue* NameLookup = (FAtomicValue*)Stat.Value;
 				switch (AtomicFormatMap[NameLookup])
@@ -161,9 +161,7 @@ namespace BuildPatchServices
 				}
 			}
 			GLog->Log(TEXT("\\--------------------------------------------------"));
-			return true;
 		}
-		return false;
 	}
 
 	FStatsCollector* FStatsCollectorFactory::Create()

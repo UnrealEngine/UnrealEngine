@@ -27,8 +27,7 @@
 #include "Installer/MessagePump.h"
 #include "BuildPatchProgress.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogManifestBuildStreamer, Log, All);
-DEFINE_LOG_CATEGORY(LogManifestBuildStreamer);
+DECLARE_LOG_CATEGORY_CLASS(LogManifestBuildStreamer, Log, All);
 
 namespace BuildPatchServices
 {
@@ -101,8 +100,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					UE_LOG(LogManifestBuildStreamer, Error, TEXT("Could not get chunk data (%s)."), *NextData.Guid.ToString());
-					break;
+					UE_LOG(LogManifestBuildStreamer, Fatal, TEXT("Could not get chunk data (%s)."), *NextData.Guid.ToString());
 				}
 			}
 		}

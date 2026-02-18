@@ -79,14 +79,6 @@ namespace BuildPatchTestHelpers
 #define TEST_NOT_NULL(expression) \
 	_TEST_NOT_NULL(TEXT(#expression), expression)
 
-#define TEST_SIZE(ar, value) \
-	_TEST_EQUAL(TEXT("size check"), ar.Num(), value)
-
-#define TEST_EMPTY(ar) TEST_SIZE(ar, 0)
-
-#define TEST_CONTAINS(expression, value) \
-	_TEST_EQUAL(TEXT("contains check"), expression.Contains(value), true)
-
 #define TEST_BECOMES_TRUE(expression, timeout) \
 	BuildPatchTestHelpers::WaitUntilTrue([this](){ return expression; }, [this](){ return TEST_EQUAL(expression, true); }, timeout)
 
