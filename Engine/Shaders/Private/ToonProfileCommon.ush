@@ -28,8 +28,7 @@ float3 EvaluateToonProfileSpecularRamp(in float ToonProfileId, in float Specular
 
 float EvaluateToonProfileSpecularIndirectRamp(in float ToonProfileId, in float Level)
 {
-	// frac for looping ramp over intensity
-	return EvaluateToonProfileRamp(ToonProfileId, Level, TOON_PROFILE_SPEC_IND_RAMP_Y);
+	return EvaluateToonProfileRamp(ToonProfileId, Level, TOON_PROFILE_SPEC_IND_RAMP_Y).x;
 }
 
 float EvaluateToonProfileShadowRamp(in float ToonProfileId, in float Transmittance)
