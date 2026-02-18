@@ -11,7 +11,7 @@ class IWidgetCompilerLog;
 
 namespace CommonUIUtils
 {
-	extern float UISmallTextScaling;
+	COMMONUI_API extern float UISmallTextScaling;
 	extern float UISmallTextScalingThresholdMax;
 
 	enum class ECollisionPolicy
