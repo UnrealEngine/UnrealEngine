@@ -85,7 +85,7 @@ struct FPIEAndroidDeviceProperties
 public:
 	GENERATED_USTRUCT_BODY()
 	UPROPERTY()
-	uint32 Version = 0;
+	int32 Version = 0;
 	UPROPERTY()
 	FString GPUFamily;
 	UPROPERTY()
@@ -128,7 +128,7 @@ public:
 	GENERATED_USTRUCT_BODY()
 	
 	UPROPERTY()
-	uint32 Version = 0;
+	int32 Version = 0;
 
 	UPROPERTY()
 	FString DeviceModel;
