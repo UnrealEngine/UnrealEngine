@@ -14,7 +14,7 @@ FAutoConsoleVariableRef CVarLumenSceneGlobalDFResolution(
 	TEXT("r.LumenScene.GlobalSDF.Resolution"),
 	GLumenSceneGlobalDFResolution,
 	TEXT("Global Distance Field resolution when Lumen is enabled."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 float GLumenSceneGlobalDFClipmapExtent = 2500.0f;
