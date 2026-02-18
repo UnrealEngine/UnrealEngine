@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Tests/ToolsetRegistryFakeToolsetHandler.h"
+#include "ToolsetRegistry/Tests/FakeToolset.h"
 
 #include "Templates/UnrealTemplate.h"
 

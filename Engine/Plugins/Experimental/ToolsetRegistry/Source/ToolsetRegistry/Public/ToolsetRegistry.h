@@ -8,55 +8,57 @@
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistryToolsetHandler.h"
+#include "ToolsetRegistry/Toolset.h"
+
+#define UE_API TOOLSETREGISTRY_API
 
 namespace UE::ToolsetRegistry
 {
 
 	// Descriptor for a tool within a toolset.
-	struct TOOLSETREGISTRY_API FToolDescriptor
+	struct FToolDescriptor
 	{
 		FString ToolsetName;
 		FString ToolName;
 
-		static TValueOrError<FToolDescriptor, FString> FromString(
+		UE_API static TValueOrError<FToolDescriptor, FString> FromString(
 			const FString& ToolsetAndToolName, bool LogErrors = false);
 	};
 
 	// Registry for AI toolsets. Allows registering, unregistering, finding, and executing
 	// tools from toolsets.
-	class TOOLSETREGISTRY_API FToolsetRegistry {
+	class FToolsetRegistry {
 	public:
-		FToolsetRegistry();
-		~FToolsetRegistry();
+		UE_API FToolsetRegistry();
+		UE_API ~FToolsetRegistry();
 
 		// Register a toolset handler. Returns true if registration was successful.
-		bool RegisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler);
+		UE_API bool RegisterToolset(TSharedPtr<FToolset> ToolsetHandler);
 
 		// Unregister a toolset handler. Returns true if unregistration was successful.
-		bool UnregisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler);
+		UE_API bool UnregisterToolset(TSharedPtr<FToolset> ToolsetHandler);
 
 		// Find a registered toolset handler by name, and optionally log errors.
-		TSharedPtr<IToolsetHandler> Find(
+		UE_API TSharedPtr<FToolset> Find(
 			const FString& ToolsetName, bool LogErrors = false, FString* ErrorMessasge = nullptr);
 
 		// Execute a tool from a registered toolset handler.
 		// 
 		// If there is an error in attempting to execute a tool, such as a tool not existing,
 		// the future will contain an error string.
-		TFuture<TValueOrError<FString, FString>> ExecuteTool(
+		UE_API TFuture<TValueOrError<FString, FString>> ExecuteTool(
 			const FString& ToolName, const FString& JsonInput);
 
 		// Execute a tool from a registered toolset handler.
 		// 
 		// If there is an error in attempting to execute a tool, such as a tool not existing,
 		// the future will contain an error string.
-		TFuture<TValueOrError<FString, FString>> ExecuteTool(
+		UE_API TFuture<TValueOrError<FString, FString>> ExecuteTool(
 			const FToolDescriptor& ToolDescriptor, const FString& JsonInput);
 
 		// Get the JSON schemas for all registered toolsets.
 		// Returns a JSON list concatenating all registered Toolset schemas.
-		FString GetToolsetJsonSchemas() const;
+		UE_API FString GetToolsetJsonSchemas() const;
 		
 		// Delegate to be called when the toolset registry changes.
 		DECLARE_MULTICAST_DELEGATE(FOnToolsetRegistryChanged);
@@ -69,10 +71,12 @@ namespace UE::ToolsetRegistry
 
 	private:
 		// The set of registered toolset handlers.
-		TMap<FString, TSharedPtr<IToolsetHandler>> ToolsetHandlers;
+		TMap<FString, TSharedPtr<FToolset>> ToolsetHandlers;
 
 		// Callbacks to be called when the toolset registry changes.
 		FOnToolsetRegistryChanged OnToolsetRegistryChanged;
 	};
 
 }
+
+#undef UE_API

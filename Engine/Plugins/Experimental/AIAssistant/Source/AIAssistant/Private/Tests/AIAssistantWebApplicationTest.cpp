@@ -30,7 +30,7 @@
 #include "Tests/AIAssistantTestObject.h"
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantUefnModeConsoleVar.h"
-#include "Tests/ToolsetRegistryFakeToolsetHandler.h"
+#include "ToolsetRegistry/Tests/FakeToolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 

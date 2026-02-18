@@ -21,6 +21,7 @@
 #include "ToolsetRegistryToolset.h"
 #include "ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/Toolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 const FString FakeToolsetName(TEXT("ToolsetRegistry.FakeToolset"));
@@ -45,7 +46,7 @@ class ToolsetRegistryContainer
 
 	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> ToolsetHandler()
 	{
-		TSharedPtr<UE::ToolsetRegistry::IToolsetHandler> Handler;
+		TSharedPtr<UE::ToolsetRegistry::FToolset> Handler;
 		auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("Test Register"));
 		if (ToolsetRegistrySubsystem.HasValue() && ToolsetClass)
 		{

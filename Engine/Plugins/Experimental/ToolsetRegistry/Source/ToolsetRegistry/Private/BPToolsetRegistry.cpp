@@ -8,10 +8,10 @@
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistryToolset.h"
-#include "ToolsetRegistryToolsetHandler.h"
 #include "ToolsetRegistry.h"
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/Toolset.h"
 
 void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
@@ -63,7 +63,7 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 		ToolsetRegistrySubsystem.HasValue())
 	{
 		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(InToolsetClass);
-		TSharedPtr<UE::ToolsetRegistry::IToolsetHandler> Handler =
+		TSharedPtr<UE::ToolsetRegistry::FToolset> Handler =
 			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
 		if (Handler)
 		{

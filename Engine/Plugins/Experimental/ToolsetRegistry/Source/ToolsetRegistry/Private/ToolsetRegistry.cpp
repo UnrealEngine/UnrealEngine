@@ -11,8 +11,8 @@
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistryToolsetHandler.h"
 #include "ToolsetRegistryModule.h"
+#include "ToolsetRegistry/Toolset.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -40,7 +40,7 @@ namespace UE::ToolsetRegistry
 		return MakeValue(Descriptor);
 	}
 
-	bool FToolsetRegistry::RegisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler)
+	bool FToolsetRegistry::RegisterToolset(TSharedPtr<FToolset> ToolsetHandler)
 	{
 		if (!ToolsetHandler.IsValid())
 		{
@@ -59,7 +59,7 @@ namespace UE::ToolsetRegistry
 		return true;
 	}
 
-	bool FToolsetRegistry::UnregisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler)
+	bool FToolsetRegistry::UnregisterToolset(TSharedPtr<FToolset> ToolsetHandler)
 	{
 		if (!ToolsetHandler.IsValid())
 		{
@@ -77,11 +77,11 @@ namespace UE::ToolsetRegistry
 		return true;
 	}
 
-	TSharedPtr<IToolsetHandler> FToolsetRegistry::Find(
+	TSharedPtr<FToolset> FToolsetRegistry::Find(
 		const FString& ToolsetName, bool LogErrors, FString* ErrorMessage)
 	{
-		TSharedPtr<IToolsetHandler> ToolsetHandler;
-		TSharedPtr<IToolsetHandler>* FoundToolsetHandler = ToolsetHandlers.Find(ToolsetName);
+		TSharedPtr<FToolset> ToolsetHandler;
+		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolsetName);
 		if (FoundToolsetHandler != nullptr)
 		{
 			ToolsetHandler = *FoundToolsetHandler;
@@ -124,7 +124,7 @@ namespace UE::ToolsetRegistry
 		const FToolDescriptor& ToolDescriptor, const FString& JsonInput)
 	{
 		FString ErrorMessage;
-		TSharedPtr<IToolsetHandler> ToolsetHandler =
+		TSharedPtr<FToolset> ToolsetHandler =
 			Find(ToolDescriptor.ToolsetName, true, &ErrorMessage);
 		if (!ToolsetHandler)
 		{

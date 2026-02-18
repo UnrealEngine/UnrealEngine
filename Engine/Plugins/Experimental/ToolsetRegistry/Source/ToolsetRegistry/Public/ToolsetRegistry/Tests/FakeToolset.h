@@ -9,31 +9,33 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include "ToolsetRegistryToolsetHandler.h"
+#include "ToolsetRegistry/Toolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+#define UE_API TOOLSETREGISTRY_API
 
 namespace UE::ToolsetRegistry
 {
 
-class TOOLSETREGISTRY_API FFakeToolset : public IToolsetHandler
+class FFakeToolset : public FToolset
 {
 public:
 	static const inline FString SUCCESSFUL_RESULT = FString(TEXT(R"({"result": "success"})"));
 
-	FFakeToolset(const FString& Name);
-	virtual ~FFakeToolset();
+	UE_API FFakeToolset(const FString& Name);
+	UE_API virtual ~FFakeToolset();
 
-	TFuture<TValueOrError<FString, FString>> ExecuteTool(
+	UE_API TFuture<TValueOrError<FString, FString>> ExecuteTool(
 		const FString& ToolName, const FString& JsonInput) override;
 
-	FString GetToolsetJsonSchema() const override;
+	UE_API FString GetToolsetJsonSchema() const override;
 
-	FString GetToolsetName() const override;
+	UE_API FString GetToolsetName() const override;
 
-	FString GetToolsetVersion() const override;
+	UE_API FString GetToolsetVersion() const override;
 
-	TSharedPtr<TPromise<TValueOrError<FString, FString>>> AddFakeToolCall(
+	UE_API TSharedPtr<TPromise<TValueOrError<FString, FString>>> AddFakeToolCall(
 		const FString& ToolName,
 		TPromise<TValueOrError<FString, FString>>&& Promise =
 			TPromise<TValueOrError<FString, FString>>());
@@ -44,5 +46,7 @@ private:
 };
 
 }
+
+#undef UE_API
 
 #endif

@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolsetRegistry.h"
-#include "ToolsetRegistryToolsetHandler.h"
 
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "ToolsetRegistryDelegateHandle.h"
 #include "ToolsetRegistryTestFlags.h"
-#include "Tests/ToolsetRegistryFakeToolsetHandler.h"
+#include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/Tests/FakeToolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -139,7 +139,7 @@ namespace UE::ToolsetRegistry
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
 
 		// Test whether a valid toolset handler is accepted.
-		TSharedPtr<IToolsetHandler> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		(void)TestTrue(
 			TEXT("RegisterToolsetHandler_Valid"),
 			Registry->RegisterToolset(ValidToolsetHandler));
@@ -156,7 +156,7 @@ namespace UE::ToolsetRegistry
 		const FString& UnusedParameters)
 	{
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
-		TSharedPtr<IToolsetHandler> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(ValidToolsetHandler);
 
 		// Test whether duplicate registration is rejected.
@@ -178,7 +178,7 @@ namespace UE::ToolsetRegistry
 		const FString& UnusedParameters)
 	{
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
-		TSharedPtr<IToolsetHandler> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(ValidToolsetHandler);
 
 		// Test whether unregistration of a registered toolset handler is accepted.
@@ -201,7 +201,7 @@ namespace UE::ToolsetRegistry
 		Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Fake")));
 
 		// Test whether unregistration of an non-registered toolset handler is rejected.
-		TSharedPtr<IToolsetHandler> UnregisteredToolsetHandler =
+		TSharedPtr<FToolset> UnregisteredToolsetHandler =
 			MakeShared<FFakeToolset>(TEXT("AnotherFake"));
 		AddExpectedError(TEXT("Toolset 'AnotherFake' not registered"));
 		(void)TestFalse(
@@ -220,7 +220,7 @@ namespace UE::ToolsetRegistry
 		const FString& UnusedParameters)
 	{
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
-		TSharedPtr<IToolsetHandler> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(ValidToolsetHandler);
 		Registry->UnregisterToolset(ValidToolsetHandler);
 
@@ -241,13 +241,13 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestFindSuccess::RunTest(const FString& UnusedParameters)
 	{
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
-		TSharedPtr<IToolsetHandler> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
-		TSharedPtr<IToolsetHandler> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
+		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
 		Registry->RegisterToolset(Fake);
 		Registry->RegisterToolset(AnotherFake);
 
 		// Test finding registered toolset handlers.
-		TSharedPtr<IToolsetHandler> FoundToolsetHandler = Registry->Find(TEXT("Fake"));
+		TSharedPtr<FToolset> FoundToolsetHandler = Registry->Find(TEXT("Fake"));
 		(void)TestTrue(
 			TEXT("FindToolsetHandler_Registered_NotNull"), FoundToolsetHandler.IsValid());
 		if (!FoundToolsetHandler)
@@ -279,12 +279,12 @@ namespace UE::ToolsetRegistry
 		const FString& UnusedParameters)
 	{
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
-		TSharedPtr<IToolsetHandler> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(Fake);
 
 		// Test finding an unregistered toolset handler.
 		AddExpectedError(TEXT("Toolset 'NonExistentToolset' not found"));
-		TSharedPtr<IToolsetHandler> FoundToolsetHandler =
+		TSharedPtr<FToolset> FoundToolsetHandler =
 			Registry->Find(TEXT("NonExistentToolset"), true);
 		(void)TestFalse(TEXT("FindToolsetHandler_Unregistered"), FoundToolsetHandler.IsValid());
 
@@ -300,12 +300,12 @@ namespace UE::ToolsetRegistry
 		const FString& UnusedParameters)
 	{
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
-		TSharedPtr<IToolsetHandler> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(Fake);
 
 		// Test finding an unregistered toolset handler with error message.
 		FString ErrorMessage;
-		TSharedPtr<IToolsetHandler> FoundToolsetHandler =
+		TSharedPtr<FToolset> FoundToolsetHandler =
 			Registry->Find(TEXT("NonExistentToolset"), false, &ErrorMessage);
 		(void)TestFalse(
 			TEXT("FindToolsetHandler_UnregisteredWithErrorMessage_Found"),
@@ -329,7 +329,7 @@ namespace UE::ToolsetRegistry
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
 
 		// Register a valid toolset handler.
-		TSharedPtr<IToolsetHandler> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		(void)TestTrue(
 			TEXT("RegisterToolsetHandler_Valid"),
 			Registry->RegisterToolset(ValidToolsetHandler));
@@ -362,7 +362,7 @@ namespace UE::ToolsetRegistry
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
 
 		// Register a valid toolset handler.
-		TSharedPtr<IToolsetHandler> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		(void)TestTrue(
 			TEXT("RegisterToolsetHandler_Valid"),
 			Registry->RegisterToolset(ValidToolsetHandler));
@@ -393,7 +393,7 @@ namespace UE::ToolsetRegistry
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
 
 		// Register a valid toolset handler.
-		TSharedPtr<IToolsetHandler> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		(void)TestTrue(
 			TEXT("RegisterToolsetHandler_Valid"),
 			Registry->RegisterToolset(ValidToolsetHandler));
@@ -425,7 +425,7 @@ namespace UE::ToolsetRegistry
 		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
 
 		// Register a valid toolset handler.
-		TSharedPtr<IToolsetHandler> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		(void)TestTrue(
 			TEXT("RegisterToolsetHandler_Valid"),
 			Registry->RegisterToolset(ValidToolsetHandler));
@@ -578,7 +578,7 @@ namespace UE::ToolsetRegistry
 							Registry->OnToolsetRegistered(),
 							Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
 
-						TSharedPtr<IToolsetHandler> Toolset =
+						TSharedPtr<FToolset> Toolset =
 							MakeShared<FFakeToolset>(TEXT("Fake"));
 						(void)Registry->RegisterToolset(Toolset);
 						TestEqual(TEXT("CallCount_AfterRegisterToolset"), CallCount, 1);

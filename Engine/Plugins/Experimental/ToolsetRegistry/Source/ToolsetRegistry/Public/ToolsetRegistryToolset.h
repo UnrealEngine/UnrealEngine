@@ -8,26 +8,27 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistryToolsetHandler.h"
+#include "ToolsetRegistry/Toolset.h"
 
+#define UE_API TOOLSETREGISTRY_API
 
 namespace UE::ToolsetRegistry
 {
-	class TOOLSETREGISTRY_API FObjectFunctionToolCall;
+	class UE_API FObjectFunctionToolCall;
 
 	// Wraps a Blueprint Function Library for use as a Toolset.
-	class TOOLSETREGISTRY_API FToolsetLibraryWrapper : public IToolsetHandler
+	class FToolsetLibraryWrapper : public FToolset
 	{
 	  public:
-		FToolsetLibraryWrapper(UClass* LibraryClass);
+		UE_API FToolsetLibraryWrapper(UClass* LibraryClass);
 
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
 		// output.
-		virtual TFuture<TValueOrError<FString, FString>> ExecuteTool(
+		UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteTool(
 			const FString& ToolName, const FString& JsonInput) override;
 
 		// Returns the JSON schema for the toolset
-		virtual FString GetToolsetJsonSchema() const override;
+		UE_API virtual FString GetToolsetJsonSchema() const override;
 
 		// Returns the name of the toolset
 		virtual FString GetToolsetName() const override
@@ -56,15 +57,17 @@ namespace UE::ToolsetRegistry
 		// Returns JSON result in OutResult unless there was an error.
 		//
 		// Returns error message in OutError if there was error in invocation.
-		void InvokeTool(const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError);
+		UE_API void InvokeTool(
+			const FString& ToolName, const FString& JsonInput,
+			FString& OutResult, FString& OutError);
 
-		TArray<FString> GetToolNames();
+		UE_API TArray<FString> GetToolNames();
 
 		// Whether the toolset has a valid set of tools.
-		bool HasValidTools();
+		UE_API bool HasValidTools();
 
 		// Get qualified name for toolset class.
-		static FString GetToolsetClassName(UClass* InClass);
+		UE_API static FString GetToolsetClassName(UClass* InClass);
 
 	  private:
 
@@ -88,3 +91,5 @@ namespace UE::ToolsetRegistry
 		TArray<TObjectPtr<UFunction>> GetValidToolMethodsList() const;
 	};
 }
+
+#undef UE_API

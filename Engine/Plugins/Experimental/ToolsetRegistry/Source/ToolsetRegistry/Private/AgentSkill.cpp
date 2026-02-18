@@ -5,8 +5,9 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "ToolsetRegistryToolsetHandler.h"
+
 #include "ToolsetRegistryToolset.h"
+#include "ToolsetRegistry/Toolset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
 
