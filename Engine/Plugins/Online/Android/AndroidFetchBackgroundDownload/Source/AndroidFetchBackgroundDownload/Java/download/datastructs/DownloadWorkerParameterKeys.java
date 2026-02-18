@@ -31,8 +31,6 @@ public class DownloadWorkerParameterKeys
 	public final static int NOTIFICATION_DEFAULT_ID_KEY = 1923901283;
 
 	public final static String CELLULAR_HANDLE_KEY = "CellularHandleKey";
-
-	public final static String SHOW_PERCENTAGE_KEY = "bShowPercentage";
 	
 	public final static String NOTIFICATION_CONTENT_TITLE_KEY = "NotificationContentTitle";
 	public final static String NOTIFICATION_CONTENT_TEXT_KEY = "NotificationContentText";

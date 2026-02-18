@@ -2,7 +2,6 @@
 
 package com.epicgames.unreal.download.asyncdownloader;
 
-import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import okhttp3.*;
@@ -56,17 +55,26 @@ public class AsyncDownloader {
 		//Log.debug("Submit: Id=" + Request.Id);
 		DownloadEntry Existing = Entries.get(Request.Id);
 		if (Existing == null) {
-			DownloadEntry Entry = new DownloadEntry(Request, Listener);
-			Entries.put(Request.Id, Entry);
-			StartOrQueue(Entry);
-			return true;
+			if (Request.RequestId == null || Request.RequestId.isEmpty()) {
+				DownloadEntry Entry = new DownloadEntry(Request, Listener);
+				Entries.put(Request.Id, Entry);
+				StartOrQueue(Entry);
+				return true;
+			}
+			Existing = Entries.values().stream().filter(Entry -> Request.RequestId.equals(Entry.Request.RequestId)).findFirst().orElse(null);
+			if (Existing == null) {
+				DownloadEntry Entry = new DownloadEntry(Request, Listener);
+				Entries.put(Request.Id, Entry);
+				StartOrQueue(Entry);
+				return true;
+			}
 		}
 		Existing.Listener = Listener;
 		//Log.debug("Submit: pre-Existing, updated Listener");
 		return false;
 	}
 
-	public synchronized void Pause(String Id, boolean userPaused) {
+	public synchronized void Pause(String Id) {
 		//Log.debug("Pause: Id=" + Id);
 		DownloadEntry Entry = Entries.get(Id);
 		if (Entry == null) {
@@ -76,10 +84,7 @@ public class AsyncDownloader {
 			//Log.debug("Pause: Id=" + Id + " is already paused, ignoring call");
 			return;
 		}
-		if (userPaused)
-		{
-			Entry.UserPaused = true;
-		}
+		Entry.UserPaused = true;
 		Call c = Entry.currentCall;
 		if (c != null) {
 			c.cancel();
@@ -96,11 +101,11 @@ public class AsyncDownloader {
 		//Log.debug("PauseAll");
 		PausedAll.set(true);
 		for (DownloadEntry Entry : Entries.values()) {
-			Pause(Entry.Request.Id, false);
+			Pause(Entry.Request.Id);
 		}
 	}
 
-	public synchronized void Resume(String Id, boolean userResumed) {
+	public synchronized void Resume(String Id) {
 		//Log.debug("Resume: Id=" + Id);
 		DownloadEntry Entry = Entries.get(Id);
 		if (Entry == null) {
@@ -110,10 +115,7 @@ public class AsyncDownloader {
 			//Log.debug("Resume: Id=" + Id + " not paused, ignoring call");
 			return;
 		}
-		if (userResumed)
-		{
-			Entry.UserPaused = false;
-		}
+		Entry.UserPaused = false;
 		StartOrQueue(Entry);
 	}
 
@@ -124,7 +126,7 @@ public class AsyncDownloader {
 		//Log.debug("ResumeAll");
 		PausedAll.set(false);
 		for (DownloadEntry Entry : Entries.values()) {
-			Resume(Entry.Request.Id, false);
+			Resume(Entry.Request.Id);
 		}
 	}
 
@@ -159,7 +161,7 @@ public class AsyncDownloader {
 	public synchronized void Retry(String Id) {
 		//Log.debug("Retry: Id=" + Id);
 
-		DownloadEntry OldEntry = Entries.remove(Id);
+		DownloadEntry OldEntry = Entries.get(Id);
 		if (OldEntry == null) {
 			return;
 		}
@@ -174,6 +176,7 @@ public class AsyncDownloader {
 		}
 		OldEntry.State = EState.CANCELLED;
 
+		Entries.remove(Id);
 		DownloadEntry NewEntry = new DownloadEntry(Req, Listener);
 		NewEntry.UserPaused = false;
 		Entries.put(Req.Id, NewEntry);
@@ -191,7 +194,7 @@ public class AsyncDownloader {
 				continue;
 			}
 			if (e.Request.TotalSize <= 0) {
-				return -1f;
+				continue;
 			}
 
 			if (e.State == EState.COMPLETED) {
@@ -244,7 +247,7 @@ public class AsyncDownloader {
 			Files.createDirectories(file.getParentFile().toPath());
 			long CurrentLen = (file.exists() && Entry.Request.bResumeIfPossible) ? file.length() : 0L;
 
-			URL NextUrl = new URL(Entry.Request.Urls[Entry.UrlIndex % Entry.Request.Urls.length]);
+			URL NextUrl = new URL(Entry.Request.Urls.get(Entry.UrlIndex % Entry.Request.Urls.size()));
 			Request.Builder rb = new Request.Builder().url(NextUrl);
 			if (Entry.Request.Headers != null) {
 				for (Map.Entry<String, String> h : Entry.Request.Headers.entrySet()) {
@@ -252,25 +255,11 @@ public class AsyncDownloader {
 				}
 			}
 
-			if (CurrentLen > 0) {
-				if (CurrentLen < Entry.Request.TotalSize)
-				{
+			if (CurrentLen > 0 && Entry.Request.TotalSize > 0) {
+				if (CurrentLen <= Entry.Request.TotalSize) {
 					rb.header("Range", "bytes=" + CurrentLen + "-");
 					//Log.debug("StartOrQueue: requesting partial content for id " + Entry.Request.Id + " | Offset " + CurrentLen);
-				} else if (CurrentLen == Entry.Request.TotalSize) {
-					synchronized(this) {
-						if (Entries.remove(Entry.Request.Id) != null)
-						{
-							Entry.State = EState.COMPLETED;
-							Entry.DownloadedSoFar = CurrentLen;
-							Entry.Listener.OnStart(Entry.Request.Id);
-							Entry.Listener.OnProgress(Entry.Request.Id, CurrentLen);
-							Entry.Listener.OnSuccess(Entry.Request.Id, file);
-						}
-					}
-					CheckIfAllDownloadsCompleted();
-					return;
-				} else if (Entry.Request.TotalSize > 0) {
+				} else {
 					// be on the safe side: delete the file completely if it is bigger than we expected
 					Log.error("StartOrQueue: requesting full file because current file size is too big (" + CurrentLen + " > " + Entry.Request.TotalSize + ")");
 					CurrentLen = 0;
@@ -281,18 +270,17 @@ public class AsyncDownloader {
 			Request Request = rb.build();
 			Entry.State = EState.RUNNING;
 			Entry.DownloadedSoFar = CurrentLen;
-			Entry.Listener.OnStart(Entry.Request.Id);
+			Entry.Listener.OnStart(Entry.Request.Id, NextUrl, CurrentLen, Entry.Request.TotalSize);
 
 			Call Call = Client.newCall(Request);
 			Entry.currentCall = Call;
-			final Object syncRoot = this;
 			Call.enqueue(new Callback() {
-				@Override public void onFailure(@NonNull Call Call, @NonNull IOException Except) {
-					Log.error("onFailure: error: failed to begin downloading | Id=" + Entry.Request.Id + " | Exception=" + Except);
+				@Override public void onFailure(Call Call, IOException Except) {
+					Log.error("onFailure: error: failed to begin downloading | Id=" + Entry.Request.Id);
 					HandleAttemptFailure(Entry, Except, NextUrl);
 				}
 
-				@Override public void onResponse(@NonNull Call Call, @NonNull Response Response) {
+				@Override public void onResponse(Call Call, Response Response) {
 					//Log.debug("onResponse: begin downloading | Id=" + Entry.Request.Id);
 					try (Response response = Response) {
 						int Code = response.code();
@@ -324,13 +312,12 @@ public class AsyncDownloader {
 						}
 
 						// check if the total matches what we expect
-						long FileOnDiskLen;
-						long TotalContentLen;
+						long TotalContentLen = 0;
+						long FileOnDiskLen = 0;
 						if (bShouldAppend) {
 							FileOnDiskLen = file.length();
-							TotalContentLen = ContentLen >= 0 ? FileOnDiskLen + ContentLen : ContentLen;
+							TotalContentLen = FileOnDiskLen + ContentLen;
 						} else {
-							FileOnDiskLen = 0;
 							TotalContentLen = ContentLen;
 						}
 						if (TotalContentLen != Entry.Request.TotalSize && Entry.Request.TotalSize > 0) {
@@ -340,42 +327,50 @@ public class AsyncDownloader {
 									NextUrl);
 							return;
 						}
-						if (TotalContentLen > 0) {
-							Entry.Request.TotalSize = TotalContentLen;
-						}
 
 						// all is good, start downloading
 						try (BufferedSource Source = Objects.requireNonNull(response.body()).source();
-							 FileChannel Channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+							 FileChannel Channel = FileChannel.open(file.toPath(),
+									 StandardOpenOption.CREATE,
+									 StandardOpenOption.WRITE)) {
 
-							long WritePos = FileOnDiskLen;
+							long WritePos = bShouldAppend ? file.length() : 0L;
 							if (!bShouldAppend) {
 								Channel.truncate(0L);
 							}
 
-							while (!Source.exhausted()) {
-								long NumBytesRead = Channel.transferFrom(Source, WritePos, 64 * 1024);
+							byte[] Buffer = new byte[8192];
+							long TotalExpected = (ContentLen >= 0)
+									? (bShouldAppend ? WritePos + ContentLen : ContentLen)
+									: -1L;
 
+							while (true) {
+								int NumBytesRead = Source.read(Buffer, 0, Buffer.length);
+								if (NumBytesRead == -1) {
+									break;
+								}
+
+								Channel.position(WritePos);
+								Channel.write(java.nio.ByteBuffer.wrap(Buffer, 0, NumBytesRead));
 								WritePos += NumBytesRead;
 								Entry.DownloadedSoFar = WritePos;
-								Entry.Listener.OnProgress(Entry.Request.Id, WritePos);
+								Entry.Listener.OnProgress(Entry.Request.Id, WritePos, TotalExpected);
 							}
+
+							//Log.debug("onResponse: download completed | Id=" + Entry.Request.Id);
+							synchronized(this) {
+								if (Entries.remove(Entry.Request.Id) != null)
+								{ 
+									Entry.State = EState.COMPLETED;
+									Entry.currentCall = null;
+									Entry.Listener.OnSuccess(Entry.Request.Id, file);
+								}
+							}
+							CheckIfAllDownloadsCompleted();
 						}
 					} catch (Throwable Error) {
 						HandleAttemptFailure(Entry, Error, NextUrl);
-						return;
 					}
-
-					//Log.debug("onResponse: download completed | Id=" + Entry.Request.Id);
-					synchronized(syncRoot) {
-						if (Entries.remove(Entry.Request.Id) != null)
-						{
-							Entry.State = EState.COMPLETED;
-							Entry.currentCall = null;
-							Entry.Listener.OnSuccess(Entry.Request.Id, file);
-						}
-					}
-					CheckIfAllDownloadsCompleted();
 				}
 			});
 
@@ -384,7 +379,7 @@ public class AsyncDownloader {
 		}
 	}
 
-	private synchronized void HandleAttemptFailure(@NonNull DownloadEntry Entry, @NonNull Throwable Error, URL LastUrl) {
+	private synchronized void HandleAttemptFailure(DownloadEntry Entry, Throwable Error, @Nullable URL LastUrl) {
 		//Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id);
 		Entry.currentCall = null;
 		if (Entry.UserPaused || PausedAll.get()) {
@@ -396,7 +391,7 @@ public class AsyncDownloader {
 		}
 
 		int Attempt = ++Entry.Attempts;
-		Entry.UrlIndex = (Entry.UrlIndex + 1) % Entry.Request.Urls.length;
+		Entry.UrlIndex = (Entry.UrlIndex + 1) % Entry.Request.Urls.size();
 
 		final boolean bHaveRetriesRemaining = Attempt <= Entry.Request.MaxRetries;
 		if (bHaveRetriesRemaining) {
@@ -405,11 +400,9 @@ public class AsyncDownloader {
 		} else {
 			//Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id + " | out of retries: failing download");
 
-			if (Entries.remove(Entry.Request.Id) != null)
-			{
-				Entry.State = EState.FAILED;
-				Entry.Listener.OnError(Entry.Request.Id, Error, LastUrl);
-			}
+			Entry.State = EState.FAILED;
+			Entry.Listener.OnError(Entry.Request.Id, Error, LastUrl);
+			Entries.remove(Entry.Request.Id);
 			CheckIfAllDownloadsCompleted();
 		}
 	}

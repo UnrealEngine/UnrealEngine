@@ -2,47 +2,48 @@
 package com.epicgames.unreal.download.datastructs;
 
 import android.content.Context;
-import android.content.SharedPreferences;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.work.Data;
+import androidx.work.WorkerParameters;
 
 import com.epicgames.unreal.Logger;
+
+import com.epicgames.unreal.download.datastructs.DownloadDescription;
+import com.epicgames.unreal.download.datastructs.DownloadWorkerParameterKeys;
 import com.epicgames.unreal.download.DownloadProgressListener;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 
 import java.util.ArrayList;
-import java.util.Map;
+import java.util.List;
 
 
 //Helper class that is used to serialize any information needed for our downloads as a whole from/to WorkerParameters
 public class DownloadQueueDescription
 {
-	public final static int DEFAULT_MAX_CONCURRENT_DOWNLOADS = 4;
-
-	public DownloadQueueDescription(ArrayList<DownloadDescription> downloadDescriptions, @NonNull Map<String, ?> data)
-	{
-		DownloadDescriptions = downloadDescriptions;
-		MaxConcurrentDownloads = data.get(DownloadWorkerParameterKeys.DOWNLOAD_MAX_CONCURRENT_REQUESTS_KEY) instanceof Integer value ? value : DEFAULT_MAX_CONCURRENT_DOWNLOADS;
-	}
-
-	public DownloadQueueDescription(ArrayList<DownloadDescription> downloadDescriptions, @NonNull SharedPreferences backgroundPreferences)
-	{
-		this(downloadDescriptions, backgroundPreferences.getAll());
-	}
-
 	//Constructor that parses the List<DownloadDescription> from our Worker InputData (WorkerParameters)
-	public DownloadQueueDescription(@NonNull String DownloadDescriptionListFileName, @NonNull Data data, @Nullable Logger Log)
-	{
-		this(ParseDownloadDescriptionString(DownloadDescriptionListFileName, Log), data.getKeyValueMap());
+	public DownloadQueueDescription(@NonNull Data data, @NonNull Context context, @Nullable Logger Log)
+	{		
+		//Parse DownloadDescriptions 
+		String DownloadDescriptionListFileName = GetDownloadDescriptionListFileName(data, Log);
+		if (DownloadDescriptionListFileName != null)
+		{
+			ParseDownloadDescriptionString(DownloadDescriptionListFileName, Log);
+		}
+		
+		MaxConcurrentDownloads = data.getInt(DownloadWorkerParameterKeys.DOWNLOAD_MAX_CONCURRENT_REQUESTS_KEY, DEFAULT_MAX_CONCURRENT_DOWNLOADS);
 	}
 
-	public DownloadQueueDescription(@NonNull String DownloadDescriptionListFileName, @NonNull Data data, @NonNull Context context, @Nullable Logger Log)
+	public DownloadQueueDescription(String DownloadDescriptionListFileName, @NonNull Data data, @NonNull Context context, @Nullable Logger Log)
 	{
-		this(DownloadDescriptionListFileName, data, Log);
+		//Parse DownloadDescriptions 
+		ParseDownloadDescriptionString(DownloadDescriptionListFileName, Log);
+
+		MaxConcurrentDownloads = data.getInt(DownloadWorkerParameterKeys.DOWNLOAD_MAX_CONCURRENT_REQUESTS_KEY, DEFAULT_MAX_CONCURRENT_DOWNLOADS);
 	}
 
 	public static String GetDownloadDescriptionListFileName(@NonNull Data data, @Nullable Logger Log)
@@ -61,9 +62,9 @@ public class DownloadQueueDescription
 	}
 
 	//Parses our DownloadDescriptions member based on the passed in JSONObject file
-	static ArrayList<DownloadDescription> ParseDownloadDescriptionString(@NonNull String DownloadDescriptionListStringFileName, @Nullable Logger Log)
+	private void ParseDownloadDescriptionString(@NonNull String DownloadDescriptionListStringFileName, @Nullable Logger Log)
 	{
-		ArrayList<DownloadDescription> DownloadDescriptions = new ArrayList<>();
+		DownloadDescriptions = new ArrayList<DownloadDescription>();
 		
 		try 
 		{
@@ -94,12 +95,12 @@ public class DownloadQueueDescription
 				Log.error("Exception while parsing download descriptions: " + e.getMessage());
 			}			
 		}
-		
-		return DownloadDescriptions;
 	}
 
-	public ArrayList<DownloadDescription> DownloadDescriptions;
+	public ArrayList<DownloadDescription> DownloadDescriptions = new ArrayList<DownloadDescription>();
 	public DownloadProgressListener ProgressListener = null;
 	public int DownloadGroupID = 0;
-	public int MaxConcurrentDownloads = DEFAULT_MAX_CONCURRENT_DOWNLOADS;
+	public int MaxConcurrentDownloads = 4;
+	
+	private int DEFAULT_MAX_CONCURRENT_DOWNLOADS = 4;
 }

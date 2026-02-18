@@ -4,22 +4,31 @@ package com.epicgames.unreal.download.fetch;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-
-import androidx.annotation.NonNull;
+import android.net.Uri;
 
 import com.epicgames.unreal.Logger;
-import com.epicgames.unreal.download.DownloadProgressListener;
-import com.epicgames.unreal.download.UEDownloadWorker.EDownloadCompleteReason;
-import com.epicgames.unreal.download.asyncdownloader.AsyncDownloadRequest;
-import com.epicgames.unreal.download.asyncdownloader.AsyncDownloadRequestListener;
-import com.epicgames.unreal.download.asyncdownloader.AsyncDownloader;
-import com.epicgames.unreal.download.asyncdownloader.AsyncDownloaderListener;
 import com.epicgames.unreal.download.datastructs.DownloadDescription;
 import com.epicgames.unreal.download.datastructs.DownloadQueueDescription;
+import com.epicgames.unreal.download.DownloadProgressListener;
+import com.epicgames.unreal.download.asyncdownloader.AsyncDownloader;
+import com.epicgames.unreal.download.asyncdownloader.AsyncDownloaderListener;
+import com.epicgames.unreal.download.asyncdownloader.AsyncDownloadRequest;
+import com.epicgames.unreal.download.asyncdownloader.AsyncDownloadRequestListener;
+
+import com.epicgames.unreal.download.UEDownloadWorker.EDownloadCompleteReason;
+
+import okhttp3.OkHttpClient;
+
+import androidx.annotation.Nullable;
+import androidx.annotation.NonNull;
 
 import java.io.File;
-import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.Map;
+import java.net.URL;
 
 public class FetchManagerNew implements FetchManagerInterface
 {
@@ -31,11 +40,6 @@ public class FetchManagerNew implements FetchManagerInterface
 	{
 		return SharedManager;
 	}
-	
-	public Object SyncRoot()
-	{
-		return AsyncDownloader;
-	}
 
 	@Override	
 	public synchronized void StopWork(String WorkID)
@@ -46,81 +50,20 @@ public class FetchManagerNew implements FetchManagerInterface
 			AsyncDownloader.CancelAll();
 		}
 	}
-
-	public synchronized void Enqueue(@NonNull Context context, @NonNull DownloadQueueDescription QueueDescription)
-	{
-		if (AsyncDownloader == null)
-		{
-			SharedPreferences preferences = context.getSharedPreferences("BackgroundDownload", Context.MODE_PRIVATE);
-			boolean AllowHTTP2 = preferences.getBoolean("AllowHTTP2", false);
-			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads);
-			SetupAllDownloadsCompletedListener_Internal();
-		}
-		else
-		{
-			AsyncDownloader.SetMaxConcurrent(QueueDescription.MaxConcurrentDownloads);
-		}
-
-		GlobalDownloadProgressListener = QueueDescription.ProgressListener;
-
-		for (DownloadDescription DownloadDescription : QueueDescription.DownloadDescriptions)
-		{
-			//noinspection SynchronizeOnNonFinalField
-			synchronized (AsyncDownloader)
-			{
-				final String TargetLocation = DownloadDescription.DestinationLocation;
-				final String DownloadLocation = DownloadDescription.DestinationLocation + ".temp";
-				final boolean bFileExists = new File(TargetLocation).exists();
-
-				if (bFileExists)
-				{
-					GlobalDownloadProgressListener.OnDownloadMetrics(DownloadDescription.DestinationLocation, new File(TargetLocation).length(), 0, DownloadDescription.DownloadStartTime, DownloadDescription.DownloadStartTime);
-					GlobalDownloadProgressListener.OnDownloadComplete(DownloadDescription.DestinationLocation, EDownloadCompleteReason.Success);
-
-					AsyncDownloader.Cancel(DownloadDescription.DestinationLocation);
-					continue;
-				}
-
-				final boolean bSuccess = AsyncDownloader.Submit(
-					new AsyncDownloadRequest.Builder()
-						.SetId(DownloadDescription.DestinationLocation)
-						.SetRequestId(DownloadDescription.RequestID)
-						.SetUrls(DownloadDescription.URLs)
-						.SetMaxRetries(DownloadDescription.MaxRetryCount)
-						.SetGroupID(DownloadDescription.GroupID)
-						.SetTargetFile(new File(DownloadLocation))
-						.SetResumeIfPossible(true)
-						.SetTotalSize(DownloadDescription.TotalBytesNeeded)
-						.Build(),
-					new AsyncDownloadRequestListenerImpl(this, GlobalDownloadProgressListener, TargetLocation, DownloadLocation));
-				if (!bSuccess)
-				{
-					RetryDownload(DownloadDescription.DestinationLocation);
-				}
-
-				GlobalDownloadProgressListener.OnDownloadEnqueued(DownloadDescription);
-			}
-		}
-	}
 	
 	@Override
 	public synchronized void EnqueueRequests(@NonNull Context context, @NonNull DownloadQueueDescription QueueDescription)
 	{
 		Log.debug("FetchManagerNew: EnqueueRequests with " + QueueDescription.DownloadDescriptions.size() + " requests");
 
-		if (AsyncDownloader != null)
-		{
-			AsyncDownloader.CancelAll();
-		}
-
 		NumFailedRequests = 0;
-		if (QueueDescription.DownloadDescriptions.isEmpty()) {
+		if (QueueDescription.DownloadDescriptions.size() == 0) {
 			return;
 		}
 
 		if (AsyncDownloader == null)
 		{
-			SharedPreferences preferences = context.getSharedPreferences("BackgroundDownload", Context.MODE_PRIVATE);
+			SharedPreferences preferences = context.getSharedPreferences("BackgroundDownload", context.MODE_PRIVATE);
 			boolean AllowHTTP2 = preferences.getBoolean("AllowHTTP2", false);
 			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads);
 			SetupAllDownloadsCompletedListener_Internal();
@@ -134,41 +77,22 @@ public class FetchManagerNew implements FetchManagerInterface
 
 		for (DownloadDescription DownloadDescription : QueueDescription.DownloadDescriptions)
 		{
-			//noinspection SynchronizeOnNonFinalField
-			synchronized (AsyncDownloader)
-			{
-				final String TargetLocation = DownloadDescription.DestinationLocation;
-				final String DownloadLocation = DownloadDescription.DestinationLocation + ".temp";
-				final boolean bFileExists = new File(TargetLocation).exists();
+			final String TargetLocation = DownloadDescription.DestinationLocation;
+			final String DownloadLocation = DownloadDescription.DestinationLocation + ".temp";
 
-				if (bFileExists)
-				{
-					GlobalDownloadProgressListener.OnDownloadMetrics(DownloadDescription.DestinationLocation, new File(TargetLocation).length(), 0, DownloadDescription.DownloadStartTime, DownloadDescription.DownloadStartTime);
-					GlobalDownloadProgressListener.OnDownloadComplete(DownloadDescription.DestinationLocation, EDownloadCompleteReason.Success);
-					
-					AsyncDownloader.Cancel(DownloadDescription.DestinationLocation);
-					continue;
-				}
-				
-				final boolean bSuccess = AsyncDownloader.Submit(
-					new AsyncDownloadRequest.Builder()
-						.SetId(DownloadDescription.DestinationLocation)
-						.SetRequestId(DownloadDescription.RequestID)
-						.SetUrls(DownloadDescription.URLs)
-						.SetMaxRetries(DownloadDescription.MaxRetryCount)
-						.SetGroupID(DownloadDescription.GroupID)
-						.SetTargetFile(new File(DownloadLocation))
-						.SetResumeIfPossible(true)
-						.SetTotalSize(DownloadDescription.TotalBytesNeeded)
-						.Build(),
-					new AsyncDownloadRequestListenerImpl(this, GlobalDownloadProgressListener, TargetLocation, DownloadLocation));
-				if (!bSuccess)
-				{
-					RetryDownload(DownloadDescription.DestinationLocation);
-				}
-
-				GlobalDownloadProgressListener.OnDownloadEnqueued(DownloadDescription);
-			}
+			final boolean bSuccess = AsyncDownloader.Submit(
+				new AsyncDownloadRequest.Builder()
+					.SetId(DownloadDescription.DestinationLocation)
+					.SetRequestId(DownloadDescription.RequestID)
+					.SetUrls(List.copyOf(DownloadDescription.URLs))
+					.SetMaxRetries(DownloadDescription.MaxRetryCount)
+					.SetGroupID(DownloadDescription.GroupID)
+					.SetTargetFile(new File(DownloadLocation))
+					.SetResumeIfPossible(true)
+					.SetTotalSize(DownloadDescription.TotalBytesNeeded)
+					.Build(),
+				new AsyncDownloadRequestListenerImpl(this, GlobalDownloadProgressListener, TargetLocation, DownloadLocation));
+			GlobalDownloadProgressListener.OnDownloadEnqueued(DownloadDescription.DestinationLocation, bSuccess);
 		}
 
 		// clear flag that stops downloader from downloading
@@ -182,9 +106,9 @@ public class FetchManagerNew implements FetchManagerInterface
 			return;
 		}
 		if (bPause) {
-			AsyncDownloader.Pause(DestinationLocation, true);
+			AsyncDownloader.Pause(DestinationLocation);
 		} else {
-			AsyncDownloader.Resume(DestinationLocation, true);
+			AsyncDownloader.Resume(DestinationLocation);
 		}
 	}
 
@@ -294,20 +218,21 @@ public class FetchManagerNew implements FetchManagerInterface
 		}
 	}
 	
-	private static final FetchManagerNew SharedManager = new FetchManagerNew();
+	private static volatile FetchManagerNew SharedManager = new FetchManagerNew();
+	private volatile OkHttpClient OkHttpClient = null;
 	private volatile AllDownloadsCompletedListener AllDownloadsCompletedListener = null;
 	private volatile AsyncDownloader AsyncDownloader = null;
 	private volatile DownloadProgressListener GlobalDownloadProgressListener = null;
 	private volatile int NumFailedRequests = 0;
-	private final Logger Log = new Logger("UE", "FetchManagerNew");
+	private Logger Log = new Logger("UE", "FetchManagerNew");
 
 	// ---------------------------------------------------------------------------------------------------------------------
 	// private helper class
 	// ---------------------------------------------------------------------------------------------------------------------
 
-	static final private class AsyncDownloadRequestListenerImpl implements AsyncDownloadRequestListener {
+	final private class AsyncDownloadRequestListenerImpl implements AsyncDownloadRequestListener {
 
-		public AsyncDownloadRequestListenerImpl(@NonNull FetchManagerNew Owner, @NonNull DownloadProgressListener ProgressListener, @NonNull String TargetLocation, @NonNull String DownloadLocation) {
+		public AsyncDownloadRequestListenerImpl(@NonNull FetchManagerNew Owner, @NonNull DownloadProgressListener ProgressListener, String TargetLocation, String DownloadLocation) {
 			this.Owner = Owner;
 			this.ProgressListener = ProgressListener;
 			this.TargetLocation = TargetLocation;
@@ -315,24 +240,28 @@ public class FetchManagerNew implements FetchManagerInterface
 		}
 
 		@Override
-		public void OnStart(@NonNull String Id) {
-			StartTime = System.currentTimeMillis();
-		}
-		@Override
-		public void OnProgress(@NonNull String Id, long bytesDownloadedSoFar) {
-			// Log.debug("OnProgress: " + Id + " | " + bytesDownloadedSoFar + " | " + totalBytesOrMinus1);
-			LastDownloadedSoFar = bytesDownloadedSoFar;
+		public void OnStart(String Id, URL url, long startingOffset, long totalBytesOrMinus1) {
+			LastDownloadedSoFar = startingOffset;
+			TotalBytes = totalBytesOrMinus1;			// total target file size, regardless of starting offset
 
-			long NewUpdateTime = System.currentTimeMillis();
-			if (NewUpdateTime >= UpdateTime + 100) {
-				long TotalDownloadedSinceLastUpdate = LastDownloadedSoFar - LastUpdatedSoFar;
-				LastUpdatedSoFar = LastDownloadedSoFar;
-				UpdateTime = NewUpdateTime;
-				ProgressListener.OnDownloadProgress(Id, LastUpdatedSoFar, TotalDownloadedSinceLastUpdate);
+			if (StartTime == -1L) {
+				StartTime = System.currentTimeMillis();
 			}
+
+			// reporting LastDownloadedSoFar as "bytes downloaded since last call" gives less jumpy progress bars
+			ProgressListener.OnDownloadProgress(Id, LastDownloadedSoFar, LastDownloadedSoFar);	
 		}
 		@Override
-		public void OnSuccess(@NonNull String Id, @NonNull File file) {
+		public void OnProgress(String Id, long bytesDownloadedSoFar, long totalBytesOrMinus1) {
+			// Log.debug("OnProgress: " + Id + " | " + bytesDownloadedSoFar + " | " + totalBytesOrMinus1);
+
+			// the Math.max below is only necessary if resuming a download after an error, and the server suddenly stops supporting "206 Partial Content"
+			long TotalDownloadedSinceLastCall = Math.max(0L, bytesDownloadedSoFar - LastDownloadedSoFar);	
+			LastDownloadedSoFar = bytesDownloadedSoFar;
+			ProgressListener.OnDownloadProgress(Id, TotalDownloadedSinceLastCall, LastDownloadedSoFar);
+		}
+		@Override
+		public void OnSuccess(String Id, File file) {
 			EDownloadCompleteReason Reason = EDownloadCompleteReason.Success;
 			File NewFileAtDestinationLocation = new File(TargetLocation);
 			if (!file.renameTo(NewFileAtDestinationLocation)) {
@@ -343,16 +272,16 @@ public class FetchManagerNew implements FetchManagerInterface
 			OnCompleteDownload_Internal(Id, Reason);
 		}
 		@Override
-		public void OnError(@NonNull String Id, @NonNull Throwable Error, URL LastTriedUrl) {
+		public void OnError(String Id, Throwable Error, @Nullable URL LastTriedUrl) {
 			Log.debug("OnError: " + Id);
 			OnCompleteDownload_Internal(Id, EDownloadCompleteReason.OutOfRetries);
 		}
 		@Override
-		public void OnPaused(@NonNull String Id) {
+		public void OnPaused(String Id) {
 			// do we need to do something here?
 		}
 
-		private void OnCompleteDownload_Internal(@NonNull String Id, EDownloadCompleteReason Reason) {
+		private void OnCompleteDownload_Internal(String Id, EDownloadCompleteReason Reason) {
 			long EndTime = System.currentTimeMillis();
 
 			long Duration = 0;
@@ -364,24 +293,18 @@ public class FetchManagerNew implements FetchManagerInterface
 				Owner.NumFailedRequests++;
 			}
 
-			long TotalDownloadedSinceLastUpdate = LastDownloadedSoFar - LastUpdatedSoFar;
-			if (TotalDownloadedSinceLastUpdate > 0)	{
-				LastUpdatedSoFar = LastDownloadedSoFar;
-				UpdateTime = EndTime;
-				ProgressListener.OnDownloadProgress(Id, LastUpdatedSoFar, TotalDownloadedSinceLastUpdate);
-			}
-			ProgressListener.OnDownloadMetrics(Id, LastUpdatedSoFar, Duration, StartTime, EndTime);
+			ProgressListener.OnDownloadMetrics(Id, TotalBytes, Duration, StartTime, EndTime);
 			ProgressListener.OnDownloadComplete(Id, Reason);
 		}
 
 		private long LastDownloadedSoFar = 0;
-		private long StartTime = -1;
-		private long LastUpdatedSoFar = 0;
-		private long UpdateTime = Long.MIN_VALUE;
-		private final @NonNull DownloadProgressListener ProgressListener;
-		private final @NonNull FetchManagerNew Owner;
-		private final Logger Log = new Logger("UE", "FetchManagerNew");
-		private final String TargetLocation;
-		private final String DownloadLocation;
+		private long TotalBytes = 0;
+		private long StartTime = -1L;
+		private @NonNull DownloadProgressListener ProgressListener = null;
+		private @NonNull FetchManagerNew Owner;
+		private Logger Log = new Logger("UE", "FetchManagerNew");
+		private String TargetLocation;
+		private String DownloadLocation;
 	}
+
 }

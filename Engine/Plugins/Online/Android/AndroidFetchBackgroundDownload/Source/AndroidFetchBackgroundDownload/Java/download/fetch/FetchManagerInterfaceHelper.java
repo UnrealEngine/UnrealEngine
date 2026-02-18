@@ -31,7 +31,6 @@ public class FetchManagerInterfaceHelper {
 					int deletedCount = 0;
 					for (File file : files) {
 						if (!file.getName().endsWith("DownloadDescriptionJSONs") &&
-							!file.getName().endsWith("DownloadDescriptions") &&
 							!file.getName().endsWith("URLMap") &&
 							!file.getName().equals(GameActivity.BGDL_BUILD_VERSION)) {
 							Log.debug("cleaning up: " + file.getName());
