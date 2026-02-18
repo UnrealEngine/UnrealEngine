@@ -355,7 +355,7 @@ void SMorphTargetManager::BindCommands()
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanDuplicate));
 	
 	CommandList->MapAction(
-		Commands.MirrorMorphTarget,
+		Commands.MirrorSelectedMorphTarget,
 		FExecuteAction::CreateSP(this, &SMorphTargetManager::MirrorSelectedMorphTarget),
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanMirror));
 }
@@ -473,7 +473,7 @@ TSharedPtr<SWidget> SMorphTargetManager::OnGetContextMenuContent()
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
-	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().MirrorMorphTarget);
+	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().MirrorSelectedMorphTarget);
 	
 	MenuBuilder.EndSection();
 	return MenuBuilder.MakeWidget();

@@ -670,7 +670,7 @@ TArray<FName> USkeletalMeshModelingToolsEditorMode::HandleDuplicateMorphTargets(
 	return GetCurrentEditingCache()->DuplicateMorphTargets(Names);
 }
 
-void USkeletalMeshModelingToolsEditorMode::HandleMirrorSelectedMorphTarget(FName Name)
+void USkeletalMeshModelingToolsEditorMode::HandleMirrorMorphTarget(FName Name)
 {
 	GetCurrentEditingCache()->MirrorMorphTargets({Name});
 }
@@ -968,6 +968,26 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			return WeakThis->SelectionManager->IsSoftSelectionEnabled();
 		}));
 	CommandList->MapAction(ToolManagerCommands.SelectionEnableSoftSelection, ToggleSoftSelectionAction);
+
+	// Register Morph Target operations
+	FUIAction MirrorEditingMorphTargetAction = FUIAction(
+		FExecuteAction::CreateLambda([WeakThis]
+		{
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+			WeakThis->HandleMirrorMorphTarget(WeakThis->GetEditingMorphTarget());
+		}),
+		FCanExecuteAction::CreateLambda([WeakThis]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return false;
+			}
+			return WeakThis->GetEditingMorphTarget() != NAME_None;
+		}));
+	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().MirrorEditingMorphTarget, MirrorEditingMorphTargetAction);
 	
 	// set up selection type toggles
 	auto RegisterSelectionMode = [WeakThis](UGeometrySelectionManager::EMeshTopologyMode TopoMode, UE::Geometry::EGeometryElementType ElementMode, TSharedPtr<FUICommandInfo> UICommand)
@@ -1146,6 +1166,15 @@ void USkeletalMeshModelingToolsEditorMode::PopulateViewportToolbar()
 
 						SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
 							"SoftSelectionRadius", SoftSelectionRadiusWidget, LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
+				}
+
+				// Section for Morph Target
+				{
+					FToolMenuSection& MorphTargetSection =
+						Submenu->FindOrAddSection("Morph Target", LOCTEXT("MorphTargetLabel", "Morph Target"));
+					MorphTargetSection.AddEntry(
+							FToolMenuEntry::InitMenuEntryWithCommandList(
+								FSkeletalMeshModelingToolsCommands::Get().MirrorEditingMorphTarget, CommandList));
 				}
 			}
 		})
