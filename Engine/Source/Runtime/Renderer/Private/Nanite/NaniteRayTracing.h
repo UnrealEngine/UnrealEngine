@@ -80,9 +80,15 @@ namespace Nanite
 		void UpdateUniformBuffer(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite);
 
 	private:
-		struct FClusterStreamOutBuffers
+		class FClusterStreamOutBuffers
 		{
-			FClusterStreamOutBuffers(FRDGBuilder& GraphBuilder, uint32 MaxClusters);
+		public:
+			FClusterStreamOutBuffers(uint32 MaxClusters);
+
+			void Initialize(FRDGBuilder& GraphBuilder);
+			void RequestScratch(FRDGBuilder& GraphBuilder, uint32 Size);
+			void RequestStaging(FRDGBuilder& GraphBuilder, uint32 Size);
+			void Cleanup();
 
 			const uint32 MaxClusters;
 			const uint32 MaxNumVertices;
@@ -93,15 +99,32 @@ namespace Nanite
 			FRDGBufferRef ClusterIndexBuffer;
 			FRDGBufferRef ClusterGeometryIndexAndFlagsBuffer;
 			FRDGBufferRef ClusterCountBuffer;
-			FRDGBufferRef ClusterBuildBuffer;
+			FRDGBufferRef ClusterBuildDescBuffer;
+
+			FRayTracingClusterOperationInitializer ClusterBuildOpInitializer = {};
+			FRayTracingClusterOperationSize ClusterBuildOpSize = {};
+			FRDGBufferRef ScratchBuffer;
+			FRDGBufferRef StagingBuffer;
+
+		private:
+			// Keep consistent sizes for these buffers frame to frame to avoid thrashing the buffer pool
+			uint32 ScratchSize = 0;
+			uint32 StagingSize = 0;
 		};
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 		void ResizeBLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 
+		void StreamOutClusters(
+			FRDGBuilder& GraphBuilder,
+			FGlobalShaderMap* ShaderMap,
+			uint32 NumRequests,
+			FRDGBufferRef RequestBuffer,
+			FRDGBufferRef ResourceAddressesBuffer,
+			FRDGBufferRef SegmentMappingBuffer);
+
 		void BuildCLASForPages(FRDGBuilder& GraphBuilder,
 							   const TArray<FPageInfo>& Pages,
-							   const FClusterStreamOutBuffers& StreamOutBuffers,
 							   FRDGBufferRef ResourceAddressesBufferRDG);
 
 		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
@@ -112,6 +135,7 @@ namespace Nanite
 		void ResetPageInstallationState();
 
 		uint32 GetRequestedCLASAllocationSize() const;
+		uint32 GetMaxPageInstallBatchSize() const;
 
 		struct FInternalData
 		{
@@ -183,6 +207,9 @@ namespace Nanite
 
 		TRefCountPtr<FRDGPooledBuffer> CLASDataBuffer;
 		FSpanAllocator CLASDataAllocator;
+
+		TSharedPtr<FClusterStreamOutBuffers> StreamOutBuffers;
+
 
 		uint32 CLASMaxSize = 0;		// Max driver-reported CLAS size
 		uint32 CLASPoolAllocationSize = 0;
