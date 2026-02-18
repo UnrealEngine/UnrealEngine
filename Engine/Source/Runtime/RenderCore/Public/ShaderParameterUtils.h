@@ -129,7 +129,7 @@ inline void SetTextureParameter(
 {
 	if (TextureParameter.IsBound())
 	{
-		Texture->LastRenderTime = FApp::GetCurrentTime();
+		Texture->LastRenderTime = FAppTime::GetApproximateCurrentTime();
 	}
 
 	SetTextureParameter(BatchedParameters, TextureParameter, Texture->TextureRHI);
