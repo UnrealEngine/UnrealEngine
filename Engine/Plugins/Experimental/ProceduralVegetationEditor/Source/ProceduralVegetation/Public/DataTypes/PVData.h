@@ -131,7 +131,7 @@ struct FLoopDebugData
 	GENERATED_BODY()
 	
 	UPROPERTY(EditAnywhere, Category = DebugData)
-	FVector Pivot;
+	FVector Pivot = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = DebugData)
 	TOptional<FVector> Direction;
