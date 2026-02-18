@@ -132,14 +132,13 @@ void UPVFoliagePaletteSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOut
 		}
 	}
 }
+#endif
 
 TArray<FPCGPinProperties> UPVFoliagePaletteSettings::InputPinProperties() const
 {
 	return TArray<FPCGPinProperties>();
 }
 
-#endif
- 
 FPCGDataTypeIdentifier UPVFoliagePaletteSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoFoliage::AsId() };
