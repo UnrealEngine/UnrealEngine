@@ -117,6 +117,18 @@ struct FToonProfileStruct
 	float SpecularIndirectScale;
 
 	/**
+	* Defines the specular global illumination ramp that can be used to quantise the specular indirect reflections. Requires r.Substrate.Experimental.ToonReflectionQuantizationEnabled=1.
+	*/
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Ramp", AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers = "false", ShowOutputGridNumbers = "false"))
+	FRuntimeCurveLinearColor SpecularIndirectRamp;
+
+	/**
+	 * The scale of the the specular indirect ramp application over the range of luminance. When 0, the ramp is not applied to specular indirect reflections. Requires r.Substrate.Experimental.ToonReflectionQuantizationEnabled=1.
+	 */
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	float SpecularIndirectRampRepetition;
+
+	/**
 	 * Experimental.
 	 */
 	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Specular Uses GGX"))

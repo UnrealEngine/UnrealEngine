@@ -26,6 +26,12 @@ float3 EvaluateToonProfileSpecularRamp(in float ToonProfileId, in float Specular
 	return EvaluateToonProfileRamp(ToonProfileId, Specular, TOON_PROFILE_SPECULAR_RAMP_Y);
 }
 
+float EvaluateToonProfileSpecularIndirectRamp(in float ToonProfileId, in float Level)
+{
+	// frac for looping ramp over intensity
+	return EvaluateToonProfileRamp(ToonProfileId, Level, TOON_PROFILE_SPEC_IND_RAMP_Y);
+}
+
 float EvaluateToonProfileShadowRamp(in float ToonProfileId, in float Transmittance)
 {
 	return EvaluateToonProfileRamp(ToonProfileId, Transmittance, TOON_PROFILE_SHADOW_RAMP_Y).r;
@@ -190,6 +196,7 @@ struct FToonProfileGISettings
 {
 	float DiffuseIndirectScale;
 	float SpecularIndirectScale;
+	float SpecularIndirectRampRepetition;
 };
 
 FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
@@ -204,10 +211,44 @@ FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
 	FToonProfileGISettings Ret;
 	Ret.DiffuseIndirectScale = Data.x;
 	Ret.SpecularIndirectScale = Data.y;
+	Ret.SpecularIndirectRampRepetition = Data.z;
 	return Ret;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
 
+float3 SubstrateToonQuantize(
+	in float ToonProfileId,
+	in float3 InSpecularLighting)
+{
+	if (ToonProfileId >= 0.0f)
+	{
+		FToonProfileGISettings ToonProfileGISettings = GetToonProfileGISettings(ToonProfileId);
+		const float RampScale = ToonProfileGISettings.SpecularIndirectRampRepetition;
+		if (RampScale <= 0.0)
+		{
+			return InSpecularLighting;
+		}
 
+		float3 SpecularLighting = log(max(0.001, InSpecularLighting));
+		float3 SpecularLightingHSV = LinearRGB_2_HSV(SpecularLighting);
 
+		SpecularLightingHSV.z *= RampScale;
+
+		const float RampSpecLevel = frac(SpecularLightingHSV.z);
+		const float UntouchedSpec = SpecularLightingHSV.z - RampSpecLevel;
+
+		SpecularLightingHSV.z = UntouchedSpec + EvaluateToonProfileSpecularIndirectRamp(ToonProfileId, RampSpecLevel);
+
+		SpecularLightingHSV.z *= (1.0f / RampScale);
+
+		SpecularLighting = HSV_2_LinearRGB(SpecularLightingHSV);
+		SpecularLighting = exp(SpecularLighting);
+		return SpecularLighting;
+	}
+	return InSpecularLighting;
+}
+
+#endif

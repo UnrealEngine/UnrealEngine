@@ -609,11 +609,11 @@ void MainPS(
 				}
 
 			#if SUBSTRATE_ENABLED
+				float ToonProfileId = 0.0f;
 				// This path is not calling SubstrateEvaluateForEnvLight so we need to add that specialised code here.
 				BRANCH
 				if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
 				{
-					float ToonProfileId = 0.0f;
 					float2 PatternUVs = 0.0;
 					UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), PatternUVs, ToonProfileId);
 
@@ -643,6 +643,10 @@ void MainPS(
 				#else
 					IndirectLighting.Specular = AddContrastAndSpecularScale(SpecularIndirectLighting.xyz) * EnvBRDFValue;
 				#endif
+
+			#if SUBSTRATE_ENABLED && SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
+				IndirectLighting.Specular = SubstrateToonQuantize(ToonProfileId, IndirectLighting.Specular * View.OneOverPreExposure) * View.PreExposure;
+			#endif
 			}
 			}
 			#endif // SUBSTRATE_GBUFFER_FORMAT==1

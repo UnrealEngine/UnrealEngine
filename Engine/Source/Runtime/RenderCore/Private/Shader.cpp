@@ -2540,6 +2540,15 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("STRTSP"));
 		}
+
+		{
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
+			if (CVar && CVar->GetInt() > 0)
+			{
+				KeyGen.AppendSeparator();
+				KeyGen.Append(TEXT("EXPTOONRQ"));
+			}
+		}
 	}
 
 	{

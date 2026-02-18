@@ -84,6 +84,7 @@ public:
 		SHADER_PARAMETER(float, SpecularIndirectScale)
 		SHADER_PARAMETER(float, bSpecularUsesGGX)
 		SHADER_PARAMETER(float, bEnergyConservation)
+		SHADER_PARAMETER(float, SpecularIndirectRampRepetition)
 
 		SHADER_PARAMETER(float, ToonProfileShadowExtinctionCoefficientInInvCentimeter)
 
@@ -100,6 +101,7 @@ public:
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularIndirectRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, ShadowRampBufferSRV)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -417,6 +419,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->SpecularIndirectScale = Data.SpecularIndirectScale;
 			PassParameters->bSpecularUsesGGX = Data.bSpecularUsesGGX ? 1.0f : 0.0f;
 			PassParameters->bEnergyConservation = Data.bEnergyConservation ? 1.0f : 0.0f;
+			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
 
 			auto CreateBufferFRomCurve = [&](FRuntimeCurveLinearColor ColorCurve)
 			{
@@ -446,6 +449,9 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 			FRDGBufferRef SpecularRampBuffer = CreateBufferFRomCurve(Data.SpecularRamp);
 			PassParameters->SpecularRampBufferSRV = GraphBuilder.CreateSRV(SpecularRampBuffer, Format);
+
+			FRDGBufferRef SpecularIndirectRampBuffer = CreateBufferFRomCurve(Data.SpecularIndirectRamp);
+			PassParameters->SpecularIndirectRampBufferSRV = GraphBuilder.CreateSRV(SpecularIndirectRampBuffer, Format);
 
 			FRDGBufferRef ShadowRampBuffer = CreateBufferFRomCurve(Data.ShadowRamp);
 			PassParameters->ShadowRampBufferSRV = GraphBuilder.CreateSRV(ShadowRampBuffer, Format);
@@ -529,6 +535,9 @@ FToonProfileStruct::FToonProfileStruct()
 	AddPointToCurve(SpecularRamp, 0.51, 1.0);
 	AddPointToCurve(SpecularRamp, 1.00, 1.0);
 
+	AddPointToCurve(SpecularIndirectRamp, 0.0, 0.0);
+	AddPointToCurve(SpecularIndirectRamp, 1.0, 1.0);
+
 	DiffuseDitherPattern = nullptr;
 	DiffuseDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
 	DiffuseDitherPatternSize = 1.0f;
@@ -545,6 +554,7 @@ FToonProfileStruct::FToonProfileStruct()
 
 	DiffuseIndirectScale = 1.0f;
 	SpecularIndirectScale = 1.0f;
+	SpecularIndirectRampRepetition = 0.0f;
 
 	bSpecularUsesGGX = 0;
 	bEnergyConservation = 0;
