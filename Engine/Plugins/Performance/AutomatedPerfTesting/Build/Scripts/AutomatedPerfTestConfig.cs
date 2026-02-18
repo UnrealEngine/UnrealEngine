@@ -51,12 +51,6 @@ namespace AutomatedPerfTest
 		public string TestID = "";
 		
 		/// <summary>
-		/// If set, will prepend platform name and use this device profile instead of the default
-		/// </summary>
-		[AutoParamWithNames("AutomatedPerfTest.DeviceProfileOverride")]
-		public string DeviceProfileOverride = "";
-		
-		/// <summary>
 		/// If data from the test should be gathered with Unreal Insights
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.DoInsightsTrace")]

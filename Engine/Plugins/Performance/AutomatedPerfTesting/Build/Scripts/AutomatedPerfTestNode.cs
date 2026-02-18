@@ -1041,11 +1041,6 @@ namespace AutomatedPerfTest
 			}
 			ClientRole.CommandLineParams.AddOrAppendParamValue("AutomatedPerfTest.TestID", Config.TestID);
 
-			if (Config.DeviceProfileOverride != String.Empty)
-			{
-				ClientRole.CommandLineParams.AddOrAppendParamValue("AutomatedPerfTest.DeviceProfileOverride", Config.DeviceProfileOverride);
-			}
-
 			if (Config.DoInsightsTrace)
 			{
 				ClientRole.CommandLineParams.Add("statnamedevents");

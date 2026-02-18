@@ -86,17 +86,12 @@ FString UAutomatedPerfTestControllerBase::GetTestName() const
 	return TestID;
 }
 
-FString UAutomatedPerfTestControllerBase::GetDeviceProfile() const
-{
-	return DeviceProfileOverride.IsEmpty() ? UDeviceProfileManager::Get().GetActiveDeviceProfileName() : DeviceProfileOverride;  
-}
-
 FString UAutomatedPerfTestControllerBase::GetTestID() const
 {
 	const TArray<FString> TestCaseIDElements = {FApp::GetBuildVersion(),
 										  FPlatformProperties::PlatformName(),
 										  TestDatetime,
-								          GetDeviceProfile(),
+								          UDeviceProfileManager::Get().GetActiveDeviceProfileName(),
 								          GetTestName(),
 										  GetPerfTestTypeID()};
 
@@ -209,7 +204,7 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, 
 				*CSVFileName, CSVDestinationFolder.IsEmpty()? TEXT("<Default>") : *CSVDestinationFolder);
 		
 		CsvProfiler->BeginCapture(Frames, CSVDestinationFolder, CSVFileName);
-		CsvProfiler->SetDeviceProfileName(GetDeviceProfile());
+		CsvProfiler->SetDeviceProfileName(UDeviceProfileManager::Get().GetActiveDeviceProfileName());
 
 		// BeginCapture queues a capture to start on a frame boundary. It isn't possible to verify the capture
 		// is now running when this function returns.
@@ -544,7 +539,6 @@ void UAutomatedPerfTestControllerBase::OnInit()
 	// don't stop on separator because this will come in comma-separated
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TraceChannels="), TraceChannels, false);
 	
-	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.DeviceProfileOverride="), DeviceProfileOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TestID="), TestID);
 	
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoInsightsTrace")))

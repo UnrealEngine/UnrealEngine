@@ -89,7 +89,6 @@ public:
 	UE_API UAutomatedPerfTestControllerBase(const FObjectInitializer& ObjectInitializer);
 
 	UE_API FString GetTestName() const;
-	UE_API FString GetDeviceProfile() const;
 	UE_API FString GetTestID() const;
 
 	// Unique identifier for the class type provided to output artifact generation.
@@ -176,7 +175,6 @@ private:
 	FString TraceChannels;
 	FString TestDatetime;
 	FString TestID;
-	FString DeviceProfileOverride;
 	bool bRequestsFPSChart;
 	bool bRequestsInsightsTrace;
 	bool bRequestsCSVProfiler;
