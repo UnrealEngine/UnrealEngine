@@ -635,8 +635,8 @@ namespace UnrealBuildTool
 				string DisableSectionsGuidedSectionPrefix = "-bbsections-guided-section-prefix=0";
 				string DisableProfileGuidedSectionPrefix = "-profile-guided-section-prefix=0";
 
-				CompileEnvironment.AdditionalArguments += $"-Xclang -mllvm -Xclang {DisableSectionsGuidedSectionPrefix} -Xclang -mllvm -Xclang {DisableProfileGuidedSectionPrefix}";
-				LinkEnvironment.AdditionalArguments += $"-Wl,-mllvm -Wl,{DisableSectionsGuidedSectionPrefix} -Wl,-mllvm -Wl,{DisableProfileGuidedSectionPrefix}";
+				CompileEnvironment.AdditionalArguments += $" -Xclang -mllvm -Xclang {DisableSectionsGuidedSectionPrefix} -Xclang -mllvm -Xclang {DisableProfileGuidedSectionPrefix}";
+				LinkEnvironment.AdditionalArguments += $" -Wl,-mllvm -Wl,{DisableSectionsGuidedSectionPrefix} -Wl,-mllvm -Wl,{DisableProfileGuidedSectionPrefix}";
 			}
 
 			// let this class or a sub class do settings specific to that class
