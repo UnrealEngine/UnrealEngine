@@ -727,16 +727,24 @@ namespace HordeServer.VersionControl.Perforce
 			return new Commit(this, streamConfig, number, originalChange, authorUser.Id, ownerUser.Id, description, basePath ?? String.Empty, dateUtc);
 		}
 
-		protected async ValueTask<ICommit> CreateCommitAsync(IPooledPerforceConnection perforce, StreamConfig streamConfig, DescribeRecord describeRecord, bool hasAllFiles, InfoRecord serverInfo, CancellationToken cancellationToken)
+		protected async ValueTask<ICommit> CreateCommitAsync(IPooledPerforceConnection perforce, StreamConfig streamConfig, DescribeRecord describeRecord, bool hasAllFiles, InfoRecord serverInfo, CancellationToken cancellationToken, List<string>? preComputedFiles = null)
 		{
 			DateTime timeUtc = describeRecord.Time.Kind == DateTimeKind.Utc ? describeRecord.Time : new DateTime(describeRecord.Time.Ticks - serverInfo.TimeZoneOffsetSecs * TimeSpan.TicksPerSecond, DateTimeKind.Utc);
 
 			Commit commit = await CreateCommitInternalAsync(streamConfig, describeRecord.Number, describeRecord.User, describeRecord.Description, describeRecord.Path, timeUtc, cancellationToken);
 
-			List<string> files = await perforce.GetStreamFilesAsync(streamConfig, describeRecord, cancellationToken);
-			if (files.Count == 0 && describeRecord.Files.Count > 0)
+			List<string> files;
+			if (preComputedFiles != null)
 			{
-				throw new PerforceException($"Changelist {commit.Number} does not contain any files in {streamConfig.Id}");
+				files = preComputedFiles;
+			}
+			else
+			{
+				files = await perforce.GetStreamFilesAsync(streamConfig, describeRecord, cancellationToken);
+				if (files.Count == 0 && describeRecord.Files.Count > 0)
+				{
+					throw new PerforceException($"Changelist {commit.Number} does not contain any files in {streamConfig.Id}");
+				}
 			}
 			commit.SetFiles(files, hasAllFiles);
 

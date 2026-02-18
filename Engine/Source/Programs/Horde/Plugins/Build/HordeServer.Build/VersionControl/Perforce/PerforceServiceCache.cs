@@ -108,12 +108,19 @@ namespace HordeServer.VersionControl.Perforce
 		{
 			public string ClusterName { get; }
 			public BackgroundTask? Task { get; set; }
-			public List<StreamInfo> Streams { get; set; }
+
+			// Volatile ensures the reference assignment is immediately visible to reader threads. The list contents are never mutated after assignment.
+			private volatile List<StreamInfo> _streams;
+			public List<StreamInfo> Streams
+			{
+				get => _streams;
+				set => _streams = value;
+			}
 
 			public ClusterTicker(string name, List<StreamInfo> streamInfos)
 			{
 				ClusterName = name;
-				Streams = streamInfos;
+				_streams = streamInfos;
 			}
 
 			public async ValueTask DisposeAsync()
@@ -318,13 +325,22 @@ namespace HordeServer.VersionControl.Perforce
 							}
 						}
 
-						// Start any new tickers that don't exist yet
+						// Start any new tickers that don't exist yet, or update existing ones
 						foreach ((string clusterName, List<StreamInfo> streamInfos) in clusterToStreams)
 						{
 							if (!clusterToTicker.ContainsKey(clusterName))
 							{
 								ClusterTicker ticker = StartTicker(clusterName, streamInfos);
 								clusterToTicker.Add(ticker.ClusterName, ticker);
+							}
+							else
+							{
+								// Update existing ticker's stream list (includes refreshed Views from P4 stream changes)
+								if (!clusterToTicker[clusterName].Streams.Select(x => x.Hash).SequenceEqual(streamInfos.Select(x => x.Hash)))
+							{
+								_logger.LogInformation("Refreshing stream definitions for cluster {ClusterName}", clusterName);
+							}
+								clusterToTicker[clusterName].Streams = streamInfos;
 							}
 						}
 					}
@@ -554,7 +570,7 @@ namespace HordeServer.VersionControl.Perforce
 							{
 								bool hasAllFiles = describeRecord.Files.Count < MaxFiles;
 
-								ICommit commit = await CreateCommitAsync(perforce, streamInfo.StreamConfig, describeRecord, hasAllFiles, info, cancellationToken);
+								ICommit commit = await CreateCommitAsync(perforce, streamInfo.StreamConfig, describeRecord, hasAllFiles, info, cancellationToken, files.ToList());
 								_logger.LogInformation("Replicating {StreamId} commit {Change}", streamInfo.StreamConfig.Id, describeRecord.Number);
 
 								IReadOnlyList<CommitTag> commitTags = await commit.GetTagsAsync(cancellationToken);
