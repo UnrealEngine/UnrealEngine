@@ -5,7 +5,7 @@
 #include "Misc/NotifyHook.h"
 #include "Widgets/SCompoundWidget.h"
 
-#include "UI/Utils/DMWidgetSlot.h"
+#include "DynamicMaterialEditor/Private/UI/Utils/DMWidgetSlot.h"
 
 class FDetailColumnSizeData;
 class ICustomDetailsViewItem;
@@ -52,7 +52,7 @@ public:
 
 	TSharedPtr<SDMMaterialEditor> GetEditorWidget() const;
 
-	UDMMaterialSlot* GetSlot() const;
+	DLLEXPORT UDMMaterialSlot* GetSlot() const;
 
 	/** Actions */
 	void ClearSelection();
