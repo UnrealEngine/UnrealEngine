@@ -28,6 +28,9 @@ public:
 #if WITH_EDITOR
 	UE_API void EditorUpdateComponent(UCustomizableObjectInstanceUsage* InstanceUsage);
 #endif
+
+protected:
+	UE_API static const TSet<UCustomizableObjectInstanceUsage*>& GetCustomizableObjectInstanceUsages();
 };
 
 

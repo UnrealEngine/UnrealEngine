@@ -323,10 +323,12 @@ bool UCustomizableObjectInstance::IsEditorOnly() const
 
 void UCustomizableObjectInstance::PostInitProperties()
 {
-	UObject::PostInitProperties();
+	Super::PostInitProperties();
 
-	if (!HasAllFlags(RF_ClassDefaultObject))
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
 	{
+		UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(this);
+
 		if (!PrivateData)
 		{
 			PrivateData = NewObject<UCustomizableInstancePrivate>(this, FName("Private"));
@@ -347,6 +349,11 @@ void UCustomizableObjectInstance::BeginDestroy()
 		// Unbind Object delegates
 		PrivateData->BindObjectDelegates(GetCustomizableObject(), nullptr);
 #endif
+	}
+
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
+	{
+		UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstance(this);
 	}
 	
 	Super::BeginDestroy();

@@ -840,6 +840,20 @@ public:
 	float LogStartedUpdateLast = 0;
 
 public:
+	static const TSet<UCustomizableObjectInstanceUsage*>& GetCustomizableObjectInstanceUsages()
+	{
+		return CustomizableObjectInstanceUsages;
+	}
+	static void RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage* Obj);
+	static void UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage* Obj);
+
+	static const TSet<UCustomizableObjectInstance*>& GetCustomizableObjectInstances()
+	{
+		return CustomizableObjectInstances;
+	}
+	static void RegisterCustomizableObjectInstance(UCustomizableObjectInstance* Obj);
+	static void UnregisterCustomizableObjectInstance(UCustomizableObjectInstance* Obj);
+
 	/**
 	 * Get to know if the settings used by the mutable syustem are optimzed for benchmarking operations or not
 	 * @return true if using benchmarking optimized settings, false otherwise.
@@ -857,6 +871,10 @@ public:
 private:
 	/** Flag that controls some of the settings used for the generation of instances. */
 	inline static bool bUseBenchmarkingSettings = false;
+
+	// Added to in PostInitProperties, removed from in BeginDestroy. No CDOs
+	static TSet<UCustomizableObjectInstanceUsage*> CustomizableObjectInstanceUsages;
+	static TSet<UCustomizableObjectInstance*> CustomizableObjectInstances;
 };
 
 
