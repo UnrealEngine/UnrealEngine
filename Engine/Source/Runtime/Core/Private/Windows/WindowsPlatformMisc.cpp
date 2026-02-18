@@ -987,7 +987,8 @@ void FWindowsPlatformMisc::PlatformPreInit()
 	}
 	{
 		SCOPED_BOOT_TIMING("FWindowsConfigRules::Parse");
-		FWindowsConfigRules::Parse(FWindowsConfigRules::GetPredefinedConfigRuleVars());
+		FWindowsConfigRules::SetStandardPredefinedVars();
+		FWindowsConfigRules::Parse();
 	}
 #endif // WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
 

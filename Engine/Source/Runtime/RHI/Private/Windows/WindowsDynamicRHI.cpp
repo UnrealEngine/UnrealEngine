@@ -1373,7 +1373,8 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 #if WITH_WINDOWS_CONFIGRULES
 		{
 			SCOPED_BOOT_TIMING("FWindowsConfigRules::Parse");
-			FWindowsConfigRules::Parse(FWindowsConfigRules::GetPredefinedConfigRuleVars());
+			FWindowsConfigRules::SetRHIPredefinedVars(LoadedRHIModuleName, LexToString(RequestedFeatureLevel));
+			FWindowsConfigRules::Parse();
 		}
 		{
 			SCOPED_BOOT_TIMING("ApplyWindowsCompatConfigRules");

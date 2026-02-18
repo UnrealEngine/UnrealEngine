@@ -3,6 +3,7 @@
 #include "Windows/WindowsConfigRules.h"
 
 #if WITH_WINDOWS_CONFIGRULES
+#include "GenericPlatform/GenericPlatformDriver.h"
 
 /** URL to download ConfigRules file from. Must be a WIDE string starting with http: or https: */
 #ifndef WINDOWS_CONFIGRULES_URL
@@ -187,6 +188,7 @@ struct FWindowsConfigRulesDownload
 // NOTE: static boots up the download thread ASAP, and allows us to register with GetPreMainInitDelegate()
 static FWindowsConfigRulesDownload GWindowsConfigRulesDownload;
 
+TMap<FString, FString> FWindowsConfigRules::PredefinedConfigRuleVars;
 TMap<FString, FString> FWindowsConfigRules::ConfigRuleVariablesMap;
 TArray<uint8> FWindowsConfigRules::ConfigRulesBytes;
 
@@ -305,18 +307,17 @@ void FWindowsConfigRules::Init()
 	}
 }
 
-void FWindowsConfigRules::Parse(TMap<FString, FString>&& PredefinedVariables)
+void FWindowsConfigRules::Parse()
 {
 	if (ConfigRulesBytes.Num())
 	{
-		ConfigRuleVariablesMap = FGenericConfigRules::ParseConfigRules(ConfigRulesBytes, MoveTemp(PredefinedVariables));
+		TMap<FString, FString> PredefinedVars = PredefinedConfigRuleVars;
+		ConfigRuleVariablesMap = FGenericConfigRules::ParseConfigRules(ConfigRulesBytes, MoveTemp(PredefinedVars));
 	}
 }
 
-TMap<FString, FString> FWindowsConfigRules::GetPredefinedConfigRuleVars()
+void FWindowsConfigRules::SetStandardPredefinedVars()
 {
-	TMap<FString, FString> PredefinedConfigRuleVars;
-
 	FString CPUVendor = FWindowsPlatformMisc::GetCPUVendor();
 	FString CPUBrand = FWindowsPlatformMisc::GetCPUBrand();
 	FString OSVersion = FWindowsPlatformMisc::GetOSVersion();
@@ -327,29 +328,83 @@ TMap<FString, FString> FWindowsConfigRules::GetPredefinedConfigRuleVars()
 	FString BuildVersion = FApp::GetBuildVersion();
 	FString BuildConfig = LexToString(FApp::GetBuildConfiguration());
 	FString BuildTarget = LexToString(FApp::GetBuildTargetType());
+	FString TotalPhysicalGB = FString::FromInt(FPlatformMemory::GetConstants().TotalPhysicalGB);
+	FString TotalVirtualGB = FString::FromInt(FPlatformMemory::GetConstants().TotalVirtual / 1024 / 1024 / 1024);
 
-	PredefinedConfigRuleVars.Emplace( "SRC_BranchName",			BranchName);
-	PredefinedConfigRuleVars.Emplace( "SRC_BuildVersion",		BuildVersion);
-	PredefinedConfigRuleVars.Emplace( "SRC_BuildConfig",		BuildConfig);
-	PredefinedConfigRuleVars.Emplace( "SRC_BuildTarget",		BuildTarget);
-	PredefinedConfigRuleVars.Emplace( "SRC_MakeAndModel",		MakeAndModel);
-	PredefinedConfigRuleVars.Emplace( "SRC_CPUVendor",			CPUVendor);
-	PredefinedConfigRuleVars.Emplace( "SRC_CPUBrand",			CPUBrand);
-	PredefinedConfigRuleVars.Emplace( "SRC_HostArch",			HostArch);
-	PredefinedConfigRuleVars.Emplace( "SRC_NumberOfCores",		Cores);
-	PredefinedConfigRuleVars.Emplace( "SRC_OSVersion",			OSVersion);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_BranchName"), BranchName);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_BuildVersion"), BuildVersion);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_BuildConfig"), BuildConfig);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_BuildTarget"), BuildTarget);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_MakeAndModel"), MakeAndModel);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_CPUVendor"), CPUVendor);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_CPUBrand"), CPUBrand);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_HostArch"), HostArch);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_NumberOfCores"), Cores);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_OSVersion"), OSVersion);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_TotalPhysicalGB"), TotalPhysicalGB);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_TotalVirtualGB"), TotalVirtualGB);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_IsHandheld"), FWindowsPlatformMisc::IsDeviceGamingHandheld() ? TEXT("1") : TEXT("0"));
+}
 
-	bool bIsHandheld = FWindowsPlatformMisc::IsDeviceGamingHandheld();
-	if (bIsHandheld)
+void FWindowsConfigRules::SetRHIPredefinedVars(const FString& DynamicRHIModuleName, const FString& RequestedFeatureLevel)
+{
+	FGPUDriverInfo GPUDriverInfo = {};
+	if (!GRHIAdapterName.IsEmpty())
 	{
-		PredefinedConfigRuleVars.Emplace( "SRC_IsHandheld", TEXT("1"));
+		GPUDriverInfo = FPlatformMisc::GetGPUDriverInfo(GRHIAdapterName);
 	}
-	
-	// Might not be available until RHIInit
-	PredefinedConfigRuleVars.Emplace( "SRC_GRHIDeviceId", 		FString::FromInt(GRHIDeviceId));
-	PredefinedConfigRuleVars.Emplace( "SRC_GRHIVendorId", 		FString::FromInt(GRHIVendorId));
 
-	return PredefinedConfigRuleVars;
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_DynamicRHIModuleName"), DynamicRHIModuleName);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_DynamicRHIFeatureLevel"), RequestedFeatureLevel);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIDeviceId"), FString::FromInt(GRHIDeviceId));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIVendorId"), FString::FromInt(GRHIVendorId));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterName"), GRHIAdapterName);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterUserDriverVersion"), GPUDriverInfo.UserDriverVersion);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterInternalDriverVersion"), GPUDriverInfo.InternalDriverVersion);
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterDriverDate"), GPUDriverInfo.DriverDate);
+
+	TArray<FString> DriverDateComponents;
+	GPUDriverInfo.DriverDate.ParseIntoArray(DriverDateComponents, TEXT("-"), true);
+	if (DriverDateComponents.Num() == 3)
+	{
+		PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterDriverDateMonth"), DriverDateComponents[0]);
+		PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterDriverDateDay"),   DriverDateComponents[1]);
+		PredefinedConfigRuleVars.Emplace(TEXT("SRC_GRHIAdapterDriverDateYear"),  DriverDateComponents[2]);
+	}
+
+	// Split the driver version(s) into a field for each component, usually integers (but some vendors have strings like AMD with 'Adrenalin').
+	// Since the number of components varies by vendor, collect components from the LAST (component 1) to the FIRST (component N),
+	// to make it easier to build match rules.
+	TArray<FString> UserDriverVersionComponents;
+	GPUDriverInfo.UserDriverVersion.ParseIntoArray(UserDriverVersionComponents, TEXT("."), true);
+	if (!UserDriverVersionComponents.IsEmpty())
+	{
+		uint32 ComponentNumFromLast = 1;
+		for (int32 Idx = UserDriverVersionComponents.Num() - 1; Idx >= 0; --Idx)
+		{
+			FString NameStr = FString(TEXT("SRC_GRHIAdapterUserDriverVersionComponent")) + FString::FromInt(ComponentNumFromLast);
+			PredefinedConfigRuleVars.Emplace(NameStr, UserDriverVersionComponents[Idx]);
+			ComponentNumFromLast++;
+		}
+	}
+
+	TArray<FString> InternalDriverVersionComponents;
+	GPUDriverInfo.InternalDriverVersion.ParseIntoArray(InternalDriverVersionComponents, TEXT("."), true);
+	if (!InternalDriverVersionComponents.IsEmpty())
+	{
+		uint32 ComponentNumFromLast = 1;
+		for (int32 Idx = InternalDriverVersionComponents.Num() - 1; Idx >= 0; --Idx)
+		{
+			FString NameStr = FString(TEXT("SRC_GRHIAdapterInternalDriverVersionComponent")) + FString::FromInt(ComponentNumFromLast);
+			PredefinedConfigRuleVars.Emplace(NameStr, InternalDriverVersionComponents[Idx]);
+			ComponentNumFromLast++;
+		}
+	}
+}
+
+void FWindowsConfigRules::SetAdditionalPredefinedVars(TMap<FString, FString>&& AdditionalPredefinedVars)
+{
+	PredefinedConfigRuleVars.Append(MoveTemp(AdditionalPredefinedVars));
 }
 
 static DWORD ReportInternetError(const TCHAR* Str)
@@ -491,6 +546,7 @@ void FWindowsConfigRulesDownload::SaveDownloadedFile()
 
 void FWindowsConfigRules::Release()
 {
+	PredefinedConfigRuleVars.Empty();
 	ConfigRulesBytes.Empty();
 }
 

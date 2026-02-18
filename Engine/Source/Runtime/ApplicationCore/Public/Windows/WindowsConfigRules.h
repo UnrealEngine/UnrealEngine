@@ -13,6 +13,7 @@
 
 class FWindowsConfigRules : public FGenericConfigRules
 {
+	static TMap<FString, FString> PredefinedConfigRuleVars;
 	static TMap<FString, FString> ConfigRuleVariablesMap;
 	static TArray<uint8> ConfigRulesBytes;
 
@@ -30,10 +31,20 @@ public:
 	 *
 	 * Can be reparsed until EndOfEngineInit or Release()
 	 */
-	static APPLICATIONCORE_API void Parse(TMap<FString, FString>&& PredefinedVariables);
-	static APPLICATIONCORE_API TMap<FString, FString> GetPredefinedConfigRuleVars();
+	static APPLICATIONCORE_API void Parse();
 
-	/** Frees resouces used to parse config rules */
+	/** Sets a number of standard predefined variables such as build version, CPU information, etc. */
+	static APPLICATIONCORE_API void SetStandardPredefinedVars();
+
+	/** 
+	 * Sets a number of RHI-specific predefined variables such as adapter name, driver version, etc.
+	 * Requires the global GRHIAdapterName to be set by the time this is called.
+	*/
+	static APPLICATIONCORE_API void SetRHIPredefinedVars(const FString& DynamicRHIModuleName, const FString& RequestedFeatureLevel);
+
+	static APPLICATIONCORE_API void SetAdditionalPredefinedVars(TMap<FString, FString>&& AdditionalPredefinedVars);
+	
+	/** Frees resources used to parse config rules */
 	static APPLICATIONCORE_API void Release();
 	
 	static const TMap<FString, FString>& GetConfigRulesMap() { return ConfigRuleVariablesMap; }
