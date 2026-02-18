@@ -252,10 +252,7 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 	, ViewProjectionComponent{}
 	, bIsActive{true}
 	, bIsEnabled{true}
-// TODO: Can we find the current viewport render resolution instead?
-// View rects are only accessible from the render thread, but maybe there is an alternative.
-// This isn't needed by custom render passes, only regular scene capture render targets...
-	, RenderResolution{1920, 1080}
+	, RenderResolution{ FCompositeRenderTargetPool::DefaultSize }
 	, bEnableScreenSpaceReflections{true}
 	, bOverridesViewUserFlags{true}
 	, ViewUserFlags{1}

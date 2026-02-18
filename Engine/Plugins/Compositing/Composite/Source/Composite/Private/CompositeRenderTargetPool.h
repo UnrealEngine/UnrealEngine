@@ -26,7 +26,7 @@ class FCompositeRenderTargetPool final : public FGCObject
 #endif
 {
 public:
-	/** Default render target size/resolution of 1080p */
+	/** Default render target size/resolution. */
 	static const FIntPoint DefaultSize;
 
 	/** Static singleton pool getter. */

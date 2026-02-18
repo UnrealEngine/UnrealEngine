@@ -161,7 +161,7 @@ private:
 	bool bIsEnabled;
 
 public:
-	/** Composite render (output) resolution. Currently only used for transient scene capture render targets. */
+	/** Composite render target resolution, used by managed scene captures. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
 	FIntPoint RenderResolution;
 

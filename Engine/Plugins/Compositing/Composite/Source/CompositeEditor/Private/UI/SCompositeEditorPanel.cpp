@@ -108,10 +108,10 @@ public:
 		InHeaderRow.OverrideResetToDefault(FResetToDefaultOverride::Create(
 			FIsResetToDefaultVisible::CreateLambda([this](TSharedPtr<IPropertyHandle>)
 			{
-				return ResolutionComboBox->GetSelectedItem() != NamedResolutions[1];
+				return ResolutionComboBox->GetSelectedItem() != NamedResolutions[0];
 			}), FResetToDefaultHandler::CreateLambda([this](TSharedPtr<IPropertyHandle>)
 			{
-				ResolutionComboBox->SetSelectedItem(NamedResolutions[1]);
+				ResolutionComboBox->SetSelectedItem(NamedResolutions[0]);
 			})));
 	}
 
@@ -307,6 +307,7 @@ private:
 
 TArray<TSharedPtr<FResolutionTypeCustomization::FNamedResolution>> FResolutionTypeCustomization::NamedResolutions =
 {
+	MakeShared<FNamedResolution>(LOCTEXT("540pResolutionName", "540p (qHD) - 960x540"), FIntPoint(960, 540), LOCTEXT("Resolution540pToolTip", "Quarter High Definition")),
 	MakeShared<FNamedResolution>(LOCTEXT("720pResolutionName", "720p (HD) - 1280x720"), FIntPoint(1280, 720), LOCTEXT("Resolution720pToolTip", "High Definition")),
 	MakeShared<FNamedResolution>(LOCTEXT("1080pResolutionName", "1080p (FHD) - 1920x1080"), FIntPoint(1920, 1080), LOCTEXT("Resolution1080pToolTip", "Full high definition")),
 	MakeShared<FNamedResolution>(LOCTEXT("1440pResolutionName", "1440p (QHD) - 2560x1440"), FIntPoint(2560, 1440), LOCTEXT("Resolution1440pToolTip", "Quad high definition")),

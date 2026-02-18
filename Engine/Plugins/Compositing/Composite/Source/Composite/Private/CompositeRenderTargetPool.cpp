@@ -14,7 +14,7 @@ static TAutoConsoleVariable<int32> CVarCompositePoolFramesUntilFlush(
 	TEXT("This may leave render resources pooled, but never reclaimed. Auto-Flushing returns those resources. ")
 	TEXT("For values greater than zero, the pooling system will wait that number of frames before a target is considered 'stale'."));
 
-const FIntPoint FCompositeRenderTargetPool::DefaultSize = FIntPoint(1920, 1080);
+const FIntPoint FCompositeRenderTargetPool::DefaultSize = FIntPoint(960, 540);
 
 namespace UE
 {
