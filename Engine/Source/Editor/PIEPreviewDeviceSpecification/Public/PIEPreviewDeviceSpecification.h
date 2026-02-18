@@ -12,6 +12,11 @@
 
 #include "PIEPreviewDeviceSpecification.generated.h"
 
+// If you modify the logic or structure of the FPIEPreviewDeviceSpecifications
+// Please bump the version for the platform affected and add backwards compatibility to the MakeOutdatedDeviceSpecCompatible function of the platform's Preview Device Profile Selector.
+#define IOS_DEVICE_PROPERTIES_VERSION 0
+#define ANDROID_DEVICE_PROPERTIES_VERSION 0
+
 UENUM()
 enum class EPIEPreviewDeviceType : uint8
 {
@@ -79,7 +84,8 @@ struct FPIEAndroidDeviceProperties
 {
 public:
 	GENERATED_USTRUCT_BODY()
-
+	UPROPERTY()
+	uint32 Version = 0;
 	UPROPERTY()
 	FString GPUFamily;
 	UPROPERTY()
@@ -120,6 +126,9 @@ struct FPIEIOSDeviceProperties
 {
 public:
 	GENERATED_USTRUCT_BODY()
+	
+	UPROPERTY()
+	uint32 Version = 0;
 
 	UPROPERTY()
 	FString DeviceModel;

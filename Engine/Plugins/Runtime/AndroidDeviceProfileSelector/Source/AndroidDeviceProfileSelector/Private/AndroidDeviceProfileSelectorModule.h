@@ -19,6 +19,7 @@ public:
 #if WITH_EDITOR
 	virtual void ExportDeviceParametersToJson(FString& FolderLocation, TArray<FString>& OutExportedFiles) override;
 	virtual bool CanExportDeviceParametersToJson() override;
+	virtual bool IsJsonCompatible(const FString& JsonLocation) override;
 	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters) override;
 	virtual bool CanGetDeviceParametersFromJson() override { return true; }
 	virtual const EShaderPlatform GetPreviewShaderPlatform() override;

@@ -18,6 +18,7 @@ public:
 	virtual const FString GetRuntimeDeviceProfileName() override;
 #if WITH_EDITOR
 	virtual bool CanExportDeviceParametersToJson() override;
+	virtual bool IsJsonCompatible(const FString& JsonLocation) override;
 	virtual void ExportDeviceParametersToJson(FString& FolderLocation, TArray<FString>& OutExportedFiles) override;
 	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters) override;
 	virtual bool CanGetDeviceParametersFromJson() override { return true; }

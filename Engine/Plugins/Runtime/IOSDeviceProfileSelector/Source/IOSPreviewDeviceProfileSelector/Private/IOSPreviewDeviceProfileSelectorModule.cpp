@@ -14,6 +14,7 @@
 #include "IOSDeviceHelper.h"
 #endif
 
+DEFINE_LOG_CATEGORY_STATIC(LogIOSDPSelector, Log, All)
 #define IOS_DEFAULT_DEVICE_PROFILE_NAME TEXT("IOS")
 
 IMPLEMENT_MODULE(FIOSPreviewDeviceProfileSelectorModule, IOSPreviewDeviceProfileSelector);
@@ -97,12 +98,68 @@ bool FIOSPreviewDeviceProfileSelectorModule::CanExportDeviceParametersToJson()
 #endif
 };
 
+static bool GetDeviceSpecsFromJson(const FString& JsonLocation, FPIEPreviewDeviceSpecifications& OutDeviceSpecs)
+{
+	static TMap<const FString, FPIEPreviewDeviceSpecifications> FileLocationToDeviceSpec;
+	if (FPIEPreviewDeviceSpecifications* CachedDeviceSpecs = FileLocationToDeviceSpec.Find(JsonLocation))
+	{
+		OutDeviceSpecs = *CachedDeviceSpecs;
+		return true;
+	}
+
+	TSharedPtr<FJsonObject> JsonRootObject;
+	FString Json;
+
+	if (FFileHelper::LoadFileToString(Json, *JsonLocation))
+	{
+		TSharedRef<TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(Json);
+		FJsonSerializer::Deserialize(JsonReader, JsonRootObject);
+	}
+
+	if (JsonRootObject.IsValid() && FJsonObjectConverter::JsonAttributesToUStruct(JsonRootObject->Values, FPIEPreviewDeviceSpecifications::StaticStruct(), &OutDeviceSpecs, 0, 0))
+	{
+		if (OutDeviceSpecs.IOSProperties.Version == IOS_DEVICE_PROPERTIES_VERSION)
+		{
+			FileLocationToDeviceSpec.Add(JsonLocation, OutDeviceSpecs);
+		}
+		return true;
+	}
+
+	return false;
+}
+
+bool FIOSPreviewDeviceProfileSelectorModule::IsJsonCompatible(const FString& JsonLocation)
+{
+	FPIEPreviewDeviceSpecifications DeviceSpecs;
+	if (GetDeviceSpecsFromJson(JsonLocation, DeviceSpecs))
+	{
+		if (DeviceSpecs.IOSProperties.Version > IOS_DEVICE_PROPERTIES_VERSION)
+		{
+			UE_LOG(LogIOSDPSelector, Log, TEXT("Json %s was saved with a newer version than this Engine Version supports(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json."),
+			*JsonLocation, DeviceSpecs.IOSProperties.Version, IOS_DEVICE_PROPERTIES_VERSION);
+			return false;
+		}
+		else if (DeviceSpecs.DevicePlatform != EPIEPreviewDeviceType::IOS)
+		{
+			UE_LOG(LogIOSDPSelector, Log, TEXT("Json %s was saved with a different DevicePlatform than IOS. "), *JsonLocation);
+			return false;
+		}
+	}
+	else
+	{
+		return false;
+	}
+
+	return true;
+}
+
 #if WITH_IOS_DEVICE_DETECTION
 void ExportDeviceProfile(const FString& OutPath, const FString& DeviceName)
 {
 	// instantiate an FPIEPreviewDeviceSpecifications instance and its values
 	FPIEPreviewDeviceSpecifications DeviceSpecs;
 	DeviceSpecs.DevicePlatform = EPIEPreviewDeviceType::IOS;
+	DeviceSpecs.IOSProperties.Version = IOS_DEVICE_PROPERTIES_VERSION;
 	DeviceSpecs.IOSProperties.DeviceModel = DeviceName;
 	// create a JSon object from the above structure
 	TSharedPtr<FJsonObject> JsonObject = FJsonObjectConverter::UStructToJsonObject<FPIEPreviewDeviceSpecifications>(DeviceSpecs);
@@ -140,22 +197,30 @@ void FIOSPreviewDeviceProfileSelectorModule::ExportDeviceParametersToJson(FStrin
 #endif
 }
 
+static void MakeOutdatedDeviceSpecCompatible(FPIEPreviewDeviceSpecifications& OutDeviceSpecs)
+{
+
+}
+
 void FIOSPreviewDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters)
 {
-	TSharedPtr<FJsonObject> JsonRootObject;
-	FString Json;
-
-	if (FFileHelper::LoadFileToString(Json, *JsonLocation))
-	{
-		TSharedRef<TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(Json);
-		FJsonSerializer::Deserialize(JsonReader, JsonRootObject);
-	}
-
 	FPIEPreviewDeviceSpecifications DeviceSpecs;
-	if (JsonRootObject.IsValid() && FJsonObjectConverter::JsonAttributesToUStruct(JsonRootObject->Values, FPIEPreviewDeviceSpecifications::StaticStruct(), &DeviceSpecs, 0, 0))
+	if (GetDeviceSpecsFromJson(JsonLocation, DeviceSpecs))
 	{
+		if(DeviceSpecs.IOSProperties.Version < IOS_DEVICE_PROPERTIES_VERSION)
+		{
+			MakeOutdatedDeviceSpecCompatible(DeviceSpecs);
+			UE_LOG(LogIOSDPSelector, Log, TEXT("Json %s is using an Outdated Json Version(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json."), 
+			*JsonLocation, DeviceSpecs.IOSProperties.Version, IOS_DEVICE_PROPERTIES_VERSION);
+		}
+
 		FPIEIOSDeviceProperties& IOSProperties = DeviceSpecs.IOSProperties;
 		OutDeviceParameters.Add((TEXT("SRC_DeviceModel")), IOSProperties.DeviceModel);
+	}
+	else
+	{
+		UE_LOG(LogIOSDPSelector, Log, TEXT("Json %s failed to load"), *JsonLocation);
+		return;
 	}
 }
 

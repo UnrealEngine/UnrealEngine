@@ -97,8 +97,15 @@ bool FAndroidDeviceProfileSelectorModule::CanExportDeviceParametersToJson()
 #endif
 }
 
-void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters)
+static bool GetDeviceSpecsFromJson(const FString& JsonLocation, FPIEPreviewDeviceSpecifications& OutDeviceSpecs)
 {
+	static TMap<const FString, FPIEPreviewDeviceSpecifications> FileLocationToDeviceSpec;
+	if (FPIEPreviewDeviceSpecifications* CachedDeviceSpecs = FileLocationToDeviceSpec.Find(JsonLocation))
+	{
+		OutDeviceSpecs = *CachedDeviceSpecs;
+		return true;
+	}
+
 	TSharedPtr<FJsonObject> JsonRootObject;
 	FString Json;
 
@@ -108,9 +115,59 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		FJsonSerializer::Deserialize(JsonReader, JsonRootObject);
 	}
 
-	FPIEPreviewDeviceSpecifications DeviceSpecs;
-	if (JsonRootObject.IsValid() && FJsonObjectConverter::JsonAttributesToUStruct(JsonRootObject->Values, FPIEPreviewDeviceSpecifications::StaticStruct(), &DeviceSpecs, 0, 0))
+	if (JsonRootObject.IsValid() && FJsonObjectConverter::JsonAttributesToUStruct(JsonRootObject->Values, FPIEPreviewDeviceSpecifications::StaticStruct(), &OutDeviceSpecs, 0, 0))
 	{
+		if (OutDeviceSpecs.AndroidProperties.Version == ANDROID_DEVICE_PROPERTIES_VERSION)
+		{
+			FileLocationToDeviceSpec.Add(JsonLocation, OutDeviceSpecs);
+		}
+		return true;
+	}
+
+	return false;
+}
+
+bool FAndroidDeviceProfileSelectorModule::IsJsonCompatible(const FString& JsonLocation)
+{
+	FPIEPreviewDeviceSpecifications DeviceSpecs;
+	if (GetDeviceSpecsFromJson(JsonLocation, DeviceSpecs))
+	{
+		if (DeviceSpecs.AndroidProperties.Version > ANDROID_DEVICE_PROPERTIES_VERSION)
+		{
+			UE_LOG(LogAndroidDPSelector, Log, TEXT("Json %s was saved with a newer version than this Engine Version supports(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json."),
+				*JsonLocation, DeviceSpecs.AndroidProperties.Version, ANDROID_DEVICE_PROPERTIES_VERSION);
+			return false;
+		}
+		else if (DeviceSpecs.DevicePlatform != EPIEPreviewDeviceType::Android)
+		{
+			UE_LOG(LogAndroidDPSelector, Log, TEXT("Json %s was saved with a different DevicePlatform than Android. "), *JsonLocation);
+			return false;
+		}
+	}
+	else
+	{
+		return false;
+	}
+
+	return true;
+}
+
+static void MakeOutdatedDeviceSpecCompatible(FPIEPreviewDeviceSpecifications& OutDeviceSpecs)
+{
+
+}
+
+void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters)
+{
+	FPIEPreviewDeviceSpecifications DeviceSpecs;
+	if (GetDeviceSpecsFromJson(JsonLocation, DeviceSpecs))
+	{
+		if (DeviceSpecs.AndroidProperties.Version < ANDROID_DEVICE_PROPERTIES_VERSION)
+		{
+			MakeOutdatedDeviceSpecCompatible(DeviceSpecs);
+			UE_LOG(LogAndroidDPSelector, Log, TEXT("Json %s is using an Outdated Json Version(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json."),
+				*JsonLocation, DeviceSpecs.AndroidProperties.Version, ANDROID_DEVICE_PROPERTIES_VERSION);
+		}
 		FPIEAndroidDeviceProperties& AndroidProperties = DeviceSpecs.AndroidProperties;
 		OutDeviceParameters.Add(TEXT("SRC_GPUFamily"), AndroidProperties.GPUFamily);
 		OutDeviceParameters.Add(TEXT("SRC_GLVersion"), AndroidProperties.GLVersion);
@@ -133,6 +190,11 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_InsetsTop), FString::Printf(TEXT("%f"), DeviceSpecs.InsetsTop));
 		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_InsetsRight), FString::Printf(TEXT("%f"), DeviceSpecs.InsetsRight));
 		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_InsetsBottom), FString::Printf(TEXT("%f"), DeviceSpecs.InsetsBottom));
+	}
+	else
+	{
+		UE_LOG(LogAndroidDPSelector, Log, TEXT("Json %s failed to load"), *JsonLocation);
+		return;
 	}
 
 	// Initialize the ConfigRules for the Preview Device.

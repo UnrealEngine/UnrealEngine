@@ -1111,6 +1111,7 @@ public:
 			DeviceSpecs.ScaleFactors = { 0.25f, 0.5f, 0.75f, 1.0f };
 
 			// Android specific values
+			DeviceSpecs.AndroidProperties.Version = ANDROID_DEVICE_PROPERTIES_VERSION;
 			DeviceSpecs.AndroidProperties.AndroidVersion = DeviceInfo->HumanAndroidVersion;
 			DeviceSpecs.AndroidProperties.DeviceModel = DeviceInfo->Model;
 			DeviceSpecs.AndroidProperties.DeviceMake = DeviceInfo->DeviceBrand;

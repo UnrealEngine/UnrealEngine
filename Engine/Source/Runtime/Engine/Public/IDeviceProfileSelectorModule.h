@@ -48,6 +48,11 @@ public:
 	virtual bool CanExportDeviceParametersToJson() { return false; }
 
 	/**
+	 *  @return If the Json is compatible with this version of the DeviceProfileSelector
+	 */
+	virtual bool IsJsonCompatible(const FString& JsonLocation) { return true; }
+
+	/**
 	 * Get the Device Parameters from the Json
 	* @Param JsonLocation Json location
 	* @Param OutDeviceParameters the device parameters read from Json
@@ -56,7 +61,7 @@ public:
 	
 	/**
 	 * Get the ConstrainedAspectRatio of the Device
-	 *  @return ConstrinedAspectRatio of the Device
+	 *  @return ConstrainedAspectRatio of the Device
 	 */
 	virtual float GetConstrainedAspectRatio() { return ConstrainedAspectRatio; }
 	
