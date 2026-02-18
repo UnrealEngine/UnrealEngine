@@ -2736,11 +2736,6 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 				continue;
 			}
 
-			if (Model == MSM_SingleLayerWater && !FDataDrivenShaderPlatformInfo::GetRequiresDisableForwardLocalLights(ShaderPlatform))
-			{
-				continue;
-			}
-
 			if (Model == MSM_SingleLayerWater && bSingleLayerWaterUsesSimpleShading)
 			{
 				// Value must match SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_TEXTURE in SingleLayerWaterCommon.ush!
