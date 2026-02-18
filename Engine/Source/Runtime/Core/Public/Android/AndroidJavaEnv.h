@@ -109,7 +109,17 @@ namespace UE::Jni
 		};
 		
 		template <typename T, typename... TArgs>
+		UE_DEPRECATED(5.8, "TConstructor<T(TArgs...) instead.")
 		constexpr FMember(TConstructor<T, TArgs...>& Constructor, const char* = nullptr)
+			: Name{"<init>"}
+			, Signature{Jni::Signature<void (TArgs...)>.GetData()}
+			, Type{Method}
+			, MethodId{&Constructor.Value}
+		{
+		}
+		
+		template <typename T, typename... TArgs>
+		constexpr FMember(TConstructor<T(TArgs...)>& Constructor, const char* = nullptr)
 			: Name{"<init>"}
 			, Signature{Jni::Signature<void (TArgs...)>.GetData()}
 			, Type{Method}
@@ -443,6 +453,25 @@ namespace UE::Jni
 		bool Register(jclass Class, TArrayView<const FMember> Members) const;
 		bool Register(jclass Class, TArrayView<const FNativeMethod> NativeMethods) const;
 
+		template <CContiguousRange T> requires(!std::is_convertible_v<const T&, FStringView>)
+		auto Marshal(const T& Params) const
+		{
+			using U = decltype(Marshal(Params[0]))::Type;
+			
+			int32 Count = GetNum(Params);			
+			FScopedJavaObject<Java::Lang::TArray<U>*> OutArray{reinterpret_cast<Java::Lang::TArray<U>*>(Value->NewObjectArray(Count, Class<std::remove_pointer_t<U>>, nullptr))};
+			
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Value->SetObjectArrayElement(*OutArray, Index, *Marshal(Params[Index]));
+			}
+			
+			return OutArray;
+		}
+
+		FScopedJavaObject<Java::Lang::FString*> Marshal(FStringView Param) const;
+		FString Marshal(Java::Lang::FString* Param) const;
+
 		[[nodiscard]] JNIEnv* Get() const
 		{
 			return Value;
@@ -476,8 +505,13 @@ namespace UE::Jni
 		static constexpr void (FEnv::*Function)() const = &FEnv::Initialize<T>;
 	};
 
+	template <typename T, typename... TArgs> requires(!std::is_function_v<T>)
+	struct UE_DEPRECATED(5.8, "TConstructor<T(TArgs...) instead.") TConstructor<T, TArgs...>: TConstructor<T(TArgs...)>
+	{
+	};
+
 	template <typename T, typename... TArgs>
-	struct TConstructor
+	struct TConstructor<T(TArgs...)>
 	{
 		jmethodID Value = nullptr;
 		
@@ -1038,20 +1072,52 @@ namespace UE::Jni
 		}
 	};
 
-	namespace Java::Lang
+	namespace Java
 	{
-		struct FClassLoader: FObject
+		namespace Lang
 		{
-			static constexpr FAnsiStringView ClassName = "java/lang/ClassLoader";
-
-			inline static TMember<FClassLoader*, jclass (jstring)> findClass;
-
-			static constexpr FMember Members[]
+			struct FClassLoader: FObject
 			{
-				UE_JNI_MEMBER(findClass)
+				static constexpr FAnsiStringView ClassName = "java/lang/ClassLoader";
+
+				inline static TMember<FClassLoader*, jclass (jstring name)> loadClass;
+
+				static constexpr FMember Members[]
+				{
+					UE_JNI_MEMBER(loadClass)
+				};
 			};
-		};
-	}	
+			
+			struct FInteger: FObject
+			{
+				static constexpr FAnsiStringView ClassName = "java/lang/Integer";
+		
+				inline static TConstructor<FInteger(jint value)> New;
+		
+				static constexpr FMember Members[]
+				{
+					UE_JNI_MEMBER(New)
+				};
+			};
+		}
+		
+		namespace Util
+		{
+			struct FHashMap: Lang::FObject
+			{
+				static constexpr FAnsiStringView ClassName = "java/util/HashMap";
+		
+				inline static TConstructor<FHashMap()> New;
+				inline static TMember<FHashMap*, Lang::FObject* (Lang::FObject* key, Lang::FObject* value)> put;
+		
+				static constexpr FMember Members[]
+				{
+					UE_JNI_MEMBER(New),
+					UE_JNI_MEMBER(put)
+				};
+			};
+		}
+	}
 }
 
 // Helper class that automatically calls DeleteLocalRef on the passed-in Java object when goes out of scope
@@ -1059,6 +1125,8 @@ template <typename T> requires std::is_pointer_v<T>
 class FScopedJavaObject
 {
 public:
+	using Type = T;
+	
 	FScopedJavaObject() = default;
 
 	constexpr FScopedJavaObject(std::nullptr_t)

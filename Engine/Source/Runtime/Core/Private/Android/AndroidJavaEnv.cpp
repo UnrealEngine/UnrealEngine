@@ -42,7 +42,7 @@ jclass AndroidJavaEnv::FindJavaClass(const char* name)
 	}
 
 	jstring ClassNameObj = Env->NewStringUTF(name);
-	jclass FoundClass = UE::Jni::Java::Lang::FClassLoader::findClass(ClassLoader, ClassNameObj).Leak();
+	jclass FoundClass = UE::Jni::Java::Lang::FClassLoader::loadClass(ClassLoader, ClassNameObj).Leak();
 
 	if (Env->ExceptionCheck())
 	{
@@ -66,7 +66,7 @@ jclass AndroidJavaEnv::FindJavaClassGlobalRef(const char* name)
 	}
 
 	jstring ClassNameObj = Env->NewStringUTF(name);
-	auto FoundClass = UE::Jni::Java::Lang::FClassLoader::findClass(ClassLoader, ClassNameObj);
+	auto FoundClass = UE::Jni::Java::Lang::FClassLoader::loadClass(ClassLoader, ClassNameObj);
 	
 	if (Env->ExceptionCheck())
 	{
@@ -231,7 +231,7 @@ namespace UE::Jni
 
 	FScopedJavaObject<jclass> FEnv::FindClass(const char* ClassName) const
 	{
-		FScopedJavaObject<jclass> Class = Java::Lang::FClassLoader::findClass(ClassLoader, *FScopedJavaObject{Value->NewStringUTF(ClassName)});
+		FScopedJavaObject<jclass> Class = Java::Lang::FClassLoader::loadClass(ClassLoader, *FScopedJavaObject{Value->NewStringUTF(ClassName)});
 
 		if (!Class)
 		{
@@ -323,8 +323,31 @@ namespace UE::Jni
 
 		return true;
 	}
+
+	FScopedJavaObject<Java::Lang::FString*> FEnv::Marshal(FStringView Param) const
+	{
+		return NewScopedJavaObject(Value, Value->NewString(reinterpret_cast<const jchar*>(Param.GetData()), Param.Len()));
+	}
 	
-    extern "C" void (FEnv::*const __start_UE_Jni_Initialize [[gnu::weak]])() const;
+	FString FEnv::Marshal(Java::Lang::FString* Param) const
+	{
+		FString String;
+
+		if (Param)
+		{
+			if (jsize Len = Value->GetStringLength(Param))
+			{
+				String.GetCharArray().AddUninitialized(Len + 1);
+				TCHAR* Buffer = String.GetCharArray().GetData();
+				Value->GetStringRegion(Param, 0, Len, reinterpret_cast<jchar*>(Buffer));
+				Buffer[Len] = '\0';
+			}
+		}
+
+		return String;
+	}
+
+	extern "C" void (FEnv::*const __start_UE_Jni_Initialize [[gnu::weak]])() const;
     extern "C" void (FEnv::*const __stop_UE_Jni_Initialize [[gnu::weak]])() const;
 	void FEnv::Initialize() const
 	{
@@ -339,6 +362,9 @@ namespace UE::Jni
 
 		ClassLoader = NewGlobalRef(*Get<FClassLoader* ()>(*FScopedJavaObject<TClass<FClass>*>{Value->FindClass(ClassName<FClass>.GetData())}, "getClassLoader")(Class<FGameActivity>));
 		
+		Initialize<FInteger>();
+		Initialize<Java::Util::FHashMap>();
+
 		for (auto* Initialize = &__start_UE_Jni_Initialize; Initialize < &__stop_UE_Jni_Initialize; ++Initialize)
 		{
 			(this->**Initialize)();

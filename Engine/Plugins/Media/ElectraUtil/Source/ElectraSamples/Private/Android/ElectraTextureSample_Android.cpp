@@ -85,7 +85,7 @@ namespace UE::Jni
 	{
 		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/ElectraTextureSample";
 
-		inline static TConstructor<FElectraTextureSample> New;
+		inline static TConstructor<FElectraTextureSample()> New;
 
 		static void JNICALL nativeSignalSurfaceReadEvent(JNIEnv* env, jobject thiz, jlong InParentHandle);
 

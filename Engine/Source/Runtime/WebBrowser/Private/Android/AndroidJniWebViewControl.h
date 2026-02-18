@@ -68,7 +68,7 @@ namespace UE::Jni
 		
 		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/WebViewControl";
 
-		inline static TConstructor<FWebViewControl, jlong, jint, jint, jboolean, jboolean, jboolean, jboolean, jboolean, jboolean, jstring, jboolean> New;
+		inline static TConstructor<FWebViewControl(jlong InNativePtr, jint Width, jint Height, jboolean bSwizzlePixels, jboolean bVulkanRenderer, jboolean bEnableRemoteDebugging, jboolean bUseTransparency, jboolean bEnableDomStorage, jboolean bShouldUseBitmapRender, jstring UserAgentApplication, jboolean bEnableFloatingCloseButton)> New;
 
 		static void JNICALL FloatingCloseButtonPressed(JNIEnv* JEnv, jobject thiz);
 		
