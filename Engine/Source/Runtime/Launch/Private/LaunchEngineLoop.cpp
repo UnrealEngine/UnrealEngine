@@ -1416,7 +1416,7 @@ bool IsServerDelegateForOSS(FName WorldContextHandle)
 
 	UWorld* World = nullptr;
 #if WITH_EDITOR
-	if (WorldContextHandle != NAME_None)
+	if (GEngine && WorldContextHandle != NAME_None)
 	{
 		const FWorldContext* WorldContext = GEngine->GetWorldContextFromHandle(WorldContextHandle);
 		if (WorldContext)
