@@ -6,6 +6,7 @@
 
 #if UE_WITH_ZEN
 
+#include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
 #include "Async/ManualResetEvent.h"
 #include "Async/UniqueLock.h"
@@ -25,6 +26,7 @@
 #include "HAL/Thread.h"
 #include "Http/HttpClient.h"
 #include "Http/HttpHostBuilder.h"
+#include "Logging/StructuredLog.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
@@ -203,6 +205,19 @@ public:
 
 	const Zen::FZenServiceInstance& GetServiceInstance() const { return ZenService.GetInstance(); }
 
+	class FPutOp;
+	class FGetOp;
+	class FPutValueOp;
+	class FGetValueOp;
+	class FGetChunksOp;
+
+	template <typename T, typename... ArgTypes>
+	static TRefCountPtr<T> MakeAsyncOp(ArgTypes&&... Args)
+	{
+		// TODO: This should in-place construct from a pre-allocated memory pool
+		return TRefCountPtr<T>(new T(Forward<ArgTypes>(Args)...));
+	}
+
 private:
 	void Initialize(const FZenCacheStoreParams& Params);
 
@@ -218,13 +233,6 @@ private:
 	void ConditionalEvaluatePerformance();
 	void ConditionalUpdateStorageSize();
 	void UpdateStatus();
-
-	template <typename T, typename... ArgTypes>
-	static TRefCountPtr<T> MakeAsyncOp(ArgTypes&&... Args)
-	{
-		// TODO: This should in-place construct from a pre-allocated memory pool
-		return TRefCountPtr<T>(new T(Forward<ArgTypes>(Args)...));
-	}
 
 private:
 	template <typename RequestType>
@@ -248,12 +256,6 @@ private:
 		FRequestStats& Stats) const;
 
 	void SetRequestUri(IHttpRequest& Request, FAnsiStringView Path);
-
-	class FPutOp;
-	class FGetOp;
-	class FPutValueOp;
-	class FGetValueOp;
-	class FGetChunksOp;
 
 	enum class EHealth
 	{
@@ -574,28 +576,6 @@ private:
 	void OnHit(const TRequestWithStats<FCachePutRequest>& RequestWithStats, FCbObject&& DetailsObject)
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
-		if (DetailsObject)
-		{
-			FCbObject ExistingRecordObject(DetailsObject[ANSITEXTVIEW("Record")].AsObject());
-			if (ExistingRecordObject)
-			{
-				FCbPackage ExistingRecordPackage(ExistingRecordObject);
-				const FOptionalCacheRecord ExistingRecord = FCacheRecord::Load(ExistingRecordPackage);
-				const auto MakeValueTuple = [&RequestWithStats](const FValueWithId& Value) -> TTuple<FValueId, FIoHash>
-				{
-					return !EnumHasAnyFlags(RequestWithStats.Request.Policy.GetValuePolicy(Value.GetId()), ECachePolicy::NonDeterministic)
-						? MakeTuple(Value.GetId(), Value.GetRawHash())
-						: TTuple<FValueId, FIoHash>{};
-				};
-				if (ExistingRecord && !Algo::CompareBy(ExistingRecord.Get().GetValues(), RequestWithStats.Request.Record.GetValues(), MakeValueTuple))
-				{
-					UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic record for %s from '%s'"),
-						*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
-				}
-			}
-		}
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
-			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 
 		if (const FCbObject& Meta = RequestWithStats.Request.Record.GetMeta())
 		{
@@ -607,12 +587,65 @@ private:
 			RequestWithStats.Stats.PhysicalWriteSize += Value.GetData().GetCompressedSize();
 		}
 
-		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
-
 		TRACE_COUNTER_ADD(ZenDDC_BytesSent, int64(RequestWithStats.Stats.PhysicalWriteSize));
 		TRACE_COUNTER_INCREMENT(ZenDDC_PutHit);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Ok));
+
+		FCachePutResponse Response = RequestWithStats.Request.MakeResponse(EStatus::Ok);
+
+		if (DetailsObject)
+		{
+			if (FCbObject ExistingRecordObject = DetailsObject[ANSITEXTVIEW("Record")].AsObject())
+			{
+				FCbPackage ExistingRecordPackage(ExistingRecordObject);
+				FOptionalCacheRecord ExistingRecord = FCacheRecord::Load(ExistingRecordPackage);
+
+				// Report puts of non-deterministic records by ignoring known-non-deterministic values.
+				const auto MakeValueTuple = [&RequestWithStats](const FValueWithId& Value) -> TTuple<FValueId, FIoHash>
+				{
+					return !EnumHasAnyFlags(RequestWithStats.Request.Policy.GetValuePolicy(Value.GetId()), ECachePolicy::NonDeterministic)
+						? MakeTuple(Value.GetId(), Value.GetRawHash())
+						: TTuple<FValueId, FIoHash>{};
+				};
+				if (ExistingRecord && !Algo::CompareBy(ExistingRecord.Get().GetValues(), RequestWithStats.Request.Record.GetValues(), MakeValueTuple))
+				{
+					UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic record for %s from '%s'"),
+						*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
+				}
+
+				// Compare the whole record to check whether the record from the cache needs to be returned.
+				if (ExistingRecord && !Algo::Compare(ExistingRecord.Get().GetValues(), RequestWithStats.Request.Record.GetValues()))
+				{
+					Response.Record = ExistingRecord.Get();
+				}
+
+				// Compare the metadata to check whether the metadata from the cache needs to be returned.
+				if (ExistingRecord && !ExistingRecord.Get().GetMeta().Equals(Response.Record.GetMeta()))
+				{
+					Response.Record = FCacheRecord::CreateByMove(Response.Record.GetKey(), CopyTemp(ExistingRecord.Get().GetMeta()),
+						TArray<FValueWithId>(Response.Record.GetValues()));
+				}
+			}
+		}
+
+		// A put may request data for values that were not in the incoming request.
+		// Check for that case and fetch the record from the cache if that is the case.
+		if (!EnumHasAnyFlags(RequestWithStats.Request.Policy.GetRecordPolicy(), ECachePolicy::SkipData) &&
+			Algo::AnyOf(Response.Record.GetValues(), [&RequestWithStats](const FValueWithId& Value)
+			{
+				return !Value.HasData() && !EnumHasAnyFlags(RequestWithStats.Request.Policy.GetValuePolicy(Value.GetId()), ECachePolicy::SkipData);
+			}))
+		{
+			RequestTimer.Stop();
+			ForwardAsGet(RequestWithStats);
+			return;
+		}
+
+		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
+			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
+
+		RequestTimer.Stop();
+		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
+		OnComplete(MoveTemp(Response));
 	}
 
 	void OnMiss(const TRequestWithStats<FCachePutRequest>& RequestWithStats, FCbObject&& DetailsObject)
@@ -645,6 +678,8 @@ private:
 		RequestWithStats.EndRequest(CacheStore, EStatus::Canceled);
 		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled));
 	}
+
+	void ForwardAsGet(const TRequestWithStats<FCachePutRequest>& RequestWithStats);
 
 	FZenCacheStore& CacheStore;
 	IRequestOwner& Owner;
@@ -1040,29 +1075,43 @@ private:
 	void OnHit(const TRequestWithStats<FCachePutValueRequest>& RequestWithStats, FCbObjectView DetailsObjectView)
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
-		if (DetailsObjectView && !EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::NonDeterministic))
+
+		RequestWithStats.Stats.AddLogicalWrite(RequestWithStats.Request.Value);
+		RequestWithStats.Stats.PhysicalWriteSize += RequestWithStats.Request.Value.GetData().GetCompressedSize();
+
+		TRACE_COUNTER_INCREMENT(ZenDDC_PutHit);
+		TRACE_COUNTER_ADD(ZenDDC_BytesSent, RequestWithStats.Stats.PhysicalWriteSize);
+
+		FCachePutValueResponse Response = RequestWithStats.Request.MakeResponse(EStatus::Ok);
+
+		if (DetailsObjectView)
 		{
 			const FValue& Value = RequestWithStats.Request.Value;
 			const FIoHash RawHash = DetailsObjectView["RawHash"].AsHash();
 			const uint64 RawSize = DetailsObjectView["RawSize"].AsUInt64(MAX_uint64);
 
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic value "
+			UE_CLOG(!EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::NonDeterministic),
+				LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic value "
 				"with new hash %s and existing hash %s for %s from '%s'"),
 				*CacheStore.GetName(), *WriteToString<48>(Value.GetRawHash()), *WriteToString<48>(RawHash),
 				*WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
+
+			Response.Value = FValue(RawHash, RawSize);
 		}
+
+		if (!EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::SkipData) && !Response.Value.HasData())
+		{
+			RequestTimer.Stop();
+			ForwardAsGet(RequestWithStats);
+			return;
+		}
+
 		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
-		RequestWithStats.Stats.AddLogicalWrite(RequestWithStats.Request.Value);
-		RequestWithStats.Stats.PhysicalWriteSize += RequestWithStats.Request.Value.GetData().GetCompressedSize();
-
 		RequestTimer.Stop();
 		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
-
-		TRACE_COUNTER_INCREMENT(ZenDDC_PutHit);
-		TRACE_COUNTER_ADD(ZenDDC_BytesSent, RequestWithStats.Stats.PhysicalWriteSize);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Ok));
+		OnComplete(MoveTemp(Response));
 	}
 
 	void OnMiss(const TRequestWithStats<FCachePutValueRequest>& RequestWithStats, FCbObjectView DetailsObjectView)
@@ -1095,6 +1144,8 @@ private:
 		RequestWithStats.EndRequest(CacheStore, EStatus::Canceled);
 		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled));
 	}
+
+	void ForwardAsGet(const TRequestWithStats<FCachePutValueRequest>& RequestWithStats);
 
 	FZenCacheStore& CacheStore;
 	IRequestOwner& Owner;
@@ -1546,6 +1597,50 @@ private:
 	TArray<TRequestWithStats<FCacheGetChunkRequest>, TInlineAllocator<1>> Requests;
 	FOnCacheGetChunkComplete OnComplete;
 };
+
+void FZenCacheStore::FPutOp::ForwardAsGet(const TRequestWithStats<FCachePutRequest>& RequestWithStats)
+{
+	const FCacheRecordPolicy Policy = RequestWithStats.Request.Policy.Transform([](ECachePolicy P) { return P | ECachePolicy::Query; });
+	const FCacheGetRequest Request[]{{RequestWithStats.Request.Name, RequestWithStats.Request.Record.GetKey(), Policy, RequestWithStats.Request.UserData}};
+	TRefCountPtr<FGetOp> GetOp = CacheStore.MakeAsyncOp<FGetOp>(CacheStore, Owner, MakeArrayView(Request),
+		[this, OpRef = TRefCountPtr<FPutOp>(this), &RequestWithStats](FCacheGetResponse&& Response)
+		{
+			// A put of a partial record will lead to Error if the returned record is partial.
+			// Convert Error to Ok if this was a put of a partial record.
+			if (Response.Status == EStatus::Error && EnumHasAnyFlags(RequestWithStats.Request.Policy.GetRecordPolicy(), ECachePolicy::PartialRecord))
+			{
+				Response.Status = EStatus::Ok;
+			}
+
+			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put %s for %s from '%s'"), *CacheStore.GetName(),
+				Response.Status == EStatus::Ok ? TEXT("complete") :
+				Response.Status == EStatus::Canceled ? TEXT("failed with canceled request") : TEXT("failed"),
+				*WriteToString<96>(Response.Record.GetKey()), *Response.Name);
+
+			RequestWithStats.EndRequest(CacheStore, Response.Status);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			OnComplete({Response.Name, Response.Record.GetKey(), Response.Record, Response.UserData, Response.Status});
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+		});
+	GetOp->IssueRequests();
+}
+
+void FZenCacheStore::FPutValueOp::ForwardAsGet(const TRequestWithStats<FCachePutValueRequest>& RequestWithStats)
+{
+	const FCacheGetValueRequest Request[]{{RequestWithStats.Request.Name, RequestWithStats.Request.Key, RequestWithStats.Request.Policy | ECachePolicy::Query, RequestWithStats.Request.UserData}};
+	TRefCountPtr<FGetValueOp> GetValueOp = CacheStore.MakeAsyncOp<FGetValueOp>(CacheStore, Owner, MakeArrayView(Request),
+		[this, OpRef = TRefCountPtr<FPutValueOp>(this), &RequestWithStats](FCacheGetValueResponse&& Response)
+		{
+			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put %s for %s from '%s'"), *CacheStore.GetName(),
+				Response.Status == EStatus::Ok ? TEXT("complete") :
+				Response.Status == EStatus::Canceled ? TEXT("failed with canceled request") : TEXT("failed"),
+				*WriteToString<96>(Response.Key), *Response.Name);
+
+			RequestWithStats.EndRequest(CacheStore, Response.Status);
+			OnComplete({Response.Name, Response.Key, Response.Value, Response.UserData, Response.Status});
+		});
+	GetValueOp->IssueRequests();
+}
 
 class FZenCacheStore::FHealthReceiver final : public IHttpReceiver
 {

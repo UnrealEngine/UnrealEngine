@@ -235,7 +235,7 @@ struct FCachePutValueRequest
 	FValue Value;
 
 	/** Flags to control the behavior of the request. See ECachePolicy. */
-	ECachePolicy Policy = ECachePolicy::Default;
+	ECachePolicy Policy = ECachePolicy::Default | ECachePolicy::SkipData;
 
 	/** A value that will be returned in the completion callback. */
 	uint64 UserData = 0;

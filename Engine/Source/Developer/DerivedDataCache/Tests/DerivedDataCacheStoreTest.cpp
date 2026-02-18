@@ -442,13 +442,37 @@ static void TestCacheChunks(ICache& Cache, const FCacheKey& Key, const FValueId 
 	}
 }
 
-static void TestCacheValues(ICache& Cache, const uint32 ValueCount = 4 * 1024 * 1024)
+enum class ETestCacheValuesFlags : uint32
+{
+	None = 0,
+	SkipPutMissingData = 1 << 0,
+};
+
+ENUM_CLASS_FLAGS(ETestCacheValuesFlags);
+
+static void TestCacheValues(ICache& Cache, ETestCacheValuesFlags Flags = ETestCacheValuesFlags::None, const uint32 ValueCount = 4 * 1024 * 1024)
 {
 	const FValue Value(MakeSequentialIntegerBuffer(ValueCount));
 
 	const uint64 UserData = 0xfedcba9876543210;
 	const FSharedString Name(TEXTVIEW("Values"));
 	const FCacheKey Key = CreateKeyFromGuid("091714ca-5136-438d-a2c8-0304cc6c54e6", ValueCount);
+
+	if (!EnumHasAnyFlags(Flags, ETestCacheValuesFlags::SkipPutMissingData))
+	{
+		INFO("Put Value w/o Data");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.PutValue({{Name, Key, Value.RemoveData(), ECachePolicy::Default, UserData}}, BlockingOwner, [&](FCachePutValueResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Error);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Value == Value);
+			CHECK_FALSE(Response.Value.HasData());
+		});
+		BlockingOwner.Wait();
+	}
 
 	{
 		INFO("Put Value");
@@ -459,6 +483,38 @@ static void TestCacheValues(ICache& Cache, const uint32 ValueCount = 4 * 1024 * 
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
 			CHECK(Response.Key == Key);
+			CHECK(Response.Value == Value);
+			CHECK(Response.Value.HasData());
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Put Value SkipData");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.PutValue({{Name, Key, Value, ECachePolicy::Default | ECachePolicy::SkipData, UserData}}, BlockingOwner, [&](FCachePutValueResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Value == Value);
+			CHECK_FALSE(Response.Value.HasData());
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Put Existing Value w/o Data");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.PutValue({{Name, Key, Value.RemoveData(), ECachePolicy::Default, UserData}}, BlockingOwner, [&](FCachePutValueResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Value == Value);
+			CHECK(Response.Value.HasData());
 		});
 		BlockingOwner.Wait();
 	}
@@ -474,7 +530,7 @@ static void TestCacheValues(ICache& Cache, const uint32 ValueCount = 4 * 1024 * 
 			CHECK(Response.Key == Key);
 			CHECK(Response.Value.GetRawHash() == Value.GetRawHash());
 			CHECK(Response.Value.GetRawSize() == Value.GetRawSize());
-			CHECK(!Response.Value.HasData());
+			CHECK_FALSE(Response.Value.HasData());
 		});
 		BlockingOwner.Wait();
 	}
@@ -495,7 +551,7 @@ static void TestCacheValues(ICache& Cache, const uint32 ValueCount = 4 * 1024 * 
 			CHECK(Response.Key == Key);
 			CHECK(Response.Value.GetRawHash() == Value.GetRawHash());
 			CHECK(Response.Value.GetRawSize() == Value.GetRawSize());
-			CHECK(!Response.Value.HasData());
+			CHECK_FALSE(Response.Value.HasData());
 		});
 		BlockingOwner.Wait();
 		CHECK(UserDataAccumulator == 1);
@@ -535,7 +591,15 @@ static void TestCacheValues(ICache& Cache, const uint32 ValueCount = 4 * 1024 * 
 	TestCacheChunks(Cache, Key, {}, Value);
 }
 
-static void TestCacheRecords(ICache& Cache)
+enum class ETestCacheRecordsFlags : uint32
+{
+	None = 0,
+	SkipPutMissingData = 1 << 0,
+};
+
+ENUM_CLASS_FLAGS(ETestCacheRecordsFlags);
+
+static void TestCacheRecords(ICache& Cache, ETestCacheRecordsFlags Flags = ETestCacheRecordsFlags::None)
 {
 	const FValueId ValueId = FValueId::FromName(ANSITEXTVIEW("Value"));
 	const FValueId Attachment1Id = FValueId::FromName(ANSITEXTVIEW("Attachment1"));
@@ -555,8 +619,8 @@ static void TestCacheRecords(ICache& Cache)
 	const FSharedString Name(TEXTVIEW("Records"));
 	const FCacheKey Key = CreateKeyFromGuid("ff173633-71e9-4960-a683-470c77abaa6a");
 
+	const FCacheRecord Record = [&]
 	{
-		INFO("Put Record");
 		FCacheRecordBuilder RecordBuilder(Key);
 		RecordBuilder.AddValue(Value);
 		RecordBuilder.AddValue(Attachment1);
@@ -564,8 +628,37 @@ static void TestCacheRecords(ICache& Cache)
 		RecordBuilder.AddValue(Attachment3);
 		RecordBuilder.AddValue(Attachment4);
 		RecordBuilder.SetMeta(CopyTemp(Meta));
+		return RecordBuilder.Build();
+	}();
+
+	if (!EnumHasAnyFlags(Flags, ETestCacheRecordsFlags::SkipPutMissingData))
+	{
+		INFO("Put Record w/o Meta+Data");
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.Put({{Name, RecordBuilder.Build(), ECachePolicy::Default, UserData}}, BlockingOwner, [&](FCachePutResponse&& Response)
+		Cache.Put({{Name, ApplySkipPolicy(Record, ECachePolicy::SkipMeta | ECachePolicy::SkipData), ECachePolicy::Default, UserData}}, BlockingOwner, [&](FCachePutResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Error);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Key == Key);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK_FALSE(Response.Record.GetMeta());
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithNoData(Response.Record, Value));
+			CHECK(HasValueWithNoData(Response.Record, Attachment1));
+			CHECK(HasValueWithNoData(Response.Record, Attachment2));
+			CHECK(HasValueWithNoData(Response.Record, Attachment3));
+			CHECK(HasValueWithNoData(Response.Record, Attachment4));
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Put Record");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Put({{Name, Record, ECachePolicy::Default, UserData}}, BlockingOwner, [&](FCachePutResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
@@ -573,6 +666,83 @@ static void TestCacheRecords(ICache& Cache)
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Key == Key);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithData(Response.Record, Value));
+			CHECK(HasValueWithData(Response.Record, Attachment1));
+			CHECK(HasValueWithData(Response.Record, Attachment2));
+			CHECK(HasValueWithData(Response.Record, Attachment3));
+			CHECK(HasValueWithData(Response.Record, Attachment4));
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Put Record SkipMeta");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Put({{Name, Record, ECachePolicy::Default | ECachePolicy::SkipMeta, UserData}}, BlockingOwner, [&](FCachePutResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+				CHECK(Response.Key == Key);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+				CHECK(Response.Record.GetKey() == Key);
+			CHECK_FALSE(Response.Record.GetMeta());
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithData(Response.Record, Value));
+			CHECK(HasValueWithData(Response.Record, Attachment1));
+			CHECK(HasValueWithData(Response.Record, Attachment2));
+			CHECK(HasValueWithData(Response.Record, Attachment3));
+			CHECK(HasValueWithData(Response.Record, Attachment4));
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Put Record SkipData");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Put({{Name, Record, ECachePolicy::Default | ECachePolicy::SkipData, UserData}}, BlockingOwner, [&](FCachePutResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Key == Key);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithNoData(Response.Record, Value));
+			CHECK(HasValueWithNoData(Response.Record, Attachment1));
+			CHECK(HasValueWithNoData(Response.Record, Attachment2));
+			CHECK(HasValueWithNoData(Response.Record, Attachment3));
+			CHECK(HasValueWithNoData(Response.Record, Attachment4));
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Put Existing Record w/o Meta+Data");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Put({{Name, ApplySkipPolicy(Record, ECachePolicy::SkipMeta | ECachePolicy::SkipData), ECachePolicy::Default, UserData}}, BlockingOwner, [&](FCachePutResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Key == Key);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithData(Response.Record, Value));
+			CHECK(HasValueWithData(Response.Record, Attachment1));
+			CHECK(HasValueWithData(Response.Record, Attachment2));
+			CHECK(HasValueWithData(Response.Record, Attachment3));
+			CHECK(HasValueWithData(Response.Record, Attachment4));
 		});
 		BlockingOwner.Wait();
 	}
@@ -687,7 +857,15 @@ static void TestCacheRecords(ICache& Cache)
 	TestCacheChunks(Cache, Key, ValueId, Value);
 }
 
-static void TestPartialCacheRecords(ICache& Cache)
+enum class ETestPartialCacheRecordsFlags : uint32
+{
+	None = 0,
+	SkipMetaDiff = 1 << 0,
+};
+
+ENUM_CLASS_FLAGS(ETestPartialCacheRecordsFlags);
+
+static void TestPartialCacheRecords(ICache& Cache, ETestPartialCacheRecordsFlags Flags = ETestPartialCacheRecordsFlags::None)
 {
 	const FValueId ValueId = FValueId::FromName(ANSITEXTVIEW("Value"));
 	const FValueId Attachment1Id = FValueId::FromName(ANSITEXTVIEW("Attachment1"));
@@ -708,8 +886,37 @@ static void TestPartialCacheRecords(ICache& Cache)
 	const FCacheKey Key = CreateKeyFromGuid("5d077783-8ecc-400a-bb65-168345d4f7a7");
 
 	{
-		INFO("Put Record w/ Value+Attachment1+Attachment2");
+		INFO("Put Record w/ No Values");
+		FCacheRecordBuilder RecordBuilder(Key);
+		RecordBuilder.AddValue(Value.RemoveData());
+		RecordBuilder.AddValue(Attachment1.RemoveData());
+		RecordBuilder.AddValue(Attachment2.RemoveData());
+		RecordBuilder.AddValue(Attachment3.RemoveData());
+		RecordBuilder.AddValue(Attachment4.RemoveData());
+		RecordBuilder.SetMeta(CopyTemp(Meta));
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Put({{Name, RecordBuilder.Build(), ECachePolicy::Default | ECachePolicy::PartialRecord, UserData}}, BlockingOwner, [&](FCachePutResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Key == Key);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithNoData(Response.Record, Value));
+			CHECK(HasValueWithNoData(Response.Record, Attachment1));
+			CHECK(HasValueWithNoData(Response.Record, Attachment2));
+			CHECK(HasValueWithNoData(Response.Record, Attachment3));
+			CHECK(HasValueWithNoData(Response.Record, Attachment4));
+		});
+		BlockingOwner.Wait();
+	}
 
+	{
+		INFO("Put Record w/ Value+Attachment1+Attachment2");
 		FCacheRecordBuilder RecordBuilder(Key);
 		RecordBuilder.AddValue(Value);
 		RecordBuilder.AddValue(Attachment1);
@@ -726,21 +933,28 @@ static void TestPartialCacheRecords(ICache& Cache)
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Key == Key);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithData(Response.Record, Value));
+			CHECK(HasValueWithData(Response.Record, Attachment1));
+			CHECK(HasValueWithData(Response.Record, Attachment2));
+			CHECK(HasValueWithNoData(Response.Record, Attachment3));
+			CHECK(HasValueWithNoData(Response.Record, Attachment4));
 		});
 		BlockingOwner.Wait();
 	}
 
 	{
 		INFO("Put Record w/ Attachment2+Attachment3");
+		const FCbObject NewMeta = EnumHasAnyFlags(Flags, ETestPartialCacheRecordsFlags::SkipMetaDiff) ? Meta : CreateMeta("NewValue");
 		FCacheRecordBuilder RecordBuilder(Key);
 		RecordBuilder.AddValue(Value.RemoveData());
 		RecordBuilder.AddValue(Attachment1.RemoveData());
 		RecordBuilder.AddValue(Attachment2);
 		RecordBuilder.AddValue(Attachment3);
 		RecordBuilder.AddValue(Attachment4.RemoveData());
-		// TODO: Allow Meta to differ or be unset here without blocking the subsequent partial put.
-		//RecordBuilder.SetMeta(CreateMeta("NewValue"));
-		RecordBuilder.SetMeta(CreateMeta("Value"));
+		RecordBuilder.SetMeta(CopyTemp(NewMeta));
 		FRequestOwner BlockingOwner(EPriority::Blocking);
 		Cache.Put({{Name, RecordBuilder.Build(), ECachePolicy::Default | ECachePolicy::PartialRecord, UserData}}, BlockingOwner, [&](FCachePutResponse&& Response)
 		{
@@ -750,6 +964,13 @@ static void TestPartialCacheRecords(ICache& Cache)
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Key == Key);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(HasValueWithData(Response.Record, Value));
+			CHECK(HasValueWithData(Response.Record, Attachment1));
+			CHECK(HasValueWithData(Response.Record, Attachment2));
+			CHECK(HasValueWithData(Response.Record, Attachment3));
+			CHECK(HasValueWithNoData(Response.Record, Attachment4));
 		});
 		BlockingOwner.Wait();
 	}
@@ -889,7 +1110,15 @@ static void TestPartialCacheRecords(ICache& Cache)
 	TestCacheChunks(Cache, Key, ValueId, Value);
 }
 
-static void TestCacheDeterminism(ICache& Cache)
+enum class ETestCacheDeterminismFlags : uint32
+{
+	None = 0,
+	SkipOverwrite = 1 << 0,
+};
+
+ENUM_CLASS_FLAGS(ETestCacheDeterminismFlags);
+
+static void TestCacheDeterminism(ICache& Cache, ETestCacheDeterminismFlags Flags = ETestCacheDeterminismFlags::None)
 {
 	const FValue Value(MakeSequentialIntegerBuffer(8 * 1024 * 1024));
 	const FValue OtherValue(MakeSequentialIntegerBuffer(8 * 1024 * 1024 + 1024));
@@ -898,6 +1127,7 @@ static void TestCacheDeterminism(ICache& Cache)
 	const FValueId AttachmentId = FValueId::FromName(ANSITEXTVIEW("Attachment"));
 
 	const FCbObject Meta = CreateMeta("Value");
+	const FCbObject OtherMeta = CreateMeta("OtherValue");
 
 	const FCacheKey RecordKey = CreateKeyFromGuid("8660fd50-a31c-4ea1-ace8-eb25b21b6db6");
 
@@ -907,13 +1137,16 @@ static void TestCacheDeterminism(ICache& Cache)
 		FCacheRecordBuilder RecordBuilder(RecordKey);
 		RecordBuilder.AddValue(ValueId, Value);
 		RecordBuilder.AddValue(AttachmentId, Value);
-		FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Store);
-		PolicyBuilder.AddValuePolicy(ValueId, ECachePolicy::Store | ECachePolicy::NonDeterministic);
+		FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Store | ECachePolicy::SkipData);
+		PolicyBuilder.AddValuePolicy(ValueId, ECachePolicy::Store | ECachePolicy::SkipData | ECachePolicy::NonDeterministic);
 		RecordBuilder.SetMeta(CopyTemp(Meta));
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.Put({{{TEXTVIEW("OriginalRecord")}, RecordBuilder.Build(), PolicyBuilder.Build()}}, BlockingOwner, [](FCachePutResponse&& Response)
+		Cache.Put({{{TEXTVIEW("OriginalRecord")}, RecordBuilder.Build(), PolicyBuilder.Build()}}, BlockingOwner, [&](FCachePutResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(HasValueWithNoData(Response.Record, FValueWithId(ValueId, Value)));
+			CHECK(HasValueWithNoData(Response.Record, FValueWithId(AttachmentId, Value)));
 		});
 		BlockingOwner.Wait();
 	};
@@ -924,11 +1157,14 @@ static void TestCacheDeterminism(ICache& Cache)
 		FCacheRecordBuilder RecordBuilder(RecordKey);
 		RecordBuilder.AddValue(ValueId, Value);
 		RecordBuilder.AddValue(AttachmentId, Value);
-		RecordBuilder.SetMeta(CreateMeta("ValueCopy"));
+		RecordBuilder.SetMeta(CopyTemp(OtherMeta));
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.Put({{{TEXTVIEW("OriginalRecordCopy")}, RecordBuilder.Build()}}, BlockingOwner, [](FCachePutResponse&& Response)
+		Cache.Put({{{TEXTVIEW("OriginalRecordCopy")}, RecordBuilder.Build()}}, BlockingOwner, [&](FCachePutResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(HasValueWithNoData(Response.Record, FValueWithId(ValueId, Value)));
+			CHECK(HasValueWithNoData(Response.Record, FValueWithId(AttachmentId, Value)));
 		});
 		BlockingOwner.Wait();
 	}
@@ -939,9 +1175,12 @@ static void TestCacheDeterminism(ICache& Cache)
 		RecordBuilder.AddValue(ValueId, OtherValue);
 		RecordBuilder.AddValue(AttachmentId, Value);
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.Put({{{TEXTVIEW("DifferentRecord")}, RecordBuilder.Build()}}, BlockingOwner, [](FCachePutResponse&& Response)
+		Cache.Put({{{TEXTVIEW("DifferentRecord")}, RecordBuilder.Build()}}, BlockingOwner, [&](FCachePutResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(HasValueWithNoData(Response.Record, FValueWithId(ValueId, Value)));
+			CHECK(HasValueWithNoData(Response.Record, FValueWithId(AttachmentId, Value)));
 		});
 		BlockingOwner.Wait();
 	}
@@ -954,9 +1193,12 @@ static void TestCacheDeterminism(ICache& Cache)
 		FCacheRecordPolicyBuilder PolicyBuilder;
 		PolicyBuilder.AddValuePolicy(ValueId, ECachePolicy::Default | ECachePolicy::NonDeterministic);
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.Put({{{TEXTVIEW("DifferentRecordIgnore")}, RecordBuilder.Build(), PolicyBuilder.Build()}}, BlockingOwner, [](FCachePutResponse&& Response)
+		Cache.Put({{{TEXTVIEW("DifferentRecordIgnore")}, RecordBuilder.Build(), PolicyBuilder.Build()}}, BlockingOwner, [&](FCachePutResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+			CHECK(HasValueWithData(Response.Record, FValueWithId(ValueId, Value)));
+			CHECK(HasValueWithData(Response.Record, FValueWithId(AttachmentId, Value)));
 		});
 		BlockingOwner.Wait();
 	}
@@ -974,26 +1216,32 @@ static void TestCacheDeterminism(ICache& Cache)
 	}
 
 	// Put Different Record w/ Overwrite
+	if (!EnumHasAnyFlags(Flags, ETestCacheDeterminismFlags::SkipOverwrite))
 	{
 		FCacheRecordBuilder RecordBuilder(RecordKey);
 		RecordBuilder.AddValue(ValueId, OtherValue);
 		RecordBuilder.AddValue(AttachmentId, Value);
+		RecordBuilder.SetMeta(CopyTemp(OtherMeta));
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.Put({{{TEXTVIEW("DifferentRecordOverwrite")}, RecordBuilder.Build(), ECachePolicy::Store}}, BlockingOwner, [](FCachePutResponse&& Response)
+		Cache.Put({{{TEXTVIEW("DifferentRecordOverwrite")}, RecordBuilder.Build(), ECachePolicy::Store}}, BlockingOwner, [&](FCachePutResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Record.GetMeta().Equals(OtherMeta));
+			CHECK(HasValueWithData(Response.Record, FValueWithId(ValueId, OtherValue)));
+			CHECK(HasValueWithData(Response.Record, FValueWithId(AttachmentId, Value)));
 		});
 		BlockingOwner.Wait();
 	}
 
 	// Get Different Record
+	if (!EnumHasAnyFlags(Flags, ETestCacheDeterminismFlags::SkipOverwrite))
 	{
 		FRequestOwner BlockingOwner(EPriority::Blocking);
 		Cache.Get({{{TEXTVIEW("DifferentRecord")}, RecordKey}}, BlockingOwner, [&](FCacheGetResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(HasValueWithData(Response.Record, FValueWithId(ValueId, OtherValue)));
-			CHECK_FALSE(Response.Record.GetMeta());
+			CHECK(Response.Record.GetMeta().Equals(OtherMeta));
 		});
 		BlockingOwner.Wait();
 	}
@@ -1007,9 +1255,11 @@ static void TestCacheDeterminism(ICache& Cache)
 	const auto PutOriginalValueWithOverwrite = [&]
 	{
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.PutValue({{{TEXTVIEW("OriginalValue")}, ValueKey, Value, ECachePolicy::Store | ECachePolicy::NonDeterministic}}, BlockingOwner, [](FCachePutValueResponse&& Response)
+		Cache.PutValue({{{TEXTVIEW("OriginalValue")}, ValueKey, Value, ECachePolicy::Store | ECachePolicy::SkipData | ECachePolicy::NonDeterministic}}, BlockingOwner, [&](FCachePutValueResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Value == Value);
+			CHECK_FALSE(Response.Value.HasData());
 		});
 		BlockingOwner.Wait();
 	};
@@ -1018,9 +1268,11 @@ static void TestCacheDeterminism(ICache& Cache)
 	// Put Original Value
 	{
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.PutValue({{{TEXTVIEW("OriginalValueCopy")}, ValueKey, Value}}, BlockingOwner, [](FCachePutValueResponse&& Response)
+		Cache.PutValue({{{TEXTVIEW("OriginalValueCopy")}, ValueKey, Value}}, BlockingOwner, [&](FCachePutValueResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Value == Value);
+			CHECK_FALSE(Response.Value.HasData());
 		});
 		BlockingOwner.Wait();
 	}
@@ -1028,9 +1280,11 @@ static void TestCacheDeterminism(ICache& Cache)
 	// Put Different Value
 	{
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.PutValue({{{TEXTVIEW("DifferentValue")}, ValueKey, OtherValue}}, BlockingOwner, [](FCachePutValueResponse&& Response)
+		Cache.PutValue({{{TEXTVIEW("DifferentValue")}, ValueKey, OtherValue}}, BlockingOwner, [&](FCachePutValueResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Value == Value);
+			CHECK_FALSE(Response.Value.HasData());
 		});
 		BlockingOwner.Wait();
 	}
@@ -1038,9 +1292,11 @@ static void TestCacheDeterminism(ICache& Cache)
 	// Put Different Value w/ NonDeterministic Flag
 	{
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.PutValue({{{TEXTVIEW("DifferentValueIgnore")}, ValueKey, OtherValue, ECachePolicy::Default | ECachePolicy::NonDeterministic}}, BlockingOwner, [](FCachePutValueResponse&& Response)
+		Cache.PutValue({{{TEXTVIEW("DifferentValueIgnore")}, ValueKey, OtherValue, ECachePolicy::Default | ECachePolicy::NonDeterministic}}, BlockingOwner, [&](FCachePutValueResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Value == Value);
+			CHECK(Response.Value.HasData());
 		});
 		BlockingOwner.Wait();
 	}
@@ -1057,16 +1313,20 @@ static void TestCacheDeterminism(ICache& Cache)
 	}
 
 	// Put Different Value w/ Overwrite
+	if (!EnumHasAnyFlags(Flags, ETestCacheDeterminismFlags::SkipOverwrite))
 	{
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Cache.PutValue({{{TEXTVIEW("DifferentValueOverwrite")}, ValueKey, OtherValue, ECachePolicy::Store}}, BlockingOwner, [](FCachePutValueResponse&& Response)
+		Cache.PutValue({{{TEXTVIEW("DifferentValueOverwrite")}, ValueKey, OtherValue, ECachePolicy::Store}}, BlockingOwner, [&](FCachePutValueResponse&& Response)
 		{
 			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Value == OtherValue);
+			CHECK(Response.Value.HasData());
 		});
 		BlockingOwner.Wait();
 	}
 
 	// Get Different Value
+	if (!EnumHasAnyFlags(Flags, ETestCacheDeterminismFlags::SkipOverwrite))
 	{
 		FRequestOwner BlockingOwner(EPriority::Blocking);
 		Cache.GetValue({{{TEXTVIEW("DifferentValue")}, ValueKey}}, BlockingOwner, [&OtherValue](FCacheGetValueResponse&& Response)
@@ -1088,16 +1348,18 @@ namespace UE::DerivedData
 
 TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 {
+	using namespace CacheStoreTest;
+
 	SECTION("Memory")
 	{
 		FStringView Config = TEXTVIEW("(Memory=(Type=Memory))");
 		TUniquePtr<ICache> Cache(CreateCache(Config));
 		CHECKED_IF(Cache)
 		{
-			CacheStoreTest::TestCacheValues(*Cache);
-			CacheStoreTest::TestCacheRecords(*Cache);
-			CacheStoreTest::TestPartialCacheRecords(*Cache);
-			CacheStoreTest::TestCacheDeterminism(*Cache);
+			TestCacheValues(*Cache);
+			TestCacheRecords(*Cache);
+			TestPartialCacheRecords(*Cache);
+			TestCacheDeterminism(*Cache);
 		}
 	}
 
@@ -1114,13 +1376,13 @@ TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 		CHECKED_IF(Cache)
 		{
 			// Test different value sizes because value storage is tied to size.
-			CacheStoreTest::TestCacheValues(*Cache, 8);
-			CacheStoreTest::TestCacheValues(*Cache, 8 * 1024);
-			CacheStoreTest::TestCacheValues(*Cache, 8 * 1024 * 1024);
+			TestCacheValues(*Cache, ETestCacheValuesFlags::None, 8);
+			TestCacheValues(*Cache, ETestCacheValuesFlags::None, 8 * 1024);
+			TestCacheValues(*Cache, ETestCacheValuesFlags::None, 8 * 1024 * 1024);
 
-			CacheStoreTest::TestCacheRecords(*Cache);
-			CacheStoreTest::TestPartialCacheRecords(*Cache);
-			CacheStoreTest::TestCacheDeterminism(*Cache);
+			TestCacheRecords(*Cache);
+			TestPartialCacheRecords(*Cache);
+			TestCacheDeterminism(*Cache);
 		}
 
 		IFileManager::Get().DeleteDirectory(*CachePath, /*bRequireExists*/ false, /*bTree*/ true);
@@ -1132,10 +1394,11 @@ TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 		TUniquePtr<ICache> Cache(CreateCache(Config));
 		CHECKED_IF(Cache)
 		{
-			CacheStoreTest::TestCacheValues(*Cache);
-			CacheStoreTest::TestCacheRecords(*Cache);
-			CacheStoreTest::TestPartialCacheRecords(*Cache);
-			CacheStoreTest::TestCacheDeterminism(*Cache);
+			TestCacheValues(*Cache);
+			// TODO: Zen needs to be fixed to work with no flags passed to these functions.
+			TestCacheRecords(*Cache, ETestCacheRecordsFlags::SkipPutMissingData);
+			TestPartialCacheRecords(*Cache, ETestPartialCacheRecordsFlags::SkipMetaDiff);
+			TestCacheDeterminism(*Cache);
 		}
 	}
 
@@ -1144,8 +1407,9 @@ TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 		FStringView Config = TEXTVIEW("(Cloud)");
 		if (TUniquePtr<ICache> Cache{CreateCache(Config)})
 		{
-			CacheStoreTest::TestCacheValues(*Cache);
-			CacheStoreTest::TestCacheRecords(*Cache);
+			TestCacheValues(*Cache, ETestCacheValuesFlags::SkipPutMissingData);
+			TestCacheRecords(*Cache, ETestCacheRecordsFlags::SkipPutMissingData);
+			TestCacheDeterminism(*Cache, ETestCacheDeterminismFlags::SkipOverwrite);
 		}
 		else
 		{

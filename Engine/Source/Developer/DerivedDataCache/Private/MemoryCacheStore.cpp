@@ -203,10 +203,13 @@ void FMemoryCacheStore::Put(
 
 	for (const FCachePutRequest& Request : Requests)
 	{
+		FCacheRecord ResponseRecord = Request.Record;
 		EStatus Status = EStatus::Error;
 		ON_SCOPE_EXIT
 		{
-			OnComplete(Request.MakeResponse(Status));
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			OnComplete({Request.Name, Request.Record.GetKey(), ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		};
 
 		const FCacheRecord& Record = Request.Record;
@@ -251,6 +254,15 @@ void FMemoryCacheStore::Put(
 			return CacheRecords.Add(Key);
 		}();
 		Status = EStatus::Ok;
+
+		ON_SCOPE_EXIT
+		{
+			ResponseRecord = FCacheRecord::CreateByMove(Key, CopyTemp(Components.Meta), CopyTemp(Components.Values));
+			if (!bHasExisting && Status == EStatus::Error)
+			{
+				CacheRecords.Remove(Key);
+			}
+		};
 
 		if (bHasExisting && !bReplaceExisting && Algo::AllOf(Components.Values, &FValue::HasData))
 		{
@@ -505,10 +517,11 @@ void FMemoryCacheStore::PutValue(
 
 	for (const FCachePutValueRequest& Request : Requests)
 	{
+		FValue ResponseValue = Request.Value;
 		EStatus Status = EStatus::Error;
 		ON_SCOPE_EXIT
 		{
-			OnComplete(Request.MakeResponse(Status));
+			OnComplete({Request.Name, Request.Key, ApplySkipPolicy(ResponseValue, Request.Policy), Request.UserData, Status});
 		};
 
 		const FCacheKey& Key = Request.Key;
@@ -531,11 +544,6 @@ void FMemoryCacheStore::PutValue(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (!Value.HasData())
-		{
-			continue;
-		}
-
 		if (bCanBeDisabled && DebugOptions.ShouldSimulatePutMiss(Key))
 		{
 			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%s'"),
@@ -543,7 +551,6 @@ void FMemoryCacheStore::PutValue(
 			continue;
 		}
 
-		const int64 ValueSize = Value.GetData().GetCompressedSize();
 		const bool bReplaceExisting = !EnumHasAnyFlags(Request.Policy, ECachePolicy::QueryLocal);
 
 		FWriteScopeLock ScopeLock(SynchronizationObject);
@@ -551,12 +558,13 @@ void FMemoryCacheStore::PutValue(
 
 		if (ExistingValue && !bReplaceExisting)
 		{
+			ResponseValue = *ExistingValue;
 			Status = EStatus::Ok;
 			continue;
 		}
 
 		const int64 ExistingValueSize = ExistingValue ? ExistingValue->GetData().GetCompressedSize() : 0;
-		const int64 RequiredSize = ValueSize - ExistingValueSize;
+		const int64 RequiredSize = Value.HasData() ? Value.GetData().GetCompressedSize() - ExistingValueSize : 0;
 
 		if (MaxCacheSize > 0 && (CurrentCacheSize + RequiredSize) > MaxCacheSize)
 		{
@@ -569,7 +577,13 @@ void FMemoryCacheStore::PutValue(
 		}
 
 		CurrentCacheSize += RequiredSize;
-		if (ExistingValue)
+		if (!Value.HasData())
+		{
+			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put missing data for put of %s from '%s'"),
+				*Name, *WriteToString<96>(Key), *Request.Name);
+			continue;
+		}
+		else if (ExistingValue)
 		{
 			*ExistingValue = Value;
 		}

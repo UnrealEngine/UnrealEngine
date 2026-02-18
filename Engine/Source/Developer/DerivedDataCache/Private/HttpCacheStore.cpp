@@ -6,6 +6,7 @@
 #if WITH_HTTP_DDC_BACKEND
 
 #include "Algo/AllOf.h"
+#include "Algo/Compare.h"
 #include "Algo/NoneOf.h"
 #include "Algo/Transform.h"
 #include "Async/ManualResetEvent.h"
@@ -752,6 +753,7 @@ public:
 	struct FResponse
 	{
 		EStatus Status = EStatus::Error;
+		FCbObject ExistingObject;
 	};
 	using FOnPackageComplete = TUniqueFunction<void (FResponse&& Response)>;
 
@@ -761,6 +763,8 @@ public:
 	}
 
 	void Put(const FCacheKey& Key, const FCacheRecordPolicy& Policy, FCbPackage&& Package, FOnPackageComplete&& OnComplete);
+
+	IRequestOwner& GetOwner() const { return Owner; }
 
 	const FRequestStats& ReadStats() const { return RequestStats; }
 	FRequestStats& EditStats() { return RequestStats; }
@@ -774,6 +778,8 @@ private:
 	FCbObject Object;
 	FIoHash ObjectHash;
 	FOnPackageComplete OnPackageComplete;
+
+	FCbObject ExistingObject;
 
 	FRequestStats RequestStats;
 
@@ -790,13 +796,13 @@ private:
 
 	FPutPackageOp(FHttpCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name);
 
-	void BeginOperation(bool bFinalize, bool bAllowOverwrite, bool bReportConflicts, FOnCachePutRefComplete&& OnComplete);
+	void BeginOperation(bool bFinalize, bool bAllowOverwrite, FOnCachePutRefComplete&& OnComplete);
 
-	void BeginPutRef(TUniquePtr<FHttpOperation> Operation, bool bFinalize, bool bAllowOverwrite, bool bReportConflicts, FOnCachePutRefComplete&& OnComplete);
-	void EndPutRef(TUniquePtr<FHttpOperation> Operation, bool bFinalize, bool bReportConflicts, FOnCachePutRefComplete&& OnComplete);
+	void BeginPutRef(TUniquePtr<FHttpOperation> Operation, bool bFinalize, bool bAllowOverwrite, FOnCachePutRefComplete&& OnComplete);
+	void EndPutRef(TUniquePtr<FHttpOperation> Operation, bool bFinalize, FOnCachePutRefComplete&& OnComplete);
 
-	void BeginPutBlobs(FCbPackage&& Package, FCachePutRefResponse&& Response, bool bReportConflicts);
-	void EndPutBlob(FHttpOperation* Operation, uint64 LogicalSize, bool bReportConflicts);
+	void BeginPutBlobs(FCbPackage&& Package, FCachePutRefResponse&& Response);
+	void EndPutBlob(FHttpOperation* Operation, uint64 LogicalSize);
 
 	void EndPutRefFinalize(FCachePutRefResponse&& Response);
 
@@ -814,24 +820,22 @@ FHttpCacheStore::FPutPackageOp::FPutPackageOp(FHttpCacheStore& InCacheStore, IRe
 void FHttpCacheStore::FPutPackageOp::Put(const FCacheKey& InKey, const FCacheRecordPolicy& Policy, FCbPackage&& Package, FOnPackageComplete&& OnComplete)
 {
 	const bool bAllowOverwrite = !EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::QueryRemote);
-	const bool bReportConflicts = !EnumHasAnyFlags(Policy.GetBasePolicy(), ECachePolicy::NonDeterministic) &&
-		Algo::NoneOf(Policy.GetValuePolicies(), [](const FCacheValuePolicy& Value) { return EnumHasAnyFlags(Value.Policy, ECachePolicy::NonDeterministic); });
 	Key = InKey;
 	Object = Package.GetObject();
 	ObjectHash = Package.GetObjectHash();
 	OnPackageComplete = MoveTemp(OnComplete);
-	BeginOperation(/*bFinalize*/ false, bAllowOverwrite, bReportConflicts, [Self = TRefCountPtr(this), Package = MoveTemp(Package), bReportConflicts](FCachePutRefResponse&& Response) mutable
+	BeginOperation(/*bFinalize*/ false, bAllowOverwrite, [Self = TRefCountPtr(this), Package = MoveTemp(Package)](FCachePutRefResponse&& Response) mutable
 	{
-		Self->BeginPutBlobs(MoveTemp(Package), MoveTemp(Response), bReportConflicts);
+		Self->BeginPutBlobs(MoveTemp(Package), MoveTemp(Response));
 	});
 }
 
-void FHttpCacheStore::FPutPackageOp::BeginOperation(bool bFinalize, bool bAllowOverwrite, bool bReportConflicts, FOnCachePutRefComplete&& OnComplete)
+void FHttpCacheStore::FPutPackageOp::BeginOperation(bool bFinalize, bool bAllowOverwrite, FOnCachePutRefComplete&& OnComplete)
 {
 	CacheStore.WaitForHttpOperationAsync(Owner, bFinalize ? EOperationCategory::PutFinalize : EOperationCategory::PutRef,
-	[Self = TRefCountPtr(this), bFinalize, bAllowOverwrite, bReportConflicts, OnComplete = MoveTemp(OnComplete)](TUniquePtr<FHttpOperation>&& Operation) mutable
+	[Self = TRefCountPtr(this), bFinalize, bAllowOverwrite, OnComplete = MoveTemp(OnComplete)](TUniquePtr<FHttpOperation>&& Operation) mutable
 	{
-		Self->BeginPutRef(MoveTemp(Operation), bFinalize, bAllowOverwrite, bReportConflicts, MoveTemp(OnComplete));
+		Self->BeginPutRef(MoveTemp(Operation), bFinalize, bAllowOverwrite, MoveTemp(OnComplete));
 	});
 }
 
@@ -839,7 +843,6 @@ void FHttpCacheStore::FPutPackageOp::BeginPutRef(
 	TUniquePtr<FHttpOperation> Operation,
 	bool bFinalize,
 	bool bAllowOverwrite,
-	bool bReportConflicts,
 	FOnCachePutRefComplete&& OnComplete)
 {
 	if (UNLIKELY(!Operation))
@@ -891,17 +894,16 @@ void FHttpCacheStore::FPutPackageOp::BeginPutRef(
 	LocalOperation.AddAcceptType(EHttpMediaType::Json);
 
 	RequestTimer.Stop();
-	LocalOperation.SendAsync(Owner, [Self = TRefCountPtr(this), Operation = MoveTemp(Operation), bFinalize, bReportConflicts, OnComplete = MoveTemp(OnComplete)]() mutable
+	LocalOperation.SendAsync(Owner, [Self = TRefCountPtr(this), Operation = MoveTemp(Operation), bFinalize, OnComplete = MoveTemp(OnComplete)]() mutable
 	{
 		Operation->GetStats(Self->RequestStats);
-		Self->EndPutRef(MoveTemp(Operation), bFinalize, bReportConflicts, MoveTemp(OnComplete));
+		Self->EndPutRef(MoveTemp(Operation), bFinalize, MoveTemp(OnComplete));
 	});
 }
 
 void FHttpCacheStore::FPutPackageOp::EndPutRef(
 	TUniquePtr<FHttpOperation> Operation,
 	bool bFinalize,
-	bool bReportConflicts,
 	FOnCachePutRefComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_PutPackage_EndPutRef);
@@ -919,10 +921,10 @@ void FHttpCacheStore::FPutPackageOp::EndPutRef(
 
 	if (const int32 StatusCode = Operation->GetStatusCode(); StatusCode < 200 || StatusCode > 204)
 	{
-		if (bReportConflicts && (StatusCode == 409))
+		if (StatusCode == 409 && Operation->GetContentType() == EHttpMediaType::CbObject &&
+			ValidateCompactBinary(Operation->GetBody(), ECbValidateMode::Default) == ECbValidateError::None)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic record for %s from '%s'"),
-				*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
+			ExistingObject = FCbObject(Operation->GetBody());
 		}
 		OnComplete({{}, StatusCode == 409 ? EStatus::Ok : EStatus::Error});
 		return;
@@ -967,7 +969,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutRef(
 	OnComplete({NeededBlobHashes, EStatus::Ok});
 }
 
-void FHttpCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCachePutRefResponse&& Response, bool bReportConflicts)
+void FHttpCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCachePutRefResponse&& Response)
 {
 	if (Response.Status != EStatus::Ok)
 	{
@@ -1039,11 +1041,11 @@ void FHttpCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCacheP
 	FRequestBarrier Barrier(Owner);
 	for (const FCompressedBuffer& Blob : Blobs)
 	{
-		CacheStore.WaitForHttpOperationAsync(Owner, EOperationCategory::PutBlobs, [Self = TRefCountPtr(this), Blob, bReportConflicts](TUniquePtr<FHttpOperation>&& Operation)
+		CacheStore.WaitForHttpOperationAsync(Owner, EOperationCategory::PutBlobs, [Self = TRefCountPtr(this), Blob](TUniquePtr<FHttpOperation>&& Operation)
 		{
 			if (UNLIKELY(!Operation))
 			{
-				Self->EndPutBlob(nullptr, 0, bReportConflicts);
+				Self->EndPutBlob(nullptr, 0);
 				return;
 			}
 
@@ -1053,16 +1055,16 @@ void FHttpCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCacheP
 			LocalOperation.SetMethod(EHttpMethod::Put);
 			LocalOperation.SetContentType(EHttpMediaType::CompressedBinary);
 			LocalOperation.SetBody(Blob.GetCompressed());
-			LocalOperation.SendAsync(Self->Owner, [Self, Operation = MoveTemp(Operation), LogicalSize = Blob.GetRawSize(), bReportConflicts]
+			LocalOperation.SendAsync(Self->Owner, [Self, Operation = MoveTemp(Operation), LogicalSize = Blob.GetRawSize()]
 			{
 				Operation->GetStats(Self->RequestStats);
-				Self->EndPutBlob(Operation.Get(), LogicalSize, bReportConflicts);
+				Self->EndPutBlob(Operation.Get(), LogicalSize);
 			});
 		});
 	}
 }
 
-void FHttpCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint64 LogicalSize, bool bReportConflicts)
+void FHttpCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint64 LogicalSize)
 {
 	if (Operation)
 	{
@@ -1084,7 +1086,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint6
 		}
 		else if (LocalSuccessfulBlobUploads == TotalBlobUploads)
 		{
-			BeginOperation(/*bFinalize*/ true, /*bAllowOverwrite*/ false, bReportConflicts, [Self = TRefCountPtr(this)](FCachePutRefResponse&& Response)
+			BeginOperation(/*bFinalize*/ true, /*bAllowOverwrite*/ false, [Self = TRefCountPtr(this)](FCachePutRefResponse&& Response)
 			{
 				Self->EndPutRefFinalize(MoveTemp(Response));
 			});
@@ -1116,7 +1118,7 @@ void FHttpCacheStore::FPutPackageOp::EndPut(EStatus Status)
 	RequestStats.Status = Status;
 	// Ensuring that the OnPackageComplete method is destroyed by the time we exit this method by moving it to a local scope variable
 	FOnPackageComplete LocalOnComplete = MoveTemp(OnPackageComplete);
-	LocalOnComplete({Status});
+	LocalOnComplete({Status, MoveTemp(ExistingObject)});
 	if (CacheStore.StoreStats)
 	{
 		CacheStore.StoreStats->AddRequest(RequestStats);
@@ -2715,18 +2717,69 @@ void FHttpCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutR
 		Package = Request.Record.Save();
 	}
 
-	Op->Put(Key, Request.Policy, MoveTemp(Package), [Op, Request, OnComplete = MoveTemp(OnComplete)](FPutPackageOp::FResponse&& Response)
+	Op->Put(Key, Request.Policy, MoveTemp(Package), [this, Op, Request, OnComplete = MoveTemp(OnComplete)](FPutPackageOp::FResponse&& OpResponse) mutable
 	{
-		if (Response.Status == EStatus::Ok)
+		if (OpResponse.Status == EStatus::Ok)
 		{
 			if (const FCbObject& Meta = Request.Record.GetMeta())
 			{
 				Op->EditStats().LogicalWriteSize += Meta.GetSize();
 			}
 		}
+
 		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().PhysicalReadSize);
 		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().PhysicalWriteSize);
-		OnComplete(Request.MakeResponse(Response.Status));
+
+		FCachePutResponse Response = Request.MakeResponse(OpResponse.Status);
+
+		if (FOptionalCacheRecord ExistingRecord; OpResponse.ExistingObject && LoadFromCompactBinary(OpResponse.ExistingObject.AsFieldView(), ExistingRecord))
+		{
+			// Report puts of non-deterministic records by ignoring known-non-deterministic values.
+			const auto MakeValueTuple = [&Request](const FValueWithId& Value) -> TTuple<FValueId, FIoHash>
+			{
+				return !EnumHasAnyFlags(Request.Policy.GetValuePolicy(Value.GetId()), ECachePolicy::NonDeterministic)
+					? MakeTuple(Value.GetId(), Value.GetRawHash())
+					: TTuple<FValueId, FIoHash>{};
+			};
+			if (!Algo::CompareBy(ExistingRecord.Get().GetValues(), Request.Record.GetValues(), MakeValueTuple))
+			{
+				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic record for %s from '%s'"),
+					*NodeName, *WriteToString<96>(Request.Record.GetKey()), *Request.Name);
+			}
+
+			// Compare the whole record to check whether the record from the cache needs to be returned.
+			if (!Algo::Compare(ExistingRecord.Get().GetValues(), Request.Record.GetValues()))
+			{
+				Response.Record = ExistingRecord.Get();
+			}
+
+			// Compare the metadata to check whether the metadata from the cache needs to be returned.
+			if (!ExistingRecord.Get().GetMeta().Equals(Response.Record.GetMeta()))
+			{
+				Response.Record = FCacheRecord::CreateByMove(Response.Record.GetKey(), CopyTemp(ExistingRecord.Get().GetMeta()),
+					TArray<FValueWithId>(Response.Record.GetValues()));
+			}
+		}
+
+		if (EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::SkipData) ||
+			Algo::AllOf(Response.Record.GetValues(), [&Request](const FValueWithId& Value)
+			{
+				return Value.HasData() || EnumHasAnyFlags(Request.Policy.GetValuePolicy(Value.GetId()), ECachePolicy::SkipData);
+			}))
+		{
+			return OnComplete(MoveTemp(Response));
+		}
+
+		IRequestOwner& Owner = Op->GetOwner();
+		FRequestBarrier Barrier(Owner);
+		const FCacheRecordPolicy Policy = Request.Policy.Transform([](ECachePolicy P) { return P | ECachePolicy::Query; });
+		GetCacheRecordAsync(Owner, Request.Name, Request.Record.GetKey(), Policy, Request.UserData,
+			[OnComplete = MoveTemp(OnComplete)](FCacheGetResponse&& Response)
+			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+				OnComplete({Response.Name, Response.Record.GetKey(), Response.Record, Response.UserData, Response.Status});
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			});
 	});
 }
 
@@ -2767,20 +2820,37 @@ void FHttpCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutVa
 		FRequestTimer RequestTimer(RequestStats);
 
 		FCbWriter Writer;
-		Writer.BeginObject();
-		Writer.AddBinaryAttachment("RawHash", Request.Value.GetRawHash());
-		Writer.AddInteger("RawSize", Request.Value.GetRawSize());
-		Writer.EndObject();
-
+		SaveToCompactBinary(Writer, Request.Value, [&Package](FCbAttachment&& Attachment) { Package.AddAttachment(MoveTemp(Attachment)); });
 		Package.SetObject(Writer.Save().AsObject());
-		Package.AddAttachment(FCbAttachment(Request.Value.GetData()));
 	}
 
-	Op->Put(Request.Key, Request.Policy, MoveTemp(Package), [Op, Request, OnComplete = MoveTemp(OnComplete)](FPutPackageOp::FResponse&& Response)
+	Op->Put(Request.Key, Request.Policy, MoveTemp(Package), [this, Op, Request, OnComplete = MoveTemp(OnComplete)](FPutPackageOp::FResponse&& OpResponse) mutable
 	{
 		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().PhysicalReadSize);
 		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().PhysicalWriteSize);
-		OnComplete(Request.MakeResponse(Response.Status));
+
+		FCachePutValueResponse Response = Request.MakeResponse(OpResponse.Status);
+
+		if (FValue ExistingValue; OpResponse.ExistingObject && LoadFromCompactBinary(OpResponse.ExistingObject.AsFieldView(), ExistingValue))
+		{
+			UE_CLOG(!EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic),
+				LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic value for %s from '%s'"),
+				*NodeName, *WriteToString<96>(Request.Key), *Request.Name);
+			Response.Value = ExistingValue;
+		}
+
+		if (EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData) || Response.Value.HasData())
+		{
+			return OnComplete(MoveTemp(Response));
+		}
+
+		IRequestOwner& Owner = Op->GetOwner();
+		FRequestBarrier Barrier(Owner);
+		GetCacheValueAsync(Owner, Request.Name, Request.Key, Request.Policy | ECachePolicy::Query, ERequestOp::Put, Request.UserData,
+			[OnComplete = MoveTemp(OnComplete)](FCacheGetValueResponse&& Response)
+			{
+				OnComplete({Response.Name, Response.Key, Response.Value, Response.UserData, Response.Status});
+			});
 	});
 }
 

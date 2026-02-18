@@ -917,7 +917,7 @@ private:
 	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 private:
-	[[nodiscard]] bool PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
+	[[nodiscard]] FOptionalCacheRecord PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
 
 	[[nodiscard]] FOptionalCacheRecord GetCacheRecordOnly(
 		FStringView Name,
@@ -930,8 +930,14 @@ private:
 		const FCacheRecordPolicy& Policy,
 		EStatus& OutStatus,
 		FRequestStats& Stats);
+	[[nodiscard]] FOptionalCacheRecord GetCacheRecordContent(
+		const FStringView Name,
+		const FCacheRecord& Record,
+		const FCacheRecordPolicy& Policy,
+		EStatus& OutStatus,
+		FRequestStats& Stats);
 
-	[[nodiscard]] bool PutCacheValue(FStringView Name, const FCacheKey& Key, const FValue& Value, ECachePolicy Policy, FRequestStats& Stats);
+	[[nodiscard]] TOptional<FValue> PutCacheValue(FStringView Name, const FCacheKey& Key, const FValue& Value, ECachePolicy Policy, FRequestStats& Stats);
 
 	[[nodiscard]] bool GetCacheValueOnly(FStringView Name, const FCacheKey& Key, ECachePolicy Policy, FValue& OutValue, FRequestStats& Stats);
 	[[nodiscard]] bool GetCacheValue(FStringView Name, const FCacheKey& Key, ECachePolicy Policy, FValue& OutValue, FRequestStats& Stats);
@@ -1617,31 +1623,37 @@ void FFileSystemCacheStore::Put(
 {
 	for (const FCachePutRequest& Request : Requests)
 	{
-		bool bOk;
+		FOptionalCacheRecord Record;
 		FRequestStats RequestStats;
 		RequestStats.Name = Request.Name;
 		RequestStats.Bucket = Request.Record.GetKey().Bucket;
 		RequestStats.Type = ERequestType::Record;
 		RequestStats.Op = ERequestOp::Put;
 		{
-			const FCacheRecord& Record = Request.Record;
 			TRACE_CPUPROFILER_EVENT_SCOPE(FileSystemDDC_Put);
 			TRACE_COUNTER_INCREMENT(FileSystemDDC_Put);
 			FRequestTimer RequestTimer(RequestStats);
 			uint64 WriteSize = 0;
-			bOk = PutCacheRecord(Request.Name, Record, Request.Policy, RequestStats);
-			if (bOk)
+			Record = PutCacheRecord(Request.Name, Request.Record, Request.Policy, RequestStats);
+			if (Record)
 			{
 				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
-					*CachePath, *WriteToString<96>(Record.GetKey()), *Request.Name);
+					*CachePath, *WriteToString<96>(Record.Get().GetKey()), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_PutHit);
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
 			}
 		}
-		RequestStats.Status = bOk ? EStatus::Ok : EStatus::Error;
+		const EStatus Status = Record ? EStatus::Ok : EStatus::Error;
+		RequestStats.Status = Status;
 		StoreStats->AddRequest(RequestStats);
-		OnComplete(Request.MakeResponse(bOk ? EStatus::Ok : EStatus::Error));
+		if (!Record)
+		{
+			Record = FCacheRecord(Request.Record.GetKey());
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+		OnComplete({Request.Name, Record.Get().GetKey(), Record.Get(), Request.UserData, Status});
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	}
 }
 
@@ -1690,7 +1702,7 @@ void FFileSystemCacheStore::PutValue(
 {
 	for (const FCachePutValueRequest& Request : Requests)
 	{
-		bool bOk;
+		TOptional<FValue> Value;
 		FRequestStats RequestStats;
 		RequestStats.Name = Request.Name;
 		RequestStats.Bucket = Request.Key.Bucket;
@@ -1701,8 +1713,8 @@ void FFileSystemCacheStore::PutValue(
 			TRACE_COUNTER_INCREMENT(FileSystemDDC_Put);
 			FRequestTimer RequestTimer(RequestStats);
 			uint64 WriteSize = 0;
-			bOk = PutCacheValue(Request.Name, Request.Key, Request.Value, Request.Policy, RequestStats);
-			if (bOk)
+			Value = PutCacheValue(Request.Name, Request.Key, Request.Value, Request.Policy, RequestStats);
+			if (Value)
 			{
 				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
@@ -1711,9 +1723,10 @@ void FFileSystemCacheStore::PutValue(
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
 			}
 		}
-		RequestStats.Status = bOk ? EStatus::Ok : EStatus::Error;
+		const EStatus Status = Value ? EStatus::Ok : EStatus::Error;
+		RequestStats.Status = Status;
 		StoreStats->AddRequest(RequestStats);
-		OnComplete(Request.MakeResponse(bOk ? EStatus::Ok : EStatus::Error));
+		OnComplete({Request.Name, Request.Key, Value.Get({}), Request.UserData, Status});
 	}
 }
 
@@ -1855,7 +1868,7 @@ void FFileSystemCacheStore::GetChunks(
 	}
 }
 
-bool FFileSystemCacheStore::PutCacheRecord(
+FOptionalCacheRecord FFileSystemCacheStore::PutCacheRecord(
 	const FStringView Name,
 	const FCacheRecord& Record,
 	const FCacheRecordPolicy& Policy,
@@ -1871,7 +1884,7 @@ bool FFileSystemCacheStore::PutCacheRecord(
 			Name.Len(),
 			Name.GetData(),
 			bLocalDeactivatedForPerformance ? TEXT("deactivated due to low performance") : TEXT("read-only"));
-		return false;
+		return {};
 	}
 
 	const FCacheKey& Key = Record.GetKey();
@@ -1883,20 +1896,21 @@ bool FFileSystemCacheStore::PutCacheRecord(
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%.*s' due to cache policy"),
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
+		return {};
 	}
 
 	if (DebugOptions.ShouldSimulatePutMiss(Key))
 	{
 		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%.*s'"),
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
+		return {};
 	}
 
 	TStringBuilder<256> Path;
 	BuildCachePackagePath(Key, Path);
 
 	// Check if there is an existing record package.
+	FOptionalCacheRecord ExistingRecord;
 	FCbPackage ExistingPackage;
 	const ECachePolicy QueryFlag = bRemote ? ECachePolicy::QueryRemote : ECachePolicy::QueryLocal;
 	bool bReplaceExisting = !EnumHasAnyFlags(RecordPolicy, QueryFlag);
@@ -1909,7 +1923,7 @@ bool FFileSystemCacheStore::PutCacheRecord(
 		if (!bSavePackage)
 		{
 			// Save the new package if the existing package is invalid.
-			const FOptionalCacheRecord ExistingRecord = FCacheRecord::Load(ExistingPackage);
+			ExistingRecord = FCacheRecord::Load(ExistingPackage);
 			bSavePackage |= !ExistingRecord;
 			if (ExistingRecord && !Algo::Compare(ExistingRecord.Get().GetValues(), Record.GetValues()))
 			{
@@ -2001,12 +2015,30 @@ bool FFileSystemCacheStore::PutCacheRecord(
 		}
 	}
 
+	// Verify that missing content exists in storage.
+	if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
+	{
+		for (const FValueWithId& Value : Record.GetValues())
+		{
+			if (!Value.HasData() &&
+				!ExistingPackage.FindAttachment(Value.GetRawHash()) &&
+				!GetCacheContentExists(Key, Value.GetRawHash(), Stats))
+			{
+				UE_LOG(LogDerivedDataCache, Verbose,
+					TEXT("%s: Cache put failed due to missing value %s with hash %s for put of %s from '%.*s'"),
+					*CachePath, *WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()),
+					*WriteToString<96>(Key), Name.Len(), Name.GetData());
+				return {};
+			}
+		}
+	}
+
 	// Save the external content to storage.
 	for (FCompressedBuffer& Content : ExternalContent)
 	{
 		if (!PutCacheContent(Name, Content, Stats))
 		{
-			return false;
+			return {};
 		}
 	}
 
@@ -2016,7 +2048,7 @@ bool FFileSystemCacheStore::PutCacheRecord(
 	{
 		if (!SaveFileWithHash(Path, Name, Stats, WritePackage, bReplaceExisting))
 		{
-			return false;
+			return {};
 		}
 		if (const FCbObject& Meta = Record.GetMeta())
 		{
@@ -2031,7 +2063,10 @@ bool FFileSystemCacheStore::PutCacheRecord(
 		AccessLogWriter->Append(Key, Path);
 	}
 
-	return true;
+	// Load the value content if requested.
+	EStatus Status;
+	const FCacheRecordPolicy GetPolicy = Policy.Transform([](ECachePolicy P) { return P | ECachePolicy::Query; });
+	return GetCacheRecordContent(Name, bSavePackage ? Record : ExistingRecord.Get(), GetPolicy, Status, Stats);
 }
 
 FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordOnly(
@@ -2118,21 +2153,31 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecord(
 	FRequestStats& Stats)
 {
 	FOptionalCacheRecord Record = GetCacheRecordOnly(Name, Key, Policy, Stats);
-	if (Record.IsNull())
+	if (Record)
 	{
-		OutStatus = EStatus::Error;
-		return Record;
+		return GetCacheRecordContent(Name, Record.Get(), Policy, OutStatus, Stats);
 	}
+	OutStatus = EStatus::Error;
+	return Record;
+}
 
+FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordContent(
+	const FStringView Name,
+	const FCacheRecord& Record,
+	const FCacheRecordPolicy& Policy,
+	EStatus& OutStatus,
+	FRequestStats& Stats)
+{
 	OutStatus = EStatus::Ok;
 
+	const FCacheKey& Key = Record.GetKey();
 	FCbObject Meta;
-	TArray<FValueWithId> Values(Record.Get().GetValues());
+	TArray<FValueWithId> Values(Record.GetValues());
 
 	const ECachePolicy RecordPolicy = Policy.GetRecordPolicy();
 	if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta))
 	{
-		Meta = Record.Get().GetMeta();
+		Meta = Record.GetMeta();
 	}
 
 	for (FValueWithId& Value : Values)
@@ -2152,7 +2197,7 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecord(
 	return FCacheRecord::CreateByMove(Key, MoveTemp(Meta), MoveTemp(Values));
 }
 
-bool FFileSystemCacheStore::PutCacheValue(
+TOptional<FValue> FFileSystemCacheStore::PutCacheValue(
 	const FStringView Name,
 	const FCacheKey& Key,
 	const FValue& Value,
@@ -2171,7 +2216,7 @@ bool FFileSystemCacheStore::PutCacheValue(
 			bLocalDeactivatedForPerformance ?
 				TEXT("deactivated due to low performance") :
 				TEXT("read-only"));
-		return false;
+		return {};
 	}
 
 	// Skip the request if storing to the cache is disabled.
@@ -2180,17 +2225,18 @@ bool FFileSystemCacheStore::PutCacheValue(
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%.*s' due to cache policy"),
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
+		return {};
 	}
 
 	if (DebugOptions.ShouldSimulatePutMiss(Key))
 	{
 		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%.*s'"),
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
+		return {};
 	}
 
 	// Check if there is an existing value package.
+	FValue ExistingValue;
 	FCbPackage ExistingPackage;
 	TStringBuilder<256> Path;
 	BuildCachePackagePath(Key, Path);
@@ -2207,6 +2253,7 @@ bool FFileSystemCacheStore::PutCacheValue(
 			const FCbObjectView Object = ExistingPackage.GetObject();
 			const FIoHash RawHash = Object["RawHash"].AsHash();
 			const uint64 RawSize = Object["RawSize"].AsUInt64(MAX_uint64);
+			ExistingValue = FValue(RawHash, RawSize);
 			if (RawHash.IsZero() || RawSize == MAX_uint64)
 			{
 				// Save the new package because the existing package is invalid.
@@ -2261,9 +2308,9 @@ bool FFileSystemCacheStore::PutCacheValue(
 			// Verify that the content exists in storage.
 			if (!GetCacheContentExists(Key, Value.GetRawHash(), Stats))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Failed due to missing data for put of %s from '%.*s'"),
+				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put failed due to missing data for put of %s from '%.*s'"),
 					*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-				return false;
+				return {};
 			}
 		}
 		else if (Value.GetData().GetCompressedSize() <= MaxValueSizeKB * 1024)
@@ -2283,7 +2330,7 @@ bool FFileSystemCacheStore::PutCacheValue(
 	{
 		if (!PutCacheContent(Name, Content, Stats))
 		{
-			return false;
+			return {};
 		}
 	}
 
@@ -2293,7 +2340,7 @@ bool FFileSystemCacheStore::PutCacheValue(
 	{
 		if (!SaveFileWithHash(Path, Name, Stats, WritePackage, bReplaceExisting))
 		{
-			return false;
+			return {};
 		}
 		Stats.LogicalWriteSize += LogicalPackageSize;
 	}
@@ -2303,7 +2350,28 @@ bool FFileSystemCacheStore::PutCacheValue(
 		AccessLogWriter->Append(Key, Path);
 	}
 
-	return true;
+	// Load the value content if requested.
+	if (!bSavePackage)
+	{
+		if (EnumHasAnyFlags(Policy, ECachePolicy::SkipData))
+		{
+			return ExistingValue;
+		}
+		if (const FCbAttachment* const Attachment = ExistingPackage.FindAttachment(ExistingValue.GetRawHash()))
+		{
+			const FCompressedBuffer& Data = Attachment->AsCompressedBinary();
+			if (Data.GetRawHash() == ExistingValue.GetRawHash() && Data.GetRawSize() == ExistingValue.GetRawSize())
+			{
+				return FValue(Data);
+			}
+		}
+	}
+	FValue OutValue;
+	if (GetCacheContent(Name, Key, {}, bSavePackage ? Value : ExistingValue, Policy | ECachePolicy::Query, OutValue, Stats))
+	{
+		return OutValue;
+	}
+	return {};
 }
 
 bool FFileSystemCacheStore::GetCacheValueOnly(
