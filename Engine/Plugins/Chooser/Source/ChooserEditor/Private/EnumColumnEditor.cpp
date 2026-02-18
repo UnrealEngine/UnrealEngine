@@ -187,81 +187,6 @@ TSharedRef<SWidget> CreateEnumColumnWidget(UChooserTable* Chooser, FChooserColum
 			];
 }
 
-TSharedRef<SWidget> CreateOutputEnumColumnWidget(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)
-{
-	FOutputEnumColumn* EnumColumn = static_cast<FOutputEnumColumn*>(Column);
-	
-	if (Row == ColumnWidget_SpecialIndex_Header)
-	{
-		const FSlateBrush* ColumnIcon = FCoreStyle::Get().GetBrush("Icons.ArrowRight");
-		const FText ColumnTooltip = LOCTEXT("Output Enum Tooltip", "Output Enum:  writes the value from cell in the result row to the bound variable");
-		const FText ColumnName = LOCTEXT("Output Enum","Output Enum");
-		
-		TSharedPtr<SWidget> DebugWidget = nullptr;
-		if (Chooser->GetEnableDebugTesting())
-		{
-			DebugWidget = SNew(SEnumCell)
-					.IsEnabled(false)
-					.Enum_Lambda([EnumColumn](){ return EnumColumn->GetEnum(); } )
-					.EnumValue_Lambda([EnumColumn]() { return static_cast<int32>(EnumColumn->TestValue); });
-		}
-
-		return MakeColumnHeaderWidget(Chooser, Column, ColumnName, ColumnTooltip, ColumnIcon, DebugWidget,
-				FChooserWidgetValueChanged::CreateLambda([EnumColumn]()
-				{
-					EnumColumn->EnumChanged(EnumColumn->InputValue.Get<FChooserParameterEnumBase>().GetEnum());
-				}));	
-	}
-	else if (Row == ColumnWidget_SpecialIndex_Fallback)
-	{
-		return SNew(SEnumCell)
-					.Enum_Lambda([EnumColumn](){ return EnumColumn->GetEnum(); } )
-        			.OnValueSet_Lambda([Chooser, EnumColumn](int Value)
-        			{
-						FScopedTransaction Transaction(LOCTEXT("Set Enum Value", "Set Enum Value"));
-						Chooser->Modify();
-					
-						EnumColumn->FallbackValue.Value = Value;
-
-						if (EnumColumn->InputValue.IsValid())
-						{
-							if (const UEnum* Enum = EnumColumn->InputValue.Get<FChooserParameterEnumBase>().GetEnum())
-							{
-								EnumColumn->FallbackValue.ValueName = Enum->GetNameByValue(Value);
-							}
-						}
-        			})
-        			.EnumValue_Lambda([EnumColumn]() { return EnumColumn->FallbackValue.Value; });
-	}
-
-	// create cell widget
-	
-	return SNew(SEnumCell)
-		.Enum_Lambda([EnumColumn](){ return EnumColumn->GetEnum(); } )
-		.OnValueSet_Lambda([EnumColumn, Chooser, Row](int Value)
-		{
-			FScopedTransaction Transaction(LOCTEXT("Set Enum Value", "Set Enum Value"));
-			Chooser->Modify();
-			
-			if (EnumColumn->RowValues.IsValidIndex(Row))
-			{
-				EnumColumn->RowValues[Row].Value = static_cast<uint8>(Value);
-
-				if (EnumColumn->InputValue.IsValid())
-				{
-					if (const UEnum* Enum = EnumColumn->InputValue.Get<FChooserParameterEnumBase>().GetEnum())
-					{
-						EnumColumn->RowValues[Row].ValueName = Enum->GetNameByValue(Value);
-					}
-				}
-			}
-		})
-		.EnumValue_Lambda([EnumColumn, Row]()
-		{
-			return EnumColumn->RowValues.IsValidIndex(Row) ? static_cast<int32>(EnumColumn->RowValues[Row].Value) : 0;
-		});
-}
-
 TSharedRef<SWidget> CreateEnumPropertyWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
 	IHasContextClass* HasContextClass = Cast<IHasContextClass>(TransactionObject);
@@ -284,7 +209,6 @@ void RegisterEnumWidgets()
 	
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FEnumContextProperty::StaticStruct(), CreateEnumPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FEnumColumn::StaticStruct(), CreateEnumColumnWidget);
-	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputEnumColumn::StaticStruct(), CreateOutputEnumColumnWidget);
 }
 	
 }
