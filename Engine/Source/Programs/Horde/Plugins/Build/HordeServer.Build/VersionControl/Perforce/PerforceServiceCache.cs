@@ -364,7 +364,7 @@ namespace HordeServer.VersionControl.Perforce
 			IReadOnlyList<StreamConfig> streams = _buildConfig.CurrentValue.Streams;
 
 			Dictionary<string, List<StreamInfo>> clusters = new(StringComparer.OrdinalIgnoreCase);
-			foreach (IGrouping<string, StreamConfig> group in streams.GroupBy(x => x.ClusterName, StringComparer.OrdinalIgnoreCase))
+			foreach (IGrouping<string, StreamConfig> group in streams.Where(x => x.VCS.Equals("Perforce", StringComparison.OrdinalIgnoreCase)).GroupBy(x => x.ClusterName, StringComparer.OrdinalIgnoreCase))
 			{
 				try
 				{
