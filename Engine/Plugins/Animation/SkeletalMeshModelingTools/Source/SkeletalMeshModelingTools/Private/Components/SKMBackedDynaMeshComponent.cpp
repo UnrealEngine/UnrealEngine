@@ -627,28 +627,36 @@ void USkeletalMeshBackedDynamicMeshComponent::MirrorMorphTargets(const TArray<FN
 				FVector Delta;
 				SourceMorphTargetAttribute->GetValue(VertID, Delta);
 
-				// Making sure on-plane verts are dealt with first
-				TArray<FVector> ConstrainedPosition;
-				ConstrainedPosition.Add(Position+Delta);
-				ReadOnlySymmetry->ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
-
-				Delta = ConstrainedPosition[0] - Position;
-				SourceMorphTargetAttribute->SetValue(VertID, Delta);
-
-				// Process positive side only	
-				if (Position.X < 0)
-				{
-					return;
-				}
-
-				FVector MirroredDelta = ReadOnlySymmetry->GetMirroredAxis(Delta);
-				
+				constexpr bool bForceSameSizeWithGaps = true;
 				TArray<int32> MirroredVertID;
-				ReadOnlySymmetry->GetMirrorVertexROI({VertID}, MirroredVertID, true);
+				ReadOnlySymmetry->GetMirrorVertexROI({VertID}, MirroredVertID, bForceSameSizeWithGaps);
 
-				if (MirroredVertID[0] != INDEX_NONE)
+				// Making sure on-plane verts are dealt with first 
+				// (it could also be that the vert is not on-plane and does not have a match, which will simply be ignored)
+				if (MirroredVertID[0] == INDEX_NONE)
 				{
-					SourceMorphTargetAttribute->SetValue(MirroredVertID[0], MirroredDelta);
+					
+					TArray<FVector> ConstrainedPosition;
+					ConstrainedPosition.Add(Position+Delta);
+					ReadOnlySymmetry->ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
+
+					Delta = ConstrainedPosition[0] - Position;
+					SourceMorphTargetAttribute->SetValue(VertID, Delta);	
+				}
+				else
+				{
+					// Process positive side only	
+					if (Position.X < 0)
+					{
+						return;
+					}
+
+					FVector MirroredDelta = ReadOnlySymmetry->GetMirroredAxis(Delta);
+
+					if (MirroredVertID[0] != INDEX_NONE)
+					{
+						SourceMorphTargetAttribute->SetValue(MirroredVertID[0], MirroredDelta);
+					}	
 				}
 			});
 		}
