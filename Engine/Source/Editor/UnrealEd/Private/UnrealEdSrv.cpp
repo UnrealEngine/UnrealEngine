@@ -1488,6 +1488,8 @@ bool UUnrealEdEngine::DoDirtyPackagesNeedCheckout() const
 
 bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevice& Ar )
 {
+	const FText TransactionName = NSLOCTEXT("UnrealEd", "Cut", "Cut");
+
 	const bool bComponentsSelected = GetSelectedComponentCount() > 0;
 
 	if( FParse::Command(&Str,TEXT("CUT")) )
@@ -1497,46 +1499,40 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 			return true;
 		}
 
-		if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+		bool bExportedViaCommonActions = false;
+		if (GCurrentLevelEditingViewportClient)
 		{
-			if (GCurrentLevelEditingViewportClient)
+			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
 			{
-				if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
+				if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
 				{
-					if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
-					{
-						// End drags to avoid deleting something out from under one.
-						FSlateApplication::Get().CancelDragDrop();
+					// End drags to avoid deleting something out from under one.
+					FSlateApplication::Get().CancelDragDrop();
+					
+					const FScopedTransaction Transaction(TransactionName);
 
-						const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "Cut", "Cut"));
+					const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
+					FTypedElementDeletionOptions Options;
+					Options
+						.SetWarnAboutReferences(bCheckRef)
+						.SetWarnAboutSoftReferences(bCheckRef);
 
-						UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
-
-						if (!bComponentsSelected)
-						{
-							FEditorDelegates::OnEditCutActorsBegin.Broadcast();
-						}
-
-						CommonActions->CopySelectedElements(SelectionSet);
-						const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
-						FTypedElementDeletionOptions Options;
-						Options
-							.SetWarnAboutReferences(bCheckRef)
-							.SetWarnAboutSoftReferences(bCheckRef);
-						CommonActions->DeleteSelectedElements(SelectionSet, InWorld, Options);
-
-						if (!bComponentsSelected)
-						{
-							FEditorDelegates::OnEditCutActorsEnd.Broadcast();
-						}
-					}
+					UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
+					bExportedViaCommonActions = CommonActions->CutSelectedElements(SelectionSet, InWorld, Options);
 				}
 			}
+		}
+
+		// As with copy, bExportedViaCommonActions would be false when TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled()
+		//  returns false inside an actor/component common actions customization, falling into this legacy path.
+		if (bExportedViaCommonActions)
+		{
+			// Do nothing
 		}
 		else if (bComponentsSelected)
 		{
 			// Same transaction language used in CopySelectedActorsToClipboard below
-			const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "Cut", "Cut"));
+			const FScopedTransaction Transaction(TransactionName);
 
 			edactCopySelected(InWorld);
 			const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;

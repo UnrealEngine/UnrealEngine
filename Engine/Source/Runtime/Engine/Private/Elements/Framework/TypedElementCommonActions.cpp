@@ -62,6 +62,14 @@ void FTypedElementCommonActionsCustomization::CopyElements(ITypedElementWorldInt
 	InWorldInterface->CopyElements(InElementHandles, Out);
 }
 
+void FTypedElementCommonActionsCustomization::CutElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles,
+	UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions,
+	FOutputDevice& Out)
+{
+	CopyElements(InWorldInterface, InElementHandles, Out);
+	DeleteElements(InWorldInterface, InElementHandles, InWorld, InSelectionSet, InDeletionOptions);
+}
+
 TSharedPtr<FWorldElementPasteImporter> FTypedElementCommonActionsCustomization::GetPasteImporter(ITypedElementWorldInterface* InWorldInterface, const FTypedElementListConstPtr& InSelectedHandles, UWorld* InWorld)
 {
 	return InWorldInterface->GetPasteImporter();
@@ -212,6 +220,18 @@ bool UTypedElementCommonActions::CopySelectedElementsToString(UTypedElementSelec
 
 bool UTypedElementCommonActions::CopyNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, FString* OptionalOutputString)
 {
+	return CutOrCopyNormalizedElements(ElementListPtr, OptionalOutputString, []
+		(FTypedElementCommonActionsCustomization& CommonActionsCustomization, ITypedElementWorldInterface& WorldInterface, 
+			const TArray<FTypedElementHandle>& ElementsIn, FStringOutputDevice& Output)
+		{
+			CommonActionsCustomization.CopyElements(&WorldInterface, ElementsIn, Output);
+		});
+}
+
+bool UTypedElementCommonActions::CutOrCopyNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, FString* OptionalOutputString,
+	TFunctionRef<void(FTypedElementCommonActionsCustomization& CommonActionsCustomization, ITypedElementWorldInterface& WorldInterface, 
+		const TArray<FTypedElementHandle>& ElementsIn, FStringOutputDevice& Output)> CutOrCopy)
+{
 	if (!ElementListPtr)
 	{
 		return false;
@@ -232,7 +252,7 @@ bool UTypedElementCommonActions::CopyNormalizedElements(const FTypedElementListC
 		ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(ElementsByTypePair.Key);
 		if (CommonActionsCustomization && WorldInterface)
 		{
-			CommonActionsCustomization->CopyElements(WorldInterface, ElementsByTypePair.Value, ElementsOut);
+			CutOrCopy(*CommonActionsCustomization, *WorldInterface, ElementsByTypePair.Value, ElementsOut);
 		}
 		if (ElementsOut.IsEmpty())
 		{
@@ -257,6 +277,28 @@ bool UTypedElementCommonActions::CopyNormalizedElements(const FTypedElementListC
 	}
 
 	return bHasExportedSomething;
+}
+
+bool UTypedElementCommonActions::CutSelectedElements(UTypedElementSelectionSet* SelectionSet, UWorld* World, const FTypedElementDeletionOptions& DeletionOptions)
+{
+	if (!SelectionSet || !World)
+	{
+		return false;
+	}
+
+	FTypedElementListRef NormalizedElements = SelectionSet->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions());
+	return CutNormalizedElements(NormalizedElements, World, SelectionSet, DeletionOptions);
+}
+
+bool UTypedElementCommonActions::CutNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, UWorld* World, 
+	UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& DeletionOptions)
+{
+	return CutOrCopyNormalizedElements(ElementListPtr, nullptr, [World, InSelectionSet, &DeletionOptions]
+		(FTypedElementCommonActionsCustomization& CommonActionsCustomization, ITypedElementWorldInterface& WorldInterface, 
+			const TArray<FTypedElementHandle>& ElementsIn, FStringOutputDevice& Output)
+		{
+			CommonActionsCustomization.CutElements(&WorldInterface, ElementsIn, World, InSelectionSet, DeletionOptions, Output);
+		});
 }
 
 TArray<TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>> UTypedElementCommonActions::ParsePasteTextAndCreateImporters(

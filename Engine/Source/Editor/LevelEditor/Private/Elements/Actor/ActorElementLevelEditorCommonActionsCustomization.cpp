@@ -33,6 +33,26 @@ void FActorElementLevelEditorCommonActionsCustomization::CopyElements(ITypedElem
 	}
 }
 
+// We override this function because we want to issue OnEditCutActorsBegin/End instead of OnEditCopyActorsBegin, esp since
+//  the cut delegate gets fired from within a transaction, whereas the copy does not.
+void FActorElementLevelEditorCommonActionsCustomization::CutElements(ITypedElementWorldInterface* InWorldInterface, 
+	TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, 
+	const FTypedElementDeletionOptions& InDeletionOptions, FOutputDevice& Out)
+{
+	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	{
+		FEditorDelegates::OnEditCutActorsBegin.Broadcast();
+
+		// Note that we qualify this call to be the base class version, not ours, so that we don't call the
+		//  copy callback.
+		FTypedElementCommonActionsCustomization::CopyElements(InWorldInterface, InElementHandles, Out);
+		
+		DeleteElements(InWorldInterface, InElementHandles, InWorld, InSelectionSet, InDeletionOptions);
+
+		FEditorDelegates::OnEditCutActorsEnd.Broadcast();
+	}
+}
+
 bool FActorElementLevelEditorCommonActionsCustomization::DeleteElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions)
 {
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
