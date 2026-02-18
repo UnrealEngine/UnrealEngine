@@ -2,18 +2,22 @@
 
 #include "CurveEditorWidgetOwner.h"
 
+#include "Filters/SCurveEditorFilterPanel.h"
+#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
+#include "HAL/IConsoleManager.h"
 #include "IPropertyRowGenerator.h"
 #include "IStructureDetailsView.h"
+#include "MVVM/CurveEditorExtension.h"
 #include "SCurveEditorPanel.h"
 #include "SCurveEditorToolProperties.h"
 #include "SCurveKeyDetailPanel.h"
+#include "SCurveTreeContent.h"
+#include "SOldCurveTreeContent.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
-#include "SOldCurveTreeContent.h"
-#include "Filters/SCurveEditorFilterPanel.h"
-#include "MVVM/CurveEditorExtension.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/CurveEditor/SSequencerCurveEditor.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Docking/SDockTab.h"
 
 struct FTimeSliderArgs;
@@ -24,16 +28,37 @@ namespace UE::Sequencer
 {
 namespace PresenterDetail
 {
+static TAutoConsoleVariable<bool> CVarUseLinkedFilterUI(
+	TEXT("Sequencer.CurveEditor.UseLinkedFiltering"), false, TEXT("Whether to use the new linked filtering UI in Curve Editor")
+	);
+
 static FCurveEditorWidgets MakePresenterWidgets(
 	const TSharedRef<FSequencer>& InSequencer, 
 	const TSharedRef<FCurveEditor>& InCurveEditor, 
 	const TSharedRef<ITimeSliderController>& InTimeSliderController,
+	const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel,
 	const TSharedPtr<FTabManager> InTabManager
 	)
 {
 	const TSharedRef<SOldCurveTreeContent> OldContent = SNew(SOldCurveTreeContent, InSequencer, InCurveEditor)
 		.TabManager(InTabManager);
-	// TODO UE-363527: Create a new widget here and then hook it up using SWidgetSwitcher driven by the new CVar.
+	const TSharedRef<SCurveTreeContent> TreeContent = SNew(SCurveTreeContent)
+		.TabManager(InTabManager)
+		.Sequencer(InSequencer)
+		.CurveEditor(InCurveEditor)
+		.FilterViewModel(InFilteringViewModel)
+		.FilterPills()
+		[
+			SNew(SFilterBarSwitcher)
+			.LinkedFilterViewModel(InFilteringViewModel)
+			.FilterBarLayout(EFilterBarLayout::Horizontal)
+		];
+	
+	const TSharedRef<SWidgetSwitcher> Content = 
+		SNew(SWidgetSwitcher)
+		.WidgetIndex_Lambda([]{ return UseLinkedFilteringUI() ? 1 : 0; })
+		+SWidgetSwitcher::Slot()[ OldContent ]
+		+SWidgetSwitcher::Slot()[ TreeContent ];
 	
 	const TSharedRef<SCurveEditorPanel> CurveEditorPanel = SNew(SCurveEditorPanel, InCurveEditor)
 		// Grid lines match the color specified in FSequencerTimeSliderController::OnPaintViewArea
@@ -44,22 +69,28 @@ static FCurveEditorWidgets MakePresenterWidgets(
 		.DisabledTimeSnapTooltip(LOCTEXT("CurveEditorTimeSnapDisabledTooltip", "Time Snapping is currently driven by Sequencer."))
 		.TreeContent()
 		[
-			OldContent
+			Content
 		];
 	
 	const TSharedRef<SSequencerCurveEditor> RootWidget = SNew(SSequencerCurveEditor, CurveEditorPanel, InSequencer);
-	return FCurveEditorWidgets(RootWidget, CurveEditorPanel, OldContent);
+	return FCurveEditorWidgets(RootWidget, CurveEditorPanel, OldContent, TreeContent);
 }
+}
+
+bool UseLinkedFilteringUI()
+{
+	return PresenterDetail::CVarUseLinkedFilterUI.GetValueOnAnyThread();
 }
 
 FCurveEditorWidgetOwner::FCurveEditorWidgetOwner(
 	const TSharedRef<FSequencer>& InSequencer,
 	const TSharedRef<FCurveEditor>& InCurveEditor,
-	const TSharedRef<ITimeSliderController>& InTimeSliderController
+	const TSharedRef<ITimeSliderController>& InTimeSliderController,
+	const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel
 	)
 	: WeakSequencer(InSequencer)
 	, CurveEditor(InCurveEditor)
-	, Widgets(PresenterDetail::MakePresenterWidgets(InSequencer, InCurveEditor, InTimeSliderController, GetTabManager()))
+	, Widgets(PresenterDetail::MakePresenterWidgets(InSequencer, InCurveEditor, InTimeSliderController, InFilteringViewModel, GetTabManager()))
 {
 	BindCommands();
 	InitFrameNumberPropertyLayout(InSequencer);
@@ -121,14 +152,21 @@ void FCurveEditorWidgetOwner::CloseCurveEditor()
 
 void FCurveEditorWidgetOwner::SyncSelection() const
 {
-	// TODO UE-363527: Depending on the new CVar, reroute the selection sync to the correct widget.
-	Widgets.OldTreeContent->SyncSelection();
+	if (UseLinkedFilteringUI())
+	{
+		Widgets.TreeContent->SyncSelection();
+	}
+	else
+	{
+		Widgets.OldTreeContent->SyncSelection();
+	}
 }
 
 TSharedPtr<SCurveEditorTree> FCurveEditorWidgetOwner::GetTreeView() const
 {
-	// TODO UE-363527: Depending on the new CVar, reroute to the correct widget.
-	return Widgets.OldTreeContent->GetCurveEditorTreeView();
+	return UseLinkedFilteringUI() 
+		? Widgets.TreeContent->GetCurveEditorTreeView()
+		: Widgets.OldTreeContent->GetCurveEditorTreeView();
 }
 
 USequencerSettings* FCurveEditorWidgetOwner::GetSequencerSettings() const
@@ -152,15 +190,38 @@ void FCurveEditorWidgetOwner::BindCommands()
 		return;
 	}
 	
-	// TODO UE-363527: Depending on the new CVar, reroute the commands to the correct widget.
 	CurveEditorCommandList->MapAction(
 		FSequencerCommands::Get().QuickTreeSearch,
-		FExecuteAction::CreateLambda([this] { Widgets.OldTreeContent->FocusSearchBox(); })
+		FExecuteAction::CreateRaw(this, &FCurveEditorWidgetOwner::HandleQuickTreeSearch)
 	);
 	CurveEditorCommandList->MapAction(
 		FSequencerCommands::Get().ToggleShowGotoBox,
-		FExecuteAction::CreateLambda([this] { Widgets.OldTreeContent->FocusPlayTimeDisplay(); })
+		FExecuteAction::CreateRaw(this, &FCurveEditorWidgetOwner::HandleToggleShowGotoBox)
 	);
+}
+
+void FCurveEditorWidgetOwner::HandleQuickTreeSearch()
+{
+	if (UseLinkedFilteringUI())
+	{
+		Widgets.TreeContent->FocusSearchBox();
+	}
+	else
+	{
+		Widgets.OldTreeContent->FocusSearchBox();
+	}
+}
+
+void FCurveEditorWidgetOwner::HandleToggleShowGotoBox()
+{
+	if (UseLinkedFilteringUI())
+	{
+		Widgets.TreeContent->FocusPlayTimeDisplay();
+	}
+	else
+	{
+		Widgets.OldTreeContent->FocusPlayTimeDisplay();
+	}
 }
 
 void FCurveEditorWidgetOwner::InitFrameNumberPropertyLayout(const TSharedRef<FSequencer>& InSequencer)

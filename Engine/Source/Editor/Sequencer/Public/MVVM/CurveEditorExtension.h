@@ -27,9 +27,9 @@ namespace UE
 {
 namespace Sequencer
 {
-
-class FSequencerEditorViewModel;
 class FCurveEditorWidgetOwner;
+class FSequencerEditorViewModel;
+class ILinkedFilterViewModel;
 
 class FCurveEditorExtension : public IDynamicExtension
 {
@@ -63,7 +63,6 @@ public:
 	 */
 	UE_API void RequestSyncSelection();
 
-
 public:
 
 	static UE_API const FName CurveEditorTabName;
@@ -79,6 +78,9 @@ private:
 	
 	/** Cancels any pending transactions. */
 	void CleanUpPendingSyncSelection();
+	
+	/** @return The proxy for interacting with linked filter */
+	ILinkedFilterViewModel* GetLinkedFilteringModel() const { return CurveEditorFilterClient.Get(); }
 
 private:
 
@@ -88,11 +90,22 @@ private:
 	/** Curve editor */
 	TSharedPtr<FCurveEditor> CurveEditorModel;
 	
+	/** Handles refiltering when the active filter bar becomes dirty. */
+	TSharedPtr<ILinkedFilterViewModel> CurveEditorFilterClient;
+	
 	/** Responsible for creating the UI. */
 	TPimplPtr<FCurveEditorWidgetOwner> WidgetOwner; 
 
 	/** Handle to latent refresh of selection. */
 	FTimerHandle SyncSelectionHandle;
+	
+	/**
+	 * Let's FCurveEditorIntegrationExtension know that the curve editor is set up.
+	 * 
+	 * TODO UE-364009: Instead, FCurveEditorIntegrationExtension should be extracted to a separate class that is created by FCurveEditorExtension 
+	 * so any dependencies can be injected.
+	 */
+	FSimpleMulticastDelegate OnCurveEditorCreated;
 	
 	friend class FCurveEditorIntegrationExtension;
 };

@@ -16,7 +16,14 @@ FLinkedFilterViewModel::FLinkedFilterViewModel(
 	, InstancedFilterBar(InInstancedFilterBar)
 	, FilterEvaluator(InFilterEvaluator)
 	, ActiveFilterBarUsage(GetActiveFilterBarImpl(), FilterEvaluator)
-{}
+{
+	FilterEvaluator->OnFilterBarFiltered().AddRaw(this, &FLinkedFilterViewModel::OnFilterBarFiltered);
+}
+
+FLinkedFilterViewModel::~FLinkedFilterViewModel()
+{
+	FilterEvaluator->OnFilterBarFiltered().RemoveAll(this);
+}
 
 TSharedRef<FSequencerFilterBar> FLinkedFilterViewModel::GetActiveFilterBarImpl() const
 {
@@ -48,6 +55,7 @@ void FLinkedFilterViewModel::SetFilterMode(ELinkedFilterMode InNewMode)
 		const TSharedRef<FSequencerFilterBar> NewActiveFilterBar = GetActiveFilterBarImpl();
 		ActiveFilterBarUsage = FScopedFilterBarUsage(NewActiveFilterBar, FilterEvaluator);
 		OnFilterModeChangedDelegate.Broadcast();
+		OnFilteredItemsChangedDelegate.Broadcast();
 	}
 }
 
@@ -64,5 +72,13 @@ TSharedRef<ISequencerTrackFilters> FLinkedFilterViewModel::GetLinkedFilterBar() 
 TSharedRef<ISequencerTrackFilters> FLinkedFilterViewModel::GetInstancedFilterBar() const
 {
 	return InstancedFilterBar;
+}
+
+void FLinkedFilterViewModel::OnFilterBarFiltered(const TSharedRef<FSequencerFilterBar>& InFilterBar)
+{
+	if (InFilterBar == GetActiveFilterBarImpl())
+	{
+		OnFilteredItemsChangedDelegate.Broadcast();
+	}
 }
 } // namespace UE::Sequencer

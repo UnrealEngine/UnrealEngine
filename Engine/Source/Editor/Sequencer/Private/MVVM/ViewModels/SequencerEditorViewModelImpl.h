@@ -18,8 +18,8 @@ public:
 	
 	explicit FSequencerEditorViewModelImpl(TSharedRef<ISequencer> InSequencer, const FSequencerHostCapabilities& InHostCapabilities);
 	
-	/** Private version of GetLinkedFilterViewModel */
 	TSharedPtr<FLinkedFilterViewModel> GetLinkedFilterViewModelImpl() const { return SequenceFilterInstanceViewModel; }
+	TSharedPtr<FLinkedFilterFactoryViewModel> GetLinkedFilterViewModelFactoryImpl() const { return LinkedFilterFactory; }
 	
 	/** @return The object responsible for syncing the linked filters to Sequencer's systems. */
 	TSharedPtr<FLinkedFilteringMediator> GetFilterMediator() const { return FilterMediator; }

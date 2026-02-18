@@ -22,6 +22,7 @@ public:
 		const TSharedRef<FSequencerFilterBar>& InInstancedFilterBar,
 		const TSharedRef<FFilterEvaluator> InFilterEvaluator
 		);
+	~FLinkedFilterViewModel();
 	
 	TSharedRef<FSequencerFilterBar> GetActiveFilterBarImpl() const;
 	TSharedRef<FSequencerFilterBar> GetLinkedFilterBarImpl() const;
@@ -34,6 +35,7 @@ public:
 	virtual TSharedRef<ISequencerTrackFilters> GetLinkedFilterBar() const override;
 	virtual TSharedRef<ISequencerTrackFilters> GetInstancedFilterBar() const override;
 	virtual FSimpleMulticastDelegate& OnFilterModeChanged() override { return OnFilterModeChangedDelegate; }
+	virtual FSimpleMulticastDelegate& OnFilteredItemsChanged() override { return OnFilteredItemsChangedDelegate; }
 	//~ End ILinkedFilterViewModel
 	
 private:
@@ -53,5 +55,9 @@ private:
 	
 	/** Event when the filter mode changes, i.e. the instance returned by GetActiveFilterBar changes. */
 	FSimpleMulticastDelegate OnFilterModeChangedDelegate;
+	/** Event when the items displayed need to be refreshed, e.g. when ELinkedFilterMode changes, or the active filter bar refilters its items. */
+	FSimpleMulticastDelegate OnFilteredItemsChangedDelegate;
+	
+	void OnFilterBarFiltered(const TSharedRef<FSequencerFilterBar>& InFilterBar);
 };
 } // namespace UE::Sequencer

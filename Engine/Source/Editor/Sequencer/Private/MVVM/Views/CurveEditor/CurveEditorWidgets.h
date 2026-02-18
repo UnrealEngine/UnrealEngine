@@ -9,6 +9,7 @@ class SSequencerCurveEditor;
 
 namespace UE::Sequencer
 {
+class SCurveTreeContent;
 class SOldCurveTreeContent;
 
 /** @see FSequencerCurveEditorPresenter */
@@ -19,20 +20,22 @@ struct FCurveEditorWidgets
 	/** The curve editor panel. This is created and updated even if it is not currently visible. */
 	TSharedRef<SCurveEditorPanel> CurveEditorPanel;
 	
-	/** 
-	 * The tree content displayed inside CurveEditorPanel.
-	 * TODO UE-363527: A CVar will be added to switch between this in the new linked filtering UI.
-	 */
+	/** The tree content displayed inside CurveEditorPanel.*/
 	TSharedRef<SOldCurveTreeContent> OldTreeContent;
+	
+	/** The tree content for curve editor. It displays linked filtering UI. */
+	TSharedRef<SCurveTreeContent> TreeContent;
 
 	explicit FCurveEditorWidgets(
-		const TSharedRef<SSequencerCurveEditor>& RootWidget, 
-		const TSharedRef<SCurveEditorPanel>& CurveEditorPanel,
-		const TSharedRef<SOldCurveTreeContent>& OldTreeContent
+		const TSharedRef<SSequencerCurveEditor>& InRootWidget, 
+		const TSharedRef<SCurveEditorPanel>& InCurveEditorPanel,
+		const TSharedRef<SOldCurveTreeContent>& InOldTreeContent,
+		const TSharedRef<SCurveTreeContent>& InTreeContent
 		)
-		: RootWidget(RootWidget)
-		, CurveEditorPanel(CurveEditorPanel)
-		, OldTreeContent(OldTreeContent)
+		: RootWidget(InRootWidget)
+		, CurveEditorPanel(InCurveEditorPanel)
+		, OldTreeContent(InOldTreeContent)
+		, TreeContent(InTreeContent)
 	{}
 };
 } // namespace UE::Sequencer

@@ -17,6 +17,11 @@ struct FTimeSliderArgs;
 
 namespace UE::Sequencer
 {
+class FLinkedFilterViewModel;
+
+/** @return Whether the linked filtering UI is enabled. */
+bool UseLinkedFilteringUI();
+
 /**
  * Instantiates the UI displaying Sequencer's FCurveEditor.
  * 
@@ -32,7 +37,8 @@ public:
 	explicit FCurveEditorWidgetOwner(
 		const TSharedRef<FSequencer>& InSequencer, 
 		const TSharedRef<FCurveEditor>& InCurveEditor,
-		const TSharedRef<ITimeSliderController>& InTimeSliderController
+		const TSharedRef<ITimeSliderController>& InTimeSliderController,
+		const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel
 		);
 	~FCurveEditorWidgetOwner();
 	
@@ -65,8 +71,10 @@ private:
 	
 	USequencerSettings* GetSequencerSettings() const;
 	TSharedPtr<FTabManager> GetTabManager() const;
-	
+
 	void BindCommands();
+	void HandleQuickTreeSearch();
+	void HandleToggleShowGotoBox();
 	
 	/** Register an instanced custom property type layout to handle converting FFrameNumber from Tick Resolution to Display Rate. */
 	void InitFrameNumberPropertyLayout(const TSharedRef<FSequencer>& InSequencer);

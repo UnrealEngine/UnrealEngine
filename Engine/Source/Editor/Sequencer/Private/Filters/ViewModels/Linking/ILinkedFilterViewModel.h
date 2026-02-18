@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "HAL/Platform.h"
 #include "MVVM/ViewModelPtr.h"
 
@@ -36,6 +37,9 @@ public:
 	/** @return The current filtering mode. */
 	virtual ELinkedFilterMode GetFilterMode() const = 0;
 	
+	/** @return Whether InItem is filtered out by the active filter bar. */
+	bool IsFilteredOut(const TViewModelPtr<IOutlinerExtension>& InItem) const;
+	
 	/** @return The currently active filter bar instance according to the linked mode. */
 	virtual TSharedRef<ISequencerTrackFilters> GetActiveFilterBar() const = 0; 
 	/** @return The filter bar that is shared with all other UI. */
@@ -45,6 +49,9 @@ public:
 	
 	/** @return Event when the filter mode changes, i.e. the instance returned by GetActiveFilterBar changes. */
 	virtual FSimpleMulticastDelegate& OnFilterModeChanged() = 0;
+	
+	/** @return Event when the items displayed need to be refreshed, e.g. when ELinkedFilterMode changes, or the active filter bar refilters its items. */
+	virtual FSimpleMulticastDelegate& OnFilteredItemsChanged() = 0;
 	
 	virtual ~ILinkedFilterViewModel() = default;
 };

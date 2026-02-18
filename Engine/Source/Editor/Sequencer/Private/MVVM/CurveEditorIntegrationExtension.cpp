@@ -1,18 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MVVM/CurveEditorIntegrationExtension.h"
+
+#include "CurveEditor.h"
+#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 #include "MVVM/CurveEditorExtension.h"
-#include "MVVM/TrackModelStorageExtension.h"
-#include "MVVM/ViewModels/ViewModel.h"
+#include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
 #include "MVVM/SharedViewModelData.h"
+#include "MVVM/TrackModelStorageExtension.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
-#include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
-#include "CurveEditor.h"
-
 #include "SequencerSettings.h"
+#include "Views/CurveEditor/CurveEditorWidgetOwner.h"
 
 namespace UE
 {
@@ -23,6 +25,11 @@ FCurveEditorIntegrationExtension::FCurveEditorIntegrationExtension()
 {
 }
 
+FCurveEditorIntegrationExtension::~FCurveEditorIntegrationExtension()
+{
+	UnbindFilterBarDependencies();
+}
+
 void FCurveEditorIntegrationExtension::OnCreated(TSharedRef<FViewModel> InWeakOwner)
 {
 	ensureMsgf(!WeakOwnerModel.Pin().IsValid(), TEXT("This extension was already created!"));
@@ -30,6 +37,8 @@ void FCurveEditorIntegrationExtension::OnCreated(TSharedRef<FViewModel> InWeakOw
 
 	FSimpleMulticastDelegate& HierarchyChanged = InWeakOwner->GetSharedData()->SubscribeToHierarchyChanged(InWeakOwner);
 	HierarchyChanged.AddSP(this, &FCurveEditorIntegrationExtension::OnHierarchyChanged);
+	
+	SetupFilterBarDependencies();
 }
 
 void FCurveEditorIntegrationExtension::OnHierarchyChanged()
@@ -68,8 +77,15 @@ void FCurveEditorIntegrationExtension::UpdateCurveEditor()
 	{
 		return;
 	}
-
+	
+	// TODO UE-364008: In the future, we can remove the paths with bUseFilteredOut.
 	const bool bUseFilteredOut = OwnerModel->GetSequencer()->GetSequencerSettings()->GetLinkFiltersWithCurveEditor();
+	const auto IsFilteredOut = [CurveEditorExtension, bUseFilteredOut](const TViewModelPtr<IOutlinerExtension>& InItem)
+	{
+		return UseLinkedFilteringUI()
+			? CurveEditorExtension->GetLinkedFilteringModel()->IsFilteredOut(InItem)
+			: bUseFilteredOut && InItem && InItem->IsFilteredOut();
+	};
 
 	FCurveEditorTree* CurveEditorTree = CurveEditor->GetTree();
 
@@ -85,7 +101,7 @@ void FCurveEditorIntegrationExtension::UpdateCurveEditor()
 		if (ViewModel)
 		{
 			TViewModelPtr<IOutlinerExtension> OutlinerModel = ViewModel.ImplicitCast();
-			const bool bIsVisible = bUseFilteredOut ? OutlinerModel && !OutlinerModel->IsFilteredOut() : true;
+			const bool bIsVisible = !IsFilteredOut(OutlinerModel);
 			
 			const FCurveEditorTreeItem* TreeItem = CurveEditorTree->FindItem(ItemID);
 
@@ -114,6 +130,7 @@ void FCurveEditorIntegrationExtension::UpdateCurveEditor()
 	{
 		if (CurveEditorTree->FindItem(It->Value) == nullptr)
 		{
+			TreeItemIDToViewModelMap.Remove(It->Value);
 			It.RemoveCurrent();
 		}
 	}
@@ -123,7 +140,7 @@ void FCurveEditorIntegrationExtension::UpdateCurveEditor()
 	bool bItemsAdded = false;
 	for (TParentFirstChildIterator<IOutlinerExtension> It(OwnerModel, bIncludeRootNode); It; ++It)
 	{
-		if (bUseFilteredOut && It->IsFilteredOut())
+		if (IsFilteredOut(*It))
 		{
 			It.IgnoreCurrentChildren();
 			continue;
@@ -180,8 +197,11 @@ FCurveEditorTreeItemID FCurveEditorIntegrationExtension::AddToCurveEditor(TViewM
 	NewItem->SetWeakItem(CurveEditorTreeItem);
 	TOptional<FString> UniquePathName =  InViewModel->GetUniquePathName();
 	NewItem->SetUniquePathName(UniquePathName);
+	
 	// Register the new ID in our map and notify the view model
 	ViewModelToTreeItemIDMap.Add(InViewModel.AsModel(), NewItem->GetID());
+	TreeItemIDToViewModelMap.Add(NewItem->GetID(), InViewModel.AsModel());
+	
 	InViewModel->OnAddedToCurveEditor(NewItem->GetID(), InCurveEditor);
 
 	return NewItem->GetID();
@@ -213,8 +233,64 @@ void FCurveEditorIntegrationExtension::ResetCurveEditor()
 	}
 
 	ViewModelToTreeItemIDMap.Reset();
+	TreeItemIDToViewModelMap.Reset();
 }
 
+TWeakPtr<FViewModel> FCurveEditorIntegrationExtension::FindViewModelById(const FCurveEditorTreeItemID& InTreeId) const
+{
+	const TWeakPtr<FViewModel>* ViewModel = TreeItemIDToViewModelMap.Find(InTreeId);
+	return ViewModel ? *ViewModel : nullptr;
+}
+
+FCurveEditorTreeItemID FCurveEditorIntegrationExtension::FindIdByViewModel(TWeakPtr<FViewModel> InViewModel) const
+{
+	const FCurveEditorTreeItemID* TreeItemID = ViewModelToTreeItemIDMap.Find(InViewModel);
+	return TreeItemID ? *TreeItemID : FCurveEditorTreeItemID::Invalid();
+}
+
+void FCurveEditorIntegrationExtension::SetupFilterBarDependencies()
+{
+	// TODO UE-364009: Effectively, this makes FCurveEditorIntegrationExtension bind to FilterBarProxy. In the future, refactor 
+	// FCurveEditorIntegrationExtension to be a separate class that FCurveEditorExtension injects the dependencies to.
+	FCurveEditorExtension* CurveEditorExtension = GetCurveEditorExtension();
+	if (!ensure(CurveEditorExtension))
+	{
+		return;
+	}
+	
+	if (CurveEditorExtension->GetLinkedFilteringModel())
+	{
+		BindFilterBarDependencies();
+	}
+	else
+	{
+		CurveEditorExtension->OnCurveEditorCreated.AddRaw(this, &FCurveEditorIntegrationExtension::BindFilterBarDependencies);
+	}
+}
+
+void FCurveEditorIntegrationExtension::BindFilterBarDependencies()
+{
+	if (FCurveEditorExtension* CurveEditorExtension = GetCurveEditorExtension())
+	{
+		CurveEditorExtension->GetLinkedFilteringModel()->OnFilteredItemsChanged().AddRaw(this, &FCurveEditorIntegrationExtension::UpdateCurveEditor);
+		UpdateCurveEditor();
+	}
+}
+
+void FCurveEditorIntegrationExtension::UnbindFilterBarDependencies()
+{
+	FCurveEditorExtension* CurveEditorExtension = GetCurveEditorExtension();
+	if (!CurveEditorExtension)
+	{
+		return;
+	}
+	
+	CurveEditorExtension->OnCurveEditorCreated.RemoveAll(this);
+	if (ILinkedFilterViewModel* ViewModel = CurveEditorExtension->GetLinkedFilteringModel())
+	{
+		ViewModel->OnFilteredItemsChanged().RemoveAll(this);
+	}
+}
 } // namespace Sequencer
 } // namespace UE
 

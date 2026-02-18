@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TransportControlsHelper.h"
+
+#include "CurveEditorSettings.h"
 #include "Framework/Docking/TabManager.h"
 #include "ISequencer.h"
 #include "LevelSequence.h"
@@ -52,6 +54,31 @@ TSharedRef<SPopoutTabInlineContent> MakePopoutTransportControls(const TSharedRef
 		];
 }
 
+EVisibility GetPopoutTransportControlsVisibility_CurveEditor(const TSharedRef<ISequencer>& InSequencer)
+{
+	const UMovieSceneSequence* const RootSequence = InSequencer->GetRootMovieSceneSequence();
+	if (!RootSequence || !RootSequence->IsA<ULevelSequence>())
+	{
+		return EVisibility::Visible;
+	}
+	
+	const USequencerSettings* const SequencerSettings = InSequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return EVisibility::Visible;
+	}
+	
+	const bool bShowTransportControls = GetDefault<UCurveEditorSettings>()->GetShowTransportControls();
+	const bool bTransportControlsPoppedOut = SequencerSettings->AreTransportControlsPoppedOut();
+	return (!bShowTransportControls || bTransportControlsPoppedOut) ? EVisibility::Collapsed : EVisibility::Visible;
 }
+
+EVisibility GetPopoutTransportControlsVisibility_CurveEditor(TWeakPtr<ISequencer> InWeakSequencer)
+{
+	const TSharedPtr<ISequencer> Sequencer = InWeakSequencer.Pin();
+	return Sequencer ? GetPopoutTransportControlsVisibility_CurveEditor(Sequencer.ToSharedRef()) : EVisibility::Collapsed;
+}
+
+} // namespace UE::Sequencer
 
 #undef LOCTEXT_NAMESPACE

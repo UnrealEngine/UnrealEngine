@@ -37,6 +37,7 @@ public:
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FCurveEditorIntegrationExtension)
 
 	UE_API FCurveEditorIntegrationExtension();
+	UE_API virtual ~FCurveEditorIntegrationExtension() override;
 
 	UE_API virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
 
@@ -50,6 +51,11 @@ public:
 	 * Clears the curve editor of all contents.
 	 */
 	UE_API void ResetCurveEditor();
+	
+	/** @return The view model associated with the tree item. */
+	TWeakPtr<FViewModel> FindViewModelById(const FCurveEditorTreeItemID& InTreeId) const;
+	/** @return The tree item associated with the view model. */
+	FCurveEditorTreeItemID FindIdByViewModel(TWeakPtr<FViewModel>) const;
 
 private:
 
@@ -66,6 +72,14 @@ private:
 
 	TWeakPtr<FSequenceModel> WeakOwnerModel;
 	TMap<TWeakPtr<FViewModel>, FCurveEditorTreeItemID> ViewModelToTreeItemIDMap;
+	TMap<FCurveEditorTreeItemID, TWeakPtr<FViewModel>> TreeItemIDToViewModelMap;
+	
+	/** Ensures BindFilterBarDependencies is called at some point. */
+	void SetupFilterBarDependencies();
+	/** Binds to the linked filtering system to cause refreshing of curve editor content when the filtering state changes. */
+	void BindFilterBarDependencies();
+	/** Cleans up any callbacks to the linked filtering system. */
+	void UnbindFilterBarDependencies();
 };
 
 } // namespace Sequencer

@@ -4,7 +4,12 @@
 #include "MVVM/Selection/Selection.h"
 
 #include "FrameNumberDetailsCustomization.h"
+#include "Filters/FilterConfigIdentifiers.h"
 #include "Filters/SCurveEditorFilterPanel.h"
+#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Filters/ViewModels/Linking/LinkedFilterFactoryViewModel.h"
+#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "Filters/ViewModels/Linking/MakeLinkedFilterViewModelArgs.h"
 #include "Framework/Docking/TabManager.h"
 #include "IPropertyRowGenerator.h"
 #include "IStructureDetailsView.h"
@@ -38,6 +43,7 @@
 #include "Widgets/Layout/SScrollBorder.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "ViewModels/SequencerEditorViewModelImpl.h"
 #include "Views/CurveEditor/CurveEditorWidgetOwner.h"
 
 #define LOCTEXT_NAMESPACE "SequencerCurveEditorExtension"
@@ -399,7 +405,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 
 		CurveEditorModel->DefaultKeyAttributes = MakeAttributeLambda([this]() { return GetDefaultKeyAttributes(); });
 	}
-
+	
 	// We create a custom Time Slider Controller which is just a wrapper around the actual one, but is 
 	// aware of our custom bounds logic. Currently the range the bar displays is tied to Sequencer 
 	// timeline and not the Bounds, so we need a way of changing it to look at the Bounds but only for 
@@ -407,9 +413,18 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 	const TSharedRef<ITimeSliderController> CurveEditorTimeSliderController = MakeShared<FSequencerCurveEditorTimeSliderController>(
 		TimeSliderArgs, Sequencer, CurveEditorModel.ToSharedRef());
 	
-	WidgetOwner = MakePimpl<FCurveEditorWidgetOwner>(
-		Sequencer.ToSharedRef(), CurveEditorModel.ToSharedRef(), CurveEditorTimeSliderController
+	const TSharedPtr<FLinkedFilterFactoryViewModel> FilterFactory = Sequencer->GetViewModelImpl()->GetLinkedFilterViewModelFactoryImpl();
+	const TSharedRef<FLinkedFilterViewModel> ViewModelImpl = FilterFactory->MakeFilteringModelImpl(
+		FMakeLinkedFilterViewModelArgs(ConfigIds::CurveEditor_InstancedConfigId)
 		);
+	CurveEditorFilterClient = ViewModelImpl;
+	WidgetOwner = MakePimpl<FCurveEditorWidgetOwner>(
+		Sequencer.ToSharedRef(), CurveEditorModel.ToSharedRef(), CurveEditorTimeSliderController, ViewModelImpl
+		);
+	
+	// TODO UE-364009: Effectively, this makes FCurveEditorIntegrationExtension bind to FilterBarProxy. In the future, refactor 
+	// FCurveEditorIntegrationExtension (non-extension) to be a separate class that FCurveEditorExtension injects the dependencies to.
+	OnCurveEditorCreated.Broadcast();
 }
 
 void FCurveEditorExtension::OpenCurveEditor()

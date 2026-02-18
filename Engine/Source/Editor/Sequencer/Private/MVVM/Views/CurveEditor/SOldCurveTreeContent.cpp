@@ -116,7 +116,7 @@ TSharedRef<SWidget> SOldCurveTreeContent::MakeFooter(const FArguments& InArgs, c
 	return SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 		.Clipping(EWidgetClipping::ClipToBounds)
-		.Visibility(this, &SOldCurveTreeContent::GetPopoutTransportControlsVisibility)
+		.Visibility_Static(&UE::Sequencer::GetPopoutTransportControlsVisibility_CurveEditor, StaticCastWeakPtr<ISequencer>(InSequencer.ToWeakPtr()))
 		[
 			SNew(SHorizontalBox)
 
@@ -179,28 +179,6 @@ USequencerSettings* SOldCurveTreeContent::GetSequencerSettings() const
 {
 	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	return Sequencer.IsValid() ? Sequencer->GetSequencerSettings() : nullptr;
-}
-
-EVisibility SOldCurveTreeContent::GetPopoutTransportControlsVisibility() const
-{
-	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return EVisibility::Collapsed;
-	}
-	const UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
-	if (!RootSequence || !RootSequence->IsA<ULevelSequence>())
-	{
-		return EVisibility::Visible;
-	}
-	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!SequencerSettings)
-	{
-		return EVisibility::Visible;
-	}
-	const bool bShowTransportControls = GetDefault<UCurveEditorSettings>()->GetShowTransportControls();
-	const bool bTransportControlsPoppedOut = SequencerSettings->AreTransportControlsPoppedOut();
-	return (!bShowTransportControls || bTransportControlsPoppedOut) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 } // namespace UE::Sequencer
 

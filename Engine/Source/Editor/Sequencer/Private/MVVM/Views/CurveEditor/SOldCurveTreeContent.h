@@ -62,7 +62,5 @@ private:
 	TSharedRef<SWidget> MakeFooter(const FArguments& InArgs, const TSharedRef<FSequencer> InSequencer);
 	
 	USequencerSettings* GetSequencerSettings() const;
-	
-	EVisibility GetPopoutTransportControlsVisibility() const;
 };
 } // namespace UE::Sequencer

@@ -8,6 +8,7 @@ class FTabManager;
 class ISequencer;
 class SPopoutTabInlineContent;
 class SWidget;
+struct EVisibility;
 
 namespace UE::Sequencer
 {
@@ -19,4 +20,8 @@ namespace UE::Sequencer
 TSharedRef<SPopoutTabInlineContent> MakePopoutTransportControls(const TSharedRef<ISequencer>& InSequencer
 	, const TSharedPtr<FTabManager>& InTabManager, const TSharedPtr<SWidget>& InOverriddenContent = nullptr);
 
-}
+/** @return Visibility the popout transport controls should have in Sequencer's curve editor: must be configured to be visible and not popped out. */
+EVisibility GetPopoutTransportControlsVisibility_CurveEditor(const TSharedRef<ISequencer>& InSequencer);
+/** Overload useful for shorthand delegate construction. */
+EVisibility GetPopoutTransportControlsVisibility_CurveEditor(TWeakPtr<ISequencer> InWeakSequencer);
+} // namespace UE::Sequencer
