@@ -219,6 +219,11 @@ struct FMassArchetypeCompositionDescriptor
 
 	void Add(TNotNull<const UScriptStruct*> ElementType);
 
+	template<typename T>
+	void Remove();
+
+	void Remove(TNotNull<const UScriptStruct*> ElementType);
+
 	FMassFragmentBitSet DebugGetFragments() const;
 	FMassTagBitSet DebugGetTags() const;
 	FMassChunkFragmentBitSet DebugGetChunkFragments() const;
@@ -950,6 +955,17 @@ void FMassArchetypeCompositionDescriptor::Add()
 inline void FMassArchetypeCompositionDescriptor::Add(TNotNull<const UScriptStruct*> ElementType)
 {
 	return ElementsBitSet.Add(*ElementType);
+}
+
+template<typename T>
+void FMassArchetypeCompositionDescriptor::Remove()
+{
+	return ElementsBitSet.Remove(*T::StaticStruct());
+}
+
+inline void FMassArchetypeCompositionDescriptor::Remove(TNotNull<const UScriptStruct*> ElementType)
+{
+	return ElementsBitSet.Remove(*ElementType);
 }
 
 inline FMassFragmentBitSet FMassArchetypeCompositionDescriptor::DebugGetFragments() const 
