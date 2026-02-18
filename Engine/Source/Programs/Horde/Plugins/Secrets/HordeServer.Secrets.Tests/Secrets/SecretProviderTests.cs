@@ -260,7 +260,7 @@ namespace HordeServer.Tests.Secrets
 		public async Task SecretNotFoundFromVaultAsync()
 		{
 			SecretCollection secretCollection = CreateSecretCollection(); 
-			InvalidOperationException ex = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+			InvalidOperationException ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
 				secretCollection.GetAsync(new SecretId("MissingSecretUsingHcpVault"), CancellationToken.None)
 			);
 			Assert.AreEqual(ex.Message, "Unable to fetch secret '/v1/secret/data/notfound' from HCP Vault Status = NotFound Body={\"errors\":[]}\n");

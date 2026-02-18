@@ -183,15 +183,14 @@ namespace HordeServer.Tests.Server
 		}
 		
 		[TestMethod]
-		[ExpectedException(typeof(FormatException))]
 		public void WrongDayOfWeekNameError()
 		{
-			GetDowntimeFromJson("""
+			Assert.ThrowsExactly<FormatException>(() => GetDowntimeFromJson("""
 				{
 					"startTime": "Mon Sep 6, 2020, 3AM",
 					"finishTime": "Sun Sep 6, 2020, 3:30AM",
 				}
-			""");
+			"""));
 		}
 
 		[TestMethod]
@@ -277,15 +276,14 @@ namespace HordeServer.Tests.Server
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(TimeZoneNotFoundException))]
 		public void WrongTimeZoneName()
 		{
-			GetDowntimeFromJson("""
+			Assert.ThrowsExactly<TimeZoneNotFoundException>(() => GetDowntimeFromJson("""
 				{
 					"startTime": "Jan 1, 2020, 3AM",
 					"timezone": "ET"
 				}
-			""");
+			"""));
 		}
 
 		[TestMethod]

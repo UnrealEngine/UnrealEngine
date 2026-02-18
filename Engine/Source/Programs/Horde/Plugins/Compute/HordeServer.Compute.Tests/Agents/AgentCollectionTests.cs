@@ -413,7 +413,7 @@ public class AgentCollectionTests : ComputeTestSetup
 	}
 	
 	[TestMethod]
-	[DynamicData(nameof(GetSoftwareToolIdTestData), DynamicDataSourceType.Method)]
+	[DynamicData(nameof(GetSoftwareToolIdTestData))]
 	public async Task GetSoftwareToolIdAsync(string? reportedToolId, AgentSoftwareConfig? softwareConfig, string? expectedToolId)
 	{
 		List<string> props = reportedToolId != null ? [$"{KnownPropertyNames.ToolId}={reportedToolId}"] : [];

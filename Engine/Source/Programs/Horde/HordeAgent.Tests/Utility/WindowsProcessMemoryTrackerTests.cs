@@ -314,7 +314,7 @@ public class WindowsProcessMemoryTrackerTests
 
 		tracker.Start();
 
-		Assert.ThrowsException<InvalidOperationException>(() => tracker.Start());
+		Assert.ThrowsExactly<InvalidOperationException>(() => tracker.Start());
 	}
 
 	[TestMethod]
@@ -328,7 +328,7 @@ public class WindowsProcessMemoryTrackerTests
 		}
 
 		// Constructor throws before any resources are allocated, so no dispose needed
-		Assert.ThrowsException<ArgumentNullException>(() =>
+		Assert.ThrowsExactly<ArgumentNullException>(() =>
 			_ = new WindowsProcessMemoryTracker(null!, TimeSpan.FromSeconds(30), _logger));
 	}
 
@@ -345,7 +345,7 @@ public class WindowsProcessMemoryTrackerTests
 		using ManagedProcessGroup processGroup = new();
 
 		// Constructor throws before any resources are allocated, so no dispose needed
-		Assert.ThrowsException<ArgumentNullException>(() =>
+		Assert.ThrowsExactly<ArgumentNullException>(() =>
 			_ = new WindowsProcessMemoryTracker(processGroup, TimeSpan.FromSeconds(30), null!));
 	}
 }

@@ -134,10 +134,10 @@ namespace HordeServer.Tests.Server
 		public async Task CreateSessionTestAsync()
 		{
 			RpcCreateSessionRequest req = new RpcCreateSessionRequest();
-			await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.CreateSession(req, _adminContext));
+			await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.CreateSession(req, _adminContext));
 
 			req.Id = new AgentId("MyName").ToString();
-			await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.CreateSession(req, _adminContext));
+			await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.CreateSession(req, _adminContext));
 
 			req.Capabilities = new RpcAgentCapabilities();
 			RpcCreateSessionResponse res = await RpcService.CreateSession(req, _adminContext);
@@ -180,7 +180,7 @@ namespace HordeServer.Tests.Server
 			}
 			else
 			{
-				StructuredRpcException ex = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.CreateAgent(req, context));
+				StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.CreateAgent(req, context));
 				Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
 			}
 		}
@@ -204,7 +204,7 @@ namespace HordeServer.Tests.Server
 			}
 			else
 			{
-				StructuredRpcException ex = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.DownloadSoftware(req, responseStream, context));
+				StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.DownloadSoftware(req, responseStream, context));
 				Assert.AreEqual(expectedStatusCode, ex.StatusCode);
 			}
 		}
@@ -279,7 +279,7 @@ namespace HordeServer.Tests.Server
 			Task call = RpcService.UpdateSession(requestStream, responseStream, _adminContext);
 
 			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = "does-not-exist", SessionId = sessionId });
-			StructuredRpcException re = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => call);
+			StructuredRpcException re = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => call);
 			Assert.AreEqual(StatusCode.NotFound, re.StatusCode);
 			Assert.IsTrue(re.Message.Contains("Invalid agent name", StringComparison.OrdinalIgnoreCase));
 		}
@@ -301,7 +301,7 @@ namespace HordeServer.Tests.Server
 			Task call = RpcService.UpdateSession(requestStream, responseStream, _adminContext);
 
 			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = "does-not-exist", SessionId = sessionId });
-			StructuredRpcException re = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => call);
+			StructuredRpcException re = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => call);
 			Assert.AreEqual(StatusCode.NotFound, re.StatusCode);
 			Assert.IsTrue(re.Message.Contains("Invalid agent name", StringComparison.OrdinalIgnoreCase));
 		}

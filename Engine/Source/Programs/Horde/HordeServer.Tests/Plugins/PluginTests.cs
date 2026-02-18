@@ -114,13 +114,12 @@ namespace HordeServer.Tests.Plugins
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(InvalidOperationException))]
 		public void TopologicalSortErrorWithCycle()
 		{
 			PluginCollection pluginCollection = new();
 			pluginCollection.Add(typeof(PluginsWithCycle.PluginA));
 			pluginCollection.Add(typeof(PluginsWithCycle.PluginB));
-			_ = PluginCollection.GetTopologicalSort(pluginCollection.LoadedPlugins);
+			Assert.ThrowsExactly<InvalidOperationException>(() => _ = PluginCollection.GetTopologicalSort(pluginCollection.LoadedPlugins));
 		}
 
 		[TestMethod]

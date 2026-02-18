@@ -193,6 +193,7 @@ namespace HordeServer.Tests.Jobs.Bisect
 		BisectTasksController? _bisectTasksController;
 
 		// setup BisectTaskController with a test user
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MSTEST0036:Do not use shadowing", Justification = "<Pending>")]
 		private new BisectTasksController BisectTasksController
 		{
 			get

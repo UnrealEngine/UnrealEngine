@@ -38,6 +38,8 @@ namespace HordeServer.Tests.Jobs
 
 		// override JobController with valid user, so we can use REST API in tests
 		private JobsController? _jobsController;
+
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MSTEST0036:Do not use shadowing", Justification = "<Pending>")]
 		private new JobsController JobsController
 		{
 			get

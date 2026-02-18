@@ -42,7 +42,8 @@ namespace HordeServer.Tests.Jobs.TestData
 
 		TestDataController? _testDataController;
 
-		// override DeviceController with valid user
+		// override TestDataController with valid user
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MSTEST0036:Do not use shadowing", Justification = "<Pending>")]
 		private new TestDataController TestDataController
 		{
 			get

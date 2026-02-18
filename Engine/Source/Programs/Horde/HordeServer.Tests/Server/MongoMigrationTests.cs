@@ -107,7 +107,7 @@ public class MongoMigratorTests : DatabaseIntegrationTest
 	[TestMethod]
 	public void AddMigration_WithMissingAttribute()
 	{
-		MigrationException me = Assert.ThrowsException<MigrationException>(() => _migrator.AddMigration(new MissingAttributeMigration()));
+		MigrationException me = Assert.ThrowsExactly<MigrationException>(() => _migrator.AddMigration(new MissingAttributeMigration()));
 		Assert.IsTrue(me.Message.Contains("is missing [MongoMigration] attribute", StringComparison.Ordinal));
 	}
 	
@@ -115,7 +115,7 @@ public class MongoMigratorTests : DatabaseIntegrationTest
 	public void AddMigration_WithDuplicateVersion()
 	{
 		_migrator.AddMigration(new DuplicateVersionMigrationA());
-		MigrationException me = Assert.ThrowsException<MigrationException>(() => _migrator.AddMigration(new DuplicateVersionMigrationB()));
+		MigrationException me = Assert.ThrowsExactly<MigrationException>(() => _migrator.AddMigration(new DuplicateVersionMigrationB()));
 		Assert.IsTrue(me.Message.Contains("already contains a migration with version 1", StringComparison.Ordinal));
 	}
 	
@@ -148,21 +148,21 @@ public class MongoMigratorTests : DatabaseIntegrationTest
 	{
 		_migrator.AddMigration(new FooMigration1());
 		_migrator.AddMigration(new FooMigration3());
-		MigrationException me = await Assert.ThrowsExceptionAsync<MigrationException>(() => _migrator.UpgradeAsync("foo", null, CancellationToken.None));
+		MigrationException me = await Assert.ThrowsExactlyAsync<MigrationException>(() => _migrator.UpgradeAsync("foo", null, CancellationToken.None));
 		Assert.IsTrue(me.Message.StartsWith("Gap detected", StringComparison.Ordinal));
 	}
 	
 	[TestMethod]
 	public void AddMigration_WithInvalidVersionNumber()
 	{
-		MigrationException me = Assert.ThrowsException<MigrationException>(() => _migrator.AddMigration(new InvalidVersionMigration()));
+		MigrationException me = Assert.ThrowsExactly<MigrationException>(() => _migrator.AddMigration(new InvalidVersionMigration()));
 		Assert.IsTrue(me.Message.Contains("invalid version number", StringComparison.Ordinal));
 	}
 	
 	[TestMethod]
 	public void AddMigration_WithInvalidName()
 	{
-		MigrationException me = Assert.ThrowsException<MigrationException>(() => _migrator.AddMigration(new ShortNameMigration()));
+		MigrationException me = Assert.ThrowsExactly<MigrationException>(() => _migrator.AddMigration(new ShortNameMigration()));
 		Assert.IsTrue(me.Message.Contains("too short/long name", StringComparison.Ordinal));
 	}
 	
@@ -265,7 +265,7 @@ public class MongoMigratorTests : DatabaseIntegrationTest
 	[TestMethod]
 	public async Task CheckSchemaVersion_WithUnknownPlugin_Async()
 	{
-		MigrationException me = await Assert.ThrowsExceptionAsync<MigrationException>(() => _migrator.GetSchemaStateAsync("unknown-plugin", CancellationToken.None));
+		MigrationException me = await Assert.ThrowsExactlyAsync<MigrationException>(() => _migrator.GetSchemaStateAsync("unknown-plugin", CancellationToken.None));
 		Assert.AreEqual("Unknown plugin unknown-plugin", me.Message);
 	}
 	

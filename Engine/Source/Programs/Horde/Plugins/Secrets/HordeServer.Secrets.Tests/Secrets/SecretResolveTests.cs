@@ -64,19 +64,17 @@ namespace HordeServer.Tests.Secrets
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(KeyNotFoundException))]
 		[DataRow("horde:secret:doesNotExist.password", DisplayName = "Secret does not exist")]
 		[DataRow("horde:secret:mySecret.doesNotExist", DisplayName = "Secret property does not exist")]
 		public async Task ResolveSecretNotFoundAsync(string value)
 		{
-			_ = await s_secretCollection.ResolveAsync(value);
+			await Assert.ThrowsExactlyAsync<KeyNotFoundException>(async () => _ = await s_secretCollection.ResolveAsync(value));
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(KeyNotFoundException))]
 		public async Task ResolveSecretWithMisconfiguredConfigAsync()
 		{
-			_ = await s_secretCollection.ResolveAsync("horde:secret:misconfiguredSecret.property");
+			await Assert.ThrowsExactlyAsync<KeyNotFoundException>(async () => _ = await s_secretCollection.ResolveAsync("horde:secret:misconfiguredSecret.property"));
 		}
 	}
 }

@@ -861,14 +861,13 @@ namespace HordeServer.Tests.Jobs.Schedules
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(ConditionException))]
 		public async Task ScheduleWithMissingTagsTestAsync()
 		{
 			ScheduleConfig schedule = new()
 			{
 				Condition = Condition.Parse("A == true")
 			};
-			await SetScheduleAsync(schedule);
+			await Assert.ThrowsExactlyAsync<ConditionException>(async () => await SetScheduleAsync(schedule));
 		}
 
 		[TestMethod]

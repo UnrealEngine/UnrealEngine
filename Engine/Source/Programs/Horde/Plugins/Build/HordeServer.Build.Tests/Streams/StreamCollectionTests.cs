@@ -28,7 +28,7 @@ namespace HordeServer.Tests.Streams
 				Templates = new() { new TemplateRefConfig { Id = new TemplateId("foo") } }
 			};
 
-			Assert.ThrowsException<InvalidStreamException>(() => HordeServer.Streams.StreamCollection.Validate(_streamId, config));
+			Assert.ThrowsExactly<InvalidStreamException>(() => HordeServer.Streams.StreamCollection.Validate(_streamId, config));
 
 			config.Templates.Add(new TemplateRefConfig { Id = new TemplateId("bar") });
 			HordeServer.Streams.StreamCollection.Validate(_streamId, config);

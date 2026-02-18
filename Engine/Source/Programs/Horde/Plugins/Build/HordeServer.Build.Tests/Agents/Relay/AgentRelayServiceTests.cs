@@ -269,7 +269,7 @@ public class AgentRelayServiceTests : BuildTestSetup
 		_service.SetMinMaxPorts(1000, 1003);
 		await AddPortMappingAsync("cluster1", _pm1.LeaseId, null, _pm1.AgentIp, _pm1.Ports);
 		await AddPortMappingAsync("cluster1", _pm3.LeaseId, null, _pm3.AgentIp, _pm3.Ports);
-		await Assert.ThrowsExceptionAsync<ArgumentException>(() => AddPortMappingAsync("cluster1", _pm2.LeaseId, null, _pm2.AgentIp, _pm2.Ports));
+		await Assert.ThrowsExactlyAsync<ArgumentException>(() => AddPortMappingAsync("cluster1", _pm2.LeaseId, null, _pm2.AgentIp, _pm2.Ports));
 	}
 
 	[TestMethod]
@@ -278,7 +278,7 @@ public class AgentRelayServiceTests : BuildTestSetup
 		_service.SetMinMaxPorts(1000, 1003);
 		await AddPortMappingAsync("cluster1", _pm1.LeaseId, null, _pm1.AgentIp, _pm1.Ports);
 		await AddPortMappingAsync("cluster1", _pm3.LeaseId, null, _pm3.AgentIp, _pm3.Ports);
-		await Assert.ThrowsExceptionAsync<ArgumentException>(() => AddPortMappingAsync("cluster1", _pm2.LeaseId, null, _pm2.AgentIp, _pm2.Ports));
+		await Assert.ThrowsExactlyAsync<ArgumentException>(() => AddPortMappingAsync("cluster1", _pm2.LeaseId, null, _pm2.AgentIp, _pm2.Ports));
 		Assert.IsTrue(await _service.RemovePortMappingAsync(_cluster1, LeaseId.Parse(_pm3.LeaseId)));
 		await AddPortMappingAsync("cluster1", _pm2.LeaseId, null, _pm2.AgentIp, _pm2.Ports);
 	}
@@ -337,9 +337,9 @@ public class AgentRelayServiceTests : BuildTestSetup
 		AssertPorts(Expected(2, 1, 4, 7, 6, 3, 9, 0, 8, 5), Actual(10));
 		AssertPorts(Expected(4, 7, 6, 3), Actual(4, [2, 1, 9]));
 		AssertPorts(Expected(4, 7, 6, 3, 0, 8, 5), Actual(7, [2, 1, 9]));
-		Assert.ThrowsException<ArgumentException>(() => Actual(8, [2, 1, 9]));
+		Assert.ThrowsExactly<ArgumentException>(() => Actual(8, [2, 1, 9]));
 		
-		Exception e1 = Assert.ThrowsException<ArgumentException>(() => Actual(11));
+		Exception e1 = Assert.ThrowsExactly<ArgumentException>(() => Actual(11));
 		Assert.IsTrue(e1.Message.Contains("exceeds", StringComparison.InvariantCulture));
 	}
 	
