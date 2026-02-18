@@ -120,7 +120,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 	Payload.BSDFOpacity = Coverage;
 	Payload.BaseColor = BaseColorPostCoverage;
 	Payload.SubsurfaceColor = 0;							// SUBSTRATE_TODO: Figure out how to support old two-sided foliage approximation
-	Payload.ShadingModelID = any(BaseColorPostCoverage > 0.0) ? SHADINGMODELID_DEFAULT_LIT : SHADINGMODELID_UNLIT;
+	Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 	Payload.TransparencyColor = TransparencyColor;
 
 	const uint PrimitiveFlags = GetPrimitiveData(MaterialParameters.PrimitiveId).Flags;
@@ -179,7 +179,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 	/**
 	 * Set common material attributes for both full and simplified materials
 	 **/
-	Payload.ShadingModelID = GetMaterialShadingModel(PixelMaterialInputs);
+	uint ShadingModelID = GetMaterialShadingModel(PixelMaterialInputs);
 
 #if MATERIALBLENDING_ALPHACOMPOSITE
 	Payload.BSDFOpacity = 1.0;
@@ -189,7 +189,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 	Payload.TransparencyColor = 1.0 - GetMaterialOpacity(PixelMaterialInputs);
 	Payload.SetHoldout();
 	HLSL_STATIC_ASSERT(MATERIAL_SHADINGMODEL_UNLIT == 1, "Alpha holdout blend mode requires unlit shading model");
-	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+	ShadingModelID = SHADINGMODELID_UNLIT;
 #elif MATERIALBLENDING_TRANSLUCENT
 	Payload.BSDFOpacity = GetMaterialOpacity(PixelMaterialInputs);
 	Payload.TransparencyColor = 1.0 - Payload.BSDFOpacity;
@@ -201,7 +201,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 	Payload.TransparencyColor = GetMaterialEmissive(PixelMaterialInputs);
 	HLSL_STATIC_ASSERT(MATERIAL_SHADINGMODEL_UNLIT == 1 ||
 	                   MATERIAL_SHADINGMODEL_DEFAULT_LIT, "Modulate blend mode requires unlit shading model");
-	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+	ShadingModelID = SHADINGMODELID_UNLIT;
 #elif MATERIALBLENDING_MASKED && MATERIAL_DITHER_OPACITY_MASK
 	// dithering emulates real transparency, so switch to translucent
 	// NOTE: the raster path technically takes into account the opacity mask clip value, so the effective transparency should be:
@@ -280,14 +280,15 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 
 	// Anything unsupported will be forced to default lit
 #if MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
-	if (Payload.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
+	if (ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
 	{
+		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_FOLIAGE;
 		Payload.SubsurfaceColor = GetMaterialSubsurfaceData(PixelMaterialInputs).rgb;
 	}
 	else
 #endif
 #if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
-		if (Payload.ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT)
+		if (ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT)
 		{
 			const float3 Transmission = GetThinTranslucentMaterialOutput0(MaterialParameters);
 			const float3 V = WorldRayDirection();
@@ -295,21 +296,23 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 			const float VoN = abs(dot(V, N));
 			// simplified logic with no bending at the interface and no fresnel
 			Payload.TransparencyColor *= pow(Transmission, 1.0 / VoN);
+			Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 		}
 		else
 #endif
 #if MATERIAL_SHADINGMODEL_UNLIT
-			if (Payload.ShadingModelID == SHADINGMODELID_UNLIT)
+			if (ShadingModelID == SHADINGMODELID_UNLIT)
 			{
+				Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
 			}
 			else
 #endif
 			{
 				// Redirect translucent blending mode to thin translucent
 #if MATERIALBLENDING_TRANSLUCENT
-				Payload.ShadingModelID = SHADINGMODELID_THIN_TRANSLUCENT;
+				Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_THIN_GLASS;
 #else
-				Payload.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
+				Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 #endif
 			}
 	Payload.Radiance = GetMaterialEmissive(PixelMaterialInputs);

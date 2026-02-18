@@ -234,7 +234,7 @@ FPathTracingPayload CreateMediumHitPayload(float HitT, float3 TranslatedWorldPos
 	FPathTracingPayload Result = (FPathTracingPayload)0; // clear all fields
 	Result.HitT = HitT;
 	Result.TranslatedWorldPos = TranslatedWorldPos;
-	Result.ShadingModelID = SHADINGMODELID_MEDIUM;
+	Result.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_MEDIUM;
 	Result.BSDFOpacity = 1.0;
 	Result.PrimitiveLightingChannelMask = 7;
 	Result.SetFrontFace();

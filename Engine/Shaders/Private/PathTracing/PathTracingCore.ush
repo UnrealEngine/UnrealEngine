@@ -667,7 +667,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				FPathTracingPayload LightHitPayload = (FPathTracingPayload)0; // clear all fields
 				LightHitPayload.HitT = LightHit.HitT;
 				LightHitPayload.Radiance = LightHit.Radiance * SceneLights[LightId].CameraColorScale;
-				LightHitPayload.ShadingModelID = SHADINGMODELID_UNLIT;
+				LightHitPayload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
 				// light hits are fully transparent to match how the light loop works (the light surface does not cast a shadow)
 				LightHitPayload.BSDFOpacity = 1.0;
 				LightHitPayload.TransparencyColor = LightHit.HitT == RAY_DEFAULT_T_MAX ? 1.0 - BackgroundAlpha : 1.0;
@@ -807,7 +807,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					FPathTracingPayload Result = (FPathTracingPayload)0; // clear all fields
 					Result.HitT = CloudPayload.HitT;
 					Result.TranslatedWorldPos = PathState.Ray.Origin + PathState.Ray.Direction * CloudPayload.HitT;
-					Result.ShadingModelID = SHADINGMODELID_MEDIUM;
+					Result.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_MEDIUM;
 					Result.BSDFOpacity = 1.0;
 					Result.PrimitiveLightingChannelMask = 7;
 					Result.SetFrontFace();
@@ -1568,7 +1568,7 @@ bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3
 			Payload.WorldSmoothNormal = SignFlip * ProbeResult.WorldSmoothNormal;
 			Payload.WorldGeoNormal    = SignFlip * ProbeResult.WorldGeoNormal;
 			
-			Payload.ShadingModelID = SHADINGMODELID_LAMBERT; // diffuse shading
+			Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT; // diffuse shading
 			Payload.BSDFOpacity = 1;
 			Payload.SetBaseColor(1.0);
 			Payload.TransparencyColor = 0;
@@ -1864,7 +1864,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	}
 
 	// Don't treat internal volume scattering as a volume sample (so its not affected by those options in the lights)
-	const bool bIsVolumeSample = Payload.ShadingModelID == SHADINGMODELID_MEDIUM && !any(PathState.GetSigmaT() > 0);
+	const bool bIsVolumeSample = Payload.PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_MEDIUM && !any(PathState.GetSigmaT() > 0);
 
 	FLightLoopCount LightLoopCount = LightGridLookup(Payload.TranslatedWorldPos);
 	// If this is a volume sample, we have not forced the renderer to ignore volume segment sampling _and_ we aren't in an internal medium which does not use volume segments

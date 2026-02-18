@@ -369,7 +369,7 @@ void PathTracingKernel(
 			Payload.SubsurfaceColor = 0;
 			Payload.BSDFOpacity = 1;
 			Payload.TransparencyColor = 0;
-			Payload.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
+			Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_BASIC;
 			Payload.PrimitiveLightingChannelMask = 0b111;
 			Payload.HitT = 1.0f;
 			Payload.SetFrontFace();

@@ -11,7 +11,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingDefaultOpaqueCHS,
 {
 	// mark hit as solid black
 	FPathTracingPayload Payload = (FPathTracingPayload)0;
-	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+	Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
 	Payload.BSDFOpacity = 1.0;
 	PackedPayload = PackPathTracingPayload(Payload);
 	PackedPayload.HitT = RayTCurrent();
@@ -23,7 +23,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingDefaultHiddenCHS,
 {
 	// mark hit as fully transparent
 	FPathTracingPayload Payload = (FPathTracingPayload)0;
-	Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+	Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
 	Payload.TransparencyColor = 1.0;
 	PackedPayload = PackPathTracingPayload(Payload);
 	PackedPayload.HitT = RayTCurrent();

@@ -129,14 +129,14 @@ FPackedPathTracingPayload AtmosphereGetBlockerHit(float3 Origin, float3 Directio
 	Payload.SetBaseColor(Atmosphere.GroundAlbedo.rgb);
 	Payload.BSDFOpacity = 1.0;
 	Payload.WorldNormal = Payload.WorldGeoNormal = Payload.WorldSmoothNormal = WorldN;
-	Payload.ShadingModelID = SHADINGMODELID_LAMBERT; // defaults to diffuse
+	Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT; // defaults to diffuse
 	Payload.HitT = HitT;
 	Payload.PrimitiveLightingChannelMask = 7; // visible to all lights
 	Payload.SetFrontFace();
 	if (bIsCameraRay && (VolumeFlags & PATH_TRACER_VOLUME_HOLDOUT_ATMOSPHERE) != 0)
 	{
 		Payload.SetHoldout();
-		Payload.ShadingModelID = SHADINGMODELID_UNLIT;
+		Payload.SetBaseColor(0);
 	}
 	return PackPathTracingPayload(Payload);
 }

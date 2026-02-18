@@ -38,15 +38,20 @@
 #define PATH_TRACING_PAYLOAD_NORMAL_BITS  		32
 #define PATH_TRACING_PAYLOAD_TANGENT_ANGLE_BITS 16 						// Could be dropped to 12 or even 10 if we need more room in the future
 
-// shading model extensions beyond the default count
-// TODO: instead of re-using SHADINGMODELID_* values, make a distint enum for the path tracer
-#define SHADINGMODELID_MEDIUM  			(SHADINGMODELID_SUBSTRATE_TOON) // alias with unused value in the path tracer
-#define SHADINGMODELID_LAMBERT          (SHADINGMODELID_NUM    )        // pure lambert response (used for lighting after SSS random walk)
-#define SHADINGMODELID_SOLID_GLASS 		(SHADINGMODELID_NUM + 1) 		// use a sparse bit
 
-HLSL_STATIC_ASSERT(SHADINGMODELID_MEDIUM      <= SHADINGMODELID_MASK, "");
-HLSL_STATIC_ASSERT(SHADINGMODELID_LAMBERT     <= SHADINGMODELID_MASK, "");
-HLSL_STATIC_ASSERT(SHADINGMODELID_SOLID_GLASS <= SHADINGMODELID_MASK, "");
+// The Path Tracer does not directly follow the SHADINGMODELID_* defines because it classifies models slightly differently and maps legacy materials (pre-substrate) onto their substrate equivalents
+#define PATH_TRACING_SHADINGMODELID_BASIC     	0 // basic slab with SSS
+#define PATH_TRACING_SHADINGMODELID_FOLIAGE   	1 // basic slab with diffuse transmission lobe
+#define PATH_TRACING_SHADINGMODELID_CLEARCOAT 	2 // basic slab where the second specular lobe is layered over the first instead of mixed (legacy clearcoat)
+#define PATH_TRACING_SHADINGMODELID_SOLID_GLASS 3 // slab with refraction
+#define PATH_TRACING_SHADINGMODELID_THIN_GLASS 	4 // slab with thin-refraction
+#define PATH_TRACING_SHADINGMODELID_EYE         5 // special purpose model for eyes
+#define PATH_TRACING_SHADINGMODELID_HAIR        6 // special purpose model for hair
+#define PATH_TRACING_SHADINGMODELID_MEDIUM      7 // represent the result of scattering in a volume (phase function)
+#define PATH_TRACING_SHADINGMODELID_VOLUMETRIC  8 // surface shading model for particles that collects light from all directions
+#define PATH_TRACING_SHADINGMODELID_LAMBERT     9 // pure lambert response (used for lighting after SSS random walk)
+#define PATH_TRACING_SHADINGMODELID_MASK        0xf // 4 bits reserved
+
 
 #define PATH_TRACING_ABSORPTION_SCALE  0.01        // inverse distance at which we hit the transmission color (Beer's law)
 
@@ -249,7 +254,7 @@ struct FPackedPathTracingPayload : FMinimalPayload
 #endif
 
 	float UnpackBSDFOpacity() { return f16tof32(PackedData[0] & 0xFFFF); }
-	uint GetShadingModelID() { return (PackedData[0] >> 16) & SHADINGMODELID_MASK; }
+	uint GetPathTracingShadingModelID() { return (PackedData[0] >> 16) & PATH_TRACING_SHADINGMODELID_MASK; }
 	uint GetFlags() { return (PackedData[0] >> 20) & 0x1FF; }
 	void SetFlag(uint Flag) { PackedData[0] |= Flag << 20; }
 	void RemoveFlag(uint Flag) { PackedData[0] &= ~(Flag << 20); }
@@ -669,7 +674,7 @@ struct FPathTracingPayload : FMinimalPayload
 
 	float  BSDFOpacity;              // how much should we weigh down the bsdf by? (this also accounts for the probability of picking a particular lobe in multi-lobed materials)
 	float3 TransparencyColor;        // how much do we see straight through the surface?
-	uint   ShadingModelID;
+	uint   PathTracingShadingModelID;
 	uint   Flags;
 	uint   PrimitiveLightingChannelMask;
 
@@ -731,7 +736,7 @@ struct FPathTracingPayload : FMinimalPayload
 	float3 GetSubsurfaceColor() { return SubsurfaceColor; }
 	bool IsMaterialTransmissive()
 	{
-		return ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE;
+		return PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_FOLIAGE;
 	}
 #else // IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
 
@@ -811,29 +816,44 @@ struct FPathTracingPayload : FMinimalPayload
 
 	bool IsMaterialSolidGlass()
 	{
-		return ShadingModelID == SHADINGMODELID_SOLID_GLASS;
+		return PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_SOLID_GLASS;
 	}
 
 	bool IsMaterialThinGlass()
 	{
-		return ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT && HasRefraction();
+		return PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_THIN_GLASS && HasRefraction();
 	}
 
 	bool IsMaterialTransmissive()
 	{
-		return ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE ||
-			   ShadingModelID == SHADINGMODELID_HAIR ||
-			   ShadingModelID == SHADINGMODELID_MEDIUM ||
-			   ShadingModelID == SHADINGMODELID_UNLIT || // Volumetric Directional/Non-Directional
-			   IsMaterialSolidGlass() ||
-			   IsMaterialThinGlass();
+		return
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_FOLIAGE ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_HAIR ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_MEDIUM ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_VOLUMETRIC ||
+			IsMaterialSolidGlass() ||
+			IsMaterialThinGlass();
 	}
 
 	bool IsSubsurfaceMaterial()
 	{
-		return ShadingModelID == SHADINGMODELID_SUBSTRATE ||
-		       ShadingModelID == SHADINGMODELID_EYE;
+		return
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_BASIC ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_EYE;
 	}
+
+	// Are the Fuzz* parameters used for the fuzz lobe?
+	bool HasFuzzLobe()
+	{
+		return
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_BASIC ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_FOLIAGE ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_CLEARCOAT ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_SOLID_GLASS ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_THIN_GLASS ||
+			PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_EYE;
+	}
+
 #endif // IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
 };
 
@@ -876,11 +896,11 @@ FPackedPathTracingPayload PackPathTracingPayload(FPathTracingPayload Input)
 	FPackedPathTracingPayload Output = (FPackedPathTracingPayload)0;
 	Output.HitT = Input.HitT;
 
-	Output.PackedData[0]  = f32tof16(Input.BSDFOpacity);                                      // 16 bits
-	Output.PackedData[0] |= (Input.ShadingModelID & SHADINGMODELID_MASK) << 16;               // 4  bits
-	Output.PackedData[0] |= (Input.Flags & 0x1FF) << 20;                                      // 9  bits
-	Output.PackedData[0] |= (Input.PrimitiveLightingChannelMask & 0x7) << 29;                 // 3  bits
-	                                                                                          // 32 bits total
+	Output.PackedData[0]  = f32tof16(Input.BSDFOpacity);                                      			// 16 bits
+	Output.PackedData[0] |= (Input.PathTracingShadingModelID & PATH_TRACING_SHADINGMODELID_MASK) << 16;	// 4  bits
+	Output.PackedData[0] |= (Input.Flags & 0x1FF) << 20;                                      			// 9  bits
+	Output.PackedData[0] |= (Input.PrimitiveLightingChannelMask & 0x7) << 29;                 			// 3  bits
+	                                                                                          			// 32 bits total
 #if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
 	Output.PackedData[1] = PayloadEncodeUnitVector(Input.WorldGeoNormal);
 	Output.PackedData[2] = PayloadEncodeUnitVector(Input.WorldNormal);
@@ -940,7 +960,7 @@ FPathTracingPayload UnpackPathTracingPayload(FPackedPathTracingPayload Input, FR
 	Output.TranslatedWorldPos = Ray.Origin + Output.HitT * Ray.Direction;
 
 	Output.BSDFOpacity                  = Input.UnpackBSDFOpacity();
-	Output.ShadingModelID               = Input.GetShadingModelID();
+	Output.PathTracingShadingModelID    = Input.GetPathTracingShadingModelID();
 	Output.Flags                        = Input.GetFlags();
 	Output.PrimitiveLightingChannelMask = Input.GetPrimitiveLightingChannelMask();
 #if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
