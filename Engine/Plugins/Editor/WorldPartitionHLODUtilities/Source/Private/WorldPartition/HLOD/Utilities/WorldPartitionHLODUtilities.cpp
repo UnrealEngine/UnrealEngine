@@ -874,20 +874,22 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 	// Rename previous assets found in the HLOD actor package or HLOD resources package.
 	// Move the previous asset(s) to the transient package, to avoid any object reuse during the build
 	{
-	    TArray<UObject*> ObjectsToRename;
+		TArray<UObject*> ObjectsToRename;
 		UPackage* HLODResourcesPackage = HLODActor->GetHLODResourcesPackage();
 
-		if(HLODResourcesPackage)
+		// Only perform package-wide cleanup when the package is dedicated to the HLOD (OFPA or external resources).
+		// When the HLOD actor lives in a world package (e.g. FortWorldSettings Level HLOD), iterating
+		// the package would incorrectly rename world objects (UMetaData, etc.) to the transient package.
+		if (HLODResourcesPackage && HLODResourcesPackage != HLODActor->GetWorld()->GetPackage())
 		{
 			ForEachObjectWithOuter(HLODResourcesPackage, [&ObjectsToRename](UObject* Obj)
+			{
+				if (!Obj->IsA<AActor>() && !Obj->IsA<UWorld>())
 				{
-					if (!Obj->IsA<AActor>() && !Obj->IsA<UWorld>())
-					{
-						ObjectsToRename.Add(Obj);
-					}
-				}, false);
-    
-	    
+					ObjectsToRename.Add(Obj);
+				}
+			}, false);
+
 			for (UObject* Obj : ObjectsToRename)
 			{
 				// Make sure the old object is not used by anything
@@ -933,7 +935,7 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 				HLODActorExternalResources = FindObject<UHLODActorExternalResources>(HLODResourcesPackage, AssetName);
 				if (!HLODActorExternalResources)
 				{
-					HLODActorExternalResources = NewObject<UHLODActorExternalResources>(HLODResourcesPackage, UHLODActorExternalResources::StaticClass(), FName(AssetName), RF_Public);
+					HLODActorExternalResources = NewObject<UHLODActorExternalResources>(HLODResourcesPackage, UHLODActorExternalResources::StaticClass(), FName(AssetName), RF_Public | RF_Standalone);
 				}
 				HLODActorExternalResources->Resources.Reset();
 			}
@@ -981,8 +983,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					UE_LOG(LogHLODBuilder, Display, TEXT("\t* %s"), *SourceComponent->GetPathName());
 				}
 			}
-
-			TSet<UObject*> ObjectsToSave;
 
 			// Ideally, this should be performed elsewhere, to allow more flexibility in the HLOD generation
 			for (UActorComponent* HLODComponent : BuildResult.HLODComponents)
@@ -1062,7 +1062,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						HLODActorExternalResources->Resources.Add(StaticMesh);
 					}
-					ObjectsToSave.Add(StaticMesh);
 
 					// Disable navigation data on HLODs
 					StaticMesh->MarkAsNotHavingNavigationData();
@@ -1094,7 +1093,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						HLODActorExternalResources->Resources.Add(Texture);
 					}
-					ObjectsToSave.Add(Texture);
 
 					// Make sure all HLOD textures are assigned to the correct LODGroup
 					if (Texture->LODGroup != TEXTUREGROUP_HierarchicalLOD)
@@ -1112,32 +1110,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						HLODActorExternalResources->Resources.Add(Material);
 					}
-					ObjectsToSave.Add(Material);
 				}
 			}
-
-			if (HLODActorExternalResources)
-			{
-				ObjectsToSave.Add(HLODActorExternalResources);
-			}
-			else
-			{
-				ObjectsToSave.Add(HLODActor);
-			}
-			
-			// When saving HLOD packages, all objects with flags RF_Standalone or RF_Public are saved, along with their dependencies.
-			// Saving objects with RF_Public flag is required to support storing HLOD resources in external packages.
-			// To avoid saving unnecessary objects (e.g. intermediate MeshDescriptions), clear RF_Public flag from all objects that are not among the assets
-			// required for this HLOD Actor (StaticMeshes, Textures, Materials) and either HLODActor or HLODActorExternalResources object,
-			// depending on whether external HLOD resources are used or not.
-			UPackage* HLODObjectsPackage = HLODResourcesPackage ? HLODResourcesPackage : HLODActor->GetPackage();
-			ForEachObjectWithPackage(HLODObjectsPackage, [&ObjectsToSave](UObject* Obj) {
-				if (!ObjectsToSave.Contains(Obj))
-				{
-					Obj->ClearFlags(RF_Public);
-				}
-				return true;
-			});
 
 			HLODActor->SetInputStats(BuildResult.InputStats);
 			HLODActor->SetHLODComponents(BuildResult.HLODComponents);

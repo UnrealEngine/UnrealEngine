@@ -227,7 +227,7 @@ bool FSourceControlHelper::Save(const TArray<UPackage*>& Packages) const
 
 		FString PackageFileName = GetFilename(Package);
 		FSavePackageArgs SaveArgs;
-		SaveArgs.TopLevelFlags = RF_Standalone | RF_Public;
+		SaveArgs.TopLevelFlags = RF_Standalone;
 		SaveArgs.SaveFlags = PackageHelper.UseSourceControl() ? ESaveFlags::SAVE_None : ESaveFlags::SAVE_Async;
 		if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 		{
