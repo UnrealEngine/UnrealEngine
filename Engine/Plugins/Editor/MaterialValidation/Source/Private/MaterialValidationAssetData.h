@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Materials/MaterialInstanceBasePropertyOverrides.h"
+#include "Templates/TypeHash.h"
+
 #include "MaterialValidationAssetData.generated.h"
 
 /** 
@@ -38,6 +40,10 @@ struct FStaticPermutationProperties
 	uint32 UsageFlags;
 
 	FStaticPermutationProperties();
+
+	bool operator==(const FStaticPermutationProperties& Other) const = default;
+
+	friend uint32 GetTypeHash(const FStaticPermutationProperties& Arg);
 };
 
 /**

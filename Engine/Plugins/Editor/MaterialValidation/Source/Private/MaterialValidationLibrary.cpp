@@ -127,26 +127,6 @@ FMaterialInstanceBasePropertyOverrides GetStaticPropertiesAsBasePropertyOverride
 	return BaseProperties;
 }
 
-/** Return a hash built from the FStaticPermutationProperties values. */
-static uint32 BuildStaticPermutationPropertiesHash(FStaticPermutationProperties const& InStaticProperties)
-{
-	const uint8 PackedBools = 
-		(InStaticProperties.TwoSided ? 1 << 0 : 0) |
-		(InStaticProperties.bIsThinSurface ? 1 << 1 : 0) |
-		(InStaticProperties.DitheredLODTransition ? 1 << 2 : 0) |
-		(InStaticProperties.bCastDynamicShadowAsMasked ? 1 << 3 : 0) |
-		(InStaticProperties.bOutputTranslucentVelocity ? 1 << 4 : 0) |
-		(InStaticProperties.bHasPixelAnimation ? 1 << 5 : 0) |
-		(InStaticProperties.bEnableTessellation ? 1 << 6 : 0);
-
-	uint32 Hash = GetTypeHash(PackedBools);
-	Hash = HashCombineFast(Hash, GetTypeHash(InStaticProperties.OpacityMaskClipValue));
-	Hash = HashCombineFast(Hash, GetTypeHash(InStaticProperties.BlendMode));
-	Hash = HashCombineFast(Hash, GetTypeHash(InStaticProperties.ShadingModel));
-	Hash = HashCombineFast(Hash, GetTypeHash(InStaticProperties.UsageFlags));
-	return Hash;
-}
-
 /** Return a hash built from any material layer settings on a material. */
 static uint32 BuildLayerHash(UMaterialInterface const& InMaterial)
 {
@@ -161,7 +141,7 @@ static uint32 BuildLayerHash(UMaterialInterface const& InMaterial)
 /** Return a hash built for a material or material instance which will match for all instances that generate the same shader permutations. */
 static uint32 BuildPermutationHash(FStaticPermutationProperties const& InStaticProperties, TConstArrayView<uint32> InStaticSwitchValues, TConstArrayView<uint32> InComponentMaskValues, uint32 InMaterialLayerHash)
 {
-	uint32 Hash = BuildStaticPermutationPropertiesHash(InStaticProperties);
+	uint32 Hash = GetTypeHash(InStaticProperties);
 	for (uint32 Value : InStaticSwitchValues)
 	{
 		Hash = HashCombineFast(Hash, GetTypeHash(Value));

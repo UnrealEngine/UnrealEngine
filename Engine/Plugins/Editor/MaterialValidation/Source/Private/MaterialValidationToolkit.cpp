@@ -374,8 +374,7 @@ static uint32 GetNoUsageHash(const FStaticPermutationProperties& Properties)
 {
 	FStaticPermutationProperties NoUsageProperties = Properties;
 	NoUsageProperties.UsageFlags = 0;
-	FXxHash64 Hash = FXxHash64::HashBuffer(&NoUsageProperties, sizeof(NoUsageProperties));
-	return (uint32)(Hash.Hash);
+	return GetTypeHash(NoUsageProperties);
 }
 
 static uint32 GetArrayHash(const TArray<uint32>& Array)

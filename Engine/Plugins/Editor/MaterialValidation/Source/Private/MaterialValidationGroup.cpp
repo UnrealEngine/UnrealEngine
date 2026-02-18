@@ -51,6 +51,25 @@ FStaticPermutationProperties::FStaticPermutationProperties()
 {
 }
 
+uint32 GetTypeHash(const FStaticPermutationProperties& Arg)
+{
+	const uint8 PackedBools = 
+		(Arg.TwoSided ? 1 << 0 : 0) |
+		(Arg.bIsThinSurface ? 1 << 1 : 0) |
+		(Arg.DitheredLODTransition ? 1 << 2 : 0) |
+		(Arg.bCastDynamicShadowAsMasked ? 1 << 3 : 0) |
+		(Arg.bOutputTranslucentVelocity ? 1 << 4 : 0) |
+		(Arg.bHasPixelAnimation ? 1 << 5 : 0) |
+		(Arg.bEnableTessellation ? 1 << 6 : 0);
+
+	uint32 Hash = ::GetTypeHash(PackedBools);
+	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.OpacityMaskClipValue));
+	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.BlendMode));
+	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.ShadingModel));
+	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.UsageFlags));
+	return Hash;
+}
+
 FStaticPermutationPropertyOverrideFlags::FStaticPermutationPropertyOverrideFlags()
 	: bOverride_OpacityMaskClipValue(0)
 	, bOverride_BlendMode(0)
