@@ -30,6 +30,13 @@ public:
 
 	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
 
+	virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override
+	{
+		// Cache the previous factory node on reimport
+		PreviousFactoryNode = CreateSceneObjectsParams.bIsReimport ? CreateSceneObjectsParams.ReimportFactoryNode : nullptr;
+		return Super::ImportSceneObject_GameThread(CreateSceneObjectsParams);
+	}
+
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
 
@@ -48,6 +55,10 @@ private:
 
 	// Helper function to assign a static mesh to its component while checking for other settings like navigation bounds and material dependencies.
 	void ApplyStaticMeshToComponent(const UInterchangeFactoryBaseNode* MeshNode, UStaticMeshComponent* StaticMeshComponent, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMeshActorFactoryNode* MeshFactoryNode);
+
+	// Cache the previous factory node passed in the FImportSceneObjectsParams struct
+	// PreviousFactoryNode will be used to respect requested reimport's strategy when updating material slots
+	const UInterchangeFactoryBaseNode* PreviousFactoryNode = nullptr;
 };
 
 

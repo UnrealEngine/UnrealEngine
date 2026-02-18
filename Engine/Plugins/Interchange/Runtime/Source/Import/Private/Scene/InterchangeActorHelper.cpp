@@ -4,6 +4,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeAssetUserData.h"
@@ -12,6 +13,7 @@
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshActorFactoryNode.h"
 #include "InterchangeMeshNode.h"
+#include "InterchangeSceneImportAsset.h"
 #include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -170,7 +172,7 @@ namespace UE::Interchange::ActorHelper
 				}
 			}
 
-			if (ParentActor || !SpawnedActor->IsAttachedTo(ParentActor))
+			if (ParentActor && !SpawnedActor->IsAttachedTo(ParentActor))
 			{
 				SpawnedActor->AttachToActor(ParentActor, FAttachmentTransformRules::KeepRelativeTransform);
 			}
@@ -208,20 +210,138 @@ namespace UE::Interchange::ActorHelper
 		return AssetTargetNodeIds.IsEmpty() ? nullptr : NodeContainer->GetFactoryNode(AssetTargetNodeIds[0]);
 	}
 
-	void ApplySlotMaterialDependencies(const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMeshActorFactoryNode& MeshActorFactoryNode, UMeshComponent& MeshComponent)
+	void ApplySlotMaterialDependencies(const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMeshActorFactoryNode& FactoryNode, UMeshComponent& MeshComponent, const UInterchangeMeshActorFactoryNode* PreviousFactoryNode)
 	{
-		// Set material slots from imported materials
+		const EReimportStrategyFlags ReimportStrategyFlags = FactoryNode.GetReimportStrategyFlags();
+		if (PreviousFactoryNode && ReimportStrategyFlags == EReimportStrategyFlags::ApplyNoProperties)
+		{
+			// This is a reimport but factory node should be ignored, return
+			return;
+		}
+
+		// Get material slots from imported factory node
 		TMap<FString, FString> SlotMaterialDependencies;
-		MeshActorFactoryNode.GetSlotMaterialDependencies(SlotMaterialDependencies);
+		FactoryNode.GetSlotMaterialDependencies(SlotMaterialDependencies);
+		if (SlotMaterialDependencies.IsEmpty())
+		{
+			if (PreviousFactoryNode && ReimportStrategyFlags == EReimportStrategyFlags::ApplyPipelineProperties)
+			{
+				// Imported factory node does not have material overrides and factory node prevails, remove the existing ones
+				if (MeshComponent.HasOverrideMaterials())
+				{
+					MeshComponent.EmptyOverrideMaterials();
+				}
+			}
+
+			return;
+		}
+
+		auto GetMaterialPath = [&NodeContainer](const FString& MaterialUid) -> FSoftObjectPath
+			{
+				const UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer.GetNode(MaterialUid));
+				if (MaterialFactoryNode && MaterialFactoryNode->IsEnabled())
+				{
+					FSoftObjectPath ReferenceObject;
+					MaterialFactoryNode->GetCustomReferenceObject(ReferenceObject);
+					if (ReferenceObject.IsValid())
+					{
+						return ReferenceObject;
+					}
+				}
+
+				return FSoftObjectPath();
+			};
+
+		if (PreviousFactoryNode && ReimportStrategyFlags == EReimportStrategyFlags::ApplyEditorChangedProperties)
+		{
+			using namespace UE::Interchange;
+			// Retrieve the InterchangeSceneImportAsset object from the last import
+			UInterchangeSceneImportAsset* SceneImportAsset = nullptr;
+			if (AActor* Actor = MeshComponent.GetOwner())
+			{
+				if (USceneComponent* RootComponent = Actor->GetRootComponent())
+				{
+					UInterchangeAssetUserData* AssetUserData = RootComponent->GetAssetUserData<UInterchangeAssetUserData>();
+					if (ensure(AssetUserData && AssetUserData->MetaData.Contains(InterchangeReset::Constants::SceneImportAssetPathKey)))
+					{
+						const FSoftObjectPath SceneImportAssetPath(AssetUserData->MetaData[InterchangeReset::Constants::SceneImportAssetPathKey]);
+						SceneImportAsset = Cast<UInterchangeSceneImportAsset>(SceneImportAssetPath.TryLoad());
+					}
+				}
+			}
+
+			if (SceneImportAsset)
+			{
+				TMap<FString, FString> PreviousSlotMaterialDependencies;
+				PreviousFactoryNode->GetSlotMaterialDependencies(PreviousSlotMaterialDependencies);
+
+				for (TPair<FString, FString>& SlotMaterialDependency : SlotMaterialDependencies)
+				{
+					FSoftObjectPath MaterialPath = GetMaterialPath(SlotMaterialDependency.Value);
+					if (!MaterialPath.IsValid())
+					{
+						continue;
+					}
+
+					FName MaterialSlotName = *SlotMaterialDependency.Key;
+					const int32 MaterialSlotIndex = MeshComponent.GetMaterialIndex(MaterialSlotName);
+					if (MaterialSlotIndex == INDEX_NONE)
+					{
+						// Cannot apply override as slot does not exist, continue 
+						continue;
+					}
+
+					if (!PreviousSlotMaterialDependencies.Contains(SlotMaterialDependency.Key))
+					{
+						// New material slot, but it did not existed in last import, skip override
+						continue;
+					}
+
+					FSoftObjectPath PreviousMaterialPath;
+					const FString PreviousMaterialUid = PreviousSlotMaterialDependencies[SlotMaterialDependency.Key];
+					if(const UInterchangeFactoryBaseNode* PreviousMaterialFactoryNode = SceneImportAsset->GetFactoryNodeFromUniqueID(PreviousMaterialUid))
+					{
+						PreviousMaterialFactoryNode->GetCustomReferenceObject(PreviousMaterialPath);
+						
+						if (!PreviousMaterialPath.IsValid())
+						{
+							continue;
+						}
+					}
+
+					const FSoftObjectPath MeshMaterialPath(MeshComponent.GetMaterial(MaterialSlotIndex));
+					if (MeshMaterialPath.IsValid() && MeshMaterialPath == PreviousMaterialPath)
+					{
+						UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(MaterialPath.TryLoad());
+						if (!MaterialInterface)
+						{
+							MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+						}
+
+						MeshComponent.SetMaterial(MaterialSlotIndex, MaterialInterface);
+					}
+				}
+
+				return;
+			}
+			// Else, proceed as if PreviousFactoryNode was null
+		}
+
+		// Apply material slots to mesh component
+
+		// It is an import or a reimport where the factory node prevails, apply material overrides
+		// i.e. !PreviousFactoryNode || ReimportStrategyFlags == EReimportStrategyFlags::ApplyPipelineProperties
+		
+		// Discard existing material overrides
+		if (MeshComponent.HasOverrideMaterials())
+		{
+			MeshComponent.EmptyOverrideMaterials();
+		}
+
+		// Apply factory node's overrides
 		for (TPair<FString, FString>& SlotMaterialDependency : SlotMaterialDependencies)
 		{
-			const UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer.GetNode(SlotMaterialDependency.Value));
-			if (!MaterialFactoryNode || !MaterialFactoryNode->IsEnabled())
-			{
-				continue;
-			}
-			FSoftObjectPath ReferenceObject;
-			MaterialFactoryNode->GetCustomReferenceObject(ReferenceObject);
+			FSoftObjectPath ReferenceObject = GetMaterialPath(SlotMaterialDependency.Value);
 			if (!ReferenceObject.IsValid())
 			{
 				continue;

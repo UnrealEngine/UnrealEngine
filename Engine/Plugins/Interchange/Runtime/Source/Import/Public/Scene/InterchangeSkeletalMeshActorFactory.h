@@ -26,6 +26,13 @@ public:
 
 	UE_API virtual UClass* GetFactoryClass() const override;
 
+	virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override
+	{
+		// Cache the previous factory node on reimport
+		PreviousFactoryNode = CreateSceneObjectsParams.bIsReimport ? CreateSceneObjectsParams.ReimportFactoryNode : nullptr;
+		return Super::ImportSceneObject_GameThread(CreateSceneObjectsParams);
+	}
+
 	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
 
 	// Interchange factory base interface end
@@ -40,6 +47,10 @@ protected:
 	virtual void ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject) override;
 	// Interchange actor factory interface end
 	//////////////////////////////////////////////////////////////////////////
+	
+	// Cache the previous factory node passed in the FImportSceneObjectsParams struct
+	// PreviousFactoryNode will be used to respect requested reimport's strategy when updating material slots
+	const UInterchangeFactoryBaseNode* PreviousFactoryNode = nullptr;
 };
 
 
