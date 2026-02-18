@@ -650,6 +650,10 @@ void INiagaraModule::ShutdownRenderingResources()
 
 void INiagaraModule::ShutdownModule()
 {
+#if WITH_EDITOR
+	UNiagaraMeshRendererProperties::RemoveMeshChangedHandlers();
+#endif
+
 	FWorldDelegates::OnWorldBeginTearDown.RemoveAll(this);
 	FWorldDelegates::OnWorldTickStart.RemoveAll(this);
 	FCoreDelegates::OnBeginFrame.RemoveAll(this);

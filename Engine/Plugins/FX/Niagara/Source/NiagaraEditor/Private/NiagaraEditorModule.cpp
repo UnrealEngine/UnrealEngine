@@ -1905,13 +1905,7 @@ void FNiagaraEditorModule::OnPostEngineInit()
 			ImportSubsystem->OnAssetReimport.AddLambda(
 				[](UObject* ObjectReimported)
 				{
-					for (TObjectIterator<UNiagaraMeshRendererProperties> MeshRendererIt; MeshRendererIt; ++MeshRendererIt)
-					{
-						if (UNiagaraMeshRendererProperties* MeshRenderer = *MeshRendererIt)
-						{
-							MeshRenderer->OnAssetReimported(ObjectReimported);
-						}
-					}
+					UNiagaraMeshRendererProperties::OnMeshChanged(ObjectReimported);
 				}
 			);
 		}
