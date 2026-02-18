@@ -107,6 +107,8 @@ namespace PV::Facades
 
 		void FillParents(const TArray<TArray<int32>>& InputArray);
 		
+		void RecomputeBranchChildren();
+		
 		void FillChildren(const TArray<TArray<int32>>& InputArray);
 		
 		void FillBranchPoints(const TArray<TArray<int32>>& InputArray);

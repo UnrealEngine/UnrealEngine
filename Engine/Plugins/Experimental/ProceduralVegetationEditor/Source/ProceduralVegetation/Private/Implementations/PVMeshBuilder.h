@@ -22,6 +22,7 @@
 
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
+#include "Utils/PVAttributes.h"
 
 #include "PVMeshBuilder.generated.h"
 
@@ -310,7 +311,9 @@ struct FPVMeshBuilder
 	static void GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                       FGeometryCollection& OutGeometryCollection);
 
-	static void SetNjordPixelID(FGeometryCollection& OutGeometryCollection);
+	static void AddPointsToSkeleton(FManagedArrayCollection& OutCollection);
+	
+	static void RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade, PV::Facades::FPointFacade& PointFacade);
 
 	static void GenerateDynamicMesh(FManagedArrayCollection& Collection, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                TObjectPtr<UDynamicMesh>& OutMesh);

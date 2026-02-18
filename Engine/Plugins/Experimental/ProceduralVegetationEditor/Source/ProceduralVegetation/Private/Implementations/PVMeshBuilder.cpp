@@ -13,6 +13,7 @@
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
+#include "Helpers/PVAttributesHelper.h"
 
 #include "Helpers/PVUtilities.h"
 
@@ -54,7 +55,8 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	PV::Facades::FBoneFacade::DefineSchema(OutGeometryCollection);
 	PV::Facades::FBoneFacade BoneFacade = PV::Facades::FBoneFacade(OutGeometryCollection);
 
-	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(OutGeometryCollection);
+	PV::Facades::FBranchFacade BranchFacade(OutGeometryCollection);
+	PV::Facades::FPointFacade PointFacade(OutGeometryCollection);
 
 	if (BranchFacade.GetElementCount() == 0)
 	{
@@ -62,7 +64,45 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 		return;
 	}
 
-	SetNjordPixelID(OutGeometryCollection);
+	RemoveNonBudPoints(BranchFacade, PointFacade);
+	
+	auto PointNjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::GetAttribute(OutGeometryCollection);
+	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutGeometryCollection);
+	auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutGeometryCollection);
+	auto BranchNumberAttribute = PV::FBranchNumberAttribute::GetAttribute(OutGeometryCollection);
+	auto BranchChildrenAttribute = PV::FBranchChildrenAttribute::GetAttribute(OutGeometryCollection);
+
+	BranchFacade.RecomputeBranchChildren();
+	
+	PV::AttributesHelper::ComputeNjordPixelIndex(
+		PointNjordPixelIndexAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute, 
+		BranchNumberAttribute,
+		BranchChildrenAttribute
+	);
+	
+	AddPointsToSkeleton(OutGeometryCollection);
+	
+	auto GroundGradientAttribute = PV::FPointGroundGradientAttribute::GetAttribute(OutGeometryCollection);
+	auto PointScaleGradientAttribute = PV::FPointScaleGradientAttribute::GetAttribute(OutGeometryCollection);
+	auto PointPlantGradientAttribute = PV::FPointPlantGradientAttribute::GetAttribute(OutGeometryCollection);
+	auto PointBranchGradientAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutGeometryCollection);
+	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutGeometryCollection);
+	auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutGeometryCollection);
+	
+	PV::AttributesHelper::ComputeGradients(
+		GroundGradientAttribute,
+		PointScaleGradientAttribute,
+		PointPlantGradientAttribute,
+		PointBranchGradientAttribute,
+		PointLengthFromRootAttribute,
+		PointScaleAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchChildrenAttribute
+	);
 
 	MeshBuilderParams.MaterialSettings.ApplyMaterialSettings(OutGeometryCollection);
 	GetLocalDynamicMeshData(OutGeometryCollection, MeshBuilderParams, MeshesDataCollection);
@@ -215,28 +255,143 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	OutGeometryCollection.UpdateBoundingBox();
 }
 
-void FPVMeshBuilder::SetNjordPixelID(FGeometryCollection& OutGeometryCollection)
+void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection)
 {
-	PV::Facades::FPointFacade PointFacade(OutGeometryCollection);
-	TManagedArray<float>& NjordPixelIds = PointFacade.ModifyNjordPixelIDs();
+	PV::Facades::FBranchFacade BranchFacade(OutCollection);
+	PV::Facades::FPointFacade PointFacade(OutCollection);
+	
+	const int32 NumOfBranches = BranchFacade.GetElementCount();
+	const int32 NumOfPoints = PointFacade.GetElementCount();
 
-	TMap<int, TArray<int>> BudNumberPointIndicesMap;
-	for (int PointIndex = 0; PointIndex < PointFacade.GetElementCount(); PointIndex++)
+	int32 LongestBranchIndex = -1;
+	float LongestBranchLength = TNumericLimits<float>::Lowest();
+	TMap<int32, TArray<int32>> BranchIndexToBranchPoints;
+	BranchIndexToBranchPoints.Reserve(NumOfPoints);
+	
+	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
 	{
-		int BudNumber = PointFacade.GetBudNumber(PointIndex);
-		BudNumberPointIndicesMap.FindOrAdd(BudNumber).Add(PointIndex);
-	}
-
-	for (const auto& KeyValuePair : BudNumberPointIndicesMap)
-	{
-		int ValueIndex = 0;
-		for (const auto Value : KeyValuePair.Value)
+		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+		TArray<int32> SortedPointIndices = BranchPoints;
+		SortedPointIndices.Sort([&PointFacade](const int32& A, const int32& B)
+			{
+				return PointFacade.GetLengthFromRoot(A) < PointFacade.GetLengthFromRoot(B);
+			});
+		BranchIndexToBranchPoints.Add(BranchIndex, SortedPointIndices);
+		
+		if (BranchPoints.Num() < 2)
+		[[unlikely]]
 		{
-			//Modify NjordPixelID
-			float NjordPixelID = KeyValuePair.Key + static_cast<float>(ValueIndex) / KeyValuePair.Value.Num();
-			NjordPixelIds[Value] = NjordPixelID;
-			ValueIndex++;
+			continue;
 		}
+
+		const float BranchLength = PointFacade.GetLengthFromRoot(SortedPointIndices.Last()) - PointFacade.GetLengthFromRoot(SortedPointIndices[0]);
+		if (BranchLength > LongestBranchLength)
+		{
+			LongestBranchLength = BranchLength;
+			LongestBranchIndex = BranchIndex;
+		}
+	}
+	
+	if (LongestBranchIndex == -1)
+	{
+		return;
+	}
+	
+	const float DivisionUnitLength = LongestBranchLength / 500.0f;
+	
+	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
+	{
+		const TArray<int32>& BranchPoints = BranchIndexToBranchPoints[BranchIndex];
+		TArray<int32> BranchPointsUpdated(BranchPoints);
+		if (BranchPoints.Num() < 2)
+		[[unlikely]]
+		{
+			continue;
+		}
+		
+		for (int32 i = 0; i < BranchPoints.Num() - 1; i++)
+		{
+			const int32 CurrentPointIndex = BranchPoints[i];
+			const int32 NextPointIndex = BranchPoints[i + 1];
+			const int32 CurrentPointBudNumber = PointFacade.GetBudNumber(CurrentPointIndex);
+
+			const float DistanceBetweenPoints = PointFacade.GetLengthFromRoot(NextPointIndex) - PointFacade.GetLengthFromRoot(CurrentPointIndex);
+			const int32 NumOfSections = FMath::RoundToInt32(DistanceBetweenPoints / DivisionUnitLength);
+		
+			if (NumOfSections <= 1)
+			[[unlikely]]
+			{
+				continue;
+			}
+		
+			const float SectionLength = DistanceBetweenPoints / NumOfSections;
+			const int32 NumberOfPointsToAdd = NumOfSections - 1;
+		
+			for (int32 j = 0; j < NumberOfPointsToAdd; j++)
+			{
+				const float Alpha = (SectionLength * (j + 1)) / DistanceBetweenPoints;
+				const int32 NewPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
+					OutCollection,
+					CurrentPointIndex,
+					NextPointIndex,
+					Alpha,
+					CurrentPointBudNumber);
+				
+				BranchPointsUpdated.Add(NewPointIndex);
+			}
+		}
+		
+		BranchPointsUpdated.Sort([&PointFacade](const int32& A, const int32& B)
+			{
+				return PointFacade.GetLengthFromRoot(A) < PointFacade.GetLengthFromRoot(B);
+			});
+		BranchFacade.SetPoints(BranchIndex, MoveTemp(BranchPointsUpdated));
+	}
+}
+
+void FPVMeshBuilder::RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade, PV::Facades::FPointFacade& PointFacade)
+{
+	// Note that we only remove points and do not care about removing branches or 
+	// Foliage instances since we assume that each branch will contain at least 
+	// two bud points
+	const int32 NumOfPoints = PointFacade.GetElementCount();
+	const int32 NumOfBranches = BranchFacade.GetElementCount();
+	
+	if (NumOfPoints == 0 || NumOfBranches == 0)
+	{
+		return;
+	}
+	
+	TArray<bool> PointsToRemove;
+	PointsToRemove.Init(false, NumOfPoints);
+	
+	for (int32 PointIndex = 0; PointIndex < NumOfPoints; PointIndex++)
+	{
+		const float NjordPixelIndex = PointFacade.GetNjordPixelIndex(PointIndex);
+		if (NjordPixelIndex != FMath::FloorToFloat(NjordPixelIndex))
+		{
+			PointsToRemove[PointIndex] = true;
+		}
+	}
+	
+	TMap<int32, int32> PointsOldIDsToNewIDs = PV::Facades::IShrinkable::RemoveEntries(PointFacade, PointsToRemove);
+	
+	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; ++BranchIndex)
+	{
+		TArray<int32> UpdatedPoints;
+		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+		for (const int32& PointIndex : BranchPoints)
+		{
+			if (PointsOldIDsToNewIDs.Contains(PointIndex))
+			{
+				UpdatedPoints.Add(PointsOldIDsToNewIDs[PointIndex]);
+			}
+			else if (!PointsToRemove[PointIndex])
+			{
+				UpdatedPoints.Add(PointIndex);
+			}
+		}
+		BranchFacade.SetPoints(BranchIndex, UpdatedPoints);
 	}
 }
 

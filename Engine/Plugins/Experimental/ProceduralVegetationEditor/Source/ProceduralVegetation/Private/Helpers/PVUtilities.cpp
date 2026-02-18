@@ -290,4 +290,127 @@ namespace PV::Utilities
 	
 		return PointFacade.IsValid() && BranchFacade.IsValid();
 	}
+
+	template <typename T>
+	static FORCEINLINE T LerpValue(const T& A, const T& B, float Alpha)
+	{
+		if constexpr (TIsIntegral<T>::Value)
+		{
+			const float Val = FMath::Lerp(static_cast<float>(A), static_cast<float>(B), Alpha);
+			return static_cast<T>(FMath::RoundToInt(Val));
+		}
+		else
+		{
+			return FMath::Lerp(A, B, Alpha);
+		}
+	}
+
+	template <typename T>
+	TArray<T> LerpArrayElements(const TArray<T>& InArray1, const TArray<T>& InArray2, const float Alpha)
+	{
+		TArray<T> OutArray;
+		OutArray.SetNumUninitialized(FMath::Min(InArray1.Num(), InArray2.Num()));
+
+		for (int32 i = 0; i < FMath::Min(InArray1.Num(), InArray2.Num()); i++)
+		{
+			OutArray[i] = LerpValue(InArray1[i], InArray2[i], Alpha);
+		}
+
+		return OutArray;
+	}
+
+	int32 AddInterpolatedPointToCollection(FManagedArrayCollection& OutCollection, const int32 CurrentPointIndex, const int32 NextPointIndex,
+	                           const float Alpha, const int32 BudNumber, float NjordPixelIdx)
+	{
+		Facades::FPointFacade PointFacade(OutCollection);
+
+		const FVector3f CurrentPointPosition = PointFacade.GetPosition(CurrentPointIndex);
+		const FVector3f NextPointPosition = PointFacade.GetPosition(NextPointIndex);
+		const FVector3f Position = FMath::Lerp(CurrentPointPosition, NextPointPosition, Alpha);
+
+		const float CurrentPointLengthFromRoot = PointFacade.GetLengthFromRoot(CurrentPointIndex);
+		const float NextPointLengthFromRoot = PointFacade.GetLengthFromRoot(NextPointIndex);
+		const float LengthFromRoot = FMath::Lerp(CurrentPointLengthFromRoot, NextPointLengthFromRoot, Alpha);
+
+		const float CurrentPointScale = PointFacade.GetPointScale(CurrentPointIndex);
+		const float NextPointScale = PointFacade.GetPointScale(NextPointIndex);
+		const float PointScale = FMath::Lerp(CurrentPointScale, NextPointScale, Alpha);
+
+		const float CurrentPointLengthFromSeed = PointFacade.GetLengthFromSeed(CurrentPointIndex);
+		const float NextPointLengthFromSeed = PointFacade.GetLengthFromSeed(NextPointIndex);
+		const float LengthFromSeed = FMath::Lerp(CurrentPointLengthFromSeed, NextPointLengthFromSeed, Alpha);
+		
+		if (NjordPixelIdx == -1.0f)
+		{
+			const float CurrentPointNjordPixelIdx = PointFacade.GetNjordPixelIndex(CurrentPointIndex);
+			const float NextPointNjordPixelIdx = PointFacade.GetNjordPixelIndex(NextPointIndex);
+			NjordPixelIdx = FMath::Lerp(CurrentPointNjordPixelIdx, NextPointNjordPixelIdx, Alpha);
+		}
+
+		const TArray<float>& CurrentPointBudLightDetected = PointFacade.GetBudLightDetected(CurrentPointIndex);
+		const TArray<float>& NextPointBudLightDetected = PointFacade.GetBudLightDetected(NextPointIndex);
+		const TArray<float> BudLightDetected = LerpArrayElements(CurrentPointBudLightDetected, NextPointBudLightDetected, Alpha);
+
+		const TArray<int>& CurrentPointBudDevelopment = PointFacade.GetBudDevelopment(CurrentPointIndex);
+		const TArray<int>& NextPointBudDevelopment = PointFacade.GetBudDevelopment(NextPointIndex);
+		const TArray<int> BudDevelopment = LerpArrayElements(CurrentPointBudDevelopment, NextPointBudDevelopment, Alpha);
+
+		const TArray<float>& CurrentPointBudLateralMeristem = PointFacade.GetBudLateralMeristem(CurrentPointIndex);
+		const TArray<float>& NextPointBudLateralMeristem = PointFacade.GetBudLateralMeristem(NextPointIndex);
+		const TArray<float> BudLateralMeristem = LerpArrayElements(CurrentPointBudLateralMeristem, NextPointBudLateralMeristem, Alpha);
+
+		const TArray<float>& CurrentPointBudHormoneLevels = PointFacade.GetBudHormoneLevels(CurrentPointIndex);
+		const TArray<float>& NextPointBudHormoneLevels = PointFacade.GetBudHormoneLevels(NextPointIndex);
+		const TArray<float> BudHormoneLevels = LerpArrayElements(CurrentPointBudHormoneLevels, NextPointBudHormoneLevels, Alpha);
+
+		const TArray<FVector3f>& CurrentPointBudDirections = PointFacade.GetBudDirection(CurrentPointIndex);
+		const TArray<FVector3f>& NextPointBudDirections = PointFacade.GetBudDirection(NextPointIndex);
+		const TArray<FVector3f> BudDirections = LerpArrayElements(CurrentPointBudDirections, NextPointBudDirections, Alpha);
+
+		TArray<int> CurrentPointBudStatus;
+		PointFacade.GetBudStatus(CurrentPointIndex, CurrentPointBudStatus);
+		TArray<int> NextPointBudStatus;
+		PointFacade.GetBudStatus(NextPointIndex, NextPointBudStatus);
+		TArray<int> BudStatus;
+		BudStatus.SetNum(CurrentPointBudStatus.Num());
+
+		check(BudStatus.Num() == 10);
+
+		// 0_ApicalMeristem
+		BudStatus[0] = 0;
+		// 1_Codominant
+		BudStatus[1] = 0;
+		// 2_Axillary
+		BudStatus[2] = 1;
+		// 3_Seed
+		BudStatus[3] = 0;
+		// 4_Dormant
+		BudStatus[4] = 0;
+		// 5_Triggered
+		BudStatus[5] = 1;
+		// 6_NumTriggered
+		BudStatus[6] = 1;
+		// 7_Inactive
+		BudStatus[7] = 0;
+		// 8_BrokenTip
+		BudStatus[8] = 0;
+		// 9_Broken
+		BudStatus[9] = 0;
+
+		const int32 NewIndex = PointFacade.AddElements(1);
+		PointFacade.SetPosition(NewIndex, Position);
+		PointFacade.SetLengthFromRoot(NewIndex, LengthFromRoot);
+		PointFacade.SetPointScale(NewIndex, PointScale);
+		PointFacade.SetLengthFromSeed(NewIndex, LengthFromSeed);
+		PointFacade.SetNjordPixelIndex(NewIndex, NjordPixelIdx);
+		PointFacade.SetBudLightDetected(NewIndex, BudLightDetected);
+		PointFacade.SetBudDevelopment(NewIndex, BudDevelopment);
+		PointFacade.SetBudLateralMeristem(NewIndex, BudLateralMeristem);
+		PointFacade.SetBudNumber(NewIndex, BudNumber);
+		PointFacade.SetBudHormoneLevels(NewIndex, BudHormoneLevels);
+		PointFacade.SetBudDirections(NewIndex, BudDirections);
+		PointFacade.SetBudStatus(NewIndex, BudStatus);
+
+		return NewIndex;
+	}
 }

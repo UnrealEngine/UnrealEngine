@@ -494,6 +494,33 @@ namespace PV::Facades
 		FILL_COLLECTION_ATTRIBUTE(Parents, InputArray);
 	}
 
+	void FBranchFacade::RecomputeBranchChildren()
+	{
+		const int32 NumberOfElements = BranchParentNumbers.Num();
+		TMap<int32, TArray<int32>> BranchNumbersToBranchChildren;
+		BranchNumbersToBranchChildren.Reserve(NumberOfElements);
+
+		for (int32 i = 0; i < NumberOfElements; i++)
+		{
+			const int32 BranchNumber = BranchNumbers[i];
+			const int32 BranchParentNumber = BranchParentNumbers[i];
+
+			if (BranchParentNumber != 0)
+				[[likely]]
+				{
+					BranchNumbersToBranchChildren.FindOrAdd(BranchParentNumber).Add(BranchNumber);
+				}
+		}
+
+		for (int32 i = 0; i < NumberOfElements; i++)
+		{
+			const int32 BranchNumber = BranchNumbers[i];
+			Children.ModifyAt(i, BranchNumbersToBranchChildren.Contains(BranchNumber)
+				? BranchNumbersToBranchChildren[BranchNumber]
+				: TArray<int32>());
+		}
+	}
+
 	void FBranchFacade::FillChildren(const TArray<TArray<int32>>& InputArray)
 	{
 		FILL_COLLECTION_ATTRIBUTE(Children, InputArray);

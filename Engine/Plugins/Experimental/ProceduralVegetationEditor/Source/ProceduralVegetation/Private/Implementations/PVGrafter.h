@@ -58,19 +58,8 @@ struct FPVGrafter
 		bool bIsTipInstance;
 	};
 
-	template <typename T>
-	static TArray<T> LerpArrayElements(const TArray<T>& InArray1, const TArray<T>& InArray2, const float Alpha);
-
-	static int32 AddPointToCollection(FManagedArrayCollection& OutCollection, const int32 CurrentPointIndex, const int32 NextPointIndex,
-	                                  const float Alpha, const int32 BudNumber);
-
 	static FTransform GetPointTransform(const FVector3f AttachmentPoint, const FVector3f UpVector, const FVector3f NormalVector,
 	                                    const float Scale);
-
-	static void RecomputeBranchChildren(
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchChildrenAttributeView BranchChildrenAttribute);
 
 	static void ComputeBranchGradientAttribute(
 		PV::FPointBranchGradientAttributeView PointBranchGradientAttribute,
