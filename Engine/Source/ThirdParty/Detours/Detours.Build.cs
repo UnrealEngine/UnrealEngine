@@ -10,8 +10,15 @@ public class Detours : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		string VcRootDir = $"{Target.Architecture}-windows-static{(Target.bUseStaticCRT ? string.Empty : "-md")}";
-		string PkgDir = $"detours_{Target.Architecture}-windows-static{(Target.bUseStaticCRT ? string.Empty : "-md")}";
+		// ARM64EC uses x64 library via emulation
+		UnrealArch DetoursArch = Target.Architecture;
+		if (DetoursArch == UnrealArch.Arm64ec)
+		{
+			DetoursArch = UnrealArch.X64;
+		}
+
+		string VcRootDir = $"{DetoursArch}-windows-static{(Target.bUseStaticCRT ? string.Empty : "-md")}";
+		string PkgDir = $"detours_{DetoursArch}-windows-static{(Target.bUseStaticCRT ? string.Empty : "-md")}";
 
 		PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "Windows", VcRootDir, PkgDir, "include"));
 
