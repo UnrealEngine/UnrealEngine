@@ -208,7 +208,7 @@ namespace PerfSummaries
 
 		private void CopyAndResizeImage(string sourceImagePath, string destImagePath, int destWidth, int destHeight)
 		{
-			if (!OperatingSystem.IsWindows())
+			if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1))
 			{
 				Console.WriteLine("CopyAndResizeImage is not supported on this platform!");
 				return;
@@ -232,7 +232,7 @@ namespace PerfSummaries
 
 		private void CopyAndTrimImage(string sourceImagePath, string destImagePath, int destWidth, int destHeight, Rectangle subRegion)
 		{
-			if (!OperatingSystem.IsWindows())
+			if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1))
 			{
 				Console.WriteLine("CopyAndTrimImage is not supported on this platform!");
 				return;
