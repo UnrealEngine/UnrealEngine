@@ -13,12 +13,14 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Internationalization/Regex.h"
+#include "IOS/IOSPlatformProperties.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
 #include "RenderUtils.h"
 #include "StereoRenderUtils.h"
+#include "Mac/MacPlatformProperties.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeLock.h"
 #include "UObject/RenderingObjectVersion.h"
@@ -2204,19 +2206,23 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		bool bEnableMathOptimisations = true;
 		bool bForceFloats = false;
 		bool bMetalOptimizeBySize = false;
+		bool bAllowsRuntimeShaderCompiling = false;
+		bool bStripIndividualMetalLibs = false;
+		
+		const bool bIsMac = IsPCPlatform(Platform);
+		const TCHAR* RuntimeSettingsClassName = bIsMac ? FMacPlatformProperties<false, false, false>::GetRuntimeSettingsClassName() : FIOSPlatformProperties::GetRuntimeSettingsClassName();
 
-		if (IsPCPlatform(Platform))
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("ForceFloats"), bForceFloats, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("MetalOptimizeBySize"), bMetalOptimizeBySize, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("AllowsRuntimeShaderCompiling"), bAllowsRuntimeShaderCompiling, GEngineIni);
+		GConfig->GetBool(RuntimeSettingsClassName, TEXT("StripIndividualMetalLibs"), bStripIndividualMetalLibs, GEngineIni);
+		
+		if (bIsMac)
 		{
-			GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("MetalOptimizeBySize"), bMetalOptimizeBySize, GEngineIni);
-		}
-		else
-		{
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("ForceFloats"), bForceFloats, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("MetalOptimizeBySize"), bMetalOptimizeBySize, GEngineIni);
+			// No half precision support on MacOS at the moment
+			bForceFloats = true;
 		}
 		
 		if (bAllowFastIntrinsics)
@@ -2243,6 +2249,18 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("Os"));
         }
+		
+		if(bAllowsRuntimeShaderCompiling)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("AllowsRuntimeShaderCompiling"));
+		}
+		
+		if(bStripIndividualMetalLibs)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("StripIndividualMetalLibs"));
+		}
         
 		KeyGen.AppendSeparator();
 		KeyGen.Append(TEXT("IAB"));

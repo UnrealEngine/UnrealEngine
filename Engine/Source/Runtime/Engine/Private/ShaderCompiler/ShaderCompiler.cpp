@@ -21,7 +21,9 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Internationalization/LocKeyFuncs.h"
+#include "IOS/IOSPlatformProperties.h"
 #include "Logging/StructuredLog.h"
+#include "Mac/MacPlatformProperties.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
@@ -3744,20 +3746,11 @@ void GlobalBeginCompileShader(
 		{
 			Input.Environment.CompilerFlags.Add(CFLAG_BoundsChecking);
 		}
-		
-		// Check whether we can compile metal shaders to bytecode - avoids poisoning the DDC
-		static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
-		const IShaderFormat* Compiler = TPM.FindShaderFormat(ShaderFormatName);
-		static const bool bCanCompileOfflineMetalShaders = Compiler && Compiler->CanCompileBinaryShaders();
-		if (!bCanCompileOfflineMetalShaders)
-		{
-			Input.Environment.CompilerFlags.Add(CFLAG_Debug);
-		}
-		
-		// Shaders built for archiving - for Metal that requires compiling the code in a different way so that we can strip it later
+
+		// Decide wether to use Metal Native Shader Library or not
 		bool bArchive = false;
 		GConfig->GetBool(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("bSharedMaterialNativeLibraries"), bArchive, GGameIni);
-		if (bCanCompileOfflineMetalShaders && bArchive)
+		if (bArchive)
 		{
 			Input.Environment.CompilerFlags.Add(CFLAG_Archive);
 		}
@@ -3770,23 +3763,26 @@ void GlobalBeginCompileShader(
 			bool bForceFloats = false;
 			bool bEnableMathOptimisations = true;
 			bool bMetalOptimizeForSize = false;
+			bool bAllowsRuntimeShaderCompiling = false;
+			bool bStripIndividualMetalLibs = false;
+			
+			const bool bIsMac = IsPCPlatform(EShaderPlatform(Target.Platform));
+			const TCHAR* RuntimeSettingsClassName = bIsMac ? FMacPlatformProperties<false, false, false>::GetRuntimeSettingsClassName() : FIOSPlatformProperties::GetRuntimeSettingsClassName();
 
-			if (IsPCPlatform(EShaderPlatform(Target.Platform)))
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("ForceFloats"), bForceFloats, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("MetalOptimizeForSize"), bMetalOptimizeForSize, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("AllowsRuntimeShaderCompiling"), bAllowsRuntimeShaderCompiling, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("StripIndividualMetalLibs"), bStripIndividualMetalLibs, GEngineIni);
+			
+			if (bIsMac)
 			{
-				GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("MetalOptimizeForSize"), bMetalOptimizeForSize, GEngineIni);
-                
-                // No half precision support on MacOS at the moment
-                bForceFloats = true;
+				// No half precision support on MacOS at the moment
+				bForceFloats = true;
 			}
 			else
 			{
-				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("ForceFloats"), bForceFloats, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("MetalOptimizeForSize"), bMetalOptimizeForSize, GEngineIni);
-                
 				// Force no development shaders on iOS
 				bAllowDevelopmentShaderCompile = false;
 			}
@@ -3795,6 +3791,26 @@ void GlobalBeginCompileShader(
             
 			Input.Environment.SetCompileArgument(TEXT("METAL_USE_FAST_INTRINSICS"), bAllowFastIntrinsics);
             Input.Environment.SetCompileArgument(TEXT("METAL_OPTIMIZE_FOR_SIZE"), bMetalOptimizeForSize);
+			
+			static const auto CVarSymbols = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Symbols"));
+			static const auto CVarExtraData = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.ExtraData"));
+			
+			if (CVarSymbols && CVarExtraData)
+			{
+				bStripIndividualMetalLibs = bStripIndividualMetalLibs && CVarSymbols->GetInt() == 0 && CVarExtraData->GetInt() == 0;
+			}
+			Input.Environment.SetCompileArgument(TEXT("METAL_STRIP_INDIVIDUAL_METALLIBS"), bStripIndividualMetalLibs);
+			
+			
+			// Check whether we can compile metal shaders to bytecode - avoids poisoning the DDC
+			static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
+			const IShaderFormat* Compiler = TPM.FindShaderFormat(ShaderFormatName);
+			const bool bCanCompileOfflineMetalShaders = Compiler && Compiler->CanCompileBinaryShaders();
+			if (!bCanCompileOfflineMetalShaders)
+			{
+				Input.Environment.CompilerFlags.Add(CFLAG_Debug);
+			}
+			Input.Environment.SetCompileArgument(TEXT("METAL_ALLOW_RUNTIME_SHADER_COMPILING"), !bCanCompileOfflineMetalShaders || bAllowsRuntimeShaderCompiling);
 			
 			// Same as console-variable above, but that's global and this is per-platform, per-project
 			if (!bEnableMathOptimisations)

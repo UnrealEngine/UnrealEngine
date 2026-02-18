@@ -8,6 +8,8 @@
 #include "Misc/Compression.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "MetalBackend.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "RHIDefinitions.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -727,6 +729,8 @@ struct FMetalShaderParameterParserPlatformConfiguration : public FShaderParamete
 	const FString HitGroupSystemVertexBufferName;
 };
 
+extern bool ShouldStripIndividualMetalLib(const FShaderCompilerInput& InputCompilerEnvironment);
+
 void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 					   IRShaderStage& ShaderStageOut,
 					   const FShaderCompilerInput& Input,
@@ -744,10 +748,17 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 	
 	IRError* CompileError = nullptr;
 	IRObject* AirBytecode = CompileCallback(&CompileError);
+	ON_SCOPE_EXIT
+	{
+		if (AirBytecode)
+		{
+			IRObjectDestroy(AirBytecode);
+		}
+	};
 	
 	if (!AirBytecode || CompileError != nullptr)
 	{
-		Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to produce air bytecode for '%s' (%s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char*)IRErrorGetPayload(CompileError)));
+		Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to produce air bytecode for '%s' (%s)!"), *Input.EntryPointName, (CompileError ? ANSI_TO_TCHAR((const char*)IRErrorGetPayload(CompileError)) : TEXT("CompileError NULL")));
 		Output.bSucceeded = false;
 		
 		return;
@@ -842,6 +853,10 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 	
 	// Retrieve the generated .metallib
 	IRMetalLibBinary* GeneratedMetalLib = IRMetalLibBinaryCreate();
+	ON_SCOPE_EXIT
+	{
+		IRMetalLibBinaryDestroy(GeneratedMetalLib);
+	};
 	if (!IRObjectGetMetalLibBinary(AirBytecode, ShaderStageOut, GeneratedMetalLib))
 	{
 		Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to produce a metallib for '%s'!"), *Input.EntryPointName);
@@ -851,21 +866,56 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 	}
 	
 	size_t MetalLibSize = IRMetalLibGetBytecodeSize(GeneratedMetalLib);
-	
-	InMetalBytecode.OutputFile.Reserve(MetalLibSize);
 	InMetalBytecode.OutputFile.SetNum(MetalLibSize);
-	
 	size_t OutMetalLibSize = IRMetalLibGetBytecode(GeneratedMetalLib, reinterpret_cast<uint8_t*>(InMetalBytecode.OutputFile.GetData()));
 	
-	InMetalBytecode.ObjectFile.SetNum(MetalLibSize);
-	
-	// Copy the AIR (needed for serialization below)
-	InMetalBytecode.ObjectFile = InMetalBytecode.OutputFile;
+	const bool bUseNativeShaderLibrary = Input.Environment.CompilerFlags.Contains(CFLAG_Archive);
+	if (bUseNativeShaderLibrary)
+	{
+		// Copy the AIR (needed for native shader library)
+		InMetalBytecode.ObjectFile = InMetalBytecode.OutputFile;
+	}
+	else if (ShouldStripIndividualMetalLib(Input))
+	{
+		// For non-native shader library we need to strip the metallib now
+		// First serialize the metallib to disk and then strip it
+		const FString& TempDir = FMetalCompilerToolchain::Get()->GetLocalTempDir();
+		const FString MetalLibFilePath = FPaths::CreateTempFilename(*TempDir, TEXT("MSCLibrary-"), *FMetalCompilerToolchain::MetalLibraryExtension);
+		
+		ON_SCOPE_EXIT
+		{
+			// Clean up the .metallib file
+			IFileManager::Get().Delete(*MetalLibFilePath);
+		};
+		
+		// Serialize it back to the OutputFile
+		if (!FFileHelper::SaveArrayToFile(InMetalBytecode.OutputFile, *MetalLibFilePath))
+		{
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to write a metallib '%s'!"), *MetalLibFilePath);
+			Output.bSucceeded = false;
+
+			return;
+		}
+		
+		if (!FMetalCompilerToolchain::Get()->StripMetalLib(AppleSDKMac, MetalLibFilePath, MetalLibFilePath))
+		{
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to strip a metallib '%s'!"), *MetalLibFilePath);
+			Output.bSucceeded = false;
+
+			return;
+		}
+		
+		// Serialize it back to the OutputFile
+		if (!FFileHelper::LoadFileToArray(InMetalBytecode.OutputFile, *MetalLibFilePath))
+		{
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to read a metallib '%s'!"), *MetalLibFilePath);
+			Output.bSucceeded = false;
+
+			return;
+		}
+	}
 	
 	Output.bSucceeded = true;
-	
-	IRMetalLibBinaryDestroy(GeneratedMetalLib);
-	IRObjectDestroy(AirBytecode);
 };
 
 void FMetalCompileShaderMSC::DoCompileMetalShader(

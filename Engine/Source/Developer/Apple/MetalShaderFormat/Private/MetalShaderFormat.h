@@ -66,6 +66,8 @@ public:
 	// Takes a Job and compiles a shader. Produces .air and .metallib
 	bool CompileMetalShader(struct FMetalShaderBytecodeJob& Job, struct FMetalShaderBytecode& Output) const;
 	
+	bool StripMetalLib(EAppleSDKType SDK, const FString& InMetalLibFilePath, const FString& OutMetalLibFilePath) const;
+	
 	// Executes 'Command' on the local machine
 	bool ExecGenericCommand(const TCHAR* Command, const TCHAR* Params, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr, bool bIsConsoleApp = false) const;
 	// Executes the metal frontend compiler for 'SDK' on the local or remote machine, depending on the current configuration

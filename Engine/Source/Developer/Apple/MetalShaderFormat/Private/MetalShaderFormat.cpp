@@ -1289,9 +1289,9 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 	}
 
 	// At this point we have an .air file and a .metallib file
-	if (Job.bRetainObjectFile)
+	if (Job.bUseNativeShaderLibrary)
 	{
-		// Retain the .air. This usually means we are using shared native libraries.
+		// Retain the .air.
 		bool bSuccess = FFileHelper::LoadFileToArray(Output.ObjectFile, *LocalOutputMetalAIRFilePath);
 		
 		// Clean up the .air file
@@ -1307,6 +1307,16 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 	{
 		// Clean up the .air file
 		IFileManager::Get().Delete(*LocalOutputMetalAIRFilePath);
+		
+		// For non-native shader library we need to strip the metallib now
+		if (Job.bStripIndividualMetalLibs)
+		{
+			if (!StripMetalLib(SDK, LocalOutputMetalLibFilePath, LocalOutputMetalLibFilePath))
+			{
+				Job.Message = FString::Printf(TEXT("Failed to strip metallib %s"), *LocalOutputMetalLibFilePath);
+				return false;
+			}
+		}
 	}
 
 	{
@@ -1324,5 +1334,33 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 		}
 	}
 
+	return true;
+}
+
+bool FMetalCompilerToolchain::StripMetalLib(EAppleSDKType SDK, const FString& InMetalLibFilePath, const FString& OutMetalLibFilePath) const
+{
+	UE_LOG(LogMetalShaderCompiler, Display, TEXT("Stripping lib %s Size: %lld"), *InMetalLibFilePath, IFileManager::Get().FileSize(*InMetalLibFilePath));
+	
+	// Strip
+	FString MetalStripParams = FString::Printf(TEXT("-S -T -o=\"%s\" \"%s\""), *OutMetalLibFilePath, *InMetalLibFilePath);
+	
+	int32 ReturnCode = 0;
+	FString Results;
+	FString Errors;
+	bool bSuccess = this->ExecMetalStrip(SDK, *MetalStripParams, &ReturnCode, &Results, &Errors);
+	
+	if (!bSuccess || ReturnCode != 0)
+	{
+		UE_LOG(LogShaders, Error, TEXT("Stripping failed: metallib failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+		return false;
+	}
+	
+	int64 FileSize = IFileManager::Get().FileSize(*OutMetalLibFilePath);
+	if (FileSize <= 0)
+	{
+		UE_LOG(LogShaders, Error, TEXT("Stripping failed: metallib size == %lld: %s"), FileSize, *OutMetalLibFilePath);
+		return false;
+	}
+	UE_LOG(LogMetalShaderCompiler, Display, TEXT("Stripped size of %s Size: %lld"), *OutMetalLibFilePath, FileSize);
 	return true;
 }

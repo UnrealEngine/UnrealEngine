@@ -10,33 +10,6 @@
 
 #include <string>
 
-struct FMetalShaderDebugInfoJob
-{
-	FName ShaderFormat;
-	FSHAHash Hash;
-	FString CompilerVersion;
-	FString MinOSVersion;
-	FString DebugInfo;
-	FString MathMode;
-	FString Standard;
-	uint32 SourceCRCLen;
-	uint32 SourceCRC;
-	
-	FString MetalCode;
-};
-
-struct FMetalShaderDebugInfo
-{
-	uint32 UncompressedSize;
-	TArray<uint8> CompressedData;
-	
-	friend FArchive& operator<<( FArchive& Ar, FMetalShaderDebugInfo& Info )
-	{
-		Ar << Info.UncompressedSize << Info.CompressedData;
-		return Ar;
-	}
-};
-
 struct FMetalShaderBytecodeJob
 {
 	FName ShaderFormat;
@@ -56,9 +29,10 @@ struct FMetalShaderBytecodeJob
 	FString ModuleCacheDirectory;
 	uint32 SourceCRCLen;
 	uint32 SourceCRC;
-	bool bRetainObjectFile;
+	bool bUseNativeShaderLibrary;
 	bool bCompileAsPCH;
 	bool bOptimizeForSize;
+	bool bStripIndividualMetalLibs;
 	
 	FString Message;
 	FString Results;
