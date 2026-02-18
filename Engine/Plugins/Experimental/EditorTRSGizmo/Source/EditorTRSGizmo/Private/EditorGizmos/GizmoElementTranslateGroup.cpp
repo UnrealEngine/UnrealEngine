@@ -7,6 +7,7 @@
 #include "BaseGizmos/GizmoElementCylinder.h"
 #include "BaseGizmos/GizmoElementRectangle.h"
 #include "EditorGizmos/EditorGizmoElementSharedInternal.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
 #include "GizmoElementRotateAxis.h"
 #include "GizmoElementTranslateAxis.h"
 
@@ -138,6 +139,21 @@ void UGizmoElementTranslateGroup::Render(IToolsContextRenderAPI* RenderAPI, cons
 				InAxisElement->Render(RenderAPI, CurrentRenderState);
 			}
 		});
+
+		if (PlanarXYElement)
+		{
+			PlanarXYElement->Render(RenderAPI, CurrentRenderState);
+		}
+
+		if (PlanarYZElement)
+		{
+			PlanarYZElement->Render(RenderAPI, CurrentRenderState);
+		}
+
+		if (PlanarXZElement)
+		{
+			PlanarXZElement->Render(RenderAPI, CurrentRenderState);
+		}
 
 		if (UniformElement)
 		{
@@ -347,6 +363,24 @@ void UGizmoElementTranslateGroup::SetAxisEnabled(const EAxisList::Type InAxisLis
 	OriginElement->SetEnabled(bEnableAny);
 }
 
+void UGizmoElementTranslateGroup::SetPlanarEnabled(const EAxisList::Type InAxisListToEnable)
+{
+	auto SetPlanarEnabled = [&](UGizmoElementBox* InPlanarElement, const EAxisList::Type InPlaneAxisPair)
+	{
+		if (!ensure(InPlanarElement))
+		{
+			return;
+		}
+
+		const bool bEnablePlanar = static_cast<uint8>(InAxisListToEnable) & static_cast<uint8>(InPlaneAxisPair);
+		InPlanarElement->SetEnabled(bEnablePlanar);
+	};
+
+	SetPlanarEnabled(PlanarXYElement, EAxisList::XY);
+	SetPlanarEnabled(PlanarYZElement, EAxisList::YZ);
+	SetPlanarEnabled(PlanarXZElement, EAxisList::XZ);
+}
+
 void UGizmoElementTranslateGroup::SetUniformEnabled(const bool bInEnable)
 {
 	if (UniformElement)
@@ -365,12 +399,22 @@ const FGizmoElementTranslateStyle& UGizmoElementTranslateGroup::GetStyle() const
 	return Style;
 }
 
-void UGizmoElementTranslateGroup::SetStyle(const FGizmoElementTranslateStyle& InStyle, const FGizmoElementTranslateAxisStyleOverride& InAxisStyleX, const FGizmoElementTranslateAxisStyleOverride& InAxisStyleY, const FGizmoElementTranslateAxisStyleOverride& InAxisStyleZ)
+void UGizmoElementTranslateGroup::SetStyle(
+	const FGizmoElementTranslateStyle& InStyle,
+	const FGizmoElementTranslateAxisStyleOverride& InAxisStyleX,
+	const FGizmoElementTranslateAxisStyleOverride& InAxisStyleY,
+	const FGizmoElementTranslateAxisStyleOverride& InAxisStyleZ,
+	const FGizmoElementTranslatePlanarStyleOverride& InPlanarStyleXY,
+	const FGizmoElementTranslatePlanarStyleOverride& InPlanarStyleYZ,
+	const FGizmoElementTranslatePlanarStyleOverride& InPlanarStyleXZ)
 {
 	Style = InStyle;
 	StyleX = InAxisStyleX;
 	StyleY = InAxisStyleY;
 	StyleZ = InAxisStyleZ;
+	PlanarXYStyle = InPlanarStyleXY;
+	PlanarYZStyle = InPlanarStyleYZ;
+	PlanarXZStyle = InPlanarStyleXZ;
 
 	ApplyStyle();
 }
@@ -384,13 +428,13 @@ UE::Geometry::FFrame3d UGizmoElementTranslateGroup::MakePlane(const FTransform& 
 		InViewContext,
 		InCoordinateSystem,
 		InAxisList,
-		[this](const EAxisList::Type InAxisList) -> const UGizmoElementBox*
+		[this](const EAxisList::Type AxisList) -> const UGizmoElementBox*
 		{
-			return nullptr;
+			return GetPlanarElement(AxisList);
 		},
-		[this](const EAxisList::Type InAxisList) -> const IPlaneProvider*
+		[this](const EAxisList::Type AxisList) -> const IPlaneProvider*
 		{
-			return GetAxisElement(EAxis::FromAxisList(InAxisList));
+			return GetAxisElement(EAxis::FromAxisList(AxisList));
 		});
 }
 
@@ -401,6 +445,9 @@ void UGizmoElementTranslateGroup::Setup(
 	const FAxisParameters& InAxisX,
 	const FAxisParameters& InAxisY,
 	const FAxisParameters& InAxisZ,
+	const FPlanarParameters& InPlanarXY,
+	const FPlanarParameters& InPlanarYZ,
+	const FPlanarParameters& InPlanarXZ,
 	const uint32 InUniformPartId)
 {
 	using namespace UE::Editor::InteractiveToolsFramework::Private::GizmoElementTranslateAxisSetLocals;
@@ -410,29 +457,67 @@ void UGizmoElementTranslateGroup::Setup(
 		return;
 	}
 
-	auto MakeAxisElement = [&](const FAxisParameters& InParameters)
+	// Axis Elements
 	{
-		FGizmoElementTranslateAxisStyle AxisStyle = InStyle.AxisStyle;
-		InParameters.StyleOverride.ApplyTo(AxisStyle);
+		auto MakeAxisElement = [&](const FAxisParameters& InParameters)
+		{
+			FGizmoElementTranslateAxisStyle AxisStyle = InStyle.AxisStyle;
+			InParameters.StyleOverride.ApplyTo(AxisStyle);
 
-		UGizmoElementTranslateAxis* AxisElement = NewObject<UGizmoElementTranslateAxis>();
-		AxisElement->Setup(
-			InParameters.PartId,
-			InParameters.Axis,
-			AxisStyle);
+			UGizmoElementTranslateAxis* AxisElement = NewObject<UGizmoElementTranslateAxis>();
+			AxisElement->Setup(
+				InParameters.PartId,
+				InParameters.Axis,
+				AxisStyle);
 
-		AxisElement->SetGizmoViewContext(GizmoViewContext);
+			AxisElement->SetGizmoViewContext(GizmoViewContext);
 
-		return AxisElement;
-	};
+			return AxisElement;
+		};
 
-	AxisXElement = MakeAxisElement(InAxisX);
-	AxisYElement = MakeAxisElement(InAxisY);
-	AxisZElement = MakeAxisElement(InAxisZ);
+		AxisXElement = MakeAxisElement(InAxisX);
+		AxisYElement = MakeAxisElement(InAxisY);
+		AxisZElement = MakeAxisElement(InAxisZ);
 
-	Add(AxisXElement);
-	Add(AxisYElement);
-	Add(AxisZElement);
+		Add(AxisXElement);
+		Add(AxisYElement);
+		Add(AxisZElement);
+	}
+
+	// Planar Elements
+	{
+		auto MakePlanarElement = [&](const FPlanarParameters& InParameters)
+		{
+			using namespace UE::Editor::InteractiveToolsFramework::Internal;
+
+			FGizmoElementTranslatePlanarStyle PlanarStyle = InStyle.PlanarStyle;
+			InParameters.StyleOverride.ApplyTo(PlanarStyle);
+
+			const EAxisList::Type PlaneNormalAxis = GetPlaneNormalAxis(InParameters.Axis);
+
+			FVector Normal;
+			FVector Up;
+			FVector Side;
+			GetAxisBasis<FVector::FReal>(PlaneNormalAxis, Normal, Up, Side);
+
+			UGizmoElementBox* BoxElement = NewObject<UGizmoElementBox>();
+			BoxElement->SetPartIdentifier(InParameters.PartId, true);
+			BoxElement->SetUpDirection(Up);
+			BoxElement->SetSideDirection(Side);
+			BoxElement->SetViewDependentType(EGizmoElementViewDependentType::Plane);
+			BoxElement->SetViewDependentAxis(Normal);
+
+			return BoxElement;
+		};
+
+		PlanarXYElement = MakePlanarElement(InPlanarXY);
+		PlanarYZElement = MakePlanarElement(InPlanarYZ);
+		PlanarXZElement = MakePlanarElement(InPlanarXZ);
+
+		Add(PlanarXYElement);
+		Add(PlanarYZElement);
+		Add(PlanarXZElement);
+	}
 
 	// Uniform screen-space element
 	if (!UniformElement)
@@ -557,7 +642,14 @@ void UGizmoElementTranslateGroup::Setup(
 
 	bIsValid = true;
 
-	SetStyle(InStyle, StyleX, StyleY, StyleZ);
+	SetStyle(
+		InStyle,
+		InAxisX.StyleOverride,
+		InAxisY.StyleOverride,
+		InAxisZ.StyleOverride,
+		InPlanarXY.StyleOverride,
+		InPlanarYZ.StyleOverride,
+		InPlanarXZ.StyleOverride);
 
 	UpdateElements();
 }
@@ -633,6 +725,38 @@ UGizmoElementTranslateAxis* UGizmoElementTranslateGroup::GetAxisElement(const EA
 	return nullptr;
 }
 
+UGizmoElementBox* UGizmoElementTranslateGroup::GetPlanarElement(const EAxisList::Type InAxis) const
+{
+	switch (InAxis)
+	{
+	case EAxisList::XY:
+	if (ensure(PlanarXYElement))
+	{
+		return PlanarXYElement;
+	}
+	break;
+
+	case EAxisList::YZ:
+	if (ensure(PlanarYZElement))
+	{
+		return PlanarYZElement;
+	}
+	break;
+
+	case EAxisList::XZ:
+	if (ensure(PlanarXZElement))
+	{
+		return PlanarXZElement;
+	}
+	break;
+
+	default:
+		return nullptr;
+	}
+
+	return nullptr;
+}
+
 void UGizmoElementTranslateGroup::ApplyStyle()
 {
 	if (!bIsValid)
@@ -663,6 +787,47 @@ void UGizmoElementTranslateGroup::ApplyStyle()
 	UpdateAxisElement(AxisZElement, StyleZ);
 
 	const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
+
+	auto UpdatePlanarElement = [&, SizeCoefficient](UGizmoElementBox* InPlanarElement, const FGizmoElementTranslatePlanarStyleOverride& InPlanarStyleOverride, const EAxisList::Type InPlaneAxis)
+	{
+		if (!InPlanarElement)
+		{
+			return;
+		}
+
+		using namespace UE::Editor::InteractiveToolsFramework::Internal;
+
+		FGizmoElementTranslatePlanarStyle PlanarStyle = Style.PlanarStyle;
+		InPlanarStyleOverride.ApplyTo(PlanarStyle);
+
+		const EAxisList::Type PlaneNormalAxis = GetPlaneNormalAxis(InPlaneAxis);
+
+		// The two vectors below are used for positive offsets, so we convert them from cartesian (might be negative) to UE handedness, depending on the current coordinate system
+		FVector UnusedForwardAxis;
+		FVector PositiveUpDirection;
+		FVector PositiveSideDirection;
+		GetSignedAxisBasis(PlaneNormalAxis, UnusedForwardAxis, PositiveUpDirection, PositiveSideDirection);
+
+		const float PlanarSize = PlanarStyle.Size * PlanarStyle.SizeMultiplier;
+
+		// Prevent the handles from being centered (or negative)
+		const float MinOffsetFromOrigin = PlanarSize * 0.5f;
+		const FVector PlanarHandleCenter = (PositiveUpDirection + PositiveSideDirection) * FMath::Max(MinOffsetFromOrigin, PlanarStyle.OffsetFromOrigin) * SizeCoefficient;
+
+		InPlanarElement->SetCenter(PlanarHandleCenter);
+		InPlanarElement->SetDimensions(FVector(PlanarStyle.Thickness * PlanarStyle.LineThicknessMultiplier, PlanarSize, PlanarSize) * SizeCoefficient);
+
+		using namespace UE::Editor::InteractiveToolsFramework;
+
+		ApplyMaterialsToElement(InPlanarElement, PlanarStyle.Materials);
+		ApplyColorsToElement(InPlanarElement, PlanarStyle.Colors);
+
+		InPlanarElement->SetPixelHitDistanceThreshold(PlanarStyle.PixelHitDistanceThreshold);
+	};
+
+	UpdatePlanarElement(PlanarXYElement, PlanarXYStyle, EAxisList::XY);
+	UpdatePlanarElement(PlanarYZElement, PlanarYZStyle, EAxisList::YZ);
+	UpdatePlanarElement(PlanarXZElement, PlanarXZStyle, EAxisList::XZ);
 
 	auto UpdateUniformElement = [Style = Style, SizeCoefficient](UGizmoElementLineBase* InElement)
 	{

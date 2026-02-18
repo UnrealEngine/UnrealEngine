@@ -200,15 +200,20 @@ void UGizmoElementScaleGroup::SetAxisEnabled(const EAxisList::Type InAxisListToE
 
 void UGizmoElementScaleGroup::SetPlanarEnabled(const EAxisList::Type InAxisListToEnable)
 {
-	auto SetPlanarEnabled = [&](UGizmoElementBox* InPlanarElement, const EAxisList::Type InPlaneNormalAxis)
+	auto SetPlanarEnabled = [&](UGizmoElementBox* InPlanarElement, const EAxisList::Type InPlaneAxisPair)
 	{
-		const bool bEnablePlanar = static_cast<uint8>(InAxisListToEnable) & static_cast<uint8>(InPlaneNormalAxis);
+		if (!ensure(InPlanarElement))
+		{
+			return;
+		}
+		
+		const bool bEnablePlanar = static_cast<uint8>(InAxisListToEnable) & static_cast<uint8>(InPlaneAxisPair);
 		InPlanarElement->SetEnabled(bEnablePlanar);
 	};
 
-	SetPlanarEnabled(PlanarXYElement, EAxisList::X);
-	SetPlanarEnabled(PlanarYZElement, EAxisList::Y);
-	SetPlanarEnabled(PlanarXZElement, EAxisList::Z);
+	SetPlanarEnabled(PlanarXYElement, EAxisList::XY);
+	SetPlanarEnabled(PlanarYZElement, EAxisList::YZ);
+	SetPlanarEnabled(PlanarXZElement, EAxisList::XZ);
 }
 
 const FGizmoElementScaleStyle& UGizmoElementScaleGroup::GetStyle() const

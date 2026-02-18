@@ -74,16 +74,16 @@ public:
 	/** Per-Axis parameters. */
 	struct FAxisParameters
 	{
-		uint32 PartId;
-		EAxisList::Type Axis;
+		uint32 PartId = 0;
+		EAxisList::Type Axis = EAxisList::None;
 		FGizmoElementTranslateAxisStyleOverride StyleOverride;
 	};
 
 	/** Per-Plane parameters. */
 	struct FPlanarParameters
 	{
-		uint32 PartId;
-		EAxisList::Type Axis;
+		uint32 PartId = 0;
+		EAxisList::Type Axis = EAxisList::None;
 		FGizmoElementTranslatePlanarStyleOverride StyleOverride;
 	};
 
@@ -119,6 +119,9 @@ public:
 	/** Enables the elements specified in the provided AxisList, and disables those that aren't.. */
 	void SetAxisEnabled(const EAxisList::Type InAxisListToEnable);
 
+	/** Enables the planar elements specified in the provided AxisList and disables those that aren't. */
+	void SetPlanarEnabled(const EAxisList::Type InAxisListToEnable);
+
 	/** Enables the uniform screen-space element. */
 	void SetUniformEnabled(const bool bInEnable);
 
@@ -129,7 +132,10 @@ public:
 		const FGizmoElementTranslateStyle& InStyle,
 		const FGizmoElementTranslateAxisStyleOverride& InAxisStyleX,
 		const FGizmoElementTranslateAxisStyleOverride& InAxisStyleY,
-		const FGizmoElementTranslateAxisStyleOverride& InAxisStyleZ);
+		const FGizmoElementTranslateAxisStyleOverride& InAxisStyleZ,
+		const FGizmoElementTranslatePlanarStyleOverride& InPlanarStyleXY,
+		const FGizmoElementTranslatePlanarStyleOverride& InPlanarStyleYZ,
+		const FGizmoElementTranslatePlanarStyleOverride& InPlanarStyleXZ);
 
 	//~ Begin IPlaneProvider
 	virtual UE::Geometry::FFrame3d MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const EAxisList::Type InAxisList) const override;
@@ -142,6 +148,9 @@ public:
 		const FAxisParameters& InAxisX,
 		const FAxisParameters& InAxisY,
 		const FAxisParameters& InAxisZ,
+		const FPlanarParameters& InPlanarXY,
+		const FPlanarParameters& InPlanarYZ,
+		const FPlanarParameters& InPlanarXZ,
 		const uint32 InUniformPartId);
 
 	void UpdateElements();
@@ -151,6 +160,7 @@ public:
 	void EndDelta();
 
 	UGizmoElementTranslateAxis* GetAxisElement(const EAxis::Type InAxis) const;
+	UGizmoElementBox* GetPlanarElement(const EAxisList::Type InAxis) const;
 
 private:
 	void ApplyStyle();
@@ -187,6 +197,18 @@ private:
 	UPROPERTY()
 	FGizmoElementTranslateAxisStyleOverride StyleZ;
 
+	/** Optional overrides for the XY plane. */
+	UPROPERTY()
+	FGizmoElementTranslatePlanarStyleOverride PlanarXYStyle;
+
+	/** Optional overrides for the YZ plane. */
+	UPROPERTY()
+	FGizmoElementTranslatePlanarStyleOverride PlanarYZStyle;
+
+	/** Optional overrides for the XZ plane. */
+	UPROPERTY()
+	FGizmoElementTranslatePlanarStyleOverride PlanarXZStyle;
+
 	/** Axis X element. */
 	UPROPERTY()
 	TObjectPtr<UGizmoElementTranslateAxis> AxisXElement;
@@ -198,6 +220,18 @@ private:
 	/** Axis Z element. */
 	UPROPERTY()
 	TObjectPtr<UGizmoElementTranslateAxis> AxisZElement;
+
+	/** Planar XY element. */
+	UPROPERTY()
+	TObjectPtr<UGizmoElementBox> PlanarXYElement;
+
+	/** Planar YZ element. */
+	UPROPERTY()
+	TObjectPtr<UGizmoElementBox> PlanarYZElement;
+
+	/** Planar XZ element. */
+	UPROPERTY()
+	TObjectPtr<UGizmoElementBox> PlanarXZElement;
 
 	/** Uniform element. */
 	UPROPERTY()

@@ -510,9 +510,6 @@ protected:
 	/** Enable scale using specified axis list */
 	UE_API virtual void EnableScale(EAxisList::Type InAxisListToDraw) override;
 
-	/** Enable planar handles used by translate and scale */
-	UE_API virtual void EnablePlanarObjects(bool bTranslate, bool bEnableX, bool bEnableY, bool bEnableZ) override;
-
 	/** Construct translate group. AxisList should be XYZ or LUF, not the subset of axis' being currently edited. */
 	UE_API virtual UGizmoElementTranslateGroup* MakeTranslateGroup(const EAxisList::Type InAxisList);
 
@@ -552,22 +549,6 @@ protected:
 
 	/** Updates the given rotate axis arc handle with the current parameters (ie. size coefficient) */
 	UE_API virtual void UpdateRotateAxisArc(UGizmoElementArc* InElement, UMaterialInterface* InMaterial);
-
-	/** Construct uniform scale handle */
-	// UE_API virtual UGizmoElementBox* MakeUniformScaleHandle();
-
-	/** Updates the given uniform scale handle with the current parameters (ie. size coefficient) */
-	// UE_API virtual void UpdateUniformScaleHandle(UGizmoElementBox* InElement);
-
-	/** Construct planar axis handle */
-	UE_API virtual UGizmoElementBox* MakePlanarHandleWithMaterials(ETransformGizmoPartIdentifier InPartId, const FVector& InUpDirection, const FVector& InSideDirection, const FVector& InPlaneNormal,
-		const FGizmoPerStateValueMaterialVariant& InMaterials);
-
-	/** Updates the given uniform scale handle with the current parameters (ie. size coefficient) */
-	UE_API virtual void UpdatePlanarHandle(UGizmoElementBox* InElement, const FVector& InUpDirection, const FVector& InSideDirection, const FGizmoPerStateValueMaterialVariant& InMaterials);
-
-	/** Updates the given uniform scale handle with the current parameters (ie. size coefficient) */
-	UE_API virtual void UpdatePlanarHandle(UGizmoElementBox* InElement, const FVector& InUpDirection, const FVector& InSideDirection) override;
 
 	/** Construct arcball screen space handle */
 	UE_API virtual UGizmoElementCircle* MakeArcballCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor) override;

@@ -344,6 +344,25 @@ namespace UE::Editor::InteractiveToolsFramework
 					MakeTranslateAxisStyleOverride(InGizmo, InAxis)
 				};
 			}
+
+			static FGizmoElementTranslatePlanarStyleOverride MakeTranslatePlanarStyleOverride(UEditorTRSGizmo& InGizmo, const EAxisList::Type InAxis, const EAxis::Type InNormalAxis)
+			{
+				FGizmoElementTranslatePlanarStyleOverride StyleOverride;
+				StyleOverride.Colors = InGizmo.GetAxisColors(InAxis);
+				StyleOverride.Materials = InGizmo.GetAxisMaterials(InNormalAxis);
+				StyleOverride.VertexColorMaterial = InGizmo.TransparentVertexColorMaterial;
+
+				return StyleOverride;
+			}
+
+			static UGizmoElementTranslateGroup::FPlanarParameters MakeTranslatePlanarParameters(UEditorTRSGizmo& InGizmo, const ETransformGizmoPartIdentifier InPartId, const EAxisList::Type InAxis, const EAxis::Type InNormalAxis)
+			{
+				return UGizmoElementTranslateGroup::FPlanarParameters{
+					static_cast<uint32>(InPartId),
+					InAxis,
+					MakeTranslatePlanarStyleOverride(InGizmo, InAxis, InNormalAxis)
+				};
+			}
 			
 			static EGizmoElementTranslateShowFlags GizmoShowFlagsToTranslateShowFlags(const ETransformGizmoShowFlags InShowFlags)
 			{
@@ -393,14 +412,34 @@ namespace UE::Editor::InteractiveToolsFramework
 				return ElementStyle;
 			}
 
+			static FGizmoElementTranslatePlanarStyle MakeTranslatePlanarStyle(const FTransformGizmoStyle& InParentStyle, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
+			{
+				FGizmoElementTranslatePlanarStyle ElementStyle = InParentStyle.TranslateStyle.PlanarStyle;
+				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
+				ElementStyle.SizeCoefficient = InSizeCoefficient;
+				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
+				ElementStyle.OffsetFromOrigin = InParentStyle.PlanarAxisOffsetFromOrigin;
+				ElementStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
+
+				return ElementStyle;
+			}
+
+			static FGizmoElementTranslatePlanarStyle MakeTranslatePlanarStyle(const FTransformGizmoStyle& InParentStyle, const FGizmoPerStateValueMaterialVariant& InMaterials, const FGizmoPerStateValueLinearColor& InColors, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
+			{
+				FGizmoElementTranslatePlanarStyle ElementStyle = MakeTranslatePlanarStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
+				ElementStyle.Materials = InMaterials;
+				ElementStyle.Colors = InColors;
+
+				return ElementStyle;
+			}
+
 			static FGizmoElementTranslateStyle MakeTranslateStyle(const FTransformGizmoStyle& InParentStyle, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
 			{
 				FGizmoElementTranslateStyle ElementStyle = InParentStyle.TranslateStyle;
 				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
 				ElementStyle.AxisStyle = MakeTranslateAxisStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
-				ElementStyle.PlanarStyle.OffsetFromOrigin = InParentStyle.PlanarAxisOffsetFromOrigin;
-				ElementStyle.PlanarStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
+				ElementStyle.PlanarStyle = MakeTranslatePlanarStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
 				ElementStyle.UniformStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.UniformStyle.LineColors.Default = InParentStyle.GreyColor;
 				ElementStyle.UniformStyle.Materials.Default = FGizmoMaterialVariant{ InVertexColorMaterial, { } };
@@ -414,6 +453,7 @@ namespace UE::Editor::InteractiveToolsFramework
 			{
 				FGizmoElementTranslateStyle ElementStyle = MakeTranslateStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
 				ElementStyle.AxisStyle = MakeTranslateAxisStyle(InParentStyle, InMaterials, InColors, InVertexColorMaterial, InSizeCoefficient);
+				ElementStyle.PlanarStyle = MakeTranslatePlanarStyle(InParentStyle, InMaterials, InColors, InVertexColorMaterial, InSizeCoefficient);
 
 				return ElementStyle;
 			}
@@ -2290,7 +2330,6 @@ void UEditorTRSGizmo::EnableTranslate(EAxisList::Type InAxisListToDraw)
 
 	if (!TranslateGroupElement)
 	{
-		// @todo: get XYZ or LUF?
 		TranslateGroupElement = MakeTranslateGroup(EAxisList::XYZ);
 		GizmoElementRoot->Add(TranslateGroupElement);
 	}
@@ -2298,54 +2337,8 @@ void UEditorTRSGizmo::EnableTranslate(EAxisList::Type InAxisListToDraw)
 	if (TranslateGroupElement)
 	{
 		TranslateGroupElement->SetAxisEnabled(InAxisListToDraw);
+		TranslateGroupElement->SetPlanarEnabled(UE::Editor::GizmoMath::GetAxisListFromBools(bEnableX, bEnableY, bEnableZ));
 		TranslateGroupElement->SetUniformEnabled(bEnableAny);
-	}
-
-	EnablePlanarObjects(true, bEnableX, bEnableY, bEnableZ);
-}
-
-void UEditorTRSGizmo::EnablePlanarObjects(bool bTranslate, bool bEnableX, bool bEnableY, bool bEnableZ)
-{
-	check(GizmoElementRoot);
-
-	auto EnablePlanarElement = [this](
-		TObjectPtr<UGizmoElementBox>& PlanarElement,
-		ETransformGizmoPartIdentifier PartId,
-		const FVector& Axis0,
-		const FVector& Axis1,
-		const FVector& Axis2,
-		const FGizmoPerStateValueMaterialVariant& InMaterials,
-		bool bEnable)
-	{
-		if (bEnable && PlanarElement == nullptr)
-		{
-			PlanarElement = MakePlanarHandleWithMaterials(PartId, Axis0, Axis1, Axis2, InMaterials);
-			GizmoElementRoot->Add(PlanarElement);
-		}
-
-		if (PlanarElement)
-		{
-			PlanarElement->SetEnabled(bEnable);
-		}
-	};
-
-	const bool bEnableXY = bEnableX && bEnableY;
-	const bool bEnableYZ = bEnableY && bEnableZ;
-	const bool bEnableXZ = bEnableX && bEnableZ;
-
-	const FVector XAxis = FVector::XAxisVector;
-	const FVector YAxis = FVector::YAxisVector;
-	const FVector ZAxis = FVector::ZAxisVector;
-
-	const FGizmoPerStateValueMaterialVariant GizmoMaterialsX = GetAxisMaterials(EAxis::X);
-	const FGizmoPerStateValueMaterialVariant GizmoMaterialsY = GetAxisMaterials(EAxis::Y);
-	const FGizmoPerStateValueMaterialVariant GizmoMaterialsZ = GetAxisMaterials(EAxis::Z);
-
-	if (bTranslate)
-	{
-		EnablePlanarElement(TranslatePlanarXYElement, ETransformGizmoPartIdentifier::TranslateXYPlanar, XAxis, YAxis, ZAxis, GizmoMaterialsZ, bEnableXY);
-		EnablePlanarElement(TranslatePlanarYZElement, ETransformGizmoPartIdentifier::TranslateYZPlanar, YAxis, ZAxis, XAxis, GizmoMaterialsX, bEnableYZ);
-		EnablePlanarElement(TranslatePlanarXZElement, ETransformGizmoPartIdentifier::TranslateXZPlanar, ZAxis, XAxis, YAxis, GizmoMaterialsY, bEnableXZ);
 	}
 }
 
@@ -2362,7 +2355,6 @@ void UEditorTRSGizmo::EnableRotate(EAxisList::Type InAxisListToDraw)
 	{
 		if (!RotateAxisSetElement)
 		{
-			// @todo: get XYZ or LUF?
 			RotateAxisSetElement = MakeRotateAxisSet(EAxisList::XYZ);
 			GizmoElementRoot->Add(RotateAxisSetElement);
 		}
@@ -2443,7 +2435,6 @@ void UEditorTRSGizmo::EnableScale(EAxisList::Type InAxisListToDraw)
 
 	if (!ScaleGroupElement)
 	{
-		// @todo: get XYZ or LUF?
 		ScaleGroupElement = MakeScaleGroup(EAxisList::XYZ);
 		GizmoElementRoot->Add(ScaleGroupElement);
 	}
@@ -2717,6 +2708,9 @@ UGizmoElementTranslateGroup* UEditorTRSGizmo::MakeTranslateGroup(const EAxisList
 		FTransformGizmoAccessorPrivate::MakeTranslateAxisParameters(*this, ETransformGizmoPartIdentifier::TranslateXAxis, EAxis::X),
 		FTransformGizmoAccessorPrivate::MakeTranslateAxisParameters(*this, ETransformGizmoPartIdentifier::TranslateYAxis, EAxis::Y),
 		FTransformGizmoAccessorPrivate::MakeTranslateAxisParameters(*this, ETransformGizmoPartIdentifier::TranslateZAxis, EAxis::Z),
+		FTransformGizmoAccessorPrivate::MakeTranslatePlanarParameters(*this, ETransformGizmoPartIdentifier::TranslateXYPlanar, EAxisList::XY, EAxis::Z),
+		FTransformGizmoAccessorPrivate::MakeTranslatePlanarParameters(*this, ETransformGizmoPartIdentifier::TranslateYZPlanar, EAxisList::YZ, EAxis::X),
+		FTransformGizmoAccessorPrivate::MakeTranslatePlanarParameters(*this, ETransformGizmoPartIdentifier::TranslateXZPlanar, EAxisList::XZ, EAxis::Y),
 		static_cast<uint32>(ETransformGizmoPartIdentifier::TranslateScreenSpace));
 
 	Element->SetGetCurrentSnappingSettingsFunction([QueriesAPI = GetGizmoManager()->GetContextQueriesAPI()]() -> FToolContextSnappingConfiguration
@@ -2752,10 +2746,13 @@ void UEditorTRSGizmo::UpdateTranslateGroup(UGizmoElementTranslateGroup* InElemen
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
 
 	InElement->SetStyle(
-	FTransformGizmoAccessorPrivate::MakeTranslateStyle(Style, TransparentVertexColorMaterial, GetSizeCoefficient()),
+		FTransformGizmoAccessorPrivate::MakeTranslateStyle(Style, TransparentVertexColorMaterial, GetSizeCoefficient()),
 		FTransformGizmoAccessorPrivate::MakeTranslateAxisStyleOverride(*this, EAxis::X),
 		FTransformGizmoAccessorPrivate::MakeTranslateAxisStyleOverride(*this, EAxis::Y),
-		FTransformGizmoAccessorPrivate::MakeTranslateAxisStyleOverride(*this, EAxis::Z));
+		FTransformGizmoAccessorPrivate::MakeTranslateAxisStyleOverride(*this, EAxis::Z),
+		FTransformGizmoAccessorPrivate::MakeTranslatePlanarStyleOverride(*this, EAxisList::XY, EAxis::Z),
+		FTransformGizmoAccessorPrivate::MakeTranslatePlanarStyleOverride(*this, EAxisList::YZ, EAxis::X),
+		FTransformGizmoAccessorPrivate::MakeTranslatePlanarStyleOverride(*this, EAxisList::XZ, EAxis::Y));
 
 	InElement->UpdateElements();
 }
@@ -2822,81 +2819,6 @@ void UEditorTRSGizmo::UpdateScaleGroup(UGizmoElementScaleGroup* InElement)
 	InElement->SetInteraction(Interaction.ScaleInteraction);
 
 	InElement->UpdateElements();
-}
-
-UGizmoElementBox* UEditorTRSGizmo::MakePlanarHandleWithMaterials(ETransformGizmoPartIdentifier InPartId, const FVector& InUpDirection, const FVector& InSideDirection, const FVector& InPlaneNormal,
-	const FGizmoPerStateValueMaterialVariant& InMaterials)
-{
-	FVector UpDirection = InUpDirection;
-	FVector SideDirection = InSideDirection;
-	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
-	{
-		if (InPartId == ETransformGizmoPartIdentifier::TranslateXYPlanar || InPartId == ETransformGizmoPartIdentifier::ScaleXYPlanar)
-		{
-			SideDirection = -SideDirection;
-		}
-		if (InPartId == ETransformGizmoPartIdentifier::TranslateYZPlanar || InPartId == ETransformGizmoPartIdentifier::ScaleYZPlanar)
-		{
-			UpDirection = -UpDirection;
-		}
-	}
-
-	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
-
-	UGizmoElementBox* BoxElement = NewObject<UGizmoElementBox>();
-	BoxElement->SetPartIdentifier(static_cast<uint32>(InPartId), true);
-	BoxElement->SetUpDirection(UpDirection);
-	BoxElement->SetSideDirection(SideDirection);
-	BoxElement->SetViewDependentType(EGizmoElementViewDependentType::Plane);
-	BoxElement->SetViewDependentAxis(InPlaneNormal);
-	BoxElement->SetViewDependentAngleTol(FMath::DegreesToRadians(5.0f));
-
-	UpdatePlanarHandle(BoxElement, UpDirection, SideDirection, InMaterials);
-
-	return BoxElement;
-}
-
-void UEditorTRSGizmo::UpdatePlanarHandle(UGizmoElementBox* InElement, const FVector& InUpDirection, const FVector& InSideDirection, const FGizmoPerStateValueMaterialVariant& InMaterials)
-{
-	if (!InElement)
-	{
-		return;
-	}
-
-	using namespace UE::Editor::InteractiveToolsFramework;
-	ApplyMaterialsToElement(InElement, InMaterials);
-
-	UpdatePlanarHandle(InElement, InUpDirection, InSideDirection);
-}
-
-void UEditorTRSGizmo::UpdatePlanarHandle(UGizmoElementBox* InElement, const FVector& InUpDirection, const FVector& InSideDirection)
-{
-	if (!InElement)
-    {
-    	return;
-    }
-
-    const float SizeCoeff = GetSizeCoefficient();
-
-	// Updates the style with parent overrides
-	FGizmoElementTranslatePlanarStyle LocalStyle(Style.TranslateStyle.PlanarStyle);
-	LocalStyle.LineThicknessMultiplier = Style.LineThicknessMultiplier;
-	LocalStyle.OffsetFromOrigin = Style.PlanarAxisOffsetFromOrigin;
-	LocalStyle.SizeMultiplier = Style.HandleSizeMultiplier;
-
-	const float PlanarSize = LocalStyle.Size * LocalStyle.SizeMultiplier;
-
-	// Prevent the handles from being centered (or negative)
-	const float MinOffsetFromOrigin = PlanarSize * 0.5f;
-    const FVector PlanarHandleCenter = (InUpDirection + InSideDirection) * FMath::Max(MinOffsetFromOrigin, LocalStyle.OffsetFromOrigin) * SizeCoeff;
-
-	InElement->SetCenter(PlanarHandleCenter);
-	InElement->SetDimensions(FVector(LocalStyle.Thickness * LocalStyle.LineThicknessMultiplier, PlanarSize, PlanarSize) * SizeCoeff);
-
-	InElement->SetHoverVertexColor(Style.HoverColor);
-	InElement->SetInteractVertexColor(Style.InteractColor);
-
-	UpdateElement(InElement, LocalStyle);
 }
 
 UGizmoElementTorus* UEditorTRSGizmo::MakeRotateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& TorusAxis0, const FVector& TorusAxis1, UMaterialInterface* InMaterial)
@@ -3315,10 +3237,6 @@ void UEditorTRSGizmo::UpdateElements()
 		UpdateRotateAxis(RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::Y), EAxis::Y);
 		UpdateRotateAxis(RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::Z), EAxis::Z);
 	}
-
-	UpdatePlanarHandle(TranslatePlanarXYElement, XAxis, YAxis);
-	UpdatePlanarHandle(TranslatePlanarYZElement, YAxis, ZAxis);
-	UpdatePlanarHandle(TranslatePlanarXZElement, XAxis, ZAxis);
 
 	UpdateTranslateGroup(TranslateGroupElement);
 	UpdateRotateAxisSet(RotateAxisSetElement);
