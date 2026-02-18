@@ -23,6 +23,11 @@
 //Forward Declarations
 struct FPolyglotTextData;
 
+namespace UE::Online::Download::Android
+{
+	struct FDownloadManager;
+}
+
 /**
  * Manages Background Http request that are currently being processed if we are on an Android Platform
  */
@@ -223,6 +228,8 @@ protected:
 	//We only want to respond to certain broadcast java-side work if we have scheduled BGWork
 	//otherwise it could be stale work from a previous executables run that would look like an error state (Requests we haven't queued yet, etc)
 	static volatile int32 bHasManagerScheduledBGWork;
+	
+	friend UE::Online::Download::Android::FDownloadManager;
 };
 
 //WARNING: These values MUST stay in sync with their values in DownloadWorkerParameterKeys.java!

@@ -3,20 +3,21 @@
 package com.epicgames.unreal.network;
 
 import android.content.Context;
+
 import androidx.annotation.NonNull;
 
 public interface NetworkConnectivityClient {
-    public enum NetworkTransportType {
-        WIFI,
-        VPN,
-        ETHERNET,
-        CELLULAR,
-        BLUETOOTH,
-        UNKNOWN
-    }
+	enum NetworkTransportType {
+		WIFI,
+		VPN,
+		ETHERNET,
+		CELLULAR,
+		BLUETOOTH,
+		UNKNOWN
+	}
 
-    public interface Listener {
-        void onNetworkAvailable(NetworkTransportType networkTransportType);
+	interface Listener {
+		void onNetworkAvailable(NetworkTransportType networkTransportType, boolean isNetworkMetered);
 
 		void onNetworkLost();
 	}

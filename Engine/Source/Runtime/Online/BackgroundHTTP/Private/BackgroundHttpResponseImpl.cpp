@@ -8,8 +8,13 @@
 #include "Misc/Paths.h"
 
 FBackgroundHttpResponseImpl::FBackgroundHttpResponseImpl()
-	: TempContentFilePath()
-	, ResponseCode(EHttpResponseCodes::Unknown)
+	: ResponseCode(EHttpResponseCodes::Unknown)
+{
+}
+
+FBackgroundHttpResponseImpl::FBackgroundHttpResponseImpl(FString InTempContentFilePath, int32 InResponseCode)
+	: TempContentFilePath{MoveTemp(InTempContentFilePath)}
+	, ResponseCode{InResponseCode}
 {
 }
 

@@ -12,8 +12,9 @@ import java.io.IOException;
 import java.io.FileWriter;
 import java.io.FileReader;
 
-import java.util.List;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.IntStream;
 
 import com.epicgames.unreal.download.DownloadProgressListener;
 
@@ -23,7 +24,7 @@ public class DownloadDescription
 	//
 	//Serialized Members -- Pulled from WorkerParameters
 	//
-	public List<String> URLs;
+	public String[] URLs;
 	public String RequestID = null;
 	public String DestinationLocation = null;
 	public int RequestPriority = 0;
@@ -61,9 +62,26 @@ public class DownloadDescription
 	public long DownloadPauseTime = 0;
 	public long TotalPausedTime = 0;
 
+	// Fields used for final metrics
+	public long DownloadDuration = 0;
+	public long DownloadStartTimeUTC = 0;
+	public long DownloadEndTimeUTC = 0;
+	
 	public DownloadDescription()
 	{
-		URLs = new ArrayList<String>();
+	}
+
+	public DownloadDescription(String RequestID, String DestinationLocation, int MaxRetryCount, int IndividualURLRetryCount, int RequestPriority, int GroupID, String[] URLs, boolean bIsPaused, long TotalBytesNeeded)
+	{
+		this.RequestID = RequestID;
+		this.DestinationLocation = DestinationLocation;
+		this.MaxRetryCount = MaxRetryCount;
+		this.IndividualURLRetryCount = IndividualURLRetryCount;
+		this.RequestPriority = RequestPriority;
+		this.GroupID = GroupID;
+		this.URLs = URLs;
+		this.bIsPaused = bIsPaused;
+		this.TotalBytesNeeded = TotalBytesNeeded;
 	}
 	
 	public static ArrayList<DownloadDescription> BuildDescriptionArray()
@@ -221,12 +239,7 @@ public class DownloadDescription
 			if (false == jObject.isNull(URLKey))
 			{
 				org.json.JSONArray JSONURLs = jObject.getJSONArray(URLKey);
-				
-				int NumURLs = JSONURLs.length();
-				for (int URLIndex = 0; URLIndex < NumURLs; ++URLIndex)
-				{
-					ReturnedDescription.URLs.add(JSONURLs.optString(URLIndex));
-				}
+				ReturnedDescription.URLs = IntStream.range(0, JSONURLs.length()).mapToObj(JSONURLs::optString).toArray(String[]::new);
 			}
 
 			if (false == jObject.isNull(bHasCompletedKey))
@@ -262,8 +275,8 @@ public class DownloadDescription
 		try 
 		{
 			org.json.JSONArray URLArray = new org.json.JSONArray();
-			for (int URLIndex = 0; URLIndex < URLs.size(); ++URLIndex) {
-				URLArray.put(URLs.get(URLIndex));
+			for (String URL : URLs) {
+				URLArray.put(URL);
 			}
 
 			JSONObj.put(URLKey, URLArray);
@@ -318,13 +331,13 @@ public class DownloadDescription
 	//Requires the URLs lists to match exactly
 	public boolean HasExactSameURLs(DownloadDescription Other)
 	{
-		return ((this.URLs.size() == Other.URLs.size()) && (!this.HasNewURLs(Other)));
+		return ((this.URLs.length == Other.URLs.length) && (!this.HasNewURLs(Other)));
 	}
 	
 	//This only requires that our DestinationLocation has all the same URLs as the Other, but it can have more.
 	public boolean HasNewURLs(DownloadDescription Other)
 	{
-		return (!this.URLs.containsAll(Other.URLs));
+		return !List.of(this.URLs).containsAll(List.of(Other.URLs));
 	}
 	
 	public boolean HasNewDestinationLocation(DownloadDescription Other)

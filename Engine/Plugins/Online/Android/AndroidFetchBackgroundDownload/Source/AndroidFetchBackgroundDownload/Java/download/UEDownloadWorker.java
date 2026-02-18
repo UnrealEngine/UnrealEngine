@@ -26,6 +26,7 @@ import java.io.File;
 import com.epicgames.unreal.GameActivity;
 
 import com.epicgames.unreal.Logger;
+import com.epicgames.unreal.download.datastructs.DownloadDescription;
 import com.epicgames.unreal.workmanager.UEWorker;
 
 import com.epicgames.unreal.download.datastructs.DownloadNotificationDescription;
@@ -157,7 +158,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		{
 			NetworkListener = new NetworkConnectivityClient.Listener() {
 				@Override
-				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType) {
+				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType, boolean isNetworkMetered) {
 					bLostNetwork = false;
 					if (mFetchManager != null) {
 						mFetchManager.NetworkAvailable();
@@ -782,7 +783,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	// DownloadCompletionListener Implementation
 	//
 	@Override
-	public void OnDownloadProgress(String DestinationLocation, long TotalBytesWritten, long BytesWrittenSinceLastCall)
+	public void OnDownloadProgress(@NonNull String DestinationLocation, long TotalBytesWritten, long BytesWrittenSinceLastCall)
 	{
 		if (!bGameThreadIsActive)
 		{
@@ -812,7 +813,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	}
 	
 	@Override
-	public void OnDownloadComplete(String DestinationLocation, EDownloadCompleteReason CompleteReason)
+	public void OnDownloadComplete(@NonNull String DestinationLocation, EDownloadCompleteReason CompleteReason)
 	{
 		if (!bGameThreadIsActive)
 		{
@@ -831,7 +832,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	}
 
 	@Override
-	public void OnDownloadMetrics(String DestinationLocation, long TotalBytesDownloaded, long DownloadDuration, long DownloadStartTimeUTC, long DownloadEndTimeUTC)
+	public void OnDownloadMetrics(@NonNull String DestinationLocation, long TotalBytesDownloaded, long DownloadDuration, long DownloadStartTimeUTC, long DownloadEndTimeUTC)
 	{
 		if (!bGameThreadIsActive)
 		{
@@ -900,17 +901,9 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	}
 
 	@Override
-	public void OnDownloadEnqueued(String DestinationLocation, boolean bEnqueueSuccess)
+	public void OnDownloadEnqueued(@NonNull DownloadDescription DownloadDescription)
 	{
-		if (bEnqueueSuccess)
-		{
-			Log.verbose("Enqueue success:" + DestinationLocation);
-		}
-		else
-		{
-			Log.debug("Enqueue failure, retrying request:" + DestinationLocation);
-			mFetchManager.RetryDownload(DestinationLocation);
-		}
+		Log.verbose("Enqueue success:" + DownloadDescription.DestinationLocation);
 
 		bHasEnqueueHappened = true;
 	}

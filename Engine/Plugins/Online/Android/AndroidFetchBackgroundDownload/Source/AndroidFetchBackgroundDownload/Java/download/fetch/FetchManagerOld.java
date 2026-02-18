@@ -160,21 +160,9 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			
 			if (ActiveDescription == null)
 			{
-				if (NewDownloadDescription.RequestID == null || NewDownloadDescription.RequestID.isEmpty())
-				{
-					//Don't even have an entry in the old list, so it's completely new
-					QueueNewDownloadDescription(NewDownloadDescription, LastRequest);
-					continue;
-				}
-				
-				ActiveDescription = TempRequestedDownloadsCopy.values().stream().filter(Description -> NewDownloadDescription.RequestID.equals(Description.RequestID)).findFirst().orElse(null);
-				
-				if (ActiveDescription == null)
-				{
-					//Don't even have an entry for this RequestID in the old list, so it's completely new
-					QueueNewDownloadDescription(NewDownloadDescription, LastRequest);
-					continue;
-				}
+				//Don't even have an entry in the old list, so it's completely new
+				QueueNewDownloadDescription(NewDownloadDescription, LastRequest);
+				continue;
 			}
 			
 			//Need to update our DownloadDescription
@@ -479,10 +467,10 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			return null;
 		}
 		
-		final int NumURLs = Description.URLs.size();
+		final int NumURLs = Description.URLs.length;
 		final int URLIndexToUse = Description.CurrentRetryCount % NumURLs;
 		
-		return Description.URLs.get(URLIndexToUse);
+		return Description.URLs[URLIndexToUse];
 	}
 	
 	private boolean IsOutOfRetries(DownloadDescription Description)
@@ -895,7 +883,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			return;
 		}
 
-		MatchingDescription.ProgressListener.OnDownloadEnqueued(DestinationLocation, true);
+		MatchingDescription.ProgressListener.OnDownloadEnqueued(MatchingDescription);
 	}
 
 	@Override
@@ -929,7 +917,9 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			return;
 		}
 
-		MatchingDescription.ProgressListener.OnDownloadEnqueued(DestinationLocation, false);
+		RetryDownload(DestinationLocation);
+
+		MatchingDescription.ProgressListener.OnDownloadEnqueued(MatchingDescription);
 	}
 	
 	public synchronized void HandleEnqueueCheckCallback(String DestinationLocation, @Nullable Download FetchDownload)
@@ -979,7 +969,12 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			MatchingDescription.CachedFetchID = FetchDownload.getId();
 		}
 
-		MatchingDescription.ProgressListener.OnDownloadEnqueued(DestinationLocation, bIsAlreadyEnqueued);
+		if (!bIsAlreadyEnqueued)
+		{
+			RetryDownload(DestinationLocation);
+		}
+
+		MatchingDescription.ProgressListener.OnDownloadEnqueued(MatchingDescription);
 	}
 
 	public boolean IsErrorPossiblyIndicatingPreviouslyQueued(@NonNull Error EnqueueError)

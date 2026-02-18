@@ -45,12 +45,22 @@
 		</insert>
 	</buildGradleAdditions>
 
+	<androidManifestUpdates>
+		<addElements tag="application">
+			<receiver android:name="com.epicgames.unreal.download.DownloadManager$CancelReceiver" android:exported="false"/>
+		</addElements>
+	</androidManifestUpdates>
+	
 	<!-- optional additions to proguard -->
 	<proguardAdditions>
 		<insert>
 			# AndroidFetchBackgroundDownload UPL Additions -- START
 
 			# Android Background HTTP Classes with native calls ...
+
+			-keep class com.epicgames.unreal.download.DownloadManager {
+			public *;
+			}
 
 			-keep class com.epicgames.unreal.download.UEDownloadWorker {
 			public *;
@@ -73,5 +83,12 @@
 	<!-- set build version to BranchName-Changelist, see C++ equivalent in AndroidPlatformBackgroundHttpRequest.cpp-->
 	<gameActivityClassAdditions>
 		<insertValue value="public static final String BGDL_BUILD_VERSION = &quot;$S(EngineBranchName)&quot;;"/>
+		<insertNewline/>
 	</gameActivityClassAdditions>
+
+	<gameActivityOnResumeAdditions>
+		<insert>
+			com.epicgames.unreal.download.DownloadManager.Resume();
+		</insert>
+	</gameActivityOnResumeAdditions>
 </root>

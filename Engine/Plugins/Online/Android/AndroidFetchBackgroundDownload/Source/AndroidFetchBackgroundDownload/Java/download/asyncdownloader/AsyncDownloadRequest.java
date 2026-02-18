@@ -13,19 +13,19 @@ import java.util.Objects;
 final public class AsyncDownloadRequest {
     public final String Id;								// internal unique Id used for tracking
     public final String RequestId;						// optional request Id used for deduplication
-    public final List<String> Urls;						// cycle through these on failure
+    public final String[] Urls;							// cycle through these on failure
     public final int MaxRetries;						// total retry attempts across all URLs
     public final File TargetFile;
     public final boolean bResumeIfPossible;				// use Range: bytes=<currentLen>- if file exists, enabled by default
     public final @Nullable Map<String, String> Headers; // optional request headers per attempt
 	public final int GroupID;
-	public final long TotalSize;
+	public long TotalSize;
 
     private AsyncDownloadRequest(Builder b) {
         this.Id = Objects.requireNonNull(b.Id, "id");
         this.RequestId = b.RequestId;
-        this.Urls = List.copyOf(Objects.requireNonNull(b.Urls, "urls"));
-        if (this.Urls.isEmpty()) 
+        this.Urls = b.Urls;
+        if (this.Urls.length == 0) 
 			throw new IllegalArgumentException("urls must not be empty");
         this.MaxRetries = Math.max(0, b.MaxRetries);
         this.TargetFile = Objects.requireNonNull(b.TargetFile, "targetFile");
@@ -36,13 +36,13 @@ final public class AsyncDownloadRequest {
     }
 
     public static class Builder {
-        private String Id;
-        private String RequestId;
-        private List<String> Urls = new ArrayList<>();
-        private int MaxRetries = 3;
-        private File TargetFile;
-        private boolean bResumeIfPossible = true;
-        private Map<String, String> Headers;
+		private String Id;
+		private String RequestId;
+		private String[] Urls = new String[0];
+		private int MaxRetries = 3;
+		private File TargetFile;
+		private boolean bResumeIfPossible = true;
+		private Map<String, String> Headers;
 		private int GroupID = 0;
 		private long TotalSize = -1L;
 
@@ -54,8 +54,8 @@ final public class AsyncDownloadRequest {
 			this.RequestId = RequestId; 
 			return this; 
 		}
-        public Builder SetUrls(List<String> Urls) { 
-			this.Urls = new ArrayList<>(Urls); 
+        public Builder SetUrls(String[] Urls) { 
+			this.Urls = Urls; 
 			return this; 
 		}
 
