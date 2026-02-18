@@ -29,7 +29,7 @@ public class CookedEditor : ModuleRules
 				"TargetPlatform",
 			});
 
-		if (IsPlatformAvailable(UnrealTargetPlatform.Win64))
+		if (IsPlatformAvailable(UnrealTargetPlatform.Win64, bIgnoreSDKCheck: true))
 		{
 			PublicDefinitions.Add("COOKEDEDITOR_WITH_WINDOWSTARGETPLATFORM=1");
 			PublicIncludePathModuleNames.Add("WindowsTargetPlatformSettings");

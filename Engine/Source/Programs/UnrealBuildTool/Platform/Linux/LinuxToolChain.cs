@@ -709,6 +709,7 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wl,-rpath=${ORIGIN}");
 			Arguments.Add("-Wl,-rpath-link=${ORIGIN}");
 			Arguments.Add("-Wl,-rpath=${ORIGIN}/..");   // for modules that are in sub-folders of the main Engine/Binary/Linux folder
+			Arguments.Add("-Wl,-rpath=${ORIGIN}/NotForLicensees");   // a common subfolder
 			if (LinkEnvironment.Architecture == UnrealArch.X64)
 			{
 				Arguments.Add("-Wl,-rpath=${ORIGIN}/../../../Engine/Binaries/ThirdParty/Qualcomm/Linux");
