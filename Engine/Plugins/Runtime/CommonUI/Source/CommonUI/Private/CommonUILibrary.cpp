@@ -21,11 +21,11 @@ UCommonUILibrary::UCommonUILibrary(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-bool UCommonUILibrary::RequestRefreshFocusIfLeafmostDescendant(UWidget* ContextWidget)
+bool UCommonUILibrary::RefreshFocusIfLeafmostDescendant(UWidget* ContextWidget)
 {
 	if (!ContextWidget)
 	{
-		UE_LOG(LogCommonUI, Warning, TEXT("RequestRefreshFocusIfLeafmostDescendant was called on/from a null widget."));
+		UE_LOG(LogCommonUI, Warning, TEXT("RefreshFocusIfLeafmostDescendant was called on/from a null widget."));
 		return false;
 	}
 	
@@ -39,6 +39,10 @@ bool UCommonUILibrary::RequestRefreshFocusIfLeafmostDescendant(UWidget* ContextW
 			{
 				ActivatableWidget->RequestRefreshFocus();
 				return true;
+			}
+			else
+			{
+				UE_LOG(LogCommonUI, Warning, TEXT("RefreshFocusIfLeafmostDescendant was called on/from a widget(%s) that was not a descendant of the leaf-most widget."), *ContextWidget->GetName());
 			}
 		}
 	}
