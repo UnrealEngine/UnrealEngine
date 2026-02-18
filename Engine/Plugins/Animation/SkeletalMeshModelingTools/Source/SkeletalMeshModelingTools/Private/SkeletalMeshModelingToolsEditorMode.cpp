@@ -973,11 +973,19 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	FUIAction MirrorEditingMorphTargetAction = FUIAction(
 		FExecuteAction::CreateLambda([WeakThis]
 		{
-			if (!WeakThis.IsValid())
+			if (!WeakThis.IsValid() || !WeakThis->GetToolManager() || !WeakThis->GetToolManager()->GetContextTransactionsAPI())
 			{
 				return;
 			}
-			WeakThis->HandleMirrorMorphTarget(WeakThis->GetEditingMorphTarget());
+				
+			FName MorphTargetName = WeakThis->GetEditingMorphTarget();
+			FText Title = FText::Format( LOCTEXT("MirrorEditingMorphTransaction", "Mirror(Symmetrize) {0}"), FText::FromName(MorphTargetName));
+			IToolsContextTransactionsAPI* TransactionsAPI = WeakThis->GetToolManager()->GetContextTransactionsAPI();
+			TransactionsAPI->BeginUndoTransaction(Title);
+				
+			WeakThis->HandleMirrorMorphTarget(MorphTargetName);
+				
+			TransactionsAPI->EndUndoTransaction();
 		}),
 		FCanExecuteAction::CreateLambda([WeakThis]()
 		{
