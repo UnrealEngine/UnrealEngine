@@ -217,7 +217,7 @@ public:
 		for (TPair<FRemoteObjectId,FRemoteObjectStub*>& Pair : RemoteObjects)
 		{
 			FRemoteObjectStub* Stub = Pair.Value;
-			if (Stub->MigratedData && !Stub->MigratedData->bCompleted)
+			if (Stub->MigratedData && Stub->MigratedData->State != EMigratedDataState::Completed)
 			{
 				if (!Operation(Stub))
 				{

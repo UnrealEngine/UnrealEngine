@@ -14,15 +14,38 @@ DECLARE_LOG_CATEGORY_EXTERN(LogRemoteObject, Display, All);
 
 struct FRemoteObjectPathName;
 
+enum class EMigratedDataState
+{
+	Uninitialized = 0,
+	Received = 1,
+	Deserialized = 2,
+	PostMigrated = 3,
+	Completed = 4
+};
+const TCHAR* EnumToString(EMigratedDataState InState);
+
 /** Structure that contains object data and migration context for deserializing and PostMigrating objects inside of a transaction */
 struct FTransactionalMigrationData : public FRefCountedObject
 {
+	FTransactionalMigrationData() = default;
+	FTransactionalMigrationData(FRemoteObjectData& InData, FUObjectMigrationContext& InContext);
+
 	/** Serialized data of the migrated objects */
 	FRemoteObjectData Data;
 	/** The context for the migrated objects */
 	FUObjectMigrationContext Context;
-	/** If true, the data has been fully deserialized and should no longer be used */
-	bool bCompleted = false;
+	
+	/** List of remote ids of the received objects */
+	TArray<FRemoteObjectId> ReceivedObjectRemoteIds;
+	/** List of received objects */
+	TArray<UObject*> ReceivedObjects;
+	/** The index of the object requested by the migration request from the received objects list */
+	int32 RequestedObjectIndex = -1;
+
+	/** The current state of the migrated data */
+	EMigratedDataState State = EMigratedDataState::Uninitialized;
+
+	void SetReceivedObjectsResidence(EResidence Residence);
 };
 
 namespace UE::RemoteObject::Private
