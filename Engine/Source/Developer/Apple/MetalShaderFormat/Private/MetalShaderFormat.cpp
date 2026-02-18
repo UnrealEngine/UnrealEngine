@@ -320,7 +320,9 @@ public:
 					static const auto CVarSymbols = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Symbols"));
 					static const auto CVarExtraData = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.ExtraData"));
 				
-					bool bStripLibrary = FDataDrivenShaderPlatformInfo::GetIsMobile(Platform) && CVarSymbols->GetInt() == 0 && CVarExtraData->GetInt() == 0;
+					bool bStripLibrary = (FDataDrivenShaderPlatformInfo::GetIsMobile(Platform) || FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform)) &&
+											CVarSymbols->GetInt() == 0 &&
+											CVarExtraData->GetInt() == 0;
 				
 					if (FinalizeLibrary_Metal(ShaderFormatName, ArchivePath, LibraryPath, PartialShaders, DebugOutputDir, bStripLibrary))
 					{

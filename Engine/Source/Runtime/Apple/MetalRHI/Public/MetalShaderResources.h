@@ -401,7 +401,7 @@ struct FMetalBindlessShaderInfo
 	TArray<IRRootParameter1> UnsortedLocalRootParams;
 	TArray<IRRootParameter1> LocalRootParams;
 	
-	static constexpr uint32 NumShaderSpaces = (UE_HLSL_SPACE_RAY_TRACING_SYSTEM + 1);
+	static constexpr uint32 NumShaderSpaces = (UE_HLSL_SPACE_STATIC_SHADER_BINDINGS + 1);
 	
 	// Temporary cache to remove dupes when processing a shader library. Key is the register index; Value is the binding name (for sanity check at compile time).
 	TMap<uint32, FString> RootParamsCache[NumShaderSpaces];

@@ -287,7 +287,7 @@ public:
     
     inline const TArray<FRHIUniformBuffer*>& GetStaticUniformBuffers() const
     {
-        return GlobalUniformBuffers;
+        return StaticUniformBuffers;
     }
 	
 	inline TSharedRef<FMetalQueryBufferPool, ESPMode::ThreadSafe> GetQueryBufferPool()
@@ -313,6 +313,12 @@ public:
 	inline bool IsInsideRenderPass() const
 	{
 		return bWithinRenderPass;
+	}
+	
+	const FRHIShaderBindingLayout& GetShaderBindingLayout() const
+	{
+		static const FRHIShaderBindingLayout Default;
+		return ShaderBindingLayout ? *ShaderBindingLayout : Default;
 	}
 	
 	void StartCommandBuffer();
@@ -345,7 +351,7 @@ protected:
 	bool bIsParallelContext = false;
 	void ResolveTexture(UE::RHICore::FResolveTextureInfo Info);
 
-	TArray<FRHIUniformBuffer*> GlobalUniformBuffers;
+	TArray<FRHIUniformBuffer*> StaticUniformBuffers;
 	
 	// The array of recorded payloads the submission thread will process.
 	// These are returned when the context is finalized.
@@ -355,6 +361,8 @@ protected:
 	FMetalSyncPointRef ContextSyncPoint;
 	
 	FMetalParallelRenderPassInfo* ParallelRenderPassInfo;
+	
+	const FRHIShaderBindingLayout* ShaderBindingLayout = nullptr;
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FMetalPendingDescriptorUpdates PendingDescriptorUpdates;

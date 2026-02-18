@@ -761,7 +761,7 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 #endif
 								);
 	
-	if (bNeedsAirReflection)
+	if (bNeedsAirReflection || bDumpDebugInfo)
 	{
 		IRShaderReflection* AirReflection = IRShaderReflectionCreate();
 		IRObjectGetReflection(AirBytecode, ShaderStageOut, AirReflection);
@@ -769,9 +769,11 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 		if(bDumpDebugInfo)
 		{
 			ReflectionJSON = IRShaderReflectionCopyJSONString(AirReflection);
-			FString ReflectionString = ANSI_TO_TCHAR(ReflectionJSON);
-			DumpDebugShaderText(Input, ReflectionString, TEXT("reflection.json"));
-			checkSlow(ReflectionJSON);
+			if(ReflectionJSON)
+			{
+				FString ReflectionString = ANSI_TO_TCHAR(ReflectionJSON);
+				DumpDebugShaderText(Input, ReflectionString, TEXT("reflection.json"));
+			}
 		}
 		
 		switch (ShaderStageOut)
@@ -952,6 +954,11 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			ExtraArgs.Add(TEXT("-Qembed_debug"));
 			ExtraArgs.Add(TEXT("--ignore-line-directives"));
 		}
+		else if (Input.IsRayTracingShader()) // This is required for RT shaders pending a discussion with Apple
+		{
+			ExtraArgs.Add(TEXT("-Zi"));
+			ExtraArgs.Add(TEXT("-Qembed_debug"));
+		}
 		
 		if (Input.Environment.CompilerFlags.Contains(CFLAG_Debug) || Input.Environment.CompilerFlags.Contains(CFLAG_SkipOptimizationsDXC))
 		{
@@ -1102,14 +1109,34 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			ShaderInfo.UniqueEntryPointName = MainCRC;
 		}
 		
+		// If we are using Shader Binding Layouts, then add to the root signature when linking
+		TArray<IRRootParameter1> LinkingRootParams;
+		
+		if (Input.IsRayTracingShader())
+		{
+			for(uint32_t RegisterIdx = 0; RegisterIdx < FRHIShaderBindingLayout::MaxUniformBufferEntries; RegisterIdx++)
+			{
+				IRRootParameter1 RootParam;
+				RootParam.ParameterType = IRRootParameterTypeCBV;
+				RootParam.ShaderVisibility = IRShaderVisibility::IRShaderVisibilityAll;
+				RootParam.Descriptor.ShaderRegister = RegisterIdx;
+				RootParam.Descriptor.RegisterSpace = UE_HLSL_SPACE_STATIC_SHADER_BINDINGS;
+				RootParam.Descriptor.Flags = IRRootDescriptorFlagDataStaticWhileSetAtExecute;
+				
+				LinkingRootParams.Add(RootParam);
+			}
+		}
+		
+		LinkingRootParams.Append(ShaderInfo.GlobalRootParams);
+		
 		// Create the root signature for air generation.
 		IRVersionedRootSignatureDescriptor RootSignatureDesc;
 		RootSignatureDesc.version = IRRootSignatureVersion_1_1;
 		RootSignatureDesc.desc_1_1.Flags = IRRootSignatureFlagNone;
 		RootSignatureDesc.desc_1_1.pStaticSamplers = StaticSamplerDescs;
 		RootSignatureDesc.desc_1_1.NumStaticSamplers = UE_ARRAY_COUNT(StaticSamplerDescs);
-		RootSignatureDesc.desc_1_1.pParameters = ShaderInfo.GlobalRootParams.GetData();
-		RootSignatureDesc.desc_1_1.NumParameters = ShaderInfo.GlobalRootParams.Num();
+		RootSignatureDesc.desc_1_1.pParameters = LinkingRootParams.GetData();
+		RootSignatureDesc.desc_1_1.NumParameters = LinkingRootParams.Num();
 		
 		IRError* RootSignatureCreationError = nullptr;
 		IRRootSignature* RootSignature = IRRootSignatureCreateFromDescriptor(&RootSignatureDesc, &RootSignatureCreationError);

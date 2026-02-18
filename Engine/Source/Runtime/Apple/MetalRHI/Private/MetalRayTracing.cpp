@@ -2722,7 +2722,7 @@ static void DispatchRays(FMetalRHICommandContext& Context,
 			FMetalUniformBuffer* UB = ResourceCast(GlobalResourceBindings.UniformBuffers[Index]);
 			FMetalBufferPtr Buffer = UB->BackingBuffer;
 			
-			GRSData[Index] = Buffer->GetGPUAddress();	
+			GRSData[Index+RayGenShader->GetGlobalRootSignatureStartIdx()] = Buffer->GetGPUAddress();	
 			ProcessUniformBuffer(GlobalResourceBindings.UniformBuffers[Index], StateCache);
 		}
 	}
@@ -2801,28 +2801,25 @@ static void DispatchRays(FMetalRHICommandContext& Context,
 		}
 	}
 	
-	const TArray<FRHIUniformBuffer*>& GlobalUniformBuffers = Context.GetStaticUniformBuffers();
+	const FRHIShaderBindingLayout& ShaderBindingLayout = Context.GetShaderBindingLayout();
+	const TArray<FRHIUniformBuffer*>& StaticUniformBuffers = Context.GetStaticUniformBuffers();
 	
-	// Bind static uniform buffers to the RGS global root signature.
-	// (this is a copy/paste from ApplyStaticUniformBuffers)
-	for (int32 BufferIndex = 0; BufferIndex < RayGenShader->StaticSlots.Num(); ++BufferIndex)
+	for (uint32 Index = 0; Index < ShaderBindingLayout.GetNumUniformBufferEntries(); ++Index)
 	{
-		const FUniformBufferStaticSlot Slot = RayGenShader->StaticSlots[BufferIndex];
+		const FRHIUniformBufferShaderBindingLayout& LayoutEntry = ShaderBindingLayout.GetUniformBufferEntry(Index);
+		const uint32 RootParameterSlotIndex = LayoutEntry.CBVResourceIndex;
 
-		if (IsUniformBufferStaticSlotValid(Slot) && GRSData[BufferIndex] == 0x0)
-		{
-			FRHIUniformBuffer* Buffer = GlobalUniformBuffers[Slot];
-			if (Buffer)
-			{
-				FMetalUniformBuffer *UB = ResourceCast(Buffer);
-				FMetalBufferPtr BackingBuffer = UB->BackingBuffer;
-				
-				StateCache.CacheOrSkipResourceResidencyUpdate(BackingBuffer->GetMTLBuffer(), EMetalShaderStages::Compute, true);
-				ProcessUniformBuffer(Buffer, StateCache);
-				
-				GRSData[BufferIndex] = BackingBuffer->GetGPUAddress();
-			}
-		}
+		FRHIUniformBuffer* UniformBuffer = StaticUniformBuffers[Index];
+		checkf(UniformBuffer, TEXT("Static uniform buffer at index %d is referenced in the shader binding layout but not provided in the last RHISetStaticUniformBuffers() command"), Index);
+
+		FMetalUniformBuffer *UB = ResourceCast(UniformBuffer);
+		FMetalBufferPtr BackingBuffer = UB->BackingBuffer;
+		
+		StateCache.CacheOrSkipResourceResidencyUpdate(BackingBuffer->GetMTLBuffer(), EMetalShaderStages::Compute, true);
+		ProcessUniformBuffer(UniformBuffer, StateCache);
+		
+		check(GRSEntryCount >= RootParameterSlotIndex + 1);
+		GRSData[RootParameterSlotIndex] = BackingBuffer->GetGPUAddress();
 	}
 
 	// Static samplers always bound to the last slot

@@ -1539,6 +1539,22 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 					{
 						UE_LOG(LogShaders, Error, TEXT("Archiving failed: metal-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
 					}
+					
+					if (bStripLibs)
+					{
+						UE_LOG(LogMetalShaderCompiler, Display, TEXT("Stripping lib %s Size: %d"), *BatchOutputPath, IFileManager::Get().FileSize(*BatchOutputPath));
+						
+						FString MetalStripParams = FString::Printf(TEXT("-S -T -o=\"%s\" \"%s\""), *BatchOutputPath, *BatchOutputPath);
+						bSuccess = Toolchain->ExecMetalStrip(SDK, *MetalStripParams, &ReturnCode, &Results, &Errors);
+						
+						// handle compile error
+						if (!bSuccess)
+						{
+							UE_LOG(LogShaders, Error, TEXT("Archiving failed: metal-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+						}
+						
+						UE_LOG(LogMetalShaderCompiler, Display, TEXT("Stripped size of %s Size: %d"), *BatchOutputPath, IFileManager::Get().FileSize(*BatchOutputPath));
+					}
 				}
 
 				// Final pass: merge all batches into a single lib.

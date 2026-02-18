@@ -64,7 +64,7 @@ FMetalRHICommandContext::FMetalRHICommandContext(FMetalDevice& MetalDevice)
 	, RenderPassDesc(nullptr)
 	, bWithinRenderPass(false)
 {
-	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
 
 FMetalRHICommandContext::~FMetalRHICommandContext()
@@ -89,6 +89,9 @@ void FMetalRHICommandContext::ResetContext()
 	
 	// make sure first SetRenderTarget goes through
 	StateCache.InvalidateRenderTargets();	
+	
+	ShaderBindingLayout = nullptr;
+	FMemory::Memzero(StaticUniformBuffers.GetData(), StaticUniformBuffers.Num() * sizeof(FRHIUniformBuffer*));
 	
 	bIsParallelContext = false;
 }

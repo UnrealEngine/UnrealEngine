@@ -98,6 +98,8 @@ public:
 	inline bool HasVisibleFunctionEntryPoint() const { return RayGen || Miss || Callable || ClosestHit; }
 	inline bool HasIntersectionFunctionEntryPoint() const { return AnyHitAndIntersection; }
 
+	inline uint32 GetGlobalRootSignatureStartIdx() const { return GlobalRootSignatureStartIdx; }
+	
 private:
 	static IRRootSignature *CreateRootSignature(const TArray<IRRootParameter1> &RootParams, bool bIsLocal);
 	static uint32 CalculateRootSignatureSize(IRRootSignature* RootSignature);
@@ -110,6 +112,8 @@ private:
 	TArray<IRRootParameter1> GlobalRootParams;
 	TArray<IRRootParameter1> LocalRootParams;
 
+	uint32 GlobalRootSignatureStartIdx = 0;
+	
 	EShaderFrequency Frequency;
 
 	using FMetalRayGenShader = FMetalBaseRayShader<FRHIRayGenShader, SF_RayGen>;

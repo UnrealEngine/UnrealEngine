@@ -137,6 +137,9 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, TArrayView<const uint8> I
 			TEXT("Ray Tracing Shader has %d bits set, which is not the expected count for shader frequency %d"), FMath::CountBits(RayTracingPayloadType), int(InFrequency)
 	);
 
+	
+	GlobalRootSignatureStartIdx = FRHIShaderBindingLayout::MaxUniformBufferEntries;
+	
 	GlobalRootSignature = CreateRootSignature(GlobalRootParams, false);
 	GlobalRootSignatureSize = CalculateRootSignatureSize(GlobalRootSignature);
 	LocalRootSignature = CreateRootSignature(LocalRootParams, true);
@@ -155,8 +158,27 @@ FMetalRayShader::~FMetalRayShader()
 	}
 }
 
-IRRootSignature *FMetalRayShader::CreateRootSignature(const TArray<IRRootParameter1> &RootParams, bool bIsLocal)
+IRRootSignature *FMetalRayShader::CreateRootSignature(const TArray<IRRootParameter1> &InRootParams, bool bIsLocal)
 {
+	TArray<IRRootParameter1> RootParams;
+	
+	if(!bIsLocal)
+	{
+		// Adding static shader bindings
+		for(uint32_t RegisterIdx = 0; RegisterIdx < FRHIShaderBindingLayout::MaxUniformBufferEntries; RegisterIdx++)
+		{
+			IRRootParameter1 RootParam;
+			RootParam.ParameterType = IRRootParameterTypeCBV;
+			RootParam.ShaderVisibility = IRShaderVisibility::IRShaderVisibilityAll;
+			RootParam.Descriptor.ShaderRegister = RegisterIdx;
+			RootParam.Descriptor.RegisterSpace = UE_HLSL_SPACE_STATIC_SHADER_BINDINGS;
+			RootParam.Descriptor.Flags = IRRootDescriptorFlagDataStaticWhileSetAtExecute;
+			
+			RootParams.Add(RootParam);
+		}
+	}
+	RootParams.Append(InRootParams);
+	
 	IRVersionedRootSignatureDescriptor RootSignatureDescriptor;
 	// Create the global root signature for air generation.
 	RootSignatureDescriptor.version = IRRootSignatureVersion_1_1;
