@@ -23,7 +23,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassStateTreeProcessors)
 
-CSV_DEFINE_CATEGORY(StateTreeProcessor, true);
+CSV_DEFINE_CATEGORY(MassStateTreeProcessor, false);
 
 namespace UE::MassBehavior
 {
@@ -60,7 +60,7 @@ void ForEachEntityInChunk(
 
 			// Make sure all required external data are set.
 			{
-				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTreeProcessorExternalDataValidation);
+				CSV_SCOPED_TIMING_STAT(MassStateTreeProcessor, ExternalDataValidation);
 				// TODO: disable this when not in debug.
 				if (!ensureMsgf(StateTreeContext.AreContextDataViewsValid(), TEXT("StateTree will not execute due to missing external data.")))
 				{
@@ -315,14 +315,14 @@ void UMassStateTreeProcessor::SignalEntities(FMassEntityManager& EntityManager, 
 	UMassSignalSubsystem& SignalSubsystem = Context.GetMutableSubsystemChecked<UMassSignalSubsystem>();
 	
 	QUICK_SCOPE_CYCLE_COUNTER(StateTreeProcessor_Run);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTreeProcessorExecute);
+	CSV_SCOPED_TIMING_STAT(MassStateTreeProcessor, Execute);
 
 	const double TimeInSeconds = EntityManager.GetWorld()->GetTimeSeconds();
 
 	auto TickFunc = [TimeInSeconds, &EntitySignals](FMassExecutionContext& ExecutionContext, TFunctionRef<void(FMassEntityHandle)> AddEntityToSignalFunc)
 		{
 			// Keep stats regarding the amount of tree instances ticked per frame
-			CSV_CUSTOM_STAT(StateTreeProcessor, NumTickedStateTree, ExecutionContext.GetNumEntities(), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(MassStateTreeProcessor, NumTickedStateTree, ExecutionContext.GetNumEntities(), ECsvCustomStatOp::Accumulate);
 
 			UMassStateTreeSubsystem& MassStateTreeSubsystem = ExecutionContext.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
 

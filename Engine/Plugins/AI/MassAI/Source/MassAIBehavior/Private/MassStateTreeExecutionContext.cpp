@@ -11,11 +11,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassStateTreeExecutionContext)
 
+CSV_DECLARE_CATEGORY_EXTERN(MassStateTreeProcessor);
+
 namespace UE::MassBehavior
 {
 bool CollectExternalData(const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews)
 {
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTreeProcessorCollectExternalData);
+	CSV_SCOPED_TIMING_STAT(MassStateTreeProcessor, CollectExternalData);
 	
 	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<const FMassStateTreeExecutionContext&>(Context); 
 	const FMassEntityManager& EntityManager = MassStateTreeContext.GetEntityManager();
