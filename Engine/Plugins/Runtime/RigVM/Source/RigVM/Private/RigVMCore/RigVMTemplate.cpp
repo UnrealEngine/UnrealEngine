@@ -1124,9 +1124,11 @@ FRigVMTemplate::FTypeMap FRigVMTemplate::GetArgumentTypesFromString_NoLock(const
 					if (TypeIndex == INDEX_NONE && RigVMTypeUtils::RequiresCPPTypeObject(TypeName))
 					{
 						UObject* CPPTypeObject = RigVMTypeUtils::ObjectFromCPPType(TypeName, true, InTypeResolver);
-						
-						FRigVMTemplateArgumentType ArgType(TypeFName, CPPTypeObject);
-						TypeIndex = InRegistry->FindOrAddType_NoLock(ArgType, false);
+						if (ensure(CPPTypeObject != nullptr))
+						{
+							FRigVMTemplateArgumentType ArgType(TypeFName, CPPTypeObject);
+							TypeIndex = InRegistry->FindOrAddType_NoLock(ArgType, false);
+						}
 					}
 					
 					if(TypeIndex != INDEX_NONE)

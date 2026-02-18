@@ -303,7 +303,12 @@ UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const
 							{
 								Obj = AssetData.ToSoftObjectPath().ResolveObject();
 							}
-							if(UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Obj))
+							UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Obj);
+							if (UserDefinedStruct == nullptr)
+							{
+								UserDefinedStruct = Cast<UUserDefinedStruct>(AssetData.GetAsset());
+							}
+							if (UserDefinedStruct)
 							{
 								CPPTypeObject = UserDefinedStruct;
 								InOutCPPType = PostProcessCPPType(OriginalTypeName, CPPTypeObject);
@@ -330,7 +335,12 @@ UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const
 					{
 						Obj = AssetData.ToSoftObjectPath().ResolveObject();
 					}
-					if(UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Obj))
+					UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Obj);
+					if (UserDefinedStruct == nullptr)
+					{
+						UserDefinedStruct = Cast<UUserDefinedStruct>(AssetData.GetAsset());
+					}
+					if (UserDefinedStruct)
 					{
 						const FString GuidBasedName = GetUniqueStructTypeName(UserDefinedStruct);
 						if(GuidBasedName == InOutCPPType)
@@ -356,7 +366,12 @@ UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const
 				{
 					Obj = AssetData.ToSoftObjectPath().ResolveObject();
 				}
-				if(UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(Obj))
+				UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(Obj);
+				if (UserDefinedEnum == nullptr)
+				{
+					UserDefinedEnum = Cast<UUserDefinedEnum>(AssetData.GetAsset());
+				}
+				if (UserDefinedEnum)
 				{
 					const FString EnumCPPName = CPPTypeFromEnum(UserDefinedEnum);
 					if(EnumCPPName == InOutCPPType)
