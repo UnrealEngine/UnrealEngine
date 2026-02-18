@@ -14,11 +14,12 @@ class FBackgroundHttpResponseImpl
 {
 public:
 	FBackgroundHttpResponseImpl();
-	virtual ~FBackgroundHttpResponseImpl() = default;
+	FBackgroundHttpResponseImpl(FString InTempContentFilePath, int32 InResponseCode);
+	virtual ~FBackgroundHttpResponseImpl() override = default;
 
 	//IHttpBackgroundResponse
-	virtual int32 GetResponseCode() const;
-	virtual const FString& GetTempContentFilePath() const;
+	virtual int32 GetResponseCode() const override;
+	virtual const FString& GetTempContentFilePath() const override;
 
 protected:	
 	FString TempContentFilePath;

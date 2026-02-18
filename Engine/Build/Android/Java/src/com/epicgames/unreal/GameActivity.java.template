@@ -7529,7 +7529,7 @@ Trace.endSection();
 		{
 			NetworkListener = new NetworkConnectivityClient.Listener() {
 				@Override
-				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType)
+				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType, boolean isNetworkMetered)
 				{
 					nativeNetworkChanged();
 				}
