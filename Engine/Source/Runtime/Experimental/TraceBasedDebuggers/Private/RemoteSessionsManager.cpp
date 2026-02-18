@@ -356,7 +356,11 @@ void FRemoteSessionsManager::StopSessionDiscovery(const FGuid& InDebuggerGuid)
 
 	if (ActiveDebuggersUsingSessionDiscovery.IsEmpty())
 	{
-		if (ensureMsgf(TickHandle.IsValid(), TEXT("Tick handle should be valid when removing the last debugger requesting sessions discovery")))
+		// Tick handle should be valid when removing the last debugger requesting sessions discovery,
+		// but during shutdown it is possible that the CoreTicker gets reset before StopSessionDiscovery gets called.
+		// In that case (i.e., engine shutdown), we don't have anything to do.
+		if (!IsEngineExitRequested()
+			&& ensureMsgf(TickHandle.IsValid(), TEXT("Tick handle should be valid when removing the last debugger requesting sessions discovery")))
 		{
 			RemoveExpiredSessions(ERemoveSessionOptions::ForceRemoveAll);
 			FTSTicker::RemoveTicker(TickHandle);
