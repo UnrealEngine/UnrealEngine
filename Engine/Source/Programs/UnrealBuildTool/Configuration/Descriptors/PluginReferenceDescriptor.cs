@@ -75,6 +75,11 @@ namespace UnrealBuildTool
 		public TargetType[]? TargetDenyList;
 
 		/// <summary>
+		/// Overrides the loading phase in uplugin so that a plugin can be explicitly loaded for specified targets.
+		/// </summary>
+		public TargetType[]? TargetsToExplicitlyLoad;
+
+		/// <summary>
 		/// The list of supported platforms for this plugin. This field is copied from the plugin descriptor, and supplements the user's allowed/denied platforms.
 		/// </summary>
 		public string[]? SupportedTargetPlatforms;
@@ -153,6 +158,10 @@ namespace UnrealBuildTool
 			{
 				Writer.WriteEnumArrayField("TargetDenyList", TargetDenyList);
 			}
+			if (TargetsToExplicitlyLoad != null && TargetsToExplicitlyLoad.Length > 0)
+			{
+				Writer.WriteEnumArrayField("TargetsToExplicitlyLoad", TargetsToExplicitlyLoad);
+			}
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Length > 0)
 			{
 				Writer.WriteStringArrayField("SupportedTargetPlatforms", SupportedTargetPlatforms.Select(x => x.ToString()).ToArray());
@@ -212,6 +221,10 @@ namespace UnrealBuildTool
 			if (TargetDenyList != null && TargetDenyList.Length > 0)
 			{
 				PluginReferenceObject.AddOrSetFieldValue("TargetDenyList", TargetDenyList);
+			}
+			if (TargetsToExplicitlyLoad != null && TargetsToExplicitlyLoad.Length > 0)
+			{
+				PluginReferenceObject.AddOrSetFieldValue("TargetsToExplicitlyLoad", TargetsToExplicitlyLoad);
 			}
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Length > 0)
 			{
@@ -309,6 +322,7 @@ namespace UnrealBuildTool
 					Descriptor.TargetConfigurationAllowList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
 					Descriptor.TargetConfigurationDenyList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
 
+					RawObject.TryGetEnumArrayField<TargetType>("TargetsToExplicitlyLoad", out Descriptor.TargetsToExplicitlyLoad);
 					RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out Descriptor.SupportedTargetPlatforms);
 					RawObject.TryGetBoolField("HasExplicitPlatforms", out Descriptor.bHasExplicitPlatforms);
 

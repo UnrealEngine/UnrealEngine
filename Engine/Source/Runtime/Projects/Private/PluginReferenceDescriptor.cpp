@@ -161,6 +161,9 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetAllowList"), TEXT("WhitelistTargets"), /*out*/ Result.TargetAllowList);
 	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetDenyList"), TEXT("BlacklistTargets"), /*out*/ Result.TargetDenyList);
 
+	// Get the target list for explicitly loading targets
+	TryGetEnumArrayField(Object, TEXT("TargetsToExplicitlyLoad"), /*out*/ Result.TargetsToExplicitlyLoad);
+
 	// Get the supported platform list
 	TryGetStringArrayField(Object, TEXT("SupportedTargetPlatforms"), Result.SupportedTargetPlatforms);
 	TryGetBoolField(Object, TEXT("HasExplicitPlatforms"), Result.bHasExplicitPlatforms);
@@ -342,6 +345,20 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	else
 	{
 		JsonObject.RemoveField(TEXT("TargetDenyList"));
+	}
+
+	if (TargetsToExplicitlyLoad.Num() > 0)
+	{
+		TArray<TSharedPtr<FJsonValue>> TargetsToExplicitlyLoadValues;
+		for (EBuildTargetType Target : TargetsToExplicitlyLoad)
+		{
+			TargetsToExplicitlyLoadValues.Add(MakeShareable(new FJsonValueString(LexToString(Target))));
+		}
+		JsonObject.SetArrayField(TEXT("TargetsToExplicitlyLoad"), TargetsToExplicitlyLoadValues);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("TargetsToExplicitlyLoad"));
 	}
 
 	if (SupportedTargetPlatforms.Num() > 0)

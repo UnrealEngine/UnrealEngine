@@ -2375,6 +2375,12 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		return true;
 	}
 
+	if (FirstReference.TargetsToExplicitlyLoad.Contains(TargetType))
+	{
+		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring plugin '%s' for being set to load-on-demand in project."), *FirstReference.Name);
+		return true;
+	}
+
 	// Set of plugin names we've added to the queue for processing, and the plugin that referenced
 	// them, so we can display the chain of references if necessary for diagnostics
 	TMap<FString, const FPluginReferenceDescriptor*> SeenPlugins;

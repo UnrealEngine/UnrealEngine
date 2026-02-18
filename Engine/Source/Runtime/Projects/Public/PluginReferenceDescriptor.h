@@ -61,6 +61,9 @@ struct FPluginReferenceDescriptor
 	/** If enabled, list of targets for which the plugin should be disabled. */
 	TArray<EBuildTargetType> TargetDenyList;
 
+	/** Overrides the loading phase in uplugin so that a plugin can be explicitly loaded for specified targets. */
+	TArray<EBuildTargetType> TargetsToExplicitlyLoad;
+
 	/** The list of supported target platforms for this plugin. This field is copied from the plugin descriptor, and supplements the user's allowed/denied platforms. */
 	TArray<FString> SupportedTargetPlatforms;
 

@@ -23,6 +23,8 @@
 
 #include "HAL/UnrealMemory.h"
 
+#include "Engine/Engine.h"
+
 DEFINE_LOG_CATEGORY(LogCUDA);
 
 // CUDA 11.0.0 is our minimum required version
@@ -30,17 +32,34 @@ DEFINE_LOG_CATEGORY(LogCUDA);
 
 void FCUDAModule::StartupModule()
 {
-	// Attempt to load the CUDA library and wire up our post-init delegate if loading was successful
+	// Attempt to load the CUDA library, if library loading was successful:
+	// When the plugin loading happens in the engine initialization, wire up our post-init delegate.
+	// If the plugin loading is on demand, calls InitCuda directly.
 	if (LoadCuda() == true)
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCUDAModule::InitCuda);
-		UE_LOG(LogCUDA, Display, TEXT("CUDA module ready pending PostEngineInit."));
+		if (!GEngine || !GEngine->IsInitialized())
+		{
+			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCUDAModule::InitCuda);
+
+			UE_LOG(LogCUDA, Display, TEXT("CUDA module ready pending PostEngineInit."));
+		}
+		else
+		{
+			FCUDAModule::InitCuda();
+			UE_LOG(LogCUDA, Display, TEXT("CUDA module loading directly as PostEngineInit has passed."));
+		}
 	}
 }
 
 void FCUDAModule::ShutdownModule()
 {
 	UnloadCuda();
+
+	if (PostEngineInitHandle.IsValid())
+	{
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+		PostEngineInitHandle.Reset();
+	}
 }
 
 bool FCUDAModule::IsAvailable()
@@ -234,6 +253,13 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 
 void FCUDAModule::InitCuda()
 {
+	// Remove the binding
+	if (PostEngineInitHandle.IsValid())
+	{
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+		PostEngineInitHandle.Reset();
+	}
+
 	// Unload CUDA if we are not running the RHI on an NVIDIA device this can happen if the NVIDIA drivers
 	// are present on a system with an AMD GPU
 	// TODO is there the potential case that someone will want to use CUDA on a 2nd GPU
