@@ -2483,7 +2483,7 @@ void FPropertyBagInstanceDataDetails::GenerateHierarchySectionRow(IDetailChildre
 							.OnCheckStateChanged_Lambda([this, Section](ECheckBoxState NewState)
 							{
 								HierarchyData.ActiveHierarchySection = Section;
-								OnRebuildChildren.ExecuteIfBound();
+								OnRegenerateChildren.ExecuteIfBound();
 							})
 							.IsChecked_Lambda([this, Section]()
 							{
@@ -2515,7 +2515,7 @@ void FPropertyBagInstanceDataDetails::GenerateHierarchySectionRow(IDetailChildre
 					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
 					{
 						HierarchyData.ActiveHierarchySection = nullptr;
-						OnRebuildChildren.ExecuteIfBound();
+						OnRegenerateChildren.ExecuteIfBound();
 					})
 					.IsChecked_Lambda([this]()
 					{

@@ -110,9 +110,6 @@ private:
 
 	/** Cached instance types, used to invalidate the layout when types change. */
 	TArray<TWeakObjectPtr<const UStruct>> CachedInstanceTypes;
-	
-	/** Delegate that can be used to refresh the child rows of the current struct (eg, when changing struct type) */
-	FSimpleDelegate OnRegenerateChildren;
 
 	/** True if we're allowed to handle a StructValuePostChange */
 	bool bCanHandleStructValuePostChange = false;
@@ -124,6 +121,9 @@ private:
 protected:
 	/** Handle to the struct property being edited */
 	TSharedPtr<IPropertyHandle> StructProperty;
+	
+	/** Delegate that can be used to refresh the child rows of the current struct (eg, when changing struct type) */
+	FSimpleDelegate OnRegenerateChildren;
 	
 	UE_API void OnStructLayoutChanges();
 };

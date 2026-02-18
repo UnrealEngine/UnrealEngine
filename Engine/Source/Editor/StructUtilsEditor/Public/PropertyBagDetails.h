@@ -301,11 +301,6 @@ public:
 	/** Called to reset the child property to default value. */
 	UE_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> ChildPropertyHandle);
 	
-	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override
-	{
-		OnRebuildChildren = InOnRegenerateChildren;
-	}
-	
 	/**~ Public Hierarchy Editor API */	
 	UE_API EVisibility ShouldShowHierarchyProperty(TSharedPtr<IPropertyHandle> ChildPropertyHandle) const;
 	
@@ -321,8 +316,6 @@ protected:
 
 	TSharedPtr<IPropertyHandle> BagStructProperty;
 	TSharedPtr<IPropertyUtilities> PropUtils;
-
-	FSimpleDelegate OnRebuildChildren;
 	
 	bool bAllowContainers = true;
 	EPropertyBagChildRowFeatures ChildRowFeatures = EPropertyBagChildRowFeatures::Default;
