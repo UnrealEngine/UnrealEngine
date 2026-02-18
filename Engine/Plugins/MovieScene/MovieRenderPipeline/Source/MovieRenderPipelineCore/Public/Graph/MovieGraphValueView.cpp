@@ -345,7 +345,18 @@ void UMovieGraphValueView::SetValueType(const FName& InPropertyName, EMovieGraph
 		Modify();
 
 		constexpr bool bOverwrite = true;
-		PropertyBag->AddProperty(InPropertyName, static_cast<EPropertyBagPropertyType>(ValueType), InValueTypeObject, bOverwrite);
+
+		// If the property is already a container, set the value type of the container. Otherwise, just set the value type of the property.
+		if (!Desc->ContainerTypes.IsEmpty())
+		{
+			PropertyBag->AddContainerProperty(
+				InPropertyName, Desc->ContainerTypes.GetFirstContainerType(), static_cast<EPropertyBagPropertyType>(ValueType),
+				InValueTypeObject, bOverwrite, Desc->KeyType, Desc->KeyTypeObject);
+		}
+		else
+		{
+			PropertyBag->AddProperty(InPropertyName, static_cast<EPropertyBagPropertyType>(ValueType), InValueTypeObject, bOverwrite);
+		}
 	}
 }
 
