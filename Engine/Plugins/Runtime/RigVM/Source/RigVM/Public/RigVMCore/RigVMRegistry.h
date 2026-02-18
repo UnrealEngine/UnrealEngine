@@ -864,7 +864,6 @@ public:
 	// Returns the type index given a cpp type and a type object
 	TRigVMTypeIndex GetTypeIndex(const FName& InCPPType, UObject* InCPPTypeObject) const
 	{
-		FConditionalReadScopeLock _(*this);
 		return GetTypeIndex(FRigVMTemplateArgumentType(InCPPType, InCPPTypeObject));
 	}
 
