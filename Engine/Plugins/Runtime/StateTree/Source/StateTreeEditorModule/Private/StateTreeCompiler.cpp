@@ -722,7 +722,11 @@ bool FStateTreeCompiler::CreateParameters()
 			if (StateTree->GlobalParametersStructType)
 			{
 				StateTree->GlobalParameters = StateTree->GlobalParametersStructType;
-				UE::StructUtils::UpdateUserDefinedStructFromDescs(StateTree->GlobalParametersStructType, PropertyBag);
+				if (UE::StructUtils::UpdateUserDefinedStructFromDescs(StateTree->GlobalParametersStructType, PropertyBag).HasError())
+				{
+					// A property type doesn't exist, or the BlueprintType was removed.
+					Log.Reportf(EMessageSeverity::Warning, TEXT("Failed to create a global parameters struct compatible with blueprint type."));
+				}
 			}
 			else
 			{

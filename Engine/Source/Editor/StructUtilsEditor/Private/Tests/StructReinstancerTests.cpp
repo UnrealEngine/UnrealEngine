@@ -173,8 +173,8 @@ namespace UE::StructUtils::Private
 			BagA.SetValueInt32(BName, 22);
 			BagA.SetValueInt32(CName, 3);
 
-			const bool bModified = UE::StructUtils::UpdateUserDefinedStructFromDescs(UserDefinedStruct, BagA);
-			UTEST_TRUE("UUserDefinedStruct modified", bModified);
+			const TValueOrError<bool, void> ModifyResult = UE::StructUtils::UpdateUserDefinedStructFromDescs(UserDefinedStruct, BagA);
+			UTEST_TRUE("UUserDefinedStruct modified", ModifyResult.HasValue() && ModifyResult.GetValue());
 
 			{
 				UTEST_TRUE(TEXT("TestInstancedObject1.InstancedStruct struct"), TestInstancedObject1->InstancedStruct.GetScriptStruct() == UserDefinedStruct);
@@ -323,8 +323,8 @@ namespace UE::StructUtils::Private
 
 		{
 			BagA.SetValueInt32(BName, -2);
-			const bool bModified = UE::StructUtils::UpdateUserDefinedStructFromDescs(UserDefinedStruct, BagA);
-			UTEST_TRUE("UUserDefinedStruct modified", bModified);
+			const TValueOrError<bool, void> ModifyResult = UE::StructUtils::UpdateUserDefinedStructFromDescs(UserDefinedStruct, BagA);
+			UTEST_TRUE("UUserDefinedStruct modified", ModifyResult.HasValue() && ModifyResult.GetValue());
 		}
 
 		UTEST_TRUE(TEXT("Initial Test Struct"), TestStruct());
@@ -341,8 +341,8 @@ namespace UE::StructUtils::Private
 		// Set the default value of C. Should stay has it is. The child already modified it.
 		{
 			BagA.SetValueInt32(CName, -3);
-			const bool bModified = UE::StructUtils::UpdateUserDefinedStructFromDescs(UserDefinedStruct, BagA);
-			UTEST_TRUE("UUserDefinedStruct modified", bModified);
+			const TValueOrError<bool, void> ModifyResult = UE::StructUtils::UpdateUserDefinedStructFromDescs(UserDefinedStruct, BagA);
+			UTEST_TRUE("UUserDefinedStruct modified", ModifyResult.HasValue() && ModifyResult.GetValue());
 		}
 
 		UTEST_TRUE(TEXT("Initial Test Struct"), TestStruct());
@@ -462,8 +462,8 @@ namespace UE::StructUtils::Private
 			UTEST_TRUE(TEXT("Assign"), EPropertyBagResult::Success == BagA.SetValueInt32(CName, -3));
 			BagA.AddProperties({ { DName, EPropertyBagPropertyType::Int32 } });
 			UTEST_TRUE(TEXT("Assign"), EPropertyBagResult::Success == BagA.SetValueInt32(DName, 4));
-			const bool bModified = UE::StructUtils::UpdateUserDefinedStructFromDescs(UserDefinedStruct, BagA);
-			UTEST_TRUE(TEXT("UUserDefinedStruct modified"), bModified);
+			const TValueOrError<bool, void> ModifyResult = UE::StructUtils::UpdateUserDefinedStructFromDescs(UserDefinedStruct, BagA);
+			UTEST_TRUE(TEXT("UUserDefinedStruct modified"), ModifyResult.HasValue() && ModifyResult.GetValue());
 		}
 		{
 			const UScriptStruct* OldBagBStruct = BagB.GetValue().GetScriptStruct();

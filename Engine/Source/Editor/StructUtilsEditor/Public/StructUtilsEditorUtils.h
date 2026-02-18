@@ -29,15 +29,18 @@ namespace UE::StructUtils
 
 	/**
 	 * @return a new user defined struct created from a property bag.
-	 * Fails if the name is already used by another asset or if the asset could not be created.
+	 * Fails if the name is already used by another asset
+	 *	or if the asset could not be created
+	 *	or the FInstancedPropertyBag contains type that are not supported by UserDefinedStruct.
 	 */
 	UE_API TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> UserDefinedStructOuter, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName, const FCreateUserDefinedStructArgs& Args);
 
 	/**
 	 * Update, if needed, an existing user defined struct to have the exact same properties and default value as the property bag.
 	 * @return true if an update occurs.
+	 * Fails if FInstancedPropertyBag contains type that are not supported by UserDefinedStruct.
 	 */
-	UE_API bool UpdateUserDefinedStructFromDescs(TNotNull<UUserDefinedStruct*> Struct, const FInstancedPropertyBag& PropertyBag);
+	UE_API TValueOrError<bool, void> UpdateUserDefinedStructFromDescs(TNotNull<UUserDefinedStruct*> Struct, const FInstancedPropertyBag& PropertyBag);
 }
 
 #undef UE_API

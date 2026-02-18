@@ -58,9 +58,47 @@ namespace UE::StructUtils::Private
 			&& A.DefaultValue == B.DefaultValue;
 	}
 
-	FStructVariableDescription CreateUserDefinedVariableFromDesc(const FPropertyBagPropertyDesc& PropertyDesc, bool bNameWithID)
+	TValueOrError<FStructVariableDescription, void> CreateUserDefinedVariableFromDesc(const FPropertyBagPropertyDesc& PropertyDesc, bool bNameWithID)
 	{
+		if (!UE::StructUtils::CanCreateValidGraphPinTypeForPropertyDesc(PropertyDesc))
+		{
+			return MakeError();
+		}
+
 		const FEdGraphPinType GraphPin = UE::StructUtils::GetPropertyDescAsPin(PropertyDesc);
+
+		auto IsAllowableBlueprintVariableType = [](const UObject* Object)
+			{
+				if (Object)
+				{
+					constexpr bool bForInternalUse = false;
+					if (const UClass* Class = Cast<const UClass>(Object))
+					{
+						return UEdGraphSchema_K2::IsAllowableBlueprintVariableType(Class, bForInternalUse);
+					}
+					else if (const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(Object))
+					{
+						return UEdGraphSchema_K2::IsAllowableBlueprintVariableType(ScriptStruct, bForInternalUse);
+					}
+					else if (const UEnum* Enum = Cast<const UEnum>(Object))
+					{
+						return UEdGraphSchema_K2::IsAllowableBlueprintVariableType(Enum);
+					}
+				}
+				return true;
+			};
+
+		// Test the struct/object/enum type.
+		if (!IsAllowableBlueprintVariableType(GraphPin.PinSubCategoryObject.Get()))
+		{
+			return MakeError();
+		}
+
+		// Test the value (struct/object/enum) type.for map.
+		if (!IsAllowableBlueprintVariableType(GraphPin.PinValueType.TerminalSubCategoryObject.Get()))
+		{
+			return MakeError();
+		}
 
 		FStructVariableDescription Result;
 		Result.SetPinType(GraphPin);
@@ -73,31 +111,42 @@ namespace UE::StructUtils::Private
 		}
 		Result.VarGuid = PropertyDesc.ID;
 
-		return Result;
+		return MakeValue(MoveTemp(Result));
 	}
 
-	FStructVariableDescription CreateUserDefinedVariableFromDesc(const FInstancedPropertyBag& PropertyBag, const FPropertyBagPropertyDesc& PropertyDesc, bool bNameWithID)
+	TValueOrError<FStructVariableDescription, void> CreateUserDefinedVariableFromDesc(const FInstancedPropertyBag& InstancedPropertyBag, const FPropertyBagPropertyDesc& PropertyDesc, bool bNameWithID)
 	{
-		FStructVariableDescription Result = CreateUserDefinedVariableFromDesc(PropertyDesc, bNameWithID);
-		if (const FProperty* Property = PropertyBag.GetValue().GetScriptStruct()->FindPropertyByName(PropertyDesc.Name))
+		TValueOrError<FStructVariableDescription, void> Result = CreateUserDefinedVariableFromDesc(PropertyDesc, bNameWithID);
+		if (Result.HasError())
 		{
-			UObject* OwningObject = const_cast<UScriptStruct*>(PropertyBag.GetValue().GetScriptStruct());
-			const bool bValueAsString = FBlueprintEditorUtils::PropertyValueToString(Property, PropertyBag.GetValue().GetMemory(), Result.DefaultValue, OwningObject, PPF_DuplicateVerbatim);
+			return MakeError();
+		}
+
+		const UScriptStruct* PropertyBag = InstancedPropertyBag.GetValue().GetScriptStruct();
+		if (const FProperty* Property = PropertyBag->FindPropertyByName(PropertyDesc.Name))
+		{
+			UObject* OwningObject = const_cast<UScriptStruct*>(PropertyBag);
+			const bool bValueAsString = FBlueprintEditorUtils::PropertyValueToString(Property, InstancedPropertyBag.GetValue().GetMemory(), Result.GetValue().DefaultValue, OwningObject, PPF_DuplicateVerbatim);
 			ensure(bValueAsString);
 		}
 		return Result;
 	}
 
-	TArray<FStructVariableDescription> GetPropertyDescs(const FInstancedPropertyBag& PropertyBag, const TArrayView<const FPropertyBagPropertyDesc>  PropertyDescs, bool bNameWithID)
+	TValueOrError<TArray<FStructVariableDescription>, void> GetPropertyDescs(const FInstancedPropertyBag& PropertyBag, const TArrayView<const FPropertyBagPropertyDesc>  PropertyDescs, bool bNameWithID)
 	{
 		TArray<FStructVariableDescription> VariablesDescriptions;
 		VariablesDescriptions.Reserve(PropertyDescs.Num());
 		TArray<FPropertyBagPropertyDesc> SanitizedPropertyDescs = UPropertyBag::SanitizePropertyDescs(PropertyDescs);
 		for (const FPropertyBagPropertyDesc& Desc : SanitizedPropertyDescs)
 		{
-			VariablesDescriptions.Add(CreateUserDefinedVariableFromDesc(PropertyBag, Desc, bNameWithID));
+			TValueOrError<FStructVariableDescription, void> Variable = CreateUserDefinedVariableFromDesc(PropertyBag, Desc, bNameWithID);
+			if (Variable.HasError())
+			{
+				return MakeError();
+			}
+			VariablesDescriptions.Add(Variable.StealValue());
 		}
-		return VariablesDescriptions;
+		return MakeValue(MoveTemp(VariablesDescriptions));
 	}
 }
 
@@ -122,14 +171,20 @@ namespace UE::StructUtils
 			return MakeValue(UserDefinedStruct);
 		}
 
+		TValueOrError<TArray<FStructVariableDescription>, void> VariableDescriptionsResult = Private::GetPropertyDescs(PropertyBag, PropertyDescs, Args.bAddPropertyIDToPropertyName);
+		if (VariableDescriptionsResult.HasError())
+		{
+			return MakeError();
+		}
+
 		TNotNull<UUserDefinedStructEditorData*> EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
-		EditorData->VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs, Args.bAddPropertyIDToPropertyName);
+		EditorData->VariablesDescriptions = VariableDescriptionsResult.StealValue();
 		FStructureEditorUtils::CompileStructure(UserDefinedStruct);
 
 		return MakeValue(UserDefinedStruct);
 	}
 
-	bool UpdateUserDefinedStructFromDescs(TNotNull<UUserDefinedStruct*> UserDefinedStruct, const FInstancedPropertyBag& PropertyBag)
+	TValueOrError<bool, void> UpdateUserDefinedStructFromDescs(TNotNull<UUserDefinedStruct*> UserDefinedStruct, const FInstancedPropertyBag& PropertyBag)
 	{
 		bool bEqual = true;
 		UUserDefinedStructEditorData* EditorData = Cast<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
@@ -143,7 +198,13 @@ namespace UE::StructUtils
 
 			const FString* FoundGeneratePropertyWithoutID = EditorData->MetaData.Find(Private::NAME_GeneratePropertyWithoutID);
 			const bool bNameWithoutID = FoundGeneratePropertyWithoutID ? *FoundGeneratePropertyWithoutID == TEXT("true") : false;
-			TArray<FStructVariableDescription> VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs, !bNameWithoutID);
+			TValueOrError<TArray<FStructVariableDescription>, void> VariableDescriptionsResult = Private::GetPropertyDescs(PropertyBag, PropertyDescs, !bNameWithoutID);
+			if (VariableDescriptionsResult.HasError())
+			{
+				return MakeError();
+			}
+
+			TArray<FStructVariableDescription>& VariablesDescriptions = VariableDescriptionsResult.GetValue();
 			bEqual = EditorData->VariablesDescriptions.Num() == VariablesDescriptions.Num();
 			if (bEqual)
 			{
@@ -175,7 +236,7 @@ namespace UE::StructUtils
 			}
 		}
 
-		return !bEqual;
+		return MakeValue(!bEqual);
 	}
 }
 
