@@ -1257,7 +1257,7 @@ public:
 	* @param	OutValue		The curve's value.
 	*/
 	UFUNCTION(BlueprintPure, Category="Animation|Curves", meta=(BlueprintThreadSafe))
-	ENGINE_API bool GetCurveValueWithDefault(FName CurveName, float DefaultValue, float& OutValue);
+	ENGINE_API bool GetCurveValueWithDefault(FName CurveName, float DefaultValue, float& OutValue) const;
 
 	/** This returns last up-to-date list of active curve names */
 	UFUNCTION(BlueprintPure, Category = "Animation|Curves", meta=(BlueprintThreadSafe))
