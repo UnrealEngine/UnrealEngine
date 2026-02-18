@@ -205,10 +205,6 @@ bool FSettingsSection::ResetDefaults()
 				UObjectForceRegistration(ParentClass);
 				ParentDefaultObject = ParentClass->GetDefaultObject();
 				check(GConfig);
-				if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-				{
-					check(ParentDefaultObject && !ParentDefaultObject->HasAnyFlags(RF_NeedLoad));
-				}
 			}
 			TempDefaultObject = StaticAllocateObject(SettingsClass, GetTransientPackage(), NAME_None, RF_ClassDefaultObject);
 			check(SettingsObject.Get() != TempDefaultObject);

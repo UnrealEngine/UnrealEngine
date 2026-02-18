@@ -915,6 +915,7 @@ COREUOBJECT_API void CancelAsyncLoading();
 /**
 * Returns true if the event driven loader is enabled in the current build
 */
+UE_DEPRECATED(5.8, "This function is deprecated and will be removed. Use FPlatformProperties::RequiresCookedData() directly if appropriate.")
 COREUOBJECT_API bool IsEventDrivenLoaderEnabled();
 
 /**

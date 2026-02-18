@@ -12,7 +12,7 @@
 FORCEINLINE bool UseCircularDependencyLoadDeferring()
 {
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-	return !GEventDrivenLoaderEnabled;
+	return true;
 #else
 	return false;
 #endif

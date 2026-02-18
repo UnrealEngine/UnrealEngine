@@ -1378,7 +1378,6 @@ bool UBlueprint::ForceLoad(UObject* Obj)
 	FLinkerLoad* Linker = Obj->GetLinker();
 	if (Linker && !Obj->HasAnyFlags(RF_LoadCompleted))
 	{
-		check(!GEventDrivenLoaderEnabled);
 		UE::TUniqueLock LinkerLock(Linker->Mutex);
 		Obj->SetFlags(RF_NeedLoad);
 		Linker->Preload(Obj);

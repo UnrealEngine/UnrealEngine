@@ -146,7 +146,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	if (Ar.IsLoading())
 	{
 		// Make sure coroutine task classes have been loaded before native binding
-		if (!IsEventDrivenLoaderEnabled())
+		if (!FPlatformProperties::RequiresCookedData())
 		{
 			for (UVerseClass* TaskClass : TaskClasses)
 			{

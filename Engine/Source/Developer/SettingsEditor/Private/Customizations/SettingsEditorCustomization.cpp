@@ -295,10 +295,6 @@ void FSettingsEditorCustomization::ResetDefaultPropertyValues(IDetailLayoutBuild
 			UObjectForceRegistration(ParentClass);
 			ParentDefaultObject = ParentClass->GetDefaultObject();
 			check(GConfig);
-			if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-			{
-				check(ParentDefaultObject && !ParentDefaultObject->HasAnyFlags(RF_NeedLoad));
-			}
 		}
 
 		// Allocate a new, temporary default object

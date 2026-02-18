@@ -50,14 +50,13 @@ struct FUObjectSerializeContext;
 enum class EFileRegionType : uint8;
 struct FArchiveCookContext;
 
-// Temporary while we shake out the EDL at boot
-#define USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME (1)
+#if !defined(USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME)
+#define USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME UE_DEPRECATED_MACRO(5.8, "USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME has been deprecated because it is no longer necessary.") 1
+#endif 
 
-#if USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME
-	#define EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME (1)
-#else
-	#define EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME (!GIsInitialLoad) 
-#endif
+#if !defined(EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
+#define EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME UE_DEPRECATED_MACRO(5.8, "EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME has been deprecated because it is no longer necessary.") 1
+#endif 
 
 #define DEVIRTUALIZE_FLinkerLoad_Serialize (!WITH_EDITORONLY_DATA)
 

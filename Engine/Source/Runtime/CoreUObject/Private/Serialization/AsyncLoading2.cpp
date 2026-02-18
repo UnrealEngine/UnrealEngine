@@ -11145,10 +11145,10 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 	}
 #endif
 
-	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Created: Event Driven Loader: %s, Async Loading Thread: %s, Async Post Load: %s"),
-		GEventDrivenLoaderEnabled ? TEXT("true") : TEXT("false"),
+	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Created: Async Loading Thread: %s, Async Post Load: %s, Multithreaded: %s"),
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
-		FAsyncLoadingThreadSettings::Get().bAsyncPostLoadEnabled ? TEXT("true") : TEXT("false"));
+		FAsyncLoadingThreadSettings::Get().bAsyncPostLoadEnabled ? TEXT("true") : TEXT("false"),
+		GAllowMultithreadedLoading ? TEXT("true") : TEXT("false"));
 }
 
 FAsyncLoadingThread2::~FAsyncLoadingThread2()

@@ -526,6 +526,7 @@ extern CORE_API FString GSystemStartTime;
 extern CORE_API bool GIsInitialLoad;
 
 /* Whether we are using the event driven loader */
+UE_DEPRECATED(5.8, "This variable is no longer set and will be removed.")
 extern CORE_API bool GEventDrivenLoaderEnabled;
 
 /** true when we are retrieving VTablePtr from UClass */

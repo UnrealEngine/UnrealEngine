@@ -166,15 +166,6 @@ bool FPlatformFileManager::InsertPlatformFile(IPlatformFile* NewPlatformFile)
 
 void FPlatformFileManager::InitializeNewAsyncIO()
 {
-	// Removed the cached file wrapper because it doesn't work well with EDL
-	if (GEventDrivenLoaderEnabled)
-	{
-		IPlatformFile* CachedWrapper = FindPlatformFile(FCachedReadPlatformFile::GetTypeName());
-		if (CachedWrapper)
-		{
-			RemovePlatformFile(CachedWrapper);
-		}
-	}
 	// Make sure all platform wrappers know about new async IO and EDL
 	for (IPlatformFile* ChainElement = TopmostPlatformFile; ChainElement; ChainElement = ChainElement->GetLowerLevel())
 	{

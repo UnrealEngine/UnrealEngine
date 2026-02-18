@@ -863,13 +863,7 @@ void UStruct::PreloadChildren(FArchive& Ar)
 {
 	for (UField* Field = Children; Field; Field = Field->Next)
 	{
-		// We don't want to preload functions with EDL enabled because they may pull too many dependencies
-		// which could result in going down the FLinkerLoad::VerifyImportInner path which is not allowed with EDL.
-		// EDL will resolve all dependencies eventually but in a different order
-		if (!GEventDrivenLoaderEnabled || !Cast<UFunction>(Field))
-		{
-			Ar.Preload(Field);
-		}
+		Ar.Preload(Field);
 	}
 }
 
@@ -5040,10 +5034,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			UObjectForceRegistration(ParentClass);
 			ParentDefaultObject = ParentClass->GetDefaultObject(); // Force the default object to be constructed if it isn't already
 			check(GConfig);
-			if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-			{
-				check(ParentDefaultObject && !ParentDefaultObject->HasAnyFlags(RF_NeedLoad));
-			}
 		}
 
 		if ( (ParentDefaultObject != NULL) || (this == UObject::StaticClass()) )
@@ -5054,15 +5044,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				auto ClassLinker = GetLinker();
 				if (ClassLinker)
 				{
-					if (!GEventDrivenLoaderEnabled)
+					UField* FieldIt = Children;
+					while (FieldIt && (FieldIt->GetOuter() == this))
 					{
-						UField* FieldIt = Children;
-						while (FieldIt && (FieldIt->GetOuter() == this))
-						{
-							// If we've had cyclic dependencies between classes here, we might need to preload to ensure that we load the rest of the property chain
-							FieldIt->ConditionalPreload();
-							FieldIt = FieldIt->Next;
-						}
+						// If we've had cyclic dependencies between classes here, we might need to preload to ensure that we load the rest of the property chain
+						FieldIt->ConditionalPreload();
+						FieldIt = FieldIt->Next;
 					}
 
 					StaticLink(true);
@@ -6236,7 +6223,7 @@ void UClass::Serialize( FArchive& Ar )
 		if (ClassDefaultObject == nullptr)
 		{
 			check(GConfig);
-			if (GEventDrivenLoaderEnabled || Ar.IsLoadingFromCookedPackage())
+			if (Ar.IsLoadingFromCookedPackage())
 			{
 				ClassDefaultObject = GetDefaultObject();
 				// we do this later anyway, once we find it and set it in the export table.

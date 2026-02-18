@@ -285,12 +285,8 @@ void UMaterialInterface::Serialize(FArchive& Ar)
 void UMaterialInterface::PostLoad()
 {
 	Super::PostLoad();
-#if USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME
-	if (!GEventDrivenLoaderEnabled)
-#endif
-	{
-		PostLoadDefaultMaterials();
-	}
+	
+	PostLoadDefaultMaterials();
 
 #if WITH_EDITORONLY_DATA
 	if (TextureStreamingDataVersion != MATERIAL_TEXTURE_STREAMING_DATA_VERSION)

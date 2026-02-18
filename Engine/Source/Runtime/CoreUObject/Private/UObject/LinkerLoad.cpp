@@ -870,29 +870,14 @@ FLinkerLoad* FLinkerLoad::CreateLinkerAsync(FUObjectSerializeContext* LoadContex
 	FLinkerLoad* Linker = FindExistingLinkerForPackage(Parent);
 	if (Linker)
 	{
-		if (GEventDrivenLoaderEnabled)
-		{
-			UE_ASSET_LOG(LogStreaming, Fatal, Parent, TEXT("FLinkerLoad::CreateLinkerAsync: Found existing linker"));
-		}
-		else
-		{
-			UE_ASSET_LOG(LogStreaming, Log, Parent, TEXT("FLinkerLoad::CreateLinkerAsync: Found existing linker"));
-		}
+		UE_ASSET_LOG(LogStreaming, Log, Parent, TEXT("FLinkerLoad::CreateLinkerAsync: Found existing linker"));
 	}
 
 	// Create a new linker if there isn't an existing one.
 	if( Linker == nullptr )
 	{
-		if (GEventDrivenLoaderEnabled && FApp::IsGame() && !GIsEditor)
-		{
-			LoadFlags |= LOAD_Async;
-		}
 		Linker = new FLinkerLoad(Parent, PackagePath, LoadFlags, InstancingContext ? FLinkerInstancingContext(*InstancingContext, FLinkerInstancingContext::EContextSharingMode::Link) : FLinkerInstancingContext());
 		Parent->SetLinker(Linker);
-		if (GEventDrivenLoaderEnabled && Linker)
-		{
-			Linker->CreateLoader(Forward<TFunction<void()>>(InSummaryReadyCallback));
-		}
 	}
 
 	check(Parent->GetLinker() == Linker);
@@ -1097,12 +1082,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::Tick( float InTimeLimit, bool bInUseTime
 		do
 		{
 			bool bCanSerializePackageFileSummary = false;
-			if (GEventDrivenLoaderEnabled)
-			{
-				check(Loader);
-				bCanSerializePackageFileSummary = true;
-			}
-			else
 			{
 				// Create loader, aka FArchive used for serialization and also precache the package file summary.
 				// false is returned until any precaching is complete.
@@ -1354,8 +1333,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateLoader(
 
 		if (bCanUseAsyncLoader)
 		{
-			FAsyncArchive* AsyncArchive = new FAsyncArchive(GetPackagePath(), this,
-				GEventDrivenLoaderEnabled ? Forward<TFunction<void()>>(InSummaryReadyCallback) : TFunction<void()>([]() {}));
+			FAsyncArchive* AsyncArchive = new FAsyncArchive(GetPackagePath(), this, TFunction<void()>([]() {}));
 			Loader = AsyncArchive; // We're only allowed to delete any FAsyncArchive with this->DestroyLoader
 			bLoaderNeedsEngineVersionChecks = !(LoadFlags & LOAD_DisableEngineVersionChecks) && AsyncArchive->NeedsEngineVersionChecks();
 			if (AsyncArchive->IsError())
@@ -1468,15 +1446,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateLoader(
 
 		ResetStatusInfo();
 	}
-	else if (GEventDrivenLoaderEnabled)
-	{
-		check(0);
-	}
-	if (GEventDrivenLoaderEnabled)
-	{
-		return LINKER_TimedOut;
-	}
-	else
+	
 	{
 		bool bExecuteNextStep = true;
 		if( bHasSerializedPackageFileSummary == false )
@@ -1987,7 +1957,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeNameMap()
 			if (bIsAsyncLoader)
 			{
 				bFinishedPrecaching = GetAsyncLoader()->ReadyToStartReadingHeader(bUseTimeLimit, bUseFullTimeLimit, TickStartTime, TimeLimit);
-				check(!GEventDrivenLoaderEnabled || bFinishedPrecaching || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 			}
 			else
 			{
@@ -3103,11 +3072,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateExportHash()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FLinkerLoad::CreateExportHash" ), STAT_LinkerLoad_CreateExportHash, STATGROUP_LinkerLoad );
 
-	if (GEventDrivenLoaderEnabled)
-	{
-		return LINKER_Loaded;
-	}
-
 	// Initialize hash on first iteration.
 	if( ExportHashIndex == 0 )
 	{
@@ -3195,16 +3159,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FinalizeCreation(TMap<TPair<FName, FPack
 
 		// Add this linker to the object manager's linker array.
 		FLinkerManager::Get().AddLoader(this);
-
-		if (GEventDrivenLoaderEnabled && AsyncRoot && ObjectNameWithOuterToExportMap)
-		{
-			for (int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
-			{
-				FPackageIndex Index = FPackageIndex::FromExport(ExportIndex);
-				const FObjectExport& Export = Exp(Index);
-				ObjectNameWithOuterToExportMap->Add(TPair<FName, FPackageIndex>(Export.ObjectName, Export.OuterIndex), Index);
-			}
-		}
 
 		if (bIsAsyncLoader)
 		{
@@ -3654,8 +3608,6 @@ void FLinkerLoad::GatherImportDependencies(int32 ImportIndex, TSet<FDependencyRe
 
 FLinkerLoad::EVerifyResult FLinkerLoad::VerifyImport(int32 ImportIndex)
 {
-	check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-
 	FObjectImport& Import = ImportMap[ImportIndex];
 
 	// keep a string of modifiers to add to the Editor Warning dialog
@@ -4119,7 +4071,6 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 		return Package;
 	};
 
-	check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 	check(IsLoading());
 	FObjectImport& Import = ImportMap[ImportIndex];
 
@@ -5325,26 +5276,6 @@ FName FLinkerLoad::ResolveResourceName( FPackageIndex ResourceIndex )
 
 UObject* FLinkerLoad::ResolveResource(FPackageIndex Index)
 {
-	FArchive& Ar = *this;
-
-	if (GEventDrivenLoaderEnabled && bForceSimpleIndexToObject)
-	{
-		check(Ar.IsLoading() && AsyncRoot);
-
-		if (Index.IsNull())
-		{
-			return nullptr;
-		}
-		else if (Index.IsExport())
-		{
-			return Exp(Index).Object;
-		}
-		else
-		{
-			return Imp(Index).XObject;
-		}
-	}
-
 	return IndexToObject(Index);
 }
 
@@ -5440,8 +5371,6 @@ void FLinkerLoad::Preload( UObject* Object )
 #endif // LOADTIMEPROFILERTRACE_ENABLED
 
 			UClass* Cls = Cast<UClass>(Object);
-			checkf(!GEventDrivenLoaderEnabled || !bLockoutLegacyOperations || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME,
-				TEXT("Invalid call to FLinkerLoad::Preload while using the EDL. '%s' should have been reported via GetPreloadDependencies instead."), *Object->GetPathName());
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 			bool const bIsNonNativeObject = !Object->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn);
 			// we can determine that this is a blueprint class/struct by checking if it
@@ -5602,7 +5531,6 @@ void FLinkerLoad::Preload( UObject* Object )
 
 							// reset the flag and return (don't worry, we make
 							// sure to force load this later)
-							check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 							Object->SetFlags(RF_NeedLoad);
 							Seek(SavedPos);
 							return;
@@ -5948,7 +5876,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 		TGuardValue<void*> GuardThreadContextAsyncPackage(FUObjectThreadContext::Get().AsyncPackage, AsyncRoot);
 		UE_TRACK_REFERENCING_PACKAGE_SCOPED(LinkerRoot->GetFName(), PackageAccessTrackingOps::NAME_Load);
 		FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(!GEventDrivenLoaderEnabled || !bLockoutLegacyOperations || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 		check(Export.ObjectName!=NAME_None || !(Export.ObjectFlags&RF_Public));
 		check(IsLoading());
 
@@ -6069,7 +5996,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 					const UClass* AsClass = dynamic_cast<UClass*>(SuperStruct);
 					if (AsClass && !AsClass->GetDefaultObject(false))
 					{
-						check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 						SuperStruct->SetFlags(RF_NeedLoad);
 						Preload(SuperStruct);
 					}
@@ -6273,8 +6199,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				CurrentLoadContext->AddLoadedObject(Export.Object);
 				if (!Export.Object->HasAnyFlags(RF_LoadCompleted) && (!LinkerRoot->IsFullyLoaded() || IsBlueprintFinalizationPending()))
 				{
-					check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-
 					if (Export.Object->HasAnyFlags(RF_ClassDefaultObject))
 					{
 						// Class default objects cannot have PostLoadSubobjects called on them
@@ -6608,8 +6532,6 @@ bool FLinkerLoad::IsImportNative(const int32 Index) const
 // Return the loaded object corresponding to an import index; any errors are fatal.
 UObject* FLinkerLoad::CreateImport( int32 Index )
 {
-	check(!GEventDrivenLoaderEnabled || !bLockoutLegacyOperations || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-
 	FScopedCreateImportCounter ScopedCounter( this, Index );
 	FObjectImport& Import = ImportMap[ Index ];
 
@@ -7334,16 +7256,7 @@ bool FLinkerLoad::FindImportClassAndPackage( FName ClassName, FPackageIndex &Cla
 
 UObject* FLinkerLoad::GetArchetypeFromLoader(const UObject* Obj)
 {
-	if (GEventDrivenLoaderEnabled)
-	{
-		FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(!TemplateForGetArchetypeFromLoader || CurrentLoadContext->SerializedObject == Obj);
-		return TemplateForGetArchetypeFromLoader;
-	}
-	else
-	{
-		return FArchiveUObject::GetArchetypeFromLoader(Obj);
-	}
+	return FArchiveUObject::GetArchetypeFromLoader(Obj);
 }
 
 

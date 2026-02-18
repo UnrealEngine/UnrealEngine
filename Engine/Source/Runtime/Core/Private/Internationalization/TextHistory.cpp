@@ -2435,10 +2435,8 @@ void FTextHistory_StringTableEntry::Serialize(FStructuredArchive::FRecord Record
 		Record << SA_VALUE(TEXT("TableId"), TableId);
 		Key.SerializeAsString(Record.EnterField(TEXT("Key")));
 
-		// String Table assets should already have been created via dependency loading when using the EDL (although they may not be fully loaded yet)
-		const bool bIsLoadingViaEDL = GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME && BaseArchive.GetLinker();
 		StringTableReferenceData = MakeShared<FStringTableReferenceData, ESPMode::ThreadSafe>();
-		StringTableReferenceData->Initialize(TableId, Key, bIsLoadingViaEDL ? EStringTableLoadingPolicy::Find : EStringTableLoadingPolicy::FindOrLoad);
+		StringTableReferenceData->Initialize(TableId, Key, EStringTableLoadingPolicy::FindOrLoad);
 		MarkDisplayStringUpToDate();
 	}
 	else if (BaseArchive.IsSaving())

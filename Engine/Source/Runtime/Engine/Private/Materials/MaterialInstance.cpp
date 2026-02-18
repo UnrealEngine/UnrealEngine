@@ -3503,10 +3503,6 @@ void UMaterialInstance::PostLoad()
 	// Ensure that the instance's parent is PostLoaded before the instance.
 	if (Parent)
 	{
-		if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-		{
-			check(!Parent->HasAnyFlags(RF_NeedLoad));
-		}
 		Parent->ConditionalPostLoad();
 	}
 

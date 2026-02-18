@@ -116,7 +116,6 @@ bool FUObjectSerializeContext::PRIVATE_PatchNewObjectIntoExport(UObject* OldObje
 }
 void FUObjectSerializeContext::AttachLinker(FLinkerLoad* InLinker)
 {
-	check(!GEventDrivenLoaderEnabled);
 }
 
 void FUObjectSerializeContext::DetachLinker(FLinkerLoad* InLinker)
@@ -125,7 +124,6 @@ void FUObjectSerializeContext::DetachLinker(FLinkerLoad* InLinker)
 
 void FUObjectSerializeContext::DetachFromLinkers()
 {
-	check(!GEventDrivenLoaderEnabled);
 }
 
 namespace UE

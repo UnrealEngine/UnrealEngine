@@ -808,28 +808,18 @@ void UMaterialInterface::PostLoadDefaultMaterials()
 
 void UMaterialInterface::AssertDefaultMaterialsExist()
 {
-#if (USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME)
-	if (!GIsInitialLoad || !GEventDrivenLoaderEnabled)
-#endif
+	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 	{
-		for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
-		{
-			check(GDefaultMaterials[Domain] != NULL);
-		}
+		check(GDefaultMaterials[Domain] != NULL);
 	}
 }
 
 void UMaterialInterface::AssertDefaultMaterialsPostLoaded()
 {
-#if (USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME)
-	if (!GIsInitialLoad || !GEventDrivenLoaderEnabled)
-#endif
+	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 	{
-		for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
-		{
-			check(GDefaultMaterials[Domain] != NULL);
-			check(!GDefaultMaterials[Domain]->HasAnyFlags(RF_NeedPostLoad));
-		}
+		check(GDefaultMaterials[Domain] != NULL);
+		check(!GDefaultMaterials[Domain]->HasAnyFlags(RF_NeedPostLoad));
 	}
 }
 
@@ -1500,13 +1490,8 @@ void UMaterial::ClearNumericParameterDefault(EMaterialParameterType Type, const 
 
 void UMaterial::RecacheUniformExpressions(bool bRecreateUniformBuffer) const
 {
-	bool bUsingNewLoader = EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME && GEventDrivenLoaderEnabled;
-
 	// Ensure that default material is available before caching expressions.
-	if (!bUsingNewLoader)
-	{
-		UMaterial::GetDefaultMaterial(MD_Surface);
-	}
+	UMaterial::GetDefaultMaterial(MD_Surface);
 
 	if (DefaultMaterialInstance)
 	{

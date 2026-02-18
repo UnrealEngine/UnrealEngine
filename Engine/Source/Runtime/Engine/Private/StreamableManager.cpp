@@ -2122,9 +2122,8 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName, UE::FSourceLocation&& Location)
 {
 	// If in async loading thread or from callback always do sync as recursive tick is unsafe
-	// If in EDL always do sync as EDL internally avoids flushing
 	// Otherwise, only do a sync load if there are no background sync loads, this is faster but will cause a sync flush
-	bForceSynchronousLoads = IsInAsyncLoadingThread() || IsEventDrivenLoaderEnabled() || !IsAsyncLoading();
+	bForceSynchronousLoads = IsInAsyncLoadingThread() || FPlatformProperties::RequiresCookedData() || !IsAsyncLoading();
 
 	FStreamableAsyncLoadParams AsyncParams;
 	AsyncParams.TargetsToStream = MoveTemp(TargetsToStream);
