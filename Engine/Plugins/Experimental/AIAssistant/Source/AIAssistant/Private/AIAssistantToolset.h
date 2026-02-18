@@ -35,12 +35,30 @@ public:
 	FString Prompt;
 };
 
+/// Contains information about the current Unreal project and user.
+USTRUCT(BlueprintType)
+struct FAIAssistantContext
+{
+	GENERATED_USTRUCT_BODY()
+public:
+	/// Describes important context about how to work with the Unreal engine.
+	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
+	FString UnrealContext;
+
+	/// Describes important context about the currently active Unreal project.
+	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
+	FString ProjectContext;
+
+	/// Describes important context about the currently active UnrealEd user.
+	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
+	FString UserContext;
+};
+
 /// Contains information about the state of the editor that the assistant is currently docked with.
 USTRUCT(BlueprintType)
 struct FAIAssistantDockContext
 {
 	GENERATED_USTRUCT_BODY()
-
 public:
 	/// The asset instance that is currently being edited (if any).
 	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
@@ -63,7 +81,7 @@ class UAIAssistantToolset : public UToolsetDefinition
 public:
 	/// Returns important information about the current project and/or current user.
 	UFUNCTION(BlueprintCallable, Category = "AI Assistant")
-	static FString GetProjectContext();
+	static FAIAssistantContext GetProjectContext();
 
 	/// Returns information about the part of the unreal UI that the assistant is docked into.
 	/// For example, if the assistant is docked with a Blueprint asset editor, this returns

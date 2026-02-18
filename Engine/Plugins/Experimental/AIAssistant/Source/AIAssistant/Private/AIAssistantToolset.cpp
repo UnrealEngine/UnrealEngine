@@ -22,22 +22,30 @@ using namespace UE::AIAssistant::SlateQuerier;
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIAssistantToolset)
 
 
-FString UAIAssistantToolset::GetProjectContext()
+FAIAssistantContext UAIAssistantToolset::GetProjectContext()
 {
-	FString CombinedContext;
+	FAIAssistantContext CombinedContext;
+
+	TArray<FString> EngineTips({
+		TEXT("Folder paths always need to end in /"),
+		TEXT("100 units is 1 meter"),
+		TEXT("Screen space coordinates are normalized coordinates where 0, 0 is the upper left corner "
+			 "and 1, 1 is the lower right corner."),
+		TEXT("Colors are [0,255]. LinearColors are [0,1]"),
+		TEXT("If you aren't sure what the user is referring to, try checked to see what they have selected.")
+	});
+
+	CombinedContext.UnrealContext = FString::Join(EngineTips, TEXT("\n"));
+
 	const UAIAssistantContextProject* ProjectSettings = GetDefault<UAIAssistantContextProject>();
-	if (ProjectSettings && !ProjectSettings->Prompt.IsEmpty())
+	if (ProjectSettings)
 	{
-		CombinedContext += ProjectSettings->Prompt;		
+		CombinedContext.ProjectContext = ProjectSettings->Prompt;		
 	}
 	const UAIAssistantContextUser* UserSettings = GetDefault<UAIAssistantContextUser>();
-	if (UserSettings && !UserSettings->Prompt.IsEmpty())
+	if (UserSettings)
 	{
-		if (!CombinedContext.IsEmpty())
-		{			
-			CombinedContext += FString(TEXT("\n"));
-		}
-		CombinedContext += UserSettings->Prompt;		
+		CombinedContext.UserContext = UserSettings->Prompt;		
 	}
 	return CombinedContext;
 }

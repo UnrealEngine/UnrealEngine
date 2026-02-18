@@ -45,13 +45,20 @@ void FAssistantToolsetSpec::Define()
 		UserPrompt.Empty();
 	});
 
+	It("Returns engine context.", [this]()
+	{
+		FAIAssistantContext Context = UAIAssistantToolset::GetProjectContext();
+		
+		TestTrue(TEXT("Context"), Context.UnrealContext.Contains(TEXT("100 units is 1 meter")));
+	});
+
 	It("Returns project context.", [this]()
 	{
 		UAIAssistantContextProject* ProjectSettings = GetMutableDefault<UAIAssistantContextProject>();
 		ProjectSettings->Prompt = FString(TEXT("Foo bar"));
 
-		FString Context = UAIAssistantToolset::GetProjectContext();
-		TestEqual(TEXT("Context"), Context, FString(TEXT("Foo bar")));
+		FAIAssistantContext Context = UAIAssistantToolset::GetProjectContext();
+		TestEqual(TEXT("Context"), Context.ProjectContext, FString(TEXT("Foo bar")));
 	});
 
 	It("Returns user context.", [this]()
@@ -59,21 +66,9 @@ void FAssistantToolsetSpec::Define()
 		UAIAssistantContextUser* UserSettings = GetMutableDefault<UAIAssistantContextUser>();
 		UserSettings->Prompt = FString(TEXT("Bish bosh"));
 
-		FString Context = UAIAssistantToolset::GetProjectContext();
-		TestEqual(TEXT("Context"), Context, FString(TEXT("Bish bosh")));
-	});
-
-	It("Returns project and user context.", [this]()
-	{
-		UAIAssistantContextProject* ProjectSettings = GetMutableDefault<UAIAssistantContextProject>();
-		ProjectSettings->Prompt = FString(TEXT("Foo bar"));
-
-		UAIAssistantContextUser* UserSettings = GetMutableDefault<UAIAssistantContextUser>();
-		UserSettings->Prompt = FString(TEXT("Bish bosh"));
-
-		FString Context = UAIAssistantToolset::GetProjectContext();
-		TestEqual(TEXT("Context"), Context, FString(TEXT("Foo bar\nBish bosh")));
-	});
+		FAIAssistantContext Context = UAIAssistantToolset::GetProjectContext();
+		TestEqual(TEXT("Context"), Context.UserContext, FString(TEXT("Bish bosh")));
+	});	
 }
 
 
