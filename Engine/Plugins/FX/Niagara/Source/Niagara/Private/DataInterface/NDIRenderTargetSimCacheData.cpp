@@ -100,7 +100,7 @@ bool UNDIRenderTargetSimCacheData::CompareFrame(const UNDIRenderTargetSimCacheDa
 	}
 
 	const EPixelFormat LhsPixelFormat = GetTextureFormat(FrameIndex);
-	const EPixelFormat RhsPixelFormat = GetTextureFormat(FrameIndex);
+	const EPixelFormat RhsPixelFormat = Other->GetTextureFormat(FrameIndex);
 	if (LhsPixelFormat != RhsPixelFormat)
 	{
 		OutErrors = FString::Printf(
@@ -225,7 +225,8 @@ TArray<uint8> UNDIRenderTargetSimCacheData::GetPixelData(int32 FrameIndex) const
 	OutPixelData.AddUninitialized(FrameData.UncompressedSize);
 	if (FrameData.CompressedSize > 0)
 	{
-		FCompression::UncompressMemory(CompressionType, OutPixelData.GetData(), FrameData.UncompressedSize, PixelDataFrames[FrameIndex], FrameData.CompressedSize);
+		const bool bUncompressSucceeded = FCompression::UncompressMemory(CompressionType, OutPixelData.GetData(), FrameData.UncompressedSize, PixelDataFrames[FrameIndex], FrameData.CompressedSize);
+		check(bUncompressSucceeded);
 	}
 	else
 	{
@@ -259,7 +260,8 @@ void UNDIRenderTargetSimCacheData::GetPixelData(int32 FrameIndex, uint8* DestPix
 	{
 		if (FrameData.CompressedSize > 0)
 		{
-			FCompression::UncompressMemory(CompressionType, DestPixelData, FrameData.UncompressedSize, PixelDataFrames[FrameIndex], FrameData.CompressedSize);
+			const bool bUncompressSucceeded = FCompression::UncompressMemory(CompressionType, DestPixelData, FrameData.UncompressedSize, PixelDataFrames[FrameIndex], FrameData.CompressedSize);
+			check(bUncompressSucceeded);
 		}
 		else
 		{
@@ -273,7 +275,8 @@ void UNDIRenderTargetSimCacheData::GetPixelData(int32 FrameIndex, uint8* DestPix
 		if (FrameData.CompressedSize > 0)
 		{
 			Decompressed.AddUninitialized(BlockBytes * FrameData.Size.X * FrameData.Size.Y * FrameData.Size.Z);
-			FCompression::UncompressMemory(CompressionType, Decompressed.GetData(), Decompressed.Num(), PixelDataFrames[FrameIndex], FrameData.CompressedSize);
+			const bool bUncompressSucceeded = FCompression::UncompressMemory(CompressionType, Decompressed.GetData(), Decompressed.Num(), PixelDataFrames[FrameIndex], FrameData.CompressedSize);
+			check(bUncompressSucceeded);
 		}
 
 		const uint8* SrcData = Decompressed.Num() > 0 ? Decompressed.GetData() : PixelDataFrames[FrameIndex];
@@ -327,7 +330,7 @@ void UNDIRenderTargetSimCacheData::SetPixelData(int32 FrameIndex, FIntVector Siz
 		int CompressedSize = FCompression::CompressMemoryBound(CompressionType, PixelData.Num(), CompressionFlags);
 
 		TArray<uint8> CompressedPixelData;
-		CompressedPixelData.Reserve(CompressedSize);
+		CompressedPixelData.AddUninitialized(CompressedSize);
 		if (FCompression::CompressMemory(CompressionType, CompressedPixelData.GetData(), CompressedSize, PixelData.GetData(), PixelData.Num(), CompressionFlags))
 		{
 			FrameData.BulkData.Lock(LOCK_READ_WRITE);

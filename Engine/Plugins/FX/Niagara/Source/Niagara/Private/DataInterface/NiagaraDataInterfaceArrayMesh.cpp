@@ -163,18 +163,23 @@ void UNiagaraDataInterfaceArrayMesh::ForEachMesh(FNiagaraSystemInstance* SystemI
 	}
 
 	FProxyType::FReadArrayRef ArrayRef(this, PerInstanceData);
-
-	NumMeshesDelegate(ArrayRef.GetArray().Num());
-
-	FNiagaraMeshRendererMeshProperties MeshProperties;
-	for (const FNiagaraMeshRendererMeshPropertiesBase& MeshEntry : ArrayRef.GetArray())
+	if (NumMeshesDelegate.IsSet())
 	{
-		MeshProperties.Mesh				= MeshEntry.Mesh;
-		MeshProperties.Scale			= MeshEntry.Scale;
-		MeshProperties.Rotation			= MeshEntry.Rotation;
-		MeshProperties.PivotOffset		= MeshEntry.PivotOffset;
-		MeshProperties.PivotOffsetSpace	= MeshEntry.PivotOffsetSpace;
-		IterateDelegate(MeshProperties);
+		NumMeshesDelegate(ArrayRef.GetArray().Num());
+	}
+
+	if (IterateDelegate.IsSet())
+	{
+		FNiagaraMeshRendererMeshProperties MeshProperties;
+		for (const FNiagaraMeshRendererMeshPropertiesBase& MeshEntry : ArrayRef.GetArray())
+		{
+			MeshProperties.Mesh				= MeshEntry.Mesh;
+			MeshProperties.Scale			= MeshEntry.Scale;
+			MeshProperties.Rotation			= MeshEntry.Rotation;
+			MeshProperties.PivotOffset		= MeshEntry.PivotOffset;
+			MeshProperties.PivotOffsetSpace	= MeshEntry.PivotOffsetSpace;
+			IterateDelegate(MeshProperties);
+		}
 	}
 }
 

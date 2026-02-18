@@ -18,7 +18,7 @@ namespace NDCMapLocal
 	static FAutoConsoleVariableRef CVarEntryPoolInitialSize(TEXT("fx.Niagara.DataChannels.NDCMapBase.InitialSize"), EntryPoolInitialSize, TEXT("The initial size of the entry pool for NDC Map types."), ECVF_Default);
 
 	float EntryPoolUnusedCleanTime = 60.0f;
-	static FAutoConsoleVariableRef CVarEntryPoolUnusedCleanTime(TEXT("fx.Niagara.DataChannels.NDCMapBase.FreeUnusedTime"), EntryPoolUnusedCleanTime, TEXT("Time in seconds we keep unused entires in the pool."), ECVF_Default);
+	static FAutoConsoleVariableRef CVarEntryPoolUnusedCleanTime(TEXT("fx.Niagara.DataChannels.NDCMapBase.FreeUnusedTime"), EntryPoolUnusedCleanTime, TEXT("Time in seconds we keep unused entries in the pool."), ECVF_Default);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -222,7 +222,7 @@ FNDCMapEntry& UNiagaraDataChannelHandler_MapBase::FindOrAddEntry(FNDCAccessConte
 		{					
 			Ret = &EntryPool[*ActiveEntry];
 		}
-		else if (!TypedContext.bIsAutoLinkingSystem)//Don't create new entires for auto linking niagra systems.
+		else if (!TypedContext.bIsAutoLinkingSystem)//Don't create new entries for auto linking niagra systems.
 		{
 			int32 NewEntryIdx = INDEX_NONE;
 			if (FreeEntries.Num() > 0)

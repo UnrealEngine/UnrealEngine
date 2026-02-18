@@ -1400,7 +1400,7 @@ void UNiagaraDataInterfaceDataChannelRead::Num(FVectorVMExternalFunctionContext&
 /** 
 GetNDCSpawnData - Retrieves spawn data about the NDC that spawned a particular particle.
 Uses an indirection table that decomposes each NDC spawn into power of 2 buckets of particles.
-We do this to strike a balance between allowing many particles per NDC entry and allowing many NDC entires to spawn particles.
+We do this to strike a balance between allowing many particles per NDC entry and allowing many NDC entries to spawn particles.
 We have a max of 16 buckets with the highest being for spawns with 1<15 particles or more and the lowest being for individual particles.
 An example with two NDC entries. The first spawning 10 and the second 8.
 The first's spawn count decomposes into an entry in the 8 bucket and 2 bucket.
@@ -1410,7 +1410,7 @@ We have 16 buckets so the bucket counts array looks like
 This means the we have 2 buckets with data so the rest of our buffer is.
 0,1,0,
 
-We have two entires in the 8 bucket. 
+We have two entries in the 8 bucket. 
 As we spawn particles we use our bucket sizes counts and the exec index to see which bucket entry each exec index should use.
 The first 8 particles processed, exec index 0-7 will lookup the first entry and so use NDC 0.
 THe next 8 particles, exec index 8-15 will use the next and so use NDC 1.
@@ -1775,7 +1775,7 @@ void UNiagaraDataInterfaceDataChannelRead::Consume(FVectorVMExternalFunctionCont
 
 		if (OutIndex.IsValid())
 		{
-			FMemory::Memset(OutSuccess.Data.GetDest(), 0xFF, sizeof(int32) * Context.GetNumInstances());
+			FMemory::Memset(OutIndex.Data.GetDest(), 0xFF, sizeof(int32) * Context.GetNumInstances());
 		}
 	}
 }

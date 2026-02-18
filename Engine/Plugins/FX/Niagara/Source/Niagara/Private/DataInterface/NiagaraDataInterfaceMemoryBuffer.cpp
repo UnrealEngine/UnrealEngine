@@ -323,8 +323,8 @@ namespace NDIMemoryBufferLocal
 			const int32 Offset			= InElementOffset.GetAndAdvance();
 			const int32 ClampedOffset	= FMath::Clamp(Offset, 0, InstanceData->NumElements);
 			const TType Value			= InValue.GetAndAdvance();
-			const bool bSuccess			= bExecute && Offset > 0 && Offset <= ValidEnd;
-			if (bExecute)
+			const bool bSuccess			= bExecute && Offset >= 0 && Offset <= ValidEnd;
+			if (bSuccess)
 			{
 				FMemory::Memcpy(&InstanceData->CpuBuffer[ClampedOffset], &Value, sizeof(TType));
 			}
@@ -444,6 +444,8 @@ namespace NDIMemoryBufferLocal
 				PreviousValue = TOperation::InterlockedOp(reinterpret_cast<int32*>(&InstanceData->CpuBuffer[ClampedOffset]), Value);
 				CurrentValue = TOperation::RawOp(PreviousValue, Value);
 			}
+			OutPreviousValue.SetAndAdvance(PreviousValue);
+			OutCurrentValue.SetAndAdvance(CurrentValue);
 		}
 	}
 
@@ -477,6 +479,8 @@ namespace NDIMemoryBufferLocal
 				PreviousValue = FPlatformAtomics::InterlockedCompareExchange(reinterpret_cast<int32*>(&InstanceData->CpuBuffer[ClampedOffset]), Value, Comperand);
 				CurrentValue = PreviousValue == Comperand ? Value : PreviousValue;
 			}
+			OutPreviousValue.SetAndAdvance(PreviousValue);
+			OutCurrentValue.SetAndAdvance(CurrentValue);
 		}
 	}
 

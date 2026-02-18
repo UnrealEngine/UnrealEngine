@@ -83,7 +83,7 @@ private:
 	int32 GetBuiltTableLength() const;
 
 	void VMLength(FVectorVMExternalFunctionContext& Context) const;
-	void VMIsLastIndex(FVectorVMExternalFunctionContext& Context) const;
+	void VMIsValidIndex(FVectorVMExternalFunctionContext& Context) const;
 	void VMGetLastIndex(FVectorVMExternalFunctionContext& Context) const;
 	void VMGet(FVectorVMExternalFunctionContext& Context) const;
 	void VMGetProbAlias(FVectorVMExternalFunctionContext& Context) const;

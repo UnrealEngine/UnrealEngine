@@ -1567,7 +1567,7 @@ bool UNiagaraDataInterfaceDynamicMesh::SimCacheCompareFrame(const UObject* LhsSt
 	for (ENiagaraSimTarget SimTarget : {ENiagaraSimTarget::CPUSim, ENiagaraSimTarget::GPUComputeSim})
 	{
 		const FNDIDynamicMeshSimCacheFrame* LhsMeshData = LhsCacheData->GetFrameData(FrameIndex, SimTarget);
-		const FNDIDynamicMeshSimCacheFrame* RhsMeshData = LhsCacheData->GetFrameData(FrameIndex, SimTarget);
+		const FNDIDynamicMeshSimCacheFrame* RhsMeshData = RhsCacheData->GetFrameData(FrameIndex, SimTarget);
 
 		const bool LhsMeshDataValid = LhsMeshData != nullptr;
 		const bool RhsMeshDataValid = RhsMeshData != nullptr;
@@ -1953,7 +1953,7 @@ void UNiagaraDataInterfaceDynamicMesh::VMGetVertexTexCoord(FVectorVMExternalFunc
 	{
 		const int32 VertexIndex = InVertexIndex.GetAndAdvance();
 		const int32 TexCoordIndex = InTexCoordIndex.GetAndAdvance();
-		const bool bValid = VertexIndex >= 0 && VertexIndex < NumVertices && TexCoordIndex > 0 && TexCoordIndex < NumTexCoords;
+		const bool bValid = VertexIndex >= 0 && VertexIndex < NumVertices && TexCoordIndex >= 0 && TexCoordIndex < NumTexCoords;
 		OutValid.SetAndAdvance(bValid);
 		OutTexCoord.SetAndAdvance(bValid ? InstanceData->GetVertexTexCoord(VertexIndex, TexCoordIndex) : FVector2f::ZeroVector);
 	}
@@ -2140,7 +2140,7 @@ void UNiagaraDataInterfaceDynamicMesh::VMSetVertexTexCoord(FVectorVMExternalFunc
 		const int32		TexCoord = InTexCoord.GetAndAdvance();
 		const FVector2f	Coord = InCoord.GetAndAdvance();
 
-		if (bExecute && VertexIndex >= 0 && VertexIndex < NumVertices && TexCoord > 0 && TexCoord < NumTexCoords)
+		if (bExecute && VertexIndex >= 0 && VertexIndex < NumVertices && TexCoord >= 0 && TexCoord < NumTexCoords)
 		{
 			InstanceData->SetVertexTexCoord(VertexIndex, TexCoord, Coord);
 		}

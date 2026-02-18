@@ -223,6 +223,11 @@ struct FNDIDebugDrawInstanceData_GameThread
 
 	void AddCylinder(const FVector3f& Location, const FQuat4f& Rotation, float Height, float Radius, int32 NumHeightSegments, int32 NumRadiusSegments, const FLinearColor& Color, bool bHemiXDraw, bool bHemiYDraw, const FVector3f& NonUniformScale, bool bCenterVertically)
 	{
+		if (NumHeightSegments == 0 || NumRadiusSegments == 0)
+		{
+			return;
+		}
+
 		const FVector3f HeightVector = FVector3f::ZAxisVector * Height;
 		const FVector3f HalfHeightOffset = bCenterVertically? HeightVector * 0.5f : FVector3f::ZeroVector;
 		const FVector3f AxisStep = FVector3f::ZAxisVector * Height / NumHeightSegments;

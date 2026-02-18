@@ -220,7 +220,7 @@ void UNiagaraDataInterfaceArrayDistributionInt::GetVMExternalFunction(const FVME
 	}
 	else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_IsValidIndexName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceArrayDistributionInt::VMIsLastIndex);
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceArrayDistributionInt::VMIsValidIndex);
 	}
 	else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_LastIndexName)
 	{
@@ -366,7 +366,7 @@ void UNiagaraDataInterfaceArrayDistributionInt::VMLength(FVectorVMExternalFuncti
 	}
 }
 
-void UNiagaraDataInterfaceArrayDistributionInt::VMIsLastIndex(FVectorVMExternalFunctionContext& Context) const
+void UNiagaraDataInterfaceArrayDistributionInt::VMIsValidIndex(FVectorVMExternalFunctionContext& Context) const
 {
 	FNDIInputParam<int32> InIndex(Context);
 	FNDIOutputParam<bool> OutValid(Context);

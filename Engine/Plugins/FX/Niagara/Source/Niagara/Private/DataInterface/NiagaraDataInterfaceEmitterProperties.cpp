@@ -26,8 +26,8 @@ namespace NDIEmitterPropertiesLocal
 
 	struct FInstanceData_GameToRender
 	{
-		FBox	Bounds;
-		FBox	FixedBounds;
+		FBox	Bounds = FBox(EForceInit::ForceInit);
+		FBox	FixedBounds = FBox(EForceInit::ForceInit);
 	};
 
 	struct FInstanceData_GameThread
