@@ -1239,7 +1239,7 @@ bool FVelocityMeshProcessor::Process(
 			FMaterialShadingModelField ShadingModels, 
 			bool bUsesDeferredShading,
 			TOptional<uint32> DitheringFlag, 
-			bool bKeepStencilDither = false);
+			bool bKeepStencilDither);
 
 		// *Don't* get shading models from MaterialResource since it's for a default material
 		FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();

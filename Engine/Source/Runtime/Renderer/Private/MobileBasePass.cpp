@@ -88,7 +88,7 @@ void SetMobileBasePassDepthState(
 	FMaterialShadingModelField ShadingModels, 
 	bool bUsesDeferredShading,
 	TOptional<uint32> DitheringFlag,
-	bool bKeepStencilDither = false)
+	bool bKeepStencilDither)
 {
 	uint8 StencilValue = 0u;
 	
@@ -498,7 +498,7 @@ void MobileBasePass::SetOpaqueRenderState(FMeshPassProcessorRenderState& DrawRen
 {
 	if (bCanUseDepthStencil)
 	{
-		SetMobileBasePassDepthState(DrawRenderState, PrimitiveSceneProxy, Material, ShadingModels, bUsesDeferredShading, TOptional<uint32>());
+		SetMobileBasePassDepthState(DrawRenderState, PrimitiveSceneProxy, Material, ShadingModels, bUsesDeferredShading, TOptional<uint32>(), false);
 	}
 	else
 	{
