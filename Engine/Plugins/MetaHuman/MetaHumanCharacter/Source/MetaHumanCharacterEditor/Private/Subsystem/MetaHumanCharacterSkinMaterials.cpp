@@ -251,6 +251,9 @@ void FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(const FMet
 	ApplyFrecklesToMaterial(InFaceMaterialSet, InSkinSettings.Freckles);
 	ApplyRoughnessMultiplyToMaterials(InFaceMaterialSet, InBodyMID, InSkinSettings);
 	ApplyTextureOverrideParameterToMaterials(InFaceMaterialSet, InBodyMID, InSkinSettings);
+	ApplyPalmParametersToMaterial(InBodyMID, InSkinSettings.Skin);
+	ApplyFingernailParametersToMaterial(InBodyMID, InSkinSettings.Skin);
+	ApplyToenailParametersToMaterial(InBodyMID, InSkinSettings.Skin);
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplyRoughnessMultiplyToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings)
@@ -263,6 +266,55 @@ void FMetaHumanCharacterSkinMaterials::ApplyRoughnessMultiplyToMaterials(const F
 	);
 
 	InBodyMaterial->SetScalarParameterValue(RoughnessUIMultiplyParamName, InSkinSettings.Skin.Roughness);
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyPalmParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps)
+{
+	for (EMetaHumanCharacterPalmParameters PalmParams : TEnumRange<EMetaHumanCharacterPalmParameters>())
+	{
+		const FString PalmParamName = FString::Format(TEXT("Palm{0}"), 
+			{ StaticEnum<EMetaHumanCharacterPalmParameters>()->GetAuthoredNameStringByValue(static_cast<int64>(PalmParams)) });
+
+		if (const FFloatProperty* PalmParamProperty = FindFProperty<FFloatProperty>(FMetaHumanCharacterSkinProperties::StaticStruct(), *PalmParamName))
+		{
+			const float& ParamValue = PalmParamProperty->GetPropertyValue_InContainer(&InSkinProps);
+			const FString PalmParamNameWithSpaces = FName::NameToDisplayString(PalmParamName, /* bIsBool */ false);
+			InBodyMaterial->SetScalarParameterValue(*PalmParamNameWithSpaces, ParamValue);
+		}
+	}
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyNailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps, const FString& InNailPrefix)
+{
+	for (EMetaHumanCharacterNailParameters PalmParams : TEnumRange<EMetaHumanCharacterNailParameters>())
+	{
+		const FString NailParamName = FString::Format(TEXT("{0}{1}"),
+			{ InNailPrefix, StaticEnum<EMetaHumanCharacterNailParameters>()->GetAuthoredNameStringByValue(static_cast<int64>(PalmParams)) });
+
+		if (const FFloatProperty* PalmParamProperty = FindFProperty<FFloatProperty>(FMetaHumanCharacterSkinProperties::StaticStruct(), *NailParamName))
+		{
+			const float& ParamValue = PalmParamProperty->GetPropertyValue_InContainer(&InSkinProps);
+			const FString NailParamNameWithSpaces = FName::NameToDisplayString(NailParamName, /* bIsBool */ false);
+			InBodyMaterial->SetScalarParameterValue(*NailParamNameWithSpaces, ParamValue);
+		}
+		// NailTintColor
+		else if (const FStructProperty* PalmStructParamProperty = FindFProperty<FStructProperty>(FMetaHumanCharacterSkinProperties::StaticStruct(), *NailParamName))
+		{
+			const FLinearColor& ParamValue = *PalmStructParamProperty->ContainerPtrToValuePtr<FLinearColor>(&InSkinProps);
+			const FString NailParamNameWithSpaces = FName::NameToDisplayString(NailParamName, /* bIsBool */ false);
+			InBodyMaterial->SetVectorParameterValue(*NailParamNameWithSpaces, ParamValue);
+		}
+	}
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyFingernailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps)
+{
+	ApplyNailParametersToMaterial(InBodyMaterial, InSkinProps, TEXT("Fingernail"));
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyToenailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps)
+{
+	ApplyNailParametersToMaterial(InBodyMaterial, InSkinProps, TEXT("Toenail"));
 }
 
 FLinearColor FMetaHumanCharacterSkinMaterials::ShiftFoundationColor(const FLinearColor& InColor, int32 InColorIndex, int32 InShowColumns, int32 InShowRows, float InSaturationShift, float InValueShift)

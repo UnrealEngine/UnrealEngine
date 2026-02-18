@@ -55,6 +55,29 @@ enum class EMetaHumanCharacterFrecklesParameter : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterFrecklesParameter, EMetaHumanCharacterFrecklesParameter::Count);
 
+UENUM()
+enum class EMetaHumanCharacterPalmParameters : uint8
+{
+	Lightness,
+	Tint,
+	CavityDarkness,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterPalmParameters, EMetaHumanCharacterPalmParameters::Count);
+
+UENUM()
+enum class EMetaHumanCharacterNailParameters : uint8
+{
+	TintColor,
+	TintIntensity,
+	Metallic,
+	Roughness,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterNailParameters, EMetaHumanCharacterNailParameters::Count);
+
 USTRUCT()
 struct FMetaHumanCharacterSkinMaterialOverrideRow : public FTableRowBase
 {
@@ -134,6 +157,26 @@ struct FMetaHumanCharacterSkinMaterials
 	 * Apply the Roughness UI Multiply to the skin materials
 	 */
 	static void ApplyRoughnessMultiplyToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+
+	/**
+	 * Apply skin palm parameters (Lightness, Tint, and Cavity Darkness) to the body material
+	 */
+	static void ApplyPalmParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps);
+
+	/**
+	 * Apply skin nail parameters (TintColor, TintIntensity, Metallic, and Roughness) to the body material
+	 */
+	static void ApplyNailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps, const FString& InNailPrefix);
+
+	/**
+	 * Apply skin fingernail parameters (TintColor, TintIntensity, Metallic, and Roughness) to the body material
+	 */
+	static void ApplyFingernailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps);
+
+	/**
+	 * Apply skin toenail parameters (TintColor, TintIntensity, Metallic, and Roughness) to the body material
+	 */
+	static void ApplyToenailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps);
 
 	/**
 	 * Update the preview material parameter value of the given accent region.

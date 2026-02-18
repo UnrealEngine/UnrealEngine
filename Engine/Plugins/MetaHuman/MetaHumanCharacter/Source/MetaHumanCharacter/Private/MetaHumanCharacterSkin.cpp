@@ -12,7 +12,18 @@ bool FMetaHumanCharacterSkinProperties::operator==(const FMetaHumanCharacterSkin
 		V == InOther.V &&
 		BodyTextureIndex == InOther.BodyTextureIndex &&
 		FaceTextureIndex == InOther.FaceTextureIndex &&
-		Roughness == InOther.Roughness;
+		Roughness == InOther.Roughness &&
+		PalmLightness == InOther.PalmLightness &&
+		PalmTint == InOther.PalmTint &&
+		PalmCavityDarkness == InOther.PalmCavityDarkness &&
+		FingernailTintColor == InOther.FingernailTintColor &&
+		FingernailTintIntensity == InOther.FingernailTintIntensity &&
+		FingernailMetallic == InOther.FingernailMetallic &&
+		FingernailRoughness == InOther.FingernailRoughness &&
+		ToenailTintColor == InOther.ToenailTintColor &&
+		ToenailTintIntensity == InOther.ToenailTintIntensity &&
+		ToenailMetallic == InOther.ToenailMetallic &&
+		ToenailRoughness == InOther.ToenailRoughness;
 }
 
 bool FMetaHumanCharacterSkinProperties::operator!=(const FMetaHumanCharacterSkinProperties& InOther) const

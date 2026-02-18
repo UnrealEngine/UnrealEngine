@@ -428,10 +428,79 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 		});
 
 	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.Roughness,
-									  [this](float)
-									  {
-										UpdateSkinState();
-									  });
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	// Palm Props
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.PalmLightness,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.PalmTint,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.PalmCavityDarkness,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	// Fingernail Props
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.FingernailTintColor,
+		[this](FLinearColor)
+		{
+			UpdateSkinState();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.FingernailTintIntensity,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.FingernailMetallic,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.FingernailRoughness,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	// Toenail Props
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.ToenailTintColor,
+		[this](FLinearColor)
+		{
+			UpdateSkinState();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.ToenailTintIntensity,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.ToenailMetallic,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.ToenailRoughness,
+		[this](float)
+		{
+			UpdateSkinState();
+		});
 
 	// Update the max values of the face texture slider based on the texture model
 	FProperty* FaceTextureIndexProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FaceTextureIndex));

@@ -38,6 +38,9 @@ private:
 	/** Creates the section widget for showing the Skin properties. */
 	TSharedRef<SWidget> CreateSkinToolViewSkinSection();
 
+	/** Creates the subsection widget for showing the Hands & Feet Skin properties. */
+	TSharedRef<SWidget> CreateSkinToolViewHandsAndFeetSkinSubSection();
+
 	/** Creates the section widget for showing the Freckles properties. */
 	TSharedRef<SWidget> CreateSkinToolViewFrecklesSection();
 

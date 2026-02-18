@@ -300,7 +300,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		[
 			CreatePropertySpinBoxWidget(HighFrequencyDeltaProperty->GetDisplayNameText(), HighFrequencyDeltaProperty, FaceEvaluationProperties)
 		];
-	
+
+	// Hands & Feet Subsection
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreateSkinToolViewHandsAndFeetSkinSubSection()
+		];
 
 	TSharedRef<SWidget> SkinSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -311,6 +317,116 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		];
 		
 	return SkinSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewHandsAndFeetSkinSubSection()
+{
+	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
+	void* SkinProperties = IsValid(SkinToolProperties) ? &SkinToolProperties->Skin : nullptr;
+	if (!SkinProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	// Palm
+	FProperty* PalmLightnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, PalmLightness));
+	FProperty* PalmTintProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, PalmTint));
+	FProperty* PalmCavityDarknessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, PalmCavityDarkness));
+
+	// Fingernail
+	FProperty* FingernailTintColorProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FingernailTintColor));
+	FProperty* FingernailTintIntensityProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FingernailTintIntensity));
+	FProperty* FingernailMetallicProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FingernailMetallic));
+	FProperty* FingernailRoughnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FingernailRoughness));
+
+	// Toenail
+	FProperty* ToenailTintColorProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailTintColor));
+	FProperty* ToenailTintIntensityProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailTintIntensity));
+	FProperty* ToenailMetallicProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailMetallic));
+	FProperty* ToenailRoughnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailRoughness));
+
+	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox)
+		.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled);
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(PalmLightnessProperty->GetDisplayNameText(), PalmLightnessProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(PalmTintProperty->GetDisplayNameText(), PalmTintProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidgetNormalized(PalmCavityDarknessProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.MinHeight(24.f)
+		.Padding(2.f, 0.f)
+		.AutoHeight()
+		[
+			CreatePropertyColorPickerWidget(FingernailTintColorProperty->GetDisplayNameText(), FingernailTintColorProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(FingernailTintIntensityProperty->GetDisplayNameText(), FingernailTintIntensityProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(FingernailMetallicProperty->GetDisplayNameText(), FingernailMetallicProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(FingernailRoughnessProperty->GetDisplayNameText(), FingernailRoughnessProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.MinHeight(24.f)
+		.Padding(2.f, 0.f)
+		.AutoHeight()
+		[
+			CreatePropertyColorPickerWidget(ToenailTintColorProperty->GetDisplayNameText(), ToenailTintColorProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(ToenailTintIntensityProperty->GetDisplayNameText(), ToenailTintIntensityProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(ToenailMetallicProperty->GetDisplayNameText(), ToenailMetallicProperty, SkinProperties)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(ToenailRoughnessProperty->GetDisplayNameText(), ToenailRoughnessProperty, SkinProperties)
+		];
+
+	TSharedRef<SWidget> HandsAndFeetSkinSubSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("HandsAndFeetSkinSubSectionLabel", "Hands & Feet"))
+		.Content()
+		[
+			VerticalBox
+		];
+
+	return HandsAndFeetSkinSubSectionWidget;
 }
 
 

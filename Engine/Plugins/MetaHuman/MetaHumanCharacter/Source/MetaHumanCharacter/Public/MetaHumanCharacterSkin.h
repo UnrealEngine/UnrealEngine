@@ -36,6 +36,42 @@ struct FMetaHumanCharacterSkinProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.85", ClampMax = "1.15"))
 	float Roughness = 1.06f;
 
+	// Palm Props
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float PalmLightness = 0.75f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float PalmTint = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "0.5"))
+	float PalmCavityDarkness = 0.15f;
+
+	// Fingernail Props
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet")
+	FLinearColor FingernailTintColor = FLinearColor{ 0.083333f, 0.f, 0.004665f, 1.f };
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float FingernailTintIntensity = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float FingernailMetallic = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float FingernailRoughness = 0.5f;
+
+	// Toenail Props
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet")
+	FLinearColor ToenailTintColor = FLinearColor{ 0.083333f, 0.f, 0.004665f, 1.f };
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ToenailTintIntensity = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ToenailMetallic = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ToenailRoughness = 0.5f;
+
 	METAHUMANCHARACTER_API bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const;
 	METAHUMANCHARACTER_API bool operator!=(const FMetaHumanCharacterSkinProperties& InOther) const;
 };
