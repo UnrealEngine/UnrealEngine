@@ -220,6 +220,7 @@ private:
 
 void FAssetRegistryGenerator::UpdateAssetManagerDatabase()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetRegistryGenerator::UpdateAssetManagerDatabase);
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
 	UAssetManager::Get().UpdateManagementDatabase();
 }

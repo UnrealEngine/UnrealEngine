@@ -241,6 +241,7 @@ void FShaderLibraryCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdate
 
 void UCookOnTheFlyServer::RegisterShaderLibraryIncrementalCookArtifact(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(RegisterShaderLibraryIncrementalCookArtifact);
 	if (IsCookWorkerMode() || !IsUsingShaderCodeLibrary())
 	{
 		return;
@@ -250,6 +251,7 @@ void UCookOnTheFlyServer::RegisterShaderLibraryIncrementalCookArtifact(FBeginCoo
 
 void UCookOnTheFlyServer::BeginCookStartShaderCodeLibrary(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(BeginCookStartShaderCodeLibrary);
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
 	if (IsUsingShaderCodeLibrary())
 	{
@@ -321,6 +323,7 @@ void UCookOnTheFlyServer::BeginCookStartShaderCodeLibrary(FBeginCookContext& Beg
 
 void UCookOnTheFlyServer::BeginCookFinishShaderCodeLibrary(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(BeginCookFinishShaderCodeLibrary);
 	check(IsDirectorCookByTheBook()); // CookByTheBook only for now
 
 	// Generate the AutogenShaderHeaders.usd files for every shader platforms we are about to cook. Those files can be hashed and used

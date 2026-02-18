@@ -679,6 +679,7 @@ private:
 
 FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPath, bool bAllowRedirects)
 {
+	SCOPED_EDITORDOMAINTIMER(FPrecacheClassDigest::GetRecursive);
 	check(!ClassPath.IsNull());
 
 	static FString ClassName;
@@ -957,6 +958,7 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 /** Try to add the FClassDigestData for each given class into the GetClassDigests map */
 void PrecacheClassDigests(TConstArrayView<FTopLevelAssetPath> ClassPaths)
 {
+	SCOPED_EDITORDOMAINTIMER(EditorDomain::PrecacheClassDigests);
 	FPrecacheClassDigest Digester;
 	for (const FTopLevelAssetPath& ClassPath : ClassPaths)
 	{
@@ -1085,6 +1087,7 @@ private:
 /** Collect the CustomVersions that can be used by the given Class when it is saved */
 TArray<FGuid> GetCustomVersions(UClass& Class)
 {
+	SCOPED_EDITORDOMAINTIMER(EditorDomain::GetCustomVersions);
 	FCustomVersionCollectorArchive Ar;
 	Class.CallDeclareCustomVersions(Ar);
 	// Default objects of blueprint classes are serialized during SavePackage with a special call to
@@ -1223,6 +1226,7 @@ TSet<FTopLevelAssetPath> ConstructTargetIncrementalClassBlockList()
 
 void ConstructTargetIterativeClassAllowList()
 {
+	SCOPED_EDITORDOMAINTIMER(EditorDomain::ConstructTargetIterativeClassAllowList);
 	TSet<FTopLevelAssetPath> BlockListClassPaths = ConstructTargetIncrementalClassBlockList();
 
 	// AllowList elements implicitly allow all parent classes, so instead of consulting a list and propagating
@@ -1573,6 +1577,7 @@ void UtilsInitialize()
 
 void UtilsCookInitialize()
 {
+	SCOPED_EDITORDOMAINTIMER(EditorDomain::UtilsCookInitialize);
 	if (bGUtilsCookInitialized)
 	{
 		return;

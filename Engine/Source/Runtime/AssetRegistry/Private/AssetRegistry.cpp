@@ -9897,6 +9897,7 @@ static EAssetSetManagerAssetFlags ConstructAssetManagerAssetFlags(const FDepends
 
 void FAssetRegistryImpl::SetManageReferences(FSetManageReferencesContext& Context)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetRegistryImpl::SetManageReferences);
 	if (!Context.ManagerMap)
 	{
 		UE_LOG(LogAssetRegistry, Error, TEXT("SetManageReferences: Context.ManagerMap must not be null."));

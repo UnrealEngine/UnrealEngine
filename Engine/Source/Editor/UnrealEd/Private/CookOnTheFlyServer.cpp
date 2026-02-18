@@ -2331,6 +2331,7 @@ static void TickAssetRegistry()
 
 void UCookOnTheFlyServer::InitializePollables()
 {
+	UE_SCOPED_COOKTIMER(InitializePollables);
 	using namespace UE::Cook;
 
 	Pollables.Reset();
@@ -6586,6 +6587,7 @@ bool UCookOnTheFlyServer::TryInitializeCookWorker()
 
 void UCookOnTheFlyServer::InitializeSession()
 {
+	UE_SCOPED_COOKTIMER(InitializeSession);
 	if (!bFirstCookInThisProcessInitialized)
 	{
 		// This is the first cook; set bFirstCookInThisProcess=true for the entire cook until SetBeginCookConfigSettings is called to mark the second cook
@@ -10153,6 +10155,7 @@ void UCookOnTheFlyServer::OnTargetPlatformChangedSupportedFormats(const ITargetP
 
 void UCookOnTheFlyServer::CreateSandboxFile(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(CreateSandboxFile);
 	// Output directory override. This directory depends on whether we are cooking dlc, so we cannot
 	// create the sandbox until after StartCookByTheBook or StartCookOnTheFly
 	FString OutputDirectory = GetOutputDirectoryOverride(BeginContext);
@@ -10178,6 +10181,7 @@ void UCookOnTheFlyServer::CreateSandboxFile(FBeginCookContext& BeginContext)
 
 void UCookOnTheFlyServer::LoadBeginCookConfigSettings(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(LoadBeginCookConfigSettings);
 	UE::Cook::FBeginCookConfigSettings Settings;
 	WorkerRequests->GetBeginCookConfigSettings(*this, BeginContext, Settings);
 	SetBeginCookConfigSettings(BeginContext, MoveTemp(Settings));
@@ -10296,6 +10300,7 @@ void UCookOnTheFlyServer::SetNeverCookPackageConfigSettings(FBeginCookContext& B
 
 void UCookOnTheFlyServer::LoadBeginCookIncrementalFlags(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(LoadBeginCookIncrementalFlags);
 	WorkerRequests->GetBeginCookIncrementalFlags(*this, BeginContext);
 }
 
@@ -10523,6 +10528,7 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 
 void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(BeginCookSandbox);
 	using namespace UE::Cook;
 
 #if OUTPUT_COOKTIMING
@@ -11161,6 +11167,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 
 FBeginCookContext UCookOnTheFlyServer::CreateBeginCookByTheBookContext(const FCookByTheBookStartupOptions& StartupOptions)
 {
+	UE_SCOPED_COOKTIMER(CreateBeginCookByTheBookContext);
 	FBeginCookContext BeginContext(*this);
 
 	BeginContext.StartupOptions = &StartupOptions;
@@ -11505,6 +11512,7 @@ FBeginCookContext UCookOnTheFlyServer::CreateCookWorkerContext()
 
 void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(GenerateInitialRequests);
 	TArray<ITargetPlatform*>& TargetPlatforms = BeginContext.TargetPlatforms;
 	TMap<FName, FName> StartupSoftObjectPackageReferencers;
 	if (!CookByTheBookOptions->bSkipSoftReferences)
@@ -11775,6 +11783,7 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 
 void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(RecordDLCPackagesFromBaseGame);
 	using namespace UE::Cook;
 
 	if (!IsCookingDLC())
@@ -11972,6 +11981,7 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 
 void UCookOnTheFlyServer::BeginCookPackageWriters(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(BeginCookPackageWriters);
 	for (FBeginCookContextPlatform& Context : BeginContext.PlatformContexts)
 	{
 		ICookedPackageWriter::FCookInfo CookInfo;
@@ -11986,6 +11996,7 @@ void UCookOnTheFlyServer::BeginCookPackageWriters(FBeginCookContext& BeginContex
 
 void UCookOnTheFlyServer::SelectSessionPlatforms(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(SelectSessionPlatforms);
 	PlatformManager->SelectSessionPlatforms(*this, BeginContext.TargetPlatforms);
 
 	FindOrCreateSaveContexts(BeginContext.TargetPlatforms);
@@ -11998,6 +12009,7 @@ void UCookOnTheFlyServer::SelectSessionPlatforms(FBeginCookContext& BeginContext
 
 void UCookOnTheFlyServer::CalculateGlobalDependenciesHashes()
 {
+	UE_SCOPED_COOKTIMER(CalculateGlobalDependenciesHashes);
 	const TArray<const ITargetPlatform*>& Platforms = PlatformManager->GetSessionPlatforms();
 	for (const ITargetPlatform* Platform : Platforms)
 	{
@@ -12007,6 +12019,7 @@ void UCookOnTheFlyServer::CalculateGlobalDependenciesHashes()
 
 void UCookOnTheFlyServer::BeginCookEditorSystems()
 {
+	UE_SCOPED_COOKTIMER(BeginCookEditorSystems);
 	if (!IsCookingInEditor())
 	{
 		return;
@@ -12036,6 +12049,7 @@ void UCookOnTheFlyServer::BeginCookEditorSystems()
 
 void UCookOnTheFlyServer::BeginCookDirector(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(BeginCookDirector);
 	if (CookDirector)
 	{
 		CookDirector->StartCook(BeginContext);
@@ -12086,6 +12100,7 @@ bool UCookOnTheFlyServer::ShouldVerifyEDLCookInfo() const
 
 void UCookOnTheFlyServer::BeginCookEDLCookInfo(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(BeginCookEDLCookInfo);
 	if (IsCookingInEditor())
 	{
 		return;
@@ -12103,6 +12118,7 @@ void UCookOnTheFlyServer::BeginCookEDLCookInfo(FBeginCookContext& BeginContext)
 
 void UCookOnTheFlyServer::RegisterCookByTheBookDelegates()
 {
+	UE_SCOPED_COOKTIMER(RecordCookByTheBookDelegates);
 	if (!IsCookingInEditor())
 	{
 		FCoreUObjectDelegates::PackageCreatedForLoad.AddUObject(this, &UCookOnTheFlyServer::MaybeMarkPackageAsAlreadyLoaded);
@@ -12567,6 +12583,7 @@ const UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::FindSaveContext(co
 
 void UCookOnTheFlyServer::InitializeAllCulturesToCook(TConstArrayView<FString> CookCultures)
 {
+	UE_SCOPED_COOKTIMER(InitializeAllCulturesToCook);
 	CookByTheBookOptions->AllCulturesToCook.Reset();
 
 	TArray<FString> AllCulturesToCook(CookCultures);
@@ -12585,6 +12602,7 @@ void UCookOnTheFlyServer::InitializeAllCulturesToCook(TConstArrayView<FString> C
 
 void UCookOnTheFlyServer::CompileDLCLocalization(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(CompileDLCLocalization);
 	if (!IsCookingDLC() || !GetDefault<UUserGeneratedContentLocalizationSettings>()->bCompileDLCLocalizationDuringCook)
 	{
 		return;
@@ -12624,6 +12642,7 @@ void UCookOnTheFlyServer::CompileDLCLocalization(FBeginCookContext& BeginContext
 
 void UCookOnTheFlyServer::GenerateLocalizationReferences()
 {
+	UE_SCOPED_COOKTIMER(GenerateLocalizationReferences);
 	CookByTheBookOptions->SourceToLocalizedPackageVariants.Reset();
 
 	// Find all the localized packages and map them back to their source package
@@ -13182,6 +13201,7 @@ void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (FStri
 
 void UCookOnTheFlyServer::BroadcastCookStarted()
 {
+	UE_SCOPED_COOKTIMER(BroadcastCookStarted);
 	if (IsDirectorCookByTheBook())
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS;

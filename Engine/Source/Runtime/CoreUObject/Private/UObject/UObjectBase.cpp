@@ -892,30 +892,34 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 		TArray<UClass*> NewClasses;
 		TArray<UClass*> NewClassesInCoreUObject;
 		TArray<UClass*> NewClassesInEngine;
-		ClassRegistry.DoPendingOuterRegistrations(true, [&OutAllNewClasses, &NewClasses, &NewClassesInCoreUObject, &NewClassesInEngine](const TCHAR* PackageName, UClass& Class) -> void
-			{
-				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectLoadAllCompiledInDefaultProperties After Registrant %s %s"), PackageName, *Class.GetName());
+		{
+			SCOPED_BOOT_TIMING("DoPendingOuterRegistrations");
+			ClassRegistry.DoPendingOuterRegistrations(true, [&OutAllNewClasses, &NewClasses, &NewClassesInCoreUObject, &NewClassesInEngine](const TCHAR* PackageName, UClass& Class) -> void
+				{
+					UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectLoadAllCompiledInDefaultProperties After Registrant %s %s"), PackageName, *Class.GetName());
 
-				if (Class.GetOutermost()->GetFName() == GLongCoreUObjectPackageName)
-				{
-					NewClassesInCoreUObject.Add(&Class);
-				}
-				else if (Class.GetOutermost()->GetFName() == LongEnginePackageName)
-				{
-					NewClassesInEngine.Add(&Class);
-				}
-				else
-				{
-					NewClasses.Add(&Class);
-				}
+					if (Class.GetOutermost()->GetFName() == GLongCoreUObjectPackageName)
+					{
+						NewClassesInCoreUObject.Add(&Class);
+					}
+					else if (Class.GetOutermost()->GetFName() == LongEnginePackageName)
+					{
+						NewClassesInEngine.Add(&Class);
+					}
+					else
+					{
+						NewClasses.Add(&Class);
+					}
 
-				OutAllNewClasses.Add(&Class);
-			}); 
+					OutAllNewClasses.Add(&Class);
+				});
+		}		
 
 		// Sort classes by depth to allow creating CDOs by parent type first. Otherwise, complex PostCDOConstruct calls 
 		// might rely on their parent having been initialized already, which might not be possible if there is a cycle in 
 		// the GetDefaultObject -> PostCDOConstruct loading graph.
 		{
+			SCOPED_BOOT_TIMING("SortClassesByDepth");
 			// Memo to avoid re-calculating depth needlessly as we sort. It's important to note that since
 			// two FindOrAdds will occur back to back that we reserve our memory upfront to avoid re-allocing
 			// in-between FindOrAdd calls which will invalidate the first reference returned.
