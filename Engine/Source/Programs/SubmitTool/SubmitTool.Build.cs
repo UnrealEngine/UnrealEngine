@@ -58,6 +58,9 @@ public class SubmitTool : ModuleRules
 				"SlateReflector",
 				}
 			);
+
+			// Test dependencies
+			PublicDependencyModuleNames.Add("RPCBase");
 		}
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Perforce");

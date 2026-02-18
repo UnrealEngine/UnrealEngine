@@ -31,6 +31,12 @@
 
 #include "Configuration/Configuration.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Tests/RPCLibrary.h"
+
+#include "Logging/LogScopedVerbosityOverride.h"
+#endif // !UE_BUILD_SHIPPING
+
 IMPLEMENT_APPLICATION(SubmitTool, "SubmitTool");
 
 #define LOCTEXT_NAMESPACE "SubmitTool"
@@ -183,6 +189,16 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	// start up the main loop
 	GEngineLoop.PreInit(CommandLine);
 
+#if !UE_BUILD_SHIPPING
+	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
+	{
+		// silence most logging in test mode except fatal errors
+		LogSubmitToolP4Debug.SetVerbosity(ELogVerbosity::Fatal);
+		LogSubmitToolDebug.SetVerbosity(ELogVerbosity::Fatal);
+		LogSubmitTool.SetVerbosity(ELogVerbosity::Fatal);
+	}
+#endif // !UE_BUILD_SHIPPING
+
 	// ensure that the backlog is enabled
 	if(GLog)
 	{
@@ -233,6 +249,31 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		// Build the slate ui
 		TUniquePtr<FSlateUI> SlateUI = MakeSlateUI(ModelInterface.Get());
 		SlateUI->Build(UserPrefs.Get());
+
+		// Test mode, attach to debugger, only non-shipping
+#if !UE_BUILD_SHIPPING
+		if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::WaitForDebugger))
+		{
+			int MaxWaitSeconds = 300;
+			while (!FPlatformMisc::IsDebuggerPresent() && MaxWaitSeconds > 0)
+			{
+				MaxWaitSeconds--;
+				FPlatformProcess::Sleep(1.f);
+			}
+			UE_DEBUG_BREAK();
+		}
+
+		if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
+		{
+			USubmitToolRPCLibrary* RPCLibrary = NewObject<USubmitToolRPCLibrary>();
+			RPCLibrary->SetModelInterface(ModelInterface.Get());
+			RPCLibrary->RegisterLibraryRPCs();
+
+			LogSubmitToolP4Debug.SetVerbosity(ELogVerbosity::All);
+			LogSubmitToolDebug.SetVerbosity(ELogVerbosity::All);
+			LogSubmitTool.SetVerbosity(ELogVerbosity::All);
+		}
+#endif
 
 		// record that the application has started
 		// do this after initializing UI to give ISTSourceControlService time to populate GetCurrentStreamName
