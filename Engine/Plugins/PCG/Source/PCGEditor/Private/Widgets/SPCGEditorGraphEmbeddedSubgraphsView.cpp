@@ -71,6 +71,7 @@ namespace PCGEditorGraphEmbeddedSubgraphsView
 		}
 		
 		virtual FReply DroppedOnPanel(const TSharedRef<SWidget>&, const FVector2f&, const FVector2f&, UEdGraph&) override;
+		virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
 		virtual void HoverTargetChanged() override;
 		FText GetHoverText() const;
 	};
@@ -142,6 +143,19 @@ FReply PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphDragDropAction::Dro
 	FAssetData Asset(Item->WeakEmbeddedSubgraph.Get());
 	Graph.GetSchema()->DroppedAssetsOnGraph({ Asset }, GraphPosition, &Graph);
 	
+	return FReply::Handled();
+}
+
+FReply PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphDragDropAction::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
+{
+	UEdGraphNode* CurrentHoveredNode = GetHoveredNode();
+	if (!CurrentHoveredNode || !CurrentHoveredNode->GetGraph() || !CurrentHoveredNode->GetGraph()->GetSchema())
+	{
+		return FReply::Unhandled();
+	}
+
+	FAssetData Asset(Item->WeakEmbeddedSubgraph.Get());
+	CurrentHoveredNode->GetGraph()->GetSchema()->DroppedAssetsOnNode({ Asset }, GraphPosition, CurrentHoveredNode);
 	return FReply::Handled();
 }
 

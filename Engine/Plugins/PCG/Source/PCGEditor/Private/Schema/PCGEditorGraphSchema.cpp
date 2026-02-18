@@ -7,6 +7,7 @@
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGPin.h"
+#include "PCGSubgraph.h"
 #include "Elements/PCGCollapseElement.h"
 #include "Elements/PCGCreateSurfaceFromSpline.h"
 #include "Elements/PCGExecuteBlueprint.h"
@@ -743,6 +744,76 @@ void UPCGEditorGraphSchema::GetDataAssetActions(FGraphActionMenuBuilder& ActionM
 
 		return true;
 	});
+}
+
+bool UPCGEditorGraphSchema::DroppedAssetsOnNodeInternal(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, const UEdGraphNode* Node, bool bValidate, FString& OutTooltipText) const
+{
+	OutTooltipText.Reset();
+
+	if (Assets.Num() != 1)
+	{
+		return false;
+	}
+
+	const UPCGEditorGraphNodeBase* EditorNode = Cast<const UPCGEditorGraphNodeBase>(Node);
+	if (!EditorNode)
+	{
+		return false;
+	}
+
+	const UPCGNode* PCGNode = EditorNode->GetPCGNode();
+	if (!PCGNode)
+	{
+		return false;
+	}
+
+	UPCGSubgraphSettings* SubgraphSettings = Cast<UPCGSubgraphSettings>(PCGNode->GetSettings());
+	if (!SubgraphSettings)
+	{
+		return false;
+	}
+
+	const FAssetData& AssetData = Assets[0];
+	const UClass* AssetClass = AssetData.GetClass();
+
+	if (!AssetClass || !AssetClass->IsChildOf(UPCGGraphInterface::StaticClass()))
+	{
+		return false;
+	}
+
+	if (SubgraphSettings->SubgraphAssetFilter(AssetData))
+	{
+		return false;
+	}
+
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Node->GetGraph());
+	if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
+	{
+		return false;
+	}
+
+	// Execute action if we are not validating
+	if (!bValidate)
+	{
+		if (UPCGGraphInterface* Graph = Cast<UPCGGraphInterface>(AssetData.GetAsset()))
+		{
+			FScopedTransaction SetGraphTransaction(LOCTEXT("ReplaceSubgraphTransaction", "Replace Subgraph"));
+			SubgraphSettings->SetSubgraph(Graph);
+		}
+	}
+
+	return true;
+}
+
+void UPCGEditorGraphSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const
+{
+	FString TooltipText;
+	DroppedAssetsOnNodeInternal(Assets, GraphPosition, Node, /*bValidate=*/false, TooltipText);
+}
+
+void UPCGEditorGraphSchema::GetAssetsNodeHoverMessage(const TArray<struct FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const
+{
+	OutOkIcon = DroppedAssetsOnNodeInternal(Assets, HoverNode->GetPosition(), HoverNode, /*bValidate=*/true, OutTooltipText);
 }
 
 void UPCGEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const

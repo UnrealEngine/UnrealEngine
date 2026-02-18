@@ -2875,6 +2875,8 @@ void UPCGGraphInstance::SetGraph(UPCGGraphInterface* InGraph)
 		return;
 	}
 
+	Modify();
+
 #if WITH_EDITOR
 	TeardownCallbacks();
 #endif // WITH_EDITOR
