@@ -860,13 +860,12 @@ public:
 
 	/** Allocate a buffer and record all virtual texture page requests until the next call to either SetVirtualTextureRequestRecordBuffer or GetVirtualTextureRequestRecordBuffer. */
 	virtual void SetVirtualTextureRequestRecordBuffer(uint64 Handle) = 0;
-	/** Fetch the virtual texture page requests recorded since the last call to SetVirtualTextureRequestRecordBuffer. Returns the handle that was passed in. */
-	virtual uint64 GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests) = 0;
-	/**	
-	 * Request an array of virtual texture page requests that was captured with SetVirtualTextureRequestRecordBuffer. Note that the array will be moved and ownership is taken.
-	 * Provide an optional InCaptureResolution so that a bias can be applied to account for the current playback resolution if necessary.
-	 */
-	virtual void RequestVirtualTextureTiles(TArray<uint64>&& InPageRequests, FIntPoint const& InCaptureResolution = FIntPoint::ZeroValue) = 0;
+	/** Fetch the virtual texture page requests recorded since the last call to SetVirtualTextureRequestRecordBuffer. The requests are in a TMap of opaque PageRequestId to Priority. Returns the handle that was passed in. */
+	virtual uint64 GetVirtualTextureRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData) = 0;
+	/** Pack page requests returned by GetVirtualTextureRequestRecordBuffer() into an opaque compressed stream that we can pass to RequestVirtualTextureTiles(). */
+	virtual void PackVirtualTextureRequestsToStream(TMap<uint64, uint32> const& InPageRequests, TArray<uint32>& OutRequestStream) = 0;
+	/**	Request Virtual Texture pages from an opaque request stream. Provide an optional InCaptureResolution so that a bias can be applied to account for the current playback resolution if necessary. */
+	virtual void RequestVirtualTextureTiles(TArray<uint32>&& InRequestStream, FIntPoint const& InCaptureResolution = FIntPoint::ZeroValue) = 0;
 
 	/** Evict all data from virtual texture caches. */
 	virtual void FlushVirtualTextureCache() = 0;
@@ -878,10 +877,12 @@ public:
 
 	/** Allocate a buffer and record all nanite page requests until the next call to either SetNaniteRequestRecordBuffer or GetNaniteRequestRecordBuffer. */
 	virtual void SetNaniteRequestRecordBuffer(uint64 Handle) = 0;
-	/** Fetch the page requests recorded since the last call to SetNaniteRequestRecordBuffer. Returns the handle that was passed in. */
-	virtual uint64 GetNaniteRequestRecordBuffer(TArray<uint32>& OutRequestData) = 0;
-	/**	Request Nanite pages that were captured with SetNaniteRequestRecordBuffer. Note that the array will be moved and ownership is taken. */
-	virtual void RequestNanitePages(TArrayView<uint32> InRequestData) = 0;
+	/** Fetch the page requests recorded since the last call to SetNaniteRequestRecordBuffer. The requests are in a TMap of opaque PageRequestId to Priority. Returns the handle that was passed in. */
+	virtual uint64 GetNaniteRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData) = 0;
+	/** Pack page requests returned by GetNaniteRequestRecordBuffer() into an opaque compressed stream that we can pass to RequestNanitePages(). */
+	virtual void PackNaniteRequestsToStream(TMap<uint64, uint32> const& InPageRequests, TArray<uint32>& OutRequestStream) = 0;
+	/**	Request Nanite pages from a request stream. */
+	virtual void RequestNanitePages(TArray<uint32>&& InRequestStream) = 0;
 
 	/**	Start prefetching streaming data for Nanite resource that will soon be used for rendering. TODO: Implement callback mechanism */
 	virtual void PrefetchNaniteResource(const Nanite::FResources* Resource, uint32 NumFramesUntilRender) = 0;

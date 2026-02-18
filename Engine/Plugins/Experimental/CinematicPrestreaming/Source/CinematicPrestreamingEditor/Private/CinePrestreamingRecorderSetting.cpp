@@ -3,6 +3,7 @@
 #include "CinePrestreamingRecorderSetting.h"
 
 #include "EngineModule.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "LevelSequence.h"
 #include "MoviePipeline.h"
 #include "MoviePipelineOutputSetting.h"
@@ -15,7 +16,6 @@
 #include "RenderingThread.h"
 #include "Tracks/MovieSceneCinePrestreamingTrack.h"
 #include "Sections/MovieSceneCinePrestreamingSection.h"
-#include "Kismet/KismetSystemLibrary.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -149,27 +149,26 @@ void UCinePrestreamingRecorderSetting::OnEndFrame_RenderThread()
 	// Finalize request collection for this frame.
 	{
 		// We avoid the need for a critical section by assuming that this is the only code accessing SegmentData during the recording phase.
-		TSet<uint64> PageRequests;
-		uint64 Handle = GetRendererModule().GetVirtualTextureRequestRecordBuffer(PageRequests);
+		TMap<uint64, uint32> VirtualTextureRequestData;
+		const uint64 Handle = GetRendererModule().GetVirtualTextureRequestRecordBuffer(VirtualTextureRequestData);
 		if (Handle != ~0ull)
 		{
 			const uint32 ShotIndex = (uint32)(Handle >> 32);
 			const FFrameNumber FrameNumber((int32)(Handle & 0xffffffff));
-			SegmentData[ShotIndex].FrameData.FindOrAdd(FFrameNumber((int32)Handle)).VTRequests.Append(PageRequests);
+			// Only store the latest matching container.
+			SegmentData[ShotIndex].FrameData.FindOrAdd(FrameNumber).VirtualTextureRequestData = VirtualTextureRequestData;
 		}
 	}
 
 	{
-		TArray<uint32> NaniteRequestData;
-		uint64 Handle = GetRendererModule().GetNaniteRequestRecordBuffer(NaniteRequestData);
+		TMap<uint64, uint32> NaniteRequestData;
+		const uint64 Handle = GetRendererModule().GetNaniteRequestRecordBuffer(NaniteRequestData);
 		if (Handle != ~0ull)
 		{
 			const uint32 ShotIndex = (uint32)(Handle >> 32);
 			const FFrameNumber FrameNumber((int32)(Handle & 0xffffffff));
-
-			// TODO: Accumulate the data instead of just setting it?
-			//		 Will require deduplication/encoding logic to be exposed
-			SegmentData[ShotIndex].FrameData.FindOrAdd(FFrameNumber((int32)Handle)).NaniteRequestData = NaniteRequestData;
+			// Only store the latest matching container.
+			SegmentData[ShotIndex].FrameData.FindOrAdd(FrameNumber).NaniteRequestData = NaniteRequestData;
 		}
 	}
 }
@@ -258,40 +257,101 @@ void UCinePrestreamingRecorderSetting::CreateAssetsFromData()
 	// Now that all of the segments have been merged, write out only the final files.
 	for (FOutputSegment& Segment : FinalSegments)
 	{
-		int32 FrameIndex = 0;
 		TObjectPtr<UCinePrestreamingData> DataTarget = NewObject<UCinePrestreamingData>();
 		DataTarget->RecordedResolution = OutputSetting->OutputResolution;
 		DataTarget->RecordedTime = FDateTime::UtcNow();
 
+		int32 FrameIndex = 0;
+		int32 VirtualTextureMergeFrameIndex = 0;
+		int32 NaniteMergeFrameIndex = 0;
+		FFrameData AccumulatedFrameData;
+
 		for (TPair< FFrameNumber, FFrameData > const& FrameData : Segment.Data.FrameData)
 		{
 			// Only write out data within the specified range.
-			bool bWriteFrameData = FrameIndex >= StartFrame && (FrameIndex <= EndFrame || EndFrame == 0);
+			const bool bWriteFrameData = FrameIndex >= StartFrame && (FrameIndex <= EndFrame || EndFrame == 0);
 			// Write a null entry at the end of the data so that during playback we don't keep repeating the last frame.
-			bool bWriteFrameTime = bWriteFrameData || FrameIndex == EndFrame + 1;
+			const bool bWriteFrameTime = bWriteFrameData || FrameIndex == EndFrame + 1;
+
+			++FrameIndex;
 
 			if (bWriteFrameTime)
 			{
 				DataTarget->Times.Add(FrameData.Key);
-			
-				FCinePrestreamingVTData& VTData = DataTarget->VirtualTextureDatas.AddDefaulted_GetRef();
-				FCinePrestreamingNaniteData& NaniteData = DataTarget->NaniteDatas.AddDefaulted_GetRef();
-
-				if (bWriteFrameData)
-				{
-					if (bVirtualTextures)
-					{
-						VTData.PageIds = FrameData.Value.VTRequests.Array();
-						VTData.PageIds.Sort();
-					}
-					if (bNanite)
-					{
-						NaniteData.RequestData = FrameData.Value.NaniteRequestData;
-					}
-				}
+				DataTarget->VirtualTextureDatas.AddDefaulted();
+				DataTarget->NaniteDatas.AddDefaulted();
 			}
 
-			++FrameIndex;
+			if (!bWriteFrameData)
+			{
+				continue;
+			}
+
+			if (bVirtualTextures)
+			{
+				if (bMergeFrames)
+				{
+					// Merge this frame's data with any accumulated previous frames.
+					for (TPair<uint64, uint32> const& Pair : FrameData.Value.VirtualTextureRequestData)
+					{
+						uint32& Priority = AccumulatedFrameData.VirtualTextureRequestData.FindOrAdd(Pair.Key);
+						Priority = FMath::Max(Priority, Pair.Value);
+					}
+					
+					// Flush and pack requests once we reach a merge threshold.
+					const int32 NumAccumulatedFrames = DataTarget->VirtualTextureDatas.Num() - VirtualTextureMergeFrameIndex;
+
+					if (NumAccumulatedFrames >= FrameCountMergeThreshold || AccumulatedFrameData.VirtualTextureRequestData.Num() >= VirtualTextureRequestMergeThreshold)
+					{
+						GetRendererModule().PackVirtualTextureRequestsToStream(AccumulatedFrameData.VirtualTextureRequestData, DataTarget->VirtualTextureDatas[VirtualTextureMergeFrameIndex].RequestData);
+						AccumulatedFrameData.VirtualTextureRequestData.Reset();
+						VirtualTextureMergeFrameIndex = DataTarget->VirtualTextureDatas.Num();
+					}
+				}
+				else
+				{
+					// Pack requests to final runtime format.
+					GetRendererModule().PackVirtualTextureRequestsToStream(FrameData.Value.VirtualTextureRequestData, DataTarget->VirtualTextureDatas.Last().RequestData);
+				}
+			}
+					
+			if (bNanite)
+			{
+				if (bMergeFrames)
+				{
+					// Merge this frame's data with any accumulated previous frames.
+					for (TPair<uint64, uint32> const& Pair : FrameData.Value.NaniteRequestData)
+					{
+						uint32& Priority = AccumulatedFrameData.NaniteRequestData.FindOrAdd(Pair.Key);
+						Priority = FMath::Max(Priority, Pair.Value);
+					}
+
+					// Flush and pack requests once we reach a merge threshold.
+					const int32 NumAccumulatedFrames = DataTarget->NaniteDatas.Num() - NaniteMergeFrameIndex;
+
+					if (NumAccumulatedFrames >= FrameCountMergeThreshold || AccumulatedFrameData.NaniteRequestData.Num() >= NaniteRequestMergeThreshold)
+					{
+						GetRendererModule().PackNaniteRequestsToStream(AccumulatedFrameData.NaniteRequestData, DataTarget->NaniteDatas[NaniteMergeFrameIndex].RequestData);
+						AccumulatedFrameData.NaniteRequestData.Reset();
+						NaniteMergeFrameIndex = DataTarget->NaniteDatas.Num();
+					}
+				}
+				else
+				{
+					// Pack requests to final runtime format.
+					GetRendererModule().PackNaniteRequestsToStream(FrameData.Value.NaniteRequestData, DataTarget->NaniteDatas.Last().RequestData);
+				}
+			}
+		}
+
+		// Flush any remaining accumulated frame data.
+		if (AccumulatedFrameData.VirtualTextureRequestData.Num())
+		{
+			GetRendererModule().PackVirtualTextureRequestsToStream(AccumulatedFrameData.VirtualTextureRequestData, DataTarget->VirtualTextureDatas[VirtualTextureMergeFrameIndex].RequestData);
+		}
+		if (AccumulatedFrameData.NaniteRequestData.Num())
+		{
+			GetRendererModule().PackNaniteRequestsToStream(AccumulatedFrameData.NaniteRequestData, DataTarget->NaniteDatas[NaniteMergeFrameIndex].RequestData);
 		}
 
 		FMoviePipelineCinePrestreamingGeneratedData NewData;

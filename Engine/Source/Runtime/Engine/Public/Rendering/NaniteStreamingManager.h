@@ -122,11 +122,13 @@ public:
 		OutUninstalledPages = MoveTemp(UninstalledPages);
 	}
 
-	ENGINE_API void		PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
-	ENGINE_API void		RequestNanitePages(TArrayView<uint32> RequestData);
+	ENGINE_API void	PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
+	ENGINE_API void RequestNanitePages(TArray<uint32>&& InRequestStream);
+
 #if WITH_EDITOR
-	ENGINE_API uint64	GetRequestRecordBuffer(TArray<uint32>& OutRequestData);
-	ENGINE_API void		SetRequestRecordBuffer(uint64 Handle);
+	ENGINE_API uint64		GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData);
+	ENGINE_API void			SetRequestRecordBuffer(uint64 Handle);
+	ENGINE_API static void	PackRequestsToStream(TMap<uint64, uint32> const& InPageIdAndPriorities, TArray<uint32>& OutRequestStream);
 #endif
 
 private:

@@ -5702,22 +5702,31 @@ void FRendererModule::LockVirtualTextureTiles(FVirtualTextureProducerHandle Prod
 void FRendererModule::SetVirtualTextureRequestRecordBuffer(uint64 Handle)
 {
 #if WITH_EDITOR
-	FVirtualTextureSystem::Get().SetVirtualTextureRequestRecordBuffer(Handle);
+	FVirtualTextureSystem::Get().SetRequestRecordBuffer(Handle);
 #endif
 }
 
-uint64 FRendererModule::GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests)
+uint64 FRendererModule::GetVirtualTextureRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData)
 {
 #if WITH_EDITOR
-	return FVirtualTextureSystem::Get().GetVirtualTextureRequestRecordBuffer(OutPageRequests);
+	return FVirtualTextureSystem::Get().GetRequestRecordBuffer(OutRequestData);
 #else
 	return (uint64)-1;
 #endif
 }
 
-void FRendererModule::RequestVirtualTextureTiles(TArray<uint64>&& InPageRequests, FIntPoint const& InCaptureResolution)
+void FRendererModule::PackVirtualTextureRequestsToStream(TMap<uint64, uint32> const& InPageRequests, TArray<uint32>& OutRequestStream)
 {
-	FVirtualTextureSystem::Get().RequestRecordedTiles(MoveTemp(InPageRequests), InCaptureResolution);
+#if WITH_EDITOR
+	FVirtualTextureSystem::PackRequestsToStream(InPageRequests, OutRequestStream);
+#else
+	OutRequestStream.Reset();
+#endif
+}
+
+void FRendererModule::RequestVirtualTextureTiles(TArray<uint32>&& InRequestStream, FIntPoint const& InCaptureResolution)
+{
+	FVirtualTextureSystem::Get().RequestRecordedTiles(MoveTemp(InRequestStream), InCaptureResolution);
 }
 
 void FRendererModule::FlushVirtualTextureCache()
@@ -5755,7 +5764,7 @@ void FRendererModule::SyncVirtualTextureUpdates(FRHICommandListImmediate& RHICmd
 	GraphBuilder.Execute();
 }
 
-uint64 FRendererModule::GetNaniteRequestRecordBuffer(TArray<uint32>& OutPageRequests)
+uint64 FRendererModule::GetNaniteRequestRecordBuffer(TMap<uint64, uint32>& OutPageRequests)
 {
 #if WITH_EDITOR
 	return Nanite::GStreamingManager.GetRequestRecordBuffer(OutPageRequests);
@@ -5771,9 +5780,18 @@ void FRendererModule::SetNaniteRequestRecordBuffer(uint64 Handle)
 #endif
 }
 
-void FRendererModule::RequestNanitePages(TArrayView<uint32> RequestData)
+void FRendererModule::PackNaniteRequestsToStream(TMap<uint64, uint32> const& InPageRequests, TArray<uint32>& OutRequestStream)
 {
-	Nanite::GStreamingManager.RequestNanitePages(RequestData);
+#if WITH_EDITOR
+	Nanite::FStreamingManager::PackRequestsToStream(InPageRequests, OutRequestStream);
+#else
+	OutRequestStream.Reset();
+#endif 
+}
+
+void FRendererModule::RequestNanitePages(TArray<uint32>&& InRequestStream)
+{
+	Nanite::GStreamingManager.RequestNanitePages(MoveTemp(InRequestStream));
 }
 
 void FRendererModule::PrefetchNaniteResource(const Nanite::FResources* Resource, uint32 NumFramesUntilRender)

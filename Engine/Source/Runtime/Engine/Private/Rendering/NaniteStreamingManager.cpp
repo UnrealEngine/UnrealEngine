@@ -3189,13 +3189,20 @@ void FStreamingManager::PrefetchResource(const FResources* Resources, uint32 Num
 	}
 }
 
-void FStreamingManager::RequestNanitePages(TArrayView<uint32> RequestData)
+void FStreamingManager::RequestNanitePages(TArray<uint32>&& InRequestStream)
 {
 	check(IsInRenderingThread());
 	check(!AsyncState.bUpdateActive);
 	if (GNaniteStreamingExplicitRequests)
 	{
-		PendingExplicitRequests.Append(RequestData.GetData(), RequestData.Num());
+		if (PendingExplicitRequests.Num() == 0)
+		{
+			PendingExplicitRequests = MoveTemp(InRequestStream);
+		}
+		else
+		{
+			PendingExplicitRequests.Append(InRequestStream.GetData(), InRequestStream.Num());
+		}
 	}
 }
 
@@ -3205,10 +3212,12 @@ uint32 FStreamingManager::GetStreamingRequestsBufferVersion() const
 }
 
 #if WITH_EDITOR
-uint64 FStreamingManager::GetRequestRecordBuffer(TArray<uint32>& OutRequestData)
+uint64 FStreamingManager::GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData)
 {
 	check(IsInRenderingThread());
 	check(!AsyncState.bUpdateActive);
+	
+	OutRequestData.Reset();
 	if (PageRequestRecordHandle == (uint64)-1)
 	{
 		return (uint64)-1;
@@ -3216,25 +3225,34 @@ uint64 FStreamingManager::GetRequestRecordBuffer(TArray<uint32>& OutRequestData)
 
 	const uint64 Ret = PageRequestRecordHandle;
 	PageRequestRecordHandle = (uint64)-1;
-	if (PageRequestRecordMap.Num() == 0)
-	{
-		OutRequestData.Empty();
-		return Ret;
-	}
-
+	
+	OutRequestData.Reserve(PageRequestRecordMap.Num());
+	
 	// Resolve requests and convert to persistent resource IDs
-	TArray<FStreamingRequest> Requests;
-	Requests.Reserve(PageRequestRecordMap.Num());
 	for (const TPair<FPageKey, uint32>& MapEntry : PageRequestRecordMap)
 	{
 		FResources* Resources = GetResources(MapEntry.Key.RuntimeResourceID);
 		if (Resources)
 		{	
-			Requests.Add(FStreamingRequest { FPageKey { Resources->PersistentHash, MapEntry.Key.PageIndex }, MapEntry.Value } );
+			const uint64 PageId = (((uint64)Resources->PersistentHash) << 32) | (uint64)MapEntry.Key.PageIndex;
+			// One to one correspondance between OutRequestData and PageRequestRecordMap so can add without needing to combine.
+			OutRequestData.Add(PageId, MapEntry.Value);
 		}
 	}
-	PageRequestRecordMap.Reset();
 
+	PageRequestRecordMap.Reset();
+	return Ret;
+}
+
+void FStreamingManager::PackRequestsToStream(TMap<uint64, uint32> const& InPageIdAndPriorities, TArray<uint32>& OutRequestStream)
+{
+	// Extract and sort requests
+	TArray<FStreamingRequest> Requests;
+	Requests.Reserve(InPageIdAndPriorities.Num());
+	for (const TPair<uint64, uint32>& Entry : InPageIdAndPriorities)
+	{
+		Requests.Add(FStreamingRequest{ FPageKey{ (uint32)(Entry.Key >> 32), (uint32)(Entry.Key) }, Entry.Value });
+	}
 	Requests.Sort();
 
 	// Count unique resources
@@ -3257,7 +3275,7 @@ uint64 FStreamingManager::GetRequestRecordBuffer(TArray<uint32>& OutRequestData)
 	// As there are often many requests per resource, this encoding can safe upwards of half of the total DWORDs.
 	{
 		const uint32 NumOutputDwords = NumUniqueResources + Requests.Num();
-		OutRequestData.SetNum(NumOutputDwords);
+		OutRequestStream.SetNum(NumOutputDwords);
 		uint32 WriteIndex = 0;
 		uint64 PrevResourceID = ~0ull;
 		for (const FStreamingRequest& Request : Requests)
@@ -3265,23 +3283,21 @@ uint64 FStreamingManager::GetRequestRecordBuffer(TArray<uint32>& OutRequestData)
 			check(Request.Key.PageIndex < NANITE_MAX_RESOURCE_PAGES);
 			if (Request.Key.RuntimeResourceID != PrevResourceID)
 			{
-				OutRequestData[WriteIndex++] = Request.Key.RuntimeResourceID;
+				OutRequestStream[WriteIndex++] = Request.Key.RuntimeResourceID;
 			}
 			else
 			{
-				OutRequestData[WriteIndex - 1] |= 1;	// Mark resource repeat bit in previous packed dword
+				OutRequestStream[WriteIndex - 1] |= 1; // Mark resource repeat bit in previous packed dword
  			}
 			PrevResourceID = Request.Key.RuntimeResourceID;
 
 			const uint32 QuantizedPriority = Request.Priority >> (NANITE_MAX_RESOURCE_PAGES_BITS + 1);	// Exact priority doesn't matter, so just quantize it to fit
 			const uint32 Packed = (QuantizedPriority << (NANITE_MAX_RESOURCE_PAGES_BITS + 1)) | (Request.Key.PageIndex << 1);	// Lowest bit is resource repeat bit
-			OutRequestData[WriteIndex++] = Packed;
+			OutRequestStream[WriteIndex++] = Packed;
 		}
 
 		check(WriteIndex == NumOutputDwords);
 	}
-	
-	return Ret;
 }
 
 void FStreamingManager::SetRequestRecordBuffer(uint64 Handle)

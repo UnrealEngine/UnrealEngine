@@ -120,30 +120,39 @@ void UMovieSceneCinePrestreamingTrackInstance::OnAnimate()
 		// Find the closest (floored) keyframe time.
 		const int32 Index = FMath::Max(0, Algo::UpperBound(PrestreamingData->Times, (LocalEvalFrame + StartOffsetFrames + DataOffsetFrames).Value) - 1);
 
-		// Fetch the data from this keyframe.
-		// todo: Fetch the data from some time range of keyframes?
-		AccumulatedVirtualTextureData.PageIds.Append(PrestreamingData->VirtualTextureDatas[Index].PageIds);
-		AccumulatedNaniteData.RequestData.Append(PrestreamingData->NaniteDatas[Index].RequestData);
+		// Walk back to last non-empty set of data, which we repeatedly request until the next set of non-empty data. 
+		int32 VirtualTextureDataIndex = Index;
+		while (VirtualTextureDataIndex > 0 && PrestreamingData->VirtualTextureDatas[VirtualTextureDataIndex].RequestData.Num() == 0)
+		{
+			VirtualTextureDataIndex--;
+		}
+		AccumulatedVirtualTextureData.RequestData.Append(PrestreamingData->VirtualTextureDatas[VirtualTextureDataIndex].RequestData);
+
+		int32 NaniteIndex = Index;
+		while (NaniteIndex > 0 && PrestreamingData->NaniteDatas[NaniteIndex].RequestData.Num() == 0)
+		{
+			NaniteIndex--;
+		}
+		AccumulatedNaniteData.RequestData.Append(PrestreamingData->NaniteDatas[NaniteIndex].RequestData);
 
 		// Should be safe to assume that if we have multiple tracks then they were recorded at the same resolution.
 		ensure(RecordedResolution == FIntPoint::ZeroValue || RecordedResolution == PrestreamingData->RecordedResolution);
 		RecordedResolution = PrestreamingData->RecordedResolution;
 	}
 
-	// Submit virtual texture prestreaming data to the renderer.
-	if (AccumulatedVirtualTextureData.PageIds.Num() > 0)
+	// Submit any prestreaming data to the renderer.
+	if (AccumulatedVirtualTextureData.RequestData.Num() > 0 || AccumulatedNaniteData.RequestData.Num() > 0)
 	{
-		ENQUEUE_RENDER_COMMAND(RequestTiles)([PageIds = MoveTemp(AccumulatedVirtualTextureData.PageIds), RecordedResolution](FRHICommandListImmediate& RHICmdList) mutable
+		ENQUEUE_RENDER_COMMAND(RequestData)([RecordedResolution, VirtualTextureRequestData = MoveTemp(AccumulatedVirtualTextureData.RequestData), NaniteRequestData = MoveTemp(AccumulatedNaniteData.RequestData)](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			GetRendererModule().RequestVirtualTextureTiles(MoveTemp(PageIds), RecordedResolution);
-		});
-	}
-
-	if (AccumulatedNaniteData.RequestData.Num() > 0)
-	{
-		ENQUEUE_RENDER_COMMAND(RequestNanitePages)([RequestData = MoveTemp(AccumulatedNaniteData.RequestData)](FRHICommandListImmediate& RHICmdList) mutable
-		{
-			GetRendererModule().RequestNanitePages(MoveTemp(RequestData));
+			if (VirtualTextureRequestData.Num())
+			{
+				GetRendererModule().RequestVirtualTextureTiles(MoveTemp(VirtualTextureRequestData), RecordedResolution);
+			}
+			if (NaniteRequestData.Num())
+			{
+				GetRendererModule().RequestNanitePages(MoveTemp(NaniteRequestData));
+			}
 		});
 	}
 }

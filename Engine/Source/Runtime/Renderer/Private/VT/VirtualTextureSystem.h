@@ -162,10 +162,11 @@ public:
 	void SetMipLevelToLock(FVirtualTextureProducerHandle ProducerHandle, int32 InMipLevel);
 
 #if WITH_EDITOR
-	void SetVirtualTextureRequestRecordBuffer(uint64 Handle);
-	uint64 GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests);
+	void SetRequestRecordBuffer(uint64 Handle);
+	uint64 GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData);
+	static void PackRequestsToStream(TMap<uint64, uint32> const& InPageIdAndPriorities, TArray<uint32>& OutRequestStream);
 #endif
-	void RequestRecordedTiles(TArray<uint64>&& InPageRequests, FIntPoint const& InCaptureResolution);
+	void RequestRecordedTiles(TArray<uint32>&& InRequestStream, FIntPoint const& InCaptureResolution);
 
 	void FlushCache();
 	void FlushCache(FVirtualTextureProducerHandle const& ProducerHandle, int32 SpaceID, FIntRect const& TextureRegion, uint32 MaxLevelToEvict, uint32 MaxAgeToKeepMapped, EVTInvalidatePriority InvalidatePriority);
@@ -245,7 +246,7 @@ private:
 	void GrowPhysicalPools() const;
 
 #if WITH_EDITOR
-	void RecordPageRequests(FUniquePageList const* UniquePageList, TSet<uint64>& OutPages);
+	void RecordPageRequests(FUniquePageList const* UniquePageList, TMap<uint64, uint32>& OutPages);
 #endif
 
 	uint32	Frame;
@@ -300,9 +301,9 @@ private:
 
 #if WITH_EDITOR
 	uint64 PageRequestRecordHandle;
-	TSet<uint64> PageRequestRecordBuffer;
+	TMap<uint64, uint32> PageRequestRecordBuffer;
 #endif
-	TArray<uint64> PageRequestPlaybackBuffer;
+	TArray<uint32> PageRequestPlaybackBuffer;
 	FIntPoint PageRequestCaptureResolution = FIntPoint::ZeroValue;
 
 #if !UE_BUILD_SHIPPING

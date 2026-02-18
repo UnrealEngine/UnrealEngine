@@ -293,7 +293,7 @@ struct FAddRequestedTilesParameters
 {
 	FVirtualTextureSystem* System = nullptr;
 	uint32 ViewLevelBias = 0u;
-	const uint64* RequestBuffer = nullptr;
+	const uint32* RequestBuffer = nullptr;
 	uint32 NumRequests = 0u;
 	FUniquePageList* UniquePageList = nullptr;
 };
@@ -3364,7 +3364,7 @@ void FVirtualTextureSystem::DrawResidencyHud(UCanvas* InCanvas, APlayerControlle
 
 #if WITH_EDITOR
 
-void FVirtualTextureSystem::SetVirtualTextureRequestRecordBuffer(uint64 Handle)
+void FVirtualTextureSystem::SetRequestRecordBuffer(uint64 Handle)
 {
 	UE::TScopeLock Lock(Mutex);
 	check(PageRequestRecordHandle == ~0ull && PageRequestRecordBuffer.Num() == 0);
@@ -3373,14 +3373,17 @@ void FVirtualTextureSystem::SetVirtualTextureRequestRecordBuffer(uint64 Handle)
 	PageRequestRecordBuffer.Reset();
 }
 
-void FVirtualTextureSystem::RecordPageRequests(FUniquePageList const* UniquePageList, TSet<uint64>& OutPages)
+void FVirtualTextureSystem::RecordPageRequests(FUniquePageList const* UniquePageList, TMap<uint64, uint32>& OutPages)
 {
 	const uint32 PageCount = UniquePageList->GetNum();
+
+	OutPages.Reset();
 	OutPages.Reserve(PageCount);
 
 	for (uint32 PageIndex = 0; PageIndex < PageCount; ++PageIndex)
 	{
 		const uint32 PageId = UniquePageList->GetPage(PageIndex);
+		const uint32 Count = UniquePageList->GetCount(PageIndex);
 
 		const uint32 SpaceId = (PageId >> 28);
 		const FVirtualTextureSpace* RESTRICT Space = GetSpace(SpaceId);
@@ -3404,15 +3407,16 @@ void FVirtualTextureSystem::RecordPageRequests(FUniquePageList const* UniquePage
 		// PersistentHash is used to find associated AllocatedVT at playback.
 		const uint32 PersistentHash = AllocatedVT->GetPersistentHash();
 		// MaxLevel is used to detect and adjust for any TextureLODGroup bias that has been applied at playback.
-		const uint32 MaxLevel = AllocatedVT->GetMaxLevel() & 0xf;
+		const uint32 MaxLevel = AllocatedVT->GetMaxLevel() & 0x0f;
 		const uint32 LocalAddress = (vAddress - AllocatedVT->GetVirtualAddress()) & 0xffffff;
-		const uint64 ExportPageId = ((uint64)PersistentHash << 32) | ((uint64)vLevelPlusOne << 28) | ((uint64)MaxLevel << 24) | (uint64)LocalAddress;
-		
-		OutPages.Add(ExportPageId);
+		const uint64 ExportPageId = ((uint64)PersistentHash << 32) | ((uint64)MaxLevel << 28) | ((uint64)vLevelPlusOne << 24) | (uint64)LocalAddress;
+
+		// Store the PageId and associated count which we use for request priority.
+		OutPages.FindOrAdd(ExportPageId) += Count;
 	}
 }
 
-uint64 FVirtualTextureSystem::GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests)
+uint64 FVirtualTextureSystem::GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData)
 {
 	UE::TScopeLock Lock(Mutex);
 
@@ -3422,25 +3426,99 @@ uint64 FVirtualTextureSystem::GetVirtualTextureRequestRecordBuffer(TSet<uint64>&
 	}
 
 	uint64 Ret = PageRequestRecordHandle;
-	OutPageRequests = MoveTemp(PageRequestRecordBuffer);
+	OutRequestData = MoveTemp(PageRequestRecordBuffer);
 	PageRequestRecordBuffer.Reset();
 	PageRequestRecordHandle = ~0ull;
 	return Ret;
 }
 
+void FVirtualTextureSystem::PackRequestsToStream(TMap<uint64, uint32> const& InPageIdAndPriorities, TArray<uint32>& OutRequestStream)
+{
+	// Extract and sort requests
+	struct FPackedRequest
+	{
+		uint64 PageId;
+		uint16 Priority;
+
+		bool operator<(const FPackedRequest& Other) const
+		{
+			return PageId != Other.PageId ? PageId < Other.PageId : Priority > Other.Priority;
+		}
+	};
+
+	TArray<FPackedRequest> Requests;
+	Requests.Reserve(InPageIdAndPriorities.Num());
+	for (const TPair<uint64, uint32>& Entry : InPageIdAndPriorities)
+	{
+		uint16 Priority = (uint16)FMath::Min(Entry.Value, 0xffffu);
+		Requests.Add(FPackedRequest{ Entry.Key, Priority });
+	}
+	Requests.Sort();
+
+	// Count space required to store packed data.
+	uint32 NumUniqueVirtualTextures = 0;
+	{
+		uint32 PreviousVirtualTextureId = ~0u;
+		for (const FPackedRequest& Request : Requests)
+		{
+			const uint32 VirtualTextureId = (uint32)(Request.PageId >> 32);
+			if (VirtualTextureId != PreviousVirtualTextureId)
+			{
+				NumUniqueVirtualTextures++;
+			}
+			PreviousVirtualTextureId = VirtualTextureId;
+		}
+	}
+
+	// Write packed requests.
+	// A request consists of three DWORDs. An allocated virtual texture DWORD and a two PageId/Priority/Repeat DWORDs.
+	// The repeat bit indicates if the next request is to the same allocated virtual texture, so the allocated virtual texture DWORD can be omitted.
+	// The final 2 DWORD packing itself is quite wasteful. We only actually need 24+16+1 bits. (The MaxLevel 4 bits could live with the allocated virtual texture).
+	// Quantizing the priority is tempting, but using less than 10 bits can degrade final render quality because textures that cover more screen space don't update first.
+	// If memory is an issue we could look at using FBitStream or similar to pack what we have more tightly. (Note that we would need to support appending two request streams without alignment issues.)
+	{
+		const uint32 NumOutputDwords = NumUniqueVirtualTextures + Requests.Num() * 2;
+		OutRequestStream.SetNum(NumOutputDwords);
+
+		uint32 WriteIndex = 0;
+		uint32 PreviousVirtualTextureId = ~0u;
+		for (const FPackedRequest& Request : Requests)
+		{
+			uint32 VirtualTextureId = (uint32)(Request.PageId >> 32);
+			if (WriteIndex == 0 || VirtualTextureId != PreviousVirtualTextureId)
+			{
+				OutRequestStream[WriteIndex++] = VirtualTextureId;
+			}
+			else
+			{
+				// Mark repeat flag in previous packed dword.
+				OutRequestStream[WriteIndex - 1] |= 1;
+			}
+			PreviousVirtualTextureId = VirtualTextureId;
+
+			OutRequestStream[WriteIndex++] = (uint32)(Request.PageId & 0xffffffff);
+			// Write priority in top 16 bits of second dword. 
+			// Lowest bit is reserved for repeat flag. It defaults off and may be set in next loop iteration.
+			OutRequestStream[WriteIndex++] = (uint32)(Request.Priority) << 16;
+		}
+
+		check(WriteIndex == NumOutputDwords);
+	}
+}
+
 #endif // WITH_EDITOR
 
-void FVirtualTextureSystem::RequestRecordedTiles(TArray<uint64>&& InPageRequests, FIntPoint const& InCaptureResolution)
+void FVirtualTextureSystem::RequestRecordedTiles(TArray<uint32>&& InRequestStream, FIntPoint const& InCaptureResolution)
 {
 	UE::TScopeLock Lock(Mutex);
 
 	if (PageRequestPlaybackBuffer.Num() == 0)
 	{
-		PageRequestPlaybackBuffer = MoveTemp(InPageRequests);
+		PageRequestPlaybackBuffer = MoveTemp(InRequestStream);
 	}
 	else
 	{
-		PageRequestPlaybackBuffer.Append(InPageRequests);
+		PageRequestPlaybackBuffer.Append(InRequestStream);
 	}
 
 	// We expect all recorded requests to have been captured at the same resolution.
@@ -3451,38 +3529,44 @@ void FVirtualTextureSystem::RequestRecordedTiles(TArray<uint64>&& InPageRequests
 
 void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParameters& Parameters)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::AddRequestedTilesTask);
+
 	FUniquePageList* RESTRICT RequestedPageList = Parameters.UniquePageList;
-	const uint64* RESTRICT Buffer = Parameters.RequestBuffer;
+	const uint32* RESTRICT Buffer = Parameters.RequestBuffer;
 	const uint32 BufferSize = Parameters.NumRequests;
 	const uint32 ViewLevelBias = Parameters.ViewLevelBias;
 
-	uint32 CurrentPersistentHash = ~0u;
-	IAllocatedVirtualTexture* AllocatedVT = nullptr;
-
-	for (uint32 Index = 0; Index < BufferSize; Index++)
+	uint32 Index = 0;
+	while (Index < BufferSize)
 	{
-		uint64 PageRequest = Buffer[Index];
+		const uint32 PersistentHash = Buffer[Index++];
 
-		// We expect requests to be at least partially sorted. 
-		// So a small optimization is to only resolve the PersistentHash to AllocatedVT on change.
-		const uint32 PersistentHash = (uint32)(PageRequest >> 32);
-		if (CurrentPersistentHash != PersistentHash)
-		{
-			IAllocatedVirtualTexture** AllocatedVTPtr = PersistentVTMap.Find(PersistentHash);
-			AllocatedVT = AllocatedVTPtr != nullptr ? *AllocatedVTPtr : nullptr;
-			CurrentPersistentHash = PersistentHash;
-		}
+		IAllocatedVirtualTexture** AllocatedVTPtr = PersistentVTMap.Find(PersistentHash);
+		IAllocatedVirtualTexture* AllocatedVT = AllocatedVTPtr != nullptr ? *AllocatedVTPtr : nullptr;
 
-		if (AllocatedVT != nullptr && AllocatedVT->GetSpaceID() < VIRTUALTEXTURE_MAX_FEEDBACK_SPACES)
+		// Keep processing requests from this allocated virtual texture as long as they have the repeat bit set.
+		bool bRepeat = true;
+		while (bRepeat && Index + 1 < BufferSize)
 		{
-			const uint32 SourceLevelPlusOne = (uint32)(PageRequest >> 28) & 0xf;
+			const uint32 PageRequest = Buffer[Index++];
+			const uint32 PackedPriorityAndRepeat = Buffer[Index++];
+
+			// Repeat flag is set in first bit of second dword.
+			bRepeat = (PackedPriorityAndRepeat & 1u) != 0u;
+
+			if (AllocatedVT == nullptr || AllocatedVT->GetSpaceID() >= VIRTUALTEXTURE_MAX_FEEDBACK_SPACES)
+			{
+				continue;
+			}
+
+			const uint32 SourceLevelPlusOne = (uint32)(PageRequest >> 24) & 0x0f;
 			const uint32 SourceLevel = FMath::Max(SourceLevelPlusOne, 1u) - 1u;
-			const uint32 SourceMaxLevel = (uint32)(PageRequest >> 24) & 0xf;
+			const uint32 SourceMaxLevel = (uint32)(PageRequest >> 28) & 0x0f;
 			const uint32 SourceLocalAddress = (uint32)(PageRequest & 0xffffff);
 
 			// Deal with the case of texture size being reduced from recording to playback due to LOD bias in cook.
 			const uint32 MaxLevel = AllocatedVT->GetMaxLevel();
-			const uint32 TextureSizeBias = SourceMaxLevel > MaxLevel ? SourceMaxLevel - MaxLevel: 0;
+			const uint32 TextureSizeBias = SourceMaxLevel > MaxLevel ? SourceMaxLevel - MaxLevel : 0;
 			const uint32 Level = FMath::Clamp((int32)SourceLevel - (int32)TextureSizeBias + (int32)ViewLevelBias, 0, MaxLevel);
 
 			const uint32 LocalAddress = SourceLocalAddress >> (TextureSizeBias * 2u);
@@ -3494,8 +3578,9 @@ void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParame
 			const uint32 SpaceId = AllocatedVT->GetSpaceID();
 
 			const uint32 PageId = PageX | (PageY << 12) | ((Level + 1) << 24) | (SpaceId << 28);
+			const uint32 Priority = PackedPriorityAndRepeat >> 16;
 
-			RequestedPageList->Add(PageId, 0xffff);
+			RequestedPageList->Add(PageId, Priority);
 		}
 	}
 }
