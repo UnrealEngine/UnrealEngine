@@ -115,7 +115,7 @@ namespace UE::AnimDatabase::Editor
 				.HeaderRow(
 					SNew(SHeaderRow)
 					+ SHeaderRow::Column("Icon")
-					.DefaultLabel(LOCTEXT("ColumnLabelIcon", ""))
+					.DefaultLabel(FText::GetEmpty())
 					.FillWidth(0.05f)
 					+ SHeaderRow::Column("Sequence")
 					.DefaultLabel(LOCTEXT("ColumnLabelAnimSequence", "Anim Sequence"))

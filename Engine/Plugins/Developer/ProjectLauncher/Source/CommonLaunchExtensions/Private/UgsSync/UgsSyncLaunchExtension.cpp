@@ -16,7 +16,7 @@
 #include "Interfaces/IHttpRequest.h"
 
 
-#define LOCTEXT_NAMESPACE "FBuildSyncLaunchExtensionInstance"
+#define LOCTEXT_NAMESPACE "FUGSSyncLaunchExtensionInstance"
 
 FUGSSyncLaunchExtensionInstance::FUGSSyncLaunchExtensionInstance(FArgs& InArgs)
 	: ProjectLauncher::FCustomUATCommandLaunchExtensionInstance(InArgs)
