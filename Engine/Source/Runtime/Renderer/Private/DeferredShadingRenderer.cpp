@@ -3164,7 +3164,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (!bShadowMapsRenderedEarly && ShadowSceneRenderer.GetVirtualShadowMapArray().IsEnabled())
 			{
-				FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, true /*VSM page marking*/);
+				FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, true /*VSM page marking*/);
 				ShadowSceneRenderer.BeginMarkVirtualShadowMapPages(GraphBuilder, SingleLayerWaterPrePassResult, FrontLayerTranslucencyData, FroxelRenderer);
 			}
 
@@ -3659,8 +3659,18 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Raytracing doesn't need the distortion effect.
 			const bool bShouldRenderDistortion = TranslucencyViewsToRender != ETranslucencyView::RayTracing && ShouldRenderDistortion();
 
-			// Lumen/VSM translucent front layer
-			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, false /*VSM page marking*/);
+			// Lumen / MegaLights / VSM translucency front layer
+			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, false /*VSM page marking*/);
+
+			if (FrontLayerTranslucencyData.IsValid())
+			{
+				StochasticLightingFrontLayerTranslucencyTileClassificationMark(GraphBuilder, SceneTextures, FrontLayerTranslucencyData, ERDGPassFlags::Compute);
+			}
+
+			if (MegaLightsContext.IsValid())
+			{
+				RenderMegaLightsFrontLayerTranslucency(GraphBuilder, MegaLightsContext, LumenFrameTemporaries, FrontLayerTranslucencyData, ERDGPassFlags::Compute);
+			}
 
 #if RHI_RAYTRACING
 			if (EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing))

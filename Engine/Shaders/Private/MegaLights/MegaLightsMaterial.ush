@@ -9,6 +9,7 @@
 #include "../BRDF.ush"
 #include "/Engine/Private/HairShadingCommon.ush"
 #include "../DeferredShadingCommon.ush"
+#include "../GammaCorrectionCommon.ush"
 #include "../Lumen/LumenPosition.ush"
 
 #include "../HairStrands/HairStrandsVisibilityCommon.ush"
@@ -26,6 +27,69 @@
 // Types of FMegaLightsMaterial input
 #define INPUT_TYPE_GBUFFER 0
 #define INPUT_TYPE_HAIRSTRANDS 1
+#define INPUT_TYPE_FRONTLAYERTRANSLUCENCY 2
+
+#if INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+Texture2D FrontLayerTranslucencySceneDepth;
+Texture2D FrontLayerTranslucencyGBufferA;
+Texture2D FrontLayerTranslucencyGBufferB;
+Texture2D FrontLayerTranslucencyGBufferC;
+
+FGBufferData GetFrontLayerTranslucencyGBufferData(float2 ScreenUV, out float Opacity, out uint LightingChannelMask)
+{
+	float2 PixelPos = trunc(ScreenUV * View.BufferSizeAndInvSize.xy * View.BufferToSceneTextureScale.xy);
+	float DeviceDepth = FrontLayerTranslucencySceneDepth[PixelPos].x;
+	float4 NormalRoughnessEncoded = FrontLayerTranslucencyGBufferA[PixelPos];
+
+	float4 BaseColorEncoded = FrontLayerTranslucencyGBufferB[PixelPos];
+
+	float3 BaseColor = DecodeBaseColor(BaseColorEncoded.rgb);
+
+	uint PackedA = (uint)floor(saturate(BaseColorEncoded.a) * 255.0 + 0.5);
+    Opacity = (PackedA & 0x7Fu) / 127.0f;
+
+	uint2 GBufferC = (uint2)floor(saturate(FrontLayerTranslucencyGBufferC[PixelPos].rg) * 255.0 + 0.5);
+	float Specular = (GBufferC.r & 0x7Fu) / 127.0f;
+	float Metallic = (GBufferC.g & 0x7Fu) / 127.0f;
+
+	LightingChannelMask = 
+		(((PackedA    >> 7) & 0x1) << 0) |
+		(((GBufferC.r >> 7) & 0x1) << 1) |
+		(((GBufferC.g >> 7) & 0x1) << 2);
+
+	FGBufferData GBuffer = (FGBufferData) 0;
+	GBuffer.ShadingModelID = NormalRoughnessEncoded.w > 0.0f && BaseColorEncoded.a > 0.0f ? SHADINGMODELID_DEFAULT_LIT : SHADINGMODELID_UNLIT;
+	GBuffer.WorldNormal = DecodeNormal(NormalRoughnessEncoded.xyz);
+	GBuffer.BaseColor = BaseColor;
+	GBuffer.Roughness = saturate((NormalRoughnessEncoded.w * 65535.0f - 1.0f) / 65534.0f); // We remove the 1/65535 tag from encoded roughness
+	GBuffer.Specular = Specular;
+	GBuffer.Metallic = Metallic;
+	GBuffer.Depth = ConvertFromDeviceZ(DeviceDepth);
+	GBuffer.GBufferAO = 1;
+	GBuffer.CustomData = 0;
+	GBuffer.IndirectIrradiance = 1.0f;
+	GBuffer.PrecomputedShadowFactors = 1;
+	GBuffer.PerObjectGBufferData = 0u;
+
+	// derived from BaseColor, Metalness, Specular
+	{
+		GBuffer.SpecularColor = ComputeF0(GBuffer.Specular, GBuffer.BaseColor, GBuffer.Metallic);
+
+		GBuffer.DiffuseColor = GBuffer.BaseColor - GBuffer.BaseColor * GBuffer.Metallic;
+		GBuffer.DiffuseColor *= Opacity; // Apply opacity to diffuse color for thin translucency
+		
+		#if USE_DEVELOPMENT_SHADERS
+		{
+			// this feature is only needed for development/editor - we can compile it out for a shipping build (see r.CompileShadersForDevelopment cvar help)
+			GBuffer.DiffuseColor = GBuffer.DiffuseColor * View.DiffuseOverrideParameter.www + View.DiffuseOverrideParameter.xyz;
+			GBuffer.SpecularColor = GBuffer.SpecularColor * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz;
+		}
+		#endif //USE_DEVELOPMENT_SHADERS
+	}
+
+	return GBuffer;
+}
+#endif
 
 struct FMegaLightsMaterial
 {
@@ -83,6 +147,9 @@ struct FMegaLightsMaterial
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	FGBufferData GBuffer;
 	uint MacroGroupId;
+	#elif INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+	FGBufferData GBuffer;
+	float Opacity;
 	#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 	uint ClosureIndex;
 	float PDF;
@@ -153,6 +220,44 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			Out.GlobalIndex2D = GetHairSampleCoord(Out.GlobalIndex1D, Resolution);
 		}
 	}
+	return Out;
+}
+#elif INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+{
+	float Opacity;
+	uint LightingChannelMask;
+	FGBufferData GBuffer = GetFrontLayerTranslucencyGBufferData(ScreenUV, Opacity, LightingChannelMask);
+	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
+	const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+
+	if (bForceSimpleShading)
+	{
+		checkSlow(GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT || GBuffer.ShadingModelID == SHADINGMODELID_UNLIT);
+		GBuffer.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
+	}
+
+	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+	Out.bIsValid = bIsLit;
+	Out.bIsSimple = GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+	Out.bIsSingle = false;
+	Out.bIsComplexSpecial = false;
+	Out.bIsHair = false;
+	Out.bIsTwoSided = false;
+	Out.bHasTransmission = false;
+	Out.bNeedsSeparateSubsurfaceLightAccumulation = false;
+	Out.bNeedsComplexTransmittance = false;
+	Out.WorldNormal = GBuffer.WorldNormal;
+	Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
+	Out.Depth = GBuffer.Depth;
+	Out.Roughness = GBuffer.Roughness;
+	Out.DiffuseColor = GBuffer.DiffuseColor;
+	Out.SpecularColor = GBuffer.SpecularColor;
+	Out.GBuffer = GBuffer;
+	Out.Opacity = Opacity;
+	Out.bAllowSpatialFilter = true;
+	Out.Coverage = 1;
+	Out.LightingChannelMask = LightingChannelMask;
+
 	return Out;
 }
 #elif INPUT_TYPE == INPUT_TYPE_GBUFFER && SUBSTRATE_GBUFFER_FORMAT==1

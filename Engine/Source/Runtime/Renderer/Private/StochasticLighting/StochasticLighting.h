@@ -4,12 +4,15 @@
 
 #include "CoreTypes.h"
 #include "RenderGraphFwd.h"
-#include "FrontLayerTranslucency.h"
+#include "RenderGraphDefinitions.h"
+#include "ShaderParameterMacros.h"
+#include "Math/MathFwd.h"
 #include "DeferredShadingRendererTypes.h"
 #include "LumenDefinitions.h"
 
 class FViewInfo;
 class FSceneViewState;
+class FFrontLayerTranslucencyGBufferParameters;
 struct FMinimalSceneTextures;
 enum class EReflectionsMethod;
 

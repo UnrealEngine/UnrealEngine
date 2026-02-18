@@ -704,6 +704,13 @@ private:
 		const FSceneTextures& SceneTextures,
 		FRDGTextureRef LightingChannelsTexture);
 
+	void RenderMegaLightsFrontLayerTranslucency(
+		FRDGBuilder& GraphBuilder,
+		TSharedPtr<FMegaLightsFrameTemporaries> FrameTemporaries,
+		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+		ERDGPassFlags ComputePassFlags);
+
 	FSSDSignalTextures RenderLumenFinalGather(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
@@ -749,6 +756,7 @@ private:
 
 	bool RequiresStochasticLightingPass();
 	void StochasticLightingTileClassificationMark(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneTextures& SceneTextures, bool bAsyncMegaLightsGenerateSamples);
+	void StochasticLightingFrontLayerTranslucencyTileClassificationMark(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, FFrontLayerTranslucencyData& FrontLayerTranslucencyData, ERDGPassFlags ComputePassFlags);
 
 	/** Extract current frame opaque (no water) depth and normal scene textures to use as history data. */
 	void QueueExtractStochasticLighting(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FFrontLayerTranslucencyData& FrontLayerTranslucencyData, const FMinimalSceneTextures& SceneTextures);
@@ -801,9 +809,11 @@ private:
 		FRDGBuilder& GraphBuilder,
 		TArray<FViewInfo>& Views,
 		const FSceneTextures& SceneTextures,
+		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 		bool bRenderOnlyForVSMPageMarking);
 
 	bool IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const;
+	bool IsMegaLightsFrontLayerTranslucencyEnabled(const FViewInfo& View) const;
 
 	void RenderLumenMiscVisualizations(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries);
 	void RenderLumenRadianceCacheVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);

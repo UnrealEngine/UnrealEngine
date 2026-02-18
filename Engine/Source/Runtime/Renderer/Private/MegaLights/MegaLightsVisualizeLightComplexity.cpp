@@ -8,19 +8,26 @@
 static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeTileClassification(
 	TEXT("r.MegaLights.Visualize.TileClassification"),
 	0,
-	TEXT("Whether to visualize tile classification.")
+	TEXT("Whether to visualize tile classification.\n")
 	TEXT("0 - Disable\n")
 	TEXT("1 - Visualize tiles\n")
 	TEXT("2 - Visualize downsampled tiles\n")
 	TEXT("3 - Visualize tiles for hair strands\n")
-	TEXT("4 - Visualize downsampled tiles for hair strands"),
+	TEXT("4 - Visualize downsampled tiles for hair strands\n")
+	TEXT("5 - Visualize tiles for front layer translucency\n")
+	TEXT("6 - Visualize downsampled tiles for front layer translucency"),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeLightComplexity(
 	TEXT("r.MegaLights.Visualize.LightComplexity"),
 	0,
-	TEXT("Whether to visualize light complexity. 1 - opaque, 2 - hair strands, 3 - volume, 4 - translucency lighting volume."),
+	TEXT("Whether to visualize light complexity.\n")
+	TEXT("1 - opaque\n")
+	TEXT("2 - hair strands\n")
+	TEXT("3 - front layer translucency\n")
+	TEXT("4 - volume\n")
+	TEXT("5 - translucency lighting volume."),
 	ECVF_RenderThreadSafe
 );
 
@@ -83,14 +90,17 @@ namespace MegaLights
 		case FMegaLightsVisualizationData::EModeID::LightComplexity_HairStrands:
 			Target = 1;
 			break;
-		case FMegaLightsVisualizationData::EModeID::LightComplexity_Volume:
+		case FMegaLightsVisualizationData::EModeID::LightComplexity_FrontLayerTranslucency:
 			Target = 2;
 			break;
-		case FMegaLightsVisualizationData::EModeID::LightComplexity_TranslucencyLightingVolume:
+		case FMegaLightsVisualizationData::EModeID::LightComplexity_Volume:
 			Target = 3;
 			break;
+		case FMegaLightsVisualizationData::EModeID::LightComplexity_TranslucencyLightingVolume:
+			Target = 4;
+			break;
 		default:
-			Target = FMath::Clamp(CVarMegaLightsVisualizeLightComplexity.GetValueOnRenderThread(), 0, 4) - 1;
+			Target = FMath::Clamp(CVarMegaLightsVisualizeLightComplexity.GetValueOnRenderThread(), 0, 5) - 1;
 			break;
 		}
 
@@ -118,8 +128,11 @@ namespace MegaLights
 		case EMegaLightsInput::HairStrands:
 			TargetMask = EMegaLightsDebugTarget::HairStrands;
 			break;
+		case EMegaLightsInput::FrontLayerTranslucency:
+			TargetMask = EMegaLightsDebugTarget::FrontLayerTranslucency;
+			break;
 		case EMegaLightsInput::Count:
-			TargetMask = EMegaLightsDebugTarget::GBuffer | EMegaLightsDebugTarget::HairStrands;
+			TargetMask = EMegaLightsDebugTarget::GBuffer | EMegaLightsDebugTarget::HairStrands | EMegaLightsDebugTarget::FrontLayerTranslucency;
 			break;
 		default:
 			checkNoEntry();

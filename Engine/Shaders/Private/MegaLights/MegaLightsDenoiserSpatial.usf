@@ -155,7 +155,7 @@ void DenoiserSpatialCS(
 			}
 		}
 	}
-	#elif INPUT_TYPE == INPUT_TYPE_GBUFFER
+	#elif INPUT_TYPE == INPUT_TYPE_GBUFFER || INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
@@ -349,8 +349,21 @@ void DenoiserSpatialCS(
 					Print(DebugContext, AccumulatedSceneColor, FontValue, 8, 3);
 				}
 
+#if INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+				// SceneColor texture for front layer translucency is not cleared so we can't accumulate here
+				RWSceneColor[ScreenCoord] = AccumulatedSceneColor;
+				
+#else // INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 				RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
+#endif // INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 			}
+#if INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+			else
+			{
+				// SceneColor texture for front layer translucency is not cleared so need to output 0 when there's no valid lighting
+				RWSceneColor[ScreenCoord] = 0.0f;
+			}
+#endif // INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 		}
 	}
 	#else

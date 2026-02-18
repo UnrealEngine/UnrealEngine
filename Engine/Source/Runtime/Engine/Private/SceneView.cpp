@@ -1656,6 +1656,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(BloomConvolutionPreFilterMax);
 		LERP_PP(BloomConvolutionPreFilterMult);
 		SET_PP(bMegaLights);
+		SET_PP(MegaLightsFrontLayerTranslucency);
 		LERP_PP(AmbientCubemapIntensity);
 		LERP_PP(AmbientCubemapTint);
 		LERP_PP(CameraShutterSpeed);
@@ -2047,6 +2048,11 @@ void FSceneView::StartFinalPostprocessSettings(FVector InViewLocation)
 		{
 			static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MegaLights.EnableForProject"));
 			FinalPostProcessSettings.bMegaLights = CVar->GetValueOnGameThread() != 0;
+		}
+
+		{
+			static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.MegaLights.FrontLayerTranslucency.EnableForProject"));
+			FinalPostProcessSettings.MegaLightsFrontLayerTranslucency = CVar->GetValueOnGameThread();
 		}
 
 		{

@@ -59,7 +59,7 @@ FRectLightData UnpackRectLightData(uint In0, uint In1, uint In2)
 
 struct FDirectionalLightData
 {
-	uint   HasDirectionalLight;
+	bool   HasDirectionalLight;
 	uint   DirectionalLightSceneInfoExtraDataPacked;
 	float2 DirectionalLightDistanceFadeMAD;
 	float3 DirectionalLightColor;
@@ -69,7 +69,8 @@ struct FDirectionalLightData
 	float  DirectionalLightSpecularScale;
 	float  DirectionalLightDiffuseScale;
 	uint  LightFunctionAtlasLightIndex;
-	uint  bAffectsTranslucentLighting;
+	bool  bAffectsTranslucentLighting;
+	bool  bHandledByMegaLights;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -516,15 +517,15 @@ float UnpackLightDiffuseScale(FLocalLightData In)
 	return UnpackLightDiffuseScale(In.Internal);
 }
 
-float UnpackLigthIESAtlasIndex(FForwardLightData In)
+float UnpackLightIESAtlasIndex(FForwardLightData In)
 {
 	// Offset IESAtlasIndex here in order to preserve INDEX_NONE = -1 after encoding
 	return int(BitFieldExtractU32(asuint(In.LightTangentAndIESDataAndSpecularScale.w), 10, 20)) - 1;
 }
 
-float UnpackLigthIESAtlasIndex(FLocalLightData In)
+float UnpackLightIESAtlasIndex(FLocalLightData In)
 {
-	return UnpackLigthIESAtlasIndex(In.Internal);
+	return UnpackLightIESAtlasIndex(In.Internal);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -608,7 +609,7 @@ FDeferredLightData ConvertToDeferredLight(
 									asuint(In.RectData.x),
 									asuint(In.RectData.y),
 									asuint(In.RectData.z));
-	Out.IESAtlasIndex			= UnpackLigthIESAtlasIndex(In);
+	Out.IESAtlasIndex			= UnpackLightIESAtlasIndex(In);
 	Out.LightFunctionAtlasLightIndex = UnpackLightFunctionAtlasIndex(In);
 
 	Out.bAffectsTranslucentLighting = UnpackAffectsTranslucentLighting(In);
@@ -692,7 +693,7 @@ FLightShaderParameters ConvertFromForward(const FForwardLightData In)
 	Out.SpotAngles				= GetLightSpotAngles(In);
 	Out.SpecularScale			= UnpackLightSpecularScale(In);
 	Out.DiffuseScale			= UnpackLightDiffuseScale(In);
-	Out.IESAtlasIndex			= UnpackLigthIESAtlasIndex(In);
+	Out.IESAtlasIndex			= UnpackLightIESAtlasIndex(In);
 	Out.SourceRadius			= UnpackLightSourceRadius(In);
 	Out.SoftSourceRadius		= UnpackLightSoftSourceRadius(In);
 	Out.SourceLength			= UnpackLightSourceLength(In);

@@ -805,6 +805,9 @@ struct FPostProcessSettings
 	uint8 bOverride_bMegaLights:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_MegaLightsFrontLayerTranslucency:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_AmbientCubemapTint:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
@@ -1858,6 +1861,10 @@ struct FPostProcessSettings
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering Features", meta = (editcondition = "bOverride_bMegaLights", DisplayName = "MegaLights"))
 	uint8 bMegaLights : 1;
+	
+	/** Whether to use high quality direct lighting on the front layer of translucent surfaces.  Other layers will use the lower quality Translucency Lighting Volume.  Increases GPU cost when enabled. */
+	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features", meta = (editcondition = "bOverride_MegaLightsFrontLayerTranslucency", DisplayName = "MegaLights - High Quality Translucency"))
+	uint8 MegaLightsFrontLayerTranslucency : 1;
 
 	/** AmbientCubemap tint color */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Rendering Features|Ambient Cubemap", meta=(editcondition = "bOverride_AmbientCubemapTint", DisplayName = "Tint", HideAlphaChannel))

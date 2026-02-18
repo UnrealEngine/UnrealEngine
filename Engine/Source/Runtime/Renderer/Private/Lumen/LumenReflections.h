@@ -118,7 +118,7 @@ struct FLumenReflectionsConfig
 	FIntPoint DownsampleFactorXY = -1;
 	bool bScreenSpaceReconstruction = true;
 	bool bDenoising = true;
-	FFrontLayerTranslucencyGBufferParameters FrontLayerReflectionGBuffer;
+	const FFrontLayerTranslucencyData* FrontLayerTranslucencyData = nullptr;
 };
 
 namespace LumenReflections

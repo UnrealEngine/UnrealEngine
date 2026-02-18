@@ -72,16 +72,27 @@ namespace
 			&& !Material.IsTranslucencyAfterMotionBlurEnabled(); // see MTP_AfterMotionBlur
 	}
 
-	EPixelFormat GetFrontLayerTranslucencyNormalFormat()
+	EPixelFormat GetFrontLayerTranslucencyGBufferAFormat()
 	{
 		return PF_A16B16G16R16; // Need more precision than PF_A2B10G10R10 for mirror reflections
+	}
+
+	EPixelFormat GetFrontLayerTranslucencyGBufferBFormat()
+	{
+		return PF_B8G8R8A8;
+	}
+
+	EPixelFormat GetFrontLayerTranslucencyGBufferCFormat()
+	{
+		return PF_R8G8;
 	}
 }
 
 bool ShouldRenderFrontLayerTranslucency(const FViewInfo& View)
 {
-	return ((ShouldRenderLumenReflections(View) && Lumen::UseFrontLayerTranslucencyReflections(View))
-		|| RayTracedTranslucency::IsEnabled(View))
+	return (ShouldRenderLumenReflections(View) && Lumen::UseFrontLayerTranslucencyReflections(View))
+		|| RayTracedTranslucency::IsEnabled(View)
+		|| MegaLights::UseFrontLayerTranslucencyDirectLighting(View)
 		// TODO: Should check if VSM is actually enabled for this view
 		|| IsVSMTranslucentHighQualityEnabled();
 }
@@ -110,6 +121,7 @@ IMPLEMENT_GLOBAL_SHADER(FFrontLayerTranslucencyClearGBufferPS, "/Engine/Private/
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyGBufferPassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
+	SHADER_PARAMETER(uint32, OutputExtendedGBuffer)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FFrontLayerTranslucencyGBufferPassUniformParameters, "FrontLayerTranslucencyGBufferPass", SceneTextures);
@@ -295,9 +307,16 @@ void FFrontLayerTranslucencyGBufferMeshProcessor::CollectPSOInitializers(const F
 		return;
 	}
 
+	const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(Scene->GetShaderPlatform());
+
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
-	AddRenderTargetInfo(GetFrontLayerTranslucencyNormalFormat(), TexCreate_ShaderResource | TexCreate_RenderTargetable, RenderTargetsInfo);
+	AddRenderTargetInfo(GetFrontLayerTranslucencyGBufferAFormat(), TexCreate_ShaderResource | TexCreate_RenderTargetable, RenderTargetsInfo);
+	if (bMegaLightsSupported)
+	{
+		AddRenderTargetInfo(GetFrontLayerTranslucencyGBufferBFormat(), TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_SRGB, RenderTargetsInfo);
+		AddRenderTargetInfo(GetFrontLayerTranslucencyGBufferCFormat(), TexCreate_ShaderResource | TexCreate_RenderTargetable, RenderTargetsInfo);
+	}
 	ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
 	SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
 		ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop, RenderTargetsInfo);
@@ -346,7 +365,8 @@ void RenderFrontLayerTranslucencyGBuffer(
 	const FSceneRenderer& SceneRenderer,
 	FViewInfo& View,
 	const FSceneTextures& SceneTextures,
-	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
+	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+	bool bOutputExtendedGBuffer)
 {
 	const EMeshPass::Type MeshPass = EMeshPass::FrontLayerTranslucencyGBuffer;
 	const float ViewportScale = 1.0f;
@@ -358,11 +378,18 @@ void RenderFrontLayerTranslucencyGBuffer(
 		return;
 	}
 
+	const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(SceneRenderer.ShaderPlatform);
+
 	View.BeginRenderView();
 
 	FFrontLayerTranslucencyGBufferPassParameters* PassParameters = GraphBuilder.AllocParameters<FFrontLayerTranslucencyGBufferPassParameters>();
 
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(FrontLayerTranslucencyData.Normal, ERenderTargetLoadAction::ELoad);
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(FrontLayerTranslucencyData.GBufferA, ERenderTargetLoadAction::ELoad, 0);
+	if (bMegaLightsSupported)
+	{
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(FrontLayerTranslucencyData.GBufferB, ERenderTargetLoadAction::ELoad, 0);
+		PassParameters->RenderTargets[2] = FRenderTargetBinding(FrontLayerTranslucencyData.GBufferC, ERenderTargetLoadAction::ELoad, 0);
+	}
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(FrontLayerTranslucencyData.SceneDepth, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
 
 	{
@@ -380,7 +407,7 @@ void RenderFrontLayerTranslucencyGBuffer(
 			PrevViewMatrices);
 
 		PassParameters->View.View = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(DownsampledTranslucencyViewParameters, UniformBuffer_SingleFrame);
-		
+
 		if (View.bShouldBindInstancedViewUB)
 		{
 			FInstancedViewUniformShaderParameters LocalInstancedViewUniformShaderParameters;
@@ -407,6 +434,7 @@ void RenderFrontLayerTranslucencyGBuffer(
 	{
 		FFrontLayerTranslucencyGBufferPassUniformParameters& GBufferPassParameters = *GraphBuilder.AllocParameters<FFrontLayerTranslucencyGBufferPassUniformParameters>();
 		SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, ESceneTextureSetupMode::All, GBufferPassParameters.SceneTextures);
+		GBufferPassParameters.OutputExtendedGBuffer = bOutputExtendedGBuffer ? 1 : 0;
 
 		PassParameters->GBufferPass = GraphBuilder.CreateUniformBuffer(&GBufferPassParameters);
 	}
@@ -418,10 +446,10 @@ void RenderFrontLayerTranslucencyGBuffer(
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[&View, Pass, &SceneRenderer, MeshPass, PassParameters, ViewportScale, GBufferViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
-	{
-		FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
-		Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
-	});
+		{
+			FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
+			Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+		});
 }
 
 bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const
@@ -430,6 +458,12 @@ bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const F
 		&& ((GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen
 		&& Lumen::UseFrontLayerTranslucencyReflections(View))
 		|| RayTracedTranslucency::IsEnabled(View));
+}
+
+bool FDeferredShadingSceneRenderer::IsMegaLightsFrontLayerTranslucencyEnabled(const FViewInfo& View) const
+{
+	return View.bTranslucentSurfaceLighting
+		&& MegaLights::UseFrontLayerTranslucencyDirectLighting(View);
 }
 
 bool IsFrontLayerHistoryValid(const FViewInfo& View)
@@ -443,7 +477,8 @@ bool IsFrontLayerHistoryValid(const FViewInfo& View)
 FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTranslucency(
 	FRDGBuilder& GraphBuilder,
 	TArray<FViewInfo>& InViews,
-	const FSceneTextures& SceneTextures, 
+	const FSceneTextures& SceneTextures,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	bool bRenderOnlyForVSMPageMarking)
 {
 	// bNeedFrontLayerData:
@@ -456,18 +491,18 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		if (IsVSMTranslucentHighQualityEnabled())
 		{
 			// Front layer translucency data can be used from different sources (in priority order):
-			// * Lumen front layer History data
-			// * Skipped if Lumen will render front layer the same frame (as Translucent 'after opaque' might be rendered, e.g. particle, and if we render the front layer here, they won't be present)
+			// * Lumen/MegaLights front layer History data
+			// * Skipped if Lumen/MegaLights will render front layer the same frame (as Translucent 'after opaque' might be rendered, e.g. particle, and if we render the front layer here, they won't be present)
 			// * Render local front layer data here
 			bool bValidHistory = false;
-			bool bRenderLumenFrontLayer = false;
+			bool bWillLumenOrMegaLightsRenderFrontLayer = false;
 			for (FViewInfo& View : InViews)
 			{
 				bValidHistory = bValidHistory || IsFrontLayerHistoryValid(View);
-				bRenderLumenFrontLayer = bRenderLumenFrontLayer || IsLumenFrontLayerTranslucencyEnabled(View);
+				bWillLumenOrMegaLightsRenderFrontLayer = bWillLumenOrMegaLightsRenderFrontLayer || IsLumenFrontLayerTranslucencyEnabled(View) || IsMegaLightsFrontLayerTranslucencyEnabled(View);
 			}
 
-			if (!bValidHistory && !bRenderLumenFrontLayer)
+			if (!bValidHistory && !bWillLumenOrMegaLightsRenderFrontLayer)
 			{
 				bNeedFrontLayerData = 2;
 			}
@@ -478,7 +513,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		// Check if any view require translucent front layer data
 		for (const FViewInfo& View : InViews)
 		{
-			if (IsLumenFrontLayerTranslucencyEnabled(View))
+			if (IsLumenFrontLayerTranslucencyEnabled(View) || IsMegaLightsFrontLayerTranslucencyEnabled(View))
 			{
 				bNeedFrontLayerData = 1;
 				break;
@@ -491,11 +526,31 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FrontLayerTranslucencyGBuffer, "FrontLayerTranslucencyGBuffer");
 
+		const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(ShaderPlatform);
+
 		// Allocate resources for all views
 		{
-			EPixelFormat NormalFormat = GetFrontLayerTranslucencyNormalFormat();
-			FRDGTextureDesc NormalDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, NormalFormat, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable));
-			Out.Normal = GraphBuilder.CreateTexture(NormalDesc, TEXT("FrontLayerTranslucency.Normal"));
+			{
+				EPixelFormat PixelFormat = GetFrontLayerTranslucencyGBufferAFormat();
+				FRDGTextureDesc TextureDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PixelFormat, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable));
+				Out.GBufferA = GraphBuilder.CreateTexture(TextureDesc, TEXT("FrontLayerTranslucency.GBufferA"));
+			}
+			
+			if (bMegaLightsSupported)
+			{
+				{
+					EPixelFormat PixelFormat = GetFrontLayerTranslucencyGBufferBFormat();
+					FRDGTextureDesc TextureDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PixelFormat, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_SRGB));
+					Out.GBufferB = GraphBuilder.CreateTexture(TextureDesc, TEXT("FrontLayerTranslucency.GBufferB"));
+				}
+
+				{
+					EPixelFormat PixelFormat = GetFrontLayerTranslucencyGBufferCFormat();
+					FRDGTextureDesc TextureDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PixelFormat, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable));
+					Out.GBufferC = GraphBuilder.CreateTexture(TextureDesc, TEXT("FrontLayerTranslucency.GBufferC"));
+				}
+			}
+
 			Out.SceneDepth = GraphBuilder.CreateTexture(SceneTextures.Depth.Target->Desc, TEXT("FrontLayerTranslucency.SceneDepth"));
 		}
 
@@ -506,7 +561,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 
 			for (const FViewInfo& View : InViews)
 			{
-				if (bNeedFrontLayerData > 1 || IsLumenFrontLayerTranslucencyEnabled(View))
+				if (bNeedFrontLayerData > 1 || IsLumenFrontLayerTranslucencyEnabled(View) || IsMegaLightsFrontLayerTranslucencyEnabled(View))
 				{
 					ViewRectsToClear.Add(View.ViewRect);
 				}
@@ -516,8 +571,15 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			{
 				const FGlobalShaderMap* GlobalShaderMap = InViews[0].ShaderMap;
 
+				// need to clear Depth and GBufferA/B since they contain valid flags
+				// don't need to clear GBuffer C since it's only read when the pixel flags on the other buffers are valid
+
 				FFrontLayerTranslucencyClearGBufferPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FFrontLayerTranslucencyClearGBufferPS::FParameters>();
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(Out.Normal, ERenderTargetLoadAction::ENoAction, 0);
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(Out.GBufferA, ERenderTargetLoadAction::ENoAction, 0);
+				if (bMegaLightsSupported)
+				{
+					PassParameters->RenderTargets[1] = FRenderTargetBinding(Out.GBufferB, ERenderTargetLoadAction::ENoAction, 0);
+				}
 				PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(Out.SceneDepth, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
 				PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 
@@ -551,12 +613,19 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		// Render front layer data for each view
 		for (FViewInfo& View : InViews)
 		{
-			if (bNeedFrontLayerData > 1 || IsLumenFrontLayerTranslucencyEnabled(View))
+			const bool bIsLumenFrontLayerTranslucencyEnabled = IsLumenFrontLayerTranslucencyEnabled(View);
+			const bool bIsMegaLightsFrontLayerTranslucencyEnabled = IsMegaLightsFrontLayerTranslucencyEnabled(View);
+			const bool bViewNeedFrontLayer = bNeedFrontLayerData > 1 || bIsLumenFrontLayerTranslucencyEnabled || bIsMegaLightsFrontLayerTranslucencyEnabled;
+
+			if (bViewNeedFrontLayer)
 			{
-				RenderFrontLayerTranslucencyGBuffer(GraphBuilder, *this, View, SceneTextures, Out);
+				const bool bOutputExtendedGBuffer = bIsMegaLightsFrontLayerTranslucencyEnabled;
+				RenderFrontLayerTranslucencyGBuffer(GraphBuilder, *this, View, SceneTextures, Out, bOutputExtendedGBuffer);
 			}
 
-			View.FrontLayerTranslucency.Normal = Out.Normal;
+			View.FrontLayerTranslucency.GBufferA = Out.GBufferA;
+			View.FrontLayerTranslucency.GBufferB = Out.GBufferB;
+			View.FrontLayerTranslucency.GBufferC = Out.GBufferC;
 			View.FrontLayerTranslucency.SceneDepth = Out.SceneDepth;
 
 			View.FrontLayerTranslucency.RelativeDepthThreshold = CVarLumenFrontLayerDepthThreshold.GetValueOnRenderThread();
@@ -584,8 +653,7 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 		LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
 
 		FLumenReflectionsConfig LumenReflectionsConfig;
-		LumenReflectionsConfig.FrontLayerReflectionGBuffer.FrontLayerTranslucencyNormal = FrontLayerTranslucencyData.Normal;
-		LumenReflectionsConfig.FrontLayerReflectionGBuffer.FrontLayerTranslucencySceneDepth = FrontLayerTranslucencyData.SceneDepth;
+		LumenReflectionsConfig.FrontLayerTranslucencyData = &FrontLayerTranslucencyData;
 
 		FRDGTextureRef ReflectionTexture = RenderLumenReflections(
 			GraphBuilder,
@@ -598,8 +666,8 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 			LumenReflectionsConfig,
 			ERDGPassFlags::Compute);
 
-		View.FrontLayerTranslucency.bEnabled = true;
-		View.FrontLayerTranslucency.Radiance = ReflectionTexture;
+		View.FrontLayerTranslucency.bReflectionEnabled = true;
+		View.FrontLayerTranslucency.Reflection = ReflectionTexture;
 
 		extern float GetLumenReflectionSpecularScale();
 		extern float GetLumenReflectionContrast();
@@ -608,16 +676,31 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 	}
 }
 
+FFrontLayerTranslucencyGBufferParameters GetFrontLayerTranslucencyGBufferParameters(const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
+{
+	FFrontLayerTranslucencyGBufferParameters Parameters;
+	Parameters.FrontLayerTranslucencySceneDepth = FrontLayerTranslucencyData.SceneDepth;
+	Parameters.FrontLayerTranslucencyGBufferA = FrontLayerTranslucencyData.GBufferA;
+	Parameters.FrontLayerTranslucencyGBufferB = FrontLayerTranslucencyData.GBufferB;
+	Parameters.FrontLayerTranslucencyGBufferC = FrontLayerTranslucencyData.GBufferC;
+
+	return Parameters;
+}
+
 FFrontLayerTranslucencyParameters GetFrontLayerTranslucencyParameters(
 	FRDGBuilder& GraphBuilder,
 	const FFrontLayerTranslucency& FrontLayerTranslucency
 )
 {
 	FFrontLayerTranslucencyParameters Parameters;
-	Parameters.Enabled = FrontLayerTranslucency.bEnabled ? 1 : 0;
+	Parameters.ReflectionEnabled = FrontLayerTranslucency.bReflectionEnabled ? 1 : 0;
+	Parameters.DirectLightingEnabled = FrontLayerTranslucency.bDirectLightingEnabled ? 1 : 0;
 	Parameters.RelativeDepthThreshold = FrontLayerTranslucency.RelativeDepthThreshold;
-	Parameters.Radiance = OrBlack2DArrayIfNull(GraphBuilder, FrontLayerTranslucency.Radiance);
-	Parameters.Normal = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.Normal);
+	Parameters.Reflection = OrBlack2DArrayIfNull(GraphBuilder, FrontLayerTranslucency.Reflection);
+	Parameters.DirectLighting = OrBlack2DArrayIfNull(GraphBuilder, FrontLayerTranslucency.DirectLighting);
+	Parameters.GBufferA = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.GBufferA);
+	Parameters.GBufferB = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.GBufferB);
+	Parameters.GBufferC = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.GBufferC);
 	Parameters.SceneDepth = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.SceneDepth);
 	Parameters.SpecularScale = FrontLayerTranslucency.SpecularScale;
 	Parameters.Contrast = FrontLayerTranslucency.Contrast;

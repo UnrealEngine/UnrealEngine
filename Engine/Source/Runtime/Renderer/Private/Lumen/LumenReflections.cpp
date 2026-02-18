@@ -775,12 +775,12 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	const FMinimalSceneTextures& SceneTextures,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FLumenReflectionTracingParameters& ReflectionTracingParameters,
-	const FFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer,
+	const FFrontLayerTranslucencyData* FrontLayerTranslucencyData,
 	ERDGPassFlags ComputePassFlags)
 {
 	FLumenReflectionTileParameters ReflectionTileParameters;
 
-	const bool bFrontLayer = FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth != nullptr;
+	const bool bFrontLayer = FrontLayerTranslucencyData && FrontLayerTranslucencyData->IsValid();
 	const FIntPoint EffectiveTextureResolution = bFrontLayer ? SceneTextures.Config.Extent : Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
 	const uint32 TracedClosureCount = (bFrontLayer || Substrate::IsStochasticLightingActive(View.GetShaderPlatform())) ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
 
@@ -822,26 +822,8 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 			FIntVector(1, 1, 1));
 	}
 
-	// Opaque was already tile classified
-	FRDGTextureRef LumenTileBitmask = FrameTemporaries.StochasticLighting.LumenTileBitmask.GetRenderTarget();
-
-	if (bFrontLayer)
-	{
-		StochasticLighting::FRunConfig RunConfig(View);
-		RunConfig.ComputePassFlags = ComputePassFlags;
-		RunConfig.ReflectionsMethod = EReflectionsMethod::Lumen;
-		RunConfig.bTileClassifyLumen = true;
-
-		StochasticLighting::FFrameTemporaries StochasticLightingFrameTemporaries = StochasticLighting::TileClassificationMark(
-			GraphBuilder,
-			MakeConstArrayView(&View, 1),
-			SceneTextures,
-			FrontLayerTranslucencyGBuffer,
-			MakeConstArrayView(&RunConfig, 1),
-			StochasticLighting::EMaterialSource::FrontLayerGBuffer);
-
-		LumenTileBitmask = StochasticLightingFrameTemporaries.LumenTileBitmask.GetRenderTarget();
-	}
+	// Tile classification was already done
+	FRDGTextureRef LumenTileBitmask = bFrontLayer ? FrontLayerTranslucencyData->StochasticLighting.LumenTileBitmask.GetRenderTarget() : FrameTemporaries.StochasticLighting.LumenTileBitmask.GetRenderTarget();
 
 	// Classification for reflection tiles
 	auto ReflectionTileClassificationBuildLists = [&](bool bOverflow)
@@ -1236,11 +1218,13 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	check(ShouldRenderLumenReflections(View));
 	if (ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency)
 	{
-		check(ReflectionsConfig.FrontLayerReflectionGBuffer.FrontLayerTranslucencySceneDepth->Desc.Extent == SceneTextures.Config.Extent);
+		check(ReflectionsConfig.FrontLayerTranslucencyData->SceneDepth->Desc.Extent == SceneTextures.Config.Extent);
 	}
 
 	LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters = ScreenProbeRadianceCacheParameters;
 	RadianceCacheParameters.RadianceCacheInputs.ReprojectionRadiusScale = FMath::Clamp<float>(GLumenReflectionRadianceCacheReprojectionRadiusScale, 1.0f, 100000.0f);
+
+	const FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBufferParameters = GetFrontLayerTranslucencyGBufferParameters(ReflectionsConfig.FrontLayerTranslucencyData ? *ReflectionsConfig.FrontLayerTranslucencyData : FFrontLayerTranslucencyData());
 
 	LLM_SCOPE_BYTAG(Lumen);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenReflections, "LumenReflections");
@@ -1347,7 +1331,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	}
 	else
 	{
-		ReflectionTileParameters = ReflectionTileClassification(GraphBuilder, View, SceneTextures, FrameTemporaries, ReflectionTracingParameters, ReflectionsConfig.FrontLayerReflectionGBuffer, ComputePassFlags);
+		ReflectionTileParameters = ReflectionTileClassification(GraphBuilder, View, SceneTextures, FrameTemporaries, ReflectionTracingParameters, ReflectionsConfig.FrontLayerTranslucencyData, ComputePassFlags);
 	}
 
 	const bool bUseRadianceCache = RadianceCacheParameters.RadianceProbeIndirectionTexture != nullptr && LumenReflections::UseRadianceCache() && ReflectionPass == ELumenReflectionPass::Opaque;
@@ -1399,7 +1383,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PassParameters->GGXSamplingBias = GLumenReflectionGGXSamplingBias;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->ResolveIndirectArgsForRead = GraphBuilder.CreateSRV(ReflectionTileParameters.TracingIndirectArgs, PF_R32_UINT);
-		PassParameters->FrontLayerTranslucencyGBufferParameters = ReflectionsConfig.FrontLayerReflectionGBuffer;
+		PassParameters->FrontLayerTranslucencyGBufferParameters = FrontLayerTranslucencyGBufferParameters;
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 		PassParameters->ReflectionTileParameters = ReflectionTileParameters;
 		PassParameters->RadianceCacheParameters = RadianceCacheParameters;
@@ -1593,7 +1577,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-		PassParameters->FrontLayerTranslucencyGBufferParameters = ReflectionsConfig.FrontLayerReflectionGBuffer;
+		PassParameters->FrontLayerTranslucencyGBufferParameters = FrontLayerTranslucencyGBufferParameters;
 		PassParameters->ReflectionTileParameters = ReflectionTileParameters;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->InvSubstrateMaxClosureCount = 1.0f / ResolvedClosureCount;
@@ -1648,7 +1632,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		DenoiserParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 		DenoiserParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 		DenoiserParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
-		DenoiserParameters.FrontLayerTranslucencyGBufferParameters = ReflectionsConfig.FrontLayerReflectionGBuffer;
+		DenoiserParameters.FrontLayerTranslucencyGBufferParameters = FrontLayerTranslucencyGBufferParameters;
 		DenoiserParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		DenoiserParameters.ReflectionTileParameters = ReflectionTileParameters;
 		DenoiserParameters.ReflectionTracingParameters = ReflectionTracingParameters;
@@ -1950,12 +1934,10 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 	LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
 
-	FFrontLayerTranslucencyGBufferParameters FrontLayerReflectionGBuffer;
-	FrontLayerReflectionGBuffer.FrontLayerTranslucencyNormal = FrontLayerTranslucencyData.Normal;
-	FrontLayerReflectionGBuffer.FrontLayerTranslucencySceneDepth = FrontLayerTranslucencyData.SceneDepth;
+	const FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBufferParameters = GetFrontLayerTranslucencyGBufferParameters(FrontLayerTranslucencyData);
 
 	const FLumenReflectionTileParameters ReflectionTileParameters =
-		ReflectionTileClassification(GraphBuilder, View, SceneTextures, FrameTemporaries, ReflectionTracingParameters, FrontLayerReflectionGBuffer, ComputePassFlags);
+		ReflectionTileClassification(GraphBuilder, View, SceneTextures, FrameTemporaries, ReflectionTracingParameters, &FrontLayerTranslucencyData, ComputePassFlags);
 
 	FRDGTextureUAVRef RWDownsampledDepthUAV = GraphBuilder.CreateUAV(ReflectionTracingParameters.DownsampledDepth, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef RWDownsampledClosureIndexUAV = ReflectionTracingParameters.DownsampledClosureIndex ? GraphBuilder.CreateUAV(ReflectionTracingParameters.DownsampledClosureIndex, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
@@ -1996,7 +1978,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PassParameters->GGXSamplingBias = GLumenReflectionGGXSamplingBias;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->ResolveIndirectArgsForRead = GraphBuilder.CreateSRV(ReflectionTileParameters.TracingIndirectArgs, PF_R32_UINT);
-		PassParameters->FrontLayerTranslucencyGBufferParameters = FrontLayerReflectionGBuffer;
+		PassParameters->FrontLayerTranslucencyGBufferParameters = FrontLayerTranslucencyGBufferParameters;
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 		PassParameters->ReflectionTileParameters = ReflectionTileParameters;
 		PassParameters->RadianceCacheParameters = RadianceCacheParameters;
@@ -2142,7 +2124,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-		PassParameters->FrontLayerTranslucencyGBufferParameters = FrontLayerReflectionGBuffer;
+		PassParameters->FrontLayerTranslucencyGBufferParameters = FrontLayerTranslucencyGBufferParameters;
 		PassParameters->ReflectionTileParameters = ReflectionTileParameters;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->InvSubstrateMaxClosureCount = 1.0f / ClosureCount;
@@ -2227,7 +2209,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		DenoiserParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 		DenoiserParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 		DenoiserParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
-		DenoiserParameters.FrontLayerTranslucencyGBufferParameters = FrontLayerReflectionGBuffer;
+		DenoiserParameters.FrontLayerTranslucencyGBufferParameters = FrontLayerTranslucencyGBufferParameters;
 		DenoiserParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		DenoiserParameters.ReflectionTileParameters = ReflectionTileParameters;
 		DenoiserParameters.ReflectionTracingParameters = ReflectionTracingParameters;

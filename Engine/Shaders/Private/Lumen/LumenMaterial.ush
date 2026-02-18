@@ -255,6 +255,7 @@ struct FLumenMaterialData
 	bool   bNeedsSeparateLightAccumulation; 
 	bool   bRequiresBxDFImportanceSampling;
 	bool   bIsValid;
+	bool   bIsMegaLightsValid;
 	bool   bIsSimple;
 	bool   bIsSingle;
 	bool   bIsComplex;
@@ -279,6 +280,11 @@ struct FLumenMaterialData
 	bool IsValid()
 	{
 		return bIsValid;
+	}
+
+	bool IsMegaLightsValid()
+	{
+		return bIsMegaLightsValid;
 	}
 
 	bool IsSimple()
@@ -548,6 +554,7 @@ FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
 
 	Out.SceneDepth = ConvertFromDeviceZ(HairDeviceZ);
 	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0;
+	Out.bIsMegaLightsValid = Out.bIsValid;
 
 	if (Out.bIsValid)
 	{
@@ -583,14 +590,17 @@ FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
 }
 
 Texture2D FrontLayerTranslucencySceneDepth;
-Texture2D FrontLayerTranslucencyNormal;
+Texture2D FrontLayerTranslucencyGBufferA;
+Texture2D FrontLayerTranslucencyGBufferB;
 
 FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixelPos)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
 #if FRONT_LAYER_TRANSLUCENCY
+	float4 NormalRoughnessEncoded = FrontLayerTranslucencyGBufferA[InPixelPos];
+	float OpacityEncoded = FrontLayerTranslucencyGBufferB[InPixelPos].w;
+
 	Out.SceneDepth = ConvertFromDeviceZ(FrontLayerTranslucencySceneDepth[InPixelPos].x);
-	float4 NormalRoughnessEncoded = FrontLayerTranslucencyNormal[InPixelPos];
 	Out.WorldNormal = DecodeNormal(NormalRoughnessEncoded.xyz);
 	Out.WorldNormalForPositionBias = Out.WorldNormal;
 	Out.Roughness = saturate((NormalRoughnessEncoded.w * 65535.0f - 1.0f) / 65534.0f); // We remove the 1/65535 tag from encoded roughness
@@ -601,8 +611,9 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 	Out.DiffuseIndirectSampleOcclusion = 0;
 	Out.bNeedsSeparateLightAccumulation = false;
 	Out.bIsSLW = false;
-	Out.bIsValid = NormalRoughnessEncoded.w > 0.0f;
-	Out.bIsSimple = true;
+	Out.bIsValid = Out.ShadingID != SHADINGMODELID_UNLIT;
+	Out.bIsMegaLightsValid = OpacityEncoded > 0.0f;
+	Out.bIsSimple = Out.ShadingID == SHADINGMODELID_DEFAULT_LIT;
 	Out.bIsSingle = false;
 	Out.bIsComplex = false;
 	Out.bIsComplexSpecial = false;
@@ -637,6 +648,7 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	Out.bNeedsSeparateLightAccumulation = UseSubsurfaceProfile(GBufferData.ShadingModelID);
 	Out.bIsSLW = GBufferData.ShadingModelID == SHADINGMODELID_SINGLELAYERWATER;
 	Out.bIsValid = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
+	Out.bIsMegaLightsValid = Out.bIsValid;
 	Out.bIsSimple = GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
 #if SUBSTRATE_ENABLED 
 	Out.bIsSimple = Out.bIsSimple && abs(GBufferData.Anisotropy) == 0;

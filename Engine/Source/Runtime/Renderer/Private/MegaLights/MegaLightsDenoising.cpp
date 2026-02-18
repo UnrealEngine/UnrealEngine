@@ -562,8 +562,11 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		}
 
 		// Extract Scene Depth/Normal history
-		// GBuffer uses StochasticLightingViewState so we can skip extracting history resources here
-		if (InputType != EMegaLightsInput::GBuffer)
+		if (InputType == EMegaLightsInput::GBuffer || InputType == EMegaLightsInput::FrontLayerTranslucency)
+		{
+			// GBuffer and FrontLayerTranslucency uses StochasticLightingViewState so we can skip extracting history resources here
+		}
+		else if (InputType == EMegaLightsInput::HairStrands)
 		{
 			if (SceneDepth)
 			{
@@ -582,6 +585,10 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			{
 				MegaLightsViewState.SceneNormalHistory = nullptr;
 			}
+		}
+		else
+		{
+			unimplemented();
 		}
 	}
 }

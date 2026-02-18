@@ -636,6 +636,11 @@ class URendererSettings : public UDeveloperSettings
 	uint32 bEnableMegaLights : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = DirectLighting, meta = (
+		ConsoleVariable = "r.MegaLights.FrontLayerTranslucency.EnableForProject", DisplayName = "MegaLights - High Quality Translucency",
+		ToolTip = "Whether to use high quality direct lighting on the front layer of translucent surfaces.  Other layers will use the lower quality Translucency Lighting Volume.  Increases GPU cost when enabled."))
+	uint32 bEnableMegaLightsFrontLayerTranslucency : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = DirectLighting, meta = (
 		ConsoleVariable = "r.RayTracing.Shadows", DisplayName = "Ray Traced Shadows",
 		ToolTip = "Controls whether Ray Traced Shadows are used by default. Lights can still override and force Ray Traced shadows on or off. Requires Hardware Ray Tracing to be enabled."))
 	uint32 bEnableRayTracingShadows : 1;

@@ -22,6 +22,7 @@ public:
 		ShadowCasterQuality,
 		LightComplexity_Opaque,
 		LightComplexity_HairStrands,
+		LightComplexity_FrontLayerTranslucency,
 		LightComplexity_Volume,
 		LightComplexity_TranslucencyLightingVolume,
 

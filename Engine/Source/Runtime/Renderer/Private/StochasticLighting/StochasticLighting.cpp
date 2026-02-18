@@ -5,6 +5,7 @@
 #include "Lumen/LumenScreenProbeGather.h"
 #include "Lumen/LumenShortRangeAO.h"
 #include "Lumen/LumenReflections.h"
+#include "Lumen/RayTracedTranslucency.h"
 #include "MegaLights/MegaLights.h"
 #include "MegaLights/MegaLightsViewState.h"
 #include "BasePassRendering.h"
@@ -197,9 +198,6 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 			else if (PermutationVector.Get<FMaterialSource>() == StochasticLighting::EMaterialSource::FrontLayerGBuffer)
 			{
 				PermutationVector.Set<FCopyDepthAndNormal>(false);
-				PermutationVector.Set<FStochasticSampleOffset>(StochasticLighting::EStochasticSampleOffset::None);
-				PermutationVector.Set<FTileClassifyLumen>(true);
-				PermutationVector.Set<FTileClassifyMegaLights>(false);
 				PermutationVector.Set<FReprojectLumen>(false);
 			}
 			else
@@ -265,6 +263,24 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FStochasticLightingTileClassificationMarkCS, "/Engine/Private/StochasticLighting/StochasticLightingTileClassification.usf", "StochasticLightingTileClassificationMarkCS", SF_Compute);
+
+FMegaLightsViewState::FResources& GetMegaLightsViewState(const FViewInfo& View, StochasticLighting::EMaterialSource MaterialSource)
+{
+	static FMegaLightsViewState::FResources DummyState;
+
+	if (View.ViewState)
+	{
+		switch (MaterialSource)
+		{
+		case StochasticLighting::EMaterialSource::GBuffer: return View.ViewState->MegaLights.GBuffer;
+		case StochasticLighting::EMaterialSource::HairStrands: return View.ViewState->MegaLights.HairStrands;
+		case StochasticLighting::EMaterialSource::FrontLayerGBuffer: return View.ViewState->MegaLights.FrontLayerTranslucency;
+		default: checkf(false, TEXT("GetMegaLightsViewState not implemented for MaterialSource")); return DummyState;
+		};
+	}
+
+	return DummyState;
+}
 
 StochasticLighting::FContext::FContext(
 	FRDGBuilder& InGraphBuilder,
@@ -337,49 +353,32 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 	
 	if (View.ViewState)
 	{
-		const bool bIsHairStrands = MaterialSource == EMaterialSource::HairStrands;
-		const FMegaLightsViewState::FResources& MegaLightsViewState = bIsHairStrands ? View.ViewState->MegaLights.HairStrands : View.ViewState->MegaLights.GBuffer;
+		const FMegaLightsViewState::FResources& MegaLightsViewState = GetMegaLightsViewState(View, MaterialSource);
 		const FStochasticLightingViewState& StochasticLightingViewState = View.ViewState->StochasticLighting;
 
 		if (!View.bCameraCut && !View.bPrevTransformsReset)
 		{
 			if (MaterialSource == EMaterialSource::GBuffer)
 			{
-				if (StochasticLightingViewState.SceneDepthHistory)
-				{
-					DepthHistoryTexture = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneDepthHistory);
-				}
-
-				if (StochasticLightingViewState.SceneNormalHistory)
-				{
-					NormalAndShadingInfoHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneNormalHistory);
-				}
+				DepthHistoryTexture = TryRegisterExternalTexture(GraphBuilder, StochasticLightingViewState.SceneDepthHistory);
+				NormalAndShadingInfoHistory = TryRegisterExternalTexture(GraphBuilder, StochasticLightingViewState.SceneNormalHistory);
 			}
-			else if (bIsHairStrands)
+			else if (MaterialSource == EMaterialSource::HairStrands)
 			{
-				if (MegaLightsViewState.SceneDepthHistory)
-				{
-					DepthHistoryTexture = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.SceneDepthHistory);
-				}
-
-				if (MegaLightsViewState.SceneNormalHistory)
-				{
-					NormalAndShadingInfoHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.SceneNormalHistory);
-				}
+				DepthHistoryTexture = TryRegisterExternalTexture(GraphBuilder, MegaLightsViewState.SceneDepthHistory);
+				NormalAndShadingInfoHistory = TryRegisterExternalTexture(GraphBuilder, MegaLightsViewState.SceneNormalHistory);
 			}
 			else if (MaterialSource == EMaterialSource::FrontLayerGBuffer)
 			{
-				checkf(!RunConfig.bReprojectLumen && !RunConfig.bReprojectMegaLights, TEXT("Need to provide depth/normal history textures to be able to reproject Front Layer Translucency"));
+				DepthHistoryTexture = TryRegisterExternalTexture(GraphBuilder, StochasticLightingViewState.FrontLayerTranslucencyDepthHistory);
+				NormalAndShadingInfoHistory = TryRegisterExternalTexture(GraphBuilder, StochasticLightingViewState.FrontLayerTranslucencyNormalHistory);
 			}
 			else
 			{
 				unimplemented();
 			}
 
-			if (MegaLightsViewState.NumFramesAccumulatedHistory)
-			{
-				MegaLightsNumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.NumFramesAccumulatedHistory);
-			}
+			MegaLightsNumFramesAccumulatedHistory = TryRegisterExternalTexture(GraphBuilder, MegaLightsViewState.NumFramesAccumulatedHistory);
 		}
 	}
 
@@ -857,7 +856,9 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 	}
 
 	FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
-	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
+	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyGBufferA = nullptr;
+	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyGBufferB = nullptr;
+	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyGBufferC = nullptr;
 	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
 
 	FrameTemporaries.StochasticLighting = StochasticLighting::TileClassificationMark(
@@ -867,6 +868,71 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 		FrontLayerTranslucencyGBuffer,
 		RunConfigs,
 		StochasticLighting::EMaterialSource::GBuffer);
+}
+
+namespace Lumen
+{
+	bool UseFrontLayerTranslucencyReflections(const FViewInfo& View);
+}
+
+void FDeferredShadingSceneRenderer::StochasticLightingFrontLayerTranslucencyTileClassificationMark(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, FFrontLayerTranslucencyData& FrontLayerTranslucencyData, ERDGPassFlags ComputePassFlags)
+{
+	const FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer = GetFrontLayerTranslucencyGBufferParameters(FrontLayerTranslucencyData);
+
+	if (Views.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<StochasticLighting::FRunConfig, TInlineAllocator<LUMEN_MAX_VIEWS>> RunConfigs;
+	RunConfigs.Reserve(Views.Num());
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& View = Views[ViewIndex];
+		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+
+		const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::FrontLayerGBuffer, View.GetShaderPlatform());
+
+		const bool bLumenReflectionsFrontLayer = (ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen && Lumen::UseFrontLayerTranslucencyReflections(View));
+		const bool bTileClassifyLumen = View.bTranslucentSurfaceLighting && (bLumenReflectionsFrontLayer || RayTracedTranslucency::IsEnabled(View));
+		const bool bTileClassifyMegaLights = MegaLights::UseFrontLayerTranslucencyDirectLighting(View);
+
+		if (!bTileClassifyLumen && !bTileClassifyMegaLights)
+		{
+			continue;
+		}
+
+		const bool bCopyDepthAndNormal = false;
+		const bool bDownsampleDepthAndNormal2x1 = bTileClassifyMegaLights && MegaLightsDownsampleFactor == FIntPoint(2, 1);
+		const bool bDownsampleDepthAndNormal2x2 = bTileClassifyMegaLights && MegaLightsDownsampleFactor == FIntPoint(2, 2);
+
+		EReflectionsMethod ReflectionsMethod = EReflectionsMethod::Disabled;
+
+		if (bTileClassifyLumen)
+		{
+			ReflectionsMethod = EReflectionsMethod::Lumen;
+		}
+
+		StochasticLighting::FRunConfig& RunConfig = RunConfigs.Emplace_GetRef(View);
+		RunConfig.ComputePassFlags = ComputePassFlags;
+		RunConfig.bCopyDepthAndNormal = bCopyDepthAndNormal;
+		RunConfig.bDownsampleDepthAndNormal2x1 = bDownsampleDepthAndNormal2x1;
+		RunConfig.bDownsampleDepthAndNormal2x2 = bDownsampleDepthAndNormal2x2;
+		RunConfig.bTileClassifyLumen = bTileClassifyLumen;
+		RunConfig.bTileClassifyMegaLights = bTileClassifyMegaLights;
+		RunConfig.bTileClassifySubstrate = false;
+		RunConfig.bReprojectLumen = false;
+		RunConfig.bReprojectMegaLights = bTileClassifyMegaLights;
+	}
+
+	FrontLayerTranslucencyData.StochasticLighting = StochasticLighting::TileClassificationMark(
+		GraphBuilder,
+		Views,
+		SceneTextures,
+		FrontLayerTranslucencyGBuffer,
+		RunConfigs,
+		StochasticLighting::EMaterialSource::FrontLayerGBuffer);
 }
 
 void FDeferredShadingSceneRenderer::QueueExtractStochasticLighting(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FFrontLayerTranslucencyData& FrontLayerTranslucencyData, const FMinimalSceneTextures& SceneTextures)
@@ -906,9 +972,9 @@ void FDeferredShadingSceneRenderer::QueueExtractStochasticLighting(FRDGBuilder& 
 				ViewState.FrontLayerTranslucencyDepthHistory = nullptr;
 			}
 
-			if (FrontLayerTranslucencyData.Normal)
+			if (FrontLayerTranslucencyData.GBufferA)
 			{
-				GraphBuilder.QueueTextureExtraction(FrontLayerTranslucencyData.Normal, &ViewState.FrontLayerTranslucencyNormalHistory);
+				GraphBuilder.QueueTextureExtraction(FrontLayerTranslucencyData.GBufferA, &ViewState.FrontLayerTranslucencyNormalHistory);
 			}
 			else
 			{

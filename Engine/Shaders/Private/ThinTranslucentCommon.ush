@@ -68,7 +68,7 @@ void AccumulateThinTranslucentModel(inout float3 DualBlendSurfaceLuminancePostCo
 
 	SurfaceColor += SpecularColor;
 
-	// Luminance and transmitance assumin a full coverage of 1.
+	// Luminance and transmittance assuming a full coverage of 1.
 	DualBlendSurfaceCoverage = SurfaceCoverage;
 	DualBlendSurfaceLuminancePostCoverage = SurfaceColor * DualBlendSurfaceCoverage;
 	DualBlendSurfaceTransmittancePreCoverage = Transmittance;

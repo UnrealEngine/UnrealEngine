@@ -244,9 +244,9 @@ void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForward
 	ForwardLightUniformParameters.CulledLightDataGrid32Bit = CulledLightDataGridSRV;
 	ForwardLightUniformParameters.CulledLightDataGrid16Bit = CulledLightDataGridSRV;
 
-	ForwardLightUniformParameters.LightFunctionAtlasLightIndex = 0;
+	ForwardLightUniformParameters.DirectionalLightLightFunctionAtlasLightIndex = 0;
 
-	ForwardLightUniformParameters.bAffectsTranslucentLighting = 0;
+	ForwardLightUniformParameters.DirectionalLightAffectsTranslucentLighting = 0;
 
 	FRDGBufferRef DirectionalLightIndicesBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
 	ForwardLightUniformParameters.DirectionalLightIndices = GraphBuilder.CreateSRV(DirectionalLightIndicesBuffer);
@@ -1352,9 +1352,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 								ForwardLightUniformParameters->DirectionalLightSoftSourceRadius = LightParameters.SoftSourceRadius;
 								ForwardLightUniformParameters->DirectionalLightSceneInfoExtraDataPacked = LightSceneInfoExtraDataPacked;
 								ForwardLightUniformParameters->DirectionalLightVSM = INDEX_NONE;
-								ForwardLightUniformParameters->LightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
-								ForwardLightUniformParameters->bAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting;
-								ForwardLightUniformParameters->DirectionalLightHandledByMegaLights = SortedLightInfo.SortKey.Fields.bHandledByMegaLights;
+								ForwardLightUniformParameters->DirectionalLightLightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
+								ForwardLightUniformParameters->DirectionalLightAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting ? 1 : 0;
+								ForwardLightUniformParameters->DirectionalLightHandledByMegaLights = SortedLightInfo.SortKey.Fields.bHandledByMegaLights ? 1 : 0;
 
 								const FVector2D FadeParams = LightProxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
 

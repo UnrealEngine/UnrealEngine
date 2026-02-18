@@ -72,6 +72,8 @@ namespace MegaLights
 	bool IsTranslucencyVolumeSpatialFilterEnabled();
 	bool IsTranslucencyVolumeTemporalFilterEnabled();
 
+	bool UseFrontLayerTranslucencyDirectLighting(const FViewInfo& View);
+
 	bool IsMarkingVSMPages();
 
 	bool VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);

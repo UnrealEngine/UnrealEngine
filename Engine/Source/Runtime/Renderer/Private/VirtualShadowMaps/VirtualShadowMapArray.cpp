@@ -2997,7 +2997,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 					{
 						PassParameters->FrontLayerMode = 0;
 						PassParameters->FrontLayerTranslucencyDepthTexture = FrontLayerTranslucencyData.SceneDepth;
-						PassParameters->FrontLayerTranslucencyNormalTexture = FrontLayerTranslucencyData.Normal;
+						PassParameters->FrontLayerTranslucencyNormalTexture = FrontLayerTranslucencyData.GBufferA;
 						bFrontLayerEnabled = true;
 					}
 					else if (IsFrontLayerHistoryValid(View))

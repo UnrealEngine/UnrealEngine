@@ -561,6 +561,23 @@ void ShadeLightSamplesCS(
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("WeightRatioSum      : "));
 				Print(DebugContext, WeightRatioSum, FontValue);
+			#if INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("BaseColor      : "));
+				Print(DebugContext, Material.GBuffer.BaseColor, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Roughness      : "));
+				Print(DebugContext, Material.GBuffer.Roughness, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Specular       : "));
+				Print(DebugContext, Material.GBuffer.Specular, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Metallic       : "));
+				Print(DebugContext, Material.GBuffer.Metallic, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Opacity        : "));
+				Print(DebugContext, Material.Opacity, FontValue);
+			#endif
 				AddTextBackground(DebugContext, FontBackground);
 			}
 

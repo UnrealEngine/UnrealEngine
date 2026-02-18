@@ -20,6 +20,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FSceneLightingChannelParameters, LightingChannelParameters)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FFrontLayerTranslucencyGBufferParameters, FrontLayerTranslucencyGBufferParameters)
 	SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 	SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedGF)
 	SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedGFSampler)
@@ -85,6 +86,7 @@ enum class EMegaLightsInput : uint8
 {
 	GBuffer,
 	HairStrands,
+	FrontLayerTranslucency,
 	Count
 };
 
@@ -95,6 +97,7 @@ enum class EMegaLightsDebugMode : uint8
 	Volume,
 	TranslucencyVolume,
 	HairStrands,
+	FrontLayerTranslucency,
 
 	MAX
 };
@@ -104,8 +107,9 @@ enum class EMegaLightsDebugTarget : uint32
 	None = 0,
 	GBuffer = 0x1,
 	HairStrands = 0x2,
-	Volume = 0x4,
-	TranslucencyLightingVolume = 0x8,
+	FrontLayerTranslucency = 0x4,
+	Volume = 0x8,
+	TranslucencyLightingVolume = 0x10,
 
 	VolumeMask = Volume | TranslucencyLightingVolume
 };
@@ -426,6 +430,10 @@ public:
 
 	uint32 GetReferenceShadingPassCount() const { return ReferenceShadingPassCount; }
 
+	void SetFrontLayerTranslucencyData(const FFrontLayerTranslucencyData& InFrontLayerTranslucencyData);
+	bool HasFrontLayerTranslucencyData() const;
+	FRDGTextureDesc GetFrontLayerTranslucencyTextureDesc();
+
 private:
 	bool IsAsyncComputeAllowed() const;
 
@@ -441,6 +449,8 @@ private:
 	const FScene* Scene;
 	const FSceneTextures& SceneTextures;
 	const bool bUseVSM;
+
+	const FFrontLayerTranslucencyData* FrontLayerTranslucencyData = nullptr;
 
 	bool bSamplesGenerated = false;
 	bool bVolumeSamplesGenerated = false;
@@ -611,5 +621,6 @@ struct FMegaLightsFrameTemporaries
 {
 	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContexts;
 	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContextsHairStrands;
+	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContextsFrontLayerTranslucency;
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer;
 };

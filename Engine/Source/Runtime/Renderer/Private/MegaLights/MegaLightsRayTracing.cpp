@@ -261,6 +261,13 @@ static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesHairStrands(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesFrontLayerTranslucency(
+	TEXT("r.MegaLights.FrontLayerTranslucency.ScreenTraces"),
+	true,
+	TEXT("Whether to trace screen space shadow rays in a dedicated Front Layer Translucency rendering pass."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarMegaLightsDebugTraceStats(
 	TEXT("r.MegaLights.Debug.TraceStats"),
 	0,
@@ -386,6 +393,7 @@ namespace MegaLights
 			{
 				case EMegaLightsInput::GBuffer: return CVarMegaLightsScreenTraces.GetValueOnRenderThread() != 0;
 				case EMegaLightsInput::HairStrands: return CVarMegaLightsScreenTracesHairStrands.GetValueOnRenderThread() != 0;
+				case EMegaLightsInput::FrontLayerTranslucency: return CVarMegaLightsScreenTracesFrontLayerTranslucency.GetValueOnRenderThread() != 0;
 				default: checkf(false, TEXT("MegaLight::UseScreenTraces not implemented")); return false;
 			}
 		}
@@ -401,6 +409,7 @@ namespace MegaLights
 			{
 				case EMegaLightsInput::GBuffer: return CVarMegaLightsScreenTracesFirstPerson.GetValueOnRenderThread();
 				case EMegaLightsInput::HairStrands: return false;
+				case EMegaLightsInput::FrontLayerTranslucency: return false;
 				default: checkf(false, TEXT("MegaLight::UseFirstPersonScreenTraces not implemented")); return false;
 			}
 		}
@@ -416,6 +425,7 @@ namespace MegaLights
 			{
 				case EMegaLightsInput::GBuffer: return CVarMegaLightsScreenTracesHair.GetValueOnRenderThread();
 				case EMegaLightsInput::HairStrands: return true;
+				case EMegaLightsInput::FrontLayerTranslucency: return false;
 				default: checkf(false, TEXT("MegaLight::UseHairScreenTraces not implemented")); return false;
 			}
 		}

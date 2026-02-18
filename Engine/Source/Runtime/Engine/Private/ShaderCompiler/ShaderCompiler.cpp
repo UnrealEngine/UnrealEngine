@@ -4151,6 +4151,11 @@ void GlobalBeginCompileShader(
 	}
 
 	{
+		const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders((EShaderPlatform)Target.Platform);
+		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_MEGALIGHTS, bMegaLightsSupported ? 1 : 0);
+	}
+
+	{
 		const bool bSupportOIT = FDataDrivenShaderPlatformInfo::GetSupportsOIT(EShaderPlatform(Target.Platform));
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.OIT.SortedPixels"));
 		const bool bOIT = CVar && CVar->GetInt() != 0;

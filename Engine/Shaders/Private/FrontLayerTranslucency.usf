@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Common.ush"
+#include "GammaCorrectionCommon.ush"
 #include "BRDF.ush"
 
 #if defined(MainVS) || defined(MainPS)
@@ -61,6 +62,10 @@ void MainPS(
 	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position		
 	OPTIONAL_IsFrontFace,
 	out float4 OutTarget0 : SV_Target0
+#if PROJECT_SUPPORTS_MEGALIGHTS
+	, out float4 OutTarget1 : SV_Target1
+	, out float2 OutTarget2 : SV_Target2
+#endif // PROJECT_SUPPORTS_MEGALIGHTS
 	OPTIONAL_OutDepthConservative)
 {
 	ResolvedView = ResolveView();
@@ -74,6 +79,16 @@ void MainPS(
 	}
 	float3 WorldNormal = MaterialParameters.WorldNormal;
 	float Roughness = GetMaterialRoughness(PixelMaterialInputs);
+
+	float3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
+#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+	float Opacity = GetMaterialOpacity(PixelMaterialInputs);
+#else
+	float Opacity = 1.0f;
+#endif
+	float Specular = GetMaterialSpecular(PixelMaterialInputs);
+	float Metallic = GetMaterialMetallic(PixelMaterialInputs);
+	uint LightingChannelMask = GetPrimitive_LightingChannelMask(MaterialParameters.PrimitiveId);
 
 #if TEMPLATE_USES_SUBSTRATE
 	{
@@ -112,6 +127,9 @@ void MainPS(
 
 					TopLayerTotalWeight += CurrentBSDF.TopLayerDataWeight;
 					Roughness += CurrentBSDF.TopLayerDataWeight * SubstrateGetBSDFRoughness(CurrentBSDF);
+					Opacity += CurrentBSDF.TopLayerDataWeight * SubstrateGetBSDFOpacity(CurrentBSDF);
+					Metallic += CurrentBSDF.TopLayerDataWeight * SubstrateGetBSDFMetallic(CurrentBSDF);
+					Specular += CurrentBSDF.TopLayerDataWeight * SubstrateGetBSDFSpecular(CurrentBSDF);
 				}
 				#undef CurrentBSDF
 			}
@@ -122,6 +140,9 @@ void MainPS(
 			}
 
 			Roughness = TopLayerTotalWeight > 0.0f ? Roughness / TopLayerTotalWeight : 0.0f;
+			Opacity = TopLayerTotalWeight > 0.0f ? Opacity / TopLayerTotalWeight : 0.0f;
+			Metallic = TopLayerTotalWeight > 0.0f ? Metallic / TopLayerTotalWeight : 0.0f;
+			Specular = TopLayerTotalWeight > 0.0f ? Specular / TopLayerTotalWeight : 0.0f;
 		}
 	}
 #else
@@ -146,6 +167,41 @@ void MainPS(
 	// We store (1+roughness*65534)/65535 to make sure w is always greater that 0 where we write which then signifies we need lumen high quality reflections.
 	// The render target is 16-bit unorm and we will still get enough accuracy.
 	OutTarget0 = float4(EncodeNormal(WorldNormal), (1.0f + Roughness * 65534.0f) / 65535.0f);
+
+#if PROJECT_SUPPORTS_MEGALIGHTS
+#	if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
+	if (FrontLayerTranslucencyGBufferPass.OutputExtendedGBuffer > 0)
+	{
+		// 8:8:8 bit base color
+		// 7 bit specular
+		// 7 bit metallic
+		// 7 bit opacity
+		// 3 bit lighting channel
+
+		const uint PackedOpacity = (uint)floor(Opacity * 127 + 0.5); // 7 bits
+		const uint PackedSpecular = (uint)floor(Specular * 127 + 0.5); // 7 bits
+		const uint PackedMetallic = (uint)floor(Metallic * 127 + 0.5); // 7 bits
+
+		uint PackedW = PackedOpacity | (((LightingChannelMask >> 0) & 0x1) << 7);
+		PackedW = max(PackedW, 1u); // make sure w is always greater that 0 where we write which then signifies we need MegaLights high quality lighting.
+		float PackedWFloat = PackedW / 255.0f;
+
+		uint PackedR = PackedSpecular | (((LightingChannelMask >> 1) & 0x1) << 7);
+		float PackedRFloat = PackedR / 255.0f;
+
+		uint PackedG = PackedMetallic | (((LightingChannelMask >> 2) & 0x1) << 7);
+		float PackedGFloat = PackedG / 255.0f;
+
+		OutTarget1 = float4(BaseColor, PackedWFloat);
+		OutTarget2 = float2(PackedRFloat, PackedGFloat);
+	}
+	else
+#	endif // TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
+	{
+		OutTarget1 = 0.0f;
+		OutTarget2 = 0.0f;
+	}
+#endif // PROJECT_SUPPORTS_MEGALIGHTS
 }
 
 #endif // defined(MainVS) || defined(MainPS)
@@ -155,13 +211,17 @@ void MainPS(
 void FrontLayerTranslucencyClearGBufferPS(
 	  in  float4 SvPosition		: SV_Position
 	, out float4 OutColor0		: SV_Target0
+#if PROJECT_SUPPORTS_MEGALIGHTS
 	, out float4 OutColor1		: SV_Target1
+#endif // PROJECT_SUPPORTS_MEGALIGHTS
 	, out float  OutDepth		: SV_DEPTH)
 {
 	const uint2 PixelCoord = uint2(SvPosition.xy);
 
 	OutColor0 = 0;
+#if PROJECT_SUPPORTS_MEGALIGHTS
 	OutColor1 = 0;
+#endif // PROJECT_SUPPORTS_MEGALIGHTS
 	OutDepth = SceneTexturesStruct.SceneDepthTexture.Load(int3(PixelCoord, 0)).r;
 }
 

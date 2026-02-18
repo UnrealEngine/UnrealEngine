@@ -478,21 +478,24 @@ void StochasticLightingTileClassificationMarkCS(
 	{
 		uint TileBitmask = 0;
 
-		if (Material.IsSimple())
+		if (Material.IsMegaLightsValid())
 		{
-			TileBitmask |= MEGALIGHTS_TILE_BITMASK_SIMPLE;
-		}
-		else if (Material.IsSingle())
-		{
-			TileBitmask |= MEGALIGHTS_TILE_BITMASK_SINGLE;
-		}
-		else if (Material.IsComplexSpecial())
-		{
-			TileBitmask |= MEGALIGHTS_TILE_BITMASK_COMPLEX_SPECIAL;
-		}
-		else if (Material.IsValid())
-		{
-			TileBitmask |= MEGALIGHTS_TILE_BITMASK_COMPLEX;
+			if (Material.IsSimple())
+			{
+				TileBitmask |= MEGALIGHTS_TILE_BITMASK_SIMPLE;
+			}
+			else if (Material.IsSingle())
+			{
+				TileBitmask |= MEGALIGHTS_TILE_BITMASK_SINGLE;
+			}
+			else if (Material.IsComplexSpecial())
+			{
+				TileBitmask |= MEGALIGHTS_TILE_BITMASK_COMPLEX_SPECIAL;
+			}
+			else
+			{
+				TileBitmask |= MEGALIGHTS_TILE_BITMASK_COMPLEX;
+			}
 		}
 
 		const uint EyeIndex = 0;
@@ -743,7 +746,14 @@ void StochasticLightingTileClassificationMarkCS(
 			}
 			#endif
 
-			float3 HistoryScreenPosition = GetHistoryScreenPosition(ScreenPosition, ScreenUV, ConvertToDeviceZ(Material.SceneDepth));
+			const float DeviceZ = ConvertToDeviceZ(Material.SceneDepth);
+
+			#if FRONT_LAYER_TRANSLUCENCY
+				// We don't have velocity for front layer translucency currently
+				float3 HistoryScreenPosition = GetHistoryScreenPosition(ScreenPosition, DeviceZ, DeviceZ, /*EncodedVelocity*/ 0);		
+			#else
+				float3 HistoryScreenPosition = GetHistoryScreenPosition(ScreenPosition, ScreenUV, DeviceZ);
+			#endif
 			float2 HistoryScreenUV = HistoryScreenPosition.xy * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
 
 			bool bHistoryWasOnScreen = all(HistoryScreenUV >= HistoryUVMinMax.xy) && all(HistoryScreenUV <= HistoryUVMinMax.zw);
@@ -862,6 +872,12 @@ void StochasticLightingTileClassificationMarkCS(
 				#endif
 
 				{
+#if FRONT_LAYER_TRANSLUCENCY
+					// For front layer we don't do material based rejection since these checks are not relevant
+					// and on top of that NormalAndShadingInfoHistory is actually the previous frame FrontLayerTranslucency.GBufferA
+					// so the ShadingInfoHistory is not even available.
+					// We use the raw FrontLayerTranslucency.GBufferA as history to be able to check validity (.w > 0) in VSM's GeneratePageFlagsFromPixels.  
+#else
 					const float4 PackedW = NormalAndShadingInfoHistory.GatherAlpha(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
 
 					// Reject based on the foliage material flag (bHasBackfaceDiffuse)
@@ -880,6 +896,7 @@ void StochasticLightingTileClassificationMarkCS(
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.z)).bIsHair,
 						UnpackNormalAndShadingInfo(float4(0, 0, 0, PackedW.w)).bIsHair);
 					MegaLightsHistoryWeights *= select(Material.bIsHair.xxxx == bIsHair4, half(1.0), half(0.0));
+#endif
 
 				#if REPROJECT_MEGALIGHTS
 					// History might have invalid lighting pixels. Only use history lighting if it has valid data.

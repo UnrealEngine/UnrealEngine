@@ -1396,7 +1396,42 @@ void FPixelShaderInOut_MainPS(
 				#if FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
 					#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
-					if (!TranslucencyLightingForwardUsingVolume)
+					#if PROJECT_SUPPORTS_MEGALIGHTS
+					const bool bUseFrontLayerDirectLighting = UseFrontLayerDirectLighting(MaterialParameters.ViewBufferUV, MaterialParameters.ScreenPosition.w, MATERIAL_TRANSLUCENT_PASS_AFTERMOTIONBLUR);
+					if (bUseFrontLayerDirectLighting)
+					{
+						float3 FrontLayerDirectLighting = SampleFrontLayerDirectLighting(MaterialParameters.ViewBufferUV);
+						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+							// FrontLayerDirectLighting already handles combining diffuse/specular for thin translucent
+							// so here we just add it to ColorSeparateSpecular so TopMaterialCoverage isn't applied twice
+							ColorSeparateSpecular += FrontLayerDirectLighting;
+						#else
+							Color += FrontLayerDirectLighting;
+						#endif
+					}
+					#else // !PROJECT_SUPPORTS_MEGALIGHTS
+					const bool bUseFrontLayerDirectLighting = false;
+					#endif // !PROJECT_SUPPORTS_MEGALIGHTS
+
+					// In some cases (eg: MegaLights) we shade SURFACE_FORWARDSHADING materials using Translucency Lighting Volume.
+					// Pixels using front layer direct lighting still need to do per-pixel lighting evaluation here to handle non-MegaLights.
+					const bool bUseTranslucencyLightingVolume = TranslucencyLightingForwardUsingVolume && !bUseFrontLayerDirectLighting;
+
+					if (bUseTranslucencyLightingVolume)
+					{
+						float3 TLVDiffuseLighting;
+						float3 TLVSpecularLighting;
+						GetTranslucencyVolumeLighting(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, GBuffer, IndirectIrradiance, TLVDiffuseLighting, TLVSpecularLighting);
+					
+						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+							DiffuseColor += TLVDiffuseLighting;
+							ColorSeparateSpecular += TLVSpecularLighting;
+						#else
+							Color += TLVDiffuseLighting;
+							Color += TLVSpecularLighting;
+						#endif
+					}
+					else
 					#endif // TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 					{
 						float3 DirectionalLightAtmosphereTransmittance = 1.0f;
@@ -1420,10 +1455,16 @@ void FPixelShaderInOut_MainPS(
 						const bool bSkipMainDirLightVirtualShadowMapEvaluation = false;
 						const bool bSeparateWaterMainDirLightLuminance = false;
 						#endif
+		
+						#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
+						const bool bExcludeMegaLights = bUseFrontLayerDirectLighting;
+						#else
+						const bool bExcludeMegaLights = false;
+						#endif
 
 						FDeferredLightingSplit ForwardDirectLighting = GetForwardDirectLightingSplit(
 							In.SvPosition.xy,
-							GridIndex, MaterialParameters.WorldPosition_CamRelative, MaterialParameters.CameraVector, GBuffer, NearestResolvedDepthScreenUV, MaterialParameters.PrimitiveId, EyeIndex, Dither, 
+							GridIndex, MaterialParameters.WorldPosition_CamRelative, MaterialParameters.CameraVector, GBuffer, NearestResolvedDepthScreenUV, MaterialParameters.PrimitiveId, EyeIndex, bExcludeMegaLights, Dither,
 							DirectionalLightCloudShadow, DirectionalLightAtmosphereTransmittance, DirectionalLightShadow,
 							bSeparateWaterMainDirLightLuminance, SeparatedWaterMainDirLightLuminance,
 							bSkipMainDirLightVirtualShadowMapEvaluation);
@@ -1436,22 +1477,6 @@ void FPixelShaderInOut_MainPS(
 							Color += ForwardDirectLighting.SpecularLighting.rgb;
 						#endif
 					}
-					#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
-					else
-					{
-						float3 TLVDiffuseLighting;
-						float3 TLVSpecularLighting;
-						GetTranslucencyVolumeLighting(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, GBuffer, IndirectIrradiance, TLVDiffuseLighting, TLVSpecularLighting);
-					
-						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
-							DiffuseColor += TLVDiffuseLighting;
-							ColorSeparateSpecular += TLVSpecularLighting;
-						#else
-							Color += TLVDiffuseLighting;
-							Color += TLVSpecularLighting;
-						#endif
-					}
-					#endif // TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 				#endif
 			#endif
 				// No IBL for water in deferred: that is skipped because it is done in the water composite pass. It should however be applied when using forward shading in order to get reflection without the water composite pass.

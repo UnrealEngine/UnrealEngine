@@ -136,7 +136,7 @@ float GetIndirectOcclusion(float2 ScreenUV, bool bHasDynamicIndirectShadowCaster
 
 FDeferredLightingSplit GetForwardDirectLightingSplit(
 	uint2 PixelPos,
-	uint GridIndex, float3 TranslatedWorldPosition, float3 CameraVector, FGBufferData GBufferData, float2 ScreenUV, uint PrimitiveId, uint EyeIndex, float Dither, 
+	uint GridIndex, float3 TranslatedWorldPosition, float3 CameraVector, FGBufferData GBufferData, float2 ScreenUV, uint PrimitiveId, uint EyeIndex, bool bExcludeMegaLights, float Dither, 
 	float InDirectionalLightCloudShadow, float3 InDirectionalLightAtmosphereTransmittance, inout float OutDirectionalLightShadow,
 	bool bSeparateMainDirLightLuminance, inout float3 SeparatedMainDirLightLuminance, bool bSkipDirLightVirtualShadowMapEvaluation)
 {
@@ -163,8 +163,9 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 
 	BRANCH
 	if (DirectionalLightData.HasDirectionalLight
+		&& (!bExcludeMegaLights || !DirectionalLightData.bHandledByMegaLights)
 #if MATERIALBLENDING_ANY_TRANSLUCENT
-		&& DirectionalLightData.bAffectsTranslucentLighting > 0
+		&& DirectionalLightData.bAffectsTranslucentLighting
 #endif
 		)
 	{
@@ -272,10 +273,16 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 
 	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
-	
+	uint NumLightsInGridCell = CulledLightsGridHeader.NumLights;
+
+	if (bExcludeMegaLights)
+	{
+		NumLightsInGridCell = CulledLightsGridHeader.NumLights - CulledLightsGridHeader.NumMegaLights;
+	}
+
 	// Limit max to ForwardLightStruct.NumLocalLights.
 	// This prevents GPU hangs when the PS tries to read from uninitialized NumCulledLightsGrid buffer
-	const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell());
+	NumLightsInGridCell = min(NumLightsInGridCell, GetMaxLightsPerCell());
 
 	LOOP
 	for (uint GridLightListIndex = 0; GridLightListIndex < NumLightsInGridCell; GridLightListIndex++)
@@ -458,10 +465,7 @@ half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameter
 
 #if (TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME) && MATERIALBLENDING_ANY_TRANSLUCENT && PROJECT_SUPPORTS_LUMEN && !FORWARD_SHADING
 	
-	// For translucent rendered after motion blur, we cannot use Lumen front layer reflection because depth test is disabled in this case 
-	// (depth is jittered and post motion blur composition can happen at a different resolution with dynamic resolution scaling).
-	// Such Lumen reflections would look different on translucent meshes when occluded by opaque meshes.
-	bUseLumenFrontLayerReflection = UseFrontLayerReflection(MaterialParameters.ViewBufferUV, MaterialParameters.ScreenPosition.w) && !MATERIAL_TRANSLUCENT_PASS_AFTERMOTIONBLUR;
+	bUseLumenFrontLayerReflection = UseFrontLayerReflection(MaterialParameters.ViewBufferUV, MaterialParameters.ScreenPosition.w, MATERIAL_TRANSLUCENT_PASS_AFTERMOTIONBLUR);
 
 	FRadianceCacheCoverage LumenRadianceCacheCoverage = InitRadianceCacheCoverage();
 	LumenRadianceCacheCoverage.bValid = false;
