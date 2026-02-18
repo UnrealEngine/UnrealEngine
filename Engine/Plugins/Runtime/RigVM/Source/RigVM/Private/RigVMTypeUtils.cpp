@@ -824,6 +824,7 @@ FRigVMPluginsPrefixCache::~FRigVMPluginsPrefixCache()
 
 void FRigVMPluginsPrefixCache::OnPluginMounted(IPlugin& InPlugin)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigVMPluginsPrefixCache::OnPluginLoaded");
 	const TArray<FString> Prefixes = RigVMTypeUtils::GetPluginModulePrefixes(InPlugin);
 	for (const FString& Prefix : Prefixes)
 	{

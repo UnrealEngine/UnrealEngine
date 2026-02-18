@@ -3543,11 +3543,15 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 
 		if (NewPluginMountedEvent.IsBound())
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("OnNewPluginMounted");
 			NewPluginMountedEvent.Broadcast(*Plugin);
 		}
 
 		FString ContentDir = Plugin->GetContentDir();
-		RegisterMountPointDelegate.Execute(Plugin->GetMountedAssetPath(), ContentDir);
+		{ 
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("RegisterMountPoint");
+			RegisterMountPointDelegate.Execute(Plugin->GetMountedAssetPath(), ContentDir);
+		}
 
 		// Register this plugin's path with the list of content directories that the editor will search
 		if (Plugin->CanContainContent())
@@ -3562,6 +3566,7 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 	// Notify that additional localization data should be loaded
 	if (!Plugin->Descriptor.bExplicitlyLoaded && Plugin->Descriptor.LocalizationTargets.Num() > 0)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mount Localization Paths");
 		TArray<FString> AdditionalLocResPaths;
 		PluginLocalizationUtils::GetLocalizationPathsForPlugin(*Plugin, AdditionalLocResPaths);
 		FTextLocalizationManager::Get().HandleLocalizationTargetsMounted(AdditionalLocResPaths);
@@ -3570,6 +3575,7 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 	// If it's a code module, also load the modules for it
 	if (Plugin->Descriptor.Modules.Num() > 0)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Load Plugin Modules");
 		// Add the plugin binaries directory
 		const FString PluginBinariesPath = FPaths::Combine(*FPaths::GetPath(Plugin->FileName), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
 		FModuleManager::Get().AddBinariesDirectory(*PluginBinariesPath, Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project);
@@ -3589,6 +3595,7 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 	// Notify listeners that the plugin is completely mounted now
 	if (bHasContentOrVerse && NewPluginContentMountedEvent.IsBound())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("OnNewPluginContentMounted");
 		NewPluginContentMountedEvent.Broadcast(*Plugin);
 	}
 

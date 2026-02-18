@@ -1726,6 +1726,7 @@ void FRigVMRegistry_RWLock::OnAssetRemoved(const FAssetData& InAssetData)
 
 void FRigVMRegistry_RWLock::OnPluginLoaded(IPlugin& InPlugin)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigVMRegistry_RWLock::OnPluginLoaded");
 	bool bRegistryChanged;
 	{
 		FConditionalWriteScopeLock _(*this);

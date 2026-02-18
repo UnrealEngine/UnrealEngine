@@ -292,6 +292,7 @@ namespace UE::CoreUObject::Private
 
 	void PluginHandler::OnPluginLoad(IPlugin& Plugin)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("CoreUObjectPluginManager OnPluginLoad");
 		check(IsInGameThread());
 
 		if (SuppressGCRefCount > 0)
@@ -302,6 +303,7 @@ namespace UE::CoreUObject::Private
 
 	void PluginHandler::OnPluginUnload(IPlugin& Plugin)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("CoreUObjectPluginManager OnPluginUnload");
 		check(IsInGameThread());
 
 		if (SuppressGCRefCount > 0)
@@ -324,6 +326,7 @@ namespace UE::CoreUObject::Private
 
 	void PluginHandler::ResumePluginUnloadGC()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("CoreUObjectPluginManager ResumePluginUnloadGC");
 		check(IsInGameThread());
 
 		--SuppressGCRefCount;
