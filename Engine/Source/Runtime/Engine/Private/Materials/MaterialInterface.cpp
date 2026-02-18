@@ -344,7 +344,7 @@ const TArray<TObjectPtr<UObject>>& UMaterialInterface::GetDefaultTextures() cons
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-	if (!bEnableRestrictiveMaterialMode || !CVar->GetValueOnAnyThread())
+	if (bEnableRestrictiveMaterialMode || !CVar->GetValueOnAnyThread())
 	{
 		return false;
 	}
