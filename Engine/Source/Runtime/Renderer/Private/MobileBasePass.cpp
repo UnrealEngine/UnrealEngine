@@ -87,9 +87,11 @@ void SetMobileBasePassDepthState(
 	const FMaterial& Material, 
 	FMaterialShadingModelField ShadingModels, 
 	bool bUsesDeferredShading,
-	TOptional<uint32> DitheringFlag)
+	TOptional<uint32> DitheringFlag,
+	bool bKeepStencilDither = false)
 {
 	uint8 StencilValue = 0u;
+	
 	if (DitheringFlag.IsSet())
 	{
 		StencilValue = DitheringFlag.GetValue();
@@ -100,6 +102,16 @@ void SetMobileBasePassDepthState(
 			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
 			STENCIL_SANDBOX_MASK, 0xFF
 		>::GetRHI());
+	}
+	else if (bKeepStencilDither && IsStencilForLODDitherEnabled(Material.GetShaderPlatform()))
+	{
+		// If the object is not transitioning and StencilLODDither is enabled, we need to preserve the dither pattern, 
+		// as well as the other stencil bits (RECEIVE_DECAL, lighting channels, etc.).
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
+			true, CF_DepthNearOrEqual,
+			true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
+			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+			0x00, (0xff & ~STENCIL_SANDBOX_MASK) >::GetRHI());
 	}
 	else
 	{

@@ -798,7 +798,8 @@ bool FDepthPassMeshProcessor::Process(
 				const FMaterial & Material,
 				FMaterialShadingModelField ShadingModels,
 				bool bUsesDeferredShading,
-				TOptional<uint32> DitheringFlag);
+				TOptional<uint32> DitheringFlag,
+				bool bKeepStencilDither = false);
 
 			// *Don't* get shading models from MaterialResource since it's for a default material
 			FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
@@ -809,7 +810,8 @@ bool FDepthPassMeshProcessor::Process(
 				MaterialResource,
 				ShadingModels,
 				bUsesDeferredShading,
-				DitheringFlag);
+				DitheringFlag,
+				true);
 		}
 		else if (DitheringFlag.IsSet())
 		{
