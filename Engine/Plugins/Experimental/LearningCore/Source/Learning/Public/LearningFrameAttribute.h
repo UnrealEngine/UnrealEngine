@@ -439,6 +439,12 @@ namespace UE::Learning
 		/** Computes the min and max across all frames. OutMin and OutMax should be size of the number of channels */
 		UE_API void MinMax(TLearningArrayView<1, float> OutMin, TLearningArrayView<1, float> OutMax, const FFrameAttribute& In);
 
+		/** Computes the angular mean across all frames. */
+		UE_API void AngularMean(TLearningArrayView<1, float> OutMean, const FFrameAttribute& In);
+
+		/** Computes the angular mean and std across all frames. */
+		UE_API void AngularMeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutStd, const FFrameAttribute& In);
+
 
 		/** Computes the quaternion multiplication of two frame attributes. Both arguments are assumed to have 4 channels. */
 		UE_API void QuatMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
@@ -520,6 +526,19 @@ namespace UE::Learning
 
 		/** Computes the quaternion mean and std across all frames. */
 		UE_API void QuatMeanStd(FQuat4f& OutMean, FVector3f& OutStd, const FFrameAttribute& In);
+
+		/** Computes the yaw component of a quaternion rotation. Argument is assumed to have 4 channels. */
+		UE_API void QuatYaw(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Computes the pitch component of a quaternion rotation. Argument is assumed to have 4 channels. */
+		UE_API void QuatPitch(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Computes the roll component of a quaternion rotation. Argument is assumed to have 4 channels. */
+		UE_API void QuatRoll(FFrameAttribute& Out, const FFrameAttribute& In);
+
+
+		/** Wraps a frame attribute in-place into the range -UE_PI, UE_PI */
+		UE_API void WrapAngleInplace(FFrameAttribute& InOut);
 
 
 		/** Make a transform attribute from a location, rotation, and scale */

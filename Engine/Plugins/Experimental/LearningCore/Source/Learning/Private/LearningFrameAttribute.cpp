@@ -1144,6 +1144,36 @@ namespace UE::Learning
 			OutStd = FMath::Sqrt(OutStd);
 		}
 
+		static inline void AngularMean(float& OutMean, const TLearningArrayView<1, const float> In)
+		{
+			const int32 Num = In.Num();
+
+			float MeanSin = 0.0f;
+			float MeanCos = 0.0f;
+
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				MeanSin += (FMath::Sin(In[Idx]) - MeanSin) / (Idx + 1);
+				MeanCos += (FMath::Cos(In[Idx]) - MeanCos) / (Idx + 1);
+			}
+
+			OutMean = FMath::Atan2(MeanSin, MeanCos);
+		}
+
+		static inline void AngularMeanStd(float& OutMean, float& OutStd, const TLearningArrayView<1, const float> In)
+		{
+			AngularMean(OutMean, In);
+
+			const int32 Num = In.Num();
+
+			OutStd = 0.0f;
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				OutStd += FMath::Square(FMath::FindDeltaAngleRadians(OutMean, In[Idx])) / Num;
+			}
+			OutStd = FMath::Sqrt(OutStd);
+		}
+
 		static inline void LogMeanStd(float& OutMean, float& OutLogStd, const TLearningArrayView<1, const float> In)
 		{
 			const int32 Num = In.Num();
@@ -1681,6 +1711,57 @@ namespace UE::Learning
 				Out[1][ValueIdx] = OutValue.Y;
 				Out[2][ValueIdx] = OutValue.Z;
 				Out[3][ValueIdx] = OutValue.W;
+			}
+		}
+
+		static inline void QuatYaw(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
+		{
+			check(Out.Num<0>() == 1);
+			check(In.Num<0>() == 4);
+			check(Out.Num<1>() == In.Num<1>());
+
+			const int32 ValueNum = Out.Num<1>();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FQuat4f InValue = FQuat4f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx], In[3][ValueIdx]);
+				Out[0][ValueIdx] = FMath::DegreesToRadians(InValue.Rotator().Yaw);
+			}
+		}
+
+		static inline void QuatPitch(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
+		{
+			check(Out.Num<0>() == 1);
+			check(In.Num<0>() == 4);
+			check(Out.Num<1>() == In.Num<1>());
+
+			const int32 ValueNum = Out.Num<1>();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FQuat4f InValue = FQuat4f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx], In[3][ValueIdx]);
+				Out[0][ValueIdx] = FMath::DegreesToRadians(InValue.Rotator().Pitch);
+			}
+		}
+
+		static inline void QuatRoll(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
+		{
+			check(Out.Num<0>() == 1);
+			check(In.Num<0>() == 4);
+			check(Out.Num<1>() == In.Num<1>());
+
+			const int32 ValueNum = Out.Num<1>();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FQuat4f InValue = FQuat4f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx], In[3][ValueIdx]);
+				Out[0][ValueIdx] = FMath::DegreesToRadians(InValue.Rotator().Roll);
+			}
+		}
+
+		static inline void WrapAngleInplace(TLearningArrayView<1, float> InOut)
+		{
+			const int32 ValueNum = InOut.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				InOut[ValueIdx] = FMath::Wrap(InOut[ValueIdx], -UE_PI, UE_PI);
 			}
 		}
 
@@ -4104,6 +4185,43 @@ namespace UE::Learning
 				});
 		}
 
+		void AngularMean(TLearningArrayView<1, float> OutMean, const FFrameAttribute& In)
+		{
+			check(OutMean.Num() == In.GetChannelNum());
+
+			ReduceOp(In, [&OutMean](
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = In.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::AngularMean(OutMean[ChannelIdx], In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
+		void AngularMeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutStd, const FFrameAttribute& In)
+		{
+			check(OutMean.Num() == In.GetChannelNum());
+			check(OutStd.Num() == In.GetChannelNum());
+
+			ReduceOp(In, [&OutMean, &OutStd](
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = In.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::AngularMeanStd(OutMean[ChannelIdx], OutStd[ChannelIdx], In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
 		void LogMeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutLogStd, const FFrameAttribute& In)
 		{
 			check(OutMean.Num() == In.GetChannelNum());
@@ -4650,6 +4768,67 @@ namespace UE::Learning
 					Private::QuatMeanStd(OutMean, OutStd, In.GetAttributeData());
 				});
 		}
+
+		void QuatYaw(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 4);
+
+			UnaryOp(Out, 1, In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::QuatYaw(Out.GetAttributeData(), In.GetAttributeData());
+				});
+		}
+
+		void QuatPitch(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 4);
+
+			UnaryOp(Out, 1, In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::QuatPitch(Out.GetAttributeData(), In.GetAttributeData());
+				});
+		}
+
+		void QuatRoll(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 4);
+
+			UnaryOp(Out, 1, In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::QuatRoll(Out.GetAttributeData(), In.GetAttributeData());
+				});
+		}
+
+
+		void WrapAngleInplace(FFrameAttribute& InOut)
+		{
+			InplaceOp(InOut, [](
+				FFrameAttribute& InOut,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = InOut.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::WrapAngleInplace(
+							InOut.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
 
 		void TransformMake(FFrameAttribute& Out, const FFrameAttribute& Location, const FFrameAttribute& Rotation, const FFrameAttribute& Scale)
 		{
