@@ -228,6 +228,7 @@ FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
 	, bForceShowParents(true)
 	, bUseDefaultObservers(true)
 	, HierarchyData(FTedsOutlinerHierarchyData::GetDefaultHierarchyData())
+	, SelectionSet(nullptr)
 {
 	CellWidgetPurpose =
 		DataStorage::IUiProvider::FPurposeID(DataStorage::IUiProvider::FPurposeInfo(
