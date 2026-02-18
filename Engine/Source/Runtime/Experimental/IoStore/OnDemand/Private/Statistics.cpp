@@ -1451,52 +1451,23 @@ void FOnDemandIoBackendStats::OnHttpDisconnected()
 	GHttpDisconnectCount.Increment();
 }
 
-void FOnDemandIoBackendStats::OnHttpEnqueue(EHttpRequestType Type)
+void FOnDemandIoBackendStats::OnHttpEnqueued(EHttpRequestType Type)
 {
 	GHttpPendingCount[(uint8)Type].Increment();
 }
 
-void FOnDemandIoBackendStats::OnHttpDequeue(EHttpRequestType Type)
-{
-	GHttpInflightCount[(uint8)Type].Increment();
-}
-
-void FOnDemandIoBackendStats::OnHttpGet(EHttpRequestType Type, uint64 SizeBytes, uint64 DurationMs)
+void FOnDemandIoBackendStats::OnHttpDequeued(EHttpRequestType Type, bool bWasCanceled)
 {
 	const uint8 Index = (uint8)Type;
-
-	GHttpPendingCount[Index].Decrement();
-	GHttpInflightCount[Index].Decrement();
-	GHttpGetCount[Index].Increment();
-	GHttpDownloadedBytes[Index].Add(SizeBytes);
-	GHttpDurationMsSum[Index] += DurationMs;
-	GHttpDurationMs[Index].Set(DurationMs);
-
-	GHttpHistory[Index].OnGet(SizeBytes, DurationMs);
-
-	GHttpBandwidthMbps[Index].Set(GHttpHistory[Index].GetBandwidthMbps());
-	GHttpDurationMsAvg[Index] = GHttpHistory[Index].GetAverage();
-
-	GHttpDurationMsMax[Index] = FMath::Max(GHttpDurationMsMax[Index], (int32)DurationMs);
-}
-
-void FOnDemandIoBackendStats::OnHttpCancel(EHttpRequestType Type)
-{
-	GHttpInflightCount[(uint8)Type].Decrement();
-	GHttpPendingCount[(uint8)Type].Decrement();
-	GHttpCancelCount[(uint8)Type].Increment();
-}
-
-void FOnDemandIoBackendStats::OnHttpRetry(EHttpRequestType Type)
-{
-	GHttpRetryCount[(uint8)Type].Increment();
-}
-
-void FOnDemandIoBackendStats::OnHttpError(EHttpRequestType Type)
-{
-	GHttpPendingCount[(uint8)Type].Decrement();
-	GHttpInflightCount[(uint8)Type].Decrement();
-	GHttpErrorCount[(uint8)Type].Increment();
+	if (bWasCanceled)
+	{
+		GHttpPendingCount[Index].Decrement();
+		GHttpCancelCount[Index].Increment();
+	}
+	else
+	{
+		GHttpInflightCount[Index].Increment();
+	}
 }
 
 void FOnDemandIoBackendStats::OnHttpDecodeError(EHttpRequestType Type)
@@ -1504,13 +1475,60 @@ void FOnDemandIoBackendStats::OnHttpDecodeError(EHttpRequestType Type)
 	GHttpDecodeErrorCount[(uint8)Type].Increment();
 }
 
-void FOnDemandIoBackendStats::OnHttpCdnCacheReply(EHttpRequestType Type, int32 Reply)
+void FOnDemandIoBackendStats::OnHttpStarted()
 {
-	switch (Reply)
+	++GHttpNumConcurrentRequests;
+}
+
+void FOnDemandIoBackendStats::OnHttpCompleted(
+	EHttpRequestType Type,
+	uint32 StatusCode,
+	uint64 SizeBytes,
+	uint64 DurationMs,
+	uint32 RetryCount,
+	int8 CDNCacheStatus,
+	bool bCanceled)
+{
+	const uint8 Index	= (uint8)Type;
+	const bool bHttpOk	= StatusCode >= 200 && StatusCode < 300;
+
+	--GHttpNumConcurrentRequests;
+	GHttpPendingCount[Index].Decrement();
+	GHttpInflightCount[Index].Decrement();
+
+	if (RetryCount > 0)
 	{
-	case -1:	GHttpCdnCacheUnknown += 1;	break;	
-	case 0:		GHttpCdnCacheMiss += 1;		break;
-	default:	GHttpCdnCacheHit += 1;		break;
+		GHttpRetryCount[Index].Increment();
+	}
+
+	if (bHttpOk)
+	{
+		GHttpGetCount[Index].Increment();
+		GHttpDownloadedBytes[Index].Add(SizeBytes);
+		GHttpDurationMsSum[Index] += DurationMs;
+		GHttpDurationMs[Index].Set(DurationMs);
+
+		GHttpHistory[Index].OnGet(SizeBytes, DurationMs);
+
+		GHttpBandwidthMbps[Index].Set(GHttpHistory[Index].GetBandwidthMbps());
+		GHttpDurationMsAvg[Index] = GHttpHistory[Index].GetAverage();
+
+		GHttpDurationMsMax[Index] = FMath::Max(GHttpDurationMsMax[Index], (int32)DurationMs);
+
+		switch (CDNCacheStatus)
+		{
+		case -1:	GHttpCdnCacheUnknown += 1;	break;	
+		case 0:		GHttpCdnCacheMiss += 1;		break;
+		default:	GHttpCdnCacheHit += 1;		break;
+		}
+	}
+	else if (bCanceled)
+	{
+		GHttpCancelCount[Index].Increment();
+	}
+	else
+	{
+		GHttpErrorCount[Index].Increment();
 	}
 }
 
@@ -1527,16 +1545,6 @@ void FOnDemandIoBackendStats::OnHttpPaused(EHttpRequestType Type)
 void FOnDemandIoBackendStats::OnHttpUnpaused(EHttpRequestType Type)
 {
 	--GHttpNumPausedRequests[(uint8)Type];
-}
-
-void FOnDemandIoBackendStats::OnHttpRequestStarted()
-{
-	++GHttpNumConcurrentRequests;
-}
-
-void FOnDemandIoBackendStats::OnHttpRequestCompleted()
-{
-	--GHttpNumConcurrentRequests;
 }
 
 void FOnDemandIoBackendStats::OnApplicationResume()

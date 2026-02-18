@@ -97,22 +97,15 @@ public:
 	void OnHttpConnected() IAS_STATISTICS_IMPL()
 	void OnHttpDisconnected() IAS_STATISTICS_IMPL()
 
-	// From FOnDemandHttpThread
-	void OnHttpEnqueue(EHttpRequestType Type) IAS_STATISTICS_IMPL()
-	void OnHttpCancel(EHttpRequestType Type) IAS_STATISTICS_IMPL()
-	void OnHttpDequeue(EHttpRequestType Type) IAS_STATISTICS_IMPL()
-	void OnHttpGet(EHttpRequestType Type, uint64 SizeBytes, uint64 DurationMs) IAS_STATISTICS_IMPL()
-	void OnHttpRetry(EHttpRequestType Type) IAS_STATISTICS_IMPL()
-	void OnHttpError(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	// From HTTP I/O dispatcher
+	void OnHttpEnqueued(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpDequeued(EHttpRequestType Type, bool bWasCanceled) IAS_STATISTICS_IMPL()
+	void OnHttpStarted() IAS_STATISTICS_IMPL()
+	void OnHttpCompleted(EHttpRequestType Type, uint32 StatusCode, uint64 BodySize, uint64 DurationMs, uint32 RetryCount, int8 CDNCacheStatus, bool bCanceled) IAS_STATISTICS_IMPL()
 	void OnHttpDecodeError(EHttpRequestType Type) IAS_STATISTICS_IMPL()
-	void OnHttpCdnCacheReply(EHttpRequestType Type,int32 Reply) IAS_STATISTICS_IMPL()
-
 	void OnHttpOnRemovedPending(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpPaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpUnpaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
-
-	void OnHttpRequestStarted() IAS_STATISTICS_IMPL()
-	void OnHttpRequestCompleted() IAS_STATISTICS_IMPL()
 
 private:
 

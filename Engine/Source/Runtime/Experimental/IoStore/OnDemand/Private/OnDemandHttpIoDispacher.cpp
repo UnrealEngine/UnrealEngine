@@ -823,9 +823,8 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 		if(PausedRequests.Remove(Request) != 0)
 		{
 			// Cancel stats assume that the request was enqueued, so we have to add that back
-			FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Request->GetHttpRequestType());
-
-			FOnDemandIoBackendStats::Get()->OnHttpCancel(Request->GetHttpRequestType());
+			FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Request->GetHttpRequestType());
+			FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), /*bWasCanceled=*/true);
 			FOnDemandIoBackendStats::Get()->OnHttpUnpaused(Request->GetHttpRequestType());
 			return true;
 		}
@@ -839,8 +838,7 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 		if (int32 Index = Heap.Find(Request); Index != INDEX_NONE)
 		{
 			Heap.HeapRemoveAt(Index, HttpRequestSortPredicate);
-			FOnDemandIoBackendStats::Get()->OnHttpDequeue(Request->GetHttpRequestType());
-			FOnDemandIoBackendStats::Get()->OnHttpCancel(Request->GetHttpRequestType());
+			FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), /*bWasCanceled=*/true);
 			return true;
 		}
 		return false;
@@ -858,15 +856,14 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 	if (int32 Index = Heap.Find(Request); Index != INDEX_NONE)
 	{
 		Heap.HeapRemoveAt(Index, HttpRequestSortPredicate);
-		FOnDemandIoBackendStats::Get()->OnHttpDequeue(Request->GetHttpRequestType());
-		FOnDemandIoBackendStats::Get()->OnHttpCancel(Request->GetHttpRequestType());
+		FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), /*bWasCanceled=*/true);
 
 		if (!List->IsEmpty())
 		{
 			FHttpRequest* Head = List->PeekHead();
 			ensure(Heap.Find(Head) == INDEX_NONE);
 			Heap.HeapPush(Head, HttpRequestSortPredicate);
-			FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Head->GetHttpRequestType());
+			FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Head->GetHttpRequestType());
 		}
 	}
 
@@ -906,7 +903,7 @@ void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
 	{
 		Heap.HeapPush(Request, HttpRequestSortPredicate);
 		Request->Flags.Add(EHttpRequestFlags::HttpQueued);
-		FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Request->GetHttpRequestType());
+		FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Request->GetHttpRequestType());
 		return;
 	}
 
@@ -930,7 +927,7 @@ void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
 	{
 		Heap.HeapPush(Request, HttpRequestSortPredicate);
 		ByChunkKey.Add(Request->ChunkHash, FHttpRequestList(Request));
-		FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Request->GetHttpRequestType());
+		FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Request->GetHttpRequestType());
 	}
 
 	Request->Flags.Add(EHttpRequestFlags::HttpQueued);
@@ -992,7 +989,7 @@ FHttpRequest* FHttpQueue::Dequeue()
 				FHttpRequest* Head = List->PeekHead();
 				ensure(Heap.Find(Head) == INDEX_NONE);
 				Heap.HeapPush(Head, HttpRequestSortPredicate);
-				FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Head->GetHttpRequestType());
+				FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Head->GetHttpRequestType());
 			}
 
 			Next = Batch.PeekHead();
@@ -1012,7 +1009,7 @@ FHttpRequest* FHttpQueue::Dequeue()
 
 	if (Next != nullptr)
 	{
-		FOnDemandIoBackendStats::Get()->OnHttpDequeue(Next->GetHttpRequestType());
+		FOnDemandIoBackendStats::Get()->OnHttpDequeued(Next->GetHttpRequestType(), /*bWasCanceled=*/false);
 	}
 
 	return Next;
@@ -1071,7 +1068,7 @@ void FHttpQueue::OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter)
 
 					FHttpRequest* NewHeadRequest = List->PeekHead();
 					NewHeap.HeapPush(NewHeadRequest, HttpRequestSortPredicate);
-					FOnDemandIoBackendStats::Get()->OnHttpEnqueue(NewHeadRequest->GetHttpRequestType());
+					FOnDemandIoBackendStats::Get()->OnHttpEnqueued(NewHeadRequest->GetHttpRequestType());
 				}
 			}
 			else if (IsPaused(HeadRequest))
@@ -1803,6 +1800,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			NextHttpRequest				= nullptr;
 
 			ensure(!HttpRequest->Flags.HasAny(EHttpRequestFlags::HttpQueued | EHttpRequestFlags::CacheInflight));
+			FOnDemandIoBackendStats::Get()->OnHttpStarted();
 
 			FIASHostGroup HostGroup = FHostGroupManager::Get().Find(HttpRequest->HostGroupName);
 			if (HostGroup.IsConnected() == false)
@@ -1811,7 +1809,8 @@ bool FHttpDispatcher::ProcessHttpRequests()
 				// an error itself and it is not being canceled by higher level code. However we do not
 				// currently have a statistic for that and we have to call one of the existing types in
 				// order to correctly reduce the pending count.
-				FOnDemandIoBackendStats::Get()->OnHttpCancel(HttpRequest->GetHttpRequestType());
+				const bool bWasCanceled = true;
+				FOnDemandIoBackendStats::Get()->OnHttpCompleted(HttpRequest->GetHttpRequestType(), 0, 0, 0, 0, 0, bWasCanceled);
 				CompleteRequest(*HttpRequest, HttpRequest->Buffer, FIoHttpRange(), 0, false);
 
 				check(NextHttpRequest == nullptr);
@@ -1850,8 +1849,6 @@ bool FHttpDispatcher::ProcessHttpRequests()
 #endif // UE_ALLOW_INVALID_URL_DEBUGGING
 
 			NumConcurrentRequests++;
-			FOnDemandIoBackendStats::Get()->OnHttpRequestStarted();
-
 			EMultiEndpointRequestFlags Flags = EnumHasAnyFlags(HttpRequest->Options.GetFlags(), EIoHttpFlags::ResponseHeaders)
 				? EMultiEndpointRequestFlags::ResponseHeaders
 				: EMultiEndpointRequestFlags::None;
@@ -1863,7 +1860,14 @@ bool FHttpDispatcher::ProcessHttpRequests()
 				(FMultiEndpointHttpClientResponse&& HttpResponse) mutable
 				{
 					TRACE_REQUEST_COMPLETED(HttpRequest, HttpResponse, HostGroup);
-					FOnDemandIoBackendStats::Get()->OnHttpRequestCompleted();
+					FOnDemandIoBackendStats::Get()->OnHttpCompleted(
+						HttpRequest->GetHttpRequestType(),
+						HttpResponse.StatusCode,
+						HttpResponse.Body.DataSize(),
+						HttpResponse.Sample.GetTotalMs(),
+						HttpResponse.RetryCount,
+						HttpResponse.CDNCacheStatus,
+						HttpResponse.IsCanceled());
 					NumConcurrentRequests--;
 
 					CompleteCancellationToken(HttpRequest);
@@ -1945,25 +1949,6 @@ FHttpRequest* FHttpDispatcher::DequeueHttpRequests()
 
 void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, const FIoHttpRange& TotalRange)
 {
-	if (HttpResponse.RetryCount > 0)
-	{
-		FOnDemandIoBackendStats::Get()->OnHttpRetry(Request.GetHttpRequestType());
-	}
-
-	if (HttpResponse.IsOk())
-	{
-		FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(Request.GetHttpRequestType(), HttpResponse.CDNCacheStatus);
-		FOnDemandIoBackendStats::Get()->OnHttpGet(Request.GetHttpRequestType(), HttpResponse.Body.DataSize(), HttpResponse.Sample.GetTotalMs());
-	}
-	else if (HttpResponse.IsCanceled())
-	{
-		FOnDemandIoBackendStats::Get()->OnHttpCancel(Request.GetHttpRequestType());
-	}
-	else
-	{
-		FOnDemandIoBackendStats::Get()->OnHttpError(Request.GetHttpRequestType());
-	}
-
 	CompleteRequest(Request, MoveTemp(HttpResponse.Headers), HttpResponse.Body, TotalRange, HttpResponse.StatusCode, false);
 }
 
