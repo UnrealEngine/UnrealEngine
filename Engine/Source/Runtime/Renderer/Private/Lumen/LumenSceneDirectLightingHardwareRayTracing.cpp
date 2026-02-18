@@ -23,6 +23,13 @@ static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracin
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracingAsyncCompute(
+	TEXT("r.LumenScene.DirectLighting.HardwareRayTracing.AsyncCompute"),
+	1,
+	TEXT("Enables async compute for hardware ray tracing for Lumen direct lighting (Default = 1)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracingForceTwoSided(
 	TEXT("r.LumenScene.DirectLighting.HardwareRayTracing.ForceTwoSided"),
 	0,
@@ -378,6 +385,11 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family);
 	const bool bUseMinimalPayload = true;
 	const bool bStochastic = StochasticData.IsValid();
+
+	if (CVarLumenSceneDirectLightingHardwareRayTracingAsyncCompute.GetValueOnAnyThread() == 0)
+	{
+		ComputePassFlags = ERDGPassFlags::Compute;
+	}
 
 	// Set indirect dispatch arguments
 	FRDGBufferRef HardwareRayTracingIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Reflection.CompactTracingIndirectArgs"));
