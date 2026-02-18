@@ -27,7 +27,10 @@ namespace UE::Editor::DataStorage
 
 	SHierarchyViewer::~SHierarchyViewer()
 	{
-		RemoveAllTableViewerUIRows();
+		if (!bPersistUIRowsOnClose)
+		{
+			RemoveAllTableViewerUIRows();
+		}
 	}
 	
 	void SHierarchyViewer::Construct(
@@ -36,6 +39,7 @@ namespace UE::Editor::DataStorage
 	{
 		HierarchyInterface = MoveTemp(InHierarchyInterface);
 		OnSelectionChanged = InArgs._OnSelectionChanged;
+		bPersistUIRowsOnClose = InArgs._PersistUIRowsOnClose;
 		GetCustomTableViewerRowMapping = InArgs._GetCustomTableViewerRowMapping;
 		bExpandNewRows = InArgs._ExpandNewRows;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
@@ -151,13 +155,7 @@ namespace UE::Editor::DataStorage
 			{
 				if (RowNode->GetRevision() != QueryStack::INode::UninitializedRevisionId)
 				{
-					TableViewerUtils::InitializeAllTableViewerUIRows(
-						Model->GetDataStorageInterface(),
-						Model->GetItems(), 
-						TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &SHierarchyViewer::GetTableViewerRowMapping), 
-						TableViewerIdentifier, 
-						GetWidgetRowHandle(),
-						true);
+					InitializeAllTableViewerUIRows();
 					bModelInitialized = true;
 				}
 
@@ -370,11 +368,25 @@ namespace UE::Editor::DataStorage
 
 	void SHierarchyViewer::SetTableViewerIdentifier(const FName& NewIdentifier)
 	{
-		// This will remove any pre-existing row info with the previous name
-		RemoveAllTableViewerUIRows();
+		// Only use this function when it is necessary to get a name after initialization, the rows associated with the
+		// previous name will be removed regardless of the bRemoveTableViewerRowsOnClose argument and re-initialized.
+		// If the model hasn't been initialized yet, there are no rows to remove so we can skip this
+		if (bModelInitialized)
+		{
+			// Remove while set to the old identifier
+			RemoveAllTableViewerUIRows();
+		}
+ 
 		TableViewerIdentifier = NewIdentifier.IsNone() ?
 			FName("TEDSHierarchyViewerID", InstanceCounter) :
 			NewIdentifier;
+		
+		// If the model hasn't been initialized yet, we can skip initializing the new rows as it will be done later
+		if (bModelInitialized)
+		{
+			// We want to reinitialize the current rows as table viewer row UI rows under the new mapping
+			InitializeAllTableViewerUIRows();
+		}
 	}
 
 	void SHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
@@ -532,6 +544,17 @@ namespace UE::Editor::DataStorage
 		}
 
 		return InvalidRowHandle;
+	}
+
+	void SHierarchyViewer::InitializeAllTableViewerUIRows() const
+	{
+		TableViewerUtils::InitializeAllTableViewerUIRows(
+			Model->GetDataStorageInterface(),
+			Model->GetItems(), 
+			TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &SHierarchyViewer::GetTableViewerRowMapping), 
+			TableViewerIdentifier, 
+			GetWidgetRowHandle(),
+			true);
 	}
 
 	void SHierarchyViewer::RemoveAllTableViewerUIRows() const

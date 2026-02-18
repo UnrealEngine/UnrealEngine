@@ -25,13 +25,17 @@ namespace UE::Editor::DataStorage
 
 	STedsTableViewer::~STedsTableViewer()
 	{
-		RemoveAllTableViewerUIRows();
+		if (!bPersistUIRowsOnClose)
+		{
+			RemoveAllTableViewerUIRows();
+		}
 	}
 	
 	void STedsTableViewer::Construct(const FArguments& InArgs)
 	{
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		GetCustomTableViewerRowMapping = InArgs._GetCustomTableViewerRowMapping;
+		bPersistUIRowsOnClose = InArgs._PersistUIRowsOnClose;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		ItemHeight = InArgs._ItemHeight;
 		ItemPadding = InArgs._ItemPadding;
@@ -115,12 +119,7 @@ namespace UE::Editor::DataStorage
 			{
 				if (RowNode->GetRevision() != QueryStack::INode::UninitializedRevisionId)
 				{
-					TableViewerUtils::InitializeAllTableViewerUIRows(
-						Model->GetDataStorageInterface(),
-						Model->GetItems(),
-						TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &STedsTableViewer::GetTableViewerRowMapping), 
-						TableViewerIdentifier, 
-						GetWidgetRowHandle());
+					InitializeAllTableViewerUIRows();
 					bModelInitialized = true;
 				}
 			}
@@ -254,11 +253,25 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewer::SetTableViewerIdentifier(const FName& NewIdentifier)
 	{
-		// This will remove any pre-existing row info with the previous name
-		RemoveAllTableViewerUIRows();
+		// Only use this function when it is necessary to get a name after initialization, the rows associated with the
+		// previous name will be removed regardless of the bRemoveTableViewerRowsOnClose argument and re-initialized.
+		// If the model hasn't been initialized yet, there are no rows to remove so we can skip this
+		if (bModelInitialized)
+		{
+			// Remove while set to the old identifier
+			RemoveAllTableViewerUIRows();
+		}
+ 
 		TableViewerIdentifier = NewIdentifier.IsNone() ?
 			FName("TEDSTableViewerID", InstanceCounter) :
 			NewIdentifier;
+		
+		// If the model hasn't been initialized yet, we can skip initializing the new rows as it will be done later
+		if (bModelInitialized)
+		{
+			// We want to reinitialize the current rows as table viewer row UI rows under the new mapping
+			InitializeAllTableViewerUIRows();
+		}
 	}
 
 	void STedsTableViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
@@ -368,6 +381,16 @@ namespace UE::Editor::DataStorage
 		}
 
 		return InvalidRowHandle;
+	}
+
+	void STedsTableViewer::InitializeAllTableViewerUIRows() const
+	{
+		TableViewerUtils::InitializeAllTableViewerUIRows(
+			Model->GetDataStorageInterface(),
+			Model->GetItems(), 
+			TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &STedsTableViewer::GetTableViewerRowMapping), 
+			TableViewerIdentifier, 
+			GetWidgetRowHandle());
 	}
 
 	void STedsTableViewer::RemoveAllTableViewerUIRows() const

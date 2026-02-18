@@ -66,6 +66,7 @@ namespace UE::Editor::DataStorage
 		SLATE_BEGIN_ARGS(SHierarchyViewer)
 			: _CanSelectGeneratedColumn(true)
 			, _ListSelectionMode(ESelectionMode::Type::Single)
+			, _PersistUIRowsOnClose(false)
 			, _ExpandNewRows(true)
 			, _AllowInvisibleItemSelection(false)
 		{
@@ -97,6 +98,9 @@ namespace UE::Editor::DataStorage
 
 		// The selection mode for the table viewer (single/multi etc)
 		SLATE_ARGUMENT(ESelectionMode::Type, ListSelectionMode)
+
+		// Persists all TableViewer UI rows from this viewer past destruction
+		SLATE_ARGUMENT(bool, PersistUIRowsOnClose);
 
 		// Delegate called to define a custom row mapping for the Table Viewer Row Widget Rows
 		// Used in cases where you need the UI Rows to persist across RowHandle changes
@@ -178,6 +182,8 @@ namespace UE::Editor::DataStorage
 		
 		RowHandle AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const;
 
+		void InitializeAllTableViewerUIRows() const;
+
 		void RemoveAllTableViewerUIRows() const;
 		
 		TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
@@ -224,6 +230,10 @@ namespace UE::Editor::DataStorage
 
 		// Delegate fired when the selection changes
 		FOnSelectionChanged OnSelectionChanged;
+
+		// If we want to persist all Table Viewer Rows and their mapping to this table ID when the viewer is destructed
+		// (keeping them around will persist its data while the editor is open)
+		bool bPersistUIRowsOnClose = false;
 		
 		// Delegate fired when getting the row mapping, will use the default 'TableId.DataRowHandle' if nothing is bound
 		TableViewerUtils::FGetTableViewerRowMapping GetCustomTableViewerRowMapping;
