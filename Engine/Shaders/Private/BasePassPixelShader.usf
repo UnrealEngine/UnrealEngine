@@ -1442,8 +1442,6 @@ void FPixelShaderInOut_MainPS(
 						float3 TLVDiffuseLighting;
 						float3 TLVSpecularLighting;
 						GetTranslucencyVolumeLighting(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, GBuffer, IndirectIrradiance, TLVDiffuseLighting, TLVSpecularLighting);
-						DiffuseColor += TLVDiffuseLighting;
-						ColorSeparateSpecular += TLVSpecularLighting;
 					
 						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
 							DiffuseColor += TLVDiffuseLighting;
