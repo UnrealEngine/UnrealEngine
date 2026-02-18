@@ -15,6 +15,7 @@ namespace UE::Physics
 	{
 		// TODO_CHAOSAPI: registry slack should be a parameter
 		BodyContainerRegistry = MakeUnique<FRigidBodyContainerRegistry>(10);
+		JointConstraintRegistry = MakeUnique<FJointConstraintRegistry>(10);
 	}
 
 	IRigidBodyContainer* FRigidScene::GetBodyContainer(const FRigidObjectId& InBodyContainerId) const
@@ -31,9 +32,20 @@ namespace UE::Physics
 		return nullptr;
 	}
 
+	void FRigidScene::DestructScene()
+	{
+		BodyContainerRegistry.Reset();
+		JointConstraintRegistry.Reset();
+	}
+
 	FRigidBodyContainerRegistry* FRigidScene::GetBodyContainerRegistry() const
 	{
 		return BodyContainerRegistry.Get();
+	}
+
+	FJointConstraintRegistry* FRigidScene::GetJointConstraintRegistry() const
+	{
+		return JointConstraintRegistry.Get();
 	}
 } // namespace UE::Physics
 

@@ -6,6 +6,7 @@
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 #include "Chaos/ObjectPool.h"
+#include "ChaosRigidPhysicsAsync/JointConstraint6DOFAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
@@ -77,6 +78,13 @@ namespace Chaos::Rigids::Async
 		//
 		// IRIGIDSCENE END
 		//
+		
+		// Joint Constraint
+		UE_INTERNAL virtual FJointConstraint6DOFAsyncGT* CreateJointConstraint6DOF() override final;
+		UE_INTERNAL virtual void DestroyJointConstraint(IJointConstraint* InConstraint) override final;
+		UE_INTERNAL virtual IJointConstraint* GetJointConstraint(const FRigidObjectId& InConstraintId) const override final;
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void ActivateConstraint(FJointConstraint6DOFAsyncGT* InConstraint);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DeactivateConstraint(FJointConstraint6DOFAsyncGT* InConstraint);
 
 	public:
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void Startup();
@@ -166,6 +174,13 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DestroyBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void ActivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DeactivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle);
+		
+		// Joint Constraint
+		UE_INTERNAL FJointConstraint6DOFAsyncPT* CreateJointConstraint6DOFPT(const FJointConstraint6DOFHandle& InHandle, Chaos::FJointConstraint* InJointConstraint);
+		UE_INTERNAL void DestroyJointConstraintPT(const FJointConstraint6DOFHandle& InHandle);
+		UE_INTERNAL virtual IJointConstraint* GetJointConstraint(const FRigidObjectId& InConstraintId) const override final;
+		UE_INTERNAL void ActiveJointConstraint(const FJointConstraint6DOFHandle& InHandle);
+		UE_INTERNAL void DeactivateJointConstraint(const FJointConstraint6DOFHandle& InHandle);
 
 	private:
 		void CheckGameContext() const;
@@ -180,6 +195,7 @@ namespace Chaos::Rigids::Async
 		TUniquePtr<FRigidBodyPoolAsyncPT> StaticBodyPool;
 		TUniquePtr<FRigidBodyPoolAsyncPT> DynamicBodyPool;
 		TMap<UE::Physics::FRigidObjectId, UE::Physics::IRigidBodyContainer*> BodyContainerRegistry;
+		TMap<UE::Physics::FRigidObjectId, UE::Physics::IJointConstraint*> JointConstraintRegistry;
 		TArray<UE::Physics::IRigidSceneModifier*> SceneModifiers;
 		bool bIsStarted;
 	};

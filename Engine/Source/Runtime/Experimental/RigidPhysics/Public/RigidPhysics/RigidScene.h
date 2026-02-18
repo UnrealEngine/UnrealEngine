@@ -99,6 +99,25 @@ namespace UE::Physics
 			SceneRaw->DestroyGeometryCollection(InGC.Get());
 			InGC.Reset();
 		}
+		
+		TJointConstraint6DOFPtr<FContext> CreateJointConstraint6DOF()
+		{
+			return SceneRaw->CreateJointConstraint6DOF();
+		}
+
+		void DestroyJointConstraint(TJointConstraint6DOFPtr<FContext>&& InConstraint)
+		{
+			if (InConstraint.IsValid())
+			{
+				SceneRaw->DestroyJointConstraint(InConstraint.Get());
+				InConstraint.Reset();
+			}
+		}
+
+		UE_INTERNAL IJointConstraint* GetJointConstraint(const FRigidObjectId& InConstraintId) const
+		{
+			return SceneRaw->GetJointConstraint(InConstraintId);
+		}
 
 		bool Query(const FRigidQueryDesc& QueryDesc, TArray<FRigidQueryHit>& OutHits)  const
 		{

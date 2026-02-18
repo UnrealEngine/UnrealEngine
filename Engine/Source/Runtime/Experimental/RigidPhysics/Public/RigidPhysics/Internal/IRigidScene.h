@@ -73,6 +73,23 @@ namespace UE::Physics
 		{
 			RIGIDPHYSICS_API_UNSUPPORTED();
 		}
+		
+		UE_INTERNAL RIGIDPHYSICS_API virtual IJointConstraint6DOF* CreateJointConstraint6DOF()
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+			return nullptr;
+		}
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyJointConstraint(IJointConstraint* InConstraint)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+		}
+		
+		UE_INTERNAL RIGIDPHYSICS_API virtual IJointConstraint* GetJointConstraint(const FRigidObjectId& InConstraintId) const
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+			return nullptr;
+		}
 	};
 
 	//
@@ -89,10 +106,14 @@ namespace UE::Physics
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const override final;
 
 	protected:
+		UE_INTERNAL RIGIDPHYSICS_API void DestructScene();
+
 		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyContainerRegistry* GetBodyContainerRegistry() const;
+		UE_INTERNAL RIGIDPHYSICS_API FJointConstraintRegistry* GetJointConstraintRegistry() const;
 
 	private:
 		TUniquePtr<FRigidBodyContainerRegistry> BodyContainerRegistry;
+		TUniquePtr<FJointConstraintRegistry> JointConstraintRegistry;
 	};
 } // namespace UE::Physics
 

@@ -55,6 +55,8 @@ struct FSimulationParameters;	// GC setup
 // User-facing classes
 namespace UE::Physics
 {
+	class FJointConstraintHandle;
+	class FJointConstraint6DOFHandle;
 	class FRigidBodyContainerHandle;
 	class FRigidBodyHandle;
 	class FRigidGeometryCollectionHandle;
@@ -64,6 +66,8 @@ namespace UE::Physics
 	class FRigidSceneHandle;
 	class FRigidShapeInstance;
 
+	class IJointConstraint;
+	class IJointConstraint6DOF;
 	class IRigidBody;
 	class IRigidBodyContainer;
 	class IRigidFactory;
@@ -75,6 +79,8 @@ namespace UE::Physics
 	class IRigidSceneSettings;
 	class IRigidTyped;
 
+	template<typename ContextType> class TJointConstraintPtrImpl;
+	template<typename ContextType> class TJointConstraint6DOFPtrImpl;
 	template<typename ContextType> class TRigidBodyContainerPtrImpl;
 	template<typename ContextType> class TRigidBodyPtrImpl;
 	template<typename ContextType> class TRigidGeometryCollectionPtrImpl;
@@ -82,6 +88,8 @@ namespace UE::Physics
 	template<typename ContextType> class TRigidScenePtrImpl;
 	template<bool bConstParam> class TRigidShapeInstancePtr;
 
+	template<typename ContextType> using TJointConstraintPtr = TRigidObjectPtr<TJointConstraintPtrImpl<ContextType>>;
+	template<typename ContextType> using TJointConstraint6DOFPtr = TRigidObjectPtr<TJointConstraint6DOFPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidBodyContainerPtr = TRigidObjectPtr<TRigidBodyContainerPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidBodyPtr = TRigidObjectPtr<TRigidBodyPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidGeometryCollectionPtr = TRigidObjectPtr<TRigidGeometryCollectionPtrImpl<ContextType>>;
@@ -95,6 +103,13 @@ namespace UE::Physics
 
 namespace UE::Physics
 {
+	enum class EJointMotionType : int32
+	{
+		Free,
+		Limited,
+		Locked,
+	};
+
 	enum class ERigidVisitorResponse
 	{
 		Continue,
@@ -138,6 +153,7 @@ namespace UE::Physics
 namespace UE::Physics
 {
 	template<typename ObjectType> class UE_INTERNAL TRigidObjectRegistry;
+	using UE_INTERNAL FJointConstraintRegistry = TRigidObjectRegistry<IJointConstraint>;
 	using UE_INTERNAL FRigidBodyContainerRegistry = TRigidObjectRegistry<IRigidBodyContainer>;
 	using UE_INTERNAL FRigidGeometryCollectionRegistry = TRigidObjectRegistry<IRigidGeometryCollection>;
 	using UE_INTERNAL FRigidBodyRegistry = TRigidObjectRegistry<IRigidBody>;

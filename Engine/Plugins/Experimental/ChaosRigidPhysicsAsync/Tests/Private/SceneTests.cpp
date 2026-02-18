@@ -14,6 +14,7 @@
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
 #include "RigidPhysics/RigidScene.h"
+#include "TestSceneModifier.h"
 
 #include "RigidTestUtils.h"
 
@@ -242,29 +243,6 @@ namespace Chaos::LowLevelTest
 
 		SceneFactory.DestroyScene(SceneHandle);
 	} // TEST_CASE
-
-	class FTestRigidSceneModifier : public IRigidSceneModifier
-	{
-	public:
-		virtual void PreSimulate(const FRigidContextGameRW& Context) override final
-		{
-			if (PreSimFunc)
-			{
-				PreSimFunc(Context);
-			}
-		}
-
-		virtual void PreTick(const FRigidContextSimRW& Context) override final
-		{
-			if (PreTickFunc)
-			{
-				PreTickFunc(Context);
-			}
-		}
-
-		TFunction<void(const FRigidContextGameRW&)> PreSimFunc;
-		TFunction<void(const FRigidContextSimRW&)> PreTickFunc;
-	};
 
 	TEST_CASE("CallbacksAreCalled", "[Chaos][API][Scene][unit]")
 	{

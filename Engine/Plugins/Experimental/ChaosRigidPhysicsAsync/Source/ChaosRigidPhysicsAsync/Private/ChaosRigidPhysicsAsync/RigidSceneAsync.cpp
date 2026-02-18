@@ -68,6 +68,8 @@ namespace Chaos::Rigids::Async
 
 		UnregisterBodyContainer(StaticBodyPool.Get());
 		StaticBodyPool.Reset();
+
+		FRigidScene::DestructScene();
 	}
 
 	void FRigidSceneAsyncGT::Startup()
@@ -310,6 +312,65 @@ namespace Chaos::Rigids::Async
 
 			delete GC;
 		}
+	}
+	
+	FJointConstraint6DOFAsyncGT* FRigidSceneAsyncGT::CreateJointConstraint6DOF()
+	{
+		FJointConstraint6DOFAsyncGT* Constraint = new FJointConstraint6DOFAsyncGT(this);
+		const FRigidObjectId Id = GetJointConstraintRegistry()->AddObject(Constraint);
+		Constraint->SetId(Id);
+
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
+			// Note: These need to be cached outside the command as the GT object can get destroyed before the command is executed.
+			const FJointConstraint6DOFHandle Handle = Constraint->GetTypedHandle();
+			Chaos::FJointConstraint* ChaosJointConstraint = Constraint->GetJointConstraint();
+			Solver->EnqueueCommandImmediate([this, Handle, ChaosJointConstraint]()
+				{
+					ScenePT->CreateJointConstraint6DOFPT(Handle, ChaosJointConstraint);
+				});
+		}
+		return Constraint;
+	}
+
+	void FRigidSceneAsyncGT::DestroyJointConstraint(IJointConstraint* InConstraint)
+	{
+		if (FJointConstraint6DOFAsyncGT* Constraint6DOF = InConstraint->AsAChecked<FJointConstraint6DOFAsyncGT>())
+		{
+			const FJointConstraint6DOFHandle Handle = Constraint6DOF->GetTypedHandle();
+			if (FPBDRigidsSolver* Solver = GetSolver())
+			{
+				Solver->EnqueueCommandImmediate(
+					[this, Handle]()
+					{
+						ScenePT->DestroyJointConstraintPT(Handle);
+					});
+			}
+
+			GetJointConstraintRegistry()->RemoveObject(Handle.GetId());
+			delete Constraint6DOF;
+		}
+	}
+
+	IJointConstraint* FRigidSceneAsyncGT::GetJointConstraint(const FRigidObjectId& InConstraintId) const
+	{
+		return GetJointConstraintRegistry()->FindObject(InConstraintId);
+	}
+
+	void FRigidSceneAsyncGT::ActivateConstraint(FJointConstraint6DOFAsyncGT* InConstraint)
+	{
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
+			Solver->EnqueueCommandImmediate([this, Solver, InConstraint]()
+				{
+					Solver->RegisterObject(InConstraint->GetJointConstraint());
+				});
+		}
+	}
+
+	void FRigidSceneAsyncGT::DeactivateConstraint(FJointConstraint6DOFAsyncGT* InConstraint)
+	{
+		// TODO
 	}
 
 	void FRigidSceneAsyncGT::RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier)
@@ -642,6 +703,46 @@ namespace Chaos::Rigids::Async
 		}
 
 		return nullptr;
+	}
+	
+	FJointConstraint6DOFAsyncPT* FRigidSceneAsyncPT::CreateJointConstraint6DOFPT(const FJointConstraint6DOFHandle& InHandle, Chaos::FJointConstraint* InJointConstraint)
+	{
+		CheckSimContext();
+
+		FJointConstraint6DOFAsyncPT* Result = new FJointConstraint6DOFAsyncPT(InHandle, this, InJointConstraint);
+		JointConstraintRegistry.Add(InHandle.GetId(), Result);
+		return Result;
+	}
+
+	void FRigidSceneAsyncPT::DestroyJointConstraintPT(const FJointConstraint6DOFHandle& InHandle)
+	{
+		if (IJointConstraint** JointConstraintPtr = JointConstraintRegistry.Find(InHandle.GetId()))
+		{
+			IJointConstraint* JointConstraint = *JointConstraintPtr;
+			JointConstraintRegistry.Remove(InHandle.GetId());
+			delete JointConstraint;
+		}
+	}
+
+	IJointConstraint* FRigidSceneAsyncPT::GetJointConstraint(const FRigidObjectId& InConstraintId) const
+	{
+		CheckSimContext();
+
+		if (IJointConstraint*const* JointPtr = JointConstraintRegistry.Find(InConstraintId))
+		{
+			return *JointPtr;
+		}
+		return nullptr;
+	}
+
+	void FRigidSceneAsyncPT::ActiveJointConstraint(const FJointConstraint6DOFHandle& InHandle)
+	{
+		CheckSimContext();
+	}
+
+	void FRigidSceneAsyncPT::DeactivateJointConstraint(const FJointConstraint6DOFHandle& InHandle)
+	{
+		CheckSimContext();
 	}
 
 	void FRigidSceneAsyncPT::CheckGameContext() const
