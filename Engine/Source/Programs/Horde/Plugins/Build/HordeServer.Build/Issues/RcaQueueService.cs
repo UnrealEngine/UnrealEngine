@@ -8,7 +8,6 @@ using EpicGames.Redis;
 using HordeServer.RCA;
 using HordeServer.Server;
 using HordeServer.Streams;
-using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
