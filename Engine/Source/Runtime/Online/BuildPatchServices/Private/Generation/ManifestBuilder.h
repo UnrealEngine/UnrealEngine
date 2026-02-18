@@ -33,10 +33,18 @@ namespace BuildPatchServices
 		FString PrereqPath;
 		// The command line arguments for the prerequisites installer
 		FString PrereqArgs;
+		// The path to the uninstall custom action executable.
+		FString UninstallActionPath;
+		// The arguments to the uninstall custom action executable.
+		FString UninstallActionArgs;
 		// Map of custom fields to add to the manifest
 		TMap<FString, FVariant> CustomFields;
 		// Map of file attributes
-		TMap<FString, FFileAttributes> FileAttributesMap;
+		FFileAttributesMap FileAttributesMap;
+		// The encryption secret key to use for this manifest.
+		TArray<uint8> EncryptionSecretKey;
+		// The ID of the encryption secret key used by this manifest.
+		FGuid EncryptionSecretId;
 	};
 
 	struct FManifestBuilderConfig
@@ -58,7 +66,8 @@ namespace BuildPatchServices
 		virtual ~IManifestBuilder() = default;
 		virtual void AddChunkMatch(const FGuid& ChunkGuid, const FBlockStructure& Structure) = 0;
 		virtual bool FinalizeData(const TArray<FFileSpan>& FileSpans, TArray<FChunkInfo> ChunkInfo) = 0;
-		virtual bool SaveToFile(const FString& Filename) = 0;
+		virtual bool SaveToFile(const FString& Filename, FSHAHash* OutSHA1Hash, FMD5Hash* OutMD5Hash) = 0;
+		virtual FBuildPatchAppManifest& GetManifest() const = 0;
 	};
 
 	typedef TSharedRef<IManifestBuilder> IManifestBuilderRef;

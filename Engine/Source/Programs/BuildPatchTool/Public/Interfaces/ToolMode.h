@@ -3,6 +3,64 @@
 
 #include "CoreMinimal.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
+#include "Algo/AllOf.h"
+#include "HAL/FileManager.h"
+#include "BuildPatchTool.h"
+
+#define IMPLEMENT_BPT_MODE(ModeName, ModeClass) \
+class ModeClass; \
+TCHAR const * const ModeClass::MODE_NAME = TEXT(#ModeName); \
+struct FAutoRegister##ModeName \
+{ \
+	FAutoRegister##ModeName() \
+	{ \
+		using namespace BuildPatchTool; \
+		FToolModeFactory::GetModeRegistryDelegate().AddLambda([](TMap<FString, FToolModeFactory::FToolModeCreateFunc>& OutModes) \
+			{ \
+				OutModes.Add(TEXT(#ModeName), [](IBuildPatchServicesModule& BpsInterface, const TCHAR* CommandLine){ return new ModeClass(BpsInterface, CommandLine); }); \
+			}); \
+	} \
+} AutoRegister##ModeName;
+
+#define IMPLEMENT_BPT_MODE_ALIAS(ModeName, ModeClass) \
+struct FAutoRegister##ModeName \
+{ \
+	FAutoRegister##ModeName() \
+	{ \
+		using namespace BuildPatchTool; \
+		FToolModeFactory::GetModeRegistryDelegate().AddLambda([](TMap<FString, FToolModeFactory::FToolModeCreateFunc>& OutModes) \
+			{ \
+				OutModes.Add(TEXT(#ModeName), [](IBuildPatchServicesModule& BpsInterface, const TCHAR* CommandLine){ return new ModeClass(BpsInterface, CommandLine); }); \
+			}); \
+	} \
+} AutoRegister##ModeName;
+
+namespace Constants
+{
+	static const FString Comma(TEXT(","));
+	static const FString Equals(TEXT("="));
+	static const FString DoubleQuote(TEXT("\""));
+	static const FString SingleQuote(TEXT("'"));
+	static const FString Slash(TEXT("/"));
+	static const FString Backslash(TEXT("\\"));
+	static const FString Custom(TEXT("custom"));
+	static const FString CustomInt(TEXT("customint"));
+	static const FString CustomFloat(TEXT("customfloat"));
+}
+
+// Detect if a template parameter is a TSet
+template<typename T>
+struct is_ue_set : std::false_type {};
+
+template<typename... T>
+struct is_ue_set<TSet<T...>> : std::true_type {};
+
+// Detect if template parameter is a TArray
+template<typename T>
+struct is_ue_array : std::false_type {};
+
+template<typename... T>
+struct is_ue_array<TArray<T...>> : std::true_type {};
 
 namespace BuildPatchTool
 {
@@ -15,7 +73,19 @@ namespace BuildPatchTool
 		TCHAR const * const QuoteStr = TEXT("\"");
 
 	public:
+		virtual ~IToolMode() { }
+
 		virtual EReturnCode Execute() = 0;
+
+		bool bHelp = false;
+		template<typename T>
+		void PrintHelp()
+		{
+			for (int32 i = 0; i < T::NumLines; i++)
+			{
+				UE_LOG(LogBuildPatchTool, Display, TEXT("%s"), T::Text[i]);
+			}
+		}
 
 		/**
 		 * Helper for normalizing a URI referring to a file. We make sure not to cause issues with URIs that separate a protocol and authority with ://
@@ -27,6 +97,14 @@ namespace BuildPatchTool
 		{
 			// Replace all slashes.
 			UriFile.ReplaceInline(TEXT("\\"), TEXT("/"), ESearchCase::CaseSensitive);
+		}
+
+		void NormalizeUriFileInKeys(TArray<TPair<FString, FString>>& Pairs)
+		{
+			for (TPair<FString, FString>& Pair : Pairs)
+			{
+				NormalizeUriFile(Pair.Key);
+			}
 		}
 
 		/**
@@ -49,6 +127,21 @@ namespace BuildPatchTool
 			}
 		}
 
+		bool IsEmptyDirectory(const FString& Directory)
+		{
+			IFileManager& FM = IFileManager::Get();
+			TArray<FString> FoundFiles;
+			FM.FindFilesRecursive(FoundFiles, *Directory, TEXT("*"), true, false);
+			for (const FString& File : FoundFiles)
+			{
+				if (FM.FileSize(*File) > 0)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		/**
 		 * Helper for parsing a switch from an array of switches, usually produced using FCommandLine::Parse(..)
 		 *
@@ -64,14 +157,11 @@ namespace BuildPatchTool
 			checkSlow(InSwitch != nullptr);
 			checkSlow(InSwitch[FCString::Strlen(InSwitch)-1] == TEXT('='));
 
-			for (const FString& Switch : Switches)
+			if (const FString* Switch = Switches.FindByPredicate([InSwitch](const FString& Switch) { return Switch.StartsWith(InSwitch); }))
 			{
-				if (Switch.StartsWith(InSwitch))
-				{
-					FString StringValue;
-					Switch.Split(EqualsStr, nullptr, &StringValue);
-					return ParseValue(StringValue, Value);
-				}
+				FString StringValue;
+				Switch->Split(EqualsStr, nullptr, &StringValue);
+				return ParseValue(StringValue, Value);
 			}
 			return false;
 		}
@@ -114,6 +204,77 @@ namespace BuildPatchTool
 			return Switches.Contains(InSwitch);
 		}
 
+		template<typename TFirst, typename TSecond, typename TContainer>
+		bool ParsePairs(const TCHAR* InFirstSwitch, const TCHAR* InSecondSwitch, const TArray<FString>& Switches, TContainer& OutPairs, FString& ErrorMessage)
+		{
+			bool bFoundAnyPair = false;
+			bool bFoundFirst = false;
+			bool bFoundSecond = false;
+			TFirst FirstValue;
+			TSecond SecondValue;
+			for (int32 SwitchIndex = 0; SwitchIndex < Switches.Num(); SwitchIndex++)
+			{
+				const FString& InputSwitch = Switches[SwitchIndex];
+				const bool bIsFirst = InputSwitch.StartsWith(InFirstSwitch);
+				const bool bIsSecond = InputSwitch.StartsWith(InSecondSwitch);
+				if (bIsFirst || bIsSecond)
+				{
+					 // Check we are alternating
+					if ((bIsFirst && bFoundFirst)
+					 || (bIsSecond && bFoundSecond))
+					{
+						// The error will be set in the check after this loop.
+						break;
+					}
+					FString ValStr;
+					InputSwitch.Split(IToolMode::EqualsStr, nullptr, &ValStr);
+					if (bIsFirst && !ParseValue(ValStr, FirstValue))
+					{
+						ErrorMessage = FString::Printf(TEXT("Invalid parse of argument %s value: %s."),
+							*FString(FCString::Strlen(InFirstSwitch) - 1, InFirstSwitch),
+							*ValStr);
+						return false;
+					}
+					else if (bIsSecond && !ParseValue(ValStr, SecondValue))
+					{
+						ErrorMessage = FString::Printf(TEXT("Invalid parse of argument %s value: %s."),
+							*FString(FCString::Strlen(InSecondSwitch) - 1, InSecondSwitch),
+							*ValStr);
+						return false;
+					}
+					bFoundFirst |= bIsFirst;
+					bFoundSecond |= bIsSecond;
+				}
+				if (bFoundFirst && bFoundSecond)
+				{
+					OutPairs.Emplace(MoveTemp(FirstValue), MoveTemp(SecondValue));
+					bFoundAnyPair = true;
+					bFoundFirst = false;
+					bFoundSecond = false;
+					FirstValue = TFirst();
+					SecondValue = TSecond();
+				}
+			}
+			if (bFoundFirst != bFoundSecond)
+			{
+				ErrorMessage = FString::Printf(TEXT("%s and %s parameters must be provided as pairs."),
+					*FString(FCString::Strlen(InFirstSwitch) - 1, InFirstSwitch),
+					*FString(FCString::Strlen(InSecondSwitch) - 1, InSecondSwitch));
+				return false;
+			}
+			return bFoundAnyPair;
+		}
+
+		bool ParsePairs(const TCHAR* InFirstSwitch, const TCHAR* InSecondSwitch, const TArray<FString>& Switches, TMap<FGuid, TArray<uint8>>& OutPairs, FString& ErrorMessage)
+		{
+			return BuildPatchTool::IToolMode::ParsePairs<FGuid, TArray<uint8>, TMap<FGuid, TArray<uint8>>>(InFirstSwitch, InSecondSwitch, Switches, OutPairs, ErrorMessage);
+		}
+
+		bool ParsePairs(const TCHAR* InFirstSwitch, const TCHAR* InSecondSwitch, const TArray<FString>& Switches, TArray<TPair<FString, FString>>& OutPairs, FString& ErrorMessage)
+		{
+			return BuildPatchTool::IToolMode::ParsePairs<FString, FString, TArray<TPair<FString, FString>>>(InFirstSwitch, InSecondSwitch, Switches, OutPairs, ErrorMessage);
+		}
+
 		bool ParseValue(const FString& ValueIn, FString& ValueOut)
 		{
 			ValueOut = ValueIn.TrimQuotes();
@@ -140,16 +301,35 @@ namespace BuildPatchTool
 			return false;
 		}
 
-		template<typename ContainerType>
-		bool ParseValue(const FString& ValueIn, ContainerType& ValueOut)
+		bool ParseValue(const FString& ValueIn, int32& ValueOut)
 		{
-			TArray<FString> TempOut;
+			if (FCString::IsNumeric(*ValueIn) && !ValueIn.Contains(TEXT("-"), ESearchCase::CaseSensitive))
+			{
+				ValueOut = FCString::Strtoi(*ValueIn, nullptr, 10);
+				return true;
+			}
+			return false;
+		}
+
+		bool ParseValue(const FString& ValueIn, FGuid& ValueOut)
+		{
+			return FGuid::Parse(ValueIn, ValueOut);
+		}
+
+		template<typename TCollection>
+		typename std::enable_if<is_ue_set<TCollection>::value || is_ue_array<TCollection>::value, bool>::type
+			ParseValue(const FString& ValueIn, TCollection& ValueOut)
+		{
+			TArray<FString> TempArray;
 			ValueOut.Empty();
 			FString CleanValueIn = ValueIn.TrimQuotes();
-			CleanValueIn.RemoveSpacesInline();
-			if (CleanValueIn.ParseIntoArray(TempOut, TEXT(","), false) != 0)
+			if (CleanValueIn.ParseIntoArray(TempArray, TEXT(","), false) != 0)
 			{
-				ValueOut.Append(MoveTemp(TempOut));
+				for (FString& TempElem : TempArray)
+				{
+					TempElem.TrimStartAndEndInline();
+					ValueOut.Add(MoveTemp(TempElem));
+				}
 			}
 			else
 			{
@@ -157,17 +337,40 @@ namespace BuildPatchTool
 				// line and contains no commas.
 				ValueOut.Add(TEXT(""));
 			}
-
 			return true;
 		}
-	};
 
-	typedef TSharedRef<IToolMode> IToolModeRef;
-	typedef TSharedPtr<IToolMode> IToolModePtr;
+		bool ParseValue(const FString& ValueIn, TArray<uint8>& ValueOut)
+		{
+			// Here we are expecting a string into bytes, and for now, we are supporting Hex only.
+			const int32 NumChars = ValueIn.Len();
+			// An odd number of characters means the first byte is a padded nibble
+			int32 NumBytes = ValueIn.Len() / 2;
+			if (NumChars % 2 == 1)
+			{
+				++NumBytes;
+			}
+			ValueOut.Empty(NumBytes);
+			ValueOut.AddZeroed(NumBytes);
+			return ValueOut.Num() == 0 || HexToBytes(ValueIn, &ValueOut[0]) == NumBytes;
+		}
+
+		template<typename TEnum>
+		typename std::enable_if<std::is_enum<TEnum>::value, bool>::type
+			ParseValue(const FString& ValueIn, TEnum& ValueOut)
+		{
+			LexFromString(ValueOut, *ValueIn);
+			return ValueOut != TEnum::InvalidOrMax;
+		}
+	};
 
 	class FToolModeFactory
 	{
 	public:
-		static IToolModeRef Create(IBuildPatchServicesModule& BpsInterface);
+		typedef TFunction<IToolMode* (IBuildPatchServicesModule&, const TCHAR* /*CommandLine*/)> FToolModeCreateFunc;
+		typedef TMulticastDelegate<void(TMap<FString, FToolModeCreateFunc>&)> FModeRegistryDelegate;
+
+		static IToolMode* Create(IBuildPatchServicesModule& BpsInterface, const TCHAR* CommandLine);
+		static FModeRegistryDelegate& GetModeRegistryDelegate();
 	};
 }

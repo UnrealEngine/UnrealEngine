@@ -8,12 +8,6 @@ DEFINE_LOG_CATEGORY(LogFileAttributesParser);
 
 namespace BuildPatchServices
 {
-	FFileAttributes::FFileAttributes()
-		: bReadOnly(false)
-		, bCompressed(false)
-		, bUnixExecutable(false)
-	{}
-
 	class FFileAttributesParserImpl
 		: public FFileAttributesParser
 	{
@@ -74,6 +68,8 @@ namespace BuildPatchServices
 
 	bool FFileAttributesParserImpl::FileAttributesMetaToMap(const FString& AttributesList, TMap<FString, FFileAttributes>& FileAttributesMap)
 	{
+		const TCHAR RegexId = TEXT('R');
+		const TCHAR WildcardId = TEXT('W');
 		const TCHAR Quote = TEXT('\"');
 		const TCHAR EOFile = TEXT('\0');
 		const TCHAR EOLine = TEXT('\n');
@@ -85,7 +81,7 @@ namespace BuildPatchServices
 		while (*CharPtr != EOFile)
 		{
 			// Parse filename
-			while (*CharPtr != Quote && *CharPtr != EOFile){ ++CharPtr; }
+			while (FChar::IsWhitespace(*CharPtr) && *CharPtr != EOFile) { ++CharPtr; }
 			if (*CharPtr == EOFile)
 			{
 				if (!FoundFilename)
@@ -95,22 +91,50 @@ namespace BuildPatchServices
 				}
 				break;
 			}
-			const TCHAR* FilenameStart = ++CharPtr;
-			while (*CharPtr != Quote && *CharPtr != EOFile && *CharPtr != EOLine){ ++CharPtr; }
+			// make sure file starts with a quote
+			bool bUsualName = *CharPtr == Quote;
+			// make sure patterns starts with R" or W"
+			bool bRegexName = *CharPtr == RegexId && *(CharPtr + 1) == Quote;
+			bool bWildcardName = *CharPtr == WildcardId && *(CharPtr + 1) == Quote;
+			const TCHAR* FilenameStart = nullptr;
+			if (bUsualName)
+			{
+				// skip "
+				FilenameStart = ++CharPtr;
+			}
+			else if (bRegexName || bWildcardName)
+			{
+				// keep R" and W" in filename
+				FilenameStart = CharPtr;
+				// skip R" and W"
+				CharPtr += 2;
+			}
+			else
+			{
+				UE_LOG(LogFileAttributesParser, Error, TEXT("Did not find opening quote for filename. Pos:%d"), CharPtr - *AttributesList);
+				return false;
+			}
+			while (*CharPtr != Quote && *CharPtr != EOFile && *CharPtr != EOLine) { ++CharPtr; }
 			// Check we didn't run out of file
 			if (*CharPtr == EOFile)
 			{
-				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected end of file before next quote! Pos:%" SIZE_T_FMT), CharPtr - *AttributesList);
+				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected end of file before next quote! File names must be quoted. Pos:%" SIZE_T_FMT), CharPtr - *AttributesList);
 				return false;
 			}
 			// Check we didn't run out of line
-			if(*CharPtr == EOLine)
+			if (*CharPtr == EOLine)
 			{
-				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected end of line before next quote! Pos:%" SIZE_T_FMT), CharPtr - *AttributesList);
+				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected end of line before next quote! File names must be quoted. Pos:%" SIZE_T_FMT), CharPtr - *AttributesList);
 				return false;
 			}
 			// Save positions
 			const TCHAR* FilenameEnd = CharPtr++;
+			if (bRegexName || bWildcardName)
+			{
+				// we keep the closing " for pattern matchers
+				FilenameEnd++;
+				CharPtr++;
+			}
 			const TCHAR* AttributesStart = CharPtr;
 			// Parse keywords
 			while (*CharPtr != Quote && *CharPtr != EOFile && *CharPtr != EOLine){ ++CharPtr; }
@@ -124,11 +148,17 @@ namespace BuildPatchServices
 			// Save position
 			const TCHAR* EndOfLine = CharPtr;
 			// Grab info
-			FString Filename = FString::ConstructFromPtrSize(FilenameStart, FilenameEnd - FilenameStart).Replace(TEXT("\\"), TEXT("/"));
+			FString Filename = FString(FilenameEnd - FilenameStart, FilenameStart);
 			FFileAttributes& FileAttributes = FileAttributesMap.FindOrAdd(Filename);
 			TArray<FString> AttributeParamsArray;
 			FString AttributeParams = FString::ConstructFromPtrSize(AttributesStart, EndOfLine - AttributesStart);
 			AttributeParams.ParseIntoArrayWS(AttributeParamsArray);
+			if (AttributeParamsArray.Num() == 0)
+			{
+				UE_LOG(LogFileAttributesParser, Error, TEXT("No attributes have been set for %s"), *Filename);
+				Successful = false;
+			}
+
 			for (const FString& AttributeParam : AttributeParamsArray)
 			{
 				FString Key, Value;
@@ -146,6 +176,12 @@ namespace BuildPatchServices
 					Successful = false;
 				}
 			}
+			FileAttributes.InstallTags.Sort(TLess<FString>());
+		}
+
+		if (!Successful)
+		{
+			UE_LOG(LogFileAttributesParser, Error, TEXT("Please provide the correct attribute. If no attribute is needed, remove the file from the input."));
 		}
 
 		return Successful;

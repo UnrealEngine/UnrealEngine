@@ -102,7 +102,7 @@ namespace BuildPatchServices
 			AccumulatedRequestSpeed += Speed;
 			AverageSpeedSampleCount += 1;
 		}
-		else
+		else if (DownloadRecord.FailureReason != EHttpFailureReason::Cancelled)
 		{
 			NumFailedDownloads++;
 			InstallerAnalytics->RecordChunkDownloadError(DownloadRecord.Uri, DownloadRecord.ResponseCode, TEXT("DownloadFail"));

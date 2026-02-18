@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Generation/ManifestBuilder.h"
-#include "Misc/Paths.h"
+
 #include "Algo/Accumulate.h"
-#include "Data/ManifestData.h"
+#include "BuildPatchServicesModule.h"
+#include "BuildPatchUtil.h"
 #include "Common/FileSystem.h"
+#include "Data/ManifestData.h"
+#include "Misc/Paths.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogManifestBuilder, Log, All);
 DEFINE_LOG_CATEGORY(LogManifestBuilder);
@@ -42,7 +45,8 @@ namespace BuildPatchServices
 
 		virtual void AddChunkMatch(const FGuid& ChunkGuid, const FBlockStructure& Structure) override;
 		virtual bool FinalizeData(const TArray<FFileSpan>& FileSpans, TArray<FChunkInfo> ChunkInfo) override;
-		virtual bool SaveToFile(const FString& Filename) override;
+		virtual bool SaveToFile(const FString& Filename, FSHAHash* OutSHA1Hash, FMD5Hash* OutMD5Hash) override;
+		virtual FBuildPatchAppManifest& GetManifest() const override;
 
 	private:
 		TArray<FChunkPart> GetChunkPartsForFile(uint64 StartIdx, uint64 Size, TSet<FGuid>& ReferencedChunks);
@@ -52,7 +56,9 @@ namespace BuildPatchServices
 		const FManifestBuilderConfig Config;
 
 		FBuildPatchAppManifestRef Manifest;
-		TMap<FString, FFileAttributes> FileAttributesMap;
+		FGuid ManifestEncryptionSecretId;
+		TArray<uint8> ManifestEncryptionSecretKey;
+		FFileAttributesMap FileAttributesMap;
 		FBlockStructure BuildStructureAdded;
 
 		TMap<FGuid, TArray<FBlockStructure>> AllMatches;
@@ -78,6 +84,11 @@ namespace BuildPatchServices
 		Manifest->ManifestMeta.PrereqName = InDetails.PrereqName;
 		Manifest->ManifestMeta.PrereqPath = InDetails.PrereqPath;
 		Manifest->ManifestMeta.PrereqArgs = InDetails.PrereqArgs;
+		Manifest->ManifestMeta.UninstallActionPath = InDetails.UninstallActionPath;
+		Manifest->ManifestMeta.UninstallActionArgs = InDetails.UninstallActionArgs;
+		ManifestEncryptionSecretId = InDetails.EncryptionSecretId;
+		ManifestEncryptionSecretKey = InDetails.EncryptionSecretKey;
+
 		for (const auto& CustomField : InDetails.CustomFields)
 		{
 			EVariantTypes VarType = CustomField.Value.GetType();
@@ -119,11 +130,14 @@ namespace BuildPatchServices
 		// For each file create its manifest.
 		for (const FFileSpan& FileSpan : FileSpans)
 		{
-			FFileAttributes FileAttributes = FileAttributesMap.FindRef(FileSpan.Filename);
+			FFileAttributes FileAttributes = FileAttributesMap.Find(FileSpan.Filename);
 			Manifest->FileManifestList.FileList.AddDefaulted();
 			FFileManifest& FileManifest = Manifest->FileManifestList.FileList.Last();
 			FileManifest.Filename = FileSpan.Filename;
-			FMemory::Memcpy(FileManifest.FileHash.Hash, FileSpan.SHAHash.Hash, FSHA1::DigestSize);
+			FileManifest.MD5Hash = FileSpan.MD5Hash;
+			FileManifest.SHA1Hash = FileSpan.SHA1Hash;
+			FileManifest.SHA256Hash = FileSpan.SHA256Hash;
+			FileManifest.MIMEType = FileSpan.MIMEType;
 			FileManifest.InstallTags = FileAttributes.InstallTags.Array();
 			FileManifest.SymlinkTarget = FileSpan.SymlinkTarget;
 			if (FileAttributes.bReadOnly)
@@ -205,20 +219,43 @@ namespace BuildPatchServices
 			return false;
 		}
 
+		if (Manifest->ManifestMeta.FeatureLevel <= EFeatureLevel::UsesRuntimeGeneratedBuildId)
+		{
+			Manifest->ManifestMeta.BuildId = FBuildPatchUtils::GetBackwardsCompatibleBuildId(Manifest->ManifestMeta);
+		}
+
+		if (ManifestEncryptionSecretId.IsValid())
+		{
+			if (!Manifest->EncryptData(ManifestEncryptionSecretId, ManifestEncryptionSecretKey))
+			{
+				UE_LOG(LogManifestBuilder, Error, TEXT("Generated manifest failed to encrypt properly."));
+				return false;
+			}
+		}
+
 		// Everything seems fine.
 		bFinalizationSucceeded = true;
 		return true;
 	}
 
-	bool FManifestBuilder::SaveToFile(const FString& Filename)
+	bool FManifestBuilder::SaveToFile(const FString& Filename, FSHAHash* OutSHA1Hash, FMD5Hash* OutMD5Hash)
 	{
 		// Check that previous validation from FinalizeData succeeded, the error should have been picked up.
 		bool bSuccess = false;
 		if (bFinalizationSucceeded)
 		{
 			const FString TmpFilename = Filename + TEXT("tmp");
-			bSuccess = Manifest->SaveToFile(TmpFilename, Manifest->ManifestMeta.FeatureLevel);
-			bSuccess = FileSystem->MoveFile(*Filename, *TmpFilename) && bSuccess;
+			bSuccess = Manifest->SaveToFile(TmpFilename, Manifest->ManifestMeta.FeatureLevel, OutSHA1Hash, OutMD5Hash);
+			if (!bSuccess)
+			{
+				UE_LOG(LogManifestBuilder, Error, TEXT("Could not export manifest to %s."), *TmpFilename);
+				return bSuccess;
+			}
+			bSuccess = FileSystem->MoveFile(*Filename, *TmpFilename);
+			if (!bSuccess)
+			{
+				UE_LOG(LogManifestBuilder, Error, TEXT("Could not move manifest from %s to %s."), *TmpFilename, *Filename);
+			}
 		}
 		else
 		{
@@ -227,9 +264,20 @@ namespace BuildPatchServices
 		return bSuccess;
 	}
 
+	FBuildPatchAppManifest& FManifestBuilder::GetManifest() const
+	{
+		check(bFinalizationSucceeded);
+		return *Manifest;
+	}
+
 	TArray<FChunkPart> FManifestBuilder::GetChunkPartsForFile(uint64 FileStart, uint64 FileSize, TSet<FGuid>& ReferencedChunks)
 	{
 		TArray<FChunkPart> FileChunkParts;
+		// Short circuit empty files
+		if (FileSize == 0)
+		{
+			return FileChunkParts;
+		}
 		// Collect all matching blocks.
 		TArray<FFileBlock> MatchingBlocks;
 		uint64 FileEnd = FileStart + FileSize;

@@ -12,6 +12,7 @@
 #include "Installer/Controllable.h"
 #include "Common/SpeedRecorder.h"
 #include "BuildPatchInstall.h"
+#include "Async/Future.h"
 
 
 // Forward declarations
@@ -20,6 +21,7 @@ struct FResumeData;
 struct FFileConstructionState;
 class FBuildPatchAppManifest;
 enum class EConstructionError : uint8;
+enum class EFileStage : uint8;
 
 class IBuildInstallerSharedContext;
 class FChunkBackingStore;
@@ -74,6 +76,11 @@ namespace BuildPatchServices
 
 		// The install mode used for this installation.
 		EInstallMode InstallMode;
+		// Whether we are needing to use SHA1 hash string value as filename for temp staging files.
+		bool bUseSHA1StageFilenames;
+
+		// If true, fail the installation if the manifest contains a symlink.
+		bool bRejectSymlinks = false;
 
 		// The location where memory overflow will get written to.
 		FString BackingStoreDirectory;
@@ -136,10 +143,16 @@ namespace BuildPatchServices
 		// IControllable interface begin.
 		virtual void SetPaused(bool bInIsPaused) override;
 		virtual void Abort() override;
+
+		virtual void Reset() override
+		{
+			// This should _never_ be called. I'm not sure how you can Reset() a constructor..
+			check(false);
+		}
 		// IControllable interface end.
 
 		void WakeUpDispatch();
-
+		
 		/**
 		 * Get the disk space that was required to perform the installation. This can change over time and indicates the required
 		 * space to _finish_ the installation from the current state. It is not initialized until after resume is processed and returns
@@ -158,11 +171,24 @@ namespace BuildPatchServices
 		uint64 GetAvailableDiskSpace();
 
 		/**
+		 * Gets flag indicating that at least one file is corrupt due to invalid hash sum.
+		 * @return	true if at least one file is corrupt.
+		 */
+		bool HasCorruptFiles() const;
+
+		/**
 		 * Broadcasts with full filepath to file that the constructor is about to delete in order to free up space.
 		 * @return	Reference to the event object.
 		 */
-		DECLARE_EVENT_OneParam(FBuildPatchFileConstructor, FOnBeforeDeleteFile, const FString& /*BuildFile*/);
+		DECLARE_EVENT_OneParam(FBuildPatchFileConstructor, FOnBeforeDeleteFile, const FString& /*FullFilePath*/);
 		FOnBeforeDeleteFile& OnBeforeDeleteFile();
+
+		/**
+		 * Broadcasts with the build relative path for a file that has finished being staged (including by a previous incomplete installation).
+		 * @return	Reference to the event object.
+		 */
+		DECLARE_EVENT_OneParam(FBuildPatchFileConstructor, FOnFileIsStaged, const FString& /*BuildFilename*/);
+		FOnFileIsStaged& OnFileIsStaged();
 
 		void GrabFilesInstalledToMemory(TMap<FString, TArray64<uint8>>& OutFilesInstalledToMemory)
 		{
@@ -192,18 +218,31 @@ namespace BuildPatchServices
 		 */
 		uint64 CalculateInProgressDiskSpaceRequired(const FFileManifest& InProgressFileManifest, uint64 InProgressFileSize);
 
-		// Calculates the amount of disk space we need to finish the install, needs to be called on file boundaries on the construct thread.
-		uint64 CalculateDiskSpaceRequirementsWithDeleteDuringInstall();
+		/**
+		 * Calculates the amount of disk space we need to finish the install, needs to be called on file boundaries on the construct thread.
+		 * @param InProgressFileSize		The remaining size required for the file currently being constructed.
+		 * @return Number of bytes needed to complete the installation, or zero if space will be freed by removing chunks.
+		 */
+		uint64 CalculateDiskSpaceRequirementsWithDeleteDuringInstall(int64 InProgressFileSize);
 
 		/**
 		 * Sequentially build the files required, potentially skipping already created files or resuming partial
 		 * files.
 		 */
-		void ConstructFiles(const FResumeData& ResumeData);
+		void ConstructFiles(FResumeData& ResumeData);
 
 	private:
 		// The configuration for the constructor.
 		const FFileConstructorConfig Configuration;
+
+		// A flag marking that we a running.
+		bool bIsRunning;
+
+		// A flag marking that we initialized correctly.
+		bool bIsInited;
+
+		// A flag marking that our init returned a failure (true means failed).
+		bool bInitFailed;
 
 		// A flag marking that we told the chunk cache to queue required downloads.
 		bool bIsDownloadStarted;
@@ -236,6 +275,8 @@ namespace BuildPatchServices
 			// constructed in order, we only track the file that will be harvested last. If this
 			// file has no dependencies this is -1
 			int32 LatestDependentInstallSource = -1;
+			// Name of the staging file. It may be obfuscated if bUseSHA1StageFilenames is true.
+			FString StagingFilename;
 		};
 
 		// The in-oder list of files to construct. The array is parallel with Configuration.ConstructList.
@@ -262,6 +303,8 @@ namespace BuildPatchServices
 
 		// Pointer to the chunk reference tracker.
 		IChunkReferenceTracker* ChunkReferenceTracker;
+
+		std::atomic<int32> RemainingChunkCount = TNumericLimits<int32>::Max();
 
 		// Pointer to the installer error class.
 		IInstallerError* InstallerError;
@@ -300,7 +343,9 @@ namespace BuildPatchServices
 
 		// Event executed before deleting an old installation file.
 		FOnBeforeDeleteFile BeforeDeleteFileEvent;
-
+		// Event executed when a file has now been staged or was previously staged.
+		FOnFileIsStaged FileIsStagedEvent;
+		
 
 		TArray<FEvent*> ThreadWakeups;
 		TArray<TArray<IConstructorChunkSource::FRequestProcessFn>> ThreadJobPostings;
@@ -334,10 +379,19 @@ namespace BuildPatchServices
 		void OpenFileToConstruct(FFileConstructionState& CurrentFile);
 		bool HandleInitialDiskSizeCheck(const FFileManifest& CurrentFileManifest, int64 BytesInToCurrentFile);
 		bool HarvestChunksForCompletedFile(const FString& InstallationDirectory, const FString& FilenameInManifest);
-		void CompleteConstructedFile(FFileConstructionState& CurrentFile);
+		void CompleteConstructedFile(FFileConstructionState& CurrentFile, FResumeData& ResumeData);
+
+		// Determine and return the file stage based on its existence and file size.
+		EFileStage GetFileStage(const FFileConstructionState& CurrentFile, const FResumeData& ResumeData) const;
+
+		// Initialize and validate.
 		void InitFile(FFileConstructionState& CurrentFile, const FResumeData& ResumeData);
+		
+		// Removes staged files that are no longer required for the current operation.
+		void RemoveUnnecessaryStagedFiles(const FString& StagingDirectory) const;
 
-
+		// Set of files considered corrupt due to an invalid hash sum.
+		TSet<FString> CorruptFiles;
 
 	public:
 		struct FBackingStoreStats
@@ -464,4 +518,5 @@ namespace BuildPatchServices
 namespace FileConstructorHelpers
 {
 	uint64 CalculateRequiredDiskSpace(const FBuildPatchAppManifestPtr& CurrentManifest, const FBuildPatchAppManifestRef& BuildManifest, const BuildPatchServices::EInstallMode& InstallMode, const TSet<FString>& InstallTags);
+	bool CheckRemainingDiskSpace(const FString& InstallDirectory, uint64 RemainingBytesRequired, uint64& OutAvailableDiskSpace);
 }

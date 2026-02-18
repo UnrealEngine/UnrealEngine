@@ -51,7 +51,8 @@ namespace BuildPatchServices
 			IFileSystem* FileSystem, 
 			IInstallChunkSourceStat* InstallChunkSourceStat, 
 			const TMultiMap<FString, FBuildPatchAppManifestRef>& InstallationSources,
-			const TSet<FGuid>& ChunksThatWillBeNeeded,
+			const TSet<FGuid>& ChunksThatWillBeNeeded, 
+			bool bAllowLoadingAnyChunk,
 			const TMap<FString, FString>& InPerFileSubdirectories);
 	};
 

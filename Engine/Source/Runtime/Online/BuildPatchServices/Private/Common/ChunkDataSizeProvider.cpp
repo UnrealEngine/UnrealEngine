@@ -2,6 +2,7 @@
 
 #include "Common/ChunkDataSizeProvider.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeRWLock.h"
 #include "BuildPatchUtil.h"
 
 namespace BuildPatchServices
@@ -10,6 +11,14 @@ namespace BuildPatchServices
 		: public IChunkDataSizeProvider
 	{
 	public:
+		FChunkDataSizeProvider(const TArray<FBuildPatchAppManifestPtr>& InitialManifests)
+		{
+			for (const FBuildPatchAppManifestPtr& InitialManifest : InitialManifests)
+			{
+				AddManifestData(InitialManifest);
+			}
+		}
+
 		// Begin IDataSizeProvider
 		virtual uint64 GetDownloadSize(const FString& Identifier) const override
 		{
@@ -113,8 +122,8 @@ namespace BuildPatchServices
 		mutable FCriticalSection ManifestsCS;
 	};
 	
-	IChunkDataSizeProvider* FChunkDataSizeProviderFactory::Create()
+	IChunkDataSizeProvider* FChunkDataSizeProviderFactory::Create(const TArray<FBuildPatchAppManifestPtr>& InitialManifests)
 	{
-		return new FChunkDataSizeProvider();
+		return new FChunkDataSizeProvider(InitialManifests);
 	}
 }

@@ -335,11 +335,11 @@ void FFileAttributionSpec::MakeUnit()
 		ChunkPart.Size = 64;
 		FFileManifest FileManifest;
 		FileManifest.Filename = File;
-		FSHA1::HashBuffer(*FGuid::NewGuid().ToString(), sizeof(TCHAR) * 32, FileManifest.FileHash.Hash);
+		FSHA1::HashBuffer(*FGuid::NewGuid().ToString(), sizeof(TCHAR) * 32, FileManifest.SHA1Hash.Hash);
 		FileManifest.ChunkParts.Add(ChunkPart);
-		FileManifest.FileMetaFlags |= ReadOnlyFiles.Contains(File) ? BuildPatchServices::EFileMetaFlags::ReadOnly : BuildPatchServices::EFileMetaFlags::None;
-		FileManifest.FileMetaFlags |= CompressedFiles.Contains(File) ? BuildPatchServices::EFileMetaFlags::Compressed : BuildPatchServices::EFileMetaFlags::None;
-		FileManifest.FileMetaFlags |= ExeFiles.Contains(File) ? BuildPatchServices::EFileMetaFlags::UnixExecutable : BuildPatchServices::EFileMetaFlags::None;
+		FileManifest.FileMetaFlags |= ReadOnlyFiles.Contains(File) ? EFileMetaFlags::ReadOnly : EFileMetaFlags::None;
+		FileManifest.FileMetaFlags |= CompressedFiles.Contains(File) ? EFileMetaFlags::Compressed : EFileMetaFlags::None;
+		FileManifest.FileMetaFlags |= ExeFiles.Contains(File) ? EFileMetaFlags::UnixExecutable : EFileMetaFlags::None;
 		FileManifest.FileSize = Algo::Accumulate<int64>(FileManifest.ChunkParts, 0, [] (int64 Count, const FChunkPart& Element) { return Count + Element.Size; });
 		MockNewManifest->BuildFileList.Add(File);
 		MockNewManifest->FileManifests.Add(File, FileManifest);
@@ -350,7 +350,7 @@ void FFileAttributionSpec::MakeUnit()
 		}
 		else if (ChangedFiles.Contains(File))
 		{
-			FSHA1::HashBuffer(*FGuid::NewGuid().ToString(), sizeof(TCHAR) * 32, FileManifest.FileHash.Hash);
+			FSHA1::HashBuffer(*FGuid::NewGuid().ToString(), sizeof(TCHAR) * 32, FileManifest.SHA1Hash.Hash);
 			MockOldManifest->BuildFileList.Add(File);
 			MockOldManifest->FileManifests.Add(File, FileManifest);
 		}

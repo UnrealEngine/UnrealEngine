@@ -5,7 +5,10 @@
 #include "Modules/ModuleInterface.h"
 #include "Interfaces/IBuildInstaller.h"
 #include "Interfaces/IBuildStatistics.h"
+#include "Interfaces/IChunkDeltaOptimiser.h"
+#include "Interfaces/IDirectoryChunker.h"
 #include "Interfaces/IPatchDataEnumeration.h"
+#include "Interfaces/IChunkHarvester.h"
 #include "BuildPatchSettings.h"
 
 class IAnalyticsProvider;
@@ -15,6 +18,8 @@ class IAnalyticsProvider;
  */
 DECLARE_DELEGATE_OneParam(FBuildPatchInstallerDelegate, const IBuildInstallerRef&);
 DECLARE_DELEGATE_TwoParams(FBuildPatchBoolManifestDelegate, bool, IBuildManifestRef);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FSingleChunkWrittenDelegate, FString /* Filename */, FString /* MD5Hash */);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FManifestCreatedDelegate, FString /* Filename */, FString /* SHA1Hash */, FString /* MD5Hash */);
 
 namespace ECompactifyMode
 {
@@ -55,16 +60,37 @@ public:
 	/**
 	 * Factory providing construction of a build statistics class.
 	 * @param Installer     The installer to create a build statistics for.
-	 * @return an instance of an IBuildStatistics implementation. 
+	 * @return an instance of an IBuildStatistics implementation.
 	 */
 	virtual BuildPatchServices::IBuildStatisticsRef CreateBuildStatistics(const IBuildInstallerRef& Installer) const = 0;
 
 	/**
+	 * Factory providing construction of a directory chunker class.
+	 * @param Configuration         Specifies the settings for the operation.  See BuildPatchServices::FDirectoryChunkerConfiguration comments.
+	 * @return an instance of an IDirectoryChunker implementation.
+	 */
+	virtual BuildPatchServices::IDirectoryChunkerRef CreateDirectoryChunker(BuildPatchServices::FDirectoryChunkerConfiguration Configuration) const = 0;
+
+	/**
 	 * Factory providing construction of a patch data enumeration class.
 	 * @param Configuration         Specifies the settings for the operation.  See BuildPatchServices::FPatchDataEnumerationConfiguration comments.
-	 * @return an instance of an IPatchDataEnumeration implementation. 
+	 * @return an instance of an IPatchDataEnumeration implementation.
 	 */
 	virtual BuildPatchServices::IPatchDataEnumerationRef CreatePatchDataEnumeration(BuildPatchServices::FPatchDataEnumerationConfiguration Configuration) const = 0;
+
+	/**
+	 * Factory providing construction of a chunk delta optimiser class.
+	 * @param Configuration         Specifies the settings for the operation.  See BuildPatchServices::FChunkDeltaOptimiserConfiguration comments.
+	 * @return an instance of an IChunkDeltaOptimiser implementation.
+	 */
+	virtual BuildPatchServices::IChunkDeltaOptimiserRef CreateChunkDeltaOptimiser(BuildPatchServices::FChunkDeltaOptimiserConfiguration Configuration) const = 0;
+
+	/**
+	 * Factory providing construction of a chunk harvester class.
+	 * @param Configuration         Specifies the settings for the operation.  See BuildPatchServices::FChunkHarvesterConfiguration comments.
+	 * @return an instance of an IChunkHarvester implementation.
+	 */
+	virtual BuildPatchServices::IChunkHarvesterRef CreateChunkHarvester(BuildPatchServices::FChunkHarvesterConfiguration Configuration) const = 0;
 
 	/**
 	 * Loads a Build Manifest from file and returns the interface
@@ -146,26 +172,31 @@ public:
 	virtual bool UnregisterAppInstallation(const FString AppInstallDirectory) = 0;
 
 	/**
+	 * Registers an encryption secret. This information is used by installers to decrypt patch data that references this secret.
+	 * @param EncryptionSecretId    The ID for the secret key.
+	 * @param EncryptionSecretKey   The secret key.
+	 */
+	virtual void RegisterEncryptionSecret(const FGuid& EncryptionSecretId, TArray<uint8> EncryptionSecretKey) = 0;
+
+	/**
+	 * Unregisters an encryption secret.
+	 * @param EncryptionSecretId    The ID for the secret key.
+	 * @return returns true if the secret existed and was removed.
+	 */
+	virtual bool UnregisterEncryptionSecret(const FGuid& EncryptionSecretId) = 0;
+
+	/**
+	 * Generates random data via OpenSSL.
+	 * @param OutData    The object to fill with random data.
+	 * @return returns true if OpenSSL was able to generate random data.
+	*/
+	virtual bool CreateRandomBytes(const TArrayView<uint8> OutData) = 0;
+
+	/**
 	 * Call to force the exit out of all current installers, optionally blocks until threads have exited and complete delegates are called.
 	 * @param WaitForThreads		If true, will block on threads exit and completion delegates
 	 */
 	virtual void CancelAllInstallers(bool WaitForThreads) = 0;
-
-	/**
-	 * Processes a Build directory to create chunks for new data and produce a manifest, saved to the provided cloud directory.
-	 * NOTE: This function is blocking and will not return until finished.
-	 * @param Configuration         Specifies the settings for the operation. See BuildPatchServices::FChunkBuildConfiguration comments.
-	 * @return true if successful.
-	 */
-	virtual bool ChunkBuildDirectory(const BuildPatchServices::FChunkBuildConfiguration& Configuration) = 0;
-
-	/**
-	 * Process a pair of manifests to produce additional delta data which reduces the patch directly between them.
-	 * NOTE: This function is blocking and will not return until finished.
-	 * @param Configuration         Specifies the settings for the operation. See BuildPatchServices::FChunkDeltaOptimiserConfiguration comments.
-	 * @return true if successful.
-	 */
-	virtual bool OptimiseChunkDelta(const BuildPatchServices::FChunkDeltaOptimiserConfiguration& Configuration) = 0;
 
 	/**
 	 * Processes a Cloud Directory to identify and delete any orphaned chunks or files.
@@ -174,14 +205,6 @@ public:
 	 * @return true if successful.
 	 */
 	virtual bool CompactifyCloudDirectory(const BuildPatchServices::FCompactifyConfiguration& Configuration) = 0;
-
-	/**
-	 * Saves info for an enumeration of patch data referenced from an input file of known format, to a specified output file.
-	 * NOTE: THIS function is blocking and will not return until finished.
-	 * @param Configuration         Specifies the settings for the operation. See BuildPatchServices::FPatchDataEnumerationConfiguration comments.
-	 * @return true if successful.
-	 */
-	virtual bool EnumeratePatchData(const BuildPatchServices::FPatchDataEnumerationConfiguration& Configuration) = 0;
 
 	/**
 	 * Searches a given directory for chunk and chunkdb files, and verifies their integrity uses the hashes in the files.
@@ -216,6 +239,18 @@ public:
 	virtual bool MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath) = 0;
 
 	/**
+	 * Takes two manifests as input, in order to merge together producing a new manifest containing all files.
+	 * NOTE: THIS function is blocking and will not return until finished. Don't run on main thread.
+	 * @param ManifestFilePathA         A full file path for the base manifest to be loaded.
+	 * @param ManifestFilePathB         A full file path for the merge manifest to be loaded, by default files in B will stomp over A.
+	 * @param NewVersionString          The new version string for the build, all other meta will be copied from B.
+	 * @param FilesFromA                A set containing the files that should be kept from ManifestA.
+	 * @param FilesFromB                A set containing the files that should be kept from ManifestB.
+	 * @return resulting manifest if successful.
+	 */
+	virtual IBuildManifestPtr MergeManifests(const IBuildManifestRef& ManifestA, const IBuildManifestRef& ManifestB, const FString& NewVersionString, const TSet<FString>& FilesFromA, const TSet<FString>& FilesFromB) = 0;
+
+	/**
 	 * Takes two manifests as input and outputs the details of the patch.
 	 * NOTE: THIS function is blocking and will not return until finished. Don't run on main thread.
 	 * @param Configuration         Specifies the settings for the operation. See BuildPatchServices::FDiffManifestsConfiguration comments.
@@ -235,10 +270,43 @@ public:
 	UE_DEPRECATED(4.21, "MakeManifestFromJSON(const FString& ManifestJSON) has been deprecated.  Please use MakeManifestFromData(const TArray<uint8>& ManifestData) instead.")
 	virtual IBuildManifestPtr MakeManifestFromJSON(const FString& ManifestJSON) = 0;
 
-	UE_DEPRECATED(4.21, "Please use ChunkBuildDirectory instead.")
+	UE_DEPRECATED(4.16, "EnumerateManifestData(const FString& ManifestFilePath, const FString& OutputFile, bool bIncludeSizes) has been deprecated.  Please use CreatePatchDataEnumeration(BuildPatchServices::FPatchDataEnumerationConfiguration Configuration) instead.")
+	virtual bool EnumerateManifestData(const FString& ManifestFilePath, const FString& OutputFile, bool bIncludeSizes)
+	{
+		BuildPatchServices::FPatchDataEnumerationConfiguration Configuration;
+		Configuration.InputFile = ManifestFilePath;
+		Configuration.OutputFile = OutputFile;
+		Configuration.bIncludeSizes = bIncludeSizes;
+		BuildPatchServices::IPatchDataEnumerationRef PatchDataEnumeration = CreatePatchDataEnumeration(MoveTemp(Configuration));
+		return PatchDataEnumeration->Run();
+	}
+
+	UE_DEPRECATED(4.23, "ChunkBuildDirectory(const BuildPatchServices::FChunkBuildConfiguration& Configuration) has been deprecated.  Please use CreateDirectoryChunker(BuildPatchServices::FDirectoryChunkerConfiguration Configuration) instead.")
+	virtual bool ChunkBuildDirectory(const BuildPatchServices::FChunkBuildConfiguration& Configuration)
+	{
+		BuildPatchServices::IDirectoryChunkerRef DirectoryChunker = CreateDirectoryChunker(Configuration);
+		return DirectoryChunker->Run();
+	}
+
+	UE_DEPRECATED(4.23, "EnumeratePatchData(const BuildPatchServices::FPatchDataEnumerationConfiguration& Configuration) has been deprecated.  Please use CreatePatchDataEnumeration(BuildPatchServices::FPatchDataEnumerationConfiguration Configuration) instead.")
+	virtual bool EnumeratePatchData(const BuildPatchServices::FPatchDataEnumerationConfiguration& Configuration)
+	{
+		BuildPatchServices::IPatchDataEnumerationRef PatchDataEnumeration = CreatePatchDataEnumeration(Configuration);
+		return PatchDataEnumeration->Run();
+	}
+
+	UE_DEPRECATED(4.23, "OptimiseChunkDelta(const BuildPatchServices::FChunkDeltaOptimiserConfiguration& Configuration) has been deprecated.  Please use CreateChunkDeltaOptimiser(BuildPatchServices::FChunkDeltaOptimiserConfiguration Configuration) instead.")
+	virtual bool OptimiseChunkDelta(const BuildPatchServices::FChunkDeltaOptimiserConfiguration& Configuration)
+	{
+		BuildPatchServices::IChunkDeltaOptimiserRef ChunkDeltaOptimiser = CreateChunkDeltaOptimiser(Configuration);
+		return ChunkDeltaOptimiser->Run();
+	}
+
+	UE_DEPRECATED(4.21, "GenerateChunksManifestFromDirectory(const BuildPatchServices::FGenerationConfiguration& Configuration) has been deprecated.  Please use CreateDirectoryChunker(BuildPatchServices::FDirectoryChunkerConfiguration Configuration) instead.")
 	virtual bool GenerateChunksManifestFromDirectory(const BuildPatchServices::FGenerationConfiguration& Configuration)
 	{
-		return ChunkBuildDirectory(Configuration);
+		BuildPatchServices::IDirectoryChunkerRef DirectoryChunker = CreateDirectoryChunker(Configuration);
+		return DirectoryChunker->Run();
 	}
 
 	UE_DEPRECATED(4.23, "StartBuildInstall(IBuildManifestPtr, IBuildManifestPtr, const FString&, FBuildPatchBoolManifestDelegate, bool, TSet<FString>) has been deprecated.  Please use CreateBuildInstaller(BuildPatchServices::FBuildInstallerConfiguration, FBuildPatchInstallerDelegate) instead, followed by IBuildInstaller::StartInstallation.")

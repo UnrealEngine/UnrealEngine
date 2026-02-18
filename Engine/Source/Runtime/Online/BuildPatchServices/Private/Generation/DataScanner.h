@@ -29,7 +29,14 @@ namespace BuildPatchServices
 		uint32 WindowSize;
 	};
 
-	typedef TTuple<FBlockRange, FFilenameId, TSet<FString>, uint64> FScannerFileElement;
+	struct FScannerFileElement
+	{
+		FBlockRange FileScannerRange;
+		FFilenameId ScanFilename;
+		TSet<FString> ScanTagSet;
+		uint64 ScannerFileLocation;
+	};
+	
 	typedef TDoubleLinkedList<FScannerFileElement> FScannerFilesList;
 	typedef FScannerFilesList::TDoubleLinkedListNode FScannerFilesListNode;
 
@@ -58,7 +65,7 @@ namespace BuildPatchServices
 	class FDataScannerFactory
 	{
 	public:
-		static IDataScanner* Create(const TArray<uint32>& ChunkWindowSizes, const TArray<uint8>& Data, const ICloudEnumeration* CloudEnumeration, FStatsCollector* StatsCollector);
+		static IDataScanner* Create(const TArray<uint32>& ChunkWindowSizes, const TArray<uint8>& Data, const ICloudEnumeration* CloudEnumeration, FStatsCollector* StatsCollector, uint64 DataOffset);
 	};
 
 	class FDeltaScannerFactory

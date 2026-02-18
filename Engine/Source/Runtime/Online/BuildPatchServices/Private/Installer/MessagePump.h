@@ -54,9 +54,18 @@ namespace BuildPatchServices
 		virtual bool SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) = 0;
 
 		/**
+		 * Sends out a request to resolve the uri to the delta file location
+		 * @param Request   Request for the delta file location
+		 * @param OnResponse   A delegate to call with a response to delta location
+		 */
+		virtual void SendRequest(FDeltaUriRequest Request, TFunction<void(FExpiratedUrisResponse)> OnResponse) = 0;
+
+		/**
 		 * Dequeues received messages, pushing them to the provided handlers.
 		 * NOTE: PumpMessages, RegisterMessageHandler, and UnregisterMessageHandler MUST all be called from the same thread.
+		 * @param Handlers      The array of handlers.
 		 */
+		virtual void PumpMessages(const TArray<FMessageHandler*>& Handlers) = 0;
 		virtual void PumpMessages() = 0;
 
 		/**

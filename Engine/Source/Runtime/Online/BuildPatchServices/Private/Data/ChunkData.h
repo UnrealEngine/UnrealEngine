@@ -5,11 +5,14 @@
 #include "Misc/SecureHash.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Guid.h"
+
+#include "Common/Crypto.h"
 #include "BuildPatchFeatureLevel.h"
 
 namespace BuildPatchServices
 {
 	class IFileSystem;
+	class ICloudChunkSourceStat;
 
 	// Constant for the legacy fixed chunk window size, which was 1MiB.
 	static const uint32 LegacyFixedChunkWindow = 1024 * 1024;
@@ -19,13 +22,13 @@ namespace BuildPatchServices
 	 */
 	enum class EChunkStorageFlags : uint8
 	{
-		None = 0x00,
+		RawData = 0x00,
 
 		// Flag for compressed data.
 		Compressed = 0x01,
 
 		// Flag for encrypted. If also compressed, decrypt first. Encryption will ruin compressibility.
-		Encrypted = 0x02,
+		Encrypted = 0x02
 	};
 	ENUM_CLASS_FLAGS(EChunkStorageFlags);
 
@@ -41,6 +44,9 @@ namespace BuildPatchServices
 
 		// Flag for FSHA1 class used, stored in SHAHash on header.
 		Sha1 = 0x02,
+
+		// Flag for AES AuthTag being present in header header.
+		AesAuthTag = 0x02,
 	};
 	ENUM_CLASS_FLAGS(EChunkHashFlags);
 
@@ -81,6 +87,13 @@ namespace BuildPatchServices
 		// The size of the file is too big to handle 
 		FileSizeTooBig,
 
+		// If the decryption key necessary has not been provided, this result is given.
+		// It is up to the calling code to tell whether this is acceptable (expected preloading for example).
+		MissingSecretKey,
+
+		// The data was saved encrypted, and we had the secret key, but decryption failed.
+		DecryptionFailure,
+
 		// The operation was aborted.
 		Aborted
 	};
@@ -104,7 +117,15 @@ namespace BuildPatchServices
 		BadArchive,
 
 		// There was a serialization problem when writing to the chunk file.
-		SerializationError
+		SerializationError,
+
+		// If we were asked to encrypted saved out chunks but did not get the key, we cannot save at all.
+		MissingEncryptionKey,
+
+		// If the crypto interface returns an error.
+		EncryptionFail,
+
+		InvalidOrMax
 	};
 
 	/**
@@ -131,6 +152,8 @@ namespace BuildPatchServices
 		uint32 HeaderSize;
 		// The GUID for this data.
 		FGuid Guid;
+		// An ID that identifies the encryption secret required to decrypt this chunk. This is blank if the chunk is not encrypted.
+		FGuid EncryptionSecretId;
 		// The size of this data compressed.
 		uint32 DataSizeCompressed;
 		// The size of this data uncompressed.
@@ -143,6 +166,8 @@ namespace BuildPatchServices
 		uint64 RollingHash;
 		// The FSHA hashed value for this chunk data.
 		FSHAHash SHAHash;
+		// The 16 byte AuthTag space used for AES encryption, which is an additional integrity check value.
+		FAESAuthTag AESAuthTag;
 	};
 
 	// Some helper constants for dealing with chunks that are full of one single byte, usually padding.
@@ -217,6 +242,8 @@ namespace BuildPatchServices
 		uint32 Offset;
 		// The size of this part.
 		uint32 Size;
+		// Determine whether the chunk is from delta file or manifest (default).
+		bool bChunkFromDelta = false;
 	};
 
 	/**
@@ -238,19 +265,26 @@ namespace BuildPatchServices
 	 */
 	struct FChunkInfo
 	{
-		FChunkInfo();
 		// The GUID for this data.
 		FGuid Guid;
 		// The FRollingHash hashed value for this chunk data.
-		uint64 Hash;
+		uint64 Hash = 0;
 		// The FSHA hashed value for this chunk data.
 		FSHAHash ShaHash;
 		// The group number this chunk divides into.
-		uint8 GroupNumber;
-		// The window size for this chunk.
-		uint32 WindowSize;
+		uint8 GroupNumber = 0;
+		// The size of this data compressed.
+		uint32 DataSizeCompressed = 0;
+		// The size of this data uncompressed (also known as window size in older algorithms).
+		uint32 DataSizeUncompressed = 1048576;
 		// The file download size for this chunk.
-		int64 FileSize;
+		int64 FileSize = 0;
+		// The ID of the encryption secret key used by this chunk.
+		FGuid EncryptionSecretId;
+		// The 16 byte AuthTag space used for AES encryption, which is an additional integrity check value.
+		FAESAuthTag AESAuthTag;
+		// Determine whether the chunk is from delta file or manifest (default).
+		bool bChunkFromDelta = false;
 	};
 
 	/**
@@ -384,31 +418,41 @@ namespace BuildPatchServices
 		virtual IChunkDataAccess* LoadFromArchive(FArchive& Archive, EChunkLoadResult& OutLoadResult) const = 0;
 		
 		/**
+		 * Loads a chunk from an archive and provide the "task" to decrypt and decode loaded data.
+		 * @param Archive           The archive.
+		 * @param OutLoadResult     Receives the result, indicating the error reason if return value is nullptr.
+		 * @return the function, returning a pair: 
+		 *  - code indicating the error reason;
+		 *  - ptr to an allocated IChunkDataAccess holding the data, nullptr if failed to async load.
+		 */
+		virtual TFunction<TPair<EChunkLoadResult, IChunkDataAccess*>()> LoadFromArchiveAsync(FArchive& Archive) const = 0;
+
+		/**
 		 * Saves a chunk to a file on disk or network.
 		 * @param Filename          The full file path to the file.
-		 * @param ChunkDataAccess   Ptr to the chunk data to save.
+		 * @param ChunkDataAccess   Ptr to the chunk data to save. The header will be updated with relevant changes.
 		 * @return the result, EChunkSaveResult::Success if successful.
 		 */
-		virtual EChunkSaveResult SaveToFile(const FString& Filename, const IChunkDataAccess* ChunkDataAccess) const = 0;
+		virtual EChunkSaveResult SaveToFile(const FString& Filename, IChunkDataAccess* ChunkDataAccess) const = 0;
 
 		/**
 		 * Saves a chunk to memory.
 		 * @param Memory            The memory array.
-		 * @param ChunkDataAccess   Ptr to the chunk data to save.
+		 * @param ChunkDataAccess   Ptr to the chunk data to save. The header will be updated with relevant changes.
 		 * @return the result, EChunkSaveResult::Success if successful.
 		 */
-		virtual EChunkSaveResult SaveToMemory(TArray<uint8>& Memory, const IChunkDataAccess* ChunkDataAccess) const = 0;
+		virtual EChunkSaveResult SaveToMemory(TArray<uint8>& Memory, IChunkDataAccess* ChunkDataAccess) const = 0;
 
 		/**
 		 * Saves a chunk to an archive.
 		 * @param Archive           The archive.
-		 * @param ChunkDataAccess   Ptr to the chunk data to save.
+		 * @param ChunkDataAccess   Ptr to the chunk data to save. The header will be updated with relevant changes.
 		 * @return the result, EChunkSaveResult::Success if successful.
 		 */
-		virtual EChunkSaveResult SaveToArchive(FArchive& Archive, const IChunkDataAccess* ChunkDataAccess) const = 0;
+		virtual EChunkSaveResult SaveToArchive(FArchive& Archive, IChunkDataAccess* ChunkDataAccess) const = 0;
 
 		// In performance sensitive situations, can request the serializer to save uncompressed if implemented
-		virtual EChunkSaveResult SaveToArchiveUncompressed(FArchive& Archive, const IChunkDataAccess* ChunkDataAccess) const
+		virtual EChunkSaveResult SaveToArchiveUncompressed(FArchive& Archive, IChunkDataAccess* ChunkDataAccess) const
 		{
 			return SaveToArchive(Archive, ChunkDataAccess);
 		}
@@ -418,14 +462,23 @@ namespace BuildPatchServices
 		virtual bool ValidateAndRead(FArchive& InArchive, FMutableMemoryView InDestinationBuffer, FChunkHeader& OutHeader, FUniqueBuffer& OutCompressedBuffer) const = 0;
 		
 		// Take the output of ValidateAndRead and process it in to an actual output chunk.
-		virtual bool DecompressValidatedRead(const FChunkHeader& InHeader, FMutableMemoryView InDestionationBuffer, const FUniqueBuffer& InCompressedBuffer) const = 0;
+		virtual bool DecompressAndDecryptValidatedRead(const FChunkHeader& InHeader, FMutableMemoryView InDestionationBuffer, const FUniqueBuffer& InCompressedBuffer) const = 0;
 
 		/**
 		 * Injects an SHA hash for the data into the structure of a serialized chunk.
 		 * @param Memory            The memory array containing the serialized chunk.
 		 * @param ShaHashData       The SHA hash to inject.
+		 * @return true if ShaHashData was successfully injected into memory, false otherwise.
 		 */
-		virtual void InjectShaToChunkData(TArray<uint8>& Memory, const FSHAHash& ShaHashData) const = 0;
+		virtual bool InjectShaToChunkData(TArray<uint8>& Memory, const FSHAHash& ShaHashData) const = 0;
+	};
+
+	struct FChunkDataSerializationConfig
+	{
+		EFeatureLevel FeatureLevel = EFeatureLevel::Latest;
+		TMap<FGuid,TArray<uint8>> EncryptionSecrets;
+		FGuid WriteEncryptionSecretId;
+		// UE5 MERGE TODO: ICloudChunkSourceStat* CloudChunkSourceStat;
 	};
 
 	/**
@@ -434,6 +487,6 @@ namespace BuildPatchServices
 	class FChunkDataSerializationFactory
 	{
 	public:
-		static IChunkDataSerialization* Create(IFileSystem* FileSystem, EFeatureLevel FeatureLevel = EFeatureLevel::Latest);
+		static IChunkDataSerialization* Create(IFileSystem* FileSystem, ICrypto* Crypto, FChunkDataSerializationConfig Config);
 	};
 }

@@ -44,9 +44,16 @@ namespace BuildPatchServices
 			, FileLocOffset(0)
 		{ }
 
+		// This is the match as reported by the hash comparisions. It's offset and size should always exactly match the Range below.
 		const FChunkMatch Match;
+
+		// This is the range in the new version data where we have the match. 
 		const FBlockRange Range;
+
+		// Whether the match came from the same source file by name.
 		const bool bSameFile;
+
+		// This is the distance to the match in the source stream. It's used for selecting closer matches in the event of multiple valid matches.
 		const uint64 FileLocOffset;
 	};
 
@@ -72,7 +79,8 @@ namespace BuildPatchServices
 			}
 			else
 			{
-				// First advance idx if no overlap.
+				// First advance idx if no overlap in the source data. If the new match is distinct, then
+				// we end up at Matches.Num(), which falls through to accepting the match.
 				while (LastAcceptedIdx < Matches.Num() && !Matches[LastAcceptedIdx].Range.Overlaps(NewMatchMeta.Range))
 				{
 					++LastAcceptedIdx;
@@ -322,6 +330,7 @@ namespace BuildPatchServices
 			ChunkShaId = CloudEnumeration->GetShaId(ChunkSha);
 			if (ChunkShaId.IsValidId())
 			{
+				// These are the actual chunks we got from the base build. We might have duplicates. We don't get to know where they came from.
 				ChunkMatches = &IdenticalChunks[ChunkShaId];
 				return;
 			}
@@ -347,30 +356,27 @@ namespace BuildPatchServices
 
 		// Setup current file node.
 		// We safely assume this data has been setup correctly to never fail to find.
-		while (!FilesListNode->GetValue().Get<0>().Overlaps(ScanLocation))
+		while (!FilesListNode->GetValue().FileScannerRange.Overlaps(ScanLocation))
 		{
 			FilesListNode = FilesListNode->GetNextNode();
 		}
 
 		const FChunkBuildReference& MatchBuildReference = ChunkBuildReference[ChunkMatch];
 		const FScannerFileElement& ScanFileInfo = FilesListNode->GetValue();
-		const FFilenameId& MatchFilename = MatchBuildReference.Get<1>();
-		const FFilenameId& ScanFilename = ScanFileInfo.Get<1>();
-		const TSet<FString>& MatchTagSet = MatchBuildReference.Get<2>();
-		const TSet<FString>& ScanTagSet = ScanFileInfo.Get<2>();
-		const FBlockRange& FileScannerRange = ScanFileInfo.Get<0>();
-		const uint64& MatchFileLocation = MatchBuildReference.Get<3>();
-		const uint64& ScannerFileLocation = ScanFileInfo.Get<3>();
 
-		check(ScanLocation.GetFirst() >= FileScannerRange.GetFirst());
-		const uint64 ScanFileLocation = ScannerFileLocation + (ScanLocation.GetFirst() - FileScannerRange.GetFirst());
+		check(ScanLocation.GetFirst() >= ScanFileInfo.FileScannerRange.GetFirst());
+		const uint64 ScanFileLocation = ScanFileInfo.ScannerFileLocation + (ScanLocation.GetFirst() - ScanFileInfo.FileScannerRange.GetFirst());
 		bSameFile = false;
-		if (MatchTagSet.Num() == 0 || MatchTagSet.Includes(ScanTagSet))
+
+		// We only accept matches from the same tagset. Note that it matches _any_ tag in the set, so having multiple tags
+		// can run into issues where if the tag sets are not installed, this might think they are and expect an on-disk match
+		// that doesn't exist.
+		if (MatchBuildReference.FileReferences[0].Tagset.Num() == 0 || MatchBuildReference.FileReferences[0].Tagset.Includes(ScanFileInfo.ScanTagSet))
 		{
-			bSameFile = MatchFilename == ScanFilename;
+			bSameFile = MatchBuildReference.FileReferences[0].Filename == ScanFileInfo.ScanFilename;
 			if (bSameFile)
 			{
-				LocationOffset = FMath::Max<uint64>(MatchFileLocation, ScanFileLocation) - FMath::Min<uint64>(MatchFileLocation, ScanFileLocation);
+				LocationOffset = FMath::Max<uint64>(MatchBuildReference.FileReferences[0].Location, ScanFileLocation) - FMath::Min<uint64>(MatchBuildReference.FileReferences[0].Location, ScanFileLocation);
 			}
 			else
 			{
@@ -421,7 +427,7 @@ namespace BuildPatchServices
 				uint32 FastForwardCount = 0;
 				const uint32 DataStart = NextByte - WindowSize;
 				const FBlockRange CurrentRange(FBlockRange::FromFirstAndSize(DataStart, WindowSize));
-				// Check for a chunk match at this offset.
+				// Check for a chunk match at this offset. All matches are identical copies - we could have it in many locations
 				FindChunkDataMatches(RollingHash, ChunkMatches, ChunkSha);
 				const bool bFoundChunkMatch = ChunkMatches != nullptr;
 				bSameFile = false;
@@ -429,6 +435,9 @@ namespace BuildPatchServices
 				{
 					// Process each match for contextual info and add to the selector.
 					bool bAccepted = false;
+
+					// FindChunkDataMatches returns a bunch of matches that are the same data, and we need to pick one. Any of them will provide
+					// the data we want.
 					for (const FDeltaChunkId& ChunkMatch : *ChunkMatches)
 					{
 						if (ProcessMatch(ChunkMatch, CurrentRange, bSameFile, FileLocOffset))

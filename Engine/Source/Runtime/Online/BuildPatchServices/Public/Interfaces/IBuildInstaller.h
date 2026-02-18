@@ -57,6 +57,9 @@ enum class EBuildPatchInstallError
 	// An error occurred creating a file due to their not being enough space left on the disk
 	OutOfDiskSpace = 11,
 
+	// The custom uninstall action failed
+	CustomUninstallActionError = 12,
+
 	// Used to help verify logic
 	NumInstallErrors
 };
@@ -80,6 +83,7 @@ namespace InstallErrorPrefixes
 		TEXT("IZ"), // InitializationError
 		TEXT("PL"), // PathLengthExceeded
 		TEXT("DS"), // OutOfDiskSpace
+		TEXT("UA"), // UninstallCustomActionError
 	};
 };
 
@@ -99,6 +103,21 @@ enum class EBuildPatchDownloadHealth
 
 	// Must be last value, only used for value counts.
 	NUM_Values
+};
+
+/**
+ * Tracks install stats for a given cloud directory.
+ */
+struct FCloudDirectoryStats
+{
+	// The identifier for this cloud directory, e.g. base URL.
+	FString CloudDirectory;
+
+	// Total number of bytes downloaded from this cloud directory.
+	uint64 TotalReceivedData = 0;
+
+	// Total number of errors encountered from this cloud directory.
+	uint32 ErrorCount = 0;
 };
 
 /**
@@ -140,6 +159,7 @@ struct FBuildInstallStats
 		, NumFilesConstructed(0)
 		, InitializeTime(0.0f)
 		, ConstructTime(0.0f)
+		, UninstallActionTime(0.0f)
 		, MoveFromStageTime(0.0f)
 		, FileAttributesTime(0.0f)
 		, VerifyTime(0.0f)
@@ -164,6 +184,7 @@ struct FBuildInstallStats
 		, DisconnectedDownloadHealthTime(0.0f)
 		, ProcessRequiredDiskSpace(0)
 		, ProcessAvailableDiskSpace(0)
+		, CloudDirectoryStats()
 	{}
 
 	// The total number of files in the build.
@@ -208,6 +229,12 @@ struct FBuildInstallStats
 	uint64 TotalDownloadedData;
 	// The peak number of simultaneous download requests
 	uint32 ActiveRequestCountPeak;
+	// The average number of simultaneous download requests 
+	uint32 ActiveRequestCountAvg;
+	// The Experiment name if applicable for A/B Testing
+	FString ExperimentName;
+	// The Variant of the Experiment if applicable for A/B Testing
+	FString ExerimentVariantName;
 	// The average chunk download speed.
 	double AverageDownloadSpeed;
 	// The peak chunk download speed.
@@ -239,6 +266,10 @@ struct FBuildInstallStats
 	float InitializeTime;
 	// The time spent during the construction stage.
 	float ConstructTime;
+	// The time spent on chunks decryption.
+	uint64 TotalDecryptTime;
+	// The time spent during the custom uninstall actiion run.
+	float UninstallActionTime;
 	// The time spent moving staged files into the installation location.
 	float MoveFromStageTime;
 	// The time spent during the file attribution stage.
@@ -291,6 +322,8 @@ struct FBuildInstallStats
 	uint64 ProcessRequiredDiskSpace;
 	// The total number of bytes available at the time of checking ProcessRequiredDiskSpace.
 	uint64 ProcessAvailableDiskSpace;
+	// Stats tracked per cloud directory.
+	TArray<FCloudDirectoryStats> CloudDirectoryStats;
 };
 
 namespace BuildPatchServices
@@ -344,6 +377,24 @@ public:
 	 * @return	true if installation is an update
 	 */
 	virtual bool IsUpdate() const = 0;
+
+	/**
+	 * Get whether the install is performing a repair of an existing install.
+	 * @return	true if installation is a repair
+	 */
+	virtual bool IsRepair() const = 0;
+
+	/**
+	 * Get whether the install is performing a verify only of an existing install, without repair.
+	 * @return	true if installation is a verify only.
+	 */
+	virtual bool IsVerifyOnly() const = 0;
+
+	/**
+	 * Get whether the install is actually uninstalling instead.
+	 * @return	true if installation is actually an uninstallation
+	 */
+	virtual bool IsUninstall() const = 0;
 
 	/**
 	 * Get whether the process was successfully complete, meaning no errors, and was not cancelled. Only valid if complete.
@@ -460,6 +511,17 @@ public:
 	 */
 	virtual const BuildPatchServices::FBuildInstallerConfiguration& GetConfiguration() const = 0;
 
+	/**
+	 * Sets the download rate limit in Bytes per second. This throttles the download rate to the specified value.
+	 * @param InDownloadRateLimitBps    throttle value in bytes per second. 
+	 */
+	virtual void SetDownloadBytesPerSecondLimit(uint64 InDownloadRateLimitBps) = 0;
+
+	/**
+	 * Gets the download rate limit in Bytes per second.
+	 * @return the current download rate limit.
+	 */
+	virtual uint64 GetDownloadBytesPerSecondLimit() const = 0;
 #if !UE_BUILD_SHIPPING
 	/**
 	 * Returns debug text for download screen to help troubleshoot download issues
@@ -483,7 +545,7 @@ public:
 	virtual void SetPerFileSubdirectories(TMap<FString, FString>&& InOldPerFileSubdirectories, TMap<FString, FString>&& InNewPerFileSubdirectories) = 0;
 };
 
-static_assert((uint32)EBuildPatchInstallError::NumInstallErrors == 12, "Please add support for the extra values to the Lex functions below.");
+static_assert((uint32)EBuildPatchInstallError::NumInstallErrors == 13, "Please add support for the extra values to the Lex functions below.");
 
 inline const TCHAR* LexToString(EBuildPatchInstallError Error)
 {
@@ -502,6 +564,7 @@ inline const TCHAR* LexToString(EBuildPatchInstallError Error)
 		CASE_ENUM_TO_STR(InitializationError);
 		CASE_ENUM_TO_STR(PathLengthExceeded);
 		CASE_ENUM_TO_STR(OutOfDiskSpace);
+		CASE_ENUM_TO_STR(CustomUninstallActionError);
 	default: return TEXT("InvalidOrMax");
 	}
 #undef CASE_ENUM_TO_STR
@@ -528,6 +591,7 @@ inline void LexFromString(EBuildPatchInstallError& Error, const TCHAR* Buffer)
 	RETURN_IF_EQUAL(InitializationError);
 	RETURN_IF_EQUAL(PathLengthExceeded);
 	RETURN_IF_EQUAL(OutOfDiskSpace);
+	RETURN_IF_EQUAL(CustomUninstallActionError);
 	// Did not match
 	Error = EBuildPatchInstallError::NumInstallErrors;
 	return;

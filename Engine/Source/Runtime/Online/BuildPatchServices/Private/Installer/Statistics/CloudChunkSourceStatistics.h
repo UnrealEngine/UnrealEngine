@@ -22,6 +22,11 @@ namespace BuildPatchServices
 		virtual uint64 GetRequiredDownloadSize() const = 0;
 
 		/**
+		 * @return the number of bytes received so far.
+		 */
+		virtual uint64 GetDownloadedBytes() const = 0;
+
+		/**
 		 * @return the number of successful chunk downloads which had invalid data.
 		 */
 		virtual uint64 GetNumCorruptChunkDownloads() const = 0;
@@ -55,6 +60,26 @@ namespace BuildPatchServices
 		 * @return the peak number of download requests.
 		 */
 		virtual uint32 GetPeakRequestCount() const = 0;
+
+		/**
+		 * @return the avg number of download requests.
+		 */
+		virtual uint32 GetAvgRequestCount() const = 0;
+
+		/**
+		 *  @return the A/B Experiment if applicable
+		 */
+		virtual const TCHAR* GetExperimentVariant() const = 0;
+
+		/**
+		 * @return the total time in seconds spent on chunks decryption.
+		 */
+		virtual double GetTotalDecryptTime() const = 0;
+
+		/**
+		 * @return the stats collected for each cloud directory.
+		 */
+		virtual const TArray<FCloudDirectoryStats>& GetCloudDirectoryStats() const = 0;
 	};
 
 	/**

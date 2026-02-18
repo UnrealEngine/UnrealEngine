@@ -39,6 +39,10 @@ namespace BuildPatchServices
 		// When all requests are failing, how many seconds before a success until we determine the state as disconnected.
 		float DisconnectedDelay = 5.0f;
 
+		// Maximum download speed in bytes per second.
+		// Infinite can be specified as 0.
+		uint64 DownloadRateLimitBps = 0;
+
 		FConstructorCloudChunkSourceConfig(const TArray<FString>& InCloudRoots)
 		: CloudRoots(InCloudRoots)
 		{
@@ -68,6 +72,8 @@ namespace BuildPatchServices
 		// Pass in total download requirements for the install (including already completed downloads)
 		virtual void PostRequiredByteCount(uint64 InDownloadExpected) = 0;
 
+		virtual void SetDownloadBytesPerSecondLimit(uint64 BytesPerSecondLimit) = 0;
+
 		static IConstructorCloudChunkSource* CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService, 
 			IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat, 
 			IBuildManifestSet* InManifestSet);
@@ -82,6 +88,12 @@ namespace BuildPatchServices
 	{
 	public:
 		virtual ~ICloudChunkSource() = default;
+
+		/**
+		 * Update the download rate limit.
+		 * @param InDownloadRateLimitBps    The new maximum download rate in bytes per second. Infinite can be specified as 0.
+		 */
+		virtual void SetDownloadBytesPerSecondLimit(uint64 InDownloadRateLimitBps) = 0;
 
 		/**
 		 * Should be called from the desired thread if bRunOwnThread is false.
@@ -100,12 +112,17 @@ namespace BuildPatchServices
 		// The maximum number of times that a single chunk should retry, before registering a fatal error.
 		// Infinite can be specified as < 0.
 		int32 MaxRetryCount = 6;
+		// Number of retries to enable logging of http warnings.
+		int32 RetriesToEnableVerbose;
 		// The minimum number of chunks to request ahead of what is required, depending on store slack.
 		int32 PreFetchMinimum  = 16;
 		// The maximum number of chunks to request ahead of what is required, depending on store slack.
 		// This shouldn't be too much because we'll queue too many on the same CDN which might not be good and we have to chew 
 		// though a ton of requests before we swap over, and we only really want there to be one queued + one ready to go per connection anyway.
 		int32 PreFetchMaximum = 32;
+		// Maximum download speed in bytes per second.
+		// Infinite can be specified as 0.
+		uint64 DownloadRateLimitBps = 0;
 		// Array of times in seconds, representing the time between each retry upon failure. The last entry will be used
 		// indefinitely once it is reached.
 		TArray<float> RetryDelayTimes;
@@ -130,6 +147,7 @@ namespace BuildPatchServices
 		 */
 		FCloudSourceConfig(const TArray<FString>& InCloudRoots)
 			: CloudRoots(InCloudRoots)
+			, RetriesToEnableVerbose(MaxRetryCount - 1)
 		{
 			const float RetryFloats[] = {0.5f, 1.0f, 1.0f, 3.0f, 3.0f, 10.0f, 10.0f, 20.0f, 20.0f, 30.0f};
 			RetryDelayTimes.Empty(UE_ARRAY_COUNT(RetryFloats));
@@ -260,9 +278,34 @@ namespace BuildPatchServices
 		virtual void OnActiveRequestCountUpdated(uint32 RequestCount) = 0;
 
 		/**
+		 * Called once per second whenever there has been an active request.
+		 * @param AverageRequestCount      The average number of active requests that there has currently been.
+		 */
+		virtual void OnActiveRequestCountAvgUpdated(int32 AverageRequestCount) = 0;
+
+		/**
 		 * Called when a batch of chunks are added and accepted via IChunkSource::AddRuntimeRequirements.
 		 * @param ChunkIds  The ids of each chunk.
 		 */
 		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) = 0;
+
+		/**
+		 * Called when a chunk is decrypted.
+		 * @param DecryptionCycles  The amount of cycles spent on decryption a chunk.
+		 */
+		virtual void OnChunkDecrypted(uint64 DecryptionCycles) = 0;
+
+		/**
+		 * Called when new data has been received from the given cloud directory.
+		 * @param CloudDirectory  The identifier for this cloud directory, e.g. base URL.
+		 * @param ReceivedData    The number of bytes received from this cloud directory.
+		 */
+		virtual void OnCloudDirectoryDataReceived(const FString& CloudDirectory, uint64 ReceivedData) = 0;
+
+		/**
+		 * Called when a download from the given cloud directory has failed.
+		 * @param CloudDirectory  The identifier for this cloud directory, e.g. base URL.
+		 */
+		virtual void OnCloudDirectoryError(const FString& CloudDirectory) = 0;
 	};
 }

@@ -81,6 +81,12 @@ namespace BuildPatchServices
 			return Reader;
 		}
 
+		virtual TUniquePtr<FArchive> CreateFileReaderEx(const TCHAR* Filename, EReadFlags ReadFlags, IFileHandle** OutHandle) const override
+		{
+			check(OutHandle == nullptr); // The output parameter is not supported for fake implementation yet.
+			return CreateFileReader(Filename, ReadFlags);
+		}
+
 		virtual TUniquePtr<FArchive> CreateFileWriter(const TCHAR* Filename, EWriteFlags WriteFlags = EWriteFlags::None) const override
 		{
 			TUniquePtr<FArchive> Writer;

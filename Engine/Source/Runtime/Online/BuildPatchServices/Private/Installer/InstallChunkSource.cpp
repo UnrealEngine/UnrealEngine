@@ -14,7 +14,8 @@
 #include "Tasks/Task.h"
 #include "BuildPatchUtil.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogInstallChunkSource, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogInstallChunkSource, Log, All);
+DEFINE_LOG_CATEGORY(LogInstallChunkSource);
 
 namespace BuildPatchServices
 {
@@ -29,7 +30,7 @@ namespace BuildPatchServices
 	{
 	public:
 		FInstallChunkSource(IFileSystem* FileSystem, IInstallChunkSourceStat* InInstallChunkSourceStat, const TMultiMap<FString, FBuildPatchAppManifestRef>& InInstallationSources, 
-			const TSet<FGuid>& ChunksThatWillBeNeeded, const TMap<FString, FString>& PerFileSubdirectories);
+			const TSet<FGuid>& ChunksThatWillBeNeeded, bool bInAllowLoadingAnyChunk, const TMap<FString, FString>& PerFileSubdirectories);
 		~FInstallChunkSource();
 		
 		virtual FRequestProcessFn CreateRequest(const FGuid& DataId, FMutableMemoryView DestinationBuffer, void* UserPtr, FChunkRequestCompleteDelegate CompleteFn) override;
@@ -139,6 +140,11 @@ namespace BuildPatchServices
 		// Contains the list of pieces to assemble chunks from, for each chunk.
 		TMap<FGuid, TArray<FChunkSourceDetails>> ChunkSources;
 
+		// When we try and recreate chunks from an existing installation, there are chunks that don't get enumerated
+		// as producible. Additionally, the chunks might not fill the full window. Setting this allows any request for
+		// a chunk where we have any parts to succeed and be zero filled for any missing parts.
+		bool bAllowLoadingAnyChunk = false;
+
 		// Contains files that have a custom subdirectory to install into. This is accessed from multiple threads
 		// but should be static across execution and so requires no lock.
 		const TMap<FString, FString>& PerFileSubdirectories;
@@ -146,9 +152,10 @@ namespace BuildPatchServices
 
 	FInstallChunkSource::FInstallChunkSource(IFileSystem* InFileSystem, IInstallChunkSourceStat* InInstallChunkSourceStat, 
 		const TMultiMap<FString, FBuildPatchAppManifestRef>& InInstallationSources, const TSet<FGuid>& ChunksThatWillBeNeeded,
-		const TMap<FString, FString>& InPerFileSubdirectories)
+		bool bInAllowLoadingAnyChunk, const TMap<FString, FString>& InPerFileSubdirectories)
 		: FileSystem(InFileSystem)
 		, InstallChunkSourceStat(InInstallChunkSourceStat)
+		, bAllowLoadingAnyChunk(bInAllowLoadingAnyChunk)
 		, PerFileSubdirectories(InPerFileSubdirectories)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(InstallChunkSource_ctor);
@@ -242,7 +249,7 @@ namespace BuildPatchServices
 						}
 
 						if (ChunkPart.Offset == 0 &&
-							ChunkInfoPtr->WindowSize == ChunkPart.Size)
+							ChunkInfoPtr->DataSizeUncompressed == ChunkPart.Size)
 						{
 							// Got the whole thing, don't need to fill out the chunk parts.
 							FChunkSourceDetails NewInfo;
@@ -283,7 +290,7 @@ namespace BuildPatchServices
 					const FChunkInfo* ChunkInfoPtr = InstalledManifest->GetChunkInfo(ChunkPart.Guid);
 
 					if (PartialStructure.GetHead() == PartialStructure.GetTail() &&
-						PartialStructure.GetHead()->GetSize() == ChunkInfoPtr->WindowSize)
+						PartialStructure.GetHead()->GetSize() == ChunkInfoPtr->DataSizeUncompressed)
 					{
 						// Done with this chunk, free the structures space.
 						ChunkAssemblyInfo.bComplete = true;
@@ -304,7 +311,11 @@ namespace BuildPatchServices
 				if (!ChunkAssemblyPair.Value.bComplete)
 				{
 					IncompleteChunks++;
-					continue;
+					// Skip incomplete chunks unless we allow loading incomplete chunks
+					if (!bAllowLoadingAnyChunk)
+					{
+						continue;
+					}
 				}
 
 				TArray<FChunkSourceDetails>& ChunkSource = ChunkSources.FindOrAdd(ChunkAssemblyPair.Key);
@@ -315,7 +326,10 @@ namespace BuildPatchServices
 				}
 
 				ChunkSource = MoveTemp(ChunkAssemblyPair.Value.SourceDetails);
-				CompleteChunks++;
+				if (ChunkAssemblyPair.Value.bComplete)
+				{
+					CompleteChunks++;
+				}
 
 				AvailableInBuilds.Add(ChunkAssemblyPair.Key);
 			}
@@ -327,7 +341,8 @@ namespace BuildPatchServices
 			}
 
 		}
-		UE_LOG(LogInstallChunkSource, Log, TEXT("Useful Sources:%d. Available Chunks:%d."), InstallationSources.Num(), AvailableInBuilds.Num());
+
+		UE_LOG(LogInstallChunkSource, Log, TEXT("Useful Sources:%d/%d. Available Chunks:%d/%d."), InstallationSources.Num(), InInstallationSources.Num(), AvailableInBuilds.Num(), ChunksThatWillBeNeeded.Num());
 	}
 
 	FInstallChunkSource::~FInstallChunkSource()
@@ -404,6 +419,14 @@ namespace BuildPatchServices
 			const FChunkInfo* ChunkInfoPtr = FoundInstallManifest->GetChunkInfo(DataId);
 			if (!ChunkInfoPtr || !ChunkSource)
 			{
+				if (!ChunkSource)
+				{
+					UE_LOG(LogInstallChunkSource, Error, TEXT("Chunk %s not found in sources."), *DataId.ToString());
+				}
+				else
+				{
+					UE_LOG(LogInstallChunkSource, Error, TEXT("Chunk info for %s not found in install manifest."), *DataId.ToString());
+				}
 				ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
 				InstallChunkSourceStat->OnLoadComplete(DataId, IInstallChunkSourceStat::ELoadResult::MissingPartInfo, ActivityRecord);
 
@@ -500,7 +523,26 @@ namespace BuildPatchServices
 				// The expectation is that we get the full chunk only once we've assembled all of the parts
 				// provided by the manifest, so the last iteration should set this to true. If it isn't the last
 				// iteration, then we'll hit the faux-error case at the top of the loop.
-				bLoadedWholeChunk = ChunkBlocks.GetHead() && ChunkBlocks.GetHead() == ChunkBlocks.GetTail() && ChunkBlocks.GetHead()->GetSize() == ChunkInfoPtr->WindowSize;
+				bLoadedWholeChunk = ChunkBlocks.GetHead() && ChunkBlocks.GetHead() == ChunkBlocks.GetTail() && ChunkBlocks.GetHead()->GetSize() == ChunkInfoPtr->DataSizeUncompressed;
+			}
+
+			// If we didn't have enough parts but we're allowing loading partial chunks, succeed the chunk
+			// and zero fill what we didn't have.
+			if (!bLoadedWholeChunk && 
+				Result == IInstallChunkSourceStat::ELoadResult::Success &&
+				bAllowLoadingAnyChunk)
+			{
+				FBlockStructure Remnants;
+				Remnants.Add(0, ChunkInfoPtr->DataSizeUncompressed);
+				Remnants.Remove(ChunkBlocks);
+
+				const FBlockEntry* Entry = Remnants.GetHead();
+				while (Entry)
+				{
+					FMemory::Memset((uint8*)DestinationBuffer.GetData() + Entry->GetOffset(), 0, Entry->GetSize());
+					Entry = Entry->GetNext();
+				}
+				bLoadedWholeChunk = true;
 			}
 			
 			if (!bLoadedWholeChunk)
@@ -616,9 +658,9 @@ namespace BuildPatchServices
 	}
 
 	IConstructorInstallChunkSource* IConstructorInstallChunkSource::CreateInstallSource(IFileSystem* FileSystem, IInstallChunkSourceStat* InstallChunkSourceStat, 
-		const TMultiMap<FString, FBuildPatchAppManifestRef>& InstallationSources, const TSet<FGuid>& ChunksThatWillBeNeeded, const TMap<FString, FString>& PerFileSubdirectories)
+		const TMultiMap<FString, FBuildPatchAppManifestRef>& InstallationSources, const TSet<FGuid>& ChunksThatWillBeNeeded, bool bAllowLoadingAnyChunk, const TMap<FString, FString>& PerFileSubdirectories)
 	{
-		return new FInstallChunkSource(FileSystem, InstallChunkSourceStat, InstallationSources, ChunksThatWillBeNeeded, PerFileSubdirectories);
+		return new FInstallChunkSource(FileSystem, InstallChunkSourceStat, InstallationSources, ChunksThatWillBeNeeded, bAllowLoadingAnyChunk, PerFileSubdirectories);
 	}
 
 	const TCHAR* ToString(const IInstallChunkSourceStat::ELoadResult& LoadResult)

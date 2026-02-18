@@ -2,6 +2,7 @@
 
 #include "BuildPatchManifest.h"
 #include "HAL/FileManager.h"
+#include "Misc/Base64.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryWriter.h"
@@ -14,10 +15,15 @@
 #include "Algo/Sort.h"
 #include "Algo/Accumulate.h"
 #include "Algo/Transform.h"
+#include "Algo/RemoveIf.h"
 #include "Core/BlockStructure.h"
+#include "Core/AsyncHelpers.h"
 #include "Data/ChunkData.h"
 #include "Data/ManifestData.h"
 #include "BuildPatchUtil.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogBuildPatchManifest, Log, All);
+DEFINE_LOG_CATEGORY(LogBuildPatchManifest);
 
 using namespace BuildPatchServices;
 
@@ -75,6 +81,56 @@ bool BufferIsJsonManifest(const TArray<uint8>& DataInput)
 	return false;
 }
 
+FString GetFilename(const FFileManifest& FileManifest, const FString& RootDirectory, bool bIsStaged)
+{
+	static constexpr const TCHAR* EncryptedExt = TEXT(".e");
+	static constexpr const TCHAR* CompletedExt = TEXT(".c");
+	if (bIsStaged)
+	{
+		FString FileSHA1HashStringValue;
+		FBuildPatchUtils::SHAToBase32(FileManifest.SHA1Hash, FileSHA1HashStringValue);
+		return IFileManager::Get().FileExists(*(RootDirectory / FileSHA1HashStringValue + CompletedExt)) ? FileSHA1HashStringValue + CompletedExt : FileSHA1HashStringValue + EncryptedExt;
+	}
+	else
+	{
+		return FileManifest.Filename;
+	}
+}
+
+FString GetFilename(const FString& Filename, const FString& /*RootDirectory*/, bool bIsStaged)
+{
+	// Staged files not supported if using filenames not file manifests
+	check(bIsStaged == false);
+	return Filename;
+}
+
+template<typename Cont>
+TMap<FString, int64> GetFileSizes(const Cont& FilesData, const FString& RootDirectory, bool bIsStaged = false)
+{
+	TArray<TTuple<FString, FString, int64>> TargetFiles;
+	TargetFiles.Reserve(FilesData.Num());
+	for (const auto& File : FilesData)
+	{
+		TargetFiles.Add(TTuple<FString, FString, int64>(GetFilename(File, RootDirectory, false), GetFilename(File, RootDirectory, bIsStaged), 0));
+	}
+	auto GetFileSizesTasks = CreateTaskSchedulerLimitedByCoresNumber<int64>(EAsyncExecution::TaskGraph);
+	for (auto& FileInfo : TargetFiles)
+	{
+		GetFileSizesTasks.ScheduleTask(
+			[&RootDirectory, &FileInfo]() { return IFileManager::Get().FileSize(*(RootDirectory / FileInfo.Get<1>())); },
+			[&FileInfo](int64 FileSize) { FileInfo.Get<2>() = FileSize; }
+		);
+	}
+	GetFileSizesTasks.WaitAll();
+	TMap<FString, int64> Results;
+	for (auto& FileInfo : TargetFiles)
+	{
+		Results.FindOrAdd(FileInfo.Get<0>(), FileInfo.Get<2>());
+	}
+	return Results;
+}
+
+
 /* FBuildPatchCustomField implementation
 *****************************************************************************/
 FBuildPatchCustomField::FBuildPatchCustomField(const FString& Value)
@@ -109,6 +165,50 @@ int64 FBuildPatchCustomField::AsInteger() const
 	return 0;
 }
 
+/* FCipherHeader implementation
+*****************************************************************************/
+struct FCipherHeader
+{
+public:
+	EFeatureLevel Version = EFeatureLevel::Latest;
+	uint32 HeaderSize = 0;
+	EManifestStorageFlags DataStoredAs = EManifestStorageFlags::RawData;
+	uint32 DataSizeUncompressed = 0;
+	uint32 DataSizeCompressed = 0;
+	TArray<uint8> InitializationVector;
+};
+
+FArchive& operator<<(FArchive& Ar, FCipherHeader& Header)
+{
+	if (Ar.IsError())
+	{
+		return Ar;
+	}
+
+	const int64 StartPos = Ar.Tell();
+	Ar << Header.HeaderSize;
+
+	int32 Version = (int32)Header.Version;
+	Ar << Version;
+	Header.Version = (EFeatureLevel)Version;
+
+	Ar << Header.DataStoredAs;
+	Ar << Header.DataSizeUncompressed;
+	Ar << Header.DataSizeCompressed;
+	Ar << Header.InitializationVector;
+
+	if (Ar.IsSaving())
+	{
+		const int64 EndPos = Ar.Tell();
+		Ar.Seek(StartPos);
+		Ar << (Header.HeaderSize = EndPos - StartPos);
+		Ar.Seek(EndPos);
+	}
+
+	Ar.Seek(StartPos + Header.HeaderSize);
+	return Ar;
+}
+
 /* FBuildPatchAppManifest implementation
 *****************************************************************************/
 
@@ -131,10 +231,14 @@ FBuildPatchAppManifest::FBuildPatchAppManifest(const FBuildPatchAppManifest& Oth
 	, ChunkDataList(Other.ChunkDataList)
 	, FileManifestList(Other.FileManifestList)
 	, CustomFields(Other.CustomFields)
+	, EncryptedData(Other.EncryptedData)
+	, EncryptionSecretId(Other.EncryptionSecretId)
+	, bIsManifestEncrypted(Other.bIsManifestEncrypted)
 	, TotalBuildSize(Other.TotalBuildSize)
 	, TotalDownloadSize(Other.TotalDownloadSize)
 	, bNeedsResaving(Other.bNeedsResaving)
 {
+	FMemory::Memcpy(EncryptionAuthTag.AuthTag, Other.EncryptionAuthTag.AuthTag, AES256_GCM_AuthTagSizeInBytes);
 	InitLookups();
 }
 
@@ -143,27 +247,43 @@ FBuildPatchAppManifest::~FBuildPatchAppManifest()
 	DestroyData();
 }
 
-bool FBuildPatchAppManifest::SaveToFile(const FString& Filename, BuildPatchServices::EFeatureLevel SaveFormat)
+bool FBuildPatchAppManifest::SaveToFile(const FString& Filename, BuildPatchServices::EFeatureLevel SaveFormat, FSHAHash* OutSHA1Hash, FMD5Hash* OutMD5Hash)
 {
 	bool bSuccess = SaveFormat >= GetFeatureLevel();
 	if (bSuccess)
 	{
-		TUniquePtr<FArchive> FileOut(IFileManager::Get().CreateFileWriter(*Filename));
-		bSuccess = FileOut.IsValid();
+		TArray<uint8> ManifestData;
+		FMemoryWriter MemoryWriter(ManifestData);
+		// Serialize into the desired format.
+		if (SaveFormat >= BuildPatchServices::EFeatureLevel::StoredAsBinaryData)
+		{
+			bSuccess = FManifestData::Serialize(MemoryWriter, *this, SaveFormat);
+		}
+		else
+		{
+			FString JSONOutput;
+			SerializeToJSON(JSONOutput);
+			FTCHARToUTF8 JsonUTF8(*JSONOutput);
+			MemoryWriter.Serialize((UTF8CHAR*)JsonUTF8.Get(), JsonUTF8.Length() * sizeof(UTF8CHAR));
+		}
+		// Save the file if successful.
 		if (bSuccess)
 		{
-			if (SaveFormat >= BuildPatchServices::EFeatureLevel::StoredAsBinaryData)
+			bSuccess = FFileHelper::SaveArrayToFile(ManifestData, *Filename);
+		}
+		// Set the output hash values if desired.
+		if (bSuccess)
+		{
+			if (OutMD5Hash != nullptr)
 			{
-				bSuccess = FManifestData::Serialize(*FileOut, *this, SaveFormat);
+				FMD5 Md5Gen;
+				Md5Gen.Update(ManifestData.GetData(), ManifestData.Num());
+				OutMD5Hash->Set(Md5Gen);
 			}
-			else
+			if (OutSHA1Hash != nullptr)
 			{
-				FString JSONOutput;
-				SerializeToJSON(JSONOutput);
-				FTCHARToUTF8 JsonUTF8(*JSONOutput);
-				FileOut->Serialize((UTF8CHAR*)JsonUTF8.Get(), JsonUTF8.Length() * sizeof(UTF8CHAR));
+				FSHA1::HashBuffer(ManifestData.GetData(), ManifestData.Num(), OutSHA1Hash->Hash);
 			}
-			bSuccess = FileOut->Close() && bSuccess;
 		}
 	}
 	return bSuccess;
@@ -172,7 +292,7 @@ bool FBuildPatchAppManifest::SaveToFile(const FString& Filename, BuildPatchServi
 bool FBuildPatchAppManifest::LoadFromFile(const FString& Filename)
 {
 	TArray<uint8> FileData;
-	if (FFileHelper::LoadFileToArray(FileData, *Filename))
+	if (FFileHelper::LoadFileToArray(FileData, *Filename, FILEREAD_Silent))
 	{
 		return DeserializeFromData(FileData);
 	}
@@ -205,6 +325,7 @@ void FBuildPatchAppManifest::DestroyData()
 	ChunkDataList = FChunkDataList();
 	FileManifestList = FFileManifestList();
 	CustomFields = FCustomFields();
+	EncryptionSecretId = FGuid();
 	FileNameLookup.Empty();
 	FileManifestLookup.Empty();
 	TaggedFilesLookup.Empty();
@@ -297,7 +418,7 @@ void FBuildPatchAppManifest::SerializeToJSON(FString& JSONOutput)
 			Writer->WriteObjectStart();
 			{
 				Writer->WriteValue(TEXT("Filename"), FileManifest.Filename);
-				Writer->WriteValue(TEXT("FileHash"), FString::FromBlob(FileManifest.FileHash.Hash, FSHA1::DigestSize));
+				Writer->WriteValue(TEXT("FileHash"), FString::FromBlob(FileManifest.SHA1Hash.Hash, FSHA1::DigestSize));
 				if (EnumHasAllFlags(FileManifest.FileMetaFlags, EFileMetaFlags::UnixExecutable))
 				{
 					Writer->WriteValue(TEXT("bIsUnixExecutable"), true);
@@ -491,7 +612,7 @@ bool FBuildPatchAppManifest::DeserializeFromJSON( const FString& JSONInput )
 			const int32 FileIndex = FileManifestList.FileList.Add(FFileManifest());
 			FFileManifest& FileManifest = FileManifestList.FileList[FileIndex];
 			FileManifest.Filename = JsonFileManifest->GetStringField(TEXT("Filename"));
-			bSuccess = bSuccess && FString::ToBlob(JsonFileManifest->GetStringField(TEXT("FileHash")), FileManifest.FileHash.Hash, FSHA1::DigestSize);
+			bSuccess = bSuccess && FString::ToBlob(JsonFileManifest->GetStringField(TEXT("FileHash")), FileManifest.SHA1Hash.Hash, FSHA1::DigestSize);
 			TArray<TSharedPtr<FJsonValue>> JsonChunkPartArray = JsonFileManifest->GetArrayField(TEXT("FileChunkParts"));
 			for (auto JsonChunkPartIt = JsonChunkPartArray.CreateConstIterator(); JsonChunkPartIt && bSuccess; ++JsonChunkPartIt)
 			{
@@ -606,7 +727,7 @@ bool FBuildPatchAppManifest::DeserializeFromJSON( const FString& JSONInput )
 		if (FoundFileManifest)
 		{
 			FSHAHash PrereqHash;
-			FMemory::Memcpy(PrereqHash.Hash, (*FoundFileManifest)->FileHash.Hash, FSHA1::DigestSize);
+			FMemory::Memcpy(PrereqHash.Hash, (*FoundFileManifest)->SHA1Hash.Hash, FSHA1::DigestSize);
 			ManifestMeta.PrereqIds.Add(PrereqHash.ToString());
 		}
 	}
@@ -707,7 +828,7 @@ bool FBuildPatchAppManifest::DeserializeFromJSON( const FString& JSONInput )
 				{
 					FChunkInfo* ChunkInfoData = MutableChunkInfoLookup[Guid];
 					ChunkInfoData->FileSize = FileManifest.FileSize;
-					ChunkInfoData->ShaHash = FileManifest.FileHash;
+					ChunkInfoData->ShaHash = FileManifest.SHA1Hash;
 				}
 			}
 			else
@@ -719,6 +840,11 @@ bool FBuildPatchAppManifest::DeserializeFromJSON( const FString& JSONInput )
 
 	// Setup build id from backwards compat route
 	ManifestMeta.BuildId = FBuildPatchUtils::GetBackwardsCompatibleBuildId(ManifestMeta);
+
+	// Copy FeatureLevel to each complex serialisable member
+	ChunkDataList.FeatureLevel = ManifestMeta.FeatureLevel;
+	FileManifestList.FeatureLevel = ManifestMeta.FeatureLevel;
+	CustomFields.FeatureLevel = ManifestMeta.FeatureLevel;
 
 	// Call OnPostLoad for the file manifest list
 	FileManifestList.OnPostLoad();
@@ -736,11 +862,6 @@ bool FBuildPatchAppManifest::DeserializeFromJSON( const FString& JSONInput )
 	}
 
 	return bSuccess;
-}
-
-EFeatureLevel FBuildPatchAppManifest::GetFeatureLevel() const
-{
-	return ManifestMeta.FeatureLevel;
 }
 
 void FBuildPatchAppManifest::GetChunksRequiredForFiles(const TSet<FString>& Filenames, TSet<FGuid>& RequiredChunks) const
@@ -765,28 +886,26 @@ int64 FBuildPatchAppManifest::GetDownloadSize() const
 
 int64 FBuildPatchAppManifest::GetDownloadSize(const TSet<FString>& Tags) const
 {
-	// For each tag we iterate the files and for each new chunk we find we add the download size for it.
+	return GetDownloadSize(GetTaggedFileManifests(Tags));
+}
+
+int64 FBuildPatchAppManifest::GetDownloadSize(const TSet<const FFileManifest*>& TaggedFiles) const
+{
+	// For each tagged file and for each new chunk we find we add the download size for it.
 	TSet<FGuid> RequiredChunks;
 	int64 TotalSize = 0;
-	for (const FString& Tag : Tags)
+	for (const FFileManifest* File : TaggedFiles)
 	{
-		const TArray<const FFileManifest*>* Files = TaggedFilesLookup.Find(Tag);
-		if (Files != nullptr)
+		for (const FChunkPart& ChunkPart : File->ChunkParts)
 		{
-			for (const FFileManifest* File : *Files)
+			bool bAlreadyInSet;
+			RequiredChunks.Add(ChunkPart.Guid, &bAlreadyInSet);
+			if (!bAlreadyInSet)
 			{
-				for (const FChunkPart& ChunkPart : File->ChunkParts)
+				const FChunkInfo* const* ChunkInfo = ChunkInfoLookup.Find(ChunkPart.Guid);
+				if (ChunkInfo != nullptr)
 				{
-					bool bAlreadyInSet;
-					RequiredChunks.Add(ChunkPart.Guid, &bAlreadyInSet);
-					if (!bAlreadyInSet)
-					{
-						const FChunkInfo * const * ChunkInfo = ChunkInfoLookup.Find(ChunkPart.Guid);
-						if (ChunkInfo != nullptr)
-						{
-							TotalSize += (*ChunkInfo)->FileSize;
-						}
-					}
+					TotalSize += (*ChunkInfo)->FileSize;
 				}
 			}
 		}
@@ -801,38 +920,61 @@ int64 FBuildPatchAppManifest::GetDeltaDownloadSize(const TSet<FString>& Tags, co
 
 int64 FBuildPatchAppManifest::GetDeltaDownloadSize(const TSet<FString>& InTags, const IBuildManifestRef& InPreviousVersion, const TSet<FString>& InPreviousTags) const
 {
-	TSet<FString> Tags = InTags;
+	const TSet<FString>* Tags = &InTags;
 	FBuildPatchAppManifestRef PreviousVersion = StaticCastSharedRef< FBuildPatchAppManifest >(InPreviousVersion);
-	TSet<FString> PreviousTags = InPreviousTags;
-	if (Tags.Num() == 0)
+	const TSet<FString>* PreviousTags = &InPreviousTags;
+	TSet<FString> TagsManifest, PreviousTagsManifest;
+	if (Tags->Num() == 0)
 	{
-		GetFileTagList(Tags);
+		GetFileTagList(TagsManifest);
+		Tags = &TagsManifest;
 	}
-	if (PreviousTags.Num() == 0)
+	if (PreviousTags->Num() == 0)
 	{
-		PreviousVersion->GetFileTagList(PreviousTags);
+		PreviousVersion->GetFileTagList(PreviousTagsManifest);
+		PreviousTags = &PreviousTagsManifest;
 	}
 
 	// Enumerate what is available.
 	TSet<FString> FilesInstalled;
 	TSet<FGuid> ChunksRequired;
 	TSet<FGuid> ChunksInstalled;
-	PreviousVersion->GetTaggedFileList(PreviousTags, FilesInstalled);
+	PreviousVersion->GetTaggedFileList(*PreviousTags, FilesInstalled);
 	PreviousVersion->GetChunksRequiredForFiles(FilesInstalled, ChunksRequired);
-	PreviousVersion->EnumerateProducibleChunks(PreviousTags, ChunksRequired, ChunksInstalled);
+	PreviousVersion->EnumerateProducibleChunks(*PreviousTags, ChunksRequired, ChunksInstalled);
+
+	// Enumerate what is needed for the update.
+	TSet<FString> AllTaggedFiles;
+	GetTaggedFileList(*Tags, AllTaggedFiles);
+
+	return GetDeltaDownloadSize(AllTaggedFiles, InPreviousVersion, FilesInstalled, ChunksInstalled);
+}
+
+int64 FBuildPatchAppManifest::GetDeltaDownloadSize(const TSet<const FFileManifest*>& InTaggedManifests, const IBuildManifestRef& InPreviousVersion, const TSet<FString>& InFilesInstalled, const TSet<FGuid>& InChunksInstalled) const
+{
+	// Enumerate what is needed for the update.
+	TSet<FString> AllTaggedFiles;
+	Algo::Transform(InTaggedManifests, AllTaggedFiles, [](const FFileManifest* File) { return File->Filename; });
+
+	return GetDeltaDownloadSize(AllTaggedFiles, InPreviousVersion, InFilesInstalled, InChunksInstalled);
+}
+
+int64 FBuildPatchAppManifest::GetDeltaDownloadSize(const TSet<FString>& InAllTaggedFiles, const IBuildManifestRef& InPreviousVersion, const TSet<FString>& InFilesInstalled, const TSet<FGuid>& InChunksInstalled) const
+{
+	FBuildPatchAppManifestRef PreviousVersion = StaticCastSharedRef< FBuildPatchAppManifest >(InPreviousVersion);
 
 	// Enumerate what has changed.
 	FString DummyString;
 	TSet<FString> OutdatedFiles;
-	GetOutdatedFiles(PreviousVersion, DummyString, OutdatedFiles);
+	GetOutdatedFiles(&PreviousVersion.Get(), DummyString, InAllTaggedFiles, OutdatedFiles);
 
-	// Enumerate what is needed for the update.
-	TSet<FString> FilesNeeded;
+	const TSet<FString> NewFilesNeeded = InAllTaggedFiles.Difference(InFilesInstalled);
+	const TSet<FString> UpdatedFilesNeeded = OutdatedFiles.Intersect(InAllTaggedFiles);
+	const TSet<FString> FilesNeeded = NewFilesNeeded.Union(UpdatedFilesNeeded);
+
 	TSet<FGuid> ChunksNeeded;
-	GetTaggedFileList(Tags, FilesNeeded);
-	FilesNeeded = OutdatedFiles.Intersect(FilesNeeded);
 	GetChunksRequiredForFiles(FilesNeeded, ChunksNeeded);
-	ChunksNeeded = ChunksNeeded.Difference(ChunksInstalled);
+	ChunksNeeded = ChunksNeeded.Difference(InChunksInstalled);
 
 	// Return download size of required chunks.
 	return GetDataSize(ChunksNeeded);
@@ -845,26 +987,13 @@ int64 FBuildPatchAppManifest::GetBuildSize() const
 
 int64 FBuildPatchAppManifest::GetBuildSize(const TSet<FString>& Tags) const
 {
-	// For each tag we iterate the files and for each new file we find we add the size for it.
-	TSet<const FFileManifest*> RequiredFiles;
-	int64 TotalSize = 0;
-	for (const FString& Tag : Tags)
-	{
-		const TArray<const FFileManifest*>* Files = TaggedFilesLookup.Find(Tag);
-		if (Files != nullptr)
-		{
-			for (const FFileManifest* File : *Files)
-			{
-				bool bAlreadyInSet;
-				RequiredFiles.Add(File, &bAlreadyInSet);
-				if (!bAlreadyInSet)
-				{
-					TotalSize += File->FileSize;
-				}
-			}
-		}
-	}
-	return TotalSize;
+	return GetBuildSize(GetTaggedFileManifests(Tags));
+}
+
+int64 FBuildPatchAppManifest::GetBuildSize(const TSet<const FFileManifest*>& TaggedFiles) const
+{
+	// For each tag file and for each new file we find we add the size for it.
+	return Algo::Accumulate<int64>(TaggedFiles, 0, [](int64 Result, const FFileManifest* File) { return Result + File->FileSize; });
 }
 
 TArray<FString> FBuildPatchAppManifest::GetBuildFileList() const
@@ -908,11 +1037,70 @@ int64 FBuildPatchAppManifest::GetFileSize(const TSet<FString>& Filenames) const
 int64 FBuildPatchAppManifest::GetFileSize(FStringView Filename) const
 {
 	const FFileManifest *const *const FileManifest = FileManifestLookup.Find(Filename);
-	if (FileManifest)
+	if (FileManifest != nullptr)
 	{
 		return (*FileManifest)->FileSize;
 	}
 	return 0;
+}
+
+EFileMetaFlags FBuildPatchAppManifest::GetFileMetaFlags(const FString& Filename) const
+{
+	const FFileManifest *const *const FileManifest = FileManifestLookup.Find(Filename);
+	if (FileManifest != nullptr)
+	{
+		return (*FileManifest)->FileMetaFlags;
+	}
+	return EFileMetaFlags::None;
+}
+
+const FMD5Hash* FBuildPatchAppManifest::GetFileMD5Hash(const FString& Filename) const
+{
+	if (GetFeatureLevel() >= BuildPatchServices::EFeatureLevel::StoresFileMD5HashesAndMIMEType)
+	{
+		const FFileManifest* const* const FileManifest = FileManifestLookup.Find(Filename);
+		if (FileManifest != nullptr)
+		{
+			return &(*FileManifest)->MD5Hash;
+		}
+	}
+	return nullptr;
+}
+
+const FSHAHash* FBuildPatchAppManifest::GetFileSHA1Hash(const FString& Filename) const
+{
+	const FFileManifest* const* const FileManifest = FileManifestLookup.Find(Filename);
+	if (FileManifest != nullptr)
+	{
+		return &(*FileManifest)->SHA1Hash;
+	}
+	return nullptr;
+}
+
+const FSHA256Signature* FBuildPatchAppManifest::GetFileSHA256Hash(const FString& Filename) const
+{
+	if (GetFeatureLevel() >= BuildPatchServices::EFeatureLevel::StoresFileSHA256Hashes)
+	{
+		const FFileManifest* const* const FileManifest = FileManifestLookup.Find(Filename);
+		if (FileManifest != nullptr)
+		{
+			return &(*FileManifest)->SHA256Hash;
+		}
+	}
+	return nullptr;
+}
+
+const FString* FBuildPatchAppManifest::GetFileMIMEType(const FString& Filename) const
+{
+	if (GetFeatureLevel() >= BuildPatchServices::EFeatureLevel::StoresFileMD5HashesAndMIMEType)
+	{
+		const FFileManifest* const* const FileManifest = FileManifestLookup.Find(Filename);
+		if (FileManifest != nullptr)
+		{
+			return &(*FileManifest)->MIMEType;
+		}
+	}
+	return nullptr;
 }
 
 int64 FBuildPatchAppManifest::GetDataSize(const FGuid& DataGuid) const
@@ -979,17 +1167,7 @@ void FBuildPatchAppManifest::GetFileTagList(TSet<FString>& Tags) const
 
 void FBuildPatchAppManifest::GetTaggedFileList(const TSet<FString>& Tags, TArray<FString>& TaggedFiles) const
 {
-	for (const FString& Tag : Tags)
-	{
-		const TArray<const FFileManifest*> *const Files = TaggedFilesLookup.Find(Tag);
-		if (Files != nullptr)
-		{
-			for (const FFileManifest* File : *Files)
-			{
-				TaggedFiles.Add(File->Filename);
-			}
-		}
-	}
+	Algo::Transform(GetTaggedFileManifests(Tags), TaggedFiles, [&](const FFileManifest* FileManifest) { return FileManifest->Filename; });
 }
 
 void FBuildPatchAppManifest::GetTaggedFileList(const TSet<FString>& Tags, TArray<FStringView>& TaggedFiles) const
@@ -1009,17 +1187,20 @@ void FBuildPatchAppManifest::GetTaggedFileList(const TSet<FString>& Tags, TArray
 
 void FBuildPatchAppManifest::GetTaggedFileList(const TSet<FString>& Tags, TSet<FString>& TaggedFiles) const
 {
+	Algo::Transform(GetTaggedFileManifests(Tags), TaggedFiles, [&](const FFileManifest* FileManifest) { return FileManifest->Filename; });
+}
+
+TSet<const FFileManifest*> FBuildPatchAppManifest::GetTaggedFileManifests(const TSet<FString>& Tags) const
+{
+	TSet<const FFileManifest*> TaggedFiles;
 	for (const FString& Tag : Tags)
 	{
-		const TArray<const FFileManifest*> *const Files = TaggedFilesLookup.Find(Tag);
-		if (Files != nullptr)
+		if (const TArray<const FFileManifest*>* const Files = TaggedFilesLookup.Find(Tag))
 		{
-			for (const FFileManifest* File : *Files)
-			{
-				TaggedFiles.Add(File->Filename);
-			}
+			TaggedFiles.Append(*Files);
 		}
 	}
+	return TaggedFiles;
 }
 
 void FBuildPatchAppManifest::GetDataList(TArray<FGuid>& DataGuids) const
@@ -1035,7 +1216,7 @@ void FBuildPatchAppManifest::GetDataList(TSet<FGuid>& DataGuids) const
 const FFileManifest* FBuildPatchAppManifest::GetFileManifest(const FString& Filename) const
 {
 	const FFileManifest* const * FileManifest = FileManifestLookup.Find(Filename);
-	return (FileManifest) ? (*FileManifest) : nullptr;
+	return (FileManifest != nullptr) ? (*FileManifest) : nullptr;
 }
 
 bool FBuildPatchAppManifest::IsFileDataManifest() const
@@ -1046,7 +1227,7 @@ bool FBuildPatchAppManifest::IsFileDataManifest() const
 bool FBuildPatchAppManifest::GetChunkHash(const FGuid& ChunkGuid, uint64& OutHash) const
 {
 	const FChunkInfo* const * ChunkInfo = ChunkInfoLookup.Find(ChunkGuid);
-	if (ChunkInfo)
+	if (ChunkInfo != nullptr)
 	{
 		OutHash = (*ChunkInfo)->Hash;
 		return true;
@@ -1066,6 +1247,17 @@ bool FBuildPatchAppManifest::GetChunkShaHash(const FGuid& ChunkGuid, FSHAHash& O
 	return false;
 }
 
+bool FBuildPatchAppManifest::GetChunkEncryptionSecretId(const FGuid& ChunkGuid, FGuid& OutEncryptionSecretId) const
+{
+	const FChunkInfo* const* ChunkInfo = ChunkInfoLookup.Find(ChunkGuid);
+	if (ChunkInfo != nullptr)
+	{
+		OutEncryptionSecretId = (*ChunkInfo)->EncryptionSecretId;
+		return OutEncryptionSecretId.IsValid();
+	}
+	return false;
+}
+
 const BuildPatchServices::FChunkInfo* FBuildPatchAppManifest::GetChunkInfo(const FGuid& ChunkGuid) const
 {
 	const BuildPatchServices::FChunkInfo* const * const ChunkInfoPtrPtr = ChunkInfoLookup.Find(ChunkGuid);
@@ -1076,7 +1268,7 @@ const BuildPatchServices::FChunkInfo* FBuildPatchAppManifest::GetChunkInfo(const
 bool FBuildPatchAppManifest::GetFileHash(const FGuid& FileGuid, FSHAHash& OutHash) const
 {
 	const FString* const * FoundFilename = FileNameLookup.Find(FileGuid);
-	if (FoundFilename)
+	if (FoundFilename != nullptr)
 	{
 		return GetFileHash(**FoundFilename, OutHash);
 	}
@@ -1086,9 +1278,9 @@ bool FBuildPatchAppManifest::GetFileHash(const FGuid& FileGuid, FSHAHash& OutHas
 bool FBuildPatchAppManifest::GetFileHash(const FString& Filename, FSHAHash& OutHash) const
 {
 	const FFileManifest* const * FoundFileManifest = FileManifestLookup.Find(Filename);
-	if (FoundFileManifest)
+	if (FoundFileManifest != nullptr)
 	{
-		FMemory::Memcpy(OutHash.Hash, (*FoundFileManifest)->FileHash.Hash, FSHA1::DigestSize);
+		FMemory::Memcpy(OutHash.Hash, (*FoundFileManifest)->SHA1Hash.Hash, FSHA1::DigestSize);
 		return true;
 	}
 	return false;
@@ -1097,12 +1289,17 @@ bool FBuildPatchAppManifest::GetFileHash(const FString& Filename, FSHAHash& OutH
 bool FBuildPatchAppManifest::GetFilePartHash(const FGuid& FilePartGuid, uint64& OutHash) const
 {
 	const FChunkInfo* const * FilePartInfo = ChunkInfoLookup.Find(FilePartGuid);
-	if (FilePartInfo)
+	if (FilePartInfo != nullptr)
 	{
 		OutHash = (*FilePartInfo)->Hash;
 		return true;
 	}
 	return false;
+}
+
+BuildPatchServices::EFeatureLevel FBuildPatchAppManifest::GetFeatureLevel() const
+{
+	return ManifestMeta.FeatureLevel;
 }
 
 uint32 FBuildPatchAppManifest::GetAppID() const
@@ -1118,6 +1315,34 @@ const FString& FBuildPatchAppManifest::GetAppName() const
 const FString& FBuildPatchAppManifest::GetVersionString() const
 {
 	return ManifestMeta.BuildVersion;
+}
+
+const FString& FBuildPatchAppManifest::GetUniqueBuildId() const
+{
+	return ManifestMeta.BuildId;
+}
+
+const FGuid& FBuildPatchAppManifest::GetEncryptionSecretId(bool* bOutIsManifestEncrypted) const
+{
+	if (bOutIsManifestEncrypted)
+	{
+		*bOutIsManifestEncrypted = bIsManifestEncrypted;
+	}
+	return EncryptionSecretId;
+}
+
+bool FBuildPatchAppManifest::IsManifestEncrypted() const
+{
+	return bIsManifestEncrypted;
+}
+
+TSet<FGuid> FBuildPatchAppManifest::GetNecessaryEncryptionSecretIds() const
+{
+	TSet<FGuid> EncryptionSecretIds;
+	EncryptionSecretIds.Add(EncryptionSecretId);
+	Algo::Transform(ChunkDataList.ChunkList, EncryptionSecretIds, &FChunkInfo::EncryptionSecretId);
+	EncryptionSecretIds.Remove(FGuid());
+	return EncryptionSecretIds;
 }
 
 const FString& FBuildPatchAppManifest::GetLaunchExe() const
@@ -1150,6 +1375,16 @@ const FString& FBuildPatchAppManifest::GetPrereqArgs() const
 	return ManifestMeta.PrereqArgs;
 }
 
+const FString& FBuildPatchAppManifest::GetUninstallActionPath() const
+{
+	return ManifestMeta.UninstallActionPath;
+}
+
+const FString& FBuildPatchAppManifest::GetUninstallActionArgs() const
+{
+	return ManifestMeta.UninstallActionArgs;
+}
+
 const FString& FBuildPatchAppManifest::GetBuildId() const
 {
 	return ManifestMeta.BuildId;
@@ -1172,6 +1407,13 @@ void FBuildPatchAppManifest::CopyCustomFields(const IBuildManifestRef& InOther, 
 			CustomFields.Fields.Add(CustomField.Key, CustomField.Value);
 		}
 	}
+}
+
+TArray<FString> FBuildPatchAppManifest::GetCustomFieldNames() const
+{
+	TArray<FString> CustomFieldNames;
+	CustomFields.Fields.GenerateKeyArray(CustomFieldNames);
+	return CustomFieldNames;
 }
 
 const IManifestFieldPtr FBuildPatchAppManifest::GetCustomField(const FString& FieldName) const
@@ -1213,11 +1455,19 @@ int32 FBuildPatchAppManifest::EnumerateProducibleChunks(const TSet<FString>& Tag
 	return EnumerateProducibleChunks_Internal([&](const FString& Filename) { return AvailableFiles.Contains(Filename); }, ChunksRequired, ChunksAvailable);
 }
 
+int32 FBuildPatchAppManifest::EnumerateProducibleChunks(const TSet<const FFileManifest*>& TaggedFiles, const TSet<FGuid>& ChunksRequired, TSet<FGuid>& ChunksAvailable) const
+{
+	TSet<FString> AvailableFiles;
+	Algo::Transform(TaggedFiles, AvailableFiles, [](const FFileManifest* File) { return File->Filename; });
+	return EnumerateProducibleChunks_Internal([&](const FString& Filename) { return AvailableFiles.Contains(Filename); }, ChunksRequired, ChunksAvailable);
+}
+
 int32 FBuildPatchAppManifest::EnumerateProducibleChunks_Internal(const TFunction<bool(const FString&)>& FileAccessChecker, const TSet<FGuid>& ChunksRequired, TSet<FGuid>& ChunksAvailable) const
 {
 	int32 Count = 0;
 	TMap<FGuid, FBlockStructure> ChunkBlockStructures;
 	ChunkBlockStructures.Reserve(ChunksRequired.Num());
+	// Re-assemble the information about chunk available blocks from *.e or *.c files. 
 	for (const FFileManifest& FileManifest : FileManifestList.FileList)
 	{
 		const bool bHasFile = FileAccessChecker(FileManifest.Filename);
@@ -1238,7 +1488,9 @@ int32 FBuildPatchAppManifest::EnumerateProducibleChunks_Internal(const TFunction
 		const FGuid& ChunkBlockId = ChunkBlockStructurePair.Key;
 		const FBlockStructure& ChunkBlocks = ChunkBlockStructurePair.Value;
 		const FChunkInfo* ChunkInfoPtr = ChunkInfoLookup[ChunkBlockId];
-		if (ChunkBlocks.GetHead() == ChunkBlocks.GetTail() && ChunkBlocks.GetHead() && ChunkBlocks.GetHead()->GetSize() == ChunkInfoPtr->WindowSize)
+		// A chunk is treated as fully uploaded if there are no gaps between the Head and Tail, 
+		// and the total block size is equal to the total expected chunk size.
+		if (ChunkBlocks.GetHead() == ChunkBlocks.GetTail() && ChunkBlocks.GetHead() && ChunkBlocks.GetHead()->GetSize() == ChunkInfoPtr->DataSizeUncompressed)
 		{
 			ChunksAvailable.Add(ChunkBlockId);
 			++Count;
@@ -1255,6 +1507,168 @@ bool FBuildPatchAppManifest::HasFileAttributes() const
 		if (FileManifest.FileMetaFlags != EFileMetaFlags::None)
 		{
 			return true;
+		}
+	}
+	return false;
+}
+
+bool FBuildPatchAppManifest::SerialiseSensitiveFields(FArchive& Ar)
+{
+	// If the metadata is changed, we need to consider those changes here and work by version.
+	// If the new featurelevel does not add fields that require encryption, just bump the assert here.
+	static_assert((int32)EFeatureLevel::Latest == 24, "Please check the below code is still of for new feature level, and update this assert.");
+
+	// This is the list of metadata fields that get encrypted.
+	Ar << ManifestMeta.LaunchExe;
+	Ar << ManifestMeta.LaunchCommand;
+	Ar << ManifestMeta.PrereqIds;
+	Ar << ManifestMeta.PrereqName;
+	Ar << ManifestMeta.PrereqPath;
+	Ar << ManifestMeta.PrereqArgs;
+	Ar << ManifestMeta.UninstallActionPath;
+	Ar << ManifestMeta.UninstallActionArgs;
+
+	// Next, serialise all of the potentially sensitive FileManifestList fields.
+	// Unfortunately, we cannot be const correct here due to FArchive API.
+	for (FFileManifest& FileManifest : FileManifestList.FileList)
+	{
+		Ar << FileManifest.Filename;
+		Ar << FileManifest.SymlinkTarget;
+	}
+
+	return !Ar.IsError();
+}
+
+void FBuildPatchAppManifest::ObfuscateSensitiveFields()
+{
+	// If the metadata is changed, we need to consider those changes here and work by version.
+	// If the new featurelevel does not add fields that require encryption, just bump the assert here.
+	static_assert((int32)EFeatureLevel::Latest == 24, "Please check the below code is still of for new feature level, and update this assert.");
+
+	ManifestMeta.LaunchExe = ManifestDataHelpers::ObfuscateString(ManifestMeta.LaunchExe);
+	ManifestMeta.LaunchCommand = ManifestDataHelpers::ObfuscateString(ManifestMeta.LaunchCommand);
+	ManifestMeta.PrereqIds = ManifestDataHelpers::ObfuscateStrings(ManifestMeta.PrereqIds);
+	ManifestMeta.PrereqName = ManifestDataHelpers::ObfuscateString(ManifestMeta.PrereqName);
+	ManifestMeta.PrereqPath = ManifestDataHelpers::ObfuscateString(ManifestMeta.PrereqPath);
+	ManifestMeta.PrereqArgs = ManifestDataHelpers::ObfuscateString(ManifestMeta.PrereqArgs);
+	ManifestMeta.UninstallActionPath = ManifestDataHelpers::ObfuscateString(ManifestMeta.UninstallActionPath);
+	ManifestMeta.UninstallActionArgs = ManifestDataHelpers::ObfuscateString(ManifestMeta.UninstallActionArgs);
+	for (FFileManifest& FileManifest : FileManifestList.FileList)
+	{
+		FileManifest.Filename = ManifestDataHelpers::ObfuscateString(FileManifest.Filename);
+		FileManifest.SymlinkTarget = ManifestDataHelpers::ObfuscateString(FileManifest.SymlinkTarget);
+	}
+}
+
+bool FBuildPatchAppManifest::EncryptData(const FGuid& InEncryptionSecretId, const TArray<uint8>& InEncryptionSecretKey)
+{
+	using namespace BuildPatchServices;
+	checkf(!bIsManifestEncrypted, TEXT("Cannot encrypt already encrypted manifest file."));
+	checkf(GetFeatureLevel() >= EFeatureLevel::ManifestEncryptionSupport, TEXT("Cannot encrypt a manifest unless the support is new enough"));
+
+	TArray<uint8> DataToEncrypt;
+	FMemoryWriter RawAr(DataToEncrypt);
+	if (SerialiseSensitiveFields(RawAr))
+	{
+		// Now compress,because usually the sensitive manifest string fields would compress well, but if we encrypt without compression, we risk increasing the manifest file size dramatically.
+		FCipherHeader CipherHeader;
+		CipherHeader.DataSizeUncompressed = DataToEncrypt.Num();
+		CipherHeader.DataStoredAs = ManifestDataHelpers::CompressManifestMemory(DataToEncrypt);
+		CipherHeader.DataSizeCompressed = DataToEncrypt.Num();
+
+		// Encrypt the compressed data.
+		TUniquePtr<ICrypto> Crypto{ FCryptoFactory::Create() };
+		TArray<uint8> AuthTag;
+		CipherHeader.InitializationVector.SetNumUninitialized(AES256_GCM_InitializationVectorSizeInBytes);
+		Crypto->CreateRandomBytes(CipherHeader.InitializationVector);
+		bool bEncryptResult = false;
+		TArray<uint8> Ciphertext = Crypto->Encrypt_AES_256_GCM(DataToEncrypt, InEncryptionSecretKey, CipherHeader.InitializationVector, AuthTag, bEncryptResult);
+		EnumAddFlags(CipherHeader.DataStoredAs, EManifestStorageFlags::Encrypted);
+
+		// Create the actual encryption data block, we don't save the SecretId or AuthTag here since that will get saved in the manifest header.
+		EncryptedData.Data.Reset();
+		FMemoryWriter FinalAr(EncryptedData.Data);
+		FinalAr << CipherHeader;
+		FinalAr << Ciphertext;
+
+		if (bEncryptResult && !FinalAr.IsError())
+		{
+			ObfuscateSensitiveFields();
+			bIsManifestEncrypted = true;
+			FMemory::Memcpy(EncryptionAuthTag.AuthTag, AuthTag.GetData(), BuildPatchServices::AES256_GCM_AuthTagSizeInBytes);
+			EncryptionSecretId = InEncryptionSecretId;
+		}
+		else
+		{
+			UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::EncryptData: encryption cipher failed. %s"), *InEncryptionSecretId.ToString());
+			bIsManifestEncrypted = false;
+			EncryptedData = FEncryptedData();
+			EncryptionAuthTag.Reset();
+			EncryptionSecretId.Invalidate();
+		}
+
+		// Restore internal lookups either way
+		InitLookups();
+	}
+	else
+	{
+		UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::EncryptData: SerialiseSensitiveFields failed. %s"), *InEncryptionSecretId.ToString());
+	}
+	return bIsManifestEncrypted;
+}
+
+bool FBuildPatchAppManifest::DecryptData(const TMap<FGuid, TArray<uint8>>& AvailableEncryptionSecrets)
+{
+	if (EncryptionSecretId.IsValid() && bIsManifestEncrypted)
+	{
+		const TArray<uint8>* EncryptionSecretKey = AvailableEncryptionSecrets.Find(EncryptionSecretId);
+		if (EncryptionSecretKey != nullptr)
+		{
+			FCipherHeader CipherHeader;
+			TArray<uint8> Ciphertext;
+			// Read the required values from the encryption block.
+			FMemoryReader EncryptedReader(EncryptedData.Data);
+			EncryptedReader << CipherHeader;
+			EncryptedReader << Ciphertext;
+
+			// Attempt to decrypt the data
+			TUniquePtr<ICrypto> Crypto{ FCryptoFactory::Create() };
+			bool bDecryptResult = false;
+			TArray<uint8> DecryptedData = Crypto->Decrypt_AES_256_GCM(Ciphertext, *EncryptionSecretKey, CipherHeader.InitializationVector, EncryptionAuthTag.AuthTag, bDecryptResult);
+			if (bDecryptResult)
+			{
+				// Uncompress if necessary
+				if (EnumHasAllFlags(CipherHeader.DataStoredAs, EManifestStorageFlags::Compressed))
+				{
+					ManifestDataHelpers::UncompressManifestMemory(DecryptedData, CipherHeader.DataSizeUncompressed);
+				}
+
+				FMemoryReader RawAr(DecryptedData);
+				if (SerialiseSensitiveFields(RawAr))
+				{
+					// Remove the encryption data, leaving EncryptionSecretId intact for info.
+					bIsManifestEncrypted = false;
+					EncryptedData = FEncryptedData();
+					EncryptionAuthTag.Reset();
+
+					// Restore internal lookups.
+					InitLookups();
+
+					return true;
+				}
+				else
+				{
+					UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::DecryptData: SerialiseSensitiveFields failed. %s"), *EncryptionSecretId.ToString());
+				}
+			}
+			else
+			{
+				UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::DecryptData: decryption cipher failed. %s"), *EncryptionSecretId.ToString());
+			}
+		}
+		else
+		{
+			UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::DecryptData: encryption key missing. %s"), *EncryptionSecretId.ToString());
 		}
 	}
 	return false;
@@ -1347,6 +1761,7 @@ void FBuildPatchAppManifest::GetOutdatedFiles(const FBuildPatchAppManifest* OldM
 	{
 		// Enumerate files in the this file list, that do not exist, or have different hashes in the OldManifest
 		// to be files no longer required by the build
+		TMap<FString, int64> OutdatedFileSizes = bCheckExistingFile ? GetFileSizes(FilesToCheck, InstallDirectory) : TMap<FString, int64>{};
 		for (const FString& FileToCheck : FilesToCheck)
 		{
 			const FFileManifest* NewFile = GetFileManifest(FileToCheck);
@@ -1360,13 +1775,35 @@ void FBuildPatchAppManifest::GetOutdatedFiles(const FBuildPatchAppManifest* OldM
 				// Double check an unchanged file is not missing (size will be -1) or is incorrect size
 				else if (bCheckExistingFile)
 				{
-					const int64 ExistingFileSize = IFileManager::Get().FileSize(*(InstallDirectory / NewFile->Filename));
+					const int64* PrecalculatedSize = OutdatedFileSizes.Find(NewFile->Filename);
+					const int64 ExistingFileSize = PrecalculatedSize ? *PrecalculatedSize : IFileManager::Get().FileSize(*(InstallDirectory / NewFile->Filename));
 					if ((ExistingFileSize < 0) || (ExistingFileSize != NewFile->FileSize))
 					{
 						OutDatedFiles.Add(NewFile->Filename);
 					}
 				}
 			}
+		}
+	}
+}
+
+void FBuildPatchAppManifest::GetMissedFiles(const FString& InstallDirectory, const TSet<FString>& FilesToCheck, TSet<FString>& OutMissedFiles) const
+{
+	ensure(!InstallDirectory.IsEmpty());
+	if (InstallDirectory.IsEmpty())
+	{
+		return;
+	}
+	TSet<FString> Filenames;
+	GetFileList(Filenames);
+	// Enumerate files in the this file list, that do not exist on disk or missed in manifest
+	const TMap<FString, int64> OutdatedFileSizes = GetFileSizes(FilesToCheck.Intersect(Filenames), InstallDirectory);
+	
+	for (const TPair<FString, int64>& Item : OutdatedFileSizes)
+	{
+		if (Item.Value < 0LL) // if file doesn't exist
+		{
+			OutMissedFiles.Add(Item.Key); // add to list of missing files.
 		}
 	}
 }
@@ -1392,7 +1829,7 @@ bool FBuildPatchAppManifest::IsFileOutdated(const FBuildPatchAppManifest& OldMan
 		return true;
 	}
 	// Different hash means different file
-	if (OldFile->FileHash != NewFile->FileHash)
+	if (OldFile->SHA1Hash != NewFile->SHA1Hash)
 	{
 		return true;
 	}

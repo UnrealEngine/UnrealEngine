@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Async/Async.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/EnumClassFlags.h"
 #include "Templates/UniquePtr.h"
 
@@ -67,6 +68,13 @@ namespace BuildPatchServices
 		virtual bool MakeDirectory(const TCHAR* DirectoryPath) const = 0;
 
 		/**
+		 * Delete a directory path including all containing files and folders.
+		 * @param DirectoryPath     The directory path to delete.
+		 * @return true if successful.
+		 */
+		virtual bool DeleteDirectoryRecursively(const TCHAR* DirectoryPath) const = 0;
+
+		/**
 		 * Get the size of a file.
 		 * @param Filename          The filename for the request.
 		 * @param FileSize          Receives the file size in bytes or INDEX_NONE if the file didn't exist.
@@ -115,12 +123,29 @@ namespace BuildPatchServices
 		virtual bool SetExecutable(const TCHAR* Filename, bool bIsExecutable) const = 0;
 
 		/**
+		 * Sets the size of a file, can increase or decrease, and will also create a file that does not exist..
+		 * @param Filename          The filename for the request.
+		 * @param FileSize          The desired size in bytes.
+		 * @return true if successful.
+		 */
+		virtual bool SetFileSize(const TCHAR* Filename, int64 FileSize) const = 0;
+
+		/**
 		 * Creates file reader archive.
 		 * @param Filename          The filename for the request.
 		 * @param ReadFlags         The file open flags.
 		 * @return unique pointer to the created archive, invalid if failed to open the file.
 		 */
 		virtual TUniquePtr<FArchive> CreateFileReader(const TCHAR* Filename, EReadFlags ReadFlags = EReadFlags::None) const = 0;
+
+		/**
+		 * Creates file reader archive.
+		 * @param Filename          The filename for the request.
+		 * @param ReadFlags         The file open flags.
+		 * @param OutHandle			Pointer to the file handler used by the archive. The returned FArchive owns the instance of OutHandle and controls its lifetime.
+		 * @return unique pointer to the created archive, invalid if failed to open the file.
+		 */
+		virtual TUniquePtr<FArchive> CreateFileReaderEx(const TCHAR* Filename, EReadFlags ReadFlags, IFileHandle** OutHandle) const = 0;
 
 		/**
 		 * Creates file writer archive.
@@ -147,6 +172,22 @@ namespace BuildPatchServices
 		virtual bool SaveStringToFile(const TCHAR* Filename, const FString& Contents) const = 0;
 
 		/**
+		 * Load a file on disk into a byte array.
+		 * @param Filename          The filename for the request.
+		 * @param Contents          The contents of the file if successful.
+		 * @return true if successful.
+		 */
+		virtual bool LoadFileToArray(const TCHAR* Filename, TArray<uint8>& Contents) const = 0;
+
+		/**
+		 * Save a byte array to file on disk.
+		 * @param Filename          The filename for the request.
+		 * @param Contents          The string to save.
+		 * @return true if successful.
+		 */
+		virtual bool SaveArrayToFile(const TCHAR* Filename, const TArray<uint8>& Contents) const = 0;
+
+		/**
 		 * Delete a file.
 		 * @param Filename          The file to delete.
 		 * @return true if the file was deleted or did not exist.
@@ -157,9 +198,10 @@ namespace BuildPatchServices
 		 * Move or rename a file.
 		 * @param FileDest          The destination file path.
 		 * @param FileSource        The source file path.
+		 * @param bDoNotRetryOrError Do not try to repeat failed move operation. 
 		 * @return true if the file was moved/renamed successfully.
 		 */
-		virtual bool MoveFile(const TCHAR* FileDest, const TCHAR* FileSource) const = 0;
+		virtual bool MoveFile(const TCHAR* FileDest, const TCHAR* FileSource, bool bDoNotRetryOrError = true) const = 0;
 
 		/**
 		 * Copy a file.
@@ -189,8 +231,9 @@ namespace BuildPatchServices
 		 * @param FoundFiles        Receives the files that matched the optional FileExtension filter, or all files if none was specified.
 		 * @param Directory         The directory to iterate the contents of. This function explores subdirectories.
 		 * @param FileExtension     The extension to filter by, in the form of TEXT(".ext"). If null or empty string, all files are found.
+		 * @param bFollowSymlinks   Whether symlinks to directories should be followed and enumerated, or added as a file.
 		 */
-		virtual void FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr) const = 0;
+		virtual void FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr, bool bFollowSymlinks = true) const = 0;
 
 		/**
 		 * Finds all the files within the given directory tree, with optional file extension filter. This version places each directory found
@@ -199,8 +242,16 @@ namespace BuildPatchServices
 		 * @param Directory         The directory to iterate the contents of. This function explores subdirectories.
 		 * @param FileExtension     The extension to filter by, in the form of TEXT(".ext"). If null or empty string, all files are found.
 		 * @param AsyncExecution    The threaded execution method to use, i.e. on Task Graph, Thread Pool, or a new thread per directory.
+		 * @param bFollowSymlinks   Whether symlinks to directories should be followed and enumerated, or added as a file.
 		 */
-		virtual void ParallelFindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr, EAsyncExecution AsyncExecution = EAsyncExecution::ThreadPool) const = 0;
+		virtual void ParallelFindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr, EAsyncExecution AsyncExecution = EAsyncExecution::ThreadPool, bool bFollowSymlinks = true) const = 0;
+
+		/**
+		 * Return the stat data for the given file or directory. Check the FFileStatData::bIsValid member before using the returned data.
+		 * @param Filename          The filename or directory for the request.
+		 * @return resulted stat data of the requested file or dir.
+		 */
+		virtual FFileStatData GetStatData(const TCHAR* FilenameOrDirectory) const = 0;
 
 		/**
 		 * Returns the number of bytes that are currently allowed to be written to throttled write storage (if the platform

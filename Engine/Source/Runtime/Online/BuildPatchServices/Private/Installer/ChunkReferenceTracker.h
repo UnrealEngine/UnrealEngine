@@ -26,6 +26,8 @@ namespace BuildPatchServices
 		/**
 		 * Gets a set of all chunks referenced by the installation this tracker refers to.
 		 * This returns the _remaining_ referenced chunks!
+		 * Note that this does NOT return chunks in usage order anymore! If you were tacitly relying
+		 * on the enumeration order of an unordered TSet, this likely broke! Use CopyOutOrderedUseList.
 		 * @return set of GUID containing every chunk used.
 		 */
 		virtual TSet<FGuid> GetReferencedChunks() const = 0;
@@ -247,10 +249,11 @@ namespace BuildPatchServices
 			TArray<FString> TaggedFiles;
 			TSet<FGuid> TaggedNewChunks;
 			InstallManifest->GetTaggedFileList(InstallTagSet, TaggedFiles);
-			for (const FString& File : TaggedFiles)
+			for (const FString& TaggedFile : TaggedFiles)
 			{
-				const FFileManifest* NewFileManifest = InstallManifest->GetFileManifest(File);
-				if (NewFileManifest != nullptr)
+				const FFileManifest* const OldFileManifest = CurrentManifest->GetFileManifest(TaggedFile);
+				const FFileManifest* const NewFileManifest = InstallManifest->GetFileManifest(TaggedFile);
+				if (!OldFileManifest || OldFileManifest->SHA1Hash != NewFileManifest->SHA1Hash || !FilesInstalled.Contains(TaggedFile))
 				{
 					for (const FChunkPart& ChunkPart : NewFileManifest->ChunkParts)
 					{
