@@ -2,11 +2,11 @@
 
 #include "AskUserToPersistView.h"
 
+#include "SandboxedEditingSettings.h"
 #include "Features/Browser/ViewModels/Leaving/LeaveSandboxViewModel.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/MessageDialog.h"
 
-#include "FileSandboxCoreSettings.h"
 #define LOCTEXT_NAMESPACE "FAskUserToPersistView"
 
 namespace UE::SandboxedEditing
@@ -24,7 +24,7 @@ FAskUserToPersistView::~FAskUserToPersistView()
 
 void FAskUserToPersistView::ShowNotification(FAskUserToPersistWorkflow& InWorkflow) const
 {
-	UFileSandboxCoreSettings const* CurrentSettings = GetDefault<UFileSandboxCoreSettings>();
+	USandboxedEditingSettings const* CurrentSettings = USandboxedEditingSettings::Get();
 	if (CurrentSettings && !CurrentSettings->bAskToPersistWhenLeavingSandbox)
 	{
 		// The user has indicated that they don't want to be prompted for saving a sandbox on existing the sandbox.

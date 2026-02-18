@@ -3,17 +3,14 @@
 #include "SandboxEditingModule.h"
 
 #include "CoreGlobals.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Misc/CoreDelegates.h"
-#include "SandboxedEditingStyle.h"
-#include "FileSandboxCoreSettings.h"
 #include "Features/Browser/Commands/BrowserCommands.h"
 #include "Features/Browser/Commands/FileStateActions/FileStateCommands.h"
-
-#if WITH_EDITOR
-	#include "ISettingsModule.h"
-	#include "ISettingsSection.h"
-#endif	
+#include "Framework/Application/SlateApplication.h"
+#include "ISettingsModule.h"
+#include "ISettingsSection.h"
+#include "Misc/CoreDelegates.h"
+#include "SandboxedEditingSettings.h"
+#include "SandboxedEditingStyle.h"
 
 #define LOCTEXT_NAMESPACE "SandboxEditing"
 
@@ -21,31 +18,23 @@ namespace UE::SandboxedEditing
 {
 void RegisterSettings()
 {
-#if WITH_EDITOR
 	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 	if (SettingsModule != nullptr)
 	{
-		// TODO: make only one section for both settings objects
 		ISettingsSectionPtr SettingsSection = SettingsModule->RegisterSettings(
 			"Project", "Plugins", "Sandbox",
 			LOCTEXT("SandboxFileEditingSettings", "Sandbox Editing"),
 			LOCTEXT("SandboxFileEditingSettingsDescription", "Configure the sandboxed editing settings."),
-			GetMutableDefault<UFileSandboxCoreSettings>());
+			USandboxedEditingSettings::Get());
 	}
-#endif
 }
 void UnregisterSettings()
 {
-#if WITH_EDITOR
-	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
-	
-	if (SettingsModule != nullptr)
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
 		SettingsModule->UnregisterSettings("Project", "Plugins", "Sandbox");
 	}
-#endif
 }
-
 
 void FSandboxEditingModule::StartupModule()
 {
