@@ -30,9 +30,9 @@ void UCompositeWorldSubsystem::PostInitialize()
 					return;
 				}
 
-				for (TActorIterator<ACompositeActor> It(World); It; ++It)
+				for (const TWeakObjectPtr<ACompositeActor>& Actor : This->CompositeActors)
 				{
-					ACompositeActor* CompositeActor = Cast<ACompositeActor>(*It);
+					ACompositeActor* CompositeActor = Actor.Get();
 					if (!CompositeActor)
 					{
 						continue;
@@ -58,5 +58,23 @@ void UCompositeWorldSubsystem::PreDeinitialize()
 	{
 		VPRolesSubsystem->OnRolesChanged().Remove(RolesChangedDelegateHandle);
 	}
+}
+
+void UCompositeWorldSubsystem::RegisterActor(TWeakObjectPtr<ACompositeActor> InActor)
+{
+	if (InActor.IsValid() && InActor->GetWorld() == GetWorld())
+	{
+		CompositeActors.Add(InActor);
+	}
+}
+
+void UCompositeWorldSubsystem::UnregisterActor(TWeakObjectPtr<ACompositeActor> InActor)
+{
+	CompositeActors.Remove(InActor);
+}
+
+const TSet<TWeakObjectPtr<ACompositeActor>>& UCompositeWorldSubsystem::GetActors() const
+{
+	return CompositeActors;
 }
 

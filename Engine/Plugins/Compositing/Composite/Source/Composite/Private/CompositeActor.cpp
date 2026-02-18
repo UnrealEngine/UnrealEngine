@@ -2,7 +2,7 @@
 
 #include "CompositeActor.h"
 
-#include "CompositeCoreSubsystem.h"
+#include "CompositeWorldSubsystem.h"
 #include "CompositeModule.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeRenderTargetPool.h"
@@ -331,6 +331,16 @@ void ACompositeActor::PostLoad()
 	}
 }
 
+void ACompositeActor::PreRegisterAllComponents()
+{
+	Super::PreRegisterAllComponents();
+
+	if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
+	{
+		Subsystem->RegisterActor(this);
+	}
+}
+
 void ACompositeActor::PostRegisterAllComponents()
 {
 	using namespace UE::Composite::Private;
@@ -368,6 +378,11 @@ void ACompositeActor::UnregisterAllComponents(bool bForReregister)
 void ACompositeActor::PostUnregisterAllComponents()
 {
 	Super::PostUnregisterAllComponents();
+
+	if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
+	{
+		Subsystem->UnregisterActor(this);
+	}
 }
 
 void ACompositeActor::Tick(float DeltaTime)
@@ -381,8 +396,7 @@ void ACompositeActor::Tick(float DeltaTime)
 		return;
 	}
 
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-	if (IsValid(Subsystem))
+	if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 	{
 		Subsystem->SetRenderWork(UE::Composite::Private::GatherFrameRenderWork(*this, SceneCapturesPerLayer));
 
@@ -568,19 +582,20 @@ void ACompositeActor::PostEditUndo()
 
 	PreEditCompositeLayers.Reset();
 
-	UWorld* World = GetWorld();
-
 	// Deactivate the current actor if any other actor is already active
 	// This can a occur when a previously active actor deletion is undone.
-	if (IsValid(World) && IsActive())
+	if (IsActive())
 	{
-		for (TActorIterator<ACompositeActor> It(World); It; ++It)
+		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
-			ACompositeActor* OtherActor = *It;
-			if ((OtherActor != this) && IsValid(OtherActor) && OtherActor->IsActive())
+			for (const TWeakObjectPtr<ACompositeActor> Actor : Subsystem->GetActors())
 			{
-				SetActive(false);
-				break;
+				ACompositeActor* OtherActor = Actor.Get();
+				if ((OtherActor != this) && IsValid(OtherActor) && OtherActor->IsActive())
+				{
+					SetActive(false);
+					break;
+				}
 			}
 		}
 	}
@@ -639,16 +654,18 @@ void ACompositeActor::SetActive(bool bInActive)
 	bIsActive = bInActive;
 
 	// Deactivate all other composite actors first
-	const UWorld* World = GetWorld();
-
-	if (bIsActive && IsValid(World))
+	if (bIsActive)
 	{
-		for (TActorIterator<ACompositeActor> It(World); It; ++It)
+		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
-			if (*It != this)
+			for (const TWeakObjectPtr<ACompositeActor> WeakActor : Subsystem->GetActors())
 			{
-				It->bIsActive = false;
-				It->PropagateStateChange(false);
+				ACompositeActor* Actor = WeakActor.Get();
+				if (Actor && Actor != this)
+				{
+					Actor->bIsActive = false;
+					Actor->PropagateStateChange(false);
+				}
 			}
 		}
 	}
@@ -914,8 +931,7 @@ void ACompositeActor::PropagateStateChange(bool bApply)
 	// Remove state case
 	if (!bApply)
 	{
-		UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-		if (IsValid(Subsystem))
+		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
 			Subsystem->ResetRenderWork();
 			Subsystem->ResetBuiltInRenderPassOptions();

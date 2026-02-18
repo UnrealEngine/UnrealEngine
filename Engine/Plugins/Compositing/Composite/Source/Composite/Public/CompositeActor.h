@@ -14,7 +14,6 @@
 #define UE_API COMPOSITE_API
 
 class ACameraActor;
-class UCompositeCoreSubsystem;
 class UCompositeShadowReflectionCatcherComponent;
 class UPrimitiveComponent;
 class UCompositeSceneCapture2DComponent;
@@ -66,6 +65,7 @@ public:
 	//~ End UObject interface
 
 	//~ Begin AActor Interface
+	UE_API virtual void PreRegisterAllComponents() override;
 	UE_API virtual void PostRegisterAllComponents() override;
 	UE_API virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	UE_API virtual void PostUnregisterAllComponents() override;

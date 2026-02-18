@@ -5,10 +5,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "CompositeActor.h"
 #include "CompositeAssetUserData.h"
-#include "CompositeCoreSubsystem.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeCVarOverrideManager.h"
 #include "CompositeRenderTargetPool.h"
+#include "CompositeWorldSubsystem.h"
 #include "Engine/Texture2D.h"
 #include "MediaTexture.h"
 #include "EngineUtils.h"
@@ -784,7 +784,7 @@ void UCompositeLayerPlate::TryRegisterCompositePrimitives(const TArray<UPrimitiv
 
 	if (PlateMode == ECompositePlateMode::CompositeMesh)
 	{
-		UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(SourceWorld ? SourceWorld : GetWorld());
+		UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(SourceWorld ? SourceWorld : GetWorld());
 		if (Subsystem)
 		{
 			// Primitives to be marked as holdout and rendered in the built-in composite custom render pass.
@@ -806,7 +806,7 @@ void UCompositeLayerPlate::UnregisterCompositePrimitives(const TArray<UPrimitive
 	}
 
 	// Always unregister no matter the current PlateMode
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(SourceWorld ? SourceWorld : GetWorld());
+	UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(SourceWorld ? SourceWorld : GetWorld());
 	if (IsValid(Subsystem))
 	{
 		Subsystem->UnregisterPrimitives(InPrimitives, ECompositeCoreHoldoutManagement::None);
@@ -1016,34 +1016,34 @@ TSet<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitivesUsedByOtherActors(
 
 	TSet<UPrimitiveComponent*> Output;
 
-	const UWorld* World = GetWorld();
-	const ACompositeActor* ThisActor = GetTypedOuter<ACompositeActor>();
-
-	if (World && ThisActor)
+	if (const ACompositeActor* ThisActor = GetTypedOuter<ACompositeActor>())
 	{
-		for (TActorIterator<ACompositeActor> It(World); It; ++It)
+		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
-			const ACompositeActor* OtherActor = Cast<ACompositeActor>(*It);
-
-			if (!OtherActor || OtherActor == ThisActor || !OtherActor->IsRendering())
+			for (const TWeakObjectPtr<ACompositeActor> WeakActor : Subsystem->GetActors())
 			{
-				continue;
-			}
-			
-			for (const TObjectPtr<UCompositeLayerBase>& OtherLayer : OtherActor->GetCompositeLayers())
-			{
-				const UCompositeLayerPlate* OtherPlateLayer = Cast<UCompositeLayerPlate>(OtherLayer.Get());
+				const ACompositeActor* OtherActor = WeakActor.Get();
 
-				if (!OtherPlateLayer || !ensure(OtherPlateLayer != this) || !OtherPlateLayer->IsRendering())
+				if (!OtherActor || OtherActor == ThisActor || !OtherActor->IsRendering())
 				{
 					continue;
 				}
 
-				for (UPrimitiveComponent* OtherPrimitive : OtherPlateLayer->GetPrimitives())
+				for (const TObjectPtr<UCompositeLayerBase>& OtherLayer : OtherActor->GetCompositeLayers())
 				{
-					if (OtherPrimitive)
+					const UCompositeLayerPlate* OtherPlateLayer = Cast<UCompositeLayerPlate>(OtherLayer.Get());
+
+					if (!OtherPlateLayer || !ensure(OtherPlateLayer != this) || !OtherPlateLayer->IsRendering())
 					{
-						Output.Add(OtherPrimitive);
+						continue;
+					}
+
+					for (UPrimitiveComponent* OtherPrimitive : OtherPlateLayer->GetPrimitives())
+					{
+						if (OtherPrimitive)
+						{
+							Output.Add(OtherPrimitive);
+						}
 					}
 				}
 			}
