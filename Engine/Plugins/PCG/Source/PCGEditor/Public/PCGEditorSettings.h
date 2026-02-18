@@ -133,6 +133,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor SubgraphNodeColor;
 
+	/** Color used for embedded subgraph-like operations */
+	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
+	FLinearColor EmbeddedSubgraphNodeColor;
+
 	/** Color used for Attribute Set operations */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel, DisplayName = "Attribute Set Node Color"))
 	FLinearColor ParamDataNodeColor;

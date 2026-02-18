@@ -3,6 +3,7 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorCommon.h"
 #include "PCGModule.h"
+#include "PCGSubgraph.h"
 
 #include "EdGraph/EdGraphPin.h"
 #include "PCGSettings.h"
@@ -28,6 +29,7 @@ UPCGEditorSettings::UPCGEditorSettings(const FObjectInitializer& ObjectInitializ
 	SamplerNodeColor = FLinearColor(0.0f, 0.0f, 0.0f);
 	SpawnerNodeColor = FLinearColor(0.0f, 1.0f, 0.69f);
 	SubgraphNodeColor = FLinearColor(1.0f, 0.05f, 0.05f);
+	EmbeddedSubgraphNodeColor = FLinearColor(0.225f, 0.f, 0.f);
 	ParamDataNodeColor = FLinearColor(1.0f, 0.38f, 0.02f);
 	DebugNodeColor = FLinearColor(1.0f, 0.0f, 1.0f);
 	ControlFlowNodeColor = FLinearColor(0.0f, 1.0f, 0.0f);
@@ -93,7 +95,17 @@ FLinearColor UPCGEditorSettings::GetColor(UPCGSettings* Settings) const
 		case EPCGSettingsType::Spawner:
 			return SpawnerNodeColor;
 		case EPCGSettingsType::Subgraph:
+		{
+			if (UPCGBaseSubgraphSettings* SubGraphSettings = Cast<UPCGBaseSubgraphSettings>(Settings))
+			{
+				if (UPCGGraph* Subgraph = SubGraphSettings->GetSubgraph(); Subgraph && Subgraph->IsEmbeddedSubgraph())
+				{
+					return EmbeddedSubgraphNodeColor;
+				}
+			}
+			
 			return SubgraphNodeColor;
+		}
 		case EPCGSettingsType::Debug:
 			return DebugNodeColor;
 		case EPCGSettingsType::Param:
