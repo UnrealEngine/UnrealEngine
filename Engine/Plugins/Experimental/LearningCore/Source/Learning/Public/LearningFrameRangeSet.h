@@ -81,6 +81,9 @@ namespace UE::Learning
 		/** Gets the range length associated with a given entry and range index */
 		UE_API int32 GetEntryRangeLength(const int32 EntryIdx, const int32 RangeIdx) const;
 
+		/** Gets the range stop associated with a given entry and range index */
+		UE_API int32 GetEntryRangeStop(const int32 EntryIdx, const int32 RangeIdx) const;
+
 		/** Computes the offset associated with a given entry and range index */
 		UE_API int32 GetEntryRangeOffset(const int32 EntryIdx, const int32 RangeIdx) const;
 
