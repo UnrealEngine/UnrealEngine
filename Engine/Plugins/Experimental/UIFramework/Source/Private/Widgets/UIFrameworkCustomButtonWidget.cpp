@@ -10,6 +10,9 @@
 UUIFrameworkCustomButtonWidget::UUIFrameworkCustomButtonWidget()
 {
 	DefaultContentWidgetClass = FSoftObjectPath(TEXT("/Game/Valkyrie/UMG/UEFN_Custom_Button_Default_Content.UEFN_Custom_Button_Default_Content_C"));
+#if WITH_EDITOR
+	SetDisplayLabel("Custom Button");
+#endif
 }
 
 TSharedRef<SWidget> UUIFrameworkCustomButtonWidget::RebuildWidget()

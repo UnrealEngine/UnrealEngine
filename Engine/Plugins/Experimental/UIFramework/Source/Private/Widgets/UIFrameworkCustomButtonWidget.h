@@ -14,7 +14,7 @@ class SButton;
 /**
  * 
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (DisplayName = "Custom Button"))
 class UUIFrameworkCustomButtonWidget : public UUIFrameworkButtonWidget
 {
 	GENERATED_BODY()
@@ -52,13 +52,13 @@ private:
 protected:
 	TSharedPtr<FStreamableHandle> AsyncLoadDefaultWidgetClass();
 
-	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Button Clicked"))
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Clicked"))
 	FOnButtonClickedEvent OnButtonClicked;
 	
-	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Button Highlight"))
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Highlight"))
 	FOnButtonClickedEvent OnButtonHighlight;
 	
-	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Button Unhighlight"))
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Unhighlight"))
 	FOnButtonClickedEvent OnButtonUnhighlight;
 };
 
