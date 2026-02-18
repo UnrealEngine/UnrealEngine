@@ -90,6 +90,38 @@ void FMediaPlayerEditorCommands::RegisterCommands()
 		EUserInterfaceActionType::Button, 
 		FInputChord(EKeys::L, EModifierKey::Control)
 	);
+
+	UI_COMMAND(
+		ToggledRedTextureChannel,
+		"R",
+		"Toggles the red texture channel on and onn",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::R)
+	);
+
+	UI_COMMAND(
+		ToggledGreenTextureChannel,
+		"G",
+		"Toggles the green texture channel on and onn",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::G)
+	);
+
+	UI_COMMAND(
+		ToggledBlueTextureChannel,
+		"B",
+		"Toggles the blue texture channel on and onn",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::B)
+	);
+
+	UI_COMMAND(
+		ToggledAlphaTextureChannel,
+		"A",
+		"Toggles the alpha texture channel on and onn",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::A)
+	);
 }
 
 

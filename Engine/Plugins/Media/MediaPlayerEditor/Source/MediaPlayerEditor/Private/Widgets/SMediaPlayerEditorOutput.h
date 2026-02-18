@@ -6,6 +6,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SMediaImage.h"
 
 class UMediaPlayer;
 class UMediaSoundComponent;
@@ -46,6 +47,20 @@ public:
 	void Construct(const FArguments& InArgs, UMediaPlayer& InMediaPlayer,
 		UMediaTexture* InMediaTexture, bool  bInIsSoundEnabled);
 
+	/**
+	 * Returns the active mask.
+	 */
+	MediaPlayerEditor::MediaImage::ETextureChannelMask GetChannelMask() const;
+
+	/**
+	 * Sets a channel-based mask for the image.
+	 *
+	 * If only a single channel is displayed, it will show in greyscale.
+	 *
+	 * @param InMask to display.
+	 */
+	void SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask);
+
 public:
 
 	//~ SWidget interface
@@ -70,4 +85,7 @@ private:
 
 	/** If true then we created MediaTexture and need to clean it up when we are done. */
 	bool bIsOurMediaTexture;
+
+	/** The image widget displaying the media. */
+	TSharedPtr<SMediaImage> MediaImage;
 };

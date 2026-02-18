@@ -10,6 +10,7 @@
 #include "UObject/NameTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SMediaImage.h"
 
 #define UE_API MEDIAPLAYEREDITOR_API
 
@@ -67,10 +68,36 @@ public:
 		UMediaTexture* InMediaTexture, const TSharedRef<ISlateStyle>& InStyle,
 		bool bInIsSoundEnabled);
 
+	UE_API UMediaPlayer* GetMediaPlayer() const;
+
 	/**
 	 * Enables/disables using the mouse to control the viewport.
 	 */
 	UE_API void EnableMouseControl(bool bIsEnabled);
+
+	/**
+	 * Returns the active mask.
+	 */
+	UE_API MediaPlayerEditor::MediaImage::ETextureChannelMask GetChannelMask() const;
+
+	/**
+	 * Returns true if all the given channel mask is enabled.
+	 */
+	bool IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannel) const;
+
+	/**
+	 * Sets a channel-based mask for the image.
+	 *
+	 * If only a single channel is displayed, it will show in greyscale.
+	 *
+	 * @param InMask to display.
+	 */
+	UE_API void SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask);
+
+	/**
+	 * Toggles the given mask in the channel mask.
+	 */
+	void ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannelToToggle);
 
 public:
 

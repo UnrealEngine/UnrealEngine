@@ -67,7 +67,7 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 						})
 						[
 							// movie texture
-							SNew(SMediaPlayerEditorOutput, InMediaPlayer, InMediaTexture, bInIsSoundEnabled)
+							SAssignNew(Output, SMediaPlayerEditorOutput, InMediaPlayer, InMediaTexture, bInIsSoundEnabled)
 						]
 					]
 				]
@@ -155,6 +155,24 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 	];
 }
 
+MediaPlayerEditor::MediaImage::ETextureChannelMask SMediaPlayerEditorViewport::GetChannelMask() const
+{
+	if (Output.IsValid())
+	{
+		return Output->GetChannelMask();
+	}
+
+	return MediaPlayerEditor::MediaImage::ETextureChannelMask::RGBA;
+}
+
+void SMediaPlayerEditorViewport::SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask)
+{
+	if (Output.IsValid())
+	{
+		Output->SetChannelMask(InMask);
+	}
+}
+
 
 /* SWidget interface
  *****************************************************************************/
@@ -163,7 +181,7 @@ FReply SMediaPlayerEditorViewport::OnMouseButtonDoubleClick(const FGeometry& MyG
 {
 	if (TSharedPtr<FUICommandList> Commands = CommandsWeak.Pin())
 	{
-		Commands->ExecuteAction(FMediaPlayerEditorCommands::Get().TogglePlayPauseMedia.ToSharedRef());
+		Commands->TryExecuteAction(FMediaPlayerEditorCommands::Get().TogglePlayPauseMedia.ToSharedRef());
 	}
 
 	return FReply::Handled();

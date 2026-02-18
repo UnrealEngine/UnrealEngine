@@ -3,15 +3,54 @@
 #include "Toolkits/MediaPlayerEditorToolkitMediaPlayerBase.h"
 
 #include "Framework/Commands/UICommandList.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MediaPlayer.h"
 #include "MediaPlaylist.h"
 #include "Models/MediaPlayerEditorCommands.h"
 #include "UObject/UObjectGlobals.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SMediaPlayerEditorViewer.h"
 
 FMediaPlayerEditorToolkitMediaPlayerBase::FMediaPlayerEditorToolkitMediaPlayerBase(const TSharedRef<ISlateStyle>& InStyle)
 	: FMediaPlayerEditorToolkitBase(InStyle)
 	, MediaPlayer(nullptr)
 {
+}
+
+MediaPlayerEditor::MediaImage::ETextureChannelMask FMediaPlayerEditorToolkitMediaPlayerBase::GetChannelMask() const
+{
+	if (Viewer.IsValid())
+	{
+		return Viewer->GetChannelMask();
+	}
+
+	return MediaPlayerEditor::MediaImage::ETextureChannelMask::RGBA;
+}
+
+bool FMediaPlayerEditorToolkitMediaPlayerBase::IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannel) const
+{
+	if (Viewer.IsValid())
+	{
+		return Viewer->IsChannelMasked(InChannel);
+	}
+
+	return true;
+}
+
+void FMediaPlayerEditorToolkitMediaPlayerBase::ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannelToToggle)
+{
+	if (Viewer.IsValid())
+	{
+		Viewer->ToggleChannelMask(InChannelToToggle);
+	}
+}
+
+void FMediaPlayerEditorToolkitMediaPlayerBase::SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask)
+{
+	if (Viewer.IsValid())
+	{
+		Viewer->SetChannelMask(InMask);
+	}
 }
 
 void FMediaPlayerEditorToolkitMediaPlayerBase::OnClose()
@@ -197,5 +236,33 @@ void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
 				}
 			}),
 		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->SupportsSeeking(); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.ToggledRedTextureChannel,
+		FExecuteAction::CreateLambda([this] { ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask::Red); }),
+		FCanExecuteAction::CreateLambda([this] { return Viewer.IsValid(); }),
+		FIsActionChecked::CreateLambda([this] { return IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask::Red); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.ToggledGreenTextureChannel,
+		FExecuteAction::CreateLambda([this] { ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask::Green); }),
+		FCanExecuteAction::CreateLambda([this] { return Viewer.IsValid(); }),
+		FIsActionChecked::CreateLambda([this] { return IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask::Green); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.ToggledBlueTextureChannel,
+		FExecuteAction::CreateLambda([this] { ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask::Blue); }),
+		FCanExecuteAction::CreateLambda([this] { return Viewer.IsValid(); }),
+		FIsActionChecked::CreateLambda([this] { return IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask::Blue); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.ToggledAlphaTextureChannel,
+		FExecuteAction::CreateLambda([this] { ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask::Alpha); }),
+		FCanExecuteAction::CreateLambda([this] { return Viewer.IsValid(); }),
+		FIsActionChecked::CreateLambda([this] { return IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask::Alpha); })
 	);
 }

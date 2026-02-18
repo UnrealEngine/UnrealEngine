@@ -8,6 +8,7 @@
 #include "Models/MediaPlayerEditorCommands.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/SMediaImageTextureChannelToggle.h"
 #include "Widgets/SMediaPlayerEditorDetails.h"
 #include "Widgets/SMediaPlayerEditorInfo.h"
 #include "Widgets/SMediaPlayerEditorMedia.h"
@@ -180,37 +181,47 @@ FString FMediaPlayerEditorToolkit::GetWorldCentricTabPrefix() const
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FMediaPlayerEditorToolkit::ExtendToolBar()
 {
-	struct Local
-	{
-		static void FillToolbar(FToolBarBuilder& ToolbarBuilder, const TSharedRef<FUICommandList> ToolkitCommands)
-		{
-			ToolbarBuilder.BeginSection("PlaybackControls");
-			{
-				ToolbarBuilder.AddToolBarButton(FMediaPlayerEditorCommands::Get().PreviousMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlayerEditorCommands::Get().RewindMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlayerEditorCommands::Get().ReverseMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlayerEditorCommands::Get().PlayMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlayerEditorCommands::Get().PauseMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlayerEditorCommands::Get().ForwardMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlayerEditorCommands::Get().NextMedia);
-			}
-			ToolbarBuilder.EndSection();
-
-			ToolbarBuilder.BeginSection("MediaControls");
-			{
-				ToolbarBuilder.AddToolBarButton(FMediaPlayerEditorCommands::Get().CloseMedia);
-			}
-			ToolbarBuilder.EndSection();
-		}
-	};
-
-	TSharedPtr<FExtender> ToolbarExtender = MakeShareable(new FExtender);
+	TSharedPtr<FExtender> ToolbarExtender = MakeShared<FExtender>();
 
 	ToolbarExtender->AddToolBarExtension(
 		"Asset",
 		EExtensionHook::After,
 		GetToolkitCommands(),
-		FToolBarExtensionDelegate::CreateStatic(&Local::FillToolbar, GetToolkitCommands())
+		FToolBarExtensionDelegate::CreateLambda(
+			[this](FToolBarBuilder& ToolbarBuilder)
+			{
+				const FMediaPlayerEditorCommands& Commands = FMediaPlayerEditorCommands::Get();
+
+				ToolbarBuilder.BeginSection("PlaybackControls");
+				{
+					ToolbarBuilder.AddToolBarButton(Commands.PreviousMedia);
+					ToolbarBuilder.AddToolBarButton(Commands.RewindMedia);
+					ToolbarBuilder.AddToolBarButton(Commands.ReverseMedia);
+					ToolbarBuilder.AddToolBarButton(Commands.PlayMedia);
+					ToolbarBuilder.AddToolBarButton(Commands.PauseMedia);
+					ToolbarBuilder.AddToolBarButton(Commands.ForwardMedia);
+					ToolbarBuilder.AddToolBarButton(Commands.NextMedia);
+				}
+				ToolbarBuilder.EndSection();
+
+				ToolbarBuilder.BeginSection("MediaControls");
+				{
+					ToolbarBuilder.AddToolBarButton(Commands.CloseMedia);
+				}
+				ToolbarBuilder.EndSection();
+
+				using namespace MediaPlayerEditor::MediaImage;
+
+				ToolbarBuilder.BeginSection("TextureControls");
+				{
+					ToolbarBuilder.AddWidget(SNew(SMediaImageTextureChannelToggle, Viewer, ETextureChannelMask::Red, ToolkitCommands));
+					ToolbarBuilder.AddWidget(SNew(SMediaImageTextureChannelToggle, Viewer, ETextureChannelMask::Green, ToolkitCommands));
+					ToolbarBuilder.AddWidget(SNew(SMediaImageTextureChannelToggle, Viewer, ETextureChannelMask::Blue, ToolkitCommands));
+					ToolbarBuilder.AddWidget(SNew(SMediaImageTextureChannelToggle, Viewer, ETextureChannelMask::Alpha, ToolkitCommands));
+				}
+				ToolbarBuilder.EndSection();
+			}
+		)
 	);
 
 	AddToolbarExtender(ToolbarExtender);
@@ -243,7 +254,7 @@ TSharedRef<SDockTab> FMediaPlayerEditorToolkit::HandleTabManagerSpawnTab(const F
 	}
 	else if (TabIdentifier == MediaPlayerEditorToolkit::ViewerTabId)
 	{
-		TabWidget = SNew(SMediaPlayerEditorViewer, *MediaPlayer, nullptr, Style, true)
+		TabWidget = SAssignNew(Viewer, SMediaPlayerEditorViewer, *MediaPlayer, nullptr, Style, true)
 			.Commands(ToolkitCommands);
 	}
 

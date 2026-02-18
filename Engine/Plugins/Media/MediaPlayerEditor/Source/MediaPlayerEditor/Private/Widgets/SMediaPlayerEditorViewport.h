@@ -5,8 +5,10 @@
 #include "Styling/ISlateStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SMediaImage.h"
 
 class FUICommandList;
+class SMediaPlayerEditorOutput;
 class UMediaPlayer;
 class UMediaSoundComponent;
 class UMediaTexture;
@@ -46,6 +48,20 @@ public:
 	 */
 	void EnableMouseControl(bool bIsEnabled) { bIsMouseControlEnabled = bIsEnabled; }
 
+	/**
+	 * Returns the active mask.
+	 */
+	MediaPlayerEditor::MediaImage::ETextureChannelMask GetChannelMask() const;
+
+	/**
+	 * Sets a channel-based mask for the image.
+	 *
+	 * If only a single channel is displayed, it will show in greyscale.
+	 *
+	 * @param InMask to display.
+	 */
+	void SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask);
+
 public:
 
 	//~ SWidget interface
@@ -80,6 +96,9 @@ private:
 	
 	/** True if the mouse can control things. */
 	bool bIsMouseControlEnabled;
+
+	/** The output for the media player. */
+	TSharedPtr<SMediaPlayerEditorOutput> Output;
 
 	/** Command list for executing commands. */
 	TWeakPtr<FUICommandList> CommandsWeak;

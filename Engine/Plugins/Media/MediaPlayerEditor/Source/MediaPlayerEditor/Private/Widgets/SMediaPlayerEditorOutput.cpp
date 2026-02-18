@@ -13,7 +13,6 @@
 #include "MediaTexture.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/SMediaImage.h"
 
 
 /* SMediaPlayerEditorOutput structors
@@ -102,7 +101,7 @@ void SMediaPlayerEditorOutput::Construct(const FArguments& InArgs, UMediaPlayer&
 		}
 	}
 
-	TSharedRef<SMediaImage> MediaImage = SNew(SMediaImage, MediaTexture)
+	SAssignNew(MediaImage, SMediaImage, MediaTexture)
 		.BrushImageSize_Lambda([&]()
 			{
 				if (MediaTexture)
@@ -113,10 +112,28 @@ void SMediaPlayerEditorOutput::Construct(const FArguments& InArgs, UMediaPlayer&
 
 	ChildSlot
 	[
-		MediaImage
+		MediaImage.ToSharedRef()
 	];
 
 	MediaPlayer->OnMediaEvent().AddRaw(this, &SMediaPlayerEditorOutput::HandleMediaPlayerMediaEvent);
+}
+
+MediaPlayerEditor::MediaImage::ETextureChannelMask SMediaPlayerEditorOutput::GetChannelMask() const
+{
+	if (MediaImage.IsValid())
+	{
+		return MediaImage->GetChannelMask();
+	}
+
+	return MediaPlayerEditor::MediaImage::ETextureChannelMask::RGBA;
+}
+
+void SMediaPlayerEditorOutput::SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask)
+{
+	if (MediaImage.IsValid())
+	{
+		MediaImage->SetChannelMask(InMask);
+	}
 }
 
 

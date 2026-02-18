@@ -76,6 +76,18 @@ public:
 
 	/** Jump backward media 10s. */
 	TSharedPtr<FUICommandInfo> JumpBackward;
+
+	/** Toggles red texture channel. */
+	TSharedPtr<FUICommandInfo> ToggledRedTextureChannel;
+
+	/** Toggles green texture channel. */
+	TSharedPtr<FUICommandInfo> ToggledGreenTextureChannel;
+
+	/** Toggles blue texture channel. */
+	TSharedPtr<FUICommandInfo> ToggledBlueTextureChannel;
+
+	/** Toggles alpha texture channel. */
+	TSharedPtr<FUICommandInfo> ToggledAlphaTextureChannel;
 };
 
 #undef UE_API

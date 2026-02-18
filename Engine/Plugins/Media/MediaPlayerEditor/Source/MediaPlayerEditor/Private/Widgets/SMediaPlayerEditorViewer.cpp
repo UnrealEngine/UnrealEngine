@@ -512,11 +512,65 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 	];
 }
 
+UMediaPlayer* SMediaPlayerEditorViewer::GetMediaPlayer() const
+{
+	return MediaPlayer;
+}
+
 void SMediaPlayerEditorViewer::EnableMouseControl(bool bIsEnabled)
 {
 	if (PlayerViewport.IsValid())
 	{
 		PlayerViewport->EnableMouseControl(bIsEnabled);
+	}
+}
+
+MediaPlayerEditor::MediaImage::ETextureChannelMask SMediaPlayerEditorViewer::GetChannelMask() const
+{
+	if (PlayerViewport.IsValid())
+	{
+		return PlayerViewport->GetChannelMask();
+	}
+
+	return MediaPlayerEditor::MediaImage::ETextureChannelMask::RGBA;
+}
+
+bool SMediaPlayerEditorViewer::IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannel) const
+{
+	if (PlayerViewport.IsValid())
+	{
+		return EnumHasAllFlags(PlayerViewport->GetChannelMask(), InChannel);
+	}
+
+	return true;
+}
+
+void SMediaPlayerEditorViewer::SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask)
+{
+	if (PlayerViewport.IsValid())
+	{
+		PlayerViewport->SetChannelMask(InMask);
+	}
+}
+
+void SMediaPlayerEditorViewer::ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannelToToggle)
+{
+	if (!PlayerViewport.IsValid())
+	{
+		return;
+	}
+
+	using namespace MediaPlayerEditor::MediaImage;
+
+	const ETextureChannelMask CurrentMask = PlayerViewport->GetChannelMask();
+
+	if (EnumHasAllFlags(CurrentMask, InChannelToToggle))
+	{
+		PlayerViewport->SetChannelMask(CurrentMask & ~InChannelToToggle);
+	}
+	else
+	{
+		PlayerViewport->SetChannelMask(CurrentMask | InChannelToToggle);
 	}
 }
 
