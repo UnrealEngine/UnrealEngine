@@ -5,13 +5,17 @@
 #include "Async/UniqueLock.h"
 #include "Internationalization/Culture.h"
 #include "Editor.h"
+#include "Editor/TransBuffer.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/Paths.h"
 
 #include "AIAssistantConfig.h"
+#include "AIAssistantFileLockManager.h"
 #include "AIAssistantRunSequential.h"
 #include "AIAssistantSubsystem.h"
 #include "AIAssistantTextMessage.h"
 #include "AIAssistantToolResponse.h"
+#include "AIAssistantTransactionBufferManager.h"
 
 #include "ToolsetRegistrySubsystem.h"
 
@@ -69,6 +73,18 @@ namespace UE::AIAssistant
 			{
 				auto This = WeakThis.Pin();
 				if (This) WebApi.AddMessageToConversation(Options);
+			});
+	}
+
+	void FWebApplication::UpdatePendingFileList(
+		FUpdatePendingFileListOptions&& Options)
+	{
+		WithWebApiWhenConversationReady(
+			[WeakThis = SharedThis(this).ToWeakPtr(),
+			 Options = MoveTemp(Options)](FWebApi& WebApi) -> void
+			{
+				auto This = WeakThis.Pin();
+				if (This) WebApi.UpdatePendingFileList(Options);
 			});
 	}
 
@@ -193,7 +209,8 @@ namespace UE::AIAssistant
 			[this, ConversationId, Promise](FWebApi& WebApi) -> void
 			{
 				WebApi.GetConversation(ConversationId).Next(
-					[WeakThis = SharedThis(this).ToWeakPtr(), Promise](const auto& Result) -> void
+					[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Promise](
+						const auto& Result) -> void
 					{
 						auto This = WeakThis.Pin();
 						if (!This)
@@ -210,7 +227,7 @@ namespace UE::AIAssistant
 						const auto& Conversation = Result.GetValue();
 						for (const FMessage& Message : Conversation.Messages)
 						{
-							This->ProcessMessage(Message);
+							This->ProcessMessage(Message, ConversationId.Id);
 						}
 						Promise->SetValue(MakeValue());
 					});
@@ -222,7 +239,7 @@ namespace UE::AIAssistant
 		return Promise->GetFuture();
 	}
 
-	void FWebApplication::ProcessMessage(const FMessage& Message)
+	void FWebApplication::ProcessMessage(const FMessage& Message, const FString& ConversationId)
 	{
 		// In order to process a message, it must have an ID and not have been processed before.
 		if (!Message.MessageId.IsSet() || ProcessedMessageIds.Contains(*Message.MessageId))
@@ -245,12 +262,12 @@ namespace UE::AIAssistant
 		// Process each tool call sequentially.
 		RunSequential(
 			MoveTemp(ToolCalls),
-			[WeakThis = SharedThis(this).ToWeakPtr()](const FToolCallContent& ToolCall)
-				-> TFuture<TValueOrError<void, FString>>
+			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId](
+				const FToolCallContent& ToolCall) -> TFuture<TValueOrError<void, FString>>
 			{
 				auto This = WeakThis.Pin();
 				return This
-					? This->ProcessToolCallContent(ToolCall)
+					? This->ProcessToolCallContent(ToolCall, ConversationId)
 					:  MakeFulfilledPromise<TValueOrError<void, FString>>(
 						MakeError(WebApplicationShutDownMessage)).GetFuture();
 			}).Next([Message](const TValueOrError<void, FString>& FinalResult)
@@ -267,7 +284,7 @@ namespace UE::AIAssistant
 	}
 
 	TFuture<TValueOrError<void, FString>> FWebApplication::ProcessToolCallContent(
-		const FToolCallContent& ToolCall)
+		const FToolCallContent& ToolCall, const FString& ConversationId)
 	{
 		UE::ToolsetRegistry::FToolsetRegistry& ToolsetRegistry = GetToolsetRegistry();
 		auto ToolCallId = ToolCall.ToolCallId;
@@ -281,19 +298,68 @@ namespace UE::AIAssistant
 			return MakeFulfilledPromise<TValueOrError<void, FString>>(
 				MakeError(ErrorMessage)).GetFuture();
 		}
+
+		TObjectPtr<UTransBuffer> TransactionBuffer =
+			FTransactionBufferManager::GetOrCreateTransactionBuffer(ConversationId);
+		FTransactionBufferManager::SetOverrideBuffer(TransactionBuffer.Get());
+
+		GEditor->BeginTransaction(FText::FromString(TEXT("Tool Transaction")));
+
 		// Execute the tool and add the response to the conversation when the tool call completes.
 		return ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson).Next(
-			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId](
+			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, TransactionBuffer,
+			 Name, ToolCallId](
 				const TValueOrError<FString, FString>& ToolResult) -> TValueOrError<void, FString>
 			{
+				// Always restore the global transaction buffer, even if the application is shutting down.
+				GEditor->EndTransaction();
+				FTransactionBufferManager::RestoreGlobalBuffer();
+
 				auto This = WeakThis.Pin();
 				if (!This) return MakeError(WebApplicationShutDownMessage);
 
+				This->UpdatePendingFileList(
+					This->BuildPendingFileListOptions(ConversationId, TransactionBuffer));
+
 				This->AddUserMessageToConversation(
 					CreateToolResponseMessage(Name, *ToolCallId, ToolResult));
+
 				if (ToolResult.HasError()) return MakeError(ToolResult.GetError());
 				return MakeValue();
 			});
+	}
+
+	void FWebApplication::OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options)
+	{
+		const FString& ConversationId = Options.ConversationId.Id;
+
+		// Clear the pending file list by sending an empty list.
+		FUpdatePendingFileListOptions ClearOptions;
+		ClearOptions.ConversationId.Emplace();
+		ClearOptions.ConversationId->Id = ConversationId;
+		ClearOptions.ConversationId->Type = TEXT("ConversationId");
+		// Files array is intentionally empty to clear the pending file list.
+		UpdatePendingFileList(MoveTemp(ClearOptions));
+
+		// Get the transaction buffer for this conversation.
+		TObjectPtr<UTransBuffer> TransactionBuffer =
+			FTransactionBufferManager::GetTransactionBuffer(ConversationId);
+
+		if (TransactionBuffer)
+		{
+			// If the change was not accepted, undo all changes in the transaction buffer.
+			if (!Options.bAccepted)
+			{
+				// Undo all active transactions.
+				while (TransactionBuffer->CanUndo())
+				{
+					TransactionBuffer->Undo();
+				}
+			}
+
+			// Clear/delete the transaction buffer.
+			FTransactionBufferManager::DestroyTransactionBuffer(ConversationId);
+		}
 	}
 
 	void FWebApplication::EnsureInitialized()
@@ -341,7 +407,7 @@ namespace UE::AIAssistant
 
 	void FWebApplication::RegisterForConversationUpdates()
 	{
-		if (OnConversationUpdateHandle.IsSet())
+		if (OnConversationUpdateHandle.IsSet() && OnPendingFileDecisionHandle.IsSet())
 		{
 			return;
 		}
@@ -352,35 +418,60 @@ namespace UE::AIAssistant
 				auto This = WeakThis.Pin();
 				if (!This) return;
 
-				WebApi.RegisterOnConversationUpdate(
-					[WeakThis](FConversationId Id) ->
-						UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
-					{
-						auto This = WeakThis.Pin();
-						if (!This)
+				if (!This->OnConversationUpdateHandle.IsSet())
+				{
+					WebApi.RegisterOnConversationUpdate(
+						[WeakThis](FConversationId Id) ->
+							UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 						{
-							return
-								UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
-						}
+							auto This = WeakThis.Pin();
+							if (!This)
+							{
+								return
+									UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
+							}
 
-						This->OnConversationUpdate(Id).Next(
-							[WeakThis](const auto& Result) {
-								auto This = WeakThis.Pin();
-								return This && !This->HandleErrorResult(
-									TEXT("OnConversationUpdate"), Result);
-							});
-						return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
-					}).Next([WeakThis](auto HandleOrError) {
-						auto This = WeakThis.Pin();
-						if (!This) return;
+							This->OnConversationUpdate(Id).Next(
+								[WeakThis](const auto& Result) {
+									auto This = WeakThis.Pin();
+									return This && !This->HandleErrorResult(
+										TEXT("OnConversationUpdate"), Result);
+								});
+							return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+						}).Next([WeakThis](auto HandleOrError) {
+							auto This = WeakThis.Pin();
+							if (!This) return;
 
-						if (This->HandleErrorResult(
-							TEXT("Error registering OnConversationUpdate"), HandleOrError))
+							if (This->HandleErrorResult(
+								TEXT("Error registering OnConversationUpdate"), HandleOrError))
+							{
+								return;
+							}
+							This->OnConversationUpdateHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
+
+				if (!This->OnPendingFileDecisionHandle.IsSet())
+				{
+					WebApi.RegisterOnPendingFileDecision(
+						[WeakThis](FOnPendingFileDecisionOptions Options)
 						{
-							return;
-						}
-						This->OnConversationUpdateHandle.Emplace(HandleOrError.GetValue());
-					});
+							auto This = WeakThis.Pin();
+							if (!This) return;
+
+							This->OnPendingFileDecision(Options);
+						}).Next([WeakThis](auto HandleOrError) {
+							auto This = WeakThis.Pin();
+							if (!This) return;
+
+							if (This->HandleErrorResult(
+								TEXT("Error registering OnPendingFileDecision"), HandleOrError))
+							{
+								return;
+							}
+							This->OnPendingFileDecisionHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
 			});
 	}
 
@@ -414,11 +505,19 @@ namespace UE::AIAssistant
 
 	void FWebApplication::ResetConversationState()
 	{
-		if (MaybeWebApi.IsValid() && OnConversationUpdateHandle.IsSet())
+		if (MaybeWebApi.IsValid())
 		{
-			MaybeWebApi->UnregisterOnConversationUpdate(*OnConversationUpdateHandle);
+			if (OnConversationUpdateHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnConversationUpdate(*OnConversationUpdateHandle);
+			}
+			if (OnPendingFileDecisionHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnPendingFileDecision(*OnPendingFileDecisionHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
+		OnPendingFileDecisionHandle.Reset();
 	}
 
 	void FWebApplication::ResetState(const TOptional<ELoadState>&& NewLoadState)
@@ -466,5 +565,29 @@ namespace UE::AIAssistant
 		auto& Schema = AgentEnvironment->Schema.Emplace();
 		Schema.ToolsetsRawJson = GetToolsetRegistry().GetToolsetJsonSchemas();
 		return AgentEnvironment;
+	}
+
+	FUpdatePendingFileListOptions FWebApplication::BuildPendingFileListOptions(
+		const FString& ConversationId, const UTransBuffer* TransactionBuffer)
+	{
+		FUpdatePendingFileListOptions Options;
+		Options.ConversationId.Emplace();
+		Options.ConversationId->Id = ConversationId;
+		Options.ConversationId->Type = TEXT("ConversationId");
+
+		TSet<FString> ModifiedFiles =
+			FTransactionBufferManager::GetFilenamesFromUndoStack(TransactionBuffer);
+		for (const FString& Filename : ModifiedFiles)
+		{
+			FPendingFileMetadata& FileMetadata = Options.Files.AddDefaulted_GetRef();
+			FileMetadata.FullPath = Filename;
+			// Extract just the filename portion for display.
+			FileMetadata.DisplayName = FPaths::GetCleanFilename(Filename);
+			// Files in the transaction buffer were modified by tool calls.
+			// TODO: Differentiate between added, modified, and deleted files.
+			FileMetadata.Status = EPendingFileStatus::Modified;
+		}
+
+		return Options;
 	}
 }

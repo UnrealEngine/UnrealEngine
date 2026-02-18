@@ -21,6 +21,7 @@
 #include "AIAssistantWebJavaScriptExecutor.h"
 
 #include "ToolsetRegistry.h"
+class UTransBuffer;
 
 namespace UE::AIAssistant
 {
@@ -56,6 +57,9 @@ namespace UE::AIAssistant
 		// Add a user message to the existing conversation.
 		virtual void AddUserMessageToConversation(
 			FAddMessageToConversationOptions&& Options);
+
+		// Add pending files modified by tool calls to the conversation.
+		void UpdatePendingFileList(FUpdatePendingFileListOptions&& Options);
 
 		// Should be called before navigation to a new webpage occurs.
 		void OnBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
@@ -140,12 +144,19 @@ namespace UE::AIAssistant
 		// Handle updates to the conversation.
 		TFuture<TValueOrError<void, FString>> OnConversationUpdate(const FConversationId& ConversationId);
 
+		// Handle pending file decision (accept/reject) from the user.
+		void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options);
+
 		// Process a message from the conversation.
-		virtual void ProcessMessage(const FMessage& Message);
-		
+		virtual void ProcessMessage(const FMessage& Message, const FString& ConversationId);
+
 		// Process a tool call message.
 		virtual TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
-			const FToolCallContent& ToolCall);
+			const FToolCallContent& ToolCall, const FString& ConversationId);
+
+		// Build pending file list options from a set of filenames.
+		FUpdatePendingFileListOptions BuildPendingFileListOptions(
+			const FString& ConversationId, const UTransBuffer* TransactionBuffer);
 
 	private:
 		// Handles deferring adding messages until a conversation is ready.
@@ -162,6 +173,8 @@ namespace UE::AIAssistant
 
 		// Handle for conversation update registration.
 		TOptional<FWebApi::FConversationUpdateHandle> OnConversationUpdateHandle;
+		// Handle for pending file decision registration.
+		TOptional<FWebApi::FPendingFileDecisionHandle> OnPendingFileDecisionHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 

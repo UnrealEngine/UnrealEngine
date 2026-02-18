@@ -40,7 +40,7 @@ namespace
 namespace UE::AIAssistant
 {
 
-static constexpr int32 DefaultUndoBufferSize = 256;
+static constexpr int32 DefaultUndoBufferSizeMb = 256;
 
 TObjectPtr<UTransBuffer> FTransactionBufferManager::GetTransactionBuffer(const FString& BufferName)
 {
@@ -70,14 +70,14 @@ TObjectPtr<UTransBuffer> FTransactionBufferManager::GetOrCreateTransactionBuffer
 
 	// This replicates the behavior of the global undo buffer initialization found in
 	// UEditorEngine::CreateTrans().
-	int32 UndoBufferSize;
+	int32 UndoBufferSize = -1;
 	if (!GConfig->GetInt(TEXT("Undo"), TEXT("UndoBufferSize"),
-		UndoBufferSize, GEditorPerProjectIni))
+		UndoBufferSize, GEditorPerProjectIni) || UndoBufferSize < 0)
 	{
-		UndoBufferSize = DefaultUndoBufferSize;
+		UndoBufferSize = DefaultUndoBufferSizeMb;
 	}
 	NewBuffer->AddToRoot();
-	NewBuffer->Initialize(UndoBufferSize);
+	NewBuffer->Initialize(static_cast<SIZE_T>(UndoBufferSize) * 1024 * 1024);
 	TransactionBufferManagerState.BufferRegistry.Add(BufferName, NewBuffer);
 	return NewBuffer;
 }

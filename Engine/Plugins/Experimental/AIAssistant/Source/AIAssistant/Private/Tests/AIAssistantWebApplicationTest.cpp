@@ -3,18 +3,22 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Editor.h"
 #include "Internationalization/Culture.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Optional.h"
+#include "Misc/Paths.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/Package.h"
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantMessageUtils.h"
+#include "AIAssistantTransactionBufferManager.h"
 #include "AIAssistantTextMessage.h"
 #include "AIAssistantToolResponse.h"
 #include "AIAssistantWebApi.h"
@@ -23,6 +27,7 @@
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
 #include "Tests/AIAssistantFakeWebApi.h"
+#include "Tests/AIAssistantTestObject.h"
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantUefnModeConsoleVar.h"
 #include "Tests/ToolsetRegistryFakeToolsetHandler.h"
@@ -252,6 +257,8 @@ namespace UE::AIAssistant
 		}
 
 		using FWebApplication::OnConversationUpdate;
+		using FWebApplication::OnPendingFileDecision;
+		using FWebApplication::BuildPendingFileListOptions;
 
 		void AddUserMessageToConversation(
 			FAddMessageToConversationOptions&& Options) override {
@@ -262,22 +269,22 @@ namespace UE::AIAssistant
 			}
 		}
 
-		void ProcessMessage(const FMessage& Message) override
+		void ProcessMessage(const FMessage& Message, const FString& ConversationId) override
 		{
 			ProcessMessageCalls.Add(Message);
 			if (bCallBaseProcessMessage)
 			{
-				FWebApplication::ProcessMessage(Message);
+				FWebApplication::ProcessMessage(Message, ConversationId);
 			}
 		}
 
 		TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
-			const FToolCallContent& ToolCall) override
+			const FToolCallContent& ToolCall, const FString& ConversationId) override
 		{
 			ProcessToolCallContentCalls.Add(ToolCall);
 			if (bCallBaseProcessToolCallContent || ProcessToolCallContentFakeResults.IsEmpty())
 			{
-				return FWebApplication::ProcessToolCallContent(ToolCall);
+				return FWebApplication::ProcessToolCallContent(ToolCall, ConversationId);
 			}
 			TSharedPtr<TPromise<TValueOrError<void, FString>>> ResultPromise;
 			bool Successful = ProcessToolCallContentFakeResults.Dequeue(ResultPromise);
@@ -301,6 +308,78 @@ namespace UE::AIAssistant
 
 	using FWebApplicationWithTracker = TWebApplicationWithTracker<FWebApplication>;
 	using FSpyWebApplicationWithTracker = TWebApplicationWithTracker<FSpyWebApplication>;
+
+	// Creates and initializes a spy web application with a toolset registry.
+	struct FInitializedSpyWebApplication
+	{
+		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
+		FSpyWebApplicationWithTracker Tracker;
+		TSharedPtr<FSpyWebApplication> WebApplication;
+
+		explicit FInitializedSpyWebApplication(FAutomationTestBase& TestBase)
+			: Registry(MakeShared<UE::ToolsetRegistry::FToolsetRegistry>()), Tracker(TestBase)
+		{
+			Tracker.WebApplication->SetRegistry(Registry);
+			WebApplication = Tracker.WebApplication;
+		}
+
+		bool EnsureInitialized()
+		{
+			return Tracker.EnsureInitialized();
+		}
+	};
+
+	// RAII wrapper for transaction buffers in tests.
+	struct FScopedTransactionBuffer
+	{
+		FString BufferName;
+		TObjectPtr<UTransBuffer> Buffer;
+
+		explicit FScopedTransactionBuffer(const FString& InBufferName)
+			: BufferName(InBufferName),
+			  Buffer(FTransactionBufferManager::GetOrCreateTransactionBuffer(
+				InBufferName))
+		{
+		}
+
+		~FScopedTransactionBuffer()
+		{
+			FTransactionBufferManager::DestroyTransactionBuffer(BufferName);
+		}
+	};
+
+	// Verify that conversation ID options match the expected values.
+	static bool TestConversationId(
+		FAutomationTestBase& TestBase,
+		const TOptional<FConversationId>& ConversationId,
+		const FString& ExpectedId)
+	{
+		if (!TestBase.TestTrue(
+			TEXT("ConversationId_IsSet"), ConversationId.IsSet()))
+		{
+			return false;
+		}
+		(void)TestBase.TestEqual(
+			TEXT("ConversationId_Id"),
+			ConversationId->Id, ExpectedId);
+		(void)TestBase.TestEqual(
+			TEXT("ConversationId_Type"),
+			ConversationId->Type, TEXT("ConversationId"));
+		return true;
+	}
+
+	// Create a test package with a modified object recorded in a transaction.
+	static void RecordTestTransaction(const TCHAR* PackageName)
+	{
+		UPackage* TestPackage = CreatePackage(PackageName);
+		UAIAssistantTestObject* TestObj = NewObject<UAIAssistantTestObject>(
+			TestPackage, TEXT("TestObject"), RF_Transactional);
+		GEditor->BeginTransaction(
+			FText::FromString(TEXT("Test Transaction")));
+		TestObj->Modify();
+		TestObj->TestValue = 1;
+		GEditor->EndTransaction();
+	}
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationTestCreateWebApiFactory,
@@ -864,8 +943,12 @@ namespace UE::AIAssistant
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
 		if (!WebApplicationWithTracker.EnsureInitialized()) return false;
 
-		WebApplication->ProcessMessage(MakeAgentTextMessage(0, TEXT("How are you today?")));
-		WebApplication->ProcessMessage(MakeUserTextMessage(TEXT("I'm fine, and you?")));
+		WebApplication->ProcessMessage(
+			MakeAgentTextMessage(0, TEXT("How are you today?")),
+			TEXT("test_conversation"));
+		WebApplication->ProcessMessage(
+			MakeUserTextMessage(TEXT("I'm fine, and you?")),
+			TEXT("test_conversation"));
 
 		// No tool calls should be made for text content messages.
 		TestTrue(TEXT("ProcessMessageTextContentMessage"),
@@ -906,7 +989,7 @@ namespace UE::AIAssistant
 		WebApplication->ProcessToolCallContentFakeResults.Enqueue(
 			MakeShared<TPromise<TValueOrError<void, FString>>>(
 				MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
-		WebApplication->ProcessMessage(AgentToolCallMessage);
+		WebApplication->ProcessMessage(AgentToolCallMessage, TEXT("test_conversation"));
 
 		// Check that each tool call was processed.
 		if (TestEqual(
@@ -959,7 +1042,7 @@ namespace UE::AIAssistant
 		WebApplication->ProcessToolCallContentFakeResults.Enqueue(
 			MakeShared<TPromise<TValueOrError<void, FString>>>(
 				MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
-		WebApplication->ProcessMessage(AgentToolCallMessage);
+		WebApplication->ProcessMessage(AgentToolCallMessage, TEXT("test_conversation"));
 
 		// Check that the tool that did not require a response was not processed.
 		if (TestEqual(
@@ -1003,13 +1086,13 @@ namespace UE::AIAssistant
 				MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
 
 		// First call should process.
-		WebApplication->ProcessMessage(AgentToolCallMessage);
+		WebApplication->ProcessMessage(AgentToolCallMessage, TEXT("test_conversation"));
 		(void)TestEqual(
 			TEXT("First ProcessMessage should call ProcessToolCallContent once"),
 			WebApplication->ProcessToolCallContentCalls.Num(), 1);
 
 		// Second call with same ID should be ignored.
-		WebApplication->ProcessMessage(AgentToolCallMessage);
+		WebApplication->ProcessMessage(AgentToolCallMessage, TEXT("test_conversation"));
 		if (TestEqual(
 			TEXT("Second ProcessMessage with duplicate MessageId should be ignored"),
 			WebApplication->ProcessToolCallContentCalls.Num(), 1))
@@ -1054,7 +1137,7 @@ namespace UE::AIAssistant
 		WebApplication->ProcessToolCallContentFakeResults.Enqueue(PeanutButterPromise);
 
 		// Process tool call and wait for it to complete.
-		WebApplication->ProcessMessage(AgentToolCallMessage);
+		WebApplication->ProcessMessage(AgentToolCallMessage, TEXT("test_conversation"));
 
 		AddExpectedError(
 			TEXT("Error processing tool call for message Message1: Peanut butter exploded"),
@@ -1103,7 +1186,8 @@ namespace UE::AIAssistant
 			PeanutButterPromise);
 
 		// Process tool call and wait for it to complete.
-		WebApplicationWithTracker.WebApplication->ProcessMessage(AgentToolCallMessage);
+		WebApplicationWithTracker.WebApplication->ProcessMessage(
+			AgentToolCallMessage, TEXT("test_conversation"));
 
 		// Fulfill the promise after the WebApplication has been shut down.
 		WebApplicationWithTracker.WebApplication.Reset();
@@ -1142,7 +1226,7 @@ namespace UE::AIAssistant
 		WebApplication->bCallBaseAddUserMessageToConversation = false;
 
 		// Process tool call and fulfill the promise successfully.
-		WebApplication->ProcessToolCallContent(PeanutButter);
+		WebApplication->ProcessToolCallContent(PeanutButter, TEXT("test_conversation"));
 		PeanutButterToolCall->SetValue(
 			MakeValue(UE::ToolsetRegistry::FFakeToolset::SUCCESSFUL_RESULT));
 
@@ -1194,7 +1278,7 @@ namespace UE::AIAssistant
 
 		// Process tool call and wait for it to complete.
 		WebApplication->bCallBaseAddUserMessageToConversation = false;
-		WebApplication->ProcessToolCallContent(PeanutButter);
+		WebApplication->ProcessToolCallContent(PeanutButter, TEXT("test_conversation"));
 
 		// Fulfill the promise with error value.
 		FString ToolErrorJsonString = R"json({ "error": "Sandwich caught fire, somehow" })json";
@@ -1309,6 +1393,268 @@ namespace UE::AIAssistant
 			*this, nullptr, TEXT("addMessageToConversation"), *CreateUserMessage().ToJson(false),
 			TEXT("{}"), false);
 		return true;
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationTestBuildPendingFileListOptions,
+		"AI.Assistant.WebApplication.BuildPendingFileListOptions",
+		AIAssistantTest::Flags)
+	END_DEFINE_SPEC(FAIAssistantWebApplicationTestBuildPendingFileListOptions)
+
+	void FAIAssistantWebApplicationTestBuildPendingFileListOptions::Define()
+	{
+		It(TEXT("should set conversation ID and return empty files with null buffer"), [this]
+			{
+				FInitializedSpyWebApplication Setup(*this);
+				if (!Setup.EnsureInitialized()) return;
+
+				const FString ConversationId = TEXT("test_conversation_123");
+				FUpdatePendingFileListOptions Options =
+					Setup.WebApplication->BuildPendingFileListOptions(
+						ConversationId, nullptr);
+
+				if (!TestConversationId(*this, Options.ConversationId, ConversationId))
+				{
+					return;
+				}
+				(void)TestEqual(TEXT("Files_Empty"), Options.Files.Num(), 0);
+			});
+
+		It(TEXT("should set conversation ID and return empty files with empty transaction buffer"), [this]
+			{
+				FInitializedSpyWebApplication Setup(*this);
+				if (!Setup.EnsureInitialized()) return;
+
+				const FString BufferName = TEXT("test_buffer_for_pending_files");
+				FScopedTransactionBuffer ScopedBuffer(BufferName);
+
+				const FString ConversationId = TEXT("test_conversation_456");
+				FUpdatePendingFileListOptions Options =
+					Setup.WebApplication->BuildPendingFileListOptions(
+						ConversationId, ScopedBuffer.Buffer);
+
+				if (!TestConversationId(*this, Options.ConversationId, ConversationId))
+				{
+					return;
+				}
+				(void)TestEqual(TEXT("Files_Empty"), Options.Files.Num(), 0);
+			});
+
+		It(TEXT("should return file metadata for modified objects in the transaction buffer"), [this]
+			{
+				FInitializedSpyWebApplication Setup(*this);
+				if (!Setup.EnsureInitialized()) return;
+
+				const FString BufferName = TEXT("test_buffer_with_transactions");
+				FScopedTransactionBuffer ScopedBuffer(BufferName);
+
+				// Set as override so transactions are recorded in our buffer.
+				FTransactionBufferManager::SetOverrideBuffer(ScopedBuffer.Buffer);
+				RecordTestTransaction(TEXT("/Temp/TestBuildPendingFileList"));
+				FTransactionBufferManager::RestoreGlobalBuffer();
+
+				// Build pending file list options.
+				const FString ConversationId = TEXT("test_conversation_populated");
+				FUpdatePendingFileListOptions Options =
+					Setup.WebApplication->BuildPendingFileListOptions(
+						ConversationId, ScopedBuffer.Buffer);
+
+				if (!TestConversationId(*this, Options.ConversationId, ConversationId))
+				{
+					return;
+				}
+
+				// Verify at least one file is in the list.
+				if (!TestTrue(TEXT("HasFiles"), Options.Files.Num() > 0))
+				{
+					return;
+				}
+
+				// Verify file metadata is correctly populated.
+				bool bFoundTestPackage = false;
+				for (const FPendingFileMetadata& FileMetadata : Options.Files)
+				{
+					if (FileMetadata.FullPath.Contains(
+						TEXT("TestBuildPendingFileList")))
+					{
+						bFoundTestPackage = true;
+						(void)TestEqual(
+							TEXT("DisplayName"),
+							FileMetadata.DisplayName,
+							FPaths::GetCleanFilename(FileMetadata.FullPath));
+						(void)TestEqual(
+							TEXT("Status"),
+							FileMetadata.Status,
+							EPendingFileStatus::Modified);
+						break;
+					}
+				}
+				(void)TestTrue(TEXT("FoundTestPackage"), bFoundTestPackage);
+			});
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationTestOnPendingFileDecision,
+		"AI.Assistant.WebApplication.OnPendingFileDecision",
+		AIAssistantTest::Flags)
+	END_DEFINE_SPEC(FAIAssistantWebApplicationTestOnPendingFileDecision)
+
+	void FAIAssistantWebApplicationTestOnPendingFileDecision::Define()
+	{
+		Describe(TEXT("when accepting changes"), [this]
+		{
+			It(TEXT("should destroy the transaction buffer for the conversation"), [this]
+			{
+				FInitializedSpyWebApplication Setup(*this);
+				if (!Setup.EnsureInitialized()) return;
+
+				const FString ConversationId = TEXT("accept_test_conversation");
+
+				// Create a transaction buffer for this conversation.
+				TObjectPtr<UTransBuffer> TransactionBuffer =
+					FTransactionBufferManager::GetOrCreateTransactionBuffer(ConversationId);
+				(void)TestTrue(TEXT("BufferCreated"),
+					TransactionBuffer != nullptr);
+
+				// Build the decision options.
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId.Id = ConversationId;
+				Options.ConversationId.Type = TEXT("ConversationId");
+				Options.bAccepted = true;
+
+				// Accept the changes.
+				Setup.WebApplication->OnPendingFileDecision(Options);
+
+				// Verify the buffer was destroyed.
+				(void)TestTrue(TEXT("BufferDestroyed"),
+					FTransactionBufferManager::GetTransactionBuffer(
+						ConversationId) == nullptr);
+			});
+		});
+
+		Describe(TEXT("when rejecting changes"), [this]
+		{
+			It(TEXT("should undo all transactions and destroy the buffer"), [this]
+			{
+				FInitializedSpyWebApplication Setup(*this);
+				if (!Setup.EnsureInitialized()) return;
+
+				const FString ConversationId = TEXT("reject_test_conversation");
+
+				// Create a transaction buffer with a transaction to undo.
+				TObjectPtr<UTransBuffer> TransactionBuffer =
+					FTransactionBufferManager::GetOrCreateTransactionBuffer(ConversationId);
+				(void)TestTrue(TEXT("BufferCreated"),
+					TransactionBuffer != nullptr);
+
+				// Record a transaction so CanUndo() returns true.
+				FTransactionBufferManager::SetOverrideBuffer(
+					TransactionBuffer);
+				RecordTestTransaction(
+					TEXT("/Temp/TestRejectPendingFile"));
+				FTransactionBufferManager::RestoreGlobalBuffer();
+
+				(void)TestTrue(TEXT("CanUndoBeforeReject"),
+					TransactionBuffer->CanUndo());
+
+				// Build the decision options.
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId.Id = ConversationId;
+				Options.ConversationId.Type = TEXT("ConversationId");
+				Options.bAccepted = false;
+
+				// Reject the changes.
+				Setup.WebApplication->OnPendingFileDecision(Options);
+
+				// Verify the buffer was destroyed.
+				(void)TestTrue(TEXT("BufferDestroyed"),
+					FTransactionBufferManager::GetTransactionBuffer(
+						ConversationId) == nullptr);
+			});
+		});
+
+		Describe(TEXT("when no transaction buffer exists"), [this]
+		{
+			It(TEXT("should not crash when no buffer exists for the conversation"), [this]
+			{
+				FInitializedSpyWebApplication Setup(*this);
+				if (!Setup.EnsureInitialized()) return;
+
+				const FString ConversationId = TEXT("no_buffer_conversation");
+
+				// Verify no buffer exists.
+				(void)TestTrue(TEXT("NoBufferExists"),
+					FTransactionBufferManager::GetTransactionBuffer(ConversationId) == nullptr);
+
+				// Build the decision options.
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId.Id = ConversationId;
+				Options.ConversationId.Type = TEXT("ConversationId");
+				Options.bAccepted = false;
+
+				// Should not crash.
+				Setup.WebApplication->OnPendingFileDecision(Options);
+			});
+		});
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationTestProcessToolCallContentTransactionBuffer,
+		"AI.Assistant.WebApplication.ProcessToolCallContent.TransactionBuffer",
+		AIAssistantTest::Flags)
+	END_DEFINE_SPEC(FAIAssistantWebApplicationTestProcessToolCallContentTransactionBuffer)
+
+	void FAIAssistantWebApplicationTestProcessToolCallContentTransactionBuffer::Define()
+	{
+		It(TEXT("should set override before tool execution and restore after"), [this]
+		{
+			FInitializedSpyWebApplication Setup(*this);
+			if (!Setup.EnsureInitialized()) return;
+
+			const FString ConversationId = TEXT("txn_buffer_test_conversation");
+
+			// Set up tool call.
+			FToolCallContent PeanutButter = MakeToolCallContent(
+				TEXT("Sandwich.SpreadPeanutButter"),
+				TEXT(R"json({"type": "crunchy"})json"),
+				MakeTuple(1, 1));
+
+			// Set up dummy toolset with an unfulfilled promise.
+			auto SandwichToolset =
+				MakeShared<UE::ToolsetRegistry::FFakeToolset>("Sandwich");
+			auto PeanutButterToolCall =
+				SandwichToolset->AddFakeToolCall(TEXT("SpreadPeanutButter"));
+			Setup.Registry->RegisterToolset(SandwichToolset);
+			Setup.WebApplication->bCallBaseAddUserMessageToConversation = false;
+
+			// Verify no override is active before the call.
+			(void)TestFalse(TEXT("NoOverrideBeforeCall"),
+				FTransactionBufferManager::IsOverrideActive());
+
+			// Process tool call (promise not yet fulfilled).
+			Setup.WebApplication->ProcessToolCallContent(PeanutButter, ConversationId);
+
+			// Verify override is active during tool execution.
+			(void)TestTrue(TEXT("OverrideActiveDuringToolExecution"),
+				FTransactionBufferManager::IsOverrideActive());
+
+			// Verify a transaction buffer was created for this conversation.
+			TObjectPtr<UTransBuffer> TransactionBuffer =
+				FTransactionBufferManager::GetTransactionBuffer(ConversationId);
+			(void)TestTrue(TEXT("TransactionBufferCreated"),
+				TransactionBuffer != nullptr);
+
+			// Fulfill the tool call.
+			PeanutButterToolCall->SetValue(
+				MakeValue(UE::ToolsetRegistry::FFakeToolset::SUCCESSFUL_RESULT));
+
+			// Verify override has been restored after tool completion.
+			(void)TestFalse(TEXT("OverrideRestoredAfterToolComplete"),
+				FTransactionBufferManager::IsOverrideActive());
+
+			// Clean up.
+			FTransactionBufferManager::DestroyTransactionBuffer(ConversationId);
+		});
 	}
 }
 
