@@ -252,20 +252,20 @@ public:
 		return AssetRegistry->TryGetAssetByObjectPath(ObjectPath, OutAssetData);
 	}
 
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData) const override
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, bool bFailIfLockHeld) const override
 	{
 		FName OutCorrectCasePackageName;
-		return TryGetAssetPackageData(PackageName, OutPackageData, OutCorrectCasePackageName);
+		return TryGetAssetPackageData(PackageName, OutPackageData, OutCorrectCasePackageName, bFailIfLockHeld);
 	}
 	
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, FName& OutCorrectCasePackageName) const override
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, FName& OutCorrectCasePackageName, bool bFailIfLockHeld) const override
 	{
 		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 		if (!AssetRegistry)
 		{
 			return UE::AssetRegistry::EExists::Unknown;
 		}
-		return AssetRegistry->TryGetAssetPackageData(PackageName, OutPackageData, OutCorrectCasePackageName);
+		return AssetRegistry->TryGetAssetPackageData(PackageName, OutPackageData, OutCorrectCasePackageName, bFailIfLockHeld);
 	}
 
 	virtual bool EnumerateAssets(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
@@ -2847,15 +2847,27 @@ UE::AssetRegistry::EExists UAssetRegistryImpl::TryGetAssetByObjectPath(const FSo
 	return UE::AssetRegistry::EExists::Exists;
 }
 
-UE::AssetRegistry::EExists UAssetRegistryImpl::TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData) const
+UE::AssetRegistry::EExists UAssetRegistryImpl::TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData, bool bFailIfLockHeld) const
 {
 	FName OutCorrectCasePackageName;
-	return TryGetAssetPackageData(PackageName, OutAssetPackageData, OutCorrectCasePackageName);
+	return TryGetAssetPackageData(PackageName, OutAssetPackageData, OutCorrectCasePackageName, bFailIfLockHeld);
 }
 
-UE::AssetRegistry::EExists UAssetRegistryImpl::TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData, FName& OutCorrectCasePackageName) const
+UE::AssetRegistry::EExists UAssetRegistryImpl::TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData, FName& OutCorrectCasePackageName, bool bFailIfLockHeld) const
 {
-	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
+	if (!InterfaceLock.TryReadLock())
+	{
+		if (bFailIfLockHeld)
+		{
+			return UE::AssetRegistry::EExists::Unknown;
+		}
+		InterfaceLock.ReadLock();
+	}
+	ON_SCOPE_EXIT
+	{
+		InterfaceLock.ReadUnlock();
+	};
+
 	const bool bLocalIsGathering = GuardedData.IsGathering();
 	const bool bAssetRegistryHasFullKnowledge = GuardedData.IsSearchAllAssets() && !bLocalIsGathering;
 	const FAssetRegistryState& State = GuardedData.GetState();

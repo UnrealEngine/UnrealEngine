@@ -34,6 +34,11 @@ public:
 		Mutex.WriteLock();
 	}
 
+	FORCEINLINE bool TryWriteLock()
+	{
+		return Mutex.TryWriteLock();
+	}
+
 	FORCEINLINE void WriteUnlock()
 	{
 		Mutex.WriteUnlock();
@@ -42,6 +47,11 @@ public:
 	FORCEINLINE void ReadLock()
 	{
 		Mutex.ReadLock();
+	}
+
+	FORCEINLINE bool TryReadLock()
+	{
+		return Mutex.TryReadLock();
 	}
 
 	FORCEINLINE void ReadUnlock()

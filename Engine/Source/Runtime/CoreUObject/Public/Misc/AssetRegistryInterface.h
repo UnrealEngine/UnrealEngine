@@ -443,9 +443,11 @@ public:
 	 *
 	 * @param PackageName name of the package
 	 * @param OutAssetPackageData out FAssetPackageData
+	 * @param bFailIfLockHeld If the AssetRegistry is currently being written to by another thread this
+	 *	      function will return EExists::Unknown rather than waiting for safe read access.
 	 * @return Return code enum
 	 */
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData) const = 0;
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, bool bFailIfLockHeld = false) const = 0;
 
 	/**
 	 * Tries to get the package data for the specified package name. If found, OutCorrectCasePackageName
@@ -454,9 +456,11 @@ public:
 	 * @param PackageName name of the package
 	 * @param OutAssetPackageData out FAssetPackageData
 	 * @param OutCorrectCasePackageName out FName matching filesystem casing
+	 * @param bFailIfLockHeld If the AssetRegistry is currently being written to by another thread this 
+	 *	      function will return EExists::Unknown rather than waiting for safe read access.
 	 * @return Return code enum
 	 */
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, FName& OutCorrectCasePackageName) const = 0;
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, FName& OutCorrectCasePackageName, bool bFailIfLockHeld = false) const = 0;
 
 	/**
 	 * Enumerate asset data for all assets that match the filter.

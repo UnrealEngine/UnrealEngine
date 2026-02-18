@@ -2461,7 +2461,7 @@ FPackageName::EPackageLocationFilter FPackageName::DoesPackageExistEx(const FPac
 		FName CorrectCasePackageName;
 		FAssetPackageData AssetPackageData;
 		FName PackageName = PackagePath.GetPackageFName();
-		UE::AssetRegistry::EExists ExistsStatus = AssetRegistry->TryGetAssetPackageData(PackageName, AssetPackageData, CorrectCasePackageName);
+		UE::AssetRegistry::EExists ExistsStatus = AssetRegistry->TryGetAssetPackageData(PackageName, AssetPackageData, CorrectCasePackageName, true /*bFailIfLockHeld*/);
 		if (ExistsStatus == UE::AssetRegistry::EExists::Exists)
 		{
 			EPackageLocationFilter PackageLocation = AssetPackageData.GetPackageLocation();
