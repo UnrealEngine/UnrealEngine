@@ -229,7 +229,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 	{
 		if (bVisible && HierarchyNodeSlice.bLeaf)
 		{
-			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, 3, 100);
+			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
 		}
 	}
 

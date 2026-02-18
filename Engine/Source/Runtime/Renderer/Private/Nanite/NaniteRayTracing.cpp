@@ -1358,7 +1358,7 @@ namespace Nanite
 				Views[ViewIndex],
 				RasterTextureSize,
 				NANITE_VIEW_FLAG_NEAR_CLIP, // TODO: HZB test
-				/* StreamingPriorityCategory = */ 3, // TODO
+				/* StreamingPriorityCategory = */ 2,
 				/* MinBoundsRadius = */ 0.0f,
 				MaxPixelsPerEdgeMultipler,
 				nullptr // TODO: HZB test
@@ -1368,7 +1368,7 @@ namespace Nanite
 				Views[ViewIndex],
 				RasterTextureSize,
 				NANITE_VIEW_FLAG_NEAR_CLIP,
-				/* StreamingPriorityCategory = */ 0, // TODO
+				/* StreamingPriorityCategory = */ 0,
 				/* MinBoundsRadius = */ 0.0f,
 				MaxPixelsPerEdgeMultiplerOffscreen,
 				nullptr
