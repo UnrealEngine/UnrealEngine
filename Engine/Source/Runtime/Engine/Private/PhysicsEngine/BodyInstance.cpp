@@ -3269,17 +3269,20 @@ void FBodyInstance::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutP
 
 void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 {
-	const FBodyInstancePhysicsCreationInputsPtr& PhysicsCreationInputs = BodyInstance->GetPhysicsCreationInputs();
-	if (!IsInGameThread() && !IsInParallelGameThread())
+	if (BodyInstance)
 	{
-		if (ensureMsgf(PhysicsCreationInputs.IsValid(), TEXT("FBodyInstance::GetComplexPhysicalMaterials called outside of game thread, expected a valid cache for %s"), *BodyInstance->GetBodyDebugName()))
+		const FBodyInstancePhysicsCreationInputsPtr& PhysicsCreationInputs = BodyInstance->GetPhysicsCreationInputs();
+		if (!IsInGameThread() && !IsInParallelGameThread())
 		{
-			if (OutPhysMaterialMasks)
+			if (ensureMsgf(PhysicsCreationInputs.IsValid(), TEXT("FBodyInstance::GetComplexPhysicalMaterials called outside of game thread, expected a valid cache for %s"), *BodyInstance->GetBodyDebugName()))
 			{
-				*OutPhysMaterialMasks = PhysicsCreationInputs->ResolvedComplexMasks;
+				if (OutPhysMaterialMasks)
+				{
+					*OutPhysMaterialMasks = PhysicsCreationInputs->ResolvedComplexMasks;
+				}
+				OutPhysMaterials = PhysicsCreationInputs->ResolvedComplexMaterials;
+				return;
 			}
-			OutPhysMaterials = PhysicsCreationInputs->ResolvedComplexMaterials;
-			return;
 		}
 	}
 
