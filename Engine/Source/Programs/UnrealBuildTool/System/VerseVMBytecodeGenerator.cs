@@ -978,9 +978,12 @@ namespace UnrealBuildTool
 				.Arg("Arguments", Role.Use, Arity.Variadic)
 				.Const("bAddToTaskGroup", "bool");
 			Inst("EndTask")
-				.Arg("Write", Role.ClobberDef, Arity.Optional)
+				.Arg("ThunkParam", Role.ClobberDef, Arity.Optional)
+				.Arg("SwitchIndex", Role.ClobberDef, Arity.Optional)
 				.Arg("Signal", Role.Use, Arity.Optional)
-				.Arg("Value", Role.Use);
+				.Arg("ThunkArg", Role.Use)
+				.Arg("SwitchIndexValue", Role.Use)
+				.Const("bResetSignal", "bool", "false");
 
 			Inst("BeginAwait");
 			Inst("AwaitSuccess");

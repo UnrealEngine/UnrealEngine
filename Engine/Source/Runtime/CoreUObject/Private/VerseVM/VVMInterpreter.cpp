@@ -5738,21 +5738,39 @@ class AUTORTFM_DISABLE FInterpreter
 				YIELD();
 			}
 
-			Result = GetOperand(Op.Value);
+			Result = GetOperand(Op.ThunkArg);
 			Task->Result.SetTransactionally(Context, Result);
 
 			// Communicate the result to the parent task, if there is one.
-			if (Op.Write.Index < FRegisterIndex::UNINITIALIZED)
+			if (Op.ThunkParam.Index < FRegisterIndex::UNINITIALIZED)
 			{
-				if (State.Registers[Op.Write.Index].Get(Context).IsUninitialized())
+				if (State.Registers[Op.ThunkParam.Index].Get(Context).IsUninitialized())
 				{
-					State.Registers[Op.Write.Index].SetTrailed(Context, _FailureContext->Trail, Result);
+					State.Registers[Op.ThunkParam.Index].SetTrailed(Context, _FailureContext->Trail, Result);
+
+					// Write the task's next jump target (for early-escape support), if there is one.
+					if (Op.SwitchIndex.Index < FRegisterIndex::UNINITIALIZED)
+					{
+						V_DIE_UNLESS(State.Registers[Op.SwitchIndex.Index].Get(Context).IsUninitialized());
+						State.Registers[Op.SwitchIndex.Index].SetTrailed(Context, _FailureContext->Trail, GetOperand(Op.SwitchIndexValue));
+					}
 				}
 			}
 			if (Op.Signal.IsRegister())
 			{
 				VSemaphore& Semaphore = GetOperand(Op.Signal).StaticCast<VSemaphore>();
-				if (Semaphore.IncrementCount(1) == 0)
+
+				bool bSignal;
+				if (Op.bResetSignal)
+				{
+					bSignal = 0 != Semaphore.ResetCount();
+				}
+				else
+				{
+					bSignal = 0 == Semaphore.IncrementCount(1);
+				}
+
+				if (bSignal)
 				{
 					V_DIE_UNLESS(Semaphore.Await.Get());
 					SignaledTask = Semaphore.Await.Get();

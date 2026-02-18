@@ -391,7 +391,7 @@ void VTask::InitializeGlobals(FAllocationContext Context)
 	Emitter.NoteUnwind();
 	Emitter.LeaveUnwindRegion(); // This is inclusive of the EndTask instruction below.
 	Emitter.BindLabel(EndTasklabel);
-	Emitter.EndTask(EmptyLocation(), Emitter.NoRegister(), FValueOperand{}, EndTaskHelper.ResultRegister);
+	Emitter.EndTask(EmptyLocation(), Emitter.NoRegister(), Emitter.NoRegister(), FValueOperand{}, EndTaskHelper.ResultRegister, FValueOperand{});
 	Emitter.Return(EmptyLocation(), EndTaskHelper.ResultRegister);
 	VProcedure& EndTaskProcedure = Emitter.MakeProcedure(Context);
 	EndTaskHelper.EndTaskPC = EndTaskProcedure.GetPCForOffset(Emitter.GetOffsetForLabel(EndTasklabel));
