@@ -149,7 +149,15 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 #if WITH_EDITOR
 		if (SoundWave->LUFS == 0.f && SoundWave->SamplePeakDB == 0.f)
 		{
+			// Update the properties without marking the SoundWave dirty to prevent checkouts unintended by the user
+			const bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
+
 			UpdateSoundWaveProperties();
+
+			if (!bWasAlreadyDirty)
+			{
+				SoundWave->GetPackage()->ClearDirtyFlag();
+			}
 		}
 #endif // WITH_EDITOR
 	}
