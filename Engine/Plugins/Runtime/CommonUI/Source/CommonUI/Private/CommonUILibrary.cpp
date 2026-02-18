@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CommonUILibrary.h"
-#include "Components/PanelWidget.h"
+
 #include "Blueprint/WidgetTree.h"
+#include "CommonActivatableWidget.h"
+#include "CommonUIPrivate.h"
+#include "Components/PanelWidget.h"
+#include "Input/CommonUIActionRouterBase.h"
+#include "Input/UIActionRouterTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonUILibrary)
 
@@ -14,6 +19,31 @@
 UCommonUILibrary::UCommonUILibrary(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+}
+
+bool UCommonUILibrary::RequestRefreshFocusIfLeafmostDescendant(UWidget* ContextWidget)
+{
+	if (!ContextWidget)
+	{
+		UE_LOG(LogCommonUI, Warning, TEXT("RequestRefreshFocusIfLeafmostDescendant was called on/from a null widget."));
+		return false;
+	}
+	
+	if(UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*ContextWidget))
+	{
+		// Ensure that the widget is actually hosted by the current leaf-most activatable node
+		if (UCommonActivatableWidget* ActivatableWidget = ActionRouter->GetLeafmostActivatableWidget())
+		{
+			// Ensure that the widget is actually hosted and that it is a descendant of the leaf-most activatable widget
+			if (ActionRouter->IsWidgetInLeafmostNodeHierarchy(*ContextWidget))
+			{
+				ActivatableWidget->RequestRefreshFocus();
+				return true;
+			}
+		}
+	}
+	
+	return false;
 }
 
 UWidget* UCommonUILibrary::FindParentWidgetOfType(UWidget* StartingWidget, TSubclassOf<UWidget> Type)

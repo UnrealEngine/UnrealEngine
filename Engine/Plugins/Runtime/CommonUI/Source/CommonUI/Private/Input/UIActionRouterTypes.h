@@ -210,6 +210,9 @@ public:
 	UE_API bool IsAnActionDomainRoot() const;
 	UE_API bool IsActiveActionDomainRoot() const;
 	UE_API bool CanSetInputConfigAndFocus() const;
+	UE_API bool IsWidgetInLeafmostNodeHierarchy(const UWidget& Widget) const;
+
+	UE_API UCommonActivatableWidget* GetLeafmostActivatableWidget() const;
 
 protected:
 	UE_API virtual void Init() override;

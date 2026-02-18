@@ -749,6 +749,28 @@ bool UCommonUIActionRouterBase::IsWidgetInActiveRoot(const UCommonActivatableWid
 	return false;
 }
 
+bool UCommonUIActionRouterBase::IsWidgetInLeafmostNodeHierarchy(const UWidget& Widget) const
+{
+	FActivatableTreeRootPtr RootNode = ActiveRootNode ? ActiveRootNode : FindActiveActionDomainRootNode();
+	if (!RootNode)
+	{
+		return false;
+	}
+
+	return RootNode->IsWidgetInLeafmostNodeHierarchy(Widget);
+}
+
+UCommonActivatableWidget* UCommonUIActionRouterBase::GetLeafmostActivatableWidget() const
+{
+	FActivatableTreeRootPtr RootNode = ActiveRootNode ? ActiveRootNode : FindActiveActionDomainRootNode();
+	if (!RootNode)
+	{
+		return nullptr;
+	}
+
+	return RootNode->GetLeafmostActivatableWidget();
+}
+
 void UCommonUIActionRouterBase::NotifyUserWidgetConstructed(const UCommonUserWidget& Widget)
 {
 	check(Widget.GetCachedWidget().IsValid());

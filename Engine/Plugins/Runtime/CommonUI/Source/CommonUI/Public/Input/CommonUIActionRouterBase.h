@@ -119,6 +119,9 @@ public:
 	UE_API void FlushInput();
 
 	UE_API bool IsWidgetInActiveRoot(const UCommonActivatableWidget* Widget) const;
+	UE_API bool IsWidgetInLeafmostNodeHierarchy(const UWidget& Widget) const;
+
+	UE_API UCommonActivatableWidget* GetLeafmostActivatableWidget() const;
 
 	/** 
 	 * Sets Input Config 

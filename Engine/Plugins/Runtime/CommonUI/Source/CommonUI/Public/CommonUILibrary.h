@@ -19,6 +19,12 @@ class UCommonUILibrary : public UBlueprintFunctionLibrary
 public:
 
 	/**
+	 * Allow any widget that is a descendant of the leaf-most widget to initiate a refresh focus request
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CommonUI|Focus", meta=(DefaultToSelf="ContextWidget", WorldContext="ContextWidget"))
+	static UE_API bool RequestRefreshFocusIfLeafmostDescendant(UWidget* ContextWidget);
+
+	/**
 	 * Finds the first parent widget of the given type and returns it, or null if no parent could be found.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Common UI", meta=(DeterminesOutputType=Type))

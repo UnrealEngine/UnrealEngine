@@ -1649,6 +1649,30 @@ bool FActivatableTreeRoot::CanSetInputConfigAndFocus() const
 	return !IsAnActionDomainRoot() || IsActiveActionDomainRoot();
 }
 
+bool FActivatableTreeRoot::IsWidgetInLeafmostNodeHierarchy(const UWidget& Widget) const
+{
+	if (FActivatableTreeNodePtr PinnedLeaf = LeafmostActiveNode.Pin())
+	{
+		// If your leaf node has an SWidget-level helper, use it; otherwise adapt to UWidget
+		TSharedPtr<SWidget> Cached = Widget.GetCachedWidget();
+		if (Cached.IsValid())
+		{
+			return PinnedLeaf->IsExclusiveParentOfWidget(Cached);
+		}
+	}
+	return false;
+}
+
+UCommonActivatableWidget* FActivatableTreeRoot::GetLeafmostActivatableWidget() const
+{
+	if (FActivatableTreeNodePtr PinnedLeaf = LeafmostActiveNode.Pin())
+	{
+		return PinnedLeaf->GetWidget();
+	}
+
+	return nullptr;
+}
+
 void FActivatableTreeRoot::FocusLeafmostNode()
 {
 	if (!CanSetInputConfigAndFocus())
