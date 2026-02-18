@@ -1092,6 +1092,7 @@ protected:
 	NAVIGATIONSYSTEM_API virtual void RestrictBuildingToActiveTiles(bool InRestrictBuildingToActiveTiles) override;
 
 	NAVIGATIONSYSTEM_API virtual void OnRegistered() override;
+	NAVIGATIONSYSTEM_API virtual void OnUnregistered() override;
 
 public:
 	/** Get the CellSize for the given resolution. */

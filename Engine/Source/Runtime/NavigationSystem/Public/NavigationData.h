@@ -627,7 +627,7 @@ public:
 
 	inline bool IsRegistered() const { return bRegistered; }
 	NAVIGATIONSYSTEM_API virtual void OnRegistered();
-	NAVIGATIONSYSTEM_API void OnUnregistered();
+	NAVIGATIONSYSTEM_API virtual void OnUnregistered();
 	
 	inline uint16 GetNavDataUniqueID() const { return NavDataUniqueID; }
 

@@ -1217,6 +1217,28 @@ void ARecastNavMesh::OnRegistered()
 	ensure(RecastNavMeshImpl->GetRecastMesh() == nullptr || RecastNavMeshImpl->GetRecastMesh()->getBVQuantFactor((uint8)ENavigationDataResolution::Default) != 0);
 
 	Super::OnRegistered();
+
+	// Re-register any generated link proxies that couldn't be registered
+	// when created (NavSys was null), or that need re-registration after
+	// NavSys was destroyed and recreated (flags reset in OnUnregistered).
+	for (FNavLinkGenerationJumpConfig& NavLinkJumpConfig : NavLinkJumpConfigs)
+	{
+		RegisterGeneratedLinksProxy(NavLinkJumpConfig);
+	}
+}
+
+void ARecastNavMesh::OnUnregistered()
+{
+	Super::OnUnregistered();
+
+	// Reset link proxy registration flags so they can be re-registered
+	// with a new NavSys instance in OnRegistered. The proxies themselves
+	// remain valid — only the registration state is cleared, since the
+	// NavSys they were registered with is being torn down.
+	for (FNavLinkGenerationJumpConfig& NavLinkJumpConfig : NavLinkJumpConfigs)
+	{
+		NavLinkJumpConfig.bLinkProxyRegistered = false;
+	}
 }
 
 void ARecastNavMesh::SerializeRecastNavMesh(FArchive& Ar, FPImplRecastNavMesh*& NavMesh, int32 InNavMeshVersion)
