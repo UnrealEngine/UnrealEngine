@@ -1935,7 +1935,17 @@ private:
             {
                 TSRef<Verse::Vst::Comment> NewComment = TSRef<Verse::Vst::Comment>::New(Verse::Vst::Comment::EType::line, CommentString, NullWhence());
                 NewComment->SetNumNewLinesAfter(1);
-                Attributable->AppendPrefixComment(NewComment);
+                // NOTE: (yiliang.siew) If the identifier that has this attribute has a qualifier, we need to add
+                // this to the correct specific comment storage, or else the pretty printer will make the wrong assumptions
+                // about how to print the comments during roundtripping.
+                if (Verse::Vst::Identifier* MaybeIdentifier = Attributable->AsNullable<Verse::Vst::Identifier>(); MaybeIdentifier && MaybeIdentifier->IsQualified())
+                {
+                    MaybeIdentifier->_QualifierPreComments.Add(NewComment);
+                }
+                else
+                {
+                    Attributable->AppendPrefixComment(NewComment);
+                }
             }
             return;
         }
