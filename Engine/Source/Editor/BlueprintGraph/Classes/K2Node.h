@@ -590,6 +590,8 @@ private:
 	 */
 	bool TryInsertDefaultValueConversionNode(const UEdGraphPin& OldPin, UEdGraphPin& NewPin) const;
 
+	/** A fast pin rewiring function that does not handle split pins or orphaned pins, but safely aborts if any are found */
+	bool TryRewireOldPinsToNewPinsFast(TArray<UEdGraphPin*>& InOldPins, TArray<UEdGraphPin*>& InNewPins, TMap<UEdGraphPin*, UEdGraphPin*>* NewPinToOldPin);
 public:
 
 	/** Util to get the generated class from a node. */

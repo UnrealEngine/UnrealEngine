@@ -626,10 +626,6 @@ void FUserDefinedStructureCompilerUtils::CompileStruct(UUserDefinedStruct* Struc
 		TSet<UBlueprint*> BlueprintsThatHaveBeenRecompiled;
 		FBlueprintEditorUtils::FindScriptStructsInNodes(ChangedStructsSet, [&BlueprintsThatHaveBeenRecompiled, &BlueprintsToRecompile](UBlueprint* Blueprint, UK2Node* Node)
 			{
-				// We need to recombine any nested subpins on this node, otherwise there will be an
-				// unexpected amount of pins during reconstruction. 
-				FBlueprintEditorUtils::RecombineNestedSubPins(Node);
-
 				if (Blueprint)
 				{
 					// The blueprint skeleton needs to be updated before we reconstruct the node

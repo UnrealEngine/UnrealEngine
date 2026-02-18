@@ -1127,11 +1127,6 @@ void FReload::Reinstance()
 		UBlueprint* Blueprint = KVP.Key;
 		FBlueprintUpdateInfo& Info = KVP.Value;
 
-		for (UK2Node* Node : Info.Nodes)
-		{
-			FBlueprintEditorUtils::RecombineNestedSubPins(Node);
-		}
-
 		// We must reconstruct the node first other wise some pins might not be 
 		// in a good state for the recompile
 		for (UK2Node* Node : Info.Nodes)

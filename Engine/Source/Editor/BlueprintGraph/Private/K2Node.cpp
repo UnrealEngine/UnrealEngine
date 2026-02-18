@@ -1260,6 +1260,55 @@ bool UK2Node::TryInsertDefaultValueConversionNode(const UEdGraphPin& OldPin, UEd
 	return bCanConvertDefaultValue;
 }
 
+bool UK2Node::TryRewireOldPinsToNewPinsFast(TArray<UEdGraphPin*>& InOldPins, TArray<UEdGraphPin*>& InNewPins, TMap<UEdGraphPin*, UEdGraphPin*>* NewPinToOldPin)
+{
+	if(InOldPins.Num() != InNewPins.Num() )
+	{
+		return false;
+	}
+
+	for(UEdGraphPin* Pin : InOldPins)
+	{
+		if(Pin->ParentPin || Pin->bOrphanedPin)
+		{
+			return false;
+		}
+	}
+	
+	const int32 NumPins = InOldPins.Num();
+	for(int32 Idx = 0; Idx < NumPins; ++Idx)
+	{
+		UEdGraphPin* OldPin = InOldPins[Idx];
+		UEdGraphPin* NewPin = InNewPins[Idx];
+		// don't trust anything except the base implementation - customizations
+		// may do very relaxed matching (e.g. K2Node_MakeStruct):
+		ERedirectType RedirectType = UK2Node::DoPinsMatchForReconstruction(NewPin, Idx, OldPin, Idx);
+		if(RedirectType != ERedirectType_Name)
+		{
+			return false;
+		}
+	}
+
+	// We are commmitted, preconditions validated, naive, fast rewiring can be performed:
+
+	// check for mutation buried in DoPinsMatchForReconstruction:
+	checkSlow(InOldPins.Num() == InNewPins.Num() && InOldPins.Num() == NumPins);
+	// all pins match, rewire them:
+	for(int32 Idx = 0; Idx < NumPins; ++Idx)
+	{
+		UEdGraphPin* OldPin = InOldPins[Idx];
+		UEdGraphPin* NewPin = InNewPins[Idx];
+		ReconstructSinglePin(NewPin, OldPin, ERedirectType_Name);
+		checkSlow(InOldPins.Num() == InNewPins.Num() && InOldPins.Num() == NumPins);
+		if (NewPinToOldPin)
+		{
+			NewPinToOldPin->Add(NewPin, OldPin);
+		}
+	}
+
+	return true;
+}
+
 void UK2Node::EarlyValidation(FCompilerResultsLog& MessageLog) const
 {
 	UBlueprint* BP = GetBlueprint();
@@ -1337,13 +1386,15 @@ FString UK2Node::GetPinMetaData(FName InPinName, FName InKey)
 
 void UK2Node::RewireOldPinsToNewPins(TArray<UEdGraphPin*>& InOldPins, TArray<UEdGraphPin*>& InNewPins, TMap<UEdGraphPin*, UEdGraphPin*>* NewPinToOldPin)
 {
+	if(TryRewireOldPinsToNewPinsFast(InOldPins, InNewPins, NewPinToOldPin))
+	{
+		return;
+	}
+
 	TArray<UEdGraphPin*> OrphanedOldPins;
-	TArray<bool> NewPinMatched; // Tracks whether a NewPin has already been matched to an OldPin
 	TMap<UEdGraphPin*, UEdGraphPin*> MatchedPins; // Old to New
 
-	const int32 NumNewPins = InNewPins.Num();
-	NewPinMatched.AddDefaulted(NumNewPins);
-	const bool bSaveUnconnectedDefaultPins = (NumNewPins == 0 && (IsA<UK2Node_CallFunction>() || IsA<UK2Node_MacroInstance>()));
+	const bool bSaveUnconnectedDefaultPins = (InNewPins.Num() == 0 && (IsA<UK2Node_CallFunction>() || IsA<UK2Node_MacroInstance>()));
 
 	// Rewire any connection to pins that are matched by name (O(N^2) right now)
 	// NOTE: we iterate backwards through the list because ReconstructSinglePin()
@@ -1352,45 +1403,54 @@ void UK2Node::RewireOldPinsToNewPins(TArray<UEdGraphPin*>& InOldPins, TArray<UEd
 	//       we want to destroy old pins from the split children (leafs) up, so 
 	//       we do this since split child pins are ordered later in the list 
 	//       (after their parents) 
+	const auto FindNewPin = [&](UEdGraphPin* const OldPin, const int32 OldPinIndex, TFunctionRef<ERedirectType(UEdGraphPin*, int32)> Matcher) -> bool
+	{
+		bool bMatched = false;
+		const int32 NumNewPins = InNewPins.Num();
+		for (int32 NewPinIndex = NumNewPins - 1; NewPinIndex >= 0; --NewPinIndex)
+		{
+			UEdGraphPin* NewPin = InNewPins[NewPinIndex];
+
+			ERedirectType RedirectType = Matcher(NewPin, NewPinIndex);
+			if (RedirectType == ERedirectType_DefaultValue)
+			{
+				if (!TryInsertDefaultValueConversionNode(*OldPin, *NewPin))
+				{
+					RedirectType = ERedirectType_None;
+				}
+			}
+
+			if (RedirectType != ERedirectType_None)
+			{
+				ReconstructSinglePin(NewPin, OldPin, RedirectType);
+				MatchedPins.Add(OldPin, NewPin);
+				if (NewPinToOldPin)
+				{
+					NewPinToOldPin->Add(NewPin, OldPin);
+				}
+				bMatched = true;
+				break;
+			}
+		}
+		return bMatched;
+	};
+
 	for (int32 OldPinIndex = InOldPins.Num()-1; OldPinIndex >= 0; --OldPinIndex)
 	{
 		UEdGraphPin* OldPin = InOldPins[OldPinIndex];
 
-		// common case is for InOldPins and InNewPins to match, so we start searching from the current index:
-		bool bMatched = false;
-		int32 NewPinIndex = (NumNewPins ? OldPinIndex % NumNewPins : 0);
-		for (int32 NewPinCount = NumNewPins - 1; NewPinCount >= 0; --NewPinCount)
+		bool bMatched = FindNewPin(OldPin, OldPinIndex, [this, OldPin, OldPinIndex](UEdGraphPin* NewPin, int32 NewPinIndex)
 		{
-			// if InNewPins grows then we may skip entries and fail to find a match or NewPinMatched will not be accurate
-			check(NumNewPins == InNewPins.Num());
-			if (!NewPinMatched[NewPinIndex])
-			{
-				UEdGraphPin* NewPin = InNewPins[NewPinIndex];
+			return UK2Node::DoPinsMatchForReconstruction(NewPin, NewPinIndex, OldPin, OldPinIndex);
+		});
 
-				ERedirectType RedirectType = DoPinsMatchForReconstruction(NewPin, NewPinIndex, OldPin, OldPinIndex);
-
-				if (RedirectType == ERedirectType_DefaultValue)
+		if(!bMatched)
+		{
+			// do proper vtable dispatch of DoPinsMatchForReconstruction in a second pass:
+			bMatched = FindNewPin(OldPin, OldPinIndex, [this, OldPin, OldPinIndex](UEdGraphPin* NewPin, int32 NewPinIndex)
 				{
-					if (!TryInsertDefaultValueConversionNode(*OldPin, *NewPin))
-					{
-						RedirectType = ERedirectType_None;
-					}
-				}
-
-				if (RedirectType != ERedirectType_None)
-				{
-					ReconstructSinglePin(NewPin, OldPin, RedirectType);
-					MatchedPins.Add(OldPin, NewPin);
-					if (NewPinToOldPin)
-					{
-						NewPinToOldPin->Add(NewPin, OldPin);
-					}
-					bMatched = true;
-					NewPinMatched[NewPinIndex] = true;
-					break;
-				}
-			}
-			NewPinIndex = (NewPinIndex + 1) % InNewPins.Num();
+					return DoPinsMatchForReconstruction(NewPin, NewPinIndex, OldPin, OldPinIndex);
+				});
 		}
 
 		// Orphaned pins are those that existed in the OldPins array but do not in the NewPins.
@@ -1488,6 +1548,8 @@ void UK2Node::RewireOldPinsToNewPins(TArray<UEdGraphPin*>& InOldPins, TArray<UEd
 				}
 			};
 
+			ParentPin->SubPins.Remove(OrphanedPin);
+			OrphanedPin->ParentPin = nullptr;
 			InNewPins.Insert(OrphanedPin, InsertIndex);
 		}
 	}
