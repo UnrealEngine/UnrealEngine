@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using AutomationTool;
-using EpicGames.Core;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -9,10 +7,8 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Threading;
-using static Gauntlet.RpcLibrary;
 
 namespace Gauntlet
 {
@@ -753,113 +749,5 @@ namespace Gauntlet
 	{
 		public bool WasSuccessful = false;
 		public string Message = string.Empty;
-	}
-
-	public class BaseRpcResponse : SimpleResponse
-	{
-		public HttpResponseMessage HttpResponse { get; set; } = null;
-		public string RawContent { get; set; } = null;
-	}
-
-
-	/// <summary>
-	/// Simple base class for building RPC libraries.
-	/// </summary>
-	public class BaseRpcLibrary
-	{
-		const string REGISTRATION_FINISHED = "RegistrationFinished";
-
-		/// <summary>
-		/// Runs a RPC for a given target.
-		/// </summary>
-		public BaseRpcResponse RunRpc(RpcTarget InTarget, string InRpcName, Dictionary<string, object> InRequestArgs, int InTimeout = 5000, bool InSilenceErrors = false)
-		{
-			ValidateRpcTarget(InTarget);
-
-			string MessageContent = string.Empty;
-
-			HttpResponseMessage MessageResponse = RpcExecutor.CallRpc(InTarget, InRpcName, InTimeout, InRequestArgs);
-			if (MessageResponse == null)
-			{
-				if (!InSilenceErrors)
-				{
-					throw new AutomationException($"An error occurred calling {InRpcName}. Check the logs.");
-				}
-			}
-			else
-			{
-				var RunValidatorStatus = MessageResponse.StatusCode;
-				MessageContent = MessageResponse.Content.ReadAsStringAsync().Result;
-				Log.Info($"=============>RPC test attempt is: {RunValidatorStatus} | {MessageContent}");
-			}
-			SimpleResponse SimpleResponse = GetSimpleResponse(MessageResponse);
-			return new BaseRpcResponse
-			{
-				Succeeded = SimpleResponse.Succeeded,
-				Value = SimpleResponse.Value,
-				Fatal = SimpleResponse.Fatal,
-				HttpResponse = MessageResponse,
-				RawContent = MessageContent
-			};
-		}
-
-		private void ValidateRpcTarget(RpcTarget Target)
-		{
-			if (null == Target)
-			{
-				throw new AutomationException("The RpcTarget is null.");
-			}
-
-			if ("localhost" != Target.IpAddress.ToLower())
-			{
-				IPAddress IpAddress = null;
-				if (!IPAddress.TryParse(Target.IpAddress, out IpAddress))
-				{
-					throw new AutomationException($"The rpcTarget has an invalid IPAddress: {Target.IpAddress}");
-				}
-			}
-		}
-
-		/// <summary>
-		/// Run the default "RegistrationFinished" RPC that checks if registration has finished.
-		/// </summary>
-		public BaseRpcResponse RegistrationFinished(RpcTarget InTarget)
-		{
-			return RunRpc(InTarget, REGISTRATION_FINISHED, null, 0, true);
-		}
-
-		public JsonObject GetResponseValueAsJson(SimpleResponse InResponse)
-		{
-			if (InResponse == null)
-			{
-				throw new AutomationException("[GetResponseValueAsJson] SimpleResponse cannot be null.");
-			}
-
-			if (!InResponse.Succeeded)
-			{
-				Log.Warning("[GetResponseValueAsJson] SimpleResponse \"succeeded\" field is false.");
-			}
-
-			if (InResponse.Succeeded)
-			{
-				return JsonObject.Parse(InResponse.Value);
-			}
-			else if (InResponse.Fatal)
-			{
-				throw new AutomationException("[GetResponseValueAsJson] SimpleResponse \"fatal\" field is true, its value field is: {0}.", InResponse.Value);
-			}
-			return new JsonObject();
-		}
-
-		public bool GetResponseBoolFieldValue(SimpleResponse InResponse, string InBoolFieldName)
-		{
-			JsonObject ResponseJson = GetResponseValueAsJson(InResponse);
-			bool ResponseBoolFieldValue = false;
-			if(!ResponseJson.TryGetBoolField(InBoolFieldName, out ResponseBoolFieldValue))
-			{
-				throw new AutomationException("[GetResponseBoolFieldValue] Failed to get bool field {0} from response json.", InBoolFieldName);
-			}
-			return ResponseBoolFieldValue;
-		}
 	}
 }

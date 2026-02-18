@@ -13,7 +13,6 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using ThreadState = System.Threading.ThreadState;
@@ -885,10 +884,10 @@ namespace Gauntlet
 			string RpcUrl = InTarget.CreateRpcUrl(RpcName);
 			RpcDefinition RpcEntry = InTarget.GetRpc(RpcName);
 
-			Log.VeryVerbose($"Calling RPC {RpcName} on target {InTarget.TargetName} at {RpcUrl}");
+			Log.VeryVerbose("Calling RPC" + RpcName + " on target " + InTarget.TargetName + " at " + RpcUrl);
 			if (string.IsNullOrEmpty(RpcUrl) || RpcEntry == null)
 			{
-				Log.Verbose($"Failed Calling RPC {RpcName}");
+				Log.Verbose("Failed Calling RPC" + RpcName);
 				return null;
 			}
 			if (InArgs == null)
@@ -1003,12 +1002,12 @@ namespace Gauntlet
 		
 		public static HttpResponseMessage CallRPCWithUrlParams(RpcTarget InTarget, string RpcName, Dictionary<string, object> InArgs, int Timeout = 5000,  string InContentType = "application/json")
         {
-        	Log.VeryVerbose($"Calling RPC {RpcName}");
+        	Log.VeryVerbose("Calling RPC" + RpcName);
         	string RpcUrl = InTarget.CreateRpcUrl(RpcName);
         	RpcDefinition RpcEntry = InTarget.GetRpc(RpcName);
         	if (string.IsNullOrEmpty(RpcUrl) || RpcEntry == null)
         	{
-        		Log.Verbose($"Failed Calling RPC {RpcName}");
+        		Log.Verbose("Failed Calling RPC" + RpcName);
         		return null;
         	}
             
