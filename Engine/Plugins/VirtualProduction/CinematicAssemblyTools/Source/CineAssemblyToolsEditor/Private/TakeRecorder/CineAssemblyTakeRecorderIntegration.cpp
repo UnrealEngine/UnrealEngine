@@ -66,24 +66,18 @@ void FCineAssemblyTakeRecorderIntegration::OnRecordingInitialized(UTakeRecorder*
 			}
 
 			UCineAssemblyTakeRecorderSettings* Settings = GetMutableDefault<UCineAssemblyTakeRecorderSettings>();
-			UCineAssemblySchema* Schema = nullptr;
-
 			if (!Settings->AssemblySchema.IsNull())
 			{
-				Schema = Settings->AssemblySchema.LoadSynchronous();
-			}
-
-			if (Schema)
-			{
-				Assembly->InitializeFromSchema(Schema);
-
-				FString CurrentAssemblyPath;
-				Assembly->GetPathName(nullptr, CurrentAssemblyPath);
-				CurrentAssemblyPath = FPaths::GetPath(CurrentAssemblyPath);
+				UCineAssemblySchema* Schema = Settings->AssemblySchema.LoadSynchronous();
+				Assembly->SetSchema(Schema);
 
 				// If the schema defines some additional default assembly path, move the assembly asset accordingly
 				if (!Schema->DefaultAssemblyPath.IsEmpty())
 				{
+					FString CurrentAssemblyPath;
+					Assembly->GetPathName(nullptr, CurrentAssemblyPath);
+					CurrentAssemblyPath = FPaths::GetPath(CurrentAssemblyPath);
+
 					FString UniquePackageName;
 					FString UniqueAssetName;
 					UCineAssemblyFactory::MakeUniqueNameAndPath(Assembly, CurrentAssemblyPath, UniquePackageName, UniqueAssetName);
@@ -92,9 +86,7 @@ void FCineAssemblyTakeRecorderIntegration::OnRecordingInitialized(UTakeRecorder*
 					Assembly->Rename(*UniqueAssetName, Package);
 				}
 
-				Assembly->CreateSubFolders();
-				Assembly->ResolveMovieSceneTokens();
-				UCineAssemblyFactory::CreateConfiguredSubAssemblies(Assembly, CurrentAssemblyPath);
+				Assembly->CreateSubAssemblies();
 			}
 
 			UE::CineAssemblyToolsAnalytics::RecordEvent_RecordAssembly();

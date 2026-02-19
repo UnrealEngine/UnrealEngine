@@ -29,8 +29,6 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 
 	// Create a new transient CineAssembly to configure in the UI.
 	CineAssemblyToConfigure = TStrongObjectPtr<UCineAssembly>(NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient));
-	CineAssemblyToConfigure->Initialize();
-
 	if (UMovieSceneMetaData* MetaDataToConfigure = CineAssemblyToConfigure->FindOrAddMetaData<UMovieSceneMetaData>())
 	{
 		// Default the MetaData for the CineAssembly being configured.
@@ -204,12 +202,11 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 	if (AssetData.AssetName == NoSchemaName)
 	{
 		CineAssemblyToConfigure->ChangeSchema(nullptr);
-		CineAssemblyToConfigure->Initialize();
 		ConfigPanel->Refresh();
 	}
 	else if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
 	{
-		CineAssemblyToConfigure->InitializeFromSchema(CineAssemblySchema);
+		CineAssemblyToConfigure->ChangeSchema(CineAssemblySchema);
 		ConfigPanel->Refresh();
 	}
 }

@@ -126,8 +126,7 @@ UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* S
 	}
 
 	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
-	NewAssembly->InitializeFromSchema(Schema);
-
+	NewAssembly->SetSchema(Schema);
 	NewAssembly->SetLevel(Level);
 	NewAssembly->SetParentAssembly(ParentAssembly);
 

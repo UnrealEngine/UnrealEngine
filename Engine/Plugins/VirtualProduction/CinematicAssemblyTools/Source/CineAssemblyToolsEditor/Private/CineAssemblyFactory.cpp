@@ -14,8 +14,6 @@
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
-#include "Sections/MovieSceneSubSection.h"
-#include "Tracks/MovieSceneSubTrack.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyFactory"
@@ -145,6 +143,34 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 	ConfiguredAssembly->SetFlags(Flags);
 	ConfiguredAssembly->ClearFlags(RF_Transient);
 
+	// If the configured assembly already has a MovieScene object (which could happen in case of a duplication), do not overwrite it with a new one
+	if (!ConfiguredAssembly->GetMovieScene())
+	{
+		// if we have a template to build from, setup now
+		bool bBuiltFromTemplate = false;
+		if (const UCineAssemblySchema* Schema = ConfiguredAssembly->GetSchema())
+		{
+			ULevelSequence* Template = Cast<ULevelSequence>(Schema->Template.TryLoad());
+			if (!Template)
+			{
+				Template = Schema->TemplateSequence;
+			}
+
+			if (Template)
+			{
+				ConfiguredAssembly->InitializeFromTemplate(Template);
+				// Confirm we have a valid MovieScene built.
+				bBuiltFromTemplate = ConfiguredAssembly->GetMovieScene() != nullptr;
+			}
+		}
+
+		if (!bBuiltFromTemplate)
+		{
+			// Do the same setup that ULevelSequence assets do when they are created
+			ConfiguredAssembly->Initialize();
+		}
+	}
+
 	// Re-evaluate the assembly's metadata tokens
 	if (const UCineAssemblySchema* Schema = ConfiguredAssembly->GetSchema())
 	{
@@ -162,11 +188,7 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 		}
 	}
 
-	ConfiguredAssembly->CreateSubFolders();
-	ConfiguredAssembly->ResolveMovieSceneTokens();
-
-	// Create packages for each of the transient SubAssembly
-	CreateConfiguredSubAssemblies(ConfiguredAssembly, CreateAssetPath);
+	ConfiguredAssembly->CreateSubAssemblies();
 
 	// Analytics
 	UE::CineAssemblyToolsAnalytics::RecordEvent_CreateAssembly(ConfiguredAssembly);
@@ -180,35 +202,6 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 	// Refresh the content browser to make any new assets and folders are immediately visible
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
 	ContentBrowser.SetSelectedPaths({ CreateAssetPath }, true);
-}
-
-void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
-{
-	for (UMovieSceneTrack* Track : ConfiguredAssembly->GetMovieScene()->GetTracks())
-	{
-		if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
-		{
-			for (UMovieSceneSection* Section : SubTrack->GetAllSections())
-			{
-				if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
-				{
-					// If the SubSequence is a transient CineAssembly, create a new package for it
-					UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection->GetSequence());
-					if (SubAssembly && SubAssembly->GetPackage() == GetTransientPackage())
-					{
-						SubAssembly->ParentAssembly = ConfiguredAssembly;
-						SubAssembly->Level = ConfiguredAssembly->Level;
-						SubAssembly->Production = ConfiguredAssembly->Production;
-						SubAssembly->ProductionName = ConfiguredAssembly->ProductionName;
-
-						SubAssembly->RelativeAssemblyPath.Resolved = UCineAssemblyNamingTokens::GetResolvedText(SubAssembly->RelativeAssemblyPath.Template, ConfiguredAssembly);
-
-						CreateConfiguredAssembly(SubAssembly, CreateAssetPath / SubAssembly->RelativeAssemblyPath.Resolved.ToString());
-					}
-				}
-			}
-		}
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

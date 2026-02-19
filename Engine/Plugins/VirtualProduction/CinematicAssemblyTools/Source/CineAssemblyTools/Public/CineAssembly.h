@@ -38,9 +38,6 @@ public:
 	CINEASSEMBLYTOOLS_API virtual void Initialize() override;
 	//~ End ULevelSquence Interface
 
-	/** Set the Schema for this Assembly and initialize the MovieScene from the Schema's template sequence */
-	CINEASSEMBLYTOOLS_API void InitializeFromSchema(UCineAssemblySchema* InSchema);
-
 	/** Given a ULevelSequence as a template, initialize this assembly from it. */
 	CINEASSEMBLYTOOLS_API void InitializeFromTemplate(ULevelSequence* Template);
 
@@ -69,14 +66,7 @@ public:
 
 #if WITH_EDITOR
 	/** Creates one or more subsequence assets, parented to this assembly, based on the schema */
-	UE_DEPRECATED(5.8, "SubAssemblies are created automatically when initializing an assembly with a Schema")
 	CINEASSEMBLYTOOLS_API void CreateSubAssemblies();
-
-	/** Creates the content folders specified by the schema */
-	CINEASSEMBLYTOOLS_API void CreateSubFolders();
-
-	/** Resolve any tokens in the names of this Assembly's MovieScene folders and tracks */
-	CINEASSEMBLYTOOLS_API void ResolveMovieSceneTokens();
 #endif
 
 	/** Get the target level associated with this assembly */
@@ -194,24 +184,6 @@ private:
 	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
 	CINEASSEMBLYTOOLS_API void ChangeSchema(UCineAssemblySchema* InSchema);
 
-	/**
-	 * Convert all SubAssembly Tracks found in this Assembly's MovieScene into SubTracks and CinematicShotTracks.
-	 * A new transient SubAssembly will be created for every template SubAssembly Section that is found.
-	 */
-	void ConvertSubAssemblyTracks();
-
-	/** Creates a transient CineAssembly object using the input object as a template */
-	UCineAssembly* CreateSubAssemblyFromTemplate(UObject* TemplateObject);
-
-	/** Replace each SubSequence in this Assembly with new transient SubAssembly, using the existing SubSequence as a template */
-	void DuplicateSubSequences(ULevelSequence* SequenceTemplate = nullptr);
-
-	/**
-	 * Find the path of the input SubSequence relative to the outer sequence. If the outer sequence is a CineAssembly, then the relative path will be matched against
-	 * the folders known to belong to the Assembly's content tree, and a template (tokenized) path will be returned.
-	 */
-	FString GetRelativePath(ULevelSequence* SubSequence, ULevelSequence* OuterSequence);
-
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
 
@@ -219,6 +191,9 @@ private:
 	TOptional<FDateTime> TryGetCreatedAsLocalTime() const;
 
 #if WITH_EDITOR
+	/** Creates a new CineAssembly asset using the input object as a template */
+	UCineAssembly* CreateSubAssemblyFromTemplate(const FString& SubAssemblyName, UObject* TemplateObject);
+
 	/** Recursively gather the movie scene folders within a root folder */
 	void GetAllMovieSceneFoldersRecursive(UMovieSceneFolder* RootFolder, TArray<UMovieSceneFolder*>& OutFolders);
 #endif // WITH_EDITOR
@@ -227,10 +202,6 @@ public:
 	/** The assembly name, which supports tokens */
 	UPROPERTY()
 	FTemplateString AssemblyName;
-
-	/** The path where this assembly should be created, relative to its content root */
-	UPROPERTY()
-	FTemplateString RelativeAssemblyPath;
 
 	/** The level to open before opening this asset in Sequencer */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/Engine.World"))

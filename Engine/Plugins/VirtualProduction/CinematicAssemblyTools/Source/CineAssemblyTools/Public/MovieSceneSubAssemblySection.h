@@ -49,20 +49,10 @@ public:
 	/** Returns the Assembly Template object */
 	UE_API UObject* GetAssemblyTemplate() const;
 
+#if WITH_EDITOR
 	/** Sets the Assembly Template and updates the SequenceName to match the new template */
 	UE_API void SetAssemblyTemplate(UObject* TemplateObject);
-
-	/** Get the name to use when creating a new SubAssembly for this section */
-	UE_API FText GetSequenceName() const;
-
-	/** Set the name to use when creating a new SubAssembly for this section */
-	UE_API void SetSequenceName(const FText& InName);
-
-	/** Get the relative path to use when creating a new SubAssembly for this section */
-	UE_API FString GetSequencePath() const;
-
-	/** Set the relative path to use when creating a new SubAssembly for this section */
-	UE_API void SetSequencePath(const FString& InPath);
+#endif //WITH_EDITOR
 
 public:
 	/** Indicates whether this section will be used as a reference to an existing sequence or as a template to create a new sequence */
@@ -72,10 +62,6 @@ public:
 	/** The name that will be used when creating a new sequence for this section. Only applicable to Template sections */
 	UPROPERTY()
 	FText NewSequenceName;
-
-	/** The path (relative to the root assembly's path) where the new sequence asset for this sections should be created */
-	UPROPERTY()
-	FString NewSequencePath;
 
 	/** Name of the protected AssemblyTemplate property */
 	static UE_API const FName AssemblyTemplatePropertyName;

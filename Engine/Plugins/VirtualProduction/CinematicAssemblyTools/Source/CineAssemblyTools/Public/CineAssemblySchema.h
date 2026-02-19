@@ -116,6 +116,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Metadata")
 	TArray<FAssemblyMetadataDesc> AssemblyMetadata;
 
+	/** Paths of subsequence assets that should be created for assemblies that use this schema, relative to the path of the top-level assembly */
+	UPROPERTY()
+	TArray<FString> SubsequencesToCreate;
+
 	/** Paths of folders that should be created for assemblies that use this schema, relative to the path of the top-level assembly */
 	UPROPERTY()
 	TArray<FString> FoldersToCreate;
@@ -123,6 +127,14 @@ public:
 	/** Template sequence, owned and managed by the schema, to use when creating the assembly as a starting point.  */
 	UPROPERTY()
 	TObjectPtr<UCineAssembly> TemplateSequence;
+
+	/** Path to another level sequence asset to use as a template when creating the assembly as a starting point. */
+	UPROPERTY()
+	FSoftObjectPath Template;
+
+	/** Templates to use for subassemblies that are created as part of this assembly. */
+	UPROPERTY()
+	TMap<FString, FSoftObjectPath> SubsequenceTemplates;
 
 	/** Mark this Schema as Data-Only. Assemblies made from this Schema will have their Data-Only defaulted to this value. */
 	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category = "Default", AdvancedDisplay, meta = (DisplayName = "Data-Only"))
@@ -133,21 +145,6 @@ public:
 	bool bIsHidden = false;
 
 	static CINEASSEMBLYTOOLS_API const FName SchemaGuidPropertyName;
-
-protected:
-#if WITH_EDITORONLY_DATA 
-	UE_DEPRECATED(5.8, "Subsequences to create are now represented by the SubAssembly sections of the TemplateSequence.")
-	UPROPERTY()
-	TArray<FString> SubsequencesToCreate_DEPRECATED;
-
-	UE_DEPRECATED(5.8, "Use the TemplateSequence owned by the Schema to initialize a new Assembly.")
-	UPROPERTY()
-	FSoftObjectPath Template_DEPRECATED;
-
-	UE_DEPRECATED(5.8, "Subsequence Template objects are now stored in the SubAssembly sections of the TemplateSequence.")
-	UPROPERTY()
-	TMap<FString, FSoftObjectPath> SubsequenceTemplates_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA 
 
 private:
 	/** Unique ID for this schema, assigned at object creation */
