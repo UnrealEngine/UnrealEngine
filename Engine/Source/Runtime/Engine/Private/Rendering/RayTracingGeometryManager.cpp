@@ -610,7 +610,7 @@ void FRayTracingGeometryManager::RefreshRegisteredGeometry(RayTracing::FGeometry
 
 		if (GeometryInitializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
 		{
-			RegisteredGeometry.Status = FRegisteredGeometry::FStatus::StreamedOut;
+			RegisteredGeometry.Status = FRegisteredGeometry::EStatus::StreamedOut;
 		}
 	}
 }
@@ -1086,7 +1086,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 	FRegisteredGeometry& RegisteredGeometry = GetRegisteredGeometry(GeometryHandle);
 	FRayTracingGeometry* Geometry = RegisteredGeometry.Geometry;
 
-	if (RegisteredGeometry.Status == FRegisteredGeometry::FStatus::Streaming)
+	if (RegisteredGeometry.Status == FRegisteredGeometry::EStatus::Streaming)
 	{
 		// skip if there's already a streaming request in-flight for this geometry
 		return true;
@@ -1118,7 +1118,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 	{
 		// no offline data -> build from VB/IB at runtime
 
-		RegisteredGeometry.Status = FRegisteredGeometry::FStatus::StreamedIn;
+		RegisteredGeometry.Status = FRegisteredGeometry::EStatus::StreamedIn;
 	}
 	else
 	{
@@ -1157,12 +1157,12 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 
 		RegisteredGeometry.StreamableAsset->IssueRequest(StreamingRequest.Request, StreamingRequest.RequestBuffer, StreamingRequest.bBuffersOnly);
 
-		RegisteredGeometry.Status = FRegisteredGeometry::FStatus::Streaming;
+		RegisteredGeometry.Status = FRegisteredGeometry::EStatus::Streaming;
 
 		TotalStreamingSize += StreamingRequest.GeometrySize;
 	}
 
-	if (RegisteredGeometry.Status == FRegisteredGeometry::FStatus::StreamedIn)
+	if (RegisteredGeometry.Status == FRegisteredGeometry::EStatus::StreamedIn)
 	{
 		{
 			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
@@ -1255,7 +1255,7 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 					}
 				}
 
-				RegisteredGeometry.Status = FRegisteredGeometry::FStatus::StreamedIn;
+				RegisteredGeometry.Status = FRegisteredGeometry::EStatus::StreamedIn;
 			}
 
 			PendingRequest.Reset();

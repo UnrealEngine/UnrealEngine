@@ -26,7 +26,7 @@ bool RayTracing::ShouldForceRuntimeBLAS()
 	return bDebugForceRuntimeBLAS;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.6 once RayTracingGeometryRHI is made private
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.10 once Initializer is made private
 
 #if RHI_RAYTRACING
 
