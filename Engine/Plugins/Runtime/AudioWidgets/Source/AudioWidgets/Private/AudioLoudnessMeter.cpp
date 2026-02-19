@@ -337,6 +337,19 @@ namespace AudioWidgets
 						SettingsHelper.SaveConfig();
 					});
 
+				LoudnessScaleParams.TargetColor.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().TargetColor; });
+				LoudnessScaleParams.OnTargetColorChanged.BindLambda([=](FLinearColor NewColor)
+				{
+					SettingsHelper.GetRackUnitSettings().TargetColor = NewColor;
+					SettingsHelper.SaveConfig();
+				});
+				LoudnessScaleParams.OnTargetColorPickerWindowClosed.BindLambda([=](const TSharedRef<SWindow>& Window) { SettingsHelper.SaveConfig(); });
+				LoudnessScaleParams.OnResetTargetColorRequested.BindLambda([=]()
+				{
+					SettingsHelper.GetRackUnitSettings().TargetColor = FLoudnessMeterWidgetView::GetDefaultTargetColor();
+					SettingsHelper.SaveConfig();
+				});
+
 				LoudnessScaleParams.bRelativeScale.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().bUseRelativeLoudnessScale; });
 				LoudnessScaleParams.OnRelativeScaleToggleRequested.BindLambda([=]()
 					{

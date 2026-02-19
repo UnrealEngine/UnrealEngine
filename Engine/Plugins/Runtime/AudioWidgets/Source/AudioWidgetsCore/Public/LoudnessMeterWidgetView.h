@@ -24,6 +24,7 @@ namespace AudioWidgetsCore
 	{
 	public:
 		UE_API static FLinearColor GetDefaultMeterColor();
+		UE_API static FLinearColor GetDefaultTargetColor();
 
 		struct FLoudnessMetric
 		{
@@ -69,6 +70,11 @@ namespace AudioWidgetsCore
 			TAttribute<int32> Target = -23;
 			FOnIntValueChanged OnTargetValueChanged;
 			FOnIntValueCommitted OnTargetValueCommitted;
+
+			TAttribute<FLinearColor> TargetColor = GetDefaultTargetColor();
+			FOnLinearColorValueChanged OnTargetColorChanged;
+			FOnWindowClosed OnTargetColorPickerWindowClosed;
+			FSimpleDelegate OnResetTargetColorRequested;
 
 			TAttribute<bool> bRelativeScale = false;
 			FSimpleDelegate OnRelativeScaleToggleRequested;

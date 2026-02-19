@@ -36,6 +36,9 @@ struct FLoudnessMeterSettings
 	int LoudnessScaleTarget = -23;
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
+	FLinearColor TargetColor = FStyleColors::AccentOrange.GetSpecifiedColor();
+
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	bool bUseRelativeLoudnessScale = false;
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
