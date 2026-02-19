@@ -66,7 +66,8 @@ const FSceneStateTaskBindingExtension* FSceneStateTask::GetBindingExtension() co
 
 FStructView FSceneStateTask::FindTaskInstance(const FSceneStateExecutionContext& InContext) const
 {
-	return InContext.FindTaskInstance(GetTaskIndex());
+	ensureAlwaysMsgf(false, TEXT("FSceneStateTask::FindTaskInstance is deprecated! Use the task instance provided by the virtual methods."));
+	return InContext.FindTaskInstance(*this);
 }
 
 void FSceneStateTask::Setup(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
@@ -75,13 +76,12 @@ void FSceneStateTask::Setup(const FSceneStateExecutionContext& InContext, FStruc
 
 	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnSetup);
 
-	FSceneStateTaskInstance* Instance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-	if (!Instance)
+	if (!InTaskInstance.IsValid())
 	{
 		return;
 	}
 
-	Instance->SetStatus(EExecutionStatus::NotStarted);
+	InContext.SetTaskStatus(*this, EExecutionStatus::NotStarted);
 	InContext.SetupFunctionInstances(BindingsBatch);
 
 	if (const FSceneStateTaskBindingExtension* BindingExtension = GetBindingExtension())
@@ -102,16 +102,13 @@ void FSceneStateTask::Start(const FSceneStateExecutionContext& InContext, FStruc
 
 	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnStart);
 
-	FSceneStateTaskInstance* Instance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-	if (!Instance || Instance->GetStatus() != EExecutionStatus::NotStarted)
+	if (!InTaskInstance.IsValid() || InContext.GetTaskStatus(*this) != EExecutionStatus::NotStarted)
 	{
 		return;
 	}
-
-	Instance->SetStatus(EExecutionStatus::Running);
+	InContext.SetTaskStatus(*this, EExecutionStatus::Running);
 
 	ApplyBindings(InContext, InTaskInstance);
-
 	OnStart(InContext, InTaskInstance);
 }
 
@@ -127,8 +124,7 @@ void FSceneStateTask::Tick(const FSceneStateExecutionContext& InContext, FStruct
 
 	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnTick);
 
-	FSceneStateTaskInstance* Instance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-	if (!Instance || Instance->GetStatus() != EExecutionStatus::Running)
+	if (!InTaskInstance.IsValid() || InContext.GetTaskStatus(*this) != EExecutionStatus::Running)
 	{
 		return;
 	}
@@ -142,13 +138,12 @@ void FSceneStateTask::Stop(const FSceneStateExecutionContext& InContext, FStruct
 
 	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnStop);
 
-	FSceneStateTaskInstance* Instance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-	if (!Instance)
+	if (!InTaskInstance.IsValid())
 	{
 		return;
 	}
 
-	if (Instance->GetStatus() == EExecutionStatus::Running)
+	if (InContext.GetTaskStatus(*this) == EExecutionStatus::Running)
 	{
 		OnStop(InContext, InTaskInstance, InStopReason);
 	}
@@ -164,7 +159,7 @@ void FSceneStateTask::Stop(const FSceneStateExecutionContext& InContext, FStruct
 			});
 	}
 
-	Instance->SetStatus(Private::GetTaskStatus(InStopReason));
+	InContext.SetTaskStatus(*this, Private::GetTaskStatus(InStopReason));
 }
 
 void FSceneStateTask::Finish(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const

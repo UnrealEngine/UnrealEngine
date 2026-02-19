@@ -3,10 +3,13 @@
 #pragma once
 
 #include "SceneStateEnums.h"
+#include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
 #include "SceneStateInstance.generated.h"
 
 #define UE_API SCENESTATE_API
+
+struct FSceneState;
 
 /** Instance data of a State */
 USTRUCT()
@@ -22,11 +25,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSceneStateInstance& operator=(FSceneStateInstance&&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	/** Called to setup the state instance for use */
+	void Setup(const FSceneState& InState);
+
 	UE_DEPRECATED(5.8, "ElapsedTime is deprecated, it is no longer in use.")
 	float ElapsedTime = 0.f;
-
-	/** Initializes this instance's parameters to the template's */
-	void InitializeParameters(const FInstancedPropertyBag& InTemplateParameters);
 
 	/** Gets the execution status of the state instance */
 	UE_API UE::SceneState::EExecutionStatus GetStatus() const;
@@ -41,15 +44,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Get an identifier for this instance */
 	UE_INTERNAL UE_API uint16 GetInstanceId() const;
 
-	FStructView GetParametersMutableView()
-	{
-		return Parameters.GetMutableValue();
-	}
+	/** Returns the state parameters */
+	FInstancedPropertyBag& GetParameters();
+
+	/** Returns the instance data of the tasks owned by this state */
+	FInstancedStructContainer& GetTaskInstances();
+
+	/** Returns the status of the task at the given index */
+	UE::SceneState::EExecutionStatus GetTaskStatus(uint16 InTaskRelativeIndex) const;
+
+	/** Sets the status of the task at the given index */
+	void SetTaskStatus(uint16 InTaskRelativeIndex, UE::SceneState::EExecutionStatus InTaskStatus);
 
 private:
 	/** Instanced state parameters */
 	UPROPERTY()
 	FInstancedPropertyBag Parameters;
+
+	/** The task instances owned by this state */
+	UPROPERTY()
+	FInstancedStructContainer TaskInstances;
+
+	/** Execution status of the tasks */
+	TArray<UE::SceneState::EExecutionStatus> TaskStatuses;
 
 	/** The id for this instance. This is used to differentiate state instances for a same state and consequently task instances for a same task*/
 	uint16 InstanceId;

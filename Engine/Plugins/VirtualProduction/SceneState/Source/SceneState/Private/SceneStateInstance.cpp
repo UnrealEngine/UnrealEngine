@@ -2,6 +2,8 @@
 
 #include "SceneStateInstance.h"
 
+#include "SceneState.h"
+
 namespace UE::SceneState::Private
 {
 	uint16 GetNextInstanceId()
@@ -26,9 +28,12 @@ FSceneStateInstance::FSceneStateInstance()
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void FSceneStateInstance::InitializeParameters(const FInstancedPropertyBag& InTemplateParameters)
+void FSceneStateInstance::Setup(const FSceneState& InState)
 {
-	Parameters = InTemplateParameters;
+	using namespace UE::SceneState;
+	SetStatus(EExecutionStatus::NotStarted);
+	Parameters = InState.GetParameters();
+	TaskStatuses.Init(EExecutionStatus::NotStarted, InState.GetTaskRange().Count);
 }
 
 UE::SceneState::EExecutionStatus FSceneStateInstance::GetStatus() const
@@ -48,4 +53,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 uint16 FSceneStateInstance::GetInstanceId() const
 {
 	return InstanceId;
+}
+
+FInstancedPropertyBag& FSceneStateInstance::GetParameters()
+{
+	return Parameters;
+}
+
+FInstancedStructContainer& FSceneStateInstance::GetTaskInstances()
+{
+	return TaskInstances;
+}
+
+UE::SceneState::EExecutionStatus FSceneStateInstance::GetTaskStatus(uint16 InTaskRelativeIndex) const
+{
+	if (ensure(TaskStatuses.IsValidIndex(InTaskRelativeIndex)))
+	{
+		return TaskStatuses[InTaskRelativeIndex];
+	}
+	return UE::SceneState::EExecutionStatus::NotStarted;
+}
+
+void FSceneStateInstance::SetTaskStatus(uint16 InTaskRelativeIndex, UE::SceneState::EExecutionStatus InTaskStatus)
+{
+	if (ensure(TaskStatuses.IsValidIndex(InTaskRelativeIndex)))
+	{
+		TaskStatuses[InTaskRelativeIndex] = InTaskStatus;
+	}
 }

@@ -34,7 +34,7 @@ protected:
 
 private:
 	/** Checks whether the task completed and calls exit if so */
-	void ConditionallyExit(FStructView InTaskInstance);
+	void ConditionallyExit(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InExecutionContext);
 };
 
 } // UE::SceneState::Editor

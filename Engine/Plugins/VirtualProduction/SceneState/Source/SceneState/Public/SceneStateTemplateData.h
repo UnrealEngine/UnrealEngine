@@ -72,32 +72,22 @@ public:
 	/** Finds the mapped compiled task for a given task node */
 	UE_API const FSceneStateTask* FindTaskFromNode(FObjectKey InTaskNode) const;
 
-	/**
-	 * For a given root state and state index retrieves the mapped state instances
-	 * @param InContextRegistry the registry containing all the execution contexts
-	 * @param InStateIndex the state index to look for
-	 * @param InFunctor the functor to run for each state instance
-	 */
-	UE_API void ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
-		, uint16 InStateIndex
-		, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const;
-
-	UE_DEPRECATED(5.8, "ForEachStateInstance deprecated. No longer supported. Use the overload that takes in a state index instead")
+	UE_DEPRECATED(5.8, "ForEachStateInstance deprecated. No longer supported.")
 	UE_API void ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
 		, FObjectKey InStateNode
 		, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const;
 
 	/**
-	 * For a given root state and task index retrieves the mapped task instances
+	 * For a given root state and task index retrieves the mapped task status
 	 * @param InContextRegistry the registry containing all the execution contexts
 	 * @param InTaskIndex the task index to look for
-	 * @param InFunctor the functor to run for each task instance
+	 * @param InFunctor the functor to run for each task status
 	 */
-	UE_API void ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
+	UE_INTERNAL UE_API void ForEachTaskStatus(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
 		, uint16 InTaskIndex
-		, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const;
+		, TFunctionRef<void(UE::SceneState::EExecutionStatus)> InFunctor) const;
 
-	UE_DEPRECATED(5.8, "ForEachTaskInstance deprecated. No longer supported. Use the overload that takes in a task index instead")
+	UE_DEPRECATED(5.8, "ForEachTaskInstance deprecated. No longer supported.")
 	UE_API void ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
 		, FObjectKey InTaskNode
 		, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const;

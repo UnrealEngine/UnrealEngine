@@ -65,11 +65,10 @@ void FDebugTaskExecutor::OnStart(const FSceneStateExecutionContext& InExecutionC
 	{
 		Setup(InExecutionContext, *Task);
 
-		const FStructView TaskInstance = Task->FindTaskInstance(InExecutionContext);
-
+		const FStructView TaskInstance = InExecutionContext.FindTaskInstance(*Task);
 		Task->Setup(InExecutionContext, TaskInstance);
 		Task->Start(InExecutionContext, TaskInstance);
-		ConditionallyExit(TaskInstance);
+		ConditionallyExit(*Task, InExecutionContext);
 	}
 }
 
@@ -77,10 +76,9 @@ void FDebugTaskExecutor::OnTick(const FSceneStateExecutionContext& InExecutionCo
 {
 	if (const FSceneStateTask* Task = GetTask(InExecutionContext))
 	{
-		const FStructView TaskInstance = Task->FindTaskInstance(InExecutionContext);
-
+		const FStructView TaskInstance = InExecutionContext.FindTaskInstance(*Task);
 		Task->Tick(InExecutionContext, TaskInstance, InDeltaSeconds);
-		ConditionallyExit(TaskInstance);
+		ConditionallyExit(*Task, InExecutionContext);
 	}
 }
 
@@ -88,15 +86,14 @@ void FDebugTaskExecutor::OnExit(const FSceneStateExecutionContext& InExecutionCo
 {
 	if (const FSceneStateTask* Task = GetTask(InExecutionContext))
 	{
-		const FStructView TaskInstance = Task->FindTaskInstance(InExecutionContext);
+		const FStructView TaskInstance = InExecutionContext.FindTaskInstance(*Task);
 		Task->Stop(InExecutionContext, TaskInstance, ESceneStateTaskStopReason::State);
 	}
 }
 
-void FDebugTaskExecutor::ConditionallyExit(FStructView InTaskInstance)
+void FDebugTaskExecutor::ConditionallyExit(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InExecutionContext)
 {
-	const FSceneStateTaskInstance* TaskInstance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
-	if (TaskInstance && TaskInstance->GetStatus() == EExecutionStatus::Finished)
+	if (InExecutionContext.GetTaskStatus(InTask) == EExecutionStatus::Finished)
 	{
 		Exit();
 	}

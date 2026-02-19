@@ -12,6 +12,7 @@
 #define UE_API SCENESTATE_API
 
 struct FConstStructView;
+struct FInstancedStructContainer;
 struct FSceneStateExecutionContext;
 struct FSceneStateInstance;
 struct FStructView;
@@ -55,10 +56,11 @@ struct FSceneState
 	/** Called when the state is no longer active in its parent state machine */
 	UE_API void Exit(const FSceneStateExecutionContext& InContext) const;
 
-	const UStruct* GetParametersStruct() const
-	{
-		return Parameters.GetPropertyBagStruct();
-	}
+	/** Get the template parameters of the state */
+	const FInstancedPropertyBag& GetParameters() const;
+
+	/** Get the template parameter struct */
+	const UStruct* GetParametersStruct() const;
 
 	FSceneStateRange GetTaskRange() const
 	{
@@ -81,7 +83,7 @@ struct FSceneState
 	}
 
 	/** Starts pending tasks whose prerequisites are satisfied */
-	void UpdateActiveTasks(const FSceneStateExecutionContext& InContext) const;
+	void UpdateActiveTasks(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InStateInstance) const;
 
 	/** Returns the State Name used for logging. Returns an empty string view if metadata is not available */
 	FStringView GetStateName(const FSceneStateExecutionContext& InContext) const;
@@ -90,14 +92,14 @@ struct FSceneState
 	UE_API bool HasPendingTasks(const FSceneStateExecutionContext& InContext) const;
 
 	/** Called on start to create the required task instances that will run for this state */
-	UE_API void AllocateTaskInstances(const FSceneStateExecutionContext& InContext, TConstArrayView<FConstStructView> InTemplateTaskInstances) const;
+	UE_INTERNAL UE_API void AllocateTaskInstances(const FSceneStateExecutionContext& InContext, TConstArrayView<FConstStructView> InTemplateTaskInstances) const;
 
 private:
 	/** Applies Bindings to the given state instance */
 	bool ApplyBindings(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InStateInstance) const;
 
 	/** Instances the instanced references in source data into the target data using the provided duplication functor */
-	UE_API void InstanceTaskObjects(UObject* InOuter
+	UE_INTERNAL UE_API void InstanceTaskObjects(UObject* InOuter
 		, TConstArrayView<FStructView> InTargets
 		, TConstArrayView<FConstStructView> InSources
 		, TFunctionRef<UObject*(FObjectDuplicationParameters&)> InDuplicationFunc) const;

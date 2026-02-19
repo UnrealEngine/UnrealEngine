@@ -5,6 +5,7 @@
 #include "Conduit/SceneStateConduitInstance.h"
 #include "Containers/Array.h"
 #include "Functions/SceneStateFunctionInstanceBatch.h"
+#include "SceneStateEnums.h"
 #include "SceneStateExecutionContextHandle.h"
 #include "SceneStateInstance.h"
 #include "SceneStateMachineInstance.h"
@@ -141,7 +142,7 @@ struct FSceneStateExecutionContext
 	}
 
 	/** Invokes a given callable for each task in the given state */
-	void ForEachTask(const FSceneState& InState, TFunctionRef<UE::SceneState::EIterationResult(const FSceneStateTask&, FStructView)> InCallable) const;
+	void ForEachTask(const FSceneState& InState, TFunctionRef<UE::SceneState::EIterationResult(const FSceneStateTask&, uint16 /*RelativeIndex*/)> InCallable) const;
 
 	/** Returns an array of const views of the Template Task Instances of the given State */
 	TArray<FConstStructView> GetTemplateTaskInstances(const FSceneState& InState) const;
@@ -211,20 +212,20 @@ struct FSceneStateExecutionContext
 	/** Returns the Task of this context for the given task absolute index. Returns an invalid view if not found */
 	FConstStructView FindTask(uint16 InAbsoluteIndex) const;
 
-	/** Returns the Task Instance container of this context for the given state, adding a new one if not found */
-	FInstancedStructContainer* FindOrAddTaskInstanceContainer(const FSceneState& InState) const;
+	/** Gets the task index relative to the other tasks in the state */
+	uint16 FindTaskRelativeIndex(const FSceneStateTask& InTask) const;
 
-	/** Returns the Task Instance container of this context for the given state, returning null if not found */
-	FInstancedStructContainer* FindTaskInstanceContainer(const FSceneState& InState) const;
-
-	/** Returns the Task Instance container of this context for the given state absolute index, returning null if not found */
-	FInstancedStructContainer* FindTaskInstanceContainer(uint16 InAbsoluteIndex) const;
+	/** Returns the Task Instance of this context for the given task. Returns an invalid view if not found */
+	UE_INTERNAL UE_API FStructView FindTaskInstance(const FSceneStateTask& InTask) const;
 
 	/** Returns the Task Instance of this context for the given task absolute index. Returns an invalid view if not found */
-	FStructView FindTaskInstance(uint16 InAbsoluteIndex) const;
+	FStructView FindTaskInstance(uint16 InTaskAbsoluteIndex) const;
 
-	/** Removes the Task instance container of this context for the given state*/
-	void RemoveTaskInstanceContainer(const FSceneState& InState) const;
+	/** Returns the given task's execution status */
+	UE_INTERNAL UE_API UE::SceneState::EExecutionStatus GetTaskStatus(const FSceneStateTask& InTask) const;
+
+	/** Set the task status of this context for the given task */
+	void SetTaskStatus(const FSceneStateTask& InTask, UE::SceneState::EExecutionStatus InStatus) const;
 
 	/** Returns the State Machine Instance of this context for the given state machine, adding a new one if it's not found */
 	FSceneStateMachineInstance* FindOrAddStateMachineInstance(const FSceneStateMachine& InStateMachine) const;
@@ -316,13 +317,6 @@ private:
 	 */
 	UPROPERTY()
 	mutable TMap<uint16, FSceneStateInstance> StateInstances;
-
-	/**
-	 * Map of State Index to the Task Instance Container
-	 * It's allocated when the state starts and removed on exit.
-	 */
-	UPROPERTY()
-	mutable TMap<uint16, FInstancedStructContainer> TaskInstanceContainers;
 
 	/**
  	 * Map of State Machine Index to its Instance Data

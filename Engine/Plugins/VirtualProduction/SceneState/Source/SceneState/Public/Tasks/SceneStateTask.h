@@ -73,7 +73,7 @@ struct FSceneStateTask
 	/** Called to get the optional Binding Extension for a Task */
 	UE_API const FSceneStateTaskBindingExtension* GetBindingExtension() const;
 
-	/** Finds the Task Instance for the given Execution Instance */
+	UE_DEPRECATED(5.8, "FindTaskInstance is deprecated. Use the task instance provided by the task's virtual method ")
 	UE_API FStructView FindTaskInstance(const FSceneStateExecutionContext& InContext) const;
 
 	/**
