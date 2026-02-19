@@ -1545,9 +1545,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = RigVMController)
 	UE_API URigVMActionStack* GetActionStack() const;
+	UE_API URigVMActionStack* GetActionStack_NoLock() const;
 
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API void SetActionStack(URigVMActionStack* InActionStack);
+	UE_API void SetActionStack_NoLock(URigVMActionStack* InActionStack);
 
 	UE_API URigVMNode* ConvertRerouteNodeToDispatch(URigVMRerouteNode* InRerouteNode, const FName& InTemplateNotation, bool bSetupUndoRedo, bool bPrintPythonCommand);
 
@@ -1692,6 +1694,7 @@ private:
 
 	static UE_API TMap<FRigVMStructPinRedirectorKey, FString> PinPathCoreRedirectors;
 	FTransactionallySafeCriticalSection PinPathCoreRedirectorsLock;
+	mutable FTransactionallySafeCriticalSection ActionStackLock;
 
 	FRigVMUnitNodeCreatedContext UnitNodeCreatedContext;
 

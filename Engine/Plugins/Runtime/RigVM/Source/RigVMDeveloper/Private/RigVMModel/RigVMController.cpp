@@ -142,10 +142,13 @@ URigVMController::URigVMController(const FObjectInitializer& ObjectInitializer)
 
 URigVMController::~URigVMController()
 {
-	if(URigVMActionStack* ActionStack = WeakActionStack.Get())
 	{
-		ActionStack->OnModified().Remove(ActionStackHandle);
-		ActionStackHandle.Reset();
+		UE::TScopeLock Lock(ActionStackLock);
+		if(URigVMActionStack* ActionStack = WeakActionStack.Get())
+		{
+			ActionStack->OnModified().Remove(ActionStackHandle);
+			ActionStackHandle.Reset();
+		}
 	}
 }
 
@@ -193,9 +196,12 @@ void URigVMController::SetGraph(URigVMGraph* InGraph)
 	}
 
 	// make sure we have "some" action stack. this is mainly relevant for unit tests
-	if(!WeakActionStack.IsValid())
 	{
-		SetActionStack(NewObject<URigVMActionStack>(this, TEXT("ActionStack")));
+		UE::TScopeLock Lock(ActionStackLock);
+		if(!WeakActionStack.IsValid())
+		{
+			SetActionStack_NoLock(NewObject<URigVMActionStack>(this, TEXT("ActionStack")));
+		}
 	}
 
 	HandleModifiedEvent(ERigVMGraphNotifType::GraphChanged, GetGraph(), nullptr);
@@ -24719,6 +24725,12 @@ ERigVMPinDefaultValueType URigVMController::GetDefaultValueType(const URigVMPin*
 
 URigVMActionStack* URigVMController::GetActionStack() const
 {
+	UE::TScopeLock Lock(ActionStackLock);
+	return GetActionStack_NoLock();
+}
+
+URigVMActionStack* URigVMController::GetActionStack_NoLock() const
+{
 	if(WeakActionStack.IsValid())
 	{
 		return WeakActionStack.Get();
@@ -24740,6 +24752,12 @@ URigVMActionStack* URigVMController::GetActionStack() const
 }
 
 void URigVMController::SetActionStack(URigVMActionStack* InActionStack)
+{
+	UE::TScopeLock Lock(ActionStackLock);
+	SetActionStack_NoLock(InActionStack);
+}
+
+void URigVMController::SetActionStack_NoLock(URigVMActionStack* InActionStack)
 {
 	if(URigVMActionStack* PreviousActionStack = WeakActionStack.Get())
 	{
