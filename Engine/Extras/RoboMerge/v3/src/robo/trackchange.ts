@@ -331,7 +331,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                     const externalP4 = PerforceContext.getServerContext(logger, externalTarget.serverID)
                     const streamName = getStreamFromPath(changeToConsider.node!.stream)
                     const targetPath = entry.depotFile.replace(streamName || changeToConsider.node!.stream, externalTarget.stream)
-                    const changes = await externalP4.changes(targetPath, 0)
+                    const changes = await externalP4.changes(targetPath)
                     for (let change of changes) {
                         if (change.desc.includes(clToConsider.cl.toString())) {
                             const newChangeToConsider = {cl: change.change, serverId: externalTarget.serverID}

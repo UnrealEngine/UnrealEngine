@@ -289,6 +289,14 @@ interface ExecZtagOpts extends ExecOpts {
 	reduce?: boolean; // collapse the multiple entries to a single object, useful for problem parses that end up in multiple entries despite being a single result
 }
 
+export interface ChangesOpts {
+	since?: number | string
+	until?: number | string
+	limit?: number
+	status?: ChangelistStatus
+	quiet?: boolean // defaults to true
+}
+
 export interface EditChangeOpts {
 	newOwner?: string
 	newWorkspace?: string
@@ -665,14 +673,16 @@ export class PerforceContext {
 	 * Get a list of changes in a path since a specific CL
 	 * @return Promise to list of changelists
 	 */
-	changes(path_in: string, since: number, limit?: number, status?: ChangelistStatus, quiet: boolean = true): Promise<Change[]> {
-		const path = since > 0 ? `${path_in}@${since},now` : path_in;
+	changes(path_in: string, opts?: ChangesOpts): Promise<Change[]> {
+		opts = opts || {}
+		const range = '@' + (opts.since ? (opts.until ? `${opts.since},${opts.until}` : `${opts.since},now`) : (opts.until ? `${opts.until}` : ''))
+		const path = path_in + range
 		const args = ['changes', '-l',
-			(status ? `-s${status}` : '-ssubmitted'),
-			...(limit ? [`-m${limit}`] : []),
+			(opts.status ? `-s${opts.status}` : '-ssubmitted'),
+			...(opts.limit ? [`-m${opts.limit}`] : []),
 			path];
 
-		return this.execAndParse(null, args, {quiet}, {
+		return this.execAndParse(null, args, {quiet: opts.quiet||true}, {
 			expected: {change: 'integer', client: 'string', user: 'string', desc: 'string'},
 			optional: {shelved: 'integer', oldChange: 'integer', IsPromoted: 'integer'}
 		}) as Promise<unknown> as Promise<Change[]>

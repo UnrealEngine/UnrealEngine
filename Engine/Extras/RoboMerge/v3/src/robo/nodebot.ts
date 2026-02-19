@@ -220,7 +220,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				return result
 			}
 			else {
-				return await this.p4.changes(path, startingCl)
+				return await this.p4.changes(path, {since: startingCl})
 			}
 		}
 		catch (err) {
