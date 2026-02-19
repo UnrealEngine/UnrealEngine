@@ -494,16 +494,30 @@ struct [[nodiscard]] TSharedStruct
 	/** Comparison operators. Note: it does not compare the internal structure itself */
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	bool operator==(const T& Other) const
+	bool operator==(const TSharedStruct<T>& Other) const
 	{
-		return SharedStruct.operator==(Other);
+		return SharedStruct.operator==(Other.SharedStruct);
 	}
 
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	bool operator!=(const T& Other) const
+	bool operator!=(const TSharedStruct<T>& Other) const
 	{
-		return SharedStruct.operator!=(Other);
+		return SharedStruct.operator!=(Other.SharedStruct);
+	}
+
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	bool operator==(const TConstSharedStruct<T>& Other) const
+	{
+		return SharedStruct.operator==(Other.ConstSharedStruct);
+	}
+
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	bool operator!=(const TConstSharedStruct<T>& Other) const
+	{
+		return SharedStruct.operator!=(Other.ConstSharedStruct);
 	}
 
 private:
@@ -518,6 +532,7 @@ private:
 	FSharedStruct SharedStruct;
 
 	template <typename U> friend struct TSharedStruct;
+	template <typename U> friend struct TConstSharedStruct;
 };
 
 template<>
@@ -680,16 +695,14 @@ struct [[nodiscard]] FConstSharedStruct
 
 	/** Returns const reference to the struct, this getter assumes that all data is valid. */
 	template<typename T>
-		requires (std::is_const_v<T>)
-	constexpr T& Get() const
+	const T& Get() const
 	{
 		return UE::StructUtils::GetStructRef<T>(GetScriptStruct(), GetMemory());
 	}
 
 	/** Returns const pointer to the struct, or nullptr if cast is not valid. */
 	template<typename T>
-		requires (std::is_const_v<T>)
-	constexpr T* GetPtr() const
+	const T* GetPtr() const
 	{
 		return UE::StructUtils::GetStructPtr<T>(GetScriptStruct(), GetMemory());
 	}
@@ -755,8 +768,8 @@ struct [[nodiscard]] TConstSharedStruct
 
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	TConstSharedStruct(const TSharedStruct<T>& ConstSharedStruct)
-		: ConstSharedStruct(ConstSharedStruct.SharedStruct)
+	TConstSharedStruct(const TSharedStruct<T>& SharedStruct)
+		: ConstSharedStruct(SharedStruct.SharedStruct)
 	{
 	}
 
@@ -769,8 +782,8 @@ struct [[nodiscard]] TConstSharedStruct
 
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	TConstSharedStruct(TSharedStruct<T>&& ConstSharedStruct)
-		: ConstSharedStruct(MoveTemp(ConstSharedStruct.SharedStruct))
+	TConstSharedStruct(TSharedStruct<T>&& SharedStruct)
+		: ConstSharedStruct(MoveTemp(SharedStruct.SharedStruct))
 	{
 	}
 
@@ -778,7 +791,7 @@ struct [[nodiscard]] TConstSharedStruct
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstSharedStruct& operator=(const TConstSharedStruct<T>& Other)
 	{
-		if (this == &Other)
+		if (this != &Other)
 		{
 			ConstSharedStruct = Other.ConstSharedStruct;
 		}
@@ -789,10 +802,7 @@ struct [[nodiscard]] TConstSharedStruct
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstSharedStruct& operator=(const TSharedStruct<T>& SharedStruct)
 	{
-		if (this != &SharedStruct)
-		{
-			ConstSharedStruct = SharedStruct.SharedStruct;
-		}
+		ConstSharedStruct = SharedStruct.SharedStruct;
 		return *this;
 	}
 
@@ -836,37 +846,27 @@ struct [[nodiscard]] TConstSharedStruct
 		ConstSharedStruct.InitializeAs<T>(Forward<TArgs>(InArgs)...);
 	}
 
-	/** Creates a new TSharedStruct from a templated struct type. This will create a new instance of the shared struct memory. */
+	/** Creates a new TConstSharedStruct from a templated struct type. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TConstSharedStruct Make()
 	{
-		FConstSharedStruct SharedStruct;
-		SharedStruct.InitializeAs<BaseStructT>();
+		TConstSharedStruct SharedStruct;
+		SharedStruct.Initialize<BaseStructT>();
 		return SharedStruct;
 	}
 
-	/** Creates a new TSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
+	/** Creates a new TConstSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TConstSharedStruct Make(const T& Struct)
 	{
-		FConstSharedStruct SharedStruct;
-		SharedStruct.InitializeAs<BaseStructT>(Struct);
-		return SharedStruct;
-	}
-
-	/** Creates a new TSharedStruct from a struct type and optional data. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	static TConstSharedStruct Make(const uint8* InStructMemory = nullptr)
-	{
 		TConstSharedStruct SharedStruct;
-		SharedStruct.template Initialize<T>(InStructMemory);
+		SharedStruct.Initialize<BaseStructT>(Struct);
 		return SharedStruct;
 	}
 
-	/** Creates a new TSharedStruct from the templated type and forward all arguments to constructor. This will create a new instance of the shared struct memory. */
+	/** Creates a new TConstSharedStruct from the templated type and forward all arguments to constructor. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT, typename... TArgs>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TConstSharedStruct Make(TArgs&&... InArgs)
@@ -879,15 +879,7 @@ struct [[nodiscard]] TConstSharedStruct
 	/** Returns const reference to the struct, this getter assumes that all data is valid. */
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	constexpr const T& Get() const
-	{
-		return ConstSharedStruct.Get<T>();
-	}
-
-	/** Returns const reference to the struct, this getter assumes that all data is valid. */
-	template<typename T = BaseStructT>
-		requires (std::is_const_v<T> && std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	constexpr T& Get() const
+	const T& Get() const
 	{
 		return ConstSharedStruct.Get<T>();
 	}
@@ -895,15 +887,7 @@ struct [[nodiscard]] TConstSharedStruct
 	/** Returns const pointer to the struct. */
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	constexpr const T* GetPtr() const
-	{
-		return ConstSharedStruct.GetPtr<T>();
-	}
-
-	/** Returns const pointer to the struct, or nullptr if cast is not valid. */
-	template<typename T = BaseStructT>
-		requires (std::is_const_v<T> && std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	constexpr T* GetPtr() const
+	const T* GetPtr() const
 	{
 		return ConstSharedStruct.GetPtr<T>();
 	}
@@ -917,16 +901,30 @@ struct [[nodiscard]] TConstSharedStruct
 	/** Comparison operators. Note: it does not compare the internal structure itself */
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	bool operator==(const T& Other) const
+	bool operator==(const TSharedStruct<T>& Other) const
 	{
-		return ConstSharedStruct.operator==(Other);
+		return ConstSharedStruct.operator==(Other.SharedStruct);
 	}
 
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	bool operator!=(const T& Other) const
+	bool operator!=(const TSharedStruct<T>& Other) const
 	{
-		return ConstSharedStruct.operator!=(Other);
+		return ConstSharedStruct.operator!=(Other.SharedStruct);
+	}
+
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	bool operator==(const TConstSharedStruct<T>& Other) const
+	{
+		return ConstSharedStruct.operator==(Other.ConstSharedStruct);
+	}
+
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	bool operator!=(const TConstSharedStruct<T>& Other) const
+	{
+		return ConstSharedStruct.operator!=(Other.ConstSharedStruct);
 	}
 
 private:
@@ -940,6 +938,7 @@ private:
 	 */
 	FConstSharedStruct ConstSharedStruct;
 
+	template <typename U> friend struct TSharedStruct;
 	template <typename U> friend struct TConstSharedStruct;
 };
 
