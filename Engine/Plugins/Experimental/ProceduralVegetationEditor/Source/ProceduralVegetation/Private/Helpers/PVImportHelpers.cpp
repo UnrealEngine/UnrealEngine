@@ -1235,111 +1235,13 @@ bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayColl
 		InBranchHierarchies
 	);
 
-	auto PointBudNumberAttribute = FPointBudNumberAttribute::GetAttribute(OutCollection);
-	auto BranchSourceBudNumberAttribute = FBranchSourceBudNumberAttribute::GetAttribute(OutCollection);
-	ComputeBudNumbers(
-		PointBudNumberAttribute,
-		BranchSourceBudNumberAttribute, 
-		BranchPointsAttribute
-	);
+	const FRecomputeGrowthDataAttributes GrowthDataAttributes(OutCollection);
+	if (!GrowthDataAttributes.IsValid())
+	{
+		return false;
+	}
 
-	auto PointNjordPixelIndexAttribute = FPointNjordPixelIndexAttribute::GetAttribute(OutCollection);
-	ComputeNjordPixelIndex(
-		PointNjordPixelIndexAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute, 
-		BranchNumberAttribute,
-		BranchChildrenAttribute
-	);
-
-	auto PointLengthFromRootAttribute = FPointLengthFromRootAttribute::GetAttribute(OutCollection);
-	auto PointLengthFromSeedAttribute = FPointLengthFromSeedAttribute::GetAttribute(OutCollection);
-	ComputeLengthFromRoot(
-		PointLengthFromRootAttribute,
-		PointLengthFromSeedAttribute,
-		PointPositionAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute,
-		BranchNumberAttribute,
-		BranchChildrenAttribute
-	);
-
-	auto BudDirectionAttribute = FBudDirectionAttribute::GetAttribute(OutCollection);
-	ComputeBudDirections(
-		BudDirectionAttribute,
-		PointPositionAttribute,
-		BranchChildrenAttribute,
-		BranchParentNumberAttribute,
-		BranchNumberAttribute,
-		BranchPointsAttribute
-	);
-
-	auto BudLightDetectedAttribute = FBudLightDetectedAttribute::GetAttribute(OutCollection);
-	ComputeBudLightDetected(BudLightDetectedAttribute);
-
-	InterpolatePointsScales(
-		PointScaleAttribute,
-		PointLengthFromRootAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute,
-		BranchChildrenAttribute,
-		BranchNumberAttribute
-	);
-
-	auto BudLateralMeristemAttribute = FBudLateralMeristemAttribute::GetAttribute(OutCollection);
-	ComputeBudLateralMeristem(
-		BudLateralMeristemAttribute,
-		PointPositionAttribute,
-		PointScaleAttribute,
-		PointLengthFromRootAttribute,
-		BudDirectionAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute,
-		BranchChildrenAttribute,
-		BranchNumberAttribute
-	);
-
-	auto GroundGradientAttribute = PV::FPointGroundGradientAttribute::GetAttribute(OutCollection);
-	auto PointScaleGradientAttribute = PV::FPointScaleGradientAttribute::GetAttribute(OutCollection);
-	auto PointPlantGradientAttribute = PV::FPointPlantGradientAttribute::GetAttribute(OutCollection);
-	auto PointBranchGradientAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutCollection);
-	ComputeGradients(
-		GroundGradientAttribute,
-		PointScaleGradientAttribute,
-		PointPlantGradientAttribute,
-		PointBranchGradientAttribute,
-		PointLengthFromRootAttribute,
-		PointScaleAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute,
-		BranchNumberAttribute,
-		BranchChildrenAttribute
-	);
-
-	auto BudDevelopmentAttribute = FBudDevelopmentAttribute::GetAttribute(OutCollection);
-	ComputeBudDevelopment(
-		BudDevelopmentAttribute,
-		PointPlantGradientAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute,
-		BranchParentsAttribute,
-		BranchNumberAttribute
-	);
-
-	auto BudHormoneLevelsAttribute = FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
-	ComputeBudHormoneLevels(
-		BudHormoneLevelsAttribute,
-		PointPlantGradientAttribute
-	);
-
-	auto BudStatusAttribute = FBudStatusAttribute::GetAttribute(OutCollection);
-	ComputeBudStatus(
-		BudStatusAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute,
-		BranchNumberAttribute,
-		BranchChildrenAttribute
-	);
+	RecomputeAllGrowthDataAttributes(GrowthDataAttributes);
 
 	if (bSplitPoints)
 	{

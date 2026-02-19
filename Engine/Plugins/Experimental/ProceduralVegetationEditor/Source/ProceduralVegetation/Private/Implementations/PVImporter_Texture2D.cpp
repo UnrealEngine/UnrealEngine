@@ -7,7 +7,7 @@
 #include "IntVectorTypes.h"
 #include "PCGSettings.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVPlantTraversalHelper.h"
 
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -260,7 +260,7 @@ namespace Internal
 		const FVector& InOffset = FVector::ZeroVector
 	)
 	{
-		using namespace PV::AttributesHelper;
+		using namespace PV::PlantTraversalHelper;
 
 		TArray<TTuple<FVector3f, FString, float>> Labels;
 		Labels.Reserve(PlantNumberToPlantIndices.Num());

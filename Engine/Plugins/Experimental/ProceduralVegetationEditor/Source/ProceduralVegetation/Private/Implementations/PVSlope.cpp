@@ -2,7 +2,7 @@
 
 #include "PVSlope.h"
 #include "Helpers/PVTransformHelper.h"
-#include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVPlantTraversalHelper.h"
 
 namespace PVSlope
 {
@@ -25,7 +25,7 @@ namespace PVSlope
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 TrunkIndex)
 	{
-		using namespace PV::AttributesHelper;
+		using namespace PV::PlantTraversalHelper;
 
 		const TArray<int32>& CurrentBranchPoints = BranchPointsAttribute[TrunkIndex];
 		if (CurrentBranchPoints.Num() == 0)
@@ -36,16 +36,16 @@ namespace PVSlope
 		const FVector3f& RootPosition = PointPositionAttribute[CurrentBranchPoints[0]];
 
 		float BranchLengthSquared = 0;
-		RecursiveWalkBranchPoints_SplitPoints(
+		RecursiveWalkBranchPoints(
 			BranchChildrenAttribute,
 			BranchParentNumberAttribute,
 			BranchNumberAttribute,
 			BranchPointsAttribute,
 			PointLengthFromRootAttribute,
 			TrunkIndex,
-			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)->EForEachResult
+			[&](const FRecursiveWalkBranchPointsParams& Params)->EForEachResult
 			{
-				const FVector3f& PointPosition = PointPositionAttribute[PointIndex];
+				const FVector3f& PointPosition = PointPositionAttribute[Params.PointIndex];
 				const float PointDistSquared = (PointPosition - RootPosition).SizeSquared();
 				if (PointDistSquared > BranchLengthSquared)
 				{
@@ -69,7 +69,7 @@ void FPVSlope::ApplySlope(const FPVSlopeParams& InSlopeParams, FManagedArrayColl
 		return;
 	}
 
-	for (const int32 TrunkIndex : PV::AttributesHelper::GetTrunkIndices(Attributes.BranchParentNumber))
+	for (const int32 TrunkIndex : PV::PlantTraversalHelper::GetTrunkIndices(Attributes.BranchParentNumber))
 	{
 		const TArray<int32>& CurrentBranchPoints = Attributes.BranchPoints[TrunkIndex];
 		if (CurrentBranchPoints.Num() == 0)
@@ -88,7 +88,7 @@ void FPVSlope::ApplySlope(const FPVSlopeParams& InSlopeParams, FManagedArrayColl
 		);
 		const FVector3f TrunkPosition = Attributes.PointPosition[CurrentBranchPoints[0]];
 		const FVector3f TrunkPivot = InSlopeParams.TrunkPivotPoint == EPVSlopeTrunkPivotPoint::Origin ? FVector3f::ZeroVector : TrunkPosition;
-		const FRotateBranchPointsFunction CalcRotationFunction = [&](const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result)
+		const auto CalcRotationFunction = [&](const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result)
 		{
 			const FVector3f Position = Attributes.PointPosition[Params.PointIndex];
 			const float TreeAngleAlpha = 1.0 - (TreeHeight > 0 ? ((Position - TrunkPosition).Size() / TreeHeight) : 0);
@@ -98,6 +98,6 @@ void FPVSlope::ApplySlope(const FPVSlopeParams& InSlopeParams, FManagedArrayColl
 			Result.bAbsoluteRotation = true;
 		};
 
-		RecursiveRotateBranchPoints_SplitPoints(Attributes, TrunkIndex, CalcRotationFunction, TrunkPivot);
+		RecursiveRotateBranchPoints(Attributes, TrunkIndex, CalcRotationFunction, TrunkPivot);
 	}
 }

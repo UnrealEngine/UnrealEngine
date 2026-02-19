@@ -2,43 +2,10 @@
 #pragma once
 
 #include "Utils/PVAttributes.h"
+#include "Helpers/PVPlantTraversalHelper.h"
 
 namespace PV::Transform
 {
-
-struct FRotateBranchPointParams
-{
-	int32 BranchIndex;
-	int32 BranchPointIndex; // The index of the point in the branch points attribute
-	int32 PointIndex;		// The global point index of this point
-	int32 ParentPointIndex; // INDEX_NONE for the first point on the trunk
-	const TArray<int32>& PointChildBranchIndices;
-
-	FRotateBranchPointParams() = delete;
-	FRotateBranchPointParams(
-		int32 InBranchIndex,
-		int32 InBranchPointIndex,
-		int32 InPointIndex,
-		int32 InParentPointIndex,
-		const TArray<int32>& InPointChildBranchIndices
-	)
-		: BranchIndex(InBranchIndex)
-		, BranchPointIndex(InBranchPointIndex)
-		, PointIndex(InPointIndex)
-		, ParentPointIndex(InParentPointIndex)
-		, PointChildBranchIndices(InPointChildBranchIndices)
-	{
-	}
-};
-
-struct FRotateBranchPointResult
-{
-	FQuat4f Rotation;
-	bool bAbsoluteRotation;  // If true, then the rotation of the parent point will be ignored when rotating this point.
-};
-
-using FRotateBranchPointsFunction = TFunction<void(const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result)>;
-
 /*
 * Attributes required to traverse a tree and rotate the points around its parent point.
 * Attributes named as Optional are not required to peform this operation, but if present will
@@ -88,38 +55,6 @@ struct FRotateBranchPointsAttributeCollection
 			&& BranchPoints;
 	}
 };
-
-/**
- * Recursively rotates all points in the branch hierarchy starting from the specified BranchIndex.
- * 
- * Parent rotations are multiplied into child transforms ensuring that child points inherit all 
- * parent rotations (unless bAbsoluteRotation is set to true). The behavior mirrors bone 
- * transform accumulation in a skeletal hierarchy.
- *
- * This function performs a depth-first traversal of the branch hierarchy:
- *  1. It walks all points in the current branch in order.
- *  2. For each point, it invokes RotatePointsBody, allowing the caller to define
- *     a local rotation for that point.
- *  3. The computed rotation is accumulated with the parent’s transform, ensuring
- *     that rotations propagate hierarchically (similar to skeletal animation).
- *     Each point is effectively rotated around its parent pivot (or TrunkPivot
- *     for the root).
- *  4. After finishing all points in the current branch, the function recursively
- *     processes any axillary (child) branches originating from points in this branch.
- *
- * @param Attributes       The attributes requried to traverse the tree and update the point rotations.
- * @param BranchIndex      Index of the branch to start traversal from.
- * @param RotatePointsBody Callback invoked for each point to compute its rotation.
- * @param TrunkPivot       Pivot used for the root branch.
- *
- * @return true if the traversal and rotation succeeded; false otherwise.
- */
-PROCEDURALVEGETATION_API extern bool RecursiveRotateBranchPoints_SplitPoints(
-	const FRotateBranchPointsAttributeCollection& Attributes,
-	int32 BranchIndex,
-	const FRotateBranchPointsFunction& RotatePointsBody,
-	const FVector3f& TrunkPivot = FVector3f::ZeroVector
-);
 
 struct FTransformPointAttributeCollection
 {
@@ -173,5 +108,153 @@ PROCEDURALVEGETATION_API extern void TransformPoint(
 	const FVector3f& Translation,
 	const FQuat4f& Rotation
 );
+
+struct FRotateBranchPointParams
+{
+	int32 BranchIndex;
+	int32 BranchPointIndex; // The index of the point in the branch points attribute
+	int32 PointIndex;		// The global point index of this point
+	int32 ParentPointIndex; // INDEX_NONE for the first point on the trunk
+	const TArray<int32>& ChildBranchIndices;
+	const TArray<int32>& ChildPointIndices;
+};
+
+struct FRotateBranchPointResult
+{
+	FQuat4f Rotation;
+	bool bAbsoluteRotation;  // If true, then the rotation of the parent point will be ignored when rotating this point.
+};
+
+/**
+ * Recursively rotates all points in the branch hierarchy starting from the specified BranchIndex.
+ * 
+ * Parent rotations are multiplied into child transforms ensuring that child points inherit all 
+ * parent rotations (unless bAbsoluteRotation is set to true). The behavior mirrors bone 
+ * transform accumulation in a skeletal hierarchy.
+ *
+ * This function performs a depth-first traversal of the branch hierarchy:
+ *  1. It walks all points in the current branch in order.
+ *  2. For each point, it invokes RotatePointsBody, allowing the caller to define
+ *     a local rotation for that point.
+ *  3. The computed rotation is accumulated with the parent’s transform, ensuring
+ *     that rotations propagate hierarchically (similar to skeletal animation).
+ *     Each point is effectively rotated around its parent pivot (or TrunkPivot
+ *     for the root).
+ *  4. After finishing all points in the current branch, the function recursively
+ *     processes any axillary (child) branches originating from points in this branch.
+ *
+ * @param Attributes       The attributes requried to traverse the tree and update the point rotations.
+ * @param BranchIndex      Index of the branch to start traversal from.
+ * @param RotatePointsBody Callback invoked for each point to compute its rotation.
+ * @param TrunkPivot       Pivot used for the root branch.
+ *
+ * @return true if the traversal and rotation succeeded; false otherwise.
+ */
+template<typename StateType>
+inline bool RecursiveRotateBranchPoints(
+	const FRotateBranchPointsAttributeCollection& Attributes,
+	int32 BranchIndex,
+	const StateType& RootPointState,
+	const TFunction<void(const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result, StateType& State)>& RotatePointsBody,
+	const FVector3f& TrunkPivot = FVector3f::ZeroVector
+)
+{
+	using namespace PV::PlantTraversalHelper;
+
+	if (!Attributes.IsValid())
+	{
+		return false;
+	}
+
+	struct FPointState
+	{
+		int32      ParentPointIndex;
+		FVector3f  ParentPivotPoint;
+		FVector3f  ParentIdentityPosition;
+		FMatrix44f TransformMatrix;
+		StateType  UserState;
+	};
+
+	const FPointState DefaultPointState = {
+		INDEX_NONE,
+		FVector3f::ZeroVector,
+		FVector3f::ZeroVector,
+		FMatrix44f::Identity,
+		RootPointState
+	};
+
+	RecursiveWalkBranchPoints<FPointState, false>(
+		Attributes.BranchChildren,
+		Attributes.BranchParentNumber,
+		Attributes.BranchNumber,
+		Attributes.BranchPoints,
+		Attributes.PointLengthFromRoot,
+		BranchIndex,
+		DefaultPointState,
+		[&](const FRecursiveWalkBranchPointsParams& InParams, FPointState& PointState)
+		{
+			const FRotateBranchPointParams Params = FRotateBranchPointParams(
+				InParams.BranchIndex,
+				InParams.BranchPointIndex,
+				InParams.PointIndex,
+				PointState.ParentPointIndex,
+				InParams.ChildBranchIndices,
+				InParams.ChildPointIndices
+			);
+			FRotateBranchPointResult Result = {
+				.Rotation = FQuat4f::Identity,
+				.bAbsoluteRotation = false,
+			};
+			RotatePointsBody(Params, Result, PointState.UserState);
+
+			const FVector3f& PointPosition = Attributes.PointPosition[InParams.PointIndex];
+			const FVector3f RelativePosition = PointState.ParentPointIndex == INDEX_NONE
+				? TrunkPivot
+				: PointPosition - PointState.ParentIdentityPosition;
+
+			const FMatrix44f LocalRotationMatrix = Result.Rotation.ToMatrix();
+			const FMatrix44f LocalTranslationMatrix = FTranslationMatrix44f(RelativePosition);
+			const FMatrix44f LocalTransformMatrix = LocalTranslationMatrix * LocalRotationMatrix;
+
+			if (Result.bAbsoluteRotation)
+			{
+				const FMatrix44f TranslationOnly = FTranslationMatrix44f(PointState.TransformMatrix.GetOrigin() + LocalTransformMatrix.GetOrigin());
+				PointState.TransformMatrix = LocalRotationMatrix * TranslationOnly;
+			}
+			else
+			{
+				PointState.TransformMatrix = LocalTransformMatrix * PointState.TransformMatrix;
+			}
+
+			PointState.ParentIdentityPosition = PointPosition;
+
+			const FVector3f PointTranslation = PointState.TransformMatrix.GetOrigin() - PointPosition;
+			const FQuat4f PointRotation = PointState.TransformMatrix.ToQuat();
+			TransformPoint(Attributes, InParams.BranchIndex, InParams.PointIndex, PointTranslation, PointRotation);
+
+			PointState.ParentPointIndex = InParams.PointIndex;
+
+			return EForEachResult::Continue;
+		}
+	);
+
+	return true;
+}
+
+inline bool RecursiveRotateBranchPoints(
+	const FRotateBranchPointsAttributeCollection& Attributes,
+	int32 BranchIndex,
+	const TFunction<void(const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result)>& RotatePointsBody,
+	const FVector3f& TrunkPivot = FVector3f::ZeroVector
+)
+{
+	return RecursiveRotateBranchPoints<int32>(
+		Attributes, 
+		BranchIndex, 
+		0,
+		[&](const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result, int32&) { RotatePointsBody(Params, Result); },
+		TrunkPivot
+	);
+}
 
 };

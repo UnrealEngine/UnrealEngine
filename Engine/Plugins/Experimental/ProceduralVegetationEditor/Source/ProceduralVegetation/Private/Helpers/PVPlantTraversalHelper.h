@@ -3,7 +3,7 @@
 
 #include "Utils/PVAttributes.h"
 
-namespace PV::AttributesHelper
+namespace PV::PlantTraversalHelper
 {
 	inline int32 GetBranchParentIndex(
 		FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
@@ -55,6 +55,30 @@ namespace PV::AttributesHelper
 			PlantNumberElements.Add(BranchPlantNumberAttribute[i]);
 		}
 		return PlantNumberElements.Array();
+	}
+
+	inline bool HasFusedPoints(
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute
+	)
+	{
+		for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
+		{
+			const int32 BranchParentIndex = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex);
+			if (BranchParentIndex != INDEX_NONE)
+			{
+				const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+				const TArray<int32>& ParentBranchPoints = BranchPointsAttribute[BranchParentIndex];
+
+				if (BranchPoints.Num() > 0 && ParentBranchPoints.Num() > 0)
+				{
+					return ParentBranchPoints.Find(BranchPoints[0]) != INDEX_NONE;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	enum class EForEachResult
@@ -313,6 +337,50 @@ namespace PV::AttributesHelper
 		return ChildrenIndices;
 	}
 
+	inline TArray<int32> GetBranchPointChildBranchIndices(
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		int32 BranchIndex,
+		int32 PointIndex
+	)
+	{
+		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
+		{
+			return GetBranchPointChildBranchIndices_FusedPoints(
+				BranchChildrenAttribute,
+				BranchParentNumberAttribute,
+				BranchNumberAttribute,
+				BranchPointsAttribute,
+				BranchIndex,
+				PointIndex
+			);
+		}
+		else
+		{
+			return GetBranchPointChildBranchIndices_SplitPoints(
+				BranchChildrenAttribute,
+				BranchParentNumberAttribute,
+				BranchNumberAttribute,
+				BranchPointsAttribute,
+				PointLengthFromRootAttribute,
+				BranchIndex,
+				PointIndex
+			);
+		}
+	}
+
+	struct FRecursiveWalkBranchPointsParams
+	{
+		int32 BranchIndex;
+		int32 BranchPointIndex;
+		int32 PointIndex;
+		const TArray<int32>& ChildBranchIndices;
+		const TArray<int32>& ChildPointIndices;
+	};
+
 	template <typename StateType, bool bWalkAxillaryFirst = false>
 	inline EForEachResult RecursiveWalkBranchPoints_SplitPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
@@ -322,7 +390,7 @@ namespace PV::AttributesHelper
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 BranchIndex,
 		const StateType& RootPointState,
-		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildBranchIndices, StateType& PointState)>& Body
+		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params, StateType& PointState)>& Body
 	)
 	{
 		const TFunction<EForEachResult(int32, int32, const StateType&)> WalkPoints = [&](int32 BranchIndex, int32 BranchPointIndex, const StateType& ParentState) -> EForEachResult
@@ -342,7 +410,15 @@ namespace PV::AttributesHelper
 				PointIndex
 			);
 
-			if (Body(BranchIndex, BranchPointIndex, PointIndex, ChildBranchIndices, PointState) == EForEachResult::Break)
+			TArray<int32> ChildPointIndices;
+			ChildPointIndices.SetNum(ChildBranchIndices.Num());
+			for (int32 i = 0; i < ChildBranchIndices.Num(); ++i)
+			{
+				const int32 ChildBranchIndex = ChildBranchIndices[i];
+				ChildPointIndices[i] = BranchPointsAttribute[ChildBranchIndex].Num() > 0 ? BranchPointsAttribute[ChildBranchIndex][0] : INDEX_NONE;
+			}
+
+			if (Body({ BranchIndex, BranchPointIndex, PointIndex, ChildBranchIndices, ChildPointIndices }, PointState) == EForEachResult::Break)
 			{
 				return EForEachResult::Break;
 			}
@@ -402,7 +478,7 @@ namespace PV::AttributesHelper
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		int32 BranchIndex,
 		const StateType& RootPointState,
-		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildBranchIndices, StateType& PointState)>& Body
+		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params, StateType& PointState)>& Body
 	)
 	{
 		const TFunction<EForEachResult(int32, int32, const StateType&)> WalkPoints = [&](int32 BranchIndex, int32 BranchPointIndex, const StateType& ParentState) -> EForEachResult
@@ -421,7 +497,15 @@ namespace PV::AttributesHelper
 				PointIndex
 			);
 
-			if (Body(BranchIndex, BranchPointIndex, PointIndex, ChildBranchIndices, PointState) == EForEachResult::Break)
+			TArray<int32> ChildPointIndices;
+			ChildPointIndices.SetNum(ChildBranchIndices.Num());
+			for (int32 i = 0; i < ChildBranchIndices.Num(); ++i)
+			{
+				const int32 ChildBranchIndex = ChildBranchIndices[i];
+				ChildPointIndices[i] = BranchPointsAttribute[ChildBranchIndex].Num() > 1 ? BranchPointsAttribute[ChildBranchIndex][1] : INDEX_NONE;
+			}
+
+			if (Body({ BranchIndex, BranchPointIndex, PointIndex, ChildBranchIndices, ChildPointIndices }, PointState) == EForEachResult::Break)
 			{
 				return EForEachResult::Break;
 			}
@@ -473,142 +557,134 @@ namespace PV::AttributesHelper
 		return WalkPoints(BranchIndex, 0, RootPointState);
 	}
 
-	template<bool bWalkAxillaryFirst = false>
-	inline EForEachResult RecursiveWalkBranchPoints_FusedPoints(
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		int32 BranchIndex,
-		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)>& Body
-	)
-	{
-		return RecursiveWalkBranchPoints_FusedPoints<int32, bWalkAxillaryFirst>(
-			BranchChildrenAttribute,
-			BranchParentNumberAttribute,
-			BranchNumberAttribute,
-			BranchPointsAttribute,
-			BranchIndex,
-			0,
-			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32&) -> EForEachResult
-			{
-				return Body(BranchIndex, BranchPointIndex, PointIndex, ChildPointIndices);
-			}
-		);
-	}
-
-	template<bool bWalkAxillaryFirst = false>
-	inline EForEachResult RecursiveWalkBranchPoints_SplitPoints(
+	template<typename StateType, bool bWalkAxillaryFirst = false>
+	inline EForEachResult RecursiveWalkBranchPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 BranchIndex,
-		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)>& Body
-	)
-	{
-		return RecursiveWalkBranchPoints_SplitPoints<int32, bWalkAxillaryFirst>(
-			BranchChildrenAttribute,
-			BranchParentNumberAttribute,
-			BranchNumberAttribute,
-			BranchPointsAttribute,
-			PointLengthFromRootAttribute,
-			BranchIndex,
-			0,
-			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32&) -> EForEachResult
-			{
-				return Body(BranchIndex, BranchPointIndex, PointIndex, ChildPointIndices);
-			}
-		);
-	}
-
-	template <typename StateType, bool bWalkAxillaryBranchesFirst = false>
-	void RecursiveWalkPlantPoints_FusedPoints(
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		const StateType& RootPointState,
-		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, StateType& PointState)>& Body
+		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params, StateType& PointState)>& Body
 	)
 	{
-		for (const int32 TrunkIndex : GetTrunkIndices(BranchParentNumberAttribute))
+		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
 		{
-			auto Result = RecursiveWalkBranchPoints_FusedPoints<StateType, bWalkAxillaryBranchesFirst>(
+			return RecursiveWalkBranchPoints_FusedPoints<StateType, bWalkAxillaryFirst>(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
 				BranchNumberAttribute,
 				BranchPointsAttribute,
-				TrunkIndex,
+				BranchIndex,
 				RootPointState,
 				Body
 			);
-			if (Result == EForEachResult::Break)
-			{
-				return;
-			}
+		}
+		else
+		{
+			return RecursiveWalkBranchPoints_SplitPoints<StateType, bWalkAxillaryFirst>(
+				BranchChildrenAttribute,
+				BranchParentNumberAttribute,
+				BranchNumberAttribute,
+				BranchPointsAttribute,
+				PointLengthFromRootAttribute,
+				BranchIndex,
+				RootPointState,
+				Body
+			);
 		}
 	}
 
-	inline void RecursiveWalkPlantPoints_FusedPoints(
+	template<bool bWalkAxillaryFirst = false>
+	inline EForEachResult RecursiveWalkBranchPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)>& Body
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		int32 BranchIndex,
+		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params)>& Body
 	)
 	{
-		RecursiveWalkPlantPoints_FusedPoints<int32>(
-			BranchChildrenAttribute,
-			BranchParentNumberAttribute,
-			BranchNumberAttribute,
-			BranchPointsAttribute,
-			INDEX_NONE,
-			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32&)
-			{
-				return Body(BranchIndex, BranchPointIndex, PointIndex, ChildPointIndices);
-			}
-		);
+		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
+		{
+			return RecursiveWalkBranchPoints_FusedPoints<int32, bWalkAxillaryFirst>(
+				BranchChildrenAttribute,
+				BranchParentNumberAttribute,
+				BranchNumberAttribute,
+				BranchPointsAttribute,
+				BranchIndex,
+				0,
+				[&](const FRecursiveWalkBranchPointsParams& Params, int32&) -> EForEachResult
+				{
+					return Body(Params);
+				}
+			);
+		}
+		else
+		{
+			return RecursiveWalkBranchPoints_SplitPoints<int32, bWalkAxillaryFirst>(
+				BranchChildrenAttribute,
+				BranchParentNumberAttribute,
+				BranchNumberAttribute,
+				BranchPointsAttribute,
+				PointLengthFromRootAttribute,
+				BranchIndex,
+				0,
+				[&](const FRecursiveWalkBranchPointsParams& Params, int32&) -> EForEachResult
+				{
+					return Body(Params);
+				}
+			);
+		}
 	}
 
-	inline TArrayView<const int32> GetUniqueBranchPoints_FusedPoints(
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	template <typename StateType, bool bWalkAxillaryBranchesFirst = false>
+	void RecursiveWalkPlantPoints(
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		int32 BranchIndex
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		const StateType& RootPointState,
+		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params, StateType& PointState)>& Body
 	)
 	{
-		if (BranchPointsAttribute.IsValidIndex(BranchIndex))
+		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
 		{
-			if (GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex) == INDEX_NONE)
+			for (const int32 TrunkIndex : GetTrunkIndices(BranchParentNumberAttribute))
 			{
-				return TArrayView<const int32>(BranchPointsAttribute[BranchIndex]);
-			}
-
-			const TArray<int32>& Points = BranchPointsAttribute[BranchIndex];
-			if (Points.Num() > 1)
-			{
-				return TArrayView<const int32>(&Points[1], Points.Num() - 1);
+				auto Result = RecursiveWalkBranchPoints_FusedPoints<StateType, bWalkAxillaryBranchesFirst>(
+					BranchChildrenAttribute,
+					BranchParentNumberAttribute,
+					BranchNumberAttribute,
+					BranchPointsAttribute,
+					TrunkIndex,
+					RootPointState,
+					Body
+				);
+				if (Result == EForEachResult::Break)
+				{
+					return;
+				}
 			}
 		}
-
-		return TArrayView<const int32>();
-	}
-
-	inline void ForEachPlantPoint_SplitPoints(
-		PV::FBranchPlantNumberAttributeConstView BranchPlantNumberAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		int32 PlantNumber,
-		const TFunction<EForEachResult(int32 BranchIndex, int32 PointIndex)>& Body
-	)
-	{
-		const TArray<int32> BranchIndices = GetPlantBranchIndices(BranchPlantNumberAttribute, PlantNumber);
-		for (int32 BranchIndex : BranchIndices)
+		else
 		{
-			for (int32 PointIndex : BranchPointsAttribute[BranchIndex])
+			for (const int32 TrunkIndex : GetTrunkIndices(BranchParentNumberAttribute))
 			{
-				if (Body(BranchIndex, PointIndex) == EForEachResult::Break)
+				auto Result = RecursiveWalkBranchPoints_SplitPoints<StateType, bWalkAxillaryBranchesFirst>(
+					BranchChildrenAttribute,
+					BranchParentNumberAttribute,
+					BranchNumberAttribute,
+					BranchPointsAttribute,
+					PointLengthFromRootAttribute,
+					TrunkIndex,
+					RootPointState,
+					Body
+				);
+				if (Result == EForEachResult::Break)
 				{
 					return;
 				}
@@ -616,18 +692,48 @@ namespace PV::AttributesHelper
 		}
 	}
 
-	inline void ForEachUniquePointOnBranches_FusedPoints(
+	template <bool bWalkAxillaryBranchesFirst = false>
+	inline void RecursiveWalkPlantPoints(
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params)>& Body
+	)
+	{
+		RecursiveWalkPlantPoints<int32, bWalkAxillaryBranchesFirst>(
+			BranchChildrenAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberAttribute,
+			BranchPointsAttribute,
+			PointLengthFromRootAttribute,
+			INDEX_NONE,
+			[&](const FRecursiveWalkBranchPointsParams& Params, int32&)
+			{
+				return Body(Params);
+			}
+		);
+	}
+
+	inline void ForEachUniquePointOnBranches(
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		const TFunction<EForEachResult(int32 BranchIndex, int32 PointIndex)>& Body
+		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex)>& Body
 	)
 	{
+		const bool bHasFusedPoints = HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 		for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 		{
-			for (int32 PointIndex : GetUniqueBranchPoints_FusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex))
+			const bool bSkipFirstPoint = bHasFusedPoints 
+				&& GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex) != INDEX_NONE;
+
+			const int32 StartBranchPointIndex = bSkipFirstPoint ? 1 : 0;
+			const TArray<int32>& PointIndices = BranchPointsAttribute[BranchIndex];
+			for (int32 BranchPointIndex = StartBranchPointIndex; BranchPointIndex < PointIndices.Num(); ++BranchPointIndex)
 			{
-				if (Body(BranchIndex, PointIndex) == EForEachResult::Break)
+				if (Body(BranchIndex, BranchPointIndex, PointIndices[BranchPointIndex]) == EForEachResult::Break)
 				{
 					return;
 				}
@@ -694,117 +800,4 @@ namespace PV::AttributesHelper
 			ForEachPlantPoint(BranchPlantNumberAttribute, BranchPointsAttribute, PlantNumber, Body);
 		}
 	}
-
-	// Re-computes the point bud numbers and writes them to the BudNumber and BranchSourceBudNumber attributes.
-	PROCEDURALVEGETATION_API extern void ComputeBudNumbers(
-		FPointBudNumberAttributeView PointBudNumberAttribute,
-		FBranchSourceBudNumberAttributeView BranchSourceBudNumberAttribute,
-		FBranchPointsAttributeConstView BranchPointsAttribute
-	);
-
-	// Re-computes all njord pixel indices and writes them to the NjordPixelIndexAttribute.
-	PROCEDURALVEGETATION_API extern void ComputeNjordPixelIndex(
-		PV::FPointNjordPixelIndexAttributeView PointNjordPixelIndexAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
-	);
-
-	// Re-computes the length from root and length from seed for all points.
-	// NOTE: Assumes fused points
-	PROCEDURALVEGETATION_API extern void ComputeLengthFromRoot(
-		PV::FPointLengthFromRootAttributeView PointLengthFromRootAttribute,
-		PV::FPointLengthFromSeedAttributeView PointLengthFromSeedAttribute,
-		PV::FPointPositionAttributeConstView PointPositionAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
-	);
-
-	// Re-computes bud development for all points using the existing branch hierarchy and plant gradient. 
-	// NOTE: Assumes fused points
-	PROCEDURALVEGETATION_API extern void ComputeBudDevelopment(
-		PV::FBudDevelopmentAttributeView BudDevelopmentAttribute,
-		PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchParentsAttributeConstView BranchParentsAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute
-	);
-
-	// Re-computes the bud directions for all points.
-	// NOTE: Assumes fused points
-	PROCEDURALVEGETATION_API extern void ComputeBudDirections(
-		PV::FBudDirectionAttributeView BudDirectionAttribute,
-		PV::FPointPositionAttributeConstView PointPositionAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute
-	);
-
-	// Re-computes the bud hormone levels using the plant gradient for all points.
-	PROCEDURALVEGETATION_API extern void ComputeBudHormoneLevels(
-		PV::FBudHormoneLevelsAttributeView BudHormoneLevelsAttribute,
-		PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute
-	);
-
-	// Re-computes the point- ground gradient, scale gradient, plant gradient, and branch gradient.
-	PROCEDURALVEGETATION_API extern void ComputeGradients(
-		PV::FPointGroundGradientAttributeView PointGroundGradientAttribute,
-		PV::FPointScaleGradientAttributeView PointScaleGradientAttribute,
-		PV::FPointPlantGradientAttributeView PointPlantGradientAttribute,
-		PV::FPointBranchGradientAttributeView PointBranchGradientAttribute,
-		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
-		PV::FPointScaleAttributeConstView PointScaleAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
-	);
-
-	// Re-computes the bud status for all points.
-	// NOTE: Assumes fused points
-	PROCEDURALVEGETATION_API extern void ComputeBudStatus(
-		PV::FBudStatusAttributeView BudStatusAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
-	);
-
-	// Re-computes the bud lateral meristem for all points.
-	PROCEDURALVEGETATION_API extern void ComputeBudLateralMeristem(
-		PV::FBudLateralMeristemAttributeView BudLateralMeristemAttribute,
-		PV::FPointPositionAttributeConstView PointPositionAttribute,
-		PV::FPointScaleAttributeConstView PointScaleAttribute,
-		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
-		PV::FBudDirectionAttributeConstView BudDirectionAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute
-	);
-
-	// Re-computes the bud light detected for all points.
-	PROCEDURALVEGETATION_API extern void ComputeBudLightDetected(PV::FBudLightDetectedAttributeView BudLightDetectedAttribute);
-
-	// This function ensures all points have a valid point scale by walking the point hierarchy
-	// and finding points with missing point scales. It then interpolates the missing point scales
-	// using the point scale of the parent/child points.
-	PROCEDURALVEGETATION_API extern void InterpolatePointsScales(
-		PV::FPointScaleAttributeView PointScaleAttribute,
-		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
-		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
-		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute
-	);
-
-	// Converts a growth data collection with fused points to a split points collection.
-	// Will not validate that the input collection has fused points.
-	// NOTE: Assumes input collection is valid growth data.
-	PROCEDURALVEGETATION_API extern bool SplitFusedPoints(FManagedArrayCollection& Collection);
 }

@@ -66,43 +66,13 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 
 	RemoveNonBudPoints(BranchFacade, PointFacade);
 	
-	auto PointNjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::GetAttribute(OutGeometryCollection);
-	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutGeometryCollection);
-	auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutGeometryCollection);
-	auto BranchNumberAttribute = PV::FBranchNumberAttribute::GetAttribute(OutGeometryCollection);
-	auto BranchChildrenAttribute = PV::FBranchChildrenAttribute::GetAttribute(OutGeometryCollection);
-
 	BranchFacade.RecomputeBranchChildren();
 	
-	PV::AttributesHelper::ComputeNjordPixelIndex(
-		PointNjordPixelIndexAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute, 
-		BranchNumberAttribute,
-		BranchChildrenAttribute
-	);
+	PV::AttributesHelper::ComputeNjordPixelIndex(OutGeometryCollection);
 	
 	AddPointsToSkeleton(OutGeometryCollection);
 	
-	auto GroundGradientAttribute = PV::FPointGroundGradientAttribute::GetAttribute(OutGeometryCollection);
-	auto PointScaleGradientAttribute = PV::FPointScaleGradientAttribute::GetAttribute(OutGeometryCollection);
-	auto PointPlantGradientAttribute = PV::FPointPlantGradientAttribute::GetAttribute(OutGeometryCollection);
-	auto PointBranchGradientAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutGeometryCollection);
-	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutGeometryCollection);
-	auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutGeometryCollection);
-	
-	PV::AttributesHelper::ComputeGradients(
-		GroundGradientAttribute,
-		PointScaleGradientAttribute,
-		PointPlantGradientAttribute,
-		PointBranchGradientAttribute,
-		PointLengthFromRootAttribute,
-		PointScaleAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute,
-		BranchNumberAttribute,
-		BranchChildrenAttribute
-	);
+	PV::AttributesHelper::ComputeGradients(OutGeometryCollection);
 
 	MeshBuilderParams.MaterialSettings.ApplyMaterialSettings(OutGeometryCollection);
 	GetLocalDynamicMeshData(OutGeometryCollection, MeshBuilderParams, MeshesDataCollection);

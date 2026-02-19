@@ -2,7 +2,7 @@
 
 #include "PVRotateAxillaryBranches.h"
 #include "Helpers/PVTransformHelper.h"
-#include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVPlantTraversalHelper.h"
 
 void FPVRotateAxillaryBranches::ApplyRotateAxillaryBranches(const FPVRotateAxillaryBranchesParams& InRotateAxillaryBranchesParams, FManagedArrayCollection& OutCollection)
 {
@@ -36,7 +36,7 @@ void FPVRotateAxillaryBranches::ApplyRotateAxillaryBranches(const FPVRotateAxill
 	BranchesLocalBranchGenerations.SetNumZeroed(Attributes.BranchNumber.Num());
 
 	float RotationSign = 1;
-	for (const int32 TrunkIndex : PV::AttributesHelper::GetTrunkIndices(Attributes.BranchParentNumber))
+	for (const int32 TrunkIndex : PV::PlantTraversalHelper::GetTrunkIndices(Attributes.BranchParentNumber))
 	{
 		const TArray<int32>& CurrentBranchPoints = Attributes.BranchPoints[TrunkIndex];
 		if (CurrentBranchPoints.Num() == 0)
@@ -44,8 +44,13 @@ void FPVRotateAxillaryBranches::ApplyRotateAxillaryBranches(const FPVRotateAxill
 			continue;
 		}
 
+		struct FPointState
+		{
+			int32 PrevBranchIndex = INDEX_NONE;
+		};
+
 		FVector PivotLocation = FVector::ZeroVector;
-		const FRotateBranchPointsFunction CalcRotationFunction = [&](const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result)
+		const auto CalcRotationFunction = [&](const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result, FPointState& PointState)
 		{
 			if (Params.BranchIndex != CurrentBranchIndex)
 			{
@@ -53,17 +58,17 @@ void FPVRotateAxillaryBranches::ApplyRotateAxillaryBranches(const FPVRotateAxill
 				CurrentBranchIndex = Params.BranchIndex;
 			}
 
-			if (Params.PointChildBranchIndices.Num() > 0)
+			if (Params.ChildBranchIndices.Num() > 0)
 			{
 				CurrentLocalBranchGeneration += 1;
 
-				for (int32 ChildBranchIndex : Params.PointChildBranchIndices)
+				for (int32 ChildBranchIndex : Params.ChildBranchIndices)
 				{
 					BranchesLocalBranchGenerations[ChildBranchIndex] = CurrentLocalBranchGeneration;
 				}
 			}
 
-			if (Params.BranchPointIndex == 0 && Params.BranchIndex != TrunkIndex)
+			if (PointState.PrevBranchIndex != Params.BranchIndex && Params.BranchIndex != TrunkIndex)
 			{
 				const int32 Generation = BudDevelopmentAttribute[Params.PointIndex].Generation;
 				if (Generation < StartGeneration || Generation >= EndGeneration)
@@ -85,8 +90,10 @@ void FPVRotateAxillaryBranches::ApplyRotateAxillaryBranches(const FPVRotateAxill
 					RotationSign *= -1;
 				}
 			}
+
+			PointState.PrevBranchIndex = Params.BranchIndex;
 		};
 
-		RecursiveRotateBranchPoints_SplitPoints(Attributes, TrunkIndex, CalcRotationFunction);
+		RecursiveRotateBranchPoints<FPointState>(Attributes, TrunkIndex, FPointState(), CalcRotationFunction);
 	}
 }

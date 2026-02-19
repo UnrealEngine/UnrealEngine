@@ -10,7 +10,7 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVPointFacade.h"
-#include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVPlantTraversalHelper.h"
 #include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVUtilities.h"
 
@@ -62,7 +62,7 @@ void FPVGrafter::ComputeBranchGradientAttribute(
 	PV::FBranchNumberAttributeConstView BranchNumberAttribute,
 	PV::FBranchPointsAttributeConstView BranchPointsAttribute)
 {
-	using namespace PV::AttributesHelper;
+	using namespace PV::PlantTraversalHelper;
 
 	RecursiveWalkBranches(
 		BranchParentNumberAttribute,

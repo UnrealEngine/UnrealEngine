@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "GeometryCollection/ManagedArrayAccessor.h"
 
 #include "Facades/PVAttributesNames.h"
 
@@ -61,7 +62,8 @@ public:
 		InElementConstViewType,
 		InElementViewType>;
 
-	using NonConstAttributeViewType = TAttributeView<ElementType, InElementViewType, InElementConstViewType, InAttributeNameStr, InGroupNameStr>;
+	using MutableAttributeViewType = TAttributeView<ElementType, InElementViewType, InElementConstViewType, InAttributeNameStr, InGroupNameStr>;
+	using ConstAttributeViewType = TAttributeView<const ElementType, InElementViewType, InElementConstViewType, InAttributeNameStr, InGroupNameStr>;
 
 	using SizeType = TArray<ElementType>::SizeType;
 
@@ -78,9 +80,16 @@ public:
 		: ManagedArray(InManagedArray)
 	{}
 
-	TAttributeView(const NonConstAttributeViewType& Other)
+	TAttributeView(const MutableAttributeViewType& Other)
 		: ManagedArray(Other.ManagedArray)
 	{}
+
+	template<typename U = InElementType,
+		typename = std::enable_if_t<std::is_const_v<U>>>
+	TAttributeView(const ConstAttributeViewType& Other)
+		: ManagedArray(Other.ManagedArray)
+	{
+	}
 
 	bool IsValid() const
 	{
@@ -143,6 +152,59 @@ public:
 };
 
 template<
+	typename InElementType,
+	typename InElementViewType,
+	typename InElementConstViewType,
+	const TCHAR* InAttributeNameStr,
+	const TCHAR* InGroupNameStr
+>
+class TAttributeAccessor : public TManagedArrayAccessor<InElementType>
+{
+	static_assert(!std::is_const_v<InElementType>, "InElementType cannot be const");
+
+public:
+	using ElementType = InElementType;
+	using ManagedArrayType = TManagedArray<ElementType>;
+	using AttributeView = TAttributeView<ElementType, InElementViewType, InElementConstViewType, InAttributeNameStr, InGroupNameStr>;
+	using AttributeConstView = TAttributeView<const ElementType, InElementViewType, InElementConstViewType, InAttributeNameStr, InGroupNameStr>;
+	using Super = TManagedArrayAccessor<ElementType>;
+	
+	inline static const FName AttributeName = FName(InAttributeNameStr);
+	inline static const FName GroupName = FName(InGroupNameStr);
+
+	TAttributeAccessor() = delete;
+
+	TAttributeAccessor(FManagedArrayCollection& InCollection)
+		: Super(InCollection, AttributeName, GroupName)
+	{}
+
+	TAttributeAccessor(const FManagedArrayCollection& InCollection)
+		: Super(InCollection, AttributeName, GroupName)
+	{}
+
+	AttributeView GetView()
+	{
+		return Super::IsValid() ? AttributeView(&Super::Get()) : AttributeView(nullptr);
+	}
+
+	AttributeConstView GetConstView() const
+	{
+		return Super::IsValid() ? AttributeConstView(&Super::Get()) : AttributeConstView(nullptr);
+	}
+
+	InElementViewType ModifyAt(int32 Index)
+	{
+		ManagedArrayType& MutableArray = Super::Modify();
+		return InElementViewType(MutableArray[Index]);
+	}
+
+	InElementConstViewType operator[](int32 Index) const
+	{
+		return InElementConstViewType(Super::operator[](Index));
+	}
+};
+
+template<
 	typename InAttributeType, 
 	typename InElementViewType,
 	typename InElementConstViewType,
@@ -155,11 +217,13 @@ class TAttributeDefinition
 
 public:
 	using AttributeType = InAttributeType;
-	using AttributeView = TAttributeView<AttributeType, InElementViewType, InElementConstViewType, InAttributeNameStr, InGroupNameStr>;
-	using AttributeConstView = TAttributeView<const AttributeType, InElementViewType, InElementConstViewType, InAttributeNameStr, InGroupNameStr>;
+	using AttributeAccessor = TAttributeAccessor<AttributeType, InElementViewType, InElementConstViewType, InAttributeNameStr, InGroupNameStr>;
+	using AttributeView = AttributeAccessor::AttributeView;
+	using AttributeConstView = AttributeAccessor::AttributeConstView;
 
 	inline static const FName AttributeName = FName(InAttributeNameStr);
 	inline static const FName GroupName = FName(InGroupNameStr);
+	inline static const FManagedArrayCollection::FManagedType ManagedType = FManagedArrayCollection::TManagedType<AttributeType>(AttributeName, GroupName);
 
 	/**
 	* Tries to find the attribute in the supplied collection. Returns a null view if attribute is not in collection.
@@ -238,6 +302,19 @@ public:
 	{
 		return InCollection.HasAttribute(AttributeName, GroupName);
 	}
+
+	/**
+	* Copy the attribute from one collection to another. Will perform an implicit group sync.
+	*/
+	static void CopyAttribute(const FManagedArrayCollection& SourceCollection, FManagedArrayCollection& DestCollection)
+	{
+		if (!SourceCollection.HasAttribute(AttributeName, GroupName))
+		{
+			return;
+		}
+
+		DestCollection.CopyAttribute(SourceCollection, AttributeName, GroupName);
+	}
 };
 
 // Helper class to allow for initialization, and selecton of, a fixed size array based of off default input array.
@@ -279,7 +356,8 @@ struct TFixedSizeArrayHelper
 #define PV_DEFINE_STRUCTURED_ATTRIBUTE(Name, Type, ElementViewType, ElementConstViewType, AttributeNameStr, AttributeGroupStr)          \
 	using F##Name##Attribute = TAttributeDefinition<Type, ElementViewType, ElementConstViewType, AttributeNameStr, AttributeGroupStr>;  \
 	using F##Name##AttributeView = F##Name##Attribute::AttributeView;                                                                   \
-	using F##Name##AttributeConstView = F##Name##Attribute::AttributeConstView;
+	using F##Name##AttributeConstView = F##Name##Attribute::AttributeConstView;                                                         \
+	using F##Name##AttributeAccessor = F##Name##Attribute::AttributeAccessor;
 
 #define PV_DEFINE_ATTRIBUTE(Name, Type, AttributeNameStr, AttributeGroupStr) \
 	PV_DEFINE_STRUCTURED_ATTRIBUTE(Name, Type, Type&, const Type&, AttributeNameStr, AttributeGroupStr)
