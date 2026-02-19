@@ -820,7 +820,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		private static async Task ExecuteConfigInjectionScriptsAsync(
+		public static async Task ExecuteConfigInjectionScriptsAsync(
 			IPerforceConnection perforce,
 			string branchClientPath,
 			string projectIdentifier,
@@ -828,7 +828,7 @@ namespace UnrealGameSync
 			ConfigFile configFile,
 			List<KeyValuePair<FileReference, DateTime>> localConfigFiles,
 			ILogger logger,
-			CancellationToken cancellationToken)
+			CancellationToken cancellationToken = default)
 		{
 			// Get all Inject values
 			string[] injectLines = configFile.GetValues("IniDynamicInjection.Inject", Array.Empty<string>(), projectIdentifier);
