@@ -9,13 +9,13 @@
 
 namespace AudioMixerCVars
 {
-	int32 UseRenderScheduler = 0;
+	int32 UseRenderScheduler = 1;
 	FAutoConsoleVariableRef CVarUseAudioRenderScheduler(
 		TEXT("au.UseRenderScheduler"),
 		UseRenderScheduler,
 		TEXT("Use audio rendering scheduler to handle render dependencies.\n")
 		TEXT("0: Disabled, 1: Enabled"),
-		ECVF_Default);
+		ECVF_SaveForNextBoot);
 
 #if ENABLE_AUDIO_DEBUG
 	FAutoConsoleCommand AudioRenderSchedulerDumpCmd(

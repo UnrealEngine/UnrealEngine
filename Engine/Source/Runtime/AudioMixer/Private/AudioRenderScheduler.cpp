@@ -100,6 +100,9 @@ namespace Audio
 			UE_LOGFMT(LogAudioRenderScheduler, Error, "Tried to add duplicate render step '{Name}' with id {Id}",
 				("Name", Step->GetRenderStepName()),
 				("Id", Id.GetRawValue()));
+#if ENABLE_AUDIO_DEBUG
+			DumpOnError();
+#endif
 		}
 	}
 
@@ -123,6 +126,9 @@ namespace Audio
 		{
 			UE_LOGFMT(LogAudioRenderScheduler, Error, "Tried to remove unknown render step with id {Id}",
 				("Id", Id.GetRawValue()));
+#if ENABLE_AUDIO_DEBUG
+			DumpOnError();
+#endif
 		}
 	}
 
@@ -170,6 +176,9 @@ namespace Audio
 			UE_LOGFMT(LogAudioRenderScheduler, Error, "Unknown dependency removed from audio render scheduler: {Id1} -> {Id2}",
 				("Id1", FirstStep.GetRawValue()),
 				("Id2", SecondStep.GetRawValue()));
+#if ENABLE_AUDIO_DEBUG
+			DumpOnError();
+#endif
 		}
 
 		bDirty = true;
@@ -462,6 +471,16 @@ namespace Audio
 		}
 
 		UE_LOGFMT(LogAudioRenderScheduler, Display, "Step ordering: {Steps}", ("Steps", ActiveSteps));
+	}
+
+	void FAudioRenderScheduler::DumpOnError()
+	{
+		// Only do this once so we don't spam in a persistent error state.
+		if (!bDidDumpOnError)
+		{
+			bDidDumpOnError = true;
+			bShouldDumpSteps = true;
+		}
 	}
 #endif
 }

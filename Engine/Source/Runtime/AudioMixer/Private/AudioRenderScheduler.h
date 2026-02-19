@@ -117,8 +117,10 @@ namespace Audio
 
 #if ENABLE_AUDIO_DEBUG
 		void DumpStepsInternal();
+		void DumpOnError();
 
 		bool bShouldDumpSteps = false;
+		bool bDidDumpOnError = false;
 #endif
 
 		struct FStepEntry
