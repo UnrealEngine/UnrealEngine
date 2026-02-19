@@ -371,6 +371,7 @@ private:
 		TCounterInt(...)  {}
 		void Set(int64 i) { V = i; }
 		void Add(int64 d) { V += d; }
+		void Subtract(int64 d) { V -= d; }
 		void Increment() { V++; }
 		void Decrement() { --V; }
 		int64 Get() const { return V;}
@@ -427,6 +428,7 @@ UE_IAX_COUNTER(HttpDecodeErrorCount, FCounterAtomicInt);
 UE_IAX_COUNTER(HttpRetryCount, FCounterInt);
 UE_IAX_COUNTER(HttpCancelCount, FCounterInt);
 UE_IAX_COUNTER(HttpPendingCount, FCounterAtomicInt);
+UE_IAX_MEMORY_COUNTER(HttpPendingBytes, FCounterAtomicInt);
 UE_IAX_COUNTER(HttpInflightCount, FCounterInt);
 UE_IAX_MEMORY_COUNTER(HttpDownloadedBytes, FCounterInt);
 UE_IAX_COUNTER(HttpDurationMs, FCounterInt);
@@ -1451,12 +1453,13 @@ void FOnDemandIoBackendStats::OnHttpDisconnected()
 	GHttpDisconnectCount.Increment();
 }
 
-void FOnDemandIoBackendStats::OnHttpEnqueued(EHttpRequestType Type)
+void FOnDemandIoBackendStats::OnHttpEnqueued(EHttpRequestType Type, uint64 RangeSize)
 {
 	GHttpPendingCount[(uint8)Type].Increment();
+	GHttpPendingBytes[(uint8)Type].Add(RangeSize);
 }
 
-void FOnDemandIoBackendStats::OnHttpDequeued(EHttpRequestType Type, bool bWasCanceled)
+void FOnDemandIoBackendStats::OnHttpDequeued(EHttpRequestType Type, uint64 RangeSize, bool bWasCanceled)
 {
 	const uint8 Index = (uint8)Type;
 	if (bWasCanceled)
@@ -1468,6 +1471,7 @@ void FOnDemandIoBackendStats::OnHttpDequeued(EHttpRequestType Type, bool bWasCan
 	{
 		GHttpInflightCount[Index].Increment();
 	}
+	GHttpPendingBytes[(uint8)Type].Subtract(RangeSize);
 }
 
 void FOnDemandIoBackendStats::OnHttpDecodeError(EHttpRequestType Type)
