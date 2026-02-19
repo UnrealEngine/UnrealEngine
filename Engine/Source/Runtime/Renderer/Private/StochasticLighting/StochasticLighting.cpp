@@ -916,6 +916,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingFrontLayerTranslucencyTile
 
 		StochasticLighting::FRunConfig& RunConfig = RunConfigs.Emplace_GetRef(View);
 		RunConfig.ComputePassFlags = ComputePassFlags;
+		RunConfig.ReflectionsMethod = ReflectionsMethod;
 		RunConfig.bCopyDepthAndNormal = bCopyDepthAndNormal;
 		RunConfig.bDownsampleDepthAndNormal2x1 = bDownsampleDepthAndNormal2x1;
 		RunConfig.bDownsampleDepthAndNormal2x2 = bDownsampleDepthAndNormal2x2;
