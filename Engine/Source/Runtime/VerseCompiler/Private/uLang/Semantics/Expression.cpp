@@ -777,12 +777,15 @@ bool CExprIf::CanFail(const CAstPackage* Package) const
 //---------------------------------------------------------------------------------------
 const CExpressionBase* CExprIteration::FindFirstAsyncSubExpr(const CSemanticProgram& Program) const
 {
-    for (CExpressionBase* Filter : _Filters)
+    if (_Filters)
     {
-        const CExpressionBase* AsyncExpr = Filter->FindFirstAsyncSubExpr(Program);
-        if (AsyncExpr)
+        for (CExpressionBase* Filter : _Filters->GetSubExprs())
         {
-            return AsyncExpr;
+            const CExpressionBase* AsyncExpr = Filter->FindFirstAsyncSubExpr(Program);
+            if (AsyncExpr)
+            {
+                return AsyncExpr;
+            }
         }
     }
 
@@ -837,6 +840,16 @@ CIrConvertFromDynamic::CIrConvertFromDynamic(const CTypeBase* ResultType, TSRef<
 }
 
 //=======================================================================================
+// CIrAllOne Methods
+//=======================================================================================
+
+//---------------------------------------------------------------------------------------
+const CExpressionBase* CIrAllOne::FindFirstAsyncSubExpr(const CSemanticProgram& Program) const
+{
+    return _Iteration->FindFirstAsyncSubExpr(Program);
+}
+
+//=======================================================================================
 // CIrFor Methods
 //=======================================================================================
 
@@ -852,11 +865,11 @@ const CExpressionBase* CIrFor::FindFirstAsyncSubExpr(const CSemanticProgram& Pro
 }
 
 //=======================================================================================
-// CIrForBody Methods
+// CIrIteratedBody Methods
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
-const CExpressionBase* CIrForBody::FindFirstAsyncSubExpr(const CSemanticProgram& Program) const
+const CExpressionBase* CIrIteratedBody::FindFirstAsyncSubExpr(const CSemanticProgram& Program) const
 {
     return _Body.IsValid() ? _Body->FindFirstAsyncSubExpr(Program) : nullptr;
 }

@@ -1241,6 +1241,11 @@ void FKismetBytecodeDisassembler::ProcessCommon(int32& ScriptIndex, EExprToken O
 			SerializeExpr(ScriptIndex);
 			break;
 		}
+	case EX_AutoRtfmAbort:
+		{
+			Ar.Logf(TEXT("%s $%X: EX_AutoRtfmAbort"), *Indents, (int32)Opcode);
+			break;
+		}
 	default:
 		{
 			// This should never occur.

@@ -658,6 +658,10 @@
 			SerializeExpr(iCode,Ar);
 			break;
 		}
+		case EX_AutoRtfmAbort:
+		{
+			break;
+		}
 		default:
 		{
 			// This should never occur.

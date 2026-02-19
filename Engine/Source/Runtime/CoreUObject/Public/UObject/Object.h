@@ -1767,6 +1767,7 @@ public:
 	DECLARE_FUNCTION(execAutoRtfmTransact);
 	DECLARE_FUNCTION(execAutoRtfmStopTransact);
 	DECLARE_FUNCTION(execAutoRtfmAbortIfNot);
+	DECLARE_FUNCTION(execAutoRtfmAbort);
 
 
 	/**

@@ -283,6 +283,7 @@ void SReachabilityAnalysisVisitor::Visit(CAstNode& AstNode)
         break;
     }
     case EAstNodeType::Flow_Iteration:
+    case EAstNodeType::Flow_First:
     case EAstNodeType::Concurrent_SyncIterated:
     case EAstNodeType::Concurrent_RushIterated:
     case EAstNodeType::Concurrent_RaceIterated:
@@ -415,8 +416,9 @@ void SReachabilityAnalysisVisitor::Visit(CAstNode& AstNode)
         // Don't recurse into nested class or function definitions.
         break;
 
+    case EAstNodeType::Ir_AllOne:
     case EAstNodeType::Ir_For:
-    case EAstNodeType::Ir_ForBody:
+    case EAstNodeType::Ir_IteratedBody:
     case EAstNodeType::Ir_ArrayAdd:
     case EAstNodeType::Ir_MapAdd:
     case EAstNodeType::Ir_ArrayUnsafeCall:
@@ -549,9 +551,10 @@ public:
         , _Symbol_tuple(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Tuple)))
         , _Symbol_break(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Break)))
         , _Symbol_import(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Import)))
+        , _Symbol_first(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::First)))
+        , _Symbol_for(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::For)))
         , _Symbol_generator(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Generator)))
         , _TaskName(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Task)))
-        , _ForClauseScopeName(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::ForBackticks)))
         , _InnateMacros(InProgram)
 
         // If this changes, it also needs to be updated in VplIdeServer_Impl::AddFunctionSignatureOptions
@@ -10201,6 +10204,7 @@ private:
             case EAstNodeType::Flow_Defer: goto analysis_error;
             case EAstNodeType::Flow_Return: return AnalyzeReturn(static_cast<CExprReturn&>(*AstNode), ExprCtx);
             case EAstNodeType::Flow_If: return AnalyzeIf(static_cast<CExprIf&>(*AstNode), ExprCtx);
+            case EAstNodeType::Flow_First: goto analysis_error;
             case EAstNodeType::Flow_Iteration: goto analysis_error;
             case EAstNodeType::Flow_Loop: goto analysis_error;
             case EAstNodeType::Flow_Break: return AnalyzeBreak(static_cast<CExprBreak&>(*AstNode), ExprCtx);
@@ -10243,8 +10247,9 @@ private:
             case EAstNodeType::Context_Snippet: goto analysis_error;
 
             // IR nodes should not be here
+            case EAstNodeType::Ir_AllOne: goto analysis_error;
             case EAstNodeType::Ir_For: goto analysis_error;
-            case EAstNodeType::Ir_ForBody: goto analysis_error;
+            case EAstNodeType::Ir_IteratedBody: goto analysis_error;
             case EAstNodeType::Ir_ArrayAdd: goto analysis_error;
             case EAstNodeType::Ir_MapAdd: goto analysis_error;
             case EAstNodeType::Ir_ArrayUnsafeCall: goto analysis_error;
@@ -12710,6 +12715,7 @@ private:
             || Identifier._Symbol == _InnateMacros._dictate
             || Identifier._Symbol == _InnateMacros._enum
             || Identifier._Symbol == _InnateMacros._external
+            || (Identifier._Symbol == _InnateMacros._first && VerseFN::UploadedAtFNVersion::EnableFirstMacro(_Context._Package->_UploadedAtFNVersion))
             || Identifier._Symbol == _InnateMacros._for
             || Identifier._Symbol == _InnateMacros._interface
             || Identifier._Symbol == _InnateMacros._loop
@@ -13618,14 +13624,6 @@ private:
                     *Set,
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Unknown identifier `live`."));
-                return ReplaceNodeWithError(Set);
-            }
-            if (_Context._Loop)
-            {
-                AppendGlitch(
-                    *Set,
-                    EDiagnostic::ErrSemantic_Unsupported,
-                    "'live' is not currently supported in loops.");
                 return ReplaceNodeWithError(Set);
             }
         }
@@ -14937,6 +14935,24 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    void AnalyzeFilterBlock(const char* ScopeName, CExprCodeBlock& FilterBlock, const SExprCtx& ExprCtx, bool bIsInsideFor)
+    {
+        if (!FilterBlock._AssociatedScope.IsValid())
+        {
+            FilterBlock._AssociatedScope = _Context._Scope->CreateNestedControlScope();
+        }
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, FilterBlock._AssociatedScope);
+
+        const SExprCtx SubExprCtx = ExprCtx.WithDecides().WithResultIsIgnored();
+
+        // Analyze the statements in the filter block.
+        for (int32_t StatementIndex = 0; StatementIndex < FilterBlock.GetSubExprs().Num(); ++StatementIndex)
+        {
+            FilterBlock.ReplaceSubExpr(AnalyzeFilterExpressionAst(ScopeName, Move(FilterBlock.GetSubExprs()[StatementIndex]), SubExprCtx, bIsInsideFor && StatementIndex == 0, bIsInsideFor), StatementIndex);
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeIf(CExprIf& If, const SExprCtx& ExprCtx)
     {
         if (_CurrentTaskPhase < Deferred_NonFunctionExpressions)
@@ -14992,7 +15008,7 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Iterated collection form - e.g. sync(itemName:collection) {expr1 expr2}
-    TSRef<CExpressionBase> AnalyzeAnyIterated(const TSRef<CExprMacroCall>& MacroCallAst, const TSRef<CExprIteration>& Iteration, const char* MacroName, const CSymbol& ScopeName, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeAnyIterated(const TSRef<CExprMacroCall>& MacroCallAst, const TSRef<CExprIteration>& Iteration, const CSymbol& ScopeName, const SExprCtx& ExprCtx)
     {
         ULANG_ASSERTF(MacroCallAst->Clauses().Num() == 2, "Expected caller to validate macro form");
 
@@ -15001,7 +15017,7 @@ private:
             AppendGlitch(
                 *MacroCallAst,
                 EDiagnostic::ErrSemantic_Unimplemented,
-                CUTF8String("Support for %s in this context is not yet implemented.", MacroName));
+                CUTF8String("Support for macro '%s' in this context is not yet implemented.", ScopeName.AsCString()));
             return ReplaceNodeWithError(MacroCallAst);
         }
 
@@ -15014,20 +15030,16 @@ private:
             AppendGlitch(
                 *MacroCallAst,
                 EDiagnostic::ErrSemantic_MalformedMacro,
-                CUTF8String("The %s cannot have zero arguments - it expects iterator mapping such as %s(Value:Iterable).", MacroName, ScopeName.AsCString()));
+                CUTF8String("The macro '%s' cannot have zero arguments - it expects iterator mapping such as %s(Value:Iterable).", ScopeName.AsCString(), ScopeName.AsCString()));
         }
 
-        Iteration->_AssociatedScope = _Context._Scope->CreateNestedControlScope();
-        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Iteration->_AssociatedScope);
-
-        for (int32_t Index = 0, Last = OfClause.Exprs().Num(); Index < Last; ++Index)
-        {
-            Iteration->AddFilter(AnalyzeFilterExpressionAst(Iteration, ScopeName, Move(OfClause.Exprs()[Index]), ExprCtx.WithDecides().WithResultIsIgnored(), Index == 0));
-        }
+        // Create CodeBlock
+        Iteration->_Filters = TSRef<CExprCodeBlock>::New(Move(OfClause.Exprs()));
+        AnalyzeFilterBlock(ScopeName.AsCString(), *Iteration->_Filters, ExprCtx.WithDecides().WithResultIsIgnored(), true);
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Analyze body
-
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Iteration->_Filters->_AssociatedScope);
         // Propagate the required type into the body subexpression.
         const CTypeBase* RequiredBodyType = nullptr;
         if (Iteration->GetNodeType() == EAstNodeType::Concurrent_SyncIterated || Iteration->GetNodeType() == EAstNodeType::Flow_Iteration)
@@ -15498,6 +15510,23 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    TSRef<CExpressionBase> AnalyzeMacroCall_First(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    {
+        // Verify that macro is of the form 'first(){}' or 'first() do {}'
+        if (!ValidateMacroForm<ESimpleMacroForm::m2, EMacroClauseTag::Do | EMacroClauseTag::None>(*MacroCallAst))
+        {
+            return ReplaceMapping(*MacroCallAst, TSRef<CExprError>::New());
+        }
+        else
+        {
+            TSRef<CExprIteration> ResultAst = TSRef<CExprFirst>::New();
+            TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
+            RequireEffects(*MacroCallAst, EEffect::decides, ExprCtx.AllowedEffects, "first");
+            return AnalyzeAnyIterated(MacroCallAst, ResultAst, _Symbol_first, ExprCtx);
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
     TSRef<CExpressionBase> AnalyzeMacroCall_For(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Verify that macro is of the form 'for(){}' or 'for() do {}'
@@ -15509,36 +15538,266 @@ private:
         {
             TSRef<CExprIteration> ResultAst = TSRef<CExprIteration>::New();
             TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
-            return AnalyzeAnyIterated(MacroCallAst, ResultAst, "'for' macro", _ForClauseScopeName, ExprCtx);
+            return AnalyzeAnyIterated(MacroCallAst, ResultAst, _Symbol_for, ExprCtx);
         }
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<CExpressionBase> AnalyzeFilterExpressionAst(CExprIteration* Iteration, const CSymbol& ScopeName, TSRef<CExpressionBase>&& AstNode, const SExprCtx& ExprCtx, bool bExpectGenerator)
+    bool IsTypeIterator(const CExprDefinition& DefinitionAst) {
+        return DefinitionAst.Value() && DefinitionAst.Value()->GetNodeType() == EAstNodeType::Invoke_MakeRange;
+    }
+
+    bool IsRangeIterator(const CExprDefinition& DefinitionAst) {
+        return !DefinitionAst.Value()
+            && DefinitionAst.Element()
+            && DefinitionAst.Element()->GetNodeType() == Cases<EAstNodeType::Invoke_Arrow, EAstNodeType::Identifier_Unresolved>;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    TSRef<CExpressionBase> AnalyzeFilterExpressionAst(const char* ScopeName, TSRef<CExpressionBase>&& AstNode, const SExprCtx& ExprCtx, bool bExpectGenerator, bool bIsInsideFor)
     {
-        if (AstNode->GetNodeType() == EAstNodeType::Definition)
+        bool bIsDefinition = AstNode->GetNodeType() == EAstNodeType::Definition;
+        if (bIsDefinition)
         {
             CExprDefinition& DefinitionAst = *AstNode.As<CExprDefinition>();
 
-            if (!DefinitionAst.Element())
+            // First determine if this is any of
+            //     Identifier : Expr     (with no value)
+            //     Arrow      : Expr     (with no value)
+            //     Identifier := MakeRange
+            // If it is then process it, otherwise do generic analyze.
+
+            if (IsTypeIterator(DefinitionAst) || IsRangeIterator(DefinitionAst))
             {
-                AppendExpectedDefinitionError(DefinitionAst);
-                return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
+                if (!DefinitionAst.Element())
+                {
+                    AppendExpectedDefinitionError(DefinitionAst);
+                    return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
+                }
+
+                // If the definition node is in the form x^ :??= ??, then it's something we don't want in an iteration.
+                if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Invoke_PointerToReference)
+                {
+                    AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_IncompatibleArgument, CUTF8String("No mutable variables inside %s", ScopeName));
+                    return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
+                }
+
+                // Analyze the RHS of the definition (either :<expr> or :=<expr>).
+                const CTypeBase* IterationKeyType = nullptr;
+                const CTypeBase* IterationValueType = _Program->GetDefaultUnknownType();
+                if (DefinitionAst.Value())
+                {
+                    // We have a value, special case for range since type should be an item type in that case.
+                    if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
+                    {
+                        DefinitionAst.SetValue(Move(NewRhsAst.AsRef()));
+                    }
+
+                    const CTypeBase* ValueType = DefinitionAst.Value()->GetResultType(*_Program);
+                    if (!ValueType)
+                    {
+                        AppendGlitch(FindMappedVstNode(DefinitionAst), EDiagnostic::ErrSemantic_ExpectedIterationIterable);
+                    }
+                    else if (ValueType->GetNormalType().IsA<CRangeType>())
+                    {
+                        IterationValueType = _Program->_intType;
+                    }
+                    else
+                    {
+                        if (bExpectGenerator)
+                        {
+                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
+                        }
+                        IterationValueType = ValueType;
+                    }
+
+                    if (IterationValueType && DefinitionAst.ValueDomain())
+                    {
+                        // We have a legal range and ValueDomain is set, check that they agree on type.
+                        auto AnalyzeType = [this, &DefinitionAst, IterationValueType]()
+                            {
+                                if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                                {
+                                    DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
+                                }
+
+                                const TSPtr<CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
+                                const CTypeBase* DesiredValueType = GetTypeNegativeType(*TypeAst)._Type;
+                                ValidateNonAttributeType(DesiredValueType, TypeAst->GetMappedVstNode());
+
+                                if (!Constrain(IterationValueType, DesiredValueType))
+                                {
+                                    AppendGlitch(
+                                        DefinitionAst,
+                                        EDiagnostic::ErrSemantic_IncompatibleArgument,
+                                        CUTF8String("The definition's right hand type `%s` is not compatible with the expected type `%s`"
+                                            , IterationValueType->AsCode().AsCString()
+                                            , DesiredValueType->AsCode().AsCString())
+                                    );
+                                }
+                            };
+                        EnqueueDeferredTask(Deferred_ValidateType, Move(AnalyzeType));
+                    }
+                }
+                else
+                {
+                    // We only have a ValueDomain, it must be an array, map, or generator
+                    if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), ExprCtx.WithDecides().WithResultIsUsed(nullptr)))
+                    {
+                        DefinitionAst.SetValueDomain(Move(NewRhsAst.AsRef()));
+                    }
+                    const CTypeBase* DomainType = DefinitionAst.ValueDomain()->GetResultType(*_Program);
+
+                    if (!DomainType)
+                    {
+                        AppendGlitch(FindMappedVstNode(DefinitionAst), EDiagnostic::ErrSemantic_ExpectedIterationIterable);
+                    }
+                    else if (const CArrayType* DomainArrayType = DomainType->GetNormalType().AsNullable<CArrayType>())
+                    {
+                        IterationKeyType = _Program->_intType;
+                        IterationValueType = DomainArrayType->GetElementType();
+                    }
+                    else if (const CGeneratorType* DomainGeneratorType = DomainType->GetNormalType().AsNullable<CGeneratorType>())
+                    {
+                        IterationKeyType = DomainGeneratorType->GetElementType();
+                        IterationValueType = DomainGeneratorType->GetElementType();
+                    }
+                    else if (const CMapType* DomainMapType = DomainType->GetNormalType().AsNullable<CMapType>(); DomainMapType && !DomainMapType->IsWeak())
+                    {
+                        IterationKeyType = DomainMapType->GetKeyType();
+                        IterationValueType = DomainMapType->GetValueType();
+                    }
+                    else
+                    {
+                        AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("Must be an array, map, or generator after ':' inside %s", ScopeName));
+                    }
+                }
+
+                // Analyze the LHS of the definition.
+                if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+                {
+                    // If the LHS is an identifier, use it as the name of the iteration value.
+                    CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*DefinitionAst.Element());
+                    ValidateDefinitionIdentifier(Identifier, *_Context._Scope);
+
+                    // Create the iteration value definition.
+                    TSRef<CDataDefinition> IterationValueDefinition = _Context._Scope->CreateDataDefinition(Identifier._Symbol);
+                    IterationValueDefinition->SetType(IterationValueType);
+
+                    // Analyze the qualifier of the definition, if any.
+                    EnqueueDeferredTask(Deferred_Type,
+                        [this, IterationValueDefinition, &DefinitionAst, Qualifier = Identifier.Qualifier(), ExprCtx]()
+                        {
+                            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &IterationValueDefinition->_EnclosingScope);
+                            AnalyzeDefinitionQualifier(Qualifier, *IterationValueDefinition, DefinitionAst, ExprCtx);
+                        });
+
+                    // Require that the iteration value definition is unambiguous.
+                    RequireUnambiguousDefinition(*IterationValueDefinition, "iteration variable");
+
+                    // Replace the unresolved identifier node with a resolved identifier that references the definition.
+                    DefinitionAst.SetElement(ReplaceMapping(Identifier, TSRef<CExprIdentifierData>::New(*_Program, *IterationValueDefinition)));
+
+                    // Transform the CExprDefinition to a CExprDataDefinition.
+                    return ReplaceMapping(DefinitionAst, TSRef<CExprDataDefinition>::New(
+                        Move(IterationValueDefinition),
+                        DefinitionAst.TakeElement(),
+                        DefinitionAst.TakeValueDomain(),
+                        MoveIfPossible(DefinitionAst.TakeValue())));
+                }
+                else if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Invoke_Arrow)
+                {
+                    TSPtr<CDataDefinition> IterationKeyDefinition;
+                    TSPtr<CDataDefinition> IterationValueDefinition;
+
+                    CExprArrow& ArrowAst = static_cast<CExprArrow&>(*DefinitionAst.Element());
+                    if (!IterationKeyType)
+                    {
+                        AppendGlitch(ArrowAst, EDiagnostic::ErrSemantic_ExpectedIdentifier, "Expected identifier: definition pattern does not match value");
+                        IterationKeyType = _Program->GetDefaultUnknownType();
+                    }
+
+                    // If the LHS is in the form identifier->identifier, use the first identifier as the
+                    // name of iteration key, and the second as the name of the iteration value.
+                    if (ArrowAst.Domain()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+                    {
+                        CExprIdentifierUnresolved& DomainIdentifier = static_cast<CExprIdentifierUnresolved&>(*ArrowAst.Domain());
+                        ValidateDefinitionIdentifier(DomainIdentifier, *_Context._Scope);
+
+                        // Create the iteration key definition.
+                        IterationKeyDefinition = _Context._Scope->CreateDataDefinition(DomainIdentifier._Symbol);
+                        IterationKeyDefinition->SetType(IterationKeyType);
+
+                        // Replace the unresolved identifier node with a resolved identifier that references the definition.
+                        ArrowAst.SetDomain(ReplaceMapping(DomainIdentifier, TSRef<CExprIdentifierData>::New(*_Program, *IterationKeyDefinition)));
+                    }
+                    else
+                    {
+                        AppendGlitch(FindMappedVstNode(*ArrowAst.Domain()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
+                    }
+                    if (ArrowAst.Range()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+                    {
+                        CExprIdentifierUnresolved& RangeIdentifier = static_cast<CExprIdentifierUnresolved&>(*ArrowAst.Range());
+                        ValidateDefinitionIdentifier(RangeIdentifier, *_Context._Scope);
+
+                        // Create the iteration key definition.
+                        IterationValueDefinition = _Context._Scope->CreateDataDefinition(RangeIdentifier._Symbol);
+                        IterationValueDefinition->SetType(IterationValueType);
+
+                        // Replace the unresolved identifier node with a resolved identifier that references the definition.
+                        ArrowAst.SetRange(ReplaceMapping(RangeIdentifier, TSRef<CExprIdentifierData>::New(*_Program, *IterationValueDefinition)));
+                    }
+                    else
+                    {
+                        AppendGlitch(FindMappedVstNode(*ArrowAst.Range()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
+                    }
+
+                    if (IterationKeyDefinition && IterationValueDefinition)
+                    {
+                        // Require that the iteration key and value definitions are unambiguous.
+                        // This is deferred until both definitions are successfully analyzed to ensure
+                        // the CExprIterationPairDefinition will eventually be constructed and set the
+                        // AST node link which is used by RequireUnambiguousDefinition to report an
+                        // error from a deferred task.
+                        RequireUnambiguousDefinition(*IterationKeyDefinition, "iteration key variable");
+                        RequireUnambiguousDefinition(*IterationValueDefinition, "iteration value variable");
+
+                        // Transform the CExprDefinition to a CExprIterationPairDefinition.
+                        TSRef<CExprIterationPairDefinition> PairDefinition = TSRef<CExprIterationPairDefinition>::New(
+                            Move(IterationKeyDefinition.AsRef()),
+                            Move(IterationValueDefinition.AsRef()),
+                            DefinitionAst.TakeElement(),
+                            DefinitionAst.TakeValueDomain(),
+                            MoveIfPossible(DefinitionAst.TakeValue()));
+
+                        const CFunctionType& IterationPairType = GetOrCreatePairType(*IterationKeyType, *IterationValueType);
+                        ArrowAst._TypeType = &_Program->GetOrCreateTypeType(&IterationPairType, &IterationPairType);
+                        PairDefinition->SetResultType(&IterationPairType);
+
+                        return ReplaceMapping(DefinitionAst, Move(PairDefinition));
+                    }
+                }
+                else
+                {
+                    AppendGlitch(FindMappedVstNode(*DefinitionAst.Element()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
+                }
+                return Move(AstNode);
             }
 
-            // If the definition node is in the form x^ :??= ??, then it's something we don't want in an iteration.
-            if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Invoke_PointerToReference)
+           // When 'first' got implemented it also fixed an incorrect binding behaviour in the implementation of 'for'.
+           // This is here to restore that error if uploaded before
+            if (!VerseFN::UploadedAtFNVersion::EnableFirstMacro(_Context._Package->_UploadedAtFNVersion) && DefinitionAst.Element() && DefinitionAst.Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved && DefinitionAst.Value())
             {
-                AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_IncompatibleArgument, CUTF8String("No mutable variables inside %s", ScopeName.AsCString()));
-                return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
-            }
+                // We know RHS is "unresolved_identifier := <expr>" with possibly an explicit type.
+                // and it isn't an iterator
+                CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*DefinitionAst.Element());
 
-            // Analyze the RHS of the definition (either :<expr> or :=<expr>).
-            const CTypeBase* IterationKeyType = nullptr;
-            const CTypeBase* IterationValueType = _Program->GetDefaultUnknownType();
-            if (DefinitionAst.Value())
-            {
-                // We have a value, special case for range since type should be an item type in that case.
+                if (bExpectGenerator)
+                {
+                    AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
+                }
+
+                // This is the error, we analyze the rhs before the lhs.
                 if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
                 {
                     DefinitionAst.SetValue(Move(NewRhsAst.AsRef()));
@@ -15549,220 +15808,84 @@ private:
                 {
                     AppendGlitch(FindMappedVstNode(DefinitionAst), EDiagnostic::ErrSemantic_ExpectedIterationIterable);
                 }
-                else if (ValueType->GetNormalType().IsA<CRangeType>())
-                {
-                    IterationValueType = _Program->_intType;
-                }
-                else
-                {
-                    if (bExpectGenerator)
-                    {
-                        AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName.AsCString()));
-                    }
-                    IterationValueType = ValueType;
-                }
 
-                if (IterationValueType && DefinitionAst.ValueDomain())
+                if (ValueType && DefinitionAst.ValueDomain())
                 {
                     // We have a legal range and ValueDomain is set, check that they agree on type.
-                    auto AnalyzeType = [this, &DefinitionAst, IterationValueType]()
-                    {
-                        if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                    auto AnalyzeType = [this, &DefinitionAst, ValueType]()
                         {
-                            DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
-                        }
+                            if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                            {
+                                DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
+                            }
 
-                        const TSPtr<CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
-                        const CTypeBase* DesiredValueType = GetTypeNegativeType(*TypeAst)._Type;
-                        ValidateNonAttributeType(DesiredValueType, TypeAst->GetMappedVstNode());
+                            const TSPtr<CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
+                            const CTypeBase* DesiredValueType = GetTypeNegativeType(*TypeAst)._Type;
+                            ValidateNonAttributeType(DesiredValueType, TypeAst->GetMappedVstNode());
 
-                        if (!Constrain(IterationValueType, DesiredValueType))
-                        {
-                            AppendGlitch(
-                                DefinitionAst,
-                                EDiagnostic::ErrSemantic_IncompatibleArgument,
-                                CUTF8String("The definition's right hand type `%s` is not compatible with the expected type `%s`"
-                                    , IterationValueType->AsCode().AsCString()
-                                    , DesiredValueType->AsCode().AsCString())
-                            );
-                        }
-                    };
+                            if (!Constrain(ValueType, DesiredValueType))
+                            {
+                                AppendGlitch(
+                                    DefinitionAst,
+                                    EDiagnostic::ErrSemantic_IncompatibleArgument,
+                                    CUTF8String("The definition's right hand type `%s` is not compatible with the expected type `%s`"
+                                        , ValueType->AsCode().AsCString()
+                                        , DesiredValueType->AsCode().AsCString())
+                                );
+                            }
+                        };
                     EnqueueDeferredTask(Deferred_ValidateType, Move(AnalyzeType));
                 }
-            }
-            else
-            {
-                // We only have a ValueDomain, it must be an array, map, or generator
-                if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), ExprCtx.WithDecides().WithResultIsUsed(nullptr)))
-                {
-                    DefinitionAst.SetValueDomain(Move(NewRhsAst.AsRef()));
-                }
-                const CTypeBase* DomainType = DefinitionAst.ValueDomain()->GetResultType(*_Program);
 
-                if (!DomainType)
-                {
-                    AppendGlitch(FindMappedVstNode(DefinitionAst), EDiagnostic::ErrSemantic_ExpectedIterationIterable);
-                }
-                else if (const CArrayType* DomainArrayType = DomainType->GetNormalType().AsNullable<CArrayType>())
-                {
-                    IterationKeyType = _Program->_intType;
-                    IterationValueType = DomainArrayType->GetElementType();
-                }
-                else if (const CGeneratorType* DomainGeneratorType = DomainType->GetNormalType().AsNullable<CGeneratorType>())
-                {
-                    IterationKeyType = DomainGeneratorType->GetElementType();
-                    IterationValueType = DomainGeneratorType->GetElementType();
-                }
-                else if (const CMapType* DomainMapType = DomainType->GetNormalType().AsNullable<CMapType>(); DomainMapType && !DomainMapType->IsWeak())
-                {
-                    IterationKeyType = DomainMapType->GetKeyType();
-                    IterationValueType = DomainMapType->GetValueType();
-                }
-                else
-                {
-                    AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("Must be an array, map, or generator after ':' inside %s", ScopeName.AsCString()));
-                }
-            }
-
-            // Analyze the LHS of the definition.
-            if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
-            {
-                // If the LHS is an identifier, use it as the name of the iteration value.
-                CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*DefinitionAst.Element());
+                // Analyze the LHS of the definition
                 ValidateDefinitionIdentifier(Identifier, *_Context._Scope);
 
-                // Create the iteration value definition.
-                TSRef<CDataDefinition> IterationValueDefinition = Iteration->_AssociatedScope->CreateDataDefinition(Identifier._Symbol);
-                IterationValueDefinition->SetType(IterationValueType);
+                // Create the value definition.
+                TSRef<CDataDefinition> ValueDefinition = _Context._Scope->CreateDataDefinition(Identifier._Symbol);
+                ValueDefinition->SetType(ValueType ? ValueType : _Program->GetDefaultUnknownType());
 
                 // Analyze the qualifier of the definition, if any.
                 EnqueueDeferredTask(Deferred_Type,
-                    [this, IterationValueDefinition, &DefinitionAst, Qualifier = Identifier.Qualifier(), ExprCtx]()
+                    [this, ValueDefinition, &DefinitionAst, Qualifier = Identifier.Qualifier(), ExprCtx]()
                     {
-                        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &IterationValueDefinition->_EnclosingScope);
-                        AnalyzeDefinitionQualifier(Qualifier, *IterationValueDefinition, DefinitionAst, ExprCtx);
+                        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &ValueDefinition->_EnclosingScope);
+                        AnalyzeDefinitionQualifier(Qualifier, *ValueDefinition, DefinitionAst, ExprCtx);
                     });
 
                 // Require that the iteration value definition is unambiguous.
-                RequireUnambiguousDefinition(*IterationValueDefinition, "iteration variable");
+                RequireUnambiguousDefinition(*ValueDefinition, "iteration variable");
 
                 // Replace the unresolved identifier node with a resolved identifier that references the definition.
-                DefinitionAst.SetElement(ReplaceMapping(Identifier, TSRef<CExprIdentifierData>::New(*_Program, *IterationValueDefinition)));
+                DefinitionAst.SetElement(ReplaceMapping(Identifier, TSRef<CExprIdentifierData>::New(*_Program, *ValueDefinition)));
 
                 // Transform the CExprDefinition to a CExprDataDefinition.
                 return ReplaceMapping(DefinitionAst, TSRef<CExprDataDefinition>::New(
-                    Move(IterationValueDefinition),
+                    Move(ValueDefinition),
                     DefinitionAst.TakeElement(),
                     DefinitionAst.TakeValueDomain(),
                     MoveIfPossible(DefinitionAst.TakeValue())));
             }
-            else if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Invoke_Arrow)
-            {
-                TSPtr<CDataDefinition> IterationKeyDefinition;
-                TSPtr<CDataDefinition> IterationValueDefinition;
 
-                CExprArrow& ArrowAst = static_cast<CExprArrow&>(*DefinitionAst.Element());
-                if (!IterationKeyType)
-                {
-                    AppendGlitch(ArrowAst, EDiagnostic::ErrSemantic_ExpectedIdentifier, "Expected identifier: definition pattern does not match value");
-                    IterationKeyType = _Program->GetDefaultUnknownType();
-                }
 
-                // If the LHS is in the form identifier->identifier, use the first identifier as the
-                // name of iteration key, and the second as the name of the iteration value.
-                if (ArrowAst.Domain()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
-                {
-                    CExprIdentifierUnresolved& DomainIdentifier = static_cast<CExprIdentifierUnresolved&>(*ArrowAst.Domain());
-                    ValidateDefinitionIdentifier(DomainIdentifier, *_Context._Scope);
 
-                    // Create the iteration key definition.
-                    IterationKeyDefinition = Iteration->_AssociatedScope->CreateDataDefinition(DomainIdentifier._Symbol);
-                    IterationKeyDefinition->SetType(IterationKeyType);
-
-                    // Replace the unresolved identifier node with a resolved identifier that references the definition.
-                    ArrowAst.SetDomain(ReplaceMapping(DomainIdentifier, TSRef<CExprIdentifierData>::New(*_Program, *IterationKeyDefinition)));
-                }
-                else
-                {
-                    AppendGlitch(FindMappedVstNode(*ArrowAst.Domain()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
-                }
-                if (ArrowAst.Range()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
-                {
-                    CExprIdentifierUnresolved& RangeIdentifier = static_cast<CExprIdentifierUnresolved&>(*ArrowAst.Range());
-                    ValidateDefinitionIdentifier(RangeIdentifier, *_Context._Scope);
-
-                    // Create the iteration key definition.
-                    IterationValueDefinition = Iteration->_AssociatedScope->CreateDataDefinition(RangeIdentifier._Symbol);
-                    IterationValueDefinition->SetType(IterationValueType);
-
-                    // Replace the unresolved identifier node with a resolved identifier that references the definition.
-                    ArrowAst.SetRange(ReplaceMapping(RangeIdentifier, TSRef<CExprIdentifierData>::New(*_Program, *IterationValueDefinition)));
-                }
-                else
-                {
-                    AppendGlitch(FindMappedVstNode(*ArrowAst.Range()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
-                }
-
-                if (IterationKeyDefinition && IterationValueDefinition)
-                {
-                    // Require that the iteration key and value definitions are unambiguous.
-                    // This is deferred until both definitions are successfully analyzed to ensure
-                    // the CExprIterationPairDefinition will eventually be constructed and set the
-                    // AST node link which is used by RequireUnambiguousDefinition to report an
-                    // error from a deferred task.
-                    RequireUnambiguousDefinition(*IterationKeyDefinition, "iteration key variable");
-                    RequireUnambiguousDefinition(*IterationValueDefinition, "iteration value variable");
-
-                    // Transform the CExprDefinition to a CExprIterationPairDefinition.
-                    TSRef<CExprIterationPairDefinition> PairDefinition = TSRef<CExprIterationPairDefinition>::New(
-                        Move(IterationKeyDefinition.AsRef()),
-                        Move(IterationValueDefinition.AsRef()),
-                        DefinitionAst.TakeElement(),
-                        DefinitionAst.TakeValueDomain(),
-                        MoveIfPossible(DefinitionAst.TakeValue()));
-
-                    const CFunctionType& IterationPairType = GetOrCreatePairType(*IterationKeyType, *IterationValueType);
-                    ArrowAst._TypeType = &_Program->GetOrCreateTypeType(&IterationPairType, &IterationPairType);
-                    PairDefinition->SetResultType(&IterationPairType);
-
-                    return ReplaceMapping(DefinitionAst, Move(PairDefinition));
-                }
-            }
-            else
-            {
-                AppendGlitch(FindMappedVstNode(*DefinitionAst.Element()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
-            }
-
-            return Move(AstNode);
         }
-        else
+
+        TSRef<CExpressionBase> Condition = Move(AstNode);
+        if (TSPtr<CExpressionBase> NewCondition = AnalyzeExpressionAst(Condition, ExprCtx))
         {
-            TSRef<CExpressionBase> Condition = Move(AstNode);
-            if (TSPtr<CExpressionBase> NewCondition = AnalyzeExpressionAst(Condition, ExprCtx))
-            {
-                Condition = Move(NewCondition);
-            }
-
-            /*
-             * We check that the first filter passed is not an invalid expression.
-             * i.e.
-             *
-             * ```
-             * for (foo[]):  # `foo[]` is not a range/map/iterable, so it cannot be iterated over.
-             *     bar()
-             * ```
-             */
-            if (bExpectGenerator)
-            {
-                AppendGlitch(Condition->GetMappedVstNode(), EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName.AsCString()));
-            }
-            else
-            {
-                RequireExpressionCanFail(*Condition, "the 'for' filter expression");
-            }
-
-            return Move(Condition);
+            Condition = Move(NewCondition);
         }
+
+        if (bExpectGenerator)
+        {
+            AppendGlitch(FindMappedVstNode(*Condition), EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
+        }
+        else if (!bIsDefinition && bIsInsideFor)
+        {
+            RequireExpressionCanFail(*Condition, CUTF8String("the '%s' filter expression", ScopeName).AsCString());
+        }
+
+        return Move(Condition);
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -17162,6 +17285,7 @@ private:
                 else if (MacroName == _InnateMacros._defer    ) { return AnalyzeMacroCall_Defer(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._dictate  ) { return AnalyzeMacroCall_Dictate(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._external ) { return AnalyzeMacroCall_External(*MacroCallAst, ExprCtx); }
+                else if (MacroName == _InnateMacros._first    ) { return AnalyzeMacroCall_First(MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._for      ) { return AnalyzeMacroCall_For(MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._let      ) { return AnalyzeMacroCall_Let(*MacroCallAst, ExprCtx, ExprArgs); }
                 else if (MacroName == _InnateMacros._loop     ) { return AnalyzeMacroCall_Loop(*MacroCallAst, ExprCtx); }
@@ -18251,13 +18375,6 @@ private:
                     DefinitionAst,
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Unknown identifier `live`."));
-            }
-            if (_Context._Loop)
-            {
-                AppendGlitch(
-                    DefinitionAst,
-                    EDiagnostic::ErrSemantic_Unsupported,
-                    "'live' is not currently supported in loops.");
             }
             if (_Context._Scope->GetKind() == CScope::EKind::Class)
             {
@@ -20934,9 +21051,10 @@ private:
     const CSymbol _Symbol_tuple;
     const CSymbol _Symbol_break;
     const CSymbol _Symbol_import;
+    const CSymbol _Symbol_first;
+    const CSymbol _Symbol_for;
     const CSymbol _Symbol_generator;
     const CSymbol _TaskName;
-    const CSymbol _ForClauseScopeName;
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     struct SInnateMacro
@@ -20955,6 +21073,7 @@ private:
             , _dictate(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Dictate)))
             , _enum(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Enum)))
             , _external(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::External)))
+            , _first(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::First)))
             , _for(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::For)))
             , _interface(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Interface)))
             , _let(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Let)))
@@ -20989,6 +21108,7 @@ private:
         CSymbol _dictate;
         CSymbol _enum;
         CSymbol _external;
+        CSymbol _first;
         CSymbol _for;
         CSymbol _interface;
         CSymbol _let;

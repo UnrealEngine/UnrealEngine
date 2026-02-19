@@ -560,13 +560,15 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
     case EAstNodeType::Flow_Let:
     case EAstNodeType::Flow_Defer:
     case EAstNodeType::Flow_If:
+    case EAstNodeType::Flow_First:
     case EAstNodeType::Flow_Iteration:
     case EAstNodeType::Flow_Loop:
     case EAstNodeType::Flow_Break:
     case EAstNodeType::Flow_Return:
     case EAstNodeType::Flow_ProfileBlock:
+    case EAstNodeType::Ir_AllOne:
     case EAstNodeType::Ir_For:
-    case EAstNodeType::Ir_ForBody:
+    case EAstNodeType::Ir_IteratedBody:
     case EAstNodeType::Ir_ArrayAdd:
     case EAstNodeType::Ir_MapAdd:
     case EAstNodeType::Ir_ArrayUnsafeCall:

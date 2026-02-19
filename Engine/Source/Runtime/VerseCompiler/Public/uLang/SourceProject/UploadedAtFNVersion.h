@@ -71,5 +71,6 @@ namespace VerseFN
         inline bool IfWithVerseInputUpgrade(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool DisallowEditableInstancesOfTypeVariables(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool RejectCaseInsensitiveOverrides(const uint32_t CurrentVersion)          { return CurrentVersion >= 4000; }
+        inline bool EnableFirstMacro(const uint32_t CurrentVersion) { return CurrentVersion >= 4100; }
     }
 }

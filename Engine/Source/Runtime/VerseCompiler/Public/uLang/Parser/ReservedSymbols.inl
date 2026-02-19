@@ -56,7 +56,6 @@
     DECLARE_RESERVED_SYMBOL(Float64, u8"float64", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                \
     DECLARE_RESERVED_SYMBOL(Fold, u8"fold", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                      \
     DECLARE_RESERVED_SYMBOL(For, u8"for", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                        \
-    DECLARE_RESERVED_SYMBOL(ForBackticks, u8"`for`", EIsReservedSymbolResult::NotReserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)          \
     DECLARE_RESERVED_SYMBOL(Function, u8"function", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)              \
     DECLARE_RESERVED_SYMBOL(Generator, u8"generator", EIsReservedSymbolResult::ReservedFuture, Verse::Version::Primordial, 2930)                                          \
     DECLARE_RESERVED_SYMBOL(Given, u8"given", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \

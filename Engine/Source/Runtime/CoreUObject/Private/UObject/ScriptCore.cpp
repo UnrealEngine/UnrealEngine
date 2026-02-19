@@ -4194,4 +4194,10 @@ DEFINE_FUNCTION(UObject::execAutoRtfmAbortIfNot)
 }
 IMPLEMENT_VM_FUNCTION( EX_AutoRtfmAbortIfNot, execAutoRtfmAbortIfNot );
 
+DEFINE_FUNCTION(UObject::execAutoRtfmAbort)
+{
+	AutoRTFM::AbortTransaction();
+}
+IMPLEMENT_VM_FUNCTION(EX_AutoRtfmAbort, execAutoRtfmAbort);
+
 #undef LOCTEXT_NAMESPACE
