@@ -12,6 +12,8 @@
 //		     https://theorangeduck.com/page/scalar-velocity
 //			 https://theorangeduck.com/page/dead-blending
 //			 https://theorangeduck.com/page/propagating-velocities-through-animation-systems
+//			 https://theorangeduck.com/page/fitting-code-driven-displacement
+//			 https://theorangeduck.com/page/fitting-code-driven-displacement-revisited
 
 struct SpringMath
 {
@@ -785,6 +787,82 @@ public:
 		const float W = -(LambertWLower(-VRatio / UE_EULERS_NUMBER) + 1.0f);
 
 		return DampingToSmoothingTime((2.0f * FMath::Exp(-W) * V * (2.0f + W) + 2.0f * V * (W - 2.0f)) / FMath::Max(StartingDistance, UE_SMALL_NUMBER));
+	}
+
+	/** Estimates the time at which the maximum acceleration will occur */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline float SpringCharacterMaximumAccelerationTime(const float InitialVelocity, const float InitialAcceleration, const float TargetVelocity, const float SmoothingTime)
+	{
+		const float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		const float J0 = InitialVelocity - TargetVelocity;
+		const float J1 = InitialAcceleration + J0 * Y;
+		return (J1 + InitialAcceleration) / (J1 * Y);
+	}
+
+	/** Estimates the maximum acceleration for a character */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline float SpringCharacterMaximumAcceleration(const float InitialVelocity, const float InitialAcceleration, const float TargetVelocity, const float SmoothingTime)
+	{
+		const float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		const float J0 = InitialVelocity - TargetVelocity;
+		const float J1 = InitialAcceleration + J0 * Y;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const float T = SpringCharacterMaximumAccelerationTime(InitialVelocity, InitialAcceleration, TargetVelocity, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		if (FMath::IsFinite(T) && T > 0.0f)
+		{
+			return FMath::InvExpApprox(Y * T) * (InitialAcceleration - J1 * Y * T);
+		}
+		else
+		{
+			return InitialAcceleration;
+		}
+	}
+
+	/** Estimates an approximate spring smoothing time from the maximum acceleration */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline float SpringCharacterSmoothingTimeFromMaximumAcceleration(const float InitialVelocity, const float TargetVelocity, const float MaximumAcceleration)
+	{
+		return DampingToSmoothingTime(2.0f * ((MaximumAcceleration / FMath::Max(FMath::Abs(TargetVelocity - InitialVelocity), UE_SMALL_NUMBER)) * UE_EULERS_NUMBER));
+	}
+
+	/** Estimates the time at which the maximum angular velocity will occur */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline float SpringCharacterMaximumAngularVelocityTime(const float InitialAngle, const float InitialAngularVelocity, const float TargetAngle, const float SmoothingTime)
+	{
+		const float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		const float J0 = FMath::FindDeltaAngleRadians(TargetAngle, InitialAngle);
+		const float J1 = InitialAngularVelocity + J0 * Y;
+		return (J1 + InitialAngularVelocity) / (J1 * Y);
+	}
+
+	/** Estimates the maximum angular velocity for a character */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline float SpringCharacterMaximumAngularVelocity(const float InitialAngle, const float InitialAngularVelocity, const float TargetAngle, const float SmoothingTime)
+	{
+		const float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		const float J0 = FMath::FindDeltaAngleRadians(TargetAngle, InitialAngle);
+		const float J1 = InitialAngularVelocity + J0 * Y;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const float T = SpringCharacterMaximumAngularVelocityTime(InitialAngle, InitialAngularVelocity, TargetAngle, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		if (FMath::IsFinite(T) && T > 0.0f)
+		{
+			return FMath::InvExpApprox(Y * T) * (InitialAngularVelocity - J1 * Y * T);
+		}
+		else
+		{
+			return InitialAngularVelocity;
+		}
+	}
+
+	/** Estimates an approximate spring smoothing time from the maximum angular velocity */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+		static inline float SpringCharacterSmoothingTimeFromMaximumAngularVelocity(const float InitialAngle, const float TargetAngle, const float MaximumAngularVelocity)
+	{
+		return DampingToSmoothingTime(2.0f * ((MaximumAngularVelocity / FMath::Max(FMath::Abs(FMath::FindDeltaAngleRadians(InitialAngle, TargetAngle)), UE_SMALL_NUMBER)) * UE_EULERS_NUMBER));
 	}
 
 	/** Update a position representing a character given a target velocity using a velocity spring.

@@ -289,6 +289,26 @@ float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeFromTurningTime(c
 	return SpringMath::SpringCharacterSmoothingTimeFromStartingTime(TargetAngle, TurningTime, AngleThreshold);
 }
 
+float UBlueprintSpringMathLibrary::SpringCharacterMaximumAcceleration(const float InitialVelocity, const float InitialAcceleration, const float TargetVelocity, const float SmoothingTime)
+{
+	return SpringMath::SpringCharacterMaximumAcceleration(InitialVelocity, InitialAcceleration, TargetVelocity, SmoothingTime);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeFromMaximumAcceleration(const float InitialVelocity, const float TargetVelocity, const float MaximumAcceleration)
+{
+	return SpringMath::SpringCharacterSmoothingTimeFromMaximumAcceleration(InitialVelocity, TargetVelocity, MaximumAcceleration);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterMaximumAngularVelocity(const float InitialAngle, const float InitialAngularVelocity, const float TargetAngle, const float SmoothingTime)
+{
+	return FMath::RadiansToDegrees(SpringMath::SpringCharacterMaximumAngularVelocity(FMath::DegreesToRadians(InitialAngle), FMath::DegreesToRadians(InitialAngularVelocity), FMath::DegreesToRadians(TargetAngle), SmoothingTime));
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeFromMaximumAngularVelocity(const float InitialAngle, const float TargetAngle, const float MaximumAngularVelocity)
+{
+	return SpringMath::SpringCharacterSmoothingTimeFromMaximumAngularVelocity(FMath::DegreesToRadians(InitialAngle), FMath::DegreesToRadians(TargetAngle), FMath::DegreesToRadians(MaximumAngularVelocity));
+}
+
 void UBlueprintSpringMathLibrary::VelocitySpringCharacterUpdate(FVector& InOutPosition, FVector& InOutVelocity, FVector& InOutVelocityIntermediate,
 	FVector& InOutAcceleration, const FVector& TargetVelocity, float DeltaTime, float SmoothingTime, float MaxAcceleration)
 {

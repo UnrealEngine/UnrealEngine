@@ -524,6 +524,51 @@ public:
 	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
 	static ENGINE_API float SpringCharacterSmoothingTimeFromTurningTime(const float TargetAngle, const float TurningTime = 1.0f, const float AngleThreshold = 5.0f);
 
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate maximum acceleration from a smoothing time for a character using a simple damped spring.
+	 *
+	 * @param InitialVelocity The initial velocity of the character
+	 * @param InitialAcceleration The initial acceleration of the character
+	 * @param TargetVelocity The target velocity of the character
+	 * @param SmoothingTime The time over which to smooth velocity. It takes roughly the smoothing time in order for the character to reach the target velocity.
+	 * @return An estimation of the maximum acceleration
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Maximum Acceleration"))
+	static ENGINE_API float SpringCharacterMaximumAcceleration(const float InitialVelocity, const float InitialAcceleration, const float TargetVelocity, const float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate smoothing time from a maximum acceleration for a character using by a simple damped spring.
+	 *
+	 * @param InitialVelocity The initial velocity of the character
+	 * @param TargetVelocity The target velocity of the character
+	 * @param MaximumAcceleration The maximum acceleration of the character
+	 * @return An estimation of the SmoothingTime of the spring
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
+	static ENGINE_API float SpringCharacterSmoothingTimeFromMaximumAcceleration(const float InitialVelocity, const float TargetVelocity, const float MaximumAcceleration);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate maximum angular velocity from a smoothing time for a character using a simple damped spring.
+	 *
+	 * @param InitialAngle The initial angle of the character in degrees
+	 * @param InitialAngularVelocity The initial angular velocity of the character in deg/s
+	 * @param TargetAngle The target angle of the character
+	 * @param SmoothingTime The time over which to smooth angle. It takes roughly the smoothing time in order for the character to reach the target angle.
+	 * @return An estimation of the maximum angular velocity
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Maximum Angular Velocity"))
+	static ENGINE_API float SpringCharacterMaximumAngularVelocity(const float InitialAngle, const float InitialAngularVelocity, const float TargetAngle, const float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate smoothing time from a maximum angular velocity for a character using by a simple damped spring.
+	 *
+	 * @param InitialAngle The initial angle of the character in degrees
+	 * @param TargetAngle The target angle of the character
+	 * @param MaximumAngularVelocity The maximum angular velocity of the character
+	 * @return An estimation of the SmoothingTime of the spring
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
+	static ENGINE_API float SpringCharacterSmoothingTimeFromMaximumAngularVelocity(const float InitialAngle, const float TargetAngle, const float MaximumAngularVelocity);
 
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** Update a position representing a character given a target velocity using a velocity spring.
