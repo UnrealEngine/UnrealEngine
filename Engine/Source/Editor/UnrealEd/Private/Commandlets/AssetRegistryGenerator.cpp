@@ -1364,13 +1364,10 @@ void FAssetRegistryGenerator::UpdateCollectionAssetData()
 	}
 }
 
-void FAssetRegistryGenerator::Initialize(bool bInitializeFromExisting)
+void FAssetRegistryGenerator::Initialize(bool bInitializeFromExisting,
+	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-
-	FAssetRegistrySerializationOptions SaveOptions;
-
-	AssetRegistry.InitializeSerializationOptions(SaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForGame);
 
 	if (bInitializeFromExisting)
 	{
@@ -1379,17 +1376,15 @@ void FAssetRegistryGenerator::Initialize(bool bInitializeFromExisting)
 		ensureMsgf(!AssetRegistry.IsLoadingAssets(), TEXT("Cannot initialize asset registry generator while asset registry is still scanning source assets "));
 
 		bClonedGlobalAssetRegistry = true;
-		AssetRegistry.InitializeTemporaryAssetRegistryState(State, SaveOptions);
+		AssetRegistry.InitializeTemporaryAssetRegistryState(State, DevelopmentSaveOptions);
 	}
 
 	FGameDelegates::Get().GetAssignLayerChunkDelegate() = FAssignLayerChunkDelegate::CreateStatic(AssignLayerChunkDelegate);
 }
 
-void FAssetRegistryGenerator::CloneGlobalAssetRegistryFilteredByPreviousState(const FAssetRegistryState& PreviousState)
+void FAssetRegistryGenerator::CloneGlobalAssetRegistryFilteredByPreviousState(const FAssetRegistryState& PreviousState,
+	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
 {
-	FAssetRegistrySerializationOptions SaveOptions;
-	AssetRegistry.InitializeSerializationOptions(SaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForGame);
-
 	TSet<FName> KeepPackages;
 	const TMap<FName, const FAssetPackageData*> &PreviousPackageDatas = PreviousState.GetAssetPackageDataMap();
 	KeepPackages.Reserve(PreviousPackageDatas.Num());
@@ -1397,7 +1392,8 @@ void FAssetRegistryGenerator::CloneGlobalAssetRegistryFilteredByPreviousState(co
 	{
 		KeepPackages.Add(Pair.Key);
 	}
-	AssetRegistry.InitializeTemporaryAssetRegistryState(State, SaveOptions, false /* bRefreshExisting */, KeepPackages);
+	AssetRegistry.InitializeTemporaryAssetRegistryState(State, DevelopmentSaveOptions,
+		false /* bRefreshExisting */, KeepPackages);
 }
 
 static UE::Cook::ECookResult DiskSizeToCookResult(int64 DiskSize)
@@ -1813,7 +1809,8 @@ void FAssetRegistryGenerator::ComputePackageRemovals(const FAssetRegistryState& 
 
 void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages,
 	const TSet<FName>& DevelopmentOnlyPackages, UE::Cook::FCookSandbox& InSandboxFile,
-	bool bGenerateStreamingInstallManifest, const TSet<FName>& StartupPackages)
+	bool bGenerateStreamingInstallManifest, const TSet<FName>& StartupPackages,
+	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
 	// bGenerateNoChunks overrides bGenerateStreamingInstallManifest overrides ShouldPlatformGenerateStreamingInstallManifest
@@ -1841,9 +1838,6 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 
 	// Prune our asset registry to union of cooked + dev only + (previously cooked or dev only)
 	{
-		FAssetRegistrySerializationOptions DevelopmentSaveOptions;
-		AssetRegistry.InitializeSerializationOptions(DevelopmentSaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForDevelopment);
-		DevelopmentSaveOptions.bKeepDevelopmentAssetRegistryTags = true;
 		State.PruneAssetData(AllPackages, TSet<FName>(), TSet<int32>(), DevelopmentSaveOptions);
 	}
 
@@ -1985,29 +1979,24 @@ void FAssetRegistryGenerator::AddAssetToFileOrderRecursive(const FName& InPackag
 }
 
 bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry, 
-	bool bForceNoFilter, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages)
+	bool bForceNoFilter, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages,
+	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
 	UE_LOG(LogAssetRegistryGenerator, Display, TEXT("Saving asset registry v%d."), FAssetRegistryVersion::Type::LatestVersion);
 	
-	// Write development first, this will always write
-	FAssetRegistrySerializationOptions DevelopmentSaveOptions;
-	AssetRegistry.InitializeSerializationOptions(DevelopmentSaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForDevelopment);
-	DevelopmentSaveOptions.bKeepDevelopmentAssetRegistryTags = true;
-
-	// Write runtime registry, this can be excluded per game/platform
 	FAssetRegistrySerializationOptions SaveOptions;
 	AssetRegistry.InitializeSerializationOptions(SaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForGame);
 	SaveOptions.bKeepDevelopmentAssetRegistryTags = FParse::Param(FCommandLine::Get(), TEXT("ARKeepDevTags"));
 
 	if (bForceNoFilter)
 	{
-		DevelopmentSaveOptions.DisableFilters();
 		SaveOptions.DisableFilters();
 	}
 
 	UpdateCollectionAssetData();
 
+	// Write development first
 	if (DevelopmentSaveOptions.bSerializeAssetRegistry)
 	{
 		FString PlatformSandboxPath = SandboxPath.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
@@ -2059,6 +2048,8 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 		}
 	}
 
+	// Write runtime registry, filtering further the state that we wrote out mostly unfiltered for the
+	// DevelopmentAssetRegistry above.
 	if (SaveOptions.bSerializeAssetRegistry)
 	{
 		TMap<int32, FString> ChunkBucketNames;

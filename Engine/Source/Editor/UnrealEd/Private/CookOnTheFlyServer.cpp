@@ -618,7 +618,7 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
 	for (const ITargetPlatform* TargetPlatform : TPM.GetTargetPlatforms())
 	{
-		PlatformManager->CreatePlatformData(TargetPlatform);
+		PlatformManager->CreatePlatformData(*this, TargetPlatform);
 	}
 	PlatformManager->SetArePlatformsPrepopulated(true);
 
@@ -809,7 +809,8 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 	InitializeShadersForCookOnTheFly(BeginContext.TargetPlatforms);
 	// SaveAssetRegistry is done in CookByTheBookFinished for CBTB, but we need at the start of CookOnTheFly to send as startup information to connecting clients
 	uint64 DevelopmentAssetRegistryHash = 0;
-	PlatformData->RegistryGenerator->SaveAssetRegistry(GetSandboxAssetRegistryFilename(), true, false, DevelopmentAssetRegistryHash, TSet<FName>());
+	PlatformData->RegistryGenerator->SaveAssetRegistry(GetSandboxAssetRegistryFilename(), true, false,
+		DevelopmentAssetRegistryHash, TSet<FName>(), PlatformData->AssetRegistryDevelopmentSaveOptions);
 
 	// Initialize systems that nothing in AddCookOnTheFlyPlatformFromGameThread references
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
@@ -869,7 +870,7 @@ void UCookOnTheFlyServer::OnTargetPlatformsInvalidated()
 	{
 		for (const ITargetPlatform* TargetPlatform : GetTargetPlatformManager()->GetTargetPlatforms())
 		{
-			PlatformManager->CreatePlatformData(TargetPlatform);
+			PlatformManager->CreatePlatformData(*this, TargetPlatform);
 		}
 	}
 }
@@ -7825,7 +7826,8 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 	COOK_STAT(DetailedCookStats::NumPackagesIncrementallyModifiedByClass.Empty());
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
-		FAssetRegistryGenerator& PlatformAssetRegistry = *(PlatformManager->GetPlatformData(TargetPlatform)->RegistryGenerator);
+		FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
+		FAssetRegistryGenerator& PlatformAssetRegistry = *(PlatformData->RegistryGenerator);
 		FCookSavePackageContext& CookSavePackageContext = FindOrCreateSaveContext(TargetPlatform);
 		ICookedPackageWriter& PackageWriter = *CookSavePackageContext.PackageWriter;
 		UE_LOG(LogCook, Display, TEXT("Populating cooked package(s) from %s package store on platform '%s'"),
@@ -7841,7 +7843,8 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 
 		if (!PlatformAssetRegistry.HasClonedGlobalAssetRegistry())
 		{
-			PlatformAssetRegistry.CloneGlobalAssetRegistryFilteredByPreviousState(*PreviousAssetRegistry);
+			PlatformAssetRegistry.CloneGlobalAssetRegistryFilteredByPreviousState(*PreviousAssetRegistry,
+				PlatformData->AssetRegistryDevelopmentSaveOptions);
 		}
 
 		TMap<FName, FAssetRegistryGenerator::FGeneratorPackageInfo> PreviousGeneratorPackages;
@@ -8214,7 +8217,8 @@ void UCookOnTheFlyServer::RefreshPlatformAssetRegistries(const TArrayView<const 
 				bInitializeFromExisting = false;
 			}
 
-			PlatformData->RegistryGenerator->Initialize(bInitializeFromExisting);
+			PlatformData->RegistryGenerator->Initialize(bInitializeFromExisting,
+				PlatformData->AssetRegistryDevelopmentSaveOptions);
 		}
 	}
 }
@@ -9325,7 +9329,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	// if we are cooking DLC, the DevelopmentAR isn't needed - it's used when making DLC against shipping, so there's no need to make it
 	// again, as we don't make DLC against DLC (but allow an override just in case)
 	bool bSaveDevelopmentAssetRegistry = !FParse::Param(FCommandLine::Get(), TEXT("NoSaveDevAR"));
-	bool bForceNoFilterAssetsFromAssetRegistry = IsCookingDLC() ? !FParse::Param(FCommandLine::Get(), TEXT("ApplyFiltersToDLCAssetRegistry")) : false;
+	bool bForceNoFilterAssetsFromAssetRegistry = IsForceNoFilterAssetsFromAssetRegistry();
 	bool bSaveManifests = true;
 	bool bSaveIniSettings = !FParse::Param(FCommandLine::Get(), TEXT("SkipSaveCookSettings"));
 	bool bSaveCookerOpenOrder = true;
@@ -9561,7 +9565,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			{
 				UE_SCOPED_HIERARCHICAL_COOKTIMER(BuildChunkManifest);
 				Generator.FinalizeChunkIDs(CookedPackageNames, IgnorePackageNames, *SandboxFile,
-					CookByTheBookOptions->bGenerateStreamingInstallManifests, CookByTheBookOptions->StartupPackages);
+					CookByTheBookOptions->bGenerateStreamingInstallManifests, CookByTheBookOptions->StartupPackages,
+					PlatformData->AssetRegistryDevelopmentSaveOptions);
 			}
 			{
 				UE_SCOPED_HIERARCHICAL_COOKTIMER(SaveManifests);
@@ -9589,7 +9594,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(SaveAssetRegistry);
 			Generator.SaveAssetRegistry(SandboxRegistryFilename, bSaveDevelopmentAssetRegistry,
-				bForceNoFilterAssetsFromAssetRegistry, DevelopmentAssetRegistryHash, CookedPackageNames);
+				bForceNoFilterAssetsFromAssetRegistry, DevelopmentAssetRegistryHash, CookedPackageNames,
+				PlatformData->AssetRegistryDevelopmentSaveOptions);
 		}
 
 		if (bSaveManifests || bSaveAssetRegistry)
@@ -9718,6 +9724,18 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	}
 
 	UE_LOG(LogCookStatus, Display, TEXT("FinishedInternal: Done"));
+}
+
+bool UCookOnTheFlyServer::IsForceNoFilterAssetsFromAssetRegistry()
+{
+	if (IsDirectorCookByTheBook())
+	{
+		return IsCookingDLC() ? !FParse::Param(FCommandLine::Get(), TEXT("ApplyFiltersToDLCAssetRegistry")) : false;
+	}
+	else
+	{
+		return false;
+	}
 }
 
 void UCookOnTheFlyServer::ShutdownCookSession()
@@ -11237,7 +11255,7 @@ FBeginCookContext UCookOnTheFlyServer::CreateAddPlatformContext(ITargetPlatform*
 
 	FBeginCookContextPlatform& PlatformContext = BeginContext.PlatformContexts.Emplace_GetRef();
 	PlatformContext.TargetPlatform = TargetPlatform;
-	PlatformContext.PlatformData = &PlatformManager->CreatePlatformData(TargetPlatform);
+	PlatformContext.PlatformData = &PlatformManager->CreatePlatformData(*this, TargetPlatform);
 
 	return BeginContext;
 }

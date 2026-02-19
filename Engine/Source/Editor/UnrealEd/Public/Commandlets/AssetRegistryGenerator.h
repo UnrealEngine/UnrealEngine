@@ -51,12 +51,13 @@ public:
 	/**
 	 * Initializes manifest generator - creates manifest lists, hooks up delegates.
 	 */
-	void Initialize(bool bInitializeFromExisting);
+	void Initialize(bool bInitializeFromExisting, const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 	/**
 	 * Used by DLC which does not Clone the entire global AR. Copies data from the global assetregistry
 	 * for all packages present in the previous AssetRegistry
 	 */
-	void CloneGlobalAssetRegistryFilteredByPreviousState(const FAssetRegistryState& PreviousState);
+	void CloneGlobalAssetRegistryFilteredByPreviousState(const FAssetRegistryState& PreviousState,
+		const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 
 	const ITargetPlatform* GetTargetPlatform() const { return TargetPlatform; }
 
@@ -170,7 +171,7 @@ public:
 	 */
 	void FinalizeChunkIDs(const TSet<FName>& CookedPackages, const TSet<FName>& DevelopmentOnlyPackages,
 		UE::Cook::FCookSandbox& InSandboxFile, bool bGenerateStreamingInstallManifest,
-		const TSet<FName>& StartupPackages);
+		const TSet<FName>& StartupPackages, const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 
 	/**
 	 * Register a chunk data generator with this generator.
@@ -225,7 +226,8 @@ public:
 	* Saves generated asset registry data for each platform.
 	*/
 	bool SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry,
-		bool bForceNoFilterAssets, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages);
+		bool bForceNoFilterAssets, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages,
+		const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 
 	/** 
 	 * Writes out CookerOpenOrder.log file 

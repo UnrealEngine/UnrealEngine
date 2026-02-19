@@ -1130,6 +1130,7 @@ private:
 	/** Called at the end of CookByTheBook to write aggregated data such as AssetRegistry and shaders. */
 	void CookByTheBookFinished();
 	void CookByTheBookFinishedInternal();
+	bool IsForceNoFilterAssetsFromAssetRegistry();
 
 	/** Clears session-lifetime data from COTFS and CookPackageDatas. */
 	void ShutdownCookSession();

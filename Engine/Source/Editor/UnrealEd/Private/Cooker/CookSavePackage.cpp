@@ -519,11 +519,18 @@ void FSaveCookedPackageContext::FinishPlatform()
 	// Update asset registry
 	if (COTFS.IsDirectorCookByTheBook())
 	{
-		IAssetRegistryReporter& Reporter = *(COTFS.PlatformManager->GetPlatformData(TargetPlatform)->RegistryReporter);
+		FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
+		IAssetRegistryReporter& Reporter = *(PlatformData->RegistryReporter);
 		TOptional<TArray<FAssetData>> AssetDatasFromSave;
 		if (bSuccessful)
 		{
 			AssetDatasFromSave.Emplace(MoveTemp(SavePackageResult.SavedAssets));
+			// Apply the cook's tag filtering settings to the tags from SavePackage, e.g. remove tags that are allowed
+			// or denied from runtime AssetRegistry by the AssetRegistry's configuration settings.
+			for (FAssetData& AssetData : *AssetDatasFromSave)
+			{
+				FAssetRegistryState::FilterTags(AssetData, PlatformData->AssetRegistryDevelopmentSaveOptions);
+			}
 		}
 		Reporter.UpdateAssetRegistryData(Package->GetFName(), Package, CookResult, &SavePackageResult,
 			MoveTemp(AssetDatasFromSave), MoveTemp(OverrideAssetPackageData), MoveTemp(OverridePackageDependencies),

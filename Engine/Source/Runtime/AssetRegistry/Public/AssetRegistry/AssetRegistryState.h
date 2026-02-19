@@ -568,9 +568,11 @@ public:
 		const TSet<FName>& RequiredPackages, const TSet<FName>& RemovePackages, const TSet<int32> ChunksToKeep,
 		const FAssetRegistrySerializationOptions& Options);
 
-	/** Edit every AssetData's Tags to remove Tags that are filtered out by the filtering rules in Options */
+	/** Edit every AssetData's Tags to remove Tags that are filtered out by the filtering rules in Options. */
 	ASSETREGISTRY_API void FilterTags(const FAssetRegistrySerializationOptions& Options);
-
+	/** Filter a given AssetData's Tags to remove Tags that are filtered out by the filtering rules in Options. */
+	ASSETREGISTRY_API static void FilterTags(FAssetData& InOutAssetData,
+		const FAssetRegistrySerializationOptions& Options);
 
 	/** Serialize the registry to/from a file, skipping editor only data */
 	ASSETREGISTRY_API bool Serialize(FArchive& Ar, const FAssetRegistrySerializationOptions& Options);

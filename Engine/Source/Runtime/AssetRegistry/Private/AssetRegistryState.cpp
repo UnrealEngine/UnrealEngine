@@ -3429,18 +3429,9 @@ void FAssetRegistryState::FilterTags(const FAssetRegistrySerializationOptions& O
 	CachedAssets.Enumerate([this, &Options](FAssetData& AssetData, FAssetDataPtrIndex AssetIndex)
 	{
 #endif
-		FAssetDataTagMap LocalTagsAndValues;
-		FAssetRegistryState::FilterTags(AssetData.TagsAndValues, LocalTagsAndValues,
-			Options.CookFilterlistTagsByClass.Find(AssetData.AssetClassPath), Options);
-		if (LocalTagsAndValues != AssetData.TagsAndValues)
-		{
-			AssetData.TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(LocalTagsAndValues));
-		}
-
-		AssetData.TaggedAssetBundles = FAssetRegistryState::FilterBundles(AssetData.TaggedAssetBundles, Options);
-
-		// Add the AssetData to all its CachedAssetsByTag/CachedClassesByTag keys even if nothing changed, because
-		// we are reconstructing all CachedAssetsByTag.
+		FilterTags(AssetData, Options);
+		// Add the AssetData to all its CachedAssetsByTag/CachedClassesByTag keys even if FilterTags did not change
+		// anything, because we are reconstructing all CachedAssetsByTag.
 		for (auto TagIt = AssetData.TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
 		{
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
@@ -3455,6 +3446,18 @@ void FAssetRegistryState::FilterTags(const FAssetRegistrySerializationOptions& O
 		return true;
 	});
 #endif
+}
+
+void FAssetRegistryState::FilterTags(FAssetData& InOutAssetData, const FAssetRegistrySerializationOptions& Options)
+{
+	FAssetDataTagMap LocalTagsAndValues;
+	FilterTags(InOutAssetData.TagsAndValues, LocalTagsAndValues,
+		Options.CookFilterlistTagsByClass.Find(InOutAssetData.AssetClassPath), Options);
+	if (LocalTagsAndValues != InOutAssetData.TagsAndValues)
+	{
+		InOutAssetData.TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(LocalTagsAndValues));
+	}
+	InOutAssetData.TaggedAssetBundles = FAssetRegistryState::FilterBundles(InOutAssetData.TaggedAssetBundles, Options);
 }
 
 void FAssetRegistryState::SetTagsOnExistingAsset(FAssetData* AssetData, FAssetDataTagMap&& NewTags)

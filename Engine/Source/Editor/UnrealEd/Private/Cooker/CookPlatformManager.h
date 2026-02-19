@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AssetRegistry/AssetRegistryState.h"
 #include "Commandlets/AssetRegistryGenerator.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -50,6 +51,7 @@ namespace UE::Cook
 		*/
 		TUniquePtr<FAssetRegistryGenerator> RegistryGenerator;
 		TUniquePtr<UE::Cook::IAssetRegistryReporter> RegistryReporter;
+		FAssetRegistrySerializationOptions AssetRegistryDevelopmentSaveOptions;
 
 		/*
 		* Whether BeginCookSandbox has been called for this platform.  If we have already initialized the sandbox we
@@ -135,7 +137,7 @@ namespace UE::Cook
 		FPlatformData* GetPlatformDataByName(FName PlatformName);
 
 		/** Create if not already created the necessary platform-specific data for the given platform. */
-		FPlatformData& CreatePlatformData(const ITargetPlatform* Platform);
+		FPlatformData& CreatePlatformData(UCookOnTheFlyServer& COTFS, const ITargetPlatform* Platform);
 
 		/** Return whether platform-specific setup steps have run in the current UCookOnTheFlyServer. */
 		bool IsPlatformInitialized(FPlatformId Platform) const;
