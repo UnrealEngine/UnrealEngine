@@ -94,12 +94,19 @@ void CScope::GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char
         RelativeScope = PackageRootScope;
     }
 
+    GetScopePath(OutBuilder, SeparatorChar, Mode, RelativeScope);
+}
+
+void CScope::GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar, EPathMode Mode, const CScope* RelativeScope) const
+{
     // Count symbols
     int32_t NumSymbols = 0;
     for (const CScope* Scope = this;
         Scope != RelativeScope;
         Scope = Scope->GetParametricTypeScope().GetParentScope())
     {
+        ULANG_ASSERTF(Scope, "RelativeScope must be a parent of this CScope");
+
         if (Scope->IsLogicalScope() && Scope->GetKind() != CScope::EKind::CompatConstraintRoot)
         {
             ++NumSymbols;
@@ -108,6 +115,10 @@ void CScope::GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char
 
     // Gather symbols
     const CScope** Scopes = (const CScope**)alloca(NumSymbols * sizeof(const CScope*));
+
+    // Without this line, static analysis doesn't realize that Scopes must be non-null if NumSymbols > 0.
+    ULANG_ASSERT(NumSymbols == 0 || Scopes);
+
     int32_t Index = NumSymbols;
     for (const CScope* Scope = this;
         Scope != RelativeScope;
@@ -115,9 +126,6 @@ void CScope::GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char
     {
         if (Scope->IsLogicalScope() && Scope->GetKind() != CScope::EKind::CompatConstraintRoot)
         {
-            // Help out static analysis to realize that Scopes must be non-null here (because we shouldn't reach here unless NumSymbols>0).
-            ULANG_ASSERT(Scopes);
-
             Scopes[--Index] = Scope;
         }
     }
@@ -155,6 +163,13 @@ CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) 
 {
     uLang::CUTF8StringBuilder Path;
     GetScopePath(Path, SeparatorChar, Mode);
+    return Path.MoveToString();
+}
+
+CUTF8String CScope::GetPackageRelativeScopePath(uLang::UTF8Char SeparatorChar, const CScope* RelativeScope) const
+{
+    uLang::CUTF8StringBuilder Path;
+    GetScopePath(Path, SeparatorChar, EPathMode::PackageRelative, RelativeScope);
     return Path.MoveToString();
 }
 
