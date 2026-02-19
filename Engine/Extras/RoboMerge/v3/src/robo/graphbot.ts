@@ -511,6 +511,11 @@ export class GraphBot implements BotEventHandler {
 	get settings() {
 		return this._settings;
 	}
+
+	getSlackMessages() {
+		return this.slackMessages;
+	}
+
 	private botlist: Bot[] = []
 	private waitTime?: number
 
