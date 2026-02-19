@@ -2,6 +2,8 @@
 
 #include "TimerAggregator.h"
 
+#include "ProfilingDebugging/MiscTrace.h" // for ETraceFrameType
+
 // TraceServices
 #include "Common/ProviderLock.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -30,7 +32,7 @@ struct FTimerAggregationParams
 	TSet<uint32> CpuThreads;  // [Thread Id]
 	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
 
-	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
+	ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -50,17 +52,41 @@ public:
 		, bIncludeVerseSampling(InParams.bIncludeVerseSampling)
 		, CpuThreads(InParams.CpuThreads)
 		, CpuSamplingThreads(InParams.CpuSamplingThreads)
-		, FrameType(InParams.FrameType)
+		, AggregationMode(InParams.AggregationMode)
 		, ResultTable()
 	{
 	}
 
-	virtual ~FTimerAggregationWorker() {}
+	virtual ~FTimerAggregationWorker()
+	{
+	}
 
 	virtual void DoWork(TSharedPtr<TraceServices::FCancellationToken> CancellationToken) override;
 
-	TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* GetResultTable() const { return ResultTable.Get(); }
-	void ResetResults() { ResultTable.Reset(); }
+	TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* GetResultTable() const
+	{
+		return ResultTable.Get();
+	}
+
+	void ResetResults()
+	{
+		ResultTable.Reset();
+	}
+
+	ETraceFrameType GetFrameType() const
+	{
+		switch (AggregationMode)
+		{
+		case ETimerAggregationMode::Instance:
+			return ETraceFrameType::TraceFrameType_Count;
+		case ETimerAggregationMode::GameFrame:
+			return ETraceFrameType::TraceFrameType_Game;
+		case ETimerAggregationMode::RenderingFrame:
+			return ETraceFrameType::TraceFrameType_Rendering;
+		default:
+			return ETraceFrameType::TraceFrameType_Count;
+		}
+	}
 
 private:
 	TSharedPtr<const TraceServices::IAnalysisSession> Session;
@@ -72,7 +98,7 @@ private:
 	bool bIncludeVerseSampling;
 	TSet<uint32> CpuThreads; // [Thread Id]
 	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
-	ETraceFrameType FrameType;
+	ETimerAggregationMode AggregationMode;
 	TUniquePtr<TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>> ResultTable;
 };
 
@@ -99,7 +125,7 @@ void FTimerAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancellationToke
 	Params.bIncludeOldGpu2 = bIncludeOldGpu2;
 	Params.bIncludeVerseSampling = bIncludeVerseSampling;
 	Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
-	Params.FrameType = FrameType;
+	Params.FrameType = GetFrameType();
 	Params.CancellationToken = CancellationToken;
 
 	bool bHasCpuSamplingTimelines = false;
@@ -143,7 +169,7 @@ IStatsAggregationWorker* FTimerAggregator::CreateWorker(TSharedPtr<const TraceSe
 
 	Params.StartTime = GetIntervalStartTime();
 	Params.EndTime = GetIntervalEndTime();
-	Params.FrameType = GetFrameType();
+	Params.AggregationMode = GetAggregationMode();
 
 	TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
 	if (Wnd.IsValid())

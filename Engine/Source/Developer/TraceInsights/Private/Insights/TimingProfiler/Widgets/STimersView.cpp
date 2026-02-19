@@ -468,7 +468,7 @@ void STimersView::Construct(const FArguments& InArgs)
 						SNew(SBox)
 						.MinDesiredWidth(128.0f)
 						[
-							SAssignNew(ModeComboBox, SComboBox<TSharedPtr<ETraceFrameType>>)
+							SAssignNew(ModeComboBox, SComboBox<TSharedPtr<ETimerAggregationMode>>)
 							.ToolTipText(this, &STimersView::Mode_GetSelectedTooltipText)
 							.OptionsSource(&ModeOptionsSource)
 							.OnSelectionChanged(this, &STimersView::Mode_OnSelectionChanged)
@@ -564,7 +564,7 @@ void STimersView::Construct(const FArguments& InArgs)
 	InitializeAndShowHeaderColumns();
 	LoadSettings();
 
-	Aggregator->SetFrameType(ModeFrameType);
+	Aggregator->SetAggregationMode(AggregationMode);
 	SetTimingViewFrameType();
 
 	// Create the search filters: text based, type based etc.
@@ -1579,7 +1579,7 @@ void STimersView::InsightsManager_OnSessionAnalysisCompleted()
 		constexpr double Delta = 0.0; // session padding
 
 		Aggregator->Cancel();
-		Aggregator->SetFrameType(ModeFrameType);
+		Aggregator->SetAggregationMode(AggregationMode);
 		Aggregator->SetTimeInterval(0.0 - Delta, SessionDuration + Delta);
 		Aggregator->Start();
 
@@ -2221,20 +2221,20 @@ FText STimersView::GroupBy_GetSelectedTooltipText() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Frame Type
+// Aggregation Mode
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimersView::CreateModeOptionsSources()
 {
-	ModeOptionsSource.Reset(3);
-
-	ModeOptionsSource.Add(MakeShared<ETraceFrameType>(ETraceFrameType::TraceFrameType_Count));
-	ModeOptionsSource.Add(MakeShared<ETraceFrameType>(ETraceFrameType::TraceFrameType_Game));
-	ModeOptionsSource.Add(MakeShared<ETraceFrameType>(ETraceFrameType::TraceFrameType_Rendering));
-
-	for (TSharedPtr<ETraceFrameType> Option : ModeOptionsSource)
+	ModeOptionsSource.Reset(uint32(ETimerAggregationMode::Count));
+	for (uint32 Mode = 0; Mode < uint32(ETimerAggregationMode::Count); ++Mode)
 	{
-		if (*Option == ModeFrameType)
+		ModeOptionsSource.Add(MakeShared<ETimerAggregationMode>(ETimerAggregationMode(Mode)));
+	}
+
+	for (TSharedPtr<ETimerAggregationMode> Option : ModeOptionsSource)
+	{
+		if (*Option == AggregationMode)
 		{
 			ModeComboBox->SetSelectedItem(Option);
 		}
@@ -2245,52 +2245,52 @@ void STimersView::CreateModeOptionsSources()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::Mode_OnSelectionChanged(TSharedPtr<ETraceFrameType> InModeFrameType, ESelectInfo::Type SelectInfo)
+void STimersView::Mode_OnSelectionChanged(TSharedPtr<ETimerAggregationMode> InAggregationMode, ESelectInfo::Type SelectInfo)
 {
-	if (!InModeFrameType.IsValid() || *InModeFrameType == ModeFrameType)
+	if (!InAggregationMode.IsValid() || *InAggregationMode == AggregationMode)
 	{
 		return;
 	}
 
 	SaveVisibleColumnsSettings();
-	ModeFrameType = *InModeFrameType;
+	AggregationMode = *InAggregationMode;
 	LoadVisibleColumnsSettings();
 
 	SetTimingViewFrameType();
 
-	Aggregator->SetFrameType(ModeFrameType);
+	Aggregator->SetAggregationMode(AggregationMode);
 	Aggregator->Cancel();
 	Aggregator->Start();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedRef<SWidget> STimersView::Mode_OnGenerateWidget(TSharedPtr<ETraceFrameType> InModeFrameType) const
+TSharedRef<SWidget> STimersView::Mode_OnGenerateWidget(TSharedPtr<ETimerAggregationMode> InAggregationMode) const
 {
-	check(InModeFrameType.IsValid());
+	check(InAggregationMode.IsValid());
 	return SNew(STextBlock)
-		.Text(Mode_GetText(*InModeFrameType))
-		.ToolTipText(Mode_GetTooltipText(*InModeFrameType));
+		.Text(Mode_GetText(*InAggregationMode))
+		.ToolTipText(Mode_GetTooltipText(*InAggregationMode));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FText STimersView::Mode_GetSelectedText() const
 {
-	return Mode_GetText(ModeFrameType);
+	return Mode_GetText(AggregationMode);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText STimersView::Mode_GetText(ETraceFrameType InFrameType) const
+FText STimersView::Mode_GetText(ETimerAggregationMode InAggregationMode) const
 {
-	switch (InFrameType)
+	switch (InAggregationMode)
 	{
-	case ETraceFrameType::TraceFrameType_Count:
+	case ETimerAggregationMode::Instance:
 		return LOCTEXT("InstanceMode", "Instance");
-	case ETraceFrameType::TraceFrameType_Game:
+	case ETimerAggregationMode::GameFrame:
 		return LOCTEXT("GameFrameMode", "Game Frame");
-	case ETraceFrameType::TraceFrameType_Rendering:
+	case ETimerAggregationMode::RenderingFrame:
 		return LOCTEXT("RenderingFrameMode", "Rendering Frame");
 	}
 
@@ -2301,20 +2301,20 @@ FText STimersView::Mode_GetText(ETraceFrameType InFrameType) const
 
 FText STimersView::Mode_GetSelectedTooltipText() const
 {
-	return Mode_GetTooltipText(ModeFrameType);
+	return Mode_GetTooltipText(AggregationMode);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText STimersView::Mode_GetTooltipText(ETraceFrameType InFrameType) const
+FText STimersView::Mode_GetTooltipText(ETimerAggregationMode InAggregationMode) const
 {
-	switch (InFrameType)
+	switch (InAggregationMode)
 	{
-	case ETraceFrameType::TraceFrameType_Count:
+	case ETimerAggregationMode::Instance:
 		return LOCTEXT("ModeInstanceTooltip", "'Instance' Aggregation Mode\nCalculates the stats per event instance.");
-	case ETraceFrameType::TraceFrameType_Game:
+	case ETimerAggregationMode::GameFrame:
 		return LOCTEXT("ModeGameFrameTooltip", "'Game Frame' Aggregation Mode\nCalculates the timer stats per game frame.");
-	case ETraceFrameType::TraceFrameType_Rendering:
+	case ETimerAggregationMode::RenderingFrame:
 		return LOCTEXT("ModeRenderingFrameTooltip", "'Rendering Frame' Aggregation Mode\nCalculates the timer stats per rendering frame.");
 	}
 
@@ -3082,24 +3082,19 @@ TSharedPtr<SFrameTrack> STimersView::GetFrameTrack() const
 
 void STimersView::ToggleTimingViewMainGraphEventSeries(FTimerNodePtr TimerNode) const
 {
-	switch (ModeFrameType)
+	switch (AggregationMode)
 	{
-	case ETraceFrameType::TraceFrameType_Count:
-	{
-		// Instance graph
+	case ETimerAggregationMode::Instance:
 		ToggleTimingViewMainGraphEventInstanceSeries(TimerNode);
 		break;
-	}
-	case ETraceFrameType::TraceFrameType_Game:
-	case ETraceFrameType::TraceFrameType_Rendering:
-	{
-		ToggleTimingViewMainGraphEventFrameStatsSeries(TimerNode, ModeFrameType);
+	case ETimerAggregationMode::GameFrame:
+		ToggleTimingViewMainGraphEventFrameStatsSeries(TimerNode, ETraceFrameType::TraceFrameType_Game);
 		break;
-	}
+	case ETimerAggregationMode::RenderingFrame:
+		ToggleTimingViewMainGraphEventFrameStatsSeries(TimerNode, ETraceFrameType::TraceFrameType_Rendering);
+		break;
 	default:
-	{
 		ensure(0);
-	}
 	}
 }
 
@@ -4013,23 +4008,17 @@ void STimersView::SaveVisibleColumnsSettings()
 		}
 	}
 
-	switch (ModeFrameType)
+	switch (AggregationMode)
 	{
-		case ETraceFrameType::TraceFrameType_Count:
-		{
+		case ETimerAggregationMode::Instance:
 			Settings.SetTimersViewInstanceVisibleColumns(Columns);
 			break;
-		}
-		case ETraceFrameType::TraceFrameType_Game:
-		{
+		case ETimerAggregationMode::GameFrame:
 			Settings.SetTimersViewGameFrameVisibleColumns(Columns);
 			break;
-		}
-		case ETraceFrameType::TraceFrameType_Rendering:
-		{
+		case ETimerAggregationMode::RenderingFrame:
 			Settings.SetTimersViewRenderingFrameVisibleColumns(Columns);
 			break;
-		}
 	}
 
 	Settings.SaveToConfig();
@@ -4041,7 +4030,7 @@ void STimersView::SaveSettings()
 {
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 
-	Settings.SetTimersViewMode(static_cast<int32>(ModeFrameType));
+	Settings.SetTimersViewAggregationMode(static_cast<int32>(AggregationMode));
 	Settings.SetTimersViewGroupingMode(static_cast<int32>(GroupingMode));
 	Settings.SetTimersViewShowGpuTimers(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)]));
 	Settings.SetTimersViewShowVerseSamplingTimers(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseSampling)]));
@@ -4059,23 +4048,17 @@ void STimersView::LoadVisibleColumnsSettings()
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 	TArray<FString> Columns;
 
-	switch (ModeFrameType)
+	switch (AggregationMode)
 	{
-		case ETraceFrameType::TraceFrameType_Count:
-		{
+		case ETimerAggregationMode::Instance:
 			Columns = Settings.GetTimersViewInstanceVisibleColumns();
 			break;
-		}
-		case ETraceFrameType::TraceFrameType_Game:
-		{
+		case ETimerAggregationMode::GameFrame:
 			Columns = Settings.GetTimersViewGameFrameVisibleColumns();
 			break;
-		}
-		case ETraceFrameType::TraceFrameType_Rendering:
-		{
+		case ETimerAggregationMode::RenderingFrame:
 			Columns = Settings.GetTimersViewRenderingFrameVisibleColumns();
 			break;
-		}
 	}
 
 	for (const TSharedRef<FTableColumn>& ColumnRef : Table->GetColumns())
@@ -4098,7 +4081,7 @@ void STimersView::LoadSettings()
 {
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 
-	ModeFrameType = static_cast<ETraceFrameType>(Settings.GetTimersViewMode());
+	AggregationMode = static_cast<ETimerAggregationMode>(Settings.GetTimersViewAggregationMode());
 	GroupingMode = static_cast<ETimerGroupingMode>(Settings.GetTimersViewGroupingMode());
 	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)] = Settings.GetTimersViewShowGpuTimers();
 	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseSampling)] = Settings.GetTimersViewShowVerseSamplingTimers();
@@ -4129,7 +4112,7 @@ void STimersView::OnTimingViewTrackListChanged()
 	if (!Aggregator->IsEmptyTimeInterval())
 	{
 		Aggregator->Cancel();
-		Aggregator->SetFrameType(ModeFrameType);
+		Aggregator->SetAggregationMode(AggregationMode);
 		Aggregator->Start();
 	}
 }

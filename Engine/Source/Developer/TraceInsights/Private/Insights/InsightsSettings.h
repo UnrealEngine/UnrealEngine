@@ -484,9 +484,9 @@ public:
 	void SetTimersViewRenderingFrameVisibleColumns(const TArray<FString>& Columns) { TimersViewRenderingFrameVisibleColumns = Columns; }
 	void SetAndSaveTimersViewRenderingFrameVisibleColumns(const TArray<FString>& Columns) { SET_AND_SAVE(TimersViewRenderingFrameVisibleColumns, Columns); }
 
-	int32 GetTimersViewMode() const { return TimersViewMode; }
-	void SetTimersViewMode(int32 InMode) { TimersViewMode = InMode; }
-	void SetAndSaveTimersViewMode(int32 InMode) { SET_AND_SAVE(TimersViewMode, InMode); }
+	int32 GetTimersViewAggregationMode() const { return TimersViewAggregationMode; }
+	void SetTimersViewAggregationMode(int32 InMode) { TimersViewAggregationMode = InMode; }
+	void SetAndSaveTimersViewAggregationMode(int32 InMode) { SET_AND_SAVE(TimersViewAggregationMode, InMode); }
 
 	int32 GetTimersViewGroupingMode() const { return TimersViewGroupingMode; }
 	void SetTimersViewGroupingMode(int32 InValue) { TimersViewGroupingMode = InValue; }
@@ -656,9 +656,9 @@ private:
 
 	/**
 	 * The mode for the timers panel.
-	 * See ETraceFrameType in MiscTrace.h.
+	 * See ETimerAggregationMode in TimingProfiler\ViewModels\TimerAggregator.h.
 	 */
-	int32 TimersViewMode = 2; // (int32)TraceFrameType_Count
+	int32 TimersViewAggregationMode = 0; // 0=Instance, 1=GameFrame, 2=RenderingFrame
 
 	/** The grouping mode for the timers panel. */
 	int32 TimersViewGroupingMode = 3; // ByType

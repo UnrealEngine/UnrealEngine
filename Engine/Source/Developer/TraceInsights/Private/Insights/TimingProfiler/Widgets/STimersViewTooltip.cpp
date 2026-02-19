@@ -73,13 +73,13 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetTableTooltip(const FTable& Table)
 TSharedPtr<SToolTip> STimersViewTooltip::GetColumnTooltip(const FTableColumn& Column)
 {
 	const FTimersTableColumn& TimersColumn = static_cast<const FTimersTableColumn&>(Column);
-	FText InstanceDescription = TimersColumn.GetDescription(ETraceFrameType::TraceFrameType_Count);
-	FText GameFrameDescription = TimersColumn.GetDescription(ETraceFrameType::TraceFrameType_Game);
-	FText RenderingDescription = TimersColumn.GetDescription(ETraceFrameType::TraceFrameType_Rendering);
+	FText InstanceDescription = TimersColumn.GetDescription(ETimerAggregationMode::Instance);
+	FText GameFrameDescription = TimersColumn.GetDescription(ETimerAggregationMode::GameFrame);
+	FText RenderingDescription = TimersColumn.GetDescription(ETimerAggregationMode::RenderingFrame);
 
-	auto GetDescriptionLamda = [InstanceDescription, GameFrameDescription, RenderingDescription]()
+	auto GetDescriptionLambda = [InstanceDescription, GameFrameDescription, RenderingDescription]()
 	{
-		ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
+		ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
 
 		TSharedPtr<STimingProfilerWindow> Window = FTimingProfilerManager::Get()->GetProfilerWindow();
 		if (Window.IsValid())
@@ -87,17 +87,17 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetColumnTooltip(const FTableColumn& Co
 			TSharedPtr<STimersView> TimersView = Window->GetTimersView();
 			if (TimersView.IsValid())
 			{
-				FrameType = TimersView->GetFrameTypeMode();
+				AggregationMode = TimersView->GetAggregationMode();
 			}
 		}
 
-		switch (FrameType)
+		switch (AggregationMode)
 		{
-		case TraceFrameType_Count:
+		case ETimerAggregationMode::Instance:
 			return InstanceDescription;
-		case TraceFrameType_Game:
+		case ETimerAggregationMode::GameFrame:
 			return GameFrameDescription;
-		case TraceFrameType_Rendering:
+		case ETimerAggregationMode::RenderingFrame:
 			return RenderingDescription;
 		default:
 			ensure(0);
@@ -125,7 +125,7 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetColumnTooltip(const FTableColumn& Co
 			.Padding(2.0f)
 			[
 				SNew(STextBlock)
-				.Text(TAttribute<FText>::CreateLambda(GetDescriptionLamda))
+				.Text(TAttribute<FText>::CreateLambda(GetDescriptionLambda))
 				.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
 			]
 		];
@@ -135,7 +135,7 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetColumnTooltip(const FTableColumn& Co
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<SToolTip> STimersViewTooltip::GetColumnTooltipForMode(const FTableColumn& Column, ETraceFrameType InAggregationMode)
+TSharedPtr<SToolTip> STimersViewTooltip::GetColumnTooltipForMode(const FTableColumn& Column, ETimerAggregationMode InAggregationMode)
 {
 	const FTimersTableColumn& TimersColumn = static_cast<const FTimersTableColumn&>(Column);
 	FText Description = TimersColumn.GetDescription(InAggregationMode);

@@ -6344,11 +6344,17 @@ ETraceFrameType STimingView::GetFrameTypeToSnapTo()
 	TSharedPtr<STimersView> TimersView = GetTimersView();
 	if (TimersView.IsValid())
 	{
-		return TimersView->GetFrameTypeMode();
+		ETimerAggregationMode AggregationMode = TimersView->GetAggregationMode();
+		switch (AggregationMode)
+		{
+		case ETimerAggregationMode::GameFrame:
+			return ETraceFrameType::TraceFrameType_Game;
+		case ETimerAggregationMode::RenderingFrame:
+			return ETraceFrameType::TraceFrameType_Rendering;
+		}
 	}
 
-	// TraceFrameType_Count is the Instance mode.
-	return ETraceFrameType::TraceFrameType_Count;
+	return ETraceFrameType::TraceFrameType_Count; // no frame snap
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

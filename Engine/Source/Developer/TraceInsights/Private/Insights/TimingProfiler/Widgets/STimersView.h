@@ -17,6 +17,7 @@
 #include "Widgets/Views/STreeView.h"
 
 // TraceInsights
+#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
 #include "Insights/TimingProfiler/ViewModels/TimerGroupingAndSorting.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 
@@ -94,7 +95,7 @@ public:
 	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
 	void SelectTimerNode(uint32 TimerId);
 
-	ETraceFrameType GetFrameTypeMode() { return ModeFrameType; }
+	ETimerAggregationMode GetAggregationMode() { return AggregationMode; }
 
 	void OnTimingViewTrackListChanged();
 
@@ -295,12 +296,12 @@ private:
 	// Aggregation Mode
 
 	void CreateModeOptionsSources();
-	void Mode_OnSelectionChanged(TSharedPtr<ETraceFrameType> InModeFrameType, ESelectInfo::Type SelectInfo);
-	TSharedRef<SWidget> Mode_OnGenerateWidget(TSharedPtr<ETraceFrameType> InModeFrameType) const;
+	void Mode_OnSelectionChanged(TSharedPtr<ETimerAggregationMode> InAggregationMode, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> Mode_OnGenerateWidget(TSharedPtr<ETimerAggregationMode> InAggregationMode) const;
 	FText Mode_GetSelectedText() const;
-	FText Mode_GetText(ETraceFrameType InFrameType) const;
+	FText Mode_GetText(ETimerAggregationMode InAggregationMode) const;
 	FText Mode_GetSelectedTooltipText() const;
-	FText Mode_GetTooltipText(ETraceFrameType InFrameType) const;
+	FText Mode_GetTooltipText(ETimerAggregationMode InAggregationMode) const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Sorting
@@ -502,13 +503,13 @@ private:
 	ETimerGroupingMode GroupingMode = ETimerGroupingMode::ByType;
 
 	//////////////////////////////////////////////////
-	// Frame Type
+	// Aggregation Mode
 
-	TArray<TSharedPtr<ETraceFrameType>> ModeOptionsSource;
+	TArray<TSharedPtr<ETimerAggregationMode>> ModeOptionsSource;
 
-	TSharedPtr<SComboBox<TSharedPtr<ETraceFrameType>>> ModeComboBox;
+	TSharedPtr<SComboBox<TSharedPtr<ETimerAggregationMode>>> ModeComboBox;
 
-	ETraceFrameType ModeFrameType = ETraceFrameType::TraceFrameType_Game;
+	ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
 
 	//////////////////////////////////////////////////
 	// Sorting

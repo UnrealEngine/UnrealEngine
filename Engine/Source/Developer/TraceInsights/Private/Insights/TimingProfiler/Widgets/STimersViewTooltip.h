@@ -7,6 +7,9 @@
 #include "Widgets/IToolTip.h"
 #include "Widgets/SToolTip.h"
 
+// TraceInsights
+#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
+
 class SGridPanel;
 
 namespace UE::Insights
@@ -30,7 +33,7 @@ public:
 
 	static TSharedPtr<SToolTip> GetTableTooltip(const FTable& Table);
 	static TSharedPtr<SToolTip> GetColumnTooltip(const FTableColumn& Column);
-	static TSharedPtr<SToolTip> GetColumnTooltipForMode(const FTableColumn& Column, ETraceFrameType InAggregationMode);
+	static TSharedPtr<SToolTip> GetColumnTooltipForMode(const FTableColumn& Column, ETimerAggregationMode InAggregationMode);
 	static TSharedPtr<SToolTip> GetRowTooltip(const TSharedPtr<FTimerNode> TreeNodePtr);
 
 	static bool GetSource(const TSharedPtr<FTimerNode> TreeNodePtr, FText& OutSourcePrefix, FText& OutSourceSuffix);

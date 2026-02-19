@@ -1325,7 +1325,7 @@ void STimerTreeView::ShowColumn(const FName ColumnId)
 	ColumnArgs
 		.ColumnId(Column.GetId())
 		.DefaultLabel(Column.GetShortName())
-		.ToolTip(STimersViewTooltip::GetColumnTooltipForMode(Column, ETraceFrameType::TraceFrameType_Count))
+		.ToolTip(STimersViewTooltip::GetColumnTooltipForMode(Column, ETimerAggregationMode::Instance))
 		.HAlignHeader(Column.GetHorizontalAlignment())
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Fill)

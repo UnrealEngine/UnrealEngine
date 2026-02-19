@@ -11,6 +11,9 @@
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
+// TraceInsights
+#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
+
 namespace UE::Insights::TimingProfiler
 {
 
@@ -58,32 +61,30 @@ public:
 		: FTableColumn(InId)
 	{}
 
-	FText GetDescription(ETraceFrameType InAggregationMode) const
+	FText GetDescription(ETimerAggregationMode InAggregationMode) const
 	{
 		switch (InAggregationMode)
 		{
-		case TraceFrameType_Game:
+		case ETimerAggregationMode::GameFrame:
 			return GameFrame_Description;
-			break;
-		case TraceFrameType_Rendering:
+		case ETimerAggregationMode::RenderingFrame:
 			return RenderingFrame_Description;
-			break;
 		default:
 			return FTableColumn::GetDescription();
 		}
 	}
 
-	void SetDescription(ETraceFrameType InAggregationMode, FText InDescription)
+	void SetDescription(ETimerAggregationMode InAggregationMode, FText InDescription)
 	{
 		switch (InAggregationMode)
 		{
-		case TraceFrameType_Game:
+		case ETimerAggregationMode::GameFrame:
 			GameFrame_Description = InDescription;
 			break;
-		case TraceFrameType_Rendering:
+		case ETimerAggregationMode::RenderingFrame:
 			RenderingFrame_Description = InDescription;
 			break;
-		case TraceFrameType_Count:
+		case ETimerAggregationMode::Instance:
 			FTableColumn::SetDescription(InDescription);
 			break;
 		default:
