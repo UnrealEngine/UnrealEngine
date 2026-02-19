@@ -3730,6 +3730,12 @@ void UAnimDatabase::SampleAttributeData(
 					break;
 				}
 
+				case EAnimDatabaseAttributeType::Angle:
+				{
+					UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleRadians(OutAttributeData.AttributeData[FrameIdx][FrameAttributeOffset], FrameAttributes[FrameAttributeIdx], SequenceIndices[FrameIdx], SequenceTimes[FrameIdx], FrameRate);
+					break;
+				}
+
 				case EAnimDatabaseAttributeType::Location:
 				{
 					FVector3f LocationValue = FVector3f::ZeroVector;

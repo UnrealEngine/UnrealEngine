@@ -69,6 +69,78 @@ namespace UE::AnimDatabase::FrameAttribute::Private
 			}
 		}
 	}
+
+	static inline FString FrameAttributeFrameToString(const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 FrameIdx)
+	{
+		switch (FrameAttribute.Type)
+		{
+
+		case EAnimDatabaseAttributeType::Null:
+		{
+			return TEXT("null");
+		}
+
+		case EAnimDatabaseAttributeType::Bool:
+		{
+			return (FrameAttribute.FrameAttribute->AttributeData[0][FrameIdx] > 0.5f) ? TEXT("true") : TEXT("false");
+		}
+
+		case EAnimDatabaseAttributeType::Float:
+		case EAnimDatabaseAttributeType::Angle:
+		{
+			return FString::Printf(TEXT("%0.2f"), FrameAttribute.FrameAttribute->AttributeData[0][FrameIdx]);
+		}
+
+		case EAnimDatabaseAttributeType::Location:
+		case EAnimDatabaseAttributeType::Direction:
+		case EAnimDatabaseAttributeType::Scale:
+		case EAnimDatabaseAttributeType::LinearVelocity:
+		case EAnimDatabaseAttributeType::AngularVelocity:
+		case EAnimDatabaseAttributeType::ScalarVelocity:
+		{
+			return FString::Printf(TEXT("[%0.2f %0.2f %0.2f]"),
+				FrameAttribute.FrameAttribute->AttributeData[0][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[1][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[2][FrameIdx]);
+		}
+
+		case EAnimDatabaseAttributeType::Rotation:
+		{
+			return FString::Printf(TEXT("[%0.2f %0.2f %0.2f %0.2f]"),
+				FrameAttribute.FrameAttribute->AttributeData[0][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[1][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[2][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[3][FrameIdx]);
+		}
+
+		case EAnimDatabaseAttributeType::Transform:
+		{
+			return FString::Printf(TEXT("(Location=[%0.2f %0.2f %0.2f] Rotation=[%0.2f %0.2f %0.2f %0.2f] Scale=[%0.2f %0.2f %0.2f])"),
+				FrameAttribute.FrameAttribute->AttributeData[0][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[1][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[2][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[3][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[4][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[5][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[6][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[7][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[8][FrameIdx],
+				FrameAttribute.FrameAttribute->AttributeData[9][FrameIdx]);
+		}
+
+		case EAnimDatabaseAttributeType::Event:
+		{
+			return FrameAttribute.FrameAttribute->AttributeData[0][FrameIdx] > 0.5f ?
+				FString::Printf(TEXT("%0.2f"), FrameAttribute.FrameAttribute->AttributeData[1][FrameIdx]) :
+				TEXT("  --  ");
+		}
+
+		default:
+		{
+			return TEXT("Unknown");
+		}
+		}
+	}
 }
 
 bool FAnimDatabaseFrameAttribute::IsValid() const
@@ -210,6 +282,16 @@ FTransform FAnimDatabaseFrameAttribute::GetAsTransformDouble(const int32 FrameId
 			FrameAttribute->AttributeData[9][FrameIdx]));
 }
 
+float FAnimDatabaseFrameAttribute::GetAsAngleDegrees(const int32 FrameIdx) const
+{
+	return FMath::RadiansToDegrees(FrameAttribute->AttributeData[0][FrameIdx]);
+}
+
+float FAnimDatabaseFrameAttribute::GetAsAngleRadians(const int32 FrameIdx) const
+{
+	return FrameAttribute->AttributeData[0][FrameIdx];
+}
+
 bool FAnimDatabaseFrameAttribute::Serialize(FArchive& Ar)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimDatabaseFrameAttribute::Serialize);
@@ -310,7 +392,34 @@ int32 UAnimDatabaseFrameAttributeLibrary::AttributeTypeSize(const EAnimDatabaseA
 	case EAnimDatabaseAttributeType::Direction: return 3;
 	case EAnimDatabaseAttributeType::Transform: return 10;
 	case EAnimDatabaseAttributeType::Event: return 2;
+	case EAnimDatabaseAttributeType::Angle: return 1;
 	default: checkNoEntry(); return 0;
+	}
+}
+
+FString UAnimDatabaseFrameAttributeLibrary::AttributeTypeName(const EAnimDatabaseAttributeType Type)
+{
+	return AttributeTypeNameInternal(Type);
+}
+
+const TCHAR* UAnimDatabaseFrameAttributeLibrary::AttributeTypeNameInternal(const EAnimDatabaseAttributeType Type)
+{
+	switch (Type)
+	{
+	case EAnimDatabaseAttributeType::Null: return TEXT("Null");
+	case EAnimDatabaseAttributeType::Bool: return TEXT("Bool");
+	case EAnimDatabaseAttributeType::Float: return TEXT("Float");
+	case EAnimDatabaseAttributeType::Location: return TEXT("Location");
+	case EAnimDatabaseAttributeType::Rotation: return TEXT("Rotation");
+	case EAnimDatabaseAttributeType::Scale: return TEXT("Scale");
+	case EAnimDatabaseAttributeType::LinearVelocity: return TEXT("LinearVelocity");
+	case EAnimDatabaseAttributeType::AngularVelocity: return TEXT("AngularVelocity");
+	case EAnimDatabaseAttributeType::ScalarVelocity: return TEXT("ScalarVelocity");
+	case EAnimDatabaseAttributeType::Direction: return TEXT("Direction");
+	case EAnimDatabaseAttributeType::Transform: return TEXT("Transform");
+	case EAnimDatabaseAttributeType::Event: return TEXT("Event");
+	case EAnimDatabaseAttributeType::Angle: return TEXT("Angle");
+	default: return TEXT("Unknown");
 	}
 }
 
@@ -682,7 +791,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeEventFrameAt
 				if (bNearestFound)
 				{
 					Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = 1.0f;
-					Out.FrameAttribute->AttributeData[1][FrameOffset + FrameIdx] = NearestFrameDifference / FrameRate.AsDecimal();
+					Out.FrameAttribute->AttributeData[1][FrameOffset + FrameIdx] = NearestFrameDifference / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 				}
 				else
 				{
@@ -794,7 +903,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeTransformFra
 
 	if (Location.Type != EAnimDatabaseAttributeType::Location || Rotation.Type != EAnimDatabaseAttributeType::Rotation || Scale.Type != EAnimDatabaseAttributeType::Scale)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeTransformFrameAttribute: Invalid FrameAttribute Types. Got {Type0}, {Type1}, and {Type2}, Expected Location, Rotation, and Scale.", *UEnum::GetValueAsString(Location.Type), *UEnum::GetValueAsString(Rotation.Type), *UEnum::GetValueAsString(Scale.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeTransformFrameAttribute: Invalid FrameAttribute Types. Got {Type0}, {Type1}, and {Type2}, Expected Location, Rotation, and Scale.", AttributeTypeNameInternal(Location.Type), AttributeTypeNameInternal(Rotation.Type), AttributeTypeNameInternal(Scale.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -814,7 +923,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeTransformFra
 
 	if (Location.Type != EAnimDatabaseAttributeType::Location || Rotation.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeTransformFrameAttributeNoScale: Invalid FrameAttribute Types. Got {Type0} and {Type1}, Expected Location and Rotation.", *UEnum::GetValueAsString(Location.Type), *UEnum::GetValueAsString(Rotation.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeTransformFrameAttributeNoScale: Invalid FrameAttribute Types. Got {Type0} and {Type1}, Expected Location and Rotation.", AttributeTypeNameInternal(Location.Type), AttributeTypeNameInternal(Rotation.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -966,7 +1075,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAt
 
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 			{
-				Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = FrameIdx / FrameRate.AsDecimal();
+				Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = FrameIdx / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 			}
 		});
 
@@ -999,7 +1108,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAt
 
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 			{
-				Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = (FrameStart + FrameIdx) / FrameRate.AsDecimal();
+				Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = (FrameStart + FrameIdx) / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 			}
 		});
 
@@ -1043,7 +1152,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAt
 				if (Frames.FrameSet->FindNearestInRange(NearestEntry, NearestFrame, FrameDifference, RangeSequence, FrameStart + FrameIdx, FrameStart, FrameNum))
 				{
 					const int32 MatchingFrame = Frames.FrameSet->GetEntryFrame(NearestEntry, NearestFrame);
-					Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = MatchingFrame / FrameRate.AsDecimal();
+					Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = MatchingFrame / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 				}
 				else
 				{
@@ -1158,6 +1267,77 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeScaleFrameAt
 	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[0], (float)Scale.X);
 	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[1], (float)Scale.Y);
 	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[2], (float)Scale.Z);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeAngleFrameAttributeFromConstantDegrees(const FAnimDatabaseFrameRanges& FrameRanges, const float Value)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeAngleFrameAttributeFromConstantDegrees: Invalid FrameRanges.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
+	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
+	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[0], FMath::DegreesToRadians(Value));
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeAngleFrameAttributeFromConstantRadians(const FAnimDatabaseFrameRanges& FrameRanges, const float Value)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeAngleFrameAttributeFromConstantRadians: Invalid FrameRanges.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
+	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
+	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[0], Value);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeAngleFrameAttributeFromFloatDegrees(const FAnimDatabaseFrameAttribute& A)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeAngleFrameAttributeFromFloatDegrees: Invalid Frame Attribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeAngleFrameAttributeFromFloatDegrees: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = FrameAttributeCopy(A);
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	UE::Learning::FrameAttribute::MulConstantInplace(*Out.FrameAttribute, { UE_PI / 180.f });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeAngleFrameAttributeFromFloatRadians(const FAnimDatabaseFrameAttribute& A)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeAngleFrameAttributeFromFloatRadians: Invalid Frame Attribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeAngleFrameAttributeFromFloatRadians: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = FrameAttributeCopy(A);
+	Out.Type = EAnimDatabaseAttributeType::Angle;
 	return Out;
 }
 
@@ -3772,7 +3952,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolAtFrame(bool& OutBool
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeBoolAtFrame: FrameAttribute Types don't match. Got {Type}. Expected Bool.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeBoolAtFrame: FrameAttribute Types don't match. Got {Type}. Expected Bool.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutBool = false;
 		return false;
 	}
@@ -3803,7 +3983,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeFloatAtFrame(float& OutVa
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatAtFrame: FrameAttribute Types don't match. Got {Type}. Expected Float.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatAtFrame: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutValue = 0.0f;
 		return false;
 	}
@@ -3847,7 +4027,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationAtFrameFloat(FVec
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Location)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected Location.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected Location.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutLocation = FVector3f::ZeroVector;
 		return false;
 	}
@@ -3907,7 +4087,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotationAtFrameAsQuatFloa
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationAtFrameAsQuatFloat: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationAtFrameAsQuatFloat: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutRotation = FQuat4f::Identity;
 		return false;
 	}
@@ -3955,7 +4135,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeScaleAtFrameFloat(FVector
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Scale)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeScaleAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected Scale.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeScaleAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected Scale.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutScale = FVector3f::OneVector;
 		return false;
 	}
@@ -4002,7 +4182,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeLinearVelocityAtFrameFloa
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::LinearVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLinearVelocityAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected LinearVelocity.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLinearVelocityAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected LinearVelocity.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutLinearVelocity = FVector3f::ZeroVector;
 		return false;
 	}
@@ -4049,7 +4229,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngularVelocityAtFrameFlo
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::AngularVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngularVelocityAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected AngularVelocity.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngularVelocityAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected AngularVelocity.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutAngularVelocity = FVector3f::ZeroVector;
 		return false;
 	}
@@ -4096,7 +4276,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeScalarVelocityAtFrameFloa
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeScalarVelocityAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected ScalarVelocity.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeScalarVelocityAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected ScalarVelocity.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutScalarVelocity = FVector3f::ZeroVector;
 		return false;
 	}
@@ -4143,7 +4323,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeDirectionAtFrameFloat(FVe
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDirectionAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected Direction.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDirectionAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected Direction.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutDirection = FVector3f::ForwardVector;
 		return false;
 	}
@@ -4193,7 +4373,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeTransformAtFrameFloat(FTr
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformAtFrameFloat: FrameAttribute Types don't match. Got {Type}. Expected Transform.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutTransform = FTransform3f::Identity;
 		return false;
 	}
@@ -4238,7 +4418,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeEventAtFrame(bool& OutTim
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Event)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEventAtFrame: FrameAttribute Types don't match. Got {Type}. Expected Event.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEventAtFrame: FrameAttribute Types don't match. Got {Type}. Expected Event.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutTimeUntilEventKnown = false;
 		OutTimeUntilEvent = UE_MAX_FLT;
 		return false;
@@ -4258,6 +4438,68 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeEventAtFrame(bool& OutTim
 
 	OutTimeUntilEventKnown = FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset] == 1.0f;
 	OutTimeUntilEvent = OutTimeUntilEventKnown ? FrameAttribute.FrameAttribute->AttributeData[1][RangeOffset] : UE_MAX_FLT;
+	return true;
+}
+
+bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleAtFrameDegrees(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const int32 FrameIdx)
+{
+	if (!FrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleAtFrameDegrees: Invalid FrameAttribute.");
+		OutValue = 0.0f;
+		return false;
+	}
+
+	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleAtFrameDegrees: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(FrameAttribute.Type));
+		OutValue = 0.0f;
+		return false;
+	}
+
+	int32 EntryIdx = INDEX_NONE;
+	int32 RangeIdx = INDEX_NONE;
+	int32 RangeFrame = INDEX_NONE;
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.Find(EntryIdx, RangeIdx, RangeFrame, SequenceIdx, FrameIdx))
+	{
+		OutValue = 0.0f;
+		return false;
+	}
+
+	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx) + RangeFrame;
+
+	OutValue = FMath::RadiansToDegrees(FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset]);
+	return true;
+}
+
+bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleAtFrameRadians(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const int32 FrameIdx)
+{
+	if (!FrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleAtFrameRadians: Invalid FrameAttribute.");
+		OutValue = 0.0f;
+		return false;
+	}
+
+	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleAtFrameRadians: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(FrameAttribute.Type));
+		OutValue = 0.0f;
+		return false;
+	}
+
+	int32 EntryIdx = INDEX_NONE;
+	int32 RangeIdx = INDEX_NONE;
+	int32 RangeFrame = INDEX_NONE;
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.Find(EntryIdx, RangeIdx, RangeFrame, SequenceIdx, FrameIdx))
+	{
+		OutValue = 0.0f;
+		return false;
+	}
+
+	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx) + RangeFrame;
+
+	OutValue = FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset];
 	return true;
 }
 
@@ -4335,7 +4577,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleBool(bool& OutBool,
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleBool: FrameAttribute Types don't match. Got {Type}. Expected Bool.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleBool: FrameAttribute Types don't match. Got {Type}. Expected Bool.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutBool = false;
 		return false;
 	}
@@ -4343,7 +4585,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleBool(bool& OutBool,
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutBool = false;
 		return false;
@@ -4351,7 +4593,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleBool(bool& OutBool,
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 	const int64 SampleFrameNearest = UE::AnimDatabase::Math::ComputeNearestSampleFrame(RangeTime / RangeFrameTime, RangeLength);
 
 	OutBool = FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrameNearest] == 1.0f;
@@ -4369,7 +4611,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(float& OutVal
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleFloat: FrameAttribute Types don't match. Got {Type}. Expected Float.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleFloat: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutValue = 0.0f;
 		return false;
 	}
@@ -4377,7 +4619,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(float& OutVal
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutValue = 0.0f;
 		return false;
@@ -4385,7 +4627,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(float& OutVal
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -4486,7 +4728,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocationFloat(FVect
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Location)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleLocationFloat: FrameAttribute Types don't match. Got {Type}. Expected Location.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleLocationFloat: FrameAttribute Types don't match. Got {Type}. Expected Location.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutLocation = FVector3f::ZeroVector;
 		return false;
 	}
@@ -4494,7 +4736,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocationFloat(FVect
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutLocation = FVector3f::ZeroVector;
 		return false;
@@ -4502,7 +4744,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocationFloat(FVect
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -4596,7 +4838,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleRotationAsQuatFloat
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleRotationAsQuatFloat: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleRotationAsQuatFloat: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutRotation = FQuat4f::Identity;
 		return false;
 	}
@@ -4604,7 +4846,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleRotationAsQuatFloat
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutRotation = FQuat4f::Identity;
 		return false;
@@ -4612,7 +4854,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleRotationAsQuatFloat
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -4693,7 +4935,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScaleFloat(FVector3
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Scale)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleScaleFloat: FrameAttribute Types don't match. Got {Type}. Expected Scale.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleScaleFloat: FrameAttribute Types don't match. Got {Type}. Expected Scale.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutScale = FVector3f::OneVector;
 		return false;
 	}
@@ -4701,7 +4943,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScaleFloat(FVector3
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutScale = FVector3f::OneVector;
 		return false;
@@ -4709,7 +4951,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScaleFloat(FVector3
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -4790,7 +5032,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLinearVelocityFloat
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::LinearVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleLinearVelocityFloat: FrameAttribute Types don't match. Got {Type}. Expected LinearVelocity.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleLinearVelocityFloat: FrameAttribute Types don't match. Got {Type}. Expected LinearVelocity.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutLinearVelocity = FVector3f::ZeroVector;
 		return false;
 	}
@@ -4798,7 +5040,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLinearVelocityFloat
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutLinearVelocity = FVector3f::ZeroVector;
 		return false;
@@ -4806,7 +5048,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLinearVelocityFloat
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -4887,7 +5129,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngularVelocityFloa
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::AngularVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleAngularVelocityFloat: FrameAttribute Types don't match. Got {Type}. Expected AngularVelocity.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleAngularVelocityFloat: FrameAttribute Types don't match. Got {Type}. Expected AngularVelocity.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutAngularVelocity = FVector3f::ZeroVector;
 		return false;
 	}
@@ -4895,7 +5137,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngularVelocityFloa
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutAngularVelocity = FVector3f::ZeroVector;
 		return false;
@@ -4903,7 +5145,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngularVelocityFloa
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -4984,7 +5226,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScalarVelocityFloat
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleScalarVelocityFloat: FrameAttribute Types don't match. Got {Type}. Expected ScalarVelocity.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleScalarVelocityFloat: FrameAttribute Types don't match. Got {Type}. Expected ScalarVelocity.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutScalarVelocity = FVector3f::ZeroVector;
 		return false;
 	}
@@ -4992,7 +5234,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScalarVelocityFloat
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutScalarVelocity = FVector3f::ZeroVector;
 		return false;
@@ -5000,7 +5242,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScalarVelocityFloat
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -5081,7 +5323,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleDirectionFloat(FVec
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleDirectionFloat: FrameAttribute Types don't match. Got {Type}. Expected Direction.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleDirectionFloat: FrameAttribute Types don't match. Got {Type}. Expected Direction.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutDirection = FVector3f::ForwardVector;
 		return false;
 	}
@@ -5089,7 +5331,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleDirectionFloat(FVec
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutDirection = FVector3f::ForwardVector;
 		return false;
@@ -5097,7 +5339,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleDirectionFloat(FVec
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -5181,7 +5423,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FTra
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleTransformFloat: FrameAttribute Types don't match. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleTransformFloat: FrameAttribute Types don't match. Got {Type}. Expected Transform.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutTransform = FTransform3f::Identity;
 		return false;
 	}
@@ -5189,7 +5431,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FTra
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutTransform = FTransform3f::Identity;
 		return false;
@@ -5197,7 +5439,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FTra
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
 	float SampleAlpha;
@@ -5326,7 +5568,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleEvent(bool& OutTime
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Event)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleEvent: FrameAttribute Types don't match. Got {Type}. Expected Event.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleEvent: FrameAttribute Types don't match. Got {Type}. Expected Event.", AttributeTypeNameInternal(FrameAttribute.Type));
 		OutTimeUntilEventKnown = false;
 		OutTimeUntilEvent = UE_MAX_FLT;
 		return false;
@@ -5335,7 +5577,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleEvent(bool& OutTime
 	int32 EntryIdx = INDEX_NONE;
 	int32 RangeIdx = INDEX_NONE;
 	float RangeTime = 1.0f;
-	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FrameRate.AsDecimal()))
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
 	{
 		OutTimeUntilEventKnown = false;
 		OutTimeUntilEvent = UE_MAX_FLT;
@@ -5344,7 +5586,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleEvent(bool& OutTime
 
 	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
 	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-	const float RangeFrameTime = 1.0f / FrameRate.AsDecimal();
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
 	int64 SampleFrame1, SampleFrame2;
 	float SampleAlpha;
@@ -5372,6 +5614,174 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleEvent(bool& OutTime
 	{
 		OutTimeUntilEventKnown = false;
 		OutTimeUntilEvent = UE_MAX_FLT;
+	}
+
+	return true;
+}
+
+bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleDegrees(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const float SequenceTime, const FFrameRate& FrameRate)
+{
+	if (!FrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleAngleDegrees: Invalid FrameAttribute.");
+		OutValue = 0.0f;
+		return false;
+	}
+
+	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleAngleDegrees: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(FrameAttribute.Type));
+		OutValue = 0.0f;
+		return false;
+	}
+
+	int32 EntryIdx = INDEX_NONE;
+	int32 RangeIdx = INDEX_NONE;
+	float RangeTime = 1.0f;
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
+	{
+		OutValue = 0.0f;
+		return false;
+	}
+
+	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
+	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
+
+	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
+	float SampleAlpha;
+	UE::AnimDatabase::Math::ComputeCubicSampleFramesAndAlpha(
+		SampleFrame0,
+		SampleFrame1,
+		SampleFrame2,
+		SampleFrame3,
+		SampleAlpha,
+		RangeTime / RangeFrameTime,
+		RangeLength);
+
+	if (SampleFrame0 == SampleFrame1 && SampleFrame2 == SampleFrame3)
+	{
+		UE::AnimDatabase::Math::AngleInterpolateLinear(
+			OutValue,
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
+			SampleAlpha,
+			RangeFrameTime);
+		OutValue = FMath::RadiansToDegrees(OutValue);
+	}
+	else if (SampleFrame0 == SampleFrame1)
+	{
+		UE::AnimDatabase::Math::AngleInterpolateCubicMonoStart(
+			OutValue,
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
+			SampleAlpha,
+			RangeFrameTime);
+		OutValue = FMath::RadiansToDegrees(OutValue);
+	}
+	else if (SampleFrame2 == SampleFrame3)
+	{
+		UE::AnimDatabase::Math::AngleInterpolateCubicMonoEnd(
+			OutValue,
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame0],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
+			SampleAlpha, RangeFrameTime);
+		OutValue = FMath::RadiansToDegrees(OutValue);
+	}
+	else
+	{
+		UE::AnimDatabase::Math::AngleInterpolateCubicMono(
+			OutValue,
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame0],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
+			SampleAlpha, RangeFrameTime);
+		OutValue = FMath::RadiansToDegrees(OutValue);
+	}
+
+	return true;
+}
+
+bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleRadians(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const float SequenceTime, const FFrameRate& FrameRate)
+{
+	if (!FrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleAngleRadians: Invalid FrameAttribute.");
+		OutValue = 0.0f;
+		return false;
+	}
+
+	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSampleAngleRadians: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(FrameAttribute.Type));
+		OutValue = 0.0f;
+		return false;
+	}
+
+	int32 EntryIdx = INDEX_NONE;
+	int32 RangeIdx = INDEX_NONE;
+	float RangeTime = 1.0f;
+	if (!FrameAttribute.FrameAttribute->FrameRangeSet.FindTime(EntryIdx, RangeIdx, RangeTime, SequenceIdx, SequenceTime, 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER)))
+	{
+		OutValue = 0.0f;
+		return false;
+	}
+
+	const int32 RangeOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
+	const int32 RangeLength = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+	const float RangeFrameTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
+
+	int64 SampleFrame0, SampleFrame1, SampleFrame2, SampleFrame3;
+	float SampleAlpha;
+	UE::AnimDatabase::Math::ComputeCubicSampleFramesAndAlpha(
+		SampleFrame0,
+		SampleFrame1,
+		SampleFrame2,
+		SampleFrame3,
+		SampleAlpha,
+		RangeTime / RangeFrameTime,
+		RangeLength);
+
+	if (SampleFrame0 == SampleFrame1 && SampleFrame2 == SampleFrame3)
+	{
+		UE::AnimDatabase::Math::AngleInterpolateLinear(
+			OutValue,
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
+			SampleAlpha,
+			RangeFrameTime);
+	}
+	else if (SampleFrame0 == SampleFrame1)
+	{
+		UE::AnimDatabase::Math::AngleInterpolateCubicMonoStart(
+			OutValue,
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
+			SampleAlpha,
+			RangeFrameTime);
+	}
+	else if (SampleFrame2 == SampleFrame3)
+	{
+		UE::AnimDatabase::Math::AngleInterpolateCubicMonoEnd(
+			OutValue,
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame0],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
+			SampleAlpha, RangeFrameTime);
+	}
+	else
+	{
+		UE::AnimDatabase::Math::AngleInterpolateCubicMono(
+			OutValue,
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame0],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
+			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
+			SampleAlpha, RangeFrameTime);
 	}
 
 	return true;
@@ -5466,7 +5876,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToBoolArrayView(const TAr
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToBoolArrayView: Incorrect FrameAttribute Type. Expected Bool, got {Type}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToBoolArrayView: Incorrect FrameAttribute Type. Expected Bool, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return;
 	}
 
@@ -5495,7 +5905,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToFloatArrayView(const TA
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToFloatArrayView: Incorrect FrameAttribute Type. Expected Float, got {Type}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToFloatArrayView: Incorrect FrameAttribute Type. Expected Float, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return;
 	}
 
@@ -5529,7 +5939,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToVectorArrayView(TArray<
 		FrameAttribute.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		FrameAttribute.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToVectorArrayView: Incorrect FrameAttribute Type. Expected Location, Direction, Scale or Velocity, got {Type}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToVectorArrayView: Incorrect FrameAttribute Type. Expected Location, Direction, Scale or Velocity, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return;
 	}
 
@@ -5575,6 +5985,11 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToVectorArrayView(TArray<
 		}
 	}
 	break;
+
+	default:
+	{
+		checkNoEntry();
+	}
 	}
 
 }
@@ -5595,7 +6010,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToQuatArrayView(TArray<FQ
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToQuatArray: Incorrect FrameAttribute Type. Expected Rotation, got {Type}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToQuatArray: Incorrect FrameAttribute Type. Expected Rotation, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return;
 	}
 
@@ -5624,7 +6039,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToRotatorArrayView(TArray
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToRotatorArrayView: Incorrect FrameAttribute Type. Expected Rotation, got {Type}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToRotatorArrayView: Incorrect FrameAttribute Type. Expected Rotation, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return;
 	}
 
@@ -5653,7 +6068,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToTransformArrayView(TArr
 
 	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToTransformArrayView: Incorrect FrameAttribute Type. Expected Transform, got {Type}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToTransformArrayView: Incorrect FrameAttribute Type. Expected Transform, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return;
 	}
 
@@ -5663,6 +6078,64 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToTransformArrayView(TArr
 	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 	{
 		OutArray[FrameIdx] = FrameAttribute.GetAsTransformDouble(FrameIdx);
+	}
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToAngleArrayDegrees(TArray<float>& OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute)
+{
+	OutArray.SetNumZeroed(FrameAttributeTotalFrameNum(FrameAttribute));
+	FrameAttributeToAngleArrayViewDegrees(OutArray, FrameAttribute);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToAngleArrayViewDegrees(const TArrayView<float> OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute)
+{
+	if (!FrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToAngleArrayViewDegrees: Invalid FrameAttribute.");
+		return;
+	}
+
+	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToAngleArrayViewDegrees: Incorrect FrameAttribute Type. Expected Angle, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
+		return;
+	}
+
+	const int32 FrameNum = FrameAttributeTotalFrameNum(FrameAttribute);
+	check(OutArray.Num() == FrameNum);
+
+	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	{
+		OutArray[FrameIdx] = FrameAttribute.GetAsAngleDegrees(FrameIdx);
+	}
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToAngleArrayRadians(TArray<float>& OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute)
+{
+	OutArray.SetNumZeroed(FrameAttributeTotalFrameNum(FrameAttribute));
+	FrameAttributeToAngleArrayViewRadians(OutArray, FrameAttribute);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeToAngleArrayViewRadians(const TArrayView<float> OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute)
+{
+	if (!FrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToAngleArrayViewRadians: Invalid FrameAttribute.");
+		return;
+	}
+
+	if (FrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToAngleArrayViewRadians: Incorrect FrameAttribute Type. Expected Angle, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
+		return;
+	}
+
+	const int32 FrameNum = FrameAttributeTotalFrameNum(FrameAttribute);
+	check(OutArray.Num() == FrameNum);
+
+	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+	{
+		OutArray[FrameIdx] = FrameAttribute.GetAsAngleRadians(FrameIdx);
 	}
 }
 
@@ -5682,7 +6155,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLo
 
 	if (LocationFrameAttribute.Type != EAnimDatabaseAttributeType::Location)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationMatchingDistance: Incorrect FrameAttribute Type. Expected Location, got {Type}.", *UEnum::GetValueAsString(LocationFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationMatchingDistance: Incorrect FrameAttribute Type. Expected Location, got {Type}.", AttributeTypeNameInternal(LocationFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -5714,7 +6187,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 
 	if (DirectionFrameAttribute.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDirectionMatchingDistance: Incorrect FrameAttribute Type. Expected Direction, got {Type}.", *UEnum::GetValueAsString(DirectionFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDirectionMatchingDistance: Incorrect FrameAttribute Type. Expected Direction, got {Type}.", AttributeTypeNameInternal(DirectionFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -5747,7 +6220,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeRo
 
 	if (RotationFrameAttribute.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationMatchingDistance: Incorrect FrameAttribute Type. Expected Rotation, got {Type}.", *UEnum::GetValueAsString(RotationFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationMatchingDistance: Incorrect FrameAttribute Type. Expected Rotation, got {Type}.", AttributeTypeNameInternal(RotationFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -5782,7 +6255,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeVe
 		VelocityFrameAttribute.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		VelocityFrameAttribute.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeVelocityMatchingDistance: Incorrect FrameAttribute Type. Expected LinearVelocity, AngularVelocity, or ScalarVelocity, got {Type}.", *UEnum::GetValueAsString(VelocityFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeVelocityMatchingDistance: Incorrect FrameAttribute Type. Expected LinearVelocity, AngularVelocity, or ScalarVelocity, got {Type}.", AttributeTypeNameInternal(VelocityFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -5815,7 +6288,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeEv
 
 	if (EventFrameAttribute.Type != EAnimDatabaseAttributeType::Event)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEventMatchingDistance: Incorrect FrameAttribute Type. Expected Event, got {Type}.", *UEnum::GetValueAsString(EventFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEventMatchingDistance: Incorrect FrameAttribute Type. Expected Event, got {Type}.", AttributeTypeNameInternal(EventFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -5864,7 +6337,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeIn
 	if (LocationFrameAttribute.Type != EAnimDatabaseAttributeType::Location ||
 		VelocityFrameAttribute.Type != EAnimDatabaseAttributeType::LinearVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeInertializationMatchingDistance: Incorrect FrameAttribute Type. Expected Location and LinearVelocity, got {Type0} and {Type1}.", *UEnum::GetValueAsString(LocationFrameAttribute.Type), *UEnum::GetValueAsString(VelocityFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeInertializationMatchingDistance: Incorrect FrameAttribute Type. Expected Location and LinearVelocity, got {Type0} and {Type1}.", AttributeTypeNameInternal(LocationFrameAttribute.Type), AttributeTypeNameInternal(VelocityFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -5904,7 +6377,7 @@ float UAnimDatabaseFrameAttributeLibrary::FrameAttributeAverageStd(const FAnimDa
 		FrameAttribute.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		FrameAttribute.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAverageStd: Incorrect FrameAttribute Type. Expected Float, Location, LinearVelocity, AngularVelocity, or ScalarVelocity, got {Type}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAverageStd: Incorrect FrameAttribute Type. Expected Float, Location, LinearVelocity, AngularVelocity, or ScalarVelocity, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return 0.0f;
 	}
 
@@ -5989,7 +6462,7 @@ void UAnimDatabaseFrameAttributeLibrary::FindFrameAttributeMinimum(
 		OutSequenceIdx = INDEX_NONE;
 		OutSequenceFrame = INDEX_NONE;
 		OutMinimumValue = 0.0f;
-		UE_LOGFMT(LogAnimDatabase, Error, "FindFrameAttributeMinimum: Incorrect FrameAttribute Type. Expected Float, got {Type}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FindFrameAttributeMinimum: Incorrect FrameAttribute Type. Expected Float, got {Type}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return;
 	}
 
@@ -6080,7 +6553,7 @@ void UAnimDatabaseFrameAttributeLibrary::FindFrameAttributeMaximum(
 		OutSequenceIdx = INDEX_NONE;
 		OutSequenceFrame = INDEX_NONE;
 		OutMaximumValue = 0.0f;
-		UE_LOGFMT(LogAnimDatabase, Error, "FindFrameAttributeMaximum: Incorrect FrameAttribute Type. Expected Float, got {FrameAttribute}.", *UEnum::GetValueAsString(FrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FindFrameAttributeMaximum: Incorrect FrameAttribute Type. Expected Float, got {FrameAttribute}.", AttributeTypeNameInternal(FrameAttribute.Type));
 		return;
 	}
 
@@ -6144,21 +6617,21 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAd
 		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Float) ||
 		(A.Type == EAnimDatabaseAttributeType::Bool && B.Type == EAnimDatabaseAttributeType::Float) ||
 		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Bool) ||
-		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location)))
+		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) ||
+		(A.Type == EAnimDatabaseAttributeType::Angle && B.Type == EAnimDatabaseAttributeType::Angle)))
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAdd: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", *UEnum::GetValueAsString(A.Type), *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAdd: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
 	EAnimDatabaseAttributeType OutputType = EAnimDatabaseAttributeType::Float;
-	if (A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location)
-	{
-		OutputType = EAnimDatabaseAttributeType::Location;
-	}
+	if (A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) { OutputType = EAnimDatabaseAttributeType::Location; }
+	if (A.Type == EAnimDatabaseAttributeType::Angle && B.Type == EAnimDatabaseAttributeType::Angle) { OutputType = EAnimDatabaseAttributeType::Angle; }
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = OutputType;
 	UE::Learning::FrameAttribute::Add(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+	if (Out.Type == EAnimDatabaseAttributeType::Angle) { UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute); }
 	return Out;
 }
 
@@ -6174,21 +6647,21 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSu
 		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Float) ||
 		(A.Type == EAnimDatabaseAttributeType::Bool && B.Type == EAnimDatabaseAttributeType::Float) ||
 		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Bool) ||
-		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location)))
+		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) ||
+		(A.Type == EAnimDatabaseAttributeType::Angle && B.Type == EAnimDatabaseAttributeType::Angle)))
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtract: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", *UEnum::GetValueAsString(A.Type), *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtract: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
 	EAnimDatabaseAttributeType OutputType = EAnimDatabaseAttributeType::Float;
-	if (A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location)
-	{
-		OutputType = EAnimDatabaseAttributeType::Location;
-	}
+	if (A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) { OutputType = EAnimDatabaseAttributeType::Location; }
+	if (A.Type == EAnimDatabaseAttributeType::Angle && B.Type == EAnimDatabaseAttributeType::Angle) { OutputType = EAnimDatabaseAttributeType::Angle; }
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = OutputType;
 	UE::Learning::FrameAttribute::Sub(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+	if (Out.Type == EAnimDatabaseAttributeType::Angle) { UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute); }
 	return Out;
 }
 
@@ -6205,9 +6678,11 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Float) ||
 		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) ||
 		(A.Type == EAnimDatabaseAttributeType::Rotation && B.Type == EAnimDatabaseAttributeType::Rotation) ||
-		(A.Type == EAnimDatabaseAttributeType::Transform && B.Type == EAnimDatabaseAttributeType::Transform)))
+		(A.Type == EAnimDatabaseAttributeType::Transform && B.Type == EAnimDatabaseAttributeType::Transform) ||
+		(A.Type == EAnimDatabaseAttributeType::Angle && B.Type == EAnimDatabaseAttributeType::Float) ||
+		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Angle)))
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiply: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", *UEnum::GetValueAsString(A.Type), *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiply: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6233,6 +6708,14 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 		UE::Learning::FrameAttribute::TransformMul(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
 		return Out;
 	}
+	else if (A.Type == EAnimDatabaseAttributeType::Angle || B.Type == EAnimDatabaseAttributeType::Angle)
+	{
+		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+		Out.Type = EAnimDatabaseAttributeType::Angle;
+		UE::Learning::FrameAttribute::Mul(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+		UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
+		return Out;
+	}
 	else
 	{
 		checkNoEntry();
@@ -6252,9 +6735,11 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Float) ||
 		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) ||
 		(A.Type == EAnimDatabaseAttributeType::Rotation && B.Type == EAnimDatabaseAttributeType::Rotation) ||
-		(A.Type == EAnimDatabaseAttributeType::Transform && B.Type == EAnimDatabaseAttributeType::Transform)))
+		(A.Type == EAnimDatabaseAttributeType::Transform && B.Type == EAnimDatabaseAttributeType::Transform) ||
+		(A.Type == EAnimDatabaseAttributeType::Angle && B.Type == EAnimDatabaseAttributeType::Float) ||
+		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Angle)))
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivide: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", *UEnum::GetValueAsString(A.Type), *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivide: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6280,6 +6765,14 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 		UE::Learning::FrameAttribute::TransformDiv(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
 		return Out;
 	}
+	else if (A.Type == EAnimDatabaseAttributeType::Angle || B.Type == EAnimDatabaseAttributeType::Angle)
+	{
+		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+		Out.Type = EAnimDatabaseAttributeType::Angle;
+		UE::Learning::FrameAttribute::Div(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+		UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
+		return Out;
+	}
 	else
 	{
 		checkNoEntry();
@@ -6300,9 +6793,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAd
 		A.Type != EAnimDatabaseAttributeType::Scale &&
 		A.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
-		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
+		A.Type != EAnimDatabaseAttributeType::ScalarVelocity &&
+		A.Type != EAnimDatabaseAttributeType::Angle)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAddFloat: FrameAttribute Type not valid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAddFloat: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6311,6 +6805,11 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAd
 	if (A.Type == EAnimDatabaseAttributeType::Float)
 	{
 		UE::Learning::FrameAttribute::AddConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+	}
+	else if (A.Type == EAnimDatabaseAttributeType::Angle)
+	{
+		UE::Learning::FrameAttribute::AddConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+		UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
 	}
 	else
 	{
@@ -6332,9 +6831,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSu
 		A.Type != EAnimDatabaseAttributeType::Scale &&
 		A.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
-		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
+		A.Type != EAnimDatabaseAttributeType::ScalarVelocity &&
+		A.Type != EAnimDatabaseAttributeType::Angle)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtractFloat: FrameAttribute Type not valid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtractFloat: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6343,6 +6843,11 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSu
 	if (A.Type == EAnimDatabaseAttributeType::Float)
 	{
 		UE::Learning::FrameAttribute::SubConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+	}
+	else if (A.Type == EAnimDatabaseAttributeType::Angle)
+	{
+		UE::Learning::FrameAttribute::SubConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+		UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
 	}
 	else
 	{
@@ -6364,9 +6869,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 		A.Type != EAnimDatabaseAttributeType::Scale &&
 		A.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
-		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
+		A.Type != EAnimDatabaseAttributeType::ScalarVelocity &&
+		A.Type != EAnimDatabaseAttributeType::Angle)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiplyFloat: FrameAttribute Type not valid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiplyFloat: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6375,6 +6881,11 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 	if (A.Type == EAnimDatabaseAttributeType::Float)
 	{
 		UE::Learning::FrameAttribute::MulConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+	}
+	else if (A.Type == EAnimDatabaseAttributeType::Angle)
+	{
+		UE::Learning::FrameAttribute::MulConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+		UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
 	}
 	else
 	{
@@ -6396,9 +6907,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 		A.Type != EAnimDatabaseAttributeType::Scale &&
 		A.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
-		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
+		A.Type != EAnimDatabaseAttributeType::ScalarVelocity &&
+		A.Type != EAnimDatabaseAttributeType::Angle)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivideFloat: FrameAttribute Type not valid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivideFloat: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6407,6 +6919,11 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 	if (A.Type == EAnimDatabaseAttributeType::Float)
 	{
 		UE::Learning::FrameAttribute::DivConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+	}
+	else if (A.Type == EAnimDatabaseAttributeType::Angle)
+	{
+		UE::Learning::FrameAttribute::DivConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+		UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
 	}
 	else
 	{
@@ -6429,7 +6946,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAd
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAddVector: FrameAttribute Type not valid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAddVector: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6455,7 +6972,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSu
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtractVector: FrameAttribute Type not valid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtractVector: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6479,7 +6996,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiplyVector: FrameAttribute Type not valid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiplyVector: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6503,7 +7020,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivideVector: FrameAttribute Type not valid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivideVector: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6525,7 +7042,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeQu
 
 	if (B.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeQuatMultiply: FrameAttribute Type not valid. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeQuatMultiply: FrameAttribute Type not valid. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6547,7 +7064,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeQu
 
 	if (B.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeQuatDivide: FrameAttribute Type not valid. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeQuatDivide: FrameAttribute Type not valid. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6569,7 +7086,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 
 	if (A.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiplyQuat: FrameAttribute Type not valid. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiplyQuat: FrameAttribute Type not valid. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6591,7 +7108,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 
 	if (A.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivideQuat: FrameAttribute Type not valid. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivideQuat: FrameAttribute Type not valid. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6613,7 +7130,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTr
 
 	if (B.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformMultiply: FrameAttribute Type not valid. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformMultiply: FrameAttribute Type not valid. Got {Type}. Expected Transform.", AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6635,7 +7152,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTr
 
 	if (B.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformDivide: FrameAttribute Type not valid. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformDivide: FrameAttribute Type not valid. Got {Type}. Expected Transform.", AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6657,7 +7174,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 
 	if (A.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiplyTransform: FrameAttribute Type not valid. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMultiplyTransform: FrameAttribute Type not valid. Got {Type}. Expected Transform.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6679,7 +7196,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 
 	if (A.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivideTransform: FrameAttribute Type not valid. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDivideTransform: FrameAttribute Type not valid. Got {Type}. Expected Transform.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6704,7 +7221,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTr
 		B.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		B.Type != EAnimDatabaseAttributeType::AngularVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformApply: FrameAttribute Type not valid. Got {Type}. Expected Location, Direction, LinearVelocity or AngularVelocity.", *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformApply: FrameAttribute Type not valid. Got {Type}. Expected Location, Direction, LinearVelocity or AngularVelocity.", AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6722,6 +7239,98 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTr
 	{
 		UE::Learning::FrameAttribute::TransformConstantApplyNoTranslationScale(*Out.FrameAttribute, (FTransform3f)A, *B.FrameAttribute);
 	}
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAddAngleDegrees(const FAnimDatabaseFrameAttribute& A, const float B)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeAddAngleDegrees);
+
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAddAngleDegrees: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAddAngleDegrees: FrameAttribute Type not valid. Got {Type}. Expected Angle.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = A.Type;
+	UE::Learning::FrameAttribute::AddConstant(*Out.FrameAttribute, *A.FrameAttribute, { FMath::DegreesToRadians(B) });
+	UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSubtractAngleDegrees(const FAnimDatabaseFrameAttribute& A, const float B)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeSubtractAngleDegrees);
+
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtractAngleDegrees: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtractAngleDegrees: FrameAttribute Type not valid. Got {Type}. Expected Angle.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = A.Type;
+	UE::Learning::FrameAttribute::SubConstant(*Out.FrameAttribute, *A.FrameAttribute, { FMath::DegreesToRadians(B) });
+	UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAddAngleRadians(const FAnimDatabaseFrameAttribute& A, const float B)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeAddAngleRadians);
+
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAddAngleRadians: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAddAngleRadians: FrameAttribute Type not valid. Got {Type}. Expected Angle.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = A.Type;
+	UE::Learning::FrameAttribute::AddConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+	UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSubtractAngleRadians(const FAnimDatabaseFrameAttribute& A, const float B)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeSubtractAngleRadians);
+
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtractAngleRadians: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSubtractAngleRadians: FrameAttribute Type not valid. Got {Type}. Expected Angle.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = A.Type;
+	UE::Learning::FrameAttribute::SubConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+	UE::Learning::FrameAttribute::WrapAngleInplace(*Out.FrameAttribute);
 	return Out;
 }
 
@@ -6805,7 +7414,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeRo
 		(Vector.Type != EAnimDatabaseAttributeType::LinearVelocity) &&
 		(Vector.Type != EAnimDatabaseAttributeType::AngularVelocity)))
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotate: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Rotation and Location, Direction, or Velocity.", *UEnum::GetValueAsString(Rotation.Type), *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotate: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Rotation and Location, Direction, or Velocity.", AttributeTypeNameInternal(Rotation.Type), AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6829,7 +7438,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeUn
 		(Vector.Type != EAnimDatabaseAttributeType::LinearVelocity) &&
 		(Vector.Type != EAnimDatabaseAttributeType::AngularVelocity)))
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeUnrotate: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Rotation and Location, Direction, or Velocity.", *UEnum::GetValueAsString(Rotation.Type), *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeUnrotate: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Rotation and Location, Direction, or Velocity.", AttributeTypeNameInternal(Rotation.Type), AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6852,7 +7461,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeQu
 		Vector.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		Vector.Type != EAnimDatabaseAttributeType::AngularVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeQuatRotate: FrameAttribute Types don't match. Got {Type1}. Expected Location, Direction, or Velocity.", *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeQuatRotate: FrameAttribute Types don't match. Got {Type1}. Expected Location, Direction, or Velocity.", AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6875,7 +7484,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeQu
 		Vector.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		Vector.Type != EAnimDatabaseAttributeType::AngularVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeQuatUnrotate: FrameAttribute Types don't match. Got {Type1}. Expected Location, Direction, or Velocity.", *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeQuatUnrotate: FrameAttribute Types don't match. Got {Type1}. Expected Location, Direction, or Velocity.", AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6977,7 +7586,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeRo
 
 	if (Rotation.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotateDirection: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(Rotation.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotateDirection: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(Rotation.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -6997,7 +7606,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeUn
 
 	if (Rotation.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeUnrotateDirection: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(Rotation.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeUnrotateDirection: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(Rotation.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7017,7 +7626,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeRo
 
 	if (Directions.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationBetweenDirection: FrameAttribute Types don't match. Got {Type}. Expected Direction.", *UEnum::GetValueAsString(Directions.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationBetweenDirection: FrameAttribute Types don't match. Got {Type}. Expected Direction.", AttributeTypeNameInternal(Directions.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7041,7 +7650,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributePr
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeProject: FrameAttribute Types don't match. Got {Type}. Expected Location, Direction or Velocity.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeProject: FrameAttribute Types don't match. Got {Type}. Expected Location, Direction or Velocity.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7061,6 +7670,20 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributePr
 	return Out;
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeCopy(const FAnimDatabaseFrameAttribute& A)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeCopy: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = A.Type;
+	UE::Learning::FrameAttribute::Copy(*Out.FrameAttribute, *A.FrameAttribute);
+	return Out;
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeNegate(const FAnimDatabaseFrameAttribute& A)
 {
 	if (!A.IsValid())
@@ -7075,9 +7698,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeNe
 		A.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		A.Type != EAnimDatabaseAttributeType::ScalarVelocity &&
-		A.Type != EAnimDatabaseAttributeType::Direction)
+		A.Type != EAnimDatabaseAttributeType::Direction &&
+		A.Type != EAnimDatabaseAttributeType::Angle)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeNegate: FrameAttribute Types can't be negated. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeNegate: FrameAttribute Types can't be negated. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7097,7 +7721,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeIn
 
 	if (A.Type != EAnimDatabaseAttributeType::Rotation && A.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeInvert: FrameAttribute Types don't match. Got {Type}. Expected Rotation or Transform.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeInvert: FrameAttribute Types don't match. Got {Type}. Expected Rotation or Transform.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7138,9 +7762,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAb
 		A.Type != EAnimDatabaseAttributeType::Scale &&
 		A.Type != EAnimDatabaseAttributeType::LinearVelocity &&
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
-		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
+		A.Type != EAnimDatabaseAttributeType::ScalarVelocity &&
+		A.Type != EAnimDatabaseAttributeType::Angle)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAbs: FrameAttribute Types invalid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAbs: FrameAttribute Types invalid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7175,7 +7800,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLo
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLog: FrameAttribute Types invalid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLog: FrameAttribute Types invalid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7200,7 +7825,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeEx
 		A.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		A.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeExp: FrameAttribute Types invalid. Got {Type}.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeExp: FrameAttribute Types invalid. Got {Type}.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7226,7 +7851,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLe
 		Vector.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		Vector.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLength: FrameAttribute Types don't match. Got {Type}. Expected Location, Scale, LinearVelocity, AngularVelocity, or ScalarVelocity.", *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLength: FrameAttribute Types don't match. Got {Type}. Expected Location, Scale, LinearVelocity, AngularVelocity, or ScalarVelocity.", AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7248,7 +7873,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTo
 
 	if (A.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToRotationVector: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToRotationVector: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7268,7 +7893,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFr
 
 	if (A.Type != EAnimDatabaseAttributeType::AngularVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToRotationVector: FrameAttribute Types don't match. Got {Type}. Expected Angular Velocity.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeToRotationVector: FrameAttribute Types don't match. Got {Type}. Expected Angular Velocity.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7293,7 +7918,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeX(
 		Vector.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		Vector.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeX: FrameAttribute Types don't match. Got {Type}. Expected Location, Rotation, Scale, LinearVelocity, AngularVelocity, or ScalarVelocity.", *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeX: FrameAttribute Types don't match. Got {Type}. Expected Location, Rotation, Scale, LinearVelocity, AngularVelocity, or ScalarVelocity.", AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7318,7 +7943,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeY(
 		Vector.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		Vector.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeY: FrameAttribute Types don't match. Got {Type}. Expected Location, Rotation, Scale, LinearVelocity, AngularVelocity, or ScalarVelocity.", *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeY: FrameAttribute Types don't match. Got {Type}. Expected Location, Rotation, Scale, LinearVelocity, AngularVelocity, or ScalarVelocity.", AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7343,7 +7968,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeZ(
 		Vector.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		Vector.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeZ: FrameAttribute Types don't match. Got {Type}. Expected Location, Rotation, Scale, LinearVelocity, AngularVelocity, or ScalarVelocity.", *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeZ: FrameAttribute Types don't match. Got {Type}. Expected Location, Rotation, Scale, LinearVelocity, AngularVelocity, or ScalarVelocity.", AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7363,13 +7988,73 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeW(
 
 	if (Vector.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeW: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(Vector.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeW: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(Vector.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Float;
 	UE::Learning::FrameAttribute::Index(*Out.FrameAttribute, *Vector.FrameAttribute, 3);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeYaw(const FAnimDatabaseFrameAttribute& A)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeYaw: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Rotation)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeYaw: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	UE::Learning::FrameAttribute::QuatYaw(*Out.FrameAttribute, *A.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributePitch(const FAnimDatabaseFrameAttribute& A)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributePitch: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Rotation)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributePitch: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	UE::Learning::FrameAttribute::QuatPitch(*Out.FrameAttribute, *A.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeRoll(const FAnimDatabaseFrameAttribute& A)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRoll: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Rotation)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRoll: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	UE::Learning::FrameAttribute::QuatRoll(*Out.FrameAttribute, *A.FrameAttribute);
 	return Out;
 }
 
@@ -7383,7 +8068,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTr
 
 	if (Transform.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformLocation: FrameAttribute Types don't match. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(Transform.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformLocation: FrameAttribute Types don't match. Got {Type}. Expected Transform.", AttributeTypeNameInternal(Transform.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7403,7 +8088,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTr
 
 	if (Transform.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformRotation: FrameAttribute Types don't match. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(Transform.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformRotation: FrameAttribute Types don't match. Got {Type}. Expected Transform.", AttributeTypeNameInternal(Transform.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7423,7 +8108,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTr
 
 	if (Transform.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformScale: FrameAttribute Types don't match. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(Transform.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeTransformScale: FrameAttribute Types don't match. Got {Type}. Expected Transform.", AttributeTypeNameInternal(Transform.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7445,7 +8130,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeEq
 
 	if (A.Type != B.Type)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEqual: FrameAttribute Types don't match. Got {Type} and {Type}.", *UEnum::GetValueAsString(A.Type), *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEqual: FrameAttribute Types don't match. Got {Type} and {Type}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7467,7 +8152,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeEq
 
 	if (TransformFrameAttribute.Type != EAnimDatabaseAttributeType::Transform)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEqualTransform: FrameAttribute Types don't match. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(TransformFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEqualTransform: FrameAttribute Types don't match. Got {Type}. Expected Transform.", AttributeTypeNameInternal(TransformFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7482,45 +8167,129 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeEq
 	return Out;
 }
 
-FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat(const FAnimDatabaseFrameAttribute& BoolFrameAttribute, const float Threshold)
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat(const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const float Threshold)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat);
 
-	if (!BoolFrameAttribute.IsValid())
+	if (!FloatFrameAttribute.IsValid())
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThanFloat: Invalid FrameAttribute.");
 		return FAnimDatabaseFrameAttribute();
 	}
 
-	if (BoolFrameAttribute.Type != EAnimDatabaseAttributeType::Float)
+	if (FloatFrameAttribute.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThanFloat: FrameAttribute Types don't match. Got {Type}. Expected Float.", *UEnum::GetValueAsString(BoolFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThanFloat: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(FloatFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Bool;
-	UE::Learning::FrameAttribute::GtConstant(*Out.FrameAttribute, *BoolFrameAttribute.FrameAttribute, { Threshold });
+	UE::Learning::FrameAttribute::GtConstant(*Out.FrameAttribute, *FloatFrameAttribute.FrameAttribute, { Threshold });
 	return Out;
 }
 
-FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(const FAnimDatabaseFrameAttribute& BoolFrameAttribute, const float Threshold)
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const float Threshold)
 {
-	if (!BoolFrameAttribute.IsValid())
+	if (!FloatFrameAttribute.IsValid())
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThanFloat: Invalid FrameAttribute.");
 		return FAnimDatabaseFrameAttribute();
 	}
 
-	if (BoolFrameAttribute.Type != EAnimDatabaseAttributeType::Float)
+	if (FloatFrameAttribute.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThanFloat: FrameAttribute Types don't match. Got {Type}. Expected Float.", *UEnum::GetValueAsString(BoolFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThanFloat: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(FloatFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Bool;
-	UE::Learning::FrameAttribute::LtConstant(*Out.FrameAttribute, *BoolFrameAttribute.FrameAttribute, { Threshold });
+	UE::Learning::FrameAttribute::LtConstant(*Out.FrameAttribute, *FloatFrameAttribute.FrameAttribute, { Threshold });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanAngleDegrees(const FAnimDatabaseFrameAttribute& AngleFrameAttribute, const float Threshold)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanAngleDegrees);
+
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThanAngleDegrees: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThanAngleDegrees: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Bool;
+	UE::Learning::FrameAttribute::GtConstant(*Out.FrameAttribute, *AngleFrameAttribute.FrameAttribute, { FMath::DegreesToRadians(Threshold) });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanAngleDegrees(const FAnimDatabaseFrameAttribute& AngleFrameAttribute, const float Threshold)
+{
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThanAngleDegrees: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThanAngleDegrees: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Bool;
+	UE::Learning::FrameAttribute::LtConstant(*Out.FrameAttribute, *AngleFrameAttribute.FrameAttribute, { FMath::DegreesToRadians(Threshold) });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanAngleRadians(const FAnimDatabaseFrameAttribute& AngleFrameAttribute, const float Threshold)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanAngleRadians);
+
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThanAngleRadians: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThanAngleRadians: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Bool;
+	UE::Learning::FrameAttribute::GtConstant(*Out.FrameAttribute, *AngleFrameAttribute.FrameAttribute, { Threshold });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanAngleRadians(const FAnimDatabaseFrameAttribute& AngleFrameAttribute, const float Threshold)
+{
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThanAngleRadians: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThanAngleRadians: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Bool;
+	UE::Learning::FrameAttribute::LtConstant(*Out.FrameAttribute, *AngleFrameAttribute.FrameAttribute, { Threshold });
 	return Out;
 }
 
@@ -7534,12 +8303,52 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeBo
 
 	if (BoolFrameAttribute.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeBoolToFloat: FrameAttribute Types don't match. Got {Type}. Expected Bool.", *UEnum::GetValueAsString(BoolFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeBoolToFloat: FrameAttribute Types don't match. Got {Type}. Expected Bool.", AttributeTypeNameInternal(BoolFrameAttribute.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
 	// We can just return it directly with a different type the underlying data doesn't need changing
 	FAnimDatabaseFrameAttribute Out = BoolFrameAttribute;
+	Out.Type = EAnimDatabaseAttributeType::Float;
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleToFloatDegrees(const FAnimDatabaseFrameAttribute& AngleFrameAttribute)
+{
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleToFloatDegrees: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleToFloatDegrees: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = FrameAttributeCopy(AngleFrameAttribute);
+	Out.Type = EAnimDatabaseAttributeType::Float;
+	UE::Learning::FrameAttribute::MulConstantInplace(*Out.FrameAttribute, { 180.0f / UE_PI });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleToFloatRadians(const FAnimDatabaseFrameAttribute& AngleFrameAttribute)
+{
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleToFloatRadians: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleToFloatRadians: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	// We can just return it directly with a different type the underlying data doesn't need changing
+	FAnimDatabaseFrameAttribute Out = AngleFrameAttribute;
 	Out.Type = EAnimDatabaseAttributeType::Float;
 	return Out;
 }
@@ -7554,13 +8363,53 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFl
 
 	if (A.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatToBool: FrameAttribute Types don't match. Got {Type}. Expected Float.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatToBool: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Bool;
 	UE::Learning::FrameAttribute::NeqConstant(*Out.FrameAttribute, *A.FrameAttribute, { 0.0f });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFloatToAngleDegrees(const FAnimDatabaseFrameAttribute& FloatFrameAttribute)
+{
+	if (!FloatFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatToAngleDegrees: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (FloatFrameAttribute.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatToAngleDegrees: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(FloatFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = FrameAttributeCopy(FloatFrameAttribute);
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	UE::Learning::FrameAttribute::MulConstantInplace(*Out.FrameAttribute, { UE_PI / 180.0f });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFloatToAngleRadians(const FAnimDatabaseFrameAttribute& FloatFrameAttribute)
+{
+	if (!FloatFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatToAngleRadians: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (FloatFrameAttribute.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatToAngleRadians: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(FloatFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	// We can just return it directly with a different type the underlying data doesn't need changing
+	FAnimDatabaseFrameAttribute Out = FloatFrameAttribute;
+	Out.Type = EAnimDatabaseAttributeType::Angle;
 	return Out;
 }
 
@@ -7574,7 +8423,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFi
 
 	if (A.Type != EAnimDatabaseAttributeType::Float && A.Type != EAnimDatabaseAttributeType::Location && A.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterGaussian: FrameAttribute Types don't match. Got {Type}. Expected Float, Location, or Direction.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterGaussian: FrameAttribute Types don't match. Got {Type}. Expected Float, Location, or Direction.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7618,7 +8467,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFi
 
 	if (A.Type != EAnimDatabaseAttributeType::Float && A.Type != EAnimDatabaseAttributeType::Location && A.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterSavGol: FrameAttribute Types don't match. Got {Type}. Expected Float, Location, or Direction.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterSavGol: FrameAttribute Types don't match. Got {Type}. Expected Float, Location, or Direction.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7668,7 +8517,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFi
 
 	if (A.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterMajorityVote: FrameAttribute Types don't match. Got {Type}. Expected Bool.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterMajorityVote: FrameAttribute Types don't match. Got {Type}. Expected Bool.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7690,7 +8539,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolT
 
 	if (BoolFrameAttribute.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeBoolToFrameRanges: FrameAttribute Types don't match. Got {Type}. Expected Bool.", *UEnum::GetValueAsString(BoolFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeBoolToFrameRanges: FrameAttribute Types don't match. Got {Type}. Expected Bool.", AttributeTypeNameInternal(BoolFrameAttribute.Type));
 		return FAnimDatabaseFrameRanges();
 	}
 
@@ -7711,13 +8560,13 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSe
 
 	if (Cond.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSelect: FrameAttribute Types don't match. Got {Type}. Expected Bool.", *UEnum::GetValueAsString(Cond.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSelect: FrameAttribute Types don't match. Got {Type}. Expected Bool.", AttributeTypeNameInternal(Cond.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
 	if (True.Type != False.Type)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSelect: FrameAttribute Types don't match. Got {Type0} and {Type1}.", *UEnum::GetValueAsString(True.Type), *UEnum::GetValueAsString(False.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSelect: FrameAttribute Types don't match. Got {Type0} and {Type1}.", AttributeTypeNameInternal(True.Type), AttributeTypeNameInternal(False.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7746,7 +8595,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeNo
 
 	if (A.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeNot: FrameAttribute Types don't match. Got {Type}. Expected Bool.", *UEnum::GetValueAsString(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeNot: FrameAttribute Types don't match. Got {Type}. Expected Bool.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7766,7 +8615,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAn
 
 	if (A.Type != EAnimDatabaseAttributeType::Bool || B.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAnd: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Bool.", *UEnum::GetValueAsString(A.Type), *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAnd: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Bool.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7786,7 +8635,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeOr
 
 	if (A.Type != EAnimDatabaseAttributeType::Bool || B.Type != EAnimDatabaseAttributeType::Bool)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeOr: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Bool.", *UEnum::GetValueAsString(A.Type), *UEnum::GetValueAsString(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeOr: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Bool.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -7910,7 +8759,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationMeanAndStd(FVecto
 
 	if (LocationFrameAttribute.Type != EAnimDatabaseAttributeType::Location)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationMeanAndStd: FrameAttribute Types don't match. Got {Type}. Expected Location.", *UEnum::GetValueAsString(LocationFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationMeanAndStd: FrameAttribute Types don't match. Got {Type}. Expected Location.", AttributeTypeNameInternal(LocationFrameAttribute.Type));
 		OutMean = FVector::ZeroVector;
 		OutStd = FVector::ZeroVector;
 		return;
@@ -7935,13 +8784,57 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeFloatAverage(float& OutAv
 
 	if (FloatFrameAttribute.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatAverage: FrameAttribute Types don't match. Got {Type}. Expected Float.", *UEnum::GetValueAsString(FloatFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatAverage: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(FloatFrameAttribute.Type));
 		OutAverageFloat = 0.0f;
 		return;
 	}
 
 	UE::Learning::FrameAttribute::Mean(MakeArrayView(&OutAverageFloat, 1), *FloatFrameAttribute.FrameAttribute);
 }
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleAverageDegrees(float& OutAverageAngle, const FAnimDatabaseFrameAttribute& AngleFrameAttribute)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleAverageDegrees);
+
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleAverageDegrees: Invalid FrameAttribute.");
+		OutAverageAngle = 0.0f;
+		return;
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleAverageDegrees: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		OutAverageAngle = 0.0f;
+		return;
+	}
+
+	UE::Learning::FrameAttribute::AngularMean(MakeArrayView(&OutAverageAngle, 1), *AngleFrameAttribute.FrameAttribute);
+	OutAverageAngle = FMath::RadiansToDegrees(OutAverageAngle);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleAverageRadians(float& OutAverageAngle, const FAnimDatabaseFrameAttribute& AngleFrameAttribute)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleAverageRadians);
+
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleAverageRadians: Invalid FrameAttribute.");
+		OutAverageAngle = 0.0f;
+		return;
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleAverageRadians: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		OutAverageAngle = 0.0f;
+		return;
+	}
+
+	UE::Learning::FrameAttribute::AngularMean(MakeArrayView(&OutAverageAngle, 1), *AngleFrameAttribute.FrameAttribute);
+}
+
 
 void UAnimDatabaseFrameAttributeLibrary::FrameAttributeFloatMinAndMax(float& OutMin, float& OutMax, const FAnimDatabaseFrameAttribute& FloatFrameAttribute)
 {
@@ -7957,7 +8850,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeFloatMinAndMax(float& Out
 
 	if (FloatFrameAttribute.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatMinAndMax: FrameAttribute Types don't match. Got {Type}. Expected Float.", *UEnum::GetValueAsString(FloatFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFloatMinAndMax: FrameAttribute Types don't match. Got {Type}. Expected Float.", AttributeTypeNameInternal(FloatFrameAttribute.Type));
 		OutMin = 0.0f;
 		OutMax = 0.0f;
 		return;
@@ -7965,6 +8858,55 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeFloatMinAndMax(float& Out
 
 	UE::Learning::FrameAttribute::MinMax(MakeArrayView(&OutMin, 1), MakeArrayView(&OutMax, 1), *FloatFrameAttribute.FrameAttribute);
 }
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleMinAndMaxDegrees(float& OutMin, float& OutMax, const FAnimDatabaseFrameAttribute& AngleFrameAttribute)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleMinAndMaxDegrees);
+
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleMinAndMaxDegrees: Invalid FrameAttribute.");
+		OutMin = 0.0f;
+		OutMax = 0.0f;
+		return;
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleMinAndMaxDegrees: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		OutMin = 0.0f;
+		OutMax = 0.0f;
+		return;
+	}
+
+	UE::Learning::FrameAttribute::MinMax(MakeArrayView(&OutMin, 1), MakeArrayView(&OutMax, 1), *AngleFrameAttribute.FrameAttribute);
+	OutMin = FMath::RadiansToDegrees(OutMin);
+	OutMax = FMath::RadiansToDegrees(OutMax);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleMinAndMaxRadians(float& OutMin, float& OutMax, const FAnimDatabaseFrameAttribute& AngleFrameAttribute)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleMinAndMaxRadians);
+
+	if (!AngleFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleMinAndMaxRadians: Invalid FrameAttribute.");
+		OutMin = 0.0f;
+		OutMax = 0.0f;
+		return;
+	}
+
+	if (AngleFrameAttribute.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAngleMinAndMaxRadians: FrameAttribute Types don't match. Got {Type}. Expected Angle.", AttributeTypeNameInternal(AngleFrameAttribute.Type));
+		OutMin = 0.0f;
+		OutMax = 0.0f;
+		return;
+	}
+
+	UE::Learning::FrameAttribute::MinMax(MakeArrayView(&OutMin, 1), MakeArrayView(&OutMax, 1), *AngleFrameAttribute.FrameAttribute);
+}
+
 
 void UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationAverage(FVector& OutAverageLocation, const FAnimDatabaseFrameAttribute& LocationFrameAttribute)
 {
@@ -7979,7 +8921,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationAverage(FVector& 
 
 	if (LocationFrameAttribute.Type != EAnimDatabaseAttributeType::Location)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationAverage: FrameAttribute Types don't match. Got {Type}. Expected Location.", *UEnum::GetValueAsString(LocationFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationAverage: FrameAttribute Types don't match. Got {Type}. Expected Location.", AttributeTypeNameInternal(LocationFrameAttribute.Type));
 		OutAverageLocation = FVector::ZeroVector;
 		return;
 	}
@@ -8002,7 +8944,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeDirectionAverage(FVector&
 
 	if (DirectionFrameAttribute.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDirectionAverage: FrameAttribute Types don't match. Got {Type}. Expected Direction.", *UEnum::GetValueAsString(DirectionFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDirectionAverage: FrameAttribute Types don't match. Got {Type}. Expected Direction.", AttributeTypeNameInternal(DirectionFrameAttribute.Type));
 		OutAverageDirection = FVector::ForwardVector;
 		return;
 	}
@@ -8033,7 +8975,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotationMeanAndStdAsQuat(
 
 	if (RotationFrameAttribute.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationMeanAndStdAsQuat: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(RotationFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationMeanAndStdAsQuat: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(RotationFrameAttribute.Type));
 		OutMean = FQuat::Identity;
 		OutStd = FVector::ZeroVector;
 		return;
@@ -8059,7 +9001,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeScaleMeanAndStd(FVector& 
 
 	if (ScaleFrameAttribute.Type != EAnimDatabaseAttributeType::Scale)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeScaleMeanAndStd: FrameAttribute Types don't match. Got {Type}. Expected Scale.", *UEnum::GetValueAsString(ScaleFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeScaleMeanAndStd: FrameAttribute Types don't match. Got {Type}. Expected Scale.", AttributeTypeNameInternal(ScaleFrameAttribute.Type));
 		OutMean = FVector::OneVector;
 		OutLogStd = FVector::ZeroVector;
 		return;
@@ -8087,7 +9029,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeVelocityMeanAndStd(FVecto
 		VelocityFrameAttribute.Type != EAnimDatabaseAttributeType::AngularVelocity &&
 		VelocityFrameAttribute.Type != EAnimDatabaseAttributeType::ScalarVelocity)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeVelocityMeanAndStd: FrameAttribute Types don't match. Got {Type}. Expected Velocity.", *UEnum::GetValueAsString(VelocityFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeVelocityMeanAndStd: FrameAttribute Types don't match. Got {Type}. Expected Velocity.", AttributeTypeNameInternal(VelocityFrameAttribute.Type));
 		OutMean = FVector::ZeroVector;
 		OutStd = FVector::ZeroVector;
 		return;
@@ -8115,7 +9057,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationDistanceTraveled(
 
 	if (LocationFrameAttribute.Type != EAnimDatabaseAttributeType::Location)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationDistanceTraveled: FrameAttribute Types don't match. Got {Type}. Expected Location.", *UEnum::GetValueAsString(LocationFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLocationDistanceTraveled: FrameAttribute Types don't match. Got {Type}. Expected Location.", AttributeTypeNameInternal(LocationFrameAttribute.Type));
 		OutMean = 0.0f;
 		OutStd = 0.0f;
 		OutMin = 0.0f;
@@ -8158,7 +9100,7 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotationAngleTraveled(flo
 
 	if (RotationFrameAttribute.Type != EAnimDatabaseAttributeType::Rotation)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationAngleTraveled: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", *UEnum::GetValueAsString(RotationFrameAttribute.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeRotationAngleTraveled: FrameAttribute Types don't match. Got {Type}. Expected Rotation.", AttributeTypeNameInternal(RotationFrameAttribute.Type));
 		OutMean = 0.0f;
 		OutStd = 0.0f;
 		OutMin = 0.0f;
@@ -8188,6 +9130,181 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotationAngleTraveled(flo
 	OutMax = FMath::RadiansToDegrees(OutMax);
 	OutMean = FMath::RadiansToDegrees(OutMean);
 	OutStd = FMath::RadiansToDegrees(OutStd);
+}
+
+FString UAnimDatabaseFrameAttributeLibrary::FrameAttributeToString(const FAnimDatabaseFrameAttribute& FrameAttribute)
+{
+	if (!FrameAttribute.IsValid()) { return TEXT("Invalid"); }
+
+	return FString::Printf(TEXT("Type=%s EntryNum=%i TotalRangeNum=%i TotalFrameNum=%i"), 
+		AttributeTypeNameInternal(FrameAttribute.Type),
+		FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryNum(), 
+		FrameAttribute.FrameAttribute->FrameRangeSet.GetTotalRangeNum(),
+		FrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum());
+}
+
+
+FString UAnimDatabaseFrameAttributeLibrary::FrameAttributeToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 Cutoff)
+{
+	if (!FrameAttribute.IsValid()) { return TEXT("Invalid"); }
+
+	const int32 RoundedCuttoff = (Cutoff / 2) * 2 + 1;
+
+	FString Output = FString::Printf(TEXT("Type=%s EntryNum=%i TotalRangeNum=%i TotalFrameNum=%i Data=[\n"),
+		AttributeTypeNameInternal(FrameAttribute.Type),
+		FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryNum(),
+		FrameAttribute.FrameAttribute->FrameRangeSet.GetTotalRangeNum(),
+		FrameAttribute.FrameAttribute->FrameRangeSet.GetTotalFrameNum());
+
+	const int32 EntryNum = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryNum();
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntrySequence(EntryIdx);
+		const int32 RangeNum = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeNum(EntryIdx);
+
+		if (Database)
+		{
+			Output += FString::Printf(TEXT("   %s%s [\n"), 
+				*Database->GetSequenceAssetName(SequenceIdx), 
+				Database->GetIsMirrored(SequenceIdx) ? TEXT(" (mirrored)") : TEXT(""));
+		}
+		else
+		{
+			Output += FString::Printf(TEXT("   Sequence %i [\n"), SequenceIdx);
+
+		}
+
+		if (Cutoff < 0 || RangeNum < RoundedCuttoff)
+		{
+			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+			{
+				Output += FString::Printf(TEXT("        %i:%i "),
+					FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx),
+					FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeStop(EntryIdx, RangeIdx));
+
+				const int32 FrameNum = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+				const int32 FrameOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
+
+				if (Cutoff < 0 || FrameNum < RoundedCuttoff)
+				{
+					Output += TEXT("[");
+					for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						if (FrameIdx != FrameNum - 1) { Output += TEXT(" "); }
+					}
+					Output += TEXT("]\n");
+				}
+				else
+				{
+					Output += TEXT("[");
+					for (int32 FrameIdx = 0; FrameIdx < RoundedCuttoff / 2; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						Output += TEXT(" ");
+					}
+
+					Output += TEXT("... ");
+
+					for (int32 FrameIdx = FrameNum - RoundedCuttoff / 2 - 1; FrameIdx < FrameNum; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						if (FrameIdx != FrameNum - 1) { Output += TEXT(" "); }
+					}
+
+					Output += TEXT("]\n");
+				}
+			}
+		}
+		else
+		{
+			for (int32 RangeIdx = 0; RangeIdx < RoundedCuttoff / 2; RangeIdx++)
+			{
+				Output += FString::Printf(TEXT("        %i:%i "),
+					FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx),
+					FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeStop(EntryIdx, RangeIdx));
+
+				const int32 FrameNum = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+				const int32 FrameOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
+
+				if (FrameNum < RoundedCuttoff)
+				{
+					Output += TEXT("[");
+					for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						if (FrameIdx != FrameNum - 1) { Output += TEXT(" "); }
+					}
+					Output += TEXT("]\n");
+				}
+				else
+				{
+					Output += TEXT("[");
+					for (int32 FrameIdx = 0; FrameIdx < RoundedCuttoff / 2; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						Output += TEXT(" ");
+					}
+
+					Output += TEXT("... ");
+
+					for (int32 FrameIdx = FrameNum - RoundedCuttoff / 2 - 1; FrameIdx < FrameNum; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						if (FrameIdx != FrameNum - 1) { Output += TEXT(" "); }
+					}
+
+					Output += TEXT("]\n");
+				}
+			}
+
+			Output += TEXT("    ...\n");
+
+			for (int32 RangeIdx = RangeNum - RoundedCuttoff / 2 - 1; RangeIdx < RangeNum; RangeIdx++)
+			{
+				Output += FString::Printf(TEXT("        %i:%i "),
+					FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx),
+					FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeStop(EntryIdx, RangeIdx));
+
+				const int32 FrameNum = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+				const int32 FrameOffset = FrameAttribute.FrameAttribute->FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
+
+				if (FrameNum < RoundedCuttoff)
+				{
+					Output += TEXT("[");
+					for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						if (FrameIdx != FrameNum - 1) { Output += TEXT(" "); }
+					}
+					Output += TEXT("]\n");
+				}
+				else
+				{
+					Output += TEXT("[");
+					for (int32 FrameIdx = 0; FrameIdx < RoundedCuttoff / 2; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						Output += TEXT(" ");
+					}
+
+					Output += TEXT("... ");
+
+					for (int32 FrameIdx = FrameNum - RoundedCuttoff / 2 - 1; FrameIdx < FrameNum; FrameIdx++)
+					{
+						Output += UE::AnimDatabase::FrameAttribute::Private::FrameAttributeFrameToString(FrameAttribute, FrameOffset + FrameIdx);
+						if (FrameIdx != FrameNum - 1) { Output += TEXT(" "); }
+					}
+
+					Output += TEXT("]\n");
+				}
+			}
+		}
+		Output += TEXT("    ]\n");
+	}
+	Output += TEXT("]");
+
+	return Output;
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameAttributeLibrary::FrameAttributeOutlierFrameRanges(

@@ -454,6 +454,14 @@ namespace UE::AnimDatabase
 		return AttributeData[FrameIdx][AttributeOffsets[AttributeIdx]];
 	}
 
+	float FPoseAttributeDataConstView::GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const
+	{
+		check(AttributeTypes[AttributeIdx] == EAnimDatabaseAttributeType::Angle);
+		check(AttributeActive[FrameIdx][AttributeIdx]);
+
+		return AttributeData[FrameIdx][AttributeOffsets[AttributeIdx]];
+	}
+
 	FVector3f FPoseAttributeDataConstView::GetLocation(const int32 FrameIdx, const int32 AttributeIdx) const
 	{
 		check(AttributeTypes[AttributeIdx] == EAnimDatabaseAttributeType::Location);
@@ -568,6 +576,7 @@ namespace UE::AnimDatabase
 	bool FPoseAttributeDataView::GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAttributeActive(FrameIdx, AttributeIdx); }
 	bool FPoseAttributeDataView::GetBool(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetBool(FrameIdx, AttributeIdx); }
 	float FPoseAttributeDataView::GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetFloat(FrameIdx, AttributeIdx); }
+	float FPoseAttributeDataView::GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAngle(FrameIdx, AttributeIdx); }
 	FVector3f FPoseAttributeDataView::GetLocation(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetLocation(FrameIdx, AttributeIdx); }
 	FQuat4f FPoseAttributeDataView::GetRotation(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetRotation(FrameIdx, AttributeIdx); }
 	FVector3f FPoseAttributeDataView::GetScale(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetScale(FrameIdx, AttributeIdx); }
@@ -669,6 +678,7 @@ namespace UE::AnimDatabase
 	bool FPoseAttributeData::GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAttributeActive(FrameIdx, AttributeIdx); }
 	bool FPoseAttributeData::GetBool(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetBool(FrameIdx, AttributeIdx); }
 	float FPoseAttributeData::GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetFloat(FrameIdx, AttributeIdx); }
+	float FPoseAttributeData::GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAngle(FrameIdx, AttributeIdx); }
 	FVector3f FPoseAttributeData::GetLocation(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetLocation(FrameIdx, AttributeIdx); }
 	FQuat4f FPoseAttributeData::GetRotation(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetRotation(FrameIdx, AttributeIdx); }
 	FVector3f FPoseAttributeData::GetScale(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetScale(FrameIdx, AttributeIdx); }
@@ -1034,6 +1044,7 @@ namespace UE::AnimDatabase
 			case EAnimDatabaseAttributeType::Direction: return 1 + 3;
 			case EAnimDatabaseAttributeType::Transform: return 1 + 3 + 6 + 3;
 			case EAnimDatabaseAttributeType::Event: return 1 + 2;
+			case EAnimDatabaseAttributeType::Angle: return 1 + 2;
 			default: checkNoEntry(); return 0;
 			}
 		}
@@ -1404,6 +1415,13 @@ namespace UE::AnimDatabase
 							break;
 						}
 
+						case EAnimDatabaseAttributeType::Angle:
+						{
+							OutPoseVectors[FrameIdx][Offset + 1] = FMath::Sin(InPoseData.AttributeData.AttributeData[FrameIdx][AttributeOffet + 0]);
+							OutPoseVectors[FrameIdx][Offset + 2] = FMath::Cos(InPoseData.AttributeData.AttributeData[FrameIdx][AttributeOffet + 0]);
+							break;
+						}
+
 						default:
 						{
 							checkNoEntry();
@@ -1771,6 +1789,12 @@ namespace UE::AnimDatabase
 							break;
 						}
 
+						case EAnimDatabaseAttributeType::Angle:
+						{
+							OutPoseData.AttributeData.AttributeData[FrameIdx][AttributeOffset + 0] = FMath::Atan2(InPoseVectors[FrameIdx][Offset + 1], InPoseVectors[FrameIdx][Offset + 2]);
+							break;
+						}
+
 						default:
 						{
 							checkNoEntry();
@@ -1897,6 +1921,7 @@ namespace UE::AnimDatabase
 				}
 
 				case EAnimDatabaseAttributeType::Float:
+				case EAnimDatabaseAttributeType::Angle:
 				case EAnimDatabaseAttributeType::Location:
 				case EAnimDatabaseAttributeType::LinearVelocity:
 				case EAnimDatabaseAttributeType::AngularVelocity:
@@ -2755,6 +2780,28 @@ float UAnimDatabasePoseStateLibrary::PoseStateFloatAttribute(const FAnimDatabase
 	if (!PoseState.CurrPoseData->AttributeData.GetAttributeActive(PoseState.PoseIdx, AttributeIndex)) { return 0.0f; }
 
 	return PoseState.CurrPoseData->AttributeData.GetFloat(PoseState.PoseIdx, AttributeIndex);
+}
+
+float UAnimDatabasePoseStateLibrary::PoseStateAngleAttributeRadians(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex)
+{
+	if (!PoseState.CurrPoseData) { return 0.0f; }
+	if (PoseState.CurrPoseData->IsEmpty()) { return 0.0f; }
+	if (!(AttributeIndex >= 0 && AttributeIndex < PoseState.CurrPoseData->GetAttributeNum())) { return 0.0f; }
+	if (PoseState.CurrPoseData->AttributeData.GetAttributeType(AttributeIndex) != EAnimDatabaseAttributeType::Angle) { return 0.0f; }
+	if (!PoseState.CurrPoseData->AttributeData.GetAttributeActive(PoseState.PoseIdx, AttributeIndex)) { return 0.0f; }
+
+	return PoseState.CurrPoseData->AttributeData.GetAngle(PoseState.PoseIdx, AttributeIndex);
+}
+
+float UAnimDatabasePoseStateLibrary::PoseStateAngleAttributeDegrees(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex)
+{
+	if (!PoseState.CurrPoseData) { return 0.0f; }
+	if (PoseState.CurrPoseData->IsEmpty()) { return 0.0f; }
+	if (!(AttributeIndex >= 0 && AttributeIndex < PoseState.CurrPoseData->GetAttributeNum())) { return 0.0f; }
+	if (PoseState.CurrPoseData->AttributeData.GetAttributeType(AttributeIndex) != EAnimDatabaseAttributeType::Angle) { return 0.0f; }
+	if (!PoseState.CurrPoseData->AttributeData.GetAttributeActive(PoseState.PoseIdx, AttributeIndex)) { return 0.0f; }
+
+	return FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngle(PoseState.PoseIdx, AttributeIndex));
 }
 
 FVector UAnimDatabasePoseStateLibrary::PoseStateLocationAttribute(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex)

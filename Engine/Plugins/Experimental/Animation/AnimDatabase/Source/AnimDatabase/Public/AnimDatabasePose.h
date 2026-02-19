@@ -216,6 +216,7 @@ namespace UE::AnimDatabase
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
+		UE_API float GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FVector3f GetLocation(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FQuat4f GetRotation(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FVector3f GetScale(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -249,6 +250,7 @@ namespace UE::AnimDatabase
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
+		UE_API float GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FVector3f GetLocation(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FQuat4f GetRotation(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FVector3f GetScale(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -263,6 +265,7 @@ namespace UE::AnimDatabase
 
 		UE_API void SetBool(const int32 FrameIdx, const int32 AttributeIdx, const bool bValue) const;
 		UE_API void SetFloat(const int32 FrameIdx, const int32 AttributeIdx, const float Value) const;
+		UE_API void SetAngle(const int32 FrameIdx, const int32 AttributeIdx, const float Value) const;
 		UE_API void SetLocation(const int32 FrameIdx, const int32 AttributeIdx, const FVector3f Location) const;
 		UE_API void SetRotation(const int32 FrameIdx, const int32 AttributeIdx, const FQuat4f Rotation) const;
 		UE_API void SetScale(const int32 FrameIdx, const int32 AttributeIdx, const FVector3f Scale) const;
@@ -302,6 +305,7 @@ namespace UE::AnimDatabase
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
+		UE_API float GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FVector3f GetLocation(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FQuat4f GetRotation(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API FVector3f GetScale(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -735,6 +739,14 @@ public:
 	/** Get the given attribute as a float */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API float PoseStateFloatAttribute(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex);
+
+	/** Get the given attribute as a angle in degrees */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API float PoseStateAngleAttributeDegrees(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex);
+
+	/** Get the given attribute as a angle in radians */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API float PoseStateAngleAttributeRadians(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex);
 
 	/** Get the given attribute as a location */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")

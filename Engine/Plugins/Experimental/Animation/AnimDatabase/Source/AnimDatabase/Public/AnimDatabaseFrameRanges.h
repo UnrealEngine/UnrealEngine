@@ -193,6 +193,14 @@ public:
 
 	/** Computes the difference of an array of Frames objects using an array view */
 	static UE_API FAnimDatabaseFrames FramesDifferenceFromArrayView(const TArrayView<const FAnimDatabaseFrames> Frames);
+
+	/** Converts a Frames object to a string. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "Frames"))
+	static UE_API FString FramesToString(const FAnimDatabaseFrames& Frames);
+
+	/** Converts a Frames object to a string object in full. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FString FramesToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const int32 Cutoff = 11);
 };
 
 /** A simple class that has a single implementable function which constructs a FAnimDatabaseFrames object from a UAnimDatabase. */
@@ -605,6 +613,16 @@ public:
 	/** Returns a single frame range from a set of frame ranges for the given index */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges FrameRangesRangeAtIndex(const FAnimDatabaseFrameRanges& FrameRanges, const int32 RangeIdx);
+
+public:
+
+	/** Converts a FrameRanges object to a string. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "FrameRanges"))
+	static UE_API FString FrameRangesToString(const FAnimDatabaseFrameRanges& FrameRanges);
+
+	/** Converts a FrameRanges object to a string object in full. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FString FrameRangesToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 Cutoff = 11);
 
 public:
 

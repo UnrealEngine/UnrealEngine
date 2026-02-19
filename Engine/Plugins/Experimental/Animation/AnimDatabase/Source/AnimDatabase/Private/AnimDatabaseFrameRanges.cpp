@@ -696,6 +696,70 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::FramesDifferenceFromArray(const 
 	return FramesDifferenceFromArrayView(Frames);
 }
 
+FString UAnimDatabaseFramesLibrary::FramesToString(const FAnimDatabaseFrames& Frames)
+{
+	if (!Frames.IsValid()) { return TEXT("Invalid"); }
+
+	return FString::Printf(TEXT("EntryNum=%i TotalFrameNum=%i"), Frames.FrameSet->GetEntryNum(), Frames.FrameSet->GetTotalFrameNum());
+}
+
+FString UAnimDatabaseFramesLibrary::FramesToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const int32 Cutoff)
+{
+	if (!Frames.IsValid()) { return TEXT("Invalid"); }
+
+	const int32 RoundedCuttoff = (Cutoff / 2) * 2 + 1;
+
+	FString Output = FString::Printf(TEXT("EntryNum=%i TotalFrameNum=%i Data=[\n"), Frames.FrameSet->GetEntryNum(), Frames.FrameSet->GetTotalFrameNum());
+	const int32 EntryNum = Frames.FrameSet->GetEntryNum();
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = Frames.FrameSet->GetEntrySequence(EntryIdx);
+		const int32 FrameNum = Frames.FrameSet->GetEntryFrameNum(EntryIdx);
+		
+		if (Database)
+		{
+			Output += FString::Printf(TEXT("   %s%s ["),
+				*Database->GetSequenceAssetName(SequenceIdx),
+				Database->GetIsMirrored(SequenceIdx) ? TEXT(" (mirrored)") : TEXT(""));
+		}
+		else
+		{
+			Output += FString::Printf(TEXT("   Sequence %i ["), SequenceIdx);
+
+		}
+
+		if (Cutoff < 0 || FrameNum < RoundedCuttoff)
+		{
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				Output += FString::FromInt(Frames.FrameSet->GetEntryFrame(EntryIdx, FrameIdx));
+				if (FrameIdx != FrameNum - 1) { Output += TEXT(" "); }
+			}
+		}
+		else
+		{
+			for (int32 FrameIdx = 0; FrameIdx < RoundedCuttoff / 2; FrameIdx++)
+			{
+				Output += FString::FromInt(Frames.FrameSet->GetEntryFrame(EntryIdx, FrameIdx));
+				Output += TEXT(" ");
+			}
+
+			Output += TEXT("... ");
+
+			for (int32 FrameIdx = FrameNum - RoundedCuttoff / 2 - 1; FrameIdx < FrameNum; FrameIdx++)
+			{
+				Output += FString::FromInt(Frames.FrameSet->GetEntryFrame(EntryIdx, FrameIdx));
+				if (FrameIdx != FrameNum - 1) { Output += TEXT(" "); }
+			}
+		}
+
+		Output += TEXT("]\n");
+	}
+	Output += TEXT("]");
+
+	return Output;
+}
+
 FAnimDatabaseFrames UAnimDatabaseFramesFunction::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFramesLibrary::MakeEmptyFrames();
@@ -2222,6 +2286,79 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesRangeAtInde
 		{ FrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, EntryRangeIdx) });
 
 	return Out;
+}
+
+FString UAnimDatabaseFrameRangesLibrary::FrameRangesToString(const FAnimDatabaseFrameRanges& FrameRanges)
+{
+	if (!FrameRanges.IsValid()) { return TEXT("Invalid"); }
+
+	return FString::Printf(TEXT("EntryNum=%i TotalRangeNum=%i TotalFrameNum=%i"), 
+		FrameRanges.FrameRangeSet->GetEntryNum(), FrameRanges.FrameRangeSet->GetTotalRangeNum(), FrameRanges.FrameRangeSet->GetTotalFrameNum());
+}
+
+FString UAnimDatabaseFrameRangesLibrary::FrameRangesToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 Cutoff)
+{
+	if (!FrameRanges.IsValid()) { return TEXT("Invalid"); }
+
+	const int32 RoundedCuttoff = (Cutoff / 2) * 2 + 1;
+
+	FString Output = FString::Printf(TEXT("EntryNum=%i TotalRangeNum=%i TotalFrameNum=%i Data=[\n"),
+		FrameRanges.FrameRangeSet->GetEntryNum(), FrameRanges.FrameRangeSet->GetTotalRangeNum(), FrameRanges.FrameRangeSet->GetTotalFrameNum());
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+		const int32 RangeNum = FrameRanges.FrameRangeSet->GetEntryRangeNum(EntryIdx);
+
+		if (Database)
+		{
+			Output += FString::Printf(TEXT("   %s%s ["),
+				*Database->GetSequenceAssetName(SequenceIdx),
+				Database->GetIsMirrored(SequenceIdx) ? TEXT(" (mirrored)") : TEXT(""));
+		}
+		else
+		{
+			Output += FString::Printf(TEXT("   Sequence %i ["), SequenceIdx);
+
+		}
+		
+		if (Cutoff < 0 || RangeNum < RoundedCuttoff)
+		{
+			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+			{
+				Output += FString::Printf(TEXT("%i:%i"),
+					FrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeStop(EntryIdx, RangeIdx));
+				if (RangeIdx != RangeNum - 1) { Output += TEXT(" "); }
+			}
+		}
+		else
+		{
+			for (int32 RangeIdx = 0; RangeIdx < RoundedCuttoff / 2; RangeIdx++)
+			{
+				Output += FString::Printf(TEXT("%i:%i"),
+					FrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeStop(EntryIdx, RangeIdx));
+				Output += TEXT(" ");
+			}
+
+			Output += TEXT("... ");
+
+			for (int32 RangeIdx = RangeNum - RoundedCuttoff / 2 - 1; RangeIdx < RangeNum; RangeIdx++)
+			{
+				Output += FString::Printf(TEXT("%i:%i"),
+					FrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeStop(EntryIdx, RangeIdx));
+				if (RangeIdx != RangeNum - 1) { Output += TEXT(" "); }
+			}
+		}
+
+		Output += TEXT("]\n");
+	}
+	Output += TEXT("]");
+
+	return Output;
 }
 
 void UAnimDatabaseFrameRangesLibrary::FindAnimNotifyClassesInFrameRanges(TArray<TSubclassOf<UAnimNotify>>& OutAnimNotifyClasses, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges)

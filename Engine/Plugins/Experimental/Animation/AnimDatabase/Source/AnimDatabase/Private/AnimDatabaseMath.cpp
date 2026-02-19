@@ -240,12 +240,12 @@ namespace UE::AnimDatabase::Math
 
 	float HalfLifeToDamping(const float HalfLife)
 	{
-		return (4.0f * UE_LN2) / (HalfLife + UE_SMALL_NUMBER);
+		return (4.0f * UE_LN2) / FMath::Max(HalfLife, UE_SMALL_NUMBER);
 	}
 
 	float DampingToHalfLife(const float Damping)
 	{
-		return (4.0 * UE_LN2) / (Damping + UE_SMALL_NUMBER);
+		return (4.0 * UE_LN2) / FMath::Max(Damping, UE_SMALL_NUMBER);
 	}
 
 	void CriticalSpringUpdate(
@@ -500,10 +500,10 @@ namespace UE::AnimDatabase::Math
 	{
 		InOutTimeSinceTransition += DeltaTime;
 
-		const float T = FMath::Clamp(InOutTimeSinceTransition / (BlendTime + UE_SMALL_NUMBER), 0.0f, 1.0f);
+		const float T = FMath::Clamp(InOutTimeSinceTransition / FMath::Max(BlendTime, UE_SMALL_NUMBER), 0.0f, 1.0f);
 		const float W0 = 2.0f * T * T * T - 3.0f * T * T + 1.0f;
 		const float W1 = (T * T * T - 2.0f * T * T + T) * BlendTime;
-		const float W2 = (6.0f * T * T - 6.0f * T) / (BlendTime + UE_SMALL_NUMBER);
+		const float W2 = (6.0f * T * T - 6.0f * T) / FMath::Max(BlendTime, UE_SMALL_NUMBER);
 		const float W3 = 3.0f * T * T - 4.0f * T + 1.0f;
 
 		OutLocation = InLocation + (FVector)(W0 * InLocationOffset + W1 * InLinearVelocityOffset);
@@ -520,10 +520,10 @@ namespace UE::AnimDatabase::Math
 		const FVector3f InDstLinearVelocity,
 		const float BlendTime)
 	{
-		const float T = FMath::Clamp(InOutTimeSinceTransition / (BlendTime + UE_SMALL_NUMBER), 0.0f, 1.0f);
+		const float T = FMath::Clamp(InOutTimeSinceTransition / FMath::Max(BlendTime, UE_SMALL_NUMBER), 0.0f, 1.0f);
 		const float W0 = 2.0f * T * T * T - 3.0f * T * T + 1.0f;
 		const float W1 = (T * T * T - 2.0f * T * T + T) * BlendTime;
-		const float W2 = (6.0f * T * T - 6.0f * T) / (BlendTime + UE_SMALL_NUMBER);
+		const float W2 = (6.0f * T * T - 6.0f * T) / FMath::Max(BlendTime, UE_SMALL_NUMBER);
 		const float W3 = 3.0f * T * T - 4.0f * T + 1.0f;
 
 		const FVector OffsetSrcLocation = InSrcLocation + (FVector)(W0 * InOutLocationOffset + W1 * InOutLinearVelocityOffset);
@@ -545,7 +545,23 @@ namespace UE::AnimDatabase::Math
 		const float Q3 = 3 * X * X - 2 * X;
 
 		OutValue = W1 * (P1 - P0) + W2 * V0 + W3 * V1 + P0;
-		OutValueVelocity = (Q1 * (P1 - P0) + Q2 * V0 + Q3 * V1) / FrameTime;
+		OutValueVelocity = (Q1 * (P1 - P0) + Q2 * V0 + Q3 * V1) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
+	}
+
+	void HermiteAngleInterpolate(float& OutAngle, float& OutAngularVelocity, const float A0, const float A1, const float V0, const float V1, const float X, const float FrameTime)
+	{
+		const float W1 = 3 * X * X - 2 * X * X * X;
+		const float W2 = X * X * X - 2 * X * X + X;
+		const float W3 = X * X * X - X * X;
+
+		const float Q1 = 6 * X - 6 * X * X;
+		const float Q2 = 3 * X * X - 4 * X + 1;
+		const float Q3 = 3 * X * X - 2 * X;
+
+		const float A1SubA0 = FMath::FindDeltaAngleRadians(A0, A1);
+
+		OutAngle = FMath::Wrap(W1 * A1SubA0 + W2 * V0 + W3 * V1 + A0, -UE_PI, UE_PI);
+		OutAngularVelocity = (Q1 * A1SubA0 + Q2 * V0 + Q3 * V1) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void HermiteLocationInterpolate(FVector& OutPosition, FVector3f& OutLinearVelocity, const FVector P0, const FVector P1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime)
@@ -559,7 +575,7 @@ namespace UE::AnimDatabase::Math
 		const float Q3 = 3 * X * X - 2 * X;
 
 		OutPosition = W1 * (P1 - P0) + W2 * (FVector)V0 + W3 * (FVector)V1 + P0;
-		OutLinearVelocity = (Q1 * (FVector3f)(P1 - P0) + Q2 * V0 + Q3 * V1) / FrameTime;
+		OutLinearVelocity = (Q1 * (FVector3f)(P1 - P0) + Q2 * V0 + Q3 * V1) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void HermiteLocationInterpolate(FVector3f& OutPosition, FVector3f& OutLinearVelocity, const FVector3f P0, const FVector3f P1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime)
@@ -573,7 +589,7 @@ namespace UE::AnimDatabase::Math
 		const float Q3 = 3 * X * X - 2 * X;
 
 		OutPosition = W1 * (P1 - P0) + W2 * V0 + W3 * V1 + P0;
-		OutLinearVelocity = (Q1 * (P1 - P0) + Q2 * V0 + Q3 * V1) / FrameTime;
+		OutLinearVelocity = (Q1 * (P1 - P0) + Q2 * V0 + Q3 * V1) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void HermiteRotationInterpolate(FQuat4f& OutRotation, FVector3f& OutAngularVelocity, const FQuat4f R0, const FQuat4f R1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime)
@@ -590,7 +606,7 @@ namespace UE::AnimDatabase::Math
 
 		OutRotation = FQuat4f::MakeFromRotationVector(W1 * R1SubR0 + W2 * V0 + W3 * V1) * R0;
 		check(OutRotation.IsNormalized());
-		OutAngularVelocity = (Q1 * R1SubR0 + Q2 * V0 + Q3 * V1) / FrameTime;
+		OutAngularVelocity = (Q1 * R1SubR0 + Q2 * V0 + Q3 * V1) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void HermiteScaleInterpolate(FVector3f& OutScale, FVector3f& OutScalarVelocity, const FVector3f S0, const FVector3f S1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime)
@@ -606,7 +622,7 @@ namespace UE::AnimDatabase::Math
 		const FVector3f R1SubR0 = VectorLogSafe(VectorDivMax(S1, S0, UE_SMALL_NUMBER));
 
 		OutScale = VectorExp(VectorMin(W1 * R1SubR0 + W2 * V0 + W3 * V1, 10.0f)) * S0;
-		OutScalarVelocity = (Q1 * R1SubR0 + Q2 * V0 + Q3 * V1) / FrameTime;
+		OutScalarVelocity = (Q1 * R1SubR0 + Q2 * V0 + Q3 * V1) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void HermiteArrayInterpolate(
@@ -632,7 +648,7 @@ namespace UE::AnimDatabase::Math
 		for (int64 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 		{
 			OutValues[ValueIdx] = W1 * (P1[ValueIdx] - P0[ValueIdx]) + W2 * V0[ValueIdx] + W3 * V1[ValueIdx] + P0[ValueIdx];
-			OutValueVelocities[ValueIdx] = (Q1 * (P1[ValueIdx] - P0[ValueIdx]) + Q2 * V0[ValueIdx] + Q3 * V1[ValueIdx]) / FrameTime;
+			OutValueVelocities[ValueIdx] = (Q1 * (P1[ValueIdx] - P0[ValueIdx]) + Q2 * V0[ValueIdx] + Q3 * V1[ValueIdx]) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 		}
 	}
 
@@ -643,6 +659,17 @@ namespace UE::AnimDatabase::Math
 		const float W3 = X * X * X - X * X;
 
 		OutValue = W1 * (P1 - P0) + W2 * V0 + W3 * V1 + P0;
+	}
+
+	void HermiteAngleInterpolate(float& OutAngle, const float A0, const float A1, const float V0, const float V1, const float X, const float FrameTime)
+	{
+		const float W1 = 3 * X * X - 2 * X * X * X;
+		const float W2 = X * X * X - 2 * X * X + X;
+		const float W3 = X * X * X - X * X;
+
+		const float A1SubA0 = FMath::FindDeltaAngleRadians(A0, A1);
+
+		OutAngle = FMath::Wrap(W1 * A1SubA0 + W2 * V0 + W3 * V1 + A0, -UE_PI, UE_PI);
 	}
 
 	void HermiteLocationInterpolate(FVector& OutPosition, const FVector P0, const FVector P1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime)
@@ -712,26 +739,32 @@ namespace UE::AnimDatabase::Math
 	void ValueInterpolateLinear(float& OutValue, float& OutValueVelocity, const float P0, const float P1, const float Alpha, const float FrameTime)
 	{
 		OutValue = FMath::Lerp(P0, P1, Alpha);
-		OutValueVelocity = (P1 - P0) / FrameTime;
+		OutValueVelocity = (P1 - P0) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
+	}
+
+	void AngleInterpolateLinear(float& OutAngle, float& OutAngularVelocity, const float A0, const float A1, const float Alpha, const float FrameTime)
+	{
+		OutAngle = FMath::Wrap(A0 + FMath::FindDeltaAngleRadians(A0, A1) * Alpha, -UE_PI, UE_PI);
+		OutAngularVelocity = FMath::FindDeltaAngleRadians(A0, A1) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void LocationInterpolateLinear(FVector& OutLocation, FVector3f& OutLinearVelocity, const FVector P0, const FVector P1, const float Alpha, const float FrameTime)
 	{
 		OutLocation = FMath::Lerp(P0, P1, Alpha);
-		OutLinearVelocity = (FVector3f)((P1 - P0) / FrameTime);
+		OutLinearVelocity = (FVector3f)((P1 - P0) / FMath::Max(FrameTime, UE_SMALL_NUMBER));
 	}
 
 	void LocationInterpolateLinear(FVector3f& OutLocation, FVector3f& OutLinearVelocity, const FVector3f P0, const FVector3f P1, const float Alpha, const float FrameTime)
 	{
 		OutLocation = FMath::Lerp(P0, P1, Alpha);
-		OutLinearVelocity = (P1 - P0) / FrameTime;
+		OutLinearVelocity = (P1 - P0) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void RotationInterpolateLinear(FQuat4f& OutRotation, FVector3f& OutAngularVelocity, const FQuat4f R0, const FQuat4f R1, const float Alpha, const float FrameTime)
 	{
 		OutRotation = FQuat4f::Slerp(R0, R1, Alpha);
 		check(OutRotation.IsNormalized());
-		OutAngularVelocity = (R1 * R0.Inverse()).GetShortestArcWith(FQuat4f::Identity).ToRotationVector() / FrameTime;
+		OutAngularVelocity = (R1 * R0.Inverse()).GetShortestArcWith(FQuat4f::Identity).ToRotationVector() / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void ScaleInterpolateLinear(FVector3f& OutScale, FVector3f& OutScalarVelocity, const FVector3f S0, const FVector3f S1, const float Alpha, const float FrameTime)
@@ -740,7 +773,7 @@ namespace UE::AnimDatabase::Math
 		const FVector3f S1Log = VectorLogSafe(S1);
 
 		OutScale = VectorExp(FMath::Lerp(S0Log, S1Log, Alpha));
-		OutScalarVelocity = (S1Log - S0Log) / FrameTime;
+		OutScalarVelocity = (S1Log - S0Log) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 	}
 
 	void ArrayInterpolateLinear(
@@ -756,13 +789,18 @@ namespace UE::AnimDatabase::Math
 		for (int64 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 		{
 			OutValues[ValueIdx] = FMath::Lerp(P0[ValueIdx], P1[ValueIdx], Alpha);
-			OutValueVelocities[ValueIdx] = (P1[ValueIdx] - P0[ValueIdx]) / FrameTime;
+			OutValueVelocities[ValueIdx] = (P1[ValueIdx] - P0[ValueIdx]) / FMath::Max(FrameTime, UE_SMALL_NUMBER);
 		}
 	}
 
 	void ValueInterpolateLinear(float& OutValue, const float P0, const float P1, const float Alpha, const float FrameTime)
 	{
 		OutValue = FMath::Lerp(P0, P1, Alpha);
+	}
+
+	void AngleInterpolateLinear(float& OutAngle, const float A0, const float A1, const float Alpha, const float FrameTime)
+	{
+		OutAngle = FMath::Wrap(A0 + FMath::FindDeltaAngleRadians(A0, A1) * Alpha, -UE_PI, UE_PI);
 	}
 
 	void LocationInterpolateLinear(FVector& OutLocation, const FVector P0, const FVector P1, const float Alpha, const float FrameTime)
@@ -828,6 +866,16 @@ namespace UE::AnimDatabase::Math
 		HermiteValueInterpolate(OutValue, OutValueVelocity, P1, P2, V1, V2, Alpha, FrameTime);
 	}
 
+	void AngleInterpolateCubic(float& OutAngle, float& OutAngularVelocity, const float A0, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime)
+	{
+		const float A1A0Diff = FMath::FindDeltaAngleRadians(A0, A1);
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float A3A2Diff = FMath::FindDeltaAngleRadians(A2, A3);
+		const float V1 = (A1A0Diff + A2A1Diff) / 2;
+		const float V2 = (A2A1Diff + A3A2Diff) / 2;
+		HermiteAngleInterpolate(OutAngle, OutAngularVelocity, A1, A2, V1, V2, Alpha, FrameTime);
+	}
+
 	void LocationInterpolateCubic(FVector& OutLocation, FVector3f& OutLinearVelocity, const FVector P0, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime)
 	{
 		const FVector3f V1 = (FVector3f)((P1 - P0) + (P2 - P1)) / 2;
@@ -887,6 +935,16 @@ namespace UE::AnimDatabase::Math
 		const float V1 = ((P1 - P0) + (P2 - P1)) / 2;
 		const float V2 = ((P2 - P1) + (P3 - P2)) / 2;
 		HermiteValueInterpolate(OutValue, P1, P2, V1, V2, Alpha, FrameTime);
+	}
+
+	void AngleInterpolateCubic(float& OutAngle, const float A0, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime)
+	{
+		const float A1A0Diff = FMath::FindDeltaAngleRadians(A0, A1);
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float A3A2Diff = FMath::FindDeltaAngleRadians(A2, A3);
+		const float V1 = (A1A0Diff + A2A1Diff) / 2;
+		const float V2 = (A2A1Diff + A3A2Diff) / 2;
+		HermiteAngleInterpolate(OutAngle, A1, A2, V1, V2, Alpha, FrameTime);
 	}
 
 	void LocationInterpolateCubic(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime)
@@ -966,6 +1024,15 @@ namespace UE::AnimDatabase::Math
 		HermiteValueInterpolate(OutValue, OutValueVelocity, P1, P2, V1, V2, Alpha, FrameTime);
 	}
 
+	void AngleInterpolateCubicStart(float& OutAngle, float& OutAngularVelocity, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime)
+	{
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float A3A2Diff = FMath::FindDeltaAngleRadians(A2, A3);
+		const float V1 = A2A1Diff;
+		const float V2 = (A2A1Diff + A3A2Diff) / 2;
+		HermiteAngleInterpolate(OutAngle, OutAngularVelocity, A1, A2, V1, V2, Alpha, FrameTime);
+	}
+
 	void LocationInterpolateCubicStart(FVector& OutLocation, FVector3f& OutLinearVelocity, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime)
 	{
 		const FVector3f V1 = (FVector3f)(P2 - P1);
@@ -1022,6 +1089,15 @@ namespace UE::AnimDatabase::Math
 		const float V1 = (P2 - P1);
 		const float V2 = ((P2 - P1) + (P3 - P2)) / 2;
 		HermiteValueInterpolate(OutValue, P1, P2, V1, V2, Alpha, FrameTime);
+	}
+
+	void AngleInterpolateCubicStart(float& OutAngle, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime)
+	{
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float A3A2Diff = FMath::FindDeltaAngleRadians(A2, A3);
+		const float V1 = A2A1Diff;
+		const float V2 = (A2A1Diff + A3A2Diff) / 2;
+		HermiteAngleInterpolate(OutAngle, A1, A2, V1, V2, Alpha, FrameTime);
 	}
 
 	void LocationInterpolateCubicStart(FVector& OutLocation, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime)
@@ -1098,6 +1174,15 @@ namespace UE::AnimDatabase::Math
 		HermiteValueInterpolate(OutValue, OutValueVelocity, P1, P2, V1, V2, Alpha, FrameTime);
 	}
 
+	void AngleInterpolateCubicEnd(float& OutAngle, float& OutAngularVelocity, const float A0, const float A1, const float A2, const float Alpha, const float FrameTime)
+	{
+		const float A1A0Diff = FMath::FindDeltaAngleRadians(A0, A1);
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float V1 = (A1A0Diff + A2A1Diff) / 2;
+		const float V2 = A2A1Diff;
+		HermiteAngleInterpolate(OutAngle, OutAngularVelocity, A1, A2, V1, V2, Alpha, FrameTime);
+	}
+
 	void LocationInterpolateCubicEnd(FVector& OutLocation, FVector3f& OutLinearVelocity, const FVector P0, const FVector P1, const FVector P2, const float Alpha, const float FrameTime)
 	{
 		const FVector3f V1 = (FVector3f)((P1 - P0) + (P2 - P1)) / 2;
@@ -1154,6 +1239,15 @@ namespace UE::AnimDatabase::Math
 		const float V1 = ((P1 - P0) + (P2 - P1)) / 2;
 		const float V2 = (P2 - P1);
 		HermiteValueInterpolate(OutValue, P1, P2, V1, V2, Alpha, FrameTime);
+	}
+
+	void AngleInterpolateCubicEnd(float& OutAngle, const float A0, const float A1, const float A2, const float Alpha, const float FrameTime)
+	{
+		const float A1A0Diff = FMath::FindDeltaAngleRadians(A0, A1);
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float V1 = (A1A0Diff + A2A1Diff) / 2;
+		const float V2 = A2A1Diff;
+		HermiteAngleInterpolate(OutAngle, A1, A2, V1, V2, Alpha, FrameTime);
 	}
 
 	void LocationInterpolateCubicEnd(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const float Alpha, const float FrameTime)
@@ -1249,6 +1343,16 @@ namespace UE::AnimDatabase::Math
 		HermiteValueInterpolate(OutValue, OutValueVelocity, P1, P2, V1, V2, Alpha, FrameTime);
 	}
 
+	void AngleInterpolateCubicMono(float& OutAngle, float& OutAngularVelocity, const float A0, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime)
+	{
+		const float A1A0Diff = FMath::FindDeltaAngleRadians(A0, A1);
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float A3A2Diff = FMath::FindDeltaAngleRadians(A2, A3);
+		const float V1 = ComputeMonotoneVelocity(A1A0Diff, A2A1Diff);
+		const float V2 = ComputeMonotoneVelocity(A2A1Diff, A3A2Diff);
+		HermiteAngleInterpolate(OutAngle, OutAngularVelocity, A1, A2, V1, V2, Alpha, FrameTime);
+	}
+
 	void LocationInterpolateCubicMono(FVector& OutLocation, FVector3f& OutLinearVelocity, const FVector P0, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime)
 	{
 		const FVector3f V1 = ComputeMonotoneVelocity((FVector3f)(P1 - P0), (FVector3f)(P2 - P1));
@@ -1308,6 +1412,16 @@ namespace UE::AnimDatabase::Math
 		const float V1 = ComputeMonotoneVelocity(P1 - P0, P2 - P1);
 		const float V2 = ComputeMonotoneVelocity(P2 - P1, P3 - P2);
 		HermiteValueInterpolate(OutValue, P1, P2, V1, V2, Alpha, FrameTime);
+	}
+
+	void AngleInterpolateCubicMono(float& OutAngle, const float A0, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime)
+	{
+		const float A1A0Diff = FMath::FindDeltaAngleRadians(A0, A1);
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float A3A2Diff = FMath::FindDeltaAngleRadians(A2, A3);
+		const float V1 = ComputeMonotoneVelocity(A1A0Diff, A2A1Diff);
+		const float V2 = ComputeMonotoneVelocity(A2A1Diff, A3A2Diff);
+		HermiteAngleInterpolate(OutAngle, A1, A2, V1, V2, Alpha, FrameTime);
 	}
 
 	void LocationInterpolateCubicMono(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime)
@@ -1387,6 +1501,15 @@ namespace UE::AnimDatabase::Math
 		HermiteValueInterpolate(OutValue, OutValueVelocity, P1, P2, V1, V2, Alpha, FrameTime);
 	}
 
+	void AngleInterpolateCubicMonoStart(float& OutAngle, float& OutAngularVelocity, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime)
+	{
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float A3A2Diff = FMath::FindDeltaAngleRadians(A2, A3);
+		const float V1 = A2A1Diff;
+		const float V2 = ComputeMonotoneVelocity(A2A1Diff, A3A2Diff);
+		HermiteAngleInterpolate(OutAngle, OutAngularVelocity, A1, A2, V1, V2, Alpha, FrameTime);
+	}
+
 	void LocationInterpolateCubicMonoStart(FVector& OutLocation, FVector3f& OutLinearVelocity, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime)
 	{
 		const FVector3f V1 = (FVector3f)(P2 - P1);
@@ -1443,6 +1566,15 @@ namespace UE::AnimDatabase::Math
 		const float V1 = (P2 - P1);
 		const float V2 = ComputeMonotoneVelocity(P2 - P1, P3 - P2);
 		HermiteValueInterpolate(OutValue, P1, P2, V1, V2, Alpha, FrameTime);
+	}
+
+	void AngleInterpolateCubicMonoStart(float& OutAngle, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime)
+	{
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float A3A2Diff = FMath::FindDeltaAngleRadians(A2, A3);
+		const float V1 = A2A1Diff;
+		const float V2 = ComputeMonotoneVelocity(A2A1Diff, A3A2Diff);
+		HermiteAngleInterpolate(OutAngle, A1, A2, V1, V2, Alpha, FrameTime);
 	}
 
 	void LocationInterpolateCubicMonoStart(FVector& OutLocation, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime)
@@ -1519,6 +1651,15 @@ namespace UE::AnimDatabase::Math
 		HermiteValueInterpolate(OutValue, OutValueVelocity, P1, P2, V1, V2, Alpha, FrameTime);
 	}
 
+	void AngleInterpolateCubicMonoEnd(float& OutAngle, float& OutAngularVelocity, const float A0, const float A1, const float A2, const float Alpha, const float FrameTime)
+	{
+		const float A1A0Diff = FMath::FindDeltaAngleRadians(A0, A1);
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float V1 = ComputeMonotoneVelocity(A1A0Diff, A2A1Diff);
+		const float V2 = A2A1Diff;
+		HermiteAngleInterpolate(OutAngle, OutAngularVelocity, A1, A2, V1, V2, Alpha, FrameTime);
+	}
+
 	void LocationInterpolateCubicMonoEnd(FVector& OutLocation, FVector3f& OutLinearVelocity, const FVector P0, const FVector P1, const FVector P2, const float Alpha, const float FrameTime)
 	{
 		const FVector3f V1 = ComputeMonotoneVelocity((FVector3f)(P1 - P0), (FVector3f)(P2 - P1));
@@ -1575,6 +1716,15 @@ namespace UE::AnimDatabase::Math
 		const float V1 = ComputeMonotoneVelocity(P1 - P0, P2 - P1);
 		const float V2 = (P2 - P1);
 		HermiteValueInterpolate(OutValue, P1, P2, V1, V2, Alpha, FrameTime);
+	}
+
+	void AngleInterpolateCubicMonoEnd(float& OutAngle, const float A0, const float A1, const float A2, const float Alpha, const float FrameTime)
+	{
+		const float A1A0Diff = FMath::FindDeltaAngleRadians(A0, A1);
+		const float A2A1Diff = FMath::FindDeltaAngleRadians(A1, A2);
+		const float V1 = ComputeMonotoneVelocity(A1A0Diff, A2A1Diff);
+		const float V2 = A2A1Diff;
+		HermiteAngleInterpolate(OutAngle, A1, A2, V1, V2, Alpha, FrameTime);
 	}
 
 	void LocationInterpolateCubicMonoEnd(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const float Alpha, const float FrameTime)
@@ -1651,7 +1801,7 @@ namespace UE::AnimDatabase::Math
 		const int64 FrameNum)
 	{
 		const float ClampedFrameTime = FMath::Clamp(FrameTime, 0.0f, FMath::Max(FrameNum - 1, 0));
-		return FMath::Clamp(FMath::RoundToInt(ClampedFrameTime), 0, FrameNum - 1);
+		return FMath::Clamp(FMath::RoundToInt(ClampedFrameTime), 0, FMath::Max(FrameNum - 1, 0));
 	}
 
 	void ComputeLinearSampleFramesAndAlpha(
@@ -1662,9 +1812,9 @@ namespace UE::AnimDatabase::Math
 		const int64 FrameNum)
 	{
 		const float ClampedFrameTime = FMath::Clamp(FrameTime, 0.0f, FMath::Max(FrameNum - 1, 0));
-		const int64 SampleFrame = FMath::Clamp(FMath::FloorToInt(ClampedFrameTime), 0, FrameNum - 1);
-		OutSampleFrame0 = FMath::Clamp(SampleFrame + 0, 0, FrameNum - 1);
-		OutSampleFrame1 = FMath::Clamp(SampleFrame + 1, 0, FrameNum - 1);
+		const int64 SampleFrame = FMath::Clamp(FMath::FloorToInt(ClampedFrameTime), 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame0 = FMath::Clamp(SampleFrame + 0, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame1 = FMath::Clamp(SampleFrame + 1, 0, FMath::Max(FrameNum - 1, 0));
 		OutSampleAlpha = ClampedFrameTime - (float)SampleFrame;
 	}
 
@@ -1678,11 +1828,11 @@ namespace UE::AnimDatabase::Math
 		const int64 FrameNum)
 	{
 		const float ClampedFrameTime = FMath::Clamp(FrameTime, 0.0f, FMath::Max(FrameNum - 1, 0));
-		const int64 SampleFrame = FMath::Clamp(FMath::FloorToInt(ClampedFrameTime), 0, FrameNum - 2);
-		OutSampleFrame0 = FMath::Clamp(SampleFrame - 1, 0, FrameNum - 1);
-		OutSampleFrame1 = FMath::Clamp(SampleFrame + 0, 0, FrameNum - 1);
-		OutSampleFrame2 = FMath::Clamp(SampleFrame + 1, 0, FrameNum - 1);
-		OutSampleFrame3 = FMath::Clamp(SampleFrame + 2, 0, FrameNum - 1);
+		const int64 SampleFrame = FMath::Clamp(FMath::FloorToInt(ClampedFrameTime), 0, FMath::Max(FrameNum - 2, 0));
+		OutSampleFrame0 = FMath::Clamp(SampleFrame - 1, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame1 = FMath::Clamp(SampleFrame + 0, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame2 = FMath::Clamp(SampleFrame + 1, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame3 = FMath::Clamp(SampleFrame + 2, 0, FMath::Max(FrameNum - 1, 0));
 		OutSampleAlpha = ClampedFrameTime - (float)SampleFrame;
 	}
 
@@ -1701,9 +1851,9 @@ namespace UE::AnimDatabase::Math
 		const int64 FrameNum)
 	{
 		const int64 ClampedFrameTime = FMath::Clamp(FrameTime, 0, FMath::Max(FrameNum - 1, 0));
-		const int64 SampleFrame = FMath::Clamp(ClampedFrameTime, 0, FrameNum - 1);
-		OutSampleFrame0 = FMath::Clamp(SampleFrame + 0, 0, FrameNum - 1);
-		OutSampleFrame1 = FMath::Clamp(SampleFrame + 1, 0, FrameNum - 1);
+		const int64 SampleFrame = FMath::Clamp(ClampedFrameTime, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame0 = FMath::Clamp(SampleFrame + 0, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame1 = FMath::Clamp(SampleFrame + 1, 0, FMath::Max(FrameNum - 1, 0));
 		OutSampleAlpha = ClampedFrameTime - SampleFrame;
 	}
 
@@ -1717,11 +1867,11 @@ namespace UE::AnimDatabase::Math
 		const int64 FrameNum)
 	{
 		const int64 ClampedFrameTime = FMath::Clamp(FrameTime, 0, FMath::Max(FrameNum - 1, 0));
-		const int64 SampleFrame = FMath::Clamp(ClampedFrameTime, 0, FrameNum - 2);
-		OutSampleFrame0 = FMath::Clamp(SampleFrame - 1, 0, FrameNum - 1);
-		OutSampleFrame1 = FMath::Clamp(SampleFrame + 0, 0, FrameNum - 1);
-		OutSampleFrame2 = FMath::Clamp(SampleFrame + 1, 0, FrameNum - 1);
-		OutSampleFrame3 = FMath::Clamp(SampleFrame + 2, 0, FrameNum - 1);
+		const int64 SampleFrame = FMath::Clamp(ClampedFrameTime, 0, FMath::Max(FrameNum - 2, 0));
+		OutSampleFrame0 = FMath::Clamp(SampleFrame - 1, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame1 = FMath::Clamp(SampleFrame + 0, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame2 = FMath::Clamp(SampleFrame + 1, 0, FMath::Max(FrameNum - 1, 0));
+		OutSampleFrame3 = FMath::Clamp(SampleFrame + 2, 0, FMath::Max(FrameNum - 1, 0));
 		OutSampleAlpha = ClampedFrameTime - SampleFrame;
 	}
 
@@ -1733,6 +1883,14 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame)
 	{
 		OutValue = InValues[SampleFrame];
+	}
+
+	void AngleSampleNearest(
+		float& OutAngle,
+		const TLearningArrayView<1, const float> InAngles,
+		const int32 SampleFrame)
+	{
+		OutAngle = InAngles[SampleFrame];
 	}
 
 	void LocationSampleNearest(
@@ -1853,6 +2011,17 @@ namespace UE::AnimDatabase::Math
 		const float FrameDeltaTime)
 	{
 		Math::ValueInterpolateLinear(OutValue, InValues[SampleFrame0], InValues[SampleFrame1], SampleAlpha, FrameDeltaTime);
+	}
+
+	void AngleSampleLinear(
+		float& OutAngle,
+		const TLearningArrayView<1, const float> InAngles,
+		const int32 SampleFrame0,
+		const int32 SampleFrame1,
+		const float SampleAlpha,
+		const float FrameDeltaTime)
+	{
+		Math::AngleInterpolateLinear(OutAngle, InAngles[SampleFrame0], InAngles[SampleFrame1], SampleAlpha, FrameDeltaTime);
 	}
 
 	void LocationSampleLinear(
@@ -2011,6 +2180,34 @@ namespace UE::AnimDatabase::Math
 		else
 		{
 			Math::ValueInterpolateCubic(OutValue, InValues[SampleFrame0], InValues[SampleFrame1], InValues[SampleFrame2], InValues[SampleFrame3], SampleAlpha, FrameDeltaTime);
+		}
+	}
+
+	void AngleSampleCubic(
+		float& OutAngle,
+		const TLearningArrayView<1, const float> InAngles,
+		const int32 SampleFrame0,
+		const int32 SampleFrame1,
+		const int32 SampleFrame2,
+		const int32 SampleFrame3,
+		const float SampleAlpha,
+		const float FrameDeltaTime)
+	{
+		if (SampleFrame0 == SampleFrame1 && SampleFrame2 == SampleFrame3)
+		{
+			Math::AngleInterpolateLinear(OutAngle, InAngles[SampleFrame1], InAngles[SampleFrame2], SampleAlpha, FrameDeltaTime);
+		}
+		else if (SampleFrame0 == SampleFrame1)
+		{
+			Math::AngleInterpolateCubicStart(OutAngle, InAngles[SampleFrame1], InAngles[SampleFrame2], InAngles[SampleFrame3], SampleAlpha, FrameDeltaTime);
+		}
+		else if (SampleFrame2 == SampleFrame3)
+		{
+			Math::AngleInterpolateCubicEnd(OutAngle, InAngles[SampleFrame0], InAngles[SampleFrame1], InAngles[SampleFrame2], SampleAlpha, FrameDeltaTime);
+		}
+		else
+		{
+			Math::AngleInterpolateCubic(OutAngle, InAngles[SampleFrame0], InAngles[SampleFrame1], InAngles[SampleFrame2], InAngles[SampleFrame3], SampleAlpha, FrameDeltaTime);
 		}
 	}
 
@@ -2353,6 +2550,34 @@ namespace UE::AnimDatabase::Math
 		}
 	}
 
+	void AngleSampleCubicMono(
+		float& OutAngle,
+		const TLearningArrayView<1, const float> InAngles,
+		const int32 SampleFrame0,
+		const int32 SampleFrame1,
+		const int32 SampleFrame2,
+		const int32 SampleFrame3,
+		const float SampleAlpha,
+		const float FrameDeltaTime)
+	{
+		if (SampleFrame0 == SampleFrame1 && SampleFrame2 == SampleFrame3)
+		{
+			Math::AngleInterpolateLinear(OutAngle, InAngles[SampleFrame1], InAngles[SampleFrame2], SampleAlpha, FrameDeltaTime);
+		}
+		else if (SampleFrame0 == SampleFrame1)
+		{
+			Math::AngleInterpolateCubicMonoStart(OutAngle, InAngles[SampleFrame1], InAngles[SampleFrame2], InAngles[SampleFrame3], SampleAlpha, FrameDeltaTime);
+		}
+		else if (SampleFrame2 == SampleFrame3)
+		{
+			Math::AngleInterpolateCubicMonoEnd(OutAngle, InAngles[SampleFrame0], InAngles[SampleFrame1], InAngles[SampleFrame2], SampleAlpha, FrameDeltaTime);
+		}
+		else
+		{
+			Math::AngleInterpolateCubicMono(OutAngle, InAngles[SampleFrame0], InAngles[SampleFrame1], InAngles[SampleFrame2], InAngles[SampleFrame3], SampleAlpha, FrameDeltaTime);
+		}
+	}
+
 	void LocationSampleCubicMono(
 		FVector& OutLocation,
 		const TLearningArrayView<1, const FVector> InLocations,
@@ -2670,7 +2895,7 @@ namespace UE::AnimDatabase::Math
 		const float Time,
 		const float FrameDeltaTime)
 	{
-		const int64 SampleFrame = ComputeNearestSampleFrame(Time / FrameDeltaTime, InValues.Num<0>());
+		const int64 SampleFrame = ComputeNearestSampleFrame(Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER), InValues.Num<0>());
 		OutSampledValue = InValues[SampleFrame];
 	}
 
@@ -2680,7 +2905,7 @@ namespace UE::AnimDatabase::Math
 		const float Time,
 		const float FrameDeltaTime)
 	{
-		const int64 SampleFrame = ComputeNearestSampleFrame(Time / FrameDeltaTime, InVectors.Num<0>());
+		const int64 SampleFrame = ComputeNearestSampleFrame(Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER), InVectors.Num<0>());
 		Learning::Array::Copy(OutSampledVector, InVectors[SampleFrame]);
 	}
 
@@ -2698,7 +2923,7 @@ namespace UE::AnimDatabase::Math
 			SampleFrame0,
 			SampleFrame1,
 			SampleAlpha,
-			Time / FrameDeltaTime,
+			Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER),
 			FrameNum);
 
 		ValueInterpolateLinear(
@@ -2723,7 +2948,7 @@ namespace UE::AnimDatabase::Math
 			SampleFrame0,
 			SampleFrame1,
 			SampleAlpha,
-			Time / FrameDeltaTime,
+			Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER),
 			FrameNum);
 
 		ArrayInterpolateLinear(
@@ -2750,7 +2975,7 @@ namespace UE::AnimDatabase::Math
 			SampleFrame2,
 			SampleFrame3,
 			SampleAlpha,
-			Time / FrameDeltaTime,
+			Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER),
 			FrameNum);
 
 		if (SampleFrame0 == SampleFrame1 && SampleFrame2 == SampleFrame3)
@@ -2811,7 +3036,7 @@ namespace UE::AnimDatabase::Math
 			SampleFrame2,
 			SampleFrame3,
 			SampleAlpha,
-			Time / FrameDeltaTime,
+			Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER),
 			FrameNum);
 
 		if (SampleFrame0 == SampleFrame1 && SampleFrame2 == SampleFrame3)
@@ -2872,7 +3097,7 @@ namespace UE::AnimDatabase::Math
 			SampleFrame2,
 			SampleFrame3,
 			SampleAlpha,
-			Time / FrameDeltaTime,
+			Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER),
 			FrameNum);
 
 		ValueSampleCubicMono(
@@ -2903,7 +3128,7 @@ namespace UE::AnimDatabase::Math
 			SampleFrame2,
 			SampleFrame3,
 			SampleAlpha,
-			Time / FrameDeltaTime,
+			Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER),
 			FrameNum);
 
 		LocationSampleCubicMono(
@@ -2934,7 +3159,7 @@ namespace UE::AnimDatabase::Math
 			SampleFrame2,
 			SampleFrame3,
 			SampleAlpha,
-			Time / FrameDeltaTime,
+			Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER),
 			FrameNum);
 
 		LocationSampleCubicMono(
@@ -2964,7 +3189,7 @@ namespace UE::AnimDatabase::Math
 			SampleFrame2,
 			SampleFrame3,
 			SampleAlpha,
-			Time / FrameDeltaTime,
+			Time / FMath::Max(FrameDeltaTime, UE_SMALL_NUMBER),
 			FrameNum);
 
 		ArraySampleCubicMono(

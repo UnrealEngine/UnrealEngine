@@ -38,6 +38,7 @@ enum class EAnimDatabaseAttributeType : uint8
 	Direction = 9,
 	Transform = 10,
 	Event = 11,
+	Angle = 12,
 };
 
 /**
@@ -105,6 +106,12 @@ public:
 	/** Returns the attribute data at the given frame as a double-precision transform. Assumes the Attribute Type is correct. */
 	UE_API FTransform GetAsTransformDouble(const int32 FrameIdx) const;
 
+	/** Returns the attribute data at the given frame as an angle in degrees. Assumes the Attribute Type is correct. */
+	UE_API float GetAsAngleDegrees(const int32 FrameIdx) const;
+
+	/** Returns the attribute data at the given frame as an angle in radians. Assumes the Attribute Type is correct. */
+	UE_API float GetAsAngleRadians(const int32 FrameIdx) const;
+
 	/** Custom Serialization */
 	UE_API bool Serialize(FArchive& Ar);
 
@@ -140,6 +147,11 @@ public:
 	/** Gets the size (number of channels in the FrameAttribute) for a given type */ 
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API int32 AttributeTypeSize(const EAnimDatabaseAttributeType Type);
+
+	/** Gets the name for a given type */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FString AttributeTypeName(const EAnimDatabaseAttributeType Type);
+	static UE_API const TCHAR* AttributeTypeNameInternal(const EAnimDatabaseAttributeType Type);
 
 	/** Gets the Frame Ranges associated with a given Frame Attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->"))
@@ -306,6 +318,25 @@ public:
 	/** Makes a scale frame attribute from the given ranges, filled with the provided value. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute MakeScaleFrameAttributeFromConstant(const FAnimDatabaseFrameRanges& FrameRanges, const FVector Scale = FVector(1, 1, 1));
+
+public:
+
+	/** Makes an angle frame attribute from the given ranges, filled with the provided value in degrees. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromConstantDegrees(const FAnimDatabaseFrameRanges& FrameRanges, const float Value = 0.0f);
+
+	/** Makes an angle frame attribute from the given ranges, filled with the provided value in radians. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromConstantRadians(const FAnimDatabaseFrameRanges& FrameRanges, const float Value = 0.0f);
+
+	/** Makes an angle frame attribute from a float frame attribute with values in degrees */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromFloatDegrees(const FAnimDatabaseFrameAttribute& A);
+
+	/** Makes an angle frame attribute from a float frame attribute with values in radians */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromFloatRadians(const FAnimDatabaseFrameAttribute& A);
+
 
 public:
 
@@ -898,6 +929,14 @@ public:
 	static UE_API bool FrameAttributeLinearVelocitiesAtFrame(TArray<FVector>& OutLinearVelocities, const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes, const int32 SequenceIdx, const int32 FrameIdx);
 	static UE_API bool FrameAttributeLinearVelocitiesAtFrameToArrayView(const TArrayView<FVector> OutLinearVelocities, const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const int32 SequenceIdx, const int32 FrameIdx);
 
+	/** Sample the given FrameAttribute at the provide Sequence and Frame as an angle in degrees. Returns false if sequence and frame is not within Frame Attribute Ranges. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API bool FrameAttributeAngleAtFrameDegrees(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const int32 FrameIdx);
+
+	/** Sample the given FrameAttribute at the provide Sequence and Frame as an angle in radians. Returns false if sequence and frame is not within Frame Attribute Ranges. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API bool FrameAttributeAngleAtFrameRadians(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const int32 FrameIdx);
+
 
 public:
 
@@ -974,6 +1013,14 @@ public:
 	static UE_API bool FrameAttributeSampleLinearVelocities(TArray<FVector>& OutLinearVelocities, const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes, const int32 SequenceIdx, const float SequenceTime, const FFrameRate& FrameRate);
 	static UE_API bool FrameAttributeSampleLinearVelocitiesToArrayView(const TArrayView<FVector> OutLinearVelocities, const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const int32 SequenceIdx, const float SequenceTime, const FFrameRate& FrameRate);
 
+	/** Sample the given FrameAttribute at the provide Sequence and Time as an angle in degrees. Returns false if sequence and time is not within Frame Attribute Ranges. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API bool FrameAttributeSampleAngleDegrees(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const float SequenceTime, const FFrameRate& FrameRate);
+
+	/** Sample the given FrameAttribute at the provide Sequence and Time as an angle in radians. Returns false if sequence and time is not within Frame Attribute Ranges. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API bool FrameAttributeSampleAngleRadians(float& OutValue, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 SequenceIdx, const float SequenceTime, const FFrameRate& FrameRate);
+
 public:
 
 	/* Gets the total number of ranges in a frame attribute */
@@ -1013,6 +1060,16 @@ public:
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API void FrameAttributeToTransformArray(TArray<FTransform>& OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute);
 	static UE_API void FrameAttributeToTransformArrayView(TArray<FTransform>& OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute);
+
+	/** Converts a frame attribute to an array of floats in degrees */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API void FrameAttributeToAngleArrayDegrees(TArray<float>& OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute);
+	static UE_API void FrameAttributeToAngleArrayViewDegrees(const TArrayView<float> OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute);
+
+	/** Converts a frame attribute to an array of floats in radians */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API void FrameAttributeToAngleArrayRadians(TArray<float>& OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute);
+	static UE_API void FrameAttributeToAngleArrayViewRadians(const TArrayView<float> OutArray, const FAnimDatabaseFrameAttribute& FrameAttribute);
 
 public:
 
@@ -1229,6 +1286,24 @@ public:
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeTransformApply(const FTransform& A, const FAnimDatabaseFrameAttribute& B);
 
 
+	/** Adds a constant angle value in degrees to an angle frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "+"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeAddAngleDegrees(const FAnimDatabaseFrameAttribute& A, const float B);
+
+	/** Subtracts a constant angle value in degrees to an angle frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "-"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeSubtractAngleDegrees(const FAnimDatabaseFrameAttribute& A, const float B);
+
+	/** Adds a constant angle value in radians to an angle frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "+"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeAddAngleRadians(const FAnimDatabaseFrameAttribute& A, const float B);
+
+	/** Subtracts a constant angle value in radians to an angle frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "-"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeSubtractAngleRadians(const FAnimDatabaseFrameAttribute& A, const float B);
+
+
+
 	/** Adds a frame attribute to multiple others. Assumes types are compatible */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API void FrameAttributesAdd(TArray<FAnimDatabaseFrameAttribute>& Out, const TArray<FAnimDatabaseFrameAttribute>& A, const FAnimDatabaseFrameAttribute& B);
@@ -1260,6 +1335,10 @@ public:
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeProductFromArrayView(const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes);
 
 public:
+
+	/** Copies a frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeCopy(const FAnimDatabaseFrameAttribute& A);
 
 	/** Negates a frame attribute. Assumes types can be negated */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
@@ -1406,6 +1485,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeProject(const FAnimDatabaseFrameAttribute& A, const FVector Projection = FVector(1.0f, 1.0f, 0.0f));
 
+	/** Extracts the Yaw component of a rotation frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeYaw(const FAnimDatabaseFrameAttribute& A);
+
+	/** Extracts the Pitch component of a rotation frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributePitch(const FAnimDatabaseFrameAttribute& A);
+
+	/** Extracts the Roll component of a rotation frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeRoll(const FAnimDatabaseFrameAttribute& A);
+
 public:
 
 	/** Returns a bool frame attribute describing if two frame attributes are numerically equal on each frame */
@@ -1424,6 +1515,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "<"))
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeLessThanFloat(const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const float Threshold);
 
+	/** Compares if a angle frame attribute is greater than the given threshold in degrees and returns a bool frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = ">"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeGreaterThanAngleDegrees(const FAnimDatabaseFrameAttribute& AngleFrameAttribute, const float Threshold);
+
+	/** Compares if a angle frame attribute is less than the given threshold in degrees and returns a bool frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "<"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeLessThanAngleDegrees(const FAnimDatabaseFrameAttribute& AngleFrameAttribute, const float Threshold);
+
+	/** Compares if a angle frame attribute is greater than the given threshold in radians and returns a bool frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = ">"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeGreaterThanAngleRadians(const FAnimDatabaseFrameAttribute& AngleFrameAttribute, const float Threshold);
+
+	/** Compares if a angle frame attribute is less than the given threshold in radians and returns a bool frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "<"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeLessThanAngleRadians(const FAnimDatabaseFrameAttribute& AngleFrameAttribute, const float Threshold);
+
 	/** Computes the logical not of a bool frame attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "NOT"))
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeNot(const FAnimDatabaseFrameAttribute& A);
@@ -1440,9 +1547,25 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeBoolToFloat(const FAnimDatabaseFrameAttribute& BoolFrameAttribute);
 
+	/** Converts an angle frame attribute to a float frame attribute in degrees */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeAngleToFloatDegrees(const FAnimDatabaseFrameAttribute& AngleFrameAttribute);
+
+	/** Converts an angle frame attribute to a float frame attribute in radians */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeAngleToFloatRadians(const FAnimDatabaseFrameAttribute& AngleFrameAttribute);
+
 	/** Converts a float frame attribute to a bool frame attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFloatToBool(const FAnimDatabaseFrameAttribute& FloatFrameAttribute);
+
+	/** Converts a float frame attribute to an angle frame attribute in degrees */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFloatToAngleDegrees(const FAnimDatabaseFrameAttribute& FloatFrameAttribute);
+
+	/** Converts a float frame attribute to an angle frame attribute in radians */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFloatToAngleRadians(const FAnimDatabaseFrameAttribute& FloatFrameAttribute);
 
 public:
 
@@ -1468,9 +1591,25 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API void FrameAttributeFloatAverage(float& OutAverageFloat, const FAnimDatabaseFrameAttribute& FloatFrameAttribute);
 
+	/** Computes the average of an angle frame attribute in degrees */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API void FrameAttributeAngleAverageDegrees(float& OutAverageAngle, const FAnimDatabaseFrameAttribute& AngleFrameAttribute);
+
+	/** Computes the average of an angle frame attribute in radians */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API void FrameAttributeAngleAverageRadians(float& OutAverageAngle, const FAnimDatabaseFrameAttribute& AngleFrameAttribute);
+
 	/** Computes the min and max of a float frame attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API void FrameAttributeFloatMinAndMax(float& OutMin, float& OutMax, const FAnimDatabaseFrameAttribute& FloatFrameAttribute);
+
+	/** Computes the min and max of an angle frame attribute in degrees */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API void FrameAttributeAngleMinAndMaxDegrees(float& OutMin, float& OutMax, const FAnimDatabaseFrameAttribute& AngleFrameAttribute);
+
+	/** Computes the min and max of an angle frame attribute in radians */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API void FrameAttributeAngleMinAndMaxRadians(float& OutMin, float& OutMax, const FAnimDatabaseFrameAttribute& AngleFrameAttribute);
 
 	/** Computes the average of a location frame attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
@@ -1500,6 +1639,16 @@ public:
 	/** Computes the mean, std, min, and max angle traveled (in degrees) across each range in a rotation frame attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API void FrameAttributeRotationAngleTraveled(float& OutMean, float& OutStd, float& OutMin, float& OutMax, const FAnimDatabaseFrameAttribute& RotationFrameAttribute);
+
+public:
+
+	/** Converts a FrameAttribute object to a string. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "FrameAttribute"))
+	static UE_API FString FrameAttributeToString(const FAnimDatabaseFrameAttribute& FrameAttribute);
+
+	/** Converts a FrameAttribute object to a string object in full. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FString FrameAttributeToStringFormat(const UAnimDatabase* Database, const FAnimDatabaseFrameAttribute& FrameAttribute, const int32 Cutoff = 11);
 
 
 public:
