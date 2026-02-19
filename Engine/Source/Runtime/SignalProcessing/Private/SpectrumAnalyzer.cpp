@@ -1185,23 +1185,27 @@ namespace Audio
 
 	FAlignedFloatBuffer& FSpectrumAnalyzerBuffer::StartWorkOnBuffer()
 	{
+		FScopeLock ScopeLock(&BufferIndicesCriticalSection);
 		return ComplexBuffers[InputIndex];
 	}
 
 	void FSpectrumAnalyzerBuffer::StopWorkOnBuffer(double InTimestamp)
 	{
+		FScopeLock ScopeLock(&BufferIndicesCriticalSection);
 		Timestamps[InputIndex] = InTimestamp;
 		IncrementInputIndex();
 	}
 
 	const FAlignedFloatBuffer& FSpectrumAnalyzerBuffer::LockMostRecentBuffer(double& OutTimestamp) const
 	{
+		FScopeLock ScopeLock(&BufferIndicesCriticalSection);
 		OutTimestamp = Timestamps[OutputIndex];
 		return ComplexBuffers[OutputIndex];
 	}
 
 	const FAlignedFloatBuffer& FSpectrumAnalyzerBuffer::LockMostRecentBuffer() const
 	{
+		FScopeLock ScopeLock(&BufferIndicesCriticalSection);
 		return ComplexBuffers[OutputIndex];
 	}
 
