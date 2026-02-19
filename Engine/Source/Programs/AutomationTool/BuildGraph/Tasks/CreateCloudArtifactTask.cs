@@ -727,7 +727,18 @@ namespace AutomationTool.Tasks
 				// pass the access token via environment variable to avoid showing it on the cli
 				string cmdline = $"{traceOption}builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --build-part-name \"{partName}\" --build-part-id {partId} --metadata-path \"{metadataJsonPath}\" --manifest-path \"{manifestFile}\" --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} {boostWorkersOption} --clean={forceClean} {verifyOption} {verboseOption} \"{baseDir}\"";
 				Log.Logger.LogInformation("Using metadata '{Metadata}'", metadataString);
-				CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName,cmdline , Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> {{"UE-CloudDataCacheAccessToken", accessToken}});
+
+				try
+				{
+					// suppress any log processing done by horde unless we explicitly opt in to it
+					Log.Logger.LogInformation("<-- logeventparser suspend * -->");
+					CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName, cmdline, Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> { { "UE-CloudDataCacheAccessToken", accessToken } });
+				}
+				finally
+				{
+					// resume log processing
+					Log.Logger.LogInformation("<-- logeventparser pop -->");
+				}
 			}
 			finally
 			{

@@ -482,6 +482,11 @@ namespace EpicGames.ProjectStore
 		public bool EchoZenCliToLog { get; set; } = false;
 
 		/// <summary>
+		/// Used to control if log event directives are written into sources that it will consume
+		/// </summary>
+		public bool WriteLogEventStatements { get; set; } = true;
+
+		/// <summary>
 		/// Implements verification of the settings object for IValidatableObject
 		/// </summary>
 		/// <param name="validationContext"></param>
