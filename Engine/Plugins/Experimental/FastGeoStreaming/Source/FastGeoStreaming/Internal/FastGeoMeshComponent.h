@@ -34,6 +34,10 @@ public:
 	virtual const TArray<TObjectPtr<UMaterialInterface>>& GetComponentMaterialSlotsOverlayMaterial() const = 0;
 	virtual UMaterialInterface* GetOverlayMaterial() const = 0;
 
+	TConstArrayView<TObjectPtr<UMaterialInterface>> GetOverrideMaterials() const
+	{
+		return OverrideMaterials;
+	}
 protected:
 	// Persistent Data
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
