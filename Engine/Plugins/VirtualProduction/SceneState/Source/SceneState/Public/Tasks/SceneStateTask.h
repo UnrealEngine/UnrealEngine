@@ -201,6 +201,9 @@ protected:
 	}
 
 private:
+	/** Returns true if the current task status on the given context matches the expected status */
+	bool IsTaskStatus(const FSceneStateExecutionContext& InContext, UE::SceneState::EExecutionStatus InExpectedStatus) const;
+
 	/** Applies Bindings to the given Task Instance */
 	bool ApplyBindings(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
 

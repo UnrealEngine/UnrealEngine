@@ -221,8 +221,8 @@ struct FSceneStateExecutionContext
 	/** Returns the Task Instance of this context for the given task absolute index. Returns an invalid view if not found */
 	FStructView FindTaskInstance(uint16 InTaskAbsoluteIndex) const;
 
-	/** Returns the given task's execution status */
-	UE_INTERNAL UE_API UE::SceneState::EExecutionStatus GetTaskStatus(const FSceneStateTask& InTask) const;
+	/** Returns the given task's execution status, or unset if task was not found */
+	UE_INTERNAL UE_API TOptional<UE::SceneState::EExecutionStatus> GetTaskStatus(const FSceneStateTask& InTask) const;
 
 	/** Set the task status of this context for the given task */
 	void SetTaskStatus(const FSceneStateTask& InTask, UE::SceneState::EExecutionStatus InStatus) const;

@@ -573,13 +573,13 @@ FStructView FSceneStateExecutionContext::FindTaskInstance(uint16 InTaskAbsoluteI
 	return FindTaskInstance(Task);
 }
 
-UE::SceneState::EExecutionStatus FSceneStateExecutionContext::GetTaskStatus(const FSceneStateTask& InTask) const
+TOptional<UE::SceneState::EExecutionStatus> FSceneStateExecutionContext::GetTaskStatus(const FSceneStateTask& InTask) const
 {
 	if (FSceneStateInstance* const StateInstance = FindStateInstance(InTask.GetParentStateIndex()))
 	{
 		return StateInstance->GetTaskStatus(FindTaskRelativeIndex(InTask));
 	}
-	return UE::SceneState::EExecutionStatus::NotStarted;
+	return {};
 }
 
 void FSceneStateExecutionContext::SetTaskStatus(const FSceneStateTask& InTask, UE::SceneState::EExecutionStatus InStatus) const

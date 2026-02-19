@@ -93,7 +93,8 @@ void FDebugTaskExecutor::OnExit(const FSceneStateExecutionContext& InExecutionCo
 
 void FDebugTaskExecutor::ConditionallyExit(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InExecutionContext)
 {
-	if (InExecutionContext.GetTaskStatus(InTask) == EExecutionStatus::Finished)
+	const TOptional<UE::SceneState::EExecutionStatus> TaskStatus = InExecutionContext.GetTaskStatus(InTask);
+	if (TaskStatus.IsSet() && *TaskStatus == EExecutionStatus::Finished)
 	{
 		Exit();
 	}

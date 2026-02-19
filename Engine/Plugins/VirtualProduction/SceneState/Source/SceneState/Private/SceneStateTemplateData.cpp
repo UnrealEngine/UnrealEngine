@@ -186,7 +186,11 @@ void USceneStateTemplateData::ForEachTaskStatus(const TSharedRef<UE::SceneState:
 	InContextRegistry->ForEachExecutionContext(
 		[&Task, &InFunctor](const FSceneStateExecutionContext& InExecutionContext)
 		{
-			InFunctor(InExecutionContext.GetTaskStatus(Task));
+			const TOptional<UE::SceneState::EExecutionStatus> TaskStatus = InExecutionContext.GetTaskStatus(Task);
+			if (TaskStatus.IsSet())
+			{
+				InFunctor(*TaskStatus);
+			}
 		});
 }
 

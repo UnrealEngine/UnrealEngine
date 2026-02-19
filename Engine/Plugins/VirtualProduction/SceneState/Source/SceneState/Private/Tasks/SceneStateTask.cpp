@@ -102,10 +102,11 @@ void FSceneStateTask::Start(const FSceneStateExecutionContext& InContext, FStruc
 
 	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnStart);
 
-	if (!InTaskInstance.IsValid() || InContext.GetTaskStatus(*this) != EExecutionStatus::NotStarted)
+	if (!InTaskInstance.IsValid() || !IsTaskStatus(InContext, EExecutionStatus::NotStarted))
 	{
 		return;
 	}
+
 	InContext.SetTaskStatus(*this, EExecutionStatus::Running);
 
 	ApplyBindings(InContext, InTaskInstance);
@@ -124,7 +125,7 @@ void FSceneStateTask::Tick(const FSceneStateExecutionContext& InContext, FStruct
 
 	QUICK_SCOPE_CYCLE_COUNTER(SceneState_OnTick);
 
-	if (!InTaskInstance.IsValid() || InContext.GetTaskStatus(*this) != EExecutionStatus::Running)
+	if (!InTaskInstance.IsValid() || !IsTaskStatus(InContext, EExecutionStatus::Running))
 	{
 		return;
 	}
@@ -143,7 +144,7 @@ void FSceneStateTask::Stop(const FSceneStateExecutionContext& InContext, FStruct
 		return;
 	}
 
-	if (InContext.GetTaskStatus(*this) == EExecutionStatus::Running)
+	if (IsTaskStatus(InContext, EExecutionStatus::Running))
 	{
 		OnStop(InContext, InTaskInstance, InStopReason);
 	}
@@ -175,6 +176,12 @@ void FSceneStateTask::SetFlags(ESceneStateTaskFlags InFlags)
 void FSceneStateTask::ClearFlags(ESceneStateTaskFlags InFlags)
 {
 	TaskFlags &= ~InFlags;
+}
+
+bool FSceneStateTask::IsTaskStatus(const FSceneStateExecutionContext& InContext, UE::SceneState::EExecutionStatus InExpectedStatus) const
+{
+	const TOptional<UE::SceneState::EExecutionStatus> TaskStatus = InContext.GetTaskStatus(*this);
+	return TaskStatus.IsSet() && *TaskStatus == InExpectedStatus;
 }
 
 bool FSceneStateTask::ApplyBindings(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
