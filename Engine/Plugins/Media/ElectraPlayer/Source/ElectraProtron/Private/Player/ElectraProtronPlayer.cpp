@@ -34,6 +34,8 @@ void FElectraProtronPlayer::Close()
 	{
 		ToClose->Close(FImpl::FCompletionDelegate());
 		ToClose.Reset();
+		EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
+		EventSink.ReceiveMediaEvent(EMediaEvent::MediaClosed);
 	}
 	CurrentTexturePool.Reset();
 	CurrentAudioSamplePool.Reset();
