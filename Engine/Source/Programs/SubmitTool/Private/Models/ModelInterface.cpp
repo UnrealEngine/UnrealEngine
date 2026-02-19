@@ -764,7 +764,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 					for (size_t i = 0; i < FileGroup.FileGroups.Num(); ++i)
 					{
 						const FString ReplacedPath = FileGroup.FileGroups[i].Replace(TEXT("$(StreamRoot)"), *GetCurrentStream());
-						if (File->GetDepotPath().Contains(ReplacedPath, ESearchCase::IgnoreCase))
+						if (ReplacedPath.Equals(TEXT("*")) || File->GetDepotPath().Contains(ReplacedPath, ESearchCase::IgnoreCase))
 						{
 							if (!Indexes.Contains(i))
 							{
