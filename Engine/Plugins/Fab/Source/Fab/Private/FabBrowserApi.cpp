@@ -47,8 +47,8 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 		}
 	}
 
-	FAB_LOG("Asset Type = %s", *AssetMetadata.AssetType);
-	FAB_LOG("Is Quixel = %d", AssetMetadata.IsQuixel);
+	FAB_LOG("Add listing to project - %s", *AssetMetadata.AssetId);
+	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
 
 	if (AssetMetadata.AssetType == "unreal-engine")
 	{
@@ -177,8 +177,9 @@ void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
 		}
 	}
 
-	FAB_LOG("Listing Type = %s", *AssetMetadata.ListingType);
-	FAB_LOG("Is Quixel = %d", AssetMetadata.IsQuixel);
+	FAB_LOG("Drag listing to project - %s", *AssetMetadata.AssetId);
+	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
+
 	if (AssetMetadata.IsQuixel)
 	{
 		const TSharedPtr<FQuixelDragDropWorkflow> QuixelDragDropWorkflow = MakeShared<FQuixelDragDropWorkflow>(

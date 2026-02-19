@@ -23,10 +23,8 @@ public:
 	DECLARE_DELEGATE(FOnDrop);
 	DRAG_DROP_OPERATOR_TYPE(FFabDragDropOp, FAssetDragDropOp)
 
-public:
 	static UE_API TSharedPtr<FFabDragDropOp> New(FAssetData Asset, EDragAssetType InDragAssetType);
 
-public:
 	UE_API FFabDragDropOp(const EDragAssetType InDragAssetType);
 	UE_API virtual ~FFabDragDropOp() override;
 
@@ -47,8 +45,7 @@ public:
 	UE_API virtual void OnDragged(const FDragDropEvent& DragDropEvent) override;
 	UE_API virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
 
-public:
-	TObjectPtr<AActor> SpawnedActor;
+	TWeakObjectPtr<AActor> SpawnedActor;
 
 protected:
 	FOnDrop OnDropDelegate;

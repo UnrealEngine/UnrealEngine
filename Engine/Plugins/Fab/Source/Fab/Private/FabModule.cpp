@@ -13,6 +13,7 @@
 
 #include "PropertyEditorModule.h"
 #include "Engine/RendererSettings.h"
+#include "Interfaces/IPluginManager.h"
 #include "Modules/ModuleManager.h"
 
 #include "Pipelines/Factories/InterchangeInstancedFoliageTypeFactory.h"
@@ -67,6 +68,20 @@ public:
 			else
 			{
 				FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+			}
+
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Fab"));
+
+			if (Plugin.IsValid())
+			{
+				const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
+
+				UE_LOG(LogFab, Log,
+					TEXT("Plugin initialized. VersionName: %s (Version: %d) - Engine Version %s"),
+					*Descriptor.VersionName,
+					Descriptor.Version,
+					*FEngineVersion::Current().ToString()
+				);
 			}
 		}
 	}

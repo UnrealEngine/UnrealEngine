@@ -86,8 +86,15 @@ void FPackImportWorkflow::CreateDownloadNotification()
 				[this]()
 				{
 					FAB_LOG("Import Cancelled");
+					if (ProgressWidget.IsValid())
+					{
+						FAB_LOG("Disabling cancel button");
+						ProgressWidget->DisableCancel();
+					}	
 					if (DownloadRequest)
+					{
 						DownloadRequest->Cancel();
+					}
 					return FReply::Handled();
 				}
 			)

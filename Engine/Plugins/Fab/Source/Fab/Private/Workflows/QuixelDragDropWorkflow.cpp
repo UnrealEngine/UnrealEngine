@@ -125,9 +125,12 @@ void FQuixelDragDropWorkflow::OnContentDownloadProgress(const FFabDownloadReques
 	{
 		return;
 	}
-	if (DragOperation && DragOperation->GetSpawnedActor())
+	if (DragOperation)
 	{
-		if (UMeshComponent* const MeshComponent = DragOperation->GetSpawnedActor()->GetComponentByClass<UMeshComponent>())
+		const TWeakObjectPtr<AActor>& SpawnedActor = DragOperation->GetSpawnedActor();
+		if (!SpawnedActor.IsValid()) return;
+
+		if (UMeshComponent* const MeshComponent = SpawnedActor->GetComponentByClass<UMeshComponent>())
 		{
 			if (MeshComponent->GetNumOverrideMaterials() == 0)
 			{
