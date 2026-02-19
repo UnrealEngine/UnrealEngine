@@ -15,6 +15,10 @@ public class RHI : ModuleRules
 		PrivateDependencyModuleNames.Add("ApplicationCore");
 		PrivateDependencyModuleNames.Add("Cbor");
 		PrivateDependencyModuleNames.Add("BuildSettings");
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			PrivateDependencyModuleNames.Add("WindowsD3D");
+		}
 
 		PublicDefinitions.AddDefinition("WITH_MGPU", Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop));
 
@@ -30,18 +34,13 @@ public class RHI : ModuleRules
 					PublicDefinitions.Add("RHI_WANT_RESOURCE_INFO=1");
 				}
 
-				// UEBuildAndroid.cs adds VulkanRHI for Android builds if it is enabled
 				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 				{
 					DynamicallyLoadedModuleNames.Add("D3D11RHI");
-				}
-
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-				{
-					//#todo-rco: D3D12 requires different SDK headers not compatible with WinXP
 					DynamicallyLoadedModuleNames.Add("D3D12RHI");
 				}
 
+				// UEBuildAndroid.cs adds VulkanRHI for Android builds if it is enabled
 				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 				{
 					DynamicallyLoadedModuleNames.Add("VulkanRHI");

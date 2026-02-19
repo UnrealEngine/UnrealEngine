@@ -3,13 +3,23 @@
 /*=============================================================================
 	WindowsD3D11Device.cpp: Windows D3D device RHI implementation.
 =============================================================================*/
-#include "Misc/EngineVersion.h"
 #include "D3D11RHIPrivate.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/EngineVersion.h"
-#include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/WindowsPlatformCrashContext.h"
+#include "HardwareInfo.h"
+#include "IHeadMountedDisplayModule.h"
+#include "GenericPlatform/GenericPlatformDriver.h"			// FGPUDriverInfo
+#include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "RHIValidation.h"
+#include "RHIUtilities.h"
+#include "ShaderDiagnostics.h"
+#include "HDRHelper.h"
+#include "GlobalShader.h"
+#include "Windows/WindowsD3D.h"
+
+#include "Windows/AllowWindowsPlatformTypes.h"
 #include <delayimp.h>
 	#if WITH_NVAPI
 		#include "nvapi.h"
@@ -20,29 +30,9 @@
 	#endif
 #include "Windows/HideWindowsPlatformTypes.h"
 
-#include "HardwareInfo.h"
-#include "IHeadMountedDisplayModule.h"
-#include "GenericPlatform/GenericPlatformDriver.h"			// FGPUDriverInfo
-#include "GenericPlatform/GenericPlatformCrashContext.h"
-#include "RHIValidation.h"
-#include "RHIUtilities.h"
-#include "ShaderDiagnostics.h"
-#include "HDRHelper.h"
-#include "GlobalShader.h"
-
 FD3D11DynamicRHI*	GD3D11RHI = nullptr;
 
 bool D3D11RHI_ShouldAllowAsyncResourceCreation();
-
-static bool D3D11RHI_AllowSoftwareFallback()
-{
-	if (FParse::Param(FCommandLine::Get(), TEXT("AllowSoftwareRendering")))
-	{
-		return true;
-	}
-
-	return false;
-}
 
 #ifdef AMD_AGS_API
 // Filled in during InitD3DDevice if IsRHIDeviceAMD
@@ -254,65 +244,13 @@ static bool IsDelayLoadException(PEXCEPTION_POINTERS ExceptionPointers)
 }
 
 static bool bIsQuadBufferStereoEnabled = false;
-typedef HRESULT(WINAPI *FCreateDXGIFactory2)(UINT, REFIID, void **);
-static FCreateDXGIFactory2 CreateDXGIFactory2FnPtr = nullptr;
 
-/**
- * Since CreateDXGIFactory1 is a delay loaded import from the D3D11 DLL, if the user
- * doesn't have VistaSP2/DX10, calling CreateDXGIFactory1 will throw an exception.
- * We use SEH to detect that case and fail gracefully.
- */
 static void SafeCreateDXGIFactory(IDXGIFactory1** DXGIFactory1, bool bWithDebug)
 {
-#if !defined(D3D11_CUSTOM_VIEWPORT_CONSTRUCTOR) || !D3D11_CUSTOM_VIEWPORT_CONSTRUCTOR
-	__try
-	{
-		bool bQuadBufferStereoRequested = FParse::Param(FCommandLine::Get(), TEXT("quad_buffer_stereo"));
-		bool bIsWin8OrNewer = FPlatformMisc::VerifyWindowsVersion(8, 0);
+	bIsQuadBufferStereoEnabled = FParse::Param(FCommandLine::Get(), TEXT("quad_buffer_stereo"));
 
-		if (bIsWin8OrNewer && (bQuadBufferStereoRequested || bWithDebug))
-		{
-			// CreateDXGIFactory2 is only available on Win8.1+, find it if it exists
-			HMODULE DxgiDLL = (HMODULE)FPlatformProcess::GetDllHandle(TEXT("dxgi.dll"));
-			if (DxgiDLL)
-			{
-#pragma warning(push)
-#pragma warning(disable: 4191) // disable the "unsafe conversion from 'FARPROC' to 'blah'" warning
-				CreateDXGIFactory2FnPtr = (FCreateDXGIFactory2)(GetProcAddress(DxgiDLL, "CreateDXGIFactory2"));
-#pragma warning(pop)
-				FPlatformProcess::FreeDllHandle(DxgiDLL);
-			}
-
-			if (bQuadBufferStereoRequested)
-			{
-				if (CreateDXGIFactory2FnPtr)
-				{
-					bIsQuadBufferStereoEnabled = true;
-				}
-				else
-				{
-					UE_LOG(LogD3D11RHI, Warning, TEXT("Win8.1 or above is required for quad_buffer_stereo support."));
-				}
-			}
-		}
-
-		// IDXGIFactory2 required for dx11.1 active stereo and DXGI debug (dxgi1.3)
-		if (CreateDXGIFactory2FnPtr)
-		{
-			uint32 Flags = bWithDebug ? DXGI_CREATE_FACTORY_DEBUG : 0;
-			CreateDXGIFactory2FnPtr(Flags, __uuidof(IDXGIFactory2), (void**)DXGIFactory1);
-		}
-		else
-		{
-			CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)DXGIFactory1);
-		}
-	}
-	__except(IsDelayLoadException(GetExceptionInformation()))
-	{
-		// We suppress warning C6322: Empty _except block. Appropriate checks are made upon returning. 
-		CA_SUPPRESS(6322);
-	}
-#endif	//!D3D11_CUSTOM_VIEWPORT_CONSTRUCTOR
+	const uint32 Flags = bWithDebug ? DXGI_CREATE_FACTORY_DEBUG : 0;
+	verify(SUCCEEDED(CreateDXGIFactory2(Flags, IID_PPV_ARGS(DXGIFactory1))));
 }
 
 /**
@@ -351,9 +289,9 @@ inline bool IsDeviceUMA(ID3D11Device* device)
 
 /**
  * Attempts to create a D3D11 device for the adapter using at most MaxFeatureLevel.
- * If creation is successful, true is returned and the supported feature level is set in OutFeatureLevel.
+ * If creation is successful, true is returned.
  */
-static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL MinFeatureLevel,D3D_FEATURE_LEVEL MaxFeatureLevel, FD3D11DeviceBasicInfo& OutInfo)
+static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL MinFeatureLevel, D3D_FEATURE_LEVEL MaxFeatureLevel, FD3D11DeviceBasicInfo& OutInfo)
 {
 	ID3D11Device* D3DDevice = nullptr;
 	ID3D11DeviceContext* D3DDeviceContext = nullptr;
@@ -434,10 +372,8 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL M
 		// Log any reason for failure to create test device. Extra debug help.
 		VERIFYD3D11RESULT_NOEXIT(Result);
 
-		bool bIsWin10 = FPlatformMisc::VerifyWindowsVersion(10, 0);
-
 		// Fatal error on 0x887A002D
-		if (DXGI_ERROR_SDK_COMPONENT_MISSING == Result && bIsWin10)
+		if (DXGI_ERROR_SDK_COMPONENT_MISSING == Result)
 		{
 			UE_LOG(LogD3D11RHI, Fatal, TEXT("-d3ddebug was used but optional Graphics Tools were not found. Install them through the Manage Optional Features in windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features"));
 		}
@@ -745,22 +681,11 @@ void FD3D11DynamicRHIModule::FindAdapter()
 	}
 
 	TRefCountPtr<IDXGIFactory6> DXGIFactory6;
-	DXGIFactory1->QueryInterface(__uuidof(IDXGIFactory6), (void**)DXGIFactory6.GetInitReference());
-
-	bool bAllowPerfHUD = true;
-
-#if UE_BUILD_SHIPPING || UE_BUILD_TEST
-	bAllowPerfHUD = false;
-#endif
+	DXGIFactory1->QueryInterface(IID_PPV_ARGS(DXGIFactory6.GetInitReference()));
 
 	// Allow HMD to override which graphics adapter is chosen, so we pick the adapter where the HMD is connected
-	uint64 HmdGraphicsAdapterLuid  = IHeadMountedDisplayModule::IsAvailable() ? IHeadMountedDisplayModule::Get().GetGraphicsAdapterLuid() : 0;
-	// Non-static as it is used only a few times
-	auto* CVarGraphicsAdapter = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.GraphicsAdapter"));
-	int32 CVarExplicitAdapterValue = HmdGraphicsAdapterLuid == 0 ? (CVarGraphicsAdapter ? CVarGraphicsAdapter->GetValueOnGameThread() : -1) : -2;
-	FParse::Value(FCommandLine::Get(), TEXT("graphicsadapter="), CVarExplicitAdapterValue);
-
-	const bool bFavorDiscreteAdapter = CVarExplicitAdapterValue == -1;
+	const uint64 HmdGraphicsAdapterLuid = IHeadMountedDisplayModule::IsAvailable() ? IHeadMountedDisplayModule::Get().GetGraphicsAdapterLuid() : 0;
+	const uint64 AdapterLuid = FWindowsD3D::ChooseD3D11Adapter(HmdGraphicsAdapterLuid);
 
 	TRefCountPtr<IDXGIAdapter> TempAdapter;
 	D3D_FEATURE_LEVEL MinAllowedFeatureLevel = GetMinAllowedD3DFeatureLevel();
@@ -769,18 +694,7 @@ void FD3D11DynamicRHIModule::FindAdapter()
 	UE_LOG(LogD3D11RHI, Log, TEXT("D3D11 min allowed feature level: %s"), GetFeatureLevelString(MinAllowedFeatureLevel));
 	UE_LOG(LogD3D11RHI, Log, TEXT("D3D11 max allowed feature level: %s"), GetFeatureLevelString(MaxAllowedFeatureLevel));
 
-	FD3D11Adapter PreferredAdapter;
-	FD3D11Adapter BestMemoryAdapter;
-	FD3D11Adapter FirstDiscreteAdapter;
-	FD3D11Adapter FirstAdapter;
-
-	SIZE_T BestDedicatedMemory = 0;
-
 	UE_LOG(LogD3D11RHI, Log, TEXT("D3D11 adapters:"));
-
-	const EGpuVendorId PreferredVendor = RHIGetPreferredAdapterVendor();
-	bool bAllowSoftwareFallback = D3D11RHI_AllowSoftwareFallback();
-
 
 	int GpuPreferenceInt = DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
 	FParse::Value(FCommandLine::Get(), TEXT("-gpupreference="), GpuPreferenceInt);
@@ -812,129 +726,47 @@ void FD3D11DynamicRHIModule::FindAdapter()
 		{
 			UE_LOG(LogD3D11RHI, Log, TEXT("Testing D3D11 Adapter %u:"), AdapterIndex);
 			DXGI_ADAPTER_DESC AdapterDesc;
-			if (HRESULT DescResult = TempAdapter->GetDesc(&AdapterDesc); FAILED(DescResult))
-			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to get description for adapter %u."), AdapterIndex);
-			}
-			else
+			if (HRESULT DescResult = TempAdapter->GetDesc(&AdapterDesc); SUCCEEDED(DescResult))
 			{
 				LogDXGIAdapterDesc(AdapterDesc);
-			}
 
-			FD3D11DeviceBasicInfo DeviceInfo;
-			if(SafeTestD3D11CreateDevice(TempAdapter, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, DeviceInfo))
-			{
-				// Log some information about the available D3D11 adapters.
-				
-				uint32 OutputCount = CountAdapterOutputs(TempAdapter);
-
-				UE_LOG(LogD3D11RHI, Log,
-					TEXT("  %2u. '%s' (Feature Level %s)"),
-					AdapterIndex,
-					AdapterDesc.Description,
-					GetFeatureLevelString(DeviceInfo.MaxFeatureLevel)
-					);
-				UE_LOG(LogD3D11RHI, Log,
-					TEXT("      %u/%u/%u MB DedicatedVideo/DedicatedSystem/SharedSystem, Outputs:%d, VendorId:0x%x UMA:%s"),
-					(uint32)(AdapterDesc.DedicatedVideoMemory / (1024*1024)),
-					(uint32)(AdapterDesc.DedicatedSystemMemory / (1024*1024)),
-					(uint32)(AdapterDesc.SharedSystemMemory / (1024*1024)),
-					OutputCount,
-					AdapterDesc.VendorId,
-					DeviceInfo.bUMA ? TEXT("true") : TEXT("false")
-					);
-
-				const bool bIsWARP = RHIConvertToGpuVendorId(AdapterDesc.VendorId) == EGpuVendorId::Microsoft;
-
-				// PerfHUD is for performance profiling
-				const bool bIsPerfHUD = !FCString::Stricmp(AdapterDesc.Description,TEXT("NVIDIA PerfHUD"));
-
-				FD3D11Adapter CurrentAdapter(TempAdapter, bIsWARP, DeviceInfo);
-
-				// Add special check to support HMDs, which do not have associated outputs.
-				// To reject the software emulation, unless the cvar wants it.
-				// https://msdn.microsoft.com/en-us/library/windows/desktop/bb205075(v=vs.85).aspx#WARP_new_for_Win8
-				// Before we tested for no output devices but that failed where a laptop had a Intel (with output) and NVidia (with no output)
-				const bool bSkipSoftwareAdapter = bIsWARP && !bAllowSoftwareFallback && CVarExplicitAdapterValue < 0 && HmdGraphicsAdapterLuid == 0;
-				
-				// we don't allow the PerfHUD adapter
-				const bool bSkipPerfHUDAdapter = bIsPerfHUD && !bAllowPerfHUD;
-
-				// the HMD wants a specific adapter, not this one
-				const bool bSkipHmdGraphicsAdapter = HmdGraphicsAdapterLuid != 0 && FMemory::Memcmp(&HmdGraphicsAdapterLuid, &AdapterDesc.AdapterLuid, sizeof(LUID)) != 0;
-
-				// the user wants a specific adapter, not this one
-				const bool bSkipExplicitAdapter = CVarExplicitAdapterValue >= 0 && AdapterIndex != CVarExplicitAdapterValue;
-				
-				const bool bSkipAdapter = bSkipSoftwareAdapter || bSkipPerfHUDAdapter || bSkipHmdGraphicsAdapter || bSkipExplicitAdapter;
-
-				const bool bIsIntegrated = DeviceInfo.bUMA;
-
-				if (!bSkipAdapter && CurrentAdapter.IsValid())
+				FD3D11DeviceBasicInfo DeviceInfo;
+				if(SafeTestD3D11CreateDevice(TempAdapter, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, DeviceInfo))
 				{
-					if (PreferredVendor != EGpuVendorId::Unknown && PreferredVendor == RHIConvertToGpuVendorId(AdapterDesc.VendorId) && !PreferredAdapter.IsValid())
-					{
-						PreferredAdapter = CurrentAdapter;
-					}
-					
-					if (!bIsWARP && !bIsIntegrated)
-					{
-						if (!FirstDiscreteAdapter.IsValid())
-						{
-							FirstDiscreteAdapter = CurrentAdapter;
-						}
+					// Log some information about the available D3D11 adapters.
 
-						if (AdapterDesc.DedicatedVideoMemory > BestDedicatedMemory)
-						{
-							BestMemoryAdapter = CurrentAdapter;
-							BestDedicatedMemory = AdapterDesc.DedicatedVideoMemory;
-							if (PreferredVendor != EGpuVendorId::Unknown && PreferredVendor == RHIConvertToGpuVendorId(AdapterDesc.VendorId))
-							{
-								// Choose the best option of the preferred IHV devices
-								PreferredAdapter = BestMemoryAdapter;
-							}
-						}
-					}
+					uint32 OutputCount = CountAdapterOutputs(TempAdapter);
 
-					if (!FirstAdapter.IsValid())
+					UE_LOG(LogD3D11RHI, Log,
+						TEXT("  %2u. '%s' (Feature Level %s)"),
+						AdapterIndex,
+						AdapterDesc.Description,
+						GetFeatureLevelString(DeviceInfo.MaxFeatureLevel)
+						);
+					UE_LOG(LogD3D11RHI, Log,
+						TEXT("      %u/%u/%u MB DedicatedVideo/DedicatedSystem/SharedSystem, Outputs:%d, VendorId:0x%x UMA:%s"),
+						(uint32)(AdapterDesc.DedicatedVideoMemory / (1024*1024)),
+						(uint32)(AdapterDesc.DedicatedSystemMemory / (1024*1024)),
+						(uint32)(AdapterDesc.SharedSystemMemory / (1024*1024)),
+						OutputCount,
+						AdapterDesc.VendorId,
+						DeviceInfo.bUMA ? TEXT("true") : TEXT("false")
+						);
+
+					const bool bIsWARP = RHIConvertToGpuVendorId(AdapterDesc.VendorId) == EGpuVendorId::Microsoft;
+
+					if (!FMemory::Memcmp(&AdapterLuid, &AdapterDesc.AdapterLuid, sizeof(LUID)))
 					{
-						FirstAdapter = CurrentAdapter;
+						ChosenAdapter = FD3D11Adapter(TempAdapter, bIsWARP, DeviceInfo);
+						// Don't break here so we can log all adapters.
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("  %2u. Unknown, failed to create test device."), AdapterIndex);
+				UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to get description for adapter %u."), AdapterIndex);
 			}
 		}
-		else
-		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("  %2u. Unknown, failed to create adapter."), AdapterIndex);
-		}
-	}
-
-	if (bFavorDiscreteAdapter)
-	{
-		if (PreferredAdapter.IsValid())
-		{
-			ChosenAdapter = PreferredAdapter;
-		}
-		else if (BestMemoryAdapter.IsValid())
-		{
-			ChosenAdapter = BestMemoryAdapter;
-		}
-		else if (FirstDiscreteAdapter.IsValid())
-		{
-			ChosenAdapter = FirstDiscreteAdapter;
-		}
-		else
-		{
-			ChosenAdapter = FirstAdapter;
-		}
-	}
-	else
-	{
-		ChosenAdapter = FirstAdapter;
 	}
 
 	if(ChosenAdapter.IsValid())

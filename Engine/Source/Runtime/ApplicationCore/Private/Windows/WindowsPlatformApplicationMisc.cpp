@@ -14,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Windows/WindowsD3D.h"
 #include "Windows/WindowsPlatformOutputDevices.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Templates/RefCounting.h"
@@ -29,10 +30,7 @@
 
 THIRD_PARTY_INCLUDES_START
 #include "Windows/AllowWindowsPlatformTypes.h"
-#include "dxgi1_3.h"
-#include "dxgi1_4.h"
-#include "dxgi1_6.h"
-#include "shellscalingapi.h"
+#include <shellscalingapi.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_END
 
@@ -391,30 +389,9 @@ int32 FWindowsPlatformApplicationMisc::GetMonitorDPI(void* NativeHandle)
 
 // Looks for an adapter with the most dedicated video memory
 FWindowsPlatformApplicationMisc::FGPUInfo FWindowsPlatformApplicationMisc::GetBestGPUInfo()
-{ 
-	TRefCountPtr<IDXGIFactory1> DXGIFactory1;
-	if (CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&DXGIFactory1) != S_OK || !DXGIFactory1)
-	{
-		return {};
-	}
-
-	DXGI_ADAPTER_DESC BestDesc = {};
-	TRefCountPtr<IDXGIAdapter> TempAdapter;
-	for (uint32 AdapterIndex = 0; DXGIFactory1->EnumAdapters(AdapterIndex, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
-	{
-		if (TempAdapter)
-		{
-			DXGI_ADAPTER_DESC Desc;
-			TempAdapter->GetDesc(&Desc);
-
-			if (Desc.DedicatedVideoMemory > BestDesc.DedicatedVideoMemory || AdapterIndex == 0)
-			{
-				BestDesc = Desc;
-			}
-		}
-	}
-
-	return FGPUInfo{ BestDesc.VendorId, BestDesc.DeviceId, BestDesc.DedicatedVideoMemory };
+{
+	const FWindowsGPUInfo Info = FWindowsD3D::GetGPUInfoByDedicatedMemory();
+	return FGPUInfo{ Info.VendorId, Info.DeviceId, Info.DedicatedVideoMemory };
 }
 
 float FWindowsPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)

@@ -31,6 +31,7 @@ public class D3D11RHI : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
+			PublicDependencyModuleNames.Add("WindowsD3D");
 			PrivateDependencyModuleNames.Add("HeadMountedDisplay");
 		}
 

@@ -8,15 +8,9 @@
 #include "Misc/MessageDialog.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
-
+#include "Windows/WindowsD3D.h"
 #include "Windows/WindowsPlatformApplicationMisc.h"
 #include "Windows/WindowsConfigRules.h"
-
-THIRD_PARTY_INCLUDES_START
-#include "Windows/AllowWindowsPlatformTypes.h"
-#include <dxgi.h>
-#include "Windows/HideWindowsPlatformTypes.h"
-THIRD_PARTY_INCLUDES_END
 
 #define LOCTEXT_NAMESPACE "WindowsDynamicRHI"
 
@@ -385,45 +379,16 @@ TOptional<EWindowsRHI> ParseDefaultWindowsRHI()
 	return DefaultRHI;
 }
 
-struct FWindowsGPUInfo
+static FWindowsGPUInfo GetGPUInfo()
 {
-	uint32 VendorId = 0;
-	uint32 DeviceId = 0;
-	uint64 DedicatedVideoMemory = 0;
-	FString AdapterName;
-};
-
-static void GetGPUInfo(FWindowsGPUInfo& Info)
-{
-	DXGI_ADAPTER_DESC BestDesc = {};
-	TRefCountPtr<IDXGIFactory1> DXGIFactory1;
-	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(DXGIFactory1.GetInitReference()))))
-	{
-		TRefCountPtr<IDXGIAdapter> TempAdapter;
-		for (uint32 AdapterIndex = 0; DXGIFactory1->EnumAdapters(AdapterIndex, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
-		{
-			if (TempAdapter)
-			{
-				DXGI_ADAPTER_DESC Desc;
-				TempAdapter->GetDesc(&Desc);
-
-				if (Desc.DedicatedVideoMemory > BestDesc.DedicatedVideoMemory || AdapterIndex == 0)
-				{
-					BestDesc = Desc;
-				}
-			}
-		}
-	}
-
-	Info.VendorId = BestDesc.VendorId;
-	Info.DeviceId = BestDesc.DeviceId;
-	Info.DedicatedVideoMemory = BestDesc.DedicatedVideoMemory;
-	Info.AdapterName = BestDesc.Description;
+	FWindowsGPUInfo Info = FWindowsD3D::GetExpectedGPUInfo();
 
 	if (Info.AdapterName.IsEmpty())
 	{
 		Info.AdapterName = FPlatformMisc::GetPrimaryGPUBrand();
 	}
+
+	return Info;
 }
 
 static bool IsGPUInHardwareListForRHI(const FWindowsGPUInfo& BestGPUInfo, const TCHAR* const ConfigKey, const TCHAR* const MatchingRHIName)
@@ -487,8 +452,7 @@ static bool ShouldAvoidD3D11_SM5()
 		!FParse::Param(FCommandLine::Get(), TEXT("dx11")) &&
 		!FParse::Param(FCommandLine::Get(), TEXT("sm5")))
 	{
-		FWindowsGPUInfo BestGPUInfo;
-		GetGPUInfo(BestGPUInfo);
+		const FWindowsGPUInfo BestGPUInfo = GetGPUInfo();
 
 		bAvoidD3D11SM5 = IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceAvoidRHIList"), TEXT("D3D11_SM5"));
 		if (bAvoidD3D11SM5)
@@ -517,8 +481,7 @@ static bool ShouldAvoidD3D11_ES31()
 		!FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES31")) &&
 		!FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES3_1")))
 	{
-		FWindowsGPUInfo BestGPUInfo;
-		GetGPUInfo(BestGPUInfo);
+		const FWindowsGPUInfo BestGPUInfo = GetGPUInfo();
 
 		bAvoidD3D11ES31 = IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceAvoidRHIList"), TEXT("D3D11_ES31"));
 		if (bAvoidD3D11ES31)
@@ -648,8 +611,7 @@ static bool IsForcedToD3D11_ES31()
 	}
 	else
 	{
-		FWindowsGPUInfo BestGPUInfo;
-		GetGPUInfo(BestGPUInfo);
+		const FWindowsGPUInfo BestGPUInfo = GetGPUInfo();
 
 		bRequireD3D11ES31 = IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceForceRHIList"), TEXT("D3D11_ES31"));
 		if (bRequireD3D11ES31)
@@ -675,8 +637,7 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 		return ForceES31.GetValue();
 	}
 
-	FWindowsGPUInfo BestGPUInfo;
-	GetGPUInfo(BestGPUInfo);
+	const FWindowsGPUInfo BestGPUInfo = GetGPUInfo();
 
 	if (IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceDefaultRHIList"), TEXT("D3D11_ES31")))
 	{
@@ -872,11 +833,11 @@ static bool ShouldDevicePreferSM6(uint32 SM6CapableDeviceId)
 
 static bool IsRHIAllowedAsDefault(EWindowsRHI InRHI, ERHIFeatureLevel::Type InFeatureLevel)
 {
-	static const FWindowsPlatformApplicationMisc::FGPUInfo BestGPUInfo = FWindowsPlatformApplicationMisc::GetBestGPUInfo();
+	static const FWindowsGPUInfo BestGPUInfo = GetGPUInfo();
 
 	if (InRHI == EWindowsRHI::D3D12 && InFeatureLevel == ERHIFeatureLevel::SM6)
 	{
-		if (ShouldDevicePreferSM6(BestGPUInfo.DeviceId)) 
+		if (ShouldDevicePreferSM6(BestGPUInfo.DeviceId))
 		{
 			return true;
 		}

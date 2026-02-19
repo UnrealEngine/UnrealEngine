@@ -27,7 +27,7 @@ public class ApplicationCore : ModuleRules
 			}
 		);
 
-		if ((Target.IsInPlatformGroup(UnrealPlatformGroup.Windows)))
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
 				"XInput"
@@ -42,11 +42,9 @@ public class ApplicationCore : ModuleRules
 				PublicDefinitions.Add("UE_WINDOWS_USING_UIA=0");
 			}
 
-			// Uses DXGI to query GPU hardware prior to RHI startup
-			PublicSystemLibraries.Add("DXGI.lib");
+			PrivateDependencyModuleNames.Add("WindowsD3D");
 
-			// DPI functions
-			PublicSystemLibraries.Add("Shcore.lib");
+			PublicSystemLibraries.Add("shcore.lib");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{

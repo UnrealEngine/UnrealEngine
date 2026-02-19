@@ -10,23 +10,21 @@
 #include "D3D12NvidiaExtensions.h"
 #include "WindowsD3D12Adapter.h"
 #include "Modules/ModuleManager.h"
-#include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/WindowsPlatformCrashContext.h"
 #include "HAL/FileManager.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
-#include <delayimp.h>
-#include "Windows/HideWindowsPlatformTypes.h"
-
 #include "HardwareInfo.h"
 #include "IHeadMountedDisplayModule.h"
 #include "GenericPlatform/GenericPlatformDriver.h"			// FGPUDriverInfo
 #include "RHIValidation.h"
 #include "RHIUtilities.h"
-
 #include "ShaderCompiler.h"
 #include "Misc/EngineVersion.h"
+#include "Windows/WindowsD3D.h"
 
-#pragma comment(lib, "d3d12.lib")
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <delayimp.h>
+#include "Windows/HideWindowsPlatformTypes.h"
 
 IMPLEMENT_MODULE(FD3D12DynamicRHIModule, D3D12RHI);
 
@@ -145,7 +143,7 @@ static void SafeCreateDXGIFactory(IDXGIFactory4** DXGIFactory)
 	{
 		bIsQuadBufferStereoEnabled = FParse::Param(FCommandLine::Get(), TEXT("quad_buffer_stereo"));
 
-		CreateDXGIFactory(__uuidof(IDXGIFactory4), (void**)DXGIFactory);
+		verify(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(DXGIFactory))));
 	}
 	__except (IsDelayLoadException(GetExceptionInformation()))
 	{
@@ -525,7 +523,7 @@ inline bool GetSupportGPUUploadHeaps(ID3D12Device* device)
 
 /**
  * Attempts to create a D3D12 device for the adapter using at minimum MinFeatureLevel.
- * If creation is successful, true is returned and the max supported feature level is set in OutMaxFeatureLevel.
+ * If creation is successful, true is returned.
  */
 static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL MinFeatureLevel, FD3D12DeviceBasicInfo& OutInfo)
 {
@@ -874,33 +872,14 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	}
 
 	TRefCountPtr<IDXGIFactory6> DXGIFactory6;
-	DXGIFactory4->QueryInterface(__uuidof(IDXGIFactory6), (void**)DXGIFactory6.GetInitReference());
-
-	bool bAllowPerfHUD = true;
-
-#if UE_BUILD_SHIPPING || UE_BUILD_TEST
-	bAllowPerfHUD = false;
-#endif
+	DXGIFactory4->QueryInterface(IID_PPV_ARGS(DXGIFactory6.GetInitReference()));
 
 	// Allow HMD to override which graphics adapter is chosen, so we pick the adapter where the HMD is connected
-	uint64 HmdGraphicsAdapterLuid = IHeadMountedDisplayModule::IsAvailable() ? IHeadMountedDisplayModule::Get().GetGraphicsAdapterLuid() : 0;
-	// Non-static as it is used only a few times
-	auto* CVarGraphicsAdapter = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.GraphicsAdapter"));
-	int32 CVarExplicitAdapterValue = HmdGraphicsAdapterLuid == 0 ? (CVarGraphicsAdapter ? CVarGraphicsAdapter->GetValueOnGameThread() : -1) : -2;
-	FParse::Value(FCommandLine::Get(), TEXT("graphicsadapter="), CVarExplicitAdapterValue);
-
-	const bool bFavorDiscreteAdapter = CVarExplicitAdapterValue == -1;
+	const uint64 HmdGraphicsAdapterLuid = IHeadMountedDisplayModule::IsAvailable() ? IHeadMountedDisplayModule::Get().GetGraphicsAdapterLuid() : 0;
+	const uint64 AdapterLuid = FWindowsD3D::ChooseD3D12Adapter(HmdGraphicsAdapterLuid);
 
 	TRefCountPtr<IDXGIAdapter> TempAdapter;
 	const D3D_FEATURE_LEVEL MinRequiredFeatureLevel = GetRequiredD3DFeatureLevel();
-
-	FD3D12AdapterDesc PreferredAdapter;
-	FD3D12AdapterDesc FirstDiscreteAdapter;
-	FD3D12AdapterDesc BestMemoryAdapter;
-	FD3D12AdapterDesc FirstAdapter;
-
-	bool bRequestedWARP = D3D12RHI_ShouldCreateWithWarp();
-	bool bAllowSoftwareRendering = D3D12RHI_AllowSoftwareFallback();
 
 	int GpuPreferenceInt = DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
 	FParse::Value(FCommandLine::Get(), TEXT("-gpupreference="), GpuPreferenceInt);
@@ -912,8 +891,6 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	default: GpuPreference = DXGI_GPU_PREFERENCE_UNSPECIFIED; break;
 	}
 
-	const EGpuVendorId PreferredVendor = RHIGetPreferredAdapterVendor();
-
 	// Enumerate the DXGIFactory's adapters.
 	for (uint32 AdapterIndex = 0; FD3D12AdapterDesc::EnumAdapters(AdapterIndex, GpuPreference, DXGIFactory4, DXGIFactory6, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
 	{
@@ -921,7 +898,6 @@ void FD3D12DynamicRHIModule::FindAdapter()
 		if (TempAdapter)
 		{
 			FD3D12DeviceBasicInfo DeviceInfo;
-			// Log some information about the available D3D12 adapters.
 			DXGI_ADAPTER_DESC AdapterDesc{};
 			VERIFYD3D12RESULT(TempAdapter->GetDesc(&AdapterDesc));
 
@@ -996,82 +972,13 @@ void FD3D12DynamicRHIModule::FindAdapter()
 				CurrentAdapter.NumDeviceNodes = DeviceInfo.NumDeviceNodes;
 				CurrentAdapter.GpuPreference = GpuPreference;
 
-				// If requested WARP, then reject all other adapters. If WARP not requested, then reject the WARP device if software rendering support is disallowed
-				const bool bSkipWARP = (bRequestedWARP && !bIsWARP) || (!bRequestedWARP && bIsWARP && !bAllowSoftwareRendering);
-
-				// PerfHUD is for performance profiling
-				const bool bIsPerfHUD = !FCString::Stricmp(AdapterDesc.Description, TEXT("NVIDIA PerfHUD"));
-
-				// we don't allow the PerfHUD adapter
-				const bool bSkipPerfHUDAdapter = bIsPerfHUD && !bAllowPerfHUD;
-
-				// the HMD wants a specific adapter, not this one
-				const bool bSkipHmdGraphicsAdapter = HmdGraphicsAdapterLuid != 0 && FMemory::Memcmp(&HmdGraphicsAdapterLuid, &AdapterDesc.AdapterLuid, sizeof(LUID)) != 0;
-
-				// the user wants a specific adapter, not this one
-				const bool bSkipExplicitAdapter = CVarExplicitAdapterValue >= 0 && AdapterIndex != CVarExplicitAdapterValue;
-
-				const bool bSkipAdapter = bSkipWARP || bSkipPerfHUDAdapter || bSkipHmdGraphicsAdapter || bSkipExplicitAdapter || FParse::Param(FCommandLine::Get(), TEXT("ForceZeroAdapters"));
-
-				const bool bIsIntegrated = DeviceInfo.bUMA;
-
-				if (!bSkipAdapter && CurrentAdapter.IsValid())
+				if (!FMemory::Memcmp(&AdapterLuid, &AdapterDesc.AdapterLuid, sizeof(LUID)))
 				{
-					if (PreferredVendor != EGpuVendorId::Unknown && PreferredVendor == RHIConvertToGpuVendorId(AdapterDesc.VendorId) && !PreferredAdapter.IsValid())
-					{
-						PreferredAdapter = CurrentAdapter;
-					}
-					
-					if (!bIsWARP && !bIsIntegrated)
-					{
-						if (!FirstDiscreteAdapter.IsValid())
-						{
-							FirstDiscreteAdapter = CurrentAdapter;
-						}
-
-						if (CurrentAdapter.Desc.DedicatedVideoMemory > BestMemoryAdapter.Desc.DedicatedVideoMemory)
-						{
-							BestMemoryAdapter = CurrentAdapter;
-							if (PreferredVendor != EGpuVendorId::Unknown && PreferredVendor == RHIConvertToGpuVendorId(AdapterDesc.VendorId))
-							{
-								// Choose the best option of the preferred IHV devices
-								PreferredAdapter = BestMemoryAdapter;
-							}
-						}
-					}
-
-					if (!FirstAdapter.IsValid())
-					{
-						FirstAdapter = CurrentAdapter;
-					}
+					ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(CurrentAdapter));
+					// Don't break here so we can log all adapters.
 				}
 			}
 		}
-	}
-
-	if (bFavorDiscreteAdapter)
-	{
-		// We assume Intel is integrated graphics (slower than discrete) than NVIDIA or AMD cards and rather take a different one
-		if (PreferredAdapter.IsValid())
-		{
-			ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(PreferredAdapter));
-		}
-		else if (BestMemoryAdapter.IsValid())
-		{
-			ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(BestMemoryAdapter));
-		}
-		else if (FirstDiscreteAdapter.IsValid())
-		{
-			ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(FirstDiscreteAdapter));
-		}
-		else
-		{
-			ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(FirstAdapter));
-		}
-	}
-	else
-	{
-		ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(FirstAdapter));
 	}
 
 #if D3D12_CORE_ENABLED
