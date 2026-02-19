@@ -59,9 +59,6 @@ private:
 		UE::CaptureManager::FTaskProgress::FTask& InTask);
 	void DeleteDownloadedData(const FString& InTakeStoragePath);
 
-	FTakeFileContext& AddOrIgnoreContext(const FGuid& InUploadId, uint64 InTotalLength);
-	void RemoveContext(const FGuid& InUploadId);
-
 	static void SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
 		const FString& InDataStorage,
 		const FGuid& InCaptureSourceId,
@@ -74,9 +71,6 @@ private:
 		const FCaptureDataTakeInfo& InTakeInfo);
 
 	static void SaveCaptureCreatedAssets(const FString& InAssetPath);
-
-	FCriticalSection ExportMutex;
-	TMap<FGuid, FTakeFileContext> TakeFilesContext;
 
 	TWeakPtr<FEditorMessenger> Messenger;
 };

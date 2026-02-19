@@ -156,7 +156,9 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 
 	check(InHeader.ClientId == ClientId);
 
-	FTakeFileContext& Context = AddOrIgnoreContext(InHeader.TakeUploadId, InHeader.TotalLength);
+	FTakeFileContext Context;
+	Context.TotalLength = InHeader.TotalLength;
+	Context.RemainingLength = InHeader.TotalLength;
 
 	FTcpConnectionReader Reader(*InClient);
 
@@ -180,7 +182,6 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 			UE_LOG(LogLiveLinkHubWorker, Error, TEXT("Failed to fetch file header: %s"), *FileHeaderResult.GetError().GetText().ToString());
 
 			DeleteDownloadedData(DataStorage);
-			RemoveContext(InHeader.TakeUploadId);
 
 			FUploadError Error = FileHeaderResult.StealError();
 			PublishDoneEvent(SharedMessenger, InHeader.CaptureSourceId, InHeader.TakeUploadId, Error.GetText().ToString(), Error.GetCode());
@@ -198,7 +199,6 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 			UE_LOG(LogLiveLinkHubWorker, Error, TEXT("Failed to fetch file: %s"), *Result.GetError().GetText().ToString());
 
 			DeleteDownloadedData(DataStorage);
-			RemoveContext(InHeader.TakeUploadId);
 
 			FUploadError Error = Result.StealError();
 			PublishDoneEvent(SharedMessenger, InHeader.CaptureSourceId, InHeader.TakeUploadId, Error.GetText().ToString(), Error.GetCode());
@@ -210,7 +210,6 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 		Context.RemainingLength -= FileHeader.Length;
 	}
 
-	RemoveContext(InHeader.TakeUploadId);
 	SpawnIngestTask(SharedMessenger, 
 					DataStorage, 
 					InHeader.CaptureSourceId, 
@@ -294,28 +293,6 @@ void FLiveLinkHubImportWorker::DeleteDownloadedData(const FString& InTakeStorage
 {
 	IFileManager& FileManager = IFileManager::Get();
 	FileManager.DeleteDirectory(*InTakeStoragePath, false, true);
-}
-
-FLiveLinkHubImportWorker::FTakeFileContext& FLiveLinkHubImportWorker::AddOrIgnoreContext(const FGuid& InUploadId, uint64 InTotalLength)
-{
-	FScopeLock Lock(&ExportMutex);
-
-	if (FTakeFileContext* Context = TakeFilesContext.Find(InUploadId))
-	{
-		return *Context;
-	}
-
-	FTakeFileContext Context;
-	Context.TotalLength = InTotalLength;
-	Context.RemainingLength = InTotalLength;
-	return TakeFilesContext.Add(InUploadId, MoveTemp(Context));
-}
-
-void FLiveLinkHubImportWorker::RemoveContext(const FGuid& InUploadId)
-{
-	FScopeLock Lock(&ExportMutex);
-
-	TakeFilesContext.Remove(InUploadId);
 }
 
 void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
