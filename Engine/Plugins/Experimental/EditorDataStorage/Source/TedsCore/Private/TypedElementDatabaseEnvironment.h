@@ -74,7 +74,7 @@ namespace UE::Editor::DataStorage
 
 		void NextUpdateCycle();
 		uint64 GetUpdateCycleId() const;
-
+		
 		struct FEnvironmentCommand
 		{
 			void (*CommandFunction)(void*);
@@ -82,11 +82,11 @@ namespace UE::Editor::DataStorage
 			void* CommandData = nullptr;
 		};
 
-		// Commands are flushed on NextUpdateCycle
+		// Commands are automatically flushed on NextUpdateCycle or when explicitly flushed with `FlushCommands`.
 		void PushCommands(TConstArrayView<const FEnvironmentCommand> Commands);
+		void FlushCommands();
 
 	private:
-		void FlushCommands();
 		
 		UEditorDataStorage& DataStorage;
 		Legacy::FCommandBuffer DirectDeferredCommands;
@@ -99,7 +99,8 @@ namespace UE::Editor::DataStorage
 		FTedsHierarchyRegistrar HierarchyInterface;
 
 		FMutex CommandQueueMutex;
-		TArray<FEnvironmentCommand> CommandQueue;
+		TArray<FEnvironmentCommand> CommandQueues[2];
+		TArray<FEnvironmentCommand>* ActiveCommandQueue;
 
 		FMassEntityManager& MassEntityManager;
 		FMassProcessingPhaseManager& MassPhaseManager;

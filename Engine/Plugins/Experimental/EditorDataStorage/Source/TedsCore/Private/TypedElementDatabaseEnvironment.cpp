@@ -15,6 +15,7 @@ namespace UE::Editor::DataStorage
 		, Queries(DynamicColumnGenerator)
 		, MementoSystem(InDataStorage)
 		, ValueTagManager(DynamicColumnGenerator)
+		, ActiveCommandQueue(CommandQueues)
 		, MassEntityManager(InMassEntityManager)
 		, MassPhaseManager(InMassPhaseManager)
 		, SharedMassCommandBuffer(MakeShared<FMassCommandBuffer>())
@@ -170,16 +171,38 @@ namespace UE::Editor::DataStorage
 	void FEnvironment::PushCommands(TConstArrayView<const FEnvironmentCommand> Commands)
 	{
 		TUniqueLock<FMutex> Lock(CommandQueueMutex);
-
-		CommandQueue.Append(Commands);
+		ActiveCommandQueue->Append(Commands);
 	}
 
 	void FEnvironment::FlushCommands()
 	{
-		for (FEnvironmentCommand& Command : CommandQueue)
+		while (true)
 		{
-			Command.CommandFunction(Command.CommandData);
+			TSharedPtr<FMassCommandBuffer> MassCommandBuffer = GetSharedMassCommandBuffer();
+			bool bFlushMassCommandBuffer = MassCommandBuffer.IsValid() && MassCommandBuffer->HasPendingCommands();
+			
+			TArray<FEnvironmentCommand>* ProcessingQueue;
+			{
+				TUniqueLock<FMutex> Lock(CommandQueueMutex);
+				if (!bFlushMassCommandBuffer && ActiveCommandQueue->IsEmpty())
+				{
+					return;
+				}
+				ProcessingQueue = ActiveCommandQueue;
+				ActiveCommandQueue = (ActiveCommandQueue == &(CommandQueues[0]))
+					? &(CommandQueues[1])
+					: &(CommandQueues[0]);
+			}
+
+			if (bFlushMassCommandBuffer)
+			{
+				MassEntityManager.FlushCommands(GetSharedMassCommandBuffer());
+			}
+			for (FEnvironmentCommand& Command : *ProcessingQueue)
+			{
+				Command.CommandFunction(Command.CommandData);
+			}
+			ProcessingQueue->SetNum(0, EAllowShrinking::No);
 		}
-		CommandQueue.SetNum(0, EAllowShrinking::No);
 	}
 } // namespace UE::Editor::DataStorage

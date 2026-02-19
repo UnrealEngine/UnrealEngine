@@ -236,6 +236,20 @@ private:
 		
 		TObjectPtr<UEditorDataStorageFactory> Instance;
 	};
+
+	// Wrapper around ActiveCallsCount to avoid issues with timing such as early outs.
+	struct FActiveCallScope
+	{
+		explicit FActiveCallScope(UEditorDataStorage& Owner);
+		~FActiveCallScope();
+
+		FActiveCallScope(const FActiveCallScope&) = delete;
+		FActiveCallScope(FActiveCallScope&&) = delete;
+		FActiveCallScope& operator=(const FActiveCallScope&) = delete;
+		FActiveCallScope& operator=(FActiveCallScope&&) = delete;
+
+		UEditorDataStorage& Owner;
+	};
 	
 	static UE_API const FName TickGroupName_Default;
 	static UE_API const FName TickGroupName_PreUpdate;
@@ -277,6 +291,10 @@ private:
 
 	TSharedPtr<FMassEntityManager> ActiveEditorEntityManager;
 	TSharedPtr<FMassProcessingPhaseManager> ActiveEditorPhaseManager;
+
+	// Track the number of active calls, incrementing whenever a function calls another direct API call. This prevents
+	// the command buffer from being flushed early and guarantees it only being flushed when the call chain has completed.
+	uint32 ActiveCallsCount = 0;
 };
 
 template <typename FactoryType, typename DatabaseType>

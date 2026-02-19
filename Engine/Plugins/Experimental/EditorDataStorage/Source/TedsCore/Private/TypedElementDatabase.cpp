@@ -156,6 +156,21 @@ namespace UE::Editor::DataStorage::Private
 	}
 } // namespace UE::Editor::DataStorage::Private
 
+UEditorDataStorage::FActiveCallScope::FActiveCallScope(UEditorDataStorage& Owner)
+	: Owner(Owner)
+{
+	Owner.ActiveCallsCount++;
+}
+
+UEditorDataStorage::FActiveCallScope::~FActiveCallScope()
+{
+	Owner.ActiveCallsCount--;
+	if (Owner.ActiveCallsCount == 0)
+	{
+		Owner.Environment->FlushCommands();
+	}
+}
+
 void UEditorDataStorage::Initialize()
 {
 	using namespace UE::Editor::DataStorage;
@@ -304,6 +319,7 @@ void UEditorDataStorage::OnPreMassTick(float DeltaTime)
 {
 	checkf(IsAvailable(), TEXT("Typed Element Database was ticked while it's not ready."));
 	
+	ActiveCallsCount++;
 	OnUpdateDelegate.Broadcast();
 	// Process pending commands after other systems have had a chance to update. Other systems may have executed work needed
 	// to complete pending work.
@@ -315,6 +331,8 @@ void UEditorDataStorage::OnPostMassTick(float DeltaTime)
 	checkf(IsAvailable(), TEXT("Typed Element Database was ticked while it's not ready."));
 	
 	Environment->NextUpdateCycle();
+	ActiveCallsCount--;
+
 	OnUpdateCompletedDelegate.Broadcast();
 
 	TickCooperativeTasks();
@@ -415,6 +433,8 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataSt
 {
 	using namespace UE::Editor::DataStorage;
 
+	FActiveCallScope Scope(*this);
+	
 	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
 	checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
 	return ActiveEditorEntityManager 
@@ -429,6 +449,8 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataSt
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
+		
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
 		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to a row to a non-existing table."));
 
@@ -454,6 +476,8 @@ bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, 
 	checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
+		
 		ActiveEditorEntityManager->BuildEntity(FMassEntityHandle::FromNumber(ReservedRow), Tables[TableHandleAsIndex]);
 		return true;
 	}
@@ -470,6 +494,8 @@ bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, 
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
+		
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
 		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
 		
@@ -489,6 +515,8 @@ bool UEditorDataStorage::BatchAddRow(
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
+		
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
 		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
 	
@@ -515,6 +543,8 @@ bool UEditorDataStorage::BatchAddRow(UE::Editor::DataStorage::TableHandle Table,
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
+		
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
 		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
 	
@@ -539,6 +569,7 @@ void UEditorDataStorage::RemoveRow(UE::Editor::DataStorage::RowHandle Row)
 	{
 		if (ActiveEditorEntityManager->IsEntityBuilt(FMassEntityHandle::FromNumber(Row)))
 		{
+			FActiveCallScope Scope(*this);
 			ActiveEditorEntityManager->DestroyEntity(FMassEntityHandle::FromNumber(Row));
 		}
 		else
@@ -556,6 +587,7 @@ void UEditorDataStorage::BatchRemoveRows(TConstArrayView<UE::Editor::DataStorage
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
 		ActiveEditorEntityManager->BatchDestroyEntities(RowsToMassEntitiesConversion(Rows));
 		Environment->GetMappingTable().MarkDirty();
 	}
@@ -587,6 +619,8 @@ void UEditorDataStorage::RemoveAllRowsWithColumns(TConstArrayView<const UScriptS
 		
 		if (!MatchingArchetypes.IsEmpty())
 		{
+			FActiveCallScope Scope(*this);
+			
 			TArray<FMassArchetypeEntityCollection> Collections;
 			Collections.Reserve(MatchingArchetypes.Num());
 			for (FMassArchetypeHandle& Archetype : MatchingArchetypes)
@@ -668,6 +702,7 @@ void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const
 	{
 		if (IsRowAssigned(Row))
 		{
+			FActiveCallScope Scope(*this);
 			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_AddColumnCommand(*ActiveEditorEntityManager, Row, ColumnType);
 		}
 		else
@@ -689,6 +724,7 @@ void UEditorDataStorage::AddColumnData(UE::Editor::DataStorage::RowHandle Row, c
 			FStructView Column = ActiveEditorEntityManager->GetFragmentDataStruct(Entity, ColumnType);
 			if (!Column.IsValid())
 			{
+				FActiveCallScope Scope(*this);
 				ActiveEditorEntityManager->AddFragmentToEntity(Entity, ColumnType, Initializer);
 			}
 			else
@@ -710,6 +746,7 @@ void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, co
 	{
 		if (IsRowAssigned(Row))
 		{
+			FActiveCallScope Scope(*this);
 			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_RemoveColumnCommand(*ActiveEditorEntityManager, Row, ColumnType);
 		}
 		else
@@ -778,6 +815,7 @@ void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const
 		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			FActiveCallScope Scope(*this);
 			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_AddSharedColumnCommand(*ActiveEditorEntityManager, Row, SharedStruct);
 		}
 	}
@@ -791,6 +829,7 @@ void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, co
 		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			FActiveCallScope Scope(*this);
 			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_RemoveSharedColumnCommand(*ActiveEditorEntityManager, Row, *ValueTagType);
 		}
 	}
@@ -811,6 +850,7 @@ void UEditorDataStorage::RemoveColumns(UE::Editor::DataStorage::RowHandle Row, T
 		{
 			if (ActiveEditorEntityManager->IsEntityActive(Entity))
 			{
+				FActiveCallScope Scope(*this);
 				Legacy::FCommandBuffer::Execute_RemoveColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToRemove, TagsToRemove);
 			}
 			else
@@ -840,6 +880,7 @@ void UEditorDataStorage::AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row
 		
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
+			FActiveCallScope Scope(*this);
 			if (bMustAddColumns)
 			{
 				Legacy::FCommandBuffer::Execute_AddColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToAdd, TagsToAdd);
@@ -901,6 +942,8 @@ void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataS
 		
 		if (!LookupTable.IsEmpty())
 		{
+			FActiveCallScope Scope(*this);
+
 			// Construct table (archetype) specific row (entity) collections.
 			ArchetypeEntityArray EntityCollections;
 			EntityCollections.Reserve(LookupTable.Num());
@@ -1281,6 +1324,7 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(UE::Editor::D
 
 	if (ActiveEditorEntityManager)
 	{
+		// There's no need to scope this because this version of the query isn't running anything that could change tables.
 		const FExtendedQueryStore::Handle StorageHandle(Query);
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, StorageHandle);
 	}
@@ -1299,6 +1343,7 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
 		const FExtendedQueryStore::Handle StorageHandle(Query);
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, StorageHandle, 
 			EDirectQueryExecutionFlags::Default, Callback);
@@ -1319,6 +1364,7 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 
 	if (ActiveEditorEntityManager)
 	{
+		FActiveCallScope Scope(*this);
 		const FExtendedQueryStore::Handle StorageHandle(Query);
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, StorageHandle, InFlags, Callback);
 	}
@@ -1339,8 +1385,9 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 
 	if (ActiveEditorEntityManager)
 	{
-		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, 
-			FExtendedQueryStore::Handle(Query), InFlags | ERunQueryFlags::ForceCommandBufferFlush, Callback);
+		FActiveCallScope Scope(*this); 
+		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment,
+			FExtendedQueryStore::Handle(Query), InFlags, Callback);
 	}
 	else
 	{
@@ -1645,6 +1692,12 @@ void UEditorDataStorage::FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase 
 		// into a step that runs the queries and uses a shared lock and one that executes the command buffer with an exclusive lock.
 		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 		Environment->GetQueryStore().RunPhasePostambleQueries(*ActiveEditorEntityManager, *Environment, Phase, DeltaTime);
+
+		// Flush any custom commands that have queued up in between phases.
+		ActiveCallsCount--;
+		checkf(ActiveCallsCount == 0, TEXT("During phase finalization there should be no TEDS running."));
+		Environment->FlushCommands();
+		ActiveCallsCount++;
 	}
 }
 

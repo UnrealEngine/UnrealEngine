@@ -1578,7 +1578,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	{
 		FMassExecutionContext Context(EntityManager);
 		Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
-		Context.SetFlushDeferredCommands(true);
+		Context.SetFlushDeferredCommands(false);
 		auto ExecuteFunction = [&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
 			{
 				using namespace Processors::Private;
@@ -1599,9 +1599,6 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		{
 			NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
 		}
-		Context.FlushDeferred();
-		checkf(Environment.GetSharedMassCommandBuffer()->HasPendingCommands() == false,
-			TEXT("Shared Mass command buffer used by the editor data storage wasn't cleared after flushing."));
 	}
 	else
 	{
@@ -1627,11 +1624,8 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
 		FMassExecutionContext Context(EntityManager);
-		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ForceCommandBufferFlush))
-		{
-			Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
-			Context.SetFlushDeferredCommands(true);
-		}
+		Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
+		Context.SetFlushDeferredCommands(false);
 		auto ExecuteFunction = [&Result, &Callback, &Environment](FMassExecutionContext& Context)
 			{
 				using namespace Processors::Private;
@@ -1652,13 +1646,6 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		else
 		{
 			NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
-		}
-		
-		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ForceCommandBufferFlush))
-		{
-			Context.FlushDeferred();
-			checkf(Environment.GetSharedMassCommandBuffer()->HasPendingCommands() == false,
-				TEXT("Shared Mass command buffer used by the editor data storage wasn't cleared after flushing."));
 		}
 	}
 	else
