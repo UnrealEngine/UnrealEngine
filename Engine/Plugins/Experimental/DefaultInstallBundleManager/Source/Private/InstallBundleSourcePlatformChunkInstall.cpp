@@ -481,7 +481,7 @@ EInstallBundleSourceBundleSkipReason FInstallBundleSourcePlatformChunkInstall::G
 	const FBundleInfo* BundleInfo = BundleInfoMap.Find(BundleName);
 	if (BundleInfo == nullptr)
 	{
-		LOG_SOURCE_CHUNKINSTALL(Warning, TEXT("Skipping Bundle %s - no equivalent platform named chunk - allowing anyway"), *BundleName.ToString());
+		LOG_SOURCE_CHUNKINSTALL(Verbose, TEXT("Skipping Bundle %s - no equivalent platform named chunk - allowing anyway"), *BundleName.ToString());
 		return SkipReason;
 	}
 
