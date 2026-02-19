@@ -413,6 +413,8 @@ public:
 
 	CORE_API void Init();
 
+	CORE_API static void PreInit(const TCHAR* Commandline);
+
 	/** Begin static interface (used by macros)*/
 	/** Push/pop events */
 	CORE_API static void BeginStat(const char* StatName, uint32 CategoryIndex, const char* NamedEventName = nullptr);

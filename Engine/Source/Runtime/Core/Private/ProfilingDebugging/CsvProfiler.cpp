@@ -300,6 +300,8 @@ static thread_local bool GCsvThreadLocalWaitsEnabled = false;
 
 static uint64 GCaptureStartTimestamp = 0;
 
+static bool GCsvProfilerInitialized = false;
+
 //
 // Forward declarations
 //
@@ -4826,8 +4828,30 @@ void FCsvProfiler::RecordEndOfPipeCustomStat(const FName& StatName, uint32 Categ
 #endif
 }
 
+void FCsvProfiler::PreInit(const TCHAR * Commandline)
+{
+#if CSV_PROFILER_ALLOW_DEBUG_FEATURES
+	// If we're doing boot profiling then we need to init early and make sure the commandline is set
+	int32 NumCsvFrames = 0;
+	if (FParse::Value(Commandline, TEXT("csvCaptureFrames="), NumCsvFrames))
+	{
+		if (!FCommandLine::IsInitialized())
+		{
+			FCommandLine::Set(Commandline);
+		}
+		FCsvProfiler::Get()->Init();
+	}
+#endif
+}
+
 void FCsvProfiler::Init()
 {
+	if (GCsvProfilerInitialized)
+	{
+		return;
+	}
+	GCsvProfilerInitialized = true;
+
 #if CSV_PROFILER_ALLOW_DEBUG_FEATURES
 	FParse::Value(FCommandLine::Get(), TEXT("csvCaptureOnEventFrameCount="), CaptureOnEventFrameCount);
 
@@ -4934,6 +4958,8 @@ void FCsvProfiler::Init()
 		BeginCapture(NumCsvFrames, FString(), FString(), ECsvProfilerFlags::BootCapture);
 		// Call BeginFrame() to start capturing a dummy first "frame"
 		BeginFrame();
+		// Add a region end marker so we can see where preinit and csv capture started
+		EndRegion(CSV_CATEGORY_INDEX_GLOBAL, TEXT("EngineInit/Launch"));
 	}
 	FParse::Value(FCommandLine::Get(), TEXT("csvRepeat="), GCsvRepeatCount);
 

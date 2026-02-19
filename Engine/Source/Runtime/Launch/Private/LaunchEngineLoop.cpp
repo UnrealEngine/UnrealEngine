@@ -1732,6 +1732,10 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 {
 	ON_SCOPE_EXIT { FBootProfiling::OnPreInitPreStartupScreenComplete(); };
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StartOfEnginePreInit);
+#if WITH_ENGINE && CSV_PROFILER
+	// PreInit the CSV profiler as early as possible in case we're boot profiling with -csvCaptureFrames
+	FCsvProfiler::PreInit(CmdLine);
+#endif
 	SCOPED_BOOT_TIMING("FEngineLoop::PreInitPreStartupScreen");
 
 	// GLog is initialized lazily and its default primary thread is the thread that initialized it.
