@@ -265,7 +265,7 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
     // (JSON data is sorted by file)
     let clDict = {}
     let encounteredStompedRevisionsCalculationIssues = false
-    for (const file of stompJson.files) {
+    for (const file of stompJson.svFiles) {
         const swarmFileLink = makeSwarmFileLink(file.targetFileName, stompJson.swarmURL)
 
         // Process resolved files
@@ -338,7 +338,7 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
         )
     } 
 
-    if (stompJson.validRequest) {
+    if (stompJson.requestResult !== 'Invalid') {
         if (stompJson.nonBinaryFilesResolved) {
             // Enable warning if we're doing a mixed merge of binary and non-binary files
             $('#mixedMergeWarning').removeClass('initiallyHidden')

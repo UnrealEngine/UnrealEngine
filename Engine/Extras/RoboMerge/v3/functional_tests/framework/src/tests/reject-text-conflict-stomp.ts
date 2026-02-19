@@ -108,7 +108,7 @@ export class RejectTextConflictStomp extends FunctionalTest {
 		const edgeState = await this.getEdgeState('Development', 'Main')
 		const verifyResult = await this.verifyStompRequest('Development', 'Main', edgeState)
 
-		if (!verifyResult.validRequest && !verifyResult.nonBinaryFilesResolved && !verifyResult.remainingAllBinary) {
+		if (verifyResult.requestResult !== 'Valid' && !verifyResult.nonBinaryFilesResolved && !verifyResult.remainingAllBinary) {
 			this.info('Success! Stomp verify detected files remaining after the automatic merge, which is correct for this functional test.')
 		}
 		else {

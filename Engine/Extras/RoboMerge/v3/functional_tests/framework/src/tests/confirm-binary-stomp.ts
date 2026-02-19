@@ -128,7 +128,7 @@ export class ConfirmBinaryStomp extends FunctionalTest {
 		// verify stomp
 		let result = await this.verifyAndPerformStomp('Main', branch, this.testName)
 
-		let files = result.verify.files
+		let files = result.verify.svFiles
 
 		if (files[0].targetFileName === `//${this.testName}/${branch}/${COLLECTION_FILENAME}` &&
 			files[1].targetFileName === `//${this.testName}/${branch}/${ASSET_FILENAME}`) {

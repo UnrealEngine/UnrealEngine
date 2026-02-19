@@ -75,7 +75,7 @@ export class StompWithAdd extends FunctionalTest {
 		// verify stomp
 		let result = await this.verifyAndPerformStomp('Main', branch, this.testName)
 
-		let files = result.verify.files
+		let files = result.verify.svFiles
 
 		for (const file of files) {
 			const isEditAsset = file.targetFileName.indexOf(EDIT_ASSET_FILENAME) >= 0

@@ -815,7 +815,7 @@ export abstract class FunctionalTest {
 			checkSlack()
 		])
 
-		if (!verifyResult.validRequest)
+		if (verifyResult.requestResult !== 'Valid')
 		{
 			this.warn(verifyResult.message)
 			throw new Error('Stomp verify returned unexpected values')
