@@ -2,6 +2,7 @@
 
 #include "DatasmithTranslatorModule.h"
 
+#include "ReferenceMaterials/DatasmithC4DImporterMaterialSelector.h"
 #include "ReferenceMaterials/DatasmithCityEngineMaterialSelector.h"
 #include "ReferenceMaterials/DatasmithReferenceMaterialManager.h"
 #include "ReferenceMaterials/DatasmithRevitMaterialSelector.h"
@@ -13,6 +14,7 @@ void IDatasmithTranslatorModule::StartupModule()
 	FDatasmithReferenceMaterialManager::Create();
 
 	//A minimal set of natively supported reference materials
+	FDatasmithReferenceMaterialManager::Get().RegisterSelector(TEXT("C4DTranslator"), MakeShared< FDatasmithC4DImporterMaterialSelector >());
 	FDatasmithReferenceMaterialManager::Get().RegisterSelector(TEXT("Revit"), MakeShared< FDatasmithRevitMaterialSelector >());
 	FDatasmithReferenceMaterialManager::Get().RegisterSelector(TEXT("SketchUp"), MakeShared< FDatasmithSketchUpMaterialSelector >());
 	FDatasmithReferenceMaterialManager::Get().RegisterSelector(TEXT("CityEngine"), MakeShared< FDatasmithCityEngineMaterialSelector >());
@@ -21,6 +23,7 @@ void IDatasmithTranslatorModule::StartupModule()
 
 void IDatasmithTranslatorModule::ShutdownModule()
 {
+	FDatasmithReferenceMaterialManager::Get().UnregisterSelector(TEXT("C4DTranslator"));
 	FDatasmithReferenceMaterialManager::Get().UnregisterSelector(TEXT("Revit"));
 	FDatasmithReferenceMaterialManager::Get().UnregisterSelector(TEXT("SketchUp"));
 	FDatasmithReferenceMaterialManager::Get().UnregisterSelector(TEXT("CityEngine"));

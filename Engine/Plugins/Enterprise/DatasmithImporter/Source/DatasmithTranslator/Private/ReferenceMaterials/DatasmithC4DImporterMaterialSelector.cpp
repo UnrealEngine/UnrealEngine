@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#ifdef _MELANGE_SDK_
-
 #include "DatasmithC4DImporterMaterialSelector.h"
 
 #include "IDatasmithSceneElements.h"
@@ -46,5 +44,3 @@ void FDatasmithC4DImporterMaterialSelector::FinalizeMaterialInstance(const TShar
 		MaterialInstance->BasePropertyOverrides.BlendMode = BLEND_Masked;
 	}
 }
-
-#endif //_MELANGE_SDK_

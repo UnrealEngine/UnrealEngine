@@ -5,7 +5,6 @@
 #ifdef _MELANGE_SDK_
 
 #include "DatasmithC4DTranslator.h"
-#include "DatasmithC4DImporterMaterialSelector.h"
 #include "DatasmithC4DImportOptions.h"
 
 #include "ReferenceMaterials/DatasmithReferenceMaterialManager.h"
@@ -36,11 +35,6 @@ public:
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override
 	{
-		// Make sure the DatasmithImporter module exists and has been initialized before adding FDatasmithC4DTranslator's material selector
-		FModuleManager::Get().LoadModule(TEXT("DatasmithTranslator"));
-
-		FDatasmithReferenceMaterialManager::Get().RegisterSelector(TEXT("C4DTranslator"), MakeShared< FDatasmithC4DImporterMaterialSelector >());
-
 	#if WITH_EDITOR
 		const FString EnvVariable = FPlatformMisc::GetEnvironmentVariable(TEXT("DATASMITHC4D_DEBUG"));
 		if (!EnvVariable.IsEmpty())
@@ -66,7 +60,6 @@ public:
 		if (FModuleManager::Get().IsModuleLoaded(TEXT("DatasmithTranslator")))
 		{
 			Datasmith::UnregisterTranslator<FDatasmithC4DTranslator>();
-			FDatasmithReferenceMaterialManager::Get().UnregisterSelector(TEXT("C4DTranslator"));
 		}
 	}
 };

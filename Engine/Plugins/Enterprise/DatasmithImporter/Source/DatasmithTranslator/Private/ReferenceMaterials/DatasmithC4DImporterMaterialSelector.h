@@ -13,7 +13,6 @@ class IDatasmithMaterialInstanceElement;
 class FDatasmithC4DImporterMaterialSelector : public FDatasmithReferenceMaterialSelector
 {
 public:
-
 	FDatasmithC4DImporterMaterialSelector();
 	virtual ~FDatasmithC4DImporterMaterialSelector() = default;
 
