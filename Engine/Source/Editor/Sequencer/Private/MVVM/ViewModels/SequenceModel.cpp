@@ -103,13 +103,19 @@ void FSequenceModel::OnDecorationAdded(UObject* AddedDecoration)
 
 void FSequenceModel::OnDecorationRemoved(UObject* RemovedDecoration)
 {
+	TViewModelPtr<IObjectModelExtension> ObjectToDetach;
 	for (TViewModelPtr<IObjectModelExtension> Object : GetChildrenForList(&DecorationModelList).IterateSubList<IObjectModelExtension>())
 	{
 		if (Object->GetObject() == RemovedDecoration)
 		{
-			Object.AsModel()->RemoveFromParent();
+			ObjectToDetach = Object;
 			break;
 		}
+	}
+	
+	if (ObjectToDetach)
+	{
+		ObjectToDetach.AsModel()->RemoveFromParent();
 	}
 }
 
