@@ -93,13 +93,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	const TArray<UObject*>& GetListItems() const { return ListItems; }
 	
-	/** Adds an the item to the list */
+	/** Adds an the item to the end of the list */
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void AddItem(UObject* Item);
+
+	/** Adds an the item to the list at the given index */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void AddItemAt(UObject* Item, int32 Index);
+
+	/** Adds multiple items to the end of the list */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void AddItems(const TArray<UObject*>& Items);
+
+	/** Adds multiple items to the list starting at the given index */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void AddItemsAt(const TArray<UObject*>& Items, int32 Index);
 
 	/** Removes an the item from the list */
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void RemoveItem(UObject* Item);
+
+	/** Removes multiple items from the list */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void RemoveItems(const TArray<UObject*>& Items);
 
 	/** Returns the item at the given index */
 	UFUNCTION(BlueprintCallable, Category = ListView)

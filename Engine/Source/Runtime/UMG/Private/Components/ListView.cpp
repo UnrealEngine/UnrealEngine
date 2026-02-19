@@ -64,20 +64,98 @@ void UListView::AddItem(UObject* Item)
 
 	ListItems.Add(Item);
 
-	const TArray<UObject*> Added = { Item };
-	const TArray<UObject*> Removed;
-	OnItemsChanged(Added, Removed);
+	OnItemsChanged({ Item }, {});
+
+	RequestRefresh();
+}
+
+void UListView::AddItemAt(UObject* Item, int32 Index)
+{
+	if (Item == nullptr)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot add null item into ListView."), ELogVerbosity::Warning, "NullListViewItem");
+		return;
+	}
+
+	if (ListItems.Contains(Item))
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot add duplicate item into ListView."), ELogVerbosity::Warning, "DuplicateListViewItem");
+		return;
+	}
+
+	// Safety clamp the provided index to a valid range
+	Index = FMath::Clamp(Index, 0, ListItems.Num());
+	ListItems.Insert(Item, Index);
+
+	OnItemsChanged({ Item }, {});
+
+	RequestRefresh();
+}
+
+void UListView::AddItems(const TArray<UObject*>& Items)
+{
+	ListItems.Reserve(ListItems.Num() + Items.Num());
+
+	for (UObject* Item : Items)
+	{
+		if (Item != nullptr)
+		{
+			ListItems.Add(Item);
+		}
+	}
+
+	OnItemsChanged(Items, {});
+
+	RequestRefresh();
+}
+
+void UListView::AddItemsAt(const TArray<UObject*>& Items, int32 Index)
+{
+	ListItems.Reserve(ListItems.Num() + Items.Num());
+
+	// Safety clamp the provided index to a valid range
+	Index = FMath::Clamp(Index, 0, ListItems.Num());
+
+	int32 Offset = 0;
+	for (UObject* Item : Items)
+	{
+		if (Item != nullptr)
+		{
+			ListItems.Insert(Item, Index + Offset);
+			++Offset;
+		}
+	}
+
+	OnItemsChanged(Items, {});
 
 	RequestRefresh();
 }
 
 void UListView::RemoveItem(UObject* Item)
 {
+	if (Item == nullptr)
+	{
+		return;
+	}
+
 	ListItems.Remove(Item);
 
-	const TArray<UObject*> Added;
-	const TArray<UObject*> Removed = { Item };
-	OnItemsChanged(Added, Removed);
+	OnItemsChanged({}, { Item });
+
+	RequestRefresh();
+}
+
+void UListView::RemoveItems(const TArray<UObject*>& Items)
+{
+	for (UObject* Item : Items)
+	{
+		if (Item)
+		{
+			ListItems.Remove(Item);
+		}
+	}
+
+	OnItemsChanged({}, Items);
 
 	RequestRefresh();
 }
@@ -248,7 +326,7 @@ void UListView::OnItemsChanged(const TArray<UObject*>& AddedItems, const TArray<
 		{
 			AddedActor->OnEndPlay.AddDynamic(this, &UListView::OnListItemEndPlayed);
 		}
-		else if (AActor* AddedItemOuterActor = AddedItem->GetTypedOuter<AActor>())
+		else if (AActor* AddedItemOuterActor = AddedItem ? AddedItem->GetTypedOuter<AActor>() : nullptr)
 		{
 			// Unique so that we don't spam events for shared actor outers but this also means we can't
 			// unsubscribe when processing RemovedItems
