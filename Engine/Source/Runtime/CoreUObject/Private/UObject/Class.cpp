@@ -6003,13 +6003,16 @@ void UClass::Serialize( FArchive& Ar )
 	if (Ar.IsSaving())
 	{
 		uint32 SavedClassFlags = ClassFlags;
-		SavedClassFlags &= ~(CLASS_ShouldNeverBeLoaded | CLASS_TokenStreamAssembled | CLASS_ReplicationDataIsSetUp);
+		SavedClassFlags &= ~CLASS_ShouldNeverBeLoaded;
 		Ar << SavedClassFlags;
 	}
 	else if (Ar.IsLoading())
 	{
 		Ar << (uint32&)ClassFlags;
-		ClassFlags &= ~(CLASS_ShouldNeverBeLoaded | CLASS_TokenStreamAssembled | CLASS_ReplicationDataIsSetUp);
+		ClassFlags &= ~CLASS_ShouldNeverBeLoaded;
+
+		checkf(!HasAnyClassFlags(CLASS_Native), TEXT("Class %s loaded with CLASS_Native....we should not be loading any native classes."), *GetFullName());
+		checkf(!HasAnyClassFlags(CLASS_Intrinsic), TEXT("Class %s loaded with CLASS_Intrinsic....we should not be loading any intrinsic classes."), *GetFullName());
 	}
 	else
 	{
@@ -6072,15 +6075,9 @@ void UClass::Serialize( FArchive& Ar )
 		Ar << ClassGeneratedBy;
 	}
 
-	if(Ar.IsLoading())
+	if (Ar.IsLoading() && !(Ar.GetPortFlags() & PPF_Duplicate))
 	{
-		checkf(!HasAnyClassFlags(CLASS_Native), TEXT("Class %s loaded with CLASS_Native....we should not be loading any native classes."), *GetFullName());
-		checkf(!HasAnyClassFlags(CLASS_Intrinsic), TEXT("Class %s loaded with CLASS_Intrinsic....we should not be loading any intrinsic classes."), *GetFullName());
-		ClassFlags &= ~(CLASS_ShouldNeverBeLoaded | CLASS_TokenStreamAssembled);
-		if (!(Ar.GetPortFlags() & PPF_Duplicate))
-		{
-			Link(Ar, true);
-		}
+		Link(Ar, true);
 	}
 
 	if(Ar.IsLoading())
