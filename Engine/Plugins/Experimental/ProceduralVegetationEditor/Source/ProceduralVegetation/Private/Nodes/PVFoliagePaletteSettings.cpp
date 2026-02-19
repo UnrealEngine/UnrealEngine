@@ -84,7 +84,7 @@ void UPVFoliagePaletteSettings::ApplyDeprecation(UPCGNode* InOutNode)
 	
 	for (const auto& Connection : PinConnectionsToUpdate)
 	{
-		if (Connection.Node.IsValid() && Connection.TargetNode.IsValid())
+		if (Connection.Node.IsValid() && Connection.TargetNode.IsValid() && Connection.TargetNode->GetInputPin(Connection.ToPinLabel))
 		{
 			Connection.Node->AddEdgeTo(Connection.FromPinLabel, Connection.TargetNode.Get(), Connection.ToPinLabel);
 		}
