@@ -764,6 +764,7 @@ void FDatasmithStaticMeshImporter::ApplyMaterialsToStaticMesh( const FDatasmithA
 
 		if ( MaterialTemplate )
 		{
+			MaterialTemplate->MaterialSlotName = MaterialInterface  ? *MaterialInterface->GetName() : TEXT("Undefined");
 			MaterialTemplate->MaterialInterface = MaterialInterface;
 		}
 	}
