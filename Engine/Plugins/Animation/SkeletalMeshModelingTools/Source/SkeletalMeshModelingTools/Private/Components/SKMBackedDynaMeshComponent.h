@@ -187,7 +187,8 @@ protected:
 
 	// Query only symmetry, not allow to modify mesh
 	TPimplPtr<UE::Geometry::FMeshPlanarSymmetry> ReadOnlySymmetry;
-	void UpdateSymmetry();
+	int32 BaseGeometryVersionForCurrentSymmetry = -1;
+	void UpdateSymmetryIfNeeded();
 };
 
 #undef UE_API
