@@ -1,0 +1,133 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
+
+#include "Async/Async.h"
+#include "Async/UniqueLock.h"
+#include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
+#include "Logging/LogMacros.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/Function.h"
+#include "UObject/Class.h"
+
+#include "ToolsetRegistryModule.h"
+#include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolsetJson.h"
+
+TSharedPtr<FJsonValue> UToolCallAsyncResult::GetValueAsJson() const
+{
+	if (!bIsComplete || !Error.IsEmpty()) return TSharedPtr<FJsonValue>();
+
+	UClass* Class = GetClass();
+	check(Class);
+	FProperty* Property = Class->FindPropertyByName(TEXT("Value"));
+	if (!Property)
+	{
+		UE_LOG(
+			LogToolsetRegistry, Error, TEXT("Unable to get Value property from class '%s'"),
+			*Class->GetName());
+		return TSharedPtr<FJsonValue>();
+	}
+	// The non-templated FProperty::ContainerVoidPtrToValuePtrInternal() and
+	// FProperty::PointerToValuePtr() are not exposed, so manually calculate the offset of
+	// the property from the container (UObject) base pointer using the same approach as
+	// FProperty::PointerToValuePtr() here.
+	const uint8* PropertyValuePointer =
+		reinterpret_cast<const uint8*>(this) + Property->GetOffset_ForInternal();
+	return UE::ToolsetRegistry::Internal::ToolsetJson::PropertyToJsonData(
+		Property, PropertyValuePointer);
+}
+
+FString UToolCallAsyncResult::GetValueAsJsonString() const
+{
+	if (Error.IsEmpty())
+	{
+		TSharedPtr<FJsonValue> JsonValue = GetValueAsJson();
+		if (JsonValue)
+		{
+			return UE::ToolsetRegistry::Internal::JsonToString(JsonValue.ToSharedRef());
+		}
+	}
+	return TEXT("");
+}
+
+bool UToolCallAsyncResult::SetError(const FString& InError)
+{
+	if (InError.Len() == 0)
+	{
+		UE_LOG(
+			LogToolsetRegistry, Error,
+			TEXT("Attempted to complete '%s' with an empty error!"),
+			*GetClass()->GetName());
+		return false;
+	}
+	return MaybeBroadcastCompletion(
+		[this, CopiedError = InError]() mutable -> void
+		{
+			this->Error = MoveTemp(CopiedError);
+		});
+}
+
+bool UToolCallAsyncResult::BroadcastOnCompletedIfComplete()
+{
+	bool bAlreadyComplete = GetIsComplete();
+	if (bAlreadyComplete)
+	{
+		TStrongObjectPtr<UToolCallAsyncResult> Result(this);
+		RunOnMainThread([Result = MoveTemp(Result)]() { Result->BroadcastOnCompleted(); });
+	}
+	return bAlreadyComplete;
+}
+
+bool UToolCallAsyncResult::MaybeBroadcastCompletion(
+	TFunction<void()>&& SetFinalState)
+{
+	if (GetIsComplete())
+	{
+		UE_LOG(
+			LogToolsetRegistry, Error, TEXT("Unable to complete '%s' more than once"),
+			*GetClass()->GetName());
+		return false;
+	}
+	TStrongObjectPtr<UToolCallAsyncResult> Result(this);
+	RunOnMainThread(
+		[Result = MoveTemp(Result), SetFinalState = MoveTemp(SetFinalState)]()
+		{
+			SetFinalState();
+			Result->BroadcastOnCompleted();
+		});
+	return true;
+}
+
+void UToolCallAsyncResult::SetIsComplete()
+{
+	UE::TUniqueLock Lock(CompletedLock);
+	bIsComplete = true;
+}
+
+bool UToolCallAsyncResult::GetIsComplete() const
+{
+	UE::TUniqueLock Lock(CompletedLock);
+	return bIsComplete;
+}
+
+void UToolCallAsyncResult::BroadcastOnCompleted()
+{
+	ensureAlways(IsInGameThread());
+	SetIsComplete();
+	OnCompleted.Broadcast(this);
+	OnCompleted.Clear();
+}
+
+void UToolCallAsyncResult::RunOnMainThread(TUniqueFunction<void()>&& Function)
+{
+	if (IsInGameThread())
+	{
+		Function();
+	}
+	else
+	{
+		AsyncTask(ENamedThreads::GameThread, MoveTemp(Function));
+	}
+}
