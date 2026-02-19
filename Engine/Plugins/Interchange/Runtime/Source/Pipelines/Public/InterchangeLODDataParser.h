@@ -16,12 +16,11 @@ class UInterchangeSkeletalMeshLodDataNode;
 
 namespace UE::Interchange::CollisionHelper
 {
-	template <class T>
 	TTuple<EInterchangeMeshCollision, FString> GetCollisionMeshType(
 		TObjectPtr<UInterchangePipelineMeshesUtilities> PipelineMeshesUtilities,
 		const UInterchangeBaseNodeContainer& NodeContainer,
 		const FString& NodeUid,
-		const TArray<T>& AllNodeUids,
+		const TArray<FString>& AllNodeUids,
 		bool bImportCollisionAccordingToMeshName
 	);
 }
