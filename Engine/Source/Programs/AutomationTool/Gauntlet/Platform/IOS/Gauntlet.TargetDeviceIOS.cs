@@ -903,16 +903,12 @@ namespace Gauntlet
 			{
 				throw new DeviceException("Failed to copy uecommandline file to device!");
 			}
-			Log.Info("Appium Enabled: {0} on {1}", Install.Name, this);
-			if (AppiumContainer.Enabled)
+			
+			if (AppiumContainer != null)
 			{
-				if (AppiumContainer == null)
-				{
-					AppiumContainer = new AppiumContainer(UUID);
-				}
+				Log.Info("Appium Enabled: {0} on {1}", Install.Name, this);
 				AppiumContainer.Start(IOSInstall.PackageName);
 			}
-
 
 			Log.Info("Launching {0} on {1}", Install.Name, this);
 			Log.Verbose(IOSInstall.CommandLine);
@@ -946,6 +942,11 @@ namespace Gauntlet
 			if (AppProcess.HasExited)
 			{
 				throw new DeviceException("Failed to launch on {0}. {1}", Name, AppProcess.Output);
+			}
+
+			if (AppiumContainer != null)
+			{
+				AppiumContainer.StartMonitorThread();
 			}
 
 			return new IOSAppInstance(IOSInstall, AppProcess, IOSInstall.CommandLine);
@@ -1516,7 +1517,6 @@ namespace Gauntlet
 			}
 		}
 	}
-
 
 	/// <summary>
 	/// Helper class to parses LLDB crash threads and generate Unreal compatible log callstack

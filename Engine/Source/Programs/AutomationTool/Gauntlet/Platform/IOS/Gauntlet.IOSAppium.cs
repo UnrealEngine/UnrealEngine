@@ -303,7 +303,14 @@ namespace Gauntlet
 					throw new DeviceException($"Exception during WebdriverAgent Creation {Ex.Message}");
 				}
 			}
+		}
 
+		/// <summary>
+		/// Starts the monitor thread which checks for alerts and takes screenshots
+		/// Should be called after the app has launched on the device
+		/// </summary>
+		public void StartMonitorThread()
+		{
 			if (!Globals.Params.ParseParam("NoAppiumScreenshots") && AppiumConfig.ScreenshotPeriod > 0)
 			{
 				MonitorThread = new Thread(StartMonitorLoop);
@@ -674,12 +681,12 @@ namespace Gauntlet
 
 		private void StartMonitorLoop()
 		{
-			// Alert check runs frequently (every 2 seconds)
-			TimeSpan AlertCheckPeriod = TimeSpan.FromSeconds(2);
+			// Alert check runs frequently (every 10 seconds)
+			TimeSpan AlertCheckPeriod = TimeSpan.FromSeconds(10);
 
 			// Calculate how many alert checks happen per screenshot
-			// e.g., if ScreenshotPeriod = 30 seconds, and AlertCheckPeriod = 2 seconds
-			// then screenshotCheckCount = 30 / 2 = 15 iterations
+			// e.g., if ScreenshotPeriod = 30 seconds, and AlertCheckPeriod = 10 seconds
+			// then screenshotCheckCount = 30 / 10 = 3 iterations
 			int screenshotCheckCount = (int)Math.Max(1, AppiumConfig.ScreenshotPeriod / AlertCheckPeriod.TotalSeconds);
 			int iterationCounter = 0;
 
