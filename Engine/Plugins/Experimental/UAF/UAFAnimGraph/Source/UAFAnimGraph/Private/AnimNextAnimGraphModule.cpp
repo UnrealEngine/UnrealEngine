@@ -183,6 +183,7 @@ void FAnimNextAnimGraphModule::RegisterGraphFactories()
 					InStruct.AnimSequence = AssetData.AnimationSequence;
 					InStruct.PlayRate = AssetData.PlayRate;
 					InStruct.LoopMode = AssetData.LoopMode;
+					InStruct.StartPosition = AssetData.CalculateStartTime();
 				}));
 			});
 	}
@@ -245,6 +246,9 @@ void FAnimNextAnimGraphModule::RegisterSystemFactories()
 				ensure(InContext.AccessVariablesStruct<FSequencePlayerData>([&AssetData, &InContext](FSequencePlayerData& InStruct)
 				{
 					InStruct.AnimSequence = AssetData.AnimationSequence;
+					InStruct.LoopMode = AssetData.LoopMode;
+					InStruct.PlayRate = AssetData.PlayRate;
+					InStruct.StartPosition = AssetData.CalculateStartTime();
 				}));
 			});
 	}

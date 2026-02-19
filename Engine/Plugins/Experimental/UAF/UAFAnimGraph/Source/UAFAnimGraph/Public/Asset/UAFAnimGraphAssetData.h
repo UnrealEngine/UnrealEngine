@@ -27,6 +27,13 @@ struct FUAFGraphFactoryAsset_Graph : public FUAFGraphFactoryAsset
 	TObjectPtr<const UUAFAnimGraph> AnimationGraph;
 };
 
+UENUM()
+enum class EAnimationStartTimeType : uint8
+{
+	TimeInSeconds,
+	TimePercent
+};
+
 USTRUCT(DisplayName="Animation Asset")
 struct FUAFGraphFactoryAsset_Animation : public FUAFGraphFactoryAsset
 {
@@ -38,6 +45,36 @@ struct FUAFGraphFactoryAsset_Animation : public FUAFGraphFactoryAsset
 	virtual bool Validate() const override { return AnimationSequence != nullptr; }
 
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const override { OutReferencedObjects.Add(AnimationSequence); }
+
+	float CalculateStartTime() const
+	{
+		float StartTime = 0.0f;
+		float Duration = AnimationSequence != nullptr ? AnimationSequence->GetPlayLength() : 0.0f;
+		bool IsLooping = LoopMode == UE::UAF::EAnimAssetLoopMode::ForceLoop || (LoopMode == UE::UAF::EAnimAssetLoopMode::Auto && AnimationSequence != nullptr && AnimationSequence->bLoop);
+		switch (StartTimeType)
+		{
+		case EAnimationStartTimeType::TimeInSeconds:
+			StartTime = StartTimeSeconds;
+			break;
+
+		case EAnimationStartTimeType::TimePercent:
+			StartTime = Duration > UE_SMALL_NUMBER ? StartTimePercent * Duration * 0.01f : 0.0f;
+			break;
+
+		default:
+			checkNoEntry();
+		}
+
+		// Only clamp to max length if we are not looping
+		if (IsLooping)
+		{
+			return FMath::Max(StartTime, 0.0f);
+		}
+		else
+		{
+			return FMath::Clamp(StartTime, 0.0f, Duration);
+		}
+	}
 	
 	UPROPERTY(EditAnywhere, Category = AssetData)
 	TObjectPtr<const UAnimSequence> AnimationSequence;
@@ -47,6 +84,15 @@ struct FUAFGraphFactoryAsset_Animation : public FUAFGraphFactoryAsset
 
 	UPROPERTY(EditAnywhere, Category ="Playback Options")
 	UE::UAF::EAnimAssetLoopMode LoopMode = UE::UAF::EAnimAssetLoopMode::Auto;
+
+	UPROPERTY(EditAnywhere, Category ="Playback Options")
+	EAnimationStartTimeType StartTimeType = EAnimationStartTimeType::TimeInSeconds;
+	
+	UPROPERTY(EditAnywhere, Category ="Playback Options", meta=(EditConditionHides, EditCondition="StartTimeType==EAnimationStartTimeType::TimeInSeconds", Units="s", ClampMin = "0.0", UIMin = "0.0"))
+	float StartTimeSeconds = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Playback Options", meta=(EditConditionHides, EditCondition="StartTimeType==EAnimationStartTimeType::TimePercent", Units="Percent", ClampMin = "0.0", ClampMax = "100.0", UIMin = "0.0", UIMax = "100.0"))
+	float StartTimePercent = 0.0f;
 };
 
 USTRUCT(DisplayName="Blend Space Asset")
