@@ -105242,6 +105242,7 @@
     <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder6.json" Hash="d709f4a931c9433632f34d3530fac3746861568e" />
     <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Content/Schemas/ChannelAgnostic/Soundfield/AmbisonicsOrder7.json" Hash="03d7d58949bea542071ed59f8e4b5dceba709abf" />
     <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Resources/Icon128.png" Hash="3499a4ad214906a682723c2ee3ee344c97d7b62a" />
+    <File Name="Engine/Plugins/Experimental/Microsoft/GDKDLCSupport/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
     <File Name="Engine/Plugins/Experimental/MotoSynth/Resources/Icon128.png" Hash="5b819ef687acf0afe7a80ba4e8f8420e45cedcfa" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/MoverInfo.svg" Hash="6d83cc4590dbff307bba4d65fbc558ccddb24dad" />
@@ -113511,6 +113512,8 @@
     <File Name="Engine/Plugins/Online/IOS/OnlineSubsystemIOS/Content/Localization/OnlineSubsystemIOS/zh-Hans/OnlineSubsystemIOS.locres" Hash="9a4393fd8b8131d3d0c023f8d4948a8d1b19f5e9" />
     <File Name="Engine/Plugins/Online/IOS/OnlineSubsystemIOS/Content/Localization/OnlineSubsystemIOS/zh-Hans/OnlineSubsystemIOS.po" Hash="b86903dcd4fcdd0b79b63b0ae13f9f6fb10f3fc2" />
     <File Name="Engine/Plugins/Online/IOS/OnlineSubsystemIOS/Content/Localization/OnlineSubsystemIOS/zh-Hans/OnlineSubsystemIOS_FromXLoc.po" Hash="a5560e51865bc79202006c9606ecf35c66ade8ae" />
+    <File Name="Engine/Plugins/Online/Microsoft/GDKNetDriver/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
+    <File Name="Engine/Plugins/Online/Microsoft/OnlineServicesXbl/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
     <File Name="Engine/Plugins/Online/Microsoft/OnlineSubsystemGDK/Content/Localization/OnlineSubsystemGDK/OnlineSubsystemGDK.locmeta" Hash="8c13e024f8f51d3b7996ccad1e077ea7c4079ea2" />
     <File Name="Engine/Plugins/Online/Microsoft/OnlineSubsystemGDK/Content/Localization/OnlineSubsystemGDK/OnlineSubsystemGDK.manifest" Hash="0c90cf03dd79344ebb99e466cbb93006df304dca" />
     <File Name="Engine/Plugins/Online/Microsoft/OnlineSubsystemGDK/Content/Localization/OnlineSubsystemGDK/ar/OnlineSubsystemGDK.archive" Hash="13f392e805e68efa834dbc4eae192004dc9420dc" />
@@ -113552,6 +113555,8 @@
     <File Name="Engine/Plugins/Online/Microsoft/OnlineSubsystemGDK/Content/Localization/OnlineSubsystemGDK/zh-Hans/OnlineSubsystemGDK.archive" Hash="056f5d017ce809deb852acefacf79df89ad75d95" />
     <File Name="Engine/Plugins/Online/Microsoft/OnlineSubsystemGDK/Content/Localization/OnlineSubsystemGDK/zh-Hans/OnlineSubsystemGDK.locres" Hash="3b76cf6d13b18a1cdf7816c322c1e46a7d9bbf9d" />
     <File Name="Engine/Plugins/Online/Microsoft/OnlineSubsystemGDK/Content/Localization/OnlineSubsystemGDK/zh-Hans/OnlineSubsystemGDK.po" Hash="a5867e3550e8d8c5827fb4d3981cfd77749056f0" />
+    <File Name="Engine/Plugins/Online/Microsoft/OnlineSubsystemGDK/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
+    <File Name="Engine/Plugins/Online/Microsoft/PlayFabParty/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
     <File Name="Engine/Plugins/Online/OnlineFramework/Content/Localization/OnlineFramework/OnlineFramework.locmeta" Hash="06e674ef2dc45d0b862ac285859b43a5304adb03" />
     <File Name="Engine/Plugins/Online/OnlineFramework/Content/Localization/OnlineFramework/OnlineFramework.manifest" Hash="06dc9caff03f0e93c0847dbbfc165d64d2884936" />
     <File Name="Engine/Plugins/Online/OnlineFramework/Content/Localization/OnlineFramework/ar/OnlineFramework.archive" Hash="816d59d7794c414061522b7c498b75f4c6f55a45" />
@@ -115341,6 +115346,8 @@
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/variable_node.svg" Hash="b4a383778ea0dfe62fe0a319aa7ab55fff94cdac" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Test/UnitTest_MetasoundSource_PeriodicBeeper.json" Hash="29930440e4cb20a9adc536a1e8e4793c719bb8c8" />
     <File Name="Engine/Plugins/Runtime/Metasound/Resources/Icon128.png" Hash="3499a4ad214906a682723c2ee3ee344c97d7b62a" />
+    <File Name="Engine/Plugins/Runtime/Microsoft/GDKPackageChunkInstall/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
+    <File Name="Engine/Plugins/Runtime/Microsoft/GDKVirtualKeyboard/Resources/Icon128.png" Hash="9c8d19e2da6ce5c78c58826b369f0c71cd0df40d" />
     <File Name="Engine/Plugins/Runtime/MixedRealityCaptureFramework/Content/MF_ChromaDespill.uasset" Hash="269fb9b683a8b081f2d7bf8ef84e3b1a8125aac8" />
     <File Name="Engine/Plugins/Runtime/MixedRealityCaptureFramework/Content/MF_ChromaKeyAlpha.uasset" Hash="cef6f3e3bf88f4ed9b2d0fe849834b986f03c7a6" />
     <File Name="Engine/Plugins/Runtime/MixedRealityCaptureFramework/Content/MF_DespillMask.uasset" Hash="b7040ad8709df0391444d1a23fba281a530e4c5f" />
