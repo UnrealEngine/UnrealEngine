@@ -1333,7 +1333,6 @@ namespace Nanite
 	{
 		if (!GNaniteRayTracingStreaming || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
 		{
-			VisiblePrimitives.Empty();
 			return;
 		}
 
@@ -1400,31 +1399,34 @@ namespace Nanite
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VertexAndIndexAllocatorBuffer), 0);
 
 		AddPass_StreamingTraversal(GraphBuilder, ShaderMap, SceneUniformBuffer, GNaniteRayTracingStreamingOffscreenMinCutError, LoadBalancer, GraphBuilder.CreateSRV(ViewsBufferUpload), QueueParameters);
-
-		VisiblePrimitives.Empty();
 	}
 
-	BEGIN_SHADER_PARAMETER_STRUCT(FNaniteRayTracingPrimitivesParams, )
-		RDG_BUFFER_ACCESS(Buffer0, ERHIAccess::SRVCompute)
-		RDG_BUFFER_ACCESS(Buffer1, ERHIAccess::SRVCompute)
-		RDG_BUFFER_ACCESS(ScratchBuffer, ERHIAccess::UAVCompute)
-	END_SHADER_PARAMETER_STRUCT()
-
-	void FRayTracingManager::ProcessUpdateRequests(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer)
+	void FRayTracingManager::ProcessUpdateRequests(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
 	{
 		// D3D12 limits resources to 2048MB.
 		GNaniteRayTracingMaxStagingBufferSizeMB = FMath::Min(GNaniteRayTracingMaxStagingBufferSizeMB, 2048);
 
+		if (!GNaniteRayTracingUpdate)
+		{
+			// TODO: shrink staging buffer and other unused resources?
+			return;
+		}
+
+		ProcessUpdateRequestsModeStreamOut(GraphBuilder, SceneUniformBuffer);
+		ProcessUpdateRequestsModeCLAS(GraphBuilder, SceneUniformBuffer);
+	}
+
+	void FRayTracingManager::ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer)
+	{
 		if (GNaniteRayTracingForceUpdateVisible)
 		{
 			UpdateRequests.Append(VisibleGeometries);
 			GNaniteRayTracingForceUpdateVisible = false;
 		}
 
-		if (!GNaniteRayTracingUpdate || GetRayTracingMode() != ERayTracingMode::StreamOut || bUpdating || UpdateRequests.IsEmpty())
+		if (GetRayTracingMode() != ERayTracingMode::StreamOut || bUpdating || UpdateRequests.IsEmpty())
 		{
-			VisibleGeometries.Empty();
-			// TODO: shrink staging buffer
+			// TODO: shrink staging buffer and other unused resources?
 			return;
 		}
 
@@ -1484,8 +1486,6 @@ namespace Nanite
 				NumSegmentMappingEntries += Data.SegmentMapping.Num();
 			}
 		}
-
-		VisibleGeometries.Empty();
 
 		if (ToUpdate.IsEmpty())
 		{
@@ -1611,6 +1611,69 @@ namespace Nanite
 		}
 
 		ToUpdate.Empty();
+	}
+
+	void FRayTracingManager::ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
+	{
+		if (GetRayTracingMode() == ERayTracingMode::CLAS)
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::UpdateModeCLAS");
+
+			// Allocate buffers for the worst case cluster counts we may need
+			const uint32 MaxClustersPerBuild = GetMaxPageInstallBatchSize() * NANITE_MAX_CLUSTERS_PER_PAGE;
+			check(MaxClustersPerBuild > 0);
+			if (!StreamOutBuffers || StreamOutBuffers->MaxClusters != MaxClustersPerBuild)
+			{
+				StreamOutBuffers = MakeShared<FClusterStreamOutBuffers>((uint32)MaxClustersPerBuild);
+			}
+			StreamOutBuffers->Initialize(GraphBuilder);
+
+			ResizeCLASBufferIfNeeded(GraphBuilder);
+			ProcessPendingPages(GraphBuilder);
+			ResizeBLASBufferIfNeeded(GraphBuilder);
+			UpdateBLAS(GraphBuilder);
+			DebugModeCLAS(GraphBuilder);
+
+			StreamOutBuffers->Cleanup();
+		}
+		else
+		{
+			ResetPageInstallationState();
+
+			CLASBuffer = nullptr;
+			CLASAllocatorBuffer = nullptr;
+
+			PageDataBuffer = nullptr;
+			PageDataUploadBuffer.Release();
+
+			CLASDataBuffer = nullptr;
+			CLASDataAllocator.Empty();
+
+			StreamOutBuffers = nullptr;
+
+			CLASPoolAllocationSize = 0;
+			CLASPoolSize = 0;
+			CLASBufferAllocatedSize = 0;
+			bCLASBufferFull = false;
+
+			BLASBuffer = nullptr;
+			BLASAllocatorBuffer = nullptr;
+
+			BLASDataBuffer = nullptr;
+
+			BLASBufferAllocatedSize = 0;
+			bBLASBufferFull = false;
+
+			MaxGPUPageIndex = 0;
+
+			SET_MEMORY_STAT(STAT_NaniteRayTracingCLASBufferSize, 0);
+			SET_MEMORY_STAT(STAT_NaniteRayTracingStagingSize, 0);
+			SET_MEMORY_STAT(STAT_NaniteRayTracingScratchSize, 0);
+			SET_MEMORY_STAT(STAT_NaniteRayTracingBLASBufferSize, 0);
+		}
+
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, CLASBufferAllocatedSize);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingBLASAllocatedSize, BLASBufferAllocatedSize);
 	}
 
 	void FRayTracingManager::Update(FRHICommandListBase& RHICmdList)
@@ -3071,6 +3134,10 @@ namespace Nanite
 		}
 	}
 
+	BEGIN_SHADER_PARAMETER_STRUCT(FNaniteRayTracingPrimitivesParams, )
+		RDG_BUFFER_ACCESS(ScratchBuffer, ERHIAccess::UAVCompute)
+	END_SHADER_PARAMETER_STRUCT()
+
 	bool FRayTracingManager::ProcessBuildRequests(FRDGBuilder& GraphBuilder)
 	{
 		if (!bInitialized)
@@ -3079,66 +3146,6 @@ namespace Nanite
 		}
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteRayTracingProcessBuildRequests, "NaniteRayTracing::ProcessBuildRequests");
-
-		if (GetRayTracingMode() == ERayTracingMode::CLAS)
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::UpdateModeCLAS");
-
-			// Allocate buffers for the worst case cluster counts we may need
-			const uint32 MaxClustersPerBuild = GetMaxPageInstallBatchSize() * NANITE_MAX_CLUSTERS_PER_PAGE;
-			check(MaxClustersPerBuild > 0);
-			if (!StreamOutBuffers || StreamOutBuffers->MaxClusters != MaxClustersPerBuild)
-			{
-				StreamOutBuffers = MakeShared<FClusterStreamOutBuffers>((uint32)MaxClustersPerBuild);
-			}
-			StreamOutBuffers->Initialize(GraphBuilder);
-
-			ResizeCLASBufferIfNeeded(GraphBuilder);
-			ProcessPendingPages(GraphBuilder);
-			ResizeBLASBufferIfNeeded(GraphBuilder);
-			UpdateBLAS(GraphBuilder);
-			DebugModeCLAS(GraphBuilder);
-			
-			StreamOutBuffers->Cleanup();
-		}
-		else
-		{
-			ResetPageInstallationState();
-
-			CLASBuffer = nullptr;
-			CLASAllocatorBuffer = nullptr;
-
-			PageDataBuffer = nullptr;
-			PageDataUploadBuffer.Release();
-
-			CLASDataBuffer = nullptr;
-			CLASDataAllocator.Empty();
-
-			StreamOutBuffers = nullptr;
-
-			CLASPoolAllocationSize = 0;
-			CLASPoolSize = 0;
-			CLASBufferAllocatedSize = 0;
-			bCLASBufferFull = false;
-
-			BLASBuffer = nullptr;
-			BLASAllocatorBuffer = nullptr;
-
-			BLASDataBuffer = nullptr;
-
-			BLASBufferAllocatedSize = 0;
-			bBLASBufferFull = false;
-
-			MaxGPUPageIndex = 0;
-
-			SET_MEMORY_STAT(STAT_NaniteRayTracingCLASBufferSize, 0);
-			SET_MEMORY_STAT(STAT_NaniteRayTracingStagingSize, 0);
-			SET_MEMORY_STAT(STAT_NaniteRayTracingScratchSize, 0);
-			SET_MEMORY_STAT(STAT_NaniteRayTracingBLASBufferSize, 0);
-		}
-
-		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, CLASBufferAllocatedSize);
-		SET_MEMORY_STAT(STAT_NaniteRayTracingBLASAllocatedSize, BLASBufferAllocatedSize);
 
 		// resize AuxiliaryDataBuffer if necessary
 		FRDGBufferRef AuxiliaryDataBufferRDG;
@@ -3218,8 +3225,6 @@ namespace Nanite
 			FRDGBufferRef ScratchBuffer = GraphBuilder.CreateBuffer(ScratchBufferDesc, TEXT("NaniteRayTracing.BLASSharedScratchBuffer"));
 
 			FNaniteRayTracingPrimitivesParams* PassParams = GraphBuilder.AllocParameters<FNaniteRayTracingPrimitivesParams>();
-			PassParams->Buffer0 = nullptr;
-			PassParams->Buffer1 = nullptr;
 			PassParams->ScratchBuffer = ScratchBuffer;
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("NaniteRayTracing::UpdateBLASes"), PassParams, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
@@ -3283,6 +3288,12 @@ namespace Nanite
 	float FRayTracingManager::GetCutError() const
 	{
 		return GNaniteRayTracingCutError;
+	}
+
+	void FRayTracingManager::PostRender()
+	{
+		VisibleGeometries.Empty();
+		VisiblePrimitives.Empty();
 	}
 
 	void FRayTracingManager::EndFrame()

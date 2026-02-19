@@ -49,6 +49,8 @@ namespace Nanite
 		// Commit pending BLAS builds. This allocates a transient scratch buffer internally.
 		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
 
+		void PostRender();
+
 		void EndFrame();
 
 		FRDGBufferSRV* GetAuxiliaryDataSRV(FRDGBuilder& GraphBuilder) const
@@ -111,6 +113,9 @@ namespace Nanite
 			uint32 ScratchSize = 0;
 			uint32 StagingSize = 0;
 		};
+
+		void ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
+		void ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 		void ResizeBLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
