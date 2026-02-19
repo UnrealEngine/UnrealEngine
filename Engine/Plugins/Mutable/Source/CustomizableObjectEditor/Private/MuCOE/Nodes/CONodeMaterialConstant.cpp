@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/Nodes/CONodeMaterialConstant.h"
+
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
@@ -13,8 +15,26 @@ struct FSlateBrush;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 void UCONodeMaterialConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+{ 
+	MaterialPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material);
+}
+
+
+void UCONodeMaterialConstant::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material);
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+	
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::StoreMaterialPinReferenceFromConstantMaterialNode)
+	{
+		for (const UEdGraphPin* NodePin : Pins)
+		{
+			if (NodePin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material)
+			{
+				MaterialPin = NodePin;
+				break;
+			}
+		}
+	}
 }
 
 

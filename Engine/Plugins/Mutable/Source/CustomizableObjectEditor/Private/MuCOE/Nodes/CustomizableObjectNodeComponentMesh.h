@@ -68,8 +68,7 @@ public:
 	UE_API bool IsSingleOutputNode() const;
 
 	// Own interface
-	UE_API TSoftObjectPtr<UMaterialInterface> GetOverlayMaterial() const;
-	UE_API UEdGraphPin* GetOverlayMaterialAssetPin() const;
+	UE_API FEdGraphPinReference GetOverlayMaterialAssetPin() const;
 
 	// ComponentMesh Interface
 	UE_API virtual int32 GetNumLODs() override;
@@ -97,8 +96,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	TArray<FLODReductionSettings> LODReductionSettings;
 
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	TSoftObjectPtr<UMaterialInterface> OverlayMaterial;
+	UPROPERTY()
+	TSoftObjectPtr<UMaterialInterface> OverlayMaterial_DEPRECATED;
 
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	FMutableLODSettings LODSettings;
@@ -115,6 +114,8 @@ public:
 	UPROPERTY()
 	TArray<FEdGraphPinReference> LODPins;
 
+	UPROPERTY()
+	FEdGraphPinReference OverlayMaterialPin;
 };
 
 #undef UE_API

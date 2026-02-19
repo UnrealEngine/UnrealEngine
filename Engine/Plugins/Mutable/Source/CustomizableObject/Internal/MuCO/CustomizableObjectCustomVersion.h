@@ -221,7 +221,13 @@ struct FCustomizableObjectCustomVersion
 		PassthroughSkeletalMeshComponentOverrideSubtypeFix,
 		
 		PassthroughSkeletalMeshComponentComponentMaterialOverride,
+		
+		StoreMaterialPinReferenceFromConstantMaterialNode,
+		
+		StoreOverlayMaterialPinAsReference,
 
+		RemovedOverlayMaterialUpropertyFromSkeletalMeshComponentNode,
+		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
