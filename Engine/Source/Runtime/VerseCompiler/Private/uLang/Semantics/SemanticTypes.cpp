@@ -1066,15 +1066,19 @@ namespace {
     };
 
     template <typename Function>
-    TOptional<SInvariantType> TransformInvariant(const CTypeBase* NegativeType, const CTypeBase* PositiveType, Function F)
+    TOptional<SInvariantType> TransformInvariant(
+        const CTypeBase* NegativeType,
+        const CTypeBase* PositiveType,
+        ETypePolarity TypePolarity,
+        Function F)
     {
         bool bChanged = false;
-        if (const CTypeBase* NewNegativeType = uLang::Invoke(F, *NegativeType))
+        if (const CTypeBase* NewNegativeType = uLang::Invoke(F, *NegativeType, FlipPolarity(TypePolarity)))
         {
             NegativeType = NewNegativeType;
             bChanged = true;
         }
-        if (const CTypeBase* NewPositiveType = uLang::Invoke(F, *PositiveType))
+        if (const CTypeBase* NewPositiveType = uLang::Invoke(F, *PositiveType, TypePolarity))
         {
             PositiveType = NewPositiveType;
             bChanged = true;
@@ -1087,13 +1091,13 @@ namespace {
     }
 
     template <typename Function>
-    const CTupleType* TransformTuple(const CTupleType& Type, Function F)
+    const CTupleType* TransformTuple(const CTupleType& Type, ETypePolarity TypePolarity, Function F)
     {
         CTupleType::ElementArray Elements = Type.GetElements();
         bool bChanged = false;
         for (const CTypeBase*& Element : Elements)
         {
-            if (const CTypeBase* NewElement = uLang::Invoke(F, *Element))
+            if (const CTypeBase* NewElement = uLang::Invoke(F, *Element, TypePolarity))
             {
                 Element = NewElement;
                 bChanged = true;
@@ -1107,17 +1111,17 @@ namespace {
     }
 
     template <typename Function>
-    const CFunctionType* TransformFunction(const CFunctionType& Type, Function F)
+    const CFunctionType* TransformFunction(const CFunctionType& Type, ETypePolarity TypePolarity, Function F)
     {
         bool bChanged = false;
         const CTypeBase* ParamsType = &Type.GetParamsType();
-        if (const CTypeBase* NewParamsType = uLang::Invoke(F, *ParamsType))
+        if (const CTypeBase* NewParamsType = uLang::Invoke(F, *ParamsType, FlipPolarity(TypePolarity)))
         {
             ParamsType = NewParamsType;
             bChanged = true;
         }
         const CTypeBase* ReturnType = &Type.GetReturnType();
-        if (const CTypeBase* NewReturnType = uLang::Invoke(F, *ReturnType))
+        if (const CTypeBase* NewReturnType = uLang::Invoke(F, *ReturnType, TypePolarity))
         {
             ReturnType = NewReturnType;
             bChanged = true;
@@ -1136,20 +1140,20 @@ namespace {
     }
 
     template <typename Function>
-    const CTypeBase* Transform(const CTypeBase&, Function);
+    const CTypeBase* Transform(const CTypeBase&, ETypePolarity, Function);
 
     template <typename Function>
-    const CTypeBase* TransformMapType(const CMapType& MapType, Function F)
+    const CTypeBase* TransformMapType(const CMapType& MapType, ETypePolarity TypePolarity, Function F)
     {
         bool bChanged = false;
         const CTypeBase* KeyType = MapType.GetKeyType();
-        if (const CTypeBase* NewKeyType = uLang::Invoke(F, *KeyType))
+        if (const CTypeBase* NewKeyType = uLang::Invoke(F, *KeyType, TypePolarity))
         {
             KeyType = NewKeyType;
             bChanged = true;
         }
         const CTypeBase* ValueType = MapType.GetValueType();
-        if (const CTypeBase* NewValueType = uLang::Invoke(F, *ValueType))
+        if (const CTypeBase* NewValueType = uLang::Invoke(F, *ValueType, TypePolarity))
         {
             ValueType = NewValueType;
             bChanged = true;
@@ -1162,14 +1166,14 @@ namespace {
     }
 
     template <typename Function>
-    const CTypeBase* Transform(const CNormalType& Type, Function F)
+    const CTypeBase* Transform(const CNormalType& Type, ETypePolarity TypePolarity, Function F)
     {
         switch (Type.GetKind())
         {
         case ETypeKind::Array:
         {
             const CArrayType& ArrayType = Type.AsChecked<CArrayType>();
-            const CTypeBase* NewType = uLang::Invoke(F, *ArrayType.GetElementType());
+            const CTypeBase* NewType = uLang::Invoke(F, *ArrayType.GetElementType(), TypePolarity);
             if (!NewType)
             {
                 return nullptr;
@@ -1179,7 +1183,7 @@ namespace {
         case ETypeKind::Generator:
         {
             const CGeneratorType& GeneratorType = Type.AsChecked<CGeneratorType>();
-            const CTypeBase* NewType = uLang::Invoke(F, *GeneratorType.GetElementType());
+            const CTypeBase* NewType = uLang::Invoke(F, *GeneratorType.GetElementType(), TypePolarity);
             if (!NewType)
             {
                 return nullptr;
@@ -1187,13 +1191,14 @@ namespace {
             return &GeneratorType.GetProgram().GetOrCreateGeneratorType(NewType);
         }
         case ETypeKind::Map:
-            return TransformMapType(Type.AsChecked<CMapType>(), F);
+            return TransformMapType(Type.AsChecked<CMapType>(), TypePolarity, F);
         case ETypeKind::Pointer:
         {
             const CPointerType& PointerType = Type.AsChecked<CPointerType>();
             TOptional<SInvariantType> Result = TransformInvariant(
                 PointerType.NegativeValueType(),
                 PointerType.PositiveValueType(),
+                TypePolarity,
                 F);
             if (!Result)
             {
@@ -1207,6 +1212,7 @@ namespace {
             TOptional<SInvariantType> Result = TransformInvariant(
                 ReferenceType.NegativeValueType(),
                 ReferenceType.PositiveValueType(),
+                TypePolarity,
                 F);
             if (!Result)
             {
@@ -1217,7 +1223,7 @@ namespace {
         case ETypeKind::Option:
         {
             const COptionType& OptionType = Type.AsChecked<COptionType>();
-            const CTypeBase* NewValueType = uLang::Invoke(F, *OptionType.GetValueType());
+            const CTypeBase* NewValueType = uLang::Invoke(F, *OptionType.GetValueType(), TypePolarity);
             if (!NewValueType)
             {
                 return nullptr;
@@ -1230,6 +1236,7 @@ namespace {
             TOptional<SInvariantType> Result = TransformInvariant(
                 TypeType.NegativeType(),
                 TypeType.PositiveType(),
+                TypePolarity,
                 F);
             if (!Result)
             {
@@ -1240,7 +1247,7 @@ namespace {
         case ETypeKind::Castable:
         {
             const CCastableType& CastableType = Type.AsChecked<CCastableType>();
-            const CTypeBase* NewSuperType = uLang::Invoke(F, CastableType.SuperType());
+            const CTypeBase* NewSuperType = uLang::Invoke(F, CastableType.SuperType(), TypePolarity);
             if (!NewSuperType)
             {
                 return nullptr;
@@ -1250,7 +1257,7 @@ namespace {
         case ETypeKind::Concrete:
         {
             const CConcreteType& ConcreteType = Type.AsChecked<CConcreteType>();
-            const CTypeBase* NewSuperType = uLang::Invoke(F, ConcreteType.SuperType());
+            const CTypeBase* NewSuperType = uLang::Invoke(F, ConcreteType.SuperType(), TypePolarity);
             if (!NewSuperType)
             {
                 return nullptr;
@@ -1258,13 +1265,13 @@ namespace {
             return &ConcreteType.GetProgram().GetOrCreateConcreteType(*NewSuperType);
         }
         case ETypeKind::Tuple:
-            return TransformTuple(Type.AsChecked<CTupleType>(), F);
+            return TransformTuple(Type.AsChecked<CTupleType>(), TypePolarity, F);
         case ETypeKind::Function:
-            return TransformFunction(Type.AsChecked<CFunctionType>(), F);
+            return TransformFunction(Type.AsChecked<CFunctionType>(), TypePolarity, F);
         case ETypeKind::Named:
         {
             const CNamedType& NamedType = Type.AsChecked<CNamedType>();
-            const CTypeBase* NewValueType = uLang::Invoke(F, *NamedType.GetValueType());
+            const CTypeBase* NewValueType = uLang::Invoke(F, *NamedType.GetValueType(), TypePolarity);
             if (!NewValueType)
             {
                 return nullptr;
@@ -1300,14 +1307,14 @@ namespace {
     }
 
     template <typename Function>
-    const CTypeBase* Transform(const CTypeBase& Type, Function F)
+    const CTypeBase* Transform(const CTypeBase& Type, ETypePolarity TypePolarity, Function F)
     {
-        return Transform(Type.GetNormalType(), Move(F));
+        return Transform(Type.GetNormalType(), TypePolarity, Move(F));
     }
 
-    const CTypeBase* CanonicalizeImpl(const CTypeBase&);
+    const CTypeBase* CanonicalizeImpl(const CTypeBase&, ETypePolarity);
 
-    const CTypeType* CanonicalizeTypeTypeImpl(const CTypeType& Type)
+    const CTypeType* CanonicalizeTypeTypeImpl(const CTypeType& Type, ETypePolarity TypePolarity)
     {
         bool bChanged = false;
         const CTypeBase* PositiveType = Type.PositiveType();
@@ -1318,7 +1325,7 @@ namespace {
             PositiveType = &StrippedPositiveType;
             bChanged = true;
         }
-        if (const CTypeBase* CanonicalizedPositiveType = CanonicalizeImpl(*PositiveType))
+        if (const CTypeBase* CanonicalizedPositiveType = CanonicalizeImpl(*PositiveType, TypePolarity))
         {
             PositiveType = CanonicalizedPositiveType;
             bChanged = true;
@@ -1334,7 +1341,7 @@ namespace {
             bChanged = true;
         }
         const CTypeBase* NegativeType = Type.NegativeType();
-        if (const CTypeBase* CanonicalizedNegativeType = CanonicalizeImpl(*NegativeType))
+        if (const CTypeBase* CanonicalizedNegativeType = CanonicalizeImpl(*NegativeType, FlipPolarity(TypePolarity)))
         {
             NegativeType = CanonicalizedNegativeType;
             bChanged = true;
@@ -1346,17 +1353,17 @@ namespace {
         return &Type.GetProgram().GetOrCreateTypeType(NegativeType, PositiveType);
     }
 
-    const CFunctionType* CanonicalizeFunctionImpl(const CFunctionType& Type)
+    const CFunctionType* CanonicalizeFunctionImpl(const CFunctionType& Type, ETypePolarity TypePolarity)
     {
         bool bChanged = false;
         const CTypeBase* ParamsType = &Type.GetParamsType();
-        if (const CTypeBase* NewParamsType = CanonicalizeImpl(*ParamsType))
+        if (const CTypeBase* NewParamsType = CanonicalizeImpl(*ParamsType, FlipPolarity(TypePolarity)))
         {
             ParamsType = NewParamsType;
             bChanged = true;
         }
         const CTypeBase* ReturnType = &Type.GetReturnType();
-        if (const CTypeBase* NewReturnType = CanonicalizeImpl(*ReturnType))
+        if (const CTypeBase* NewReturnType = CanonicalizeImpl(*ReturnType, TypePolarity))
         {
             ReturnType = NewReturnType;
             bChanged = true;
@@ -1378,26 +1385,26 @@ namespace {
             Type.ImplicitlySpecialized());
     }
 
-    const CTypeBase* CanonicalizeImpl(const CTypeBase& Type)
+    const CTypeBase* CanonicalizeImpl(const CTypeBase& Type, ETypePolarity TypePolarity)
     {
         if (const CFlowType* FlowType = Type.AsFlowType())
         {
-            return &SemanticTypeUtils::Canonicalize(*FlowType->GetChild());
+            return &SemanticTypeUtils::Canonicalize(*FlowType->GetChild(), TypePolarity);
         }
         if (const CAliasType* AliasType = Type.AsAliasType())
         {
             const CTypeBase& AliasedType = *AliasType->GetAliasedType();
-            const CTypeBase* CanonicalizedAliasedType = CanonicalizeImpl(AliasedType);
+            const CTypeBase* CanonicalizedAliasedType = CanonicalizeImpl(AliasedType, TypePolarity);
             return CanonicalizedAliasedType ? CanonicalizedAliasedType : &AliasedType;
         }
         const CNormalType& NormalType = Type.GetNormalType();
         if (const CTypeType* TypeType = NormalType.AsNullable<CTypeType>())
         {
-            return CanonicalizeTypeTypeImpl(*TypeType);
+            return CanonicalizeTypeTypeImpl(*TypeType, TypePolarity);
         }
         if (const CFunctionType* FunctionType = NormalType.AsNullable<CFunctionType>())
         {
-            return CanonicalizeFunctionImpl(*FunctionType);
+            return CanonicalizeFunctionImpl(*FunctionType, TypePolarity);
         }
         if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
         {
@@ -1411,7 +1418,7 @@ namespace {
             // type variables.
             if (const CTypeType* TypeType = TypeVariable->GetPositiveType()->GetNormalType().AsNullable<CTypeType>())
             {
-                return &SemanticTypeUtils::Canonicalize(*TypeType->PositiveType());
+                return &SemanticTypeUtils::Canonicalize(*TypeType->PositiveType(), ETypePolarity::Positive);
             }
             return &TypeVariable->GetProgram()._anyType;
         }
@@ -1421,11 +1428,11 @@ namespace {
         }
         if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
         {
-            return &SemanticTypeUtils::Canonicalize(ConcreteType->SuperType());
+            return &SemanticTypeUtils::Canonicalize(ConcreteType->SuperType(), TypePolarity);
         }
         if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
         {
-            return &SemanticTypeUtils::Canonicalize(CastableType->SuperType());
+            return &SemanticTypeUtils::Canonicalize(CastableType->SuperType(), TypePolarity);
         }
         if (const CClass* Class = NormalType.AsNullable<CClass>())
         {
@@ -1446,29 +1453,44 @@ namespace {
         if (const CMapType* MapType = NormalType.AsNullable<CMapType>(); MapType && !MapType->IsWeak())
         {
             return &MapType->GetProgram().GetOrCreateMapType(
-                SemanticTypeUtils::Canonicalize(*MapType->GetKeyType()),
-                SemanticTypeUtils::Canonicalize(*MapType->GetValueType()),
+                SemanticTypeUtils::Canonicalize(*MapType->GetKeyType(), TypePolarity),
+                SemanticTypeUtils::Canonicalize(*MapType->GetValueType(), TypePolarity),
                 false);
         }
-        return Transform(NormalType, CanonicalizeImpl);
+        return Transform(NormalType, TypePolarity, CanonicalizeImpl);
     }
 }
 
 const CTypeBase& SemanticTypeUtils::Canonicalize(const CTypeBase& Type)
 {
-    const CTypeBase* NewType = CanonicalizeImpl(Type);
+    return Canonicalize(Type, ETypePolarity::Positive);
+}
+
+const CTypeBase& SemanticTypeUtils::Canonicalize(const CTypeBase& Type, ETypePolarity TypePolarity)
+{
+    const CTypeBase* NewType = CanonicalizeImpl(Type, TypePolarity);
     return NewType? *NewType : Type;
 }
 
 const CTupleType& SemanticTypeUtils::Canonicalize(const CTupleType& Type)
 {
-    const CTupleType* NewType = TransformTuple(Type, CanonicalizeImpl);
+    return Canonicalize(Type, ETypePolarity::Positive);
+}
+
+const CTupleType& SemanticTypeUtils::Canonicalize(const CTupleType& Type, ETypePolarity TypePolarity)
+{
+    const CTupleType* NewType = TransformTuple(Type, TypePolarity, CanonicalizeImpl);
     return NewType? *NewType : Type;
 }
 
 const CFunctionType& SemanticTypeUtils::Canonicalize(const CFunctionType& Type)
 {
-    const CFunctionType* NewType = CanonicalizeFunctionImpl(Type);
+    return Canonicalize(Type, ETypePolarity::Positive);
+}
+
+const CFunctionType& SemanticTypeUtils::Canonicalize(const CFunctionType& Type, ETypePolarity TypePolarity)
+{
+    const CFunctionType* NewType = CanonicalizeFunctionImpl(Type, TypePolarity);
     return NewType? *NewType : Type;
 }
 
@@ -1527,7 +1549,11 @@ namespace {
         return NewInterface? *NewInterface : Interface;
     }
 
-    const CTypeBase* AsPolarityImpl(const CTypeBase& Type, const TArray<SInstantiatedTypeVariable>& Substitutions, ETypePolarity DesiredPolarity)
+    const CTypeBase* AsPolarityImpl(
+        const CTypeBase& Type,
+        ETypePolarity CurrentPolarity,
+        const TArray<SInstantiatedTypeVariable>& Substitutions,
+        ETypePolarity DesiredPolarity)
     {
         if (const CFlowType* FlowType = Type.AsFlowType())
         {
@@ -1552,16 +1578,19 @@ namespace {
         {
            return AsPolarityInterfaceImpl(*Interface, DesiredPolarity);
         }
-        return Transform(Type, [&](const CTypeBase& ChildType)
+        return Transform(Type, CurrentPolarity, [&](const CTypeBase& ChildType, ETypePolarity CurrentPolarity)
         {
-            return AsPolarityImpl(ChildType, Substitutions, DesiredPolarity);
+            return AsPolarityImpl(ChildType, CurrentPolarity, Substitutions, DesiredPolarity);
         });
     }
 }
 
-const CTypeBase& SemanticTypeUtils::AsPolarity(const CTypeBase& Type, const TArray<SInstantiatedTypeVariable>& Substitutions, ETypePolarity DesiredPolarity)
+const CTypeBase& SemanticTypeUtils::AsPolarity(
+    const CTypeBase& Type,
+    const TArray<SInstantiatedTypeVariable>& Substitutions,
+    ETypePolarity DesiredPolarity)
 {
-    if (const CTypeBase* NewType = AsPolarityImpl(Type, Substitutions, DesiredPolarity))
+    if (const CTypeBase* NewType = AsPolarityImpl(Type, ETypePolarity::Positive, Substitutions, DesiredPolarity))
     {
         return *NewType;
     }
@@ -3929,11 +3958,29 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     {
         return Type1;
     }
-    // If either type is any, the result is the other type.
-    else if (NormalType1.IsA<CAnyType>()) { return Type2; }
-    else if (NormalType2.IsA<CAnyType>()) { return Type1; }
+    // `void` is equivalent to `any` when used in the negative position - it
+    // could be defined as `void(:any):true = false` (i.e. `any` when used in
+    // the negative position, `true` when used in the positive position).
+    // However, an invocation of `void` doesn't occur in the body of a function
+    // making use of `void` in a parameter (where the (positive) uses of the
+    // parameter in the function act as `true` type), and instead
+    // canonicalization and coercion is relied upon to correct this mismatch at
+    // the call to such a function.  This means the mismatch must be observed,
+    // i.e. `any` should be preferred to `void`.  More concretely, in
+    // @code
+    // F(X:void):true = X
+    // G(X:comparable)<decides>:void = X = 1
+    // H := array{F, G}
+    // H[...][1]
+    // @endcode
+    // `F` must be coerced to a function that accepts `any`.  if `Meet` of
+    // `F`'s parameter type and `G`'s parameter type was `void`, `G` would be
+    // seen as requiring the coercion and `H[1]` would pass `true` to `G`,  
+    // resulting in incorrect behavior.
     else if (NormalType1.IsA<CVoidType>()) { return Type2; }
     else if (NormalType2.IsA<CVoidType>()) { return Type1; }
+    else if (NormalType1.IsA<CAnyType>()) { return Type2; }
+    else if (NormalType2.IsA<CAnyType>()) { return Type1; }
     else if (NormalType1.IsA<CComparableType>() && NormalType2.GetComparability() != EComparability::Incomparable) { return Type2; }
     else if (NormalType2.IsA<CComparableType>() && NormalType1.GetComparability() != EComparability::Incomparable) { return Type1; }
     else if (NormalType1.IsA<CPersistableType>() && NormalType2.IsPersistable()) { return Type2; }

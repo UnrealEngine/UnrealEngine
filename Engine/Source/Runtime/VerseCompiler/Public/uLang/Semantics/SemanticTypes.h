@@ -1500,9 +1500,15 @@ namespace SemanticTypeUtils
     /// type variables are erased.
     VERSECOMPILER_API const CTypeBase& Canonicalize(const CTypeBase&);
 
+    VERSECOMPILER_API const CTypeBase& Canonicalize(const CTypeBase&, ETypePolarity);
+
     VERSECOMPILER_API const CFunctionType& Canonicalize(const CFunctionType&);
 
+    VERSECOMPILER_API const CFunctionType& Canonicalize(const CFunctionType&, ETypePolarity);
+
     VERSECOMPILER_API const CTupleType& Canonicalize(const CTupleType&);
+
+    VERSECOMPILER_API const CTupleType& Canonicalize(const CTupleType&, ETypePolarity);
 
     VERSECOMPILER_API const CTypeBase& AsPolarity(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&, ETypePolarity);
     VERSECOMPILER_API const CTypeBase& AsPositive(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
