@@ -51,11 +51,6 @@ bool FUpdateService::CheckForNewVersion()
 	{
 		return false;
 	}
-	else if(LocalVersion.IsEmpty())
-	{
-		LocalVersion = RemoteVersion;
-		SaveLocalVersionToFile();
-	}
 
 	return LocalVersion != RemoteVersion;
 }
