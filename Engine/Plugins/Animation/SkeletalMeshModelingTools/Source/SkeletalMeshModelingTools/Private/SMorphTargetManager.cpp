@@ -591,7 +591,7 @@ void SMorphTargetManager::MirrorSelectedMorphTarget()
 	check(Items.Num() == 1);
 
 	FName MorphTargetName = Items[0]->Name;
-	FText Title = FText::Format( LOCTEXT("MirrorMorphTransaction", "Mirror(Symmetrize) {0}"), FText::FromName(MorphTargetName));
+	FText Title = FText::Format( LOCTEXT("MirrorMorphTransaction", "Mirror {0}"), FText::FromName(MorphTargetName));
 	FScopedTransaction Transaction(Title);
 
 	SetEditingMorphTarget(MorphTargetName);

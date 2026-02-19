@@ -979,7 +979,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			}
 				
 			FName MorphTargetName = WeakThis->GetEditingMorphTarget();
-			FText Title = FText::Format( LOCTEXT("MirrorEditingMorphTransaction", "Mirror(Symmetrize) {0}"), FText::FromName(MorphTargetName));
+			FText Title = FText::Format( LOCTEXT("MirrorEditingMorphTransaction", "Mirror {0}"), FText::FromName(MorphTargetName));
 			IToolsContextTransactionsAPI* TransactionsAPI = WeakThis->GetToolManager()->GetContextTransactionsAPI();
 			TransactionsAPI->BeginUndoTransaction(Title);
 				
@@ -993,7 +993,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			{
 				return false;
 			}
-			return WeakThis->GetEditingMorphTarget() != NAME_None;
+			return WeakThis->GetEditingMorphTarget() != NAME_None && WeakThis->IsGeometrySelectionActive();
 		}));
 	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().MirrorEditingMorphTarget, MirrorEditingMorphTargetAction);
 	

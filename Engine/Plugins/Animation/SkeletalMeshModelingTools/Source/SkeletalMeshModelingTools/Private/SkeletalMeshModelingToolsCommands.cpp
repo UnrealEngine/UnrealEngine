@@ -12,11 +12,11 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 {
 	UI_COMMAND(ToggleEditingToolsMode, "Enable Editing Tools", "Toggles editing tools on or off.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	
-	UI_COMMAND(NewMorphTarget, "New Morph Target", "Add new Morph Target.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(NewMorphTarget, "New Morph Target", "Add a new Morph Target.", EUserInterfaceActionType::Button, FInputChord());
 	
-	UI_COMMAND(MirrorSelectedMorphTarget, "Mirror Selected Morph Target", "Mirror(Symmetrize) Selected Morph Target", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(MirrorSelectedMorphTarget, "Mirror Selected Morph Target", "Mirror the selected Morph Target", EUserInterfaceActionType::Button, FInputChord());
 	
-	UI_COMMAND(MirrorEditingMorphTarget, "Mirror Editing Morph Target", "Mirror(Symmetrize) Currently editing Morph Target", EUserInterfaceActionType::Button, FInputChord(EKeys::M));
+	UI_COMMAND(MirrorEditingMorphTarget, "Mirror Editing Morph Target", "Mirror the Morph Target currently selected for editing, if geometry selection is active", EUserInterfaceActionType::Button, FInputChord(EKeys::M));
 }
 
 const FSkeletalMeshModelingToolsCommands& FSkeletalMeshModelingToolsCommands::Get()
