@@ -179,6 +179,19 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////////
 	// Delegates for listening to input device changes
+
+	/**
+	 * Callback which is fired before the "user" input device connection change. When this is fired, the input device metadata may not yet be populated.
+	 * 
+	 * This is intended for any "lower level" systems which want to directly access device connection changes before other engine plugins and game code does.
+	 * 
+	 * This should only be fired if there is a valid FInputDeviceScope which can be used to derive the hardware info from.
+	 * 
+	 * @param NewConnectionState	The new connection state of this device
+	 * @param FPlatformUserId		The User ID whose input device has changed
+	 * @param FInputDeviceId		The Input Device ID that has changed connection
+	 */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnInputDeviceHardwareInfoAvailable, EInputDeviceConnectionState /* NewConnectionState */, FPlatformUserId /* PlatformUserId */, FInputDeviceId /* InputDeviceId */);
 	
 	/**
 	 * Callback for handling an Input Device's connection state change.
@@ -198,6 +211,7 @@ public:
 	 */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnUserInputDevicePairingChange, FInputDeviceId /* InputDeviceId */, FPlatformUserId /* NewUserPlatformId */, FPlatformUserId /* OldUserPlatformId */);
 
+	FOnInputDeviceHardwareInfoAvailable& GetOnInputDeviceHardwareInfoAvailable() const { return OnInputDeviceHardwareInfoAvailable; }
 	FOnUserInputDeviceConnectionChange& GetOnInputDeviceConnectionChange() const { return OnInputDeviceConnectionChange; }
 	FOnUserInputDevicePairingChange& GetOnInputDevicePairingChange() const { return OnInputDevicePairingChange; }
 
@@ -302,6 +316,12 @@ protected:
 	 */
 	virtual bool ShouldBroadcastLegacyDelegates() const = 0;
 
+	/**
+	 * Callback which is fired right before the actual OnInputDeviceConnectionChange function for any systems which want to be notified
+	 * before any game code is, if there is a valid FInputDeviceScope.
+	 */
+	static APPLICATIONCORE_API FOnInputDeviceHardwareInfoAvailable OnInputDeviceHardwareInfoAvailable;
+	
 	/** Callback when input devices are disconnected/reconnected */
 	static APPLICATIONCORE_API FOnUserInputDeviceConnectionChange OnInputDeviceConnectionChange;
 

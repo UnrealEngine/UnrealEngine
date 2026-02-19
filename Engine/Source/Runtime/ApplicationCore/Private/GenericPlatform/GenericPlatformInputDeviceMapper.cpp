@@ -4,6 +4,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
+#include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/InputDeviceMappingPolicy.h"
 
 ///////////////////////////////////////////////////////////////////////////
@@ -11,6 +12,7 @@
 
 DEFINE_LOG_CATEGORY(LogInputDeviceMapper);
 
+IPlatformInputDeviceMapper::FOnInputDeviceHardwareInfoAvailable IPlatformInputDeviceMapper::OnInputDeviceHardwareInfoAvailable;
 IPlatformInputDeviceMapper::FOnUserInputDeviceConnectionChange IPlatformInputDeviceMapper::OnInputDeviceConnectionChange;
 IPlatformInputDeviceMapper::FOnUserInputDevicePairingChange IPlatformInputDeviceMapper::OnInputDevicePairingChange;
 
@@ -358,6 +360,12 @@ bool IPlatformInputDeviceMapper::Internal_MapInputDeviceToUser(FInputDeviceId De
 	FPlatformInputDeviceState& InputDeviceState = MappedInputDevices.FindOrAdd(DeviceId);
 	InputDeviceState.OwningPlatformUser = UserId;
 	InputDeviceState.ConnectionState = ConnectionState;
+
+	// If there is a valid FInputDeviceScope at the time of connection, then the hardware info is available.
+	if (FInputDeviceScope::GetCurrent() != nullptr)
+	{
+		OnInputDeviceHardwareInfoAvailable.Broadcast(ConnectionState, UserId, DeviceId);	
+	}
 	
 	// Broadcast delegates to let listeners know that the platform user has had an input device change
 	OnInputDeviceConnectionChange.Broadcast(ConnectionState, UserId, DeviceId);
