@@ -86,6 +86,31 @@ namespace EpicGames.Core.Tests
 		}
 
 		[TestMethod]
+		public void ForceDeleteDirectory_LockedFile_IncludesLockInfo()
+		{
+			if (!OperatingSystem.IsWindows())
+			{
+				Assert.Inconclusive("This test only runs on Windows");
+				return;
+			}
+
+			string subDir = Path.Join(_tempDir.FullName, "LockedDir");
+			Directory.CreateDirectory(subDir);
+			string tempFile = Path.Join(subDir, "locked_file.txt");
+			File.WriteAllText(tempFile, "test content");
+
+			using FileStream lockedStream = new(tempFile, FileMode.Open, FileAccess.Read, FileShare.None);
+			WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(() => FileUtils.ForceDeleteDirectory(subDir));
+
+			// Verify the exception includes process ID, image path, and command line of the locking process
+			string msg = ex.Message;
+			StringAssert.Contains(msg, "locked_file.txt", StringComparison.Ordinal);
+			StringAssert.Contains(msg, "Processes with open handles", StringComparison.Ordinal);
+			StringAssert.Contains(msg, $"{Environment.ProcessId}: ", StringComparison.Ordinal);
+			StringAssert.Contains(msg, "Command line:", StringComparison.Ordinal);
+		}
+
+		[TestMethod]
 		public void GetFileLockInfoWin32_ReturnsCommandLineAndParentInfo()
 		{
 			if (!OperatingSystem.IsWindows())
