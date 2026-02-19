@@ -319,7 +319,6 @@ float3 ComputeInvOutputACES(float3 ODTColor, float3x3 LimitingRgbToXYZ, float3x3
 /** Values of output device (matching C++'s ETonemappingMethod) */
 #define TONEMAPPING_METHOD_Filmic 0
 #define TONEMAPPING_METHOD_ACES 1
-uint TonemappingMethod;
 
 #define TONEMAPPING_SDR_INVEOTF_SRGB 0
 #define TONEMAPPING_SDR_INVEOTF_BT1886 1
@@ -327,44 +326,43 @@ uint TonemappingSDRInvEOTF;
 
 float3 ApplyToneCurve(float3 ColorAP1, float PeakLuminance, float3x3 AP1_2_Output)
 {
-	float3 OutputGamutColor;
-	if (TonemappingMethod == TONEMAPPING_METHOD_ACES)
+#if TONEMAPPING_METHOD == TONEMAPPING_METHOD_ACES
+	float3 GradedColor = ComputeGradedColor(ColorAP1);
+	float3 OutputGamutColor = ComputeOutputACES(GradedColor, PeakLuminance, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output) * LinearToNitsScaleInverse;
+#elif TONEMAPPING_METHOD == TONEMAPPING_METHOD_Filmic
+	float3 FilmColorNoGamma = ComputeFilmColorNoGamma(ColorAP1);
+
+	// Apply "gamma" curve adjustment.
+	float3 FilmColor = pow( max(0, FilmColorNoGamma), InverseGamma.y );
+
+	// FIXME: Workaround for UE-29935, pushing all colors with a 0 component to black output
+	// Default parameters seem to cancel out (sRGB->XYZ->AP1->XYZ->sRGB), so should be okay for a temp fix
+	float3 OutputGamutColor = WorkingColorSpace.bIsSRGB && (OutputGamut == TONEMAPPER_GAMUT_sRGB_D65) ?
+		FilmColor :
+		mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
+
+#if !OUTPUT_DEVICE_SRGB
+	// "Automatic HDR" using ACES to remap filmic.
+	if (PeakLuminance > LinearToNitsScale)
 	{
-		float3 GradedColor = ComputeGradedColor(ColorAP1);
+		// Rec. 2100 specifies a dim environment similar to various viewing standards, e.g. BT.2035, for consuming Rec. 709 w/BT.1886.
+		// sRGB is meant to be viewed in a bright office, so its EOTF leaves values a bit inflated in comparison to BT.1886.
+		// This adjustment converts from "bright" linear space to "dim" linear space.
+		if (TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_SRGB)
+		{
+			// Apply inverse of sRGB EOTF to generate nonlinear values that would get sent to an SDR display.
+			OutputGamutColor = LinearToSrgb(OutputGamutColor);
+			// Apply BT.1886 EOTF to linearize the values into "dim" linear space.
+			OutputGamutColor = pow(OutputGamutColor, Bt1886Gamma);
+		}
+
+		float3 GradedColor = ComputeInvOutputACES(OutputGamutColor * LinearToNitsScale, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
 		OutputGamutColor = ComputeOutputACES(GradedColor, PeakLuminance, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output) * LinearToNitsScaleInverse;
 	}
-	// TonemappingMethod == TONEMAPPING_METHOD_Filmic
-	else
-	{
-		float3 FilmColorNoGamma = ComputeFilmColorNoGamma(ColorAP1);
-
-		// Apply "gamma" curve adjustment.
-		float3 FilmColor = pow( max(0, FilmColorNoGamma), InverseGamma.y );
-
-		// FIXME: Workaround for UE-29935, pushing all colors with a 0 component to black output
-		// Default parameters seem to cancel out (sRGB->XYZ->AP1->XYZ->sRGB), so should be okay for a temp fix
-		OutputGamutColor = WorkingColorSpace.bIsSRGB && (OutputGamut == TONEMAPPER_GAMUT_sRGB_D65) ?
-			FilmColor :
-			mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
-
-		// "Automatic HDR" using ACES to remap filmic.
-		if (PeakLuminance > LinearToNitsScale)
-		{
-			// Rec. 2100 specifies a dim environment similar to various viewing standards, e.g. BT.2035, for consuming Rec. 709 w/BT.1886.
-			// sRGB is meant to be viewed in a bright office, so its EOTF leaves values a bit inflated in comparison to BT.1886.
-			// This adjustment converts from "bright" linear space to "dim" linear space.
-			if (TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_SRGB)
-			{
-				// Apply inverse of sRGB EOTF to generate nonlinear values that would get sent to an SDR display.
-				OutputGamutColor = LinearToSrgb(OutputGamutColor);
-				// Apply BT.1886 EOTF to linearize the values into "dim" linear space.
-				OutputGamutColor = pow(OutputGamutColor, Bt1886Gamma);
-			}
-
-			float3 GradedColor = ComputeInvOutputACES(OutputGamutColor * LinearToNitsScale, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
-			OutputGamutColor = ComputeOutputACES(GradedColor, PeakLuminance, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output) * LinearToNitsScaleInverse;
-		}
-	}
+#endif
+#else
+#error Unknown TONEMAPPING_METHOD
+#endif
 
 	return OutputGamutColor;
 }
