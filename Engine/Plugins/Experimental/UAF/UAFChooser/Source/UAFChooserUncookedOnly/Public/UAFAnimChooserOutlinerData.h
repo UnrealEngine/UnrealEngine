@@ -13,8 +13,11 @@ struct FUAFChooserOutlinerItemData : public FWorkspaceOutlinerItemData
 	FUAFChooserOutlinerItemData() = default;
 
 	UPROPERTY()
-	FSoftObjectPath ChooserPath;
+	FSoftObjectPath ObjectPath;
 
 	UPROPERTY()
-	bool bIsNestedChooser = false;
+	bool bIsNestedObject = false;
+	
+	UPROPERTY()
+	bool bExternalAsset = false;
 };

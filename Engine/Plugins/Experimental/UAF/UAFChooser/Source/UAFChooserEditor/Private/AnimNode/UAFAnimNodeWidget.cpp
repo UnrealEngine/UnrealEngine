@@ -93,6 +93,7 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 			// GraphChooser->Asset = Asset;
 			// 	
 			// ValueChanged.ExecuteIfBound();
+			// TransactionObject->PostEditChange();
 	});
 }
 

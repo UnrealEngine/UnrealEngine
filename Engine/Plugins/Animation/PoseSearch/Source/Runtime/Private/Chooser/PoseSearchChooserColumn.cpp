@@ -43,7 +43,7 @@ namespace UE::PoseSearch
 		return nullptr;
 	}
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	static const FInstancedStruct& GetResult(const UChooserTable* Chooser, int32 RowIndex)
 	{
 		check(Chooser);
@@ -52,12 +52,11 @@ namespace UE::PoseSearch
 			return Chooser->FallbackResult;
 		}
 
-#if WITH_EDITORONLY_DATA
 		if (!Chooser->IsCookedData())
 		{
 			return Chooser->ResultsStructs[RowIndex];
 		}
-#endif
+		
 		return Chooser->CookedResults[RowIndex];
 	}
 
@@ -71,7 +70,7 @@ namespace UE::PoseSearch
 		return nullptr;
 	}
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 	struct FPoseSearchColumnScratchArea
 	{
@@ -235,7 +234,13 @@ namespace UE::PoseSearch
 					{
 						UPoseSearchDatabase* Database = PoseSearchColumnPtr->GetRowValue(RowIndex).Database;
 						ensure(!Database || Database->GetOuter() == Chooser->GetRootChooser());
-						Map.FindOrAdd(Database).Add({ PoseSearchColumnPtr, RowIndex });
+
+						FTableCells& TableCells = Map.FindOrAdd(Database);
+						FTableCell TableCell = { PoseSearchColumnPtr, RowIndex };
+						if (ensure(!TableCells.Contains(TableCell)))
+						{
+							TableCells.Add(TableCell);
+						}
 					}
 				});
 		}
@@ -281,15 +286,15 @@ namespace UE::PoseSearch
 			{
 				const FTableCell& TableCell = (*TableCells)[IndexInDatabase];
 				DatabaseAnimationAsset = &TableCell.Column->GetRowValue(TableCell.RowIndex).Data;
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 				ensure(GetReferencedObject(TableCell.Column->GetChooser(), TableCell.RowIndex) == DatabaseAnimationAsset->AnimAsset);
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 			}
 		}
 		return DatabaseAnimationAsset;
 	}
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	void FMapping::SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 IndexInDatabase, const UPoseSearchDatabase* Database)
 	{
 		ensure(IndexInDatabase >= 0 && Database);
@@ -304,7 +309,7 @@ namespace UE::PoseSearch
 				FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset = TableCell.Column->EditRowValue(TableCell.RowIndex).Data;
 				DatabaseAnimationAsset = AnimationAsset;
 
-				// enforcing RowValue.Data.AnimAsset to be equals to ReferencedObject
+				// enforcing RowValue.Data.AnimAsset to be equal to ReferencedObject
 				UObject* ReferencedObject = GetReferencedObject(TableCell.Column->GetChooser(), TableCell.RowIndex);
 				if (ReferencedObject != DatabaseAnimationAsset.AnimAsset)
 				{
@@ -315,7 +320,7 @@ namespace UE::PoseSearch
 			}
 		}
 	}
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 	int32 FMapping::GetRowIndex(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const
 	{
@@ -491,6 +496,8 @@ void FPoseSearchColumn::PostLoad()
 				{
 					RowValues[RowIndex].Data = *DatabaseAnimationAsset;
 					RowValues[RowIndex].Database = InternalDatabase_DEPRECATED;
+					// enforcing Data.AnimAsset to be equal to ReferencedObject
+					RowValues[RowIndex].Data.AnimAsset = GetReferencedObject(Chooser, RowIndex);
 				}
 			}
 		}
@@ -501,6 +508,8 @@ void FPoseSearchColumn::PostLoad()
 			{
 				FallbackValue.Data = *DatabaseAnimationAsset;
 				FallbackValue.Database = InternalDatabase_DEPRECATED;
+				// enforcing Data.AnimAsset to be equal to ReferencedObject
+				FallbackValue.Data.AnimAsset = GetReferencedObject(Chooser, ChooserColumn_SpecialIndex_Fallback);
 			}
 		}
 
@@ -868,8 +877,8 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 	{
 		if (PoseSearchColumnScratchArea->PoseHistory)
 		{
-			// making sure that if we search again with the fallback column we didn't find ANY previous result!
-			ensure(PoseSearchColumnScratchArea->SearchResults.IsEmpty());
+			// NoTe: PoseSearchColumnScratchArea->SearchResults can be NOT empty in case we had other columns after this FPoseSearchColumn,
+			// invalidating ALL the possible results, so we have to perform another search with the fallback row
 
 			// do the search again only with the fallback row..
 			FStackDatabaseToAssetIndexes AssetIndexesToConsiderPerDatabase;

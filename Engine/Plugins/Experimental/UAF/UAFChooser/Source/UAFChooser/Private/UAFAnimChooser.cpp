@@ -17,9 +17,9 @@ UUAFAnimChooserTable::UUAFAnimChooserTable(const FObjectInitializer& Initializer
 }
 
 #if WITH_EDITOR
-void AddExportsForChooser(const UChooserTable* Chooser, FWorkspaceOutlinerItemExports& Exports, FWorkspaceOutlinerItemExport ParentExport, TArray<const UChooserTable*>& ExportedChoosers);
+void AddExportsForChooser(const UChooserTable* Chooser, FWorkspaceOutlinerItemExports& Exports, FWorkspaceOutlinerItemExport ParentExport);
 
-void AddExportForResult(const FInstancedStruct& ResultStruct, FWorkspaceOutlinerItemExports& Exports, FWorkspaceOutlinerItemExport ParentExport, TArray<const UChooserTable*>& ExportedChoosers)
+void AddExportForResult(const FInstancedStruct& ResultStruct, FWorkspaceOutlinerItemExports& Exports, FWorkspaceOutlinerItemExport ParentExport)
 {
 	if (const FObjectChooserBase* Result = ResultStruct.GetPtr<FObjectChooserBase>())
 	{
@@ -36,13 +36,13 @@ void AddExportForResult(const FInstancedStruct& ResultStruct, FWorkspaceOutliner
 	}
 }
 
-void AddExportsForChooser(const UChooserTable* Chooser, FWorkspaceOutlinerItemExports& Exports, FWorkspaceOutlinerItemExport ParentExport, TArray<const UChooserTable*>& ExportedChoosers)
+void AddExportsForChooser(const UChooserTable* Chooser, FWorkspaceOutlinerItemExports& Exports, FWorkspaceOutlinerItemExport ParentExport)
 {
 	for(const FInstancedStruct& ResultStruct : Chooser->ResultsStructs)
 	{
-		AddExportForResult(ResultStruct, Exports, ParentExport, ExportedChoosers);
+		AddExportForResult(ResultStruct, Exports, ParentExport);
 	}
-	AddExportForResult(Chooser->FallbackResult, Exports, ParentExport, ExportedChoosers);
+	AddExportForResult(Chooser->FallbackResult, Exports, ParentExport);
 }
 
 namespace
@@ -75,33 +75,37 @@ void UUAFAnimChooserTable::GetAssetRegistryTags(FAssetRegistryTagsContext Contex
 
 	RootChooserAssetExport.GetData().InitializeAsScriptStruct(FUAFChooserOutlinerItemData::StaticStruct());
 	FUAFChooserOutlinerItemData& RootData = RootChooserAssetExport.GetData().GetMutable<FUAFChooserOutlinerItemData>();
-	RootData.ChooserPath = this;
-	RootData.bIsNestedChooser = false;
+	RootData.ObjectPath = this;
+	RootData.bIsNestedObject = false;
 
 	FWorkspaceOutlinerItemExport RootChooserExportCopy = RootChooserAssetExport;
 	
-	TArray<const UChooserTable*> ExportedChoosers;
-	AddExportsForChooser(this, Exports, RootChooserAssetExport, ExportedChoosers);
+	TArray<const UObject*> ExportedChoosers;
+	AddExportsForChooser(this, Exports, RootChooserAssetExport);
 
 	// export nested choosers
 	for (const UObject* NestedObject : NestedObjects)
 	{
-		if (const UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
+		if (!ExportedChoosers.Contains(NestedObject))
 		{
-			if (!ExportedChoosers.Contains(NestedChooser))
+			ExportedChoosers.Add(NestedObject);
+
+			FWorkspaceOutlinerItemExport ParentExport;
+			MakeParentExport(NestedObject->GetOuter(), RootChooserExportCopy, ParentExport);
+		
+			FWorkspaceOutlinerItemExport& ChooserAssetExport = Exports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName(NestedObject->GetPathName()), ParentExport));
+			ChooserAssetExport.GetData().InitializeAsScriptStruct(FUAFChooserOutlinerItemData::StaticStruct());
+			FUAFChooserOutlinerItemData& ChooserData = ChooserAssetExport.GetData().GetMutable<FUAFChooserOutlinerItemData>();
+			ChooserData.ObjectPath = NestedObject;
+			ChooserData.bIsNestedObject = true;
+
+			if (const UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
 			{
-				ExportedChoosers.Add(NestedChooser);
-
-				FWorkspaceOutlinerItemExport ParentExport;
-				MakeParentExport(NestedChooser->GetOuter(), RootChooserExportCopy, ParentExport);
-			
-				FWorkspaceOutlinerItemExport& ChooserAssetExport = Exports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName(NestedChooser->GetPathName()), ParentExport));
-				ChooserAssetExport.GetData().InitializeAsScriptStruct(FUAFChooserOutlinerItemData::StaticStruct());
-				FUAFChooserOutlinerItemData& ChooserData = ChooserAssetExport.GetData().GetMutable<FUAFChooserOutlinerItemData>();
-				ChooserData.ChooserPath = NestedChooser;
-				ChooserData.bIsNestedChooser = true;
-
-				AddExportsForChooser(NestedChooser, Exports, ChooserAssetExport, ExportedChoosers);
+				AddExportsForChooser(NestedChooser, Exports, ChooserAssetExport);
+			}
+			else
+			{
+				ChooserData.bExternalAsset= true;
 			}
 		}
 	}

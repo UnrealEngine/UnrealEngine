@@ -23,9 +23,9 @@ namespace UE::UAF::ChooserEditor
 	{			
 		if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 		{
-			if (Data->bIsNestedChooser)
+			if (Data->bIsNestedObject)
 			{
-				FString ObjectName = Data->ChooserPath.GetSubPathString();
+				FString ObjectName = Data->ObjectPath.GetSubPathString();
 				int32 DotIndex = INDEX_NONE;
 				if (ObjectName.FindLastChar('.', DotIndex))
 				{
@@ -35,7 +35,7 @@ namespace UE::UAF::ChooserEditor
 			}
 			else
 			{
-				return Data->ChooserPath.GetAssetName();
+				return Data->ObjectPath.GetAssetName();
 			}
 		}
 		return "";
@@ -45,7 +45,7 @@ namespace UE::UAF::ChooserEditor
 	{
 		if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 		{
-			if (Data->bIsNestedChooser)
+			if (Data->bIsNestedObject)
 			{
 				return EStyleColor::AccentPink;
 			}
@@ -59,7 +59,7 @@ namespace UE::UAF::ChooserEditor
 	{
 		if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 		{
-			if (Data->bIsNestedChooser)
+			if (Data->bIsNestedObject)
 			{
 				return UE::ChooserEditor::FChooserEditorStyle::Get().GetBrush("ChooserEditor.NestedChooserIcon");
 			}
@@ -84,7 +84,17 @@ namespace UE::UAF::ChooserEditor
 					
 					if (const FUAFChooserOutlinerItemData* Data = SelectedExport.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 					{
-						WorkspaceEditor->OpenExports({SelectedExport});
+						if (Data->bExternalAsset)
+						{
+							if(UObject* Object = Data->ObjectPath.TryLoad())
+							{
+								GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
+							}
+						}
+						else
+						{
+							WorkspaceEditor->OpenExports({SelectedExport});
+						}
 						return true;
 					}
 				}					
@@ -98,7 +108,7 @@ namespace UE::UAF::ChooserEditor
 	{
 		if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 		{
-			return Data->bIsNestedChooser;
+			return Data->bIsNestedObject;
 		}
 	
 		return false;
@@ -114,12 +124,21 @@ namespace UE::UAF::ChooserEditor
 			{
 				if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 				{
-					if (Data->bIsNestedChooser)
+					if (Data->bIsNestedObject)
 					{
-						if (UChooserTable* Chooser = Cast<UChooserTable>(Data->ChooserPath.ResolveObject()))
+						if (UObject* Object = Data->ObjectPath.ResolveObject())
 						{
-							Chooser->GetRootChooser()->DeleteNestedChooser(Chooser);
-							ModifiedAssets.AddUnique(Chooser->GetRootChooser());
+							if (UChooserTable* Chooser = Cast<UChooserTable>(Object))
+							{
+								UChooserTable* RootChooser = Chooser->GetRootChooser();
+								RootChooser->DeleteNestedChooser(Chooser);
+								ModifiedAssets.AddUnique(RootChooser);
+							}
+							else if (UChooserTable* RootChooser = Cast<UChooserTable>(Object->GetOuter()))
+							{
+								RootChooser->DeleteNestedObject(Object);
+								ModifiedAssets.AddUnique(RootChooser);
+							}
 						}
 					}
 				}
@@ -139,7 +158,7 @@ namespace UE::UAF::ChooserEditor
 	{
 		if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 		{
-			return Data->bIsNestedChooser;
+			return Data->bIsNestedObject;
 		}
 	
 		return false;
@@ -150,21 +169,30 @@ namespace UE::UAF::ChooserEditor
 	{
 		if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 		{
-			if (Data->bIsNestedChooser)
+			if (Data->bIsNestedObject)
 			{
-				if (UChooserTable* Chooser = Cast<UChooserTable>(Data->ChooserPath.ResolveObject()))
+				if (UObject* NestedObject = Cast<UObject>(Data->ObjectPath.ResolveObject()))
 				{
-					if (Chooser->GetName() != InName.ToString())
+					if (NestedObject->GetName() != InName.ToString())
 					{
-						FScopedTransaction Transaction(LOCTEXT("Rename Nested Chooser", "Rename Nested Chooser"));
+						FScopedTransaction Transaction(LOCTEXT("Rename Nested Object", "Rename Nested Object"));
 
-						Chooser->Modify(true);
-						Chooser->Rename(*InName.ToString());
+						NestedObject->Modify();
+						NestedObject->Rename(*InName.ToString());
 						
 						if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
 						{
-							AssetRegistry->AssetUpdateTags(Chooser->GetRootChooser(), EAssetRegistryTagsCaller::Fast);
+							if (UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
+							{
+								AssetRegistry->AssetUpdateTags(NestedChooser->GetRootChooser(), EAssetRegistryTagsCaller::Fast);
+							}
+							else
+							{
+								AssetRegistry->AssetUpdateTags(NestedObject->GetOuter(), EAssetRegistryTagsCaller::Fast);
+							}
 						}
+						
+						NestedObject->PostEditChange();
 					}
 
 				}
@@ -177,21 +205,21 @@ namespace UE::UAF::ChooserEditor
 	{
 		if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
 		{
-			if (Data->bIsNestedChooser)
+			if (Data->bIsNestedObject)
 			{
-				if (UChooserTable* Chooser = Cast<UChooserTable>(Data->ChooserPath.ResolveObject()))
+				if (UObject* Object = Cast<UObject>(Data->ObjectPath.ResolveObject()))
 				{
 					FString StringName = InName.ToString();
-					if (Chooser->GetName() == InName.ToString())
+					if (Object->GetName() == InName.ToString())
 					{
 						// don't throw an error for same name... just do nothing on enter
 						return true;
 					}
-					else if (UObject* Outer = Chooser->GetOuter())
+					else if (UObject* Outer = Object->GetOuter())
 					{
-						if (UChooserTable* ExistingNestedChooser = FindObject<UChooserTable>(Outer, *StringName))
+						if (UObject* ExistingNestedObject = FindObject<UObject>(Outer, *StringName))
 						{
-							OutErrorMessage = LOCTEXT("SameNameError", "Another Nested Chooser by this name already exists");
+							OutErrorMessage = LOCTEXT("SameNameError", "Another Nested Object by this name already exists");
 							return false;
 						}
 						else

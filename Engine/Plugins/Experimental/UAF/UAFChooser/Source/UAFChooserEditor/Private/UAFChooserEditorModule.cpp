@@ -78,7 +78,7 @@ void FModule::StartupModule()
     			UObject* Object = InContext.Document.Object;
     			if(const FUAFChooserOutlinerItemData* ItemData = InContext.Document.Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
     			{
-					if(UObject* LoadedObject = ItemData->ChooserPath.TryLoad())
+					if(UObject* LoadedObject = ItemData->ObjectPath.TryLoad())
 					{
 						Object = LoadedObject;
 					}

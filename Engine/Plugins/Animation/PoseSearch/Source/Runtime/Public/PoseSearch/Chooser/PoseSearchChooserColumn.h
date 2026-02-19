@@ -50,9 +50,9 @@ namespace UE::PoseSearch
 		int32 FindIndexInDatabase(int32 RowIndex, const FPoseSearchColumn* Column, const UPoseSearchDatabase* Database) const;
 		const FPoseSearchDatabaseAnimationAsset* FindDatabaseAnimationAsset(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const;
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 		void SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 IndexInDatabase, const UPoseSearchDatabase* Database);
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 		int32 GetRowIndex(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const;
 		void ApplyMappingToAllColumns();

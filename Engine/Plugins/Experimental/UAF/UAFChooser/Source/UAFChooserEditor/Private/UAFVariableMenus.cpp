@@ -227,6 +227,7 @@ namespace UE::UAF::ChooserEditor
 											PropertyType& Property = Parameter->GetMutable<PropertyType>();
 
 											Property.Variable = FAnimNextVariableReference::FromName(InBindingChain.Last().Field.GetFName(), SharedVariables);
+											TransactionObject->PostEditChange();
 										}
 									});
 

@@ -74,6 +74,7 @@ namespace UE::UAF::ChooserEditor
 				{
 					GraphChooser->AssetData.Reset();
 				}
+				TransactionObject->PostEditChange();
 					
 				ValueChanged.ExecuteIfBound();
 			});
