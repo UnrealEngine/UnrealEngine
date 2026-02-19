@@ -564,7 +564,7 @@ namespace EpicGames.ProjectStore
 			if (_options.Value.EchoZenCliToStdout && _options.Value.WriteLogEventStatements)
 			{
 				// if we are echoing zen output to stdout we instruct the horde log event parsing to not run its usually categorization of errors and instead allow us to control errors
-				Console.WriteLine("<-- logeventparser suspend * -->");
+				Console.WriteLine("<-- Suspend Log Parsing -->");
 			}
 
 			try
@@ -622,7 +622,7 @@ namespace EpicGames.ProjectStore
 				if (_options.Value.EchoZenCliToStdout && _options.Value.WriteLogEventStatements)
 				{
 					// resume normal log parsing
-					Console.WriteLine("<-- logeventparser pop -->");
+					Console.WriteLine("<-- Resume Log Parsing -->");
 				}
 			}
 		}

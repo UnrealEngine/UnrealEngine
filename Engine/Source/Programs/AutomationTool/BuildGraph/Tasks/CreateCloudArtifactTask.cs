@@ -731,13 +731,13 @@ namespace AutomationTool.Tasks
 				try
 				{
 					// suppress any log processing done by horde unless we explicitly opt in to it
-					Log.Logger.LogInformation("<-- logeventparser suspend * -->");
+					Log.Logger.LogInformation("<-- Suspend Log Parsing -->");
 					CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName, cmdline, Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> { { "UE-CloudDataCacheAccessToken", accessToken } });
 				}
 				finally
 				{
 					// resume log processing
-					Log.Logger.LogInformation("<-- logeventparser pop -->");
+					Log.Logger.LogInformation("<-- Resume Log Parsing -->");
 				}
 			}
 			finally
