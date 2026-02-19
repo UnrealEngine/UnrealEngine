@@ -579,6 +579,7 @@ TArray<FName> USkeletalMeshBackedDynamicMeshComponent::DuplicateMorphTargets(con
 		Trackers.MorphTargetChangeTracker.HandleEditMorphTarget(Name);
 	}
 
+	MarkDirtyInternal();
 	
 	return NewMorphs;
 }
