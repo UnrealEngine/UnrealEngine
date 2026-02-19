@@ -500,7 +500,11 @@ void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsAnalog(
 
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 
-	FInputDeviceScope InputScope(nullptr, FName("GameInput"), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), GetHardwareDeviceIdentifierName(Params));
+	FInputDeviceScope InputScope(
+		nullptr,
+		UE::GameInput::GetDeviceScopeClassName(),
+		DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId),
+		FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
 	
 	if (CurrentValue != PreviousValue)
 	{
@@ -549,7 +553,7 @@ void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsButtonEvents
 
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 
-	const FInputDeviceScope InputScope(nullptr, FName("GameInput"), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), GetHardwareDeviceIdentifierName(Params));
+	const FInputDeviceScope InputScope(nullptr, FName("GameInput"), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
 
 	auto ForEachValidKey = [&ButtonNames](TFunction<void(const FGamepadKeyNames::Type&)>&& Predicate)
 	{

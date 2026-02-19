@@ -103,7 +103,8 @@ protected:
 	* Returns the string hardware device identifier for the given input event params that can be used
 	* to create an FInputDeviceScope
 	*/
-	GAMEINPUTBASE_API const FString& GetHardwareDeviceIdentifierName(const IGameInputDeviceProcessor::FGameInputEventParams& Params) const;
+	UE_DEPRECATED(5.8, "Use UE::GameInput::GetHardwareDeviceIdentifierName instead")
+	GAMEINPUTBASE_API const FString GetHardwareDeviceIdentifierName(const IGameInputDeviceProcessor::FGameInputEventParams& Params) const;
 
 	/** A general use function to call the message handler and tell it about a controller analog key being used */
 	GAMEINPUTBASE_API void OnControllerAnalog(const FGameInputEventParams& Params, const FName& GamePadKey, float NewAxisValueNormalized, float OldAxisValueNormalized, float DeadZone, const bool bSetDeviceScope = true);

@@ -11,11 +11,6 @@
 
 #if GAME_INPUT_SUPPORT
 
-namespace UE::GameInput
-{
-	static FName InputClassName = FName("GameInput");
-}
-
 IGameInputDeviceProcessor::IGameInputDeviceProcessor()
 {
 	InitialButtonRepeatDelay = UE::GameInput::InitialRepeatDelay;
@@ -36,53 +31,12 @@ bool IGameInputDeviceProcessor::PostProcessInput(const FGameInputEventParams& Pa
 	return false;
 }
 
-const FString& IGameInputDeviceProcessor::GetHardwareDeviceIdentifierName(const IGameInputDeviceProcessor::FGameInputEventParams& Params) const
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+const FString IGameInputDeviceProcessor::GetHardwareDeviceIdentifierName(const IGameInputDeviceProcessor::FGameInputEventParams& Params) const
 {
-	static FString ID_Virtual = TEXT("Virtual");
-	static FString ID_Aggregate = TEXT("Aggregate");
-	static FString ID_XboxOne = TEXT("XboxOne");
-	static FString ID_Xbox360 = TEXT("Xbox360");
-	static FString ID_Hid = TEXT("Hid");
-	static FString ID_I8042 = TEXT("I8042");
-
-	if (Params.Device)
-	{
-		if (const GameInputDeviceInfo* Info = Params.GetDeviceInfo())
-		{
-			// Check for any device specific overrides that may be there for custom devices
-			if (const UGameInputDeveloperSettings* Settings = GetDefault<UGameInputDeveloperSettings>())
-			{
-				if (const FGameInputDeviceConfiguration* Config = Settings->FindDeviceConfiguration(Info))
-				{
-					if (Config->bOverrideHardwareDeviceIdString)
-					{
-						return Config->OverriddenHardwareDeviceId;
-					}					
-				}
-			}
-
-			switch (Info->deviceFamily)
-			{
-			case GameInputFamilyVirtual:
-				return ID_Virtual;
-			case GameInputFamilyAggregate:
-				return ID_Aggregate;
-			case GameInputFamilyXbox360:
-				return ID_Xbox360;
-			case GameInputFamilyHid:
-				return ID_Hid;
-			case GameInputFamilyI8042:
-				return ID_I8042;
-			case GameInputFamilyXboxOne:
-			default:
-				return ID_XboxOne;
-			}
-		}
-	}
-
-	// If for some reason we are given a null device, default to just "Xbox One"
-	return ID_XboxOne;
+	return FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device));
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void IGameInputDeviceProcessor::OnControllerAnalog(const FGameInputEventParams& Params, const FName& GamePadKey, float NewAxisValueNormalized, float OldAxisValueNormalized, float DeadZone, const bool bSetDeviceScope /*= true*/)
 {
@@ -101,7 +55,12 @@ void IGameInputDeviceProcessor::OnControllerAnalog(const FGameInputEventParams& 
 		{
 			if (bSetDeviceScope)
 			{
-				FInputDeviceScope InputScope(nullptr, UE::GameInput::InputClassName, IPlatformInputDeviceMapper::Get().GetUserIndexForPlatformUser(Params.PlatformUserId), GetHardwareDeviceIdentifierName(Params));
+				FInputDeviceScope InputScope(
+					nullptr,
+					UE::GameInput::GetDeviceScopeClassName(),
+					IPlatformInputDeviceMapper::Get().GetUserIndexForPlatformUser(Params.PlatformUserId),
+					FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
+				
 				Params.MessageHandler->OnControllerAnalog(GamePadKey, Params.PlatformUserId, Params.InputDeviceId, NewAxisValueNormalized);
 			}
 			else
@@ -156,7 +115,7 @@ void IGameInputDeviceProcessor::EvaluateButtonStates(
 			// Check for button state change
 			if (0 != (ActionMask & BitMask))
 			{
-				FInputDeviceScope InputScope(nullptr, UE::GameInput::InputClassName, DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), GetHardwareDeviceIdentifierName(Params));
+				FInputDeviceScope InputScope(nullptr, UE::GameInput::GetDeviceScopeClassName(), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
 
 				if (0 != (CurrentButtonHeldMask & BitMask))
 				{
@@ -175,7 +134,7 @@ void IGameInputDeviceProcessor::EvaluateButtonStates(
 			// Check for repeat key
 			if (0 != (RepeatMask & BitMask) && CurrentTime > RepeatTime[n])
 			{
-				FInputDeviceScope InputScope(nullptr, UE::GameInput::InputClassName, DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), GetHardwareDeviceIdentifierName(Params));
+				FInputDeviceScope InputScope(nullptr, UE::GameInput::GetDeviceScopeClassName(), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
 
 				RepeatTime[n] = CurrentTime + ButtonRepeatDelay;
 				UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Repeat Pressed"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());

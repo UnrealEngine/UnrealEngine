@@ -66,6 +66,15 @@ namespace UE::GameInput
 	GAMEINPUTBASE_API const TArray<FGamepadKeyNames::Type>* SwitchPositionToUnrealName(const GameInputSwitchPosition ButtonMask);
 
 	GAMEINPUTBASE_API const GameInputDeviceInfo* GetDeviceInfo(IGameInputDevice* Device);
+
+	/** The FName which should be used to construct FInputDeviceScope's for game input devices. */
+	GAMEINPUTBASE_API FName GetDeviceScopeClassName();
+
+	/** 
+	* Returns the string hardware device identifier for the given input event params that can be used
+	* to create an FInputDeviceScope
+	*/
+	GAMEINPUTBASE_API FStringView GetHardwareDeviceIdentifierName(IGameInputDevice* Device);
 	
 	// Button flags assigned by GameInput
 	enum { GamingInputButtonMask = 0x3FFF };

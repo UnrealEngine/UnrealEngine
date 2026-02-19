@@ -372,6 +372,60 @@ namespace UE::GameInput
 
 		return Info;
 	}
+
+	FName GetDeviceScopeClassName()
+	{
+		static const FName ScopeClassName(TEXT("GameInput"));
+		return ScopeClassName;
+	}
+
+	FStringView GetHardwareDeviceIdentifierName(IGameInputDevice* Device)
+	{
+		static const TCHAR* ID_Virtual = TEXT("Virtual");
+		static const TCHAR* ID_Aggregate = TEXT("Aggregate");
+		static const TCHAR* ID_XboxOne = TEXT("XboxOne");
+		static const TCHAR* ID_Xbox360 = TEXT("Xbox360");
+		static const TCHAR* ID_Hid = TEXT("Hid");
+		static const TCHAR* ID_I8042 = TEXT("I8042");
+
+		if (Device)
+		{
+			if (const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device))
+			{
+				// Check for any device specific overrides that may be there for custom devices
+				if (const UGameInputDeveloperSettings* Settings = GetDefault<UGameInputDeveloperSettings>())
+				{
+					if (const FGameInputDeviceConfiguration* Config = Settings->FindDeviceConfiguration(Info))
+					{
+						if (Config->bOverrideHardwareDeviceIdString)
+						{
+							return *Config->OverriddenHardwareDeviceId;
+						}					
+					}
+				}
+
+				switch (Info->deviceFamily)
+				{
+				case GameInputFamilyVirtual:
+					return ID_Virtual;
+				case GameInputFamilyAggregate:
+					return ID_Aggregate;
+				case GameInputFamilyXbox360:
+					return ID_Xbox360;
+				case GameInputFamilyHid:
+					return ID_Hid;
+				case GameInputFamilyI8042:
+					return ID_I8042;
+				case GameInputFamilyXboxOne:
+				default:
+					return ID_XboxOne;
+				}
+			}
+		}
+				
+		// If for some reason we are given a null device, default to just "Xbox One"
+		return ID_XboxOne;
+	}
 	
 }
 

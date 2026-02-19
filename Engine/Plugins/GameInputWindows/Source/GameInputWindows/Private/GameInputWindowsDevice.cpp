@@ -115,14 +115,20 @@ void FGameInputWindowsInputDevice::HandleDeviceConnected(IGameInputDevice* Devic
 	const FInputDeviceId DeviceId = Data->GetDeviceId();
 	
 	// We only want to map this input device to a user if it has a valid Input Device Id.
-	// Everything has an input device id, so if we got one that is invalid
+	// Everything has an input device id, so if we got one that is invalid 
 	// then that means this device has no processors in it because they were explicitly disabled.
 	if (DeviceId.IsValid())
 	{
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		
 		const FPlatformUserId UserToAssign = DeviceMapper.GetPlatformUserForNewlyConnectedDevice();
-	
+		
+		FInputDeviceScope InputScope(
+			nullptr,
+			UE::GameInput::GetDeviceScopeClassName(),
+			DeviceMapper.GetUserIndexForPlatformUser(UserToAssign),
+			FString(UE::GameInput::GetHardwareDeviceIdentifierName(Device)));
+		
 		const bool bSuccess = DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, UserToAssign, EInputDeviceConnectionState::Connected);
 		if (ensure(bSuccess))
 		{
