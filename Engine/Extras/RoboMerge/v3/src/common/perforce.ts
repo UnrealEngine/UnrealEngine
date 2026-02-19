@@ -2005,9 +2005,12 @@ export class PerforceContext {
 		return result.length == 0
 	}
 
-	async fstat(roboWorkspace: RoboWorkspace, depotPath: string, quiet?: boolean) {
+	async fstat(roboWorkspace: RoboWorkspace, depotPath: string|string[], quiet?: boolean) {
+		if (typeof depotPath === "string") {
+			depotPath = [depotPath]
+		}
 		try {
-			return await this.execAndParse(roboWorkspace, ['fstat', depotPath], {quiet})
+			return await this.execAndParse(roboWorkspace, ['fstat', ...depotPath], {quiet})
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
