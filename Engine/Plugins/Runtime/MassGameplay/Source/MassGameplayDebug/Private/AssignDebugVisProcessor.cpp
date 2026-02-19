@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssignDebugVisProcessor.h"
-
-#if WITH_EDITORONLY_DATA
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssignDebugVisProcessor)
 
 #if WITH_MASSGAMEPLAY_DEBUG
@@ -22,13 +20,10 @@ UAssignDebugVisProcessor::UAssignDebugVisProcessor()
 {
 	bAutoRegisterWithProcessingPhases = false;
 
-	// Always set the observed type and operations even if WITH_MASSGAMEPLAY_DEBUG is 0
-	// since the processor may still be registered even if it won't do anything.
-	ObservedType = FSimDebugVisFragment::StaticStruct();
-	ObservedOperations = EMassObservedOperationFlags::Add;
-
 #if WITH_MASSGAMEPLAY_DEBUG
 	bRequiresGameThreadExecution = true; // due to UMassDebuggerSubsystem
+	ObservedType = FSimDebugVisFragment::StaticStruct();
+	ObservedOperations = EMassObservedOperationFlags::Add;
 #endif // WITH_MASSGAMEPLAY_DEBUG
 }
 
@@ -43,6 +38,7 @@ void UAssignDebugVisProcessor::ConfigureQueries(const TSharedRef<FMassEntityMana
 
 void UAssignDebugVisProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
+#if WITH_EDITORONLY_DATA
 	QUICK_SCOPE_CYCLE_COUNTER(AssignDebugVisProcessor_Execute);
 
 	// Visualization relies on an Actor/Component combo added to the world
@@ -84,7 +80,6 @@ void UAssignDebugVisProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		Visualizer->DirtyVisuals();
 	}
+#endif // WITH_EDITORONLY_DATA
 }
 #endif // WITH_MASSGAMEPLAY_DEBUG
-
-#endif // WITH_EDITORONLY_DATA
