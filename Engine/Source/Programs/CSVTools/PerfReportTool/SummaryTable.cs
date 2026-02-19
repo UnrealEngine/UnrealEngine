@@ -2276,6 +2276,8 @@ namespace PerfSummaries
 					"td {" +
 					"  border-right: 1px solid black;" +
 					"  max-width: 450;" +
+					"  overflow: hidden;" +
+					"  overflow: hidden;" +
 					"} \n" +
 					"td:first-child {" +
 					"  padding-right:10px; padding-left:5px;" +

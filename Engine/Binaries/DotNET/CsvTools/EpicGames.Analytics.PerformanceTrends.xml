@@ -213,6 +213,24 @@
             Summary table name.
             </summary>
         </member>
+        <member name="P:EpicGames.Analytics.PerformanceTrends.PerformanceTrendTelemetry.ComputedPlatform">
+            <summary>
+            The semantic platform the telemetry was produced on.
+            </summary>
+            <remarks>
+            This represents the coalesced result of <see cref="P:EpicGames.Analytics.PerformanceTrends.PerformanceTrendTelemetry.TestConfigName"/> and <see cref="P:EpicGames.Analytics.PerformanceTrends.PerformanceTrendTelemetry.Platform"/>.
+            <see cref="P:EpicGames.Analytics.PerformanceTrends.PerformanceTrendTelemetry.TestConfigName"/> represent the modern way of disambiguating between platforms (and within platforms - ex. Windows-Vulkan and !Vulkan), whereas <see cref="P:EpicGames.Analytics.PerformanceTrends.PerformanceTrendTelemetry.Platform"/> represents a historical model.
+            </remarks>
+        </member>
+        <member name="P:EpicGames.Analytics.PerformanceTrends.PerformanceTrendTelemetry.ComputedStream">
+            <summary>
+            The stream the underlying build was produced from.
+            </summary>
+            <remarks>
+            This represents the coalesced result of <see cref="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.StreamId"/> and <see cref="P:EpicGames.Analytics.PerformanceTrends.PerformanceTrendTelemetry.Branch"/>.
+            Common local user invocations that result in telemetry emissions may not have a stream id, but will always have a branch.
+            </remarks>
+        </member>
         <member name="M:EpicGames.Analytics.PerformanceTrends.PerformanceTrendTelemetry.#ctor">
             <summary>
             No arg constructor for ORM construction.

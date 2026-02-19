@@ -1007,14 +1007,24 @@
             Pools requested by the agent to join when registering with server
             </summary>
         </member>
-        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.DiskTotalSize">
+        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.WorkingDiskTotalSize">
             <summary>
-            The total size of storage space on drive, in bytes
+            The total size of the working drive, in bytes
             </summary>
         </member>
-        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.DiskFreeSpace">
+        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.WorkingDiskFreeSpace">
             <summary>
-            Amount of available free space on drive, in bytes
+            Amount of available free space on the working drive, in bytes
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.SystemDiskTotalSize">
+            <summary>
+            The total size of the system drive, in bytes
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.SystemDiskFreeSpace">
+            <summary>
+            Amount of available free space on the system drive, in bytes
             </summary>
         </member>
         <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.ComputeIp">
@@ -10764,6 +10774,12 @@
             Creates a commit it from a Perforce changelist number. Temporary helper method for migration purposes.
             </summary>
         </member>
+        <member name="M:EpicGames.Horde.Commits.CommitIdWithOrder.GetPerforceChangeOrOrder">
+            <summary>
+            Gets the Perforce change number if the commit name is numeric, otherwise
+            falls back to using the Order property.
+            </summary>
+        </member>
         <member name="M:EpicGames.Horde.Commits.CommitIdWithOrder.Equals(System.Object)">
             <inheritdoc/>
         </member>
@@ -12070,7 +12086,7 @@
             <param name="socket">Socket to create a channel for</param>
             <param name="channelId">Identifier for the channel</param>
             <param name="sendBufferSize">Size of the send buffer</param>
-            <param name="recvBufferSize">Size of the recieve buffer</param>
+            <param name="recvBufferSize">Size of the receive buffer</param>
         </member>
         <member name="M:EpicGames.Horde.Compute.AgentMessageChannelExtensions.ReceiveAsync(EpicGames.Horde.Compute.AgentMessageChannel,EpicGames.Horde.Compute.AgentMessageType,System.Threading.CancellationToken)">
             <summary>
@@ -14173,6 +14189,11 @@
             Configured artifact type info
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Dashboard.GetDashboardConfigResponse.ConfigVersion">
+            <summary>
+            The server's global config version number. Maps to the ConfigVersion enum on the server.
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Dashboard.GetDashboardArtifactTypeResponse">
             <summary>
             Describes an artifact type
@@ -15615,78 +15636,6 @@
             <param name="serviceCollection">Collection to register services with</param>
             <param name="configureHorde">Callback to configure options</param>
         </member>
-        <member name="T:EpicGames.Horde.HordeHttpAuthHandler">
-            <summary>
-            HTTP message handler which automatically refreshes access tokens as required
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.HordeHttpAuthHandler.AllowInteractiveLogin">
-            <summary>
-            Option for HTTP requests that can override the default behavior for whether to enable interactive auth prompts
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandler.#ctor(System.Net.Http.HttpMessageHandler,EpicGames.Horde.HordeHttpAuthHandlerState,Microsoft.Extensions.Options.IOptions{EpicGames.Horde.HordeOptions})">
-            <summary>
-            Constructor
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandler.SendAsync(System.Net.Http.HttpRequestMessage,System.Threading.CancellationToken)">
-            <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.HordeHttpAuthHandlerState">
-            <summary>
-            Shared object used to track the latest access obtained token
-            </summary>
-        </member>
-        <member name="E:EpicGames.Horde.HordeHttpAuthHandlerState.OnStateChanged">
-            <summary>
-            Event handler for the auth state changing
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.#ctor(System.Net.Http.HttpMessageHandler,System.Uri,Microsoft.Extensions.Options.IOptions{EpicGames.Horde.HordeOptions},Microsoft.Extensions.Logging.ILogger{EpicGames.Horde.HordeHttpAuthHandlerState},EpicGames.OIDC.ITokenStore,EpicGames.OIDC.IOidcTokenManager,EpicGames.Core.IClock)">
-            <summary>
-            Constructor
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.DisposeAsync">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.IsLoggedIn">
-            <summary>
-            Checks if we have a valid auth header at the moment
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.GetCurrentAccessToken">
-            <summary>
-            Gets the current access token
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.TryGetCurrentAuthState(EpicGames.Horde.HordeHttpAuthHandlerState.AuthState@)">
-            <summary>
-            Gets the current auth state instance. Fails if the current auth task has not finished.
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.Reset">
-            <summary>
-            Resets the current auth state
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.Invalidate(System.String)">
-            <summary>
-            Marks the given access token as invalid, having attempted to use it and got an unauthorized response
-            </summary>
-            <param name="accessToken">The access  header to invalidate</param>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.GetAccessTokenFromConfig">
-            <summary>
-            Try to get a configured auth header
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.HordeHttpAuthHandlerState.GetAccessTokenAsync(System.Boolean,System.Threading.CancellationToken)">
-            <summary>
-            Gets the current access token
-            </summary>
-        </member>
         <member name="T:EpicGames.Horde.HordeHttpClient">
             <summary>
             Wraps an Http client which communicates with the Horde server
@@ -16808,15 +16757,34 @@
             <inheritdoc/>
         </member>
         <member name="T:EpicGames.Horde.Issues.Handlers.ShaderIssueHandler">
-            <summary>
-            Instance of a particular shader compile error
-            </summary>
+             <summary>
+             Handles shader compile errors and warnings, creating issue groups for tracking.
+            
+             Grouping behavior:
+             - For "Failed to compile Material" warnings: Groups by material path, so all compilation
+               failures for the same material (across different platforms/shaders) are tracked as one issue.
+             - For other shader errors: Groups by source file, creating separate issues per file.
+            
+             The material path is extracted by ShaderEventMatcher and passed as a "material" property.
+             </summary>
         </member>
         <member name="P:EpicGames.Horde.Issues.Handlers.ShaderIssueHandler.Priority">
             <inheritdoc/>
         </member>
         <member name="M:EpicGames.Horde.Issues.Handlers.ShaderIssueHandler.HandleEvent(EpicGames.Horde.Issues.IssueEvent)">
             <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Issues.Handlers.ShaderIssueHandler.TryGetMaterialPath(EpicGames.Horde.Issues.IssueEvent)">
+            <summary>
+            Extracts the material path from the event's "material" property, if present.
+            This property is set by ShaderEventMatcher when it detects "Failed to compile Material" warnings.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Issues.Handlers.ShaderIssueHandler.GetMaterialDisplayName(System.String)">
+            <summary>
+            Extracts a display-friendly material name from the full material path.
+            For example: "/Game/Materials/MyMaterial.MyMaterial" -> "MyMaterial"
+            </summary>
         </member>
         <member name="M:EpicGames.Horde.Issues.Handlers.ShaderIssueHandler.GetIssues">
             <inheritdoc/>
@@ -18827,6 +18795,11 @@
             Inputs for this node
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Jobs.Graphs.GetNodeResponse.OptionalInputs">
+            <summary>
+            Optional inputs for this node
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Jobs.Graphs.GetNodeResponse.Outputs">
             <summary>
             Output from this node
@@ -18835,6 +18808,11 @@
         <member name="P:EpicGames.Horde.Jobs.Graphs.GetNodeResponse.InputDependencies">
             <summary>
             Indices of nodes which must have succeeded for this node to run
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.Graphs.GetNodeResponse.OptionalInputDependencies">
+            <summary>
+            Indices of nodes which may have succeeded for this node to run
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Jobs.Graphs.GetNodeResponse.OrderDependencies">
@@ -19110,6 +19088,11 @@
             References to inputs for this node
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Jobs.Graphs.INode.OptionalInputs">
+            <summary>
+            References to optional inputs for this node
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Jobs.Graphs.INode.OutputNames">
             <summary>
             List of output names
@@ -19118,6 +19101,11 @@
         <member name="P:EpicGames.Horde.Jobs.Graphs.INode.InputDependencies">
             <summary>
             Indices of nodes which must have succeeded for this node to run
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.Graphs.INode.OptionalInputDependencies">
+            <summary>
+            Indices of nodes which may have succeeded for this node to run
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Jobs.Graphs.INode.OrderDependencies">
@@ -19384,6 +19372,11 @@
             Input names
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Jobs.Graphs.NewNode.OptionalInputs">
+            <summary>
+            Optional input names
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Jobs.Graphs.NewNode.Outputs">
             <summary>
             Output names
@@ -19392,6 +19385,11 @@
         <member name="P:EpicGames.Horde.Jobs.Graphs.NewNode.InputDependencies">
             <summary>
             List of nodes which must succeed for this node to run
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.Graphs.NewNode.OptionalInputDependencies">
+            <summary>
+            List of nodes which may have succeeded when this node is run
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Jobs.Graphs.NewNode.OrderDependencies">
@@ -19434,14 +19432,16 @@
             Additional user annotations for this node
             </summary>
         </member>
-        <member name="M:EpicGames.Horde.Jobs.Graphs.NewNode.#ctor(System.String,System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String},System.Nullable{EpicGames.Horde.Jobs.Priority},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Collections.Generic.Dictionary{System.String,System.String},System.Collections.Generic.Dictionary{System.String,System.String},EpicGames.Horde.Jobs.Graphs.IReadOnlyNodeAnnotations)">
+        <member name="M:EpicGames.Horde.Jobs.Graphs.NewNode.#ctor(System.String,System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String},System.Nullable{EpicGames.Horde.Jobs.Priority},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Collections.Generic.Dictionary{System.String,System.String},System.Collections.Generic.Dictionary{System.String,System.String},EpicGames.Horde.Jobs.Graphs.IReadOnlyNodeAnnotations)">
             <summary>
             Constructor
             </summary>
             <param name="name">Name of the node</param>
             <param name="inputs">List of inputs for the node</param>
+            <param name="optionalInputs">List of optional inputs for the node</param>
             <param name="outputs">List of output names for the node</param>
-            <param name="inputDependencies">List of nodes which must have completed succesfully for this node to run</param>
+            <param name="inputDependencies">List of nodes which must have completed successfully for this node to run</param>
+            <param name="optionalInputDependencies">List of nodes which could have completed successfully for this node to run</param>
             <param name="orderDependencies">List of nodes which must have completed for this node to run</param>
             <param name="priority">Priority of this node</param>
             <param name="allowRetry">Whether the node can be run multiple times</param>
@@ -20448,6 +20448,11 @@
             References to inputs for this node
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Jobs.IJobStep.OptionalInputs">
+            <summary>
+            References to optional inputs for this node
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Jobs.IJobStep.OutputNames">
             <summary>
             List of output names
@@ -20456,6 +20461,11 @@
         <member name="P:EpicGames.Horde.Jobs.IJobStep.InputDependencies">
             <summary>
             Indices of nodes which must have succeeded for this node to run
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.IJobStep.OptionalInputDependencies">
+            <summary>
+            Indices of nodes which could have succeeded for this node to run
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Jobs.IJobStep.OrderDependencies">
@@ -21695,6 +21705,11 @@
             References to inputs for this node
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Jobs.GetJobStepResponse.OptionalInputs">
+            <summary>
+            References to optional inputs for this node
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Jobs.GetJobStepResponse.OutputNames">
             <summary>
             List of output names
@@ -21703,6 +21718,11 @@
         <member name="P:EpicGames.Horde.Jobs.GetJobStepResponse.InputDependencies">
             <summary>
             Indices of nodes which must have succeeded for this node to run
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.GetJobStepResponse.OptionalInputDependencies">
+            <summary>
+            Indices of nodes which may have succeeded for this node to run
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Jobs.GetJobStepResponse.OrderDependencies">
@@ -28949,6 +28969,11 @@
         <member name="T:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord">
             <summary>
             Record that describes telemetry that can contain common Horde context (and whether it is within a build context or not).
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.InvalidCommitId">
+            <summary>
+            The value for an invalid commit id.
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.IsBuildMachine">
