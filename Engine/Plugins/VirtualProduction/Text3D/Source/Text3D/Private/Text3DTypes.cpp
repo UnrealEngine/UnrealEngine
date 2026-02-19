@@ -39,7 +39,10 @@ namespace UE::Text3D::Geometry
 	{
 		if (FText3DCachedMesh* CachedMesh = Resolve())
 		{
-			CachedMesh->RefCount--;
+			if (CachedMesh->RefCount == 0 || --CachedMesh->RefCount == 0)
+			{
+				UText3DEngineSubsystem::Get()->ScheduleCacheCleanup();
+			}
 		}
 
 		FontFaceHash = 0;

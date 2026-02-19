@@ -369,6 +369,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 		ParallelFor(BuildGlyphMeshDescs.Num(), 
 			[&SharedParams, &BuildGlyphMeshDescs](int32 InTaskInfoIndex)
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::BuildGlyphMesh);
 				const FBuildGlyphMeshDesc& BuildGlyphMeshDesc = BuildGlyphMeshDescs[InTaskInfoIndex];
 
 				if (FText3DFontFaceCache* FontFaceCache = SharedParams.TextSubsystem->FindCachedFontFace(BuildGlyphMeshDesc.FontFace))

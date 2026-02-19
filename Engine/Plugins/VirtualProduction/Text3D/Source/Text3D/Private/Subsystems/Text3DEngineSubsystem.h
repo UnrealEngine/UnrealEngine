@@ -110,7 +110,6 @@ public:
 	static UText3DEngineSubsystem* Get();
 
 	void ScheduleCacheCleanup();
-	void CancelCacheCleanup();
 
 	/** Returns the default material for text meshes */
 	UMaterial* GetDefaultMaterial() const;

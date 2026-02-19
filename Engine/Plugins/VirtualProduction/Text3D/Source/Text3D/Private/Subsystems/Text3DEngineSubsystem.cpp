@@ -33,7 +33,6 @@ UText3DEngineSubsystem* UText3DEngineSubsystem::Get()
 void UText3DEngineSubsystem::Initialize(FSubsystemCollectionBase& InCollection)
 {
 	Super::Initialize(InCollection);
-	ScheduleCacheCleanup();
 
 	if (UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::GetMutable())
 	{
@@ -105,26 +104,24 @@ void UText3DEngineSubsystem::UpdateDefaultMaterial()
 
 void UText3DEngineSubsystem::ScheduleCacheCleanup()
 {
-	CancelCacheCleanup();
-
-	if (const UText3DProjectSettings* TextSettings = UText3DProjectSettings::Get())
-	{
-		if (TextSettings->GetScheduleFontFaceGlyphCleanup())
-		{
-			CacheCleanupDelegate = FTSTicker::GetCoreTicker().AddTicker(
-				FTickerDelegate::CreateUObject(this, &UText3DEngineSubsystem::CleanupCache),
-				FMath::Max(0, TextSettings->GetFontFaceGlyphCleanupPeriod())
-			);
-		}
-	}
-}
-
-void UText3DEngineSubsystem::CancelCacheCleanup()
-{
+	// Already queued up. Nothing else to do.
 	if (CacheCleanupDelegate.IsValid())
 	{
-		FTSTicker::RemoveTicker(CacheCleanupDelegate);
-		CacheCleanupDelegate.Reset();
+		return;
+	}
+
+	const UText3DProjectSettings* const TextSettings = UText3DProjectSettings::Get();
+	const float CleanupDelay = TextSettings ? TextSettings->GetFontFaceGlyphCleanupDelay() : 5.f;
+
+	// Immediate cleanup if close to zero or negative.
+	if (CleanupDelay <= UE_SMALL_NUMBER)
+	{
+		CleanupCache(0.f);
+	}
+	else
+	{
+		CacheCleanupDelegate = FTSTicker::GetCoreTicker()
+			.AddTicker(FTickerDelegate::CreateUObject(this, &UText3DEngineSubsystem::CleanupCache), CleanupDelay);
 	}
 }
 
@@ -135,6 +132,11 @@ UMaterial* UText3DEngineSubsystem::GetDefaultMaterial() const
 
 bool UText3DEngineSubsystem::CleanupCache(float)
 {
+	// Removing CleanupHandle Ticker while still executing this ticker delegate is by-design valid.
+	// see TickerTests.cpp:112 "a delegate removal from inside the delegate execution (used to be a deadlock)"
+	FTSTicker::RemoveTicker(CacheCleanupDelegate);
+	CacheCleanupDelegate.Reset();
+
 	uint32 GlyphMeshCount = 0;
 	uint32 GlyphMeshRemoved = 0;
 	uint32 FontFaceRemoved = 0;
@@ -156,7 +158,8 @@ bool UText3DEngineSubsystem::CleanupCache(float)
 		UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem cache cleanup completed : %i unused glyph(s) removed, %i remaining glyph(s), %i unused font face(s) removed, %i remaining font face(s)"), GlyphMeshRemoved, GlyphMeshCount, FontFaceRemoved, CachedFontFaces.Num());
 	}
 
-	return true;
+	// one time off.
+	return false;
 }
 
 void UText3DEngineSubsystem::PrintCache() const
@@ -295,27 +298,46 @@ void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSha
 	const uint32 HashParameters = GetGlyphMeshHash(InInstanceParams.GlyphIndex, GlyphMeshParameters);
 	FText3DCachedMesh& CachedMesh = GlyphMeshes.FindChecked(HashParameters);
 
-	{
-		auto OnMeshAllocated = 
-			[bIsInGameThread = IsInGameThread()](TNotNull<UObject*> InMesh)
-			{
-				if (!bIsInGameThread)
-				{
-					// OK to clear the async flags for the objects immediately because they have already been assigned directly to a UPROPERTY.
-					InMesh->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
-				}
-			};
-
-		FGCScopeGuard ScopeGuard;
-
-		CachedMesh.StaticMesh = NewObject<UStaticMesh>(InSharedParams.TextSubsystem, NAME_None, RF_Transient | RF_Public);
-		OnMeshAllocated(CachedMesh.StaticMesh);
-
-		if (InSharedParams.GlyphMeshParameters->MeshType == EText3DMeshType::Dynamic)
+	auto ClearAsyncFlags = [bIsInGameThread = IsInGameThread()](UObject* InObject)
 		{
-			CachedMesh.DynamicMesh = NewObject<UDynamicMesh>(InSharedParams.TextSubsystem, NAME_None, RF_Transient | RF_Public);
-			OnMeshAllocated(CachedMesh.DynamicMesh);
-		}
+			if (!bIsInGameThread && InObject)
+			{
+				constexpr bool bIncludeNestedObjects = true;
+
+				// OK to clear the async flags for the objects immediately because they have already been assigned directly to a UPROPERTY.
+				InObject->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+
+				// Subobjects created under the object might still be marked as async.
+				// E.g. for UStaticMesh these objects get created with async flag:
+				//   - BodySetup
+				//   - AssetImportData
+				//   - For HiResSourceModel:
+				//      - FStaticMeshSourceModel::StaticMeshDescriptionBulkData
+				//      - FStaticMeshSourceModel::StaticMeshDescriptionBulkData.PreallocatedMeshDescription
+				//   - For SourceModels:
+				//      - Only FStaticMeshSourceModel::StaticMeshDescriptionBulkData.PreallocatedMeshDescription
+				//        because the StaticMeshDescriptionBulkData has its async flag cleared in FStaticMeshSourceModel::CreateSubObjects.
+				ForEachObjectWithOuter(InObject, [](UObject* InSubobject)
+					{
+						InSubobject->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+					}
+					, bIncludeNestedObjects);
+			}
+		};
+
+	// UObjects like BodySetup get created while building mesh descriptions, so scope will need to cover those too.
+	FGCScopeGuard ScopeGuard;
+	ON_SCOPE_EXIT
+	{
+		// Once finished, clear the async flags of the meshes and its subobjects
+		ClearAsyncFlags(CachedMesh.StaticMesh);
+		ClearAsyncFlags(CachedMesh.DynamicMesh);
+	};
+
+	CachedMesh.StaticMesh = NewObject<UStaticMesh>(InSharedParams.TextSubsystem, NAME_None, RF_Transient | RF_Public);
+	if (InSharedParams.GlyphMeshParameters->MeshType == EText3DMeshType::Dynamic)
+	{
+		CachedMesh.DynamicMesh = NewObject<UDynamicMesh>(InSharedParams.TextSubsystem, NAME_None, RF_Transient | RF_Public);
 	}
 
 	FText3DGlyphMeshBuilder MeshCreator;

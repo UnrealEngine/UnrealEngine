@@ -84,34 +84,25 @@ UMaterial* UText3DProjectSettings::GetBaseMaterial(const FText3DMaterialKey& InK
 
 void UText3DProjectSettings::SetScheduleFontFaceGlyphCleanup(bool bInEnabled)
 {
-	if (bScheduleFontFaceGlyphCleanup == bInEnabled)
-	{
-		return;
-	}
-
-	bScheduleFontFaceGlyphCleanup = bInEnabled;
-	OnFontFaceCleanupOptionsChanged();
 }
 
 bool UText3DProjectSettings::GetScheduleFontFaceGlyphCleanup() const
 {
-	return bScheduleFontFaceGlyphCleanup;
+	return false;
 }
 
 void UText3DProjectSettings::SetFontFaceGlyphCleanupPeriod(float InValue)
 {
-	if (FMath::IsNearlyEqual(FontFaceGlyphCleanupPeriod, InValue))
-	{
-		return;
-	}
-
-	FontFaceGlyphCleanupPeriod = InValue;
-	OnFontFaceCleanupOptionsChanged();
 }
 
 float UText3DProjectSettings::GetFontFaceGlyphCleanupPeriod() const
 {
-	return FontFaceGlyphCleanupPeriod;
+	return 0.f;
+}
+
+void UText3DProjectSettings::SetFontFaceGlyphCleanupDelay(float InDelay)
+{
+	FontFaceGlyphCleanupDelay = InDelay;
 }
 
 UText3DProjectSettings::UText3DProjectSettings()
@@ -153,14 +144,6 @@ void UText3DProjectSettings::AddMaterial(FText3DMaterialKey&& InKey, TSoftObject
 	BaseMaterials.Emplace(InKey, InMaterial);
 }
 
-void UText3DProjectSettings::OnFontFaceCleanupOptionsChanged()
-{
-	if (UText3DEngineSubsystem* TextSubsystem = UText3DEngineSubsystem::Get())
-	{
-		TextSubsystem->ScheduleCacheCleanup();
-	}
-}
-
 #if WITH_EDITOR
 void UText3DProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InChangeEvent)
 {
@@ -177,24 +160,14 @@ void UText3DProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bShowOnlyBold),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bShowOnlyItalic),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bDebugMode),
-	};
-
-	static const TSet<FName> FontFaceCleanupPropertyNames
-	{
-		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bScheduleFontFaceGlyphCleanup),
-		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FontFaceGlyphCleanupPeriod)
+		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FontFaceGlyphCleanupDelay),
 	};
 
 	const FName MemberName = InChangeEvent.GetMemberPropertyName();
 
-	if (PropertyNames.Contains(MemberName) || FontFaceCleanupPropertyNames.Contains(MemberName))
+	if (PropertyNames.Contains(MemberName))
 	{
 		Save();
-	}
-
-	if (FontFaceCleanupPropertyNames.Contains(MemberName))
-	{
-		OnFontFaceCleanupOptionsChanged();
 	}
 }
 
