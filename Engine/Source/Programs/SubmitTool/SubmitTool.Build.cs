@@ -6,7 +6,8 @@ public class SubmitTool : ModuleRules
 	public SubmitTool(ReadOnlyTargetRules Target) : base(Target)
 	{
 		NumIncludedBytesPerUnityCPPOverride = 64 * 1024;
-	
+		bRequiresPlatformSDK = true;
+
 		PublicIncludePathModuleNames.AddRange(
 			new string[] {
 				"Launch",
