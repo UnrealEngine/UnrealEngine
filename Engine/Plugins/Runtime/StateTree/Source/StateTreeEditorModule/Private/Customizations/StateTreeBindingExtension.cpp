@@ -833,19 +833,16 @@ bool FStateTreeBindingExtension::GetPromotionToParameterOverrideInternal(const T
 		CurrentHandle = ParentHandle;
 	}
 
-	if (CurrentHandle.IsValid())
+	TArray<UObject*> RootObjects;
+	CurrentHandle->GetOuterObjects(RootObjects);
+	if (RootObjects.Num() == 1)
 	{
-		TArray<UObject*> RootObjects;
-		CurrentHandle->GetOuterObjects(RootObjects);
-		if (RootObjects.Num() == 1)
+		if (const UStateTreeState* State = Cast<UStateTreeState>(RootObjects[0]))
 		{
-			if (const UStateTreeState* State = Cast<UStateTreeState>(RootObjects[0]))
+			if (State->Type == EStateTreeStateType::Linked || State->Type == EStateTreeStateType::LinkedAsset)
 			{
-				if (State->Type == EStateTreeStateType::Linked || State->Type == EStateTreeStateType::LinkedAsset)
-				{
-					bOutOverride = false;
-					return true;
-				}
+				bOutOverride = false;
+				return true;
 			}
 		}
 	}
