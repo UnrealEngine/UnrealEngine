@@ -9,6 +9,16 @@
 
 namespace uLang
 {
+EImportAsMode GetImportAsMode(const CDefinition& Definition, const CSemanticProgram& Program)
+{
+    TOptional<CUTF8String> ImportAsPath = Definition.GetAttributes().GetAttributeTextValue(Program._import_as_attribute.Get(), Program);
+    if (!ImportAsPath.IsSet())
+    {
+        return EImportAsMode::NA;
+    }
+    return ImportAsPath->ToStringView().StartsWith("/*") ? EImportAsMode::Transparent : EImportAsMode::Opaque;
+}
+
 SQualifier SQualifier::GetConstrainedQualifier() const
 {
     if (_Type == EType::NominalType)

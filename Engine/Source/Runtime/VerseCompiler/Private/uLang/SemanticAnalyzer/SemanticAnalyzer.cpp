@@ -18976,11 +18976,6 @@ private:
                                 AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
                             }
 
-                            if (ScopeAsClass->_Definition->GetAttributes().HasAttributeFunctionHack(_Program->_import_as.Get(), *_Program))
-                            {
-                                AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "Data definitions inside classes/structs with the `@import_as` attribute are always native and must not be marked as such.");
-                            }
-
                             ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
                         });
                 }
@@ -18991,6 +18986,21 @@ private:
                 else
                 {
                     AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "Data definitions at this scope cannot be marked as `<native>`.");
+                }
+            }
+            else
+            {
+                if (_Context._Scope->GetKind() == CScope::EKind::Class)
+                {
+                    EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]()
+                        {
+                            const CClass* ScopeAsClass = &static_cast<const CClass&>(DataDefAst->_DataMember->_EnclosingScope);
+
+                            if (ScopeAsClass->IsNative() && GetImportAsMode(*ScopeAsClass->_Definition, *_Program) == EImportAsMode::Transparent)
+                            {
+                                AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "Data definitions inside classes/structs with the `@import_as` attribute are must be marked native.");
+                            }
+                        });
                 }
             }
 
