@@ -10,6 +10,11 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Core", "..\Shared\EpicGames.Core\EpicGames.Core.csproj", "{6402563D-5294-49DA-ADBA-EFEA85BAB94D}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Shared", "Shared", "{84144B9A-C142-4656-96C8-1D23B9A1C63D}"
+	ProjectSection(SolutionItems) = preProject
+		..\Shared\Directory.Build.props = ..\Shared\Directory.Build.props
+		..\Shared\UnrealEngine.CSharp.targets = ..\Shared\UnrealEngine.CSharp.targets
+		..\Shared\UnrealEngine.csproj.props = ..\Shared\UnrealEngine.csproj.props
+	EndProjectSection
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Perforce", "..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj", "{02FD0749-54D1-4881-98E1-14D6C917C491}"
 EndProject
@@ -220,6 +225,15 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Analytics.Telemetry", "..\Shared\EpicGames.Analytics.Telemetry\EpicGames.Analytics.Telemetry.csproj", "{277117C4-0725-0D37-C883-94566840D04F}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Analytics.PerformanceTrends", "..\Shared\EpicGames.Analytics.PerformanceTrends\EpicGames.Analytics.PerformanceTrends.csproj", "{FCCB257F-638B-8161-0207-77E088B00902}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{9FEF23C4-BBDB-44C5-A4DF-56B2F878B83F}"
+	ProjectSection(SolutionItems) = preProject
+		.editorconfig = .editorconfig
+		BuildHorde.xml = BuildHorde.xml
+		Directory.Build.props = Directory.Build.props
+		README.md = README.md
+		StorageTests.xml = StorageTests.xml
+	EndProjectSection
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
