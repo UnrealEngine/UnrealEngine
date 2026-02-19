@@ -37,6 +37,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditorAsset)
 
 #if WITH_EDITOR
+#include "ControlRigEditorAssetUndoClient.h"
 #include "IControlRigEditorModule.h"
 #include "Kismet2/WatchedPin.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -1493,6 +1494,10 @@ void IControlRigEditorAssetInterface::PostLoad()
 		GetHierarchy()->PatchModularRigComponentKeys(GetModularRigModel().PreviousModulePaths);
 		GetHierarchy()->PatchZeroWeightAnimationChannels();
 	}
+
+#if WITH_EDITOR
+	EditorUndoClient = MakePimpl<FControlRigEditorAssetUndoClient>(FControlRigEditorAssetUndoClient::FPrivateToken{}, GetObject());
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR

@@ -35,6 +35,9 @@ class USkeletalMesh;
 class UControlRigGraph;
 struct FEndLoadPackageContext;
 
+#if WITH_EDITOR
+class FControlRigEditorAssetUndoClient;
+#endif 
 
 UINTERFACE(MinimalAPI, NotBlueprintable)
 class UControlRigEditorAssetInterface : public UInterface
@@ -378,7 +381,10 @@ protected:
 	virtual float& GetDebugBoneRadius() = 0;
 
 #if WITH_EDITOR
-		
+private:
+	/** Editor undo client for this interface */
+	TPimplPtr<FControlRigEditorAssetUndoClient> EditorUndoClient;
+
 public:
 
 	/** Shape libraries to load during package load completed */ 
