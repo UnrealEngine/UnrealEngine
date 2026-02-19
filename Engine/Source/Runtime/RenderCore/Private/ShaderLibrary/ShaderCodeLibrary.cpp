@@ -863,6 +863,39 @@ class FShaderLibrariesCollection
 #endif
 	}
 
+private:
+	// Prints a comma-separated list of all IoChunkIds that the specified shadermap will be resolved to.
+	FString PrintResolvedShaderMapIoChunks(const FSHAHash& ShaderMapHash)
+	{
+		TSet<FIoChunkId> ShaderMapIoChunks;
+
+		ForEachShaderLibraryWithShaderMap(ShaderMapHash, [&ShaderMapIoChunks](FShaderLibraryInstance* LibraryInstance, int32 ShaderMapIndex) {
+			LibraryInstance->ResolvePackageShaderMap(ShaderMapIndex, [&ShaderMapIoChunks](const FIoChunkId& IoChunk) {
+				ShaderMapIoChunks.Add(IoChunk);
+			});
+		});
+
+		// Log all IoChunks to verbose log
+		TStringBuilder<1024> IoChunksString;
+		if (ShaderMapIoChunks.IsEmpty())
+		{
+			IoChunksString.Append(TEXT("None"));
+		}
+		else
+		{
+			for (const FIoChunkId& IoChunk : ShaderMapIoChunks)
+			{
+				if (IoChunksString.Len() > 0)
+				{
+					IoChunksString.Append(TEXT(", "));
+				}
+				IoChunksString.Append(LexToString(IoChunk));
+			}
+		}
+
+		return FString(IoChunksString);
+	}
+
 public:
 	static FShaderLibrariesCollection* Impl;
 
@@ -2002,6 +2035,8 @@ public:
 			ForEachShaderLibraryWithShaderMap(ShaderMapHash, [&IoChunkIdResolvedFunc](FShaderLibraryInstance* LibraryInstance, int32 ShaderMapIndex) {
 				LibraryInstance->ResolvePackageShaderMap(ShaderMapIndex, IoChunkIdResolvedFunc);
 			});
+
+			UE_LOG(LogShaderLibrary, VeryVerbose, TEXT("Shadermap '%s' resolved to IoChunks: %s"), *LexToString(ShaderMapHash), *PrintResolvedShaderMapIoChunks(ShaderMapHash));
 		}
 	}
 
