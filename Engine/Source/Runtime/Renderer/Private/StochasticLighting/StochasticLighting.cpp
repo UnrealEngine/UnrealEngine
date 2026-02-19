@@ -240,6 +240,16 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 			return false;
 		}
 
+		if (PermutationVector.Get<FTileClassifyLumen>() && !DoesPlatformSupportLumenGI(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if (PermutationVector.Get<FTileClassifyMegaLights>() && !MegaLights::ShouldCompileShaders(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform) || MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
