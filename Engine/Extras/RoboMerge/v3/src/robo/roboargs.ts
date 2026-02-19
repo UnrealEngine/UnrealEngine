@@ -26,6 +26,10 @@ export class RoboArgs {
 		return this._args.maxStompFileCount
 	}
 
+	static get maxReconsiderFiles() {
+		return this._args.maxReconsiderFiles
+	}
+
 	static get slackAlertChannel() {
 		return this._args.slackAlertChannel
 	}

@@ -171,6 +171,15 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 30000
 	},
 
+	maxReconsiderFiles: {
+		match: /^-maxReconsiderFiles=([0-9]+)$/,
+		env: 'ROBO_MAX_RECONSIDER_FILES',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 50000
+	},
+
 	runningFunctionalTests: {
 		match: /^(-runningFunctionalTests)$/,
 		parse: str => str === "false" ? false : true,
