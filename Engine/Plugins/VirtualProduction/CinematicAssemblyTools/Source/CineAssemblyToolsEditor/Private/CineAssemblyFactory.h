@@ -20,6 +20,9 @@ public:
 	/** Takes a pre-configured, transient assembly, creates a valid package for it, and initializes it */
 	static void CreateConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
 
+	/** Create a valid package for each SubAssembly found in a SubSequence or Shot Track of the input Assembly's MovieScene */
+	static void CreateConfiguredSubAssemblies(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
+
 	/** Takes a CineAssembly and a creation path and makes a formatted CineAssembly package name. */
 	static FString MakeAssemblyPackageName(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
 

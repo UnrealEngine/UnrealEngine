@@ -322,12 +322,7 @@ void FCineAssemblyCustomization::CustomizeSubsequenceCategory(IDetailLayoutBuild
 	IDetailCategoryBuilder& SubsequenceCategory = DetailBuilder.EditCategory("SchemaSubsequences", SubsequencesCategoryName);
 
 	SubAssemblyNames.Reset();
-	for (const FString& SubsequenceName : BaseSchema->SubsequencesToCreate)
-	{
-		FTemplateString SubsequenceTemplateString;
-		SubsequenceTemplateString.Template = SubsequenceName;
-		SubAssemblyNames.Add(SubsequenceTemplateString);
-	}
+	// TODO: Fix this customization to display the SubAssembly names from the Customized Assembly's SubSequences
 
 	for (int32 Index = 0; Index < SubAssemblyNames.Num(); ++Index)
 	{

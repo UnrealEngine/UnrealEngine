@@ -7,6 +7,8 @@
 #include "CineAssembly.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
+#include "MovieSceneSubAssemblySection.h"
+#include "MovieSceneSubAssemblyTrack.h"
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
@@ -69,6 +71,67 @@ void UCineAssemblySchema::PostLoad()
 	{
 		SchemaGuid = FGuid::NewGuid();
 	}
+
+#if WITH_EDITOR
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Fix-up old schema assets that were created before support was added for the fully editable template sequence
+	// If a top-level Template was previously set, use it to initialize the TemplateSequence
+	if (TemplateSequence && TemplateSequence->GetMovieScene())
+	{
+		if (ULevelSequence* OldTemplate = Cast<ULevelSequence>(Template_DEPRECATED.TryLoad()))
+		{
+			TemplateSequence->InitializeFromTemplate(OldTemplate);
+		}
+		Template_DEPRECATED.Reset();
+
+		UMovieScene* TemplateSequenceMovieScene = TemplateSequence->GetMovieScene();
+		const TRange<FFrameNumber> TemplateSequencePlaybackRange = TemplateSequenceMovieScene->GetPlaybackRange();
+
+		// If any named subsequences were previously specified in SubsequencesToCreate, add new SubAssembly tracks/sections to the TemplateSequence instead
+		for (const FString& SubAssemblyName : SubsequencesToCreate_DEPRECATED)
+		{
+			// Add a new SubAssembly Track to the TemplateSequence
+			UMovieSceneSubAssemblyTrack* SubAssemblyTrack = Cast<UMovieSceneSubAssemblyTrack>(TemplateSequenceMovieScene->AddTrack(UMovieSceneSubAssemblyTrack::StaticClass()));
+			SubAssemblyTrack->SetTrackType(ESubAssemblyTrackType::SubsequenceTrack);
+
+			SubAssemblyTrack->SetLocalEvalDisabled(true);
+
+			// Add a new SubAssembly Section to the SubAssembly Track
+			const FFrameNumber StartFrame = TemplateSequencePlaybackRange.GetLowerBoundValue();
+			const int32 Duration = TemplateSequencePlaybackRange.Size<FFrameNumber>().Value;
+
+			UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(SubAssemblyTrack->AddSequence(nullptr, StartFrame, Duration));
+
+			// Set the Assembly Template of the new section 
+			if (FSoftObjectPath* TemplatePath = SubsequenceTemplates_DEPRECATED.Find(SubAssemblyName))
+			{
+				ULevelSequence* SubAssemblyTemplate = Cast<ULevelSequence>(TemplatePath->TryLoad());
+				SubAssemblySection->SetAssemblyTemplate(SubAssemblyTemplate);
+			}
+			else
+			{
+				SubAssemblySection->SetAssemblyTemplate(nullptr);
+			}
+
+			// Set the name and path of the new section based on the old name of this SubsequenceToCreate property
+			FString NewSequenceName = FPaths::GetPathLeaf(SubAssemblyName);
+			FString NewSequencePath = FPaths::GetPath(SubAssemblyName);
+
+			// Replace any occurrences of the "{assembly}" token in the NewSequenceName with the "{parent}" token
+			// Assemblies cannot be named using the "{assembly}" token because it would be self-referencing
+			// The prior intent of using the "{assembly}" token in the name of subsequences was to name them after their parent sequence
+			// Updating the tokens here correctly expresses that intent and ensures the subsequences will be named correctly. 
+			NewSequenceName = NewSequenceName.Replace(TEXT("{cat:assembly}"), TEXT("{cat:parent}"));
+			NewSequenceName = NewSequenceName.Replace(TEXT("{assembly}"), TEXT("{parent}"));
+
+			SubAssemblySection->SetSequenceName(FText::FromString(NewSequenceName));
+			SubAssemblySection->SetSequencePath(NewSequencePath);
+		}
+
+		SubsequencesToCreate_DEPRECATED.Empty();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
 }
 
 FString UCineAssemblySchema::GetDefaultAssemblyName() const
