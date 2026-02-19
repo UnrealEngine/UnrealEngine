@@ -14,7 +14,7 @@ static TAutoConsoleVariable<int32> CVarCompositePoolFramesUntilFlush(
 	TEXT("This may leave render resources pooled, but never reclaimed. Auto-Flushing returns those resources. ")
 	TEXT("For values greater than zero, the pooling system will wait that number of frames before a target is considered 'stale'."));
 
-const FIntPoint FCompositeRenderTargetPool::DefaultSize = FIntPoint(960, 540);
+const FIntPoint FCompositeRenderTargetPool::DefaultSize = FIntPoint(1920, 1080);
 
 namespace UE
 {
@@ -92,6 +92,12 @@ TObjectPtr<UTextureRenderTarget2D> FCompositeRenderTargetPool::AcquireTarget(con
 
 bool FCompositeRenderTargetPool::ConditionalAcquireTarget(const UObject* InAssignee, TObjectPtr<UTextureRenderTarget2D>& InOutTarget, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat)
 {
+	if (InSize.X <= 0 || InSize.Y <= 0)
+	{
+		UE_LOGFMT(LogComposite, Verbose, "Requested render target size of {0}x{1} is invalid.", InSize.X, InSize.Y);
+		return false;
+	}
+
 	if (IsValid(InOutTarget)
 		&& InOutTarget->SizeX == InSize.X
 		&& InOutTarget->SizeY == InSize.Y

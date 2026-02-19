@@ -2,6 +2,7 @@
 
 #include "CompositeLayerSingleLightShadowCustomization.h"
 
+#include "CompositeRenderTargetResolutionCustomization.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -26,6 +27,12 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(const TShar
 
 void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
+	DetailLayout.RegisterInstancedCustomPropertyTypeLayout(NAME_IntPoint, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		{
+			return MakeShared<FResolutionTypeCustomization>();
+		}),
+		MakeShared<FResolutionPropertyIdentifier>());
+
 	DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ShadowCastingActors));
 	
 	TArray<TWeakObjectPtr<UCompositeLayerSingleLightShadow>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerSingleLightShadow>();

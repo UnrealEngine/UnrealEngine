@@ -84,6 +84,31 @@ namespace UE
 				constexpr bool bRestoreVisibility = false;
 				HandleRemovedCompositeMeshes(InPreEditMeshes, {}, bRestoreVisibility);
 			}
+
+			/** Return the texture size, depending on the texture type. */
+			static FIntPoint GetTextureSize(const UTexture* InTexture)
+			{
+				if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(InTexture))
+				{
+					const int32 Width = MediaTexture->GetWidth();
+					const int32 Height = MediaTexture->GetHeight();
+
+					if (Width > 0 && Height > 0)
+					{
+						return FIntPoint(Width, Height);
+					}
+				}
+				else if (const UTexture2D* Texture2D = Cast<UTexture2D>(InTexture))
+				{
+					return FIntPoint(Texture2D->GetSizeX(), Texture2D->GetSizeY());
+				}
+				else if (const UTextureRenderTarget2D* RenderTarget2D = Cast<UTextureRenderTarget2D>(InTexture))
+				{
+					return FIntPoint(RenderTarget2D->SizeX, RenderTarget2D->SizeY);
+				}
+
+				return FCompositeRenderTargetPool::DefaultSize;
+			}
 		}
 	}
 }
@@ -158,8 +183,9 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 		bPassesHaveChanged = true;
 	}
 
-	if (bPassesHaveChanged)
+	if (bPassesHaveChanged || bRebindRenderTarget)
 	{
+		bRebindRenderTarget = false;
 		UpdateCompositeMeshes();
 	}
 }
@@ -400,6 +426,12 @@ void UCompositeLayerPlate::PostTransacted(const FTransactionObjectEvent& InTrans
 				// and then attempt to open the corresponding media source if Texture is a media profile media texture
 				TryCloseMediaProfileSource();
 				TryOpenMediaProfileSource();
+
+				/**
+				* When a resolution change is undone, the previous render targets are deserialized & replaced.
+				* This leaves previous assignments invalid so we make sure to return them to the pool.
+				*/
+				FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(this);
 			}
 			
 			UpdateCompositeMeshes();
@@ -1055,9 +1087,20 @@ TSet<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitivesUsedByOtherActors(
 
 TObjectPtr<UTextureRenderTarget2D> UCompositeLayerPlate::GetOrCreateRenderTarget(TObjectPtr<UTextureRenderTarget2D>& InRenderTarget) const
 {
+	const FIntPoint TextureSize = UE::Composite::Private::GetTextureSize(Texture);
+
+	if (IsValid(InRenderTarget) && FIntPoint(InRenderTarget->SizeX, InRenderTarget->SizeY) != TextureSize)
+	{
+		// Automatically release our render targets, such that they are resized to match the dynamic media texture resolution.
+		FCompositeRenderTargetPool::Get().ReleaseTarget(InRenderTarget);
+		
+		// For sequencer use, it is preferable to warmup the media texture since this rebind can occur on the next tick.
+		bRebindRenderTarget = true;
+	}
+
 	if (!IsValid(InRenderTarget))
 	{
-		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(this, InRenderTarget, GetRenderResolution());
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(this, InRenderTarget, TextureSize);
 	}
 
 	return InRenderTarget;

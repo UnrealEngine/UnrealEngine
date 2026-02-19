@@ -2,6 +2,7 @@
 
 #include "CompositeLayerShadowReflectionCustomization.h"
 
+#include "CompositeRenderTargetResolutionCustomization.h"
 #include "ActorTreeItem.h"
 #include "CompositeMeshActor.h"
 #include "DetailCategoryBuilder.h"
@@ -29,6 +30,12 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeDetails(const TShare
 
 void FCompositeLayerShadowReflectionCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
+	DetailLayout.RegisterInstancedCustomPropertyTypeLayout(NAME_IntPoint, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		{
+			return MakeShared<FResolutionTypeCustomization>();
+		}),
+		MakeShared<FResolutionPropertyIdentifier>());
+
 	DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerShadowReflection, Actors));
 	
 	TArray<TWeakObjectPtr<UCompositeLayerShadowReflection>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerShadowReflection>();

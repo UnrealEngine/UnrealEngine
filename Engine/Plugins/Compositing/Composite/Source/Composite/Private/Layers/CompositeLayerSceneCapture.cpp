@@ -7,12 +7,14 @@
 #include "Components/CompositeSceneCapture2DComponent.h"
 #include "CompositeRenderTargetPool.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "UObject/Package.h"
 
 UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, bVisibleInSceneCaptureOnly{true} // By default, registered meshes will no longer be visible in the main render
-	, bCustomRenderPass{false}
+	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
+	, bVisibleInSceneCaptureOnly{ true } // By default, registered meshes will no longer be visible in the main render
+	, bCustomRenderPass{ false }
 {
 	Operation = ECompositeCoreMergeOp::Over;
 
@@ -81,6 +83,10 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	{
 		SetVisibleInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
+	{
+		SetRenderTargetResolution(RenderTargetResolution);
+	}
 }
 
 void UCompositeLayerSceneCapture::PreEditUndo()
@@ -97,6 +103,24 @@ void UCompositeLayerSceneCapture::PostEditUndo()
 	SetActors(MoveTemp(Actors));
 
 	SetCustomRenderPass(bCustomRenderPass);
+}
+
+void UCompositeLayerSceneCapture::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo &&
+		TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution)))
+	{
+		/**
+		* When a resolution change is undone, the previous render targets are deserialized & replaced.
+		* This leaves previous assignments invalid so we make sure to return them to the pool.
+		*/
+		if (UCompositeSceneCapture2DComponent* CaptureComponent = GetSceneCaptureComponent())
+		{
+			FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(CaptureComponent);
+		}
+	}
 }
 #endif
 
@@ -130,7 +154,7 @@ bool UCompositeLayerSceneCapture::GetProxy(FCompositeTraversalContext& InContext
 		return false;
 	}
 
-	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, GetRenderResolution());
+	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, RenderTargetResolution);
 
 	FResourceMetadata Metadata = {};
 	Metadata.bInvertedAlpha = true;
@@ -211,6 +235,12 @@ void UCompositeLayerSceneCapture::SetVisibleInSceneCaptureOnly(bool bInVisible)
 	bVisibleInSceneCaptureOnly = bInVisible;
 
 	UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+}
+
+void UCompositeLayerSceneCapture::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
+{
+	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
+	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
 }
 
 UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureComponent() const

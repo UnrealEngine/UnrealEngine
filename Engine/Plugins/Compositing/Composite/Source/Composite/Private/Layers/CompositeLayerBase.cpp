@@ -3,7 +3,6 @@
 #include "Layers/CompositeLayerBase.h"
 
 #include "CompositeActor.h"
-#include "CompositeRenderTargetPool.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 
@@ -154,18 +153,6 @@ void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBa
 			}
 		}
 	}
-}
-
-const FIntPoint UCompositeLayerBase::GetRenderResolution() const
-{
-	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	
-	if (IsValid(CompositeActor))
-	{
-		return CompositeActor->RenderResolution;
-	}
-
-	return FCompositeRenderTargetPool::DefaultSize;
 }
 
 ECompositeCoreMergeOp UCompositeLayerBase::GetMergeOperation(const FCompositeTraversalContext& InContext) const

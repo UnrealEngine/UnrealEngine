@@ -263,6 +263,9 @@ private:
 	/** Cached number of valid scene passes. */
 	int32 CachedValidScenePasses = 0;
 
+	/** Toggled when a render target is resized to trigger a mesh material texture parameter rebind in Tick. */
+	mutable bool bRebindRenderTarget = false;
+
 	friend class FCompositeLayerPlateCustomization;
 };
 

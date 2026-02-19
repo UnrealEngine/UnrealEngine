@@ -9,9 +9,11 @@
 #include "CompositeModule.h"
 #include "CompositeRenderTargetPool.h"
 #include "Containers/StaticArray.h"
+#include "Misc/TransactionObjectEvent.h"
 
 UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, RenderTargetResolution{ 960, 540 } // Lower resolution for better performance by default
 {
 	Operation = ECompositeCoreMergeOp::Multiply;
 
@@ -83,6 +85,10 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 	{
 		SetActors(MoveTemp(Actors));
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
+	{
+		SetRenderTargetResolution(RenderTargetResolution);
+	}
 }
 
 void UCompositeLayerShadowReflection::PreEditUndo()
@@ -98,6 +104,27 @@ void UCompositeLayerShadowReflection::PostEditUndo()
 	Super::PostEditUndo();
 
 	SetActors(MoveTemp(Actors));
+}
+
+void UCompositeLayerShadowReflection::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo &&
+		TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution)))
+	{
+		/**
+		* When a resolution change is undone, the previous render targets are deserialized & replaced.
+		* This leaves previous assignments invalid so we make sure to return them to the pool.
+		*/
+		for (const TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>& CaptureWeak : CachedSceneCaptures)
+		{
+			if (UCompositeShadowReflectionCatcherComponent* Capture = CaptureWeak.Get())
+			{
+				FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(Capture);
+			}
+		}
+	}
 }
 #endif
 
@@ -147,7 +174,7 @@ bool UCompositeLayerShadowReflection::GetProxy(FCompositeTraversalContext& InCon
 		for (int32 Index = 0; Index < 2; ++Index)
 		{
 			UCompositeShadowReflectionCatcherComponent* Component = CachedSceneCaptures[Index].Get();
-			FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(Component, Component->TextureTarget, GetRenderResolution());
+			FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(Component, Component->TextureTarget, RenderTargetResolution);
 
 			FResourceMetadata Metadata = {};
 			Metadata.bInvertedAlpha = true;
@@ -208,6 +235,12 @@ void UCompositeLayerShadowReflection::SetActors(TArray<TSoftObjectPtr<AActor>> I
 	CachedSceneCaptures[1]->HiddenActors.Empty();
 
 	UpdateSceneCaptureComponents(*CachedSceneCaptures[1], Actors);
+}
+
+void UCompositeLayerShadowReflection::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
+{
+	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
+	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
 }
 
 void UCompositeLayerShadowReflection::SetEnabled(bool bInEnabled)

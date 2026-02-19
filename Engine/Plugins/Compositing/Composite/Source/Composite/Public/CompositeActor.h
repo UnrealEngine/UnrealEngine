@@ -79,7 +79,6 @@ public:
 	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
 	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
-	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	UE_API virtual void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
 	UE_API virtual bool ShouldTickIfViewportsOnly() const override;
 #endif // WITH_EDITOR
@@ -161,10 +160,6 @@ private:
 	bool bIsEnabled;
 
 public:
-	/** Composite render target resolution, used by managed scene captures. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
-	FIntPoint RenderResolution;
-
 private:
 	/** The primary camera used for the composite. Used by the camera view projection component for continuous view-projection matrix updates. */
 	UPROPERTY(EditInstanceOnly, BlueprintGetter = GetCamera, BlueprintSetter = SetCamera, Category = "Composite", meta = (AllowPrivateAccess, UseComponentPicker, AllowAnyActor, AllowedClasses = "/Script/Engine.CameraComponent, /Script/CinematicCamera.CineCameraComponent"))

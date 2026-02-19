@@ -102,9 +102,6 @@ protected:
 	/** Fixed number of inputs used by layer merge passes. */
 	static constexpr int32 FixedNumLayerInputs = 2;
 
-	/** Convenience function that returns the composite actor's render resolution. */
-	const FIntPoint GetRenderResolution() const;
-
 	/** Convenience function that returns the merge operation depending on the traversal context. */
 	ECompositeCoreMergeOp GetMergeOperation(const FCompositeTraversalContext& InContext) const;
 

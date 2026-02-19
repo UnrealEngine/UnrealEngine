@@ -5,6 +5,7 @@
 #include "Camera/CameraComponent.h"
 #include "CompositeActor.h"
 #include "CompositeRenderTargetPool.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Passes/CompositePassMaterial.h"
 #include "Components/CompositeSceneCapture2DComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -131,6 +132,7 @@ UCompositeLayerSingleLightShadow::UCompositeLayerSingleLightShadow(const FObject
 	, OrthographicWidth{ DEFAULT_ORTHOWIDTH }
 	, ShadowMapResolution{ 2048 }
 	, ShadowStrength{ 0.5f }
+	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
 {
 	Operation = ECompositeCoreMergeOp::Multiply;
 
@@ -168,6 +170,10 @@ void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEv
 	{
 		SetShadowCastingActors(MoveTemp(ShadowCastingActors));
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
+	{
+		SetRenderTargetResolution(RenderTargetResolution);
+	}
 }
 
 void UCompositeLayerSingleLightShadow::PostEditUndo()
@@ -175,6 +181,30 @@ void UCompositeLayerSingleLightShadow::PostEditUndo()
 	Super::PostEditUndo();
 
 	SetShadowCastingActors(MoveTemp(ShadowCastingActors));
+}
+
+void UCompositeLayerSingleLightShadow::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
+{
+	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
+	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
+}
+
+void UCompositeLayerSingleLightShadow::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo &&
+		TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution)))
+	{
+		/**
+		* When a resolution change is undone, the previous render targets are deserialized & replaced.
+		* This leaves previous assignments invalid so we make sure to return them to the pool.
+		*/
+		if (UCompositeSceneCapture2DComponent* Capture = CachedSceneDepthCapture.Get())
+		{
+			FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(Capture);
+		}
+	}
 }
 #endif
 
@@ -276,14 +306,14 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FCompositeTraversalContext& InCo
 
 		// Acquire render target
 		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedShadowMapCapture.Get(), CachedShadowMapCapture->TextureTarget, FIntPoint(ShadowMapResolution, ShadowMapResolution), RTF_R32f);
-		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedSceneDepthCapture.Get(), CachedSceneDepthCapture->TextureTarget, GetRenderResolution(), RTF_R32f);
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedSceneDepthCapture.Get(), CachedSceneDepthCapture->TextureTarget, RenderTargetResolution, RTF_R32f);
 	}
 	
 	// Setup child shadow pass proxy
 	FCompositeCorePassProxy* InputProxy;
 
 	{
-		// Display-resolution scene depth without jitter as an external texture.
+		// Scene depth without jitter as an external texture.
 		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, { .DebugName = TEXT("CompositSceneDepthTex") });
 
 		// Shadow map texture
