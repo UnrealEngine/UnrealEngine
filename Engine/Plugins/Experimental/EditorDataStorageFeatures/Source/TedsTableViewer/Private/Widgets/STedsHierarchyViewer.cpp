@@ -27,9 +27,16 @@ namespace UE::Editor::DataStorage
 
 	SHierarchyViewer::~SHierarchyViewer()
 	{
-		if (!bPersistUIRowsOnClose)
+		if(TedsWidget.IsValid() && Model.IsValid())
 		{
-			RemoveAllTableViewerUIRows();
+			if (bPersistUIRowsOnClose)
+			{
+				TableViewerUtils::DeactivateAllTableViewerUIRows(Model->GetDataStorageInterface(), TedsWidget->GetRowHandle());
+			}
+			else
+			{
+				TableViewerUtils::RemoveAllTableViewerUIRows(Model->GetDataStorageInterface(), TedsWidget->GetRowHandle());
+			}
 		}
 	}
 	
@@ -371,10 +378,10 @@ namespace UE::Editor::DataStorage
 		// Only use this function when it is necessary to get a name after initialization, the rows associated with the
 		// previous name will be removed regardless of the bRemoveTableViewerRowsOnClose argument and re-initialized.
 		// If the model hasn't been initialized yet, there are no rows to remove so we can skip this
-		if (bModelInitialized)
+		if (bModelInitialized && TedsWidget.IsValid() && Model.IsValid())
 		{
-			// Remove while set to the old identifier
-			RemoveAllTableViewerUIRows();
+			// Remove while set to the old identifier rather than deactivating rows
+			TableViewerUtils::RemoveAllTableViewerUIRows(Model->GetDataStorageInterface(), GetWidgetRowHandle());
 		}
  
 		TableViewerIdentifier = NewIdentifier.IsNone() ?
@@ -519,6 +526,7 @@ namespace UE::Editor::DataStorage
 				{
 					TreeView->SetItemExpansion(InItem, true);
 				}
+				Storage->RemoveColumns<FTedsTableViewerInactiveRowTag>(ExistingRow);
 				return ExistingRow;
 			}
 			else
@@ -555,28 +563,6 @@ namespace UE::Editor::DataStorage
 			TableViewerIdentifier, 
 			GetWidgetRowHandle(),
 			true);
-	}
-
-	void SHierarchyViewer::RemoveAllTableViewerUIRows() const
-	{
-		if(TedsWidget.IsValid() && Model.IsValid())
-		{
-			// Remove any rows attached to this table and the dynamic table
-			if (ICoreProvider* Storage = Model->GetDataStorageInterface())
-			{
-				TArray<RowHandle> ChildUIRows;
-				
-				Storage->WalkDepthFirst(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), TedsWidget->GetRowHandle(),
-				[&ChildUIRows](const ICoreProvider& Context, RowHandle, const RowHandle Target)
-				{
-					if (Context.HasColumns<FTedsTableViewerRowTag>(Target))
-					{
-						ChildUIRows.Add(Target);
-					}
-				});
-				Storage->BatchRemoveRows(ChildUIRows);
-			}
-		}
 	}
 
 	TSharedRef<ITableRow> SHierarchyViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const

@@ -59,6 +59,12 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	// Walks up the UI Widget Hierarchy until finding the row with the FTableViewerTag
 	TEDSTABLEVIEWER_API RowHandle GetTableViewerUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow);
 
+	// Finds all the UI Rows for the provided TableViewer and removes the rows
+	TEDSTABLEVIEWER_API void RemoveAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle);
+
+	// Finds all the UI Rows for the provided TableViewer and deactivates them (adds the FTedsTableViewerInactiveRowTag)
+	TEDSTABLEVIEWER_API void DeactivateAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle);
+
 	// Initializes all rows on a TableViewer for a QueryStack
 	TEDSTABLEVIEWER_API void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items,
 		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier, 
@@ -73,6 +79,7 @@ class UTedsTableViewerFactory : public UEditorDataStorageFactory
 public:
 	~UTedsTableViewerFactory() override = default;
 
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };

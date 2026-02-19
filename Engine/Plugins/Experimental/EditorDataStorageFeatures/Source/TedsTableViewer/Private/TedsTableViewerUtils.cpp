@@ -4,6 +4,7 @@
 
 #include "GameFramework/Actor.h"
 #include "DataStorage/Debug/Log.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementIconOverrideColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -20,6 +21,7 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	static FName TableViewerWidgetTableName("Editor_TableViewerWidgetTable");
 	static FName TableViewerWidgetHierarchyName("TableViewerWidgetHierarchy");
 	static FName TableViewerRowWidgetTableName("Editor_TableViewerRowWidgetTable");
+	static uint32 MaxTableViewerRowWidgetRows = 15000;
 
 	FName GetWidgetTableName()
 	{
@@ -225,6 +227,44 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		}
 		return ParentRow;
 	}
+
+	// Helper to get all UI Rows for a given TableViewer
+	void GetAllTableViewerUIRows(const ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle, TArray<RowHandle>& OutRows)
+	{
+		if (DataStorage)
+		{
+			DataStorage->WalkDepthFirst(DataStorage->FindHierarchyByName(GetWidgetHierarchyName()), TableViewerRowHandle,
+			[&OutRows](const ICoreProvider& Context, RowHandle, const RowHandle Target)
+			{
+				if (Context.HasColumns<FTedsTableViewerRowTag>(Target))
+				{
+					OutRows.Add(Target);
+				}
+			});
+		}
+	}
+
+	void RemoveAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle)
+	{
+		// Remove any rows attached to this table and the dynamic table
+		if (DataStorage)
+		{
+			TArray<RowHandle> ChildUIRows;
+			GetAllTableViewerUIRows(DataStorage, TableViewerRowHandle, ChildUIRows);
+			DataStorage->BatchRemoveRows(ChildUIRows);
+		}
+	}
+
+	void DeactivateAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle)
+	{
+		// Deactivate any rows attached to this table and the dynamic table
+		if (DataStorage)
+		{
+			TArray<RowHandle> ChildUIRows;
+			GetAllTableViewerUIRows(DataStorage, TableViewerRowHandle, ChildUIRows);
+			DataStorage->BatchAddRemoveColumns(ChildUIRows, { FTedsTableViewerInactiveRowTag::StaticStruct() }, {});
+		}
+	}
 	
 	void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items, 
 		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier, 
@@ -251,7 +291,11 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 					}
 					// If the row already existed we will use that, but if not, we want to create a row for each entry so
 					// changing the default expansion state doesn't affect rows that come into view but aren't new
-					if (const RowHandle ExistingRow = DataStorage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); !DataStorage->IsRowAvailable(ExistingRow))
+					if (const RowHandle ExistingRow = DataStorage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); DataStorage->IsRowAvailable(ExistingRow))
+					{
+						DataStorage->RemoveColumns<FTedsTableViewerInactiveRowTag>(ExistingRow);
+					}
+					else
 					{
 						const RowHandle AddedRow = DataStorage->AddRow(RowWidgetTableHandle);
 			
@@ -266,6 +310,50 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 			}
 		}
 	}
+}
+
+void UTedsTableViewerFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	struct FRemoveAllInactiveTableViewerRowWidgetRows
+	{
+		void operator()()
+		{
+			if (Storage)
+			{
+				Storage->RemoveAllRowsWith<FTableViewerRowTag, FTedsTableViewerInactiveRowTag>();
+			}
+		}
+		ICoreProvider* Storage = nullptr;
+	};
+
+	const QueryHandle TableViewerRowWidgetCount = DataStorage.RegisterQuery(
+		Count()
+		.Where()
+			.All<FTableViewerRowTag>()
+		.Compile()
+	);
+	
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Check if the max TableViewer Rows has been reached and command to purge all inactive rows"),
+			FObserver::OnAdd<FTableViewerTag>(),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				const FQueryResult QueryResult = Context.RunSubquery(0);
+				if (QueryResult.Count > TableViewerUtils::MaxTableViewerRowWidgetRows)
+				{
+					Context.PushCommand(FRemoveAllInactiveTableViewerRowWidgetRows
+					{
+						.Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName)
+					});
+				}
+			})
+		.DependsOn()
+			.SubQuery(TableViewerRowWidgetCount)
+		.Compile());
 }
 
 void UTedsTableViewerFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)

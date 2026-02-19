@@ -122,6 +122,16 @@ struct FTedsTableViewerRowTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+
+/**
+ * Tag on to indicate that this UI row is currently kept around but is not currently being used as a widget
+ */
+USTRUCT(meta = (DisplayName = "Inactive UI"))
+struct FTedsTableViewerInactiveRowTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FTableViewerTag = FTedsTableViewerTag;

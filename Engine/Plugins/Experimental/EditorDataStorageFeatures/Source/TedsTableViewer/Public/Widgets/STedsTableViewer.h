@@ -162,8 +162,6 @@ namespace UE::Editor::DataStorage
 		RowHandle AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const;
 
 		void InitializeAllTableViewerUIRows() const;
-
-		void RemoveAllTableViewerUIRows() const;
 		
 		TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
 
