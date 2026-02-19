@@ -354,6 +354,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 			Out.BottomNormalOct					= 0.0f;	// SUBSTRATE_TODO
 			Out.ClosureIndex					= SampledMaterial.ClosureIndex;
 			Out.bIsFirstPerson 					= SampledMaterial.bIsFirstPerson;
+			Out.bIsMegaLightsValid              = Out.bIsValid;
 
 			if (Out.Anisotropy != 0)
 			{
@@ -421,6 +422,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 	Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
 	Out.bIsValid 						= SubstratePixelHeader.ClosureCount > 0;
 	Out.bIsFirstPerson					= SubstratePixelHeader.IsFirstPerson();
+	Out.bIsMegaLightsValid              = Out.bIsValid;
 
 	// SUBSTRATE_TODO: For now, use only the last BSDF (arbitrary)
 	Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
@@ -485,6 +487,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 			Out.bIsFrontLayerTranslucency		= false;
 			Out.Anisotropy						= SubstrateGetBSDFAnisotropy(BSDF);
 			Out.ClosureIndex					= InClosureIndex;
+            Out.bIsMegaLightsValid              = Out.bIsValid;
 
 			Out.Roughness				= SubstrateGetBSDFRoughness(BSDF);
 			Out.TopLayerRoughness		= Out.Roughness;
@@ -554,7 +557,6 @@ FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
 
 	Out.SceneDepth = ConvertFromDeviceZ(HairDeviceZ);
 	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0;
-	Out.bIsMegaLightsValid = Out.bIsValid;
 
 	if (Out.bIsValid)
 	{
@@ -585,6 +587,8 @@ FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
 			Out.Roughness    		= GBuffer.Roughness;
 		}
 	}
+
+	Out.bIsMegaLightsValid = Out.bIsValid;
 #endif
 	return Out;
 }
