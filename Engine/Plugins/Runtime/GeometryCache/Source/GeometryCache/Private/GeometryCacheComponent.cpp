@@ -26,6 +26,7 @@ UGeometryCacheComponent::UGeometryCacheComponent(const FObjectInitializer& Objec
 	ElapsedTime = 0.0f;
 	bRunning = true;
 	bLooping = true;
+	bInterpolateFrames = true;
 	bExtrapolateFrames = true;
 	PlayDirection = 1.0f;
 	StartTimeOffset = 0.0f;
@@ -106,13 +107,19 @@ void UGeometryCacheComponent::JumpAnimationToTime(float Time, bool bInIsRunning,
 	if (FGeometryCacheSceneProxy* CastedProxy = static_cast<FGeometryCacheSceneProxy*>(SceneProxy))
 	{
 		FGeometryCacheSceneProxy* InSceneProxy = CastedProxy;
-		float AnimationTime = Time;
-		float InPlaybackSpeed = ActualPlaybackSpeed;
-		float InMotionVectorScale = GetMotionVectorScale();
+		FGeometryCacheSceneProxy::FAnimationUpdateParameters UpdatedValues =
+		{
+			Time,
+			bInIsLooping,
+			bInBackwards,
+			ActualPlaybackSpeed,
+			GetMotionVectorScale(),
+			IsInterpolatingFrames()
+		};
 		ENQUEUE_RENDER_COMMAND(FGeometryCacheUpdateAnimation)(
-			[InSceneProxy, AnimationTime, bInIsLooping, bInBackwards, InPlaybackSpeed, InMotionVectorScale](FRHICommandList& RHICmdList)
+			[InSceneProxy, UpdatedValues](FRHICommandList& RHICmdList)
 			{
-				InSceneProxy->UpdateAnimation(RHICmdList, AnimationTime, bInIsLooping, bInBackwards, InPlaybackSpeed, InMotionVectorScale);
+				InSceneProxy->UpdateAnimation(RHICmdList, UpdatedValues);
 			});
 	}
 }
@@ -208,15 +215,19 @@ void UGeometryCacheComponent::TickComponent(float DeltaTime, enum ELevelTick Tic
 		if (FGeometryCacheSceneProxy* CastedProxy = static_cast<FGeometryCacheSceneProxy*>(SceneProxy))
 		{
 			FGeometryCacheSceneProxy* InSceneProxy = CastedProxy;
-			float AnimationTime = GetAnimationTime();
-			bool bInLooping = IsLooping();
-			bool bIsPlayingBackwards = IsPlayingReversed();
-			float InPlaybackSpeed = ActualPlaybackSpeed;
-			float InMotionVectorScale = GetMotionVectorScale();
+			FGeometryCacheSceneProxy::FAnimationUpdateParameters UpdatedValues =
+			{
+				GetAnimationTime(),
+				IsLooping(),
+				IsPlayingReversed(),
+				ActualPlaybackSpeed,
+				GetMotionVectorScale(),
+				IsInterpolatingFrames()
+			};
 			ENQUEUE_RENDER_COMMAND(FGeometryCacheUpdateAnimation)(
-				[InSceneProxy, AnimationTime, bInLooping, bIsPlayingBackwards, InPlaybackSpeed, ActualPlaybackSpeed, InMotionVectorScale](FRHICommandList& RHICmdList)
+				[InSceneProxy, UpdatedValues](FRHICommandList& RHICmdList)
 				{
-					InSceneProxy->UpdateAnimation(RHICmdList, AnimationTime, bInLooping, bIsPlayingBackwards, InPlaybackSpeed, InMotionVectorScale);
+					InSceneProxy->UpdateAnimation(RHICmdList, UpdatedValues);
 				});
 		}
 	}
@@ -455,6 +466,16 @@ bool UGeometryCacheComponent::IsLooping() const
 void UGeometryCacheComponent::SetLooping(const bool bNewLooping)
 {
 	bLooping = bNewLooping;
+}
+
+bool UGeometryCacheComponent::IsInterpolatingFrames() const
+{
+	return bInterpolateFrames;
+}
+
+void UGeometryCacheComponent::SetInterpolateFrames(const bool bNewInterpolating)
+{
+	bInterpolateFrames = bNewInterpolating;
 }
 
 bool UGeometryCacheComponent::IsExtrapolatingFrames() const

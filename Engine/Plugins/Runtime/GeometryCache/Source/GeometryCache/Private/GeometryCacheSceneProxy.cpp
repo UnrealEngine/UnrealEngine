@@ -100,6 +100,7 @@ FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Comp
 	Time = Component->GetAnimationTime();
 	bLooping = Component->IsLooping();
 	bExtrapolateFrames = Component->IsExtrapolatingFrames();
+	bInterpolateFrames = Component->IsInterpolatingFrames();
 	bAlwaysHasVelocity = true;
 	PlaybackSpeed = (Component->IsPlaying()) ? Component->GetPlaybackSpeed() : 0.0f;
 	MotionVectorScale = Component->GetMotionVectorScale();
@@ -578,14 +579,29 @@ uint32 FGeometryCacheSceneProxy::GetAllocatedSize(void) const
 	return static_cast<uint32>(FPrimitiveSceneProxy::GetAllocatedSize());
 }
 
-void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, float NewTime, bool bNewLooping, bool bNewIsPlayingBackwards, float NewPlaybackSpeed, float NewMotionVectorScale)
+void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, float NewTime, bool bNewLooping, bool bNewIsPlayingBackwards, float NewPlaybackSpeed, float NewMotionVectorScale, bool bNewInterpolateFrames)
 {
-	Time = NewTime;
-	bLooping = bNewLooping;
-	bIsPlayingBackwards = bNewIsPlayingBackwards;
-	PlaybackSpeed = NewPlaybackSpeed;
-	MotionVectorScale = NewMotionVectorScale;
+	FAnimationUpdateParameters UpdatedValues = 
+		{
+			NewTime,
+			bNewLooping,
+			bNewIsPlayingBackwards,
+			NewPlaybackSpeed,
+			NewMotionVectorScale,
+			bNewInterpolateFrames
+		};
+		UpdateAnimation(RHICmdList, UpdatedValues);
+}
+
+void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, const FAnimationUpdateParameters& UpdatedValues)
+{
+	Time = UpdatedValues.Time;
+	bLooping = UpdatedValues.bLooping;
+	bIsPlayingBackwards = UpdatedValues.bIsPlayingBackwards;
+	PlaybackSpeed = UpdatedValues.PlaybackSpeed;
+	MotionVectorScale = UpdatedValues.MotionVectorScale;
 	UpdatedFrameNum = GFrameNumber + 1;
+	bInterpolateFrames = UpdatedValues.bInterpolateFrames;
 
 	// Always update in render thread regardless of visibility, ray tracing or not
 	FrameUpdate(RHICmdList);
@@ -794,7 +810,7 @@ void FGeometryCacheSceneProxy::FrameUpdate(FRHICommandListBase& RHICmdList) cons
 			}
 
 			// Check if we can interpolate between the two frames we have available
-			const bool bCanInterpolate = TrackProxy->IsTopologyCompatible(TrackProxy->FrameIndex, TrackProxy->NextFrameIndex);
+			const bool bCanInterpolate = TrackProxy->IsTopologyCompatible(TrackProxy->FrameIndex, TrackProxy->NextFrameIndex) && bInterpolateFrames;
 
 			// Check if we have explicit motion vectors
 			const bool bHasMotionVectors = (

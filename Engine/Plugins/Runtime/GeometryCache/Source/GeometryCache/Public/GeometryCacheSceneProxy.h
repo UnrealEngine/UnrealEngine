@@ -307,7 +307,18 @@ public:
 	UE_API uint32 GetAllocatedSize(void) const;
 	// End FPrimitiveSceneProxy interface.
 
-	UE_API void UpdateAnimation(FRHICommandListBase& RHICmdList, float NewTime, bool bLooping, bool bIsPlayingBackwards, float PlaybackSpeed, float MotionVectorScale);
+	UE_API void UpdateAnimation(FRHICommandListBase& RHICmdList, float NewTime, bool bLooping, bool bIsPlayingBackwards, float PlaybackSpeed, float MotionVectorScale, bool bInterpolateFrames = true);
+
+	struct FAnimationUpdateParameters
+	{
+		float Time;
+		bool bLooping;
+		bool bIsPlayingBackwards;
+		float PlaybackSpeed;
+		float MotionVectorScale;
+		bool bInterpolateFrames;
+	};
+	UE_API void UpdateAnimation(FRHICommandListBase& RHICmdList, const FAnimationUpdateParameters& UpdatedValues);
 
 	/** Update world matrix for specific section */
 	UE_API void UpdateSectionWorldMatrix(const int32 SectionIndex, const FMatrix& WorldMatrix);
@@ -415,6 +426,7 @@ private:
 	uint32 bLooping : 1;
 	uint32 bIsPlayingBackwards : 1;
 	uint32 bExtrapolateFrames : 1;
+	uint32 bInterpolateFrames : 1;
 
 	/** Function used to create a new track proxy at construction */
 	TFunction<FGeomCacheTrackProxy*()> CreateTrackProxy;
