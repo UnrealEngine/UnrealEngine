@@ -307,7 +307,7 @@ void FFrontLayerTranslucencyGBufferMeshProcessor::CollectPSOInitializers(const F
 		return;
 	}
 
-	const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(Scene->GetShaderPlatform());
+	const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(SceneTexturesConfig.ShaderPlatform);
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
