@@ -6,17 +6,19 @@
 #include "Misc/AutomationTest.h"
 
 #include "AgentSkill.h"
+#include "EditorAssetLibrary.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
-#include "ObjectTools.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "ObjectTools.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
-#include "Tests/AgentSkillsTest.h"
+#include "Engine/Engine.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 
@@ -24,22 +26,27 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FAgentSkillSpec, "AI.ToolsetRegistry.AgentSkillSpec",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)	
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	FString MountPoint;
 	FString PackagePath;
+	UBlueprint* SkillBlueprint;
 	UAgentSkill* AgentSkill;
+	UAgentSkill* PromptSkill;
 END_DEFINE_SPEC(FAgentSkillSpec)
 
 void FAgentSkillSpec::Define()
 {
 	BeforeEach([this]()
 	{
-		MountPoint = "/Automation/";		
+		MountPoint = "/Automation/";
 		FPackageName::RegisterMountPoint(*MountPoint, FPaths::AutomationTransientDir());
 
 		PackagePath = MountPoint + TEXT("TestSkill");
 		UPackage* Package = CreatePackage(*PackagePath);
-		AgentSkill = NewObject<UAgentSkill>(Package, TEXT("TestSkill"), RF_Public | RF_Standalone);
+		SkillBlueprint = FKismetEditorUtilities::CreateBlueprint(
+			UAgentSkill::StaticClass(), Package, TEXT("TestSkill"), EBlueprintType::BPTYPE_Normal);
+
+		AgentSkill = Cast<UAgentSkill>(SkillBlueprint->GeneratedClass->GetDefaultObject());
 		AgentSkill->Description = "Testy test";
 		AgentSkill->Toolsets.Add(UAgentSkillToolset::StaticClass());
 		AgentSkill->Instructions = "Do important testy things.";
@@ -48,33 +55,54 @@ void FAgentSkillSpec::Define()
 		TArray<UPackage*> PackagesToSave;
 		PackagesToSave.Add(Package);
 		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false, false);
+
+		PromptSkill = Cast<UAgentSkill>(UAgentSkillCustomPrompt::StaticClass()->GetDefaultObject());
+		PromptSkill->Description = FString("CustomPrompt:");
 	});
 
 	AfterEach([this]()
 	{
+		PromptSkill->Description.Empty();
+		PromptSkill = nullptr;
+		AgentSkill = nullptr;
+		GEngine->ForceGarbageCollection(true);
+		UEditorAssetLibrary::DeleteLoadedAssets({ SkillBlueprint });
+		SkillBlueprint = nullptr;
+		PackagePath.Empty();
 		FPackageName::UnRegisterMountPoint(*MountPoint, FPaths::AutomationTransientDir());
 		MountPoint.Empty();
-		PackagePath.Empty();
-		AgentSkill = nullptr;
 	});
 
-
 	It("List skill summaries", [this]()
-	{		
+	{
 		TMap<FString, FString> Skills = UAgentSkillToolset::ListSkills();
-		FString* Description = Skills.Find(PackagePath);
-		TestTrue("Summary", Description != nullptr);
-		if (Description)
+
+		// AgentSkill in a native class
 		{
-			TestEqual("Summary", *Description, AgentSkill->Description);
+			FString* Description = Skills.Find(PromptSkill->GetClass()->GetPathName());
+			TestTrue("Summary", Description != nullptr);
+			if (Description)
+			{
+				TestEqual("Summary", *Description, PromptSkill->Description);
+			}
+		}
+		// AgentSkill in BP class.
+		{
+			FString* Description = Skills.Find(AgentSkill->GetClass()->GetPathName());
+			TestTrue("Summary", Description != nullptr);
+			if (Description)
+			{
+				TestEqual("Summary", *Description, AgentSkill->Description);
+			}
 		}
 	});
 
 	It("Get skill details", [this]()
 	{
+		FString ClassName = AgentSkill->GetClass()->GetPathName();
 		TMap<FString, FAgentSkillDetails> Summaries =
-			UAgentSkillToolset::GetSkills(TArray<FString>({ PackagePath }));
-		FAgentSkillDetails* Details = Summaries.Find(PackagePath);
+			UAgentSkillToolset::GetSkills(TArray<FString>({ ClassName }));
+		FAgentSkillDetails* Details = Summaries.Find(ClassName);
 		TestTrue("Details", Details != nullptr);
 		if (Details)
 		{

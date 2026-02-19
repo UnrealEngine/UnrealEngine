@@ -7,7 +7,7 @@
 
 #include "AgentSkillsTest.generated.h"
 
-UCLASS()
+UCLASS(Hidden)
 class UAgentSkillCustomPrompt : public UAgentSkill
 {
 	GENERATED_BODY()

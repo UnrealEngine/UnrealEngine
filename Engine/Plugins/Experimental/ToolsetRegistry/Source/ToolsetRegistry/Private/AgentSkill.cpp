@@ -2,11 +2,13 @@
 
 #include "AgentSkill.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Interfaces/ITargetPlatform.h"
 
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
+#include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/Toolset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
@@ -29,35 +31,50 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 {	
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-		
-	FARFilter Filter;
-	Filter.ClassPaths.Add(UAgentSkill::StaticClass()->GetClassPathName());
-	Filter.bRecursiveClasses = true;
-	TArray<FAssetData> AssetDataList;
-	AssetRegistry.GetAssets(Filter, AssetDataList);
-	
+
+	TSet<FTopLevelAssetPath> DerivedNames;
+	AssetRegistry.GetDerivedClassNames({ UAgentSkill::StaticClass()->GetClassPathName() }, {}, DerivedNames);
+
 	TMap<FString, FString> Summaries;
-	for (const auto& AssetData : AssetDataList)
+	for (const FTopLevelAssetPath& DerivedName : DerivedNames)
 	{
-		UObject* LoadedAsset = AssetData.GetAsset();
-		UAgentSkill* AgentSkill = Cast<UAgentSkill>(LoadedAsset);
-		if (AgentSkill)
+		// We ignore skeleton classes (contained in BPs) but consider all other AgentSkill subclasses.
+		if (!DerivedName.GetAssetName().ToString().StartsWith(TEXT("SKEL_")))
 		{
-			Summaries.Add(AssetData.PackageName.ToString(), AgentSkill->Description);
+			FString PathName = DerivedName.ToString();
+			UClass* LoadedClass = FSoftClassPath(PathName).TryLoadClass<UAgentSkill>();
+			if (LoadedClass)
+			{
+				UAgentSkill* AgentSkill = Cast<UAgentSkill>(LoadedClass->GetDefaultObject());
+				if (AgentSkill && !AgentSkill->Description.IsEmpty())
+				{
+					Summaries.Add(PathName, AgentSkill->Description);
+				}
+			}
+			else
+			{
+				UE_LOG(LogToolsetRegistry, Warning,
+					   TEXT("Unable to load AgentSkill subclass: %s"), *DerivedName.ToString());
+			}
 		}
 	}
+
 	return Summaries;
 }
 
 TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FString>& SkillPaths)
-{	
+{
 	TMap<FString, FAgentSkillDetails> Skills;
 	for (const auto& SkillPath : SkillPaths)
 	{
-		UAgentSkill* AgentSkill = LoadObject<UAgentSkill>(nullptr, SkillPath);
-		if (AgentSkill)
-		{			
-			Skills.Add(SkillPath, AgentSkill->GetDetails());
+		UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
+		if (AgentSkillClass)
+		{
+			UAgentSkill* AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
+			if (AgentSkill)
+			{
+				Skills.Add(SkillPath, AgentSkill->GetDetails());
+			}
 		}
 	}	
 	return Skills;
