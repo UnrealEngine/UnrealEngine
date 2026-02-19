@@ -18,6 +18,8 @@
 #include "Misc/StringOutputDevice.h"
 #include "Telemetry/TelemetryService.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #include "CommandLine/CmdLineParameters.h"
 #include "Logic/Validators/CoreRedirectsValidator.h"
@@ -195,6 +197,11 @@ void FModelInterface::Dispose() const
 {
 	ChangelistService->CancelP4Operations();
 
+	if (DescGenProcess != nullptr && DescGenProcess->IsRunning())
+	{
+		DescGenProcess->Stop();
+	}
+
 	if (GetInputEnabled())
 	{
 		ChangelistService->UpdateP4CLDescriptionSynchronously();
@@ -338,7 +345,68 @@ void FModelInterface::ParsePreSubmitOperations() const
 	PresubmitOperationsService->InitializeTasks(Tasks);
 }
 
+void FModelInterface::GenerateCLDescription()
+{
+	if (!Parameters.GeneralParameters.DescriptionGenProcess.IsEmpty() && (DescGenProcess == nullptr || !DescGenProcess->IsRunning()))
+	{
+		GeneratedDescription.Empty();
 
+		FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this](const FString& InOutput, const EProcessOutputType& InType)
+		{
+			if (InType == EProcessOutputType::ProcessError)
+			{
+				UE_LOG(LogSubmitTool, Error, TEXT("[Description Generation]: %s"), *InOutput);
+			}
+			else
+			{
+
+				if (InOutput.StartsWith(Parameters.GeneralParameters.DescriptionGenParsing))
+				{
+					UE_LOG(LogSubmitToolDebug, Log, TEXT("[Description Generation]: %s"), *InOutput);
+					FString Content = InOutput.RightChop(Parameters.GeneralParameters.DescriptionGenParsing.Len());
+
+					// Try to parse as JSON for multi-line support
+					TSharedPtr<FJsonObject> JsonObject;
+					TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Content);
+					if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
+					{
+						FString DescriptionValue;
+						if (JsonObject->TryGetStringField(TEXT("description"), DescriptionValue))
+						{
+							GeneratedDescription = DescriptionValue;
+						}
+					}
+					else
+					{
+						// Fallback to plain text for backwards compatibility
+						GeneratedDescription = Content;
+					}
+				}
+				else
+				{
+					UE_LOG(LogSubmitTool, Log, TEXT("[Description Generation]: %s"), *InOutput);
+				}
+			}
+		});
+
+		FOnCompleted CompleteHandler = FOnCompleted::CreateLambda([this](const int& InExitCode)
+		{
+			if(InExitCode == 0 && !GeneratedDescription.IsEmpty())
+			{
+				ChangelistService->SetCLDescription(GeneratedDescription);
+				TagService->ReApplyTags();
+				ValidateCLDescription();
+			}
+			else
+			{
+				UE_LOG(LogSubmitTool, Error, TEXT("[Description Generation]: Process exited with code %d"), InExitCode);
+			}
+		});
+
+		DescGenProcess = MakeUnique<FProcessWrapper>(TEXT("Description Gen Proc"), FConfiguration::Substitute(Parameters.GeneralParameters.DescriptionGenProcess), FConfiguration::Substitute(Parameters.GeneralParameters.DescriptionGenArgs), CompleteHandler, LineHandler);
+		DescGenProcess->Start();
+	}
+}
 
 void FModelInterface::SetCLDescription(const FText& newDescription, bool DoNotInvalidate)
 {

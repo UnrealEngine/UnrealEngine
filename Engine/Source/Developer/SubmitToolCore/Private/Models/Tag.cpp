@@ -141,6 +141,35 @@ void FTag::SetValues(const TArray<FString>& InValues)
 	}
 }
 
+void FTag::SetValues(TArray<FString>&& InValues)
+{
+	bIsDirty = true;
+	this->TagValues = MoveTemp(InValues);
+
+	for(size_t i = 0; i<TagValues.Num();++i)
+	{
+		bool removedChar;
+		do
+		{
+			removedChar = false;
+			for(const FString& Delim : SplittedDelims)
+			{
+				bool localRemoved;
+				do
+				{
+					TagValues[i].TrimCharInline(Delim[0], &localRemoved);
+					removedChar |= localRemoved;
+				} while(localRemoved);
+			}
+		} while(removedChar);
+	}
+
+	if(OnTagUpdated.IsBound())
+	{
+		OnTagUpdated.Broadcast(*this);
+	}
+}
+
 const TArray<FString> FTag::GetValues(bool bEvenIfDisabled) const
 {
 	if(IsEnabled() || bEvenIfDisabled)

@@ -349,6 +349,7 @@ void FChangelistService::UpdateCachedChangelistData()
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\n - Original Description '%s'\n - Submit Tool Description '%s'\n - New Description '%s'"),
 			*Changelist.Description, *CLDescription, *NewChangelist.Description);
 
+		CLDescription = NewChangelist.Description;
 		ChangeType |= ETaskArea::Changelist;
 	}
 
@@ -382,7 +383,6 @@ void FChangelistService::UpdateCachedChangelistData()
 		PrintFilesAndShelvedFiles();
 	}
 
-	CLDescription = NewChangelist.Description;
 	Changelist = NewChangelist;
 
 	if (bNewLocalFiles || bNewShelf)

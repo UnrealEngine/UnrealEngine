@@ -195,7 +195,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 		.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType) { if(CommitType != ETextCommit::OnEnter) { ModelInterface->ValidateCLDescription(); }})
 		.AutoWrapText(true)
 		.OnIsTypedCharValid(FOnIsTypedCharValid::CreateLambda([](const TCHAR) { return true; }))
-		.IsReadOnly_Lambda([]{ return !FModelInterface::GetInputEnabled();});
+		.IsReadOnly_Lambda([this]{ return !FModelInterface::GetInputEnabled() || ModelInterface->IsDescriptionGenerationRunning();});
 
 	FString PerforceClientName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
@@ -228,12 +228,88 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
 					.AutoWidth()
 					[
 						SNew(STextBlock)
 						.Font(FAppStyle::Get().GetFontStyle("SmallFontBold"))
 						.Text(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDesc", "Changelist Description"))
 					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SButton)
+						.Visibility_Lambda([this] { return ModelInterface->GetParameters().GeneralParameters.DescriptionGenDocumentationUrl.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+						.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+						.IsFocusable(false)
+						.ToolTipText(FText::FromString(ModelInterface->GetParameters().GeneralParameters.DescriptionGenTooltip))
+						.Cursor(EMouseCursor::Hand)
+						.OnClicked_Lambda([this]()
+							{
+								if (!ModelInterface->GetParameters().GeneralParameters.DescriptionGenDocumentationUrl.IsEmpty())
+								{
+									FPlatformProcess::LaunchURL(*ModelInterface->GetParameters().GeneralParameters.DescriptionGenDocumentationUrl, nullptr, nullptr);
+								}
+
+								return FReply::Handled();
+							})
+						[
+							SNew(SImage)
+								.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.DocumentationHelp"))
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(5, 0, 0, 0)
+					[
+						SNew(SButton)
+						.ContentPadding(-3)
+						.Visibility_Lambda([this] { return ModelInterface->GetParameters().GeneralParameters.DescriptionGenProcess.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+						.IsEnabled_Lambda([this] { return !ModelInterface->IsDescriptionGenerationRunning(); })
+						.IsFocusable(true)
+						.ToolTipText(FText::FromString(TEXT("Generate Description")))
+						.OnClicked_Lambda([this]()
+						{
+							ModelInterface->GenerateCLDescription();
+							return FReply::Handled();
+						})
+						[
+							SNew(SHorizontalBox)
+							+SHorizontalBox::Slot()
+							.Padding(0,0,2,0)
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Center)
+							.AutoWidth()
+							[
+								SNew(SImage)
+								.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.Generate"))
+							]
+							+SHorizontalBox::Slot()
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Center)
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.Font(FAppStyle::Get().GetFontStyle("SmallFontBold"))
+								.Text(FText::FromString(TEXT("Generate")))
+							]
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(5, 0)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SThrobber)
+							.NumPieces(3)
+							.Visibility_Lambda([this]()
+							{
+								return ModelInterface->IsDescriptionGenerationRunning()
+									? EVisibility::Visible
+									: EVisibility::Collapsed;
+							})
+					]
+
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.f)
 					[
@@ -243,6 +319,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					// STREAM 
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
 					.AutoWidth()
 					[
 						SNew(STextBlock)
@@ -251,6 +328,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					]
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
 					.Padding(5, 0, 0, 0)
 					.AutoWidth()
 					[
@@ -262,6 +340,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					// WORKSPACE
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
 					.Padding(15, 0, 0, 0)
 					.AutoWidth()
 					[
@@ -271,6 +350,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					]
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
 					.Padding(5, 0, 0, 0)
 					.AutoWidth()
 					[

@@ -14,8 +14,8 @@ public:
 	FTagService(const FSubmitToolParameters& InParameters, TSharedPtr<FChangelistService> clService);
 
 	void ParseCLDescription();
+	void ReApplyTags();
 
-	void RegisterTransientTag(FTagDefinition Definition);
 	void ApplyTag(const FString& tagID);
 	void ApplyTag(FTag& tag);
 	void UpdateTagsInCL();

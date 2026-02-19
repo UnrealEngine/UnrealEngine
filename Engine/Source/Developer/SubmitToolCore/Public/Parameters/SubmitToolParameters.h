@@ -69,6 +69,21 @@ struct FGeneralParameters
 
 	UPROPERTY()
 	TArray<FString> SyncOnStartupPaths;
+
+	UPROPERTY()
+	FString DescriptionGenProcess;
+
+	UPROPERTY()
+	FString DescriptionGenTooltip;
+
+	UPROPERTY()
+	FString DescriptionGenArgs;
+
+	UPROPERTY()
+	FString DescriptionGenParsing;
+
+	UPROPERTY()
+	FString DescriptionGenDocumentationUrl;
 };
 
 USTRUCT()

@@ -99,6 +99,7 @@ public:
 	void RegisterTagUpdatedCallback(const FTagUpdated::FDelegate Callback)			{ TagService->OnTagUpdated.Add(Callback); }
 
 	void SetCLDescription(const FText& newDescription, bool DoNotInvalidate = false);
+	void GenerateCLDescription();
 	void SendDescriptionToP4() const;
 	void UpdateCLFromP4Async() const;
 	const FString& GetCLDescription() const											{ return ChangelistService->GetCLDescription(); }
@@ -130,6 +131,8 @@ public:
 	const TArray<TWeakPtr<const FValidatorBase>>& GetPreSubmitOperations() const	{ return PresubmitOperationsService->GetTasks(); }
 	void CancelValidations(const FName& InValidatorId = FName(), bool InbAsFailed = false) const { ValidationService->StopTasks(InValidatorId, InbAsFailed); }
 	void CheckForFileEdits() const													{ ValidationService->CheckForLocalFileEdit(); }
+
+	bool IsDescriptionGenerationRunning() const										{ return DescGenProcess != nullptr && DescGenProcess->IsRunning(); }
 
 	FDelegateHandle AddSingleValidatorFinishedCallback
 		(const FOnSingleTaskFinished::FDelegate& Callback) const					{ return ValidationService->OnSingleTaskFinished.Add(Callback); }
@@ -258,6 +261,8 @@ private:
 	FDelegateHandle OnValidationFinishedHandle;
 	FDelegateHandle OnPresubmitFinishedHandle;
 	FDelegateHandle OnSingleValidationFinishedHandle;
+	TUniquePtr<FProcessWrapper> DescGenProcess;
+	FString GeneratedDescription;
 
 	TSharedPtr<ISTSourceControlService> SourceControlService;
 	TSharedPtr<FChangelistService> ChangelistService;

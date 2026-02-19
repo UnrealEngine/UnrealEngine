@@ -35,6 +35,30 @@ void FTagService::ParseCLDescription()
 	}
 }
 
+void FTagService::ReApplyTags()
+{
+	TArray<FTag*> TagsToReApply;
+
+	for (TPair<FString, FTag>& TagPair : RegisteredTags)
+	{
+		if (TagPair.Value.StartPos != std::numeric_limits<size_t>::max() && !GetCLDescription().Contains(TagPair.Value.Definition.TagId))
+		{
+			TagPair.Value.StartPos = std::numeric_limits<size_t>::max();
+			TagPair.Value.LastSize = std::numeric_limits<size_t>::max();
+			TagPair.Value.SetTagState(ETagState::Unchecked);
+			TagsToReApply.Add(&TagPair.Value);
+		}
+	}
+
+	for (FTag* Tag : TagsToReApply)
+	{
+		ApplyTag(*Tag);
+	}
+
+	// Parse to ensure we're matching the current description
+	ParseCLDescription();
+}
+
 void FTagService::ApplyTag(const FString& tagID)
 {
 	FTag* tag = GetTag(tagID);

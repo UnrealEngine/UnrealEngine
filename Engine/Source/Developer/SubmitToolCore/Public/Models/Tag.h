@@ -24,7 +24,27 @@ public:
 	FTag(const FTagDefinition& def, size_t start);
 
 	FTag(const FTag& InOther) : FTag(InOther.Definition, InOther.StartPos)
-	{}
+	{
+		TagValues = InOther.TagValues;
+		TagKeyValue = InOther.TagKeyValue;
+
+		ValidationState = ETagState::Unchecked;
+		bIsDirty = InOther.bIsDirty;
+		OnTagUpdated = InOther.OnTagUpdated;
+	}
+
+	FTag(FTag && InOther) : FTag(InOther.Definition, InOther.StartPos)
+	{
+		TagValues = MoveTemp(InOther.TagValues);
+		TagKeyValue = MoveTemp(InOther.TagKeyValue);
+
+		ValidationState = ETagState::Unchecked;
+		bIsDirty = MoveTemp(InOther.bIsDirty);
+		OnTagUpdated = MoveTemp(InOther.OnTagUpdated);
+	}
+
+	FTag& operator=(const FTag& InOther) = delete;
+	FTag& operator=(FTag&& InOther) = delete;
 
 	FString GetFullTag() const;
 	bool ParseTag(const FString& source);
@@ -33,6 +53,7 @@ public:
 	FString GetValuesText() const;
 
 	void SetValues(const TArray<FString>& InValues); 
+	void SetValues(TArray<FString>&& InValues );
 	const TArray<FString> GetValues(bool bIncludeInactive = false) const;
 
 	const FTagValidationConfig& GetCurrentValidationConfig(const TArray<FSCFileRef>& InDepotPaths) const;
