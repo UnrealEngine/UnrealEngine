@@ -1804,28 +1804,28 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_EXTRACTLAYOUTBLOCK:
         {
-            const uint8* data = Program.GetOpArgsPointer(Item.At);
+            const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-            OP::ADDRESS source;
-            FMemory::Memcpy( &source, data, sizeof(OP::ADDRESS) );
-            data += sizeof(OP::ADDRESS);
+            OP::ADDRESS SourceAddress;
+            FMemory::Memcpy(&SourceAddress, Data, sizeof(OP::ADDRESS));
+            Data += sizeof(OP::ADDRESS);
 
             uint16 LayoutIndex;
-			FMemory::Memcpy( &LayoutIndex, data, sizeof(uint16) );
-            data += sizeof(uint16);
+			FMemory::Memcpy(&LayoutIndex, Data, sizeof(uint16));
+            Data += sizeof(uint16);
 
-            uint16 blockCount;
-			FMemory::Memcpy( &blockCount, data, sizeof(uint16) );
-            data += sizeof(uint16);
+            uint16 BlockCount;
+			FMemory::Memcpy(&BlockCount, Data, sizeof(uint16));
+            Data += sizeof(uint16);
 
             switch (Item.Stage)
             {
             case 0:
 			{
-				if (source)
+				if (SourceAddress)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(source, Item));
+							FScheduledOp(SourceAddress, Item));
 				}
 				else
 				{
@@ -1839,26 +1839,29 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(source, Item));
+					TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(SourceAddress, Item));
 					StoreMesh(Item, SourceMesh);
 				}
 				else
 				{
-					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(source, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(SourceAddress, Item));
 
 					// Access with memcpy necessary for unaligned memory access issues.
-					uint64 blocks[512];
-					check(blockCount< 512);
-					FMemory::Memcpy(blocks, data, sizeof(uint64)*FMath::Min(512,int32(blockCount)));
+					uint64 Blocks[512];
+					check(BlockCount < 512);
+
+					BlockCount = FMath::Min(512, int32(BlockCount));
+					FMemory::Memcpy(Blocks, Data, sizeof(uint64)*BlockCount);
 
 					if (Source)
 					{
 						TManagedPtr<FMesh> Result = CreateMesh();
 						bool bOutSuccess;
 
-						if (blockCount > 0)
+						if (BlockCount > 0)
 						{
-							MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, blockCount, blocks, bOutSuccess);
+							TArrayView<uint64> BlockIds(Blocks, BlockCount);
+							MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, BlockIds, bOutSuccess);
 						}
 						else
 						{
