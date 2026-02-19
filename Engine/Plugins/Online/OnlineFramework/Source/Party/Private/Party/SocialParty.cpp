@@ -357,8 +357,9 @@ bool USocialParty::TryInviteUser(const USocialUser& UserToInvite, const ESocialP
 		}
 
 		const ULocalPlayer* PerformingPlayer = UserToInvite.GetOwningToolkit().GetOwningLocalPlayerPtr();
-
-		if ((UserPlatformId.IsValid() && bIsOnlineOnPlatform) && 
+		bool  bMustSendPlatformInvite = USocialSettings::MustAlwaysSendPlatformSessionInvites();
+		
+		if ((UserPlatformId.IsValid() && (bMustSendPlatformInvite || bIsOnlineOnPlatform)) && 
 			(!UserPrimaryId.IsValid() || bPreferPlatformInvite) && 
 			!IsInviteRateLimited(UserToInvite, ESocialSubsystem::Platform))
 		{

@@ -60,6 +60,7 @@ public:
 	static UE_API int32 GetDefaultMaxPartySize();
 	static UE_API bool ShouldPreferPlatformInvites();
 	static UE_API bool MustSendPrimaryInvites();
+	static UE_API bool MustAlwaysSendPlatformSessionInvites();
 	static UE_API bool ShouldLeavePartyOnDisconnect();
 	static UE_API bool ShouldSetDesiredPrivacyOnLocalPlayerBecomesLeader();
 	static UE_API float GetUserListAutoUpdateRate();
@@ -99,6 +100,10 @@ private:
 	/** If true, always send invites using the publisher's system even if already sent via a platform system */
 	UPROPERTY(config)
 	bool bMustSendPrimaryInvites = false;
+	
+	/** Some platforms require a platform invite to be sent along with the in-game invitation, even if the players are not friends in the platform */
+	UPROPERTY(config)
+	bool bMustAlwaysSendPlatformInvites=true;
 
 	/** Should we leave a party when it enters the disconnected state? */
 	UPROPERTY(config)
