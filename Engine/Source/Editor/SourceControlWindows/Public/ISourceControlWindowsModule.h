@@ -26,8 +26,14 @@ struct SSubmitOverrideParameters
 	FString Description;
 };
 
-DECLARE_DELEGATE_RetVal_TwoParams(FSubmitOverrideReply, FCanSubmitOverrideDelegate, const SSubmitOverrideParameters& InParameters /*InParameters*/, FText* ErrorMessageOut);
-DECLARE_DELEGATE_RetVal_OneParam(FSubmitOverrideReply, FSubmitOverrideDelegate, const SSubmitOverrideParameters& InParameters /*InParameters*/);
+struct FSubmitTitleOverrideParameters
+{
+	TUnion<FString, TArray<FString>> ToSubmit;
+};
+
+DECLARE_DELEGATE_RetVal_TwoParams(FSubmitOverrideReply, FCanSubmitOverrideDelegate, const SSubmitOverrideParameters& /*InParameters*/, FText* /*ErrorMessageOut*/);
+DECLARE_DELEGATE_RetVal_OneParam(FSubmitOverrideReply, FSubmitOverrideDelegate, const SSubmitOverrideParameters& /*InParameters*/);
+DECLARE_DELEGATE_RetVal_OneParam(FText, FSubmitTitleOverrideDelegate, const FSubmitTitleOverrideParameters& /*InParameters*/);
 
 class ISourceControlWindowsModule : public IModuleInterface
 {
@@ -65,4 +71,6 @@ public:
 
 	FCanSubmitOverrideDelegate CanSubmitOverrideDelegate;
 	FSubmitOverrideDelegate SubmitOverrideDelegate;
+
+	FSubmitTitleOverrideDelegate SubmitTitleOverrideDelegate;
 };

@@ -2535,10 +2535,18 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 	// The description once edited by the user in the Submit window.
 	FText UserEditChangelistDescription = ChangelistDescriptionToSubmit;
 
+	// The title from the window
+	FSubmitTitleOverrideParameters SubmitTitleOverrideParameters;
+	SubmitTitleOverrideParameters.ToSubmit.SetSubtype<FString>(ChangelistState->GetChangelist()->GetIdentifier());
+
+	const FText Title = ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.IsBound()
+		? ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
+		: NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit");
+
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
-		.Title(NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit"))
+		.Title(Title)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(800, 600))
+		.ClientSize(FVector2D(800, 700))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 
