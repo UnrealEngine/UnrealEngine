@@ -8210,6 +8210,14 @@ void UNetDriver::ProcessRemoteFunction(
 			LocalOutParms = UE::Net::Private::CopyOutParametersToLocalParameters(Function, OutParms, Parameters, TargetObj);
 		}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (!UE::RemoteObject::Handle::IsOwned(Actor) || !UE::RemoteObject::Handle::IsOwned(SubObject))
+		{
+			UE::RemoteObject::Serialization::Network::EnqueueRPC(Actor, SubObject, Function, Parameters);
+			return;
+		}
+#endif
+
 		if (ReplicationSystem)
 		{
 			if (bIsServerMulticast)

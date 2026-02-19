@@ -6,8 +6,10 @@
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Class.h"
+#include "UObject/Field.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/ObjectHandle.h"
+#include "UObject/UObjectAnnotation.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/UObjectThreadContext.h"
@@ -1569,3 +1571,179 @@ UObject* FindCanonicalRootObjectForSerialization(UObject* Object)
 }
 
 } // namespace UE::RemoteObject::Serialization
+
+namespace UE::RemoteObject::Serialization::Network
+{
+	// List of RPCs while borrowed per-object (Annotations are temporary data you can attach to UObjects)
+	COREUOBJECT_API FUObjectAnnotationSparse<FBorrowedRpcAnnotations, /*bAutoRemove=*/true> RemoteObjects_QueuedRPCs;
+
+	class FRemoteObjectReferenceWriter : public FMemoryWriter
+	{
+	public:
+		FRemoteObjectReferenceWriter(TArray<uint8>& InBytes)
+			: FMemoryWriter(InBytes)
+		{
+		}
+
+		virtual FArchive& operator<<(UObject*& Obj) override
+		{
+			FRemoteObjectReference RemoteReference { FObjectPtr(Obj) };
+			RemoteReference.Serialize(*this);
+			return *this;
+		}
+
+		virtual FArchive& operator<<(FObjectPtr& Value) override 
+		{
+			FRemoteObjectReference RemoteReference(Value);
+			RemoteReference.Serialize(*this);
+			return *this;
+		}
+
+		virtual FArchive& operator<<(FWeakObjectPtr& Value) override
+		{
+			FRemoteObjectReference RemoteReference(Value);
+			RemoteReference.Serialize(*this);
+			return *this;
+		}
+
+		virtual FArchive& operator<<(FLazyObjectPtr& Value) override { return FArchiveUObject::SerializeLazyObjectPtr(*this, Value); }
+		virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
+		virtual FArchive& operator<<(FSoftObjectPath& Value) override { return FArchiveUObject::SerializeSoftObjectPath(*this, Value); }
+	};
+
+	class FRemoteObjectReferenceReader : public FMemoryReader
+	{
+	public:
+		FRemoteObjectReferenceReader(TArray<uint8>& InBytes)
+			: FMemoryReader(InBytes)
+		{
+		}
+
+		virtual FArchive& operator<<(UObject*& Obj) override
+		{
+			FRemoteObjectReference RemoteReference;
+			RemoteReference.Serialize(*this);
+			Obj = RemoteReference.Resolve();
+			return *this;
+		}
+
+		virtual FArchive& operator<<(FObjectPtr& Value) override 
+		{
+			FRemoteObjectReference RemoteReference;
+			RemoteReference.Serialize(*this);
+			Value = RemoteReference.ToObjectPtr();
+			return *this;
+		}
+
+		virtual FArchive& operator<<(FWeakObjectPtr& Value) override
+		{
+			FRemoteObjectReference RemoteReference;
+			RemoteReference.Serialize(*this);
+			Value = RemoteReference.ToWeakPtr();
+			return *this;
+		}
+
+		virtual FArchive& operator<<(FLazyObjectPtr& Value) override { return FArchiveUObject::SerializeLazyObjectPtr(*this, Value); }
+		virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
+		virtual FArchive& operator<<(FSoftObjectPath& Value) override { return FArchiveUObject::SerializeSoftObjectPath(*this, Value); }
+	};
+
+	void EnqueueRPC(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parameters)
+	{
+		// Serialize Parameters, taking into account objects need to be stored as remote object references
+		TArray<uint8> SerializedParams;
+		{
+			FRemoteObjectReferenceWriter RemoteObjectReferenceWriter(SerializedParams);
+			FStructuredArchiveFromArchive StructuredRemoteObjectReferenceArchive(RemoteObjectReferenceWriter);
+
+			for (TFieldIterator<FProperty> PropertyIt(Function); PropertyIt && PropertyIt->HasAnyPropertyFlags(CPF_Parm); ++PropertyIt)
+			{
+				uint8* Param = PropertyIt->ContainerPtrToValuePtr<uint8>(Parameters);
+				PropertyIt->SerializeItem(StructuredRemoteObjectReferenceArchive.GetSlot(), Param);
+			}
+		}
+
+		// Append the data to the existing annotation (or create a new one)
+		FBorrowedRpcAnnotations AnnotationInstance = RemoteObjects_QueuedRPCs.GetAndRemoveAnnotation(RootObject);
+		FBorrowedRpcAnnotations::FBorrowedSerializedRPC& BorrowedRPC = AnnotationInstance.SerializedRPCs.Emplace_GetRef();
+
+		// Create an entry in the annotations for this RPC
+		BorrowedRPC.SubObject = SubObject;
+		BorrowedRPC.FunctionName = Function->GetFName();
+		BorrowedRPC.Params = MoveTemp(SerializedParams);
+
+		// Store the modified annotation back
+		RemoteObjects_QueuedRPCs.AddAnnotation(RootObject, MoveTemp(AnnotationInstance));
+
+		UE_LOGF(LogRemoteSerialization, Verbose, "Enqueing RPC %ls on root object %ls and sub-object %ls", *Function->GetName(), *GetNameSafe(RootObject), *GetNameSafe(SubObject));
+	}
+
+	void SerializeRPCQueue(UObject* RootObject, FArchive& Ar)
+	{
+		// Remove if saving (or create if none exists / loading).
+		FBorrowedRpcAnnotations AnnotationInstance = RemoteObjects_QueuedRPCs.GetAndRemoveAnnotation(RootObject);
+		AnnotationInstance.Serialize(Ar);
+
+		// If we're loading, add our annotation back for PostMigrate to handle it correctly
+		if (Ar.IsLoading() && !AnnotationInstance.IsDefault())
+		{
+			RemoteObjects_QueuedRPCs.AddAnnotation(RootObject, MoveTemp(AnnotationInstance));
+		}
+	}
+
+	void ProcessRPC(UObject* TargetObject, FBorrowedRpcAnnotations::FBorrowedSerializedRPC& RPC)
+	{
+		UFunction* Function = TargetObject->FindFunction(RPC.FunctionName);
+		if (!Function)
+		{
+			UE_LOGF(LogRemoteSerialization, Warning, "Cannot find function %ls on object %ls", *RPC.FunctionName.ToString(), *TargetObject->GetName());
+			return;
+		}
+
+		uint8* Params = static_cast<uint8*>(FMemory_Alloca(Function->ParmsSize));
+		FMemory::Memzero(Params, Function->ParmsSize);
+
+		for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			It->InitializeValue_InContainer(Params);
+		}
+
+		// Deserailize RPC arguments into memory.
+		FRemoteObjectReferenceReader RemoteObjectReferenceReader(RPC.Params);
+		FStructuredArchiveFromArchive StructuredRemoteObjectReferenceArchive(RemoteObjectReferenceReader);
+
+		for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			uint8* PropertyMemory = It->ContainerPtrToValuePtr<uint8>(Params);
+			It->SerializeItem(StructuredRemoteObjectReferenceArchive.GetSlot(), PropertyMemory);
+		}
+
+		// Call the RPC function.
+		UE_LOGF(LogRemoteSerialization, Verbose, "Processing queued RPC %ls on %ls", *Function->GetName(), *TargetObject->GetName());
+		TargetObject->ProcessEvent(Function, Params);
+
+		for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			It->DestroyValue_InContainer(Params);
+		}
+	}
+
+	void ProcessRPCQueue(UObject* RootObject)
+	{
+		FBorrowedRpcAnnotations AnnotationInstance = RemoteObjects_QueuedRPCs.GetAndRemoveAnnotation(RootObject);
+
+		for (FBorrowedRpcAnnotations::FBorrowedSerializedRPC& RPC : AnnotationInstance.SerializedRPCs)
+		{
+			UObject* SubObject = RPC.SubObject.Get();
+			UObject* TargetObject = SubObject ? SubObject : RootObject;
+
+			if (!TargetObject)
+			{
+				UE_LOGF(LogRemoteSerialization, Error, "Cannot find the target object for function %ls on root object %ls", *RPC.FunctionName.ToString(), *GetNameSafe(RootObject));
+				continue;
+			}
+
+			ProcessRPC(TargetObject, RPC);
+		}
+	}
+}

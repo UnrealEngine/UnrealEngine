@@ -5104,9 +5104,13 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 
 		const bool bAttachControllerToConnection = (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership);
 
-		// Make sure to update NetConnection of a player controller that was loaned and is now returning, because the pointer will 
-		// be set to null when serialized.
-		const bool bUpdateNetConnection = (bAttachControllerToConnection || MigrationRecvType == EObjectMigrationRecvType::ReturnedLoan);
+		// Update the NetConnection on the player controller because it will be set to null when serialized. It's important that the NetConnection variable
+		// is always updated, even when borrowed, because there is code that depends on that value and won't work if it's null.
+		const bool bUpdateNetConnection = (
+			bAttachControllerToConnection || 
+			MigrationRecvType == EObjectMigrationRecvType::ReturnedLoan || 
+			MigrationRecvType == EObjectMigrationRecvType::Borrowed
+		);
 
 		if (bUpdateNetConnection)
 		{

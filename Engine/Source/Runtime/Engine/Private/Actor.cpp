@@ -1089,6 +1089,8 @@ void AActor::Serialize(FArchive& Ar)
 		Ar << MigrationFlags;
 		Ar << OwnedComponents;
 
+		UE::RemoteObject::Serialization::Network::SerializeRPCQueue(this, Ar);
+
 		if (Ar.IsLoading())
 		{
 			// When migrating actors are in a state after BeginPlay has been called but we need to call SetLifeSpan to initialize local timer
@@ -1402,6 +1404,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		{
 			ensureMsgf(!bActorIsBeingDestroyed, TEXT("We do not want to be assigned ownership of Actors that have already been destroyed. We do not yet know what to do with it."));
 
+			// Any queued up RPCs will be processed when the deferred start replication is processed.
 			UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorDefer(this);
 
 			// Each component will be in charge of registering itself in its own PostMigrate, but we must register
@@ -1414,6 +1417,9 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		}
 		else if (MigrationRecvType == EObjectMigrationRecvType::ReturnedLoan)
 		{
+			// Process any RPCs for this actor and its sub-objects (assumes the actor and its sub-objects have already been registered with Iris).
+			UE::RemoteObject::Serialization::Network::ProcessRPCQueue(this);
+
 			FActorLoanedState LoanedState = RemoteObjects_ActorLoanedStates.GetAndRemoveAnnotation(this);
 			if (bActorIsBeingDestroyed)
 			{

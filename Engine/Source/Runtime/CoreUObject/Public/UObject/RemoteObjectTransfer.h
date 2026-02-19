@@ -169,6 +169,31 @@ inline UClass* FSerializedRemoteObjectIterator::GetClass() const
 	return Cast<UClass>(Data.PathNames[Data.SerializedObjectHeaders[Index].ClassIndex].Resolve(Data.Tables));
 }
 
+namespace UE::RemoteObject::Serialization::Network
+{
+	/** 
+	 * Add a RPC, and its arguments, for an object to a queue to be processed later.
+	 *
+	 * There is a queue per root object that contains all RPCs for that root object or any of its sub-objects.
+	 *
+	 * If SubObject is null then its assumed the RPC is for the actor.
+	 */
+	COREUOBJECT_API void EnqueueRPC(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parameters);
+
+	/**
+	 * Serialize and deserialize and RPC queue for a root object.
+	 *
+	 * Each RPC that is serialized will be removed from the root object's queue, while each RPC that is deserialized
+	 * will be added to the root object's queue.
+	 */
+	COREUOBJECT_API void SerializeRPCQueue(UObject* RootObject, FArchive& Ar);
+
+	/** 
+	 * Process all RPCs queued up for a root object and its components and sub-objects.
+	 */
+	COREUOBJECT_API void ProcessRPCQueue(UObject* RootObject);
+}
+
 namespace UE::RemoteObject::Transfer
 {
 	/** Information for performing a migration (send) an object to a remote server */

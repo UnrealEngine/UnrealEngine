@@ -1088,6 +1088,11 @@ void AActor::FillReplicationParams(const FFillReplicationParamsContext& Context,
 void AActor::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	UpdateOwningNetConnection();
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Process any RPCs for this actor and its sub-objects (assumes the actor and its sub-objects have already been registered with Iris).
+	UE::RemoteObject::Serialization::Network::ProcessRPCQueue(this);
+#endif
 }
 
 void AActor::OnStopReplicationForIris(const FOnStopReplicationParams&)
