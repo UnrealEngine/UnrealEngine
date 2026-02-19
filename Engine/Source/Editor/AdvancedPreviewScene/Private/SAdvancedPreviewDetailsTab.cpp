@@ -15,6 +15,7 @@
 
 #include "AdvancedPreviewScene.h"
 #include "IDetailRootObjectCustomization.h"
+#include "Misc/MessageDialog.h"
 
 #define LOCTEXT_NAMESPACE "SPrettyPreview"
 
@@ -43,11 +44,6 @@ SAdvancedPreviewDetailsTab::~SAdvancedPreviewDetailsTab()
 		DefaultSettings->OnAssetViewerProfileAddRemoved().Remove(AddRemoveProfileDelegate);
 		DefaultSettings->OnAssetViewerSettingsPostUndo().Remove(PostUndoDelegate);
 		DefaultSettings->Save();
-	}
-
-	if (const TSharedPtr<FAdvancedPreviewScene> PreviewScene = PreviewScenePtr.Pin())
-	{
-		PreviewScene->OnProfileChanged().RemoveAll(this);	
 	}
 }
 
@@ -142,8 +138,6 @@ void SAdvancedPreviewDetailsTab::Construct(const FArguments& InArgs, const TShar
 
 	UpdateProfileNames();
 	UpdateSettingsView();
-
-	InPreviewScene->OnProfileChanged().AddSP(this, &SAdvancedPreviewDetailsTab::OnProfileChanged);
 }
 
 void SAdvancedPreviewDetailsTab::ComboBoxSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
@@ -306,14 +300,30 @@ FReply SAdvancedPreviewDetailsTab::CloneProfileButtonClick()
 FReply SAdvancedPreviewDetailsTab::RemoveOrResetProfileButtonClick()
 {
 	const FPreviewSceneProfile& CurrentProfile = DefaultSettings->Profiles[ProfileIndex];
-	
+
+	const FText ActionText = CurrentProfile.bIsEngineDefaultProfile 
+		? LOCTEXT("ResetSceneProfile", "Reset Preview Scene Profile")
+		: LOCTEXT("RemoveSceneProfile", "Remove Preview Scene Profile");
+
+	const EAppReturnType::Type Result = FMessageDialog::Open(
+		EAppMsgType::YesNo,
+		FText::FormatOrdered(
+			LOCTEXT("RemoveOrResetProfileDialogMessage", "Do you want to perform this action?\n{0}"),
+			ActionText
+		)
+	);
+
+	if (Result == EAppReturnType::No || Result == EAppReturnType::Cancel)
+	{
+		return FReply::Handled();
+	}
+
+	const FScopedTransaction Transaction(ActionText);
+	DefaultSettings->Modify();
+
 	if (CurrentProfile.bIsEngineDefaultProfile)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("ResetSceneProfile", "Reset Preview Scene Profile"));
-		DefaultSettings->Modify();
-
-		const FPreviewSceneProfile* DefaultEditorProfile = GetMutableDefault<UDefaultEditorProfiles>()->GetProfile(CurrentProfile.ProfileName);
-		if (DefaultEditorProfile)
+		if (const FPreviewSceneProfile* DefaultEditorProfile = GetMutableDefault<UDefaultEditorProfiles>()->GetProfile(CurrentProfile.ProfileName))
 		{
 			// Reset currently selected profile 
 			DefaultSettings->Profiles[ProfileIndex] = *DefaultEditorProfile;
@@ -325,15 +335,11 @@ FReply SAdvancedPreviewDetailsTab::RemoveOrResetProfileButtonClick()
 		// in which case we should remove it...
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("RemoveSceneProfile", "Remove Preview Scene Profile"));
-	DefaultSettings->Modify();
-
 	// Remove currently selected profile 
 	DefaultSettings->Profiles.RemoveAt(ProfileIndex);
 	ProfileIndex = DefaultSettings->Profiles.IsValidIndex(ProfileIndex - 1 ) ? ProfileIndex - 1 : 0;
 	PerProjectSettings->AssetViewerProfileIndex = ProfileIndex;
 	DefaultSettings->PostEditChange();
-	
 	return FReply::Handled();
 }
 
@@ -346,7 +352,9 @@ void SAdvancedPreviewDetailsTab::OnAssetViewerSettingsRefresh(const FName& InPro
 		return;
 	}
 	
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, ProfileName) || InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bSharedProfile))
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, ProfileName) 
+		|| InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bSharedProfile)
+		|| ProfileIndex != PreviewScenePtr.Pin()->GetCurrentProfileIndex())
 	{
 		Refresh();
 	}
@@ -399,26 +407,10 @@ void SAdvancedPreviewDetailsTab::OnAssetViewerSettingsPostUndo()
 	PreviewScenePtr.Pin()->UpdateScene(DefaultSettings->Profiles[ProfileIndex]);
 }
 
-void SAdvancedPreviewDetailsTab::OnProfileChanged(const FPreviewSceneProfile& InPreviewSceneProfile, FName InName)
-{
-	if (PerProjectSettings->AssetViewerProfileIndex != ProfileIndex)
-	{
-		Refresh();
-	}
-}
-
 void SAdvancedPreviewDetailsTab::OnPreviewSceneChanged(TSharedRef<FAdvancedPreviewScene> PreviewScene)
 {
-	if (const TSharedPtr<FAdvancedPreviewScene> CurrentPreviewScene = PreviewScenePtr.Pin())
-	{
-		CurrentPreviewScene->OnProfileChanged().RemoveAll(this);
-	}
-
   	PreviewScenePtr = PreviewScene;
 	Refresh();
-
-	PreviewScene->OnProfileChanged().AddSP(this, &SAdvancedPreviewDetailsTab::OnProfileChanged);
-
 }
 
 #undef LOCTEXT_NAMESPACE

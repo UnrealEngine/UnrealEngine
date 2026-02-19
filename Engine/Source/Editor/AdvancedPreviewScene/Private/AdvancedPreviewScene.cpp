@@ -23,8 +23,12 @@
 #include "AdvancedPreviewSceneCommands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Editor.h"
 #include "ShowFlagMenuCommands.h"
+#include "Widgets/Notifications/SNotificationList.h"
+
+#define LOCTEXT_NAMESPACE "AdvancedPreviewScene"
 
 FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFloorOffset)
 	: FPreviewScene(CVS)
@@ -627,4 +631,12 @@ void FAdvancedPreviewScene::NavigateProfile(ENavigationDirection InDirection)
 	GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex = NewProfileIndex;
 	SetProfileIndex(NewProfileIndex);
 	OnProfileChangedDelegate.Broadcast(DefaultSettings->Profiles[NewProfileIndex], /** Proprety */NAME_None);
+
+	// Notify user
+	FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
+	FNotificationInfo Info(FText::Format(LOCTEXT("NavigateAdvancedPreviewSceneProfile", "Applying scene profile: {0}"), FText::FromString(DefaultSettings->Profiles[NewProfileIndex].ProfileName)));
+	Info.ExpireDuration = 4.f;
+	NotificationManager.AddNotification(Info);
 }
+
+#undef LOCTEXT_NAMESPACE

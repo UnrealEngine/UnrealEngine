@@ -3482,7 +3482,24 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 								PreviewProfilesSelectionSection.AddMenuEntry(
 									NAME_None,
 									FText::FromString(ProfileName),
-									FText(),
+									TAttribute<FText>::CreateLambda([]()->FText
+										{
+											const FInputBindingManager& InputManager = FInputBindingManager::Get();
+											const TSharedPtr<FUICommandInfo> PreviousProfile = InputManager.FindCommandInContext(TEXT("AdvancedPreviewScene"), TEXT("PreviousProfile"));
+											const TSharedPtr<FUICommandInfo> NextProfile = InputManager.FindCommandInContext(TEXT("AdvancedPreviewScene"), TEXT("NextProfile"));
+			
+											if (ensureMsgf(PreviousProfile, TEXT("AdvancedPreviewScene PreviousProfile command is not valid"))
+												&& ensureMsgf(NextProfile, TEXT("AdvancedPreviewScene NextProfile command is not valid")))
+											{
+												return FText::FormatOrdered(
+													LOCTEXT("AssetViewerProfileTooltip", "Set this profile as active\nUse {0} to navigate to the previous profile\nUse {1} to navigate to the next profile"),
+													PreviousProfile->GetInputText(),
+													NextProfile->GetInputText()
+												);
+											}
+
+											return FText::GetEmpty();
+										}),
 									FSlateIcon(),
 									FUIAction(
 										FExecuteAction::CreateLambda(

@@ -58,8 +58,6 @@ protected:
 	UE_API void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
 	UE_API void OnAssetViewerSettingsPostUndo();
 
-	UE_API void OnProfileChanged(const FPreviewSceneProfile& InPreviewSceneProfile, FName InName);
-
 	/** Property viewing widget */
 	TSharedPtr<IDetailsView> SettingsView;
 	TSharedPtr<STextComboBox> ProfileComboBox;
