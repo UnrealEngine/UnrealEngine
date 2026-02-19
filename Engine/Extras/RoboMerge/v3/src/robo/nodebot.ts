@@ -719,6 +719,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	async _evaluateConflictForStomp(changeCl: number, targetBranch: Readonly<EditableBranch>, mergeConflictInfo: MergeConflictAdditionalInformation) : Promise<StompVerification>
 	{
 		try {
+			// Check for limited info mode first
+			if (mergeConflictInfo.limitedInfoMode) {
+				return await this._evaluateConflictForStompLimitedMode(changeCl, mergeConflictInfo)
+			}
 
 			if (!mergeConflictInfo.describeResult) {
 				return this.stompFailureResult(mergeConflictInfo.disableStompReason || "DescribeResult missing for unknown reason")
@@ -865,12 +869,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			if (!remainingAllBinary) {
 				returnResult.message = "Invalid Request: Not all remaining files are binary"
-				returnResult.validRequest = false
+				returnResult.requestResult = 'Invalid'
 			}
 			else if (stompedRevisionsCalculationIssues) {
 				returnResult.message = "Valid Request, but encountered issues calculating stomped revisions on some files"
-				returnResult.validRequest = true
-				
+				returnResult.requestResult = 'Valid'
+
 				if (this.tickJournal) {
 					// Alert our analytics that we ran into this issue
 					++this.tickJournal.stompedRevisionsCalculationIssues
@@ -878,7 +882,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 			else {
 				returnResult.message = "Valid Request"
-				returnResult.validRequest = true
+				returnResult.requestResult = 'Valid'
 			}
 
 			// Finally return the results
@@ -886,7 +890,60 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			
 		} catch (error) {
 			return this.stompFailureResult(`Encountered error processing ${changeCl}: ${error}`)
-		} 
+		}
+	}
+
+	private async _evaluateConflictForStompLimitedMode(changeCl: number, mergeConflictInfo: MergeConflictAdditionalInformation): Promise<StompVerification> {
+		try {
+			// Get resolve result to check for conflicts
+			const resolveResult = Object.assign(new ResolveResultAdditionalInfo(), mergeConflictInfo.resolveResult)
+
+			if (!resolveResult.hasConflict()) {
+				return this.stompFailureResult(`No conflict found resolving CL ${changeCl}`)
+			}
+			if (!resolveResult.successfullyParsedConflicts) {
+				return this.stompFailureResult(`Encountered error enumerating conflicting files after integration attempt: ${resolveResult.parsingError}`)
+			}
+
+			if (!mergeConflictInfo.client) {
+				return this.stompFailureResult(`Client workspace information missing for CL ${changeCl}`)
+			}
+
+			const remainingFiles = resolveResult.getConflicts()
+
+			const BATCH_SIZE = 1000
+			let remainingAllBinary = true
+			for (let i = 0; i < remainingFiles.length && remainingAllBinary; i += BATCH_SIZE) {
+				const batch = remainingFiles.slice(i, i + BATCH_SIZE)			
+				const clientFilePaths = batch.map(f => f.clientFile)
+				const whereResults = await this.p4.where(mergeConflictInfo.client!, clientFilePaths)
+				const depotPaths = whereResults.map(r => r.depotFile).filter(f => f) as string[]
+				const fstatResults = await this.p4.fstat(mergeConflictInfo.client!, depotPaths, true)
+				
+				// Check each result directly
+				for (const fstatResult of fstatResults) {
+					const stompable = fstatResult.headType.startsWith('binary') || isStompableNonBinary(fstatResult.depotFile)
+					if (!stompable) {
+						remainingAllBinary = false
+						break
+					}
+				}
+			}
+
+			return {
+				success: true,
+				requestResult: remainingAllBinary ? 'LimitedInfo' : 'Invalid',
+				remainingAllBinary,
+				message: remainingAllBinary
+					? "Valid Request (Limited Information Mode - Changelist exceeds file count limit)"
+					: "Invalid Request: Not all remaining files are binary",
+				svFiles: [],  // Empty - no detailed file info
+				nonBinaryFilesResolved: false,  // Unknown in limited mode
+				swarmURL: this.p4.swarmURL
+			}
+		} catch (error) {
+			return this.stompFailureResult(`Encountered error processing ${changeCl} in limited mode: ${error}`)
+		}
 	}
 
 	// TODO: Support branch/delete merges
@@ -959,20 +1016,31 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return operationResult
 		}
 
-		// Before we submit, add an #fyi for all the stomped revision authors in the changelist
-		let fyiSet = new Set<string>([owner.toLowerCase()])
-		for (const file of verifyResult.svFiles!) {
-			if (file.stompedRevisions) {
-				for (const rev of file.stompedRevisions) {
-					fyiSet.add(rev.author.toLowerCase())
+		// Build description based on mode
+		let description = ''
+
+		if (verifyResult.requestResult === 'LimitedInfo') {
+			this.nodeBotLogger.warn(`Stomp in limited mode: CL ${changeCl} -> ${targetBranchName}`)
+			description = `\nStomp Operation performed without detailed revision tracking due to large changelist size.\n` +
+						 `Authors of stomped changes were not automatically identified. Please verify affected changes manually.`
+		}
+		else {
+			// Normal mode: build #fyi from stomped revisions
+			const fyiSet = new Set<string>([owner.toLowerCase()])
+			for (const file of verifyResult.svFiles!) {
+				if (file.stompedRevisions) {
+					for (const rev of file.stompedRevisions) {
+						fyiSet.add(rev.author.toLowerCase())
+					}
 				}
 			}
+			description = `\nStomp Operation may have overwritten commits by these authors:\n#fyi ${Array.from(fyiSet).join(', ')}`
 		}
 
 		this.nodeBotLogger.info(`Stomp Request for cl ${changeCl} by ${owner} validated, submitting change through reconsider system`)
 		this.reconsider(owner, changeCl, {
-			additionalFlags: ['stomp'], targetBranchName, 
-			description: `\nStomp Operation may have overwritten commits by these authors:\n#fyi ${Array.from(fyiSet).join(', ')}`
+			additionalFlags: ['stomp'], targetBranchName,
+			description
 		})
 
 		if (this.tickJournal) {

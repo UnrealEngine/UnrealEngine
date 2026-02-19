@@ -102,11 +102,20 @@ function stompVerify() {
                 // Visualize the json
                 visualizeStompVerification(requestedBranchCl, stompJson)
 
-                if (stompJson.validRequest) {
+                if (stompJson.requestResult !== 'Invalid') {
                     $('#afterVerificationResultText').html('Stomp Verification Complete')
-                    $('#afterVerificationResultText').append(
-                        $('<h4 style="text-align: center">').text("Use the button below to proceed with the stomp operation")
-                    )
+
+                    if (stompJson.requestResult === 'LimitedInfo') {
+                        $('#afterVerificationResultText').append(
+                            $('<h4 class="text-center text-warning">').text(
+                                "Limited Information Mode - Review Warnings Before Proceeding"
+                            )
+                        )
+                    } else {
+                        $('#afterVerificationResultText').append(
+                            $('<h4 style="text-align: center">').text("Use the button below to proceed with the stomp operation")
+                        )
+                    }
                 } else {
                     $('#afterVerificationResultText').html('<span><i class="fas fa-exclamation-triangle"></i></span> Stomp Verification Returned Issues.')
                     $('#afterVerificationResultText').css('color', 'red');
@@ -115,7 +124,7 @@ function stompVerify() {
                 transitionPostVerification()
 
                 // If we're a valid request, add form buttons to formally request a stomp
-                if (stompJson.validRequest) {
+                if (stompJson.requestResult !== 'Invalid') {
                     const formButtonDiv = $('#formButtons')
 
                     // Return to Robomerge homepage
@@ -238,7 +247,20 @@ function visualizeChangelist(changelist, changelistData, swarmURL) {
     return changelistDiv
 }
 
+function displayLimitedInfoModeWarning(requestedBranchCl, stompJson) {
+    const linkToSwarm = makeClLink(requestedBranchCl, stompJson.swarmURL, `CL ${requestedBranchCl}`)
+
+    $('#limitedInfoModeWarning').removeClass('initiallyHidden')
+    $('#limitedInfoClMessage').html(`${linkToSwarm} exceeds the analysis limit.`)
+}
+
 function visualizeStompVerification(requestedBranchCl, stompJson) {
+    // Check for limited info mode
+    if (stompJson.requestResult === 'LimitedInfo') {
+        displayLimitedInfoModeWarning(requestedBranchCl, stompJson)
+        return
+    }
+
     // For visualization, sort data by stomped revision
     // (JSON data is sorted by file)
     let clDict = {}

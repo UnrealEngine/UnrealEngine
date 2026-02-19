@@ -356,7 +356,7 @@ export class Settings {
 			if (isA_MergeConflictAdditionalInformation(additionalInfo)) {
 				if (additionalInfo?.describeResult) {
 					if (!trim || additionalInfo.describeResult.entries.length > RoboArgs.maxStompFileCount) {
-						additionalInfo.disableStompReason = "Changelist too large"
+						additionalInfo.limitedInfoMode = true
 						additionalInfo.describeResult = undefined
 					}
 				}

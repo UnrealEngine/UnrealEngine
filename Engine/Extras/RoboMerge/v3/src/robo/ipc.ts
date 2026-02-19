@@ -554,14 +554,14 @@ export class IPC {
 			// Attempt to stomp changes
 			let stompVerification = await bot.verifyStomp(cl, target)
 			if (stompVerification.success) {
-				return { 
+				return {
 					statusCode: 200,
 					message: JSON.stringify({
 						message: stompVerification.message,
 						nonBinaryFilesResolved: stompVerification.nonBinaryFilesResolved,
 						remainingAllBinary: stompVerification.remainingAllBinary,
 						files: stompVerification.svFiles,
-						validRequest: stompVerification.validRequest,
+						requestResult: stompVerification.requestResult,
 						swarmURL: stompVerification.swarmURL
 					} )
 				}

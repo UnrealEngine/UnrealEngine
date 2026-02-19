@@ -168,7 +168,7 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		parse: (str: string) => {
 			return parseInt(str)
 		},
-		dflt: 30000
+		dflt: 20000
 	},
 
 	maxReconsiderFiles: {

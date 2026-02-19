@@ -48,8 +48,14 @@ export interface StompVerificationFile {
 	targetFileName : string
 }
 
+export enum StompRequestResult {
+	'Invalid',
+	'Valid',
+	'LimitedInfo'
+}
+
 export interface StompVerification extends OperationResult {
-	validRequest?: boolean
+	requestResult?: keyof typeof StompRequestResult
 	nonBinaryFilesResolved?: boolean // Warning to the user that non-binary files are included in changelist, but passed the first resolve
 	svFiles?: StompVerificationFile[] // Array of remaining files
 
@@ -65,7 +71,7 @@ export function GetStompVerificationResult(verifyResult: StompVerification): Ope
 		return { success: false, message: `stompChanges Request Failed Due to Bad Verification: ${verifyResult.message}` }
 	}
 
-	if (!verifyResult.validRequest) {
+	if (verifyResult.requestResult === 'Invalid') {
 		return { success: false, message: `stompChanges Request Cannot Be Completed: ${verifyResult.message}` }
 	}
 
@@ -256,7 +262,10 @@ export interface MergeConflictAdditionalInformation {
 	resolveResult: ResolveResultAdditionalInfo,
 	describeResult?: DescribeResult,
 	disableStompReason?: string,
-	client?: string
+	client?: string,
+
+	// Limited information mode for large changelists
+	limitedInfoMode?: boolean
 }
 
 export function isA_MergeConflictAdditionalInformation(obj: any): obj is MergeConflictAdditionalInformation {
@@ -266,7 +275,8 @@ export function isA_MergeConflictAdditionalInformation(obj: any): obj is MergeCo
     typeof obj.resolveResult === "object" &&
     (obj.describeResult === undefined || typeof obj.describeResult === "object") &&
     (obj.disableStompReason === undefined || typeof obj.disableStompReason === "string") &&
-    (obj.client === undefined || typeof obj.client === "string")
+    (obj.client === undefined || typeof obj.client === "string") &&
+    (obj.limitedInfoMode === undefined || typeof obj.limitedInfoMode === "boolean")
   )
 }
 

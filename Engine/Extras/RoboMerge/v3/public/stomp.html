@@ -86,7 +86,37 @@
                     <p>If you require assistance, please <strong><a href="/contact">Contact Us</a></strong> for Robomerge help.</p>
                 </div> 
             </div>
-        
+
+        <!-- Display warning for limited info mode on large changelists -->
+        <div id="limitedInfoModeWarning" class="card card-single border-warning centered-text initiallyHidden">
+            <div class="card-header bg-warning text-white">
+                <span><i class="fas fa-exclamation-triangle"></i></span>
+                <span class="sr-only">Warning:</span>
+                Large Changelist - Limited Information Available
+            </div>
+            <div class="card-body">
+                <p id="limitedInfoClMessage" class="text-center"></p>
+                <p class="text-center">Stomp can proceed, but detailed revision information is unavailable.</p>
+
+                <h6>What this means:</h6>
+                <ul class="text-left">
+                    <li>Robomerge has verified that all remaining conflicts are binary files and safe to stomp</li>
+                    <li>Detailed information about which CLs/authors will be affected is <strong>NOT available</strong></li>
+                    <li>Affected authors will <strong>NOT be automatically notified</strong> via #fyi</li>
+                    <li>You will <strong>NOT see a preview</strong> of stomped revisions</li>
+                </ul>
+
+                <h6>Before proceeding:</h6>
+                <ul class="text-left">
+                    <li>Review the file history in P4V to identify affected changes</li>
+                    <li>Manually notify affected authors if needed</li>
+                    <li>Ensure this stomp operation is appropriate for your workflow</li>
+                </ul>
+
+                <p class="text-center mt-3">If you're unsure, please reach out for assistance.</p>
+            </div>
+        </div>
+
         <!-- Dynamically generated div to hold visualization of stomp verification JSON -->
         <div id="resultVisualization"></div>
     </div>
