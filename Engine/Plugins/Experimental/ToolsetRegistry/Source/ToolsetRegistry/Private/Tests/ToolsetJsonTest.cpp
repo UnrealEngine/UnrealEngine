@@ -1,78 +1,84 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolsetJsonTest.h"
-#include "CoreMinimal.h"
 
+#include "CoreMinimal.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
-#include "ToolsetJson.h"
 
+#include "ToolsetRegistry/ToolsetJson.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-void TestObjectRefSchema(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, UClass* Class, bool IsClass)
+namespace
 {
-	Test.TestTrue("Schema", Schema.IsValid());
-	if (!Schema.IsValid())
+	void TestObjectRefSchema(
+		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema,
+		UClass* Class, bool IsClass)
 	{
-		return;
-	}
-
-	FString Type;
-	Test.TestTrue("Type", Schema->TryGetStringField(TEXT("type"), Type));
-	Test.TestEqual("Type", Type, FString(TEXT("object")));
-
-	if (Class)
-	{
-		FString Title;
-		Test.TestTrue("Title", Schema->TryGetStringField(TEXT("title"), Title));
-		FString ClassPrefix(IsClass ? TEXT("Class@") : TEXT(""));
-		Test.TestEqual("Title", Title, ClassPrefix + Class->GetPathName());
-	}	
-	
-	const TSharedPtr<FJsonObject>* Properties = nullptr;
-	Test.TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
-	if (Properties)
-	{
-		const TSharedPtr<FJsonObject>* RefPath = nullptr;
-		Test.TestTrue("RefPath", Properties->Get()->TryGetObjectField(TEXT("refPath"), RefPath));
-		if (RefPath)
+		Test.TestTrue("Schema", Schema.IsValid());
+		if (!Schema.IsValid())
 		{
-			Test.TestTrue("RefPath", RefPath->Get()->TryGetStringField(TEXT("type"), Type));
-			Test.TestEqual("RefPath", Type, FString(TEXT("string")));
+			return;
+		}
+
+		FString Type;
+		Test.TestTrue("Type", Schema->TryGetStringField(TEXT("type"), Type));
+		Test.TestEqual("Type", Type, FString(TEXT("object")));
+
+		if (Class)
+		{
+			FString Title;
+			Test.TestTrue("Title", Schema->TryGetStringField(TEXT("title"), Title));
+			FString ClassPrefix(IsClass ? TEXT("Class@") : TEXT(""));
+			Test.TestEqual("Title", Title, ClassPrefix + Class->GetPathName());
+		}	
+	
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		Test.TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+		if (Properties)
+		{
+			const TSharedPtr<FJsonObject>* RefPath = nullptr;
+			Test.TestTrue(
+				"RefPath", Properties->Get()->TryGetObjectField(TEXT("refPath"), RefPath));
+			if (RefPath)
+			{
+				Test.TestTrue("RefPath", RefPath->Get()->TryGetStringField(TEXT("type"), Type));
+				Test.TestEqual("RefPath", Type, FString(TEXT("string")));
+			}
 		}
 	}
-}
 
-void TestObjectRefData(
-	FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Expected)
-{
-	Test.TestTrue("Schema", Schema.IsValid());
-	if (!Schema.IsValid())
+	void TestObjectRefData(
+		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Expected)
 	{
-		return;
-	}
+		Test.TestTrue("Schema", Schema.IsValid());
+		if (!Schema.IsValid())
+		{
+			return;
+		}
 	
-	FString RefPath;
-	Test.TestTrue("Unpack", Schema->TryGetStringField(TEXT("refPath"), RefPath));
-	Test.TestEqual("RefPath", RefPath, Expected);
-}
-
-void TestObjectRefDataInStruct(
-	FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& PropertyName,
-	const FString& Expected)
-{
-	Test.TestTrue("Schema", Schema.IsValid());
-	if (!Schema.IsValid())
-	{
-		return;
+		FString RefPath;
+		Test.TestTrue("Unpack", Schema->TryGetStringField(TEXT("refPath"), RefPath));
+		Test.TestEqual("RefPath", RefPath, Expected);
 	}
 
-	const TSharedPtr<FJsonObject>* Property = nullptr;
-	Test.TestTrue("Unpack", Schema->TryGetObjectField(PropertyName, Property));
-	if (Property)
+	void TestObjectRefDataInStruct(
+		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema,
+		const FString& PropertyName, const FString& Expected)
 	{
-		TestObjectRefData(Test, *Property, Expected);
+		Test.TestTrue("Schema", Schema.IsValid());
+		if (!Schema.IsValid())
+		{
+			return;
+		}
+
+		const TSharedPtr<FJsonObject>* Property = nullptr;
+		Test.TestTrue("Unpack", Schema->TryGetObjectField(PropertyName, Property));
+		if (Property)
+		{
+			TestObjectRefData(Test, *Property, Expected);
+		}
 	}
 }
 
@@ -82,11 +88,13 @@ END_DEFINE_SPEC(FToolsetJsonSpec)
 
 void FToolsetJsonSpec::Define()
 {
+	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
+
 	It("Converts UObject* property to reference schema", [this]()
 	{
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Prop = Struct->FindPropertyByName("TestObject");
-		const TSharedPtr<FJsonObject> Schema = FToolsetJson::PropertyToJsonSchema(Prop);
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
 		TestObjectRefSchema(*this, Schema, UToolsetJsonTestObject::StaticClass(), false);
 	});
 
@@ -99,11 +107,11 @@ void FToolsetJsonSpec::Define()
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Property = Struct->FindPropertyByName("TestObject");
 
-		TSharedPtr<FJsonValue> OutJson = FToolsetJson::PropertyToJsonData(Property, &TestIn.TestObject);
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObject);
 		TestObjectRefData(*this, OutJson->AsObject(), TestOther->GetPathName());
 
 		FToolsetJsonTest TestOut;
-		TestTrue("Output", FToolsetJson::JsonDataToProperty(OutJson, Property, &TestOut.TestObject));
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestObject));
 		TestEqual("RefCheck", TestIn.TestObject, TestOut.TestObject);
 	});
 
@@ -111,7 +119,7 @@ void FToolsetJsonSpec::Define()
 	{
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Prop = Struct->FindPropertyByName("TestObjectPath");
-		const TSharedPtr<FJsonObject> Schema = FToolsetJson::PropertyToJsonSchema(Prop);
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
 		TestObjectRefSchema(*this, Schema, UObject::StaticClass(), false);
 	});
 
@@ -124,11 +132,11 @@ void FToolsetJsonSpec::Define()
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Property = Struct->FindPropertyByName("TestObjectPath");
 
-		TSharedPtr<FJsonValue> OutJson = FToolsetJson::PropertyToJsonData(Property, &TestIn.TestObjectPath);
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObjectPath);
 		TestObjectRefData(*this, OutJson->AsObject(), TestOther->GetPathName());
 
 		FToolsetJsonTest TestOut;
-		TestTrue("Output", FToolsetJson::JsonDataToProperty(OutJson, Property, &TestOut.TestObjectPath));
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestObjectPath));
 		TestEqual("RefCheck", TestIn.TestObjectPath, TestOut.TestObjectPath);
 	});
 
@@ -136,7 +144,7 @@ void FToolsetJsonSpec::Define()
 	{
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Prop = Struct->FindPropertyByName("TestObjectSoft");
-		const TSharedPtr<FJsonObject> Schema = FToolsetJson::PropertyToJsonSchema(Prop);
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
 		TestObjectRefSchema(*this, Schema, UToolsetJsonTestObject::StaticClass(), false);
 	});
 
@@ -149,11 +157,11 @@ void FToolsetJsonSpec::Define()
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Property = Struct->FindPropertyByName("TestObjectSoft");
 
-		TSharedPtr<FJsonValue> OutJson = FToolsetJson::PropertyToJsonData(Property, &TestIn.TestObjectSoft);
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObjectSoft);
 		TestObjectRefData(*this, OutJson->AsObject(), TestOther->GetPathName());
 
 		FToolsetJsonTest TestOut;
-		TestTrue("Output", FToolsetJson::JsonDataToProperty(OutJson, Property, &TestOut.TestObjectSoft));
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestObjectSoft));
 		TestEqual("RefCheck", TestIn.TestObjectSoft, TestOut.TestObjectSoft);
 	});
 
@@ -161,7 +169,7 @@ void FToolsetJsonSpec::Define()
 	{
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Prop = Struct->FindPropertyByName("TestObjectWeak");
-		const TSharedPtr<FJsonObject> Schema = FToolsetJson::PropertyToJsonSchema(Prop);
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
 		TestObjectRefSchema(*this, Schema, UToolsetJsonTestObject::StaticClass(), false);
 	});
 
@@ -174,11 +182,11 @@ void FToolsetJsonSpec::Define()
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Property = Struct->FindPropertyByName("TestObjectWeak");
 
-		TSharedPtr<FJsonValue> OutJson = FToolsetJson::PropertyToJsonData(Property, &TestIn.TestObjectWeak);
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObjectWeak);
 		TestObjectRefData(*this, OutJson->AsObject(), TestOther->GetPathName());
 
 		FToolsetJsonTest TestOut;
-		TestTrue("Output", FToolsetJson::JsonDataToProperty(OutJson, Property, &TestOut.TestObjectWeak));
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestObjectWeak));
 		TestEqual("RefCheck", TestIn.TestObjectWeak, TestOut.TestObjectWeak);
 	});
 
@@ -186,7 +194,7 @@ void FToolsetJsonSpec::Define()
 	{
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Prop = Struct->FindPropertyByName("TestClass");
-		const TSharedPtr<FJsonObject> Schema = FToolsetJson::PropertyToJsonSchema(Prop);
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
 		TestObjectRefSchema(*this, Schema, UToolsetJsonTestObject::StaticClass(), true);
 	});
 
@@ -198,11 +206,11 @@ void FToolsetJsonSpec::Define()
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Property = Struct->FindPropertyByName("TestClass");
 
-		TSharedPtr<FJsonValue> OutJson = FToolsetJson::PropertyToJsonData(Property, &TestIn.TestClass);
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestClass);
 		TestObjectRefData(*this, OutJson->AsObject(), UToolsetJsonTestObject::StaticClass()->GetPathName());
 
 		FToolsetJsonTest TestOut;
-		TestTrue("Output", FToolsetJson::JsonDataToProperty(OutJson, Property, &TestOut.TestClass));
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestClass));
 		TestEqual("RefCheck", TestIn.TestClass, TestOut.TestClass);
 	});
 
@@ -210,7 +218,7 @@ void FToolsetJsonSpec::Define()
 	{
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Prop = Struct->FindPropertyByName("TestClassPath");
-		const TSharedPtr<FJsonObject> Schema = FToolsetJson::PropertyToJsonSchema(Prop);
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
 		TestObjectRefSchema(*this, Schema, UObject::StaticClass(), true);
 	});
 
@@ -222,17 +230,17 @@ void FToolsetJsonSpec::Define()
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();
 		FProperty* Property = Struct->FindPropertyByName("TestClassPath");
 
-		TSharedPtr<FJsonValue> OutJson = FToolsetJson::PropertyToJsonData(Property, &TestIn.TestClassPath);
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestClassPath);
 		TestObjectRefData(*this, OutJson->AsObject(), UToolsetJsonTestObject::StaticClass()->GetPathName());
 
 		FToolsetJsonTest TestOut;
-		TestTrue("Output", FToolsetJson::JsonDataToProperty(OutJson, Property, &TestOut.TestClassPath));
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestClassPath));
 		TestEqual("RefCheck", TestIn.TestClassPath, TestOut.TestClassPath);
 	});
 
 	It("Converts struct to reference schema", [this]()
 	{		
-		TSharedPtr<FJsonObject> Schema = FToolsetJson::StructToJsonSchema(FToolsetJsonTest::StaticStruct());
+		TSharedPtr<FJsonObject> Schema = StructToJsonSchema(FToolsetJsonTest::StaticStruct());
 		TestTrue("Convert", Schema.IsValid());
 		if (!Schema.IsValid())
 		{
@@ -267,7 +275,7 @@ void FToolsetJsonSpec::Define()
 		TestIn.TestClass = UToolsetJsonTestObject::StaticClass();
 		TestIn.TestClassPath = UToolsetJsonTestObject::StaticClass();
 
-		TSharedPtr<FJsonObject> JsonObject = FToolsetJson::StructToJsonData(
+		TSharedPtr<FJsonObject> JsonObject = StructToJsonData(
 			FToolsetJsonTest::StaticStruct(), &TestIn);
 		for (TFieldIterator<FProperty> It(FToolsetJsonTest::StaticStruct()); It; ++It)
 		{
@@ -286,7 +294,7 @@ void FToolsetJsonSpec::Define()
 		}		
 
 		FToolsetJsonTest TestOut;
-		TestTrue("FromJson", FToolsetJson::JsonDataToStruct(
+		TestTrue("FromJson", JsonDataToStruct(
 			JsonObject.ToSharedRef(), FToolsetJsonTest::StaticStruct(), &TestOut));
 		TestEqual("RefCheck", TestIn.TestObject, TestOut.TestObject);
 		TestEqual("RefCheck", TestIn.TestObjectPath, TestOut.TestObjectPath);
@@ -304,13 +312,13 @@ void FToolsetJsonSpec::Define()
 
 		FToolsetJsonTest TestOut;
 		TSharedPtr<FJsonValue> OutJson = MakeShared<TJsonValueString<TCHAR>>(TestOther->GetPathName());
-		TestTrue("Output", FToolsetJson::JsonDataToProperty(OutJson, Property, &TestOut.TestObject));
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestObject));
 		TestEqual("RefCheck", TestOut.TestObject, TestOther);
 	});
 
 	It("Filters user visible properties schema", [this]()
 	{
-		TSharedPtr<FJsonObject> ClassSchema = FToolsetJson::StructToJsonSchema(
+		TSharedPtr<FJsonObject> ClassSchema = StructToJsonSchema(
 			UToolsetJsonTestObject::StaticClass(), true);
 		TestTrue("TestData", ClassSchema.IsValid());
 		if (ClassSchema)
@@ -327,7 +335,7 @@ void FToolsetJsonSpec::Define()
 
 	It("Filters user visible properties data", [this]()
 	{
-		TSharedPtr<FJsonObject> TestData = FToolsetJson::StructToJsonData(
+		TSharedPtr<FJsonObject> TestData = StructToJsonData(
 			UToolsetJsonTestObject::StaticClass(), NewObject<UToolsetJsonTestObject>(), true);
 		TestTrue("TestData", TestData.IsValid());
 		if (TestData)
@@ -340,7 +348,7 @@ void FToolsetJsonSpec::Define()
 	It("Can read defaults", [this]()
 	{
 		UFunction* FunctionPtr = UToolsetJsonTestObject::StaticClass()->FindFunctionByName("TestDefault");
-		const TSharedPtr<FJsonObject> Schema = FToolsetJson::StructToJsonSchema(FunctionPtr);
+		const TSharedPtr<FJsonObject> Schema = StructToJsonSchema(FunctionPtr);
 		TestTrue("Schema", Schema.IsValid());
 		if (!Schema.IsValid())
 		{

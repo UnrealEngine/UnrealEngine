@@ -18,11 +18,10 @@
 #include "UObject/ObjectMacros.h"
 #include "Tests/AgentSkillsTest.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
-#include "ToolsetRegistryToolset.h"
+#include "ToolsetRegistry/BlueprintLibraryToolset.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
-
 
 BEGIN_DEFINE_SPEC(FAgentSkillSpec, "AI.ToolsetRegistry.AgentSkillSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)	
@@ -73,20 +72,24 @@ void FAgentSkillSpec::Define()
 
 	It("Get skill details", [this]()
 	{
-		TMap<FString, FAgentSkillDetails> Summaries = UAgentSkillToolset::GetSkills(TArray<FString>({ PackagePath }));
+		TMap<FString, FAgentSkillDetails> Summaries =
+			UAgentSkillToolset::GetSkills(TArray<FString>({ PackagePath }));
 		FAgentSkillDetails* Details = Summaries.Find(PackagePath);
 		TestTrue("Details", Details != nullptr);
 		if (Details)
 		{
 			TestEqual("Details", Details->Instructions, AgentSkill->Instructions);
 			TestEqual("Details", Details->Toolsets.Num(), AgentSkill->Toolsets.Num());
-			TestEqual("Details", Details->Toolsets[0], UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(AgentSkill->Toolsets[0].Get()));
+			TestEqual("Details", Details->Toolsets[0],
+				UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(
+					AgentSkill->Toolsets[0].Get()));
 		}
 	});
 
 	It("Can't load non-existant skills", [this]()
 	{
-		TMap<FString, FAgentSkillDetails> Summaries = UAgentSkillToolset::GetSkills(TArray<FString>({ "DoesNotExist" }));		
+		TMap<FString, FAgentSkillDetails> Summaries =
+			UAgentSkillToolset::GetSkills(TArray<FString>({ "DoesNotExist" }));
 		TestEqual("Details", Summaries.Num(), 0);
 	});
 
@@ -95,7 +98,7 @@ void FAgentSkillSpec::Define()
 		TObjectPtr<UAgentSkill> AgentSkillCustom = NewObject<UAgentSkillCustomPrompt>();
 		AgentSkillCustom->Instructions = FString(TEXT("FooBar"));
 		FAgentSkillDetails Details = AgentSkillCustom->GetDetails();
-		TestEqual("Details", Details.Instructions, FString(TEXT("FooBarBishBosh")));		
+		TestEqual("Details", Details.Instructions, FString(TEXT("FooBarBishBosh")));
 	});
 }
 

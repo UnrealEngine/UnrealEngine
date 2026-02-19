@@ -6,7 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Interfaces/ITargetPlatform.h"
 
-#include "ToolsetRegistryToolset.h"
+#include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/Toolset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
@@ -18,7 +18,8 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 	for (const auto& Toolset : Toolsets)
 	{
 		UClass* ToolsetClass = Toolset.Get();
-		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(ToolsetClass);
+		FString ToolsetName =
+			UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(ToolsetClass);
 		SkillDetails.Toolsets.Add(ToolsetName);
 	}
 	return SkillDetails;

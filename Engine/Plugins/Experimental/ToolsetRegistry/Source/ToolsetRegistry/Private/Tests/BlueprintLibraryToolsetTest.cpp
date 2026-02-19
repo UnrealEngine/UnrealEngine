@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistryToolsetTest.h"
+#include "BlueprintLibraryToolsetTest.h"
 
 #include "CoreMinimal.h"
 
@@ -18,8 +18,8 @@
 #include "Tests/ToolsetRegistryTestFlags.h"
 
 #include "BPToolsetRegistry.h"
-#include "ToolsetRegistryToolset.h"
 #include "ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Toolset.h"
 
@@ -44,16 +44,17 @@ class ToolsetRegistryContainer
 		UToolsetRegistry::UnregisterToolsetClass(ToolsetClass);
 	}
 
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> ToolsetHandler()
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> ToolsetHandler()
 	{
 		TSharedPtr<UE::ToolsetRegistry::FToolset> Handler;
 		auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("Test Register"));
 		if (ToolsetRegistrySubsystem.HasValue() && ToolsetClass)
 		{
-			FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(ToolsetClass);
+			FString ToolsetName =
+				UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(ToolsetClass);
 			Handler = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
 		}
-		return StaticCastSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper>(Handler);
+		return StaticCastSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset>(Handler);
 	}
 
 	TSubclassOf<UToolsetDefinition> ToolsetClass;
@@ -247,42 +248,45 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema()
 
 // Test that registering with null toolset class input fails properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestRegisterNullClass,
-	"AI.ToolsetRegistry.Toolset.RegisterNullClass",
+	FBlueprintLibraryToolsetTestRegisterNullClass,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.RegisterNullClass",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestRegisterNullClass::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestRegisterNullClass::RunTest(const FString& UnusedParameters)
 {
-	AddExpectedError(TEXT("Cannot register null toolset class"), EAutomationExpectedErrorFlags::Contains);
+	AddExpectedError(
+		TEXT("Cannot register null toolset class"), EAutomationExpectedErrorFlags::Contains);
 	ToolsetRegistryContainer Container(nullptr);
 	TestTrue("Null toolset class", Container.ToolsetClass == nullptr);
 
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset =
+		Container.ToolsetHandler();
 	TestTrue("Null toolset wrapper", Toolset == nullptr);
 
 	return true;
 }
 
-// Test that wrapper with null toolset class input fails properly.
+// Test the blueprint library toolset with null toolset class input fails properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestWrapperNullClass,
-	"AI.ToolsetRegistry.Toolset.WrapperNullClass",
+	FBlueprintLibraryToolsetTestConstructWithNullClass,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ConstructWithNullClass",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestWrapperNullClass::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestConstructWithNullClass::RunTest(
+	const FString& UnusedParameters)
 {
-	UE::ToolsetRegistry::FToolsetLibraryWrapper Wrapper(nullptr);
-	TestFalse("Invalid toolset wrapper with null toolset", Wrapper.HasValidTools());
+	UE::ToolsetRegistry::FBlueprintLibraryToolset Toolset(nullptr);
+	TestFalse("Invalid blueprint library toolset with null class", Toolset.HasValidTools());
 	return true;
 }
 
 // Test that toolset can unregister and re-register itself properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestRegisterUnregisterToolset,
-	"AI.ToolsetRegistry.Toolset.RegisterUnregisterToolset",
+	FBlueprintLibraryToolsetTestRegisterUnregisterToolset,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.RegisterUnregisterToolset",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestRegisterUnregisterToolset::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestRegisterUnregisterToolset::RunTest(const FString& UnusedParameters)
 {
 	UClass* ToolsetClass = UFakeToolset::StaticClass();
 
@@ -308,11 +312,12 @@ bool FToolsetRegistryToolsetTestRegisterUnregisterToolset::RunTest(const FString
 
 // Test that toolset with no tools fails to register.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestNoToolsRegistrationRejected,
-	"AI.ToolsetRegistry.Toolset.NoToolsRegistrationRejected",
+	FBlueprintLibraryToolsetTestNoToolsRegistrationRejected,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.NoToolsRegistrationRejected",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestNoToolsRegistrationRejected::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestNoToolsRegistrationRejected::RunTest(
+	const FString& UnusedParameters)
 {
 	UClass* ToolsetClass = UFakeToolsetWithNoTools::StaticClass();
 
@@ -324,14 +329,14 @@ bool FToolsetRegistryToolsetTestNoToolsRegistrationRejected::RunTest(const FStri
 
 // Test that toolset can return its name, version, and description.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestCanGetValues,
-	"AI.ToolsetRegistry.Toolset.CanGetValues",
+	FBlueprintLibraryToolsetTestCanGetValues,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.CanGetValues",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestCanGetValues::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestCanGetValues::RunTest(const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
 
 	TestEqual("Toolset returns its own name",
@@ -345,14 +350,14 @@ bool FToolsetRegistryToolsetTestCanGetValues::RunTest(const FString& UnusedParam
 
 // Test that toolset can return a basic schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestGetSchema,
-	"AI.ToolsetRegistry.Toolset.GetSchema",
+	FBlueprintLibraryToolsetTestGetSchema,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.GetSchema",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestGetSchema::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestGetSchema::RunTest(const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetExpectedSchema();
@@ -366,15 +371,16 @@ bool FToolsetRegistryToolsetTestGetSchema::RunTest(const FString& UnusedParamete
 
 // Test that toolset with method with default values can return a schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestGetSchemaWithDefaultParams,
-	"AI.ToolsetRegistry.Toolset.GetSchemaWithDefaultParams",
+	FBlueprintLibraryToolsetTestGetSchemaWithDefaultParams,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.GetSchemaWithDefaultParams",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestGetSchemaWithDefaultParams::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestGetSchemaWithDefaultParams::RunTest(
+	const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithDefaultParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
-	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return true;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithDefaultParamsExpectedSchema();
 
@@ -387,15 +393,15 @@ bool FToolsetRegistryToolsetTestGetSchemaWithDefaultParams::RunTest(const FStrin
 
 // Test that toolset with method with array params can return a schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestGetSchemaWithArrayParams,
-	"AI.ToolsetRegistry.Toolset.GetSchemaWithArrayParams",
+	FBlueprintLibraryToolsetTestGetSchemaWithArrayParams,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.GetSchemaWithArrayParams",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestGetSchemaWithArrayParams::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestGetSchemaWithArrayParams::RunTest(const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithArrayParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
-	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return true;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithArrayParamsExpectedSchema();
 
@@ -408,15 +414,15 @@ bool FToolsetRegistryToolsetTestGetSchemaWithArrayParams::RunTest(const FString&
 
 // Test that toolset with method with map params can return a schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestGetSchemaWithMapParams,
-	"AI.ToolsetRegistry.Toolset.GetSchemaWithMapParams",
+	FBlueprintLibraryToolsetTestGetSchemaWithMapParams,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.GetSchemaWithMapParams",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestGetSchemaWithMapParams::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestGetSchemaWithMapParams::RunTest(const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithMapParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
-	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return true;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithMapParamsExpectedSchema();
 
@@ -429,15 +435,15 @@ bool FToolsetRegistryToolsetTestGetSchemaWithMapParams::RunTest(const FString& U
 
 // Test that toolset with method with set params can return a schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestGetSchemaWithSetParams,
-	"AI.ToolsetRegistry.Toolset.GetSchemaWithSetParams",
+	FBlueprintLibraryToolsetTestGetSchemaWithSetParams,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.GetSchemaWithSetParams",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestGetSchemaWithSetParams::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestGetSchemaWithSetParams::RunTest(const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithSetParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
-	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return true;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithSetParamsExpectedSchema();
 
@@ -450,14 +456,14 @@ bool FToolsetRegistryToolsetTestGetSchemaWithSetParams::RunTest(const FString& U
 
 // Test that invoking a tool from a toolset calls the right method and returns the expected result.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecuteTool,
-	"AI.ToolsetRegistry.Toolset.ExecuteTool",
+	FBlueprintLibraryToolsetTestExecuteTool,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteTool",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecuteTool::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecuteTool::RunTest(const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
 
 	FString Result;
@@ -473,11 +479,12 @@ bool FToolsetRegistryToolsetTestExecuteTool::RunTest(const FString& UnusedParame
 
 // Test that invoking a tool from an invalid named toolset errors out properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecuteToolInvalidToolsetName,
-	"AI.ToolsetRegistry.Toolset.ExecuteToolInvalidToolsetName",
+	FBlueprintLibraryToolsetTestExecuteToolInvalidToolsetName,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteToolInvalidToolsetName",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecuteToolInvalidToolsetName::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecuteToolInvalidToolsetName::RunTest(
+	const FString& UnusedParameters)
 {
 	FString Result;
 	FString Error;
@@ -490,14 +497,15 @@ bool FToolsetRegistryToolsetTestExecuteToolInvalidToolsetName::RunTest(const FSt
 
 // Test that invoking a tool with an invalid tool name errors out properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecuteToolInvalidToolname,
-	"AI.ToolsetRegistry.Toolset.ExecuteToolInvalidToolname",
+	FBlueprintLibraryToolsetTestExecuteToolInvalidToolname,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteToolInvalidToolname",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecuteToolInvalidToolname::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecuteToolInvalidToolname::RunTest(
+	const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	TestTrue("Valid toolset handler returned", Toolset.IsValid());
 
 	FString Result;
@@ -510,11 +518,12 @@ bool FToolsetRegistryToolsetTestExecuteToolInvalidToolname::RunTest(const FStrin
 
 // Test that invoking a tool with a valid but unregistered toolset errors out properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecuteToolUnregisteredToolset,
-	"AI.ToolsetRegistry.Toolset.ExecuteToolUnregisteredToolset",
+	FBlueprintLibraryToolsetTestExecuteToolUnregisteredToolset,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteToolUnregisteredToolset",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecuteToolUnregisteredToolset::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecuteToolUnregisteredToolset::RunTest(
+	const FString& UnusedParameters)
 {
 	FString Result;
 	FString Error;
@@ -531,14 +540,15 @@ bool FToolsetRegistryToolsetTestExecuteToolUnregisteredToolset::RunTest(const FS
 
 // Test that invoking a tool that doesn't return anything doesn't raise errors.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecuteToolWithNoReturn,
-	"AI.ToolsetRegistry.Toolset.ExecuteToolWithNoReturn",
+	FBlueprintLibraryToolsetTestExecuteToolWithNoReturn,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteToolWithNoReturn",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecuteToolWithNoReturn::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecuteToolWithNoReturn::RunTest(
+	const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	TestTrue("Valid toolset handler returned", Toolset.IsValid());
 
 	FString Result;
@@ -555,14 +565,15 @@ bool FToolsetRegistryToolsetTestExecuteToolWithNoReturn::RunTest(const FString& 
 
 // Test that invoking a tool with default values for params provides the proper default value.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecuteToolWithDefaultParam,
-	"AI.ToolsetRegistry.Toolset.ExecuteToolWithDefaultParam",
+	FBlueprintLibraryToolsetTestExecuteToolWithDefaultParam,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteToolWithDefaultParam",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecuteToolWithDefaultParam::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecuteToolWithDefaultParam::RunTest(
+	const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithDefaultParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	TestTrue("Valid toolset handler returned", Toolset.IsValid());
 
 	FString Result;
@@ -580,14 +591,15 @@ bool FToolsetRegistryToolsetTestExecuteToolWithDefaultParam::RunTest(const FStri
 
 // Test that invoking a tool with params that don't match input schema errors out properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecuteToolWithBadInput,
-	"AI.ToolsetRegistry.Toolset.ExecuteToolWithBadInput",
+	FBlueprintLibraryToolsetTestExecuteToolWithBadInput,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteToolWithBadInput",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecuteToolWithBadInput::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecuteToolWithBadInput::RunTest(
+	const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	TestTrue("Valid toolset handler returned", Toolset.IsValid());
 
 	FString Input = TEXT(R"({"not_expected":"bad_value"})");
@@ -601,14 +613,15 @@ bool FToolsetRegistryToolsetTestExecuteToolWithBadInput::RunTest(const FString& 
 
 // Test that a toolset doesn't include private, internal and non-static methods.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestValidateToolMethods,
-	"AI.ToolsetRegistry.Toolset.ValidateToolMethods",
+	FBlueprintLibraryToolsetTestValidateToolMethods,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ValidateToolMethods",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestValidateToolMethods::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestValidateToolMethods::RunTest(
+	const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithPrivateMethods::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid()))
 	{
 		return false;
@@ -627,14 +640,15 @@ bool FToolsetRegistryToolsetTestValidateToolMethods::RunTest(const FString& Unus
 
 // Invoke a C++ tool that produces errors, not from bad input.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecuteCppToolWithError,
-	"AI.ToolsetRegistry.Toolset.ExecuteCppToolWithError",
+	FBlueprintLibraryToolsetTestExecuteCppToolWithError,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteCppToolWithError",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecuteCppToolWithError::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecuteCppToolWithError::RunTest(
+	const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeErrorProneToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
 	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid()))
 	{
 		return false;
@@ -652,11 +666,12 @@ bool FToolsetRegistryToolsetTestExecuteCppToolWithError::RunTest(const FString& 
 
 // Invoke python tool that produces errors.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestExecutePythonToolWithError,
-	"AI.ToolsetRegistry.Toolset.ExecutePythonToolWithError",
+	FBlueprintLibraryToolsetTestExecutePythonToolWithError,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecutePythonToolWithError",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestExecutePythonToolWithError::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestExecutePythonToolWithError::RunTest(
+	const FString& UnusedParameters)
 {
 	if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
 	{
@@ -692,14 +707,15 @@ bool FToolsetRegistryToolsetTestExecutePythonToolWithError::RunTest(const FStrin
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestToolsetNaming,
-	"AI.ToolsetRegistry.Toolset.ToolsetNaming",
+	FBlueprintLibraryToolsetTestToolsetNaming,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ToolsetNaming",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestToolsetNaming::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestToolsetNaming::RunTest(
+	const FString& UnusedParameters)
 {
 	UClass* ToolsetClass = UFakeToolset::StaticClass();
-	FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(ToolsetClass);
+	FString ToolsetName = UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(ToolsetClass);
 	FString PackageName = ToolsetClass->GetOuter()->GetName();
 	FString PathName = ToolsetClass->GetPathName();
 	FString ClassName = ToolsetClass->GetName();
@@ -719,23 +735,25 @@ bool FToolsetRegistryToolsetTestToolsetNaming::RunTest(const FString& UnusedPara
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestToolsetNamingNull,
-	"AI.ToolsetRegistry.Toolset.ToolsetNamingNull",
+	FBlueprintLibraryToolsetTestToolsetNamingNull,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ToolsetNamingNull",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestToolsetNamingNull::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestToolsetNamingNull::RunTest(
+	const FString& UnusedParameters)
 {
-	FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(nullptr);
+	FString ToolsetName = UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(nullptr);
 	return TestTrue("Toolset name for null UClass should be empty", ToolsetName.IsEmpty());
 }
 
 // Run python tests
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FToolsetRegistryToolsetTestPythonTests,
-	"AI.ToolsetRegistry.Toolset.PythonTests",
+	FBlueprintLibraryToolsetTestPythonTests,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.PythonTests",
 	ToolsetRegistryTest::Flags)
 
-bool FToolsetRegistryToolsetTestPythonTests::RunTest(const FString& UnusedParameters)
+bool FBlueprintLibraryToolsetTestPythonTests::RunTest(
+	const FString& UnusedParameters)
 {
 	if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
 	{

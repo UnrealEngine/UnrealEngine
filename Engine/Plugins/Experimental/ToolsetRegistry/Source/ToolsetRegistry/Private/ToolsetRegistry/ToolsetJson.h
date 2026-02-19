@@ -25,22 +25,21 @@ public:
 /// These wrappers perform custom transformations on specific property types, like
 /// converting UObject* and UClass* to FToolsetReference (vs the default in
 /// JsonUtilities which is a string).
-class FToolsetJson
+namespace UE::ToolsetRegistry::Internal::ToolsetJson
 {
-public:
 	/*
 	 * Converts an FProperty to JSON schema.
 	 * @param Property The FProperty to convert.
 	 * @return JSON schema that represents the FProperty.
 	 */
-	static TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property);
+	TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property);
 	/*
 	 * Gets an FProperty on an instance to JSON data.
 	 * @param Property The FProperty to convert.
 	 * @param Value The object or struct to get the value from. 
 	 * @return JSON data that represents the value of the FProperty.
 	 */
-	static TSharedPtr<FJsonValue> PropertyToJsonData(
+	TSharedPtr<FJsonValue> PropertyToJsonData(
 		TNotNull<FProperty*> Property, TNotNull<const void*> Value);
 	/*
 	 * Set an FProperty on an instance from JSON data.
@@ -49,7 +48,7 @@ public:
 	 * @param OutValue The object or struct to modify.
 	 * @return True if the data was converted successfully.
 	 */
-	static bool JsonDataToProperty(
+	bool JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue);
 	
 	/*
@@ -58,7 +57,7 @@ public:
 	 * @param UserVisiblePropertiesOnly Whether to export all properties or only the ones that appear in editor.
 	 * @return JSON schema that represents the UStruct.
 	 */
-	static TSharedPtr<FJsonObject> StructToJsonSchema(
+	TSharedPtr<FJsonObject> StructToJsonSchema(
 		TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly = false);
 	/*
 	 * Converts a UStruct instance to JSON data.
@@ -67,7 +66,7 @@ public:
 	 * @param UserVisiblePropertiesOnly Whether to export all properties or only the ones that appear in editor.
 	 * @return JSON data that represents the UStruct instance.
 	 */
-	static TSharedPtr<FJsonObject> StructToJsonData(
+	TSharedPtr<FJsonObject> StructToJsonData(
 		TNotNull<const UStruct*> StructDefinition, TNotNull<const void*> Struct,
 		bool UserVisiblePropertiesOnly = false);
 	/*
@@ -77,7 +76,7 @@ public:
 	 * @param OutStruct The UStruct instance to modify.
 	 * @return True if the data was applied successfully.
 	 */
-	static bool JsonDataToStruct(
+	bool JsonDataToStruct(
 		const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
 		TNotNull<void*> OutStruct);
-};
+}  // namespace UE::ToolsetRegistry::Internal::ToolsetJson

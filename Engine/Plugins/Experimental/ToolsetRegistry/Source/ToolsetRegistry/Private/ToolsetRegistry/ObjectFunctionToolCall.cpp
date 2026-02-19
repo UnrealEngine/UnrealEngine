@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistryToolCall.h"
+#include "ToolsetRegistry/ObjectFunctionToolCall.h"
 
 #include "Async/Async.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/EngineTypes.h"
-#include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "ToolsetJson.h"
@@ -253,17 +252,12 @@ namespace UE::ToolsetRegistry
 	// UE::ToolsetRegistry::FObjectFunctionToolCall
 	//
 
-	/*static*/ void FObjectFunctionToolCall::Initialize()
-	{
-		FModuleManager::Get().LoadModuleChecked(TEXT("JsonUtilitiesEditor"));
-	}
-
 	FObjectFunctionToolCall::FObjectFunctionToolCall(
 		TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction) :
 		InstanceObject(InInstanceObject),
 		Function(InFunction)
 	{
-		FunctionSchemaJsonObject = FToolsetJson::StructToJsonSchema(Function);
+		FunctionSchemaJsonObject = ToolsetJson::StructToJsonSchema(Function);
 		check(FunctionSchemaJsonObject);
 	}
 
@@ -328,8 +322,9 @@ namespace UE::ToolsetRegistry
 		};
 
 		// Copy the function input params memory into the function's frame memory.
-		if (FrameMemory && !FToolsetJson::JsonDataToStruct(
-			FunctionInputParamsJsonObject.ToSharedRef(), Function, FrameMemory))
+		if (FrameMemory &&
+			!ToolsetJson::JsonDataToStruct(
+				FunctionInputParamsJsonObject.ToSharedRef(), Function, FrameMemory))
 		{
 			// Caller error. Ill-formed incoming function input params JSON. 
 			return MakeError(FString::Printf(TEXT(
@@ -397,7 +392,7 @@ namespace UE::ToolsetRegistry
 
 		// Get the return value, if we have one.
 		TSharedPtr<FJsonValue> ReturnJsonValue = Function->GetReturnProperty() ?
-			FToolsetJson::PropertyToJsonData(Function->GetReturnProperty(), ReturnValueAddress) :
+			ToolsetJson::PropertyToJsonData(Function->GetReturnProperty(), ReturnValueAddress) :
 			MakeShared<FJsonValueNull>();
 
 		FString ErrorMessage;

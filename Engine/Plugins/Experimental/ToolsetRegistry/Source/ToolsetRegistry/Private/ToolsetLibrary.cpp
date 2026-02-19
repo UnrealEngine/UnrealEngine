@@ -10,8 +10,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 
-#include "ToolsetJson.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolsetJson.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
@@ -22,7 +22,8 @@ FString UToolsetLibraryTemp::ListClassProperties(UClass* Class)
 		return FString();
 	}
 	FString JsonProperties;
-	TSharedPtr<FJsonObject> ClassSchema = FToolsetJson::StructToJsonSchema(Class, true);
+	TSharedPtr<FJsonObject> ClassSchema =
+		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Class, true);
 	const TSharedPtr<FJsonObject>* ClassProperties = nullptr;
 	if (ClassSchema->TryGetObjectField(TEXT("properties"), ClassProperties))
 	{
@@ -42,8 +43,10 @@ FString UToolsetLibraryTemp::GetObjectProperties(const UObject* Object, const TA
 		FProperty* Property = Object->GetClass()->FindPropertyByName(PropertyName);
 		if(Property)
 		{
-			PropertyData->SetField(PropertyName.ToString(), FToolsetJson::PropertyToJsonData(
-				Property, Property->ContainerPtrToValuePtr<void>(Object)));
+			PropertyData->SetField(
+				PropertyName.ToString(),
+				UE::ToolsetRegistry::Internal::ToolsetJson::PropertyToJsonData(
+					Property, Property->ContainerPtrToValuePtr<void>(Object)));
 		}
 	}
 	return UE::ToolsetRegistry::Internal::JsonToString(PropertyData.ToSharedRef());
@@ -69,7 +72,8 @@ bool UToolsetLibraryTemp::SetObjectProperties(UObject* Object, const FString& Pr
 					Property, Object, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
 				PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
 				void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
-				FToolsetJson::JsonDataToProperty(PropertyData->TryGetField(Key), Property, SettingsPropPtr);
+				UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
+					PropertyData->TryGetField(Key), Property, SettingsPropPtr);
 				PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
 			}
 			else

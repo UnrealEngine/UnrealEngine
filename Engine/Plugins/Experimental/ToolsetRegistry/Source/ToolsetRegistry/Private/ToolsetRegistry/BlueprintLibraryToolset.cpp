@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistryToolset.h"
+#include "ToolsetRegistry/BlueprintLibraryToolset.h"
 
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
@@ -14,10 +14,10 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "ToolsetRegistryDelegateHandle.h"
 
-#include "ToolsetJson.h"
-#include "ToolsetRegistryToolCall.h"
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ObjectFunctionToolCall.h"
+#include "ToolsetRegistry/ToolsetJson.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -139,13 +139,15 @@ namespace UE::ToolsetRegistry
 		};
 	}
 
-	FToolsetLibraryWrapper::FToolsetLibraryWrapper(UClass* LibraryClass) : ToolsetClass(LibraryClass)
+	FBlueprintLibraryToolset::FBlueprintLibraryToolset(UClass* LibraryClass) :
+		ToolsetClass(LibraryClass)
 	{
 		GenerateToolCallObjects();
-		ToolsetName = ToolsetClass.Pin() ? FToolsetLibraryWrapper::GetToolsetClassName(LibraryClass) : FString();
+		ToolsetName = ToolsetClass.Pin()
+			? FBlueprintLibraryToolset::GetToolsetClassName(LibraryClass) : FString();
 	}
 
-	TFuture<TValueOrError<FString, FString>> FToolsetLibraryWrapper::ExecuteTool(
+	TFuture<TValueOrError<FString, FString>> FBlueprintLibraryToolset::ExecuteTool(
 		const FString& ToolName, const FString& JsonInput)
 	{
 		FString ToolResult;
@@ -163,13 +165,13 @@ namespace UE::ToolsetRegistry
 		}
 	}
 
-	FString FToolsetLibraryWrapper::GetToolsetJsonSchema() const
+	FString FBlueprintLibraryToolset::GetToolsetJsonSchema() const
 	{
 		TSharedPtr<FJsonObject> Schema = GenerateSchema();
 		return UE::ToolsetRegistry ::Internal::JsonToString(Schema.ToSharedRef());
 	}
 
-	TSharedPtr<FJsonObject> FToolsetLibraryWrapper::GenerateSchema() const
+	TSharedPtr<FJsonObject> FBlueprintLibraryToolset::GenerateSchema() const
 	{
 		TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
 		check(Schema);
@@ -183,7 +185,8 @@ namespace UE::ToolsetRegistry
 		{
 			check(Function);
 			
-			TSharedPtr<FJsonObject> ToolEntry = FToolsetJson::StructToJsonSchema(Function);			
+			TSharedPtr<FJsonObject> ToolEntry =
+				UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Function);
 
 			// Modify tool name from "ClassName.FunctionName" to "ToolsetName.FunctionName".
 			FString ToolName = ToolEntry->GetStringField(TEXT("name"));
@@ -202,7 +205,7 @@ namespace UE::ToolsetRegistry
 		return Schema;
 	}
 
-	void FToolsetLibraryWrapper::GenerateToolCallObjects()
+	void FBlueprintLibraryToolset::GenerateToolCallObjects()
 	{
 		if (!Tools.IsEmpty())
 		{
@@ -225,7 +228,7 @@ namespace UE::ToolsetRegistry
 		}
 	}
 
-	void FToolsetLibraryWrapper::InvokeTool(const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError)
+	void FBlueprintLibraryToolset::InvokeTool(const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError)
 	{
 		OutResult.Empty();
 		OutError.Empty();
@@ -276,7 +279,7 @@ namespace UE::ToolsetRegistry
 		OutResult = UE::ToolsetRegistry::Internal::JsonToString(ResultValue.ToSharedRef());
 	}
 
-	TArray<FString> FToolsetLibraryWrapper::GetToolNames()
+	TArray<FString> FBlueprintLibraryToolset::GetToolNames()
 	{
 		TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethodsList();
 		TArray<FString> ToolNames;
@@ -287,12 +290,12 @@ namespace UE::ToolsetRegistry
 		return ToolNames;
 	}
 
-	bool FToolsetLibraryWrapper::HasValidTools()
+	bool FBlueprintLibraryToolset::HasValidTools()
 	{
 		return !Tools.IsEmpty();
 	}
 
-	TArray<TObjectPtr<UFunction>> FToolsetLibraryWrapper::GetValidToolMethodsList() const
+	TArray<TObjectPtr<UFunction>> FBlueprintLibraryToolset::GetValidToolMethodsList() const
 	{
 		TArray<TObjectPtr<UFunction>> ValidTools;
 		TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
@@ -329,7 +332,7 @@ namespace UE::ToolsetRegistry
 		return ValidTools;
 	}
 
-	/*static*/ FString FToolsetLibraryWrapper::GetToolsetClassName(UClass* InClass)
+	/*static*/ FString FBlueprintLibraryToolset::GetToolsetClassName(UClass* InClass)
 	{
 		FString Name;
 		if (InClass == nullptr)

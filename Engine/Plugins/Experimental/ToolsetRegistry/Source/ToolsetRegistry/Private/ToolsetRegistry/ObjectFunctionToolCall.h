@@ -15,7 +15,7 @@
 
 namespace UE::ToolsetRegistry
 {
-	class TOOLSETREGISTRY_API FObjectFunctionToolCall
+	class FObjectFunctionToolCall
 	{
 	public:
 
@@ -30,12 +30,6 @@ namespace UE::ToolsetRegistry
 		 * Either a JSON object or a string describing an error.
 		 */
 		using FToolCallResult = TValueOrError<TSharedPtr<FJsonObject>, FString>;
-		
-		/**
-		 * Initializes use of this class.
-		 * Makes sure necessary modules are loaded.
-		 */
-		static void Initialize();
 		
 		/**
 		 * Constructs with a UFunction on a UObject instance. 
@@ -71,9 +65,8 @@ namespace UE::ToolsetRegistry
 		 */
 		FToolCallResult Execute(const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson = 
 			TOptional<FFunctionInputParamsJson>()) const;
-		
-	private:
 
+	private:
 		TValueOrError<const TSharedRef<FJsonObject>, const FString> 
 		BuildValidFunctionInputParamsJsonObject(
 			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const;

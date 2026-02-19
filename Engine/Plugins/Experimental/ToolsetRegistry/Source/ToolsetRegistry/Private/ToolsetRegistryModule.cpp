@@ -2,7 +2,6 @@
 
 
 #include "ToolsetRegistryModule.h"
-#include "ToolsetRegistryToolCall.h"
 #include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "FToolsetRegistryModule"
@@ -15,7 +14,6 @@
 
 /*virtual*/ void FToolsetRegistryModule::StartupModule()
 {
-	UE::ToolsetRegistry::FObjectFunctionToolCall::Initialize();
 }
 
 

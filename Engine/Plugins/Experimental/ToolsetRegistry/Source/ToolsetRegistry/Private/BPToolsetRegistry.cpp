@@ -7,10 +7,10 @@
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistryToolset.h"
 #include "ToolsetRegistry.h"
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/Toolset.h"
 
 void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
@@ -21,27 +21,31 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 		return;
 	}
 
-	if (auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
+	if (auto ToolsetRegistrySubsystem =
+			UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
 		ToolsetRegistrySubsystem.HasValue())
 	{
-		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(InToolsetClass);
-		TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Wrapper =
-			MakeShared<UE::ToolsetRegistry::FToolsetLibraryWrapper>(InToolsetClass);
+		using UE::ToolsetRegistry::FBlueprintLibraryToolset;
+		TSharedPtr<FBlueprintLibraryToolset> Toolset =
+			MakeShared<FBlueprintLibraryToolset>(InToolsetClass);
 
-		if (!Wrapper->HasValidTools())
+		FString ToolsetName = FBlueprintLibraryToolset::GetToolsetClassName(InToolsetClass);
+		if (!Toolset->HasValidTools())
 		{
 			UE_LOG(LogToolsetRegistry, Warning,
 				   TEXT("Unable to register Toolset %s: invalid tool list"), *ToolsetName);
 			return;
 		}
 
-		if (ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterToolset(Wrapper))
+		if (ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterToolset(Toolset))
 		{
-			UE_LOG(LogToolsetRegistry, Display, TEXT("Registering Toolset %s"), *ToolsetName);
+			UE_LOG(LogToolsetRegistry, Display,
+				TEXT("Registering Toolset %s"), *ToolsetName);
 		}
 		else
 		{
-			UE_LOG(LogToolsetRegistry, Warning, TEXT("Unable to register Toolset %s"), *ToolsetName);
+			UE_LOG(LogToolsetRegistry, Warning,
+				TEXT("Unable to register Toolset %s"), *ToolsetName);
 		}
 	}
 	else
@@ -62,7 +66,8 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 			UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
 		ToolsetRegistrySubsystem.HasValue())
 	{
-		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(InToolsetClass);
+		FString ToolsetName =
+			UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(InToolsetClass);
 		TSharedPtr<UE::ToolsetRegistry::FToolset> Handler =
 			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
 		if (Handler)
@@ -87,7 +92,8 @@ bool UToolsetRegistry::IsToolsetClassRegistered(TSubclassOf<UToolsetDefinition> 
 	if (auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
 		ToolsetRegistrySubsystem.HasValue())
 	{
-		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(InToolsetClass);
+		FString ToolsetName =
+			UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(InToolsetClass);
 		return ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName) != nullptr;
 	}
 	return false;
@@ -144,7 +150,7 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 		return FString();
 	}
 
-	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Wrapper =
-		MakeShared<UE::ToolsetRegistry::FToolsetLibraryWrapper>(InToolsetClass);
-	return Wrapper ? Wrapper->GetToolsetJsonSchema() : FString();
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset =
+		MakeShared<UE::ToolsetRegistry::FBlueprintLibraryToolset>(InToolsetClass);
+	return Toolset ? Toolset->GetToolsetJsonSchema() : FString();
 }

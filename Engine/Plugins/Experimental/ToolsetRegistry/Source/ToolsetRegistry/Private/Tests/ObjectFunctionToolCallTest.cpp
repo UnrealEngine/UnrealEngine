@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistryToolCallTest.h"
+#include "ObjectFunctionToolCallTest.h"
 
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
@@ -9,9 +9,9 @@
 
 #include "Tests/ToolsetRegistryTestFlags.h"
 
-#include "ToolsetRegistryToolCall.h"
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ObjectFunctionToolCall.h"
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -42,11 +42,11 @@ namespace UE::ToolsetRegistry
 	// Test function with required param.
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryToolCallTestExecuteToolCallFunctionWithRequiredParam,
+		FObjectFunctionToolCallTestExecuteToolCallFunctionWithRequiredParam,
 		"AI.ToolsetRegistry.ToolCall.ExecuteToolCallFunctionWithRequiredParam",
 		ToolsetRegistryTest::Flags);
 
-	bool FToolsetRegistryToolCallTestExecuteToolCallFunctionWithRequiredParam::RunTest(
+	bool FObjectFunctionToolCallTestExecuteToolCallFunctionWithRequiredParam::RunTest(
 		const FString& Parameters)
 	{
 		static const FName FunctionName = "TestFuncWithRequiredParam";
@@ -132,11 +132,11 @@ namespace UE::ToolsetRegistry
 	// Test function with optional param.
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryToolCallTestExecuteToolCallFunctionWithOptionalParam,
+		FObjectFunctionToolCallTestExecuteToolCallFunctionWithOptionalParam,
 		"AI.ToolsetRegistry.ToolCall.ExecuteToolCallFunctionOptionalParam",
 		ToolsetRegistryTest::Flags);
 
-	bool FToolsetRegistryToolCallTestExecuteToolCallFunctionWithOptionalParam::RunTest(
+	bool FObjectFunctionToolCallTestExecuteToolCallFunctionWithOptionalParam::RunTest(
 		const FString& Parameters)
 	{
 		static const FName FunctionName = "TestFuncWithOptionalParam";

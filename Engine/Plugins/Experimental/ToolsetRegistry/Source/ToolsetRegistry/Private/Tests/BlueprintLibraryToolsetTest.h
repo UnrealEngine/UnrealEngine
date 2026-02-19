@@ -9,7 +9,7 @@
 
 #include "BPToolsetRegistry.h"
 
-#include "ToolsetRegistryToolsetTest.generated.h"
+#include "BlueprintLibraryToolsetTest.generated.h"
 
 /** Fake Toolset that does nothing. */
 UCLASS(Blueprintable)

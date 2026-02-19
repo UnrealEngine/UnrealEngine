@@ -17,10 +17,10 @@ namespace UE::ToolsetRegistry
 	class UE_API FObjectFunctionToolCall;
 
 	// Wraps a Blueprint Function Library for use as a Toolset.
-	class FToolsetLibraryWrapper : public FToolset
+	class FBlueprintLibraryToolset : public FToolset
 	{
 	  public:
-		UE_API FToolsetLibraryWrapper(UClass* LibraryClass);
+		UE_API FBlueprintLibraryToolset(UClass* LibraryClass);
 
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
 		// output.
