@@ -61,8 +61,9 @@ float MinSampleWeightEstimate;
 uint2 NumSamplesPerPixel;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
-int bGuideByHistory;
-int bVisualizeLightLoopIterations;
+uint bGuideByHistory;
+uint bSkipDuplicateRays;
+uint bVisualizeLightLoopIterations;
 uint DebugVisualizeTraces;
 uint DebugVisualizeLight;
 uint DebugLightId;
@@ -565,11 +566,7 @@ void GenerateLightSamplesCS(
 								// Fixup weights to match new sample distribution
 								float PerLightWeightSum = Weight00 + Weight10 + Weight01 + Weight11;
 								LightSample.bGuidedAsVisible = SelectedWeight >= PerLightWeightSum / 4.0f;
-
-								if (!WEIGHT_HIDDEN_SAMPLES_AS_VISIBLE || LightSample.bGuidedAsVisible)
-								{
-									LightSample.Weight = LightSample.Weight * SelectedWeight * 4.0f / PerLightWeightSum;
-								}
+								LightSample.Weight = LightSample.Weight * SelectedWeight * 4.0f / PerLightWeightSum;
 							}
 						}
 					}
@@ -577,19 +574,12 @@ void GenerateLightSamplesCS(
 					if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 					{
 						const bool bCastShadows = UnpackCastShadow(ForwardLightData);
-						LightSampleRay.bCompleted = (bCastShadows || (Material.bIsHair && HairNonShadowedLightMaxTraceDistance>0)) ? false : true;
+						LightSampleRay.bCompleted = (bCastShadows || (Material.bIsHair && HairNonShadowedLightMaxTraceDistance > 0)) ? false : true;
 
-						float WeightCorrection = 1.0f;
-						if (WEIGHT_HIDDEN_SAMPLES_AS_VISIBLE && !CandidateLightSample.bLightWasVisible)
-						{
-							WeightCorrection = bHasValidHistory ? (1.0f / LightHiddenPDFWeight) : (1.0f / LightHiddenPDFWeightForHistoryMiss);
-						}
-
-						LightSample.Weight = (LightSampler.WeightSum + LightSample.Weight * (WeightCorrection - 1.0f)) / (LightSample.Weight * WeightCorrection);
+						LightSample.Weight = LightSampler.WeightSum / LightSample.Weight;
 					}
 
-					// Skip identical rays
-					if (!bAreaLight)
+					if (bSkipDuplicateRays && !bAreaLight)
 					{
 						// Only check next sample for performance reasons
 						// Sometimes due to mixing hidden samples this may not merge all rays, but it should handle almost all of them

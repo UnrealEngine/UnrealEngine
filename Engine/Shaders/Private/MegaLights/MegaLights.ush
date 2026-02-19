@@ -187,6 +187,7 @@ struct FLightSample
 	float Weight;
 	bool bVisible;
 	bool bGuidedAsVisible;
+	bool bCastVolumetricShadow;
 };
 
 FLightSample InitLightSample()
@@ -196,25 +197,35 @@ FLightSample InitLightSample()
 	LightSample.Weight = 0.0f;
 	LightSample.bVisible = false;
 	LightSample.bGuidedAsVisible = false;
+	LightSample.bCastVolumetricShadow = true;
 	return LightSample;
 }
 
 uint PackLightSample(FLightSample LightSample)
 {
-	uint PackedLightSample = LightSample.LocalLightIndex & 0xFFFF;
+	uint PackedLightSample = 0;
+
+	PackedLightSample |= LightSample.LocalLightIndex & 0x7FFF;
+	PackedLightSample |= LightSample.bCastVolumetricShadow ? (1u << 16) : 0;
+
 	PackedLightSample |= (f32tof16(LightSample.Weight) & 0x7FFE) << 16;
 	PackedLightSample |= LightSample.bGuidedAsVisible ? 0x10000 : 0;
 	PackedLightSample |= LightSample.bVisible ? 0x80000000 : 0;
+
 	return PackedLightSample;
 }
 
 FLightSample UnpackLightSample(uint PackedLightSample)
 {
 	FLightSample LightSample = InitLightSample();
-	LightSample.LocalLightIndex = PackedLightSample & 0xFFFF;
+
+	LightSample.LocalLightIndex = PackedLightSample & 0x7FFF;
+	LightSample.bCastVolumetricShadow = PackedLightSample & (1u << 16) ? true : false;
+
 	LightSample.Weight = f16tof32((PackedLightSample >> 16) & 0x7FFE);
 	LightSample.bGuidedAsVisible = PackedLightSample & 0x10000 ? true : false;
 	LightSample.bVisible = PackedLightSample & 0x80000000 ? true : false;
+
 	return LightSample;
 }
 

@@ -10,6 +10,8 @@
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
 
 float VolumeMinSampleWeight;
+float MaxShadingWeight;
+float MaxShadingWeightForHiddenLight;
 float3 VolumeFrameJitterOffset;
 float VolumeInverseSquaredLightDistanceBiasScale;
 uint3 VolumeSampleViewSize;
@@ -24,7 +26,6 @@ RWTexture3D<float4> RWTranslucencyVolumeResolvedLightingDirectional;
 RWTexture3D<float3> RWVolumeResolvedLighting;
 #endif
 
-float VolumeMaxShadingWeight;
 uint DebugLightId;
 uint ShadingPassIndex;
 
@@ -53,8 +54,8 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], in
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
 
 #if !TRANSLUCENCY_LIGHTING_VOLUME
-		// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
-		if (!LightSample.bGuidedAsVisible)
+		// Unified volume reuses tracing between volumetric fog and translucency
+		if (!LightSample.bCastVolumetricShadow)
 		{
 			LightSample.bVisible = true;
 		}
@@ -74,8 +75,8 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], ui
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
 
 #if !TRANSLUCENCY_LIGHTING_VOLUME
-		// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
-		if (!LightSample.bGuidedAsVisible)
+		// Unified volume reuses tracing between volumetric fog and translucency
+		if (!LightSample.bCastVolumetricShadow)
 		{
 			LightSample.bVisible = true;
 		}
@@ -85,7 +86,8 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], ui
 		{
 			if (LightSample.LocalLightIndex == LocalLightIndex)
 			{
-				SampleWeightSum += LightSample.Weight * UpsampleWeight;
+				float ShadingWeight = min(LightSample.Weight, LightSample.bGuidedAsVisible ? MaxShadingWeight : MaxShadingWeightForHiddenLight);
+				SampleWeightSum += ShadingWeight * UpsampleWeight;
 			}
 
 			if (LightSample.LocalLightIndex > LocalLightIndex)
@@ -260,7 +262,9 @@ void VolumeShadeLightSamplesCS(
 #else
 					AccumulateLightSample(PackedLightSamples0, LocalLightIndex, 1.0f, NextLocalLightIndex, SampleWeight);
 #endif
-					SampleWeight = min(SampleWeight, VolumeMaxShadingWeight);
+
+					// Normalize weight by a number of samples taken
+					SampleWeight /= float(NUM_SAMPLES_PER_VOXEL_1D);
 
 					const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
 					const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);

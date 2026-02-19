@@ -90,6 +90,7 @@ uint bSubPixelShading;
 uint ShadingSampleIndex;
 float MinSampleWeight;
 float MaxShadingWeight;
+float MaxShadingWeightForHiddenLight;
 uint UseShadingConfidence;
 uint ShadingPassIndex;
 int UseIESProfiles;
@@ -133,7 +134,9 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], ui
 			{
 				if (LightSample.bVisible)
 				{
-					SampleWeightSum += LightSample.Weight * NumMergedSamples;
+					float ShadingWeight = min(LightSample.Weight, LightSample.bGuidedAsVisible ? MaxShadingWeight : MaxShadingWeightForHiddenLight);
+					SampleWeightSum += ShadingWeight * NumMergedSamples;
+
 					WeightRatioSum += GetLightSampleWeightRatio(LightSample) * NumMergedSamples;
 					ValidSampleMask |= 1u << SampleIndex;
 					NumMergedSamples = 1;
@@ -294,8 +297,6 @@ void ShadeLightSamplesCS(
 
 						// Normalize weight by a number of samples taken
 						SampleWeight /= float(NUM_SAMPLES_PER_PIXEL_1D);
-
-						SampleWeight = min(SampleWeight, MaxShadingWeight);
 
 						const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
 						FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);

@@ -26,7 +26,7 @@
 #define VISIBLE_LIGHT_HASH_TILE_SIZE	8
 
 // Limited by PackLightSample and PackCandidateLightSample
-#define MAX_LOCAL_LIGHT_NUM				65536
+#define MAX_LOCAL_LIGHT_NUM				32768
 #define MAX_LOCAL_LIGHT_INDEX			(MAX_LOCAL_LIGHT_NUM - 1)
 #define VISIBLE_LIGHT_HASH_SIZE			4 // 4 uints
 

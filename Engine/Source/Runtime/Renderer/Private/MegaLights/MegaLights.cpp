@@ -77,13 +77,6 @@ static TAutoConsoleVariable<float> CVarMegaLightsLightAttenuationFalloff(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsMaxShadingWeight(
-	TEXT("r.MegaLights.MaxShadingWeight"),
-	20.0f,
-	TEXT("Clamps low-probability samples in order to reduce fireflies."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistory(
 	TEXT("r.MegaLights.GuideByHistory"),
 	2,
@@ -320,13 +313,6 @@ static TAutoConsoleVariable<float> CVarMegaLightsVolumeMinSampleWeight(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsVolumeMaxShadingWeight(
-	TEXT("r.MegaLights.Volume.MaxShadingWeight"),
-	20.0f,
-	TEXT("Clamps low-probability samples in order to reduce fireflies."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeLightFunctions(
 	TEXT("r.MegaLights.Volume.LightFunctions"),
 	1,
@@ -367,13 +353,6 @@ static TAutoConsoleVariable<float> CVarMegaLightsTranslucencyVolumeMinSampleWeig
 	TEXT("r.MegaLights.TranslucencyVolume.MinSampleWeight"),
 	0.1f,
 	TEXT("Determines minimal sample influence on lighting cached in a volume. Used to skip samples which would have minimal impact to the final image even if light is fully visible."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<float> CVarMegaLightsTranslucencyVolumeMaxShadingWeight(
-	TEXT("r.MegaLights.TranslucencyVolume.MaxShadingWeight"),
-	20.0f,
-	TEXT("Clamps low-probability samples in order to reduce fireflies."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -1630,7 +1609,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.DownsampledBufferInvSize = FVector2f(1.0f) / DownsampledBufferSize;
 		MegaLightsParameters.MinSampleWeight = FMath::Max(CVarMegaLightsMinSampleWeight.GetValueOnRenderThread(), 0.0f);
 		MegaLightsParameters.MinSampleWeightEstimate = MegaLights::GetMinSampleWeightEstimate();
-		MegaLightsParameters.MaxShadingWeight = FMath::Max(CVarMegaLightsMaxShadingWeight.GetValueOnRenderThread(), 0.0f);
 		MegaLightsParameters.TileDataStride = TileDataStride;
 		MegaLightsParameters.DownsampledTileDataStride = DownsampledTileDataStride;
 		MegaLightsParameters.DebugCursorPosition.X = CVarMegaLightsDebugCursorX.GetValueOnRenderThread();
@@ -1698,7 +1676,6 @@ void FMegaLightsViewContext::SetupStageOne(
 	{
 		extern float GInverseSquaredLightDistanceBiasScale;
 		MegaLightsVolumeParameters.VolumeMinSampleWeight = FMath::Max(CVarMegaLightsVolumeMinSampleWeight.GetValueOnRenderThread(), 0.0f);
-		MegaLightsVolumeParameters.VolumeMaxShadingWeight = FMath::Max(CVarMegaLightsVolumeMaxShadingWeight.GetValueOnRenderThread(), 0.0f);
 		MegaLightsVolumeParameters.VolumeDownsampleFactorMultShift = FMath::FloorLog2(VolumeDownsampleFactor);
 		MegaLightsVolumeParameters.NumSamplesPerVoxel = NumSamplesPerVoxel3d;
 		MegaLightsVolumeParameters.NumSamplesPerVoxelDivideShift.X = FMath::FloorLog2(NumSamplesPerVoxel3d.X);
@@ -1726,7 +1703,6 @@ void FMegaLightsViewContext::SetupStageOne(
 
 	{
 		MegaLightsTranslucencyVolumeParameters.VolumeMinSampleWeight = FMath::Max(CVarMegaLightsTranslucencyVolumeMinSampleWeight.GetValueOnRenderThread(), 0.0f);
-		MegaLightsTranslucencyVolumeParameters.VolumeMaxShadingWeight = FMath::Max(CVarMegaLightsTranslucencyVolumeMaxShadingWeight.GetValueOnRenderThread(), 0.0f);
 		MegaLightsTranslucencyVolumeParameters.VolumeDownsampleFactorMultShift = FMath::FloorLog2(TranslucencyVolumeDownsampleFactor);
 		MegaLightsTranslucencyVolumeParameters.NumSamplesPerVoxel = NumSamplesPerTranslucencyVoxel3d;
 		MegaLightsTranslucencyVolumeParameters.NumSamplesPerVoxelDivideShift.X = FMath::FloorLog2(NumSamplesPerTranslucencyVoxel3d.X);

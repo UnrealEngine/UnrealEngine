@@ -172,8 +172,8 @@ void VolumeVisibleLightHashCS(
 					FLightSample LightSample = UnpackLightSample(LightSamples[SampleCoord]);
 
 #if !TRANSLUCENCY_LIGHTING_VOLUME
-					// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
-					if (!LightSample.bGuidedAsVisible)
+					// Unified volume reuses tracing between volumetric fog and translucency
+					if (!LightSample.bCastVolumetricShadow)
 					{
 						LightSample.bVisible = true;
 					}

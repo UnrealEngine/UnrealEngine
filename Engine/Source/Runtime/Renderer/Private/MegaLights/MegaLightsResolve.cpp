@@ -14,6 +14,21 @@ static TAutoConsoleVariable<int32> CVarMegaLightsShadingConfidence(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarMegaLightsMaxShadingWeight(
+	TEXT("r.MegaLights.MaxShadingWeight"),
+	20.0f,
+	TEXT("Clamps low-probability samples in order to reduce fireflies."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsMaxShadingWeightForHiddenLight(
+	TEXT("r.MegaLights.MaxShadingWeightForHiddenLight"),
+	4.0f,
+	TEXT("Clamps low-probability samples from hidden lights which turn out to be visible, in order to reduce fireflies. ")
+	TEXT("This makes samples darker first time they become visible, but prevents fireflies on quickly flashing lights or disoclussion."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistoryFilter(
 	TEXT("r.MegaLights.GuideByHistory.Filter"),
 	0,
@@ -57,6 +72,19 @@ static TAutoConsoleVariable<float> CVarMegaLightsLightIndexScalarizationThreshol
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+namespace MegaLights
+{
+	float GetMaxShadingWeight()
+	{
+		return CVarMegaLightsMaxShadingWeight.GetValueOnRenderThread();
+	}
+
+	float GetMaxShadingWeightForHiddenLight(bool bGuideByHistory)
+	{
+		return bGuideByHistory ? CVarMegaLightsMaxShadingWeightForHiddenLight.GetValueOnRenderThread() : CVarMegaLightsMaxShadingWeight.GetValueOnRenderThread();
+	}
+}
+
 // Parameter struct for Copy Pass of resource snapshots
 BEGIN_SHADER_PARAMETER_STRUCT(FManualDebugCopyParameters, )
 	RDG_TEXTURE_ACCESS(InputDiffuse,  ERHIAccess::CopySrc)
@@ -88,6 +116,8 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, ShadingSampleIndex)
 		SHADER_PARAMETER(uint32, bSubPixelShading)
 		SHADER_PARAMETER(uint32, ShadingPassIndex)
+		SHADER_PARAMETER(float, MaxShadingWeight)
+		SHADER_PARAMETER(float, MaxShadingWeightForHiddenLight)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -286,6 +316,8 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsVolumeParameters, MegaLightsVolumeParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, VolumeLightSamples)
 		SHADER_PARAMETER(uint32, ShadingPassIndex)
+		SHADER_PARAMETER(float, MaxShadingWeight)
+		SHADER_PARAMETER(float, MaxShadingWeightForHiddenLight)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VoxelAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VoxelData)
@@ -798,6 +830,8 @@ FMegaLightsVolume FMegaLightsViewContext::ShadeVolumeLightSamples(uint32 Shading
 		PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
 		PassParameters->VolumeLightSamples = VolumeLightSamples;
 		PassParameters->ShadingPassIndex = ShadingPassIndex;
+		PassParameters->MaxShadingWeight = MegaLights::GetMaxShadingWeight();
+		PassParameters->MaxShadingWeightForHiddenLight = MegaLights::GetMaxShadingWeightForHiddenLight(bGuideByHistory);
 
 		// patch relevant parameters to match volumetric fog
 		PassParameters->MegaLightsVolumeParameters.VolumeViewSize = VolumetricFogParamaters.ViewGridSizeInt;
@@ -855,6 +889,8 @@ FMegaLightsVolume FMegaLightsViewContext::ShadeVolumeLightSamples(uint32 Shading
 			PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
 			PassParameters->VolumeLightSamples = bUnifiedVolume ? VolumeLightSamples : TranslucencyVolumeLightSamples[CascadeIndex];
 			PassParameters->ShadingPassIndex = ShadingPassIndex;
+			PassParameters->MaxShadingWeight = MegaLights::GetMaxShadingWeight();
+			PassParameters->MaxShadingWeightForHiddenLight = MegaLights::GetMaxShadingWeightForHiddenLight(bGuideByHistory);
 
 			FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FTranslucencyLightingVolume>(true);
@@ -1045,6 +1081,8 @@ void FMegaLightsViewContext::Resolve(
 				PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
 				PassParameters->LightSamples = LightSamples;
 				PassParameters->LightSampleRays = LightSampleRays;
+				PassParameters->MaxShadingWeight = MegaLights::GetMaxShadingWeight();
+				PassParameters->MaxShadingWeightForHiddenLight = MegaLights::GetMaxShadingWeightForHiddenLight(bGuideByHistory);
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
 				PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;

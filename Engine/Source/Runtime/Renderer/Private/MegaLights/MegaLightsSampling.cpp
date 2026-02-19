@@ -5,17 +5,17 @@
 #include "RendererPrivate.h"
 #include "HairStrandsInterface.h"
 
-static TAutoConsoleVariable<float> CVarMegaLightsMinSampleClampingWeight(
-	TEXT("r.MegaLights.MinSampleClampingWeight"),
-	0.01f,
-	TEXT("Min weight for when any sample clamping can occur (r.MegaLights.DirectionalLightSampleFraction or r.MegaLights.GuideByHistory.VisibleSampleFraction)."),
+static TAutoConsoleVariable<float> CVarMegaLightsDirectionalLightSampleFraction(
+	TEXT("r.MegaLights.Directional.LightSampleFraction"),
+	0.5f,
+	TEXT("Max fraction of samples which should be used to sample directional lights. Higher values make directional lights higher quality, but reduce quality of local lights."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsDirectionalLightSampleFraction(
-	TEXT("r.MegaLights.DirectionalLightSampleFraction"),
-	0.5f,
-	TEXT("Max fraction of samples which should be used to sample directional lights. Higher values make directional lights higher quality, but reduce quality of local lights."),
+static TAutoConsoleVariable<float> CVarMegaLightsDirectionalMinSampleClampingWeight(
+	TEXT("r.MegaLights.Directional.MinSampleClampingWeight"),
+	0.01f,
+	TEXT("Min weight for when any sample clamping can occur."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -37,6 +37,13 @@ static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryAreaLightHiddenWe
 	TEXT("r.MegaLights.GuideByHistory.AreaLightHiddenWeight"),
 	0.25f,
 	TEXT("PDF weight scale for hidden parts of an area light. 1 will disable area light guiding. Lower values will improve static quality, but will cause more artifacts in motion when area light guiding is wrong."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarMegaLightsSkipDuplicateRays(
+	TEXT("r.MegaLights.SkipDuplicateRays"),
+	true,
+	TEXT("Whether to skip tracing identical rays. Those usually happen when tracing multiple rays per pixel and there's a strong point light nearby."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -76,13 +83,14 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightHashHistory)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
 		SHADER_PARAMETER(float, TransmissionSampleWeight)
-		SHADER_PARAMETER(int32, bGuideByHistory)
-		SHADER_PARAMETER(int32, bVisualizeLightLoopIterations)
+		SHADER_PARAMETER(uint32, bGuideByHistory)
+		SHADER_PARAMETER(uint32, bSkipDuplicateRays)
+		SHADER_PARAMETER(uint32, bVisualizeLightLoopIterations)
 		SHADER_PARAMETER(float, LightHiddenPDFWeight)
 		SHADER_PARAMETER(float, LightHiddenPDFWeightForHistoryMiss)
 		SHADER_PARAMETER(float, AreaLightHiddenPDFWeight)
 		SHADER_PARAMETER(float, DirectionalLightSampleRatio)
-		SHADER_PARAMETER(float, MinSampleClampingWeight)
+		SHADER_PARAMETER(float, DirectionalMinSampleClampingWeight)
 		SHADER_PARAMETER(float, HairNonShadowedLightMaxTraceDistance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowMaskBits)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MegaLightsDepthHistory)
@@ -212,7 +220,7 @@ class FVolumeGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, LightHiddenPDFWeight)
 		SHADER_PARAMETER(float, LightHiddenPDFWeightForHistoryMiss)
 		SHADER_PARAMETER(float, DirectionalLightSampleRatio)
-		SHADER_PARAMETER(float, MinSampleClampingWeight)
+		SHADER_PARAMETER(float, DirectionalMinSampleClampingWeight)
 		SHADER_PARAMETER(int32, bGuideByHistory)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -402,12 +410,13 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->VisibleLightMaskHashHistory = GraphBuilder.CreateSRV(VisibleLightMaskHashHistory ? VisibleLightMaskHashHistory : DummyUintStructuredBuffer);
 			PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 			PassParameters->bGuideByHistory = VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr;
+			PassParameters->bSkipDuplicateRays = CVarMegaLightsSkipDuplicateRays.GetValueOnRenderThread() ? 1u : 0u;
 			PassParameters->bVisualizeLightLoopIterations = bVisualizeLightLoopIterations;
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
 			PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
 			PassParameters->AreaLightHiddenPDFWeight = bGuideAreaLightsByHistory ? CVarMegaLightsGuideByHistoryAreaLightHiddenWeight.GetValueOnRenderThread() : 1.0f;
 			PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
-			PassParameters->MinSampleClampingWeight = CVarMegaLightsMinSampleClampingWeight.GetValueOnRenderThread();
+			PassParameters->DirectionalMinSampleClampingWeight = CVarMegaLightsDirectionalMinSampleClampingWeight.GetValueOnRenderThread();
 			PassParameters->HairNonShadowedLightMaxTraceDistance = MegaLights::GetHairNonShadowedLightMaxTraceDistance();
 			PassParameters->MegaLightsDepthHistory = SceneDepthHistory;
 			PassParameters->HistoryVisibleLightHashViewMinInTiles = HistoryVisibleLightHashViewMinInTiles;
@@ -466,7 +475,7 @@ void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlag
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
 			PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
 			PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
-			PassParameters->MinSampleClampingWeight = CVarMegaLightsMinSampleClampingWeight.GetValueOnRenderThread();
+			PassParameters->DirectionalMinSampleClampingWeight = CVarMegaLightsDirectionalMinSampleClampingWeight.GetValueOnRenderThread();
 			PassParameters->bGuideByHistory = VolumeVisibleLightHashHistory != nullptr;
 
 			FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
@@ -520,7 +529,7 @@ void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlag
 				PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
 				PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
 				PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
-				PassParameters->MinSampleClampingWeight = CVarMegaLightsMinSampleClampingWeight.GetValueOnRenderThread();
+				PassParameters->DirectionalMinSampleClampingWeight = CVarMegaLightsDirectionalMinSampleClampingWeight.GetValueOnRenderThread();
 				PassParameters->bGuideByHistory = TranslucencyVolumeVisibleLightHashHistory[CascadeIndex] != nullptr;
 
 				FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;

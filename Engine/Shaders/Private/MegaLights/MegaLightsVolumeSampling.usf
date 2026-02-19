@@ -387,26 +387,20 @@ void VolumeGenerateLightSamplesCS(
 
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
-					float WeightCorrection = 1.0f;
-					if (WEIGHT_HIDDEN_SAMPLES_AS_VISIBLE && !CandidateLightSample.bLightWasVisible)
-					{
-						WeightCorrection = bHasValidHistory ? (1.0f / LightHiddenPDFWeight) : (1.0f / LightHiddenPDFWeightForHistoryMiss);
-					}
-
-					LightSample.Weight = (LightSampler.WeightSum + LightSample.Weight * (WeightCorrection - 1.0f)) / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight * WeightCorrection);
+					LightSample.Weight = LightSampler.WeightSum / LightSample.Weight;
 
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
 					const bool bCastShadow = UnpackCastShadow(ForwardLightData) && UnpackAffectsTranslucentLighting(ForwardLightData);
 #else
+					// Unified volume reuses tracing between volumetric fog and translucency
 					const bool bCastShadow = UnpackCastShadow(ForwardLightData) && ((IsUnifiedVolume > 0 && UnpackAffectsTranslucentLighting(ForwardLightData)) || UnpackCastVolumetricShadow(ForwardLightData));
 #endif
 
 					VolumeLightSampleRay.bCompleted = bCastShadow ? false : true;
-
-					// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
-					LightSample.bGuidedAsVisible = UnpackCastVolumetricShadow(ForwardLightData);
+					LightSample.bGuidedAsVisible = CandidateLightSample.bLightWasVisible;
+					LightSample.bCastVolumetricShadow = UnpackCastVolumetricShadow(ForwardLightData);
 				}
 
 				if (DebugContext.bIsActive)
