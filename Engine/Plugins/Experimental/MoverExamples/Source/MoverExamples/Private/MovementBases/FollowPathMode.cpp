@@ -37,8 +37,6 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 	// If we don't already have a valid pathing state, we need to initialize 
 	if (!StartingPathState || !StartingPathState->HasValidPathState())
 	{
-		UpdateControlPoints(true);
-
 		// Indicates we haven't started pathing yet. Finalize control points and capture origins
 		OutputPathState.BaseLocation = UpdatedComponent->GetComponentLocation();
 		OutputPathState.CurrentPathPos = 0.f;
@@ -57,8 +55,6 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 		// Move the component to the first path location
 		FHitResult IgnoredHit(1.f);
 		UpdatedComponent->MoveComponent(StartingLocation - OutputPathState.BaseLocation, UpdatedComponent->GetComponentRotation(), false, &IgnoredHit);
-
-		TimeMultiplier = 1.f / Duration;
 	}
 
 	float RemainingSecs = DeltaSeconds;
@@ -107,6 +103,14 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 											  nullptr ); // no movement base
 
 	UpdatedComponent->ComponentVelocity = Velocity;
+}
+
+void UFollowPathMode::Activate(const FMoverEventContext& Context)
+{
+	Super::Activate(Context);
+	
+	UpdateControlPoints(true);
+	TimeMultiplier = 1.f / (Duration > UE_KINDA_SMALL_NUMBER ? Duration : UE_KINDA_SMALL_NUMBER);
 }
 
 void UFollowPathMode::UpdateControlPoints(bool InForceUpdate)

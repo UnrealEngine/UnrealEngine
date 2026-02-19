@@ -39,6 +39,8 @@ public:
 	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
+	virtual void Activate(const FMoverEventContext& Context) override;
+	
 	// List of ordered path locations to visit
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Pathing)
 	TArray<FInterpControlPoint> ControlPoints;
