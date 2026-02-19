@@ -1218,6 +1218,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	check(ShouldRenderLumenReflections(View));
 	if (ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency)
 	{
+		check(ReflectionsConfig.FrontLayerTranslucencyData != nullptr);
 		check(ReflectionsConfig.FrontLayerTranslucencyData->SceneDepth->Desc.Extent == SceneTextures.Config.Extent);
 	}
 
