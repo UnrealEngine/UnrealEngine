@@ -102747,6 +102747,8 @@
     <File Name="Engine/Plugins/Developer/AnimationSharing/Content/AnimSharingBlue.uasset" Hash="48e7adde149834d633b58995716f733a986d9387" />
     <File Name="Engine/Plugins/Developer/AnimationSharing/Content/AnimSharingGreen.uasset" Hash="1504d57fe1e288c41772ecf50d118b5d964ec6f9" />
     <File Name="Engine/Plugins/Developer/AnimationSharing/Content/AnimSharingRed.uasset" Hash="ee6a088a696c5e317dab00b07cfe5e90c06a247e" />
+    <File Name="Engine/Plugins/Developer/AudioModulationInsights/Resources/control_bus.png" Hash="e634d7fcefd36a4c4d9fbf2116ec1133bf6e8138" />
+    <File Name="Engine/Plugins/Developer/AudioModulationInsights/Resources/control_bus_mix.png" Hash="c9fefa48024dfb0a470c9153d6cb2d7ac719e94d" />
     <File Name="Engine/Plugins/Developer/BlankPlugin/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Developer/CLionSourceCodeAccess/Resources/Icon128.png" Hash="3a63f5bf36f0b0a701dea5bdb94574b98cda7cc7" />
     <File Name="Engine/Plugins/Developer/CodeLiteSourceCodeAccess/Resources/Icon128.png" Hash="8138e8cf61f16d22ed15ffe01362175d40ceb97f" />
@@ -114311,8 +114313,6 @@
     <File Name="Engine/Plugins/Runtime/AudioModulation/Content/Templates/SoundModulationGenerator.h.template" Hash="750ae16ab92e2d09409d2efa86424d43dc1a4a0c" />
     <File Name="Engine/Plugins/Runtime/AudioModulation/Content/TimeOfDay.uasset" Hash="a02bf778a892a8b39d7c3044ab65dd1898012982" />
     <File Name="Engine/Plugins/Runtime/AudioModulation/Content/Volume.uasset" Hash="e5625fb279bc30d16ad2c5a1a8bd127a0d37fb3d" />
-    <File Name="Engine/Plugins/Runtime/AudioModulationInsights/Resources/control_bus.png" Hash="e634d7fcefd36a4c4d9fbf2116ec1133bf6e8138" />
-    <File Name="Engine/Plugins/Runtime/AudioModulationInsights/Resources/control_bus_mix.png" Hash="c9fefa48024dfb0a470c9153d6cb2d7ac719e94d" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/AudioButtonMatrix/AudioButtonMatrix.uasset" Hash="1f9684a9abeb2dd8230c6898f7ddf7d2db13f6d9" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/AudioButtonMatrix/AudioButtonMatrixColumn.uasset" Hash="7e29f3871837782811aca15bd4e9f8d429f6ef95" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/AudioButtonToggle/AudioButtonToggle.uasset" Hash="e04f677897e4a399924324098a8f77b8445f8c4a" />
