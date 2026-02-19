@@ -38,6 +38,7 @@
 #include "Engine/RendererSettings.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "PSOPrecacheSettings.h"
+#include "ShaderPlatformConfig.h"
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "StaticMeshSceneProxyDesc.h"
@@ -3632,7 +3633,7 @@ void FNaniteVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShad
 		Parameters.MaterialParameters.bAlwaysEvaluateWorldPositionOffset ? 1 : 0);
 
 	const bool bBasepass = FCString::Stristr(Parameters.ShaderType->GetShaderFilename(), TEXT("BasePass")) != nullptr; // TODO: Only basepass for now
-	const bool bBindless = IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform)) && NaniteBindlessShadingSupported() && bBasepass;
+	const bool bBindless = IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform)) && NaniteBindlessShadingSupported() && bBasepass;
 	OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), bBindless);
 
 	if (NaniteSplineMeshesSupported())

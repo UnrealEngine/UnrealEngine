@@ -20,6 +20,7 @@
 #include "SubstrateDefinitions.h"
 #include "Animation/MeshDeformerProvider.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "ShaderPlatformConfig.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -819,6 +820,7 @@ RENDERCORE_API void RenderUtilsInit()
 	checkf(GIsRHIInitialized, TEXT("RenderUtilsInit() may only be called once RHI is initialized."));
 
 	FReadOnlyCVARCache::Initialize();
+	FShaderPlatformConfig::Initialize();
 
 	GForwardShadingPlatformMask.Fill(GUseForwardShading == 1);
 
@@ -1430,12 +1432,7 @@ bool NaniteBindlessPixelProgrammableSupported()
 
 static bool RuntimeBindlessConfigSupportsNanite(EShaderPlatform Platform)
 {
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
-	{
-		return false;
-	}
-
-	const ERHIBindlessConfiguration BindlessConfiguration = RHIGetRuntimeBindlessConfiguration(Platform);
+	const ERHIBindlessConfiguration BindlessConfiguration = FShaderPlatformConfig::GetBindlessConfiguration(Platform);
 	return IsBindlessEnabledForAnyGraphics(BindlessConfiguration);
 }
 
@@ -2266,42 +2263,14 @@ namespace Substrate
 	{
 		if (Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform))
 		{
-			return 1u; // When using the blendable GBuffer, we enforce a single closre so that a single slab can be read to export.
+			return 1u; // When using the blendable GBuffer, we enforce a single closure so that a single slab can be read to export.
 		}
 
-		// Variant for shader compilation per platform
-		const TCHAR* CVarName = TEXT("r.Substrate.ClosuresPerPixel");
-		const TCHAR* ClosureName = TEXT("SubstrateMaxClosuresPerPixel");
-		static FShaderPlatformCachedIniValue<int32> CVarClosureBudget(CVarName);
-		int32 OutClosurePerPixel = CVarClosureBudget.Get(InPlatform);
-
-		// Override r.Substrate.ClosuresPerPixel with ShaderFormat/SubstrateMaxClosuresPerPixel for supporting sm5/sm6 differences
-		#if WITH_EDITORONLY_DATA
-		const FName ShaderFormatName = LegacyShaderPlatformToShaderFormat(InPlatform);
-		if (ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatformWithSupport(TEXT("ShaderFormat"), ShaderFormatName))
-		{
-			if (FConfigCacheIni* PlatformConfig = TargetPlatform->GetConfigSystem())
-			{
-				int32 ConfigClosurePerPixel = 0;
-				if (RHIGetShaderPlatformConfigurationInt(ConfigClosurePerPixel, PlatformConfig, InPlatform, ClosureName))
-				{
-					OutClosurePerPixel = FMath::Min(OutClosurePerPixel, ConfigClosurePerPixel);
-				}
-			}
-		}
-		#else
-		static int32 ConfigClosurePerPixel = 0;
-		if (GConfig && ConfigClosurePerPixel == 0)
-		{
-			const bool bExists = RHIGetShaderPlatformConfigurationInt(ConfigClosurePerPixel, GConfig, InPlatform, ClosureName);
-			ConfigClosurePerPixel = bExists ? ConfigClosurePerPixel : OutClosurePerPixel;
-		}		
-		OutClosurePerPixel = FMath::Min(OutClosurePerPixel, ConfigClosurePerPixel);
-		#endif
+		uint32 OutClosurePerPixel = FShaderPlatformConfig::GetSubstrateMaxClosuresPerPixel(InPlatform);
 
 		// Take min between the platform's settings and the project's settings
 		const int32 ProjectClosurePerPixel = FMath::Clamp(CVarSubstrateProjectClosuresPerPixel.GetValueOnAnyThread(), 1, SUBSTRATE_MAX_CLOSURE_COUNT);
-		OutClosurePerPixel = FMath::Min(ProjectClosurePerPixel, OutClosurePerPixel);
+		OutClosurePerPixel = FMath::Min<uint32>(ProjectClosurePerPixel, OutClosurePerPixel);
 
 		// Force max closure count if enabled
 		// - ESubstrateClosureConfig::Type::UseMinProjectAndPlatforClosuresPerPixel = 0
@@ -2312,7 +2281,7 @@ namespace Substrate
 			OutClosurePerPixel = ProjectClosurePerPixel;
 		}
 
-		return uint32(FMath::Max(1, OutClosurePerPixel));
+		return FMath::Max<uint32>(1, OutClosurePerPixel);
 	}
 
 	uint32 GetNormalQuality()

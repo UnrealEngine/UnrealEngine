@@ -604,21 +604,41 @@ inline uint32 GetExpectedFeatureLevelMaxTextureSamplers(const FStaticFeatureLeve
 	return 16;
 }
 
-RHI_API bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName);
-RHI_API bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName);
-
+// Get the bindless configuration specified via the command line
 RHI_API TOptional<ERHIBindlessConfiguration> RHIGetForcedBindlessConfiguration();
-RHI_API ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSetting, const FString& CvarSetting);
-RHI_API ERHIBindlessConfiguration RHIGetRuntimeBindlessConfiguration(EShaderPlatform Platform);
 
-UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessConfiguration should be used")
-inline ERHIBindlessConfiguration RHIGetRuntimeBindlessResourcesConfiguration(EShaderPlatform Platform)
+UE_DEPRECATED(5.8, "RHIGetShaderPlatformConfigurationInt is no longer implemented.")
+inline bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
 {
-	return RHIGetRuntimeBindlessConfiguration(Platform);
+	return false;
 }
 
-UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessConfiguration should be used")
+UE_DEPRECATED(5.8, "RHIGetShaderPlatformConfigurationInt is no longer implemented.")
+inline bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
+{
+	return false;
+}
+
+UE_DEPRECATED(5.8, "RHIParseBindlessConfiguration is no longer implemented. Please use FShaderPlatformConfig::GetBindlessConfiguration")
+inline ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSetting, const FString& CvarSetting)
+{
+	return ERHIBindlessConfiguration::Disabled;
+}
+
+UE_DEPRECATED(5.8, "RHIGetRuntimeBindlessConfiguration is no longer implemented. Please use FShaderPlatformConfig::GetBindlessConfiguration")
+inline ERHIBindlessConfiguration RHIGetRuntimeBindlessConfiguration(EShaderPlatform Platform)
+{
+	return ERHIBindlessConfiguration::Disabled;
+}
+
+UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessResourcesConfiguration is no longer implemented. Please use FShaderPlatformConfig::GetBindlessConfiguration")
+inline ERHIBindlessConfiguration RHIGetRuntimeBindlessResourcesConfiguration(EShaderPlatform Platform)
+{
+	return ERHIBindlessConfiguration::Disabled;
+}
+
+UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessSamplersConfiguration is no longer implemented. Please use FShaderPlatformConfig::GetBindlessConfiguration")
 inline ERHIBindlessConfiguration RHIGetRuntimeBindlessSamplersConfiguration(EShaderPlatform Platform)
 {
-	return RHIGetRuntimeBindlessConfiguration(Platform);
+	return ERHIBindlessConfiguration::Disabled;
 }

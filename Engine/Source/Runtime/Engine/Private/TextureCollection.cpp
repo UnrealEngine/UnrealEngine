@@ -4,6 +4,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "RenderingThread.h"
+#include "ShaderPlatformConfig.h"
 #include "TextureResource.h"
 
 #if WITH_EDITOR
@@ -151,7 +152,7 @@ FTextureCollectionResource* UTextureCollection::GetResource()
 FTextureCollectionResource* UTextureCollection::CreateResource()
 {
 	// TODO: christopher.waters - We should add a way to query the RHI to see if bindless is enabled.
-	ERHIBindlessConfiguration BindlessResourcesConfig = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+	ERHIBindlessConfiguration BindlessResourcesConfig = FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform);
 	if (BindlessResourcesConfig == ERHIBindlessConfiguration::Disabled || !GRHIGlobals.bSupportsBindless)
 	{
 		return nullptr;

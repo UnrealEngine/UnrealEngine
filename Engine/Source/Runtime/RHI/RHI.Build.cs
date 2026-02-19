@@ -58,5 +58,11 @@ public class RHI : ModuleRules
 		{
 			PrivateIncludePathModuleNames.AddRange(new string[] { "ProfileVisualizer" });
 		}
-    }
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateIncludePathModuleNames.Add("TargetPlatform");
+			DynamicallyLoadedModuleNames.Add("TargetPlatform");
+		}
+	}
 }

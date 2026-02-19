@@ -11,10 +11,11 @@
 #include "RHITestsCommon.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterMacros.h"
+#include "ShaderPlatformConfig.h"
 
 bool RHIBindlessTests::Test_ResourceCollection(FRHICommandListImmediate& RHICmdList)
 {
-	if (!GRHIGlobals.bSupportsBindless || !IsBindlessEnabledForAnyGraphics(RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform)))
+	if (!GRHIGlobals.bSupportsBindless || !IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform)))
 	{
 		return true;
 	}
@@ -83,7 +84,7 @@ class FDescriptorRangeFillFromTexturesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FShaderPermutationParameters& Parameters)
 	{
-		return IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform))
+		return IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform))
 			&& FDataDrivenShaderPlatformInfo::GetSupportsDescriptorRange(Parameters.Platform);
 	}
 
@@ -105,7 +106,7 @@ IMPLEMENT_GLOBAL_SHADER(FDescriptorRangeFillFromTexturesCS, "/Plugin/RHITests/Pr
 
 bool RHIBindlessTests::Test_DescriptorRange(FRHICommandListImmediate& RHICmdList)
 {
-	if (!GRHIGlobals.bSupportsBindless || !GRHIGlobals.bSupportsDescriptorRange || !IsBindlessEnabledForAnyGraphics(RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform)))
+	if (!GRHIGlobals.bSupportsBindless || !GRHIGlobals.bSupportsDescriptorRange || !IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform)))
 	{
 		return true;
 	}

@@ -14,6 +14,7 @@
 #include "SystemTextures.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "ShaderPlatformConfig.h"
 #include "RHI.h"
 #include "BasePassRendering.h"
 #include "Async/ParallelFor.h"
@@ -346,7 +347,7 @@ class FShadingBinBuildCS : public FNaniteGlobalShader
 		}
 
 		if (PermutationVector.Get<FBindlessDim>() &&
-			!(NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform))))
+			!(NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform))))
 		{
 			return false;
 		}
@@ -397,7 +398,7 @@ class FShadingGroupCS : public FNaniteGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportNanite(Parameters.Platform) && NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform));
+		return DoesPlatformSupportNanite(Parameters.Platform) && NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform));
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -438,7 +439,7 @@ class FShadingBinReserveCS : public FNaniteGlobalShader
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FBindlessDim>() && 
-			!(NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform))))
+			!(NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform))))
 		{
 			return false;
 		}

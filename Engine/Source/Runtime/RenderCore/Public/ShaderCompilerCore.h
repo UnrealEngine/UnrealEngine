@@ -46,7 +46,9 @@ extern RENDERCORE_API const FGuid UE_SHADER_CACHE_VERSION;
 
 namespace UE::ShaderCompiler
 {
+	UE_DEPRECATED(5.8, "UE::ShaderCompiler::GetBindlessConfiguration has been replaced by FShaderPlatformConfig::GetBindlessConfiguration")
 	RENDERCORE_API ERHIBindlessConfiguration GetBindlessConfiguration(EShaderPlatform ShaderPlatform);
+
 	RENDERCORE_API bool ShouldCompileWithBindlessEnabled(EShaderPlatform ShaderPlatform, const FShaderCompilerInput& Input);
 
 	UE_DEPRECATED(5.7, "GetBindlessResourcesConfiguration is now GetBindlessConfiguration")

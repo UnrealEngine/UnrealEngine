@@ -46,6 +46,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderPlatformConfig.h"
 #include "ShaderSerialization.h"
 #include "ShaderDiagnostics.h"
 #include "ShaderPlatformCachedIniValue.h"
@@ -3323,13 +3324,13 @@ void GlobalBeginCompileShader(
 		FStringBuilderBase Builder;
 		Builder.Append("Bindless");
 
-		switch (UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform))
+		switch (FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform))
 		{
 		default:
-		case ERHIBindlessConfiguration::Disabled:   Builder.Append(TEXT("Off"));
-		case ERHIBindlessConfiguration::RayTracing: Builder.Append(TEXT("RT"));
-		case ERHIBindlessConfiguration::Minimal:    Builder.Append(TEXT("Min"));
-		case ERHIBindlessConfiguration::All:        Builder.Append(TEXT("All"));
+		case ERHIBindlessConfiguration::Disabled:   Builder.Append(TEXT("Off")); break;
+		case ERHIBindlessConfiguration::RayTracing: Builder.Append(TEXT("RT")); break;
+		case ERHIBindlessConfiguration::Minimal:    Builder.Append(TEXT("Min")); break;
+		case ERHIBindlessConfiguration::All:        Builder.Append(TEXT("All")); break;
 		}
 
 		Input.DebugGroupName = Builder.ToString() / Input.DebugGroupName;

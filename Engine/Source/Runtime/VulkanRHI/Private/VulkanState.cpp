@@ -8,6 +8,7 @@
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanPendingState.h"
 #include "VulkanDescriptorSets.h"
+#include "RHICore.h"
 #include "RHIUtilities.h"
 
 static FCriticalSection GSamplerHashLock;
@@ -234,10 +235,10 @@ FVulkanSamplerState::FVulkanSamplerState(const VkSamplerCreateInfo& InInfo, FVul
 		SamplerId = ++GVulkanSamplerHandleIdCounter;
 	}
 
-	if (InDevice.SupportsBindless() && (RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform) != ERHIBindlessConfiguration::Disabled))
+	checkf(InDevice.GetBindlessDescriptorManager(), TEXT("SamplerState is being created before creation of the vulkan bindless manager."));
+	if (InDevice.GetBindlessDescriptorManager()->GetConfiguration() != ERHIBindlessConfiguration::Disabled)
 	{
-		FVulkanBindlessDescriptorManager* BindlessDescriptorManager = InDevice.GetBindlessDescriptorManager();
-		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(Sampler);
+		BindlessHandle = InDevice.GetBindlessDescriptorManager()->AllocateDescriptor(Sampler);
 	}
 }
 

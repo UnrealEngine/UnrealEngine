@@ -262,6 +262,7 @@
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
 #include "Shader/Preshader2.h"
+#include "ShaderPlatformConfig.h"
 #include "TextureResource.h"
 #include "ColorManagement/ColorSpace.h"
 #include "SubstrateTranslatorCommon.h"
@@ -4560,7 +4561,7 @@ void UMaterialExpressionPathTracingRayTypeSwitch::Build(MIR::FEmitter& Em)
 void UMaterialExpressionBindlessSwitch::Build(MIR::FEmitter& Em)
 {
 	FValueRef OutputValue;
-	switch (UE::ShaderCompiler::GetBindlessConfiguration(Em.GetShaderPlatform()))
+	switch (FShaderPlatformConfig::GetBindlessConfiguration(Em.GetShaderPlatform()))
 	{
 		case ERHIBindlessConfiguration::Disabled:
 			OutputValue = Em.Input(&Default);

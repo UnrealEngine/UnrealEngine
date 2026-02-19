@@ -4,6 +4,7 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanContext.h"
 #include "VulkanDevice.h"
+#include "RHICore.h"
 
 int32 GVulkanBindlessMaxSamplerDescriptorCount = 2048;
 static FAutoConsoleVariableRef CVarVulkanBindlessMaxSamplerDescriptorCount(
@@ -267,7 +268,7 @@ FVulkanBindlessDescriptorManager::~FVulkanBindlessDescriptorManager()
 
 void FVulkanBindlessDescriptorManager::Init()
 {
-	Configuration = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+	Configuration = UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform);
 
 	if (!VerifySupport(Device, Configuration))
 	{

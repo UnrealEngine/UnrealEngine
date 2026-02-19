@@ -39,6 +39,7 @@
 #include "ShaderCompilerJobTypes.h"
 #include "ShaderCompileWorkerUtil.h"
 #include "ShaderDiagnostics.h"
+#include "ShaderPlatformConfig.h"
 #include "Stats/StatsMisc.h"
 #include "String/Find.h"
 #include "Tasks/Task.h"
@@ -782,42 +783,21 @@ public:
 	}
 };
 
-inline ERHIBindlessConfiguration GetBindlessConfiguration(EShaderPlatform ShaderPlatform, const TCHAR* SettingName, IConsoleVariable* CVar)
-{
-	FString SettingValue;
-#if WITH_EDITOR
-	const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform);
-	if (FConfigCacheIni* PlatformConfig = FShaderSettingHelper::GetPlatformConfigForFormat(ShaderFormat))
-	{
-		RHIGetShaderPlatformConfigurationString(SettingValue, PlatformConfig, ShaderPlatform, SettingName);
-	}
-#endif
-
-	FString CVarString;
-	if (CVar)
-	{
-		CVar->GetValue(CVarString);
-	}
-
-	return RHIParseBindlessConfiguration(ShaderPlatform, SettingValue, CVarString);
-}
-
 ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessConfiguration(EShaderPlatform ShaderPlatform)
 {
-	static IConsoleVariable* const BindlessResourcesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("rhi.Bindless"));
-	return GetBindlessConfiguration(ShaderPlatform, TEXT("BindlessConfiguration"), BindlessResourcesCVar);
+	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform);
 }
 
 // deprecated
 ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessResourcesConfiguration(FName ShaderFormat)
 {
-	return GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
+	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
 }
 
 // deprecated
 ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessSamplersConfiguration(FName ShaderFormat)
 {
-	return GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
+	return FShaderPlatformConfig::GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
 }
 
 static bool CheckCombinedCompilerFlags(const FShaderCompilerInput& Input, ECompilerFlags InFlags)
@@ -835,11 +815,11 @@ bool UE::ShaderCompiler::ShouldCompileWithBindlessEnabled(EShaderPlatform Shader
 	// If inline raytracing is enabled and bindless is required, make sure bindless is enabled for raytracing at least
 	if (Input.Environment.CompilerFlags.Contains(CFLAG_InlineRayTracing) && FDataDrivenShaderPlatformInfo::GetRequiresBindlessForInlineRayTracing(Input.Target.GetPlatform()))
 	{
-		check(UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
+		check(FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
 		return true;
 	}
 
-	const ERHIBindlessConfiguration BindlessConfig = UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform);
+	const ERHIBindlessConfiguration BindlessConfig = FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform);
 
 	switch (BindlessConfig)
 	{

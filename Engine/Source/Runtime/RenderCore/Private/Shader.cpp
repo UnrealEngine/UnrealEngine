@@ -28,6 +28,7 @@
 #include "Misc/LargeWorldRenderPosition.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "ShaderPlatformConfig.h"
 #include "ColorManagement/ColorSpace.h"
 
 #if WITH_EDITORONLY_DATA
@@ -2806,7 +2807,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 
 	if (FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
 	{
-		const ERHIBindlessConfiguration BindlessConfig = UE::ShaderCompiler::GetBindlessConfiguration(Platform);
+		const ERHIBindlessConfiguration BindlessConfig = FShaderPlatformConfig::GetBindlessConfiguration(Platform);
 		if (BindlessConfig != ERHIBindlessConfiguration::Disabled)
 		{
 			KeyGen.AppendSeparator();

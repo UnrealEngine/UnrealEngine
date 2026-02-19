@@ -49,6 +49,7 @@
 #include "ColorManagement/ColorSpace.h"
 #include "Containers/Array.h"
 #include "Logging/StructuredLog.h"
+#include "ShaderPlatformConfig.h"
 
 #include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
@@ -9563,7 +9564,7 @@ void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::PostEditChangeProper
 
 bool IsBindlessEnabledForCompiler(EShaderPlatform ShaderPlatform, EShaderFrequency ShaderFrequency)
 {
-	const ERHIBindlessConfiguration BindlessConfiguration = UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform);
+	const ERHIBindlessConfiguration BindlessConfiguration = FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform);
 	switch (BindlessConfiguration)
 	{
 		case ERHIBindlessConfiguration::All:        return true;

@@ -118,7 +118,7 @@ void FD3D12BindlessDescriptorAllocator::Init()
 {
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/BindlessDescriptorAllocator"));
 
-	BindlessConfiguration = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+	BindlessConfiguration = UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform);
 
 	MaxResourceHeapSize = GetParentAdapter()->GetMaxDescriptorsForHeapType(ERHIDescriptorHeapType::Standard);
 	MaxSamplerHeapSize = GetParentAdapter()->GetMaxDescriptorsForHeapType(ERHIDescriptorHeapType::Sampler);

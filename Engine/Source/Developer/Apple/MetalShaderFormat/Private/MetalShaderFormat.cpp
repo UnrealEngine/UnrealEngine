@@ -20,6 +20,7 @@
 #include "FileUtilities/ZipArchiveWriter.h"
 #include "MetalShaderCompiler.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ShaderPlatformConfig.h"
 #include "Containers/ArrayView.h"
 #include "Templates/Sorting.h"
 
@@ -197,7 +198,7 @@ public:
 		// Bindless needs a lower limit of shaders per library as the packing process takes a significant amount of RAM when symbols are enabled
 		const EShaderPlatform Platform = FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(ShaderFormatName);
 		if(FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform)
-		   && UE::ShaderCompiler::GetBindlessConfiguration(Platform) != ERHIBindlessConfiguration::Disabled
+		   && FShaderPlatformConfig::GetBindlessConfiguration(Platform) != ERHIBindlessConfiguration::Disabled
 		   && ShouldGenerateShaderSymbols(ShaderFormatName))
 		{
 			NumShadersPerLibrary = CVarNumShadersPerLibraryBindlessWithSymbols.GetValueOnAnyThread();

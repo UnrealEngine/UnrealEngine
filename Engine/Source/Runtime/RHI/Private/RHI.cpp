@@ -1127,56 +1127,6 @@ static TAutoConsoleVariable<int32> CVarGPUCrashOnOutOfMemory(
 	ECVF_ReadOnly
 );
 
-FString GRHIBindlessConfiguration = "Disabled";
-static FAutoConsoleVariableRef CVarEnableBindless(
-	TEXT("rhi.Bindless"),
-	GRHIBindlessConfiguration,
-	TEXT("Set to Enabled to enable for all shader types. Set to RayTracing to restrict to Raytracing shaders."),
-	ECVF_ReadOnly
-);
-
-bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
-{
-	FStringBuilderBase CategoryName;
-	FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(CategoryName);
-
-	if (CategoryName.Len() > 0)
-	{
-		CategoryName.InsertAt(0, TEXT("ShaderPlatformConfig "));
-		return Config->GetInt(*CategoryName, SettingName, OutSetting, GEngineIni);
-	}
-
-	return false;
-}
-
-bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
-{
-	FStringBuilderBase CategoryName;
-
-#if WITH_EDITOR
-	if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform))
-	{
-		// Get the runtime shader platform's category name via the format->platform conversion
-		// This is used to simulate "PREVIEW_USE_RUNTIME_VALUE" from DDSPI. A "ShaderPlatformConfig" system would provide this for us.
-		const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform);
-		const EShaderPlatform RuntimePlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
-		FDataDrivenShaderPlatformInfo::GetName(RuntimePlatform).ToString(CategoryName);
-	}
-	else
-#endif
-	{
-		FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(CategoryName);
-	}
-
-	if (CategoryName.Len() > 0)
-	{
-		CategoryName.InsertAt(0, TEXT("ShaderPlatformConfig "));
-		return Config->GetString(*CategoryName, SettingName, OutSetting, GEngineIni);
-	}
-
-	return false;
-}
-
 TOptional<ERHIBindlessConfiguration> RHIGetForcedBindlessConfiguration()
 {
 #if WITH_EDITOR
@@ -1213,51 +1163,6 @@ TOptional<ERHIBindlessConfiguration> RHIGetForcedBindlessConfiguration()
 #endif
 
 	return TOptional<ERHIBindlessConfiguration>();
-}
-
-ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSettingString, const FString& CVarSettingString)
-{
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
-	{
-		return ERHIBindlessConfiguration::Disabled;
-	}
-
-	if (TOptional<ERHIBindlessConfiguration> ForcedConfig = RHIGetForcedBindlessConfiguration())
-	{
-		return ForcedConfig.GetValue();
-	}
-
-	ERHIBindlessConfiguration ConfigSetting = ERHIBindlessConfiguration::Disabled;
-	GetBindlessConfigurationFromString(ConfigSettingString, ConfigSetting);
-
-	ERHIBindlessConfiguration CVarSetting = ERHIBindlessConfiguration::Disabled;
-	GetBindlessConfigurationFromString(CVarSettingString, CVarSetting);
-
-	if (ConfigSetting == ERHIBindlessConfiguration::Disabled && CVarSetting == ERHIBindlessConfiguration::Disabled)
-	{
-		return ERHIBindlessConfiguration::Disabled;
-	}
-
-	// CVar should always take precedence over the config setting
-	return CVarSetting != ERHIBindlessConfiguration::Disabled ? CVarSetting : ConfigSetting;
-}
-
-static ERHIBindlessConfiguration DetermineRuntimeBindlessConfiguration(EShaderPlatform Platform, const TCHAR* ConfigName, const FString& CVarSetting)
-{
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
-	{
-		return ERHIBindlessConfiguration::Disabled;
-	}
-
-	FString ConfigSetting;
-	RHIGetShaderPlatformConfigurationString(ConfigSetting, GConfig, Platform, ConfigName);
-
-	return RHIParseBindlessConfiguration(Platform, ConfigSetting, CVarSetting);
-}
-
-ERHIBindlessConfiguration RHIGetRuntimeBindlessConfiguration(EShaderPlatform Platform)
-{
-	return DetermineRuntimeBindlessConfiguration(Platform, TEXT("BindlessConfiguration"), GRHIBindlessConfiguration);
 }
 
 // By default, read only states and UAV states are allowed to participate in state merging.
