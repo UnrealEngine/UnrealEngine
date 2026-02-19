@@ -26,7 +26,7 @@ public:
 
 	/** VBlank related functions */
 	virtual bool IsWaitForVBlankFeatureSupported() override;
-	virtual bool WaitForVBlank() override;
+	virtual bool WaitForVBlank(FRHIViewport* ViewportRHI) override;
 
 	//~ End IDisplayClusterRenderSyncPolicy interface
 
@@ -42,13 +42,13 @@ public:
 
 protected:
 	/** Wait for frame rendering completion using a GPU fence */
-	virtual void WaitForFrameCompletion();
+	virtual void WaitForFrameCompletion(FRHIViewport* ViewportRHI);
 
 	/** Get maximum frame latency */
-	bool GetMaximumFrameLatency(uint32& OutMaximumFrameLatency);
+	bool GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency);
 
 	/** Set maximum frame latency */
-	bool SetMaximumFrameLatency(uint32 MaximumFrameLatency);
+	bool SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency);
 
 private:
 	/** Sync policy configuration parameters */

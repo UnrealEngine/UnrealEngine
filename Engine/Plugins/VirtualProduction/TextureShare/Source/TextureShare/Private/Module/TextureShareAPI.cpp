@@ -11,6 +11,7 @@
 #include "ITextureShareCoreObject.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Slate/SlateViewportProvider.h"
 #include "Engine/GameViewportClient.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -262,7 +263,7 @@ void FTextureShareAPI::OnResolvedSceneColor_RenderThread(FRDGBuilder& GraphBuild
 	}
 }
 
-void FTextureShareAPI::OnBackBufferReadyToPresent_RenderThread(SWindow& InWindow, const FTextureRHIRef& InBackbuffer)
+void FTextureShareAPI::OnBackBufferReadyToPresent_RenderThread(SWindow& Window, ISlateViewportProvider& ViewportProvider)
 {
 	check(IsInRenderingThread());
 
@@ -273,7 +274,7 @@ void FTextureShareAPI::OnBackBufferReadyToPresent_RenderThread(SWindow& InWindow
 			// Perform callback logic
 			if (Callbacks.OnTextureShareBackBufferReadyToPresent_RenderThread().IsBound())
 			{
-				Callbacks.OnTextureShareBackBufferReadyToPresent_RenderThread().Broadcast(InWindow, InBackbuffer, *ObjectProxyIt.Value);
+				Callbacks.OnTextureShareBackBufferReadyToPresent_RenderThread().Broadcast(Window, ViewportProvider.GetBackBufferResource(), *ObjectProxyIt.Value);
 			}
 		}
 	}

@@ -332,16 +332,6 @@ public:
 	// To use glBufferData() discard trick: set to this to true - otherwise, glBufferSubData() will used.
 	static FORCEINLINE bool DiscardFrameBufferToResize()							{ return true; }
 
-	static FORCEINLINE EPixelFormat PreferredPixelFormatHint(EPixelFormat PreferredPixelFormat)
-	{
-		// Use a default pixel format if none was specified	
-		if (PreferredPixelFormat == EPixelFormat::PF_Unknown)
-		{
-			PreferredPixelFormat = EPixelFormat::PF_B8G8R8A8;
-		}
-		return PreferredPixelFormat;
-	}
-
 	// for platform extensions
 	static void PE_GetCurrentOpenGLShaderDeviceCapabilities(FOpenGLShaderDeviceCapabilities& Capabilities);
 	static bool PE_GLSLToDeviceCompatibleGLSL(FAnsiCharArray& GlslCodeOriginal, const FString& ShaderName, GLenum TypeEnum, const FOpenGLShaderDeviceCapabilities& Capabilities, FAnsiCharArray& GlslCode) UGL_OPTIONAL(false)

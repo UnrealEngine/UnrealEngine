@@ -150,10 +150,6 @@ void FHeadMountedDisplayBase::CalculateStereoViewOffset(const int32 ViewIndex, F
 	}
 }
 
-void FHeadMountedDisplayBase::InitCanvasFromView(FSceneView* InView, UCanvas* Canvas)
-{
-}
-
 bool FHeadMountedDisplayBase::IsSpectatorScreenActive() const
 {
 	ISpectatorScreenController const * Controller = GetSpectatorScreenController();

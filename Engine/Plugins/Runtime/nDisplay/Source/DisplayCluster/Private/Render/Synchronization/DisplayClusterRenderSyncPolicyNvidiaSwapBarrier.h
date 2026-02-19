@@ -4,7 +4,7 @@
 
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNvidiaBase.h"
 #include "DisplayClusterConfigurationStrings.h"
-
+#include "Templates/PimplPtr.h"
 
 /**
  * NVIDIA Swap Barrier synchronization policy (old NVDIA sync approach)
@@ -29,13 +29,13 @@ public:
 	}
 
 	/** Performs rendering and frame output synchronization */
-	virtual bool SynchronizeClusterRendering(int32& InOutSyncInterval) override;
+	virtual bool SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval) override;
 
 	//~ End IDisplayClusterRenderSyncPolicy interface
 
 private:
 	/** Initializes NVIDIA internals */
-	bool InitializeNvidiaSwapLock();
+	bool InitializeNvidiaSwapLock(FRHIViewport* ViewportRHI);
 
 private:
 	/** Policy config parameter: Swap group ID */
@@ -43,4 +43,7 @@ private:
 
 	/** Policy config parameter: Swap barrier ID */
 	uint32 RequestedBarrier = 1;
+
+	struct FData;
+	TPimplPtr<FData> Data;
 };

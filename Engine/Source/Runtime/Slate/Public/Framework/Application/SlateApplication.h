@@ -594,13 +594,6 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreScreenshot, TSharedRef<SWidget>)
 	FOnPreScreenshot& OnPreScreenshot() { return PreScreenshotDelegate; }
 
-	/** 
-	 * Removes references to FViewportRHI's.  
-	 * This has to be done explicitly instead of using the FRenderResource mechanism because FViewportRHI's are managed by the game thread.
-	 * This is needed before destroying the RHI device. 
-	 */
-	SLATE_API void InvalidateAllViewports();
-
 	/**
 	 * Registers a game viewport with the Slate application so that specific messages can be routed directly to a viewport
 	 * 

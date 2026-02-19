@@ -2496,11 +2496,6 @@ void FSlateApplication::ExternalModalStop()
 	}
 }
 
-void FSlateApplication::InvalidateAllViewports()
-{
-	Renderer->InvalidateAllViewports();
-}
-
 void FSlateApplication::RegisterGameViewport( TSharedRef<SViewport> InViewport )
 {
 	RegisterViewport(InViewport);
@@ -6928,15 +6923,6 @@ bool FSlateApplication::BeginReshapingWindow( const TSharedRef< FGenericWindow >
 
 void FSlateApplication::FinishedReshapingWindow(const TSharedRef< FGenericWindow >& PlatformWindow)
 {
-#if WITH_EDITOR
-	TSharedPtr< SWindow > Window = FSlateWindowHelper::FindWindowByPlatformWindow(SlateWindows, PlatformWindow);
-
-	if (Window.IsValid())
-	{
-		Renderer->OnWindowFinishReshaped(Window);
-	}
-#endif
-
 	if (ThrottleHandle.IsValid())
 	{
 		FSlateThrottleManager::Get().LeaveResponsiveMode(ThrottleHandle);

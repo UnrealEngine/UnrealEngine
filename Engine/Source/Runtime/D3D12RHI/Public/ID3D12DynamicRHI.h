@@ -63,6 +63,9 @@ struct ID3D12DynamicRHI : public FDynamicRHI
 
 	virtual void				  RHIFlushResourceBarriers(FRHICommandListBase& RHICmdList, uint32 InGPUIndex) = 0;
 	virtual void				  RHIUpdateResourceResidency(FRHICommandListBase& RHICmdList, uint32 InGPUIndex, FRHIResource* InResource) = 0;
+
+	// Returns the RHI viewport, assuming only a single FRHIViewport instance exists. Otherwise, returns nullptr.
+	virtual FRHIViewport* RHIGetSingletonViewport() const = 0;
 };
 
 inline bool IsRHID3D12()

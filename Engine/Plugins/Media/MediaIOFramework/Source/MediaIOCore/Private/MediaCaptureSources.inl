@@ -285,23 +285,7 @@ namespace UE::MediaCapture::Private
 			FTextureRHIRef SourceTexture;
 			if (TSharedPtr<FSceneViewport> Viewport = WeakViewport.Pin())
 			{
-#if WITH_EDITOR
-				if (!IsRunningGame())
-				{
-					// PIE, PIE in windows, editor viewport
-					SourceTexture = Viewport->GetRenderTargetTexture();
-					if (!SourceTexture.IsValid() && Viewport->GetViewportRHI())
-					{
-						SourceTexture = RHIGetViewportBackBuffer(Viewport->GetViewportRHI());
-					}
-				}
-				else
-#endif
-				if (Viewport->GetViewportRHI())
-				{
-					// Standalone and packaged
-					SourceTexture = RHIGetViewportBackBuffer(Viewport->GetViewportRHI());
-				}
+				SourceTexture = Viewport->GetRenderTargetTexture();
 			}
 
 			return SourceTexture;

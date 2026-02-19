@@ -247,3 +247,8 @@ void FNullWindow::SetNativeWindowButtonsVisibility(bool bVisible)
 {
 	// empty default functionality
 }
+
+bool FNullWindow::IsRenderingOffScreen() const
+{
+	return true;
+}

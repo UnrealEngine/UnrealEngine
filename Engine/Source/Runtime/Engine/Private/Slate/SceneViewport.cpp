@@ -26,6 +26,7 @@
 #include "StereoRenderTargetManager.h"
 #include "HDRHelper.h"
 #include "StereoRendering.h"
+#include "Slate/SlateViewportProvider.h"
 
 DEFINE_LOG_CATEGORY(LogViewport);
 
@@ -73,13 +74,6 @@ FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SV
 	{
 		bShouldCaptureMouseOnActivate = InViewportClient->CaptureMouseOnLaunch();
 	}
-
-	if(FSlateApplication::IsInitialized())
-	{
-		FSlateApplication::Get().GetRenderer()->OnSlateWindowDestroyed().AddRaw(this, &FSceneViewport::OnWindowBackBufferResourceDestroyed);
-		FSlateApplication::Get().GetRenderer()->OnPreResizeWindowBackBuffer().AddRaw(this, &FSceneViewport::OnPreResizeWindowBackbuffer);
-		FSlateApplication::Get().GetRenderer()->OnPostResizeWindowBackBuffer().AddRaw(this, &FSceneViewport::OnPostResizeWindowBackbuffer);
-	}
 }
 
 FSceneViewport::~FSceneViewport()
@@ -87,14 +81,6 @@ FSceneViewport::~FSceneViewport()
 	Destroy();
 	// Wait for resources to be deleted
 	FlushRenderingCommands();
-
-	if(FSlateApplication::IsInitialized())
-	{
-		FSlateApplication::Get().GetRenderer()->OnSlateWindowDestroyed().RemoveAll(this);
-		FSlateApplication::Get().GetRenderer()->OnPreResizeWindowBackBuffer().RemoveAll(this);
-		FSlateApplication::Get().GetRenderer()->OnPostResizeWindowBackBuffer().RemoveAll(this);
-	}
-
 }
 
 bool FSceneViewport::HasMouseCapture() const
@@ -1862,17 +1848,6 @@ float FSceneViewport::GetDisplayGamma() const
 	return	FViewport::GetDisplayGamma();
 }
 
-void FSceneViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent)
-{
-	FViewport::EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
-
-	// Invalidate the debug canvas after rendering is complete if the debug canvas has elements
-	if (DebugCanvasDrawer->GetGameThreadDebugCanvas() && DebugCanvasDrawer->GetGameThreadDebugCanvas()->HasBatchesToRender() && DebugCanvas.IsValid())
-	{
-		DebugCanvas.Pin()->Invalidate(EInvalidateWidget::Paint);
-	}
-}
-
 int32 FSceneViewport::GetCurrentMonitorIndex() const
 {
 	int32 MonitorIndex = -1;
@@ -2020,10 +1995,6 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 		if (!UseSeparateRenderTarget())
 		{
 			TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.Pin().ToSharedRef());
-			if (void* ViewportResource = Renderer->GetViewportResource(*Window))
-			{
-				ViewportRHI = *((FViewportRHIRef*)ViewportResource);
-			}
 			Renderer->UpdateFullscreenState(Window.ToSharedRef(), NewSizeX, NewSizeY);
 		}
 
@@ -2090,89 +2061,68 @@ void FSceneViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
 		}
 	}
 
+	ISlateViewportProvider* ViewportProvider = nullptr;
 	if (NumBufferedFrames && BufferedFrames[BufferIndex_GT].RenderTarget)
 	{
 		RenderTargetTextureRHI = BufferedFrames[BufferIndex_GT].RenderTarget;
 	}
+	else
+	{
+		TSharedPtr<SWindow> WidgetWindow = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.Pin().ToSharedRef());
+		ViewportProvider = FSlateApplication::Get().GetRenderer()->GetViewportProvider(*WidgetWindow);
+	}
 
 	DebugCanvasDrawer->InitDebugCanvas(GetClient(), GetClient()->GetWorld());
 
-	// Note: ViewportRHI is only updated on the game thread
-
-	// If we dont have the ViewportRHI then we need to get it before rendering
-	// Note, we need ViewportRHI even if UseSeparateRenderTarget() is true when stereo rendering is enabled.
-	if (!IsValidRef(ViewportRHI) && (!UseSeparateRenderTarget() || bStereoRenderingEnabled))
+	// Set the render target visible to the render thread. Must come before any render thread frame handling.
+	ENQUEUE_RENDER_COMMAND(SetRenderThreadViewportTarget)([
+		  NewRenderTargetTexture = RenderTargetTextureRHI
+		, NewTargetIndex = BufferIndex_GT
+		, bShouldPresent
+		, ViewportProvider
+		, this
+		](FRHICommandListImmediate& RHICmdList)
 	{
-		// Get the viewport for this window from the renderer so we can render directly to the backbuffer
-		if (ViewportWidget.IsValid())
+		BufferIndex_RT = NewTargetIndex;
+		FRHITexture* Target = NewRenderTargetTexture;
+
+		if (ViewportProvider)
 		{
-			TSharedPtr<SWindow> WidgetWindow = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.Pin().ToSharedRef());
-			if (WidgetWindow.IsValid())
+			Target = ViewportProvider->GetBackBufferResource();
+		}
+
+		check(Target);
+		SetRenderTargetTextureRenderThread(Target);
+	});
+}
+
+void FSceneViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent)
+{
+	bool bPresent = (PresentAndStopMovieDelay <= 0)
+		? bShouldPresent
+		: false;
+
+	ENQUEUE_RENDER_COMMAND(EndDrawingCommand, LoopTick)([this, bLockToVsync, bPresent](FRHICommandListImmediate& RHICmdList)
+	{
+		if (UseSeparateRenderTarget())
+		{
+			if (BufferedFrames[BufferIndex_RT].SlateHandle)
 			{
-				FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
-				if (void* ViewportResource = Renderer->GetViewportResource(*WidgetWindow))
-				{
-					ViewportRHI = *((FViewportRHIRef*)ViewportResource);
-				}
+				RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRenderThreadRHI, ERHIAccess::Unknown, ERHIAccess::SRVMask));
 			}
 		}
-	}
-
-	// set the render target visible to the render thread
-	// must come before any render thread frame handling.
-	ENQUEUE_RENDER_COMMAND(SetRenderThreadViewportTarget)(
-		[Viewport = this, NewRenderTargetTexture = RenderTargetTextureRHI, NewTargetIndex = BufferIndex_GT](FRHICommandListImmediate& RHICmdList) mutable
+		else
 		{
-			Viewport->BufferIndex_RT = NewTargetIndex;
-			Viewport->SetRenderTargetTextureRenderThread(NewRenderTargetTexture);
-		});
-
-	FViewport::EnqueueBeginRenderFrame(bShouldPresent);
-
-	if (StereoRenderTargetManager && bShouldPresent)
-	{
-		StereoRenderTargetManager->UpdateViewport(UseSeparateRenderTarget(), *this, ViewportWidget.Pin().Get());
-	}
-}
-
-void FSceneViewport::BeginRenderFrame(FRHICommandListImmediate& RHICmdList)
-{
-	check(IsInRenderingThread());
-
-	if (UseSeparateRenderTarget())
-	{
-		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRenderThreadRHI, ERHIAccess::Unknown, ERHIAccess::RTV));
-	}
-	else if (IsValidRef(ViewportRHI))
-	{
-		// Get the backbuffer render target to render directly to it
-		RenderTargetTextureRenderThreadRHI = RHIGetViewportBackBuffer(ViewportRHI);
-		RenderThreadSlateTexture->SetRHIRef(RenderTargetTextureRenderThreadRHI, RenderTargetTextureRenderThreadRHI->GetSizeX(), RenderTargetTextureRenderThreadRHI->GetSizeY());
-	}
-}
-
-void FSceneViewport::EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync)
-{
-	check( IsInRenderingThread() );
-	if (UseSeparateRenderTarget())
-	{
-		if (BufferedFrames[BufferIndex_RT].SlateHandle)
-		{
-			RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRenderThreadRHI, ERHIAccess::Unknown, ERHIAccess::SRVMask));
+			// Note: this releases our reference but does not release the resource as it is owned by slate (this is intended)
+			RenderTargetTextureRenderThreadRHI.SafeRelease();
+			RenderThreadSlateTexture->SetRHIRef(nullptr, 0, 0);
 		}
-	}
-	else
+	});
+
+	// Invalidate the debug canvas after rendering is complete if the debug canvas has elements
+	if (DebugCanvasDrawer->GetGameThreadDebugCanvas() && DebugCanvasDrawer->GetGameThreadDebugCanvas()->HasBatchesToRender() && DebugCanvas.IsValid())
 	{
-		// Workaround: un-setting targets splits Post->UI render-pass, we should avoid this as we don't resize viewport on mobile devices
-		bool bShouldUnsetTargets = !(IsVulkanMobilePlatform(GMaxRHIShaderPlatform) && !IsPCPlatform(GMaxRHIShaderPlatform));
-		if (bShouldUnsetTargets)
-		{
-			// Set the active render target(s) to nothing to release references in the case that the viewport is resized by slate before we draw again
-			//UnbindRenderTargets(RHICmdList);
-		}
-		// Note: this releases our reference but does not release the resource as it is owned by slate (this is intended)
-		RenderTargetTextureRenderThreadRHI.SafeRelease();
-		RenderThreadSlateTexture->SetRHIRef(nullptr, 0, 0);
+		DebugCanvas.Pin()->Invalidate(EInvalidateWidget::Paint);
 	}
 }
 
@@ -2181,10 +2131,6 @@ void FSceneViewport::Tick( const FGeometry& AllottedGeometry, double InCurrentTi
 	UpdateCachedGeometry(AllottedGeometry);
 	ProcessInput( DeltaTime );
 
-	if(IsValidRef(ViewportRHI))
-	{
-		ViewportRHI->Tick(DeltaTime);
-	}
 	// In order to get material parameter collections to function properly, we need the current world's Scene
 	// properly propagated through to any widgets that depend on that functionality. The SceneViewport and RetainerWidget are the 
 	// only locations where this information exists in Slate, so we push the current scene onto the current
@@ -2235,43 +2181,6 @@ void FSceneViewport::SwapStatCommands( const FSceneViewport& OtherViewport )
 	}
 }
 
-void FSceneViewport::OnWindowBackBufferResourceDestroyed(void* Backbuffer)
-{
-	check(IsInGameThread());
-	FViewportRHIRef TestReference = *(FViewportRHIRef*)Backbuffer;
-	// Backbuffer we are rendering to is being released.  We must free our resource
-	if(ViewportRHI == TestReference)
-	{
-		ViewportRHI.SafeRelease();
-	}
-}
-
-void FSceneViewport::OnPreResizeWindowBackbuffer(void* Backbuffer)
-{
-	OnWindowBackBufferResourceDestroyed(Backbuffer);
-}
-
-void FSceneViewport::OnPostResizeWindowBackbuffer(void* Backbuffer)
-{
-	check(IsInGameThread());
-
-	if (!UseSeparateRenderTarget() && !IsValidRef(ViewportRHI) && ViewportWidget.IsValid())
-	{
-		TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.Pin().ToSharedRef());
-
-		// If the window is not valid then we are likely in a loading movie and the viewport is not attached to the window.  
-		// We'll have to wait until safe
-		if (Window.IsValid())
-		{
-			FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
-			if (void* ViewportResource = Renderer->GetViewportResource(*Window))
-			{
-				ViewportRHI = *((FViewportRHIRef*)ViewportResource);
-			}
-		}
-	}
-}
-
 void FSceneViewport::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if(bRequiresHitProxyStorage)
@@ -2285,7 +2194,6 @@ void FSceneViewport::InitRHI(FRHICommandListBase& RHICmdList)
 
 	static const auto CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
 	SceneTargetFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnRenderThread()));
-	SceneTargetFormat = RHIPreferredPixelFormatHint(SceneTargetFormat);
 
 	if (bHDRViewport)
 	{
@@ -2403,8 +2311,6 @@ void FSceneViewport::InitRHI(FRHICommandListBase& RHICmdList)
 void FSceneViewport::ReleaseRHI()
 {
 	FViewport::ReleaseRHI();
-
-	ViewportRHI.SafeRelease();
 
 	for (FFrameData& FrameData : BufferedFrames)
 	{

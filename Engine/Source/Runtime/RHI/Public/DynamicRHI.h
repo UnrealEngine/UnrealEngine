@@ -710,29 +710,14 @@ public:
 
 	//  must be called from the main thread.
 	// FlushType: Thread safe
-	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) = 0;
+	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) = 0;
 
 	//  must be called from the main thread.
 	// FlushType: Thread safe
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen) = 0;
-
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
-	{
-		// Default implementation for RHIs that cannot change formats on the fly
-		RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen);
-	}
+	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) = 0;
 
 	// Enqueues the presentation of the given viewport, and advances the viewport's swapchain to the next available back buffer.
 	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, FRHIPresentArgs const& PresentArgs) = 0;
-
-	// Return preferred pixel format if given format is unsupported.
-	virtual EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat)
-	{
-		return PreferredPixelFormat;
-	}
-
-	// Tests the viewport to see if its HDR status has changed. This is usually tested after a window has been moved
-	RHI_API virtual void RHICheckViewportHDRStatus(FRHIViewport* Viewport);
 
 	virtual void RHIHandleDisplayChange() {}
 
@@ -1295,16 +1280,16 @@ inline void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport)
 
 RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0);
 
-inline FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
+inline FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	LLM_SCOPE(ELLMTag::RenderTargets);
-	return GDynamicRHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	return GDynamicRHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
-inline void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
+inline void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	LLM_SCOPE(ELLMTag::RenderTargets);
-	GDynamicRHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	GDynamicRHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
 // UE_DEPRECATED(5.5, "This method is no longer used.")
@@ -1313,9 +1298,9 @@ inline EColorSpaceAndEOTF RHIGetColorSpace(FRHIViewport* Viewport)
 	return EColorSpaceAndEOTF::ERec709_sRGB;
 }
 
+UE_DEPRECATED(5.8, "RHICheckViewportHDRStatus is deprecated and unnecessary. Remove any remaining calls to this function.")
 inline void RHICheckViewportHDRStatus(FRHIViewport* Viewport)
 {
-	GDynamicRHI->RHICheckViewportHDRStatus(Viewport);
 }
 
 inline void RHIHandleDisplayChange()

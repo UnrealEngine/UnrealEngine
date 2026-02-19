@@ -51,7 +51,6 @@ public:
 	UE_API virtual void OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform) override;
 
 	UE_API virtual void CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation) override;
-	UE_API virtual void InitCanvasFromView(FSceneView* InView, UCanvas* Canvas) override;
 
 	UE_API virtual bool IsSpectatorScreenActive() const override;
 

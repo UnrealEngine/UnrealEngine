@@ -30,7 +30,9 @@
 #include "RenderUtils.h"
 #include "SceneView.h"
 #include "Shader.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Slate/SceneViewport.h"
+#include "Slate/SlateViewportProvider.h"
 #include "StereoRenderUtils.h"
 
 #if PLATFORM_ANDROID
@@ -1716,6 +1718,11 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 		FBFoveationImageGenerator = MakeUnique<FFBFoveationImageGenerator>(bRuntimeFoveationSupported, Instance, this, bIsMobileMultiViewEnabled);
 		GVRSImageManager.RegisterExternalImageGenerator(FBFoveationImageGenerator.Get());
 	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FOpenXRHMD::OnBackBufferReadyToPresent);
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1727,6 +1734,11 @@ FOpenXRHMD::~FOpenXRHMD()
 		FBFoveationImageGenerator.Reset();
 	}
 	DestroySession();
+
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().RemoveAll(this);
+	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -4328,6 +4340,15 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 	}
 }
 
+void FOpenXRHMD::OnBackBufferReadyToPresent(SWindow& Window, ISlateViewportProvider& ViewportProvider)
+{
+	// Hook the present for this window
+	if (Window.GetViewport() && Window.GetViewport()->IsStereoscopic3D())
+	{
+		ViewportProvider.SetCustomPresent(RenderBridge);
+	}
+}
+
 void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 {
 	SCOPED_NAMED_EVENT(EndFrame, FColor::Red);
@@ -4497,11 +4518,6 @@ void FOpenXRHMD::AddLayersToHeaders(TArray<XrCompositionLayerBaseHeader*>& Heade
 	{
 		Module->UpdateCompositionLayers_RHIThread(Session, Headers);
 	}
-}
-
-FXRRenderBridge* FOpenXRHMD::GetActiveRenderBridge_GameThread(bool /* bUseSeparateRenderTarget */)
-{
-	return RenderBridge;
 }
 
 bool FOpenXRHMD::HDRGetMetaDataForStereo(EDisplayOutputFormat& OutDisplayOutputFormat, EDisplayColorGamut& OutDisplayColorGamut, bool& OutbHDRSupported)

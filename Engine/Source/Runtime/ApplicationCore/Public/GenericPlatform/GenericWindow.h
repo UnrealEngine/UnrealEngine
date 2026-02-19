@@ -236,6 +236,9 @@ public:
 	/** Shows or hides native window buttons on platforms that use them */
 	APPLICATIONCORE_API virtual void SetNativeWindowButtonsVisibility(bool bVisible);
 
+	/** Returns true if this window will not be used for presenting rendered frames to a display. */
+	APPLICATIONCORE_API virtual bool IsRenderingOffScreen() const;
+
 protected:
 
 	TSharedPtr< FGenericWindowDefinition > Definition;

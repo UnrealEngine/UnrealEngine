@@ -325,7 +325,16 @@ void FVulkanViewport::RecreateSwapchain(FVulkanCommandListContext& Context, FVul
 	check(RecreateInfo.SwapChain == VK_NULL_HANDLE);
 }
 
-void FVulkanViewport::Tick(float DeltaTime)
+void FVulkanDynamicRHI::RHITick(float DeltaTime)
+{
+	check(IsInGameThread());
+	for (FVulkanViewport* Viewport : Viewports)
+	{
+		Viewport->CheckSwapChain();
+	}
+}
+
+void FVulkanViewport::CheckSwapChain()
 {
 	check(IsInGameThread());
 
@@ -779,7 +788,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 	if (bHasCustomPresent)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_VulkanCustomPresentTime);
-		bNeedNativePresent = CustomPresent->Present(Context, SyncInterval);
+		bNeedNativePresent = CustomPresent->Present(this, Context, SyncInterval);
 	}
 
 	bool bResult = false;
@@ -871,66 +880,28 @@ void FVulkanViewport::OnSystemResolutionChanged(uint32 ResX, uint32 ResY)
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FVulkanDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
+FViewportRHIRef FVulkanDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
-	check( IsInGameThread() );
-
-	// Use a default pixel format if none was specified	
-	if (PreferredPixelFormat == PF_Unknown)
-	{
-		static const auto* CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnAnyThread()));
-	}
-
-	return new FVulkanViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	check(IsInGameThread());
+	return new FVulkanViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
-void FVulkanDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
+void FVulkanDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	check(IsInGameThread());
 	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
 
-	// Use a default pixel format if none was specified	
-	if (PreferredPixelFormat == PF_Unknown)
-	{
-		static const auto* CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnAnyThread()));
-	}
-
-	if (Viewport->GetSizeXY() != FIntPoint(SizeX, SizeY) || Viewport->IsFullscreen() != bIsFullscreen)
+	if (Viewport->GetSizeXY() != FIntPoint(SizeX, SizeY) || Viewport->IsFullscreen() != bIsFullscreen || Viewport->PixelFormat != PixelFormat)
 	{
 		FVulkanPlatformWindowContext WindowContext(Viewport->WindowHandle);
 
 		ENQUEUE_RENDER_COMMAND(ResizeViewport)(
-			[Viewport, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat,&WindowContext](FRHICommandListImmediate& RHICmdList)
+			[Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat, &WindowContext](FRHICommandListImmediate& RHICmdList)
 			{
-				Viewport->Resize(RHICmdList, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat, WindowContext);
+				Viewport->Resize(RHICmdList, SizeX, SizeY, bIsFullscreen, PixelFormat, WindowContext);
 			});
 		FlushRenderingCommands();
 	}
-}
-
-void FVulkanDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen)
-{
-	check(IsInGameThread());
-	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
-
-	if (Viewport->GetSizeXY() != FIntPoint(SizeX, SizeY))
-	{
-		FVulkanPlatformWindowContext WindowContext(Viewport->WindowHandle);
-
-		ENQUEUE_RENDER_COMMAND(ResizeViewport)(
-			[Viewport, SizeX, SizeY, bIsFullscreen, &WindowContext](FRHICommandListImmediate& RHICmdList)
-			{
-				Viewport->Resize(RHICmdList, SizeX, SizeY, bIsFullscreen, PF_Unknown, WindowContext);
-			});
-		FlushRenderingCommands();
-	}
-}
-
-void FVulkanDynamicRHI::RHITick(float DeltaTime)
-{
-	check(IsInGameThread());
 }
 
 FTextureRHIRef FVulkanDynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)

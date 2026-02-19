@@ -4,7 +4,7 @@
 
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNvidiaBase.h"
 #include "DisplayClusterConfigurationStrings.h"
-
+#include "Templates/PimplPtr.h"
 
 /**
  * NVIDIA Present Barrier synchronization policy (new NVDIA sync approach)
@@ -29,7 +29,7 @@ public:
 	}
 
 	/** Performs rendering and frame output synchronization */
-	virtual bool SynchronizeClusterRendering(int32& InOutSyncInterval) override;
+	virtual bool SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval) override;
 
 	//~ End IDisplayClusterRenderSyncPolicy interface
 
@@ -42,5 +42,8 @@ private:
 
 private:
 	/** Initializes NVIDIA present barrier */
-	bool InitializePresentBarrier();
+	bool InitializePresentBarrier(FRHIViewport* ViewportRHI);
+
+	struct FData;
+	TPimplPtr<FData> Data;
 };

@@ -3,9 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
 #include "StageMessages.h"
-
+#include "RHIFwd.h"
 #include "DWMSyncWatchdog.generated.h"
 
 
@@ -56,8 +55,8 @@ public:
 private:
 
 	void OnCustomPresentCreated();
-	void OnPresentationPreSynchronization_RHIThread();
-	void OnPresentationPostSynchronization_RHIThread();
+	void OnPresentationPreSynchronization_RHIThread(FRHIViewport* Viewport);
+	void OnPresentationPostSynchronization_RHIThread(FRHIViewport* Viewport);
 
 private:
 

@@ -64,14 +64,14 @@ void FNvidiaSyncWatchdog::OnCustomPresentCreated()
 	}
 }
 
-void FNvidiaSyncWatchdog::OnPresentationPreSynchronization_RHIThread()
+void FNvidiaSyncWatchdog::OnPresentationPreSynchronization_RHIThread(FRHIViewport* Viewport)
 {
 	const uint64 PreSyncCycles = FPlatformTime::Cycles64();
 	LastPreSyncDeltaCycles = PreSyncCycles - LastPreSyncCycles;
 	LastPreSyncCycles = PreSyncCycles;
 }
 
-void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
+void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewport* Viewport)
 {
 #if WITH_NVAPI
 	const uint64 PostSyncCycles = FPlatformTime::Cycles64();

@@ -214,3 +214,8 @@ void FGenericWindow::SetNativeWindowButtonsVisibility(bool bVisible)
 {
 	// empty default functionality
 }
+
+bool FGenericWindow::IsRenderingOffScreen() const
+{
+	return false;
+}

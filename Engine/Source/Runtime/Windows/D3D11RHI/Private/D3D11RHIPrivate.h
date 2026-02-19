@@ -291,9 +291,8 @@ public:
 	D3D11RHI_API virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture) final override;
 	D3D11RHI_API virtual FTextureRHIRef RHICreateAliasedTexture(FTextureRHIRef& SourceTexture) final override;
 	D3D11RHI_API virtual void RHIFlushResources() final override;
-	D3D11RHI_API virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) override;
-	D3D11RHI_API virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen) final override;
-	D3D11RHI_API virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) final override;
+	D3D11RHI_API virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) override;
+	D3D11RHI_API virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override;
 	D3D11RHI_API virtual void RHIHandleDisplayChange() final override;
 	D3D11RHI_API virtual void RHITick(float DeltaTime) final override;
 	D3D11RHI_API virtual void RHIBlockUntilGPUIdle() final override;
@@ -389,6 +388,7 @@ public:
 	D3D11RHI_API virtual ID3D11DeviceContext*  RHIGetDeviceContext() const final override;
 	D3D11RHI_API virtual IDXGIAdapter*         RHIGetAdapter() const final override;
 	D3D11RHI_API virtual IDXGISwapChain*       RHIGetSwapChain(FRHIViewport* InViewport) const final override;
+	D3D11RHI_API virtual FRHIViewport*         RHIGetSingletonViewport() const final override;
 	D3D11RHI_API virtual DXGI_FORMAT           RHIGetSwapChainFormat(EPixelFormat InFormat) const final override;
 	D3D11RHI_API virtual FTextureRHIRef        RHICreateTexture2DFromResource(EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D11Texture2D* Resource) final override;
 	D3D11RHI_API virtual FTextureRHIRef        RHICreateTexture2DArrayFromResource(EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding&, ID3D11Texture2D* Resource) final override;

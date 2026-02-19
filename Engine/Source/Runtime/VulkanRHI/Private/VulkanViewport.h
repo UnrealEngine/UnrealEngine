@@ -68,7 +68,7 @@ public:
 		return CustomPresent;
 	}
 
-	virtual void Tick(float DeltaTime) override final;
+	void CheckSwapChain();
 	
 	bool Present(FVulkanCommandListContext& Context, const FRHIPresentArgs& InPresentArgs);
 

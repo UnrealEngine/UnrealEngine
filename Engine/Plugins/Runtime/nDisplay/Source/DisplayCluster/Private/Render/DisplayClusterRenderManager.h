@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
+#include "RHIFwd.h"
 #include "Render/IPDisplayClusterRenderManager.h"
 
 
@@ -88,15 +88,16 @@ private:
 	// FDisplayClusterRenderManager
 	//////////////////////////////////////////////////////////////////////////////////////////////
 	void ResizeWindow(int32 WinX, int32 WinY, int32 ResX, int32 ResY);
-	void OnViewportCreatedHandler_SetCustomPresent() const;
+	void OnBackBufferReadyToPresent_SetCustomPresent(class SWindow& Window, class ISlateViewportProvider& ViewportProvider) const;
 	void OnViewportCreatedHandler_CheckViewportClass() const;
-	void OnBeginDrawHandler() const;
 
 private:
 	EDisplayClusterOperationMode CurrentOperationMode;
 
 	// Interface pointer to avoid type casting
 	IDisplayClusterRenderDevice* RenderDevicePtr = nullptr;
+
+	mutable FCustomPresentRHIRef NativePresentHandler = nullptr;
 
 private:
 	// Rendering device factories

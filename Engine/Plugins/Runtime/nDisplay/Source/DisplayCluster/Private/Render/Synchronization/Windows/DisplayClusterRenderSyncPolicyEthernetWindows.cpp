@@ -32,38 +32,8 @@ static TAutoConsoleVariable<int32> CVarLogDwmStats(
 
 void PrintDwmStats(uint32 FrameNum);
 
-// Common objects
-namespace DisplayClusterRenderSyncPolicyEthernet_Data_Windows
+bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval)
 {
-	FRHIViewport*   Viewport  = nullptr;
-	IDXGISwapChain* SwapChain = nullptr;
-}
-
-
-bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(int32& InOutSyncInterval)
-{
-	using namespace DisplayClusterRenderSyncPolicyEthernet_Data_Windows;
-
-	if(!(GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport))
-	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("nDisplay SYNC: nullptr found"));
-		return true;
-	}
-
-	Viewport = GEngine->GameViewport->Viewport->GetViewportRHI().GetReference();
-	if (!Viewport)
-	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("nDisplay SYNC: Couldn't get FRHIViewport."));
-		return true;
-	}
-
-	SwapChain = static_cast<IDXGISwapChain*>(Viewport->GetNativeSwapChain());
-	if (!SwapChain)
-	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("nDisplay SYNC: Couldn't get IDXGISwapChain"));
-		return true;
-	}
-
 	bool bNeedEnginePresent = false;
 
 	{
@@ -72,7 +42,7 @@ bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(int32&
 		if (bSimpleSync)
 		{
 			// Wait unless the frame is rendered
-			WaitForFrameCompletion();
+			WaitForFrameCompletion(ViewportRHI);
 			// Barrier sync only
 			SyncOnBarrier();
 			// Let the engine present this frame
@@ -81,7 +51,7 @@ bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(int32&
 		else
 		{
 			// Run advanced synchronization procedure
-			Procedure_SynchronizePresent();
+			Procedure_SynchronizePresent(ViewportRHI);
 			// No need to present frame, we already did that
 			bNeedEnginePresent = false;
 		}
@@ -98,13 +68,13 @@ bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(int32&
 	return bNeedEnginePresent;
 }
 
-void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
+void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent(FRHIViewport* ViewportRHI)
 {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay SYNC: Init);
 
 		// Initialize some internals before start sync procedure for current frame
-		Step_InitializeFrameSynchronization();
+		Step_InitializeFrameSynchronization(ViewportRHI);
 	}
 
 	{
@@ -113,7 +83,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
 		// Wait for all render commands to be completed. We don't want the Present() function
 		// to be queued with an undefined waiting time. When a frame is rendered already,
 		// the behavior of Present() depends on the frame latency and back buffers amount only.
-		Step_WaitForFrameCompletion();
+		Step_WaitForFrameCompletion(ViewportRHI);
 	}
 
 	{
@@ -132,7 +102,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
 		// the following:
 		// 1. With TCP protocol used for cluster barriers, it's not possible to free the nodes with
 		//    a broadcast packet. Because of serial networking, the cluster nodes leave the barrier
-		//    ony by one in serial manner. The duration between first nad last nodes left can be up
+		//    ony by one in serial manner. The duration between first and last nodes left can be up
 		//    to several hundred microseconds. More nodes in a cluster, the bigger duration would be.
 		// 2. The duration between the moments [a socket got a message to leave cluster barrier] and
 		//    [the barrier awaiting thread got CPU resource from OS task scheduler and has started
@@ -181,7 +151,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay SYNC: sync present);
 		// Regardless of where we are, it's safe to present a frame now.
-		Step_Present();
+		Step_Present(ViewportRHI);
 	}
 
 	{
@@ -191,14 +161,14 @@ void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
 	}
 }
 
-void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronization()
+void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronization(FRHIViewport* ViewportRHI)
 {
 	// Reset to default
 	SyncIntervalToUse = 1;
 
 	if (!bInternalsInitialized)
 	{
-		VBlankBasis = GetVBlankTimestamp();
+		VBlankBasis = GetVBlankTimestamp(ViewportRHI);
 		RefreshPeriod = GetRefreshPeriod();
 
 		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: Refresh period:      %lf (custom=%d)"), RefreshPeriod, bUseCustomRefreshRate ? 1 : 0);
@@ -213,7 +183,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronizatio
 
 		for (int32 SampleIdx = 0; SampleIdx < SamplesNum; ++SampleIdx)
 		{
-			Samples[SampleIdx] = GetVBlankTimestamp();
+			Samples[SampleIdx] = GetVBlankTimestamp(ViewportRHI);
 			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank Sample #%2d: %lf"), SampleIdx, Samples[SampleIdx]);
 		}
 
@@ -233,9 +203,9 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronizatio
 	}
 }
 
-void FDisplayClusterRenderSyncPolicyEthernet::Step_WaitForFrameCompletion()
+void FDisplayClusterRenderSyncPolicyEthernet::Step_WaitForFrameCompletion(FRHIViewport* ViewportRHI)
 {
-	WaitForFrameCompletion();
+	WaitForFrameCompletion(ViewportRHI);
 }
 
 void FDisplayClusterRenderSyncPolicyEthernet::Step_WaitForEthernetBarrierSignal_1()
@@ -275,19 +245,19 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_WaitForEthernetBarrierSignal_
 	B2A = FPlatformTime::Seconds();
 }
 
-void FDisplayClusterRenderSyncPolicyEthernet::Step_Present()
+void FDisplayClusterRenderSyncPolicyEthernet::Step_Present(FRHIViewport* ViewportRHI)
 {
-	using namespace DisplayClusterRenderSyncPolicyEthernet_Data_Windows;
-
 	// If we need to update the VBlank basis, we have to wait for a VBlank and store the time. We don't want
 	// to miss a frame presentation so we present it with swap interval 0 right after VBlank signal.
 	SyncIntervalToUse = 1;
 	if (VBlankBasisUpdate && (B2A - VBlankBasis) > VBlankBasisUpdatePeriod)
 	{
-		VBlankBasis = GetVBlankTimestamp();
+		VBlankBasis = GetVBlankTimestamp(ViewportRHI);
 		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: - VBlank basis update. New timestamp: %lf"), VBlankBasis);
 		SyncIntervalToUse = 0;
 	}
+
+	IDXGISwapChain* SwapChain = static_cast<IDXGISwapChain*>(ViewportRHI->GetNativeSwapChain());
 
 	PB = FPlatformTime::Seconds();
 	SwapChain->Present(SyncIntervalToUse, 0);
@@ -305,9 +275,9 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_FinalizeFrameSynchronization(
 	}
 }
 
-double FDisplayClusterRenderSyncPolicyEthernet::GetVBlankTimestamp()
+double FDisplayClusterRenderSyncPolicyEthernet::GetVBlankTimestamp(FRHIViewport* ViewportRHI)
 {
-	WaitForVBlank();
+	WaitForVBlank(ViewportRHI);
 
 	return FPlatformTime::Seconds();
 }

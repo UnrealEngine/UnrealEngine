@@ -604,6 +604,14 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 		// explicitly set the loading screen they want (rather than have stale loading screens)
 		LoadingScreenAttributes = FLoadingScreenAttributes();
 
+		UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
+
+		// Don't switch the window on game shutdown
+		if (GameEngine && !IsEngineExitRequested())
+		{
+			GameEngine->SwitchGameWindowToUseGameViewport();
+		}
+
 		BroadcastMoviePlaybackFinished();
 	}
 	else

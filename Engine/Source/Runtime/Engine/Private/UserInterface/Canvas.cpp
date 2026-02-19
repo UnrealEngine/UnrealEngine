@@ -2134,7 +2134,9 @@ void UCanvas::SetView(FSceneView* InView)
 	{
 		if (GEngine->StereoRenderingDevice.IsValid() && IStereoRendering::IsStereoEyeView(*InView))
 		{
-			GEngine->StereoRenderingDevice->InitCanvasFromView(InView, this);
+			// @todo - this function no longer exists as its effects are handled elsewhere. Keeping this here to document what changed.
+			// Maybe the positive side of this 'if' should be removed and we always call ViewmMatrices.GetWorldToClip()?
+			//GEngine->StereoRenderingDevice->InitCanvasFromView(InView, this);
 		}
 		else
 		{

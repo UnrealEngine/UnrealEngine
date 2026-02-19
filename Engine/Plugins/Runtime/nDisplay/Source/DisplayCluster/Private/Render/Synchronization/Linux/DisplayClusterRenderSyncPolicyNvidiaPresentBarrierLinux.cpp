@@ -12,15 +12,15 @@ FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::~FDisplayClusterRenderSyncP
 {
 }
 
-bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarrier()
+bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarrier(FRHIViewport* ViewportRHI)
 {
 	return true;
 }
 
-bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRendering(int32& InOutSyncInterval)
+bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval)
 {
 	// Wait unless the frame is rendered
-	WaitForFrameCompletion();
+	WaitForFrameCompletion(ViewportRHI);
 	// Sync on the network barrier
 	SyncOnBarrier();
 	// Ask engine to present the frame

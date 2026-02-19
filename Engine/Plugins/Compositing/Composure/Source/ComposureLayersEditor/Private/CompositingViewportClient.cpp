@@ -34,9 +34,6 @@ public:
 		SizeX = 1920;
 		SizeY = 1080;
 	}
-
-	virtual void BeginRenderFrame(FRHICommandListImmediate& RHICmdList) override {}
-	virtual void EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync) override {}
 };
 
 /* FCompositingViewportClient

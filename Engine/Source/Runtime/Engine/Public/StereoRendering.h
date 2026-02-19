@@ -180,11 +180,6 @@ public:
 		return nullptr;
 	}
 
-	/**
-	 * Sets view-specific params (such as view projection matrix) for the canvas.
-	 */
-	virtual void InitCanvasFromView(class FSceneView* InView, class UCanvas* Canvas) = 0;
-
 	// Renders texture into a backbuffer. Could be empty if no rendertarget texture is used, or if direct-rendering 
 	// through RHI bridge is implemented. 
 	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")

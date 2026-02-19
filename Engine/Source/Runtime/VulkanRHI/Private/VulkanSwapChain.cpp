@@ -262,13 +262,8 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	VkSurfaceFormatKHR CurrFormat;
 	FMemory::Memzero(CurrFormat);
 	{
-		if (InOutPixelFormat == PF_Unknown)
-		{
-			static const auto* CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-			InOutPixelFormat = CVarDefaultBackBufferPixelFormat ? EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread())) : PF_Unknown;
-		}
+		check(InOutPixelFormat != PF_Unknown);
 
-		if (InOutPixelFormat != PF_Unknown)
 		{
 			bool bFound = false;
 			if (GPixelFormats[InOutPixelFormat].Supported)

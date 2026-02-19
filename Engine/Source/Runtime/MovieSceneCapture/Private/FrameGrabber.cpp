@@ -17,6 +17,7 @@
 #include "PipelineStateCache.h"
 #include "CommonRenderResources.h"
 #include "RenderTargetPool.h"
+#include "Slate/SlateViewportProvider.h"
 
 int32 GFrameGrabberFrameLatency = 0;
 static FAutoConsoleVariableRef CVarFrameGrabberFrameLatency(
@@ -358,7 +359,7 @@ TArray<FCapturedFrameData> FFrameGrabber::GetCapturedFrames()
 	return ReturnFrames;
 }
 
-void FFrameGrabber::OnBackBufferReadyToPresentCallback(SWindow& SlateWindow, const FTextureRHIRef& BackBuffer)
+void FFrameGrabber::OnBackBufferReadyToPresentCallback(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
 {
 	// We only care about our own Slate window
 	if (&SlateWindow != TargetWindowPtr)
@@ -410,7 +411,7 @@ void FFrameGrabber::OnBackBufferReadyToPresentCallback(SWindow& SlateWindow, con
 		PrevFrameTarget = nullptr;
 	}
 
-	Surfaces[ThisCaptureIndex].Surface.ResolveRenderTarget(PrevFrameTarget, BackBuffer, [this, ThisCaptureIndex](FColor* ColorBuffer, int32 Width, int32 Height){
+	Surfaces[ThisCaptureIndex].Surface.ResolveRenderTarget(PrevFrameTarget, ViewportProvider.GetBackBufferResource(), [this, ThisCaptureIndex](FColor* ColorBuffer, int32 Width, int32 Height) {
 		// Handle the frame
 		OnFrameReady(ThisCaptureIndex, ColorBuffer, Width, Height);
 	});

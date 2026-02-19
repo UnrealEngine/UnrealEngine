@@ -16,16 +16,6 @@ public:
 	ENGINE_API virtual ~FDummyViewport();
 
 	//~ Begin FViewport Interface
-	virtual void BeginRenderFrame(FRHICommandListImmediate& RHICmdList) override
-	{
-		check(IsInRenderingThread());
-	};
-
-	virtual void EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync) override
-	{
-		check(IsInRenderingThread());
-	}
-
 	void SetupHDR(EDisplayColorGamut InDisplayColorGamut, EDisplayOutputFormat InDisplayOutputFormat, bool bInSceneHDREnabled)
 	{
 		DisplayColorGamut = InDisplayColorGamut;

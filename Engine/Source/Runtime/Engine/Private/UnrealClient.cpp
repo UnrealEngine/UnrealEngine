@@ -1550,27 +1550,19 @@ static void HighResScreenshotBeginFrame(FDummyViewport* DummyViewport)
 {
 	GFrameCounter++;
 	ENQUEUE_RENDER_COMMAND(BeginFrameCommand, LoopTick)(
-		[DummyViewport, CurrentFrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
+		[CurrentFrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
 	{
 		GFrameCounterRenderThread = CurrentFrameCounter;
 		GFrameNumberRenderThread++;
 		FCoreDelegates::OnBeginFrameRT.Broadcast();
-		if (DummyViewport)
-		{
-			DummyViewport->BeginRenderFrame(RHICmdList);
-		}
 	});
 }
 
 static void HighResScreenshotEndFrame(FDummyViewport* DummyViewport)
 {
 	ENQUEUE_RENDER_COMMAND(EndFrameCommand, LoopTick)(
-		[DummyViewport](FRHICommandListImmediate& RHICmdList)
+		[](FRHICommandListImmediate& RHICmdList)
 	{
-		if (DummyViewport)
-		{
-			DummyViewport->EndRenderFrame(RHICmdList, false, false);
-		}
 		FCoreDelegates::OnEndFrameRT.Broadcast();
 		RHICmdList.EndFrame();
 	});
@@ -1706,30 +1698,9 @@ void FViewport::HighResScreenshot()
 
 FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 {
-	return FRHIGPUMask::FromIndex(RHIGetViewportNextPresentGPUIndex(GetViewportRHI()));
-}
-
-/**
-*	Starts a new rendering frame. Called from the game thread thread.
-*/
-void FViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
-{
-	ENQUEUE_RENDER_COMMAND(BeginDrawingCommand, LoopTick)([this](FRHICommandListImmediate& RHICmdList)
-	{
-		BeginRenderFrame(RHICmdList);
-	});
-}
-
-void FViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent)
-{
-	bool bPresent = (PresentAndStopMovieDelay <= 0)
-		? bShouldPresent
-		: false;
-
-	ENQUEUE_RENDER_COMMAND(EndDrawingCommand, LoopTick)([this, bLockToVsync, bPresent](FRHICommandListImmediate& RHICmdList)
-	{
-		EndRenderFrame(RHICmdList, bPresent, bLockToVsync);
-	});
+	// @todo - MGPU AFR is no longer supported. RHIGetViewportNextPresentGPUIndex should be removed.
+	// We cannot call that function here as we no longer have the FRHIViewport instance.
+	return FRHIGPUMask::GPU0();//RHIGetViewportNextPresentGPUIndex(GetViewportRHI()));
 }
 
 void FViewport::Draw( bool bShouldPresent /*= true */)
@@ -1737,137 +1708,132 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 	SCOPED_NAMED_EVENT(FViewport_Draw, FColor::Red);
 	UWorld* World = GetClient()->GetWorld();
 
-	// Ignore reentrant draw calls, since we can only redraw one viewport at a time.
-	static bool bReentrant = false;
-	if(!bReentrant)
+	// See what screenshot related features are required
+	static const auto CVarDumpFrames = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.BufferVisualizationDumpFrames"));
+	GIsHighResScreenshot = GIsHighResScreenshot || bTakeHighResScreenShot;
+	bool bAnyScreenshotsRequired = FScreenshotRequest::IsScreenshotRequested() || GIsHighResScreenshot || GIsDumpingMovie;
+	bool bBufferVisualizationDumpingRequired = bAnyScreenshotsRequired && CVarDumpFrames && CVarDumpFrames->GetValueOnGameThread();
+
+	// if this is a game viewport, and game rendering is disabled, then we don't want to actually draw anything
+	if ( World && World->IsGameWorld() && !bIsGameRenderingEnabled)
 	{
-		// See what screenshot related features are required
-		static const auto CVarDumpFrames = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.BufferVisualizationDumpFrames"));
-		GIsHighResScreenshot = GIsHighResScreenshot || bTakeHighResScreenShot;
-		bool bAnyScreenshotsRequired = FScreenshotRequest::IsScreenshotRequested() || GIsHighResScreenshot || GIsDumpingMovie;
-		bool bBufferVisualizationDumpingRequired = bAnyScreenshotsRequired && CVarDumpFrames && CVarDumpFrames->GetValueOnGameThread();
-
-		// if this is a game viewport, and game rendering is disabled, then we don't want to actually draw anything
-		if ( World && World->IsGameWorld() && !bIsGameRenderingEnabled)
+		if (!GUseUnifiedTimeBudgetForStreaming)
 		{
-			if (!GUseUnifiedTimeBudgetForStreaming)
-			{
-				// since we aren't drawing the viewport, we still need to update streaming
-				World->UpdateLevelStreaming(); 
-			}
+			// since we aren't drawing the viewport, we still need to update streaming
+			World->UpdateLevelStreaming(); 
 		}
-		else
+	}
+	else
+	{
+		if( GIsHighResScreenshot )
 		{
-			if( GIsHighResScreenshot )
-			{
-				const bool bShowUI = false;
-				const bool bAddFilenameSuffix = GetHighResScreenshotConfig().FilenameOverride.IsEmpty();
-				const bool bHDRScreenshot = GetSceneHDREnabled();
-				FScreenshotRequest::RequestScreenshot( FString(), bShowUI, bAddFilenameSuffix, bHDRScreenshot);
-				HighResScreenshot();
-			}
-			else if(bAnyScreenshotsRequired && bBufferVisualizationDumpingRequired)
-			{
-				// request the screenshot early so we have the name setup that BufferVisualization can dump it's content
-				const bool bShowUI = false;
-				const bool bAddFilenameSuffix = true;
-				FScreenshotRequest::RequestScreenshot( FString(), bShowUI, bAddFilenameSuffix );
-			}
+			const bool bShowUI = false;
+			const bool bAddFilenameSuffix = GetHighResScreenshotConfig().FilenameOverride.IsEmpty();
+			const bool bHDRScreenshot = GetSceneHDREnabled();
+			FScreenshotRequest::RequestScreenshot( FString(), bShowUI, bAddFilenameSuffix, bHDRScreenshot);
+			HighResScreenshot();
+		}
+		else if(bAnyScreenshotsRequired && bBufferVisualizationDumpingRequired)
+		{
+			// request the screenshot early so we have the name setup that BufferVisualization can dump it's content
+			const bool bShowUI = false;
+			const bool bAddFilenameSuffix = true;
+			FScreenshotRequest::RequestScreenshot( FString(), bShowUI, bAddFilenameSuffix );
+		}
 	
-			if( SizeX > 0 && SizeY > 0 )
+		if( SizeX > 0 && SizeY > 0 )
+		{
+			static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
+			bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
+			bool bCameraCut = false;
+			ULocalPlayer* Player = (GEngine && World) ? GEngine->GetFirstGamePlayer(World) : NULL;
+			if (Player && Player->PlayerController)
 			{
-				static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
-				bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
-				bool bCameraCut = false;
-				ULocalPlayer* Player = (GEngine && World) ? GEngine->GetFirstGamePlayer(World) : NULL;
-				if (Player && Player->PlayerController)
-				{
-					bLockToVsync |= (Player->PlayerController->bCinematicMode);
-					bCameraCut |= (Player->PlayerController->PlayerCameraManager && Player->PlayerController->PlayerCameraManager->bGameCameraCutThisFrame);
-				}
-	 			EnqueueBeginRenderFrame(bShouldPresent);
+				bLockToVsync |= (Player->PlayerController->bCinematicMode);
+				bCameraCut |= (Player->PlayerController->PlayerCameraManager && Player->PlayerController->PlayerCameraManager->bGameCameraCutThisFrame);
+			}
+	 		EnqueueBeginRenderFrame(bShouldPresent);
 
-				// Calculate gamethread time (excluding idle time)
+			// Calculate gamethread time (excluding idle time)
+			{
+				static uint64 LastFrameUpdated = MAX_uint64;
+				if (GFrameCounter != LastFrameUpdated)
 				{
-					static uint64 LastFrameUpdated = MAX_uint64;
-					if (GFrameCounter != LastFrameUpdated)
+					static uint32 Lastimestamp = 0;
+					static bool bStarted = false;
+					uint32 CurrentTime	= FPlatformTime::Cycles();
+					UE::Stats::FThreadIdleStats& GameThread = UE::Stats::FThreadIdleStats::Get();
+					if (bStarted)
 					{
-						static uint32 Lastimestamp = 0;
-						static bool bStarted = false;
-						uint32 CurrentTime	= FPlatformTime::Cycles();
-						UE::Stats::FThreadIdleStats& GameThread = UE::Stats::FThreadIdleStats::Get();
-						if (bStarted)
-						{
-							uint32 ThreadTime	= CurrentTime - Lastimestamp;
-							// add any stalls via sleep or fevent
-							GGameThreadTime		= (ThreadTime > GameThread.Waits) ? (ThreadTime - GameThread.Waits) : ThreadTime;
-							GGameThreadWaitTime = GameThread.Waits;
+						uint32 ThreadTime	= CurrentTime - Lastimestamp;
+						// add any stalls via sleep or fevent
+						GGameThreadTime		= (ThreadTime > GameThread.Waits) ? (ThreadTime - GameThread.Waits) : ThreadTime;
+						GGameThreadWaitTime = GameThread.Waits;
 
-							// Compute GGameThreadTimeCriticalPath
-							uint32 GameThreadNonCriticalPathIdle = GameThread.Waits - GameThread.WaitsCriticalPath;
-							GGameThreadTimeCriticalPath = (ThreadTime > GameThreadNonCriticalPathIdle) ? (ThreadTime - GameThreadNonCriticalPathIdle) : ThreadTime;
-						}
-						else
-						{
-							bStarted = true;
-						}
-
-						LastFrameUpdated = GFrameCounter;
-						Lastimestamp		= CurrentTime;
-						GameThread.Reset();
-						GameThread.IsCriticalPathCounter = 0;
+						// Compute GGameThreadTimeCriticalPath
+						uint32 GameThreadNonCriticalPathIdle = GameThread.Waits - GameThread.WaitsCriticalPath;
+						GGameThreadTimeCriticalPath = (ThreadTime > GameThreadNonCriticalPathIdle) ? (ThreadTime - GameThreadNonCriticalPathIdle) : ThreadTime;
 					}
-				}
+					else
+					{
+						bStarted = true;
+					}
 
-				UWorld* ViewportWorld = ViewportClient->GetWorld();
-				FCanvas Canvas(this, nullptr, ViewportWorld, ViewportWorld ? ViewportWorld->GetFeatureLevel() : GMaxRHIFeatureLevel, FCanvas::CDM_DeferDrawing, ViewportClient->ShouldDPIScaleSceneCanvas() ? ViewportClient->GetDPIScale() : 1.0f);
-				Canvas.SetRenderTargetRect(FIntRect(0, 0, SizeX, SizeY));
-				{
-					ViewportClient->Draw(this, &Canvas);
+					LastFrameUpdated = GFrameCounter;
+					Lastimestamp		= CurrentTime;
+					GameThread.Reset();
+					GameThread.IsCriticalPathCounter = 0;
 				}
-				Canvas.Flush_GameThread();
+			}
+
+			UWorld* ViewportWorld = ViewportClient->GetWorld();
+			FCanvas Canvas(this, nullptr, ViewportWorld, ViewportWorld ? ViewportWorld->GetFeatureLevel() : GMaxRHIFeatureLevel, FCanvas::CDM_DeferDrawing, ViewportClient->ShouldDPIScaleSceneCanvas() ? ViewportClient->GetDPIScale() : 1.0f);
+			Canvas.SetRenderTargetRect(FIntRect(0, 0, SizeX, SizeY));
+			{
+				ViewportClient->Draw(this, &Canvas);
+			}
+			Canvas.Flush_GameThread();
 				
-				UGameViewportClient::OnViewportRendered().Broadcast(this);
+			UGameViewportClient::OnViewportRendered().Broadcast(this);
 				
-				ViewportClient->ProcessScreenShots(this);
+			ViewportClient->ProcessScreenShots(this);
 	
-				// Slate doesn't present immediately. Tag the viewport as requiring vsync so that it happens.
-				SetRequiresVsync(bLockToVsync);
-				SetCameraCut(bCameraCut);
-				EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
-			}
-			else if (World && World->IsGameWorld() && !GUseUnifiedTimeBudgetForStreaming)
+			// Slate doesn't present immediately. Tag the viewport as requiring vsync so that it happens.
+			SetRequiresVsync(bLockToVsync);
+			SetCameraCut(bCameraCut);
+			EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
+		}
+		else if (World && World->IsGameWorld() && !GUseUnifiedTimeBudgetForStreaming)
+		{
+			// since we aren't drawing the viewport, we still need to update streaming
+			World->UpdateLevelStreaming();
+		}
+	}
+
+	// Reset the camera cut flags if we are in a viewport that has a world
+	if (World)
+	{
+		for( FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator )
+		{
+			APlayerController* PlayerController = Iterator->Get();
+			if (PlayerController && PlayerController->PlayerCameraManager)
 			{
-				// since we aren't drawing the viewport, we still need to update streaming
-				World->UpdateLevelStreaming();
+				PlayerController->PlayerCameraManager->bGameCameraCutThisFrame = false;
 			}
 		}
+	}
 
-		// Reset the camera cut flags if we are in a viewport that has a world
-		if (World)
+	// countdown the present delay, and then stop the movie at the end
+	// this doesn't need to be on rendering thread as long as we have a long enough delay (2 or 3 frames), because
+	// the rendering thread will never be more than one frame behind
+	if (PresentAndStopMovieDelay > 0)
+	{
+		PresentAndStopMovieDelay--;
+		// stop any playing movie
+		if (PresentAndStopMovieDelay == 0)
 		{
-			for( FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator )
-			{
-				APlayerController* PlayerController = Iterator->Get();
-				if (PlayerController && PlayerController->PlayerCameraManager)
-				{
-					PlayerController->PlayerCameraManager->bGameCameraCutThisFrame = false;
-				}
-			}
-		}
-
-		// countdown the present delay, and then stop the movie at the end
-		// this doesn't need to be on rendering thread as long as we have a long enough delay (2 or 3 frames), because
-		// the rendering thread will never be more than one frame behind
-		if (PresentAndStopMovieDelay > 0)
-		{
-			PresentAndStopMovieDelay--;
-			// stop any playing movie
-			if (PresentAndStopMovieDelay == 0)
-			{
-				// Enable game rendering again if it isn't already.
-				bIsGameRenderingEnabled = true;
-			}
+			// Enable game rendering again if it isn't already.
+			bIsGameRenderingEnabled = true;
 		}
 	}
 }
@@ -1952,11 +1918,7 @@ const TArray<FColor>& FViewport::GetRawHitProxyData(FIntRect InRect)
 				TransitionAndCopyTexture(RHICmdList, HitProxyMapPtr->GetRenderTargetTexture(), HitProxyMapPtr->GetHitProxyCPUTexture(), {});
 			});
 
-		ENQUEUE_RENDER_COMMAND(EndDrawingCommand)(
-			[Viewport](FRHICommandListImmediate& RHICmdList)
-			{
-				Viewport->EndRenderFrame(RHICmdList, false, false);
-			});
+		EnqueueEndRenderFrame(false, false);
 
 		// Cache the hit proxies for the next GetHitProxyMap call.
 		bHitProxiesCached = true;
@@ -2212,7 +2174,6 @@ void FViewport::ReleaseRHI()
 {
 	HitProxyMap.Release();
 	RenderTargetTextureRHI.SafeRelease();
-	ViewportRHI.SafeRelease();
 }
 
 void FViewport::InitRHI(FRHICommandListBase& RHICmdList)
@@ -2344,17 +2305,6 @@ bool FViewport::HasToggleFreezeCommand()
 
 	// return what it was
 	return ReturnVal;
-}
-
-/**
- * Update the render target surface RHI to the current back buffer 
- */
-void FViewport::UpdateRenderTargetSurfaceRHIToCurrentBackBuffer()
-{
-	if(IsValidRef(ViewportRHI))
-	{
-		RenderTargetTextureRHI = RHIGetViewportBackBuffer(ViewportRHI);
-	}
 }
 
 ENGINE_API bool GetViewportScreenShot(FViewport* Viewport, TArray<FColor>& Bitmap, const FIntRect& ViewRect /*= FIntRect()*/, const FReadSurfaceDataFlags& ReadSurfaceFlags /*= FReadSurfaceDataFlags()*/)

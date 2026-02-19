@@ -66,6 +66,7 @@ RHI_API uint32 RHIGetMetalShaderLanguageVersion(const FStaticShaderPlatform Plat
 RHI_API bool RHIGetPreviewFeatureLevel(ERHIFeatureLevel::Type& PreviewFeatureLevelOUT);
 
 // helper to check if preferred EPixelFormat is supported, return one if it is not
+UE_DEPRECATED(5.8, "RHIPreferredPixelFormatHint is deprecated. Viewports should be created or resized with an explicit pixel format, not with PF_Unknown.")
 RHI_API EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat);
 
 // helper to check which resource type should be used for clear (UAV) replacement shaders.

@@ -15,8 +15,6 @@
 
 #include "Components/DisplayClusterCameraComponent.h"
 #include "DisplayClusterViewportClient.h"
-
-#include "Config/IPDisplayClusterConfigManager.h"
 #include "DisplayClusterConfigurationTypes.h"
 
 #include "Game/IPDisplayClusterGameManager.h"
@@ -39,6 +37,7 @@
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNone.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Slate/SlateViewportProvider.h"
 
 #include "UnrealClient.h"
 #include "Kismet/GameplayStatics.h"
@@ -667,8 +666,8 @@ TSharedPtr<IDisplayClusterRenderDevice, ESPMode::ThreadSafe> FDisplayClusterRend
 		// Leave native render but inject custom present for cluster synchronization
 		else
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("No rendering device specified! A native present handler will be instantiated when viewport is available"));
-			UGameViewportClient::OnViewportCreated().AddRaw(const_cast<FDisplayClusterRenderManager*>(this), &FDisplayClusterRenderManager::OnViewportCreatedHandler_SetCustomPresent);
+			UE_LOG(LogDisplayClusterRender, Warning, TEXT("No rendering device specified! A native present handler will be instantiated when viewport is presented"));
+			FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FDisplayClusterRenderManager::OnBackBufferReadyToPresent_SetCustomPresent);
 		}
 	}
 	else if (CurrentOperationMode == EDisplayClusterOperationMode::Editor)
@@ -765,17 +764,6 @@ void FDisplayClusterRenderManager::ResizeWindow(int32 WinX, int32 WinY, int32 Re
 	Window->ReshapeWindow(FVector2D(WinX, WinY), FVector2D(ResX, ResY));
 }
 
-void FDisplayClusterRenderManager::OnViewportCreatedHandler_SetCustomPresent() const
-{
-	if (GEngine && GEngine->GameViewport)
-	{
-		if (!GEngine->GameViewport->Viewport->GetViewportRHI().IsValid())
-		{
-			GEngine->GameViewport->OnBeginDraw().AddRaw(this, &FDisplayClusterRenderManager::OnBeginDrawHandler);
-		}
-	}
-}
-
 void FDisplayClusterRenderManager::OnViewportCreatedHandler_CheckViewportClass() const
 {
 	if (GEngine && GEngine->GameViewport)
@@ -788,14 +776,16 @@ void FDisplayClusterRenderManager::OnViewportCreatedHandler_CheckViewportClass()
 	}
 }
 
-void FDisplayClusterRenderManager::OnBeginDrawHandler() const
+void FDisplayClusterRenderManager::OnBackBufferReadyToPresent_SetCustomPresent(SWindow& Window, ISlateViewportProvider& ViewportProvider) const
 {
-	static bool initialized = false;
-	if (!initialized && GEngine->GameViewport->Viewport->GetViewportRHI().IsValid())
+	if (NativePresentHandler)
 	{
-		FDisplayClusterPresentationNative* const NativePresentHandler = new FDisplayClusterPresentationNative(GEngine->GameViewport->Viewport, SyncPolicy);
-		check(NativePresentHandler);
-		GEngine->GameViewport->Viewport->GetViewportRHI().GetReference()->SetCustomPresent(NativePresentHandler);
-		initialized = true;
+		return;
+	}
+
+	if (GEngine->GameViewport && GEngine->GameViewport->Viewport == Window.GetViewport().Get())
+	{
+		NativePresentHandler = new FDisplayClusterPresentationNative(GEngine->GameViewport->Viewport, SyncPolicy);
+		ViewportProvider.SetCustomPresent(NativePresentHandler);
 	}
 }

@@ -27,8 +27,12 @@ void FReflexStatsLatencyMarkers::Initialize()
 
 void FReflexStatsLatencyMarkers::SetEnabled(bool bInEnabled)
 {
-	FWindowsApplication* WindowsApplication = (FWindowsApplication*)FSlateApplication::Get().GetPlatformApplication().
-		Get();
+	if (FSlateApplication::Get().IsRenderingOffScreen())
+	{
+		return;
+	}
+
+	FWindowsApplication* WindowsApplication = static_cast<FWindowsApplication*>(FSlateApplication::Get().GetPlatformApplication().Get());
 	check(WindowsApplication);
 
 	if (bReflexStatsEnabled)

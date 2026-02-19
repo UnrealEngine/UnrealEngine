@@ -54,7 +54,7 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FVideoProducerViewportBase::OnBackBufferReadyToPresent(SWindow& Window, const FTextureRHIRef& BackBuffer)
+	void FVideoProducerViewportBase::OnBackBufferReadyToPresent(SWindow& Window, ISlateViewportProvider& ViewportProvider)
 	{	
 		if (!ShouldCaptureViewport())
 		{
@@ -72,6 +72,8 @@ namespace UE::PixelStreaming2
 		{
 			return;
 		}
+
+		FRHITexture* BackBuffer = ViewportProvider.GetBackBufferResource();
 	
 		// Ensure the capture rect in the CopyInfo is in the bound of InputTexture.
 		FIntPoint VirtualPos{

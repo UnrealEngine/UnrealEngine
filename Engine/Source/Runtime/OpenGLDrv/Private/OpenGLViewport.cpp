@@ -78,30 +78,19 @@ bool FOpenGLDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resol
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FOpenGLDynamicRHI::RHICreateViewport(void* WindowHandle,uint32 SizeX,uint32 SizeY,bool bIsFullscreen,EPixelFormat PreferredPixelFormat)
+FViewportRHIRef FOpenGLDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	check(IsInGameThread());
-
-	// Use a default pixel format if none was specified	
-	PreferredPixelFormat = RHIPreferredPixelFormatHint(PreferredPixelFormat);
-
-	return new FOpenGLViewport(this,WindowHandle,SizeX,SizeY,bIsFullscreen,PreferredPixelFormat);
+	return new FOpenGLViewport(this, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
-void FOpenGLDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI,uint32 SizeX,uint32 SizeY,bool bIsFullscreen)
+void FOpenGLDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat /* PixelFormat */)
 {
-	FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
-	check( IsInGameThread() );
-
-	Viewport->Resize(SizeX,SizeY,bIsFullscreen);
+	check(IsInGameThread());
+	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen);
 }
 
-EPixelFormat FOpenGLDynamicRHI::RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat)
-{
-	return FOpenGL::PreferredPixelFormatHint(PreferredPixelFormat);
-}
-
-void FOpenGLDynamicRHI::RHITick( float DeltaTime )
+void FOpenGLDynamicRHI::RHITick(float DeltaTime)
 {
 }
 

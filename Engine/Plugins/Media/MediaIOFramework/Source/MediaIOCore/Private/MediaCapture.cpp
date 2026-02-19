@@ -5,6 +5,7 @@
 #include "Application/ThrottleManager.h"
 #include "Async/Async.h"
 #include "Engine/GameEngine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
 #include "Engine/RendererSettings.h"
@@ -369,6 +370,7 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 		else
 		{
 			FCoreDelegates::OnEndFrame.AddUObject(this, &UMediaCapture::OnEndFrame_GameThread);
+			UGameViewportClient::OnViewportRendered().AddUObject(this, &UMediaCapture::OnViewportRendered_GameThread);
 		}
 	}
 	else
@@ -625,6 +627,7 @@ void UMediaCapture::StopCapture_Callback(bool bAllowPendingFrameToBeProcess, FSi
 
 			FCoreDelegates::OnBeginFrame.RemoveAll(this);
 			FCoreDelegates::OnEndFrame.RemoveAll(this);
+			UGameViewportClient::OnViewportRendered().RemoveAll(this);
 
 			while (WaitingForRenderCommandExecutionCounter.load() > 0 || bPendingOutputResourcesInitialized)
 			{
@@ -1424,6 +1427,14 @@ void UMediaCapture::OnBeginFrame_GameThread()
 	}
 }
 
+void UMediaCapture::OnViewportRendered_GameThread(FViewport* Viewport)
+{
+	if (CaptureSource.IsValid() && CaptureSource->GetSceneViewport().Get() == Viewport)
+	{
+		ProcessCapture_GameThread();
+	}
+}
+
 void UMediaCapture::OnEndFrame_GameThread()
 {
 	using namespace UE::MediaCaptureData;
@@ -1468,7 +1479,11 @@ void UMediaCapture::OnEndFrame_GameThread()
 		return;
 	}
 
-	ProcessCapture_GameThread();
+	// Scene viewport captures are processed during viewport rendering (via OnViewportRendered_GameThread).
+	if (!CaptureSource.IsValid() || !CaptureSource->GetSceneViewport().IsValid())
+	{
+		ProcessCapture_GameThread();
+	}
 }
 
 bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame, UE::MediaCaptureData::FCaptureFrameArgs Args)

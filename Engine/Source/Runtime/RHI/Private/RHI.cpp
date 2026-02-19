@@ -1395,15 +1395,6 @@ bool RHIGetPreviewFeatureLevel(ERHIFeatureLevel::Type& PreviewFeatureLevelOUT)
 	return true;
 }
 
-EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat)
-{
-	if (GDynamicRHI)
-	{
-		return GDynamicRHI->RHIPreferredPixelFormatHint(PreferredPixelFormat);
-	}
-	return PreferredPixelFormat;
-}
-
 int32 RHIGetPreferredClearUAVRectPSResourceType(const FStaticShaderPlatform Platform)
 {
 	// We can't bind Nanite buffers as RWBuffer to perform a clear op.

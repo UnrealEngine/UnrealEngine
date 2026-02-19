@@ -54,6 +54,7 @@ public:
 	virtual FVector2D GetSoftwareCursorPosition() const override { return SoftwareCursorPosition; }
 	ENGINE_API virtual FCanvas* GetDebugCanvas() override;
 	ENGINE_API virtual float GetDisplayGamma() const override;
+	ENGINE_API virtual void EnqueueBeginRenderFrame(const bool bShouldPresent) override;
 	ENGINE_API virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent) override;
 	ENGINE_API virtual int32 GetCurrentMonitorIndex() const override;
 	ENGINE_API virtual bool IsExclusiveFullscreenSupported() const override;
@@ -139,20 +140,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** @return The viewport widget being used */
 	TWeakPtr<SViewport> GetViewportWidget() const { return ViewportWidget; }
-
-	/** Called before BeginRenderFrame is enqueued */
-	ENGINE_API virtual void EnqueueBeginRenderFrame(const bool bShouldPresent) override;
-
-	/** Called when a frame starts to render */
-	ENGINE_API virtual void BeginRenderFrame(FRHICommandListImmediate& RHICmdList) override;
-
-	/** 
-	 * Called when a frame is done rendering
-	 *
-	 * @param bPresent	Not used in Slate viewports
-	 * @param bLockToVsync	Not used in Slate viewports
-	 */
-	ENGINE_API virtual void EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync) override;
 
 	/**
 	 * Ticks the viewport
@@ -378,23 +365,6 @@ private:
 	}
 
 	ENGINE_API bool IsStereoscopic3D() const override;
-
-	/**
-	 * Called right before a slate window is destroyed so we can free up the backbuffer resource before the window backing it is destroyed
-	 */
-	ENGINE_API void OnWindowBackBufferResourceDestroyed(void* Backbuffer);
-
-	/** 
-	 * Called right before a backbuffer is resized. If this viewport is using this backbuffer 
-	 * it will release its resource here
-	 */
-	ENGINE_API void OnPreResizeWindowBackbuffer(void* Backbuffer);
-
-	/** 
-	 * Called right after a backbuffer is resized. This viewport will reaquire its backbuffer handle if needed
-	 */
-	ENGINE_API void OnPostResizeWindowBackbuffer(void* Backbuffer);
-
 
 	/** @return Returns true if the viewport needs permanent capture. */
 	ENGINE_API bool IsInPermanentCapture();

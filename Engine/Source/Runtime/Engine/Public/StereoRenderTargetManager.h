@@ -33,15 +33,6 @@ public:
 	virtual bool ShouldUseSeparateRenderTarget() const = 0;
 
 	/**
-	 * Updates viewport for direct rendering of distortion. Should be called on a game thread.
-	 *
-	 * @param bUseSeparateRenderTarget	Set to true if a separate render target will be used. Can potentiallt be true even if ShouldUseSeparateRenderTarget() returned false earlier.
-	 * @param Viewport					The Viewport instance calling this method.
-	 * @param ViewportWidget			(optional) The Viewport widget containing the view. Can be used to access SWindow object.
-	 */
-	virtual void UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget = nullptr) = 0;
-
-	/**
 	 * Calculates dimensions of the render target texture for direct rendering of distortion.
 	 */
 	virtual void CalculateRenderTargetSize(const class FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY) = 0;

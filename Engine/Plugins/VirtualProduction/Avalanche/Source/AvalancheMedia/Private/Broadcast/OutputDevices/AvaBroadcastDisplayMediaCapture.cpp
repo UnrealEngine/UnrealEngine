@@ -88,12 +88,6 @@ public:
 #endif
 
 		Window = NewWindow;
-
-		void* ViewportResource = FSlateApplicationBase::Get().GetRenderer()->GetViewportResource(*Window);
-		if (ViewportResource)
-		{
-			ViewportRHI = *((FViewportRHIRef*)ViewportResource);
-		}
 	}
 
 	~FCaptureInstance()
@@ -106,7 +100,6 @@ public:
 
 public:
 	TSharedPtr<SWindow> Window;
-	FViewportRHIRef ViewportRHI;		// SWindow's render viewport.
 
 	TSharedPtr<FSlateImageBrush> ImageBrush;
 };
@@ -122,14 +115,6 @@ void UAvaBroadcastDisplayMediaCapture::OnRHIResourceCaptured_RenderingThread(FRH
 	if (CaptureInstance)
 	{
 		FTextureRHIRef Target;
-
-		// Ideally, we would just copy the texture right into the window's back buffer and present.
-		// But if we do that, it will be overwritten by the Slate renderer. We would need a way to
-		// disable Slate renderer for that window.
-		//if (CaptureInstance->ViewportRHI.IsValid())
-		//{
-		//	Target = RHIGetViewportBackBuffer(CaptureInstance->ViewportRHI.GetReference());
-		//}
 
 		// In the mean time, we use an intermediate render target that will be then rendered by Slate in the window.
 		// This means an additional avoidable render pass so it is less optimal (but works).

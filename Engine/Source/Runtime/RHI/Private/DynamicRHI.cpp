@@ -839,10 +839,6 @@ FRHITransition* RHICreateTransition(const FRHITransitionCreateInfo& CreateInfo)
 	return Transition;
 }
 
-void FDynamicRHI::RHICheckViewportHDRStatus(FRHIViewport* Viewport)
-{
-}
-
 void* FDynamicRHI::RHILockBufferMGPU(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 GPUIndex, uint32 Offset, uint32 Size, EResourceLockMode LockMode)
 {
 	// Fall through to single GPU case

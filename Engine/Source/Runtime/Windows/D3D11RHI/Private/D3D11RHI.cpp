@@ -398,6 +398,13 @@ IDXGIAdapter* FD3D11DynamicRHI::RHIGetAdapter() const
 	return GetAdapter().DXGIAdapter;
 }
 
+FRHIViewport* FD3D11DynamicRHI::RHIGetSingletonViewport() const
+{
+	return Viewports.Num() == 1
+		? Viewports[0]
+		: nullptr;
+}
+
 IDXGISwapChain* FD3D11DynamicRHI::RHIGetSwapChain(FRHIViewport* InViewport) const
 {
 	FD3D11Viewport* Viewport = static_cast<FD3D11Viewport*>(InViewport);

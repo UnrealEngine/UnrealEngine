@@ -46,38 +46,3 @@ bool FXRRenderTargetManager::NeedReAllocateViewportRenderTarget(const FViewport&
 	return (NewSizeX != RenderTargetSize.X || NewSizeY != RenderTargetSize.Y);
 }
 
-void FXRRenderTargetManager::UpdateViewportRHIBridge(bool bUseSeparateRenderTarget, const class FViewport& Viewport, FRHIViewport* const ViewportRHI)
-{
-	FXRRenderBridge* Bridge = GetActiveRenderBridge_GameThread(bUseSeparateRenderTarget);
-	if (Bridge != nullptr)
-	{
-		Bridge->UpdateViewport(Viewport, ViewportRHI);
-		ViewportRHI->SetCustomPresent(Bridge);
-	}
-}
-
-void FXRRenderTargetManager::UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget /*= nullptr*/)
-{
-	check(IsInGameThread());
-
-	if (GIsEditor && ViewportWidget != nullptr && !ViewportWidget->IsStereoRenderingAllowed())
-	{
-		return;
-	}
-
-	FRHIViewport* const ViewportRHI = Viewport.GetViewportRHI().GetReference();
-	if (!ViewportRHI)
-	{
-		return;
-	}
-
-	if (ViewportWidget)
-	{
-		UpdateViewportWidget(bUseSeparateRenderTarget, Viewport, ViewportWidget);
-	}
-
-	if (ShouldUseSeparateRenderTarget())
-	{
-		UpdateViewportRHIBridge(bUseSeparateRenderTarget, Viewport, ViewportRHI);
-	}
-}

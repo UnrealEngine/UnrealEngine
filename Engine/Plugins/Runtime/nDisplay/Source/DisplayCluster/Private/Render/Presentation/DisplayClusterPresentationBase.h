@@ -28,24 +28,30 @@ protected:
 	// FRHICustomPresent
 	//////////////////////////////////////////////////////////////////////////////////////////////
 	virtual bool NeedsNativePresent() override
-	{ return true; }
-	virtual bool NeedsAdvanceBackbuffer() override
-	{ return true; };
+	{
+		return true;
+	}
 
-	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
+	virtual bool NeedsAdvanceBackbuffer() override
+	{
+		return true;
+	}
+
+	virtual bool Present(FRHIViewport* RHIViewport, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
 	virtual bool PresentOnSubmissionThread(int32& InOutSyncInterval) override;
 	virtual void PostPresent() override;
 	virtual void OnBackBufferResize() override;
 
 protected:
-
-	bool PresentInternal(int32& InOutSyncInterval);
-
 	FViewport* const GetViewport() const
-	{ return Viewport; }
+	{
+		return Viewport;
+	}
 
 	const TSharedPtr<IDisplayClusterRenderSyncPolicy>& GetSyncPolicyObject() const
-	{ return SyncPolicy; }
+	{
+		return SyncPolicy;
+	}
 
 private:
 	FViewport* const Viewport;

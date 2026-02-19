@@ -89,7 +89,7 @@ bool FPixelStreamingVideoInputViewport::FilterWindow(SWindow& InWindow)
 	return true;
 }
 
-void FPixelStreamingVideoInputViewport::OnWindowRendered(SWindow& InWindow, void* InResource)
+void FPixelStreamingVideoInputViewport::OnWindowRendered(SWindow& InWindow)
 {
 	// If there is a PIE session running then don't render level viewport
 	if (IsPIESessionRunning())

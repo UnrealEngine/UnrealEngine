@@ -7,6 +7,7 @@
 #include "RHI.h"
 #include "RHIResources.h"
 #include "Engine/Scene.h"
+#include "Slate/SlateViewportProvider.h"
 #include "StereoRenderTargetManager.h"
 
 #include "Render/Device/IDisplayClusterRenderDevice.h"
@@ -41,7 +42,6 @@ public:
 	virtual bool Initialize() override;
 	virtual void StartScene(UWorld* InWorld) override;
 	virtual void EndScene() override;
-	virtual void PreTick(float DeltaSeconds) override;
 
 	virtual IDisplayClusterPresentation* GetPresentation() const override;
 
@@ -57,7 +57,6 @@ public:
 	virtual bool IsStereoEnabled() const override;
 	virtual bool IsStereoEnabledOnNextFrame() const override;
 	virtual bool EnableStereo(bool bStereoEnabled = true) override;
-	virtual void InitCanvasFromView(class FSceneView* InView, class UCanvas* Canvas) override;
 	virtual void AdjustViewRect(int32 ViewIndex, int32& X, int32& Y, uint32& SizeX, uint32& SizeY) const override;
 	virtual void CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation) override;
 	virtual FMatrix GetStereoProjectionMatrix(const int32 ViewIndex) const override;
@@ -90,7 +89,6 @@ protected:
 	virtual bool ShouldUseSeparateRenderTarget() const override
 	{ return true; }
 
-	virtual void UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget = nullptr) override;
 	virtual void CalculateRenderTargetSize(const class FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY) override;
 	virtual bool NeedReAllocateViewportRenderTarget(const class FViewport& Viewport) override;
 
@@ -110,6 +108,8 @@ protected:
 	FDisplayClusterViewportManagerProxy* GetViewportManagerProxy_RenderThread() const;
 
 private:
+	void OnBackBufferReadyToPresent(SWindow& Window, ISlateViewportProvider& ViewportProvider);
+
 	// Pointer to the DC ViewportManager from the active DCRA that is currently being used for rendering.
 	TWeakPtr<FDisplayClusterViewportManager, ESPMode::ThreadSafe> ViewportManagerWeakPtr;
 
@@ -118,11 +118,6 @@ private:
 
 	EDisplayClusterRenderFrameMode RenderFrameMode = EDisplayClusterRenderFrameMode::Mono;
 	int32 DesiredNumberOfViews = 0;
-
-	// UE main viewport
-	FViewport* MainViewport = nullptr;
-
-	bool bIsCustomPresentSet = false;
 
 	// Data access synchronization
 	mutable FCriticalSection InternalsSyncScope;

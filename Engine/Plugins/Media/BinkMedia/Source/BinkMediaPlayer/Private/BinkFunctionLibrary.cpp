@@ -14,14 +14,15 @@
 extern TSharedPtr<FBinkMovieStreamer, ESPMode::ThreadSafe> MovieStreamer;
 
 // Note: Has to be in a separate function because you can't do #if inside a render command macro
-static void Bink_DrawOverlays_Internal(FRHICommandListImmediate &RHICmdList, FTextureRHIRef BackBuffer, FVector2D ScreenSize) {
-	if(!BackBuffer.GetReference()) 
+static void Bink_DrawOverlays_Internal(FRHICommandListImmediate &RHICmdList, FRHITexture* BackBuffer, FVector2D ScreenSize)
+{
+	if (!BackBuffer) 
 	{
 		return;
 	}
 
 	BINKPLUGINFRAMEINFO FrameInfo = {};
-	FrameInfo.screen_resource = BackBuffer.GetReference();
+	FrameInfo.screen_resource = BackBuffer;
 	FrameInfo.screen_resource_state = 4; // D3D12_RESOURCE_STATE_RENDER_TARGET; (only used in d3d12)
 	FrameInfo.width = ScreenSize.X;
 	FrameInfo.height = ScreenSize.Y;
@@ -34,29 +35,16 @@ static void Bink_DrawOverlays_Internal(FRHICommandListImmediate &RHICmdList, FTe
 
 void UBinkFunctionLibrary::Bink_DrawOverlays() 
 {
-	if (!GEngine || !GEngine->GameViewport || !GEngine->GameViewport->Viewport) {
+	if (!GEngine || !GEngine->GameViewport || !GEngine->GameViewport->Viewport)
+	{
 		return;
 	}
 
-	FVector2D ScreenSize;
-	GEngine->GameViewport->GetViewportSize(ScreenSize);
-	FTextureRHIRef BackBuffer = GEngine->GameViewport->Viewport->GetRenderTargetTexture();
-
-	if (BackBuffer.IsValid()) {
-		ENQUEUE_RENDER_COMMAND(BinkOverlays)([ScreenSize, BackBuffer](FRHICommandListImmediate& RHICmdList) 
-		{ 
-			Bink_DrawOverlays_Internal(RHICmdList, BackBuffer, ScreenSize);
+	ENQUEUE_RENDER_COMMAND(BinkOverlays)(
+		[Viewport = GEngine->GameViewport->Viewport](FRHICommandListImmediate& RHICmdList)
+		{
+			Bink_DrawOverlays_Internal(RHICmdList, Viewport->GetRenderTargetTexture(), Viewport->GetSizeXY());
 		});
-	} else {
-		FViewportRHIRef ViewportRHI = GEngine->GameViewport->Viewport->GetViewportRHI();
-		if (ViewportRHI.IsValid()) {
-			ENQUEUE_RENDER_COMMAND(BinkOverlays)([ScreenSize, ViewportRHI](FRHICommandListImmediate& RHICmdList) 
-			{ 
-				FTextureRHIRef BackBuffer = RHIGetViewportBackBuffer(ViewportRHI);
-				Bink_DrawOverlays_Internal(RHICmdList, BackBuffer, ScreenSize);
-			});
-		}
-	}
 }
 
 FTimespan UBinkFunctionLibrary::BinkLoadingMovie_GetDuration() 

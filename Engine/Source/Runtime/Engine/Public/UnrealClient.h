@@ -517,25 +517,13 @@ public:
 	 * Starts a new rendering frame. Called from the game thread thread.
 	 * @param bShouldPresent Whether the frame will be presented to the screen
 	 */
-	ENGINE_API virtual void	EnqueueBeginRenderFrame(const bool bShouldPresent);
+	virtual void EnqueueBeginRenderFrame(const bool bShouldPresent) {}
 
 	/**
 	 *	Ends a rendering frame. Called from the game thread.
 	 *	@param bPresent		Whether the frame should be presented to the screen
 	 */
-	ENGINE_API virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent);
-
-	/**
-	 *	Starts a new rendering frame. Called from the rendering thread.
-	 */
-	virtual void BeginRenderFrame(FRHICommandListImmediate& RHICmdList) = 0;
-
-	/**
-	 *	Ends a rendering frame. Called from the rendering thread.
-	 *	@param bPresent		Whether the frame should be presented to the screen
-	 *	@param bLockToVsync	Whether the GPU should block until VSYNC before presenting
-	 */
-	virtual void EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync) = 0;
+	virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent) {}
 
 	/**
 	 * Returns the GPU nodes on which to render this viewport.
@@ -699,16 +687,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ENGINE_API virtual bool HasToggleFreezeCommand() override;
 
 	/**
-	* Accessors for RHI resources
-	*/
-	const FViewportRHIRef& GetViewportRHI() const { return ViewportRHI; }
-
-	/**
-	 * Update the render target surface RHI to the current back buffer
-	 */
-	void UpdateRenderTargetSurfaceRHIToCurrentBackBuffer();
-
-	/**
 	 * First chance for viewports to render custom stats text
 	 * @param InCanvas - Canvas for rendering
 	 * @param InX - Starting X for drawing
@@ -830,9 +808,6 @@ protected:
 
 	/** Cached hit proxy data. */
 	TArray<FColor> CachedHitProxyData;
-
-	/** The RHI viewport. */
-	FViewportRHIRef ViewportRHI;
 
 	/** The initial position of the viewport. */
 	uint32 InitialPositionX = 0;

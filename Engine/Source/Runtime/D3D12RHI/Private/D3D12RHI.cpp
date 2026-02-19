@@ -695,6 +695,13 @@ ID3D12GraphicsCommandList* FD3D12DynamicRHI::RHIGetGraphicsCommandList(FRHIComma
 	return Context.GraphicsCommandList().Get();
 }
 
+FRHIViewport* FD3D12DynamicRHI::RHIGetSingletonViewport() const
+{
+	return ChosenAdapter->GetViewports().Num() == 1
+		? ChosenAdapter->GetViewports()[0]
+		: nullptr;
+}
+
 DXGI_FORMAT FD3D12DynamicRHI::RHIGetSwapChainFormat(EPixelFormat InFormat) const
 {
 	const DXGI_FORMAT PlatformFormat = UE::DXGIUtilities::FindDepthStencilFormat(static_cast<DXGI_FORMAT>(GPixelFormats[InFormat].PlatformFormat));

@@ -32,17 +32,17 @@ bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::IsWaitForVBlankSupporte
 	return false;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::WaitForVBlank()
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::WaitForVBlank(FRHIViewport* ViewportRHI)
 {
 	return false;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::GetMaximumFrameLatency(uint32& OutMaximumFrameLatency)
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency)
 {
 	return false;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::SetMaximumFrameLatency(uint32 FrameLatency)
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 FrameLatency)
 {
 	return false;
 }

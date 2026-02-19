@@ -1244,40 +1244,18 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FMetalDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
-{
-	check( IsInGameThread() );
-    MTL_SCOPED_AUTORELEASE_POOL;
-    
-	// Use a default pixel format if none was specified
-	if (PreferredPixelFormat == PF_Unknown)
-	{
-		static const auto* CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnAnyThread()));
-	}
-	
-	return new FMetalViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
-}
-
-void FMetalDynamicRHI::RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen)
-{
-	RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PF_Unknown);
-}
-
-void FMetalDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
+FViewportRHIRef FMetalDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-	check( IsInGameThread() );
+	check(IsInGameThread());
+	return new FMetalViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
+}
 
-	// Use a default pixel format if none was specified
-	if (PreferredPixelFormat == PF_Unknown)
-	{
-		static const auto* CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnAnyThread()));
-	}
-	
-	FMetalViewport* Viewport = ResourceCast(ViewportRHI);
-	Viewport->Resize(SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+void FMetalDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
+{
+    MTL_SCOPED_AUTORELEASE_POOL;
+	check(IsInGameThread());
+	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
 void FMetalDynamicRHI::RHITick( float DeltaTime )
@@ -1307,7 +1285,7 @@ void FMetalRHICommandContext::EndDrawingViewport(FMetalViewport* Viewport, const
 			{
 				SCOPE_CYCLE_COUNTER(STAT_MetalCustomPresentTime);
                 SetCustomPresentViewport(Viewport);
-                bNeedNativePresent = CustomPresent->Present(*this, SyncInterval);
+                bNeedNativePresent = CustomPresent->Present(Viewport, *this, SyncInterval);
                 SetCustomPresentViewport(nullptr);
 			}
 			

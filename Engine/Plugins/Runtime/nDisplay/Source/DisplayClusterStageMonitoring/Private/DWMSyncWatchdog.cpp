@@ -41,93 +41,80 @@ FDWMSyncWatchdog::~FDWMSyncWatchdog()
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPresentationPostSynchronization_RHIThread().RemoveAll(this);
 }
 
-void FDWMSyncWatchdog::OnPresentationPreSynchronization_RHIThread()
+void FDWMSyncWatchdog::OnPresentationPreSynchronization_RHIThread(FRHIViewport* Viewport)
 {
 	const uint64 PreSyncCycles = FPlatformTime::Cycles64();
 	LastPreSyncDeltaCycles = PreSyncCycles - LastPreSyncCycles;
 	LastPreSyncCycles = PreSyncCycles;
 
 	//Very verbose debugging to understand frame stats on stage setup
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	if (IDXGISwapChain* const SwapChain = static_cast<IDXGISwapChain*>(Viewport->GetNativeSwapChain()))
 	{
-		FRHIViewport* const Viewport = static_cast<FRHIViewport*>(GEngine->GameViewport->Viewport->GetViewportRHI().GetReference());
-		if (Viewport)
+		DXGI_FRAME_STATISTICS Stats;
+		if (SwapChain->GetFrameStatistics(&Stats) == S_OK)
 		{
-			if (IDXGISwapChain* const SwapChain = static_cast<IDXGISwapChain*>(Viewport->GetNativeSwapChain()))
+			uint32 ThisPresentId = 0;
+			if (SwapChain->GetLastPresentCount(&ThisPresentId) == S_OK)
 			{
-				DXGI_FRAME_STATISTICS Stats;
-				if (SwapChain->GetFrameStatistics(&Stats) == S_OK)
-				{
-					uint32 ThisPresentId = 0;
-					if (SwapChain->GetLastPresentCount(&ThisPresentId) == S_OK)
-					{
-						UE_LOG(LogDisplayClusterStageMonitoringDWM, VeryVerbose, TEXT("PreSync(%d): PresentCount: %u, LastPresentCount: %u, PresentRefreshCount: %u, SyncRefreshCount: %u")
-							, GFrameNumberRenderThread
-							, Stats.PresentCount
-							, ThisPresentId
-							, Stats.PresentRefreshCount
-							, Stats.SyncRefreshCount);
-					}
-				}
+				UE_LOG(LogDisplayClusterStageMonitoringDWM, VeryVerbose, TEXT("PreSync(%d): PresentCount: %u, LastPresentCount: %u, PresentRefreshCount: %u, SyncRefreshCount: %u")
+					, GFrameNumberRenderThread
+					, Stats.PresentCount
+					, ThisPresentId
+					, Stats.PresentRefreshCount
+					, Stats.SyncRefreshCount);
 			}
 		}
 	}
 }
 
-void FDWMSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
+void FDWMSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewport* Viewport)
 {
 	const uint64 PostSyncCycles = FPlatformTime::Cycles64();
 
 	bool bIsValidFrame = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+
+	if (IDXGISwapChain* const SwapChain = static_cast<IDXGISwapChain*>(Viewport->GetNativeSwapChain()))
 	{
-		FRHIViewport* const Viewport = static_cast<FRHIViewport*>(GEngine->GameViewport->Viewport->GetViewportRHI().GetReference());
-		if (Viewport)
+		DXGI_FRAME_STATISTICS Stats;
+		if (SwapChain->GetFrameStatistics(&Stats) == S_OK)
 		{
-			if (IDXGISwapChain* const SwapChain = static_cast<IDXGISwapChain*>(Viewport->GetNativeSwapChain()))
+			uint32 LastPresentCount = 0;
+			if (SwapChain->GetLastPresentCount(&LastPresentCount) == S_OK)
 			{
-				DXGI_FRAME_STATISTICS Stats;
-				if (SwapChain->GetFrameStatistics(&Stats) == S_OK)
+				bIsValidFrame = true;
+
+				UE_LOG(LogDisplayClusterStageMonitoringDWM, VeryVerbose, TEXT("PostSync(%d): PresentCount: %u, LastPresentCount: %u, PresentRefreshCount: %u, SyncRefreshCount: %u")
+					, GFrameNumberRenderThread
+					, Stats.PresentCount
+					, LastPresentCount
+					, Stats.PresentRefreshCount
+					, Stats.SyncRefreshCount);
+
+				//We need a valid previous count to validate relative frame counter difference 
+				if (PreviousFrameCount.IsSet())
 				{
-					uint32 LastPresentCount = 0;
-					if (SwapChain->GetLastPresentCount(&LastPresentCount) == S_OK)
+					const uint32 DeltaFrame = Stats.PresentRefreshCount >= PreviousFrameCount.GetValue() ?
+						Stats.PresentRefreshCount - PreviousFrameCount.GetValue()
+						: MAX_uint32 - PreviousFrameCount.GetValue() + Stats.PresentRefreshCount + 1;
+
+					// In some cases, we have the same vblank count meaning we were called faster than the refresh rate. 
+					// Adding logging for this would be useful 
+					if (DeltaFrame > 1)
 					{
-						bIsValidFrame = true;
+						//VBlanks we missed, let stage monitor know, from the game thread
+						const uint32 MissedFrames = DeltaFrame - 1;
+						const uint32 PresentCount = Stats.PresentCount;
+						const uint32 PresentRefreshCount = Stats.PresentRefreshCount;
 
-						UE_LOG(LogDisplayClusterStageMonitoringDWM, VeryVerbose, TEXT("PostSync(%d): PresentCount: %u, LastPresentCount: %u, PresentRefreshCount: %u, SyncRefreshCount: %u")
-							, GFrameNumberRenderThread
-							, Stats.PresentCount
-							, LastPresentCount
-							, Stats.PresentRefreshCount
-							, Stats.SyncRefreshCount);
-
-						//We need a valid previous count to validate relative frame counter difference 
-						if (PreviousFrameCount.IsSet())
+						UE_LOG(LogDisplayClusterStageMonitoringDWM, Warning, TEXT("'%d' VBlanks were missed."), MissedFrames);
+						AsyncTask(ENamedThreads::GameThread, [MissedFrames, PresentCount, LastPresentCount, PresentRefreshCount]()
 						{
-							const uint32 DeltaFrame = Stats.PresentRefreshCount >= PreviousFrameCount.GetValue() ?
-								Stats.PresentRefreshCount - PreviousFrameCount.GetValue()
-								: MAX_uint32 - PreviousFrameCount.GetValue() + Stats.PresentRefreshCount + 1;
-
-							// In some cases, we have the same vblank count meaning we were called faster than the refresh rate. 
-							// Adding logging for this would be useful 
-							if (DeltaFrame > 1)
-							{
-								//VBlanks we missed, let stage monitor know, from the game thread
-								const uint32 MissedFrames = DeltaFrame - 1;
-								const uint32 PresentCount = Stats.PresentCount;
-								const uint32 PresentRefreshCount = Stats.PresentRefreshCount;
-
-								UE_LOG(LogDisplayClusterStageMonitoringDWM, Warning, TEXT("'%d' VBlanks were missed."), MissedFrames);
-								AsyncTask(ENamedThreads::GameThread, [MissedFrames, PresentCount, LastPresentCount, PresentRefreshCount]()
-								{
-									IStageDataProvider::SendMessage<FDWMSyncEvent>(EStageMessageFlags::Reliable, MissedFrames, PresentCount, LastPresentCount, PresentRefreshCount);
-								});
-							}
-						}
-
-						PreviousFrameCount = Stats.PresentRefreshCount;
+							IStageDataProvider::SendMessage<FDWMSyncEvent>(EStageMessageFlags::Reliable, MissedFrames, PresentCount, LastPresentCount, PresentRefreshCount);
+						});
 					}
 				}
+
+				PreviousFrameCount = Stats.PresentRefreshCount;
 			}
 		}
 	}

@@ -45,10 +45,7 @@ namespace UE::DisplayCluster::Projection::EasyBlend
 				FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
 				if (void* ViewportResource = SlateRenderer ? SlateRenderer->GetViewportResource(*SlateWindow) : nullptr)
 				{
-					if (FViewportRHIRef* ViewportRHIRef = (FViewportRHIRef*)ViewportResource)
-					{
-						return ViewportRHIRef->GetReference();
-					}
+					return static_cast<FRHIViewport*>(ViewportResource);
 				}
 			}
 		}

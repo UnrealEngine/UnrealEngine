@@ -808,7 +808,7 @@ void FEOSSDKManager::SetupTicker()
 }
 
 #if WITH_ENGINE
-void FEOSSDKManager::OnBackBufferReady_RenderThread(SWindow& SlateWindow, const FTextureRHIRef& InBackBuffer)
+void FEOSSDKManager::OnBackBufferReady_RenderThread(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
 {
 	UE_CALL_ONCE([]() {	UE_LOG(LogEOSShared, VeryVerbose, TEXT("%hs unimplemented on this platform"), __FUNCTION__) });
 }

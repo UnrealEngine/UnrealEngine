@@ -389,7 +389,7 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	if (IsValidRef(CustomPresent))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_D3D11CustomPresentTime);
-		bNeedNativePresent = CustomPresent->Present(RHICmdContext, SyncInterval);
+		bNeedNativePresent = CustomPresent->Present(this, RHICmdContext, SyncInterval);
 	}
 
 	if (bNeedNativePresent)
@@ -728,46 +728,21 @@ void FD3D11Viewport::IssueFrameEvent()
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FD3D11DynamicRHI::RHICreateViewport(void* WindowHandle,uint32 SizeX,uint32 SizeY,bool bIsFullscreen,EPixelFormat PreferredPixelFormat)
-{
-	check( IsInGameThread() );
-
-	// Use a default pixel format if none was specified	
-	if (PreferredPixelFormat == EPixelFormat::PF_Unknown)
-	{
-		static const auto CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread()));
-	}
-
-	return new FD3D11Viewport(this,(HWND)WindowHandle,SizeX,SizeY,bIsFullscreen,PreferredPixelFormat);
-}
-
-void FD3D11DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI,uint32 SizeX,uint32 SizeY,bool bIsFullscreen)
-{
-	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
-
-	check( IsInGameThread() );
-	Viewport->Resize(SizeX,SizeY,bIsFullscreen, PF_Unknown);
-}
-
-void FD3D11DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
+FViewportRHIRef FD3D11DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	check(IsInGameThread());
-
-	// Use a default pixel format if none was specified	
-	if (PreferredPixelFormat == EPixelFormat::PF_Unknown)
-	{
-		static const auto CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread()));
-	}
-
-	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
-	Viewport->Resize(SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	return new FD3D11Viewport(this, (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
-void FD3D11DynamicRHI::RHITick( float DeltaTime )
+void FD3D11DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
-	check( IsInGameThread() );
+	check(IsInGameThread());
+	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
+}
+
+void FD3D11DynamicRHI::RHITick(float DeltaTime)
+{
+	check(IsInGameThread());
 	
 	// Check if any swap chains have been invalidated.
 	for(int32 ViewportIndex = 0; ViewportIndex < Viewports.Num(); ViewportIndex++)

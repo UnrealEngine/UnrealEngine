@@ -5,7 +5,7 @@
 #include "OpenXRHMD_Swapchain.h"
 #include "OpenXRCore.h"
 
-bool FOpenXRRenderBridge::Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
+bool FOpenXRRenderBridge::Present(FRHIViewport* Viewport, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
 {
 	bool bNeedsNativePresent = true;
 

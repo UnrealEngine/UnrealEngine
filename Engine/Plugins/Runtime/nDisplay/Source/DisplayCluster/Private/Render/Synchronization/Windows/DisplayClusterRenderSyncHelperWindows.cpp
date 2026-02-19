@@ -11,6 +11,9 @@
 #include "DynamicRHI.h"
 #include "UnrealClient.h"
 
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
+
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 #include "dxgi1_3.h"
@@ -47,25 +50,32 @@ bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::IsWaitForVBlankSupported()
 	return true;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::WaitForVBlank()
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::WaitForVBlank(FRHIViewport* ViewportRHI)
 {
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	if (ViewportRHI == nullptr)
 	{
-		if (FRHIViewport* RHIViewport = GEngine->GameViewport->Viewport->GetViewportRHI().GetReference())
+		// Special case for FDisplayClusterVBlankMonitor until this can be refactored
+		switch (RHIGetInterfaceType())
 		{
-			if (IDXGISwapChain* DXGISwapChain = static_cast<IDXGISwapChain*>(RHIViewport->GetNativeSwapChain()))
+		case ERHIInterfaceType::D3D11: ViewportRHI = GetID3D11DynamicRHI()->RHIGetSingletonViewport(); break;
+		case ERHIInterfaceType::D3D12: ViewportRHI = GetID3D12DynamicRHI()->RHIGetSingletonViewport(); break;
+		}
+	}
+
+	if (ViewportRHI)
+	{
+		if (IDXGISwapChain* DXGISwapChain = static_cast<IDXGISwapChain*>(ViewportRHI->GetNativeSwapChain()))
+		{
+			IDXGIOutput* DXOutput = nullptr;
+			DXGISwapChain->GetContainingOutput(&DXOutput);
+
+			if (DXOutput)
 			{
-				IDXGIOutput* DXOutput = nullptr;
-				DXGISwapChain->GetContainingOutput(&DXOutput);
+				DXOutput->WaitForVBlank();
+				DXOutput->Release();
 
-				if (DXOutput)
-				{
-					DXOutput->WaitForVBlank();
-					DXOutput->Release();
-
-					// Return true to notify about successful v-blank awaiting
-					return true;
-				}
+				// Return true to notify about successful v-blank awaiting
+				return true;
 			}
 		}
 	}
@@ -75,55 +85,43 @@ bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::WaitForVBlank()
 	return false;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::GetMaximumFrameLatency(uint32& OutMaximumFrameLatency)
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency)
 {
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	if (IDXGISwapChain2* DXGISwapChain = static_cast<IDXGISwapChain2*>(ViewportRHI->GetNativeSwapChain()))
 	{
-		if (FRHIViewport* RHIViewport = GEngine->GameViewport->Viewport->GetViewportRHI().GetReference())
+		const HRESULT Result = DXGISwapChain->GetMaximumFrameLatency(&OutMaximumFrameLatency);
+
+		if (Result == S_OK)
 		{
-			if (IDXGISwapChain2* DXGISwapChain = static_cast<IDXGISwapChain2*>(RHIViewport->GetNativeSwapChain()))
-			{
-				const HRESULT Result = DXGISwapChain->GetMaximumFrameLatency(&OutMaximumFrameLatency);
-
-				if (Result == S_OK)
-				{
-					UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("Swapchain frame latency: %u"), OutMaximumFrameLatency);
-				}
-				else
-				{
-					UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("Couldn't get maximum frame latency. Error: %x"), Result);
-				}
-
-				return Result == S_OK;
-			}
+			UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("Swapchain frame latency: %u"), OutMaximumFrameLatency);
 		}
+		else
+		{
+			UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("Couldn't get maximum frame latency. Error: %x"), Result);
+		}
+
+		return Result == S_OK;
 	}
 
 	return false;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::SetMaximumFrameLatency(uint32 MaximumFrameLatency)
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency)
 {
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	if (IDXGISwapChain2* DXGISwapChain = static_cast<IDXGISwapChain2*>(ViewportRHI->GetNativeSwapChain()))
 	{
-		if (FRHIViewport* RHIViewport = GEngine->GameViewport->Viewport->GetViewportRHI().GetReference())
+		const HRESULT Result = DXGISwapChain->SetMaximumFrameLatency(MaximumFrameLatency);
+
+		if (Result == S_OK)
 		{
-			if (IDXGISwapChain2* DXGISwapChain = static_cast<IDXGISwapChain2*>(RHIViewport->GetNativeSwapChain()))
-			{
-				const HRESULT Result = DXGISwapChain->SetMaximumFrameLatency(MaximumFrameLatency);
-
-				if (Result == S_OK)
-				{
-					UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("Swapchain frame latency was set to: %u"), MaximumFrameLatency);
-				}
-				else
-				{
-					UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("Couldn't set maximum frame latency to %u. Error: %x"), MaximumFrameLatency, Result);
-				}
-
-				return Result == S_OK;
-			}
+			UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("Swapchain frame latency was set to: %u"), MaximumFrameLatency);
 		}
+		else
+		{
+			UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("Couldn't set maximum frame latency to %u. Error: %x"), MaximumFrameLatency, Result);
+		}
+
+		return Result == S_OK;
 	}
 
 	return false;
@@ -134,17 +132,17 @@ bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::IsWaitForVBlankSupporte
 	return false;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::WaitForVBlank()
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::WaitForVBlank(FRHIViewport* ViewportRHI)
 {
 	return false;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::GetMaximumFrameLatency(uint32& OutMaximumFrameLatency)
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency)
 {
 	return false;
 }
 
-bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::SetMaximumFrameLatency(uint32 MaximumFrameLatency)
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency)
 {
 	return false;
 }

@@ -212,9 +212,3 @@ protected:
 	// Holds the resource.
 	ResourceType ShaderResource;
 };
-
-class UE_DEPRECATED(5.5, "This is no longer used.") IViewportRenderTargetProvider
-{
-public:
-	virtual FSlateShaderResource* GetViewportRenderTargetTexture() = 0;
-};

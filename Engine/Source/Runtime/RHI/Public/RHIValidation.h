@@ -743,39 +743,21 @@ public:
 		RHI->RHIFlushResources();
 	}
 
-	//  must be called from the main thread.
-	// FlushType: Thread safe
-	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) override final
+	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) override final
 	{
-		return RHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+		check(PixelFormat != PF_Unknown);
+		return RHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 	}
 
-	//  must be called from the main thread.
-	// FlushType: Thread safe
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen) override final
+	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) override final
 	{
-		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen);
-	}
-
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) override final
-	{
-		// Default implementation for RHIs that cannot change formats on the fly
-		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+		check(PixelFormat != PF_Unknown);
+		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
 	}
 
 	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) override final
 	{
 		RHI->RHIEndDrawingViewport(RHICmdList, Viewport, PresentArgs);
-	}
-
-	virtual EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat) override final
-	{
-		return RHI->RHIPreferredPixelFormatHint(PreferredPixelFormat);
-	}
-
-	virtual void RHICheckViewportHDRStatus(FRHIViewport* Viewport) override final
-	{
-		RHI->RHICheckViewportHDRStatus(Viewport);
 	}
 
 	virtual void RHIHandleDisplayChange() override final

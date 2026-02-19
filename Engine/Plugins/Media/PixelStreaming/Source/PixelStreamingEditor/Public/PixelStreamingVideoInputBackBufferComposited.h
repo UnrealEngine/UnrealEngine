@@ -6,6 +6,7 @@
 
 #include "Widgets/SWindow.h"
 #include "RendererInterface.h"
+#include "Slate/SlateViewportProvider.h"
 #include "Delegates/IDelegateInstance.h"
 
 /*
@@ -54,7 +55,7 @@ private:
     FPixelStreamingVideoInputBackBufferComposited();
     void CompositeWindows();
 
-    void OnBackBufferReady(SWindow &SlateWindow, const FTextureRHIRef &FrameBuffer);
+    void OnBackBufferReady(SWindow &SlateWindow, ISlateViewportProvider& ViewportProvider);
     void OnPreTick(float DeltaTime);
 
     FDelegateHandle OnBackBufferReadyToPresentHandle;

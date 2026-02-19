@@ -35,6 +35,9 @@ struct ID3D11DynamicRHI : public FDynamicRHIPSOFallback
 
 	virtual void                  RHIVerifyResult(ID3D11Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line) const = 0;
 
+	// Returns the RHI viewport, assuming only a single FRHIViewport instance exists. Otherwise, returns nullptr.
+	virtual FRHIViewport* RHIGetSingletonViewport() const = 0;
+
 	UE_DEPRECATED(5.8, "RHIRegisterWork is deprecated, and there is no replacement. Remove calls to this function.")
 	void RHIRegisterWork(uint32 NumPrimitives)
 	{

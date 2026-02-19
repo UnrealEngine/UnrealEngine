@@ -14,7 +14,7 @@
 #include "Widgets/SViewport.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Slate/SceneViewport.h"
-#include "Framework/Application/SlateApplication.h"
+#include "Slate/SlateViewportProvider.h"
 #include "Slate/WidgetRenderer.h"
 #include "TextureResource.h"
 #include "RenderingThread.h"
@@ -37,17 +37,10 @@ AFunctionalUIScreenshotTest::AFunctionalUIScreenshotTest( const FObjectInitializ
  */ 
 void GetBackbufferInfo(const FViewport* InViewport, EPixelFormat* OutPixelFormat, bool* OutIsSRGB)
 {
-	if (!InViewport->GetViewportRHI())
-	{
-		return;
-	}
-
 	ENQUEUE_RENDER_COMMAND(GetBackbufferFormatCmd)(
 		[InViewport, OutPixelFormat, OutIsSRGB](FRHICommandListImmediate& RHICmdList)
 	{
-		FViewportRHIRef ViewportRHI = InViewport->GetViewportRHI();
-		check(ViewportRHI.IsValid());
-		FTextureRHIRef BackbufferTexture = RHIGetViewportBackBuffer(ViewportRHI);
+		FTextureRHIRef BackbufferTexture = InViewport->GetRenderTargetTexture();
 		check(BackbufferTexture.IsValid());
 		*OutPixelFormat = BackbufferTexture->GetFormat();
 		*OutIsSRGB = (BackbufferTexture->GetFlags() & TexCreate_SRGB) == TexCreate_SRGB;
@@ -166,46 +159,6 @@ void AFunctionalUIScreenshotTest::EndPlay(const EEndPlayReason::Type EndPlayReas
 	NumTickPassed = 0;
 }
 
-/**
- * Read all pixels from backbuffer
- * @InViewport - backbuffer comes from this viewport
- * @OutPixels
- */
-void ReadBackbuffer(const FViewport* InViewport, TArray<FColor>* OutPixels)
-{
-	// Make sure rendering to the viewport backbuffer is finished
-	FlushRenderingCommands();
-
-	ENQUEUE_RENDER_COMMAND(CopyBackbufferCmd)(
-		[InViewport, OutPixels](FRHICommandListImmediate& RHICmdList)
-	{
-		FViewportRHIRef ViewportRHI = InViewport->GetViewportRHI();
-		FTextureRHIRef BackbufferTexture = RHIGetViewportBackBuffer(ViewportRHI);
-		RHICmdList.ReadSurfaceData(
-			BackbufferTexture,
-			FIntRect(0, 0, BackbufferTexture->GetSizeX(), BackbufferTexture->GetSizeY()),
-			*OutPixels,
-			FReadSurfaceDataFlags());
-	});
-	FlushRenderingCommands();
-}
-
-void ReadPixelsFromRT(UTextureRenderTarget2D* InRT, TArray<FColor>* OutPixels)
-{
-	ENQUEUE_RENDER_COMMAND(ReadScreenshotRTCmd)(
-		[InRT, OutPixels](FRHICommandListImmediate& RHICmdList)
-	{
-		FTextureRenderTarget2DResource* RTResource =
-			static_cast<FTextureRenderTarget2DResource*>(InRT->GetRenderTargetResource());
-		RHICmdList.ReadSurfaceData(
-			RTResource->GetTextureRHI(),
-			FIntRect(0, 0, InRT->SizeX, InRT->SizeY),
-			*OutPixels,
-			FReadSurfaceDataFlags());
-	});
-	FlushRenderingCommands();
-}
-
 bool  AFunctionalUIScreenshotTest::IsReady_Implementation()
 {
 	if (NumTickPassed * FSlateApplication::GetFixedDeltaTime() >= ScreenshotOptions.Delay)
@@ -218,7 +171,41 @@ bool  AFunctionalUIScreenshotTest::IsReady_Implementation()
 void  AFunctionalUIScreenshotTest::Tick(float DeltaSeconds)
 {
 	NumTickPassed += 1;
+
+	if (Future.IsValid() && Future.IsReady())
+	{
+		const FScreenshotData& Data = Future.Get();
+		GEngine->GameViewport->OnScreenshotCaptured().Broadcast(Data.Size.X, Data.Size.Y, Data.ColorData);
+		Future = {};
+
+		if (Handle.IsValid())
+		{
+			FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(Handle);
+			Handle = {};
+		}
+	}
+
 	Super::Tick(DeltaSeconds);
+}
+
+void AFunctionalUIScreenshotTest::ReadBackBufferData(TPromise<FScreenshotData>& Promise, FRHITexture* Texture)
+{
+	FScreenshotData Data;
+	Data.Size = Texture->GetSizeXY();
+
+	FRHICommandListImmediate::Get().ReadSurfaceData(
+		Texture,
+		FIntRect(FIntPoint(0, 0), Data.Size),
+		Data.ColorData,
+		FReadSurfaceDataFlags());
+
+	// For UI, we only care about what the final image looks like. So don't compare alpha channel.
+	for (int32 Idx = 0; Idx < Data.ColorData.Num(); ++Idx)
+	{
+		Data.ColorData[Idx].A = 0xff;
+	}
+
+	Promise.SetValue(Data);
 }
 
 void AFunctionalUIScreenshotTest::RequestScreenshot()
@@ -228,38 +215,52 @@ void AFunctionalUIScreenshotTest::RequestScreenshot()
 
 	UGameViewportClient* GameViewportClient = GEngine->GameViewport;
 	TSharedPtr<SViewport> ViewportWidget = GameViewportClient->GetGameViewportWidget();
-	FIntPoint ScreenshotSize = GameViewportClient->GetGameViewport()->GetSizeXY();
-	TArray<FColor> OutColorData;
 
 	if (ViewportWidget.IsValid())
 	{
+		TPromise<FScreenshotData> Promise;
+		Future = Promise.GetFuture();
+
 		if (ViewportWidget->ShouldRenderDirectly())
 		{
-			const FSceneViewport* GameViewport = GameViewportClient->GetGameViewport();
-			ReadBackbuffer(GameViewport, &OutColorData);
+			// Flush the render thread to make sure the below lambda callback doesn't run too early.
+			FlushRenderingCommands();
+
+			// Hook the Slate back buffer presentation so we can capture the image data.
+			// The result is handed back to the game thread via the TFuture/TPromise, and picked up in Tick().
+			Handle = FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddLambda(
+				[
+					Viewport = ViewportWidget->GetViewportInterface().Pin(),
+					Promise = MakeShared<TPromise<FScreenshotData>>(MoveTemp(Promise)).ToSharedPtr()
+				](SWindow& Window, ISlateViewportProvider& ViewportProvider) mutable
+			{
+				if (!Promise || Window.GetViewport() != Viewport)
+				{
+					return;
+				}
+
+				ReadBackBufferData(*Promise, ViewportProvider.GetBackBufferResource());
+
+				// Release the promise to make sure this lambda only runs once.
+				Promise = nullptr;
+			});
 		}
 		else
 		{
+			FIntPoint ScreenshotSize = GameViewportClient->GetGameViewport()->GetSizeXY();
+
 			// Draw the game viewport (overlaid with the widget to screenshot) to our ScreenshotRT.
-			// Need to do this manually because the game viewport doesn't have a valid FViewportRHIRef
-			// when rendering to a separate render target
+			// Need to do this manually because the game viewport doesn't have a valid FViewportRHIRef when rendering to a separate render target
 			FWidgetRenderer* WidgetRenderer = new FWidgetRenderer(true, false);
-			check(WidgetRenderer);
 			WidgetRenderer->DrawWidget(ScreenshotRT, ViewportWidget.ToSharedRef(), ViewportWidget->GetCachedGeometry().Scale, ScreenshotSize, 0.f);
-			FlushRenderingCommands();
+
+			ENQUEUE_RENDER_COMMAND(ReadScreenshotRTCmd)(
+				[Promise = MoveTemp(Promise), Texture = ScreenshotRT](FRHICommandListImmediate& RHICmdList) mutable
+			{
+				ReadBackBufferData(Promise, static_cast<FTextureRenderTarget2DResource*>(Texture->GetRenderTargetResource())->GetTextureRHI());
+			});
+
 			BeginCleanup(WidgetRenderer);
-
-			ReadPixelsFromRT(ScreenshotRT, &OutColorData);
-		}
-
-		// For UI, we only care about what the final image looks like. So don't compare alpha channel.
-		for (int32 Idx = 0; Idx < OutColorData.Num(); ++Idx)
-		{
-			OutColorData[Idx].A = 0xff;
 		}
 	}
-
-	check(OutColorData.Num() == ScreenshotSize.X * ScreenshotSize.Y);
-	GameViewportClient->OnScreenshotCaptured().Broadcast(ScreenshotSize.X, ScreenshotSize.Y, OutColorData);
 }
-

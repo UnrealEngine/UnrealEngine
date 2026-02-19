@@ -12,15 +12,15 @@ FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::~FDisplayClusterRenderSyncPoli
 {
 }
 
-bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock()
+bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(FRHIViewport* ViewportRHI)
 {
 	return true;
 }
 
-bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRendering(int32& InOutSyncInterval)
+bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval)
 {
 	// Wait unless the frame is rendered
-	WaitForFrameCompletion();
+	WaitForFrameCompletion(ViewportRHI);
 	// Sync on the network barrier
 	SyncOnBarrier();
 	// Ask engine to present the frame

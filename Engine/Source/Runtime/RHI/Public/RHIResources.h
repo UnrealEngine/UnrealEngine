@@ -2566,6 +2566,7 @@ public:
 	/**
 	 * Ticks the viewport on the Game thread
 	 */
+	 UE_DEPRECATED(5.8, "FRHIViewport::Tick is deprecated and unused.")
 	virtual void Tick(float DeltaTime) {}
 
 	virtual void WaitForFrameEventCompletion() { }
@@ -4285,7 +4286,7 @@ public:
 	// @return	true if native Present should be also be performed; false otherwise. If it returns
 	// true, then InOutSyncInterval could be modified to switch between VSync/NoVSync for the normal 
 	// Present.  Must match value previously returned by NeedsNativePresent for this frame.
-	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) { check(false); return true; };
+	virtual bool Present(FRHIViewport* Viewport, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) { check(false); return true; };
 
 	// Called from Submission thread to perform custom present.
 	// @param InOutSyncInterval - in out param, indicates if vsync is on (>0) or off (==0).

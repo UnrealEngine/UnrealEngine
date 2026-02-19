@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Rendering/SlateRenderer.h"
 #include "AudioMixerDevice.h"
+#include "RHIFwd.h"
 
 #if PLATFORM_ANDROID
 #include <android/log.h>

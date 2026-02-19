@@ -24,58 +24,60 @@ THIRD_PARTY_INCLUDES_END
 
 #include "ID3D12DynamicRHI.h"
 
-namespace DisplayClusterRenderSyncPolicyNvidiaPresentBarrier_Data_Windows
+struct FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::FData
 {
 	// Active output device
-	ID3D12Device*    D3DDevice = nullptr;
+	ID3D12Device* D3DDevice = nullptr;
+
 	// Active swapchain
 	IDXGISwapChain2* DXGISwapChain = nullptr;
+
 	// Synchronization fence
-	ID3D12Fence*     PresentBarrierFence = nullptr;
+	TRefCountPtr<ID3D12Fence> PresentBarrierFence = nullptr;
+
 #if WITH_NVAPI
 	// Barrier client handle
 	NvPresentBarrierClientHandle NvBarrierClientHandle = nullptr;
 #endif
+
 	// Backbuffer references to keep the resources alive
 	TArray<TRefCountPtr<ID3D12Resource>> BackBuffers;
-}
-
+};
 
 FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier(const TMap<FString, FString>& Parameters)
 	: Super(Parameters)
+	, Data(MakePimpl<FData>())
 {
 	GDisplayCluster->GetCallbacks().OnDisplayClusterFramePresented_RHIThread().AddRaw(this, &FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::OnFramePresented);
 }
 
 FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::~FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier()
 {
-	using namespace DisplayClusterRenderSyncPolicyNvidiaPresentBarrier_Data_Windows;
-
 	GDisplayCluster->GetCallbacks().OnDisplayClusterFramePresented_RHIThread().RemoveAll(this);
 
 #if WITH_NVAPI
 	if (bNvLibraryInitialized)
 	{
 		// Release present barrier client
-		if (NvBarrierClientHandle)
+		if (Data->NvBarrierClientHandle)
 		{
-			NvAPI_LeavePresentBarrier(NvBarrierClientHandle);
-			NvAPI_DestroyPresentBarrierClient(NvBarrierClientHandle);
+			NvAPI_LeavePresentBarrier(Data->NvBarrierClientHandle);
+			NvAPI_DestroyPresentBarrierClient(Data->NvBarrierClientHandle);
 		}
 
 		// Release backbuffer references if there are any
-		BackBuffers.Empty();
+		Data->BackBuffers.Empty();
 	}
 #endif // WITH_NVAPI
 }
 
-bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRendering(int32& InOutSyncInterval)
+bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval)
 {
 	// Initialize barriers at first call
 	if (!bNvSyncInitializationCalled)
 	{
 		// Initialzie NVIDIA present barrier
-		bNvSyncInitializedSuccessfully = InitializePresentBarrier();
+		bNvSyncInitializedSuccessfully = InitializePresentBarrier(ViewportRHI);
 
 		// Print initial stats before presenting any frames
 		if (bNvSyncInitializedSuccessfully)
@@ -87,7 +89,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRend
 	// Update maximum frame latency every if requested
 	if (CVarNvidiaSyncForceLatencyUpdateEveryFrame.GetValueOnAnyThread())
 	{
-		SetMaximumFrameLatency(1);
+		SetMaximumFrameLatency(ViewportRHI, 1);
 	}
 
 	// Wait until frame rendering is finished
@@ -95,7 +97,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRend
 	{
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay FrameCompletion);
-			WaitForFrameCompletion();
+			WaitForFrameCompletion(ViewportRHI);
 		}
 
 		if (++FrameCompletionCounter == CfgFrameCompletionLimit)
@@ -125,10 +127,8 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRend
 	return true;
 }
 
-bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarrier()
+bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarrier(FRHIViewport* ViewportRHI)
 {
-	using namespace DisplayClusterRenderSyncPolicyNvidiaPresentBarrier_Data_Windows;
-
 	// Remember the fact this function has been called
 	bNvSyncInitializationCalled = true;
 
@@ -140,21 +140,21 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 	}
 
 	// Get D3D1XDevice
-	D3DDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
-	check(D3DDevice);
+	Data->D3DDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
+	check(Data->D3DDevice);
 
 	// Get IDXGISwapChain
-	DXGISwapChain = static_cast<IDXGISwapChain2*>(GEngine->GameViewport->Viewport->GetViewportRHI().GetReference()->GetNativeSwapChain());
+	IDXGISwapChain2* DXGISwapChain = static_cast<IDXGISwapChain2*>(ViewportRHI->GetNativeSwapChain());
 	check(DXGISwapChain);
 
-	if (!D3DDevice || !DXGISwapChain)
+	if (!Data->D3DDevice || !DXGISwapChain)
 	{
 		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't get DX device or swap chain while initializing present barrier sync policy"));
 		return false;
 	}
 
 	// Set frame latency
-	SetMaximumFrameLatency(1);
+	SetMaximumFrameLatency(ViewportRHI, 1);
 
 #if WITH_NVAPI
 	NvAPI_Status NVResult = NVAPI_ERROR;
@@ -162,7 +162,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 	// Check if present barrier is supported
 	{
 		bool bSupported = false;
-		NVResult = NvAPI_D3D12_QueryPresentBarrierSupport(D3DDevice, &bSupported);
+		NVResult = NvAPI_D3D12_QueryPresentBarrierSupport(Data->D3DDevice, &bSupported);
 		if (NVResult != NVAPI_OK || !bSupported)
 		{
 			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Present barrier is not supported on current device. Error=%d."), NVResult);
@@ -176,8 +176,8 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 
 	// Create present barrier client handle
 	{
-		NVResult = NvAPI_D3D12_CreatePresentBarrierClient(D3DDevice, DXGISwapChain, &NvBarrierClientHandle);
-		if (NVResult != NVAPI_OK || !NvBarrierClientHandle)
+		NVResult = NvAPI_D3D12_CreatePresentBarrierClient(Data->D3DDevice, DXGISwapChain, &Data->NvBarrierClientHandle);
+		if (NVResult != NVAPI_OK || !Data->NvBarrierClientHandle)
 		{
 			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't initialize present barrier client. Error=%d."), NVResult);
 			return false;
@@ -190,7 +190,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 
 	// Create sync fence
 	{
-		HRESULT HResult = D3DDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&PresentBarrierFence));
+		HRESULT HResult = Data->D3DDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(Data->PresentBarrierFence.GetInitReference()));
 		if (FAILED(HResult))
 		{
 			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't create ID3D12Fence instance. Error=%d."), HResult);
@@ -216,15 +216,15 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 		// Get backbuffer references
 		TArray<ID3D12Resource*> BackBuffersRaw;
 		BackBuffersRaw.SetNumZeroed(SwapChainDesc.BufferCount);
-		BackBuffers.SetNumZeroed(SwapChainDesc.BufferCount);
+		Data->BackBuffers.SetNumZeroed(SwapChainDesc.BufferCount);
 		for (uint32 BufferIdx = 0; BufferIdx < SwapChainDesc.BufferCount; ++BufferIdx)
 		{
-			DXGISwapChain->GetBuffer(BufferIdx, IID_PPV_ARGS(BackBuffers[BufferIdx].GetInitReference()));
-			BackBuffersRaw[BufferIdx] = BackBuffers[BufferIdx];
+			DXGISwapChain->GetBuffer(BufferIdx, IID_PPV_ARGS(Data->BackBuffers[BufferIdx].GetInitReference()));
+			BackBuffersRaw[BufferIdx] = Data->BackBuffers[BufferIdx];
 		}
 
 		// Register backbuffers
-		NVResult = NvAPI_D3D12_RegisterPresentBarrierResources(NvBarrierClientHandle, PresentBarrierFence, BackBuffersRaw.GetData(), SwapChainDesc.BufferCount);
+		NVResult = NvAPI_D3D12_RegisterPresentBarrierResources(Data->NvBarrierClientHandle, Data->PresentBarrierFence, BackBuffersRaw.GetData(), SwapChainDesc.BufferCount);
 		if (NVResult != NVAPI_OK)
 		{
 			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't register barrier resources. Error=%d."), NVResult);
@@ -249,7 +249,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 			SyncOnBarrier();
 
 			// Assuming all the nodes in the right place and have some time before V-blank. Let's wait untill it happend.
-			WaitForVBlank();
+			WaitForVBlank(ViewportRHI);
 
 			// We don't really know either we're at the very beginning of V-blank interval or in the end. Let's spend some time
 			// on the barrier to let V-blank interval over.
@@ -268,7 +268,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 	{
 		NV_JOIN_PRESENT_BARRIER_PARAMS Params = { };
 		Params.dwVersion = NV_JOIN_PRESENT_BARRIER_PARAMS_VER1;
-		NVResult = NvAPI_JoinPresentBarrier(NvBarrierClientHandle, &Params);
+		NVResult = NvAPI_JoinPresentBarrier(Data->NvBarrierClientHandle, &Params);
 		if (NVResult != NVAPI_OK)
 		{
 			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't join the barrier. Error=%d."), NVResult);
@@ -345,15 +345,13 @@ static constexpr const TCHAR* GetSyncModeName(NV_PRESENT_BARRIER_SYNC_MODE SyncM
 
 void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::LogPresentBarrierStats()
 {
-	using namespace DisplayClusterRenderSyncPolicyNvidiaPresentBarrier_Data_Windows;
-
 #if WITH_NVAPI
 	if (bNvLibraryInitialized && bNvSyncInitializedSuccessfully)
 	{
 		NV_PRESENT_BARRIER_FRAME_STATISTICS PBStats = { };
 		PBStats.dwVersion = NV_PRESENT_BARRIER_FRAME_STATICS_VER1;
 
-		const NvAPI_Status NVResult = NvAPI_QueryPresentBarrierFrameStatistics(NvBarrierClientHandle, &PBStats);
+		const NvAPI_Status NVResult = NvAPI_QueryPresentBarrierFrameStatistics(Data->NvBarrierClientHandle, &PBStats);
 		if (NVResult != NVAPI_OK)
 		{
 			UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("NVS_PB: Couldn't obtain present barrier stats"));

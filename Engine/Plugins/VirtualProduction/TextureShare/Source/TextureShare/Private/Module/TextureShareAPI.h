@@ -7,6 +7,8 @@
 #include "Object/TextureShareObject.h"
 #include "Object/TextureShareObjectProxy.h"
 
+#include "Slate/SlateViewportProvider.h"
+
 class SWindow;
 
 /**
@@ -57,7 +59,7 @@ private:
 	void OnResolvedSceneColor_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
 
 	/** Slate app callback before present to share app backbuffer */
-	void OnBackBufferReadyToPresent_RenderThread(SWindow&, const FTextureRHIRef&);
+	void OnBackBufferReadyToPresent_RenderThread(SWindow& Window, ISlateViewportProvider& ViewportProvider);
 
 	/** GameViewport event onBeginDraw. */
 	void OnGameViewportBeginDraw();

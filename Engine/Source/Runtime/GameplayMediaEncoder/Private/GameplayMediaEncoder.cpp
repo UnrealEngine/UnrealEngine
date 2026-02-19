@@ -11,6 +11,7 @@
 #include "PipelineStateCache.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "IbmLiveStreaming.h"
+#include "Slate/SlateViewportProvider.h"
 
 #include "VideoEncoderFactory.h"
 #include "VideoEncoderInput.h"
@@ -479,11 +480,11 @@ void FGameplayMediaEncoder::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, 
 	ProcessAudioFrame(AudioData, NumSamples, NumChannels, SampleRate);
 }
 
-void FGameplayMediaEncoder::OnFrameBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer)
+void FGameplayMediaEncoder::OnFrameBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
 {
 	CSV_SCOPED_TIMING_STAT(GameplayMediaEncoder, OnBackBufferReady);
 	check(IsInRenderingThread());
-	ProcessVideoFrame(FrameBuffer);
+	ProcessVideoFrame(ViewportProvider.GetBackBufferResource());
 }
 
 void FGameplayMediaEncoder::FloatToPCM16(float const* floatSamples, int32 numSamples, TArray<int16>& out) const

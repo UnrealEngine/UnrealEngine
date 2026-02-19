@@ -13,6 +13,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Rendering/SlateDrawBuffer.h"
 #include "Slate/SlateTextures.h"
+#include "Slate/SlateViewportProvider.h"
 #include "RendererInterface.h"
 
 class FSlateElementBatcher;
@@ -53,7 +54,6 @@ public:
 	virtual FSlateDrawBuffer& AcquireDrawBuffer() override;
 	virtual void ReleaseDrawBuffer(FSlateDrawBuffer& InWindowDrawBuffer) override;
 	virtual void OnWindowDestroyed( const TSharedRef<SWindow>& InWindow ) override;
-	virtual void OnWindowFinishReshaped(const TSharedPtr<SWindow>& InWindow) override;
 	virtual void RequestResize( const TSharedPtr<SWindow>& Window, uint32 NewWidth, uint32 NewHeight ) override;
 	virtual void CreateViewport( const TSharedRef<SWindow> Window ) override;
 	virtual void UpdateFullscreenState( const TSharedRef<SWindow> Window, uint32 OverrideResX, uint32 OverrideResY ) override;
@@ -70,6 +70,7 @@ public:
 	virtual FSlateResourceHandle GetResourceHandle(const FSlateBrush& Brush, FVector2f LocalSize, float DrawScale) override;
 	virtual bool CanRenderResource(UObject& InResourceObject) const override;
 	virtual void* GetViewportResource( const SWindow& Window ) override;
+	virtual ISlateViewportProvider* GetViewportProvider(const SWindow& Window) override;
 	virtual void SetColorVisionDeficiencyType(EColorVisionDeficiency Type, int32 Severity, bool bCorrectDeficiency, bool bShowCorrectionWithDeficiency) override;
 	virtual FSlateUpdatableTexture* CreateUpdatableTexture(uint32 Width, uint32 Height) override;
 	virtual FSlateUpdatableTexture* CreateSharedHandleTexture(void* SharedHandle) override;
@@ -102,13 +103,6 @@ public:
 	/** Returns whether shaders that Slate depends on have been compiled. */
 	virtual bool AreShadersInitialized() const override;
 
-	/** 
-	 * Removes references to FViewportRHI's.  
-	 * This has to be done explicitly instead of using the FRenderResource mechanism because FViewportRHI's are managed by the game thread.
-	 * This is needed before destroying the RHI device. 
-	 */
-	virtual void InvalidateAllViewports() override;
-
 	virtual void PrepareToTakeScreenshot(const FIntRect& Rect, TArray<FColor>* OutColorData, SWindow* ScreenshotWindow) override;
 	virtual void PrepareToTakeHDRScreenshot(const FIntRect& Rect, TArray<FLinearColor>* OutColorData, SWindow* ScreenshotWindow) override;
 
@@ -127,8 +121,6 @@ private:
 
 	/** Loads all known textures from Slate styles */
 	void LoadUsedTextures();
-
-	void ResizeViewportIfNeeded(FSlateViewportInfo* ViewportInfo, FIntPoint ExtentToResizeTo, bool bFullscreen, SWindow* Window);
 
 	EPixelFormat GetViewportPixelFormat(const SWindow& Window, bool bDisplayFormatIsHDR);
 
@@ -203,23 +195,13 @@ private:
 		TArray<FLinearColor>* ColorDataHDR = nullptr;
 
 	} ScreenshotState;
-	
-	struct LayerInfo
-	{
-		TSet<int32> NativeLayers;
-		TArray<TInterval<int32>> LayerRanges;
-		bool LayersCreatedInViewport = false;
-	};
 
 	/** These are state management variables for Scenes on the game thread. A similar copy exists on the RHI Rendering Policy for the rendering thread.*/
 	TArray<FSceneInterface*, TInlineAllocator<4>> ActiveScenes;
 	int32 CurrentSceneIndex = -1;
 	
-#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
-	TMap<SWindow*, LayerInfo> WindowLayerInfos;
-	FRWLock WindowLayerInfosLock;
-#endif
-	
 	/** Version that increments when it is okay to clean up older cached resources */
 	uint32 ResourceVersion = 0;
+
+	friend FSlateViewportInfo;
 };

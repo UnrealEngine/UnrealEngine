@@ -795,9 +795,6 @@ void UGameEngine::SwitchGameWindowToUseGameViewport()
 			// If Scene Viewport is not valid, the window was closed.
 			if (SceneViewport.IsValid() && FSlateApplication::IsInitialized())
 			{
-				SceneViewport->SetMonitorIndexForResize(GSystemResolution.MonitorIndex);
-				SceneViewport->ResizeFrame((uint32)GSystemResolution.ResX, (uint32)GSystemResolution.ResY, GSystemResolution.WindowMode);
-
 				// Registration of the game viewport to that messages are correctly received.
 				// Could be a re-register, however it's necessary after the window is set.
 				if (GameViewportWidget.IsValid())

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
+#include "RHIFwd.h"
 
 /**
  * Public render synchronization policy interface
@@ -36,7 +36,7 @@ public:
 	*
 	* @return - true if we a caller needs to present frame by its own
 	*/
-	virtual bool SynchronizeClusterRendering(int32& InOutSyncInterval) = 0;
+	virtual bool SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval) = 0;
 
 	/**
 	 * Returns true if policy instance support "WaitForVBlank" feature that is
@@ -53,7 +53,7 @@ public:
 	*
 	* @return - true if v-blank awaiting was successfull
 	 */
-	virtual bool WaitForVBlank()
+	virtual bool WaitForVBlank(FRHIViewport* Viewport)
 	{
 		return false;
 	}

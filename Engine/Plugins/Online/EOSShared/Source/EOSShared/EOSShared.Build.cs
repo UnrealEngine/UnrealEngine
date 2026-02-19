@@ -45,6 +45,7 @@ public class EOSShared : ModuleRules
 		if (Target.bCompileAgainstEngine)
 		{
 			PrivateDependencyModuleNames.Add("Slate");
+			PrivateIncludePathModuleNames.Add("Engine");
 		}
 
 		// On these platforms, the EOS SDK supports a native integration with Steam. 

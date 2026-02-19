@@ -139,12 +139,7 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 			}
 			Canvas.Flush_GameThread();
 
-			FViewport* Viewport = SceneViewport.Get();
-			ENQUEUE_RENDER_COMMAND(EndDrawingCommand)(
-				[Viewport](FRHICommandListImmediate& RHICmdList)
-				{
-					Viewport->EndRenderFrame(RHICmdList, false, false);
-				});
+			SceneViewport->EnqueueEndRenderFrame(false, false);
 
 			BackgroundView = MakeShareable(new FBackgroundView(SceneViewport->GetRenderTargetTexture(), SizeXY));
 			ViewportWidget->SetViewportInterface(BackgroundView.ToSharedRef());

@@ -4,6 +4,7 @@
 
 #include "VideoProducer.h"
 #include "Widgets/SWindow.h"
+#include "Slate/SlateViewportProvider.h"
 
 #define UE_API PIXELSTREAMING2_API
 
@@ -23,7 +24,7 @@ namespace UE::PixelStreaming2
 	private:
 		FVideoProducerBackBuffer() = default;
 
-		UE_API void OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer);
+		UE_API void OnBackBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider);
 
 		FDelegateHandle DelegateHandle;
 	};

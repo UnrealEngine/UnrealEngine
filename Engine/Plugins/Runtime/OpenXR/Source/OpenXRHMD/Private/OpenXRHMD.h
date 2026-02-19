@@ -17,6 +17,7 @@
 #include "IOpenXRHMD.h"
 #include "Misc/EnumClassFlags.h"
 #include "XRCopyTexture.h"
+#include "Slate/SlateViewportProvider.h"
 
 #include <openxr/openxr.h>
 
@@ -441,9 +442,6 @@ public:
 	virtual bool ReconfigureForShaderPlatform(EShaderPlatform NewShaderPlatform) override;
 	virtual EPixelFormat GetActualColorSwapchainFormat() const override { return static_cast<EPixelFormat>(LastActualColorSwapchainFormat); }
 
-	/** FXRRenderTargetManager */
-	virtual FXRRenderBridge* GetActiveRenderBridge_GameThread(bool bUseSeparateRenderTarget) override;
-
 	/** IXRTrackingSystem */
 	virtual void OnBeginPlay(FWorldContext& InWorldContext) override;
 
@@ -467,6 +465,7 @@ public:
 	void OnBeginSimulation_GameThread();
 	void OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr MotionVectorSwapchain, FXRSwapChainPtr MotionVectorDepthSwapchain, FXRSwapChainPtr EmulationSwapchain);
 	void OnFinishRendering(IRHICommandContext* RHICmdContext);
+	void OnBackBufferReadyToPresent(class SWindow& Window, ISlateViewportProvider& ViewportProvider);
 
 	/** IOpenXRHMD */
 	void SetInputModule(IOpenXRInputModule* InInputModule) override

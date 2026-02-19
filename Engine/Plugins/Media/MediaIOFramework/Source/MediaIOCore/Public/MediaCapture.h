@@ -26,6 +26,7 @@
 
 #define UE_API MEDIAIOCORE_API
 
+class FViewport;
 class FSceneViewport;
 class FTextureRenderTargetResource;
 class UTextureRenderTarget2D;
@@ -658,6 +659,7 @@ private:
 	
 	UE_API void OnBeginFrame_GameThread();
 	UE_API void OnEndFrame_GameThread();
+	UE_API void OnViewportRendered_GameThread(FViewport* Viewport);
 	UE_API void CacheMediaOutput(EMediaCaptureSourceType InSourceType);
 	UE_API void CacheOutputOptions();
 	UE_API FIntPoint GetOutputSize() const;

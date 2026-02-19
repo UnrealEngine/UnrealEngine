@@ -41,17 +41,7 @@ void FDisplayClusterPresentationBase::OnBackBufferResize()
 {
 }
 
-bool FDisplayClusterPresentationBase::Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
-{
-	return PresentInternal(InOutSyncInterval);
-}
-
-bool FDisplayClusterPresentationBase::PresentOnSubmissionThread(int32& InOutSyncInterval)
-{
-	return PresentInternal(InOutSyncInterval);
-}
-
-bool FDisplayClusterPresentationBase::PresentInternal(int32& InOutSyncInterval)
+bool FDisplayClusterPresentationBase::Present(FRHIViewport* ViewportRHI, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay PresentationBase);
 
@@ -63,15 +53,21 @@ bool FDisplayClusterPresentationBase::PresentInternal(int32& InOutSyncInterval)
 		// Update sync value with nDisplay value
 		InOutSyncInterval = GetSwapInt();
 
-		GDisplayCluster->GetCallbacks().OnDisplayClusterPresentationPreSynchronization_RHIThread().Broadcast();
+		GDisplayCluster->GetCallbacks().OnDisplayClusterPresentationPreSynchronization_RHIThread().Broadcast(ViewportRHI);
 
 		// False results means we don't need to present current frame, the sync object already presented it
-		bNeedPresent = SyncPolicy->SynchronizeClusterRendering(InOutSyncInterval);
+		bNeedPresent = SyncPolicy->SynchronizeClusterRendering(ViewportRHI, InOutSyncInterval);
 
-		GDisplayCluster->GetCallbacks().OnDisplayClusterPresentationPostSynchronization_RHIThread().Broadcast();
+		GDisplayCluster->GetCallbacks().OnDisplayClusterPresentationPostSynchronization_RHIThread().Broadcast(ViewportRHI);
 	}
 
 	return bNeedPresent;
+}
+
+bool FDisplayClusterPresentationBase::PresentOnSubmissionThread(int32& InOutSyncInterval)
+{
+	checkNoEntry(); // @todo not currently supported - fix this
+	return true;
 }
 
 void FDisplayClusterPresentationBase::PostPresent()

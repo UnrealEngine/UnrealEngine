@@ -13,6 +13,7 @@
 #include "ScreenPass.h"
 #include "ScreenRendering.h"
 #include "Utils.h"
+#include "Slate/SlateViewportProvider.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPixelStreamingBackBufferComposited, Log, VeryVerbose);
 DEFINE_LOG_CATEGORY(LogPixelStreamingBackBufferComposited);
@@ -104,8 +105,10 @@ void FPixelStreamingVideoInputBackBufferComposited::OnPreTick(float DeltaTime)
 	}
 }
 
-void FPixelStreamingVideoInputBackBufferComposited::OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer)
+void FPixelStreamingVideoInputBackBufferComposited::OnBackBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
 {
+	FRHITexture* FrameBuffer = ViewportProvider.GetBackBufferResource();
+
 	/**
 	 * When we receive a texture from this delegate, the texture will undergo a two copy process.
 	 *

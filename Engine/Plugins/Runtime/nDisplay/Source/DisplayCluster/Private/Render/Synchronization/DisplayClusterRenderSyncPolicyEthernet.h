@@ -27,19 +27,19 @@ public:
 		return Policy;
 	}
 
-	virtual bool SynchronizeClusterRendering(int32& InOutSyncInterval) override;
+	virtual bool SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval) override;
 
 protected:
-	virtual void Procedure_SynchronizePresent();
-	virtual void Step_InitializeFrameSynchronization();
-	virtual void Step_WaitForFrameCompletion();
+	virtual void Procedure_SynchronizePresent(FRHIViewport* ViewportRHI);
+	virtual void Step_InitializeFrameSynchronization(FRHIViewport* ViewportRHI);
+	virtual void Step_WaitForFrameCompletion(FRHIViewport* ViewportRHI);
 	virtual void Step_WaitForEthernetBarrierSignal_1();
 	virtual void Step_SkipPresentationOnClosestVBlank();
 	virtual void Step_WaitForEthernetBarrierSignal_2();
-	virtual void Step_Present();
+	virtual void Step_Present(FRHIViewport* ViewportRHI);
 	virtual void Step_FinalizeFrameSynchronization();
 
-	double GetVBlankTimestamp();
+	double GetVBlankTimestamp(FRHIViewport* ViewportRHI);
 	double GetRefreshPeriod();
 
 private:

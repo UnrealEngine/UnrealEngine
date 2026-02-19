@@ -350,7 +350,7 @@ const TCHAR* PlatformDescribeSyncInterval(int32 SyncInterval)
  */
 bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, 
 	FPlatformOpenGLDevice* Device,
-	const FOpenGLViewport& Viewport,
+	FOpenGLViewport& Viewport,
 	uint32 BackbufferSizeX,
 	uint32 BackbufferSizeY,
 	bool bPresent,
@@ -370,7 +370,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext,
 		if (Viewport.GetCustomPresent())
 		{
 			glDisable(GL_FRAMEBUFFER_SRGB);
-			bool bShouldPresent = Viewport.GetCustomPresent()->Present(RHICmdContext, SyncInterval);
+			bool bShouldPresent = Viewport.GetCustomPresent()->Present(&Viewport, RHICmdContext, SyncInterval);
 			glEnable(GL_FRAMEBUFFER_SRGB);
 			if (!bShouldPresent)
 			{

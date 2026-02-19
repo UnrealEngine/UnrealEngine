@@ -12,6 +12,7 @@
 #if WITH_ENGINE
 #include "Widgets/SWindow.h"
 #include "Rendering/SlateRenderer.h"
+#include "Slate/SlateViewportProvider.h"
 #endif
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -84,7 +85,7 @@ protected:
 
 #if WITH_ENGINE
 	/** Provided to `OnBackBufferReadyToPresent` to get access to the render thread. */
-	virtual void OnBackBufferReady_RenderThread(SWindow& SlateWindow, const FTextureRHIRef& BackBuffer);
+	virtual void OnBackBufferReady_RenderThread(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider);
 	/**
 	 * Check that the overlay is ready to be rendered.
 	 * This will also add the Back Buffer Ready To Present handler.

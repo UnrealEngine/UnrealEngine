@@ -25,6 +25,8 @@
 
 #include "RHIStaticStates.h"
 #include "Slate/SceneViewport.h"
+#include "Slate/SlateViewportProvider.h"
+#include "Framework/Application/SlateApplication.h"
 
 #include "Render/GUILayer/DisplayClusterGuiLayerController.h"
 #include "Render/PostProcess/IDisplayClusterPostProcess.h"
@@ -73,11 +75,15 @@ FDisplayClusterDeviceBase::FDisplayClusterDeviceBase(EDisplayClusterRenderFrameM
 	: RenderFrameMode(InRenderFrameMode)
 {
 	UE_LOG(LogDisplayClusterRender, Log, TEXT("Created DCRenderDevice"));
+
+	FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FDisplayClusterDeviceBase::OnBackBufferReadyToPresent);
 }
 
 FDisplayClusterDeviceBase::~FDisplayClusterDeviceBase()
 {
 	//@todo: delete singleton object IDisplayClusterViewportManager
+
+	FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().RemoveAll(this);
 }
 
 FDisplayClusterViewportManager* FDisplayClusterDeviceBase::GetViewportManager() const
@@ -112,34 +118,26 @@ void FDisplayClusterDeviceBase::EndScene()
 {
 }
 
-void FDisplayClusterDeviceBase::PreTick(float DeltaSeconds)
+void FDisplayClusterDeviceBase::OnBackBufferReadyToPresent(SWindow& Window, ISlateViewportProvider& ViewportProvider)
 {
-	if (!bIsCustomPresentSet)
+	if (CustomPresentHandler)
 	{
-		// Set up our new present handler
-		if (MainViewport)
-		{
-			// Current sync policy
-			TSharedPtr<IDisplayClusterRenderSyncPolicy> SyncPolicy = GDisplayCluster->GetRenderMgr()->GetCurrentSynchronizationPolicy();
-			check(SyncPolicy.IsValid());
+		return;
+	}
 
-			// Create present handler
-			CustomPresentHandler = CreatePresentationObject(MainViewport, SyncPolicy);
-			check(CustomPresentHandler);
+	if (GEngine->GameViewport && GEngine->GameViewport->Viewport == Window.GetViewport().Get())
+	{
+		// Current sync policy
+		TSharedPtr<IDisplayClusterRenderSyncPolicy> SyncPolicy = GDisplayCluster->GetRenderMgr()->GetCurrentSynchronizationPolicy();
+		check(SyncPolicy.IsValid());
 
-			const FViewportRHIRef& MainViewportRHI = MainViewport->GetViewportRHI();
+		// Create present handler
+		CustomPresentHandler = CreatePresentationObject(GEngine->GameViewport->Viewport, SyncPolicy);
+		check(CustomPresentHandler);
 
-			if (MainViewportRHI)
-			{
-				MainViewportRHI->SetCustomPresent(CustomPresentHandler);
-				bIsCustomPresentSet = true;
-				GDisplayCluster->GetCallbacks().OnDisplayClusterCustomPresentSet().Broadcast();
-			}
-			else
-			{
-				UE_LOG(LogDisplayClusterRender, Error, TEXT("PreTick: MainViewport->GetViewportRHI() returned null reference"));
-			}
-		}
+		ViewportProvider.SetCustomPresent(CustomPresentHandler);
+
+		GDisplayCluster->GetCallbacks().OnDisplayClusterCustomPresentSet().Broadcast();
 	}
 }
 
@@ -164,30 +162,6 @@ bool FDisplayClusterDeviceBase::IsStereoEnabledOnNextFrame() const
 bool FDisplayClusterDeviceBase::EnableStereo(bool stereo /*= true*/)
 {
 	return true;
-}
-
-void FDisplayClusterDeviceBase::InitCanvasFromView(class FSceneView* InView, class UCanvas* Canvas)
-{
-	if (!bIsCustomPresentSet)
-	{
-		// Set up our new present handler
-		if (MainViewport)
-		{
-			// Current sync policy
-			TSharedPtr<IDisplayClusterRenderSyncPolicy> SyncPolicy = GDisplayCluster->GetRenderMgr()->GetCurrentSynchronizationPolicy();
-			check(SyncPolicy.IsValid());
-
-			// Create present handler
-			CustomPresentHandler = CreatePresentationObject(MainViewport, SyncPolicy);
-			check(CustomPresentHandler);
-
-			MainViewport->GetViewportRHI()->SetCustomPresent(CustomPresentHandler);
-
-			GDisplayCluster->GetCallbacks().OnDisplayClusterCustomPresentSet().Broadcast();
-		}
-
-		bIsCustomPresentSet = true;
-	}
 }
 
 EStereoscopicPass FDisplayClusterDeviceBase::GetViewPassForIndex(bool bStereoRequested, int32 ViewIndex) const
@@ -462,15 +436,6 @@ void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& Gr
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IStereoRenderTargetManager
 //////////////////////////////////////////////////////////////////////////////////////////////
-void FDisplayClusterDeviceBase::UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget)
-{
-	// Store viewport
-	if (!MainViewport)
-	{
-		// UE viewport
-		MainViewport = (FViewport*)&Viewport;
-	}
-}
 
 void FDisplayClusterDeviceBase::CalculateRenderTargetSize(const class FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY)
 {

@@ -6,6 +6,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "HAL/ThreadSafeBool.h"
 #include "Slate/SceneViewport.h"
+#include "Slate/SlateViewportProvider.h"
 
 class SWindow;
 
@@ -165,7 +166,7 @@ public:
 protected:
 	
 	/** Callback for when a backbuffer is ready for reading (called on render thread) */
-	MOVIESCENECAPTURE_API void OnBackBufferReadyToPresentCallback(SWindow& SlateWindow, const FTextureRHIRef& BackBuffer);
+	MOVIESCENECAPTURE_API void OnBackBufferReadyToPresentCallback(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider);
 
 	/** Called when the specified surface index has been locked for reading with the render target data (called on render thread)  */
 	MOVIESCENECAPTURE_API void OnFrameReady(int32 SurfaceIndex, FColor* ColorBuffer, int32 Width, int32 Height);

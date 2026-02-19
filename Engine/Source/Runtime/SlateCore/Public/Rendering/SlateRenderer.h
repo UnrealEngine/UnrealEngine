@@ -12,10 +12,7 @@
 #include "Types/SlateVector2.h"
 #include "PixelFormat.h"
 
-class FRHITexture;
 class FRenderTarget;
-class FRDGBuilder;
-class FRDGTexture;
 class FSlateDrawBuffer;
 class FSlateUpdatableTexture;
 class ISlate3DRenderer;
@@ -25,8 +22,6 @@ class SWindow;
 struct Rect;
 class FSceneInterface;
 struct FSlateBrush;
-
-typedef TRefCountPtr<FRHITexture> FTextureRHIRef;
 
 /**
  * Update context for deferred drawing of widgets to render targets
@@ -273,38 +268,12 @@ public:
 	virtual void DrawWindows( FSlateDrawBuffer& InWindowDrawBuffer ) = 0;
 	
 	/** Callback that fires after Slate has rendered each window, each frame */
-	DECLARE_MULTICAST_DELEGATE_TwoParams( FOnSlateWindowRendered, SWindow&, void* );
+	DECLARE_MULTICAST_DELEGATE_OneParam( FOnSlateWindowRendered, SWindow& );
 	FOnSlateWindowRendered& OnSlateWindowRendered() { return SlateWindowRendered; }
 
-	/**
-	 * Called on the game thread right before the slate window handle is destroyed.  
-	 * This gives users a chance to release any viewport specific resources they may have active when the window is destroyed 
-	 * @param Pointer to the API specific backbuffer type
-	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSlateWindowDestroyed, void*);
-	FOnSlateWindowDestroyed& OnSlateWindowDestroyed() { return OnSlateWindowDestroyedDelegate; }
-
-	/**
-	 * Called on the game thread right before a window backbuffer is about to be resized
-	 * @param Pointer to the API specific backbuffer type
-	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreResizeWindowBackbuffer, void*);
-	FOnPreResizeWindowBackbuffer& OnPreResizeWindowBackBuffer() { return PreResizeBackBufferDelegate; }
-
-	/**
-	 * Called on the game thread right after a window backbuffer has been resized
-	 * @param Pointer to the API specific backbuffer type
-	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostResizeWindowBackbuffer, void*);
-	FOnPostResizeWindowBackbuffer& OnPostResizeWindowBackBuffer() { return PostResizeBackBufferDelegate; }
-
 	/** Callback on the render thread after slate rendering finishes and right before present is called. */
-	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnBackBufferReadyToPresent, SWindow&, const FTextureRHIRef&);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnBackBufferReadyToPresent, SWindow&, class ISlateViewportProvider& );
 	FOnBackBufferReadyToPresent& OnBackBufferReadyToPresent() { return OnBackBufferReadyToPresentDelegate; }
-
-	/** Callback on the render thread after slate rendering finishes and right before present is called. */
-	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnAddBackBufferReadyToPresentPass, FRDGBuilder&, SWindow&, FRDGTexture*);
-	FOnAddBackBufferReadyToPresentPass& OnAddBackBufferReadyToPresentPass() { return OnAddBackBufferReadyToPresentPassDelegate; }
 
 	/** 
 	 * Sets which color vision filter to use
@@ -368,17 +337,20 @@ public:
 
 	/** Called when a window is destroyed to give the renderer a chance to free resources */
 	virtual void OnWindowDestroyed( const TSharedRef<SWindow>& InWindow ) = 0;
-	
-	/** Called when a window is finished being reshaped */
-	virtual void OnWindowFinishReshaped(const TSharedPtr<SWindow>& InWindow) {};
 
 	/**
-	 * Returns the viewport rendering resource (backbuffer) for the provided window
+	 * When implemented, returns the viewport rendering resource for the provided window.
 	 *
 	 * @param Window	The window to get the viewport from 
 	 */
 	virtual void* GetViewportResource( const SWindow& Window ) { return nullptr; }
 	
+	/**
+	 * When implemented, returns an interface that can be used to retrieve the back buffer texture for the given SWindow.
+	 * @param Window	The window to get the viewport back buffer from.
+	 */
+	virtual class ISlateViewportProvider* GetViewportProvider( const SWindow& Window ) { return nullptr; }
+
 	/**
 	 * Get access to the font services used by this renderer
 	 */
@@ -449,13 +421,6 @@ public:
 	/** Returns whether shaders that Slate depends on have been compiled. */
 	virtual bool AreShadersInitialized() const { return true; }
 
-	/** 
-	 * Removes references to FViewportRHI's.  
-	 * This has to be done explicitly instead of using the FRenderResource mechanism because FViewportRHI's are managed by the game thread.
-	 * This is needed before destroying the RHI device. 
-	 */
-	virtual void InvalidateAllViewports() {}
-
 	/**
 	 * A renderer may need to keep a cache of accessed garbage collectible objects alive for the duration of their
 	 * usage.  During some operations like ending a game.  It becomes important to immediately release game related
@@ -474,12 +439,6 @@ public:
 	 * that will be stored into the TArray of FColors.
 	 */
 	virtual void PrepareToTakeHDRScreenshot(const FIntRect& Rect, TArray<FLinearColor>* OutColorData, SWindow* InScreenshotWindow) {}
-
-	/**
-	 * Pushes the rendering of the specified window to the specified render target
-	 */
-	UE_DEPRECATED(5.5, "SetWindowRenderTarget is no longer used.")
-	virtual void SetWindowRenderTarget(const SWindow& Window, class IViewportRenderTargetProvider* Provider) {}
 
 	/**
 	 * Create an updatable texture that can receive new data dynamically
@@ -583,12 +542,7 @@ protected:
 	/** Callback that fires after Slate has rendered each window, each frame */
 	FOnSlateWindowRendered SlateWindowRendered;
 
-	FOnSlateWindowDestroyed OnSlateWindowDestroyedDelegate;
-	FOnPreResizeWindowBackbuffer PreResizeBackBufferDelegate;
-	FOnPostResizeWindowBackbuffer PostResizeBackBufferDelegate;
-
 	FOnBackBufferReadyToPresent OnBackBufferReadyToPresentDelegate;
-	FOnAddBackBufferReadyToPresentPass OnAddBackBufferReadyToPresentPassDelegate;
 
 	/**
 	 * Necessary to grab before flushing the resource pool, as it may be being 

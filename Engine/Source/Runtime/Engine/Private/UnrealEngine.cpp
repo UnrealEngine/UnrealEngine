@@ -4379,10 +4379,6 @@ public:
 		return Mat;
 	}
 
-	virtual void InitCanvasFromView(FSceneView* InView, UCanvas* Canvas) override
-	{
-	}
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FScreenUnwrapSlicesPass, )
 		RDG_TEXTURE_ACCESS(SrcTexture, ERHIAccess::SRVGraphics)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -4444,8 +4440,6 @@ public:
 	virtual IStereoRenderTargetManager* GetRenderTargetManager() override { return this; }
 
 	virtual bool ShouldUseSeparateRenderTarget() const { return bLayeredRTs && IsStereoEnabled(); };
-
-	virtual void UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget = nullptr) override {};
 
 	virtual bool AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1)
 	{ 

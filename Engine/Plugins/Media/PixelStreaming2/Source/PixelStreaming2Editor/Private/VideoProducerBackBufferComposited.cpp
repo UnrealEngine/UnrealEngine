@@ -8,6 +8,7 @@
 #include "MediaShaders.h"
 #include "PixelCaptureInputFrameRHI.h"
 #include "ScreenPass.h"
+#include "Slate/SlateViewportProvider.h"
 
 namespace UE::EditorPixelStreaming2
 {
@@ -86,8 +87,10 @@ namespace UE::EditorPixelStreaming2
 		}
 	}
 
-	void FVideoProducerBackBufferComposited::OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer)
+	void FVideoProducerBackBufferComposited::OnBackBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
 	{
+		FRHITexture* FrameBuffer = ViewportProvider.GetBackBufferResource();
+
 		/**
 		 * When we receive a texture from this delegate, the texture will undergo a two copy process.
 		 *
