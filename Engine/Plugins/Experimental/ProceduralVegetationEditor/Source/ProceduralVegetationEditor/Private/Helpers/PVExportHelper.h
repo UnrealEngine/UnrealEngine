@@ -5,21 +5,26 @@
 #include "Facades/PVBoneFacade.h"
 #include "Engine/EngineTypes.h"
 
+#include "Exporter/PVExporter.h"
+
 enum class EPVCollisionGeneration : uint8;
+
+class UDynamicMesh;
 class UInstancedStaticMeshComponent;
-class UStaticMesh;
-class USkeletalMesh;
+class UMaterialInterface;
+class UPVExportEntry;
+class UPVWindSettings;
 class UPackage;
 class UProceduralVegetation;
-class UMaterialInterface;
-class UPVWindSettings;
+class USkeletalMesh;
+class UStaticMesh;
+
 struct FGeometryScriptCopyMeshToAssetOptions;
 struct FManagedArrayCollection;
 struct FPVExportParams;
 
-class UDynamicMesh;
-namespace UE { namespace Geometry { class FDynamicMesh3; } }
-using UE::Geometry::FDynamicMesh3;
+using namespace UE::Geometry;
+namespace UE::Geometry { class FDynamicMesh3; }
 
 namespace PV::Export
 {
@@ -36,7 +41,7 @@ namespace PV::Export
 	EExportResult ExportCollectionAsMesh(
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
 		const FManagedArrayCollection& Collection,
-		const FPVExportParams& ExportParams,
+		const TObjectPtr<UPVExportEntry>& ExportEntry,
 		TArray<FString>& OutCreatedAssets,
 		const FStatusReportCallback& StatusReportCallback
 	);

@@ -120,16 +120,16 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			}
 		}
 
-		for (const auto& ViewportObject : WeakSettings->GetViewportObjects())
+		for (const auto& [MeshObject, Transform] : WeakSettings->GetViewportObjects())
 		{
-			if (UStaticMesh* Mesh = Cast<UStaticMesh>(ViewportObject.Key))
+			if (UStaticMesh* Mesh = Cast<UStaticMesh>(MeshObject))
 			{
 				TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 				StaticMeshComponent->SetStaticMesh(Mesh);
 				StaticMeshComponent->UpdateBounds();
-
+		
 				InOutParams.ManagedResources.Add(StaticMeshComponent);
-				InOutParams.Scene->AddComponent(StaticMeshComponent, ViewportObject.Value);
+				InOutParams.Scene->AddComponent(StaticMeshComponent, Transform);
 			}
 		}
 
@@ -160,7 +160,7 @@ void FPVDataVisualization::MeshRenderer(const FManagedArrayCollection& InCollect
 		const TManagedArray<FString>& MaterialPaths = InCollection.GetAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup);
 		for (const FString& MaterialPath : MaterialPaths.GetConstArray())
 		{
-			Materials.Add(LoadObject<UMaterialInterface>(nullptr, MaterialPath));
+			Materials.Add(LoadObject<UMaterialInterface>(nullptr, MaterialPath, {}, LOAD_NoWarn | LOAD_Quiet));
 		}
 	}
  
@@ -216,7 +216,6 @@ void FPVDataVisualization::FoliageRenderer(const FManagedArrayCollection& InColl
 	auto OnComponentCreated = [&InOutParams](UMeshComponent* InInstancedComponent)
 	{
 		InOutParams.ManagedResources.Add(InInstancedComponent);
-		InInstancedComponent->RegisterComponentWithWorld(InOutParams.Scene->GetWorld());
 		InOutParams.Scene->AddComponent(InInstancedComponent, FTransform::Identity);
 	};
  
@@ -323,7 +322,7 @@ void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& In
 	{
 		FString FoliageName = Info.Mesh.ToString();
 		
-		if (UObject* FoliageMesh = LoadObject<UObject>(nullptr, *FoliageName))
+		if (UObject* FoliageMesh = LoadObject<UObject>(nullptr, *FoliageName, {}, LOAD_NoWarn | LOAD_Quiet))
 		{
 			FBox Bounds = GetMeshBounds(Cast<UStaticMesh>(FoliageMesh));
 			if (!Bounds.IsValid)
@@ -348,7 +347,7 @@ void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& In
 	{
 		const FString& FoliagePath = Info.Mesh.ToString();
 		
-		UObject* FoliageObject = LoadObject<UObject>(nullptr, FoliagePath);
+		UObject* FoliageObject = LoadObject<UObject>(nullptr, FoliagePath, {}, LOAD_NoWarn | LOAD_Quiet);
 		if (UStaticMesh* StaticFoliageMesh = Cast<UStaticMesh>(FoliageObject))
 		{
 			UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);

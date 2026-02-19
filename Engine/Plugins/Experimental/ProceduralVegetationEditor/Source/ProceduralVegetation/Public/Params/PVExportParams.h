@@ -45,12 +45,6 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
-	bool bShouldExport = true;
-
-	UPROPERTY()
-	bool bShouldExportFoliage = true;
-
 	UPROPERTY(EditAnywhere, Category = "Asset", Meta = (ContentDir, DisplayName = "Content Browser Folder", Tooltip="Path to the folder where exported mesh will be saved\n\nPath to the folder where exported mesh will be saved."))
 	FDirectoryPath ContentBrowserFolder;
 

@@ -4,6 +4,7 @@
 
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
+#include "AssetEditorViewportLayout.h"
 #include "PCGEditorSettings.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
@@ -35,7 +36,6 @@
 
 #include "Widgets/SPVGradientBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
-#include "Widgets/Input/SSlider.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -45,14 +45,14 @@
 static FTableViewStyle& GetTransparentViewStyle()
 {
 	static FTableViewStyle TransparentViewStyle = []
-	{
-		const FSlateColorBrush Brush(FLinearColor::Transparent);
+		{
+			const FSlateColorBrush Brush(FLinearColor::Transparent);
 
-		FTableViewStyle ViewStyle = FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("ListView");
-		ViewStyle.SetBackgroundBrush(Brush);
+			FTableViewStyle ViewStyle = FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("ListView");
+			ViewStyle.SetBackgroundBrush(Brush);
 
-		return ViewStyle;
-	}();
+			return ViewStyle;
+		}();
 	return TransparentViewStyle;
 }
 
@@ -65,17 +65,17 @@ static FTableRowStyle& GetTransparentRowStyle()
 			const FSlateColorBrush Brush(FLinearColor::Transparent);
 
 			Style.SetEvenRowBackgroundBrush(Brush)
-				 .SetEvenRowBackgroundHoveredBrush(Brush)
-				 .SetOddRowBackgroundBrush(Brush)
-				 .SetOddRowBackgroundHoveredBrush(Brush)
-				 .SetSelectorFocusedBrush(Brush)
-				 .SetActiveBrush(Brush)
-				 .SetActiveHoveredBrush(Brush)
-				 .SetInactiveBrush(Brush)
-				 .SetInactiveHoveredBrush(Brush)
-				 .SetDropIndicator_Above(Brush)
-				 .SetDropIndicator_Onto(Brush)
-				 .SetDropIndicator_Below(Brush);
+			     .SetEvenRowBackgroundHoveredBrush(Brush)
+			     .SetOddRowBackgroundBrush(Brush)
+			     .SetOddRowBackgroundHoveredBrush(Brush)
+			     .SetSelectorFocusedBrush(Brush)
+			     .SetActiveBrush(Brush)
+			     .SetActiveHoveredBrush(Brush)
+			     .SetInactiveBrush(Brush)
+			     .SetInactiveHoveredBrush(Brush)
+			     .SetDropIndicator_Above(Brush)
+			     .SetDropIndicator_Onto(Brush)
+			     .SetDropIndicator_Below(Brush);
 
 			return Style;
 		}();
@@ -86,9 +86,9 @@ SPVEditorViewport::SPVEditorViewport()
 {
 	FoliageComponents = MakeShared<TArray<TObjectPtr<UMeshComponent>>>();
 	FoliageVisibility = MakeShared<TMap<FString, bool>>();
-	
+
 	PreviewNodeBackgroundBrush = MakeShared<FSlateColorBrush>(FColor{70, 100, 200});
-	
+
 	if (AdvancedPreviewScene)
 	{
 		if (!GetPreviewProfileController()->SetActiveProfile(UDefaultEditorProfiles::GreyAmbientProfileName.ToString()))
@@ -129,13 +129,13 @@ TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
 	check(AdvancedPreviewScene.IsValid());
 
 	const FName ToolbarName = "PVE.ViewportToolbar";
-	
+
 	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarName))
 	{
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ToolbarName, /*Parent=*/NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 		Menu->StyleName = "ViewportToolbar";
 		Menu->AddSection("Left");
-		
+
 		FToolMenuSection& RightSection = Menu->AddSection("Right");
 		RightSection.Alignment = EToolMenuSectionAlign::Last;
 		RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
@@ -160,7 +160,7 @@ TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
 		Context.AddObject(CreateMannequinWidgetContext(CreateMannequinOffsetWidget()));
 		Context.AddObject(CreateFoliageComponentsContext());
 	}
-	
+
 	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
 }
 
@@ -183,11 +183,11 @@ void SPVEditorViewport::BindCommands()
 		FIsActionChecked::CreateSP(this, &SPVEditorViewport::IsShowScaleVisChecked));
 
 	CommandList->MapAction(
-			Commands.ShowStats,
-			FExecuteAction::CreateSP(this, &SPVEditorViewport::ToggleShowStats),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateSP(this, &SPVEditorViewport::IsShowStatsChecked));
-	
+		Commands.ShowStats,
+		FExecuteAction::CreateSP(this, &SPVEditorViewport::ToggleShowStats),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SPVEditorViewport::IsShowStatsChecked));
+
 	CommandList->MapAction(
 		Commands.AutoFocusViewport,
 		FExecuteAction::CreateSP(this, &SPVEditorViewport::ToggleAutofocusViewport),
@@ -197,10 +197,10 @@ void SPVEditorViewport::BindCommands()
 
 TSharedRef<FEditorViewportClient> SPVEditorViewport::MakeEditorViewportClient()
 {
-	TSharedRef<FEditorViewportClient> ViewportClient = SPCGEditorViewport::MakeEditorViewportClient();
-	ViewportClient->ExposureSettings.bFixed = true;
-	ViewportClient->ExposureSettings.FixedEV100 = -0.2f;
-	return ViewportClient;
+	Client = SPCGEditorViewport::MakeEditorViewportClient();
+	Client->ExposureSettings.bFixed = true;
+	Client->ExposureSettings.FixedEV100 = -0.2f;
+	return Client.ToSharedRef();
 }
 
 void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
@@ -229,7 +229,7 @@ void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 				.Justification(ETextJustify::Center)
 			]
 		];
-	
+
 	Overlay
 		->AddSlot()
 		.VAlign(VAlign_Top)
@@ -274,7 +274,7 @@ void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 					SNew(SRichTextBlock)
 					.Text(FText::FromString(TEXT("<TextBlock.ShadowedText>Legend</>")))
 					.Justification(ETextJustify::Center)
-					.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>( "BoldFont" ))
+					.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("BoldFont"))
 				]
 				+ SVerticalBox::Slot()
 				.FillHeight(1.f)
@@ -299,7 +299,7 @@ void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 				]
 			]
 		];
-	
+
 	Overlay
 		->AddSlot()
 		.VAlign(VAlign_Bottom)
@@ -391,28 +391,16 @@ void SPVEditorViewport::ResetVisualizationScene()
 {
 	if (MannequinComponent)
 	{
-		AdvancedPreviewScene->RemoveComponent(MannequinComponent);
-		ManagedResources.Remove(MannequinComponent);
 		MannequinComponent->MarkAsGarbage();
 		MannequinComponent = nullptr;
 	}
 
 	if (ScaleVisualizationComponent)
 	{
-		for (const TObjectPtr<UTextRenderComponent>& TextRenderComponent : ScaleVisualizationComponent->GetTextRenderComponents())
-		{
-			if (TextRenderComponent)
-			{
-				AdvancedPreviewScene->RemoveComponent(TextRenderComponent);
-				ManagedResources.Remove(TextRenderComponent);
-			}
-		}
-		AdvancedPreviewScene->RemoveComponent(ScaleVisualizationComponent);
-		ManagedResources.Remove(ScaleVisualizationComponent);
 		ScaleVisualizationComponent->MarkAsGarbage();
 		ScaleVisualizationComponent = nullptr;
 	}
-	
+
 	if (SkeletonVisualizerComponent)
 	{
 		SkeletonVisualizerComponent = nullptr;
@@ -429,7 +417,7 @@ TSharedRef<SWidget> SPVEditorViewport::CreateMannequinOffsetWidget() const
 		.MaxValue(2000.0f)
 		.MinSliderValue(-2000.0f)
 		.MaxSliderValue(2000.0f)
-		.Value_Lambda([this]{ return GetMannequinOffset(); })
+		.Value_Lambda([this] { return GetMannequinOffset(); })
 		.OnValueChanged_Lambda([this](const float NewValue)
 			{
 				SetMannequinOffset(NewValue, false);
@@ -468,7 +456,7 @@ void SPVEditorViewport::ToggleShowScaleVis()
 	UPVEditorSettings* EditorSettings = GetMutableDefault<UPVEditorSettings>();
 	EditorSettings->bShowScaleVisualization = !EditorSettings->bShowScaleVisualization;
 	EditorSettings->SaveConfig();
-	
+
 	SetScaleVisState(EditorSettings->bShowScaleVisualization);
 }
 
@@ -554,7 +542,7 @@ void SPVEditorViewport::OnSetupScene()
 	SPCGEditorViewport::OnSetupScene();
 
 	InitVisualizationScene();
-	
+
 	SetMannequinState(IsShowMannequinChecked());
 	SetScaleVisState(IsShowScaleVisChecked());
 
@@ -580,7 +568,7 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 {
 	return FToolMenuEntry::InitDynamicEntry(TEXT("PVE Settings"), FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 		{
-			FToolMenuEntry& Entry = Section.AddSubMenu(
+			Section.AddSubMenu(
 				/*Name=*/TEXT("PVESettingsSubmenu"),
 				FText::GetEmpty(),
 				FText::GetEmpty(),
@@ -588,12 +576,12 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 					{
 						const UPVMannequinWidgetContext* MannequinContext = Submenu->FindContext<UPVMannequinWidgetContext>();
 						const UPVFoliageComponentsContext* FoliageContext = Submenu->FindContext<UPVFoliageComponentsContext>();
-						
+
 						// Add preference toggles to this section.
 						FToolMenuSection& OverlaySection = Submenu->FindOrAddSection(TEXT("PVE_OverlaySettings"),
 							LOCTEXT("PVE_OverlaySettingsSectionLabel", "Overlay Settings"));
 						OverlaySection.AddMenuEntry(FPVEditorCommands::Get().ShowStats);
-						
+
 						FToolMenuSection& MannequinSection = Submenu->FindOrAddSection(TEXT("PVE_MannequinSettings"),
 							LOCTEXT("PVE_MannequinSettingsSectionLabel", "Mannequin Settings"));
 						MannequinSection.AddMenuEntry(FPVEditorCommands::Get().ShowMannequin);
@@ -642,7 +630,8 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 																FExecuteAction::CreateLambda([=]()
 																	{
 																		InstancedStaticMeshComponent->ToggleVisibility(true);
-																		Context->FoliageVisibility->FindOrAdd(ObjectName, true) = InstancedStaticMeshComponent->GetVisibleFlag();
+																		Context->FoliageVisibility->FindOrAdd(ObjectName, true) =
+																			InstancedStaticMeshComponent->GetVisibleFlag();
 																	}
 																),
 																FCanExecuteAction(),
@@ -705,19 +694,19 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 	{
 	case EPVVisualizationMode::Default:
 		return DefautlSettings;
-		
+
 	case EPVVisualizationMode::FoliageMesh:
 		return {EPVRenderType::Mesh, EPVRenderType::Foliage};
 
 	case EPVVisualizationMode::FoliageAttachmentMesh:
-		return {EPVRenderType::Mesh, EPVRenderType::FoliageAttachments};	
+		return {EPVRenderType::Mesh, EPVRenderType::FoliageAttachments};
 
 	case EPVVisualizationMode::FoliageGrid:
 		return {EPVRenderType::FoliageGrid};
 
 	case EPVVisualizationMode::Bones:
 		return {EPVRenderType::Bones};
-	
+
 	case EPVVisualizationMode::Mesh:
 		return {EPVRenderType::Mesh};
 
@@ -735,7 +724,6 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 
 	default:
 		return TArray<EPVRenderType>{};
-		
 	}
 }
 
@@ -831,9 +819,11 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 												{
 													const FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
 													const FString Category = EnumPtr->GetMetaData(TEXT("Category"), i);
-													const ESkeletonVisualizationModes Mode = static_cast<ESkeletonVisualizationModes>(EnumPtr->GetValueByIndex(i));
+													const ESkeletonVisualizationModes Mode = static_cast<ESkeletonVisualizationModes>(EnumPtr->
+														GetValueByIndex(i));
 
-													FToolMenuSection& DebugModeSelectionSection = SubMenu->FindOrAddSection(*Category, FText::FromString(Category));
+													FToolMenuSection& DebugModeSelectionSection = SubMenu->FindOrAddSection(*Category,
+														FText::FromString(Category));
 
 													DebugModeSelectionSection.AddMenuEntry(
 														NAME_None,
@@ -888,8 +878,9 @@ void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
 
 	if (InspectedNodeSettings)
 	{
-		const TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(CurrentVisualizationMode, InspectedNodeSettings->GetDefaultRenderType());
-												
+		const TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(CurrentVisualizationMode,
+			InspectedNodeSettings->GetDefaultRenderType());
+
 		InspectedNodeSettings->SetCurrentRenderType(RenderTypes);
 
 		Invalidate();
@@ -906,11 +897,8 @@ void SPVEditorViewport::OnNodeInspectionChanged(UPVBaseSettings* InSettings)
 	SupportedRenderTypes = InSettings->GetSupportedRenderTypes();
 	CurrentVisualizationMode = EPVVisualizationMode::Default;
 	InspectedNodeSettings = InSettings;
-	
-	InspectedNodeSettings->SetCurrentRenderType(InSettings->GetDefaultRenderType());
 
-	// TODO: @Tayyab add lock visualization based on the inspection lock state
-	// InSettings->bLockInspection
+	InspectedNodeSettings->SetCurrentRenderType(InSettings->GetDefaultRenderType());
 
 	if (IsAutoFocusViewportChecked())
 	{
@@ -930,13 +918,13 @@ void SPVEditorViewport::SetOverlayText(const FText& CurrentlyLockedNodeName)
 void SPVEditorViewport::PopulateStatsOverlayText(const TArrayView<FText> TextItems)
 {
 	static FText NormalTextStyle = FText::FromString(TEXT("<TextBlock.ShadowedText>{0}</>"));
-	
+
 	FTextBuilder FinalText;
 	for (const FText& TextItem : TextItems)
 	{
 		FinalText.AppendLineFormat(NormalTextStyle, TextItem);
 	}
-	
+
 	StatsOverlayText->SetText(FinalText.ToText());
 }
 

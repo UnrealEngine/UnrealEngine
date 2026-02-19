@@ -74,8 +74,8 @@ namespace PV::Utilities
 				FString FoliageName = FoliageInfo.Mesh.ToString();
 				FSoftObjectPath MeshPath(FoliageName);
  
-				UStaticMesh* StaticFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), UStaticMesh::StaticClass()) ? LoadObject<UStaticMesh>(nullptr, *FoliageName) : nullptr;
-				USkeletalMesh* SkeletalFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), USkeletalMesh::StaticClass()) ? LoadObject<USkeletalMesh>(nullptr, *FoliageName) : nullptr;
+				UStaticMesh* StaticFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), UStaticMesh::StaticClass()) ? LoadObject<UStaticMesh>(nullptr, *FoliageName, {}, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+				USkeletalMesh* SkeletalFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), USkeletalMesh::StaticClass()) ? LoadObject<USkeletalMesh>(nullptr, *FoliageName, {}, LOAD_NoWarn | LOAD_Quiet) : nullptr;
  
 				if(StaticFoliageMesh)
 				{
@@ -252,8 +252,8 @@ namespace PV::Utilities
  
 	int32 GetMeshTriangles(const FString InMeshPath)
 	{
-		UStaticMesh* StaticFoliageMesh = LoadObject<UStaticMesh>(nullptr, *InMeshPath);
-		USkeletalMesh* SkeletalFoliageMesh = LoadObject<USkeletalMesh>(nullptr, *InMeshPath);
+		UStaticMesh* StaticFoliageMesh = LoadObject<UStaticMesh>(nullptr, *InMeshPath, {}, LOAD_NoWarn | LOAD_Quiet);
+		USkeletalMesh* SkeletalFoliageMesh = LoadObject<USkeletalMesh>(nullptr, *InMeshPath, {}, LOAD_NoWarn | LOAD_Quiet);
  
 		int32 NumTriangles = 0;
 		

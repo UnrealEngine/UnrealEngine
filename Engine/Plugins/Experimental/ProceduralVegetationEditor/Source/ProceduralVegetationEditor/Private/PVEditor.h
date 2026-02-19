@@ -3,92 +3,105 @@
 #pragma once
 
 #include "PCGEditor.h"
-#include "DataTypes/PVData.h"
 #include "SPVEditorViewport.h"
 
+#include "DataTypes/PVData.h"
+
 class SCollectionSpreadSheetWidget;
-struct FManagedArrayCollection;
 class UPCGDefaultExecutionSource;
-class UProceduralVegetation;
 class UPCGEditorGraphNodeBase;
+class UPVEditorMode;
+class UProceduralVegetation;
+struct FManagedArrayCollection;
 
 class FPVEditor : public FPCGEditor
 {
 public:
 	FPVEditor();
 
-	void Initialize(const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost, UProceduralVegetation* InProceduralVegetation);
+	void Initialize(
+		const EToolkitMode::Type InMode,
+		const TSharedPtr<IToolkitHost>& InToolkitHost,
+		UProceduralVegetation* InProceduralVegetation
+	);
+
 	virtual TSubclassOf<UPCGEditorGraphSchema> GetSchemaClass() const override;
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	
+
 	// ~Begin FAssetEditorToolkit interface
+	virtual void CreateEditorModeManager() override;
+
 	virtual FText GetToolkitName() const override;
 	virtual FName GetToolkitFName() const override;
 	virtual FText GetBaseToolkitName() const override;
 	virtual FText GetToolkitToolTipText() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
+
 	virtual FString GetWorldCentricTabPrefix() const override;
+	virtual FLinearColor GetWorldCentricTabColorScale() const override;
+
 	virtual void OnClose() override;
 	// ~End FAssetEditorToolkit interface
 
+	// ~Begin FPCGEditor interface
 	virtual IPCGBaseSubsystem* GetSubsystem() const override;
+	// ~End FPCGEditor interface
 
 protected:
 	// ~Begin FPCGEditor interface
+	virtual void BindCommands() override;
+	virtual void OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection) override;
+
 	virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const override;
 	virtual TSharedRef<FTabManager::FLayout> GetDefaultLayout() const override;
+
 	virtual void RegisterExtraTabFactories(FWorkflowAllowedTabSet& TabSet) override;
 	virtual bool IsPanelAvailable(const FName PanelID) const override;
 	virtual void RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const override;
-	virtual void BindCommands() override;
-	virtual void OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection) override;
+
+	virtual bool CanToggleInspected() const override;
+
+	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget() override;
 	// ~End FPCGEditor interface
 
-	void OnGraphExecuted(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InExecutionSource,
-	EPCGGenerationStatus InGenerationStatus);
+	static TSharedRef<SCollectionSpreadSheetWidget> CreateCollectionSpreadSheetWidget();
+
+private:
+	FPCGStack GetStackFromPin(const UPCGPin* InPin) const;
+
+	const UPVData* GetDataFromPin(const UPCGPin* InPin);
+
+	void OnNodeInspected(const FPCGStack& InPCGStack);
+
+	void ChangeNodeInspection(UPCGNode* InNode);
+	void OnLockNodeSelection();
+
+	UPCGNode* GetFirstSelectedNode();
+	UPCGEditorGraphNodeBase* GetEditorNodeFromPCGNode(const UPCGNode* Node) const;
 
 	void UpdateInspectedCollection();
 
-	TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
+	void UpdateCollectionSpreadSheet();
+
+	void GatherStats(TArray<FText>& OverlayStats);
+	void UpdateStats();
+
+	void OnExport();
 
 private:
 	static const FName CollectionSpreadSheetTabId;
-	
+
+	TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
+
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;
 
-	TArray<TObjectPtr<UPCGEditorGraphNodeBase>> SelectedNodes;
-	TSharedPtr<FManagedArrayCollection> CollectionBeingInspected = nullptr;
-	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
-	
+	TSharedPtr<SPVEditorViewport> EditorViewport = nullptr;
+
+	TObjectPtr<UPCGNode> NodeBeingInspected = nullptr;
+	TArray<TObjectPtr<UPCGNode>> SelectedNodes;
+
 	TSharedPtr<SCollectionSpreadSheetWidget> CollectionSpreadSheetWidget;
-	
+	TSharedPtr<FManagedArrayCollection> CollectionBeingInspected = nullptr;
+
 	FDateTime SessionStartTime;
-	
-	TSharedRef<SCollectionSpreadSheetWidget> CreateCollectionSpreadSheetWidget();
-	
-	void UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode);
-
-	void GatherStats(TArray<FText>& OverlayStats);
-	
-	void OnExport_Clicked();
-
-	FReply ExportInternal();
-
-	void UpdateStats();
-	
-	void OnLockNodeSelection();
-
-	void ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode);
-
-protected:
-	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget() override;
-	
-	FPCGStack GetPVDataStack(const UPCGNode* InNode, UPCGPin const*& OutPin) const;
-	const UPVData* GetPVDataFromCollection(const FPCGDataCollection& InDataCollection, const UPCGPin* InPin) const;
-	bool GetPVDataFromNode(const UPCGNode* InNode, TFunctionRef<void(const UPVData&)> PVDataFunc) const;
-	virtual bool CanToggleInspected() const override;
-	bool GetCollectionFromNode(const UPCGNode* InNode, FManagedArrayCollection& OutCollection) const;
-
-	UPCGEditorGraphNodeBase* GetSelectedNode();
 };

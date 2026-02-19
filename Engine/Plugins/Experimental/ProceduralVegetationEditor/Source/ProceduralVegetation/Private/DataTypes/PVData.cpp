@@ -11,12 +11,12 @@
 UPVData::UPVData(const FObjectInitializer& ObjectInitializer)
 	: UPCGSpatialData(ObjectInitializer)
 {
-	
+	Collection = MakeShared<FManagedArrayCollection>();
 }
 
 void UPVData::Initialize(FManagedArrayCollection&& InCollection, bool bCanTakeOwnership)
 {
-	Collection = InCollection;
+	Collection = MakeShared<FManagedArrayCollection>(InCollection);
 }
 
 void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -30,7 +30,7 @@ void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 		FString ClassName = StaticClass()->GetPathName();
 
 		Ar << ClassName;
-		Ar << Collection;
+		Ar << *Collection;
 #if WITH_EDITOR
 		Ar << DebugSettings;
 #endif
@@ -64,7 +64,7 @@ UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 	UPVData* NewProceduralVegetationData = FPCGContext::NewObject_AnyThread<UPVData>(Context);
 
 	FManagedArrayCollection NewCollection;
-	Collection.CopyTo(&NewCollection);
+	Collection->CopyTo(&NewCollection);
 	
 	NewProceduralVegetationData->Initialize(MoveTemp(NewCollection), /*bCanTakeOwnership=*/false);
 

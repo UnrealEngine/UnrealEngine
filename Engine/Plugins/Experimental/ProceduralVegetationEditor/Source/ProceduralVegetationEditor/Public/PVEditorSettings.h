@@ -6,17 +6,11 @@
 
 #include "PVEditorSettings.generated.h"
 
-UENUM()
-enum class EPVExportType
-{
-	Selection	UMETA(DisplayName = "Selected output(s) node"),
-	BatchExport UMETA(DisplayName = "Batch export")
-};
-
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (DisplayName = "Procedural Vegetation Editor Settings"))
 class UPVEditorSettings : public UObject
 {
 	GENERATED_BODY()
+
 public:
 	/** Color used for data pins of type GrowthData */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
@@ -44,7 +38,4 @@ public:
 
 	UPROPERTY(EditAnywhere, config, Category = Export)
 	bool bAutoFocusViewport = false;
-
-	UPROPERTY(EditAnywhere, config, Category = Settings)
-	EPVExportType ExportType = EPVExportType::Selection;
 };

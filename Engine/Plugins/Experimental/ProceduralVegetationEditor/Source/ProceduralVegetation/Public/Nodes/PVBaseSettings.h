@@ -7,7 +7,7 @@
 #include "Helpers/PVUtilities.h"
 #include "PVBaseSettings.generated.h"
 
-UCLASS(BlueprintType, Abstract, HideCategories=(Debug), ClassGroup = (Procedural))
+UCLASS(BlueprintType, Abstract, HideCategories=(Debug, AssetInfo), ClassGroup = (Procedural))
 class UPVBaseSettings : public UPCGSettings
 {
 	GENERATED_BODY()
@@ -25,7 +25,7 @@ public:
 	virtual TMap<UObject*, FTransform> GetViewportObjects() const { return TMap<UObject*, FTransform>(); }
 	virtual void SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes);
 	
-	FPVDebugSettings GetDebugVisualizationSettings() const { return DebugVisualizationSettings; }
+	const FPVDebugSettings& GetDebugVisualizationSettings() const { return DebugVisualizationSettings; }
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif

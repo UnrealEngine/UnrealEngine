@@ -34,7 +34,9 @@
  
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
- 
+
+#include "Exporter/PVExporter.h"
+
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
@@ -309,7 +311,7 @@ namespace PV::Export::Internal
 		constexpr bool bCenterPivot = false;
 		FTransform TransformOut;
 		FDynamicMesh3 CombinedMesh;
-		ConvertGeometryCollectionToDynamicMesh(CombinedMesh, TransformOut, bCenterPivot, *GeomCollection, true, BoneTransforms.GetConstArray(), true, TransformIndices);
+		ConvertGeometryCollectionToDynamicMesh(CombinedMesh, TransformOut, bCenterPivot, *GeomCollection, false, BoneTransforms.GetConstArray(), true, TransformIndices);
  
 		NewMesh->SetMesh(CombinedMesh);
  
@@ -357,7 +359,7 @@ namespace PV::Export::Internal
 			const TManagedArray<FString>& MaterialPaths = Collection.GetAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup);
 			for (const FString& Path : MaterialPaths)
 			{
-				Materials.Add(LoadObject<UMaterialInterface>(nullptr, *Path));
+				Materials.Add(LoadObject<UMaterialInterface>(nullptr, *Path, {}, LOAD_NoWarn | LOAD_Quiet));
 			}
 		}
 		return Materials;
@@ -442,7 +444,7 @@ namespace PV::Export::Internal
  
 				const FString& FoliageName = Result.FoliageName;
  
-				if (const TObjectPtr<UStaticMesh> StaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageName))
+				if (const TObjectPtr<UStaticMesh> StaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageName, {}, LOAD_NoWarn | LOAD_Quiet))
 				{
 					FText OutErrorMessage;
 					UE::Conversion::FStaticMeshConversionOptions Options;
@@ -459,7 +461,7 @@ namespace PV::Export::Internal
  
 					Result.OutMeshPath = StaticMesh->GetFullName();
 				}
-				else if (const TObjectPtr<USkeletalMesh> SkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageName))
+				else if (const TObjectPtr<USkeletalMesh> SkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageName, {}, LOAD_NoWarn | LOAD_Quiet))
 				{
 					if (!SkeletalMeshToDynamicMesh(SkeletalMesh, 0, Result.OutDynamicMesh))
 					{
@@ -689,7 +691,7 @@ namespace PV::Export::Internal
 				continue;
 			}
 			
-			TObjectPtr<UStaticMesh> PartStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath);
+			TObjectPtr<UStaticMesh> PartStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 			if (PartStaticMesh)
 			{
 				AddStaticMeshToAssembly(FoliageInstanceObjectPath, PartStaticMesh);
@@ -704,14 +706,14 @@ namespace PV::Export::Internal
 			const FString StaticMeshPackagePath = FPaths::Combine(LongFoliagePackagePath, StaticMeshName);
 			const FString StaticMeshObjectPath = FString::Printf(TEXT("%s.%s"), *StaticMeshPackagePath, *StaticMeshName);
  
-			PartStaticMesh = LoadObject<UStaticMesh>(nullptr, StaticMeshObjectPath);
+			PartStaticMesh = LoadObject<UStaticMesh>(nullptr, StaticMeshObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 			if (PartStaticMesh)
 			{
 				AddStaticMeshToAssembly(FoliageInstanceObjectPath, PartStaticMesh);
 				continue;
 			}
  
-			const TObjectPtr<USkeletalMesh> PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath);
+			const TObjectPtr<USkeletalMesh> PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 			if (!PartSkeletalMesh)
 			{
 				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Could not find foliage instance %s"), *FoliageInstanceObjectPath);
@@ -793,7 +795,7 @@ namespace PV::Export::Internal
 				continue;
 			}
 			
-			TObjectPtr<USkeletalMesh> PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath);
+			TObjectPtr<USkeletalMesh> PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 			if (PartSkeletalMesh)
 			{
 				AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
@@ -812,8 +814,8 @@ namespace PV::Export::Internal
 			const FString SkeletonPackagePath = FPaths::Combine(LongFoliagePackagePath, SkeletonName);
 			const FString SkeletonObjectPath = FString::Printf(TEXT("%s.%s"), *SkeletonPackagePath, *SkeletonName);
  
-			PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, SkeletalMeshObjectPath);
-			TObjectPtr<USkeleton> Skeleton = LoadObject<USkeleton>(nullptr, SkeletonObjectPath);
+			PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, SkeletalMeshObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
+			TObjectPtr<USkeleton> Skeleton = LoadObject<USkeleton>(nullptr, SkeletonObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 			if (PartSkeletalMesh && Skeleton)
 			{
 				AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
@@ -836,7 +838,7 @@ namespace PV::Export::Internal
  
 			if (!PartSkeletalMesh)
 			{
-				const TObjectPtr<UStaticMesh> PartStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath);
+				const TObjectPtr<UStaticMesh> PartStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 				if (!PartStaticMesh)
 				{
 					UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Could not find foliage instance %s"), *FoliageInstanceObjectPath);
@@ -1674,12 +1676,14 @@ namespace PV::Export
 	EExportResult ExportCollectionAsMesh(
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
 		const FManagedArrayCollection& Collection,
-		const FPVExportParams& ExportParams,
+		const TObjectPtr<UPVExportEntry>& ExportEntry,
 		TArray<FString>& OutCreatedAssets,
 		const FStatusReportCallback& StatusReportCallback
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionAsMesh);
+		
+		const FPVExportParams& ExportParams = ExportEntry->Settings->ExportSettings;
  
 		TArray<UPackage*> ModifiedPackages;
  
@@ -1737,7 +1741,7 @@ namespace PV::Export
 		}
 		
 		const bool bCreateNaniteFoliage = ExportParams.bCreateNaniteFoliage && NaniteAssembliesSupported();
-		const bool bShouldExportFoliage = ExportParams.bShouldExportFoliage;
+		const bool bShouldExportFoliage = ExportEntry->bExportFoliage;
  
 		if (ExportParams.ExportMeshType == EPVExportMeshType::StaticMesh)
 		{

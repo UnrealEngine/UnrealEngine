@@ -1,73 +1,186 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SPVExportSelectionDialog.h"
-#include "Widgets/Layout/SSeparator.h"
-#include "SPrimaryButton.h"
-#include "Widgets/Layout/SUniformGridPanel.h"
+
 #include "Editor.h"
-#include "SPVExportItem.h"
+#include "IStructureDetailsView.h"
 #include "ProceduralVegetation.h"
-#include "PVEditorSettings.h"
+#include "PropertyEditorModule.h"
+#include "SEnumCombo.h"
+#include "SPrimaryButton.h"
+
+#include "Algo/AnyOf.h"
+
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Nodes/PVOutputSettings.h"
+
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
 
 #define LOCTEXT_NAMESPACE "SPVExportSelectionDialog"
 
+class SExportEntryStatRow : public SMultiColumnTableRow<TSharedPtr<FStatType>>
+{
+public:
+	SLATE_BEGIN_ARGS(SExportEntryStatRow)
+		{}
+
+		SLATE_ARGUMENT(TSharedPtr<FStatType>, Item)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView)
+	{
+		Item = InArgs._Item;
+		SMultiColumnTableRow<TSharedPtr<FStatType>>::Construct(FSuperRowType::FArguments(), OwnerTableView);
+	}
+
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+	{
+		if (!Item.IsValid())
+		{
+			return SNew(STextBlock).Text(FText::GetEmpty());
+		}
+
+		if (ColumnName == "Name")
+		{
+			return SNew(STextBlock)
+				.Text(Item->Key);
+		}
+		else if (ColumnName == "Count")
+		{
+			return SNew(STextBlock)
+				.Justification(ETextJustify::Right)
+				.Text(FText::AsNumber(Item->Value));
+		}
+
+		return SNew(STextBlock)
+			.Text(FText::FromString(TEXT("Invalid Column")));
+	}
+
+private:
+	TSharedPtr<FStatType> Item;
+};
+
 void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 {
-	Graph = InArgs._Graph;
-	SelectedNodes = InArgs._SelectedNodes;
+	ExportEntries = InArgs._ExportEntries;
 
-	BuildExportTypeOptions();
-	
-	SWindow::Construct(SWindow::FArguments()
+	const bool bIsAnyNodeSelected = Algo::AnyOf(
+		ExportEntries,
+		[](const TObjectPtr<UPVExportEntry>& ExportEntry)
+			{
+				return ExportEntry->bIsNodeSelected;
+			}
+	);
+	OnExportTypeChanged(
+		bIsAnyNodeSelected
+		? EPVExportType::Selected
+		: EPVExportType::Batch
+	);
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.bAllowSearch = true;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+
+	SWindow::Construct(
+		SWindow::FArguments()
 		.Title(InArgs._Title)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(350, 450))
+		.ClientSize(FVector2D(800, 600)
+		)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(2, 2, 2, 0)
+			.Padding(2, 2, 2, 2)
 			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(2, 10, 20, 10)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("PVExportSelectionDialog_ExportTypeLabel", "Export type"))
-					]
-					
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.0f)
-					.HAlign(HAlign_Fill)
-					[
-						SNew(STextComboBox)
-						.OptionsSource(&ExportTypes)
-						.InitiallySelectedItem(CurrentExportType)
-						.OnSelectionChanged(this, &SPVExportSelectionDialog::OnExportTypeChanged)
-					]
-				]
-			]
-			+ SVerticalBox::Slot() // Add user input block
-			.Padding(2, 2, 2, 4)
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+				SNew(SSplitter)
+				+ SSplitter::Slot()
+				.Resizable(true)
+				.SizeRule(SSplitter::FractionOfParent)
+				.Value(0.3f)
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
-					.FillHeight(1)
+					.AutoHeight()
+					.VAlign(VAlign_Top)
+					.HAlign(HAlign_Center)
 					[
-						SAssignNew(ScrollBox,SScrollBox)
+						SNew(SSegmentedControl<EPVExportType>)
+						.Value(this, &SPVExportSelectionDialog::GetExportType)
+						.OnValueChanged(this, &SPVExportSelectionDialog::OnExportTypeChanged)
+						+ SSegmentedControl<EPVExportType>::Slot(EPVExportType::Batch)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.ToolTip(LOCTEXT("PVExportTypeAllLabel", "Batch export all output nodes"))
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PVBatchExportLabel", "Batch"))
+						]
+						+ SSegmentedControl<EPVExportType>::Slot(EPVExportType::Selected)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.ToolTip(LOCTEXT("PVExportTypeAllLabel", "Export only selected output nodes in the graph"))
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PVSelectionExportLabel", "Selected"))
+						]
+					]
+					+ SVerticalBox::Slot()
+					.FillHeight(1.0f)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SSplitter)
+						.Orientation(EOrientation::Orient_Vertical)
+						+ SSplitter::Slot()
+						.Resizable(true)
+						.SizeRule(SSplitter::FractionOfParent)
+						.Value(0.73f)
+						[
+							SNew(SBorder)
+							.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+							[
+								SAssignNew(ExportEntriesTableView, SListView<TObjectPtr<UPVExportEntry>>)
+								.ListItemsSource(&ExportEntries)
+								.OnGenerateRow(this, &SPVExportSelectionDialog::OnGenerateExportItem)
+								.OnSelectionChanged(this, &SPVExportSelectionDialog::OnExportEntrySelected)
+								.SelectionMode(ESelectionMode::Single)
+								.ClearSelectionOnClick(false)
+							]
+						]
+						+ SSplitter::Slot()
+						.Resizable(true)
+						.SizeRule(SSplitter::FractionOfParent)
+						.Value(0.27f)
+						[
+							SAssignNew(StatTableView, SListView<TSharedPtr<FStatType>>)
+							.ListItemsSource(&CurrentExportEntryStats)
+							.OnGenerateRow(this, &SPVExportSelectionDialog::OnGenerateStatItem)
+							.HeaderRow(
+								SNew(SHeaderRow)
+								+ SHeaderRow::Column("Name")
+								.DefaultLabel(FText::FromString("Export Stats"))
+								.FillWidth(0.7f)
+								+ SHeaderRow::Column("Count")
+								.DefaultLabel(FText::FromString(""))
+								.FillWidth(0.3f)
+							)
+							.SelectionMode(ESelectionMode::None)
+						]
+					]
+				]
+				+ SSplitter::Slot()
+				.Resizable(true)
+				.SizeRule(SSplitter::FractionOfParent)
+				.Value(0.7f)
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+					[
+						DetailsView.ToSharedRef()
 					]
 				]
 			]
@@ -75,7 +188,7 @@ void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 			.AutoHeight()
 			.HAlign(HAlign_Right)
 			.VAlign(VAlign_Bottom)
-			.Padding(8.f, 16.f)
+			.Padding(8.0f, 6.0f, 8.0f, 8.0f)
 			[
 				SNew(SUniformGridPanel)
 				.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
@@ -95,106 +208,126 @@ void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 					.OnClicked(this, &SPVExportSelectionDialog::OnButtonClick, EAppReturnType::Cancel)
 				]
 			]
-		]);
+		]
+	);
 
-	AddExportItems();
+	if (ExportEntriesTableView)
+	{
+		ExportEntriesTableView->SetSelection(ExportEntries[0]);
+	}
 }
 
-EPVExportType SPVExportSelectionDialog::GetExportType()
+TSharedRef<ITableRow> SPVExportSelectionDialog::OnGenerateExportItem(
+	TObjectPtr<UPVExportEntry> InExportEntry,
+	const TSharedRef<STableViewBase>& OwnerTable
+)
 {
-	EPVExportType ExportType = EPVExportType::Selection;
-	
-	if (ExportTypes.Contains(CurrentExportType))
-	{
-		int SelectionIndex = ExportTypes.IndexOfByKey(CurrentExportType);
-		ExportType = (EPVExportType)SelectionIndex;
-	}
-
-	return ExportType;
-}
-
-void SPVExportSelectionDialog::AddExportItems()
-{
-	ScrollBox->ClearChildren();
-	
-	if (GetExportType() == EPVExportType::BatchExport)
-	{
-		Graph->ForEachNode([this](UPCGNode* Node)
-		{
-			const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings());
-
-			if (OutputSettings)
-			{
-				FText OutputName = Node->GetNodeTitle(EPCGNodeTitleType::FullTitle);
-				
-				ScrollBox->AddSlot()
-				.Padding(5)
-				[
-					SNew(SPVExportItem)
-					.Name(OutputName)
-					.OnOutputSelectionChanged(this, &SPVExportSelectionDialog::OnOutputSelectionChanged)
-					.bIsSelected(OutputSettings->ExportSettings.bShouldExport)
-				];
-				ScrollBox->AddSlot()
-				[
-					SNew(SSeparator)
-					.Thickness(1)
-				];
-			}
-
-			return true;
-		});
-	}
-	else
-	{
-		FString OutputName;
-
-		if (SelectedNodes.IsEmpty())
-		{
-			OutputName = "None";
-		}
-
-		for (int i = 0; i < SelectedNodes.Num(); i++)
-		{
-			if (const UPCGNode* SelectedNode = SelectedNodes[i] ? SelectedNodes[i]->GetPCGNode() : nullptr)
-			{
-				if (const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(SelectedNode->GetSettings()))
-				{
-					if (OutputName.IsEmpty())
-					{
-						OutputName = FString::Printf(TEXT("%s"), *SelectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString());
-					}
-					else
-					{
-						OutputName = FString::Printf(TEXT("%s\n%s"), *OutputName,*SelectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString());
-					}
-				}	
-			}
-		}
-		
-		FText Outputs = FText::FromString(FString::Printf(TEXT("%s"), *OutputName));
-			
-		ScrollBox->AddSlot()
-		.Padding(5)
+	const FText OutputName = InExportEntry->Node->GetNodeTitle(EPCGNodeTitleType::FullTitle);
+	return SNew(STableRow<TObjectPtr<UPVExportEntry>>, OwnerTable)
+		.Padding(2.0f)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
 			.AutoWidth()
 			[
-				SNew(STextBlock)
-				.Text(FText::FromString(FString::Printf(TEXT("Current outputs(s): "))))	
+				SNew(SCheckBox)
+				.IsChecked_Lambda([=]()
+					{
+						return InExportEntry->bExport
+							? ECheckBoxState::Checked
+							: ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([=, this](const ECheckBoxState NewState)
+					{
+						InExportEntry->bExport = NewState == ECheckBoxState::Checked;
+						SetExportType();
+					})
 			]
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.FillWidth(1.0f)
+			.Padding(2.0f, 0.0f)
 			[
 				SNew(STextBlock)
-				.Text(Outputs)	
+				.Justification(ETextJustify::Left)
+				.Text(OutputName)
 			]
 		];
-	}
-
-	UpdateExportButtonState();
 }
+
+TSharedRef<ITableRow> SPVExportSelectionDialog::OnGenerateStatItem(TSharedPtr<FStatType> InStatEntry, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	return SNew(SExportEntryStatRow, OwnerTable).Item(InStatEntry);
+}
+
+void SPVExportSelectionDialog::OnExportEntrySelected(TObjectPtr<UPVExportEntry> InExportEntry, ESelectInfo::Type SelectInfo)
+{
+	check(DetailsView);
+	CurrentlySelectedEntry = InExportEntry;
+	if (CurrentlySelectedEntry)
+	{
+		SetupCurrentExportEntryStats();
+	}
+	else
+	{
+		CurrentExportEntryStats.Empty();
+	}
+	if (StatTableView)
+	{
+		StatTableView->RebuildList();
+	}
+	DetailsView->SetObject(
+		CurrentlySelectedEntry
+		? CurrentlySelectedEntry->Settings
+		: nullptr,
+		true
+	);
+}
+
+void SPVExportSelectionDialog::SetupCurrentExportEntryStats()
+{
+	check(CurrentlySelectedEntry);
+	CurrentExportEntryStats.Empty();
+	if (CurrentlySelectedEntry->Stats.NumPoints > -1)
+	{
+		CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Points"), CurrentlySelectedEntry->Stats.NumPoints));
+	}
+	if (CurrentlySelectedEntry->Stats.NumBranches > -1)
+	{
+		CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Branches"), CurrentlySelectedEntry->Stats.NumBranches));
+	}
+	if (CurrentlySelectedEntry->Stats.NumVertices > -1)
+	{
+		CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Vertices (Trunk)"),
+			CurrentlySelectedEntry->Stats.NumVertices));
+	}
+	if (CurrentlySelectedEntry->Stats.NumTris > -1)
+	{
+		CurrentExportEntryStats.Emplace(
+			MakeShared<TPair<FText, int32>>(FText::FromString("Triangles (Trunk)"), CurrentlySelectedEntry->Stats.NumTris));
+	}
+	if (CurrentlySelectedEntry->Stats.NumBones > -1)
+	{
+		CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Bones"), CurrentlySelectedEntry->Stats.NumBones));
+	}
+	if (CurrentlySelectedEntry->bExportFoliage)
+	{
+		if (CurrentlySelectedEntry->Stats.NumFoliage > -1)
+		{
+			CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Unique Foliage"),
+				CurrentlySelectedEntry->Stats.NumFoliage));
+		}
+		if (CurrentlySelectedEntry->Stats.NumFoliageInstances > -1)
+		{
+			CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Num Foliage Instances"),
+				CurrentlySelectedEntry->Stats.NumFoliageInstances));
+		}
+	}
+}
+
 FReply SPVExportSelectionDialog::OnButtonClick(EAppReturnType::Type ButtonID)
 {
 	UserResponse = ButtonID;
@@ -211,61 +344,50 @@ FReply SPVExportSelectionDialog::OnButtonClick(EAppReturnType::Type ButtonID)
 	return FReply::Handled();
 }
 
-void SPVExportSelectionDialog::OnExportTypeChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
+EPVExportType SPVExportSelectionDialog::GetExportType() const
 {
-	if (!Selection->IsEmpty())
+	return ExportType;
+}
+
+void SPVExportSelectionDialog::OnExportTypeChanged(const EPVExportType InNewValue)
+{
+	ExportType = InNewValue;
+	if (ExportType == EPVExportType::Batch)
 	{
-		const int SelectionIndex = ExportTypes.IndexOfByKey(Selection);
-
-		if (ExportTypes.IsValidIndex(SelectionIndex))
+		for (const TObjectPtr<UPVExportEntry>& ExportEntry : ExportEntries)
 		{
-			CurrentExportType = ExportTypes[SelectionIndex];
-		
-			UPVEditorSettings* EditorSettings = GetMutableDefault<UPVEditorSettings>();
-			EditorSettings->ExportType = (EPVExportType)SelectionIndex;
-
-			AddExportItems();	
+			ExportEntry->bExport = true;
 		}
 	}
+	else if (ExportType == EPVExportType::Selected)
+	{
+		for (const TObjectPtr<UPVExportEntry>& ExportEntry : ExportEntries)
+		{
+			ExportEntry->bExport = ExportEntry->bIsNodeSelected;
+		}
+	}
+}
+
+void SPVExportSelectionDialog::SetExportType()
+{
+	bool bSelectedMode = true;
+	for (const TObjectPtr<UPVExportEntry>& ExportEntry : ExportEntries)
+	{
+		bSelectedMode &= ExportEntry->bExport == ExportEntry->bIsNodeSelected;
+	}
+	ExportType = bSelectedMode
+		? EPVExportType::Selected
+		: EPVExportType::Batch;
 }
 
 void SPVExportSelectionDialog::UpdateExportButtonState()
 {
 	bool HasValidExport = false;
-
-	if (GetExportType() == EPVExportType::BatchExport)
+	for (const TObjectPtr<UPVExportEntry>& ExportEntry : ExportEntries)
 	{
-		if (Graph)
-		{
-			Graph->ForEachNode([this, &HasValidExport](UPCGNode* Node)
-			{
-				if (UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
-				{
-					HasValidExport |= OutputSettings->ExportSettings.bShouldExport;
-				}
-		
-				return true;
-			});	
-		}	
+		HasValidExport |= ExportEntry->bExport;
 	}
-	else
-	{
-		for (int i = 0; i < SelectedNodes.Num(); i++)
-		{
-			if (const UPCGNode* SelectedNode = SelectedNodes[i] ? SelectedNodes[i]->GetPCGNode() : nullptr)
-			{
-				const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(SelectedNode->GetSettings());
-
-				if (OutputSettings)
-				{
-					HasValidExport = true;
-				}
-			}
-		}
-	}
-
 	ExportButton->SetEnabled(HasValidExport);
-	
 }
 
 EAppReturnType::Type SPVExportSelectionDialog::ShowModal()
@@ -273,46 +395,5 @@ EAppReturnType::Type SPVExportSelectionDialog::ShowModal()
 	GEditor->EditorAddModalWindow(SharedThis(this));
 	return UserResponse;
 }
-void SPVExportSelectionDialog::OnOutputSelectionChanged(const FString ItemName, ECheckBoxState NewState)
-{
-	Graph->ForEachNode([this, &ItemName, &NewState](UPCGNode* Node)
-	{
-		if(ItemName == Node->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString())
-		{
-			if (UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
-			{
-				OutputSettings->ExportSettings.bShouldExport = NewState ==ECheckBoxState::Checked;
-			}
-		}
-		
-		return true;
-	});
 
-	UpdateExportButtonState();
-}
-
-void SPVExportSelectionDialog::BuildExportTypeOptions()
-{
-	const UEnum* EnumPtr = StaticEnum<EPVExportType>();
-	                      
-	if (EnumPtr)
-	{
-		for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++)
-		{
-			FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
-			ExportTypes.Add(MakeShared<FString>(ModeName.ToString()));
-		}
-	}
-
-	if (ExportTypes.Num() > 0)
-	{
-		const UPVEditorSettings* EditorSettings = GetDefault<UPVEditorSettings>();
-		const int ExportTypeIndex = (int)EditorSettings->ExportType; 
-		
-		if (ExportTypeIndex >= 0 && ExportTypeIndex < ExportTypes.Num())
-		{
-			CurrentExportType = ExportTypes[ExportTypeIndex];
-		}
-	}
-}
 #undef LOCTEXT_NAMESPACE

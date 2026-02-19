@@ -41,7 +41,7 @@ void FPVMaterialSettings::ApplyMaterialSettings(FManagedArrayCollection& Collect
 void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index)
 {
 	FTrunkGenerationMaterialSetup MaterialSetup;
-	MaterialSetup.Material = LoadObject<UMaterialInterface>(nullptr, TrunkMaterial);
+	MaterialSetup.Material = LoadObject<UMaterialInterface>(nullptr, TrunkMaterial, {}, LOAD_NoWarn | LOAD_Quiet);
 	MaterialSetup.URange = FFloatRange(UMinMax.X, UMinMax.Y);
 
 	if (!MaterialSetups.IsValidIndex(Index))

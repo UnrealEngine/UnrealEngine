@@ -196,8 +196,10 @@ public:
 	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	//~End UPCGSpatialData interface
 
-	const FManagedArrayCollection& GetCollection() const { return Collection; }
-	FManagedArrayCollection& GetCollection() { return Collection; }
+	const FManagedArrayCollection& GetCollection() const { return *Collection; }
+	FManagedArrayCollection& GetCollection() { return *Collection; }
+	TSharedPtr<FManagedArrayCollection>& GetSharedCollection() { return Collection; }
+	const TSharedPtr<FManagedArrayCollection>& GetSharedCollection() const { return Collection; }
 
 	void AddManagedResource(const UObject* InResource) 
 	{ 
@@ -234,7 +236,7 @@ private:
 
 protected:
 	
-	FManagedArrayCollection Collection;
+	TSharedPtr<FManagedArrayCollection> Collection;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<const UObject>> ManagedResources;
