@@ -254,10 +254,27 @@ void FSlateIMTestWidget::DrawBasics()
 			}
 
 			// ComboBox example
+			SlateIM::BeginHorizontalStack();
 			if (SlateIM::ComboBox(ComboBoxItems, SelectedItemIndex, bRefreshComboItems))
 			{
-				UE_LOG(LogSlateIM, Log, TEXT("Combo Box Item %s chosen"), *ComboBoxItems[SelectedItemIndex]);
+				if (ComboBoxItems.IsValidIndex(SelectedItemIndex))
+				{
+					UE_LOG(LogSlateIM, Log, TEXT("Combo Box Item %s chosen"), *ComboBoxItems[SelectedItemIndex]);
+				}
 			}
+			SlateIM::Text(TEXT("Combo Box"));
+			SlateIM::EndHorizontalStack();
+
+			SlateIM::BeginHorizontalStack();
+			if (SlateIM::SearchableComboBox(ComboBoxItems, SearchableComboBoxSelectedItemIndex, bRefreshComboItems))
+			{
+				if (ComboBoxItems.IsValidIndex(SearchableComboBoxSelectedItemIndex))
+				{
+					UE_LOG(LogSlateIM, Log, TEXT("Searchable Combo Box Item %s chosen"), *ComboBoxItems[SearchableComboBoxSelectedItemIndex]);
+				}
+			}
+			SlateIM::Text(TEXT("Searchable Combo Box"));
+			SlateIM::EndHorizontalStack();
 		}
 
 		{

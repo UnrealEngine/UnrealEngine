@@ -30,6 +30,7 @@ private:
 	bool CheckState = false;
 	ECheckBoxState CheckStateEnum = ECheckBoxState::Undetermined;
 	int32 SelectedItemIndex = 0;
+	int32 SearchableComboBoxSelectedItemIndex = 0;
 	float SliderVal = 5.0f;
 	float SliderMax = 20.f;
 	int32 SelectedItem = INDEX_NONE;
@@ -50,6 +51,7 @@ private:
 	int32 DynamicTabCount = 3;
 	FSlateIMStringFilter FruitFilter;
 	TOptional<TArray<FString>> FilteredFruitList;
+	int32 SelectedKitchenInstrument = INDEX_NONE;
 	TRingBuffer<double> SquareGraphValues;
 	TRingBuffer<FVector2D> SinGraphValues = { FVector2D(0, FMath::Sin(0.0)) };
 	TRingBuffer<FVector2D> CosGraphValues = { FVector2D(0, FMath::Cos(0.0)) };
