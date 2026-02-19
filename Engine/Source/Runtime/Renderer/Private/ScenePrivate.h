@@ -3613,7 +3613,6 @@ public:
 		
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData& CustomPrimitiveData) override;
 
-	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) override;
 	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override;
 
 	bool HasSkyAtmosphere() const
@@ -3648,9 +3647,6 @@ public:
 
 	/** Sets the precomputed visibility handler for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVisibility(const FPrecomputedVisibilityHandler* InPrecomputedVisibilityHandler) override;
-
-	/** Updates all static draw lists. */
-	virtual void UpdateStaticDrawLists() override;
 
 	/** Update render states that possibly cached inside renderer, like mesh draw commands. More lightweight than re-registering the scene proxy. */
 	virtual void UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy) override;
@@ -4059,9 +4055,6 @@ private:
 
 	/** Updates the contents of all reflection captures in the scene.  Must be called from the game thread. */
 	void UpdateAllReflectionCaptures(const TCHAR* CaptureReason, int32 ReflectionCaptureSize, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick);
-
-	/** Updates all static draw lists. */
-	void UpdateStaticDrawLists_RenderThread(FRHICommandListImmediate& RHICmdList);
 
 	/**
 	 * Shifts scene data by provided delta

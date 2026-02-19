@@ -713,9 +713,7 @@ public:
 	virtual void DebugLogRenderProxies(FName Type, uint32 Num) = 0;
 #endif
 
-	/**
-	* Updates all static draw lists for each allocated scene.
-	*/
+	UE_DEPRECATED(5.8, "No longer implemented. For similar use-cases refer to UpdateStaticDrawListsForMaterials.")
 	virtual void UpdateStaticDrawLists() = 0;
 
 	/**
@@ -728,6 +726,7 @@ public:
 	virtual class FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget) = 0;
 
 	/** @return The number of lights that affect a primitive. */
+	UE_DEPRECATED(5.8, "No longer supported.")
 	virtual uint32 GetNumDynamicLightsAffectingPrimitive(const class FPrimitiveSceneInfo* PrimitiveSceneInfo,const class FLightCacheInterface* LCI) = 0;
 
 	virtual void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources, bool bWorldChanged) = 0;

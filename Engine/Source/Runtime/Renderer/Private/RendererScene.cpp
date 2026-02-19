@@ -1889,11 +1889,6 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 	}
 }
 
-void FScene::UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive)
-{
-	UpdatePrimitiveInstances(*Primitive);
-}
-
 void FScene::UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive)
 {
 	SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveInstanceGT);
@@ -4207,34 +4202,6 @@ void FScene::SetPrecomputedVisibility(const FPrecomputedVisibilityHandler* NewPr
 		[Scene, NewPrecomputedVisibilityHandler] (FRHICommandListBase&)
 		{
 			Scene->PrecomputedVisibilityHandler = NewPrecomputedVisibilityHandler;
-		});
-}
-
-void FScene::UpdateStaticDrawLists_RenderThread(FRHICommandListImmediate& RHICmdList)
-{
-	SCOPE_CYCLE_COUNTER(STAT_Scene_UpdateStaticDrawLists_RT);
-
-	const int32 NumPrimitives = Primitives.Num();
-
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
-	{
-		FPrimitiveSceneInfo* Primitive = Primitives[PrimitiveIndex];
-
-		Primitive->RemoveStaticMeshes();
-	}
-
-	FPrimitiveSceneInfo::AddStaticMeshes(RHICmdList, this, Primitives);
-}
-
-void FScene::UpdateStaticDrawLists()
-{
-	UE::RenderCommandPipe::FSyncScope SyncScope;
-
-	FScene* Scene = this;
-	ENQUEUE_RENDER_COMMAND(FUpdateDrawLists)(
-		[Scene](FRHICommandListImmediate& RHICmdList)
-		{
-			Scene->UpdateStaticDrawLists_RenderThread(RHICmdList);
 		});
 }
 
@@ -6965,7 +6932,6 @@ public:
 
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData&) override {}
 	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override {};
-	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) override {};	
 
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) override {}
 
@@ -7001,12 +6967,7 @@ void FRendererModule::RemoveScene(FSceneInterface* Scene)
 
 void FRendererModule::UpdateStaticDrawLists()
 {
-	// Update all static meshes in order to recache cached mesh draw commands.
-	check(IsInGameThread()); // AllocatedScenes is managed by the game thread
-	for (FSceneInterface* Scene : AllocatedScenes)
-	{
-		Scene->UpdateStaticDrawLists();
-	}
+	ensureMsgf(false, TEXT("UpdateStaticDrawLists is no longer implemented and will be removed, see UpdateStaticMeshesForMaterials."));
 }
 
 void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialResourcesToUpdate)
