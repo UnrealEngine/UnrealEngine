@@ -201,7 +201,10 @@ namespace UE::Interchange::Private
 				if (Map.value_components >=3)
 				{
 					const FString InputAttributeKey = InputName.ToString();
-					FLinearColor PropertyValue(Convert::ConvertVec4(Map.value_vec4) * Factor);
+
+					FLinearColor PropertyValue = (Map.value_components == 4) 
+					? FLinearColor(Convert::ConvertVec4(Map.value_vec4) * Factor)
+					: FLinearColor(Convert::ConvertVec3(Map.value_vec3) * Factor);
 					if (Filter(PropertyValue))
 					{
 						return MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
@@ -218,19 +221,19 @@ namespace UE::Interchange::Private
 				return MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, PropertyValue);
 			};
 
-			auto SetTextureFromMap = [&MaterialInstanceNode, &MaterialMapConverter, &bHasUVTransform](FName InputName, const ufbx_material_map& Map, float Factor) -> bool
+			auto SetTextureFromMap = [&MaterialInstanceNode, &MaterialMapConverter, &bHasUVTransform](FName InputName, const ufbx_material_map& Map, float Factor) -> const UInterchangeTexture2DNode*
 			{
 				const ufbx_texture* Texture = Map.texture_enabled ? Map.texture : nullptr;
 				if (!Texture)
 				{
-					return false;	
+					return nullptr;	
 				}
 
 				const UInterchangeTexture2DNode* TextureNode = MaterialMapConverter.CreateTexture2DNode(*Texture);
 
 				if (!TextureNode)
 				{
-					return false;
+					return nullptr;
 				}
 
 				MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
@@ -257,7 +260,7 @@ namespace UE::Interchange::Private
 				//}
 				// End of future handling of UV transform
 
-				return true;
+				return TextureNode;
 			};
 
 			bool bHasInput = false;
@@ -289,7 +292,9 @@ namespace UE::Interchange::Private
 				const float Factor = GET_VALLUE_FROM_FACTOR_MAP(Material->fbx.emission_factor);
 				const ufbx_material_map& Map = Material->fbx.emission_color;
 
-				bHasInput |= SetTextureFromMap(InputName, Map, Factor) ? true : SetColorFromMap(InputName, Map, Factor);
+				bHasInput |= SetTextureFromMap(InputName, Map, Factor) ? true 
+				: Convert::ConvertVec3(Material->fbx.emission_color.value_vec3).IsNearlyZero() ? false 
+				: SetColorFromMap(InputName, Map, Factor);
 			}
 
 			bool bIsPhong = false;
@@ -364,7 +369,7 @@ namespace UE::Interchange::Private
 
 			// Connect only if transparency is either a texture or different from 0.f
 			// Check fbx.transparency first...
-			if (!bOpaque && Material->fbx.transparency_color.has_value)
+			if (Material->fbx.transparency_color.has_value)
 			{
 				FName InputName = Phong::Parameters::Opacity;
 				const ufbx_material_map& ColorMap = Material->fbx.transparency_color;
@@ -375,29 +380,39 @@ namespace UE::Interchange::Private
 					FString HasOpacity{ TEXT("bHasOpacity") };
 					EBlendMode BlendMode = EBlendMode::BLEND_Translucent;
 
-					// The texture must be hooked to the OpacityMask when transparency_color.value_int is equal to 0
-					if (ColorMap.value_int == 0)
+					// When material is opaque but has texture this means it has opacity map
+					if (bOpaque && ColorMap.value_int == 0)
 					{
 						InputName = Phong::Parameters::OpacityMask;
 						BlendMode = EBlendMode::BLEND_Masked;
-						MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasOpacityMaskMap"), true);
 						HasOpacity += TEXT("Mask");
 					}
 
 					HasOpacity += TEXT("Map");
-					MaterialInstanceNode->AddStaticSwitchParameterValue(HasOpacity, true);
 					MaterialInstanceNode->SetCustomBlendMode(BlendMode);
-					
-					bHasInput |= SetTextureFromMap(InputName, ColorMap, 1.0f);
+
+					if (const UInterchangeTexture2DNode* Texture2DNode = SetTextureFromMap(InputName, ColorMap, 1.0f))
+					{
+						bHasInput = true;
+
+						// When alpha is present in the image use it as opacity, instead of RGB
+						if (Parser.DoesTextureHaveAlpha(*Texture2DNode->GetPayLoadKey(), *ColorMap.texture))
+						{
+							MaterialInstanceNode->AddScalarParameterValue(TEXT("OpacitySourceChannel"), 1);
+						}
+					}
 				}
 				else
 				{
-					const float TransparencyScalar = Factor * ColorMap.value_real;
-					const float OpacityScalar = 1.f - FMath::Clamp(TransparencyScalar, 0.f, 1.f);
-					if (OpacityScalar < 1.f)
+					if (!bOpaque)
 					{
-						MaterialInstanceNode->SetCustomBlendMode(EBlendMode::BLEND_Translucent);
-						bHasInput |= MaterialInstanceNode->AddScalarParameterValue(InputName.ToString(), OpacityScalar);
+						const float TransparencyScalar = Factor * ColorMap.value_real;
+						const float OpacityScalar = 1.f - FMath::Clamp(TransparencyScalar, 0.f, 1.f);
+						if (OpacityScalar < 1.f)
+						{
+							MaterialInstanceNode->SetCustomBlendMode(EBlendMode::BLEND_Translucent);
+							bHasInput |= MaterialInstanceNode->AddScalarParameterValue(InputName.ToString(), OpacityScalar);
+						}
 					}
 				}
 			}

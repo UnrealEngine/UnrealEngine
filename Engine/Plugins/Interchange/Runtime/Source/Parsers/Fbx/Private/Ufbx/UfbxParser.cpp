@@ -14,6 +14,7 @@
 #include "Mesh/InterchangeMeshPayload.h"
 #endif
 
+#include "IImageWrapperModule.h"
 #include "InterchangeCameraNode.h"
 #include "Fbx/InterchangeFbxMessages.h"
 #include "InterchangeHelper.h"
@@ -26,6 +27,7 @@
 #include "Serialization/MemoryWriter.h"
 
 #include "ufbx.c"
+#include "Modules/ModuleManager.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
 
@@ -632,6 +634,47 @@ bool FUfbxParser::FetchTexturePayload(const FString& PayloadKey, TOptional<TArra
 }
 
 #endif
+
+bool FUfbxParser::DoesTextureHaveAlpha(const FString& TextureFilename, const ufbx_texture& Texture)
+{
+	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+
+	TArray64<uint8> ImageData;
+	TConstArrayView64<uint8> ImageDataView;
+
+	if (Texture.content.data && (Texture.content.size > 0))
+	{
+		// embedded texture
+		ImageDataView = TConstArrayView64<uint8>(static_cast<const uint8*>(Texture.content.data), Texture.content.size);
+	}
+	else if (FFileHelper::LoadFileToArray(ImageData, *TextureFilename))
+	{
+		ImageDataView = ImageData;
+	}
+	else
+	{
+		return false;
+	}
+
+	switch (ImageWrapperModule.DetectImageFormat(ImageDataView.GetData(), ImageDataView.Num()))
+	{
+		case EImageFormat::Invalid:
+		// Early exit for Jpeg, which doesn't support alpha
+		case EImageFormat::JPEG:
+		case EImageFormat::GrayscaleJPEG:
+		case EImageFormat::UEJPEG:
+		case EImageFormat::GrayscaleUEJPEG:
+			return false;
+	};
+
+	FImage LoadedImage;
+	if (ImageWrapperModule.DecompressImage(ImageDataView.GetData(), ImageDataView.Num(), LoadedImage))
+	{
+		return FImageCore::DetectAlphaChannel(LoadedImage);
+	}
+
+	return false;
+}
 
 bool FUfbxParser::FetchAnimationBakeTransformPayload(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries,
                                                      const FString& ResultFolder, FCriticalSection* ResultPayloadsCriticalSection, TAtomic<int64>& UniqueIdCounter,

@@ -192,6 +192,7 @@ namespace UE::Interchange::Private
 		FString GetCameraName(const ufbx_camera& Camera) const;
 		FString GetLightName(const ufbx_light& Light) const;
 
+		static bool DoesTextureHaveAlpha(const FString& TextureFilename, const ufbx_texture& Texture);
 
 		static void ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode, const TOptional<FString>& PayloadKey = TOptional<FString>());
 

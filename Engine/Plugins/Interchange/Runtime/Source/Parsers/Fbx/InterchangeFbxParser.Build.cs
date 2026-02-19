@@ -40,6 +40,8 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"DeveloperSettings",
+					"ImageCore",
+					"ImageWrapper",
 					"InterchangeCommonParser",
 					"InterchangeMessages",
 					"InterchangeNodes",

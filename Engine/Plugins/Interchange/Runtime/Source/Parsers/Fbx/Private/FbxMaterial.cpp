@@ -5,6 +5,7 @@
 #include "FbxAPI.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
+#include "IImageWrapperModule.h"
 #include "Fbx/InterchangeFbxMessages.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialInstanceNode.h"
@@ -13,6 +14,7 @@
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureNode.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeFbxMaterial"
@@ -114,63 +116,96 @@ namespace UE
 				return TextureNode;
 			}
 
-			bool FFbxMaterial::ConvertPropertyToMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, FbxProperty& Property, float Factor, FName InputName, const TVariant<FLinearColor, float>& DefaultValue, bool bInverse)
+			void FFbxMaterial::ConvertValuePropertyToMaterialInstanceNode(UInterchangeMaterialInstanceNode* MaterialInstanceNode, FbxProperty& Property, float Factor, FName InputName, const TVariant<FLinearColor, float>& DefaultValue, bool bInverse)
 			{
 				using namespace Materials::Standard::Nodes;
 
-				const int32 TextureCount = Property.GetSrcObjectCount<FbxFileTexture>();
+				const FString InputAttributeKey = InputName.ToString();
+
 				const EFbxType DataType = Property.GetPropertyDataType().GetType();
-				FString InputToConnectTo = InputName.ToString();
-
-				if (TextureCount == 0)
+				if (DataType == eFbxDouble || DataType == eFbxFloat || DataType == eFbxInt)
 				{
-					const FString InputAttributeKey = InputName.ToString();
+					const float PropertyValue = Property.Get<float>() * Factor;
+					MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
+				}
+				else if (DataType == eFbxDouble3 || DataType == eFbxDouble4)
+				{
+					FbxDouble3 Color = DataType == eFbxDouble3 ? Property.Get<FbxDouble3>() : Property.Get<FbxDouble4>();
+					FVector3f FbxValue = FVector3f(Color[0], Color[1], Color[2]) * Factor;
+					FLinearColor PropertyValue = bInverse ? FVector3f::OneVector - FbxValue : FbxValue;
 
-					if (DataType == eFbxDouble || DataType == eFbxFloat || DataType == eFbxInt)
+					if (DefaultValue.IsType<FLinearColor>())
 					{
-						const float PropertyValue = Property.Get<float>() * Factor;
-						MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
+						MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
 					}
-					else if (DataType == eFbxDouble3 || DataType == eFbxDouble4)
+					else if (DefaultValue.IsType<float>())
 					{
-						FbxDouble3 Color = DataType == eFbxDouble3 ? Property.Get<FbxDouble3>() : Property.Get<FbxDouble4>();
-						FVector3f FbxValue = FVector3f(Color[0], Color[1], Color[2]) * Factor;
-						FLinearColor PropertyValue = bInverse ? FVector3f::OneVector - FbxValue : FbxValue;
-
-						if (DefaultValue.IsType<FLinearColor>())
-						{
-							MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
-						}
-						else if (DefaultValue.IsType<float>())
-						{
-							// We're connecting a linear color to a float input. Ideally, we'd go through a desaturate, but for now we'll just take the red channel and ignore the rest.
-							MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, PropertyValue.R);
-						}
+						// We're connecting a linear color to a float input. Ideally, we'd go through a desaturate, but for now we'll just take the red channel and ignore the rest.
+						MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, PropertyValue.R);
 					}
+				}
+			}
 
+			const UInterchangeTexture2DNode* FFbxMaterial::ConvertTexturePropertyToMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, FName InputName, FbxFileTexture* FbxTexture)
+			{
+				if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(FbxTexture, NodeContainer, MaterialInstanceNode))
+				{
+					MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
+					MaterialInstanceNode->AddScalarParameterValue(InputName.ToString() + TEXT("MapWeight"), 1.f);
+					return TextureNode;
+				}
+
+				if (!GIsAutomationTesting)
+				{
+					UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
+					Message->TextureName = FbxTexture ? UTF8_TO_TCHAR(FbxTexture->GetFileName()) : TEXT("Undefined");
+					Message->MaterialName = MaterialInstanceNode->GetDisplayLabel();
+				}
+				return nullptr;
+			}
+
+			bool FFbxMaterial::ConvertPropertyToMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, FbxProperty& Property, float Factor, FName InputName, const TVariant<FLinearColor, float>& DefaultValue, bool bInverse)
+			{
+				if (Property.GetSrcObjectCount<FbxFileTexture>() == 0)
+				{
+					ConvertValuePropertyToMaterialInstanceNode(MaterialInstanceNode, Property, Factor, InputName, DefaultValue, bInverse);
 					return true;
 				}
 
 				// Handles max one texture per property.
 				FbxFileTexture* FbxTexture = Property.GetSrcObject<FbxFileTexture>(0);
-				if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(FbxTexture, NodeContainer, MaterialInstanceNode))
-				{
-					MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
-					MaterialInstanceNode->AddScalarParameterValue(InputName.ToString() + TEXT("MapWeight"), 1.f);
-				}
-				else
-				{
-					if (!GIsAutomationTesting)
-					{
-						UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
-						Message->TextureName = FbxTexture ? UTF8_TO_TCHAR(FbxTexture->GetFileName()) : TEXT("Undefined");
-						Message->MaterialName = MaterialInstanceNode->GetDisplayLabel();
-					}
+				return ConvertTexturePropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, InputName, FbxTexture) != nullptr;
+			}
 
+			bool DoesTextureHaveAlpha(const FString& TextureFilename)
+			{
+				IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+
+				TArray64<uint8> ImageData;
+
+				if (!FFileHelper::LoadFileToArray(ImageData, *TextureFilename) || ImageData.IsEmpty())
+				{
 					return false;
 				}
 
-				return true;
+				switch (ImageWrapperModule.DetectImageFormat(ImageData.GetData(), ImageData.Num()))
+				{
+					case EImageFormat::Invalid:
+						// Early exit for Jpeg, which doesn't support alpha
+					case EImageFormat::JPEG:
+					case EImageFormat::GrayscaleJPEG:
+					case EImageFormat::UEJPEG:
+					case EImageFormat::GrayscaleUEJPEG:
+						return false;
+				}
+
+				FImage LoadedImage;
+				if (ImageWrapperModule.DecompressImage(ImageData.GetData(), ImageData.Num(), LoadedImage))
+				{
+					return FImageCore::DetectAlphaChannel(LoadedImage);
+				}
+
+				return false;
 			}
 
 			const UInterchangeMaterialInstanceNode* FFbxMaterial::AddMaterialInstanceNode(FbxSurfaceMaterial* SurfaceMaterial, UInterchangeBaseNodeContainer& NodeContainer)
@@ -308,8 +343,26 @@ namespace UE
 							}
 
 							MaterialInstanceNode->SetCustomBlendMode(BlendMode);
-							
-							bHasInput |= ConvertPropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, MaterialProperty, Factor, InputName, DefaultValue, true);
+
+							if (MaterialProperty.GetSrcObjectCount<FbxFileTexture>() == 0)
+							{
+								ConvertValuePropertyToMaterialInstanceNode(MaterialInstanceNode, MaterialProperty, Factor, InputName, DefaultValue, true);
+								bHasInput = true;
+							}
+							else
+							{
+								FbxFileTexture* FbxTexture = MaterialProperty.GetSrcObject<FbxFileTexture>(0);
+								if (const UInterchangeTexture2DNode* Texture2DNode = ConvertTexturePropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, InputName, FbxTexture))
+								{
+									bHasInput = true;
+
+									// When alpha is present in the image use it as opacity, instead of RGB
+									if (DoesTextureHaveAlpha(*Texture2DNode->GetPayLoadKey()))
+									{
+										MaterialInstanceNode->AddScalarParameterValue(TEXT("OpacitySourceChannel"), 1);
+									}
+								}
+							}
 						}
 						else
 						{
