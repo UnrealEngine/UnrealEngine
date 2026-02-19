@@ -43,7 +43,22 @@ namespace UE::Audio::Insights
 		OnTimeControlMethodReset.Broadcast();
 	}
 
-	double FAudioInsightsTimingViewExtender::GetCurrentDurationSeconds() const
+	void FAudioInsightsTimingViewExtender::StopProcessingNewMessages()
+	{
+		CacheAndProcessMessageStatus = ECacheAndProcess::CacheLatestNoProcess;
+	}
+
+	void FAudioInsightsTimingViewExtender::StopCachingAndProcessingNewMessages()
+	{
+		CacheAndProcessMessageStatus = ECacheAndProcess::None;
+	}
+
+	TRange<double> FAudioInsightsTimingViewExtender::GetPlottingRange() const 
+	{
+		return PlottingRange;
+	}
+
+	double FAudioInsightsTimingViewExtender::GetCurrentTraceDurationSeconds() const
 	{
 		return TraceDurationSeconds;
 	}
