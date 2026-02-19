@@ -128,7 +128,6 @@ namespace UnrealBuildTool
 		private string? UPLHashCode = null;
 		private bool ARCorePluginEnabled = false;
 		private bool FacebookPluginEnabled = false;
-		private bool OculusMobilePluginEnabled = false;
 		private bool EOSSDKPluginEnabled = false;
 		private UnrealArchitectures? Architectures = null;
 
@@ -141,7 +140,6 @@ namespace UnrealBuildTool
 			// check if certain plugins are enabled
 			ARCorePluginEnabled = false;
 			FacebookPluginEnabled = false;
-			OculusMobilePluginEnabled = false;
 			EOSSDKPluginEnabled = false;
 			ActiveUPLFiles = "";
 			foreach (string Plugin in inPluginExtraData)
@@ -159,13 +157,6 @@ namespace UnrealBuildTool
 				if (Plugin.Contains("GoogleARCoreBase_APL", StringComparison.Ordinal))
 				{
 					ARCorePluginEnabled = true;
-					continue;
-				}
-
-				// check if the Oculus Mobile plugin was enabled
-				if (Plugin.Contains("OculusMobile_APL", StringComparison.Ordinal))
-				{
-					OculusMobilePluginEnabled = true;
 					continue;
 				}
 
@@ -351,35 +342,14 @@ namespace UnrealBuildTool
 			return bUseExternalFilesDir;
 		}
 
-		public List<string> GetTargetOculusMobileDevices(ConfigHierarchy Ini)
-		{
-			// always false if the Oculus Mobile plugin wasn't enabled
-			if (!OculusMobilePluginEnabled)
-			{
-				return new List<string>();
-			}
-
-			List<string>? OculusMobileDevices;
-			bool result = Ini.GetArray("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "PackageForOculusMobile", out OculusMobileDevices);
-			if (!result || OculusMobileDevices == null)
-			{
-				OculusMobileDevices = new List<string>();
-			}
-
-			return OculusMobileDevices;
-		}
-
 		public bool IsPackagingForMetaQuest(string CookFlavor, ConfigHierarchy? Ini = null)
 		{
 			// make a new one if one wasn't passed in
 			Ini ??= GetConfigCacheIni(ConfigHierarchyType.Engine);
 
-			List<string> TargetOculusDevices = GetTargetOculusMobileDevices(Ini); // Backcompat for deprecated oculus device target setting
-			bool bTargetOculusDevices = (TargetOculusDevices != null && TargetOculusDevices.Count > 0); // Backcompat for deprecated oculus device target setting
-
 			bool result = Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bPackageForMetaQuest", out bool bPackageForMetaQuest);
 
-			return (result && bPackageForMetaQuest) || bTargetOculusDevices || CookFlavor == "_OpenXR";
+			return (result && bPackageForMetaQuest) || CookFlavor == "_OpenXR";
 		}
 
 		public bool DisableVerifyOBBOnStartUp(ConfigHierarchy? Ini = null)

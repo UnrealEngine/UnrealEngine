@@ -2,16 +2,10 @@
 <root xmlns:android="http://schemas.android.com/apk/res/android">
 	<init>
 		<log text="WebBrowserWidget Plugin Init"/>
-		<setBoolFromPropertyContains result="bPackageForOculusQuest" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="PackageForOculusMobile" contains="Quest"/>
-		<setBoolFromPropertyContains result="bPackageForOculusQuest2" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="PackageForOculusMobile" contains="Quest2"/>
-		<setBoolFromPropertyContains result="bPackageForOculusQuestPro" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="PackageForOculusMobile" contains="QuestPro"/>
 
-		<setBoolOr result="bPackageForOculusMobile" 
-			arg1="$B(bPackageForOculusQuest)" arg2="$B(bPackageForOculusQuest2)"/>
-		<setBoolOr result="bPackageForOculusMobile" 
-			arg1="$B(bPackageForOculusMobile)" arg2="$B(bPackageForOculusQuestPro)"/>
+		<setBoolFromProperty result="bPackageForMetaQuest" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bPackageForMetaQuest" default="false"/>
 
-		<if condition="bPackageForOculusMobile">
+		<if condition="bPackageForMetaQuest">
 			<true>
 				<log text="Adding com.oculus.always_draw_view_root for Oculus devices to manifest for hardware acceleration."/>
 			</true>
@@ -19,7 +13,7 @@
 	</init>
 
 	<androidManifestUpdates>
-		<if condition="bPackageForOculusMobile">
+		<if condition="bPackageForMetaQuest">
 			<true>
 				<addElements tag="application">
 					<meta-data android:name="com.oculus.always_draw_view_root" android:value="true"/>

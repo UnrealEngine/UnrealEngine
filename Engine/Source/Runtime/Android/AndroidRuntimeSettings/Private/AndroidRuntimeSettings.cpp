@@ -86,19 +86,7 @@ void UAndroidRuntimeSettings::HandlesRGBHWSupport()
 
 void UAndroidRuntimeSettings::HandleMetaQuestSupport()
 {
-	// PackageForOculusMobile doesn't get loaded since it's marked as deprecated, so it needs to be read directly from the config
-	TArray<FString> PackageList;
-	GConfig->GetArray(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), *FString("+").Append(GET_MEMBER_NAME_STRING_CHECKED(UAndroidRuntimeSettings, PackageForOculusMobile)), PackageList, GetDefaultConfigFilename());
-
 	FString SupportedDevicesTag("<meta-data android:name=\"com.oculus.supportedDevices\"");
-	if (PackageList.Num() > 0)
-	{
-		bPackageForMetaQuest = true;
-		// Clean ExtraApplications metadata so that the updated list of supported devices will be added further down.
-		RemoveExtraApplicationTag(SupportedDevicesTag);
-		// Use TryUpdateDefaultConfigFile() instead of UpdateSinglePropertyInConfigFile() so that the PackageForOculusMobile will also get cleared
-		TryUpdateDefaultConfigFile();
-	}
 
 	// Automatically disable x86_64, and Vulkan Desktop if building for Meta Quest devices and switch to appropriate alternatives
 	if (bPackageForMetaQuest)
@@ -168,8 +156,15 @@ void UAndroidRuntimeSettings::RemoveExtraApplicationTag(FString TagToRemove)
 	if (StartIndex != INDEX_NONE)
 	{
 		int32 EndIndex = ExtraApplicationSettings.Find(">", ESearchCase::IgnoreCase, ESearchDir::FromStart, StartIndex);
-		ExtraApplicationSettings.RemoveAt(StartIndex, EndIndex - StartIndex + 1);
-		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, ExtraApplicationSettings)), GetDefaultConfigFilename());
+		if (EndIndex == INDEX_NONE)
+		{
+			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("RemoveExtraApplicationTag found what looks like corrupt xml, cannot remove tag.\n"));
+		}
+		else
+		{
+			ExtraApplicationSettings.RemoveAt(StartIndex, EndIndex - StartIndex + 1);
+			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, ExtraApplicationSettings)), GetDefaultConfigFilename());
+		}
 	}
 }
 

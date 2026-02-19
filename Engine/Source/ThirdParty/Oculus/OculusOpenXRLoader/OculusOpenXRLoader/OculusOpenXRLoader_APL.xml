@@ -9,11 +9,6 @@
 			<setBool result="bCpuArchSupported" value="true"/>
 		</isArch>
 		<setBoolFromProperty result="bPackageForMetaQuest" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bPackageForMetaQuest" default="false"/>
-		<!-- Backcompat for deprecated oculus device target setting -->
-		<setBoolFromPropertyContains result="bPackageForOculusQuest" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="PackageForOculusMobile" contains="Quest"/>
-		<setBoolFromPropertyContains result="bPackageForOculusQuest2" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="PackageForOculusMobile" contains="Quest2"/>
-		<setBoolOr result="bPackageForMetaQuest" arg1="$B(bPackageForMetaQuest)" arg2="$B(bPackageForOculusQuest)"/>
-		<setBoolOr result="bPackageForMetaQuest" arg1="$B(bPackageForMetaQuest)" arg2="$B(bPackageForOculusQuest2)"/>
 
 		<setBoolIsEqual result="bXR" arg1="$S(CookFlavor)" arg2="_OpenXR"/>
 		<setBoolOr result="bPackageForMetaQuest" arg1="$B(bPackageForMetaQuest)" arg2="$B(bXR)"/>
@@ -88,16 +83,6 @@
 				<loopElements tag="application">
 					<!-- Add SupportedDevices Tag -->
 					<setString result="devicesString" value="" />
-					<if condition="bPackageForOculusQuest">
-						<true>
-							<setStringAdd result="devicesString" arg1="$S(devicesString)" arg2="quest|" />
-						</true>
-					</if>
-					<if condition="bPackageForOculusQuest2">
-						<true>
-							<setStringAdd result="devicesString" arg1="$S(devicesString)" arg2="quest2|" />
-						</true>
-					</if>
 					<setIntLength result="devicesStringLength" source="$S(devicesString)"/>
 					<setBoolIsGreater result="bDevicesSupported" arg1="$I(devicesStringLength)" arg2="0"/>
 					<if condition="bDevicesSupported">
