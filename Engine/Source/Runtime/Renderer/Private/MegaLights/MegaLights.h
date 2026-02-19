@@ -96,8 +96,8 @@ namespace MegaLights
 	uint32 GetSampleMargin();
 	float GetMinSampleWeightEstimate();
 
-	bool HasWarning(const FSceneViewFamily& ViewFamily);
-	void WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer);
+	bool HasWarning(const FViewInfo& View);
+	void WriteWarnings(const FViewInfo& View, FScreenMessageWriter& Writer);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FTileClassifyParameters, )
 		SHADER_PARAMETER(float, MegaLightsHistoryDistanceThreshold)

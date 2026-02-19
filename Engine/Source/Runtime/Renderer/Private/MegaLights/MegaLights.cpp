@@ -2435,41 +2435,14 @@ namespace MegaLights
 		return CVarMegaLightsDirectionalLights.GetValueOnRenderThread() && LightBufferModeCVar->GetInt() == 0;
 	}
 
-	bool IsAnyViewVisualizingMegaLights(const FSceneViewFamily& ViewFamily)
+	bool IsViewVisualizingMegaLights(const FViewInfo& View)
 	{
-		for (int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ++ViewIndex)
-		{
-			const FSceneView* SceneView = ViewFamily.Views[ViewIndex];
-
-			if (SceneView && SceneView->bIsViewInfo)
-			{
-				const FViewInfo& View = *(const FViewInfo*)SceneView;
-
-				if (MegaLights::GetVisualizeLightComplexityTarget(View) != EMegaLightsDebugTarget::None)
-				{
-					return true;
-				}
-
-				if (MegaLights::GetVisualizeMode(View) > 0)
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
-	bool HasWarning(const FSceneViewFamily& ViewFamily)
-	{
-		const bool bRequested = IsRequested(ViewFamily);
-
-		if (bRequested && (!HasRequiredTracingData(ViewFamily) || IsMissingDirectionalLightData(ViewFamily)))
+		if (MegaLights::GetVisualizeLightComplexityTarget(View) != EMegaLightsDebugTarget::None)
 		{
 			return true;
 		}
 
-		if (!bRequested && IsAnyViewVisualizingMegaLights(ViewFamily))
+		if (MegaLights::GetVisualizeMode(View) > 0)
 		{
 			return true;
 		}
@@ -2477,16 +2450,48 @@ namespace MegaLights
 		return false;
 	}
 
-	void WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer)
+	bool IsViewVisualizingMegaLightsFrontLayerTranslucency(const FViewInfo& View)
 	{
-		if (!HasWarning(ViewFamily))
+		if (MegaLights::GetVisualizeLightComplexityTarget(View) == EMegaLightsDebugTarget::FrontLayerTranslucency)
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	bool HasWarning(const FViewInfo& View)
+	{
+		const bool bRequested = IsRequested(*View.Family);
+
+		if (bRequested && (!HasRequiredTracingData(*View.Family) || IsMissingDirectionalLightData(*View.Family)))
+		{
+			return true;
+		}
+
+		if (!bRequested && IsViewVisualizingMegaLights(View))
+		{
+			return true;
+		}
+
+		if (bRequested && !UseFrontLayerTranslucencyDirectLighting(View) && IsViewVisualizingMegaLightsFrontLayerTranslucency(View))
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	void WriteWarnings(const FViewInfo& View, FScreenMessageWriter& Writer)
+	{
+		if (!HasWarning(View))
 		{
 			return;
 		}
 
-		const bool bRequested = IsRequested(ViewFamily);
+		const bool bRequested = IsRequested(*View.Family);
 
-		if (bRequested && !HasRequiredTracingData(ViewFamily))
+		if (bRequested && !HasRequiredTracingData(*View.Family))
 		{
 			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplay", "MegaLights is enabled, but has no ray tracing data and won't operate correctly.");
 			Writer.DrawLine(MainMessage);
@@ -2517,7 +2522,7 @@ namespace MegaLights
 				Writer.DrawLine(Message);
 			}
 
-			if (!ViewFamily.Views[0]->IsRayTracingAllowedForView())
+			if (!View.Family->Views[0]->IsRayTracingAllowedForView())
 			{
 				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToView", "- Ray Tracing not allowed on the View.");
 				Writer.DrawLine(Message);
@@ -2528,15 +2533,22 @@ namespace MegaLights
 #endif
 		}
 
-		if (bRequested && IsMissingDirectionalLightData(ViewFamily))
+		if (bRequested && IsMissingDirectionalLightData(*View.Family))
 		{
 			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDirectionalLights", "MegaLights requires r.Forward.LightBuffer.Mode > 0 when using r.MegaLights.DirectionalLights=1.");
 			Writer.DrawLine(MainMessage);
 		}
 
-		if (!bRequested && IsAnyViewVisualizingMegaLights(ViewFamily))
+		if (!bRequested && IsViewVisualizingMegaLights(View))
 		{
 			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantVisualize", "MegaLights visualization is enabled but cannot render, because MegaLights is disabled. Check PPV setting, r.MegaLights.Allowed, showflags, and platform support.");
+			Writer.DrawLine(Message);
+		}
+
+		if (bRequested && !UseFrontLayerTranslucencyDirectLighting(View) && IsViewVisualizingMegaLightsFrontLayerTranslucency(View))
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantVisualizeFrontLayerTranslucency", 
+				"MegaLights Front Layer Translucency visualization is enabled but cannot render, because the feature is disabled. Check PPV setting, project setting, r.MegaLights.FrontLayerTranslucency.Allowed, showflags, and platform support.");
 			Writer.DrawLine(Message);
 		}
 	}

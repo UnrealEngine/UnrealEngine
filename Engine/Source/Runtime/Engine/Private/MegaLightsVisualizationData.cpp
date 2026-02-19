@@ -54,7 +54,7 @@ void FMegaLightsVisualizationData::Initialize()
 
 		AddVisualizationMode(
 			TEXT("LightComplexity_FrontLayerTranslucency"),
-			LOCTEXT("LumenComplexityFrontLayerTranslucency", "FrontLayerTranslucency"),
+			LOCTEXT("LumenComplexityFrontLayerTranslucency", "Front Layer Translucency"),
 			LOCTEXT("LumenComplexityFrontLayerTranslucencyDesc", "Visualizes MegaLights light complexity for front layer translucency pixels"),
 			EModeType::LightComplexity,
 			EModeID::LightComplexity_FrontLayerTranslucency,
