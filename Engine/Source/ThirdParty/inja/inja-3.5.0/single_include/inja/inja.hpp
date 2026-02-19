@@ -124,9 +124,13 @@ std::abort();                 \
 
 namespace inja {
 
+// BEGIN EPIC MODS
+class Renderer;
+
 using Arguments = std::vector<const json*>;
-using CallbackFunction = std::function<json(Arguments& args)>;
-using VoidCallbackFunction = std::function<void(Arguments& args)>;
+using CallbackFunction = std::function<json(Renderer* renderer, Arguments& args)>;
+using VoidCallbackFunction = std::function<void(Renderer* renderer, Arguments& args)>;
+// END EPIC MODS
 
 /*!
  * \brief Class for builtin functions and user-defined callbacks.
@@ -302,7 +306,11 @@ struct ParserError : public InjaError {
 };
 
 struct RenderError : public InjaError {
-  explicit RenderError(const std::string& message, SourceLocation location): InjaError("render_error", message, location) {}
+// BEGIN EPIC MODS
+  const std::string templatecontent;
+
+  explicit RenderError(const std::string& message, SourceLocation location, const std::string& templatecontent): InjaError("render_error", message, location), templatecontent(templatecontent) {}
+// END EPIC MODS
 };
 
 struct FileError : public InjaError {
@@ -2213,6 +2221,9 @@ class Renderer : public NodeVisitor {
   const FunctionStorage& function_storage;
 
   const Template* current_template;
+  // BEGIN EPIC MODS
+  const AstNode* current_node = nullptr;
+  // END EPIC MODS
   size_t current_level {0};
   std::vector<const Template*> template_stack;
   std::vector<const BlockStatementNode*> block_statement_stack;
@@ -2288,8 +2299,20 @@ class Renderer : public NodeVisitor {
 
   void throw_renderer_error(const std::string& message, const AstNode& node) {
     const SourceLocation loc = get_source_location(current_template->content, node.pos);
-    INJA_THROW(RenderError(message, loc));
+    // BEGIN EPIC MODS
+    INJA_THROW(RenderError(message, loc, current_template->content));
+    // END EPIC MODS
   }
+
+  // BEGIN EPIC MODS
+public:
+  void throw_renderer_error(const std::string& message) {
+    if(current_node) {
+      throw_renderer_error(message, *current_node);
+    }
+  }
+private:
+  // END EPIC MODS
 
   void make_result(const json&& result) {
     auto result_ptr = std::make_shared<json>(result);
@@ -2384,7 +2407,11 @@ class Renderer : public NodeVisitor {
       const auto function_data = function_storage.find_function(node.name, 0);
       if (function_data.operation == FunctionStorage::Operation::Callback) {
         Arguments empty_args {};
-        const auto value = std::make_shared<json>(function_data.callback(empty_args));
+        // BEGIN EPIC MODS
+        current_node = &node;
+        const auto value = std::make_shared<json>(function_data.callback(this, empty_args));
+        current_node = nullptr;
+        // END EPIC MODS
         data_tmp_stack.push_back(value);
         data_eval_stack.push(value.get());
       } else {
@@ -2493,12 +2520,28 @@ class Renderer : public NodeVisitor {
       data_eval_stack.push(&container->at(id_node->name));
     } break;
     case Op::At: {
+      // BEGIN EPIC MODS
       const auto args = get_arguments<2>(node);
       if (args[0]->is_object()) {
-        data_eval_stack.push(&args[0]->at(args[1]->get<std::string>()));
+        if(!args[1]->is_string()) {
+          throw_renderer_error("invalid non-string key '"+args[1]->dump()+"' when invoking 'at'.", node);
+        }
+        const std::string& at_key = args[1]->get<std::string>();
+        if(!args[0]->contains(at_key)) {
+          throw_renderer_error("invalid key '"+at_key+"' when invoking 'at'.", node);
+        }
+        data_eval_stack.push(&args[0]->at(at_key));
       } else {
-        data_eval_stack.push(&args[0]->at(args[1]->get<int>()));
+        if(!args[1]->is_number_integer()) {
+          throw_renderer_error("invalid non-int index '"+args[1]->dump()+"' when invoking 'at'.", node);
+        }
+        const int at_index = args[1]->get<int>();
+        if (at_index < 0 || at_index >= args[0]->size()) {
+          throw_renderer_error("invalid index '"+args[1]->dump()+"' when invoking 'at'.", node);
+        }
+        data_eval_stack.push(&args[0]->at(at_index));
       }
+      // END EPIC MODS
     } break;
     case Op::Capitalize: {
       auto result = get_arguments<1>(node)[0]->get<json::string_t>();
@@ -2622,7 +2665,11 @@ class Renderer : public NodeVisitor {
     } break;
     case Op::Callback: {
       auto args = get_argument_vector(node);
-      make_result(node.callback(args));
+      // BEGIN EPIC MODS
+      current_node = &node;
+      make_result(node.callback(this, args));
+      current_node = nullptr;
+      // END EPIC MODS
     } break;
     case Op::Super: {
       const auto args = get_argument_vector(node);
@@ -3027,10 +3074,12 @@ public:
   @brief Adds a void callback with given number or arguments
   */
   void add_void_callback(const std::string& name, int num_args, const VoidCallbackFunction& callback) {
-    function_storage.add_callback(name, num_args, [callback](Arguments& args) {
-      callback(args);
+  // BEGIN EPIC MODS
+    function_storage.add_callback(name, num_args, [callback](Renderer* renderer, Arguments& args) {
+      callback(renderer, args);
       return json();
     });
+  // END EPIC MODS
   }
 
   /** Includes a template with a given name into the environment.
