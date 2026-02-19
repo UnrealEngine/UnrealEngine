@@ -408,9 +408,10 @@ namespace HordeServer.Server
 				throw new StructuredRpcException(StatusCode.NotFound, $"Missing tool version {version}");
 			}
 
-			await using Stream stream = await deployment.OpenZipStreamAsync(context.CancellationToken);
-			using (IMemoryOwner<byte> buffer = MemoryPool<byte>.Shared.Rent(128 * 1024))
+			try
 			{
+				await using Stream stream = await deployment.OpenZipStreamAsync(context.CancellationToken);
+				using IMemoryOwner<byte> buffer = MemoryPool<byte>.Shared.Rent(128 * 1024);
 				long totalWritten = 0;
 				for (; ; )
 				{
@@ -427,6 +428,10 @@ namespace HordeServer.Server
 					totalWritten += response.Data.Length;
 				}
 				_logger.LogInformation("Agent software zip is {Size:n0} bytes", totalWritten);
+			}
+			catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+			{
+				_logger.LogDebug("DownloadSoftware stream for {ToolId} cancelled by client", toolId);
 			}
 		}
 
