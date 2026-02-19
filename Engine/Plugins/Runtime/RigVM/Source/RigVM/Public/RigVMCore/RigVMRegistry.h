@@ -546,11 +546,14 @@ protected:
 			// First, take the actual underlying lock.
 			if (DesiredLockType == LockType_Read)
 			{
-				// Only attempt to lock if we're not already holding the write lock.
-				if (Registry->WriteLockOwnerThread != FPlatformTLS::GetCurrentThreadId())
+				// Only attempt to lock if we're not already holding a write lock.
+				if (Registry->WriteLockOwnerThread == FPlatformTLS::GetCurrentThreadId())
 				{
-					Registry->Lock.ReadLock();
+					bLockEnabled = false;
+					return;
 				}
+				
+				Registry->Lock.ReadLock();
 			}
 			else if (DesiredLockType == LockType_Write)
 			{
@@ -627,10 +630,9 @@ protected:
 				ensure(CurrentLockCount >= 0);
 				
 				// If we were already holding the write lock, we didn't apply a subsequent read lock.
-				if (Registry->WriteLockOwnerThread != FPlatformTLS::GetCurrentThreadId())
-				{
-					Registry->Lock.ReadUnlock();
-				}
+				ensure (Registry->WriteLockOwnerThread != FPlatformTLS::GetCurrentThreadId());
+
+				Registry->Lock.ReadUnlock();
 			}
 			else if (DesiredLockType == LockType_Write)
 			{
@@ -674,6 +676,8 @@ public:
 		: FConditionalReadScopeLock(FRigVMRegistry_RWLock::Get(), bInLockEnabled)
 		{
 		}
+
+		UE_NONCOPYABLE(FConditionalReadScopeLock);
 	};
 
 	class FConditionalWriteScopeLock : public FConditionalScopeLock
@@ -688,6 +692,8 @@ public:
 		: FConditionalWriteScopeLock(FRigVMRegistry_RWLock::Get(), bInLockEnabled)
 		{
 		}
+
+		UE_NONCOPYABLE(FConditionalWriteScopeLock);
 	};
 
 	class FSuspendPluginUnmounting
