@@ -1513,9 +1513,9 @@ const FConfigSection* FConfigFile::FindOrAddConfigSection(const FString& Section
 	return FindOrAddSectionInternal(SectionName);
 }
 
-bool FConfigFile::Combine(const FString& Filename)
+bool FConfigFile::Combine(const FString& Filename, bool bHandleSymbolCommands)
 {
-	return FillFileFromDisk(Filename, true);
+	return FillFileFromDisk(Filename, bHandleSymbolCommands);
 }
 
 void FConfigFile::Shrink()
@@ -2134,9 +2134,9 @@ bool FConfigFile::FillFileFromDisk(const FString& Filename, bool bHandleSymbolCo
 	return ::FillFileFromDisk(this, Filename, bHandleSymbolCommands);
 }
 
-void FConfigFile::CombineFromBuffer(const FString& Buffer, const FString& FileHint)
+void FConfigFile::CombineFromBuffer(const FString& Buffer, const FString& FileHint, bool bHandleSymbolCommands)
 {
-	::FillFileFromBuffer(this, Buffer, true, FileHint);
+	::FillFileFromBuffer(this, Buffer, bHandleSymbolCommands, FileHint);
 }
 
 /**

@@ -437,15 +437,6 @@ EVisibility SSettingsEditor::HandleSettingsBoxVisibility() const
 	return EVisibility::Hidden;
 }
 
-void ShowNotification(const FText& Text, SNotificationItem::ECompletionState CompletionState)
-{
-	FNotificationInfo Notification(Text);
-	Notification.ExpireDuration = 3.f;
-	Notification.bUseSuccessFailIcons = false;
-
-	FSlateNotificationManager::Get().AddNotification(Notification)->SetCompletionState(CompletionState);
-}
-
 FReply SSettingsEditor::HandleExportButtonClicked()
 {
 	const FString DefaultFileName = FString::Printf(TEXT("%s Settings Backup %s.ini"), *Model->GetSettingsContainer()->GetName().ToString(), *FDateTime::Now().ToString(TEXT("%Y-%m-%d %H%M%S")));
@@ -465,7 +456,7 @@ FReply SSettingsEditor::HandleExportButtonClicked()
 		const FString DestinationFilePath = OutSaveFiles[0];
 		if (GConfig->FindBranch(*DestinationFilePath, DestinationFilePath))
 		{
-			ShowNotification(LOCTEXT("ExportSettingsExistingFileFailure", "Export settings failed. Cannot use a file that is already part of the config system."), SNotificationItem::CS_Fail);
+			SSettingsSectionHeader::ShowNotification(LOCTEXT("ExportSettingsExistingFileFailure", "Export settings failed. Cannot use a file that is already part of the config system."), SNotificationItem::CS_Fail);
 			return FReply::Handled();
 		}
 
@@ -492,7 +483,7 @@ FReply SSettingsEditor::HandleExportButtonClicked()
 			}
 			else
 			{
-				ShowNotification(LOCTEXT("ExportSettingsExistingTempFolderFailure", "Export settings failed. TempExport folder already exists under project Saved folder."), SNotificationItem::CS_Fail);
+				SSettingsSectionHeader::ShowNotification(LOCTEXT("ExportSettingsExistingTempFolderFailure", "Export settings failed. TempExport folder already exists under project Saved folder."), SNotificationItem::CS_Fail);
 				return FReply::Handled();
 			}
 		}
@@ -521,7 +512,7 @@ FReply SSettingsEditor::HandleExportButtonClicked()
 					continue;
 				}
 
-				TempBranch.InMemoryFile.Combine(TempDestinationFilePath);
+				TempBranch.InMemoryFile.Combine(TempDestinationFilePath, /** HandleSymbolCommands */false);
 				IFileManager::Get().Delete(*TempDestinationFilePath);
 
 				TArray<FString> AdditionalFiles;
@@ -542,11 +533,11 @@ FReply SSettingsEditor::HandleExportButtonClicked()
 
 		IFileManager::Get().DeleteDirectory(*TempDestinationFolder, bDeleteDirectoryRequireExists, bDeleteDirectoryRecursively);
 
-		ShowNotification(LOCTEXT("ExportSettingsSuccess", "Export settings succeeded"), SNotificationItem::CS_Success);
+		SSettingsSectionHeader::ShowNotification(LOCTEXT("ExportSettingsSuccess", "Export settings succeeded"), SNotificationItem::CS_Success, DestinationFilePath);
 		return FReply::Handled();
 	}
 
-	ShowNotification(LOCTEXT("ExportSettingsFailure", "Export settings failed"), SNotificationItem::CS_Fail);
+	SSettingsSectionHeader::ShowNotification(LOCTEXT("ExportSettingsFailure", "Export settings failed"), SNotificationItem::CS_Fail);
 	return FReply::Handled();
 }
 
@@ -579,11 +570,11 @@ FReply SSettingsEditor::HandleImportButtonClicked()
 			}
 		}
 
-		ShowNotification(LOCTEXT("ImportSettingsSuccess", "Import settings succeeded"), SNotificationItem::CS_Success);
+		SSettingsSectionHeader::ShowNotification(LOCTEXT("ImportSettingsSuccess", "Import settings succeeded"), SNotificationItem::CS_Success);
 	}
 	else
 	{
-		ShowNotification(LOCTEXT("ImportSettingsFailure", "Import settings failed"), SNotificationItem::CS_Fail);
+		SSettingsSectionHeader::ShowNotification(LOCTEXT("ImportSettingsFailure", "Import settings failed"), SNotificationItem::CS_Fail);
 	}
 
 	return FReply::Handled();

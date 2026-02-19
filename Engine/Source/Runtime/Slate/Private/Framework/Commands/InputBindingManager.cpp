@@ -245,6 +245,16 @@ void FUserDefinedChords::SaveChords() const
 			ChordJsonArray.Add(EscapedContent);
 		}
 
+		// Remove all sections not related to keybinds...
+		TArray<FString> SectionNames;
+		if (GConfig->GetSectionNames(GEditorKeyBindingsIni, SectionNames))
+		{
+			for (const FString& SectionKey : SectionNames)
+			{
+				GConfig->EmptySection(*SectionKey, GEditorKeyBindingsIni);
+			}
+		}
+
 		GConfig->SetArray(TEXT("UserDefinedChords"), TEXT("UserDefinedChords"), ChordJsonArray, GEditorKeyBindingsIni);
 
 		// Clean up old keys (if they still exist)

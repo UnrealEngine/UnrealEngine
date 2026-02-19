@@ -26,6 +26,31 @@
 bool bHideSetAsDefaultButton = false;
 FAutoConsoleVariableRef CVarHideSetAsDefaultButton(TEXT("SettingsEditor.HideSetAsDefaultButton"), bHideSetAsDefaultButton, TEXT("Hide the Settings Editor button to save to default config."));
 
+void SSettingsSectionHeader::ShowNotification(const FText& InText, SNotificationItem::ECompletionState InCompletionState, FString InNavigateTo)
+{
+	FNotificationInfo Notification(InText);
+	Notification.ExpireDuration = 10.f;
+	Notification.bFireAndForget = true;
+	Notification.bUseSuccessFailIcons = false;
+
+	if (!InNavigateTo.IsEmpty())
+	{
+		Notification.Hyperlink = FSimpleDelegate::CreateLambda([InNavigateTo]()
+			{
+				IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+				if (PlatformFile.FileExists(*InNavigateTo) || PlatformFile.DirectoryExists(*InNavigateTo))
+				{
+					// Navigate in explorer
+					FPlatformProcess::ExploreFolder(*InNavigateTo);
+				}
+			}
+		);
+		Notification.HyperlinkText = LOCTEXT("NavigateToFile", "Navigate to file");
+	}
+
+	FSlateNotificationManager::Get().AddNotification(Notification)->SetCompletionState(InCompletionState);
+}
+
 void SSettingsSectionHeader::Construct(const FArguments& InArgs, const UObject* InSettingsObject, ISettingsEditorModelPtr InModel, TSharedPtr<IDetailsView> InDetailsView, const TSharedPtr<ITableRow>& InTableRow)
 {
 	Model = InModel;
@@ -219,7 +244,7 @@ FReply SSettingsSectionHeader::HandleExportButtonClicked()
 		{
 			if(SettingsSection->Export(OutFiles[0]))
 			{
-				ShowNotification(LOCTEXT("ExportSettingsSuccess", "Export settings succeeded"), SNotificationItem::CS_Success);
+				ShowNotification(LOCTEXT("ExportSettingsSuccess", "Export settings succeeded"), SNotificationItem::CS_Success, OutFiles[0]);
 			}
 			else
 			{
@@ -504,15 +529,6 @@ bool SSettingsSectionHeader::MakeDefaultConfigFileWritable()
 	FString AbsoluteConfigFilePath = GetDefaultConfigFilePath();
 
 	return SettingsHelpers::MakeWritable(AbsoluteConfigFilePath, true);
-}
-
-void SSettingsSectionHeader::ShowNotification(const FText& Text, SNotificationItem::ECompletionState CompletionState) const
-{
-	FNotificationInfo Notification(Text);
-	Notification.ExpireDuration = 3.f;
-	Notification.bUseSuccessFailIcons = false;
-
-	FSlateNotificationManager::Get().AddNotification(Notification)->SetCompletionState(CompletionState);
 }
 
 /** Returns the config file name currently being edited. */

@@ -18,6 +18,8 @@ class SSettingsEditorCheckoutNotice;
 class SSettingsSectionHeader : public SCompoundWidget
 {
 public:
+	static void ShowNotification(const FText& InText, SNotificationItem::ECompletionState InCompletionState, FString InNavigateTo = FString());
+
 	SLATE_BEGIN_ARGS(SSettingsSectionHeader)
 	{}
 	SLATE_END_ARGS()
@@ -79,8 +81,6 @@ private:
 	* @return true if it was made writable, false otherwise.
 	*/
 	bool MakeDefaultConfigFileWritable();
-
-	void ShowNotification(const FText& Text, SNotificationItem::ECompletionState CompletionState) const;
 
 	/** Returns the config file name currently being edited. */
 	FString HandleCheckoutNoticeConfigFilePath() const;

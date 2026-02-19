@@ -732,8 +732,8 @@ public:
 	bool operator==( const FConfigFile& Other ) const;
 	bool operator!=( const FConfigFile& Other ) const;
 
-	CORE_API bool Combine(const FString& Filename);
-	CORE_API void CombineFromBuffer(const FString& Buffer, const FString& FileHint);
+	CORE_API bool Combine(const FString& Filename, bool bHandleSymbolCommands = true);
+	CORE_API void CombineFromBuffer(const FString& Buffer, const FString& FileHint, bool bHandleSymbolCommands = true);
 	CORE_API void Read( const FString& Filename );
 
 	/**
