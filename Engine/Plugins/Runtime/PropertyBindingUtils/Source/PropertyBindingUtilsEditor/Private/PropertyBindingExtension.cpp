@@ -1483,13 +1483,14 @@ TSharedPtr<UE::PropertyBinding::FCachedBindingData> FPropertyBindingExtension::C
 	return MakeShared<UE::PropertyBinding::FCachedBindingData>(InBindingsOwner, InTargetPath, InPropertyHandle, InAccessibleStructs);
 }
 
-bool FPropertyBindingExtension::GetPromotionToParameterOverrideInternal(const FProperty& InProperty, bool& bOutOverride) const
+bool FPropertyBindingExtension::GetPromotionToParameterOverrideInternal(const TSharedRef<const IPropertyHandle> InPropertyHandle,
+	bool& bOutOverride) const
 {
 	return false;
 }
 
 void FPropertyBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc, FBindingContextStruct& InOutContextStruct
-	, TMap<FString, FText>& InOutSectionNames) const
+                                                    , TMap<FString, FText>& InOutSectionNames) const
 {
 	// nothing to do
 }
@@ -1568,7 +1569,7 @@ bool FPropertyBindingExtension::CanPromoteToParameter(const TSharedPtr<IProperty
 		return false;
 	}
 
-	if (bool bCanPromoteOverride = false; GetPromotionToParameterOverrideInternal(*Property, bCanPromoteOverride))
+	if (bool bCanPromoteOverride = false; GetPromotionToParameterOverrideInternal(InPropertyHandle.ToSharedRef(), bCanPromoteOverride))
 	{
 		return bCanPromoteOverride;
 	}
