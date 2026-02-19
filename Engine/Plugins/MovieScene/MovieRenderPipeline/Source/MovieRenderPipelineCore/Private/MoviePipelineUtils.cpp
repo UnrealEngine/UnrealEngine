@@ -1260,7 +1260,7 @@ namespace UE
 
 		void DoPostProcessBlend(const FVector& InViewLocation, const UWorld* InWorld, const FMinimalViewInfo& InViewInfo, FSceneView* InOutView)
 		{
-			for (IInterface_PostProcessVolume* PPVolume : InWorld->PostProcessVolumes)
+			for (IInterface_PostProcessVolume* PPVolume : InWorld->GetPostProcessVolumes())
 			{
 				const FPostProcessVolumeProperties VolumeProperties = PPVolume->GetProperties();
 

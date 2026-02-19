@@ -1908,11 +1908,19 @@ public:
 	/** Removes a post process volume from the world.  Returns true if it was successfully removed. */
 	UE_API bool RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
+	/** Return an array of post processing volumes, sorted in ascending order of priority. */
+	const TArray<IInterface_PostProcessVolume*>& GetPostProcessVolumes() const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return PostProcessVolumes;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(5.8, "Use GetPostProcessVolumes() instead")
+	TArray<IInterface_PostProcessVolume*> PostProcessVolumes;
+
 	/** Called when a scene view for this world needs the worlds post process settings computed */
 	UE_API void AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView);
-
-	/** An array of post processing volumes, sorted in ascending order of priority.					*/
-	TArray< IInterface_PostProcessVolume * > PostProcessVolumes;
 
 private:
 	/** Caches the size of each volume at the time of insertion, for sort determinism in case it later changes.  One for one with PostProcessVolumes above. */

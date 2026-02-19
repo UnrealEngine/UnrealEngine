@@ -175,7 +175,7 @@ void UDisplayClusterMoviePipelineViewportPassBase::BlendPostProcessSettings(FSce
 			// Use DCRA as a camera
 			FVector ViewLocation = DCViews[InViewportIndex].ViewLocation;
 
-			for (IInterface_PostProcessVolume* PPVolume : GetWorld()->PostProcessVolumes)
+			for (IInterface_PostProcessVolume* PPVolume : GetWorld()->GetPostProcessVolumes())
 			{
 				const FPostProcessVolumeProperties VolumeProperties = PPVolume->GetProperties();
 

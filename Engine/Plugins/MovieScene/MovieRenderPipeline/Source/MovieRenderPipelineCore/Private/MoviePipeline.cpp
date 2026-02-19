@@ -1405,7 +1405,7 @@ MoviePipeline::FFrameConstantMetrics UMoviePipeline::CalculateShotFrameMetrics(c
 	{
 		// Apply any motion blur settings from post process volumes in the world
 		FVector ViewLocation = PlayerCameraManager->GetCameraLocation();
-		for (IInterface_PostProcessVolume* PPVolume : GetWorld()->PostProcessVolumes)
+		for (IInterface_PostProcessVolume* PPVolume : GetWorld()->GetPostProcessVolumes())
 		{
 			const FPostProcessVolumeProperties VolumeProperties = PPVolume->GetProperties();
 

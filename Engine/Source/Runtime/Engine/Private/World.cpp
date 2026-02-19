@@ -877,6 +877,7 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 	BlockTillLevelStreamingCompletedEpoch = 0;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UWorld::~UWorld()
 {
 #if WITH_STATE_STREAM
@@ -888,6 +889,7 @@ UWorld::~UWorld()
 		delete PerfTrackers;
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UWorld::Serialize( FArchive& Ar )
 {
@@ -10388,6 +10390,7 @@ static bool PostProcessVolumeLess(const FPostProcessVolumeProperties& Properties
 
 void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 NumVolumes = PostProcessVolumes.Num();
 	FPostProcessVolumeProperties TargetProperties = InVolume->GetProperties();
 	int32 InsertIndex = 0;
@@ -10420,10 +10423,12 @@ void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 	}
 	PostProcessVolumes.Insert(InVolume, InsertIndex);
 	PostProcessVolumeCachedSizes.Insert(TargetProperties.Size, InsertIndex);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UWorld::RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	int32 RemoveIndex;
 	if (PostProcessVolumes.Find(InVolume, RemoveIndex))
 	{
@@ -10432,6 +10437,7 @@ bool UWorld::RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume)
 		return true;
 	}
 	return false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UWorld::InitializeSubsystems()
@@ -10606,6 +10612,8 @@ static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector Vi
 
 void UWorld::AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView)
 {
+	SCOPED_NAMED_EVENT(UWorld_AddPostProcessingSettings, FColor::Red);
+
 	OnBeginPostProcessSettings.Broadcast(ViewLocation, SceneView);
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
@@ -10613,7 +10621,7 @@ void UWorld::AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneVi
 	SceneView->FinalPostProcessDebugInfo.Reset();
 #endif
 
-	for (IInterface_PostProcessVolume* PPVolume : PostProcessVolumes)
+	for (IInterface_PostProcessVolume* PPVolume : GetPostProcessVolumes())
 	{
 		DoPostProcessVolume(PPVolume, ViewLocation, SceneView);
 	}
