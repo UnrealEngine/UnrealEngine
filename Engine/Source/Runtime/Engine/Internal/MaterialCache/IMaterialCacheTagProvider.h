@@ -74,6 +74,11 @@ public:
 	virtual void RemoveTagSceneInvalidationCallbacks(void* Baton) = 0;
 
 	/**
+	 * Invalidate all tag scenes
+	 */
+	virtual void NotifyAllTagSceneInvalidation() = 0;
+	
+	/**
 	 * Create 
 	 * @param Scene The scene the producer renders for
 	 * @param PrimitiveComponentId The primitive the producer renders for

@@ -162,6 +162,14 @@ void FMaterialCacheTagProvider::CallPendingCallbacks()
 	}
 }
 
+void FMaterialCacheTagProvider::NotifyAllTagSceneInvalidation()
+{
+	for (auto&& [Key, _] : TagBuckets)
+	{
+		NotifyTagSceneInvalidation(Key);
+	}
+}
+
 uint32 FMaterialCacheTagProvider::AllocatePrimitiveTagOffset()
 {
 	FScopeLock Lock(&Mutex);

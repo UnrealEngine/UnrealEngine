@@ -303,6 +303,8 @@ void UMaterialCacheVirtualTexture::Unregister()
 			delete RTDestructionBaton;
 		}
 	});
+	
+	OwningComponent = nullptr;
 }
 
 FIntPoint UMaterialCacheVirtualTexture::GetRuntimeTileCount() const
@@ -440,10 +442,10 @@ ETextureClass UMaterialCacheVirtualTexture::GetTextureClass() const
 FTextureResource* UMaterialCacheVirtualTexture::CreateResource()
 {
 	check(IsInGameThread());
-	
+
+	// Owning component may have released this texture
 	if (!OwningComponent.Get())
 	{
-		UE_LOG(LogEngine, Error, TEXT("Material Cache Virtual Texture requires an owning component"));
 		return nullptr;
 	}
 

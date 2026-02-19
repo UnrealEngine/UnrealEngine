@@ -2,6 +2,8 @@
 
 #include "VT/VirtualTextureRecreate.h"
 
+#include "EngineModule.h"
+#include "RendererInterface.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "Engine/Texture.h"
@@ -10,6 +12,7 @@
 #include "UObject/UObjectIterator.h"
 #include "VirtualTexturing.h"
 #include "Engine/VirtualTextureCollection.h"
+#include "MaterialCache/IMaterialCacheTagProvider.h"
 #include "VT/RuntimeVirtualTexture.h"
 
 namespace VirtualTexture
@@ -39,7 +42,7 @@ namespace VirtualTexture
 		// Reinit material cache virtual textures.
 		for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
 		{
-			It->UpdateResourceWithParams(UTexture::EUpdateResourceFlags::None);
+			It->UpdateResource();
 
 			if (UPrimitiveComponent* Owner = It->OwningComponent.Get())
 			{
@@ -50,6 +53,11 @@ namespace VirtualTexture
 		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			It->UpdateResource();
+		}
+
+		if (IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider())
+		{
+			TagProvider->NotifyAllTagSceneInvalidation();
 		}
 	}
 
@@ -126,7 +134,7 @@ namespace VirtualTexture
 
 			if (bFormatsMatch)
 			{
-				It->UpdateResourceWithParams(UTexture::EUpdateResourceFlags::None);
+				It->UpdateResource();
 
 				if (UPrimitiveComponent* Owner = It->OwningComponent.Get())
 				{
@@ -141,6 +149,11 @@ namespace VirtualTexture
 			{
 				It->UpdateResource();
 			}
+		}
+
+		if (IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider())
+		{
+			TagProvider->NotifyAllTagSceneInvalidation();
 		}
 	}
 }

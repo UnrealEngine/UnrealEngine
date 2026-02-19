@@ -35,6 +35,7 @@ public: /** IMaterialCacheTagProvider */
 	virtual IVirtualTexture* CreateProducer(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& ProducerDesc) override;
 	virtual void AddTagSceneInvalidationCallback(const FGuid& TagGuid, FMaterialCacheTagProviderSceneInvalidationDelegate Delegate, void* Baton) override;
 	virtual void RemoveTagSceneInvalidationCallbacks(void* Baton) override;
+	virtual void NotifyAllTagSceneInvalidation() override;
 
 public: /** Installation */
 	/** Initialize the global tag provider */
