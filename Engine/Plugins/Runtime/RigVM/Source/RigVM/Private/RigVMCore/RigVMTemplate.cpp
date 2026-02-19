@@ -1624,7 +1624,7 @@ const TArray<FRigVMExecuteArgument>& FRigVMTemplate::GetExecuteArguments_NoLock(
 
 			ExecuteArguments = Factory->GetExecuteArguments_NoLock(InContext, InRegistry);
 		}
-		else if(const FRigVMFunction* PrimaryPermutation = GetPrimaryPermutation_NoLock(FRigVMRegistryReadLock()))
+		else if(const FRigVMFunction* PrimaryPermutation = GetPrimaryPermutation_NoLock(InRegistry))
 		{
 			if(PrimaryPermutation->Struct)
 			{
