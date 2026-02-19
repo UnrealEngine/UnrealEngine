@@ -36,7 +36,7 @@ namespace UE::Audio::Insights
 		External
 	};
 
-	class FAudioInsightsTimingViewExtender final : private UE::Insights::Timing::ITimingViewExtender
+	class FAudioInsightsTimingViewExtender final : public UE::Insights::Timing::ITimingViewExtender
 	{
 	public:
 
