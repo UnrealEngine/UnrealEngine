@@ -102,6 +102,12 @@ namespace GeometryCollection::Facades
 		/** Get the point positions of a specific curve */
 		CHAOS_API void GetCurvePointPositions(const int32 CurveIndex, TArray<FVector3f>& OutPoints) const;
 
+		/** 
+		* Get the resampled positions of a specific curve 
+		* the curve will be sampled at regular interval along the curve, to match the NumSamples parameters
+		*/
+		CHAOS_API void GetCurveResampledPositions(const int32 CurveIndex, int32 NumSamples, TArray<FVector3f>& OutPoints) const;
+
 	protected :
 
 		/** Build geometry collection from the curves one */
