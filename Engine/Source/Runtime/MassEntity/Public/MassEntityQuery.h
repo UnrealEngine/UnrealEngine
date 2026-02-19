@@ -97,8 +97,14 @@ public:
 	 */
 	UE_API void ForEachEntityChunk(FMassExecutionContext& ExecutionContext, UE::Mass::FExecutionLimiter& Limiter, const FMassExecuteFunction& ExecuteFunction);
 	
-	/** Will first verify that the archetype given with Collection matches the query's requirements, and if so will run the other, more generic ForEachEntityChunk implementation */
+	/**
+	 * Executes provided ExecuteFunction for entities in EntityCollection. If EntityCollection's archetype
+	 * doesn't match the query's requirements then ExecuteFunction won't be executed.
+	 */
 	UE_API void ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection
+		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
+
+	UE_API void ForEachEntityChunk(FMassArchetypeEntityCollection&& EntityCollection
 		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
 
 	/**

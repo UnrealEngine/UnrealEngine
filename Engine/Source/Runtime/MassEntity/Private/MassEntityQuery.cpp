@@ -242,8 +242,15 @@ void FMassEntityQuery::ForEachEntityChunkInCollections(TConstArrayView<FMassArch
 void FMassEntityQuery::ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassExecutionContext& ExecutionContext
 	, const FMassExecuteFunction& ExecuteFunction)
 {
-	// mz@todo I don't like that we're copying data here.
 	ExecutionContext.SetEntityCollection(EntityCollection);
+	ForEachEntityChunk(ExecutionContext, ExecuteFunction);
+	ExecutionContext.ClearEntityCollection();
+}
+
+void FMassEntityQuery::ForEachEntityChunk(FMassArchetypeEntityCollection&& EntityCollection, FMassExecutionContext& ExecutionContext
+	, const FMassExecuteFunction& ExecuteFunction)
+{
+	ExecutionContext.SetEntityCollection(Forward<FMassArchetypeEntityCollection>(EntityCollection));
 	ForEachEntityChunk(ExecutionContext, ExecuteFunction);
 	ExecutionContext.ClearEntityCollection();
 }
