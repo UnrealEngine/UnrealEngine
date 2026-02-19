@@ -1130,6 +1130,8 @@ enum EStructFlags
 	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 };
 
+ENUM_CLASS_FLAGS(EStructFlags)
+
 /** Struct flags that are automatically inherited */
 #define STRUCT_Inherit			(STRUCT_HasInstancedReference | STRUCT_Atomic)
 
@@ -2359,7 +2361,7 @@ public:
 	/** Resets currently assigned CppStructOps, called when loading a struct */
 	void ClearCppStructOps()
 	{
-		StructFlags = EStructFlags(StructFlags & ~STRUCT_ComputedFlags);
+		StructFlags = StructFlags & ~STRUCT_ComputedFlags;
 		bPrepareCppStructOpsCompleted = false;
 		CppStructOps = nullptr;
 	}
