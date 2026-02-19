@@ -1233,7 +1233,14 @@ namespace UE
 							Log.Info("   See log above for details.");
 							foreach (var Error in Errors.Take(MaxEventsDisplayPerTest))
 							{
-								Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, "    " + Error.Summary);
+								if (bAllowZeroTestResults)
+								{
+									Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, "    " + Error.Summary);
+								}
+								else
+								{
+									Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, "    " + Error.Summary);
+								}
 							}
 							NotifyMoreIfNeeded(Errors);
 							foreach (var Warning in Warnings.Take(MaxEventsDisplayPerTest))
