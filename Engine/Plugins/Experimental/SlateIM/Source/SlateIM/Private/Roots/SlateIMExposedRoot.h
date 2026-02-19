@@ -17,10 +17,11 @@ public:
 	virtual void UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData) override;
 	virtual bool IsVisible() const override { return true; }
 	virtual FSlateIMInputState& GetInputState() override;
+	virtual TSharedRef<SDockTab> GetRootTab() const override;
 	
 	TSharedRef<SWidget> GetExposedWidget() const;
 	
 private:
 	TSharedRef<SImWrapper> ExposedWidget;
-
+	TSharedRef<SDockTab> RootTab;
 };

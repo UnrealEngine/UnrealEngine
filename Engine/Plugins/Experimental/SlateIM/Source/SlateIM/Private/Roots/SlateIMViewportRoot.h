@@ -40,6 +40,7 @@ public:
 		return true;
 	}
 	virtual FSlateIMInputState& GetInputState() override;
+	virtual TSharedRef<SDockTab> GetRootTab() const override;
 
 	void UpdateViewport(const SlateIM::FViewportRootLayout& Layout);
 
@@ -54,5 +55,6 @@ private:
 	TSharedPtr<SImWrapper> Wrapper;
 	TSharedPtr<SWidget> ViewportRoot;
 	SConstraintCanvas::FSlot* Slot = nullptr;
+	TSharedRef<SDockTab> RootTab;
 };
 #endif // WITH_ENGINE

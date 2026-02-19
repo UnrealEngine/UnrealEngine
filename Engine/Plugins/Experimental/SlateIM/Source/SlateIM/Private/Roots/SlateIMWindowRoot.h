@@ -19,12 +19,11 @@ public:
 	virtual void UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData) override;
 	virtual bool IsVisible() const override;
 	virtual FSlateIMInputState& GetInputState() override;
+	virtual TSharedRef<SDockTab> GetRootTab() const override;
 
 	void UpdateWindow(const FStringView& Title);
 
 	TSharedPtr<SWindow> GetWindow() const;
-
-	TSharedRef<SDockTab> GetRootTab() const;
 	
 private:
 	TWeakPtr<SWindow> RootWindow;

@@ -9,6 +9,7 @@
 
 struct FSlateIMInputState;
 struct FSlateIMSlotData;
+class SDockTab;
 class SWidget;
 
 class ISlateIMRoot : public ISlateIMTypeChecking
@@ -18,4 +19,6 @@ public:
 	virtual bool IsVisible() const = 0;
 
 	virtual FSlateIMInputState& GetInputState() = 0;
+
+	virtual TSharedRef<SDockTab> GetRootTab() const = 0;
 };

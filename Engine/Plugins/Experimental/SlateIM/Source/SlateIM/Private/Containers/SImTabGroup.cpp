@@ -144,11 +144,9 @@ void SImTabGroup::Construct(const FArguments& InArgs)
 		TabManager = FGlobalTabmanager::Get()->NewTabManager(ParentTab.ToSharedRef());
 	}
 	else if (SlateIM::FSlateIMManager::Get().HasCurrentRoot()
-		&& SlateIM::FSlateIMManager::Get().GetCurrentRoot().RootWidget.IsValid()
-		&& SlateIM::FSlateIMManager::Get().GetCurrentRoot().RootWidget->IsA<FSlateIMWindowRoot>())
+		&& SlateIM::FSlateIMManager::Get().GetCurrentRoot().RootWidget.IsValid())
 	{
-		TSharedRef<FSlateIMWindowRoot> WindowRoot = StaticCastSharedPtr<FSlateIMWindowRoot>(SlateIM::FSlateIMManager::Get().GetCurrentRoot().RootWidget).ToSharedRef();
-		TabManager = FGlobalTabmanager::Get()->NewTabManager(WindowRoot->GetRootTab());
+		TabManager = FGlobalTabmanager::Get()->NewTabManager(SlateIM::FSlateIMManager::Get().GetCurrentRoot().RootWidget->GetRootTab());
 	}
 	else
 	{
