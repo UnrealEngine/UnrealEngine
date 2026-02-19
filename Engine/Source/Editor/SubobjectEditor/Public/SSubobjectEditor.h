@@ -467,6 +467,8 @@ protected:
 	
 public:
 	UE_API void SetSelectionSet(UTypedElementSelectionSet* InSelectionSet);
+	
+	UE_API UTypedElementSelectionSet* GetSelectionSet() const;
 
 	/** Select the given tree node */
 	UE_API void SelectNode(FSubobjectEditorTreeNodePtrType InNodeToSelect, bool bIsCntrlDown);

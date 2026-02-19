@@ -2759,6 +2759,11 @@ void SSubobjectEditor::SetSelectionSet(UTypedElementSelectionSet* InSelectionSet
 	SelectionSet = InSelectionSet;
 }
 
+UTypedElementSelectionSet* SSubobjectEditor::GetSelectionSet() const
+{
+	return SelectionSet.Get();
+}
+
 FReply SSubobjectEditor::TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent)
 {
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
