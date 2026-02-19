@@ -118,8 +118,6 @@ void FAnimNextStateTreeRigVMConditionBase::PostEditNodeChangeChainProperty(const
 			}
 
 			// @TODO: Constrain functions we can pick to those returning only a bool
-			ensure(ResultIndex != INDEX_NONE);
-
 			InstanceData->Parameters.AddProperties(PropertyDescs);
 		}
 	}

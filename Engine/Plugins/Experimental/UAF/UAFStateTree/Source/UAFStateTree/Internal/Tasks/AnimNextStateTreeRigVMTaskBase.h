@@ -23,6 +23,13 @@ struct FAnimNextStateTreeTraitContext;
 
 #define UE_API UAFSTATETREE_API
 
+UENUM()
+enum class EStateTreeFunctionCallFrequency
+{
+	OnEnter,
+	OnTick
+};
+
 USTRUCT()
 struct UE_API FAnimNextStateTreeRigVMTaskInstanceData
 {
@@ -51,6 +58,7 @@ public:
 	//~ Begin FStateTreeTaskBase Interface
 	virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	//~ End FStateTreeTaskBase Interface
 
 	//~ Begin FStateTreeNodeBase Interface
@@ -83,6 +91,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (Hidden))
 	FUAFCallFunctionInfo CallFunctionInfo;
 
+	UPROPERTY(EditAnywhere, Category = "Call Function")
+	EStateTreeFunctionCallFrequency CallFunctionFrequency = EStateTreeFunctionCallFrequency::OnEnter;
+
 	/** Owning state name, populated during programmatic graph creation */
 	UPROPERTY()
 	FName StateName = NAME_None;
@@ -94,10 +105,18 @@ public:
 	UPROPERTY()
 	int32 ResultIndex = INDEX_NONE;
 
+public:
+
 	UE_API void PostSerialize(const FArchive& Ar);
 
 public:
+
 	TStateTreeExternalDataHandle<FAnimNextStateTreeTraitContext> TraitContextHandle;
+
+protected:
+
+	/** Internal impl to call some RigVM function */
+	EStateTreeRunStatus CallFunction(FStateTreeExecutionContext& Context) const;
 };
 
 #if WITH_EDITORONLY_DATA

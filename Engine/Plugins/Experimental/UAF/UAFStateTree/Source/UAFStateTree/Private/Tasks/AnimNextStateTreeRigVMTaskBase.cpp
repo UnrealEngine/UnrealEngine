@@ -36,6 +36,26 @@ bool FAnimNextStateTreeRigVMTaskBase::Link(FStateTreeLinker& Linker)
 
 EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
+	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnEnter)
+	{
+		return Super::EnterState(Context, Transition);
+	}
+
+	return CallFunction(Context);
+}
+
+EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnTick)
+	{
+		return Super::Tick(Context, DeltaTime);
+	}
+
+	return CallFunction(Context);
+}
+
+EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::CallFunction(FStateTreeExecutionContext& Context) const
+{
 	if (FAnimNextStateTreeRigVMTaskInstanceData* InstanceData = Context.GetInstanceDataPtr<FAnimNextStateTreeRigVMTaskInstanceData>(*this))
 	{
 		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
@@ -66,7 +86,6 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 			FAnimNextGraphContextData ContextData(GraphInstance, CallFunctionInfo.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
 			UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
-			// @TODO: Add option to execute per tick?
 			RigVMAsset->CallFunctionHandle(InstanceData->FunctionHandle, ExtendedExecuteContext, InstanceData->Parameters);
 
 			// @TODO: For now we use a fire & forget model. But in the future we might want users to be able to bind to the result value from a function
