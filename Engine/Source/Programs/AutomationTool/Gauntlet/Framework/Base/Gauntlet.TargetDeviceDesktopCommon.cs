@@ -434,9 +434,10 @@ namespace Gauntlet
 					LogFile = !string.IsNullOrEmpty(M.Groups[1].Value) ? M.Groups[1].Value : M.Groups[2].Value;
 				}
 
-				// Explicitly set log file when not already defined if not build machine
+				// Explicitly set log file either when stdout processing is disabled, or when not already defined if not build machine
 				// -abslog makes sure Unreal dynamically update the log window when using -log
-				if (!CommandUtils.IsBuildMachine && (!string.IsNullOrEmpty(LogFile) || AppConfig.CommandLine.Contains("-log")))
+				if (AppConfig.DisableStdoutProcessing ||
+					!CommandUtils.IsBuildMachine && (!string.IsNullOrEmpty(LogFile) || AppConfig.CommandLine.Contains("-log")))
 				{
 					string LogFolder = string.IsNullOrEmpty(LogFile) ?
 						(string.IsNullOrEmpty(UserDir) ? Path.Combine(Device.LocalCachePath, "Logs") : Path.Combine(UserDir, "Saved", "Logs")) :

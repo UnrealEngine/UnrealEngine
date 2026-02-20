@@ -125,6 +125,11 @@ namespace Gauntlet
 		public int MaxDuration { get; set; }
 
 		/// <summary>
+		/// Disable stdout redirection and write the output of the app process to a log file
+		/// </summary>
+		public bool DisableStdoutProcessing { get; set; }
+
+		/// <summary>
 		/// Constructor that sets some required values to defaults
 		/// </summary>
 		public UnrealAppConfig()
