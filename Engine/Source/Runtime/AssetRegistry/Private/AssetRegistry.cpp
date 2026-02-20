@@ -7644,12 +7644,26 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 					}
 				}
 
-				FDependsNode* SourceNode = State.CreateOrFindDependsNode(SourceNodePackageName, &bSourceNodeAlreadyExisted);
+				FAssetIdentifier SourceNodeIdentifier(SourceNodePackageName);
+				FDependsNode* SourceNode = State.CreateOrFindDependsNode(SourceNodeIdentifier, &bSourceNodeAlreadyExisted);
 				if (!bSourceNodeAlreadyExisted)
 				{
 					if (FPackageDependencyData* DependencyDependencyData = DependsResults.Find(SourceNodePackageName))
 					{
 						SourceNode->Reserve(DependencyDependencyData->DependsNodeReservations);
+					}
+				}
+				else
+				{
+					// The node was created by an earlier package registering SourceNode as a dependency, and it may
+					// have had a mismatching capitalization that was saved into the package with the dependency.
+					// Force the capitalization of the DependsNode for SourceNodePackage to match SourceNodePackage's
+					// capitalization (which comes from its filepath on disk) if they are different.
+					if (SourceNode->GetPackageName().GetDisplayIndex() != SourceNodePackageName.GetDisplayIndex())
+					{
+						State.CachedDependsNodes.Remove(SourceNode->GetIdentifier());
+						SourceNode->SetIdentifier(SourceNodeIdentifier);
+						State.CachedDependsNodes.Add(SourceNode->GetIdentifier(), SourceNode);
 					}
 				}
 
