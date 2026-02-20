@@ -22,6 +22,7 @@
 #include "TmvMediaTranscodeListCommands.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
 #include "Transcoder/TmvMediaTranscodeSerialization.h"
+#include "Utils/TmvMediaPathUtils.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -63,71 +64,6 @@ namespace UE::TmvMediaEditor::Transcoder
 		EAppReturnType::Type RetVal = FMessageDialog::Open( EAppMsgType::YesNo, DialogText, DialogTitle );
 		return RetVal == EAppReturnType::Yes;
 	}
-
-	/** Ensures the given path starts with a "./". */
-	FString EnsureStartWithDotSlash(const FString& InPath)
-	{
-		if (!InPath.StartsWith(TEXT("./")))
-		{
-			return FPaths::Combine(TEXT("."), InPath);
-		}
-		return InPath;
-	}
-
-	/**
-	 * Try to make the given absolute path relative to project directory.
-	 */
-	bool TryConvertAbsoluteToProjectRelative(FString& InAbsolutePath)
-	{
-		FString ConvertedPath = InAbsolutePath;
-		const FString FullBasePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-		if (FPaths::IsUnderDirectory(ConvertedPath, FullBasePath)
-			&& FPaths::MakePathRelativeTo(ConvertedPath, *FullBasePath)) 
-		{
-			InAbsolutePath = EnsureStartWithDotSlash(ConvertedPath);
-			return true;
-		}
-		return false;
-	}
-
-	/**
-	 * Returns a sanitized path compliant with our path resolution rules.
-	 * 
-	 * @param InPickedPath Picked path to an existing file.
-	 * @return sanitized path 
-	 */
-	FString SanitizePickedPath(const FString& InPickedPath)
-	{
-		if (InPickedPath.IsEmpty())
-		{
-			return InPickedPath;
-		}
-
-		// Remove the quotes and normalize for the platform.
-		FString NormalizedPath = InPickedPath.TrimStartAndEnd().Replace(TEXT("\""), TEXT(""));	
-		FPaths::NormalizeDirectoryName(NormalizedPath);
-
-		// The picker usually returns a path relative to executable. Absolute path is preferable.
-		FString SanitizedPath = FPaths::ConvertRelativePathToFull(NormalizedPath);
-
-		// Check if the path is under the current project
-		TryConvertAbsoluteToProjectRelative(SanitizedPath);
-
-		return SanitizedPath;
-	}
-
-	/**
-	 * Resolves the given path to a full path.
-	 * The path can either be absolute or relative to current project dir. 
-	 */
-	FString ResolveFullPath(const FString& InFilePath)
-	{
-		if (InFilePath.StartsWith(TEXT("./")))
-		{
-			return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), InFilePath.RightChop(2)));
-		}
-		return InFilePath;
-	}
 }
 
 STmvMediaTranscoder::~STmvMediaTranscoder() = default;
@@ -136,6 +72,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void STmvMediaTranscoder::Construct(const FArguments& InArgs)
 {
 	using namespace UE::TmvMediaEditor::Transcoder;
+	using namespace UE::TmvMedia::PathUtils;
 
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands(CommandList);
@@ -143,14 +80,14 @@ void STmvMediaTranscoder::Construct(const FArguments& InArgs)
 	// Get the last value for this setting.
 	GConfig->GetString(*TmvMediaConfigSection, *LastJobItemConfigKey, LastJobItemPath, GEditorPerProjectIni);
 	GConfig->GetString(*TmvMediaConfigSection, *TranscodeListConfigKey, TranscodeListPath, GEditorPerProjectIni);
-	
+
 	// Create a transient transcode list.
 	TranscodeList.Reset(NewObject<UTmvMediaTranscodeList>(GetTransientPackage(), NAME_None));
 	TranscodeListHandle = MakeShared<FTmvMediaTranscodeListHandle>();
 	TranscodeListHandle->SetTranscodeList(TranscodeList.Get());
-	
+
 	// Try to load the last edited config, if any. This is for convenience when there is no asset workflow.
-	const FString ResolvedTranscodeListPath = ResolveFullPath(TranscodeListPath);
+	const FString ResolvedTranscodeListPath = ConvertSanitizedPathToFull(TranscodeListPath);
 	if (FPaths::FileExists(ResolvedTranscodeListPath))
 	{
 		if (!LoadJobList(ResolvedTranscodeListPath))
@@ -214,7 +151,7 @@ void STmvMediaTranscoder::Construct(const FArguments& InArgs)
 							// todo: add '*' if the edited asset is dirty.
 							return FText::Format(LOCTEXT("JobListPathBox", "{0}"), CurrentPathText);
 						})
-					]		
+					]
 				]
 			]
 		]
@@ -279,6 +216,15 @@ void STmvMediaTranscoder::Construct(const FArguments& InArgs)
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
+FReply STmvMediaTranscoder::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
 int32 STmvMediaTranscoder::GetDetailsViewWidgetIndex() const
 {
 	if (TranscodeListHandle && TranscodeListHandle->GetNumSelected() != 0)
@@ -291,7 +237,7 @@ int32 STmvMediaTranscoder::GetDetailsViewWidgetIndex() const
 void STmvMediaTranscoder::BindCommands(const TSharedPtr<FUICommandList>& InCommandBindings)
 {
 	const FTmvMediaTranscodeListCommands& ListCommands = FTmvMediaTranscodeListCommands::Get();
-	
+
 	InCommandBindings->MapAction(ListCommands.CreateNewJobList,
 		FExecuteAction::CreateSP(this, &STmvMediaTranscoder::OnCreateNewJobList),
 		FCanExecuteAction::CreateSP(this, &STmvMediaTranscoder::CanCreateNewJobList));
@@ -347,7 +293,7 @@ void STmvMediaTranscoder::OnCreateNewJobList()
 void STmvMediaTranscoder::OnOpenJobList()
 {
 	using namespace UE::TmvMediaEditor::Transcoder;
-	
+
 	// Get the saving location
 	TArray<FString> Filenames;
 
@@ -356,14 +302,14 @@ void STmvMediaTranscoder::OnOpenJobList()
 		DesktopPlatform->OpenFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
 			LOCTEXT("OpenJobListDialogTitle", "Open").ToString(),
-			ResolveFullPath(GetJobListPath()),
+			GetJobListBrowseDirectory(),
 			TEXT(""),
 			JobFileTypeFilter,
 			EFileDialogFlags::None,
 			Filenames
 		);
 	}
-	
+
 	if (Filenames.Num() > 0)
 	{
 		// Set the path and load the job list.
@@ -383,7 +329,8 @@ void STmvMediaTranscoder::OnLoadJobList()
 	static const FText LoadFailure = LOCTEXT("LoadListNotificationFail", "Loading Transcode List Failed");
 
 	using namespace UE::TmvMediaEditor::Transcoder;
-	bool bLoaded = LoadJobList(ResolveFullPath(TranscodeListPath));
+	using namespace UE::TmvMedia::PathUtils;
+	bool bLoaded = LoadJobList(ConvertSanitizedPathToFull(TranscodeListPath));
 	AddNotification(bLoaded ? LoadSuccess : LoadFailure, bLoaded);
 }
 
@@ -406,7 +353,7 @@ void STmvMediaTranscoder::OnSaveJobList()
 			return;
 		}
 
-		const FString ResolvedTranscodeListPath = UE::TmvMediaEditor::Transcoder::ResolveFullPath(TranscodeListPath);
+		const FString ResolvedTranscodeListPath = UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(TranscodeListPath);
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(ResolvedTranscodeListPath), /*Tree*/ true);		
 		const TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*ResolvedTranscodeListPath));
 		if (FileWriter)
@@ -430,7 +377,7 @@ void STmvMediaTranscoder::OnSaveJobList()
 void STmvMediaTranscoder::OnSaveJobListAs()
 {
 	using namespace UE::TmvMediaEditor::Transcoder;
-	
+
 	// Get the saving location
 	TArray<FString> OutFilenames;
 
@@ -439,7 +386,7 @@ void STmvMediaTranscoder::OnSaveJobListAs()
 		DesktopPlatform->SaveFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
 			LOCTEXT("JobListSaveAsDialogTitle", "Save As").ToString(),
-			ResolveFullPath(GetJobListPath()),
+			GetJobListBrowseDirectory(),
 			TEXT(""),
 			JobFileTypeFilter,
 			EFileDialogFlags::None,
@@ -468,7 +415,7 @@ void STmvMediaTranscoder::OnImportJobItemFrom()
 	using namespace UE::TmvMediaEditor::Transcoder;
 
 	int32 SelectedItem = GetFirstSelectedItem();
-	
+
 	if (SelectedItem == INDEX_NONE)
 	{
 		UE_LOG(LogTmvMediaEditor, Error, TEXT("Must select a job item."));
@@ -484,14 +431,14 @@ void STmvMediaTranscoder::OnImportJobItemFrom()
 		DesktopPlatform->OpenFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
 			LOCTEXT("ImportJobItemDialogTitle", "Import Job Item").ToString(),
-			FPaths::GetPath(ResolveFullPath(!GetLastJobItemPath().IsEmpty() ? GetLastJobItemPath() : GetJobListPath())),
+			GetJobItemBrowseDirectory(),
 			TEXT(""),
 			JobFileTypeFilter,
 			EFileDialogFlags::None,
 			Filenames
 		);
 	}
-	
+
 	if (Filenames.Num() > 0)
 	{
 		if (LoadJobItem(SelectedItem, Filenames[0]))
@@ -522,7 +469,7 @@ void STmvMediaTranscoder::OnExportJobItemAs()
 		DesktopPlatform->SaveFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
 			LOCTEXT("ExportJobItemAsDialogTitle", "Export Job Item As").ToString(),
-			FPaths::GetPath(ResolveFullPath(!GetLastJobItemPath().IsEmpty() ? GetLastJobItemPath() : GetJobListPath())),
+			GetJobItemBrowseDirectory(),
 			TEXT(""),
 			JobFileTypeFilter,
 			EFileDialogFlags::None,
@@ -554,7 +501,7 @@ FString STmvMediaTranscoder::GetJobListPath() const
 
 void STmvMediaTranscoder::SetJobListPath(const FString& InPath)
 {
-	TranscodeListPath = UE::TmvMediaEditor::Transcoder::SanitizePickedPath(InPath);
+	TranscodeListPath = UE::TmvMedia::PathUtils::GetSanitizedPath(InPath);
 
 	// Persist the setting.
 	using namespace UE::TmvMediaEditor::Transcoder;
@@ -565,11 +512,22 @@ void STmvMediaTranscoder::SetJobListPath(const FString& InPath)
 void STmvMediaTranscoder::ResetJobListPath()
 {
 	TranscodeListPath.Reset();
-	
+
 	// Persist the setting.
 	using namespace UE::TmvMediaEditor::Transcoder;
 	GConfig->SetString(*TmvMediaConfigSection, *TranscodeListConfigKey, *TranscodeListPath, GEditorPerProjectIni);
 	GConfig->Flush(/*bRemoveFromCache*/ false, GEditorPerProjectIni);
+}
+
+FString STmvMediaTranscoder::GetJobListBrowseDirectory() const
+{
+	if (!TranscodeListPath.IsEmpty())
+	{
+		using namespace UE::TmvMedia::PathUtils;
+		return FPaths::GetPath(ConvertSanitizedPathToFull(TranscodeListPath));
+	}
+
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 }
 
 bool STmvMediaTranscoder::LoadJobList(const FString& InPath)
@@ -603,7 +561,7 @@ int32 STmvMediaTranscoder::GetFirstSelectedItem() const
 {
 	if (TranscodeListHandle)
 	{
-		auto Selection = TranscodeListHandle->GetCurrentSelection();
+		TArray<int32> Selection = TranscodeListHandle->GetCurrentSelection();
 		return !Selection.IsEmpty() ? Selection[0] : INDEX_NONE;
 	}
 	return INDEX_NONE;
@@ -616,13 +574,25 @@ FString STmvMediaTranscoder::GetLastJobItemPath() const
 
 void STmvMediaTranscoder::SetLastJobItemPath(const FString& InPath)
 {
-	LastJobItemPath = UE::TmvMediaEditor::Transcoder::SanitizePickedPath(InPath);
+	LastJobItemPath = UE::TmvMedia::PathUtils::GetSanitizedPath(InPath);
 
 	// Persist the setting.
 	using namespace UE::TmvMediaEditor::Transcoder;
 	GConfig->SetString(*TmvMediaConfigSection, *LastJobItemConfigKey, *LastJobItemPath, GEditorPerProjectIni);
 	GConfig->Flush(/*bRemoveFromCache*/ false, GEditorPerProjectIni);
 }
+
+FString STmvMediaTranscoder::GetJobItemBrowseDirectory() const
+{
+	if (!LastJobItemPath.IsEmpty())
+	{
+		using namespace UE::TmvMedia::PathUtils;
+		return FPaths::GetPath(ConvertSanitizedPathToFull(LastJobItemPath));	
+	}
+
+	return GetJobListBrowseDirectory();
+}
+
 
 bool STmvMediaTranscoder::LoadJobItem(int32 InItemIndex, const FString& InJobItemPath)
 {
@@ -638,7 +608,7 @@ bool STmvMediaTranscoder::LoadJobItem(int32 InItemIndex, const FString& InJobIte
 			using namespace UE::TmvMedia::TranscodeSerialization;
 			FTmvMediaTranscodeJobSettings NewJobSettings;
 			TInstancedStruct<FTmvMediaEncoderOptions> NewEncoderOptions;	// Deserializer will initialize.
-	
+
 			if (DeserializeTranscodeJobSettingsFromJson(*FileReader, &NewJobSettings, NewEncoderOptions))
 			{
 				if (FTmvMediaTranscodeListItem* Item = TranscodeList->GetItemMutable(InItemIndex))
@@ -664,7 +634,7 @@ bool STmvMediaTranscoder::SaveJobItem(int32 InItemIndex, const FString& InJobIte
 	bool bSaved = false;
 	if (TranscodeList && TranscodeList->IsValidItemIndex(InItemIndex))
 	{
-		const FString JobItemFullPath = UE::TmvMediaEditor::Transcoder::ResolveFullPath(InJobItemPath);
+		const FString JobItemFullPath = UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(InJobItemPath);
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(JobItemFullPath), /*Tree*/ true);
 		
 		const TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*JobItemFullPath));

@@ -41,7 +41,7 @@ void UTmvMediaTranscodeList::InsertItemAt(int32 InItemIndex, const FTmvMediaTran
 	{
 		NewItem.Name = InItem->Name + TEXT("_Dup");
 		NewItem.Settings = InItem->Settings;
-		NewItem.EncoderOptions = InItem->EncoderOptions; // is this duplicating?
+		NewItem.EncoderOptions = InItem->EncoderOptions;
 	}
 	else
 	{
@@ -108,6 +108,45 @@ void UTmvMediaTranscodeList::RemoveItems(TConstArrayView<int32> InItemIndices)
 		ItemEventArgs.ItemIndices = MoveTemp(RemovedIndices);
 		OnItemEvent.Broadcast(this, ItemEventArgs);
 	}
+}
+
+bool UTmvMediaTranscodeList::ReorderItems(int32 InFromIndex, int32 InToIndex)
+{
+	if (!Items.IsValidIndex(InFromIndex) || InToIndex < 0)
+	{
+		return false;
+	}
+
+	FTmvMediaTranscodeListItem ItemToMove = Items[InFromIndex];
+
+	int32 MovedIndex;
+	
+	if (InToIndex >= Items.Num())
+	{
+		Items.Add(MoveTemp(ItemToMove));
+		MovedIndex = Items.Num() - 1;
+	}
+	else
+	{
+		Items.Insert(MoveTemp(ItemToMove), InToIndex);
+		MovedIndex = InToIndex;
+	}
+	
+	if (MovedIndex > InFromIndex)
+	{
+		--MovedIndex;
+		Items.RemoveAt(InFromIndex);
+	}
+	else
+	{
+		Items.RemoveAt(InFromIndex+1);
+	}
+
+	FTmvMediaTranscodeListItemEventArgs ItemEventArgs;
+	ItemEventArgs.Type = ETmvMediaTranscodeListItemEventType::ItemsReordered;
+	ItemEventArgs.ItemIndices.Add(MovedIndex);
+	OnItemEvent.Broadcast(this, ItemEventArgs);
+	return true;
 }
 
 void UTmvMediaTranscodeList::PostLoad()

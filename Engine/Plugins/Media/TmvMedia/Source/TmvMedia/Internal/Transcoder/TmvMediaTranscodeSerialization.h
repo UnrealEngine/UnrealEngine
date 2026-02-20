@@ -11,6 +11,7 @@ class FArchive;
 class UTmvMediaTranscodeList;
 struct FTmvMediaEncoderOptions;
 struct FTmvMediaTranscodeJobSettings;
+struct FTmvMediaTranscodeListItem;
 
 namespace UE::TmvMedia::TranscodeSerialization
 {
@@ -35,6 +36,16 @@ namespace UE::TmvMedia::TranscodeSerialization
 	UE_API bool DeserializeTranscodeListFromJson(
 		FArchive& InArchive,
 		UTmvMediaTranscodeList& OutTranscodeList);
+
+	/** Serialize the given transcode list items to the given archive in json format. */
+	UE_API bool SerializeTranscodeListItemsToJson(
+		FArchive& InArchive,
+		const TArray<FTmvMediaTranscodeListItem>& InTranscodeListItems);
+
+	/** Deserialize the given transcode list items from the given archive in json format. */
+	UE_API bool DeserializeTranscodeListItemsFromJson(
+		FArchive& InArchive,
+		TArray<FTmvMediaTranscodeListItem>& OutTranscodeListItems);
 }
 
 #undef UE_API

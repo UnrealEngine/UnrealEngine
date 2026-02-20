@@ -7,54 +7,12 @@
 #include "TmvMediaLog.h"
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
+#include "Utils/TmvMediaPathUtils.h"
 #include "Utils/TmvMediaUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTranscodeJob)
 
 #define LOCTEXT_NAMESPACE "TmvMediaTranscodeJob"
-
-namespace UE::TmvMedia::Transcode
-{
-	// Duplicated from: UImgMediaSource::ExpandSequencePathTokens.
-	// todo: Have some common "file" media source functions to centralize path handling.
-	FString ExpandSequencePathTokens(const FString& InPath)
-	{
-		return InPath
-			.Replace(TEXT("{engine_dir}"), *FPaths::ConvertRelativePathToFull(FPaths::EngineDir()))
-			.Replace(TEXT("{project_dir}"), *FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()))
-			;
-	}
-	
-	FString ConvertPathToFull(const FString& InRelativeOrAbsolutePath)
-	{
-		// Expand the common known path tokens (potentially used in ImgMediaSource).
-		FString RelativeOrAbsolutePathExpanded = ExpandSequencePathTokens(InRelativeOrAbsolutePath);
-		
-		// If the path is already relative.
-		if (FPaths::IsRelative(RelativeOrAbsolutePathExpanded) || RelativeOrAbsolutePathExpanded.StartsWith("./"))
-		{
-			const TArray<FString> PossibleBasePaths =
-			{
-				FPaths::ProjectContentDir(),
-				FPaths::ProjectDir()
-			};
-
-			for (const FString& BasePath : PossibleBasePaths)
-			{
-				const FString BasePathFull = FPaths::ConvertRelativePathToFull(BasePath);
-				const FString PossiblePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(BasePathFull, RelativeOrAbsolutePathExpanded));
-				if (FPaths::FileExists(PossiblePath))
-				{
-					return PossiblePath;
-				}
-			}
-		}
-
-		// Just try to make it absolute (in case it was still relative to binary).
-		return FPaths::ConvertRelativePathToFull(RelativeOrAbsolutePathExpanded);
-	}
-}
-
 
 FString FTmvMediaTranscodeJobSettings::GetInputPath() const
 {
@@ -71,7 +29,7 @@ FString FTmvMediaTranscodeJobSettings::GetAbsoluteInputPath() const
 {
 	if (InputSource == ETmvMediaTranscodeInputSource::File)
 	{
-		return UE::TmvMedia::Transcode::ConvertPathToFull(InputPath.FilePath);
+		return UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(InputPath.FilePath);
 	}
 
 	// Get the media file from the media source.
@@ -85,13 +43,13 @@ FString FTmvMediaTranscodeJobSettings::GetAbsoluteInputPath() const
 
 		if (Url.StartsWith(FilePrefix))
 		{
-			return UE::TmvMedia::Transcode::ConvertPathToFull(Url.RightChop(FilePrefix.Len()));
+			return UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(Url.RightChop(FilePrefix.Len()));
 		}
 		
 		if (Url.StartsWith(ImgPrefix))
 		{
 			// Img Media only keeps the directory. For image sequence producer, it will then search for files in that directory.
-			return UE::TmvMedia::Transcode::ConvertPathToFull(Url.RightChop(ImgPrefix.Len()));
+			return UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(Url.RightChop(ImgPrefix.Len()));
 		}
 
 		UE_LOG(LogTmvMedia, Error, TEXT("Media Source \"%s\" is not a supported codec for transcoding."), *Url);
@@ -118,6 +76,11 @@ bool FTmvMediaTranscodeJobSettings::IsInputPathSet() const
 bool FTmvMediaTranscodeJobSettings::IsOutputPathSet() const
 {
 	return OutputPath.Path.IsEmpty() == false;
+}
+
+FString FTmvMediaTranscodeJobSettings::GetAbsoluteOutputPath() const
+{
+	return UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(OutputPath.Path);
 }
 
 UTmvMediaTranscodeJob::UTmvMediaTranscodeJob()
@@ -148,6 +111,9 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 	if (!FrameProducer)
 	{
 		UE_LOG(LogTmvMedia, Error, TEXT("Transcode Job for \"%s\" failed to start: missing the Frame Producer stage."), *Settings.GetInputPath());
+		SafeReportError(this, LOCTEXT("ErrorMissingFrameProducer", "Missing Frame Producer Stage"));
+		JobStatus = ETmvMediaTranscodeJobStatus::Stopped;
+		OnStopped(InCurrentTime);
 		return false;
 	}
 
@@ -158,9 +124,9 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 		{
 			if (!Stage->Start(this))
 			{
+				bIsError = true;	// Must be set before calling OnStopped.
 				JobStatus = ETmvMediaTranscodeJobStatus::Stopped;
 				OnStopped(InCurrentTime);
-				bIsError = true;
 				return false;
 			}
 		}
@@ -169,9 +135,9 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 	// Start the producer last.
 	if (!FrameProducer->Start(this))
 	{
+		bIsError = true;	// Must be set before calling OnStopped.
 		JobStatus = ETmvMediaTranscodeJobStatus::Stopped;
 		OnStopped(InCurrentTime);
-		bIsError = true;
 	}
 
 	return IsRunning();
@@ -190,7 +156,7 @@ void UTmvMediaTranscodeJob::OnStopped(double InCurrentTime)
 			FScopeLock lock(&JobStatsLock);
 			bIsCompleted = JobStats.ProcessedFrame == JobStats.TotalFramesToProcess;
 		}
-		Notification->Close(bIsCompleted);
+		Notification->Close(bIsCompleted && !bIsError);
 	}
 }
 
@@ -241,6 +207,13 @@ void UTmvMediaTranscodeJob::Tick(const FTmvMediaTranscodeJobTime& InTime)
 {
 	if (JobStatus != ETmvMediaTranscodeJobStatus::Stopped)
 	{
+		// Cancel the job in case of error.
+		if (bIsError)
+		{
+			RequestStop(InTime.CurrentTime, ETmvMediaTranscodeJobStopReason::Cancelled);
+			return;
+		}
+		
 		for (UTmvMediaTranscodeStage* Stage : Stages)
 		{
 			Stage->Tick(this, InTime);

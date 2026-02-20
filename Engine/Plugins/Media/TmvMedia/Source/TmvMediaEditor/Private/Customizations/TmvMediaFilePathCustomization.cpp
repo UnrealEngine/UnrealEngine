@@ -5,9 +5,9 @@
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "Input/DragAndDrop.h"
-#include "Misc/Paths.h"
 #include "SDropTarget.h"
 #include "Styling/AppStyle.h"
+#include "Utils/TmvMediaPathUtils.h"
 #include "Widgets/Input/SFilePathPicker.h"
 
 #define LOCTEXT_NAMESPACE "FTmvMediaFilePathCustomization"
@@ -53,7 +53,7 @@ void FTmvMediaFilePathCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 				.BrowseButtonToolTip(LOCTEXT("FileButtonToolTipText", "Choose a file from this computer"))
 				.BrowseDirectory_Lambda([this]()->FString
 				{
-					return FPaths::GetPath(HandleFilePathPickerFilePath());
+					return UE::TmvMedia::PathUtils::GetDirectoryFullPath(HandleFilePathPickerFilePath());
 				})
 				.BrowseTitle(LOCTEXT("PropertyEditorTitle", "File picker..."))
 				.FilePath(this, &FTmvMediaFilePathCustomization::HandleFilePathPickerFilePath)
@@ -75,24 +75,14 @@ FString FTmvMediaFilePathCustomization::HandleFilePathPickerFilePath() const
 
 void FTmvMediaFilePathCustomization::HandleFilePathPickerPathPicked(const FString& InPickedPath)
 {
+	using namespace UE::TmvMedia::PathUtils;
+
 	if (!PathStringProperty)
 	{
 		return;
 	}
 
-	// The picker usually returns a path relative to executable. Absolute path is preferable.
-	FString ConfigFilepath = FPaths::ConvertRelativePathToFull(InPickedPath);
-
-	// Check if the path is under the current project
-	const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-
-	if (FPaths::IsUnderDirectory(ConfigFilepath, ProjectDir))
-	{
-		// If so, make it relative to that.
-		FPaths::MakePathRelativeTo(ConfigFilepath, *ProjectDir);
-	}
-
-	PathStringProperty->SetValue(ConfigFilepath);
+	PathStringProperty->SetValue(GetSanitizedPath(InPickedPath));
 }
 
 bool FTmvMediaFilePathCustomization::HandleVerifyDrag(TSharedPtr<FDragDropOperation> InDragOperation)

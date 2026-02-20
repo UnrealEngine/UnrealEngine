@@ -62,6 +62,9 @@ struct FTmvMediaTranscodeJobSettings
 	/** Returns true if the output path is set. */
 	UE_API bool IsOutputPathSet() const;
 
+	/** Returns the absolute output directory path. */ 
+	UE_API FString GetAbsoluteOutputPath() const;
+
 	/** Select the input source. */
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (SegmentedDisplay))
 	ETmvMediaTranscodeInputSource InputSource = ETmvMediaTranscodeInputSource::File;
@@ -288,14 +291,16 @@ public:
 	 * Called by the processing stages in case a fatal error requires the job to stop.
 	 * Checks if the job is valid before reporting the error.
 	 */
-	static void SafeReportError(UTmvMediaTranscodeJob* InJob)
+	static void SafeReportError(UTmvMediaTranscodeJob* InJob, const FText& InErrorMessage)
 	{
-		// TODO: improve error reporting (add a message).
-		// For now stages causing the error should log something at least.
-		// Could use the Notification for error reporting message
 		if (IsValid(InJob))
 		{
 			InJob->bIsError = true;
+
+			if (!InErrorMessage.IsEmpty() && InJob->Notification.IsValid())
+			{
+				InJob->Notification->SetText(InErrorMessage);
+			}
 		}
 	}
 

@@ -21,6 +21,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTmvFrameEncoder)
 
+#define LOCTEXT_NAMESPACE "TmvMediaTmvFrameEncoder"
+
 /** Helper to trouble shoot frame conversion. */
 static TAutoConsoleVariable<bool> CVarTmvEncoderEnableDumpRawFrame(
 	TEXT("TmvEncoder.EnableDumpRawFrame"),
@@ -41,7 +43,12 @@ namespace UE::TmvMedia::FrameUtils
 
 		// save only mip 0 for now.
 		constexpr int32 MipIndex = 0;
-		const FString OutPath = InParentJob->Settings.OutputPath.Path;
+		const FString OutPath = InParentJob->Settings.GetAbsoluteOutputPath();
+		if (OutPath.IsEmpty())
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("WriteFrameToFile Failed: Empty output path."));
+			return false;
+		}
 		FString TmpFileName = FString::Printf(TEXT("%s%05d_mip%02d_tmp"), *InStreamName, InMips.TimeInfo.FrameIndex, MipIndex);
 		return WriteMipBufferToFile(FPaths::Combine(OutPath, FPaths::MakeValidFileName(TmpFileName)), InMips.MipBuffers[MipIndex]);
 	}
@@ -174,7 +181,7 @@ bool UTmvMediaTmvFrameEncoder::Start(UTmvMediaTranscodeJob* InParentJob)
 	}
 	else
 	{
-		const FString OutPath = InParentJob->Settings.OutputPath.Path;
+		const FString OutPath = InParentJob->Settings.GetAbsoluteOutputPath();
 		if (!FPaths::DirectoryExists(OutPath))
 		{
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -289,8 +296,9 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 	const FTmvMediaTmvEncoderPool::FHandle EncoderHandle = EncoderPoolRef->AcquireEncoder(TEXT(""), EncoderOptions);
 	if (!EncoderHandle.IsValid())
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: Failed to acquire encoder \"%s\"."), *EncoderOptions.Get().GetEncoderName().ToString());
-		UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+		const FText Message = FText::Format(LOCTEXT("FailedAcquireEncoder", "Failed to acquire encoder \"{0}\""), FText::FromName(EncoderOptions.Get().GetEncoderName()));
+		UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return;
 	}
 
@@ -298,7 +306,16 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 	TSharedPtr<TArray64<uint8>> AccessUnitBuffer = MakeShared<TArray64<uint8>>();
 
 	{
-		FString OutputPath = InParentJob->Settings.OutputPath.Path;
+		FString OutputPath = InParentJob->Settings.GetAbsoluteOutputPath();
+
+		if (OutputPath.IsEmpty())
+		{
+			const FText Message = LOCTEXT("EmptyOutputPath", "Empty Output Path");
+			UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: %s."), *Message.ToString());
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
+			return;
+		}
+
 		FString FileName = FString::Printf(TEXT("%s%05d.%s"), *StreamName, InMips->TimeInfo.FrameIndex, *EncoderOptions.Get().GetFileSequenceExtension());
 		FString FullFilename = FPaths::Combine(OutputPath, FPaths::MakeValidFileName(FileName));
 
@@ -322,8 +339,9 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 		ETmvMediaEncoderResult Result = EncoderHandle->Encode(InMips->TimeInfo, AccessUnit, MipRequests);
 		if (Result != ETmvMediaEncoderResult::Success)
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: Failed to encode frame %d."), InMips->TimeInfo.FrameIndex);
-			UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+			const FText Message = FText::Format(LOCTEXT("FailedEncodeFrame", "Failed to encode frame {0}"), FText::AsNumber(InMips->TimeInfo.FrameIndex));
+			UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: %s."), *Message.ToString());
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 			return;
 		}
 	}
@@ -336,3 +354,5 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -260,7 +260,7 @@ void STmvMediaTranscoderJobControls::CleanUp()
 	}
 	
 	// Also discard all pending jobs.
-	for (const auto& PendingJob : PendingTranscodeJobs )
+	for (const TStrongObjectPtr<UTmvMediaTranscodeJob>& PendingJob : PendingTranscodeJobs )
 	{
 		PendingJob->Discard(CurrentTime);
 	}

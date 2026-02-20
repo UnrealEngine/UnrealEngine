@@ -28,7 +28,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 
 	/**
 	 * Try to get the field named FieldName as a string. Returns empty string if it doesn't exist or cannot be converted.
- 	 * (no assert/ensure/crash version)
+	  * (no assert/ensure/crash version)
 	 */
 	FString SafeGetStringField(const FJsonObject& InJsonRoot, FStringView InFieldName)
 	{
@@ -231,6 +231,97 @@ namespace UE::TmvMedia::TranscodeSerialization
 
 		OutTranscodeList.PostLoad();
 		
+		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode list successfully loaded from json."));
+		return true;
+	}
+
+	bool SerializeTranscodeListItemsToJson(
+		FArchive& InArchive,
+		const TArray<FTmvMediaTranscodeListItem>& InTranscodeListItems)
+	{
+		using namespace SerializationUtils;
+		bool bSerializeError = false;
+
+		TArray<TSharedPtr<FJsonValue>> ItemEntries;
+		ItemEntries.Reserve(InTranscodeListItems.Num());
+
+		for (const FTmvMediaTranscodeListItem& Item : InTranscodeListItems)
+		{
+			if (TSharedPtr<FJsonObject> ItemJson = SerializeToJson(FTmvMediaTranscodeListItem::StaticStruct(), &Item))
+			{
+				ItemEntries.Add(MakeShared<FJsonValueObject>(ItemJson));	
+			}
+			else
+			{
+				UE_LOG(LogTmvMedia, Error, TEXT("Failed to serialize Transcode Item to json"));
+				bSerializeError = true;
+			}
+		}
+
+		const TSharedRef<FJsonObject> TranscodeListItemsJson = MakeShared<FJsonObject>();
+		TranscodeListItemsJson->SetArrayField(TEXT("Items"), ItemEntries);
+
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&InArchive);
+		if (!FJsonSerializer::Serialize(TranscodeListItemsJson, Writer))
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Serialize Transcode Items: Failed to write json string"));
+			bSerializeError = true;
+		}
+		return !bSerializeError;
+	}
+
+	bool DeserializeTranscodeListItemsFromJson(
+		FArchive& InArchive,
+		TArray<FTmvMediaTranscodeListItem>& OutTranscodeListItems)
+	{
+		using namespace SerializationUtils;
+
+		TSharedPtr<FJsonObject> JsonRoot = MakeShared<FJsonObject>();
+		const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(&InArchive);
+		if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot) || !JsonRoot.IsValid())
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't parse json data."));
+			return false;
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* ItemEntries;
+		if (!JsonRoot->TryGetArrayField(TEXT("Items"), ItemEntries))
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Missing \"Items\" entry field in pasted text"));
+			return false;
+		}
+
+		OutTranscodeListItems.Reset();
+		OutTranscodeListItems.Reserve(ItemEntries->Num());
+	
+		for (const TSharedPtr<FJsonValue>& ItemEntry : *ItemEntries)
+		{
+			if (!ItemEntry.IsValid() || ItemEntry->Type != EJson::Object)
+			{
+				UE_LOG(LogTmvMedia, Warning, TEXT("Invalid item entry. Not an object"));
+				continue;
+			}
+
+			if (const TSharedPtr<FJsonObject>& ItemObject = ItemEntry->AsObject())
+			{
+				FTmvMediaTranscodeListItem Item;
+				FText ErrorMessage;
+
+				if (DeserializeFromJson(ItemObject.ToSharedRef(), FTmvMediaTranscodeListItem::StaticStruct(), &Item, ErrorMessage))
+				{
+					OutTranscodeListItems.Emplace(MoveTemp(Item));
+				}
+				else
+				{
+					UE_LOG(LogTmvMedia, Warning, TEXT("Unable to convert Item Entry Json Object to Transcode List Item Struct."));
+				}
+			}
+			else
+			{
+				UE_LOG(LogTmvMedia, Warning, TEXT("Item Entry is not a Json Object."));
+			}
+		}
+
 		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode list successfully loaded from json."));
 		return true;
 	}

@@ -658,7 +658,7 @@ namespace UE::TmvMedia::FrameUtils::Pfm
 
 		uint8 BitDepth = MipInfo.Planes[0].BitDepth;
 		
-		for (const auto& PlaneInfo : MipInfo.Planes)
+		for (const FTmvMediaFramePlaneInfo& PlaneInfo : MipInfo.Planes)
 		{
 			// Component interleaving is not supported (yet?).
 			if (PlaneInfo.ComponentLayout == ETmvMediaFrameComponentLayout::Interleaved)

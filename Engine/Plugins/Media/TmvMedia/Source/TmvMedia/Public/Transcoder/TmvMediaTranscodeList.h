@@ -49,6 +49,8 @@ enum class ETmvMediaTranscodeListItemEventType
 	ItemsAdded,
 	/** Item(s) removed from the list. */ 
 	ItemsRemoved,
+	/** Item(s) reordered in the list. */ 
+	ItemsReordered,
 	/** Item(s) properties modified. */
 	ItemsModified,
 };
@@ -109,6 +111,13 @@ public:
 
 	/** Remove items at given indices. */
 	UE_API void RemoveItems(TConstArrayView<int32> InItemIndices);
+
+	/**
+	 * Reorder an item from the given source index to the destination index.
+	 * @remark This function will broadcast the FOnItemEvent.
+	 * @return true if the operation completed, false if the indices where not valid.
+	 */
+	UE_API bool ReorderItems(int32 InFromIndex, int32 InToIndex);
 
 	/** Delegate for item editing events. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnItemEvent, const UTmvMediaTranscodeList* /*List*/, const FTmvMediaTranscodeListItemEventArgs&);

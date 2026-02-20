@@ -2,13 +2,18 @@
 
 #include "STmvMediaTranscodeList.h"
 
+#include "Framework/Commands/GenericCommands.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "ScopedTransaction.h"
 #include "SlateOptMacros.h"
 #include "TmvMediaEditorLog.h"
 #include "TmvMediaTranscodeListCommands.h"
 #include "TmvMediaTranscodeListHandle.h"
+#include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
+#include "Transcoder/TmvMediaTranscodeSerialization.h"
+#include "Utils/TmvMediaSerializationUtils.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Notifications/SProgressBar.h"
@@ -222,6 +227,34 @@ struct FTmvMediaTranscodeJobListItem : public TSharedFromThis<FTmvMediaTranscode
 
 	/** Cached the item guid to retrieve the corresponding job in the job manager. */
 	FGuid ItemId;
+
+	/** Keep a pointer to the name edit box to be able to rename with F2 */
+	TWeakPtr<SInlineEditableTextBlock> NameEditableBoxWeak;
+};
+
+/**
+ * This drag drop operation for one transcode job item in the list view.
+ * Using decorated drag and drop for clarity.
+ */
+class FTmvMediaTranscodeJobListItemDragDropOp : public FDecoratedDragDropOp
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FTmvMediaTranscodeJobListItemDragDropOp, FDecoratedDragDropOp)
+
+	/** The template to create an instance */
+	TSharedPtr<FTmvMediaTranscodeJobListItem> ListItem;
+
+	/** Constructs the drag drop operation */
+	static TSharedRef<FTmvMediaTranscodeJobListItemDragDropOp> New(const TSharedPtr<FTmvMediaTranscodeJobListItem>& InListItem, FText InDragText)
+	{
+		TSharedRef<FTmvMediaTranscodeJobListItemDragDropOp> Operation = MakeShared<FTmvMediaTranscodeJobListItemDragDropOp>();
+		Operation->ListItem = InListItem;
+		Operation->DefaultHoverText = InDragText;
+		Operation->CurrentHoverText = InDragText;
+		Operation->Construct();
+
+		return Operation;
+	}
 };
 
 /**
@@ -243,9 +276,64 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable)
 	{
 		Item = InArgs._Item;
-		FSuperRowType::FArguments SuperArgs = FSuperRowType::FArguments();
 		// See SQueueJobListRow::Construct for an example of how to connect Drag events.
-		FSuperRowType::Construct(SuperArgs, InOwnerTable);
+		FSuperRowType::Construct(
+			FSuperRowType::FArguments()
+			.OnDragDetected(this, &STmvMediaTranscodeJobListRow::OnDragDetected)
+			.OnCanAcceptDrop(this, &STmvMediaTranscodeJobListRow::OnCanAcceptDrop)
+			.OnAcceptDrop(this, &STmvMediaTranscodeJobListRow::OnAcceptDrop)
+			, InOwnerTable);
+	}
+	
+	FReply OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InPointerEvent)
+	{
+		if (Item.IsValid())
+		{
+			FText DefaultText = LOCTEXT("DefaultDragDropFormat", "Move 1 item(s)");
+			return FReply::Handled().BeginDragDrop(FTmvMediaTranscodeJobListItemDragDropOp::New(Item, DefaultText));
+		}
+		return FReply::Unhandled();
+	}
+
+	TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FTmvMediaTranscodeJobListItem> InItem)
+	{
+		TSharedPtr<FTmvMediaTranscodeJobListItemDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FTmvMediaTranscodeJobListItemDragDropOp>();
+		if (DragDropOp.IsValid())
+		{
+			if (InDropZone == EItemDropZone::OntoItem)
+			{
+				DragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+			}
+			else
+			{
+				DragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Ok"));
+			}
+			return InDropZone;
+		}
+		return TOptional<EItemDropZone>();
+	}
+
+	FReply OnAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FTmvMediaTranscodeJobListItem> InItem)
+	{
+		TSharedPtr<FTmvMediaTranscodeJobListItemDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FTmvMediaTranscodeJobListItemDragDropOp>();
+		if (!DragDropOp.IsValid() || !DragDropOp->ListItem.IsValid() || !Item.IsValid())
+		{
+			return FReply::Unhandled();	
+		}
+
+		UTmvMediaTranscodeList* TranscodeList = Item->TranscodeListWeak.Get();
+
+		if (!TranscodeList || TranscodeList != DragDropOp->ListItem->TranscodeListWeak.Get())
+		{
+			return FReply::Unhandled(); // Only support drag and drop from the same list for now.
+		}
+		
+		FScopedTransaction Transaction(LOCTEXT("ReorderJob_Transaction", "Reorder Job"));
+		TranscodeList->Modify();
+
+		const int32 IndexOffset = (InDropZone == EItemDropZone::BelowItem) ? 1 : 0;
+		return TranscodeList->ReorderItems(DragDropOp->ListItem->ItemIndex, Item->ItemIndex + IndexOffset)
+			? FReply::Handled() : FReply::Unhandled();
 	}
 
 	//~ Begin SMultiColumnTableRow
@@ -256,9 +344,7 @@ public:
 			return SNew(SBox)
 			.Padding(2.0f)
 			[
-				//SNew(STextBlock)
-				//.Text(Item.Get(), &FTmvMediaTranscodeJobListItem::GetJobName)
-				SNew(SInlineEditableTextBlock)
+				SAssignNew(Item->NameEditableBoxWeak, SInlineEditableTextBlock)
 				.Text(Item.Get(), &FTmvMediaTranscodeJobListItem::GetJobName)
 				.OnVerifyTextChanged(Item.Get(), &FTmvMediaTranscodeJobListItem::OnVerifyJobNameTextChanged)
 				.OnTextCommitted(Item.Get(), &FTmvMediaTranscodeJobListItem::OnJobNameTextCommitted)
@@ -436,8 +522,14 @@ void STmvMediaTranscodeList::Construct(const FArguments& InArgs)
 
 	using namespace UE::TmvMediaEditor::TranscodeList;
 
-	TSharedPtr<FUICommandList> CommandList = InArgs._CommandList;
-	
+	// Create a command list of this widget to add the transcode list specific commands.
+	CommandList = MakeShared<FUICommandList>();
+	BindCommands(CommandList);
+	if (InArgs._CommandList)
+	{
+		CommandList->Append(InArgs._CommandList.ToSharedRef());
+	}
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -459,8 +551,8 @@ void STmvMediaTranscodeList::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			[
 				SNew(SButton)
-					.IsEnabled(this, &STmvMediaTranscodeList::CanDuplicateJob)
-					.OnClicked(this, &STmvMediaTranscodeList::OnDuplicateJob)
+					.IsEnabled(this, &STmvMediaTranscodeList::CanDuplicateSelectedJobs)
+					.OnClicked(this, &STmvMediaTranscodeList::OnDuplicateSelectedJobs)
 					.ForegroundColor(FSlateColor::UseStyle())
 					.Text(LOCTEXT("DuplicateJobButtonLabel", "Duplicate Job"))
 					.ToolTipText(LOCTEXT("DuplicateJobButtonToolTip", "Duplicate selected Job"))
@@ -469,8 +561,8 @@ void STmvMediaTranscodeList::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			[
 				SNew(SButton)
-					.IsEnabled(this, &STmvMediaTranscodeList::CanRemoveJob)
-					.OnClicked(this, &STmvMediaTranscodeList::OnRemoveJob)
+					.IsEnabled(this, &STmvMediaTranscodeList::CanRemoveSelectedJobs)
+					.OnClicked(this, &STmvMediaTranscodeList::OnRemoveSelectedJobs)
 					.ForegroundColor(FSlateColor::UseStyle())
 					.Text(LOCTEXT("RemoveJobButtonLabel", "Remove Job(s)"))
 					.ToolTipText(LOCTEXT("RemoveJobButtonToolTip", "Remove selected job(s) from the list."))
@@ -515,6 +607,44 @@ void STmvMediaTranscodeList::Construct(const FArguments& InArgs)
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
+FReply STmvMediaTranscodeList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);	
+}
+
+void STmvMediaTranscodeList::BindCommands(const TSharedPtr<FUICommandList>& InCommandList)
+{
+	const FGenericCommands& GenericCommands = FGenericCommands::Get();
+
+	InCommandList->MapAction(GenericCommands.Rename,
+		FExecuteAction::CreateSP(this, &STmvMediaTranscodeList::RenameSelectedJob),
+		FCanExecuteAction::CreateSP(this, &STmvMediaTranscodeList::CanRenameSelectedJob));
+
+	InCommandList->MapAction(GenericCommands.Delete,
+		FExecuteAction::CreateSPLambda(this, [this](){ OnRemoveSelectedJobs(); }),
+		FCanExecuteAction::CreateSP(this, &STmvMediaTranscodeList::CanRemoveSelectedJobs));
+
+	InCommandList->MapAction(GenericCommands.Cut,
+		FExecuteAction::CreateSP(this, &STmvMediaTranscodeList::CutSelectedJobs),
+		FCanExecuteAction::CreateSP(this, &STmvMediaTranscodeList::CanCutSelectedJobs));
+
+	InCommandList->MapAction(GenericCommands.Copy,
+		FExecuteAction::CreateSP(this, &STmvMediaTranscodeList::CopySelectedJobs),
+		FCanExecuteAction::CreateSP(this, &STmvMediaTranscodeList::CanCopySelectedJobs));
+
+	InCommandList->MapAction(GenericCommands.Paste,
+		FExecuteAction::CreateSP(this, &STmvMediaTranscodeList::Paste),
+		FCanExecuteAction::CreateSP(this, &STmvMediaTranscodeList::CanPaste));
+
+	InCommandList->MapAction(GenericCommands.Duplicate,
+		FExecuteAction::CreateSPLambda(this, [this](){ OnDuplicateSelectedJobs(); }),
+		FCanExecuteAction::CreateSP(this, &STmvMediaTranscodeList::CanDuplicateSelectedJobs));
+}
+
 TSharedRef<ITableRow> STmvMediaTranscodeList::OnGenerateRow(TSharedPtr<FTmvMediaTranscodeJobListItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable) const
 {
 	return SNew(STmvMediaTranscodeJobListRow, InOwnerTable)
@@ -555,6 +685,11 @@ void STmvMediaTranscodeList::OnSelectionChanged(TSharedPtr<FTmvMediaTranscodeJob
 	}
 }
 
+bool STmvMediaTranscodeList::IsSelectionValid() const
+{
+	return JobListView && JobListView->GetNumItemsSelected() > 0;
+}
+
 bool STmvMediaTranscodeList::CanAddJob() const
 {
 	return true;
@@ -571,12 +706,7 @@ FReply STmvMediaTranscodeList::OnAddJob()
 	return FReply::Handled();
 }
 
-bool STmvMediaTranscodeList::CanDuplicateJob() const
-{
-	return JobListView && JobListView->GetNumItemsSelected() > 0;
-}
-
-FReply STmvMediaTranscodeList::OnDuplicateJob()
+FReply STmvMediaTranscodeList::OnDuplicateSelectedJobs()
 {
 	if (UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr)
 	{
@@ -593,12 +723,7 @@ FReply STmvMediaTranscodeList::OnDuplicateJob()
 	return FReply::Handled();
 }
 
-bool STmvMediaTranscodeList::CanRemoveJob() const
-{
-	return JobListView && JobListView->GetNumItemsSelected() > 0;
-}
-
-FReply STmvMediaTranscodeList::OnRemoveJob()
+FReply STmvMediaTranscodeList::OnRemoveSelectedJobs()
 {
 	if (UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr)
 	{
@@ -608,7 +733,7 @@ FReply STmvMediaTranscodeList::OnRemoveJob()
 		TArray<int32> ItemsToRemove;
 		TArray<TSharedPtr<FTmvMediaTranscodeJobListItem>> SelectedItems = JobListView->GetSelectedItems();
 		ItemsToRemove.Reserve(SelectedItems.Num());
-		for (const auto& SelectedItem : SelectedItems)
+		for (const TSharedPtr<FTmvMediaTranscodeJobListItem>& SelectedItem : SelectedItems)
 		{
 			ItemsToRemove.Add(SelectedItem->ItemIndex);
 		}
@@ -616,6 +741,128 @@ FReply STmvMediaTranscodeList::OnRemoveJob()
 		List->RemoveItems(ItemsToRemove);
 	}
 	return FReply::Handled();
+}
+
+bool STmvMediaTranscodeList::CanRenameSelectedJob() const
+{
+	return JobListView && JobListView->GetNumItemsSelected() == 1;
+}
+
+void STmvMediaTranscodeList::RenameSelectedJob()
+{
+	if (JobListView)
+	{
+		const TArray<TSharedPtr<FTmvMediaTranscodeJobListItem>> SelectedItems = JobListView->GetSelectedItems();
+		if (SelectedItems.Num() > 0)
+		{
+			if (TSharedPtr<SInlineEditableTextBlock> NameEditableBox = SelectedItems[0]->NameEditableBoxWeak.Pin())
+			{
+				NameEditableBox->EnterEditingMode();
+			}
+		}
+	}
+}
+
+void STmvMediaTranscodeList::CutSelectedJobs()
+{
+	CopySelectedJobs();
+	OnRemoveSelectedJobs();
+}
+
+namespace UE::TmvMediaEditor::TranscodeList
+{
+	static FString JobClipboardPrefix = TEXT("TmvMediaTranscodeItems");
+}
+
+void STmvMediaTranscodeList::CopySelectedJobs()
+{
+	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
+	if (!List || !JobListView)
+	{
+		return;
+	}
+
+	TArray<TSharedPtr<FTmvMediaTranscodeJobListItem>> SelectedItems = JobListView->GetSelectedItems();
+	if (SelectedItems.IsEmpty())
+	{
+		UE_LOG(LogTmvMediaEditor, Warning, TEXT("No items selected."));
+		return;
+	}
+	
+	TArray<FTmvMediaTranscodeListItem> Items;
+	Items.Reserve(SelectedItems.Num());
+	for(const TSharedPtr<FTmvMediaTranscodeJobListItem>& SelectedItem : SelectedItems)
+	{
+		if (SelectedItem)
+		{
+			Items.Add(List->GetItem(SelectedItem->ItemIndex));
+		}
+	}
+
+	TArray<uint8> Memory;
+	FMemoryWriter MemoryWriter(Memory);
+	if (!UE::TmvMedia::TranscodeSerialization::SerializeTranscodeListItemsToJson(MemoryWriter, Items))
+	{
+		return;	// SerializeTranscodeListItemsToJson is logging errors already.
+	}
+
+	FString SerializedString = UE::TmvMedia::SerializationUtils::BytesToString(Memory);
+	// Add Prefix to quickly identify whether current clipboard is from Transcode items or not
+	SerializedString = *FString::Printf(TEXT("%s%s"), *UE::TmvMediaEditor::TranscodeList::JobClipboardPrefix, *SerializedString);
+	FPlatformApplicationMisc::ClipboardCopy(*SerializedString);
+}
+
+bool STmvMediaTranscodeList::CanPaste() const
+{
+	if (CanAddJob())
+	{
+		FString PastedText;
+		FPlatformApplicationMisc::ClipboardPaste(PastedText);
+		return PastedText.StartsWith(UE::TmvMediaEditor::TranscodeList::JobClipboardPrefix);
+	}
+	return false;
+}
+
+void STmvMediaTranscodeList::Paste()
+{
+	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
+	if (!List)
+	{
+		return;
+	}
+
+	FString PastedText;
+	FPlatformApplicationMisc::ClipboardPaste(PastedText);
+
+	if (!PastedText.StartsWith(UE::TmvMediaEditor::TranscodeList::JobClipboardPrefix))
+	{
+		UE_LOG(LogTmvMediaEditor, Error, TEXT("Paste Jobs: clipboard data is not the expected format."));
+		return;
+	}
+
+	PastedText.RightChopInline(UE::TmvMediaEditor::TranscodeList::JobClipboardPrefix.Len());
+
+	TArray<FTmvMediaTranscodeListItem> Items;
+	FMemoryReaderView Reader(UE::TmvMedia::SerializationUtils::ValueToConstBytesView(PastedText));
+	
+	if (!UE::TmvMedia::TranscodeSerialization::DeserializeTranscodeListItemsFromJson(Reader, Items))
+	{
+		UE_LOG(LogTmvMediaEditor, Error, TEXT("Paste Jobs: Failed to parse clipboard data."));
+		return;
+	}
+
+	if (Items.IsEmpty())
+	{
+		UE_LOG(LogTmvMediaEditor, Error, TEXT("Paste Jobs: Pasted item list is empty."));
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("PasteJobTransaction", "Paste Job"));
+	List->Modify();
+	for (const FTmvMediaTranscodeListItem& Item : Items)
+	{
+		List->InsertItemAt(List->GetNumItems(), &Item);
+	}
 }
 
 void STmvMediaTranscodeList::OnTranscodeListItemEvent(const UTmvMediaTranscodeList* InList, const FTmvMediaTranscodeListItemEventArgs& InArgs)
@@ -629,7 +876,7 @@ void STmvMediaTranscodeList::OnTranscodeListItemEvent(const UTmvMediaTranscodeLi
 		if (JobListView)
 		{
 			JobListView->RebuildList();
-			if (InArgs.Type == ETmvMediaTranscodeListItemEventType::ItemsRemoved)
+			if (InArgs.Type == ETmvMediaTranscodeListItemEventType::ItemsRemoved || InArgs.Type == ETmvMediaTranscodeListItemEventType::ItemsReordered)
 			{
 				JobListView->ClearSelection();
 			}

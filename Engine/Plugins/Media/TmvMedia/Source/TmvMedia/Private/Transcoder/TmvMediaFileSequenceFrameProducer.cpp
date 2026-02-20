@@ -122,8 +122,9 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 
 	if (!FPaths::DirectoryExists(SequencePath))
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Directory \"%s\" does not exist."), *SequencePath);
-		UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+		const FText Message = FText::Format(LOCTEXT("DirectoryNotFound", "Directory \"{0}\" does not exist"), FText::FromString(SequencePath));
+		UE_LOG(LogTmvMedia, Error, TEXT("FileSequenceFrameProducer: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return;
 	}
 
@@ -135,8 +136,10 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 
 	if (FoundFiles.Num() == 0)
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("No files to import in directory \"%s\" (Extension: %s)."), *SequencePath, *FileExtension);
-		UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+		const FText Message = FText::Format(LOCTEXT("NoFiles", "No files to import in directory \"{0}\" (Extension: {1})"),
+			FText::FromString(SequencePath), FText::FromString(FileExtension));
+		UE_LOG(LogTmvMedia, Error, TEXT("FileSequenceFrameProducer: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return;
 	}
 
@@ -148,8 +151,9 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 
 	if (ImageFormat == EImageFormat::Invalid)
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Invalid file format \"%s\""), *Ext);
-		UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+		const FText Message = FText::Format(LOCTEXT("InvalidFileFormat", "Invalid file format \"{0}\""), FText::FromString(Ext));
+		UE_LOG(LogTmvMedia, Error, TEXT("FileSequenceFrameProducer: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return;
 	}
 

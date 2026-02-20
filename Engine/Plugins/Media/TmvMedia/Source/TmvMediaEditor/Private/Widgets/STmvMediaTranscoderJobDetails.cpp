@@ -2,6 +2,7 @@
 
 #include "STmvMediaTranscoderJobDetails.h"
 
+#include "Customizations/TmvMediaDirectoryPathCustomization.h"
 #include "Customizations/TmvMediaFilePathCustomization.h"
 #include "Editor.h"
 #include "Encoder/TmvMediaEncoderOptions.h"
@@ -115,12 +116,12 @@ bool STmvMediaTranscoderJobDetails::IsDetailsEnabled() const
 	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
 	if (List && SelectedJobItemIndex != INDEX_NONE)
 	{
-		const auto& Item = List->GetItem(SelectedJobItemIndex);
+		const FTmvMediaTranscodeListItem& Item = List->GetItem(SelectedJobItemIndex);
 		if (const ITmvMediaTranscodeJobManager* TranscodeJobManager = ITmvMediaTranscodeJobManager::Get())
 		{
 			if (TranscodeJobManager->GetTranscodeJob(Item.Id))
 			{
-				// If a job is already queued, it won't be edited anymore (settings are copied in the queued job).
+				// If a job is already queued, it won't be editable anymore (settings are copied in the queued job).
 				return false;
 			}
 		}
@@ -197,9 +198,11 @@ void STmvMediaTranscoderJobDetails::RefreshJobSettingsDetailsView()
 		JobDetailsView = UE::TmvMediaEditor::Transcode::CreateStructureDetailView(JobOptionsWrap);
 		if (JobDetailsView && JobDetailsView->GetDetailsView())
 		{
-			// Add our filepath customization that supports drag and drop and path resolving.
+			// Add our filepath and directory path customizations that supports drag and drop and path resolving.
 			JobDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("FilePath")),
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(FTmvMediaFilePathCustomization::MakeInstance));
+			JobDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("DirectoryPath")),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(FTmvMediaDirectoryPathCustomization::MakeInstance));
 			
 			JobDetailsView->GetDetailsView()->OnFinishedChangingProperties().AddSP(this, &STmvMediaTranscoderJobDetails::OnFinishedChangingProperties);
 		}

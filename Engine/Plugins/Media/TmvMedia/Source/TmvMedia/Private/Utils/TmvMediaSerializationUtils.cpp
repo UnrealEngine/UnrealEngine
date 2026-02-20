@@ -164,4 +164,23 @@ namespace UE::TmvMedia::SerializationUtils
 		constexpr bool bStrictMode = false;
 		return FJsonObjectConverter::JsonObjectToUStruct(InJsonObject, InStruct, InNativeObject, CheckFlags, SkipFlags, bStrictMode, &OutErrorMessage, &CustomCB);
 	}
+	
+	FString BytesToString(const TArray<uint8>& InValueAsBytes)
+	{
+		// Reinterpret as TCHAR array. FJsonStructSerializerBackend uses UCS2CHAR which is compatible with TCHAR.
+		const TCHAR* ValueAsChars = reinterpret_cast<const TCHAR*>(InValueAsBytes.GetData());
+		int32 SizeInChar = InValueAsBytes.Num() / sizeof(TCHAR);
+	
+		// Exclude terminating character, if any.
+		// Remark: From observation, the arrays from FJsonStructSerializerBackend don't seem to have a terminating character, but we check anyway.
+		if (SizeInChar > 0 && ValueAsChars[SizeInChar-1] == 0)
+		{
+			--SizeInChar; // Exclude terminating character.
+		}
+	
+		FString OutValueAsString;
+		OutValueAsString.Reset(SizeInChar);
+		OutValueAsString.AppendChars(ValueAsChars, SizeInChar);
+		return OutValueAsString;
+	}
 }

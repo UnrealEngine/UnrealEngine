@@ -12,6 +12,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTranscodeMuxer)
 
+#define LOCTEXT_NAMESPACE "TmvMediaTranscodeMuxer"
+
 int32 UTmvMediaTranscodeMuxer::OpenStream(UTmvMediaTranscodeJob* InParentJob, const FString& InStreamName, const FString& InExtension)
 {
 	if (!InParentJob)
@@ -21,17 +23,20 @@ int32 UTmvMediaTranscodeMuxer::OpenStream(UTmvMediaTranscodeJob* InParentJob, co
 
 	if (InStreamName.IsEmpty() || InExtension.IsEmpty())
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("OpenStream: Invalid stream name or extension (Name=\"%s\", Ext=\"%s\")"), *InStreamName, *InExtension);
-		UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+		const FText Message = FText::Format(LOCTEXT("InvalidStream", "Invalid stream name or extension (Name=\"{0}\", Ext=\"{1}\""),
+			FText::FromString(InStreamName), FText::FromString(InExtension));
+		UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::OpenStream: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return INDEX_NONE;
 	}
 
-	const FString OutPath = InParentJob->Settings.OutputPath.Path;
+	const FString OutPath = InParentJob->Settings.GetAbsoluteOutputPath();
 
 	if (OutPath.IsEmpty())
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("OpenStream: OutputPath is empty."));
-		UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+		const FText Message = LOCTEXT("EmptyOutputPath", "OutputPath is empty");
+		UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::OpenStream: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return INDEX_NONE;
 	}
 
@@ -39,8 +44,9 @@ int32 UTmvMediaTranscodeMuxer::OpenStream(UTmvMediaTranscodeJob* InParentJob, co
 	{
 		if (!FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*OutPath))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("OpenStream: Failed to create output directory \"%s\""), *OutPath);
-			UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+			const FText Message = FText::Format(LOCTEXT("FailedCreateOutputDir", "Failed to create output directory \"{0}\""), FText::FromString(OutPath));
+			UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::OpenStream: %s."), *Message.ToString());
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 			return INDEX_NONE;
 		}
 	}
@@ -58,8 +64,9 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 {
 	if (!InAccessUnit.IsValid())
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("ReceiveAccessUnit: Null access unit."));
-		UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+		const FText Message = LOCTEXT("InvalidAccessUnit", "Null access unit");
+		UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::ReceiveAccessUnit: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return; 
 	}
 
@@ -74,8 +81,9 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 		FScopeLock Lock(&StreamsCS);
 		if (!Streams.IsValidIndex(InStreamId))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("ReceiveAccessUnit: Invalid stream id."));
-			UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+			const FText Message = LOCTEXT("InvalidStreamId", "Invalid stream id");
+			UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::ReceiveAccessUnit: %s."), *Message.ToString());
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 			return;
 		}
 		StreamInfo = Streams[InStreamId];
@@ -91,7 +99,7 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 	// we can just write the file immediately.
 	// For a container muxer, we need to keep the access units and re-order them. They can be
 	// received out of order because of multiple worker threads. We would need to know the number of worker threads.
-	const FString OutPath = InParentJob->Settings.OutputPath.Path;
+	const FString OutPath = InParentJob->Settings.GetAbsoluteOutputPath();
 	const FString FileName = FString::Printf(TEXT("%s%05d.%s"), *StreamInfo.StreamName, InTimeInfo.FrameIndex, *StreamInfo.Extension);
 	const FString FullFileName = FPaths::Combine(OutPath, FPaths::MakeValidFileName(FileName));
 
@@ -100,13 +108,17 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 	{
 		if (!File->Write(InAccessUnit->GetData(), InAccessUnit->Num()))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("ReceiveAccessUnit: Failed to write access unit to file %s."), *FullFileName);
-			UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+			const FText Message = FText::Format(LOCTEXT("WriteFailed", "Failed to write access unit to file \"{0}\""), FText::FromString(FullFileName));
+			UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::ReceiveAccessUnit: %s."), *Message.ToString());
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		}
 	}
 	else
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("ReceiveAccessUnit: Failed to open output file for writing: %s"), *FullFileName);
-		UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+		const FText Message = FText::Format(LOCTEXT("OpenFailed", "Failed to open output file for writing: \"{0}\""), FText::FromString(FullFileName));
+		UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::ReceiveAccessUnit: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -15,7 +15,7 @@
 
 bool UTmvMediaTestFrameEncoder::Start(UTmvMediaTranscodeJob* InParentJob)
 {
-	const FString OutPath = InParentJob->Settings.OutputPath.Path;
+	const FString OutPath = InParentJob->Settings.GetAbsoluteOutputPath();
 	if (OutPath.IsEmpty())
 	{
 		UE_LOG(LogTmvMedia, Error, TEXT("TestFrameEncoder: OutputPath is empty; cannot write test frames."));
@@ -34,7 +34,7 @@ bool UTmvMediaTestFrameEncoder::Start(UTmvMediaTranscodeJob* InParentJob)
 
 void UTmvMediaTestFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TUniquePtr<FTmvMediaFrameMips>&& InMips)
 {
-	FString OutPath = InParentJob->Settings.OutputPath.Path;
+	FString OutPath = InParentJob->Settings.GetAbsoluteOutputPath();
 	int32 MipIndex = 0;
 	for (const FTmvMediaFrameMipBufferHandle& MipBuffer : InMips->MipBuffers)
 	{

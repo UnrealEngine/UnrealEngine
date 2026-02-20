@@ -16,6 +16,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaFrameConverter)
 
+#define LOCTEXT_NAMESPACE "TmvMediaFrameConverter"
+
 namespace UE::TmvMedia::FrameConverter
 {
 	/** Convert a row from float16 to float32 quadruplets. */
@@ -619,8 +621,8 @@ namespace UE::TmvMedia::FrameConverter
 
 		for (int32 PlaneIndex = 0; PlaneIndex < InMipInfoSrc.Planes.Num(); ++PlaneIndex)
 		{
-			auto& SrcPlane = InMipInfoSrc.Planes[PlaneIndex];
-			auto& DstPlane = InMipInfoDst.Planes[PlaneIndex];
+			const FTmvMediaFramePlaneInfo& SrcPlane = InMipInfoSrc.Planes[PlaneIndex];
+			const FTmvMediaFramePlaneInfo& DstPlane = InMipInfoDst.Planes[PlaneIndex];
 			if (SrcPlane.NumComponents != DstPlane.NumComponents
 				|| SrcPlane.BitDepth != DstPlane.BitDepth
 				|| SrcPlane.Type != DstPlane.Type
@@ -671,8 +673,9 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 		}
 		else
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: Invalid Source Mips Parameter: No images or buffers to get info from."));
-			UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+			const FText Message = LOCTEXT("InvalidMipsParam", "Invalid Source Mips Parameter: No images or buffers to get info from");			
+			UE_LOG(LogTmvMedia, Error, TEXT("FrameConverter: %s."), *Message.ToString());
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 			return;
 		}
 
@@ -693,16 +696,18 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 					TRACE_CPUPROFILER_EVENT_SCOPE(FrameConverter::RequestAllocation);	// (takes 15 ms, todo: pool this)
 					if (!NewMip->RequestAllocation(EncoderFrameMipInfo[MipIndex]))
 					{
-						UE_LOG(LogTmvMedia, Error, TEXT("Frame Converter: Failed to allocate mip %d."), MipIndex);
-						UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+						const FText Message = FText::Format(LOCTEXT("FailedAllocateMip", "Failed to allocate mip {0}"), FText::AsNumber(MipIndex));			
+						UE_LOG(LogTmvMedia, Error, TEXT("FrameConverter: %s."), *Message.ToString());
+						UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 						return;
 					}
 				}
 
 				if (!UE::TmvMedia::FrameConverter::Convert(InMips->MipBuffers[MipIndex].Get(), NewMip.Get()))
 				{
-					UE_LOG(LogTmvMedia, Error, TEXT("Frame Converter: Failed to convert mip %d."), MipIndex);
-					UTmvMediaTranscodeJob::SafeReportError(InParentJob);
+					const FText Message = FText::Format(LOCTEXT("FailedConvertMip", "Failed to convert mip {0}"), FText::AsNumber(MipIndex));			
+					UE_LOG(LogTmvMedia, Error, TEXT("FrameConverter: %s."), *Message.ToString());
+					UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 					return;
 				}
 				
@@ -726,3 +731,5 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 		UE_LOG(LogTmvMedia, Warning, TEXT("Transcoding Job: No mips where converted."));
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

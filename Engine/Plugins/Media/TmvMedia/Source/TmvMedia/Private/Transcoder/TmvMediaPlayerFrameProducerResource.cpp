@@ -391,7 +391,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		
 		if (TargetMipInfo.Num())
 		{
-			RenderTargetDesc.NumMips = TargetMipInfo.Num();
+			// Note: The destination render target number of mips matches the media texture, not TargetMipInfo.
 
 			// Make it packed, all components in the same plane, and align with supported formats.
 			TargetMipInfo[0].Planes[0].NumComponents = (TargetMipInfo[0].NumComponents == 1) ? 1 : 4;	// simplify to only support 1 or 4 components.

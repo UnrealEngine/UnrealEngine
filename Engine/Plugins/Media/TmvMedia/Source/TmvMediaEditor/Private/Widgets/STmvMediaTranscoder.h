@@ -24,6 +24,10 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
+	//~ Begin SWidget
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget
+
 private:
 	/** Details View Widget switcher handler. Returns which widget index to view. */
 	int32 GetDetailsViewWidgetIndex() const;
@@ -56,6 +60,9 @@ private:
 	/** Reset the current job list file path. This will persist in the transcoder config settings. */
 	void ResetJobListPath();
 
+	/** Returns the default browse directory for the job list file dialog(s). */
+	FString GetJobListBrowseDirectory() const;
+
 	/** Load a job list from the given file path. Only support json for now. */
 	bool LoadJobList(const FString& InPath);
 
@@ -73,6 +80,9 @@ private:
 
 	/** Set the file path of the last exported job item. This will persist in the transcoder config settings. */
 	void SetLastJobItemPath(const FString& InPath);
+
+	/** Returns the default browse directory for the job item file dialog(s). */
+	FString GetJobItemBrowseDirectory() const;
 
 	/** Load (import) a job item in the current list from the given file path (support json format only for now). */
 	bool LoadJobItem(int32 InItemIndex, const FString& InJobItemPath);
