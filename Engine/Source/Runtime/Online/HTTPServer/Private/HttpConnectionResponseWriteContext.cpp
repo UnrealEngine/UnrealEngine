@@ -26,12 +26,22 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 
 	if (Response)
 	{
-		// Affix Content-Length Header
-		TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
-		Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, MoveTemp(ContentLengthValue));
+		const bool bResponseIsStream = EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream);
 
-		// Serialize Headers
-		HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
+		if (!bResponseIsStream)
+		{
+			// Affix Content-Length Header
+			TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
+			Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, MoveTemp(ContentLengthValue));
+		}
+
+		const bool bWriteHeaders = !EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::SkipHeaderWrite);
+
+		if (bWriteHeaders)
+		{
+			// Serialize Headers
+			HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
+		}
 	}
 }
 

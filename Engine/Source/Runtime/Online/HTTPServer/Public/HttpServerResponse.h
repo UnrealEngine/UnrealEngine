@@ -13,6 +13,22 @@
 
 class FUtf8String;
 
+enum class EHttpServerResponseFlags : uint8
+{
+	None = 0,
+
+	/** Used to indicate the response body will consist of multiple writes before another read/close (possibly an SSE stream) */
+	MultipleWriteStream = 1 << 0,
+
+	/** Used to indicate if additional stream writes are expected, used with MultipleWriteStream */
+	HasAdditionalWrites = 1 << 1,
+
+	/** Used to indicate if the next response write should skip including headers, used with MultipleWriteStream */
+	SkipHeaderWrite		= 1 << 2,
+};
+
+ENUM_CLASS_FLAGS(EHttpServerResponseFlags);
+
 struct FHttpServerResponse final
 {
 public:
@@ -33,16 +49,19 @@ public:
 	{ }
 
 	/** Http protocol version */
-	HttpVersion::EHttpServerHttpVersion HttpVersion;
+	HttpVersion::EHttpServerHttpVersion HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_UNKNOWN;
 
 	/** Http Response Code */
-	EHttpServerResponseCodes Code;
+	EHttpServerResponseCodes Code = EHttpServerResponseCodes::Unknown;
 
 	/** Http Headers */
 	TMap<FString, TArray<FString>> Headers;
 
 	/** Http Body Content */
 	TArray<uint8> Body;
+
+	/** Response flags */
+	EHttpServerResponseFlags Flags = EHttpServerResponseFlags::None;
 
 public:
 

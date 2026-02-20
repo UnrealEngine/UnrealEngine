@@ -179,7 +179,7 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 				TEXT("EndProcessRequest\t [%d][%u]-%u : %u"), 
 						 OriginPortCapture, ConnectionIdCapture, LastRequestNumberCapture, int(Response->Code));
 
-			// Ensure this result callback was called once
+			// Ensure this result callback was called at least once
 			check(EHttpConnectionState::AwaitingProcessing == SharedThisPtr->GetState());
 
 			// Begin response flow
@@ -273,7 +273,14 @@ void FHttpConnection::CompleteWrite()
 
 	if (bKeepAlive && !bGracefulDestroyRequested)
 	{
-		ChangeState(EHttpConnectionState::AwaitingRead);
+		if (WriteContext.HasAdditionalWrites())
+		{
+			ChangeState(EHttpConnectionState::AwaitingProcessing);
+		}
+		else
+		{
+			ChangeState(EHttpConnectionState::AwaitingRead);
+		}
 	}
 	else
 	{
