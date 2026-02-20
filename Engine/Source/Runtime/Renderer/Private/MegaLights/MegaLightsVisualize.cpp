@@ -20,10 +20,12 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVisualize(
 	TEXT("4 - ## Denoiser Overview ##\n")
 	TEXT("5 - Shading Confidence\n")
 	TEXT("6 - Num Frames Accumulated\n")
-	TEXT("7 - Diffuse Sdt Dev\n")
-	TEXT("8 - Specular Sdt Dev\n")
-	TEXT("9 - Diffuse History Clamp\n")
-	TEXT("10 - Specular History Clamp"),
+	TEXT("7 - Upsample Mask\n")
+	TEXT("8 - Valid History\n")
+	TEXT("9 - Diffuse Sdt Dev\n")
+	TEXT("10 - Specular Sdt Dev\n")
+	TEXT("11 - Diffuse History Clamp\n")
+	TEXT("12 - Specular History Clamp"),
 	ECVF_RenderThreadSafe
 );
 
@@ -160,6 +162,7 @@ class FMegaLightsVisualizeHardwareRayTracing : public FLumenHardwareRayTracingSh
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FHairVoxelTraceParameters, HairVoxelTraceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FVisualizeOutputParameters, VisualizeOutputParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FVisualizeParameters, VisualizeParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWSceneColor)
 		SHADER_PARAMETER(float, ShadowCasterQualityMissingProxyDistanceThreshold)
 		SHADER_PARAMETER(float, ShadowCasterQualityPoorQualityDistanceThreshold)
@@ -263,7 +266,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingVisualize
 
 #endif // RHI_RAYTRACING
 
-void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 VisualizeMode, int32 VisualizeTileIndex)
+void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 VisualizeMode, int32 VisualizeTileIndex, uint32 NumOverviewTilesPerRow)
 {
 	bool bEvaluateMaterials = false;
 	bool bUseFarField = false;
@@ -279,7 +282,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 		VisualizeOutputParameters.OutputViewOffset = Output.ViewRect.Min;
 		VisualizeOutputParameters.InputViewSize = Output.ViewRect.Size();
 		VisualizeOutputParameters.OutputViewSize = Output.ViewRect.Size();
-		StochasticLightingVisualize::GetTileOutputView(Output.ViewRect, VisualizeTileIndex, VisualizeOutputParameters.OutputViewOffset, VisualizeOutputParameters.OutputViewSize);
+		StochasticLightingVisualize::GetTileOutputView(Output.ViewRect, VisualizeTileIndex, VisualizeOutputParameters.OutputViewOffset, VisualizeOutputParameters.OutputViewSize, NumOverviewTilesPerRow);
 	}
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) 
@@ -293,6 +296,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 		FMegaLightsVisualizeHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsVisualizeHardwareRayTracing::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->VisualizeOutputParameters = VisualizeOutputParameters;
+		PassParameters->VisualizeParameters = MegaLightsVisualizeParameters;
 		MegaLights::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
 		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(Output.Texture);
 		if (bHairVoxelTraces)
@@ -380,6 +384,14 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 				LabelText = TEXT("Num Frames Accumulated");
 				break;
 
+			case MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK:
+				LabelText = TEXT("Upsample Mask, Black - invalid pixels this frame");
+				break;
+
+			case MEGA_LIGHTS_VISUALIZE_VALID_HISTORY:
+				LabelText = TEXT("Valid History");
+				break;
+
 			case MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV:
 				LabelText = TEXT("Diffuse Std Dev, Red - disocclusion, Blue - spatial filtering");
 				break;
@@ -401,7 +413,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 	if (!LabelText.IsEmpty())
 	{
 		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("MegaLightsVisualizeLabel"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
-			[&ViewRect = Output.ViewRect, VisualizeTileIndex, LabelText](FCanvas& Canvas)
+			[&ViewRect = Output.ViewRect, VisualizeTileIndex, NumOverviewTilesPerRow, LabelText](FCanvas& Canvas)
 			{
 				const float DPIScale = Canvas.GetDPIScale();
 				Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
@@ -410,7 +422,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 
 				FIntPoint OutputViewSize;
 				FIntPoint OutputViewOffset;
-				StochasticLightingVisualize::GetTileOutputView(ViewRect, VisualizeTileIndex, OutputViewOffset, OutputViewSize);
+				StochasticLightingVisualize::GetTileOutputView(ViewRect, VisualizeTileIndex, OutputViewOffset, OutputViewSize, NumOverviewTilesPerRow);
 
 				FIntPoint LabelLocation(OutputViewOffset.X + 2 * StochasticLightingVisualize::OverviewTileMargin, OutputViewOffset.Y + OutputViewSize.Y - 20);
 				Canvas.DrawShadowedString(LabelLocation.X / DPIScale, LabelLocation.Y / DPIScale, LabelText, GetStatsFont(), LabelColor);
@@ -466,15 +478,16 @@ FScreenPassTexture MegaLights::AddVisualizePass(
 				MegaLightsFrameTemporaries->ViewContexts[ViewIndex].Visualize(
 					Output,
 					VisualizeTiles[TileIndex],
-					TileIndex);
+					TileIndex,
+					/*NumOverviewTilesPerRow*/ 3);
 			}
 		}
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DENOISER_OVERVIEW)
 		{
 			const int32 VisualizeTiles[] = { 
-				MEGA_LIGHTS_VISUALIZE_SHADING_CONFIDENCE, MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED, MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP,
-				MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV, -1, MEGA_LIGHTS_VISUALIZE_SPECULAR_HISTORY_CLAMP,
-				MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV, -1, -1
+				MEGA_LIGHTS_VISUALIZE_SHADING_CONFIDENCE, MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED, MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK, MEGA_LIGHTS_VISUALIZE_VALID_HISTORY,
+				MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV, -1, -1, MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP,
+				MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV, -1, -1, MEGA_LIGHTS_VISUALIZE_SPECULAR_HISTORY_CLAMP
 			};
 
 			for (int32 TileIndex = 0; TileIndex < UE_ARRAY_COUNT(VisualizeTiles); ++TileIndex)
@@ -484,7 +497,8 @@ FScreenPassTexture MegaLights::AddVisualizePass(
 					MegaLightsFrameTemporaries->ViewContexts[ViewIndex].Visualize(
 						Output,
 						VisualizeTiles[TileIndex],
-						TileIndex);
+						TileIndex,
+						/*NumOverviewTilesPerRow*/ 4);
 				}
 			}
 		}
@@ -493,7 +507,8 @@ FScreenPassTexture MegaLights::AddVisualizePass(
 			MegaLightsFrameTemporaries->ViewContexts[ViewIndex].Visualize(
 				Output,
 				VisualizeMode,
-				/*VisualizeTileIndex*/ -1);
+				/*VisualizeTileIndex*/ -1,
+				/*NumOverviewTilesPerRow*/ 1);
 		}
 	}
 

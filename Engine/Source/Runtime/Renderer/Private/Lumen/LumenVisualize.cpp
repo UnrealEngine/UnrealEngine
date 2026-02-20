@@ -685,6 +685,7 @@ void SetupVisualizeParameters(
 	EReflectionsMethod ReflectionsMethod,
 	int32 VisualizeMode,
 	int32 VisualizeTileIndex, 
+	uint32 NumOverviewTilesPerRow,
 	FLumenVisualizeSceneSoftwareRayTracingParameters& VisualizeParameters)
 {
 	float MaxMeshSDFTraceDistance = GVisualizeLumenSceneMaxMeshSDFTraceDistance >= 0.0f ? GVisualizeLumenSceneMaxMeshSDFTraceDistance : FLT_MAX;
@@ -770,7 +771,7 @@ void SetupVisualizeParameters(
 		CommonParameters.InputViewSize = ViewRect.Size();
 		CommonParameters.OutputViewSize = ViewRect.Size();
 
-		StochasticLightingVisualize::GetTileOutputView(ViewRect, VisualizeTileIndex, CommonParameters.OutputViewOffset, CommonParameters.OutputViewSize);
+		StochasticLightingVisualize::GetTileOutputView(ViewRect, VisualizeTileIndex, CommonParameters.OutputViewOffset, CommonParameters.OutputViewSize, NumOverviewTilesPerRow);
 	}
 
 	// FLumenVisualizeSceneSoftwareRayTracingParameters
@@ -844,13 +845,14 @@ void VisualizeLumenScene(
 	FSceneTextureShaderParameters SceneTextures,
 	int32 VisualizeMode,
 	int32 VisualizeTileIndex,
+	uint32 NumOverviewTilesPerRow,
 	EDiffuseIndirectMethod DiffuseIndirectMethod,
 	EReflectionsMethod ReflectionsMethod)
 {
 	FRDGTextureUAVRef SceneColorUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Output.Texture));
 
 	FLumenVisualizeSceneSoftwareRayTracingParameters VisualizeParameters;
-	SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, VisualizeMode, VisualizeTileIndex, VisualizeParameters);
+	SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, VisualizeMode, VisualizeTileIndex, NumOverviewTilesPerRow, VisualizeParameters);
 
 	FLumenCardTracingParameters TracingParameters;
 	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ShowFlags), TracingParameters);
@@ -1021,7 +1023,7 @@ void VisualizeLumenScene(
 	if (!LabelText.IsEmpty())
 	{
 		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("MegaLightsVisualizeLabel"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
-			[&ViewRect = Output.ViewRect, VisualizeTileIndex, LabelText, LabelOffsetY](FCanvas& Canvas)
+			[&ViewRect = Output.ViewRect, VisualizeTileIndex, NumOverviewTilesPerRow, LabelText, LabelOffsetY](FCanvas& Canvas)
 			{
 				const float DPIScale = Canvas.GetDPIScale();
 				Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
@@ -1030,7 +1032,7 @@ void VisualizeLumenScene(
 
 				FIntPoint OutputViewSize;
 				FIntPoint OutputViewOffset;
-				StochasticLightingVisualize::GetTileOutputView(ViewRect, VisualizeTileIndex, OutputViewOffset, OutputViewSize);
+				StochasticLightingVisualize::GetTileOutputView(ViewRect, VisualizeTileIndex, OutputViewOffset, OutputViewSize, NumOverviewTilesPerRow);
 
 				FIntPoint LabelLocation(OutputViewOffset.X + 2 * StochasticLightingVisualize::OverviewTileMargin, OutputViewOffset.Y + OutputViewSize.Y - LabelOffsetY);
 				Canvas.DrawShadowedString(LabelLocation.X / DPIScale, LabelLocation.Y / DPIScale, LabelText, GetStatsFont(), LabelColor);
@@ -1100,6 +1102,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 						Inputs.SceneTextures,
 						VisualizeTiles[TileIndex],
 						TileIndex,
+						/*NumOverviewTilesPerRow*/ 3,
 						DiffuseIndirectMethod,
 						ReflectionsMethod);
 				}
@@ -1123,6 +1126,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 						Inputs.SceneTextures,
 						VisualizeTiles[TileIndex],
 						TileIndex,
+						/*NumOverviewTilesPerRow*/ 3,
 						DiffuseIndirectMethod,
 						ReflectionsMethod);
 				}
@@ -1170,6 +1174,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 					Inputs.SceneTextures,
 					VisualizeMode,
 					/*VisualizeTileIndex*/ -1,
+					/*NumOverviewTilesPerRow*/ 1,
 					DiffuseIndirectMethod,
 					ReflectionsMethod);
 			}
@@ -1199,7 +1204,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 		FRDGTextureUAVRef SceneColorUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Output.Texture));
 
 		FLumenVisualizeSceneSoftwareRayTracingParameters VisualizeParameters;
-		SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, 0, 0, VisualizeParameters);
+		SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, 0, 0, /*NumOverviewTilesPerRow*/ 1, VisualizeParameters);
 
 		FLumenCardTracingParameters TracingParameters;
 		GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ViewFamily.EngineShowFlags), TracingParameters);

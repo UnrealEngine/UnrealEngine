@@ -21,8 +21,7 @@ namespace StochasticLightingVisualize
 		const FViewInfo& View,
 		bool bAllowTonemapping);
 
-	constexpr int32 NumOverviewTilesPerRow = 3;
 	constexpr int32 OverviewTileMargin = 4;
 
-	void GetTileOutputView(const FIntRect& ViewRect, int32 LinearTileIndex, FIntPoint& OutputViewOffset, FIntPoint& OutputViewSize);
+	void GetTileOutputView(const FIntRect& ViewRect, int32 LinearTileIndex, FIntPoint& OutputViewOffset, FIntPoint& OutputViewSize, uint32 NumOverviewTilesPerRow);
 }

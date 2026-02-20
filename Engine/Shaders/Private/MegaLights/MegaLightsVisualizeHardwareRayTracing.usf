@@ -46,6 +46,9 @@ uint MeshSectionVisibilityTest;
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
 
+// Depth texture containing only opaque objects (no single layer water or depth-writing translucency)
+Texture2D OpaqueOnlyDepthTexture;
+
 RWTexture2D<float3> RWSceneColor;
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(MegaLightsVisualizeHardwareRayTracing)
@@ -195,9 +198,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(MegaLightsVisualizeHardwareRayTracing)
 		{
 			float2 GBufferCoord = clamp(ViewportUV * View.ViewRectMinAndSize.zw, 0, View.ViewRectMinAndSize.zw) + View.ViewRectMinAndSize.xy;
 			float2 GBufferUV = GBufferCoord * View.BufferSizeAndInvSize.zw;
-			const FMegaLightsMaterial Material = LoadMaterial(GBufferUV, GBufferCoord);
+			FMegaLightsMaterial Material = LoadMaterial(GBufferUV, GBufferCoord);
 
-			if (Material.Depth < 1e16)
+			const float DeviceZ = OpaqueOnlyDepthTexture[GBufferCoord].x;
+			const bool bIsSky = DeviceZ <= 1e-8;
+			Material.Depth = ConvertFromDeviceZ(DeviceZ);
+
+			if (!bIsSky)
 			{
 				float3 LightDirection = float3(0.707, 0.0, 0.707);
 				float Lighting = 0.5 * dot(LightDirection, Material.WorldNormalForPositionBias) + 0.5;
@@ -208,7 +215,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(MegaLightsVisualizeHardwareRayTracing)
 			const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(GBufferUV, Material.Depth);
 
 			float DepthDelta = 0.0;
-			if (TraceResult.bHit || Material.Depth < 1e16)
+			if (TraceResult.bHit || !bIsSky)
 			{
 				const float GBufferRayT = length(TranslatedWorldPosition);
 				DepthDelta = (TraceResult.bHit ? TraceResult.HitT : MaxTraceDistance) - GBufferRayT;

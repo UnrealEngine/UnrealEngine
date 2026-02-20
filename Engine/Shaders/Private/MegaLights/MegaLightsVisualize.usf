@@ -42,11 +42,17 @@ void MegaLightsVisualizeCS(
 		float3 ScreenVector = ScreenVectorFromScreenRect(float4(ScreenPosition, 1, 0));
 		float3 CameraVector = normalize(ScreenVector);
 
-		float3 OutputColor = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
-
 		float2 GBufferCoord = clamp(ViewportUV * View.ViewRectMinAndSize.zw, 0, View.ViewRectMinAndSize.zw) + View.ViewRectMinAndSize.xy;
 		float2 GBufferUV = GBufferCoord * View.BufferSizeAndInvSize.zw;
 		const FMegaLightsMaterial Material = LoadMaterial(GBufferUV, GBufferCoord);
+
+		// Clear color
+		float3 OutputColor = float3(0.5, 0, 0.5);
+		if (Material.Depth >= 1e16)
+		{	
+			// Sky
+			OutputColor = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
+		}
 
 		if (Material.IsValid())
 		{
@@ -63,11 +69,20 @@ void MegaLightsVisualizeCS(
 
 			if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SHADING_CONFIDENCE)
 			{
+			
 				OutputColor = ShadingConfidence;
 			}
 			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED)
 			{
 				OutputColor = (NumFramesAccumulated - 1.0) / TemporalMaxFramesAccumulated;
+			}
+			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK)
+			{
+				OutputColor = TemporalFilter.z;
+			}
+			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_VALID_HISTORY)
+			{
+				OutputColor = TemporalFilter.w;
 			}
 			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV)
 			{
@@ -103,11 +118,6 @@ void MegaLightsVisualizeCS(
 			{
 				OutputColor = TemporalFilter.y;
 			}
-		}
-		else if (Material.Depth < 1e16)
-		{
-			// Mark pixels which won't be processed by MegaLights (no valid vis data), but aren't sky
-			OutputColor = float3(0.5, 0, 0.5);
 		}
 
 		RWSceneColor[OutputScreenCoord] = OutputColor;

@@ -118,6 +118,7 @@ namespace MegaLights
 {
 	// Various parameters passed to MegaLights visualizations done at the end of the frame after TSR
 	BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpaqueOnlyDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeSpatialFilterTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeTemporalFilterTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadingConfidenceTexture)
@@ -401,7 +402,7 @@ public:
 	void DenoiseLighting(FRDGTextureRef OutputColorTarget);
 
 	bool HasValidLightSamplingCostEstimate() const;
-	void Visualize(FScreenPassTexture Output, int32 VisualizeMode, int32 VisualizeTileIndex);
+	void Visualize(FScreenPassTexture Output, int32 VisualizeMode, int32 VisualizeTileIndex, uint32 NumOverviewTilesPerRow);
 	void VisualizeLightComplexity(const FScreenPassRenderTarget& OutputSceneColor, const FScreenPassTexture& InputSceneColor);
 
 	void DispatchDebugTileClassificationPasses();

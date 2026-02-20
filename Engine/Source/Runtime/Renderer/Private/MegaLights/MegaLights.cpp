@@ -1815,8 +1815,9 @@ void FMegaLightsViewContext::SetupStageTwo(
 			HistoryScreenParameters.EncodedHistoryScreenCoordTexture = LumenFrameTemporaries.StochasticLighting.EncodedHistoryScreenCoord.GetRenderTarget();
 			HistoryScreenParameters.PackedPixelDataTexture = LumenFrameTemporaries.StochasticLighting.MegaLightsPackedPixelData.GetRenderTarget();
 			
-			// NormalHistory is a copy of current frame normal and will be used as history next frame
+			// DepthHistory/NormalHistory are copies of current frame depth/normal and will be used as history next frame
 			SceneWorldNormal = LumenFrameTemporaries.StochasticLighting.NormalHistory.GetRenderTarget();
+			MegaLightsVisualizeParameters.OpaqueOnlyDepthTexture = LumenFrameTemporaries.StochasticLighting.DepthHistory.GetRenderTarget();
 		}
 		else if (InputType == EMegaLightsInput::HairStrands)
 		{

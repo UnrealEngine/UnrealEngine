@@ -289,6 +289,7 @@ void DenoiserTemporalCS(
 
 		bool bLightingValid = IsDiffuseAndSpecularValid(ResolvedLighting).x;
 		half NumFramesAccumulated = bLightingValid ? 1.0 : 0.0;
+		VisualizeTemporalFilter.z = bLightingValid ? 1.0 : 0.0;
 
 		bool bThisPixelValid = PackedPixelData.IsValid();
 		if (bThisPixelValid)
@@ -297,6 +298,8 @@ void DenoiserTemporalCS(
 			bool bAnyHistoryValid = PackedPixelData.AnyHistoryValid();
 			if (bAnyHistoryValid)
 			{
+				VisualizeTemporalFilter.w = 1.0;
+
 				// HistoryScreenUV must be inside history view or this pixel will have INVALID_PACKED_PIXEL_DATA
 				bool bHistoryWasOnScreen = true;
 				if (bHistoryWasOnScreen)

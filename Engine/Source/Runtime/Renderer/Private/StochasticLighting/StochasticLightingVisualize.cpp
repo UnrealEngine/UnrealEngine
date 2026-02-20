@@ -34,12 +34,12 @@ StochasticLightingVisualize::FTonemappingParameters StochasticLightingVisualize:
 	return TonemappingParameters;
 }
 
-void StochasticLightingVisualize::GetTileOutputView(const FIntRect& ViewRect, int32 LinearTileIndex, FIntPoint& OutputViewOffset, FIntPoint& OutputViewSize)
+void StochasticLightingVisualize::GetTileOutputView(const FIntRect& ViewRect, int32 LinearTileIndex, FIntPoint& OutputViewOffset, FIntPoint& OutputViewSize, uint32 NumOverviewTilesPerRow)
 {
 	if (LinearTileIndex >= 0)
 	{
 		const FIntPoint TileCoord(LinearTileIndex % NumOverviewTilesPerRow, LinearTileIndex / NumOverviewTilesPerRow);
-		const FIntPoint TileSize = FMath::DivideAndRoundDown<FIntPoint>(ViewRect.Size() - OverviewTileMargin * (StochasticLightingVisualize::NumOverviewTilesPerRow + 1), NumOverviewTilesPerRow);
+		const FIntPoint TileSize = FMath::DivideAndRoundDown<FIntPoint>(ViewRect.Size() - OverviewTileMargin * (NumOverviewTilesPerRow + 1), NumOverviewTilesPerRow);
 
 		OutputViewSize = TileSize;
 		OutputViewOffset = ViewRect.Min + TileSize * TileCoord + FIntPoint(OverviewTileMargin) * (TileCoord + 1);
