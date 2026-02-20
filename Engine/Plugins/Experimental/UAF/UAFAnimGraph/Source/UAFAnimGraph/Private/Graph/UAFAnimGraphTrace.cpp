@@ -57,6 +57,7 @@ namespace UE::UAF
 				if (!TracedInstances.Contains(Graph.GetUniqueId()))
 				{
 					TRACE_UAF_VARIABLES(&Graph, Graph.GetModuleInstance() ? Graph.GetModuleInstance()->GetObject() : nullptr);
+					TracedInstances.Add(Graph.GetUniqueId());
 				}
 
 				FTraitStackBinding TraitStack;
