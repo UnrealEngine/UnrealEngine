@@ -106,24 +106,76 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 	{
 		return;
 	}
-
-	TArray<UText3DExtensionBase*, TInlineAllocator<7>> Extensions
+	
+	// Let's make sure text extension subobjects are valid and usable !
+	UText3DTokenExtensionBase* TokenExtension = Text3DComponent->GetTokenExtension();
+	if (!TokenExtension)
 	{
-		Text3DComponent->GetTokenExtension(),
-		Text3DComponent->GetStyleExtension(),
-		Text3DComponent->GetCharacterExtension(),
-		Text3DComponent->GetGeometryExtension(),
-		Text3DComponent->GetLayoutExtension(),
-		Text3DComponent->GetMaterialExtension(),
-		Text3DComponent->GetRenderingExtension()
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Token extension, cannot proceed !"))
+		return;
+	}
+
+	UText3DStyleExtensionBase* StyleExtension = Text3DComponent->GetStyleExtension();
+	if (!StyleExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Style extension, cannot proceed !"))
+		return;
+	}
+
+	UText3DCharacterExtensionBase* CharacterExtension = Text3DComponent->GetCharacterExtension();
+	if (!CharacterExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Character extension, cannot proceed !"))
+		return;
+	}
+
+	UText3DGeometryExtensionBase* GeometryExtension = Text3DComponent->GetGeometryExtension();
+	if (!GeometryExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Geometry extension, cannot proceed !"))
+		return;
+	}
+
+	UText3DLayoutExtensionBase* LayoutExtension = Text3DComponent->GetLayoutExtension();
+	if (!LayoutExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Layout extension, cannot proceed !"))
+		return;
+	}
+
+	UText3DMaterialExtensionBase* MaterialExtension = Text3DComponent->GetMaterialExtension();
+	if (!MaterialExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Material extension, cannot proceed !"))
+		return;
+	}
+
+	UText3DRenderingExtensionBase* RenderingExtension = Text3DComponent->GetRenderingExtension();
+	if (!RenderingExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Rendering extension, cannot proceed !"))
+		return;
+	}
+
+	TArray<UText3DExtensionBase*, TInlineAllocator<8>> Extensions
+	{
+		TokenExtension,
+		StyleExtension,
+		CharacterExtension,
+		GeometryExtension,
+		LayoutExtension,
+		MaterialExtension,
+		RenderingExtension
 	};
 
-	Extensions.Append(Text3DComponent->GetLayoutEffects());
-
-	Extensions.RemoveAll([](const UText3DExtensionBase* InExtension)
+	// Add optional extensions for layout effects
+	for (UText3DLayoutEffectBase* LayoutEffect : Text3DComponent->GetLayoutEffects())
 	{
-		return !IsValid(InExtension);
-	});
+		if (LayoutEffect)
+		{
+			Extensions.Add(LayoutEffect);
+		}
+	}
 
 	// Sort in reverse order since we iterate in reverse order
 	Extensions.StableSort([](const UText3DExtensionBase& InExtensionA, const UText3DExtensionBase& InExtensionB)->bool
