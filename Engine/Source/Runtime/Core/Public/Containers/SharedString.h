@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AutoRTFM/TransactionalAtomicRefCount.h"
+#include "Async/AtomicRefCount.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
@@ -109,7 +109,7 @@ private:
 
 	static constexpr inline CharType NullChar{};
 
-	using FRefCountType = Private::TTransactionalAtomicRefCount<int32, Private::ERefCountIsQueryable::No>;
+	using FRefCountType = Private::TAtomicRefCount<int32, Private::ERefCountIsQueryable::No>;
 	static_assert(sizeof(FRefCountType) == sizeof(int32));
 };
 

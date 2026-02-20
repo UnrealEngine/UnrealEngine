@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/TransactionalAtomicRefCount.h"
+#include "Async/AtomicRefCount.h"
 #include "Misc/AssertionMacros.h"
 
 void UE::Private::CheckRefCountIsNonZero()

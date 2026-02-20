@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Async/AtomicRefCount.h"
 #include "AutoRTFM.h"
-#include "AutoRTFM/TransactionalAtomicRefCount.h"
 #include "HAL/PlatformAtomics.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "HAL/ThreadSafeCounter.h"
@@ -66,7 +66,7 @@ namespace UE::Private
  * widely. But there are a few places where it is currently being legitimately used so we'll provide a
  * queryable variant to let us deprecate the return of the reference count from `FRefCountedObject` asap.
  */
-class FQueryableRefCountedObject : UE::Private::TTransactionalAtomicRefCount<uint32, UE::Private::ERefCountIsQueryable::Yes>
+class FQueryableRefCountedObject : UE::Private::TAtomicRefCount<uint32, UE::Private::ERefCountIsQueryable::Yes>
 {
 public:
 	FQueryableRefCountedObject() = default;
@@ -91,7 +91,7 @@ public:
 	}
 
 private:
-	using Super = UE::Private::TTransactionalAtomicRefCount<uint32, UE::Private::ERefCountIsQueryable::Yes>;
+	using Super = UE::Private::TAtomicRefCount<uint32, UE::Private::ERefCountIsQueryable::Yes>;
 
 	static void DeleteThis(const Super* This)
 	{
@@ -115,7 +115,7 @@ public:
 /**
  * Base class implementing thread-safe reference counting.
  */
-class FRefCountedObject : UE::Private::TTransactionalAtomicRefCount<uint32>
+class FRefCountedObject : UE::Private::TAtomicRefCount<uint32>
 {
 public:
 	FRefCountedObject() = default;
@@ -140,7 +140,7 @@ public:
 	}
 
 private:
-	using Super = UE::Private::TTransactionalAtomicRefCount<uint32>;
+	using Super = UE::Private::TAtomicRefCount<uint32>;
 
 	static void DeleteThis(const Super* This)
 	{
@@ -194,7 +194,7 @@ class TRefCountingMixin;
  * Thread-safe specialization
  */
 template <typename T>
-class TRefCountingMixin<T, ERefCountingMode::ThreadSafe> : UE::Private::TTransactionalAtomicRefCount<uint32>
+class TRefCountingMixin<T, ERefCountingMode::ThreadSafe> : UE::Private::TAtomicRefCount<uint32>
 {
 public:
 	TRefCountingMixin() = default;
@@ -223,12 +223,12 @@ public:
 	}
 
 private:
-	using Super = UE::Private::TTransactionalAtomicRefCount<uint32>;
+	using Super = UE::Private::TAtomicRefCount<uint32>;
 
 	static void StaticDestroyMixin(const Super* This)
 	{
 		// This static_cast is traversing two levels of the class hierarchy.
-		// We are casting from our parent class (TTransactionalAtomicRefCount*) to our subclass (T*).
+		// We are casting from our parent class (TAtomicRefCount*) to our subclass (T*).
 		T::StaticDestroyObject(static_cast<const T*>(This));
 	}
 };

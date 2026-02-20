@@ -58,17 +58,17 @@ template <typename IntType> struct TQueryableTransactionalType<IntType, ERefCoun
 };
 
 /**
- * TTransactionalAtomicRefCount manages a transactionally-safe atomic refcount value.
+ * TAtomicRefCount manages a transactionally-safe atomic refcount value.
  *
  * This is used by FRefCountedObject and TRefCountingMixin (in thread-safe mode).
  */
 template <typename IntType, ERefCountIsQueryable Queryable = ERefCountIsQueryable::Yes>
-class TTransactionalAtomicRefCount
+class TAtomicRefCount
 {
 public:
-	TTransactionalAtomicRefCount() = default;
+	TAtomicRefCount() = default;
 
-	explicit TTransactionalAtomicRefCount(IntType InitialRefCount)
+	explicit TAtomicRefCount(IntType InitialRefCount)
 		: RefCount(InitialRefCount)
 	{
 	}
@@ -143,8 +143,7 @@ public:
 			{
 				UE_AUTORTFM_ONABORT(this)
 				{
-					// TODO: degrade this to a `checkSlow` once time has passed.
-				#if DO_CHECK
+				#if DO_GUARD_SLOW
 					if (TransactionallyDeferredReleaseCount == 0)
 					{
 						CheckRefCountIsNonZero();
@@ -159,8 +158,7 @@ public:
 			{
 				if constexpr (Queryable == ERefCountIsQueryable::Yes)
 				{
-					// TODO (SOL-7350): degrade this to a `checkSlow` once time has passed.
-				#if DO_CHECK
+				#if DO_GUARD_SLOW
 					if (TransactionallyDeferredReleaseCount == 0)
 					{
 						CheckRefCountIsNonZero();
@@ -222,7 +220,7 @@ private:
 		// We immediately free the object if its refcount has become zero.
 		if (RefsBeforeRelease == 1)
 		{
-			DeleteFn(const_cast<TTransactionalAtomicRefCount*>(this));
+			DeleteFn(const_cast<TAtomicRefCount*>(this));
 		}
 
 		return RefsBeforeRelease;
