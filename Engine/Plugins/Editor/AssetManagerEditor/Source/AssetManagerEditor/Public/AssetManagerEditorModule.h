@@ -368,6 +368,18 @@ public:
 class IAssetManagerEditorModule : public IModuleInterface
 {
 public:
+	struct FPrimaryAssetIdSelectorArgs
+	{
+		FOnGetPrimaryAssetDisplayText OnGetDisplayText;
+		FOnGetPrimaryAssetDisplayText OnGetTooltipText;
+		FOnSetPrimaryAssetId OnSetId;
+		bool bAllowClear = true;
+		TArray<FPrimaryAssetType> AllowedTypes;
+		TArray<const UClass*> AllowedClasses;
+		TArray<const UClass*> DisallowedClasses;
+	};
+
+public:
 	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!
 	 * Beware of calling this during the shutdown phase, though.  Your module might have been unloaded already.
@@ -407,6 +419,12 @@ public:
 	static UE_API TSharedRef<SWidget> MakePrimaryAssetIdSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetId OnSetId, bool bAllowClear = true, 
 		TArray<FPrimaryAssetType> AllowedTypes = TArray<FPrimaryAssetType>(), TArray<const UClass*> AllowedClasses = TArray<const UClass*>(), TArray<const UClass*> DisallowedClasses = TArray<const UClass*>()
 	);
+
+	/**
+	 * Creates a simple version of a Primary Asset Id selector, not bound to a PropertyHandle
+	 * @param PrimaryAssetIdSelectorArgs struct of arguments to build the PrimaryAssetIdSelector
+	 */
+	static UE_API TSharedRef<SWidget> MakePrimaryAssetIdSelector(FPrimaryAssetIdSelectorArgs PrimaryAssetIdSelectorArgs);
 
 	/** Called to get list of valid primary asset types */
 	static UE_API void GeneratePrimaryAssetTypeComboBoxStrings(TArray< TSharedPtr<FString> >& OutComboBoxStrings, TArray<TSharedPtr<SToolTip>>& OutToolTips, TArray<bool>& OutRestrictedItems, bool bAllowClear, bool bAllowAll);

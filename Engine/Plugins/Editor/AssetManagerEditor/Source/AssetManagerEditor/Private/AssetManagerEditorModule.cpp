@@ -152,10 +152,14 @@ TSharedRef<SWidget> IAssetManagerEditorModule::MakePrimaryAssetTypeSelector(FOnG
 	return PropertyCustomizationHelpers::MakePropertyComboBox(nullptr, GetStrings, GetValue, SetValue);
 }
 
-TSharedRef<SWidget> IAssetManagerEditorModule::MakePrimaryAssetIdSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetId OnSetId, bool bAllowClear, 
-	TArray<FPrimaryAssetType> AllowedTypes, TArray<const UClass*> AllowedClasses, TArray<const UClass*> DisallowedClasses)
+TSharedRef<SWidget> IAssetManagerEditorModule::MakePrimaryAssetIdSelector(FPrimaryAssetIdSelectorArgs Args)
 {
-	FOnGetContent OnCreateMenuContent = FOnGetContent::CreateLambda([OnGetDisplayText, OnSetId, bAllowClear, AllowedTypes, AllowedClasses, DisallowedClasses]()
+	FOnGetContent OnCreateMenuContent = FOnGetContent::CreateLambda([
+		OnSetId = Args.OnSetId,
+		bAllowClear = Args.bAllowClear,
+		AllowedTypes = Args.AllowedTypes,
+		AllowedClasses = Args.AllowedClasses,
+		DisallowedClasses = Args.DisallowedClasses]()
 	{
 		FOnShouldFilterAsset AssetFilter = FOnShouldFilterAsset::CreateStatic(&IAssetManagerEditorModule::OnShouldFilterPrimaryAsset, AllowedTypes);
 		FOnSetObject OnSetObject = FOnSetObject::CreateLambda([OnSetId](const FAssetData& AssetData)
@@ -170,7 +174,7 @@ TSharedRef<SWidget> IAssetManagerEditorModule::MakePrimaryAssetIdSelector(FOnGet
 				ensure(AssetId.IsValid());
 			}
 
-			OnSetId.Execute(AssetId);
+			OnSetId.ExecuteIfBound(AssetId);
 		});
 
 		TArray<UFactory*> NewAssetFactories;
@@ -186,7 +190,8 @@ TSharedRef<SWidget> IAssetManagerEditorModule::MakePrimaryAssetIdSelector(FOnGet
 			FSimpleDelegate());
 	});
 
-	TAttribute<FText> OnGetObjectText = TAttribute<FText>::Create(OnGetDisplayText);
+	TAttribute<FText> OnGetObjectText = TAttribute<FText>::Create(Args.OnGetDisplayText);
+	TAttribute<FText> OnGetObjectTooltipText = TAttribute<FText>::Create(Args.OnGetTooltipText);
 
 	return SNew(SComboButton)
 		.OnGetMenuContent(OnCreateMenuContent)
@@ -195,10 +200,27 @@ TSharedRef<SWidget> IAssetManagerEditorModule::MakePrimaryAssetIdSelector(FOnGet
 		[
 			SNew(STextBlock)
 			.Text(OnGetObjectText)
-			.ToolTipText(OnGetObjectText)
+			.ToolTipText(OnGetObjectTooltipText)
 			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 		];
 }
+
+TSharedRef<SWidget> IAssetManagerEditorModule::MakePrimaryAssetIdSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetId OnSetId, bool bAllowClear,
+	TArray<FPrimaryAssetType> AllowedTypes, TArray<const UClass*> AllowedClasses, TArray<const UClass*> DisallowedClasses)
+{
+	return MakePrimaryAssetIdSelector(
+		FPrimaryAssetIdSelectorArgs {
+			.OnGetDisplayText = OnGetDisplayText,
+			.OnGetTooltipText = OnGetDisplayText,
+			.OnSetId = OnSetId,
+			.bAllowClear = bAllowClear,
+			.AllowedTypes = AllowedTypes,
+			.AllowedClasses = AllowedClasses,
+			.DisallowedClasses = DisallowedClasses
+		});
+}
+
+
 
 void IAssetManagerEditorModule::GeneratePrimaryAssetTypeComboBoxStrings(TArray< TSharedPtr<FString> >& OutComboBoxStrings, TArray<TSharedPtr<SToolTip>>& OutToolTips, TArray<bool>& OutRestrictedItems, bool bAllowClear, bool bAllowAll)
 {
