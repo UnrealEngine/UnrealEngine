@@ -29,8 +29,20 @@ namespace HordeServer
 	/// <summary>
 	/// Configuration for the compute system
 	/// </summary>
+	[ConfigIncludeRoot]
+	[ConfigMacroScope]
 	public class ComputeConfig : IPluginConfig
 	{
+		/// <summary>
+		/// Includes for other configuration files
+		/// </summary>
+		public List<ConfigInclude> Include { get; set; } = new List<ConfigInclude>();
+
+		/// <summary>
+		/// Macros within the compute config
+		/// </summary>
+		public List<ConfigMacro> Macros { get; set; } = new List<ConfigMacro>();
+
 		/// <summary>
 		/// Inherited root acl
 		/// </summary>
