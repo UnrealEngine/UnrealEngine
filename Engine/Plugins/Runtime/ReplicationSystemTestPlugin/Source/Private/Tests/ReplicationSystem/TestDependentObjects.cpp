@@ -1767,6 +1767,386 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestComplexCreationDepe
 	}
 }
 
+// Add a creation dependency link after the parent has already been filtered out.
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencyAddedAfterParentFilteredOut)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn server objects
+	UReplicatedTestObject* ParentObject = Server->CreateObject();
+	UReplicatedTestObject* ChildObject = Server->CreateObject();
+
+	// Filter out the parent before adding the creation dependency
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, NotRoutedFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Parent should not exist, child should exist (no dependency yet)
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+
+	// Add the creation dependency while the parent is filtered out
+	Bridge->AddCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both should be gone since the parent is filtered out and the child depends on it
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+
+	// Filter parent back in
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, InvalidNetObjectFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should now exist on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+}
+
+// Filter a creation dependency parent out via an exclusion group filter
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencyFilteredByExclusionGroup)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn server objects
+	UReplicatedTestObject* ParentObject = Server->CreateObject();
+	UReplicatedTestObject* ChildObject = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should exist on client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+
+	// Add parent to an exclusion group and filter it out
+	FNetObjectGroupHandle ExclusionGroup = ReplicationSystem->CreateGroup(NAME_None);
+	ReplicationSystem->AddExclusionFilterGroup(ExclusionGroup);
+	ReplicationSystem->AddToGroup(ExclusionGroup, ParentObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should be filtered out
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+
+	// Filter the parent back in
+	ReplicationSystem->SetGroupFilterStatus(ExclusionGroup, ENetFilterStatus::Allow);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should exist on client again
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+}
+
+// Filter a creation dependency parent out via an owner filter
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencyFilteredByOwnerFilter)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn server objects
+	UReplicatedTestObject* ParentObject = Server->CreateObject();
+	UReplicatedTestObject* ChildObject = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should exist on client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+
+	// Set owner filter on parent without setting an owning connection, which filters it out for all connections
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, ToOwnerFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should be filtered out
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+
+	// Set the client as the owning connection to filter the parent back in
+	ReplicationSystem->SetOwningNetConnection(ParentObject->NetRefHandle, Client->ConnectionIdOnServer);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should exist on client again
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+}
+
+// Filter a creation dependency out via dynamic filter, then filter in with an inclusion group.
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencyFilteredByDynamicFilterOverriddenByInclusionGroup)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn server objects
+	UReplicatedTestObject* ParentObject = Server->CreateObject();
+	UReplicatedTestObject* ChildObject = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should exist on client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+
+	// Filter out parent
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, NotRoutedFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should be filtered out
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+
+	// Add parent to an inclusion group and allow it for this connection, overriding the dynamic filter
+	FNetObjectGroupHandle InclusionGroup = ReplicationSystem->CreateGroup(NAME_None);
+	ReplicationSystem->AddInclusionFilterGroup(InclusionGroup);
+	ReplicationSystem->AddToGroup(InclusionGroup, ParentObject->NetRefHandle);
+	ReplicationSystem->SetGroupFilterStatus(InclusionGroup, Client->ConnectionIdOnServer, ENetFilterStatus::Allow);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Both objects should exist on client again since the inclusion group overrides the dynamic filter
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+}
+
+// Add a replicated subobject to a child in a creation dependency, filter out the parent, then filter it back in.
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencyChildSubObjectFilteredWithParent)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn server objects and set up creation dependency
+	UReplicatedTestObject* ParentObject = Server->CreateObject();
+	UReplicatedTestObject* ChildObject = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+
+	// Add a replicated subobject to the child
+	UReplicatedTestObject* ChildSubObject = Server->CreateSubObject(ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects should exist on client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+	// Filter out the parent
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, NotRoutedFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Parent, child, and the child's subobject should all be filtered out
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+	// Add a replicated subobject to the child AFTER parent is filtered
+	UReplicatedTestObject* ChildSubObjectAddedAfterFilterApplied = Server->CreateSubObject(ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects should be filtered, including the child subobject added after the parent was filtered.
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObjectAddedAfterFilterApplied->NetRefHandle));
+
+	// Filter the parent back in
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, InvalidNetObjectFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects should exist on client again
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildSubObjectAddedAfterFilterApplied->NetRefHandle));
+}
+
+// Destroy a subobject filtered by creation dependency, add a new object and verify stale state doesn't filter it out
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencyChildSubObjectDeleted)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn server objects and set up creation dependency
+	UReplicatedTestObject* ParentObject = Server->CreateObject();
+	UReplicatedTestObject* ChildObject = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+
+	// Add a replicated subobject to the child
+	UReplicatedTestObject* ChildSubObject = Server->CreateSubObject(ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects should exist on client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+	// Filter out the parent
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, NotRoutedFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Parent, child, and the child's subobject should all be filtered out
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+	// Destroy child subobject
+	const FNetRefHandle ChildSubObjectHandle = ChildSubObject->NetRefHandle;
+	Server->DestroyObject(ChildSubObject);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Parent, child, and the child's subobject should all not exist on the client
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObjectHandle));
+
+	// Filter the parent back in
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, InvalidNetObjectFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects except the destroyed subobject should exist on client again
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObjectHandle));
+
+	// Create another object, should reuse internal index of destroyed subobject
+	UReplicatedTestObject* ObjectReusingInternalIndex = Server->CreateObject();
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects should exist on the client (old creation dependency state from the destroyed subobject shouldn't filter out the new object)
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ObjectReusingInternalIndex->NetRefHandle));
+}
+
+// Destroy a child + subobject filtered by creation dependency, add two new objects and verify stale state doesn't filter them out
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencyChildAndSubObjectDeleted)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn server objects and set up creation dependency
+	UReplicatedTestObject* ParentObject = Server->CreateObject();
+	UReplicatedTestObject* ChildObject = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+
+	// Add a replicated subobject to the child
+	UReplicatedTestObject* ChildSubObject = Server->CreateSubObject(ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects should exist on client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+	// Filter out the parent
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, NotRoutedFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Parent, child, and the child's subobject should all be filtered out
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+	// Destroy child object and subobject.
+	const FNetRefHandle ChildObjectHandle = ChildObject->NetRefHandle;
+	const FNetRefHandle ChildSubObjectHandle = ChildSubObject->NetRefHandle;
+	Server->DestroyObject(ChildObject);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Parent, child, and the child's subobject should all not exist on the client
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObjectHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObjectHandle));
+
+	// Filter the parent back in
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, InvalidNetObjectFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Only the parent object should exist.
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObjectHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObjectHandle));
+
+	// Create two objects, should reuse internal index of the destroyed child + subobject
+	UReplicatedTestObject* ObjectReusingChildInternalIndex = Server->CreateObject();
+	UReplicatedTestObject* ObjectReusingChildSubObjectInternalIndex = Server->CreateObject();	
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects should exist on the client (old creation dependency state from the destroyed objects shouldn't filter out the new objects)
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ObjectReusingChildInternalIndex->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ObjectReusingChildSubObjectInternalIndex->NetRefHandle));
+}
+
 UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCircularDependencyIsDenied)
 {
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();

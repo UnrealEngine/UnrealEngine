@@ -139,6 +139,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&DependentObjectInternalIndices);
 		InitNetBitArray(&ObjectsWithCreationDependents);
 		InitNetBitArray(&ObjectsWithCreationDependencies);
+		InitNetBitArray(&ObjectsWithDirtyCreationDependencies);
 		InitNetBitArray(&ObjectsWithDependentObjectsInternalIndices);
 		InitNetBitArray(&DestroyedStartupObjectInternalIndices);
 		InitNetBitArray(&WantToBeDormantInternalIndices);
@@ -844,6 +845,12 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 			SubObjectConditionalsArray->Add(ELifetimeCondition::COND_None);
 		}
 	}
+
+	if (ObjectsWithCreationDependencies.GetBit(RootObjectInternalIndex))
+	{
+		// Let filtering know that this subobject might be filtered by creation dependencies
+		ObjectsWithDirtyCreationDependencies.SetBit(SubObjectInternalIndex);
+	}
 	
 	SubObjectData.SubObjectParentIndex = ParentOfSubObjectIndex;
 	SubObjectData.bReplicateChildSubObjectsAfterParent = EnumHasAnyFlags(Flags, EAddSubObjectFlags::ReplicateChildSubObjectsAfterParent) ? 1U : 0U;
@@ -890,6 +897,12 @@ void FNetRefHandleManager::InternalRemoveSubObject(FInternalNetRefIndex RootObje
 				}
 			}
 		}
+	}
+
+	if (ObjectsWithCreationDependencies.GetBit(SubObjectData.SubObjectRootIndex))
+	{
+		// Let filtering know that creation dependency data may need to be cleared for this subobject
+		ObjectsWithDirtyCreationDependencies.SetBit(SubObjectInternalIndex);
 	}
 
 	SubObjectData.SubObjectRootIndex = InvalidInternalIndex;
@@ -1151,6 +1164,9 @@ bool FNetRefHandleManager::InternalAddCreationDependency(FInternalNetRefIndex Pa
 		ObjectsWithCreationDependencies.SetBit(ChildIndex);
 	}
 
+	// The child might need to become filtered by its new creation dependency, so dirty it for the creation dependency update.
+	ObjectsWithDirtyCreationDependencies.SetBit(ChildIndex);
+
 	return true;
 }
 
@@ -1185,6 +1201,9 @@ void FNetRefHandleManager::InternalRemoveCreationDependency(FInternalNetRefIndex
 			// We don't free the array because we usually add a new dependency right after or the object will stop replicating soon and the array will be freed there.
 		}
 	}
+
+	// The child might need to become relevant by losing a creation dependency, so dirty it for the creation dependency update.
+	ObjectsWithDirtyCreationDependencies.SetBit(ChildIndex);
 }
 
 TConstArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetCreationDependents(FInternalNetRefIndex ParentInternalIndex) const

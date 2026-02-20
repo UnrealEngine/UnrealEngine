@@ -364,6 +364,11 @@ public:
 
 	TConstArrayView<const FInternalNetRefIndex> GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const;
 
+	FNetBitArrayView GetObjectsWithDirtyCreationDependencies() const
+	{
+		return MakeNetBitArrayView(ObjectsWithDirtyCreationDependencies);
+	}
+
 	// Remove DependentHandles from all dependent object tracking
 	// $TODO: This might need a pass ObjectReplicationBridge as well since most likely also must restore filter/polling logic
 	void RemoveDependentObject(FNetRefHandle DependentHandle);
@@ -586,6 +591,9 @@ private:
 
 	// Objects that cannot be created until the parents they depend on also exist
 	FNetBitArray ObjectsWithCreationDependencies;
+
+	// Objects that need to have their filter status re-evaluated due to a change in creation dependency
+	FNetBitArray ObjectsWithDirtyCreationDependencies;
 
 	// Bitset containing all internal indices that have dependentObjects
 	FNetBitArray ObjectsWithDependentObjectsInternalIndices;

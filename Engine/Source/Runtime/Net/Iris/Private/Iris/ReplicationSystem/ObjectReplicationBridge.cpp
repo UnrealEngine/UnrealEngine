@@ -1260,11 +1260,6 @@ void UObjectReplicationBridge::AddCreationDependencyLink(FNetRefHandle Parent, F
     
     if (bSuccess)
 	{
-		const FInternalNetRefIndex ParentIndex = LocalNetRefHandleManager.GetInternalIndex(Parent);
-		const FInternalNetRefIndex ChildIndex = LocalNetRefHandleManager.GetInternalIndex(Child);
-		FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
-		Filtering.NotifyAddedCreationDependency(ParentIndex, ChildIndex);
-
 		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("AddCreationDependencyLink Added creation dependency between child: %s and parent: %s"), *PrintObjectFromNetRefHandle(Child), *PrintObjectFromNetRefHandle(Parent));
 	}
 	else
@@ -1282,14 +1277,6 @@ void UObjectReplicationBridge::RemoveCreationDependencyLink(FNetRefHandle Parent
 	FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
 
 	LocalNetRefHandleManager.RemoveCreationDependency(Parent, Child);
-
-	const FInternalNetRefIndex ParentIndex = LocalNetRefHandleManager.GetInternalIndex(Parent);
-	const FInternalNetRefIndex ChildIndex = LocalNetRefHandleManager.GetInternalIndex(Child);
-	if (ParentIndex != FNetRefHandleManager::InvalidInternalIndex && ChildIndex != FNetRefHandleManager::InvalidInternalIndex)
-	{
-		FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
-		Filtering.NotifyRemovedCreationDependency(ParentIndex, ChildIndex);
-	}
 }
 
 bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
