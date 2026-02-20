@@ -220,7 +220,7 @@ private:
 		// We immediately free the object if its refcount has become zero.
 		if (RefsBeforeRelease == 1)
 		{
-			DeleteFn(const_cast<TAtomicRefCount*>(this));
+			DeleteFn(const_cast<TAtomicRefCount*>(this)); //-V607
 		}
 
 		return RefsBeforeRelease;
