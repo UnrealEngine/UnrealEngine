@@ -275,6 +275,7 @@ namespace GeometryCollection::Facades
 		* Convert a VertexSelection to a CurveSelection
 		*/
 		CHAOS_API TArray<int32> ConvertVertexSelectionToCurveSelection(const TArray<int32>& InVertexSelection, bool bAllElementsMustBeSelected) const;
+		CHAOS_API void ConvertVertexSelectionToCurveSelection(const TBitArray<>& InVertexSelection, bool bAllElementsMustBeSelected, TBitArray<>& OutCurveSelection) const;
 
 		/**
 		* Convert a FaceSelection to a CurveSelection

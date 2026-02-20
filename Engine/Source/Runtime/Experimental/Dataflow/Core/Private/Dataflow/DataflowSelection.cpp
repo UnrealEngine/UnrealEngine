@@ -114,6 +114,11 @@ bool FDataflowSelection::SetFromArray(const TArray<int32>& SelectionArr)
 	return bSuccess;
 }
 
+void FDataflowSelection::SetFromBitArray(TBitArray<>&& Other)
+{
+	SelectionArray = MoveTemp(Other);
+}
+
 void FDataflowSelection::SetFromArray(const TArray<bool>& SelectionArr)
 {
 	SelectionArray.Init(false, SelectionArray.Num());

@@ -1839,7 +1839,7 @@ namespace GeometryCollection::Facades
 				}
 			}
 
-			// let's filter the selected curves further with a more expensive check
+			// let's filter the selected curves further with a more expensive check if needed
 			if (bAllElementsMustBeSelected)
 			{
 				// Convert vertex index array into an O(1) addressable storage
@@ -1883,6 +1883,61 @@ namespace GeometryCollection::Facades
 			}
 		}
 		return OutSelectedCurves;
+	}
+
+	void FCollectionTransformSelectionFacade::ConvertVertexSelectionToCurveSelection(const TBitArray<>& InVertexSelection, bool bAllElementsMustBeSelected, TBitArray<>& OutCurveSelection) const
+	{
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		if (CurveFacade.IsValid())
+		{
+			const int32 NumCurves = CurveFacade.GetNumCurves();
+			OutCurveSelection.Init(false, NumCurves);
+
+			const TArray<int32>& CurveIndicesByPoint = CurveFacade.GetPointCurveIndices();
+
+			const int32 NumVertices = InVertexSelection.Num();
+			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				if (InVertexSelection[VertexIndex])
+				{
+					// there's two vertices for each point
+					const int32 PointIndex = (VertexIndex >> 1);
+					if (CurveIndicesByPoint.IsValidIndex(PointIndex))
+					{
+						const int32 CurveIndex = CurveIndicesByPoint[PointIndex];
+						if (OutCurveSelection.IsValidIndex(CurveIndex) && !OutCurveSelection[CurveIndex])
+						{
+							OutCurveSelection[CurveIndex] = true;
+						}
+					}
+				}
+			}
+
+			// let's filter the selected curves further with a more expensive check if needed
+			if (bAllElementsMustBeSelected)
+			{
+				for (int32 CurveIdx = 0; CurveIdx < NumCurves; ++CurveIdx)
+				{
+					const int32 PointIndexStart = CurveIdx == 0 ? 0 : CurveFacade.GetCurvePointOffsets()[CurveIdx - 1];
+					const int32 PointIndexEnd = CurveFacade.GetCurvePointOffsets()[CurveIdx];
+
+					const int32 VertexIndexStart = PointIndexStart * 2;
+					const int32 VertexIndexEnd = PointIndexEnd * 2;
+
+					for (int32 VertexIdx = VertexIndexStart; VertexIdx < VertexIndexEnd; ++VertexIdx)
+					{
+						if (InVertexSelection.IsValidIndex(VertexIdx))
+						{
+							if (!InVertexSelection[VertexIdx])
+							{
+								OutCurveSelection[CurveIdx] = false;
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	TArray<int32> FCollectionTransformSelectionFacade::ConvertCurveSelectionToVertexSelection(const TArray<int32>& InCurveSelection) const

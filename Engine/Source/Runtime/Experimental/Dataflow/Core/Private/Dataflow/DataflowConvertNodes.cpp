@@ -296,10 +296,11 @@ void FConvertSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 				}
 				else if (Output && Output->IsType<FDataflowCurveSelection>())
 				{
-					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertVertexSelectionToCurveSelection(InValue.AsArray(), bAllElementsMustBeSelected);
+					TBitArray<> SelectedCurves;
+					TransformSelectionFacade.ConvertVertexSelectionToCurveSelection(InValue.GetBitArray(), bAllElementsMustBeSelected, SelectedCurves);
 
 					FDataflowCurveSelection NewSelection;
-					NewSelection.InitFromArray(InCollection, SelectionArr);
+					NewSelection.SetFromBitArray(MoveTemp(SelectedCurves));
 
 					SetValue(Context, MoveTemp(NewSelection), &Out);
 				}

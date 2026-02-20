@@ -48,6 +48,7 @@ struct FDataflowSelection
 	 * @return true if all indices were successfully set, false if some indices were invalid and could not be set
 	 */
 	DATAFLOWCORE_API bool SetFromArray(const TArray<int32>& SelectionArr);
+	DATAFLOWCORE_API void SetFromBitArray(TBitArray<>&& Other);
 
 	/**
 	* Sets the selection from a dense array (it contains a true/false element for every item)
