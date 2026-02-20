@@ -854,6 +854,11 @@ FSequencer::FSequencer()
 
 FSequencer::~FSequencer()
 {
+	// Suppress any deferred modification flushes during destruction.
+	// This prevents view model updates from trying to access the dying Sequencer
+	// when the deferred flush is triggered during teardown.
+
+	UE::MovieScene::FScopedSignedObjectModifySuppress SuppressFlush;
 	if (Runner)
 	{
 		Runner->QueueFinalUpdate(RootTemplateInstance.GetRootInstanceHandle());
