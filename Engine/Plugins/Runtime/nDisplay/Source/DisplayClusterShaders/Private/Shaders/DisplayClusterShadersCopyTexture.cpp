@@ -145,6 +145,12 @@ namespace UE::DisplayClusterShaders::Private
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 		{
+			// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+			if (!IsPCPlatform(Parameters.Platform))
+			{
+				return false;
+			}
+
 			return FColorEncodingCopyRectPSPermutation::ShouldCompileCommonPSPermutation(FPermutationDomain(Parameters.PermutationId));
 		}
 
