@@ -280,7 +280,7 @@ namespace ProjectLauncher
 
 		auto IsEnabled = [TypeCallbacks]()
 		{
-			return TypeCallbacks.IsEnabled && TypeCallbacks.IsEnabled();
+			return !TypeCallbacks.IsEnabled.IsSet() || TypeCallbacks.IsEnabled();
 		};
 
 		if (Range.IsValid())
