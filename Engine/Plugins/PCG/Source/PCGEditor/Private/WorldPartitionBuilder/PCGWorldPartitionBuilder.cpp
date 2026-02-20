@@ -1386,13 +1386,15 @@ void FPCGWorldPartitionBuilder::GetGenerationGridSizes(const UPCGGraph* InGraph,
 		OutGridSizes = FoundGridSizeInfo->GridSizes;
 		bOutHasUnbounded = FoundGridSizeInfo->bHasUnbounded;
 	}
-		
-	check(PCGHelpers::GetGenerationGridSizes(InGraph, InWorldActor, OutGridSizes, bOutHasUnbounded));
+	else
+	{
+		check(PCGHelpers::GetGenerationGridSizes(InGraph, InWorldActor, OutGridSizes, bOutHasUnbounded));
 
-	// Store
-	FGridSizeInfo& NewGridSizeInfo = GraphToGridSizeInfo.Add(InGraph);
-	NewGridSizeInfo.bHasUnbounded = bOutHasUnbounded;
-	NewGridSizeInfo.GridSizes = OutGridSizes;
+		// Store
+		FGridSizeInfo& NewGridSizeInfo = GraphToGridSizeInfo.Add(InGraph);
+		NewGridSizeInfo.bHasUnbounded = bOutHasUnbounded;
+		NewGridSizeInfo.GridSizes = OutGridSizes;
+	}
 }
 
 void FPCGWorldPartitionBuilder::WaitOnGraphExecutor(UWorld* InWorld)
