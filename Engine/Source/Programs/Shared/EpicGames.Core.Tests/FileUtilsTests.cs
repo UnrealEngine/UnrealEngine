@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.Versioning;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Core.Tests
@@ -78,22 +79,41 @@ namespace EpicGames.Core.Tests
 			return subDir;
 		}
 
-		private static DirectoryReference CreateTempDir()
+		internal static DirectoryReference CreateTempDir()
 		{
 			string tempDir = Path.Join(Path.GetTempPath(), "epicgames-core-tests-" + Guid.NewGuid().ToString()[..8]);
 			Directory.CreateDirectory(tempDir);
 			return new DirectoryReference(tempDir);
 		}
+	}
 
-		[TestMethod]
-		public void ForceDeleteDirectory_LockedFile_IncludesLockInfo()
+	[TestClass]
+	[SupportedOSPlatform("windows")]
+	public class FileUtilsWindowsTest
+	{
+		private readonly DirectoryReference _tempDir = FileUtilsTest.CreateTempDir();
+
+		[TestInitialize]
+		public void CheckWindows()
 		{
 			if (!OperatingSystem.IsWindows())
 			{
 				Assert.Inconclusive("This test only runs on Windows");
-				return;
 			}
+		}
 
+		[TestCleanup]
+		public void RemoveTempDir()
+		{
+			if (Directory.Exists(_tempDir.FullName))
+			{
+				Directory.Delete(_tempDir.FullName, true);
+			}
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectory_LockedFile_IncludesLockInfo()
+		{
 			string subDir = Path.Join(_tempDir.FullName, "LockedDir");
 			Directory.CreateDirectory(subDir);
 			string tempFile = Path.Join(subDir, "locked_file.txt");
@@ -111,14 +131,49 @@ namespace EpicGames.Core.Tests
 		}
 
 		[TestMethod]
+		public void ForceDeleteFileWin32_NormalFile_Deleted()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "normal.txt");
+			File.WriteAllText(filePath, "content");
+			FileUtils.ForceDeleteFileWin32(filePath);
+			Assert.IsFalse(File.Exists(filePath));
+		}
+
+		[TestMethod]
+		public void ForceDeleteFileWin32_NonExistentFile_NoThrow()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "does_not_exist.txt");
+			FileUtils.ForceDeleteFileWin32(filePath);
+		}
+
+		[TestMethod]
+		public void ForceDeleteFileWin32_ReadOnlyFile_Deleted()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "readonly.txt");
+			File.WriteAllText(filePath, "content");
+			File.SetAttributes(filePath, FileAttributes.ReadOnly);
+			FileUtils.ForceDeleteFileWin32(filePath);
+			Assert.IsFalse(File.Exists(filePath));
+		}
+
+		[TestMethod]
+		public void ForceDeleteFileWin32_LockedFile_ThrowsWithLockInfo()
+		{
+			string filePath = Path.Join(_tempDir.FullName, "locked.txt");
+			File.WriteAllText(filePath, "content");
+
+			using FileStream lockedStream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+			WrappedFileOrDirectoryException ex = Assert.ThrowsExactly<WrappedFileOrDirectoryException>(() => FileUtils.ForceDeleteFileWin32(filePath));
+
+			string msg = ex.Message;
+			StringAssert.Contains(msg, "locked.txt", StringComparison.Ordinal);
+			StringAssert.Contains(msg, "Processes with open handles", StringComparison.Ordinal);
+			StringAssert.Contains(msg, $"{Environment.ProcessId}: ", StringComparison.Ordinal);
+		}
+
+		[TestMethod]
 		public void GetFileLockInfoWin32_ReturnsCommandLineAndParentInfo()
 		{
-			if (!OperatingSystem.IsWindows())
-			{
-				Assert.Inconclusive("This test only runs on Windows");
-				return;
-			}
-
 			string tempFile = Path.Combine(_tempDir.FullName, "locked_file.txt");
 			File.WriteAllText(tempFile, "test content");
 

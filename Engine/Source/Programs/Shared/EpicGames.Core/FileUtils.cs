@@ -847,39 +847,27 @@ namespace EpicGames.Core
 		[SupportedOSPlatform("windows")]
 		public static void ForceDeleteFileWin32(string fileName)
 		{
-			// Try to delete the file normally
-			if (DeleteFileW(fileName))
+			if (TryDeleteFileWin32(fileName, out int errorCode))
 			{
 				return;
 			}
 
-			// Capture the exception for failing to delete the file
-			Win32Exception ex = new();
-
-			// Check the file exists and is not readonly
+			// If the file is read-only, clear the flag and retry
 			int attributes = GetFileAttributesW(fileName);
-			if (attributes == -1)
+			if (attributes != -1 && (attributes & (int)FileAttributes.ReadOnly) != 0)
 			{
-				int errorCode = Marshal.GetLastWin32Error();
-				if (errorCode == ERROR_PATH_NOT_FOUND || errorCode == ERROR_FILE_NOT_FOUND)
+				SetFileAttributesW(fileName, FILE_ATTRIBUTE_NORMAL);
+				if (TryDeleteFileWin32(fileName, out errorCode))
 				{
 					return;
 				}
 			}
-			else
-			{
-				if ((attributes & (int)FileAttributes.ReadOnly) != 0)
-				{
-					if (SetFileAttributesW(fileName, (int)FileAttributes.Normal) && DeleteFileW(fileName))
-					{
-						return;
-					}
-				}
-			}
 
-			// Get a useful error message about why the delete failed
-			StringBuilder message = new($"Unable to delete {fileName} - {ex.Message}");
-			if (ex.NativeErrorCode == ERROR_ACCESS_DENIED || ex.NativeErrorCode == ERROR_SHARING_VIOLATION)
+			// Build error message with lock info
+			Win32Exception ex = new(errorCode);
+			StringBuilder message = new($"Unable to delete {fileName} (error {errorCode}) - {ex.Message}");
+
+			if (errorCode is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION)
 			{
 				string? lockInfo = GetFileLockInfo(fileName);
 				if (lockInfo != null)
@@ -888,7 +876,24 @@ namespace EpicGames.Core
 					message.Append(lockInfo);
 				}
 			}
+
 			throw new WrappedFileOrDirectoryException(ex, message.ToString());
+		}
+
+		/// <summary>
+		/// Attempt to delete a file, returning true on success or if the file does not exist.
+		/// </summary>
+		[SupportedOSPlatform("windows")]
+		private static bool TryDeleteFileWin32(string fileName, out int errorCode)
+		{
+			if (DeleteFileW(fileName))
+			{
+				errorCode = 0;
+				return true;
+			}
+
+			errorCode = Marshal.GetLastWin32Error();
+			return errorCode is ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND;
 		}
 
 		#endregion
