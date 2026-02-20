@@ -722,7 +722,7 @@ TArray<FKey> IEnhancedInputSubsystemInterface::QueryKeysMappedToAction(const UIn
 			{
 				if (Mapping.Action == Action)
 				{
-					MappedKeys.AddUnique(Mapping.Key);
+					MappedKeys.AddUnique(Mapping.Key.GetVirtualKey());
 				}
 			}
 		}
