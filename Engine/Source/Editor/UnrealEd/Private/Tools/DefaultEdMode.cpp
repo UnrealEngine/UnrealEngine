@@ -21,6 +21,8 @@ public:
 		}
 		return false;
 	}
+	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 };
 
 UEdModeDefault::UEdModeDefault()
@@ -59,6 +61,8 @@ public:
 	{
 		return true;
 	}
+	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 };
 
 UAssetEdModeDefault::UAssetEdModeDefault()

@@ -42,6 +42,7 @@ public:
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
 	virtual void Enter() override;
 	virtual void Exit() override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 	/** End FEdMode interface */
 
 	/** Delegate used to display information about picking near the cursor */

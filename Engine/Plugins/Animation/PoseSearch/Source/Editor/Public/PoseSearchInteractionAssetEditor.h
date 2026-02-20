@@ -97,6 +97,7 @@ public:
 	virtual bool AllowWidgetMove() override;
 	virtual bool ShouldDrawWidget() const override;
 	virtual bool GetCustomInputCoordinateSystem(FMatrix& InMatrix, void* InData) override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 private:
 	FInteractionAssetViewModel* ViewModel = nullptr;

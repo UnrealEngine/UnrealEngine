@@ -27,6 +27,7 @@ public:
 	virtual bool InputKey(FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent) override;
 	virtual bool UsesTransformWidget() const override { return false; }
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 private:
 
 	void LocalOnModeActivated(const FEditorModeID& InID, bool bIsActive); //UEdMode has this already defined but it's not virtual

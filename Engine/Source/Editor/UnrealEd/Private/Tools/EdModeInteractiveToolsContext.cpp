@@ -61,6 +61,12 @@ namespace UE::Editor::Private
 		TEXT("0: Do not allow mouse drag operations to continue beyond the viewport bounds (default)\n")
 		TEXT("1: Allow mouse drag operations to continue beyond the viewport bounds"),
 		ECVF_Default);
+		
+	static TAutoConsoleVariable<bool> CVarIgnoreModeLegacyGizmoRequirements(
+		TEXT("ViewportInteractions.IgnoreModeRequirements"),
+		false,
+		TEXT("Whether to force on viewport interactions, ignoring legacy requests from editor modes.")
+	);
 }
 
 class FEdModeToolsContextQueriesImpl : public IToolsContextQueriesAPI
@@ -939,7 +945,24 @@ void UModeManagerInteractiveToolsContext::Tick(FEditorViewportClient* ViewportCl
 	if (bViewportInteractionsDirty)
 	{
 		bViewportInteractionsDirty = false;
-		RegisterViewportInteractions();
+		
+		if (const FEditorModeTools* ModeTools = GetParentEditorModeManager())
+		{
+			bModesSupportViewportInteractions = !ModeTools->RequiresLegacyViewportInteractions() || UE::Editor::Private::CVarIgnoreModeLegacyGizmoRequirements.GetValueOnGameThread();
+			if (UEditorInteractiveGizmoManager* EditorGizmoManager = Cast<UEditorInteractiveGizmoManager>(GizmoManager))
+			{
+				EditorGizmoManager->SetAllowEditorGizmos(bModesSupportViewportInteractions);
+			}
+		}
+		
+		if (UsesViewportInteractions())
+		{
+			RegisterViewportInteractions();	
+		}
+		else
+		{
+			UnregisterViewportInteractions();
+		}
 	}
 
 	if (ViewportInteractionsBehaviorSource)
@@ -1547,7 +1570,7 @@ void UModeManagerInteractiveToolsContext::SetViewportInteractionsEnabled(bool bI
 
 bool UModeManagerInteractiveToolsContext::UsesViewportInteractions() const
 {
-	return bUsesViewportInteractions && UE::Editor::ViewportInteractions::UseEditorViewportInteractions();
+	return bUsesViewportInteractions && bModesSupportViewportInteractions && UE::Editor::ViewportInteractions::UseEditorViewportInteractions();
 }
 
 UViewportInteractionsBehaviorSource* UModeManagerInteractiveToolsContext::GetViewportInteractionsBehaviorSource()

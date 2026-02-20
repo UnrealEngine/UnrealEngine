@@ -1808,6 +1808,28 @@ bool FEditorModeTools::DisallowMouseDeltaTracking() const
 	return bDisallow;
 }
 
+bool FEditorModeTools::RequiresLegacyViewportInteractions() const
+{
+	bool bRequiresGizmos = false;
+	ForEachEdMode([&bRequiresGizmos, this](UEdMode* EdMode)
+		{
+			if (ILegacyEdModeViewportInterface* Interface = Cast<ILegacyEdModeViewportInterface>(EdMode))
+			{
+				if (Interface->RequiresLegacyViewportInteractions())
+				{
+					if (bViewportITF)
+					{
+						UE_LOG(LogEditorModes, Warning, TEXT("ITF Gizmos and Controls have been disabled. The \"%s\" Editor Mode requires the legacy systems."), *EdMode->GetModeInfo().Name.ToString())
+					}
+					
+					bRequiresGizmos = true;
+				}
+			}
+			return true;
+		});
+	return bRequiresGizmos;	
+}
+
 bool FEditorModeTools::GetCursor(EMouseCursor::Type& OutCursor) const
 {
 	bool bHandled = false;
@@ -2102,7 +2124,7 @@ UModeManagerInteractiveToolsContext* FEditorModeTools::GetInteractiveToolsContex
 
 bool FEditorModeTools::UsesViewportITF() const
 {
-	return bViewportITF && UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
+	return bViewportITF && InteractiveToolsContext && InteractiveToolsContext->UsesViewportInteractions() && UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
 }
 
 void FEditorModeTools::SetSupportsViewportITF(bool bIsSupported)

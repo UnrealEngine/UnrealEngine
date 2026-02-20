@@ -301,6 +301,9 @@ public:
 
 	/** True if we should disallow mouse delta tracking. */
 	UNREALED_API bool DisallowMouseDeltaTracking() const;
+	
+	/** True if legacy gizmos are required */
+	UNREALED_API bool RequiresLegacyViewportInteractions() const;
 
 	/** Get a cursor to override the default with, if any */
 	UNREALED_API bool GetCursor(EMouseCursor::Type& OutCursor) const;

@@ -53,6 +53,7 @@ public:
 	virtual bool GetCustomDrawingCoordinateSystem(FMatrix& OutMatrix, void* InData) override;
 	virtual bool GetCustomInputCoordinateSystem(FMatrix& OutMatrix, void* InData) override;
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 	
 	//GCObject 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;

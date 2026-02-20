@@ -43,6 +43,7 @@ namespace UE::PoseSearch
 		virtual FVector GetWidgetLocation() const override;
 		virtual bool GetCustomDrawingCoordinateSystem(FMatrix& InMatrix, void* InData) override;
 		virtual bool GetCustomInputCoordinateSystem(FMatrix& InMatrix, void* InData) override;
+		virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	private:
 		FDatabaseViewModel* ViewModel = nullptr;

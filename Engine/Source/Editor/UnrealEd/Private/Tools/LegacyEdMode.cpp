@@ -151,6 +151,11 @@ bool ULegacyEdModeWrapper::DisallowMouseDeltaTracking() const
 	return LegacyEditorMode->DisallowMouseDeltaTracking();
 }
 
+bool ULegacyEdModeWrapper::RequiresLegacyViewportInteractions() const
+{
+	return LegacyEditorMode->RequiresLegacyViewportInteractions();
+}
+
 bool ULegacyEdModeWrapper::GetCursor(EMouseCursor::Type& OutCursor) const
 {
 	return LegacyEditorMode->GetCursor(OutCursor);

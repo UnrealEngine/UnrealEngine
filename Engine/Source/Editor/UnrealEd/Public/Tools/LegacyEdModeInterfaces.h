@@ -214,4 +214,9 @@ public:
 
 	/** If the Edmode is handling its own mouse deltas, it can disable the MouseDeltaTacker */
 	virtual bool DisallowMouseDeltaTracking() const { return false; }
+	
+	/**
+	 * @return True if this mode requires the non-ITF gizmo and viewport input system.
+	 */
+	virtual bool RequiresLegacyViewportInteractions() const { return true; }
 };

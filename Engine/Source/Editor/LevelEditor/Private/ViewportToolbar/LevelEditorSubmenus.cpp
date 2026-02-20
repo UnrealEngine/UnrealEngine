@@ -3440,7 +3440,7 @@ void ExtendTransformSubmenu(FName InTransformSubmenuName)
 			MarqueeMode.Visibility = TAttribute<bool>::CreateLambda([]()
 			{
 				// ITF Drag Tools are automatically enabled by new TRS Gizmos
-				return UEditorInteractiveGizmoManager::UsesNewTRSGizmos() && GLevelEditorModeTools().GetInteractiveToolsContext()->UsesViewportInteractions();
+				return GLevelEditorModeTools().GetInteractiveToolsContext()->UsesViewportInteractions();
 			});
 		}
 	}

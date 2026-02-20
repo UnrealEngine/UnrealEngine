@@ -557,6 +557,11 @@ bool FLegacyEdModeWidgetHelper::AllowsViewportDragTool() const
 	return true;
 }
 
+bool FLegacyEdModeWidgetHelper::RequiresLegacyViewportInteractions() const
+{
+	return true;
+}
+
 bool FLegacyEdModeWidgetHelper::InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale)
 {
 	if (UsesPropertyWidgets())
@@ -939,5 +944,10 @@ void UBaseLegacyWidgetEdMode::ActorSelectionChangeNotify()
 bool UBaseLegacyWidgetEdMode::AllowsViewportDragTool() const
 {
 	return WidgetHelper->AllowsViewportDragTool();
+}
+
+bool UBaseLegacyWidgetEdMode::RequiresLegacyViewportInteractions() const
+{
+	return WidgetHelper->RequiresLegacyViewportInteractions();
 }
 

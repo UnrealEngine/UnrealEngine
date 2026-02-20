@@ -474,6 +474,8 @@ public:
 
 	/** FEdMode: Returns true if this mode uses the transform widget */
 	virtual bool UsesTransformWidget() const override;
+	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	virtual EAxisList::Type GetWidgetAxisToDraw(UE::Widget::EWidgetMode InWidgetMode) const override;
 

@@ -74,6 +74,7 @@ public:
 	UE_API virtual bool ShouldDrawWidget() const override;
 	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 	UE_API virtual void Exit() override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	UE_API virtual void RegisterPoseWatchedNode(UAnimGraphNode_Base* InEditorNode, FAnimNode_Base* InRuntimeNode);
 

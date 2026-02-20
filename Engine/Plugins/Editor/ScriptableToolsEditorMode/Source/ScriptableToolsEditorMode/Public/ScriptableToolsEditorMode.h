@@ -49,6 +49,8 @@ public:
 	UE_API virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const override;
 
 	UE_API virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
+	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	/*
 	 * focus events

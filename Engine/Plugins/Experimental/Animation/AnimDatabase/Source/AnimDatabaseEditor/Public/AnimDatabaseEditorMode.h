@@ -19,6 +19,7 @@ namespace UE::AnimDatabase::Editor
 
 		virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
+		virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	private:
 

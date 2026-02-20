@@ -114,6 +114,11 @@ public:
 	}
 
 	/**
+	 * Sets whether editor gizmos are allowed
+	 */
+	UE_API void SetAllowEditorGizmos(bool bInAllowed);
+
+	/**
 	 * Shutdown and remove a selection-based Gizmo
 	 * @param Gizmo the Gizmo to shutdown and remove
 	 * @return true if the Gizmo was found and removed
@@ -213,6 +218,9 @@ protected:
 	/** @todo: remove when GetShowEditorGizmos() is moved to gizmo context object */
 	FEditorModeTools* EditorModeManager = nullptr;
 
+	/** Whether Editor gizmos are ever allowed in this context. Layered on top of UsesNewTRSGizmos() */
+	bool bAllowEditorGizmos = true;
+	
 	/** Whether Editor gizmos are enabled. UpdateActiveEditorGizmos() determines this value each tick and updates if it has changed. */
 	bool bShowEditorGizmos = false;
 

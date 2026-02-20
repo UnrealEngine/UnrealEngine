@@ -29,7 +29,7 @@ public:
 	virtual void BindCommands() override;
 	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 private:
 	void CancelActiveToolAction();
 };

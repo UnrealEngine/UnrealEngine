@@ -26,5 +26,6 @@ protected:
 	bool UsesToolkits() const override; 
 	void CreateToolkit() override;
 	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 };

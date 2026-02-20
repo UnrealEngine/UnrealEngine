@@ -275,9 +275,26 @@ bool UEditorInteractiveGizmoManager::GetShowEditorGizmosForView(IToolsContextRen
 	return bShowEditorGizmos && bEngineShowFlagsModeWidget;
 }
 
+void UEditorInteractiveGizmoManager::SetAllowEditorGizmos(bool bInAllowed)
+{
+	if (bAllowEditorGizmos != bInAllowed)
+	{
+		bAllowEditorGizmos = bInAllowed;
+		
+		OnUsesNewTRSGizmosChangedDelegate().Broadcast(bAllowEditorGizmos && UsesNewTRSGizmos());
+		
+		if (bAllowEditorGizmos && UsesNewTRSGizmos())
+		{
+			
+		}
+		
+		UpdateActiveEditorGizmos();
+	}
+}
+
 void UEditorInteractiveGizmoManager::UpdateActiveEditorGizmos()
 {
-	if (!UsesNewTRSGizmos())
+	if (!bAllowEditorGizmos || !UsesNewTRSGizmos())
 	{
 		if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
 		{

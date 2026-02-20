@@ -32,6 +32,7 @@ public:
 	virtual bool UsesTransformWidget() const override	{ return false; };
 	virtual bool UsesPropertyWidgets() const override	{ return false; };
 	virtual bool UsesToolkits() const override			{ return true; }
+	virtual bool RequiresLegacyViewportInteractions() const override	{ return false; }
 	// ~END UEdMode overrides
 
 	UE_API void SetMLDeformerEditor(UE::MLDeformer::FMLDeformerEditorToolkit* Editor);

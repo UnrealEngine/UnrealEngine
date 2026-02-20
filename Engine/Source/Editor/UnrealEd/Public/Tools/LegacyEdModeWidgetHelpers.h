@@ -49,6 +49,7 @@ public:
 	
 	UNREALED_API virtual void ActorSelectionChangeNotify();
 	UNREALED_API virtual bool AllowsViewportDragTool() const;
+	UNREALED_API virtual bool RequiresLegacyViewportInteractions() const;
 
 	// Property Widgets
 	/** Structure that holds info about our optional property widget */
@@ -169,6 +170,7 @@ public:
 	UNREALED_API virtual bool GetCustomInputCoordinateSystem(FMatrix& InMatrix, void* InData) override;
 	UNREALED_API virtual void ActorSelectionChangeNotify() override;
 	UNREALED_API virtual bool AllowsViewportDragTool() const override;
+	UNREALED_API virtual bool RequiresLegacyViewportInteractions() const override;
 
 protected:
 	UNREALED_API virtual TSharedRef<FLegacyEdModeWidgetHelper> CreateWidgetHelper();

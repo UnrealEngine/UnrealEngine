@@ -517,7 +517,11 @@ protected:
 	FViewportInteractionsSourceConstMessage PostBuildViewportInteractionsEvent;
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
+	/** Whether viewport interactions can ever be supported */
 	bool bUsesViewportInteractions = false;
+	/** Whether the currently active editor modes currently support viewport interactions */
+	bool bModesSupportViewportInteractions = false;
+	/** A flag that allows de/composing viewport interactions once per set of mode changes */
 	bool bViewportInteractionsDirty = false;
 };
 

@@ -55,6 +55,7 @@ public:
 	UNREALED_API virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
 	UNREALED_API virtual void PostUndo() override;
 	UNREALED_API virtual bool DisallowMouseDeltaTracking() const override;
+	UNREALED_API virtual bool RequiresLegacyViewportInteractions() const override;
 	UNREALED_API virtual bool GetCursor(EMouseCursor::Type& OutCursor) const override;
 	UNREALED_API virtual bool GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const;
 	UNREALED_API virtual bool CanAutoSave() const override;
