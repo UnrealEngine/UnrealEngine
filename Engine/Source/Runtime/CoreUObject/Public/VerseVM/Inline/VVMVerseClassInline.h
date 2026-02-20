@@ -83,7 +83,7 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 			}
 			else if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
 			{
-				V_RETURN(VAccessChain::New(Context, Accessor, Self));
+				V_RETURN(VAccessorRef::New(Context, Self, *Accessor));
 			}
 			V_RETURN(FieldValue);
 		}

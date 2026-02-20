@@ -39,17 +39,32 @@ void VAccessor::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisi
 	Visitor.Visit(GetSettersBegin(), GetSettersEnd(), TEXT("Setters"));
 }
 
-DEFINE_DERIVED_VCPPCLASSINFO(VAccessChain);
-TGlobalTrivialEmergentTypePtr<&VAccessChain::StaticCppClassInfo> VAccessChain::GlobalTrivialEmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VAccessorRef);
+TGlobalTrivialEmergentTypePtr<&VAccessorRef::StaticCppClassInfo> VAccessorRef::GlobalTrivialEmergentType;
 
-TGlobalHeapPtr<VEnumerator> VAccessChain::AccessorEnum;
+TGlobalHeapPtr<VEnumerator> VAccessorRef::AccessorEnum;
 
 template <typename TVisitor>
-void VAccessChain::VisitReferencesImpl(TVisitor& Visitor)
+void VAccessorRef::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(Accessor, TEXT("Accessor"));
-	Visitor.Visit(Self, TEXT("Self"));
-	Visitor.Visit(GetChainBegin(), GetChainEnd(), TEXT("Chain"));
+	Visitor.Visit(Base, TEXT("Base"));
+	Visitor.Visit(Member, TEXT("Member"));
+}
+
+VAccessorRef& VAccessorRef::Flatten(FAllocationContext Context, TArray<TWriteBarrier<VValue>>& OutArguments, int32 Depth)
+{
+	if (VAccessorRef* Ref = Base.Get().DynamicCast<VAccessorRef>())
+	{
+		VAccessorRef& Field = Ref->Flatten(Context, OutArguments, Depth + 1);
+		OutArguments.Emplace(Context, Member.Get());
+		return Field;
+	}
+	else
+	{
+		OutArguments.Reserve(Depth + 1);
+		OutArguments.Emplace(Context, *AccessorEnum);
+		return *this;
+	}
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VAccessorSuspension);

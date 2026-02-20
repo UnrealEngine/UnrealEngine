@@ -81,7 +81,7 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 				{
 					*OutCacheCase = FLoadFieldCacheCase::Accessor(&EmergentType, Accessor);
 				}
-				V_RETURN(VAccessChain::New(Context, Accessor, Self));
+				V_RETURN(VAccessorRef::New(Context, Self, *Accessor));
 			}
 			if (OutCacheCase)
 			{

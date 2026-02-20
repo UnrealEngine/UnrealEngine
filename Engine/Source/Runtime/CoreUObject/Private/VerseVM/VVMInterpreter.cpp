@@ -2096,9 +2096,9 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		VValue Value = GetOperand(Op.Value);
 		REQUIRE_CONCRETE(Value);
-		if (VAccessChain* AccessChain = Value.DynamicCast<VAccessChain>())
+		if (VAccessorRef* AccessorRef = Value.DynamicCast<VAccessorRef>())
 		{
-			return CallGetter(Op, *AccessChain, Op.Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+			return CallGetter(Op, *AccessorRef, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
 		else
 		{
@@ -2136,9 +2136,9 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			Result = *NativeRef;
 		}
-		else if (VAccessChain* AccessChain = RefValue.DynamicCast<VAccessChain>())
+		else if (VAccessorRef* AccessorRef = RefValue.DynamicCast<VAccessorRef>())
 		{
-			Result = *AccessChain;
+			Result = *AccessorRef;
 		}
 		else
 		{
@@ -2307,10 +2307,10 @@ class AUTORTFM_DISABLE FInterpreter
 			REQUIRE_CONCRETE(IncomingEffectToken);
 			return NativeRef->Set(Context, Value);
 		}
-		if (VAccessChain* AccessChain = RefValue.DynamicCast<VAccessChain>())
+		if (VAccessorRef* AccessorRef = RefValue.DynamicCast<VAccessorRef>())
 		{
 			V_DIE_IF(CurrentLiveTask);
-			return CallSetter(Op, *AccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+			return CallSetter(Op, *AccessorRef, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
 		VCell* Cell = RefValue.ExtractCell();
 		V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
@@ -2333,11 +2333,11 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(Container);
 		REQUIRE_CONCRETE(Argument);
 
-		if (VAccessChain* AccessChain = Container.DynamicCast<VAccessChain>())
+		if (VAccessorRef* AccessorRef = Container.DynamicCast<VAccessorRef>())
 		{
 			V_DIE_IF(CurrentLiveTask);
-			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Argument);
-			return CallSetter(Op, NewAccessChain, ValueToSet, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+			VAccessorRef& NewAccessorRef = VAccessorRef::New(Context, *AccessorRef, Argument);
+			return CallSetter(Op, NewAccessorRef, ValueToSet, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
 		if (VNativeRef* NativeRef = Container.DynamicCast<VNativeRef>())
 		{
@@ -2491,7 +2491,7 @@ class AUTORTFM_DISABLE FInterpreter
 			DEF(Op.Dest, Argument);
 			return {FOpResult::Return};
 		}
-		if (VAccessChain* AccessChain = RefValue.DynamicCast<VAccessChain>())
+		if (VAccessorRef* Ref = RefValue.DynamicCast<VAccessorRef>())
 		{
 			DEF(Op.Dest, Argument);
 			return {FOpResult::Return};
@@ -2623,10 +2623,10 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE_UNLESS(Arguments.Num() == 1);
 
 		VValue Argument = GetOperand(Arguments[0]);
-		if (VAccessChain* AccessChain = Callee.DynamicCast<VAccessChain>())
+		if (VAccessorRef* AccessorRef = Callee.DynamicCast<VAccessorRef>())
 		{
-			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Argument);
-			DEF(Op.Dest, NewAccessChain);
+			VAccessorRef& NewAccessorRef = VAccessorRef::New(Context, *AccessorRef, Argument);
+			DEF(Op.Dest, NewAccessorRef);
 		}
 		else if (VNativeRef* NativeRef = Callee.DynamicCast<VNativeRef>())
 		{
@@ -2729,11 +2729,10 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename OpType, typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename GetFailureContextType>
 	FOpResult CallGetter(
 		OpType& Op,
-		VAccessChain& AccessChain,
-		DestOperandType Dest,
+		VAccessorRef& AccessorRef,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
 		GetFailureContextType GetFailureContext,
@@ -2741,8 +2740,12 @@ class AUTORTFM_DISABLE FInterpreter
 		FOp* CurrentAwaitPC,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
-		VUniqueString* FieldName = AccessChain.Accessor->FindGetter(AccessChain.ChainNum)->Get();
-		return CallAccessor(Op, AccessChain, *FieldName, Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+		auto& Dest = Op.Dest;
+		TArray<TWriteBarrier<VValue>> Arguments;
+		VAccessorRef& Field = AccessorRef.Flatten(Context, Arguments, 0);
+		VAccessor& Accessor = Field.Member.Get().StaticCast<VAccessor>();
+		VUniqueString& FieldName = *Accessor.FindGetter(Arguments.Num());
+		return CallAccessor(Op, Dest, Field.Base.Follow(), FieldName, Arguments, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 	}
 
 	// Caution: This function may return with a different frame, so register to
@@ -2750,7 +2753,7 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType, typename GetFailureContextType>
 	FOpResult CallSetter(
 		OpType& Op,
-		VAccessChain& AccessChain,
+		VAccessorRef& AccessorRef,
 		VValue Value,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
@@ -2760,9 +2763,12 @@ class AUTORTFM_DISABLE FInterpreter
 		VBatchedRefs* CurrentBatchedRefs)
 	{
 		VRestValue* Dest = nullptr;
-		VAccessChain& NewAccessChain = VAccessChain::New(Context, AccessChain, Value);
-		VUniqueString* FieldName = NewAccessChain.Accessor->FindSetter(NewAccessChain.ChainNum)->Get();
-		return CallAccessor(Op, NewAccessChain, *FieldName, Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+		TArray<TWriteBarrier<VValue>> Arguments;
+		VAccessorRef& Field = AccessorRef.Flatten(Context, Arguments, 1);
+		Arguments.Emplace(Context, Value);
+		VAccessor& Accessor = Field.Member.Get().StaticCast<VAccessor>();
+		VUniqueString& FieldName = *Accessor.FindSetter(Arguments.Num());
+		return CallAccessor(Op, Dest, Field.Base.Follow(), FieldName, Arguments, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 	}
 
 	// Caution: This function may return with a different frame, so register to
@@ -2770,9 +2776,10 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType, typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallAccessor(
 		OpType& Op,
-		VAccessChain& AccessChain,
-		VUniqueString& FieldName,
 		DestOperandType Dest,
+		VValue Self,
+		VUniqueString& FieldName,
+		TArrayView<TWriteBarrier<VValue>> Arguments,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
 		GetFailureContextType GetFailureContext,
@@ -2780,7 +2787,6 @@ class AUTORTFM_DISABLE FInterpreter
 		FOp* CurrentAwaitPC,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
-		VValue Self = AccessChain.Self.Follow();
 		REQUIRE_CONCRETE(Self);
 
 		VValue Callee;
@@ -2800,8 +2806,6 @@ class AUTORTFM_DISABLE FInterpreter
 			Callee = Field->Value.Get();
 		}
 		V_DIE_IF(Callee.IsUninitialized());
-
-		TArrayView<TWriteBarrier<VValue>> Arguments = AccessChain.GetChain();
 
 		if (VFunction* Function = Callee.DynamicCast<VFunction>())
 		{
@@ -3628,7 +3632,7 @@ class AUTORTFM_DISABLE FInterpreter
 					}
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICAccessor>)
 					{
-						Result = VAccessChain::New(Context, BitCast<VAccessor*>(Op.ICPayload), Cell.StaticCast<VObject>());
+						Result = VAccessorRef::New(Context, Cell, *BitCast<VAccessor*>(Op.ICPayload));
 					}
 					DEF(Op.Dest, Result);
 					return {FOpResult::Return};
@@ -3644,15 +3648,15 @@ class AUTORTFM_DISABLE FInterpreter
 			Self = Wrapper->SelfPlaceholder.Get(Context);
 		}
 
-		if (VAccessChain* AccessChain = ObjectOperand.DynamicCast<VAccessChain>())
+		if (VAccessorRef* AccessorRef = ObjectOperand.DynamicCast<VAccessorRef>())
 		{
 			// for deep mutability accessors (such as an array of structs)
 			//   SetAS(:accessor, J:int, Member:string, K:int, Value:int)<transacts><decides>:void
 			//   set T.AS[0].AI[0] = 666 <-- we are grabbing `accessor, 0, '<verse_path_to>AI', 0, 666`
 			// we must trim the verse-path from our field name
 			VUniqueString& Field = VUniqueString::New(Context, Verse::Names::RemoveQualifier(FieldName.AsStringView()));
-			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Field);
-			DEF(Op.Dest, NewAccessChain);
+			VAccessorRef& NewAccessorRef = VAccessorRef::New(Context, *AccessorRef, Field);
+			DEF(Op.Dest, NewAccessorRef);
 			return {FOpResult::Return};
 		}
 		else if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
@@ -4114,7 +4118,7 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::Constant:
 				{
 					VAccessor& Accessor = Field.Value.Get().StaticCast<VAccessor>();
-					VAccessChain& Ref = VAccessChain::New(Context, &Accessor, Self);
+					VAccessorRef& Ref = VAccessorRef::New(Context, Self, Accessor);
 					if (CVarUObjectLeniency.GetValueOnAnyThread())
 					{
 						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
@@ -4209,7 +4213,7 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::Constant:
 				{
 					VAccessor& Accessor = Field.Value.Get().StaticCast<VAccessor>();
-					VAccessChain& Ref = VAccessChain::New(Context, &Accessor, Self);
+					VAccessorRef& Ref = VAccessorRef::New(Context, Self, Accessor);
 					if (CVarUObjectLeniency.GetValueOnAnyThread())
 					{
 						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
@@ -4319,15 +4323,15 @@ class AUTORTFM_DISABLE FInterpreter
 			// TODO: Implement this when we stop boxing fields in VRefs.
 			VERSE_UNREACHABLE();
 		}
-		if (VAccessChain* AccessChain = ObjectOperand.DynamicCast<VAccessChain>())
+		if (VAccessorRef* AccessorRef = ObjectOperand.DynamicCast<VAccessorRef>())
 		{
 			// for accessors which are expecting a 'string', ie:
 			//   SetAS(:accessor, J:int, Member:string, K:int, Value:int)<transacts><decides>:void
 			//   set T.AS[0].I = 666 <-- we are grabbing `accessor, 0, '<verse_path_to>I'`
 			// we must trim the verse-path from our field names
 			VUniqueString& Field = VUniqueString::New(Context, Verse::Names::RemoveQualifier(FieldName.AsStringView()));
-			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Field);
-			return CallSetter(Op, NewAccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+			VAccessorRef& NewAccessorRef = VAccessorRef::New(Context, *AccessorRef, Field);
+			return CallSetter(Op, NewAccessorRef, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
 		if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
 		{
