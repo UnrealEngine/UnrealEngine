@@ -114,7 +114,7 @@ namespace UE::Editor::InteractiveToolsFramework
 			constexpr bool bLogRotation = false;
 			constexpr bool bLogScale = false;
 
-			constexpr bool bEnableProfiling = true;
+			constexpr bool bEnableProfiling = false;
 
 			constexpr FLazyName RenderName = TEXT("Render");
 			constexpr FLazyName DrawHUDName = TEXT("DrawHUD");
