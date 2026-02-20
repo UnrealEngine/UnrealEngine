@@ -825,29 +825,9 @@ void FStateTreeBindingExtension::UpdateContextStruct(TConstStructView<FPropertyB
 	}
 }
 
-bool FStateTreeBindingExtension::GetPromotionToParameterOverrideInternal(const TSharedRef<const IPropertyHandle> InPropertyHandle, bool& bOutOverride) const
+bool FStateTreeBindingExtension::GetPromotionToParameterOverrideInternal(const FProperty& InProperty, bool& bOutOverride) const
 {
-	TSharedPtr<const IPropertyHandle> CurrentHandle = InPropertyHandle.ToSharedPtr();
-	while (const TSharedPtr<const IPropertyHandle> ParentHandle = CurrentHandle->GetParentHandle())
-	{
-		CurrentHandle = ParentHandle;
-	}
-
-	TArray<UObject*> RootObjects;
-	CurrentHandle->GetOuterObjects(RootObjects);
-	if (RootObjects.Num() == 1)
-	{
-		if (const UStateTreeState* State = Cast<UStateTreeState>(RootObjects[0]))
-		{
-			if (State->Type == EStateTreeStateType::Linked || State->Type == EStateTreeStateType::LinkedAsset)
-			{
-				bOutOverride = false;
-				return true;
-			}
-		}
-	}
-
-	if (const FStructProperty* StructProperty = CastField<FStructProperty>(InPropertyHandle->GetProperty()))
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(&InProperty))
 	{
 		// Support Property Refs as even though these aren't bp types, the actual types that would be added are the ones in the meta-data RefType
 		if (StructProperty->Struct && StructProperty->Struct->IsChildOf(FStateTreePropertyRef::StaticStruct()))
