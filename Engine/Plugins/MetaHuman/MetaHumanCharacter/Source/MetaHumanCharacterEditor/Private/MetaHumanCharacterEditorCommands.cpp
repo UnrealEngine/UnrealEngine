@@ -169,6 +169,8 @@ void FMetaHumanCharacterEditorViewportToolbarCommands::RegisterCommands()
 	UI_COMMAND(FocusFace, "Face", "Focus camera on character face.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(FocusBody, "Body", "Focus camera on character body", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(FocusFar, "Far", "Far out look at the character", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FocusHands, "Hands", "Focus camera on character hands", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FocusFeet, "Feet", "Focus camera on character feet", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(OrthoTop, "Top", "Orthographic top view", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(OrthoBottom, "Bottom", "Orthographic bottom view", EUserInterfaceActionType::RadioButton, FInputChord());

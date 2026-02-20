@@ -57,6 +57,8 @@ enum class EMetaHumanCharacterCameraFrame : uint8
 	Face,
 	Body,
 	Far,
+	Hands,
+	Feet,
 	Count UMETA(Hidden)
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterCameraFrame, EMetaHumanCharacterCameraFrame::Count);

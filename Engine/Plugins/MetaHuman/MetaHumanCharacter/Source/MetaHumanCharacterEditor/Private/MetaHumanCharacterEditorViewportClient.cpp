@@ -21,6 +21,9 @@
 #include "MetaHumanCharacterEnvironmentLightRig.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Containers/Ticker.h"
+#include "PhysicsEngine/BoxElem.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewportClient"
 
@@ -329,21 +332,35 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 		{
 			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
-		FocusOnFace(0.75f, FVector{ 0, 0, 0.4 }, /*bInInstant*/false);
+		FocusOnFace(0.75f, FVector{ 0, 0, 0.4 }, /*bInInstant*/ false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Body:
 		if (bInRotate)
 		{
 			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
-		FocusOnBody(0.9f, FVector{ 0, 0, 0 }, /*bInInstant*/false);
+		FocusOnBody(0.9f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Far:
 		if (bInRotate)
 		{
 			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
-		FocusOnBody(1.25f, FVector{ 0, 0, 0 }, /*bInInstant*/false);
+		FocusOnBody(1.25f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
+		break;
+	case EMetaHumanCharacterCameraFrame::Hands:
+		if (bInRotate)
+		{
+			SetViewRotation(FRotator{ 0, 180, 0 });
+		}
+		FocusOnHands(1.f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
+		break;
+	case EMetaHumanCharacterCameraFrame::Feet:
+		if (bInRotate)
+		{
+			SetViewRotation(FRotator{ -45, 180, 0 });
+		}
+		FocusOnFeet(1.f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
 		break;
 	default:
 		break;
@@ -496,6 +513,47 @@ void FMetaHumanCharacterViewportClient::FocusOnBody(float InDistanceScale, const
 		Bounds = Bounds.ExpandBy((InDistanceScale - 1.0f) * BodyBounds.SphereRadius);
 		FocusViewportOnBox(Bounds, bInInstant);
 	}
+}
+
+void FMetaHumanCharacterViewportClient::FocusOnBodyPartPair(const FName InBodyPartNameR, const FName InBodyPartNameL, const  float InDistanceScale, const FVector& InOffset, const bool bInInstant)
+{
+	if (const IMetaHumanCharacterEditorActorInterface* CharacterActor = WeakCharacterActor.Get())
+	{
+		const UPhysicsAsset* BodyPhysicsAsset = CharacterActor->GetBodyComponent()->GetPhysicsAsset();
+		if (IsValid(BodyPhysicsAsset))
+		{
+			const int32 BodyPartRIndex = BodyPhysicsAsset->FindBodyIndex(InBodyPartNameR);
+			const int32 BodyPartLIndex = BodyPhysicsAsset->FindBodyIndex(InBodyPartNameL);
+
+			if (BodyPhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyPartRIndex) && BodyPhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyPartLIndex))
+			{
+				if (!BodyPhysicsAsset->SkeletalBodySetups[BodyPartRIndex]->AggGeom.BoxElems.IsEmpty() && !BodyPhysicsAsset->SkeletalBodySetups[BodyPartLIndex]->AggGeom.BoxElems.IsEmpty())
+				{
+					const FKBoxElem& BodyPartRBox = BodyPhysicsAsset->SkeletalBodySetups[BodyPartRIndex]->AggGeom.BoxElems[0];
+					const FKBoxElem& BodyPartLBox = BodyPhysicsAsset->SkeletalBodySetups[BodyPartLIndex]->AggGeom.BoxElems[0];
+
+					const FTransform& BodyPartRTransform = CharacterActor->GetBodyComponent()->GetBoneTransform(InBodyPartNameR);
+					const FTransform& BodyPartLTransform = CharacterActor->GetBodyComponent()->GetBoneTransform(InBodyPartNameL);
+
+					FBox Bounds = BodyPartRBox.CalcAABB(BodyPartRTransform, /* Scale */ 1.0f) + BodyPartLBox.CalcAABB(BodyPartLTransform, /* Scale */ 1.0f);
+					Bounds = Bounds.ShiftBy(Bounds.GetExtent() * InOffset);
+					Bounds = Bounds.ExpandBy((InDistanceScale - 1.0f) * FBoxSphereBounds(Bounds).SphereRadius);
+
+					FocusViewportOnBox(Bounds, bInInstant);
+				}
+			}
+		}
+	}
+}
+
+void FMetaHumanCharacterViewportClient::FocusOnHands(const float InDistanceScale, const FVector& InOffset, const bool bInInstant)
+{
+	FocusOnBodyPartPair(FName("hand_r"), FName("hand_l"), InDistanceScale, InOffset, bInInstant);
+}
+
+void FMetaHumanCharacterViewportClient::FocusOnFeet(const float InDistanceScale, const FVector& InOffset, const bool bInInstant)
+{
+	FocusOnBodyPartPair(FName("foot_r"), FName("foot_l"), InDistanceScale, InOffset, bInInstant);
 }
 
 void FMetaHumanCharacterViewportClient::SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget)

@@ -132,6 +132,8 @@ public:
 	TSharedPtr<FUICommandInfo> FocusFace;
 	TSharedPtr<FUICommandInfo> FocusBody;
 	TSharedPtr<FUICommandInfo> FocusFar;
+	TSharedPtr<FUICommandInfo> FocusHands;
+	TSharedPtr<FUICommandInfo> FocusFeet;
 
 	TSharedPtr<FUICommandInfo> OrthoTop;
 	TSharedPtr<FUICommandInfo> OrthoBottom;

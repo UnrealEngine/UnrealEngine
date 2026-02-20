@@ -111,6 +111,16 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::FocusOnFrame, EMetaHumanCharacterCameraFrame::Far),
 		FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Perspective)
 	);
+	CommandList->MapAction(
+		Commands.FocusHands,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::FocusOnFrame, EMetaHumanCharacterCameraFrame::Hands),
+		FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Perspective)
+	);
+	CommandList->MapAction(
+		Commands.FocusFeet,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::FocusOnFrame, EMetaHumanCharacterCameraFrame::Feet),
+		FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Perspective)
+	);
 
 	auto MapOrtho = [&](TSharedPtr<FUICommandInfo> Cmd, EMetaHumanCharacterCameraOrthoView View)
 		{

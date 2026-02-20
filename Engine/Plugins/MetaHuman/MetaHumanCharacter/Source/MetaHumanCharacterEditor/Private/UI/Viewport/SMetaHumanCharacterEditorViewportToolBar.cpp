@@ -471,6 +471,8 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 								PerspectiveSection.AddMenuEntry(Commands.FocusFace);
 								PerspectiveSection.AddMenuEntry(Commands.FocusBody);
 								PerspectiveSection.AddMenuEntry(Commands.FocusFar);
+								PerspectiveSection.AddMenuEntry(Commands.FocusHands);
+								PerspectiveSection.AddMenuEntry(Commands.FocusFeet);
 							}
 
 							{

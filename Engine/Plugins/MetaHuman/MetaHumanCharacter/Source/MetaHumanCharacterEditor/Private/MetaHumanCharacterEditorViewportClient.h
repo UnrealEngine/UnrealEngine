@@ -71,6 +71,12 @@ private:
 
 	void FocusOnBody(float InDistanceScale, const FVector& InOffset, bool bInInstant);
 
+	void FocusOnBodyPartPair(const FName InBodyPartNameR, const FName InBodyPartNameL, const float InDistanceScale, const FVector& InOffset, const bool bInInstant);
+
+	void FocusOnHands(float InDistanceScale, const FVector& InOffset, const bool bInInstant);
+
+	void FocusOnFeet(float InDistanceScale, const FVector& InOffset, const bool bInInstant);
+
 	struct FPostProcessSettings PostProcessSettings;
 
 	void SetTransmissionForAllLights(bool bTransmissionEnabled);
