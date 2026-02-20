@@ -680,29 +680,39 @@ FUnsyncProtocolImpl::GetSocketSecurity() const
 }
 
 TResult<ProxyQuery::FHelloResponse>
-ProxyQuery::Hello(const FRemoteDesc& RemoteDesc, const FAuthDesc* OptAuthDesc)
+ProxyQuery::Hello(const FRemoteDesc& RemoteDesc, const FAuthDesc* OptAuthDesc, bool bDisplayAnnouncements)
 {
 	FTlsClientSettings TlsSettings = RemoteDesc.GetTlsClientSettings();
 	FHttpConnection	   Connection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, RemoteDesc.TlsRequirement, TlsSettings, RemoteDesc.RecvTimeoutSeconds);
 
-	return Hello(RemoteDesc.Protocol, Connection, OptAuthDesc);
+	return Hello(RemoteDesc.Protocol, Connection, OptAuthDesc, bDisplayAnnouncements);
 }
 
 TResult<ProxyQuery::FHelloResponse>
-ProxyQuery::Hello(EProtocolFlavor Protocol, FHttpConnection& Connection, const FAuthDesc* OptAuthDesc)
+ProxyQuery::Hello(EProtocolFlavor Protocol, FHttpConnection& Connection, const FAuthDesc* OptAuthDesc, bool bDisplayAnnouncements)
 {
-	if (Protocol == EProtocolFlavor::Horde)
+	TResult<FHelloResponse> Result = [&]() -> TResult<FHelloResponse>
 	{
-		return FHordeProtocolImpl::QueryHello(Connection);
-	}
-	else if (Protocol == EProtocolFlavor::Unsync)
+		if (Protocol == EProtocolFlavor::Horde)
+		{
+			return FHordeProtocolImpl::QueryHello(Connection);
+		}
+		else if (Protocol == EProtocolFlavor::Unsync)
+		{
+			return FUnsyncProtocolImpl::QueryHello(Connection, OptAuthDesc);
+		}
+		else
+		{
+			return AppError("Protocol does not support server information query");
+		}
+	}();
+
+	if (Result.IsOk() && bDisplayAnnouncements)
 	{
-		return FUnsyncProtocolImpl::QueryHello(Connection, OptAuthDesc);
+		DisplayAnnouncements(Result->Announcements);
 	}
-	else
-	{
-		return AppError("Protocol does not support server information query");
-	}
+
+	return Result;
 }
 
 TResult<ProxyQuery::FHelloResponse>
@@ -883,17 +893,33 @@ ProxyQuery::DisplayAnnouncements(const std::vector<ProxyQuery::FAnnouncement>& A
 			continue;
 		}
 
-		if (Announcement.Level == "error")
+		// Split on newlines so each line gets the appropriate log prefix
+		const std::string& Msg = Announcement.Message;
+		uint64 Pos = 0;
+		while (Pos <= Msg.size())
 		{
-			UNSYNC_ERROR(L"%hs", Announcement.Message.c_str());
-		}
-		else if (Announcement.Level == "warning")
-		{
-			UNSYNC_WARNING(L"%hs", Announcement.Message.c_str());
-		}
-		else
-		{
-			UNSYNC_LOG(L"%hs", Announcement.Message.c_str());
+			uint64 End = Msg.find('\n', Pos);
+			if (End == std::string::npos)
+			{
+				End = Msg.size();
+			}
+
+			std::string Line = Msg.substr(Pos, End - Pos);
+
+			if (Announcement.Level == "error")
+			{
+				UNSYNC_ERROR(L"%hs", Line.c_str());
+			}
+			else if (Announcement.Level == "warning")
+			{
+				UNSYNC_WARNING(L"%hs", Line.c_str());
+			}
+			else
+			{
+				UNSYNC_LOG(L"%hs", Line.c_str());
+			}
+
+			Pos = End + 1;
 		}
 	}
 }
@@ -1431,8 +1457,6 @@ FProxyPool::FProxyPool(const FRemoteDesc& InRemoteDesc, const FAuthDesc* InAuthD
 
 			Features  = Data.Features;
 			SessionId = Data.SessionId;
-
-			ProxyQuery::DisplayAnnouncements(Data.Announcements);
 		}
 
 		bValid = Response.IsOk();

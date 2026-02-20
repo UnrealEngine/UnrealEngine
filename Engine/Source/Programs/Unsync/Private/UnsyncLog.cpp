@@ -55,6 +55,7 @@ bool				GBreakOnWarning		= false;
 thread_local uint32 GLogIndent			= 0;
 bool				GLogProgress		= false;
 bool				GLogMachineReadable = false;
+bool				GLogStdOut		= false;
 
 std::mutex GLogMutex;
 
@@ -78,6 +79,12 @@ LogSaveCommandLineUtf8(int Argc, char** Argv)
 static FILE*
 GetLogStream(ELogLevel LogLevel)
 {
+	// When --stdout is set, all output goes to stdout (no stderr).
+	if (GLogStdOut)
+	{
+		return stdout;
+	}
+
 	// If machine readable log format is enabled, *all* diagnostic logging is sent to stderr.
 	// Otherwise, only errors and warnings are sent to stderr, while normal diagnostics are sent to stdout.
 

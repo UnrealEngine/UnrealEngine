@@ -183,7 +183,7 @@ CmdQueryList(const FCmdQueryOptions& Options)
 		return -1;
 	}
 	FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponse);
-	ProxyQuery::DisplayAnnouncements(HelloResponse->Announcements);
+
 
 	if (Options.Args.empty())
 	{
@@ -241,7 +241,7 @@ CmdQuerySearch(const FCmdQueryOptions& Options)
 	}
 
 	FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponse);
-	ProxyQuery::DisplayAnnouncements(HelloResponse->Announcements);
+
 
 	const std::string& RootPath = Options.Args[0];
 	std::vector<std::regex> SubdirPatterns;
@@ -452,7 +452,7 @@ CmdQueryFile(const FCmdQueryOptions& Options)
 		return -1;
 	}
 	FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponse);
-	ProxyQuery::DisplayAnnouncements(HelloResponse->Announcements);
+
 	HelloConnection.Close();
 
 	TResult<FAuthToken> AuthToken = Authenticate(AuthDesc, Options.Remote.RecvTimeoutSeconds);
@@ -527,7 +527,7 @@ CmdQueryHttpGet(const FCmdQueryOptions& Options)
 		}
 
 		FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponse);
-		ProxyQuery::DisplayAnnouncements(HelloResponse->Announcements);
+
 		TResult<FAuthToken> AuthToken = Authenticate(AuthDesc, Options.Remote.RecvTimeoutSeconds);
 
 		if (!AuthToken.IsOk())

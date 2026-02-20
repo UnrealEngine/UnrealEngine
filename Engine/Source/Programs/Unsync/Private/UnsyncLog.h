@@ -14,6 +14,7 @@ extern bool				   GBreakOnWarning;
 extern thread_local uint32 GLogIndent;
 extern bool				   GLogProgress;		 // Whether to output @progress and @status markers to stdout
 extern bool				   GLogMachineReadable;	 // Whether output is intended for other programs rather than humans
+extern bool				   GLogStdOut;           // Whether to send all output to stdout (disabling stderr)
 
 struct FError;
 
