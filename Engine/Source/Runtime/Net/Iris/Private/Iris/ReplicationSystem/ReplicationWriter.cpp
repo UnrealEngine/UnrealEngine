@@ -2004,6 +2004,8 @@ void FReplicationWriter::CreateObjectRecord(const FNetBitArrayView* ChangeMask, 
 
 	RecordInfo.Index = ObjectInfo.InternalIndex;
 
+	RecordInfo.NextIndex = FReplicationRecord::InvalidReplicationRecordIndex;
+
 	if (ObjectInfo.AttachmentType == ENetObjectAttachmentType::HugeObject)
 	{
 		RecordInfo.ReplicatedObjectState = uint8(EReplicatedObjectState::HugeObject);
