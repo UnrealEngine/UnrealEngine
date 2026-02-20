@@ -46,6 +46,21 @@ DEFINE_LOG_CATEGORY(LogLevelStreaming);
 // CVars
 namespace LevelStreamingCVars
 {
+	static void OnVisibilityTransactionCVarChanged(IConsoleVariable* CVar)
+	{
+		if (GEngine)
+		{
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				UWorld* World = Context.World();
+				if (World && World->IsGameWorld())
+				{
+					World->InvalidateVisiblityTransactionRequestCachedVariables();
+				}
+			}
+		}
+	}
+
 	// There are cases where we might have multiple visibility requests (and data) in flight leading to the server 
 	// starting to replicate data based on an older visibility/streamingstatus update which can lead to broken channels
 	// to mitigate this problem we assign a TransactionId to each request/update to make sure that we are acting on the correct data
@@ -56,6 +71,7 @@ namespace LevelStreamingCVars
 		TEXT("Flag combined with world support to use making invisible transaction requests to the server\n")
 		TEXT("that determines whether the client should wait for the server to acknowledge visibility update before making streaming levels invisible.\n")
 		TEXT("0: Disable, 1: Enable"),
+		FConsoleVariableDelegate::CreateStatic(&*LevelStreamingCVars::OnVisibilityTransactionCVarChanged),
 		ECVF_Default);
 
 	static bool bDefaultAllowClientUseMakingVisibleTransactionRequests = false;
@@ -65,6 +81,7 @@ namespace LevelStreamingCVars
 		TEXT("Flag combined with world support to use making visible transaction requests to the server\n")
 		TEXT("that determines whether the client should wait for the server to acknowledge visibility update before making streaming levels visible.\n")
 		TEXT("0: Disable, 1: Enable"),
+		FConsoleVariableDelegate::CreateStatic(&*LevelStreamingCVars::OnVisibilityTransactionCVarChanged),
 		ECVF_Default);
 
 	static bool bShouldServerUseMakingVisibleTransactionRequest = true;
@@ -73,6 +90,7 @@ namespace LevelStreamingCVars
 		bShouldServerUseMakingVisibleTransactionRequest,
 		TEXT("Whether server should wait for client to acknowledge visibility update before treating streaming levels as visible by the client.\n")
 		TEXT("0: Disable, 1: Enable"),
+		FConsoleVariableDelegate::CreateStatic(&*LevelStreamingCVars::OnVisibilityTransactionCVarChanged),
 		ECVF_Default);
 
 	static bool bShouldReuseUnloadedButStillAroundLevels = true;

@@ -1029,6 +1029,10 @@ public:
 	/** Returns whether the world supports for a client to use "making invisible" transaction requests to the server. */
 	UE_API bool SupportsMakingInvisibleTransactionRequests() const;
 
+	/** Used to allow changing of visiblity transaction information in situations where overrides are applied after the world is created */
+	UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
+	UE_API void InvalidateVisiblityTransactionRequestCachedVariables();
+
 	/** Returns the object used to query server streaming level visibility. */
 	UE_API const AServerStreamingLevelsVisibility* GetServerStreamingLevelsVisibility() const;
 

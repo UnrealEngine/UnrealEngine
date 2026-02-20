@@ -473,6 +473,7 @@ public:
 	ENGINE_API bool IsServerStreamingOutEnabled() const;
 	ENGINE_API bool UseMakingVisibleTransactionRequests() const;
 	ENGINE_API bool UseMakingInvisibleTransactionRequests() const;
+	ENGINE_API void InvalidateVisiblityTransactionRequestCachedVariables();
 
 	ENGINE_API bool IsMainWorldPartition() const;
 

@@ -77,6 +77,21 @@ namespace WorldPartition
 #else
 	static const EConsoleVariableFlags ECVF_Runtime_ReadOnly = ECVF_ReadOnly;
 #endif
+
+	static void OnVisibilityTransactionCVarChanged(IConsoleVariable* CVar)
+	{
+		if (GEngine)
+		{
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				UWorld* World = Context.World();
+				if (World && World->IsGameWorld())
+				{
+					World->InvalidateVisiblityTransactionRequestCachedVariables();
+				}
+			}
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -130,7 +145,8 @@ FAutoConsoleVariableRef UWorldPartition::CVarUseMakingVisibleTransactionRequests
 	TEXT("wp.Runtime.UseMakingVisibleTransactionRequests"),
 	UWorldPartition::bUseMakingVisibleTransactionRequests,
 	TEXT("Whether the client should wait for the server to acknowledge visibility update before making partitioned world streaming levels visible.\n")
-	TEXT("Changing the value while the game is running won't be considered."),
+	TEXT("Changing the value while the game is considered experimental."),
+	FConsoleVariableDelegate::CreateStatic(&*WorldPartition::OnVisibilityTransactionCVarChanged),
 	WorldPartition::ECVF_Runtime_ReadOnly);
 
 bool UWorldPartition::bUseMakingInvisibleTransactionRequests = false;
@@ -138,7 +154,8 @@ FAutoConsoleVariableRef UWorldPartition::CVarUseMakingInvisibleTransactionReques
 	TEXT("wp.Runtime.UseMakingInvisibleTransactionRequests"),
 	UWorldPartition::bUseMakingInvisibleTransactionRequests,
 	TEXT("Whether the client should wait for the server to acknowledge visibility update before making partitioned world streaming levels invisible.\n")
-	TEXT("Changing the value while the game is running won't be considered."),
+	TEXT("Changing the value while the game is considered experimental."),
+	FConsoleVariableDelegate::CreateStatic(&*WorldPartition::OnVisibilityTransactionCVarChanged),
 	WorldPartition::ECVF_Runtime_ReadOnly);
 
 #if WITH_EDITOR
@@ -1453,6 +1470,12 @@ bool UWorldPartition::UseMakingInvisibleTransactionRequests() const
 		bCachedUseMakingInvisibleTransactionRequests = OwningWorld && OwningWorld->IsGameWorld() && UWorldPartition::bUseMakingInvisibleTransactionRequests;
 	}
 	return bCachedUseMakingInvisibleTransactionRequests.Get(false);
+}
+
+void UWorldPartition::InvalidateVisiblityTransactionRequestCachedVariables()
+{
+	bCachedUseMakingVisibleTransactionRequests.Reset();
+	bCachedUseMakingInvisibleTransactionRequests.Reset();
 }
 
 int32 UWorldPartition::GetStreamingStateEpoch() const

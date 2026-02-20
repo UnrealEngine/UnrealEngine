@@ -3476,6 +3476,17 @@ bool UWorld::SupportsMakingInvisibleTransactionRequests() const
 	return false;
 }
 
+void UWorld::InvalidateVisiblityTransactionRequestCachedVariables()
+{
+	bSupportsMakingVisibleTransactionRequests.Reset();
+	bSupportsMakingInvisibleTransactionRequests.Reset();
+
+	if (IsPartitionedWorld())
+	{
+		GetWorldPartition()->InvalidateVisiblityTransactionRequestCachedVariables();
+	}
+}
+
 const AServerStreamingLevelsVisibility* UWorld::GetServerStreamingLevelsVisibility() const
 {
 	check(!IsValid(ServerStreamingLevelsVisibility) || SupportsMakingVisibleTransactionRequests());
