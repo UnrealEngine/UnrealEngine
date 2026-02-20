@@ -1721,6 +1721,7 @@ namespace Gauntlet
 			{
 				try
 				{
+					Log.Info("Deleting directory {Directory}.", Directory);
 					Directory.Delete(bRecursive);
 				}
 				catch (Exception Ex)
@@ -1737,6 +1738,7 @@ namespace Gauntlet
 
 						foreach(FileSystemInfo Info in Directory.EnumerateFiles("*", SearchOption.AllDirectories))
 						{
+							Log.Info("Deleting file after attributes change: {FileName}", Info.FullName);
 							Info.Attributes = FileAttributes.Normal;
 							// Try to delete the file, with retry logic for locked files
 							bool bDeleted = false;
