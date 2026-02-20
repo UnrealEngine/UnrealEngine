@@ -509,18 +509,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 	static const FGuid FirstPersonInterpolationAlphaGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("FirstPersonInterpolationAlpha"));
 	static const FGuid TemporalResponsivenessGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("TemporalResponsiveness"));
 	static const FGuid MotionVectorWorldOffsetGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("MotionVectorWorldOffset"));
-
-	// Enabled specific quality levels based on material quality level closure count difference as compared to ignoring per material quality level constraints.
-	// See r.Substrate.MaterialQualityLevelsClosuresPerPixel.
-	if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(GMaxRHIShaderPlatform))
-	{
-		uint32 ReferenceClosurePerPixelCount = Substrate::GetClosurePerPixel(GMaxRHIShaderPlatform, Substrate::IgnoreMaterialQualityLevelsForClosurePerPixel);
-		for (int32 MaterialQualityLevel = 0; MaterialQualityLevel < EMaterialQualityLevel::Num; MaterialQualityLevel++)
-		{
-			QualityLevelsUsed[MaterialQualityLevel] = ReferenceClosurePerPixelCount != Substrate::GetClosurePerPixel(GMaxRHIShaderPlatform, MaterialQualityLevel);
-		}
-	}
-
+	
 	for (UMaterialExpression* Expression : Expressions)
 	{
 		if (!Expression)

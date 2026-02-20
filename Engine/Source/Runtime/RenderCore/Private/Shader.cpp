@@ -2509,11 +2509,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("CLOSURE"));
-			// We append all closure count to the key from low to epic material quality levels for the current platfom.
-			KeyGen.Append(Substrate::GetClosurePerPixel(Platform, 0));
-			KeyGen.Append(Substrate::GetClosurePerPixel(Platform, 1));
-			KeyGen.Append(Substrate::GetClosurePerPixel(Platform, 2));
-			KeyGen.Append(Substrate::GetClosurePerPixel(Platform, 3));
+			KeyGen.Append(Substrate::GetClosurePerPixel(Platform));
 		}
 
 		if (Substrate::IsDBufferPassEnabled(Platform))
