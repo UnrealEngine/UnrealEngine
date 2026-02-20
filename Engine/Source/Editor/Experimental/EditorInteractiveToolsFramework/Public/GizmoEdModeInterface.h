@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorGizmos/TransformGizmoInterfaces.h"
 #include "UObject/Interface.h"
 
 #include "GizmoEdModeInterface.generated.h"
@@ -12,6 +13,7 @@
 
 struct FGizmoState
 {
+	EGizmoTransformMode TransformMode = EGizmoTransformMode::None;
 };
 
 /**

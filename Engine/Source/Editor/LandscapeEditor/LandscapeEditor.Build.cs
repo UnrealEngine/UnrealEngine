@@ -38,6 +38,7 @@ public class LandscapeEditor : ModuleRules
 				"CQTest",
 				"NavigationSystem",
 				"VirtualTexturingEditor",
+				"EditorInteractiveToolsFramework",
 			}
 			);
 

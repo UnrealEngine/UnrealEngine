@@ -408,6 +408,12 @@ public:
 	/** FEdMode: Called when a mouse button is released */
 	virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 
+	/** FEdMode: Called when a transform operation begins */
+	virtual bool BeginTransform(const FGizmoState& InState) override;
+
+	/** FEdMode: Called when a transform operation ends */
+	virtual bool EndTransform(const FGizmoState& InState) override;
+
 	/** FEdMode: Allow us to disable mouse delta tracking during painting */
 	virtual bool DisallowMouseDeltaTracking() const override;
 

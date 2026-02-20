@@ -247,6 +247,12 @@ public:
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) { return false; }
 	virtual bool GetCursor(EMouseCursor::Type& OutCursor) const { return false;  }
 
+	/** FEdMode: Called when a transform operation begins */
+	virtual bool BeginTransform(const FGizmoState& InState) { return false; }
+
+	/** FEdMode: Called when a transform operation ends */
+	virtual bool EndTransform(const FGizmoState& InState) { return false; }
+
 	FLandscapeTool() {}
 	virtual ~FLandscapeTool() = default;
 	virtual const TCHAR* GetToolName() const = 0;

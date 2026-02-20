@@ -1178,6 +1178,36 @@ bool FEdModeLandscape::EndTracking(FEditorViewportClient* InViewportClient, FVie
 	return false;
 }
 
+bool FEdModeLandscape::BeginTransform(const FGizmoState& InState)
+{
+	if (!IsEditingEnabled())
+	{
+		return false;
+	}
+
+	if (CurrentTool && CurrentTool->BeginTransform(InState))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool FEdModeLandscape::EndTransform(const FGizmoState& InState)
+{
+	if (!IsEditingEnabled())
+	{
+		return false;
+	}
+
+	if (CurrentTool && CurrentTool->EndTransform(InState))
+	{
+		return true;
+	}
+
+	return false;
+}
+
 /** Trace under the mouse cursor and return the landscape hit and the hit location (in landscape quad space) */
 bool FEdModeLandscape::LandscapeMouseTrace(FEditorViewportClient* ViewportClient, float& OutHitX, float& OutHitY)
 {

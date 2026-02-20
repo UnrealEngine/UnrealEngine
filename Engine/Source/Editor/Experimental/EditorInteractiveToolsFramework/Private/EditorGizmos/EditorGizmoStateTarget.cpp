@@ -18,8 +18,8 @@ void UEditorGizmoStateTarget::BeginUpdate()
 			TransactionManager->BeginUndoTransaction(TransactionDescription);
 		}
 
-		// empty state for now
-		constexpr FGizmoState State;
+		FGizmoState State;
+		State.TransformMode = GetTransformMode();
 		(void)ModeTools->BeginTransform(State);
 	}
 }
@@ -35,8 +35,8 @@ void UEditorGizmoStateTarget::EndUpdate()
 	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
 	if (ensure(ModeTools))
 	{
-		// empty state for now
-		constexpr FGizmoState State;
+		FGizmoState State;
+		State.TransformMode = GetTransformMode();
 		(void)ModeTools->EndTransform(State);
 
 		if (TransactionManager)
@@ -57,8 +57,8 @@ void UEditorGizmoStateTarget::CancelUpdate()
 	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
 	if (ensure(ModeTools))
 	{
-		// empty state for now
-		constexpr FGizmoState State;
+		FGizmoState State;
+		State.TransformMode = GetTransformMode();
 		(void)ModeTools->EndTransform(State);
 
 		if (TransactionManager)
@@ -90,4 +90,15 @@ UEditorGizmoStateTarget* UEditorGizmoStateTarget::Construct(
 void UEditorGizmoStateTarget::SetTransformGizmo(UTransformGizmo* InGizmo)
 {
 	TransformGizmo = InGizmo;
+}
+
+EGizmoTransformMode UEditorGizmoStateTarget::GetTransformMode() const
+{
+	EGizmoTransformMode TransformMode = EGizmoTransformMode::None;
+	if (TransformGizmo.IsValid() && TransformGizmo->TransformGizmoSource)
+	{
+		TransformMode = TransformGizmo->TransformGizmoSource->GetGizmoMode();
+	}
+
+	return TransformMode;
 }

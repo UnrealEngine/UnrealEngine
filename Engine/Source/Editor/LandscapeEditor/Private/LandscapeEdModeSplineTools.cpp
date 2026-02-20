@@ -18,6 +18,7 @@
 #include "EditorModeManager.h"
 #include "UnrealEdGlobals.h"
 #include "EditorViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
 #include "LandscapeToolInterface.h"
 #include "LandscapeProxy.h"
 #include "LandscapeSplineActor.h"
@@ -35,6 +36,7 @@
 #include "ControlPointMeshComponent.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
+#include "GizmoEdModeInterface.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "UnrealExporter.h"
 #include "UnrealWidget.h"
@@ -1341,23 +1343,9 @@ public:
 				{
 					if (HitProxy->IsA(HWidgetAxis::StaticGetType()))
 					{
-						checkSlow(SelectedSplineControlPoints.Num() > 0);
-						bMovingControlPoint = true;
-
-						if (SelectedSplineControlPoints.Num() == 1 && InViewportClient->IsAltPressed() && InViewportClient->GetWidgetMode() == UE::Widget::WM_Translate && InViewportClient->GetCurrentWidgetAxis() != EAxisList::None)
-						{
-							GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_DuplicateControlPoint", "Duplicate Landscape Spline Control Point"));
-						}
-						else
-						{
-							GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_ModifyControlPoint", "Modify Landscape Spline Control Point"));
-						}
-
-						for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
-						{
-							ControlPoint->Modify();
-							ControlPoint->GetOuterULandscapeSplinesComponent()->Modify();
-						}
+						// BeginTransform isn't called for Legacy gizmos, so we call it here for a common codepath with new gizmos
+						const bool bIsDuplicatingControlPoints = InViewportClient->IsAltPressed();
+						BeginTransformInternal(FGizmoState(), bIsDuplicatingControlPoints);
 
 						return false; // We're not actually handling this case ourselves, just wrapping it in a transaction
 					}
@@ -1386,24 +1374,7 @@ public:
 			{
 				if (bMovingControlPoint)
 				{
-					bMovingControlPoint = false;
-
-					for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
-					{
-						if (bDuplicatingControlPoint && bAutoRotateOnJoin)
-						{
-							ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
-						}
-
-						ControlPoint->UpdateSplinePoints(true);
-					}
-
-					ResetAllowDuplication();
-
-					EdMode->AutoUpdateDirtyLandscapeSplines();
-					GEditor->EndTransaction();
-
-					return false; // We're not actually handling this case ourselves, just wrapping it in a transaction
+					EndTransform(FGizmoState());
 				}
 				else if (DraggingTangent_Segment)
 				{
@@ -1684,6 +1655,66 @@ public:
 		}
 
 		return false;
+	}
+
+	virtual bool BeginTransform(const FGizmoState& InState) override
+	{
+		const TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+
+		const bool bShouldDuplicateSelectedControlPoints = 
+			SelectedSplineControlPoints.Num() == 1 
+			&& FSlateApplication::Get().GetModifierKeys().IsAltDown()
+			&& InState.TransformMode == EGizmoTransformMode::Translate;
+		return BeginTransformInternal(InState, bShouldDuplicateSelectedControlPoints);
+	}
+
+	bool BeginTransformInternal(const FGizmoState& InState, const bool bInIsDuplicating)
+	{
+		TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+
+		checkSlow(SelectedSplineControlPoints.Num() > 0);
+		bMovingControlPoint = true;
+
+		if (bInIsDuplicating)
+		{
+			GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_DuplicateControlPoint", "Duplicate Landscape Spline Control Point"));
+		}
+		else
+		{
+			GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_ModifyControlPoint", "Modify Landscape Spline Control Point"));
+		}
+
+		for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
+		{
+			ControlPoint->Modify();
+			ControlPoint->GetOuterULandscapeSplinesComponent()->Modify();
+		}
+
+		return false;
+	}
+
+	virtual bool EndTransform(const FGizmoState& InState) override
+	{
+		TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+
+		bMovingControlPoint = false;
+
+		for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
+		{
+			if (bDuplicatingControlPoint && bAutoRotateOnJoin)
+			{
+				ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
+			}
+
+			ControlPoint->UpdateSplinePoints(true);
+		}
+
+		ResetAllowDuplication();
+
+		EdMode->AutoUpdateDirtyLandscapeSplines();
+		GEditor->EndTransaction();
+
+		return false; // We're not actually handling this case ourselves, just wrapping it in a transaction
 	}
 
 	void OnUndo()
