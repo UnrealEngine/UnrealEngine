@@ -36,9 +36,11 @@
 #include "MoviePipelineConsoleVariableSetting.h"
 #include "PropertyEditorModule.h"
 #include "Customizations/ConsoleVariableCustomization.h"
+#include "Customizations/Graph/MovieGraphNamedResolutionCustomization.h"
 #include "LevelSequence.h"
 #include "ToolMenus.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/MovieGraphPinFactory.h"
 
 #define LOCTEXT_NAMESPACE "FMovieRenderPipelineEditorModule"
@@ -219,8 +221,12 @@ void FMovieRenderPipelineEditorModule::UnregisterMovieRenderer()
 void FMovieRenderPipelineEditorModule::RegisterTypeCustomizations()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	
 	PropertyModule.RegisterCustomPropertyTypeLayout(FMoviePipelineConsoleVariableEntry::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(FConsoleVariablesDetailsCustomization::MakeInstance));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(FMovieGraphNamedResolution::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMovieGraphNamedResolutionCustomization::MakeInstance));
 }
 
 void FMovieRenderPipelineEditorModule::UnregisterTypeCustomizations()
@@ -231,6 +237,7 @@ void FMovieRenderPipelineEditorModule::UnregisterTypeCustomizations()
 		if (PropertyModule)
 		{
 			PropertyModule->UnregisterCustomPropertyTypeLayout(FMoviePipelineConsoleVariableEntry::StaticStruct()->GetFName());
+			PropertyModule->UnregisterCustomPropertyTypeLayout(FMovieGraphNamedResolution::StaticStruct()->GetFName());
 		}
 	}
 }
