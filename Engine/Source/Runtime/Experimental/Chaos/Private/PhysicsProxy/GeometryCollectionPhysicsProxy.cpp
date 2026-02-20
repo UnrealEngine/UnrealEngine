@@ -3856,11 +3856,21 @@ void FGeometryCollectionPhysicsProxy::BufferPhysicsResults_External(Chaos::FDirt
 	PrepareBufferData(BufferData, PhysicsThreadCollection);
 }
 
+namespace Chaos::CVars
+{
+	extern bool bSingleThreadPushData;
+}
+
 static void UpdateParticleHandleTransform(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform)
 {
 	Handle.SetX(NewTransform.GetTranslation());
 	Handle.SetR(NewTransform.GetRotation());
 	Handle.UpdateWorldSpaceState(NewTransform, Chaos::FVec3{0});
+
+	if (Chaos::CVars::bSingleThreadPushData)
+	{
+		CurrentSolver.GetEvolution()->DirtyParticle(Handle);
+	}
 }
 
 static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform)
