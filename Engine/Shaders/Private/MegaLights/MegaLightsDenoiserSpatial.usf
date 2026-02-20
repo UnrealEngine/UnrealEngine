@@ -52,19 +52,6 @@ float3 InverseTonemapLighting(float3 TonemappedLighting, float DisocclusionFacto
 	return TonemappedLighting / (1.0f - DisocclusionFactor * Luminance(TonemappedLighting));
 }
 
-float GetDisocclusionFactor(float NumFramesAccumulated, float ShadingConfidence)
-{
-	float DisocclusionFactor = 0.0;
-
-	// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
-	if (TemporalMaxFramesAccumulated > 1 && SpatialFilterMaxDisocclusionFrames > 0.0 && ShadingConfidence <= 0.0)
-	{
-		DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / SpatialFilterMaxDisocclusionFrames);
-	}
-
-	return DisocclusionFactor;
-}
-
 /**
  * Run a spatial filter in order to filter out noise based on the temporal variance.
  */
@@ -88,7 +75,6 @@ void DenoiserSpatialCS(
 	if (DebugContext.bIsActive)
 	{
 		Print(DebugContext, TEXT("Spatial pass"), FontTitle);
-		Newline(DebugContext);
 	}
 
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
@@ -103,21 +89,9 @@ void DenoiserSpatialCS(
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 			if (Material.IsValid())
 			{
-				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-				float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
-				float DisocclusionFactor = GetDisocclusionFactor(NumFramesAccumulated, ShadingConfidence);
-
-				float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLighting, DisocclusionFactor);
-				float DiffuseLightingWeightSum = 1.0f;
-
-				uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
-
-				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
-				float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
-
-				// Final pass outputs composites irradiance and outputs it to scene color
-				float3 DiffuseLighting = InverseTonemapLighting(DiffuseLightingSum / DiffuseLightingWeightSum, DisocclusionFactor);
-				float3 SpecularLighting = 0.f;
+				// #MEGALIGHTS_TODO: implement spatial filter for hair strands
+				float3 DiffuseLighting = CenterDiffuseLighting;
+				float3 SpecularLighting = 0.0;
 
 				if (any(DiffuseLighting) > 0.0f || any(SpecularLighting) > 0.0f)
 				{
@@ -169,151 +143,164 @@ void DenoiserSpatialCS(
 			// Load directly instead of recomputing. Save a texture read and a bunch of ALU instructions
 			Material.WorldNormalForPositionBias = UnpackNormalAndShadingInfo(NormalAndShadingInfoTexture[ScreenCoord]).Normal;
 
-			float4 CenterLightingMoments = LightingMomentsTexture[ScreenCoord];
-			float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
-			float CenterSpecularStdDev = sqrt(max(CenterLightingMoments.w - Pow2(CenterLightingMoments.z), 0.0f));
-	
-			float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
-			float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-			float DisocclusionFactor = GetDisocclusionFactor(NumFramesAccumulated, ShadingConfidence);
-
-			float NormalizedDiffuseStdDev = 0.0;
-			float NormalizedSpecularStdDev = 0.0;
-			bool bFilterDiffuse = false;
-			bool bFilterSpecular = false;
-
-			if (DisocclusionFactor > 0.01)
-			{
-				bFilterDiffuse = true;
-				bFilterSpecular = true;
-			}
-			else if (ShadingConfidence <= 0.0)
-			{
-				NormalizedDiffuseStdDev = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLighting), 0.1);
-				NormalizedSpecularStdDev = CenterSpecularStdDev / max(Luminance(CenterSpecularLighting), 0.1);
-
-				// Don't run any filtering if relative error isn't big enough. TSR can clean it up without adding extra blur
-				bFilterDiffuse = NormalizedDiffuseStdDev > 0.5;
-				bFilterSpecular = NormalizedSpecularStdDev > 0.5;
-			}
-
-			if (DebugContext.bIsActive)
-			{
-				Print(DebugContext, TEXT("CenterDiffuseStdDev   : "));
-				Print(DebugContext, CenterDiffuseStdDev, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("CenterSpecularStdDev  : "));
-				Print(DebugContext, CenterSpecularStdDev, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("NumFramesAccumulated  : "));
-				Print(DebugContext, NumFramesAccumulated, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("DisocclusionFactor    : "));
-				Print(DebugContext, DisocclusionFactor, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("ShadingConfidence     : "));
-				Print(DebugContext, ShadingConfidence, Select(ShadingConfidence > 0.0f, FontYellow, Select(ShadingConfidence >= 1.0, FontWhite, FontGrey)));
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("Filter                : "));
-				Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
-				Print(DebugContext, bFilterSpecular ? 1u : 0u, FontValue);
-			}
-
-			#if DEBUG_MODE
-			{
-				uint PackedW = bFilterDiffuse ? 0x01 : 0;
-				PackedW |= bFilterSpecular ? 0x02 : 0;
-
-				RWVisualizeSpatialFilterTexture[ScreenCoord] = float4(
-					NormalizedDiffuseStdDev,
-					NormalizedSpecularStdDev,
-					DisocclusionFactor,
-					(PackedW + 0.5) / 255.0);
-			}
-			#endif
-
-			float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLighting, DisocclusionFactor);
-			float3 SpecularLightingSum = TonemapLighting(CenterSpecularLighting, DisocclusionFactor);
-			float DiffuseLightingWeightSum = 1.0f;
-			float SpecularLightingWeightSum = 1.0f;
-
-			const uint NumSamples = lerp(SpatialFilterNumSamples, 2 * SpatialFilterNumSamples, DisocclusionFactor);
+			float3 DiffuseLighting = CenterDiffuseLighting;
+			float3 SpecularLighting = CenterSpecularLighting;
 
 			#if SPATIAL_FILTER
-			if (Material.bAllowSpatialFilter && SpatialFilterKernelRadius > 0.0f && (bFilterDiffuse || bFilterSpecular))
 			{
-				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
-				float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
-				uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
+				float4 CenterLightingMoments = LightingMomentsTexture[ScreenCoord];
+				float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
+				float CenterSpecularStdDev = sqrt(max(CenterLightingMoments.w - Pow2(CenterLightingMoments.z), 0.0f));
+	
+				float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
+				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
 
-				for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
+				float DisocclusionFactor = 0.0;
+
+				// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
+				if (TemporalMaxFramesAccumulated > 1 && SpatialFilterMaxDisocclusionFrames > 0.0 && ShadingConfidence <= 0.0)
 				{
-					float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, NumSamples, RandomSeed);
-					float2 NeighborOffset = UniformSampleDiskConcentric(NeighborOffsetInRect) * SpatialFilterKernelRadius;
-					int2 NeighborCoord = (int2)(ScreenCoord + NeighborOffset);
+					DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / SpatialFilterMaxDisocclusionFrames);
+				}
 
-					if (all(and(NeighborCoord >= View.ViewRectMinAndSize.xy, NeighborCoord < (View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))))
+				float NormalizedDiffuseStdDev = 0.0;
+				float NormalizedSpecularStdDev = 0.0;
+				bool bFilterDiffuse = false;
+				bool bFilterSpecular = false;
+
+				if (DisocclusionFactor > 0.01)
+				{
+					bFilterDiffuse = true;
+					bFilterSpecular = true;
+				}
+				else if (ShadingConfidence <= 0.0)
+				{
+					NormalizedDiffuseStdDev = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLighting), 0.1);
+					NormalizedSpecularStdDev = CenterSpecularStdDev / max(Luminance(CenterSpecularLighting), 0.1);
+
+					// Don't run any filtering if relative error isn't big enough. TSR can clean it up without adding extra blur
+					bFilterDiffuse = NormalizedDiffuseStdDev > 0.5;
+					bFilterSpecular = NormalizedSpecularStdDev > 0.5;
+				}
+
+				if (DebugContext.bIsActive)
+				{
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("CenterDiffuseStdDev   : "));
+					Print(DebugContext, CenterDiffuseStdDev, FontValue);
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("CenterSpecularStdDev  : "));
+					Print(DebugContext, CenterSpecularStdDev, FontValue);
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("NumFramesAccumulated  : "));
+					Print(DebugContext, NumFramesAccumulated, FontValue);
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("DisocclusionFactor    : "));
+					Print(DebugContext, DisocclusionFactor, FontValue);
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("ShadingConfidence     : "));
+					Print(DebugContext, ShadingConfidence, Select(ShadingConfidence > 0.0f, FontYellow, Select(ShadingConfidence >= 1.0, FontWhite, FontGrey)));
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("Filter                : "));
+					Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
+					Print(DebugContext, bFilterSpecular ? 1u : 0u, FontValue);
+				}
+
+				#if DEBUG_MODE
+				{
+					uint PackedW = bFilterDiffuse ? 0x01 : 0;
+					PackedW |= bFilterSpecular ? 0x02 : 0;
+
+					RWVisualizeSpatialFilterTexture[ScreenCoord] = float4(
+						NormalizedDiffuseStdDev,
+						NormalizedSpecularStdDev,
+						DisocclusionFactor,
+						(PackedW + 0.5) / 255.0);
+				}
+				#endif
+
+				float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLighting, DisocclusionFactor);
+				float3 SpecularLightingSum = TonemapLighting(CenterSpecularLighting, DisocclusionFactor);
+				float DiffuseLightingWeightSum = 1.0f;
+				float SpecularLightingWeightSum = 1.0f;
+
+				const uint NumSamples = lerp(SpatialFilterNumSamples, 2 * SpatialFilterNumSamples, DisocclusionFactor);
+
+				if (Material.bAllowSpatialFilter && SpatialFilterKernelRadius > 0.0f && (bFilterDiffuse || bFilterSpecular))
+				{
+					float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
+					float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
+					uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
+
+					for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 					{
-						// Depth weight
-						float2 NeighborScreenUV = (NeighborCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+						float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, NumSamples, RandomSeed);
+						float2 NeighborOffset = UniformSampleDiskConcentric(NeighborOffsetInRect) * SpatialFilterKernelRadius;
+						int2 NeighborCoord = (int2)(ScreenCoord + NeighborOffset);
 
-						FMegaLightsMaterial NeighborMaterial = LoadMaterial(NeighborScreenUV, NeighborCoord);
-
-						// Load directly instead of recomputing. Save a texture read and a bunch of ALU instructions
-						NeighborMaterial.WorldNormalForPositionBias = UnpackNormalAndShadingInfo(NormalAndShadingInfoTexture[NeighborCoord]).Normal;
-
-						const float3 NeighborTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(NeighborScreenUV, NeighborMaterial.Depth);
-						float PlaneDistance = abs(dot(float4(NeighborTranslatedWorldPosition, -1), ScenePlane));
-						float RelativeDepthDifference = PlaneDistance / Material.Depth;
-						float DepthWeight = exp2(-SpatialFilterDepthWeightScale * (RelativeDepthDifference * RelativeDepthDifference));
-
-						// #sdl_todo: separate weight for specular accounting for roughness and expose as CVars
-						// Normal weight
-						float AngleBetweenNormals = acosFast(saturate(dot(ScenePlane.xyz, NeighborMaterial.WorldNormalForPositionBias)));
-						float NormalWeight = 1.0f - saturate(AngleBetweenNormals);
-
-						// Diffuse
-						if (bFilterDiffuse)
+						if (all(and(NeighborCoord >= View.ViewRectMinAndSize.xy, NeighborCoord < (View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))))
 						{
-							float3 NeighborDiffuseLighting = DiffuseLightingTexture[NeighborCoord];
+							// Depth weight
+							float2 NeighborScreenUV = (NeighborCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 
-							if (IsLightingValid(NeighborDiffuseLighting))
+							FMegaLightsMaterial NeighborMaterial = LoadMaterial(NeighborScreenUV, NeighborCoord);
+
+							// Load directly instead of recomputing. Save a texture read and a bunch of ALU instructions
+							NeighborMaterial.WorldNormalForPositionBias = UnpackNormalAndShadingInfo(NormalAndShadingInfoTexture[NeighborCoord]).Normal;
+
+							const float3 NeighborTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(NeighborScreenUV, NeighborMaterial.Depth);
+							float PlaneDistance = abs(dot(float4(NeighborTranslatedWorldPosition, -1), ScenePlane));
+							float RelativeDepthDifference = PlaneDistance / Material.Depth;
+							float DepthWeight = exp2(-SpatialFilterDepthWeightScale * (RelativeDepthDifference * RelativeDepthDifference));
+
+							// #MEGALIGHTS_TODO: separate weight for specular accounting for roughness and expose as CVars
+							// Normal weight
+							float AngleBetweenNormals = acosFast(saturate(dot(ScenePlane.xyz, NeighborMaterial.WorldNormalForPositionBias)));
+							float NormalWeight = 1.0f - saturate(AngleBetweenNormals);
+
+							// Diffuse
+							if (bFilterDiffuse)
 							{
-								float LuminanceDelta = abs(Luminance(CenterDiffuseLighting) - Luminance(NeighborDiffuseLighting));
-								float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterDiffuseStdDev, 0.001)));
-								LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
+								float3 NeighborDiffuseLighting = DiffuseLightingTexture[NeighborCoord];
 
-								const float DiffuseNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
-								DiffuseLightingSum += TonemapLighting(NeighborDiffuseLighting, DisocclusionFactor) * DiffuseNeighborWeight;
-								DiffuseLightingWeightSum += DiffuseNeighborWeight;
+								if (IsLightingValid(NeighborDiffuseLighting))
+								{
+									float LuminanceDelta = abs(Luminance(CenterDiffuseLighting) - Luminance(NeighborDiffuseLighting));
+									float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterDiffuseStdDev, 0.001)));
+									LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
+
+									const float DiffuseNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
+									DiffuseLightingSum += TonemapLighting(NeighborDiffuseLighting, DisocclusionFactor) * DiffuseNeighborWeight;
+									DiffuseLightingWeightSum += DiffuseNeighborWeight;
+								}
 							}
-						}
 
-						// Specular
-						if (bFilterSpecular)
-						{
-							float3 NeighborSpecularLighting = SpecularLightingTexture[NeighborCoord];
-
-							if (IsLightingValid(NeighborSpecularLighting))
+							// Specular
+							if (bFilterSpecular)
 							{
-								float LuminanceDelta = abs(Luminance(CenterSpecularLighting) - Luminance(NeighborSpecularLighting));
-								float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterSpecularStdDev, 0.001)));
-								LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
+								float3 NeighborSpecularLighting = SpecularLightingTexture[NeighborCoord];
 
-								const float SpecularNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
-								SpecularLightingSum += TonemapLighting(NeighborSpecularLighting, DisocclusionFactor) * SpecularNeighborWeight;
-								SpecularLightingWeightSum += SpecularNeighborWeight;
+								if (IsLightingValid(NeighborSpecularLighting))
+								{
+									float LuminanceDelta = abs(Luminance(CenterSpecularLighting) - Luminance(NeighborSpecularLighting));
+									float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterSpecularStdDev, 0.001)));
+									LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
+
+									const float SpecularNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
+									SpecularLightingSum += TonemapLighting(NeighborSpecularLighting, DisocclusionFactor) * SpecularNeighborWeight;
+									SpecularLightingWeightSum += SpecularNeighborWeight;
+								}
 							}
 						}
 					}
 				}
+
+				DiffuseLighting = InverseTonemapLighting(DiffuseLightingSum / DiffuseLightingWeightSum, DisocclusionFactor);
+				SpecularLighting = InverseTonemapLighting(SpecularLightingSum / SpecularLightingWeightSum, DisocclusionFactor);
 			}
 			#endif
 
-			// Final pass outputs composites irradiance and outputs it to scene color
-			float3 DiffuseLighting = InverseTonemapLighting(DiffuseLightingSum / DiffuseLightingWeightSum, DisocclusionFactor);
-			float3 SpecularLighting = InverseTonemapLighting(SpecularLightingSum / SpecularLightingWeightSum, DisocclusionFactor);
-
+			// Composite diffuse and specular lighting to SceneColor
 			if (any(DiffuseLighting) > 0.0f || any(SpecularLighting) > 0.0f)
 			{
 				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);

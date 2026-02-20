@@ -5,6 +5,14 @@
 #include "RendererPrivate.h"
 #include "Quantization.h"
 #include "../PostProcess/TemporalAA.h"
+#include "TextureFallbacksRDG.h"
+
+static TAutoConsoleVariable<bool> CVarMegaLightsDenoiser(
+	TEXT("r.MegaLights.Denoiser"),
+	true,
+	TEXT("Whether to use denoiser. Useful in case of using joint denoising and upsampling at the end of the frame."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<bool> CVarMegaLightsTemporal(
 	TEXT("r.MegaLights.Temporal"),
@@ -103,14 +111,16 @@ namespace MegaLights
 		return CVarMegaLightsTemporalHistoryDistanceThreshold.GetValueOnRenderThread();
 	}
 
-	bool UseSpatialFilter()
-	{
-		return CVarMegaLightsSpatial.GetValueOnRenderThread();
-	}
-
 	bool UseTemporalFilter()
 	{
-		return CVarMegaLightsTemporal.GetValueOnRenderThread();
+		return CVarMegaLightsDenoiser.GetValueOnRenderThread() 
+			&& CVarMegaLightsTemporal.GetValueOnRenderThread();
+	}
+
+	bool UseSpatialFilter()
+	{
+		// Spatial filter is driven by temporal filter's output
+		return UseTemporalFilter() && CVarMegaLightsSpatial.GetValueOnRenderThread();
 	}
 
 	float GetTemporalMaxFramesAccumulated()
@@ -324,36 +334,47 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 	// Demodulated lighting components with second luminance moments stored in alpha channel for temporal variance tracking
 	// This will be passed to the next frame
 	const EPixelFormat LightingDataFormat = MegaLights::GetLightingDataFormat();
+
 	FRDGTextureRef DiffuseLighting = nullptr;
 	FRDGTextureRef SpecularLighting = nullptr;
 	FRDGTextureRef LightingMoments = nullptr;
-
-	DiffuseLighting = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-		TEXT("MegaLights.DiffuseLighting"));
-
-	SpecularLighting = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-		TEXT("MegaLights.SpecularLighting"));
-
-	LightingMoments = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-		TEXT("MegaLights.LightingMoments"));
-
-	FRDGTextureRef NumFramesAccumulated = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-		TEXT("MegaLights.NumFramesAccumulated"));
+	FRDGTextureRef NumFramesAccumulated = nullptr;
+	FRDGTextureRef VisualizeTemporalFilterTexture = nullptr;
+	FRDGTextureRef VisualizeSpatialFilterTexture = nullptr;
 
 	const bool bVisualize = MegaLights::ShouldAddVisualizePostProcessingPass(View);
-	if (bDebug || bVisualize)
-	{
-		MegaLightsVisualizeParameters.VisualizeTemporalFilterTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.Visualize.TemporalFilter"));
 
-		MegaLightsVisualizeParameters.VisualizeSpatialFilterTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.Visualize.SpatialFilter"));
+	if (bTemporal)
+	{
+		DiffuseLighting = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("MegaLights.DiffuseLighting"));
+
+		SpecularLighting = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("MegaLights.SpecularLighting"));
+
+		LightingMoments = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("MegaLights.LightingMoments"));
+
+		NumFramesAccumulated = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("MegaLights.NumFramesAccumulated"));
+
+		if (bDebug || bVisualize)
+		{
+			VisualizeTemporalFilterTexture = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("MegaLights.Visualize.TemporalFilter"));
+
+			if (bSpatial)
+			{
+				VisualizeSpatialFilterTexture = GraphBuilder.CreateTexture(
+					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+					TEXT("MegaLights.Visualize.SpatialFilter"));
+			}
+		}
 	}
 
 	FRDGTextureUAVRef ResolvedDiffuseLightingUAV = GraphBuilder.CreateUAV(ResolvedDiffuseLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -362,9 +383,10 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 	FRDGBufferUAVRef VisibleLightHashUAV = GraphBuilder.CreateUAV(VisibleLightHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGBufferUAVRef VisibleLightMaskHashUAV = GraphBuilder.CreateUAV(VisibleLightMaskHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef OutputColorTargetUAV = GraphBuilder.CreateUAV(OutputColorTarget, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef VisualizeTemporalFilterUAV = MegaLightsVisualizeParameters.VisualizeTemporalFilterTexture ? GraphBuilder.CreateUAV(MegaLightsVisualizeParameters.VisualizeTemporalFilterTexture, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	FRDGTextureUAVRef VisualizeTemporalFilterUAV = VisualizeTemporalFilterTexture ? GraphBuilder.CreateUAV(VisualizeTemporalFilterTexture, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 
-	// Temporal accumulation
+	// Temporal filter
+	if (bTemporal)
 	{
 		FRDGTextureUAVRef DiffuseLightingUAV = GraphBuilder.CreateUAV(DiffuseLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		FRDGTextureUAVRef SpecularLightingUAV = GraphBuilder.CreateUAV(SpecularLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -433,7 +455,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("TemporalAccumulation"),
+				RDG_EVENT_NAME("Temporal Filter"),
 				ComputeShader,
 				PassParameters,
 				GroupCount);
@@ -445,9 +467,9 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		FDenoiserSpatialCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDenoiserSpatialCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(OutputColorTarget);
-		PassParameters->RWVisualizeSpatialFilterTexture = MegaLightsVisualizeParameters.VisualizeSpatialFilterTexture ? GraphBuilder.CreateUAV(MegaLightsVisualizeParameters.VisualizeSpatialFilterTexture) : nullptr;
-		PassParameters->DiffuseLightingTexture = DiffuseLighting;
-		PassParameters->SpecularLightingTexture = SpecularLighting;
+		PassParameters->RWVisualizeSpatialFilterTexture = VisualizeSpatialFilterTexture ? GraphBuilder.CreateUAV(VisualizeSpatialFilterTexture) : nullptr;
+		PassParameters->DiffuseLightingTexture = bTemporal ? DiffuseLighting : ResolvedDiffuseLighting;
+		PassParameters->SpecularLightingTexture = bTemporal ? SpecularLighting : ResolvedSpecularLighting;
 		PassParameters->LightingMomentsTexture = LightingMoments;
 		PassParameters->NormalAndShadingInfoTexture = SceneWorldNormal;
 		PassParameters->ShadingConfidenceTexture = ShadingConfidence;
@@ -471,7 +493,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("Spatial"),
+			RDG_EVENT_NAME("Spatial Filter"),
 			ComputeShader,
 			PassParameters,
 			GroupCount);
@@ -479,8 +501,10 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 
 	// Fill parameters for MegaLights visualization
 	{
-		MegaLightsVisualizeParameters.ShadingConfidenceTexture = ShadingConfidence;
-		MegaLightsVisualizeParameters.NumFramesAccumulatedTexture = NumFramesAccumulated;
+		MegaLightsVisualizeParameters.ShadingConfidenceTexture = OrBlack2DIfNull(GraphBuilder, ShadingConfidence);
+		MegaLightsVisualizeParameters.NumFramesAccumulatedTexture = OrBlack2DIfNull(GraphBuilder, NumFramesAccumulated);
+		MegaLightsVisualizeParameters.VisualizeTemporalFilterTexture = OrBlack2DIfNull(GraphBuilder, VisualizeTemporalFilterTexture);
+		MegaLightsVisualizeParameters.VisualizeSpatialFilterTexture = OrBlack2DIfNull(GraphBuilder, VisualizeSpatialFilterTexture);
 		MegaLightsVisualizeParameters.TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
 	}
 
