@@ -65,6 +65,7 @@ interface PoolDiffSummary {
 
 interface PoolDiffResponse {
     validationError?: string;
+    warnings?: string[];
     files: { depotPath: string; configUri: string }[];
     unreadFiles?: string[];
     currentConfigPoolCount: number;
@@ -627,6 +628,13 @@ const PoolDiffModal: React.FC<{ diff: PoolDiffResponse; show: boolean; onClose: 
                 <Text style={{ fontFamily: "Horde Open Sans SemiBold" }}>Config Validation Error</Text>
                 <br />
                 {diff.validationError}
+            </MessageBar>}
+
+            {!!diff.warnings?.length && <MessageBar messageBarType={MessageBarType.warning} style={{ marginBottom: 12 }}>
+                <Text style={{ fontFamily: "Horde Open Sans SemiBold" }}>Warnings</Text>
+                {diff.warnings.map((warning, index) => (
+                    <Text key={index} block style={{ whiteSpace: "pre-wrap" }}>{warning}</Text>
+                ))}
             </MessageBar>}
 
             {markdownContent && <div style={{ overflowY: "auto", maxHeight: "calc(85vh - 120px)" }}>

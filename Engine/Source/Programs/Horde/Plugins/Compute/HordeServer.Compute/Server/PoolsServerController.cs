@@ -434,6 +434,7 @@ namespace HordeServer.Server
 				{
 					Changelist = cl,
 					Files = files.Keys.Select(u => new { DepotPath = u.AbsolutePath, ConfigUri = u.ToString() }).ToList(),
+					Warnings = resolveResult.Warnings,
 					ValidationError = resolveResult.Error
 				});
 			}
@@ -541,6 +542,7 @@ namespace HordeServer.Server
 				Changelist = cl,
 				Files = files.Keys.Select(u => new { DepotPath = u.AbsolutePath, ConfigUri = u.ToString() }).ToList(),
 				UnreadFiles = resolveResult.UnreadFiles.Select(u => u.ToString()).ToList(),
+				Warnings = resolveResult.Warnings,
 				ValidationError = (string?)null,
 				CurrentConfigPoolCount = currentPools.Count,
 				ProposedConfigPoolCount = proposedPools.Count,

@@ -50,7 +50,7 @@ const PreflightConfigPanel: React.FC = () => {
    const queryCluster = search.get("cluster") ? search.get("cluster")! : undefined;
 
    const navigate = useNavigate();
-   const [state, setState] = useState<{ initialCL?: string, submitting?: boolean, success?: boolean, message?: string, cluster?: string }>({ initialCL: shelvedChange, cluster: queryCluster === undefined ? "Default" : queryCluster });
+   const [state, setState] = useState<{ initialCL?: string, submitting?: boolean, success?: boolean, message?: string, warnings?: string[], cluster?: string }>({ initialCL: shelvedChange, cluster: queryCluster === undefined ? "Default" : queryCluster });
    const [servers, setServers] = useState(handler.options);
 
    if (servers === undefined) {
@@ -79,7 +79,7 @@ const PreflightConfigPanel: React.FC = () => {
 
       try {
          const response = await backend.checkPreflightConfig(parseInt(preflightCL), state.cluster === "Default" ? undefined : state.cluster);
-         setState({ submitting: false, success: response.result, message: response.message });
+         setState({ submitting: false, success: response.result, message: response.message, warnings: response.warnings });
       } catch (error) {
          setState({ submitting: false, success: false, message: error as string });
       }
@@ -147,6 +147,19 @@ const PreflightConfigPanel: React.FC = () => {
                      <Text style={{ whiteSpace: "pre-wrap", height: "472px", overflowY: "auto", padding: 18 }}> {state.message}</Text>
                   </Stack>
                </Stack>}
+               {!!state.warnings?.length && (() => {
+                  const warningColor = dashboard.getStatusColors().get(StatusColor.Warnings)!;
+                  return <Stack style={{ paddingTop: 18, paddingRight: 2 }}>
+                     <Stack style={{ paddingBottom: 12 }}>
+                        <Text styles={{ root: { fontFamily: "Horde Open Sans SemiBold", color: warningColor } }}>Warnings</Text>
+                     </Stack>
+                     <Stack style={{ border: `1px solid ${warningColor}`, backgroundColor: warningColor + "1A", padding: 18 }} tokens={{ childrenGap: 8 }}>
+                        {state.warnings.map((warning, index) => (
+                           <Text key={index} style={{ whiteSpace: "pre-wrap" }}>{warning}</Text>
+                        ))}
+                     </Stack>
+                  </Stack>;
+               })()}
             </Stack>
          </Stack>
       </Stack>

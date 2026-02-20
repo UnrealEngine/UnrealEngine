@@ -538,19 +538,47 @@ namespace HordeServer.Configuration
 			// Before parsing properties into this object, read all the includes recursively
 			if (IncludeRoot)
 			{
-				// Find all the includes
-				List<IConfigFile> includes = new List<IConfigFile>();
-				await ParseIncludesInternalAsync(obj, includes, context, cancellationToken);
-
-				// Find all the files, merge them into target
-				foreach (IConfigFile include in includes)
+				// Each [ConfigIncludeRoot] type gets its own scope for diamond include dedup.
+				// When IncludeRootDepth is 0, we're entering a new top-level root (e.g. GlobalConfig,
+				// ProjectConfig, StreamConfig) and should clear the dedup set. When positive, we're
+				// recursing within the same include tree and share the set.
+				bool isNewScope = (context.IncludeRootDepth == 0);
+				if (isNewScope)
 				{
-					context.IncludeStack.Push(include);
+					context.ProcessedIncludes.Clear();
+				}
+				context.IncludeRootDepth++;
 
-					JsonObject includedJsonObject = await context.ParseFileAsync(include, cancellationToken);
-					target = (JsonObject?)await PreprocessAsync(includedJsonObject, target, context, cancellationToken);
+				try
+				{
+					// Find all the includes
+					List<IConfigFile> includes = new List<IConfigFile>();
+					await ParseIncludesInternalAsync(obj, includes, context, cancellationToken);
 
-					context.IncludeStack.Pop();
+					// Find all the files, merge them into target. Skip files that have already been
+					// processed to handle diamond dependencies (e.g. A includes B and C, both B and C
+					// include D - D should only be merged once).
+					string currentFile = context.CurrentFile?.ToString() ?? "(unknown)";
+					foreach (IConfigFile include in includes)
+					{
+						if (context.ProcessedIncludes.TryGetValue(include.Uri, out Uri? firstIncluder))
+						{
+							context.Warnings.Add($"Diamond include: '{include.Uri}' was already included by '{firstIncluder}' (skipped duplicate from '{currentFile}'). Consider moving this include to a common parent file to avoid redundant includes.");
+							continue;
+						}
+						context.ProcessedIncludes.Add(include.Uri, context.CurrentFile);
+
+						context.IncludeStack.Push(include);
+
+						JsonObject includedJsonObject = await context.ParseFileAsync(include, cancellationToken);
+						target = (JsonObject?)await PreprocessAsync(includedJsonObject, target, context, cancellationToken);
+
+						context.IncludeStack.Pop();
+					}
+				}
+				finally
+				{
+					context.IncludeRootDepth--;
 				}
 			}
 

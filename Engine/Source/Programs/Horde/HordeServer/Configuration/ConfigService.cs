@@ -315,7 +315,7 @@ namespace HordeServer.Configuration
 		/// <summary>
 		/// Validate a new set of config files. Parses and runs PostLoad methods on them.
 		/// </summary>
-		public async Task<string?> ValidateAsync(Dictionary<Uri, byte[]> files, CancellationToken cancellationToken)
+		public async Task<ConfigValidationResult> ValidateAsync(Dictionary<Uri, byte[]> files, CancellationToken cancellationToken)
 		{
 			(Dictionary<Uri, OverrideConfigFile> overrideFiles, ConfigContext context) = CreateOverrideContext(files);
 			try
@@ -326,15 +326,15 @@ namespace HordeServer.Configuration
 				{
 					if (!file.WasRead)
 					{
-						return $"File {file.Uri} was not read by server";
+						return new ConfigValidationResult { Error = $"File {file.Uri} was not read by server", Warnings = context.Warnings };
 					}
 				}
 
-				return null;
+				return new ConfigValidationResult { Warnings = context.Warnings };
 			}
 			catch (Exception ex)
 			{
-				return FormatConfigException(ex, context, "Unhandled exception while validating config files");
+				return new ConfigValidationResult { Error = FormatConfigException(ex, context, "Unhandled exception while validating config files"), Warnings = context.Warnings };
 			}
 		}
 
@@ -356,11 +356,11 @@ namespace HordeServer.Configuration
 					}
 				}
 
-				return new ConfigResolveResult { Config = globalConfig, Plugins = globalConfig.Plugins, UnreadFiles = unreadFiles };
+				return new ConfigResolveResult { Config = globalConfig, Plugins = globalConfig.Plugins, UnreadFiles = unreadFiles, Warnings = context.Warnings };
 			}
 			catch (Exception ex)
 			{
-				return new ConfigResolveResult { Error = FormatConfigException(ex, context, "Unhandled exception while resolving config overrides") };
+				return new ConfigResolveResult { Error = FormatConfigException(ex, context, "Unhandled exception while resolving config overrides"), Warnings = context.Warnings };
 			}
 		}
 

@@ -52,6 +52,27 @@ namespace HordeServer.Configuration
 		public Dictionary<Uri, IConfigFile> Files { get; } = new Dictionary<Uri, IConfigFile>();
 
 		/// <summary>
+		/// Tracks files already processed as includes within the current include root scope,
+		/// preventing diamond dependencies from causing the same file to be merged multiple times.
+		/// Maps each included URI to the URI of the file that first included it.
+		/// Cleared when entering each new [ConfigIncludeRoot] hierarchy so that different
+		/// include roots (e.g. GlobalConfig vs ProjectConfig) can independently include the same file.
+		/// </summary>
+		public Dictionary<Uri, Uri?> ProcessedIncludes { get; } = new Dictionary<Uri, Uri?>();
+
+		/// <summary>
+		/// Depth counter for nested [ConfigIncludeRoot] processing. When zero, the next
+		/// IncludeRoot entry is a new top-level scope that should clear ProcessedIncludes.
+		/// When positive, we're recursing within the same include tree (shared dedup set).
+		/// </summary>
+		public int IncludeRootDepth { get; set; }
+
+		/// <summary>
+		/// Warnings generated during config processing (e.g. diamond include dependencies)
+		/// </summary>
+		public List<string> Warnings { get; } = new List<string>();
+
+		/// <summary>
 		/// Logger for config messages
 		/// </summary>
 		public ILogger Logger { get; }

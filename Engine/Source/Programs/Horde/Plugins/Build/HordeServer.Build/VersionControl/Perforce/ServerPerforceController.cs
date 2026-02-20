@@ -2,7 +2,6 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Server;
-using EpicGames.Perforce;
 using HordeServer.Configuration;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
@@ -19,15 +18,15 @@ namespace HordeServer.VersionControl.Perforce
 	public class ServerPerforceController : HordeControllerBase
 	{
 		readonly IConfigService _configService;
-		readonly IPerforceService _perforceService;
+		readonly IChangelistFileReader _fileReader;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ServerPerforceController(IConfigService configService, IPerforceService perforceService)
+		public ServerPerforceController(IConfigService configService, IChangelistFileReader fileReader)
 		{
 			_configService = configService;
-			_perforceService = perforceService;
+			_fileReader = fileReader;
 		}
 
 		/// <summary>
@@ -37,45 +36,14 @@ namespace HordeServer.VersionControl.Perforce
 		[Route("/api/v1/server/preflightconfig")]
 		public async Task<ActionResult<PreflightConfigResponse>> PreflightConfigAsync(PreflightConfigRequest request, CancellationToken cancellationToken)
 		{
-			string cluster = request.Cluster ?? "default";
-
-			IPooledPerforceConnection perforce = await _perforceService.ConnectAsync(cluster, cancellationToken: cancellationToken);
-
-			PerforceResponse<DescribeRecord> describeResponse = await perforce.TryDescribeAsync(DescribeOptions.Shelved, -1, request.ShelvedChange, cancellationToken);
-			if (!describeResponse.Succeeded)
+			Dictionary<Uri, byte[]> files;
+			try
+			{
+				files = await _fileReader.ReadChangelistFilesAsync(request.ShelvedChange, request.Cluster, cancellationToken);
+			}
+			catch (ChangelistNotFoundException)
 			{
 				return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not exist.", request.ShelvedChange);
-			}
-
-			DescribeRecord record = describeResponse.Data;
-
-			List<string> configFiles = new List<string> { "/globals.json", "global.json", ".project.json", ".stream.json", ".dashboard.json", ".telemetry.json" };
-
-			Dictionary<Uri, byte[]> files = new Dictionary<Uri, byte[]>();
-			foreach (DescribeFileRecord fileRecord in record.Files)
-			{
-				if (configFiles.FirstOrDefault(config => fileRecord.DepotFile.EndsWith(config, StringComparison.OrdinalIgnoreCase)) != null)
-				{
-					PerforceResponse<PrintRecord<byte[]>> printRecordResponse = await perforce.TryPrintDataAsync($"{fileRecord.DepotFile}@={request.ShelvedChange}", cancellationToken);
-					if (!printRecordResponse.Succeeded || printRecordResponse.Data.Contents == null)
-					{
-						return BadRequest($"Unable to print contents of {fileRecord.DepotFile}@={request.ShelvedChange}");
-					}
-
-					PrintRecord<byte[]> printRecord = printRecordResponse.Data;
-
-					Uri uri;
-					try
-					{
-						uri = new Uri($"perforce://{cluster}{printRecord.DepotFile}");
-					}
-					catch (Exception ex)
-					{
-						return BadRequest($"Unable to create URI for cluster '{cluster}', file '{printRecord.DepotFile}': {ex.Message}");
-					}
-
-					files.Add(uri, printRecord.Contents);
-				}
 			}
 
 			if (files.Count == 0)
@@ -83,11 +51,12 @@ namespace HordeServer.VersionControl.Perforce
 				return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "No config files found in CL {Change}.", request.ShelvedChange);
 			}
 
-			string? message = await _configService.ValidateAsync(files, cancellationToken);
+			ConfigValidationResult validationResult = await _configService.ValidateAsync(files, cancellationToken);
 
 			PreflightConfigResponse response = new PreflightConfigResponse();
-			response.Result = message == null;
-			response.Message = message;
+			response.Result = validationResult.Success;
+			response.Message = validationResult.Error;
+			response.Warnings = validationResult.Warnings.ToArray();
 
 			return response;
 		}

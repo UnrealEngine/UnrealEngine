@@ -39,6 +39,21 @@ namespace HordeServer.Tests.Configuration
 			public SubObject? TestObject { get; set; }
 		}
 
+		[ConfigIncludeRoot]
+		class NestedIncludeRoot
+		{
+			public List<ConfigInclude> Include { get; set; } = new List<ConfigInclude>();
+			public List<string> Items { get; set; } = new List<string>();
+		}
+
+		[ConfigIncludeRoot]
+		class OuterWithNestedRoot
+		{
+			public List<ConfigInclude> Include { get; set; } = new List<ConfigInclude>();
+			public List<string> Items { get; set; } = new List<string>();
+			public NestedIncludeRoot? Nested { get; set; }
+		}
+
 		readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault };
 
 		[TestMethod]
@@ -280,6 +295,120 @@ namespace HordeServer.Tests.Configuration
 			public List<string> ListValue { get; set; } = new List<string>();
 			public ObjectValue ObjectValue { get; set; } = new ObjectValue();
 			public BaseMacroScope? ChildScope { get; set; }
+		}
+
+		[TestMethod]
+		public async Task DiamondIncludeTestAsync()
+		{
+			// Tests that diamond includes (A includes B and C, both B and C include D) only
+			// merge D's content once, preventing duplicate array entries and dictionary key errors.
+			CancellationToken cancellationToken = CancellationToken.None;
+			InMemoryConfigSource source = new InMemoryConfigSource();
+
+			// memory:///shared - the shared base included by both child1 and child2
+			Uri sharedUri = new Uri("memory:///shared");
+			{
+				ConfigObject obj = new ConfigObject();
+				obj.TestList.Add("shared-item");
+				obj.TestObject = new SubObject { ValueA = "shared" };
+				source.Add(sharedUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			// memory:///child1 - includes shared
+			Uri child1Uri = new Uri("memory:///child1");
+			{
+				ConfigObject obj = new ConfigObject();
+				obj.Include.Add(new ConfigInclude { Path = sharedUri.ToString() });
+				obj.TestList.Add("child1-item");
+				source.Add(child1Uri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			// memory:///child2 - also includes shared (diamond)
+			Uri child2Uri = new Uri("memory:///child2");
+			{
+				ConfigObject obj = new ConfigObject();
+				obj.Include.Add(new ConfigInclude { Path = sharedUri.ToString() });
+				obj.TestList.Add("child2-item");
+				source.Add(child2Uri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			// memory:///root - includes child1 and child2
+			Uri rootUri = new Uri("memory:///root");
+			{
+				ConfigObject obj = new ConfigObject();
+				obj.Include.Add(new ConfigInclude { Path = child1Uri.ToString() });
+				obj.Include.Add(new ConfigInclude { Path = child2Uri.ToString() });
+				obj.TestList.Add("root-item");
+				source.Add(rootUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			Dictionary<string, IConfigSource> sources = new Dictionary<string, IConfigSource>();
+			sources["memory"] = source;
+
+			ConfigContext context = new ConfigContext(_jsonOptions, sources, NullLogger.Instance);
+
+			ConfigObject result = await context.ReadAsync<ConfigObject>(rootUri, cancellationToken);
+
+			// "shared-item" should only appear once despite being included via both child1 and child2
+			Assert.IsTrue(result.TestList.SequenceEqual(new[] { "shared-item", "child1-item", "child2-item", "root-item" }));
+			Assert.AreEqual("shared", result.TestObject!.ValueA);
+
+			// A warning should be generated about the diamond include, identifying both includers
+			Assert.AreEqual(1, context.Warnings.Count);
+			Assert.IsTrue(context.Warnings[0].Contains("Diamond include"));
+			Assert.IsTrue(context.Warnings[0].Contains(sharedUri.ToString()));
+			Assert.IsTrue(context.Warnings[0].Contains(child1Uri.ToString()), "Warning should identify the first includer");
+			Assert.IsTrue(context.Warnings[0].Contains(child2Uri.ToString()), "Warning should identify the duplicate includer");
+			Assert.IsTrue(context.Warnings[0].Contains("Consider moving"));
+		}
+
+		[TestMethod]
+		public async Task CrossRootIncludeTestAsync()
+		{
+			// Tests that different [ConfigIncludeRoot] types processed in the same ConfigContext
+			// can independently include the same file. The outer root and its nested root property
+			// should both get the shared file's content without interference.
+			CancellationToken cancellationToken = CancellationToken.None;
+			InMemoryConfigSource source = new InMemoryConfigSource();
+
+			// Shared file included by both outer and nested roots
+			Uri sharedUri = new Uri("memory:///shared");
+			{
+				NestedIncludeRoot obj = new NestedIncludeRoot();
+				obj.Items.Add("shared-item");
+				source.Add(sharedUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			// Outer config that includes shared AND has a nested property that also includes shared
+			Uri outerUri = new Uri("memory:///outer");
+			{
+				OuterWithNestedRoot obj = new OuterWithNestedRoot();
+				obj.Include.Add(new ConfigInclude { Path = sharedUri.ToString() });
+				obj.Items.Add("outer-item");
+				// The nested property is inline JSON, its Include will be processed as a separate IncludeRoot
+				obj.Nested = new NestedIncludeRoot();
+				obj.Nested.Include.Add(new ConfigInclude { Path = sharedUri.ToString() });
+				obj.Nested.Items.Add("inner-item");
+				source.Add(outerUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			Dictionary<string, IConfigSource> sources = new Dictionary<string, IConfigSource>();
+			sources["memory"] = source;
+
+			ConfigContext context = new ConfigContext(_jsonOptions, sources, NullLogger.Instance);
+
+			OuterWithNestedRoot result = await context.ReadAsync<OuterWithNestedRoot>(outerUri, cancellationToken);
+
+			// Outer should have shared-item merged from the include
+			Assert.IsTrue(result.Items.SequenceEqual(new[] { "shared-item", "outer-item" }));
+
+			// Nested should ALSO have shared-item despite the outer root already including it.
+			// Different include roots should have independent dedup scopes.
+			Assert.IsNotNull(result.Nested);
+			Assert.IsTrue(result.Nested!.Items.SequenceEqual(new[] { "shared-item", "inner-item" }));
+
+			// No diamond warnings should be generated since these are independent include roots
+			Assert.AreEqual(0, context.Warnings.Count);
 		}
 
 		[TestMethod]

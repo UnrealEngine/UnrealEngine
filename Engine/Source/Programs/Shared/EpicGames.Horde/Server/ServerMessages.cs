@@ -171,6 +171,11 @@ namespace EpicGames.Horde.Server
 		/// Detailed response
 		/// </summary>
 		public string? Detail { get; set; }
+
+		/// <summary>
+		/// Warnings generated during config processing (e.g. diamond include dependencies)
+		/// </summary>
+		public string[] Warnings { get; set; } = [];
 	}
 
 	/// <summary>

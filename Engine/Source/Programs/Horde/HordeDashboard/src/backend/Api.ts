@@ -3707,6 +3707,9 @@ export type PreflightConfigResponse = {
 
 	/** Detailed response */
 	detail?: string;
+
+	/** Warnings generated during config processing (e.g. diamond include dependencies) */
+	warnings?: string[];
 }
 
 

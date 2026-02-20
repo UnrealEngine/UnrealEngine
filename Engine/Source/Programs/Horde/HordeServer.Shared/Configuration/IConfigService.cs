@@ -17,7 +17,7 @@ namespace HordeServer.Configuration
 		/// <summary>
 		/// Validate a new set of config files. Parses and runs PostLoad methods on them.
 		/// </summary>
-		Task<string?> ValidateAsync(Dictionary<Uri, byte[]> files, CancellationToken cancellationToken);
+		Task<ConfigValidationResult> ValidateAsync(Dictionary<Uri, byte[]> files, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Resolve a set of config file overrides through the full pipeline (includes, macros, inheritance)
@@ -27,6 +27,27 @@ namespace HordeServer.Configuration
 		/// <param name="cancellationToken">Cancellation token</param>
 		/// <returns>Resolved config, error message if parsing failed, list of unread file URIs</returns>
 		Task<ConfigResolveResult> ResolveWithOverridesAsync(Dictionary<Uri, byte[]> files, CancellationToken cancellationToken);
+	}
+
+	/// <summary>
+	/// Result from validating config files
+	/// </summary>
+	public class ConfigValidationResult
+	{
+		/// <summary>
+		/// Whether validation succeeded
+		/// </summary>
+		public bool Success => Error == null;
+
+		/// <summary>
+		/// Error message if validation failed (null on success)
+		/// </summary>
+		public string? Error { get; set; }
+
+		/// <summary>
+		/// Warnings generated during config processing (e.g. diamond include dependencies)
+		/// </summary>
+		public List<string> Warnings { get; set; } = new List<string>();
 	}
 
 	/// <summary>
@@ -54,5 +75,10 @@ namespace HordeServer.Configuration
 		/// Config file URIs from the overrides that were not consumed by the pipeline
 		/// </summary>
 		public List<Uri> UnreadFiles { get; set; } = new List<Uri>();
+
+		/// <summary>
+		/// Warnings generated during config processing (e.g. diamond include dependencies)
+		/// </summary>
+		public List<string> Warnings { get; set; } = new List<string>();
 	}
 }
