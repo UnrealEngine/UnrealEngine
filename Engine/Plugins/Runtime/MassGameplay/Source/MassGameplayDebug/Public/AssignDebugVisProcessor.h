@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Misc/CoreMiscDefines.h"
+
+#if WITH_EDITORONLY_DATA
 #include "MassCommonTypes.h"
 #include "MassEntityQuery.h"
 #include "MassObserverProcessor.h"
@@ -30,3 +33,4 @@ protected:
 };
 
 #undef UE_API
+#endif // #if WITH_EDITORONLY_DATA
