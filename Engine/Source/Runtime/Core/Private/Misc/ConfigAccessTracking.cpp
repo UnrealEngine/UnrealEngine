@@ -151,7 +151,7 @@ void FFile::SetAsLoadTypeConfigSystem(FConfigCacheIni& ConfigSystem, FConfigFile
 
 FSection::FSection(FFile& InFileAccess, FStringView InSectionName)
 	: FileAccess(&InFileAccess)
-	, SectionName(FName(InSectionName, NAME_NO_NUMBER).GetComparisonIndex())
+	, SectionName(FName(InSectionName, NAME_NO_NUMBER_INTERNAL).GetComparisonIndex())
 {
 }
 

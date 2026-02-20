@@ -371,7 +371,7 @@ void FCookConfigAccessTracker::RecordValuesFromFile(const FConfigAccessData& Fil
 	TArray<FName> ValueNames;
 	for (const TPair<FString, FConfigSection>& SectionPair : ConfigFile)
 	{
-		FullPathData.SectionName = FName(FStringView(SectionPair.Key), NAME_NO_NUMBER).GetComparisonIndex();
+		FullPathData.SectionName = FName(FStringView(SectionPair.Key), NAME_NO_NUMBER_INTERNAL).GetComparisonIndex();
 		const FConfigSection& Section = SectionPair.Value;
 		ValueNames.Reset();
 		SectionPair.Value.GetKeys(ValueNames);
@@ -535,7 +535,7 @@ void FConfigAccessTrackingCollector::ServerReceiveMessage(UE::Cook::FMPCollector
 		++RecordIt;
 		Record.FileName = FName(RecordIt.AsString()).GetComparisonIndex();
 		++RecordIt;
-		Record.SectionName = FName(RecordIt.AsString(), NAME_NO_NUMBER).GetComparisonIndex();
+		Record.SectionName = FName(RecordIt.AsString(), NAME_NO_NUMBER_INTERNAL).GetComparisonIndex();
 		++RecordIt;
 		Record.ValueName = FMinimalName(FName(RecordIt.AsString()));
 		++RecordIt;
