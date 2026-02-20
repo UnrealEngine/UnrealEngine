@@ -4617,6 +4617,16 @@ namespace AutomationScripts
 					if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUsePatchInPlaceLayout", out bUsePatchInPlaceLayout) && bUsePatchInPlaceLayout)
 					{
 						AdditionalArgs += " -UsePatchInPlaceLayout";
+					
+						if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceMaximumTotalGrowthMB", out int PatchInPlaceMaximumTotalGrowthMB))
+						{
+							AdditionalArgs += $" -patchInPlaceMaximumTotalGrowth={PatchInPlaceMaximumTotalGrowthMB}MB";
+						}
+
+						if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PatchInPlaceMaximumPerContainerGrowthMB", out int PatchInPlaceMaximumPerContainerGrowthMB))
+						{
+							AdditionalArgs += $" -patchInPlaceMaximumPerContainerGrowth={PatchInPlaceMaximumPerContainerGrowthMB}MB";
+						}
 					}
 				}
 
