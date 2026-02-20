@@ -65,7 +65,7 @@ bool FPVGrowthDataJsonImporterElement::ExecuteInternal(FPCGContext* InContext) c
 	
 	FString ErrorMessage;
 	FManagedArrayCollection Collection;
-	bool bSuccess = PV::LoadGrowthDataJsonToCollection(Collection, Settings->GrowthDataFile.FilePath, ErrorMessage);
+	bool bSuccess = PV::JSON::LoadGrowthDataJsonToCollection(Collection, Settings->GrowthDataFile.FilePath, ErrorMessage);
 	if (!bSuccess)
 	{
 		UE_LOG(LogProceduralVegetation, Error, TEXT("%s"), *ErrorMessage);

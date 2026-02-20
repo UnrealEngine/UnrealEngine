@@ -7,11 +7,13 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVProfileFacade.h"
+#include "HAL/FileManager.h"
 #include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVJSONHelper.h"
 #include "Helpers/PVUtilities.h"
 #include "Implementations/PVFoliage.h"
- 
+#include "Misc/Paths.h"
+
 void FPVPresetVariationInfo::Fill(FName InName, FManagedArrayCollection Collection)
 {
 	Name = InName;
@@ -58,7 +60,7 @@ void UProceduralVegetationPreset::LoadFromVariantFiles(const TMap<FString, FStri
 	{
 		UE_LOG(LogProceduralVegetation, Log, TEXT("Loaded variant : %s"), *VariantName);
 		FManagedArrayCollection Collection;
-		if (FString OutError; PV::LoadMegaPlantsJsonToCollection(Collection, VariantFile, OutError))
+		if (FString OutError; PV::JSON::LoadMegaPlantsJsonToCollection(Collection, VariantFile, OutError))
 		{
 			Variants.Add(VariantName, Collection);
 		}
@@ -109,12 +111,12 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 		FString FullPath = JsonDirectoryPath.Path / FileName;
 		FManagedArrayCollection Collection;
 		FString MetaJsonError;
-		if ( PV::LoadMegaPlantsJsonToCollection(Collection, FullPath, OutError))
+		if ( PV::JSON::LoadMegaPlantsJsonToCollection(Collection, FullPath, OutError))
 		{
 			UE_LOG(LogProceduralVegetation, Log, TEXT("Variant %s loaded from file"), *FPaths::GetBaseFilename(FullPath));
 			Variants.Add(FPaths::GetBaseFilename(FullPath), Collection);
 		}
-		else if (TSharedPtr<FJsonObject> MetaJson = PV::LoadMetaFileIntoJsonObject(FullPath, MetaJsonError))
+		else if (TSharedPtr<FJsonObject> MetaJson = PV::JSON::LoadMetaFileIntoJsonObject(FullPath, MetaJsonError))
 		{
 			OutError.Empty();
 			MetaFiles.Add(MetaJson);
@@ -135,11 +137,11 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 	{
 		if (MetaFiles.IsValidIndex(VariantIndex))
 		{
-			PV::LoadMetaJsonToCollection(Pair.Value, MetaFiles[VariantIndex]);
+			PV::JSON::LoadMetaJsonToCollection(Pair.Value, MetaFiles[VariantIndex]);
 		}
 		else if (MetaFiles.Num() > 0 && VariantIndex > MetaFiles.Num() - 1)
 		{
-			PV::LoadMetaJsonToCollection(Pair.Value, MetaFiles[0]);
+			PV::JSON::LoadMetaJsonToCollection(Pair.Value, MetaFiles[0]);
 		}
  
 		// load Foliage Data again

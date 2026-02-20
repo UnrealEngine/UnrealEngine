@@ -56,7 +56,7 @@ bool FPVImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	FString ErrorMessage;
  
 	FManagedArrayCollection Collection;
-	bool bSuccess = PV::LoadMegaPlantsJsonToCollection(Collection, SkeletonFilePath, ErrorMessage);
+	bool bSuccess = PV::JSON::LoadMegaPlantsJsonToCollection(Collection, SkeletonFilePath, ErrorMessage);
 	if (!bSuccess)
 	{
 		PCGLog::LogErrorOnGraph(FText::FromString(ErrorMessage), InContext);
