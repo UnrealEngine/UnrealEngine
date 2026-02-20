@@ -4,6 +4,10 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "Engine/Engine.h"
+#include "Editor/EditorEngine.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Framework/Commands/InputBindingManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "HAL/IConsoleManager.h"
 #include "IMessageLogListing.h"
 #include "InterchangeEditorLog.h"
@@ -11,12 +15,15 @@
 #include "InterchangeManager.h"
 #include "InterchangeResetContextMenuExtender.h"
 #include "InterchangePipelineSettingsCacheHandler.h"
+#include "LevelEditorSubsystem.h"
 #include "MessageLogModule.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Settings/EditorLoadingSavingSettings.h"
+
+extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "InterchangeEditorModule"
 
@@ -117,6 +124,70 @@ namespace UE::Interchange::InterchangeEditorModule
 			}
 		}
 	}
+
+	void ImportedObjectAvailable(TMap<int32, TArray<TObjectPtr<UObject>>> ImportedAssetsPerSourceIndex, TMap<int32, TArray<TObjectPtr<UObject>>> ImportedSceneObjectsPerSourceIndex)
+	{
+		bool bHasHiddenActors = false;
+		for (const TPair<int32, TArray<TObjectPtr<UObject>>>& SourceIndexSceneObjectsPair : ImportedSceneObjectsPerSourceIndex)
+		{
+			for (const TObjectPtr<UObject>& SceneObject : SourceIndexSceneObjectsPair.Value)
+			{
+				if (AActor* Actor = Cast<AActor>(SceneObject.Get()))
+				{
+					bHasHiddenActors |= Actor->IsHidden();
+				}
+			}
+		}
+
+		if (bHasHiddenActors)
+		{
+			if (ensure(GEditor))
+			{
+				if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+				{
+					if (!LevelEditorSubsystem->EditorGetGameView())
+					{
+						FText ShortcutText = FText::GetEmpty();
+
+						const TSharedPtr<FUICommandInfo> ToggleGameViewCommand = FInputBindingManager::Get().FindCommandInContext(TEXT("LevelViewport"), TEXT("ToggleGameView"));
+						if (ensure(ToggleGameViewCommand.IsValid()))
+						{
+							if (FText InputChordText = ToggleGameViewCommand->GetFirstValidChord()->GetInputText(); 
+								!InputChordText.IsEmpty())
+							{
+								ShortcutText = FText::FormatOrdered(LOCTEXT("GameViewShortcutText", ", Shortcut: {0}"), InputChordText);
+							}
+						}
+
+						FNotificationInfo Info(
+							FText::FormatOrdered(
+								LOCTEXT("InvisibleActorsMessage", "Interchange imported actors that are invisible that can be visualized in the level viewport using the Game View. [Path: Viewport Toolbar > Perspective > Game View.{0}]"),
+								ShortcutText
+							)
+						);
+						Info.ExpireDuration = 6.0f;
+
+						FNotificationButtonInfo EnableGameViewButtonInfo(
+							LOCTEXT("EnableGameViewButtonLabel", "Enable Game View"),
+							LOCTEXT("EnableGameViewButtonTooltipLabel", "Enables Game View to correctly reflect the visibility states of the actors in the scene."),
+							FSimpleDelegate::CreateLambda([]()
+							{
+								if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+								{
+									LevelEditorSubsystem->EditorSetGameView(true);
+								}
+							}),
+							SNotificationItem::CS_None
+						);
+						Info.ButtonDetails.Add(EnableGameViewButtonInfo);
+
+						FSlateNotificationManager::Get().AddNotification(Info);
+					}
+				}
+			}
+		}
+	}
+
 } //ns UE::Interchange::InterchangeEditorModule
 
 FInterchangeEditorModule& FInterchangeEditorModule::Get()
@@ -140,34 +211,39 @@ void FInterchangeEditorModule::StartupModule()
 
 	auto RegisterItems = [this]()
 	{
-		FDelegateHandle InterchangeEditorModuleDelegate;
-		FDelegateHandle InterchangeEditorModuleDelegateOnImportStarted;
-		FDelegateHandle InterchangeEditorModuleDelegateOnImportFinished;
-		FDelegateHandle InterchangeEditorModuleDelegateOnSanitizeName;
+		FDelegateHandle OnBatchImportCompleteHandle;
+		FDelegateHandle OnImportStartedHandle;
+		FDelegateHandle OnImportedObjectsAvailableHandle;
+		FDelegateHandle OnImportFinishedHandle;
+		FDelegateHandle OnSanitizeNameHandle;
 
 		UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
-		InterchangeEditorModuleDelegate = InterchangeManager.OnBatchImportComplete.AddStatic(&InterchangeEditorModule::LogErrors);
-		InterchangeEditorModuleDelegateOnImportStarted = InterchangeManager.OnImportStarted.AddStatic(&InterchangeEditorModule::ImportStarted);
-		InterchangeEditorModuleDelegateOnImportFinished = InterchangeManager.OnImportFinished.AddStatic(&InterchangeEditorModule::ImportFinished);
+		OnBatchImportCompleteHandle = InterchangeManager.OnBatchImportComplete.AddStatic(&InterchangeEditorModule::LogErrors);
+		OnImportStartedHandle = InterchangeManager.OnImportStarted.AddStatic(&InterchangeEditorModule::ImportStarted);
+		OnImportedObjectsAvailableHandle = InterchangeManager.OnImportedObjectsAvailable.AddStatic(&InterchangeEditorModule::ImportedObjectAvailable);
+		OnImportFinishedHandle = InterchangeManager.OnImportFinished.AddStatic(&InterchangeEditorModule::ImportFinished);
 		InterchangeManager.RegisterImportDataConverter(UInterchangeFbxAssetImportDataConverter::StaticClass());
 
-		InterchangeEditorModuleDelegateOnSanitizeName = InterchangeManager.OnSanitizeName.AddLambda([](FString& SanitizeName, const ESanitizeNameTypeFlags NameType)
+		OnSanitizeNameHandle= InterchangeManager.OnSanitizeName.AddLambda([](FString& SanitizeName, const ESanitizeNameTypeFlags NameType)
 			{
 				//Call the asset tools sanitize
 				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 				AssetTools.SanitizeName(SanitizeName);
 			});
 
-		auto UnregisterItems = [InterchangeEditorModuleDelegate
-			, InterchangeEditorModuleDelegateOnImportStarted
-			, InterchangeEditorModuleDelegateOnImportFinished
-			, InterchangeEditorModuleDelegateOnSanitizeName]()
+		auto UnregisterItems = [
+			OnBatchImportCompleteHandle,
+			OnImportStartedHandle,
+			OnImportedObjectsAvailableHandle,
+			OnImportFinishedHandle,
+			OnSanitizeNameHandle]()
 		{
 			UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
-			InterchangeManager.OnBatchImportComplete.Remove(InterchangeEditorModuleDelegate);
-			InterchangeManager.OnImportStarted.Remove(InterchangeEditorModuleDelegateOnImportStarted);
-			InterchangeManager.OnImportFinished.Remove(InterchangeEditorModuleDelegateOnImportFinished);
-			InterchangeManager.OnSanitizeName.Remove(InterchangeEditorModuleDelegateOnSanitizeName);
+			InterchangeManager.OnBatchImportComplete.Remove(OnBatchImportCompleteHandle);
+			InterchangeManager.OnImportStarted.Remove(OnImportStartedHandle);
+			InterchangeManager.OnImportedObjectsAvailable.Remove(OnImportedObjectsAvailableHandle);
+			InterchangeManager.OnImportFinished.Remove(OnImportFinishedHandle);
+			InterchangeManager.OnSanitizeName.Remove(OnSanitizeNameHandle);
 		};
 
 		InterchangeManager.OnPreDestroyInterchangeManager.AddLambda(UnregisterItems);

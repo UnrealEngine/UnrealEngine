@@ -266,6 +266,10 @@ UE::Interchange::FImportAsyncHelper::FImportAsyncHelper()
 
 UE::Interchange::FImportAsyncHelper::~FImportAsyncHelper()
 {
+	TMap<int32, TArray<TObjectPtr<UObject>>> ExtractedAssetsPerSourceIndex = ExtractImportedObjectsPerSourceIndex(ImportedAssetsPerSourceIndex);
+	TMap<int32, TArray<TObjectPtr<UObject>>> ExtractedSceneObjectsPerSourceIndex  = ExtractImportedObjectsPerSourceIndex(ImportedSceneObjectsPerSourceIndex);
+	UInterchangeManager::GetInterchangeManager().OnImportedObjectsAvailable.Broadcast(ExtractedAssetsPerSourceIndex, ExtractedSceneObjectsPerSourceIndex);
+
 	CleanUp();
 	
 	if (AnalyticsHandler.IsValid())
@@ -612,6 +616,21 @@ void UE::Interchange::FImportAsyncHelper::CleanUp()
 		}
 	}
 	CreatedFactories.Empty();
+}
+
+TMap<int32, TArray<TObjectPtr<UObject>>> UE::Interchange::FImportAsyncHelper::ExtractImportedObjectsPerSourceIndex(TMap<int32, TArray<FImportedObjectInfo>>& InObjectInfoPerSourceIndex)
+{
+	TMap<int32, TArray<TObjectPtr<UObject>>> ExtractedObjectsPerSourceIndex;
+	for (const TPair<int32, TArray<FImportedObjectInfo>>& ImportedAssetPerSourceIndex : InObjectInfoPerSourceIndex)
+	{
+		TArray<TObjectPtr<UObject>>& ImportedObjects = ExtractedObjectsPerSourceIndex.FindOrAdd(ImportedAssetPerSourceIndex.Key);
+		for (const FImportedObjectInfo& ImportObjectInfo : ImportedAssetPerSourceIndex.Value)
+		{
+			ImportedObjects.Add(ImportObjectInfo.GetImportedObject());
+		}
+	}
+
+	return ExtractedObjectsPerSourceIndex;
 }
 
 UE::Interchange::FImportResult::FImportResult()

@@ -351,6 +351,8 @@ namespace UE
 			// This class owns the Analytics Handler and manages its lifetime.
 			// Analytics Handler will be released at the end of import when the ImportAsyncHandler is deleted.
 			TStrongObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler;
+		private:
+				static TMap<int32, TArray<TObjectPtr<UObject>>> ExtractImportedObjectsPerSourceIndex(TMap<int32, TArray<FImportedObjectInfo>>& InObjectInfoPerSourceIndex);
 
 		private:
 			FCriticalSection ClassPermissionLock;
@@ -505,14 +507,22 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FInterchangeOnAssetPostReimport, UObject*);
 	/** Delegate type that is fired when the import results in an error. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FInterchangeOnBatchImportComplete, TStrongObjectPtr<UInterchangeResultsContainer>);
+	/** Delegate type that is fired when the import is completed and results are available to iterate on. */
+	using FSourceIndexObjectsMap = TMap<int32, TArray<TObjectPtr<UObject>>>;
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FInterchangeOnImportedObjectsAvailable, FSourceIndexObjectsMap, FSourceIndexObjectsMap);
 
 	// Delegates used to register and unregister.
 
 	FInterchangeOnAssetPostImport OnAssetPostImport;
 	FInterchangeOnAssetPostReimport OnAssetPostReimport;
 	FInterchangeOnBatchImportComplete OnBatchImportComplete;
+
 	//Fires when the first import process starts.
 	FOnImportStarted OnImportStarted;
+
+	//Fires when the imported assets and scene actors are available.
+	FInterchangeOnImportedObjectsAvailable OnImportedObjectsAvailable;
+
 	//Fires when the last import process finishes.
 	FOnImportFinished OnImportFinished;
 
