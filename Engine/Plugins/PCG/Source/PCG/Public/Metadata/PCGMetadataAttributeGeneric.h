@@ -68,6 +68,18 @@ public:
 
 	virtual bool IsGeneric() const override { return true; }
 	
+	/** Returns true if the attribute is not a container (Array/Set/Map). */
+	PCG_API bool IsSingleValue() const;
+
+	/** Returns true if the attribute is an array. */
+	PCG_API bool IsArray() const;
+
+	/** Returns true if the attribute is a set. */
+	PCG_API bool IsSet() const;
+
+	/** Returns true if the attribute is a map. */
+	PCG_API bool IsMap() const;
+
 	const FPCGMetadataAttributeDesc& GetAttributeDesc() const { return CachedDesc; }
 
 	PCG_API virtual PCGMetadataValueKey GetValueKeyOffsetForChild() const override;

@@ -445,6 +445,26 @@ void FPCGMetadataAttributeGeneric::AddReferencedObjects(FReferenceCollector& Col
 	// We'll have to see the cost of this, and if we don't hold object references for too long.
 }
 
+bool FPCGMetadataAttributeGeneric::IsSingleValue() const
+{
+	return CachedDesc.ContainerTypes.IsEmpty() || CachedDesc.ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::None;
+}
+
+bool FPCGMetadataAttributeGeneric::IsArray() const
+{
+	return !CachedDesc.ContainerTypes.IsEmpty() && CachedDesc.ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Array;
+}
+
+bool FPCGMetadataAttributeGeneric::IsSet() const
+{
+	return !CachedDesc.ContainerTypes.IsEmpty() && CachedDesc.ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Set;
+}
+
+bool FPCGMetadataAttributeGeneric::IsMap() const
+{
+	return !CachedDesc.ContainerTypes.IsEmpty() && CachedDesc.ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Map;
+}
+
 TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FInValues InValues, int32 Count, int32 ExistingIndex, bool bLockless)
 {
 	TArray<PCGMetadataValueKey> ValueKeys;

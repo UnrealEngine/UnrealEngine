@@ -151,8 +151,9 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 
 	if (FPCGColumnData* PCGColumnData = SharedAttributeListView->PCGColumnData.Find(ColumnId))
 	{
+		const bool bShouldUseGenericAttributeViewer = PCGColumnData->GenericAttribute != nullptr;
 		// We have to make sure the data is still valid otherwise this will crash.
-		if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
+		if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid() && !bShouldUseGenericAttributeViewer)
 		{
 			bDataRetrievedWithAccessors = true;
 			const int32 Index = InternalItem->Index;

@@ -166,19 +166,26 @@ namespace PCGDataVisualizationHelpers
 
 		for (int32 I = 0; I < AttributeNames.Num(); I++)
 		{
+			const FPCGMetadataAttributeGeneric* GenericAttr = MetadataDomain->GetConstGenericAttribute(AttributeNames[I]);
 			const int32 ColumnInfosNum = OutInfo.ColumnInfos.Num();
-			PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(AttributeTypes[I]), AddInfo, AttributeNames[I]);
-			if (ColumnInfosNum == OutInfo.ColumnInfos.Num())
+
+			// If we don't have a generic attribute or the generic attribute is a single value (not in a container), try to add the columns for that type. 
+			if (!GenericAttr || GenericAttr->IsSingleValue())
 			{
-				if (const FPCGMetadataAttributeGeneric* GenericAttr = MetadataDomain->GetConstGenericAttribute(AttributeNames[I]))
-				{
-					FPCGTableVisualizerColumnInfo& ColumnInfo = OutInfo.ColumnInfos.Emplace_GetRef();
-					ColumnInfo.Label = FText::FromName(AttributeNames[I]);
-					ColumnInfo.Id = AttributeNames[I] == NAME_None ? TEXT("AttrNone") : AttributeNames[I];
-					ColumnInfo.GenericAttribute = GenericAttr;
-					Selector.SetAttributeName(AttributeNames[I]);
-					ColumnInfo.AccessorKeys = TSharedPtr<const IPCGAttributeAccessorKeys>(PCGAttributeAccessorHelpers::CreateConstKeys(Data, Selector).Release());
-				}
+				PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(AttributeTypes[I]), AddInfo, AttributeNames[I]);
+			}
+
+			// If it failed (there was no column added), and we have a generic attribute, then configure the column to get the generic attribute.
+			// We don't want to do it for all attributes as we still want the basic types to be displayed as before, even if they are generic attributes
+			// and not typed attributes.
+			if (ColumnInfosNum == OutInfo.ColumnInfos.Num() && GenericAttr)
+			{
+				FPCGTableVisualizerColumnInfo& ColumnInfo = OutInfo.ColumnInfos.Emplace_GetRef();
+				ColumnInfo.Label = FText::FromName(AttributeNames[I]);
+				ColumnInfo.Id = AttributeNames[I] == NAME_None ? TEXT("AttrNone") : AttributeNames[I];
+				ColumnInfo.GenericAttribute = GenericAttr;
+				Selector.SetAttributeName(AttributeNames[I]);
+				ColumnInfo.AccessorKeys = TSharedPtr<const IPCGAttributeAccessorKeys>(PCGAttributeAccessorHelpers::CreateConstKeys(Data, Selector).Release());
 			}
 		}
 	}
