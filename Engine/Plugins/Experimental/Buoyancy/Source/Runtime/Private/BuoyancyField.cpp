@@ -349,7 +349,7 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 			InParticles.Acceleration(Element[1]) += InParticles.InvM(Element[1]) * Force;
 			InParticles.Acceleration(Element[2]) += InParticles.InvM(Element[2]) * Force;
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 			if (bBuoyancyDebugDraw)
 			{
 				const FVector WorldAvgX = WaterBodyCollisions.WorldBounds.GetCenter();

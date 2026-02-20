@@ -50,7 +50,7 @@ bool bBuoyancyCallbackDataParticleValidation = true;
 FAutoConsoleVariableRef CVarBuoyancyCallbackDataParticleValidation(TEXT("p.Buoyancy.CallbackData.ParticleValidation"), bBuoyancyCallbackDataParticleValidation, TEXT(""));
 
 bool bBuoyancyDebugDraw = false;
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 FAutoConsoleVariableRef CVarBuoyancyDebugDraw(TEXT("p.Buoyancy.DebugDraw"), bBuoyancyDebugDraw, TEXT(""));
 #endif
 
@@ -810,7 +810,7 @@ void FBuoyancySubsystemSimCallback::OnPreSimulate_Internal()
 	}
 
 	// If we have debug draw enabled
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 	if (bBuoyancyDebugDraw)
 	{
 		// If we're using spline key cache grid, debug draw all cached points
@@ -1052,7 +1052,7 @@ bool FBuoyancySubsystemSimCallback::QuerySpline(
 			}
 		}
 			
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 		if (bBuoyancyDebugDraw && !bUseAccurateIntegrationForSplines)
 		{
 			// Spline Color
@@ -1236,7 +1236,7 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 
 		Chaos::FConstGenericParticleHandle RigidGeneric(Interaction.RigidParticle);
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 		if (bBuoyancyDebugDraw)
 		{
 			Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(SubmergedCoM, 20, 10, FColor::Green, false, -1.f, -1, 2.0f);

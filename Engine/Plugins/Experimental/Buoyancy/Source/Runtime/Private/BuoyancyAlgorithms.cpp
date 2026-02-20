@@ -290,7 +290,7 @@ namespace BuoyancyAlgorithms
 			ScaleSubmergedVolume(Evolution, SubmergedParticle, true, SubmergedVol, TotalVol);
 
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 			if (bBuoyancyDebugDraw)
 			{
 				Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(SubmergedCoM, FColor::Yellow, false, -1.f, -1, 15.f);
@@ -364,7 +364,7 @@ namespace BuoyancyAlgorithms
 			}
 			const FAABB3 WorldBox = LocalBox.TransformedAABB(ShapeWorldTransform);
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 			//if (bBuoyancyDebugDraw)
 			//{
 			//	Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(
@@ -415,7 +415,7 @@ namespace BuoyancyAlgorithms
 
 
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 					if (bBuoyancyDebugDraw)
 					{
 						//Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(
@@ -765,7 +765,7 @@ namespace BuoyancyAlgorithms
 						OutSubmergedVol, OutSubmergedCoM, OutForce, OutTorque, OutBuoyancyForce, OutBuoyancyTorque);
 				}
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 				if (bBuoyancyDebugDraw)
 				{					
 					Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(
@@ -1039,7 +1039,7 @@ namespace BuoyancyAlgorithms
 					OutForce += TotalWorldForce;
 					OutTorque += TotalWorldTorque;					
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 					if (bBuoyancyDebugDraw)
 					{
 						FVector CurrWaterVelocityViz = CurrWaterVelocity;
@@ -1091,7 +1091,7 @@ namespace BuoyancyAlgorithms
 		OutBuoyancyForce = WorldBuoyantForce;
 		OutBuoyancyTorque = WorldBuoyantTorque;
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 		if (bBuoyancyDebugDraw)
 		{
 			FVector WorldBoxCenter = ShapeWorldTransform.TransformPosition(ShapeQuery.GetCenter());
@@ -1253,7 +1253,7 @@ namespace BuoyancyAlgorithms
 		// area of the triangle
 		OutArea = .5 * NormalLength;
 		
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 		if (DebugDraw)
 		{
 			Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(V0, V1, FColor::Orange, false, -1.f, 0, 1.f);
