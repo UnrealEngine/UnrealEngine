@@ -34,7 +34,6 @@ namespace UE::UAF
 		template<typename InterfaceType> InterfaceType* GetInterface();
 		template<typename InterfaceType> const InterfaceType* GetInterface() const;
 
-	protected:
 		virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id);
 	};
 

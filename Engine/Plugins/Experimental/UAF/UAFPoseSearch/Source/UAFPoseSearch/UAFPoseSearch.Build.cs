@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFPoseSearch(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -19,7 +21,8 @@ namespace UnrealBuildTool.Rules
 					"PoseSearch",
 					"RigVM",
 					"UAF",
-					"UAFAnimGraph"
+					"UAFAnimGraph",
+					"UAFAnimNode"
 				}
 			);
 		}
