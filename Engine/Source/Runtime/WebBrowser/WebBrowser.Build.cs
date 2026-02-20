@@ -60,7 +60,12 @@ public class WebBrowser : ModuleRules
 
 			CircularlyReferencedDependentModules.Add("WebBrowserTexture");
 		}
-		
+
+		if (Target.Architecture == UnrealArch.Arm64ec)
+		{
+			PublicDefinitions.Add("PLATFORM_WINDOWS_ARM64EC=1");
+		}
+
 		if (Target.bCompileAgainstEngine)
 		{
 			if (Target.Platform == UnrealTargetPlatform.Win64)
@@ -101,7 +106,7 @@ public class WebBrowser : ModuleRules
 				}
 				else
 				{
-					if (Target.Architecture == UnrealArch.Arm64 || Target.Architecture == UnrealArch.Arm64ec)
+					if (Target.Architecture == UnrealArch.Arm64)
 					{
 						RuntimeDependencies.Add("$(EngineDir)/Binaries/" + Target.Platform.ToString() + "/EpicWebHelperarm64.exe");
 					}
