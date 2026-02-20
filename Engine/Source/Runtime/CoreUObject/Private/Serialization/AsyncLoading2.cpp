@@ -541,7 +541,7 @@ static FAutoConsoleVariableRef CVarGAllowMultithreadedLoading(
 	ECVF_Default
 );
 
-#if WITH_EDITOR
+#if WITH_EDITOR || ENABLE_PGO_PROFILE
 static float GAsyncCreatePackagesFromQueueMaxTimeLimitMs = 0.0f;
 #else
 static float GAsyncCreatePackagesFromQueueMaxTimeLimitMs = 2.5f;
