@@ -151,6 +151,7 @@ struct FGenericHash
 };
 
 bool ParseHashFromHexString(EStrongHashAlgorithmID StrongHasher, std::string_view HexString, FGenericHash& Output);
+bool ParseUint64FromHexString(std::string_view HexString, uint64& Output);
 
 inline FHash160
 ToHash160(const FHash256& Other)

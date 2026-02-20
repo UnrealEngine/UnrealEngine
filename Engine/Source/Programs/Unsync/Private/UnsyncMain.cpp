@@ -151,6 +151,7 @@ InnerMain(int Argc, char** Argv)
 		App->add_option("--protocol", ProtocolName, "Explicitly specify server protocol instead of inferring it from URL")
 			->required(false)
 			->check(CLI::IsMember({"unsync", "jupiter", "horde"}));
+		App->add_flag("--no-server-announcements", GNoServerAnnouncements, "Suppress server announcement messages");
 	};
 
 	// Configure hash
@@ -367,7 +368,7 @@ InnerMain(int Argc, char** Argv)
 	SubCommands.push_back(SubPatch);
 
 	CLI::App* SubTest = Cli.add_subcommand("test", "Run internal tests");
-	SubTest->add_option("--preset", PresetUtf8, "Test preset")->default_str(PresetUtf8);
+	SubTest->add_option("Preset, --preset", PresetUtf8, "Test preset")->default_str(PresetUtf8);
 	SubCommands.push_back(SubTest);
 
 	// Configure query

@@ -45,6 +45,7 @@ CmdLogin(const FCmdLoginOptions& Options)
 	}
 
 	const FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponseResult);
+	ProxyQuery::DisplayAnnouncements(HelloResponseResult->Announcements);
 
 	TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc, Options.Remote.RecvTimeoutSeconds, RefreshThreshold);
 

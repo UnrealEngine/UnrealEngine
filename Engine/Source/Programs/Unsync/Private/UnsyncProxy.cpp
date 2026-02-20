@@ -4,6 +4,7 @@
 #include "UnsyncAuth.h"
 #include "UnsyncCompression.h"
 #include "UnsyncFile.h"
+#include "UnsyncHash.h"
 #include "UnsyncJupiter.h"
 #include "UnsyncPool.h"
 #include "UnsyncProgress.h"
@@ -816,7 +817,35 @@ FUnsyncProtocolImpl::QueryHello(FHttpConnection& HttpConnection, const FAuthDesc
 				{
 					Result.Features.bBlockDownload = true;
 				}
+				else if (Elem.string_value() == "announcements")
+				{
+					Result.Features.bAnnouncements = true;
+				}
 			}
+		}
+	}
+
+	if (auto& Field = JsonObject["announcements"]; Field.is_array())
+	{
+		for (const auto& Elem : Field.array_items())
+		{
+			if (!Elem.is_object())
+			{
+				continue;
+			}
+
+			ProxyQuery::FAnnouncement Announcement;
+
+			const auto& IdField = Elem["id"];
+			if (!IdField.is_string() || !ParseUint64FromHexString(IdField.string_value(), Announcement.Id))
+			{
+				continue;
+			}
+
+			Announcement.Level	 = Elem["level"].string_value();
+			Announcement.Message = Elem["message"].string_value();
+
+			Result.Announcements.push_back(std::move(Announcement));
 		}
 	}
 
@@ -833,6 +862,40 @@ FUnsyncProtocolImpl::QueryHello(FHttpConnection& HttpConnection, const FAuthDesc
 	Result.bConnectionEncrypted = HttpConnection.IsEncrypted();
 
 	return ResultOk(std::move(Result));
+}
+
+bool GNoServerAnnouncements = false;
+
+void
+ProxyQuery::DisplayAnnouncements(const std::vector<ProxyQuery::FAnnouncement>& Announcements)
+{
+	if (GNoServerAnnouncements || Announcements.empty())
+	{
+		return;
+	}
+
+	static std::unordered_set<uint64> DisplayedIds;
+
+	for (const FAnnouncement& Announcement : Announcements)
+	{
+		if (!DisplayedIds.insert(Announcement.Id).second)
+		{
+			continue;
+		}
+
+		if (Announcement.Level == "error")
+		{
+			UNSYNC_ERROR(L"%hs", Announcement.Message.c_str());
+		}
+		else if (Announcement.Level == "warning")
+		{
+			UNSYNC_WARNING(L"%hs", Announcement.Message.c_str());
+		}
+		else
+		{
+			UNSYNC_LOG(L"%hs", Announcement.Message.c_str());
+		}
+	}
 }
 
 TResult<ProxyQuery::FDirectoryListing>
@@ -1368,6 +1431,8 @@ FProxyPool::FProxyPool(const FRemoteDesc& InRemoteDesc, const FAuthDesc* InAuthD
 
 			Features  = Data.Features;
 			SessionId = Data.SessionId;
+
+			ProxyQuery::DisplayAnnouncements(Data.Announcements);
 		}
 
 		bValid = Response.IsOk();

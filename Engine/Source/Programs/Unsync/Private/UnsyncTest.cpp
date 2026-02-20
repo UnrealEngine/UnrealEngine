@@ -833,6 +833,48 @@ TestBasicHash()
 		UNSYNC_ASSERT(HashMap[K2] == 2);
 		UNSYNC_ASSERT(HashMap[K3] == 3);
 	}
+
+	// ParseHashFromHexString
+	{
+		FGenericHash Parsed;
+		UNSYNC_ASSERT(ParseHashFromHexString(EStrongHashAlgorithmID::Blake3_128, "2c4c1fa09b1a3459bc56ac6af6b446c8", Parsed));
+		std::string RoundTrip = BytesToHexString(Parsed.Data, Parsed.Size());
+		UNSYNC_ASSERT(RoundTrip == "2c4c1fa09b1a3459bc56ac6af6b446c8");
+
+		UNSYNC_ASSERT(ParseHashFromHexString(EStrongHashAlgorithmID::Blake3_160, "2c4c1fa09b1a3459bc56ac6af6b446c89c784cf9", Parsed));
+		RoundTrip = BytesToHexString(Parsed.Data, Parsed.Size());
+		UNSYNC_ASSERT(RoundTrip == "2c4c1fa09b1a3459bc56ac6af6b446c89c784cf9");
+
+		// Wrong length
+		UNSYNC_ASSERT(!ParseHashFromHexString(EStrongHashAlgorithmID::Blake3_128, "2c4c1fa0", Parsed));
+		// Invalid hex char
+		UNSYNC_ASSERT(!ParseHashFromHexString(EStrongHashAlgorithmID::Blake3_128, "zz4c1fa09b1a3459bc56ac6af6b446c8", Parsed));
+	}
+
+	// ParseUint64FromHexString
+	{
+		uint64 Value = 0;
+		UNSYNC_ASSERT(ParseUint64FromHexString("0000000000000000", Value));
+		UNSYNC_ASSERT(Value == 0);
+
+		UNSYNC_ASSERT(ParseUint64FromHexString("0000000000000001", Value));
+		UNSYNC_ASSERT(Value == 1);
+
+		UNSYNC_ASSERT(ParseUint64FromHexString("ffffffffffffffff", Value));
+		UNSYNC_ASSERT(Value == UINT64_MAX);
+
+		UNSYNC_ASSERT(ParseUint64FromHexString("1584c5a558e0bc7f", Value));
+		UNSYNC_ASSERT(Value == 0x1584c5a558e0bc7f);
+
+		UNSYNC_ASSERT(ParseUint64FromHexString("ABCDEF0123456789", Value));
+		UNSYNC_ASSERT(Value == 0xABCDEF0123456789);
+
+		// Wrong length
+		UNSYNC_ASSERT(!ParseUint64FromHexString("1234", Value));
+		UNSYNC_ASSERT(!ParseUint64FromHexString("00000000000000001", Value));
+		// Invalid hex char
+		UNSYNC_ASSERT(!ParseUint64FromHexString("zzzzzzzzzzzzzzzz", Value));
+	}
 }
 
 void
