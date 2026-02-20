@@ -1600,7 +1600,6 @@ void FPythonScriptPlugin::RunStartupScripts()
 		return;
 	}
 
-	bIsFullyInitialized = true;
 
 	// Run start-up scripts now
 	TArray<FString> PySysPaths;
@@ -1692,6 +1691,8 @@ void FPythonScriptPlugin::RunStartupScripts()
 		ExecPythonCommand(*DeferredCommand);
 	}
 	DeferredCommands.Reset();
+
+	bIsFullyInitialized = true;
 
 	// Notify any external listeners
 	OnPythonInitializedDelegate.Broadcast();
@@ -1896,7 +1897,8 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 	FString FileStr;
 	bool bLoaded = FFileHelper::LoadFileToString(FileStr, *ResolvedFilePath);
 #if WITH_EDITOR
-	if (CmdMenu)
+	// We don't want to update the menu entries for the recent files when running the startups scripts
+	if (CmdMenu && bIsFullyInitialized)
 	{
 		CmdMenu->OnRunFile(ResolvedFilePath, bLoaded);
 	}
