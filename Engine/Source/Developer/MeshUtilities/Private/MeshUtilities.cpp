@@ -4193,7 +4193,8 @@ public:
 				// Add an efficient way to find dupes of this vertex later for fast combining of vertices
 				FSkeletalMeshVertIndexAndZ IAndZ;
 				IAndZ.Index = RawIndex;
-				IAndZ.Z = Vertex.Position.Z;
+				const FVector3f& V = Vertex.Position;
+				IAndZ.Z = 0.30f * V.X + 0.33f * V.Y + 0.37f * V.Z;
 
 				VertIndexAndZ.Add(IAndZ);
 			}
