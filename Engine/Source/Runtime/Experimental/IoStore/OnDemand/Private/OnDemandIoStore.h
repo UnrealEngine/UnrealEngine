@@ -14,6 +14,7 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "IO/IoStoreOnDemandInternals.h"
+#include "IO/OnDemandDevelopmentExtension.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasHostGroup.h"
 #include "Misc/AES.h"
@@ -371,10 +372,12 @@ public:
 	virtual void						ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const override;
 	virtual void						OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler) override;
+	virtual void						SetDevelopmentExtension(FSharedOnDemandDevelopmentExtension Ext) override;
 	virtual void						CancelInstallRequest(FSharedInternalInstallRequest InstallRequest) override;
 	virtual void						UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority) override;
 	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;
 
+	IOnDemandDevelopmentExtension*		TryGetDevelopmentExtension() { return DevExt.Get(); }
 	TArray<FSharedOnDemandContainer>	GetContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;
 	void								FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted);
 
@@ -427,6 +430,7 @@ private:
 	bool									bTicking = false;
 	bool									bTickRequested = false;
 	TFuture<void>							TickFuture;
+	FSharedOnDemandDevelopmentExtension		DevExt;
 };
 
 } // namespace UE::IoStore

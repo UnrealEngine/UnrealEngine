@@ -33,10 +33,12 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogIas, Log, All);
 namespace UE::IoStore
 {
 
-using FSharedOnDemandIoStore		= TSharedPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
-using FWeakOnDemandIoStore			= TWeakPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
-using FSharedInternalContentHandle	= TSharedPtr<class FOnDemandInternalContentHandle, ESPMode::ThreadSafe>;
-using FSharedInternalInstallRequest	= TSharedPtr<class FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>;
+using FSharedOnDemandIoStore				= TSharedPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
+using FWeakOnDemandIoStore					= TWeakPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
+using FSharedInternalContentHandle			= TSharedPtr<class FOnDemandInternalContentHandle, ESPMode::ThreadSafe>;
+using FSharedInternalInstallRequest			= TSharedPtr<class FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>;
+using FSharedOnDemandDevelopmentExtension	= TSharedPtr<class IOnDemandDevelopmentExtension, ESPMode::ThreadSafe>;
+;
 
 /** Interface for on-demand request types. */
 class FOnDemandRequest
@@ -707,6 +709,8 @@ public:
 	 * Useful for analytics that are better reported as single events.
 	 */
 	virtual void OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler) = 0;
+	/** Set the development extension. */
+	virtual void SetDevelopmentExtension(FSharedOnDemandDevelopmentExtension Ctx) { }
 
 private:
 	/** Initialize the I/O store. Called after the I/O store factory module feature has been registered. */

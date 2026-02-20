@@ -35,6 +35,10 @@
 #include "Tasks/Task.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 
+#if !UE_BUILD_SHIPPING
+#include "IO/OnDemandDevelopmentExtension.h"
+#endif
+
 #if WITH_IOSTORE_ONDEMAND_TESTS
 #include "Algo/Find.h"
 #include "TestHarness.h"
@@ -77,23 +81,6 @@ namespace CVars
 		GIoStoreOnDemandEnableDefrag,
 		TEXT("Whether to enable defrag when purging")
 	);
-}
-
-///////////////////////////////////////////////////////////////////////////////
-static void LogUnreferencedChunk(const FIoChunkId& ChunkId, bool bLogAsWarning)
-{
-#if !UE_BUILD_SHIPPING
-	TUtf8StringBuilder<128> Filename;
-	TStringBuilder<128> Msg;
-
-	Msg << TEXT("Trying to load unreferenced chunk, PackageName='");
-	TryConvertChunkIdToPackageName(ChunkId, Filename, Msg);
-	Msg << TEXT("' Filename='") << Filename << TEXT("'");
-	Msg << TEXT(" ChunkId='") << ChunkId << TEXT("' (") << LexToString(ChunkId.GetChunkType()) << TEXT(")");
-
-	UE_CLOGFMT(bLogAsWarning,  LogIoStoreOnDemand, Warning, "{Msg}", Msg);
-	UE_CLOGFMT(!bLogAsWarning, LogIoStoreOnDemand, VeryVerbose, "{Msg}", Msg);
-#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2610,13 +2597,25 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	{
 		if (ErrorCode == EIoErrorCode::NotInstalled)
 		{
-			const bool bLogAsWarning = IsDevModeEnabled();
-			LogUnreferencedChunk(Request->ChunkId, bLogAsWarning);
-			if (!IsDevModeEnabled())
+#if !UE_BUILD_SHIPPING
+			if (IOnDemandDevelopmentExtension* Ext = IoStore.TryGetDevelopmentExtension())
 			{
-				CompleteRequest(Request, EIoErrorCode::NotInstalled);
-				return true;
+				TUtf8StringBuilder<128> Filename;
+				TStringBuilder<128> Sb;
+				FStringView PackageName = TryConvertChunkIdToPackageName(Request->ChunkId, Filename, Sb);
+
+				if (Ext->GetUnreferencedIoChunkStatus(
+					Request->ChunkId,
+					Filename.ToView(),
+					PackageName,
+					IsDevModeEnabled()) != EIoErrorCode::NotInstalled)
+				{
+					return false;
+				}
 			}
+#endif			
+			CompleteRequest(Request, EIoErrorCode::NotInstalled);
+			return true;
 		}
 		return false;
 	}

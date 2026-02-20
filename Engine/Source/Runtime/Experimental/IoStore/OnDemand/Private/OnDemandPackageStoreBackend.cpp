@@ -16,36 +16,12 @@
 #include "OnDemandIoStore.h"
 #include "OnDemandMisc.h"
 
+#if !UE_BUILD_SHIPPING
+#include "IO/OnDemandDevelopmentExtension.h"
+#endif
+
 namespace UE::IoStore
 {
-
-///////////////////////////////////////////////////////////////////////////////
-static void LogUnreferencedPackage(FName PackageName, const FPackageId& PackageId, bool bLogAsWarning)
-{
-#if !UE_BUILD_SHIPPING
-	// Only log when querying the package store from the loader
-	if (!IsInAsyncLoadingThread() && !IsInParallelLoadingThread())
-	{
-		return;
-	}
-
-	TStringBuilder<128> Msg;
-	Msg << TEXT("Trying to load unreferenced package '");
-	if (PackageName.IsNone())
-	{
-		TUtf8StringBuilder<128> Filename;
-		TryConvertChunkIdToPackageName(CreatePackageDataChunkId(PackageId), Filename, Msg);
-	}
-	else
-	{
-		Msg << PackageName.ToString();
-	}
-	Msg << TEXT("' (") << PackageId << TEXT(")");
-
-	UE_CLOGFMT(bLogAsWarning,  LogIoStoreOnDemand, Warning, "{Msg}", Msg);
-	UE_CLOGFMT(!bLogAsWarning, LogIoStoreOnDemand, VeryVerbose, "{Msg}", Msg);
-#endif
-}
 
 ///////////////////////////////////////////////////////////////////////////////
 class FOnDemandPackageStoreBackend final
@@ -190,26 +166,48 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntry(
 	FName PackageName,
 	FPackageStoreEntry& OutPackageStoreEntry)
 {
-	if (const FOnDemandPackageStoreEntry* PackageEntry = FindPackageEntry(PackageId, OutPackageStoreEntry))
+	const FOnDemandPackageStoreEntry* PackageEntry = FindPackageEntry(PackageId, OutPackageStoreEntry);
+	if (PackageEntry == nullptr)
 	{
-		if (PackageEntry->IsReferenced || IsPackageStreamingEnabled())
-		{
-			return EPackageStoreEntryStatus::Ok;
-		}
-
-		const bool bLogAsWarning = IsDevModeEnabled();
-		LogUnreferencedPackage(PackageName, PackageId, bLogAsWarning);
-
-		if (IsDevModeEnabled())
-		{
-			// Return missing to let lower priority backends resolve the package store entry
-			return EPackageStoreEntryStatus::Missing;
-		}
-
-		return EPackageStoreEntryStatus::NotInstalled;
+		return EPackageStoreEntryStatus::Missing;
 	}
-	
-	return EPackageStoreEntryStatus::Missing;
+
+	if (PackageEntry->IsReferenced || IsPackageStreamingEnabled())
+	{
+		return EPackageStoreEntryStatus::Ok;
+	}
+
+	EPackageStoreEntryStatus EntryStatus = EPackageStoreEntryStatus::NotInstalled;
+#if !UE_BUILD_SHIPPING
+	if (TSharedPtr<FOnDemandIoStore> Pinned = OnDemandIoStore.Pin(); Pinned.IsValid())
+	{
+		if (IOnDemandDevelopmentExtension* Ext = Pinned->TryGetDevelopmentExtension())
+		{
+			if (PackageName.IsNone())
+			{
+				TUtf8StringBuilder<128> Filename;
+				TStringBuilder<128> Sb;
+
+				if (FStringView PackageNameView =
+					TryConvertChunkIdToPackageName(CreatePackageDataChunkId(PackageId), Filename, Sb);
+					PackageNameView.IsEmpty() == false)
+				{
+					PackageName = FName(PackageNameView);
+				}
+			}
+
+			if (EPackageStoreEntryStatus Override = Ext->GetUnreferencedPackageStoreEntryStatus(
+				PackageName,
+				PackageId,
+				OutPackageStoreEntry,
+				IsDevModeEnabled()); Override == EPackageStoreEntryStatus::Missing)
+			{
+				EntryStatus = Override;
+			}
+		}
+	}
+#endif
+	return EntryStatus;
 }
 
 EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntryInternal(

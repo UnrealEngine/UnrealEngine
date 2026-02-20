@@ -2012,6 +2012,11 @@ void FOnDemandIoStore::OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler Eve
 	OnDemandSetImmediateAnalyticHandler(MoveTemp(EventHandler));
 }
 
+void FOnDemandIoStore::SetDevelopmentExtension(TSharedPtr<IOnDemandDevelopmentExtension> Ext)
+{
+	DevExt = Ext;
+}
+
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////
