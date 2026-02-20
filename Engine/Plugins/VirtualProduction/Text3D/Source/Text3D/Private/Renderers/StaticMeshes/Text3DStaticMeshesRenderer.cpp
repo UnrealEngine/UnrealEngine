@@ -41,9 +41,9 @@ void UText3DStaticMeshesRenderer::OnCreate()
 		TextRoot->DetachFromComponent(DetachRule);
 		TextRoot->AttachToComponent(TextComponent, AttachRule);
 
-		if (TextRoot->GetOwner() != Owner)
+		if (TextRoot->GetOuter() != this)
 		{
-			TextRoot->Rename(nullptr, Owner, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			TextRoot->Rename(nullptr, this, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 		}
 	}
 
