@@ -974,7 +974,7 @@ void FOutputLogTextLayoutMarshaller::AppendPendingMessagesToTextLayout()
 
 	for (int32 MessageIndex = NextPendingMessageIndex; MessageIndex < CurrentMessagesCount; ++MessageIndex)
 	{
-		const TSharedPtr<FOutputLogMessage> Message = Messages[MessageIndex];
+		const TSharedPtr<FOutputLogMessage>& Message = Messages[MessageIndex];
 		const int32 LineIndex = TextLayout->GetLineModels().Num() + NumAddedMessages;
 
 		if (!Message)
@@ -1223,6 +1223,15 @@ void SOutputLog::Construct( const FArguments& InArgs, bool bCreateDrawerDockButt
 #endif
 
 	bShouldCreateDrawerDockButton = bCreateDrawerDockButton;
+
+	if (InArgs._InitialLogFilter)
+	{
+		Filter = *InArgs._InitialLogFilter;
+	}
+	if (InArgs._InitialLogFilterSettings)
+	{
+		Filter.ApplySettings(*InArgs._InitialLogFilterSettings);
+	}
 	BuildInitialLogCategoryFilter(InArgs);
 
 	bShouldShowLoggingLimitMenu = InArgs._EnableLoggingLimitMenu;
@@ -1231,7 +1240,7 @@ void SOutputLog::Construct( const FArguments& InArgs, bool bCreateDrawerDockButt
 
 	OnCloseConsole = InArgs._OnCloseConsole;
 
-	MessagesTextMarshaller = FOutputLogTextLayoutMarshaller::Create(InArgs._Messages, &Filter);
+	MessagesTextMarshaller = FOutputLogTextLayoutMarshaller::Create(InArgs._Messages ? *InArgs._Messages : TArray< TSharedPtr<FOutputLogMessage> >{}, &Filter);
 
 	MessagesTextBox = SNew(SMultiLineEditableTextBox)
 		.Style(FOutputLogStyle::Get(), "Log.TextBox")
@@ -1800,10 +1809,19 @@ void SOutputLog::BuildInitialLogCategoryFilter(const FArguments& InArgs)
 {
 	Filter.AllowLogCategoryCallback = InArgs._AllowInitialLogCategory;
 
-	for (const auto& Message : InArgs._Messages)
+	if (InArgs._Messages && InArgs._AllowInitialLogCategory.IsBound()) // There is no need to process the log categories now if this is not bound, as adding the messages will do it for us
 	{
-		const bool bIsDeselectedByDefault = InArgs._AllowInitialLogCategory.IsBound() && !InArgs._AllowInitialLogCategory.Execute(Message->Category);
-		Filter.AddAvailableLogCategory(Message->Category, bIsDeselectedByDefault ? false : TOptional<bool>());
+		bool bCategoryAlreadyInSet;
+		TSet<FName> CategoryNames;
+		for (const TSharedPtr<FOutputLogMessage>& Message : *InArgs._Messages)
+		{
+			CategoryNames.Add(Message->Category, &bCategoryAlreadyInSet);
+			if (!bCategoryAlreadyInSet)
+			{
+				const bool bIsDeselectedByDefault = !InArgs._AllowInitialLogCategory.Execute(Message->Category);
+				Filter.AddAvailableLogCategory(Message->Category, bIsDeselectedByDefault ? false : TOptional<bool>());
+			}
+		}
 	}
 
 	for (auto DefaultCategorySelectionIt = InArgs._DefaultCategorySelection.CreateConstIterator(); DefaultCategorySelectionIt; ++DefaultCategorySelectionIt)
@@ -2426,20 +2444,25 @@ FReply SOutputLog::OnDockInLayoutClicked()
 
 ECheckBoxState FOutputLogFilter::AreAllCategoriesSelected() const
 {
-	int32 Count = 0;
-	for (const FOutputLogCategorySettings& Item : Categories)
+	int32 NumCategoriesEnabled = 0;
+	for (const TPair<FName, FOutputLogCategorySettings>& Pair : Categories)
 	{
-		if (Item.bEnabled)
+		const FOutputLogCategorySettings& Category = Pair.Value;
+		if (Category.bEnabled)
 		{
-			Count++; 
+			++NumCategoriesEnabled;
+		}
+		else if (NumCategoriesEnabled > 0)
+		{
+			return ECheckBoxState::Undetermined; // We have both enabled and disabled ones, no need to continue
 		}
 	}
 	
-	if (Count == Categories.Num())
+	if (NumCategoriesEnabled == Categories.Num())
 	{
 		return ECheckBoxState::Checked;
 	}
-	if (Count == 0)
+	if (NumCategoriesEnabled == 0)
 	{
 		return ECheckBoxState::Unchecked;
 	}
@@ -2487,7 +2510,7 @@ void FOutputLogFilter::ExportSettings(FOutputLogFilterSettings& OutSettings) con
 	}
 	else
 	{
-		OutSettings.Categories = Categories;
+		OutSettings.Categories = GetCategoryFilters();
 	}
 }
 
@@ -2528,61 +2551,43 @@ ELogLevelFilter FOutputLogFilter::GetMessageLevelFilter(const TSharedPtr<FOutput
 	}
 }
 
-void FOutputLogFilter::AddAvailableLogCategory(const FName& LogCategory, TOptional<bool> InitiallySelected)
+TArray<FOutputLogCategorySettings> FOutputLogFilter::GetCategoryFilters() const
+{
+#if UE_SLATE_TRACE_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FOutputLogFilter::GetCategoryFilters, SlateChannel);
+#endif
+
+	if (bCategoriesNeedSorting)
+	{
+		const_cast<FOutputLogFilter*>(this)->Categories.KeyStableSort(FNameLexicalLess());
+		bCategoriesNeedSorting = false;
+	}
+	TArray<FOutputLogCategorySettings> CategoryFilters;
+	Categories.GenerateValueArray(CategoryFilters);
+	return CategoryFilters;
+}
+
+void FOutputLogFilter::AddAvailableLogCategory(const FName& LogCategory, const TOptional<bool>& InitiallySelected)
 {
 #if UE_SLATE_TRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FOutputLogFilter::AddAvailableLogCategory, SlateChannel);
 #endif
 
-	const int32 InsertIndex = Algo::LowerBoundBy(Categories, LogCategory, &FOutputLogCategorySettings::Name,
-		[](const FName& A, const FName& B)
-		{
-			return A.Compare(B) < 0;
-		});
-
-	const bool bCategoryExists = InsertIndex < Categories.Num() && Categories[InsertIndex].Name == LogCategory;
-	if (bCategoryExists)
+	if (!Categories.Contains(LogCategory))
 	{
-		return;
+		Categories.Add(LogCategory, { LogCategory, InitiallySelected.Get(bSelectNewCategories) });
+		bCategoriesNeedSorting = true;
 	}
-
-	const bool bEnabled = InitiallySelected.IsSet()
-		? InitiallySelected.GetValue()
-		: (bSelectNewCategories && (!AllowLogCategoryCallback.IsBound() || AllowLogCategoryCallback.Execute(LogCategory)));
-
-	Categories.EmplaceAt(InsertIndex, LogCategory, bEnabled);
 }
 
 bool FOutputLogFilter::IsLogCategoryAvailable(const FName& LogCategory) const
 {
-	return FindCategoryFilter(LogCategory) != nullptr;
-}
-
-FOutputLogCategorySettings* FOutputLogFilter::FindCategoryFilter(const FName& LogCategory)
-{
-	const int32 FoundIndex = Algo::BinarySearchBy(Categories, LogCategory, &FOutputLogCategorySettings::Name,
-		[](const FName& A, const FName& B)
-		{
-			return A.Compare(B) < 0;
-		});
-	
-	return FoundIndex != INDEX_NONE ? &Categories[FoundIndex] : nullptr;
-}
-
-const FOutputLogCategorySettings* FOutputLogFilter::FindCategoryFilter(const FName& LogCategory) const
-{
-	const int32 FoundIndex = Algo::BinarySearchBy(Categories, LogCategory, &FOutputLogCategorySettings::Name,
-		[](const FName& A, const FName& B)
-		{
-			return A.Compare(B) < 0;
-		});
-
-	return FoundIndex != INDEX_NONE ? &Categories[FoundIndex] : nullptr;
+	return Categories.Find(LogCategory) != nullptr;
 }
 
 void FOutputLogFilter::SetLogCategoryEnabled(const FName& LogCategory, bool bEnabled)
 {
-	if (FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
+	if (FOutputLogCategorySettings* CategoryFilter = Categories.Find(LogCategory))
 	{
 		CategoryFilter->bEnabled = bEnabled;
 	}
@@ -2594,15 +2599,16 @@ void FOutputLogFilter::SetLogCategoryEnabled(const FName& LogCategory, bool bEna
 
 void FOutputLogFilter::SetAllCategoriesEnabled(bool bEnabled)
 {
-	for (FOutputLogCategorySettings& Item : Categories)
+	for (TPair<FName, FOutputLogCategorySettings>& Pair : Categories)
 	{
-		Item.bEnabled = bEnabled;
+		FOutputLogCategorySettings& Category = Pair.Value;
+		Category.bEnabled = bEnabled;
 	}
 }
 
 void FOutputLogFilter::ToggleLogCategory(const FName& LogCategory)
 {
-	if (FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
+	if (FOutputLogCategorySettings* CategoryFilter = Categories.Find(LogCategory))
 	{
 		CategoryFilter->bEnabled = !CategoryFilter->bEnabled;
 	}
@@ -2614,7 +2620,7 @@ void FOutputLogFilter::ToggleLogCategory(const FName& LogCategory)
 
 bool FOutputLogFilter::IsLogCategoryEnabled(const FName& LogCategory) const
 {
-	if (const FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
+	if (const FOutputLogCategorySettings* CategoryFilter = Categories.Find(LogCategory))
 	{
 		return CategoryFilter->bEnabled;
 	}

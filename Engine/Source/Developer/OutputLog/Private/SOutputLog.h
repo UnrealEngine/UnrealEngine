@@ -243,18 +243,18 @@ private:
 */
 struct FOutputLogFilter
 {
+	/** Set of Verbosity levels that will show all regardless of category filter */
+	TSet<ELogVerbosity::Type> IgnoreFilterVerbosities;
+
+	/** If set, checks if a category is allowed to log or not */
+	FAllowLogCategoryCallback AllowLogCategoryCallback;
+
 	ELogLevelFilter MessagesFilter = ELogLevelFilter::Enabled;
 	ELogLevelFilter WarningsFilter = ELogLevelFilter::Enabled;
 	ELogLevelFilter ErrorsFilter = ELogLevelFilter::Enabled;
 
-	/** Set of Verbosity levels that will show all regardless of category filter */
-	TSet<ELogVerbosity::Type> IgnoreFilterVerbosities;
-
 	/** Whether newly added categories should begin as selected. */
 	bool bSelectNewCategories = true;
-
-	/** If set, checks if a category is allowed to log or not */
-	FAllowLogCategoryCallback AllowLogCategoryCallback;
 
 	/** Enable all filters by default */
 	FOutputLogFilter() : TextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString)
@@ -278,10 +278,17 @@ struct FOutputLogFilter
 	/** Returns Evaluator syntax errors (if any) */
 	FText GetSyntaxErrors() const { return TextFilterExpressionEvaluator.GetFilterErrorText(); }
 
-	const TArray<FOutputLogCategorySettings>& GetCategoryFilters() const { return Categories; }
+	/** Returns the list of category settings sorted by Name. Ends up sorting the Categories Map if needed */
+	TArray<FOutputLogCategorySettings> GetCategoryFilters() const;
+
+	/** Returns the map of categories */
+	const TMap<FName, FOutputLogCategorySettings>& GetCategories() const
+	{
+		return Categories;
+	}
 
 	/** Adds a Log Category to the list of available categories, if it isn't already present */
-	void AddAvailableLogCategory(const FName& LogCategory, TOptional<bool> InitiallySelected = TOptional<bool>());
+	void AddAvailableLogCategory(const FName& LogCategory, const TOptional<bool>& InitiallySelected = TOptional<bool>());
 
 	/** Returns true if the specified log category is in the list of available categories */
 	bool IsLogCategoryAvailable(const FName& LogCategory) const;
@@ -301,15 +308,14 @@ struct FOutputLogFilter
 	void ClearSelectedLogCategories();
 	
 private:
-	FOutputLogCategorySettings* FindCategoryFilter(const FName& LogCategory);
-	const FOutputLogCategorySettings* FindCategoryFilter(const FName& LogCategory) const;
 	ELogLevelFilter GetMessageLevelFilter(const TSharedPtr<FOutputLogMessage>& Message) const;
-	
+
+	mutable bool bCategoriesNeedSorting = false;
+	/** All categories the filter is aware of */
+	TMap<FName, FOutputLogCategorySettings> Categories;
+
 	/** Expression evaluator that can be used to perform complex text filter queries */
 	FTextFilterExpressionEvaluator TextFilterExpressionEvaluator;
-
-	/** All categories the filter is aware of */
-	TArray<FOutputLogCategorySettings> Categories;
 };
 
 /**
@@ -329,7 +335,13 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnClearLog)
 
 		/** All messages captured before this log window has been created */
-		SLATE_ARGUMENT( TArray< TSharedPtr<FOutputLogMessage> >, Messages )
+		SLATE_ARGUMENT_DEFAULT( const TArray< TSharedPtr<FOutputLogMessage> >*, Messages) = nullptr;
+
+		/** The default Filter to apply to the OutputLog */
+		SLATE_ARGUMENT_DEFAULT( const FOutputLogFilter*, InitialLogFilter ) = nullptr;
+
+		/** The default FilterSettings to apply to the OutputLog */
+		SLATE_ARGUMENT_DEFAULT( const FOutputLogFilterSettings*, InitialLogFilterSettings ) = nullptr;
 
 		/**  */
 		SLATE_ARGUMENT_DEFAULT( EOutputLogSettingsMenuFlags, SettingsMenuFlags ) = EOutputLogSettingsMenuFlags::None;
@@ -434,9 +446,6 @@ protected:
 	/** The editable text showing all log messages */
 	TSharedPtr< SSearchBox > FilterTextBox;
 
-	/** True if the user has scrolled the window upwards */
-	bool bIsUserScrolled;
-
 	FSimpleDelegate OnClearLogDelegate; 
     FSimpleDelegate OnCloseConsole;
 
@@ -525,13 +534,16 @@ protected:
 
 	FDelegateHandle SettingsWatchHandle;
 
+	int32 LoggingLineLimit = 10000;
+
+	/** True if the user has scrolled the window upwards */
+	bool bIsUserScrolled = false;
+
 	bool bShouldCreateDrawerDockButton = false;
 
 	bool bShouldShowLoggingLimitMenu = false;
 
 	bool bEnableLoggingLimit = false;
-
-	int32 LoggingLineLimit = 10000;
 };
 
 /** Output log text marshaller to convert an array of FOutputLogMessages into styled lines to be consumed by an FTextLayout */

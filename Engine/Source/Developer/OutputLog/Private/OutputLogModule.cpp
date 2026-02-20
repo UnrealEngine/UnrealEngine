@@ -110,8 +110,9 @@ private:
 
 TSharedRef<SDockTab> FOutputLogModule::SpawnOutputLogTab(const FSpawnTabArgs& Args)
 {
-	TSharedRef<SOutputLog> NewLog = SNew(SOutputLog, false).Messages(OutputLogHistory->GetMessages());
-	NewLog->UpdateOutputLogFilter(GetDefault<UOutputLogSettings>()->OutputLogTabFilter);
+	TSharedRef<SOutputLog> NewLog = SNew(SOutputLog, false)
+			.Messages(&OutputLogHistory->GetMessages())
+			.InitialLogFilterSettings(&GetDefault<UOutputLogSettings>()->OutputLogTabFilter);
 
 	OutputLog = NewLog;
 
@@ -120,7 +121,7 @@ TSharedRef<SDockTab> FOutputLogModule::SpawnOutputLogTab(const FSpawnTabArgs& Ar
 		.Label(NSLOCTEXT("OutputLog", "TabTitle", "Output Log"))
 		.OnPersistVisualState_Raw(this, &FOutputLogModule::SaveDockedTabSettings)
 		[
-			NewLog
+			MoveTemp(NewLog)
 		];
 
 	OutputLogTab = NewTab;
@@ -249,9 +250,8 @@ TSharedRef<SWidget> FOutputLogModule::MakeOutputLogDrawerWidget(const FSimpleDel
 					OutputLogModule->OnOutputLogDrawerCleared.Broadcast();
 				}
 			})
-			.Messages(OutputLogHistory->GetMessages());
-
-		OutputLogDrawerPinned->UpdateOutputLogFilter(*OutputLogFilterCache);
+			.Messages(&OutputLogHistory->GetMessages())
+			.InitialLogFilter(OutputLogFilterCache.Get());
 
 		OutputLogDrawer = OutputLogDrawerPinned;
 	}
@@ -263,7 +263,7 @@ TSharedRef<SWidget> FOutputLogModule::MakeOutputLogWidget(const FOutputLogCreati
 {
 	return SNew(SOutputLog, Params.bCreateDockInLayoutButton)
 			.OnCloseConsole(Params.OnCloseConsole)
-			.Messages(OutputLogHistory->GetMessages())
+			.Messages(&OutputLogHistory->GetMessages())
 			.SettingsMenuFlags(Params.SettingsMenuCreationFlags)
 			.DefaultCategorySelection(Params.DefaultCategorySelection)
 			.AllowInitialLogCategory(Params.AllowAsInitialLogCategory)
