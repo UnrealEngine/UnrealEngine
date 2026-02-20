@@ -63,7 +63,7 @@ bool FPVImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
  
-	if (!PV::Utilities::IsValidPVData(Collection))
+	if (!PV::Utilities::IsValidGrowthData(Collection))
 	{
 		PCGLog::LogErrorOnGraph(FText::FromString(FString::Format(TEXT("Invalid data in the imported json {0}"), { SkeletonFilePath})), InContext);
 		return true;

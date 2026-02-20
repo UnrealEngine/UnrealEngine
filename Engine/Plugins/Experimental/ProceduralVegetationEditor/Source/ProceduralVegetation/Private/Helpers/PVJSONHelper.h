@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -491,6 +492,106 @@ namespace PV
 		FillPlantProfilesData(Collection, GroupNames::PlantProfilesGroup, GlobalAttributes);
 
 		FillFoliageData(Collection, PrimitiveAttributes, FilePath);
+
+		Facades::FMetaInfoFacade MetaInfoFacade(Collection);
+		MetaInfoFacade.CreateGuid(FilePath);
+
+		OutErrorMessage = "";
+		return true;
+	}
+
+	static bool LoadGrowthDataJsonToCollection(FManagedArrayCollection& Collection, const FString& FilePath, FString& OutErrorMessage)
+	{
+		FString MegaPlantsData;
+		if (!FFileHelper::LoadFileToString(MegaPlantsData, *FilePath))
+		{
+			OutErrorMessage = TEXT("Failed to open skeleton file");
+			return false;
+		}
+
+		TSharedPtr<FJsonObject> LoadedData = MakeShareable(new FJsonObject);
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(MegaPlantsData), LoadedData))
+		{
+			OutErrorMessage = TEXT("Failed to deserialize JSON file for skeleton");
+			return false;
+		}
+
+		TArray<FString> RequiredJSONPaths = {
+			TEXT("points.positions"),
+			TEXT("points.attributes.budDirection.values"),
+			TEXT("primitives.points"),
+			TEXT("primitives.attributes.parents.values"),
+			TEXT("primitives.attributes.children.values"),
+			TEXT("primitives.attributes.branchNumber.values"),
+		};
+
+		for (const FString& Path : RequiredJSONPaths)
+		{
+			if (!HasJsonFieldPath(LoadedData, Path))
+			{
+				OutErrorMessage = FString::Printf(TEXT("Failed to find required path in JSON file: %s"), *Path);
+				return false;
+			}
+		}
+
+		const TSharedPtr<FJsonObject>& Points = LoadedData->GetObjectField(TEXT("points"));
+		const TSharedPtr<FJsonObject>& PointAttributes = Points->GetObjectField(TEXT("attributes"));
+
+		const TArray<TSharedPtr<FJsonValue>>& PointPositions = Points->GetArrayField(TEXT("positions"));
+
+		const TArray<TSharedPtr<FJsonValue>>* PointScales = Invoke([&]()
+		{
+			const TArray<TSharedPtr<FJsonValue>>* OutPointScales = nullptr;
+			const TSharedPtr<FJsonObject>* PScaleObject = nullptr;
+			if (PointAttributes->TryGetObjectField(TEXT("pscale"), PScaleObject))
+			{
+				(*PScaleObject)->TryGetArrayField(TEXT("values"), OutPointScales);
+			}
+			return OutPointScales;
+		});
+
+		Collection.AddGroup(GroupNames::PointGroup);
+		Collection.AddElements(PointPositions.Num(), GroupNames::PointGroup);
+
+		TManagedArray<FVector3f>& PositionArray = Collection.AddAttribute<FVector3f>(AttributeNames::PointPosition, GroupNames::PointGroup);
+		TManagedArray<float>& ScaleArray = Collection.AddAttribute<float>("Scale", GroupNames::PointGroup);
+
+		for (int32 PointIndex = 0; PointIndex < PointPositions.Num(); ++PointIndex)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& PointPosition = PointPositions[PointIndex]->AsArray();
+
+			const FVector3f Position = FVector3f(PointPosition[0]->AsNumber(), PointPosition[2]->AsNumber(), PointPosition[1]->AsNumber()) * 100.0f;
+			const float Scale = PointScales ? (*PointScales)[PointIndex]->AsNumber() * 100.0f : 0.f;
+
+			PositionArray[PointIndex] = Position;
+			ScaleArray[PointIndex] = Scale;
+		}
+
+		const TSharedPtr<FJsonObject>& Primitives = LoadedData->GetObjectField(TEXT("primitives"));
+		const TSharedPtr<FJsonObject>& PrimitiveAttributes = Primitives->GetObjectField(TEXT("attributes"));
+		const TArray<TSharedPtr<FJsonValue>>& PrimitivesPoints = Primitives->GetArrayField(TEXT("points"));
+
+		Collection.AddGroup(GroupNames::BranchGroup);
+		Collection.AddElements(PrimitivesPoints.Num(), GroupNames::BranchGroup);
+
+		TManagedArray<TArray<int32>>& PointsArray = Collection.AddAttribute<TArray<int32>>(
+			PV::AttributeNames::BranchPoints, PV::GroupNames::BranchGroup);
+
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitivesPoints.Num(); ++PrimitiveIndex)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& PrimitivePoints = PrimitivesPoints[PrimitiveIndex]->AsArray();
+			for (const TSharedPtr<FJsonValue>& PrimitivePoint : PrimitivePoints)
+			{
+				PointsArray[PrimitiveIndex].Add(PrimitivePoint->AsNumber());
+			}
+		}
+
+		Collection.AddGroup(GroupNames::DetailsGroup);
+		Collection.AddElements(1, GroupNames::DetailsGroup);
+
+		FillAttributes(Collection, GroupNames::PointGroup, PointAttributes);
+		FillAttributes(Collection, GroupNames::BranchGroup, PrimitiveAttributes);
+		FillDetailsAttributes(Collection, GroupNames::DetailsGroup, LoadedData->GetObjectField(TEXT("globalAttributes")));
 
 		Facades::FMetaInfoFacade MetaInfoFacade(Collection);
 		MetaInfoFacade.CreateGuid(FilePath);

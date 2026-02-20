@@ -253,7 +253,7 @@ namespace PV::Facades
 		FBranchFacade BranchFacade(VertexPointIds.GetConstCollection());
 		FPlantFacade PlantFacade(VertexPointIds.GetConstCollection());
 
-		if (!(Utilities::IsValidPVData(VertexPointIds.GetConstCollection()) && PlantFacade.IsValid()))
+		if (!(Utilities::IsValidGrowthData(VertexPointIds.GetConstCollection()) && PlantFacade.IsValid()))
 		{
 			return false;	
 		}

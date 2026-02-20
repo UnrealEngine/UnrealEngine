@@ -283,7 +283,7 @@ namespace PV::Utilities
 		return FLinearColor(HueDeg, 1, 1).HSVToLinearRGB();
 	};
  
-	bool IsValidPVData(const FManagedArrayCollection& Collection)
+	bool IsValidGrowthData(const FManagedArrayCollection& Collection)
 	{
 		Facades::FPointFacade PointFacade = Facades::FPointFacade(Collection);
 		Facades::FBranchFacade BranchFacade = Facades::FBranchFacade(Collection);

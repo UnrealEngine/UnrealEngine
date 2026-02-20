@@ -59,7 +59,7 @@ TArray<FPCGPinProperties> UPVPresetLoaderSettings::OutputPinProperties() const
 	{
 		for (const auto& [VariantName, VariantData] : Preset->Variants)
 		{
-			if (PV::Utilities::IsValidPVData(VariantData))
+			if (PV::Utilities::IsValidGrowthData(VariantData))
 			{
 				FPCGPinProperties& Pin = Properties.Emplace_GetRef(*VariantName, GetOutputPinTypeIdentifier());
 				Pin.bAllowMultipleData = false;
@@ -116,7 +116,7 @@ bool FPVPresetLoaderElement::ExecuteInternal(FPCGContext* InContext) const
 	bool bValidDataExist = false;
 	for (const auto& [VariantName, VariantData] : Settings->Preset->Variants)
 	{
-		if (PV::Utilities::IsValidPVData(VariantData))
+		if (PV::Utilities::IsValidGrowthData(VariantData))
 		{
 			UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 			OutVariantData->Initialize(CopyTemp(VariantData));

@@ -316,6 +316,124 @@ namespace PV::AttributesHelper
 	// Re-computes the point- ground gradient, scale gradient, plant gradient, and branch gradient.
 	PROCEDURALVEGETATION_API extern void ComputeGradients(const FComputeGradientsAttributes& InAttributes);
 
+	struct FComputePointGroundGradientAttributes
+	{
+		PV::FPointGroundGradientAttributeView PointGroundGradient;
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot;
+
+		FComputePointGroundGradientAttributes(const FComputeGradientsAttributes& InComputeGradientsAttributes)
+			: PointGroundGradient(InComputeGradientsAttributes.PointGroundGradient)
+			, PointLengthFromRoot(InComputeGradientsAttributes.PointLengthFromRoot)
+		{
+		}
+
+		FComputePointGroundGradientAttributes(
+			PV::FPointGroundGradientAttributeView InPointGroundGradient,
+			PV::FPointLengthFromRootAttributeConstView InPointLengthFromRoot)
+			: PointGroundGradient(InPointGroundGradient)
+			, PointLengthFromRoot(InPointLengthFromRoot)
+		{
+		}
+
+		FComputePointGroundGradientAttributes(FManagedArrayCollection& InCollection)
+			: PointGroundGradient(PV::FPointGroundGradientAttribute::FindAttribute(InCollection))
+			, PointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(InCollection))
+		{
+		}
+
+		bool IsValid() const { return PointGroundGradient && PointLengthFromRoot; }
+	};
+
+	PROCEDURALVEGETATION_API extern void ComputePointGroundGradient(const FComputePointGroundGradientAttributes& InAttributes);
+
+	struct FComputePointScaleGradientAttributes
+	{
+		PV::FPointScaleGradientAttributeView PointScaleGradient;
+		PV::FPointScaleAttributeConstView PointScale;
+
+		FComputePointScaleGradientAttributes(const FComputeGradientsAttributes& InComputeGradientsAttributes)
+			: PointScaleGradient(InComputeGradientsAttributes.PointScaleGradient)
+			, PointScale(InComputeGradientsAttributes.PointScale)
+		{
+		}
+
+		FComputePointScaleGradientAttributes(
+			PV::FPointScaleGradientAttributeView InPointScaleGradient,
+			PV::FPointScaleAttributeConstView InPointScale)
+			: PointScaleGradient(InPointScaleGradient)
+			, PointScale(InPointScale)
+		{
+		}
+
+		FComputePointScaleGradientAttributes(FManagedArrayCollection& InCollection)
+			: PointScaleGradient(PV::FPointScaleGradientAttribute::FindAttribute(InCollection))
+			, PointScale(PV::FPointScaleAttribute::FindAttribute(InCollection))
+		{
+		}
+
+		bool IsValid() const { return PointScaleGradient && PointScale; }
+	};
+
+	PROCEDURALVEGETATION_API extern void ComputePointScaleGradient(const FComputePointScaleGradientAttributes& InAttributes);
+
+	struct FComputePointPlantAndBranchGradientAttributes
+	{
+		PV::FPointPlantGradientAttributeView PointPlantGradient;
+		PV::FPointBranchGradientAttributeView PointBranchGradient;
+		PV::FBranchPointsAttributeConstView BranchPoints;
+		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
+		PV::FBranchNumberAttributeConstView BranchNumber;
+		PV::FBranchChildrenAttributeConstView BranchChildren;
+
+		FComputePointPlantAndBranchGradientAttributes(const FComputeGradientsAttributes& InComputeGradientsAttributes)
+			: PointPlantGradient(InComputeGradientsAttributes.PointPlantGradient)
+			, PointBranchGradient(InComputeGradientsAttributes.PointBranchGradient)
+			, BranchPoints(InComputeGradientsAttributes.BranchPoints)
+			, BranchParentNumber(InComputeGradientsAttributes.BranchParentNumber)
+			, BranchNumber(InComputeGradientsAttributes.BranchNumber)
+			, BranchChildren(InComputeGradientsAttributes.BranchChildren)
+		{
+		}
+
+		FComputePointPlantAndBranchGradientAttributes(
+			PV::FPointPlantGradientAttributeView InPointPlantGradient,
+			PV::FPointBranchGradientAttributeView InPointBranchGradient,
+			PV::FBranchPointsAttributeConstView InBranchPoints,
+			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
+			PV::FBranchNumberAttributeConstView InBranchNumber,
+			PV::FBranchChildrenAttributeConstView InBranchChildren)
+			: PointPlantGradient(InPointPlantGradient)
+			, PointBranchGradient(InPointBranchGradient)
+			, BranchPoints(InBranchPoints)
+			, BranchParentNumber(InBranchParentNumber)
+			, BranchNumber(InBranchNumber)
+			, BranchChildren(InBranchChildren)
+		{
+		}
+
+		FComputePointPlantAndBranchGradientAttributes(FManagedArrayCollection& InCollection)
+			: PointPlantGradient(PV::FPointPlantGradientAttribute::FindAttribute(InCollection))
+			, PointBranchGradient(PV::FPointBranchGradientAttribute::FindAttribute(InCollection))
+			, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(InCollection))
+			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(InCollection))
+			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(InCollection))
+			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(InCollection))
+		{
+		}
+
+		bool IsValid() const
+		{
+			return PointPlantGradient
+				&& PointBranchGradient
+				&& BranchPoints
+				&& BranchParentNumber
+				&& BranchNumber
+				&& BranchChildren;
+		}
+	};
+
+	PROCEDURALVEGETATION_API extern void ComputePointPlantAndBranchGradient(const FComputePointPlantAndBranchGradientAttributes& InAttributes);
+
 	struct FComputeBudStatusAttributes
 	{ 
 		PV::FBudStatusAttributeView BudStatus;

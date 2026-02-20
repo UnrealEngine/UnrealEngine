@@ -277,8 +277,8 @@ void PV::AttributesHelper::ComputeBudHormoneLevels(const FComputeBudHormoneLevel
 		const float Gradient = InAttributes.PointPlantGradient[PointIndex];
 		const float InverseGradient = 1.f - Gradient;
 
-		InAttributes.BudHormoneLevels[PointIndex].Apical = FMath::GetMappedRangeValueClamped(FVector2f(0.75, 1.0), FVector2f(0, 1), InverseGradient);
-		InAttributes.BudHormoneLevels[PointIndex].Axillary = 0;
+		InAttributes.BudHormoneLevels[PointIndex].Apical = 1;
+		InAttributes.BudHormoneLevels[PointIndex].Axillary = FMath::GetMappedRangeValueClamped(FVector2f(0, 1), FVector2f(0.35, 1.0), InverseGradient);
 		InAttributes.BudHormoneLevels[PointIndex].AxillaryInhibition = 0;
 		InAttributes.BudHormoneLevels[PointIndex].Radical = 0;
 		InAttributes.BudHormoneLevels[PointIndex].Ethylene = Gradient;
@@ -295,9 +295,20 @@ void PV::AttributesHelper::ComputeGradients(const FComputeGradientsAttributes& I
 		return;
 	}
 
+	ComputePointGroundGradient(InAttributes);
+	ComputePointScaleGradient(InAttributes);
+	ComputePointPlantAndBranchGradient(InAttributes);
+}
+
+void PV::AttributesHelper::ComputePointGroundGradient(const FComputePointGroundGradientAttributes& InAttributes)
+{
+	if (!InAttributes.IsValid())
+	{
+		return;
+	}
+
 	const float* MaxLengthFromRoot = Algo::MaxElement(InAttributes.PointLengthFromRoot);
-	const float* MaxPointScale = Algo::MaxElement(InAttributes.PointScale);
-	if (MaxLengthFromRoot == nullptr || MaxPointScale == nullptr || *MaxLengthFromRoot == 0 || *MaxPointScale == 0)
+	if (MaxLengthFromRoot == nullptr || *MaxLengthFromRoot == 0)
 	{
 		return;
 	}
@@ -307,10 +318,37 @@ void PV::AttributesHelper::ComputeGradients(const FComputeGradientsAttributes& I
 		const float LengthFromRoot = InAttributes.PointLengthFromRoot[PointIndex];
 		const float LengthFromRootAlpha = LengthFromRoot / *MaxLengthFromRoot;
 		InAttributes.PointGroundGradient[PointIndex] = 1.0 - LengthFromRootAlpha;
+	}
+}
 
+void PV::AttributesHelper::ComputePointScaleGradient(const FComputePointScaleGradientAttributes& InAttributes)
+{
+	if (!InAttributes.IsValid())
+	{
+		return;
+	}
+
+	const float* MaxPointScale = Algo::MaxElement(InAttributes.PointScale);
+	if (MaxPointScale == nullptr || *MaxPointScale == 0)
+	{
+		return;
+	}
+
+	for (int32 PointIndex = 0; PointIndex < InAttributes.PointScaleGradient.Num(); PointIndex++)
+	{
 		const float PointScale = InAttributes.PointScale[PointIndex];
 		const float PointScaleAlpha = PointScale / *MaxPointScale;
 		InAttributes.PointScaleGradient[PointIndex] = PointScaleAlpha;
+	}
+}
+
+void PV::AttributesHelper::ComputePointPlantAndBranchGradient(const FComputePointPlantAndBranchGradientAttributes& InAttributes)
+{
+	using namespace PV::PlantTraversalHelper;
+
+	if (!InAttributes.IsValid())
+	{
+		return;
 	}
 
 	// PlantGradient - A gradient from 1-0 where the tip of each branch is 0, and the base of each branch is whatever the gradient of the parent branch is at that point.
@@ -379,7 +417,11 @@ void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& I
 			else if (InAttributes.BranchPoints[BranchIndex][0] == PointIndex
 				&& GetBranchParentIndex(InAttributes.BranchParentNumber, InAttributes.BranchNumber, BranchIndex) == INDEX_NONE) // Is plant root point
 			{
+				BudStatusView.Axillary = 1;
 				BudStatusView.Seed = 1;
+				BudStatusView.Dormant = 1;
+				BudStatusView.Triggered = 0;
+				BudStatusView.NumTriggered = 0;
 			}
 			else
 			{

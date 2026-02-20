@@ -5,8 +5,6 @@
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationModule.h"
 #include "Helpers/PCGSettingsHelpers.h"
-#include "Helpers/PVFoliageJSONHelper.h"
-#include "Helpers/PVJSONHelper.h"
 
 #define LOCTEXT_NAMESPACE "PVSubgraph"
 
