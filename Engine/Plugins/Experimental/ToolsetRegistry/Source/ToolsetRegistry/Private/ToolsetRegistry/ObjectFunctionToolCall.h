@@ -2,12 +2,13 @@
 
 #pragma once
 
-#include "Templates/SharedPointer.h"
+#include "Async/Future.h"
+#include "Dom/JsonObject.h"
 #include "Misc/NotNull.h"
 #include "Misc/TVariant.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
-#include "Dom/JsonObject.h"
 
 //
 // UE::ToolsetRegistry::FObjectFunctionToolCall
@@ -57,17 +58,18 @@ namespace UE::ToolsetRegistry
 		 *		this must be supplied with JSON that provides those required params. Otherwise, an
 		 *		error will result. If the function this class was initialized with has no required 
 		 *		params, then this does not need to be supplied.
-		 * @return Tool call result. (See above). When tool result does not have an error -
+		 * @return Tool call result future. (See above). When tool result does not have an error -
  		 *		Returned objects will either be (1) the object itself, or (2) a value named 
  		 *		'returnValue' inside an object. And this may be null if (1) function does not 
  		 *		return a value, or (2) if function does return a value and that return value 
  		 *		is null.
 		 */
-		FToolCallResult Execute(const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson = 
-			TOptional<FFunctionInputParamsJson>()) const;
+		TFuture<FToolCallResult> Execute(
+			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson = 
+				TOptional<FFunctionInputParamsJson>()) const;
 
 	private:
-		TValueOrError<const TSharedRef<FJsonObject>, const FString> 
+		TValueOrError<TSharedRef<FJsonObject>, FString> 
 		BuildValidFunctionInputParamsJsonObject(
 			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const;
 

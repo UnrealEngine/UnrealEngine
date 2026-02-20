@@ -13,15 +13,16 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
-
-#include "Tests/ToolsetRegistryTestSchemaBuilder.h"
-#include "Tests/ToolsetRegistryTestFlags.h"
+#include "Templates/SharedPointer.h"
 
 #include "BPToolsetRegistry.h"
 #include "ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "Tests/ToolsetRegistryTestSchemaBuilder.h"
+#include "Tests/ToolsetRegistryTestFlags.h"
+#include "Tests/UntilFutureCommand.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 const FString FakeToolsetName(TEXT("ToolsetRegistry.FakeToolset"));
@@ -460,20 +461,25 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteTool",
 	ToolsetRegistryTest::Flags)
 
-bool FBlueprintLibraryToolsetTestExecuteTool::RunTest(const FString& UnusedParameters)
+	bool FBlueprintLibraryToolsetTestExecuteTool::RunTest(const FString& UnusedParameters)
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
+	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
 
-	FString Result;
-	FString Error;
-
-	Toolset->InvokeTool(FakeToolName, FakeToolsetInput, Result, Error);
-	TestTrue("Tool execution returns no error", Error.IsEmpty());
-
-	FString ExpectedOutput = FString(TEXT(R"({"returnValue":"hello"})"));
-	TestEqual("Tool execution returns expected output", Result, ExpectedOutput);
+	AddCommand(
+		new UE::ToolsetRegistry::Internal::FUntilFutureCommand<
+				TValueOrError<FString, FString>>(
+			Toolset->ExecuteTool(FakeToolName, FakeToolsetInput),
+			[this](TValueOrError<FString, FString>&& Result) -> void
+			{
+				if (TestTrue(TEXT("Tool has value"), Result.HasValue()))
+				{
+					TestEqual(TEXT("Tool execution returns expected output"),
+						Result.GetValue(),
+						TEXT(R"({"returnValue":"hello"})"));
+				}
+			}));
 	return true;
 }
 

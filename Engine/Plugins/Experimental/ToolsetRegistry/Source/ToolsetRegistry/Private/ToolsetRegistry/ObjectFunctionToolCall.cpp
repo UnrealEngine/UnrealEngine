@@ -8,10 +8,13 @@
 #include "Engine/EngineTypes.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Templates/UnrealTemplate.h"
 #include "ToolsetJson.h"
 #include "UObject/FieldIterator.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ValueOrErrorFuture.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -272,21 +275,21 @@ namespace UE::ToolsetRegistry
 		return FObjectFunctionToolCall(InInstanceObject, Function);
 	}
 
-	FObjectFunctionToolCall::FToolCallResult FObjectFunctionToolCall::Execute(
+	TFuture<FObjectFunctionToolCall::FToolCallResult> FObjectFunctionToolCall::Execute(
 		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const
 	{
+		using FJsonObjectOrErrorFuture = TValueOrErrorFuture<TSharedPtr<FJsonObject>>;
+
 		// Get function input params JSON as a JSON object.
 		TSharedPtr<FJsonObject> FunctionInputParamsJsonObject;
-		if (const TValueOrError<const TSharedRef<FJsonObject>, const FString> JsonObjectOrError =
+		TValueOrError<TSharedRef<FJsonObject>, FString> JsonObjectOrError =
 			BuildValidFunctionInputParamsJsonObject(FunctionInputParamsJson);
-			JsonObjectOrError.HasError())
+		if (JsonObjectOrError.HasError())
 		{
-			return MakeError(JsonObjectOrError.GetError());
+			auto Error = JsonObjectOrError.StealError();
+			return FJsonObjectOrErrorFuture::MakeError(MoveTemp(Error));
 		}
-		else
-		{
-			FunctionInputParamsJsonObject = JsonObjectOrError.GetValue();
-		}
+		FunctionInputParamsJsonObject = JsonObjectOrError.GetValue();
 
 		// Allocate the frame memory.
 		uint8* FrameMemory;
@@ -327,7 +330,7 @@ namespace UE::ToolsetRegistry
 				FunctionInputParamsJsonObject.ToSharedRef(), Function, FrameMemory))
 		{
 			// Caller error. Ill-formed incoming function input params JSON. 
-			return MakeError(FString::Printf(TEXT(
+			return FJsonObjectOrErrorFuture::MakeError(FString::Printf(TEXT(
 				"Function \"%s\", "
 				"could not convert incoming function input params Json to a UStruct. "
 				"Incoming function input params Json may be incorrect or contain unsupported "
@@ -343,19 +346,24 @@ namespace UE::ToolsetRegistry
 		MaybeSetWorldContextPropertyInFrameMemory(Function, FrameMemory);
 
 		// Invoke function.
-		// TODO: A lot of this logic is duplicated from ScriptCore and should be ported to use existing function invocation logic.
+		// TODO: A lot of this logic is duplicated from ScriptCore and should be ported to use 
+		// existing function invocation logic.
 		FFrame StackFrame(InstanceObject, Function, FrameMemory, nullptr,
 			Function->ChildProperties);
 
-		// If the function has out parameters, fill the stack frame's out parameter info with the info for those params 
+		// If the function has out parameters, fill the stack frame's out parameter info with the 
+		// info for those params.
 		if (Function->HasAnyFunctionFlags(FUNC_HasOutParms))
 		{
 			FOutParmRec** LastOut = &StackFrame.OutParms;
-			for (FProperty* Property = (FProperty*)(Function->ChildProperties); Property && (Property->PropertyFlags & (CPF_Parm)) == CPF_Parm; Property = (FProperty*)Property->Next)
+			for (FProperty* Property = (FProperty*)(Function->ChildProperties);
+				Property && (Property->PropertyFlags & (CPF_Parm)) == CPF_Parm;
+				Property = (FProperty*)Property->Next)
 			{
-				// this is used for optional parameters - the destination address for out parameter values is the address of the calling function
-				// so we'll need to know which address to use if we need to evaluate the default parm value expression located in the new function's
-				// bytecode
+				// This is used for optional parameters - the destination address for out parameter
+				// values is  the address of the calling function so we'll need to know which 
+				// address to use if we need to evaluate the default param value expression located
+				// in the new function's bytecode.
 				if (Property->HasAnyPropertyFlags(CPF_OutParm))
 				{
 					CA_SUPPRESS(6263)
@@ -400,12 +408,9 @@ namespace UE::ToolsetRegistry
 
 		if (!ErrorMessage.IsEmpty())
 		{
-			return MakeError(ErrorMessage);
+			return FJsonObjectOrErrorFuture::MakeError(MoveTemp(ErrorMessage));
 		}
-		else
-		{
-			return MakeValue(ReturnJsonObject);
-		}
+		return FJsonObjectOrErrorFuture::MakeValue(MoveTemp(ReturnJsonObject));
 	}
 
 	TSharedPtr<FJsonObject> FObjectFunctionToolCall::MakeReturnObject(
@@ -428,7 +433,7 @@ namespace UE::ToolsetRegistry
 		return ReturnJsonObject;
 	}
 
-	TValueOrError<const TSharedRef<FJsonObject>, const FString>
+	TValueOrError<TSharedRef<FJsonObject>, FString>
 		FObjectFunctionToolCall::BuildValidFunctionInputParamsJsonObject(
 			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const
 	{

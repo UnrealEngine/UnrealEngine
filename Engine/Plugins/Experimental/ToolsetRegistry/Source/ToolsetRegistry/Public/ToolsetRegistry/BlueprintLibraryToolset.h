@@ -4,9 +4,14 @@
 
 #include "CoreMinimal.h"
 
+#include "Async/Future.h"
+#include "Containers/Map.h"
+#include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
-#include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/Class.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "ToolsetRegistry/Toolset.h"
 
@@ -19,7 +24,7 @@ namespace UE::ToolsetRegistry
 	// Wraps a Blueprint Function Library for use as a Toolset.
 	class FBlueprintLibraryToolset : public FToolset
 	{
-	  public:
+	public:
 		UE_API FBlueprintLibraryToolset(UClass* LibraryClass);
 
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
@@ -49,18 +54,6 @@ namespace UE::ToolsetRegistry
 			return ToolsetClass.Pin() ? ToolsetClass->GetToolTipText().ToString() : FString();
 		}
 
-		// Invoke a tool in this toolset by name.
-		//
-		// Expected to be called by the toolset registry ExecuteTool method, so
-		// ToolName should be the unqualified function name.
-		//
-		// Returns JSON result in OutResult unless there was an error.
-		//
-		// Returns error message in OutError if there was error in invocation.
-		UE_API void InvokeTool(
-			const FString& ToolName, const FString& JsonInput,
-			FString& OutResult, FString& OutError);
-
 		UE_API TArray<FString> GetToolNames();
 
 		// Whether the toolset has a valid set of tools.
@@ -69,8 +62,7 @@ namespace UE::ToolsetRegistry
 		// Get qualified name for toolset class.
 		UE_API static FString GetToolsetClassName(UClass* InClass);
 
-	  private:
-
+	private:
 		// The wrapped toolset function library
 		TWeakObjectPtr<UClass> ToolsetClass;
 

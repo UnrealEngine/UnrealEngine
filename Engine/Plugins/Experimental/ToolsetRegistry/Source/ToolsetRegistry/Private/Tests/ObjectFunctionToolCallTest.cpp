@@ -8,7 +8,7 @@
 #include "Serialization/JsonWriter.h"
 
 #include "Tests/ToolsetRegistryTestFlags.h"
-
+#include "Tests/UntilFutureCommand.h"
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
@@ -37,13 +37,56 @@ namespace UE::ToolsetRegistry
 				UE_LOG(LogToolsetRegistry, Error, TEXT("Json \"%s\" is invalid."), Name);
 			}
 		}
+		
+		// Ensure a tool call result has no error.
+		bool TestHasNoError(FAutomationTestBase& Test, FObjectFunctionToolCall::FToolCallResult& Result)
+		{
+			const FString* Error = Result.TryGetError();
+			return !Error || Test.TestEqual(TEXT("Tool call result has no error."), *Error, TEXT(""));
+		}
+
+		// Ensure a tool call result has a valid value.
+		TSharedPtr<FJsonObject> TestHasValue(
+			FAutomationTestBase& Test, FObjectFunctionToolCall::FToolCallResult& Result)
+		{
+			TSharedPtr<FJsonObject> JsonObject;
+			if (TestHasNoError(Test, Result) &&
+				Test.TestTrue(TEXT("Tool call result has value."), Result.HasValue()))
+			{
+				JsonObject = Result.GetValue();
+				Test.TestTrue(TEXT("Tool call result has valid value."), JsonObject.IsValid());
+#if DEBUG_PRINT_JSONS_TO_LOG
+				if (JsonObject)
+				{
+					PrintJsonToLog(TEXT("Tool call result value"), JsonObject.ToSharedRef());
+				}
+#endif  // DEBUG_PRINT_JSONS_TO_LOG
+			}
+			return JsonObject;
+		}
+
+		// Ensure a tool call result JSON object has a returnValue field.
+		TSharedPtr<FJsonObject> TestHasReturnValueField(
+			FAutomationTestBase& Test, FObjectFunctionToolCall::FToolCallResult& Result,
+			EJson JsonType)	
+		{
+			TSharedPtr<FJsonObject> JsonObject = TestHasValue(Test, Result);
+			if (JsonObject &&
+				!Test.TestTrue(
+					TEXT("Tool call result has returnValue."),
+					JsonObject->HasTypedField(TEXT("returnValue"), JsonType)))
+			{
+				JsonObject.Reset();
+			}
+			return JsonObject;
+		}
 	}
 
 	// Test function with required param.
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FObjectFunctionToolCallTestExecuteToolCallFunctionWithRequiredParam,
-		"AI.ToolsetRegistry.ToolCall.ExecuteToolCallFunctionWithRequiredParam",
+		"AI.ToolsetRegistry.ObjectFunctionToolCall.ExecuteToolCallFunctionWithRequiredParam",
 		ToolsetRegistryTest::Flags);
 
 	bool FObjectFunctionToolCallTestExecuteToolCallFunctionWithRequiredParam::RunTest(
@@ -66,65 +109,28 @@ namespace UE::ToolsetRegistry
 		// Execute.
 
 		const FObjectFunctionToolCall ToolCall =
-			FObjectFunctionToolCall::ConstructWithNamedClassFunction(InstanceObject.Get(), FunctionName);
+			FObjectFunctionToolCall::ConstructWithNamedClassFunction(
+				InstanceObject.Get(), FunctionName);
 
 		FObjectFunctionToolCall::FFunctionInputParamsJson FunctionInputParamsJson;
 		FunctionInputParamsJson.Set<FString>(FunctionInputParamsJsonString);
-		const FObjectFunctionToolCall::FToolCallResult ToolCallResult =
-			ToolCall.Execute(FunctionInputParamsJson);
 
-		if (!TestTrue("Execute tool call result does not have error.",
-			!ToolCallResult.HasError()))
-		{
-			UE_LOG(LogToolsetRegistry, Error, TEXT("Tool call error - %s"),
-				*ToolCallResult.GetError());
-			return false;
-		}
-		if (!TestTrue("Execute tool call result has value.",
-			ToolCallResult.HasValue()))
-		{
-			return false;
-		}
-
-		const TSharedPtr<FJsonObject> JsonObject = ToolCallResult.GetValue();
-
-		if (!TestTrue("Execute tool call result has valid value.",
-			JsonObject.IsValid()))
-		{
-			return false;
-		}
-
-#if DEBUG_PRINT_JSONS_TO_LOG
-		PrintJsonToLog(TEXT("ToolCallWithRequiredParamReturnedJsonObject"),
-			JsonObject.ToSharedRef());
-#endif
-
-		if (!TestTrue("Return object is not empty (has values.)",
-			JsonObject->Values.Num() > 0))
-		{
-			return false;
-		}
-		if (!TestTrue(TEXT("Return object has float returnValue."),
-			JsonObject->HasTypedField(TEXT("returnValue"), EJson::Number)))
-		{
-			return false;
-		}
-
-		// Check.
-
-		const float ReturnValueFloat =
-			JsonObject->GetNumberField(TEXT("returnValue"));
-		const float ReturnValueFloatExpected =
-			InstanceObject->TestFuncWithRequiredParam(FunctionInputFloatValue);
-		const FString TestMessage = FString::Printf(TEXT("Return value %f is expected value %f."),
-			ReturnValueFloat, ReturnValueFloatExpected);
-		if (!TestTrue(TestMessage,
-			ReturnValueFloat == ReturnValueFloatExpected))
-		{
-			return false;
-		}
-
-		// Success.
+		AddCommand(
+			new UE::ToolsetRegistry::Internal::FUntilFutureCommand<
+					FObjectFunctionToolCall::FToolCallResult>(
+				ToolCall.Execute(FunctionInputParamsJson),
+				[this, InstanceObject](
+					FObjectFunctionToolCall::FToolCallResult&& ToolCallResult) -> void
+				{
+					TSharedPtr<FJsonObject> JsonObject =
+						TestHasReturnValueField(*this, ToolCallResult, EJson::Number);
+					if (!JsonObject) return;
+					TestNearlyEqual(
+						TEXT("Tool call result value's returnValue"),
+						static_cast<float>(JsonObject->GetNumberField(TEXT("returnValue"))),
+						InstanceObject->TestFuncWithRequiredParam(FunctionInputFloatValue),
+						0.0001f);
+				}));
 
 		return true;
 	}
@@ -133,7 +139,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FObjectFunctionToolCallTestExecuteToolCallFunctionWithOptionalParam,
-		"AI.ToolsetRegistry.ToolCall.ExecuteToolCallFunctionOptionalParam",
+		"AI.ToolsetRegistry.ObjectFunctionToolCall.ExecuteToolCallFunctionOptionalParam",
 		ToolsetRegistryTest::Flags);
 
 	bool FObjectFunctionToolCallTestExecuteToolCallFunctionWithOptionalParam::RunTest(
@@ -154,67 +160,29 @@ namespace UE::ToolsetRegistry
 
 		const TOptional<FObjectFunctionToolCall> ToolCall =
 			FObjectFunctionToolCall::ConstructWithNamedClassFunction(InstanceObject.Get(), FunctionName);
-		if (!TestTrue("Tool call created from class and function name.",
+		if (!TestTrue(TEXT("Tool call created from class and function name."),
 			ToolCall.IsSet()))
 		{
 			return false;
 		}
 
-		const FObjectFunctionToolCall::FToolCallResult ToolCallResult = ToolCall->Execute();
+		AddCommand(
+			new UE::ToolsetRegistry::Internal::FUntilFutureCommand<
+					FObjectFunctionToolCall::FToolCallResult>(
+				ToolCall->Execute(),
+				[this, InstanceObject](
+					FObjectFunctionToolCall::FToolCallResult&& ToolCallResult) -> void
+				{
+					TSharedPtr<FJsonObject> JsonObject =
+						TestHasReturnValueField(*this, ToolCallResult, EJson::Number);
+					if (!JsonObject) return;
 
-		if (!TestTrue("Execute tool call result does not have error.",
-			!ToolCallResult.HasError()))
-		{
-			UE_LOG(LogToolsetRegistry, Error, TEXT("Tool call error - %s"),
-				*ToolCallResult.GetError());
-			return false;
-		}
-		if (!TestTrue("Execute tool call result has value.",
-			ToolCallResult.HasValue()))
-		{
-			return false;
-		}
-
-		const TSharedPtr<FJsonObject> JsonObject = ToolCallResult.GetValue();
-
-		if (!TestTrue("Execute tool call result has valid value.",
-			JsonObject.IsValid()))
-		{
-			return false;
-		}
-
-#if DEBUG_PRINT_JSONS_TO_LOG
-		PrintJsonToLog(TEXT("ToolCallWithOptionalParamReturnedJsonObject"),
-			JsonObject.ToSharedRef());
-#endif
-
-		if (!TestTrue("Return object is not empty (has values.)",
-			JsonObject->Values.Num() > 0))
-		{
-			return false;
-		}
-		if (!TestTrue(TEXT("Return object has float returnValue."),
-			JsonObject->HasTypedField(TEXT("returnValue"), EJson::Number)))
-		{
-			return false;
-		}
-
-		// Check.
-
-		const float ReturnValueFloat =
-			JsonObject->GetNumberField(TEXT("returnValue"));
-		const float ReturnValueFloatExpected =
-			InstanceObject->TestFuncWithOptionalParam();
-		const FString TestMessage =
-			FString::Printf(TEXT("Return value %f is expected value %f."), ReturnValueFloat, ReturnValueFloatExpected);
-		if (!TestTrue(TestMessage,
-			ReturnValueFloat == ReturnValueFloatExpected))
-		{
-			return false;
-		}
-
-		// Success.
-
+					TestNearlyEqual(
+						TEXT("Tool call result value's returnValue"),
+						static_cast<float>(JsonObject->GetNumberField(TEXT("returnValue"))),
+						InstanceObject->TestFuncWithOptionalParam(),
+						0.0001f);
+				}));
 		return true;
 	}
 

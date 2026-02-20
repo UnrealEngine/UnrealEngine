@@ -3,6 +3,7 @@
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 
 #include "Async/Future.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -11,13 +12,14 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
-#include "Blueprint/BlueprintExceptionInfo.h"
-#include "ToolsetRegistryDelegateHandle.h"
+#include "Templates/UnrealTemplate.h"
 
+#include "ToolsetRegistryDelegateHandle.h"
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistry/ValueOrErrorFuture.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -147,24 +149,6 @@ namespace UE::ToolsetRegistry
 			? FBlueprintLibraryToolset::GetToolsetClassName(LibraryClass) : FString();
 	}
 
-	TFuture<TValueOrError<FString, FString>> FBlueprintLibraryToolset::ExecuteTool(
-		const FString& ToolName, const FString& JsonInput)
-	{
-		FString ToolResult;
-		FString ToolError;
-		InvokeTool(ToolName, JsonInput, ToolResult, ToolError);
-		if (ToolError.IsEmpty())
-		{
-			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
-				MakeValue(ToolResult)).GetFuture();
-		}
-		else
-		{
-			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
-				MakeError(ToolError)).GetFuture();
-		}
-	}
-
 	FString FBlueprintLibraryToolset::GetToolsetJsonSchema() const
 	{
 		TSharedPtr<FJsonObject> Schema = GenerateSchema();
@@ -228,23 +212,24 @@ namespace UE::ToolsetRegistry
 		}
 	}
 
-	void FBlueprintLibraryToolset::InvokeTool(const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError)
+	TFuture<TValueOrError<FString, FString>> FBlueprintLibraryToolset::ExecuteTool(
+		const FString& ToolName, const FString& JsonInput)
 	{
-		OutResult.Empty();
-		OutError.Empty();
+		using namespace UE::ToolsetRegistry::Internal;
+
 		TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
 		if (!Toolset)
 		{
-			OutError = FString(TEXT("Invalid Toolset Class"));
-			return;
+			return FStringValueOrErrorFuture::MakeError(TEXT("Invalid Toolset Class"));
 		}
 
 		TSharedPtr<FObjectFunctionToolCall>* ToolCallPtr = Tools.Find(ToolName);
 		if (!ToolCallPtr)
 		{
-			OutError = FString::Printf(TEXT("Unknown tool %s"), *ToolName);
-			return;
+			return FStringValueOrErrorFuture::MakeError(
+				FString::Printf(TEXT("Unknown tool %s"), *ToolName));
 		}
+
 		TSharedPtr<FObjectFunctionToolCall> ToolCall = *ToolCallPtr;
 		check(ToolCall);
 
@@ -253,30 +238,45 @@ namespace UE::ToolsetRegistry
 
 		// Capture script errors raised by the tool during execution. Note: script errors raised by
 		// tools running outside of the game thread will not be captured correctly.
-		FToolCallScriptExceptionHandler ExceptionHandler;
+		auto ExceptionHandler = MakeShared<FToolCallScriptExceptionHandler>();
 		ensureAlways(IsInGameThread());
 
-		FObjectFunctionToolCall::FToolCallResult ToolCallResult = ToolCall->Execute(JsonParams);
-		if (ToolCallResult.HasError())
-		{
-			OutError = ToolCallResult.StealError();
-			return;
-		}
-		else if (FString ScriptException = ExceptionHandler.GetException();
-		         !ScriptException.IsEmpty())
-		{
-			// If the tool raised an error, return that.
-			OutError = ScriptException;
-			return;
-		}
-		check(ToolCallResult.HasValue());
-		TSharedPtr<FJsonObject> ResultValue = ToolCallResult.StealValue();
-		if (!ResultValue.IsValid())
-		{
-			OutError = FString::Printf(TEXT("Unable to serialize result from executing tool %s"), *ToolName);
-			return;
-		}
-		OutResult = UE::ToolsetRegistry::Internal::JsonToString(ResultValue.ToSharedRef());
+		FString ToolNameCopy = ToolName;
+		return ToolCall->Execute(JsonParams).Next(
+			[
+				Toolset,  // Capture to keep alive.
+				ToolCall = ToolCall,
+				ExceptionHandler = ExceptionHandler,
+				ToolNameCopy = ToolNameCopy
+			](
+				FObjectFunctionToolCall::FToolCallResult&& ToolCallResult) ->
+					TValueOrError<FString, FString>
+			{
+				ensureAlways(IsInGameThread());
+				if (ToolCallResult.HasError())
+				{
+					return MakeError(ToolCallResult.StealError());
+				}
+				else if (
+					FString ScriptException = ExceptionHandler->GetException();
+					!ScriptException.IsEmpty())
+				{
+					// If the tool raised an error, return that.
+					return MakeError(MoveTemp(ScriptException));
+				}
+				check(ToolCallResult.HasValue());
+				TSharedPtr<FJsonObject> ResultValue = ToolCallResult.StealValue();
+				if (!ResultValue.IsValid())
+				{
+					return MakeError(
+						FString::Printf(
+							TEXT("Unable to serialize result from executing tool %s"),
+							*ToolNameCopy));
+				}
+				return MakeValue(
+					UE::ToolsetRegistry::Internal::JsonToString(ResultValue.ToSharedRef()));
+			});
+
 	}
 
 	TArray<FString> FBlueprintLibraryToolset::GetToolNames()
