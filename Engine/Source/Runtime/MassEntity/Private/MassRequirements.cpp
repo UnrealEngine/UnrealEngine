@@ -315,6 +315,11 @@ void FMassFragmentRequirements::ExportRequirements(FMassExecutionRequirements& O
 	OutRequirements.RequiredAnyTags += RequiredAnyTags;
 	OutRequirements.RequiredNoneTags += RequiredNoneTags;
 	// not exporting optional tags by design
+
+	// we treat all sparse elements access as ReadWrite, at the moment. 
+	OutRequirements.SparseElements.Write += RequiredAllSparseElements;
+	OutRequirements.SparseElements.Write += RequiredAnySparseElements;
+	OutRequirements.SparseElements.Write += RequiredOptionalSparseElements;
 }
 
 void FMassFragmentRequirements::Reset()

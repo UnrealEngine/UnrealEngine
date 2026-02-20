@@ -31,13 +31,13 @@ struct TMassExecutionAccess
 
 	T& operator[](const uint32 OpIndex)
 	{
-		check(OpIndex <= EMassAccessOperation::MAX);
+		check(OpIndex < EMassAccessOperation::MAX);
 		return OpIndex == EMassAccessOperation::Read ? Read : Write;
 	}
 
 	const T& operator[](const uint32 OpIndex) const
 	{
-		check(OpIndex <= EMassAccessOperation::MAX);
+		check(OpIndex < EMassAccessOperation::MAX);
 		return OpIndex == EMassAccessOperation::Read ? Read : Write;
 	}
 
@@ -78,6 +78,8 @@ struct FMassExecutionRequirements
 	TMassExecutionAccess<FMassSharedFragmentBitSet> SharedFragments;
 	TMassExecutionAccess<FMassConstSharedFragmentBitSet> ConstSharedFragments;
 	TMassExecutionAccess<FMassExternalSubsystemBitSet> RequiredSubsystems;
+	/** Sparse elements - treated like indirect fragments (archetype-agnostic access) */
+	TMassExecutionAccess<FMassElementBitSet> SparseElements;
 	FMassTagBitSet RequiredAllTags;
 	FMassTagBitSet RequiredAnyTags;
 	FMassTagBitSet RequiredNoneTags;
@@ -161,6 +163,7 @@ private:
 		TMassExecutionAccess<FResourceAccess> ChunkFragmentsAccess;
 		TMassExecutionAccess<FResourceAccess> SharedFragmentsAccess;
 		TMassExecutionAccess<FResourceAccess> RequiredSubsystemsAccess;
+		TMassExecutionAccess<FResourceAccess> SparseElementsAccess;
 		TConstArrayView<FNode> AllNodesView;
 
 		template<typename TBitSet>
