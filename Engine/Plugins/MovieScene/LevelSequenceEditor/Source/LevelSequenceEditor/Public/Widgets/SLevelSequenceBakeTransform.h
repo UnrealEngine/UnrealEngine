@@ -11,25 +11,28 @@ class ISequencer;
 class IStructureDetailsView;
 class SWindow;
 
-DECLARE_DELEGATE_RetVal_OneParam(FReply, SBakeTransformOnBake, FBakingAnimationKeySettings);
+#define UE_API LEVELSEQUENCEEDITOR_API
 
-/** Widget allowing baking controls from one space to another */
-class SBakeTransformWidget : public SCompoundWidget
+DECLARE_DELEGATE_RetVal_OneParam(FReply, SLevelSequenceBakeTransformOnBake, FBakingAnimationKeySettings);
+
+/** Widget that displays bake options for baking transforms */
+class SLevelSequenceBakeTransform : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SBakeTransformWidget)
+	SLATE_BEGIN_ARGS(SLevelSequenceBakeTransform)
 		: _Sequencer(nullptr)
-		{}
+		{
+		}
 		SLATE_ARGUMENT(ISequencer*, Sequencer)
 		SLATE_ARGUMENT(FBakingAnimationKeySettings, Settings)
-		SLATE_EVENT(SBakeTransformOnBake, OnBake)
+		SLATE_EVENT(SLevelSequenceBakeTransformOnBake, OnBake)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SBakeTransformWidget() override = default;
+	UE_API void Construct(const FArguments& InArgs);
+	virtual ~SLevelSequenceBakeTransform() override = default;
 
-	FReply OpenDialog(bool bModal = true);
+	UE_API FReply OpenDialog(bool bModal = true);
 	void CloseDialog();
 
 private:
@@ -42,3 +45,5 @@ private:
 	TWeakPtr<SWindow> DialogWindow;
 	TSharedPtr<IStructureDetailsView> DetailsView;
 };
+
+#undef UE_API

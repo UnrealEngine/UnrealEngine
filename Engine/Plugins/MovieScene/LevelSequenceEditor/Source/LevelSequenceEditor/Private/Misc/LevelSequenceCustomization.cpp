@@ -3,6 +3,7 @@
 #include "Misc/LevelSequenceCustomization.h"
 
 #include "ActorTreeItem.h"
+#include "BakingAnimationKeySettings.h"
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
@@ -30,6 +31,7 @@
 #include "SequencerCommands.h"
 #include "SequencerSettings.h"
 #include "SequencerUtilities.h"
+#include "Widgets/SLevelSequenceBakeTransform.h"
 
 #define LOCTEXT_NAMESPACE "LevelSequenceCustomization"
 
@@ -103,6 +105,10 @@ void FLevelSequenceCustomization::BindCommands()
 		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::FixActorReferences));
 
 	CommandList->MapAction(
+		Commands.BakeTransform,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::BakeTransform));
+
+	CommandList->MapAction(
 		Commands.AddActorsToBinding,
 		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::AddActorsToBinding),
 		FCanExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::AreAnyActorsSelected));
@@ -134,6 +140,7 @@ TSharedPtr<FExtender> FLevelSequenceCustomization::CreateActionsMenuExtender()
 		"SequenceOptions", EExtensionHook::First, CommandList,
 		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
 			{
+				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().BakeTransform);
 				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ImportFBX);
 				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ExportFBX);
 			}));
@@ -208,6 +215,51 @@ void FLevelSequenceCustomization::FixActorReferences()
 	{
 		FSequencerUtilities::FixActorReferences(Sequencer.ToSharedRef());
 	}
+}
+
+void FLevelSequenceCustomization::BakeTransform()
+{
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
+	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	TArray<FGuid> ObjectBindings;
+	Sequencer->GetSelectedObjects(ObjectBindings);
+
+	TArray<FMovieSceneBindingProxy> BindingProxies;
+	for (FGuid Guid : ObjectBindings)
+	{
+		BindingProxies.Add(FMovieSceneBindingProxy(Guid, Sequence));
+	}
+
+	static FBakingAnimationKeySettings Settings; //reuse the settings except for the range
+	Settings.StartFrame = UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
+	Settings.EndFrame = UE::MovieScene::DiscreteExclusiveUpper(MovieScene->GetPlaybackRange());
+
+	TSharedRef<SLevelSequenceBakeTransform> BakeWidget =
+		SNew(SLevelSequenceBakeTransform)
+		.Settings(Settings)
+		.Sequencer(Sequencer.Get())
+		.OnBake_Lambda([this, &BindingProxies, Sequencer](FBakingAnimationKeySettings InSettings)
+			{
+				if (FSequencerUtilities::BakeTransform(Sequencer.ToSharedRef(), BindingProxies, InSettings))
+				{
+					Settings = InSettings;
+				}
+
+				return FReply::Handled();
+			});
+
+	BakeWidget->OpenDialog(true);
 }
 
 TSharedPtr<FExtender> FLevelSequenceCustomization::CreateObjectBindingContextMenuExtender(FViewModelPtr InViewModel)
@@ -400,6 +452,8 @@ void FLevelSequenceCustomization::ExtendObjectBindingContextMenu(FMenuBuilder& M
 	}
 
 	MenuBuilder.BeginSection("Import/Export", LOCTEXT("ImportExportMenuSectionName", "Import/Export"));
+
+	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().BakeTransform);
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ImportFBX", "Import..."),

@@ -72,7 +72,6 @@
 #include "ScopedTransaction.h"
 #include "SequencerTimeSliderController.h"
 #include "SequencerToolMenuContext.h"
-#include "SSequencerBakeTransform.h"
 #include "SSequencerSectionOverlay.h"
 #include "STemporarilyFocusedSpinBox.h"
 #include "MVVM/Views/STrackAreaView.h"
@@ -1186,11 +1185,6 @@ void SSequencer::BindCommands(TSharedRef<FUICommandList> SequencerCommandBinding
 		FExecuteAction::CreateLambda([this] { TransformBox->ToggleVisibility(); })
 	);
 
-	SequencerCommandBindings->MapAction(
-		FSequencerCommands::Get().BakeTransform,
-		FExecuteAction::CreateSP(this, &SSequencer::BakeTransform)
-	);
-
 	// Allow jumping to the Sequencer tree search if you have Sequencer focused
 	SequencerCommandBindings->MapAction(
 		FSequencerCommands::Get().QuickTreeSearch,
@@ -1754,11 +1748,6 @@ TSharedRef<SWidget> SSequencer::MakeActionsMenu()
 
 	// transform actions
 	MenuBuilder.BeginSection("Transform", LOCTEXT("TransformHeader", "Transform"));
-	
-	if (SequencerPtr.Pin()->IsLevelEditorSequencer())
-	{
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().BakeTransform);
-	}
 	
 	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().ToggleShowTransformBox);
 	MenuBuilder.AddMenuEntry(FSequencerCommands::Get().ToggleShowStretchBox);
@@ -3775,51 +3764,6 @@ void SSequencer::OnSetSequenceReadOnly(ECheckBoxState CheckBoxState)
 
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::Unknown);
 	}
-}
-
-void SSequencer::BakeTransform()
-{
-	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
-	if (!Sequencer)
-	{
-		return;
-	}
-
-	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
-	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
-	if (!MovieScene)
-	{
-		return;
-	}
-
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-
-	TArray<FMovieSceneBindingProxy> BindingProxies;
-	for (FGuid Guid : ObjectBindings)
-	{
-		BindingProxies.Add(FMovieSceneBindingProxy(Guid, Sequence));
-	}
-
-	static FBakingAnimationKeySettings Settings; //reuse the settings except for the range
-	Settings.StartFrame = UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
-	Settings.EndFrame = UE::MovieScene::DiscreteExclusiveUpper(MovieScene->GetPlaybackRange());
-
-	TSharedRef<SBakeTransformWidget> BakeWidget =
-		SNew(SBakeTransformWidget)
-		.Settings(Settings)
-		.Sequencer(Sequencer.Get())
-		.OnBake_Lambda([this, &BindingProxies, Sequencer](FBakingAnimationKeySettings InSettings)
-		{
-			if (FSequencerUtilities::BakeTransform(Sequencer.ToSharedRef(), BindingProxies, InSettings))
-			{
-				Settings = InSettings;
-			}
-			
-			return FReply::Handled();
-		});
-
-	BakeWidget->OpenDialog(true);
 }
 
 void SSequencer::SetPlayTimeClampedByWorkingRange(double Frame)

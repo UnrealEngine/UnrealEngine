@@ -330,9 +330,6 @@ public:
 	/** Toggle the visibility of the stretch box. */
 	TSharedPtr< FUICommandInfo > ToggleShowStretchBox;
 
-	/** Bake transform tracks */
-	TSharedPtr< FUICommandInfo > BakeTransform;
-
 	/** Opens the director blueprint for a sequence. */
 	TSharedPtr< FUICommandInfo > OpenDirectorBlueprint;
 

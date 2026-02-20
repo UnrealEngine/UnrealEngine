@@ -42,7 +42,8 @@ private:
 	void SnapSectionsToTimelineUsingSourceTimecode();
 	void SyncSectionsUsingSourceTimecode();
 	void FixActorReferences();
-
+	void BakeTransform();
+	
 	bool DoesMovieSceneHaveEnoughSectionsSelected(int32 MinSectionCount);
 
 	/** Object Binding Context Menu Extensions */

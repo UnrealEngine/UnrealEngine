@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SSequencerBakeTransform.h"
+#include "Widgets/SLevelSequenceBakeTransform.h"
 
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -11,9 +11,9 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSpacer.h"
 
-#define LOCTEXT_NAMESPACE "SBakeTransformWidget"
+#define LOCTEXT_NAMESPACE "SLevelSequenceBakeTransform"
 
-void SBakeTransformWidget::Construct(const FArguments& InArgs)
+void SLevelSequenceBakeTransform::Construct(const FArguments& InArgs)
 {
 	check(InArgs._Sequencer);
 	check(InArgs._OnBake.IsBound());
@@ -89,7 +89,7 @@ void SBakeTransformWidget::Construct(const FArguments& InArgs)
 											})
 								]
 
-								+ SHorizontalBox::Slot()
+							+ SHorizontalBox::Slot()
 								.AutoWidth()
 								.HAlign(HAlign_Left)
 								.VAlign(VAlign_Center)
@@ -110,18 +110,18 @@ void SBakeTransformWidget::Construct(const FArguments& InArgs)
 		];
 }
 
-class SBakeTransformDialogWindow : public SWindow
+class SLevelSequenceBakeTransformDialogWindow : public SWindow
 {
 };
 
-FReply SBakeTransformWidget::OpenDialog(bool bModal)
+FReply SLevelSequenceBakeTransform::OpenDialog(bool bModal)
 {
 	check(!DialogWindow.IsValid());
 
 	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
 
-	TSharedRef<SBakeTransformDialogWindow> Window = SNew(SBakeTransformDialogWindow)
-		.Title(LOCTEXT("SBakeTransformWidgetTitle", "Bake Transform"))
+	TSharedRef<SLevelSequenceBakeTransformDialogWindow> Window = SNew(SLevelSequenceBakeTransformDialogWindow)
+		.Title(LOCTEXT("SLevelSequenceBakeTransformWidgetTitle", "Bake Transform"))
 		.CreateTitleBar(true)
 		.Type(EWindowType::Normal)
 		.SizingRule(ESizingRule::Autosized)
@@ -150,7 +150,7 @@ FReply SBakeTransformWidget::OpenDialog(bool bModal)
 	return FReply::Handled();
 }
 
-void SBakeTransformWidget::CloseDialog()
+void SLevelSequenceBakeTransform::CloseDialog()
 {
 	if (DialogWindow.IsValid())
 	{

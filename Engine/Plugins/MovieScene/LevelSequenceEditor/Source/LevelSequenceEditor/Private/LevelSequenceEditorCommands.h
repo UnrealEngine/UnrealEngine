@@ -36,4 +36,5 @@ public:
 	/** Exports animation to fbx. */
 	TSharedPtr< FUICommandInfo > ExportFBX;
 
+	TSharedPtr<FUICommandInfo> BakeTransform;
 };
