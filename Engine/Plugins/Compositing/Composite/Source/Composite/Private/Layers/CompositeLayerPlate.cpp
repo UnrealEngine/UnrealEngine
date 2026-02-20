@@ -33,9 +33,10 @@
 
 const FLazyName UCompositeLayerPlate::CompositeTextureName = FLazyName(TEXT("CompositeTexture"));
 
-TAutoConsoleVariable<bool> CVarCompositePlateControlMeshVisibility(
+bool UCompositeLayerPlate::GControlMeshVisibility = true;
+FAutoConsoleVariableRef CVarCompositePlateControlMeshVisibility(
 	TEXT("Composite.Plate.ControlMeshVisibility"),
-	true,
+	UCompositeLayerPlate::GControlMeshVisibility,
 	TEXT("When enabled, the plate layers automatically control the visibility of registered composite meshes")
 );
 
@@ -231,6 +232,9 @@ void UCompositeLayerPlate::OnRemoved(ACompositeActor* LastOwner)
 
 	TryCloseMediaProfileSource();
 
+	// We don't want to hide meshes upon deletion
+	TGuardValue<bool> Guard(GControlMeshVisibility, false);
+
 	constexpr bool bApply = false;
 	PropagateStateChange(bApply, LastOwner ? LastOwner->GetWorld() : nullptr);
 }
@@ -263,10 +267,8 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() 
 
 void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
-	const bool bControlMeshVisibility = CVarCompositePlateControlMeshVisibility.GetValueOnGameThread();
-
 	// First, we untrack current meshes
-	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes, bControlMeshVisibility);
+	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes, GControlMeshVisibility);
 
 	CompositeMeshes = MoveTemp(InCompositeMeshes);
 	
@@ -367,9 +369,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 		if (bChangeWasRemoval)
 		{
-			const bool bControlMeshVisibility = CVarCompositePlateControlMeshVisibility.GetValueOnGameThread();
-
-			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes, bControlMeshVisibility);
+			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes, GControlMeshVisibility);
 		}
 		else
 		{
@@ -930,8 +930,6 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 
 void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* SourceWorld) const
 {
-	const bool bControlMeshVisibility = CVarCompositePlateControlMeshVisibility.GetValueOnGameThread();
-
 	if (bApply && IsRendering())
 	{
 		if (CompositeMeshes.IsEmpty())
@@ -944,7 +942,7 @@ void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* Sourc
 
 		const TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
 
-		if (bControlMeshVisibility)
+		if (GControlMeshVisibility)
 		{
 			for (UPrimitiveComponent* Primitive : Primitives)
 			{
@@ -995,7 +993,7 @@ void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* Sourc
 
 			UnregisterCompositePrimitives(Primitives, SourceWorld);
 
-			if (bControlMeshVisibility)
+			if (GControlMeshVisibility)
 			{
 				TSet<UPrimitiveComponent*> UsedPrimitives = GetPrimitivesUsedByOtherActors();
 

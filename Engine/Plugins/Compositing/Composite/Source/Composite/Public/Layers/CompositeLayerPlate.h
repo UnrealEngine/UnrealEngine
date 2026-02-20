@@ -151,6 +151,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/Composite.CompositePassDistortion"))
 	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 
+	/** Composite.Plate.ControlMeshVisibility console variable value. */
+	static bool GControlMeshVisibility;
+
 private:
 	/** The plate sampling & rendering mode: direct texture sampling or separate composite mesh render. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetPlateMode, BlueprintSetter = SetPlateMode, Category = "", AdvancedDisplay, meta = (AllowPrivateAccess = true, DisplayName = "Mode"))

@@ -370,6 +370,9 @@ void ACompositeActor::UnregisterAllComponents(bool bForReregister)
 		return;
 	}
 	
+	// We don't want to hide meshes upon deletion
+	TGuardValue<bool> Guard(UCompositeLayerPlate::GControlMeshVisibility, false);
+
 	// State removal is done without any conditions to prevent stale state
 	PropagateStateChange(false);
 }
