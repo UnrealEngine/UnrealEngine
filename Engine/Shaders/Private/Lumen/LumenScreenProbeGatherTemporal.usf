@@ -314,19 +314,19 @@ FShortRangeAONeighborhood GetShortRangeAONeighborhood(uint2 SharedCoord, TShortR
 			bool bValidCoord = true;
 			if (NeigborOffsetX < 0)
 			{
-				bValidCoord = SharedCoord.x >= -NeigborOffsetX;
+				bValidCoord = bValidCoord && SharedCoord.x >= -NeigborOffsetX;
 			}
 			if (NeigborOffsetY < 0)
 			{
-				bValidCoord = SharedCoord.y >= -NeigborOffsetY;
+				bValidCoord = bValidCoord && SharedCoord.y >= -NeigborOffsetY;
 			}
 			if (NeigborOffsetX > 0)
 			{
-				bValidCoord = SharedCoord.x < SHARED_TILE_SIZE - NeigborOffsetX;
+				bValidCoord = bValidCoord && SharedCoord.x < SHARED_TILE_SIZE - NeigborOffsetX;
 			}
 			if (NeigborOffsetY > 0)
 			{
-				bValidCoord = SharedCoord.y < SHARED_TILE_SIZE - NeigborOffsetY;
+				bValidCoord = bValidCoord && SharedCoord.y < SHARED_TILE_SIZE - NeigborOffsetY;
 			}
 
 			if (!bCenter && bValidCoord)
