@@ -181,6 +181,15 @@ public:
 	UE_API FMassArchetypeHandle CreateArchetype(const FMassArchetypeCompositionDescriptor& Composition, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
 
 	/**
+	 * CreateArchetype from a mass element bitset and initial values
+	 *
+	 * @param ElementBitSet Bitset of fragment, tag and chunk fragment types
+	 * @param CreationParams Parameters used during archetype construction
+	 * @return a handle of a new archetype
+	 */
+	UE_API FMassArchetypeHandle CreateArchetype(const FMassElementBitSet& ElementBitSet, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
+
+	/**
 	 *  Creates an archetype like SourceArchetype + InFragments.
 	 *  @param SourceArchetype the archetype used to initially populate the list of fragments of the archetype being created.
 	 *  @param InFragments list of unique fragments to add to fragments fetched from SourceArchetype. Note that
