@@ -8,6 +8,7 @@
 #include "NiagaraDumpBytecodeCommandlet.generated.h"
 
 class UNiagaraScript;
+class FNiagaraShaderScript;
 
 UCLASS(config=Editor)
 class UNiagaraDumpByteCodeCommandlet : public UCommandlet
@@ -34,6 +35,9 @@ class UNiagaraDumpByteCodeCommandlet : public UCommandlet
 	/** Whether the translated hlsl should also be dumped */
 	bool DumpTranslatedHlsl = false;
 
+	/** Include GPU scripts */
+	bool DumpGpuScripts = false;
+
 	/** */
 	bool IncludeDeveloperFolder = false;
 
@@ -41,6 +45,7 @@ private:
 	void ProcessNiagaraScripts();
 	void ProcessBatch(TArray<FAssetData>& BatchAssets);
 	void DumpByteCode(const UNiagaraScript* Script, const FString& PathName, const FString& HashName, const FString& FilePath);
+	void DumpShaderScript(const UNiagaraScript* GPUComputeScript, const FString& PathName, const FString& HashName, const FString& FilePath);
 
 	struct FScriptMetaData
 	{
@@ -53,4 +58,16 @@ private:
 	};
 
 	TArray<FScriptMetaData> ScriptMetaData;
+
+	struct FShaderMetaData
+	{
+		FString SystemHash;
+		FString FullName;
+		int32 PermutationIndex;
+		FString VertexFactory;
+		FString ShaderType;
+		uint32 ByteCount;
+		FString ShaderHash;
+	};
+	TArray<FShaderMetaData> ShaderMetaData;
 };
