@@ -321,6 +321,8 @@ struct FMassEntityInChunkDataHandle : FMassRawEntityInChunkData
 	MASSENTITY_API bool IsValid(const FMassArchetypeHandle& ArchetypeHandle) const;
 	bool operator==(const FMassEntityInChunkDataHandle& Other) const;
 
+	int32 GetAbsoluteIndex(const int32 NumEntitiesPerChunk) const;
+
 	const int32 ChunkIndex = INDEX_NONE;
 	const int32 ChunkSerialNumber = INDEX_NONE;
 };
@@ -495,6 +497,11 @@ inline bool FMassEntityInChunkDataHandle::operator==(const FMassEntityInChunkDat
 	return FMassRawEntityInChunkData::operator==(Other)
 		&& ChunkIndex == Other.ChunkIndex
 		&& ChunkSerialNumber == Other.ChunkSerialNumber;
+}
+
+inline int32 FMassEntityInChunkDataHandle::GetAbsoluteIndex(const int32 NumEntitiesPerChunk) const
+{
+	return ChunkIndex * NumEntitiesPerChunk + IndexWithinChunk;
 }
 
 #undef UE_API 

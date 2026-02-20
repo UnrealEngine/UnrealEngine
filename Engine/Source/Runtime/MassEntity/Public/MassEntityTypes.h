@@ -483,7 +483,28 @@ struct FMassArchetypeSharedFragmentValues
 	 * Note that it's callers responsibility to ensure every fragment type in Fragments already has an instance in
 	 * this FMassArchetypeSharedFragmentValues instance. Failing that assumption will result in ensure failure. 
 	 */
-	MASSENTITY_API void ReplaceSharedFragments(TConstArrayView<FSharedStruct> Fragments);
+	template<typename TSharedStruct>
+	void ReplaceSharedFragments(TArrayView<TSharedStruct> Fragments)
+	{
+		DirtyHashCache();
+		for (const TSharedStruct& NewFragment : Fragments)
+		{
+			const UScriptStruct* NewFragScriptStruct = NewFragment.GetScriptStruct();
+			check(NewFragScriptStruct);
+
+			bool bEntryFound = false;
+			for (TSharedStruct& MyFragment : GetMutableFragmentsContainer<TSharedStruct>())
+			{
+				if (MyFragment.GetScriptStruct() == NewFragScriptStruct)
+				{
+					MyFragment = NewFragment;
+					bEntryFound = true;
+					break;
+				}
+			}
+			ensureMsgf(bEntryFound, TEXT("Existing fragment of type %s could not be found"), *GetNameSafe(NewFragScriptStruct));
+		}
+	}
 
 	/** 
 	 * Appends contents of Other to `this` instance. All common fragments will get overridden with values in Other.
@@ -536,6 +557,10 @@ struct FMassArchetypeSharedFragmentValues
 	{
 		return SharedFragments;
 	}
+
+	/** depending on TSharedStruct returns Shared or ConstShared fragment container */
+	template<typename TSharedStruct>
+	TArray<TSharedStruct>& GetMutableFragmentsContainer();
 	
 	inline const TArray<FSharedStruct>& GetSharedFragments() const
 	{
@@ -1073,4 +1098,16 @@ inline void FMassArchetypeSharedFragmentValues::Reset()
 	StoredElementsBitSet.Reset();
 	ConstSharedFragments.Reset();
 	SharedFragments.Reset();
+}
+
+template<>
+inline TArray<FSharedStruct>& FMassArchetypeSharedFragmentValues::GetMutableFragmentsContainer<FSharedStruct>()
+{
+	return SharedFragments;
+}
+
+template<>
+inline TArray<FConstSharedStruct>& FMassArchetypeSharedFragmentValues::GetMutableFragmentsContainer<FConstSharedStruct>()
+{
+	return ConstSharedFragments;
 }

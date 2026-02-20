@@ -710,7 +710,39 @@ public:
 	/** Works with all sparse element types (fragments and tags). */
 	void BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType);
 
+	template<typename TSharedStruct>
+	requires std::is_same_v<typename TRemoveReference<TSharedStruct>::Type, FSharedStruct> || std::is_same_v<typename TRemoveReference<TSharedStruct>::Type, FConstSharedStruct>
+	void SetSharedFragmentsData(const FMassEntityHandle Entity, const TArray<TSharedStruct>& SharedFragmentValueOverrides)
+	{
+		SetSharedFragmentsData<TSharedStruct>(Entity, MakeArrayView(SharedFragmentValueOverrides));
+	}
+
+	/**
+	 * The function first creates new FMassArchetypeSharedFragmentValues instance combining existing values
+	 * and the contents of SharedFragmentValueOverrides. Then that is used to find the target chunk for Entity,
+	 * and if one cannot be found a new one will be created.
+	 * Note that if SharedFragmentValueOverrides contains types not already present in archetype's composition,
+	 * then those elements will be ignored (there will be an ensure failing).
+	 * @param SharedFragmentValueOverrides is expected to contain only instance of types already
+	 *    present in given archetypes FMassArchetypeSharedFragmentValues
+	 */
+	template<typename TSharedStruct>
+	requires std::is_same_v<TSharedStruct, FSharedStruct> || std::is_same_v<TSharedStruct, FConstSharedStruct>
+	void SetSharedFragmentsData(const FMassEntityHandle Entity, TArrayView<TSharedStruct> SharedFragmentValueOverrides)
+	{
+		FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(Entity.Index);
+
+		// Gets or adds a new chunk that will hold the new entity with the new shared values
+		FMassArchetypeSharedFragmentValues NewSharedFragmentValues(Chunks[EntityInChunkHandle.ChunkIndex].GetSharedFragmentValues());
+		NewSharedFragmentValues.ReplaceSharedFragments<TSharedStruct>(SharedFragmentValueOverrides);
+		NewSharedFragmentValues.Sort();
+
+		SetSharedFragmentsData(Entity, EntityInChunkHandle, MoveTemp(NewSharedFragmentValues));
+	}
+
 protected:
+	MASSENTITY_API void SetSharedFragmentsData(FMassEntityHandle Entity, FMassEntityInChunkDataHandle EntityInChunkHandle, FMassArchetypeSharedFragmentValues&& SharedFragmentValues);
+
 	FMassArchetypeEntityCollection::FArchetypeEntityRange PrepareNextEntitiesSpanInternal(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues, const int32 StartingChunk = 0);
 	void BatchRemoveEntitiesInternal(const int32 ChunkIndex, const int32 StartIndexWithinChunk, const int32 NumberToRemove);
 
@@ -734,15 +766,6 @@ protected:
 	void BindChunkFragmentRequirements(FMassExecutionContext& RunContext, const FMassFragmentIndicesMapping& ChunkFragmentsMapping, FMassArchetypeChunk& Chunk);
 	void BindConstSharedFragmentRequirements(FMassExecutionContext& RunContext, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassFragmentIndicesMapping& ChunkFragmentsMapping);
 	void BindSharedFragmentRequirements(FMassExecutionContext& RunContext, FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassFragmentIndicesMapping& ChunkFragmentsMapping);
-
-	/**
-	 * The function first creates new FMassArchetypeSharedFragmentValues instance combining existing values
-	 * and the contents of SharedFragmentValueOverrides. Then that is used to find the target chunk for Entity,
-	 * and if one cannot be found a new one will be created. 
-	 * @param SharedFragmentValueOverrides is expected to contain only instance of types already
-	 *    present in given archetypes FMassArchetypeSharedFragmentValues
-	 */
-	void SetSharedFragmentsData(const FMassEntityHandle Entity, TConstArrayView<FSharedStruct> SharedFragmentValueOverrides);
 
 	FMassArchetypeChunk& GetOrAddChunk(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32& OutAbsoluteIndex, int32& OutIndexWithinChunk);
 	

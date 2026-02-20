@@ -675,22 +675,12 @@ bool FMassArchetypeData::DoesEntityMatchSparseComposition(const FMassEntityInChu
 	return RequiredAllSparseElements.IsEmpty() && RequiredAnySparseElements.IsEmpty();
 }
 
-void FMassArchetypeData::SetSharedFragmentsData(const FMassEntityHandle Entity, TConstArrayView<FSharedStruct> SharedFragmentValueOverrides)
+void FMassArchetypeData::SetSharedFragmentsData(const FMassEntityHandle Entity, const FMassEntityInChunkDataHandle EntityInChunkHandle, FMassArchetypeSharedFragmentValues&& SharedFragmentValues)
 {
-	// Gets the current chunk where the entity is located
-	const int32 OldAbsoluteIndex = EntityMap.FindChecked(Entity.Index);
-	const int32 OldChunkIndex = OldAbsoluteIndex / NumEntitiesPerChunk;
-	const int32 OldIndexWithinChunk = OldAbsoluteIndex - (NumEntitiesPerChunk * OldChunkIndex);
-	FMassArchetypeChunk& OldChunk = Chunks[OldChunkIndex];
-
-	// Gets or adds a new chunk that will hold the new entity with the new shared values
-	FMassArchetypeSharedFragmentValues NewSharedFragmentValues(OldChunk.GetSharedFragmentValues());
-	NewSharedFragmentValues.ReplaceSharedFragments(SharedFragmentValueOverrides);
-	NewSharedFragmentValues.Sort();
-
 	int32 NewAbsoluteIndex = 0;
 	int32 NewIndexWithinChunk = 0;
-	FMassArchetypeChunk& NewChunk = GetOrAddChunk(NewSharedFragmentValues, NewAbsoluteIndex, NewIndexWithinChunk);
+	FMassArchetypeChunk& NewChunk = GetOrAddChunk(SharedFragmentValues, NewAbsoluteIndex, NewIndexWithinChunk);
+	FMassArchetypeChunk& OldChunk = Chunks[EntityInChunkHandle.ChunkIndex];
 
 	if (ensureMsgf(&NewChunk != &OldChunk, TEXT("Found target chunk is the same as the source chunk. Probably "
 		"caused by setting shared fragment values resulted in no change, meaning the target values equal the source values")))
@@ -702,18 +692,20 @@ void FMassArchetypeData::SetSharedFragmentsData(const FMassEntityHandle Entity, 
 		NewChunk.GetEntityArrayElementRef(EntityListOffsetWithinChunk, NewIndexWithinChunk) = Entity;
 		
 		// Move the current entity fragments into the new chunk
-		MoveFragmentsToNewLocationInternal({ OldChunk.GetRawMemory(), OldIndexWithinChunk }, { NewChunk.GetRawMemory(), NewIndexWithinChunk }, 1);
+		MoveFragmentsToNewLocationInternal({ NewChunk.GetRawMemory(), NewIndexWithinChunk }, { EntityInChunkHandle.ChunkRawMemory, EntityInChunkHandle.IndexWithinChunk }, 1);
 
 		if (OldChunk.HasSparseElements())
 		{
 			UE::Mass::FChunkSparseElements& OldSparseElements = OldChunk.GetSparseElementsUnsafe();
 			UE::Mass::FChunkSparseElements& NewSparseElements = NewChunk.GetSparseElements(NumEntitiesPerChunk);
-			const bool bElementsPresentDirty = NewSparseElements.MoveElementsFrom(OldSparseElements, OldIndexWithinChunk, NewIndexWithinChunk, 1);
-			bSparseElementsBitSetDirty |= bElementsPresentDirty;
+			// note that we don't have to update bSparseElementsBitSetDirty since we're moving elements
+			// between chunks of the same archeype so the archetype's cumulative CachedSparseElementsBitSet 
+			// won't be affected
+			NewSparseElements.MoveElementsFrom(OldSparseElements, EntityInChunkHandle.IndexWithinChunk, NewIndexWithinChunk, 1);
 		}
 
 		// Clean up the old chunk
-		RemoveEntityInternal(OldAbsoluteIndex);
+		RemoveEntityInternal(EntityInChunkHandle.GetAbsoluteIndex(NumEntitiesPerChunk));
 	}
 }
 
@@ -1726,11 +1718,10 @@ FORCEINLINE void FMassArchetypeData::MoveFragmentsToNewLocationInternal(FMassArc
 {
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 	{
-		void* DyingFragmentPtr = FragmentConfig.GetFragmentData(Target.RawChunkMemory, Target.IndexWithinChunk);
-		void* MovingFragmentPtr = FragmentConfig.GetFragmentData(Source.RawChunkMemory, Source.IndexWithinChunk); 
+		void* TargetPtr = FragmentConfig.GetFragmentData(Target.RawChunkMemory, Target.IndexWithinChunk);
+		const void* SourcePtr = FragmentConfig.GetFragmentData(Source.RawChunkMemory, Source.IndexWithinChunk); 
 
-		// Swap fragments to the empty space just created.
-		FMemory::Memcpy(DyingFragmentPtr, MovingFragmentPtr, FragmentConfig.FragmentType->GetStructureSize() * NumberToMove);
+		FMemory::Memcpy(TargetPtr, SourcePtr, FragmentConfig.FragmentType->GetStructureSize() * NumberToMove);
 	}
 }
 
