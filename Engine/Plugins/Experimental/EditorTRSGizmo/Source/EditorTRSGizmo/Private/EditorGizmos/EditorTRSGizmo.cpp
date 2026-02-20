@@ -4975,6 +4975,13 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	// Interaction
 	InteractionScreenObjectPos2D = GizmoViewContext->WorldToPixel(InteractionPlanarOrigin);
 
+	const FVector LocalAxisDirection = GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList()));
+	InteractionScreenAxisDirection = GetScreenProjectedAxis(
+		GizmoViewContext,
+		LocalAxisDirection,
+		CurrentTransform)
+	.GetSafeNormal();
+
 	// indirect manipulation uses a 2D approach instead as there's no guarantee to intersect a plane
 	// When using shift + drag we also use indirect manipulation
 	if (bIndirectManipulation || CameraFollowsMovement())
@@ -4983,13 +4990,6 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	}
 	else
 	{
-		const FVector LocalAxisDirection = GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList()));
-		InteractionScreenAxisDirection = GetScreenProjectedAxis(
-			GizmoViewContext,
-			LocalAxisDirection,
-			CurrentTransform)
-		.GetSafeNormal();
-
 		InteractionScreenStartPos = InteractionScreenCurrPos = PressPos.ScreenPosition;
 
 		FVector::FReal HitDepth;
@@ -5318,8 +5318,6 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 		bResetDragTranslate = false;
 	}
 
-	const FVector PerAxisMultiplier = UE::Editor::GizmoMath::GetAxisMultiplier(GetInteractionAxisList());
-
 	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 	const FVector LocalAxisDirection = GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList()));
 
@@ -5329,22 +5327,13 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 		const FVector2D PreviousScreenPos = InteractionScreenCurrPos;
 		const FVector2D DragDir = DragPos.ScreenPosition - PreviousScreenPos;
 
-		FVector2D ScreenAxisDirection = FVector2D::ZeroVector;
-		if (Interaction.TranslateInteraction.Direction.IsSet())
-		{
-			ScreenAxisDirection = (Interaction.TranslateInteraction.Direction.GetValue() * FVector2D(1, -1)).GetSafeNormal();
-		}
-		else
-		{
-			ScreenAxisDirection = GetScreenProjectedAxis(
-				GizmoViewContext,
-				LocalAxisDirection,
-				CurrentTransform);
-		}
-
 		constexpr bool bUseDPIScaleForPixelToWorld = true;
 		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), bUseDPIScaleForPixelToWorld);
-		const double DeltaDistance = PixelToWorldRatio * FVector2D::DotProduct(ScreenAxisDirection, DragDir);
+		const double DeltaDistance = PixelToWorldRatio * FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir);
+
+		// Ensure the delta is only applied to the active axis, and signs based on the coordinate system, which affects screen->world
+		using namespace UE::Editor::GizmoMath;
+		const FVector PerAxisMultiplier = GetAxisMultiplier(GetInteractionAxisList()) * GetAxisCoordinateSystemMultiplier();
 
 		FVector Delta = PerAxisMultiplier * DeltaDistance;
 		Delta = CurrentRotation * Delta;
