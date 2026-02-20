@@ -417,7 +417,7 @@ bool UBuoyancySubsystem::FindOverlappingWaterBodies(const FBox BoundingBox,
 	QueryParams.bReturnPhysicalMaterial = false;			
 
 	FCollisionObjectQueryParams ObjectQueryParams;
-	ObjectQueryParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectQueryParams.AddObjectTypesToQuery(BuoyancySettings.WaterCollisionChannel);
 
 	TArray<FOverlapResult> Overlaps;
 			
