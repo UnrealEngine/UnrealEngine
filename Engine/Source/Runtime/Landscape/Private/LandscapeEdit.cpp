@@ -5058,21 +5058,19 @@ void ULandscapeInfo::ExportLayer(ULandscapeLayerInfoObject* LayerInfo, const FSt
 
 void ULandscapeInfo::DeleteLayer(ULandscapeLayerInfoObject* LayerInfo, const FName& LayerName)
 {
+	checkf(LandscapeActor != nullptr, TEXT("ULandscapeInfo::DeleteLayer: Failed to delete landscape layer. Main LandscapeActor needs to be loaded and registered to the landscape info!"));
+
 	GWarn->BeginSlowTask(LOCTEXT("BeginDeletingLayerTask", "Deleting Layer"), true);
 
 	LandscapeActor->Modify();
 	// Remove from layer settings array
+	int32 LayerIndex = Layers.IndexOfByPredicate([LayerInfo, LayerName](const FLandscapeInfoLayerSettings& LayerSettings) { return LayerSettings.LayerInfoObj == LayerInfo && LayerSettings.LayerName == LayerName; });
+	if (LayerIndex != INDEX_NONE)
 	{
-		int32 LayerIndex = Layers.IndexOfByPredicate([LayerInfo, LayerName](const FLandscapeInfoLayerSettings& LayerSettings) { return LayerSettings.LayerInfoObj == LayerInfo && LayerSettings.LayerName == LayerName; });
-		if (LayerIndex != INDEX_NONE)
-		{
-			Layers.RemoveAt(LayerIndex);
-			LandscapeActor->RemoveTargetLayer(LayerName);
-		}
+		Layers.RemoveAt(LayerIndex);
 	}
 	
 	LandscapeActor->RemoveTargetLayer(LayerName);
-	
 	
 	// Remove data from all components
 	FLandscapeEditDataInterface LandscapeEdit(this);
