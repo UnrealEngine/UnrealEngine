@@ -19,8 +19,10 @@
 #include "Dataflow/DataflowVisualizeAttributeNode.h"
 #include "Dataflow/DataflowSamplerToAttributeNode.h"
 #include "Dataflow/DataflowGetCollectionBoundsNode.h"
+#include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 #include "Dataflow/SamplerNodes/DataflowGradientSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowTransformSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -62,10 +64,11 @@ void IDataflowNodesPlugin::StartupModule()
 	UE::Dataflow::RegisterVertexColorToAttributeNodes();
 	UE::Dataflow::RegisterVisualizeAttributeNodes();
 
-	UE::Dataflow::RegisterSamplerToAttributeNodes();
-	UE::Dataflow::RegisterGradientSamplerNodes();
-	UE::Dataflow::RegisterTransformSamplerNodes();
+	UE::Dataflow::RegisterSamplerTypes();
 
+	UE::Dataflow::RegisterSamplerToAttributeNodes();
+
+	UE::Dataflow::RegisterSamplerNodes();
 	UE::Dataflow::DataflowCollectionAttributeKeyNodes();
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkinWeightsNode);
@@ -83,8 +86,6 @@ void IDataflowNodesPlugin::ShutdownModule()
 	FDataflowAddScalarVertexPropertyCallbackRegistry::Get().DeregisterCallbacks(FGeometryCollectionAddScalarVertexPropertyCallbacks::Name);
 }
 
-
 IMPLEMENT_MODULE(IDataflowNodesPlugin, DataflowNodes)
-
 
 #undef LOCTEXT_NAMESPACE

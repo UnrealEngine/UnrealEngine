@@ -16,6 +16,7 @@ struct FDataflowLinearGradientFloatSampler : public FDataflowFloatSamplerBase
 
 	virtual ~FDataflowLinearGradientFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
+	virtual FBox GetRenderBounds() const override;
 
 public:
 	// Point in space where the start value is defined
@@ -55,7 +56,7 @@ private:
 	UPROPERTY(meta = (DataflowOutput))
 	FDataflowFloatSampler Sampler;
 
-	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties, SkipInDisplayNameChain))
 	FDataflowLinearGradientFloatSampler Gradient;
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -70,6 +71,7 @@ struct FDataflowLinearGradientFromBoxFloatSampler : public FDataflowFloatSampler
 
 	virtual ~FDataflowLinearGradientFromBoxFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
+	virtual FBox GetRenderBounds() const override;
 
 public:
 	// Box to use for the gradient - one axis is chosen to be the axis of the gradient
@@ -95,6 +97,9 @@ public:
 	// If true generated value will be clamped beyond end and start point, otherwise, they will be extrapolated
 	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
 	bool bClamp = true;
+
+private:
+	void ComputePoints(FVector& StartPoint, FVector& EndPoint) const;
 };
 
 /**
@@ -113,7 +118,7 @@ private:
 	UPROPERTY(meta = (DataflowOutput))
 	FDataflowFloatSampler Sampler;
 
-	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties, SkipInDisplayNameChain))
 	FDataflowLinearGradientFromBoxFloatSampler Gradient;
 	
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -128,6 +133,7 @@ struct FDataflowRadialGradientFloatSampler : public FDataflowFloatSamplerBase
 
 	virtual ~FDataflowRadialGradientFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
+	virtual FBox GetRenderBounds() const override;
 
 public:
 	// center defining the radial gradient
@@ -135,7 +141,7 @@ public:
 	FVector3f Center = { 0, 0, 0 };
 
 	// Radius of the gradient
-	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput, UIMin = 0.01, ClampMin = 0.01))
 	float Radius = 100.f;
 
 	// Value defined at center
@@ -167,7 +173,7 @@ private:
 	UPROPERTY(meta = (DataflowOutput))
 	FDataflowFloatSampler Sampler;
 
-	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties, SkipInDisplayNameChain))
 	FDataflowRadialGradientFloatSampler Gradient;;
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

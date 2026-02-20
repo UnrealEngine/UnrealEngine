@@ -13,6 +13,11 @@ namespace UE::Dataflow
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FBox FDataflowTransformFloatSampler::GetRenderBounds() const
+{
+	return FBox(FVector(-50.0), FVector(50.0));
+}
+
 void FDataflowTransformFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
 {
 	if (Sampler.IsValid())
@@ -49,7 +54,7 @@ void FDataflowTransformFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Contex
 		TSharedRef<FDataflowTransformFloatSampler> Impl = MakeShared<FDataflowTransformFloatSampler>(TransformSampler);
 		Impl->Transform = GetValue(Context, &TransformSampler.Transform);
 		Impl->Sampler = GetValue(Context, &Sampler).GetImpl();
-	
+
 		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);
 	}

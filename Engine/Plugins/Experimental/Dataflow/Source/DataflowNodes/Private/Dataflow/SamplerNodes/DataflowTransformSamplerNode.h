@@ -14,12 +14,14 @@ struct FDataflowTransformFloatSampler : public FDataflowFloatSamplerBase
 
 	virtual ~FDataflowTransformFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
+	virtual FBox GetRenderBounds() const override;
 
 public:
 	/** Transform to transform the points into a different space */
 	UPROPERTY(EditAnywhere, Category = Transform, meta = (DataflowInput))
 	FTransform Transform;
 
+	/** Use inverse transform */
 	UPROPERTY(EditAnywhere, Category = Transform)
 	bool bInverseTransform = false;
 
@@ -43,7 +45,7 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Sampler))
 	FDataflowFloatSampler Sampler;
 
-	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties, SkipInDisplayNameChain))
 	FDataflowTransformFloatSampler TransformSampler;
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

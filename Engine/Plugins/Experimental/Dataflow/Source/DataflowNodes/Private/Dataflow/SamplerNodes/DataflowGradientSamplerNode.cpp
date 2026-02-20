@@ -15,6 +15,16 @@ namespace UE::Dataflow
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FBox FDataflowLinearGradientFloatSampler::GetRenderBounds() const
+{
+	FBox Box;
+
+	Box += FVector(StartPoint);
+	Box += FVector(EndPoint);
+
+	return Box;
+}
+
 void FDataflowLinearGradientFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
 {
 	const FVector3f GradientDirection = EndPoint - StartPoint;
@@ -72,7 +82,7 @@ void FDataflowLinearGradientFloatSamplerNode::Evaluate(UE::Dataflow::FContext& C
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FDataflowLinearGradientFromBoxFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
+void FDataflowLinearGradientFromBoxFloatSampler::ComputePoints(FVector& StartPoint, FVector& EndPoint) const
 {
 	const FVector BoxCenter = Box.GetCenter();
 	const FVector BoxHalfExtent = Box.GetExtent();
@@ -88,8 +98,31 @@ void FDataflowLinearGradientFromBoxFloatSampler::Sample(TArrayView<const FVector
 
 	GradientHalfExtent = Transform.TransformVector(GradientHalfExtent);
 
-	const FVector StartPoint = Transform.GetTranslation() + BoxCenter - GradientHalfExtent;
-	const FVector EndPoint = Transform.GetTranslation() + BoxCenter + GradientHalfExtent;
+	StartPoint = Transform.GetTranslation() + BoxCenter - GradientHalfExtent;
+	EndPoint = Transform.GetTranslation() + BoxCenter + GradientHalfExtent;
+}
+
+FBox FDataflowLinearGradientFromBoxFloatSampler::GetRenderBounds() const
+{
+	FVector StartPoint;
+	FVector EndPoint;
+
+	ComputePoints(StartPoint, EndPoint);
+
+	FBox BoundBox;
+
+	BoundBox += FVector(StartPoint);
+	BoundBox += FVector(EndPoint);
+
+	return BoundBox;
+}
+
+void FDataflowLinearGradientFromBoxFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
+{
+	FVector StartPoint;
+	FVector EndPoint;
+
+	ComputePoints(StartPoint, EndPoint);
 
 	FDataflowLinearGradientFloatSampler RegularGradientSampler;
 	RegularGradientSampler.StartPoint = FVector3f(StartPoint);
@@ -131,6 +164,15 @@ void FDataflowLinearGradientFromBoxFloatSamplerNode::Evaluate(UE::Dataflow::FCon
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FBox FDataflowRadialGradientFloatSampler::GetRenderBounds() const
+{
+	// Radius is always greater than zero
+	FVector Extent(Radius);
+	FBox Box(FVector(Center) - Extent, FVector(Center) + Extent);
+
+	return Box;
+}
 
 void FDataflowRadialGradientFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
 {
