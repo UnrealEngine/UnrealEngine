@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/TransactionalAtomicRefCount.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
@@ -107,6 +108,9 @@ private:
 	CharType* Chars = nullptr;
 
 	static constexpr inline CharType NullChar{};
+
+	using FRefCountType = Private::TTransactionalAtomicRefCount<int32, Private::ERefCountIsQueryable::No>;
+	static_assert(sizeof(FRefCountType) == sizeof(int32));
 };
 
 template <typename CharType>
@@ -156,10 +160,10 @@ template <typename CharType>
 	{
 		static_assert(alignof(int32) <= MIN_ALIGNMENT);
 		static_assert(alignof(int32) >= alignof(CharType));
-		static_assert(sizeof(int32) == sizeof(std::atomic<int32>));
 		const SIZE_T Size = sizeof(int32) + sizeof(int32) + sizeof(CharType) + sizeof(CharType) * Length;
 		int32* const Header = static_cast<int32*>(FMemory::Malloc(Size));
-		new((void*)&Header[0]) std::atomic<int32>(1); // Ref Count
+		// RefCount needs to be at the same address as the allocation to make FMemory::Free work as the DeleteFn.
+		new((void*)&Header[0]) FRefCountType(1);
 		new((void*)&Header[1]) int32(Length);
 		Chars = reinterpret_cast<CharType*>(&Header[2]);
 		String.CopyString(Chars, Length);
@@ -180,8 +184,8 @@ void TSharedString<CharType>::AddRef(CharType* const MaybeNullChars)
 	{
 		static_assert(sizeof(int32) == sizeof(std::atomic<int32>));
 		int32* const Header = reinterpret_cast<int32*>(MaybeNullChars) - 2;
-		std::atomic<int32>& RefCount = reinterpret_cast<std::atomic<int32>&>(Header[0]);
-		RefCount.fetch_add(1, std::memory_order_relaxed);
+		FRefCountType& RefCount = reinterpret_cast<FRefCountType&>(Header[0]);
+		RefCount.AddRef<FMemory::Free>();
 	}
 }
 
@@ -192,11 +196,8 @@ void TSharedString<CharType>::Release(CharType* const MaybeNullChars)
 	{
 		static_assert(sizeof(int32) == sizeof(std::atomic<int32>));
 		int32* const Header = reinterpret_cast<int32*>(MaybeNullChars) - 2;
-		std::atomic<int32>& RefCount = reinterpret_cast<std::atomic<int32>&>(Header[0]);
-		if (RefCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
-		{
-			FMemory::Free(Header);
-		}
+		FRefCountType& RefCount = reinterpret_cast<FRefCountType&>(Header[0]);
+		RefCount.Release<FMemory::Free>();
 	}
 }
 

@@ -32,6 +32,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "MyAutoRTFMTestObject.h"
 #include "Containers/Queue.h"
+#include "Containers/SharedString.h"
 #include "Misc/CString.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -2279,5 +2280,77 @@ TEST_CASE("UECore.TextTransformer")
 		{
 			REQUIRE(FTextTransformer::ToUpper(String).Equals(TEXT("WOWWEE")));
 		});
+	}
+}
+
+TEST_CASE("UECore.FSharedString")
+{
+	SECTION("Create In Transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::FSharedString Str(TEXT("WOWWEE"));
+		});
+	}
+
+	SECTION("Create From StringView In Transaction")
+	{
+		TStringView<UE::FSharedString::ElementType> View(TEXT("WOWWEE"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::FSharedString Str(View);
+		});
+	}
+
+	SECTION("Copy Into Transaction")
+	{
+		UE::FSharedString Str(TEXT("WOWWEE"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::FSharedString Copy(Str);
+		});
+	}
+
+	SECTION("Assign In Transaction")
+	{
+		UE::FSharedString Str(TEXT("WOWWEE"));
+		UE::FSharedString Other;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Other = Str;
+		});
+
+		REQUIRE(Str == Other);
+	}
+
+	SECTION("Assign Over Existing Data Transaction")
+	{
+		UE::FSharedString Str(TEXT("WOWWEE"));
+		UE::FSharedString Other(TEXT("NARP"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Other = Str;
+		});
+
+		REQUIRE(Str == Other);
+	}
+
+	SECTION("Assign By Move Over Existing Data Transaction")
+	{
+		UE::FSharedString Other(TEXT("NARP"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::FSharedString Str(TEXT("WOWWEE"));
+			Other = MoveTemp(Str);
+		});
+
+		UE::FSharedString Compare(TEXT("WOWWEE"));
+
+		REQUIRE(Compare == Other);
 	}
 }
