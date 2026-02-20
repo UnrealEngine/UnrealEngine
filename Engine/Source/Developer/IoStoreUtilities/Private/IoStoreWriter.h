@@ -22,6 +22,11 @@ struct FIoStoreWriterSettings
 	int32 CompressionMinSizeToConsiderDDC = 0;
 	uint64 MemoryMappingAlignment = 0;
 	uint64 MaxPartitionSize = 0;
+	uint64 PatchInPlaceMaximumTotalGrowth = 0;        // fail build if total overhead goes over this value and bUsePatchInPlaceLayout is enabled, 0 to ignore
+	uint64 PatchInPlaceMaximumPerContainerGrowth = 0; // defragment container if it's overhead goes above this value by moving some entries, 0 to ignore
+	uint64 PatchInPlaceParetoFrontCoarseSamples = 0;  // amount of coarse samples to use for pareto front probing during defrag
+	uint64 PatchInPlaceParetoFrontFineSamples = 0;    // amount of fine samples to fine tune pareto front during defrag
+	uint8 PatchInPlaceParetoFrontHeuristic = 0;       // heuristic to choose for pareto front, see FPatchInPlaceLayout::BuildUnpinCandidates
 	TMap<FString, uint64> MaxPartitionSizeOverride;
 	bool bEnableFileRegions = false;
 	bool bContainerMetaEnabled = false;
@@ -43,8 +48,9 @@ struct FIoStoreWriterResult
 	int64 DirectoryIndexSize = 0;
 	uint64 TotalEntryCompressedSize = 0; // sum of the compressed size of entries excluding encryption alignment.
 	uint64 ReferenceCacheMissBytes = 0; // number of compressed bytes excluding alignment that could have been from refcache but weren't.
-	uint64 PatchInPlacePinnedSize = 0; // compressed size of all entries which offset is matching reference db offset.
-	int64 PatchInPlaceContainerSizeChange = 0; // difference of value of CompressedContainerSize before and after patch-in-place layout.
+	uint64 PatchInPlaceSizeBeforeLayout = 0;
+	uint64 PatchInPlacePinnedSizeBeforeDefrag = 0;
+	uint64 PatchInPlacePinnedSizeAfterDefrag = 0;
 	uint64 AddedChunksCount = 0;
 	uint64 AddedChunksSize = 0;
 	uint64 ModifiedChunksCount = 0;
