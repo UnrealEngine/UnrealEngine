@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LKFSPrivate.h"
+#include "DSP/LKFSUtils.h"
 
 #include "Math/UnrealMathUtility.h"
 
-namespace Audio::LKFSPrivate
+namespace Audio::LKFSUtils
 {
-	void TuneSlidingWindwoHopSize(int32 InAnalysisHopFrames, int32 InWindowFrames, int32& OutBestWindowHopFrames, int32& OutBestAnalysisHopWindows) 
+	void TuneSlidingWindowHopSize(int32 InAnalysisHopFrames, int32 InWindowFrames, int32& OutBestWindowHopFrames, int32& OutBestAnalysisHopWindows) 
 	{
 		// The minimum sliding window hop size is the lesser of 
 		// - 25% of the sliding window size
@@ -50,5 +50,4 @@ namespace Audio::LKFSPrivate
 		OutBestWindowHopFrames = BestWindowHopFrames;
 		OutBestAnalysisHopWindows = BestAnalysisHopWindows;
 	}
-}
-
+} // namespace Audio::LKFSUtils

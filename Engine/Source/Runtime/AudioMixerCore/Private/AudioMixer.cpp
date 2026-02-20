@@ -4,6 +4,7 @@
 #include "Async/Async.h"
 #include "AudioDefines.h"
 #include "AudioMixerTrace.h"
+#include "DSP/AudioChannelUtils.h"
 #include "DSP/BufferVectorOperations.h"
 #include "DSP/FloatArrayMath.h"
 #include "HAL/RunnableThread.h"
@@ -825,99 +826,9 @@ namespace Audio
 		return ReturnVal;
 	}
 
-	/** The default channel orderings to use when using pro audio interfaces while still supporting surround sound. */
-	static EAudioMixerChannel::Type DefaultChannelOrder[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
-
-	static void InitializeDefaultChannelOrder()
-	{
-		static bool bInitialized = false;
-		if (bInitialized)
-		{
-			return;
-		}
-
-		bInitialized = true;
-
-		// Create a hard-coded default channel order
-		check(UE_ARRAY_COUNT(DefaultChannelOrder) == AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
-		DefaultChannelOrder[0] = EAudioMixerChannel::FrontLeft;
-		DefaultChannelOrder[1] = EAudioMixerChannel::FrontRight;
-		DefaultChannelOrder[2] = EAudioMixerChannel::FrontCenter;
-		DefaultChannelOrder[3] = EAudioMixerChannel::LowFrequency;
-		DefaultChannelOrder[4] = EAudioMixerChannel::SideLeft;
-		DefaultChannelOrder[5] = EAudioMixerChannel::SideRight;
-		DefaultChannelOrder[6] = EAudioMixerChannel::BackLeft;
-		DefaultChannelOrder[7] = EAudioMixerChannel::BackRight;
-
-		bool bOverridden = false;
-		EAudioMixerChannel::Type ChannelMapOverride[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
-		for (int32 i = 0; i < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++i)
-		{
-			ChannelMapOverride[i] = DefaultChannelOrder[i];
-		}
-
-		// Now check the ini file to see if this is overridden
-		for (int32 i = 0; i < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++i)
-		{
-			int32 ChannelPositionOverride = 0;
-
-			const TCHAR* ChannelName = EAudioMixerChannel::ToString(DefaultChannelOrder[i]);
-			if (GConfig->GetInt(TEXT("AudioDefaultChannelOrder"), ChannelName, ChannelPositionOverride, GEngineIni))
-			{
-				if (ChannelPositionOverride >= 0 && ChannelPositionOverride < AUDIO_MIXER_MAX_OUTPUT_CHANNELS)
-				{
-					bOverridden = true;
-					ChannelMapOverride[ChannelPositionOverride] = DefaultChannelOrder[i];
-				}
-				else
-				{
-					UE_LOG(LogAudioMixer, Error, TEXT("Invalid channel index '%d' in AudioDefaultChannelOrder in ini file."), i);
-					bOverridden = false;
-					break;
-				}
-			}
-		}
-
-		// Now validate that there's no duplicates.
-		if (bOverridden)
-		{
-			bool bIsValid = true;
-			for (int32 i = 0; i < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++i)
-			{
-				for (int32 j = 0; j < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++j)
-				{
-					if (j != i && ChannelMapOverride[j] == ChannelMapOverride[i])
-					{
-						bIsValid = false;
-						break;
-					}
-				}
-			}
-
-			if (!bIsValid)
-			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Invalid channel index or duplicate entries in AudioDefaultChannelOrder in ini file."));
-			}
-			else
-			{
-				for (int32 i = 0; i < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++i)
-				{
-					DefaultChannelOrder[i] = ChannelMapOverride[i];
-				}
-			}
-		}
-	}
-
 	bool IAudioMixerPlatformInterface::GetChannelTypeAtIndex(const int32 Index, EAudioMixerChannel::Type& OutType)
 	{
-		InitializeDefaultChannelOrder();
-
-		if (Index >= 0 && Index < AUDIO_MIXER_MAX_OUTPUT_CHANNELS)
-		{
-			OutType = DefaultChannelOrder[Index];
-			return true;
-		}
-		return false;
+		return ChannelUtils::GetChannelTypeAtIndex(Index, OutType);
 	}
 
 	bool IAudioMixer::ShouldUseThreadedDeviceSwap()

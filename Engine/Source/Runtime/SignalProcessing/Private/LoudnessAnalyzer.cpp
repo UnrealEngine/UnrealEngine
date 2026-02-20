@@ -1,48 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DSP/LoudnessAnalyzer.h"
 
-#include "LoudnessAnalyzer.h"
 #include "AudioMixer.h"
+#include "DSP/AudioChannelUtils.h"
 #include "DSP/DeinterleaveView.h"
 #include "DSP/FloatArrayMath.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 
 namespace LoudnessAnalyzerPrivate
 {
-	static const float Log10Scale = 1.0f / FMath::Loge(10.f);
-
-	float GetChannelWeight(EAudioMixerChannel::Type InType) 
-	{
-		static_assert(static_cast<int32>(EAudioMixerChannel::ChannelTypeCount) == 19, "Possibly missing channel type");
-		switch (InType)
-		{
-			case EAudioMixerChannel::LowFrequency:
-				return 0.f; // LFE channels ignored
-				
-			case EAudioMixerChannel::BackLeft:
-			case EAudioMixerChannel::BackRight:
-			case EAudioMixerChannel::SideLeft:
-			case EAudioMixerChannel::SideRight:
-			// If elevation angle is less than 30 degrees and azimuth is between 60 and 120, set channel weight to sqrt(2)
-				return FMath::Sqrt(2.f);
-
-			case EAudioMixerChannel::FrontLeft:
-			case EAudioMixerChannel::FrontRight:
-			case EAudioMixerChannel::FrontCenter:
-			case EAudioMixerChannel::FrontLeftOfCenter:
-			case EAudioMixerChannel::FrontRightOfCenter:
-			case EAudioMixerChannel::BackCenter:
-			case EAudioMixerChannel::TopCenter:
-			case EAudioMixerChannel::TopFrontLeft:
-			case EAudioMixerChannel::TopFrontCenter:
-			case EAudioMixerChannel::TopFrontRight:
-			case EAudioMixerChannel::TopBackLeft:
-			case EAudioMixerChannel::TopBackCenter:
-			case EAudioMixerChannel::TopBackRight:
-			default:
-				return 1.f;
-		}
-	}
+	const float Log10Scale = 1.0f / FMath::Loge(10.f);
 }
 
 namespace Audio
@@ -438,9 +406,9 @@ namespace Audio
 		{
 			EAudioMixerChannel::Type ChannelType = EAudioMixerChannel::DefaultChannel;
 
-			if (ensure(IAudioMixerPlatformInterface::GetChannelTypeAtIndex(ChannelIdx, ChannelType)))
+			if (ensure(ChannelUtils::GetChannelTypeAtIndex(ChannelIdx, ChannelType)))
 			{
-				ChannelWeights[ChannelIdx] = LoudnessAnalyzerPrivate::GetChannelWeight(ChannelType);
+				ChannelWeights[ChannelIdx] = ChannelUtils::GetChannelWeight(ChannelType);
 			}
 			else
 			{
@@ -455,4 +423,3 @@ namespace Audio
     }
 
 }
-

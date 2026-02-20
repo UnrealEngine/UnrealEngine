@@ -4,8 +4,8 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/StridedView.h"
+#include "DSP/LoudnessAnalyzer.h"
 #include "DSP/SlidingWindow.h"
-#include "LoudnessAnalyzer.h"
 #include "IAudioAnalyzerNRTInterface.h"
 
 #include "LKFSNRTFactory.generated.h"

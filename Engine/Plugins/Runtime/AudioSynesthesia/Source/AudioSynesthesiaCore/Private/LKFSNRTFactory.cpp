@@ -4,8 +4,8 @@
 
 #include "Algo/IsSorted.h"
 #include "AudioSynesthesiaCoreLog.h"
+#include "DSP/LKFSUtils.h"
 #include "DSP/SlidingWindow.h"
-#include "LKFSPrivate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LKFSNRTFactory)
 
@@ -254,10 +254,10 @@ namespace Audio
 		int32 NumAnalysisHopFrames = FMath::CeilToInt(InAnalyzerSettings.AnalysisPeriod * InParams.SampleRate);
 
 		// There may be multiple calls to the LoudnessAnalyzer to produce a single 
-		// FLoundessDatum. The sliding window hop is tuned here so that it best 
+		// FLoudnessDatum. The sliding window hop is tuned here so that it best 
 		// matches the desired AnalysisPeriod while maintaining between a 25% to 
 		// 75% window overlap.
-		LKFSPrivate::TuneSlidingWindwoHopSize(NumAnalysisHopFrames, NumSlidingWindowFrames, NumSlidingWindowHopFrames, NumAnalysisHopWindows);
+		LKFSUtils::TuneSlidingWindowHopSize(NumAnalysisHopFrames, NumSlidingWindowFrames, NumSlidingWindowHopFrames, NumAnalysisHopWindows);
 
 		// Determine how many windows to analyze per loudness result
 		NumAnalysisWindows = FMath::Max(1, ((NumAnalysisFrames - (NumSlidingWindowFrames / 2)) / NumSlidingWindowHopFrames) + 1);
