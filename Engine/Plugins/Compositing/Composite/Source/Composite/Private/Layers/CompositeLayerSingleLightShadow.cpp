@@ -159,6 +159,12 @@ void UCompositeLayerSingleLightShadow::BeginDestroy()
 	OnRemoved(GetTypedOuter<ACompositeActor>()); // Redundant remove call for safety
 }
 
+void UCompositeLayerSingleLightShadow::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
+{
+	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
+	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
+}
+
 #if WITH_EDITOR
 void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -181,12 +187,6 @@ void UCompositeLayerSingleLightShadow::PostEditUndo()
 	Super::PostEditUndo();
 
 	SetShadowCastingActors(MoveTemp(ShadowCastingActors));
-}
-
-void UCompositeLayerSingleLightShadow::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
-{
-	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
-	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
 }
 
 void UCompositeLayerSingleLightShadow::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
