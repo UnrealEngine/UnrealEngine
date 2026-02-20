@@ -632,30 +632,34 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 		}
 
 		OperationData.OriginalData = OriginalData;
+		int32 NumberOfEntries = 0;
 
 		if (OperationData.bIsInputPointData)
 		{
 			const UPCGBasePointData* OriginalPointData = CastChecked<UPCGBasePointData>(OriginalData);
 
 			OperationData.OriginalPointData = OriginalPointData;
-
-			// Will be set individually in batches
-			OperationData.FilterBitArray.SetNumUninitialized(OriginalPointData->GetNumPoints());
+			NumberOfEntries = OriginalPointData->GetNumPoints();
 		}
 		else
 		{
 			// Param data
 			const UPCGParamData* OriginalParamData = CastChecked<UPCGParamData>(OriginalData);
-
-			// Will be set individually in batches
-			OperationData.FilterBitArray.SetNumUninitialized(OriginalParamData->Metadata ? OriginalParamData->Metadata->GetItemCountForChild() : 0);
+			NumberOfEntries = OriginalParamData->Metadata ? OriginalParamData->Metadata->GetItemCountForChild() : 0;
 		}
 
-		auto Operation = [&Operator, &FirstThresholdInfo, &SecondThresholdInfo, &TargetAccessor, &TargetKeys, &FirstThreshold, &SecondThreshold, &OperationData](auto Dummy) -> bool
+		if (NumberOfEntries == 0)
+		{
+			ForwardInputToInFilterPin();
+			continue;
+		}
+
+		// Will be set individually in batches
+		OperationData.FilterBitArray.SetNumUninitialized(NumberOfEntries);
+
+		auto Operation = [&Operator, &FirstThresholdInfo, &SecondThresholdInfo, &TargetAccessor, &TargetKeys, &NumberOfEntries, &FirstThreshold, &SecondThreshold, &OperationData](auto Dummy) -> bool
 		{
 			using Type = decltype(Dummy);
-
-			const int32 NumberOfEntries = TargetKeys->GetNum();
 
 			if (NumberOfEntries <= 0)
 			{
