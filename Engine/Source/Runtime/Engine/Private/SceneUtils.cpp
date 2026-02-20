@@ -202,7 +202,7 @@ ENGINE_API uint32 GetDefaultMSAACount(const FStaticFeatureLevel InFeatureLevel, 
 
 			if (NumSamples != 1 && NumSamples != 2 && NumSamples != 4 && NumSamples != 8)
 			{
-				UE_LOG(LogSceneUtils, Warning, TEXT("Requested %d samples for MSAA, but this is not supported; falling back to 1 sample"), NumSamples);
+				UE_LOGF(LogSceneUtils, Warning, "Requested %d samples for MSAA, but this is not supported; falling back to 1 sample", NumSamples);
 				NumSamples = 1;
 			}
 		}
@@ -231,7 +231,7 @@ ENGINE_API uint32 GetDefaultMSAACount(const FStaticFeatureLevel InFeatureLevel, 
 				if (!bWarned)
 				{
 					bWarned = true;
-					UE_LOG(LogSceneUtils, Log, TEXT("Requested %d samples for MSAA, but the platform doesn't support MSAA, failed reason : %s"), NumSamples, *FailedReason);
+					UE_LOGF(LogSceneUtils, Log, "Requested %d samples for MSAA, but the platform doesn't support MSAA, failed reason : %ls", NumSamples, *FailedReason);
 				}
 
 				NumSamples = 1;

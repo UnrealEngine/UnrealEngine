@@ -466,7 +466,7 @@ void RendererGPUBenchmark(FRHICommandListImmediate& RHICmdList, FSynthBenchmarkR
 		if(!GSupportsTimestampRenderQueries)
 		{
 #if !PLATFORM_MAC
-			UE_LOG(LogSynthBenchmark, Warning, TEXT("GPU driver does not support timer queries."));
+			UE_LOGF(LogSynthBenchmark, Warning, "GPU driver does not support timer queries.");
 
 #else
 			// Workaround for Metal not having a timing API and Intel and NVIDIA drivers not properly supporting command-buffer completion handler based implementation...

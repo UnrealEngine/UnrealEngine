@@ -199,7 +199,7 @@ bool FNaniteVisualizationData::Update(const FName& InViewMode)
 
 					if (!Left.IsEmpty() && ModeID == INDEX_NONE)
 					{
-						UE_LOG(LogNaniteVisualization, Warning, TEXT("Unknown Nanite visualization mode '%s'"), *Left);
+						UE_LOGF(LogNaniteVisualization, Warning, "Unknown Nanite visualization mode '%ls'", *Left);
 					}
 					else
 					{
@@ -239,7 +239,7 @@ bool FNaniteVisualizationData::Update(const FName& InViewMode)
 					{
 						if (ConsoleVisualizationMode != CurrentConsoleVisualizationMode)
 						{
-							UE_LOG(LogNaniteVisualization, Warning, TEXT("Unknown Nanite visualization mode '%s'"), *ConsoleVisualizationMode);
+							UE_LOGF(LogNaniteVisualization, Warning, "Unknown Nanite visualization mode '%ls'", *ConsoleVisualizationMode);
 						}
 					}
 					else

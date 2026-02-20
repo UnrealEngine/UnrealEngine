@@ -2363,7 +2363,7 @@ public:
 				{
 					if (!ensure(GPUValue == HostValue || FreeChunkBits[Index / INSTANCE_HIERARCHY_MAX_CHUNK_SIZE]))
 					{
-						UE_LOG(LogTemp, Error, TEXT("PackedCellData[%d] != InstanceIdsBuffer[%d], %d, %d"), Index, Index, HostValue, GPUValue);
+						UE_LOGF(LogTemp, Error, "PackedCellData[%d] != InstanceIdsBuffer[%d], %d, %d", Index, Index, HostValue, GPUValue);
 					}
 
 				});
@@ -2616,7 +2616,7 @@ public:
 		if (bIsLoggingEnabled)
 		{
 			FString Indent = FString::ChrN(LogStrIndent, TEXT(' '));
-			UE_LOG(LogTemp, Log, TEXT("%s%s"), *Indent, *Item);
+			UE_LOGF(LogTemp, Log, "%ls%ls", *Indent, *Item);
 		}
 	}
 	inline void EndLogging()
@@ -2709,7 +2709,9 @@ bool FSceneCulling::BeginUpdate(FRDGBuilder& GraphBuilder, bool bAnySceneUpdates
 #if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 	if (bIsEnabled && !UseNanite(Scene.GetShaderPlatform()))
 	{
-		UE_LOG(LogRenderer, Log, TEXT("SceneCulling instance hierarchy is disabled as UseNanite(%s) returned false, for scene: '%s'."), *LexToString(Scene.GetShaderPlatform()), *Scene.GetFullWorldName());
+		FString ShaderPlatformString = LexToString(Scene.GetShaderPlatform());
+		FString SceneWorldNameString = Scene.GetFullWorldName();
+		UE_LOGF(LogRenderer, Log, "SceneCulling instance hierarchy is disabled as UseNanite(%ls) returned false, for scene: '%ls'.", *ShaderPlatformString, *SceneWorldNameString);
 	}
 #endif
 	// Note: this only works in concert with the FGlobalComponentRecreateRenderStateContext on the CVarSceneCulling callback ensuring all geometry is re-registered

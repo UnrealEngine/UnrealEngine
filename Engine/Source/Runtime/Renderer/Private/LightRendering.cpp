@@ -787,9 +787,9 @@ static TAutoConsoleVariable<bool> CVarLightMaxDrawDistanceScaleLegacyFade(
 			bool bValue = CVar->GetInt() != 0;
 			if (bValue)
 			{
-				UE_LOG(LogRenderer, Warning, 
-					   TEXT("r.LightMaxDrawDistanceScale.UseLegacyFadeBehavior_WillBeRemoved can produce undesirable light fading behavior.")
-					   TEXT("This variable is deprecated and will be removed in a future version."));
+				UE_LOGF(LogRenderer, Warning, 
+					   "r.LightMaxDrawDistanceScale.UseLegacyFadeBehavior_WillBeRemoved can produce undesirable light fading behavior."
+					   "This variable is deprecated and will be removed in a future version.");
 			}
 		}
 	),

@@ -205,7 +205,7 @@ static TAutoConsoleVariable<FString> CVarShowStatsSections(
 			FString Output = SetEnabledStatSections(Value);
 			if (Output.Len() > 0)
 			{
-				UE_LOG(LogRenderer, Warning, TEXT("%s"), *Output);
+				UE_LOGF(LogRenderer, Warning, "%ls", *Output);
 			}
 		}
 	)
@@ -2101,7 +2101,7 @@ void FVirtualShadowMapVisualizeLightSearch::CheckLight(const FLightSceneProxy* C
 	FString CheckLightName = CheckProxy->GetOwnerNameOrLabel();
 	if (GDumpVSMLightNames)
 	{
-		UE_LOG(LogRenderer, Display, TEXT("%s"), *CheckLightName);
+		UE_LOGF(LogRenderer, Display, "%ls", *CheckLightName);
 	}
 
 	const FLightComponentId CheckProxyId = CheckProxy->GetLightComponentId();
@@ -2453,7 +2453,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 #if VSM_ENABLE_VISUALIZATION
 	if (GDumpVSMLightNames)
 	{
-		UE_LOG(LogRenderer, Display, TEXT("Lights with Virtual Shadow Maps:"));
+		UE_LOGF(LogRenderer, Display, "Lights with Virtual Shadow Maps:");
 	}
 
 	// Setup debug visualization output if enabled

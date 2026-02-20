@@ -4628,13 +4628,13 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 	{
 		GDumpShadowSetup = false;
 
-		UE_LOG(LogRenderer, Display, TEXT("Dump Shadow Setup:"));
+		UE_LOGF(LogRenderer, Display, "Dump Shadow Setup:");
 
 		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
 		{
 			FViewInfo& View = Views[ViewIndex];
 
-			UE_LOG(LogRenderer, Display, TEXT(" View  %d/%d"), ViewIndex, Views.Num());
+			UE_LOGF(LogRenderer, Display, " View  %d/%d", ViewIndex, Views.Num());
 
 			uint32 LightIndex = 0;
 			for(auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt, ++LightIndex)
@@ -4642,7 +4642,7 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightIt.GetIndex()];
 				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightIt.GetIndex()];
 
-				UE_LOG(LogRenderer, Display, TEXT("  Light %d/%d:"), LightIndex, Scene->Lights.Num());
+				UE_LOGF(LogRenderer, Display, "  Light %d/%d:", LightIndex, Scene->Lights.Num());
 
 				for( int32 ShadowIndex = 0, ShadowCount = VisibleLightInfo.AllProjectedShadows.Num(); ShadowIndex < ShadowCount; ShadowIndex++ )
 				{
@@ -4650,20 +4650,20 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 
 					if(VisibleLightViewInfo.bInViewFrustum)
 					{
-						UE_LOG(LogRenderer, Display, TEXT("   Shadow %d/%d: ShadowId=%d"),  ShadowIndex, ShadowCount, ProjectedShadowInfo.ShadowId);
-						UE_LOG(LogRenderer, Display, TEXT("    WholeSceneDir=%d SplitIndex=%d near=%f far=%f"),
+						UE_LOGF(LogRenderer, Display, "   Shadow %d/%d: ShadowId=%d",  ShadowIndex, ShadowCount, ProjectedShadowInfo.ShadowId);
+						UE_LOGF(LogRenderer, Display, "    WholeSceneDir=%d SplitIndex=%d near=%f far=%f",
 							ProjectedShadowInfo.IsWholeSceneDirectionalShadow(),
 							ProjectedShadowInfo.CascadeSettings.ShadowSplitIndex,
 							ProjectedShadowInfo.CascadeSettings.SplitNear,
 							ProjectedShadowInfo.CascadeSettings.SplitFar);
-						UE_LOG(LogRenderer, Display, TEXT("    bDistField=%d bFarShadows=%d Bounds=%f,%f,%f,%f"),
+						UE_LOGF(LogRenderer, Display, "    bDistField=%d bFarShadows=%d Bounds=%f,%f,%f,%f",
 							ProjectedShadowInfo.bRayTracedDistanceField,
 							ProjectedShadowInfo.CascadeSettings.bFarShadowCascade,
 							ProjectedShadowInfo.ShadowBounds.Center.X,
 							ProjectedShadowInfo.ShadowBounds.Center.Y,
 							ProjectedShadowInfo.ShadowBounds.Center.Z,
 							ProjectedShadowInfo.ShadowBounds.W);
-						UE_LOG(LogRenderer, Display, TEXT("    SplitFadeRegion=%f .. %f FadePlaneOffset=%f FadePlaneLength=%f"),
+						UE_LOGF(LogRenderer, Display, "    SplitFadeRegion=%f .. %f FadePlaneOffset=%f FadePlaneLength=%f",
 							ProjectedShadowInfo.CascadeSettings.SplitNearFadeRegion,
 							ProjectedShadowInfo.CascadeSettings.SplitFarFadeRegion,
 							ProjectedShadowInfo.CascadeSettings.FadePlaneOffset,

@@ -390,7 +390,7 @@ void ValidateInstanceUploadInfo(const FInstanceUploadInfo& UploadInfo, FRDGBuffe
 	{
 		if (UploadInfo.InstanceSceneDataBuffers->GetNumInstances() > 0 && !ensure(UploadInfo.InstanceSceneDataBuffers->GetPrimitiveToRelativeWorld().Equals(UploadInfo.PrimitiveToWorld)))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Mismatched Primitive transform! primitive ID %d"), UploadInfo.PrimitiveID);
+			UE_LOGF(LogTemp, Warning, "Mismatched Primitive transform! primitive ID %d", UploadInfo.PrimitiveID);
 		}
 		check(UploadInfo.InstanceSceneDataBuffers->GetReadView().InstanceToPrimitiveRelative.Num() == UploadInfo.NumInstances);
 
@@ -555,8 +555,8 @@ FGPUScene::FGPUScene(FScene &InScene)
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Max allocated ID %d, max instance buffer size: %dM"), MaxInstancesDuringPrevUpdate, MAX_INSTANCE_ID >> 20)));
 			if (!bLoggedInstanceOverflow )
 			{
-				UE_LOG(LogRenderer, Warning, TEXT("GPU-Scene Instance data overflow detected, reduce instance count to avoid rendering artifacts.\n")
-					TEXT(" Max allocated ID %d (%0.3fM), instance buffer size: %dM"), MaxInstancesDuringPrevUpdate, double(MaxInstancesDuringPrevUpdate) / (1024.0 * 1024.0),  MAX_INSTANCE_ID >> 20);
+				UE_LOGF(LogRenderer, Warning, "GPU-Scene Instance data overflow detected, reduce instance count to avoid rendering artifacts.\n"
+					" Max allocated ID %d (%0.3fM), instance buffer size: %dM", MaxInstancesDuringPrevUpdate, double(MaxInstancesDuringPrevUpdate) / (1024.0 * 1024.0),  MAX_INSTANCE_ID >> 20);
 				bLoggedInstanceOverflow = true;
 			}
 		}
@@ -571,8 +571,8 @@ FGPUScene::FGPUScene(FScene &InScene)
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Buffer size requested %dM, max instance buffer size (in float4s): %dM"), uint32(InstancePayloadDataSizeReserveUnclamped >> 20), MaxPayloadBufferSizeInFloat4 >> 20)));
 			if (!bLoggedPayloadBufferOverflow )
 			{
-				UE_LOG(LogRenderer, Warning, TEXT("GPU-Scene Payload data overflow detected, reduce instance count and/or e.g, use of custom data to avoid rendering artifacts and potentially crashes (depending on the use of payload data).\n")
-					TEXT(" Attempted allocation (POT) %dM, instance buffer size: %dM"), uint32(InstancePayloadDataSizeReserveUnclamped >> 20),  MaxPayloadBufferSizeInFloat4 >> 20);
+				UE_LOGF(LogRenderer, Warning, "GPU-Scene Payload data overflow detected, reduce instance count and/or e.g, use of custom data to avoid rendering artifacts and potentially crashes (depending on the use of payload data).\n"
+					" Attempted allocation (POT) %dM, instance buffer size: %dM", uint32(InstancePayloadDataSizeReserveUnclamped >> 20),  MaxPayloadBufferSizeInFloat4 >> 20);
 				bLoggedPayloadBufferOverflow = true;
 			}
 		}
@@ -586,8 +586,8 @@ FGPUScene::FGPUScene(FScene &InScene)
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Max allocated ID %d, light buffer capacity: %d"), MaxLightsDuringPrevUpdate, NumGPULights)));
 			if (!bLoggedLightOverflow)
 			{
-				UE_LOG(LogRenderer, Warning, TEXT("GPU-Scene Light data overflow detected, reduce light count to avoid rendering artifacts.\n")
-					TEXT(" Max allocated ID %d, light buffer capacity: %d"), MaxLightsDuringPrevUpdate, NumGPULights);
+				UE_LOGF(LogRenderer, Warning, "GPU-Scene Light data overflow detected, reduce light count to avoid rendering artifacts.\n"
+					" Max allocated ID %d, light buffer capacity: %d", MaxLightsDuringPrevUpdate, NumGPULights);
 				bLoggedLightOverflow = true;
 			}
 		}
@@ -1833,7 +1833,7 @@ int32 FGPUScene::AllocateInstanceSceneDataSlots(FPersistentPrimitiveIndex Persis
 			const int32 InstanceSceneDataOffset = InstanceSceneDataAllocator.Allocate(NumInstanceSceneDataEntries);
 			AddOrMergeInstanceRange(InstanceRangesToClear, FInstanceRange{ PersistentPrimitiveIndex, uint32(InstanceSceneDataOffset), uint32(NumInstanceSceneDataEntries) });
 #if LOG_INSTANCE_ALLOCATIONS
-			UE_LOG(LogTemp, Warning, TEXT("AllocateInstanceSceneDataSlots: [%6d,%6d)"), InstanceSceneDataOffset, InstanceSceneDataOffset + NumInstanceSceneDataEntries);
+			UE_LOGF(LogTemp, Warning, "AllocateInstanceSceneDataSlots: [%6d,%6d)", InstanceSceneDataOffset, InstanceSceneDataOffset + NumInstanceSceneDataEntries);
 #endif
 
 			return InstanceSceneDataOffset;
@@ -1852,7 +1852,7 @@ void FGPUScene::FreeInstanceSceneDataSlots(int32 InstanceSceneDataOffset, int32 
 		InstanceSceneDataAllocator.Free(InstanceSceneDataOffset, NumInstanceSceneDataEntries);
 		AddOrMergeInstanceRange(InstanceRangesToClear, FInstanceRange{ {}, uint32(InstanceSceneDataOffset), uint32(NumInstanceSceneDataEntries) });
 #if LOG_INSTANCE_ALLOCATIONS
-		UE_LOG(LogTemp, Warning, TEXT("FreeInstanceSceneDataSlots: [%6d,%6d)"), InstanceSceneDataOffset, InstanceSceneDataOffset + NumInstanceSceneDataEntries);
+		UE_LOGF(LogTemp, Warning, "FreeInstanceSceneDataSlots: [%6d,%6d)", InstanceSceneDataOffset, InstanceSceneDataOffset + NumInstanceSceneDataEntries);
 #endif
 	}
 }
@@ -2505,8 +2505,8 @@ void FGPUScene::AddClearInstancesPass(FRDGBuilder& GraphBuilder, FInstanceCullin
 	}
 
 #if LOG_INSTANCE_ALLOCATIONS
-	UE_LOG(LogTemp, Warning, TEXT("AddClearInstancesPass(ClearIdData): \n%s"),  *ClearRangesStr);
-	UE_LOG(LogTemp, Warning, TEXT("AddClearInstancesPass(InitializeIdData): \n%s"),  *InitializeRangesStr);
+	UE_LOGF(LogTemp, Warning, "AddClearInstancesPass(ClearIdData): \n%s",  *ClearRangesStr);
+	UE_LOGF(LogTemp, Warning, "AddClearInstancesPass(InitializeIdData): \n%s",  *InitializeRangesStr);
 #endif
 	AddUpdatePrimitiveIdsPass(GraphBuilder, ClearIdData);
 	AddUpdatePrimitiveIdsPass(GraphBuilder, InitializeIdData);

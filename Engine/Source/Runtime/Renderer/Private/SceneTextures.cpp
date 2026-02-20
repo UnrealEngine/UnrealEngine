@@ -210,7 +210,7 @@ public:
 							if (DesiredFamilyExtent.X != LastStereoExtent.X || DesiredFamilyExtent.Y != LastStereoExtent.Y)
 							{
 								LastStereoExtent = DesiredFamilyExtent;
-								UE_LOG(LogRenderer, Warning, TEXT("Resizing VR buffer to %d by %d"), DesiredFamilyExtent.X, DesiredFamilyExtent.Y);
+								UE_LOGF(LogRenderer, Warning, "Resizing VR buffer to %d by %d", DesiredFamilyExtent.X, DesiredFamilyExtent.Y);
 							}
 							SceneTargetsSizingMethod = RequestedSize;
 						}
@@ -226,7 +226,10 @@ public:
 									if (!DisplayedCaptureSizeWarning)
 									{
 										DisplayedCaptureSizeWarning = true;
-										UE_LOG(LogRenderer, Warning, TEXT("Scene capture of %d by %d is larger than the current VR target. If this is deliberate for a capture that is being done for multiple frames, consider the performance and memory implications. To disable this warning and ensure optimal behavior with this path, set r.SceneRenderTargetResizeMethod to 2, and r.SceneRenderTargetResizeMethodForceOverride to 1."), DesiredFamilyExtent.X, DesiredFamilyExtent.Y);
+										UE_LOGF(LogRenderer, Warning, 
+											"Scene capture of %d by %d is larger than the current VR target. If this is deliberate for a capture that is being done for multiple frames, consider the performance and memory implications. "
+											"To disable this warning and ensure optimal behavior with this path, set r.SceneRenderTargetResizeMethod to 2, and r.SceneRenderTargetResizeMethodForceOverride to 1.", 
+											DesiredFamilyExtent.X, DesiredFamilyExtent.Y);
 									}
 								}
 								SceneTargetsSizingMethod = RequestedSize;

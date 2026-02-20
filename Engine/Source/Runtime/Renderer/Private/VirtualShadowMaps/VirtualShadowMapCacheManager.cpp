@@ -222,7 +222,7 @@ void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 		if ((DeltaZ + LevelRadius) > 0.9 * Clipmap.ViewRadiusZ)
 		{
 			bCacheValid = false;
-			//UE_LOG(LogRenderer, Display, TEXT("Invalidated clipmap level (VSM %d) due to depth range movement"), VirtualShadowMapId);
+			//UE_LOGF(LogRenderer, Display, "Invalidated clipmap level (VSM %d) due to depth range movement", VirtualShadowMapId);
 		}
 	}
 
@@ -233,7 +233,7 @@ void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 		// Only warn once per change... when this changes it will hit all of them
 		if (&PerLightEntry.ShadowMapEntries[0] == this)
 		{
-			UE_LOG(LogRenderer, Display, TEXT("Invalidated VSM clipmap due to WPO threshold change. This can occur due to resolution or FOV changes."));
+			UE_LOGF(LogRenderer, Display, "Invalidated VSM clipmap due to WPO threshold change. This can occur due to resolution or FOV changes.");
 		}
 	}
 
@@ -742,8 +742,8 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 					static const auto* CVarResolutionLodBiasLocalPtr = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"));
 					static const auto* CVarResolutionLodBiasDirectionalPtr = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"));
 
-					UE_LOG(LogRenderer, Warning, TEXT("Virtual Shadow Map Page Pool overflow (%d page allocations were not served), this will produce visual artifacts (missing shadow), increase the page pool limit or reduce resolution bias to avoid.\n")
-						TEXT(" See r.Shadow.Virtual.MaxPhysicalPages (%d), r.Shadow.Virtual.ResolutionLodBiasLocal (%.2f), r.Shadow.Virtual.ResolutionLodBiasDirectional (%.2f), Global Resolution Lod Bias (%.2f)"),
+					UE_LOGF(LogRenderer, Warning, "Virtual Shadow Map Page Pool overflow (%d page allocations were not served), this will produce visual artifacts (missing shadow), increase the page pool limit or reduce resolution bias to avoid.\n"
+						" See r.Shadow.Virtual.MaxPhysicalPages (%d), r.Shadow.Virtual.ResolutionLodBiasLocal (%.2f), r.Shadow.Virtual.ResolutionLodBiasDirectional (%.2f), Global Resolution Lod Bias (%.2f)",
 						-LastFreePhysicalPages,
 						MaxPhysicalPages,
 						CVarResolutionLodBiasLocalPtr->GetValueOnRenderThread(),
@@ -775,7 +775,8 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 
 						if ((LoggedOverflowFlags & OverflowTypeFlag) == 0)
 						{
-							UE_LOG(LogRenderer, Warning, TEXT("%s"), *(GetOverflowMessage(OverflowTypeIndex).ToString()));
+							const FString& MessageString = GetOverflowMessage(OverflowTypeIndex).ToString();
+							UE_LOGF(LogRenderer, Warning, "%ls", *MessageString);
 							LoggedOverflowFlags |= OverflowTypeFlag;
 						}
 					}
@@ -867,7 +868,9 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 				if (RealTimeSeconds - LastLoggedPageOverlapAppTime[PersistentPrimitiveId] > 5.0f)
 				{
 					LastLoggedPageOverlapAppTime[PersistentPrimitiveId] = RealTimeSeconds;
-					UE_LOG(LogRenderer, Warning, TEXT("Non-Nanite VSM page overlap performance Warning, %d, %s, %s"), Overlap, *Scene.Primitives[PrimitiveIndex]->GetOwnerActorNameOrLabelForDebuggingOnly(), *Scene.Primitives[PrimitiveIndex]->GetFullnameForDebuggingOnly());
+					FString ActorName = Scene.Primitives[PrimitiveIndex]->GetOwnerActorNameOrLabelForDebuggingOnly();
+					FString PrimitiveName = Scene.Primitives[PrimitiveIndex]->GetFullnameForDebuggingOnly();
+					UE_LOGF(LogRenderer, Warning, "Non-Nanite VSM page overlap performance Warning, %d, %ls, %ls", Overlap, *ActorName, *PrimitiveName);
 				}
 				LargePageAreaItems.Add(PersistentPrimitiveId, FLargePageAreaItem{ Overlap, RealTimeSeconds });
 			}
@@ -935,7 +938,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			{
 				if (!Str.IsEmpty())
 				{
-					UE_LOG(LogRenderer, Display, TEXT("%s"), *Str);
+					UE_LOGF(LogRenderer, Display, "%ls", *Str);
 				}
 			}
 		}
@@ -1112,7 +1115,7 @@ void FVirtualShadowMapArrayCacheManager::SetPhysicalPoolSize(FRDGBuilder& GraphB
 	{
 		if (PhysicalPagePool)
 		{
-			UE_LOG(LogRenderer, Display, TEXT("Recreating Shadow.Virtual.PhysicalPagePool due to size or flags change. This will also drop any cached pages."));
+			UE_LOGF(LogRenderer, Display, "Recreating Shadow.Virtual.PhysicalPagePool due to size or flags change. This will also drop any cached pages.");
 		}
 
 		// Track changes to these ourselves instead of from the GetDesc() since that may get manipulated internally
@@ -1196,7 +1199,7 @@ void FVirtualShadowMapArrayCacheManager::FreeHZBPhysicalPool(FRDGBuilder& GraphB
 void FVirtualShadowMapArrayCacheManager::Invalidate(FRDGBuilder& GraphBuilder)
 {
 	PrevBuffers = FVirtualShadowMapArrayFrameData();
-	//UE_LOG(LogRenderer, Display, TEXT("Virtual shadow map cache invalidated."));
+	//UE_LOGF(LogRenderer, Display, "Virtual shadow map cache invalidated.");
 }
 
 bool FVirtualShadowMapArrayCacheManager::IsCacheEnabled()
@@ -1262,7 +1265,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FVirtualShadowMapArrayCacheManag
 		{
 			// Remove this entry and create a new one below
 			// NOTE: This should only happen for clipmaps currently on cvar changes
-			UE_LOG(LogRenderer, Display, TEXT("Virtual shadow map cache invalidated for light due to clipmap level count change"));
+			UE_LOGF(LogRenderer, Display, "Virtual shadow map cache invalidated for light due to clipmap level count change");
 			CacheEntries.Remove(CacheKey);
 		}
 	}
@@ -1295,7 +1298,7 @@ void FVirtualShadowMapPerLightCacheEntry::OnPrimitiveRendered(const FPrimitiveSc
 	{	
 		bInvalidate = true;
 		bMarkAsDynamic = false;		// Don't mark primitives as dynamic just because they were revealed
-		//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Primitive revealed %d!"), PrimitiveSceneInfo->GetPersistentIndex().Index);
+		//UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: Primitive revealed %d!", PrimitiveSceneInfo->GetPersistentIndex().Index);
 	}
 
 	if (bInvalidate)
@@ -1591,7 +1594,7 @@ void FVirtualShadowMapArrayCacheManager::ExtractStats(FRDGBuilder& GraphBuilder,
 
 		const uint32 NumRows = Tmp[0];
 
-		UE_LOG(LogRenderer, Log, TEXT("Writing VSM accumulated stats (%d frames) to file '%s'"), NumRows, *FileName);
+		UE_LOGF(LogRenderer, Log, "Writing VSM accumulated stats (%d frames) to file '%ls'", NumRows, *FileName);
 
 		FArchive * FileToLogTo = IFileManager::Get().CreateFileWriter(*FileName, false);
 		ensure(FileToLogTo);
@@ -1763,7 +1766,7 @@ IMPLEMENT_GLOBAL_SHADER(FProcessInvalidationQueueGPUCS, "/Engine/Private/Virtual
 
 void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector)
 {
-	//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: UpdateCachePrimitiveAsDynamic"));
+	//UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: UpdateCachePrimitiveAsDynamic");
 
 	const uint32 SceneFrameNumber = Scene.GetFrameNumberRenderThread();
 	const uint32 FramesStaticThreshold = CVarFramesStaticThreshold.GetValueOnRenderThread();
@@ -1788,7 +1791,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 		CachePrimitiveAsDynamic[PersistentPrimitiveIndex] = false;
 		LastPrimitiveInvalidatedFrame[PersistentPrimitiveIndex] = 0xFFFFFFFF;
 
-		//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Removing primitive %d!"), PersistentPrimitiveIndex);
+		//UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: Removing primitive %d!", PersistentPrimitiveIndex);
 	}
 
 	// Finally check anything that is currently dynamic to see if it has not invalidated for long enough that
@@ -1837,7 +1840,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 				// Not much we can do here currently other than ignore it and move on
 				
 				// Disabling log due to build automation spam
-				// UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Invalid persistent primitive index %d, age %u!"), PersistentPrimitiveIndex, InvalidationAge);
+				// UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: Invalid persistent primitive index %d, age %u!", PersistentPrimitiveIndex, InvalidationAge);
 				LastPrimitiveInvalidatedFrame[PersistentPrimitiveIndex] = 0xFFFFFFFF;
 			}
 			// NOTE: This is safe with the current set bit iterator, but should maybe use a temp array for future safety?
@@ -1978,7 +1981,7 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(
 	
 	auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FInvalidateInstancePagesLoadBalancerCS>(PermutationVector);
 
-	//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Invalidation %lu instances!"), Instances.GetTotalNumInstances());
+	//UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: Invalidation %lu instances!", Instances.GetTotalNumInstances());
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
