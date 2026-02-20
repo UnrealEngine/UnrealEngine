@@ -21,9 +21,6 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 
-#ifndef WITH_GRDK_DEV_RUNTIME_INIT
-	#define WITH_GRDK_DEV_RUNTIME_INIT PLATFORM_WINDOWS && !UE_BUILD_SHIPPING && (_GRDK_EDITION >= 240600)
-#endif
 
 #if WITH_GRDK_DEV_RUNTIME_INIT
 static HRESULT InitXGameRuntimeForDevelopment(const TCHAR* ConfigIniSection);
@@ -154,7 +151,6 @@ static FAnsiString FindMSGameConfigFile()
 	// check the saved folder
 #if !WITH_EDITOR
 	// this is primarily to support F5 in Visual Studio without specifying a -basedir ... in this case the game is loading cooked content from the Saved/Cooked directory or via Zen streaming
-	// it will most likely be necessary to specify -plugin=<path to>\Engine\Platforms\GDK\Plugins on the command line while the GDK runtime plugin is under an NDA platform folder.
 	if (FPaths::IsProjectFilePathSet())
 	{
 		MSGameConfigFile = FPaths::Combine( FPaths::ProjectSavedDir(), TEXT("Win64"), TEXT("Manifest"), TEXT("MicrosoftGame.config") );

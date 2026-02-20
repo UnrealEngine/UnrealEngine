@@ -19,10 +19,14 @@
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
+#include <grdk.h>
 #include <XAsync.h>
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 
+#ifndef WITH_GRDK_DEV_RUNTIME_INIT
+	#define WITH_GRDK_DEV_RUNTIME_INIT PLATFORM_WINDOWS && !UE_BUILD_SHIPPING && (_GRDK_EDITION >= 240600)
+#endif
 
 enum class XUserGamertagComponent: uint32_t;
 enum class XNetworkingConnectivityLevelHint : uint32_t;
