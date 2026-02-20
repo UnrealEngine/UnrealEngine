@@ -149,7 +149,7 @@ namespace EpicGames.UHT.Parsers
 						function.FunctionFlags |= EFunctionFlags.EditorOnly;
 						function.DefineScope |= UhtDefineScope.Editor;
 					}
-					function.DefineScope |= compilerDirective.GetDefaultDefineScopes();
+					function.DefineScope |= (compilerDirective & ~(UhtCompilerDirective.WithEditorOnlyData | UhtCompilerDirective.WithEditor)).GetDefaultDefineScopes();
 
 					// If this is a UDELEGATE, parse the specifiers
 					StringView delegateMacro = new();
@@ -370,7 +370,7 @@ namespace EpicGames.UHT.Parsers
 						function.FunctionFlags |= EFunctionFlags.EditorOnly;
 						function.DefineScope |= UhtDefineScope.Editor;
 					}
-					function.DefineScope |= compilerDirective.GetDefaultDefineScopes();
+					function.DefineScope |= (compilerDirective & ~(UhtCompilerDirective.WithEditorOnlyData | UhtCompilerDirective.WithEditor)).GetDefaultDefineScopes();
 
 					specifierParser.ParseDeferred();
 					FinalizeFunctionSpecifiers(function);

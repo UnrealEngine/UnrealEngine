@@ -212,6 +212,10 @@ namespace EpicGames.UHT.Parsers
 			{
 				defineScope |= UhtDefineScope.VerseVM;
 			}
+			if (compilerDirectives.HasAnyFlags(UhtCompilerDirective.WithEditorOnlyData))
+			{
+				defineScope |= UhtDefineScope.EditorOnlyData;
+			}
 			return defineScope;
 		}
 

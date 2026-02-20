@@ -688,7 +688,7 @@ namespace EpicGames.UHT.Parsers
 						tokenReader.LogError("UProperties should not be wrapped by WITH_EDITOR, use WITH_EDITORONLY_DATA instead.");
 					}
 				}
-				propertySettings.DefineScope |= compilerDirective.GetDefaultDefineScopes();
+				propertySettings.DefineScope |= (compilerDirective & ~(UhtCompilerDirective.WithEditorOnlyData | UhtCompilerDirective.WithEditor)).GetDefaultDefineScopes();
 			}
 
 			// Parse type information including UPARAM that might appear in template arguments
