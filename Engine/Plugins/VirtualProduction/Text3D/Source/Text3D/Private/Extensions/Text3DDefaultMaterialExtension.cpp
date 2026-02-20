@@ -390,6 +390,10 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 					if (UMaterialInstanceDynamic* DynamicMaterial = FindOrAdd(EText3DGroupType::Front, MaterialOverride.Tag))
 					{
 						const FLinearColor SolidColor = StyleRule->GetFrontColor();
+#if WITH_EDITOR
+						// Workaround to trigger an update of the material (eg: after a save operation, for spawnable)
+						DynamicMaterial->ClearParameterValues();
+#endif
 						DynamicMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, SolidColor);
 						DynamicMaterial->SetScalarParameterValue(UText3DProjectSettings::FMaterialParameters::Mode, 0);
 						DynamicMaterial->SetScalarParameterValue(UText3DProjectSettings::FMaterialParameters::Opacity, Opacity);

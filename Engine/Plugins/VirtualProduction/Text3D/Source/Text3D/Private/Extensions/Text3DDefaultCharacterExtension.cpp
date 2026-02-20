@@ -35,6 +35,12 @@ void UText3DDefaultCharacterExtension::AllocateCharacters(uint16 InCount)
 
 void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacterCount)
 {
+	TextCharacters.RemoveAll([](const UText3DCharacterBase* InCharacter)
+		{
+			return !InCharacter;
+		}
+	);
+
 	if (TextCharacters.Num() == InCharacterCount)
 	{
 		return;
@@ -61,7 +67,7 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 		{
 			UText3DCharacterBase* TextCharacter = nullptr;
 
-			if (!TextCharactersPool.IsEmpty())
+			while (!TextCharactersPool.IsEmpty() && !TextCharacter)
 			{
 				TextCharacter = TextCharactersPool.Pop();
 			}
