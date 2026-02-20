@@ -112,7 +112,7 @@ FText FSubAssemblySection::GetSectionText() const
 {
 	if (MovieSceneSubAssemblySection->IsTemplateSection())
 	{
-		return MovieSceneSubAssemblySection->NewSequenceName;
+		return MovieSceneSubAssemblySection->GetSequenceName();
 	}
 
 	return MovieSceneSubAssemblySection->GetSequence() ? MovieSceneSubAssemblySection->GetSequence()->GetDisplayName() : FText::GetEmpty();
@@ -122,7 +122,7 @@ void FSubAssemblySection::SetSectionText(const FText& InText, ETextCommit::Type 
 {
 	if (MovieSceneSubAssemblySection->IsTemplateSection())
 	{
-		MovieSceneSubAssemblySection->NewSequenceName = InText;
+		MovieSceneSubAssemblySection->SetSequenceName(InText);
 	}
 }
 

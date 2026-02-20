@@ -350,31 +350,27 @@ TSharedRef<SWidget> FSubAssemblyTrackEditor::BuildAssetPicker(UMovieSceneSubAsse
 
 void FSubAssemblyTrackEditor::AddNewSequenceToTrack(UMovieSceneSubAssemblyTrack* Track, UObject* TemplateObject)
 {
-	// Create a new empty Assembly and add it to the that can be added to the SubAssemblyTrack
-	UCineAssembly* NewAssembly = NewObject<UCineAssembly>();
-	NewAssembly->Initialize();
-
-	// Set the playback range of the new assembly to match the template object (if possible)
-	if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(TemplateObject))
+	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();
+	if (!FocusedMovieScene || !Track)
 	{
-		if (NewAssembly->GetMovieScene() && Sequence->GetMovieScene())
-		{
-			NewAssembly->GetMovieScene()->SetPlaybackRange(Sequence->GetMovieScene()->GetPlaybackRange());
-		}
+		return;
 	}
 
-	FSubTrackEditor::AddSequenceToTrack(NewAssembly, Track);
+	const FFrameNumber StartFrame = FocusedMovieScene->GetPlaybackRange().GetLowerBoundValue();
+	int32 Duration = FocusedMovieScene->GetPlaybackRange().Size<FFrameNumber>().Value;
 
-	// Find the SubAssemblySection in the Track that was just created (i.e. whose Sequence matches the one just created) and set its Assembly Template to be the input template object
-	for (UMovieSceneSection* Section : Track->GetAllSections())
+	// If the template object is a valid sequence, use its duration instead of the default duration
+	UMovieSceneSequence* TemplateSequence = Cast<UMovieSceneSequence>(TemplateObject);
+	if (TemplateSequence && TemplateSequence->GetMovieScene())
 	{
-		UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section);
-		if (SubAssemblySection->GetSequence() == NewAssembly)
-		{
-			SubAssemblySection->SetAssemblyTemplate(TemplateObject);
-			break;
-		}
+		Duration = TemplateSequence->GetMovieScene()->GetPlaybackRange().Size<FFrameNumber>().Value;
 	}
+
+	// Add a new SubAssembly section to the input track, and set its assembly template object
+	UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Track->AddSequence(nullptr, StartFrame, Duration));
+	SubAssemblySection->SetAssemblyTemplate(TemplateObject);
+
+	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 
 void FSubAssemblyTrackEditor::OnAssetSelectedAsTemplate(const FAssetData& AssetData, UMovieSceneSubAssemblyTrack* Track)

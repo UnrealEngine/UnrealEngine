@@ -45,7 +45,6 @@ UObject* UMovieSceneSubAssemblySection::GetAssemblyTemplate() const
 	return AssemblyTemplate;
 }
 
-#if WITH_EDITOR
 void UMovieSceneSubAssemblySection::SetAssemblyTemplate(UObject* TemplateObject)
 {
 	SectionType = ESubAssemblySectionType::Template;
@@ -75,7 +74,11 @@ void UMovieSceneSubAssemblySection::SetAssemblyTemplate(UObject* TemplateObject)
 	}
 	else if (ULevelSequence* SequenceTemplate = Cast<ULevelSequence>(TemplateObject))
 	{
+#if WITH_EDITOR
 		NewSequenceName = SequenceTemplate->GetDisplayName();
+#else
+		NewSequenceName = FText::FromString(SequenceTemplate->GetName());
+#endif // WITH_EDITOR
 	}
 	else
 	{
@@ -83,6 +86,27 @@ void UMovieSceneSubAssemblySection::SetAssemblyTemplate(UObject* TemplateObject)
 	}
 }
 
+FText UMovieSceneSubAssemblySection::GetSequenceName() const
+{
+	return NewSequenceName;
+}
+
+void UMovieSceneSubAssemblySection::SetSequenceName(const FText& InName)
+{
+	NewSequenceName = InName;
+}
+
+FString UMovieSceneSubAssemblySection::GetSequencePath() const
+{
+	return NewSequencePath;
+}
+
+void UMovieSceneSubAssemblySection::SetSequencePath(const FString& InPath)
+{
+	NewSequencePath = InPath;
+}
+
+#if WITH_EDITOR
 void UMovieSceneSubAssemblySection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

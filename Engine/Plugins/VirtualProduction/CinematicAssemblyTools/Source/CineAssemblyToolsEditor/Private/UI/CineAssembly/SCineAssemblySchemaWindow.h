@@ -173,6 +173,12 @@ private:
 	/** Gets the children of the input tree view item to build additional tree rows */
 	void OnGetChildren(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem, TArray<TSharedPtr<ISchemaContentHierarchyTreeItem>>& OutNodes);
 
+	/** Callback to get the display name of the input tree item */
+	FText GetTreeItemDisplayName(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem) const;
+
+	/** Callback to get the Template object path of the input tree item */
+	FString GetTemplateObjectPath(TSharedPtr<FSchemaContentHierarchyAsset> AssetItem) const;
+
 	/** Callback when the content tree view rebuilds itself, used to make the textbox in the most recently added row editable */
 	void OnTreeItemsRebuilt();
 
@@ -194,8 +200,8 @@ private:
 	/** Recursively get the path of every folder item in the tree view */
 	void GetFolderListRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, TArray<FString>& OutFolderList) const;
 
-	/** Recursively get the path of every asset item in the tree view */
-	void GetAssetListRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, TArray<FString>& OutAssetList, TMap<FString, FSoftObjectPath>& OutTemplates) const;
+	/** Recursively find every asset item in the content hierarchy tree */
+	void GetAssetListRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, TArray<TSharedPtr<FSchemaContentHierarchyAsset>>& OutAssetList) const;
 
 	/** Returns the folder in the tree whose path matches the input path */
 	TSharedPtr<FSchemaContentHierarchyFolder> FindFolderByPathRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, const FString& FolderPath) const;
@@ -210,7 +216,7 @@ private:
 	void OnTreeItemTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem);
 
 	/** Updates the Template object of the given tree item. */
-	void OnTreeItemTemplateChanged(const FAssetData& InAssetData, TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem);
+	void OnTreeItemTemplateChanged(const FAssetData& InAssetData, TSharedPtr<FSchemaContentHierarchyAsset> AssetItem);
 
 	/** Callback when one of the properties of the schema being configured changes */
 	void OnSchemaPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent);
@@ -226,6 +232,12 @@ private:
 
 	/** Remove the input item and its children from the tree view */
 	void DeleteTreeItem(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem);
+
+	/** Removes an asset item from the tree view, and from the template sequence */
+	void DeleteAssetItem(TSharedPtr<FSchemaContentHierarchyAsset> AssetItem);
+
+	/** Removes a folder and all of its children from the tree view */
+	void DeleteFolderItem(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem);
 
 	/** Begins a drag and drop event to drag an item out of the asset list view */
 	FReply OnAssetRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
@@ -245,14 +257,14 @@ private:
 	/** Update the list of folders to create from the current set in the tree view */
 	void UpdateFolderList();
 
-	/** Update the list of assets to create from the current set in the tree view */
-	void UpdateAssetList();
-
 	/** Callback when an actor is added to the template sequence, used to remove the actor(s) from the binding */
 	void OnActorAddedToSequencer(AActor* InActor, const FGuid InBinding);
 
 	/** Callback whenever MovieScene data in the template sequence is changed */
 	void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
+
+	/** Add/delete asset items from the content hierarchy tree based on the SubAssembly sections in the TemplateSequence MovieScene */
+	void UpdateContentHierarchyAssets();
 
 	/** Extends the sequencer widget's toolbar */
 	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);

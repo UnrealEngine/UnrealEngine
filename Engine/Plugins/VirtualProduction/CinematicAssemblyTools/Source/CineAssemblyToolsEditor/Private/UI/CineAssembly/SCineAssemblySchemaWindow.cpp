@@ -16,6 +16,7 @@
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
+#include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "ProductionSettings.h"
@@ -50,9 +51,24 @@ struct ISchemaContentHierarchyTreeItem : TSharedFromThis<ISchemaContentHierarchy
 
 	/** Whether this item can accept an item being dropped onto it */
 	virtual TOptional<EItemDropZone> CanAcceptDrop() const { return TOptional<EItemDropZone>(); }
+	
+	/** Return the name of the tree item */
+	virtual FString GetName() const = 0;
 
-	/** The fully qualified path of this item (relative to the root folder) */
-	FString Path;
+	/** Set the name of the tree item */
+	virtual void SetName(const FString& InName) = 0;
+
+	/** Return the display name of the tree item */
+	virtual FText GetDisplayName() const = 0;
+
+	/** Set the display name of the tree item */
+	virtual void SetDisplayName(const FText& InDisplayName) = 0;
+
+	/** Return the path of the tree item (relative to the root folder) */
+	virtual FString GetPath() const = 0;
+
+	/** Set the path of the tree item (relative to the root folder) */
+	virtual void SetPath(const FString& InPath) = 0;
 
 	/** The parent folder of this item */
 	TSharedPtr<FSchemaContentHierarchyFolder> ParentFolder;
@@ -61,12 +77,104 @@ struct ISchemaContentHierarchyTreeItem : TSharedFromThis<ISchemaContentHierarchy
 	TSharedPtr<SNamingTokensEditableTextBox> NameWidget;
 };
 
+struct FSchemaContentHierarchyAsset : ISchemaContentHierarchyTreeItem
+{
+	//~ Begin ISchemaContentHierarchyTreeItem Interface
+	virtual TSharedPtr<FSchemaContentHierarchyAsset> AsAsset() override { return SharedThis(this); }
+
+	virtual FString GetName() const override
+	{
+		return SubAssemblySection.Get() ? SubAssemblySection.Get()->GetSequenceName().ToString() : TEXT("");
+	}
+
+	virtual void SetName(const FString& InName) override
+	{
+		if (SubAssemblySection.IsValid())
+		{
+			SubAssemblySection->SetSequenceName(FText::FromString(InName));
+		}
+	}
+
+	virtual FText GetDisplayName() const override
+	{
+		return SubAssemblySection.Get() ? SubAssemblySection.Get()->GetSequenceName() : FText::GetEmpty();
+	}
+
+	virtual void SetDisplayName(const FText& InDisplayName) override
+	{
+		if (SubAssemblySection.IsValid())
+		{
+			SubAssemblySection->SetSequenceName(InDisplayName);
+		}
+	}
+
+	virtual FString GetPath() const override
+	{
+		return SubAssemblySection.Get() ? SubAssemblySection.Get()->GetSequencePath() : TEXT("");
+	}
+
+	virtual void SetPath(const FString& InPath) override
+	{
+		if (SubAssemblySection.IsValid())
+		{
+			SubAssemblySection->SetSequencePath(FPaths::GetPath(InPath));
+		}
+	}
+	//~ End ISchemaContentHierarchyTreeItem Interface
+
+	/** Returns the path name of the item's Template Object */
+	FSoftObjectPath GetTemplateObjectPath() const
+	{
+		if (SubAssemblySection.IsValid() && SubAssemblySection->GetAssemblyTemplate())
+		{
+			return SubAssemblySection->GetAssemblyTemplate()->GetPathName();
+		}
+		return FSoftObjectPath();
+	}
+
+	/** The MovieScene section represented in the content tree by this asset item */
+	TWeakObjectPtr<UMovieSceneSubAssemblySection> SubAssemblySection;
+};
+
 struct FSchemaContentHierarchyFolder : ISchemaContentHierarchyTreeItem
 {
 	//~ Begin ISchemaContentHierarchyTreeItem Interface
 	virtual TSharedPtr<FSchemaContentHierarchyFolder> AsFolder() override { return SharedThis(this); }
 	virtual TOptional<EItemDropZone> CanAcceptDrop() const override { return EItemDropZone::OntoItem; }
+
+	virtual FString GetName() const override
+	{
+		return FPaths::GetPathLeaf(FullPath);
+	}
+
+	virtual void SetName(const FString& InName) override
+	{
+		FullPath = FPaths::GetPath(FullPath) / InName;
+	}
+
+	virtual FText GetDisplayName() const override
+	{
+		return FText::FromString(GetName());
+	}
+
+	virtual void SetDisplayName(const FText& InDisplayName) override
+	{
+		FullPath = FPaths::GetPath(FullPath) / InDisplayName.ToString();
+	}
+
+	virtual FString GetPath() const override
+	{
+		return FullPath;
+	}
+
+	virtual void SetPath(const FString& InPath) override
+	{
+		FullPath = InPath;
+	}
 	//~ End ISchemaContentHierarchyTreeItem Interface
+
+	/** The fully qualified path of this item (relative to the root folder) */
+	FString FullPath;
 
 	/** The child assets of this folder item */
 	TArray<TSharedPtr<FSchemaContentHierarchyAsset>> ChildAssets;
@@ -75,19 +183,9 @@ struct FSchemaContentHierarchyFolder : ISchemaContentHierarchyTreeItem
 	TArray<TSharedPtr<FSchemaContentHierarchyFolder>> ChildFolders;
 };
 
-struct FSchemaContentHierarchyAsset : ISchemaContentHierarchyTreeItem
-{
-	//~ Begin ISchemaContentHierarchyTreeItem Interface
-	virtual TSharedPtr<FSchemaContentHierarchyAsset> AsAsset() override { return SharedThis(this); }
-	//~ End ISchemaContentHierarchyTreeItem Interface
-
-	/** Asset Template soft path for this asset item */
-	FSoftObjectPath AssetTemplate;
-};
-
 namespace UE::CineAssemblyTools::Private
 {
-	auto SortTreeItems = [](const TSharedPtr<ISchemaContentHierarchyTreeItem>& A, const TSharedPtr<ISchemaContentHierarchyTreeItem>& B) { return A->Path < B->Path; };
+	auto SortTreeItems = [](const TSharedPtr<ISchemaContentHierarchyTreeItem>& A, const TSharedPtr<ISchemaContentHierarchyTreeItem>& B) { return A->GetPath() < B->GetPath(); };
 };
 
 void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, const FString& InCreateAssetPath)
@@ -749,16 +847,15 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 
 FReply SCineAssemblySchemaWindow::OnAddAssetClicked()
 {
-	// Add a new empty string to the list, which will be renamed by the user
-	AssetListItems.Add(MakeShared<FSchemaAssetParameters>(FSchemaAssetParameters()));
-	AssetListView->RequestListRefresh();
+	// TODO: Add support for adding any asset type to the schema definition (not just subsequences)
+	// TODO: When adding subsequence assets, they will also be added as new tracks to the TemplateSequence MovieScene
 	return FReply::Handled();
 }
 
 FString SCineAssemblySchemaWindow::MakeUniqueFolderPath(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem)
 {
 	// This implementation is based on a similar utility in AssetTools for creating a unique asset name.
-	const FString BaseName = FolderItem->Path / TEXT("NewFolder");
+	const FString BaseName = FolderItem->GetPath() / TEXT("NewFolder");
 
 	// Find the index in the string of the last non-numeric character
 	int32 CharIndex = BaseName.Len() - 1;
@@ -780,7 +877,7 @@ FString SCineAssemblySchemaWindow::MakeUniqueFolderPath(TSharedPtr<FSchemaConten
 
 	FString WorkingName = TrimmedBaseName;
 
-	while (Algo::ContainsBy(FolderItem->ChildFolders, WorkingName, &FSchemaContentHierarchyFolder::Path))
+	while (Algo::ContainsBy(FolderItem->ChildFolders, WorkingName, &FSchemaContentHierarchyFolder::FullPath))
 	{
 		WorkingName = FString::Printf(TEXT("%s%d"), *TrimmedBaseName, IntSuffix);
 		IntSuffix++;
@@ -803,7 +900,7 @@ FReply SCineAssemblySchemaWindow::OnAddFolderClicked()
 		ParentFolder = SelectedItems[0]->AsFolder() ? SelectedItems[0]->AsFolder() : SelectedItems[0]->ParentFolder;
 	}
 
-	NewFolder->Path = MakeUniqueFolderPath(ParentFolder);
+	NewFolder->SetPath(MakeUniqueFolderPath(ParentFolder));
 	NewFolder->ParentFolder = ParentFolder;
 
 	ParentFolder->ChildFolders.Add(NewFolder);
@@ -1015,10 +1112,7 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateTreeRow(TSharedPtr<IS
 						.DisplayTokenIcon(false)
 						.DisplayBorderImage(false)
 						.DisplayErrorMessage(!bIsRootItem)
-						.Text_Lambda([bIsRootItem, TreeItem]() -> FText
-							{
-								return bIsRootItem ? LOCTEXT("RootPathName", "Root Folder") : FText::FromString(FPaths::GetPathLeaf(TreeItem->Path));
-							})
+						.Text(this, &SCineAssemblySchemaWindow::GetTreeItemDisplayName, TreeItem)
 						.OnValidateTokenizedText_Lambda([this, TreeItem](const FText& InText, FText& OutErrorMessage) -> bool
 							{
 								return TreeItem->AsFolder() ? ValidateFolderName(InText, OutErrorMessage, TreeItem->AsFolder()) : ValidateAssetName(InText, OutErrorMessage);
@@ -1036,18 +1130,37 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateTreeRow(TSharedPtr<IS
 						.DisplayCompactSize(true)
 						.AllowedClass(ULevelSequence::StaticClass())
 						.ToolTipText(LOCTEXT("SchemaAssetTemplateSelectionTooltip", "(Optional) Select an existing level sequence to use as a template for this subsequence."))
-						.Visibility(TreeItem->AsAsset() ? EVisibility::Visible : EVisibility::Collapsed)
-						.ObjectPath_Lambda([WeakTreeItem = TWeakPtr<ISchemaContentHierarchyTreeItem>(TreeItem)]() -> FString
-							{
-								if (TSharedPtr<ISchemaContentHierarchyTreeItem> ItemPtr = WeakTreeItem.Pin())
-								{
-									return ItemPtr->AsAsset() ? ItemPtr->AsAsset()->AssetTemplate.ToString() : FString();
-								}
-								return FString();
-							})
-						.OnObjectChanged(this, &SCineAssemblySchemaWindow::OnTreeItemTemplateChanged, TreeItem)
+						.Visibility(TreeItem->AsAsset() && TreeItem != TopLevelAssemblyItem ? EVisibility::Visible : EVisibility::Collapsed)
+						.ObjectPath(this, &SCineAssemblySchemaWindow::GetTemplateObjectPath, TreeItem->AsAsset())
+						.OnObjectChanged(this, &SCineAssemblySchemaWindow::OnTreeItemTemplateChanged, TreeItem->AsAsset())
 				]
 		];
+}
+
+FText SCineAssemblySchemaWindow::GetTreeItemDisplayName(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem) const
+{
+	if (TreeItem == RootFolder)
+	{
+		return LOCTEXT("RootPathName", "Root Folder");
+	}
+	else if (TreeItem == TopLevelAssemblyItem)
+	{
+		return FText::FromString(TEXT("{assembly}"));
+	}
+	else
+	{
+		return TreeItem->GetDisplayName();
+	}
+}
+
+FString SCineAssemblySchemaWindow::GetTemplateObjectPath(TSharedPtr<FSchemaContentHierarchyAsset> AssetItem) const
+{
+	if (!AssetItem || AssetItem == TopLevelAssemblyItem)
+	{
+		return FString();
+	}
+
+	return AssetItem->GetTemplateObjectPath().ToString();
 }
 
 void SCineAssemblySchemaWindow::OnGetChildren(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem, TArray<TSharedPtr<ISchemaContentHierarchyTreeItem>>& OutNodes)
@@ -1155,7 +1268,7 @@ void SCineAssemblySchemaWindow::InitializeContentTree()
 {
 	// Create the content tree root
 	RootFolder = MakeShared<FSchemaContentHierarchyFolder>();
-	RootFolder->Path = TEXT("");
+	RootFolder->SetPath(TEXT(""));
 
 	TreeItems.Add(RootFolder);
 
@@ -1171,44 +1284,20 @@ void SCineAssemblySchemaWindow::InitializeContentTree()
 		if (ParentFolder)
 		{
 			TSharedPtr<FSchemaContentHierarchyFolder> NewItem = MakeShared<FSchemaContentHierarchyFolder>();
-			NewItem->Path = FolderPath;
+			NewItem->SetPath(FolderPath);
 			NewItem->ParentFolder = ParentFolder;
 
 			ParentFolder->ChildFolders.Add(NewItem);
 		}
 	}
 
-	// Sort the list of subsequences so that paths are added to the tree in the proper order
-	SchemaToConfigure->SubsequencesToCreate.Sort();
-
-	for (const FString& SubsequencePath : SchemaToConfigure->SubsequencesToCreate)
-	{
-		const FString ParentPath = FPaths::GetPath(SubsequencePath);
-
-		// Walk the tree until we find an item whose path matches the parent path. The new tree item will be created as one of its children
-		TSharedPtr<FSchemaContentHierarchyFolder> ParentFolder = FindFolderByPathRecursive(RootFolder, ParentPath);
-		if (ParentFolder)
-		{
-			TSharedPtr<FSchemaContentHierarchyAsset> NewItem = MakeShared<FSchemaContentHierarchyAsset>();
-			NewItem->Path = SubsequencePath;
-			NewItem->ParentFolder = ParentFolder;
-
-			if (const FSoftObjectPath* FoundTemplate = SchemaToConfigure->SubsequenceTemplates.Find(SubsequencePath))
-			{
-				NewItem->AssetTemplate = *FoundTemplate;
-			}
-
-			ParentFolder->ChildAssets.Add(NewItem);
-		}
-	}
+	UpdateContentHierarchyAssets();
 
 	// Add the top-level assembly node
 	TSharedPtr<FSchemaContentHierarchyFolder> ParentFolder = FindFolderByPathRecursive(RootFolder, SchemaToConfigure->DefaultAssemblyPath);
 	if (ParentFolder)
 	{
 		TopLevelAssemblyItem = MakeShared<FSchemaContentHierarchyAsset>();
-		TopLevelAssemblyItem->Path = TEXT("{assembly}");
-		TopLevelAssemblyItem->AssetTemplate = SchemaToConfigure->Template;
 		TopLevelAssemblyItem->ParentFolder = ParentFolder;
 
 		ParentFolder->ChildAssets.Add(TopLevelAssemblyItem);
@@ -1229,31 +1318,24 @@ void SCineAssemblySchemaWindow::GetFolderListRecursive(TSharedPtr<FSchemaContent
 {
 	for (const TSharedPtr<FSchemaContentHierarchyFolder>& ChildFolder : FolderItem->ChildFolders)
 	{
-		OutFolderList.Add(ChildFolder->Path);
+		OutFolderList.Add(ChildFolder->GetPath());
 		GetFolderListRecursive(ChildFolder, OutFolderList);
 	}
 }
 
-void SCineAssemblySchemaWindow::GetAssetListRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, TArray<FString>& OutAssetList, TMap<FString, FSoftObjectPath>& OutTemplates) const
+void SCineAssemblySchemaWindow::GetAssetListRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, TArray<TSharedPtr<FSchemaContentHierarchyAsset>>& OutAssetList) const
 {
-	for (const TSharedPtr<FSchemaContentHierarchyAsset>& Asset : FolderItem->ChildAssets)
-	{
-		if (Asset != TopLevelAssemblyItem)
-		{
-			OutAssetList.Add(Asset->Path);
-			OutTemplates.Add(Asset->Path, Asset->AssetTemplate);
-		}
-	}
+	OutAssetList.Append(FolderItem->ChildAssets);
 
 	for (const TSharedPtr<FSchemaContentHierarchyFolder>& ChildFolder : FolderItem->ChildFolders)
 	{
-		GetAssetListRecursive(ChildFolder, OutAssetList, OutTemplates);
+		GetAssetListRecursive(ChildFolder, OutAssetList);
 	}
 }
 
 TSharedPtr<FSchemaContentHierarchyFolder> SCineAssemblySchemaWindow::FindFolderByPathRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, const FString& FolderPath) const
 {
-	if (FolderItem->Path.Equals(FolderPath))
+	if (FolderItem->GetPath().Equals(FolderPath))
 	{
 		return FolderItem;
 	}
@@ -1271,20 +1353,15 @@ TSharedPtr<FSchemaContentHierarchyFolder> SCineAssemblySchemaWindow::FindFolderB
 
 void SCineAssemblySchemaWindow::SetChildrenPathRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, const FString& NewPath)
 {
-	for (TSharedPtr<FSchemaContentHierarchyAsset>& Asset : FolderItem->ChildAssets)
+	for (const TSharedPtr<FSchemaContentHierarchyAsset>& AssetItem : FolderItem->ChildAssets)
 	{
-		const FString OldAssetName = FPaths::GetPathLeaf(Asset->Path);
-
-		const FString NewAssetPath = NewPath / OldAssetName;
-		Asset->Path = NewAssetPath;
+		AssetItem->SetPath(NewPath / AssetItem->GetName());
 	}
 
-	for (TSharedPtr<FSchemaContentHierarchyFolder>& ChildFolder : FolderItem->ChildFolders)
+	for (const TSharedPtr<FSchemaContentHierarchyFolder>& ChildFolder : FolderItem->ChildFolders)
 	{
-		const FString OldChildFolderName = FPaths::GetPathLeaf(ChildFolder->Path);
-
-		const FString NewChildPath = NewPath / OldChildFolderName;
-		ChildFolder->Path = NewChildPath;
+		const FString NewChildPath = NewPath / ChildFolder->GetName();
+		ChildFolder->SetPath(NewChildPath);
 
 		SetChildrenPathRecursive(ChildFolder, NewChildPath);
 	}
@@ -1305,53 +1382,42 @@ void SCineAssemblySchemaWindow::EnterEditMode(TSharedPtr<FSchemaAssetParameters>
 void SCineAssemblySchemaWindow::OnTreeItemTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem)
 {
 	// Early-out if the name has not actually changed
-	const FString OldPath = TreeItem->Path;
-	const FString OldName = FPaths::GetPathLeaf(OldPath);
+	const FString OldName = TreeItem->GetName();
 	if (OldName.Equals(InText.ToString()))
 	{
 		return;
 	}
 
-	const FString NewPath = FPaths::GetPath(OldPath) / InText.ToString();
-	TreeItem->Path = NewPath;
+	TreeItem->SetDisplayName(InText);
 
 	if (TSharedPtr<FSchemaContentHierarchyFolder> FolderItem = TreeItem->AsFolder())
 	{
 		// If this is a folder item, update the path of all of its children (recursively)
-		SetChildrenPathRecursive(FolderItem, NewPath);
+		SetChildrenPathRecursive(FolderItem, FolderItem->GetPath());
 
 		FolderItem->ParentFolder->ChildFolders.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
+		UpdateFolderList();
 	}
 	else
 	{
 		TreeItem->ParentFolder->ChildAssets.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
 	}
 
-	UpdateFolderList();
-	UpdateAssetList();
-
 	TreeView->RequestTreeRefresh();
 }
 
-void SCineAssemblySchemaWindow::OnTreeItemTemplateChanged(const FAssetData& InAssetData, TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem)
+void SCineAssemblySchemaWindow::OnTreeItemTemplateChanged(const FAssetData& InAssetData, TSharedPtr<FSchemaContentHierarchyAsset> AssetItem)
 {
-	// Early-out if this is not an asset item
-	TSharedPtr<FSchemaContentHierarchyAsset> AssetItem = TreeItem->AsAsset();
-	if (!AssetItem)
+	if (!AssetItem || AssetItem == TopLevelAssemblyItem)
 	{
 		return;
 	}
 
-	const FSoftObjectPath OldSoftPath = AssetItem->AssetTemplate;
-	const FSoftObjectPath NewSoftPath = InAssetData.GetSoftObjectPath();
-	// Early-out if the name has not actually changed
-	if (OldSoftPath == NewSoftPath)
+	if (AssetItem->SubAssemblySection.IsValid())
 	{
-		return;
+		AssetItem->SubAssemblySection->SetAssemblyTemplate(InAssetData.GetAsset());
 	}
 
-	AssetItem->AssetTemplate = NewSoftPath;
-	UpdateAssetList();
 	TreeView->RequestTreeRefresh();
 }
 
@@ -1397,7 +1463,7 @@ bool SCineAssemblySchemaWindow::ValidateFolderName(const FText& InText, FText& O
 	}
 
 	// Check for duplicate folder names
-	const FString ParentPath = FPaths::GetPath(FolderItem->Path);
+	const FString ParentPath = FPaths::GetPath(FolderItem->GetPath());
 	TSharedPtr<FSchemaContentHierarchyFolder> MatchingFolder = FindFolderByPathRecursive(RootFolder, ParentPath / InText.ToString());
 
 	if (MatchingFolder && MatchingFolder != FolderItem)
@@ -1423,23 +1489,75 @@ void SCineAssemblySchemaWindow::DeleteTreeItem(TSharedPtr<ISchemaContentHierarch
 {
 	if (TSharedPtr<FSchemaContentHierarchyFolder> FolderItem = TreeItem->AsFolder())
 	{
-		if (ContainsRecursive(FolderItem, TopLevelAssemblyItem))
-		{
-			FolderItem->ParentFolder->ChildAssets.Add(TopLevelAssemblyItem);
-			TopLevelAssemblyItem->ParentFolder = FolderItem->ParentFolder;
-		}
-
-		FolderItem->ParentFolder->ChildFolders.Remove(FolderItem);
+		DeleteFolderItem(FolderItem);
 	}
-	else
+	else if (TSharedPtr<FSchemaContentHierarchyAsset> AssetItem = TreeItem->AsAsset())
 	{
-		TreeItem->ParentFolder->ChildAssets.Remove(TreeItem->AsAsset());
+		DeleteAssetItem(AssetItem);
+	}
+
+	if (TSharedPtr<FSchemaContentHierarchyFolder> FolderItem = TreeItem->AsFolder())
+	{
+		TreeItem->ParentFolder->ChildFolders.Remove(FolderItem);
+	}
+	else if (TSharedPtr<FSchemaContentHierarchyAsset> AssetItem = TreeItem->AsAsset())
+	{
+		TreeItem->ParentFolder->ChildAssets.Remove(AssetItem);
 	}
 
 	UpdateFolderList();
-	UpdateAssetList();
 
 	TreeView->RequestTreeRefresh();
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemRemoved);
+}
+
+void SCineAssemblySchemaWindow::DeleteFolderItem(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem)
+{
+	// If the folder being deleted contains the TopLevelAssembly (which cannot be deleted), reparent the TopLevelAssembly first
+	if (ContainsRecursive(FolderItem, TopLevelAssemblyItem))
+	{
+		TopLevelAssemblyItem->ParentFolder = FolderItem->ParentFolder;
+		FolderItem->ParentFolder->ChildAssets.Add(TopLevelAssemblyItem);
+
+		FolderItem->ChildAssets.Remove(TopLevelAssemblyItem);
+
+		SchemaToConfigure->DefaultAssemblyPath = TopLevelAssemblyItem->ParentFolder->GetPath();
+	}
+
+	for (const TSharedPtr<FSchemaContentHierarchyAsset>& ChildAsset : FolderItem->ChildAssets)
+	{
+		DeleteAssetItem(ChildAsset);
+	}
+	FolderItem->ChildAssets.Empty();
+
+	for (const TSharedPtr<FSchemaContentHierarchyFolder>& ChildFolder : FolderItem->ChildFolders)
+	{
+		DeleteFolderItem(ChildFolder);
+	}
+	FolderItem->ChildFolders.Empty();
+}
+
+void SCineAssemblySchemaWindow::DeleteAssetItem(TSharedPtr<FSchemaContentHierarchyAsset> AssetItem)
+{
+	if (AssetItem == TopLevelAssemblyItem)
+	{
+		return;
+	}
+
+	if (UMovieSceneSubAssemblySection* Section = AssetItem->SubAssemblySection.Get())
+	{
+		// Find the track that this section belongs to, and remove the section from that track. 
+		// IF the track has no other sections after deleting the section, then remove the whole track.
+		if (UMovieSceneSubAssemblyTrack* Track = Section->GetTypedOuter<UMovieSceneSubAssemblyTrack>())
+		{
+			Track->RemoveSection(*Section);
+			if (Track->GetAllSections().IsEmpty())
+			{
+				SchemaToConfigure->TemplateSequence->GetMovieScene()->RemoveTrack(*Track);
+			}
+		}
+	}
 }
 
 bool SCineAssemblySchemaWindow::ContainsRecursive(TSharedPtr<FSchemaContentHierarchyFolder> InParentFolder, TSharedPtr<FSchemaContentHierarchyAsset> InAssetItem)
@@ -1450,7 +1568,7 @@ bool SCineAssemblySchemaWindow::ContainsRecursive(TSharedPtr<FSchemaContentHiera
 	}
 
 	bool bFoundRecursively = false;
-	for (TSharedPtr<FSchemaContentHierarchyFolder> ChildFolder : InParentFolder->ChildFolders)
+	for (const TSharedPtr<FSchemaContentHierarchyFolder>& ChildFolder : InParentFolder->ChildFolders)
 	{
 		bFoundRecursively |= ContainsRecursive(ChildFolder, InAssetItem);
 	}
@@ -1528,56 +1646,12 @@ void SCineAssemblySchemaWindow::UpdateFolderList()
 	}
 }
 
-void SCineAssemblySchemaWindow::UpdateAssetList()
-{
-	// Update the schema's asset list and templates
-	const TArray<FString> CachedAssetList = SchemaToConfigure->SubsequencesToCreate;
-	const TMap<FString, FSoftObjectPath> CachedSubsequenceTemplates = SchemaToConfigure->SubsequenceTemplates;
-
-	TArray<FString> AssetList;
-	TMap<FString, FSoftObjectPath> Templates;
-	GetAssetListRecursive(RootFolder, AssetList, Templates);
-
-	SchemaToConfigure->DefaultAssemblyPath = TopLevelAssemblyItem->ParentFolder->Path;
-
-	if (AssetList != CachedAssetList)
-	{
-		SchemaToConfigure->Modify();
-		SchemaToConfigure->SubsequencesToCreate = AssetList;
-	}
-
-	if (SchemaToConfigure->Template != TopLevelAssemblyItem->AssetTemplate)
-	{
-		SchemaToConfigure->Modify();
-		SchemaToConfigure->Template = TopLevelAssemblyItem->AssetTemplate;
-	}
-
-	bool bSubsequenceTemplatesHaveChanged = Templates.Num() != CachedSubsequenceTemplates.Num();
-
-	if (!bSubsequenceTemplatesHaveChanged)
-	{
-		for (auto Iter = Templates.CreateConstIterator(); Iter; ++Iter)
-		{
-			if (const FSoftObjectPath* Found = CachedSubsequenceTemplates.Find(Iter->Key);
-				Found == nullptr || (Found != nullptr && *Found != Iter->Value))
-			{
-				bSubsequenceTemplatesHaveChanged = true;
-				break;
-			}
-		}
-	}
-
-	if (bSubsequenceTemplatesHaveChanged)
-	{
-		SchemaToConfigure->Modify();
-		SchemaToConfigure->SubsequenceTemplates = Templates;
-	}
-}
-
 void SCineAssemblySchemaWindow::OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType)
 {
 	// In order to mute specific tracks, we only care about changes when a track is added or when a track value changes (which includes the user trying to unmute the track)
-	if ((InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemAdded) || (InChangeType == EMovieSceneDataChangeType::TrackValueChanged))
+	if ((InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemAdded) 
+		|| (InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemRemoved)
+		|| (InChangeType == EMovieSceneDataChangeType::TrackValueChanged))
 	{
 		if (UMovieScene* MovieScene = SchemaToConfigure->TemplateSequence->GetMovieScene())
 		{
@@ -1595,6 +1669,72 @@ void SCineAssemblySchemaWindow::OnMovieSceneDataChanged(EMovieSceneDataChangeTyp
 				}
 			}
 		}
+
+		// It is possible that a new Subsequence or Shot was just added or removed, so we update the subsequence items in the content tree
+		UpdateContentHierarchyAssets();
+
+		TreeView->RequestTreeRefresh();
+		ExpandTreeRecursive(RootFolder);
+	}
+}
+
+void SCineAssemblySchemaWindow::UpdateContentHierarchyAssets()
+{
+	// Cache the list of asset items that are already in the tree. Items who subsections are no longer in the template movie scene will be removed later.
+	TArray<TSharedPtr<FSchemaContentHierarchyAsset>> AssetItemsNotFound;
+	GetAssetListRecursive(RootFolder, AssetItemsNotFound);
+	AssetItemsNotFound.Remove(TopLevelAssemblyItem);
+
+	// Get the list of SubAssembly sections in the template movie scene
+	TArray<UMovieSceneSubAssemblySection*> SubAssemblySections;
+	if (UMovieScene* SchemaTemplateMovieScene = SchemaToConfigure->TemplateSequence->GetMovieScene())
+	{
+		for (UMovieSceneTrack* Track : SchemaTemplateMovieScene->GetTracks())
+		{
+			if (UMovieSceneSubAssemblyTrack* SubAssemblyTrack = Cast<UMovieSceneSubAssemblyTrack>(Track))
+			{
+				for (UMovieSceneSection* Section : SubAssemblyTrack->GetAllSections())
+				{
+					if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
+					{
+						SubAssemblySections.Add(SubAssemblySection);
+					}
+				}
+			}
+		}
+	}
+
+	for (UMovieSceneSubAssemblySection* SubAssemblySection : SubAssemblySections)
+	{
+		if (SubAssemblySection->IsTemplateSection())
+		{
+			// Walk the tree until we find a parent folder whose path matches the path of the SubAssembly section
+			if (TSharedPtr<FSchemaContentHierarchyFolder> ParentFolder = FindFolderByPathRecursive(RootFolder, SubAssemblySection->GetSequencePath()))
+			{
+				// Try to find a child asset item that already represents this SubAssembly section
+				TSharedPtr<FSchemaContentHierarchyAsset>* AssetItemPtr = ParentFolder->ChildAssets.FindByPredicate([SubAssemblySection](const TSharedPtr<FSchemaContentHierarchyAsset>& AssetItem) { return AssetItem->SubAssemblySection == SubAssemblySection; });
+				if (AssetItemPtr)
+				{
+					// If the asset item exists, then it is still valid (it matches one of the existing SubAssembly sections)
+					AssetItemsNotFound.Remove(*AssetItemPtr);
+				}
+				else
+				{
+					// If the asset item does not yet exist, make a new one and add it into the tree
+					TSharedPtr<FSchemaContentHierarchyAsset> NewItem = MakeShared<FSchemaContentHierarchyAsset>();
+					NewItem->ParentFolder = ParentFolder;
+					NewItem->SubAssemblySection = SubAssemblySection;
+					ParentFolder->ChildAssets.Add(NewItem);
+				}
+			}
+		}
+	}
+
+	// Any asset items that didn't match current SubAssembly sections need to be removed from the tree. 
+	// This could happen if a SubAssembly section is removed from the Schema Sequencer, for example.
+	for (const TSharedPtr<FSchemaContentHierarchyAsset>& AssetItem : AssetItemsNotFound)
+	{
+		AssetItem->ParentFolder->ChildAssets.Remove(AssetItem);
 	}
 }
 
@@ -1724,8 +1864,8 @@ FReply SCineAssemblySchemaWindow::OnTreeRowDragDetected(const FGeometry& MyGeome
 				return FReply::Handled();
 			}
 			
-			FSoftObjectPath TemplatePath = SelectedTreeItem->AsAsset() ? SelectedTreeItem->AsAsset()->AssetTemplate : FSoftObjectPath();
-			TSharedRef<FSchemaAssetDragDrop> Operation = FSchemaAssetDragDrop::New(FSchemaAssetParameters(FPaths::GetPathLeaf(SelectedTreeItem->Path), TemplatePath));
+			FSoftObjectPath TemplatePath = SelectedTreeItem->AsAsset() ? SelectedTreeItem->AsAsset()->GetTemplateObjectPath() : FSoftObjectPath();
+			TSharedRef<FSchemaAssetDragDrop> Operation = FSchemaAssetDragDrop::New(FSchemaAssetParameters(SelectedTreeItem->GetName(), TemplatePath));
 			Operation->SourceTreeItem = SelectedTreeItem;
 
 			if (TSharedPtr<FSchemaContentHierarchyAsset> AssetItem = SelectedTreeItem->AsAsset())
@@ -1784,37 +1924,43 @@ FReply SCineAssemblySchemaWindow::OnTreeRowAcceptDrop(const FDragDropEvent& InDr
 			DroppedItem = MakeShared<FSchemaContentHierarchyAsset>();
 		}
 
-		// If an item with the same name already exists in the drop location, do not handle the drop (the dragged item will be reset to its original location)
-		FString PendingDroppedItemPath = TargetFolder->Path / Operation->ItemName;
-		if (DroppedItem->AsAsset() && Algo::ContainsBy(TargetFolder->ChildAssets, PendingDroppedItemPath, &ISchemaContentHierarchyTreeItem::Path))
+		// If the dropped item is a folder, but the target folder already contains a subfolder with the same name, do not handle the drop (the dragged item will be reset to its original location)
+		const FString DroppedItemPath = TargetFolder->GetPath() / Operation->ItemName;
+		if (DroppedItem->AsFolder())
 		{
-			return FReply::Unhandled();
-		}
-		else if (DroppedItem->AsFolder() && Algo::ContainsBy(TargetFolder->ChildFolders, PendingDroppedItemPath, &ISchemaContentHierarchyTreeItem::Path))
-		{
-			return FReply::Unhandled();
+			if (Algo::AnyOf(TargetFolder->ChildFolders, [DroppedItemPath](const TSharedPtr<FSchemaContentHierarchyFolder>& FolderPtr) { return FolderPtr && FolderPtr->GetPath() == DroppedItemPath; }))
+			{
+				return FReply::Unhandled();
+			}
 		}
 
-		DroppedItem->Path = PendingDroppedItemPath;
+		DroppedItem->SetPath(DroppedItemPath);
 		DroppedItem->ParentFolder = TargetFolder;
 
 		if (TSharedPtr<FSchemaContentHierarchyAsset> DroppedAsset = DroppedItem->AsAsset())
 		{
-			DroppedAsset->AssetTemplate = Operation->Template;
-
 			TargetFolder->ChildAssets.Add(DroppedAsset);
 			TargetFolder->ChildAssets.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
+
+			if (DroppedAsset == TopLevelAssemblyItem)
+			{
+				SchemaToConfigure->DefaultAssemblyPath = TopLevelAssemblyItem->ParentFolder->GetPath();
+			}
 		}
 		else if (TSharedPtr<FSchemaContentHierarchyFolder> DroppedFolder = DroppedItem->AsFolder())
 		{
 			TargetFolder->ChildFolders.Add(DroppedFolder);
 
-			SetChildrenPathRecursive(DroppedFolder, DroppedFolder->Path);
+			SetChildrenPathRecursive(DroppedFolder, DroppedFolder->GetPath());
 			TargetFolder->ChildFolders.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
+
+			if (ContainsRecursive(DroppedFolder, TopLevelAssemblyItem))
+			{
+				SchemaToConfigure->DefaultAssemblyPath = TopLevelAssemblyItem->ParentFolder->GetPath();
+			}
 		}
 
 		UpdateFolderList();
-		UpdateAssetList();
 
 		ExpandTreeRecursive(TargetFolder);
 		TreeView->RequestTreeRefresh();
