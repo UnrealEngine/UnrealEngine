@@ -10,8 +10,10 @@
 #include "Factory/AnimAssetParams.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "AnimNode/UAFAnimNode.h"
-#include "AnimNode/UAFTransition.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
 
 #include "UAFChooserPlayerNode.generated.h"
 
@@ -28,15 +30,15 @@ struct FUAFChooserPlayerNodeSettings : public FChooserPlayerSettings
 	const FUAFAnimNodeData* AnimNodeData = nullptr;
 };
 
-struct FUAFChooserPlayerNodeInstance : public FUAFAnimNodeInstance
+struct FUAFChooserPlayerNode : public FUAFAnimNode
 {
-	FUAFChooserPlayerNodeInstance(const FUAFChooserPlayerNodeData* InData, FUAFAnimNodeUpdateContext& Context);
+	FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context);
 
-	virtual void Update(FUAFAnimNodeUpdateContext& Context, float DeltaTime) override;
-	virtual void* GetInterface(FAnimNodeInterfaceId Id) override;
+	virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime) override;
+	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 private:
-	void ChooseNewAnimation(FUAFAnimNodeUpdateContext& Context);
+	void ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context);
 
 	// properties for determining if a new selection is actually new
 	const FUAFAnimNodeData* CurrentSelection = nullptr;
@@ -47,8 +49,8 @@ private:
 	float CachedCurrentTime = 0;
 	const UUAFAnimChooserTable* Chooser = nullptr;
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
-	TSharedPtr<FUAFAnimNodeInstance> ChildInstance;
-	TInstancedStruct<FUAFTransitionData> Transition;
+	TSharedPtr<FUAFAnimNode> ChildInstance;
+	TInstancedStruct<FUAFTransitionNodeData> Transition;
 
 	FUAFChooserPlayerNodeSettings Settings;
 	FChooserEvaluationContext ChooserContext;
@@ -71,12 +73,12 @@ struct FUAFChooserPlayerNodeData : public FUAFAnimNodeData
 
 	// How to transition between animations
 	UPROPERTY(EditAnywhere, Category = "Chooser")
-	TInstancedStruct<FUAFTransitionData> Transition;
+	TInstancedStruct<FUAFTransitionNodeData> Transition;
 
 	virtual UObject* GetAsset() const override { return Chooser; }
 
-	virtual TSharedPtr<FUAFAnimNodeInstance> CreateInstance(FUAFAnimNodeUpdateContext& Context) const override;
-	virtual void* GetInterface(FAnimNodeInterfaceId InterfaceId) override;
+	virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	virtual void* GetInterface(FUAFAnimNodeDataInterfaceId InterfaceId) override;
 };
 
 USTRUCT()

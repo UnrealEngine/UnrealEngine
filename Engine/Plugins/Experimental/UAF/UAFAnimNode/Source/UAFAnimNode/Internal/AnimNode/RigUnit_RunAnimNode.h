@@ -9,13 +9,12 @@
 #include "Factory/AnimAssetParams.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "AnimNode/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 
 #include "RigUnit_RunAnimNode.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
-	
 USTRUCT()
 struct FUAFAnimNodeReference
 {
@@ -29,7 +28,7 @@ struct FRunAnimNodeWorkData
 {
 	GENERATED_BODY()
 
-	TSharedPtr<UE::UAF::FUAFAnimNodeInstance> AnimNodeInstance;
+	TSharedPtr<UE::UAF::FUAFAnimNode> AnimNodeInstance;
 };
 
 /** Runs an AnimNode */

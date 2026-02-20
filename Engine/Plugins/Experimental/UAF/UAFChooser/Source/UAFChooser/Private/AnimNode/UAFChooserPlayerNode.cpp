@@ -7,13 +7,16 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
 #include "TraitInterfaces/IEvaluate.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFSimpleTransition.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFChooserPlayerNode)
 
 namespace UE::UAF::Chooser
 {
 	
-FUAFChooserPlayerNodeInstance::FUAFChooserPlayerNodeInstance(const FUAFChooserPlayerNodeData* InData, FUAFAnimNodeUpdateContext& Context)
+FUAFChooserPlayerNode::FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context)
 {
 	EvaluationFrequency = InData->EvaluationFrequency;
 	Chooser = InData->Chooser;
@@ -26,7 +29,7 @@ FUAFChooserPlayerNodeInstance::FUAFChooserPlayerNodeInstance(const FUAFChooserPl
 
 namespace
 {
-	const FUAFAnimNodeData* EvaluateChooser(const UChooserTable* Chooser, FUAFAnimNodeUpdateContext& Context, float& OutStartTime)
+	const FUAFAnimNodeData* EvaluateChooser(const UChooserTable* Chooser, FUAFAnimGraphUpdateContext& Context, float& OutStartTime)
 	{
 		if (Chooser)
 		{
@@ -57,7 +60,7 @@ namespace
 	}
 }
 
-void FUAFChooserPlayerNodeInstance::ChooseNewAnimation(FUAFAnimNodeUpdateContext& Context)
+void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context)
 {
 	Settings.AnimNodeData = nullptr;
 
@@ -80,7 +83,7 @@ void FUAFChooserPlayerNodeInstance::ChooseNewAnimation(FUAFAnimNodeUpdateContext
 				 (!FMath::IsNearlyEqual(CurrentStartTime, Settings.StartTime, Settings.MinDeltaTimeToForceBlendTo) && Settings.PlaybackRate == 0.0f) ||
 				 CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
 		{
-			TSharedPtr<FUAFAnimNodeInstance> NodeInstance = Settings.AnimNodeData->CreateInstance(Context);
+			TSharedPtr<FUAFAnimNode> NodeInstance = Settings.AnimNodeData->CreateInstance(Context);
 
 			if (IUAFAnimNodeTimeline* Timeline = NodeInstance->GetInterface<IUAFAnimNodeTimeline>())
 			{
@@ -96,7 +99,7 @@ void FUAFChooserPlayerNodeInstance::ChooseNewAnimation(FUAFAnimNodeUpdateContext
 				}
 				else
 				{
-					ChildInstance = MakeShared<FUAFBasicTransitionInstance>(ChildInstance, NodeInstance, 0.1f, EAlphaBlendOption::Linear);
+					ChildInstance = MakeShared<FUAFSimpleTransitionInstance>(ChildInstance, NodeInstance, 0.1f, EAlphaBlendOption::Linear);
 				}
 			}
 			else
@@ -113,14 +116,14 @@ void FUAFChooserPlayerNodeInstance::ChooseNewAnimation(FUAFAnimNodeUpdateContext
 	}
 }
 
-void FUAFChooserPlayerNodeInstance::Update(FUAFAnimNodeUpdateContext& Context, float DeltaTime)
+void FUAFChooserPlayerNode::Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime)
 {
 	SCOPED_NAMED_EVENT(AnimNode_ChooserPlayer_Update, FColor::Red);
 	if (Chooser)
 	{
 		if (ChildInstance)
 		{
-			if(IUAFTransition* TransitionInstance = ChildInstance->GetInterface<IUAFTransition>())
+			if(IUAFTransitionNode* TransitionInstance = ChildInstance->GetInterface<IUAFTransitionNode>())
 			{
 				if (TransitionInstance->IsComplete())
 				{
@@ -159,26 +162,7 @@ void FUAFChooserPlayerNodeInstance::Update(FUAFAnimNodeUpdateContext& Context, f
 	}
 }
 
-TSharedPtr<FUAFAnimNodeInstance> FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimNodeUpdateContext& Context) const
-{
-	if (EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate)
-	{
-		// evaluate on create
-		float StartTime;
-		if (const FUAFAnimNodeData* NodeData =  EvaluateChooser(Chooser, Context, StartTime))
-		{
-			TSharedPtr<FUAFAnimNodeInstance> Instance = NodeData->CreateInstance(Context);
-			if (IUAFAnimNodeTimeline* Timeline = Instance->GetInterface<IUAFAnimNodeTimeline>())
-			{
-				Timeline->SetCurrentTime(StartTime);
-			}
-			return Instance;
-		}
-	}
-	return MakeShared<FUAFChooserPlayerNodeInstance>(this, Context);
-}
-
-void* FUAFChooserPlayerNodeInstance::GetInterface(FAnimNodeInterfaceId Id)
+void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id)
 {
 	if (ChildInstance)
 	{
@@ -187,7 +171,26 @@ void* FUAFChooserPlayerNodeInstance::GetInterface(FAnimNodeInterfaceId Id)
 	return nullptr;
 }
 
-void* FUAFChooserPlayerNodeData::GetInterface(FAnimNodeInterfaceId Id)
+TSharedPtr<FUAFAnimNode> FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+{
+	if (EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate)
+	{
+		// evaluate on create
+		float StartTime;
+		if (const FUAFAnimNodeData* NodeData =  EvaluateChooser(Chooser, Context, StartTime))
+		{
+			TSharedPtr<FUAFAnimNode> Instance = NodeData->CreateInstance(Context);
+			if (IUAFAnimNodeTimeline* Timeline = Instance->GetInterface<IUAFAnimNodeTimeline>())
+			{
+				Timeline->SetCurrentTime(StartTime);
+			}
+			return Instance;
+		}
+	}
+	return MakeShared<FUAFChooserPlayerNode>(this, Context);
+}
+
+void* FUAFChooserPlayerNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
 {
 	if (Id == IUAFAnimNodeDataHasAsset::InterfaceId)
 	{
@@ -232,7 +235,7 @@ FAnimNodeResult::EIteratorStatus FAnimNodeResult::IterateObjects(FChooserEvaluat
 	}
 	if (NodeData.IsValid())
 	{
-		if ( const IUAFAnimNodeDataHasAsset* HasAsset = NodeData.Get().GetInterface<IUAFAnimNodeDataHasAsset>())
+		if (const IUAFAnimNodeDataHasAsset* HasAsset = NodeData.Get().GetInterface<IUAFAnimNodeDataHasAsset>())
 		{
 			return Callback.Execute(HasAsset->GetAsset());
 		}

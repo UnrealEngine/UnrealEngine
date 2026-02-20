@@ -9,6 +9,8 @@
 #include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
 #include "Graph/UAFAnimGraphTrace.h"
 #include "TraitInterfaces/IEvaluate.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode)
 
@@ -58,7 +60,7 @@ FRigUnit_RunAnimNode_Execute()
 	MemStack.Alloc(size_t(FPageAllocator::SmallPageSize) + 1, 16);
 
 	FEvaluationProgram EvaluationProgram;
-	FUAFAnimNodeUpdateContext Context(EvaluationProgram, ModuleContextData.GetObject(), &ModuleInstance);
+	FUAFAnimGraphUpdateContext Context(EvaluationProgram, ModuleContextData.GetObject(), &ModuleInstance);
 
 	if (WorkData.AnimNodeInstance == nullptr)
 	{

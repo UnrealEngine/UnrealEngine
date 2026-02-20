@@ -11,6 +11,7 @@
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
 #include "AnimNode/UAFChooserPlayerNode.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeWidget"
 
