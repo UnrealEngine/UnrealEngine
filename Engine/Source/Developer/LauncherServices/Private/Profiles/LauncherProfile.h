@@ -2803,6 +2803,12 @@ protected:
 
 	void ValidateBuildTarget(const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
+		// this is only useful if the legacy project launcher is being used
+		if (!BuildTargetOptionsChangedDelegate.IsBound())
+		{
+			return;
+		}
+	
 		FValidationData& ValidationData = UATCommandValidation.FindChecked(BuildCookRun.ToSharedPtr());
 
 		bool bBuildTargetIsRequired = false;
@@ -2830,8 +2836,10 @@ protected:
 		}
 
 		// check all build targets
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TArray<FString>& BuildTargetNames = HasProjectSpecified() ? ExplictBuildTargetNames : LauncherProfileManager->GetAllExplicitBuildTargetNames();	
 		const TArray<FTargetInfo>& Targets = FDesktopPlatformModule::Get()->GetTargetsForProject(GetProjectPath());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (const FTargetInfo& Target : Targets)
 		{
 			if (CookTargetTypes.Contains(Target.Type))
@@ -2886,6 +2894,12 @@ protected:
 
 	void RefreshValidBuildTargets()
 	{
+		// this is only useful if the legacy project launcher is being used
+		if (!BuildTargetOptionsChangedDelegate.IsBound())
+		{
+			return;
+		}
+		
 		TArray<FString> LatestExplicitBuildTargetNames;
 
 		// collect the build targets for the current project, filtered to what we are currently wanting to cook. Do not show fallback project's build targets

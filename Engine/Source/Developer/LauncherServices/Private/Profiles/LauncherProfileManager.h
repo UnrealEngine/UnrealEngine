@@ -137,7 +137,8 @@ public:
 
 	virtual void SetBuildTarget( const FString& InBuildTarget ) override;
 
-	virtual const TArray<FString>& GetAllExplicitBuildTargetNames() const override;
+	UE_DEPRECATED(5.8, "this was only used for the legacy project launcher")
+	virtual const TArray<FString> GetAllExplicitBuildTargetNames() const override;
 
 	virtual FString MakeBuildCookRunParamsForProjectCustomBuild(const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms) const override;
 
@@ -205,9 +206,6 @@ private:
 
 	// Holds the currently selected build target
 	FString BuildTarget;
-
-	// Holds the current explicit build targets
-	TArray<FString> ExplicitBuildTargets;
 	
 	// Holds all registered profile wizards
 	TArray<ILauncherProfileWizardPtr> ProfileWizards;

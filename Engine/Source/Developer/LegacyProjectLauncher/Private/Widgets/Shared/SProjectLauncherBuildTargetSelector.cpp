@@ -27,6 +27,7 @@ SProjectLauncherBuildTargetSelector::~SProjectLauncherBuildTargetSelector()
 		Model->GetProfileManager()->OnProjectChanged().RemoveAll(this);
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (bUseProfile)
 	{
 		ILauncherProfilePtr Profile = GetProfile();
@@ -36,6 +37,7 @@ SProjectLauncherBuildTargetSelector::~SProjectLauncherBuildTargetSelector()
 			Profile->OnBuildTargetOptionsChanged().RemoveAll(this);
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 

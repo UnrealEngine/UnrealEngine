@@ -1372,6 +1372,7 @@ public:
 	 * 
 	 * @return The delegate.
 	 */
+	UE_DEPRECATED(5.8, "this was only used for the legacy project launcher")
 	virtual FOnProfileBuildTargetOptionsChanged& OnBuildTargetOptionsChanged() = 0;
 
 	/**
@@ -1687,11 +1688,13 @@ public:
 	/**
 	 * Helper function to get all of the build targets available for this profile, based on its current project & cook platforms
 	 */
+	UE_DEPRECATED(5.8, "this was only used for the legacy project launcher")
 	virtual TArray<FString> GetExplicitBuildTargetNames() const = 0;
 
 	/**
 	 * Whether the profile will require an explicit -target=XXX parameter
 	 */
+	UE_DEPRECATED(5.8, "this was only used for the legacy project launcher")
 	virtual bool RequiresExplicitBuildTargetName() const = 0;
 
 	/**

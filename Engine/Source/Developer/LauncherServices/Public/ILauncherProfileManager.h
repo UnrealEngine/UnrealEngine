@@ -395,7 +395,8 @@ public:
 	 * Return a list of all build build targets for the current project that need to be specified explicitly via -target=
 	 * If a build target isn't in the list, it does not need to be specified (and BuildTarget can be an empty string)
 	 */
-	virtual const TArray<FString>& GetAllExplicitBuildTargetNames() const = 0;
+	UE_DEPRECATED(5.8, "this was only used for the legacy project launcher")
+	virtual const TArray<FString> GetAllExplicitBuildTargetNames() const = 0;
 
 public:
 

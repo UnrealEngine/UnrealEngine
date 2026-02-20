@@ -473,12 +473,8 @@ void FLauncherProfileManager::SetProjectPath(const FString& InProjectPath)
 	if (ProjectPath != InProjectPath)
 	{
 		ProjectPath = InProjectPath;
-		ExplicitBuildTargets = FGameProjectHelper::GetExplicitBuildTargetsForProject(ProjectPath);
 
-		if (!BuildTarget.IsEmpty() && !ExplicitBuildTargets.Contains(BuildTarget))
-		{
-			SetBuildTarget(FString());
-		}
+		SetBuildTarget(FString());
 
 		for (ILauncherProfilePtr Profile : AllProfiles)
 		{
@@ -512,9 +508,9 @@ void FLauncherProfileManager::SetBuildTarget( const FString& InBuildTarget )
 	}
 }
 
-const TArray<FString>& FLauncherProfileManager::GetAllExplicitBuildTargetNames() const
+const TArray<FString> FLauncherProfileManager::GetAllExplicitBuildTargetNames() const
 {
-	return ExplicitBuildTargets;
+	return FGameProjectHelper::GetExplicitBuildTargetsForProject(ProjectPath);
 }
 
 
