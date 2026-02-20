@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "RigidPhysics/RigidBodyHandle.h"
 
-#include "RigidPhysics/RigidBodyContainer.h"
-
 #if UE_RIGIDPHYSICS_API_ENABLED
+
+#include "RigidPhysics/RigidScene.h"
 
 namespace UE::Physics
 {
-	FRigidBodyHandle::FRigidBodyHandle(const FRigidBodyContainerHandle& InBodyContainerHandle, const FRigidObjectId& InBodyId)
+	FRigidBodyHandle::FRigidBodyHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyId)
 		: BodyId(InBodyId)
-		, BodyContainerHandle(InBodyContainerHandle)
+		, SceneHandle(InSceneHandle)
 	{
 	}
 
@@ -18,20 +18,15 @@ namespace UE::Physics
 		return BodyId;
 	}
 
-	const FRigidBodyContainerHandle& FRigidBodyHandle::GetContainerHandle() const
-	{
-		return BodyContainerHandle;
-	}
-
 	void FRigidBodyHandle::Reset()
 	{
-		BodyContainerHandle.Reset();
+		SceneHandle.Reset();
 		BodyId.Reset();
 	}
 
-	IRigidBody* FRigidBodyHandle::PinInternal(const IRigidBodyContainer* Container) const
+	IRigidBody* FRigidBodyHandle::PinInternal(const IRigidScene* Scene) const
 	{
-		return Container->GetBody(GetId());
+		return Scene->GetBody(GetId());
 	}
 } // namespace UE::Physics
 

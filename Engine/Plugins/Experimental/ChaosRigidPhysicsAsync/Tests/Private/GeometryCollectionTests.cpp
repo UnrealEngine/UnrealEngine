@@ -3,11 +3,11 @@
 #include "Chaos/LowLevelTest/ChaosTestHarness.h"
 #include "Chaos/LowLevelTest/ChaosTestScene.h"
 #include "ChaosRigidPhysicsAsyncTest.h"
-#include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidGeometryCollectionAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
+#include "RigidPhysics/RigidBodyContainer.h"
 #include "RigidPhysics/RigidContext.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
@@ -42,25 +42,6 @@ namespace Chaos::LowLevelTest
 			CHECK_FALSE(BodyContainerHandle.Pin(Context).IsValid());
 			TRigidGeometryCollectionPtr<FRigidContextGameRW> GCPtr = BodyContainerHandle.Pin(Context);
 			CHECK_FALSE(GCPtr.IsValid());
-		}
-
-		// We can safely (fail to) cast a valid body container to a GC, giving a null GC ptr
-		if (FRigidContextGameRW Context = SceneHandle.LockRW())
-		{
-			// Create a standalone body (i.e., not in a GC)
-			TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName::Make(TEXT("Body1")), ERigidMovementType::Static);
-			REQUIRE(BodyPtr.IsValid());
-
-			// Get the container that owns the body - it should be a body pool, not a GC
-			TRigidBodyContainerPtr<FRigidContextGameRW> BodyContainerPtr = Context->GetBodyContainer(BodyPtr->GetContainerHandle().GetId());
-			CHECK(BodyContainerPtr.IsValid());
-			CHECK(BodyContainerPtr->GetTypeId() == FRigidBodyPoolAsyncGT::GetStaticTypeId());
-
-			// Attempt to cast the container to a GC - should fail gracefully
-			TRigidGeometryCollectionPtr<FRigidContextGameRW> GCPtr = BodyContainerPtr;
-			CHECK_FALSE(GCPtr.IsValid());
-
-			Context->DestroyBody(MoveTemp(BodyPtr));
 		}
 
 		// We can cast a valid GCPtr to a valid BodyContainerPtr

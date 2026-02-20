@@ -34,7 +34,7 @@ namespace Chaos::Rigids::Async
 	public:
 		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FRigidBodyAsyncGT);
 
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidBodyAsyncGT(FRigidBodyPoolAsyncGT* InContainer, const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidBodyAsyncGT(FRigidSceneAsyncGT* InScene, const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType);
 
 		virtual ~FRigidBodyAsyncGT();
 
@@ -42,6 +42,8 @@ namespace Chaos::Rigids::Async
 		// Begin IRigidBody
 		//
 		UE_INTERNAL virtual UE::Physics::FRigidBodyHandle GetHandle() const override final;
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API virtual void SetId(const UE::Physics::FRigidObjectId& InId) override final;
+
 		UE_INTERNAL virtual bool IsActive() const override final;
 		UE_INTERNAL virtual void Activate() override final;
 		UE_INTERNAL virtual void Deactivate() override final;
@@ -80,7 +82,6 @@ namespace Chaos::Rigids::Async
 		//
 
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API bool IsValid() const;
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void SetId(const UE::Physics::FRigidObjectId& InId);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API const FSingleParticlePhysicsProxy* GetProxy() const;
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FSingleParticlePhysicsProxy* GetProxy();
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API const FRigidBodyHandle_External& GetProxyAPI() const;
@@ -90,7 +91,7 @@ namespace Chaos::Rigids::Async
 
 	private:
 		UE::Physics::FRigidObjectId BodyId;
-		FRigidBodyPoolAsyncGT* BodyContainer;
+		FRigidSceneAsyncGT* SceneAsync = nullptr;
 		FSingleParticlePhysicsProxy* Proxy;
 	};
 

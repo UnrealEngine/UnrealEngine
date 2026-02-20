@@ -8,7 +8,6 @@
 #include "Math/Bounds.h"
 #include "Math/Transform.h"
 #include "RigidPhysics/Internal/IRigidBody.h"
-#include "RigidPhysics/RigidBodyContainer.h"
 #include "RigidPhysics/RigidBodyHandle.h"
 #include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidObjectId.h"
@@ -72,11 +71,6 @@ namespace UE::Physics
 				return BodyRaw->GetHandle();
 			}
 			return FRigidBodyHandle();
-		}
-
-		FRigidBodyContainerHandle GetContainerHandle() const
-		{
-			return GetHandle().GetContainerHandle();
 		}
 
 		bool IsActive() const

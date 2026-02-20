@@ -6,6 +6,7 @@
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 #include "RigidPhysics/Internal/IRigidGeometryCollection.h"
+#include "RigidPhysics/RigidBodyContainer.h"
 #include "RigidPhysics/RigidGeometryCollectionHandle.h"
 #include "RigidPhysics/RigidObjectPtr.h"
 

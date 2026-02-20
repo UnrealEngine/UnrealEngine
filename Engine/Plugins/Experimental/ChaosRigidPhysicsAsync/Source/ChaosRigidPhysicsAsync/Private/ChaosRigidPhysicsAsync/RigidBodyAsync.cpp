@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
 
-#include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 #include "Chaos/ShapeInstance.h"
 #include "RigidPhysics/RigidBody.h"
@@ -30,13 +29,13 @@ namespace Chaos::Rigids::Async
 			SafeInvert(InValue.Z, InDefaultInverse));
 	}
 
-	FRigidBodyAsyncGT::FRigidBodyAsyncGT(FRigidBodyPoolAsyncGT* InContainer, const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType)
+	FRigidBodyAsyncGT::FRigidBodyAsyncGT(FRigidSceneAsyncGT* InScene, const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType)
 		: BodyId()
-		, BodyContainer(InContainer)
+		, SceneAsync(InScene)
 		, Proxy(nullptr)
 	{
 		using namespace UE::Physics;
-		UE_RIGIDPHYSICS_CHECK(BodyContainer != nullptr);
+		UE_RIGIDPHYSICS_CHECK(SceneAsync != nullptr);
 
 		TUniquePtr<FGeometryParticle> Particle = nullptr;
 		if (InMovementType == ERigidMovementType::Static)
@@ -78,7 +77,7 @@ namespace Chaos::Rigids::Async
 	{
 		using namespace UE::Physics;
 
-		return FRigidBodyHandle(BodyContainer->GetHandle(), BodyId);
+		return FRigidBodyHandle(GetScene()->GetHandle(), BodyId);
 	}
 
 	void FRigidBodyAsyncGT::SetId(const UE::Physics::FRigidObjectId& InId)
@@ -115,8 +114,7 @@ namespace Chaos::Rigids::Async
 
 	FRigidSceneAsyncGT* FRigidBodyAsyncGT::GetScene() const
 	{
-		UE_RIGIDPHYSICS_CHECK(BodyContainer != nullptr);
-		return BodyContainer->GetScene();
+		return SceneAsync;
 	}
 
 	bool FRigidBodyAsyncGT::IsActive() const

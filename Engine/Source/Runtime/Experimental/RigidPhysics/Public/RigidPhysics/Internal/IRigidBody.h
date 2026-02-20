@@ -49,6 +49,11 @@ namespace UE::Physics
 		// The handle to this body
 		UE_INTERNAL RIGIDPHYSICS_API virtual FRigidBodyHandle GetHandle() const = 0;
 
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetId(const FRigidObjectId& InId)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+		}
+
 		// Is this body Static? Static bodies can be moved but have no velocity.
 		UE_INTERNAL RIGIDPHYSICS_API virtual bool IsStatic() const = 0;
 

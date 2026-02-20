@@ -8,8 +8,8 @@
 
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidGeometryCollectionAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
-#include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
 
 #include "RigidPhysics/RigidBody.h"
 #include "RigidPhysics/RigidCollider.h"

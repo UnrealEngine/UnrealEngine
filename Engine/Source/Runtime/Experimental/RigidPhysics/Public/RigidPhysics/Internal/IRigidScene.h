@@ -25,6 +25,8 @@ namespace UE::Physics
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual FRigidSceneHandle GetHandle() const = 0;
 
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const = 0;
+
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBodyContainer* GetBodyContainer(const FRigidObjectId& InBodyContainerId) const = 0;
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const = 0;
@@ -102,6 +104,7 @@ namespace UE::Physics
 		RIGIDPHYSICS_API FRigidScene();
 		virtual ~FRigidScene() = default;
 
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const override final;
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBodyContainer* GetBodyContainer(const FRigidObjectId& InBodyContainerId) const override final;
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const override final;
 
@@ -109,10 +112,12 @@ namespace UE::Physics
 		UE_INTERNAL RIGIDPHYSICS_API void DestructScene();
 
 		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyContainerRegistry* GetBodyContainerRegistry() const;
+		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyRegistry* GetBodyRegistry() const;
 		UE_INTERNAL RIGIDPHYSICS_API FJointConstraintRegistry* GetJointConstraintRegistry() const;
 
 	private:
 		TUniquePtr<FRigidBodyContainerRegistry> BodyContainerRegistry;
+		TUniquePtr<FRigidBodyRegistry> BodyRegistry;
 		TUniquePtr<FJointConstraintRegistry> JointConstraintRegistry;
 	};
 } // namespace UE::Physics

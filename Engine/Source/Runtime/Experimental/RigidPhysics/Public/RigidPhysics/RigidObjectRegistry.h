@@ -165,6 +165,12 @@ namespace UE::Physics
 			// the free indices.
 		}
 
+		UE_INTERNAL void RemoveObjectChecked(const FRigidObjectId& InObjectId, const ObjectType* Object)
+		{
+			UE_RIGIDPHYSICS_CHECK(FindObject(InObjectId) == Object);
+			RemoveObject(InObjectId);
+		}
+
 		UE_INTERNAL FObjectType* FindObject(const FRigidObjectId& InId) const
 		{
 			if (ObjectsById.IsValidIndex(InId.GetArrayIndex()))
