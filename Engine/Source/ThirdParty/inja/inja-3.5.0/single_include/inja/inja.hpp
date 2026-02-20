@@ -2196,7 +2196,9 @@ namespace inja {
 */
 inline std::string htmlescape(const std::string& data) {
   std::string buffer;
-  buffer.reserve(static_cast<size_t>(1.1 * data.size()));
+  // BEGIN EPIC MODS
+  buffer.reserve(static_cast<size_t>(1.1 * (static_cast<double>(data.size()))));
+  // END EPIC MODS
   for (size_t pos = 0; pos != data.size(); ++pos) {
     switch (data[pos]) {
       case '&':  buffer.append("&amp;");       break;
