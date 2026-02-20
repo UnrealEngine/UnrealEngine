@@ -844,17 +844,6 @@ public:
 	/** Paranoid sanity check, same as IsValid() */
 	[[nodiscard]] bool IsValidIndexFast() const { return IsValid(); }
 
-	/**
-	 * Checks to see if an internal number is valid, such as those provided to the FName(Name, Number) constructors.
-	 *
-	 * @param	InInternalNumber	The number to check.
-	 *
-	 * @return	true if the number is valid.
-	 */
-	[[nodiscard]] static constexpr bool IsValidInternalNumber(int32 InInternalNumber)
-	{
-		return InInternalNumber >= 0;
-	}
 
 	/**
 	 * Checks to see that a given name-like string follows the rules that Unreal requires.
@@ -1314,14 +1303,6 @@ private:
 			// We need to store a new entry in the name table
 			return CreateNumberedName(ComparisonId, DisplayId, Number);
 		}
-
-#if DO_CHECK
-		if (!IsValidInternalNumber(Number))
-		{
-			ReportInvalidInternalNumber(ComparisonId, Number);
-		}
-#endif
-
 		// Otherwise we can just set the index members
 #endif
 		FName Out;
@@ -1335,7 +1316,7 @@ private:
 		return Out;
 	}
 
-	[[nodiscard]] UE_REWRITE static FName CreateNumberedNameIfNecessary(FNameEntryId ComparisonId, int32 Number)
+	[[nodiscard]] FORCEINLINE static FName CreateNumberedNameIfNecessary(FNameEntryId ComparisonId, int32 Number)
 	{
 		return CreateNumberedNameIfNecessary(ComparisonId, ComparisonId, Number);
 	}
@@ -1389,10 +1370,6 @@ private:
 	{
 		return GetTypeHash(Name.GetComparisonIndex()) + Name.GetNumber();
 	}
-#endif
-
-#if DO_CHECK
-	[[noreturn]] CORE_API static void ReportInvalidInternalNumber(FNameEntryId ComparisonId, int32 InternalNumber);
 #endif
 
 public:
