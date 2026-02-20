@@ -1431,7 +1431,10 @@ public:
 	UE_DEPRECATED(4.26, "Please use ParallelEvaluateAnimation with different signature.")
 	ENGINE_API void ParallelEvaluateAnimation(bool bForceRefPose, const USkeletalMesh* InSkeletalMesh, FBlendedHeapCurve& OutCurve, FCompactPose& OutPose);
 
+	// Called post evaluation if an evaluation took place
 	ENGINE_API void PostEvaluateAnimation();
+	// Called after PostEvaluateAnimation, whether or not an evaluation took place
+	ENGINE_API void FinalizeAnimation(bool bWasEvaluated);
 	ENGINE_API void UninitializeAnimation();
 
 	// the below functions are the native overrides for each phase
@@ -1445,6 +1448,8 @@ public:
 	ENGINE_API virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds);
 	// Native Post Evaluate override point
 	ENGINE_API virtual void NativePostEvaluateAnimation();
+	// Native Finalize override point
+	ENGINE_API virtual void NativeFinalizeAnimation(bool bWasEvaluated);
 	// Native Uninitialize override point
 	ENGINE_API virtual void NativeUninitializeAnimation();
 	// Native override point executed when all Linked Animation Layers are initialized

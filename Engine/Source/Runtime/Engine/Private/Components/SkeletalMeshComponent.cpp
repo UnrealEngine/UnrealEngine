@@ -2780,6 +2780,25 @@ void USkeletalMeshComponent::DoInstancePostEvaluation()
 	}
 }
 
+void USkeletalMeshComponent::DoInstanceFinalizeAnimation(bool bWasEvaluated)
+{
+	if (AnimScriptInstance)
+	{
+		AnimScriptInstance->FinalizeAnimation(bWasEvaluated);
+
+		for (UAnimInstance* LinkedInstance : LinkedInstances)
+		{
+			LinkedInstance->FinalizeAnimation(bWasEvaluated);
+		}
+	}
+
+	if (PostProcessAnimInstance)
+	{
+		PostProcessAnimInstance->FinalizeAnimation(bWasEvaluated);
+	}
+}
+
+
 void USkeletalMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* TickFunction)
 {
 	if(!bEnableAnimation)
@@ -3243,6 +3262,8 @@ void USkeletalMeshComponent::PostAnimEvaluation(FAnimationEvaluationContext& Eva
 			DoInstancePostEvaluation();
 		}
 
+		DoInstanceFinalizeAnimation(EvaluationContext.bDoEvaluation);
+
 		bNeedToFlipSpaceBaseBuffers = true;
 
 		if (Bodies.Num() > 0 || bEnablePerPolyCollision)
@@ -3282,6 +3303,8 @@ void USkeletalMeshComponent::PostAnimEvaluation(FAnimationEvaluationContext& Eva
 	}
 	else 
 	{
+		DoInstanceFinalizeAnimation(false);
+
 		// Since we're not calling FinalizeBoneTransforms via PostBlendPhysics,
 		// make sure we call ConditionallyDispatchQueuedAnimEvents() in case we ticked, but didn't evalutate.
 

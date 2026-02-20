@@ -2639,6 +2639,9 @@ protected:
 	// Handle post evaluation on all anim instances
 	ENGINE_API void DoInstancePostEvaluation();
 
+	// Handle post animation on all anim instances, whether or not an evaluation took place 
+	ENGINE_API void DoInstanceFinalizeAnimation(bool bWasEvaluated);
+
 	// Returns whether we need to run the Cloth Tick or not
 	ENGINE_API virtual bool ShouldRunClothTick() const;
 

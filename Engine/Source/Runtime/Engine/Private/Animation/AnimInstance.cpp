@@ -1083,6 +1083,12 @@ void UAnimInstance::PostEvaluateAnimation()
 	GetProxyOnGameThread<FAnimInstanceProxy>().PostEvaluate(this);
 }
 
+void UAnimInstance::FinalizeAnimation(bool bWasEvaluated)
+{
+	LLM_SCOPE(ELLMTag::Animation);
+	NativeFinalizeAnimation(bWasEvaluated);
+}
+
 void UAnimInstance::NativeInitializeAnimation()
 {
 }
@@ -1100,6 +1106,10 @@ void UAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 }
 
 void UAnimInstance::NativePostEvaluateAnimation()
+{
+}
+
+void UAnimInstance::NativeFinalizeAnimation(bool bWasEvaluated)
 {
 }
 
