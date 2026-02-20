@@ -164,6 +164,7 @@ void FChooserTableViewModel::OnObjectsTransacted(UObject* Object, const FTransac
 					ColumnIndex++;
 				}
 			}
+			RowDetails->Chooser->MarkPackageDirty();
 			QueueRefreshAll();
 		}
 	}
