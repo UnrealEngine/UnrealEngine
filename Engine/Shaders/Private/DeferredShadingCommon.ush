@@ -337,6 +337,16 @@ bool HasAnisotropy(int SelectiveOutputMask)
 	return (SelectiveOutputMask & HAS_ANISOTROPY_MASK) != 0;
 }
 
+// When using substrate and a material that is legacy prlugged on the root node (not using front input), we need to skip writting anisotropy data.
+// That is because we use substrate unified lighting that supported anisotropy everywhere. So we have to disable anisotropy explicitely for some legacy shading model that did not support.
+// This in turn will result in correct classification when reading the gbuffer and skip some tiles that would have been complex with anisotropy to only be single/simple now.
+bool LegacyShadingModelSupportsAnisotropy(uint ShadingModelID)
+{
+	// See ShadingModels.ush for where this comes from.
+	return ShadingModelID == SHADINGMODELID_DEFAULT_LIT
+		|| ShadingModelID == SHADINGMODELID_CLEAR_COAT;
+}
+
 // all values that are output by the forward rendering pass
 struct FGBufferData
 {

@@ -644,7 +644,8 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	}
 	Out.DiffuseAlbedo = GBufferData.BaseColor;
 	Out.Roughness = GBufferData.Roughness;
-	Out.Anisotropy = GBufferData.Anisotropy;
+	Out.Anisotropy = HasAnisotropy(GBufferData.SelectiveOutputMask) ? GBufferData.Anisotropy : 0.0f; // We must check SelectiveOutputMask because anisotropy from the specific anisotropy GBuffer channel cannot be 0 due to encoding.
+	const bool bHasAnisotropy = abs(Out.Anisotropy) > 0;
 	Out.TopLayerRoughness = GetClearCoatRoughness(GBufferData);
 	Out.MaterialAO = GBufferData.GBufferAO;
 	Out.ShadingID = GBufferData.ShadingModelID;
@@ -655,8 +656,8 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	Out.bIsMegaLightsValid = Out.bIsValid;
 	Out.bIsSimple = GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
 #if SUBSTRATE_ENABLED 
-	Out.bIsSimple = Out.bIsSimple && abs(GBufferData.Anisotropy) == 0;
-	Out.bIsComplex = SubstrateIsComplexMaterial(GBufferData.ShadingModelID, abs(GBufferData.Anisotropy) > 0);
+	Out.bIsSimple = Out.bIsSimple && !bHasAnisotropy;
+	Out.bIsComplex = SubstrateIsComplexMaterial(GBufferData.ShadingModelID, bHasAnisotropy);
 	Out.bIsSingle = !Out.bIsSimple && !Out.bIsComplex;
 #else
 	Out.bIsComplex = !Out.bIsSimple;

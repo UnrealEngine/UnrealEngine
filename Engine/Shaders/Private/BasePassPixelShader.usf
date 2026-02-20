@@ -1219,6 +1219,14 @@ void FPixelShaderInOut_MainPS(
 	GBuffer.Velocity = 0;
 #endif
 
+#if USES_GBUFFER && SUBSTRATE_GBUFFER_FORMAT==0
+	if (!LegacyShadingModelSupportsAnisotropy(GBuffer.ShadingModelID))
+	{
+		RemoveAnisotropyFromSelectiveOutputMask(GBuffer.SelectiveOutputMask);
+	}
+#endif
+
+
 #if WRITES_VELOCITY_TO_GBUFFER
 	BRANCH
 	if ((GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_OUTPUT_VELOCITY) != 0)

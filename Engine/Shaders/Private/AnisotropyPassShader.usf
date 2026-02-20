@@ -166,6 +166,13 @@ void MainPixelShader(
 
 #endif // SUBSTRATE_ENABLED
 
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
+	if(!LegacyShadingModelSupportsAnisotropy(GetMaterialShadingModel(PixelMaterialInputs)))
+	{
+		Anisotropy = 0.0f;
+	}
+#endif
+
 	GBufferF = EncodeWorldTangentAndAnisotropy(WorldTangent, Anisotropy);
 }
 #endif // PIXELSHADER

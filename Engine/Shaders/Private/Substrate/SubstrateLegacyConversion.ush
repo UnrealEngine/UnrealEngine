@@ -176,6 +176,12 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 
 	const float OneMinusOpacity = 1.f - Opacity;
 
+	if (!LegacyShadingModelSupportsAnisotropy(ShadingModel))
+	{
+		// Legacy Subsurface profile did not support anisotropy so enforcing that to 0 here for backward compatibility.
+		Anisotropy = 0;
+	}
+
 	// Can only mix Unlit / DefaultLit / Sub-Surface / Preintegrated-Skin / Subsurface-Profile / ClearCoat / Foliage / Cloth / Eye / Thin
 
 	// Note: If hair or single layer water are enabled with other shading model, the code generation won't be ideal, as the compiler will struggle with unrolling the BSDFs
