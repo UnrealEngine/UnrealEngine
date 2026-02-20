@@ -1195,7 +1195,7 @@ namespace UE::ImageWrapper::Private
 		}
 		else
 		{
-			uint16 RowPerStrip = 0;
+			uint32 RowPerStrip = 0;
 			TIFFGetField(Tiff, TIFFTAG_ROWSPERSTRIP, &RowPerStrip);
 
 			const int32 NumberOfRow = RowPerStrip > CurrSubImageHeight || RowPerStrip == 0  ? CurrSubImageHeight : RowPerStrip;
