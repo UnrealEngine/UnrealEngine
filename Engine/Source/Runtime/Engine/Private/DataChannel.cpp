@@ -42,6 +42,7 @@
 #include "Net/NetPing.h"
 #include "PacketHandler.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #if UE_NET_REPACTOR_NAME_DEBUG
 #include "Net/NetNameDebug.h"
@@ -3495,6 +3496,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 	// After all properties have been initialized, call PostNetInit. This should call BeginPlay() so initialization can be done with proper starting values.
 	if (Actor && bSpawnedNewActor)
 	{
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(PostNetInit);
 		SCOPE_CYCLE_COUNTER(Stat_PostNetInit);
 		LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);

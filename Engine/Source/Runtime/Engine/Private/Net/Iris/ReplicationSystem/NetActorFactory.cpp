@@ -24,6 +24,9 @@
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+
+#include "Stats/Stats.h"
 
 #include "UObject/Package.h"
 
@@ -464,6 +467,8 @@ void UNetActorFactory::PostInit(const FPostInitContext& Context)
 		// PostNetInit is only called for dynamic actors
 		if (Context.Handle.IsDynamic())
 		{
+			CSV_SCOPED_TIMING_STAT_EXCLUSIVE(PostNetInit);
+			QUICK_SCOPE_CYCLE_COUNTER(Stat_PostNetInit);
 			LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
 			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
 			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
