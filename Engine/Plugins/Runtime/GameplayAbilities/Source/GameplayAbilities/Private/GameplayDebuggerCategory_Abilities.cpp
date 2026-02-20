@@ -621,7 +621,7 @@ void FGameplayDebuggerCategory_Abilities::DrawGameplayAbilities(FGameplayDebugge
 {
 	using namespace UE::AbilitySystem::Debug;
 
-	const float CanvasWidth = CanvasContext.Canvas->SizeX;
+	const float CanvasWidth = CanvasContext.Canvas->SizeX / CanvasContext.Canvas->GetDPIScale();
 	Algo::Sort(DataPack.Abilities, [](const FRepData::FGameplayAbilityDebug& ItemOne, const FRepData::FGameplayAbilityDebug& ItemTwo) { return ItemOne.Ability < ItemTwo.Ability; });
 
 	int32 NumActive = 0;
