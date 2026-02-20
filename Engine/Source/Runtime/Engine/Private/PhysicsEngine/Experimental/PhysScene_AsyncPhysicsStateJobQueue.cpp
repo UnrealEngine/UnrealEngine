@@ -389,7 +389,7 @@ void FPhysScene_AsyncPhysicsStateJobQueue::FJob::OnPreExecute_GameThread() const
 	// Root referenced objects
 	if (UObject* Obj = Processor->GetAsyncPhysicsStateObject())
 	{
-		Owner->AddRootObject(Obj);
+		RootedInputs.Add(Obj);
 	}
 	for (UObject* Obj : RootedInputs)
 	{
@@ -436,12 +436,6 @@ void FPhysScene_AsyncPhysicsStateJobQueue::FJob::OnPostExecute_GameThread() cons
 				Processor->OnAsyncDestroyPhysicsStateEnd_GameThread();
 			}
 			break;
-		}
-
-		// Remove rooted objects
-		if (UObject* Obj = Processor->GetAsyncPhysicsStateObject())
-		{
-			Owner->RemoveRootObject(Obj);
 		}
 	}
 

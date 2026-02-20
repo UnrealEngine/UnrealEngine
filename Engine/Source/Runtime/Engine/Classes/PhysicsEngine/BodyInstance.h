@@ -65,7 +65,7 @@ using FBodyInstancePhysicsCreationInputsPtr = TSharedPtr<FBodyInstancePhysicsCre
 // Cache used when creating physics body instances
 struct FBodyInstancePhysicsCreationInputs
 {
-	void GetReferencedObjects(TArray<UObject*>& OutReferencedObjects);
+	void GetReferencedObjects(TSet<UObject*>& OutReferencedObjects);
 
 	// Cached body setup resolved on GT
 	UBodySetup* ResolvedBodySetup = nullptr;

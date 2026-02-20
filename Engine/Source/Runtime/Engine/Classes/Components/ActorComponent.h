@@ -899,7 +899,7 @@ public:
 	ENGINE_API virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout) override;
 	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override { return true; }
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects) override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	//~ End IAsyncPhysicsStateProcessor
 	/**

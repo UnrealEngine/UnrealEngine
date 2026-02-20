@@ -1251,7 +1251,7 @@ bool USkeletalMeshComponent::AllowsAsyncPhysicsStateDestruction() const
 	return AllowsAsyncPhysicsStateCreation();
 }
 
-void USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
+void USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread);
 
@@ -1314,7 +1314,7 @@ void USkeletalMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 	OnSkelMeshPhysicsCreated.Broadcast();
 }
 
-void USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
+void USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
 

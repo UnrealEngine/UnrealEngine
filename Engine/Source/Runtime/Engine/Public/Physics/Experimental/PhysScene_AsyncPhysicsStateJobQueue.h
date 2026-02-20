@@ -48,7 +48,7 @@ struct FPhysScene_AsyncPhysicsStateJobQueue : public FGCObject
 			return GetTypeHash(TPair<IAsyncPhysicsStateProcessor*, EJobType>{InJob.Processor, InJob.Type});
 		}
 
-		mutable TArray<UObject*> RootedInputs;
+		mutable TSet<UObject*> RootedInputs;
 		IAsyncPhysicsStateProcessor* Processor;
 		EJobType Type;
 	private:

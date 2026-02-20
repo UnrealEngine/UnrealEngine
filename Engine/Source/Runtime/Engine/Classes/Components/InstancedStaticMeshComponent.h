@@ -528,7 +528,7 @@ protected:
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
 	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects) override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
 
 public:
 	ENGINE_API virtual bool CanEditSimulatePhysics() override;

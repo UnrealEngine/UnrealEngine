@@ -35,7 +35,7 @@ public:
 	 * 
 	 * @param OutRootedObjects Objects that must be rooted for the duration of the async creation.
 	 */
-	virtual void OnAsyncCreatePhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects) {}
+	virtual void OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) {}
 
 	/** Used to create any physics state for this component outside of the GameThread. */
 	virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& TimeOut) { return true; }
@@ -53,7 +53,7 @@ public:
 	 * 
 	 * @param OutRootedObjects Objects that must be rooted for the duration of the async destruction.
 	 */
-	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects) {}
+	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) {}
 
 	/** Used to destroy any physics state for this component outside of the GameThread. */
 	virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& TimeOut) { return true; }

@@ -5030,7 +5030,7 @@ const FBodyInstancePhysicsCreationInputsPtr& FBodyInstance::CachePhysicsCreation
 	return PhysicsCreationInputs;
 }
 
-void FBodyInstancePhysicsCreationInputs::GetReferencedObjects(TArray<UObject*>& OutReferencedObjects)
+void FBodyInstancePhysicsCreationInputs::GetReferencedObjects(TSet<UObject*>& OutReferencedObjects)
 {
 	if (ResolvedBodySetup)
 	{
@@ -5052,8 +5052,14 @@ void FBodyInstancePhysicsCreationInputs::GetReferencedObjects(TArray<UObject*>& 
 
 	for (const FPhysicalMaterialMaskParams& Mask : ResolvedComplexMasks)
 	{
-		OutReferencedObjects.Add(Mask.PhysicalMaterialMap);
-		OutReferencedObjects.Add(Mask.PhysicalMaterialMask);
+		if (Mask.PhysicalMaterialMap)
+		{
+			OutReferencedObjects.Add(Mask.PhysicalMaterialMap);
+		}
+		if (Mask.PhysicalMaterialMask)
+		{
+			OutReferencedObjects.Add(Mask.PhysicalMaterialMask);
+		}
 	}
 }
 
