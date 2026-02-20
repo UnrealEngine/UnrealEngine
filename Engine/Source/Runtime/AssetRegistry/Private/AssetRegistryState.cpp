@@ -17,6 +17,7 @@
 #include "Containers/MpscQueue.h"
 #include "DependsNode.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
@@ -4098,10 +4099,12 @@ bool FAssetRegistryState::RemoveDependsNode(const FAssetIdentifier& Identifier)
 	return false;
 }
 
-bool FAssetRegistryState::RemoveDependsNodes(const TSet<FAssetIdentifier>& Identifiers)
+bool FAssetRegistryState::RemoveDependsNodes(const TSet<FAssetIdentifier>& Identifiers,
+	ERemoveDependsFlags Flags)
 {
 	using namespace UE::Tasks;
 
+	const bool bRemoveOrphans = EnumHasAnyFlags(Flags, ERemoveDependsFlags::RemoveOrphans);
 	TSet<FDependsNode*> NodesToRemove;
 	NodesToRemove.Reserve(Identifiers.Num());
 
@@ -4121,8 +4124,10 @@ bool FAssetRegistryState::RemoveDependsNodes(const TSet<FAssetIdentifier>& Ident
 		}
 	}
 
+	TMpscQueue<FDependsNode*> OrphansToRemoveQueue;
 	TMap<FDependsNode*, TSet<FDependsNode*>> RemovedReferences;
-	FTask PopulateTask = Launch(TEXT("RemoveDependsNode_PopulateSchedule"), [&NodesToRemove, &RemovedReferences]()
+	FTask PopulateTask = Launch(TEXT("RemoveDependsNode_PopulateSchedule"),
+		[&NodesToRemove, &RemovedReferences, bRemoveOrphans, &OrphansToRemoveQueue]()
 		{
 			for (FDependsNode* Node : NodesToRemove)
 			{
@@ -4136,6 +4141,10 @@ bool FAssetRegistryState::RemoveDependsNodes(const TSet<FAssetIdentifier>& Ident
 					if (!NodesToRemove.Contains(ReferencerNode))
 					{
 						ReferencerNode->RemoveDependency(Node);
+						if (bRemoveOrphans && ReferencerNode->GetConnectionCount() == 0)
+						{
+							OrphansToRemoveQueue.Enqueue(ReferencerNode);
+						}
 					}
 				}
 			}
@@ -4158,23 +4167,29 @@ bool FAssetRegistryState::RemoveDependsNodes(const TSet<FAssetIdentifier>& Ident
 			}
 		}, ETaskPriority::Default, EExtendedTaskPriority::None);
 
-	FTask RemoveTask = Launch(TEXT("RemoveDependsNode_RemoveReferencerSchedule"), [&RemovedReferences]()
+	FTask RemoveTask = Launch(TEXT("RemoveDependsNode_RemoveReferencerSchedule"),
+		[&RemovedReferences, bRemoveOrphans, &OrphansToRemoveQueue]()
 		{
 			TArray<FDependsNode*> DependenciesToUpdate;
 			RemovedReferences.GetKeys(DependenciesToUpdate);
 			ParallelFor(TEXT("RemoveDependsNode_RemoveReferencerParallel"), DependenciesToUpdate.Num(), 1, 
-				[&DependenciesToUpdate, &RemovedReferences](int32 Index)
+				[&DependenciesToUpdate, &RemovedReferences, bRemoveOrphans, &OrphansToRemoveQueue](int32 Index)
 				{
 					FDependsNode* DependencyNode = DependenciesToUpdate[Index];
 					TSet<FDependsNode*>* Nodes = RemovedReferences.Find(DependencyNode);
 					DependencyNode->RemoveReferencers(*Nodes);
+					if (bRemoveOrphans && DependencyNode->GetConnectionCount() == 0)
+					{
+						OrphansToRemoveQueue.Enqueue(DependencyNode);
+					}
 				}, EParallelForFlags::Unbalanced);
 		}, PopulateTask);
 
 	// If the depends nodes were preallocated in a block, we can't delete 
 	// them one at a time, only the whole chunk in the destructor
+	const bool bDeleteRemovedNodes = PreallocatedDependsNodeDataBuffers.Num() == 0;
 	FTask DeleteTask;
-	if (PreallocatedDependsNodeDataBuffers.Num() == 0)
+	if (bDeleteRemovedNodes)
 	{
 		DeleteTask = Launch(TEXT("RemoveDependsNode_DeleteNodes"), [&NodesToRemove]()
 			{
@@ -4189,6 +4204,37 @@ bool FAssetRegistryState::RemoveDependsNodes(const TSet<FAssetIdentifier>& Ident
 	RemoveTask.Wait();
 	DeleteTask.Wait();
 
+	if (!OrphansToRemoveQueue.IsEmpty())
+	{
+		// It should be impossible to have duplicates in OrphansToRemove, but guarantee that with Algo::Unique.
+		TArray<FDependsNode*> OrphansToRemove;
+		FDependsNode* Orphan;
+		while (OrphansToRemoveQueue.Dequeue(Orphan))
+		{
+			OrphansToRemove.Add(Orphan);
+		}
+		Algo::Sort(OrphansToRemove);
+		int32 PreUniqueNum = OrphansToRemove.Num();
+		OrphansToRemove.SetNum(Algo::Unique(OrphansToRemove));
+		if (OrphansToRemove.Num() != PreUniqueNum)
+		{
+			UE_LOGFMT(LogAssetRegistry, Error,
+				"Logic error in FAssetRegistryState::RemoveDependsNodes, OrphansToRemove had duplicates. PreUniqueNum={PreUniqueNum}, UniqueNum={UniqueNum}.",
+				PreUniqueNum, OrphansToRemove.Num());
+		}
+
+		// We had to wait for RemoveTask to complete, which was running in parallel with DeleteTask, so we
+		// can't lump these in to DeleteTask. Do a pass over them now to remove and delete them.
+		for (FDependsNode* Node : OrphansToRemove)
+		{
+			int32 NumRemoved = CachedDependsNodes.Remove(Node->GetIdentifier());
+			NumDependsNodes -= NumRemoved;
+			if (bDeleteRemovedNodes)
+			{
+				delete Node;
+			}
+		}
+	}
 	return !NodesToRemove.IsEmpty();
 }
 
@@ -4249,6 +4295,12 @@ FAssetPackageData* FAssetRegistryState::CreateOrGetAssetPackageData(FName Packag
 bool FAssetRegistryState::RemovePackageData(FName PackageName)
 {
 	const TSet<FAssetIdentifier, DefaultKeyFuncs<FAssetIdentifier>, TInlineSetAllocator<1>> PackageNames({ PackageName });
+	return RemovePackageData(PackageNames);
+}
+
+bool FAssetRegistryState::RemovePackageDatas(const TSet<FAssetIdentifier>& PackageNames)
+{
+	// Call the templated function (templated based on TSet allocator) for the default TSet allocator.
 	return RemovePackageData(PackageNames);
 }
 

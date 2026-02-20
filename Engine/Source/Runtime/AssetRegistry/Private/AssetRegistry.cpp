@@ -6508,6 +6508,40 @@ void UAssetRegistryImpl::InitializeTemporaryAssetRegistryState(FAssetRegistrySta
 	}
 }
 
+void UAssetRegistryImpl::CopyManageDependenciesToState(FAssetRegistryState& InOutState) const
+{
+	using namespace UE::AssetRegistry;
+
+	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
+	const FAssetRegistryState& State = GuardedData.GetState();
+	TArray<FAssetDependency> Dependencies;
+	for (const TPair<FAssetIdentifier, FDependsNode*>& Pair : State.CachedDependsNodes)
+	{
+		FDependsNode* ManagerNode = Pair.Value;
+		Dependencies.Reset();
+		ManagerNode->GetDependencies(Dependencies, EDependencyCategory::Manage);
+		// Remove dependencies to packages that do not exist in InOutState, unless they are PrimaryAssets. The
+		// AssetRegistryGenerator's state does not pre-add the PrimaryAsset nodes, this function needs to add them.
+		// AddDependencies will create the node if it does not already exist.
+		Dependencies.RemoveAllSwap([&InOutState](const FAssetDependency& AssetDependency)
+			{
+				if (AssetDependency.AssetId.GetPrimaryAssetId().IsValid())
+				{
+					return false;
+				}
+				if (InOutState.CachedPackageData.Contains(AssetDependency.AssetId.PackageName))
+				{
+					return false;
+				}
+				return true;
+			});
+		if (!Dependencies.IsEmpty())
+		{
+			InOutState.AddDependencies(Pair.Key, Dependencies);
+		}
+	}
+}
+
 #if ASSET_REGISTRY_STATE_DUMPING_ENABLED
 void UAssetRegistryImpl::DumpState(const TArray<FString>& Arguments, TArray<FString>& OutPages, int32 LinesPerPage) const
 {

@@ -15,6 +15,7 @@
 #include "CoreTypes.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
@@ -446,6 +447,9 @@ public:
 	/** Removes existing package data */
 	ASSETREGISTRY_API bool RemovePackageData(FName PackageName);
 
+	/** Removes existing package datas, passed in as FAssetIdentifier(PackageName) for internal performance. */
+	ASSETREGISTRY_API bool RemovePackageDatas(const TSet<FAssetIdentifier>& PackageNames);
+
 	/** Adds the asset data to the lookup maps */
 	ASSETREGISTRY_API void AddAssetData(FAssetData* AssetData);
 
@@ -666,11 +670,23 @@ private:
 	/** Creates a node in the CachedDependsNodes map or finds the existing node and returns it */
 	FDependsNode* CreateOrFindDependsNode(const FAssetIdentifier& Identifier, bool* bAlreadyExists = nullptr);
 
-	/** Removes the depends node and updates the dependencies to no longer contain it as as a referencer. */
-	bool RemoveDependsNode(const FAssetIdentifier& Identifier);
+	/** Removes the depends node and updates the dependencies to no longer contain it as a referencer. */
+	ASSETREGISTRY_API bool RemoveDependsNode(const FAssetIdentifier& Identifier);
 
-	/** Removes a set of depends nodes and updates their dependencies to no longer contain them as as a referencer. */
-	bool RemoveDependsNodes(const TSet<FAssetIdentifier>& Identifiers);
+	enum class ERemoveDependsFlags
+	{
+		None,
+		/**
+		 * If passed in, RemoveDependsNode functions will remove nodes that were not in the remove request
+		 * but that had links to the removed nodes and no longer have any links after the removals.
+		 */
+		RemoveOrphans = 1 << 0,
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ERemoveDependsFlags);
+
+	/** Removes a set of depends nodes and updates their dependencies to no longer contain them as a referencer. */
+	ASSETREGISTRY_API bool RemoveDependsNodes(const TSet<FAssetIdentifier>& Identifiers,
+		ERemoveDependsFlags Flags = ERemoveDependsFlags::None);
 
 	/** Removes a set of existing package data. Returns true if any were removed, false if all already did not exist. */
 	template<typename SetKeyFuncs, typename SetAllocator>
@@ -797,6 +813,8 @@ private:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
+
+ENUM_CLASS_FLAGS(FAssetRegistryState::ERemoveDependsFlags);
 
 inline FAssetRegistrySerializationOptions::FAssetRegistrySerializationOptions(
 	UE::AssetRegistry::ESerializationTarget Target)

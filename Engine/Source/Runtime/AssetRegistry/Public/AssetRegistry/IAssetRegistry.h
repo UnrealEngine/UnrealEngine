@@ -20,6 +20,7 @@
 #endif
 
 class FArchive;
+class FAssetRegistryGenerator;
 class FAssetRegistryState;
 class FCbFieldView;
 class FCbWriter;
@@ -1315,6 +1316,16 @@ protected:
 	 * when the AssetManager is more up to date than the on disk Registry.
 	 */
 	virtual bool SetPrimaryAssetIdForObjectPath(const FSoftObjectPath& ObjectPath, FPrimaryAssetId PrimaryAssetId) = 0;
+
+	// Functions specifically for calling from cooker's FAssetRegistryGenerator
+	friend class FAssetRegistryGenerator;
+
+	/**
+	 * Copy all manage dependencies in the global AssetRegistry that target any assets that exist in InOutState into
+	 * the manage dependencies of InOutState.
+	 */
+	virtual void CopyManageDependenciesToState(FAssetRegistryState& InOutState) const = 0;
+
 };
 
 namespace UE::AssetRegistry

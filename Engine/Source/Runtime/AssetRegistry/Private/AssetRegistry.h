@@ -245,6 +245,7 @@ protected:
 		TSet<FDependsNode*>& ExistingManagedNode, ShouldSetManagerPredicate ShouldSetManager = nullptr) override;
 	virtual void SetManageReferences(UE::AssetRegistry::FSetManageReferencesContext& Context) override;
 	virtual bool SetPrimaryAssetIdForObjectPath(const FSoftObjectPath& ObjectPath, FPrimaryAssetId PrimaryAssetId) override;
+	virtual void CopyManageDependenciesToState(FAssetRegistryState& InOutState) const override;
 
 private:
 	void OnPreExit();
