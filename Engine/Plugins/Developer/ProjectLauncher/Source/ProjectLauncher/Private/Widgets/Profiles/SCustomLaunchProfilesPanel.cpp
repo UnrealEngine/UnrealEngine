@@ -900,14 +900,6 @@ void SCustomLaunchProfilesPanel::SetDefaultProjectPath(FString ProjectPath)
 {
 	Model->GetProfileManager()->SetProjectPath(ProjectPath);
 	Model->GetProfileManager()->SetBuildTarget(FString());
-
-	if (Model->GetSelectedProfile().IsValid())
-	{
-		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Model->GetSelectedProfile()->GetBuildCookRunCommands())
-		{
-			Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef(), BuildCookRun);
-		}
-	}
 }
 
 FString SCustomLaunchProfilesPanel::GetDefaultProjectPath() const

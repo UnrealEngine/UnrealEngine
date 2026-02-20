@@ -55,6 +55,7 @@ namespace ProjectLauncher
 
 		ProfileManager->OnProfileAdded().AddRaw(this, &FModel::HandleProfileManagerProfileAdded);
 		ProfileManager->OnProfileRemoved().AddRaw(this, &FModel::HandleProfileManagerProfileRemoved);
+		ProfileManager->OnProjectChanged().AddRaw(this, &FModel::HandleProfileManagerFallbackProjectChanged);
 
 		DeviceProxyManager->OnProxyAdded().AddRaw(this, &FModel::HandleDeviceProxyAdded);
 		DeviceProxyManager->OnProxyRemoved().AddRaw(this, &FModel::HandleDeviceProxyRemoved);
@@ -109,6 +110,8 @@ namespace ProjectLauncher
 
 		ProfileManager->OnProfileAdded().RemoveAll(this);
 		ProfileManager->OnProfileRemoved().RemoveAll(this);
+		ProfileManager->OnProjectChanged().RemoveAll(this);
+
 
 		DeviceProxyManager->OnProxyAdded().RemoveAll(this);
 		DeviceProxyManager->OnProxyRemoved().RemoveAll(this);
@@ -483,6 +486,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
+	void FModel::HandleProfileManagerFallbackProjectChanged()
+	{
+		if (SelectedProfile.IsValid() && !SelectedProfile->HasProjectSpecified())
+		{
+			for (const ILauncherProfileBuildCookRunRef& BuildCookRun : SelectedProfile->GetBuildCookRunCommands())
+			{
+				UpdateCookedPlatformsFromBuildTarget(SelectedProfile.ToSharedRef(), BuildCookRun);
+			}
+		}
+	}
 
 
 

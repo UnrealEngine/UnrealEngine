@@ -321,6 +321,7 @@ namespace ProjectLauncher
 		/* Handlers for profile manager and device proxy events */
 		UE_API void HandleProfileManagerProfileAdded(const ILauncherProfileRef& Profile);
 		UE_API void HandleProfileManagerProfileRemoved(const ILauncherProfileRef& Profile);
+		UE_API void HandleProfileManagerFallbackProjectChanged();
 		UE_API void HandleDeviceProxyAdded(const TSharedRef<ITargetDeviceProxy>& DeviceProxy);
 		UE_API void HandleDeviceProxyRemoved(const TSharedRef<ITargetDeviceProxy>& DeviceProxy);
 
