@@ -630,16 +630,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Keep track of exact registration task to ensure correct task instance is removed upon task completion. 
 			int32 RegistrationTaskID = ++RegistrationTaskCntr;
-			
+			TSharedRef<Tasks::FCancellationToken> CancellationToken = MakeShared<Tasks::FCancellationToken>();
 			TArray<FGuid> PageOrder(InPageOrder.GetData(), InPageOrder.Num());
 			Tasks::FTask BuildAndRegisterTask = AsyncRegistrationPipe.Launch(
 				UE_SOURCE_LOCATION,
-				[RegistryKey, RegistryDocInterface, ProxyDataCache = MoveTemp(ProxyDataCache), PageOrder = MoveTemp(PageOrder), RegistrationTaskID]() mutable
+				[RegistryKey, CancellationToken, RegistryDocInterface, ProxyDataCache = MoveTemp(ProxyDataCache), PageOrder = MoveTemp(PageOrder), RegistrationTaskID]() mutable
 				{
 					FNodeClassRegistry& Registry = FNodeClassRegistry::Get();
-					// Unregister the graph before re-registering
-					Registry.UnregisterGraphInternal(RegistryKey);
-					Registry.BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey, PageOrder);
+					if (!CancellationToken->IsCanceled())
+					{
+						// Unregister the graph before re-registering
+						Registry.UnregisterGraphInternal(RegistryKey);
+						Registry.BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey, PageOrder);
+					}
+
 					Registry.RemoveRegistrationTask(RegistryKey, RegistrationTaskID, FNodeClassRegistryTransaction::ETransactionType::NodeRegistration);
 					Registry.RemoveDocumentReference(RegistryDocInterface);
 				}
@@ -651,7 +655,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FNodeClassRegistryTransaction::ETransactionType::NodeRegistration,
 				BuildAndRegisterTask,
 				AssetPath,
-				RegistrationTaskID
+				RegistrationTaskID,
+				RegistryDocInterface,
+				CancellationToken.ToSharedPtr()
 			});
 		}
 		else
@@ -691,7 +697,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				ActiveRegistrationTasks.Remove(InKey.NodeKey);
 			}
 		}
-
 
 		if (NumRemoved == 0)
 		{
@@ -1497,6 +1502,46 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return nullptr;
+	}
+
+	void FNodeClassRegistry::NotifyPluginUnmounted(IPlugin& Plugin)
+	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::NotifyPluginUnmounted);
+
+		using namespace UE::Tasks;
+
+		if (!Plugin.CanContainContent())
+		{
+			return;
+		}
+
+		const FString MountPath = Plugin.GetMountedAssetPath();
+		TArray<FTask> TasksToWaitFor;
+		{
+			UE::TScopeLock Lock(ActiveRegistrationTasksCriticalSection);
+			FString PackageName;
+			for (TPair<FNodeClassRegistryKey, TArray<FActiveRegistrationTaskInfo>>& TaskInfoPair : ActiveRegistrationTasks)
+			{
+				for (FActiveRegistrationTaskInfo& TaskInfo : TaskInfoPair.Value)
+				{
+					PackageName = TaskInfo.AssetPath.GetPackageName().ToString();
+					if (PackageName.StartsWith(MountPath))
+					{
+						if (TaskInfo.CancellationToken.IsValid())
+						{
+							TaskInfo.CancellationToken->Cancel();
+							UE_LOG(LogMetaSound, Display, TEXT("Async registration task for plugin '%s' asset '%s' canceled on unmount."),
+								*Plugin.GetName(),
+								*TaskInfo.AssetPath.ToString());
+						}
+
+						TasksToWaitFor.Add(TaskInfo.Task);
+					}
+				}
+			}
+		}
+
+		Algo::ForEach(TasksToWaitFor, [] (const FTask& Task) { Task.Wait(); });
 	}
 
 	void FNodeClassRegistry::WaitForAsyncGraphRegistration(const FGraphRegistryKey& InKey) const

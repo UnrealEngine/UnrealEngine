@@ -37,7 +37,6 @@ namespace Metasound::Frontend
 
 		UE_API static FVersioningManager& Get();
 		UE_API static void Initialize();
-		UE_API static bool IsActive();
 		UE_API static void Shutdown();
 
 		// Current, max document version

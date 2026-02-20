@@ -4,12 +4,13 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "Misc/TransactionallySafeCriticalSection.h"
-#include "Tasks/Pipe.h"
-
+#include "Interfaces/IPluginManager.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryTransaction.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
+#include "Tasks/Pipe.h"
+
 
 struct FMetasoundFrontendDocument; 
 
@@ -132,6 +133,12 @@ namespace Metasound::Frontend
 		// Returns an empty array if none are available.
 		virtual TArray<FConverterNodeInfo> GetPossibleConverterNodes(const FName& FromDataType, const FName& ToDataType) override;
 
+		// Cancels async graphs contained in the given directory and waits for all
+		// associated unregistration tasks associated with the given plugin to complete
+		// such that subsequent call to GC all remaining plugin-specific content is not
+		// being blocked by in-flight registration tasks.
+		void NotifyPluginUnmounted(IPlugin& Plugin);
+
 		// Register a graph from an IMetaSoundDocumentInterface
 		FGraphRegistryKey RegisterGraph(const TScriptInterface<IMetaSoundDocumentInterface>& InDocumentInterface, TArrayView<const FGuid> InPageOrder);
 
@@ -152,6 +159,9 @@ namespace Metasound::Frontend
 			UE::Tasks::FTask Task;
 			FTopLevelAssetPath AssetPath;
 			int32 RegistrationTaskID = 0;
+			const TScriptInterface<IMetaSoundDocumentInterface> RegistryDocInterface;
+
+			TSharedPtr<UE::Tasks::FCancellationToken> CancellationToken;
 		};
 
 		void BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FGraphRegistryKey& InGraphRegistryKey, TArrayView<const FGuid> InPageOrder);

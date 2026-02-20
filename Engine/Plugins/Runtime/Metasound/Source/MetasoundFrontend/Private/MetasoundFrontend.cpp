@@ -3,13 +3,16 @@
 
 #include "MetasoundFrontend.h"
 
+#include "Delegates/IDelegateInstance.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundDataTypeRegistrationMacro.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendGraph.h"
+#include "MetasoundFrontendNodeClassRegistryPrivate.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "MetasoundFrontendRegistryContainer.h"
 #include "MetasoundFrontendRegistryTransaction.h"
@@ -199,12 +202,18 @@ class FMetasoundFrontendModule : public IModuleInterface
 		FVersioningManager::Initialize();
 #endif // WITH_EDITORONLY_DATA
 
-	    FModuleManager::LoadModuleChecked<IModuleInterface>("AudioChannelAgnosticCore");
+		FModuleManager::LoadModuleChecked<IModuleInterface>("AudioChannelAgnosticCore");
+		OnPluginUnmountedHandle = IPluginManager::Get().OnPluginUnmounted().AddLambda([](IPlugin& Plugin)
+		{
+			FNodeClassRegistry::Get().NotifyPluginUnmounted(Plugin);
+		});
 	}
 
 	virtual void ShutdownModule() override
 	{
 		using namespace Metasound::Frontend;
+
+		IPluginManager::Get().OnPluginUnmounted().Remove(OnPluginUnmountedHandle);
 
 #if WITH_EDITORONLY_DATA
 		FVersioningManager::Shutdown();
@@ -215,6 +224,9 @@ class FMetasoundFrontendModule : public IModuleInterface
 		UnregisterNodeTemplate(FInputNodeTemplate::ClassName, FInputNodeTemplate::VersionNumber);
 		UnregisterNodeTemplate(FRerouteNodeTemplate::ClassName, FRerouteNodeTemplate::VersionNumber);
 	}
+
+private:
+	FDelegateHandle OnPluginUnmountedHandle;
 };
 
 METASOUND_IMPLEMENT_MODULE_REGISTRATION_LIST
