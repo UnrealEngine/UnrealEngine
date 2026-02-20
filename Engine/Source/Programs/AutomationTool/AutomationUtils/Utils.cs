@@ -509,10 +509,13 @@ namespace AutomationTool
 					{
 						FileInfo SourceInfo = new FileInfo(SourceName);
 						FileInfo TargetInfo = new FileInfo(TargetName);
-						
+
 						if (SourceInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
 						{
-							SourceInfo = (FileInfo)SourceInfo.ResolveLinkTarget(true);
+							if (SourceInfo.ResolveLinkTarget(true) is FileInfo ResolvedInfo && ResolvedInfo != null)
+							{
+								SourceInfo = ResolvedInfo;
+							}
 						}
 
 						if (!bSkipSizeCheck && SourceInfo.Length != TargetInfo.Length)
