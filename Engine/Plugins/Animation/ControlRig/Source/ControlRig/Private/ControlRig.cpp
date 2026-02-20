@@ -2710,6 +2710,22 @@ bool UControlRig::ClearControlSelection(bool bSetupUndo)
 	return false;
 }
 
+TArray<FName> UControlRig::GetSortedControls() const
+{
+	TArray<FRigControlElement*> SortedControls;
+	GetControlsInOrder(SortedControls);
+	TArray<FName> ControlNames;
+	ControlNames.Reserve(SortedControls.Num());
+	for (const FRigControlElement* ControlElement : SortedControls)
+	{
+		if (ControlElement)
+		{
+			ControlNames.Add(ControlElement->GetFName());
+		}
+	}
+	return ControlNames;
+}
+
 TArray<FName> UControlRig::CurrentControlSelection() const
 {
 	TArray<FName> SelectedControlNames;

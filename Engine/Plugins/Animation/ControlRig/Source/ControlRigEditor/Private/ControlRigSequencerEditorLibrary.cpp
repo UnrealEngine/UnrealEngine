@@ -35,6 +35,7 @@
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
 #include "ScopedTransaction.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "ControlRigSpaceChannelEditors.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
@@ -1956,11 +1957,16 @@ bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence
 	FRigControlModifiedContext CRContext;
 	CRContext.SetKey = EControlRigSetKey::Always;
 	constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
+	FScopedTransaction AddControlRigTrackTransaction(LOCTEXT("BatchSetControlRigTransforms", "Batch Set Control Rig Transforms"));
+	FScopedSlowTask Progress(Frames.Num(), LOCTEXT("BatchSetControlTransforms_SlowTask", "Batch Set Control Rig Transforms..."));
+	Progress.MakeDialog(true);
+
 
 	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
 	for (int32 Index = 0; Index < Frames.Num(); ++Index)
 	{
+		Progress.EnterProgressFrame(1);
 		const FFrameNumber& FrameNumber = Frames[Index];
 		FFrameTime GlobalTime(FrameNumber);
 		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)

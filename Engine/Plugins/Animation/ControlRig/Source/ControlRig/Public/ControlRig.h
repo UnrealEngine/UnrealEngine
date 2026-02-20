@@ -387,6 +387,8 @@ public:
 	CONTROLRIG_API virtual TArray<FName> CurrentControlSelection() const;
 	UFUNCTION(BlueprintPure, Category = "Control Rig")
 	CONTROLRIG_API virtual bool IsControlSelected(const FName& InControlName)const;
+	UFUNCTION(BlueprintPure, Category = "Control Rig")
+	CONTROLRIG_API virtual TArray<FName> GetSortedControls() const;
 
 	// Returns true if this manipulatable subject is currently
 	// available for manipulation / is enabled.
