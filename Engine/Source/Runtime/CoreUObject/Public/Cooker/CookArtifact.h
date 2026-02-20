@@ -15,6 +15,31 @@ namespace UE::Cook { class ICookArtifactReader; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 
+namespace UE::Cook
+{
+
+/**
+ * To what degree is a package referenced in a cook; this information is provided to CookArtifacts about all of the
+ * packages reported from the current cook and from previous incremental cooks.
+ */
+enum class EPackageReferenceType : uint8
+{
+	/**
+	 * Unreferenced in the cook. This value occurs for packages referenced in a previous incremental cook that were
+	 * not referenced in the current cook due to e.g. commandline options such as -cooksinglepackagenorefs.
+	 */
+	Unreferenced,
+	/**
+	 * The cook needed to read and store information about this package, but it is not staged to runtime. This value
+	 * occurs for build dependencies and editoronly packages.
+	 */
+	Cook,
+	/** Cook referenced and should be staged to runtime. */
+	Stage,
+};
+
+}
+
 namespace UE::Cook::Artifact
 {
 
@@ -69,24 +94,21 @@ private:
 struct FOplogPackageData
 {
 public:
+	/** Degree to which the package is referenced in the cook, @see EPackageReferenceType. */
+	UE::Cook::EPackageReferenceType GetReferenceType() const;
 	/**
-	 * True if the package was referenced in the current cook (and for DLC cooks is not a basegame package cooked
-	 * elsewhere), and will therefore be staged during staging.
-	 */
-	bool IsReferenced() const;
-	/**
-	 * True if the package was referenced, and was either not present in an earlier incremental cook (NewCooked) or
-	 * was found to be modified and was Recooked.
+	 * True if the package was referenced in the cook (GetReferenceType != EPackageReferenceType::Unreferenced), and
+	 * was either not present in an earlier incremental cook (NewCooked) or was found to be modified and was Recooked.
 	 */
 	bool WasIncrementallyCooked() const;
 	/**
-	 * True if the package was referenced, and was found to be cooked in a previous cook and not modified so it was
-	 * not Recooked.
+	 * True if the package was referenced in the cook (GetReferenceType != EPackageReferenceType::Unreferenced), and
+	 * was found to be cooked in a previous cook and not modified so it was not Recooked.
 	 */
 	bool WasIncrementallySkipped() const;
 
 private:
-	bool bReferenced = false;
+	UE::Cook::EPackageReferenceType ReferenceType = EPackageReferenceType::Unreferenced;
 	bool bIncrementallyCooked = false;
 
 	friend FUpdateOplogPackagesContext;
@@ -270,19 +292,19 @@ inline const TMap<FName, FOplogPackageData>& FUpdateOplogPackagesContext::GetOpl
 	return OplogPackages;
 }
 
-inline bool FOplogPackageData::IsReferenced() const
+inline UE::Cook::EPackageReferenceType FOplogPackageData::GetReferenceType() const
 {
-	return bReferenced;
+	return ReferenceType;
 }
 
 inline bool FOplogPackageData::WasIncrementallyCooked() const
 {
-	return bReferenced && bIncrementallyCooked;
+	return (ReferenceType != UE::Cook::EPackageReferenceType::Unreferenced) && bIncrementallyCooked;
 }
 
 inline bool FOplogPackageData::WasIncrementallySkipped() const
 {
-	return bReferenced && !bIncrementallyCooked;
+	return (ReferenceType != UE::Cook::EPackageReferenceType::Unreferenced) && !bIncrementallyCooked;
 }
 
 } // namespace UE::Cook::Artifact

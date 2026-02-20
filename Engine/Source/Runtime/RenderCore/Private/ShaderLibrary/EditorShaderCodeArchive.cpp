@@ -865,7 +865,8 @@ void FEditorShaderCodeArchive::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOp
 			if (OplogData)
 			{
 				Pair.Value.bReferencedByOplog = true;
-				Pair.Value.bReferencedByStaging |= OplogData->IsReferenced();
+				Pair.Value.bReferencedByStaging |=
+					OplogData->GetReferenceType() == UE::Cook::EPackageReferenceType::Stage;
 			}
 		}
 	}

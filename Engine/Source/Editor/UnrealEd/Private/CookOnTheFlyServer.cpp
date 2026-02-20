@@ -9465,16 +9465,16 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			for (FPackageData* PackageData : CookedPackageDatas)
 			{
 				FOplogPackageData& Data = OplogContext.OplogPackages.FindOrAdd(PackageData->GetPackageName());
-				Data.bReferenced = true;
+				Data.ReferenceType = UE::Cook::EPackageReferenceType::Stage;
 				const FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 				Data.bIncrementallyCooked = !PackagePlatformData.IsIncrementallySkipped();
 			}
 			for (FName PackageName : Generator.GetPreviousIncrementalCookPackages())
 			{
-				// We rely on Data.bReferenced being initialized to false for newly added elements. In that case,
-				// calling FindOrAdd is sufficient to add the entry we need because we only need to add entries for
-				// any non-referenced-set packages; all of the referenced-set packages were added in the
-				// for (PackageData : CookedPackageDatas) loop above.
+				// We rely on ReferenceType being initialized to EPackageReferenceType::Unreferenced for newly added
+				// elements. In that case, calling FindOrAdd is sufficient to add the entry we need because we only
+				// need to add entries for any non-referenced-set packages; all of the referenced-set packages were
+				// added in the for (PackageData : CookedPackageDatas) loop above.
 				OplogContext.OplogPackages.FindOrAdd(PackageName);
 			}
 
