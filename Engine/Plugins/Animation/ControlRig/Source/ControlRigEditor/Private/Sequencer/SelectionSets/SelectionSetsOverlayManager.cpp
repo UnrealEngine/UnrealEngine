@@ -29,13 +29,15 @@ FSelectionSetsOverlayManager::FSelectionSetsOverlayManager(
 	  FlyoutWidgetManager(
 		UE::ControlRigEditor::FFlyoutWidgetArgs(
 			SelectionSetWidget.ToSharedRef(),
-			TAttribute<TSharedPtr<FUICommandList>>::CreateLambda([WeakList = InToolkitCommandList.ToWeakPtr()]{ return WeakList.Pin(); }),
 			MakeShared<UE::ControlRigEditor::FToolkitBasedWidgetHost>(InToolkitHost)
 			)
 			.SetStateToRestoreFrom(GetMutableDefault<UControlRigEditModeSettings>()->LastUIStates.SelectionSetOverlayState)
 			.SetSaveStateDelegate(UE::ControlRigEditor::FSaveFlyoutState::CreateStatic(&UE::AIE::Private::SaveWidgetState))
-			.SetToggleVisibility(FControlRigEditModeCommands::Get().ToggleSelectionSetsWidget)
-			.SetSummonToCursor(FControlRigEditModeCommands::Get().SummonSelectionSetsWidget)
+		),
+	CommandBinder(FlyoutWidgetManager, 
+		ControlRigEditor::FFlyoutCommandArgs(InToolkitCommandList)
+		.SetToggleVisibility(FControlRigEditModeCommands::Get().ToggleSelectionSetsWidget)
+		.SetSummonToCursor(FControlRigEditModeCommands::Get().SummonSelectionSetsWidget)
 		)
 {
 }

@@ -21,12 +21,10 @@ using FGetFlyoutWidgetContent = FOnGetContent;
 struct FFlyoutWidgetArgs
 {
 	explicit FFlyoutWidgetArgs(
-		TAttribute<TSharedPtr<FUICommandList>> InCommandList,
 		FGetFlyoutWidgetContent InGetWidgetDelegate,
 		const TSharedRef<IWidgetHost>& InWidgetHost
 		)
-		: CommandList(MoveTemp(InCommandList))
-		, GetWidgetDelegate(MoveTemp(InGetWidgetDelegate))
+		: GetWidgetDelegate(MoveTemp(InGetWidgetDelegate))
 		, WidgetHost(InWidgetHost)
 	{
 		check(GetWidgetDelegate.IsBound());
@@ -34,11 +32,9 @@ struct FFlyoutWidgetArgs
 	
 	explicit FFlyoutWidgetArgs(
 		const TSharedRef<SWidget>& InContentWidget,
-		TAttribute<TSharedPtr<FUICommandList>> InCommandList,
 		const TSharedRef<IWidgetHost>& InWidgetHost
 		)
 		: FFlyoutWidgetArgs(
-			MoveTemp(InCommandList),
 			FGetFlyoutWidgetContent::CreateLambda([InContentWidget]{ return InContentWidget; }),
 			InWidgetHost
 			)
@@ -49,11 +45,7 @@ struct FFlyoutWidgetArgs
 	FFlyoutWidgetArgs& SetCanSubdue(TAttribute<bool> InCanSubdueAttr) { CanSubdueAttr = MoveTemp(InCanSubdueAttr); return *this; }
 	FFlyoutWidgetArgs& SetSubduedOpacity(TAttribute<FLinearColor> InTintAttr) { SubduedTintAttr = MoveTemp(InTintAttr); return *this; }
 	FFlyoutWidgetArgs& SetAbsOffsetFromCursor(TAttribute<FVector2f> InOffsetAttr) { AbsOffsetFromCursorAttr = MoveTemp(InOffsetAttr); return *this; }
-	FFlyoutWidgetArgs& SetToggleVisibility(TSharedPtr<FUICommandInfo> InCommand) { ToggleVisibilityCommand = MoveTemp(InCommand); return *this; }
-	FFlyoutWidgetArgs& SetSummonToCursor(TSharedPtr<FUICommandInfo> InCommand) { SummonToCursorCommand = MoveTemp(InCommand); return *this; }
 
-	/** Command list that the commands should be bound to. Required. */
-	const TAttribute<TSharedPtr<FUICommandList>> CommandList;
 	/** Creates the widget that is supposed to be displayed. Required. */
 	const FGetFlyoutWidgetContent GetWidgetDelegate;
 	/** Handles adding the widget to some UI hierarchy. Required. */
@@ -82,11 +74,6 @@ struct FFlyoutWidgetArgs
 	 * This is an extra offset that is added to the absolute cursor position. The widget's center is positioned at this final transformed point.
 	 */
 	TAttribute<FVector2f> AbsOffsetFromCursorAttr = FVector2f::ZeroVector;
-
-	/** Shows or hides the widget. Optional.*/
-	TSharedPtr<FUICommandInfo> ToggleVisibilityCommand;
-	/** Summons the widget to the cursor. Once the cursor moves out of the widget bounds, it is placed back ast its original position. Optional.*/
-	TSharedPtr<FUICommandInfo> SummonToCursorCommand;
 };
 }
 

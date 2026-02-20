@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditMode/ControlRigBaseDockableView.h"
+#include "Misc/Flyout/Command/FlyoutCommandBinder.h"
 #include "Misc/Flyout/FlyoutOverlayManager.h"
 
 namespace UE::AIE
@@ -32,7 +33,10 @@ private:
 	
 	TSharedPtr<SWidget> SelectionSetWidget;
 
-	UE::ControlRigEditor::FFlyoutOverlayManager FlyoutWidgetManager;
+	ControlRigEditor::FFlyoutOverlayManager FlyoutWidgetManager;
+	
+	/** Process the command bindings that affect FlyoutWidgetManager. */
+	ControlRigEditor::FFlyoutCommandBinder CommandBinder;
 	
 };
 }
