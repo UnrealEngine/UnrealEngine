@@ -221,7 +221,7 @@ protected:
 	FName AutoChannelName;
 
 	/** Cached actor data to apply/restore */
-	UPROPERTY(DuplicateTransient)
+	UPROPERTY(NonPIEDuplicateTransient)
 	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorData;
 
 	/** Reference to the last resolved canvas name, as stored in CanvasWeak */
