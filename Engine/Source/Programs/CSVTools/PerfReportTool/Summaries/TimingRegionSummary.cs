@@ -460,7 +460,7 @@ namespace PerfSummaries
 			string prevCategory = null;
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed);
+				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 
 				double imageWidth = 1425;
 				double headerWidth = 150;

@@ -72,7 +72,7 @@ namespace PerfSummaries
 			// Output HTML
 			if (bWriteHtml && eventCountsDict.Count > 0)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed);
+				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 				htmlSection.WriteLine("  <table border='0' style='width:1200'>");
 				htmlSection.WriteLine("  <tr><th>Name</th><th><b>Count</th></tr>");
 				foreach (KeyValuePair<string, int> pair in eventCountsDict.ToList())
@@ -85,7 +85,6 @@ namespace PerfSummaries
 			// Output summary table row data
 			if (rowData != null)
 			{
-
 				ColourThresholdList thresholdList = null;
 
 				if (colourThresholds != null)

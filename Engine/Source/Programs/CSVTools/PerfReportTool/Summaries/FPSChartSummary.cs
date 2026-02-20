@@ -302,7 +302,7 @@ namespace PerfSummaries
 			// Output HTML
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection("FPSChart", bStartCollapsed);
+				htmlSection = new HtmlSection("FPSChart", bStartCollapsed, MakeSectionId("FPSChart"));
 				string HeaderRow = "";
 				string ValueRow = "";
 				HeaderRow += "<th>Section Name</th>";

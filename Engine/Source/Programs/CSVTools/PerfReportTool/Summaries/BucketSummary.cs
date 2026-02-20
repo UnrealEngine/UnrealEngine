@@ -91,7 +91,7 @@ namespace PerfSummaries
 				return null;
 			}
 
-			HtmlSection htmlSection = new HtmlSection(Title, bStartCollapsed);
+			HtmlSection htmlSection = new HtmlSection(Title, bStartCollapsed, MakeSectionId(Title));
 
 			htmlSection.WriteLine("  <table border='0' style='width:1000'>");
 			htmlSection.WriteLine("  <tr><td></td>");

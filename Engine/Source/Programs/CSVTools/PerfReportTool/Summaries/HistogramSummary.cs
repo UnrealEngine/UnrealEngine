@@ -51,7 +51,7 @@ namespace PerfSummaries
 				return null;
 			}
 
-			HtmlSection htmlSection = new HtmlSection("Histogram", bStartCollapsed);
+			HtmlSection htmlSection = new HtmlSection("Histogram", bStartCollapsed, MakeSectionId("Histogram"));
 
 			// Histogram
 			double[] thresholds = HistogramThresholds;

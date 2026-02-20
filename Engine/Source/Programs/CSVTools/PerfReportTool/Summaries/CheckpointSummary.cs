@@ -93,7 +93,7 @@ namespace PerfSummaries
 			if (bWriteHtml)
 			{
 				// write out all the headers to the HTML
-				htmlSection = new HtmlSection(summaryTitle, bStartCollapsed);
+				htmlSection = new HtmlSection(summaryTitle, bStartCollapsed, MakeSectionId(summaryTitle));
 				string HeaderRow = "";
 
 				HeaderRow += "<th>Checkpoint Name</th>";

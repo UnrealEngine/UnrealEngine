@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.268.1";
+		private static string VersionString = "4.269.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -1623,6 +1623,10 @@ namespace PerfReportTool
 				htmlFile.WriteLine("      .collapsibleSection.expanded { grid-template-rows: 1fr; }");
 				htmlFile.WriteLine("      .collapsibleSectionInner { overflow: auto; overflow-y: hidden; }");
 
+				// Section anchors
+				htmlFile.WriteLine("      .sectionAnchorLink {margin-left:auto; position:relative; top:32px}");
+				htmlFile.WriteLine("      .sectionAnchorDiv {display:flex; align-items:baseline}");
+
 				htmlFile.WriteLine("    </style>");
 				htmlFile.WriteLine("  </head>");
 				htmlFile.WriteLine("  <body>");
@@ -1673,6 +1677,7 @@ namespace PerfReportTool
 				htmlFile.WriteLine("<button type='button' onclick='expandAll()' style='margin-right:10px'>Expand all</button>");
 				htmlFile.WriteLine("<button type='button' onclick='location.href=\"#graphList\";'>Graphs</button>");
 				htmlFile.WriteLine("</div>");
+				htmlFile.WriteLine("<br>");
 			}
 
 			if (summaryRowData != null)
@@ -1696,7 +1701,13 @@ namespace PerfReportTool
 			// Add the standard summary last
 			summaries.Add(new StandardSummary());
 
-			// If the reporttype has summary info, then write out the summary]
+			// Assign indices to the final summary list
+			for (int i=0; i<summaries.Count; i++)
+			{
+				summaries[i].SetReportSummaryIndex(i);
+			}
+
+				// If the reporttype has summary info, then write out the summary]
 			foreach (Summary summary in summaries)
 			{
 				bool bWriteHtml = htmlFile != null && !summary.bHideInDetailedReport;
@@ -1750,7 +1761,7 @@ namespace PerfReportTool
 					ReportGraph graph = csvSvgInfo.Graph;
 
 					string svgTitle = graph.title;
-					HtmlSection htmlSection = new HtmlSection(svgTitle, false, StripSpaces(svgTitle), 3);
+					HtmlSection htmlSection = new HtmlSection(svgTitle, false, StripSpaces(svgTitle), 3, graph.settings.width.value);
 
 					if (csvSvgInfo.Format == CsvSvgInfo.GraphFormat.Inline)
 					{

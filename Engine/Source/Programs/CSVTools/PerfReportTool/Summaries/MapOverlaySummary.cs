@@ -290,7 +290,7 @@ namespace PerfSummaries
 			// Output HTML
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed);
+				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 				string outputDirectory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(htmlFileName));
 				string outputMapFilename = System.IO.Path.Combine(outputDirectory, destImageFilename);
 

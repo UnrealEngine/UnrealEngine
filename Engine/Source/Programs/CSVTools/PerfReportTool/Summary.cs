@@ -1,14 +1,15 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Xml.Linq;
 using CSVStats;
 using PerfReportTool;
-using System.Reflection;
+using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace PerfSummaries
 {
@@ -237,24 +238,37 @@ namespace PerfSummaries
 			return null;
 		}
 
-        public List<CaptureRange> captures;
+		public void SetReportSummaryIndex(int index)
+		{
+			reportSummaryIndex = index;
+		}
+
+		protected string MakeSectionId(string title)
+		{
+			return Regex.Replace(title, @"[^a-zA-Z0-9_-]", "") + "_" + reportSummaryIndex.ToString();
+		}
+
+
+		public List<CaptureRange> captures;
         public List<string> stats;
         public Dictionary<string, ColourThresholdList> StatThresholds;
 		public bool useUnstrippedCsvStats;
 		public bool bStartCollapsed;
 		public bool bHideInDetailedReport = false;
-    };
+		public int reportSummaryIndex = -1;
+	};
 
 
 
 	class HtmlSection
 	{
-		public HtmlSection(string titleIn, bool bStartCollapsedIn, string elementIdIn = null, int headingLevel=2)
+		public HtmlSection(string titleIn, bool bStartCollapsedIn, string elementIdIn = null, int headingLevel=2, int inDisplayWidth=1400)
 		{
 			title = titleIn;
 			bStartCollapsed = bStartCollapsedIn;
 			elementId = elementIdIn;
 			headingType = "h" + headingLevel.ToString();
+			displayWidth = inDisplayWidth;
 		}
 
 		public void WriteLine(string text) 
@@ -305,10 +319,17 @@ namespace PerfSummaries
 				{
 					htmlFile.WriteLine("<a name='" + elementId + "'></a>");
 					extraHeadingAttributes = "id='" + elementId + "'";
+					htmlFile.WriteLine("<div class='sectionAnchorDiv' style='max-width:"+ displayWidth.ToString()+"px'>");
+					htmlFile.WriteLine("<a href='#" + elementId + "' class='sectionAnchorLink'>#</a>");
+					htmlFile.WriteLine("</div>");
 				}
+
 				htmlFile.WriteLine("<"+ headingType + " class='" + headingClass + "' "+ extraHeadingAttributes + ">" + title + "</"+ headingType + ">");
+
 				htmlFile.WriteLine("<div class='" + divClass + "'>");
 				htmlFile.WriteLine("<div class='collapsibleSectionInner'>");
+
+
 			}
 		}
 
@@ -322,13 +343,13 @@ namespace PerfSummaries
 			}
 		}
 
-
 		string title;
 		StringBuilder pendingLine = new StringBuilder();
 		List<string> lines = new List<string>();
 		bool bStartCollapsed;
 		string elementId;
 		string headingType;
+		int displayWidth;
 	};
 
 
