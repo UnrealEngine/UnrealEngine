@@ -103,6 +103,7 @@ private:
 		ELockdownType LockdownType = ELockdownType::None;
 		FString ValidTag;
 		TSet<FString, FCaseInsensitiveStringKeyFuncs> AllowListers;
+		TSet<FString, FCaseInsensitiveStringKeyFuncs> Members;
 		TArray<TPair<bool, FString>> Views;
 	};
 

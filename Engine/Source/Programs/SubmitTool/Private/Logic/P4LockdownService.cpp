@@ -194,7 +194,7 @@ FSubmitToolLockdownData FP4LockdownService::IsPathInLockdown(const FSCFileRef& I
 
 			if (bOverallLockdownResult.LockdownType == ELockdownType::Controlled && !bAllowlisted)
 			{
-				bOverallLockdownResult.RequiredTags.Add(data.ValidTag, data.AllowListers);
+				bOverallLockdownResult.RequiredTags.Add(data.ValidTag, data.Members);
 			}
 		}
 	}
@@ -365,8 +365,25 @@ void FP4LockdownService::ParseAllowListFiles(const TMap<FString, FString>& InFil
 				for (FString& AllowLister : Allowlisters)
 				{
 					AllowLister.ToLowerInline();
+					AllowLister.TrimStartAndEndInline();
 					data->AllowListers.Add(MoveTemp(AllowLister));
 				}
+
+
+				const FConfigValue* MemberList = ConfigSection.Find(TEXT("members"));
+				if (MemberList != nullptr)
+				{
+					TArray<FString> MemberValues;
+					MemberList->GetSavedValue().ParseIntoArray(MemberValues, TEXT(","), true);
+
+					for (FString& Member : MemberValues)
+					{
+						Member.ToLowerInline();
+						Member.TrimStartAndEndInline();
+						data->Members.Add(MoveTemp(Member));
+					}
+				}
+
 
 				TArray<FString> View;
 				ConfigSection.MultiFind(TEXT("view"), View, true);
