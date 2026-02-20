@@ -5342,7 +5342,11 @@ void FMaterialEditor::RenameAssetFromRegistry(const FAssetData& InAddedAssetData
 void FMaterialEditor::OnMaterialUsageFlagsChanged(UMaterial* MaterialThatChanged, int32 FlagThatChanged)
 {
 	EMaterialUsage Flag = static_cast<EMaterialUsage>(FlagThatChanged);
-	if(MaterialThatChanged == OriginalMaterial)
+
+	// Update only if a modification has been done to the original material by the user and guard when Editor
+	// is opened for MF, as we don't have an original material there, thus OriginalMaterial == Material 
+	// and Material can be modified and received here, depending on which Preview Mesh is selected
+	if((MaterialThatChanged == OriginalMaterial) && !MaterialFunction)
 	{
 		Material->SetUsageByFlag(Flag, OriginalMaterial->GetUsageByFlag(Flag));
 		UpdatePreviewMaterial();
