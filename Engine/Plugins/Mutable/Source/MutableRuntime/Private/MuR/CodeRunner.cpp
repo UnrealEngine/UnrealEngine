@@ -908,7 +908,7 @@ namespace UE::Mutable::Private
         				{
         					const FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
         					
-        					const FName& SlotName = Args.SlotName == INDEX_NONE ? FName() : FName(Program.ConstantStrings[Args.SlotName]);
+        					const FName SlotName = Args.SlotName == TNumericLimits<uint32>::Max() ? FName() : FName(Program.ConstantNames[Args.SlotName]);
         					if (SlotName.IsNone())
         					{
         						Result->SetOverlayMaterialId(0, MaterialId);

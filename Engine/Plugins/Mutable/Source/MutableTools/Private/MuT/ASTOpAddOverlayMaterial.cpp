@@ -127,8 +127,17 @@ namespace UE::Mutable::Private
 			}
 		}
 		
-		Args.SlotName = Program.AddConstant(SlotName.ToString());
-
+		if (SlotName.IsNone())
+		{
+			// Mark the SlotName as not relevant so the operation result does not get limited to only one slot
+			Args.SlotName = TNumericLimits<uint32>::Max();
+		}
+		else
+		{
+			// Having no slotName here is valid but that would make the whole component get an overlay material and not the material slot
+			Args.SlotName = Program.AddConstant(SlotName);
+		}
+		
 		linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 		Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
 		AppendCode(Program.ByteCode, GetOpType());
