@@ -56,6 +56,7 @@ private:
 	void UnregisterLevelEditorTedsOutlinerTab();
 	TSharedRef<SDockTab> OpenLevelEditorTedsOutliner(const FSpawnTabArgs& SpawnTabArgs);
 	TSharedRef<SWidget> CreateLevelEditorTedsOutliner();
+	void AddFavoriteFilters(FTedsOutlinerParams& Params) const;
 	
 private:
 	FName TedsOutlinerTabName;

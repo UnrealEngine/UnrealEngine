@@ -202,6 +202,7 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	 *		return MobilityColumn.Mobility == EComponentMobility::Static;
 	 *	});
 	 */
+	AddFavoriteFilters(Params);
 	
 	const FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
 	if (LevelEditorModule)
@@ -215,6 +216,25 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	TSharedRef<ISceneOutliner> TEDSOutlinerShared = CreateTedsOutliner(InitOptions, Params);
 	
 	return TEDSOutlinerShared;
+}
+
+void FTedsOutlinerModule::AddFavoriteFilters(FTedsOutlinerParams& Params) const
+{
+	const TSharedRef<FFilterCategory> FavoriteFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("FavoriteFilters", "Favorites"), LOCTEXT("FavoriteFiltersTooltip", "Filter by Favorite state"));
+
+	// Create the filter
+	Params.Filters.Emplace(
+		"FilterByFavorites",
+		LOCTEXT("FavoriteFilterDisplayName", "Favorite"),
+		LOCTEXT("FavoriteFilterDisplayNameToolTip", "Filter by Favorites"),
+		FName("Icons.Star"),
+		FavoriteFiltersCategory,
+		Storage->RegisterQuery(
+			Select()
+			.Where()
+			.All<FFavoriteTag>()
+			.Compile())
+		);
 }
 
 TSharedRef<SDockTab> FTedsOutlinerModule::OpenLevelEditorTedsOutliner(const FSpawnTabArgs& SpawnTabArgs)
