@@ -7,7 +7,7 @@
 /** Helper namespace for handling index based evaluations. */
 namespace PCGIndexing
 {
-	/** A simple data structure to represent a range of indices [X,Y]. Validating ranges are client responsibility. */
+	/** A simple data structure to represent a range of indices [X,Y). Validating ranges are client responsibility. */
 	struct FPCGIndexRange
 	{
 		FPCGIndexRange(const int32 InStartIndex, const int32 InEndIndex) : StartIndex(InStartIndex), EndIndex(InEndIndex) {}
@@ -33,8 +33,13 @@ namespace PCGIndexing
 		static FPCGIndexCollection Invalid() { return {}; }
 
 		/** The constructor must accept the size of the array to support negative terminating indices. */
-		explicit FPCGIndexCollection(const int32 InArraySize) : ArraySize(FMath::Max(InArraySize, static_cast<int32>(INDEX_NONE))) {}
+		explicit FPCGIndexCollection(const int32 InArraySize) : ArraySize(FMath::Max(InArraySize, -1)) {}
 
+		/** Direct conversion from an array view of indices. Size is implicitly calculated from max value. */
+		explicit FPCGIndexCollection(const TArrayView<const int32> InArrayView);
+
+		/** Direct conversion from an array view of indices. Size is explicit. */
+		FPCGIndexCollection(const TArrayView<const int32> InArrayView, int32 InArraySize);
 
 		/** Add a new index range to the collection directly via start and end indices. */
 		bool AddRange(int32 StartIndex, int32 EndIndex);
@@ -46,7 +51,7 @@ namespace PCGIndexing
 		bool RangeIsValid(const FPCGIndexRange& Range) const;
 
 		/** Returns true if this collection contains the given index. */
-		bool ContainsIndex(int32 Index) const;
+		bool ContainsIndex(int32 InIndex) const;
 
 		/** Returns the abstract size of the array tied to the collection. */
 		int32 GetArraySize() const;
@@ -63,8 +68,12 @@ namespace PCGIndexing
 		/** The index collection has no ranges. */
 		bool IsEmpty() const;
 
+		/** Iterate over the entire range of indices. */
+		void ForEach(const TFunctionRef<void(FPCGIndexRange)> Action);
+
 		bool operator==(const FPCGIndexCollection& Other) const;
 		FPCGIndexCollection& operator+=(const FPCGIndexCollection& Other);
+		FPCGIndexCollection& operator+=(const TArrayView<const int32>& InArrayView);
 
 	private:
 		FPCGIndexCollection() = default;
@@ -78,8 +87,11 @@ namespace PCGIndexing
 		/** Returns the resultant range after merging two overlapping ranges. */
 		FPCGIndexRange MergeRanges(const FPCGIndexRange& FirstRange, const FPCGIndexRange& SecondRange) const;
 
+		/** Helper to add an array of indices. If marked to grow, the max value will be used to determine the new array size. */
+		void AddIndices(const TArrayView<const int32> InArrayView, bool bGrowIfNeeded = false);
+
 		/** The size of the representative array associated with this collection. Needed for negative terminating indices. */
-		int32 ArraySize = INDEX_NONE;
+		int32 ArraySize = 0;
 
 		/** A collection of the abstract index ranges in the collection. */
 		TArray<FPCGIndexRange, TInlineAllocator<64>> IndexRanges;
