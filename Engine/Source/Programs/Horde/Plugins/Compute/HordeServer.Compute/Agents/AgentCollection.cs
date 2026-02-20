@@ -489,6 +489,50 @@ namespace HordeServer.Agents
 		ValueTask<Agent?> CreateAgentObjectAsync(AgentDocument? document, CancellationToken cancellationToken)
 			=> CreateAgentObjectAsync(document, null, cancellationToken);
 
+		async Task<List<IAgent>> CreateAgentObjectsBatchedAsync(List<AgentDocument> documents, CancellationToken cancellationToken)
+		{
+			// Collect all session IDs for a single batched Redis MGET
+			List<SessionId> sessionIds = new (documents.Count);
+			foreach (AgentDocument document in documents)
+			{
+				if (document.SessionId != null)
+				{
+					sessionIds.Add(document.SessionId.Value);
+				}
+			}
+
+			// Batch fetch all sessions in one round-trip
+			Dictionary<SessionId, RpcSession> sessions = await _scheduler.TryGetSessionsAsync(sessionIds, cancellationToken);
+
+			// Create agent objects using pre-fetched sessions
+			List<IAgent> agents = new (documents.Count);
+			foreach (AgentDocument document in documents)
+			{
+				Agent? agent;
+				if (document.SessionId == null)
+				{
+					agent = new Agent(this, document, null);
+				}
+				else if (sessions.TryGetValue(document.SessionId.Value, out RpcSession? session))
+				{
+					// Safe to bypass the reconciliation loop in CreateAgentObjectAsync; the dictionary is keyed by
+					// document.SessionId so session.SessionId == document.SessionId is guaranteed.
+					agent = new Agent(this, document, session);
+				}
+				else
+				{
+					// Session missing from Redis — fall back to sequential handling which clears the stale session
+					agent = await CreateAgentObjectAsync(document, cancellationToken);
+				}
+
+				if (agent != null)
+				{
+					agents.Add(agent);
+				}
+			}
+			return agents;
+		}
+
 		async ValueTask<Agent?> CreateAgentObjectAsync(AgentDocument? document, RpcSession? session, CancellationToken cancellationToken)
 		{
 			if (document == null)
@@ -635,18 +679,7 @@ namespace HordeServer.Agents
 		{
 			List<AgentDocument> documents = await _agentCollection.Find(p => agentIds.Contains(p.Id)).ToListAsync(cancellationToken);
 			documents = await PostLoadAsync(documents, cancellationToken);
-
-			List<IAgent> agents = new List<IAgent>();
-			foreach (AgentDocument document in documents)
-			{
-				IAgent? agent = await CreateAgentObjectAsync(document, cancellationToken);
-				if (agent != null)
-				{
-					agents.Add(agent);
-				}
-			}
-
-			return agents;
+			return await CreateAgentObjectsBatchedAsync(documents, cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -687,10 +720,9 @@ namespace HordeServer.Agents
 				while (await cursor.MoveNextAsync(cancellationToken))
 				{
 					List<AgentDocument> documents = await PostLoadAsync(cursor.Current.ToList(), cancellationToken);
-					foreach (AgentDocument document in documents)
+					foreach (IAgent agent in await CreateAgentObjectsBatchedAsync(documents, cancellationToken))
 					{
-						IAgent? agent = await CreateAgentObjectAsync(document, cancellationToken);
-						if (agent != null && (status == null || agent.Status == status.Value))
+						if (status == null || agent.Status == status.Value)
 						{
 							yield return agent;
 						}

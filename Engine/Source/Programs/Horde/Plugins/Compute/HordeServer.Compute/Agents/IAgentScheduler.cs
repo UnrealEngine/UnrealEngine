@@ -55,6 +55,14 @@ namespace HordeServer.Agents
 		Task<RpcSession?> TryGetSessionAsync(SessionId sessionId, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Batch fetch the latest state of multiple sessions in a single round-trip
+		/// </summary>
+		/// <param name="sessionIds">The session identifiers to look up</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Dictionary mapping each found session ID to its session object. Missing sessions are omitted.</returns>
+		Task<Dictionary<SessionId, RpcSession>> TryGetSessionsAsync(IReadOnlyList<SessionId> sessionIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Attempt to get capabilities for the given session
 		/// </summary>
 		/// <param name="session">The session object</param>

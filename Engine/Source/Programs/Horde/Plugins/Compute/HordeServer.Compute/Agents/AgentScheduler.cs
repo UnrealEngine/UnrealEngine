@@ -297,6 +297,37 @@ namespace HordeServer.Agents
 		}
 
 		/// <inheritdoc/>
+		public async Task<Dictionary<SessionId, RpcSession>> TryGetSessionsAsync(IReadOnlyList<SessionId> sessionIds, CancellationToken cancellationToken = default)
+		{
+			Dictionary<SessionId, RpcSession> result = new (sessionIds.Count);
+			if (sessionIds.Count == 0)
+			{
+				return result;
+			}
+
+			IDatabase database = _redisService.GetDatabase();
+
+			// Use .State.Inner to get the raw RedisKey; the multi-key StringGetAsync overload requires RedisKey[]
+			// rather than the typed key wrapper used by the single-key overload in TryGetSessionAsync.
+			RedisKey[] keys = new RedisKey[sessionIds.Count];
+			for (int idx = 0; idx < sessionIds.Count; idx++)
+			{
+				keys[idx] = Keys.Sessions[sessionIds[idx]].State.Inner;
+			}
+
+			RedisValue[] values = await database.StringGetAsync(keys).WaitAsync(cancellationToken);
+			for (int idx = 0; idx < sessionIds.Count; idx++)
+			{
+				if (!values[idx].IsNull)
+				{
+					result[sessionIds[idx]] = RedisSerializer.Deserialize<RpcSession>(values[idx]);
+				}
+			}
+
+			return result;
+		}
+
+		/// <inheritdoc/>
 		public async Task<RpcAgentCapabilities?> TryGetCapabilitiesAsync(RpcSession session, CancellationToken cancellationToken = default)
 		{
 			LocalSession? localSession = await TryGetLocalSessionAsync(session, cancellationToken);
