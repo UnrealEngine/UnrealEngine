@@ -599,9 +599,10 @@ bool UDataRegistrySubsystem::UnregisterSpecificAsset(FDataRegistryType RegistryT
 		}
 	}
 
+	bool bMadeChange = false;
+
 	if (!RegistryType.IsValid())
 	{
-		bool bMadeChange = false;
 		for (const FRegistryMapPair& RegistryPair : RegistryMap)
 		{
 			UDataRegistry* Registry = RegistryPair.Value;
@@ -610,16 +611,30 @@ bool UDataRegistrySubsystem::UnregisterSpecificAsset(FDataRegistryType RegistryT
 				bMadeChange |= Registry->UnregisterSpecificAsset(AssetPath);
 			}
 		}
-		return bMadeChange;
 	}
-
-	UDataRegistry* FoundRegistry = GetRegistryForType(RegistryType);
-	if (FoundRegistry)
+	else
 	{
-		return FoundRegistry->UnregisterSpecificAsset(AssetPath);
+		UDataRegistry* FoundRegistry = GetRegistryForType(RegistryType);
+		if (FoundRegistry)
+		{
+			bMadeChange = FoundRegistry->UnregisterSpecificAsset(AssetPath);
+		}
 	}
 
-	return false;
+	if (!bMadeChange)
+	{
+		// Data registry may have already unregistered, look at the other ones in memory that are not CDOs
+		for (TObjectIterator<UDataRegistry> RegistryIterator; RegistryIterator; ++RegistryIterator)
+		{
+			UDataRegistry* FoundRegistry = *RegistryIterator;
+			if (!FoundRegistry->IsInitialized() && (!RegistryType.IsValid() || FoundRegistry->GetRegistryType() == RegistryType))
+			{
+				bMadeChange = FoundRegistry->UnregisterSpecificAsset(AssetPath);
+			}
+		}
+	}
+
+	return bMadeChange;
 }
 
 int32 UDataRegistrySubsystem::UnregisterAssetsWithPriority(FDataRegistryType RegistryType, int32 AssetPriority)
