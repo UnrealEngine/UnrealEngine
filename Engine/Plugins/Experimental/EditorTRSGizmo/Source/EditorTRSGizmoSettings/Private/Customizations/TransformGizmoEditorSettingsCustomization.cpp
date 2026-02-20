@@ -261,8 +261,8 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 		{
 			const TSharedPtr<IPropertyHandle> ShowFlagsPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, ShowFlags));
 			GizmoAppearanceCategory.AddProperty(ShowFlagsPropertyHandle)
-			.DisplayName(LOCTEXT("ElementsDisplayName", "Elements"))
-			.ToolTip(LOCTEXT("ElementsTooltip", "Select what elements to show & hide in the gizmo."))
+			.DisplayName(LOCTEXT("ElementsDisplayName", "Element Visibility"))
+			.ToolTip(LOCTEXT("ElementsTooltip", "Select what gizmo elements are visible."))
 			.OverrideResetToDefault(MakeResetToDefault([]()
 			{
 				static FTransformGizmoStyle DefaultStyle;
