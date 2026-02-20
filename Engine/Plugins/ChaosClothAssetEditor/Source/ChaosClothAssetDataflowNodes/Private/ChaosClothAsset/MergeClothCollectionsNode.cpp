@@ -544,11 +544,11 @@ void FChaosClothAssetMergeClothCollectionsNode_v2::Evaluate(UE::Dataflow::FConte
 				FSoftObjectPath RemapSkeletalMeshPath;
 				TArray<int32> ThisBoneRemap, OtherBoneRemap;
 				FText IncompatibleErrorDetails;
-				if(FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(ClothFacade, OtherClothFacade, RemapSkeletalMeshPath, ThisBoneRemap, OtherBoneRemap, &IncompatibleErrorDetails))
+				if (FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(ClothFacade, OtherClothFacade, RemapSkeletalMeshPath, ThisBoneRemap, OtherBoneRemap, &IncompatibleErrorDetails))
 				{
+					ClothFacade.SetSkeletalMeshSoftObjectPathName(RemapSkeletalMeshPath);  // The path may change even with no remaps (e.g. when the second skeleton is extended from the first one)
 					if (!ThisBoneRemap.IsEmpty())
 					{
-						ClothFacade.SetSkeletalMeshSoftObjectPathName(RemapSkeletalMeshPath);
 						FClothEngineTools::RemapBoneIndices(ClothFacade, ThisBoneRemap);
 					}
 
@@ -896,9 +896,9 @@ void FChaosClothAssetMergeClothCollectionsNode::Evaluate(UE::Dataflow::FContext&
 				FText IncompatibleErrorDetails;
 				if (FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(ClothFacade, OtherClothFacade, RemapSkeletalMeshPath, ThisBoneRemap, OtherBoneRemap, &IncompatibleErrorDetails))
 				{
+					ClothFacade.SetSkeletalMeshSoftObjectPathName(RemapSkeletalMeshPath);  // The path may change even with no remaps (e.g. when the second skeleton is extended from the first one)
 					if (!ThisBoneRemap.IsEmpty())
 					{
-						ClothFacade.SetSkeletalMeshSoftObjectPathName(RemapSkeletalMeshPath);
 						FClothEngineTools::RemapBoneIndices(ClothFacade, ThisBoneRemap);
 					}
 
