@@ -921,6 +921,7 @@ dtNavMesh::dtNavMesh() :
 {
 	memset(&m_params, 0, sizeof(dtNavMeshParams));
 	memset(m_areaCostOrder, 0, sizeof(m_areaCostOrder));
+	m_bDeferOffMeshLinking = false;
 	m_orig[0] = 0;
 	m_orig[1] = 0;
 	m_orig[2] = 0;
@@ -2012,7 +2013,10 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 	tile->flags = flags;
 
 	connectIntLinks(tile);
-	baseOffMeshLinks(tile);
+	if (!m_bDeferOffMeshLinking)
+	{
+		baseOffMeshLinks(tile);
+	}
 
 	// Create connections with neighbour tiles.
 	ReadTilesHelper TileArray;
@@ -2034,9 +2038,15 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 		{
 			connectExtLinks(tile, neis[j], -1, bHasClusters);
 			connectExtLinks(neis[j], tile, -1, bHasClusters);
-			connectExtOffMeshLinks(tile, neis[j], -1, bHasClusters);
+			if (!m_bDeferOffMeshLinking)
+			{
+				connectExtOffMeshLinks(tile, neis[j], -1, bHasClusters);
+			}
 		}
-		connectExtOffMeshLinks(neis[j], tile, -1, bHasClusters);
+		if (!m_bDeferOffMeshLinking)
+		{
+			connectExtOffMeshLinks(neis[j], tile, -1, bHasClusters);
+		}
 	}
 	
 	// Connect with neighbour tiles.
@@ -2061,8 +2071,11 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 				connectExtLinks(neis[j], tile, dtOppositeTile(i), bHasClusters);
 			}
 
-			connectExtOffMeshLinks(tile, neis[j], i, bHasClusters);
-			connectExtOffMeshLinks(neis[j], tile, dtOppositeTile(i), bHasClusters);
+			if (!m_bDeferOffMeshLinking)
+			{
+				connectExtOffMeshLinks(tile, neis[j], i, bHasClusters);
+				connectExtOffMeshLinks(neis[j], tile, dtOppositeTile(i), bHasClusters);
+			}
 		}
 	}
 	
@@ -2072,6 +2085,63 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 	dtStatsPostAddTile(*tile);
 	
 	return DT_SUCCESS;
+}
+
+void dtNavMesh::connectDeferredOffMeshLinks()
+{
+	if (!m_bDeferOffMeshLinking)
+		return;
+
+	// Called from OnAreaCostChanged after applyAreaCostOrder has set m_areaCostOrder.
+	// Must not be called before area costs are applied, or bSnapToCheapestArea links
+	// will snap by distance instead of cost.
+
+	m_bDeferOffMeshLinking = false;
+
+	ReadTilesHelper TileArray;
+
+	for (int i = 0; i < m_maxTiles; ++i)
+	{
+		dtMeshTile* tile = &m_tiles[i];
+		if (!tile->header) continue;
+
+		const int tx = tile->header->x;
+		const int ty = tile->header->y;
+
+#if WITH_NAVMESH_CLUSTER_LINKS
+		const bool bHasClusters = tile->header->clusterCount > 0;
+#else
+		const bool bHasClusters = false;
+#endif // WITH_NAVMESH_CLUSTER_LINKS
+		
+		// Snap start points (vertex 0) of this tile's off-mesh connections
+		baseOffMeshLinks(tile);
+
+		// Connect layers in same column — landing on this tile
+		int nneis = getTileCountAt(tx, ty);
+		dtMeshTile** neis = TileArray.PrepareArray(nneis);
+		if (!neis) continue;
+		getTilesAt(tx, ty, neis, nneis);
+		for (int j = 0; j < nneis; ++j)
+		{
+			// neis[j]'s connections landing on tile (includes self case)
+			connectExtOffMeshLinks(tile, neis[j], -1, bHasClusters);
+		}
+
+		// Connect neighbour tiles across edges — landing on this tile
+		for (int side = 0; side < 8; ++side)
+		{
+			nneis = getNeighbourTilesCountAt(tx, ty, side);
+			neis = TileArray.PrepareArray(nneis);
+			if (!neis) continue;
+			getNeighbourTilesAt(tx, ty, side, neis, nneis);
+			for (int j = 0; j < nneis; ++j)
+			{
+				// neis[j]'s connections landing on tile
+				connectExtOffMeshLinks(tile, neis[j], side, bHasClusters);
+			}
+		}
+	}
 }
 //@UE END
 

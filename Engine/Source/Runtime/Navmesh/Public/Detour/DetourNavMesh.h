@@ -865,6 +865,15 @@ public:
 
 	NAVMESH_API void applyAreaCostOrder(unsigned char* costOrder);
 	
+	/// Defers off-mesh point link connection during addTile.
+	/// Call connectDeferredOffMeshLinks() after all tiles are loaded.
+	void setDeferOffMeshLinking(bool bDefer) { m_bDeferOffMeshLinking = bDefer; }
+	bool isDeferringOffMeshLinking() const { return m_bDeferOffMeshLinking; }
+
+	/// Connects off-mesh point links for all tiles. Used after batch loading
+	/// when off-mesh linking was deferred via setDeferOffMeshLinking(true).
+	NAVMESH_API void connectDeferredOffMeshLinks();
+
 	/// Returns neighbour tile count based on side of given tile.
 	NAVMESH_API int getNeighbourTilesCountAt(const int x, const int y, const int side) const;
 
@@ -984,6 +993,7 @@ public:
 	int m_tileLutMask;					///< Tile hash lookup mask.
 
 	unsigned char m_areaCostOrder[DT_MAX_AREAS];
+	bool m_bDeferOffMeshLinking;
 
 	dtMeshTile** m_posLookup;			///< Tile hash lookup.
 	dtMeshTile* m_nextFree;				///< Freelist of tiles.

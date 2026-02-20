@@ -1216,6 +1216,10 @@ void ARecastNavMesh::OnRegistered()
 	// This check can fail when the NavMeshVersion indicates the map needs the nav mesh rebuilt
 	ensure(RecastNavMeshImpl->GetRecastMesh() == nullptr || RecastNavMeshImpl->GetRecastMesh()->getBVQuantFactor((uint8)ENavigationDataResolution::Default) != 0);
 
+	// Off-mesh link deferred connection should have been resolved by OnAreaCostChanged
+	// during ProcessNavAreas, which runs before OnRegistered.
+	ensure(RecastNavMeshImpl->GetRecastMesh() == nullptr || !RecastNavMeshImpl->GetRecastMesh()->isDeferringOffMeshLinking());
+
 	Super::OnRegistered();
 
 	// Re-register any generated link proxies that couldn't be registered

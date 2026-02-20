@@ -690,6 +690,12 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 			
 			NavMeshOwner->bHasNoTileData = (NumTiles == 0);	
 
+			// Defer off-mesh point link snapping until after all tiles are loaded
+			// and area cost order is applied. Without this, links using
+			// bSnapToCheapestArea snap by distance instead of cost because
+			// m_areaCostOrder hasn't been initialized yet.
+			DetourNavMesh->setDeferOffMeshLinking(true);
+
 #if WITH_NAVMESH_SEGMENT_LINKS			
 			// Store the tileRefs when iterating over the tile list.
 			// These will be processed again to add the segment link connections.
@@ -3521,6 +3527,10 @@ void FPImplRecastNavMesh::OnAreaCostChanged()
 		}
 
 		DetourNavMesh->applyAreaCostOrder(AreaCostOrder);
+
+		// If off-mesh linking was deferred during batch tile loading,
+		// connect them now that the cost order is correct.
+		DetourNavMesh->connectDeferredOffMeshLinks();
 	}
 }
 
