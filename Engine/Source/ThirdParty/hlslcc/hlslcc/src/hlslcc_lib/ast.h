@@ -623,6 +623,7 @@ public:
 	* is used to note these cases when no type is specified.
 	*/
 	int invariant;
+	int is_typedef;
 };
 
 
