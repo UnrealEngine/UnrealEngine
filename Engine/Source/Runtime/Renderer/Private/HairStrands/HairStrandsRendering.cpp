@@ -238,6 +238,15 @@ void RenderHairBasePass(
 			View.HairStrandsViewData.UniformBuffer = InternalCreateHairStrandsViewUniformBuffer(GraphBuilder, nullptr);
 			View.HairStrandsViewData.bIsValid = false;
 		}
+
+		// Late composition of hair into to custom depth (avoid extra rasterization by reusing primary raster outputs)
+		if (SceneTextures.CustomDepth.Depth && EnumHasAllFlags(SceneTextures.SetupMode, ESceneTextureSetupMode::CustomDepth))
+		{
+			if (HairStrands::HasViewHairStrandsData(View))
+			{
+				HairStrands::DrawCustomDepth(GraphBuilder, View, View.ViewRect, SceneTextures.CustomDepth.Depth);
+			}
+		}
 	}
 }
 

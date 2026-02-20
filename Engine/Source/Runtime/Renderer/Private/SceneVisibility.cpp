@@ -1554,6 +1554,9 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		const bool bEditorSelectionRelevance = ViewRelevance.bEditorStaticSelectionRelevance;
 		const bool bTranslucentRelevance = ViewRelevance.HasTranslucency();
 		const bool bHairStrandsRelevance = bHairStrandsEnabled && ViewRelevance.bHairStrands;
+		// Filter out hair strands geometry, as custom depth is handled in a custom manner. This is only for hair strands, hair cards/meshes use the regular path. 
+		// Use !bRenderInMainPass as a discriminant for filtering only hair strands geometry.
+		const bool bIsCompatibleWithCustomDepth = !(bHairStrandsRelevance && !ViewRelevance.bRenderInMainPass);
 
 		if (View.bIsReflectionCapture && !PrimitiveSceneProxy->IsVisibleInReflectionCaptures())
 		{
@@ -1785,7 +1788,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 									DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::AnisotropyPass);
 								}
 
-								if (ViewRelevance.bRenderCustomDepth)
+								if (ViewRelevance.bRenderCustomDepth && bIsCompatibleWithCustomDepth)
 								{
 									DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::CustomDepth);
 								}
@@ -2133,7 +2136,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		bHasSingleLayerWaterMaterial |= ViewRelevance.bUsesSingleLayerWaterMaterial;
 		bUsesSecondStageDepthPass |= ViewRelevance.bRenderInSecondStageDepthPass && ShadingPath!=EShadingPath::Mobile;
 
-		if (ViewRelevance.bRenderCustomDepth)
+		if (ViewRelevance.bRenderCustomDepth && bIsCompatibleWithCustomDepth)
 		{
 			bHasCustomDepthPrimitives = true;
 			CustomDepthStencilValues.Add(PrimitiveSceneInfo->Proxy->GetCustomDepthStencilValue());
@@ -2453,6 +2456,9 @@ static void ComputeDynamicMeshRelevance(
 {
 	const int32 NumElements = MeshBatch.Mesh->Elements.Num();
 	const bool bIsTranslucentClippedDepthEnabled = NeedTSRTranslucentClippedDepthPass(View);
+	// Filter out hair strands geometry, as custom depth is handled in a custom manner. This is only for hair strands, hair cards/meshes use the regular path. 
+	// Use !bRenderInMainPass as a discriminant for filtering only hair strands geometry.
+	const bool bIsCompatibleWithCustomDepth = !(ViewRelevance.bHairStrands && !ViewRelevance.bRenderInMainPass);
 
 	if (ViewRelevance.bDrawRelevance && (ViewRelevance.bRenderInMainPass || ViewRelevance.bRenderCustomDepth || ViewRelevance.bRenderInDepthPass))
 	{
@@ -2490,7 +2496,7 @@ static void ComputeDynamicMeshRelevance(
 				View.NumVisibleDynamicMeshElements[EMeshPass::MobileBasePassCSM] += NumElements;
 			}
 
-			if (ViewRelevance.bRenderCustomDepth)
+			if (ViewRelevance.bRenderCustomDepth && bIsCompatibleWithCustomDepth)
 			{
 				PassMask.Set(EMeshPass::CustomDepth);
 				View.NumVisibleDynamicMeshElements[EMeshPass::CustomDepth] += NumElements;
