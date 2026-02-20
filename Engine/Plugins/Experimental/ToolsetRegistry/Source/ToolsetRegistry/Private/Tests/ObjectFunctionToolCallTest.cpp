@@ -116,8 +116,8 @@ namespace UE::ToolsetRegistry
 		FunctionInputParamsJson.Set<FString>(FunctionInputParamsJsonString);
 
 		AddCommand(
-			new UE::ToolsetRegistry::Internal::FUntilFutureCommand<
-					FObjectFunctionToolCall::FToolCallResult>(
+			UE::ToolsetRegistry::Internal::FUntilFutureCommand<
+					FObjectFunctionToolCall::FToolCallResult>::Create(
 				ToolCall.Execute(FunctionInputParamsJson),
 				[this, InstanceObject](
 					FObjectFunctionToolCall::FToolCallResult&& ToolCallResult) -> void
@@ -167,8 +167,8 @@ namespace UE::ToolsetRegistry
 		}
 
 		AddCommand(
-			new UE::ToolsetRegistry::Internal::FUntilFutureCommand<
-					FObjectFunctionToolCall::FToolCallResult>(
+			UE::ToolsetRegistry::Internal::FUntilFutureCommand<
+					FObjectFunctionToolCall::FToolCallResult>::Create(
 				ToolCall->Execute(),
 				[this, InstanceObject](
 					FObjectFunctionToolCall::FToolCallResult&& ToolCallResult) -> void

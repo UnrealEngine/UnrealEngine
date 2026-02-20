@@ -468,8 +468,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
 
 	AddCommand(
-		new UE::ToolsetRegistry::Internal::FUntilFutureCommand<
-				TValueOrError<FString, FString>>(
+		UE::ToolsetRegistry::Internal::FUntilFutureCommand<
+				TValueOrError<FString, FString>>::Create(
 			Toolset->ExecuteTool(FakeToolName, FakeToolsetInput),
 			[this](TValueOrError<FString, FString>&& Result) -> void
 			{

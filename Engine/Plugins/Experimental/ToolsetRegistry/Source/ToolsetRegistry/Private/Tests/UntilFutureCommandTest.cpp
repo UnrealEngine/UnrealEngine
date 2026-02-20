@@ -35,7 +35,7 @@ void FUnitFutureCommandSpec::Define()
 					},
 					0.1f /* wait 100ms */));
 			AddCommand(
-				new FUntilFutureCommand<FString>(
+				FUntilFutureCommand<FString>::Create(
 					Promise->GetFuture(),
 					[this, ExpectedResult](FString&& Result) -> void
 					{

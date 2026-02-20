@@ -240,57 +240,55 @@ namespace
 	}
 
 	// Modify an async result in a latent command and then validate its state.
-	class FModifyAndValidateAsyncResultCommand : public IAutomationLatentCommand
+	class FModifyAndValidateAsyncResultCommand
 	{
+	private:
+		struct FState
+		{
+			TSharedPtr<FToolCallAsyncResultCompletionValidator> Validator;
+			TFunction<bool()> ModifyResult;
+			bool bHasModifiedResult = false;
+		};
+
 	public:
-		FModifyAndValidateAsyncResultCommand(
+		static FUntilCommand* Create(
 			TSharedPtr<FToolCallAsyncResultCompletionValidator> InValidator,
-			TFunction<bool()>&& InModifyResult) :
-			Validator(InValidator),
-			ModifyResult(InModifyResult),
-			UntilCommand(
-				[this]() -> bool
+			TFunction<bool()>&& InModifyResult)
+		{
+			auto State = MakeShared<FState>();
+			State->Validator = InValidator;
+			State->ModifyResult = InModifyResult;
+			return new FUntilCommand(
+				[State]() -> bool
 				{
-					if (!bHasModifiedResult)
+					if (!State->bHasModifiedResult)
 					{
-						if (!ModifyResult()) return true;
-						bHasModifiedResult = true;
+						if (!State->ModifyResult()) return true;
+						State->bHasModifiedResult = true;
 					}
 
 					// Wait for the async result to complete.
-					if (!Validator->GetResultHandlerFuture().IsReady()) return false;
+					if (!State->Validator->GetResultHandlerFuture().IsReady()) return false;
 
-					Validator->Validate();
+					State->Validator->Validate();
 					return true;
-				})
-		{
+				});
 		}
 
-		FModifyAndValidateAsyncResultCommand(
-			TSharedPtr<FToolCallAsyncResultCompletionValidator> InValidator,
+		static FUntilCommand* Create(
+			TSharedPtr<FToolCallAsyncResultCompletionValidator> Validator,
 			TSharedPtr<FExecuteOnThreadHandle<bool>> ExecuteOnThreadHandle,
-			FString ExecuteOnThreadTaskDescription) :
-			FModifyAndValidateAsyncResultCommand(
-				InValidator,
-				[this, ExecuteOnThreadHandle, ExecuteOnThreadTaskDescription]() -> bool
+			FString ExecuteOnThreadTaskDescription)
+		{
+			return Create(
+				Validator,
+				[ExecuteOnThreadHandle, ExecuteOnThreadTaskDescription, Validator]() -> bool
 				{
 					ExecuteOnThreadHandle->Start();
 					return Validator->GetTestCase().TestTrue(
 						*ExecuteOnThreadTaskDescription, ExecuteOnThreadHandle->ReturnValue());
-				})
-		{
+				});
 		}
-
-		virtual bool Update() override
-		{
-			return UntilCommand.Update();
-		}
-
-	private:
-		TSharedPtr<FToolCallAsyncResultCompletionValidator> Validator;
-		TFunction<bool()> ModifyResult;
-		bool bHasModifiedResult = false;
-		FUntilCommand UntilCommand;
 	};
 
 }  // namespace
@@ -363,7 +361,7 @@ void FToolCallAsyncResultBaseSpec::Define()
 		Validator->ExpectError(FakeError);
 
 		AddCommand(
-			new FModifyAndValidateAsyncResultCommand(
+			FModifyAndValidateAsyncResultCommand::Create(
 				Validator,
 				ExecuteOnThread([this]() -> bool { return Result->SetError(FakeError); }),
 				TEXT("Scheduled set error")));
@@ -376,7 +374,7 @@ void FToolCallAsyncResultBaseSpec::Define()
 		Validator->ExpectError(FakeError);
 
 		AddCommand(
-			new FModifyAndValidateAsyncResultCommand(
+			FModifyAndValidateAsyncResultCommand::Create(
 				Validator,
 				ExecuteOnThread(
 					[this]() -> bool
@@ -434,7 +432,7 @@ void FToolCallAsyncResultBaseSpec::Define()
 		Validator->ExpectJsonValue(ExpectedJsonValue);
 
 		AddCommand(
-			new FModifyAndValidateAsyncResultCommand(
+			FModifyAndValidateAsyncResultCommand::Create(
 				Validator,
 				ExecuteOnThread([this]() -> bool { return SetResultValue(); }),
 				TEXT("Schedule set value")));
@@ -448,7 +446,7 @@ void FToolCallAsyncResultBaseSpec::Define()
 		Validator->ExpectJsonValue(ExpectedJsonValue);
 
 		AddCommand(
-			new FModifyAndValidateAsyncResultCommand(
+			FModifyAndValidateAsyncResultCommand::Create(
 				Validator,
 				ExecuteOnThread(
 					[this]() -> bool
