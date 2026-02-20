@@ -31,6 +31,8 @@ public:
 	TSharedPtr<FUICommandInfo> CreateBodyWithSphere;
 	TSharedPtr<FUICommandInfo> CreateBodyWithSphyl;
 	TSharedPtr<FUICommandInfo> CreateBodyWithBox;
+	TSharedPtr<FUICommandInfo> CreateBodyWithSingleConvex;
+	TSharedPtr<FUICommandInfo> CreateBodyWithMultiConvex;
 	TSharedPtr<FUICommandInfo> CreateBodyWithTaperedCapsule;
 	TSharedPtr<FUICommandInfo> CreateBodyShouldCreateConstraints;
 	TSharedPtr<FUICommandInfo> CreateOrRegenerateBodies;

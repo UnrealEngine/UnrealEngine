@@ -47,6 +47,8 @@ struct FPhysAssetCreateParams
 		MinWeldSize = KINDA_SMALL_NUMBER;
 		GeomType = EFG_Sphyl;
 		VertWeight = EVW_DominantWeight;
+		bAlwaysUseVertices = true;
+		bIncludeChildBones = true;
 		bAutoOrientToBone = true;
 		bCreateConstraints = true;
 		bWalkPastSmall = true;
@@ -75,6 +77,20 @@ struct FPhysAssetCreateParams
 	/** How vertices are mapped to bones when approximating them with bodies */
 	UPROPERTY(EditAnywhere, Category = "Body Creation", meta=(DisplayName="Vertex Weighting Type"))
 	TEnumAsByte<EPhysAssetFitVertWeight> VertWeight;
+
+	/** 
+	 * If true, then mesh vertices are always used to calculate the collision shape, which can be slow. If false then 
+	 * the simpler shapes will not use vertices, which can result in faster processing.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Body Creation")
+	bool								bAlwaysUseVertices;
+
+	/**
+	 * If true, then when mesh vertices are used, non-physical bones of the current bone will be included when
+	 * calculating the collision shapes.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Body Creation")
+	bool								bIncludeChildBones;
 
 	/** Whether to automatically orient the created bodies to their corresponding bones */
 	UPROPERTY(EditAnywhere, Category = "Body Creation")
@@ -148,25 +164,32 @@ namespace FPhysicsAssetUtils
 	 * If you find you're calling this function repeatedly for different bone indices on the same mesh,
 	 * CreateFromSkeletalMesh or CreateCollisionsFromBones will provide better performance.
 	 *
-	 * @param	bs					BodySetup to create the collision for
-	 * @param	skelMesh			The SkeletalMesh we create collision for
-	 * @param	BoneIndex			Index of the bone the collision is created for
-	 * @param	Params				Additional parameters to control the creation 
-	 * @param	Info				The vertices to create the collision for
+	 * @param	BodySetup              BodySetup to create the collision for
+	 * @param	SkelMesh               The SkeletalMesh we create collision for
+	 * @param	BoneIndex              Index of the bone the collision is created for
+	 * @param	Params                 Additional parameters to control the creation 
+	 * @param   Info                   The vertices to create the collision for
+	 * @param   PhysicsAsset           If set, then this can/will be used to recursively find relevant child bones for collision generation
+	 * @param   BoneIndicesInCreation  If set, then this can/will be used to identify bones that will be physical (for collision generation) 
+	 *                                 and should not be included in another bone's collision
 	 * @return  Returns true if successfully created collision from bone
 	 */
-	PHYSICSUTILITIES_API bool CreateCollisionFromBone( UBodySetup* bs, USkeletalMesh* skelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params, const FBoneVertInfo& Info );
+	PHYSICSUTILITIES_API bool CreateCollisionFromBone(
+		UBodySetup* BodySetup, USkeletalMesh* SkelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params,
+		const FBoneVertInfo& Info, const UPhysicsAsset* PhysicsAsset,
+		TConstArrayView<int32> BoneIndicesInCreation = TConstArrayView<int32>());
 
 	/** Replaces any collision already in the BodySetup with an auto-generated one using the parameters provided.
 	 * 
-	 * @param	bs					BodySetup to create the collision for
-	 * @param	skelMesh			The SkeletalMesh we create collision for
+	 * @param	BodySetup					BodySetup to create the collision for
+	 * @param	SkelMesh			The SkeletalMesh we create collision for
 	 * @param	BoneIndices			Indices of the bones the collisions are created for
 	 * @param	Params				Additional parameters to control the creation 
 	 * @param	Info				The vertices to create the collision for
+	 * @param   PhysicsAsset        If set, then this can/will be used to recursively find relevant child bones for collision generation
 	 * @return  Returns true if successfully created collision from all specified bones
 	 */
-	PHYSICSUTILITIES_API bool CreateCollisionFromBones( UBodySetup* bs, USkeletalMesh* skelMesh, const TArray<int32>& BoneIndices, FPhysAssetCreateParams& Params, const FBoneVertInfo& Info );
+	PHYSICSUTILITIES_API bool CreateCollisionFromBones( UBodySetup* BodySetup, USkeletalMesh* SkelMesh, const TArray<int32>& BoneIndices, FPhysAssetCreateParams& Params, const FBoneVertInfo& Info, const UPhysicsAsset* PhysicsAsset );
 
 	/** Replaces any collision already in the  with an auto-generated ones using the parameters provided.
 	 *

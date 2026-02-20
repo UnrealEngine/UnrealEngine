@@ -78,7 +78,7 @@ public:
 	void HandleViewportSelectionChanged(const TArray<FPhysicsAssetEditorSelectedElement>& InSelectedElements);
 
 	/** Repopulates the hierarchy tree view */
-	void RefreshHierachyTree();
+	void RefreshHierarchyTree();
 
 	/** Refreshes the preview viewport */
 	void RefreshPreviewViewport();
@@ -136,7 +136,7 @@ public:
 
 	TSharedPtr<ISkeletonTree> GetSkeletonTree() const { return SkeletonTree.ToSharedRef(); }
 
-	void CreateBodiesAndConstraintsForSelectedBones(const EAggCollisionShape::Type InPrimitiveType, const bool bInShouldCreateConstraints);
+	void CreateBodiesAndConstraintsForSelectedBones(const EPhysAssetFitGeomType InGeomType, const bool bInShouldCreateConstraints);
 	void CreateBodiesAndConstraintsForSelectedBones(const FPhysAssetCreateParams& InBodyData);
 
 	/** Reset bone collision for selected or regenerate all bodies if no bodies are selected */

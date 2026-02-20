@@ -70110,6 +70110,7 @@
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PHatMode_Joint_512x.png" Hash="17a698fbf556367c00f805a4763b70886610098c" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_Ball_40x.png" Hash="9fd728aeaa2748bf4f67738763f66fda18eb7890" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_Box_40x.png" Hash="ff6c30123f57db8c02d37bbea5b2cde511e11a39" />
+    <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_Convex_40x.png" Hash="ff6c30123f57db8c02d37bbea5b2cde511e11a39" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_CopyJoints_40x.png" Hash="284ed1aa91b8acdf98075aaaa891b9b2065a1d43" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_CopyProperties_40x.png" Hash="59bbeae51b1bfe6dcf032261d03505a07b5d642f" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_DeleteConstraint_40x.png" Hash="1049b25358382ee797a54e458f98ac239127d780" />
@@ -70119,6 +70120,7 @@
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_EnableCollision_40x.png" Hash="f8646433ded173b7728c63ddf7dabf7b6b874885" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_Hinge_40x.png" Hash="2b30010608f876f3a5267e42cecf73c3e8142e78" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_Mesh_40x.png" Hash="415ec5b252bd535797c70aa3f6908dc33047e1bc" />
+    <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_MultiConvex_40x.png" Hash="ff6c30123f57db8c02d37bbea5b2cde511e11a39" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_NewBody_40x.png" Hash="68e6aa44b60efeef8c0ad9a0b4cda909caa2797c" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_PhysMat_40x.png" Hash="4ab965e0a1c9240ceba4a02c3026f68e98934f91" />
     <File Name="Engine/Content/Editor/Slate/PhysicsAssetEditor/icon_PhAT_PlaySimNoGravity_40x.png" Hash="9b95818f207f0e2ab1bef3eefbd36b757f229375" />

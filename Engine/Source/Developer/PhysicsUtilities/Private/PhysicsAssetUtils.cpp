@@ -38,8 +38,15 @@ namespace FPhysicsAssetUtils
 static const float	DefaultPrimSize = 15.0f;
 static const float	MinPrimSize = 0.5f;
 
-// Forward declarations
-bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params, const FBoneVertInfo& Info, const FSkinnedBoneTriangleCache& TriangleCache);
+// This updates the collision in BodySetup associated with BoneIndex from SkelMesh. Often this is
+// being done as part of a "bulk" operation, so the caller can pass in a physics asset and a list of
+// bones that are going to be made physical - these can be used to help identify which bones count
+// as being tied to BoneIndex, and thus which vertices etc from the skin to use when initialising
+// the collision shapes.
+bool CreateCollisionFromBoneInternal(
+	UBodySetup* BodySetup, USkeletalMesh* SkelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params,
+	const FBoneVertInfo& Info, const FSkinnedBoneTriangleCache& TriangleCache, const UPhysicsAsset* PhysicsAsset,
+	TConstArrayView<int32> BoneIndicesInCreation);
 
 // File Scope Utility Functions //
 void RemoveBodyFromCollisionTableInternal(UPhysicsAsset* const PhysAsset, const int32 BodyIndex, const bool bDecrementFollowingIndices)
@@ -436,6 +443,18 @@ bool CreateFromSkeletalMeshInternal(UPhysicsAsset* PhysicsAsset, USkeletalMesh* 
 		SlowTask.MakeDialog();
 	}
 
+	// When creating bodies, sometimes we will need to find other non-physical (helper) bones to
+	// include. For this, we need to know which physical bones to exclude.
+	TArray<int32> PhysicalBoneIndices;
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+	{
+		// Determine if we should create a physics body for this bone
+		if (ShouldMakeBone(BoneIndex))
+		{
+			PhysicalBoneIndices.Emplace(BoneIndex);
+		}
+	}
+
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
 	{
 		// Determine if we should create a physics body for this bone
@@ -448,9 +467,9 @@ bool CreateFromSkeletalMeshInternal(UPhysicsAsset* PhysicsAsset, USkeletalMesh* 
 
 			if (bShowProgress && IsInGameThread())
 			{
-				SlowTask.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT("PhysicsAssetEditor", "ResetCollsionStepInfo", "Generating collision for {0}"), FText::FromName(BoneName)));
+				SlowTask.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT(
+					"PhysicsAssetEditor", "ResetCollsionStepInfo", "Generating collision for {0}"), FText::FromName(BoneName)));
 			}
-
 
 			//Construct the info - in the case of merged bones we append all the data
 			FBoneVertInfo Info = Infos[BoneIndex];
@@ -475,7 +494,8 @@ bool CreateFromSkeletalMeshInternal(UPhysicsAsset* PhysicsAsset, USkeletalMesh* 
 				check(NewBodySetup->BoneName == BoneName);
 
 				// Fill in collision info for this bone.
-				const bool bSuccess = CreateCollisionFromBoneInternal(NewBodySetup, SkelMesh, BoneIndex, Params, Info, TriangleCache);
+				const bool bSuccess = CreateCollisionFromBoneInternal(
+					NewBodySetup, SkelMesh, BoneIndex, Params, Info, TriangleCache, PhysicsAsset, PhysicalBoneIndices);
 				if (bSuccess)
 				{
 					// create joint to parent body
@@ -592,7 +612,9 @@ bool CreateFromSkeletalMesh(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelMesh
 
 	FSkinnedBoneTriangleCache TriangleCache(*SkelMesh, Params);
 
-	if (Params.GeomType == EFG_SingleConvexHull || Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet || Params.GeomType == EFG_SkinnedLevelSet)
+	if (Params.bAlwaysUseVertices || Params.GeomType == EFG_SingleConvexHull ||
+		Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet ||
+		Params.GeomType == EFG_SkinnedLevelSet)
 	{
 		TriangleCache.BuildCache();
 	}
@@ -673,14 +695,15 @@ FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<RealType>
 	return Covariance;
 }
 
-FMatrix ComputeCovarianceMatrix(const FBoneVertInfo& VertInfo)
+FMatrix ComputeCovarianceMatrix(const TArray<FVector3f>& Verts)
 {
-	return ComputeViewCovarianceMatrix(MakeArrayView(VertInfo.Positions));
+	return ComputeViewCovarianceMatrix(MakeArrayView(Verts));
 }
 
 FVector ComputeEigenVector(const FMatrix& A)
 {
-	//using the power method: this is ok because we only need the dominate eigenvector and speed is not critical: http://en.wikipedia.org/wiki/Power_iteration
+	// Using the power method: this is ok because we only need the dominant eigenvector and speed is
+	// not critical: http://en.wikipedia.org/wiki/Power_iteration
 	FVector Bk = FVector(0, 0, 1);
 	for (int32 i = 0; i < 32; ++i)
 	{
@@ -694,64 +717,176 @@ FVector ComputeEigenVector(const FMatrix& A)
 	return Bk.GetSafeNormal();
 }
 
-bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params, const FBoneVertInfo& Info, const FSkinnedBoneTriangleCache& TriangleCache)
+/**
+ * Collects BoneIndex plus all descendant bone indices in the skeleton hierarchy, stopping at any 
+ * bone that has its own physics body in the PhysicsAsset.
+ * 
+ * Note that this may return an empty array (OutBoneIndices) if the skeletal mesh, physics asset, 
+ * reference skeleton etc turn out to be invalid/problematic.
+ */
+static void GetRelevantBoneIndices(
+	const USkeletalMesh*   SkeletalMesh, 
+	const UPhysicsAsset*   PhysicsAsset, 
+	const int32            BoneIndex, 
+	TArray<int32>&         OutBoneIndices,
+	TConstArrayView<int32> BoneIndicesInCreation)
 {
-#if WITH_EDITOR
-	// multi convex hull can fail so wait to clear it ( will be called in DecomposeMeshToHulls() )
-	const bool bCanFail = (Params.GeomType == EFG_SingleConvexHull || Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet);
-	if (!bCanFail)
+	if (!SkeletalMesh || !PhysicsAsset || BoneIndex == INDEX_NONE)
 	{
-		// Empty any existing collision.
-		bs->RemoveSimpleCollision();
+		return;
 	}
-#endif // WITH_EDITOR
 
+	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
+	const int32 NumBones = RefSkeleton.GetNum();
+
+	if (BoneIndex < 0 || BoneIndex >= NumBones)
+	{
+		return;
+	}
+
+	// Build a set of bone indices that have their own physics body in the asset.
+	// We look up by bone name since that's the reliable link between skeleton and physics asset.
+	TSet<int32> PhysicalBoneIndices;
+	for (const USkeletalBodySetup* BodySetup : PhysicsAsset->SkeletalBodySetups)
+	{
+		if (BodySetup)
+		{
+			int32 BodyBoneIdx = RefSkeleton.FindBoneIndex(BodySetup->BoneName);
+			if (BodyBoneIdx != INDEX_NONE)
+			{
+				PhysicalBoneIndices.Add(BodyBoneIdx);
+			}
+		}
+	}
+
+	// Duplicates are automatically ignored
+	PhysicalBoneIndices.Append(BoneIndicesInCreation);
+
+	// Iterative traversal down the hierarchy. Always include the starting bone (it's the one we're
+	// generating the hull for). For children, include them only if they are NOT physical, then
+	// continue recursing.
+	OutBoneIndices.Reset();
+	TArray<int32> Stack;
+	Stack.Push(BoneIndex);
+
+	while (Stack.Num() > 0)
+	{
+		const int32 Current = Stack.Pop(EAllowShrinking::No);
+		OutBoneIndices.Add(Current);
+
+		// Find all direct children of Current in the ref skeleton.
+		for (int32 ChildIdx = 0; ChildIdx < NumBones; ++ChildIdx)
+		{
+			if (RefSkeleton.GetParentIndex(ChildIdx) == Current)
+			{
+				// Stop at (don't include) bones that have their own physics body,
+				// UNLESS it's the starting bone itself (which is physical by definition).
+				if (!PhysicalBoneIndices.Contains(ChildIdx))
+				{
+					Stack.Push(ChildIdx);
+				}
+			}
+		}
+	}
+}
+
+bool CreateCollisionFromBoneInternal(
+	UBodySetup* BodySetup, USkeletalMesh* SkelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params, 
+	const FBoneVertInfo& Info, const FSkinnedBoneTriangleCache& TriangleCache, const UPhysicsAsset* PhysicsAsset,
+	TConstArrayView<int32> BoneIndicesInCreation)
+{
 	// Calculate orientation of to use for collision primitive.
 	FMatrix ElemTM = FMatrix::Identity;
-	bool ComputeFromVerts = false;
+
+	const TArray<FVector3f>* VertsToUse = &Info.Positions;
+	TArray<FVector3f> TriangleCacheVerts;
+	TArray<uint32> TriangleCacheIndices;
+
+	if (TriangleCache.IsBuilt())
+	{
+		TArray<int32> BoneIndices;
+		if (Params.bIncludeChildBones)
+		{
+			GetRelevantBoneIndices(SkelMesh, PhysicsAsset, BoneIndex, BoneIndices, BoneIndicesInCreation);
+		}
+		else
+		{
+			BoneIndices.Add(BoneIndex);
+		}
+
+		TArray<uint32> Unused;
+		TriangleCache.GetVerticesAndIndicesForBones(BoneIndex, BoneIndices, TriangleCacheVerts, TriangleCacheIndices, Unused);
+
+		if (TriangleCacheVerts.IsEmpty())
+		{
+			if (BodySetup->AggGeom.GetElementCount() > 0)
+			{
+				// If we're supposed to be using the mesh but have failed to find any verts, then
+				// just leave any existing collision as it is.
+				FMessageLog EditorErrors("EditorErrors");
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("BoneName"), FText::FromName(SkelMesh->GetRefSkeleton().GetBoneName(BoneIndex)));
+				EditorErrors.Warning(FText::Format(NSLOCTEXT("PhysicsAssetUtils", "NoVerts",
+					"Unable to update hull for {BoneName} as there are no vertices associated with the bone."), Arguments));
+				EditorErrors.Open();
+				return false;
+			}
+		}
+		else
+		{
+			VertsToUse = &TriangleCacheVerts;
+		}
+	}
+
+	// Convex hulls aren't user-editable after creation, so don't set them unless we know the result
+	// will be good. Other shapes can be tweaked by the user, so even if we don't have vertices,
+	// create/change to them as the user can fix them up.
+	if (Params.GeomType == EFG_SingleConvexHull || Params.GeomType == EFG_MultiConvexHull)
+	{
+		if (VertsToUse->IsEmpty())
+		{
+			// If there are no verts, then either leave the shape as is, or create something "default"
+			FMessageLog EditorErrors("EditorErrors");
+			FFormatNamedArguments Arguments;
+			Arguments.Add(TEXT("BoneName"), FText::FromName(SkelMesh->GetRefSkeleton().GetBoneName(BoneIndex)));
+			if (BodySetup->AggGeom.GetElementCount() > 0)
+			{
+				EditorErrors.Warning(FText::Format(NSLOCTEXT("PhysicsAssetUtils", "NoVerts",
+					"Unable to update hull for {BoneName} as there are no vertices associated with the bone."), Arguments));
+				EditorErrors.Open();
+				return false;
+			}
+			EditorErrors.Warning(FText::Format(NSLOCTEXT("PhysicsAssetUtils", "NoVerts",
+				"Unable to create a good shape for the {BoneName} as there are no vertices associated with it."), Arguments));
+			EditorErrors.Open();
+		}
+	}
 
 	if (Params.bAutoOrientToBone)
 	{
-		// Compute covariance matrix for verts of this bone
-		// Then use axis with largest variance for orienting bone box
-		const FMatrix CovarianceMatrix = ComputeCovarianceMatrix(Info);
+		const FMatrix CovarianceMatrix = ComputeCovarianceMatrix(*VertsToUse);
 		FVector ZAxis = ComputeEigenVector(CovarianceMatrix);
 		FVector XAxis, YAxis;
 		ZAxis.FindBestAxisVectors(YAxis, XAxis);
 		ElemTM = FMatrix(XAxis, YAxis, ZAxis, FVector::ZeroVector);
 	}
 
-	// convert to FTransform now
-	// Matrix inverse doesn't handle well when DET == 0, so 
-	// convert to FTransform and use that data
+	// Convert to ElemTM to FTransform as Matrix inverse doesn't handle well when DET == 0, so 
 	FTransform ElementTransform(ElemTM);
 	// Get the (Unreal scale) bounding box for this bone using the rotation.
 	FBox BoneBox(ForceInit);
-	for (int32 j = 0; j < Info.Positions.Num(); j++)
+	for (const FVector3f& Vert : *VertsToUse)
 	{
-		BoneBox += ElementTransform.InverseTransformPosition((FVector)Info.Positions[j]);
+		BoneBox += ElementTransform.InverseTransformPosition(FVector(Vert));
 	}
 
+	// Verts are already in the bone's space (including scale)
 	FVector BoxCenter(0, 0, 0), BoxExtent(0, 0, 0);
-
-	FBox TransformedBox = BoneBox;
 	if (BoneBox.IsValid)
 	{
-		// make sure to apply scale to the box size
-		FMatrix BoneMatrix = skelMesh->GetComposedRefPoseMatrix(BoneIndex);
-		TransformedBox = BoneBox.TransformBy(FTransform(BoneMatrix));
 		BoneBox.GetCenterAndExtents(BoxCenter, BoxExtent);
 	}
-
-	float MinRad = TransformedBox.GetExtent().GetMin();
-	float MinAllowedSize = MinPrimSize;
-
-	// If the primitive is going to be too small - just use some default numbers and let the user tweak.
-	if (MinRad < MinAllowedSize)
-	{
-		// change min allowed size to be min, not DefaultPrimSize
-		BoxExtent = FVector(MinAllowedSize, MinAllowedSize, MinAllowedSize);
-	}
+	BoxExtent = FVector::Max(BoxExtent, FVector(MinPrimSize, MinPrimSize, MinPrimSize));
 
 	FVector BoneOrigin = ElementTransform.TransformPosition(BoxCenter);
 	ElementTransform.SetTranslation(BoneOrigin);
@@ -767,7 +902,9 @@ bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, in
 		BoxElem.Y = BoxExtent.Y * 2.0f * 1.01f;
 		BoxElem.Z = BoxExtent.Z * 2.0f * 1.01f;
 
-		bs->AggGeom.BoxElems.Add(BoxElem);
+		BodySetup->RemoveSimpleCollision();
+		BodySetup->AggGeom.BoxElems.Add(BoxElem);
+		BodySetup->InvalidatePhysicsData();
 	}
 	else if (Params.GeomType == EFG_Sphere)
 	{
@@ -776,30 +913,32 @@ bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, in
 		SphereElem.Center = ElementTransform.GetTranslation();
 		SphereElem.Radius = BoxExtent.GetMax() * 1.01f;
 
-		bs->AggGeom.SphereElems.Add(SphereElem);
+		BodySetup->RemoveSimpleCollision();
+		BodySetup->AggGeom.SphereElems.Add(SphereElem);
+		BodySetup->InvalidatePhysicsData();
 	}
 	else if (Params.GeomType == EFG_SingleConvexHull || Params.GeomType == EFG_MultiConvexHull)
 	{
-		TArray<FVector3f> Verts;
-		TArray<uint32> Indices;
-		TriangleCache.GetVerticesAndIndicesForBone(BoneIndex, Verts, Indices);
-
-		if (Verts.Num())
+		// We need to pick up vertices from this bone and any bone below it in the hierarchy,
+		// stopping the search when we move on to another bone with physics.
+		if (!TriangleCacheIndices.IsEmpty())
 		{
 			const int32 HullCount = Params.GeomType == EFG_SingleConvexHull ? 1 : Params.HullCount;
-			DecomposeMeshToHulls(bs, Verts, Indices, HullCount, Params.MaxHullVerts);
+			DecomposeMeshToHulls(BodySetup, *VertsToUse, TriangleCacheIndices, HullCount, Params.MaxHullVerts);
 		}
 		else
 		{
 			FMessageLog EditorErrors("EditorErrors");
-			EditorErrors.Warning(NSLOCTEXT("PhysicsAssetUtils", "ConvexNoPositions", "Unable to create a convex hull for the given bone as there are no vertices associated with the bone."));
+			FFormatNamedArguments Arguments;
+			Arguments.Add(TEXT("BoneName"), FText::FromName(SkelMesh->GetRefSkeleton().GetBoneName(BoneIndex)));
+			EditorErrors.Warning(FText::Format(NSLOCTEXT("PhysicsAssetUtils", "ConvexNoPositions",
+				"Unable to create a convex hull for {BoneName} as there are no vertices associated with the bone."), Arguments));
 			EditorErrors.Open();
 			return false;
 		}
 	}
 	else if (Params.GeomType == EFG_Sphyl)
 	{
-
 		FKSphylElem SphylElem;
 
 		if (BoxExtent.X > BoxExtent.Z && BoxExtent.X > BoxExtent.Y)
@@ -826,7 +965,9 @@ bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, in
 			SphylElem.Length = BoxExtent.Z * 1.01f;
 		}
 
-		bs->AggGeom.SphylElems.Add(SphylElem);
+		BodySetup->RemoveSimpleCollision();
+		BodySetup->AggGeom.SphylElems.Add(SphylElem);
+		BodySetup->InvalidatePhysicsData();
 	}
 	else if (Params.GeomType == EFG_TaperedCapsule)
 	{
@@ -857,17 +998,16 @@ bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, in
 			TaperedCapsuleElem.Length = BoxExtent.Z * 1.01f;
 		}
 
-		bs->AggGeom.TaperedCapsuleElems.Add(TaperedCapsuleElem);
+		BodySetup->RemoveSimpleCollision();
+		BodySetup->AggGeom.TaperedCapsuleElems.Add(TaperedCapsuleElem);
+		BodySetup->InvalidatePhysicsData();
 	}
 	else if (Params.GeomType == EFG_LevelSet)
 	{
-		TArray<FVector3f> Verts;
-		TArray<uint32> Indices;
-		TriangleCache.GetVerticesAndIndicesForBone(BoneIndex, Verts, Indices);
-
-		if (Verts.Num())
+		if (!VertsToUse->IsEmpty() && !TriangleCacheIndices.IsEmpty())
 		{
-			const bool bOK = LevelSetHelpers::CreateLevelSetForBone(bs, Verts, Indices, Params.LevelSetResolution);
+			// This clears out existing collision (or, if it fails, it leaves it)
+			const bool bOK = LevelSetHelpers::CreateLevelSetForBone(BodySetup, *VertsToUse, TriangleCacheIndices, Params.LevelSetResolution);
 			if (!bOK)
 			{
 				FMessageLog EditorErrors("EditorErrors");
@@ -888,27 +1028,36 @@ bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, in
 	return true;
 }
 
-bool CreateCollisionFromBone(UBodySetup* bs, USkeletalMesh* skelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params, const FBoneVertInfo& Info)
+bool CreateCollisionFromBone(
+	UBodySetup* BodySetup, USkeletalMesh* SkelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params, 
+	const FBoneVertInfo& Info, const UPhysicsAsset* PhysicsAsset, TConstArrayView<int32> BoneIndicesInCreation)
 {
-	check(skelMesh);
+	check(SkelMesh);
 
-	FSkinnedBoneTriangleCache TriangleCache(*skelMesh, Params);
+	FSkinnedBoneTriangleCache TriangleCache(*SkelMesh, Params);
 
-	if (Params.GeomType == EFG_SingleConvexHull || Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet)
+	if (Params.bAlwaysUseVertices || Params.GeomType == EFG_SingleConvexHull ||
+		Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet ||
+		Params.GeomType == EFG_SkinnedLevelSet)
 	{
 		TriangleCache.BuildCache();
 	}
 
-	return CreateCollisionFromBoneInternal(bs, skelMesh, BoneIndex, Params, Info, TriangleCache);
+	return CreateCollisionFromBoneInternal(
+		BodySetup, SkelMesh, BoneIndex, Params, Info, TriangleCache, PhysicsAsset, BoneIndicesInCreation);
 }
 
-bool CreateCollisionFromBones(UBodySetup* bs, USkeletalMesh* skelMesh, const TArray<int32>& BoneIndices, const FPhysAssetCreateParams& Params, const FBoneVertInfo& Info)
+bool CreateCollisionFromBones(
+	UBodySetup* BodySetup, USkeletalMesh* SkelMesh, const TArray<int32>& BoneIndices, const FPhysAssetCreateParams& Params, 
+	const FBoneVertInfo& Info, const UPhysicsAsset* PhysicsAsset)
 {
-	check(skelMesh);
+	check(SkelMesh);
 
-	FSkinnedBoneTriangleCache TriangleCache(*skelMesh, Params);
+	FSkinnedBoneTriangleCache TriangleCache(*SkelMesh, Params);
 
-	if (Params.GeomType == EFG_SingleConvexHull || Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet)
+	if (Params.bAlwaysUseVertices || Params.GeomType == EFG_SingleConvexHull ||
+		Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet ||
+		Params.GeomType == EFG_SkinnedLevelSet)
 	{
 		TriangleCache.BuildCache();
 	}
@@ -916,7 +1065,8 @@ bool CreateCollisionFromBones(UBodySetup* bs, USkeletalMesh* skelMesh, const TAr
 	bool bAllSuccessful = true;
 	for ( int Index = 0; Index < BoneIndices.Num(); ++Index )
 	{
-		if ( !CreateCollisionFromBoneInternal(bs, skelMesh, BoneIndices[Index], Params, Info, TriangleCache) )
+		if ( !CreateCollisionFromBoneInternal(
+			BodySetup, SkelMesh, BoneIndices[Index], Params, Info, TriangleCache, PhysicsAsset, BoneIndices) )
 		{
 			bAllSuccessful = false;
 		}
@@ -925,13 +1075,18 @@ bool CreateCollisionFromBones(UBodySetup* bs, USkeletalMesh* skelMesh, const TAr
 	return bAllSuccessful;
 }
 
-bool CreateCollisionsFromBones(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelMesh, const TArray<int32>& BodyIndices, const FPhysAssetCreateParams& Params, const TArray<FBoneVertInfo>& Info, TArray<int32>& OutSuccessfulBodyIndices)
+bool CreateCollisionsFromBones(
+	UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelMesh, const TArray<int32>& BodyIndices, 
+	const FPhysAssetCreateParams& Params, const TArray<FBoneVertInfo>& Info, TArray<int32>& OutSuccessfulBodyIndices)
 {
 	check(SkelMesh);
 	check(PhysicsAsset);
 
 	FSkinnedBoneTriangleCache TriangleCache(*SkelMesh, Params);
-	if (Params.GeomType == EFG_SingleConvexHull || Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet || Params.GeomType == EFG_SkinnedLevelSet)
+
+	if (Params.bAlwaysUseVertices || Params.GeomType == EFG_SingleConvexHull || 
+		Params.GeomType == EFG_MultiConvexHull || Params.GeomType == EFG_LevelSet || 
+		Params.GeomType == EFG_SkinnedLevelSet)
 	{
 		TriangleCache.BuildCache();
 	}
@@ -1003,7 +1158,6 @@ bool CreateCollisionsFromBones(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelM
 		SlowTask.MakeDialog();
 	}
 
-
 	TArray<FName> SuccessfulBodySetupNames;
 	for (const FName& BoneName : BodySetupBoneNames)
 	{
@@ -1035,14 +1189,30 @@ bool CreateCollisionsFromBones(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelM
 		}
 		else
 		{
-			if (CreateCollisionFromBoneInternal(BodySetup, SkelMesh, BoneIndex, Params, Info[BoneIndex], TriangleCache))
+			TArray<int32> BoneIndicesInCreation;
+			BoneIndicesInCreation.Reserve(BodyIndices.Num());
+			for (int32 Index = 0; Index < BodySetupBoneNames.Num(); ++Index)
+			{
+				const int32 BoneIndexInCreation = SkelMesh->GetRefSkeleton().FindBoneIndex(BodySetupBoneNames[Index]);
+				BoneIndicesInCreation.Add(BoneIndexInCreation);
+			}
+
+			if (CreateCollisionFromBoneInternal(
+				BodySetup, SkelMesh, BoneIndex, Params, Info[BoneIndex], TriangleCache, PhysicsAsset, BoneIndicesInCreation))
 			{
 				SuccessfulBodySetupNames.AddUnique(BoneName);
 			}
 			else
 			{
 				bAllSuccessful = false;
-				DestroyBody(PhysicsAsset, BodyIndex);
+
+				// If collision generation failed, then there are two possibilities:
+				// 1. It was a fresh generation, in which case we have a body with no shapes, which is Bad and must go.
+				// 2. It was a regeneration, in which case we have the unchanged shapes from before - keep them.
+				if (BodySetup->AggGeom.GetElementCount() == 0)
+				{
+					DestroyBody(PhysicsAsset, BodyIndex);
+				}
 			}
 		}
 	}
@@ -1078,14 +1248,28 @@ bool CreateCollisionsFromBones(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelM
 			UBodySetup* NewBodySetup = PhysicsAsset->SkeletalBodySetups[NewBodyIndex];
 			check(NewBodySetup->BoneName == BoneName);
 			const int32 BoneIndex = SkelMesh->GetRefSkeleton().FindBoneIndex(NewBodySetup->BoneName);
-			if (CreateCollisionFromBoneInternal(NewBodySetup, SkelMesh, BoneIndex, Params, Info[BoneIndex], TriangleCache))
+
+
+			TArray<int32> BoneIndicesInCreation;
+			BoneIndicesInCreation.Reserve(BodyIndices.Num());
+			for (int32 Index = 0; Index < BodySetupBoneNames.Num(); ++Index)
+			{
+				const int32 BoneIndexInCreation = SkelMesh->GetRefSkeleton().FindBoneIndex(BodySetupBoneNames[Index]);
+				BoneIndicesInCreation.Add(BoneIndexInCreation);
+			}
+
+			if (CreateCollisionFromBoneInternal(
+				NewBodySetup, SkelMesh, BoneIndex, Params, Info[BoneIndex], TriangleCache, PhysicsAsset, BoneIndicesInCreation))
 			{
 				SuccessfulBodySetupNames.AddUnique(BoneName);
 			}
 			else
 			{
 				bAllSuccessful = false;
-				DestroyBody(PhysicsAsset, NewBodyIndex);
+				if (NewBodySetup->AggGeom.GetElementCount() == 0)
+				{
+					DestroyBody(PhysicsAsset, NewBodyIndex);
+				}
 			}
 		}
 	}

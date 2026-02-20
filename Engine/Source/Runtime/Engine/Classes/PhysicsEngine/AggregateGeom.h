@@ -185,61 +185,62 @@ struct FKAggregateGeom
 		switch (Type)
 		{
 		case EAggCollisionShape::Sphere:
-			if (ensure(SphereElems.IsValidIndex(Index)))
+			if (SphereElems.IsValidIndex(Index))
 			{
 				return &SphereElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Box:
-			if (ensure(BoxElems.IsValidIndex(Index)))
+			if (BoxElems.IsValidIndex(Index))
 			{
 				return &BoxElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Sphyl:
-			if (ensure(SphylElems.IsValidIndex(Index)))
+			if (SphylElems.IsValidIndex(Index))
 			{
 				return &SphylElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Convex:
-			if (ensure(ConvexElems.IsValidIndex(Index)))
+			if (ConvexElems.IsValidIndex(Index))
 			{
 				return &ConvexElems[Index];
 			}
 			break;
 		case EAggCollisionShape::TaperedCapsule:
-			if (ensure(TaperedCapsuleElems.IsValidIndex(Index)))
+			if (TaperedCapsuleElems.IsValidIndex(Index))
 			{
 				return &TaperedCapsuleElems[Index];
 			}
 			break;
 		case EAggCollisionShape::LevelSet:
-			if (ensure(LevelSetElems.IsValidIndex(Index)))
+			if (LevelSetElems.IsValidIndex(Index))
 			{
 				return &LevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::SkinnedLevelSet:
-			if (ensure(SkinnedLevelSetElems.IsValidIndex(Index)))
+			if (SkinnedLevelSetElems.IsValidIndex(Index))
 			{
 				return &SkinnedLevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::MLLevelSet:
-			if (ensure(MLLevelSetElems.IsValidIndex(Index)))
+			if (MLLevelSetElems.IsValidIndex(Index))
 			{
 				return &MLLevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::SkinnedTriangleMesh:
-			if (ensure(SkinnedTriangleMeshElems.IsValidIndex(Index)))
+			if (SkinnedTriangleMeshElems.IsValidIndex(Index))
 			{
 				return &SkinnedTriangleMeshElems[Index];
 			}
 			break;
 		default:
-			ensure(false);
+			// Failure is OK/returned/handled
+			break;
 		}
 		return nullptr;
 	}
@@ -249,61 +250,62 @@ struct FKAggregateGeom
 		switch (Type)
 		{
 		case EAggCollisionShape::Sphere:
-			if (ensure(SphereElems.IsValidIndex(Index)))
+			if (SphereElems.IsValidIndex(Index))
 			{
 				return &SphereElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Box:
-			if (ensure(BoxElems.IsValidIndex(Index)))
+			if (BoxElems.IsValidIndex(Index))
 			{
 				return &BoxElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Sphyl:
-			if (ensure(SphylElems.IsValidIndex(Index)))
+			if (SphylElems.IsValidIndex(Index))
 			{
 				return &SphylElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Convex:
-			if (ensure(ConvexElems.IsValidIndex(Index)))
+			if (ConvexElems.IsValidIndex(Index))
 			{
 				return &ConvexElems[Index];
 			}
 			break;
 		case EAggCollisionShape::TaperedCapsule:
-			if (ensure(TaperedCapsuleElems.IsValidIndex(Index)))
+			if (TaperedCapsuleElems.IsValidIndex(Index))
 			{
 				return &TaperedCapsuleElems[Index];
 			}
 			break;
 		case EAggCollisionShape::LevelSet:
-			if (ensure(LevelSetElems.IsValidIndex(Index)))
+			if (LevelSetElems.IsValidIndex(Index))
 			{
 				return &LevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::SkinnedLevelSet:
-			if (ensure(SkinnedLevelSetElems.IsValidIndex(Index)))
+			if (SkinnedLevelSetElems.IsValidIndex(Index))
 			{
 				return &SkinnedLevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::MLLevelSet:
-			if (ensure(MLLevelSetElems.IsValidIndex(Index)))
+			if (MLLevelSetElems.IsValidIndex(Index))
 			{
 				return &MLLevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::SkinnedTriangleMesh:
-			if (ensure(SkinnedTriangleMeshElems.IsValidIndex(Index)))
+			if (SkinnedTriangleMeshElems.IsValidIndex(Index))
 			{
 				return &SkinnedTriangleMeshElems[Index];
 			}
 			break;
 		default:
-			ensure(false);
+			// Failure is OK/returned/handled
+			break;
 		}
 		return nullptr;
 	}

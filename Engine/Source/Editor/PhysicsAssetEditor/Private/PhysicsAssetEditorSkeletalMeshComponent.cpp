@@ -258,8 +258,7 @@ FTransform UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveTransform(const
 		return PrimTM * BoneTM;
 	}
 
-	// Should never reach here
-	check(0);
+	// Ideally we would never reach here. However, it can happen momentarily in the UI as shapes are regenerated
 	return FTransform::Identity;
 }
 

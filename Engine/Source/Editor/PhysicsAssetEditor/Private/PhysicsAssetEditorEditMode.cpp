@@ -1244,7 +1244,7 @@ void FPhysicsAssetEditorEditMode::HitNothing(FEditorViewportClient* InViewportCl
 	}
 
 	InViewportClient->Invalidate();
-	PhysicsAssetEditorPtr.Pin()->RefreshHierachyTree();
+	PhysicsAssetEditorPtr.Pin()->RefreshHierarchyTree();
 }
 
 #undef LOCTEXT_NAMESPACE

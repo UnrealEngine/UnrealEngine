@@ -232,8 +232,14 @@ public:
 	void ShowSelected();
 	void HideSelected();
 	void RefreshPhysicsAssetChange(const UPhysicsAsset* InPhysAsset, bool bFullClothRefresh = true);
-	void MakeNewBody(int32 NewBoneIndex, bool bAutoSelect = true);
-	void MakeNewBody(const FPhysAssetCreateParams& NewBodyData, const int32 NewBoneIndex, const bool bAutoSelect = true);
+	// The optional BoneIndicesInCreation can contain a list of bone indices that will be created -
+	// for when bones are checked to see if they are (or will be) physical.
+	void MakeNewBody(
+		int32 NewBoneIndex, bool bAutoSelect = true,
+		TConstArrayView<int32> BoneIndicesInCreation = TConstArrayView<int32>());
+	void MakeNewBody(
+		const FPhysAssetCreateParams& NewBodyData, const int32 NewBoneIndex, const bool bAutoSelect = true, 
+		TConstArrayView<int32> BoneIndicesInCreation = TConstArrayView<int32>());
 	void RecreateBody(const int32 BoneIndex, const bool bAutoSelect = true); // Create a new physics body to replace an existing one.
 	void RecreateBody(const FPhysAssetCreateParams& BodyData, const int32 BoneIndex, const bool bAutoSelect = true); // Create a new physics body to replace an existing one.
 	void MakeOrRecreateBody(const int32 NewBoneIndex, const bool bAutoSelect = true); // Create a new physics body, replacing an existing one at the same index if it exists.
