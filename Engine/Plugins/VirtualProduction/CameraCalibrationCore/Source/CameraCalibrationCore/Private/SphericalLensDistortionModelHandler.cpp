@@ -80,7 +80,8 @@ FVector2D USphericalLensDistortionModelHandler::ComputeDistortedUV(const FVector
 
 	X = X * Radial + Tangential;
 
-	return X * FxFy + CxCy; // distorted UV
+	// Distortion reprojection + sensor shift
+	return X * FxFy + CxCy + (CxCy - FVector2D(0.5f, 0.5f));
 }
 
 FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVector2D& DistortedUV) const
@@ -93,7 +94,9 @@ FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVect
 		return DistortedUV;
 	}
 
-	const FVector2D Pd = (DistortedUV - CxCy) / FxFy;
+	// Undo sensor shift before undistorting
+	const FVector2D Unshifted = DistortedUV - (CxCy - FVector2D(0.5f, 0.5f));
+	const FVector2D Pd = (Unshifted - CxCy) / FxFy;
 
 	FVector2D P = Pd; // initial guess
 
