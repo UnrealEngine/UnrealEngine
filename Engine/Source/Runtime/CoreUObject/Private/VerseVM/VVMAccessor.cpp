@@ -2,7 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMAccessor.h"
-#include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 
