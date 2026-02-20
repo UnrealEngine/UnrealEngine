@@ -90,7 +90,34 @@ FString FDataTree::ToString(int32 InDepth) const
 			Message += " ";
 		}
 
-		Message += Child.Key + LINE_TERMINATOR;;
+		Message += Child.Key;
+
+		if (Child.Value->Data.IsType<int32>())
+		{
+			Message += FString::Printf(TEXT(" %i (int)"), Child.Value->Data.Get<int32>());
+		}
+		else if (Child.Value->Data.IsType<float>())
+		{
+			Message += FString::Printf(TEXT(" %f (float)"), Child.Value->Data.Get<float>());
+		}
+		else if (Child.Value->Data.IsType<double>())
+		{
+			Message += FString::Printf(TEXT(" %lf (double)"), Child.Value->Data.Get<double>());
+		}
+		else if (Child.Value->Data.IsType<bool>())
+		{
+			Message += FString::Printf(TEXT(" %s (bool)"), Child.Value->Data.Get<bool>() ? TEXT("true") : TEXT("false"));
+		}
+		else if (Child.Value->Data.IsType<EPipelineExitStatus>())
+		{
+			Message += FString::Printf(TEXT(" %i (exit status)"), (int) Child.Value->Data.Get<EPipelineExitStatus>());
+		}
+		else if (Child.Value->Data.IsType<FString>())
+		{
+			Message += FString::Printf(TEXT(" [%s] (string)"), *Child.Value->Data.Get<FString>());
+		}
+
+		Message += LINE_TERMINATOR;
 
 		Message += Child.Value->ToString(InDepth + 1);
 	}
