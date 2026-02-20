@@ -3787,10 +3787,9 @@ void FMaterialShaderMap::Release()
 
 				// Map is marked as registered therefore we do expect it to be in the cache
 				// If this does not happen there's a bug in the code causing ShaderMapID to be the same for two different objects.
-				//@lh-todo - Suppress this assertion while we're investigating GC errors in UEFN projects (CORO-8830)
-				//check(CachedMap == this);
+				check(CachedMap == this);
 				
-				if (ensureMsgf(CachedMap == this, TEXT("Cached FMaterialShaderMap (%p) was expected to be equal to this (%p)"), CachedMap, this))
+				if (CachedMap == this)
 				{
 					GIdToMaterialShaderMap[GetShaderPlatform()].Remove(ShaderMapId);
 				}
@@ -4172,6 +4171,9 @@ void FMaterialShaderMap::ShaderMapResourceExplicitRelease(const FShaderMapResour
 	{
 		if (MaterialMapIterator->Value->GetResource() == ShaderMapResource)
 		{
+			// The FMaterialShaderMap uses bRegistered to track whether it has been added to the global map.
+			// If we remove it through explicit release we must unregister or an assert will fire from FMaterialShaderMap::Release()
+			MaterialMapIterator->Value->bRegistered = false;
 			MaterialMapIterator.RemoveCurrent();
 		}
 	}
