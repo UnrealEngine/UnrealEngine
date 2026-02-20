@@ -13,19 +13,21 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVisualize(
 	TEXT("r.MegaLights.Visualize"),
 	0,
 	TEXT("MegaLights visualization mode:")
-	TEXT("0 - Disable\n")
-	TEXT("1 - ## Overview ##\n")
-	TEXT("2 - Shadow Casters\n")
-	TEXT("3 - Shadow Caster Quality\n")
-	TEXT("4 - ## Denoiser Overview ##\n")
-	TEXT("5 - Shading Confidence\n")
-	TEXT("6 - Num Frames Accumulated\n")
-	TEXT("7 - Upsample Mask\n")
-	TEXT("8 - Valid History\n")
-	TEXT("9 - Diffuse Sdt Dev\n")
-	TEXT("10 - Specular Sdt Dev\n")
-	TEXT("11 - Diffuse History Clamp\n")
-	TEXT("12 - Specular History Clamp"),
+	TEXT("0  - Disable\n")
+	TEXT("1  - ## Overview ##\n")
+	TEXT("2  - Shadow Casters\n")
+	TEXT("3  - Shadow Caster Quality\n")
+	TEXT("4  - ## Denoiser Overview ##\n")
+	TEXT("5  - Shading Confidence\n")
+	TEXT("6  - Num Frames Accumulated\n")
+	TEXT("7  - Upsample Mask\n")
+	TEXT("8  - Valid History\n")
+	TEXT("9  - Diffuse Demodulate\n")
+	TEXT("10 - Specular Demodulate\n")
+	TEXT("11 - Diffuse Sdt Dev\n")
+	TEXT("12 - Specular Sdt Dev\n")
+	TEXT("13 - Diffuse History Clamp\n")
+	TEXT("14 - Specular History Clamp"),
 	ECVF_RenderThreadSafe
 );
 
@@ -392,6 +394,14 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 				LabelText = TEXT("Valid History");
 				break;
 
+			case MEGA_LIGHTS_VISUALIZE_DIFFUSE_DEMODULATE:
+				LabelText = TEXT("Diffuse Demodulate");
+				break;
+
+			case MEGA_LIGHTS_VISUALIZE_SPECULAR_DEMODULATE:
+				LabelText = TEXT("Specular Demodulate");
+				break;
+
 			case MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV:
 				LabelText = TEXT("Diffuse Std Dev, Red - disocclusion, Blue - spatial filtering");
 				break;
@@ -485,9 +495,10 @@ FScreenPassTexture MegaLights::AddVisualizePass(
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DENOISER_OVERVIEW)
 		{
 			const int32 VisualizeTiles[] = { 
-				MEGA_LIGHTS_VISUALIZE_SHADING_CONFIDENCE, MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED, MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK, MEGA_LIGHTS_VISUALIZE_VALID_HISTORY,
-				MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV, -1, -1, MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP,
-				MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV, -1, -1, MEGA_LIGHTS_VISUALIZE_SPECULAR_HISTORY_CLAMP
+				MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK, MEGA_LIGHTS_VISUALIZE_DIFFUSE_DEMODULATE, MEGA_LIGHTS_VISUALIZE_SPECULAR_DEMODULATE, MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP,
+				MEGA_LIGHTS_VISUALIZE_SHADING_CONFIDENCE, -1, -1, MEGA_LIGHTS_VISUALIZE_SPECULAR_HISTORY_CLAMP,
+				MEGA_LIGHTS_VISUALIZE_VALID_HISTORY, -1, -1, MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV,
+				MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED, -1, -1, MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV
 			};
 
 			for (int32 TileIndex = 0; TileIndex < UE_ARRAY_COUNT(VisualizeTiles); ++TileIndex)
