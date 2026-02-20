@@ -259,7 +259,7 @@ namespace UnsyncUI
 			cts.Cancel();
 		}
 
-		public bool IsDuplicate(JobModel otherJob) 
+		public bool IsDuplicate(JobModel otherJob)
 		{
 			return (Build.Build.Path == otherJob.Build.Build.Path)
 				&& (Build.Platform == otherJob.Build.Platform)
@@ -361,6 +361,10 @@ namespace UnsyncUI
 
 				// Launch unsync.exe
 				var args = new List<string>() { "-v", "--progress" };
+				if (App.Current.UnsyncSupportsStdout)
+				{
+					args.Add("--stdout");
+				}
 				if (DryRun)
 				{
 					args.Add("-d");
@@ -416,8 +420,8 @@ namespace UnsyncUI
 							command = true;
 						}
 
-						var builder = command 
-							? commandBuilder 
+						var builder = command
+							? commandBuilder
 							: lineBuilder;
 
 						switch (current)

@@ -31,6 +31,7 @@ namespace UnsyncUI
 
 		internal bool EnableExperimentalFeatures = false;
 		internal bool EnableUserAuthentication = false;
+		internal bool UnsyncSupportsStdout = false;
 
 		internal Dictionary<string, string> Variables = new Dictionary<string, string>();
 
@@ -199,6 +200,34 @@ namespace UnsyncUI
 				Config.UnsyncPath = UnsyncPath;
 				Config.EnableExperimentalFeatures = EnableExperimentalFeatures;
 				Config.EnableUserAuthentication = EnableUserAuthentication;
+			}
+
+			if (UnsyncPath != null)
+			{
+				try
+				{
+					using (var proc = new System.Diagnostics.Process())
+					{
+						proc.StartInfo = new System.Diagnostics.ProcessStartInfo(UnsyncPath, "sync --help")
+						{
+							CreateNoWindow = true,
+							UseShellExecute = false,
+							RedirectStandardOutput = true,
+							RedirectStandardError = true
+						};
+						proc.Start();
+						string helpText = proc.StandardOutput.ReadToEnd();
+						if (proc.WaitForExit(5000))
+						{
+							UnsyncSupportsStdout = helpText.Contains("--stdout");
+						}
+						else
+						{
+							proc.Kill();
+						}
+					}
+				}
+				catch { }
 			}
 
 			base.OnStartup(e);

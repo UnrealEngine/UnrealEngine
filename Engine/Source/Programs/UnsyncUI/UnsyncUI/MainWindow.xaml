@@ -18,6 +18,8 @@
 	</Window.TaskbarItemInfo>
 	<Window.Resources>
 
+		<local:ConsoleColorConverter x:Key="ConsoleColorConverter"/>
+
 		<local:MainTabTemplateSelector x:Key="mainTabSelector">
 			<local:MainTabTemplateSelector.ProjectTemplate>
 				<DataTemplate>
@@ -71,7 +73,37 @@
 		</local:MainTabTemplateSelector>
 
 	</Window.Resources>
-	<Grid Margin="4">
+	<Grid>
+		<Grid.RowDefinitions>
+			<RowDefinition Height="auto"/>
+			<RowDefinition Height="*"/>
+		</Grid.RowDefinitions>
+
+		<!-- Announcement Banner — hidden when no announcements -->
+		<Border Grid.Row="0"
+				Visibility="{Binding AnnouncementBanner.IsVisible, Converter={StaticResource VisConv_Collapsed}}"
+				BorderBrush="LightGray" BorderThickness="0,0,0,1" Padding="8,4" Margin="4,4,4,0">
+			<Grid>
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition Width="*"/>
+					<ColumnDefinition Width="auto"/>
+				</Grid.ColumnDefinitions>
+				<ItemsControl Grid.Column="0" ItemsSource="{Binding AnnouncementBanner.Announcements}">
+					<ItemsControl.ItemTemplate>
+						<DataTemplate>
+							<TextBlock Text="{Binding Message}" TextWrapping="Wrap"
+									   Foreground="{Binding Color, Converter={StaticResource ConsoleColorConverter}}"
+									   Margin="0,2"/>
+						</DataTemplate>
+					</ItemsControl.ItemTemplate>
+				</ItemsControl>
+				<TextBlock Grid.Column="1" VerticalAlignment="Top" Margin="8,2,0,0">
+					<Hyperlink Command="{Binding AnnouncementBanner.OnDismissClicked}">Dismiss</Hyperlink>
+				</TextBlock>
+			</Grid>
+		</Border>
+
+		<Grid Grid.Row="1" Margin="4">
 		<Grid.ColumnDefinitions>
 			<ColumnDefinition Width="588"/>
 			<ColumnDefinition Width="8"/>
@@ -267,6 +299,7 @@
 			</Grid>
 		</Grid>
 
+	</Grid>
 	</Grid>
 
 </Window>
