@@ -183,7 +183,7 @@ void FEOSVoiceChat::Initialize(const FOnVoiceChatInitializeCompleteDelegate& Ini
 						const FTCHARToUTF8 Utf8OverrideLocaleCode(*ConfigOverrideLocaleCode);
 						EOS_Platform_Options PlatformOptions = { };
 						PlatformOptions.ApiVersion = 14;
-						UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_OPTIONS_API_LATEST, 14);
+						UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_OPTIONS_API_LATEST, 15);
 						PlatformOptions.Reserved = nullptr;
 						PlatformOptions.SystemSpecificOptions = nullptr;
 						PlatformOptions.ProductId = ConfigProductId.IsEmpty() ? nullptr : Utf8ProductId.Get();

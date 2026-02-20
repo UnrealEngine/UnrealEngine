@@ -275,7 +275,7 @@ EOS_EResult FEOSSDKManager::Initialize()
 
 		EOS_InitializeOptions InitializeOptions = {};
 		InitializeOptions.ApiVersion = 4;
-		UE_EOS_CHECK_API_MISMATCH(EOS_INITIALIZE_API_LATEST, 4);
+		UE_EOS_CHECK_API_MISMATCH(EOS_INITIALIZE_API_LATEST, 5);
 		InitializeOptions.AllocateMemoryFunction = &EosMalloc;
 		InitializeOptions.ReallocateMemoryFunction = &EosRealloc;
 		InitializeOptions.ReleaseMemoryFunction = &EosFree;
@@ -603,7 +603,7 @@ IEOSPlatformHandlePtr FEOSSDKManager::CreatePlatform(const FString& PlatformConf
 
 	EOS_Platform_Options PlatformOptions = {};
 	PlatformOptions.ApiVersion = 13;
-	UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_OPTIONS_API_LATEST, 14);
+	UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_OPTIONS_API_LATEST, 15);
 	PlatformOptions.Reserved = nullptr;
 	PlatformOptions.ProductId = Utf8ProductId.Length() ? Utf8ProductId.Get() : nullptr;
 	PlatformOptions.SandboxId = Utf8SandboxId.Length() ? Utf8SandboxId.Get() : nullptr;
