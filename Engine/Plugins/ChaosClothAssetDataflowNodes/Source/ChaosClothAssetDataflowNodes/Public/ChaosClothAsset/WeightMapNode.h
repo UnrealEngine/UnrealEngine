@@ -6,7 +6,7 @@
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "ChaosClothAsset/ConnectableValue.h"
-#include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+#include "Dataflow/DataflowVertexAttributeEditableNode.h"
 
 #include "WeightMapNode.generated.h"
 
@@ -23,8 +23,6 @@ enum class EChaosClothAssetWeightMapMeshTarget : uint8
 	Simulation,
 	Render
 };
-
-
 
 /** Painted weight map attributes node. */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For Name implicit operators.
