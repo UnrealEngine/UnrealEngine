@@ -28,7 +28,7 @@ class ULiveLinkDefaultSourceSettings : public UObject
 public:
 	/** Default number of frames that should be buffered by a LiveLink source. */
 	UPROPERTY(config)
-	int32 DefaultSourceFrameBufferSize = 10;
+	int32 DefaultSourceFrameBufferSize = 64;
 };
 
 
