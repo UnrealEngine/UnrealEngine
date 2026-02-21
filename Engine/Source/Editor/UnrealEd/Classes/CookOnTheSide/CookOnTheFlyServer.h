@@ -697,19 +697,20 @@ public:
 	ECookInitializationFlags GetCookFlags() const { return CookFlags; }
 
 	// ICookInfo interface
-	UNREALED_API virtual UE::Cook::FInstigator GetInstigator(FName PackageName) override;
-	UNREALED_API virtual TArray<UE::Cook::FInstigator> GetInstigatorChain(FName PackageName) override;
-	UNREALED_API virtual UE::Cook::ECookType GetCookType() override;
-	UNREALED_API virtual UE::Cook::ECookingDLC GetCookingDLC() override;
-	UNREALED_API virtual FString GetDLCName() override;
-	UNREALED_API virtual FString GetBasedOnReleaseVersion() override;
-	UNREALED_API virtual FString GetCreateReleaseVersion() override;
-	UNREALED_API virtual UE::Cook::EProcessType GetProcessType() override;
-	UNREALED_API virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() override;
-	UNREALED_API virtual bool IsIncremental() override;
-	UNREALED_API virtual TArray<const ITargetPlatform*> GetSessionPlatforms() override;
-	UNREALED_API virtual FString GetCookOutputFolder(const ITargetPlatform* TargetPlatform) override;
-	UNREALED_API virtual const TSet<IPlugin*>* GetEnabledPlugins(const ITargetPlatform* TargetPlatform) override;
+	UNREALED_API virtual UE::Cook::FInstigator GetInstigator(FName PackageName) const override;
+	UNREALED_API virtual TArray<UE::Cook::FInstigator> GetInstigatorChain(FName PackageName) const override;
+	UNREALED_API virtual UE::Cook::ECookType GetCookType() const override;
+	UNREALED_API virtual UE::Cook::ECookingDLC GetCookingDLC() const override;
+	UNREALED_API virtual FString GetDLCName() const override;
+	UNREALED_API virtual FString GetBasedOnReleaseVersion() const override;
+	UNREALED_API virtual FString GetCreateReleaseVersion() const override;
+	UNREALED_API virtual UE::Cook::EProcessType GetProcessType() const override;
+	UNREALED_API virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() const override;
+	UNREALED_API virtual bool IsIncremental() const override;
+	UNREALED_API virtual TArray<const ITargetPlatform*> GetSessionPlatforms() const override;
+	UNREALED_API virtual FString GetCookOutputFolder(const ITargetPlatform* TargetPlatform) const override;
+	UNREALED_API virtual FString GetCookMetadataOutputFolder(const ITargetPlatform* TargetPlatform) const override;	
+	UNREALED_API virtual const TSet<IPlugin*>* GetEnabledPlugins(const ITargetPlatform* TargetPlatform) const override;
 
 	UNREALED_API virtual void RegisterCollector(UE::Cook::IMPCollector* Collector,
 		UE::Cook::EProcessType ProcessType = UE::Cook::EProcessType::AllMPCook) override;
@@ -1006,7 +1007,7 @@ protected:
 
 private:
 
-	UE::Cook::FInstigator GetInstigator(FName PackageName, UE::Cook::EReachability Reachability);
+	UE::Cook::FInstigator GetInstigator(FName PackageName, UE::Cook::EReachability Reachability) const;
 	bool PumpHasExceededMaxMemory(uint32& OutResultFlags);
 
 	/**
@@ -1372,7 +1373,7 @@ private:
 	FString GetCookedAssetRegistryFilename(const FString& PlatformName);
 
 	// Return the filename to use for the cook metadata file, adjusted for DLC, sandbox, and platform.
-	FString GetCookedCookMetadataFilename(const FString& PlatformName);
+	FString GetCookedCookMetadataFilename(const ITargetPlatform* TargetPlatform);
 	void WriteCookMetadata(const ITargetPlatform* InTargetPlatform, uint64 InDevelopmentAssetRegistryHash);
 	void WriteReferencedSet(const ITargetPlatform* InTargetPlatform, TArray<FName>&& CookedPackageNames);
 

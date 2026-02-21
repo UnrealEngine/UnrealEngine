@@ -203,31 +203,31 @@ public:
 	 * Return the instigator that first caused the package to be requested by the cook.
 	 * Returns category EInstigator::NotYetRequested if package is not yet known to the cook.
 	 */
-	virtual FInstigator GetInstigator(FName PackageName) = 0;
+	virtual FInstigator GetInstigator(FName PackageName) const = 0;
 	/**
 	 * Return the chain of instigators that caused the package to be requested by the cook.
 	 * First element is the direct instigator of the package, last is the root instigator that started the chain.
 	 */
-	virtual TArray<FInstigator> GetInstigatorChain(FName PackageName) = 0;
+	virtual TArray<FInstigator> GetInstigatorChain(FName PackageName) const = 0;
 
 	/** The type (e.g. CookByTheBook) of the running cook. This function will not return ECookType::Unknown. */
-	virtual UE::Cook::ECookType GetCookType() = 0;
+	virtual UE::Cook::ECookType GetCookType() const = 0;
 	/** Whether DLC is being cooked (e.g. via "-dlcname=<PluginName>"). This function will not return ECookingDLC::Unknown. */
-	virtual UE::Cook::ECookingDLC GetCookingDLC() = 0;
+	virtual UE::Cook::ECookingDLC GetCookingDLC() const = 0;
 	/** When DLC is being cooked (@see GetCookingDLC), this will return the name of the DLC plugin. */
-	virtual FString GetDLCName() = 0;
+	virtual FString GetDLCName() const = 0;
 	/**
 	 * The release version of the basegame the current DLC is based on, when cooking DLC or when making a patch.
 	 * Empty string when not cooking DLC or making a patch.
 	 */
-	virtual FString GetBasedOnReleaseVersion() = 0;
+	virtual FString GetBasedOnReleaseVersion() const = 0;
 	/** The release version being created when making a patch. */
-	virtual FString GetCreateReleaseVersion() = 0;
+	virtual FString GetCreateReleaseVersion() const = 0;
 
 	/** The role the current process plays in its MPCook session, or EProcessType::SingleProcess if it is running standalone. */
-	virtual UE::Cook::EProcessType GetProcessType() = 0;
+	virtual UE::Cook::EProcessType GetProcessType() const = 0;
 	/** Get the validation options used by the running cook, if any. */
-	virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() = 0;
+	virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() const = 0;
 	/**
 	 * Returns true if the cooker is cooking after a previous cook session and is cooking only the changed files.
 	 * Returns false if the cooker is doing a recook of all packages discovered in the session.
@@ -236,9 +236,9 @@ public:
 	 * When IsIncremental is true, systems that write artifacts to the cook output should load/update/resave their
 	 * artifacts.
 	 */
-	virtual bool IsIncremental() = 0;
+	virtual bool IsIncremental() const = 0;
 	UE_DEPRECATED(5.6, "Use IsIncremental instead.")
-	bool IsIterative()
+	bool IsIterative() const
 	{
 		return IsIncremental();
 	}
@@ -249,15 +249,19 @@ public:
 	 * no platforms have been requested yet. During cook by the book, this list will not change throughout the cook,
 	 * during CookOnTheFly it can be added to or removed from when platforms are requested or go idle and are dropped.
 	 */
-	virtual TArray<const ITargetPlatform*> GetSessionPlatforms() = 0;
+	virtual TArray<const ITargetPlatform*> GetSessionPlatforms() const = 0;
 	/**
 	 * Returns the output folder being used by the cooker for the given platform in the given session.
 	 * Returns empty string if not in a session or the given platform is not in GetSessionPlatforms().
-	 * Returns the path to the root folder of the output, so e.g. GetCookOutputFolder()/<ProjectName>/Metadata
-	 * is the path to the output metadata for the cook.
 	 * Returns the path in FPaths::MakeStandardFilename format ("../../../<ProjectName>/Saved/Cooked/<PlatformName>")
 	 */
-	virtual FString GetCookOutputFolder(const ITargetPlatform* TargetPlatform) = 0;
+	virtual FString GetCookOutputFolder(const ITargetPlatform* TargetPlatform) const = 0;
+	/**
+	 * Returns the path within the GetCookOutputFolder where the Metadata folder for the cook is written. For basegame
+	 * cooks this is GetCookOutputFolder()/<ProjectName>/Metadata, but for DLC cooks it is in the relative path to the
+	 * DLC Folder: GetCookOutputFolder()/<RelPathToDLC>/Metadata.
+	 */
+	virtual FString GetCookMetadataOutputFolder(const ITargetPlatform* TargetPlatform) const = 0;
 
 	/**
 	 * Return the set of plugins that the cooker has determined are enabled on the current platform. This is different
@@ -266,7 +270,7 @@ public:
 	 * 
 	 * Returns nullptr if the given Platform is not a session platform in the current cook.
 	 */
-	virtual const TSet<IPlugin*>* GetEnabledPlugins(const ITargetPlatform* TargetPlatform) = 0;
+	virtual const TSet<IPlugin*>* GetEnabledPlugins(const ITargetPlatform* TargetPlatform) const = 0;
 
 	/**
 	 * MPCook: register in the current process a collector that replicates system-specific and package-specific

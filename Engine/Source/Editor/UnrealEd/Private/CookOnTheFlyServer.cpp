@@ -6694,12 +6694,12 @@ bool UCookOnTheFlyServer::Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, F
 	return false;
 }
 
-UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName)
+UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName) const
 {
 	return GetInstigator(PackageName, UE::Cook::EReachability::All);
 }
 
-UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName, UE::Cook::EReachability Reachability)
+UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName, UE::Cook::EReachability Reachability) const
 {
 	using namespace UE::Cook;
 
@@ -6711,7 +6711,7 @@ UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName, UE::
 	return PackageData->GetInstigator(Reachability);
 }
 
-TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName PackageName)
+TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName PackageName) const
 {
 	using namespace UE::Cook;
 	TArray<FInstigator> Result;
@@ -6761,7 +6761,7 @@ TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName Pack
 	}
 }
 
-UE::Cook::ECookType UCookOnTheFlyServer::GetCookType()
+UE::Cook::ECookType UCookOnTheFlyServer::GetCookType() const
 {
 	if (IsDirectorCookByTheBook())
 	{
@@ -6774,7 +6774,7 @@ UE::Cook::ECookType UCookOnTheFlyServer::GetCookType()
 	}
 }
 
-UE::Cook::ECookingDLC UCookOnTheFlyServer::GetCookingDLC()
+UE::Cook::ECookingDLC UCookOnTheFlyServer::GetCookingDLC() const
 {
 	using namespace UE::Cook;
 	if (!IsCookingDLC())
@@ -6792,12 +6792,12 @@ UE::Cook::ECookingDLC UCookOnTheFlyServer::GetCookingDLC()
 	return ECookingDLC::Yes;
 }
 
-FString UCookOnTheFlyServer::GetDLCName()
+FString UCookOnTheFlyServer::GetDLCName() const
 {
 	return CookByTheBookOptions->DlcName;
 }
 
-FString UCookOnTheFlyServer::GetBasedOnReleaseVersion()
+FString UCookOnTheFlyServer::GetBasedOnReleaseVersion() const
 {
 	if (!IsCookingDLC() && CookByTheBookOptions->CreateReleaseVersion.IsEmpty())
 	{
@@ -6806,12 +6806,12 @@ FString UCookOnTheFlyServer::GetBasedOnReleaseVersion()
 	return CookByTheBookOptions->BasedOnReleaseVersion;
 }
 
-FString UCookOnTheFlyServer::GetCreateReleaseVersion()
+FString UCookOnTheFlyServer::GetCreateReleaseVersion() const
 {
 	return CookByTheBookOptions->CreateReleaseVersion;
 }
 
-UE::Cook::EProcessType UCookOnTheFlyServer::GetProcessType()
+UE::Cook::EProcessType UCookOnTheFlyServer::GetProcessType() const
 {
 	using namespace UE::Cook;
 	if (IsCookWorkerMode())
@@ -6828,7 +6828,7 @@ UE::Cook::EProcessType UCookOnTheFlyServer::GetProcessType()
 	}
 }
 
-UE::Cook::ECookValidationOptions UCookOnTheFlyServer::GetCookValidationOptions()
+UE::Cook::ECookValidationOptions UCookOnTheFlyServer::GetCookValidationOptions() const
 {
 	using namespace UE::Cook;
 	ECookValidationOptions ValidationOptions = ECookValidationOptions::None;
@@ -6847,7 +6847,7 @@ UE::Cook::ECookValidationOptions UCookOnTheFlyServer::GetCookValidationOptions()
 	return ValidationOptions;
 }
 
-bool UCookOnTheFlyServer::IsIncremental()
+bool UCookOnTheFlyServer::IsIncremental() const
 {
 	// TODO: For simplicity, we provide a single bool for all platforms in multiprocess cooks
 	// But it is not currently guaranteed that they all have the same value; add enforcement of
@@ -6861,12 +6861,12 @@ bool UCookOnTheFlyServer::IsIncremental()
 	return !PlatformData->bFullBuild;
 }
 
-TArray<const ITargetPlatform*> UCookOnTheFlyServer::GetSessionPlatforms()
+TArray<const ITargetPlatform*> UCookOnTheFlyServer::GetSessionPlatforms() const
 {
 	return PlatformManager ? PlatformManager->GetSessionPlatforms() : TArray<const ITargetPlatform*>();
 }
 
-FString UCookOnTheFlyServer::GetCookOutputFolder(const ITargetPlatform* TargetPlatform)
+FString UCookOnTheFlyServer::GetCookOutputFolder(const ITargetPlatform* TargetPlatform) const
 {
 	if (!SandboxFile || !PlatformManager || !TargetPlatform)
 	{
@@ -6879,6 +6879,19 @@ FString UCookOnTheFlyServer::GetCookOutputFolder(const ITargetPlatform* TargetPl
 	FString Result = SandboxFile->GetSandboxDirectory(TargetPlatform->PlatformName());
 	FPaths::MakeStandardFilename(Result);
 	return Result;
+}
+
+FString UCookOnTheFlyServer::GetCookMetadataOutputFolder(const ITargetPlatform* TargetPlatform) const
+{
+	if (!SandboxFile || !PlatformManager || !TargetPlatform)
+	{
+		return FString();
+	}
+	if (!PlatformManager->HasSessionPlatform(TargetPlatform))
+	{
+		return FString();
+	}
+	return ConvertToFullSandboxPath(GetMetadataDirectory(), true, TargetPlatform->PlatformName());
 }
 
 void UCookOnTheFlyServer::RegisterCollector(UE::Cook::IMPCollector* Collector, UE::Cook::EProcessType ProcessType)
@@ -7486,9 +7499,7 @@ bool UCookOnTheFlyServer::GetCurrentIniVersionStrings( const ITargetPlatform* Ta
 
 bool UCookOnTheFlyServer::GetCookedIniVersionStrings(const ITargetPlatform* TargetPlatform, UE::Cook::FIniSettingContainer& OutIniSettings, TMap<FString,FString>& OutAdditionalSettings) const
 {
-	const FString EditorIni = GetMetadataDirectory() / TEXT("CookedIniVersion.txt");
-	const FString SandboxEditorIni = ConvertToFullSandboxPath(*EditorIni, true);
-	const FString PlatformSandboxEditorIni = SandboxEditorIni.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
+	const FString PlatformSandboxEditorIni = GetCookMetadataOutputFolder(TargetPlatform) / TEXT("CookedIniVersion.txt"); 
 
 	FConfigFile ConfigFile;
 	ConfigFile.Read(*PlatformSandboxEditorIni);
@@ -7555,8 +7566,7 @@ FString UCookOnTheFlyServer::GetCookSettingsFileName(const ITargetPlatform* Targ
 	FString LeafName = ArtifactName != TEXT("global")
 		? FString::Printf(TEXT("CookedSettings_%s.txt"), *ArtifactName)
 		: TEXT("CookedSettings.txt");
-	FString UncookedPath = GetMetadataDirectory() / LeafName;
-	return ConvertToFullSandboxPath(*UncookedPath, true /* bForWrite */, TargetPlatform->PlatformName());
+	return GetCookMetadataOutputFolder(TargetPlatform) / LeafName;
 }
 
 FConfigFile UCookOnTheFlyServer::LoadCookSettings(const ITargetPlatform* TargetPlatform, const FString& ArtifactName)
@@ -7734,12 +7744,7 @@ bool UCookOnTheFlyServer::SaveCurrentIniSettings(const ITargetPlatform* TargetPl
 	UE::Cook::FIniSettingContainer CurrentIniSettings;
 	GetCurrentIniVersionStrings(TargetPlatform, CurrentIniSettings);
 
-	const FString EditorIni = GetMetadataDirectory() / TEXT("CookedIniVersion.txt");
-	const FString SandboxEditorIni = ConvertToFullSandboxPath(*EditorIni, true);
-
-
-	const FString PlatformSandboxEditorIni = SandboxEditorIni.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
-
+	const FString PlatformSandboxEditorIni = GetCookMetadataOutputFolder(TargetPlatform) / TEXT("CookedIniVersion.txt");
 
 	FConfigFile ConfigFile;
 	// ConfigFile.Read(*PlatformSandboxEditorIni);
@@ -8904,16 +8909,15 @@ FString UCookOnTheFlyServer::GetSandboxAssetRegistryFilename()
 	return ConvertToFullSandboxPath(*RegistryFilename, true);
 }
 
-FString UCookOnTheFlyServer::GetCookedAssetRegistryFilename(const FString& PlatformName )
+FString UCookOnTheFlyServer::GetCookedAssetRegistryFilename(const FString& PlatformName)
 {
 	const FString CookedAssetRegistryFilename = GetSandboxAssetRegistryFilename().Replace(TEXT("[Platform]"), *PlatformName);
 	return CookedAssetRegistryFilename;
 }
 
-FString UCookOnTheFlyServer::GetCookedCookMetadataFilename(const FString& PlatformName )
+FString UCookOnTheFlyServer::GetCookedCookMetadataFilename(const ITargetPlatform* TargetPlatform)
 {
-	const FString MetadataFilename = GetMetadataDirectory() / UE::Cook::GetCookMetadataFilename();
-	return ConvertToFullSandboxPath(*MetadataFilename, true).Replace(TEXT("[Platform]"), *PlatformName);
+	return GetCookMetadataOutputFolder(TargetPlatform) / UE::Cook::GetCookMetadataFilename();
 }
 
 FString UCookOnTheFlyServer::GetSandboxCachedEditorThumbnailsFilename()
@@ -9205,15 +9209,13 @@ void UCookOnTheFlyServer::WriteCookMetadata(const ITargetPlatform* InTargetPlatf
 		MetadataState.SetPlatformAndBuildVersion(PlatformNameString, FApp::GetBuildVersion());
 		MetadataState.SetHordeJobId(FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_JOBID")));
 
-		MetadataState.SaveToFile(GetCookedCookMetadataFilename(PlatformNameString));
+		MetadataState.SaveToFile(GetCookedCookMetadataFilename(InTargetPlatform));
 	}
 }
 
 void UCookOnTheFlyServer::WriteReferencedSet(const ITargetPlatform* InTargetPlatform, TArray<FName>&& CookedPackageNames)
 {
-	const FString MetadataPlatformAgnosticFilename = GetMetadataDirectory() / UE::Cook::GetReferencedSetFilename();
-	const FString MetadataFilename = ConvertToFullSandboxPath(*MetadataPlatformAgnosticFilename, true)
-		.Replace(TEXT("[Platform]"), *InTargetPlatform->PlatformName());
+	const FString MetadataFilename = GetCookMetadataOutputFolder(InTargetPlatform) / UE::Cook::GetReferencedSetFilename();
 
 	CookedPackageNames.Sort(FNameLexicalLess());
 
@@ -9677,8 +9679,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 				}
 				else
 				{
-					DiagnosticsDir = GetMetadataDirectory();
-					DiagnosticsDir = ConvertToFullSandboxPath(DiagnosticsDir, true, TargetPlatform->PlatformName());
+					DiagnosticsDir = GetCookMetadataOutputFolder(TargetPlatform);
 				}
 				IncrementallyModifiedDiagnostics->WriteToFile(DiagnosticsDir);
 			}
@@ -10667,10 +10668,9 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 	checkf(SandboxFile, TEXT("SaveContexts cannot be created until after CreateSandboxFile has been called from a StartCook function."));
 
 	const FString RootPathSandbox = ConvertToFullSandboxPath(FPaths::RootDir(), true);
-	FString MetadataPathSandbox = ConvertToFullSandboxPath(GetMetadataDirectory(), true);
 	const FString PlatformString = TargetPlatform->PlatformName();
 	const FString ResolvedRootPath = RootPathSandbox.Replace(TEXT("[Platform]"), *PlatformString);
-	const FString ResolvedMetadataPath = MetadataPathSandbox.Replace(TEXT("[Platform]"), *PlatformString);
+	const FString ResolvedMetadataPath = GetCookMetadataOutputFolder(TargetPlatform);
 
 	TUniquePtr<FDeterminismManager> DeterminismManager;
 	TSharedPtr<ICookArtifactReader> CookArtifactReader = nullptr;
@@ -10807,7 +10807,7 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 
 }
 
-const TSet<IPlugin*>* UCookOnTheFlyServer::GetEnabledPlugins(const ITargetPlatform* TargetPlatform)
+const TSet<IPlugin*>* UCookOnTheFlyServer::GetEnabledPlugins(const ITargetPlatform* TargetPlatform) const
 {
 	using namespace UE::Cook;
 
