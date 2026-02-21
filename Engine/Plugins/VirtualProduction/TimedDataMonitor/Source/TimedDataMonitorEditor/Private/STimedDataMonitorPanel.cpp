@@ -11,17 +11,31 @@
 #include "Misc/App.h"
 #include "TimedDataMonitorSubsystem.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "ContentBrowserModule.h"
 #include "EditorFontGlyphs.h"
+#include "Features/IModularFeatures.h"
+#include "FileHelpers.h"
+#include "IAssetTools.h"
+#include "IContentBrowserSingleton.h"
+#include "ILiveLinkClient.h"
+#include "LiveLinkClient.h"
+#include "LiveLinkPreset.h"
+#include "LiveLinkSettings.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "Engine/TimecodeProvider.h"
+#include "ScopedTransaction.h"
 #include "TimedDataMonitorEditorStyle.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
+#include "SlateOptMacros.h"
 #include "STimedDataGenlock.h"
+#include "STimedDataListView.h"
 #include "STimedDataMonitorBufferVisualizer.h"
 #include "STimedDataTimecodeProvider.h"
-#include "STimedDataListView.h"
-#include "SlateOptMacros.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
@@ -237,6 +251,25 @@ void STimedDataMonitorPanel::Construct(const FArguments& InArgs)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					.OnGetMenuContent(this, &STimedDataMonitorPanel::OnResetBuildMenu)
+				]
+			]
+			// Save preset button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FTimedDataMonitorEditorStyle::Get(), "ToggleButton")
+				.ToolTipText(LOCTEXT("SavePreset_ToolTip", "Save all monitored input settings and the Live Link preset"))
+				.ContentPadding(FMargin(4, 4))
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.OnClicked(this, &STimedDataMonitorPanel::OnSavePreset)
+				[
+					SNew(SImage)
+					.Image(this, &STimedDataMonitorPanel::GetSaveButtonBrush)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 			]
 			// show buffers
@@ -641,6 +674,7 @@ void STimedDataMonitorPanel::OnResetAllEvaluationTimeClicked()
 	{
 		TimedDataMonitorSubsystem->SetInputEvaluationOffsetInSeconds(Input, 0.f);
 	}
+	MarkSettingsDirty();
 }
 
 
@@ -729,6 +763,7 @@ void STimedDataMonitorPanel::ApplyTimeCorrectionOnSelection()
 		if (SelectedInput.IsValid())
 		{
 			ApplyTimeCorrection(SelectedInput);
+			MarkSettingsDirty();
 		}
 	}
 }
@@ -743,6 +778,7 @@ void STimedDataMonitorPanel::ResetTimeCorrectionOnSelection()
 		{
 			UTimedDataMonitorSubsystem* TimedDataMonitorSubsystem = GEngine->GetEngineSubsystem<UTimedDataMonitorSubsystem>();
 			TimedDataMonitorSubsystem->SetInputEvaluationOffsetInSeconds(SelectedInput, 0.f);
+			MarkSettingsDirty();
 		}
 	}
 }
@@ -795,6 +831,7 @@ void STimedDataMonitorPanel::CalibrateWithTimecodeCompleted(FTimedDataMonitorCal
 {
 	UTimedDataMonitorSubsystem* TimedDataMonitorSubsystem = GEngine->GetEngineSubsystem<UTimedDataMonitorSubsystem>();
 	MonitorCalibration.Reset();
+	MarkSettingsDirty();
 
 	if (Result.ReturnCode != ETimedDataMonitorCalibrationReturnCode::Succeeded)
 	{
@@ -884,6 +921,8 @@ void STimedDataMonitorPanel::ApplyTimeCorrectionAll()
 		MessageLogListing->AddMessage(FTokenizedMessage::Create(EMessageSeverity::Info
 			, LOCTEXT("JamSucceeded", "Time Correction succeeded.")));
 	}
+
+	MarkSettingsDirty();
 
 	GetMutableDefault<UTimedDataMonitorEditorSettings>()->LastCalibrationType = ETimedDataMonitorEditorCalibrationType::CalibrateWithTimecode;
 	GetMutableDefault<UTimedDataMonitorEditorSettings>()->SaveConfig();
@@ -980,6 +1019,228 @@ FReply STimedDataMonitorPanel::OnCancelCalibration()
 		MonitorCalibration.Reset();
 	}
 	return FReply::Handled();
+}
+
+FLiveLinkClient* STimedDataMonitorPanel::GetLiveLinkClient() const
+{
+	if (IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+	{
+		return static_cast<FLiveLinkClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
+	}
+	return nullptr;
+}
+
+namespace SavePresetUtils
+{
+	static bool OpenSaveDialog(const FString& InDefaultPath, const FString& InNewNameSuggestion, FString& OutPackageName)
+	{
+		FSaveAssetDialogConfig SaveAssetDialogConfig;
+		SaveAssetDialogConfig.DefaultPath = InDefaultPath;
+		SaveAssetDialogConfig.DefaultAssetName = InNewNameSuggestion;
+		SaveAssetDialogConfig.AssetClassNames.Add(ULiveLinkPreset::StaticClass()->GetClassPathName());
+		SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+		SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveLiveLinkPresetDialogTitle", "Save Live Link Preset");
+
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+		FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+
+		if (!SaveObjectPath.IsEmpty())
+		{
+			OutPackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
+			return true;
+		}
+		return false;
+	}
+
+	static bool GetSavePresetPackageName(FString& OutName)
+	{
+		ULiveLinkUserSettings* ConfigSettings = GetMutableDefault<ULiveLinkUserSettings>();
+
+		FDateTime Today = FDateTime::Now();
+		TMap<FString, FStringFormatArg> FormatArgs;
+		FormatArgs.Add(TEXT("date"), Today.ToString(TEXT("%Y-%m-%d-%H%M%S")));
+
+		const FString DefaultSaveDirectory = FString::Format(*ConfigSettings->GetPresetSaveDir().Path, FormatArgs);
+
+		FString DialogStartPath;
+
+		FPackageName::TryConvertFilenameToLongPackageName(DefaultSaveDirectory, DialogStartPath);
+
+		if (DialogStartPath.IsEmpty())
+		{
+			DialogStartPath = TEXT("/Game");
+		}
+
+		FString DefaultName = LOCTEXT("NewLiveLinkPreset", "NewLiveLinkPreset").ToString();
+
+		FString UniquePackageName;
+		FString UniqueAssetName;
+		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+
+		AssetToolsModule.Get().CreateUniqueAssetName(DialogStartPath / DefaultName, TEXT(""), UniquePackageName, UniqueAssetName);
+
+		FString DialogStartName = FPaths::GetCleanFilename(UniqueAssetName);
+		FString UserPackageName;
+		FString NewPackageName;
+
+		bool bFilenameValid = false;
+
+		while (!bFilenameValid)
+		{
+			if (!OpenSaveDialog(DialogStartPath, DialogStartName, UserPackageName))
+			{
+				return false;
+			}
+
+			NewPackageName = UserPackageName;
+
+			FText OutError;
+			bFilenameValid = FPackageName::IsValidLongPackageName(NewPackageName, false, &OutError);
+		}
+
+		ConfigSettings->PresetSaveDir.Path = FPackageName::GetLongPackagePath(UserPackageName);
+		ConfigSettings->SaveConfig();
+
+		OutName = MoveTemp(NewPackageName);
+
+		return true;
+	}
+}
+
+void STimedDataMonitorPanel::CollectInputSettingsPackages(TArray<UPackage*>& OutPackages)
+{
+	// If the timecode provider is an asset sub-object (e.g. from a media profile), include its package.
+	if (UTimecodeProvider* TimecodeProvider = GEngine->GetTimecodeProvider())
+	{
+		if (TimecodeProvider->GetOuter() != GEngine)
+		{
+			UPackage* Package = TimecodeProvider->GetPackage();
+			if (Package && Package != GetTransientPackage())
+			{
+				TimecodeProvider->MarkPackageDirty();
+				OutPackages.AddUnique(Package);
+			}
+		}
+	}
+
+	UTimedDataMonitorSubsystem* Subsystem = GEngine->GetEngineSubsystem<UTimedDataMonitorSubsystem>();
+
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	TArray<FTimedDataMonitorInputIdentifier> AllInputs = Subsystem->GetAllInputs();
+
+	for (const FTimedDataMonitorInputIdentifier& InputId : AllInputs)
+	{
+		ITimedDataInput* Input = Subsystem->GetTimedDataInput(InputId);
+
+		if (!Input)
+		{
+			continue;
+		}
+
+		UObject* SettingsObject = Input->GetSettingsObject();
+
+		if (!SettingsObject)
+		{
+			continue;
+		}
+
+		UPackage* Package = SettingsObject->GetPackage();
+
+		if (Package && Package != GetTransientPackage())
+		{
+			SettingsObject->MarkPackageDirty();
+			OutPackages.AddUnique(Package);
+		}
+	}
+}
+
+const FSlateBrush* STimedDataMonitorPanel::GetSaveButtonBrush() const
+{
+	return FAppStyle::GetBrush(bSettingsDirty ? TEXT("Icons.SaveChanged") : TEXT("Icons.Save"));
+}
+
+FReply STimedDataMonitorPanel::OnSavePreset()
+{
+	FLiveLinkClient* LiveLinkClient = GetLiveLinkClient();
+	const bool bHasLiveLinkSources = LiveLinkClient && !LiveLinkClient->GetSources().IsEmpty();
+
+	// If LL sources exist but no preset has been saved yet, prompt for a name.
+	if (bHasLiveLinkSources && !LiveLinkClient->GetLastSavedPreset())
+	{
+		OnSaveAsPreset();
+		return FReply::Handled();
+	}
+
+	TArray<UPackage*> PackagesToSave;
+
+	if (bHasLiveLinkSources)
+	{
+		ULiveLinkPreset* CurrentPreset = LiveLinkClient->GetLastSavedPreset();
+		FScopedTransaction Transaction(LOCTEXT("SavePreset", "Save Preset"));
+		CurrentPreset->BuildFromClient();
+		CurrentPreset->MarkPackageDirty();
+		PackagesToSave.Add(CurrentPreset->GetPackage());
+	}
+
+	CollectInputSettingsPackages(PackagesToSave);
+
+	if (!PackagesToSave.IsEmpty())
+	{
+		const FEditorFileUtils::EPromptReturnCode Result = FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false, false);
+		if (Result == FEditorFileUtils::PR_Success)
+		{
+			bSettingsDirty = false;
+		}
+	}
+	else
+	{
+		bSettingsDirty = false;
+	}
+
+	return FReply::Handled();
+}
+
+void STimedDataMonitorPanel::OnSaveAsPreset()
+{
+	FString PackageName;
+	if (!SavePresetUtils::GetSavePresetPackageName(PackageName))
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SaveAsPreset", "Save As Preset"));
+
+	const FString NewAssetName = FPackageName::GetLongPackageAssetName(PackageName);
+	UPackage* NewPackage = CreatePackage(*PackageName);
+	ULiveLinkPreset* NewPreset = NewObject<ULiveLinkPreset>(NewPackage, *NewAssetName, RF_Public | RF_Standalone | RF_Transactional);
+
+	if (NewPreset)
+	{
+		TArray<UPackage*> PackagesToSave;
+
+		NewPreset->BuildFromClient();
+		NewPreset->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(NewPreset);
+		PackagesToSave.Add(NewPackage);
+
+		CollectInputSettingsPackages(PackagesToSave);
+
+		const FEditorFileUtils::EPromptReturnCode Result = FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false, false);
+		if (Result == FEditorFileUtils::PR_Success)
+		{
+			bSettingsDirty = false;
+
+			FLiveLinkClient* LiveLinkClient = GetLiveLinkClient();
+			if (LiveLinkClient)
+			{
+				LiveLinkClient->SetLastSavedPreset(NewPreset);
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

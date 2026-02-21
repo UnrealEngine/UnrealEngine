@@ -9,6 +9,7 @@
 #include "LiveLinkAnimationVirtualSubject.h"
 #include "LiveLinkLog.h"
 #include "LiveLinkMessages.h"
+#include "LiveLinkPreset.h"
 #include "LiveLinkPresetTypes.h"
 #include "LiveLinkRoleTrait.h"
 #include "LiveLinkProvider.h"
@@ -366,6 +367,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		CachedEngineFrameTime = Time.CurrentFrameTime;
 	}
 #endif
+}
+
+void FLiveLinkClient::SetLastSavedPreset(ULiveLinkPreset* InPreset)
+{
+	LastSavedPreset = InPreset;
+}
+
+ULiveLinkPreset* FLiveLinkClient::GetLastSavedPreset() const
+{
+	return LastSavedPreset.Get();
 }
 
 void FLiveLinkClient::Shutdown()

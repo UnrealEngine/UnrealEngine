@@ -201,6 +201,9 @@ public:
 	/** (Internal use only) Cache subject settings for a given subject. Currently no-op outside of LiveLinkHub. */
 	virtual void CacheSubjectSettings(const FLiveLinkSubjectKey& SubjectKey, ULiveLinkSubjectSettings* Settings) const {}
 
+	UE_API void SetLastSavedPreset(ULiveLinkPreset* InPreset);
+	UE_API ULiveLinkPreset* GetLastSavedPreset() const;
+
 protected:
 	/**
 	 * Add delegates that will be triggered for all subjects.
@@ -345,6 +348,9 @@ private:
 
 	/** Whether or not parent subject support is enabled. Parent subjects allow resampling data to a different subject's rate before rebroadcasting it. */
 	bool bEnableParentSubjects = false;
+
+	/** Tracks the last preset saved or loaded by the user in this session. */
+	TWeakObjectPtr<ULiveLinkPreset> LastSavedPreset;
 
 #if WITH_EDITOR
 	/** Delegate when a subject is evaluated. */
