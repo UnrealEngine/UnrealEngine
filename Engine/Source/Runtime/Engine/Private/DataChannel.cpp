@@ -42,6 +42,7 @@
 #include "Net/NetPing.h"
 #include "PacketHandler.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #if UE_NET_REPACTOR_NAME_DEBUG
 #include "Net/NetNameDebug.h"
@@ -59,7 +60,6 @@ DEFINE_LOG_CATEGORY(LogSecurity);
 DEFINE_LOG_CATEGORY_STATIC(LogNetPartialBunch, Warning, All);
 
 DECLARE_CYCLE_STAT(TEXT("ActorChan_CleanUp"), Stat_ActorChanCleanUp, STATGROUP_Net);
-DECLARE_CYCLE_STAT(TEXT("ActorChan_PostNetInit"), Stat_PostNetInit, STATGROUP_Net);
 DECLARE_CYCLE_STAT(TEXT("Channel ReceivedRawBunch"), Stat_ChannelReceivedRawBunch, STATGROUP_Net);
 DECLARE_CYCLE_STAT(TEXT("ActorChan_FindOrCreateRep"), Stat_ActorChanFindOrCreateRep, STATGROUP_Net);
 
@@ -3495,7 +3495,8 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 	// After all properties have been initialized, call PostNetInit. This should call BeginPlay() so initialization can be done with proper starting values.
 	if (Actor && bSpawnedNewActor)
 	{
-		SCOPE_CYCLE_COUNTER(Stat_PostNetInit);
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(PostNetInit);
+		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ActorChan_PostNetInit"), Stat_PostNetInit, STATGROUP_Net);
 		LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
