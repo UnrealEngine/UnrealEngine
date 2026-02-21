@@ -1860,6 +1860,12 @@ void BuildAllBufferOptimizations(FStaticMeshLODResources& StaticMeshLOD, const F
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BuildAllBufferOptimizations);
 
+	static const TConsoleVariableData<int32>* CVarDepthOnlyIndexBuffers = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportDepthOnlyIndexBuffers"));
+	static const TConsoleVariableData<int32>* CVarReversedIndexBuffers = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportReversedIndexBuffers"));
+
+	const bool bDepthOnlyIndexBuffers = !!CVarDepthOnlyIndexBuffers->GetValueOnAnyThread();
+	const bool bReversedIndexBuffers = !!CVarReversedIndexBuffers->GetValueOnAnyThread();
+
 	if (StaticMeshLOD.AdditionalIndexBuffers == nullptr)
 	{
 		StaticMeshLOD.AdditionalIndexBuffers = new FAdditionalStaticMeshIndexBuffers();
@@ -1868,7 +1874,7 @@ void BuildAllBufferOptimizations(FStaticMeshLODResources& StaticMeshLOD, const F
 	const EIndexBufferStride::Type IndexBufferStride = bNeeds32BitIndices ? EIndexBufferStride::Force32Bit : EIndexBufferStride::Force16Bit;
 
 	// Build the reversed index buffer.
-	if (LODBuildSettings.bBuildReversedIndexBuffer)
+	if (LODBuildSettings.bBuildReversedIndexBuffer && bReversedIndexBuffers)
 	{
 		TArray<uint32> InversedIndices;
 		const int32 IndexCount = IndexBuffer.Num();
@@ -1889,6 +1895,7 @@ void BuildAllBufferOptimizations(FStaticMeshLODResources& StaticMeshLOD, const F
 
 	// Build the depth-only index buffer.
 	TArray<uint32> DepthOnlyIndices;
+	if (bDepthOnlyIndexBuffers)
 	{
 		BuildOptimizationHelper::BuildDepthOnlyIndexBuffer(
 			DepthOnlyIndices,
@@ -1906,7 +1913,7 @@ void BuildAllBufferOptimizations(FStaticMeshLODResources& StaticMeshLOD, const F
 	}
 
 	// Build the inversed depth only index buffer.
-	if (LODBuildSettings.bBuildReversedIndexBuffer)
+	if (LODBuildSettings.bBuildReversedIndexBuffer && bReversedIndexBuffers && bDepthOnlyIndexBuffers)
 	{
 		TArray<uint32> ReversedDepthOnlyIndices;
 		const int32 IndexCount = DepthOnlyIndices.Num();
