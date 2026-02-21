@@ -2189,8 +2189,6 @@ bool FPluginManager::GetCodePluginsForProject(const FProjectDescriptor* ProjectD
 bool FPluginManager::ConfigureEnabledPluginForCurrentTarget(const FPluginReferenceDescriptor& FirstReference,
 	TMap<FString, FPlugin*>& EnabledPlugins, FStringView SourceOfPluginRequest, const TSet<FString>& AllowedOptionalDependencies)
 {
-	SCOPED_BOOT_TIMING("ConfigureEnabledPluginForCurrentTarget");
-
 	FConfigurePluginResultInfo ResultInfo;
 
 	if (ConfigureEnabledPluginForTarget(FirstReference, IProjectManager::Get().GetCurrentProject(), UE_APP_NAME,
