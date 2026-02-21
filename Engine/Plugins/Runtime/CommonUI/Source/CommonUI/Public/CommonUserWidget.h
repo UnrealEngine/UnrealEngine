@@ -45,6 +45,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CommonUserWidget)
 	UE_API void UnregisterScrollRecipientExternal(const UWidget* AnalogScrollRecipient);
 
+#if WITH_EDITOR
+	UE_API virtual class UWorld* GetWorld() const override;
+#endif
+
 public:
 
 	const TArray<FUIActionBindingHandle>& GetActionBindings() const { return ActionBindings; }

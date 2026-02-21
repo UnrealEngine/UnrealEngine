@@ -2,6 +2,10 @@
 
 #include "CommonUserWidget.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 #include "Engine/GameInstance.h"
 #include "CommonInputSubsystem.h"
 #include "CommonUISubsystemBase.h"
@@ -211,5 +215,17 @@ void UCommonUserWidget::NativeDestruct()
 const FText UCommonUserWidget::GetPaletteCategory()
 {
 	return CommonWidgetPaletteCategories::Default;
+}
+
+UWorld* UCommonUserWidget::GetWorld() const
+{
+	UWorld* World = Super::GetWorld();
+
+	if (!World && (GEditor && !GEditor->PlayWorld) && !GIsPlayInEditorWorld)
+	{
+		return GWorld;
+	}
+
+	return World;
 }
 #endif // WITH_EDITOR
