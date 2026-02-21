@@ -262,13 +262,12 @@ namespace PerfSummaries
 
 	class HtmlSection
 	{
-		public HtmlSection(string titleIn, bool bStartCollapsedIn, string elementIdIn = null, int headingLevel=2, int inDisplayWidth=1400)
+		public HtmlSection(string titleIn, bool bStartCollapsedIn, string elementIdIn = null, int headingLevel=2)
 		{
 			title = titleIn;
 			bStartCollapsed = bStartCollapsedIn;
 			elementId = elementIdIn;
 			headingType = "h" + headingLevel.ToString();
-			displayWidth = inDisplayWidth;
 		}
 
 		public void WriteLine(string text) 
@@ -319,17 +318,17 @@ namespace PerfSummaries
 				{
 					htmlFile.WriteLine("<a name='" + elementId + "'></a>");
 					extraHeadingAttributes = "id='" + elementId + "'";
-					htmlFile.WriteLine("<div class='sectionAnchorDiv' style='max-width:"+ displayWidth.ToString()+"px'>");
-					htmlFile.WriteLine("<a href='#" + elementId + "' class='sectionAnchorLink'>#</a>");
-					htmlFile.WriteLine("</div>");
+
+					extraHeadingAttributes += "style='display: inline-block;vertical-align: middle'";
+					htmlFile.WriteLine("<br>");
+					htmlFile.WriteLine("<a href='#" + elementId + "' class='sectionAnchorLink sectionAnchorText-" + headingType+"'>#</a>");
+
 				}
 
 				htmlFile.WriteLine("<"+ headingType + " class='" + headingClass + "' "+ extraHeadingAttributes + ">" + title + "</"+ headingType + ">");
 
 				htmlFile.WriteLine("<div class='" + divClass + "'>");
 				htmlFile.WriteLine("<div class='collapsibleSectionInner'>");
-
-
 			}
 		}
 
@@ -349,7 +348,6 @@ namespace PerfSummaries
 		bool bStartCollapsed;
 		string elementId;
 		string headingType;
-		int displayWidth;
 	};
 
 

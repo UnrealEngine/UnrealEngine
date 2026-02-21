@@ -27324,6 +27324,11 @@
             Detailed response
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Server.PreflightConfigResponse.Warnings">
+            <summary>
+            Warnings generated during config processing (e.g. diamond include dependencies)
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Server.ServerStatusSubsystem">
             <summary>
             Status for a subsystem within Horde

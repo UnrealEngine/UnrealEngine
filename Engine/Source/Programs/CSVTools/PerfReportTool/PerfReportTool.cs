@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.269.0";
+		private static string VersionString = "4.269.1";
 
 		public static string Get() { return VersionString; }
 	};
@@ -1617,18 +1617,20 @@ namespace PerfReportTool
 				htmlFile.WriteLine("      .collapsibleHeading { background-color: #ffffff; cursor: pointer; width: fit-content; border: none; text-align: left; outline: none; display: flex; justify-content: flex-start; align-items: flex-end; flex-direction: row; flex-wrap: nowrap; }");
 				htmlFile.WriteLine("      .expanded { background-color: #fff; }");
 				htmlFile.WriteLine("      .collapsibleHeading:hover { background-color: #c4c4c4; }");
-				htmlFile.WriteLine("      .collapsibleHeading:after { content: '\u25B2'; font-size: 14px; color: #4d4d4d; font-variant: normal; float: right; margin-left: 5px;}");
+				htmlFile.WriteLine("      .collapsibleHeading:after { content: '\u25B2'; font-size: 14px; color: #4d4d4d; font-variant: normal; float: right; margin-left: 14px;}");
 				htmlFile.WriteLine("      .collapsibleHeading.expanded:after { content: '\u25BC'; }");
-				htmlFile.WriteLine("      .collapsibleSection { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.2s ease-out; }");
+				htmlFile.WriteLine("      .collapsibleSection { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.2s ease-out; margin-left:5px }");
 				htmlFile.WriteLine("      .collapsibleSection.expanded { grid-template-rows: 1fr; }");
 				htmlFile.WriteLine("      .collapsibleSectionInner { overflow: auto; overflow-y: hidden; }");
 
 				// Section anchors
-				htmlFile.WriteLine("      .sectionAnchorLink {margin-left:auto; position:relative; top:32px}");
-				htmlFile.WriteLine("      .sectionAnchorDiv {display:flex; align-items:baseline}");
+				htmlFile.WriteLine("      .sectionAnchorLink {font-size:16px; color:#808080; text-decoration:none;display: inline-block;vertical-align:-4px}");
+				htmlFile.WriteLine("      .sectionAnchorText-h1 {font-size:16px}");
+				htmlFile.WriteLine("      .sectionAnchorText-h2 {font-size:14px}");
+				htmlFile.WriteLine("      .sectionAnchorText-h3 {font-size:12px}");
 
 				htmlFile.WriteLine("    </style>");
-				htmlFile.WriteLine("  </head>");
+				htmlFile.WriteLine("  </head>");  
 				htmlFile.WriteLine("  <body>");
 				htmlFile.WriteLine("  <h1 name='top'>" + titleStr + "</h1>");
 
@@ -1707,7 +1709,7 @@ namespace PerfReportTool
 				summaries[i].SetReportSummaryIndex(i);
 			}
 
-				// If the reporttype has summary info, then write out the summary]
+			// If the reporttype has summary info, then write out the summary]
 			foreach (Summary summary in summaries)
 			{
 				bool bWriteHtml = htmlFile != null && !summary.bHideInDetailedReport;
@@ -1761,7 +1763,7 @@ namespace PerfReportTool
 					ReportGraph graph = csvSvgInfo.Graph;
 
 					string svgTitle = graph.title;
-					HtmlSection htmlSection = new HtmlSection(svgTitle, false, StripSpaces(svgTitle), 3, graph.settings.width.value);
+					HtmlSection htmlSection = new HtmlSection(svgTitle, false, StripSpaces(svgTitle), 3);
 
 					if (csvSvgInfo.Format == CsvSvgInfo.GraphFormat.Inline)
 					{
