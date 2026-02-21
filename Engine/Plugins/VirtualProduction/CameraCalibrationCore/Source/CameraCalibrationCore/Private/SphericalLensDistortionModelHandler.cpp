@@ -62,7 +62,8 @@ FVector2D USphericalLensDistortionModelHandler::ComputeDistortedUV(const FVector
 		return InScreenUV;
 	}
 
-	FVector2D X = (InScreenUV - CxCy) / FxFy;
+	// @todo distortion offset to replace the 0.5 below
+	FVector2D X = (InScreenUV - FVector2D(0.5f, 0.5f)) / FxFy; // normalized coords (undistorted)
 
 	const float R2 = X.X * X.X + X.Y * X.Y;
 	const float R4 = R2 * R2;
@@ -80,8 +81,7 @@ FVector2D USphericalLensDistortionModelHandler::ComputeDistortedUV(const FVector
 
 	X = X * Radial + Tangential;
 
-	// Distortion reprojection + sensor shift
-	return X * FxFy + CxCy + (CxCy - FVector2D(0.5f, 0.5f));
+	return X * FxFy + CxCy; // distorted UV
 }
 
 FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVector2D& DistortedUV) const
@@ -94,9 +94,7 @@ FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVect
 		return DistortedUV;
 	}
 
-	// Undo sensor shift before undistorting
-	const FVector2D Unshifted = DistortedUV - (CxCy - FVector2D(0.5f, 0.5f));
-	const FVector2D Pd = (Unshifted - CxCy) / FxFy;
+	const FVector2D Pd = (DistortedUV - CxCy) / FxFy;
 
 	FVector2D P = Pd; // initial guess
 
@@ -123,7 +121,8 @@ FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVect
 		P = (Pd - Tangential) * InvRadial;
 	}
 
-	return P * FxFy + CxCy;
+	// @todo distortion offset to replace the 0.5 below
+	return P * FxFy + FVector2D(0.5f, 0.5f); // undistorted UV
 }
 
 void USphericalLensDistortionModelHandler::InitDistortionMaterials()

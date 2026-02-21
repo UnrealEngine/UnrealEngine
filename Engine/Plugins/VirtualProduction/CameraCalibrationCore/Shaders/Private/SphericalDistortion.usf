@@ -24,8 +24,10 @@ float P2;
 
 float2 SphericalDistort(float2 InputUV)
 {
-	float x_prime = (InputUV.x - ImageCenter.x) / FocalLength.x;
-	float y_prime = (InputUV.y - ImageCenter.y) / FocalLength.y;
+	// @todo Distortion offset to replace the 0.5 below
+
+	float x_prime = (InputUV.x - 0.5) / FocalLength.x;
+	float y_prime = (InputUV.y - 0.5) / FocalLength.y;
 
 	float x_prime2 = x_prime * x_prime;
 	float y_prime2 = y_prime * y_prime;
@@ -94,10 +96,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	UndistortedUV = ((UndistortedUV - 0.5) * InverseOverscan * CameraOverscan) + 0.5;
 	
 	float2 DistortedUV = TryDistort(UndistortedUV);
-
-	// Bake principal point projection offset (sensor shift)
-	DistortedUV += ImageCenter - 0.5;
-
-	// Compute the UV displacement and scale it by the CameraOverscan to account for the increased resolution of the overscanned scene texture
+	
+	// Compute the UV displacement and scale it by the CameraOverscan to account for the increased resolution of the overscanned scene texture 
 	OutDistortionMap[DispatchThreadId.xy] = (DistortedUV - UndistortedUV) / CameraOverscan;
 }
