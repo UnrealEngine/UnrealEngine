@@ -34,7 +34,6 @@
 #include "Net/NetworkGranularMemoryLogging.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
-#include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DemoNetDriver)
 
@@ -3517,8 +3516,6 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 
 			// BeginPlay
 			{
-				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(PostNetInit);
-				QUICK_SCOPE_CYCLE_COUNTER(Stat_PostNetInit);
 				LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
 				LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
 				LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);

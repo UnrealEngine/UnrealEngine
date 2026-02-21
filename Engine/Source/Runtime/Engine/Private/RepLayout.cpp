@@ -4671,7 +4671,7 @@ void FRepLayout::CallRepNotifies(FReceivingRepState* RepState, UObject* Object) 
 		return;
 	}
 
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RepNotifies_Generic);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Generic_RepNotifies);
 
 	FRepShadowDataBuffer ShadowData(RepState->StaticBuffer.GetData());
 	FRepObjectDataBuffer ObjectData(Object);
