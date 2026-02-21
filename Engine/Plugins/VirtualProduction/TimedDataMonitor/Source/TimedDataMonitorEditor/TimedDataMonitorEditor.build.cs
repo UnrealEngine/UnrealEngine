@@ -8,6 +8,9 @@ public class TimedDataMonitorEditor : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetRegistry",
+				"AssetTools",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
 				"EditorFramework",
@@ -15,6 +18,9 @@ public class TimedDataMonitorEditor : ModuleRules
 				"Engine",
 				"EditorStyle",
 				"InputCore",
+				"LiveLink",
+				"LiveLinkInterface",
+				"MediaFrameworkUtilities",
 				"MessageLog",
 				"Projects",
 				"Settings",
