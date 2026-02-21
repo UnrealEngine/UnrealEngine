@@ -13,6 +13,7 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVJSONHelper.h"
+#include "Misc/Paths.h"
  
 UPVImporterSettings::UPVImporterSettings()
 {
