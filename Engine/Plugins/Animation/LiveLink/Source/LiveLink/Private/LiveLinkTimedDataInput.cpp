@@ -196,11 +196,6 @@ void FLiveLinkTimedDataInput::SetDataBufferSize(int32 BufferSize)
 	}
 }
 
-UObject* FLiveLinkTimedDataInput::GetSettingsObject() const
-{
-	return LiveLinkClient->GetSourceSettings(Source);
-}
-
 #if WITH_EDITOR
 const FSlateBrush* FLiveLinkTimedDataInput::GetDisplayIcon() const
 {

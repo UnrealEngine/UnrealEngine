@@ -17,7 +17,6 @@
 class ITimedDataInput;
 class ITimedDataInputChannel;
 class SWidget;
-class UObject;
 struct FSlateBrush;
 
 
@@ -142,12 +141,6 @@ public:
 
 	/** Convert frame offset to second offset using this input's framerate. */
 	TIMEMANAGEMENT_API double ConvertFrameOffsetInSecondOffset(double Frames) const;
-
-	/** Get the UObject that owns the settings for this input, for saving purposes. */
-	virtual UObject* GetSettingsObject() const
-	{
-		return nullptr;
-	}
 
 #if WITH_EDITOR
 	/** Get the icon that represent the input. */

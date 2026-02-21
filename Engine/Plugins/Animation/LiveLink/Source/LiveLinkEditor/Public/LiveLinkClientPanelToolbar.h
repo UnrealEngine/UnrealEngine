@@ -48,8 +48,6 @@ private:
 	TSharedRef<SWidget> OnPresetGeneratePresetsMenu();
 	/** Handles saving a preset to disk. */
 	void OnSaveAsPreset();
-	/** Saves the current preset, or falls back to Save As if none has been loaded. */
-	FReply OnSavePreset();
 	/** Handles importing a preset from disk. */
 	void OnImportPreset(const FAssetData& InPreset);
 	/** Handles reverting changes to a preset. */
@@ -60,6 +58,8 @@ private:
 private:
 	/** Cached livelink client. */
 	FLiveLinkClient* Client;
+	/** Last LiveLink preset that's been loaded. */
+	TWeakObjectPtr<ULiveLinkPreset> LiveLinkPreset;
 	/** Parent window override used for creating asset dialogs when running in LiveLinkHub. */
 	TSharedPtr<SWindow> ParentWindowOverride;
 };

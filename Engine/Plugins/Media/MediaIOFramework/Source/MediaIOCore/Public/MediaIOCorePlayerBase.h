@@ -164,7 +164,6 @@ public:
 	UE_API virtual void AddChannel(ITimedDataInputChannel* Channel) override;
 	UE_API virtual void RemoveChannel(ITimedDataInputChannel * Channel) override;
 	UE_API virtual bool SupportsSubFrames() const override;
-	UE_API virtual UObject* GetSettingsObject() const override;
 
 public:
 	/** Class used to pass information about current frame for sample picking.*/
@@ -330,9 +329,6 @@ protected:
 
 	/** Open color IO conversion data. */
 	TSharedPtr<struct FOpenColorIOColorConversionSettings> OCIOSettings;
-
-	/** The media source that opened this player, for settings persistence. */
-	TWeakObjectPtr<UObject> MediaSourceObject;
 
 	/** Whether media playback should be framelocked to the engine's timecode */
 	bool bFramelock = false;

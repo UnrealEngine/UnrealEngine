@@ -25,15 +25,5 @@
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}
-	],
-	"Plugins": [
-		{
-			"Name": "LiveLink",
-			"Enabled": true
-		},
-		{
-			"Name": "MediaFrameworkUtilities",
-			"Enabled": true
-		}
 	]
 }

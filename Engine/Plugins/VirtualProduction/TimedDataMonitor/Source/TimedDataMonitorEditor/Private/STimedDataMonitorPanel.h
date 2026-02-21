@@ -11,10 +11,9 @@
 
 enum class ETimedDataMonitorTimeCorrectionReturnCode : uint8;
 
+
 struct FSlateBrush;
 struct FTimedDataMonitorCalibrationResult;
-
-class FLiveLinkClient;
 class FTabManager;
 class FTimedDataMonitorCalibration;
 class FWorkspaceItem;
@@ -23,7 +22,6 @@ class STimedDataGenlock;
 class STimedDataInputListView;
 class STimedDataTimecodeProvider;
 class SWidget;
-class ULiveLinkPreset;
 
 enum class ETimedDataMonitorEvaluationState : uint8;
 
@@ -48,12 +46,6 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	void RequestRefresh() { bRefreshRequested = true; }
-
-	/** Flags that monitored input settings have been modified and need saving. */
-	void MarkSettingsDirty()
-	{
-		bSettingsDirty = true;
-	}
 
 private:
 	FReply OnCalibrateClicked();
@@ -91,17 +83,6 @@ private:
 	ETimedDataMonitorTimeCorrectionReturnCode ApplyTimeCorrection(const FTimedDataMonitorInputIdentifier& InputIndentifier);
 	FReply OnCancelCalibration();
 
-	/** Saves the tracked preset and modified input settings, or falls back to Save As if no preset is tracked. */
-	FReply OnSavePreset();
-	/** Opens a Save As dialog to create a new Live Link preset and saves all input settings. */
-	void OnSaveAsPreset();
-	/** Collects packages from all monitored inputs that have a settings object (e.g. media sources). */
-	void CollectInputSettingsPackages(TArray<UPackage*>& OutPackages);
-	/** Returns Icons.SaveChanged when dirty, Icons.Save otherwise. */
-	const FSlateBrush* GetSaveButtonBrush() const;
-	/** Returns the Live Link client from modular features, or nullptr. */
-	FLiveLinkClient* GetLiveLinkClient() const;
-
 private:
 	TSharedPtr<STimedDataGenlock> TimedDataGenlockWidget;
 	TSharedPtr<STimedDataTimecodeProvider> TimedDataTimecodeWidget;
@@ -119,7 +100,5 @@ private:
 	TUniquePtr<FTimedDataMonitorCalibration> MonitorCalibration;
 
 	bool bRefreshRequested = true;
-	/** True when monitored input settings have been modified since last save. */
-	bool bSettingsDirty = false;
 	double LastCachedValueUpdateTime = 0.0;
 };

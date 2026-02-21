@@ -123,26 +123,6 @@ void SLiveLinkClientPanelToolbar::Construct(const FArguments& Args, FLiveLinkCli
 				]
 			]
 
-			// Save preset button
-			+ SHorizontalBox::Slot()
-			.Padding(8.f, 0.f, 0.f, 0.f)
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Center)
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.ToolTipText(LOCTEXT("SavePreset_Tip", "Save the current Live Link preset"))
-				.ForegroundColor(FSlateColor::UseForeground())
-				.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-				.OnClicked(this, &SLiveLinkClientPanelToolbar::OnSavePreset)
-				.Visibility(Args._ShowPresetPicker ? EVisibility::Visible : EVisibility::Collapsed)
-				[
-					SNew(STextBlock)
-					.Font(FAppStyle::Get().GetFontStyle("FontAwesome.11"))
-					.Text(FEditorFontGlyphs::Floppy_O)
-				]
-			]
-
 			+ SHorizontalBox::Slot()
 			[
 				SNew(SSpacer)
@@ -328,7 +308,7 @@ void SLiveLinkClientPanelToolbar::OnSaveAsPreset()
 
 		FEditorFileUtils::PromptForCheckoutAndSave({ NewPackage }, false, false);
 	}
-	Client->SetLastSavedPreset(NewPreset);
+	LiveLinkPreset = NewPreset;
 }
 
 
@@ -354,24 +334,7 @@ void SLiveLinkClientPanelToolbar::OnImportPreset(const FAssetData& InPreset)
 		FScopedTransaction Transaction(LOCTEXT("ImportPreset_Transaction", "Import Live Link Preset"));
 		ImportedPreset->ApplyToClientLatent();
 	}
-	Client->SetLastSavedPreset(ImportedPreset);
-}
-
-FReply SLiveLinkClientPanelToolbar::OnSavePreset()
-{
-	ULiveLinkPreset* CurrentPreset = Client->GetLastSavedPreset();
-	if (!CurrentPreset)
-	{
-		OnSaveAsPreset();
-		return FReply::Handled();
-	}
-
-	FScopedTransaction Transaction(LOCTEXT("SavePreset", "Save Preset"));
-	CurrentPreset->BuildFromClient();
-	CurrentPreset->MarkPackageDirty();
-	FEditorFileUtils::PromptForCheckoutAndSave({ CurrentPreset->GetPackage() }, false, false);
-
-	return FReply::Handled();
+	LiveLinkPreset = ImportedPreset;
 }
 
 FReply SLiveLinkClientPanelToolbar::OnRevertChanges()
@@ -383,7 +346,7 @@ FReply SLiveLinkClientPanelToolbar::OnRevertChanges()
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RevertChanges_Transaction", "Revert Changes"));
-	ULiveLinkPreset* CurrentPreset = Client->GetLastSavedPreset();
+	ULiveLinkPreset* CurrentPreset = LiveLinkPreset.Get();
 	if (CurrentPreset)
 	{
 		CurrentPreset->ApplyToClientLatent();
@@ -394,7 +357,7 @@ FReply SLiveLinkClientPanelToolbar::OnRevertChanges()
 
 bool SLiveLinkClientPanelToolbar::HasLoadedLiveLinkPreset() const
 {
-	return Client->GetLastSavedPreset() != nullptr;
+	return LiveLinkPreset.IsValid();
 }
 
 

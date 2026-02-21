@@ -106,7 +106,6 @@ public:
 
 	void RequestRefresh();
 	void UpdateCachedValue();
-	void MarkSettingsDirty();
 
 	FTimedDataMonitorInputIdentifier GetSelectedInputIdentifier() const;
 

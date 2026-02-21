@@ -218,7 +218,6 @@ bool FMediaIOCorePlayerBase::Open(const FString& Url, const IMediaOptions* Optio
 	ITimeManagementModule::Get().GetTimedDataInputCollection().Add(this);
 
 	OpenUrl = Url;
-	MediaSourceObject = const_cast<UObject*>(Options->ToUObject());
 	const bool bReadMediaOptions = ReadMediaOptions(Options);
 
 	// When AutoDetect is true, we can't create textures now as we don't know the video format.
@@ -1020,15 +1019,6 @@ void FMediaIOCorePlayerBase::SetEvaluationType(ETimedDataInputEvaluationType Eva
 	{
 		BaseSettings.EvaluationType = GetEvaluationType();
 		SetupSampleChannels();
-
-		if (UCaptureCardMediaSource* CaptureSource = Cast<UCaptureCardMediaSource>(MediaSourceObject.Get()))
-		{
-			CaptureSource->EvaluationType = EvaluationType;
-			if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
-			{
-				CaptureSource->bUseTimeSynchronization = true;
-			}
-		}
 	}
 }
 
@@ -1064,6 +1054,7 @@ void FMediaIOCorePlayerBase::SetEvaluationOffsetInSeconds(double Offset)
 
 	case EMediaIOSampleEvaluationType::Timecode:
 	{
+		//Media doesn't support subframes playback (interpolation between frames) so offsets are always in full frame
 		const double FrameOffset = ITimedDataInput::ConvertSecondOffsetInFrameOffset(Offset, VideoFrameRate);
 		FrameDelay = FMath::CeilToInt(FrameOffset);
 		break;
@@ -1072,12 +1063,6 @@ void FMediaIOCorePlayerBase::SetEvaluationOffsetInSeconds(double Offset)
 	default:
 		checkNoEntry();
 		break;
-	}
-
-	if (UTimeSynchronizableMediaSource* Source = Cast<UTimeSynchronizableMediaSource>(MediaSourceObject.Get()))
-	{
-		Source->FrameDelay = FrameDelay;
-		Source->TimeDelay = TimeDelay;
 	}
 }
 
@@ -1105,11 +1090,6 @@ void FMediaIOCorePlayerBase::RemoveChannel(ITimedDataInputChannel* Channel)
 bool FMediaIOCorePlayerBase::SupportsSubFrames() const
 {
 	return false;
-}
-
-UObject* FMediaIOCorePlayerBase::GetSettingsObject() const
-{
-	return MediaSourceObject.Get();
 }
 
 void FMediaIOCorePlayerBase::AddAudioSample(const TSharedRef<FMediaIOCoreAudioSampleBase>& Sample)
