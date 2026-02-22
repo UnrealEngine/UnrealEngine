@@ -7,6 +7,17 @@
  * COMMON FUNCTIONS *
  ********************/
 
+// Hash preservation for authentication flow
+function preserveHashForAuth() {
+	if (window.location.hash) {
+		try {
+			sessionStorage.setItem('robomerge_auth_hash', window.location.hash);
+		} catch (e) {
+			console.warn('Failed to preserve hash in sessionStorage:', e);
+		}
+	}
+}
+
 // Global user information map
 let robomergeUser
 let helpPageURL = '/help'
@@ -1994,4 +2005,7 @@ if (!onLoginPage) {
 			}
 		}
 	});
+
+	// Preserve hash before potential auth redirect
+	preserveHashForAuth();
 }
