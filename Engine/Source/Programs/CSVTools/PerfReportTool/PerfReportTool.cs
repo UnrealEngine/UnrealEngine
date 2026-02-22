@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.269.1";
+		private static string VersionString = "4.269.2";
 
 		public static string Get() { return VersionString; }
 	};
@@ -1619,12 +1619,12 @@ namespace PerfReportTool
 				htmlFile.WriteLine("      .collapsibleHeading:hover { background-color: #c4c4c4; }");
 				htmlFile.WriteLine("      .collapsibleHeading:after { content: '\u25B2'; font-size: 14px; color: #4d4d4d; font-variant: normal; float: right; margin-left: 14px;}");
 				htmlFile.WriteLine("      .collapsibleHeading.expanded:after { content: '\u25BC'; }");
-				htmlFile.WriteLine("      .collapsibleSection { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.2s ease-out; margin-left:5px }");
+				htmlFile.WriteLine("      .collapsibleSection { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.2s ease-out }");
 				htmlFile.WriteLine("      .collapsibleSection.expanded { grid-template-rows: 1fr; }");
-				htmlFile.WriteLine("      .collapsibleSectionInner { overflow: auto; overflow-y: hidden; }");
+				htmlFile.WriteLine("      .collapsibleSectionInner { overflow: auto; overflow-y: hidden }");
 
 				// Section anchors
-				htmlFile.WriteLine("      .sectionAnchorLink {font-size:16px; color:#808080; text-decoration:none;display: inline-block;vertical-align:-4px}");
+				htmlFile.WriteLine("      .sectionAnchorLink { color:#808080; text-decoration:none;display: inline-block; vertical-align:-4px; margin-right:-2px; margin-left:-2px }");
 				htmlFile.WriteLine("      .sectionAnchorText-h1 {font-size:16px}");
 				htmlFile.WriteLine("      .sectionAnchorText-h2 {font-size:14px}");
 				htmlFile.WriteLine("      .sectionAnchorText-h3 {font-size:12px}");
@@ -1824,7 +1824,7 @@ namespace PerfReportTool
 					htmlSection.WriteToFile(htmlFile);
 				}
 
-				htmlFile.WriteLine("<a href='#top'>Back to top \u2191</a>");
+				htmlFile.WriteLine("<br><a href='#top'>Back to top \u2191</a>");
 
 
 				if (GetBoolArg("noWatermarks"))

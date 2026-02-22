@@ -262,11 +262,12 @@ namespace PerfSummaries
 
 	class HtmlSection
 	{
-		public HtmlSection(string titleIn, bool bStartCollapsedIn, string elementIdIn = null, int headingLevel=2)
+		public HtmlSection(string titleIn, bool bStartCollapsedIn, string elementIdIn = null, int headingLevelIn=2)
 		{
 			title = titleIn;
 			bStartCollapsed = bStartCollapsedIn;
 			elementId = elementIdIn;
+			headingLevel = headingLevelIn;
 			headingType = "h" + headingLevel.ToString();
 		}
 
@@ -328,7 +329,14 @@ namespace PerfSummaries
 				htmlFile.WriteLine("<"+ headingType + " class='" + headingClass + "' "+ extraHeadingAttributes + ">" + title + "</"+ headingType + ">");
 
 				htmlFile.WriteLine("<div class='" + divClass + "'>");
-				htmlFile.WriteLine("<div class='collapsibleSectionInner'>");
+
+				string extraSectionAttributes = "";
+				// If this is a main section then add padding
+				if (headingLevel <= 2)
+				{
+					extraSectionAttributes += "style='margin-left:12px'";
+				}
+				htmlFile.WriteLine("<div class='collapsibleSectionInner' "+ extraSectionAttributes + ">");
 			}
 		}
 
@@ -346,6 +354,7 @@ namespace PerfSummaries
 		StringBuilder pendingLine = new StringBuilder();
 		List<string> lines = new List<string>();
 		bool bStartCollapsed;
+		int headingLevel;
 		string elementId;
 		string headingType;
 	};
