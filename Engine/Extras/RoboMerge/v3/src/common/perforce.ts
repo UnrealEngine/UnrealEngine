@@ -891,6 +891,27 @@ export class PerforceContext {
 		return null
 	}
 
+	async deleteWorkspace(workspaceName: string, edgeServerAddress?: string) {
+		let result
+		try {
+			await this.execAndParse(null, ['client', '-d', workspaceName], {serverAddress: edgeServerAddress});
+		}
+		catch (reason) {
+			if (!isExecP4Error(reason)) {
+				throw reason
+			}
+			const [err, output] = reason
+
+			// delete succeeds with an error because ... sigh
+			if (!output.trim().startsWith('Client') ||
+				!output.trim().endsWith('deleted.')) {
+				throw err
+			}
+			result = output;			
+		}
+		return result
+	}
+
 	async reloadWorkspace(workspaceName: string, edgeServerAddress?: string) {
 		let result
 		try {

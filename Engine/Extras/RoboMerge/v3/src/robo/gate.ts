@@ -474,15 +474,13 @@ export class Gate {
 		const p4 = this.context.p4!
 	
 		const workspaceQueryResult = await p4.find_workspace_by_name(workspace.name, {includeUnloaded: true})
-		if (workspaceQueryResult.length === 0) {
-			await p4.newWorkspace(workspace.name, {
-				Stream: stream,
-				Root: workspace.directory
-			})
+		if (workspaceQueryResult.length === 1) {
+			await p4.deleteWorkspace(workspace.name)
 		}
-		else if (workspaceQueryResult[0].IsUnloaded) {
-			await p4.reloadWorkspace(workspace.name)
-		}
+		await p4.newWorkspace(workspace.name, {
+			Stream: stream,
+			Root: workspace.directory
+		})
 	
 		const syncResult = await p4.sync(workspace, lastGoodCLPath, {opts:[P4_FORCE]})
 		if (!syncResult || syncResult.length != 1) {

@@ -451,17 +451,13 @@ async function init(logger: ContextualLogger) {
 			devMode: args.devMode
 		}
 
-		// Ensure we have a workspace for branch specs
+		// Ensure we have a workspace for branch specs and that it points to the correct root path
 		const workspace = await p4.find_workspace_by_name(args.branchSpecsWorkspace, {includeUnloaded: true})
-		if (workspace.length === 0) {
-			logger.info(`Cannot find workspace ${args.branchSpecsWorkspace}, creating a new one.`)
-
-			if ((await lookupStream(args.branchSpecsRootPath)).length > 0) {
-				await p4.newBranchSpecWorkspace(autoUpdaterConfig.workspace, args.branchSpecsRootPath)
-			}
+		if (workspace.length === 1) {
+			await p4.deleteWorkspace(args.branchSpecsWorkspace)
 		}
-		else if (workspace[0].IsUnloaded) {
-			await p4.reloadWorkspace(args.branchSpecsWorkspace)
+		if ((await lookupStream(args.branchSpecsRootPath)).length > 0) {
+			await p4.newBranchSpecWorkspace(autoUpdaterConfig.workspace, args.branchSpecsRootPath)
 		}
 
 		// make sure we've got the latest branch specs
