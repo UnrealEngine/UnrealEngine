@@ -93,7 +93,7 @@
     flex-direction: column;
     font-weight: 550;
     width: 100%;
-    overflow: auto;
+    overflow: visible; /* Changed from auto to allow CL menu dropdowns to extend beyond cell */
   }
   
   /* Status */
@@ -114,6 +114,7 @@
   /* Last Changelist */
   .lastchangecell {
     flex: 0 0 8em;
+    overflow: visible !important; /* Allow CL menu dropdowns to extend beyond cell */
   }
 
   /* Cell formatting */
@@ -200,10 +201,13 @@
     line-height: normal;
     border: 2px solid gainsboro;
     font-size: 0.8rem;
+    overflow: visible;
+    position: relative;
   }
 
   .namecell .info-block p {
     margin-top: .5em;
+    overflow: visible;
   }
 
   .info-block.pause {

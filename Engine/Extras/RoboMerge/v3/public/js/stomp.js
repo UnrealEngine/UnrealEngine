@@ -82,7 +82,7 @@ function stompVerify() {
                 $(this).text(targetBranchName)
             })
             $('.changelist').each(function() {
-                $(this).text(requestedBranchCl)
+                $(this).html(makeClMenuButton(requestedBranchCl, requestedNode.swarmURL))
             })
 
             // Data all verified, time to perform the node operation.
@@ -214,9 +214,9 @@ function transitionDisplayStompResults() {
 function visualizeChangelist(changelist, changelistData, swarmURL) {
     const changelistDiv = $(`<div id="${changelist}" class="stomp-visual">`)
     if (robomergeUser && changelistData.author.toLowerCase() === robomergeUser.userName.toLowerCase()) {
-        changelistDiv.append($('<h3>').html(`${makeClLink(changelist, swarmURL)} by <strong>you</strong>`))
+        changelistDiv.append($('<h3>').html(`${makeClMenuButton(changelist, swarmURL)} by <strong>you</strong>`))
     } else {
-        changelistDiv.append($('<h3>').html(`${makeClLink(changelist, swarmURL)} by ${changelistData.author}`))
+        changelistDiv.append($('<h3>').html(`${makeClMenuButton(changelist, swarmURL)} by ${changelistData.author}`))
     }
     changelistDiv.append($('<hr style="margin-top:0em; border-width: 2px;">'))
 
@@ -248,10 +248,10 @@ function visualizeChangelist(changelist, changelistData, swarmURL) {
 }
 
 function displayLimitedInfoModeWarning(requestedBranchCl, stompJson) {
-    const linkToSwarm = makeClLink(requestedBranchCl, stompJson.swarmURL, `CL ${requestedBranchCl}`)
+    const linkToSwarm = makeClMenuButton(requestedBranchCl, stompJson.swarmURL, { alias: `${requestedBranchCl}` })
 
     $('#limitedInfoModeWarning').removeClass('initiallyHidden')
-    $('#limitedInfoClMessage').html(`${linkToSwarm} exceeds the analysis limit.`)
+    $('#limitedInfoClMessage').html(`CL ${linkToSwarm} exceeds the analysis limit.`)
 }
 
 function visualizeStompVerification(requestedBranchCl, stompJson) {
@@ -324,7 +324,7 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
         }
     }
 
-    const linkToSwarm = makeClLink(requestedBranchCl, stompJson.swarmURL, `CL ${requestedBranchCl}`)
+    const linkToSwarm = makeClMenuButton(requestedBranchCl, stompJson.swarmURL, { alias: `${requestedBranchCl}` })
 
     if (encounteredStompedRevisionsCalculationIssues) {
         $('#stompedRevisionsIssuesDiv').removeClass('initiallyHidden')
@@ -334,7 +334,7 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
     if (!stompJson.remainingAllBinary) {
         $('#verificationNotAllBinary').removeClass('initiallyHidden')
         $('#resultVisualization').append(
-            $('<h5 class="centered-text">').html(`Robomerge cannot proceed with the stomp request using ${linkToSwarm}. The following changelists contain unstompable changes due to the presence of text files:`)
+            $('<h5 class="centered-text">').html(`Robomerge cannot proceed with the stomp request using CL ${linkToSwarm}. The following changelists contain unstompable changes due to the presence of text files:`)
         )
     } 
 
@@ -344,19 +344,30 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
             $('#mixedMergeWarning').removeClass('initiallyHidden')
         }
 
-        // Display valid request
-        $('#resultVisualization').append(
-            $('<h5 class="centered-text">').html(
-                `The following changelists will be affected after stomping changes with files from ${linkToSwarm}:`
-            )
-        )
-    }
+        // Check if we have any changelists to display
+        const sortedKeys = Object.keys(clDict).sort()
 
-    // Now display each changelist
-    const sortedKeys = Object.keys(clDict).sort()
-    sortedKeys.forEach(function(key) {
-        $('#resultVisualization').append(visualizeChangelist(key, clDict[key], stompJson.swarmURL))
-    })
+        if (sortedKeys.length > 0) {
+            // Display valid request with changelists
+            $('#resultVisualization').append(
+                $('<h5 class="centered-text">').html(
+                    `The following changelists will be affected after stomping changes with files from CL ${linkToSwarm}:`
+                )
+            )
+
+            // Display each changelist
+            sortedKeys.forEach(function(key) {
+                $('#resultVisualization').append(visualizeChangelist(key, clDict[key], stompJson.swarmURL))
+            })
+        } else {
+            // No changelists to display
+            $('#resultVisualization').append(
+                $('<h5 class="centered-text">').html(
+                    `Unable to calculate which, if any, changelists will be affected by stomping changes with files from CL ${linkToSwarm}`
+                )
+            )
+        }
+    }
 }
 
 function stompFailure(message) {
