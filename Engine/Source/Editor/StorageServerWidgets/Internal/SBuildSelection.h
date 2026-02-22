@@ -92,7 +92,7 @@ private:
 	EBuildType GetSelectedBuildType() const;
 	void RebuildLists();
 	void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
-	void ConditionalSortBuildGroups();
+	void RefreshPresentedBuildGroups();
 	void RegenerateActivePlatformFilters();
 	void ValidateBuildGroupSelection();
 	TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
@@ -212,6 +212,7 @@ private:
 	std::atomic<uint32> BuildListRefreshesInProgress = 0;
 	std::atomic<uint32> BuildRefreshGeneration = 0;
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> BuildGroups;
+	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> PresentedBuildGroups;
 
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;
 	TAttribute<TSharedPtr<UE::Zen::Build::FBuildServiceInstance>> BuildServiceInstance;
