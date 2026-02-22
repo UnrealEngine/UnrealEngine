@@ -20,7 +20,7 @@ struct FSceneStateDelayTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Waits for a set amount of seconds */
-USTRUCT(DisplayName="Delay", Category="Core", meta=(CoreTask))
+USTRUCT(DisplayName="Delay", Category="Utility", meta=(UtilityTask))
 struct FSceneStateDelayTask : public FSceneStateTask
 {
 	GENERATED_BODY()

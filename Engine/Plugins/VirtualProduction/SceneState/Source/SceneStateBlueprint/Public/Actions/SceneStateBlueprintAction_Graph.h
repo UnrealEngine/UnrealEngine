@@ -10,7 +10,7 @@
 namespace UE::SceneState::Graph
 {
 
-struct FBlueprintAction_Graph : public FEdGraphSchemaAction_K2Graph
+struct UE_INTERNAL FBlueprintAction_Graph : public FEdGraphSchemaAction_K2Graph
 {
 	FBlueprintAction_Graph() = default;
 

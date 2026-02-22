@@ -57,12 +57,7 @@ namespace UE::SceneState
 	/** Applies a given binding batch to a target view within an execution context */
 	bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchParams& InParams);
 
-	/**
-	 * Given a FPropertyVisitorPath, attempt to resolve that to a valid data pointer.
-	 * RootObject is required to implement ResolveVisitedPathInfo to provide the resolver logic.
-	 * TODO: FPropertyVisitorPath::GetPropertyDataPtr only takes a UObject ptr.
-	 * @see FPropertyVisitorPath::GetPropertyDataPtr
-	 */
+	UE_DEPRECATED(5.8, "Use PropertyVisitorHelpers::ResolveVisitedPath instead")
 	UE_API void* ResolveVisitedPath(const UScriptStruct* InRootObject, void* InRootData, const FPropertyVisitorPath& InPath);
 
 	/**

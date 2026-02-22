@@ -115,24 +115,7 @@ bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchP
 
 void* ResolveVisitedPath(const UScriptStruct* InRootObject, void* InRootData, const FPropertyVisitorPath& InPath)
 {
-	if (!InRootObject || !InRootData)
-	{
-		return nullptr;
-	}
-
-	const TArray<FPropertyVisitorInfo>& PathArray = InPath.GetPath();
-	if (PathArray.IsEmpty())
-	{
-		return nullptr;
-	}
-
-	void* PropertyData = InRootObject->ResolveVisitedPathInfo(InRootData, PathArray[0]);
-	for (int32 PathIndex = 1; PropertyData && PathIndex < PathArray.Num(); ++PathIndex)
-	{
-		const FPropertyVisitorInfo& PreviousInfo = PathArray[PathIndex - 1];
-		PropertyData = PreviousInfo.Property->ResolveVisitedPathInfo(PropertyData, PathArray[PathIndex]);
-	}
-	return PropertyData;
+	return PropertyVisitorHelpers::ResolveVisitedPath(InRootObject, InRootData, InPath);
 }
 
 void DiscardObject(UObject* InObjectToDiscard)

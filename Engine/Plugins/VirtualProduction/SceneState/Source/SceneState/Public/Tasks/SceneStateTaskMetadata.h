@@ -11,10 +11,16 @@ namespace UE::SceneState::Editor
 	const FLazyName MD_Hidden(TEXT("Hidden"));
 
 	/** 
-	 * The task is deemed as 'Core'. All the tasks that come with the Scene State plugin will be marked with this metadata. 
+	 * The task is deemed as 'Core'. These are tasks that should be allowed in most schemas. 
 	 * Derived tasks will NOT be recognized as 'CoreTask' unless they also specify this metadata.
 	 */
 	const FLazyName MD_CoreTask(TEXT("CoreTask"));
+
+	/**
+	 * The task is utility that can be useful for most schemas. All the non-core tasks that come with the Scene State plugin will be marked with this metadata. 
+	 * Derived tasks will NOT be recognized as 'UtilityTask' unless they also specify this metadata.
+	 */
+	const FLazyName MD_UtilityTask(TEXT("UtilityTask"));
 
 	/**
 	 * The task requires the context object to implement GetWorld().

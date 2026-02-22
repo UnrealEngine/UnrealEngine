@@ -312,7 +312,7 @@ void FSceneState::InstanceTaskObjects(UObject* InOuter, TConstArrayView<FStructV
 						, *GetNameSafe(TemplateObject->GetOuter()));
 				}
 
-				void* const TargetPropertyMemory = UE::SceneState::ResolveVisitedPath(Target.GetScriptStruct(), Target.GetMemory(), InContext.Path);
+				void* const TargetPropertyMemory = PropertyVisitorHelpers::ResolveVisitedPath(Target.GetScriptStruct(), Target.GetMemory(), InContext.Path);
 				ObjectProperty->SetPropertyValue(TargetPropertyMemory, InstanceObject);
 				return EPropertyVisitorControlFlow::StepOver;
 			});

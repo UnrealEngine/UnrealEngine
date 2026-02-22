@@ -47,7 +47,7 @@ struct FSceneStateSpawnActorTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Spawns an actor of a given class */
-USTRUCT(DisplayName="Spawn Actor", Category="Core", meta=(CoreTask, RequiresContextWorld))
+USTRUCT(DisplayName="Spawn Actor", Category="Utility", meta=(UtilityTask, RequiresContextWorld))
 struct FSceneStateSpawnActorTask : public FSceneStateTask
 {
 	GENERATED_BODY()

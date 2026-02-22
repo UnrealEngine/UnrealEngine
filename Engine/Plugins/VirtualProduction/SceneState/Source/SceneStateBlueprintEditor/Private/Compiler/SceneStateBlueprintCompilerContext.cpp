@@ -75,11 +75,11 @@ const UClass* FBlueprintCompilerContext::GetGeneratedClass() const
 void FBlueprintCompilerContext::SpawnNewClass(const FString& InNewClassName)
 {
 	check(Blueprint);
-	NewGeneratedClass = FindObject<USceneStateGeneratedClass>(Blueprint->GetOutermost(), *InNewClassName);
+	NewGeneratedClass = FindObject<USceneStateGeneratedClass>(Blueprint->GetPackage(), *InNewClassName);
 
 	if (!NewGeneratedClass)
 	{
-		NewGeneratedClass = NewObject<USceneStateGeneratedClass>(Blueprint->GetOutermost(), *InNewClassName, RF_Public | RF_Transactional);
+		NewGeneratedClass = NewObject<USceneStateGeneratedClass>(Blueprint->GetPackage(), *InNewClassName, RF_Public | RF_Transactional);
 	}
 	else
 	{
