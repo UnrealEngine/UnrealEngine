@@ -265,7 +265,7 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
     // (JSON data is sorted by file)
     let clDict = {}
     let encounteredStompedRevisionsCalculationIssues = false
-    for (const file of stompJson.svFiles) {
+    for (const file of stompJson.files) {
         const swarmFileLink = makeSwarmFileLink(file.targetFileName, stompJson.swarmURL)
 
         // Process resolved files
