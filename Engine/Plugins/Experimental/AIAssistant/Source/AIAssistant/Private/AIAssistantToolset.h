@@ -74,7 +74,7 @@ public:
 };
 
 /// These functions help the AI assistant inspect its state as it relates to the larger Unreal Editor.
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, Hidden)
 class UAIAssistantToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()

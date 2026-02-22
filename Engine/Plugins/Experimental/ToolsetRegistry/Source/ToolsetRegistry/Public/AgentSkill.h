@@ -59,7 +59,7 @@ protected:
 
 
 
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, Hidden)
 class TOOLSETREGISTRY_API UAgentSkillToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()

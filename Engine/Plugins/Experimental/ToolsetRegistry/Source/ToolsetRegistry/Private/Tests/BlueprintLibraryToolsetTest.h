@@ -12,7 +12,7 @@
 #include "BlueprintLibraryToolsetTest.generated.h"
 
 /** Fake Toolset that does nothing. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Hidden)
 class UFakeToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
@@ -41,7 +41,7 @@ public:
 static TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema();
 
 /** Fake Toolset that has method with default parameters. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Hidden)
 class UFakeToolsetWithDefaultParams : public UToolsetDefinition
 {
 	GENERATED_BODY()
@@ -60,7 +60,7 @@ static TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema();
 
 
 /** Fake Toolset with no tools. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Hidden)
 class UFakeToolsetWithNoTools : public UToolsetDefinition
 {
 	GENERATED_BODY()
@@ -69,7 +69,7 @@ class UFakeToolsetWithNoTools : public UToolsetDefinition
 static TSharedPtr<FJsonObject> GetFakeToolsetWithNoToolsExpectedSchema();
 
 /** Fake Toolset that has method with TArray parameters. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Hidden)
 class UFakeToolsetWithArrayParams : public UToolsetDefinition
 {
 	GENERATED_BODY()
@@ -87,7 +87,7 @@ public:
 static TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema();
 
 /** Fake Toolset that has method with TMap parameters. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Hidden)
 class UFakeToolsetWithMapParams : public UToolsetDefinition
 {
 	GENERATED_BODY()
@@ -105,7 +105,7 @@ public:
 static TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema();
 
 /** Fake Toolset that has method with TSet parameters. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Hidden)
 class UFakeToolsetWithSetParams : public UToolsetDefinition
 {
 	GENERATED_BODY()
@@ -123,7 +123,7 @@ public:
 static TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema();
 
 /** Fake Toolset with private and non-static methods. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Hidden)
 class UFakeToolsetWithPrivateMethods : public UToolsetDefinition
 {
 	GENERATED_BODY()
@@ -153,7 +153,7 @@ private:
 };
 
 /** Fake Toolset that has error-prone method. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Hidden)
 class UFakeErrorProneToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()

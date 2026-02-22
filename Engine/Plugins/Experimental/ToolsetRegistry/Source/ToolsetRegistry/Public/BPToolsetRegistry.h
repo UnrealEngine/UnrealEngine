@@ -10,7 +10,7 @@
 
 // This is the common base class for Toolsets defined as UObjects.
 // UFunctions that define tools in this class should be static functions.
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, Abstract)
 class TOOLSETREGISTRY_API UToolsetDefinition : public UObject
 {
 	GENERATED_BODY()
