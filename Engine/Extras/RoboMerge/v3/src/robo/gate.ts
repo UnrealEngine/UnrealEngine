@@ -411,6 +411,7 @@ export class Gate {
 		const mostRecentGate = this.getMostRecentGate()
 		if (mostRecentGate) {
 			outStatus.lastGoodCL = mostRecentGate.cl
+			outStatus.lastGoodCLPath = this.context.options.lastGoodCLPath
 			outStatus.lastGoodCLJobLink = mostRecentGate.link
 			if (mostRecentGate.timestamp) {
 				outStatus.lastGoodCLDate = new Date(mostRecentGate.timestamp)

@@ -131,6 +131,7 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	const prefix = options.prefix || ''
 	const tooltip = options.tooltip || ''
 	const jobLink = options.jobLink || ''
+	const fileHistoryLink = options.fileHistoryLink || ''
 
 	// If no swarmURL, return plain text (no menu functionality)
 	if (!swarmURL) {
@@ -184,6 +185,13 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	menuItems += `<a class="dropdown-item" href="#" data-action="track-changes">
 		<i class="fas fa-search"></i> Track Changes
 	</a>`
+
+	// If there's a file history link (for gate CLs from file paths), add it
+	if (fileHistoryLink) {
+		menuItems += `<a class="dropdown-item" href="${fileHistoryLink}" target="_blank">
+			<i class="fas fa-history"></i> View Gate File History
+		</a>`
+	}
 
 	// Conditional: Set Last CL option
 	if (allowSetLastCL) {
@@ -1903,18 +1911,32 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 			tooltip += ` (head changelist ${edgeData.headCL})`
 		}
 
+		// Determine if gate is settable (only if lastGoodCLPath is a string, not a number)
+		const isGateSettable = typeof edgeData.lastGoodCLPath === 'string'
+
+		// Build file history link if lastGoodCLPath is a string (file path)
+		let fileHistoryLink = ''
+		if (typeof edgeData.lastGoodCLPath === 'string') {
+			// Remove leading '//' from depot path for Swarm URL, same as makeSwarmFileLink
+			const pathForSwarm = edgeData.lastGoodCLPath.startsWith('//')
+				? edgeData.lastGoodCLPath.slice(2)
+				: edgeData.lastGoodCLPath
+			fileHistoryLink = `${edgeData.swarmURL}/files/${encodeURI(pathForSwarm)}#commits`
+		}
+
 		// Use CL menu button with custom styling to maintain green gate appearance
 		$(makeClMenuButton(edgeData.lastGoodCL, edgeData.swarmURL, {
 			botname: botname,
 			nodename: edgeData.display_name,
 			edgename: edgeData.displayName,
-			allowSetGateCL: !edgeData.lastGoodCLJobLink,
+			allowSetGateCL: isGateSettable && !edgeData.lastGoodCLJobLink,
 			operationFunction: operationFunction,
 			operationArgs: operationArgs,
 			customClass: 'last-good-cl',
 			prefix: '\u{2713} ',
 			tooltip: tooltip,
-			jobLink: edgeData.lastGoodCLJobLink || ''
+			jobLink: edgeData.lastGoodCLJobLink || '',
+			fileHistoryLink: fileHistoryLink
 		})).appendTo(lastChangeCell)
 	}
 }

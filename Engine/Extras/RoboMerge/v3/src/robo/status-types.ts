@@ -118,6 +118,7 @@ export type EdgeStatusFields = BotStatusFields & {
 	excludeDescriptions: string[]
 
 	lastGoodCL?: number
+	lastGoodCLPath?: string | number
 	lastGoodCLJobLink?: string
 	lastGoodCLDate?: Date
 	waitingForCISLink?: string
