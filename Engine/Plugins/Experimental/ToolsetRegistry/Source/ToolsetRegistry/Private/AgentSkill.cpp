@@ -3,13 +3,11 @@
 #include "AgentSkill.h"
 
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryHelpers.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Interfaces/ITargetPlatform.h"
 
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
-#include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
 
@@ -28,34 +26,15 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 }
 
 TMap<FString, FString> UAgentSkillToolset::ListSkills()
-{	
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-	TSet<FTopLevelAssetPath> DerivedNames;
-	AssetRegistry.GetDerivedClassNames({ UAgentSkill::StaticClass()->GetClassPathName() }, {}, DerivedNames);
-
+{
 	TMap<FString, FString> Summaries;
-	for (const FTopLevelAssetPath& DerivedName : DerivedNames)
+	TArray<UClass*> DerivedClasses = UToolsetLibrary::GetDerivedClasses(UAgentSkill::StaticClass());
+	for (const UClass* DerivedClass : DerivedClasses)
 	{
-		// We ignore skeleton classes (contained in BPs) but consider all other AgentSkill subclasses.
-		if (!DerivedName.GetAssetName().ToString().StartsWith(TEXT("SKEL_")))
+		UAgentSkill* AgentSkill = Cast<UAgentSkill>(DerivedClass->GetDefaultObject());
+		if (AgentSkill && !AgentSkill->Description.IsEmpty())
 		{
-			FString PathName = DerivedName.ToString();
-			UClass* LoadedClass = FSoftClassPath(PathName).TryLoadClass<UAgentSkill>();
-			if (LoadedClass)
-			{
-				UAgentSkill* AgentSkill = Cast<UAgentSkill>(LoadedClass->GetDefaultObject());
-				if (AgentSkill && !AgentSkill->Description.IsEmpty())
-				{
-					Summaries.Add(PathName, AgentSkill->Description);
-				}
-			}
-			else
-			{
-				UE_LOG(LogToolsetRegistry, Warning,
-					   TEXT("Unable to load AgentSkill subclass: %s"), *DerivedName.ToString());
-			}
+			Summaries.Add(DerivedClass->GetPathName(), AgentSkill->Description);
 		}
 	}
 

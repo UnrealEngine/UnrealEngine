@@ -2,6 +2,8 @@
 
 #include "ToolsetLibrary.h"
 
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "LevelEditorViewport.h"
 #include "Misc/AssertionMacros.h"
@@ -10,12 +12,13 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 
+#include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
-FString UToolsetLibraryTemp::ListClassProperties(UClass* Class)
+FString UToolsetLibrary::ListClassProperties(UClass* Class)
 {
 	if (!Class)
 	{
@@ -34,7 +37,7 @@ FString UToolsetLibraryTemp::ListClassProperties(UClass* Class)
 	return JsonProperties;
 }
 
-FString UToolsetLibraryTemp::GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames)
+FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames)
 {
 	check(Object);
 	TSharedPtr<FJsonObject> PropertyData = MakeShared<FJsonObject>();
@@ -52,8 +55,13 @@ FString UToolsetLibraryTemp::GetObjectProperties(const UObject* Object, const TA
 	return UE::ToolsetRegistry::Internal::JsonToString(PropertyData.ToSharedRef());
 }
 
-bool UToolsetLibraryTemp::SetObjectProperties(UObject* Object, const FString& PropertiesJson)
+bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson)
 {
+	if (!Object)
+	{
+		return false;
+	}
+
 	bool AllPropertiesSet = false;
 	TSharedPtr<FJsonObject> PropertyData =
 		UE::ToolsetRegistry::Internal::JsonStringToJsonObject(PropertiesJson);
@@ -83,6 +91,41 @@ bool UToolsetLibraryTemp::SetObjectProperties(UObject* Object, const FString& Pr
 		}
 	}
 	return AllPropertiesSet;
+}
+
+TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
+{
+	if (!BaseClass)
+	{
+		return TArray<UClass*>();
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	TSet<FTopLevelAssetPath> DerivedNames;
+	AssetRegistry.GetDerivedClassNames({ BaseClass->GetClassPathName() }, {}, DerivedNames);
+
+	TArray<UClass*> DerivedClasses;
+	for (const FTopLevelAssetPath& DerivedName : DerivedNames)
+	{
+		// We ignore skeleton classes (contained in BPs) but consider all other subclasses.
+		if (!DerivedName.GetAssetName().ToString().StartsWith(TEXT("SKEL_")))
+		{
+			FString PathName = DerivedName.ToString();
+			UClass* LoadedClass = FSoftClassPath(PathName).TryLoadClass<UObject>();
+			if (LoadedClass)
+			{
+				DerivedClasses.Add(LoadedClass);
+			}
+			else
+			{
+				UE_LOG(LogToolsetRegistry, Warning,
+					TEXT("Unable to load subclass: %s"), *DerivedName.ToString());
+			}
+		}
+	}
+	return DerivedClasses;
 }
 
 FString UToolsetLibraryTemp::ScreenshotPath(const FString& Filename)
