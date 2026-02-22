@@ -7,6 +7,7 @@ public class BuildStorageTool : ModuleRules
 	public BuildStorageTool(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bTreatAsEngineModule = true;
+		bRequiresPlatformSDK = true;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
