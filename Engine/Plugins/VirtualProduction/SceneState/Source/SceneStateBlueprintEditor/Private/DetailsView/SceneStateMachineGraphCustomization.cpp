@@ -45,19 +45,20 @@ void FStateMachineGraphCustomization::CustomizeDetails(IDetailLayoutBuilder& InD
 	IDetailCategoryBuilder& StateMachineCategory = InDetailBuilder.EditCategory(TEXT("State Machine"));
 
 	// Show category if there's at least one top-level graph
-	const bool bShowCategory = Graphs.ContainsByPredicate(
+	const bool bHasTopLevelGraph = Graphs.ContainsByPredicate(
 		[](TWeakObjectPtr<USceneStateMachineGraph> InGraphWeak)
 		{
 			USceneStateMachineGraph* Graph = InGraphWeak.Get();
 			return Graph && Graph->IsRootStateMachine();
 		});
 
-	if (bShowCategory)
+	if (bHasTopLevelGraph)
 	{
 		StateMachineCategory.AddProperty(CategoryHandle);
-	}
 
-	StateMachineCategory.AddProperty(RunModeHandle);
+		// Todo: at the moment run mode is not supported in sub-graphs
+		StateMachineCategory.AddProperty(RunModeHandle);
+	}
 
 	FGuid StateMachineId;
 	GetGuid(StateMachineIdHandle, StateMachineId);

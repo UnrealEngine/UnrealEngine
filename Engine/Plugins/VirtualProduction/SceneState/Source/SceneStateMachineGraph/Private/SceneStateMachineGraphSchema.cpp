@@ -403,7 +403,7 @@ void USceneStateMachineGraphSchema::GetGraphDisplayInformation(const UEdGraph& I
 {
 	OutDisplayInfo.PlainName = FText::FromName(InGraph.GetFName());
 	OutDisplayInfo.DisplayName = OutDisplayInfo.PlainName;
-	OutDisplayInfo.Tooltip = LOCTEXT("GraphTooltip", "Graph used to transition between different states");
+	OutDisplayInfo.Tooltip = InGraph.GetClass()->GetToolTipText();
 }
 
 void USceneStateMachineGraphSchema::BreakNodeLinks(UEdGraphNode& InTargetNode) const

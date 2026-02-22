@@ -234,7 +234,7 @@ void USceneStateMachineNode::GenerateNewNodeName()
 {
 	const TSharedRef<INameValidatorInterface> NameValidator = FNameValidatorFactory::MakeValidator(this).ToSharedRef();
 
-	FString NewNodeName = NodeName.ToString();
+	FString NewNodeName = NodeName.GetPlainNameString();
 	NameValidator->FindValidString(NewNodeName);
 	NodeName = *NewNodeName;
 }

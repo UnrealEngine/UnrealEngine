@@ -59,8 +59,8 @@ private:
 	TSharedPtr<FStateMachinePickerOption> SelectedOption;
 	FDelegateHandle OnParametersChangedHandle;
 
-	/** The State Machine Id of the State Machine this picker is outered to */
-	FGuid OwningStateMachineId;
+	/** State machine ids that this picker should not display as options */
+	TSet<FGuid> StateMachineIdsToIgnore;
 };
 
 } // UE::SceneState::Editor

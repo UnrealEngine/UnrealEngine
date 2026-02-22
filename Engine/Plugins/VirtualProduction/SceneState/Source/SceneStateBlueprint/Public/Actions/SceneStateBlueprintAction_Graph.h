@@ -39,6 +39,6 @@ private:
 	FSlateIcon Icon;
 };
 
-} // UE::SceneState::Editor
+} // UE::SceneState::Graph
 
 #undef UE_API

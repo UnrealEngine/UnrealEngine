@@ -155,7 +155,7 @@ public:
 	UPROPERTY()
 	TArray<FSceneStateMachine> StateMachines;
 
-	/** Map of the Top-Level State machine Parameters id to the index in the state machine array */
+	/** Map of the state machine parameters id to the index in the state machine array */
 	UPROPERTY()
 	TMap<FGuid, uint16> StateMachineIdToIndex;
 
