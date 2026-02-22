@@ -38,6 +38,7 @@
 #include "OutputLogModule.h"
 #include "OutputLogSettings.h"
 #include "StudioTelemetry.h"
+#include "String/ParseTokens.h"
 
 
 #if PLATFORM_WINDOWS
@@ -77,16 +78,6 @@ static void HideOnCloseOverride(const TSharedRef<SWindow>& WindowBeingClosed)
 
 class FBuildStorageToolApp
 {
-	FCriticalSection CriticalSection;
-	FSlateApplication& Slate;
-	TSharedPtr<SWindow> Window;
-	TSharedPtr<SNotificationItem> CompileNotification;
-	TSharedPtr<UE::Zen::FServiceInstanceManager> ZenServiceInstanceManager;
-	TSharedPtr<UE::Zen::Build::FServiceInstanceManager> BuildServiceInstanceManager;
-	const FBuildStorageToolParameters& ToolParameters;
-
-	std::atomic<bool> bLatentExclusiveOperationActive = false;
-
 	void ExitTool()
 	{
 		FSlateApplication::Get().RequestDestroyWindow(Window.ToSharedRef());
@@ -244,8 +235,133 @@ class FBuildStorageToolApp
 					NAME_None,
 					EUserInterfaceActionType::Button
 				);
-		
+
+		MenuBuilder.BeginSection(TEXT("TransferOptions"), LOCTEXT("TransferOptionsMenu", "Transfer Options"));
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("CleanDestination", "Clean Extra Files"),
+				LOCTEXT("CleanDestination_ToolTip", "When downloading files to a directory, any extra files that existed in that directory will be deleted"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(
+						this, &FBuildStorageToolApp::ToggleCleanDestination),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateRaw(
+						this, &FBuildStorageToolApp::IsCleanDestinationSelected)
+				),
+				NAME_None,
+				EUserInterfaceActionType::Check
+			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("ForceRedownload", "Force Redownload"),
+				LOCTEXT("ForceRedownload_ToolTip", "Forces downloads to get all data not just the data that is not already there"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(
+						this, &FBuildStorageToolApp::ToggleForceRedownload),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateRaw(
+						this, &FBuildStorageToolApp::IsForceRedownloadSelected)
+				),
+				NAME_None,
+				EUserInterfaceActionType::Check
+			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("EnableScavenging", "Enable Scavenging"),
+				LOCTEXT("EnableScavenging_ToolTip", "Allows downloads to find and use data from downloads elsewhere on your machine"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(
+						this, &FBuildStorageToolApp::ToggleScavenging),
+					FCanExecuteAction::CreateRaw(
+						this, &FBuildStorageToolApp::CanSelectScavenging),
+					FIsActionChecked::CreateRaw(
+						this, &FBuildStorageToolApp::IsScavengingSelected)
+				),
+				NAME_None,
+				EUserInterfaceActionType::Check
+			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("EnableVerify", "Enable Verification"),
+				LOCTEXT("EnableVerify_ToolTip", "Performs a verification pass on data after it has been downloaded"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(
+						this, &FBuildStorageToolApp::ToggleVerify),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateRaw(
+						this, &FBuildStorageToolApp::IsVerifySelected)
+				),
+				NAME_None,
+				EUserInterfaceActionType::Check
+			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("BoostWorkers", "Boost Downloads"),
+				LOCTEXT("BoostWorkers_ToolTip", "Increases resource usage when downloading, computer may be less responsive"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(
+						this, &FBuildStorageToolApp::ToggleBoostWorkers),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateRaw(
+						this, &FBuildStorageToolApp::IsBoostWorkersSelected)
+				),
+				NAME_None,
+				EUserInterfaceActionType::Check
+			);
+
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("HostOverride", "Host Override"),
+				LOCTEXT("HostOverride_ToolTip", "Pick a host to use for build transfers instead of automatic selection of the nearest host"),
+				FNewMenuDelegate::CreateRaw(this, &FBuildStorageToolApp::OpenHostOverrideMenu));
+		}
+		MenuBuilder.EndSection();
 		return MenuBuilder.MakeWidget();
+	}
+
+	void OpenHostOverrideMenu(FMenuBuilder& MenuBuilder)
+	{
+		using namespace UE::Zen::Build;
+		const FServiceSettings& ServiceSettings = BuildServiceInstanceManager->GetBuildServiceInstance()->GetSettings();
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("NoneHostOverride", "None"),
+			LOCTEXT("NoneHostOverride_ToolTip", "Disables host overriding and restores automatic selection of nearest host when downloading"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FBuildStorageToolApp::SetHostOverride, FString()),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FBuildStorageToolApp::CompareHostOverride, FString())
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+
+		TArray<FStringView> HostCandidates;
+		UE::String::ParseTokens(ServiceSettings.GetHost(), ';', [&HostCandidates](FStringView Host)
+		{
+			HostCandidates.Emplace(Host);
+		}, UE::String::EParseTokensOptions::SkipEmpty | UE::String::EParseTokensOptions::Trim);
+
+		for (FStringView HostCandidate : HostCandidates)
+		{
+			MenuBuilder.AddMenuEntry(
+				FText::FromStringView(HostCandidate),
+				FText(),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(this, &FBuildStorageToolApp::SetHostOverride, FString(HostCandidate)),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateRaw(this, &FBuildStorageToolApp::CompareHostOverride, FString(HostCandidate))
+				),
+				NAME_None,
+				EUserInterfaceActionType::RadioButton
+			);
+		}
 	}
 
 	TSharedRef<SWidget> FillFileMenu()
@@ -371,6 +487,48 @@ public:
 						SNew(SBuildSelection)
 						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
 						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+						.PreBuildTransfer_Lambda([this]
+							(FString& InHostOverride, UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
+							{
+								InHostOverride = HostOverride;
+								RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
+								if (bCleanDestination)
+								{
+									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
+								}
+								if (bForceRedownload)
+								{
+									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Force;
+								}
+								else if (bScavenging)
+								{
+									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Scavenge;
+								}
+								if (bVerify)
+								{
+									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Verify;
+								}
+								if (bBoostWorkers)
+								{
+									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::BoostWorkers;
+								}
+							})
+						.PreOplogBuildTransfer_Lambda([this]
+							(FString& InHostOverride, UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
+							{
+								InHostOverride = HostOverride;
+								RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
+								// We want oplogs to always download "clean"
+								RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
+								if (bForceRedownload)
+								{
+									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Force;
+								}
+								if (bBoostWorkers)
+								{
+									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::BoostWorkers;
+								}
+							})
 						.OnBuildTransferStarted_Lambda([this]
 							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform)
 							{
@@ -461,6 +619,86 @@ private:
 		FCoreDelegates::ModalMessageDialog.Unbind();
 	}
 
+	void ToggleCleanDestination()
+	{
+		bCleanDestination = !bCleanDestination;
+	}
+
+	bool IsCleanDestinationSelected()
+	{
+		return bCleanDestination;
+	}
+
+	void ToggleForceRedownload()
+	{
+		bForceRedownload = !bForceRedownload;
+	}
+
+	bool IsForceRedownloadSelected()
+	{
+		return bForceRedownload;
+	}
+
+	void ToggleScavenging()
+	{
+		bScavenging = !bScavenging;
+	}
+
+	bool CanSelectScavenging()
+	{
+		return !bForceRedownload;
+	}
+
+	bool IsScavengingSelected()
+	{
+		return bScavenging && !bForceRedownload;
+	}
+
+	void ToggleVerify()
+	{
+		bVerify = !bVerify;
+	}
+
+	bool IsVerifySelected()
+	{
+		return bVerify;
+	}
+
+	void ToggleBoostWorkers()
+	{
+		bBoostWorkers = !bBoostWorkers;
+	}
+
+	bool IsBoostWorkersSelected()
+	{
+		return bBoostWorkers;
+	}
+
+	void SetHostOverride(FString InHostOverride)
+	{
+		HostOverride = InHostOverride;
+	}
+
+	bool CompareHostOverride(FString InHostOverride) const
+	{
+		return HostOverride == InHostOverride;
+	}
+
+	FCriticalSection CriticalSection;
+	FSlateApplication& Slate;
+	TSharedPtr<SWindow> Window;
+	TSharedPtr<SNotificationItem> CompileNotification;
+	TSharedPtr<UE::Zen::FServiceInstanceManager> ZenServiceInstanceManager;
+	TSharedPtr<UE::Zen::Build::FServiceInstanceManager> BuildServiceInstanceManager;
+	const FBuildStorageToolParameters& ToolParameters;
+	FString HostOverride;
+	bool bCleanDestination = false;
+	bool bForceRedownload = false;
+	bool bScavenging = true;
+	bool bVerify = false;
+	bool bBoostWorkers = false;
+
+	std::atomic<bool> bLatentExclusiveOperationActive = false;
 	TSharedPtr<SBuildActivity> BuildActivity;
 };
 

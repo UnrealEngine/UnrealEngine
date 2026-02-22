@@ -28,6 +28,10 @@ namespace UE::Zen::Build
 	struct FListBuildsState;
 }
 
+DECLARE_DELEGATE_TwoParams(FPreBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
+
+DECLARE_DELEGATE_TwoParams(FPreOplogBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
+
 DECLARE_DELEGATE_ThreeParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
 	FStringView /*Name*/,
 	FStringView /*Platform*/);
@@ -42,6 +46,8 @@ class SBuildSelection : public SCompoundWidget
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::FZenServiceInstance>, ZenServiceInstance);
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::Build::FBuildServiceInstance>, BuildServiceInstance);
 
+	SLATE_EVENT(FPreBuildTransfer, PreBuildTransfer)
+	SLATE_EVENT(FPreOplogBuildTransfer, PreOplogBuildTransfer)
 	SLATE_EVENT(FOnBuildTransferStarted, OnBuildTransferStarted)
 	SLATE_END_ARGS()
 
@@ -188,6 +194,7 @@ private:
 	FString UserSelectedDestinations[(int)EBuildType::Count];
 	FTransferFilter UserSelectedTransferFilters[(int)EBuildType::Count];
 	bool bAppendBuildNameToDestinations[(int)EBuildType::Count];
+	bool bCleanDestinations[(int)EBuildType::Count];
 
 	TSharedPtr<FString> SelectedStream;
 	TSharedPtr<FString> SelectedProject;
@@ -208,6 +215,8 @@ private:
 
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;
 	TAttribute<TSharedPtr<UE::Zen::Build::FBuildServiceInstance>> BuildServiceInstance;
+	FPreBuildTransfer PreBuildTransfer;
+	FPreOplogBuildTransfer PreOplogBuildTransfer;
 	FOnBuildTransferStarted OnBuildTransferStarted;
 };
 

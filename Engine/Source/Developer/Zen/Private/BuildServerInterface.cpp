@@ -15,6 +15,7 @@
 #include "Http/HttpHostBuilder.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/MonitoredProcess.h"
 #include "Misc/OutputDeviceFile.h"
 #include "Misc/Paths.h"
@@ -71,6 +72,11 @@ struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode
 	FString IncludeFilter;
 	FString ExcludeFilter;
 	FName TargetPlatformName = NAME_None;
+	FString DownloadSpecJSONContents;
+	TArray<FString> PartIds;
+	TArray<FString> PartNames;
+	FString HostOverride;
+	EBuildTransferRequestFlags RequestFlags;
 	double StartTime=0;
 
 	std::atomic<bool> bCancelRequested = false;
@@ -542,7 +548,12 @@ FBuildServiceInstance::StartBuildTransfer(
 	FStringView Namespace,
 	FStringView Bucket,
 	FStringView IncludeFilter,
-	FStringView ExcludeFilter)
+	FStringView ExcludeFilter,
+	FString&& DownloadSpecJSONContents,
+	TArray<FString>&& PartIds,
+	TArray<FString>&& PartNames,
+	FStringView HostOverride,
+	EBuildTransferRequestFlags RequestFlags)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
 	NewState->Type = FBuildTransfer::EType::Files;
@@ -553,6 +564,11 @@ FBuildServiceInstance::StartBuildTransfer(
 	NewState->Destination = DestinationFolder;
 	NewState->IncludeFilter = IncludeFilter;
 	NewState->ExcludeFilter = ExcludeFilter;
+	NewState->DownloadSpecJSONContents = DownloadSpecJSONContents;
+	NewState->PartIds = MoveTemp(PartIds);
+	NewState->PartNames = MoveTemp(PartNames);
+	NewState->HostOverride = HostOverride;
+	NewState->RequestFlags = RequestFlags;
 	NewState->StartTime = FPlatformTime::Seconds();
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
@@ -573,7 +589,9 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	FStringView ProjectFilePath,
 	FStringView Namespace,
 	FStringView Bucket,
-	FName TargetPlatformName)
+	FName TargetPlatformName,
+	FStringView HostOverride,
+	EBuildTransferRequestFlags RequestFlags)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
 	NewState->Type = FBuildTransfer::EType::Oplog;
@@ -587,6 +605,8 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	NewState->EngineDir = EngineDir;
 	NewState->ProjectFilePath = ProjectFilePath;
 	NewState->TargetPlatformName = TargetPlatformName;
+	NewState->HostOverride = HostOverride;
+	NewState->RequestFlags = RequestFlags;
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
 
@@ -610,10 +630,15 @@ FBuildServiceInstance::RepeatBuildTransfer(FBuildTransfer BuildTransfer)
 		NewState->Destination = BuildTransfer.State->Destination;
 		NewState->IncludeFilter = BuildTransfer.State->IncludeFilter;
 		NewState->ExcludeFilter = BuildTransfer.State->ExcludeFilter;
+		NewState->DownloadSpecJSONContents = BuildTransfer.State->DownloadSpecJSONContents;
+		NewState->PartIds = BuildTransfer.State->PartIds;
+		NewState->PartNames = BuildTransfer.State->PartNames;
 		NewState->RootDir = BuildTransfer.State->RootDir;
 		NewState->EngineDir = BuildTransfer.State->EngineDir;
 		NewState->ProjectFilePath = BuildTransfer.State->ProjectFilePath;
 		NewState->TargetPlatformName = BuildTransfer.State->TargetPlatformName;
+		NewState->HostOverride = BuildTransfer.State->HostOverride;
+		NewState->RequestFlags = BuildTransfer.State->RequestFlags;
 		NewState->StartTime = FPlatformTime::Seconds();
 	}
 	
@@ -1149,18 +1174,65 @@ FBuildServiceInstance::BuildTransferThreadLoop()
  		FString ZenUtilityPath = FPaths::ConvertRelativePathToFull(UE::Zen::GetLocalInstallUtilityPath());
  		FString OidcTokenExecutableFilename = FPaths::ConvertRelativePathToFull(FDesktopPlatformModule::TryGet()->GetOidcTokenExecutableFilename(FPaths::RootDir()));
 
+ 		FString DownloadSpecTempFile;
+ 		ON_SCOPE_EXIT
+ 		{
+ 			if (!DownloadSpecTempFile.IsEmpty())
+ 			{
+				IFileManager::Get().Delete(*DownloadSpecTempFile);
+ 			}
+ 		};
  		FString DestinationDirectory;
-		FString CommandLineArgs;
+		TStringBuilder<256> CommandLineBuilder;
 		switch (State->Type)
 		{
 		case FBuildTransfer::EType::Files:
 			DestinationDirectory = FPaths::ConvertRelativePathToFull(State->Destination);
-			CommandLineArgs = FString::Printf(TEXT("builds download --log-progress --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
+			CommandLineBuilder.Append(FString::Printf(TEXT("builds download --log-progress --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
 				*WriteToString<64>(EffectiveDomain), *DestinationDirectory, *State->Namespace, *State->Bucket,
 				*WriteToString<64>(State->BuildId),
 				State->IncludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --wildcard \""), State->IncludeFilter, TEXT("\"")),
 				State->ExcludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --exclude-wildcard \""), State->ExcludeFilter, TEXT("\"")),
-				*OidcTokenExecutableFilename);
+				*OidcTokenExecutableFilename));
+
+				if (!State->HostOverride.IsEmpty())
+				{
+					CommandLineBuilder.Appendf(TEXT(" --override-host \"%s\""), *State->HostOverride);
+				}
+
+				if (!State->PartIds.IsEmpty())
+				{
+					CommandLineBuilder.Appendf(TEXT(" --build-part-id \"%s\""), *FString::Join(State->PartIds, TEXT(",")));
+				}
+
+				if (!State->PartNames.IsEmpty())
+				{
+					CommandLineBuilder.Appendf(TEXT(" --build-part-name \"%s\""), *FString::Join(State->PartNames, TEXT(",")));
+				}
+
+				if (!State->DownloadSpecJSONContents.IsEmpty())
+				{
+					DownloadSpecTempFile = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("download"), TEXT(".json"));
+					if (FFileHelper::SaveStringToFile(State->DownloadSpecJSONContents, *DownloadSpecTempFile))
+					{
+						CommandLineBuilder.Appendf(TEXT(" --download-spec-path \"%s\""), *DownloadSpecTempFile);
+					}
+					else
+					{
+						UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to write download specification file, full build will be downloaded."));
+						DownloadSpecTempFile.Empty();
+					}
+				}
+
+				if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Scavenge))
+				{
+					CommandLineBuilder.Append(TEXT(" --enable-scavenge"));
+				}
+
+				if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Verify))
+				{
+					CommandLineBuilder.Append(TEXT(" --verify"));
+				}
 			break;
 		case FBuildTransfer::EType::Oplog:
 			{
@@ -1257,17 +1329,44 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					InvokeZenUtilitySync(FString::Printf(TEXT("oplog-create --project \"%s\" --oplog \"%s\""),
 						*DestinationProjectId, *DestinationOplogId));
 				}
-
-				CommandLineArgs = FString::Printf(TEXT("oplog-import %s %s --clean --builds %s --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
+				CommandLineBuilder.Append(FString::Printf(TEXT("oplog-import %s %s --builds %s --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
 					*DestinationProjectId, *DestinationOplogId, *WriteToString<64>(EffectiveDomain),
 					*State->Namespace, *State->Bucket,
-					*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename);
+					*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename));
+
+				if (!State->HostOverride.IsEmpty())
+				{
+					CommandLineBuilder.Appendf(TEXT(" --builds-override-host \"%s\""), *State->HostOverride);
+				}
 			}
 			break;
 		}
 
-		UE_LOG(LogBuildServiceInstance, Display, TEXT("Running: \"%s\" %s."), *ZenUtilityPath, *CommandLineArgs);
-		FMonitoredProcess MonitoredUtilityProcess(ZenUtilityPath, *CommandLineArgs, FPaths::GetPath(ZenUtilityPath), true);
+		if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Clean))
+		{
+			CommandLineBuilder.Append(TEXT(" --clean"));
+		}
+
+		if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Force))
+		{
+			CommandLineBuilder.Append(TEXT(" --force"));
+		}
+
+		if (EnumHasAllFlags(State->RequestFlags, EBuildTransferRequestFlags::BoostWorkers))
+		{
+			CommandLineBuilder.Append(TEXT(" --boost-workers"));
+		}
+		else if (EnumHasAllFlags(State->RequestFlags, EBuildTransferRequestFlags::BoostWorkerCount))
+		{
+			CommandLineBuilder.Append(TEXT(" --boost-worker-count"));
+		}
+		else if (EnumHasAllFlags(State->RequestFlags, EBuildTransferRequestFlags::BoostWorkerMemory))
+		{
+			CommandLineBuilder.Append(TEXT(" --boost-worker-memory"));
+		}
+
+		UE_LOG(LogBuildServiceInstance, Display, TEXT("Running: \"%s\" %s."), *ZenUtilityPath, *CommandLineBuilder);
+		FMonitoredProcess MonitoredUtilityProcess(ZenUtilityPath, *CommandLineBuilder, FPaths::GetPath(ZenUtilityPath), true);
 		MonitoredUtilityProcess.OnOutput().BindSPLambda(State, [State](FString Output)
 		{
 			FReadScopeLock _(State->Lock);
@@ -1326,7 +1425,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			FString LogFilename = State->GetLogFilename();
 			FOutputDeviceFile::CreateBackupCopy(*LogFilename);
 			State->OutputLogFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*LogFilename, FILEWRITE_Silent | FILEWRITE_AllowRead));
-			State->OutputLogFile->Logf(TEXT("Running: \"%s\" %s"), *ZenUtilityPath, *CommandLineArgs);
+			State->OutputLogFile->Logf(TEXT("Running: \"%s\" %s"), *ZenUtilityPath, *CommandLineBuilder);
 			State->OutputLogFile->Flush();
 			State->Status = EBuildTransferStatus::Active;
 			State->TransferStartTime = FMonotonicTimePoint::Now();
@@ -1543,6 +1642,9 @@ FBuildServiceInstance::RecordTransferStateEvent(TSharedRef<Private::FBuildTransf
 		Attributes.Emplace(TEXT("Bucket"), State->Bucket);
 		Attributes.Emplace(TEXT("ReturnCode"), State->ReturnCode);
 		Attributes.Emplace(TEXT("Platform"), State->TargetPlatformName);
+		Attributes.Emplace(TEXT("HostOverride"), State->HostOverride);
+		Attributes.Emplace(TEXT("UsedDownloadSpec"), State->DownloadSpecJSONContents.IsEmpty() ? false : true);
+		Attributes.Emplace(TEXT("RequestFlags"), static_cast<uint32>(State->RequestFlags));
 		Attributes.Emplace(TEXT("Duration"), FPlatformTime::Seconds() - State->StartTime);
 
 		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.Transfer"), Attributes);

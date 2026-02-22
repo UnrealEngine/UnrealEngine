@@ -48,9 +48,23 @@ private:
 	FString OAuthProviderIdentifier;
 };
 
+enum class EBuildTransferRequestFlags
+{
+	None = 0,
+	Clean = 1 << 0,
+	Force = 1 << 1,
+	Scavenge = 1 << 2,
+	Verify = 1 << 3,
+	BoostWorkerCount = 1 << 4,
+	BoostWorkerMemory = 1 << 5,
+	BoostWorkers = BoostWorkerCount | BoostWorkerMemory,
+};
+ENUM_CLASS_FLAGS(EBuildTransferRequestFlags);
+
 class FBuildServiceInstance
 {
 public:
+
 	enum class EBuildTransferStatus
 	{
 		Invalid,
@@ -128,6 +142,11 @@ public:
 
 	UE_API virtual ~FBuildServiceInstance();
 
+	const FServiceSettings& GetSettings() const
+	{
+		return Settings;
+	}
+
 	UE_API void Connect(bool bAllowInteractive, FOnConnectionComplete&& OnConnectionComplete = {});
 	UE_API void RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete = {});
 	[[nodiscard]] UE_API EConnectionState GetConnectionState() const;
@@ -147,7 +166,12 @@ public:
 		FStringView Namespace,
 		FStringView Bucket,
 		FStringView IncludeFilter = FStringView(),
-		FStringView ExcludeFilter = FStringView()
+		FStringView ExcludeFilter = FStringView(),
+		FString&& DownloadSpecJSONContents = FString(),
+		TArray<FString>&& PartIds = TArray<FString>(),
+		TArray<FString>&& PartNames = TArray<FString>(),
+		FStringView HostOverride = FStringView(),
+		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge
 		);
 	UE_API FBuildTransfer StartOplogBuildTransfer(
 		const FCbObjectId& BuildId,
@@ -159,7 +183,9 @@ public:
 		FStringView ProjectFilePath,
 		FStringView Namespace,
 		FStringView Bucket,
-		FName TargetPlatformName
+		FName TargetPlatformName,
+		FStringView HostOverride = FStringView(),
+		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Clean
 		);
 	UE_API FBuildTransfer RepeatBuildTransfer(FBuildTransfer ExistingTransfer);
 private:

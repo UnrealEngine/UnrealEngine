@@ -132,6 +132,8 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 
 	ZenServiceInstance = InArgs._ZenServiceInstance;
 	BuildServiceInstance = InArgs._BuildServiceInstance;
+	PreBuildTransfer = InArgs._PreBuildTransfer;
+	PreOplogBuildTransfer = InArgs._PreOplogBuildTransfer;
 	OnBuildTransferStarted = InArgs._OnBuildTransferStarted;
 
 	BuildGroupSortByColumn = FBuildGroupIds::ColCreated;
@@ -1662,8 +1664,25 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 					{
 						DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
 					}
+
+					FString HostOverride;
+					EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Clean;
+					PreOplogBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
+
 					FBuildServiceInstance::FBuildTransfer BuildTransfer =
-						ServiceInstance->StartOplogBuildTransfer(Artifact->BuildRecord.BuildId, TransferName, DestinationProjectId, DestinationOplogId, RootDir, EngineDir, ProjectFilename, SelectedItems[0]->Namespace, Artifact->BuildRecord.BucketId, TargetPlatformName);
+						ServiceInstance->StartOplogBuildTransfer(
+							Artifact->BuildRecord.BuildId,
+							TransferName,
+							DestinationProjectId,
+							DestinationOplogId,
+							RootDir,
+							EngineDir,
+							ProjectFilename,
+							SelectedItems[0]->Namespace,
+							Artifact->BuildRecord.BucketId,
+							TargetPlatformName,
+							HostOverride,
+							RequestFlags);
 					OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
 				}
 				else
@@ -1677,6 +1696,11 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 					{
 						DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
 					}
+
+					FString HostOverride;
+					EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge;
+					PreBuildTransfer.ExecuteIfBound(HostOverride, RequestFlags);
+
 					FBuildServiceInstance::FBuildTransfer BuildTransfer =
 						ServiceInstance->StartBuildTransfer(
 							Artifact->BuildRecord.BuildId,
@@ -1685,7 +1709,12 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 							SelectedItems[0]->Namespace,
 							Artifact->BuildRecord.BucketId,
 							UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter,
-							UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter);
+							UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter,
+							FString(),
+							TArray<FString>(),
+							TArray<FString>(),
+							HostOverride,
+							RequestFlags);
 					OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
 				}
 			}
