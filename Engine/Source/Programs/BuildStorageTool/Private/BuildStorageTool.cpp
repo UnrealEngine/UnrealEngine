@@ -238,6 +238,11 @@ class FBuildStorageToolApp
 
 		MenuBuilder.BeginSection(TEXT("TransferOptions"), LOCTEXT("TransferOptionsMenu", "Transfer Options"));
 		{
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("HostOverride", "Host Override"),
+				LOCTEXT("HostOverride_ToolTip", "Pick a host to use for build transfers instead of automatic selection of the nearest host"),
+				FNewMenuDelegate::CreateRaw(this, &FBuildStorageToolApp::OpenHostOverrideMenu));
+
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("CleanDestination", "Clean Extra Files"),
 				LOCTEXT("CleanDestination_ToolTip", "When downloading files to a directory, any extra files that existed in that directory will be deleted"),
@@ -313,11 +318,6 @@ class FBuildStorageToolApp
 				NAME_None,
 				EUserInterfaceActionType::Check
 			);
-
-			MenuBuilder.AddSubMenu(
-				LOCTEXT("HostOverride", "Host Override"),
-				LOCTEXT("HostOverride_ToolTip", "Pick a host to use for build transfers instead of automatic selection of the nearest host"),
-				FNewMenuDelegate::CreateRaw(this, &FBuildStorageToolApp::OpenHostOverrideMenu));
 		}
 		MenuBuilder.EndSection();
 		return MenuBuilder.MakeWidget();
