@@ -60,10 +60,15 @@ struct FOccupancyGrid3
 			FVector3i(1, 1, 1),
 		};
 
-		ParallelFor(Occupancy.Num(), [&](const int32 OccupancyId)
+		if (!ensure(Occupancy.Num() <= (int64)MAX_int32))
+		{
+			// TODO: support occupancy grids of larger sizes
+			return;
+		}
+		ParallelFor(static_cast<int32>(Occupancy.Num()), [&](const int32 OccupancyId)
 		{
 			const FVector3i OccupancyIndex(Occupancy.GetCoords(OccupancyId));
-			const int32 Count = Algo::CountIf(CornerOffsets, [&WindingGrid, OccupancyIndex](FVector3i CornerOffset)
+			const SIZE_T Count = Algo::CountIf(CornerOffsets, [&WindingGrid, OccupancyIndex](FVector3i CornerOffset)
 			{
 				const FVector3i CornerIndex(OccupancyIndex + CornerOffset);
 				return WindingGrid.GetValue(CornerIndex) >= WindingGrid.WindingIsoValue;
