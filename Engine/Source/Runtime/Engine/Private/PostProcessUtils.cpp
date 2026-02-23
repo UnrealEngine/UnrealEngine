@@ -229,6 +229,9 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(RayTracingAOIntensity);
 		UE_SET_PP(RayTracingAORadius);
 
+		UE_SET_PP(bMegaLights);
+		UE_SET_PP(MegaLightsFrontLayerTranslucency);
+
 		UE_SET_PP(PathTracingMaxBounces);
 		UE_SET_PP(PathTracingSamplesPerPixel);
 		UE_SET_PP(PathTracingMaxPathIntensity);
@@ -549,6 +552,9 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_SET_PP(RayTracingAOSamplesPerPixel);
 		UE_SET_PP(RayTracingAOIntensity);
 		UE_SET_PP(RayTracingAORadius);
+
+		UE_SET_PP(bMegaLights);
+		UE_SET_PP(MegaLightsFrontLayerTranslucency);
 
 		UE_SET_PP(PathTracingMaxBounces);
 		UE_SET_PP(PathTracingSamplesPerPixel);
