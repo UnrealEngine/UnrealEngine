@@ -413,9 +413,6 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 		});
 	}
 
-	CFG->FirstUnwindEdge = Procedure.GetUnwindEdgesBegin();
-	CFG->LastUnwindEdge = Procedure.GetUnwindEdgesEnd();
-
 	return CFG;
 }
 
@@ -443,26 +440,6 @@ FTask* FCFG::FindCurrentTask(uint32 BytecodeOffset)
 	return BytecodeOffsetToTask.Find(BytecodeOffset);
 }
 
-FOp* FCFG::FindCurrentUnwindPC(uint32 BytecodeOffset)
-{
-	auto NumUnwindEdges = static_cast<int32>(LastUnwindEdge - FirstUnwindEdge);
-	auto IsBytecodeOffsetLessThanUnwindEdge = [](uint32 BytecodeOffset, const FUnwindEdge& Edge) {
-		return BytecodeOffset <= Edge.Begin; // `FUnwindEdge` is exclusive on `Begin`.
-	};
-	auto IsUnwindEdgeLessThanBytecodeOffset = [](const FUnwindEdge& Edge, uint32 BytecodeOffset) {
-		return Edge.End < BytecodeOffset; // `FUnwindEdge` is inclusive on `End`.
-	};
-	auto I = Algo::BinarySearch(
-		TArrayView{FirstUnwindEdge, NumUnwindEdges},
-		BytecodeOffset,
-		FOverloaded{IsBytecodeOffsetLessThanUnwindEdge, IsUnwindEdgeLessThanBytecodeOffset});
-	if (I == INDEX_NONE)
-	{
-		return nullptr;
-	}
-	return FirstUnwindEdge[I].OnUnwind.GetLabeledPC();
-}
-
 template <typename FunctionType>
 static void ForEachDef(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
 {
@@ -488,18 +465,45 @@ static void ForEachUse(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
 template <typename T>
 concept COpCall = std::is_same_v<T, FOpCall> || std::is_same_v<T, FOpCallWithSelf>;
 
-bool MaySuspend(FOp& Op)
+bool MayYield(FOp& Op)
 {
-	auto HandleOp = [](FOp&) {
-		return false;
-	};
-	auto HandleOpYield = [](FOpYield& Op) {
-		return true;
+	auto HandleOp = []<typename TOp>(TOp&) {
+		return TOp::bYields;
 	};
 	auto HandleOpCall = []<COpCall TOpCall>(TOpCall& Op) {
-		return Op.bSuspends;
+		return Op.bCalleeYields;
 	};
-	return DispatchOp(Op, FOverloaded{HandleOp, HandleOpYield, HandleOpCall});
+	return DispatchOp(Op, FOverloaded{HandleOp, HandleOpCall});
+}
+
+FOp* FindUnwindPC(VProcedure& Procedure, FOp& Op)
+{
+	// The unwinder looks up edges using the next PC after an instruction has yielded.
+	auto HandleOp = []<typename TOp>(TOp& Op) -> FOp* {
+		return &Op + 1;
+	};
+	auto HandleOpYield = [](FOpYield& Op) {
+		return Op.ResumeOffset.GetLabeledPC();
+	};
+	FOp* NextPC = DispatchOp(Op, FOverloaded{HandleOp, HandleOpYield});
+	uint32 BytecodeOffset = Procedure.BytecodeOffset(*NextPC);
+
+	auto UnwindEdges = TArrayView{Procedure.GetUnwindEdgesBegin(), static_cast<int32>(Procedure.NumUnwindEdges)};
+	auto IsBytecodeOffsetLessThanUnwindEdge = [](uint32 BytecodeOffset, const FUnwindEdge& Edge) {
+		return BytecodeOffset <= Edge.Begin; // `FUnwindEdge` is exclusive on `Begin`.
+	};
+	auto IsUnwindEdgeLessThanBytecodeOffset = [](const FUnwindEdge& Edge, uint32 BytecodeOffset) {
+		return Edge.End < BytecodeOffset; // `FUnwindEdge` is inclusive on `End`.
+	};
+	auto I = Algo::BinarySearch(
+		UnwindEdges,
+		BytecodeOffset,
+		FOverloaded{IsBytecodeOffsetLessThanUnwindEdge, IsUnwindEdgeLessThanBytecodeOffset});
+	if (I == INDEX_NONE)
+	{
+		return nullptr;
+	}
+	return UnwindEdges[I].OnUnwind.GetLabeledPC();
 }
 
 // Note, the `FBasicBlock`s passed to `F` represent successors prior to
@@ -518,7 +522,7 @@ static void ForEachImplicitSuccessor(VProcedure& Procedure, FCFG& CFG, FOp& Op, 
 		FBasicBlock& FailureBlock = CFG.GetJumpTarget(FailureOffset);
 		Invoke(F, FailureBlock);
 	}
-	if (MaySuspend(Op))
+	if (MayYield(Op))
 	{
 		if (FTask* Task = CFG.FindCurrentTask(BytecodeOffset))
 		{
@@ -526,7 +530,7 @@ static void ForEachImplicitSuccessor(VProcedure& Procedure, FCFG& CFG, FOp& Op, 
 			FBasicBlock& YieldBlock = CFG.GetJumpTarget(YieldOffset);
 			Invoke(F, YieldBlock);
 		}
-		if (FOp* UnwindPC = CFG.FindCurrentUnwindPC(BytecodeOffset))
+		if (FOp* UnwindPC = FindUnwindPC(Procedure, Op))
 		{
 			uint32 UnwindOffset = Procedure.BytecodeOffset(UnwindPC);
 			FBasicBlock& UnwindBlock = CFG.GetJumpTarget(UnwindOffset);
@@ -958,8 +962,13 @@ static bool Join(FFact& Left, const FFact& Right)
 
 static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFact& Fact)
 {
-	auto HandleOp = [](FOp&) {
-		return false;
+	auto HandleOp = [&]<typename TOp>(TOp& Op) {
+		if constexpr (!TOp::bYields)
+		{
+			return false;
+		}
+		Fact.BytecodeOffsets.Add(Procedure.BytecodeOffset(&Op + 1));
+		return true;
 	};
 	auto HandleOpYield = [&](FOpYield& Op) {
 		Fact.BytecodeOffsets.Empty();
@@ -967,7 +976,7 @@ static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFact& Fact)
 		return true;
 	};
 	auto HandleOpCall = [&]<COpCall TOpCall>(TOpCall& Op) {
-		if (!Op.bSuspends)
+		if (!Op.bCalleeYields)
 		{
 			return false;
 		}

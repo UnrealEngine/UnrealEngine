@@ -140,6 +140,7 @@ struct FOpEmitter
 	{
 		int32 Offset = OpBytes.Num();
 
+		// Leave the region on the top of the stack. It will be re-entered when we leave the new region.
 		FUnwindRegion& Outer = UnwindStack.Top();
 		if (Outer.bHandlesUnwind)
 		{
@@ -149,6 +150,7 @@ struct FOpEmitter
 		FUnwindRegion& Inner = UnwindStack.Emplace_GetRef(OnUnwind);
 		Inner.Begin = Offset;
 		Inner.bHandlesUnwind = false;
+		Inner.bLabelInvoked = false;
 	}
 
 	void NoteUnwind()
@@ -156,11 +158,14 @@ struct FOpEmitter
 		// The outer sentinel region never handles an unwind.
 		if (UnwindStack.Num() > 1)
 		{
-			UnwindStack.Top().bHandlesUnwind = true;
+			FUnwindRegion& Region = UnwindStack.Top();
+			Region.bHandlesUnwind = true;
+			Region.bLabelInvoked = true;
 		}
 	}
 
-	void LeaveUnwindRegion()
+	// Returns true if any unwinds were recorded at this level of the stack.
+	bool LeaveUnwindRegion()
 	{
 		int32 Offset = OpBytes.Num();
 
@@ -170,9 +175,12 @@ struct FOpEmitter
 			UnwindEdges.Add(FUnwindEdge{Inner.Begin, Offset, CoerceOperand(Inner.OnUnwind)});
 		}
 
+		// Re-enter the next region on the stack, but preserve its bLabelInvoked.
 		FUnwindRegion& Outer = UnwindStack.Top();
 		Outer.Begin = Offset;
 		Outer.bHandlesUnwind = false;
+
+		return Inner.bLabelInvoked;
 	}
 
 	AUTORTFM_DISABLE COREUOBJECT_API VProcedure& MakeProcedure(FAllocationContext Context);
@@ -195,17 +203,18 @@ struct FOpEmitter
 	int32 EmitOp(const FLocation& Location, ArgumentTypes&&... Arguments)
 	{
 		const int32 Offset = OpBytes.AddUninitialized(sizeof(Opcode));
+		Opcode* NewOp = new (std::launder(OpBytes.GetData() + Offset)) Opcode(CoerceOperand(Forward<ArgumentTypes>(Arguments))...);
+		checkSlow((BitCast<uint64>(NewOp) % alignof(Opcode)) == 0);
 		if (OpLocations.IsEmpty() || OpLocations.Top().Location != Location)
 		{
 			OpLocations.Emplace(Offset, Location);
 		}
-		Opcode* NewOp = new (std::launder(OpBytes.GetData() + Offset)) Opcode(CoerceOperand(Forward<ArgumentTypes>(Arguments))...);
-		checkSlow((BitCast<uint64>(NewOp) % alignof(Opcode)) == 0);
 		if constexpr (std::is_same_v<Opcode, FOpReset>)
 		{
 			ResetOffsets.Add(Offset);
 		}
 		RegisterJumpRelocation(*NewOp);
+		MaybeNoteUnwind(*NewOp);
 		return Offset;
 	}
 
@@ -239,6 +248,7 @@ private:
 		FLabel OnUnwind;
 		int32 Begin;
 		bool bHandlesUnwind;
+		bool bLabelInvoked;
 	};
 	TArray<FUnwindRegion> UnwindStack;
 
@@ -326,6 +336,36 @@ private:
 	void RegisterLabelRelocation(TOperandRange<FLabelOffset>& InLabelOffsets)
 	{
 		// Variadic label operands live in one flat array; no need to remember their location here.
+	}
+
+	template <typename OpType>
+	void MaybeNoteUnwind(OpType& Op)
+	{
+		if constexpr (OpType::bYields)
+		{
+			NoteUnwind();
+		}
+	}
+
+	void MaybeNoteUnwind(FOpYield& Op)
+	{
+		// Yield's NoteUnwind must be called at its resume label.
+	}
+
+	void MaybeNoteUnwind(FOpCall& Op)
+	{
+		if (Op.bCalleeYields)
+		{
+			NoteUnwind();
+		}
+	}
+
+	void MaybeNoteUnwind(FOpCallWithSelf& Op)
+	{
+		if (Op.bCalleeYields)
+		{
+			NoteUnwind();
+		}
 	}
 };
 } // namespace Verse

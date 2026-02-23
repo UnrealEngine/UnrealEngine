@@ -131,6 +131,7 @@ namespace UnrealBuildTool
 			public bool _CapturesBatchedRefs = false;
 			public bool _Suspends = false;
 			public bool _Jumps = false;
+			public bool _Yields = false;
 
 			public Instruction(string _Name)
 			{
@@ -207,6 +208,12 @@ namespace UnrealBuildTool
 			public Instruction Suspends()
 			{
 				_Suspends = true;
+				return this;
+			}
+
+			public Instruction Yields()
+			{
+				_Yields = true;
 				return this;
 			}
 		}
@@ -320,6 +327,7 @@ namespace UnrealBuildTool
 
 				S.Append($"    static constexpr EOpcode StaticOpcode = EOpcode::{Inst.Name};\n");
 				S.Append($"    static constexpr bool bHasJumps = {Inst._Jumps.ToCpp()};\n\n");
+				S.Append($"    static constexpr bool bYields = {Inst._Yields.ToCpp()};\n\n");
 
 				// Constructor
 				bool bWriteBarrier = Inst.Args.Any(Arg => Arg.Role == Role.Immediate && Arg.Arity != Arity.Variadic);
@@ -999,13 +1007,15 @@ namespace UnrealBuildTool
 				.Suspends();
 
 			Inst("Yield")
-				.Jump("ResumeOffset");
+				.Jump("ResumeOffset")
+				.Yields();
 
 			Inst("NewSemaphore")
 				.Arg("Dest", Role.UnifyDef);
 			Inst("WaitSemaphore")
 				.Arg("Source", Role.Use)
-				.Const("Count", "int32");
+				.Const("Count", "int32")
+				.Yields();
 
 			Inst("Call")
 				.Arg("Dest", Role.UnifyDef)
@@ -1013,7 +1023,7 @@ namespace UnrealBuildTool
 				.Arg("Arguments", Role.Use, Arity.Variadic)
 				.Arg("NamedArguments", Role.Immediate, Arity.Variadic, "VUniqueString")
 				.Arg("NamedArgumentValues", Role.Use, Arity.Variadic)
-				.Const("bSuspends", "bool", "true")
+				.Const("bCalleeYields", "bool", "true")
 				.CapturesEffectTokens()
 				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
@@ -1026,7 +1036,7 @@ namespace UnrealBuildTool
 				.Arg("Arguments", Role.Use, Arity.Variadic)
 				.Arg("NamedArguments", Role.Immediate, Arity.Variadic, "VUniqueString")
 				.Arg("NamedArgumentValues", Role.Use, Arity.Variadic)
-				.Const("bSuspends", "bool")
+				.Const("bCalleeYields", "bool")
 				.CapturesEffectTokens()
 				.CapturesAwaitPC()
 				.CapturesBatchedRefs()

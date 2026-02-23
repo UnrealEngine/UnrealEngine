@@ -73,16 +73,11 @@ struct FCFG
 	// EndTask, might.
 	TMap<uint32, FTask> BytecodeOffsetToTask;
 
-	FUnwindEdge* FirstUnwindEdge{nullptr};
-	FUnwindEdge* LastUnwindEdge{nullptr};
-
 	FBasicBlock& GetJumpTarget(uint32 BytecodeOffset);
 	// Returns the innermost failure context we're in, if we're in one.
 	FFailureContext* FindCurrentFailureContext(uint32 BytecodeOffset);
 	// Returns the innermost task we're in, if we're in one.
 	FTask* FindCurrentTask(uint32 BytecodeOffset);
-	// Returns the unwind edge, if one exists.
-	FOp* FindCurrentUnwindPC(uint32 BytecodeOffset);
 
 	uint32 NumBlocks() const
 	{
