@@ -101,7 +101,7 @@ void FStaticMeshVertexBuffer::Init(uint32 InNumVertices, uint32 InNumTexCoords, 
 	// Allocate the vertex data buffer.
 	TangentsData->ResizeBuffer(NumVertices);
 	TangentsDataPtr = NumVertices ? TangentsData->GetDataPointer() : nullptr;
-	TexcoordData->ResizeBuffer(NumVertices);
+	TexcoordData->ResizeBuffer(NumVertices * GetNumTexCoords());
 	TexcoordDataPtr = NumVertices ? TexcoordData->GetDataPointer() : nullptr;
 }
 
@@ -165,7 +165,7 @@ void FStaticMeshVertexBuffer::Init(const FStaticMeshVertexBuffer& InVertexBuffer
 			check(GetNumTexCoords() == InVertexBuffer.GetNumTexCoords());
 			const uint8* InData = InVertexBuffer.TexcoordDataPtr;
 
-			TexcoordData->ResizeBuffer(NumVertices);
+			TexcoordData->ResizeBuffer(NumVertices * GetNumTexCoords());
 			TexcoordDataPtr = TexcoordData->GetDataPointer();
 			FMemory::Memcpy(TexcoordDataPtr, InData, TexcoordData->GetStride() * NumVertices * GetNumTexCoords());
 		}
@@ -191,7 +191,7 @@ void FStaticMeshVertexBuffer::AppendVertices( const FStaticMeshBuildVertex* Vert
 		NumVertices += NumVerticesToAppend;
 
 		TangentsData->ResizeBuffer(NumVertices);
-		TexcoordData->ResizeBuffer(NumVertices);
+		TexcoordData->ResizeBuffer(NumVertices * GetNumTexCoords());
 
 		if( NumVertices > 0 )
 		{
@@ -306,7 +306,7 @@ FBufferRHIRef FStaticMeshVertexBuffer::CreateTangentsRHIBuffer(FRHICommandListBa
 
 FBufferRHIRef FStaticMeshVertexBuffer::CreateTexCoordRHIBuffer(FRHICommandListBase& RHICmdList)
 {
-	uint32 ResourceCount = GetNumTexCoordInVertexBuffer(GetNumTexCoords(), GetNumVertices());
+	uint32 ResourceCount = GetNumVertices() * GetNumTexCoords();
 	return CreateRHIBuffer(RHICmdList, TexcoordData, ResourceCount, BUF_Static | BUF_ShaderResource, TEXT("TexCoordRHIBuffer"));
 }
 
@@ -406,13 +406,13 @@ void FStaticMeshVertexBuffer::AllocateData(bool bNeedsCPUAccess /*= true*/)
 	{
 		typedef TStaticMeshVertexUVsDatum<typename TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT> UVType;
 		TexcoordStride = sizeof(UVType);
-		TexcoordData = new TStaticTexCoordVertexData<UVType>(NumTexCoords, bNeedsCPUAccess);
+		TexcoordData = new TStaticMeshVertexData<UVType>(bNeedsCPUAccess);
 	}
 	else
 	{
 		typedef TStaticMeshVertexUVsDatum<typename TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::Default>::UVsTypeT> UVType;
 		TexcoordStride = sizeof(UVType);
-		TexcoordData = new TStaticTexCoordVertexData<UVType>(NumTexCoords, bNeedsCPUAccess);
+		TexcoordData = new TStaticMeshVertexData<UVType>(bNeedsCPUAccess);
 	}
 }
 
