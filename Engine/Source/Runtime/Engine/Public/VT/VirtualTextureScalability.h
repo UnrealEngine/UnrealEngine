@@ -14,6 +14,10 @@ namespace VirtualTextureScalability
 	ENGINE_API int32 GetMaxPagesProducedPerFrame();
 	/** Get max update rate of already mapped virtual texture pages. */
 	ENGINE_API int32 GetMaxContinuousUpdatesPerFrame();
+	/** Get max time in seconds to spend in a single time slice of the gather page requests task. */
+	ENGINE_API float GetMaxGatherTimePerFrame();
+	/** Get max time in seconds to spend in a single time slice of the submit page requests task. */
+	ENGINE_API float GetMaxSubmitTimePerFrame();
 	/** Get max allocated virtual textures to release per frame. */
 	ENGINE_API int32 GetMaxAllocatedVTReleasedPerFrame();
 	/** Get the size of the virtual texture feedback tiles. */

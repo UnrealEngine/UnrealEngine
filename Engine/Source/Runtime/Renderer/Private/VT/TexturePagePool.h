@@ -28,8 +28,6 @@ public:
 
 	void Initialize(uint32 InNumPages);
 
-	FCriticalSection& GetLock() { return CriticalSection; }
-
 	uint32 GetNumPages() const { return FMath::Max(NumPages, NumReservedPages) - NumReservedPages; }
 	uint32 GetNumLockedPages() const { return GetNumPages() - FreeHeap.Num(); }
 	uint32 GetNumMappedPages() const { return NumPagesMapped; }
@@ -224,8 +222,6 @@ private:
 		RemoveMappingFromList(Index);
 		AddMappingToList(FreeHeadIndex, Index);
 	}
-
-	FCriticalSection CriticalSection;
 
 	FBinaryHeap<uint32, uint16> FreeHeap;
 

@@ -69,6 +69,22 @@ namespace VirtualTextureScalability
 	);
 #endif
 
+	static TAutoConsoleVariable<float> CVarVTMaxGatherTimePerFrame(
+		TEXT("r.VT.MaxGatherTimePerFrame"),
+		0,
+		TEXT("Time slice limit in milliseconds used to limit time spent gathering virtual texture requests per frame.\n")
+		TEXT("0 (default) disables."),
+		ECVF_RenderThreadSafe | ECVF_Scalability
+	);
+
+	static TAutoConsoleVariable<float> CVarVTMaxSubmitTimePerFrame(
+		TEXT("r.VT.MaxSubmitTimePerFrame"),
+		0,
+		TEXT("Time slice limit in milliseconds used to limit time spent submitting virtual texture requests per frame.\n")
+		TEXT("0 (default) disables."),
+		ECVF_RenderThreadSafe | ECVF_Scalability
+	);
+
 	static TAutoConsoleVariable<int32> CVarVTMaxReleasedPerFrame(
 		TEXT("r.VT.MaxReleasedPerFrame"),
 		5,
@@ -220,6 +236,28 @@ namespace VirtualTextureScalability
 #else
 		return CVarVTMaxContinuousUpdatesPerFrame.GetValueOnAnyThread();
 #endif
+	}
+
+	float GetMaxGatherTimePerFrame()
+	{
+#if WITH_EDITOR
+		if (GIsEditor)
+		{
+			return 0.0f;
+		}
+#endif
+		return CVarVTMaxGatherTimePerFrame.GetValueOnAnyThread() * 0.001f;
+	}
+
+	float GetMaxSubmitTimePerFrame()
+	{
+#if WITH_EDITOR
+		if (GIsEditor)
+		{
+			return 0.0f;
+		}
+#endif
+		return CVarVTMaxSubmitTimePerFrame.GetValueOnAnyThread() * 0.001f;
 	}
 
 	int32 GetMaxAllocatedVTReleasedPerFrame()

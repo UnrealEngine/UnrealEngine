@@ -45,10 +45,13 @@ struct FVirtualTextureUpdateSettings
 	{
 		if (!bEnable)
 		{
+			bSyncProduceAllTiles = true;
 			MaxRVTPageUploads = 99999;
 			MaxSVTPageUploads = 99999;
 			MaxPagesProduced = 99999;
-			bForceSyncPageUpdate = true;
+			MaxGatherTime = 0.0f;
+			MaxSubmitTime = 0.0f;
+			MinSubmitAsyncEarlyOutTime = 0.0f;
 		}
 		return *this;
 	}
@@ -67,21 +70,21 @@ struct FVirtualTextureUpdateSettings
 		return *this;
 	}
 
-	bool bEnableAsyncTasks = true;
 	bool bEnablePageRequests = true;
-	bool bEnableFeedback;
-	bool bEnableFeedbackProduce;
-	bool bEnablePlayback;
-	bool bParallelFeedbackTasks;
-	bool bForceContinuousUpdate;
-	bool bForceSyncPageUpdate;
-	int32 NumFeedbackTasks;
-	int32 NumGatherTasks;
-	int32 MaxGatherPagesBeforeFlush;
-	int32 MaxRVTPageUploads;
-	int32 MaxSVTPageUploads;
-	int32 MaxPagesProduced;
-	int32 MaxContinuousUpdates;
+	bool bEnableFeedback = true;
+	bool bEnableFeedbackProduce = true;
+	bool bEnablePlayback = true;
+	bool bForceContinuousUpdate = false;
+	bool bSyncProduceAllTiles = false;
+	bool bSyncProduceLockedTiles = false;
+	bool bEnableAsyncTasks = true;
+	int32 MaxRVTPageUploads = 0;
+	int32 MaxSVTPageUploads = 0;
+	int32 MaxPagesProduced = 0;
+	int32 MaxContinuousUpdates = 0;
+	float MaxGatherTime = 0.0f;
+	float MaxSubmitTime = 0.0f;
+	float MinSubmitAsyncEarlyOutTime = 0.0f;
 	FIntPoint PlaybackViewSize = FIntPoint(0, 0);
 };
 
@@ -230,11 +233,11 @@ private:
 	};
 
 	void SubmitThrottledRequests(FRHICommandList& RHICmdList, FVirtualTextureUpdater* Updater, EUpdatePhase UpdatePhase);
-	void SubmitRequests(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FConcurrentLinearBulkObjectAllocator& Allocator, FVirtualTextureUpdateSettings const& Settings, FUniqueRequestList* RequestList, bool bAsync);
+	void SubmitRequests(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FConcurrentLinearBulkObjectAllocator& Allocator, FVirtualTextureUpdateSettings const& Settings, FUniqueRequestList* RequestList);
 
 	void GatherRequests(FUniqueRequestList* MergedRequestList, const FUniquePageList* UniquePageList, uint32 FrameRequested, FConcurrentLinearBulkObjectAllocator& Allocator, FVirtualTextureUpdateSettings const& Settings);
 
-	void AddPageUpdate(FPageUpdateBuffer* Buffers, uint32 FlushCount, uint32 PhysicalSpaceID, uint16 pAddress);
+	void AddPageUpdate(uint32 PhysicalSpaceID, uint16 pAddress, uint32 CurrentFrame);
 
 	void FeedbackAnalysisTask(const FFeedbackAnalysisParameters& Parameters);
 	void AddRequestedTilesTask(const FAddRequestedTilesParameters& Parameters);
