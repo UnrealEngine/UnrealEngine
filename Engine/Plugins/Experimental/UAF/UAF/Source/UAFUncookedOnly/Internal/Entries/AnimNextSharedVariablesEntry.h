@@ -7,6 +7,7 @@
 #include "Param/ParamType.h"
 #include "AnimNextSharedVariablesEntry.generated.h"
 
+class IRigVMRuntimeAssetInterface;
 class UUAFSharedVariables;
 class UUAFRigVMAssetEditorData;
 class UAssetDefinition_AnimNextSharedVariablesEntry;
@@ -35,8 +36,9 @@ namespace UE::UAF::UncookedOnly
 UENUM()
 enum class EAnimNextSharedVariablesType : uint8
 {
-	Asset,
-	Struct
+	Asset,		// reference to shared variable defined in UUAFSharedVariables
+	Struct,		// Reference to a property of a native struct
+	RigVMAsset	// Reference to an external variable defined in a RigVMAsset
 };
 
 UCLASS(MinimalAPI, Category = "Shared Variables", DisplayName = "Shared Variables")
@@ -80,6 +82,9 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	// Set this entry to use an asset (rather than a struct)
 	UAFUNCOOKEDONLY_API void SetAsset(const UUAFSharedVariables* InAsset, bool bSetupUndoRedo = true);
 
+	// Set this entry to use an asset (rather than a struct)
+	UAFUNCOOKEDONLY_API void SetRigVMAsset(const IRigVMRuntimeAssetInterface* InRigVMAsset, bool bSetupUndoRedo = true);
+
 	// Get the asset that this entry represents. If this entry uses a struct, this call will return nullptr
 	UAFUNCOOKEDONLY_API const UUAFSharedVariables* GetAsset() const;
 
@@ -92,6 +97,8 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	// Get the struct that this entry represents. If this entry uses an asset, this call will return nullptr
 	UAFUNCOOKEDONLY_API const UScriptStruct* GetStruct() const;
 
+	UAFUNCOOKEDONLY_API const TScriptInterface<const IRigVMRuntimeAssetInterface>& GetRigVMAsset() const { return RigVMAsset; }
+
 	// Recompiles this asset when the linked asset is modified
 	void HandleAssetModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
 
@@ -103,6 +110,10 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	/** The asset whose variables we share */
 	UPROPERTY(VisibleAnywhere, Category = "Asset")
 	TObjectPtr<const UUAFSharedVariables> Asset;
+
+	/** The asset whose variables we share */
+	UPROPERTY(VisibleAnywhere, Category = "Asset")
+	TScriptInterface<const IRigVMRuntimeAssetInterface> RigVMAsset;
 
 	/** Soft reference to the asset/struct for error reporting */
 	UPROPERTY()

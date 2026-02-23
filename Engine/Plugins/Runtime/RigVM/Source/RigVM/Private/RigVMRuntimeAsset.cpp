@@ -160,7 +160,7 @@ TArray<FRigVMExternalVariable> URigVMRuntimeAsset::GetExternalVariables()
 	return ExternalVariables;
 }
 
-TArray<FRigVMGraphVariableDescription> URigVMRuntimeAsset::GetAssetVariables()
+TArray<FRigVMGraphVariableDescription> URigVMRuntimeAsset::GetAssetVariables() const
 {
 	TArray<FRigVMGraphVariableDescription> VariableDescs;
 

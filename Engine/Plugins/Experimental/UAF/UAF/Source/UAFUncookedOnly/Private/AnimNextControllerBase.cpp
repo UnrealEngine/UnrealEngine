@@ -75,6 +75,11 @@ UUAFSharedVariableNode* UAnimNextControllerBase::AddSharedVariableNode(const FSt
 		
 		VariableNode->UpdateCachedVariableGUID();
 	}
+	else if (const IRigVMRuntimeAssetInterface* RigVMAsset = Cast<IRigVMRuntimeAssetInterface>(SourceObject))
+	{
+		VariableNode->Type = EAnimNextSharedVariablesType::RigVMAsset;
+		VariableNode->RigVMAsset = SourceObject;
+	}
 	else
 	{
 		return nullptr;

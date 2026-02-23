@@ -159,7 +159,7 @@ FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, con
 {
 	SetVariableAccessorChoice(InVariableAccessorChoice, true);
 	
-	check(InSourceObject->IsA<UUAFSharedVariables>() || InSourceObject->IsA<UScriptStruct>());
+	check(InSourceObject->IsA<UUAFSharedVariables>() || InSourceObject->IsA<UScriptStruct>() || InSourceObject->Implements<URigVMRuntimeAssetInterface>());
 	SourceObjectPath = InSourceObject->GetPathName();
 
 	if(InType.IsObjectType())

@@ -79,6 +79,7 @@ void UUAFSharedVariablesEntry::Initialize(UUAFRigVMAssetEditorData* InEditorData
 		}
 #endif
 	}
+	// todo: handle RigVMAsset modification
 }
 
 FName UUAFSharedVariablesEntry::GetEntryName() const
@@ -89,6 +90,10 @@ FName UUAFSharedVariablesEntry::GetEntryName() const
 		return Asset ? Asset->GetFName() : NAME_None;
 	case EAnimNextSharedVariablesType::Struct:
 		return Struct ? Struct->GetFName() : NAME_None;
+	case EAnimNextSharedVariablesType::RigVMAsset:
+		return RigVMAsset ? RigVMAsset.GetObject()->GetFName() : NAME_None;
+	default:
+		checkNoEntry();
 	}
 	
 	return NAME_None;
@@ -102,6 +107,10 @@ FText UUAFSharedVariablesEntry::GetDisplayName() const
 		return Asset ? FText::FromName(Asset->GetFName()) : LOCTEXT("InvalidSharedVariables", "Invalid Shared Variables");
 	case EAnimNextSharedVariablesType::Struct:
 		return Struct ? Struct->GetDisplayNameText() : LOCTEXT("InvalidSharedVariables", "Invalid Shared Variables");
+	case EAnimNextSharedVariablesType::RigVMAsset:
+		return RigVMAsset ? FText::FromName(RigVMAsset.GetObject()->GetFName()) : LOCTEXT("InvalidSharedVariables", "Invalid Shared Variables");
+	default:
+		checkNoEntry();
 	}
 
 	return FText::GetEmpty();
@@ -115,6 +124,10 @@ FText UUAFSharedVariablesEntry::GetDisplayNameTooltip() const
 		return Asset ? FText::FromName(Asset->GetFName()) : LOCTEXT("InvalidSharedVariablesTooltip", "Invalid or deleted Shared Variables");
 	case EAnimNextSharedVariablesType::Struct:
 		return Struct ? FText::FromString(Struct->GetPathName()) : LOCTEXT("InvalidSharedVariables", "Invalid Shared Variables");
+	case EAnimNextSharedVariablesType::RigVMAsset:
+		return RigVMAsset ? FText::FromString(RigVMAsset.GetObject()->GetPathName()) : LOCTEXT("InvalidSharedVariables", "Invalid Shared Variables");
+	default:
+		checkNoEntry();
 	}
 
 	return FText::GetEmpty();
@@ -133,6 +146,24 @@ void UUAFSharedVariablesEntry::SetAsset(const UUAFSharedVariables* InAsset, bool
 	Asset = InAsset;
 	ObjectPath = FSoftObjectPath(Asset);
 	Struct = nullptr;
+	RigVMAsset = nullptr;
+}
+
+void UUAFSharedVariablesEntry::SetRigVMAsset(const IRigVMRuntimeAssetInterface* InRigVMAsset, bool bSetupUndoRedo)
+{
+	check(InRigVMAsset != nullptr);
+
+	if(bSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	Type = EAnimNextSharedVariablesType::RigVMAsset;
+	const UObject* Object = Cast<UObject>(InRigVMAsset); 
+	RigVMAsset = Object;
+	ObjectPath = FSoftObjectPath(Object);
+	Struct = nullptr;
+	Asset = nullptr;
 }
 
 const UUAFSharedVariables* UUAFSharedVariablesEntry::GetAsset() const
@@ -158,6 +189,7 @@ void UUAFSharedVariablesEntry::SetStruct(const UScriptStruct* InStruct, bool bSe
 	Struct = InStruct;
 	ObjectPath = FSoftObjectPath(Struct);
 	Asset = nullptr;
+	RigVMAsset = nullptr;
 }
 
 const UScriptStruct* UUAFSharedVariablesEntry::GetStruct() const

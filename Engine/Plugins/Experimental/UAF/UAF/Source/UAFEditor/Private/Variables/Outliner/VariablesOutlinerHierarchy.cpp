@@ -9,13 +9,16 @@
 #include "VariablesOutlinerStructSharedVariablesItem.h"
 #include "VariablesOutlinerMode.h"
 #include "VariablesOutlinerEntryItem.h"
+#include "VariablesOutlinerRigVMAssetSharedVariablesItem.h"
 #include "Common/Outliner/OutlinerAssetItem.h"
 #include "Common/Outliner/SCommonOutliner.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
+#include "Net/RepLayout.h"
 #include "Variables/SVariablesView.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "VerseVM/VVMNativeRef.h"
 
 namespace UE::UAF::Editor
 {
@@ -119,8 +122,6 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 	{
 		TArray<const FSoftObjectPath> SharedVariableSourcePaths;
 		
-		const UScriptStruct* Struct = Cast<UScriptStruct>(OwnerPath.ResolveObject());
-
 		if (SoftAsset.IsValid())
 		{
 			RetrieveSharedAssetPaths(SoftAsset, SharedVariableSourcePaths);
@@ -129,9 +130,13 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 			UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("* FOutlinerAssetItem: %s %i"), *SoftAsset.GetAssetName(), 0);
 			return AssetItem;
 		}
-		else if (Struct)
+		else if (const UScriptStruct* Struct = Cast<UScriptStruct>(OwnerPath.ResolveObject()))
 		{
 			return Mode->CreateItemFor<FVariablesOutlinerStructSharedVariablesItem>(Struct, bCreate);
+		}
+		else if (TScriptInterface<IRigVMRuntimeAssetInterface> RigVMAssetInterface = OwnerPath.ResolveObject())
+		{
+			return Mode->CreateItemFor<FVariablesOutlinerRigVMAssetSharedVariablesItem>(RigVMAssetInterface, bCreate);
 		}
 	}
 
@@ -183,6 +188,11 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 					for (TFieldIterator<FProperty> It(Struct); It; ++It)
 					{
 						const FProperty* Property = *It;
+						if ((Property->GetPropertyFlags() & CPF_NativeAccessSpecifierPublic) == 0)
+						{
+							continue;
+						}
+						
 						if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(FVariablesOutlinerEntryItem::FItemData{nullptr, Property, Index++}))
 						{
 							FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
@@ -193,6 +203,42 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 				}
 			}
 			break;
+
+		case EAnimNextSharedVariablesType::RigVMAsset:
+			{
+				if (const IRigVMRuntimeAssetInterface* RigVMAsset = InSharedVariablesEntry->GetRigVMAsset().GetInterface())
+				{
+					const UObject* RigVMAssetObject = InSharedVariablesEntry->GetRigVMAsset().GetObject();
+					check(RigVMAssetObject);
+					if (WeakProcessedRigVMAssets.Contains(RigVMAssetObject))
+					{
+						return true;
+					}
+
+					WeakProcessedRigVMAssets.Add(RigVMAssetObject);
+					
+					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerRigVMAssetSharedVariablesItem>(InSharedVariablesEntry->GetRigVMAsset()))
+					{
+						OutItems.Add(Item);
+					}
+
+					TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(RigVMAsset)->GetExternalVariables();
+					for (int32 i = 0; i < ExternalVariables.Num(); i++)
+					{
+						// We only add the public variables to the list
+						if (ExternalVariables[i].IsPublic())
+						{
+							if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(FVariablesOutlinerEntryItem::FItemData{nullptr, ExternalVariables[i].GetProperty(), i}))
+							{
+								FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
+								EntryItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
+								EntryItem->SetAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
+								OutItems.Add(Item);
+							}
+						}
+					}
+				}
+			}
 		}		
 		
 		return true;

@@ -3,6 +3,8 @@
 #include "Variables/UAFInstanceVariableContainer.h"
 
 #include "AnimNextRigVMAsset.h"
+
+#include "RigVMRuntimeAsset.h"
 #include "Variables/StructDataCache.h"
 #include "VariableOverrides.h"
 #include "Param/ParamType.h"
@@ -430,6 +432,37 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	ResolveOverrides();
 }
 
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const IRigVMRuntimeAssetInterface* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+	: HostInstance(&InHostInstance)
+{
+	TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(InAsset)->GetExternalVariables();
+	FInstancedPropertyBag DefaultProperties;
+	
+	for (const FRigVMExternalVariable& Variable : ExternalVariables)
+	{
+		// Add to schema
+		DefaultProperties.AddProperty(Variable.GetName(), Variable.GetProperty());
+
+		// Copy in the default value
+		DefaultProperties.SetValue(Variable.GetName(), Variable.GetProperty(), Variable.GetMemory());
+	}
+	
+	NumVariables = DefaultProperties.GetNumPropertiesInBag();
+
+	// Copy the variables into the container
+	VariablesContainer.Set<FInstancedPropertyBag>(MoveTemp(DefaultProperties));
+
+	const UObject* InterfaceObject = Cast< const UObject>(InAsset);
+	TScriptInterface<const IRigVMRuntimeAssetInterface> Interface = InterfaceObject;
+	AssetOrStructData.Set<FRigVMAssetType>(Interface);
+
+	Overrides = InOverrides;
+	OverridesIndex = InOverridesIndex;
+	ResolveOverrides();
+	
+}
+
+
 EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
 {
 	using namespace UE::UAF;
@@ -442,7 +475,10 @@ EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIn
 	{
 	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 		{
-			const UPropertyBag* PropertyBag = AssetOrStructData.Get<FAssetType>()->GetVariableDefaults().GetPropertyBagStruct();
+			const FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
+			
+			const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+			
 			check(PropertyBag != nullptr);
 			TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag->GetPropertyDescs();
 			const FPropertyBagPropertyDesc& Desc = Descs[InVariableIndex];
@@ -454,7 +490,6 @@ EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIn
 			}
 			else
 			{
-				const FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
 				Memory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(Variables.GetValue().GetMemory());
 			}
 			break;
@@ -509,7 +544,10 @@ EPropertyBagResult FUAFInstanceVariableContainer::AccessVariable(int32 InVariabl
 	{
 	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 		{
-			const UPropertyBag* PropertyBag = AssetOrStructData.Get<FAssetType>()->GetVariableDefaults().GetPropertyBagStruct();
+			FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
+			
+			const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+			
 			check(PropertyBag != nullptr);
 			TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag->GetPropertyDescs();
 			const FPropertyBagPropertyDesc& Desc = Descs[InVariableIndex];
@@ -521,7 +559,6 @@ EPropertyBagResult FUAFInstanceVariableContainer::AccessVariable(int32 InVariabl
 			}
 			else
 			{
-				FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
 				Memory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(Variables.GetMutableValue().GetMemory());
 			}
 			break;
@@ -572,7 +609,9 @@ void FUAFInstanceVariableContainer::AccessVariableUnchecked(int32 InVariableInde
 	{
 	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 		{
-			const UPropertyBag* PropertyBag = AssetOrStructData.Get<FAssetType>()->GetVariableDefaults().GetPropertyBagStruct();
+			FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
+			const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+			
 			check(PropertyBag != nullptr);
 			TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag->GetPropertyDescs();
 			const FPropertyBagPropertyDesc& Desc = Descs[InVariableIndex];
@@ -584,7 +623,6 @@ void FUAFInstanceVariableContainer::AccessVariableUnchecked(int32 InVariableInde
 			}
 			else
 			{
-				FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
 				Memory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(Variables.GetMutableValue().GetMemory());
 			}
 			break;
@@ -618,6 +656,33 @@ void FUAFInstanceVariableContainer::AccessVariableUnchecked(int32 InVariableInde
 	OutResult = TArrayView<uint8>(Memory, Size);
 }
 
+FName FUAFInstanceVariableContainer::GetFName() const
+{
+	switch (AssetOrStructData.GetIndex())
+	{
+		case FAssetOrStructType::IndexOfType<FAssetType>():
+			{
+				return AssetOrStructData.Get<FAssetType>().GetFName();
+			}
+		break;
+		case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
+			{
+				return AssetOrStructData.Get<FRigVMAssetType>().GetObject()->GetFName();
+			}
+		break;
+	case FAssetOrStructType::IndexOfType<FStructType>():
+		{
+			return AssetOrStructData.Get<FStructType>().GetFName();
+		}
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+
+	return NAME_None;
+}
+
 EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
 	using namespace UE::UAF;
@@ -630,7 +695,9 @@ EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIn
 	{
 	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 		{
-			const UPropertyBag* PropertyBag = AssetOrStructData.Get<FAssetType>()->GetVariableDefaults().GetPropertyBagStruct();
+			FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
+			const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+			
 			check(PropertyBag != nullptr);
 			TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag->GetPropertyDescs();
 			const FPropertyBagPropertyDesc& Desc = Descs[InVariableIndex];
@@ -642,7 +709,6 @@ EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIn
 			}
 			else
 			{
-				FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
 				Memory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(Variables.GetMutableValue().GetMemory());
 			}
 			break;
@@ -697,8 +763,22 @@ void FUAFInstanceVariableContainer::GetAllVariablesOfType(const FAnimNextParamTy
 	{
 	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 		{
-			const FAssetType& Asset = AssetOrStructData.Get<FAssetType>();
-			const UPropertyBag* PropertyBag = AssetOrStructData.Get<FAssetType>()->GetVariableDefaults().GetPropertyBagStruct();
+			const FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
+			const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();;
+			const UObject* OwnerObject = nullptr;
+
+			if (AssetOrStructData.IsType<FAssetType>())
+			{
+				const FAssetType& Asset = AssetOrStructData.Get<FAssetType>();
+				OwnerObject = Asset;
+			}
+			else if(AssetOrStructData.IsType<FRigVMAssetType>())
+			{
+				FRigVMAssetType AssetInterface = AssetOrStructData.Get<FRigVMAssetType>();
+				check(AssetInterface.GetObject());
+				OwnerObject = AssetInterface.GetObject();
+			}
+			
 			check(PropertyBag != nullptr);
 			for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
 			{
@@ -706,7 +786,7 @@ void FUAFInstanceVariableContainer::GetAllVariablesOfType(const FAnimNextParamTy
 					Desc.ContainerTypes.GetFirstContainerType() == InType.GetContainerType() &&
 					Desc.ValueTypeObject == InType.GetValueTypeObject())
 				{
-					OutVariables.Add(FAnimNextVariableReference::FromName(Desc.Name, Asset));
+					OutVariables.Add(FAnimNextVariableReference::FromName(Desc.Name, OwnerObject));
 				}
 			}
 			break;
@@ -742,8 +822,8 @@ bool FUAFInstanceVariableContainer::ForEachVariable(TFunctionRef<bool(FName, con
 	{
 	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 		{
-			const FAssetType& Asset = AssetOrStructData.Get<FAssetType>();
-			const UPropertyBag* PropertyBag = AssetOrStructData.Get<FAssetType>()->GetVariableDefaults().GetPropertyBagStruct();
+			const UPropertyBag* PropertyBag = VariablesContainer.Get<FInstancedPropertyBag>().GetPropertyBagStruct();
+
 			check(PropertyBag != nullptr);
 			for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
 			{
@@ -784,7 +864,8 @@ FAnimNextParamType FUAFInstanceVariableContainer::GetVariableType(int32 InVariab
 	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 		{
 			const FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
-			const UPropertyBag* PropertyBag = AssetOrStructData.Get<FAssetType>()->GetVariableDefaults().GetPropertyBagStruct();
+			const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+			
 			check(PropertyBag != nullptr);
 			TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag->GetPropertyDescs();
 			return FAnimNextParamType::FromPropertyBagPropertyDesc(Descs[InVariableIndex]);
@@ -878,6 +959,45 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 			}
 			break;
 		}
+		case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
+		{
+			const IRigVMRuntimeAssetInterface* RigVMAsset = AssetOrStructData.Get<FRigVMAssetType>().GetInterface();
+			checkf(RigVMAsset == PinnedOverrides->Collection[OverridesIndex].AssetOrStructData.Get<FVariableOverrides::FRigVMAssetType>().GetInterface(), TEXT("Variable overrides RigVMRuntimeAsset does not match"));
+			TConstArrayView<FVariableOverrides::FOverride> OverridesView = PinnedOverrides->Collection[OverridesIndex].Overrides;
+			const int32 NumOverrides = OverridesView.Num();
+			TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(RigVMAsset)->GetExternalVariables();
+			for (int32 OverrideIndex = 0; OverrideIndex < NumOverrides; ++OverrideIndex)
+			{
+				const FVariableOverrides::FOverride& Override = OverridesView[OverrideIndex];
+				int32 VariableIndex = ExternalVariables.IndexOfByPredicate([&Override](const FRigVMExternalVariable& InVariable)
+					{
+						return InVariable.GetName() == Override.Name;
+					});
+
+				if (VariableIndex == INDEX_NONE)
+				{
+					ensureMsgf(false, TEXT("Variable not found"));
+					continue;
+				}
+				
+				const FProperty* Property = ExternalVariables[VariableIndex].GetProperty();
+				if (Property == nullptr)
+				{
+					ensureMsgf(false, TEXT("Property not found"));
+					continue;
+				}
+				
+				FPropertyBagPropertyDesc Desc(Override.Name, Property);
+				if (Override.Type != FAnimNextParamType::FromPropertyBagPropertyDesc(Desc))
+				{
+					ensureMsgf(false, TEXT("Variable type does not match"));
+					continue;
+				}
+				ResolvedOverrides[VariableIndex] = Override.Memory;
+			}
+			break;
+		}
+		break;
 	default:
 		checkNoEntry();
 		break;
@@ -888,20 +1008,33 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 void FUAFInstanceVariableContainer::Migrate()
 {
 	using namespace UE::UAF;
-	
-	switch (VariablesContainer.GetIndex())
+
+	switch (AssetOrStructData.GetIndex())
 	{
-	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
+	case FAssetOrStructType::IndexOfType<FAssetType>():
 		{
 			FInstancedPropertyBag& PropertyBag = VariablesContainer.Get<FInstancedPropertyBag>();
 			PropertyBag.MigrateToNewBagInstance(AssetOrStructData.Get<FAssetType>()->GetVariableDefaults());
 			NumVariables = PropertyBag.GetNumPropertiesInBag();
 			break;
 		}
-	case FVariablesContainerType::IndexOfType<FInstancedStruct>():
+	case FAssetOrStructType::IndexOfType<FStructType>():
 		{
-			FInstancedStruct& InstancedStruct = VariablesContainer.Get<FInstancedStruct>();
-			NumVariables = FStructDataCache::GetStructInfo(InstancedStruct.GetScriptStruct())->GetProperties().Num();
+			break;
+		}
+	case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
+		{
+			FInstancedPropertyBag& PropertyBag = VariablesContainer.Get<FInstancedPropertyBag>();
+
+			const FRigVMAssetType& RigVMAsset = AssetOrStructData.Get<FRigVMAssetType>();
+			TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(RigVMAsset.GetInterface())->GetExternalVariables();
+			for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+			{
+				PropertyBag.AddProperty(ExternalVariable.GetName(), ExternalVariable.GetProperty());
+			}
+
+			
+			NumVariables = PropertyBag.GetNumPropertiesInBag();
 			break;
 		}
 	default:
@@ -997,6 +1130,11 @@ void FUAFInstanceVariableContainer::AddStructReferencedObjects(FReferenceCollect
 	case FAssetOrStructType::IndexOfType<FStructType>():
 		{
 			Collector.AddReferencedObject(AssetOrStructData.Get<FStructType>());
+			break;
+		}
+	case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
+		{
+			Collector.AddReferencedObject(AssetOrStructData.Get<FRigVMAssetType>().GetObjectRef());
 			break;
 		}
 	default:

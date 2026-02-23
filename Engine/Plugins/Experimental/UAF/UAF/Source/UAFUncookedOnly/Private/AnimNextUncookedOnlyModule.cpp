@@ -9,6 +9,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "MessageLogModule.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Variables/UniversalObjectLocatorBindingType.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyModule"
@@ -86,10 +87,47 @@ FGuid FModule::GetVariableGuidByName(const FName InName, const UObject* InObject
 				Guid = FUtils::GenerateScriptStructPropertyGUID(FoundProperty);
 			}
 		}
+		else if (const IRigVMRuntimeAssetInterface* RigVMRuntimeAssetInterface = Cast<IRigVMRuntimeAssetInterface>(InObject))
+		{
+			// Generate a guid from the path name of the property
+			if (const FProperty* Property = RigVMRuntimeAssetInterface->FindGeneratedPropertyByName(InName))
+			{
+				Guid = FGuid::NewDeterministicGuid(Property->GetPathName());
+			}
+		}
+		else if (const IRigVMEditorAssetInterface* EditorAssetInterface = Cast<IRigVMEditorAssetInterface>(InObject))
+		{
+			// Generate a guid from the path name of the property
+			if (const FProperty* Property = EditorAssetInterface->GetRuntimeAssetInterface()->FindGeneratedPropertyByName(InName))
+			{
+				Guid = FGuid::NewDeterministicGuid(Property->GetPathName());
+			}
+		}
 	}
 	
 	
 	return Guid;
+}
+
+FName GetVariableNameByGuidRigVMRuntimeAsset(const FGuid InGuid, const IRigVMRuntimeAssetInterface* RigVMRuntimeAssetInterface)
+{
+	check(RigVMRuntimeAssetInterface);
+
+	// Currently no lookup available for IRigVMRuntimeAssetInterface
+	// So we must do a manual search
+	TArray<FRigVMExternalVariable> Variables = const_cast<IRigVMRuntimeAssetInterface*>(RigVMRuntimeAssetInterface)->GetExternalVariables();
+	FRigVMExternalVariable* FoundVariable = Variables.FindByPredicate( [InGuid](const FRigVMExternalVariable& ItSearch)
+		{
+			FGuid CompareGuid = ItSearch.GetProperty() != nullptr ? FGuid::NewDeterministicGuid(ItSearch.GetProperty()->GetPathName()) : FGuid();
+			return CompareGuid == InGuid;
+		});
+
+	if (FoundVariable != nullptr)
+	{
+		return FoundVariable->GetName();
+	}
+
+	return NAME_None;
 }
 
 FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const
@@ -135,6 +173,19 @@ FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject
 					return PropertyIt->GetFName();
 				}
 			}
+		}
+		else if (const UBlueprintGeneratedClass* BpGenerated = Cast<UBlueprintGeneratedClass>(InObject))
+		{
+			return BpGenerated->FindBlueprintPropertyNameFromGuid(InGuid);
+		}
+		else if (const IRigVMRuntimeAssetInterface* RigVMRuntimeAssetInterface = Cast<IRigVMRuntimeAssetInterface>(InObject))
+		{
+			return GetVariableNameByGuidRigVMRuntimeAsset(InGuid, RigVMRuntimeAssetInterface);
+		}
+		else if (const IRigVMEditorAssetInterface* RigVMEditorAssetInterface = Cast<IRigVMEditorAssetInterface>(InObject))
+		{
+			// We assume that if we have a editor asset interface, we will also have a runtime asset interface
+			return GetVariableNameByGuidRigVMRuntimeAsset(InGuid, RigVMEditorAssetInterface->GetRuntimeAssetInterface().GetInterface());
 		}
 	}
 	

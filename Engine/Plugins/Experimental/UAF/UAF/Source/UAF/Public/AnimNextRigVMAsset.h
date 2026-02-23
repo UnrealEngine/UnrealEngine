@@ -115,7 +115,10 @@ public:
 	TConstArrayView<TObjectPtr<const UUAFRigVMAsset>> GetReferencedVariableAssets() const { return ReferencedVariableAssets; }
 	
 	// Get all the native structs whose variables we will reference/instance at runtime
-   	TConstArrayView<TObjectPtr<const UScriptStruct>> GetReferencedVariableStructs() const { return ReferencedVariableStructs; }
+	TConstArrayView<TObjectPtr<const UScriptStruct>> GetReferencedVariableStructs() const { return ReferencedVariableStructs; }
+
+	// Get all the IRigVMRuntimeAssetInterfaces whose variables we will reference/instance at runtime
+	TConstArrayView<TScriptInterface<const IRigVMRuntimeAssetInterface>> GetReferencedVariableRigVMAssets() const { return ReferencedVariableRigVMAssets; }
 	
 private:
 	// URigVMHost interface
@@ -148,6 +151,10 @@ protected:
 	// All the native structs whose variables we will reference/instance at runtime
 	UPROPERTY()
 	TArray<TObjectPtr<const UScriptStruct>> ReferencedVariableStructs;
+
+	// All the IRigVMRuntimeAssetInterface whose variables we will reference/instance at runtime
+	UPROPERTY()
+	TArray<TScriptInterface<const IRigVMRuntimeAssetInterface>> ReferencedVariableRigVMAssets;
 
 	// All the natively-callable RigVM functions
 	UPROPERTY()

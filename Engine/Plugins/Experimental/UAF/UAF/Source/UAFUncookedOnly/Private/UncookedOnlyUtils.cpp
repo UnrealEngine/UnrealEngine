@@ -217,10 +217,12 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 
 	TSet<const UUAFRigVMAsset*> SharedVariableAssets;
 	TSet<const UScriptStruct*> SharedVariableStructs;
+	TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>> SharedVariableRigVMAssets;
 	
 	// Set of SharedVariable Assets and structs, retrieved by recursively following references
-	TArray<const UUAFRigVMAsset*> RecursiveSharedVariableAssets;
-	TArray<const UScriptStruct*> RecursiveSharedVariableStructs;
+	TSet<const UUAFRigVMAsset*> RecursiveSharedVariableAssets;
+	TSet<const UScriptStruct*> RecursiveSharedVariableStructs;
+	TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>> RecursiveSharedVariableRigVMAssets;
 
 	for(UUAFRigVMAssetEntry* Entry : EditorData->Entries)
 	{
@@ -267,9 +269,9 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 						continue;
 					}
 					
-					RetrieveReferencedSharedVariableSources(SharedVariablesAsset, RecursiveSharedVariableAssets, RecursiveSharedVariableStructs);
+					RetrieveReferencedSharedVariableSources(SharedVariablesAsset, RecursiveSharedVariableAssets, RecursiveSharedVariableStructs, RecursiveSharedVariableRigVMAssets);
 					
-					if (RecursiveSharedVariableAssets.Remove(InAsset) != 0)
+					if (RecursiveSharedVariableAssets.Contains(InAsset))
 					{
 						OutCompileContext.GetAssetCompileContext().Warning(InAsset, LOCTEXT("RecursiveCircularReference", "@@ is recursively referenced by its own Shared Variable Asset reference {0} - chain should be broken."), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString()));
 					}
@@ -295,12 +297,31 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 					SharedVariableStructs.Add(SharedVariablesStruct);
 					break;
 				}
+			case EAnimNextSharedVariablesType::RigVMAsset:
+				{
+					TScriptInterface<const IRigVMRuntimeAssetInterface> RigVMRuntimeAssetInterface = SharedVariablesEntry->GetRigVMAsset();
+					if (RigVMRuntimeAssetInterface == nullptr)
+					{
+						SharedAssetEntryError(FText::Format(LOCTEXT("InvalidSharedVariableRigVMAssetFound", "Invalid shared variables rig VM asset found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						continue;
+					}
+
+					if (SharedVariableRigVMAssets.Contains(RigVMRuntimeAssetInterface))
+					{
+						SharedAssetEntryError(FText::Format(LOCTEXT("DuplicateSharedVariableRigVMAssetFound", "Duplicate shared variables struct found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
+						continue;
+					}
+
+					SharedVariableRigVMAssets.Add(RigVMRuntimeAssetInterface);
+					break;
+				}
 			}
 		}
 	}
 
 	SharedVariableAssets.Append(RecursiveSharedVariableAssets);
 	SharedVariableStructs.Append(RecursiveSharedVariableStructs);
+	SharedVariableRigVMAssets.Append(RecursiveSharedVariableRigVMAssets);
 
 	// Set shared variable assets/structs before we setup variables as GetExternalVariablesImpl relies on these
 	if (SharedVariableAssets.Num() > 0)
@@ -321,6 +342,15 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 		InAsset->ReferencedVariableStructs.Empty();
 	}
 
+	if (SharedVariableRigVMAssets.Num() > 0)
+	{
+		InAsset->ReferencedVariableRigVMAssets = SharedVariableRigVMAssets.Array();
+	}
+	else
+	{
+		InAsset->ReferencedVariableRigVMAssets.Empty();
+	}
+
 	// Now rebuild combined the combined property bag we used for stable properties 
 	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag(InSettings, OutCompileContext);
 
@@ -337,26 +367,28 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 	EditorData->bHasCompiledVariables = true;
 
 	if (CVarValidatePropertyBagAgainstExternalVariables.GetValueOnAnyThread())
-    {
-	    // Compilation might have failed
-	    if (const UPropertyBag* PropertyBag = InAsset->CombinedPropertyBag.GetPropertyBagStruct())
-	    {
-		    TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = PropertyBag->GetPropertyDescs();
-		    TArray<FRigVMExternalVariable> ExternalVariables;
-		   	GetExternalVariables(EditorData, ExternalVariables);
-		    
-		    const int32 NumDescriptions = PropertyDescs.Num();
-		    if (ensure(NumDescriptions == ExternalVariables.Num()))
-		    {
-		    	for (int32 Index = 0; Index < NumDescriptions; ++Index)
-		    	{
-		    		const FPropertyBagPropertyDesc& Desc = PropertyDescs[Index];
-		    		const FRigVMExternalVariable& Variable = ExternalVariables[Index];
-		    		ensureMsgf(Desc.Name == Variable.GetName(), TEXT("Mismatch between compiled property bag variable name %s and external variable entry at same index %s"), *Desc.Name.ToString(), *Variable.GetName().ToString());
-		    	}
-		    }
-	    }
-    }
+	{
+		// Compilation might have failed
+		if (const UPropertyBag* PropertyBag = InAsset->CombinedPropertyBag.GetPropertyBagStruct())
+		{
+			TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = PropertyBag->GetPropertyDescs();
+			TArray<FRigVMExternalVariable> ExternalVariables;
+			GetExternalVariables(EditorData, ExternalVariables);
+
+			const int32 NumDescriptions = PropertyDescs.Num();
+			if (ensure(NumDescriptions == ExternalVariables.Num()))
+			{
+				for (int32 Index = 0; Index < NumDescriptions; ++Index)
+				{
+					const FPropertyBagPropertyDesc& Desc = PropertyDescs[Index];
+					const FRigVMExternalVariable& Variable = ExternalVariables[Index];
+					ensureMsgf(Desc.Name == Variable.GetName(),
+						TEXT("Mismatch between compiled property bag variable name %s and external variable entry at same index %s"),
+						*Desc.Name.ToString(), *Variable.GetName().ToString());
+				}
+			}
+		}
+	}
 
 	// Validate injection site
 	InAsset->DefaultInjectionSite.Reset();
@@ -425,8 +457,12 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 
 	TSet<const UScriptStruct*> ReferencedVariableStructs;
 	TSet<const UUAFRigVMAsset*> ReferencedSharedVariableAssets;
-	TArray<const UUAFRigVMAsset*> RecursiveSharedVariableAssets;
-	TArray<const UScriptStruct*> RecursiveSharedVariableStructs;
+	TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>> ReferencedSharedVariableRigVMAssets;
+
+	TSet<const UUAFRigVMAsset*> RecursiveSharedVariableAssets;
+	TSet<const UScriptStruct*> RecursiveSharedVariableStructs;
+	TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>> RecursiveSharedVariableRigVMAssets;
+
 	for(UUAFRigVMAssetEntry* Entry : EditorData->Entries)
 	{
 		if(UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
@@ -436,7 +472,7 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 			case EAnimNextSharedVariablesType::Asset:
 				{
 					const UUAFSharedVariables* SharedVariablesAsset = SharedVariablesEntry->GetAsset();
-					RetrieveReferencedSharedVariableSources(SharedVariablesAsset, RecursiveSharedVariableAssets, RecursiveSharedVariableStructs);
+					RetrieveReferencedSharedVariableSources(SharedVariablesAsset, RecursiveSharedVariableAssets, RecursiveSharedVariableStructs, RecursiveSharedVariableRigVMAssets);
 					ReferencedSharedVariableAssets.Add(SharedVariablesAsset);
 					break;
 				}
@@ -446,12 +482,20 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 					ReferencedVariableStructs.Add(SharedVariablesStruct);
 					break;
 				}
+			case EAnimNextSharedVariablesType::RigVMAsset:
+				{
+					ReferencedSharedVariableRigVMAssets.Add(SharedVariablesEntry->GetRigVMAsset());
+					break;
+				}
+			default:
+				checkNoEntry();
 			}
 		}
 	}
-	
+
 	ReferencedSharedVariableAssets.Append(RecursiveSharedVariableAssets);
 	ReferencedVariableStructs.Append(RecursiveSharedVariableStructs);
+	ReferencedSharedVariableRigVMAssets.Append(RecursiveSharedVariableRigVMAssets);
 	
 	// Append each _sorted_ set of referenced shared asset variables
 	for (const UUAFRigVMAsset* ReferencedVariableAsset : ReferencedSharedVariableAssets.ArrayView())
@@ -478,13 +522,22 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 			PropertyOffsets.Add(It->GetOffset_ForInternal());
 		}
 
-		SortByValuesArray(MakeArrayView(StructVariables), MakeConstArrayView(PropertyOffsets), 
-		    [](const int32 OffsetA, const int32 OffsetB) -> bool
-		    {
-			    return OffsetA < OffsetB;
-		    });
+		SortByValuesArray(MakeArrayView(StructVariables), MakeConstArrayView(PropertyOffsets),
+			[](const int32 OffsetA, const int32 OffsetB) -> bool
+				{
+					return OffsetA < OffsetB;
+				});
 
 		OutVariables.Append(StructVariables);
+	}
+
+	for (TScriptInterface<const IRigVMRuntimeAssetInterface> ReferencedVariableRigVMAsset : ReferencedSharedVariableRigVMAssets.ArrayView())
+	{
+		if (ReferencedVariableRigVMAsset.GetInterface())
+		{
+			TArray<FRigVMExternalVariable> RigVMExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(ReferencedVariableRigVMAsset.GetInterface())->GetExternalVariables();
+			OutVariables.Append(RigVMExternalVariables);
+		}
 	}
 }
 
@@ -518,39 +571,50 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 			AssetVariables.Add(FRigVMExternalVariable::Make(ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType().ToString(), const_cast<UObject*>(ProgrammaticVariable.GetType().GetValueTypeObject()), false, false));
 		}
 	}
-	
-	SortByValuesArray(MakeArrayView(AssetVariables), MakeConstArrayView(VariableInfo), 
+
+	SortByValuesArray(MakeArrayView(AssetVariables), MakeConstArrayView(VariableInfo),
 		[](const TPair<FName, FAnimNextParamType>& A, const TPair<FName, FAnimNextParamType>& B)-> bool
-	    {
-		    if(A.Value.GetSize() != B.Value.GetSize())
-		    {
-			    return A.Value.GetSize() > B.Value.GetSize();
-		    }
-    
-		    return A.Key.LexicalLess(B.Key);
-	    });
+			{
+				if (A.Value.GetSize() != B.Value.GetSize())
+				{
+					return A.Value.GetSize() > B.Value.GetSize();
+				}
+
+				return A.Key.LexicalLess(B.Key);
+			});
 	OutVariables.Append(AssetVariables);
 }
 
-void FUtils::RetrieveReferencedSharedVariableSources(const UUAFRigVMAsset* InAsset, TArray<const UUAFRigVMAsset*>& ReferencedVariableAssets, TArray<const UScriptStruct*>& ReferencedVariableStructs)
+void FUtils::RetrieveReferencedSharedVariableSources(const UUAFRigVMAsset* InAsset, TSet<const UUAFRigVMAsset*>& ReferencedVariableAssets,
+														TSet<const UScriptStruct*>& ReferencedVariableStructs,
+														TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>>& ReferencedVariableRigVMAssets)
 {
 	const UUAFRigVMAssetEditorData* EditorData = GetEditorData<UUAFRigVMAssetEditorData>(InAsset);
-	EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&ReferencedVariableAssets, &ReferencedVariableStructs](const UUAFSharedVariablesEntry* Entry)
-	{
-		if (Entry->Asset)
-		{
-			ensure(!Entry->HasAllFlags(RF_NeedPostLoad));
-			if (ReferencedVariableAssets.AddUnique(Entry->Asset) != INDEX_NONE)
+	EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>(
+		[&ReferencedVariableAssets, &ReferencedVariableStructs, &ReferencedVariableRigVMAssets](const UUAFSharedVariablesEntry* Entry)
 			{
-				RetrieveReferencedSharedVariableSources(Entry->Asset.Get(), ReferencedVariableAssets, ReferencedVariableStructs);
-			}
-		 }
-		 else if (Entry->Struct)
-		 {
-			ReferencedVariableStructs.AddUnique(Entry->Struct);
-		 }
-		return true;
-	});
+				if (Entry->Asset)
+				{
+					ensure(!Entry->HasAllFlags(RF_NeedPostLoad));
+					bool IsAlreadyInSet = false;
+					ReferencedVariableAssets.Add(Entry->Asset, &IsAlreadyInSet);
+					if (!IsAlreadyInSet)
+					{
+						// We added an element, recurse
+						RetrieveReferencedSharedVariableSources(Entry->Asset.Get(), ReferencedVariableAssets, ReferencedVariableStructs,
+							ReferencedVariableRigVMAssets);
+					}
+				}
+				else if (Entry->Struct)
+				{
+					ReferencedVariableStructs.Add(Entry->Struct);
+				}
+				else if (Entry->RigVMAsset)
+				{
+					ReferencedVariableRigVMAssets.Add(Entry->RigVMAsset);
+				}
+				return true;
+			});
 }
 
 void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs)
@@ -1175,6 +1239,13 @@ FAnimNextParamType FUtils::FindVariableType(const FAnimNextVariableReference& In
 		if (const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(AssetEditorData->FindEntry(InVariableReference.GetName())))
 		{
 			return Variable->GetType();
+		}
+	}
+	else if (const IRigVMRuntimeAssetInterface* RigVMAsset = Cast<IRigVMRuntimeAssetInterface>(InVariableReference.GetObject()))
+	{
+		if (const FProperty* Property = InVariableReference.ResolveProperty())
+		{
+			return FAnimNextParamType::FromProperty(Property);
 		}
 	}
 

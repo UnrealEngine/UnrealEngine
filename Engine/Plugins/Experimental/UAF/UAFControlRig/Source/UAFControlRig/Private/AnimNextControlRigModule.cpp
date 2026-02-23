@@ -14,7 +14,11 @@
 
 #if WITH_EDITORONLY_DATA
 #include "ControlRigBlueprintLegacy.h"
-#endif 
+#endif
+
+#if WITH_EDITOR
+#include "AnimNextControlRigVariableProvider.h"
+#endif
 #include "Native/UAFSimplePrePhysicsGraphComponent.h"
 
 #include "ControlRigBlueprintGeneratedClass.h"
@@ -41,6 +45,8 @@ void FAnimNextControlRigModule::StartupModule()
 				OnObjectsReinstanced.Broadcast(ObjectMap);
 			}
 		});
+
+	VariableProvider = MakeShared<FAnimNextControlRigVariableProvider>();
 #endif
 
 	RegisterGraphFactories();
@@ -53,6 +59,8 @@ void FAnimNextControlRigModule::ShutdownModule()
 	UnregisterAssetData();
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
+
+	VariableProvider.Reset();
 #endif
 }
 

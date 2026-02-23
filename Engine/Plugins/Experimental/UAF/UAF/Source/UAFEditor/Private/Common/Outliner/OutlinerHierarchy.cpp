@@ -117,6 +117,15 @@ void FOutlinerHierarchy::RetrieveSharedAssetPaths(const TSoftObjectPtr<UUAFRigVM
 				}
 			}
 			break;
+
+		case EAnimNextSharedVariablesType::RigVMAsset:
+			{
+				if (const TScriptInterface<const IRigVMRuntimeAssetInterface>& RigVMAsset = InSharedVariablesEntry->GetRigVMAsset())
+				{
+					OutSharedVariableSourcePaths.Add(RigVMAsset.GetObject());
+				}
+			}
+			break;
 		}
 
 		return true;

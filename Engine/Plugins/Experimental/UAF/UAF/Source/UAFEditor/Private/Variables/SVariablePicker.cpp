@@ -89,7 +89,7 @@ void SVariablePicker::RefreshEntries()
 
 	// Add variables exposed on assets
 	TMap<FAssetData, FAnimNextAssetRegistryExports> Exports;
-	if(UncookedOnly::FUtils::GetExportedVariablesFromAssetRegistry(Exports))
+	if(UncookedOnly::FUtils::GetExportsOfTypeFromAssetRegistry<FAnimNextVariableDeclarationData>(Exports))
 	{
 		for(const TPair<FAssetData, FAnimNextAssetRegistryExports>& ExportPair : Exports)
 		{
@@ -141,7 +141,19 @@ bool SVariablePicker::GetFieldInfo(UE::PropertyViewer::SPropertyViewer::FHandle 
 		const FContainerInfo& ContainerInfo = CachedContainers[*ContainerIndexPtr];
 		if(FProperty* Property = InField.Get<FProperty>())
 		{
-			OutVariableReference = FAnimNextSoftVariableReference::FromName(Property->GetFName(), ContainerInfo.AssetData.ToSoftObjectPath());
+			FSoftObjectPath ObjectPath = ContainerInfo.AssetData.ToSoftObjectPath();
+			UClass* AssetClass = ContainerInfo.AssetData.GetClass(EResolveClass::Yes);
+			
+			if (AssetClass != nullptr && AssetClass->IsChildOf(UBlueprint::StaticClass()))
+			{
+				// Shortcut to avoid loading asset
+				// We know that the generated class of a blueprint will be appended with _C
+				// We want the path to be to the runtime asset (i.e. the generated class) not the blueprint
+				FString GeneratedClassName = ContainerInfo.AssetData.GetObjectPathString() + TEXT("_C");
+				ObjectPath = GeneratedClassName;
+			}
+
+			OutVariableReference = FAnimNextSoftVariableReference::FromName(Property->GetFName(), ObjectPath);
 			OutType = FAnimNextParamType::FromProperty(Property);
 
 			return true;

@@ -120,7 +120,7 @@ protected:
 	virtual const UStruct* GetVariablesStruct() override { return Variables.GetPropertyBagStruct(); }
 	virtual uint8* GetVariablesMemory() override { return Variables.GetMutableValue().GetMemory(); }
 	UFUNCTION(BlueprintCallable, Category = "VM")
-	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables();
+	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const;
 	UE_API virtual FRigVMGraphVariableDescription FindAssetVariable(const FName& InName) const;
 #if WITH_EDITOR
 	FOnRigVMPreVariablesChanged OnPreVariablesChangedDelegate;

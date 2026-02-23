@@ -10,6 +10,8 @@
 namespace UE::UAF::ControlRig
 {
 
+struct FAnimNextControlRigVariableProvider;
+
 class UAFCONTROLRIG_API FAnimNextControlRigModule : public IModuleInterface
 {
 public:
@@ -31,6 +33,8 @@ public:
 	static FOnObjectsReinstanced OnObjectsReinstanced;
 
 	FDelegateHandle OnObjectsReinstancedHandle;
+
+	TSharedPtr<FAnimNextControlRigVariableProvider> VariableProvider;
 #endif
 
 #if WITH_EDITORONLY_DATA

@@ -661,7 +661,7 @@ FAnimNextParamType FAnimNextParamType::FromString(const FString& InString)
 			ObjectValueType = EValueType::Enum;
 		}
 
-		if(UObject* ObjectType = FindFirstObject<UObject>(*ObjectInnerString, EFindFirstObjectOptions::NativeFirst))
+		if(UObject* ObjectType = FindFirstObjectSafe<UObject>(*ObjectInnerString, EFindFirstObjectOptions::NativeFirst))
 		{
 			OutType.ValueType = ObjectValueType;
 			OutType.ValueTypeObject = nullptr;

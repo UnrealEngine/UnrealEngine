@@ -9,6 +9,8 @@
 #include "IAnimNextUncookedOnlyModule.h"
 #endif // WITH_EDITOR
 
+#include "RigVMRuntimeAsset.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableReference)
 
 FAnimNextVariableReference FAnimNextVariableReference::FromProperty(const FProperty* InProperty, const UScriptStruct* InStruct)
@@ -67,7 +69,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariab
 	: Name(InSoftReference.GetName())
 	, Object(InSoftReference.GetSoftObjectPath().TryLoad())
 {
-	check(Object == nullptr || Object->IsA<UUAFRigVMAsset>() || Object->IsA<UScriptStruct>());
+	check(Object == nullptr || Object->IsA<UUAFRigVMAsset>() || Object->IsA<UScriptStruct>() || Object->Implements<URigVMRuntimeAssetInterface>());
 
 #if WITH_EDITOR
 	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
@@ -215,6 +217,13 @@ const FProperty* FAnimNextVariableReference::ResolveProperty() const
 		else if (const UScriptStruct* Struct = Cast<UScriptStruct>(Object))
 		{
 			if (const FProperty* FoundProperty = Struct->FindPropertyByName(Name))
+			{
+				CachedProperty = FoundProperty;
+			}
+		}
+		else if (const IRigVMRuntimeAssetInterface* RigVMAsset = Cast<IRigVMRuntimeAssetInterface>(Object))
+		{
+			if (const FProperty* FoundProperty = RigVMAsset->FindGeneratedPropertyByName(Name))
 			{
 				CachedProperty = FoundProperty;
 			}

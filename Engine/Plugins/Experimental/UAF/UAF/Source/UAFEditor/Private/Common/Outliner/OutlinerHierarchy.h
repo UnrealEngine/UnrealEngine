@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "ISceneOutlinerHierarchy.h"
 
+class URigVMRuntimeAssetInterface;
 class UUAFRigVMAssetEditorData;
 class UUAFRigVMAsset;
 
@@ -30,6 +31,7 @@ protected:
 
 	mutable TSet<TWeakObjectPtr<const UUAFRigVMAsset>> WeakProcessedAssets;
 	mutable TSet<TWeakObjectPtr<const UScriptStruct>> WeakProcessedStructs;
+	mutable TSet<TWeakObjectPtr<const UObject>> WeakProcessedRigVMAssets;
 };
 
 }

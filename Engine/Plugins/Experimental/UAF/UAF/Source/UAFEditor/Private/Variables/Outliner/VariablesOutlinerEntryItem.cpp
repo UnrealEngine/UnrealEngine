@@ -68,7 +68,12 @@ FString FVariablesOutlinerEntryItem::GetPackageName() const
 	}
 	else if (const FProperty* Property = PropertyPath.Get())
 	{
-		return Property->GetOwner<UScriptStruct>()->GetPackage()->GetName();
+		const UObject* Owner = Property->GetOwner<UObject>();
+		const UPackage* Package = Owner ? Owner->GetPackage() : nullptr;
+		if (Package != nullptr)
+		{
+			return Package->GetName();
+		}
 	}
 	
 	return ISceneOutlinerTreeItem::GetPackageName();
@@ -135,7 +140,7 @@ EAnimNextExportAccessSpecifier FVariablesOutlinerEntryItem::GetAccessSpecifier()
 	IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(WeakEntry.Get());
 	if(Export == nullptr)
 	{
-		return EAnimNextExportAccessSpecifier::Private;
+		return EAnimNextExportAccessSpecifier::Public;
 	}
 
 	return Export->GetExportAccessSpecifier();

@@ -42,6 +42,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<const UScriptStruct> Struct;
+
+	UPROPERTY()
+	TScriptInterface<const IRigVMRuntimeAssetInterface> RigVMAsset;
 	
 	UPROPERTY()
 	EAnimNextSharedVariablesType Type;

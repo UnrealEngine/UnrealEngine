@@ -198,9 +198,9 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 		}
 		else if (const FProperty* Property = VariableItem->PropertyPath.Get())
 		{
-			if (const UScriptStruct* Struct = Property->GetOwner<UScriptStruct>())
+			if (const UObject* Owner = Property->GetOwner<UObject>())
 			{
-				TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Property->GetFName(), Struct, FAnimNextParamType::FromProperty(Property), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
+				TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Property->GetFName(), Owner, FAnimNextParamType::FromProperty(Property), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
 			
 				TSharedPtr<FVariableDragDropOp> Op = FVariableDragDropOp::New(Action, StaticCastSharedRef<FVariablesOutlinerEntryItem>(VariableItem->AsShared()));
 				return Op;
@@ -1817,6 +1817,79 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 				}),
 				false,
 				FSlateIconFinder::FindIconForClass(UUserDefinedStruct::StaticClass())
+			);
+
+						// Note we refer to them as control rig shared variables even though technically any rig vm asset will display here
+			Section.AddSubMenu("AddRigVMAssetSharedVariables",LOCTEXT("RigVMAssetSharedVariableLabel", "Add Control Rig Shared Variables"), LOCTEXT("RigVMAssetSharedVariableTooltip", "Includes added Control Rig Asset SharedVariables"),
+		FNewMenuDelegate::CreateLambda([AssetsAndCategoriesToAddTo](FMenuBuilder& SubMenuBuilder)
+				{
+
+					TArray<FSoftObjectPath> ExistingSharedVariableRigVMPaths;
+					for (auto& Pair : AssetsAndCategoriesToAddTo)
+					{
+						if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
+						{
+							EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&ExistingSharedVariableRigVMPaths](const UUAFSharedVariablesEntry* SharedVariablesEntry) -> bool
+							{
+								if (SharedVariablesEntry->GetType() == EAnimNextSharedVariablesType::RigVMAsset)
+								{
+									ExistingSharedVariableRigVMPaths.Add(SharedVariablesEntry->GetObjectPath());
+								}
+								return true;
+							});
+						}
+					}
+			
+					FAssetPickerConfig AssetPickerConfig;
+					AssetPickerConfig.Filter.bRecursiveClasses = true;
+					AssetPickerConfig.Filter.ClassPaths.Add(URigVMEditorAssetInterface::StaticClass()->GetClassPathName());
+					AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+					AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([AssetsAndCategoriesToAddTo](const FAssetData& InAssetData)
+					{
+						FSlateApplication::Get().DismissAllMenus();
+						if(const IRigVMEditorAssetInterface* RigVMEditorAsset = Cast<IRigVMEditorAssetInterface>(InAssetData.GetAsset()))
+						{
+							if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = RigVMEditorAsset->GetRuntimeAssetInterface())
+							{
+								FScopedTransaction Transaction(LOCTEXT("AddSharedVariable", "Add Shared Variables"));
+								for (auto& Pair : AssetsAndCategoriesToAddTo)
+								{
+									if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
+									{
+										EditorData->AddSharedVariablesRigVMAsset(RigVMEditorAsset->GetRuntimeAssetInterface().GetInterface());
+									}
+								}
+							}
+						}
+					});
+					AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([ExistingSharedVariableRigVMPaths](const FAssetData& InAssetData)
+					{
+						FSoftObjectPath AssetPath = InAssetData.GetSoftObjectPath();
+						if (InAssetData.IsInstanceOf<UBlueprint>())
+						{
+							// We want to check against generated classes for blueprints
+							AssetPath.SetPath(AssetPath.GetAssetPath().ToString() + TEXT("_C"));
+						}
+							
+						// Filter out already referenced assets
+						return ExistingSharedVariableRigVMPaths.ContainsByPredicate([AssetPath](const FSoftObjectPath& ExistingRigVMAssetPath)
+						{
+							return ExistingRigVMAssetPath == AssetPath;
+						});
+					});
+
+					FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+					TSharedPtr<SWidget> Widget = SNew(SBox)
+					.WidthOverride(300.0f)
+					.HeightOverride(400.0f)
+					[
+						ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+					];
+
+					SubMenuBuilder.AddWidget(Widget.ToSharedRef(), FText::GetEmpty(), true);
+				}),
+				false,
+				FSlateIcon(FUAFStyle::Get().GetStyleSetName(), "ClassIcon.AnimNextSharedVariables")
 			);
 		}
 

@@ -15,7 +15,10 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "AnimationDataSource.h"
+#include "AnimNextControlRigVariableProvider.h"
+#include "RigVMRuntimeAsset.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "TraitCore/NodeInstance.h"
 #if WITH_EDITOR
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMModel/RigVMController.h"
@@ -34,6 +37,7 @@ void FControlRigTraitSharedData::ConstructLatentProperties(const UE::UAF::FTrait
 
 		UE::UAF::FControlRigTrait::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
 		UE::UAF::FControlRigTrait::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::MapUAFVariablesToControlRig(Binding, SharedData, InstanceData->PropertyMappings);
 
 		const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings = InstanceData->PropertyMappings.GetMappings();
 		const int32 NumProperties = Mappings.Num();
@@ -406,6 +410,56 @@ int32 FControlRigTrait::FInstanceData::GetExposedControlsData(const UE::UAF::FTr
 	return NumElementsAdded;
 }
 
+void FControlRigTrait::FInstanceData::MapUAFVariablesToControlRig(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData,
+	FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
+{
+	FUAFInstanceVariableData& Variables = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetVariables();
+
+	if (const IRigVMRuntimeAssetInterface* ControlRigAsset = Cast<const IRigVMRuntimeAssetInterface>(SharedData->ControlRigClass.Get()))
+	{
+		// Todo: this is a copy so its slow
+		// Ideally we can get the details of the control rig without a copy
+		TArray<FRigVMExternalVariable> ControlRigVariables = const_cast<IRigVMRuntimeAssetInterface*>(ControlRigAsset)->GetExternalVariables();
+
+		for(FRigVMExternalVariable& ControlRigVar: ControlRigVariables)
+		{
+			// Check that this property isn't already in the map
+			if (OutMappings.GetMappings().ContainsByPredicate([&ControlRigVar](const FControlRigVariableMappings::FCustomPropertyData& Candidate)
+				{
+					 return Candidate.TargetName == ControlRigVar.GetName();
+				}))
+			{
+				// Mapping already exists, skip
+				// This ensures latent properties are not overridden
+				continue;
+			}
+
+			// Can happen if the rig has changed and hasn't been compiled
+			if (ControlRigVar.GetMemory() == nullptr)
+			{
+				continue;
+			}
+			
+			// Look up the variable in the uaf variable list
+			FAnimNextVariableReference AnimNextReference = ControlRig::GetAnimNextVariableReferenceFromRigVMExternalVariable(ControlRigVar, ControlRigAsset);
+
+			Variables.AccessVariableProperty(AnimNextReference, [&OutMappings, &ControlRigVar](const FProperty* Property, TArrayView<uint8> Data)
+				{
+					// Verify types match
+					if (ControlRigVar.GetProperty()->SameType(Property))
+					{
+						OutMappings.AddVariable(ControlRigVar.GetName(), ControlRigVar.GetMemory(), Property, Data.GetData());
+					}
+					else
+					{
+						UE_LOG(LogAnimation, Error, TEXT("Control rig property type %s does not match UAF property type %s for variable %s"), *ControlRigVar.GetProperty()->GetClass()->GetName(), *Property->GetClass()->GetName(), *ControlRigVar.GetName().ToString());
+					}
+				});
+		}
+	}
+	
+}
+
 void FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread(URigVMHost*, const FName&)
 {
 	check(EvaluationTask);
@@ -586,6 +640,7 @@ void FControlRigTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitB
 		InstanceData->PropertyMappings.Reset();
 		UE::UAF::FControlRigTrait::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
 		UE::UAF::FControlRigTrait::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::MapUAFVariablesToControlRig(Binding, SharedData, InstanceData->PropertyMappings);
 
 		InstanceData->InitializeControlRig(Context, Binding);
 		InstanceData->bReinitializeControlRig = false;

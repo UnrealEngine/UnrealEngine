@@ -2556,34 +2556,6 @@ UUAFSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(const UUA
 		return nullptr;
 	}
 
-	auto CheckForPublicMembers = [](UUAFSharedVariables_EditorData* InEditorData, auto& InCheckForPublicMembers)
-	{
-		for(UUAFRigVMAssetEntry* Entry : InEditorData->Entries)
-		{
-			if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
-			{
-				if(VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
-				{
-					return true;
-				}
-			}
-			else if(UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
-			{
-				// SharedVariables could be nullptr as the entry is a Struct based source, or the underlying asset (UUAFSharedVariablesEntry::ObjectPath) has been deleted
-				if (const UUAFSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset())
-				{
-					UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(SharedVariables);
-					if(InCheckForPublicMembers(EditorData, InCheckForPublicMembers))
-					{
-						return true;
-					}
-				}
-			}
-		}
-
-		return false;
-	};
-
 	// Check for duplicate entry
 	auto DuplicatePredicate = [InSharedVariables](const UUAFRigVMAssetEntry* InEntry)
 	{
@@ -2693,6 +2665,69 @@ UUAFSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesStruct(con
 		RigVMPythonUtils::Print(GetName(),
 				FString::Printf(TEXT("asset.add_shared_variables_struct(unreal.find_object(outer=None, name='%s'))"),
 				 *InStruct->GetPathName()));
+	}
+
+	return NewEntry;
+}
+
+UUAFSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesRigVMAsset(const IRigVMRuntimeAssetInterface* InRigVMAsset, bool bSetupUndoRedo,
+	bool bPrintPythonCommand)
+{
+		using namespace UE::UAF::UncookedOnly;
+
+	if(InRigVMAsset == nullptr)
+	{
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariablesRigVMAsset: Invalid asset supplied."));
+		return nullptr;
+	}
+
+	if(!GetEntryClasses().Contains(UUAFSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UUAFSharedVariablesEntry::StaticClass()))
+	{
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Cannot add a shared variables to this asset - entry is not allowed."));
+		return nullptr;
+	}
+
+	// Check for duplicate entry
+	auto DuplicatePredicate = [InRigVMAsset](const UUAFRigVMAssetEntry* InEntry)
+	{
+		if(const UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(InEntry))
+		{
+			return SharedVariablesEntry->GetRigVMAsset() == InRigVMAsset;
+		}
+		return false;
+	};
+
+	if(Entries.ContainsByPredicate(DuplicatePredicate))
+	{
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Shared variables already referenced."));
+		return nullptr;
+	}
+
+	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
+	FCompilationScope CompileScope(LOCTEXT("ModifiedAssetsAddSharedVariables", "Add Shared Variables"), Asset);
+
+	UUAFSharedVariablesEntry* NewEntry = CreateNewSubEntry<UUAFSharedVariablesEntry>(this);
+	NewEntry->SetRigVMAsset(InRigVMAsset);
+	NewEntry->Initialize(this);
+
+	if(bSetupUndoRedo)
+	{
+		NewEntry->Modify();
+		Modify();
+	}
+
+	AddEntryInternal(NewEntry);
+
+	CustomizeNewAssetEntry(NewEntry);
+
+	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.add_shared_variables(unreal.find_object(outer=None, name='%s'))"),
+				 *(Cast<UObject>(InRigVMAsset)->GetPathName())));
 	}
 
 	return NewEntry;
@@ -2823,6 +2858,34 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 					}
 				}
 				break;
+			case EAnimNextSharedVariablesType::RigVMAsset:
+				{
+					if(const IRigVMRuntimeAssetInterface* RigVMAsset = SharedVariablesEntry->GetRigVMAsset().GetInterface())
+					{
+						TArray<FRigVMExternalVariable> RigVMVariables = const_cast<IRigVMRuntimeAssetInterface*>(RigVMAsset)->GetExternalVariables();
+						for (const FRigVMExternalVariable& Variable : RigVMVariables)
+						{
+							const FProperty* Property = Variable.GetProperty();
+							if (InAccess == EVariableAccessFilter::All || Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
+							{
+								FGuid Guid = FGuid::NewDeterministicGuid(Property->GetPathName());
+								OutVariables.Add(
+									{
+										Property->GetFName(),
+										FAnimNextParamType::FromProperty(Property),
+										SharedVariablesEntry->GetRigVMAsset().GetObject(),
+										EAnimNextExportAccessSpecifier::Public,
+										Property,
+										TConstArrayView<uint8>(),
+										Guid
+									});
+							}
+						}
+					}
+				}
+				break;
+			default:
+				checkNoEntry();
 			}
 		}
 	}
@@ -3048,7 +3111,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 		return bPropertyWithSameNameAlreadyExists;
 	};
 
-	auto AddInstancedPropertyBag = [this, &PropertyDescriptions, &PropertyDefaultValues, &InCompileContext, Asset, &HasOverlappingPropertyName](const FInstancedPropertyBag& InPropertyBag, const UUAFRigVMAsset* SourceAsset, bool bValidateProperties = false)
+	auto AddInstancedPropertyBag = [this, &PropertyDescriptions, &PropertyDefaultValues, &InCompileContext, Asset, &HasOverlappingPropertyName](const FInstancedPropertyBag& InPropertyBag, const UObject* SourceAsset, bool bValidateProperties = false)
 	{
 		if(const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct())
 		{
@@ -3089,6 +3152,28 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 		FAnimNextRigVMAssetCompileContext CompileContext = { ReferencedEditorData };
 		FInstancedPropertyBag& ReferencedVariableAssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(ReferencedEditorData, ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext)));
 		AddInstancedPropertyBag(ReferencedVariableAssetBag, ReferencedVariableAsset, true);
+	}
+
+	// add shared variables from Rig VM assets
+	for (TScriptInterface ReferencedRigVMAsset : Asset->ReferencedVariableRigVMAssets)
+	{
+		if (ReferencedRigVMAsset == nullptr)
+		{
+			continue;
+		}
+
+		TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(ReferencedRigVMAsset.GetInterface())->GetExternalVariables();
+		for (FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+		{
+			FPropertyBagPropertyDesc PropertyDesc(ExternalVariable.GetName(), ExternalVariable.GetProperty());
+
+			if (!HasOverlappingPropertyName(ExternalVariable.GetName(), ReferencedRigVMAsset.GetObject()))
+			{
+				PropertyDescriptions.Add(PropertyDesc);
+				TConstArrayView<uint8> DefaultValueMemory(ExternalVariable.GetMemory(), ExternalVariable.GetProperty()->GetSize());
+				PropertyDefaultValues.Add(DefaultValueMemory);	
+			}
+		}
 	}
 
 	// Required to keep default struct property values from being freed

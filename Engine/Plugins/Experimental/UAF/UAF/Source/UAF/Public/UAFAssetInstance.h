@@ -65,6 +65,9 @@ struct FUAFAssetInstance
 		return Variables.GetVariable(InVariable, FAnimNextParamType::GetType<ValueType>(), TArrayView<uint8>(reinterpret_cast<uint8*>(&OutResult), sizeof(ValueType)));
 	}
 
+	FUAFInstanceVariableData& GetVariables() { return Variables;};
+	const FUAFInstanceVariableData& GetVariables() const { return Variables;};
+
 	// Access a variable's value given its name.
 	// Type must match strictly, no conversions are performed.
 	// @param	InVariable			The variable to get the value of

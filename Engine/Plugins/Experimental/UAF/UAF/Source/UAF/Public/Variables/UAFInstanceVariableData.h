@@ -20,10 +20,12 @@ struct FRigVMExternalVariableRuntimeData;
 struct FAnimNextRigVMAssetStructData;
 struct FUAFInstanceVariableContainer;
 struct FUAFRigVMComponent;
+class IRigVMRuntimeAssetInterface;
 
 namespace UE::UAF
 {
-	struct FVariableOverrides;
+struct FControlRigTrait;
+struct FVariableOverrides;
 	struct FVariableOverridesCollection;
 	struct FUAFTrace;
 	struct FInstanceTaskContext;
@@ -48,12 +50,14 @@ private:
 	friend UE::UAF::FUAFTrace;
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
+	friend UE::UAF::FControlRigTrait;
 
 	// Initialize from a host's asset and its references
 	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
 	void AddVariablesContainerForAsset(const UUAFRigVMAsset* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 	void AddVariablesContainerForStruct(const UScriptStruct* InStruct, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
+	void AddVariablesContainerForRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& InRigVMAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
 	// Reset to the default state
 	void Reset();
@@ -103,6 +107,9 @@ private:
 
 	// Access the variable by index directly.
 	UAF_API void AccessVariablePropertyByIndex(int32 InIndex, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction);
+
+	// Access a variable via a FAnimNextVariableReference
+	UAF_API EPropertyBagResult AccessVariableProperty(const FAnimNextVariableReference& InVariable, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction);
 
 	// Variable containers owned by the containing instance
 	TArray<TSharedRef<FUAFInstanceVariableContainer>> OwnedVariableContainers;
