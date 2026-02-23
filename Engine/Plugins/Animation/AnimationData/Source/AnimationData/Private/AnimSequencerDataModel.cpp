@@ -125,8 +125,8 @@ void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKContr
 {
 	if (FKControlRig && Skeleton)
 	{
-		UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
-
+		FScopeLock Lock(&EvaluationLock);
+	
 		UFKControlRig::FRigElementInitializationOptions InitOptions;
 		InitOptions.bImportCurves = false;	
 		if(UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
@@ -378,7 +378,6 @@ bool UAnimationSequencerDataModel::IsValidBoneTrackIndex(int32 TrackIndex) const
 
 int32 UAnimationSequencerDataModel::GetNumBoneTracks() const
 {
-	UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
 	ValidateSequencerData();
 		
 	if(const UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
@@ -391,8 +390,6 @@ int32 UAnimationSequencerDataModel::GetNumBoneTracks() const
 
 void UAnimationSequencerDataModel::GetBoneTrackNames(TArray<FName>& OutNames) const
 {
-	UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
-
 	if(const UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
 	{
 		for (const FTransformParameterNameAndCurves& TransformParameter : Section->GetTransformParameterNamesAndCurves())
@@ -506,7 +503,6 @@ const FRichCurve* UAnimationSequencerDataModel::FindRichCurve(const FAnimationCu
 
 bool UAnimationSequencerDataModel::IsValidBoneTrackName(const FName& TrackName) const
 {
-	UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
 	ValidateSequencerData();
 
 	if (const UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
@@ -520,25 +516,19 @@ bool UAnimationSequencerDataModel::IsValidBoneTrackName(const FName& TrackName) 
 
 FTransform UAnimationSequencerDataModel::GetBoneTrackTransform(FName TrackName, const FFrameNumber& FrameNumber) const
 {
-	UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
-
 	const TArray<FFrameNumber> FrameNumbers = { FrameNumber };
-	TArray<FTransform> Transforms;
+	TArray<FTransform> Transforms;	
 	GenerateTransformKeysForControl(TrackName, FrameNumbers, Transforms);
 	return Transforms.Num() ? Transforms[0] : FTransform::Identity;
 }
 
 void UAnimationSequencerDataModel::GetBoneTrackTransforms(FName TrackName, const TArray<FFrameNumber>& FrameNumbers, TArray<FTransform>& OutTransforms) const
 {
-	UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
-
 	GenerateTransformKeysForControl(TrackName, FrameNumbers, OutTransforms);
 }
 
 void UAnimationSequencerDataModel::GetBoneTrackTransforms(FName TrackName, TArray<FTransform>& OutTransforms) const
 {
-	UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
-
 	IterateTransformControlCurve(TrackName, [&OutTransforms](const FTransform& Transform, const FFrameNumber& FrameNumber) -> void
 	{
 		OutTransforms.Add(Transform);
@@ -547,8 +537,6 @@ void UAnimationSequencerDataModel::GetBoneTrackTransforms(FName TrackName, TArra
 
 void UAnimationSequencerDataModel::GetBoneTracksTransform(const TArray<FName>& TrackNames, const FFrameNumber& FrameNumber, TArray<FTransform>& OutTransforms) const
 {
-	UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
-
 	const TArray<FFrameNumber> FrameNumbers = { FrameNumber };
 	for (int32 EntryIndex = 0; EntryIndex < TrackNames.Num(); ++EntryIndex)
 	{
@@ -558,7 +546,6 @@ void UAnimationSequencerDataModel::GetBoneTracksTransform(const TArray<FName>& T
 
 FTransform UAnimationSequencerDataModel::EvaluateBoneTrackTransform(FName TrackName, const FFrameTime& FrameTime, const EAnimInterpolationType& Interpolation) const
 {
-	UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
 	const float Alpha = Interpolation == EAnimInterpolationType::Step ? FMath::RoundToFloat(FrameTime.GetSubFrame()) : FrameTime.GetSubFrame();
 
 	if (FMath::IsNearlyEqual(Alpha, 1.0f))
@@ -786,7 +773,7 @@ void UAnimationSequencerDataModel::Evaluate(FAnimationPoseData& InOutPoseData, c
 
 	if (UMovieSceneControlRigParameterTrack* Track = GetControlRigTrack())
 	{
-		UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
+		FScopeLock Lock(&EvaluationLock);
 
 		if(!bRigHierarchyInitialized)
 		{
@@ -1315,7 +1302,7 @@ void UAnimationSequencerDataModel::ClearControlRigData()
 {
 	if (bRigHierarchyInitialized)
 	{
-		UE::TUniqueLock<UE::FRecursiveMutex> Lock(EvaluationLock);
+		FScopeLock Lock(&EvaluationLock);
 		if (UFKControlRig* FKControlRig = Cast<UFKControlRig>(GetControlRig()))
 		{
 			FKControlRig->GetHierarchy()->Reset();

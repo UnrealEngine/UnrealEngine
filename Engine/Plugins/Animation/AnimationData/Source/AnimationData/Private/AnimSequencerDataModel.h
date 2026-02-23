@@ -6,8 +6,6 @@
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Sections/MovieSceneParameterSection.h"
 #include "Animation/AnimData/AnimDataModelNotifyCollector.h"
-#include "Async/RecursiveMutex.h"
-#include "Async/UniqueLock.h"
 
 #include "AnimSequencerDataModel.generated.h"
 
@@ -218,7 +216,7 @@ private:
 	mutable bool bRigHierarchyInitialized = false;
 
 	// Scope lock to prevent contention around ControlRig->Evaluation()
-	mutable UE::FRecursiveMutex EvaluationLock;
+	mutable FCriticalSection EvaluationLock;
 
 	friend class UAnimSequencerController;
 };
