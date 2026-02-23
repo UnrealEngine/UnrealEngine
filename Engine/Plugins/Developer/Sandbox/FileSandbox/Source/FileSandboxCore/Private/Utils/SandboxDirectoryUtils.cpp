@@ -287,18 +287,23 @@ TOptional<FString> GetSandboxPathFor(const FString& InSandboxDirectory, const FS
 		return {};
 	}
 	
+	// Need to convert to the directory in which sandbox files are stored. Example: 
+	// - InSandboxDirectory = "D:/Workspaces/Fortnite-Main/Sandbox/Anim/ControlRigExample/Intermediate/Sandboxes/MySandbox"
+	// - SandboxContentDirectory "D:/Workspaces/Fortnite-Main/Sandbox/Anim/ControlRigExample/Intermediate/Sandboxes/MySandbox/Sandbox"
+	const FString SandboxContentDirectory = GetSandboxMountPointRoot(InSandboxDirectory);
+	
 	TOptional<FString> Result;
-	EnumerateMountPoints([&InSandboxDirectory, &InNonSandboxPath, &Result](const FString& InAssetPath, const FString& InFilesystemPath)
+	EnumerateMountPoints([&SandboxContentDirectory, &InNonSandboxPath, &Result](const FString& InAssetPath, const FString& InFilesystemPath)
 	{
 		const FSandboxedPlatformFilePath MountPointPath = FSandboxedPlatformFilePath::CreateMountPoint(
-			*InSandboxDirectory, InAssetPath, InFilesystemPath
+			*SandboxContentDirectory, InAssetPath, InFilesystemPath
 			);
 		const TOptional<FSandboxedPlatformFilePath> Path = MakeSandboxedFilePathIfInMountPoint(InNonSandboxPath, MountPointPath);
 			
 		const bool bExists = Path && FPaths::FileExists(Path->GetNonSandboxPath());
 		if (bExists)
 		{
-			Result = Path->GetNonSandboxPath();
+			Result = Path->GetSandboxPath();
 			return EBreakBehavior::Break;
 		}
 			
