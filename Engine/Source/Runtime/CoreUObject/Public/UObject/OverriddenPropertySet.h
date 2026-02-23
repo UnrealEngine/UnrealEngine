@@ -320,7 +320,7 @@ struct FOverriddenPropertyNodeID
 
 	FString ToDebugString() const
 	{
-		return Path.ToString() + FString::Printf(TEXT("(0x%p)"), Object.Get());
+		return Path.ToString() + FString::Printf(TEXT(" (%s 0x%p)"), Object.IsValid() ? *Object->GetName() : TEXT("NULL"), Object.Get());
 	}
 
 	bool IsValid() const
@@ -579,6 +579,11 @@ public:
 	 * (ex: bWasAdded come from the owner of the object and reinstantiating the object does not preserve it)
 	 * @param FromOverriddenProperties overridable properties to restore from*/
 	UE_API void RestoreOverriddenState(const FOverriddenPropertySet& FromOverriddenProperties);
+
+	/**
+	 * Converts the state of all nodes in the property set into a string (for debug purposes).
+	 * @return a string representing all the nodes in the set */
+	UE_API FString ToDebugString() const;
 
 protected:
 

@@ -7,6 +7,8 @@
 #include "Containers/Set.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/Object.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
@@ -311,6 +313,40 @@ void PrintObjectProperties(UObject* Object, EPrintObjectFlag Flags, FOutputDevic
 	}
 }
 
+void PrintObjectOverrides(UObject* Object, EPrintObjectFlag Flags, FOutputDevice* InOutputDevice)
+{
+	FOutputDevice* OutputDevice = InOutputDevice ? InOutputDevice : GLog;
+	if (!OutputDevice)
+	{
+		return;
+	}
+
+	if (Object)
+	{
+		bool bVerbose = EnumHasAnyFlags(Flags, EPrintObjectFlag::Verbose);
+
+		LogObjectState(Object, OutputDevice, bVerbose, TEXT("Printing overrides for object "));
+
+		FOverridableManager& OverridableManager = FOverridableManager::Get();
+
+		const FOverriddenPropertySet* Overrides = OverridableManager.GetOverriddenProperties(Object);
+
+		if (Overrides)
+		{
+			FString OverrideStr = Overrides->ToDebugString();
+			OutputDevice->Logf(TEXT("%s"), *OverrideStr);
+		}
+		else
+		{
+			OutputDevice->Logf(TEXT("No overrides found for object: %s"), *Object->GetPathName());
+		}
+	}
+	else
+	{
+		OutputDevice->Logf(TEXT("PrintObjectOverrides: NULL object"));
+	}
+}
+
 void PrintObjectArchetype(UObject* Object, EPrintObjectFlag Flags, FOutputDevice* InOutputDevice)
 {
 	FOutputDevice* OutputDevice = InOutputDevice ? InOutputDevice : GLog;
@@ -548,6 +584,35 @@ FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectProperties(
 		else
 		{
 			OutputDevice.Logf(TEXT("PrintObjectProperties: no object path specified (example usage: Obj.DumpProperties /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor)"));
+			LogHelp(OutputDevice);
+		}
+	}));
+
+FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectOverrides(
+	TEXT("Obj.DumpOverrides"),
+	TEXT("Lists the overridable serialization overrides of an object (the object must be specified as a name or path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor)."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
+	{
+		if (Args.Num() > 0)
+		{
+			FString ObjectPath;
+			EPrintObjectFlag Flags;
+			ParseObjectIdAndFlags(Args, ObjectPath, Flags);
+
+			UObject* Object = FindFirstObjectSafe<UObject>(*ObjectPath);
+
+			if (Object)
+			{
+				PrintObjectOverrides(Object, Flags, &OutputDevice);
+			}
+			else
+			{
+				OutputDevice.Logf(TEXT("PrintObjectOverrides: failed to find any objects for path: '%s'"), *ObjectPath);
+			}
+		}
+		else
+		{
+			OutputDevice.Logf(TEXT("PrintObjectOverrides: no object path specified (example usage: Obj.DumpOverrides /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor)"));
 			LogHelp(OutputDevice);
 		}
 	}));

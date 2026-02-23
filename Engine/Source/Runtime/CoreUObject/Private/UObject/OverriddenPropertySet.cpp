@@ -7,6 +7,7 @@
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/PropertyOptional.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringBuilder.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectArchetypeHelper.h"
@@ -2076,4 +2077,29 @@ FScopedPropertyValue::operator bool() const
 void* FScopedPropertyValue::GetData() const
 {
 	return Data;
+}
+
+static void ToDebugString_Internal(const FOverriddenPropertyNode& Node, FStringBuilderBase& StrBuilder, int StackDepth = 0)
+{
+	for (int D = 0; D < StackDepth; ++D)
+	{
+		StrBuilder.Append(TEXT("  "));
+	}
+
+	StrBuilder.Append(GetOverriddenOperationString(Node.GetOperation()));
+	StrBuilder.Append(TEXT(" "));
+	StrBuilder.Append(Node.GetNodeID().ToDebugString());
+	StrBuilder.Append(TEXT("\n"));
+
+	for (const FOverriddenPropertyNode& SubNode : Node.GetSubPropertyNodes())
+	{
+		ToDebugString_Internal(SubNode, StrBuilder, StackDepth + 1);
+	}
+}
+
+FString FOverriddenPropertySet::ToDebugString() const
+{
+	TStringBuilder<32> Builder;
+	ToDebugString_Internal(RootNode, Builder);
+	return Builder.ToString();
 }
