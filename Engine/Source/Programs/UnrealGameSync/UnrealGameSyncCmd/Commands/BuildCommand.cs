@@ -33,6 +33,7 @@ namespace UnrealGameSyncCmd.Commands
 			ConfigFile projectConfig = context.ProjectConfig!;
 			UserProjectSettings projectSettings = context.UserProjectSettings!;
 			WorkspaceStateWrapper state = context.WorkspaceState!;
+			IServiceProvider serviceProvider = context.ServiceProvider;
 
 			context.Arguments!.TryGetPositionalArgument(out string? target);
 
@@ -121,6 +122,7 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(
+				context.ServiceProvider,
 				state.Current.CurrentChangeNumber,
 				WorkspaceUpdateOptions.Build,
 				BuildConfig.Development,

@@ -138,7 +138,7 @@ namespace UnrealGameSyncCmd.Commands
 				return;
 			}
 
-			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
+			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(context.ServiceProvider, change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
 			updateContext.PerforceSyncOptions = userSettings.Global.Perforce;
 
 			if (syncOptions.Binaries)

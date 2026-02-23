@@ -17,6 +17,8 @@ namespace UnrealGameSyncCmd
 	{
 		public CommandLineArguments? Arguments { get; private set; }
 		
+		public IServiceProvider ServiceProvider { get; private set; }
+
 		public ILogger? Logger { get; private set; }
 
 		public ILoggerFactory? LoggerFactory { get; private set; }
@@ -41,8 +43,9 @@ namespace UnrealGameSyncCmd
 
 		public ConfigFile? ProjectConfig { get; private set; }
 
-		private CommandContext()
+		private CommandContext(IServiceProvider serviceProvider)
 		{
+			ServiceProvider = serviceProvider;
 		}
 
 		public void Dispose()
@@ -52,6 +55,7 @@ namespace UnrealGameSyncCmd
 
 		public static async Task<CommandContext> CreateAsync(
 			CommandLineArguments arguments,
+			IServiceProvider serviceProvider,
 			ILogger logger,
 			ILoggerFactory loggerFactory,
 			GlobalSettingsFile userSettings,
@@ -59,7 +63,7 @@ namespace UnrealGameSyncCmd
 			IHordeClient? hordeClient,
 			ICloudStorage? cloudStorage)
 		{
-			CommandContext context = new CommandContext();
+			CommandContext context = new CommandContext(serviceProvider);
 			context.Arguments = arguments;
 			context.Logger = logger;
 			context.LoggerFactory = loggerFactory;

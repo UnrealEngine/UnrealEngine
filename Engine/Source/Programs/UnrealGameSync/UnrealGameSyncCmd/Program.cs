@@ -206,7 +206,7 @@ namespace UnrealGameSyncCmd
 					//////////////////////////////////////
 					case Command contextCommand:
 						{
-							using CommandContext commandContext = await CommandContext.CreateAsync(args, logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage);
+							using CommandContext commandContext = await CommandContext.CreateAsync(args, serviceProvider,logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage);
 
 							await contextCommand.ExecuteAsync(commandContext!);
 							break;
