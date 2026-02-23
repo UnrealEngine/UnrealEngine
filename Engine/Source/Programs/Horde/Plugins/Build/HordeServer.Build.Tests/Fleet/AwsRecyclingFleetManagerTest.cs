@@ -176,13 +176,13 @@ namespace HordeServer.Tests.Fleet
 		}
 
 		[TestMethod]
-		public async Task ExpandOneAzUnsupportedOperationWithFallbackAsync()
+		public async Task ExpandOneAzUnsupportedWithFallbackAsync()
 		{
 			FakeAmazonEc2 ec2 = new();
 			Instance i1 = ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, FakeAmazonEc2.AzUsEast1A, tagPoolName: PoolName, tagPoolId: PoolId);
 			Instance i2 = ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, FakeAmazonEc2.AzUsEast1A, tagPoolName: PoolName, tagPoolId: PoolId);
  
-			ec2.SetUnsupportedOperation(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
+			ec2.SetUnsupported(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
 			ec2.SetCapacity(FakeAmazonEc2.AzUsEast1A, InstanceType.C5Large, 2);
  
 			await ExpandPoolAsync(ec2.Get(), 2, new(new List<string> { InstanceType.M5Large, InstanceType.C5Large }));
@@ -194,11 +194,11 @@ namespace HordeServer.Tests.Fleet
 		}
  
 		[TestMethod]
-		public async Task ExpandUnsupportedOperationNoFallbackAsync()
+		public async Task ExpandUnsupportedNoFallbackAsync()
 		{
 			FakeAmazonEc2 ec2 = new();
 			ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, FakeAmazonEc2.AzUsEast1A, tagPoolName: PoolName);
-			ec2.SetUnsupportedOperation(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
+			ec2.SetUnsupported(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
  
 			await ExpandPoolAsync(ec2.Get(), 1, new());
  
@@ -213,7 +213,7 @@ namespace HordeServer.Tests.Fleet
 			ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, FakeAmazonEc2.AzUsEast1A, tagPoolName: PoolName);
  
 			// First: unsupported, Second: no capacity, Third: works
-			ec2.SetUnsupportedOperation(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
+			ec2.SetUnsupported(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
 			ec2.SetCapacity(FakeAmazonEc2.AzUsEast1A, InstanceType.C5Large, 0);
 			ec2.SetCapacity(FakeAmazonEc2.AzUsEast1A, InstanceType.R5Large, 1);
  

@@ -43,7 +43,7 @@ public class FakeAmazonEc2
 		{AzUsEast1B, new () }
 	};
 
-	private readonly Dictionary<string, HashSet<string>> _unsupportedOperations = new()
+	private readonly Dictionary<string, HashSet<string>> _unsupported = new()
 	{
 		{AzUsEast1A, new HashSet<string>()},
 		{AzUsEast1B, new HashSet<string>()}
@@ -81,11 +81,11 @@ public class FakeAmazonEc2
 		_availabilityZoneCapacity[availabilityZone] = temp;
 	}
 
-	public void SetUnsupportedOperation(string availabilityZone, string instanceType)
+	public void SetUnsupported(string availabilityZone, string instanceType)
 	{
-		HashSet<string> unsupported = _unsupportedOperations.GetValueOrDefault(availabilityZone, new HashSet<string>());
+		HashSet<string> unsupported = _unsupported.GetValueOrDefault(availabilityZone, new HashSet<string>());
 		unsupported.Add(instanceType);
-		_unsupportedOperations[availabilityZone] = unsupported;
+		_unsupported[availabilityZone] = unsupported;
 	}
 
 	public Instance AddInstance(
@@ -189,12 +189,12 @@ public class FakeAmazonEc2
 			string az = _instances[instanceId].Placement.AvailabilityZone;
 			string instanceType = _instances[instanceId].InstanceType;
 
-			// Check for unsupported operations first
-			if (_unsupportedOperations.GetValueOrDefault(az, new HashSet<string>()).Contains(instanceType))
+			// Check for unsupported first
+			if (_unsupported.GetValueOrDefault(az, new HashSet<string>()).Contains(instanceType))
 			{
 				throw new AmazonEC2Exception("The requested configuration is currently not supported.")
 				{
-					ErrorCode = "UnsupportedOperation"
+					ErrorCode = "Unsupported"
 				};
 			}
 
