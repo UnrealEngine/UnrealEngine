@@ -200,7 +200,6 @@ public:
 	FLauncherProfile(ILauncherProfileManagerRef ProfileManager)
 		: LauncherProfileManager(ProfileManager)
 	{ 
-		SetDefaults();
 		ProjectChangedDelegate.AddRaw(this, &FLauncherProfile::OnSelectedProjectChanged);
 	}
 
@@ -214,7 +213,6 @@ public:
 		, Id(InId)
 		, Name(InProfileName)
 	{
-		SetDefaults();
 		ProjectChangedDelegate.AddRaw(this, &FLauncherProfile::OnSelectedProjectChanged);
 	}
 

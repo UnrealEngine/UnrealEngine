@@ -15,7 +15,7 @@ class FLauncherProfileUATCommand final : public ILauncherProfileUATCommand, publ
 public:
 	static const TCHAR* TypeName;
 
-	FLauncherProfileUATCommand(FLauncherProfile* InProfile, const TCHAR* InInternalName = TEXT(""), const TCHAR* InUserTypeName = TEXT("") ) 
+	FLauncherProfileUATCommand(TSharedPtr<FLauncherProfile> InProfile, const TCHAR* InInternalName = TEXT(""), const TCHAR* InUserTypeName = TEXT("") ) 
 		: Profile(InProfile)
 		, InternalName(InInternalName)
 		, UserTypeName(InUserTypeName)
@@ -177,7 +177,7 @@ public:
 
 
 private:
-	FLauncherProfile* Profile;
+	TSharedPtr<FLauncherProfile> Profile;
 
 	FString UATCommand = TEXT("RunUnreal");
 	FString UATCommandLine;

@@ -155,7 +155,8 @@ ILauncherProfileRef FLauncherProfileManager::AddNewProfile()
 	}
 
 	// create and add the profile
-	ILauncherProfileRef NewProfile = MakeShareable(new FLauncherProfile(AsShared(), FGuid::NewGuid(), ProfileName));
+	TSharedRef<FLauncherProfile> NewProfile = MakeShared<FLauncherProfile>(AsShared(), FGuid::NewGuid(), ProfileName);
+	NewProfile->SetDefaults();
 
 	AddProfile(NewProfile);
 
@@ -167,7 +168,8 @@ ILauncherProfileRef FLauncherProfileManager::AddNewProfile()
 ILauncherProfileRef FLauncherProfileManager::CreateUnsavedProfile(FString ProfileName)
 {
 	// create and return the profile
-	ILauncherProfileRef NewProfile = MakeShareable(new FLauncherProfile(AsShared(), FGuid(), ProfileName));
+	TSharedRef<FLauncherProfile> NewProfile = MakeShared<FLauncherProfile>(AsShared(), FGuid(), ProfileName);
+	NewProfile->SetDefaults();
 	
 	AllProfiles.Add(NewProfile);
 	
@@ -266,7 +268,8 @@ ILauncherProfilePtr FLauncherProfileManager::GetProfile( const FGuid& ProfileId 
 
 ILauncherProfilePtr FLauncherProfileManager::LoadProfile( FArchive& Archive )
 {
-	FLauncherProfile* Profile = new FLauncherProfile(AsShared());
+	TSharedRef<FLauncherProfile> Profile = MakeShared<FLauncherProfile>(AsShared());
+	Profile->SetDefaults();
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Profile->Serialize(Archive))
@@ -282,7 +285,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
 		}
 
-		return MakeShareable(Profile);
+		return Profile;
 	}
 
 	return nullptr;
@@ -303,7 +306,8 @@ ILauncherProfilePtr FLauncherProfileManager::LoadJSONProfile(FString ProfileFile
 		return nullptr;
 	}
 
-	FLauncherProfile* Profile = new FLauncherProfile(AsShared());
+	TSharedRef<FLauncherProfile> Profile = MakeShared<FLauncherProfile>(AsShared());
+	Profile->SetDefaults();
 
 	if (Profile->Load(*(Object.Get())))
 	{
@@ -317,7 +321,7 @@ ILauncherProfilePtr FLauncherProfileManager::LoadJSONProfile(FString ProfileFile
 			BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
 		}
 
-		return MakeShareable(Profile);
+		return Profile;
 	}
 
 	return nullptr;

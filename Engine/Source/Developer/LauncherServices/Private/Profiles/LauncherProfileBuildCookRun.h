@@ -72,7 +72,7 @@ public:
 	/**
 	 * Default constructor.
 	 */
-	FLauncherProfileBuildCookRun( ILauncherProfileManagerRef InProfileManager, FLauncherProfile* InProfile, const TCHAR* InInternalName = TEXT(""), const TCHAR* InUserTypeName = TEXT("") ) 
+	FLauncherProfileBuildCookRun( ILauncherProfileManagerRef InProfileManager, TSharedPtr<FLauncherProfile> InProfile, const TCHAR* InInternalName = TEXT(""), const TCHAR* InUserTypeName = TEXT("") ) 
 		: LauncherProfileManager(InProfileManager)		
 		, DefaultLaunchRole(MakeShareable(new FLauncherProfileLaunchRole()))
 		, Profile(InProfile)
@@ -2102,7 +2102,7 @@ private:
 	TArray<FString> EditorArchitectures;
 
 private:
-	FLauncherProfile* Profile;
+	TSharedPtr<FLauncherProfile> Profile;
 
 	FString UATCommand = TEXT("BuildCookRun");
 	FString UATCommandLine;

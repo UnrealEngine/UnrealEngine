@@ -14,7 +14,7 @@ class FLauncherProfileAutomatedTest final : public ILauncherProfileAutomatedTest
 public:
 	static const TCHAR* TypeName;
 
-	FLauncherProfileAutomatedTest( FLauncherProfile* InProfile, const TCHAR* InInternalName = TEXT(""), const TCHAR* InUserTypeName = TEXT("") ) 
+	FLauncherProfileAutomatedTest( TSharedPtr<FLauncherProfile> InProfile, const TCHAR* InInternalName = TEXT(""), const TCHAR* InUserTypeName = TEXT("") ) 
 		: Profile(InProfile)
 		, InternalName(InInternalName)
 		, UserTypeName(InUserTypeName)
@@ -218,7 +218,7 @@ public:
 
 
 private:
-	FLauncherProfile* Profile;
+	TSharedPtr<FLauncherProfile> Profile;
 
 	FString UATCommand = TEXT("RunUnreal");
 	FString Tests; //-Test=xxx,yyy
