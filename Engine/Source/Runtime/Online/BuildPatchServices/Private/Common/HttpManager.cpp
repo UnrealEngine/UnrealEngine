@@ -5,12 +5,12 @@
 
 namespace BuildPatchServices
 {
-	class FHttpManager
+	class FBPSHttpManager
 		: public IHttpManager
 	{
 	public:
-		FHttpManager();
-		~FHttpManager();
+		FBPSHttpManager();
+		~FBPSHttpManager();
 
 		// IHttpManager interface begin.
 		virtual TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRequest() override;
@@ -20,22 +20,22 @@ namespace BuildPatchServices
 		FHttpModule& HttpModule;
 	};
 
-	FHttpManager::FHttpManager()
+	FBPSHttpManager::FBPSHttpManager()
 		: HttpModule(FHttpModule::Get())
 	{
 	}
 
-	FHttpManager::~FHttpManager()
+	FBPSHttpManager::~FBPSHttpManager()
 	{
 	}
 
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FHttpManager::CreateRequest()
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FBPSHttpManager::CreateRequest()
 	{
 		return HttpModule.CreateRequest();
 	}
 
 	IHttpManager* FHttpManagerFactory::Create()
 	{
-		return new FHttpManager();
+		return new FBPSHttpManager();
 	}
 }
