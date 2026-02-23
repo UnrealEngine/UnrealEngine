@@ -44,7 +44,7 @@ namespace Nanite
 		void UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
 
 		// Dispatch compute shader to stream out mesh data for resources with update requests.
-		void ProcessUpdateRequests(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer);
+		void ProcessUpdateRequests(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 
 		// Commit pending BLAS builds. This allocates a transient scratch buffer internally.
 		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
@@ -67,7 +67,6 @@ namespace Nanite
 		uint32 GetRayTracingGeometrySegmentCount(const FPrimitiveSceneInfo* SceneInfo) const;
 
 		bool CheckModeChanged();
-		float GetCutError() const;
 
 		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetUniformBuffer() const
 		{

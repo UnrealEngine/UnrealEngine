@@ -28,7 +28,8 @@
 
 RWStructuredBuffer<FStreamingRequest> OutStreamingRequests;			// First entry holds count
 
-float RayTracingStreamingMinCutError;
+float MinCutError;
+float OffscreenMinCutError;
 
 StructuredBuffer<FPackedNaniteView> PackedNaniteViews;
 
@@ -90,6 +91,56 @@ void ClearCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex)
 
 RWByteAddressBuffer Nodes;
 
+// TEMP: Duplicated from NaniteClusterCulling.usf
+// TODO: Move to shared file?
+float2 GetProjectedEdgeScales(FNaniteView NaniteView, FInstanceSceneData InstanceData, FInstanceDynamicData DynamicData, float4 Bounds)	// float2(min, max)
+{
+	if( NaniteView.ViewToClip[ 3 ][ 3 ] >= 1.0f )
+	{
+		// Ortho
+		return float2( 1, 1 );
+	}
+	float3 Center = mul( float4( Bounds.xyz, 1.0f ), DynamicData.LocalToTranslatedWorld ).xyz;
+	float Radius = Bounds.w * InstanceData.NonUniformScale.w;
+
+	float ZNear = NaniteView.NearPlane;
+	float DistToClusterSq = length2( Center );	// camera origin in (0,0,0)
+	
+	float Z = dot(NaniteView.ViewForward.xyz, Center);
+	float XSq = DistToClusterSq - Z * Z;
+	float X = sqrt( max(0.0f, XSq) );
+	float DistToTSq = DistToClusterSq - Radius * Radius;
+	float DistToT = sqrt( max(0.0f, DistToTSq) );
+	float ScaledCosTheta = DistToT;
+	float ScaledSinTheta = Radius;
+	float ScaleToUnit = rcp( DistToClusterSq );
+	float By = (  ScaledSinTheta * X + ScaledCosTheta * Z ) * ScaleToUnit;
+	float Ty = ( -ScaledSinTheta * X + ScaledCosTheta * Z ) * ScaleToUnit;
+	
+	float H = ZNear - Z;
+	if( DistToTSq < 0.0f || By * DistToT < ZNear )
+	{
+		float Bx = max( X - sqrt( Radius * Radius - H * H ), 0.0f );
+		By = ZNear * rsqrt( Bx * Bx + ZNear * ZNear );
+	}
+
+	if( DistToTSq < 0.0f || Ty * DistToT < ZNear )
+	{	
+		float Tx = X + sqrt( Radius * Radius - H * H );
+		Ty = ZNear * rsqrt( Tx * Tx + ZNear * ZNear );
+	}
+
+	float MinZ = max( Z - Radius, ZNear );
+	float MaxZ = max( Z + Radius, ZNear );
+	float MinCosAngle = Ty;
+	float MaxCosAngle = By;
+
+	if(Z + Radius > ZNear)
+		return float2( MinZ * MinCosAngle, MaxZ * MaxCosAngle );
+	else
+		return float2( 0.0f, 0.0f );
+}
+
 float2 GetProjectedEdgeScales_Offscreen(FNaniteView NaniteView, FInstanceSceneData InstanceData, FInstanceDynamicData DynamicData, float4 Bounds)	// float2(min, max)
 {
 	if( NaniteView.ViewToClip[ 3 ][ 3 ] >= 1.0f )
@@ -135,24 +186,38 @@ float2 GetProjectedEdgeScales_Offscreen(FNaniteView NaniteView, FInstanceSceneDa
 		return float2( 0.0f, 0.0f );
 }
 
-bool ShouldVisitChildInternal_Offscreen(
+bool ShouldVisitChildInternal(
 	FNaniteView NaniteView,
 	FInstanceSceneData InstanceData,
 	FInstanceDynamicData DynamicData,
 	FNodeCullingBounds Bounds,
-	float MinLODError,
-	float MaxParentLODError,
+	FHierarchyNodeSlice HierarchyNodeSlice,
+	bool bOffscreen,
 	inout float Priority
 )
 {
-	float2 ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(NaniteView, InstanceData, DynamicData, Bounds.Sphere);
+	float2 ProjectedEdgeScales;
+	if (bOffscreen)
+	{
+		ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(NaniteView, InstanceData, DynamicData, Bounds.Sphere);
+	}
+	else
+	{
+		ProjectedEdgeScales = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, Bounds.Sphere);
+	}
 	float UniformScale = Bounds.MeshMinDeformScale * min3( InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z );
-	float Threshold = NaniteView.LODScale * UniformScale * MaxParentLODError;
+	float Threshold = NaniteView.LODScale * UniformScale * HierarchyNodeSlice.MaxParentLODError;
 	if( ProjectedEdgeScales.x <= Threshold )
 	{
 		Priority = Threshold / ProjectedEdgeScales.x;	// TODO: Experiment with better priority
-		// return (ProjectedEdgeScales.y >= NaniteView.LODScale * UniformScale * MinLODError); //TODO: Doesn't currently work with streaming. MinLODError needs to also reflect leafness caused by streaming cut.
-		return true;
+		
+	//	bool bSkipMinLODCulling = false;
+	//#if DEBUG_FLAGS
+	//	bSkipMinLODCulling |= (DebugFlags & (NANITE_DEBUG_FLAG_DISABLE_CULL_MIN_LOD | NANITE_DEBUG_FLAG_DRAW_ONLY_ROOT_DATA)) != 0u;
+	//#endif
+
+	//	return bSkipMinLODCulling || !HierarchyNodeSlice.bLeaf || (ProjectedEdgeScales.y >= NaniteView.LODScale * UniformScale * HierarchyNodeSlice.MinLODError);
+		return true; // TODO: Support MinLODCulling
 	}
 	else
 	{
@@ -184,8 +249,6 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
 
 		InstanceData = GetInstanceSceneDataUnchecked(CandidateNode.InstanceId);
-
-		StreamingPriorityCategory = NaniteView.StreamingPriorityCategory;
 	}
 
 	uint GetHierarchyNodeOffset()
@@ -198,12 +261,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		bVisible = bInVisible;
 
 		StreamingPriority = 0.0f;
-
-		BRANCH
-		if (bVisible)
-		{
-			bVisible = RayTracingStreamingMinCutError < HierarchyNodeSlice.MaxParentLODError;
-		}
+		StreamingPriorityCategory = 0;
 
 		BRANCH
 		if (bVisible)
@@ -212,9 +270,30 @@ struct FNaniteTraversalRayTracingStreamingCallback
 			FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 			FNodeCullingBounds NodeBounds = InitNodeCullingBounds(HierarchyNodeSlice);
 
-			// TODO: Primary view streaming
+			FBoxCull Cull;
+			Cull.Init(NaniteView, NodeBounds.BoxCenter, NodeBounds.BoxExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld);
+			Cull.Frustum();
 
-			bVisible = ShouldVisitChildInternal_Offscreen(OffscreenNaniteView, InstanceData, DynamicData, NodeBounds, HierarchyNodeSlice.MinLODError, HierarchyNodeSlice.MaxParentLODError, StreamingPriority);
+			if (Cull.bIsVisible)
+			{
+				bVisible = MinCutError < HierarchyNodeSlice.MaxParentLODError;
+
+				if (bVisible)
+				{
+					bVisible = ShouldVisitChildInternal(NaniteView, InstanceData, DynamicData, NodeBounds, HierarchyNodeSlice, /*bOffscreen*/ false, StreamingPriority);
+					StreamingPriorityCategory = NaniteView.StreamingPriorityCategory;
+				}
+			}
+			else
+			{
+				bVisible = OffscreenMinCutError < HierarchyNodeSlice.MaxParentLODError;
+
+				if (bVisible)
+				{
+					bVisible = ShouldVisitChildInternal(OffscreenNaniteView, InstanceData, DynamicData, NodeBounds, HierarchyNodeSlice, /*bOffscreen*/ true, StreamingPriority);
+					StreamingPriorityCategory = OffscreenNaniteView.StreamingPriorityCategory;
+				}
+			}
 		}
 
 		return bVisible;

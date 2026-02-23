@@ -54,37 +54,37 @@ static FAutoConsoleVariableRef CVarNaniteRayTracingForceUpdateVisible(
 	ECVF_RenderThreadSafe
 );
 
-static float GNaniteRayTracingCutError = 0.0f;
-static FAutoConsoleVariableRef CVarNaniteRayTracingCutError(
-	TEXT("r.RayTracing.Nanite.CutError"),
-	GNaniteRayTracingCutError,
-	TEXT("Global target cut error to control quality when using procedural raytracing geometry for Nanite meshes."),
-	ECVF_RenderThreadSafe
-);
-
-static bool GNaniteRayTracingStreaming = false;
-static FAutoConsoleVariableRef CVarNaniteRayTracingStreaming(
-	TEXT("r.RayTracing.Nanite.Streaming"),
-	GNaniteRayTracingStreaming,
-	TEXT("Whether to drive Nanite streaming based on instances in ray tracing scene using Nanite Ray Tracing."),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<float> CVarNaniteRayTracingStreamingLodBias(
-	TEXT("r.RayTracing.Nanite.Streaming.LODBias"), 0.0f,
+static TAutoConsoleVariable<float> CVarNaniteRayTracingLodBias(
+	TEXT("r.RayTracing.Nanite.LODBias"), 0.0f,
 	TEXT("LOD bias for nanite geometry in ray tracing. 0 = full detail. >0 = reduced detail."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<float> CVarNaniteRayTracingStreamingOffscreenLodBias(
-	TEXT("r.RayTracing.Nanite.Streaming.Offscreen.LODBias"), 1.0f,
+static float GNaniteRayTracingMinCutError = 0.0f;
+static FAutoConsoleVariableRef CVarNaniteRayTracingMinCutError(
+	TEXT("r.RayTracing.Nanite.MinCutError"),
+	GNaniteRayTracingMinCutError,
+	TEXT("Global minimum cut error to control quality when using Nanite Ray Tracing."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarNaniteRayTracingOffscreenLodBias(
+	TEXT("r.RayTracing.Nanite.Offscreen.LODBias"), 1.0f,
 	TEXT("LOD bias for offscreen nanite geometry in ray tracing. 0 = full detail. >0 = reduced detail."),
 	ECVF_RenderThreadSafe);
 
-static float GNaniteRayTracingStreamingOffscreenMinCutError = 4.0f;
-static FAutoConsoleVariableRef CVarNaniteRayTracingStreamingOffscreenMinCutError(
-	TEXT("r.RayTracing.Nanite.Streaming.Offscreen.MinCutError"),
-	GNaniteRayTracingStreamingOffscreenMinCutError,
+static float GNaniteRayTracingOffscreenMinCutError = 4.0f;
+static FAutoConsoleVariableRef CVarNaniteRayTracingOffscreenMinCutError(
+	TEXT("r.RayTracing.Nanite.Offscreen.MinCutError"),
+	GNaniteRayTracingOffscreenMinCutError,
 	TEXT("Global target cut error when generating Nanite streaming requests for instances in ray tracing scene."),
+	ECVF_RenderThreadSafe
+);
+
+static bool GNaniteRayTracingDriveStreaming = false;
+static FAutoConsoleVariableRef CVarNaniteRayTracingDriveStreaming(
+	TEXT("r.RayTracing.Nanite.DriveStreaming"),
+	GNaniteRayTracingDriveStreaming,
+	TEXT("Whether to drive Nanite streaming based on instances in ray tracing scene using Nanite Ray Tracing."),
 	ECVF_RenderThreadSafe
 );
 
@@ -226,21 +226,21 @@ namespace Nanite
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingQueueParameters, QueueParameters)
-			SHADER_PARAMETER_STRUCT_INCLUDE(FGPUScene::FInstanceGPULoadBalancer::FShaderParameters, BatcherParameters)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingLoadBalancer::FShaderParameters, LoadBalancerParameters)
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
 		END_SHADER_PARAMETER_STRUCT()
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
-		static constexpr int32 ThreadGroupSize = FGPUScene::FInstanceGPULoadBalancer::ThreadGroupSize;
+		static constexpr int32 ThreadGroupSize = FRayTracingLoadBalancer::ThreadGroupSize;
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
-			FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
+			FRayTracingLoadBalancer::SetShaderDefines(OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
@@ -270,7 +270,9 @@ namespace Nanite
 
 			SHADER_PARAMETER(uint32, RenderFlags)
 
-			SHADER_PARAMETER(float, RayTracingStreamingMinCutError)
+			SHADER_PARAMETER(float, MinCutError)
+			SHADER_PARAMETER(float, OffscreenMinCutError)
+
 			SHADER_PARAMETER(uint32, NodeLevel)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedNaniteView>, PackedNaniteViews)
@@ -1174,7 +1176,7 @@ namespace Nanite
 		FRDGBuilder& GraphBuilder,
 		FGlobalShaderMap* ShaderMap,
 		FRayTracingQueueParameters& QueueParameters,
-		FRayTracingLoadBalancer& LoadBalancer)
+		const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData)
 	{
 		// Reset queue to empty state
 		AddClearUAVPass(GraphBuilder, QueueParameters.QueueState, 0);
@@ -1186,13 +1188,11 @@ namespace Nanite
 
 			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
 
-			LoadBalancer.Upload(GraphBuilder).GetShaderParameters(GraphBuilder, PassParameters->BatcherParameters);
-
 			FRayTracingStreamingInitQueueCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FRayTracingStreamingInitQueueCS>(PermutationVector);
 
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::StreamingInitQueue"), ComputeShader, PassParameters, LoadBalancer.GetWrappedCsGroupCount());
+			LoadBalancerGPUData.AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::StreamingInitQueue"), ComputeShader, PassParameters);
 		}
 	}
 
@@ -1233,8 +1233,7 @@ namespace Nanite
 		FRDGBuilder& GraphBuilder,
 		FGlobalShaderMap* ShaderMap,
 		FSceneUniformBuffer& SceneUniformBuffer,
-		float MinCutError,
-		FRayTracingLoadBalancer& LoadBalancer,
+		const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData,
 		FRDGBufferSRVRef PackedNaniteViews,
 		FRayTracingQueueParameters& QueueParameters
 	)
@@ -1243,7 +1242,7 @@ namespace Nanite
 			GraphBuilder,
 			ShaderMap,
 			QueueParameters,
-			LoadBalancer);
+			LoadBalancerGPUData);
 
 		FNaniteRayTracingStreamingTraversalCS::FParameters SharedParameters;
 
@@ -1256,7 +1255,8 @@ namespace Nanite
 		SharedParameters.PageConstants.X = 0;
 		SharedParameters.PageConstants.Y = Nanite::GStreamingManager.GetMaxStreamingPages();
 
-		SharedParameters.RayTracingStreamingMinCutError = MinCutError;
+		SharedParameters.MinCutError = GNaniteRayTracingMinCutError;
+		SharedParameters.OffscreenMinCutError = GNaniteRayTracingOffscreenMinCutError;
 
 		FRDGBufferRef StreamingRequests = Nanite::GStreamingManager.GetStreamingRequestsBuffer(GraphBuilder);
 
@@ -1313,17 +1313,19 @@ namespace Nanite
 	
 	void FRayTracingManager::UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize)
 	{
-		if (!GNaniteRayTracingStreaming || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
+		if (!GNaniteRayTracingDriveStreaming || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
 		{
 			return;
 		}
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteRayTracingUpdateStreaming, "NaniteRayTracing::UpdateStreaming");
 
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+
 		// TODO: MaxPixelsPerEdgeMultipler should match rasterization + LOD bias (ie: FDeferredShadingSceneRenderer::RenderNanite(...))
 
-		float LODScaleFactor = FMath::Exp2(-CVarNaniteRayTracingStreamingLodBias.GetValueOnRenderThread());
-		float LODScaleFactorOffscreen = FMath::Exp2(-CVarNaniteRayTracingStreamingOffscreenLodBias.GetValueOnRenderThread());
+		float LODScaleFactor = FMath::Exp2(-CVarNaniteRayTracingLodBias.GetValueOnRenderThread());
+		float LODScaleFactorOffscreen = FMath::Exp2(-CVarNaniteRayTracingOffscreenLodBias.GetValueOnRenderThread());
 
 		LODScaleFactor *= Nanite::GStreamingManager.GetQualityScaleFactor();
 		LODScaleFactorOffscreen *= Nanite::GStreamingManager.GetQualityScaleFactor();
@@ -1356,7 +1358,8 @@ namespace Nanite
 			);
 		}
 
-		FRDGBufferRef ViewsBufferUpload = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.Views"), PackedViews);
+		FRDGBufferRef PackedNaniteViewsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.Views"), PackedViews);
+		FRDGBufferSRVRef PackedNaniteViewsSRV = GraphBuilder.CreateSRV(PackedNaniteViewsBuffer);
 
 		FRayTracingLoadBalancer LoadBalancer;
 
@@ -1372,15 +1375,12 @@ namespace Nanite
 			}
 		}
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+		FRayTracingLoadBalancer::FGPUData LoadBalanderGPUData = LoadBalancer.Upload(GraphBuilder);
 
 		FRayTracingQueueParameters QueueParameters;
 		GetQueueParams(GraphBuilder, ShaderMap, /*bStreamingRequestsOnly*/ true, QueueParameters);
-		
-		FRDGBufferRef VertexAndIndexAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 2), TEXT("NaniteStreamOut.VertexAndIndexAllocatorBuffer"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VertexAndIndexAllocatorBuffer), 0);
 
-		AddPass_StreamingTraversal(GraphBuilder, ShaderMap, SceneUniformBuffer, GNaniteRayTracingStreamingOffscreenMinCutError, LoadBalancer, GraphBuilder.CreateSRV(ViewsBufferUpload), QueueParameters);
+		AddPass_StreamingTraversal(GraphBuilder, ShaderMap, SceneUniformBuffer, LoadBalanderGPUData, PackedNaniteViewsSRV, QueueParameters);
 	}
 
 	void FRayTracingManager::ProcessUpdateRequests(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -1546,7 +1546,7 @@ namespace Nanite
 			GraphBuilder,
 			GetGlobalShaderMap(GetFeatureLevel()),
 			SceneUniformBuffer,
-			GetCutError(),
+			GNaniteRayTracingMinCutError,
 			ToUpdate.Num(),
 			RequestBuffer,
 			SegmentMappingBuffer,
@@ -2751,8 +2751,6 @@ namespace Nanite
 
 			FNaniteRayTracingGeometryClusterCutTraversalCS::FParameters SharedParameters;
 
-			//SharedParameters.Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
-
 			SharedParameters.QueueParameters = QueueParameters;
 
 			SharedParameters.HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
@@ -2760,14 +2758,10 @@ namespace Nanite
 			SharedParameters.PageConstants.X = 0;
 			SharedParameters.PageConstants.Y = Nanite::GStreamingManager.GetMaxStreamingPages();
 
-			//SharedParameters.Requests = GraphBuilder.CreateSRV(RequestBuffer);
-			//SharedParameters.NumRequests = NumRequests;
+			SharedParameters.CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
+			SharedParameters.NumCutRequests = NumRequests;
 
-			//SharedParameters.SegmentMappingBuffer = GraphBuilder.CreateSRV(SegmentMappingBuffer);
-
-			//SharedParameters.MeshDataBuffer = GraphBuilder.CreateUAV(MeshDataBuffer);
-
-			SharedParameters.MinCutError = GNaniteRayTracingCutError;
+			SharedParameters.MinCutError = GNaniteRayTracingMinCutError;
 
 			ShaderPrint::SetParameters(GraphBuilder, SharedParameters.ShaderPrint);
 
@@ -2817,9 +2811,6 @@ namespace Nanite
 
 				auto* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingGeometryClusterCutTraversalCS::FParameters>(&SharedParameters);
 				PassParameters->IndirectArgs = ClusterCullArgs;
-
-				PassParameters->CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
-				PassParameters->NumCutRequests = NumRequests;
 
 				PassParameters->PageDataBuffer = GraphBuilder.CreateSRV(PageDataBufferRDG);
 				PassParameters->CLASDataBuffer = GraphBuilder.CreateSRV(CLASDataBufferRDG);
@@ -3267,11 +3258,6 @@ namespace Nanite
 		return bPrevMode != bCurrentMode;
 	}
 
-	float FRayTracingManager::GetCutError() const
-	{
-		return GNaniteRayTracingCutError;
-	}
-
 	void FRayTracingManager::PostRender()
 	{
 		VisibleGeometries.Empty();
@@ -3314,5 +3300,11 @@ namespace Nanite
 
 	TGlobalResource<FRayTracingManager> GRayTracingManager;
 } // namespace Nanite
+
+FAutoConsoleVariableShadow CVarNaniteRayTracingCutError(TEXT("r.RayTracing.Nanite.CutError"), TEXT("r.RayTracing.Nanite.MinCutError"));
+FAutoConsoleVariableShadow CVarNaniteRayTracingStreaming(TEXT("r.RayTracing.Nanite.Streaming"), TEXT("r.RayTracing.Nanite.DriveStreaming"));
+FAutoConsoleVariableShadow CVarNaniteRayTracingStreamingLodBias(TEXT("r.RayTracing.Nanite.Streaming.LODBias"), TEXT("r.RayTracing.Nanite.LODBias"));
+FAutoConsoleVariableShadow CVarNaniteRayTracingStreamingOffscreenLodBias(TEXT("r.RayTracing.Nanite.Streaming.Offscreen.LODBias"), TEXT("r.RayTracing.Nanite.Offscreen.LODBias"));
+FAutoConsoleVariableShadow CVarNaniteRayTracingStreamingOffscreenMinCutError(TEXT("r.RayTracing.Nanite.Streaming.Offscreen.MinCutError"), TEXT("r.RayTracing.Nanite.Offscreen.MinCutError"));
 
 #endif // RHI_RAYTRACING
