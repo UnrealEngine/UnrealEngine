@@ -44,8 +44,14 @@ namespace UE::Audio::Insights
 		// Loudness meters related members
 		FLoudnessMeterSettings LoudnessMeterSettings;
 		AudioWidgetsCore::FLoudnessMeterWidgetView LoudnessMeterWidgetView;
-		float TruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
 		bool bIsLoudnessMeterInitialized = false;
+
+		float TruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
+		float LongTermLoudness  = MIN_VOLUME_DECIBELS;
+		float ShortTermLoudness = MIN_VOLUME_DECIBELS;
+		float MomentaryLoudness = MIN_VOLUME_DECIBELS;
+		float LoudnessRangeLowerBound = 0.0f;
+		float LoudnessRangeUpperBound = 0.0f;
 	};
 } // namespace UE::Audio::Insights
 

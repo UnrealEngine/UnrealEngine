@@ -63,6 +63,40 @@ namespace UE::Audio::Insights
 	{
 		using namespace AudioWidgetsCore;
 
+		// LoudnessScaleParams
+		FLoudnessMeterWidgetView::FLoudnessScaleParams LoudnessScaleParams;
+
+		LoudnessScaleParams.Range.BindLambda([this]() { return LoudnessMeterSettings.LoudnessScaleRange; });
+		LoudnessScaleParams.OnRangeValueChanged.BindLambda([this](int32 Value) { LoudnessMeterSettings.LoudnessScaleRange = Value; });
+		LoudnessScaleParams.OnRangeValueCommitted.BindLambda([this](int32 Value, ETextCommit::Type CommitType)
+		{
+			LoudnessMeterSettings.LoudnessScaleRange = Value;
+		});
+
+		LoudnessScaleParams.Offset.BindLambda([this]() { return LoudnessMeterSettings.LoudnessScaleOffset; });
+		LoudnessScaleParams.OnOffsetValueChanged.BindLambda([this](int32 Value) { LoudnessMeterSettings.LoudnessScaleOffset = Value; });
+		LoudnessScaleParams.OnOffsetValueCommitted.BindLambda([this](int32 Value, ETextCommit::Type CommitType)
+		{
+			LoudnessMeterSettings.LoudnessScaleOffset = Value;
+		});
+
+		LoudnessScaleParams.Target.BindLambda([this]() { return LoudnessMeterSettings.LoudnessScaleTarget; });
+		LoudnessScaleParams.OnTargetValueChanged.BindLambda([this](int32 Value) { LoudnessMeterSettings.LoudnessScaleTarget = Value; });
+		LoudnessScaleParams.OnTargetValueCommitted.BindLambda([this](int32 Value, ETextCommit::Type CommitType)
+		{
+			LoudnessMeterSettings.LoudnessScaleTarget = Value;
+		});
+
+		LoudnessScaleParams.TargetColor.BindLambda([this]() { return LoudnessMeterSettings.TargetColor; });
+		LoudnessScaleParams.OnTargetColorChanged.BindLambda([this](FLinearColor NewColor) {	LoudnessMeterSettings.TargetColor = NewColor; });
+		LoudnessScaleParams.OnResetTargetColorRequested.BindLambda([this]() { LoudnessMeterSettings.TargetColor = FLoudnessMeterWidgetView::GetDefaultTargetColor(); });
+
+		LoudnessScaleParams.bRelativeScale.BindLambda([this]() { return LoudnessMeterSettings.bUseRelativeLoudnessScale; });
+		LoudnessScaleParams.OnRelativeScaleToggleRequested.BindLambda([this]()
+		{
+			LoudnessMeterSettings.bUseRelativeLoudnessScale = !LoudnessMeterSettings.bUseRelativeLoudnessScale;
+		});
+
 		// ValuesDisplayOrderParams
 		FLoudnessMeterWidgetView::FDisplayOrderParams ValuesDisplayOrderParams;
 
@@ -82,11 +116,40 @@ namespace UE::Audio::Insights
 		});
 
 		// LoudnessMetrics
-		LoudnessMeterSettings.TruePeak.bShowValue = false;
-		LoudnessMeterSettings.TruePeak.bShowMeter = true;
-
 		FLoudnessMeterWidgetView::FLoudnessMetric LoudnessMetrics[] =
 		{
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, LongTermLoudness),
+				.DisplayName = LOCTEXT("LongTermLoudnessDisplayName", "Long Term"),
+				.MeterMetric = EAudioMeterMetric::Loudness,
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LongTermLoudness; }),
+				.bShowValue = true,
+				.bShowMeter = false,
+			},
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, ShortTermLoudness),
+				.DisplayName = LOCTEXT("ShortTermLoudnessDisplayName", "Short Term"),
+				.MeterMetric = EAudioMeterMetric::Loudness,
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return ShortTermLoudness; }),
+				.bShowValue = false,
+				.bShowMeter = true,
+			},
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, MomentaryLoudness),
+				.DisplayName = LOCTEXT("MomentaryLoudnessDisplayName", "Momentary"),
+				.MeterMetric = EAudioMeterMetric::Loudness,
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return MomentaryLoudness; }),
+				.bShowValue = false,
+				.bShowMeter = true,
+			},
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, LoudnessRange),
+				.DisplayName = LOCTEXT("LoudnessRangeDisplayName", "Range"),
+				.MeterMetric = EAudioMeterMetric::Loudness,
+				.Range = TAttribute<TOptional<FFloatInterval>>::CreateSPLambda(this, [this]() { return FFloatInterval{ LoudnessRangeLowerBound, LoudnessRangeUpperBound }; }),
+				.bShowValue = true,
+				.bShowMeter = false,
+			},
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, TruePeak),
 				.DisplayName = LOCTEXT("TruePeakDisplayName", "True Peak"),
@@ -150,6 +213,7 @@ namespace UE::Audio::Insights
 			}
 		}
 
+		LoudnessMeterWidgetView.InitLoudnessScale(LoudnessScaleParams);
 		LoudnessMeterWidgetView.InitValuesDisplayOrder(ValuesDisplayOrderParams);
 		LoudnessMeterWidgetView.InitMetersDisplayOrder(MetersDisplayOrderParams);
 
@@ -168,7 +232,6 @@ namespace UE::Audio::Insights
 		}
 
 		return SNew(SOverlay)
-			.Clipping(EWidgetClipping::ClipToBounds)
 			+ SOverlay::Slot()
 			[
 				SNew(SColorBlock)
@@ -179,16 +242,15 @@ namespace UE::Audio::Insights
 				SNew(SSplitter)
 				.Orientation(Orient_Vertical)
 				.ResizeMode(ESplitterResizeMode::Fill)
-				.Clipping(EWidgetClipping::ClipToBounds)
 				.PhysicalSplitterHandleSize(4.0f)
 				.HitDetectionSplitterHandleSize(6.0f)
 				+ SSplitter::Slot()
-				.Value(0.5f)
+				.Value(0.6f)
 				[
 					LoudnessMeterWidgetView.MakeWidget()
 				]
 				+ SSplitter::Slot()
-				.Value(0.5f)
+				.Value(0.4f)
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
@@ -271,6 +333,11 @@ namespace UE::Audio::Insights
 		{
 			const FOutputMeterDashboardEntry& OutputMeterEntry = FOutputMeterDashboardViewFactoryPrivate::CastEntry(*DataViewEntries[0].Get());
 			TruePeakMaxValueDb = FMath::Max<float>(TruePeakMaxValueDb, OutputMeterEntry.TruePeakMaxValueDb);
+			LongTermLoudness  = OutputMeterEntry.LongTermLoudness;
+			ShortTermLoudness = OutputMeterEntry.ShortTermLoudness;
+			MomentaryLoudness = OutputMeterEntry.MomentaryLoudness;
+			LoudnessRangeLowerBound = OutputMeterEntry.LoudnessRangeLowerBound;
+			LoudnessRangeUpperBound = OutputMeterEntry.LoudnessRangeUpperBound;
 		}
 	}
 

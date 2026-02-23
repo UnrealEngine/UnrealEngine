@@ -33,6 +33,7 @@ namespace UE::Audio::Insights
 				
 				Builder.RouteEvent(RouteId_MainSubmixLoaded, "Audio", "MainSubmixLoaded");
 				Builder.RouteEvent(RouteId_TruePeakMaxValue, "Audio", "MainSubmixTruePeakMaxValue");
+				Builder.RouteEvent(RouteId_LKFSValues,       "Audio", "MainSubmixLKFSValues");
 			}
 
 			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -52,6 +53,12 @@ namespace UE::Audio::Insights
 					case RouteId_TruePeakMaxValue:
 					{
 						CacheMessage<FOutputMeterTruePeakMessage>(Context, Messages.TruePeakMessages);
+						break;
+					}
+
+					case RouteId_LKFSValues:
+					{
+						CacheMessage<FOutputMeterLKFSValuesMessage>(Context, Messages.LKFSValuesMessages);
 						break;
 					}
 
@@ -75,7 +82,8 @@ namespace UE::Audio::Insights
 			enum : uint16
 			{
 				RouteId_MainSubmixLoaded,
-				RouteId_TruePeakMaxValue
+				RouteId_TruePeakMaxValue,
+				RouteId_LKFSValues
 			};
 
 			TraceServices::IAnalysisSession& Session;
@@ -122,6 +130,20 @@ namespace UE::Audio::Insights
 			{
 				FOutputMeterDashboardEntry& EntryRef = *OutEntry->Get();
 				EntryRef.TruePeakMaxValueDb = Msg.TruePeakMaxValueDb;
+			}
+		});
+
+		ProcessMessageQueue<FOutputMeterLKFSValuesMessage>(TraceMessages.LKFSValuesMessages, GetEntryFunc,
+		[this](const FOutputMeterLKFSValuesMessage& Msg, TSharedPtr<FOutputMeterDashboardEntry>* OutEntry)
+		{
+			if (OutEntry)
+			{
+				FOutputMeterDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.LongTermLoudness  = Msg.LongTermLoudness;
+				EntryRef.ShortTermLoudness = Msg.ShortTermLoudness;
+				EntryRef.MomentaryLoudness = Msg.MomentaryLoudness;
+				EntryRef.LoudnessRangeLowerBound = Msg.LoudnessRangeLowerBound;
+				EntryRef.LoudnessRangeUpperBound = Msg.LoudnessRangeUpperBound;
 			}
 		});
 
@@ -175,6 +197,7 @@ namespace UE::Audio::Insights
 		struct CachedEntryInfo
 		{
 			TOptional<FOutputMeterTruePeakMessage> TruePeakMessage;
+			TOptional<FOutputMeterLKFSValuesMessage> LKFSValuesMessage;
 		};
 
 		TArray<uint32> MainSubmixIdArray;
@@ -195,6 +218,13 @@ namespace UE::Audio::Insights
 			{
 				CachedEntryInfos[Index].TruePeakMessage = *FoundTruePeakCachedMessage;
 			}
+
+			// LKFSValues
+			const FOutputMeterLKFSValuesMessage* FoundLKFSValuesCachedMessage = CacheManager.FindClosestMessage<FOutputMeterLKFSValuesMessage>(OutputMeterMessageNames::LKFSValues, InTimeMarker, MainSubmixId);
+			if (FoundLKFSValuesCachedMessage)
+			{
+				CachedEntryInfos[Index].LKFSValuesMessage = *FoundLKFSValuesCachedMessage;
+			}
 		});
 
 		// Update the device entries with the collected info
@@ -211,6 +241,25 @@ namespace UE::Audio::Insights
 					{
 						Entry->Timestamp = OutputMeterTruePeakMessage.Timestamp;
 						Entry->TruePeakMaxValueDb = OutputMeterTruePeakMessage.TruePeakMaxValueDb;
+					}
+				});
+			}
+
+			// LKFSValues
+			if (CachedEntryInfo.LKFSValuesMessage.IsSet())
+			{
+				const FOutputMeterLKFSValuesMessage& OutputMeterLKFSValuesMessage = CachedEntryInfo.LKFSValuesMessage.GetValue();
+
+				UpdateDeviceEntry(OutputMeterLKFSValuesMessage.DeviceId, OutputMeterLKFSValuesMessage.SubmixId, [&OutputMeterLKFSValuesMessage](TSharedPtr<FOutputMeterDashboardEntry>& Entry)
+				{
+					if (ensure(Entry.IsValid()))
+					{
+						Entry->Timestamp = OutputMeterLKFSValuesMessage.Timestamp;
+						Entry->LongTermLoudness  = OutputMeterLKFSValuesMessage.LongTermLoudness;
+						Entry->ShortTermLoudness = OutputMeterLKFSValuesMessage.ShortTermLoudness;
+						Entry->MomentaryLoudness = OutputMeterLKFSValuesMessage.MomentaryLoudness;
+						Entry->LoudnessRangeLowerBound = OutputMeterLKFSValuesMessage.LoudnessRangeLowerBound;
+						Entry->LoudnessRangeUpperBound = OutputMeterLKFSValuesMessage.LoudnessRangeUpperBound;
 					}
 				});
 			}

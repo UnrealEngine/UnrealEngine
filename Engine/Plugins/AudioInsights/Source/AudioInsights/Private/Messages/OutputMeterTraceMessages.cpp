@@ -7,6 +7,7 @@ namespace UE::Audio::Insights
 	{
 		const FName MainSubmixLoaded = "OutputMeterMainSubmixLoaded";
 		const FName TruePeak = "OutputMeterTruePeak";
+		const FName LKFSValues = "OutputMeterLKFSValues";
 	};
 
 	// FOutputMeterMessageBase
@@ -44,5 +45,24 @@ namespace UE::Audio::Insights
 	{
 		// Returning fixed size of the struct (no dynamically sized members in it)
 		return sizeof(FOutputMeterTruePeakMessage);
+	}
+
+	// FOutputMeterLKFSValuesMessage
+	FOutputMeterLKFSValuesMessage::FOutputMeterLKFSValuesMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+		: FOutputMeterMessageBase(InContext)
+	{
+		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+
+		LongTermLoudness  = EventData.GetValue<float>("LongTermLoudness");
+		ShortTermLoudness = EventData.GetValue<float>("ShortTermLoudness");
+		MomentaryLoudness = EventData.GetValue<float>("MomentaryLoudness");
+		LoudnessRangeLowerBound = EventData.GetValue<float>("LoudnessRangeLowerBound");
+		LoudnessRangeUpperBound = EventData.GetValue<float>("LoudnessRangeUpperBound");
+	}
+
+	uint32 FOutputMeterLKFSValuesMessage::GetSizeOf() const
+	{
+		// Returning fixed size of the struct (no dynamically sized members in it)
+		return sizeof(FOutputMeterLKFSValuesMessage);
 	}
 } // namespace UE::Audio::Insights

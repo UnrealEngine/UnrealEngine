@@ -12,6 +12,7 @@ namespace UE::Audio::Insights
 	{
 		extern const FName MainSubmixLoaded;
 		extern const FName TruePeak;
+		extern const FName LKFSValues;
 	};
 
 	struct FOutputMeterMessageBase : public IAudioCachedMessage
@@ -45,6 +46,21 @@ namespace UE::Audio::Insights
 		float TruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
 	};
 
+	struct FOutputMeterLKFSValuesMessage : public FOutputMeterMessageBase
+	{
+		FOutputMeterLKFSValuesMessage() = default;
+		FOutputMeterLKFSValuesMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual const FName GetMessageName() const override { return OutputMeterMessageNames::LKFSValues; }
+		virtual uint32 GetSizeOf() const override;
+
+		float LongTermLoudness  = MIN_VOLUME_DECIBELS;
+		float ShortTermLoudness = MIN_VOLUME_DECIBELS;
+		float MomentaryLoudness = MIN_VOLUME_DECIBELS;
+		float LoudnessRangeLowerBound = 0.0f;
+		float LoudnessRangeUpperBound = 0.0f;
+	};
+
 	class FOutputMeterDashboardEntry : public IDashboardDataViewEntry
 	{
 	public:
@@ -61,12 +77,19 @@ namespace UE::Audio::Insights
 		uint32 SubmixId = static_cast<uint32>(INDEX_NONE);
 
 		float TruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
+
+		float LongTermLoudness  = MIN_VOLUME_DECIBELS;
+		float ShortTermLoudness = MIN_VOLUME_DECIBELS;
+		float MomentaryLoudness = MIN_VOLUME_DECIBELS;
+		float LoudnessRangeLowerBound = 0.0f;
+		float LoudnessRangeUpperBound = 0.0f;
 	};
 
 	class FOutputMeterMessages
 	{
 		TAnalyzerMessageQueue<FOutputMeterMainSubmixLoadedMessage> MainSubmixLoadedMessages;
 		TAnalyzerMessageQueue<FOutputMeterTruePeakMessage> TruePeakMessages;
+		TAnalyzerMessageQueue<FOutputMeterLKFSValuesMessage> LKFSValuesMessages;
 
 		friend class FOutputMeterTraceProvider;
 	};
