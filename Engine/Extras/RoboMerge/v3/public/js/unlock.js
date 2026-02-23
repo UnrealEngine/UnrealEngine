@@ -219,7 +219,7 @@ function visualizeAuthor(author, files) {
 
 function visualizeUnlockVerification(requestedBranchCl, unlockJson) {
     let authorDict = {}
-    for (const file of unlockJson.lockedFiles) {
+    for (const file of unlockJson.files) {
 
         if (!authorDict[file.user]) {
             authorDict[file.user] = {
