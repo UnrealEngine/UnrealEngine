@@ -208,4 +208,5 @@ void FBuiltInHttpClientUDSSocketPool::ReleaseSocket(
 	}
 }
 
-#endif
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif // !UE_BUILD_SHIPPING && PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
