@@ -1328,7 +1328,7 @@ namespace UE::Audio::Insights
 		{
 			return FReply::Handled().DetectDrag(SharedThis(this), EKeys::RightMouseButton);
 		}
-		else if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+		else if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && SelectedItem.Get().IsValid())
 		{
 			OnNodeSelected.ExecuteIfBound(nullptr);
 
