@@ -52,6 +52,8 @@ public:
 	
 	/** Enumerates every selected sandbox. */
 	void ForEachSelectedItem(TFunctionRef<EBreakBehavior(const FString& InRootPath)> InCallback) const;
+	/** @return Array containing the root path of every sandboxed selected in the list view. */
+	TArray<FString> GetSelectedSandboxRootPaths() const;
 	
 	/** @return The sandbox that is selected if exactly one item is selected. */
 	TOptional<FString> GetSelectedItem() const;

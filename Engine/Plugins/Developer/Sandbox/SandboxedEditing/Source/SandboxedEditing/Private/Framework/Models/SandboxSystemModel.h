@@ -162,5 +162,11 @@ namespace SandboxModel
 {
 /** @return Gets the sandbox path for InNonSandboxPath. */
 TOptional<FString> GetSandboxPathFor(const FString& InSandbox, const FString& InNonSandboxPath);
+
+/** @return Name of the sandbox if the directory is the root of a sandbox. Unset otherwise. */
+TOptional<FString> GetSandboxName(const FString& InSandboxDirectory);
+
+/** @return The base directory in which sandboxes are placed. */
+FString GetBaseSandboxDirectory();
 }
 }

@@ -27,6 +27,11 @@ public:
 	TSharedPtr<FUICommandInfo> LeaveSandbox;
 	/** Persists the current sandbox (without leaving). */
 	TSharedPtr<FUICommandInfo> PersistSandbox;
+	
+	/** Exports the sandboxes selected in the browser. */
+	TSharedPtr<FUICommandInfo> ExportSandboxes;
+	/** Imports sandboxes selected from the system explorer. */
+	TSharedPtr<FUICommandInfo> ImportSandboxes;
 };
 }
 

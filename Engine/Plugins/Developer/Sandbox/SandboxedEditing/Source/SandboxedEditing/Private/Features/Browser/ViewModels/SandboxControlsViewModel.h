@@ -8,11 +8,15 @@
 #include "SandboxCreationWorkflow.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+#include "Transfer/ExportWorkflow.h"
+#include "Transfer/ImportWorkflow.h"
 
 namespace UE::SandboxedEditing
 {
 DECLARE_MULTICAST_DELEGATE_OneParam(FCreationWorkflowDelegate, FSandboxCreationWorkflow&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FRenameWorkflowDelegate, FRenameSandboxWorkflow&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FExportWorkflowDelegate, FExportWorkflow&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FImportWorkflowDelegate, FImportWorkflow&);
 
 /**
  * Handles actions that can be performed with FSandboxListItems, such as deleting, renaming, loading.
@@ -53,6 +57,20 @@ public:
 	/** @return The currently active rename workflow. */
 	FRenameSandboxWorkflow* GetCurrentRenameWorkflow() const { return CurrentRenameWorkflow.Get(); }
 	
+	/** @return Whether an export operation can be performed. */
+	bool CanStartExportWorkflow() const;
+	/** Starts an export workflow */
+	void StartExportWorkflow(const TArray<FString>& InSandboxRoots);
+	/** @return The currently active export workflow. */
+	FExportWorkflow* GetCurrentExportWorkflow() const { return CurrentExportWorkflow.Get(); }
+	
+	/** @return Whether an import operation can be performed. */
+	bool CanStartImportWorkflow() const;
+	/** Starts an import workflow. */
+	void StartImportWorkflow();
+	/** @return The currently active import workflow. */
+	FImportWorkflow* GetCurrentImportWorkflow() const { return CurrentImportWorkflow.Get(); }
+	
 	/** @return Delegate that is invoked when the creation workflow starts. */
 	FCreationWorkflowDelegate& OnCreationWorkflowStarted() { return OnCreationWorkflowStartedDelegate; }
 	/** @return Delegate that is invoked when the creation workflow ends. */
@@ -63,6 +81,16 @@ public:
 	/** @return Delegate that is invoked when the rename workflow ends. */
 	FSimpleMulticastDelegate& OnRenameWorkflowEnded() { return OnRenameWorkflowEndedDelegate; }
 	
+	/** @return Delegate that is invoked when the export workflow starts. */
+	FExportWorkflowDelegate& OnExportWorkflowStarted() { return OnExportWorkflowStartedDelegate; }
+	/** @return Delegate that is invoked when the export workflow ends. */
+	FSimpleMulticastDelegate& OnExportWorkflowEnded() { return OnExportWorkflowEndedDelegate; }
+	
+	/** @return Delegate that is invoked when the import workflow starts. */
+	FImportWorkflowDelegate& OnImportWorkflowStarted() { return OnImportWorkflowStartedDelegate; }
+	/** @return Delegate that is invoked when the import workflow ends. */
+	FSimpleMulticastDelegate& OnImportWorkflowEnded() { return OnImportWorkflowEndedDelegate; }
+	
 private:
 	
 	/** The underlying model that performs the mutations. */
@@ -72,24 +100,42 @@ private:
 	TUniquePtr<FSandboxCreationWorkflow> CurrentCreationWorkflow;
 	/** Set if the user is currently in the process of renaming a sandbox. */
 	TUniquePtr<FRenameSandboxWorkflow> CurrentRenameWorkflow;
+	/** Set if the user is currently in the process of exporting sandboxes. */
+	TUniquePtr<FExportWorkflow> CurrentExportWorkflow;
+	/** Set if the user is currently in the process of importing sandboxes. */
+	TUniquePtr<FImportWorkflow> CurrentImportWorkflow;
 	
 	/** Invoked when the creation workflow starts. */
 	FCreationWorkflowDelegate OnCreationWorkflowStartedDelegate;
 	/** Invoked when the creation workflow ends. */
 	FSimpleMulticastDelegate OnCreationWorkflowEndedDelegate;
 	
-	/** Invoked when the creation rename starts. */
+	/** Invoked when the rename workflow starts. */
 	FRenameWorkflowDelegate OnRenameWorkflowStartedDelegate;
-	/** Invoked when the creation rename ends. */
+	/** Invoked when the rename workflow ends. */
 	FSimpleMulticastDelegate OnRenameWorkflowEndedDelegate;
+	
+	/** Invoked when the export workflow starts. */
+	FExportWorkflowDelegate OnExportWorkflowStartedDelegate;
+	/** Invoked when the export workflow ends. */
+	FSimpleMulticastDelegate OnExportWorkflowEndedDelegate;
+	
+	/** Invoked when the import workflow starts. */
+	FImportWorkflowDelegate OnImportWorkflowStartedDelegate;
+	/** Invoked when the import workflow ends. */
+	FSimpleMulticastDelegate OnImportWorkflowEndedDelegate;
 	
 	/** Called by CurrentCreationWorkflow when the workflow ends. */
 	void HandleCreationWorkflowEnded();
 	/** Called by CurrentRenameWorkflow when the workflow ends. */
 	void HandleRenameWorkflowEnded();
+	/** Called by CurrentExportWorkflow when the workflow ends. */
+	void HandleExportWorkflowEnded();
+	/** Called by CurrentImportWorkflow when the workflow ends. */
+	void HandleImportWorkflowEnded();
 	
 	/** @return Whether a workflow is active */
-	bool HasActiveWorkflow() const { return CurrentCreationWorkflow || CurrentRenameWorkflow; }
+	bool HasActiveWorkflow() const { return CurrentCreationWorkflow || CurrentRenameWorkflow || CurrentExportWorkflow || CurrentImportWorkflow; }
 };
 }
 

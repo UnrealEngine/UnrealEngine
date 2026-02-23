@@ -18,8 +18,10 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"AssetTools",
+					"DesktopPlatform",
 					"FileSandboxCore",
 					"FileSandboxUI",
+					"FileUtilities", 
 					"InputCore",
 					"Slate", 
 					"SlateCore", 

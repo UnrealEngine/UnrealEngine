@@ -481,6 +481,17 @@ TOptional<FString> SandboxModel::GetSandboxPathFor(const FString& InSandbox, con
 {
 	return FileSandboxCore::GetSandboxPathFor(InSandbox, InNonSandboxPath);
 }
+
+TOptional<FString> GetSandboxName(const FString& InSandboxDirectory)
+{
+	return FileSandboxCore::GetSandboxName(InSandboxDirectory);
+}
+
+FString GetBaseSandboxDirectory()
+{
+	// For now we use the global default directory but this could change in the future, e.g. by settings.
+	return FileSandboxCore::GetBaseSandboxDirectory();
+}
 }
 }
 

@@ -12,6 +12,7 @@
 #include "SBrowserControls.h"
 #include "SBrowserFilters.h"
 #include "SBrowserSandboxDetails.h"
+#include "Features/Browser/Commands/BrowserCommands.h"
 #include "Utils/BreakBehavior.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -71,6 +72,13 @@ void SSandboxedEditingBrowser::BindCommands()
 		GenericCommands.Rename,
 		FExecuteAction::CreateSP(this, &SSandboxedEditingBrowser::HandleRenameSelection)
 		);
+	
+	FBrowserCommands& BrowserCommands = FBrowserCommands::Get();
+	CommandList->MapAction(BrowserCommands.ExportSandboxes,
+		FExecuteAction::CreateRaw(this, &SSandboxedEditingBrowser::HandleExportSandboxes),
+		FCanExecuteAction::CreateRaw(this, &SSandboxedEditingBrowser::CanExportSandboxes)
+		);
+	CommandList->MapAction(BrowserCommands.ImportSandboxes, FExecuteAction::CreateRaw(this, &SSandboxedEditingBrowser::HandleImportSandboxes));
 }
 
 void SSandboxedEditingBrowser::HandleDeleteSelection() const
@@ -119,6 +127,22 @@ void SSandboxedEditingBrowser::HandleRenameSelection() const
 	{
 		ControlsViewModel->StartRenameWorkflow(*SandboxRoot);
 	}
+}
+
+void SSandboxedEditingBrowser::HandleExportSandboxes()
+{
+	const TArray<FString> SandboxPaths = ListView->GetSelectedSandboxRootPaths();
+	ControlsViewModel->StartExportWorkflow(SandboxPaths);
+}
+
+bool SSandboxedEditingBrowser::CanExportSandboxes()
+{
+	return ControlsViewModel->CanStartExportWorkflow() && !ListView->GetSelectedSandboxRootPaths().IsEmpty();
+}
+
+void SSandboxedEditingBrowser::HandleImportSandboxes()
+{
+	ControlsViewModel->StartImportWorkflow();
 }
 
 void SSandboxedEditingBrowser::OnSelectedSandboxChanged(TOptional<FString> InSandbox) const

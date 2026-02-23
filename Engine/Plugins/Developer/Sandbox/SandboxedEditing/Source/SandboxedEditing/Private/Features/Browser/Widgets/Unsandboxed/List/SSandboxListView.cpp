@@ -90,6 +90,16 @@ void SSandboxListView::ForEachSelectedItem(TFunctionRef<EBreakBehavior(const FSt
 	}
 }
 
+TArray<FString> SSandboxListView::GetSelectedSandboxRootPaths() const
+{
+	TArray<FString> Result;
+	Algo::Transform(ListView->GetSelectedItems(), Result, [](const TSharedPtr<FSandboxListItem>& Item)
+	{
+		return Item->SandboxInfo.SandboxRoot;
+	});
+	return Result;
+}
+
 TOptional<FString> SSandboxListView::GetSelectedItem() const
 {
 	return NumSelected() == 1 ? ListView->GetSelectedItems()[0]->SandboxInfo.SandboxRoot : TOptional<FString>{};
@@ -153,13 +163,28 @@ TSharedPtr<SWidget> SSandboxListView::OnContextMenuOpening()
 {
 	FMenuBuilder MenuBuilder(true, ContextMenuCommandList);
 	
-	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
-	
 	TArray<TSharedPtr<FSandboxListItem>> Selection = ListView->GetSelectedItems();
-	if (Selection.Num() == 1)
+	MenuBuilder.BeginSection(TEXT("Sandbox"), LOCTEXT("Sandbox", "Sandbox"));
 	{
-		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+	
+		if (Selection.Num() == 1)
+		{
+			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+		}
 	}
+	MenuBuilder.EndSection();
+	
+	MenuBuilder.BeginSection(TEXT("Transfer"), LOCTEXT("Transfer", "Transfer"));
+	{
+		FBrowserCommands& BrowserCommands = FBrowserCommands::Get();
+		if (!Selection.IsEmpty())
+		{
+			MenuBuilder.AddMenuEntry(BrowserCommands.ExportSandboxes);
+		}
+		MenuBuilder.AddMenuEntry(BrowserCommands.ImportSandboxes);
+	}
+	MenuBuilder.EndSection();
 	
 	return MenuBuilder.MakeWidget();
 }

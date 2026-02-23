@@ -86,6 +86,39 @@ void FSandboxControlsViewModel::StartRenameWorkflow(const FString& InSandboxRoot
 	}
 }
 
+bool FSandboxControlsViewModel::CanStartExportWorkflow() const
+{
+	return !HasActiveWorkflow();
+}
+
+void FSandboxControlsViewModel::StartExportWorkflow(const TArray<FString>& InSandboxRoots)
+{
+	if (CanStartExportWorkflow() && !InSandboxRoots.IsEmpty())
+	{
+		CurrentExportWorkflow = MakeUnique<FExportWorkflow>(
+			InSandboxRoots,
+			FSimpleDelegate::CreateRaw(this, &FSandboxControlsViewModel::HandleExportWorkflowEnded)
+			);
+		OnExportWorkflowStartedDelegate.Broadcast(*CurrentExportWorkflow);
+	}
+}
+
+bool FSandboxControlsViewModel::CanStartImportWorkflow() const
+{
+	return !HasActiveWorkflow();
+}
+
+void FSandboxControlsViewModel::StartImportWorkflow()
+{
+	if (CanStartImportWorkflow())
+	{
+		CurrentImportWorkflow = MakeUnique<FImportWorkflow>(
+			FSimpleDelegate::CreateRaw(this, &FSandboxControlsViewModel::HandleImportWorkflowEnded)
+			);
+		OnImportWorkflowStartedDelegate.Broadcast(*CurrentImportWorkflow);
+	}
+}
+
 void FSandboxControlsViewModel::HandleCreationWorkflowEnded()
 {
 	CurrentCreationWorkflow.Reset();
@@ -96,5 +129,17 @@ void FSandboxControlsViewModel::HandleRenameWorkflowEnded()
 {
 	CurrentRenameWorkflow.Reset();
 	OnRenameWorkflowEndedDelegate.Broadcast();
+}
+
+void FSandboxControlsViewModel::HandleExportWorkflowEnded()
+{
+	CurrentExportWorkflow.Reset();
+	OnExportWorkflowEndedDelegate.Broadcast();
+}
+
+void FSandboxControlsViewModel::HandleImportWorkflowEnded()
+{
+	CurrentImportWorkflow.Reset();
+	OnImportWorkflowEndedDelegate.Broadcast();
 }
 }

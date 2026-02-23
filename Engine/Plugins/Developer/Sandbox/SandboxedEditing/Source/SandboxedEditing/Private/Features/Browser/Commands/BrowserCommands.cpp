@@ -24,6 +24,9 @@ void FBrowserCommands::RegisterCommands()
 	
 	UI_COMMAND(LeaveSandbox, "Leave Sandbox", "Leaves the current sandbox.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(PersistSandbox, "Persist Sandbox", "Persists the active sandbox.", EUserInterfaceActionType::Button, FInputChord());
+	
+	UI_COMMAND(ExportSandboxes, "Export", "Exports the sandboxes selected in the browser as zip archive.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ImportSandboxes, "Import", "Imports sandboxes saved in zip archives.", EUserInterfaceActionType::Button, FInputChord());
 }
 }
 

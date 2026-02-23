@@ -58,8 +58,8 @@ private:
 	
 	/** List view displaying the sandboxes. */
 	TSharedPtr<SSandboxListView> ListView;
-	
-	
+
+
 	/** Binds the commands only possible with UI, e.g. those that perform an action on the selection. */
 	void BindCommands();
 	
@@ -70,6 +70,14 @@ private:
 	
 	/** Renames the currently selected. Only does anything if exactly one item is selected. No-op, otherwise. */
 	void HandleRenameSelection() const;
+	
+	/** Handles the command for exporting sandboxes. */
+	void HandleExportSandboxes();
+	/** @return Whether any sandboxes are selected in the browser. */
+	bool CanExportSandboxes();
+	
+	/** Handles the command for importing sandboxes. */
+	void HandleImportSandboxes();
 	
 	/** Notify the UnloadedSandboxFileStateViewModel when the selected sandbox changes. */
 	void OnSelectedSandboxChanged(TOptional<FString> InSandbox) const;

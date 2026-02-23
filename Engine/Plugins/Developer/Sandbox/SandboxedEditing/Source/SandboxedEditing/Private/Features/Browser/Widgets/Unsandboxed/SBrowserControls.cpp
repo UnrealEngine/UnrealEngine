@@ -38,8 +38,7 @@ TSharedRef<SWidget> SBrowserControls::BuildButtonBar(const FArguments& InArgs)
 			FSandboxedEditingStyle::Get().GetBrush("SandboxedEditing.Browser.NewSandbox"),
 			CommandList,
 			Commands.CreateNewSandbox, LOCTEXT("CreateNew", "Create a new sandbox")
-		)
-		);
+		));
 	
 	RowBuilder.AddSeparator();
 	
@@ -48,8 +47,21 @@ TSharedRef<SWidget> SBrowserControls::BuildButtonBar(const FArguments& InArgs)
 			FSandboxedEditingStyle::Get().GetBrush("SandboxedEditing.Browser.DeleteSandbox"),
 			CommandList,
 			GenericCommands.Delete, LOCTEXT("Delete", "Delete sandbox")
-		)
-		);
+		));
+	
+	FBrowserCommands& BrowserCommands = FBrowserCommands::Get();
+	RowBuilder.AddWidget(
+		MakeIconButtonByCommand(
+			FSandboxedEditingStyle::Get().GetBrush("SandboxedEditing.Browser.ExportSandboxes"),
+			CommandList,
+			BrowserCommands.ExportSandboxes
+		));
+	RowBuilder.AddWidget(
+		MakeIconButtonByCommand(
+			FSandboxedEditingStyle::Get().GetBrush("SandboxedEditing.Browser.ImportSandboxes"),
+			CommandList,
+			BrowserCommands.ImportSandboxes
+		));
 	
 	return RowBuilder.MakeWidget();
 }

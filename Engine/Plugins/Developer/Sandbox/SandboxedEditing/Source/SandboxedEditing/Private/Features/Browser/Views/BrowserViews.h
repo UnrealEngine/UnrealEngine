@@ -7,13 +7,15 @@
 #include "PersistSandboxView.h"
 #include "RenameWorkflowView.h"
 #include "Templates/SharedPointer.h"
+#include "Transfer/ExportView.h"
+#include "Transfer/ImportView.h"
 
 namespace UE::SandboxedEditing
 {
 class FLeaveSandboxViewModel;
 
 /** 
- * Holds the views for notifications that happen in Sandboxed Editing.
+ * Holds the views for Sandboxed Editing. This is mostly for handling displaying notifications, spawning dialogues, etc. requested by view models.
  * @note Only contains "explicit" views. Of course, widgets, e.g. SSandboxedEditingRoot, implicitly classify as views. Those are not held here though.
  */
 struct FBrowserViews
@@ -30,6 +32,11 @@ struct FBrowserViews
 	/** Displays a notification when a sandbox is renamed. */
 	const TSharedRef<FRenameWorkflowView> RenameWorkflowView;
 	
+	/** Presents the UI for exporting sandboxes. */
+	const TSharedRef<FExportView> ExportView;
+	/** Presents the UI for importing sandboxes. */
+	const TSharedRef<FImportView> ImportView;
+	
 	explicit FBrowserViews(
 		const TSharedRef<FSandboxControlsViewModel>& InControlsViewModel, 
 		const TSharedRef<FPersistSandboxViewModel>& InPersistViewModel, 
@@ -39,6 +46,8 @@ struct FBrowserViews
 		, AskUserToPersistView(MakeShared<FAskUserToPersistView>(InLeaveViewModel))
 		, PersistSandboxView(MakeShared<FPersistSandboxView>(InPersistViewModel))
 		, RenameWorkflowView(MakeShared<FRenameWorkflowView>(InControlsViewModel))
+		, ExportView(MakeShared<FExportView>(InControlsViewModel))
+		, ImportView(MakeShared<FImportView>(InControlsViewModel))
 	{}
 };
 }
