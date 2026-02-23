@@ -257,6 +257,11 @@ public:
 		}
 	}
 
+	UE_REWRITE void AppendV(const ANSICHAR* Format, va_list Args)
+	{
+		AppendV((const UTF8CHAR*)Format, Args);
+	}
+
 	void Appendf(const TCHAR* Format, ...)
 	{
 		va_list Args;
@@ -343,6 +348,11 @@ FORCENOINLINE void VARARGS StaticFailDebug(const TCHAR* Error, const ANSICHAR* F
 }
 
 FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs)
+{
+	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ nullptr, DescriptionFormat, DescriptionArgs);
+}
+
+FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const ANSICHAR* DescriptionFormat, va_list DescriptionArgs)
 {
 	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ nullptr, DescriptionFormat, DescriptionArgs);
 }
