@@ -803,6 +803,13 @@ namespace UnrealBuildTool
 		public bool bOptimizeGlobalData = true;
 
 		/// <summary>
+		/// Tells the compiler to check only the syntax of the source files on the command line. (/Zs)
+		/// </summary>
+		[XmlConfigFile(Category = "WindowsPlatform")]
+		[CommandLine("-SyntaxCheckOnly")]
+		public bool bSyntaxCheckOnly = false;
+
+		/// <summary>
 		/// Whether to reduce optimizations for huge functions over an instruction threshold to improve compile time
 		/// https://devblogs.microsoft.com/cppblog/msvc-backend-updates-in-visual-studio-2019-versions-16-3-and-16-4/
 		/// </summary>
@@ -1100,6 +1107,8 @@ namespace UnrealBuildTool
 		public bool bMergeIdenticalCOMDATs => Inner.bMergeIdenticalCOMDATs;
 
 		public bool bOptimizeGlobalData => Inner.bOptimizeGlobalData;
+
+		public bool bSyntaxCheckOnly => Inner.bSyntaxCheckOnly;
 
 		public bool bReducedOptimizeHugeFunctions => Inner.bReducedOptimizeHugeFunctions;
 

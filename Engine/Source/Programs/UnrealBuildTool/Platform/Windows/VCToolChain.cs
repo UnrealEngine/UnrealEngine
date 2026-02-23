@@ -679,6 +679,12 @@ namespace UnrealBuildTool
 				Arguments.Add("/Gw");
 			}
 
+			// Enable syntax check only mode
+			if (Target.WindowsPlatform.bSyntaxCheckOnly)
+			{
+				Arguments.Add("/Zs");
+			}
+
 			// Reduce optimizations for huge functions, may improve compile time a the expense of speed for functions over the threshold
 			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bReducedOptimizeHugeFunctions)
 			{
