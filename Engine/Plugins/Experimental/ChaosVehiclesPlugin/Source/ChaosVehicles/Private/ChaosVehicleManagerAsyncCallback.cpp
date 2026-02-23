@@ -31,6 +31,12 @@ void FChaosVehicleManagerAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep
 
 	for (const TUniquePtr<FChaosVehicleAsyncInput>& VehicleInput : AsyncInput->VehicleInputs)
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (UChaosVehicleMovementComponent* VehicleComp = VehicleInput->Vehicle)
+		{
+			VehicleComp->ApplyMigratedVehicleState();
+		}
+#endif
 		UChaosVehicleSimulation* VehicleSim = VehicleInput->Vehicle->VehicleSimulationPT.Get();
 
 		if (VehicleSim == nullptr || !VehicleInput->Vehicle->bUsingNetworkPhysicsPrediction)

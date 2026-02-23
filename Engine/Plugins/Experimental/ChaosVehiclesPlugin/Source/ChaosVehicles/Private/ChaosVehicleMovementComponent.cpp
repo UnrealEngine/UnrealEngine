@@ -41,6 +41,9 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PBDRigidsSolver.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "UVehicleMovementComponent"
 
@@ -670,6 +673,10 @@ void UChaosVehicleMovementComponent::Serialize(FArchive& Ar)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Ar.IsMigratingRemoteObjects())
 	{
+		if (Ar.IsLoading())
+		{
+			bIsMigrated = true;
+		}
 		MigratePhysicsState(Ar);
 	}
 #endif
@@ -690,8 +697,77 @@ void UChaosVehicleMovementComponent::MigratePhysicsState(FArchive& Ar)
 	{
 		FPhysicsVehicleOutput::StaticStruct()->SerializeItem(Ar, PVehicleOutput.Get(), nullptr);
 	}
+
+	if (Ar.IsLoading())
+	{
+		bIsVehicleStatesMigrated = true;
+		MigratedVehicleStates.NetSerialize(Ar, nullptr, bIsVehicleStatesMigrated);
+	}
+	else if (Ar.IsSaving())
+	{
+		const EObjectMigrationSendType ObjMigrationSendType = MigrationContext->GetObjectMigrationSendType(this);
+
+		if (CanSendMigratedPhysicsState(MigrationContext, ObjMigrationSendType))
+		{
+			bool bOutSuccess = true;
+			if (bIsVehicleStatesMigrated)
+			{
+				UE_LOGF(LogVehicle, Verbose, "[%hs] Migrated a pending vehicle state", __func__);
+				MigratedVehicleStates.NetSerialize(Ar, nullptr, bOutSuccess);
+			}
+			else
+			{
+				FNetworkVehicleStates VehicleStates;
+				// BuildData accesses VehicleSimulationPT, which contains Physics Thread data.
+				// While FPhysicsCommand is not inherently thread-safe due to PT ownership, 
+				// this is currently safe because Dstm enforces synchronous physics execution.
+				if (FPhysScene* PhysScene = GetWorld() ? GetWorld()->GetPhysicsScene() : nullptr)
+				{
+					FPhysicsCommand::ExecuteWrite(PhysScene, [this, &VehicleStates]()
+						{
+							VehicleStates.BuildData(this);
+						});
+				}
+				else
+				{
+					UE_LOGF(LogVehicle, Warning, "[%hs] Cannot BuildData - no valid physics scene", __func__);
+				}
+				VehicleStates.NetSerialize(Ar, nullptr, bOutSuccess);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogVehicle, Log, "[%hs] Migrated an empty vehicle physics state", __func__);
+			FNetworkVehicleStates VehicleStates;
+			bool bOutSuccess = true;
+			VehicleStates.NetSerialize(Ar, nullptr, bOutSuccess);
+		}
+	}
 }
 
+bool UChaosVehicleMovementComponent::CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const
+{
+	if (ObjMigrationSendType == EObjectMigrationSendType::ReturnBorrowed)
+	{
+		return MigrationContext->MultiServerCommitRequestId.IsValid();
+	}
+
+	return true;
+}
+
+void UChaosVehicleMovementComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+}
+
+void UChaosVehicleMovementComponent::ApplyMigratedVehicleState()
+{
+	if (bIsVehicleStatesMigrated)
+	{
+		MigratedVehicleStates.ApplyData(this);
+		bIsVehicleStatesMigrated = false;
+	}
+}
 #endif 
 
 #if WITH_EDITOR
@@ -1522,8 +1598,13 @@ void UChaosVehicleMovementComponent::SetupVehicleMass()
 	{
 		//Ensure that if mass properties ever change we set them back to our override
 		UpdatedPrimitive->GetBodyInstance()->OnRecalculatedMassProperties().AddUObject(this, &UChaosVehicleMovementComponent::UpdateMassProperties);
-
-		UpdateMassProperties(UpdatedPrimitive->GetBodyInstance());
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// Skip inertia scaling when vehicle is migrated since its scaled inertia is already migrated. 
+		if (!bIsMigrated)
+#endif
+		{
+			UpdateMassProperties(UpdatedPrimitive->GetBodyInstance());
+		}
 	}
 }
 
@@ -1651,7 +1732,13 @@ void UChaosVehicleMovementComponent::DrawLine2D(UCanvas* Canvas, const FVector2D
 
 TUniquePtr<Chaos::FSimpleWheeledVehicle> UChaosVehicleMovementComponent::CreatePhysicsVehicle()
 {
-	PVehicleOutput = MakeUnique<FPhysicsVehicleOutput>();	// create physics output container
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Don't reinitialize PVehicleOutput when migrated because its data is already migrated over. 
+	if (!bIsMigrated)
+#endif
+	{
+		PVehicleOutput = MakeUnique<FPhysicsVehicleOutput>();	// create physics output container
+	}
 	return MakeUnique<Chaos::FSimpleWheeledVehicle>();		// create physics sim
 }
 

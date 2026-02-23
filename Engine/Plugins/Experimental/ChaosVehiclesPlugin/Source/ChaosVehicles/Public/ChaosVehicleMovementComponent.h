@@ -1155,6 +1155,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = VehicleInput, AdvancedDisplay)
 	FVehicleInputRateConfig YawInputRate;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	void ApplyMigratedVehicleState();
+#endif
 protected:
 
 	// input related
@@ -1262,8 +1265,12 @@ protected:
 	void DrawLine2D(UCanvas* Canvas, const FVector2D& StartPos, const FVector2D& EndPos, FColor Color, float Thickness = 1.f);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API bool CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const;
+
 	// migrates physics related state (such as vehicle ouput)
 	ENGINE_API virtual void MigratePhysicsState(FArchive& Ar);
+
+	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 #endif
 
 	float GetForwardAcceleration()
@@ -1309,4 +1316,11 @@ protected:
 	float PrevSteeringInput;
 	float PrevReplicatedSteeringInput;
 	bool bUsingNetworkPhysicsPrediction;
+
+private:
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	bool bIsMigrated = false;
+	FNetworkVehicleStates MigratedVehicleStates;
+	bool bIsVehicleStatesMigrated = false;
+#endif
 };
