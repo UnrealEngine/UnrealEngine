@@ -1321,7 +1321,7 @@ FSceneDataIntermediates GetSceneDataIntermediatesUBO(uint DrawInstanceId)
 
 FInstanceSceneData GetInstanceSceneData(uint InstanceId)
 {
-#if SHADER_USES_PRIMITIVE_UBO
+#if VF_USE_PRIMITIVE_SCENE_DATA && SHADER_USES_PRIMITIVE_UBO
 	return GetSceneDataIntermediatesUBO(InstanceId).InstanceData;
 #else
 	return GetInstanceSceneDataInternal(InstanceId, true);
@@ -1330,7 +1330,7 @@ FInstanceSceneData GetInstanceSceneData(uint InstanceId)
 
 FInstanceSceneData GetInstanceSceneDataUnchecked(uint InstanceId)
 {
-#if SHADER_USES_PRIMITIVE_UBO
+#if VF_USE_PRIMITIVE_SCENE_DATA && SHADER_USES_PRIMITIVE_UBO
 	return GetSceneDataIntermediatesUBO(InstanceId).InstanceData;
 #else
 	return GetInstanceSceneDataInternal(InstanceId, false);
