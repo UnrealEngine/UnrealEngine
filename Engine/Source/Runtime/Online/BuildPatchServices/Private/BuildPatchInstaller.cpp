@@ -21,6 +21,10 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 
+#if PLATFORM_MAC || PLATFORM_LINUX
+#include <unistd.h>
+#endif
+
 #include "BuildPatchFileConstructor.h"
 #include "BuildPatchServicesModule.h"
 #include "BuildPatchServicesPrivate.h"
