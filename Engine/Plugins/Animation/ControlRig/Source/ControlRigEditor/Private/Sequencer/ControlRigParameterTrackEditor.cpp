@@ -3580,15 +3580,14 @@ void FControlRigParameterTrackEditor::SelectSequencerNodeInSection(UMovieSceneCo
 				const FName FloatChannelTypeName = FMovieSceneFloatChannel::StaticStruct()->GetFName();
 
 				FMovieSceneChannelProxy& ChannelProxy = ParamSection->GetChannelProxy();
-				for (const FMovieSceneChannelEntry& Entry : ParamSection->GetChannelProxy().GetAllEntries())
+				for (const FMovieSceneChannelEntry& Entry : ChannelProxy.GetAllEntries())
 				{
 					const FName ChannelTypeName = Entry.GetChannelTypeName();
 					if (pChannelIndex->ChannelTypeName == ChannelTypeName || (ChannelTypeName == FloatChannelTypeName && pChannelIndex->ChannelTypeName == NAME_None))
 					{
-						FMovieSceneChannelHandle Channel = ChannelProxy.MakeHandle(ChannelTypeName, pChannelIndex->ChannelIndex);
-						TArray<FMovieSceneChannelHandle> Channels;
-						Channels.Add(Channel);
-						Sequencer->SelectByChannels(ParamSection, Channels, false, bSelected);
+						constexpr bool bDoNotSelectParentInstead = false;
+						const FMovieSceneChannelHandle Channel = ChannelProxy.MakeHandle(ChannelTypeName, pChannelIndex->ChannelIndex);
+						Sequencer->SelectByChannels(ParamSection, {Channel}, bDoNotSelectParentInstead, bSelected);
 						break;
 					}
 				}

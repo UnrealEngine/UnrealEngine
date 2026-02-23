@@ -7605,53 +7605,90 @@ void FSequencer::SelectByChannels(UMovieSceneSection* Section, TArrayView<const 
 {
 	using namespace UE::Sequencer;
 
-	TSet<TViewModelPtr<IOutlinerExtension>> Nodes;
-	TArray<TViewModelPtr<IOutlinerExtension>> NodesToSelect;
-
 	TSharedPtr<FSectionModel> SectionHandle = NodeTree->GetSectionModel(Section);
-	if (SectionHandle)
+	if (!SectionHandle)
 	{
-		TSharedPtr<FViewModel> TrackNode = SectionHandle->GetParentSectionOwnerModel();
+		return;
+	}
+	
+	const TSharedPtr<FViewModel>& TrackNode = SectionHandle->GetParentSectionOwnerModel();
+	auto FindChannelGroupModel = [TrackNode](const FMovieSceneChannelHandle& Handle) -> TSharedPtr<FChannelGroupModel>
+	{
 		for (TSharedPtr<FChannelGroupModel> KeyAreaNode : TrackNode->GetDescendantsOfType<FChannelGroupModel>())
 		{
-			for (TSharedPtr<IKeyArea> KeyArea : KeyAreaNode->GetAllKeyAreas())
+			const TArrayView<const TWeakViewModelPtr<FChannelModel>>& Channels = KeyAreaNode->GetChannels();
+			const bool bContainsHandle = Channels.ContainsByPredicate([&Handle](const TWeakViewModelPtr<FChannelModel>& WeakChannel)
 			{
-				FMovieSceneChannelHandle ThisChannel = KeyArea->GetChannel();
-				if (Algo::Find(InChannels, ThisChannel) != nullptr)
+				if (const TSharedPtr<FChannelModel>& Channel = WeakChannel.Pin())
 				{
-					if (bSelectParentInstead || bSelect == false)
+					const TSharedPtr<IKeyArea>& KeyArea = Channel->GetKeyArea();
+					return KeyArea && KeyArea->GetChannel() == Handle;
+				}
+				return false;
+			});
+			
+			if (bContainsHandle)
+			{
+				return KeyAreaNode;
+			}
+		}
+		return nullptr;
+	};
+	
+	TSet<TViewModelPtr<IOutlinerExtension>> NodesToUnselect, NodesToSelect;
+	TViewModelPtr<IOutlinerExtension> FirstSelectedNode = nullptr;
+		
+	for (const FMovieSceneChannelHandle& Channel: InChannels)
+	{
+		if (const TSharedPtr<FChannelGroupModel>& ChannelGroupModel = FindChannelGroupModel(Channel))
+		{
+			if (bSelectParentInstead || !bSelect)
+			{
+				if (TViewModelPtr<IOutlinerExtension> OutlinerNode = ChannelGroupModel->FindAncestorOfType<IOutlinerExtension>())
+				{
+					if (bSelect)
 					{
-						if (bSelect)
+						NodesToSelect.Add(OutlinerNode);
+						if (!FirstSelectedNode)
 						{
-							NodesToSelect.Add(KeyAreaNode->FindAncestorOfType<IOutlinerExtension>());
-						}
-						else
-						{
-							Nodes.Add(KeyAreaNode->FindAncestorOfType<IOutlinerExtension>());
+							FirstSelectedNode = OutlinerNode;
 						}
 					}
-					if (!bSelectParentInstead || bSelect == false)
+					else
 					{
-						// Handle top-level channels which might need to select their parent model
-						TViewModelPtr<IOutlinerExtension> OutlinerNode = CastViewModel<IOutlinerExtension>(KeyAreaNode);
-						if (!OutlinerNode)
+						NodesToUnselect.Add(OutlinerNode);
+					}
+				}
+			}
+		
+			if (!bSelectParentInstead || !bSelect)
+			{
+				// Handle top-level channels which might need to select their parent model
+				TViewModelPtr<IOutlinerExtension> OutlinerNode = CastViewModel<IOutlinerExtension>(ChannelGroupModel);
+				if (!OutlinerNode)
+				{
+					OutlinerNode = ChannelGroupModel->FindAncestorOfType<IOutlinerExtension>();
+				}
+			
+				if (OutlinerNode)
+				{
+					if (bSelect)
+					{
+						NodesToSelect.Add(OutlinerNode);
+						if (!FirstSelectedNode)
 						{
-							OutlinerNode = KeyAreaNode->FindAncestorOfType<IOutlinerExtension>();
+							FirstSelectedNode = OutlinerNode;
 						}
-						if (bSelect)
-						{
-							NodesToSelect.Add(OutlinerNode);
-						}
-						else
-						{
-							Nodes.Add(OutlinerNode);
-						}
+					}
+					else
+					{
+						NodesToUnselect.Add(OutlinerNode);
 					}
 				}
 			}
 		}
 	}
-
+	
 	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
 	FSelectionEventSuppressor EventSuppressor = Selection->SuppressEvents();
 
@@ -7660,13 +7697,13 @@ void FSequencer::SelectByChannels(UMovieSceneSection* Section, TArrayView<const 
 		if (NodesToSelect.Num() > 0)
 		{
 			//todo hide behind preference 
-			SequencerWidget->GetTreeView()->RequestScrollIntoView(CastViewModel<IOutlinerExtension>(NodesToSelect[0]));
+			SequencerWidget->GetTreeView()->RequestScrollIntoView(CastViewModel<IOutlinerExtension>(FirstSelectedNode));
 			Selection->Outliner.SelectRange(NodesToSelect);
 		}
 	}
-	else if (Nodes.Num() > 0)
+	else if (NodesToUnselect.Num() > 0)
 	{
-		for (const TViewModelPtr<IOutlinerExtension>& DisplayNode : Nodes)
+		for (const TViewModelPtr<IOutlinerExtension>& DisplayNode : NodesToUnselect)
 		{
 			Selection->Outliner.Deselect(DisplayNode);
 		}

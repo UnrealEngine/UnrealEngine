@@ -291,31 +291,57 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 		}
 	}
 
-	TArray<FRigHierarchyKey> PreviousSelection = Hierarchy->GetSelectedHierarchyKeys();
 	bool bResult = true;
-
+	
+	const bool bShouldUpdateSelection = !(InKeys.IsEmpty() && Hierarchy->OrderedSelection.IsEmpty());
+	if (bShouldUpdateSelection)
 	{
 		// disable python printing here as we only want to print a single command instead of one per selected item
 		const TGuardValue<bool> Guard(bSuspendPythonPrinting, true);
+		constexpr bool bDoNotClearSelection = false;
+		
+		const TArray<FRigHierarchyKey> PreviousSelection(Hierarchy->OrderedSelection);
 
-		for(const FRigHierarchyKey& KeyToDeselect : PreviousSelection)
+		// unselect all
+		if (InKeys.IsEmpty())
 		{
-			if(!InKeys.Contains(KeyToDeselect))
+			constexpr bool bUnSelect = false;
+			for (const FRigHierarchyKey& KeyToDeselect : PreviousSelection)
 			{
-				if(!SelectHierarchyKey(KeyToDeselect, false, false, bSetupUndo))
+				if (!SelectHierarchyKey(KeyToDeselect, bUnSelect, bDoNotClearSelection, bSetupUndo))
 				{
 					bResult = false;
 				}
-			}
+			}			
 		}
-
-		for(const FRigHierarchyKey& KeyToSelect : InKeys)
+		else
 		{
-			if(!PreviousSelection.Contains(KeyToSelect))
+			// update selection
 			{
-				if(!SelectHierarchyKey(KeyToSelect, true, false, bSetupUndo))
+				constexpr bool bUnSelect = false;
+				for (const FRigHierarchyKey& KeyToDeselect : PreviousSelection)
 				{
-					bResult = false;
+					if (!InKeys.Contains(KeyToDeselect))
+					{
+						if (!SelectHierarchyKey(KeyToDeselect, bUnSelect, bDoNotClearSelection, bSetupUndo))
+						{
+							bResult = false;
+						}
+					}
+				}
+			}
+			
+			{
+				constexpr bool bSelect = true;
+				for(const FRigHierarchyKey& KeyToSelect : InKeys)
+				{
+					if(!PreviousSelection.Contains(KeyToSelect))
+					{
+						if (!SelectHierarchyKey(KeyToSelect, bSelect, bDoNotClearSelection, bSetupUndo))
+						{
+							bResult = false;
+						}
+					}
 				}
 			}
 		}

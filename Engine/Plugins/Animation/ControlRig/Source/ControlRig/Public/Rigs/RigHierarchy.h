@@ -1149,13 +1149,7 @@ public:
 	/**
 	 * Returns all transient Control elements
 	 */
-	TArray<FRigControlElement*> GetTransientControls() const
-	{
-		return GetFilteredElements<FRigControlElement>([](FRigControlElement* ControlElement) -> bool
-		{
-			return ControlElement->Settings.bIsTransientControl;
-		});
-	}
+	CONTROLRIG_API TArray<FRigControlElement*> GetTransientControls() const;
 
 	/**
 	 * Returns all Curve elements

@@ -2163,6 +2163,23 @@ int32 URigHierarchy::GetNextSpawnIndex() const
 	return Num() + NumComponents();
 }
 
+TArray<FRigControlElement*> URigHierarchy::GetTransientControls() const
+{
+	TArray<FRigControlElement*> TransientControls;
+	
+	constexpr int32 ControlsFlat = ElementToFlatIndex<FRigControlElement>();
+	for (FRigBaseElement* Element: ElementsPerType.IsValidIndex(ControlsFlat) ? ElementsPerType[ControlsFlat] : Elements)
+	{
+		FRigControlElement* ControlElement = Cast<FRigControlElement>(Element);
+		if (ControlElement && ControlElement->Settings.bIsTransientControl)
+		{
+			TransientControls.Add(ControlElement);
+		}
+	}
+		
+	return TransientControls;
+}
+
 TArray<FRigSocketState> URigHierarchy::GetSocketStates() const
 {
 	const TArray<FRigElementKey> Keys = GetSocketKeys(true);
@@ -8584,31 +8601,61 @@ void URigHierarchy::UpdateVisibilityOnProxyControls()
 	}
 
 	const UWorld* World = GetWorld();
-	if(World == nullptr)
-	{
-		return;
-	}
-	if(World->IsPreviewWorld())
+	if (!World || World->IsPreviewWorld())
 	{
 		return;
 	}
 
-	// create a local map of visible things, starting with the selection
-	TSet<FRigHierarchyKey> VisibleElements;
-	VisibleElements.Append(HierarchyForSelection->OrderedSelection);
+	constexpr int32 ControlsFlat = ElementToFlatIndex<FRigControlElement>();
+	const TArray<FRigBaseElement*>& Controls = ElementsPerType.IsValidIndex(ControlsFlat) ? ElementsPerType[ControlsFlat] : Elements;
+	constexpr bool bForceVisibility = true;
+	
+	// hide proxies based on selection if there's nothing selected
+	if (HierarchyForSelection->OrderedSelection.IsEmpty())
+	{
+		constexpr bool bNotVisible = false;
+		for (FRigBaseElement* Element: Controls)
+		{
+			if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
+			{
+				FRigControlSettings& Settings = Control->Settings;
+				
+				if (Settings.AnimationType == ERigControlAnimationType::ProxyControl &&
+					Settings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
+				{
+					if (Settings.SetVisible(bNotVisible, bForceVisibility))
+					{
+						Notify(ERigHierarchyNotification::ControlVisibilityChanged, Control);
+					}
+				}
+			}
+		}
+		return;
+	}
+
+	// otherwise, create a local map of visible things, starting with the selection
+	TSet<FRigHierarchyKey> VisibleElements(HierarchyForSelection->OrderedSelection);
 
 	// if the control is visible - we should consider the
 	// driven controls visible as well - so that other proxies
 	// assigned to the same driven control also show up
-	for(const FRigBaseElement* Element : Elements)
+	TSet<FRigControlElement*> ProxiesBasedOnSelection;
+	for (FRigBaseElement* Element: Controls)
 	{
-		if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
+		if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
 		{
-			if(ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl)
+			FRigControlSettings& Settings = Control->Settings;
+			
+			if (Settings.AnimationType == ERigControlAnimationType::ProxyControl)
 			{
-				if(VisibleElements.Contains(ControlElement->GetKey()))
+				if (Settings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
 				{
-					for(const FRigElementKey& DrivenControlKey : ControlElement->Settings.DrivenControls)
+					ProxiesBasedOnSelection.Add(Control);
+				}
+				
+				if (VisibleElements.Contains(Control->GetKey()))
+				{
+					for(const FRigElementKey& DrivenControlKey : Settings.DrivenControls)
 					{
 						VisibleElements.Add(DrivenControlKey);
 					}
@@ -8617,48 +8664,29 @@ void URigHierarchy::UpdateVisibilityOnProxyControls()
 		}
 	}
 
-	for(FRigBaseElement* Element : Elements)
+	for (FRigControlElement* Proxy : ProxiesBasedOnSelection)
 	{
-		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
+		// a proxy control should be visible if itself or a driven control is selected / visible
+		bool bVisible = VisibleElements.Contains(Proxy->GetKey());
+		if (!bVisible)
 		{
-			if(ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl)
+			if(Proxy->Settings.DrivenControls.FindByPredicate([VisibleElements](const FRigElementKey& AffectedControl) -> bool
 			{
-				if(ControlElement->Settings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
-				{
-					if(HierarchyForSelection->OrderedSelection.IsEmpty())
-					{
-						if(ControlElement->Settings.SetVisible(false, true))
-						{
-							Notify(ERigHierarchyNotification::ControlVisibilityChanged, ControlElement);
-						}
-					}
-					else
-					{
-						// a proxy control should be visible if itself or a driven control is selected / visible
-						bool bVisible = VisibleElements.Contains(ControlElement->GetKey());
-						if(!bVisible)
-						{
-							if(ControlElement->Settings.DrivenControls.FindByPredicate([VisibleElements](const FRigElementKey& AffectedControl) -> bool
-							{
-								return VisibleElements.Contains(AffectedControl);
-							}) != nullptr)
-							{
-								bVisible = true;
-							}
-						}
-
-						if(bVisible)
-						{
-							VisibleElements.Add(ControlElement->GetKey());
-						}
-
-						if(ControlElement->Settings.SetVisible(bVisible, true))
-						{
-							Notify(ERigHierarchyNotification::ControlVisibilityChanged, ControlElement);
-						}
-					}
-				}
+				return VisibleElements.Contains(AffectedControl);
+			}) != nullptr)
+			{
+				bVisible = true;
 			}
+		}
+
+		if(bVisible)
+		{
+			VisibleElements.Add(Proxy->GetKey());
+		}
+
+		if(Proxy->Settings.SetVisible(bVisible, bForceVisibility))
+		{
+			Notify(ERigHierarchyNotification::ControlVisibilityChanged, Proxy);
 		}
 	}
 }
