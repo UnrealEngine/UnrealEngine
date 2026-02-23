@@ -257,6 +257,7 @@ private:
 
 	void SetupOptionUnixSocketPath();
 	void SetupOptionHttpVersion();
+	void SetupOptionEnableCookies();
 
 	void LogCurlErrors();
 

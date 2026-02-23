@@ -16,13 +16,20 @@ namespace BuildPatchServices
 	class IDownloadConnectionCount
 	{
 	public:
-		/*
+		/**
 		 * Get the number of simultaneous download connections
 		 * @param NumProcessing -- the current number of downloads in-flight
 		 * @param CurrentHealth -- percentage of downloads that have failed since last call to this function, in terms of "health"
 		 * @return number of connections that should be approximately optimal.
-		*/
+		 */
 		virtual uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth) = 0;
+
+		/**
+		 * Set whether connection scaling is enabled.
+		 * @param bEnableScaling -- Enables download scaling, true to enable.
+		 */
+		virtual void SetConnectionScaling(bool bEnableScaling) = 0;
+
 		virtual ~IDownloadConnectionCount() = default;
 	};
 

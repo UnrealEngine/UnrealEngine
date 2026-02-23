@@ -31,6 +31,7 @@ const FText& BuildPatchServices::StateToText(const BuildPatchServices::EBuildPat
 	case BuildPatchServices::EBuildPatchState::Downloading:
 		return Downloading;
 	case BuildPatchServices::EBuildPatchState::Installing:
+	case BuildPatchServices::EBuildPatchState::RunningCustomUninstallAction:
 	case BuildPatchServices::EBuildPatchState::MovingToInstall:
 	case BuildPatchServices::EBuildPatchState::SettingAttributes:
 		return Installing;

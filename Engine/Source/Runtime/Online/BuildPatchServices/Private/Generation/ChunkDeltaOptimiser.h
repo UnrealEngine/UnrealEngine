@@ -2,20 +2,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
+#include "Interfaces/IChunkDeltaOptimiser.h"
 #include "BuildPatchSettings.h"
 
 namespace BuildPatchServices
 {
-	class IChunkDeltaOptimiser
-	{
-	public:
-		virtual ~IChunkDeltaOptimiser() = default;
-		virtual bool Run() = 0;
-	};
-
 	class FChunkDeltaOptimiserFactory
 	{
 	public:
-		static IChunkDeltaOptimiser* Create(const FChunkDeltaOptimiserConfiguration& Configuration);
+		static IChunkDeltaOptimiser* Create(FChunkDeltaOptimiserConfiguration Configuration);
 	};
 }

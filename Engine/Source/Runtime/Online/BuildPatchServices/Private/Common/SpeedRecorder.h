@@ -37,9 +37,10 @@ namespace BuildPatchServices
 		/**
 		 * Get the current average speed achieved over the last X seconds.
 		 * @param Seconds   The time in seconds to take the reading over. Use TNumericLimits<float>::Max() to get the average over all readings.
+		 * @param bIncludeInactiveTime   If True speed will be averaged over the entire Seconds period. Default is to only average over periods of active download within the Seconds period.
 		 * @return the average speed over the past given seconds.
 		 */
-		virtual double GetAverageSpeed(float Seconds) const = 0;
+		virtual double GetAverageSpeed(float Seconds, bool bIncludeInactiveTime = false) const = 0;
 
 		/**
 		 * Get the peak speed achieved so far.

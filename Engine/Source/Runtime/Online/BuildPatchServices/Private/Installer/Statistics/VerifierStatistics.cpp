@@ -9,6 +9,8 @@
 #include "Installer/Statistics/FileOperationTracker.h"
 #include "BuildPatchVerify.h"
 
+#include <atomic>
+
 namespace VerifierStatisticsHelpers
 {
 	bool TryConvert(BuildPatchServices::EVerifyResult InResult, BuildPatchServices::EVerifyError& OutError)
@@ -56,15 +58,15 @@ namespace BuildPatchServices
 		ISpeedRecorder* SpeedRecorder;
 		FBuildPatchProgress* BuildProgress;
 		IFileOperationTracker* FileOperationTracker;
-		FThreadSafeInt64 TotalBytesProcessed;
-		FThreadSafeInt64 TotalBytesRequired;
-		FThreadSafeInt64 TotalBytesRead;
-		FThreadSafeInt64 NumSuccessfulFilesVerified;
-		FThreadSafeInt64 NumFailedFilesVerified;
+		std::atomic_int64_t TotalBytesProcessed;
+		std::atomic_int64_t TotalBytesRequired;
+		std::atomic_int64_t TotalBytesRead;
+		std::atomic_int64_t NumSuccessfulFilesVerified;
+		std::atomic_int64_t NumFailedFilesVerified;
 		TMap<EVerifyError, FThreadSafeInt64> NumFileVerifyErrors;
-		FThreadSafeBool bIsReading;
-		FThreadSafeInt64 LastReadCycles;
-		uint64 LastByteRangeStateUpdate;
+		std::atomic_bool bIsReading;
+		std::atomic_int64_t LastReadCycles;
+		std::atomic_uint64_t LastByteRangeStateUpdate;
 	};
 
 	FVerifierStatistics::FVerifierStatistics(ISpeedRecorder* InSpeedRecorder, FBuildPatchProgress* InBuildProgress, IFileOperationTracker* InFileOperationTracker)
@@ -94,6 +96,7 @@ namespace BuildPatchServices
 	{
 		bIsReading = true;
 		LastByteRangeStateUpdate = 0;
+		FileOperationTracker->OnFileByteRangeStateUpdate(Filename, FByteRange(LastByteRangeStateUpdate, LastByteRangeStateUpdate), EFileOperationState::Verifying);
 	}
 
 	void FVerifierStatistics::OnFileProgress(const FString& Filename, int64 TotalBytes)
@@ -107,14 +110,14 @@ namespace BuildPatchServices
 		const bool bSuccess = VerifyResult == EVerifyResult::Success;
 		if (bSuccess)
 		{
-			NumSuccessfulFilesVerified.Increment();
+			NumSuccessfulFilesVerified++;
 		}
 		else
 		{
 			EVerifyError Error;
 			if (VerifierStatisticsHelpers::TryConvert(VerifyResult, Error))
 			{
-				NumFailedFilesVerified.Increment();
+				NumFailedFilesVerified++;
 				NumFileVerifyErrors[Error].Increment();
 			}
 		}
@@ -126,13 +129,13 @@ namespace BuildPatchServices
 	void FVerifierStatistics::OnFileRead(const ISpeedRecorder::FRecord& Record)
 	{
 		SpeedRecorder->AddRecord(Record);
-		TotalBytesRead.Add(Record.Size);
+		TotalBytesRead.fetch_add(Record.Size);
 	}
 
 	void FVerifierStatistics::OnProcessedDataUpdated(int64 TotalBytes)
 	{
-		TotalBytesProcessed.Set(TotalBytes);
-		int64 Required = TotalBytesRequired.GetValue();
+		TotalBytesProcessed.store(TotalBytes);
+		int64 Required = TotalBytesRequired.load();
 		if (Required > 0)
 		{
 			BuildProgress->SetStateProgress(EBuildPatchState::BuildVerification, (double)TotalBytes / (double)Required);
@@ -141,8 +144,8 @@ namespace BuildPatchServices
 
 	void FVerifierStatistics::OnTotalRequiredUpdated(int64 TotalBytes)
 	{
-		TotalBytesRequired.Set(TotalBytes);
-		int64 Processed = TotalBytesProcessed.GetValue();
+		TotalBytesRequired.store(TotalBytes);
+		int64 Processed = TotalBytesProcessed.load();
 		if (TotalBytes > 0)
 		{
 			BuildProgress->SetStateProgress(EBuildPatchState::BuildVerification, (double)Processed / (double)TotalBytes);
@@ -151,17 +154,17 @@ namespace BuildPatchServices
 
 	uint64 FVerifierStatistics::GetBytesVerified() const
 	{
-		return TotalBytesRead.GetValue();
+		return TotalBytesRead.load();
 	}
 
 	int32 FVerifierStatistics::GetNumSuccessfulFilesVerified() const
 	{
-		return NumSuccessfulFilesVerified.GetValue();
+		return NumSuccessfulFilesVerified.load();
 	}
 
 	int32 FVerifierStatistics::GetNumFailedFilesVerified() const
 	{
-		return NumFailedFilesVerified.GetValue();
+		return NumFailedFilesVerified.load();
 	}
 
 	TMap<EVerifyError, int32> FVerifierStatistics::GetVerifyErrorCounts() const
@@ -179,7 +182,7 @@ namespace BuildPatchServices
 
 	bool FVerifierStatistics::IsCurrentlyReading() const
 	{
-		const int64 CyclesSinceRead = FStatsCollector::GetCycles() - LastReadCycles.GetValue();
+		const int64 CyclesSinceRead = FStatsCollector::GetCycles() - LastReadCycles.load();
 		return bIsReading || FStatsCollector::CyclesToSeconds(CyclesSinceRead) < 0.05;
 	}
 

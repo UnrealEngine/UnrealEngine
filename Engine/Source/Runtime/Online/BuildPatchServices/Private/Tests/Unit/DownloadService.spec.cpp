@@ -17,10 +17,10 @@ BEGIN_DEFINE_SPEC(FDownloadServiceSpec, "BuildPatchServices.Unit", EAutomationTe
 TUniquePtr<BuildPatchServices::IDownloadService> DownloadService;
 // Mock/Fake.
 FTSTicker Ticker;
-TUniquePtr<BuildPatchServices::FFakeHttpManager> FakeHttpModule;
-TUniquePtr<BuildPatchServices::FMockFileSystem> MockFileSystem;
-TUniquePtr<BuildPatchServices::FMockDownloadServiceStat> MockDownloadServiceStat;
-TUniquePtr<BuildPatchServices::FMockInstallerAnalytics> MockInstallerAnalytics;
+TSharedPtr<BuildPatchServices::FFakeHttpManager> FakeHttpModule;
+TSharedPtr<BuildPatchServices::FMockFileSystem> MockFileSystem;
+TSharedPtr<BuildPatchServices::FMockDownloadServiceStat> MockDownloadServiceStat;
+TSharedPtr<BuildPatchServices::FMockInstallerAnalytics> MockInstallerAnalytics;
 // Data.
 BuildPatchServices::FDownloadProgressDelegate DownloadProgress;
 BuildPatchServices::FDownloadCompleteDelegate DownloadComplete;
@@ -32,8 +32,11 @@ FString NetworkFileUrl;
 int32 MadeRequestId;
 // Ticker helpers.
 void DoTick();
-void DoTicksUntilCreated(int32 TickCount = 50, int32 CreateCount = 1, float Sleep = 0.0f);
-void DoTicksUntilComplete(int32 TickCount = 50, int32 CompleteCount = 1, float Sleep = 0.0f);
+bool DoTicksUntilCreated(float Seconds = 5.0);
+bool DoTicksUntilComplete(float Seconds = 5.0, int32 CompleteCount = 1);
+bool DoTicksUntil(float Seconds, const TFunction<bool()>& pred);
+int RxCreateFileReaderNum() const;
+
 END_DEFINE_SPEC(FDownloadServiceSpec)
 
 void FDownloadServiceSpec::Define()
@@ -58,15 +61,15 @@ void FDownloadServiceSpec::Define()
 	BeforeEach([this]()
 	{
 		Ticker.Reset();
-		FakeHttpModule.Reset(new FFakeHttpManager(Ticker));
-		MockFileSystem.Reset(new FMockFileSystem());
-		MockDownloadServiceStat.Reset(new FMockDownloadServiceStat());
-		MockInstallerAnalytics.Reset(new FMockInstallerAnalytics());
+		FakeHttpModule = MakeShared<FFakeHttpManager>(Ticker);
+		MockFileSystem = MakeShared<FMockFileSystem>();
+		MockDownloadServiceStat = MakeShared<FMockDownloadServiceStat>();
+		MockInstallerAnalytics = MakeShared<FMockInstallerAnalytics>();
 		DownloadService.Reset(FDownloadServiceFactory::Create(
-			FakeHttpModule.Get(),
-			MockFileSystem.Get(),
-			MockDownloadServiceStat.Get(),
-			MockInstallerAnalytics.Get()));
+			FakeHttpModule,
+			MockFileSystem,
+			MockDownloadServiceStat,
+			MockInstallerAnalytics));
 	});
 
 	xDescribe("DownloadService", [this]()
@@ -78,7 +81,7 @@ void FDownloadServiceSpec::Define()
 				It("should use the http module to process the request.", [this]()
 				{
 					DownloadService->RequestFile(HttpFileUrl, DownloadComplete, DownloadProgress);
-					DoTicksUntilComplete();
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(FakeHttpModule->RxCreateRequest, 1);
 					TEST_EQUAL(MockFileSystem->RxCreateFileReader.Num(), 0);
 				});
@@ -89,7 +92,7 @@ void FDownloadServiceSpec::Define()
 				It("should use the http module to process the request.", [this]()
 				{
 					DownloadService->RequestFile(HttpsFileUrl, DownloadComplete, DownloadProgress);
-					DoTicksUntilComplete();
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(FakeHttpModule->RxCreateRequest, 1);
 					TEST_EQUAL(MockFileSystem->RxCreateFileReader.Num(), 0);
 				});
@@ -100,7 +103,8 @@ void FDownloadServiceSpec::Define()
 				xIt("should use the file manager to process the request.", [this]()
 				{
 					DownloadService->RequestFile(NetworkFileUrl, DownloadComplete, DownloadProgress);
-					DoTicksUntilComplete(50, 1);
+					TEST_TRUE(DoTicksUntilComplete());
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(FakeHttpModule->RxCreateRequest, 0);
 					TEST_EQUAL(MockFileSystem->RxCreateFileReader.Num(), 1);
 				});
@@ -116,7 +120,7 @@ void FDownloadServiceSpec::Define()
 				It("should provide an IDownload with access to success status.", [this]()
 				{
 					DownloadService->RequestFile(HttpFileUrl, DownloadComplete, DownloadProgress);
-					DoTicksUntilComplete();
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(RxDownloadComplete.Num(), 1);
 					if (RxDownloadComplete.Num() == 1)
 					{
@@ -138,7 +142,7 @@ void FDownloadServiceSpec::Define()
 				xIt("should provide an IDownload with access to success status.", [this]()
 				{
 					DownloadService->RequestFile(NetworkFileUrl, DownloadComplete, DownloadProgress);
-					DoTicksUntilComplete();
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(RxDownloadComplete.Num(), 1);
 					if (RxDownloadComplete.Num() == 1)
 					{
@@ -158,13 +162,13 @@ void FDownloadServiceSpec::Define()
 				BeforeEach([this]()
 				{
 					MockFileSystem->ReadFile.AddUninitialized(1024 * 1024 * 50);
-					MadeRequestId = DownloadService->RequestFile(NetworkFileUrl, DownloadComplete, DownloadProgress);
+					DownloadService->RequestFile(NetworkFileUrl, DownloadComplete, DownloadProgress, &MadeRequestId);
 				});
 
 				It("should cancel if it was not started yet.", [this]()
 				{
 					DownloadService->RequestCancel(MadeRequestId);
-					DoTicksUntilComplete();
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(FakeHttpModule->RxCreateRequest, 0);
 					TEST_EQUAL(MockFileSystem->RxCreateFileReader.Num(), 0);
 					TEST_EQUAL(RxDownloadComplete.Num(), 1);
@@ -177,11 +181,10 @@ void FDownloadServiceSpec::Define()
 
 				xIt("should cancel if it had already started.", [this]()
 				{
-					DoTicksUntilCreated();
+					TEST_TRUE(DoTicksUntilCreated());
 					DownloadService->RequestCancel(MadeRequestId);
-					DoTicksUntilComplete(50, 1, 0.1f);
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(FakeHttpModule->RxCreateRequest, 0);
-					TEST_EQUAL(MockFileSystem->RxCreateFileReader.Num(), 1);
 					TEST_EQUAL(RxDownloadComplete.Num(), 1);
 					if (RxDownloadComplete.Num() == 1)
 					{
@@ -196,13 +199,13 @@ void FDownloadServiceSpec::Define()
 				BeforeEach([this]()
 				{
 					FakeHttpModule->DataServed.FindOrAdd(HttpFileUrl).AddUninitialized(1024*1024*50);
-					MadeRequestId = DownloadService->RequestFile(HttpFileUrl, DownloadComplete, DownloadProgress);
+					DownloadService->RequestFile(HttpFileUrl, DownloadComplete, DownloadProgress, &MadeRequestId);
 				});
 
 				It("should cancel if it was not started yet.", [this]()
 				{
 					DownloadService->RequestCancel(MadeRequestId);
-					DoTicksUntilComplete();
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(FakeHttpModule->RxCreateRequest, 0);
 					TEST_EQUAL(MockFileSystem->RxCreateFileReader.Num(), 0);
 					TEST_EQUAL(RxDownloadComplete.Num(), 1);
@@ -215,9 +218,9 @@ void FDownloadServiceSpec::Define()
 
 				It("should cancel if it had already started.", [this]()
 				{
-					DoTicksUntilCreated();
+					TEST_TRUE(DoTicksUntilCreated());
 					DownloadService->RequestCancel(MadeRequestId);
-					DoTicksUntilComplete();
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(FakeHttpModule->RxCreateRequest, 1);
 					TEST_EQUAL(MockFileSystem->RxCreateFileReader.Num(), 0);
 					TEST_EQUAL(RxDownloadComplete.Num(), 1);
@@ -236,10 +239,10 @@ void FDownloadServiceSpec::Define()
 			{
 				It("should cancel the request.", [this]()
 				{
-					int32 RequestId = DownloadService->RequestFile(HttpFileUrl, DownloadComplete, DownloadProgress);
-					DoTicksUntilCreated();
+					DownloadService->RequestFile(HttpFileUrl, DownloadComplete, DownloadProgress);
+					TEST_TRUE(DoTicksUntilCreated());
 					DownloadService.Reset();
-					DoTicksUntilComplete();
+					TEST_TRUE(DoTicksUntilComplete());
 					TEST_EQUAL(FakeHttpModule->RxCreateRequest, 1);
 					TEST_EQUAL(MockFileSystem->RxCreateFileReader.Num(), 0);
 					TEST_EQUAL(RxDownloadComplete.Num(), 1);
@@ -270,28 +273,36 @@ void FDownloadServiceSpec::DoTick()
 	Ticker.Tick(0.1f);
 }
 
-void FDownloadServiceSpec::DoTicksUntilComplete(int32 TickCount, int32 CompleteCount, float Sleep)
+bool FDownloadServiceSpec::DoTicksUntilComplete(float Seconds, int32 CompleteCount)
 {
-	while (TickCount > 0 && RxDownloadComplete.Num() < CompleteCount)
-	{
-		DoTick();
-		--TickCount;
-		FPlatformProcess::Sleep(Sleep);
-	}
+	return DoTicksUntil(Seconds, [this, CompleteCount]() {return RxDownloadComplete.Num() == CompleteCount; });
 }
 
-void FDownloadServiceSpec::DoTicksUntilCreated(int32 TickCount, int32 CreateCount, float Sleep)
+bool FDownloadServiceSpec::DoTicksUntil(float Seconds, const TFunction<bool()>& pred)
 {
-	MockFileSystem->ThreadLock.Lock();
-	while (TickCount > 0 && (FakeHttpModule->RxCreateRequest + MockFileSystem->RxCreateFileReader.Num()) < CreateCount)
+	FDateTime Start = FDateTime::UtcNow();
+	do
 	{
-		MockFileSystem->ThreadLock.Unlock();
+		if (pred())
+		{
+			return true;
+		}
 		DoTick();
-		--TickCount;
-		FPlatformProcess::Sleep(Sleep);
-		MockFileSystem->ThreadLock.Lock();
-	}
-	MockFileSystem->ThreadLock.Unlock();
+		FPlatformProcess::Sleep(.005);
+	} while ((FDateTime::UtcNow() - Start) < FTimespan::FromSeconds(Seconds));
+
+	return pred();
+}
+
+bool FDownloadServiceSpec::DoTicksUntilCreated(float Seconds)
+{
+	return DoTicksUntil(Seconds, [this]() { return FakeHttpModule->RxCreateRequest == 1 || RxCreateFileReaderNum() == 1; });
+}
+
+int FDownloadServiceSpec::RxCreateFileReaderNum() const
+{
+	FScopeLock Lock(&MockFileSystem->ThreadLock);
+	return MockFileSystem->RxCreateFileReader.Num();
 }
 
 #endif //WITH_DEV_AUTOMATION_TESTS

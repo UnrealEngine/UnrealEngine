@@ -23,6 +23,9 @@
 #include "BuildPatchManifest.h"
 #include "BuildPatchProgress.h"
 #include "IBuildManifestSet.h"
+#include "Installer/InstallChunkSource.h"
+
+#include <atomic>
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -61,11 +64,11 @@ namespace BuildPatchServices
 		, public TSharedFromThis<FBuildPatchInstaller, ESPMode::ThreadSafe>
 	{
 	private:
-		// Simple unique installer guid to help logging functions have context.
-		FGuid SessionId;
+		// The installer configuration.
+		const FBuildInstallerConfiguration Configuration;
 
-		// Hold a pointer to my thread for easier deleting.
-		IBuildInstallerThread* Thread;
+		// Simple unique installer guid to help logging functions have context.
+		const FGuid SessionId;
 
 		// The delegates that we will be calling when started.
 		const FBuildPatchInstallerDelegate StartDelegate;
@@ -73,41 +76,54 @@ namespace BuildPatchServices
 		// The delegates that we will be calling on complete.
 		const FBuildPatchInstallerDelegate CompleteDelegate;
 
-		// The installer configuration.
-		FBuildInstallerConfiguration Configuration;
-
 		// The Configuration.InstallerActions array converted into private class type.
+		// Cannot be const due to Delta Optimisation modifying the manifests.
 		TArray<FBuildPatchInstallerAction> InstallerActions;
 
 		// The directory created in staging, to store local patch data.
-		FString DataStagingDir;
+		const FString DataStagingDir;
 
 		// The directory created in staging to construct install files to.
-		FString InstallStagingDir;
+		const FString InstallStagingDir;
 
 		// The directory created in staging to store any required meta, such as resume info.
-		FString MetaStagingDir;
+		const FString MetaStagingDir;
 
 		// The filename used to mark a previous install that did not complete but moved staged files into the install directory.
-		FString PreviousMoveMarker;
+		const FString PreviousMoveMarker;
+
+		// The filename used to reserve diskspace when preloading.
+		const FString HddSpaceReservationFile;
+
+		// Map of registered installations.
+		const TMultiMap<FString, FBuildPatchAppManifestRef> InstallationInfo;
 
 		// A critical section to protect variables.
 		mutable FCriticalSection ThreadLock;
 
+		// Hold a pointer to my thread for easier deleting.
+		IBuildInstallerThread* Thread;
+
 		// A flag storing whether the process was a success.
-		FThreadSafeBool bSuccess;
+		std::atomic<bool> bSuccess;
 
 		// A flag marking that we a running.
-		FThreadSafeBool bIsRunning;
+		std::atomic<bool> bIsRunning;
 
 		// A flag marking that we initialized correctly.
-		FThreadSafeBool bIsInited;
+		std::atomic<bool> bIsInited;
 
 		// A flag that stores whether we are on the first install iteration.
-		FThreadSafeBool bFirstInstallIteration;
+		std::atomic<bool> bFirstInstallIteration;
+
+		// A flag that indicates whether we are on the last install iteration.
+		std::atomic<bool> bLastInstallIteration = false;
 
 		// Tracks required download data between install retries.
-		FThreadSafeInt64 PreviousTotalDownloadRequired;
+		std::atomic<int64> PreviousTotalDownloadRequired;
+
+		// Tracks if any results of the file construction are encrypted. If they are, we'll be staging only, and no point verifying.
+		std::atomic<bool> bAreResultsEncrypted;
 
 		// Keep track of build stats.
 		FBuildInstallStats BuildStats;
@@ -145,17 +161,17 @@ namespace BuildPatchServices
 		// Where to put the files in the new installation.
 		TMap<FString, FString> NewPerFileSubdirectories;
 
-		// Map of registered installations.
-		TMultiMap<FString, FBuildPatchAppManifestRef> InstallationInfo;
-
 		// The file which contains per machine configuration information.
 		FString LocalMachineConfigFile;
 
 		// HTTP manager used to make requests for download data.
-		TUniquePtr<IHttpManager> HttpManager;
+		TSharedPtr<IHttpManager> HttpManager;
 
 		// File systems for classes requiring disk access.
-		TUniquePtr<IFileSystem> FileSystem;
+		TSharedPtr<IFileSystem> FileSystem;
+
+		// File systems for classes requiring crypto.
+		TUniquePtr<ICrypto> Crypto;
 
 		// Platform abstraction.
 		TUniquePtr<IPlatform> Platform;
@@ -167,7 +183,7 @@ namespace BuildPatchServices
 		TSharedPtr<IAnalyticsProvider> Analytics;
 
 		// Installer analytics handler.
-		TUniquePtr<IInstallerAnalytics> InstallerAnalytics;
+		TSharedPtr<IInstallerAnalytics> InstallerAnalytics;
 
 		// Installer statistics tracking.
 		TUniquePtr<IFileOperationTracker> FileOperationTracker;
@@ -175,7 +191,7 @@ namespace BuildPatchServices
 		TUniquePtr<ISpeedRecorder> DiskReadSpeedRecorder;
 		TUniquePtr<ISpeedRecorder> DiskWriteSpeedRecorder;
 		TUniquePtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
-		TUniquePtr<IDownloadServiceStatistics> DownloadServiceStatistics;
+		TSharedPtr<IDownloadServiceStatistics> DownloadServiceStatistics;
 		TUniquePtr<IChunkDbChunkSourceStatistics> ChunkDbChunkSourceStatistics;
 		TUniquePtr<IInstallChunkSourceStatistics> InstallChunkSourceStatistics;
 		TUniquePtr<ICloudChunkSourceStatistics> CloudChunkSourceStatistics;
@@ -197,9 +213,22 @@ namespace BuildPatchServices
 		// List of controllable classes that have been constructed.
 		TArray<IControllable*> Controllables;
 
+		// Download rate limit in Bytes per second, 0 is unlimited.
+		// Since we can get a change on any thread and we may need to pipe it to
+		// the file constructor, rather than poll the rate we register a function
+		// that gets called. The function must be set within the mutex and will be called
+		// holding the mutex.
+		UE::FMutex DownloadRateLimitLock;
+		uint64 DownloadRateLimitBps;
+		TUniqueFunction<void(uint64 NewRate)> DownloadRateUpdatedFn;
+
+		// List of message handlers that have been registered.
+		TArray<FMessageHandler*> MessageHandlers;
+
 		// Stage timers for build stats.
 		FProcessTimer InitializeTimer;
 		FProcessTimer ConstructTimer;
+		FProcessTimer UninstallActionTimer;
 		FProcessTimer MoveFromStageTimer;
 		FProcessTimer FileAttributesTimer;
 		FProcessTimer VerifyTimer;
@@ -240,6 +269,9 @@ namespace BuildPatchServices
 		virtual bool IsPaused() const override;
 		virtual bool IsResumable() const override;
 		virtual bool IsUpdate() const override;
+		virtual bool IsRepair() const override;
+		virtual bool IsVerifyOnly() const override;
+		virtual bool IsUninstall() const override;
 		virtual bool CompletedSuccessfully() const override;
 		virtual bool HasError() const override;
 		virtual EBuildPatchInstallError GetErrorType() const override;
@@ -262,6 +294,8 @@ namespace BuildPatchServices
 		virtual void RegisterMessageHandler(FMessageHandler* MessageHandler) override;
 		virtual void UnregisterMessageHandler(FMessageHandler* MessageHandler) override;
 		virtual const FBuildInstallerConfiguration& GetConfiguration() const override;
+		virtual void SetDownloadBytesPerSecondLimit(uint64 InDownloadRateLimitBps) override;
+		virtual uint64 GetDownloadBytesPerSecondLimit() const override;
 #if !UE_BUILD_SHIPPING
 		virtual void GetDebugText(TArray<FString>& Output) override;
 #endif
@@ -363,9 +397,26 @@ namespace BuildPatchServices
 		bool RunInstallation(TArray<FString>& CorruptFiles);
 
 		/**
+		 * Runs the preload download process.
+		 * @return  Returns true if there were no errors blocking the preload.
+		 */
+		bool RunPreload();
+
+		/**
 		 * Runs the prerequisite installation process.
 		 */
 		bool RunPrerequisites();
+
+		/**
+		 * Sets installation stats from various systems.
+		 */
+		void SetFinalInstallStats();
+
+		/**
+		 * Runs the custom uninstall action if specified.
+		 * @return    Returns true if there were no errors.
+		 */
+		bool RunCustomUninstallAction();
 
 		/**
 		 * Runs the backup process for locally changed files, and then moves new files into installation directory.
@@ -429,9 +480,30 @@ namespace BuildPatchServices
 		bool RelocateFileWithRetries(const FString& ToFullFilename, const FString& FromFullFilename, uint32& RenameErrorCode, uint32& CopyErrorCode);
 
 		/**
+		 * Attempt to copy a file using configured retries
+		 * @param ToFullFilename          The full filename of the destination.
+		 * @param FromFullFilename        The full filename of the source.
+		 * @param CopyErrorCode       OUT The copy error code if failed.
+		 * @return true if the file was copied.
+		 */
+		bool CopyFileWithRetries(const FString& ToFullFilename, const FString& FromFullFilename, uint32& CopyErrorCode);
+
+		/**
+		 * Builds the cloud source configuration struct.
+		 */
+		FCloudSourceConfig BuildCloudSourceConfig();
+
+		/**
 		 * Builds the cloud source configuration struct.
 		 */
 		FDownloadConnectionCountConfig BuildConnectionCountConfig();
+
+		/**
+		 * Get the filename as SHA string value.
+		 * @param FileManifest    The FFileManifest for the file.
+		 * @return filename as SHA string value.
+		 */
+		FString GetSHA1Filename(const FFileManifest& FileManifest);
 
 		/**
 		 * Destroys the internal worker thread

@@ -193,6 +193,19 @@ void FHttpRetrySystem::FRequest::MoveToNextRetryDomain()
 	if (RetryDomains->ActiveIndex.CompareExchange(RetryDomainsIndex, NextDomainIndex))
 	{
 		RetryDomainsIndex = NextDomainIndex;
+
+		// We should updade config files only if two fields were explicitly set
+		if (!RetryDomains->ConfigSection.IsEmpty() && !RetryDomains->ConfigKeyName.IsEmpty())
+		{
+			GConfig->RemoveKey(*RetryDomains->ConfigSection, *RetryDomains->ConfigKeyName, GGameUserSettingsIni);
+
+			// If we come in a circle to the first index then no need to save it
+			if (RetryDomains->ActiveIndex > 0)
+			{
+				// Save the configuration to reuse latest available endpoint during the next Launcher session
+				GConfig->SetString(*RetryDomains->ConfigSection, *RetryDomains->ConfigKeyName, *RetryDomains->Domains[RetryDomains->ActiveIndex], GGameUserSettingsIni);
+			}
+		}
 	}
 	SetUrlFromRetryDomains();
 }

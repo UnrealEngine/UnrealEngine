@@ -1,18 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolModes/DiffManifestMode.h"
-#include "Interfaces/IBuildPatchServicesModule.h"
+
 #include "BuildPatchTool.h"
+#include "Interfaces/IBuildPatchServicesModule.h"
+#include "Interfaces/ToolMode.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "ToolModes/ToolModesHelp.h"
 
 using namespace BuildPatchTool;
 
 class FDiffManifestToolMode : public IToolMode
 {
 public:
-	FDiffManifestToolMode(IBuildPatchServicesModule& InBpsInterface)
+	FDiffManifestToolMode(IBuildPatchServicesModule& InBpsInterface, const TCHAR* InCommandLine)
 		: BpsInterface(InBpsInterface)
+		, CommandLine(InCommandLine)
 	{}
 
 	virtual ~FDiffManifestToolMode()
@@ -29,60 +33,32 @@ public:
 		// Print help if requested.
 		if (bHelp)
 		{
-			UE_LOG(LogBuildPatchTool, Display, TEXT("DIFF MANIFEST MODE"));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("This tool mode reports the changes between two existing manifest files."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT(""));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("Required arguments:"));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -mode=DiffManifests    Must be specified to launch the tool in diff manifests mode."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -ManifestA=\"\"          Specifies in quotes the file path to the base manifest."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -ManifestB=\"\"          Specifies in quotes the file path to the update manifest."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT(""));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("Optional arguments:"));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -InstallTagsA=\"\"       Specifies in quotes a comma seperated list of install tags used on ManifestA. You should include empty string if you want to count untagged files."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("                           Leaving the parameter out will use all files."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("                           -InstallTagsA=\"\" will be untagged files only."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("                           -InstallTagsA=\",tag\" will be untagged files plus files tagged with 'tag'."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("                           -InstallTagsA=\"tag\" will be files tagged with 'tag' only."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -InstallTagsB=\"\"       Specifies in quotes a comma seperated list of install tags used on ManifestB. Same rules apply as InstallTagsA."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -CompareTagSet=\"\"      Specifies in quotes a comma seperated list of install tags used to calculate differential statistics betweeen the manifests. Multiple lists are allowed. Same rules apply as InstallTagsA."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -OutputFile=\"\"         Specifies in quotes the file path where the diff will be exported as a JSON object."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -PatchDescriptorPath=\"\" If specified, will write out metadata files specifying what parts of each patched file changed."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -OnlyPatchDescriptors    If specified with PatchDescriptorPath, DiffManifests will only emit the files and not emit diff info."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT("  -RequireOptimizedDelta   If specified, fail if an optimized delta file doesn't exist."));
-			UE_LOG(LogBuildPatchTool, Display, TEXT(""));
+			PrintHelp<FDiffManifestToolModeHelp>();
 			return EReturnCode::OK;
 		}
 
-		// Calc desired tags.
-		TSet<FString> TagSetA, TagSetB;
-		if (bHasTagsA)
-		{
-			TagSetA = ProcessTagList(InstallTagsA);
-		}
-		if (bHasTagsB)
-		{
-			TagSetB = ProcessTagList(InstallTagsB);
-		}
+		LogConfig();
 
-		TArray<TSet<FString>> CompareTagSets;
-
-		for (const FString& CompareTagsList : CompareTagsArray)
+		// Register secrets.
+		for (const TPair<FGuid, TArray<uint8>>& IdKeyPair : EncryptionSecrets)
 		{
-			CompareTagSets.Add(ProcessTagList(CompareTagsList));
+			BpsInterface.RegisterEncryptionSecret(IdKeyPair.Key, IdKeyPair.Value);
 		}
 
 		// Setup and run.
 		BuildPatchServices::FDiffManifestsConfiguration Configuration;
 		Configuration.ManifestAUri = ManifestA;
 		Configuration.ManifestBUri = ManifestB;
-		Configuration.TagSetA = TagSetA;
-		Configuration.TagSetB = TagSetB;
-		Configuration.CompareTagSets = CompareTagSets;
+		Configuration.TagSetA = InstallTagsA;
+		Configuration.TagSetB = InstallTagsB;
+		Configuration.CompareTagSetsA = CompareTagSets;
+		Configuration.CompareTagSetsB = CompareNewTagSets;
 		Configuration.OutputFilePath = OutputFile;
 		Configuration.OutputPatchDescriptorPath = PatchDescriptorPath;
 		Configuration.bOnlyPatchDescriptors = bOnlyPatchDescriptors;
 		Configuration.bRequireOptimizedDelta = bRequireOptimizedDelta;
-		Configuration.bEmitInstallTime = !bSkipInstallTime;
+		Configuration.DeltaFilenameTrailer = DeltaFilenameTrailer;
+		Configuration.bSimulateInstallTimes = bSimulateInstallTimes;
 
 		// Run the merge manifest routine.
 		bool bSuccess = BpsInterface.DiffManifests(Configuration);
@@ -94,8 +70,17 @@ private:
 	bool ProcessCommandLine()
 	{
 #define PARSE_SWITCH(Switch) ParseSwitch(TEXT(#Switch "="), Switch, Switches)
+#define _PARSE_REQUIRED_SWITCH(Switch, bExpect) \
+		if (PARSE_SWITCH(Switch) != bExpect) \
+		{ \
+			UE_LOG(LogBuildPatchTool, Error, #Switch SENTENCE_END); \
+			bParametersOk = false; \
+		}
+#define PARSE_REQUIRED_SWITCH(Switch) _PARSE_REQUIRED_SWITCH(Switch, true)
+#define PARSE_UNEXPECTED_SWITCH(Switch) _PARSE_REQUIRED_SWITCH(Switch, false)
+
 		TArray<FString> Tokens, Switches;
-		FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
+		FCommandLine::Parse(CommandLine, Tokens, Switches);
 
 		bHelp = ParseOption(TEXT("help"), Switches);
 		if (bHelp)
@@ -103,32 +88,85 @@ private:
 			return true;
 		}
 
-		// Get all required parameters.
-		if (!(PARSE_SWITCH(ManifestA)
-		   && PARSE_SWITCH(ManifestB)))
+		// local variables to check for unexpected parameters
+		FString BuildVersionA, BuildVersionB, ClientId, OrganizationId, ProductId;
+#define SENTENCE_END TEXT(" is a required parameter for offline mode.")
+		bool bParametersOk = true;
+		PARSE_REQUIRED_SWITCH(ManifestA);
+		PARSE_REQUIRED_SWITCH(ManifestB);
+#undef SENTENCE_END
+#define SENTENCE_END TEXT(" should only be used when uploading to Epic services.")
+		PARSE_UNEXPECTED_SWITCH(BuildVersionA);
+		PARSE_UNEXPECTED_SWITCH(BuildVersionB);
+#undef SENTENCE_END
+#define SENTENCE_END TEXT(" is only supported when Epic services are available. Download an official build from Epic to enable this functionality.")
+		PARSE_UNEXPECTED_SWITCH(ClientId);
+		PARSE_UNEXPECTED_SWITCH(OrganizationId);
+		PARSE_UNEXPECTED_SWITCH(ProductId);
+#undef SENTENCE_END
+
+		if (!bParametersOk)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA and ManifestB are required parameters."));
 			return false;
 		}
+
+		if (ManifestA.IsEmpty() || ManifestB.IsEmpty())
+		{
+			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA/B arguments can't be empty"));
+			return false;
+		}
+		
 		NormalizeUriFile(ManifestA);
 		NormalizeUriFile(ManifestB);
 
 		// Get optional parameters
-		bHasTagsA = PARSE_SWITCH(InstallTagsA);
-		bHasTagsB = PARSE_SWITCH(InstallTagsB);
+		PARSE_SWITCH(InstallTagsA);
+		PARSE_SWITCH(InstallTagsB);
 		PARSE_SWITCH(OutputFile);
 		NormalizeUriFile(OutputFile);
-
-		ParseSwitches(TEXT("CompareTagSet="), CompareTagsArray, Switches);
 
 		PARSE_SWITCH(PatchDescriptorPath);
 		NormalizeUriFile(PatchDescriptorPath);
 
+		PARSE_SWITCH(DeltaFilenameTrailer);
+		
 		bRequireOptimizedDelta = ParseOption(TEXT("RequireOptimizedDelta"), Switches);
 		bOnlyPatchDescriptors = ParseOption(TEXT("OnlyPatchDescriptors"), Switches);
-		bSkipInstallTime = ParseOption(TEXT("SkipInstallTime"), Switches);
+		bSimulateInstallTimes = ParseOption(TEXT("SimulateInstallTimes"), Switches);
+		bool bSkipInstallTime = ParseOption(TEXT("SkipInstallTime"), Switches);
+		if (bSkipInstallTime)
+		{
+			bSimulateInstallTimes = false;
+		}
+
+		TArray<FString> CompareTagsArray;
+		ParseSwitches(TEXT("CompareTagSet="), CompareTagsArray, Switches);
+
+		for (const FString& CompareTagsList : CompareTagsArray)
+		{
+			CompareTagSets.Add(ProcessTagList(CompareTagsList));
+		}
+
+		TArray<FString> CompareNewTagsArray;
+		ParseSwitches(TEXT("CompareNewTagSet="), CompareNewTagsArray, Switches);
+
+		for (const FString& CompareTagsList : CompareNewTagsArray)
+		{
+			CompareNewTagSets.Add(ProcessTagList(CompareTagsList));
+		}
+
+		// Parse all the secret key and ID pairs.
+		FString ParseErrorMessage;
+		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
+		{
+			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			return false;
+		}
 
 		return true;
+#undef PARSE_UNEXPECTED_SWITCH
+#undef PARSE_REQUIRED_SWITCH
+#undef _PARSE_REQUIRED_SWITCH
 #undef PARSE_SWITCH
 	}
 
@@ -147,24 +185,56 @@ private:
 		return TSet<FString>(MoveTemp(TagArray));
 	}
 
+	void LogConfig() const
+	{
+		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for DiffManifests------"));
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestA: %s"), *ManifestA);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestB: %s"), *ManifestB);
+		TArray<FString> CompareTagSetStrings;
+		for (const TSet<FString>& CompareTagSet : CompareTagSets)
+		{
+			CompareTagSetStrings.Add(FString::Join(CompareTagSet, TEXT(",")));
+		}
+		TArray<FString> CompareNewTagSetStrings;
+		for (const TSet<FString>& CompareTagSet : CompareNewTagSets)
+		{
+			CompareNewTagSetStrings.Add(FString::Join(CompareTagSet, TEXT(",")));
+		}
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   CompareTagSets: %s"), *FString::Join(CompareTagSetStrings, TEXT(";")));
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   CompareNewTagSets: %s"), *FString::Join(CompareNewTagSetStrings, TEXT(";")));
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   InstallTagsA: %s"), *FString::Join(InstallTagsA.Array(), TEXT(",")));
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   InstallTagsB: %s"), *FString::Join(InstallTagsB.Array(), TEXT(",")));
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputFile: %s"), *OutputFile);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   RequireOptimizedDelta: %s"), *LexToString(bRequireOptimizedDelta));
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   SimulateInstallTimes: %s"), *LexToString(bSimulateInstallTimes));
+		if (DeltaFilenameTrailer.Len())
+		{
+			UE_LOG(LogBuildPatchTool, Log, TEXT("   DeltaFilenameTrailer: %s"), *DeltaFilenameTrailer);		
+		}
+		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
+		{
+			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+		}
+	}
+
 private:
+	static TCHAR const* const MODE_NAME;
 	IBuildPatchServicesModule& BpsInterface;
+	const TCHAR* CommandLine;
 	bool bHelp;
 	FString ManifestA;
 	FString ManifestB;
-	TArray<FString> CompareTagsArray;
-	bool bHasTagsA;
-	bool bHasTagsB;
-	FString InstallTagsA;
-	FString InstallTagsB;
+	TArray<TSet<FString>> CompareTagSets;
+	TArray<TSet<FString>> CompareNewTagSets;
+	TSet<FString> InstallTagsA;
+	TSet<FString> InstallTagsB;
 	FString OutputFile;
 	FString PatchDescriptorPath;
 	bool bRequireOptimizedDelta;
 	bool bOnlyPatchDescriptors;
-	bool bSkipInstallTime;
+	bool bSimulateInstallTimes;
+	FString DeltaFilenameTrailer;
+	TMap<FGuid, TArray<uint8>> EncryptionSecrets;
 };
 
-BuildPatchTool::IToolModeRef BuildPatchTool::FDiffManifestToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
-{
-	return MakeShareable(new FDiffManifestToolMode(BpsInterface));
-}
+IMPLEMENT_BPT_MODE(DiffManifests, FDiffManifestToolMode);

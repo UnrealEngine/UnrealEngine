@@ -143,9 +143,45 @@ namespace BuildPatchServices
 			}
 		}
 
+		virtual void GetReferencedChunks(TArray<FGuid>& DataGuids) const override
+		{
+			// For an array instead of set, we would expect to provide duplicates
+			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
+			{
+				if (!InstallerAction.IsUninstall())
+				{
+					for (const FString& TaggedFile : InstallerAction.GetTaggedFiles())
+					{
+						FFileReference const* const LookupResult = NewFileLookup.Find(TaggedFile);
+						if (LookupResult)
+						{
+							FFileManifest const* const TaggedFileManifest = LookupResult->Get<0>();
+							for (const FChunkPart& ChunkPart : TaggedFileManifest->ChunkParts)
+							{
+								DataGuids.Add(ChunkPart.Guid);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		FDataReference const* const DataLookupFind(const FGuid& DataGuid) const
+		{
+			static thread_local FDataReference const* LatestLookupResult = nullptr;
+			static thread_local FGuid LatestGuid = FGuid();
+			if (LatestGuid == DataGuid && LatestLookupResult != nullptr)
+			{
+				return LatestLookupResult;
+			}
+			LatestGuid = DataGuid;
+			LatestLookupResult = DataLookup.Find(DataGuid);
+			return LatestLookupResult;
+		}
+
 		virtual uint64 GetDownloadSize(const FGuid& DataGuid) const override
 		{
-			FDataReference const * const LookupResult = DataLookup.Find(DataGuid);
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
 			if (LookupResult)
 			{
 				return LookupResult->Get<0>()->FileSize;
@@ -161,7 +197,7 @@ namespace BuildPatchServices
 		virtual bool GetChunkShaHash(const FGuid& DataGuid, FSHAHash& OutHash) const override
 		{
 			static const uint8 Zero[FSHA1::DigestSize] = { 0 };
-			FDataReference const * const LookupResult = DataLookup.Find(DataGuid);
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
 			if (LookupResult)
 			{
 				OutHash = LookupResult->Get<0>()->ShaHash;
@@ -172,12 +208,62 @@ namespace BuildPatchServices
 
 		virtual FString GetDataFilename(const FGuid& DataGuid) const override
 		{
-			FDataReference const * const LookupResult = DataLookup.Find(DataGuid);
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
 			if (LookupResult)
 			{
 				return LookupResult->Get<2>()->GetCloudSubdirectory() / FBuildPatchUtils::GetDataFilename(*LookupResult->Get<1>(), DataGuid);
 			}
 			return FString();
+		}
+
+		virtual FGuid GetDataSecretId(const FGuid& DataGuid) const override
+		{
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
+			if (LookupResult)
+			{
+				return LookupResult->Get<0>()->EncryptionSecretId;
+			}
+			return FGuid();
+		}
+
+		virtual FString GetChunkCloudSubdirectory(const FGuid& DataGuid) const override
+		{
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
+			if (LookupResult)
+			{
+				return LookupResult->Get<2>()->GetCloudSubdirectory();
+			}
+			return FString();
+		}
+
+		virtual FString GetChunkFilename(const FGuid& DataGuid) const override
+		{
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
+			if (LookupResult)
+			{
+				return FBuildPatchUtils::GetDataFilename(*LookupResult->Get<1>(), DataGuid);
+			}
+			return FString();
+		}
+
+		virtual FString GetChunkUniqueBuildId(const FGuid& DataGuid) const override
+		{
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
+			if (LookupResult)
+			{
+				return LookupResult->Get<2>()->GetUniqueBuildId();
+			}
+			return FString();
+		}
+
+		virtual bool GetChunkFromDeltaStatus(const FGuid& DataGuid) const override
+		{
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
+			if (LookupResult)
+			{
+				return LookupResult->Get<0>()->bChunkFromDelta;
+			}
+			return false;
 		}
 
 		virtual int32 GetNumExpectedFiles() const
@@ -208,6 +294,35 @@ namespace BuildPatchServices
 			}
 		}
 
+		virtual void GetMissedFiles(const FString& InstallDirectory, TSet<FString>& OutMissedFiles) const override
+		{
+			TSet<FString> TempFileSet;
+			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
+			{
+				// It expects to use method for Update.
+				if (!InstallerAction.IsUninstall() && !InstallerAction.IsInstall())
+				{
+					TempFileSet.Reset();
+					const FBuildPatchAppManifest* CurrentManifest = InstallerAction.TryGetCurrentManifest();
+					if (CurrentManifest)
+					{
+						// There is no reliable way to determine the list of tags with which the binary was previously installed.
+						// At the same time, InstallerAction.GetTaggedFiles() cannot be used because it contains files from the new manifest.
+						TSet<FString> AllFilenames;
+						CurrentManifest->GetFileList(AllFilenames);
+						CurrentManifest->GetMissedFiles(InstallDirectory / InstallerAction.GetInstallSubdirectory(), AllFilenames, TempFileSet);
+					}
+					else
+					{
+						// Treat all files as missing if the current manifest is unavailable.
+						TempFileSet.Append(InstallerAction.GetTaggedFiles());
+					}
+					
+					Algo::Transform(TempFileSet, OutMissedFiles, [&](const FString& Filename) { return InstallerAction.GetInstallSubdirectory() / Filename; });
+				}
+			}
+		}
+
 		virtual void GetRemovableFiles(TSet<FString>& FilesToRemove) const override
 		{
 			// We enumerate all trackable files, adding anything not in the NewFileLookup map.
@@ -230,7 +345,7 @@ namespace BuildPatchServices
 
 		virtual const BuildPatchServices::FFileManifest* GetCurrentFileManifest(const FString& BuildFile) const override
 		{
-			FFileReference const * const LookupResult = CurrentFileLookup.Find(BuildFile);
+			FFileReference const* const LookupResult = CurrentFileLookup.Find(BuildFile);
 			if (LookupResult)
 			{
 				return LookupResult->Get<0>();
@@ -240,7 +355,7 @@ namespace BuildPatchServices
 
 		virtual const BuildPatchServices::FFileManifest* GetNewFileManifest(const FString& BuildFile) const
 		{
-			FFileReference const * const LookupResult = NewFileLookup.Find(BuildFile);
+			FFileReference const* const LookupResult = NewFileLookup.Find(BuildFile);
 			if (LookupResult)
 			{
 				return LookupResult->Get<0>();
@@ -300,7 +415,7 @@ namespace BuildPatchServices
 
 		virtual bool IsFileRepairAction(const FString& Filename) const override
 		{
-			FFileReference const * const LookupResult = NewFileLookup.Find(Filename);
+			FFileReference const* const LookupResult = NewFileLookup.Find(Filename);
 			if (LookupResult)
 			{
 				return LookupResult->Get<2>()->IsRepair();
@@ -320,7 +435,7 @@ namespace BuildPatchServices
 			return false;
 		}
 
-		virtual bool IsRepairOnly() const override
+		virtual bool IsExclusivelyRepairing() const override
 		{
 			bool bHasRepair = false;
 			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
@@ -350,6 +465,41 @@ namespace BuildPatchServices
 				}
 			}
 			return false;
+		}
+
+		virtual bool IsExclusivelyVerifying() const override
+		{
+			bool bHasVerifyOnly = false;
+			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
+			{
+				if (InstallerAction.IsVerifyOnly())
+				{
+					bHasVerifyOnly = true;
+				}
+				else
+				{
+					return false;
+				}
+			}
+			return bHasVerifyOnly;
+		}
+
+		virtual void GetUninstallActionInfo(TArray<FUninstallActionInfo>& UninstallActionsInfo) const override
+		{
+			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
+			{
+				if (InstallerAction.IsUninstall())
+				{
+					const FBuildPatchAppManifest& Manifest = InstallerAction.GetInstallOrCurrentManifest();
+					const FString& UninstallActionPath = Manifest.GetUninstallActionPath();
+					if (!UninstallActionPath.IsEmpty())
+					{
+						FUninstallActionInfo& UninstallActionInfo = UninstallActionsInfo.AddDefaulted_GetRef();
+						UninstallActionInfo.Path = UninstallActionPath;
+						UninstallActionInfo.Args = Manifest.GetUninstallActionArgs();
+					}
+				}
+			}
 		}
 
 	private:

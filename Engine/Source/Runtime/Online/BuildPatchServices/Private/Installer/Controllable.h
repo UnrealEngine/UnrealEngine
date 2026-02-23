@@ -21,5 +21,10 @@ namespace BuildPatchServices
 		 * Called to instruct the class to cease all activity, and perform any shutdown.
 		 */
 		virtual void Abort() = 0;
+
+		/**
+		 * Return to default state without destructing the object.
+		 */
+		virtual void Reset() = 0;
 	};
 }

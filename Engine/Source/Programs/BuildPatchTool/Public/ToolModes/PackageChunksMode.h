@@ -3,12 +3,3 @@
 
 #include "CoreMinimal.h"
 #include "Interfaces/ToolMode.h"
-
-namespace BuildPatchTool
-{
-	class FPackageChunksToolModeFactory
-	{
-	public:
-		static IToolModeRef Create(IBuildPatchServicesModule& BpsInterface);
-	};
-}

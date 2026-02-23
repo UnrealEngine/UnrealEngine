@@ -49,6 +49,11 @@ namespace BuildPatchServices
 		bShouldAbort = true;
 	}
 
+	void FBuildPatchProgress::Reset()
+	{
+		bShouldAbort = false;
+	}
+
 	void FBuildPatchProgress::SetStateProgress(const EBuildPatchState& State, const float& Value)
 	{
 		check(!FMath::IsNaN(Value));
@@ -155,11 +160,6 @@ namespace BuildPatchServices
 		}
 	}
 
-	void FBuildPatchProgress::CancelAbort()
-	{
-		bShouldAbort = false;
-	}
-
 	void FBuildPatchProgress::UpdateProgressInfo()
 	{
 		FScopeLock ScopeLock(&ThreadLock);
@@ -220,6 +220,7 @@ namespace BuildPatchServices
 
 	/* FBuildPatchProgress static constants
 	*****************************************************************************/
+	static_assert((uint32)BuildPatchServices::EBuildPatchState::NUM_PROGRESS_STATES == 13, "Please add support for the extra EBuildPatchState values to bHasProgressValue.");
 	const bool FBuildPatchProgress::bHasProgressValue[static_cast<int32>(EBuildPatchState::NUM_PROGRESS_STATES)] =
 	{
 		false, // Queued
@@ -227,15 +228,18 @@ namespace BuildPatchServices
 		true,  // Resuming
 		true,  // Downloading
 		true,  // Installing
+		true,  // RunningCustomUninstallAction
 		true,  // MovingToInstall
 		true,  // SettingAttributes
 		true,  // BuildVerification
 		false, // CleanUp
 		false, // PrerequisitesInstall
-		false, // Completed
+		true,  // Completed
 		true   // Paused
 	};
 
+
+	static_assert((uint32)BuildPatchServices::EBuildPatchState::NUM_PROGRESS_STATES == 13, "Please add support for the extra EBuildPatchState values to bCountsTowardsProgress.");
 	const bool FBuildPatchProgress::bCountsTowardsProgress[static_cast<int32>(EBuildPatchState::NUM_PROGRESS_STATES)] =
 	{
 		false, // Queued
@@ -243,6 +247,7 @@ namespace BuildPatchServices
 		false, // Resuming
 		true,  // Downloading
 		true,  // Installing
+		false, // RunningCustomUninstallAction
 		true,  // MovingToInstall
 		true,  // SettingAttributes
 		true,  // BuildVerification

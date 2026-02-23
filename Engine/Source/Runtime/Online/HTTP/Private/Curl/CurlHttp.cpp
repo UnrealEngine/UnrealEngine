@@ -871,6 +871,7 @@ bool FCurlHttpRequest::StartThreadedRequest()
 
 		SetupOptionUnixSocketPath();
 		SetupOptionHttpVersion();
+		SetupOptionEnableCookies();
 
 		if (!FCurlHttpManager::CurlRequestOptions.LocalHostAddr.IsEmpty())
 		{
@@ -1045,6 +1046,16 @@ void FCurlHttpRequest::SetupOptionHttpVersion()
 		{
 			UE_LOG(LogHttp, Warning, TEXT("Unsupported http version %s"), *HttpVersion);
 		}
+	}
+}
+
+void FCurlHttpRequest::SetupOptionEnableCookies()
+{
+	const FString EnableCookies = GetOption(HttpRequestOptions::EnableCookies);
+	if (EnableCookies.ToBool())
+	{
+		// Enable the cookie engine without reading any initial cookies.
+		curl_easy_setopt(EasyHandle, CURLOPT_COOKIEFILE, "");
 	}
 }
 

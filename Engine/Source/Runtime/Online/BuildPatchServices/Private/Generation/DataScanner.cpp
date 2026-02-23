@@ -5,19 +5,62 @@
 #include "HAL/ThreadSafeBool.h"
 #include "Async/Future.h"
 #include "Async/Async.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 
 #include "Core/ProcessTimer.h"
 #include "Data/ChunkData.h"
 #include "Generation/CloudEnumeration.h"
 #include "BuildPatchHash.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogDataScanner, Log, All);
+DEFINE_LOG_CATEGORY(LogDataScanner);
+
 namespace BuildPatchServices
 {
+	bool ReadForceSkipMatches()
+	{
+		FString ForceSkipMatches;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("ForceSkipMatches="), ForceSkipMatches))
+		{
+			GConfig->GetString(TEXT("Portal.BuildPatch"), TEXT("ForceSkipMatches"), ForceSkipMatches, GEngineIni);
+		}
+		return ForceSkipMatches == TEXT("true");
+	}
+
+	bool GetForceSkipMatches()
+	{
+		static bool bForceSkipMatches = ReadForceSkipMatches();
+		return bForceSkipMatches;
+	}
+
+	uint32 ReadMaxCollisionCountPerMB()
+	{
+		uint32 CommandlineValue = TNumericLimits<uint32>::Max();
+		if (!FParse::Value(FCommandLine::Get(), TEXT("MaxCollisionCountPerMB="), CommandlineValue))
+		{
+			int32 ConfigValue = 0;
+			if (GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("MaxCollisionCountPerMB"), ConfigValue, GEngineIni))
+			{
+				return static_cast<uint32>(ConfigValue);
+			}
+		}
+		return CommandlineValue;
+	}
+
+	uint32 GetCollisionCountLimit(uint64 DataSize)
+	{
+		static uint64 MaxCollisionCountPerMB = ReadMaxCollisionCountPerMB();
+		const uint64 NumMBsInData = DataSize / 1000000;
+		const uint64 CollisionCountLimit = NumMBsInData * MaxCollisionCountPerMB;
+		return FMath::Min<uint64>(TNumericLimits<uint32>::Max(), CollisionCountLimit);
+	}
+
 	class FDataScanner
 		: public IDataScanner
 	{
 	public:
-		FDataScanner(const TArray<uint32>& ChunkWindowSizes, const TArray<uint8>& Data, const ICloudEnumeration* CloudEnumeration, FStatsCollector* StatsCollector);
+		FDataScanner(const TArray<uint32>& ChunkWindowSizes, const TArray<uint8>& Data, const ICloudEnumeration* CloudEnumeration, FStatsCollector* StatsCollector, uint64 DataOffset);
 		virtual ~FDataScanner();
 
 		virtual bool IsComplete() override;
@@ -40,10 +83,14 @@ namespace BuildPatchServices
 		const TMap<uint64, TSet<FGuid>>& ChunkInventory;
 		const TMap<FGuid, FSHAHash>& ChunkShaHashes;
 		const TMap<FSHAHash, TSet<FGuid>>& IdenticalChunks;
+		const uint64 DataOffset;
+		const uint32 CollisionCountLimit;
+		const bool bForceSkipMatches;
 		FThreadSafeBool bIsComplete;
 		FThreadSafeBool bShouldAbort;
 		TFuture<TArray<FChunkMatch>> FutureResult;
 		FProcessTimer ScanTimer;
+		uint32 CollisionCount;
 
 		// Fast forward tech variables.
 		const int32 MatchHistorySize;
@@ -68,7 +115,7 @@ namespace BuildPatchServices
 		static FThreadSafeCounter NumRunningScanners;
 	};
 
-	FDataScanner::FDataScanner(const TArray<uint32>& InChunkWindowSizes, const TArray<uint8>& InData, const ICloudEnumeration* InCloudEnumeration, FStatsCollector* InStatsCollector)
+	FDataScanner::FDataScanner(const TArray<uint32>& InChunkWindowSizes, const TArray<uint8>& InData, const ICloudEnumeration* InCloudEnumeration, FStatsCollector* InStatsCollector, uint64 InDataOffset)
 		: ChunkWindowSizes(InChunkWindowSizes)
 		, Data(InData)
 		, CloudEnumeration(InCloudEnumeration)
@@ -76,8 +123,12 @@ namespace BuildPatchServices
 		, ChunkInventory(CloudEnumeration->GetChunkInventory())
 		, ChunkShaHashes(CloudEnumeration->GetChunkShaHashes())
 		, IdenticalChunks(CloudEnumeration->GetIdenticalChunks())
+		, DataOffset(InDataOffset)
+		, CollisionCountLimit(GetCollisionCountLimit(Data.Num()))
+		, bForceSkipMatches(GetForceSkipMatches())
 		, bIsComplete(false)
 		, bShouldAbort(false)
+		, CollisionCount(0)
 		, MatchHistorySize(100)
 		, MatchHistoryNextIdx(0)
 		, MatchHistoryNextOffset(0)
@@ -226,7 +277,16 @@ namespace BuildPatchServices
 			}
 			else
 			{
+				UE_LOG(LogDataScanner, VeryVerbose, TEXT("@%llu: Collision at %d with chunkhash %X SHA %s"), DataOffset, DataStart, RollingHash.GetWindowHash(), *OutChunkSha.ToString());
+				++CollisionCount;
 				FStatsCollector::Accumulate(StatHashCollisions, 1);
+				// Check for aborting based on high collisions. This is an emergency feature for rare problems
+				// with unusually high processing times.
+				if (CollisionCount > CollisionCountLimit)
+				{
+					UE_LOG(LogDataScanner, Log, TEXT("@%llu: Aborting scanner with %d collisions!"), DataOffset, CollisionCount);
+					bShouldAbort = true;
+				}
 			}
 		}
 		// Set blank in the history.
@@ -325,7 +385,7 @@ namespace BuildPatchServices
 						TempMatchIdx = InsertMatch(DataScanResult, TempMatchIdx, DataStart, ChunkMatch, WindowSize);
 					}
 					// We can start skipping over the chunk that we matched if we have no overlap potential, i.e. we know this match will not be rejected.
-					const bool bCanSkipData = bFoundChunkMatch && !bChunkOverlap;
+					const bool bCanSkipData = bFoundChunkMatch && (!bChunkOverlap || bForceSkipMatches);
 					if (bCanSkipData)
 					{
 						RollingHash.Clear();
@@ -366,6 +426,8 @@ namespace BuildPatchServices
 		// Count running scanners.
 		NumRunningScanners.Decrement();
 
+		UE_LOG(LogDataScanner, Log, TEXT("@%llu: Scanner completed in %s with %d collisions."), DataOffset, *FPlatformTime::PrettyTime(ScanTimer.GetSeconds()), CollisionCount);
+
 		bIsComplete = true;
 		return DataScanResult;
 	}
@@ -403,8 +465,8 @@ namespace BuildPatchServices
 		FDataScanner::NumRunningScanners.Decrement();
 	}
 
-	IDataScanner* FDataScannerFactory::Create(const TArray<uint32>& ChunkWindowSizes, const TArray<uint8>& Data, const ICloudEnumeration* CloudEnumeration, FStatsCollector* StatsCollector)
+	IDataScanner* FDataScannerFactory::Create(const TArray<uint32>& ChunkWindowSizes, const TArray<uint8>& Data, const ICloudEnumeration* CloudEnumeration, FStatsCollector* StatsCollector, uint64 DataOffset)
 	{
-		return new FDataScanner(ChunkWindowSizes, Data, CloudEnumeration, StatsCollector);
+		return new FDataScanner(ChunkWindowSizes, Data, CloudEnumeration, StatsCollector, DataOffset);
 	}
 }

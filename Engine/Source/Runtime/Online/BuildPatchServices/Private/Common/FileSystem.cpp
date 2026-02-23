@@ -7,6 +7,9 @@
 #include "Containers/StringConv.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/FileManagerGeneric.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/FileHelper.h"
 
 #if PLATFORM_MAC
@@ -100,7 +103,7 @@ namespace FileSystemHelpers
 }
 // End of region that uses windows types.
 #include "Windows/HideWindowsPlatformTypes.h"
-#elif PLATFORM_MAC
+#elif PLATFORM_MAC || PLATFORM_LINUX
 namespace FileSystemHelpers
 {
 	bool PlatformGetAttributes(const TCHAR* Filename, BuildPatchServices::EAttributeFlags& OutFileAttributes)
@@ -189,14 +192,12 @@ static_assert((uint32)BuildPatchServices::EReadFlags::AllowWrite == (uint32)::EF
 
 namespace BuildPatchServices
 {
-	class FParallelDirectoryEnumerator : public IPlatformFile::FDirectoryVisitor
+	class FDirectoryEnumeratorBase : public IPlatformFile::FDirectoryVisitor
 	{
-	public:
-
-		FParallelDirectoryEnumerator(IPlatformFile& InPlatformFile, const TCHAR* InFileExtension, EAsyncExecution InAsyncExecution)
-			: PlatformFile(InPlatformFile)
+	protected:
+		FDirectoryEnumeratorBase(const TCHAR* InFileExtension, bool bInFollowSymlinks)
+			: bFollowSymlinks(bInFollowSymlinks)
 			, FileExtension(InFileExtension)
-			, AsyncExecution(InAsyncExecution)
 		{
 			if (FileExtension.Len() > 0 && !FileExtension.StartsWith(TEXT(".")))
 			{
@@ -204,9 +205,86 @@ namespace BuildPatchServices
 			}
 		}
 
+		bool IsSymlink(const TCHAR* Filename)
+		{
+			bool bIsSymlink = false;
+			if (!bFollowSymlinks)
+			{
+#if PLATFORM_MAC || PLATFORM_LINUX
+				struct stat StatBuf = {0};
+				if (lstat(TCHAR_TO_UTF8(Filename), &StatBuf) != -1)
+				{
+					bIsSymlink = S_ISLNK(StatBuf.st_mode);
+				}
+#endif
+			}
+			return bIsSymlink;
+		}
+
+		bool MatchesExtension(const TCHAR* Filename) const
+		{
+			if (FileExtension.Len() > 0)
+			{
+				const int32 FileNameLen = FCString::Strlen(Filename);
+				if (FileNameLen < FileExtension.Len() || FCString::Strcmp(&Filename[FileNameLen - FileExtension.Len()], *FileExtension) != 0)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+	private:
+		bool bFollowSymlinks;
+		FString FileExtension;
+	};
+
+	class FDirectoryEnumerator : public FDirectoryEnumeratorBase
+	{
+	public:
+		FDirectoryEnumerator(IPlatformFile& InPlatformFile, const TCHAR* InFileExtension, bool bInFollowSymlinks)
+			: FDirectoryEnumeratorBase(InFileExtension, bInFollowSymlinks)
+			, PlatformFile(InPlatformFile)
+		{  }
+
 		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
-			if (bIsDirectory)
+			const bool bIsSymlink = IsSymlink(FilenameOrDirectory);
+			if (bIsDirectory && !bIsSymlink)
+			{
+				FString Directory = FilenameOrDirectory;
+				PlatformFile.IterateDirectory(*Directory, *this);
+			}
+			else if (MatchesExtension(FilenameOrDirectory))
+			{
+				FoundFiles.Add(FilenameOrDirectory);
+			}
+			return true;
+		}
+
+		void GetFiles(TArray<FString>& Results)
+		{
+			Results = FoundFiles;
+		}
+
+	private:
+		IPlatformFile& PlatformFile;
+		TArray<FString> FoundFiles;
+	};
+
+	class FParallelDirectoryEnumerator : public FDirectoryEnumeratorBase
+	{
+	public:
+		FParallelDirectoryEnumerator(IPlatformFile& InPlatformFile, const TCHAR* InFileExtension, EAsyncExecution InAsyncExecution, bool bInFollowSymlinks)
+			: FDirectoryEnumeratorBase(InFileExtension, bInFollowSymlinks)
+			, PlatformFile(InPlatformFile)
+			, AsyncExecution(InAsyncExecution)
+		{  }
+
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
+		{
+			const bool bIsSymlink = IsSymlink(FilenameOrDirectory);
+			if (bIsDirectory && !bIsSymlink)
 			{
 				FString Directory = FilenameOrDirectory;
 				DirectoryFutures.Enqueue(Async(AsyncExecution, [this, Directory = MoveTemp(Directory)]() { PlatformFile.IterateDirectory(*Directory, *this); }));
@@ -223,27 +301,12 @@ namespace BuildPatchServices
 			TFuture<void> Future;
 			while (DirectoryFutures.Dequeue(Future)) { Future.Wait(); }
 			while (FoundFilesQueue.Dequeue(Results.AddDefaulted_GetRef())) {}
-			Results.Pop(EAllowShrinking::No);
+			Results.Pop(EAllowShrinking::Yes);
 			Results.Sort();
 		}
 
 	private:
-		bool MatchesExtension(const TCHAR* Filename) const
-		{
-			if (FileExtension.Len() > 0)
-			{
-				const int32 FileNameLen = FCString::Strlen(Filename);
-				if (FileNameLen < FileExtension.Len() || FCString::Strcmp(&Filename[FileNameLen - FileExtension.Len()], *FileExtension) != 0)
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-
-	private:
 		IPlatformFile& PlatformFile;
-		FString FileExtension;
 		EAsyncExecution AsyncExecution;
 		TQueue<FString, EQueueMode::Mpsc> FoundFilesQueue;
 		TQueue<TFuture<void>, EQueueMode::Mpsc> DirectoryFutures;
@@ -259,23 +322,29 @@ namespace BuildPatchServices
 		// IFileSystem interface begin.
 		virtual bool DirectoryExists(const TCHAR* DirectoryPath) const override;
 		virtual bool MakeDirectory(const TCHAR* DirectoryPath) const override;
+		virtual bool DeleteDirectoryRecursively(const TCHAR* DirectoryPath) const override;
 		virtual bool GetFileSize(const TCHAR* Filename, int64& FileSize) const override;
 		virtual bool GetAttributes(const TCHAR* Filename, EAttributeFlags& Attributes) const override;
 		virtual bool GetTimeStamp(const TCHAR* Path, FDateTime& TimeStamp) const override;
 		virtual bool SetReadOnly(const TCHAR* Filename, bool bIsReadOnly) const override;
 		virtual bool SetCompressed(const TCHAR* Filename, bool bIsCompressed) const override;
 		virtual bool SetExecutable(const TCHAR* Filename, bool bIsExecutable) const override;
+		virtual bool SetFileSize(const TCHAR* Filename, int64 FileSize) const;
 		virtual TUniquePtr<FArchive> CreateFileReader(const TCHAR* Filename, EReadFlags ReadFlags = EReadFlags::None) const override;
+		virtual TUniquePtr<FArchive> CreateFileReaderEx(const TCHAR* Filename, EReadFlags ReadFlags, IFileHandle** OutHandle) const override;
 		virtual TUniquePtr<FArchive> CreateFileWriter(const TCHAR* Filename, EWriteFlags WriteFlags = EWriteFlags::None) const override;
 		virtual bool LoadFileToString(const TCHAR* Filename, FString& Contents) const override;
 		virtual bool SaveStringToFile(const TCHAR* Filename, const FString& Contents) const override;
+		virtual bool LoadFileToArray(const TCHAR* Filename, TArray<uint8>& Contents) const override;
+		virtual bool SaveArrayToFile(const TCHAR* Filename, const TArray<uint8>& Contents) const override;
 		virtual bool DeleteFile(const TCHAR* Filename) const override;
-		virtual bool MoveFile(const TCHAR* FileDest, const TCHAR* FileSource) const override;
+		virtual bool MoveFile(const TCHAR* FileDest, const TCHAR* FileSource, bool bDoNotRetryOrError) const override;
 		virtual bool CopyFile(const TCHAR* FileDest, const TCHAR* FileSource) const override;
 		virtual bool FileExists(const TCHAR* Filename) const override;
 		virtual void FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr) const override;
-		virtual void FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr) const override;
-		virtual void ParallelFindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr, EAsyncExecution AsyncExecution = EAsyncExecution::ThreadPool) const override;
+		virtual void FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr, bool bFollowSymlinks = true) const override;
+		virtual void ParallelFindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr, EAsyncExecution AsyncExecution = EAsyncExecution::ThreadPool, bool bFollowSymlinks = true) const override;
+		virtual FFileStatData GetStatData(const TCHAR* Filename) const override;
 		virtual int64 GetAllowedBytesToWriteThrottledStorage(const TCHAR* DestinationPath = nullptr) const override;
 		// IFileSystem interface end.
 
@@ -302,6 +371,11 @@ namespace BuildPatchServices
 	bool FFileSystem::MakeDirectory(const TCHAR* DirectoryPath) const
 	{
 		return PlatformFile.CreateDirectoryTree(DirectoryPath);
+	}
+
+	bool FFileSystem::DeleteDirectoryRecursively(const TCHAR* DirectoryPath) const
+	{
+		return PlatformFile.DeleteDirectoryRecursively(DirectoryPath);
 	}
 
 	bool FFileSystem::GetFileSize(const TCHAR* Filename, int64& FileSize) const
@@ -337,9 +411,39 @@ namespace BuildPatchServices
 		return FileSystemHelpers::PlatformSetExecutable(Filename, bIsExecutable);
 	}
 
+	bool FFileSystem::SetFileSize(const TCHAR* Filename, int64 FileSize) const
+	{
+		TUniquePtr<IFileHandle> Handle{ PlatformFile.OpenWrite(Filename, true, true) };
+		if (Handle.IsValid())
+		{
+			return Handle->Truncate(FileSize);
+		}
+		return false;
+	}
+
 	TUniquePtr<FArchive> FFileSystem::CreateFileReader(const TCHAR* Filename, EReadFlags ReadFlags) const
 	{
 		return TUniquePtr<FArchive>(FileManager.CreateFileReader(Filename, static_cast<uint32>(ReadFlags)));
+	}
+
+	TUniquePtr<FArchive> FFileSystem::CreateFileReaderEx(const TCHAR* Filename, EReadFlags ReadFlags, IFileHandle** OutHandle) const
+	{
+		IFileHandle* Handle = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(Filename, true, true);
+		if (OutHandle)
+		{
+			*OutHandle = Handle;
+		}
+
+		if (!Handle)
+		{
+			if (static_cast<uint32>(ReadFlags) & FILEREAD_NoFail)
+			{
+				GLog->Logf(ELogVerbosity::Type::Fatal, TEXT("CreateFileReaderEx: Failed to read file : %s"), Filename);
+			}
+			return nullptr;
+		}
+		Handle->Seek(0); // Manually move the position to the beginning because Append moved it to EOF.
+		return MakeUnique<FArchiveFileReaderGeneric>(Handle, Filename, Handle->Size(), PLATFORM_FILE_READER_BUFFER_SIZE, static_cast<uint32>(ReadFlags));
 	}
 
 	TUniquePtr<FArchive> FFileSystem::CreateFileWriter(const TCHAR* Filename, EWriteFlags WriteFlags) const
@@ -357,14 +461,29 @@ namespace BuildPatchServices
 		return FFileHelper::SaveStringToFile(Contents, Filename);
 	}
 
-	bool FFileSystem::DeleteFile(const TCHAR* Filename) const
+	bool FFileSystem::LoadFileToArray(const TCHAR* Filename, TArray<uint8>& Contents) const
 	{
-		return FileManager.Delete(Filename, false, true, true);
+		return FFileHelper::LoadFileToArray(Contents, Filename);
 	}
 
-	bool FFileSystem::MoveFile(const TCHAR* FileDest, const TCHAR* FileSource) const
+	bool FFileSystem::SaveArrayToFile(const TCHAR* Filename, const TArray<uint8>& Contents) const
 	{
-		return FileManager.Move(FileDest, FileSource, true, true, true, true);
+		return FFileHelper::SaveArrayToFile(Contents, Filename);
+	}
+
+	bool FFileSystem::DeleteFile(const TCHAR* Filename) const
+	{
+		if (FileExists(Filename))
+		{
+			SetReadOnly(Filename, false);
+			return PlatformFile.DeleteFile(Filename);
+		}
+		return true;
+	}
+
+	bool FFileSystem::MoveFile(const TCHAR* FileDest, const TCHAR* FileSource, bool bDoNotRetryOrError) const
+	{
+		return FileManager.Move(FileDest, FileSource, true, true, true, bDoNotRetryOrError);
 	}
 
 	bool FFileSystem::CopyFile(const TCHAR* FileDest, const TCHAR* FileSource) const
@@ -374,7 +493,16 @@ namespace BuildPatchServices
 
 	bool FFileSystem::FileExists(const TCHAR* Filename) const
 	{
+#if PLATFORM_MAC || PLATFORM_LINUX
+		struct stat StatBuf = {0};
+		if (lstat(TCHAR_TO_UTF8(Filename), &StatBuf) != -1)
+		{
+			return S_ISREG(StatBuf.st_mode) || S_ISLNK(StatBuf.st_mode);
+		}
+		return false;
+#else
 		return FileManager.FileExists(Filename);
+#endif
 	}
 
 	void FFileSystem::FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension) const
@@ -382,16 +510,23 @@ namespace BuildPatchServices
 		PlatformFile.FindFiles(FoundFiles, Directory, FileExtension);
 	}
 
-	void FFileSystem::FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension) const
+	void FFileSystem::FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension, bool bFollowSymlinks) const
 	{
-		PlatformFile.FindFilesRecursively(FoundFiles, Directory, FileExtension);
-	}
-
-	void FFileSystem::ParallelFindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension, EAsyncExecution AsyncExecution) const
-	{
-		FParallelDirectoryEnumerator DirectoryEnumerator(PlatformFile, FileExtension, AsyncExecution);
+		FDirectoryEnumerator DirectoryEnumerator(PlatformFile, FileExtension, bFollowSymlinks);
 		PlatformFile.IterateDirectory(Directory, DirectoryEnumerator);
 		DirectoryEnumerator.GetFiles(FoundFiles);
+	}
+
+	void FFileSystem::ParallelFindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension, EAsyncExecution AsyncExecution, bool bFollowSymlinks) const
+	{
+		FParallelDirectoryEnumerator DirectoryEnumerator(PlatformFile, FileExtension, AsyncExecution, bFollowSymlinks);
+		PlatformFile.IterateDirectory(Directory, DirectoryEnumerator);
+		DirectoryEnumerator.GetFiles(FoundFiles);
+	}
+
+	FFileStatData FFileSystem::GetStatData(const TCHAR* FilenameOrDirectory) const
+	{
+		return PlatformFile.GetStatData(FilenameOrDirectory);
 	}
 
 	int64 FFileSystem::GetAllowedBytesToWriteThrottledStorage(const TCHAR* DestinationPath) const

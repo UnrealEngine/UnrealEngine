@@ -29,7 +29,7 @@ namespace BuildPatchServices
 	 * Based on the source and destination manifests, get the filename for the delta that optimises patching from source to destination.
 	 * @param SourceManifest        The source manifest.
 	 * @param DestinationManifest   The destination manifest.
-	 * @param FilenameTrailer		The trailer to use for selecting a non standard optimized delta, or empty if unneeded.
+	 * @param FilenameTrailer       This is an optional parameter to allow for multiple optimized deltas for the same build pairing. If unneeded, leave as "".
 	 * @return the CloudDir relative delta filename.
 	 */
 	BUILDPATCHSERVICES_API FString GetChunkDeltaFilename(const IBuildManifestRef& SourceManifest, const IBuildManifestRef& DestinationManifest, const FString& FilenameTrailer);
@@ -42,13 +42,13 @@ static_assert((uint32)BuildPatchServices::EDeltaPolicy::InvalidOrMax == 3, "Plea
 inline const TCHAR* LexToString(BuildPatchServices::EDeltaPolicy DeltaPolicy)
 {
 #define CASE_ENUM_TO_STR(Value) case BuildPatchServices::EDeltaPolicy::Value: return TEXT(#Value)
-		switch (DeltaPolicy)
-		{
+	switch (DeltaPolicy)
+	{
 		CASE_ENUM_TO_STR(TryFetchContinueWithout);
 		CASE_ENUM_TO_STR(Expect);
 		CASE_ENUM_TO_STR(Skip);
-	default: return TEXT("InvalidOrMax");
-		}
+		default: return TEXT("InvalidOrMax");
+	}
 #undef CASE_ENUM_TO_STR
 }
 

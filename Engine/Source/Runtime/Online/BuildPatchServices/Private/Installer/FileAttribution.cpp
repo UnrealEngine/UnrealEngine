@@ -5,6 +5,8 @@
 #include "BuildPatchProgress.h"
 #include "IBuildManifestSet.h"
 #include "BuildPatchUtil.h"
+#include "Core/AsyncHelpers.h"
+#include <atomic>
 
 namespace BuildPatchServices
 {
@@ -19,6 +21,7 @@ namespace BuildPatchServices
 		// IControllable interface begin.
 		virtual void SetPaused(bool bInIsPaused) override;
 		virtual void Abort() override;
+		virtual void Reset() override;
 		// IControllable interface end.
 
 		// IFileAttribution interface begin.
@@ -26,9 +29,9 @@ namespace BuildPatchServices
 		// IFileAttribution interface end.
 
 	private:
-		FString SelectFullFilePath(const FString& BuildFile);
-		bool HasSameAttributes(const FFileManifest* NewFileManifest, const FFileManifest* OldFileManifest);
-		void SetupFileAttributes(const FString& FilePath, const FFileManifest& FileManifest, bool bForce);
+		FString SelectFullFilePath(const FString& BuildFile) const;
+		bool HasSameAttributes(const FFileManifest* NewFileManifest, const FFileManifest* OldFileManifest) const;
+		void SetupFileAttributes(const FString& FilePath, const FFileManifest& FileManifest, bool bForce) const;
 
 	private:
 		IFileSystem* FileSystem;
@@ -69,43 +72,56 @@ namespace BuildPatchServices
 		bShouldAbort = true;
 	}
 
+	void FFileAttribution::Reset()
+	{
+		bShouldAbort = false;
+	}
+
 	bool FFileAttribution::ApplyAttributes()
 	{
 		// We need to set attributes for all files in the new build that require it
 		TSet<FString> BuildFileList;
 		ManifestSet->GetExpectedFiles(BuildFileList);
 		BuildProgress->SetStateProgress(EBuildPatchState::SettingAttributes, 0.0f);
-		BuildFileList.Sort(TLess<FString>());
-		int32 BuildFileIdx = INDEX_NONE;
+
+		FTaskCoresScheduler<void> ApplyAttributesTasks = BuildPatchServices::CreateTaskSchedulerLimitedByCoresNumber(EAsyncExecution::TaskGraph);
+
+		std::atomic<int32> BuildFileIdx{ 0 };
+		float FilesNum = BuildFileList.Num();
 		for (const FString& BuildFile : BuildFileList)
 		{
-			++BuildFileIdx;
 			if (bShouldAbort)
 			{
 				break;
 			}
-			const FFileManifest* NewFileManifest = ManifestSet->GetNewFileManifest(BuildFile);
-			const FFileManifest* OldFileManifest = ManifestSet->GetCurrentFileManifest(BuildFile);
-			const bool bForce = ManifestSet->IsFileRepairAction(BuildFile);
-			bool bHasChanged = bForce || (TouchedFiles.Contains(BuildFile) && !HasSameAttributes(NewFileManifest, OldFileManifest));
-			if (NewFileManifest != nullptr && bHasChanged)
-			{
-				SetupFileAttributes(SelectFullFilePath(BuildFile), *NewFileManifest, bForce);
-			}
-			BuildProgress->SetStateProgress(EBuildPatchState::SettingAttributes, BuildFileIdx / float(BuildFileList.Num()));
+			auto TaskFunc = [&]()
+				{
+					const FFileManifest* NewFileManifest = ManifestSet->GetNewFileManifest(BuildFile);
+					const FFileManifest* OldFileManifest = ManifestSet->GetCurrentFileManifest(BuildFile);
+					const bool bForce = ManifestSet->IsFileRepairAction(BuildFile);
+					bool bHasChanged = bForce || (TouchedFiles.Contains(BuildFile) && !HasSameAttributes(NewFileManifest, OldFileManifest));
+					if (NewFileManifest != nullptr && bHasChanged)
+					{
+						SetupFileAttributes(SelectFullFilePath(BuildFile), *NewFileManifest, bForce);
+					}
+					BuildProgress->SetStateProgress(EBuildPatchState::SettingAttributes, float(BuildFileIdx.fetch_add(1)) / FilesNum);
+				};
+			ApplyAttributesTasks.ScheduleTask(MoveTemp(TaskFunc));
 			// Wait while paused
 			while (bIsPaused && !bShouldAbort)
 			{
 				FPlatformProcess::Sleep(0.5f);
 			}
 		}
+
+		ApplyAttributesTasks.WaitAll();
 		BuildProgress->SetStateProgress(EBuildPatchState::SettingAttributes, 1.0f);
 
 		// We don't fail on this step currently
 		return true;
 	}
 
-	FString FFileAttribution::SelectFullFilePath(const FString& BuildFile)
+	FString FFileAttribution::SelectFullFilePath(const FString& BuildFile) const
 	{
 		FString InstallFilename;
 		if (bUseStageDirectory)
@@ -121,7 +137,7 @@ namespace BuildPatchServices
 		return FBuildPatchUtils::ResolveInstallationFileName(InstallDirectory, PerFileSubdirectories, BuildFile);
 	}
 
-	bool FFileAttribution::HasSameAttributes(const FFileManifest* NewFileManifest, const FFileManifest* OldFileManifest)
+	bool FFileAttribution::HasSameAttributes(const FFileManifest* NewFileManifest, const FFileManifest* OldFileManifest) const
 	{
 		// Currently it is not supported to rely on this, as the update process always makes new files when a file changes.
 		// This can be reconsidered when the patching process changes.
@@ -133,7 +149,7 @@ namespace BuildPatchServices
 		//     && (NewFileManifest->bIsCompressed == OldFileManifest->bIsCompressed);
 	}
 
-	void FFileAttribution::SetupFileAttributes(const FString& FilePath, const FFileManifest& FileManifest, bool bForce)
+	void FFileAttribution::SetupFileAttributes(const FString& FilePath, const FFileManifest& FileManifest, bool bForce) const
 	{
 		using namespace BuildPatchServices;
 		EAttributeFlags FileAttributes = EAttributeFlags::None;

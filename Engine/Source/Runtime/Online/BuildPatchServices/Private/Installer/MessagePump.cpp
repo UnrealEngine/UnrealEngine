@@ -18,6 +18,13 @@ namespace BuildPatchServices
 
 	// Queue of request responses of chunk we are looking for
 	typedef TQueue<FChunkUriRequestResponse, EQueueMode::Mpsc> FChunkUriQueue;
+
+	// Tuple of the request and response for finding a delta uri location
+	typedef TTuple<FDeltaUriRequest, TFunction<void(FExpiratedUrisResponse)>> FDeltaUriRequestResponse;
+
+	// Queue of request responses of delta file we are looking for
+	typedef TQueue<FDeltaUriRequestResponse, EQueueMode::Mpsc> FDeltaUriQueue;
+
 }
 
 namespace MessagePumpHelpers
@@ -48,14 +55,20 @@ namespace BuildPatchServices
 		virtual void SendMessage(FInstallationFileAction Message) override;
 		virtual void SendMessage(FGenericMessage Message) override;
 		virtual bool SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) override;
+		virtual void SendRequest(FDeltaUriRequest Request, TFunction<void(FExpiratedUrisResponse)> OnResponse) override;
+		virtual void PumpMessages(const TArray<FMessageHandler*>& Handlers) override;
 		virtual void PumpMessages() override;
 		virtual void RegisterMessageHandler(FMessageHandler* MessageHandler) override;
 		virtual void UnregisterMessageHandler(FMessageHandler* MessageHandler) override;
 		// IMessagePump interface end.
 
 	private:
+		template<typename FResponse, typename FRequest>
+		void PumpMessages(const TArray<FMessageHandler*>& InHandlers, FRequest& RequestQueue);
+
 		FMessageQueue MessageQueue;
 		FChunkUriQueue ChunkUriRequestQueue;
+		FDeltaUriQueue DeltaUriRequestQueue;
 		FDefaultMessageHandler DefaultMessageHandler;
 		TArray<FMessageHandler*> Handlers;
 		// std::atomic will not expose integral operations with enum types.
@@ -87,32 +100,16 @@ namespace BuildPatchServices
 		return false;
 	}
 
-	void FMessagePump::PumpMessages()
+	template<typename FResponse, typename FRequest>
+	void FMessagePump::PumpMessages(const TArray<FMessageHandler*>& InHandlers, FRequest& RequestQueue)
 	{
-		FMessageUnion MessageUnion;
-		while (MessageQueue.Dequeue(MessageUnion))
-		{
-			if (MessagePumpHelpers::TryPump<FChunkSourceEvent>(Handlers, MessageUnion))
-			{
-				continue;
-			}
-			else if (MessagePumpHelpers::TryPump<FInstallationFileAction>(Handlers, MessageUnion))
-			{
-				continue;
-			}
-			else if (MessagePumpHelpers::TryPump<FGenericMessage>(Handlers, MessageUnion))
-			{
-				continue;
-			}
-		}
-
-		FChunkUriRequestResponse ChunkUriRequestResponse;
-		while (ChunkUriRequestQueue.Dequeue(ChunkUriRequestResponse))
+		FResponse ChunkUriRequestResponse;
+		while (RequestQueue.Dequeue(ChunkUriRequestResponse))
 		{
 			bool bHandled = false;
-			for (BuildPatchServices::FMessageHandler* Handler : Handlers)
+			for (BuildPatchServices::FMessageHandler* Handler : InHandlers)
 			{
-				if (Handler->HandleRequest(ChunkUriRequestResponse.Get<0>(), ChunkUriRequestResponse.Get<1>()))
+				if (Handler->HandleRequest(ChunkUriRequestResponse.template Get<0>(), ChunkUriRequestResponse.template Get<1>()))
 				{
 					bHandled = true;
 					break;
@@ -120,9 +117,45 @@ namespace BuildPatchServices
 			}
 			if (!bHandled)
 			{
-				DefaultMessageHandler.HandleRequest(ChunkUriRequestResponse.Get<0>(), ChunkUriRequestResponse.Get<1>());
+				DefaultMessageHandler.HandleRequest(ChunkUriRequestResponse.template Get<0>(), ChunkUriRequestResponse.template Get<1>());
+			} 
+		}
+	}
+
+	void FMessagePump::PumpMessages()
+	{
+		PumpMessages(Handlers);
+	}
+
+	void FMessagePump::PumpMessages(const TArray<FMessageHandler*>& ExtHandlers)
+	{
+		FMessageUnion MessageUnion;
+		while (MessageQueue.Dequeue(MessageUnion))
+		{
+			if (MessagePumpHelpers::TryPump<FChunkSourceEvent>(ExtHandlers, MessageUnion))
+			{
+				continue;
+			}
+			else if (MessagePumpHelpers::TryPump<FInstallationFileAction>(ExtHandlers, MessageUnion))
+			{
+				continue;
+			}
+			else if (MessagePumpHelpers::TryPump<FGenericMessage>(ExtHandlers, MessageUnion))
+			{
+				continue;
 			}
 		}
+
+		// Handle get chunk URI request
+		PumpMessages<FChunkUriRequestResponse>(ExtHandlers, ChunkUriRequestQueue);
+
+		// Handle get delta file URI request
+		PumpMessages<FDeltaUriRequestResponse>(ExtHandlers, DeltaUriRequestQueue);
+	}
+
+	void FMessagePump::SendRequest(FDeltaUriRequest Request, TFunction<void(FExpiratedUrisResponse)> OnResponse)
+	{
+		DeltaUriRequestQueue.Enqueue(FDeltaUriRequestResponse(MoveTemp(Request), MoveTemp(OnResponse)));
 	}
 
 	void FMessagePump::RegisterMessageHandler(FMessageHandler* InHandler)
