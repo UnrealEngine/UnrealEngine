@@ -72,7 +72,6 @@ FCandidateCluster UnpackCandidateClusterRT(uint4 RawData)
 struct FCandidateNodeRT
 {
 	uint NodeIndex;
-	uint HierarchyOffset;
 	uint RequestIndex;
 	uint AssemblyTransformIndex;
 };
@@ -82,11 +81,10 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 	// Leave at least one bit unused in each of the fields, so 0xFFFFFFFFu is never a valid value.
 
 	uint4 RawData = 0;
-	uint BitPos = 0;
-	WriteBits(RawData, BitPos, Node.NodeIndex, NANITE_MAX_NODES_PER_PRIMITIVE_BITS);
-	WriteBits(RawData, BitPos, Node.HierarchyOffset, NANITE_MAX_INSTANCES_BITS); // TODO: Should be NANITE_MAX_PRIMITIVE_BITS
-	WriteBits(RawData, BitPos, Node.RequestIndex, 20); // TODO: Enforce this limit this on CPU
-	WriteBits(RawData, BitPos, Node.AssemblyTransformIndex, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
+	RawData.x = Node.NodeIndex;
+	RawData.y = Node.RequestIndex;
+	RawData.z = Node.AssemblyTransformIndex;
+	RawData.w = 0;
 
 	checkSlow(RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu);
 
@@ -95,13 +93,10 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 
 FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 {
-	uint BitPos = 0;
-
 	FCandidateNodeRT Node;
-	Node.NodeIndex = ReadBits(RawData, BitPos, NANITE_MAX_NODES_PER_PRIMITIVE_BITS);
-	Node.HierarchyOffset = ReadBits(RawData, BitPos, NANITE_MAX_INSTANCES_BITS);
-	Node.RequestIndex = ReadBits(RawData, BitPos, 20); // TODO: Enforce this limit this on CPU
-	Node.AssemblyTransformIndex = ReadBits(RawData, BitPos, NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS);
+	Node.NodeIndex = RawData.x;
+	Node.RequestIndex = RawData.y;
+	Node.AssemblyTransformIndex = RawData.z;
 
 	return Node;
 }
@@ -171,6 +166,8 @@ struct FTraversalCallback
 {
 	FCandidateNodeRT CandidateNode;
 
+	FGeometryClusterCutRequest RequestData;
+
 	uint AssemblyTransformIndex;
 
 	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
@@ -179,12 +176,14 @@ struct FTraversalCallback
 
 		CandidateNode = UnpackCandidateNodeRT(NodeData);
 
+		RequestData = CutRequests[CandidateNode.RequestIndex];
+
 		AssemblyTransformIndex = CandidateNode.AssemblyTransformIndex;
 	}
 
 	uint GetHierarchyNodeOffset()
 	{
-		return ::GetHierarchyNodeOffset(CandidateNode.HierarchyOffset, CandidateNode.NodeIndex);
+		return ::GetHierarchyNodeOffset(RequestData.HierarchyOffset, CandidateNode.NodeIndex);
 	}
 
 	bool ShouldVisitChild(FHierarchyNodeSlice HierarchyNodeSlice, bool bInVisible)
@@ -227,7 +226,6 @@ struct FTraversalCallback
 	{
 		FCandidateNodeRT Node;
 		Node.NodeIndex = HierarchyNodeSlice.ChildStartReference;
-		Node.HierarchyOffset = CandidateNode.HierarchyOffset;
 		Node.RequestIndex = CandidateNode.RequestIndex;
 		Node.AssemblyTransformIndex = AssemblyTransformIndex;
 
@@ -355,7 +353,6 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		{
 			FCandidateNodeRT Node;
 			Node.NodeIndex = 0;
-			Node.HierarchyOffset = RequestData.HierarchyOffset;
 			Node.RequestIndex = Index;
 			Node.AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
 			StoreCandidateNodeRT(Nodes, NodeOffset, Node);
