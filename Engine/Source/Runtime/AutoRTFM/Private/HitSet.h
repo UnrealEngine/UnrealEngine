@@ -35,7 +35,7 @@ struct FHitSetEntry
 
 static_assert(sizeof(FHitSetEntry) == sizeof(uintptr_t));
 
-class FHitSet final
+class AUTORTFM_DISABLE FHitSet final
 {
 public:
 	// Maximum size in bytes for a hit-set write record.
