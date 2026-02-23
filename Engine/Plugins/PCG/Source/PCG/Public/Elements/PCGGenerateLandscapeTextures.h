@@ -161,6 +161,8 @@ public:
 
 	FTransform OutputTextureTransform;
 
+	FBox OutputTextureBounds = FBox(EForceInit::ForceInit);
+
 	FIntPoint OutputResolution = FIntPoint::ZeroValue;
 
 	TObjectPtr<UTexture> BlackTexture;
