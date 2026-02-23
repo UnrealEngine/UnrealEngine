@@ -44,6 +44,7 @@
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeLOD.h"
 #include "MuT/NodeMaterialModify.h"
+#include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshFragment.h"
@@ -614,6 +615,13 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		UE::Mutable::Private::NodeModifierMeshClipWithMesh* ModifierMeshClipWithMeshVar = StaticCast<UE::Mutable::Private::NodeModifierMeshClipWithMesh*>(ParentNode);
 		AddChildFunc(ModifierMeshClipWithMeshVar->ClipMesh.get(), FString::Printf(TEXT("CLIP MESH")));
+	}
+	
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshClipWithMesh::GetStaticType())
+	{
+		UE::Mutable::Private::NodeMeshClipWithMesh* ClipMeshWithMeshVar = StaticCast<UE::Mutable::Private::NodeMeshClipWithMesh*>(ParentNode);
+		AddChildFunc(ClipMeshWithMeshVar->Source.get(), FString::Printf(TEXT("SOURCE MESH")));
+		AddChildFunc(ClipMeshWithMeshVar->ClipMesh.get(), FString::Printf(TEXT("CLIP MESH")));
 	}
 
 	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierMeshClipDeform::GetStaticType())

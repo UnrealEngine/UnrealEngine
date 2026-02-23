@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "MuR/Operations.h"
+#include "MuR/Types.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 
@@ -19,7 +20,8 @@ namespace UE::Mutable::Private
 
 		ASTChild Source;
 		ASTChild ClipMesh;
-
+		EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;
+		
 	public:
 
 		ASTOpMeshClipWithMesh();

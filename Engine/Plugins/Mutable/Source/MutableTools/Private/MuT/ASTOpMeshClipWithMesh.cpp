@@ -31,7 +31,8 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpMeshClipWithMesh* Other = static_cast<const ASTOpMeshClipWithMesh*>(&OtherUntyped);
 			return Source == Other->Source &&
-				ClipMesh == Other->ClipMesh;
+				ClipMesh == Other->ClipMesh &&
+				FaceCullStrategy == Other->FaceCullStrategy;
 		}
 		return false;
 	}
@@ -43,6 +44,7 @@ namespace UE::Mutable::Private
 
 		Result = HashCombineFast(Result, GetTypeHash(Source));
 		Result = HashCombineFast(Result, GetTypeHash(ClipMesh));
+		Result = HashCombineFast( Result, GetTypeHash(FaceCullStrategy));
 		
 		return Result;
 	}
@@ -53,6 +55,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpMeshClipWithMesh> New = new ASTOpMeshClipWithMesh();
 		New->Source = MapChild(Source.child());
 		New->ClipMesh = MapChild(ClipMesh.child());
+		New->FaceCullStrategy = FaceCullStrategy;
 		return New;
 	}
 
@@ -69,12 +72,20 @@ namespace UE::Mutable::Private
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshApplyPoseArgs Args;
+			OP::MeshClipWithMeshArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.base = Source->linkedAddress;
-			if (ClipMesh) Args.pose = ClipMesh->linkedAddress;
+			if (Source)
+			{
+				Args.Source = Source->linkedAddress;
+			}
+			if (ClipMesh)
+			{
+				Args.ClipMesh = ClipMesh->linkedAddress;
+			}
 
+			Args.FaceCullStrategy = FaceCullStrategy;
+			
 			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 			Program.OpAddress.Add(Program.ByteCode.Num());
 			AppendCode(Program.ByteCode, GetOpType());

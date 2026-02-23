@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpConstantBool.h"
 #include "ASTOpExternal.h"
+#include "ASTOpMeshMaskClipMesh.h"
+#include "ASTOpMeshRemoveMask.h"
 #include "ASTOpMeshSkeletalMeshBreak.h"
 #include "Containers/Array.h"
 #include "Misc/AssertionMacros.h"
@@ -62,6 +65,14 @@ namespace UE::Mutable::Private
 {
 	class Node;
 
+	static TAutoConsoleVariable<bool> CVarUseASTOpMaskCliMeshForClipMeshWithMesh(
+		TEXT("mutable.UseASTOpMaskToPerformClipMeshWithMesh"),
+		true,
+		TEXT("Defines what ASTOps does the 'GenerateMesh_ClipWithMesh' use to perform the clipping of the mesh.\n")
+		TEXT("  false : Use the 'ASTOpMeshClipWithMesh' to perform the mesh clipping (not tested in depth so it may have bugs).\n")
+		TEXT("  true :  Use instead an 'ASTOpMeshMaskClipMesh' op alongside an 'ASTOpMeshRemoveMask (used by some modifier nodes already).'\n"),
+		ECVF_Scalability | ECVF_RenderThreadSafe
+	);
 
 	FMeshTask CodeGenerator::GenerateMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const Ptr<const NodeMesh>& InUntypedNode)
     {
@@ -1151,16 +1162,38 @@ namespace UE::Mutable::Private
 			{
 				FMeshGenerationResult SourceResult = SourceTask.GetResult();
 				FMeshGenerationResult ClipResult = ClipTask.GetResult();
+					
+				FMeshGenerationResult Result;
+					
+				if (CVarUseASTOpMaskCliMeshForClipMeshWithMesh.GetValueOnAnyThread())
+				{
+					Ptr<UE::Mutable::Private::ASTOpMeshMaskClipMesh> MaskOp = new UE::Mutable::Private::ASTOpMeshMaskClipMesh();
+					MaskOp->source = SourceResult.MeshOp;
+					MaskOp->clip = ClipResult.MeshOp;
 
-				Ptr<ASTOpMeshClipWithMesh> op = new ASTOpMeshClipWithMesh;
+					Ptr<UE::Mutable::Private::ASTOpConstantBool> ConditionOp = new UE::Mutable::Private::ASTOpConstantBool();
+					ConditionOp->bValue = true;
+										
+					Ptr<UE::Mutable::Private::ASTOpMeshRemoveMask> RemoveOp = new UE::Mutable::Private::ASTOpMeshRemoveMask();
+					RemoveOp->source = SourceResult.MeshOp;
+					RemoveOp->FaceCullStrategy = ClipNode->FaceCullStrategy;
+					RemoveOp->AddRemove(ConditionOp, MaskOp);
 
-				// Base
-				op->Source = SourceResult.MeshOp;
-				op->ClipMesh = ClipResult.MeshOp;
+					Result = SourceResult;
+					Result.MeshOp = RemoveOp;
+				}
+				else
+				{
+					Ptr<ASTOpMeshClipWithMesh> op = new ASTOpMeshClipWithMesh();
 
-				FMeshGenerationResult Result = SourceResult;
-				Result.MeshOp = op;
+					// Base
+					op->Source = SourceResult.MeshOp;
+					op->ClipMesh = ClipResult.MeshOp;
 
+					Result = SourceResult;
+					Result.MeshOp = op;
+				}
+					
 				return Result;
 			},
 			UE::Tasks::Prerequisites( SourceTask, ClipTask )

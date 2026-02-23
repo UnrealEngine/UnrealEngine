@@ -1015,6 +1015,8 @@ namespace UE::Mutable::Private
         {
             ADDRESS Source;
             ADDRESS ClipMesh;
+        	
+        	EFaceCullStrategy FaceCullStrategy;
         };
 
         struct MeshProjectArgs

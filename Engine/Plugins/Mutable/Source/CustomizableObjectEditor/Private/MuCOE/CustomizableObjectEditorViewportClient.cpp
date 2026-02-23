@@ -45,6 +45,7 @@
 #include "MuCOE/UnrealBakeHelpers.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/LoadUtils.h"
+#include "Nodes/CONodeClipMeshWithMesh.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -647,6 +648,10 @@ void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObj
 	{
 		TransformExternallyChangedDelegateHandle = NodeModifierTransformWithBone->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
 	}
+	else if (UCONodeClipMeshWithMesh* NodeClipMeshWithMesh = Cast<UCONodeClipMeshWithMesh>(ClipMeshNode.Get()))
+	{
+		TransformExternallyChangedDelegateHandle = NodeClipMeshWithMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
+	}
 	else
 	{
 		unimplemented();
@@ -712,6 +717,10 @@ void FCustomizableObjectEditorViewportClient::HideGizmoClipMesh()
 			else if (UCONodeModifierTransformWithBone* NodeModifierTransformWithBone = Cast<UCONodeModifierTransformWithBone>(ClipMeshNode.Get()))
 			{
 				NodeModifierTransformWithBone->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
+			}
+			else if (UCONodeClipMeshWithMesh* NodeClipMeshWithMesh = Cast<UCONodeClipMeshWithMesh>(ClipMeshNode.Get()))
+			{
+				NodeClipMeshWithMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
 			}
 			else
 			{
@@ -1714,14 +1723,12 @@ void FCustomizableObjectEditorViewportClient::ShowInstanceGeometryInformation(FC
 		if (SkeletalMeshComponent && SkeletalMeshComponent->GetSkinnedAsset())
 		{
 			const FSkeletalMeshRenderData* MeshRes = SkeletalMeshComponent->GetSkinnedAsset()->GetResourceForRendering();
-			int32 NumTriangles;
-			int32 NumVertices;
 			int32 NumLODLevel = MeshRes->LODRenderData.Num();
 
 			for (int32 i = 0; i < NumLODLevel; ++i)
 			{
-				NumTriangles = 0;
-				NumVertices = 0;
+				int32 NumTriangles = 0;
+				int32 NumVertices = 0;
 				const FSkeletalMeshLODRenderData& lodModel = MeshRes->LODRenderData[i];
 				for (int32 j = 0; j < lodModel.RenderSections.Num(); ++j)
 				{
@@ -2105,17 +2112,13 @@ FText FCustomizableObjectEditorViewportClient::GetMeshInfoText() const
 			continue;
 		}
 
-		// Draw stats about the mesh
-		int32 NumBonesInUse;
-		int32 NumBonesMappedToVerts;
-		int32 NumSectionsInUse;
-
 		const int32 LODIndex = FMath::Clamp(PreviewMeshComponent->GetPredictedLODLevel(), 0, SkelMeshResource->LODRenderData.Num() - 1);
 		FSkeletalMeshLODRenderData& LODData = SkelMeshResource->LODRenderData[LODIndex];
 
-		NumBonesInUse = LODData.RequiredBones.Num();
-		NumBonesMappedToVerts = LODData.ActiveBoneIndices.Num();
-		NumSectionsInUse = LODData.RenderSections.Num();
+		// Draw stats about the mesh
+		const int32 NumBonesInUse = LODData.RequiredBones.Num();
+		const int32 NumBonesMappedToVerts = LODData.ActiveBoneIndices.Num();
+		const int32 NumSectionsInUse = LODData.RenderSections.Num();
 
 		// Calculate polys based on non clothing sections so we don't duplicate the counts.
 		uint32 NumTotalTriangles = 0;

@@ -15,6 +15,7 @@
 #include "Intersection/IntrRay3Triangle3.h"
 #include "MathUtil.h"
 #include "IntVectorTypes.h"
+#include "OpMeshRemove.h"
 #include "Math/UnrealMathUtility.h"
 #include "Spatial/PointHashGrid3.h"
 
@@ -699,7 +700,7 @@ namespace UE::Mutable::Private
         }
     }	
 
-    void MeshClipWithMesh(FMesh* Result, const FMesh* pBase, const FMesh* ClipMesh, bool& bOutSuccess)
+    void MeshClipWithMesh(FMesh* Result, const FMesh* pBase, const FMesh* ClipMesh, bool bRemoveAllVerticesCulled, bool& bOutSuccess)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshClipWithMesh);
 		bOutSuccess = true;
@@ -715,42 +716,8 @@ namespace UE::Mutable::Private
 
         TBitArray<> VertexInClipMesh;  // Stores whether each vertex in the original mesh is in the clip mesh volume
         MeshClipMeshClassifyVertices(VertexInClipMesh, pBase, ClipMesh);
-
-        // Now remove all the faces from the result mesh that have all the vertices outside the clip volume
-        UntypedMeshBufferIteratorConst ItBase(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-        UntypedMeshBufferIterator ItDest(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-        int32 AFaceCount = Result->GetFaceCount();
-
-        UntypedMeshBufferIteratorConst Ito(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-        for (int32 F = 0; F < AFaceCount; ++F)
-        {
-			uint32 OV[3] = {0, 0, 0};
-
-            OV[0] = Ito.GetAsUINT32(); ++Ito;
-            OV[1] = Ito.GetAsUINT32(); ++Ito;
-            OV[2] = Ito.GetAsUINT32(); ++Ito;
-
-            bool AllVertsIn = VertexInClipMesh[OV[0]] && VertexInClipMesh[OV[1]] && VertexInClipMesh[OV[2]];
-
-            if (!AllVertsIn)
-            {
-                if (ItDest.ptr() != ItBase.ptr())
-                {
-					FMemory::Memcpy(ItDest.ptr(), ItBase.ptr(), ItBase.GetElementSize() * 3);
-                }
-
-                ItDest += 3;
-            }
-
-            ItBase += 3;
-        }
-
-        SIZE_T RemovedIndices = ItBase - ItDest;
-        check(RemovedIndices % 3 == 0);
-
-        Result->GetIndexBuffers().SetElementCount(AFaceCount * 3 - (int32)RemovedIndices);
-
-        MeshRemoveUnusedVertices(Result);
+		
+		MeshRemoveVerticesWithCullSet(Result, VertexInClipMesh, bRemoveAllVerticesCulled);
     }
 
 

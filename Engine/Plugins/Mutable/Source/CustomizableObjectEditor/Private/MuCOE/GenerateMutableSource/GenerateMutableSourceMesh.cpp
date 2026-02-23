@@ -59,8 +59,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Hash/CityHash.h"
 #include "PackedNormal.h"
+#include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
+#include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshExternal.h"
+#include "MuT/NodeMeshTransform.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -3195,6 +3198,63 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 		GenerationContext.MeshGenerationFlags.Pop();
 	}
+	
+	else if (const UCONodeClipMeshWithMesh* ClipMeshWithMeshNode = Cast<UCONodeClipMeshWithMesh>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshClipWithMesh> ClipNode = new UE::Mutable::Private::NodeMeshClipWithMesh();
+		ClipNode->FaceCullStrategy = ClipMeshWithMeshNode->FaceCullStrategy;
+		
+		// Base Mesh
+		const UEdGraphPin* BaseMeshPin = ClipMeshWithMeshNode->BaseMeshPin.Get();
+		check(BaseMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BaseMeshPin))
+		{
+			UE::Mutable::Private::NodeMeshPtr BaseMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
+			ClipNode->Source = BaseMesh;
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("Base mesh missing", "The clip mesh with mesh node requires an input base mesh.");
+			GenerationContext.Log(ErrorMsg, ClipMeshWithMeshNode, EMessageSeverity::Error);
+		}
+		
+		// Clip Mesh
+		const UEdGraphPin* ClipMeshPin = ClipMeshWithMeshNode->ClipMeshPin.Get();
+		check(ClipMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ClipMeshPin))
+		{
+			constexpr EMutableMeshConversionFlags ClipMeshFlags =
+				EMutableMeshConversionFlags::IgnoreSkinning |
+				EMutableMeshConversionFlags::IgnorePhysics |
+				EMutableMeshConversionFlags::IgnoreMorphs |
+				EMutableMeshConversionFlags::IgnoreTexCoords |
+				EMutableMeshConversionFlags::IgnoreAUD |
+				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+			GenerationContext.MeshGenerationFlags.Push(ClipMeshFlags);
+			
+			UE::Mutable::Private::NodeMeshPtr ClipMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
+
+			if (const FMatrix Matrix = ClipMeshWithMeshNode->Transform.ToMatrixWithScale(); Matrix != FMatrix::Identity)
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshTransform> TransformMesh = new UE::Mutable::Private::NodeMeshTransform();
+				TransformMesh->Source = ClipMesh;
+
+				TransformMesh->Transform = FMatrix44f(Matrix);
+				ClipMesh = TransformMesh;
+			}
+
+			ClipNode->ClipMesh = ClipMesh;
+			
+			GenerationContext.MeshGenerationFlags.Pop();
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("Clipping mesh missing", "The clip mesh with mesh node requires an input clip mesh.");
+			GenerationContext.Log(ErrorMsg, ClipMeshWithMeshNode, EMessageSeverity::Error);
+		}
+		
+		Result = ClipNode;
+	}
 
 	else if (const UCustomizableObjectNodeAnimationPose* TypedNode = Cast<UCustomizableObjectNodeAnimationPose>(Node))
 	{
@@ -3235,11 +3295,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				}
 				else
 				{
-						if (!TypedNode->PoseAsset) // Check if the slot has a selected pose. Could be left empty by the user
-						{
-							FString msg = FString::Printf(TEXT("Found pose mesh node without a pose asset assigned."));
-							GenerationContext.Log(FText::FromString(msg), TypedNode);
-						}
+					if (!TypedNode->PoseAsset) // Check if the slot has a selected pose. Could be left empty by the user
+					{
+						const FString Message = FString::Printf(TEXT("Found pose mesh node without a pose asset assigned."));
+						GenerationContext.Log(FText::FromString(Message), TypedNode);
+					}
 
 					Result = InputMeshNode;
 				}

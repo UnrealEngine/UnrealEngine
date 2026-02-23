@@ -2,10 +2,8 @@
 
 #include "MuR/CodeRunner.h"
 
-#include "SkinnedAssetCompiler.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "HAL/UnrealMemory.h"
-#include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathUtility.h"
@@ -44,7 +42,6 @@
 #include "MuR/OpMeshDifference.h"
 #include "MuR/OpMeshExtractLayoutBlock.h"
 #include "MuR/OpMeshFormat.h"
-#include "MuR/OpMeshGeometryOperation.h"
 #include "MuR/OpMeshMerge.h"
 #include "MuR/OpMeshMorph.h"
 #include "MuR/OpMeshRemove.h"
@@ -55,9 +52,6 @@
 #include "MuR/OpMeshOptimizeSkinning.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/Parameters.h"
-#include "MuR/PhysicsBody.h"
-#include "MuR/Skeleton.h"
 #include "MuR/System.h"
 #include "MuR/External/FloatAdapter.h"
 #include "MuR/External/MaterialAdapter.h"
@@ -2112,8 +2106,9 @@ namespace UE::Mutable::Private
 					{
 						TManagedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
 
+						const bool bRemoveAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
 						bool bOutSuccess = false;
-						MeshClipWithMesh(Result.Get(), Source.Get(), Clip.Get(), bOutSuccess);
+						MeshClipWithMesh(Result.Get(), Source.Get(), Clip.Get(), bRemoveAllVerticesCulled, bOutSuccess);
 
 						if (!bOutSuccess)
 						{
