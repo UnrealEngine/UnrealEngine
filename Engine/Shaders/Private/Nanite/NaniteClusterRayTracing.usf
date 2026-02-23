@@ -386,18 +386,18 @@ RWStructuredBuffer<uint> RWClusterCount;
 RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_CLAS_DESC> RWCLASBuildDescs;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
+void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
-	const uint RequestIndex = DispatchThreadId.x;
+	const uint RequestIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
+
+	if (RequestIndex == 0)
+	{
+		RWClusterCount[0] = NumStreamOutRequests;
+	}
 
 	if (RequestIndex >= NumStreamOutRequests)
 	{
 		return;
-	}
-
-	if(DispatchThreadId.x == 0)
-	{
-		RWClusterCount[0] = NumStreamOutRequests;
 	}
 
 	GPU_VIRTUAL_ADDRESS VertexBufferAddress = ResourceAddresses[0];
@@ -505,7 +505,7 @@ StructuredBuffer<FAllocateClustersRequest> AllocateClustersRequests;
 uint NumAllocateClustersRequests;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
+void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const uint RequestIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
@@ -623,7 +623,7 @@ StructuredBuffer<FFreeClustersRequest> FreeClustersRequests;
 uint NumFreeClustersRequests;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void FreeClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
+void FreeClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const uint RequestIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
@@ -690,7 +690,7 @@ RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWDstAddresses;
 RWByteAddressBuffer RWBLASData;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
+void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const uint BLASIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 

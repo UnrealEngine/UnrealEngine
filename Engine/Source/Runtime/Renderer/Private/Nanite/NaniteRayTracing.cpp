@@ -774,27 +774,9 @@ namespace Nanite
 		FNaniteRayTracingStreamOutClusterCS::FPermutationDomain PermutationVector;
 
 		auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingStreamOutClusterCS>(PermutationVector);
-		FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumRequests, FNaniteRayTracingStreamOutClusterCS::ThreadGroupSize);
+		FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(NumRequests, FNaniteRayTracingStreamOutClusterCS::ThreadGroupSize);
 
-		//FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::StreamOutClusters"), ComputeShader, PassParams, GroupCount);
-
-		const FShaderParametersMetadata* ParametersMetadata = FNaniteRayTracingStreamOutClusterCS::FParameters::FTypeInfo::GetStructMetadata();
-		ClearUnusedGraphResources(ComputeShader, ParametersMetadata, PassParams);
-		FComputeShaderUtils::ValidateGroupCount(GroupCount);
-
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("NaniteRayTracing::StreamOutClusters"),
-			ParametersMetadata,
-			PassParams,
-			ERDGPassFlags::Compute,
-			[ParametersMetadata, PassParams, ComputeShader, GroupCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
-			{
-				//FRHIResource* Tmp[2] = {PassParams->RWVertexBuffer->GetParent()->GetRHI(), PassParams->RWIndexBuffer->GetParent()->GetRHI() };
-				//TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(Tmp, 2);
-				//RHICmdList.WriteResourceGPUAddresses(ReferencedResources, PassParams->ResourceAddresses->GetParent()->GetRHI());
-
-				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, ParametersMetadata, *PassParams, GroupCount);
-			});
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::StreamOutClusters"), ComputeShader, PassParams, GroupCount);
 	}
 
 	static FRDGBufferRef ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, TRefCountPtr<FRDGPooledBuffer>& ExternalBuffer, FRDGBufferDesc BufferDesc, const TCHAR* Name, bool bCopy, EAllowShrinking AllowShrinking)
@@ -1981,7 +1963,7 @@ namespace Nanite
 				FNaniteRayTracingResetAllocatorCS::FPermutationDomain PermutationVector;
 
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingResetAllocatorCS>(PermutationVector);
-				FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(CLASPoolSize, FNaniteRayTracingResetAllocatorCS::ThreadGroupSize);
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CLASPoolSize, FNaniteRayTracingResetAllocatorCS::ThreadGroupSize);
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::ResetCLASAllocator"), ComputeShader, PassParameters, GroupCount);
 
@@ -2374,7 +2356,7 @@ namespace Nanite
 			FNaniteRayTracingAllocateClusterCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingAllocateClusterCS>(PermutationVector);
-			FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumInstalledClusters, FNaniteRayTracingAllocateClusterCS::ThreadGroupSize);
+			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(NumInstalledClusters, FNaniteRayTracingAllocateClusterCS::ThreadGroupSize);
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::AllocateClusters"), ComputeShader, PassParameters, GroupCount);
 		}
@@ -2584,7 +2566,7 @@ namespace Nanite
 			FNaniteRayTracingFreeClusterCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingFreeClusterCS>(PermutationVector);
-			FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(PassParameters->NumFreeClustersRequests, 64);
+			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(PassParameters->NumFreeClustersRequests, FNaniteRayTracingFreeClusterCS::ThreadGroupSize);
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::FreeClusters"), ComputeShader, PassParameters, GroupCount);
 		}
