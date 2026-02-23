@@ -695,7 +695,6 @@ ast_declarator_list::ast_declarator_list(ast_fully_specified_type *type)
 {
 	this->type = type;
 	this->invariant = false;
-	this->is_typedef = false;
 }
 
 void ast_jump_statement::print(void) const

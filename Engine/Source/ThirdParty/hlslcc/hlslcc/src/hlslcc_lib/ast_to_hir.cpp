@@ -2998,46 +2998,6 @@ ir_rvalue* ast_declarator_list::hir(exec_list *instructions, struct _mesa_glsl_p
 		return NULL;
 	}
 
-	if (this->is_typedef)
-	{
-		// replace the placeholder types we added in the typedef syntax with their actual types
-
-		decl_type = this->type->specifier->glsl_type(&type_name, state);
-
-		foreach_list_typed(ast_declaration, decl, link, &this->declarations)
-		{
-			const struct glsl_type* aliased_type = decl_type;
-
-			if (decl->is_array)
-			{
-				aliased_type = process_array_type(&loc, decl_type, decl->array_size,
-					state);
-			}
-
-			if (aliased_type != NULL && !aliased_type->is_error())
-			{
-				state->symbols->add_type(decl->identifier, aliased_type);
-			}
-			else
-			{
-				if (type_name != NULL)
-				{
-					_mesa_glsl_error(&loc, state,
-						"invalid type '%s' in typedef of '%s'",
-						type_name, decl->identifier);
-				}
-				else
-				{
-					_mesa_glsl_error(&loc, state,
-						"invalid type in typedef of '%s'",
-						decl->identifier);
-				}
-			}
-		}
-
-		return NULL;
-	}
-
 	check(this->type != NULL);
 	check(!this->invariant);
 
