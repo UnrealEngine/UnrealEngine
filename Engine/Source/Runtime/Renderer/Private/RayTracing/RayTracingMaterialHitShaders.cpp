@@ -922,7 +922,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 			Binding.RecordIndex = BaseRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW;
 			Binding.Geometry = DirtyShaderBinding.RayTracingGeometry;
 			Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
-			Binding.ShaderIndexInPipeline = OpaqueMeshDecalHitGroupIndex;
+			Binding.ShaderIndexInPipeline = HiddenMeshDecalHitGroupIndex;
 			Binding.BindingType = DirtyShaderBinding.BindingType;
 	
 		}
