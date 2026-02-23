@@ -12900,7 +12900,14 @@ int32 FHLSLMaterialTranslator::SubstrateCreateAndRegisterNullMaterial()
 
 FString FHLSLMaterialTranslator::SubstrateGetCastParameterCode(int32 Index, EMaterialValueType DestType)
 {
-	int32 CastParameter = ForceCast(Index, DestType);
+	const int32 CastParameter = ForceCast(Index, DestType);
+
+	// When casting a Texture Object, it will fail to assign a texture uniform to float3
+	if (CastParameter == INDEX_NONE)
+	{
+		return FString();
+	}
+
 	return GetParameterCode(CastParameter);
 }
 
@@ -13306,14 +13313,18 @@ int32 FHLSLMaterialTranslator::SubstrateVolumetricFogCloudBSDF(int32 Albedo, int
 
 int32 FHLSLMaterialTranslator::SubstrateUnlitBSDF(int32 EmissiveColor, int32 TransmittanceColor, int32 Normal, FSubstrateOperator* PromoteToOperator)
 {
+	const FString EmissiveColorCode = SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3);
+	const FString TransmittanceColorCode = SubstrateGetCastParameterCode(TransmittanceColor, MCT_Float3);
+	const FString NormalCode = SubstrateGetCastParameterCode(Normal, MCT_Float3);
+
 	if (PromoteToOperator)
 	{
 		return AddCodeChunk(
 			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateUnlitBSDF(%s, %s, %s), %u, %u, %u, %u)"),
 			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
-			*SubstrateGetCastParameterCode(EmissiveColor,		MCT_Float3),
-			*SubstrateGetCastParameterCode(TransmittanceColor,	MCT_Float3),
-			*SubstrateGetCastParameterCode(Normal,				MCT_Float3),
+			*EmissiveColorCode,
+			*TransmittanceColorCode,
+			*NormalCode,
 			PromoteToOperator->Index,
 			PromoteToOperator->BSDFIndex,
 			PromoteToOperator->LayerDepth,
