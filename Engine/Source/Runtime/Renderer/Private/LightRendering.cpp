@@ -3816,6 +3816,7 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, SceneStencilTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NaniteShadingMask)
+		SHADER_PARAMETER(uint32, bStencilHasCastShadowBit)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -3853,7 +3854,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 	{
 		if (View.bUsesLightingChannels
 			|| (GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && Lumen::IsUsingDistanceFieldRepresentationBit(View))
-			|| (MegaLights::IsEnabled(*View.Family) && MegaLights::IsUsingRayTracingRepresentationBit()))
+			|| (MegaLights::IsEnabled(*View.Family)))
 		{
 			bNeedToCopyStencilToTexture = true;
 		}
@@ -3887,6 +3888,10 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 			PassParameters->SceneStencilTexture = SceneStencilTexture;
 			PassParameters->NaniteShadingMask = bNaniteComposite ? NaniteShadingMasks[ViewIndex] : nullptr;
 			PassParameters->View = View.GetShaderParameters();
+
+			// Substrate with DBuffer reuses STENCIL_CAST_SHADOW_BIT_ID as STENCIL_SUBSTRATE_RECEIVE_DBUFFER_NORMAL_BIT_ID so we can't read that bit
+			const static bool bSubstrateDGufferPassEnabled = Substrate::IsSubstrateEnabled() && Substrate::IsDBufferPassEnabled(GShaderPlatformForFeatureLevel[FeatureLevel]);
+			PassParameters->bStencilHasCastShadowBit = bSubstrateDGufferPassEnabled ? 0 : 1;
 
 			const FScreenPassTextureViewport Viewport(LightingChannelsTexture, View.ViewRect);
 

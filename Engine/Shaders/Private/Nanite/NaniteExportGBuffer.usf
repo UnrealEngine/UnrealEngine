@@ -110,11 +110,13 @@ void EmitSceneDepthPS(
 		const uint ShadingBin					= GetMaterialShadingBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex);
 		const bool bIsDecalReceiver				= (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_DECAL_RECEIVER) != 0 && View.ShowDecalsMask > 0;
 		const bool bHasRayTracingRepresentation	= (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_RAY_TRACING_REPRESENTATION) != 0;
+		const bool bCastShadow					= (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0;
 		OutShadingMask = PackShadingMask(
 			ShadingBin,
 			D3D12_SHADING_RATE_1X1,
 			bIsDecalReceiver,
 			bHasRayTracingRepresentation,
+			bCastShadow,
 			GetPrimitive_LightingChannelMask_FromFlags(PrimitiveData.Flags)
 		);
 #endif

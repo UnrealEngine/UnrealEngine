@@ -800,6 +800,7 @@ struct FShadingMask
 	bool bIsNanitePixel;
 	bool bIsDecalReceiver;
 	bool bHasRayTracingRepresentation;
+	bool bCastShadow;
 	uint LightingChannels;
 	uint ShadingBin;
 	uint ShadingRate;
@@ -810,6 +811,7 @@ uint PackShadingMask(
 	uint ShadingRate,
 	bool bIsDecalReceiver,
 	bool bHasRayTracingRepresentation,
+	bool bCastShadow,
 	uint LightingChannels
 )
 {
@@ -818,7 +820,8 @@ uint PackShadingMask(
 	Packed |= (BitFieldMaskU32(14, 4) & (ShadingBin << 4u));
 	Packed |= select(bIsDecalReceiver, 1u << 18u, 0u);
 	Packed |= select(bHasRayTracingRepresentation, 1u << 19u, 0u);
-	Packed |= (BitFieldMaskU32(4, 20) & (ShadingRate << 20u)); // 4 bits for 2x2 tier2 VRS
+	Packed |= select(bCastShadow, 1u << 20u, 0u);
+	Packed |= (BitFieldMaskU32(4, 21) & (ShadingRate << 21u)); // 4 bits for 2x2 tier2 VRS
 	return Packed;
 }
 
@@ -829,6 +832,7 @@ uint PackShadingMask(FShadingMask Mask)
 		Mask.ShadingRate,
 		Mask.bIsDecalReceiver,
 		Mask.bHasRayTracingRepresentation,
+		Mask.bCastShadow,
 		Mask.LightingChannels
 	);
 }
@@ -841,7 +845,8 @@ FShadingMask UnpackShadingMask(uint Packed)
 	UnpackedMask.ShadingBin						= BitFieldExtractU32(Packed.x, 14,  4);
 	UnpackedMask.bIsDecalReceiver				= BitFieldExtractU32(Packed.x,  1, 18) != 0;
 	UnpackedMask.bHasRayTracingRepresentation	= BitFieldExtractU32(Packed.x,  1, 19) != 0;
-	UnpackedMask.ShadingRate					= BitFieldExtractU32(Packed.x,  4, 20);
+	UnpackedMask.bCastShadow					= BitFieldExtractU32(Packed.x,  1, 20) != 0;
+	UnpackedMask.ShadingRate					= BitFieldExtractU32(Packed.x,  4, 21);
 	return UnpackedMask;
 }
 

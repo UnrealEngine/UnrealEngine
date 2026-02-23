@@ -216,9 +216,14 @@ Texture2D<UNORM float3> DownsampledSceneWorldNormal;
 
 float HairScreenTraceBias;
 
-bool HasRaytracingRepresentation(uint2 PixelCoord)
+bool CastShadow(uint SceneLightingChannelsMask)
 {
-	return (SceneLightingChannels[PixelCoord] & (1 << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT)) != 0;
+	return (SceneLightingChannelsMask & (1 << LIGHTING_CHANNELS_TEXTURE_CAST_SHADOWS_BIT)) != 0;
+}
+
+bool HasRaytracingRepresentation(uint SceneLightingChannelsMask)
+{
+	return (SceneLightingChannelsMask & (1 << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT)) != 0;
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -296,8 +301,9 @@ void ScreenSpaceRayTraceLightSamplesCS(
 			bHit = bHit && !bUncertain;
 
 			const float2 HitScreenCoord = HitUVz.xy * View.BufferSizeAndInvSize.xy;
+			const uint SceneLightingChannelsMask = SceneLightingChannels[HitScreenCoord];
 
-			if (UseRayTracingRepresentationBit && !bFirstPerson && HitUVz.z < HitTileZ && !HasRaytracingRepresentation(HitScreenCoord))
+			if (UseRayTracingRepresentationBit && !bFirstPerson && HitUVz.z < HitTileZ && !HasRaytracingRepresentation(SceneLightingChannelsMask))
 			{
 				const float HitSceneDepth = ConvertFromDeviceZ(HitTileZ);
 				const float RaySceneDepth = ConvertFromDeviceZ(HitUVz.z);
@@ -305,11 +311,15 @@ void ScreenSpaceRayTraceLightSamplesCS(
 				bHit = HitSceneDepth < RaySceneDepth && (RaySceneDepth - HitSceneDepth) < RelativeDepthThicknessNoFallback * max(HitSceneDepth, .00001f);
 			}
 
-			if (bSceneLightingChannelsValid)
+			if (bHit && !CastShadow(SceneLightingChannelsMask))
 			{
-				const uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
-				const uint PrimLightingChannelMask = GetSceneLightingChannel(HitScreenCoord);
-				if((PrimLightingChannelMask & LightingChannelMask) == 0)
+				bHit = false;
+			}
+
+			if (bHit && bSceneLightingChannelsValid)
+			{
+				const uint LightLightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
+				if((SceneLightingChannelsMask & LightLightingChannelMask) == 0)
 				{
 					bHit = false;
 				}

@@ -6,7 +6,7 @@
 * Stencil layout during basepass / deferred decals:
 *		BIT ID    | USE
 *		[0]       | sandbox bit (bit to be use by any rendering passes, but must be properly reset to 0 after using)
-*		[1]       | unallocated
+*		[1]       | Cast Shadow
 *		[2]       | Ray Tracing Representation
 *		[3]       | Temporal AA mask for translucent object.
 *		[4]       | Lighting channels
@@ -19,6 +19,7 @@
 */
 #define STENCIL_SANDBOX_BIT_ID							0
 // Must match usf
+#define STENCIL_CAST_SHADOW_BIT_ID						1
 #define STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID		2
 #define STENCIL_TEMPORAL_RESPONSIVE_AA_BIT_ID			3
 #define STENCIL_LIGHTING_CHANNELS_BIT_ID				4

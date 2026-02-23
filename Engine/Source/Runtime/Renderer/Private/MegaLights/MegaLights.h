@@ -51,7 +51,6 @@ namespace MegaLights
 	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily);
 	bool IsUsingLightFunctions(const FSceneViewFamily& ViewFamily);
 	bool IsUsingLightingChannels();
-	bool IsUsingRayTracingRepresentationBit();
 
 	bool IsSoftwareRayTracingSupported(const FSceneViewFamily& ViewFamily);
 	bool IsHardwareRayTracingSupported(const FSceneViewFamily& ViewFamily);

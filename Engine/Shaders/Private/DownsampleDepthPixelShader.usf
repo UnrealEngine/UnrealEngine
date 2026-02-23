@@ -111,7 +111,10 @@ void Main(
 #endif
 
 // Must match C++
-#define STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID 2
+#define STENCIL_CAST_SHADOW_BIT						1
+#define STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID	2
+
+uint bStencilHasCastShadowBit;
 
 void CopyStencilToLightingChannelsPS(  
 	noperspective float4 InUV : TEXCOORD0,
@@ -122,7 +125,8 @@ void CopyStencilToLightingChannelsPS(
 	uint2 IntUV = (uint2)((float2)InUV.xy * (float2)View.BufferSizeAndInvSize.xy);
 
 	uint LightingChannels = 0;
-	uint HasRaytracingRepresentationMask = 0;
+	bool bHasRaytracingRepresentation = true;
+	bool bCastShadow = true;
 
 #if NANITE_COMPOSITE
 	FShadingMask UnpackedMask = UnpackShadingMask(NaniteShadingMask.Load(uint3(IntUV, 0)));
@@ -130,7 +134,8 @@ void CopyStencilToLightingChannelsPS(
 	if (UnpackedMask.bIsNanitePixel)
 	{
 		LightingChannels = UnpackedMask.LightingChannels;
-		HasRaytracingRepresentationMask = (select(UnpackedMask.bHasRayTracingRepresentation, 1u, 0u) << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT);
+		bHasRaytracingRepresentation = UnpackedMask.bHasRayTracingRepresentation;
+		bCastShadow = UnpackedMask.bCastShadow;
 	}
 	else
 #endif
@@ -139,8 +144,18 @@ void CopyStencilToLightingChannelsPS(
 		const uint ShiftedStencil = Stencil >> STENCIL_LIGHTING_CHANNELS_SHIFT;
 		// Flip the lowest channel bit, it was stored inverted so we can clear stencil to 0 as a default
 		LightingChannels = (ShiftedStencil & 0x6) | (~ShiftedStencil & 0x1);
-		HasRaytracingRepresentationMask = ((Stencil >> STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID) & 0x1) << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT;
+
+		bHasRaytracingRepresentation = (Stencil >> STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID) & 0x1;
+
+		if (bStencilHasCastShadowBit)
+		{
+			bCastShadow = (Stencil >> STENCIL_CAST_SHADOW_BIT) & 0x1;
+		}
 	}
 
-	OutValue = LightingChannels | HasRaytracingRepresentationMask;
+	uint CombinedMask = LightingChannels;
+	CombinedMask |= bCastShadow ? (1u << LIGHTING_CHANNELS_TEXTURE_CAST_SHADOWS_BIT) : 0;
+	CombinedMask |= bHasRaytracingRepresentation ? (1u << STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID) : 0;
+
+	OutValue = CombinedMask;
 }
