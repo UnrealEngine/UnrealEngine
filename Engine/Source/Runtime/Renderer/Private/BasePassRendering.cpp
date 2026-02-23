@@ -980,7 +980,7 @@ void ModifyBasePassCSPSCompilationEnvironment(const FMeshMaterialShaderPermutati
 	const bool bEnableSkyLight = bMaterialIsLit && (bProjectEnableSkyLight || bShaderPlatformUsesForward || bMaterialIsTranslucent || bMaterialIsSingleLayerWater);
 	OutEnvironment.SetDefine(TEXT("ENABLE_SKY_LIGHT"), bEnableSkyLight);
 
-	const bool bSupportVirtualShadowMap = IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	const bool bSupportVirtualShadowMap = DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
 	if (bSupportVirtualShadowMap && (bMaterialIsTranslucent || bMaterialIsSingleLayerWater))
 	{
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
