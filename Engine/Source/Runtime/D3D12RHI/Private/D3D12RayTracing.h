@@ -182,8 +182,6 @@ public:
 
 	static constexpr uint32 IndicesPerPrimitive = 3; // Triangle geometry only
 
-	static FBufferRHIRef NullTransformBuffer; // Null transform for hidden sections
-
 	TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffers[MAX_NUM_GPUS];
 
 	bool bRegisteredAsRenameListener[MAX_NUM_GPUS];
@@ -198,11 +196,6 @@ public:
 
 	FDebugName DebugName;
 	FName OwnerName;		// Store the path name of the owner object for resource tracking
-
-	// Array of geometry descriptions, one per segment (single-segment geometry is a common case).
-	// Only references CPU-accessible structures (no GPU resources).
-	// Used as a template for BuildAccelerationStructure() later.
-	TArray<D3D12_RAYTRACING_GEOMETRY_DESC, TInlineAllocator<1>> GeometryDescs;
 
 	uint64 AccelerationStructureCompactedSize = 0;
 		
