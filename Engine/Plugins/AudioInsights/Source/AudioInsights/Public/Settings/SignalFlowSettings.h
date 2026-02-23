@@ -12,38 +12,18 @@
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
-/** ESignalFlowHorizontalJustification
+/** ESignalFlowJustification
  *
- * Where the nodes in the signal flow graph are aligned when viewed in horizontal mode
+ * Where the nodes in the signal flow graph are aligned
  */
 UENUM(BlueprintType)
-enum class ESignalFlowHorizontalJustification : uint8
+enum class ESignalFlowJustification : uint8
 {
-	/** Position nodes towards the bottom */
-	Bottom		UMETA(DisplayName = "Bottom"),
+	/** Position nodes towards one edge of the graph */
+	Edge		UMETA(DisplayName = "Edge"),
 
-	/** Position nodes around the center */
-	Center		UMETA(DisplayName = "Center"),
-
-	/** Position nodes towards the top */
-	Top			UMETA(DisplayName = "Top")
-};
-
-/** ESignalFlowVerticalJustification
- *
- * Where the nodes in the signal flow graph are aligned when viewed in vertical mode
- */
-UENUM(BlueprintType)
-enum class ESignalFlowVerticalJustification : uint8
-{
-	/** Position nodes towards the left */
-	Left		UMETA(DisplayName = "Left"),
-
-	/** Position nodes around the center */
-	Center		UMETA(DisplayName = "Center"),
-
-	/** Position nodes towards the right */
-	Right		UMETA(DisplayName = "Right")
+	/** Position nodes around the center of the graph */
+	Center		UMETA(DisplayName = "Center")
 };
 
 USTRUCT()
@@ -116,13 +96,9 @@ struct FSignalFlowSettings
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bPauseGraphOnSelect = false;
 
-	/** Where the nodes in the signal flow graph are aligned when viewed in horizontal mode */
-	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (DisplayName = "Horizontal Graph Justification"))
-	ESignalFlowHorizontalJustification HorizontalGraphJustification = ESignalFlowHorizontalJustification::Top;
-
-	/** Where the nodes in the signal flow graph are aligned when viewed in vertical mode */
-	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (DisplayName = "Vertical Graph Justification"))
-	ESignalFlowVerticalJustification VerticalGraphJustification = ESignalFlowVerticalJustification::Left;
+	/** Where the nodes in the signal flow graph are aligned */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (DisplayName = "Graph Justification"))
+	ESignalFlowJustification GraphJustification = ESignalFlowJustification::Edge;
 
 	/** Toggles visibility of node details. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)

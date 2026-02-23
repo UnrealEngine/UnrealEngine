@@ -292,40 +292,16 @@ namespace UE::Audio::Insights
 			FIsActionChecked::CreateLambda([this]() { return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == Orient_Horizontal; }));
 
 		CommandList->MapAction(
-			Commands.GetJustifyBottomCommand(),
-			FExecuteAction::CreateLambda([this]() { SetHorizontalJustification(ESignalFlowHorizontalJustification::Bottom); }),
-			FCanExecuteAction::CreateLambda([this](){ return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal; }),
-			FIsActionChecked::CreateLambda([this]() { return HorizontalGraphJustification == ESignalFlowHorizontalJustification::Bottom; }));
+			Commands.GetJustifyEdgeCommand(),
+			FExecuteAction::CreateLambda([this]() { SetJustification(ESignalFlowJustification::Edge); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return GraphJustification == ESignalFlowJustification::Edge; }));
 
 		CommandList->MapAction(
-			Commands.GetJustifyHorizontalCenterCommand(),
-			FExecuteAction::CreateLambda([this]() { SetHorizontalJustification(ESignalFlowHorizontalJustification::Center); }),
-			FCanExecuteAction::CreateLambda([this]() { return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal; }),
-			FIsActionChecked::CreateLambda([this]() { return HorizontalGraphJustification == ESignalFlowHorizontalJustification::Center; }));
-
-		CommandList->MapAction(
-			Commands.GetJustifyTopCommand(),
-			FExecuteAction::CreateLambda([this]() { SetHorizontalJustification(ESignalFlowHorizontalJustification::Top); }),
-			FCanExecuteAction::CreateLambda([this]() { return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal; }),
-			FIsActionChecked::CreateLambda([this]() { return HorizontalGraphJustification == ESignalFlowHorizontalJustification::Top; }));
-
-		CommandList->MapAction(
-			Commands.GetJustifyLeftCommand(),
-			FExecuteAction::CreateLambda([this]() { SetVerticalJustification(ESignalFlowVerticalJustification::Left); }),
-			FCanExecuteAction::CreateLambda([this]() { return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Vertical; }),
-			FIsActionChecked::CreateLambda([this]() { return VerticalGraphJustification == ESignalFlowVerticalJustification::Left; }));
-
-		CommandList->MapAction(
-			Commands.GetJustifyVerticalCenterCommand(),
-			FExecuteAction::CreateLambda([this]() { SetVerticalJustification(ESignalFlowVerticalJustification::Center); }),
-			FCanExecuteAction::CreateLambda([this]() { return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Vertical; }),
-			FIsActionChecked::CreateLambda([this]() { return VerticalGraphJustification == ESignalFlowVerticalJustification::Center; }));
-
-		CommandList->MapAction(
-			Commands.GetJustifyRightCommand(),
-			FExecuteAction::CreateLambda([this]() { SetVerticalJustification(ESignalFlowVerticalJustification::Right); }),
-			FCanExecuteAction::CreateLambda([this]() { return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Vertical; }),
-			FIsActionChecked::CreateLambda([this]() { return VerticalGraphJustification == ESignalFlowVerticalJustification::Right; }));
+			Commands.GetJustifyCenterCommand(),
+			FExecuteAction::CreateLambda([this]() { SetJustification(ESignalFlowJustification::Center); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return GraphJustification == ESignalFlowJustification::Center; }));
 
 		CommandList->MapAction(
 			Commands.GetShowNodeDetailsCommand(),
@@ -553,59 +529,38 @@ namespace UE::Audio::Insights
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			[
-				SNew(SSegmentedControl<ESignalFlowHorizontalJustification>)
-				.Visibility_Lambda([this]()
-				{
-					return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal
-																										? EVisibility::Visible
-																										: EVisibility::Collapsed;
-				})
-				.OnValueChanged(this, &FSignalFlowDashboardViewFactory::SetHorizontalJustification)
+				SNew(SSegmentedControl<ESignalFlowJustification>)
+				.OnValueChanged(this, &FSignalFlowDashboardViewFactory::SetJustification)
 				.Value_Lambda([this]
 				{
-					return HorizontalGraphJustification;
+					return GraphJustification;
 				})
-					
-				+ SSegmentedControl<ESignalFlowHorizontalJustification>::Slot(ESignalFlowHorizontalJustification::Bottom)
-				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_HorizontalJustification_Bottom_Tooltip", "Position nodes towards the bottom."))
-				.Icon(FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignHorizontalBottom"))
-				
-				+ SSegmentedControl<ESignalFlowHorizontalJustification>::Slot(ESignalFlowHorizontalJustification::Center)
-				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_HorizontalJustification_Center_Tooltip", "Position nodes around the center."))
-				.Icon(FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignHorizontalCenter"))
 
-				+ SSegmentedControl<ESignalFlowHorizontalJustification>::Slot(ESignalFlowHorizontalJustification::Top)
-				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_HorizontalJustification_Top_Tooltip", "Position nodes towards the top."))
-				.Icon(FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignHorizontalTop"))
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SSegmentedControl<ESignalFlowVerticalJustification>)
-				.Visibility_Lambda([this]()
+				+ SSegmentedControl<ESignalFlowJustification>::Slot(ESignalFlowJustification::Edge)
+				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_Justification_Top_Tooltip", "Position nodes towards one edge of the graph."))
+				.Icon_Lambda([this]() -> const FSlateBrush*
 				{
-					return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Vertical
-																										? EVisibility::Visible
-																										: EVisibility::Collapsed;
-				})
-				.OnValueChanged(this, &FSignalFlowDashboardViewFactory::SetVerticalJustification)
-				.Value_Lambda([this]
-				{
-					return VerticalGraphJustification;
-				})
-					
-				+ SSegmentedControl<ESignalFlowVerticalJustification>::Slot(ESignalFlowVerticalJustification::Left)
-				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_VerticalJustification_Left_Tooltip", "Position nodes towards the left."))
-				.Icon(FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignVerticalLeft"))
-				
-				+ SSegmentedControl<ESignalFlowVerticalJustification>::Slot(ESignalFlowVerticalJustification::Center)
-				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_VerticalJustification_Center_Tooltip", "Position nodes around the center."))
-				.Icon(FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignVerticalCenter"))
+					if (!GraphWidgetContents.IsValid())
+					{
+						return nullptr;
+					}
 
-				+ SSegmentedControl<ESignalFlowVerticalJustification>::Slot(ESignalFlowVerticalJustification::Right)
-				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_VerticalJustification_Right_Tooltip", "Position nodes towards the right."))
-				.Icon(FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignVerticalRight"))
+					return GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal ? FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignHorizontalTop")
+																										 : FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignVerticalLeft");
+				})
+
+				+ SSegmentedControl<ESignalFlowJustification>::Slot(ESignalFlowJustification::Center)
+				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_Justification_Center_Tooltip", "Position nodes around the center of the graph."))
+				.Icon_Lambda([this]() -> const FSlateBrush*
+				{
+					if (!GraphWidgetContents.IsValid())
+					{
+						return nullptr;
+					}
+
+					return GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal ? FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignHorizontalCenter")
+																										 : FSlateStyle::Get().GetBrush("AudioInsights.Icon.SignalFlow.AlignVerticalCenter");
+				})
 			]
 		];
 	}
@@ -630,15 +585,9 @@ namespace UE::Audio::Insights
 			MenuBuilder.AddMenuEntry(Commands.GetPauseOnSelectCommand());
 			MenuBuilder.AddSubMenu
 			(
-				LOCTEXT("AudioDashboard_SignalFlow_Settings_HorizontalJustification", "Horizontal Graph Justification"),
-				LOCTEXT("AudioDashboard_SignalFlow_Settings_HorizontalJustificationTooltip", "Choose where nodes are aligned when viewing the signal flow graph in horizontal mode."),
-				FNewMenuDelegate::CreateRaw(this, &FSignalFlowDashboardViewFactory::BuildHorizontalJustificationMenuContent)
-			);
-			MenuBuilder.AddSubMenu
-			(
-				LOCTEXT("AudioDashboard_SignalFlow_Settings_VerticalJustification", "Vertical Graph Justification"),
-				LOCTEXT("AudioDashboard_SignalFlow_Settings_VerticalJustificationTooltip", "Choose where nodes are aligned when viewing the signal flow graph in vertical mode."),
-				FNewMenuDelegate::CreateRaw(this, &FSignalFlowDashboardViewFactory::BuildVerticalJustificationMenuContent)
+				LOCTEXT("AudioDashboard_SignalFlow_Settings_Justification", "Graph Justification"),
+				LOCTEXT("AudioDashboard_SignalFlow_Settings_JustificationTooltip", "Choose where nodes are aligned when viewing the signal flow graph."),
+				FNewMenuDelegate::CreateRaw(this, &FSignalFlowDashboardViewFactory::BuildJustificationMenuContent)
 			);
 
 			MenuBuilder.AddMenuEntry(Commands.GetShowNodeDetailsCommand());
@@ -655,22 +604,12 @@ namespace UE::Audio::Insights
 		return MenuBuilder.MakeWidget();
 	}
 
-	void FSignalFlowDashboardViewFactory::BuildHorizontalJustificationMenuContent(FMenuBuilder& OutMenuBuilder)
+	void FSignalFlowDashboardViewFactory::BuildJustificationMenuContent(FMenuBuilder& OutMenuBuilder)
 	{
 		const FSignalFlowEditorCommands& Commands = FSignalFlowEditorCommands::Get();
 
-		OutMenuBuilder.AddMenuEntry(Commands.GetJustifyBottomCommand());
-		OutMenuBuilder.AddMenuEntry(Commands.GetJustifyHorizontalCenterCommand());
-		OutMenuBuilder.AddMenuEntry(Commands.GetJustifyTopCommand());
-	}
-
-	void FSignalFlowDashboardViewFactory::BuildVerticalJustificationMenuContent(FMenuBuilder& OutMenuBuilder)
-	{
-		const FSignalFlowEditorCommands& Commands = FSignalFlowEditorCommands::Get();
-
-		OutMenuBuilder.AddMenuEntry(Commands.GetJustifyLeftCommand());
-		OutMenuBuilder.AddMenuEntry(Commands.GetJustifyVerticalCenterCommand());
-		OutMenuBuilder.AddMenuEntry(Commands.GetJustifyRightCommand());
+		OutMenuBuilder.AddMenuEntry(Commands.GetJustifyEdgeCommand());
+		OutMenuBuilder.AddMenuEntry(Commands.GetJustifyCenterCommand());
 	}
 
 	void FSignalFlowDashboardViewFactory::BuildNodeDetailFiltersMenuContent(FMenuBuilder& OutMenuBuilder)
@@ -906,20 +845,9 @@ namespace UE::Audio::Insights
 		TimingViewExtender.ResumeTimeMarker();
 	}
 
-	void FSignalFlowDashboardViewFactory::SetHorizontalJustification(const ESignalFlowHorizontalJustification Justification)
+	void FSignalFlowDashboardViewFactory::SetJustification(const ESignalFlowJustification Justification)
 	{
-		HorizontalGraphJustification = Justification;
-
-#if WITH_EDITOR
-		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
-#endif // WITH_EDITOR
-
-		OnRequestGraphRefresh();
-	}
-
-	void FSignalFlowDashboardViewFactory::SetVerticalJustification(const ESignalFlowVerticalJustification Justification)
-	{
-		VerticalGraphJustification = Justification;
+		GraphJustification = Justification;
 
 #if WITH_EDITOR
 		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
@@ -2005,15 +1933,15 @@ namespace UE::Audio::Insights
 			{
 				const TArray<int32> PrevRowOfIndexes = NodeIndexRows[PreviousRowsIndex];
 
-				TOptional<float> PrevXPos;
+				TArray<TSharedPtr<ISignalFlowNode>> PrevPositionedNodesInRow;
 				for (int32 NodeIndexInRow = 0; NodeIndexInRow < PrevRowOfIndexes.Num(); ++NodeIndexInRow)
 				{
 					const TSharedPtr<ISignalFlowNode>& Node = FilteredGraphNodes[PrevRowOfIndexes[NodeIndexInRow]];
 
 					if (Node.IsValid())
 					{
-						CalcXPositionForNode(Node, Node->FilteredInputs, PrevXPos, GraphOrientation);
-						PrevXPos = Node->XPos;
+						CalcXPositionForNode(Node, Node->FilteredInputs, NodeIndexInRow, PrevPositionedNodesInRow);
+						PrevPositionedNodesInRow.Add(Node);
 					}
 				}
 			}
@@ -2021,14 +1949,14 @@ namespace UE::Audio::Insights
 		else
 		{
 			// Process just this row - moving nodes relative to their outputs
-			TOptional<float> PrevXPos;
+			TArray<TSharedPtr<ISignalFlowNode>> PrevPositionedNodesInRow;
 			for (int32 NodeIndexInRow = 0; NodeIndexInRow < RowToProcess.Num(); ++NodeIndexInRow)
 			{
 				TSharedPtr<ISignalFlowNode>& Node = FilteredGraphNodes[RowToProcess[NodeIndexInRow]];
 				if (Node.IsValid())
 				{
-					CalcXPositionForNode(Node, Node->FilteredOutputs, PrevXPos, GraphOrientation);
-					PrevXPos = Node->XPos;
+					CalcXPositionForNode(Node, Node->FilteredOutputs, NodeIndexInRow, PrevPositionedNodesInRow);
+					PrevPositionedNodesInRow.Add(Node);
 				}
 			}
 		}
@@ -2051,141 +1979,85 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FSignalFlowDashboardViewFactory::CalcXPositionForNode(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TOptional<float>& PrevXPos, const EOrientation GraphOrientation)
+	void FSignalFlowDashboardViewFactory::CalcXPositionForNode(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const int32 NodeIndexInRow, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodesInRow)
 	{
-		switch (GraphOrientation)
+		switch (GraphJustification)
 		{
-			case EOrientation::Orient_Horizontal:
+		case ESignalFlowJustification::Edge:
+			AlignNodeTowardsEdge(Node, NodeIndexInRow);
+			break;
 
-				switch (HorizontalGraphJustification)
-				{
-					case ESignalFlowHorizontalJustification::Bottom:
-						AlignNodeTowardsMaxX(Node, NodesToPositionRelativeTo, PrevXPos);
-						break;
-
-					case ESignalFlowHorizontalJustification::Center:
-						AlignNodeTowardsCenterX(Node, NodesToPositionRelativeTo, PrevXPos);
-						break;
-
-					case ESignalFlowHorizontalJustification::Top:
-						AlignNodeTowardsLowestX(Node, NodesToPositionRelativeTo, PrevXPos);
-						break;
-				}
-
-				break;
-
-			case EOrientation::Orient_Vertical:
-
-				switch (VerticalGraphJustification)
-				{
-				case ESignalFlowVerticalJustification::Left:
-					AlignNodeTowardsLowestX(Node, NodesToPositionRelativeTo, PrevXPos);
-					break;
-
-				case ESignalFlowVerticalJustification::Center:
-					AlignNodeTowardsCenterX(Node, NodesToPositionRelativeTo, PrevXPos);
-					break;
-
-				case ESignalFlowVerticalJustification::Right:
-					AlignNodeTowardsMaxX(Node, NodesToPositionRelativeTo, PrevXPos);
-					break;
-				}
-
-				break;
+		case ESignalFlowJustification::Center:
+			AlignNodeTowardsCenter(Node, NodesToPositionRelativeTo, PrevPositionedNodesInRow);
+			break;
 		}
 	}
 
-	void FSignalFlowDashboardViewFactory::AlignNodeTowardsCenterX(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TOptional<float>& PrevXPos)
+	void FSignalFlowDashboardViewFactory::AlignNodeTowardsEdge(const TSharedPtr<ISignalFlowNode>& Node, const int32 NodeIndexInRow)
 	{
-		if (!Node.IsValid() || NodesToPositionRelativeTo.IsEmpty())
+		if (Node.IsValid())
+		{
+			Node->XPos = NodeIndexInRow;
+		}
+	}
+
+	void FSignalFlowDashboardViewFactory::AlignNodeTowardsCenter(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodesInRow)
+	{
+		if (!Node.IsValid())
 		{
 			return;
 		}
 
-		float TotalXPositions = 0.0f;
-		for (int32 AligningNodeIndex = 0; AligningNodeIndex < NodesToPositionRelativeTo.Num(); ++AligningNodeIndex)
+		if (NodesToPositionRelativeTo.IsEmpty())
 		{
-			TSharedPtr<ISignalFlowNode>* AliningNode = FilteredEntries.Find(NodesToPositionRelativeTo[AligningNodeIndex]);
-			if (AliningNode && AliningNode->IsValid())
+			// If no nodes are present to position this node relative to, it may be that this node has no inputs/outputs
+			// In this case, position this just next to the previously placed node
+			if (PrevPositionedNodesInRow.IsEmpty() || !PrevPositionedNodesInRow.Last().IsValid())
 			{
-				TotalXPositions += (*AliningNode)->XPos;
+				Node->XPos = 0.0f;
 			}
-		}
-
-		const float AverageXPosition = TotalXPositions / NodesToPositionRelativeTo.Num();
-
-		if (PrevXPos.IsSet())
-		{
-			Node->XPos = FMath::Max(AverageXPosition, PrevXPos.GetValue() + 1.0f);
+			else
+			{
+				Node->XPos = PrevPositionedNodesInRow.Last()->XPos + 1.0f;
+			}
 		}
 		else
 		{
+			// Position this node in the average position of the nodes we are positioning relative to
+			float TotalXPositions = 0.0f;
+			for (int32 AligningNodeIndex = 0; AligningNodeIndex < NodesToPositionRelativeTo.Num(); ++AligningNodeIndex)
+			{
+				TSharedPtr<ISignalFlowNode>* AliningNode = FilteredEntries.Find(NodesToPositionRelativeTo[AligningNodeIndex]);
+				if (AliningNode && AliningNode->IsValid())
+				{
+					TotalXPositions += (*AliningNode)->XPos;
+				}
+			}
+
+			// We use Floor(Av X 2) / 2 to snap the node's position on a grid with spacing 0.5 between cells
+			const float AverageXPosition = FMath::Floor((TotalXPositions / NodesToPositionRelativeTo.Num()) * 2.0f) * 0.5f;
 			Node->XPos = AverageXPosition;
-		}
-	}
 
-	void FSignalFlowDashboardViewFactory::AlignNodeTowardsLowestX(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TOptional<float>& PrevXPos)
-	{
-		if (!Node.IsValid() || NodesToPositionRelativeTo.IsEmpty())
-		{
-			return;
-		}
-
-		TSharedPtr<ISignalFlowNode> NodeToAlignWith = nullptr;
-		float MinXPos = TNumericLimits<float>::Max();
-		for (int32 AligningNodeIndex = 0; AligningNodeIndex < NodesToPositionRelativeTo.Num(); ++AligningNodeIndex)
-		{
-			TSharedPtr<ISignalFlowNode>* AliningNode = FilteredEntries.Find(NodesToPositionRelativeTo[AligningNodeIndex]);
-			if (AliningNode && AliningNode->IsValid() && (*AliningNode)->XPos < MinXPos)
+			// Now ensure any nodes placed previously are shifted if they overlap the new node.
+			// We want to maintain the order that nodes are drawn in the graph
+			// Run backwards, ensuring at least a distance of 1.0 between nodes, until we don't detect any further overlaps
+			float ShiftXPosition = AverageXPosition - 1.0f;
+			for (int32 RevIndex = PrevPositionedNodesInRow.Num() - 1; RevIndex >= 0; --RevIndex)
 			{
-				NodeToAlignWith = (*AliningNode);
-				MinXPos = (*AliningNode)->XPos;
+				const TSharedPtr<ISignalFlowNode> PrevNode = PrevPositionedNodesInRow[RevIndex];
+				if (PrevNode.IsValid() && PrevNode->XPos > ShiftXPosition)
+				{
+					PrevNode->XPos = ShiftXPosition;
+					ShiftXPosition -= 1.0f;
+				}
+				else
+				{
+					// No more overlaps detected, early out
+					break;
+				}
 			}
 		}
-
-		if (NodeToAlignWith.IsValid())
-		{
-			if (PrevXPos.IsSet())
-			{
-				Node->XPos = FMath::Max(NodeToAlignWith->XPos, PrevXPos.GetValue() + 1.0f);
-			}
-			else
-			{
-				Node->XPos = NodeToAlignWith->XPos;
-			}
-		}
-	}
-
-	void FSignalFlowDashboardViewFactory::AlignNodeTowardsMaxX(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TOptional<float>& PrevXPos)
-	{
-		if (!Node.IsValid() || NodesToPositionRelativeTo.IsEmpty())
-		{
-			return;
-		}
-
-		TSharedPtr<ISignalFlowNode> NodeToAlignWith = nullptr;
-		float MaxXPos = TNumericLimits<float>::Lowest();
-		for (int32 AligningNodeIndex = 0; AligningNodeIndex < NodesToPositionRelativeTo.Num(); ++AligningNodeIndex)
-		{
-			TSharedPtr<ISignalFlowNode>* AliningNode = FilteredEntries.Find(NodesToPositionRelativeTo[AligningNodeIndex]);
-			if (AliningNode && AliningNode->IsValid() && (*AliningNode)->XPos > MaxXPos)
-			{
-				NodeToAlignWith = (*AliningNode);
-				MaxXPos = (*AliningNode)->XPos;
-			}
-		}
-
-		if (NodeToAlignWith.IsValid())
-		{
-			if (PrevXPos.IsSet())
-			{
-				Node->XPos = FMath::Max(NodeToAlignWith->XPos, PrevXPos.GetValue() + 1.0f);
-			}
-			else
-			{
-				Node->XPos = NodeToAlignWith->XPos;
-			}
-		}
+		
 	}
 
 #if WITH_EDITOR
@@ -2203,8 +2075,7 @@ namespace UE::Audio::Insights
 		}
 
 		bPauseGraphOnSelect = InSettings.bPauseGraphOnSelect;
-		HorizontalGraphJustification = InSettings.HorizontalGraphJustification;
-		VerticalGraphJustification = InSettings.VerticalGraphJustification;
+		GraphJustification = InSettings.GraphJustification;
 		bShowNodeDetails = InSettings.bShowNodeDetails;
 		NodeDetailFilters = InSettings.NodeDetailFilters;
 		bDisplayAmpPeakInDb = InSettings.AmplitudeDisplayMode == EAudioAmplitudeDisplayMode::Decibels;
@@ -2225,8 +2096,7 @@ namespace UE::Audio::Insights
 			OutSettings.bHorizontalFlow = bGraphIsHorizontal;
 		}
 
-		OutSettings.HorizontalGraphJustification = HorizontalGraphJustification;
-		OutSettings.VerticalGraphJustification = VerticalGraphJustification;
+		OutSettings.GraphJustification = GraphJustification;
 		OutSettings.bShowNodeDetails = bShowNodeDetails;
 		OutSettings.bPauseGraphOnSelect = bPauseGraphOnSelect;
 		OutSettings.NodeDetailFilters = NodeDetailFilters;

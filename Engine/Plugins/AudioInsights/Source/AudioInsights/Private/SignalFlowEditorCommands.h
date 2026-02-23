@@ -17,12 +17,8 @@ namespace UE::Audio::Insights
 
 		// Toggles
 		TSharedPtr<const FUICommandInfo> GetToggleHorizontalViewCommand() const { return ToggleHorizontalView; }
-		TSharedPtr<const FUICommandInfo> GetJustifyBottomCommand() const { return JustifyBottom; }
-		TSharedPtr<const FUICommandInfo> GetJustifyHorizontalCenterCommand() const { return JustifyHorizontalCenter; }
-		TSharedPtr<const FUICommandInfo> GetJustifyTopCommand() const { return JustifyTop; }
-		TSharedPtr<const FUICommandInfo> GetJustifyLeftCommand() const { return JustifyLeft; }
-		TSharedPtr<const FUICommandInfo> GetJustifyVerticalCenterCommand() const { return JustifyVerticalCenter; }
-		TSharedPtr<const FUICommandInfo> GetJustifyRightCommand() const { return JustifyRight; }
+		TSharedPtr<const FUICommandInfo> GetJustifyEdgeCommand() const { return JustifyEdge; }
+		TSharedPtr<const FUICommandInfo> GetJustifyCenterCommand() const { return JustifyCenter; }
 		TSharedPtr<const FUICommandInfo> GetShowNodeDetailsCommand() const { return ShowNodeDetails; }
 		TSharedPtr<const FUICommandInfo> GetPauseOnSelectCommand() const { return PauseOnSelect; }
 		TSharedPtr<const FUICommandInfo> GetToggleAnimateWiresCommand() const { return ToggleAnimateWires; }
@@ -34,12 +30,10 @@ namespace UE::Audio::Insights
 	private:
 		// Toggles
 		TSharedPtr<FUICommandInfo> ToggleHorizontalView;
-		TSharedPtr<FUICommandInfo> JustifyBottom;
-		TSharedPtr<FUICommandInfo> JustifyHorizontalCenter;
-		TSharedPtr<FUICommandInfo> JustifyTop;
-		TSharedPtr<FUICommandInfo> JustifyLeft;
-		TSharedPtr<FUICommandInfo> JustifyVerticalCenter;
-		TSharedPtr<FUICommandInfo> JustifyRight;
+
+		TSharedPtr<FUICommandInfo> JustifyEdge;
+		TSharedPtr<FUICommandInfo> JustifyCenter;
+
 		TSharedPtr<FUICommandInfo> ShowNodeDetails;
 		TSharedPtr<FUICommandInfo> PauseOnSelect;
 		TSharedPtr<FUICommandInfo> ToggleAnimateWires;
