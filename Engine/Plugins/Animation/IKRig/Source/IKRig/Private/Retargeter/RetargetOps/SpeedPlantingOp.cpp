@@ -48,57 +48,108 @@ void FSpeedPlantingGoalState::Update(
 	const double InDeltaTime,
 	const FIKRetargetSpeedPlantingOpSettings& InSettings)
 {
-	// negative speed means no curve was found
-	// (we never want to pin a goal that is missing a curve)
 	if (CurrentSpeedValue < 0.0f)
-	{
-		return;
-	}
+    {
+       return; 
+    }
 
-	// forcibly update current position when op is reset
-	if (bWasReset)
-	{
-		CurrentPosition = TargetPosition = IKRigGoal->Position;
-		bWasReset = false;
-	}
+    if (bWasReset)
+    {
+        CurrentPosition = TargetPosition = PlantLocation = LastTargetPosition = IKRigGoal->Position;
+        AccelerationTimer = 0.0f;
+        bIsTrackingTarget = true;
+        bWasReset = false;
+    }
 
-	// update target position
-	{
-		// update if the goal should be planted
-		const bool bWasPlanted = bIsPlanted;
-		bIsPlanted = CurrentSpeedValue < InSettings.SpeedThreshold;
+    // update planting State
+    const bool bWasPlanted = bIsPlanted;
+    bIsPlanted = CurrentSpeedValue < InSettings.SpeedThreshold;
 
-		// if we planted this tick, record the location to stay planted at
-		if (bIsPlanted && !bWasPlanted)
+    if (bIsPlanted && !bWasPlanted)
+    {
+    	// planted this tick
+    	PlantLocation = IKRigGoal->Position;
+    }
+
+	if (bWasPlanted && !bIsPlanted)
+    {
+		// unplanted this tick
+		bIsTrackingTarget = false;
+    }
+
+	// target is either the planted location or the live animation
+	TargetPosition = bIsPlanted ? PlantLocation : IKRigGoal->Position;
+
+    // update CurrentPosition
+    if (InSettings.BlendMethod == ESpeedPlantBlendMethod::Spring)
+    {
+    	//
+    	// spring method
+    	//
+    	
+        CurrentPosition = UKismetMathLibrary::VectorSpringInterp(
+            CurrentPosition,
+            TargetPosition,
+            PositionSpringState,
+            (InSettings.SpringStrength * 2.0 * PI) * (InSettings.SpringStrength * 2.0 * PI),
+            1.0, 
+            InDeltaTime,
+            1.0, 
+            0.0);
+    }
+	else if (InSettings.BlendMethod == ESpeedPlantBlendMethod::MoveTowards)
+	{
+		//
+		// move towards method
+		//
+
+		// calculate Target Velocity (how fast the animation is moving)
+		FVector TargetVelocity = (IKRigGoal->Position - LastTargetPosition) / FMath::Max(0.0001f, InDeltaTime);
+		LastTargetPosition = IKRigGoal->Position;
+
+		if (bIsTrackingTarget)
 		{
-			// update target position only once when first planted
-			TargetPosition = IKRigGoal->Position;
+			CurrentPosition = TargetPosition;
 		}
-
-		if (!bIsPlanted)
+		else
 		{
-			// if source is unplanted, continuously update target
-			TargetPosition  = IKRigGoal->Position;
+			// calc distance to target
+			const FVector ToTarget = TargetPosition - CurrentPosition;
+			const float DistanceToTarget = ToTarget.Size();
+			const FVector DirectionToTarget = ToTarget.GetSafeNormal();
+
+			// determine how much "extra" speed we can use to close the gap
+			const float MaxBoostSpeed = FMath::Max(0.0f, InSettings.MaxBlendSpeed - (float)TargetVelocity.Size());
+
+			// factor in the arrival speed gain: as DistanceToTarget -> 0, DistanceLimitedBoost -> 0
+			const float DistanceLimitedBoost = DistanceToTarget * InSettings.ArrivalSpeedGain;
+
+			// current Boost is the lesser of our acceleration ramp or our braking limit
+			// time-based ramp (0-1) to handle the initial lift-off acceleration
+			AccelerationTimer += InDeltaTime;
+			float TimeAlpha = FMath::Clamp(AccelerationTimer / FMath::Max(0.001f, InSettings.TimeToMaxSpeed), 0.0f, 1.0f);
+			TimeAlpha = TimeAlpha * TimeAlpha; // quadratic falloff
+			const float CurrentBoost = FMath::Min(TimeAlpha * MaxBoostSpeed, DistanceLimitedBoost);
+
+			// final velocity is the animation's speed + our corrective boost (which fades off as we approach target)
+			FVector DesiredVelocity = TargetVelocity + (DirectionToTarget * CurrentBoost);
+
+			// step towards target
+			const FVector MoveStep = DesiredVelocity * InDeltaTime;
+			if (MoveStep.Size() >= DistanceToTarget || DistanceToTarget < 0.1f)
+			{
+				// if the step is larger than the distance, we have arrived and should begin tracking animation 1:1
+				CurrentPosition = TargetPosition;
+				bIsTrackingTarget = true;
+				AccelerationTimer = 0.0f;
+			}
+			else
+			{
+				CurrentPosition += MoveStep;
+			}
 		}
 	}
-	
-	// run the goal position through a spring damper to un-plant it
-	const double AngularFrequency = InSettings.SpringStrength * 2.0f * PI;
-	const double Stiffness = AngularFrequency * AngularFrequency;
-	constexpr double Mass = 1.0;
-	constexpr double TargetVelocityAmount = 0.0;
-	constexpr double CriticalDamping = 1.0;
-	CurrentPosition = UKismetMathLibrary::VectorSpringInterp(
-		CurrentPosition,
-		TargetPosition,
-		PositionSpringState,
-		Stiffness,
-		CriticalDamping,
-		InDeltaTime,
-		Mass,
-		TargetVelocityAmount);
 
-	// set the actual goal to the current position from the spring
 	IKRigGoal->Position = CurrentPosition;
 }
 
@@ -316,11 +367,17 @@ void FIKRetargetSpeedPlantingOp::DebugDraw(
 {
 	for (const FSpeedPlantingGoalState& GoalToPlant : GoalsToPlant)
 	{
+		FLinearColor Color = GoalToPlant.bIsPlanted ? FLinearColor::Red : FLinearColor::Green;
+		if (Settings.BlendMethod == ESpeedPlantBlendMethod::MoveTowards && !GoalToPlant.bIsTrackingTarget)
+		{
+			Color = FLinearColor::Yellow;
+		}
+		
 		const FVector WorldPosition = InComponentTransform.TransformPosition(GoalToPlant.CurrentPosition);
 		DrawWireSphere(
 				InPDI,
 				WorldPosition,
-				GoalToPlant.bIsPlanted ? FLinearColor::Red : FLinearColor::Green,
+				Color,
 				Settings.DebugDrawSize,
 				12,
 				SDPG_MAX,

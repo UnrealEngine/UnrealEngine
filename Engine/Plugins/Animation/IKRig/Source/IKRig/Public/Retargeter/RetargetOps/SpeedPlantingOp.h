@@ -34,6 +34,13 @@ struct FRetargetSpeedPlantingSettings
 	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
+UENUM(BlueprintType)
+enum class ESpeedPlantBlendMethod : uint8
+{
+	Spring,
+	MoveTowards
+};
+
 USTRUCT(BlueprintType, meta = (DisplayName = "Speed Plant Settings"))
 struct FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettingsBase
 {
@@ -46,18 +53,44 @@ struct FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettingsBase
 	*  The target IK goal will not be allowed to move whenever the source bone speed drops below this threshold speed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "100.0"))
 	double SpeedThreshold = 15.0f;
+
+	/** The method to use when blending the IK goal in/out of a planted position.
+	 * The Spring method uses a critically damped spring equation to blend into and out of the planted states.
+	 * The Move Towards method can more accurately track fast motion without looking mushy. It only blends out of planted states. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting")
+	ESpeedPlantBlendMethod BlendMethod = ESpeedPlantBlendMethod::Spring;
+
+	/** The maximum speed in cm/s that the goal will move to catch up to the animation after unplanting. This blended towards the animated velocity
+	 * as the goal catches up to animated location after unplanting. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "2000.0", 
+		EditCondition = "BlendMethod == ESpeedPlantBlendMethod::MoveTowards", EditConditionHides))
+	double MaxBlendSpeed = 900.0;
+
+	/** Seconds to reach MaxBlendSpeed. Determines how rapidly the goal accelerates after unplanting. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.001", UIMin = "0.01", UIMax = "1.0", 
+		EditCondition = "BlendMethod == ESpeedPlantBlendMethod::MoveTowards", EditConditionHides))
+	double TimeToMaxSpeed = 0.2;
+
+	/** Controls how aggressively the goal velocity matches the animated velocity as it arrives at the animated location after unplanting.
+	 * This allows the goal speed to gradually blend towards the target speed as the goal location approaches the animated location.
+	 * Reduce this to remove velocity discontinuities when catching up to the animation.
+	 * 1.0 is very soft, 20.0 is very sharp. Default is 10.0. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.001", UIMin = "0.01", UIMax = "20.0", 
+		EditCondition = "BlendMethod == ESpeedPlantBlendMethod::MoveTowards", EditConditionHides))
+	double ArrivalSpeedGain = 10.0f;
 	
 	/**
 	* The spring strength determines how hard it will pull towards the target when planting and unplanting.
 	* The value is the frequency (hz) at which it will oscillate when there is no damping. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta=(Input, ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta=(Input, ClampMin = "0.0", UIMin = "0.0", UIMax = "30.0",
+		EditCondition = "BlendMethod == ESpeedPlantBlendMethod::Spring", EditConditionHides))
 	double SpringStrength = 3.0f;
 	// Deprecated in 5.8, replaced with higher-level "Strength" param
 	UPROPERTY(meta=(DeprecatedProperty))
 	double Stiffness = 250.0f;
 
 	/* Adjust size of goal debug drawing in viewport. Red is planted, green is unplanted. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
 	double DebugDrawSize = 5.0;
 
 	UE_API virtual const UClass* GetControllerType() const override;
@@ -88,9 +121,13 @@ struct FSpeedPlantingGoalState
 	FVectorSpringState PositionSpringState;
 	FVector CurrentPosition;
 	FVector TargetPosition;
+	FVector LastTargetPosition;
 	double CurrentSpeedValue = -1.0f;
 	bool bIsPlanted = false;
 	bool bWasReset = true;
+	FVector PlantLocation;
+	double AccelerationTimer = 0.0;
+	bool bIsTrackingTarget = true;
 
 #if WITH_EDITOR
 	bool bFoundCurveInSourceComponent = false;
