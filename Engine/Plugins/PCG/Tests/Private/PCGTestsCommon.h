@@ -121,6 +121,9 @@ struct FPCGTestsLogOutputDevice : public FFeedbackContext
 	virtual bool IsMemoryOnly() const override { return true; }
 	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 	virtual bool CanBeUsedOnAnyThread() const override { return true; }
+	virtual void SerializeRecord(const UE::FLogRecord& Record) override;
+	
+	//~ @todo_pcg: When this becomes deprecated, can be safely removed, as SerializeRecord is the new way of capturing logs.
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
 
 	bool bSuppressErrors;

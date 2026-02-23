@@ -3,6 +3,7 @@
 #include "PCGTestsCommon.h"
 
 #include "PCGModule.h"
+#include "Logging/StructuredLog.h"
 
 namespace PCGTests
 {
@@ -56,6 +57,30 @@ namespace PCGTests
 		else
 		{
 			OldContext->Serialize(V, Verbosity, Category);
+		}
+	}
+
+	void FPCGTestsLogOutputDevice::SerializeRecord(const UE::FLogRecord& Record)
+	{
+		const ELogVerbosity::Type Verbosity = ResolveVerbosity(Record.GetVerbosity());
+		if (Verbosity <= ELogVerbosity::Warning)
+		{
+			if (NbMessageReceived.Contains(Verbosity))
+			{
+				NbMessageReceived[Verbosity]++;
+			}
+			else
+			{
+				NbMessageReceived.Add(Verbosity, 1);
+			}
+			if (!bSuppressErrors)
+			{
+				OldContext->SerializeRecord(Record);
+			}
+		}
+		else
+		{
+			OldContext->SerializeRecord(Record);
 		}
 	}
 }
