@@ -63,6 +63,32 @@ void UMeshSculptLayerProperties::SetLayerWeights(UE::Geometry::FDynamicMeshSculp
 	SculptLayers->UpdateLayerWeights(FullLayerWeights);
 }
 
+bool UMeshSculptLayerProperties::ReadSculptLayers(TFunctionRef<void(const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> ReadFn)
+{
+	bool bFoundLayers = false;
+	if (Tool)
+	{
+		Tool->ProcessToolMeshes([this, &ReadFn, &bFoundLayers](const UE::Geometry::FDynamicMesh3& Mesh, int32 Idx) -> void
+			{
+				// Sculpt layer UI only supports a single mesh for now
+				if (Idx > 0)
+				{
+					return;
+				}
+				if (const UE::Geometry::FDynamicMeshAttributeSet* Attributes = Mesh.Attributes())
+				{
+					if (const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers = Attributes->GetSculptLayers())
+					{
+						ReadFn(Mesh, SculptLayers);
+						bFoundLayers = true;
+					}
+				}
+			}
+		);
+	}
+	return bFoundLayers;
+}
+
 void UMeshSculptLayerProperties::EditSculptLayers(TFunctionRef<void(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> EditFn, bool bEmitChange)
 {
 	if (Tool && Tool->AllowToolMeshUpdates())
@@ -250,11 +276,14 @@ FName UMeshSculptLayerProperties::GetLayerName(const int32 InIndex)
 	}
 	
 	FName LayerName;
-	EditSculptLayers([this, &InIndex, &LayerName](UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)
+	ReadSculptLayers([this, &InIndex, &LayerName](const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)->void
 		{
-			LayerName = SculptLayers->GetLayer(InIndex + NumLockedBaseLayers)->GetName();
+			if (const UE::Geometry::FDynamicMeshSculptLayerAttribute* Layer = SculptLayers->GetLayer(InIndex + NumLockedBaseLayers))
+			{
+				LayerName = Layer->GetName();
+			}
 			UpdateSettingsFromMesh(SculptLayers);
-		}, false);
+		});
 	return LayerName;
 }
 

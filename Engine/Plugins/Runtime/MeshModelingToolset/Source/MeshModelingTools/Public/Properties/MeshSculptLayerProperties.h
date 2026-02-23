@@ -87,6 +87,9 @@ private:
 	// @param EditFn The edit to apply if possible
 	// @param bEmitChange Whether to emit a change object along with the edit
 	void EditSculptLayers(TFunctionRef<void(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> EditFn, bool bEmitChange);
+
+	// Helper to read current sculpt layers if possible
+	bool ReadSculptLayers(TFunctionRef<void(const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> ReadFn);
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSculptLayerProps, Warning, All);
