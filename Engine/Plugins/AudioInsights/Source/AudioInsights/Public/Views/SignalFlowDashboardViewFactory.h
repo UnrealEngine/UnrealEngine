@@ -97,7 +97,11 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> CreateSelectionPanel();
 		TSharedRef<SWidget> CreateGraphSection();
-		TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource);
+
+		TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource, const ESignalFlowEntryType EntryType);
+		bool GetSelectableListIsExpanded(const ESignalFlowEntryType EntryType) const;
+		void SetSelectableListIsExpanded(const ESignalFlowEntryType EntryType, const bool bIsExpanded);
+		void SetSelectableListSlotSize(SVerticalBox::FSlot& OutMenuSlot, const float ExpandedStretchCoeff, const bool bIsExpanded);
 
 		void SetSearchBoxFilterText(const FText& NewText);
 		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> SelectedItem, ESelectInfo::Type SelectInfo);
@@ -147,14 +151,19 @@ namespace UE::Audio::Insights
 		TSharedPtr<FSignalFlowTraceProvider> SignalFlowProvider;
 		TSharedPtr<SSignalFlowDashboard> DashboardWidget;
 
+		TSharedPtr<SVerticalBox> ActiveEntryMenusContainer;
+
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveSourcesListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveSources;
+		int32 ActiveSourcesSlotIndex = INDEX_NONE;
 
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveBusesListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveBuses;
+		int32 ActiveBusesSlotIndex = INDEX_NONE;
 
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveSubmixesListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveSubmixes;
+		int32 ActiveSubmixesSlotIndex = INDEX_NONE;
 
 		TSortedMap<FSignalFlowEntryKey, TSharedPtr<ISignalFlowNode>> FilteredEntries;
 		TArray<TSharedPtr<ISignalFlowNode>> FilteredGraphNodes;
@@ -169,6 +178,7 @@ namespace UE::Audio::Insights
 		FText SearchBoxFilterText;
 
 		FSignalFlowNodeDetailFilterSettings NodeDetailFilters;
+		FSignalFlowEntryTypeListExpansionSettings ActiveEntryMenuExpansionSettings;
 
 		ESignalFlowJustification GraphJustification = ESignalFlowJustification::Edge;
 

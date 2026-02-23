@@ -35,9 +35,10 @@ namespace UE::Audio::Insights
 		const FName ButtonTextStyleName = "SmallButtonText";
 
 		constexpr float GraphWidthProp = 0.8f;
-		constexpr float SourcesListHeightProp = 0.5f;
-		constexpr float BusListHeightProp = 0.2f;
-		constexpr float SubmixesListHeightProp = 0.3f;
+		constexpr float SourcesListHeightProp = 2.5f;
+		constexpr float BusListHeightProp = 1.0f;
+		constexpr float SubmixesListHeightProp = 1.5f;
+		constexpr float CollapsedActiveEntryMenuHeight = 28.0f;
 
 		constexpr float ToolbarButtonHeight = 20.0f;
 		constexpr float ToolbarButtonPaddingX = 8.0f;
@@ -885,11 +886,11 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSignalFlowDashboardViewFactoryPrivate;
 
-		ActiveSourcesListView = CreateSelectableList(LOCTEXT("AudioDashboard_SignalFlow_ActiveSourcesTitle", "Active Sources"), ActiveSources);
-		ActiveBusesListView = CreateSelectableList(LOCTEXT("AudioDashboard_SignalFlow_ActiveBusesTitle", "Active Buses"), ActiveBuses);
-		ActiveSubmixesListView = CreateSelectableList(LOCTEXT("AudioDashboard_SignalFlow_ActiveSubmixesTitle", "Active Submixes"), ActiveSubmixes);
+		ActiveSourcesListView = CreateSelectableList(LOCTEXT("AudioDashboard_SignalFlow_ActiveSourcesTitle", "Active Sources"), ActiveSources, ESignalFlowEntryType::SoundSource);
+		ActiveBusesListView = CreateSelectableList(LOCTEXT("AudioDashboard_SignalFlow_ActiveBusesTitle", "Active Buses"), ActiveBuses, ESignalFlowEntryType::AudioBus);
+		ActiveSubmixesListView = CreateSelectableList(LOCTEXT("AudioDashboard_SignalFlow_ActiveSubmixesTitle", "Active Submixes"), ActiveSubmixes, ESignalFlowEntryType::Submix);
 
-		return SNew(SVerticalBox)
+		SAssignNew(ActiveEntryMenusContainer, SVerticalBox)
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -901,25 +902,25 @@ namespace UE::Audio::Insights
 			.HintText(LOCTEXT("AudioDashboard_SignalFlow_SearchBoxHintText", "Search"))
 			.MinDesiredWidth(200.0f)
 			.OnTextChanged(this, &FSignalFlowDashboardViewFactory::SetSearchBoxFilterText)
-		]
-
-		+ SVerticalBox::Slot()
-		.FillHeight(SourcesListHeightProp)
-		[
-			ActiveSourcesListView.ToSharedRef()
-		]
-			
-		+ SVerticalBox::Slot()
-		.FillHeight(BusListHeightProp)
-		[
-			ActiveBusesListView.ToSharedRef()
-		]
-		
-		+ SVerticalBox::Slot()
-		.FillHeight(SubmixesListHeightProp)
-		[
-			ActiveSubmixesListView.ToSharedRef()
 		];
+
+		auto AddSelectableListToSlot = [this](const TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> Menu, const float FillHeight, int32& OutSlotIndex)
+		{
+			ActiveEntryMenusContainer->AddSlot()
+			.FillHeight(FillHeight)
+			.MinHeight(CollapsedActiveEntryMenuHeight)
+			[
+				Menu
+			];
+
+			OutSlotIndex = ActiveEntryMenusContainer->NumSlots() - 1;
+		};
+
+		AddSelectableListToSlot(ActiveSourcesListView.ToSharedRef(), SourcesListHeightProp, ActiveSourcesSlotIndex);
+		AddSelectableListToSlot(ActiveBusesListView.ToSharedRef(), BusListHeightProp, ActiveBusesSlotIndex);
+		AddSelectableListToSlot(ActiveSubmixesListView.ToSharedRef(), SubmixesListHeightProp, ActiveSubmixesSlotIndex);
+
+		return ActiveEntryMenusContainer.ToSharedRef();
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateGraphSection()
@@ -1066,7 +1067,7 @@ namespace UE::Audio::Insights
 		return GraphWidget;
 	}
 
-	TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> FSignalFlowDashboardViewFactory::CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource)
+	TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> FSignalFlowDashboardViewFactory::CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource, const ESignalFlowEntryType EntryType)
 	{
 		TSharedRef<SHeaderRow> HeaderRowWidget = SNew(SHeaderRow)
 												 .CanSelectGeneratedColumn(false);
@@ -1079,9 +1080,34 @@ namespace UE::Audio::Insights
 			.HeaderContentPadding(FMargin(4.0f, 4.0f))
 			.HeaderContent()
 			[
-				SNew(STextBlock)
-				.Text(HeadingText)
-				.Font(FCoreStyle::Get().GetFontStyle("BoldFont"))
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.MinSize(12.0f)
+				.MaxSize(12.0f)
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(SCheckBox)
+					.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("AudioInsights.RightExpandArrowToggle"))
+					.IsChecked_Lambda([this, EntryType]()
+					{
+						return GetSelectableListIsExpanded(EntryType) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([this, EntryType](const ECheckBoxState CheckboxState)
+					{
+						const bool bMenuIsExpanded = CheckboxState == ECheckBoxState::Checked;
+						SetSelectableListIsExpanded(EntryType, bMenuIsExpanded);
+					})
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SNew(STextBlock)
+					.Text(HeadingText)
+					.Font(FCoreStyle::Get().GetFontStyle("BoldFont"))
+				]
 			];
 
 		HeaderRowWidget->AddColumn(NameColumnArgs);
@@ -1089,10 +1115,14 @@ namespace UE::Audio::Insights
 		return SNew(SListView<TSharedPtr<FSignalFlowDashboardEntry>>)
 			.ListItemsSource(&ListSource)
 			.SelectionMode(ESelectionMode::SingleToggle)
-			.OnGenerateRow_Lambda([this](TSharedPtr<FSignalFlowDashboardEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
+			.OnGenerateRow_Lambda([this, EntryType](TSharedPtr<FSignalFlowDashboardEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
 			{
 				return SNew(SRowWidget, OwnerTable, Item)
-					   .Style(GetRowStyle());
+						.Style(GetRowStyle())
+						.Visibility_Lambda([this, EntryType]()
+						{
+							return GetSelectableListIsExpanded(EntryType) ? EVisibility::Visible : EVisibility::Collapsed;
+						});
 			})
 			.OnSelectionChanged(this, &FSignalFlowDashboardViewFactory::OnSelectionChanged)
 #if WITH_EDITOR
@@ -1102,6 +1132,88 @@ namespace UE::Audio::Insights
 			(
 				HeaderRowWidget
 			);
+	}
+
+	bool FSignalFlowDashboardViewFactory::GetSelectableListIsExpanded(const ESignalFlowEntryType EntryType) const
+	{
+		switch (EntryType)
+		{
+			case ESignalFlowEntryType::SoundSource:
+				return ActiveEntryMenuExpansionSettings.bShowActiveSources;
+
+			case ESignalFlowEntryType::AudioBus:
+				return ActiveEntryMenuExpansionSettings.bShowActiveBuses;
+
+			case ESignalFlowEntryType::Submix:
+				return ActiveEntryMenuExpansionSettings.bShowActiveSubmixes;
+
+			default:
+				ensureMsgf(false, TEXT("Unsupported ESignalFlowEntryType in FSignalFlowDashboardViewFactory::GetSelectableListIsExpanded"));
+				break;
+		}
+
+		return false;
+	}
+
+	void FSignalFlowDashboardViewFactory::SetSelectableListIsExpanded(const ESignalFlowEntryType EntryType, const bool bIsExpanded)
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		switch (EntryType)
+		{
+			case ESignalFlowEntryType::SoundSource:
+				ActiveEntryMenuExpansionSettings.bShowActiveSources = bIsExpanded;
+
+				if (ActiveEntryMenusContainer.IsValid() && ensure(ActiveEntryMenusContainer->IsValidSlotIndex(ActiveSourcesSlotIndex)))
+				{
+					SetSelectableListSlotSize(ActiveEntryMenusContainer->GetSlot(ActiveSourcesSlotIndex), SourcesListHeightProp, bIsExpanded);
+				}
+				
+				break;
+
+			case ESignalFlowEntryType::AudioBus:
+				ActiveEntryMenuExpansionSettings.bShowActiveBuses = bIsExpanded;
+
+				if (ActiveEntryMenusContainer.IsValid() && ensure(ActiveEntryMenusContainer->IsValidSlotIndex(ActiveBusesSlotIndex)))
+				{
+					SetSelectableListSlotSize(ActiveEntryMenusContainer->GetSlot(ActiveBusesSlotIndex), BusListHeightProp, bIsExpanded);
+				}
+				break;
+
+			case ESignalFlowEntryType::Submix:
+				ActiveEntryMenuExpansionSettings.bShowActiveSubmixes = bIsExpanded;
+
+				if (ActiveEntryMenusContainer.IsValid() && ensure(ActiveEntryMenusContainer->IsValidSlotIndex(ActiveSubmixesSlotIndex)))
+				{
+					SetSelectableListSlotSize(ActiveEntryMenusContainer->GetSlot(ActiveSubmixesSlotIndex), SubmixesListHeightProp, bIsExpanded);
+				}
+				break;
+
+			default:
+				ensureMsgf(false, TEXT("Unsupported ESignalFlowEntryType in FSignalFlowDashboardViewFactory::SetSelectableListIsExpanded"));
+				break;
+		}
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
+	}
+
+	void FSignalFlowDashboardViewFactory::SetSelectableListSlotSize(SVerticalBox::FSlot& OutMenuSlot, const float ExpandedStretchCoeff, const bool bIsExpanded)
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		if (bIsExpanded)
+		{
+			OutMenuSlot.SetMaxHeight(0.0f); // Resets the max height to no max
+			OutMenuSlot.SetSizeToStretch(ExpandedStretchCoeff);
+		}
+		else
+		{
+			OutMenuSlot.SetSizeToAuto();
+			OutMenuSlot.SetMaxHeight(CollapsedActiveEntryMenuHeight);
+			OutMenuSlot.SetMinHeight(CollapsedActiveEntryMenuHeight);
+		}
 	}
 
 	void FSignalFlowDashboardViewFactory::SetSearchBoxFilterText(const FText& NewText)
@@ -2086,6 +2198,12 @@ namespace UE::Audio::Insights
 		{
 			Provider->SetConnectionWiresAreAnimated(bAnimateWires);
 		}
+
+		ActiveEntryMenuExpansionSettings = InSettings.ActiveEntryMenuExpansionSettings;
+
+		SetSelectableListIsExpanded(ESignalFlowEntryType::SoundSource, ActiveEntryMenuExpansionSettings.bShowActiveSources);
+		SetSelectableListIsExpanded(ESignalFlowEntryType::AudioBus, ActiveEntryMenuExpansionSettings.bShowActiveBuses);
+		SetSelectableListIsExpanded(ESignalFlowEntryType::Submix, ActiveEntryMenuExpansionSettings.bShowActiveSubmixes);
 	}
 
 	void FSignalFlowDashboardViewFactory::OnWriteEditorSettings(FSignalFlowSettings& OutSettings)
@@ -2100,6 +2218,7 @@ namespace UE::Audio::Insights
 		OutSettings.bShowNodeDetails = bShowNodeDetails;
 		OutSettings.bPauseGraphOnSelect = bPauseGraphOnSelect;
 		OutSettings.NodeDetailFilters = NodeDetailFilters;
+		OutSettings.ActiveEntryMenuExpansionSettings = ActiveEntryMenuExpansionSettings;
 		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAudioAmplitudeDisplayMode::Decibels : EAudioAmplitudeDisplayMode::Linear;
 		OutSettings.bAnimateWires = bAnimateWires;
 

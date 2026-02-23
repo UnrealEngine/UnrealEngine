@@ -730,7 +730,7 @@ namespace UE::Audio::Insights
 			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 			[
 				SNew(SCheckBox)
-				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("AudioInsights.ExpandArrowToggle"))
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("AudioInsights.LeftExpandArrowToggle"))
 				.Visibility_Lambda([this]()
 				{ 
 					return NodeDetailsExpanderArrowIsEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -929,7 +929,13 @@ namespace UE::Audio::Insights
 			{
 				if (NodeDetailFilterSettings->GetParameterIsVisible(Param))
 				{
-					return true;
+					for (const auto& [OutputKey, SendInfo] : Entry->Outputs)
+					{
+						if (SendInfo.SendLevel.IsSet())
+						{
+							return true;
+						}
+					}
 				}
 			}
 			else if (NodeDetailFilterSettings->GetParameterIsVisible(Param) && GetNodeDetailParamValue(Entry, Param).IsSet())

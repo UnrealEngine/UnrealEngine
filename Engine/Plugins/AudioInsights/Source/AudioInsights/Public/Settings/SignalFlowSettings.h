@@ -80,6 +80,24 @@ struct FSignalFlowNodeDetailFilterSettings
 };
 
 USTRUCT()
+struct FSignalFlowEntryTypeListExpansionSettings
+{
+	GENERATED_BODY()
+
+	/** Toggles expansion of the left hand Active Sources menu. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bShowActiveSources = true;
+
+	/** Toggles expansion of the left hand Active Buses menu. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bShowActiveBuses = true;
+
+	/** Toggles expansion of the left hand Active Submixes menu. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bShowActiveSubmixes = true;
+};
+
+USTRUCT()
 struct FSignalFlowSettings
 {
 	GENERATED_BODY()
@@ -107,6 +125,10 @@ struct FSignalFlowSettings
 	/** Which parameter types are visible in the Signal Flow graph when Node Details is enabled */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	FSignalFlowNodeDetailFilterSettings NodeDetailFilters;
+
+	/** Expansion settings for the Active Entry menus on the left hand side of the Signal Flow Tab */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (DisplayName = "Active Entry Menu Expansion"))
+	FSignalFlowEntryTypeListExpansionSettings ActiveEntryMenuExpansionSettings;
 
 	/** Toggles whether connection wire animations driven by amplitude envelope values are enabled in the Signal Flow graph. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
