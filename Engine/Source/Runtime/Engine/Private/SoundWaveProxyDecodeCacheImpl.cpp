@@ -58,8 +58,8 @@ FSoundWaveProxyDecodeCache::FSoundWaveProxyDecodeCache()
 		float ActualMaxMemoryMB = FUnitConversion::Convert((float)MaxMemoryBytes, EUnit::Bytes, EUnit::Megabytes);
 
 		UE_LOG(LogAudio, Display,
-			TEXT("Initializing decode cache to %.2f Megabytes (Desired: %.2f), MaxChunkCount: %d. Enabled: %s"),
-			ActualMaxMemoryMB, DesiredCacheSizeMB, MaxChunkCount, SoundWaveProxyDecodeCache::IsEnabled() ? TEXT("Yes") : TEXT("No"));
+			TEXT("Initializing decode cache to %.2f Megabytes (Desired: %.2f), MaxChunkCount: %d. AutoDurationThreshold: %.2f, Enabled: %s"),
+			ActualMaxMemoryMB, DesiredCacheSizeMB, MaxChunkCount, AutoDurationThreshold, SoundWaveProxyDecodeCache::IsEnabled() ? TEXT("Yes") : TEXT("No"));
 
 		// Note that we are tracking the LRU overhead here since the LRU cache is pre-allocated when initializing.
 		UsedMemoryBytes = MaxChunkCount * (sizeof(FDecodedSoundWaveChunk) + sizeof(FDecodedSoundWaveChunkKey));
