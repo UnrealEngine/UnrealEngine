@@ -50,7 +50,7 @@ void FOutputGameplayTagColumn::SetOutputs(FChooserEvaluationContext& Context, in
 		FPropertyBagPropertyDesc PropertyDesc(PropertyName, EPropertyBagPropertyType::Struct, FGameplayTagContainer::StaticStruct());
 		PropertyDesc.MetaData.Add(FPropertyBagPropertyDescMetaData("DisplayName", DisplayName.ToString()));
 		PropertyBag.AddProperties({PropertyDesc});
-		PropertyBag.SetValueStruct(PropertyName, RowValues[RowIndex]);
+		PropertyBag.SetValueStruct(PropertyName, GetValueForIndex(RowIndex));
 	}
 
 	void FOutputGameplayTagColumn::SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex)
@@ -60,7 +60,7 @@ void FOutputGameplayTagColumn::SetOutputs(FChooserEvaluationContext& Context, in
 		TValueOrError<FStructView, EPropertyBagResult> Result = PropertyBag.GetValueStruct(PropertyName, FGameplayTagContainer::StaticStruct());
 		if (FStructView* StructView = Result.TryGetValue())
 		{
-			RowValues[RowIndex] = StructView->Get<FGameplayTagContainer>();
+			GetValueForIndex(RowIndex) = StructView->Get<FGameplayTagContainer>();
 		}
 	}
 #endif
