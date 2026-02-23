@@ -682,7 +682,12 @@ namespace Substrate
 	RENDERCORE_API uint32 GetRayTracingMaterialPayloadSizeInBytes(bool bFullySimplifiedMaterial);
 
 	RENDERCORE_API uint32 GetBytePerPixel(EShaderPlatform InPlatform);
+
+	UE_DEPRECATED(5.8, "GetClosurePerPixel(EShaderPlatform InPlatform, uint8 InMaterialQualityLevel)")
 	RENDERCORE_API uint32 GetClosurePerPixel(EShaderPlatform InPlatform);
+
+	const uint8 IgnoreMaterialQualityLevelsForClosurePerPixel = 255;
+	RENDERCORE_API uint32 GetClosurePerPixel(EShaderPlatform InPlatform, uint8 InMaterialQualityLevel);
 
 	RENDERCORE_API uint32 GetNormalQuality();
 

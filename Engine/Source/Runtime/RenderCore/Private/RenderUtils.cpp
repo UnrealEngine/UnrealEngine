@@ -2117,6 +2117,12 @@ static TAutoConsoleVariable<int32> CVarSubstrateProjectClosuresPerPixel(
 	TEXT("Define the maximum number of closures evaluated per pixel for this project. Materials with a number of closures beyond this limit will be simplified until it fits the requirements. This only applies when Adaptive GBuffer is enabled. On platforms not supporting Adaptive GBuffer, the material will be simplified into a single closure."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
 
+static TAutoConsoleVariable<FString> CVarSubstrateMaterialQualityLevelsClosuresPerPixel(
+	TEXT("r.Substrate.MaterialQualityLevelsClosuresPerPixel"),
+	TEXT(""),	// Empty => invalid so ignored.
+	TEXT("Define the maximum number of closures evaluated per pixel for a given material quality level. Empty by default: no impact. Otherwise L1-M1-H1-E1 to set closure count for each of the material quality level (Low, Medium, High and Epic respecively)."),
+	ECVF_ReadOnly | ECVF_Preview);
+
 static TAutoConsoleVariable<int32> CVarSubstrateProjectClosuresPerPixelOverride(
 	TEXT("r.Substrate.ProjectClosuresPerPixelOverride"),
 	0,	// By default, use the mininum between the platform's closure count and the project's closure count (i.e., ESubstrateClosureConfig::Type::UseMinProjectAndPlatforClosuresPerPixel)
@@ -2261,6 +2267,67 @@ namespace Substrate
 
 	uint32 GetClosurePerPixel(EShaderPlatform InPlatform)
 	{
+		return GetClosurePerPixel(InPlatform, 0);
+	}
+
+	struct FSubstratePerMaterialLevelQualityClosureCount
+	{
+		bool bIsValid = false;	// Only true if the cvar has been specified explicitely, i.e. not empty.
+		uint32 LowMaterialQualityMaxClosureCount	= 1;
+		uint32 MediumMaterialQualityMaxClosureCount	= 1;
+		uint32 HighMaterialQualityMaxClosureCount	= 1;
+		uint32 EpicMaterialQualityMaxClosureCount	= 1;
+	};
+
+	const FSubstratePerMaterialLevelQualityClosureCount& GetPerMaterialLevelQualityClosureCount(EShaderPlatform InPlatform)
+	{
+		// Typically there is only one platform. In editor many can be evaluated for multiple preview in a session. So a Map should be enough.
+		static TMap<EShaderPlatform, FSubstratePerMaterialLevelQualityClosureCount> CachedPlatformResults;
+
+		FSubstratePerMaterialLevelQualityClosureCount* FoundResult = CachedPlatformResults.Find(InPlatform);
+		if (!FoundResult)
+		{
+			FSubstratePerMaterialLevelQualityClosureCount& Result = CachedPlatformResults.Add(InPlatform);
+
+			static FShaderPlatformCachedIniValue<FString> CVarMaterialQualityLevelsClosuresPerPixel(TEXT("r.Substrate.MaterialQualityLevelsClosuresPerPixel"));
+			FString CVARString = CVarMaterialQualityLevelsClosuresPerPixel.Get(InPlatform);
+			if (!CVARString.IsEmpty())
+			{
+				// The format must be in style "L1-M1-H1-E1"
+				int32 ValidRead =
+#if PLATFORM_WINDOWS || PLATFORM_MICROSOFT
+					sscanf_s(
+#else
+					sscanf(
+#endif
+					TCHAR_TO_ANSI(*CVARString), "L%u-M%u-H%u-E%u",
+					&Result.LowMaterialQualityMaxClosureCount,
+					&Result.MediumMaterialQualityMaxClosureCount,
+					&Result.HighMaterialQualityMaxClosureCount,
+					&Result.EpicMaterialQualityMaxClosureCount);
+				Result.bIsValid = true;
+
+				if (ValidRead != 4) // not all input have been read.
+				{
+					Result.bIsValid = false;
+					Result.LowMaterialQualityMaxClosureCount = 1;
+					Result.MediumMaterialQualityMaxClosureCount = 1;
+					Result.HighMaterialQualityMaxClosureCount = 1;
+					Result.EpicMaterialQualityMaxClosureCount = 1;
+				}
+
+				Result.LowMaterialQualityMaxClosureCount = FMath::Max(1u, Result.LowMaterialQualityMaxClosureCount);
+				Result.MediumMaterialQualityMaxClosureCount = FMath::Max(1u, Result.MediumMaterialQualityMaxClosureCount);
+				Result.HighMaterialQualityMaxClosureCount = FMath::Max(1u, Result.HighMaterialQualityMaxClosureCount);
+				Result.EpicMaterialQualityMaxClosureCount = FMath::Max(1u, Result.EpicMaterialQualityMaxClosureCount);
+			}
+			return Result;
+		}
+		return *FoundResult;
+	}
+
+	uint32 GetClosurePerPixel(EShaderPlatform InPlatform, uint8 InMaterialQualityLevel)
+	{
 		if (Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform))
 		{
 			return 1u; // When using the blendable GBuffer, we enforce a single closure so that a single slab can be read to export.
@@ -2270,6 +2337,28 @@ namespace Substrate
 
 		// Take min between the platform's settings and the project's settings
 		const int32 ProjectClosurePerPixel = FMath::Clamp(CVarSubstrateProjectClosuresPerPixel.GetValueOnAnyThread(), 1, SUBSTRATE_MAX_CLOSURE_COUNT);
+
+		const FSubstratePerMaterialLevelQualityClosureCount& PerMaterialLevelQualityClosureCount = GetPerMaterialLevelQualityClosureCount(InPlatform);
+		if (PerMaterialLevelQualityClosureCount.bIsValid && InMaterialQualityLevel != IgnoreMaterialQualityLevelsForClosurePerPixel)
+		{
+			check(0 <= InMaterialQualityLevel && InMaterialQualityLevel <= 3);
+			uint32 SelectedMaterialQualityMaxClosureCount = PerMaterialLevelQualityClosureCount.LowMaterialQualityMaxClosureCount;
+			switch (InMaterialQualityLevel)
+			{
+				//	case 0: // Low
+			case 2: // Medium
+				SelectedMaterialQualityMaxClosureCount = PerMaterialLevelQualityClosureCount.MediumMaterialQualityMaxClosureCount;
+				break;
+			case 1: // High
+				SelectedMaterialQualityMaxClosureCount = PerMaterialLevelQualityClosureCount.HighMaterialQualityMaxClosureCount;
+				break;
+			case 3: // Epic
+				SelectedMaterialQualityMaxClosureCount = PerMaterialLevelQualityClosureCount.EpicMaterialQualityMaxClosureCount;
+				break;
+			}
+			// The per material quality level value can only restricts the platform configured capacity.
+			OutClosurePerPixel = FMath::Min(SelectedMaterialQualityMaxClosureCount, OutClosurePerPixel);
+		}
 		OutClosurePerPixel = FMath::Min<uint32>(ProjectClosurePerPixel, OutClosurePerPixel);
 
 		// Force max closure count if enabled
@@ -2423,8 +2512,32 @@ namespace Substrate
 	bool IsOpaqueRoughRefractionEnabled(EShaderPlatform InPlatform)
 	{
 		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.OpaqueMaterialRoughRefraction"));
-		const bool bManyClosures = GetClosurePerPixel(InPlatform) > 1; // Opaque Rough refraction can only happen when there is at least 2 closures.
-		return IsSubstrateEnabled() && CVar.Get(InPlatform) > 0 && !IsSubstrateBlendableGBufferEnabled(InPlatform) && bManyClosures;
+
+		const bool bIsSubstrateBlendableGBufferEnabled = !IsSubstrateBlendableGBufferEnabled(InPlatform);
+
+		// By default sample closures from cvars using highest material quality level. 
+		// If even the highest level does not have many closures then we assume lower levels won't neither.
+		bool bManyClosures = GetClosurePerPixel(InPlatform, Substrate::IgnoreMaterialQualityLevelsForClosurePerPixel) > 1;
+
+		// If we have per material quality level closure count constraints, we should check them all and assume bManyClosures==true only when any of them is >1 since material/global shaders are all compile for only one case.
+		const FSubstratePerMaterialLevelQualityClosureCount& PerMaterialLevelQualityClosureCount = GetPerMaterialLevelQualityClosureCount(InPlatform);
+		if (bManyClosures && !bIsSubstrateBlendableGBufferEnabled && PerMaterialLevelQualityClosureCount.bIsValid)
+		{
+			if (PerMaterialLevelQualityClosureCount.LowMaterialQualityMaxClosureCount > 1
+				|| PerMaterialLevelQualityClosureCount.MediumMaterialQualityMaxClosureCount > 1
+				|| PerMaterialLevelQualityClosureCount.HighMaterialQualityMaxClosureCount > 1
+				|| PerMaterialLevelQualityClosureCount.EpicMaterialQualityMaxClosureCount > 1)
+			{
+				bManyClosures = true;
+			}
+			else
+			{
+				// All material quality level will constrain the closure count to 1 so set bManyClosures to false.
+				bManyClosures = false;
+			}
+		}
+
+		return IsSubstrateEnabled() && CVar.Get(InPlatform) > 0 && !bIsSubstrateBlendableGBufferEnabled && bManyClosures;
 	}
 
 	bool IsAdvancedVisualizationEnabled()

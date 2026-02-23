@@ -311,12 +311,16 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	const FString& GetAssetName() { return AssetName; }
 	const FString& GetAssetPath() { return AssetPath; }
 
+	const EMaterialQualityLevel::Type GetCookTargetedMaterialQualityLevel() { return CookTargetedMaterialQualityLevel; }
+
 private:
 
 	UMaterialInterface*				MaterialInterface;
 	FMaterialCompilationOutput*		MaterialCompilationOutput;
 	FMaterialCompiler*				CompilerLegacy;
 	MIR::FEmitter*					CompilerNew;
+
+	EMaterialQualityLevel::Type		CookTargetedMaterialQualityLevel; // the cook targeted material quality level
 
 	FString							AssetName;
 	FString							AssetPath;

@@ -683,7 +683,8 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 
 	EShaderPlatform ShaderPlatform = SubstrateTranslatorData.GetShaderPlatform();
 	const uint32 SubstrateBytePerPixel = SubstrateTranslatorData.SubstrateCompilationConfig.BytesPerPixelOverride > 0 ? SubstrateTranslatorData.SubstrateCompilationConfig.BytesPerPixelOverride : Substrate::GetBytePerPixel(ShaderPlatform);
-	const uint32 SubstrateClosurePerPixel = SubstrateTranslatorData.SubstrateCompilationConfig.ClosuresPerPixelOverride > 0 ? SubstrateTranslatorData.SubstrateCompilationConfig.ClosuresPerPixelOverride : Substrate::GetClosurePerPixel(ShaderPlatform);
+
+	const uint32 SubstrateClosurePerPixel = SubstrateTranslatorData.SubstrateCompilationConfig.ClosuresPerPixelOverride > 0 ? SubstrateTranslatorData.SubstrateCompilationConfig.ClosuresPerPixelOverride : Substrate::GetClosurePerPixel(ShaderPlatform, SubstrateTranslatorData.GetCookTargetedMaterialQualityLevel());
 
 	bool bFirstLoop = true;
 	bool bRequestMaterialDetailsSet = false;
@@ -1481,6 +1482,19 @@ void FSubstrateTranslatorData::Initialize(UMaterialInterface* InMaterialInterfac
 	CompilerLegacy = InCompilerLegacy;
 	CompilerNew = InCompilerNew;
 
+	if (CompilerLegacy)
+	{
+		CookTargetedMaterialQualityLevel = CompilerLegacy->GetQualityLevel();
+	}
+	else if (CompilerNew)
+	{
+		CookTargetedMaterialQualityLevel = CompilerNew->GetQualityLevel();
+	}
+	else
+	{
+		check(false);
+	}
+
 	MaterialInterface = InMaterialInterface;
 
 	if (MaterialInterface)
@@ -2204,7 +2218,7 @@ void FSubstrateTranslatorData::GenerateMaterialCompilationOutputAndDefines(
 			{
 				// Output some debug info as comment in code and in the material stat window
 				const uint32 SubstrateBytePerPixel_Platform = Substrate::GetBytePerPixel(GetShaderPlatform());
-				const uint32 SubstrateClosurePerPixel_Platform = Substrate::GetClosurePerPixel(GetShaderPlatform());
+				const uint32 SubstrateClosurePerPixel_Platform = Substrate::GetClosurePerPixel(GetShaderPlatform(), GetCookTargetedMaterialQualityLevel());
 				FString SubstrateMaterialContextDescription;
 
 				auto GetSubstrateCompilationContextName = [](uint32 Index)

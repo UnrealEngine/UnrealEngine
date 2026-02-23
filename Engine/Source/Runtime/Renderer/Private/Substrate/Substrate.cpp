@@ -184,7 +184,7 @@ uint32 GetSubstrateMaxClosureCount(const FViewInfo& View)
 		}
 		else
 		{
-			Out = FMath::Clamp(uint32(GetClosurePerPixel(View.GetShaderPlatform())), 1u, SUBSTRATE_MAX_CLOSURE_COUNT);
+			Out = FMath::Clamp(uint32(GetClosurePerPixel(View.GetShaderPlatform(), GetCurrentMaterialQualityLevelChecked())), 1u, SUBSTRATE_MAX_CLOSURE_COUNT);
 		}
 	}
 	return Out;
@@ -528,7 +528,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene,
 
 		// Material buffer allocation can use different modes:
 		const uint32 PlatformSettingsBytesPerPixel = GetBytePerPixel(ShaderPlatform);
-		const uint32 PlatformSettingsClosurePerPixel = GetClosurePerPixel(ShaderPlatform);
+		const uint32 PlatformSettingsClosurePerPixel = GetClosurePerPixel(ShaderPlatform, GetCurrentMaterialQualityLevelChecked());
 		uint32 CurrentMaxBytesPerPixel = 0;
 		uint32 CurrentMaxClosurePerPixel = 0;
 		switch (GetMaterialBufferAllocationMode())
