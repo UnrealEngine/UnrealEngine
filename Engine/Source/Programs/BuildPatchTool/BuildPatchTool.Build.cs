@@ -18,7 +18,6 @@ public class BuildPatchTool : ModuleRules
 				"Projects",
 				"Networking",
 				"HTTP",
-				"PlatformCryptoOpenSSL",
 			}
 		);
 		
