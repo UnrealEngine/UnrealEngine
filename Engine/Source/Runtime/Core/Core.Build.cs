@@ -311,9 +311,14 @@ public class Core : ModuleRules
 
 		IWYUSupport = IWYUSupport.KeepAsIs;
 
-		if (Target.WindowsPlatform.bEnableInstrumentation)
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			PrivateDependencyModuleNames.Add("Detours");
+			// WindowsMemoryTrace.cpp uses Detours in all non-shipping builds. bEnableInstrumentation is used by
+			// RaceDetectorWindows.cpp, and is allowed in Shipping builds.
+			if (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.WindowsPlatform.bEnableInstrumentation)
+			{
+				PrivateDependencyModuleNames.Add("Detours");
+			}
 		}
 
 		PublicDefinitions.Add("UE_DELEGATE_CHECK_LIFETIME=" + (Target.bCheckDelegateLifetime ? "1" : "0"));

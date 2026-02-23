@@ -3,7 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
-[SupportedPlatformGroups("Microsoft")]
+[SupportedPlatformGroups("Windows")]
 public class Detours : ModuleRules
 {
 	public Detours(ReadOnlyTargetRules Target) : base(Target)
