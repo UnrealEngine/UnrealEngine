@@ -325,6 +325,11 @@ bool FBuildWorker::Extract(FStringView OutputPathView) const
 	return bExists;
 }
 
+FStringView FBuildWorker::GetPackagePath() const
+{
+	return Resolver->GetPackagePath();
+}
+
 TOptional<FBuildWorker> FBuildWorker::Load(FStringView PackagePath)
 {
 	using namespace UE::DerivedData::Private;

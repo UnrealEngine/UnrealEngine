@@ -30,6 +30,7 @@ namespace UE::DerivedData::Tool
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCommand MakeCopyCommand();
+FCommand MakeWorkerCommand();
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -193,9 +194,10 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 
 	FCommand RootCommand = FCommand(TEXT("DerivedDataTool"))
-		.SetUsage("[PathToProject.uproject]")
+		.SetUsage("[PathToProject.uproject] <Command> ...")
 		.AddCommand(MakeCreateCacheCommand())
 		.AddCommand(MakeCopyCommand())
+		.AddCommand(MakeWorkerCommand())
 	;
 	return RootCommand.Execute(Command);
 }
