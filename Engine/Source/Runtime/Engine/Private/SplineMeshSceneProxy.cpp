@@ -15,6 +15,8 @@
 
 IMPLEMENT_TYPE_LAYOUT(FSplineMeshVertexFactoryShaderParameters);
 
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSplineMeshVFPrimitiveShaderParameters, "SplineMeshVFPrimitiveShaderParameters");
+
 static TAutoConsoleVariable<int32> CVarRayTracingSplineMeshes(
 	TEXT("r.RayTracing.Geometry.SplineMeshes"),
 	1,
@@ -47,6 +49,43 @@ void FSplineMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactory
 void FSplineMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(VertexInputStreamType, Elements);
+}
+
+void FSplineMeshSceneProxyCommon::SetSplineTextureCoord_RenderThread(uint32 SplineIndex, FUintVector2 TexCoord)
+{
+	check(SplineIndex == 0); // currently only support one spline type, but could do instanced later
+	SplineParams.TextureCoord = TexCoord;
+	RepackSplineMeshParamsInternal();
+}
+	
+void FSplineMeshSceneProxyCommon::UpdateSplineMeshParams_RenderThread(const FSplineMeshShaderParams& Params)
+{
+	// Don't replace the texture coord that was assigned to us in SetSplineTextureCoord
+	FUintVector2 TexCoord = SplineParams.TextureCoord;
+	SplineParams = Params;
+	SplineParams.TextureCoord = TexCoord;
+	RepackSplineMeshParamsInternal();
+}
+
+void FSplineMeshSceneProxyCommon::RepackSplineMeshParamsInternal()
+{
+	auto& SceneProxy = GetProxy();
+		
+	// NOTE: If the payload extension was not initialized, we're probably not using GPU Scene
+	if (SplineMeshInstanceData.Update(SplineParams))
+	{
+		// Request a GPU Scene update for this primitive so it updates its instance data
+		SceneProxy.GetScene().RequestGPUSceneUpdate(*SceneProxy.GetPrimitiveSceneInfo(), EPrimitiveDirtyState::ChangedOther);
+	}
+
+	if (SplineMeshVFPrimitiveShaderParametersUB)
+	{
+		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
+		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
+		SplineMeshVFPrimitiveShaderParametersUB.UpdateUniformBufferImmediate(FRHICommandListImmediate::Get(), SplineMeshVFPrimitiveShaderParameters);
+	}
+
+	bUpdateRayTracingGeometry = true;
 }
 
 FSplineMeshSceneProxy::FSplineMeshSceneProxy(USplineMeshComponent* InComponent) :
@@ -95,6 +134,12 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 		SplineMeshInstanceData.Setup(SplineParams);
 		SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
 	}
+	else
+	{
+		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
+		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
+		SplineMeshVFPrimitiveShaderParametersUB = CreateUniformBufferImmediate(SplineMeshVFPrimitiveShaderParameters, EUniformBufferUsage::UniformBuffer_MultiFrame);
+	}
 
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); LODIndex++)
 	{
@@ -129,9 +174,8 @@ void FSplineMeshSceneProxy::SetupMeshBatchForSpline(int32 InLODIndex, FMeshBatch
 	check(OutMeshBatch.Elements.Num() == 1);
 	OutMeshBatch.VertexFactory = OutMeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;
 	check(OutMeshBatch.VertexFactory);
-	OutMeshBatch.Elements[0].SplineMeshSceneProxy = this;
-	OutMeshBatch.Elements[0].bIsSplineProxy = true;
 	OutMeshBatch.Elements[0].PrimitiveUniformBuffer = GetUniformBuffer();
+	OutMeshBatch.Elements[0].LooseParametersUniformBuffer = SplineMeshVFPrimitiveShaderParametersUB;
 	OutMeshBatch.ReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
 }
 
@@ -141,9 +185,8 @@ void FSplineMeshSceneProxy::SetupRayTracingMeshBatchForSpline(int32 InLODIndex, 
 	check(OutMeshBatch.Elements.Num() == 1);
 	OutMeshBatch.VertexFactory = OutMeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;
 	check(OutMeshBatch.VertexFactory);
-	OutMeshBatch.Elements[0].SplineMeshSceneProxy = this;
-	OutMeshBatch.Elements[0].bIsSplineProxy = true;
 	OutMeshBatch.Elements[0].PrimitiveUniformBuffer = GetUniformBuffer();
+	OutMeshBatch.Elements[0].LooseParametersUniformBuffer = SplineMeshVFPrimitiveShaderParametersUB;
 	OutMeshBatch.ReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
 }
 

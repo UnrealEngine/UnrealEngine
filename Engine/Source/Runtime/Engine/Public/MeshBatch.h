@@ -254,13 +254,9 @@ struct FMeshBatchElement
 	*/
 	FMeshBatchElementDynamicIndexBuffer DynamicIndexBuffer;
 
-	union 
-	{
-		/** If !bIsSplineProxy, Instance runs, where number of runs is specified by NumInstances.  Run structure is [StartInstanceIndex, EndInstanceIndex]. */
-		uint32* InstanceRuns;
-		/** If bIsSplineProxy, a pointer back to the proxy */
-		const class FSplineMeshSceneProxy* SplineMeshSceneProxy;
-	};
+	/** Instance runs, where number of runs is specified by NumInstances.  Run structure is [StartInstanceIndex, EndInstanceIndex]. */
+	uint32* InstanceRuns;
+
 	const void* UserData;
 
 	// Meaning depends on the vertex factory, e.g. FGPUSkinPassthroughVertexFactory: element index in FGPUSkinCache::CachedElements
@@ -288,7 +284,6 @@ struct FMeshBatchElement
 	uint32 InstancedLODIndex : 4;
 	uint32 InstancedLODRange : 4;
 	uint32 bUserDataIsColorVertexBuffer : 1;
-	uint32 bIsSplineProxy : 1;
 	uint32 bIsInstanceRuns : 1;
 	uint32 bForceInstanceCulling : 1;
 	uint32 bPreserveInstanceOrder : 1;
@@ -344,7 +339,6 @@ struct FMeshBatchElement
 	,	InstancedLODIndex(0)
 	,	InstancedLODRange(0)
 	,	bUserDataIsColorVertexBuffer(false)
-	,	bIsSplineProxy(false)
 	,	bIsInstanceRuns(false)
 	,	bForceInstanceCulling(false)
 	,	bPreserveInstanceOrder(false)
@@ -385,10 +379,6 @@ struct FMeshBatch
 
 	/** If set, the ID to use during culling when GPU skin cache is available to provide dynamic tight-fit bounds. */
 	int32 DynamicMeshBoundsIndex = INDEX_NONE;
-
-	/** This is the threshold that will be used to know if we should use this mesh batch or use one with no tessellation enabled */
-	UE_DEPRECATED(5.6, "This is not used by the renderer.")
-	float TessellationDisablingShadowMapMeshSize;
 
 	/** Segment index of the original mesh */
 	int32 SegmentIndex;
@@ -512,15 +502,11 @@ struct FMeshBatch
 	inline bool Validate(const FPrimitiveSceneProxy* SceneProxy, ERHIFeatureLevel::Type FeatureLevel) const { return true; }
 #endif
 
-	// Disable deprecation warnings for TessellationDisablingShadowMapMeshSize.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 	/** Default constructor. */
 	FMeshBatch()
 	:	VertexFactory(nullptr)
 	,	MaterialRenderProxy(nullptr)
 	,	LCI(nullptr)
-	,	TessellationDisablingShadowMapMeshSize(0.0f)
 	,	SegmentIndex(INDEX_NONE)
 	,	MeshIdInPrimitive(0)
 	,	LODIndex(INDEX_NONE)
@@ -558,16 +544,6 @@ struct FMeshBatch
 		// By default always add the first element.
 		Elements.AddDefaulted();
 	}
-
-	// Need to do these explicitly as clang otherwise produces deprecation warnings for the _implicit_ ctors & operators
-	FMeshBatch(FMeshBatch&) = default;
-	~FMeshBatch() = default;
-	FMeshBatch(const FMeshBatch&) = default;
-	FMeshBatch(FMeshBatch&&) = default;
-	FMeshBatch& operator=(const FMeshBatch&) = default;
-	FMeshBatch& operator=(FMeshBatch&&) = default;
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 struct FUniformBufferValue

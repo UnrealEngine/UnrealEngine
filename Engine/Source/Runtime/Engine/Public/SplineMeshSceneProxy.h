@@ -17,6 +17,10 @@
 
 struct FSplineMeshSceneProxyDesc;
 
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSplineMeshVFPrimitiveShaderParameters, ENGINE_API)
+	SHADER_PARAMETER_ARRAY(FVector4f, SplineParams, [SPLINE_MESH_PARAMS_FLOAT4_SIZE])
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
 //////////////////////////////////////////////////////////////////////////
 // SplineMeshVertexFactory
 
@@ -61,8 +65,6 @@ class FSplineMeshVertexFactoryShaderParameters : public FVertexFactoryShaderPara
 {
 	DECLARE_TYPE_LAYOUT(FSplineMeshVertexFactoryShaderParameters, NonVirtual);
 public:
-	void Bind(const FShaderParameterMap& ParameterMap);
-
 	void GetElementShaderBindings(
 		const class FSceneInterface* Scene,
 		const FSceneView* View,
@@ -76,7 +78,6 @@ public:
 		) const;
 
 private:
-	LAYOUT_FIELD(FShaderParameter, SplineMeshParams);
 };
 
 struct FSplineMeshSceneInstanceDataBuffers : public FSingleInstanceDataBuffers
@@ -92,55 +93,24 @@ struct FSplineMeshSceneInstanceDataBuffers : public FSingleInstanceDataBuffers
  * This interface ties common functionality to the two different spline mesh scene proxies without duplicating code or
  * introducing diamond inheritance.
  */
-template<typename TDerived>
-class TSplineMeshSceneProxyCommon
+class FSplineMeshSceneProxyCommon
 {
 public:
-	TSplineMeshSceneProxyCommon()
+	FSplineMeshSceneProxyCommon()
 	{
 		FMemory::Memzero(&SplineParams, sizeof(SplineParams));
 		SplineParams.TextureCoord = FUintVector2(INDEX_NONE, INDEX_NONE);
 	}
-	virtual ~TSplineMeshSceneProxyCommon() = default;
+	virtual ~FSplineMeshSceneProxyCommon() = default;
 
 	const FSplineMeshShaderParams& GetSplineMeshParams() const { return SplineParams; }
 
-	void SetSplineTextureCoord_RenderThread(uint32 SplineIndex, FUintVector2 TexCoord)
-	{
-		check(SplineIndex == 0); // currently only support one spline type, but could do instanced later
-		SplineParams.TextureCoord = TexCoord;
-		RepackSplineMeshParams();
-	}
+	ENGINE_API void SetSplineTextureCoord_RenderThread(uint32 SplineIndex, FUintVector2 TexCoord);
 	
-	void UpdateSplineMeshParams_RenderThread(const FSplineMeshShaderParams& Params)
-	{
-		// Don't replace the texture coord that was assigned to us in SetSplineTextureCoord
-		FUintVector2 TexCoord = SplineParams.TextureCoord;
-		SplineParams = Params;
-		SplineParams.TextureCoord = TexCoord;
-		RepackSplineMeshParams();
-	}
+	ENGINE_API void UpdateSplineMeshParams_RenderThread(const FSplineMeshShaderParams& Params);
 
 protected:
-	void RepackSplineMeshParams(bool bUpdateGPUScene = true)
-	{
-		auto& SceneProxy = Downcast();
-		
-		// NOTE: If the payload extension was not initialized, we're probably not using GPU Scene
-		if (SplineMeshInstanceData.Update(SplineParams))
-		{
-			if (bUpdateGPUScene)
-			{
-				// Request a GPU Scene update for this primitive so it updates its instance data
-				SceneProxy.GetScene().RequestGPUSceneUpdate(
-					*SceneProxy.GetPrimitiveSceneInfo(),
-					EPrimitiveDirtyState::ChangedOther
-				);
-			}
-		}
-
-		bUpdateRayTracingGeometry = true;
-	}
+	void RepackSplineMeshParamsInternal();
 
 protected:
 	/** Parameters that define the spline, used to deform mesh */
@@ -150,21 +120,18 @@ protected:
 
 	bool bUpdateRayTracingGeometry = true;
 	FRWBuffer RayTracingDynamicVertexBuffer;
+
+	TUniformBufferRef<FSplineMeshVFPrimitiveShaderParameters> SplineMeshVFPrimitiveShaderParametersUB;
 private:
-	/** implemented by derived to provide access by parent */
-	virtual TDerived& Downcast() = 0;
+	/** implemented by derived to provide access to proxy */
+	virtual FPrimitiveSceneProxy& GetProxy() = 0;
 };
 
-#define IMPL_SPLINE_MESH_SCENE_PROXY_COMMON(classname) \
-	friend class TSplineMeshSceneProxyCommon<classname>; \
-	private: \
-		virtual classname& Downcast() override { return *this; }
-
 /** Scene proxy for SplineMesh instance */
-class FSplineMeshSceneProxy final : public FStaticMeshSceneProxy, public TSplineMeshSceneProxyCommon<FSplineMeshSceneProxy>
+class FSplineMeshSceneProxy final : public FStaticMeshSceneProxy, public FSplineMeshSceneProxyCommon
 {
-	IMPL_SPLINE_MESH_SCENE_PROXY_COMMON(FSplineMeshSceneProxy)
-
+private:
+	virtual FPrimitiveSceneProxy& GetProxy() override { return *this; }
 public:
 	FSplineMeshSceneProxy(USplineMeshComponent* InComponent);
 
@@ -201,10 +168,10 @@ private:
 };
 
 /** Scene proxy for SplineMesh instance for Nanite */
-class FNaniteSplineMeshSceneProxy final : public Nanite::FSceneProxy, public TSplineMeshSceneProxyCommon<FNaniteSplineMeshSceneProxy>
+class FNaniteSplineMeshSceneProxy final : public Nanite::FSceneProxy, public FSplineMeshSceneProxyCommon
 {
-	IMPL_SPLINE_MESH_SCENE_PROXY_COMMON(FNaniteSplineMeshSceneProxy)
-
+private:
+	virtual FPrimitiveSceneProxy& GetProxy() override { return *this; }
 public:
 	FNaniteSplineMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, USplineMeshComponent* InComponent);
 	ENGINE_API FNaniteSplineMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, const FStaticMeshSceneProxyDesc& InMeshDesc, const FSplineMeshSceneProxyDesc& InSplineDesc);

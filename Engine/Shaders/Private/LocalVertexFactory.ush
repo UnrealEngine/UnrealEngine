@@ -361,10 +361,9 @@ FSplineMeshShaderParams GetSplineMeshParams(FInstanceSceneData InstanceData)
 #else
 
 // These currently still need to be bound loosely when not using GPUScene
-float4 SplineParams[SPLINE_MESH_PARAMS_FLOAT4_SIZE];
 FSplineMeshShaderParams GetSplineMeshParams(FInstanceSceneData InstanceData)
 {
-	return UnpackSplineMeshParams(SplineParams);
+	return UnpackSplineMeshParams(SplineMeshVFPrimitiveShaderParameters.SplineParams);
 }
 
 #endif // VF_USE_PRIMITIVE_SCENE_DATA && FEATURE_LEVEL > FEATURE_LEVEL_ES3_1

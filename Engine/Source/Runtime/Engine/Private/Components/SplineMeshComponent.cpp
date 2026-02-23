@@ -122,10 +122,6 @@ FSplineMeshInstanceData::FSplineMeshInstanceData(const USplineMeshComponent* Sou
 //////////////////////////////////////////////////////////////////////////
 // FSplineMeshVertexFactoryShaderParameters
 
-void FSplineMeshVertexFactoryShaderParameters::Bind(const FShaderParameterMap& ParameterMap)
-{
-	SplineMeshParams.Bind(ParameterMap, TEXT("SplineParams"), SPF_Optional);
-}
 
 void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 	const class FSceneInterface* Scene,
@@ -163,19 +159,12 @@ void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer != nullptr ? VertexFactoryUniformBuffer : LocalVertexFactory->GetUniformBuffer());
 	}
 
-	// If we can't use GPU Scene instance data, we have to bind the params to the VS loosely
-	// NOTE: Mobile GPU scene can't support loading the spline params from instance data in VS
-	if (!bUseGPUScene || FeatureLevel == ERHIFeatureLevel::ES3_1)
+	if (BatchElement.LooseParametersUniformBuffer)
 	{
-		checkSlow(BatchElement.bIsSplineProxy);
-		const FSplineMeshSceneProxy* SplineProxy = BatchElement.SplineMeshSceneProxy;
-
-		FVector4f ParamData[SPLINE_MESH_PARAMS_FLOAT4_SIZE];
-		PackSplineMeshParams(SplineProxy->GetSplineMeshParams(), TArrayView<FVector4f>(ParamData, SPLINE_MESH_PARAMS_FLOAT4_SIZE));
-
-		ShaderBindings.Add(SplineMeshParams, ParamData);
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FSplineMeshVFPrimitiveShaderParameters>(), BatchElement.LooseParametersUniformBuffer);
 	}
-}
+
+	}
 
 //////////////////////////////////////////////////////////////////////////
 // SplineMeshVertexFactory
@@ -197,6 +186,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FSplineMeshVertexFactory, "/Engine/Private/LocalVe
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
 	| EVertexFactoryFlags::SupportsManualVertexFetch
+	| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
 );
 
 void InitSplineMeshVertexFactoryComponents(
