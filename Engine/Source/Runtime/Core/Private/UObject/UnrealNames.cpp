@@ -3015,10 +3015,10 @@ struct FNameHelper
 		}
 		
 		uint32 InternalNumber = UE::Core::Private::ParseNumberFromName(View.Str, /* may be shortened */ View.Len);
-		return MakeWithNumber(View, FindType, InternalNumber);
+		return MakeWithInternalNumber(View, FindType, InternalNumber);
 	}
 
-	static FName MakeWithNumber(FNameAnsiStringView	 View, EFindName FindType, int32 InternalNumber)
+	static FName MakeWithInternalNumber(FNameAnsiStringView	 View, EFindName FindType, int32 InternalNumber)
 	{
 		// Ignore the supplied number if the name string is empty
 		// to keep the semantics of the old FName implementation
@@ -3030,7 +3030,7 @@ struct FNameHelper
 		return MakeInternal(FNameStringView(View.Str, View.Len), FindType, InternalNumber);
 	}
 
-	static FName MakeWithNumber(FNameUtf8StringViewWithWidth View, EFindName FindType, int32 InternalNumber)
+	static FName MakeWithInternalNumber(FNameUtf8StringViewWithWidth View, EFindName FindType, int32 InternalNumber)
 	{
 		// Ignore the supplied number if the name string is empty
 		// to keep the semantics of the old FName implementation
@@ -3050,7 +3050,7 @@ struct FNameHelper
 		}
 	}
 
-	static FName MakeWithNumber(const FWideStringViewWithWidth View, EFindName FindType, int32 InternalNumber)
+	static FName MakeWithInternalNumber(const FWideStringViewWithWidth View, EFindName FindType, int32 InternalNumber)
 	{
 		// Ignore the supplied number if the name string is empty
 		// to keep the semantics of the old FName implementation
@@ -3085,7 +3085,7 @@ struct FNameHelper
 		return MakeInternal(View, FNAME_Add, NAME_NO_NUMBER_INTERNAL);
 	}
 
-	static FName MakeWithNumber(FNameEntryIds BaseIds, EFindName FindType, int32 InternalNumber)
+	static FName MakeWithInternalNumber(FNameEntryIds BaseIds, EFindName FindType, int32 InternalNumber)
 	{
 #if UE_FNAME_OUTLINE_NUMBER
 #if WITH_CASE_PRESERVING_NAME
@@ -3192,7 +3192,7 @@ private:
 			// We need to disambiguate here between "we found 'None'" and "we didn't find what we were looking for"
 			if (View.IsNoneString())
 			{
-				return MakeWithNumber(Ids, FindType, InternalNumber); // 'None' with suffix
+				return MakeWithInternalNumber(Ids, FindType, InternalNumber); // 'None' with suffix
 			}
 			else
 			{
@@ -3200,7 +3200,7 @@ private:
 			}
 		}
 #endif
-		return MakeWithNumber(Ids, FindType, InternalNumber);
+		return MakeWithInternalNumber(Ids, FindType, InternalNumber);
 	}
 
 	// Indices have already been numbered if necessary
@@ -3339,9 +3339,9 @@ FNameEntryId FName::GetDisplayIndex() const
 #endif
 }
 
-FName FName::FindNumberedName(FNameEntryId DisplayId, int32 Number)
+FName FName::FindNumberedName(FNameEntryId DisplayId, int32 InInternalNumber)
 {
-	return FNameHelper::MakeWithNumber(FNameEntryIds{FName::GetComparisonIdFromDisplayId(DisplayId),DisplayId}, FNAME_Find , Number);
+	return FNameHelper::MakeWithInternalNumber(FNameEntryIds{FName::GetComparisonIdFromDisplayId(DisplayId), DisplayId}, FNAME_Find, InInternalNumber);
 }
 
 int32 FName::GetNumber() const 
@@ -3358,9 +3358,9 @@ int32 FName::GetNumber() const
 		return NAME_NO_NUMBER_INTERNAL;
 	}
 }
-void FName::SetNumber(int32 InNumber) 
+void FName::SetNumber(int32 InInternalNumber) 
 {
-	FName NewName = FNameHelper::MakeWithNumber(FNameEntryIds{GetComparisonIndex(), GetDisplayIndex()}, FNAME_Add, InNumber);
+	FName NewName = FNameHelper::MakeWithInternalNumber(FNameEntryIds{GetComparisonIndex(), GetDisplayIndex()}, FNAME_Add, InInternalNumber);
 	*this = NewName;
 }
 #endif // UE_FNAME_OUTLINE_NUMBER
@@ -3424,37 +3424,37 @@ FName::FName(int32 Len, const UTF8CHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FindType))
 {}
 
-FName::FName(const WIDECHAR* Name, int32 InNumber)
-	: FName(FNameHelper::MakeWithNumber(MakeUnconvertedView(Name), FNAME_Add, InNumber))
+FName::FName(const WIDECHAR* Name, int32 InInternalNumber)
+	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(const ANSICHAR* Name, int32 InNumber)
-	: FName(FNameHelper::MakeWithNumber(MakeUnconvertedView(Name), FNAME_Add, InNumber))
+FName::FName(const ANSICHAR* Name, int32 InInternalNumber)
+	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(const UTF8CHAR* Name, int32 InNumber)
-	: FName(FNameHelper::MakeWithNumber(MakeUnconvertedView(Name), FNAME_Add, InNumber))
+FName::FName(const UTF8CHAR* Name, int32 InInternalNumber)
+	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(int32 Len, const WIDECHAR* Name, int32 InNumber)
-	: FName(InNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InNumber)
+FName::FName(int32 Len, const WIDECHAR* Name, int32 InInternalNumber)
+	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(int32 Len, const ANSICHAR* Name, int32 InNumber)
-	: FName(InNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InNumber)
+FName::FName(int32 Len, const ANSICHAR* Name, int32 InInternalNumber)
+	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(int32 Len, const UTF8CHAR* Name, int32 InNumber)
-	: FName(InNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InNumber)
+FName::FName(int32 Len, const UTF8CHAR* Name, int32 InInternalNumber)
+	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(const TCHAR* Name, int32 InNumber, bool bSplitName)
-	: FName(InNumber == NAME_NO_NUMBER_INTERNAL && bSplitName
+FName::FName(const TCHAR* Name, int32 InInternalNumber, bool bSplitName)
+	: FName(InInternalNumber == NAME_NO_NUMBER_INTERNAL && bSplitName
 		? FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add)
-		: FNameHelper::MakeWithNumber(MakeUnconvertedView(Name), FNAME_Add, InNumber))
+		: FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
 FName::FName(const FNameEntrySerialized& LoadedEntry)
@@ -4483,7 +4483,7 @@ FNameEntryId FNameEntryId::FromValidEName(EName Ename)
 }
 
 #if UE_FNAME_OUTLINE_NUMBER
-FName FName::CreateNumberedName(FNameEntryId ComparisonId, FNameEntryId DisplayId, int32 Number)
+FName FName::CreateNumberedName(FNameEntryId ComparisonId, FNameEntryId DisplayId, int32 InInternalNumber)
 {
 	// Users must only pass in base/plain ids, not numbered ones.
 #if WITH_CASE_PRESERVING_NAME
@@ -4491,7 +4491,7 @@ FName FName::CreateNumberedName(FNameEntryId ComparisonId, FNameEntryId DisplayI
 #endif
 	checkName(ResolveEntry(ComparisonId)->IsNumbered() == false);
 
-	return FNameHelper::MakeWithNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, Number);
+	return FNameHelper::MakeWithInternalNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, InInternalNumber);
 }
 #endif // UE_FNAME_OUTLINE_NUMBER
 
@@ -4521,7 +4521,7 @@ FName FLazyName::Resolve() const
 		FNameEntryId ComparisonId = Copy.GetComparisonId();
 		FNameEntryId DisplayId = Copy.GetDisplayId();
 #if UE_FNAME_OUTLINE_NUMBER
-		return FNameHelper::MakeWithNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, Number);
+		return FNameHelper::MakeWithInternalNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, Number);
 #else // UE_FNAME_OUTLINE_NUMBER
 		return FName(ComparisonId, DisplayId, Number);
 #endif // UE_FNAME_OUTLINE_NUMBER
@@ -4550,7 +4550,7 @@ FName FLazyName::Resolve() const
 	Either.PackedName = FLiteralOrName::PackName(ComparisonId, DisplayId);
 
 #if UE_FNAME_OUTLINE_NUMBER
-	return FNameHelper::MakeWithNumber(FNameEntryIds{ ComparisonId, DisplayId}, FNAME_Add, Number);
+	return FNameHelper::MakeWithInternalNumber(FNameEntryIds{ ComparisonId, DisplayId}, FNAME_Add, Number);
 #else // UE_FNAME_OUTLINE_NUMBER
 	return FName(ComparisonId, DisplayId, Number);
 #endif // UE_FNAME_OUTLINE_NUMBER
