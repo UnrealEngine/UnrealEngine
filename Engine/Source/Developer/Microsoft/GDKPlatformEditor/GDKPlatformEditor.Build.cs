@@ -6,8 +6,6 @@ public class GDKPlatformEditor : ModuleRules
 {
 	public GDKPlatformEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-		BinariesSubFolder = "GDK";
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

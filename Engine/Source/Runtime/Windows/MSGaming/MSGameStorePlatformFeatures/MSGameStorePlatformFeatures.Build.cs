@@ -7,8 +7,6 @@ public class MSGameStorePlatformFeatures : ModuleRules
 {
 	public MSGameStorePlatformFeatures( ReadOnlyTargetRules Target) : base(Target)
 	{
-		BinariesSubFolder = "GDK";
-
 		PrivateDependencyModuleNames.AddRange(new string[]
 			{
 				"Core",

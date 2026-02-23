@@ -268,8 +268,6 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 
 	public override bool PreGetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
 	{
-		SC.RestrictedFolderNames.RemoveWhere(x => x == "GDK");
-
 		// copy all custom install actions to the correct folder if we are not using package precaching
 		MSGameStorePackageGenerator PackageGenerator = new(SC.RawProjectPath, SC.StageTargetPlatform.PlatformType, IniSection_TargetSettings, SC.CustomConfig, SC.StageTargetPlatform.CrashReportPlatform);
 		if (!PackageGenerator.PrecachePackageLayout)

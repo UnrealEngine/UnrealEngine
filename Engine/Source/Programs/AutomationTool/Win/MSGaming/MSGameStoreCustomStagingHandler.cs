@@ -65,9 +65,6 @@ public class MSGameStoreCustomStagingHandler : CustomStagingHandler
 			return false;
 		}
 
-		// don't restrict items from the GDK folder - necessary to allow PC GDK plugins to be included in the project while PC GDK is still under the Platforms folder
-		SC.RestrictedFolderNames.RemoveWhere(x => x == "GDK");
-
 		return true;
 	}
 
