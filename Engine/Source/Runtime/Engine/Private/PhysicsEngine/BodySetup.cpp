@@ -1471,16 +1471,7 @@ UBodySetup::FBodySetupTryCookResult UBodySetup::TryGetCookedData(FName Format)
 	const bool bIsRuntime = IsRuntime(this);
 
 #if WITH_EDITOR
-	bool bFormatDataContainsFormat;
-	{
-		FReadScopeLock ScopeLock(CookedFormatDataMutex);
-		bFormatDataContainsFormat = UsedFormatData->Contains(Format);
-		if (bFormatDataContainsFormat)
-		{
-			Result = &UsedFormatData->GetFormat(Format);
-		}
-	}
-	if (!bFormatDataContainsFormat)
+	if(!UsedFormatData->Contains(Format))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_PhysXCooking);
 
@@ -1496,13 +1487,12 @@ UBodySetup::FBodySetupTryCookResult UBodySetup::TryGetCookedData(FName Format)
 
 		// Only one thread should build the physics data. Below calling GetFormat and TryGetDDCBuiltData will
 		// both mutate shared state so we protect this operation with a lock.
-		FWriteScopeLock ScopeLock(CookedFormatDataMutex);
+		FScopeLock ScopeLock(&CookedFormatDataMutex);
 
 		// Check the lock condition again, we only want the first thread in here to actually build the data,
 		// while it's building other threads should wait and proceed after the build completes.
 		// Double-checked locking avoids always taking the lock - we only do it for unbuilt data
-		bFormatDataContainsFormat = UsedFormatData->Contains(Format);
-		if (!bFormatDataContainsFormat)
+		if(!UsedFormatData->Contains(Format))
 		{
 			// We do not want a FGCObject to be created to prevent garbage collection of our own UBodySetup*
 			// because the scope and lifetime is well defined and FGCObject can't be created on other threads
@@ -1519,11 +1509,11 @@ UBodySetup::FBodySetupTryCookResult UBodySetup::TryGetCookedData(FName Format)
 			Result = &UsedFormatData->GetFormat(Format);
 		}
 	}
-#else // #if WITH_EDITOR
+	else
+#endif // #if WITH_EDITOR
 	{
 		Result = &UsedFormatData->GetFormat(Format);
 	}
-#endif // #else !WITH_EDITOR
 
 	check(Result);
 
