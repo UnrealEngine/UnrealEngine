@@ -126,7 +126,11 @@ struct FMassArchetypeCompositionDescriptor
 		: ElementsBitSet(MoveTemp(InElements))
 	{}
 
-	explicit FMassArchetypeCompositionDescriptor(const FMassElementBitSet& InElements)
+	/**
+	 * Constructor deliberately not marked as eplicit to support near-future change where we get rid of FMassArchetypeCompositionDescriptor
+	 * since it's just a wrapper for FMassElementBitSet now.
+	 */
+	FMassArchetypeCompositionDescriptor(const FMassElementBitSet& InElements)
 		: ElementsBitSet(InElements)
 	{}
 
