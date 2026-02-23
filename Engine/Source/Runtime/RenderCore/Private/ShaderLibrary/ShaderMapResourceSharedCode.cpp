@@ -165,9 +165,6 @@ void FShaderMapResource_SharedCode::ReleaseRHI()
 
 	FShaderMapResource::ReleaseRHI();
 
-	// on assumption that we aren't going to get resurrected
-	LibraryInstance = nullptr;
-
 	if (GetNumRefs() > 0)
 	{
 		// There shouldn't be any references left to this resource at this point. Diagnose what shader libraries are still holding a reference to this shader map resource.
@@ -180,6 +177,9 @@ void FShaderMapResource_SharedCode::ReleaseRHI()
 		// Invoke delegate to notify shader map resource needs to be forced released
 		OnSharedShaderMapResourceExplicitRelease.ExecuteIfBound(this);
 	}
+
+	// on assumption that we aren't going to get resurrected
+	LibraryInstance = nullptr;
 }
 
 bool FShaderMapResource_SharedCode::TryRelease()
