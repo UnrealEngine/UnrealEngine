@@ -114,12 +114,14 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	const FString MetaHumanContentFolderPath = Plugin->GetContentDir() + TEXT("/Optional");
+	const FString MetaHumanTextureSynthesisModelPath = MetaHumanContentFolderPath / TEXT("TextureSynthesis");
 	const FString MetaHumanBodyTexturesFolderPath = MetaHumanContentFolderPath / TEXT("BodyTextures");
 	IFileManager& FileManager = IFileManager::Get();
 
 	// Perform a series of checks on folders and files in the Optional folder that are more likely to cause editor issues when not present 
 
 	if (!FPaths::DirectoryExists(MetaHumanContentFolderPath)
+		|| !FPaths::DirectoryExists(MetaHumanTextureSynthesisModelPath)
 		|| !FPaths::DirectoryExists(MetaHumanBodyTexturesFolderPath))
 	{
 		if (!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
@@ -130,7 +132,7 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 	}
 
 	TArray<FString> FoundFiles;
-	FileManager.FindFilesRecursive(FoundFiles, *MetaHumanContentFolderPath, TEXT("*.ar"), /*Files=*/true, /*Directories=*/false);
+	FileManager.FindFilesRecursive(FoundFiles, *MetaHumanTextureSynthesisModelPath, TEXT("*.ar"), /*Files=*/true, /*Directories=*/false);
 	if (FoundFiles.IsEmpty())
 	{
 		if (!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())

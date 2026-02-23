@@ -31,13 +31,7 @@ AMetaHumanCharacterEditorActor::AMetaHumanCharacterEditorActor()
 	BodyComponent->SetupAttachment(RootComponent);
 	FaceComponent->SetupAttachment(BodyComponent);
 
-	// Add the IK retargeter component and assign our IK retargeter asset.
-	static ConstructorHelpers::FObjectFinder<UIKRetargeter> IKRetargeterFinder(TEXT("/" UE_PLUGIN_NAME "/Animation/Retargeting/RTG_MH_IKRig"));
-	if (IKRetargeterFinder.Succeeded())
-	{
-		IKRetargeter = IKRetargeterFinder.Object;
-	}
-
+	// Add the IK retargeter component
 	RetargetComponent = CreateDefaultSubobject<URetargetComponent>(TEXT("Retarget"));
 }
 
@@ -65,6 +59,11 @@ void AMetaHumanCharacterEditorActor::ReinitAnimation()
 	if (!IsValid(FaceComponent) || !IsValid(BodyComponent) || !IsValid(Character))
 	{
 		return;
+	}
+
+	if (!IKRetargeter)
+	{
+		IKRetargeter = LoadObject<UIKRetargeter>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Animation/Retargeting/RTG_MH_IKRig"));
 	}
 
 	const bool bIsCharacterRigged = Character->HasFaceDNA();
