@@ -23,6 +23,7 @@
 
 #include "SkeletalMesh/SkeletonTransformProxy.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
+#include "SkeletalMesh/SkeletalMeshModelingToolsEditorSettings.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "TargetInterfaces/SkeletonCommitter.h"
@@ -1836,23 +1837,28 @@ void USkeletonEditingTool::Render(IToolsContextRenderAPI* RenderAPI)
 	{
 		return;
 	}
-
+	
 	const UPersonaOptions* PersonaOptions = GetDefault<UPersonaOptions>();
 	static FSkelDebugDrawConfig DrawConfig;
-		DrawConfig.BoneDrawMode = EBoneDrawMode::Type::All;
+	DrawConfig.BoneDrawMode = EBoneDrawMode::Type::All;
 #if WITH_EDITORONLY_DATA
-		DrawConfig.BoneDrawSize = WeakMesh.IsValid() ? WeakMesh->GetBoneDrawSize() : 1.f;
+	DrawConfig.BoneDrawSize = WeakMesh.IsValid() ? WeakMesh->GetBoneDrawSize() : 1.f;
 #else
-		DrawConfig.BoneDrawSize = 1.f;
+	DrawConfig.BoneDrawSize = 1.f;
 #endif
-		DrawConfig.bAddHitProxy = true;
-		DrawConfig.bForceDraw = false;
-		DrawConfig.DefaultBoneColor = PersonaOptions->DefaultBoneColor;
-		DrawConfig.AffectedBoneColor = PersonaOptions->AffectedBoneColor;
-		DrawConfig.SelectedBoneColor = PersonaOptions->SelectedBoneColor;
-		DrawConfig.ParentOfSelectedBoneColor = PersonaOptions->ParentOfSelectedBoneColor;
-		DrawConfig.AxisConfig.Thickness = Properties->AxisThickness;
-		DrawConfig.AxisConfig.Length = Properties->AxisLength;
+	DrawConfig.bAddHitProxy = true;
+	DrawConfig.bForceDraw = false;
+	DrawConfig.DefaultBoneColor = PersonaOptions->DefaultBoneColor;
+	DrawConfig.AffectedBoneColor = PersonaOptions->AffectedBoneColor;
+	DrawConfig.SelectedBoneColor = PersonaOptions->SelectedBoneColor;
+	DrawConfig.ParentOfSelectedBoneColor = PersonaOptions->ParentOfSelectedBoneColor;
+	
+	if (const USkeletalMeshModelingToolsEditorSettings* const EditorSettings = GetDefault<USkeletalMeshModelingToolsEditorSettings>())
+	{
+		DrawConfig.AxisConfig.Length = EditorSettings->GetLocalRotationAxisLength();
+		DrawConfig.AxisConfig.Thickness = EditorSettings->GetLocalRotationAxisThickness();
+		DrawConfig.bDrawAllLocalRotationAxes = EditorSettings->GetShowAllLocalRotationAxes();
+	}
 	
 	FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
 

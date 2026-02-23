@@ -40,6 +40,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "ScopedTransaction.h"
 #include "Selection/GeometrySelectionManager.h"
+#include "SkeletalMesh/SkeletalMeshModelingToolsEditorSettings.h"
 
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsEditorModeToolkit"
@@ -65,6 +66,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::Init(
 	bUsesToolkitBuilder = true;
 
 	FModeToolkit::Init(InToolkitHost, InOwningMode);
+
+	SetupCommands();
 
 	ModeWarningArea = SNew(STextBlock)
 		.AutoWrapText(true)
@@ -492,6 +495,29 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::MakeToolAcceptCancelWidget()
 			]
 		]	
 	];
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::SetupCommands()
+{
+	const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
+	
+	GetToolkitCommands()->MapAction(
+		Commands.ToggleShowAllLocalRotationAxes,
+		FUIAction(
+			FExecuteAction::CreateLambda([]()
+				{
+					USkeletalMeshModelingToolsEditorSettings* const Settings = GetMutableDefault<USkeletalMeshModelingToolsEditorSettings>();
+					Settings->SetShowAllLocalRotationAxes(!Settings->GetShowAllLocalRotationAxes());
+					Settings->SaveConfig();
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]()
+				{
+					const USkeletalMeshModelingToolsEditorSettings* const Settings = GetDefault<USkeletalMeshModelingToolsEditorSettings>();
+					return Settings->GetShowAllLocalRotationAxes();
+				})
+		)
+	);
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::PostNotification(const FText& InMessage)

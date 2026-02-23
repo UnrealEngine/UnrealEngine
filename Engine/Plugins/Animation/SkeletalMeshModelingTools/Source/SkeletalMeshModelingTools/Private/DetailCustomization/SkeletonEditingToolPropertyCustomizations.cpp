@@ -187,9 +187,7 @@ const TArray<FName>& FSkeletonEditingPropertiesDetailCustomization::GetPropertie
 	static const TArray< FName > Properties(
 	{
 		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, Name),
-		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, bUpdateChildren),
-		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, AxisLength),
-		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, AxisThickness),
+		GET_MEMBER_NAME_CHECKED(USkeletonEditingProperties, bUpdateChildren)
 	});
 	return Properties;
 }

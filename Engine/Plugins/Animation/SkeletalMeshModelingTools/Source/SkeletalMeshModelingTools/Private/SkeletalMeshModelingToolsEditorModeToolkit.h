@@ -53,6 +53,8 @@ public:
 	
 	void RefreshMorphTargetManager();
 private:
+	void SetupCommands();
+
 	void PostNotification(const FText& Message);
 	void ClearNotification();
 

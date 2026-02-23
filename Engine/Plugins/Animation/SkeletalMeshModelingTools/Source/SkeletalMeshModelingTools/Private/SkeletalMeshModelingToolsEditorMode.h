@@ -283,8 +283,6 @@ private:
 	bool bAllowGeometrySelection = true;
 
 	void InitializeGeometrySelectionSystems();
-	void PopulateViewportToolbar();
-	void RemoveViewportToolbarExtensions();
 
 	void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source);
 	void PostBuildViewportInteractions(const UViewportInteractionsBehaviorSource* Source);

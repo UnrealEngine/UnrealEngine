@@ -352,12 +352,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Details")
 	bool bUpdateChildren = false;
 
-	UPROPERTY(EditAnywhere, Category = "Viewport Axis Settings",  meta = (DisplayPriority = 10, ClampMin = "0.0", UIMin = "0.0"))
-	float AxisLength = 1.f;
-
-	UPROPERTY(EditAnywhere, Category = "Viewport Axis Settings",  meta = (DisplayPriority = 10, ClampMin = "0.0", UIMin = "0.0"))
-	float AxisThickness = 0.f;
-
 	UPROPERTY()
 	bool bEnableComponentSelection = false;
 

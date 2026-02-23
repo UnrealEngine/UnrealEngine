@@ -85,12 +85,10 @@
 
 #include "ModelingToolsEditorModeSettings.h"
 #include "Selection/GeometrySelectionManager.h"
-#include "ModelingToolsEditorModeStyle.h"
-#include "ToolMenus.h"
-#include "SkeletalMeshToolMenuContext.h"
 #include "Commands/ModifyGeometrySelectionCommand.h"
 #include "Selection/SKMPreviewDynaMeshSelector.h"
 #include "Widgets/Input/SSpinBox.h"
+#include "SkeletalMeshModelingToolsViewportToolbarExtension.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsEditorMode"
 
@@ -206,12 +204,6 @@ static void ShowEditorMessage(ELogVerbosity::Type InMessageType, const FText& In
 	FSlateNotificationManager::Get().AddNotification(Notification)->SetCompletionState(State);
 }
 
-namespace SkeletalMeshModelingToolsEditorModeLocals
-{
-	const FName ViewportToolbarExtensionOwnerName = "SkeletalMeshModelingToolsEditorModeViewportToolbar";
-}
-
-
 // NOTE: This is a simple proxy at the moment. In the future we want to pull in more of the 
 // modeling tools as we add support in the skelmesh storage.
 
@@ -293,6 +285,8 @@ void USkeletalMeshModelingToolsEditorMode::Initialize()
 
 void USkeletalMeshModelingToolsEditorMode::Enter()
 {
+	using namespace UE::SkeletalMeshModelingTools;
+
 	UEdMode::Enter();
 
 	UEditorInteractiveToolsContext* EditorInteractiveToolsContext = GetInteractiveToolsContext(EToolsContextScope::Editor);
@@ -386,7 +380,14 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	GetInteractiveToolsContext()->ToolManager->OnToolEndedWithStatus.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus);
 
 	InitializeGeometrySelectionSystems();
-	PopulateViewportToolbar();
+	
+	ExtendSkeletalMeshEditorViewportToolbar(*this, Toolkit->GetToolkitCommands());
+
+	const TWeakPtr<FModeToolkit> WeakToolkit = GetToolkit();
+	if (WeakToolkit.IsValid())
+	{
+		ExtendSkeletalMeshEditorViewportToolbar(*this, WeakToolkit.Pin()->GetToolkitCommands());
+	}
 
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
 	{
@@ -698,13 +699,15 @@ void USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetAutoFill(FName Mo
 
 void USkeletalMeshModelingToolsEditorMode::Exit()
 {
+	using namespace UE::SkeletalMeshModelingTools;
+
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
 	{
 		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
 		ModeManagerInteractiveToolsContext->PostBuildViewportInteractions().RemoveAll(this);
 	}
 	
-	RemoveViewportToolbarExtensions();
+	RemoveSkeletalMeshEditorViewportToolbarExtensions();
 
 
 	SelectionTransformTweaker->Shutdown();
@@ -1048,172 +1051,10 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	}
 }
 
-void USkeletalMeshModelingToolsEditorMode::PopulateViewportToolbar()
-{
-	using namespace SkeletalMeshModelingToolsEditorModeLocals;
-	FToolMenuOwnerScoped ScopeOwner(ViewportToolbarExtensionOwnerName);
-	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu("AnimationEditor.ViewportToolbar");
-
-	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakThis(this);
-	
-	FToolMenuSection& MeshElementSelectionMenu = Menu->FindOrAddSection("Left");
-	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
-		"Mesh Element Selection",
-		LOCTEXT("MeshElementSelectionSubmenuLabel", "Mesh Element Selection"),
-		LOCTEXT("MeshElementSelectionSubmenuTooltip", "Mesh Element Selection settings in the viewport"),
-		FNewToolMenuDelegate::CreateLambda([WeakThis, WeakCommandList = Toolkit->GetToolkitCommands().ToWeakPtr()](UToolMenu* Submenu) -> void
-		{
-			FToolMenuSection& MeshElementSelectionOptionsSection =
-			Submenu->FindOrAddSection("Element Selection", LOCTEXT("ElementSelectionLabel", "Element Selection"));
-			if (const TSharedPtr<const FUICommandList>& CommandList = WeakCommandList.Pin())
-			{
-				auto CreateToolMenuEntry = [&CommandList, &MeshElementSelectionOptionsSection](const TSharedPtr<FUICommandInfo>& Command)
-				{
-					FToolMenuEntry MESMode = FToolMenuEntry::InitMenuEntryWithCommandList( Command, CommandList );
-					MESMode.SetShowInToolbarTopLevel(true); // add button to toolbar
-					MeshElementSelectionOptionsSection.AddEntry(MESMode);
-				};
-
-				// add all Mesh Element Selection modes
-				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_NoSelection);
-				MeshElementSelectionOptionsSection.AddSeparator(NAME_None);
-				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_MeshVertices);
-				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_MeshEdges);
-				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_MeshTriangles);
-				MeshElementSelectionOptionsSection.AddSeparator(NAME_None);
-				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_GroupCorners);
-				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_GroupEdges);
-				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_GroupFaces);
-
-				// Section for Selection Edits
-				{
-					FToolMenuSection& SelectionEditsSection =
-						Submenu->FindOrAddSection("SelectionEdits", LOCTEXT("SelectionEditsLabel", "Selection Edits"));
-
-					SelectionEditsSection.AddEntry(
-					FToolMenuEntry::InitMenuEntryWithCommandList(
-						FModelingToolsManagerCommands::Get().BeginSelectionAction_SelectAll, CommandList));
-					SelectionEditsSection.AddEntry(
-					FToolMenuEntry::InitMenuEntryWithCommandList(
-						FModelingToolsManagerCommands::Get().BeginSelectionAction_ExpandToConnected, CommandList));
-					SelectionEditsSection.AddEntry(
-					FToolMenuEntry::InitMenuEntryWithCommandList(
-						FModelingToolsManagerCommands::Get().BeginSelectionAction_Invert, CommandList));
-					SelectionEditsSection.AddEntry(
-					FToolMenuEntry::InitMenuEntryWithCommandList(
-						FModelingToolsManagerCommands::Get().BeginSelectionAction_InvertConnected, CommandList));
-					SelectionEditsSection.AddEntry(
-					FToolMenuEntry::InitMenuEntryWithCommandList(
-						FModelingToolsManagerCommands::Get().BeginSelectionAction_Expand, CommandList));
-					SelectionEditsSection.AddEntry(
-					FToolMenuEntry::InitMenuEntryWithCommandList(
-						FModelingToolsManagerCommands::Get().BeginSelectionAction_Contract, CommandList));
-				}
-
-				
-				// Section for Local Frame Mode setting
-				{
-					FToolMenuSection& LocalFrameModeSection =
-						Submenu->FindOrAddSection("Local Frame Mode", LOCTEXT("LocalFrameModeLabel", "Local Frame Mode"));
-					LocalFrameModeSection.AddEntry(
-						FToolMenuEntry::InitMenuEntryWithCommandList(
-							FModelingToolsManagerCommands::Get().SelectionLocalFrameMode_Geometry, CommandList));
-					LocalFrameModeSection.AddEntry(
-						FToolMenuEntry::InitMenuEntryWithCommandList(
-							FModelingToolsManagerCommands::Get().SelectionLocalFrameMode_Object, CommandList));
-				}
-
-				// Section for Selection Filters
-				{
-					FToolMenuSection& SelectionFilterSection =
-						Submenu->FindOrAddSection("Selection Filters", LOCTEXT("SelectionFiltersLabel", "Selection Filters"));
-					SelectionFilterSection.AddEntry(
-							FToolMenuEntry::InitMenuEntryWithCommandList(
-								FModelingToolsManagerCommands::Get().SelectionHitBackFaces, CommandList));
-				}
-
-				// Section for Selection Filters
-				{
-					FToolMenuSection& SoftSelectionSection =
-						Submenu->FindOrAddSection("Soft Selection", LOCTEXT("SoftSelectionLabel", "Soft Selection"));
-					SoftSelectionSection.AddEntry(
-							FToolMenuEntry::InitMenuEntryWithCommandList(
-								FModelingToolsManagerCommands::Get().SelectionEnableSoftSelection, CommandList));
-
-
-					
-					TSharedRef<SWidget> SoftSelectionRadiusWidget =
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.FillWidth(0.9f)
-						[
-							SNew(SSpinBox<double>)
-								.MinValue(0.0f)
-								.Value_Lambda(
-									[WeakThis]() -> double 
-									{
-										if (!WeakThis.IsValid())
-										{
-											return 0;
-										}
-										return WeakThis->SelectionManager->GetSoftSelectionRadius();
-									}
-								)
-								.OnValueChanged_Lambda(
-									[WeakThis](double InValue)
-									{
-										if (WeakThis.IsValid())
-										{
-											WeakThis->SelectionManager->SetSoftSelectionRadius(InValue);
-										}
-									}
-								)
-						]
-						+ SHorizontalBox::Slot()
-						.FillWidth(0.1f);
-
-						SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
-							"SoftSelectionRadius", SoftSelectionRadiusWidget, LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
-				}
-
-				// Section for Morph Target
-				{
-					FToolMenuSection& MorphTargetSection =
-						Submenu->FindOrAddSection("Morph Target", LOCTEXT("MorphTargetLabel", "Morph Target"));
-					MorphTargetSection.AddEntry(
-							FToolMenuEntry::InitMenuEntryWithCommandList(
-								FSkeletalMeshModelingToolsCommands::Get().MirrorEditingMorphTarget, CommandList));
-				}
-			}
-		})
-	);
-
-	Entry.ToolBarData.ResizeParams.ClippingPriority = 950;
-	Entry.ToolBarData.LabelOverride = FText();
-	Entry.InsertPosition = FToolMenuInsert("Transform", EToolMenuInsertType::After);
-	Entry.Icon = FSlateIcon(FModelingToolsEditorModeStyle::GetStyleSetName(), "ModelingToolsManagerCommands.MeshElementSelection");
-
-	MeshElementSelectionMenu.AddDynamicEntry(TEXT("Mesh Element Selection"),
-		FNewToolMenuSectionDelegate::CreateLambda([Entry](FToolMenuSection& InSection)
-		{
-			// Only extending the menu for skeletal mesh editor
-			const USkeletalMeshToolMenuContext* Context = InSection.FindContext<USkeletalMeshToolMenuContext>();
-			if (Context && Context->SkeletalMeshEditor.IsValid())
-			{
-				InSection.AddEntry(Entry);
-			}
-		}));
-}
-
-void USkeletalMeshModelingToolsEditorMode::RemoveViewportToolbarExtensions()
-{
-	UToolMenus::Get()->UnregisterOwnerByName(SkeletalMeshModelingToolsEditorModeLocals::ViewportToolbarExtensionOwnerName);
-}
-
 void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
 {
 	Source->AddInteraction<USkeletalMeshModelingToolsClickSelection>();
-	
+
 	USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryFrustumSelection>();
 	GeometryFrustumSelection->BindSelectionManager(SelectionManager);

@@ -405,8 +405,8 @@ void DrawBonesInternal(
 		FLinearColor BoneColor = bIsAffected ? DrawConfig.AffectedBoneColor : DefaultBoneColor;
 		BoneColor = bIsSelected ? DrawConfig.SelectedBoneColor : BoneColor;
 
-		// draw the little coordinate frame inside the bone ONLY if selected or affected
-		AxisConfig.bDraw = bIsAffected || bIsSelected;
+		// Draw the local rotation axes for affected and selected bones, or for all related option is set to true
+		AxisConfig.bDraw = DrawConfig.bDrawAllLocalRotationAxes || bIsAffected || bIsSelected;
 
 		// draw cone to each child
 		// but use a different color if this bone is NOT selected, but the child IS selected

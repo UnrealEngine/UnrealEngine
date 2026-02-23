@@ -2005,6 +2005,29 @@ void USkinWeightsPaintTool::Setup()
 		EToolMessageLevel::UserNotification);
 }
 
+void USkinWeightsPaintTool::Shutdown(EToolShutdownType ShutdownType) 
+{
+	SkeletonTreeNotifierBindScope.Reset();
+	
+	ISkeletalMeshBackedTarget* SkeletalMeshBackedTarget = Cast<ISkeletalMeshBackedTarget>(GetTarget()); 
+	USkeletalMesh* TargetSkeletalMesh = SkeletalMeshBackedTarget ? SkeletalMeshBackedTarget->GetSkeletalMesh() : nullptr;
+	if (TargetSkeletalMesh)
+	{
+		TargetSkeletalMesh->Modify();
+	}
+	
+	if (ShutdownType == EToolShutdownType::Accept)
+	{
+		// to force to refresh the tree
+		if (NeedsNotification())
+		{
+			GetNotifier()->Notify({}, ESkeletalMeshNotifyType::BonesAdded);
+		}
+	}
+	
+	Super::Shutdown(ShutdownType);
+}
+
 void USkinWeightsPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
 	Super::DrawHUD(Canvas, RenderAPI);

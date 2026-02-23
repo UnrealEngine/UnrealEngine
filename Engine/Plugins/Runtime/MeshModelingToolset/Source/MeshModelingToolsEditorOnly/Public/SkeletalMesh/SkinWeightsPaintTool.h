@@ -667,6 +667,7 @@ public:
 	
 	// UInteractiveTool
 	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 

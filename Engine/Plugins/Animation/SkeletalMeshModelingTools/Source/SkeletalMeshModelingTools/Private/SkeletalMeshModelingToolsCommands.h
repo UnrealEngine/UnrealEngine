@@ -32,6 +32,9 @@ public:
 	TSharedPtr<FUICommandInfo> MirrorSelectedMorphTarget;
 	
 	TSharedPtr<FUICommandInfo> MirrorEditingMorphTarget;
+
+    /** Command to toggle show all local rotation axes */
+	TSharedPtr<FUICommandInfo> ToggleShowAllLocalRotationAxes;
 };
 
 class FSkeletalMeshModelingToolsActionCommands : public TInteractiveToolCommands<FSkeletalMeshModelingToolsActionCommands>
