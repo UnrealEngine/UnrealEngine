@@ -2738,7 +2738,11 @@ void FNiagaraEditorModule::OnModulesChanged(FName Module, EModuleChangeReason Re
 	//Refresh any dynamic customizations for potentially newly loaded types.
 	if (Reason == EModuleChangeReason::ModuleLoaded)
 	{
-		RegisterDynamicCustomizations();
+		// if we are running a cook commandlet we dont need to setup the NDC types or refresh them
+		if (!IsRunningCookCommandlet())
+		{
+			RegisterDynamicCustomizations();
+		}
 	}
 }
 
