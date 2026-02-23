@@ -557,7 +557,9 @@ namespace VulkanRHI
 
 	void FDeviceMemoryManager::UpdateMemoryProperties()
 	{
-		if (Device->GetOptionalExtensions().HasMemoryBudget)
+		const bool bHasMemoryBudget = Device->GetOptionalExtensions().HasMemoryBudget;
+
+		if (bHasMemoryBudget)
 		{
 			VkPhysicalDeviceMemoryProperties2 MemoryProperties2;
 			ZeroVulkanStruct(MemoryBudget, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT);
@@ -595,6 +597,51 @@ namespace VulkanRHI
 		{
 			VulkanRHI::vkGetPhysicalDeviceMemoryProperties(Device->GetPhysicalHandle(), &MemoryProperties);
 		}
+
+		// Save Memory stats in FRHIMemoryStats format
+		MemoryStats = FRHIMemoryStats{};
+		uint64 HeapBudget, HeapUsed;
+
+		for (uint32 HeapIndex = 0; HeapIndex < MemoryProperties.memoryHeapCount; ++HeapIndex)
+		{
+			const bool bLocalHeap = (MemoryProperties.memoryHeaps[HeapIndex].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
+
+			if (bHasMemoryBudget)
+			{
+				HeapBudget = MemoryBudget.heapBudget[HeapIndex];
+				HeapUsed = MemoryBudget.heapUsage[HeapIndex];
+			}
+			else
+			{
+				HeapBudget = MemoryProperties.memoryHeaps[HeapIndex].size;
+				
+				if (HeapIndex < (uint32)HeapInfos.Num())
+				{
+					HeapUsed = HeapInfos[HeapIndex].UsedSize;
+				}
+				else
+				{
+					HeapUsed = 0;
+				}
+			}
+
+			if (bLocalHeap)
+			{
+				MemoryStats.BudgetLocal += HeapBudget;
+				MemoryStats.UsedLocal += HeapUsed;
+			}
+			else
+			{
+				MemoryStats.BudgetSystem += HeapBudget;
+				MemoryStats.UsedSystem += HeapUsed;
+			}
+		}
+
+		MemoryStats.AvailableLocal = (MemoryStats.UsedLocal < MemoryStats.BudgetLocal) ? (MemoryStats.BudgetLocal - MemoryStats.UsedLocal) : 0;
+		MemoryStats.AvailableSystem = (MemoryStats.UsedSystem < MemoryStats.BudgetSystem) ? (MemoryStats.BudgetSystem - MemoryStats.UsedSystem) : 0;
+
+		MemoryStats.DemotedLocal = (MemoryStats.UsedLocal > MemoryStats.BudgetLocal) ? (MemoryStats.UsedLocal - MemoryStats.BudgetLocal) : 0;
+		MemoryStats.DemotedSystem = (MemoryStats.UsedSystem > MemoryStats.BudgetSystem) ? (MemoryStats.UsedSystem - MemoryStats.BudgetSystem) : 0;
 	}
 
 	void FDeviceMemoryManager::Init(FVulkanDevice* InDevice)
@@ -774,11 +821,6 @@ namespace VulkanRHI
 		else
 		{
 			OutAllocated = HeapInfos[PrimaryHeapIndex].UsedSize;
-			if (Device->GetOptionalExtensions().HasMemoryBudget && (FPlatformTime::Seconds() - MemoryUpdateTime >= 1.0))
-			{
-				MemoryUpdateTime = FPlatformTime::Seconds();
-				UpdateMemoryProperties();
-			}			
 			OutLimit = GetBaseHeapSize(PrimaryHeapIndex);
 	}
 	}

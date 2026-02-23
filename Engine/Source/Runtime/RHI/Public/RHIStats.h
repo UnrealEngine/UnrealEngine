@@ -179,25 +179,21 @@ DECLARE_MEMORY_STAT_POOL_EXTERN(TEXT("Bindless Resource Heap"), STAT_BindlessRes
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Bindless Sampler Descriptors Allocated"), STAT_BindlessSamplerDescriptorsAllocated, STATGROUP_RHI, RHI_API);
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Bindless Resource Descriptors Allocated"), STAT_BindlessResourceDescriptorsAllocated, STATGROUP_RHI, RHI_API);
 
-#if PLATFORM_MICROSOFT
-
-// D3D memory stats.
-struct FD3DMemoryStats
+struct FRHIMemoryStats
 {
-	// Budget assigned by the OS. This can be considered the total memory
-	// the application should use, but an application can also go over-budget.
-	uint64 BudgetLocal = 0;
-	uint64 BudgetSystem = 0;
+	// Budget assigned by the OS/driver. Total memory the app should use.
+	uint64 BudgetLocal = 0;   // GPU VRAM budget
+	uint64 BudgetSystem = 0;  // System/host memory budget
 
-	// Used memory.
-	uint64 UsedLocal = 0;
-	uint64 UsedSystem = 0;
+	// Currently used memory.
+	uint64 UsedLocal = 0;     // GPU VRAM used
+	uint64 UsedSystem = 0;    // System/host memory used
 
-	// Over-budget memory. This is Budget - Used if Used > Budget.
+	// Over-budget memory
 	uint64 DemotedLocal = 0;
 	uint64 DemotedSystem = 0;
 
-	// Available memory within budget. This is Budget - Used clamped to 0 if over-budget.
+	// Available memory within budget
 	uint64 AvailableLocal = 0;
 	uint64 AvailableSystem = 0;
 
@@ -205,7 +201,14 @@ struct FD3DMemoryStats
 	{
 		return DemotedLocal > 0 || DemotedSystem > 0;
 	}
+
+	bool IsValid() const
+	{
+		return BudgetLocal > 0 || BudgetSystem > 0;
+	}
 };
+
+#if PLATFORM_MICROSOFT
 
 DECLARE_STATS_GROUP(TEXT("D3D Video Memory"), STATGROUP_D3DMemory, STATCAT_Advanced);
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Total Video Memory (Budget)"), STAT_D3DTotalVideoMemory, STATGROUP_D3DMemory, );
@@ -219,6 +222,6 @@ DECLARE_MEMORY_STAT_EXTERN(TEXT("Demoted System Memory"), STAT_D3DDemotedSystemM
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Video Memory stats update time"), STAT_D3DUpdateVideoMemoryStats, STATGROUP_D3DMemory, RHI_API);
 
 // Update D3D memory stat counters and CSV profiler stats, if enabled.
-RHI_API void UpdateD3DMemoryStatsAndCSV(const FD3DMemoryStats& MemoryStats, bool bUpdateCSV);
+RHI_API void UpdateD3DMemoryStatsAndCSV(const FRHIMemoryStats& MemoryStats, bool bUpdateCSV);
 
 #endif // PLATFORM_MICROSOFT

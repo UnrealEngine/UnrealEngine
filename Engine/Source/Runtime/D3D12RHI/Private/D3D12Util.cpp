@@ -738,7 +738,7 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 
 void LogMemoryStats(FD3D12Adapter* InAdapter)
 {	
-	const FD3DMemoryStats& MemoryStats = InAdapter->GetMemoryStats();
+	const FRHIMemoryStats& MemoryStats = InAdapter->GetMemoryStats();
 
 	UE_LOG(LogD3D12RHI, Error, TEXT("Video Memory Stats from frame ID %d:"), InAdapter->GetMemoryStatsUpdateFrame());
 	UE_LOG(LogD3D12RHI, Error, TEXT("\tLocal Budget:\t%7.2f MB"), MemoryStats.BudgetLocal / (1024.0f * 1024));
@@ -773,8 +773,8 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 
 	if (Adapter)
 	{
-		const auto& MemoryStats = Adapter->GetMemoryStats();
-		FCoreDelegates::GetGPUOutOfMemoryDelegate().Broadcast(MemoryStats.BudgetLocal, MemoryStats.UsedLocal);
+		const auto& CurrentMemoryStats = Adapter->GetMemoryStats();
+		FCoreDelegates::GetGPUOutOfMemoryDelegate().Broadcast(CurrentMemoryStats.BudgetLocal, CurrentMemoryStats.UsedLocal);
 	}
 
 	if (!FApp::IsUnattended())

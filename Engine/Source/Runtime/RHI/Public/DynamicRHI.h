@@ -555,6 +555,8 @@ public:
 	// FlushType: Thread safe
 	virtual uint32 RHIComputeMemorySize(FRHITexture* TextureRHI) = 0;
 
+	virtual void RHIGetMemoryStats(FRHIMemoryStats& OutStats) { /*OutStats*/ }
+
 	virtual FRHILockTextureResult RHILockTexture  (FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) = 0;
 	virtual void                  RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) = 0;
 
@@ -1224,6 +1226,11 @@ inline void RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats)
 inline uint32 RHIComputeMemorySize(FRHITexture* TextureRHI)
 {
 	return GDynamicRHI->RHIComputeMemorySize(TextureRHI);
+}
+
+inline void RHIGetMemoryStats(FRHIMemoryStats& OutStats)
+{
+	GDynamicRHI->RHIGetMemoryStats(OutStats);
 }
 
 inline bool RHIGetRenderQueryResult(FRHIRenderQuery* RenderQuery, uint64& OutResult, bool bWait, uint32 GPUIndex = INDEX_NONE)

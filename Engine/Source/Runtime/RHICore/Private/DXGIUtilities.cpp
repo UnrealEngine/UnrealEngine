@@ -52,7 +52,7 @@ const TCHAR* UE::DXGIUtilities::GetFormatString(DXGI_FORMAT Format)
 	return Result;
 }
 
-HRESULT UE::DXGIUtilities::GetD3DMemoryStats(IDXGIAdapter* Adapter, FD3DMemoryStats& OutStats)
+HRESULT UE::DXGIUtilities::GetD3DMemoryStats(IDXGIAdapter* Adapter, FRHIMemoryStats& OutStats)
 {
 #if PLATFORM_WINDOWS
 	SCOPE_CYCLE_COUNTER(STAT_D3DUpdateVideoMemoryStats);

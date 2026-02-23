@@ -1197,6 +1197,11 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 void FVulkanDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
+	if (GetDevice())
+	{
+		GetDevice()->DeviceMemoryManager.UpdateMemoryProperties();
+	}
+
 	// Close the previous frame's timing and start a new one
 	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()
 	{
@@ -1652,6 +1657,14 @@ void* FVulkanDynamicRHI::RHIGetNativeComputeQueue()
 	return Device->HasAsyncComputeQueue() ? 
 		(void*)Device->GetComputeQueue()->GetHandle() :
 		(void*)Device->GetGraphicsQueue()->GetHandle();
+}
+
+void FVulkanDynamicRHI::RHIGetMemoryStats(FRHIMemoryStats& OutStats)
+{
+	if (GetDevice())
+	{
+		OutStats = GetDevice()->GetDeviceMemoryManager().GetRHIMemoryStats();
+	}
 }
 
 IRHICommandContext* FVulkanDynamicRHI::RHIGetDefaultContext()

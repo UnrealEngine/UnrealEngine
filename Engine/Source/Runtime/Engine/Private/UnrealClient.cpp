@@ -833,6 +833,27 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			}
 		}
 
+#if PLATFORM_DESKTOP
+		{
+			FRHIMemoryStats RHIMemStats;
+			RHIGetMemoryStats(RHIMemStats);
+
+			if (RHIMemStats.IsValid())
+			{
+				const bool bOverBudget = RHIMemStats.IsOverBudget();
+				const FColor Color = bOverBudget ? StatRed : StatGreen;
+				DrawTitleString(TEXT("VRam"), NoUnitGraphColor);
+				// Show "Used / Budget" format
+				FString VRAMText = FString::Printf(TEXT("%s / %s"),
+					*GetMemoryString(RHIMemStats.UsedLocal),
+					*GetMemoryString(RHIMemStats.BudgetLocal));
+				DrawDefaultAvgCell(VRAMText, Color);
+
+				PushRows(/* RowsCount = */ 1);
+			}
+		}
+#endif
+
 		// Dynamic resolution
 		if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Enabled || DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::DebugForceEnabled)
 		{

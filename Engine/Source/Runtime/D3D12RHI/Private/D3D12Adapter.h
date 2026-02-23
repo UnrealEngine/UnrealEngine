@@ -450,8 +450,8 @@ public:
 
 	void BlockUntilIdle();
 
-	const FD3DMemoryStats& CollectMemoryStats();
-	FORCEINLINE const FD3DMemoryStats& GetMemoryStats() const { return MemoryStats; }
+	const FRHIMemoryStats& CollectMemoryStats();
+	FORCEINLINE const FRHIMemoryStats& GetMemoryStats() const { return MemoryStats; }
 	FORCEINLINE uint64 GetMemoryStatsUpdateFrame() const { return MemoryStatsUpdateFrame; }
 
 	bool IsTrackingAllAllocations() const { return bTrackAllAllocation; }
@@ -655,7 +655,7 @@ protected:
 	TArray<FReleasedAllocationData> ReleasedAllocationData;
 	FCriticalSection TrackedAllocationDataCS;
 
-	FD3DMemoryStats MemoryStats;
+	FRHIMemoryStats MemoryStats;
 	uint64 MemoryStatsUpdateFrame;
 
 	TArray<FTransientUniformBufferAllocator*> TransientUniformBufferAllocators;

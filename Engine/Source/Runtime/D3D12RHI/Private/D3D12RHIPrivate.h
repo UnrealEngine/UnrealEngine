@@ -234,7 +234,7 @@ private:
 
 	FCriticalSection ObjectsToDeleteCS;
 	TArray<FD3D12DeferredDeleteObject> ObjectsToDelete;
-
+	
 	virtual void UpdateMemoryStats();
 
 #if WITH_NVAPI_RAYTRACING_VALIDATION
@@ -373,6 +373,8 @@ public:
 	[[nodiscard]] virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) override;
 
 	virtual uint32 RHIComputeMemorySize(FRHITexture* TextureRHI) final override;
+
+	virtual void RHIGetMemoryStats(FRHIMemoryStats& OutStats) final override;
 
 	virtual FRHILockTextureResult RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
 	virtual void                  RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
@@ -554,6 +556,8 @@ public:
 protected:
 
 	TSharedPtr<FD3D12Adapter> ChosenAdapter;
+	
+	FRHIMemoryStats MemoryStats;
 
 #if D3D12RHI_SUPPORTS_WIN_PIX
 	void* WinPixGpuCapturerHandle = nullptr;

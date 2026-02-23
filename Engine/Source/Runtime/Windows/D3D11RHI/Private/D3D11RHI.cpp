@@ -360,12 +360,16 @@ void FD3D11DynamicRHI::UpdateMemoryStats()
 {
 #if PLATFORM_WINDOWS && (STATS || CSV_PROFILER_STATS)
 	// Some older drivers don't support querying memory stats, so don't do anything if this fails.
-	FD3DMemoryStats MemoryStats;
 	if (SUCCEEDED(UE::DXGIUtilities::GetD3DMemoryStats(GetAdapter().DXGIAdapter, MemoryStats)))
 	{
 		UpdateD3DMemoryStatsAndCSV(MemoryStats, true);
 	}
 #endif // PLATFORM_WINDOWS && (STATS || CSV_PROFILER_STATS)
+}
+
+void FD3D11DynamicRHI::RHIGetMemoryStats(FRHIMemoryStats& OutStats)
+{
+	OutStats = MemoryStats;
 }
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED

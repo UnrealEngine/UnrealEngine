@@ -362,6 +362,11 @@ void FD3D12DynamicRHI::Shutdown()
 #endif
 }
 
+void FD3D12DynamicRHI::RHIGetMemoryStats(FRHIMemoryStats& OutStats)
+{
+	OutStats = MemoryStats;
+}
+
 FD3D12CommandContext* FD3D12DynamicRHI::CreateCommandContext(FD3D12Device* InParent, ED3D12QueueType InQueueType, bool InIsDefaultContext)
 {
 	return new FD3D12CommandContext(InParent, InQueueType, InIsDefaultContext);

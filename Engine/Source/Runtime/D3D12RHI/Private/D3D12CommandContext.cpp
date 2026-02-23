@@ -705,7 +705,7 @@ void FD3D12DynamicRHI::UpdateMemoryStats()
 	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		// Refresh captured memory stats.
-		const FD3DMemoryStats& MemoryStats = Adapter->CollectMemoryStats();
+		MemoryStats = Adapter->CollectMemoryStats();
 		UpdateD3DMemoryStatsAndCSV(MemoryStats, true);
 	
 #if STATS

@@ -64,7 +64,7 @@ DEFINE_STAT(STAT_D3DDemotedSystemMemory);
 
 CSV_DEFINE_CATEGORY(GPUMem, true);
 
-void UpdateD3DMemoryStatsAndCSV(const FD3DMemoryStats& MemoryStats, bool bUpdateCSV)
+void UpdateD3DMemoryStatsAndCSV(const FRHIMemoryStats& MemoryStats, bool bUpdateCSV)
 {
 #if STATS || CSV_PROFILER_STATS
 	SCOPE_CYCLE_COUNTER(STAT_D3DUpdateVideoMemoryStats);

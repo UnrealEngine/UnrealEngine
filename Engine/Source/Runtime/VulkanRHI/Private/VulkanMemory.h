@@ -282,7 +282,7 @@ namespace VulkanRHI
 	class FDeviceMemoryManager
 	{
 		TMap<FDeviceMemoryBlockKey, FDeviceMemoryBlock> Allocations;
-		void UpdateMemoryProperties();
+		FRHIMemoryStats MemoryStats;
 	public:
 		FDeviceMemoryManager();
 		~FDeviceMemoryManager();
@@ -326,6 +326,9 @@ namespace VulkanRHI
 		uint64 GetTotalMemory(bool bGPU) const;
 		VkDeviceSize GetBaseHeapSize(uint32 HeapIndex) const;
 		uint32 GetHeapIndex(uint32 MemoryTypeIndex);
+
+		void UpdateMemoryProperties();
+		FRHIMemoryStats GetRHIMemoryStats() const { return MemoryStats; }
 
 	protected:
 		void FreeInternal(FDeviceMemoryAllocation* Allocation);
