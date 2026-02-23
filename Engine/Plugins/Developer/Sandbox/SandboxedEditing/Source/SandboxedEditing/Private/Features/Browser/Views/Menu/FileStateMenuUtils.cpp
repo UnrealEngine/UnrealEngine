@@ -9,6 +9,8 @@
 #include "Features/Browser/Widgets/Shared/FileState/SFileStateListView.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
+#define LOCTEXT_NAMESPACE "FileStateMenu"
+
 namespace UE::SandboxedEditing::FileStateMenu
 {
 TArray<FString> TransformSelectedItems(const TSharedRef<SFileStateListView>& InListView)
@@ -31,14 +33,27 @@ TAttribute<TArray<FString>> FileStateMenu::MakeSelectedFilesAttribute(const TSha
 	});
 }
 
+namespace Detail
+{
+static FText GetExploreFolderText()
+{
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("FileManagerName"), FPlatformMisc::GetFileManagerName());
+	return FText::Format(NSLOCTEXT("GenericPlatform", "ShowInFileManager", "Show in {FileManagerName}"), Args);
+}
+}
+
+
 void FileStateMenu::AppendMenu(FMenuBuilder& InMenuBuilder)
 {
-	InMenuBuilder.BeginSection(TEXT("Common"));
+	InMenuBuilder.BeginSection(TEXT("Explorer"), LOCTEXT("Explorer", "Explorer"));
 	
 	FFileStateCommands& Commands = FFileStateCommands::Get();
 	InMenuBuilder.AddMenuEntry(Commands.ShowRootInExplorer);
-	InMenuBuilder.AddMenuEntry(Commands.ShowFileInExplorer);
+	InMenuBuilder.AddMenuEntry(Commands.ShowFileInExplorer, NAME_None, Detail::GetExploreFolderText());
 	
 	InMenuBuilder.EndSection();
 }
 }
+
+#undef LOCTEXT_NAMESPACE

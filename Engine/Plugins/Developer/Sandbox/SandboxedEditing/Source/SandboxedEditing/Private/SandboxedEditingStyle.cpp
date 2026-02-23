@@ -50,6 +50,9 @@ void FSandboxedEditingStyle::RegisterBrowserStyle()
 	Set("Browser.ExportSandboxes", new FSlateBrush(*FAppStyle::Get().GetBrush("Icons.Export")));
 	Set("Browser.ImportSandboxes", new FSlateBrush(*FAppStyle::Get().GetBrush("Icons.Import")));
 	
+	Set("FileState.ShowRootInExplorer", new FSlateBrush(*FAppStyle::Get().GetBrush("SystemWideCommands.FindInContentBrowser")));
+	Set("FileState.ShowFileInExplorer", new FSlateBrush(*FAppStyle::Get().GetBrush("SystemWideCommands.FindInContentBrowser")));
+	
 	// Sandbox browser
 	Set("SandboxedEditing.Browser.RowPadding", FMargin(0.f, 4.f));
 	Set("SandboxedEditing.Browser.NameColumn.Padding", FMargin(16.f, 0.f, 0.f, 0.f));

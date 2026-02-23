@@ -66,7 +66,7 @@ void FFileStateCommandBindings::HandleShowFileInExplorer() const
 {
 	const TOptional<FString> SandboxRoot = SelectedSandboxRootAttr.Get();
 	const TArray<FString> SelectedPaths = SelectedFilePathsAttr.Get();
-	if (!SandboxRoot || SelectedPaths.IsEmpty())
+	if (!SandboxRoot || SelectedPaths.Num() != 1)
 	{
 		return;
 	}
@@ -81,7 +81,7 @@ bool FFileStateCommandBindings::CanShowFileInExplorer() const
 {
 	const TOptional<FString> SandboxRoot = SelectedSandboxRootAttr.Get();
 	const TArray<FString> SelectedPaths = SelectedFilePathsAttr.Get();
-	if (!SandboxRoot || SelectedPaths.IsEmpty())
+	if (!SandboxRoot || SelectedPaths.Num() != 1)
 	{
 		return false;
 	}
