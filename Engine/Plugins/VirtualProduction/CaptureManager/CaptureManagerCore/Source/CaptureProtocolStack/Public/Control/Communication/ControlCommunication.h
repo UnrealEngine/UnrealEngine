@@ -23,8 +23,6 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnPacketReceived, FControlPacket InPacket)
 	DECLARE_DELEGATE(FCommunicationStoppedHandler)
 
-	using FRunnerType = TQueueRunner<FControlPacket>;
-
 	FControlCommunication();
 
 	TProtocolResult<void> Init();
@@ -62,10 +60,12 @@ private:
 	};
 
 
-	void OnProcessReceivedPacket(FControlPacket InMessage);
-	void OnProcessSentPacket(FControlPacket InMessage);
 	void RunnableHandler(TSharedPtr<FRunnable> InRunnable);
 	void CommunicationRunnableStopped();
+
+	void SendNextPacket();
+	void SendPacket(FControlPacket InPacket);
+	void ReceiveNextPacket();
 
 	TProtocolResult<FControlPacketHeader> ReceiveControlHeader();
 	TProtocolResult<void> ReceiveControlPacket(const FControlPacketHeader& InHeader);
@@ -74,8 +74,9 @@ private:
 	FOnPacketReceived ReceiveHandler;
 	FCommunicationStoppedHandler CommunicationStoppedHandler;
 
-	FRunnerType SynchronizedReceiver;
-	FRunnerType SynchronizedSender;
+	TQueue<FControlPacket> SenderQueue;
+	std::atomic_int SenderQueueCurrentSize = 0;
+	TQueue<FControlPacket> ReceiverQueue;
 	TQueueRunner<TSharedPtr<FRunnable>> SynchronizedRunnable;
 	TWeakPtr<FCommunicationRunnable> Runnable;
 };

@@ -11,8 +11,6 @@ DEFINE_LOG_CATEGORY(LogCPSControlCommunication)
 
 FControlCommunication::FControlCommunication()
 	: ReceiveHandler(nullptr)
-	, SynchronizedReceiver(FRunnerType::FOnProcess::CreateRaw(this, &FControlCommunication::OnProcessReceivedPacket))
-	, SynchronizedSender(FRunnerType::FOnProcess::CreateRaw(this, &FControlCommunication::OnProcessSentPacket))
 	, SynchronizedRunnable(TQueueRunner<TSharedPtr<FRunnable>>::FOnProcess::CreateRaw(this, &FControlCommunication::RunnableHandler))
 {
 }
@@ -60,7 +58,17 @@ bool FControlCommunication::IsRunning() const
 
 void FControlCommunication::SendMessage(FControlPacket InMessage)
 {
-	SynchronizedSender.Add(MoveTemp(InMessage));
+	static constexpr int32 MaxNumberOfMessagesInQueue = 20;
+
+	if (SenderQueueCurrentSize < MaxNumberOfMessagesInQueue)
+	{
+		SenderQueue.Enqueue(MoveTemp(InMessage));
+		++SenderQueueCurrentSize;
+	}
+	else
+	{
+		UE_LOG(LogCPSControlCommunication, Error, TEXT("Message is not scheduled for sending due to busy senders queue"));
+	}
 }
 
 void FControlCommunication::SetReceiveHandler(FOnPacketReceived InReceiveHandler)
@@ -73,16 +81,28 @@ void FControlCommunication::SetCommunicationStoppedHandler(FCommunicationStopped
 	CommunicationStoppedHandler = MoveTemp(InCommunicationStoppedHandler);
 }
 
-void FControlCommunication::OnProcessReceivedPacket(FControlPacket InMessage)
+void FControlCommunication::RunnableHandler(TSharedPtr<FRunnable> InRunnable)
 {
-	ReceiveHandler.ExecuteIfBound(MoveTemp(InMessage));
+	InRunnable->Run();
 }
 
-void FControlCommunication::OnProcessSentPacket(FControlPacket InMessage)
+void FControlCommunication::SendNextPacket()
+{
+	FControlPacket Packet;
+
+	if (SenderQueue.Dequeue(Packet))
+	{
+		--SenderQueueCurrentSize;
+
+		SendPacket(MoveTemp(Packet));
+	}
+}
+
+void FControlCommunication::SendPacket(FControlPacket InPacket)
 {
 	FTcpClientWriter Writer(Client);
 
-	TProtocolResult<void> SerializeResult = FControlPacket::Serialize(InMessage, Writer);
+	TProtocolResult<void> SerializeResult = FControlPacket::Serialize(InPacket, Writer);
 	if (SerializeResult.HasError())
 	{
 		FCaptureProtocolError Error = SerializeResult.StealError();
@@ -91,16 +111,21 @@ void FControlCommunication::OnProcessSentPacket(FControlPacket InMessage)
 	}
 }
 
-void FControlCommunication::RunnableHandler(TSharedPtr<FRunnable> InRunnable)
+void FControlCommunication::ReceiveNextPacket()
 {
-	InRunnable->Run();
+	FControlPacket Packet;
+	if (ReceiverQueue.Dequeue(Packet))
+	{
+		ReceiveHandler.ExecuteIfBound(MoveTemp(Packet));
+	}
 }
 
 TProtocolResult<FControlPacketHeader> FControlCommunication::ReceiveControlHeader()
 {
 	FTcpClientReader Reader(Client);
 
-	return FControlPacketHeader::Deserialize(Reader);
+	static constexpr uint32 HeaderTimeout = 50; // 50 milliseconds as we are doing reading and writing to the socket in a single thread
+	return FControlPacketHeader::Deserialize(Reader, HeaderTimeout);
 }
 
 TProtocolResult<void> FControlCommunication::ReceiveControlPacket(const FControlPacketHeader& InHeader)
@@ -113,7 +138,7 @@ TProtocolResult<void> FControlCommunication::ReceiveControlPacket(const FControl
 		return PacketDeserialize.StealError();
 	}
 
-	SynchronizedReceiver.Add(PacketDeserialize.StealValue());
+	ReceiverQueue.Enqueue(PacketDeserialize.StealValue());
 
 	return ResultOk;
 }
@@ -130,6 +155,18 @@ uint32 FControlCommunication::FCommunicationRunnable::Run()
 {
 	while (bIsRunning)
 	{
+		static constexpr int32 MaxMessagesPerIteration = 10;
+
+		for (int32 Counter = 0; Counter < MaxMessagesPerIteration && !Communication.SenderQueue.IsEmpty(); ++Counter)
+		{
+			Communication.SendNextPacket();
+		}
+
+		for (int32 Counter = 0; Counter < MaxMessagesPerIteration && !Communication.ReceiverQueue.IsEmpty(); ++Counter)
+		{
+			Communication.ReceiveNextPacket();
+		}
+
 		TProtocolResult<FControlPacketHeader> ReceiveHeaderResult = Communication.ReceiveControlHeader();
 		if (ReceiveHeaderResult.HasError())
 		{
@@ -171,6 +208,7 @@ void FControlCommunication::FCommunicationRunnable::HandleError(const FCapturePr
 	case FTcpClient::ReadError:
 		UE_LOG(LogCPSControlCommunication, Verbose, TEXT("Unrecoverable FTcpClient error occurred when receiving control packet header: '%s' Code: %d."), *Error.GetMessage(), Error.GetCode())
 		Stop();
+		break;
 	default:
 		UE_LOG(LogCPSControlCommunication, Verbose, TEXT("Unhandled FTcpClient error occurred when receiving control packet header: '%s' Code: %d"), *Error.GetMessage(), Error.GetCode())
 		break;

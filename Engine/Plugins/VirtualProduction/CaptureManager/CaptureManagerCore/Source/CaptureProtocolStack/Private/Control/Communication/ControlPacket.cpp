@@ -11,9 +11,9 @@ const TArray<uint8> FControlPacketHeader::Header = { 'C', 'P', 'S', 'C', 'O', 'N
 
 #define CPS_CHECK_RESULT_RET_ERROR(Result) if (Result.HasError()) { return Result.StealError(); }
 
-TProtocolResult<FControlPacketHeader> FControlPacketHeader::Deserialize(ITcpSocketReader& InReader)
+TProtocolResult<FControlPacketHeader> FControlPacketHeader::Deserialize(ITcpSocketReader& InReader, uint32 InTimeoutForControlHeader)
 {
-    TProtocolResult<TArray<uint8>> HeaderResult = InReader.ReceiveMessage(Header.Num());
+    TProtocolResult<TArray<uint8>> HeaderResult = InReader.ReceiveMessage(Header.Num(), InTimeoutForControlHeader);
     CPS_CHECK_RESULT_RET_ERROR(HeaderResult);
 
     TArray<uint8> HeaderData = HeaderResult.StealValue();

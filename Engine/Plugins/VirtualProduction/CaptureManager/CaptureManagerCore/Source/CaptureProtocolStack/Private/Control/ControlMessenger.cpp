@@ -170,6 +170,7 @@ void FControlMessenger::KeepAlive()
 	}));
 }
 
+// Note: This callback happens on sender and receiver thread
 void FControlMessenger::MessageHandler(FControlPacket InPacket)
 {
 	TProtocolResult<FControlMessage> DeserializeResult = FControlMessage::Deserialize(InPacket);
