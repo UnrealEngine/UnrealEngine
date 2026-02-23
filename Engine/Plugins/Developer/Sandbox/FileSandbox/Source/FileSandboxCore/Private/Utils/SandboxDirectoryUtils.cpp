@@ -299,9 +299,7 @@ TOptional<FString> GetSandboxPathFor(const FString& InSandboxDirectory, const FS
 			*SandboxContentDirectory, InAssetPath, InFilesystemPath
 			);
 		const TOptional<FSandboxedPlatformFilePath> Path = MakeSandboxedFilePathIfInMountPoint(InNonSandboxPath, MountPointPath);
-			
-		const bool bExists = Path && FPaths::FileExists(Path->GetNonSandboxPath());
-		if (bExists)
+		if (Path && !Path->GetSandboxPath().IsEmpty())
 		{
 			Result = Path->GetSandboxPath();
 			return EBreakBehavior::Break;
