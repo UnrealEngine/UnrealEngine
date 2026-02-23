@@ -295,7 +295,9 @@ static inline void mi_atomic_yield(void) {
 }
 #elif defined(__aarch64__)
 static inline void mi_atomic_yield(void) {
+// BEGIN EPIC MOD
   asm volatile("isb");
+// END EPIC MOD
 }
 #elif (defined(__arm__) && __ARM_ARCH__ >= 7)
 static inline void mi_atomic_yield(void) {

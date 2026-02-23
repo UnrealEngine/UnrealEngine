@@ -11,6 +11,7 @@
 
 #include "HAL/UnrealMemory.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Math/UnrealMathUtility.h"
 #include "Thirdparty/IncludeMiMalloc.h"
 
@@ -31,24 +32,73 @@
 // in milliseconds.
 int32 GMiMallocMemoryResetDelay = 10000;
 
-void ApplyMiMallocMemoryResetDelayChange(IConsoleVariable* InConsolveVariable = nullptr)
+namespace UE::Mimalloc
 {
-	mi_option_set(mi_option_reset_delay, GMiMallocMemoryResetDelay);
-}
+	static void ApplyMemoryResetDelayChange(IConsoleVariable* InConsolveVariable = nullptr)
+	{
+		mi_option_set(mi_option_reset_delay, GMiMallocMemoryResetDelay);
+	}
 
-static FAutoConsoleVariableRef CVarMiMallocMemoryResetDelay(
-	TEXT("mi.MemoryResetDelay"),
-	GMiMallocMemoryResetDelay,
-	TEXT("The time in milliseconds to keep recently freed memory pages inside the process for reuse. This can dramatically reduce OS overhead of memory zeroing and page faults during alloc intense workloads."),
-	FConsoleVariableDelegate::CreateStatic(&ApplyMiMallocMemoryResetDelayChange),
-	ECVF_Default
-);
+	static FAutoConsoleVariableRef CVarMiMallocMemoryResetDelay(
+		TEXT("mi.MemoryResetDelay"),
+		GMiMallocMemoryResetDelay,
+		TEXT("The time in milliseconds to keep recently freed memory pages inside the process for reuse. This can dramatically reduce OS overhead of memory zeroing and page faults during alloc intense workloads."),
+		FConsoleVariableDelegate::CreateStatic(&UE::Mimalloc::ApplyMemoryResetDelayChange),
+		ECVF_Default
+	);
+
+#if ENABLE_LOW_LEVEL_MEM_TRACKER && MI_MALLOC_VERSION == 212
+	// Called when OS memory was allocated.
+	static void OnAlloc(void* Ptr, size_t Size, bool bIsLarge, bool bCommitted)
+	{
+		if (bCommitted)
+		{
+			LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
+		}
+	}
+
+	// Called when OS memory was freed.
+	static void OnFree(void* Ptr, size_t Size)
+	{
+		(void)Size;
+		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+	}
+
+	// Called when OS memory was committed.
+	static void OnCommit(void* Ptr, size_t Size)
+	{
+		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
+	}
+
+	// Called when OS memory was decommitted.
+	static void OnDecommit(void* Ptr, size_t Size, bool /*bNeedsRecommit*/)
+	{
+		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+	}
+
+	static void SetupTrackingIfAvailable()
+	{
+		mi_ext_os_tracking_t hooks {};
+		hooks.on_alloc    = OnAlloc;
+		hooks.on_free     = OnFree;
+		hooks.on_commit   = OnCommit;
+		hooks.on_decommit = OnDecommit;
+		mi_ext_set_os_tracking(&hooks);
+	}
+#else
+	static void SetupTrackingIfAvailable() {}
+#endif
+} // namespace UE::Mimalloc
 
 FMallocMimalloc::FMallocMimalloc()
 {
 	FPlatformMemory::MiMallocInit();
 
-	ApplyMiMallocMemoryResetDelayChange();
+	UE::Mimalloc::ApplyMemoryResetDelayChange();
 
 #if AGGRESSIVE_MEMORY_SAVING
 #	if MI_MALLOC_VERSION == 212
@@ -67,6 +117,8 @@ FMallocMimalloc::FMallocMimalloc()
 
 	mi_option_set(mi_option_eager_commit_delay, 4);
 #endif
+
+	UE::Mimalloc::SetupTrackingIfAvailable();
 }
 
 void* FMallocMimalloc::TryMalloc( SIZE_T Size, uint32 Alignment )
