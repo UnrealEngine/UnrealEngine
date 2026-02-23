@@ -1080,13 +1080,13 @@ TOptional<FSoundWaveTimecodeInfo> USoundWave::GetTimecodeInfo() const
 	return TimecodeInfo;
 }
 
-void USoundWave::FixTimeCodeInfo()
+bool USoundWave::FixTimeCodeInfo()
 {
 	if (TimecodeInfo.OriginatorDate.IsEmpty() && TimecodeInfo.Description.IsEmpty() && TimecodeInfo.OriginatorReference.IsEmpty()
 		&& TimecodeInfo.OriginatorDescription.IsEmpty() && TimecodeInfo.OriginatorTime.IsEmpty())
 	{
 		// TimecodeInfo data is empty and does not need to be fixed
-		return;
+		return false;
 	}
 
 	FSharedBuffer BulkDataBuffer;
@@ -1097,13 +1097,25 @@ void USoundWave::FixTimeCodeInfo()
 	{
 		UE_LOG(LogAudio, Error, TEXT("Sound wave payload in asset %s failed to parse as a wave in FixTimeCodeInfo!"), *GetName());
 
-		return;
+		return false;
 	}
 
-	if (WaveInfo.TimecodeInfo.IsValid())
+	if (WaveInfo.TimecodeInfo.IsValid() && 
+		(TimecodeInfo != *WaveInfo.TimecodeInfo.Get() || 
+			TimecodeInfo.OriginatorDate != WaveInfo.TimecodeInfo->OriginatorDate ||
+			TimecodeInfo.Description != WaveInfo.TimecodeInfo->Description ||
+			TimecodeInfo.OriginatorReference != WaveInfo.TimecodeInfo->OriginatorReference ||
+			TimecodeInfo.OriginatorDescription != WaveInfo.TimecodeInfo->OriginatorDescription || 
+			TimecodeInfo.OriginatorTime != WaveInfo.TimecodeInfo->OriginatorTime))
 	{
+		Modify();
 		SetTimecodeInfo(*WaveInfo.TimecodeInfo);
+		MarkPackageDirty();
+
+		return true;
 	}
+
+	return false;
 }
 
 #endif //WITH_EDITORONLY_DATA
@@ -2255,9 +2267,6 @@ void USoundWave::PostLoad()
 				ImportedSampleRate = OriginalSampleRate;
 			}
 		}
-
-		// Does not mark the asset dirty as it is EDITOR_ONLY_DATA but will always appear fixed to the user
-		FixTimeCodeInfo();
 	}
 	
 	if (TotalSamples == 0 && ImportedSampleRate != 0)

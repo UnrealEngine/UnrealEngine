@@ -1231,8 +1231,8 @@ public:
 	ENGINE_API void SetTimecodeInfo(const FSoundWaveTimecodeInfo& InTimecode);
 	ENGINE_API TOptional<FSoundWaveTimecodeInfo> GetTimecodeInfo() const;
 
-protected:
-	ENGINE_API void FixTimeCodeInfo();
+	// Returns true if the TimecodeInfo needed to be fixed
+	ENGINE_API bool FixTimeCodeInfo();
 #endif //WITH_EDITORONLY_DATA	
 
 public:
