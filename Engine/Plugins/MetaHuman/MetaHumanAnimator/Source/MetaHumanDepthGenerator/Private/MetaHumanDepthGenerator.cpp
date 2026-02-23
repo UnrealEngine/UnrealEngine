@@ -34,7 +34,6 @@
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
 
-#include "Misc/MessageDialog.h"
 #include "Utils/FrameOffsetCalculator.h"
 #include "CaptureMetadata.h"
 
@@ -50,48 +49,41 @@ static constexpr int32 MaxStandardHMCImageSize = 3145728; // Technoprops resolut
 namespace UE::MetaHuman::Private
 {
 
-static bool IsViewFrameRateSame(UFootageCaptureData* InFootageCaptureData)
+static TValueOrError<TArray<int32>, FString> CalculateFrameOffset(const UFootageCaptureData* InFootageCaptureData)
 {
-	UImgMediaSource* FirstMediaSource = InFootageCaptureData->ImageSequences[0];
-	UImgMediaSource* SecondMediaSource = InFootageCaptureData->ImageSequences[1];
+	TArray<FString> DetectedFrameRates;
 
-	if (!FirstMediaSource->FrameRateOverride.IsValid() || !SecondMediaSource->FrameRateOverride.IsValid())
-	{
-		return false;
-	}
-
-	return FirstMediaSource->FrameRateOverride == SecondMediaSource->FrameRateOverride;
-}
-
-static bool IsViewTimecodeAligned(UFootageCaptureData* InFootageCaptureData)
-{
-	UImgMediaSource* FirstMediaSource = InFootageCaptureData->ImageSequences[0];
-	UImgMediaSource* SecondMediaSource = InFootageCaptureData->ImageSequences[1];
-
-	if (!IsViewFrameRateSame(InFootageCaptureData))
-	{
-		return false;
-	}
-
-	return FirstMediaSource->StartTimecode.ToTimespan(FirstMediaSource->FrameRateOverride) == 
-		SecondMediaSource->StartTimecode.ToTimespan(SecondMediaSource->FrameRateOverride);
-}
-
-static TArray<int32> CalculateFrameOffset(const UFootageCaptureData* InFootageCaptureData)
-{
 	TArray<DepthGenerator::FCameraTimecodeInfo> CameraTimecodeInfos;
 	for (int32 CameraIndex = 0; CameraIndex < InFootageCaptureData->ImageSequences.Num(); ++CameraIndex)
 	{
 		UImgMediaSource* Camera = InFootageCaptureData->ImageSequences[CameraIndex];
 
+		if (!Camera->FrameRateOverride.IsValid() || FMath::IsNearlyZero(Camera->FrameRateOverride.AsDecimal()))
+		{
+			FString Error = FString::Format(TEXT("Invalid frame rate detected for the camera {0}."), { Camera->GetName() });
+			return MakeError(MoveTemp(Error));
+		}
+
 		DepthGenerator::FCameraTimecodeInfo TimecodeInfo;
 		TimecodeInfo.Timecode = Camera->StartTimecode;
 		TimecodeInfo.FrameRate = Camera->FrameRateOverride;
 
+		FString FrameRate = Camera->FrameRateOverride.ToPrettyText().ToString();
+		DetectedFrameRates.Add(FString::Format(TEXT("{0}: {1}"), { Camera->GetName(), FrameRate }));
+
 		CameraTimecodeInfos.Add(MoveTemp(TimecodeInfo));
 	}
 
-	return UE::MetaHuman::DepthGenerator::CalculateFrameOffset(CameraTimecodeInfos);
+	TArray<int32> Offsets = DepthGenerator::CalculateFrameOffset(CameraTimecodeInfos);
+	if (Offsets.IsEmpty())
+	{
+		FString DetectedFrameRatesLog = FString::Join(DetectedFrameRates, TEXT(", "));
+
+		FString Error = FString::Format(TEXT("Incompatible frame rates detected for the cameras - {0}"), { DetectedFrameRatesLog });
+		return MakeError(MoveTemp(Error));
+	}
+
+	return MakeValue(MoveTemp(Offsets));
 }
 
 static int32 GetResizeDepthFactor(EMetaHumanCaptureDepthResolutionType InDepthResolution)
@@ -224,12 +216,14 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 
 	InCameraCalibration->ConvertToTrackerNodeCameraModels(CameraCalibrations, StereoReconstructionPairs);
 
-	TArray<int32> Offsets = CalculateFrameOffset(InFootageCaptureData);
-	if (Offsets.IsEmpty())
+	TValueOrError<TArray<int32>, FString> OffsetsResult = CalculateFrameOffset(InFootageCaptureData);
+	if (OffsetsResult.HasError())
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Could not determine alignment of image sequences. Frame rates are incompatible."));
+		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Could not determine alignment of image sequences: %s"), *OffsetsResult.GetError());
 		return MakeError(EDepthGenerationError::DataError);
 	}
+
+	TArray<int32> Offsets = OffsetsResult.StealValue();
 
 	int32 NumFrames = 0;
 	for (int32 ViewIndex = 0; ViewIndex < InFootageCaptureData->ImageSequences.Num(); ViewIndex++)
@@ -611,19 +605,6 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 		return false;
 	}
 
-	if (!UE::MetaHuman::Private::IsViewTimecodeAligned(InFootageCaptureData))
-	{
-		FTextBuilder TextBuilder;
-		TextBuilder.AppendLine(LOCTEXT("ProcessDepth_MisalignedTimecode", "Image Sequences are misaligned. Start timecode and/or frame rate do not match. This may result in generation of low quality depth data."));
-
-		EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgCategory::Warning,
-														   EAppMsgType::Ok,
-														   TextBuilder.ToText(),
-														   LOCTEXT("ProcessDepth_WarningTitle", "Misaligned Image Sequences"));
-
-		return false;
-	}
-
 	TSharedRef<SMetaHumanGenerateDepthWindow> GenerateDepthWindow =
 		SNew(SMetaHumanGenerateDepthWindow)
 		.CaptureData(InFootageCaptureData);
@@ -664,12 +645,6 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	if (!IsValid(InFootageCaptureData->ImageSequences[0]) || !IsValid(InFootageCaptureData->ImageSequences[1]))
 	{
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Could not run Generate Depth. Image Sequences in the Footage Capture Data cannot be null."));
-		return false;
-	}
-
-	if (!IsViewTimecodeAligned(InFootageCaptureData))
-	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Image Sequences are misaligned. Start timecode and/or frame rate do not match. This may result in generation of low quality depth data."));
 		return false;
 	}
 
