@@ -12,6 +12,9 @@ namespace BuildPatchTool
 
 		virtual ~FMockToolMode() {}
 
-		MOCK_METHOD0(Execute, EReturnCode());
+		virtual EReturnCode Execute() override
+		{
+			return EReturnCode::OK;
+		}
 	};
 }

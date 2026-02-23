@@ -6,6 +6,7 @@
 #include "Common/DiffAbortThresholdArgument.h"
 #include "Interfaces/ToolMode.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "ToolModes/ToolModesHelp.h"
