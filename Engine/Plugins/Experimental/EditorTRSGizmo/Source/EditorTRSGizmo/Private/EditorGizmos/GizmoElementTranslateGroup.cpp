@@ -675,16 +675,18 @@ void UGizmoElementTranslateGroup::UpdateElements()
 	UpdateAxisElement(AxisYElement);
 	UpdateAxisElement(AxisZElement);
 
+	constexpr float OriginElementViewDepthOffset = 10.0f; // Shared between origin elements
+
 	// Origin Circle Element
 	if (OriginElement)
 	{
-		OriginElement->SetViewDepthOffset(-10.0f); // Ensure the origin is always on top
+		OriginElement->SetViewDepthOffset(-(OriginElement->GetRadius() * 2.0f + OriginElementViewDepthOffset)); // Ensure the origin is always on top
 	}
 
 	// Origin Pivot Element
 	if (DeltaOriginElement)
 	{
-		DeltaOriginElement->SetViewDepthOffset(-10.0f); // Ensure the origin is always on top
+		DeltaOriginElement->SetViewDepthOffset(-OriginElementViewDepthOffset); // Ensure the delta origin is always on top of others, but below the main origin element
 	}
 
 	// Delta Line Element
