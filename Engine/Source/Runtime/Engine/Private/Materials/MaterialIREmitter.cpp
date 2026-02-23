@@ -9,6 +9,7 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialIRExtern.h"
 #include "Shader/Preshader2.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
@@ -87,11 +88,6 @@ FSwizzleMask::FSwizzleMask(bool bMaskX, bool bMaskY, bool bMaskZ, bool bMaskW)
 	{
 		Append(MIR::EVectorComponent::W);
 	}
-}
-
-FSwizzleMask FSwizzleMask::XYZ()
-{
-	return { EVectorComponent::X, EVectorComponent::Y, EVectorComponent::Z };
 }
 
 void FSwizzleMask::Append(EVectorComponent Component)
@@ -1077,11 +1073,11 @@ FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
 	return Error;
 }
 
-FValueRef FEmitter::ExternalInput(EExternalInput Id, uint32 UserData)
+FValueRef FEmitter::Builtin(EBuiltin Id)
 {
-	FExternalInput Prototype = MakePrototype<FExternalInput>(GetExternalInputType(Id));
+	FType Type = FType::MakeFloatScalar();
+	FBuiltin Prototype = MakePrototype<FBuiltin>(Type);
 	Prototype.Id = Id;
-	Prototype.UserData = UserData;
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -1187,7 +1183,7 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef InTexture, EMater
 }
 
 static FValueRef VTPageTableLoadFromSamplerSource(
-	FEmitter& Em, FValueRef Texture, const FTextureSampleBaseAttributes& BaseAttributes, FValueRef TexCoord,
+	FEmitter& Em, FValueRef Texture, const FTextureSampleAttributes& BaseAttributes, FValueRef TexCoord,
 	FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {})
 {
 	// Cast input texture to UTexture. If it's a URuntimeVirtualTexture, we accept the cast to be null when passed to GetTextureAddressForSamplerSource().
@@ -1241,6 +1237,7 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 		Prototype.VTLayerIndex = VTLayerIndex;
 		Prototype.VTPageTableIndex = VTPageTableIndex;
 		Prototype.Analysis_UniformParameterIndex = INDEX_NONE;
+		
 		return EmitPrototype(*this, Prototype);
 	};
 
@@ -1365,40 +1362,6 @@ FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
 {
 	// UE_MIR_TODO();
 	return {};
-}
-
-FValueRef FEmitter::SceneTexture(ESceneTextureId SceneTextureId)
-{
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
-	Proto.TextureKind = EScreenTexture::SceneTexture;
-	Proto.Id = SceneTextureId;
-	return EmitPrototype(*this, Proto);
-}
-
-FValueRef FEmitter::UserSceneTexture(FName UserSceneTexture)
-{
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
-	Proto.TextureKind = EScreenTexture::UserSceneTexture;
-	Proto.Id = PPI_UserSceneTexture0;				// Actual ID determined later during MIR lowering
-	Proto.UserSceneTexture = UserSceneTexture;
-	return EmitPrototype(*this, Proto);
-}
-
-FValueRef FEmitter::DBufferTexture(EDBufferTextureId DBufferId)
-{
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
-	Proto.TextureKind = EScreenTexture::DBufferTexture;
-	Proto.DBufferId = DBufferId;
-	return EmitPrototype(*this, Proto);
-}
-
-FValueRef FEmitter::ScreenTexture(EScreenTexture TextureKind)
-{
-	check(TextureKind != EScreenTexture::SceneTexture && TextureKind != EScreenTexture::UserSceneTexture && TextureKind != EScreenTexture::DBufferTexture);
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
-	Proto.TextureKind = TextureKind;
-	Proto.Id = PPI_SceneColor;					// Ignored
-	return EmitPrototype(*this, Proto);
 }
 
 /*------------------------------ Instruction emission ------------------------------*/
@@ -3544,7 +3507,7 @@ FValueRef FEmitter::Nop(FValueRef Arg)
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleAttributes& BaseAttributes)
 {
 	check(GatherMode >= ETextureReadMode::GatherRed && GatherMode <= ETextureReadMode::GatherAlpha);
 
@@ -3570,7 +3533,7 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNotValid(Texture, TexCoord))
 	{
@@ -3597,7 +3560,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 	if (bAutomaticViewMipBias)
 	{
-		FValueRef ViewMaterialTextureMipBias = ExternalInput(EExternalInput::ViewMaterialTextureMipBias);
+		FValueRef ViewMaterialTextureMipBias = Builtin(EBuiltin::TextureMipBias);
 		PrototypePixel.Mode = ETextureReadMode::MipBias;
 		PrototypePixel.MipValue = ViewMaterialTextureMipBias;
 
@@ -3621,7 +3584,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	return EmitPrototype(*this, StageSwitch);
 }
 
-FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAutomaticViewMipBias, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNotValid(Texture, TexCoord, MipLevel))
 	{
@@ -3640,7 +3603,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 
 	if (bAutomaticViewMipBias)
 	{
-		Prototype.MipValue = Operator(BO_Add, MipLevel, ExternalInput(EExternalInput::ViewMaterialTextureMipBias));
+		Prototype.MipValue = Operator(BO_Add, MipLevel, Builtin(EBuiltin::TextureMipBias));
 	}
 
 	if (IsVirtualSamplerType(SamplerType))
@@ -3651,7 +3614,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAutomaticViewMipBias, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNotValid(Texture, TexCoord, MipBias))
 	{
@@ -3660,7 +3623,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 	if (bAutomaticViewMipBias)
 	{
-		MipBias = Operator(BO_Add, MipBias, ExternalInput(EExternalInput::ViewMaterialTextureMipBias));
+		MipBias = Operator(BO_Add, MipBias, Builtin(EBuiltin::TextureMipBias));
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
@@ -3703,7 +3666,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	return EmitPrototype(*this, StageSwitch);
 }
 
-FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNotValid(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
 	{
@@ -3723,7 +3686,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 
 	if (bAutomaticViewMipBias)
 	{
-		FValueRef ViewMaterialTextureDerivativeMultiply = ExternalInput(EExternalInput::ViewMaterialTextureDerivativeMultiply);
+		FValueRef ViewMaterialTextureDerivativeMultiply = Builtin(EBuiltin::TextureDerivativeMultiply);
 		Prototype.TexCoordDdx = Operator(BO_Multiply, Prototype.TexCoordDdx, ViewMaterialTextureDerivativeMultiply);
 		Prototype.TexCoordDdy = Operator(BO_Multiply, Prototype.TexCoordDdy, ViewMaterialTextureDerivativeMultiply);
 	}
@@ -3789,18 +3752,6 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 		StageValues[i] = (i == Stage_Compute) ? AnalyticalDerivative : HwDerivative;
 	}
 	return StageSwitch(Value->Type, StageValues);
-}
-
-static FValue* DifferentiateExternalInput(FEmitter& Emitter, FExternalInput* ExternalInput, EDerivativeAxis Axis)
-{
-	// External inputs with derivatives have their own matching DDX/DDY inputs.
-	if (IsExternalInputWithDerivatives(ExternalInput->Id))
-	{
-		return Emitter.ExternalInput(GetExternalInputDerivative(ExternalInput->Id, Axis));
-	}
-
-	// All other inputs are assumed constant.
-	return Emitter.Cast(Emitter.ConstantZero(ExternalInput->Type.GetPrimitive().ScalarKind), ExternalInput->Type);
 }
 
 static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis Axis)
@@ -4077,8 +4028,10 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 
 	switch (Value->Kind)
 	{
-		case VK_ExternalInput:
-			return DifferentiateExternalInput(*this, Value->As<FExternalInput>(), Axis);
+		case VK_Builtin:
+		{
+			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+		}
 
 		case VK_Composite:
 		{
@@ -4139,15 +4092,20 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			return Cast(AnalyticalPartialDerivative(AsScalar->Arg, Axis), AsScalar->Type);
 		}
 
-		case VK_InlineHLSL:
+		case VK_Extern:
 		{
-			FInlineHLSL* AsInlineHLSL = Value->As<FInlineHLSL>();
-			if (!EnumHasAnyFlags(AsInlineHLSL->Flags, EValueFlags::HasDynamicHLSLCode) && AsInlineHLSL->ExternalCodeDeclaration->Derivative == EDerivativeStatus::Valid)
+			FExtern* AsExtern = Value->As<FExtern>();
+			const FExternInfo& Info = AsExtern->GetInfo();
+			if ((Info.Flags & MIR::EExternFlags::NoDifferentials) != MIR::EExternFlags::None)
 			{
-				TArray<FValueRef> Arguments(TArrayView<FValue*>(AsInlineHLSL->Arguments, AsInlineHLSL->NumArguments));
-				return InlineHLSL(AsInlineHLSL->ExternalCodeDeclaration, Arguments, Axis == EDerivativeAxis::X ? EValueFlags::DerivativeDDX : EValueFlags::DerivativeDDY);
+				Errorf(TEXT("Extern '%s' does not support analytical partial derivatives."), Info.Name.GetData());
+				return Value.ToPoison();
 			}
-			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+			FType DerivativeType = !Info.DifferentialType.IsPoison() ? Info.DifferentialType : Info.Type;
+			FExternDifferential DerivativeProto = MakePrototype<FExternDifferential>(DerivativeType);
+			DerivativeProto.ExternArg = AsExtern;
+			DerivativeProto.Axis = Axis;
+			return EmitPrototype(*this, DerivativeProto);
 		}
 
 		case VK_GetVertexInterpolator:
@@ -4155,12 +4113,6 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			FGetVertexInterpolator* AsVertexInterpolator = Value->As<FGetVertexInterpolator>();
 			return VertexInterpolator(AnalyticalPartialDerivative(AsVertexInterpolator->SetInstr->Arg, Axis));
 		}
-
-		// These values are uniform (constant), thus their value is always zero.
-		case VK_Constant:
-		case VK_UniformParameter:
-		case VK_PreshaderParameter:
-			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 
 		// These values don't work with analytic derivatives, and force hardware derivatives (or zero if the shader model doesn't support compute shader derivatives).
 		case VK_TextureRead:
@@ -4180,6 +4132,13 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 				return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 			}
 		}
+
+		// Finally, these values are uniform (constant) or their differential is not provided, thus their value is always zero.
+		case VK_Constant:
+		case VK_UniformParameter:
+		case VK_PreshaderParameter:
+		case VK_ExternDifferential:
+			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 
 		default:
 			UE_MIR_UNREACHABLE();
@@ -4206,75 +4165,6 @@ FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 	return GetInstr;
 }
 
-static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration,
-								FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties,
-								FInlineHLSL::TOnAnalyzeCallback OnAnalyze = {}, uintptr_t OnAnalyzeUserData = {})
-{
-	FInlineHLSL Prototype = MakePrototype<FInlineHLSL>(Type);
-	Prototype.Type = Type;
-	Prototype.Flags = ValueFlags;
-	Prototype.GraphProperties = UsedGraphProperties;
-	Prototype.OnAnalyze = OnAnalyze;
-	Prototype.OnAnalyzeUserData = OnAnalyzeUserData;
-
-	if (InExternalCodeDeclaration)
-	{
-		check(Code.IsEmpty());
-		Prototype.ExternalCodeDeclaration = InExternalCodeDeclaration;
-	}
-	else
-	{
-		Prototype.Code = Code;
-	}
-
-	if (!InputValues.IsEmpty())
-	{
-		checkf(InputValues.Num() < FInlineHLSL::MaxNumArguments, TEXT("Number of arguments for inline-HLSL out of bounds: %d was specified, but upper bound is %d"), InputValues.Num(), FInlineHLSL::MaxNumArguments);
-		Prototype.NumArguments = InputValues.Num();
-		for (int32 i = 0; i < InputValues.Num(); ++i)
-		{
-			checkf(InputValues[i], TEXT("InputValues[%d] must not be null when InlineHLSL-instruction is emitted"), i);
-			Prototype.Arguments[i] = InputValues[i];
-		}
-	}
-
-	return EmitPrototype(Emitter, Prototype);
-}
-
-FValueRef FEmitter::InlineHLSL(FType Type, FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties, FInlineHLSL::TOnAnalyzeCallback OnAnalyze, uintptr_t OnAnalyzeUserData)
-{
-	if (IsAnyNotValid(InputValues))
-	{
-		return Poison();
-	}
-	
-	return EmitInlineHLSL(*this, Type, nullptr, Module->InternString(Code), InputValues, ValueFlags | EValueFlags::HasDynamicHLSLCode, UsedGraphProperties, OnAnalyze, OnAnalyzeUserData);
-}
-
-FValueRef FEmitter::InlineHLSL(FName InExternalCodeDeclarationName, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
-{
-	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(InExternalCodeDeclarationName);
-	if (!ExternalCodeDeclaration)
-	{
-		Errorf(TEXT("Missing external code declaration for '%s'"), *InExternalCodeDeclarationName.ToString());
-		return Poison();
-	}
-
-	return InlineHLSL(ExternalCodeDeclaration, InputValues, ValueFlags, UsedGraphProperties);
-}
-
-FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
-{
-	if (IsAnyNotValid(InputValues))
-	{
-		return Poison();
-	}
-
-	check(InExternalCodeDeclaration != nullptr);
-	FType ReturnType = FType::FromMaterialValueType( InExternalCodeDeclaration->GetReturnTypeValue());
-	return EmitInlineHLSL(*this, ReturnType, InExternalCodeDeclaration, {}, InputValues, ValueFlags, UsedGraphProperties);
-}
-
 static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const FFunctionDesc& Desc)
 {
 	Function.Kind = Kind;
@@ -4283,7 +4173,7 @@ static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const F
 	Function.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
 	Function.NumParameters = Function.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
 	Function.ReturnType = Desc.ReturnType;
-
+ 
 	// Copy over the parameter declarations from the description to the function prototype
 	for (uint32 i = 0; i < Function.NumParameters; ++i)
 	{
@@ -4684,6 +4574,11 @@ void FEmitter::Initialize()
 
 	Temp.Boolean = false;
 	FalseConstant = EmitPrototype(*this, Temp);
+}
+
+FValueRef FEmitter::EmitPrototype_Internal(const FValue& Value)
+{
+	return EmitPrototype(*this, Value);
 }
 
 bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)

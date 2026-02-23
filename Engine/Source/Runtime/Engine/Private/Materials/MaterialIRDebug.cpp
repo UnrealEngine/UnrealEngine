@@ -124,13 +124,9 @@ struct FDebugDumpIRUseGraphState
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
-		else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
+		else if (const FBuiltin* ExternalInput = Value->As<FBuiltin>())
 		{
 			Out.Append(LexToString(ExternalInput->Id));
-			if (ExternalInput->Id == EExternalInput::DynamicParticleParameterIndex)
-			{
-				Out.Appendf(TEXT("[%u]"), ExternalInput->UserData);
-			}
 		}
 		else if (const FSetMaterialOutput* SetMaterailOutput = Value->As<FSetMaterialOutput>())
 		{
@@ -156,6 +152,10 @@ struct FDebugDumpIRUseGraphState
 		else if (const FOperator* Operator = Value->As<FOperator>())
 		{
 			Out.Append(LexToString(Operator->Op));
+		}
+		else if (const FExtern* Extern = Value->As<FExtern>())
+		{
+			Out.Append(Extern->GetInfo().Name);
 		}
 	}
 
@@ -302,6 +302,7 @@ struct FDebugDumpIRState
 
 			// Dump the instruction properties.
 			AppendInstructionProperties(Instr);
+			Out.Appendf(TEXT(" <Users=%d>"), Instr->Linkage[CurrentEntryPointIndex].NumUsers);
 
 			Out.Append(TEXT("\n"));
 		}
@@ -341,17 +342,6 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT(" TextureIndex=%d"), PreshaderParameter->TextureIndex);
 			Out.Appendf(TEXT(" PreshaderOffset=%u"), PreshaderParameter->Analysis_PreshaderOffset);
 		}
-		else if (const FInlineHLSL* InlineHLSL = Instr->As<FInlineHLSL>())
-		{
-			if (InlineHLSL->HasFlags(EValueFlags::HasDynamicHLSLCode))
-			{
-				Out.Appendf(TEXT(" \"%.*s\""), InlineHLSL->Code.Len, InlineHLSL->Code.Ptr);
-			}
-			else
-			{
-				Out.Appendf(TEXT(" \"%s\""), *InlineHLSL->ExternalCodeDeclaration->Definition);
-			}
-		}
 		else if (const FHardwarePartialDerivative* Derivative = Instr->As<FHardwarePartialDerivative>())
 		{
 			Out.Append(Derivative->Axis == MIR::EDerivativeAxis::X ? TEXT(" \"ddx\"") : TEXT(" \"ddy\""));
@@ -367,6 +357,15 @@ struct FDebugDumpIRState
 		else if (const FCallParameterOutput* CallOutput = Instr->As<FCallParameterOutput>())
 		{
 			Out.Appendf(TEXT(" Output=\"%s\""), *CallOutput->Call->As<FCall>()->Function->GetOutputParameter(CallOutput->Index).Name.ToString());
+		}
+		else if (const FExtern* Extern = Instr->As<FExtern>())
+		{
+			Out.Appendf(TEXT(" \"%s\" "), Extern->GetInfo().Name.GetData());
+			Extern->EmitDebugInfo(Out);
+		}
+		else if (const FExternDifferential* ExternDifferential = Instr->As<FExternDifferential>())
+		{
+			Out.Append(ExternDifferential->Axis == EDerivativeAxis::X ? TEXT("ddx") : TEXT("ddy"));
 		}
 	}
 
@@ -407,9 +406,9 @@ struct FDebugDumpIRState
 				UE_MIR_UNREACHABLE();
 			}
 		}
-		else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
+		else if (const FBuiltin* ExternalInput = Value->As<FBuiltin>())
 		{
-			Out.Appendf(TEXT("[ExternalInput \"%s\"]"), LexToString(Value->As<FExternalInput>()->Id));
+			Out.Appendf(TEXT("[ExternalInput \"%s\"]"), LexToString(Value->As<FBuiltin>()->Id));
 		}
 		else if (const FTextureObject* TextureObject = Value->As<FTextureObject>())
 		{

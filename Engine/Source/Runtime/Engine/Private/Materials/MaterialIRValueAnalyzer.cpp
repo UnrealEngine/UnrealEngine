@@ -23,7 +23,6 @@
 #include "Engine/Texture2D.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "UObject/Package.h"
-#include "PostProcess/PostProcessMaterialInputs.h"
 #include "Shader/Preshader2.h"
 
 static void AnalyzeAnalysisError(FMaterialIRValueAnalyzer& Analyzer, MIR::FAnalysisError* AnalysisError)
@@ -39,48 +38,6 @@ static void ErrorUnlessFeatureLevelSupported(FMaterialIRModule* Module, ERHIFeat
 		FString FeatureLevelName;
 		GetFeatureLevelName(FeatureLevel, FeatureLevelName);
 		Module->AddError(nullptr, FString::Printf(TEXT("%s  Current feature level is %s."), Message, *FeatureLevelName));
-	}
-}
-
-static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput)
-{
-	FMaterialIRModule::FStatistics& Statistics = Analyzer.Module->GetStatistics();
-
-	if (Analyzer.MaterialInterface->IsPostProcessMaterial() && MIR::IsExternalInputWorldPosition(ExternalInput->Id))
-	{
-		Analyzer.CompilationOutput->SetIsSceneTextureUsed(PPI_SceneDepth);
-	}
-	else if (ExternalInput->Id == MIR::EExternalInput::GlobalDistanceField)
-	{
-		if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Analyzer.Module->GetShaderPlatform()))
-		{
-			FString ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(Analyzer.Module->GetShaderPlatform()).ToString();
-			Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Node not supported in shader platform %s. The node requires DistanceField support."), *ShaderPlatformName));
-		}
-
-		Analyzer.CompilationOutput->bUsesGlobalDistanceField = true;
-	}
-	else if (ExternalInput->Id == MIR::EExternalInput::DynamicParticleParameterIndex)
-	{
-		Analyzer.Module->GetStatistics().DynamicParticleParameterMask |= 1 << ExternalInput->UserData;
-	}
-	else if (ExternalInput->Id == MIR::EExternalInput::DistanceCullFade)
-	{
-		Analyzer.CompilationOutput->bUsesDistanceCullFade = true;
-	}
-}
-
-static void AnalyzeInStageExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput, MIR::EStage Stage)
-{
-	FMaterialIRModule::FStatistics& Statistics = Analyzer.Module->GetStatistics();
-
-	if (MIR::IsExternalInputTexCoordOrPartialDerivative(ExternalInput->Id) && Stage != MIR::EStage::Stage_Vertex)
-	{
-		// @massimo.tristano this follows the logic in the old translator. A better way would instead be to **allocate** an index
-		// to a texture coordinate based on usage and map that index here. 
-		int32 TexCoordIndex = MIR::ExternalInputToTexCoordIndex(ExternalInput->Id);
-		Statistics.NumInterpolatedTexCoords = FMath::Max(Statistics.NumInterpolatedTexCoords, TexCoordIndex + 1);
-		Statistics.InterpolatedTexCoordsMask |= 1 << TexCoordIndex;
 	}
 }
 
@@ -110,55 +67,24 @@ static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage St
 	return EMaterialShaderFrequency::Any;
 }
 
-static void AnalyzeInStageInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHLSL* InlineHLSL, MIR::EStage Stage)
+static void AnalyzeExtern(FMaterialIRValueAnalyzer& Analyzer, MIR::FExtern* Extern)
 {
-	if (!InlineHLSL->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
-	{
-		check(InlineHLSL->ExternalCodeDeclaration != nullptr);
-		const EMaterialShaderFrequency StageToMaterialFrequency = MapToMaterialShaderFrequencyOrAny(Stage);
-		for (const FMaterialExternalCodeEnvironmentDefine& EnvironmentDefine : InlineHLSL->ExternalCodeDeclaration->EnvironmentDefines)
-		{
-			if ((int32)(EnvironmentDefine.ShaderFrequency & StageToMaterialFrequency) != 0)
-			{
-				Analyzer.EnvironmentDefines.Add(EnvironmentDefine.Name);
-			}
-		}
-	}
+	MIR::FExternAnalysisContext Context = {
+		.MaterialInterface = Analyzer.MaterialInterface,
+		.Module = Analyzer.Module,
+		.Extern_Internal = Extern,
+	};  
+	Extern->Analyze(Context);
 }
 
-static void AnalyzeInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHLSL* InlineHLSL)
+static void AnalyzeInStageExtern(FMaterialIRValueAnalyzer& Analyzer, MIR::FExtern* Extern, MIR::EStage Stage)
 {
-	if (!InlineHLSL->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
-	{
-		check(InlineHLSL->ExternalCodeDeclaration != nullptr);
-
-		// Validate this external code can be used for the current material domain. Empty list implies no restriction on material domains.
-		if (!InlineHLSL->ExternalCodeDeclaration->Domains.IsEmpty() &&
-			InlineHLSL->ExternalCodeDeclaration->Domains.Find(Analyzer.MaterialInterface->GetMaterial()->MaterialDomain) == INDEX_NONE)
-		{
-			FName AssetPathName = Analyzer.MaterialInterface->GetOutermost()->GetFName();
-			Analyzer.Module->AddError(nullptr, MaterialExpressionUtils::FormatUnsupportedMaterialDomainError(*InlineHLSL->ExternalCodeDeclaration, AssetPathName));
-		}
-
-		// Cast from material feature level enum to RHI feature level enum
-		ERHIFeatureLevel::Type MinimumFeatureLevel = (ERHIFeatureLevel::Type)InlineHLSL->ExternalCodeDeclaration->MinimumFeatureLevel;
-
-		if (Analyzer.Module->GetFeatureLevel() < (ERHIFeatureLevel::Type)InlineHLSL->ExternalCodeDeclaration->MinimumFeatureLevel)
-		{
-			FString FeatureLevelName;
-			FString MinimumFeatureLevelName;
-			GetFeatureLevelName(Analyzer.Module->GetFeatureLevel(), FeatureLevelName);
-			GetFeatureLevelName(MinimumFeatureLevel, MinimumFeatureLevelName);
-
-			Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Node %s requires feature level %s.  Current feature level is %s."),
-				*InlineHLSL->ExternalCodeDeclaration->Name.ToString(), *MinimumFeatureLevelName, *FeatureLevelName));
-		}
-	}
-
-	if (InlineHLSL->OnAnalyze)
-	{
-		InlineHLSL->OnAnalyze(Analyzer.Module, InlineHLSL->OnAnalyzeUserData);
-	}
+	MIR::FExternAnalysisContext Context = {
+		.MaterialInterface = Analyzer.MaterialInterface,
+		.Module = Analyzer.Module,
+		.Extern_Internal = Extern,
+	};  
+	Extern->AnalyzeInStage(Context, Stage);
 }
 
 static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback)
@@ -314,292 +240,6 @@ static void AnalyzeInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MI
 			VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
 		}
 		VTPageTableRead->VTPageTableIndex = VTLayerIndex;
-	}
-}
-
-static void AnalyzeScreenTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FScreenTexture* ScreenTexture)
-{
-	const UMaterial* Material = Analyzer.MaterialInterface->GetMaterial();
-	const EMaterialDomain MaterialDomain = Material->MaterialDomain;
-
-	switch (ScreenTexture->TextureKind)
-	{
-		case MIR::EScreenTexture::SceneTexture:
-		case MIR::EScreenTexture::UserSceneTexture:
-			{
-				// TODO:  If referenced from Custom HLSL, this can be false.  Revisit when custom HLSL support is added to new translator.
-				const bool bTextureLookup = true;
-
-				// Add defines and compilation outputs
-				Analyzer.EnvironmentDefines.Add(FName("NEEDS_SCENE_TEXTURES"));
-
-				Analyzer.CompilationOutput->bNeedsSceneTextures = true;
-				Analyzer.CompilationOutput->SetIsSceneTextureUsed(ScreenTexture->Id);
-
-				if (ScreenTexture->TextureKind == MIR::EScreenTexture::UserSceneTexture)
-				{
-					if (ScreenTexture->UserSceneTexture.IsNone())
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("UserSceneTexture missing name -- value must be set to something other than None"));
-					}
-					else
-					{
-						// Allocate value during analyze, and check for failure.  FindUserSceneTexture is later called during HLSL generation to retrieve the allocated Id.
-						int32 SceneTextureId = Analyzer.CompilationOutput->FindOrAddUserSceneTexture(ScreenTexture->UserSceneTexture);
-						if (SceneTextureId == INDEX_NONE)
-						{
-							Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Too many unique UserSceneTexture inputs in the post process material -- max allowed is %d"), kPostProcessMaterialInputCountMax));
-						}
-					}
-				}
-
-				// Substrate TODO:
-				// Substrate only
-				// When SceneTexture lookup node is used, single/simple paths are disabled to ensure texture decoding is properly handled.
-				// Reading SceneTexture, when Substrate is enabled, implies unpacking material buffer data. The unpacking function exists in different 'flavor' 
-				// for optimization purpose (simple/single/complex). To avoid compiling out single or complex unpacking paths (due to defines set by analyzing 
-				// the current shader, vs. scene texture pixels), we force Simple/Single versions to be disabled
-				// FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[CurrentSubstrateCompilationContext];
-				// SubstrateCtx.SubstrateMaterialComplexity.bIsSimple = false;
-				// SubstrateCtx.SubstrateMaterialComplexity.bIsSingle = false;
-
-				// Error checking
-				EShaderPlatform Platform = Analyzer.Module->GetShaderPlatform();
-
-				// Error checking from FHLSLMaterialTranslator::SceneTextureLookup
-				// Guard against using unsupported textures with SLW
-				const bool bHasSingleLayerWaterSM = Analyzer.MaterialInterface->GetShadingModels().HasShadingModel(MSM_SingleLayerWater);
-				if (bHasSingleLayerWaterSM && ScreenTexture->Id != PPI_CustomDepth && ScreenTexture->Id != PPI_CustomStencil)
-				{
-					Analyzer.Module->AddError(nullptr, TEXT("Only custom depth and custom stencil can be sampled with SceneTexture when used with the Single Layer Water shading model."));
-				}
-
-				if (ScreenTexture->Id == PPI_DecalMask)
-				{
-					Analyzer.Module->AddError(nullptr, TEXT("Decal Mask bit was moved from GBuffer to the Stencil Buffer for performance optimisation so therefore no longer available."));
-				}
-
-				// Error checking from FHLSLMaterialTranslator::UseSceneTextureId
-				if (MaterialDomain == MD_DeferredDecal)
-				{
-					const bool bSceneTextureSupportsDecal = ScreenTexture->Id == PPI_SceneDepth || ScreenTexture->Id == PPI_WorldNormal || ScreenTexture->Id == PPI_CustomDepth || ScreenTexture->Id == PPI_CustomStencil;
-					if (!bSceneTextureSupportsDecal)
-					{
-						// Note: For DBuffer decals CustomDepth and CustomStencil are not available if r.CustomDepth.Order = 1
-						Analyzer.Module->AddError(nullptr, TEXT("Decals can only access SceneDepth, CustomDepth, CustomStencil, and WorldNormal."));
-					}
-
-					const bool bSceneTextureRequiresSM5 = ScreenTexture->Id == PPI_WorldNormal;
-					if (bSceneTextureRequiresSM5)
-					{
-						ErrorUnlessFeatureLevelSupported(Analyzer.Module, ERHIFeatureLevel::SM5, TEXT("Deferred decals require SM5 for World Normal access."));
-					}
-
-					if (ScreenTexture->Id == PPI_WorldNormal && !IsUsingDBuffers(Platform))
-					{
-						// @massimo.tristano this should not be here, as this is not the correct way to check if an attribute has a user-defined value in the new translator
-						bool bHasNormalConnected =
-							Substrate::IsSubstrateEnabled() ?
-							Material->IsPropertyConnected(MP_Normal) :
-							Material->HasNormalConnected();
-
-						if (bHasNormalConnected)
-						{
-							// GBuffer decals can't bind Normal for read and write.
-							// Note: DBuffer decals can support this but only if the sampled WorldNormal isn't connected to the output normal.
-							Analyzer.Module->AddError(nullptr, TEXT("Decals that read WorldNormal cannot output to normal at the same time. Enable DBuffer to support this."));
-						}
-					}
-				}
-
-				if (ScreenTexture->Id == PPI_SceneColor && MaterialDomain != MD_Surface)
-				{
-					if (MaterialDomain == MD_PostProcess)
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("SceneColor lookups are only available when MaterialDomain = Surface. PostProcessMaterials should use the SceneTexture PostProcessInput0."));
-					}
-					else
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("SceneColor lookups are only available when MaterialDomain = Surface."));
-					}
-				}
-
-				bool bNeedsSceneTexturePostProcessInputs = false;
-				if (bTextureLookup)
-				{
-					bNeedsSceneTexturePostProcessInputs =
-						((ScreenTexture->Id >= PPI_PostProcessInput0 && ScreenTexture->Id <= PPI_PostProcessInput6) ||
-						 (ScreenTexture->Id >= PPI_UserSceneTexture0 && ScreenTexture->Id <= PPI_UserSceneTexture6) ||
-						 ScreenTexture->Id == PPI_Velocity ||
-						 ScreenTexture->Id == PPI_SceneColor);
-				}
-
-				if ((ScreenTexture->TextureKind == MIR::EScreenTexture::SceneTexture) && ((1u << ScreenTexture->Id) & FMaterialCompilationOutput::GetGBufferMask()))
-				{
-					if (IsForwardShadingEnabled(Platform) || (IsMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform)))
-					{
-						Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("GBuffer scene textures not available with forward shading (platform id %d)."), Platform));
-					}
-
-					// Post-process can't access memoryless GBuffer on mobile
-					if (IsMobilePlatform(Platform))
-					{
-						if (MaterialDomain == MD_PostProcess)
-						{
-							Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("GBuffer scene textures not available in post-processing with mobile shading (platform id %d)."), Platform));
-						}
-
-						if (Material->IsMobileSeparateTranslucencyEnabled())
-						{
-							Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("GBuffer scene textures not available for separate translucency with mobile shading (platform id %d)."), Platform));
-						}
-					}
-				}
-
-				if (ScreenTexture->Id == PPI_Velocity)
-				{
-					if (MaterialDomain != MD_PostProcess)
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("Velocity scene textures are only available in post process materials."));
-					}
-				}
-
-				// Error checking from FHLSLMaterialTranslator::TranslateMaterial
-				if (MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_PostProcess)
-				{
-					if (!Analyzer.MaterialInterface->GetShadingModels().HasShadingModel(MSM_SingleLayerWater) && IsOpaqueOrMaskedBlendMode(Material->BlendMode))
-					{
-						// In opaque pass, none of the textures are available
-						Analyzer.Module->AddError(nullptr, TEXT("SceneTexture expressions cannot be used in opaque materials except if used with the Single Layer Water shading model."));
-					}
-					else if (bNeedsSceneTexturePostProcessInputs)
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("SceneTexture expressions cannot use post process inputs or scene color in non post process domain materials"));
-					}
-				}
-
-				if (ScreenTexture->Id == PPI_SceneDepth && bTextureLookup)
-				{
-					// Don't allow opaque and masked materials to access scene depth as the results are undefined
-					if (MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Material->BlendMode))
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
-					}
-				}
-			}
-			break;
-		case MIR::EScreenTexture::SceneColor:
-			{
-				// Add defines and compilation outputs
-				Analyzer.CompilationOutput->SetIsSceneTextureUsed(PPI_SceneColor);
-
-				// Error checking
-				if (MaterialDomain != MD_Surface)
-				{
-					Analyzer.Module->AddError(nullptr, TEXT("SceneColor lookups are only available when MaterialDomain = Surface."));
-				}
-
-				ErrorUnlessFeatureLevelSupported(Analyzer.Module, ERHIFeatureLevel::SM5, TEXT("Scene Color access require SM5."));
-			}
-			break;
-		case MIR::EScreenTexture::SceneDepth:
-			{
-				// Add defines and compilation outputs
-				Analyzer.CompilationOutput->SetIsSceneTextureUsed(PPI_SceneDepth);
-
-				// Error checking
-				if (Analyzer.MaterialInterface->IsTranslucencyWritingVelocity())
-				{
-					Analyzer.Module->AddError(nullptr, TEXT("Translucenct material with 'Output Velocity' enabled will write to depth buffer, therefore cannot read from depth buffer at the same time."));
-				}
-
-				// Don't allow opaque and masked materials to access scene depth as the results are undefined
-				if (MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Material->BlendMode))
-				{
-					Analyzer.Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
-				}
-			}
-			break;
-		case MIR::EScreenTexture::SceneDepthWithoutWater:
-			{
-				// Error checking (no defines or compilation outputs needed for SceneDepthWithoutWater)
-				if (MaterialDomain != MD_PostProcess)
-				{
-					if (!Analyzer.MaterialInterface->GetShadingModels().HasShadingModel(MSM_SingleLayerWater))
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("Can only read scene depth below water when material Shading Model is Single Layer Water or when material Domain is PostProcess."));
-					}
-
-					if (MaterialDomain != MD_Surface)
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("Can only read scene depth below water when material Domain is set to Surface or PostProcess."));
-					}
-
-					if (IsTranslucentBlendMode(Analyzer.Module->GetBlendMode()))
-					{
-						Analyzer.Module->AddError(nullptr, TEXT("Can only read scene depth below water when material Blend Mode isn't translucent."));
-					}
-				}
-			}
-			break;
-		case MIR::EScreenTexture::DBufferTexture:
-			{
-				// Add defines and compilation outputs
-				Analyzer.EnvironmentDefines.Add(FName("MATERIAL_USES_DECAL_LOOKUP"));
-
-				Analyzer.CompilationOutput->SetIsDBufferTextureUsed(ScreenTexture->DBufferId);
-				// set separate flag to indicate that material uses DBuffer lookup specifically
-				// can't rely on UsedDBufferTextures because those bits are also set depending on the default decal response behavior.
-				Analyzer.CompilationOutput->SetIsDBufferTextureLookupUsed(true);
-
-				// Error checking
-				if (MaterialDomain != MD_Surface || IsTranslucentBlendMode(Analyzer.Module->GetBlendMode()))
-				{
-					Analyzer.Module->AddError(nullptr, TEXT("DBuffer scene textures are only available on opaque or masked surfaces."));
-				}
-			}
-			break;
-	}
-}
-
-static void AnalyzeInStageScreenTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FScreenTexture* ScreenTexture, MIR::EStage Stage)
-{
-	// This function handles stage specific error checking
-	switch (ScreenTexture->TextureKind)
-	{
-		case MIR::EScreenTexture::SceneTexture:
-		case MIR::EScreenTexture::UserSceneTexture:
-			break;
-		case MIR::EScreenTexture::SceneColor:
-			if (Stage == MIR::Stage_Vertex)
-			{
-				Analyzer.Module->AddError(nullptr, TEXT("Scene Color is only supported in pixel shader input!"));
-			}
-			break;
-		case MIR::EScreenTexture::SceneDepth:
-			if (Stage == MIR::Stage_Vertex)
-			{
-				ErrorUnlessFeatureLevelSupported(Analyzer.Module, ERHIFeatureLevel::SM5, TEXT("Reading scene depth from the vertex shader requires SM5."));
-			}
-			break;
-		case MIR::EScreenTexture::SceneDepthWithoutWater:
-			if (Stage == MIR::Stage_Vertex)
-			{
-				// Mobile currently does not support this, we need to read a separate copy of the depth, we must disable framebuffer fetch and force scene texture reads.
-				// (Texture bindings are not setup properly for any platform so we're disallowing usage in vertex shader altogether now)
-				Analyzer.Module->AddError(nullptr, TEXT("Cannot read scene depth without water from the vertex shader."));
-			}
-			break;
-		case MIR::EScreenTexture::DBufferTexture:
-			break;
-	}
-}
-
-static void AnalyzeShadingModel(FMaterialIRValueAnalyzer& Analyzer, MIR::FShadingModel* ShadingModel)
-{
-	if (ShadingModel->Id < MSM_NUM)
-	{
-		Analyzer.Module->AddShadingModel(ShadingModel->Id);
 	}
 }
 
@@ -883,16 +523,13 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 	switch (Value->Kind)
 	{
 		EXPAND_CASE(AnalysisError);
-		EXPAND_CASE(ExternalInput);
 		EXPAND_CASE(MaterialParameterCollection);
 		EXPAND_CASE(UniformParameter);
 		EXPAND_CASE(Branch);
 		EXPAND_CASE(TextureRead);
 		EXPAND_CASE(PreshaderParameter);
 		EXPAND_CASE(SetMaterialOutput);
-		EXPAND_CASE(InlineHLSL);
-		EXPAND_CASE(ScreenTexture);
-		EXPAND_CASE(ShadingModel);
+		EXPAND_CASE(Extern);
 		EXPAND_CASE(GetVertexInterpolator);
 		EXPAND_CASE(SetVertexInterpolator);
 		default: break;
@@ -913,10 +550,8 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 	// IMPORTANT: Before adding a case here, read the FMaterialIRValueAnalyzer documentation.
 	switch (Value->Kind)
 	{
-		EXPAND_CASE(ExternalInput);
-		EXPAND_CASE(InlineHLSL);
+		EXPAND_CASE(Extern);
 		EXPAND_CASE(VTPageTableRead);
-		EXPAND_CASE(ScreenTexture);
 		EXPAND_CASE(HardwarePartialDerivative);
 		default: break;
 	}

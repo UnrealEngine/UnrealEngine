@@ -4,6 +4,8 @@
 #include "Materials/MaterialIRCommon.h"
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
+#include "Materials/MaterialIRModule.h"
+#include "Materials/MaterialIRExtern.h"
 
 #if WITH_EDITOR
 
@@ -27,9 +29,15 @@ struct FSwizzleMask
 
 	// How many components have been defined for swizzle should be made of (maximum four).
 	int NumComponents{};
+	
+	// Convenience ".xy" swizzle mask.
+	static FSwizzleMask XY() { return { EVectorComponent::X, EVectorComponent::Y }; }
+	
+	// Convenience ".zw" swizzle mask.
+	static FSwizzleMask ZW() { return { EVectorComponent::Z, EVectorComponent::W }; }
 
 	// Convenience ".xyz" swizzle mask.
-	static FSwizzleMask XYZ();
+	static FSwizzleMask XYZ() { return { EVectorComponent::X, EVectorComponent::Y, EVectorComponent::Z }; }
 
 	FSwizzleMask() {}
 	FSwizzleMask(EVectorComponent X);
@@ -175,7 +183,7 @@ struct FFunctionHLSLDesc : FFunctionDesc
 };
 
 // Helper structure to simplify passing attributes to texture sampling emitter functions that share the same attributes.
-struct FTextureSampleBaseAttributes
+struct FTextureSampleAttributes
 {
 	// Specifies which sampler source mode to use. By default SSM_FromTextureAsset.
 	ESamplerSourceMode SamplerSourceMode { SSM_FromTextureAsset };
@@ -500,8 +508,8 @@ public:
 	// on specific stage.
 	FValueRef AnalysisError(FType Type, FStringView Message);
 
-	// Emits an external input value of given input Id and returns it.
-	FValueRef ExternalInput(EExternalInput Id, uint32 UserData = 0);
+	// Emits an builtin value of given id and returns it.
+	FValueRef Builtin(EBuiltin Id);
 
 	// Emits a material parameter collection.
 	FValueRef MaterialParameterCollection(UMaterialParameterCollection* Collection);
@@ -520,18 +528,6 @@ public:
 
 	// Emits a custom primitive data value with given index.
 	FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
-
-	// Emit a screen texture with the given Scene Texture id.
-	FValueRef SceneTexture(ESceneTextureId SceneTextureId);
-
-	// Emit a screen texture with the given User Scene Texture name.
-	FValueRef UserSceneTexture(FName UserSceneTexture);
-
-	// Emit a screen texture with the given DBuffer Texture id.
-	FValueRef DBufferTexture(EDBufferTextureId DBufferId);
-
-	// Emit another type of screen texture (not one of the three types above).
-	FValueRef ScreenTexture(EScreenTexture TextureKind);
 
 	/*----------------------------- Instructions emission -----------------------------*/
 	
@@ -645,7 +641,7 @@ public:
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param GatherMode What channel to gather (any ::GatherXXX value).
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleBaseAttributes& BaseAttributes);
+	FValueRef TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction.
 	// 
@@ -653,7 +649,7 @@ public:
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAddViewMaterialMipBias, const FTextureSampleBaseAttributes& BaseAttributes);
+	FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with a manually given mip level.
 	// 
@@ -662,7 +658,7 @@ public:
 	// @param MipLevel Which mip level to use for this sample.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAddViewMaterialMipBias, const FTextureSampleBaseAttributes& BaseAttributes);
+	FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with bias added to the automatically selected mip level.
 	// 
@@ -671,7 +667,7 @@ public:
 	// @param MipBias The bias to add to the automatically selected mip level.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAddViewMaterialMipBias, const FTextureSampleBaseAttributes& BaseAttributes);
+	FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 	
 	// Emits a texture sample instruction using user provided partial derivatives.
 	// 
@@ -681,7 +677,7 @@ public:
 	// @param TexCoordDdy The partial derivative of the texture coordinates along the screen space y axis.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, const FTextureSampleBaseAttributes& BaseAttributes);
+	FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits the virtual texture page load instruction.
 	//
@@ -721,25 +717,20 @@ public:
 	// and exposed in the pixel stage. The returned value is thus valid only in the pixel stage.
 	FValueRef VertexInterpolator(FValueRef VertexValue);
 
-	// Emit a new HLSL function inline within the material shader.
-	// @param Type The expected output type of the HLSL code.
-	// @param Code The HLSL code to be emitted.
-	// @param InputValues An array of input values required by the HLSL code.
-	// @param ValueFlags Flags that specify additional properties for this value (default is None).
-	// @param UsedGraphProperties Properties used during graph processing (default is None).
-	FValueRef InlineHLSL(FType Type, FStringView Code, TConstArrayView<FValueRef> InputValues = {}, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None, FInlineHLSL::TOnAnalyzeCallback OnAnalyze = {}, uintptr_t OnAnalyzeUserData = {});
-
-	// Emit a new HLSL function inline within the material shader based on an external code declaration.
-	// @param InExternalCodeDeclarationName The name of the external HLSL code declaration to use for emission.
-	// @param InputValues An array of input values required by the HLSL code.
-	// @param UsedGraphProperties Properties used during graph processing (default is None).
-	FValueRef InlineHLSL(FName InExternalCodeDeclarationName, TConstArrayView<FValueRef> InputValues = {}, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
-
-	// Emit a new HLSL function inline within the material shader based on an external code declaration.
-	// @param InExternalCodeDeclaration The external HLSL code declaration to use for emission.
-	// @param InputValues An array of input values required by the HLSL code.
-	// @param UsedGraphProperties Properties used during graph processing (default is None).
-	FValueRef InlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
+	// Emits an extern instruction based on a user-specified definition struct.
+	// An extern instruction is how you can extend MIR capabilities from the outside. An extern instruction implements a well-defined
+	// interface (specified by the MIR::CExternDefinition concept) and provides a way to build functionality not natively offered by the
+	// MIR instruction set. For example, material-specific rendering features are implemented through externs rather than by extending MIR
+	// itself. The MIR module builder treats extern instructions as black boxes, but can still work with them through their interface.
+	// To emit an extern instruction, you need to provide a "definition", meaning a concrete POD struct that implements the extern concept.
+	// Parameters:
+	//    - `DefinitionPrototype` is an instance of the TDefinition struct you provide. This is moved into the emitted extern instruction's
+	//      own buffer.
+	//    - With `Arguments`, you can specify zero or more FValueRef arguments to provide to the extern instruction.
+	// For more usage and general information, see `MIR::CExternDefinition`.
+	template <CExternDefinition TDefinition, typename... TArguments>
+	requires (std::same_as<TArguments, FValueRef> && ...)
+	FValueRef Extern(TDefinition DefinitionPrototype, TArguments... Arguments);
 
 	// Defines a user-specified HLSL function to embed in the generated HLSL when generated IR Module is translated to HLSL.
 	// This will create a local function with the specified description. You can issue calls to the returned functions using the Call() API.
@@ -901,6 +892,9 @@ private:
 	// Initializes the emitter, called by the friend builder.
 	void Initialize();
 
+	//
+	FValueRef EmitPrototype_Internal(const FValue& Value);
+
 private:
 	// Pointer to the builder internal implementation.
 	FMaterialIRModuleBuilderImpl* BuilderImpl{};
@@ -940,6 +934,136 @@ private:
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;
 };
+
+
+//------------------------------------------------------------------------
+//                        IMPLEMENTATION DETAILS
+//------------------------------------------------------------------------
+
+namespace Internal
+{
+
+template <int32 NumArguments>
+struct TValueArgumentsArray
+{
+	FValue* Arguments[NumArguments];
+};
+
+template <>
+struct TValueArgumentsArray<0>
+{
+};
+
+template <typename TDefinition, int32 TNumArguments>
+struct TConcreteExtern : FExtern, TValueArgumentsArray<TNumArguments>, TDefinition
+{
+	TConcreteExtern(TDefinition&& Definition) : TDefinition { MoveTemp(Definition) } {}
+
+	static TDefinition& Get(FExtern *Self)
+	{
+		return *static_cast<TDefinition *>(static_cast<TConcreteExtern*>(Self));
+	}
+
+	static const TDefinition& Get(const FExtern *Self)
+	{
+		return *static_cast<const TDefinition *>(static_cast<const TConcreteExtern*>(Self));
+	}
+};
+
+template <typename TDefinition, int32 TNumArguments>
+struct TConcreteExternInterface
+{
+	using TMyConcreteExtern = TConcreteExtern<TDefinition, TNumArguments>;
+
+	inline static const FExternImpl Instance =
+	{
+		.ByteSize = (uint32)sizeof(TMyConcreteExtern),
+
+		.GetArguments = +[] (const FExtern* Extern) -> TConstArrayView<FValue*>
+		{
+			if constexpr (TNumArguments > 0)
+			{
+				return { static_cast<const TMyConcreteExtern*>(Extern)->Arguments, TNumArguments };
+			}
+			else
+			{
+				return {};
+			}
+		},
+
+		.GetInfo = +[] (const FExtern* Extern) -> MIR::FExternInfo
+		{
+			return TMyConcreteExtern::Get(Extern).GetInfo();
+		},
+
+		.Analyze = +[] (FExtern* Extern, FExternAnalysisContext& Context) {
+			if constexpr (CExternHasAnalyze<TDefinition>)
+			{
+				TMyConcreteExtern::Get(Extern).Analyze(Context);
+			}
+		},
+
+		.AnalyzeInStage = +[] (FExtern* Extern, FExternAnalysisContext& Context, EStage Stage)
+		{
+			if constexpr (CExternHasAnalyzeInStage<TDefinition>)
+			{
+				TMyConcreteExtern::Get(Extern).AnalyzeInStage(Context, Stage);
+			}
+		},
+		
+		.ToHLSL = +[] (const FExtern* Extern, FExternPrinterHLSL& Printer)
+		{
+			TMyConcreteExtern::Get(Extern).ToHLSL(Printer);
+		},
+
+		.EmitDebugInfo = +[] (const FExtern* Extern, FString& Out)
+		{
+			if constexpr (CExternHasEmitDebugInfo<TDefinition>)
+			{
+				TMyConcreteExtern::Get(Extern).EmitDebugInfo(Out);
+			}
+		},
+	};
+};
+
+} // namespace Internal
+
+// Implementation of FEmitter::Extern
+template <CExternDefinition TDefinition, typename... TArguments>
+requires (std::same_as<TArguments, FValueRef> && ...)
+FValueRef FEmitter::Extern(TDefinition DefinitionPrototype, TArguments... Arguments)
+{
+	if constexpr (sizeof...(Arguments) > 0)
+	{
+		if ((!FValueRef{ Arguments }.IsValid() || ...))
+		{
+			return Poison();
+		}
+	}
+
+	using TConcreteExtern = typename Internal::TConcreteExtern<TDefinition, sizeof...(Arguments)>;
+
+	// Read the value type from the definition prototype
+	MIR::FType Type = DefinitionPrototype.GetInfo().Type;
+
+	// Create the concrete extern instruction prototype and pass in the prototype
+	TTypeCompatibleBytes<TConcreteExtern> ProtoStorage;
+	FMemory::Memzero(ProtoStorage);
+
+	TConcreteExtern& ConcreteProto = * new (&ProtoStorage) TConcreteExtern{ MoveTemp(DefinitionPrototype) };
+
+	// Copy over all the provided arguments
+	int32 Index = 0;
+	((ConcreteProto.Arguments[Index++] = Arguments), ...);
+
+	// Setup the base extern instruction members
+	MIR::FExtern& Proto = ConcreteProto;
+	Proto.Kind = VK_Extern;
+	Proto.Type = Type;
+	Proto.Impl = &Internal::TConcreteExternInterface<TDefinition, sizeof...(Arguments)>::Instance;
+
+	return EmitPrototype_Internal(Proto);
+}
 
 } // namespace MIR
 

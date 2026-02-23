@@ -1242,7 +1242,7 @@ struct FMaterialIRModuleBuilderImpl
 		// Run a final material compilation output validation and report any error reported.
 		TArray<FString> ValidationErrors;
 		UE::MaterialTranslatorUtils::FinalCompileValidation(
-			Builder->MaterialInterface->GetMaterial(),
+			Emitter.BaseMaterial,
 			CompilationOutput,
 			Module->GetCompiledShadingModels(),
 			Module->GetBlendMode(),

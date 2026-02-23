@@ -40,39 +40,39 @@ enum EBeginArgs { BeginArgs };
 enum EEndArgs { EndArgs };
 enum EListSeparator { ListSeparator };
 
-struct FHLSLPrinter
+struct FPrinter
 {
 	FString Buffer;
 	bool bFirstListItem = false;
 	int32 Tabs = 0;
 	TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration;
 	
-	FHLSLPrinter(TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, int32 Tabs = 0)
+	FPrinter(TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, int32 Tabs = 0)
 		: Tabs{ Tabs }
 		, MaterialAggregatesRequiringDeclaration { MaterialAggregatesRequiringDeclaration }
 	{
 		*this << Indentation;
 	}
 
-	FHLSLPrinter& operator<<(FStringView Text)
+	FPrinter& operator<<(FStringView Text)
 	{
 		Buffer.Append(Text);
 		return *this;
 	}
 
-	FHLSLPrinter& operator<<(int32 Value)
+	FPrinter& operator<<(int32 Value)
 	{
 		Buffer.Appendf(TEXT("%d"), Value);
 		return *this;
 	}
 
-	FHLSLPrinter& operator<<(uint32 Value)
+	FPrinter& operator<<(uint32 Value)
 	{
 		Buffer.Appendf(TEXT("%u"), Value);
 		return *this;
 	}
 
-	FHLSLPrinter& operator<<(float Value)
+	FPrinter& operator<<(float Value)
 	{
 		if (FGenericPlatformMath::IsNaN(Value))
 		{
@@ -89,19 +89,19 @@ struct FHLSLPrinter
 		return *this;
 	}
 
-    FHLSLPrinter& operator<<(ENoOp)
+    FPrinter& operator<<(ENoOp)
 	{
 		return *this;
 	}
 
-    FHLSLPrinter& operator<<(ENewLine)
+    FPrinter& operator<<(ENewLine)
     {
 		Buffer.AppendChar(TEXT('\n'));
 		operator<<(Indentation);
         return *this;
     }
 
-	FHLSLPrinter& operator<<(EIndentation)
+	FPrinter& operator<<(EIndentation)
 	{
 		for (int32 i = 0; i < Tabs; ++i)
 		{
@@ -110,7 +110,7 @@ struct FHLSLPrinter
 		return *this;
 	}
 
-	FHLSLPrinter& operator<<(EEndOfStatement)
+	FPrinter& operator<<(EEndOfStatement)
 	{
 		if (Buffer.IsEmpty() || Buffer[Buffer.Len() - 1] != TEXT('}'))
 		{
@@ -120,7 +120,7 @@ struct FHLSLPrinter
         return *this;
 	}
 
-    FHLSLPrinter& operator<<(EOpenBlock)
+    FPrinter& operator<<(EOpenBlock)
     {
 		*this << NewLine;
 		Buffer.AppendChar(TEXT('{'));
@@ -129,7 +129,7 @@ struct FHLSLPrinter
         return *this;
     }
 
-    FHLSLPrinter& operator<<(ECloseBlock)
+    FPrinter& operator<<(ECloseBlock)
     {
         --Tabs;
         Buffer.LeftChopInline(1); // undo tab
@@ -137,26 +137,26 @@ struct FHLSLPrinter
         return *this;
     }
 	
-    FHLSLPrinter& operator<<(EBeginArgs)
+    FPrinter& operator<<(EBeginArgs)
     {
         Buffer.AppendChar(TEXT('('));
 		BeginList();
         return *this;
     }
 
-    FHLSLPrinter& operator<<(EEndArgs)
+    FPrinter& operator<<(EEndArgs)
     {
         Buffer.AppendChar(TEXT(')'));
         return *this;
     }
 
-	FHLSLPrinter& operator<<(EListSeparator)
+	FPrinter& operator<<(EListSeparator)
     {
 		PrintListSeparator();
         return *this;
     }
 
-	FHLSLPrinter& operator<<(TCHAR Ch)
+	FPrinter& operator<<(TCHAR Ch)
     {
         Buffer.AppendChar(Ch);
         return *this;
@@ -177,7 +177,7 @@ struct FHLSLPrinter
 	}
 };
 
-static void PrintUserIdentifier(FHLSLPrinter& Printer, FStringView Identifier)
+static void PrintUserIdentifier(FPrinter& Printer, FStringView Identifier)
 {
 	if (!Identifier.IsEmpty() && FChar::IsDigit(Identifier[0]))
 	{
@@ -190,7 +190,7 @@ static void PrintUserIdentifier(FHLSLPrinter& Printer, FStringView Identifier)
 }
 
 // Prints the MIR type HLSL declaration to the specified printer.
-static FHLSLPrinter& operator<<(FHLSLPrinter& Printer, const MIR::FType& Type)
+static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 {
 	if (TOptional<MIR::FPrimitive> PrimitiveType = Type.AsPrimitive())
 	{
@@ -271,7 +271,7 @@ struct FEntryPointCodeGen
 	const FMaterialIRModule* Module{};
 
 	// Utility for emitting HLSL code
-	FHLSLPrinter Printer;
+	FPrinter Printer;
 
 	// Used internally. See FResult::OutputNormalAttributeCode
 	FString OutputNormalAttributeCode;
@@ -400,10 +400,8 @@ struct FEntryPointCodeGen
 		switch (Value->Kind)
 		{
 			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
-			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(Value)); break;
+			case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
 			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
-			case MIR::VK_ScreenTexture: LowerScreenTexture(static_cast<const MIR::FScreenTexture*>(Value)); break;
-			case MIR::VK_ShadingModel: LowerShadingModel(static_cast<const MIR::FShadingModel*>(Value)); break;
 			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(Value)); break;
 			case MIR::VK_RuntimeVirtualTextureObject: LowerRuntimeVirtualTextureObject(static_cast<const MIR::FRuntimeVirtualTextureObject*>(Value)); break;
 			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(Value)); break;
@@ -427,7 +425,8 @@ struct FEntryPointCodeGen
 			case MIR::VK_Scalar: LowerScalar(static_cast<const MIR::FScalar*>(Instr)); break;
 			case MIR::VK_TextureRead: LowerTextureRead(static_cast<const MIR::FTextureRead*>(Instr)); break;
 			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
-			case MIR::VK_InlineHLSL: LowerInlineHLSL(static_cast<const MIR::FInlineHLSL*>(Instr)); break;
+			case MIR::VK_Extern: LowerExtern(static_cast<const MIR::FExtern*>(Instr)); break;
+			case MIR::VK_ExternDifferential: LowerExternDifferential(static_cast<const MIR::FExternDifferential*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
 			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
 			case MIR::VK_SetVertexInterpolator: LowerSetVertexInterpolator(static_cast<const MIR::FSetVertexInterpolator*>(Instr)); break;
@@ -477,230 +476,23 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	void LowerExternalInput(const MIR::FExternalInput* ExternalInput)
+	void LowerBuiltin(const MIR::FBuiltin* ExternalInput)
 	{
 		int32 ExternalInputIndex = (int32)ExternalInput->Id;
-		if (MIR::IsExternalInputTexCoord(ExternalInput->Id))
+	
+		FStringView Code;
+		switch (ExternalInput->Id)
 		{
-			int32 Index = ExternalInputIndex - (int32)MIR::EExternalInput::TexCoord0;
-			Printer << TEXTVIEW("Parameters.TexCoords[") << Index << TEXTVIEW("]");
+			case MIR::EBuiltin::TextureMipBias: Code = TEXTVIEW("View.MaterialTextureMipBias"); break;
+			case MIR::EBuiltin::TextureDerivativeMultiply: Code = TEXTVIEW("View.MaterialTextureDerivativeMultiply"); break;
+			default: UE_MIR_UNREACHABLE();
 		}
-		else if (MIR::IsExternalInputTexCoordDdx(ExternalInput->Id))
-		{
-			int32 Index = ExternalInputIndex - (int32)MIR::EExternalInput::TexCoord0_Ddx;
-			Printer << TEXTVIEW("Parameters.TexCoords_DDX[") << Index << TEXTVIEW("]");
-		}
-		else if (MIR::IsExternalInputTexCoordDdy(ExternalInput->Id))
-		{
-			int32 Index = ExternalInputIndex - (int32)MIR::EExternalInput::TexCoord0_Ddy;
-			Printer << TEXTVIEW("Parameters.TexCoords_DDY[") << Index << TEXTVIEW("]");
-		}
-		else if (ExternalInput->Id >= MIR::EExternalInput::WorldPosition_Absolute && ExternalInput->Id <= MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets)
-		{
-			// Various function permutations exist to fetch world position.  "Prev" permutations are only available in the vertex shader, while
-			// "MoMaterialOffsets" permutations are only available in the pixel shader, so we need to cobble together the permutation string
-			// factoring in those limitations.  Logic adapted from FHLSLMaterialTranslator::WorldPosition.
-			// 
-			// Format:  Get[Prev][Translated]WorldPosition[_NoMaterialOffsets](Parameters)
-			//
-			Printer << TEXTVIEW("Get");
-
-			// If compiling for the previous frame
-			if (bCompilingPreviousFrame)
-			{
-				Printer << TEXTVIEW("Prev");
-			}
-
-			if (ExternalInput->Id == MIR::EExternalInput::WorldPosition_CameraRelative || ExternalInput->Id == MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets)
-			{
-				Printer << TEXTVIEW("Translated");
-			}
-
-			Printer << TEXTVIEW("WorldPosition");
-
-			if (CurrentStage == MIR::EStage::Stage_Pixel && (ExternalInput->Id == MIR::EExternalInput::WorldPosition_AbsoluteNoOffsets || ExternalInput->Id == MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets))
-			{
-				Printer << TEXTVIEW("_NoMaterialOffsets");
-			}
-
-			Printer << TEXTVIEW("(Parameters)");
-		}
-		else if (ExternalInput->Id >= MIR::EExternalInput::WorldPosition_Absolute_Ddx && ExternalInput->Id <= MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx)
-		{
-			// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
-			Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_DDX)");
-		}
-		else if (ExternalInput->Id >= MIR::EExternalInput::WorldPosition_Absolute_Ddy && ExternalInput->Id <= MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy)
-		{
-			// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
-			Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_DDY)");
-		}
-		else if (ExternalInput->Id >= MIR::EExternalInput::LocalPosition_Instance && ExternalInput->Id <= MIR::EExternalInput::LocalPosition_PrimitiveNoOffsets)
-		{
-			// Various function permutations exist to fetch local position.  "Prev" permutations are only available in the vertex shader, while
-			// "MoMaterialOffsets" permutations are only available in the pixel shader, so we need to cobble together the permutation string
-			// factoring in those limitations.  Logic adapted from FHLSLMaterialTranslator::LocalPosition (and similar to WorldPosition above).
-			// 
-			// Format:  Get[Prev]Position[Instance|Primitive]Space[_NoMaterialOffsets](Parameters)
-			//
-			Printer << TEXTVIEW("Get");
-
-			// If compiling for the previous frame
-			if (bCompilingPreviousFrame)
-			{
-				Printer << TEXTVIEW("Prev");
-			}
-
-			Printer << TEXTVIEW("Position");
-			Printer << (ExternalInput->Id <= MIR::EExternalInput::LocalPosition_InstanceNoOffsets ? TEXTVIEW("Instance") : TEXTVIEW("Primitive"));
-			Printer << TEXTVIEW("Space");
-
-			if (CurrentStage == MIR::EStage::Stage_Pixel && (ExternalInput->Id == MIR::EExternalInput::LocalPosition_InstanceNoOffsets || ExternalInput->Id == MIR::EExternalInput::LocalPosition_PrimitiveNoOffsets))
-			{
-				Printer << TEXTVIEW("_NoMaterialOffsets");
-			}
-
-			Printer << TEXTVIEW("(Parameters)");
-		}
-		else if (ExternalInput->Id >= MIR::EExternalInput::LocalPosition_Instance_Ddx && ExternalInput->Id <= MIR::EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddx)
-		{
-			// Local position derivatives reuse the world position derivatives, transforming them to local space
-			if (ExternalInput->Id <= MIR::EExternalInput::LocalPosition_InstanceNoOffsets_Ddx)
-			{
-				Printer << TEXTVIEW("mul(Parameters.WorldPosition_DDX, DFToFloat3x3(GetWorldToInstanceDF(Parameters)))");
-			}
-			else
-			{
-				Printer << (bCompilingPreviousFrame ?
-					TEXTVIEW("mul(Parameters.WorldPosition_DDX, DFToFloat3x3(GetPrevWorldToLocalDF(Parameters)))") :
-					TEXTVIEW("mul(Parameters.WorldPosition_DDX, DFToFloat3x3(GetWorldToLocalDF(Parameters)))"));
-			}
-		}
-		else if (ExternalInput->Id >= MIR::EExternalInput::LocalPosition_Instance_Ddy && ExternalInput->Id <= MIR::EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy)
-		{
-			// Local position derivatives reuse the world position derivatives, transforming them to local space
-			if (ExternalInput->Id <= MIR::EExternalInput::LocalPosition_InstanceNoOffsets_Ddy)
-			{
-				Printer << TEXTVIEW("mul(Parameters.WorldPosition_DDY, DFToFloat3x3(GetWorldToInstanceDF(Parameters)))");
-			}
-			else
-			{
-				Printer << (bCompilingPreviousFrame ?
-					TEXTVIEW("mul(Parameters.WorldPosition_DDY, DFToFloat3x3(GetPrevWorldToLocalDF(Parameters)))") :
-					TEXTVIEW("mul(Parameters.WorldPosition_DDY, DFToFloat3x3(GetWorldToLocalDF(Parameters)))"));
-			}
-		}
-		else if (ExternalInput->Id == MIR::EExternalInput::ActorPosition_Absolute)
-		{
-			Printer << (bCompilingPreviousFrame ? TEXTVIEW("GetPreviousActorWorldPosition(Parameters)") : TEXTVIEW("GetActorWorldPosition(Parameters)"));
-		}
-		else if (ExternalInput->Id == MIR::EExternalInput::ActorPosition_CameraRelative)
-		{
-			Printer << (bCompilingPreviousFrame ? TEXTVIEW("GetPreviousActorTranslatedWorldPosition(Parameters)") : TEXTVIEW("GetActorTranslatedWorldPosition(Parameters)"));
-		}
-		else if (ExternalInput->Id == MIR::EExternalInput::DynamicParticleParameterIndex)
-		{
-			Printer << ExternalInput->UserData;
-		}
-		else if (ExternalInput->Id == MIR::EExternalInput::CompilingPreviousFrame)
-		{
-			Printer << (bCompilingPreviousFrame ? TEXTVIEW("true") : TEXTVIEW("false"));
-		}
-		else
-		{
-			FStringView Code;
-			switch (ExternalInput->Id)
-			{
-				case MIR::EExternalInput::ObjectPosition_Absolute: Code = TEXTVIEW("GetObjectWorldPosition(Parameters)"); break;
-				case MIR::EExternalInput::ObjectPosition_CameraRelative: Code = TEXTVIEW("GetObjectTranslatedWorldPosition(Parameters)"); break;
-				case MIR::EExternalInput::ViewMaterialTextureMipBias: Code = TEXTVIEW("View.MaterialTextureMipBias"); break;
-				case MIR::EExternalInput::ViewMaterialTextureDerivativeMultiply: Code = TEXTVIEW("View.MaterialTextureDerivativeMultiply"); break;
-				case MIR::EExternalInput::GlobalDistanceField: Code = TEXTVIEW(""); break;			// Used as flag for value analyzer, doesn't generate code
-				default: UE_MIR_UNREACHABLE();
-			}
-			Printer << Code;
-		}
+		Printer << Code;
 	}
 
 	void LowerMaterialParameterCollection(const MIR::FMaterialParameterCollection* MaterialParameterCollection)
 	{
 		Printer << MaterialParameterCollection->Analysis_CollectionIndex;
-	}
-
-	void LowerInlineHLSLWithArgumentsInternal(FStringView Code, const TConstArrayView<MIR::FValue*>& InArguments)
-	{
-		// Substitute argument tokens with instruction arguments
-		int32 ArgumentTokenStart = 0, ArgumentTokenEnd = 0;
-
-		// Prints the pending substring of the code and moves the range forward.
-		auto FlushCodeSubstring = [this, &ArgumentTokenEnd, &Code](int32 EndIndex) -> void
-		{
-			if (EndIndex > ArgumentTokenEnd)
-			{
-				Printer << Code.Mid(ArgumentTokenEnd, EndIndex - ArgumentTokenEnd);
-				ArgumentTokenEnd = EndIndex;
-			}
-		};
-
-		auto SubstituteNextArgument = [this, &ArgumentTokenStart, &ArgumentTokenEnd, &Code, &InArguments]() -> void
-		{
-			// Scan digits for argument index
-			int32 ArgumentIndexValue = 0;
-			int32 NumDigits = 0;
-
-			while (ArgumentTokenStart + NumDigits < Code.Len())
-			{
-				TCHAR CodeCharacter = Code[ArgumentTokenStart + NumDigits];
-				if (!FChar::IsDigit(CodeCharacter))
-				{
-					break;
-				}
-				ArgumentIndexValue *= 10;
-				ArgumentIndexValue += (CodeCharacter - TEXT('0'));
-				++NumDigits;
-			}
-
-			checkf(NumDigits > 0, TEXT("Failed to scan integer in inline-HLSL after token '$':\n\"%.*s\""), Code.Len(), Code.GetData());
-
-			checkf(
-				ArgumentIndexValue < InArguments.Num(), TEXT("Failed to substitute token $%d in inline-HLSL with given number of arguments (%d):\n\"%.*s\""),
-				ArgumentIndexValue, InArguments.Num(), Code.Len(), Code.GetData()
-			);
-
-			LowerValue(InArguments[ArgumentIndexValue]);
-
-			ArgumentTokenEnd = ArgumentTokenStart + NumDigits;
-		};
-
-		auto MatchCharacter = [&Code](int32& Position, TCHAR InCharacter) -> bool
-		{
-			if (Position < Code.Len() && Code[Position] == InCharacter)
-			{
-				++Position;
-				return true;
-			}
-			return false;
-		};
-
-		// Find all argument token characters '$'. For example "MyFunction($1, $0.xxxw)" can be subsituted with "MyFunction(MySecondArgument, MyFirstArgument.xxxw)"
-		while ((ArgumentTokenStart = Code.Find(TEXT("$"), ArgumentTokenEnd)) != INDEX_NONE)
-		{
-			FlushCodeSubstring(ArgumentTokenStart);
-
-			++ArgumentTokenStart;
-			if (MatchCharacter(ArgumentTokenStart, TEXT('{')))
-			{
-				SubstituteNextArgument();
-				const bool bMatchedArgumentToken = MatchCharacter(ArgumentTokenEnd, TEXT('}'));
-				checkf(bMatchedArgumentToken, TEXT("Failed to match argument token in inline-HLSL with syntax '${N}':\n\"%.*s\""), Code.Len(), Code.GetData());
-			}
-			else
-			{
-				SubstituteNextArgument();
-			}
-		}
-
-		FlushCodeSubstring(Code.Len());
 	}
 
 	void LowerGetVertexInterpolator(const MIR::FGetVertexInterpolator* GetVertexInterpolator)
@@ -723,70 +515,45 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	void LowerInlineHLSL(const MIR::FInlineHLSL* ExternalCode)
+	MIR::FExternPrinterHLSL MakeExternPrinter(MIR::EExternDifferential Differential, MIR::FExternArgs Arguments)
 	{
-		FStringView FinalCode;
-		if (ExternalCode->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
-		{
-			FinalCode = ExternalCode->Code;
-		}
-		else if (ExternalCode->HasFlags(MIR::EValueFlags::DerivativeDDX))
-		{
-			FinalCode = ExternalCode->ExternalCodeDeclaration->DefinitionDDX;
-		}
-		else if (ExternalCode->HasFlags(MIR::EValueFlags::DerivativeDDY))
-		{
-			FinalCode = ExternalCode->ExternalCodeDeclaration->DefinitionDDY;
-		}
-		else
-		{
-			FinalCode = ExternalCode->ExternalCodeDeclaration->Definition;
-		}
-
-		// Substitute placeholder tokens now unless disabled for custom nodes, if necessary.
-		FString SubstitutedCode;
-		if (ExternalCode->HasFlags(MIR::EValueFlags::SubstituteTags))
-		{
-			SubstitutedCode = FString{ FinalCode };
-			SubstitutedCode.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
-			SubstitutedCode.ReplaceInline(TEXT("<PREVIOUS>"), bCompilingPreviousFrame ? TEXT("Previous") : TEXT(""));
-			SubstitutedCode.ReplaceInline(TEXT("<PREVFRAME>"), bCompilingPreviousFrame ? TEXT("PrevFrame") : TEXT(""));
-
-			FinalCode = SubstitutedCode;
-		}
-
-		// Print the final HLSL code.
-		if (ExternalCode->NumArguments > 0)
-		{
-			check(ExternalCode->Arguments);
-			LowerInlineHLSLWithArgumentsInternal(FinalCode, TConstArrayView<MIR::FValue*>(ExternalCode->Arguments, ExternalCode->NumArguments));
-		}
-		else
-		{
-			Printer << FinalCode;
-		}
+		return {
+			.Buffer             = Printer.Buffer,
+			.Differential       = Differential,
+			.Stage              = CurrentStage,
+			.bIsPreviousFrame   = bCompilingPreviousFrame,
+			.Arguments          = Arguments,
+			.LowerValueFunction = +[](const MIR::FValue* Value, void* UserData)
+			{
+				static_cast<FEntryPointCodeGen*>(UserData)->LowerValue(Value);
+			},
+			.LowerValueUserData = this,
+		};
 	}
 
-	void LowerScreenTexture(const MIR::FScreenTexture* ScreenTexture)
+	void LowerExtern(const MIR::FExtern* Extern)
 	{
-		// Types besides the following aren't directly printed in HLSL, and don't need to do anything here
-		switch (ScreenTexture->TextureKind)
-		{
-			case MIR::EScreenTexture::SceneTexture:
-				Printer << UE::MaterialTranslatorUtils::SceneTextureIdToHLSLString(ScreenTexture->Id);
-				break;
-			case MIR::EScreenTexture::UserSceneTexture:
-				Printer << UE::MaterialTranslatorUtils::SceneTextureIdToHLSLString((ESceneTextureId)Module->GetCompilationOutput().FindUserSceneTexture(ScreenTexture->UserSceneTexture));
-				break;
-			case MIR::EScreenTexture::DBufferTexture:
-				Printer << (int32)ScreenTexture->DBufferId;
-				break;
-		}
+		MIR::FExternPrinterHLSL ExternPrinter = MakeExternPrinter(MIR::EExternDifferential::None, Extern->GetArguments());
+		Extern->ToHLSL(ExternPrinter);
 	}
 
-	void LowerShadingModel(const MIR::FShadingModel* ShadingModel)
+	void LowerExternDifferential(const MIR::FExternDifferential* ExternDifferential)
 	{
-		Printer << (int32)ShadingModel->Id;
+		const MIR::FExtern* ExternArg = ExternDifferential->GetExtern();
+		check(ExternArg); // FExternDifferential argument must always be an extern
+
+		// If extern has zero derivatives generate them directly
+		if ((ExternArg->GetInfo().Flags & MIR::EExternFlags::ZeroDifferentials) != MIR::EExternFlags::None)
+		{
+			check(ExternDifferential->Type.IsPrimitive());
+			Printer << ExternDifferential->Type << TEXT("(0)");
+			return;
+		}
+
+		// Otherwise invoke the extern to generate the differential code by itself
+		const MIR::EExternDifferential Differential = ExternDifferential->Axis == MIR::EDerivativeAxis::X ? MIR::EExternDifferential::ScreenSpaceX : MIR::EExternDifferential::ScreenSpaceY;
+		MIR::FExternPrinterHLSL ExternPrinter = MakeExternPrinter(Differential, ExternArg->GetArguments());
+		ExternArg->ToHLSL(ExternPrinter);
 	}
 
 	void LowerTextureObject(const MIR::FTextureObject* TextureObject)
@@ -2019,7 +1786,7 @@ struct FEntryPointCodeGen
 	
 	void LowerSubstrateDefaultSlab(const MIR::FSubstrateDefaultSlab* SubstrateParameter)
 	{
-		Printer << TEXTVIEW("GetInitialisedSubstrateData();");
+		Printer << TEXTVIEW("GetInitialisedSubstrateData()");
 	}
 
 	static FStringView GetSharedLocalBasesTypes(bool bFullySimplifiedInstruction)
@@ -2319,6 +2086,11 @@ struct FEntryPointCodeGen
 			case MIR::VK_SubstrateSlab:
 			case MIR::VK_SubstrateShadingModels:
 				return false;
+			case MIR::VK_Extern:
+				return (static_cast<const MIR::FExtern*>(Instr)->GetInfo().Flags & MIR::EExternFlags::Inline) != MIR::EExternFlags::None;
+			case MIR::VK_ExternDifferential:
+				return IsFoldable(static_cast<const MIR::FExternDifferential*>(Instr)->GetExtern(), EntryPointIndex);
+
 			default:
 				return true;
 		}
@@ -2358,8 +2130,8 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 {
 	// Generate the custom output fields of the struct FMaterialPixelParameters. These fields will be computed and 
 	// set by the function that calculates all material outputs (e.g. BaseColor).
-	FHLSLPrinter VertexPrinter{ MaterialAggregatesRequiringDeclaration, 1 };
-	FHLSLPrinter PixelPrinter{ MaterialAggregatesRequiringDeclaration, 1 };
+	FPrinter VertexPrinter{ MaterialAggregatesRequiringDeclaration, 1 };
+	FPrinter PixelPrinter{ MaterialAggregatesRequiringDeclaration, 1 };
 
 	const int NumCustomizedUVs = Material->GetNumCustomizedUVs();
 	if (NumCustomizedUVs > 0)
@@ -2369,7 +2141,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 
 	for (const MIR::FSetMaterialOutput* Output : Module->GetCustomOutputs())
 	{
-		FHLSLPrinter& ThePrinter = Output->Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
+		FPrinter& ThePrinter = Output->Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
 		ThePrinter << Output->Arg->Type << TEXT(' ') << *Output->Name << EndOfStatement;
 	}
 		
@@ -2381,7 +2153,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 	// Development Note: this is really just cruft necessary for backwards compatibility with the way the
 	// 	  old translator supported custom outputs and could be removed entirely with a little refactoring
 	//    of MaterialTemplate.ush.
-	FHLSLPrinter Printer = { MaterialAggregatesRequiringDeclaration };
+	FPrinter Printer = { MaterialAggregatesRequiringDeclaration };
 	for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
 		Printer << TEXTVIEW("#define NUM_MATERIAL_OUTPUTS_GET") << *FString(Group.Name).ToUpper() << TEXT(' ') << Group.NumOutputs << NewLine;
@@ -2427,7 +2199,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 // into the "custom_functions" source template parameter.
 static void GenerateCustomFunctionsHLSL(const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
-	FHLSLPrinter Printer = { MaterialAggregatesRequiringDeclaration };
+	FPrinter Printer = { MaterialAggregatesRequiringDeclaration };
 
 	for (const MIR::FFunctionHLSL* Function : Module->GetFunctionHLSLs())
 	{
@@ -2494,7 +2266,7 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 
 	// pixel_material_inputs (field declarations of the FPixelMaterialInputs struct)
 	{
-		FHLSLPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
+		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
 			if (Property == MP_WorldPositionOffset || (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)) // todo: fixme
@@ -2518,7 +2290,7 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 
 	// get_material_customized_u_vs
 	{
-		FHLSLPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
+		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
 		for (int32 i = 0; i < ShaderTexCoordsArrayLength; i++)
 		{
 			const bool bIsCustomizedUV = i < MIR::MaxNumCustomizedUVs && Module->IsMaterialPropertyUsed((EMaterialProperty)(MP_CustomizedUVs0 + i));
@@ -2586,7 +2358,7 @@ static const TCHAR* GetShadingModelParameterName(EMaterialShadingModel InModel)
 
 static void GenerateMaterialAggregatesDeclarations(TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
-	FHLSLPrinter Printer { MaterialAggregatesRequiringDeclaration };
+	FPrinter Printer { MaterialAggregatesRequiringDeclaration };
 
 	// Recursively push material aggregates referenced by attributes of existing aggregates
 	for (int32 i = 0; i < MaterialAggregatesRequiringDeclaration.Num(); ++i)

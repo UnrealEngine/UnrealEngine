@@ -24,7 +24,6 @@ struct FMaterialIRModuleBuilder;
 struct FMaterialIRModuleBuilderImpl;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
-
 class FMaterial;
 class FMaterialIRModule;
 class ITargetPlatform;
@@ -33,6 +32,7 @@ class UMaterialAggregate;
 class UMaterialExpression;
 class UMaterialExpressionMaterialFunctionCall;
 class UTexture;
+class UMaterialInterface;
 
 namespace Substrate
 {
@@ -49,26 +49,102 @@ namespace ERHIFeatureLevel { enum Type : int; }
 namespace MIR
 {
 
-/* Types*/
-struct FType;
-struct FPrimitive;
-struct FObjectType;
-struct FAggregateType;
-
-/* IR */
-struct FValue;
-struct FInstruction;
-struct FSetMaterialOutput;
-enum class EExternalInput;
-
-/* Others */
 class FEmitter;
 struct FBlock;
+struct FExtern;
+struct FExternImpl;
+struct FExternPrinterHLSL;
+struct FInstruction;
+struct FPrimitive;
+struct FSetMaterialOutput;
+struct FType;
+struct FValue;
 
-namespace Internal
+// A simple string view without constructors, to be used inside FValues.
+struct FSimpleStringView
 {
-	uint32 HashBytes(const char* Ptr, uint32 Size);
+	const TCHAR* Ptr; // The string characters
+	int32        Len; // The string length (excluding null byte)
+
+	FStringView ToView() const { return { Ptr, Len }; }
+	FString ToString() const { return FString{ ToView() }; }
+	operator FStringView() const { return ToView(); }
+	FSimpleStringView& operator=(FStringView View) { Ptr = View.GetData(); Len = View.Len(); return *this; }
+	const TCHAR* operator*() const { return Ptr; }
+};
+
+// Identifies the block of execution in which an instruction runs.
+// Note: If you introduce a new stage, make sure you update EValueFlags accordingly.
+enum EStage
+{
+	Stage_Vertex,
+	Stage_Pixel,
+	Stage_Compute,
+	NumStages
+};
+
+//
+enum class EStageMask : uint8
+{
+	None    = 0,
+	Vertex  = 1 << 0,
+	Pixel   = 1 << 1,
+	Compute = 1 << 2,
+	PixelAndCompute = Pixel | Compute,
+	Any     = Vertex | Pixel | Compute
+};
+
+ENUM_CLASS_FLAGS(EStageMask);
+
+//
+static inline bool IsStageInMask(EStage Stage, EStageMask Mask)
+{
+	return (1 << (uint32)Stage & (uint32)Mask) != 0;
 }
+
+// Returns the string representation of given stage.
+static inline const TCHAR* LexToString(EStage Stage)
+{
+	switch (Stage)
+	{
+		case Stage_Vertex:	return TEXT("Vertex");
+		case Stage_Pixel: 	return TEXT("Pixel");
+		case Stage_Compute: return TEXT("Compute");
+		case NumStages: 	check(false);
+	}
+	return nullptr;
+}
+
+// A collection of graph properties used by a value.
+//
+// If a graph property is true, it means that either the value itself makes has of that
+// property, or one of its dependencies (direct or indirect) has it. This entails these
+// flags are automatically propagated to all dependant values (values that depend on a given one).
+// As an example, if "ReadsPixelNormal" is true on a specific value it means that either
+// that value itself or some other upstream value that value is dependent on reads
+// the pixel normal.
+enum class EGraphProperties : uint8
+{
+	None = 0,
+
+	// This value is only meaningful and available in the pixel stage.
+	PixelStageOnly = 1 << 0,
+
+	// Some value reads the pixel normal.
+	ReadsPixelNormal = 1 << 1,
+};
+
+ENUM_CLASS_FLAGS(EGraphProperties);
+
+// Specifies the axis for computing screen-space derivatives.
+//
+// This enum is used to indicate whether a partial derivative should be taken
+// along the X or Y screen-space direction, corresponding to HLSL's ddx and ddy
+// functions.
+enum class EDerivativeAxis
+{
+	X, Y,
+};
 
 /* Utilities */
 
@@ -130,6 +206,12 @@ static inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
 }
 
 static constexpr int MaxNumCustomizedUVs = 8;
+
+// @massimo.tristano this needs to be moved off to a better place
+namespace Internal
+{
+	uint32 HashBytes(const char* Ptr, uint32 Size);
+}
 
 } // namespace MIR
 

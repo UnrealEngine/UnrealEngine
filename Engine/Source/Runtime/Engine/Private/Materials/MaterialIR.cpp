@@ -13,28 +13,16 @@
 namespace MIR
 {
 
-const TCHAR* LexToString(EStage Stage)
-{
-	switch (Stage)
-	{
-		case Stage_Vertex:	return TEXT("Vertex");
-		case Stage_Pixel: 	return TEXT("Pixel");
-		case Stage_Compute: return TEXT("Compute");
-		case NumStages: UE_MIR_UNREACHABLE();
-	}
-	return nullptr;
-}
-
 const TCHAR* LexToString(EValueKind Kind)
 {
+	#define CASE(Name) case VK_##Name: return TEXT(#Name);
 	switch (Kind)
 	{
 		case VK_Poison: return TEXT("Poison");
 		case VK_AnalysisError: return TEXT("AnalysisError");
 		case VK_Constant: return TEXT("Constant");
-		case VK_ExternalInput: return TEXT("ExternalInput");
+		case VK_Builtin: return TEXT("Builtin");
 		case VK_MaterialParameterCollection: return TEXT("MaterialParameterCollection");
-		case VK_ScreenTexture: return TEXT("ScreenTexture");
 		case VK_ShadingModel: return TEXT("ShadingModel");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_RuntimeVirtualTextureObject: return TEXT("RuntimeVirtualTextureObject");
@@ -49,7 +37,8 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Scalar: return TEXT("Scalar");
 		case VK_TextureRead: return TEXT("TextureRead");
 		case VK_VTPageTableRead: return TEXT("VTPageTableRead");
-		case VK_InlineHLSL: return TEXT("InlineHLSL");
+		case VK_Extern: return TEXT("Extern");
+		case VK_ExternDifferential: return TEXT("ExternDifferential");
 		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
 		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
 		case VK_SubstrateShadingModels: return TEXT("SubstrateShadingModel");
@@ -71,6 +60,7 @@ const TCHAR* LexToString(EValueKind Kind)
 			UE_MIR_UNREACHABLE();
 	}
 	return nullptr;
+	#undef CASE
 }
 
 bool FValue::IsAnalyzed(EStage Stage) const
@@ -110,9 +100,8 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Poison: return sizeof(FPoison);
 		case VK_AnalysisError: return sizeof(FAnalysisError);
 		case VK_Constant: return sizeof(FConstant);
-		case VK_ExternalInput: return sizeof(FExternalInput);
+		case VK_Builtin: return sizeof(FBuiltin);
 		case VK_MaterialParameterCollection: return sizeof(FMaterialParameterCollection);
-		case VK_ScreenTexture: return sizeof(FScreenTexture);
 		case VK_ShadingModel: return sizeof(FShadingModel);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_RuntimeVirtualTextureObject: return sizeof(FRuntimeVirtualTextureObject);
@@ -127,7 +116,6 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Scalar: return sizeof(FScalar);
 		case VK_TextureRead: return sizeof(FTextureRead);
 		case VK_VTPageTableRead: return sizeof(FVTPageTableRead);
-		case VK_InlineHLSL: return sizeof(FInlineHLSL);
 		case VK_SubstrateDefaultSlab: return sizeof(FSubstrateDefaultSlab);
 		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
 		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
@@ -143,6 +131,9 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Call: return sizeof(FCall);
 		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
 		case VK_PreshaderParameter: return sizeof(FPreshaderParameter);
+		case VK_Extern: return static_cast<const FExtern*>(this)->Impl->ByteSize;
+		case VK_ExternDifferential: return sizeof(FExternDifferential);
+
 			/* invalid entries */
 		case VK_InstructionBegin:
 		case VK_InstructionEnd:
@@ -215,10 +206,16 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->TextureObject, FVTPageTableRead::NumStaticUses };
 		}
 
-		case VK_InlineHLSL:
+		case VK_Extern:
 		{
-			auto This = static_cast<const FInlineHLSL*>(this);
-			return { This->Arguments, This->NumArguments };
+			auto This = static_cast<const FExtern*>(this);
+			return This->GetArguments();
+		}
+
+		case VK_ExternDifferential:
+		{
+			auto This = static_cast<const FExternDifferential*>(this);
+			return { &This->ExternArg, FExternDifferential::NumStaticUses };
 		}
 
 		case VK_SubstrateDefaultSlab:
@@ -571,192 +568,14 @@ FPoison* FPoison::Get()
 	return &Poison;
 }
 
-const TCHAR* LexToString(EExternalInput Input)
+const TCHAR* LexToString(EBuiltin ID)
 {
-	switch (Input)
+	switch (ID)
 	{
-		case EExternalInput::TexCoord0:     return TEXT("TexCoord0");
-		case EExternalInput::TexCoord1:     return TEXT("TexCoord1");
-		case EExternalInput::TexCoord2:     return TEXT("TexCoord2");
-		case EExternalInput::TexCoord3:     return TEXT("TexCoord3");
-		case EExternalInput::TexCoord4:     return TEXT("TexCoord4");
-		case EExternalInput::TexCoord5:     return TEXT("TexCoord5");
-		case EExternalInput::TexCoord6:     return TEXT("TexCoord6");
-		case EExternalInput::TexCoord7:     return TEXT("TexCoord7");
-		case EExternalInput::WorldPosition_Absolute: return TEXT("WorldPosition_Absolute");
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets: return TEXT("WorldPosition_AbsoluteNoOffsets");
-		case EExternalInput::WorldPosition_CameraRelative: return TEXT("WorldPosition_CameraRelative");
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets: return TEXT("WorldPosition_CameraRelativeNoOffsets");
-		case EExternalInput::LocalPosition_Instance:			return TEXT("LocalPosition_Instance");
-		case EExternalInput::LocalPosition_InstanceNoOffsets:	return TEXT("LocalPosition_InstanceNoOffsets");
-		case EExternalInput::LocalPosition_Primitive:			return TEXT("LocalPosition_Primitive");
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets:	return TEXT("LocalPosition_PrimitiveNoOffsets");
-
-		case EExternalInput::TexCoord0_Ddx: return TEXT("TexCoord0_Ddx");
-		case EExternalInput::TexCoord1_Ddx: return TEXT("TexCoord1_Ddx");
-		case EExternalInput::TexCoord2_Ddx: return TEXT("TexCoord2_Ddx");
-		case EExternalInput::TexCoord3_Ddx: return TEXT("TexCoord3_Ddx");
-		case EExternalInput::TexCoord4_Ddx: return TEXT("TexCoord4_Ddx");
-		case EExternalInput::TexCoord5_Ddx: return TEXT("TexCoord5_Ddx");
-		case EExternalInput::TexCoord6_Ddx: return TEXT("TexCoord6_Ddx");
-		case EExternalInput::TexCoord7_Ddx: return TEXT("TexCoord7_Ddx");
-		case EExternalInput::WorldPosition_Absolute_Ddx: return TEXT("WorldPosition_Absolute_Ddx");
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx: return TEXT("WorldPosition_AbsoluteNoOffsets_Ddx");
-		case EExternalInput::WorldPosition_CameraRelative_Ddx: return TEXT("WorldPosition_CameraRelative_Ddx");
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx: return TEXT("WorldPosition_CameraRelativeNoOffsets_Ddx");
-		case EExternalInput::LocalPosition_Instance_Ddx:			return TEXT("LocalPosition_Instance_Ddx");
-		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddx:	return TEXT("LocalPosition_InstanceNoOffsets_Ddx");
-		case EExternalInput::LocalPosition_Primitive_Ddx:			return TEXT("LocalPosition_Primitive_Ddx");
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddx:	return TEXT("LocalPosition_PrimitiveNoOffsets_Ddx");
-
-		case EExternalInput::TexCoord0_Ddy: return TEXT("TexCoord0_Ddy");
-		case EExternalInput::TexCoord1_Ddy: return TEXT("TexCoord1_Ddy");
-		case EExternalInput::TexCoord2_Ddy: return TEXT("TexCoord2_Ddy");
-		case EExternalInput::TexCoord3_Ddy: return TEXT("TexCoord3_Ddy");
-		case EExternalInput::TexCoord4_Ddy: return TEXT("TexCoord4_Ddy");
-		case EExternalInput::TexCoord5_Ddy: return TEXT("TexCoord5_Ddy");
-		case EExternalInput::TexCoord6_Ddy: return TEXT("TexCoord6_Ddy");
-		case EExternalInput::TexCoord7_Ddy: return TEXT("TexCoord7_Ddy");
-		case EExternalInput::WorldPosition_Absolute_Ddy: return TEXT("WorldPosition_Absolute_Ddy");
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy: return TEXT("WorldPosition_AbsoluteNoOffsets_Ddy");
-		case EExternalInput::WorldPosition_CameraRelative_Ddy: return TEXT("WorldPosition_CameraRelative_Ddy");
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy: return TEXT("WorldPosition_CameraRelativeNoOffsets_Ddy");
-		case EExternalInput::LocalPosition_Instance_Ddy:			return TEXT("LocalPosition_Instance_Ddy");
-		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddy:	return TEXT("LocalPosition_InstanceNoOffsets_Ddy");
-		case EExternalInput::LocalPosition_Primitive_Ddy:			return TEXT("LocalPosition_Primitive_Ddy");
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy:	return TEXT("LocalPosition_PrimitiveNoOffsets_Ddy");
-
-		case EExternalInput::ActorPosition_Absolute: return TEXT("ActorPosition_Absolute");
-		case EExternalInput::ActorPosition_CameraRelative: return TEXT("ActorPosition_CameraRelative");
-		case EExternalInput::ObjectPosition_Absolute: return TEXT("ObjectPosition_Absolute");
-		case EExternalInput::ObjectPosition_CameraRelative: return TEXT("ObjectPosition_CameraRelative");
-		case EExternalInput::ViewMaterialTextureMipBias: return TEXT("ViewMaterialTextureMipBias");
-		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return TEXT("ViewMaterialTextureDerivativeMultiply");
-		case EExternalInput::GlobalDistanceField: return TEXT("GlobalDistanceField");
-		case EExternalInput::DynamicParticleParameterIndex: return TEXT("DynamicParticleParameterIndex");
-		case EExternalInput::CompilingPreviousFrame: return TEXT("CompilingPreviousFrame");
-		case EExternalInput::DistanceCullFade: return TEXT("GetDistanceCullFade()");
-
+		case EBuiltin::TextureMipBias: return TEXT("TextureMipBias");
+		case EBuiltin::TextureDerivativeMultiply: return TEXT("TextureDerivativeMultiply");
 		default: UE_MIR_UNREACHABLE();
 	}
-}
-
-FType GetExternalInputType(EExternalInput Id)
-{
-	if (IsExternalInputTexCoordOrPartialDerivative(Id))
-	{
-		return FType::MakeFloatVector(2);
-	}
-	
-	switch (Id)
-	{
-		case EExternalInput::ViewMaterialTextureMipBias:
-		case EExternalInput::ViewMaterialTextureDerivativeMultiply:
-		case EExternalInput::GlobalDistanceField:						// Type is arbitrary, value not actually used, only as a flag for value analyzer
-		case EExternalInput::DistanceCullFade:
-			return FType::MakeFloatScalar();
-
-		case EExternalInput::ActorPosition_CameraRelative:
-		case EExternalInput::ObjectPosition_CameraRelative:
-		case EExternalInput::WorldPosition_CameraRelative:
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets:
-		case EExternalInput::WorldPosition_CameraRelative_Ddx:
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx:
-		case EExternalInput::WorldPosition_CameraRelative_Ddy:
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy:
-		case EExternalInput::LocalPosition_Instance:
-		case EExternalInput::LocalPosition_InstanceNoOffsets:
-		case EExternalInput::LocalPosition_Primitive:
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets:
-		case EExternalInput::LocalPosition_Instance_Ddx:
-		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddx:
-		case EExternalInput::LocalPosition_Primitive_Ddx:
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddx:
-		case EExternalInput::LocalPosition_Instance_Ddy:
-		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddy:
-		case EExternalInput::LocalPosition_Primitive_Ddy:
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy:
-			return FType::MakeFloatVector(3);
-
-		case EExternalInput::ActorPosition_Absolute:
-		case EExternalInput::ObjectPosition_Absolute:
-		case EExternalInput::WorldPosition_Absolute:
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets:
-		case EExternalInput::WorldPosition_Absolute_Ddx:				// Technically these derivatives are not LWC, but the emitter needs them to be for evaluation of
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx:		// analytic derivative expressions.  So we cast them to LWC on load.  The shader compiler should
-		case EExternalInput::WorldPosition_Absolute_Ddy:				// be able to optimize the math (the tile offsets will all be zero, cancelling things out).
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy:
-			return FType::MakeDoubleVector(3);
-
-		case EExternalInput::DynamicParticleParameterIndex:
-			return FType::MakeIntScalar();
-
-		case EExternalInput::CompilingPreviousFrame:
-			return FType::MakeBoolScalar();
-
-		default: UE_MIR_UNREACHABLE();
-	}
-}
-
-// Validate derivative related assumptions in EExternalInput enum
-static_assert(EExternalInput::WithDerivatives_First == EExternalInput::TexCoord0);
-static_assert(EExternalInput::WithDerivatives_Last == EExternalInput::WithDerivatives_LastDdy);
-static_assert((int32)EExternalInput::WithDerivatives_LastDdx - (int32)EExternalInput::WithDerivatives_LastVal == ExternalInputWithDerivativesNum);
-static_assert((int32)EExternalInput::WithDerivatives_LastDdy - (int32)EExternalInput::WithDerivatives_LastDdx == ExternalInputWithDerivativesNum);
-
-bool IsExternalInputWithDerivatives(EExternalInput Id)
-{
-	return Id >= EExternalInput::WithDerivatives_First && Id <= EExternalInput::WithDerivatives_Last;
-}
-
-EExternalInput GetExternalInputDerivative(EExternalInput Id, EDerivativeAxis Axis)
-{
-	check(IsExternalInputWithDerivatives(Id));
-
-	int32 IntId = (int32(Id) - (int32)MIR::EExternalInput::WithDerivatives_First) % ExternalInputWithDerivativesNum + (int32)MIR::EExternalInput::WithDerivatives_First;
-
-	// Add one to axis enum (X==0, Y==1) to produce a value with range 1 to 2 for computing offset to the derivative variation of a value
-	return (EExternalInput)(IntId + ((int)Axis + 1) * ExternalInputWithDerivativesNum);
-}
-
-MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex)
-{
-	check(TexCoordIndex < TexCoordMaxNum);
-	return (MIR::EExternalInput)((int)MIR::EExternalInput::TexCoord0 + TexCoordIndex);
-}
-
-int32 ExternalInputToTexCoordIndex(EExternalInput Id)
-{
-	check(IsExternalInputTexCoordOrPartialDerivative(Id));
-	return (int32(Id) - (int32)MIR::EExternalInput::WithDerivatives_First) % ExternalInputWithDerivativesNum;
-}
-
-bool IsExternalInputTexCoord(EExternalInput Id)
-{
-	return Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7;
-}
-
-bool IsExternalInputTexCoordDdx(EExternalInput Id)
-{
-	return Id >= EExternalInput::TexCoord0_Ddx && Id <= EExternalInput::TexCoord7_Ddx;
-}
-
-bool IsExternalInputTexCoordDdy(EExternalInput Id)
-{
-	return Id >= EExternalInput::TexCoord0_Ddy && Id <= EExternalInput::TexCoord7_Ddy;
-}
-
-bool IsExternalInputTexCoordOrPartialDerivative(EExternalInput Id)
-{
-	return IsExternalInputTexCoord(Id) || IsExternalInputTexCoordDdx(Id) || IsExternalInputTexCoordDdy(Id);
-}
-
-bool IsExternalInputWorldPosition(EExternalInput Id)
-{
-	return
-		(Id >= EExternalInput::WorldPosition_Absolute && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets) ||
-		(Id >= EExternalInput::WorldPosition_Absolute_Ddx && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx) ||
-		(Id >= EExternalInput::WorldPosition_Absolute_Ddy && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy);
 }
 
 FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)

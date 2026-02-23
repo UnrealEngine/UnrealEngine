@@ -17,6 +17,7 @@
 UENUM(Flags)
 enum class EMaterialShaderFrequency : uint8
 {
+	None    = 0,
 	Vertex  = 1 << SF_Vertex,
 	Pixel   = 1 << SF_Pixel,
 	Compute = 1 << SF_Compute,
