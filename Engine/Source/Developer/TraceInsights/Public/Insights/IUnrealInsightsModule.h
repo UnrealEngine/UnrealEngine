@@ -11,8 +11,10 @@
 #include "Internationalization/Text.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
-#include "Trace/DataStream.h"
 #include "UObject/NameTypes.h"
+
+// TraceAnalysis
+#include "Trace/DataStream.h"
 
 #define UE_API TRACEINSIGHTS_API
 
@@ -28,11 +30,6 @@ namespace Insights { class IInsightsManager; }
 /** Major tab IDs for Insights tools */
 struct FInsightsManagerTabs
 {
-	static UE_API const FName StartPageTabId; // DEPRECATED
-	static UE_API const FName TraceStoreTabId; // DEPRECATED: see FInsightsFrontendTabs::TraceStoreTabId
-	static UE_API const FName ConnectionTabId; // DEPRECATED: see FInsightsFrontendTabs::ConnectionTabId
-	static UE_API const FName LauncherTabId; // DEPRECATED
-
 	static UE_API const FName SessionInfoTabId;
 	static UE_API const FName TimingProfilerTabId;
 	static UE_API const FName LoadingProfilerTabId;

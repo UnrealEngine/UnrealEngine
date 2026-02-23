@@ -54,11 +54,6 @@
 
 #define LOCTEXT_NAMESPACE "InsightsManager"
 
-const FName FInsightsManagerTabs::StartPageTabId(TEXT("TraceStore")); // DEPRECATED
-const FName FInsightsManagerTabs::TraceStoreTabId(TEXT("TraceStore")); // DEPRECATED
-const FName FInsightsManagerTabs::ConnectionTabId(TEXT("Connection")); // DEPRECATED
-const FName FInsightsManagerTabs::LauncherTabId(TEXT("Launcher")); // DEPRECATED
-
 const FName FInsightsManagerTabs::SessionInfoTabId(TEXT("SessionInfo"));
 const FName FInsightsManagerTabs::TimingProfilerTabId(TEXT("TimingProfiler"));
 const FName FInsightsManagerTabs::LoadingProfilerTabId(TEXT("LoadingProfiler"));
