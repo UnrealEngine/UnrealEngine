@@ -17,6 +17,7 @@
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
 #include "DSP/EnvelopeFollower.h"
+#include "DSP/LKFSAnalyzer.h"
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
 
 // Forward Declarations
@@ -418,10 +419,12 @@ namespace Audio
 
 #if !WITH_EDITOR
 		void InitializeMainSubmixTruePeakEnvelopeFollower(int32 InSampleRate, int32 InNumChannels, int32 InNumSamples);
-		void UpdateMainSubmixTruePeakMaxValue(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
+		void InitializeMainSubmixLKFSAnalyzer(int32 InSampleRate, int32 InNumChannels);
 
 		void SendMainSubmixLoadedMessage();
-		void SendMainSubmixTruePeakMaxValueMessage();
+
+		void UpdateAndSendMainSubmixTruePeakMaxValueMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
+		void UpdateAndSendMainSubmixLKFSValuesMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
 #endif // !WITH_EDITOR
 	
 		void SendSubmixesAlivePing();
@@ -532,9 +535,11 @@ namespace Audio
 		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
 
 #if !WITH_EDITOR
-		FEnvelopeFollower MainSubmixTruePeakEnvelopeFollower;
+		TUniquePtr<FEnvelopeFollower> MainSubmixTruePeakEnvelopeFollower;
 		FAlignedFloatBuffer MainSubmixTruePeakOutputEnvelope;
-		float MainSubmixTruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
+
+		TUniquePtr<FLKFSAnalyzer> MainSubmixLKFSAnalyzer;
+		FLKFSAnalyzerResults MainSubmixLKFSAnalyzerResults;
 #endif // !WITH_EDITOR
 
 		double SubmixesAlivePingTimeSec = 0.0;
