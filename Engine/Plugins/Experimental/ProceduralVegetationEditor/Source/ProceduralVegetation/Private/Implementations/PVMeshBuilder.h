@@ -32,12 +32,12 @@ struct FPVMeshBuilderParams
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category="Materials",
-		meta=(PinHiddenByDefault, InlineEditConditionToggle, Tooltip=
+		meta=(PCG_NotOverridable, PinHiddenByDefault, InlineEditConditionToggle, Tooltip=
 			"Toggles between default and custom material settings.\n\nDefault material setting is defined in Procedural Vegetation Preset.\n\nCustom material settings allow for editing."
 		))
 	bool bOverrideMaterial = false;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta = (EditCondition="bOverrideMaterial"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta = (PCG_NotOverridable, EditCondition="bOverrideMaterial"))
 	FPVMaterialSettings MaterialSettings;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Point Removal",
@@ -143,7 +143,7 @@ struct FPVMeshBuilderParams
 	FPVFloatRamp ScaleRetentionGradient;
 
 	UPROPERTY(EditAnywhere, Category="Plant Profile Settings", DisplayName="Profile",
-		meta=(EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides, HideEditConditionToggle, GetOptions="GetPlantProfileOptions",
+		meta=(PCG_NotOverridable, EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides, HideEditConditionToggle, GetOptions="GetPlantProfileOptions",
 			Tooltip="Select a profile (cross sectional shape) from predefined options\n\nNone applies a simple circular cross sectional shape"))
 	FString SelectedPlantProfile = "None";
 

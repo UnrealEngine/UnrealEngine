@@ -36,7 +36,7 @@ protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 
 public:	
-	UPROPERTY(EditAnywhere, Category = "Mesh", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Mesh", meta = (ShowOnlyInnerProperties, PCG_Overridable))
 	FPVMeshBuilderParams MesherSettings;
 
 	UPROPERTY()

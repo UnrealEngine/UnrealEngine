@@ -30,8 +30,8 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 private:
-	UPROPERTY(EditAnywhere, Category = "Bone Reduction", meta = (ShowOnlyInnerProperties, ClampMin ="0", ClampMax = "1", UIMin = "0", UIMax = "1", Tooltip="Controls how aggressively bones are reduced.\n\nControls how aggressively bones are reduced. Higher values result in less bones. Reduced bone complexity helps in optimizing performance but can effect the accuracy of wind simulation."))
-	float Strength;
+	UPROPERTY(EditAnywhere, Category = "Bone Reduction", meta = (PCG_Overridable, ShowOnlyInnerProperties, ClampMin ="0", ClampMax = "1", UIMin = "0", UIMax = "1", Tooltip="Controls how aggressively bones are reduced.\n\nControls how aggressively bones are reduced. Higher values result in less bones. Reduced bone complexity helps in optimizing performance but can effect the accuracy of wind simulation."))
+	float Strength = 0;
 };
 
 class FPVBoneReductionElement : public FPVBaseElement

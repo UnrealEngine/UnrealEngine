@@ -35,7 +35,7 @@ protected:
 #endif
 	
 public:
-	UPROPERTY(EditAnywhere, Category = ExportSettings, meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = ExportSettings, meta = (PCG_Overridable, ShowOnlyInnerProperties))
 	FPVExportParams ExportSettings;
 };
 
