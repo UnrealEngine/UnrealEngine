@@ -85,7 +85,7 @@ namespace UE::PixelStreaming2
 			FMath::Min(CaptureRect.Height(), FMath::Max((BackBuffer->GetDesc().Extent.Y - VirtualPos.Y), 0))
 		};
 	
-		if (VirtualSize == FIntPoint::ZeroValue)
+		if (VirtualSize.X == 0 || VirtualSize.Y == 0)
 		{
 			return; // discard for copying nothing
 		}
