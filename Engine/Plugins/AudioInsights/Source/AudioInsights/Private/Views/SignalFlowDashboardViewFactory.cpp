@@ -1789,38 +1789,34 @@ namespace UE::Audio::Insights
 
 			if (FirstNode && SecondNode && FirstNode->IsValid() && SecondNode->IsValid())
 			{
-				const TreeDepthPair FirstNodeTreeDepth = GetOriginTreeDepthForNode((*FirstNode));
-				const TreeDepthPair SecondNodeTreeDepth = GetOriginTreeDepthForNode((*SecondNode));
+				const TreeDepthPair FirstNodeTreeDepth = GetRealTreeDepthForNode((*FirstNode));
+				const TreeDepthPair SecondNodeTreeDepth = GetRealTreeDepthForNode((*SecondNode));
 
 				// First, sort by tree depth
 				if (FirstNodeTreeDepth != SecondNodeTreeDepth)
 				{
-					return FirstNodeTreeDepth < SecondNodeTreeDepth;
-				}
-
-				// Move nodes that have no inputs to one side of the graph
-				const int32 FirstNumInputs = (*FirstNode)->FilteredInputs.Num();
-				const int32 SecondNumInputs = (*SecondNode)->FilteredInputs.Num();
-
-				const bool bNumInputsMatch = FirstNumInputs == SecondNumInputs;
-				const bool bEitherNodeHasZeroInputs = (FirstNumInputs == 0 || SecondNumInputs == 0);
-
-				if (bEitherNodeHasZeroInputs && !bNumInputsMatch)
-				{
-					return FirstNumInputs > SecondNumInputs;
+					return FirstNodeTreeDepth > SecondNodeTreeDepth;
 				}
 
 				// Next, try to order nodes by the minimum timestamp of their parent sound source/owner object nodes (if any exist)
-				double FirstInputTimestamp = TNumericLimits<double>::Max();
-				double SecondInputTimestamp = TNumericLimits<double>::Max();
+				double FirstBranchMinTimestamp = TNumericLimits<double>::Max();
+				TreeDepthPair FirstBranchMinTreeDepth = FirstNodeTreeDepth;
+				GetBranchMinTimestampAndTreeDepthRecursive((*FirstNode)->FilteredInputs, FirstBranchMinTreeDepth, FirstBranchMinTimestamp);
 
-				GetMinTimestampRecursive((*FirstNode)->FilteredInputs, FirstInputTimestamp);
-				GetMinTimestampRecursive((*SecondNode)->FilteredInputs, SecondInputTimestamp);
+				double SecondInputTimestamp = TNumericLimits<double>::Max();
+				TreeDepthPair SecondBranchMinTreeDepth = SecondNodeTreeDepth;
+				GetBranchMinTimestampAndTreeDepthRecursive((*SecondNode)->FilteredInputs, SecondBranchMinTreeDepth, SecondInputTimestamp);
+
+				// Move branches that are not connected all the way up to the lowest tree depth to one side of the graph
+				if (FirstBranchMinTreeDepth != SecondBranchMinTreeDepth)
+				{
+					return FirstBranchMinTreeDepth > SecondBranchMinTreeDepth;
+				}
 
 				// Sort by timestamp of the parent nodes
-				if (!FMath::IsNearlyEqual(FirstInputTimestamp, SecondInputTimestamp))
+				if (!FMath::IsNearlyEqual(FirstBranchMinTimestamp, SecondInputTimestamp))
 				{
-					return FirstInputTimestamp < SecondInputTimestamp;
+					return FirstBranchMinTimestamp > SecondInputTimestamp;
 				}
 
 				// Try timestamp of this node
@@ -1828,7 +1824,7 @@ namespace UE::Audio::Insights
 				{
 					if (!FMath::IsNearlyEqual((*FirstNode)->GetTimestamp(), (*SecondNode)->GetTimestamp()))
 					{
-						return (*FirstNode)->GetTimestamp() < (*SecondNode)->GetTimestamp();
+						return (*FirstNode)->GetTimestamp() > (*SecondNode)->GetTimestamp();
 					}
 				}
 
@@ -1845,7 +1841,7 @@ namespace UE::Audio::Insights
 		Node->FilteredInputs.Sort(SortInput);
 	}
 
-	TreeDepthPair FSignalFlowDashboardViewFactory::GetOriginTreeDepthForNode(const TSharedPtr<ISignalFlowNode>& Node) const
+	TreeDepthPair FSignalFlowDashboardViewFactory::GetRealTreeDepthForNode(const TSharedPtr<ISignalFlowNode>& Node) const
 	{
 		// Either grab the tree depth for this node,
 		// or if it's a dummy connection node, grab the tree depth of the original input to the dummy connection
@@ -1864,7 +1860,7 @@ namespace UE::Audio::Insights
 		return Node->GetTreeDepth();
 	}
 
-	void FSignalFlowDashboardViewFactory::GetMinTimestampRecursive(const TArray<FSignalFlowEntryKey>& NodeKeys, double& OutMinTimestamp) const
+	void FSignalFlowDashboardViewFactory::GetBranchMinTimestampAndTreeDepthRecursive(const TArray<FSignalFlowEntryKey>& NodeKeys, TreeDepthPair& OutMinTreeDepth, double& OutMinTimestamp) const
 	{
 		for (const FSignalFlowEntryKey& NodeKey : NodeKeys)
 		{
@@ -1872,13 +1868,15 @@ namespace UE::Audio::Insights
 
 			if (Node && Node->IsValid())
 			{
+				OutMinTreeDepth = FMath::Min(OutMinTreeDepth, (*Node)->GetTreeDepth());
+
 				// Only count entries that are transient when finding the minimum timestamp of a branch
 				if (NodeIsOwnerOrSound(**Node))
 				{
 					OutMinTimestamp = FMath::Min((*Node)->GetTimestamp(), OutMinTimestamp);
 				}
 				
-				GetMinTimestampRecursive((*Node)->FilteredInputs, OutMinTimestamp);
+				GetBranchMinTimestampAndTreeDepthRecursive((*Node)->FilteredInputs, OutMinTreeDepth, OutMinTimestamp);
 			}
 		}
 	}
@@ -1897,7 +1895,7 @@ namespace UE::Audio::Insights
 			if (Node.IsValid() && !Node->NodeOrderIsValid())
 			{
 				// Force nodes with no outputs to one side of the graph
-				Node->SetNodeOrderID(TNumericLimits<int32>::Max());
+				Node->SetNodeOrderID(TNumericLimits<int32>::Lowest());
 			}
 		}
 	}
@@ -1925,7 +1923,7 @@ namespace UE::Audio::Insights
 			}
 
 			// Fallback to timestamp
-			return First->GetTimestamp() < Second->GetTimestamp();
+			return First->GetTimestamp() > Second->GetTimestamp();
 		};
 
 		FilteredGraphNodes.Sort(SortSignalNodes);
