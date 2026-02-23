@@ -66,11 +66,7 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 
 	HScrollBar = InArgs._HScrollBar;
 
-	// Horizontal scroll is unnecessary when auto wrap is enabled.
-	// Otherwise if allowed, having both enabled will cause a wrap+scroll relayout feedback loop which can result in jittering
-	const bool bAutoWrapEnabled = InArgs._AutoWrapText.IsSet() && InArgs._AutoWrapText.Get();
-
-    if (HScrollBar.IsValid() && !bAutoWrapEnabled)
+    if (HScrollBar.IsValid())
 	{
 		HScrollBar->SetUserVisibility(EVisibility::Collapsed);
 		HScrollBar->SetOnUserScrolled(FOnUserScrolled::CreateSP(this, &SMultiLineEditableText::OnHScrollBarMoved));
@@ -474,12 +470,23 @@ float SMultiLineEditableText::UpdateAndClampHorizontalScrollBar(const float InVi
 {
 	if (HScrollBar.IsValid())
 	{
-		HScrollBar->SetState(InViewOffset, InViewFraction);
-		HScrollBar->SetUserVisibility(InVisibilityOverride);
-		if (!HScrollBar->IsNeeded())
+		// Horizontal scroll is unnecessary when auto wrap is enabled.
+		// Otherwise if allowed, having both enabled will cause a wrap+scroll relayout feedback loop which can result in jittering
+		const bool bAutoWrapEnabled = SlateEditableTextLayout.GetAutoWrapText();
+
+		if (bAutoWrapEnabled)
 		{
-			// We cannot scroll, so ensure that there is no offset
-			return 0.0f;
+			HScrollBar->SetUserVisibility(EVisibility::Collapsed);
+		}
+		else
+		{
+			HScrollBar->SetState(InViewOffset, InViewFraction);
+			HScrollBar->SetUserVisibility(InVisibilityOverride);
+			if (!HScrollBar->IsNeeded())
+			{
+				// We cannot scroll, so ensure that there is no offset
+				return 0.0f;
+			}
 		}
 	}
 

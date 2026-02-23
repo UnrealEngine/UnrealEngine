@@ -160,7 +160,6 @@ void FTextCustomization::CustomizeHeader( TSharedRef<class IPropertyHandle> InPr
 		[
 			SNew(STextPropertyEditableTextBox, EditableTextProperty)
 				.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-				.AutoWrapText(true)
 		];
 }
 
