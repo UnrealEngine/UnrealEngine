@@ -236,7 +236,17 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 		PSORequestParams.InMemoryMode = PrecacheData.InMemoryMode;
 		// Make low priority when not required
 		PSORequestParams.PrecachePriority = PrecacheData.bRequired ? PrecacheData.Priority : EPSOPrecachePriority::Low;
-		PSORequestParams.Name = PrecacheData.Name;
+#if PSO_PRECACHING_VALIDATE
+		PSORequestParams.ResourceName = PrecacheData.ResourceName;
+		if (PrecacheData.PSOCollectorIndex != INDEX_NONE)
+		{
+			PSORequestParams.CollectorName = PSOPrecacheType == EPSOPrecacheType::Global ? FGlobalPSOCollectorManager::GetName(PrecacheData.PSOCollectorIndex) : FPSOCollectorCreateManager::GetName(EShadingPath::Deferred, PrecacheData.PSOCollectorIndex);
+		}
+		else
+		{
+			PSORequestParams.CollectorName = nullptr;
+		}
+#endif // PSO_PRECACHING_VALIDATE
 
 		bool bUpdateStats = false;
 		FPSOPrecacheRequestResult PSOPrecacheResult;

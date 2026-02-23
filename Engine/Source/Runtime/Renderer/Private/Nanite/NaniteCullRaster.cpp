@@ -2983,6 +2983,7 @@ void CollectRasterPSOInitializersForPermutation(
 			PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
 			PSOPrecacheData.bRequired = bPSORequired;
 		#if PSO_PRECACHING_VALIDATE
+			PSOPrecacheData.ResourceName = Material.GetAssetName();
 			PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 			PSOPrecacheData.VertexFactoryType = &FNaniteVertexFactory::StaticType;
 		#endif
@@ -3001,6 +3002,7 @@ void CollectRasterPSOInitializersForPermutation(
 				ComputePSOPrecacheData.SetComputeShader(ClusterCS);
 				ComputePSOPrecacheData.bRequired = bPSORequired;
 			#if PSO_PRECACHING_VALIDATE
+				ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
 				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 				ComputePSOPrecacheData.VertexFactoryType = nullptr;
 				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
@@ -3024,7 +3026,8 @@ void CollectRasterPSOInitializersForPermutation(
 				ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
 				ComputePSOPrecacheData.SetComputeShader(PatchCS);
 				ComputePSOPrecacheData.bRequired = bPSORequired;
-				#if PSO_PRECACHING_VALIDATE
+			#if PSO_PRECACHING_VALIDATE
+				ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
 				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 				ComputePSOPrecacheData.VertexFactoryType = nullptr;
 				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
@@ -3032,7 +3035,7 @@ void CollectRasterPSOInitializersForPermutation(
 					ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
 					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
 				}
-				#endif
+			#endif
 				PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 			}
 		}

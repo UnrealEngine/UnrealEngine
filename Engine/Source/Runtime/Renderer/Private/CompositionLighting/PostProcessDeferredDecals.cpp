@@ -577,7 +577,8 @@ void CollectDeferredDecalPassPSOInitializers(
 		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 		PSOPrecacheData.ShaderPreloadData.Shaders.Add(VertexShader);
 		PSOPrecacheData.ShaderPreloadData.Shaders.Add(PixelShader);
-#if PSO_PRECACHING_VALIDATE
+#if PSO_PRECACHING_VALIDATE		
+		PSOPrecacheData.ResourceName = Material.GetAssetName();
 		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 		PSOPrecacheData.VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE	
@@ -624,6 +625,7 @@ void CollectDeferredDecalPassPSOInitializers(
 		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
 #if PSO_PRECACHING_VALIDATE
+		PSOPrecacheData.ResourceName = Material.GetAssetName();
 		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 		PSOPrecacheData.VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE		

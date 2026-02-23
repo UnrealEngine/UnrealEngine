@@ -55,7 +55,8 @@ struct FPSOPrecacheRequestParams
 {
 	EPSOPrecachePriority PrecachePriority = EPSOPrecachePriority::Medium;
 	EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;	
-	FString Name;
+	FString ResourceName;
+	const TCHAR* CollectorName = nullptr;
 	bool bForcePrecache = false;
 };
 

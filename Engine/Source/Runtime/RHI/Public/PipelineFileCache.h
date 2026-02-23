@@ -17,6 +17,8 @@ DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Total RayTracing Pipeline State Coun
 
 #define PIPELINE_CACHE_DEFAULT_ENABLED (!WITH_EDITOR)
 
+enum class EPSOPrecacheResult;
+
 /**
  * PSO_COOKONLY_DATA
  * - Is a transitory data area that should only be used during the cook and stable pipeline cache file generation processes.
@@ -346,8 +348,8 @@ public:
 
 	RHI_API static void CloseUserPipelineFileCache();
 
-	RHI_API static void CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats = nullptr);
-	RHI_API static void CacheComputePSO(uint32 RunTimeHash, FComputePipelineStateInitializer const& Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats = nullptr);
+	RHI_API static void CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, EPSOPrecacheResult PSOPrecacheResult, FPipelineStateStats** OutStats = nullptr);
+	RHI_API static void CacheComputePSO(uint32 RunTimeHash, FComputePipelineStateInitializer const& Initializer, EPSOPrecacheResult PSOPrecacheResult, FPipelineStateStats** OutStats = nullptr);
 	RHI_API static void CacheRayTracingPSO(const FRayTracingPipelineStateInitializer& Initializer, ERayTracingPipelineCacheFlags Flags);
 
 	// true if the named PSOFC is currently open.
@@ -413,8 +415,8 @@ private:
 	static bool IsBSSEquivalentPSOEntryCached(FPipelineCacheFileFormatPSO const& NewEntry);
 	static bool IsPSOEntryCached(FPipelineCacheFileFormatPSO const& NewEntry, FPSOUsageData* EntryData = nullptr);
 
-	static void LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bWasPSOPrecached);
-	static void LogNewComputePSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bWasPSOPrecached);
+	static void LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, EPSOPrecacheResult PSOPrecacheResult);
+	static void LogNewComputePSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, EPSOPrecacheResult PSOPrecacheResult);
 	static void LogNewRaytracingPSOToConsole(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bIsNonBlockingPSO);
 
 	static FPipelineStateStats* RegisterPSOStatsInternal(class FRWScopeLock& Lock, uint32 RunTimeHash);

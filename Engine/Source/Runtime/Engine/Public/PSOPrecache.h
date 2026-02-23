@@ -241,10 +241,7 @@ struct FPSOPrecacheData
 		Compute,
 	};
 	EType Type = EType::Graphics;
-
-	// Name of the material/type/shader to show in breadcrumb stack in Insight while PSO is compiling
-	FString Name;
-
+	
 	// Is the PSO required to be able render the object or can it provide a fallback path
 	// (proxy creation won't wait for these PSOs if enabled)
 	bool bRequired = true;
@@ -273,6 +270,7 @@ struct FPSOPrecacheData
 	}
 
 #if PSO_PRECACHING_VALIDATE
+	FString ResourceName;
 	int32 PSOCollectorIndex : 31 = INDEX_NONE;
 	int32 bDefaultMaterial : 1 = 0;
 	const FVertexFactoryType* VertexFactoryType = nullptr;

@@ -250,7 +250,7 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 		return;
 	}
 
-	// Should be check?
+	check(PreCacheParams.bDefaultMaterial || VertexFactoryData.VertexFactoryType->SupportsRayTracingDynamicGeometry());
 	if (!VertexFactoryData.VertexFactoryType->SupportsRayTracingDynamicGeometry())
 	{
 		return;
@@ -295,6 +295,7 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 	RTPrecacheData.Type = FPSOPrecacheData::EType::Compute;
 	RTPrecacheData.SetComputeShader(Shader);
 #if PSO_PRECACHING_VALIDATE
+	RTPrecacheData.ResourceName = Material.GetAssetName();
 	RTPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 	RTPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
 #endif // PSO_PRECACHING_VALIDATE

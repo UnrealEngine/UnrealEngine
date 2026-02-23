@@ -317,6 +317,7 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 	PSOPrecacheData.bRequired = bRequired;
 	PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 #if PSO_PRECACHING_VALIDATE
+	PSOPrecacheData.ResourceName = MaterialResource.GetAssetName();
 	PSOPrecacheData.PSOCollectorIndex = InPSOCollectorIndex;
 	PSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
 	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())

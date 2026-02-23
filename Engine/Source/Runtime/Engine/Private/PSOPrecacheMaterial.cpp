@@ -39,7 +39,8 @@ int32 GPSOPrecacheKeepInMemoryForActiveMaterials = 0;
 static FAutoConsoleVariableRef CVarPSOPrecacheKeepInMemoryForActiveMaterials(
 	TEXT("r.PSOPrecache.KeepInMemoryForActiveMaterials"),
 	GPSOPrecacheKeepInMemoryForActiveMaterials,
-	TEXT("Keep all precached PSOs in memory for loaded materials - if the material is released then all the PSOs unique for this material are also released"),
+	TEXT("Keep all precached PSOs in memory for loaded materials - if the material is released then all the PSOs unique for this material are also released.")
+	TEXT("Mutually exlcusive with r.PSOPrecache.KeepInMemoryUntilUsed - if r.PSOPrecache.KeepInMemoryUntilUsed is set then caching will be ignored."),
 	ECVF_ReadOnly);
 
 FPSOCollectorCreateManager::FPSOCollectorData FPSOCollectorCreateManager::PSOCollectors[(int32)EShadingPath::Num][FPSOCollectorCreateManager::MaxPSOCollectorCount] = {};

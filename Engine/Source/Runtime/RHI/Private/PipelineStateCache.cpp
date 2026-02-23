@@ -284,7 +284,8 @@ static std::atomic<bool> bDriverCacheSuspectedUnhealthy = false;
 
 struct FPSOCompilationDebugData
 {
-	FString PSOCompilationEventName;
+	const TCHAR* PassName = nullptr;
+	FString ResourceName;
 #if WITH_RHI_BREADCRUMBS
 	FRHIBreadcrumbNode const* BreadcrumbRoot = nullptr;
 	FRHIBreadcrumbNode const* BreadcrumbNode = nullptr;
@@ -308,9 +309,11 @@ static inline uint64 CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType P
 		if (PSOType == FPSOPrecacheRequestID::EType::Graphics)
 		{
 #if WITH_RHI_BREADCRUMBS
-			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime graphics PSO creation hitch (%.2f msec) for %s (precache status: %s) - Breadcrumbs: %s"), PSOCreationTimeMs, *PSOCompilationDebugData.PSOCompilationEventName, LexToString(PSOPrecacheResult), PSOCompilationDebugData.BreadcrumbNode ? *PSOCompilationDebugData.BreadcrumbNode->GetFullPath() : TEXT("Unknown"));
+			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime graphics PSO creation hitch (%.2f msec) for Resource %s in Pass %s (precache status: %s) - Breadcrumbs: %s"), 
+				   PSOCreationTimeMs, *PSOCompilationDebugData.ResourceName, PSOCompilationDebugData.PassName ? PSOCompilationDebugData.PassName : TEXT("Unknown"), LexToString(PSOPrecacheResult), PSOCompilationDebugData.BreadcrumbNode ? *PSOCompilationDebugData.BreadcrumbNode->GetFullPath() : TEXT("Unknown"));
 #else
-			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime graphics PSO creation hitch (%.2f msec) for %s (precache status: %s)"), PSOCreationTimeMs, *PSOCompilationDebugData.PSOCompilationEventName, LexToString(PSOPrecacheResult));
+			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime graphics PSO creation hitch (%.2f msec) for Resource %s in Pass %s (precache status: %s)"), 
+				   PSOCreationTimeMs, *PSOCompilationDebugData.ResourceName, PSOCompilationDebugData.PassName ? PSOCompilationDebugData.PassName : TEXT("Unknown"), LexToString(PSOPrecacheResult));
 #endif // WITH_RHI_BREADCRUMBS
 			INC_DWORD_STAT(STAT_RuntimeGraphicsPSOHitchCount);
 			CSV_CUSTOM_STAT(PSO, GraphicsPSOHitch, 1, ECsvCustomStatOp::Accumulate);
@@ -320,9 +323,11 @@ static inline uint64 CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType P
 		else if (PSOType == FPSOPrecacheRequestID::EType::Compute)
 		{
 #if WITH_RHI_BREADCRUMBS
-			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime compute PSO creation hitch (%.2f msec) for %s (precache status: %s) - Breadcrumbs: %s"), PSOCreationTimeMs, *PSOCompilationDebugData.PSOCompilationEventName, LexToString(PSOPrecacheResult), PSOCompilationDebugData.BreadcrumbNode ? *PSOCompilationDebugData.BreadcrumbNode->GetFullPath() : TEXT("Unknown"));
+			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime compute PSO creation hitch (%.2f msec) for Resource %s in Pass %s (precache status: %s) - Breadcrumbs: %s"), 
+				   PSOCreationTimeMs, *PSOCompilationDebugData.ResourceName, PSOCompilationDebugData.PassName ? PSOCompilationDebugData.PassName : TEXT("Unknown"), LexToString(PSOPrecacheResult), PSOCompilationDebugData.BreadcrumbNode ? *PSOCompilationDebugData.BreadcrumbNode->GetFullPath() : TEXT("Unknown"));
 #else
-			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime compute PSO creation hitch (%.2f msec) for %s (precache status: %s)"), PSOCreationTimeMs, *PSOCompilationDebugData.PSOCompilationEventName, LexToString(PSOPrecacheResult));
+			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime compute PSO creation hitch (%.2f msec) for Resource %s in Pass %s (precache status: %s)"), 
+				   PSOCreationTimeMs, *PSOCompilationDebugData.ResourceName, PSOCompilationDebugData.PassName ? PSOCompilationDebugData.PassName : TEXT("Unknown"), LexToString(PSOPrecacheResult));
 #endif // WITH_RHI_BREADCRUMBS
 			INC_DWORD_STAT(STAT_RuntimeComputePSOHitchCount);
 			CSV_CUSTOM_STAT(PSO, ComputePSOHitch, 1, ECsvCustomStatOp::Accumulate);
@@ -2545,7 +2550,7 @@ protected:
 	FPSOPrecacheRequestResult TryAddNewState(const TPrecachedPSOInitializer& Initializer, const FPSOPrecacheRequestParams& RequestParams, bool bDoAsyncCompile)
 	{
 		// Refcounted and max in memory PSOs can't be used together
-		check(RequestParams.InMemoryMode == EPSOPrecacheInMemoryMode::Uncached || !ShouldKeepPrecachedPSOsInMemory());
+		EPSOPrecacheInMemoryMode InMemoryMode = ShouldKeepPrecachedPSOsInMemory() ? EPSOPrecacheInMemoryMode::Uncached : RequestParams.InMemoryMode;
 
 		FPSOPrecacheRequestResult Result;
 		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
@@ -2553,7 +2558,7 @@ protected:
 		// Fast check first with read lock
 		{
 			FRWScopeLock ReadLock(PrecachePSOsRWLock, SLT_ReadOnly);
-			if (IsCachedOrCompiling(Initializer, InitializerHash, RequestParams.InMemoryMode, Result))
+			if (IsCachedOrCompiling(Initializer, InitializerHash, InMemoryMode, Result))
 			{
 				return Result;
 			}
@@ -2563,7 +2568,7 @@ protected:
 		TPipelineState* NewPipelineState = nullptr;
 		{
 			FRWScopeLock WriteLock(PrecachePSOsRWLock, SLT_Write);
-			if (IsCachedOrCompiling(Initializer, InitializerHash, RequestParams.InMemoryMode, Result))
+			if (IsCachedOrCompiling(Initializer, InitializerHash, InMemoryMode, Result))
 			{
 				return Result;
 			}
@@ -2574,7 +2579,7 @@ protected:
 			{			
 				check(!ShouldKeepPrecachedPSOsInMemory());
 
-				check(RequestParams.InMemoryMode == EPSOPrecacheInMemoryMode::Cached);				
+				check(InMemoryMode == EPSOPrecacheInMemoryMode::Cached);				
 				check(FindResult->RefCount == 0);
 
 				FPlatformAtomics::InterlockedIncrement(&FindResult->RefCount);									
@@ -2631,7 +2636,7 @@ protected:
 			NewPipelineState = TPrecachePipelineCacheDerived::CreateNewPSO(Initializer);			
 			check(FindResult->PipelineState == nullptr);
 			FindResult->PipelineState = NewPipelineState;
-			FindResult->InMemoryMode = RequestParams.InMemoryMode;
+			FindResult->InMemoryMode = InMemoryMode;
 			verify(FindResult->AddPrecachePriority(RequestParams.PrecachePriority) == EPSOPrecachePriority::NotSet);
 						
 			if (bDoAsyncCompile)
@@ -2667,7 +2672,7 @@ protected:
 			}
 		}
 
-		TPrecachePipelineCacheDerived::OnNewPipelineStateCreated(Initializer, RequestParams.PrecachePriority, NewPipelineState, RequestParams.Name, bDoAsyncCompile);
+		TPrecachePipelineCacheDerived::OnNewPipelineStateCreated(Initializer, RequestParams, NewPipelineState, bDoAsyncCompile);
 
 		// A boost request might have been issued while we were kicking the task, need to check it here
 		{
@@ -3012,15 +3017,16 @@ protected:
 
 		// Found and not uncached?
 		if (FindResult)
-		{			
+		{
+			Result.RequestID = FindResult->RequestID;
+			check(Result.RequestID.IsValid());
+
 			if (ShouldKeepPrecachedPSOsInMemory())
 			{
 				// If not compiled yet, then return the request ID so the caller can check the state
 				if (!IsCompilationDone(FindResult->ReadPSOPrecacheState()))
 				{
-					Result.RequestID = FindResult->RequestID;
 					Result.AsyncCompileEvent = FindResult->PipelineState->GetCompletionEvent();
-					check(Result.RequestID.IsValid());
 				}
 			}
 			else
@@ -3047,9 +3053,6 @@ protected:
 					FPlatformAtomics::InterlockedIncrement(&FindResult->RefCount);
 					check(!PrecachedPSOsToCleanup.Contains(InitializerHash));
 				}
-
-				Result.RequestID = FindResult->RequestID;
-				check(Result.RequestID.IsValid());
 
 				// Add async compile event if it's still compiling
 				if (!IsCompilationDone(FindResult->ReadPSOPrecacheState()))
@@ -3260,7 +3263,7 @@ public:
 
 	FPrecacheComputePipelineCache(uint32 InMemoryPSOsMaxNum) : TPrecachePipelineCacheBase(FPSOPrecacheRequestID::EType::Compute, InMemoryPSOsMaxNum) {}
 	FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const FPSOPrecacheRequestParams& RequestParams);
-	static void OnNewPipelineStateCreated(const FComputePipelineStateInitializer& ComputeInitializer, EPSOPrecachePriority PrecachePriority, FComputePipelineState* NewComputePipelineState, const FString& PSOCompilationEventName, bool bDoAsyncCompile);
+	static void OnNewPipelineStateCreated(const FComputePipelineStateInitializer& ComputeInitializer, const FPSOPrecacheRequestParams& RequestParams, FComputePipelineState* NewComputePipelineState, bool bDoAsyncCompile);
  
 	static const FName GetActiveCompileStatName()
 	{
@@ -3322,7 +3325,7 @@ public:
 	FPrecacheGraphicsPipelineCache(uint32 InMemoryPSOsMaxNum) : TPrecachePipelineCacheBase(FPSOPrecacheRequestID::EType::Graphics, InMemoryPSOsMaxNum) {}
 	FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, const FPSOPrecacheRequestParams& RequestParams);
 
-	static void OnNewPipelineStateCreated(const FGraphicsPipelineStateInitializer& Initializer, EPSOPrecachePriority PrecachePriority, FGraphicsPipelineState* NewGraphicsPipelineState, const FString& PSOCompilationEventName, bool bDoAsyncCompile);
+	static void OnNewPipelineStateCreated(const FGraphicsPipelineStateInitializer& Initializer, const FPSOPrecacheRequestParams& RequestParams, FGraphicsPipelineState* NewGraphicsPipelineState, bool bDoAsyncCompile);
 
 };
 
@@ -3684,9 +3687,25 @@ public:
 			case EPSOPrecacheResult::Untracked:    PSOPrecacheResultScopeString = TEXT("PSOPrecache: Untracked"); break;
 		}
 
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(PSOPrecacheResultScopeString);
+		const TCHAR* PSOPrecachePriorityScopeString = nullptr;
+		if (Initializer.bPSOPrecache)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(*PSOCompilationDebugData.PSOCompilationEventName, !PSOCompilationDebugData.PSOCompilationEventName.IsEmpty())
+			switch (PSOPrecachePriority)
+			{
+				case EPSOPrecachePriority::Low:      PSOPrecachePriorityScopeString = TEXT("Priority: Low"); break;
+				case EPSOPrecachePriority::Medium:   PSOPrecachePriorityScopeString = TEXT("Priority: Medium"); break;
+				case EPSOPrecachePriority::High:     PSOPrecachePriorityScopeString = TEXT("Priority: High"); break;
+				case EPSOPrecachePriority::Highest:  PSOPrecachePriorityScopeString = TEXT("Priority: Highest"); break;
+				default:  checkNoEntry();			 PSOPrecachePriorityScopeString = TEXT("Priority: Unknown"); break;
+			}
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(PSOPrecacheResultScopeString);
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(PSOPrecachePriorityScopeString, PSOPrecachePriorityScopeString != nullptr);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(PSOCompilationDebugData.PassName, PSOCompilationDebugData.PassName != nullptr);
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(*PSOCompilationDebugData.ResourceName, !PSOCompilationDebugData.ResourceName.IsEmpty());
+
 			static_cast<TCompilePipelineStateTaskDerived*>(this)->CompilePSOInternal();
 		}
 
@@ -4148,7 +4167,8 @@ static void InternalCreateComputePipelineState(const FComputePipelineStateInitia
 	}
 	else
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(*PSOCompilationDebugData.PSOCompilationEventName, !PSOCompilationDebugData.PSOCompilationEventName.IsEmpty())
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(PSOCompilationDebugData.PassName, PSOCompilationDebugData.PassName != nullptr);
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(*PSOCompilationDebugData.ResourceName, !PSOCompilationDebugData.ResourceName.IsEmpty());
 
 		check(GraphEvent == nullptr);
 		uint64 StartTime = FPlatformTime::Cycles64();
@@ -4195,11 +4215,9 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 			}
 
 		}
-
-		bool bWasPSOPrecached = PSOPrecacheResult == EPSOPrecacheResult::Active || PSOPrecacheResult == EPSOPrecacheResult::Complete;
 		
 		FPipelineStateStats* Stats = nullptr;
-		FPipelineFileCacheManager::CacheComputePSO(GetTypeHash(ComputeInitializer), ComputeInitializer, bWasPSOPrecached, &Stats);
+		FPipelineFileCacheManager::CacheComputePSO(GetTypeHash(ComputeInitializer), ComputeInitializer, PSOPrecacheResult, &Stats);
 
 		// create new compute state
 		bool bRuntimePSO = true;
@@ -4635,7 +4653,8 @@ static void InternalCreateGraphicsPipelineState(const FGraphicsPipelineStateInit
 	}
 	else
 	{		
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(*PSOCompilationDebugData.PSOCompilationEventName, !PSOCompilationDebugData.PSOCompilationEventName.IsEmpty())
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(PSOCompilationDebugData.PassName, PSOCompilationDebugData.PassName != nullptr);
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(*PSOCompilationDebugData.ResourceName, !PSOCompilationDebugData.ResourceName.IsEmpty());
 
 		check(GraphEvent == nullptr);
 		uint64 StartTime = FPlatformTime::Cycles64();
@@ -4732,10 +4751,8 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 
 		bool DoAsyncCompile = IsAsyncCompilationAllowed(RHICmdList, Initializer.bFromPSOFileCache);
 
-		bool bWasPSOPrecached = PSOPrecacheResult == EPSOPrecacheResult::Active || PSOPrecacheResult == EPSOPrecacheResult::Complete;
-
 		FPipelineStateStats* Stats = nullptr;
-		FPipelineFileCacheManager::CacheGraphicsPSO(GetTypeHash(Initializer), Initializer, bWasPSOPrecached, &Stats);
+		FPipelineFileCacheManager::CacheGraphicsPSO(GetTypeHash(Initializer), Initializer, PSOPrecacheResult, &Stats);
 
 		// create new graphics state
 		bool bRuntimePSO = true;
@@ -4906,15 +4923,16 @@ FPSOPrecacheRequestResult FPrecacheComputePipelineCache::PrecacheComputePipeline
 	return TryAddNewState(PrecacheComputeInitializer, RequestParams, bDoAsyncCompile);
 }
 
-void FPrecacheComputePipelineCache::OnNewPipelineStateCreated(const FComputePipelineStateInitializer& ComputeInitializer, EPSOPrecachePriority PrecachePriority, FComputePipelineState* CachedState, const FString& PSOCompilationEventName, bool bDoAsyncCompile)
+void FPrecacheComputePipelineCache::OnNewPipelineStateCreated(const FComputePipelineStateInitializer& ComputeInitializer, const FPSOPrecacheRequestParams& RequestParams, FComputePipelineState* CachedState, bool bDoAsyncCompile)
 {
 	check(ComputeInitializer.ComputeShader);
 	check(ComputeInitializer.bPSOPrecache);
 
 	FPSOCompilationDebugData PSOCompilationDebugData;
-	PSOCompilationDebugData.PSOCompilationEventName = PSOCompilationEventName;
+	PSOCompilationDebugData.PassName = RequestParams.CollectorName;
+	PSOCompilationDebugData.ResourceName = RequestParams.ResourceName;
 
-	InternalCreateComputePipelineState(ComputeInitializer, bDoAsyncCompile, EPSOPrecacheResult::Active, PrecachePriority, false, CachedState, PSOCompilationDebugData, false);
+	InternalCreateComputePipelineState(ComputeInitializer, bDoAsyncCompile, EPSOPrecacheResult::Active, RequestParams.PrecachePriority, false, CachedState, PSOCompilationDebugData, false);
 }
 
 FPSOPrecacheRequestResult PipelineStateCache::PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const FPSOPrecacheRequestParams& RequestParams)
@@ -4938,7 +4956,7 @@ FPSOPrecacheRequestResult FPrecacheGraphicsPipelineCache::PrecacheGraphicsPipeli
 	return TryAddNewState(Initializer, RequestParams, bDoAsyncCompile);
 }
 	
-void FPrecacheGraphicsPipelineCache::OnNewPipelineStateCreated(const FGraphicsPipelineStateInitializer & Initializer, EPSOPrecachePriority PrecachePriority, FGraphicsPipelineState * NewGraphicsPipelineState, const FString& PSOCompilationEventName, bool bDoAsyncCompile)
+void FPrecacheGraphicsPipelineCache::OnNewPipelineStateCreated(const FGraphicsPipelineStateInitializer & Initializer, const FPSOPrecacheRequestParams& RequestParams, FGraphicsPipelineState * NewGraphicsPipelineState, bool bDoAsyncCompile)
 {
 	ValidateGraphicsPipelineStateInitializer(Initializer);
 	check((NewGraphicsPipelineState->GetCompletionEvent() != nullptr) == bDoAsyncCompile);
@@ -4946,12 +4964,13 @@ void FPrecacheGraphicsPipelineCache::OnNewPipelineStateCreated(const FGraphicsPi
 	// Mark as precache so it will try and use the background thread pool if available
 	FGraphicsPipelineStateInitializer InitializerCopy(Initializer);
 	InitializerCopy.bPSOPrecache = true;
-
+	
 	FPSOCompilationDebugData PSOCompilationDebugData;
-	PSOCompilationDebugData.PSOCompilationEventName = PSOCompilationEventName;
+	PSOCompilationDebugData.PassName = RequestParams.CollectorName;
+	PSOCompilationDebugData.ResourceName = RequestParams.ResourceName;
 
 	// Start the precache task	
-	InternalCreateGraphicsPipelineState(InitializerCopy, EPSOPrecacheResult::Active, PrecachePriority, false, bDoAsyncCompile, NewGraphicsPipelineState, PSOCompilationDebugData, false);
+	InternalCreateGraphicsPipelineState(InitializerCopy, EPSOPrecacheResult::Active, RequestParams.PrecachePriority, false, bDoAsyncCompile, NewGraphicsPipelineState, PSOCompilationDebugData, false);
 }
 
 FPSOPrecacheRequestResult PipelineStateCache::PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, const FPSOPrecacheRequestParams& RequestParams)

@@ -1841,6 +1841,7 @@ void AddSlatePSOInitializer(
 	FRHIPixelShader* PixelShaderRHI,
 	const FSceneTexturesConfig& SceneTexturesConfig, 
 	int32 PSOCollectorIndex, 
+	const FMaterial* Material,
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	check(VertexShaderRHI && PixelShaderRHI);
@@ -1870,8 +1871,9 @@ void AddSlatePSOInitializer(
 		PSOPrecacheData.Priority = EPSOPrecachePriority::High;
 		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
-		PSOPrecacheData.InMemoryMode = UPSOPrecacheSettingsManager::GetSettings().bKeepSlatePSOsInMemoryForActiveMaterials && KeepPrecachedPSOsInMemoryForActiveMaterials() ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
+		PSOPrecacheData.InMemoryMode = UPSOPrecacheSettingsManager::GetSettings().bKeepSlatePSOsInMemoryForActiveMaterials ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
 		#if PSO_PRECACHING_VALIDATE
+		PSOPrecacheData.ResourceName = Material ? Material->GetAssetName() : FString(TEXT(""));
 		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 		PSOPrecacheData.VertexFactoryType = nullptr;
 		#endif // PSO_PRECACHING_VALIDATE
@@ -1929,8 +1931,8 @@ void SlateGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, in
 		for (FBlendStateRHIRef& BlendState : SlateElementBlendStates)
 		{
 			bool bInstanced = false;
-			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::TriangleList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, PSOInitializers);
-			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::LineList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, PSOInitializers);
+			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::TriangleList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, nullptr, PSOInitializers);
+			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::LineList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, nullptr, PSOInitializers);
 		}
 	}
 }
@@ -2013,7 +2015,7 @@ void FSlateMaterialPSOCollector::CollectPSOInitializers(
 			FRHIBlendState* BlendState = GetMaterialBlendState(MaskResource, &Material);
 
 			// Only precache TriangleList
-			AddSlatePSOInitializer(BlendState, bUseInstancing, ESlateDrawPrimitive::TriangleList, RHIVertexShader, RHIPixelShader, SceneTexturesConfig, PSOCollectorIndex, PSOInitializers);
+			AddSlatePSOInitializer(BlendState, bUseInstancing, ESlateDrawPrimitive::TriangleList, RHIVertexShader, RHIPixelShader, SceneTexturesConfig, PSOCollectorIndex, &Material, PSOInitializers);
 		}
 	}
 }

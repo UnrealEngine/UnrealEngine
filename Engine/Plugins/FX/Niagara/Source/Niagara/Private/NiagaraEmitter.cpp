@@ -3533,7 +3533,8 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 		FPSOPrecacheRequestParams PSORequestParams;
 		PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
 		PSORequestParams.PrecachePriority = EPSOPrecachePriority::High;
-		PSORequestParams.Name = TEXT("NiagaraEmitter");
+		PSORequestParams.CollectorName = NiagaraComputePSOCollectorName;
+		PSORequestParams.ResourceName = NiagaraEmitter.GetName();
 		PSORequestParams.bForcePrecache = true;
 
 		FGraphEventArray PSOPrecacheEvents;

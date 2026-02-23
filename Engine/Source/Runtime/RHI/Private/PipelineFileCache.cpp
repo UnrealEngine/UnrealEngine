@@ -129,11 +129,11 @@ static TAutoConsoleVariable<int32> CVarPSOFileCacheReportPSO(
 														   ECVF_Default | ECVF_RenderThreadSafe
 														   );
 
-static int32 GPSOExcludePrecachePSOsInFileCache = 0;
+static int32 GPSOExcludePrecachePSOsInFileCache = 1;
 static FAutoConsoleVariableRef CVarPSOFileCacheExcludePrecachePSO(
 														   TEXT("r.ShaderPipelineCache.ExcludePrecachePSO"),
 														   GPSOExcludePrecachePSOsInFileCache,
-														   TEXT("1 excludes saving runtime-precached graphics PSOs in the file cache, 0 (default) includes them. Excluding precached PSOs requires PSO precaching to be enabled."),
+														   TEXT("1 excludes saving runtime-precached graphics & compute PSOs in the file cache which were successfully precached (default), 0 includes all of them. Excluding precached PSOs requires PSO precaching to be enabled."),
 														   ECVF_ReadOnly
 														   );
 
@@ -3458,17 +3458,18 @@ void FPipelineFileCacheManager::RegisterPSOUsageDataUpdateForNextSave(FPSOUsageD
 	CurrentEntry.EngineFlags |= UsageData.EngineFlags;
 }  
 
-void FPipelineFileCacheManager::LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bWasPSOPrecached)
+void FPipelineFileCacheManager::LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, EPSOPrecacheResult PSOPrecacheResult)
 {
 	if (!LogNewPSOsToConsoleAndCSV)
 	{
 		return;
 	}
 
-	if (!bWasPSOPrecached)
+	// Only print if not completed by PSO precaching
+	if (PSOPrecacheResult != EPSOPrecacheResult::Complete)
 	{
 		CSV_EVENT(PSO, TEXT("Encountered new graphics PSO"));
-		UE_LOG(LogRHI, Display, TEXT("Encountered a new graphics PSO: %u"), PSOHash);
+		UE_LOG(LogRHI, Display, TEXT("Encountered a new graphics PSO: %u (PSOPrecacheState: %s)"), PSOHash, LexToString(PSOPrecacheResult));
 		int32 LogDetailLevel = LogPSODetails() ? 2 : GPSOFileCachePrintNewPSODescriptors;
 		if (LogDetailLevel > 0)
 		{
@@ -3486,17 +3487,17 @@ void FPipelineFileCacheManager::LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheF
 	}
 }
 
-void FPipelineFileCacheManager::LogNewComputePSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bWasPSOPrecached)
+void FPipelineFileCacheManager::LogNewComputePSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, EPSOPrecacheResult PSOPrecacheResult)
 {
 	if (!LogNewPSOsToConsoleAndCSV)
 	{
 		return;
 	}
 
-	if (!bWasPSOPrecached)
+	if (PSOPrecacheResult != EPSOPrecacheResult::Complete)
 	{
 		CSV_EVENT(PSO, TEXT("Encountered new compute PSO"));
-		UE_LOG(LogRHI, Display, TEXT("Encountered a new compute PSO: %u"), PSOHash);
+		UE_LOG(LogRHI, Display, TEXT("Encountered a new compute PSO: %u (PSOPrecacheState: %s)"), PSOHash, LexToString(PSOPrecacheResult));
 		if (GPSOFileCachePrintNewPSODescriptors > 0)
 		{
 			UE_LOG(LogRHI, Display, TEXT("New compute PSO (%u) Description: %s"), PSOHash, *PSO.ComputeDesc.ComputeShader.ToString());
@@ -3550,7 +3551,7 @@ void FPipelineFileCacheManager::BroadcastNewPSOsDelegate()
 	}
 }
 
-void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats)
+void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, EPSOPrecacheResult PSOPrecacheResult, FPipelineStateStats** OutStats)
 {
 	if(IsPipelineFileCacheEnabled() && (LogPSOtoFileCache() || ReportNewPSOs()))
 	{
@@ -3588,9 +3589,10 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 
 					if (bActuallyNewPSO)
 					{
-						LogNewGraphicsPSOToConsoleAndCSV(NewEntry, PSOHash, bWasPSOPrecached);
+						LogNewGraphicsPSOToConsoleAndCSV(NewEntry, PSOHash, PSOPrecacheResult);
 
-						if (bWasPSOPrecached)
+						// Only add PSOs which are not fully precached yet if GPSOExcludePrecachePSOsInFileCache is set (includes miss, too late, unknown, NotSupported)
+						if (PSOPrecacheResult == EPSOPrecacheResult::Complete)
 						{
 							bActuallyNewPSO = !GPSOExcludePrecachePSOsInFileCache;
 						}
@@ -3641,7 +3643,7 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 	}
 }
 
-void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FComputePipelineStateInitializer const& Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats)
+void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FComputePipelineStateInitializer const& Initializer, EPSOPrecacheResult PSOPrecacheResult, FPipelineStateStats** OutStats)
 {
 	if(IsPipelineFileCacheEnabled() && (LogPSOtoFileCache() || ReportNewPSOs()))
 	{
@@ -3668,9 +3670,10 @@ void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FComputePipe
 						bool bActuallyNewPSO = !NewPSOHashes.Contains(PSOHash);
 						if (bActuallyNewPSO)
 						{
-							LogNewComputePSOToConsoleAndCSV(NewEntry, PSOHash, bWasPSOPrecached);
+							LogNewComputePSOToConsoleAndCSV(NewEntry, PSOHash, PSOPrecacheResult);
 
-							if (bWasPSOPrecached)
+							// Only add PSOs which are not fully precached yet if GPSOExcludePrecachePSOsInFileCache is set (includes miss, too late, unknown, NotSupported)
+							if (PSOPrecacheResult == EPSOPrecacheResult::Complete)
 							{
 								bActuallyNewPSO = !GPSOExcludePrecachePSOsInFileCache;
 							}							

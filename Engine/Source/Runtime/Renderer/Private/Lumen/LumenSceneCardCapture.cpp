@@ -232,6 +232,7 @@ void CollectLumenCardPSOInitializers(
 	ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
 	ComputePSOPrecacheData.SetComputeShader(LumenCardComputeShader);
 #if PSO_PRECACHING_VALIDATE
+	ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
 	ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 	ComputePSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
 	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())

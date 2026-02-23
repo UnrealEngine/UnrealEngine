@@ -3109,6 +3109,7 @@ void FTranslucentLightingMaterialPSOCollector::CollectPSOInitializers(
 			PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 			PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
 #if PSO_PRECACHING_VALIDATE
+			PSOPrecacheData.ResourceName = Material.GetAssetName();
 			PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 			PSOPrecacheData.VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE
