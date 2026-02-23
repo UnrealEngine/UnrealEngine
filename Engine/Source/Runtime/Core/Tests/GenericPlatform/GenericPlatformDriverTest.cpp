@@ -152,6 +152,7 @@ TEST_CASE_NAMED(DriverVersionTest, "System::Core::GenericPlatform::Driver", "[Ap
 			CHECK(Entry.AdapterNameRegexConstraint);
 			CHECK(Entry.DriverVersion->ComparisonOp == EComparisonOp::ECO_Equal);
 			CHECK(Entry.DriverVersion->Version == FDriverVersion(MakeVersionString({ 301, 12 })));
+			CHECK(!Entry.AppliesToLatestDrivers());
 		}
 		{
 			FDriverDenyListEntry Entry(TEXT("(DriverVersion=\"<=311.16\", Reason=\"Test with no constraints\")"));
@@ -159,6 +160,7 @@ TEST_CASE_NAMED(DriverVersionTest, "System::Core::GenericPlatform::Driver", "[Ap
 			CHECK(Entry.DenylistReason == TEXT("Test with no constraints"));
 			CHECK(Entry.DriverVersion->ComparisonOp == EComparisonOp::ECO_LessOrEqual);
 			CHECK(Entry.DriverVersion->Version == FDriverVersion(MakeVersionString({ 311, 16 })));
+			CHECK(!Entry.AppliesToLatestDrivers());
 		}
 		{
 			FDriverDenyListEntry Entry(TEXT("(DriverDate=\">=12-31-2021\", RHI=\"D3D11\", Reason=\"Test date\")"));
@@ -168,6 +170,16 @@ TEST_CASE_NAMED(DriverVersionTest, "System::Core::GenericPlatform::Driver", "[Ap
 			CHECK(Entry.DriverDate->ComparisonOp == EComparisonOp::ECO_GreaterOrEqual);
 			CHECK(Entry.DriverDate->Date == FDateTime(2021, 12, 31));
 			CHECK(Entry.AppliesToLatestDrivers());
+		}
+		{
+			FDriverDenyListEntry Entry(TEXT("(DriverVersion=\"<=311.16\", AdapterGeneration=\"<=5\", Reason=\"Test generation\")"));
+			CHECK(Entry.IsValid());
+			CHECK(Entry.DenylistReason == TEXT("Test generation"));
+			CHECK(Entry.AdapterGenerationConstraint->ComparisonOp == EComparisonOp::ECO_LessOrEqual);
+			CHECK(Entry.AdapterGenerationConstraint->Value == 5);
+			CHECK(Entry.DriverVersion->ComparisonOp == EComparisonOp::ECO_LessOrEqual);
+			CHECK(Entry.DriverVersion->Version == FDriverVersion(MakeVersionString({ 311, 16 })));
+			CHECK(!Entry.AppliesToLatestDrivers());
 		}
 		{
 			FSuggestedDriverEntry Entry(TEXT("(DriverVersion=\"512.15\", RHI=\"D3D11\", AdapterNameRegex=\".*4050.*\")"));

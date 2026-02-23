@@ -439,6 +439,8 @@ public:
 	}
 
 private:
+	void InitializeDeviceAgnosticVendorAPI();
+
 	D3D11RHI_API void EnableDepthBoundsTest(bool bEnable, float MinDepth, float MaxDepth);
 
 	static D3D11RHI_API void ClearUAV(TRHICommandList_RecursiveHazardous<FD3D11DynamicRHI>& RHICmdList, FD3D11UnorderedAccessView* UAV, const void* ClearValues, bool bFloat);
@@ -532,6 +534,8 @@ protected:
 	 * Just use a bare pointer.
 	 */
 	AGSContext* AmdAgsContext;
+
+	bool bNvAPIInitialized = false;
 
 #if INTEL_EXTENSIONS
 	// Context and functions for Intel extension framework utility library

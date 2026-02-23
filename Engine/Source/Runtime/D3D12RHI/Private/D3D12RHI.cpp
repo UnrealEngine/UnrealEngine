@@ -252,6 +252,8 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(TSharedPtr<FD3D12Adapter>& InChosenAdapter, b
 	GRHIGlobals.SupportsVertexShaderUAVs = true;
 
 	GRHIGlobals.NeedsExtraTransitions = true;
+
+	InitializeDeviceAgnosticVendorAPI();
 }
 
 void FD3D12DynamicRHI::PostInit()
