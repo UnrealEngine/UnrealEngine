@@ -24,6 +24,7 @@ struct FMaterialIRModuleBuilder;
 struct FMaterialIRModuleBuilderImpl;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
+struct FMaterialExternalCodeDeclaration;
 class FMaterial;
 class FMaterialIRModule;
 class ITargetPlatform;
