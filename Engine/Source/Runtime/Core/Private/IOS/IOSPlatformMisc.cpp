@@ -221,7 +221,13 @@ void FIOSPlatformMisc::PlatformInit()
 	{
 		if (!FIOSPlatformMisc::IsEntitlementEnabled(TCHAR_TO_ANSI(*Entitlement)))
 		{
+#if UE_BUILD_SHIPPING
+			// We don't want this to be counted as a legit crash, as this should only
+			// happen if users are messing with the IPA.
+			_Exit(0);
+#else
 			UE_LOG(LogInit, Fatal, TEXT("App does not have required entitlement %s."), *Entitlement);
+#endif
 		}
 	}
 
