@@ -59,12 +59,18 @@ void FNiagaraParameterCollectionResolver::UnbindCollections(TConstArrayView<TObj
 
 void FNiagaraParameterCollectionResolver::BindCollections(UNiagaraScript* Script, FNiagaraParameterStore& DestinationStore) const
 {
-	BindCollections(Script->GetCachedParameterCollectionReferences(), DestinationStore);
+	if (Script)
+	{
+		BindCollections(Script->GetCachedParameterCollectionReferences(), DestinationStore);
+	}
 }
 
 void FNiagaraParameterCollectionResolver::UnbindCollections(UNiagaraScript* Script, FNiagaraParameterStore& DestinationStore) const
 {
-	UnbindCollections(Script->GetCachedParameterCollectionReferences(), DestinationStore);
+	if (Script)
+	{
+		UnbindCollections(Script->GetCachedParameterCollectionReferences(), DestinationStore);
+	}
 }
 
 UNiagaraParameterCollectionInstance* FNiagaraParameterCollectionResolver::ResolveInstance(UNiagaraParameterCollection* Collection) const
