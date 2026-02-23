@@ -24,6 +24,7 @@ struct FObjectContextProperty : public FChooserParameterObjectBase
 	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const override;
 	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, UObject*& OutResult) const override;
 	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, UObject* InValue) const override;
+	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, const FSoftObjectPath& InValue) const override;
 
 	CHOOSER_PARAMETER_BOILERPLATE();
 
