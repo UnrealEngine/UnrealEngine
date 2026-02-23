@@ -804,9 +804,11 @@ struct FGenericPlatformMisc
 	static CORE_API uint32 GetCPUInfo();
 
 	/** @return whether this cpu supports certain required instructions or not */
-	static CORE_API bool HasNonoptionalCPUFeatures();
+	UE_DEPRECATED(5.8, "Replace HasNonoptionalCPUFeatures() with false.")
+	static inline bool HasNonoptionalCPUFeatures() { return false; }
 	/** @return whether to check for specific CPU compatibility or not */
-	static CORE_API bool NeedsNonoptionalCPUFeaturesCheck();
+	UE_DEPRECATED(5.8, "Replace NeedsNonoptionalCPUFeaturesCheck() with false.")
+	static inline bool NeedsNonoptionalCPUFeaturesCheck() { return false; }
 
 	/** @return architecture of the host machine (x64, arm64 etc) **/
 	static CORE_API FString GetHostArchitecture();

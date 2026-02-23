@@ -283,10 +283,6 @@ struct FWindowsPlatformMisc
 	 */
 	static CORE_API uint32 GetCPUInfo();
 
-	/** @return whether this cpu supports certain required instructions or not */
-	static CORE_API bool HasNonoptionalCPUFeatures();
-	/** @return whether to check for specific CPU compatibility or not */
-	static CORE_API bool NeedsNonoptionalCPUFeaturesCheck();
 	/** @return whether this cpu has timed pause instruction support or not */
 	static CORE_API bool HasTimedPauseCPUFeature();
 

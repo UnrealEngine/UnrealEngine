@@ -4103,18 +4103,6 @@ uint32 FWindowsPlatformMisc::GetCPUInfo()
 	return FCPUIDQueriedData::GetCPUInfo();
 }
 
-bool FWindowsPlatformMisc::HasNonoptionalCPUFeatures()
-{
-	// Check for popcnt is bit 23
-	return (FCPUIDQueriedData::GetCPUInfo2() & (1 << 23)) != 0;
-}
-
-bool FWindowsPlatformMisc::NeedsNonoptionalCPUFeaturesCheck()
-{
-	// popcnt is 64bit
-	return PLATFORM_ENABLE_POPCNT_INTRINSIC;
-}
-
 bool FWindowsPlatformMisc::HasTimedPauseCPUFeature()
 {
 	return FCPUIDQueriedData::HasTimedPauseInstruction();

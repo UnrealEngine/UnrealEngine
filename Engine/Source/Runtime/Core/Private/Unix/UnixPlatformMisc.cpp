@@ -1422,45 +1422,6 @@ FString FUnixPlatformMisc::GetPrimaryGPUBrand()
 	return ProcGPUBrandStr;
 }
 
-// __builtin_popcountll() will not be compiled to use popcnt instruction unless -mpopcnt or a sufficiently recent target CPU arch is passed (which UBT doesn't by default)
-#if defined(__POPCNT__)
-	#define UE4_LINUX_NEED_TO_CHECK_FOR_POPCNT_PRESENCE				(PLATFORM_ENABLE_POPCNT_INTRINSIC)
-#else
-	#define UE4_LINUX_NEED_TO_CHECK_FOR_POPCNT_PRESENCE				0
-#endif // __POPCNT__
-
-bool FUnixPlatformMisc::HasNonoptionalCPUFeatures()
-{
-	static bool bHasNonOptionalFeature = false;
-	static bool bHaveResult = false;
-
-	if (!bHaveResult)
-	{
-#if PLATFORM_HAS_CPUID
-		int Info[4];
-		__cpuid(1, Info[0], Info[1], Info[2], Info[3]);
-
-	#if UE4_LINUX_NEED_TO_CHECK_FOR_POPCNT_PRESENCE
-		bHasNonOptionalFeature = (Info[2] & (1 << 23)) != 0;
-	#endif // UE4_LINUX_NEED_TO_CHECK_FOR_POPCNT
-#endif // PLATFORM_HAS_CPUID
-
-		bHaveResult = true;
-	}
-
-	return bHasNonOptionalFeature;
-}
-
-bool FUnixPlatformMisc::NeedsNonoptionalCPUFeaturesCheck()
-{
-#if UE4_LINUX_NEED_TO_CHECK_FOR_POPCNT_PRESENCE
-	return true;
-#else
-	return false;
-#endif
-}
-
-
 #if !UE_BUILD_SHIPPING
 bool FUnixPlatformMisc::IsDebuggerPresent()
 {

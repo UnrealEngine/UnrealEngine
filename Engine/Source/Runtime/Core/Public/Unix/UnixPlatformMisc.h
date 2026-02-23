@@ -101,9 +101,6 @@ struct FUnixPlatformMisc : public FGenericPlatformMisc
 
 	static CORE_API FString GetPrimaryGPUBrand();
 
-	static CORE_API bool HasNonoptionalCPUFeatures();
-	static CORE_API bool NeedsNonoptionalCPUFeaturesCheck();
-
 	/**
 	 * Ungrabs input (useful before breaking into debugging)
 	 */

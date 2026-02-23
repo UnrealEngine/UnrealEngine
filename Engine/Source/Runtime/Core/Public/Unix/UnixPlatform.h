@@ -78,8 +78,6 @@ typedef FUnixPlatformTypes FPlatformTypes;
 
 #define PLATFORM_CODE_SECTION(Name)						__attribute__((section(Name)))
 
-#define PLATFORM_ENABLE_POPCNT_INTRINSIC				1
-
 // SOCK_CLOEXEC is available on Unix since 2.6.27
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(2,6,27)
 	#define PLATFORM_HAS_BSD_SOCKET_FEATURE_CLOSE_ON_EXEC	1
