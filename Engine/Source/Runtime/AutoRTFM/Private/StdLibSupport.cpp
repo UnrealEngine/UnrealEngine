@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstddef>
 #include <float.h>
 #include <functional>  // note: introduces additional math overloads
 #include <stdarg.h>
@@ -231,6 +232,26 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API FILE* RTFM___acrt_iob_func(unsigned
 			FContext* Context = FContext::Get();
 			Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 			return NULL;
+		}
+	}
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void RTFM___std_swap_ranges_trivially_swappable_noalias(
+	void* FirstA, void* LastA, void* FirstB) noexcept
+{
+	if (AUTORTFM_LIKELY(LastA > FirstA))
+	{
+		std::byte* PtrA = reinterpret_cast<std::byte*>(FirstA);
+		std::byte* PtrB = reinterpret_cast<std::byte*>(FirstB);
+		size_t const Size = reinterpret_cast<std::byte*>(LastA) - PtrA;
+		FContext* Context = FContext::Get();
+		Context->RecordWrite(PtrA, Size);
+		Context->RecordWrite(PtrB, Size);
+		for (size_t I = 0; I < Size; I++, PtrA++, PtrB++)
+		{
+			std::byte Tmp = *PtrA;
+			*PtrA = *PtrB;
+			*PtrB = Tmp;
 		}
 	}
 }

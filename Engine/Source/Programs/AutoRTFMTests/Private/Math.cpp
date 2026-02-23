@@ -12,7 +12,7 @@ namespace
 
 // Check calls Function outside a transaction, in an aborted transaction and
 // committed transaction. The value returned when called in the committed
-// transation is expected to match the value returned when called outside the
+// transaction is expected to match the value returned when called outside the
 // transaction.
 // Function must be the deterministic function with the signature 'T()'.
 template<typename FUNC>
