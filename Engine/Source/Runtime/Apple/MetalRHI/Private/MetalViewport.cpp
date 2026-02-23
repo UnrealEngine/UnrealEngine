@@ -138,8 +138,8 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 
 #endif
 
-static FCriticalSection ViewportsMutex;
-static TSet<FMetalViewport*> Viewports;
+FCriticalSection FMetalViewport::ViewportsMutex;
+TSet<FMetalViewport*> FMetalViewport::Viewports;
 
 FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat)
 	: Device(InDevice)

@@ -253,21 +253,45 @@ void FMetalDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rect
 }
 
 #if PLATFORM_IOS
-void FMetalDynamicRHI::RHIReadSurfaceDataDirect(FRHITexture* TextureRHI, FIntRect Rect, TArray<FColor>& OutData)
-{   
-	if (!ensure(TextureRHI)) return;
+bool FMetalDynamicRHI::RHIReadViewportDataDirect(uint32& OutWidth, uint32& OutHeight, TArray<FColor>& OutData)
+{
+	check(IsInGameThread());
 
-	FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(TextureRHI);
+	FMetalViewport* Viewport = nullptr;
+	{
+		FScopeLock Lock(&FMetalViewport::ViewportsMutex);
+		for (FMetalViewport* ViewportPtr : FMetalViewport::Viewports)
+		{
+			if (ViewportPtr)
+			{
+				Viewport = ViewportPtr;
+				break;
+			}
+		}
+	}
+
+	if (!Viewport)
+	{
+		// No viewport available to capture from.
+		return false;
+	}
+
+	FMetalSurface* BackBuffer = Viewport->GetBackBuffer(EMetalViewportAccessGame, {});
+	if (!BackBuffer)
+	{
+		// Could not retrieve the back buffer to capture from.
+		return false;
+	}
 
 	// allocate output space
-	const uint32 SizeX = Rect.Width();
-	const uint32 SizeY = Rect.Height();
-	OutData.SetNumUninitialized(SizeX * SizeY);
+	OutWidth = BackBuffer->GetDesc().Extent.X;
+	OutHeight = BackBuffer->GetDesc().Extent.Y;
+	OutData.SetNumUninitialized(OutWidth * OutHeight);
 
-	MTLTexturePtr Texture = Surface->Texture;
-    if(!Texture && EnumHasAnyFlags(Surface->GetDesc().Flags, TexCreate_Presentable))
+	MTLTexturePtr Texture = BackBuffer->Texture;
+    if(!Texture && EnumHasAnyFlags(BackBuffer->GetDesc().Flags, TexCreate_Presentable))
     {
-        Texture = Surface->GetCurrentTexture();
+        Texture = BackBuffer->GetCurrentTexture();
     }
 	
     if(!Texture)
@@ -275,15 +299,16 @@ void FMetalDynamicRHI::RHIReadSurfaceDataDirect(FRHITexture* TextureRHI, FIntRec
 		OutData.Empty();
 
 		UE_LOG(LogRHI, Error, TEXT("Trying to read from an uninitialised texture."));
-		
-        return;
+        return false;
     }
 
-	const uint32 Stride = GPixelFormats[Surface->GetDesc().Format].BlockBytes * SizeX;
-	const uint32 BytesPerImage = Stride * SizeY;
+	const uint32 Stride = GPixelFormats[BackBuffer->GetDesc().Format].BlockBytes * OutWidth;
+	const uint32 BytesPerImage = Stride * OutHeight;
 
-	MTL::Region Region(Rect.Min.X, Rect.Min.Y, SizeX, SizeY);
+	MTL::Region Region(0, 0, OutWidth, OutHeight);
 	Texture->getBytes(OutData.GetData(), Stride, BytesPerImage, Region, 0, 0);
+
+	return true;
 }
 #endif // PLATFORM_IOS
 

@@ -66,6 +66,9 @@ typedef void (^FMetalViewportPresentHandler)(uint32 CGDirectDisplayID, double Ou
 class FMetalViewport : public FRHIViewport
 {
 public:
+	static FCriticalSection ViewportsMutex;
+	static TSet<FMetalViewport*> Viewports;
+
 	FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat InFormat);
 	~FMetalViewport();
 
