@@ -1312,7 +1312,7 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 		// For non-native shader library we need to strip the metallib now
 		if (Job.bStripIndividualMetalLibs)
 		{
-			if (!StripMetalLib(SDK, LocalOutputMetalLibFilePath, LocalOutputMetalLibFilePath))
+			if (!StripMetalLib(SDK, LocalOutputMetalLibFilePath, LocalOutputMetalLibFilePath, true))
 			{
 				Job.Message = FString::Printf(TEXT("Failed to strip metallib %s"), *LocalOutputMetalLibFilePath);
 				return false;
@@ -1338,12 +1338,14 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 	return true;
 }
 
-bool FMetalCompilerToolchain::StripMetalLib(EAppleSDKType SDK, const FString& InMetalLibFilePath, const FString& OutMetalLibFilePath) const
+bool FMetalCompilerToolchain::StripMetalLib(EAppleSDKType SDK, const FString& InMetalLibFilePath, const FString& OutMetalLibFilePath, const bool bStripTypes) const
 {
 	UE_LOG(LogMetalShaderCompiler, Display, TEXT("Stripping lib %s Size: %lld"), *InMetalLibFilePath, IFileManager::Get().FileSize(*InMetalLibFilePath));
 	
+	FString StripTypesArg = bStripTypes ? FString(TEXT("-T")) : FString(); 
+	
 	// Strip
-	FString MetalStripParams = FString::Printf(TEXT("-S -T -o=\"%s\" \"%s\""), *OutMetalLibFilePath, *InMetalLibFilePath);
+	FString MetalStripParams = FString::Printf(TEXT("-S %s -o=\"%s\" \"%s\""), *StripTypesArg, *OutMetalLibFilePath, *InMetalLibFilePath);
 	
 	int32 ReturnCode = 0;
 	FString Results;

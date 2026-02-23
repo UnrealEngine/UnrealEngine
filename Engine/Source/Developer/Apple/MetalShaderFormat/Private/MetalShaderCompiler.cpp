@@ -1515,7 +1515,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 					
 					if (bStripLibs)
 					{
-						bSuccess = Toolchain->StripMetalLib(SDK, BatchOutputPath, BatchOutputPath);
+						bSuccess = Toolchain->StripMetalLib(SDK, BatchOutputPath, BatchOutputPath, false);
 					}
 				}
 
@@ -1655,7 +1655,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 			
 			if (bStripLibs)
 			{
-				bOK = Toolchain->StripMetalLib(SDK, LibraryPath, LibraryPath);
+				bOK = Toolchain->StripMetalLib(SDK, LibraryPath, LibraryPath, true);
 			}
 		}
 	}

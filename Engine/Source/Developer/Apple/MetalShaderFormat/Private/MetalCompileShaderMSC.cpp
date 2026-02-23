@@ -897,7 +897,7 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 			return;
 		}
 		
-		if (!FMetalCompilerToolchain::Get()->StripMetalLib(AppleSDKMac, MetalLibFilePath, MetalLibFilePath))
+		if (!FMetalCompilerToolchain::Get()->StripMetalLib(AppleSDKMac, MetalLibFilePath, MetalLibFilePath, false))
 		{
 			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to strip a metallib '%s'!"), *MetalLibFilePath);
 			Output.bSucceeded = false;
