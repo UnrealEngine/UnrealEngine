@@ -59,6 +59,9 @@ struct FPyWrapperArray : public FPyWrapperBase
 	/** Set the item at index N (equivalent to 'x[N] = v' in Python) */
 	static int SetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObject* InValue);
 
+	/** Removes the item at index N */
+	static int RemoveAt(FPyWrapperArray* InSelf, Py_ssize_t InIndex);
+
 	/** Does this container have an entry with the given value? (equivalent to 'v in x' in Python) */
 	static int Contains(FPyWrapperArray* InSelf, PyObject* InValue);
 
