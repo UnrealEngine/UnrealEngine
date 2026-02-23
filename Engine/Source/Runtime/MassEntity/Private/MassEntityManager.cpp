@@ -1565,6 +1565,42 @@ void FMassEntityManager::RemoveElementFromEntity(FMassEntityHandle Entity, TNotN
 	}
 }
 
+bool FMassEntityManager::SwapConstSharedFragmentForEntity(const FMassEntityHandle Entity, const FConstSharedStruct& InConstSharedFragment)
+{
+	CHECK_SYNC_API_RETURN(return false);
+
+	if (!ensureMsgf(InConstSharedFragment.IsValid(), TEXT("%hs parameter Fragment is expected to be valid"), __FUNCTION__))
+	{
+		return false;
+	}
+
+	checkf(ConstSharedFragmentsContainer.Find(InConstSharedFragment.GetScriptStruct())
+		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment"));
+
+	CheckIfEntityIsActive(Entity);
+
+	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetypeAsShared(Entity.Index).Get();
+	check(CurrentArchetype);
+
+	const UScriptStruct* FragmentType = InConstSharedFragment.GetScriptStruct();
+	if (!CurrentArchetype->GetCompositionBitSet().Contains(*FragmentType))
+	{
+		// Observers will get notify by the call to AddConstSharedFragmentToEntity
+		AddConstSharedFragmentToEntity(Entity, InConstSharedFragment);
+	}
+	else
+	{
+		// SetSharedFragmentsData won't notify observers so we have to do it here to allow observers to handle the change
+		ObserverManager.OnPreCompositionRemoved(Entity, FMassArchetypeCompositionDescriptor(FMassElementBitSet{*FragmentType}));
+
+		CurrentArchetype->SetSharedFragmentsData(Entity, MakeArrayView<FConstSharedStruct>({ InConstSharedFragment }));
+
+		ObserverManager.OnPostCompositionAdded(Entity, FMassElementBitSet(*FragmentType));
+	}
+
+	return true;
+}
+
 bool FMassEntityManager::AddConstSharedFragmentToEntity(const FMassEntityHandle Entity, const FConstSharedStruct& InConstSharedFragment)
 {
 	CHECK_SYNC_API_RETURN(return false);
@@ -1573,6 +1609,9 @@ bool FMassEntityManager::AddConstSharedFragmentToEntity(const FMassEntityHandle 
 	{
 		return false;
 	}
+
+	checkf(ConstSharedFragmentsContainer.Find(InConstSharedFragment.GetScriptStruct())
+		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment"));
 
 	CheckIfEntityIsActive(Entity);
 	
@@ -1672,6 +1711,9 @@ bool FMassEntityManager::AddSharedFragmentToEntity(const FMassEntityHandle Entit
 	{
 		return false;
 	}
+
+	checkf(SharedFragmentsContainer.Find(InSharedFragment.GetScriptStruct())
+		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateSharedFragment"));
 
 	CheckIfEntityIsActive(Entity);
 	

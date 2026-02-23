@@ -495,6 +495,15 @@ public:
 		return DoesEntityHaveElement(Entity, T::StaticStruct());
 	}
 
+	/**
+	 * Adds a new const shared fragment to the given entity if it doesn't have a shared fragment of the given type, 
+	 * moves it to its new archetype and notify observers.
+	 * In case a fragment of that type is already present, then it replaces it,
+	 * moves the entity to its new chunk within the archetype and notifies the observers.
+	 * @return whether the Fragment value is valid and successfully assigned to the entity (added or replaced)
+	 */
+	UE_API bool SwapConstSharedFragmentForEntity(const FMassEntityHandle EntityHandle, const FConstSharedStruct& InConstSharedFragment);
+
 	/** 
 	 * Adds a new const shared fragment to the given entity. Note that it only works if the given entity doesn't have
 	 * a shared fragment of the given type. The function will give a soft "pass" if the entity has the shared fragment

@@ -557,7 +557,7 @@ public:
 	 * @param NewArchetype the archetype to move to
 	 * @param SharedFragmentValuesOverride if provided will override all given Entity's shared fragment values
 	 */
-	void MoveEntityToAnotherArchetype(const FMassEntityHandle Entity, FMassArchetypeData& NewArchetype, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesOverride = nullptr);
+	void MoveEntityToAnotherArchetype(FMassEntityHandle Entity, FMassArchetypeData& NewArchetype, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesOverride = nullptr);
 
 	/**
 	 * Set all fragment sources data on specified entity, will check if there are fragment sources type that does not exist in the archetype
@@ -711,7 +711,7 @@ public:
 	void BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType);
 
 	template<typename TSharedStruct>
-	requires std::is_same_v<typename TRemoveReference<TSharedStruct>::Type, FSharedStruct> || std::is_same_v<typename TRemoveReference<TSharedStruct>::Type, FConstSharedStruct>
+	requires std::is_same_v<typename TDecay<TSharedStruct>::Type, FSharedStruct> || std::is_same_v<typename TDecay<TSharedStruct>::Type, FConstSharedStruct>
 	void SetSharedFragmentsData(const FMassEntityHandle Entity, const TArray<TSharedStruct>& SharedFragmentValueOverrides)
 	{
 		SetSharedFragmentsData<TSharedStruct>(Entity, MakeArrayView(SharedFragmentValueOverrides));
@@ -727,7 +727,7 @@ public:
 	 *    present in given archetypes FMassArchetypeSharedFragmentValues
 	 */
 	template<typename TSharedStruct>
-	requires std::is_same_v<TSharedStruct, FSharedStruct> || std::is_same_v<TSharedStruct, FConstSharedStruct>
+	requires std::is_same_v<typename TDecay<TSharedStruct>::Type, FSharedStruct> || std::is_same_v<typename TDecay<TSharedStruct>::Type, FConstSharedStruct>
 	void SetSharedFragmentsData(const FMassEntityHandle Entity, TArrayView<TSharedStruct> SharedFragmentValueOverrides)
 	{
 		FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(Entity.Index);

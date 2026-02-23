@@ -490,6 +490,8 @@ struct FMassArchetypeSharedFragmentValues
 	template<typename TSharedStruct>
 	void ReplaceSharedFragments(TArrayView<TSharedStruct> Fragments)
 	{
+		using FDecayedSharedStruct = TDecay<TSharedStruct>::Type;
+
 		DirtyHashCache();
 		for (const TSharedStruct& NewFragment : Fragments)
 		{
@@ -497,7 +499,7 @@ struct FMassArchetypeSharedFragmentValues
 			check(NewFragScriptStruct);
 
 			bool bEntryFound = false;
-			for (TSharedStruct& MyFragment : GetMutableFragmentsContainer<TSharedStruct>())
+			for (FDecayedSharedStruct& MyFragment : GetMutableFragmentsContainer<FDecayedSharedStruct>())
 			{
 				if (MyFragment.GetScriptStruct() == NewFragScriptStruct)
 				{
