@@ -136,7 +136,7 @@ const FString& FBuilderModule::GetVersionString() const
 		VersionString = FString::Printf(TEXT("%s_CONSTRAINED%s%s%s%s"), *FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER).ToString(EGuidFormats::DigitsWithHyphens),
 										NANITE_USE_UNCOMPRESSED_VERTEX_DATA ? TEXT("_UNCOMPRESSED") : TEXT(""),
 										bVoxelsSupported ? TEXT("_VOXEL2") : TEXT(""),
-										bAssembliesSupported ? TEXT("_ASSEMBLIES2") : TEXT(""),
+										bAssembliesSupported ? TEXT("_ASSEMBLIES3") : TEXT(""),
 										bBuildImposters ? TEXT("_IMPOSTERS") : TEXT(""));
 
 		VersionString.Appendf(TEXT("_METIS_%d_%d_%d"), METIS_VER_MAJOR, METIS_VER_MINOR, METIS_VER_SUBMINOR);
@@ -739,7 +739,7 @@ static void BuildFallbackMesh(
 		FallbackRelativeError = RayTracingFallbackBuildSettings->FallbackRelativeError;
 	}
 	const uint32 FallbackTargetNumTris = uint32((float)Intermediate.NumInputTriangles * FallbackPercentTriangles);
-	const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.ClusterDAG.SurfaceArea, InputMeshData.VertexBounds.GetSurfaceArea() ) );
+	const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.ClusterDAG.SurfaceArea, Intermediate.ClusterDAG.TotalBounds.GetSurfaceArea() ) );
 
 	const uint32 FallbackStartTime = FPlatformTime::Cycles();
 
