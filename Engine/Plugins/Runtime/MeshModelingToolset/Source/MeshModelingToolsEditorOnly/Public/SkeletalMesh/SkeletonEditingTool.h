@@ -316,7 +316,9 @@ private:
 	
 	int32 ParentIndex = INDEX_NONE;
 
-	TFunction<void()> PendingFunction;
+	TFunction<void()> PendingClickFunction;
+	TFunction<void()> PendingReleaseFunction;
+	TFunction<void()> DeferredFocusFunction;
 
 	TUniquePtr<UE::Geometry::FTriangleGroupTopology> Topology = nullptr;
 
