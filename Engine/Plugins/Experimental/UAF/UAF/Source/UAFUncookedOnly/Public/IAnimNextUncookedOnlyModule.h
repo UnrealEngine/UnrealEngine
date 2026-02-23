@@ -5,8 +5,11 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "RigVMCore/RigVMExternalVariable.h"
 
 template<typename T> struct TInstancedStruct;
+
+class UUAFRigVMAsset;
 
 namespace UE::UAF::UncookedOnly
 {
@@ -42,6 +45,15 @@ public:
 	// @param	InGuid			FGuid of the variable to retrieve the FName for
 	// @param	InObject		Object, supposed to be, containing the variable (UScriptStruct, UUAFRigVMAsset or UUAFRigVMAssetEditorData)
 	virtual FName GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const = 0;
+	
+	// Try and retrieve all local and referenced (through shared variable asset/struct(s)) variables for provided asset
+	// @param	InAsset			Asset to retrieve variables for
+	// @param	OutVariables	Output array of (referenced) external variables
+	virtual void GetExternalVariablesForAsset(const UUAFRigVMAsset* InAsset, TArray<FRigVMExternalVariable>& OutVariables) const = 0;
+	
+	// Whether an Asset its compiled data is out-of-date, indicating it should not be relied upon
+	// @param	InAsset			Asset to check for
+	virtual bool DoesAssetVariablesRequireCompilation(const UUAFRigVMAsset* InAsset) const = 0;
 #endif // WITH_EDITOR
 	
 	static IAnimNextUncookedOnlyModule& Get() { return FModuleManager::Get().LoadModuleChecked<IAnimNextUncookedOnlyModule>("UAFUncookedOnly"); }

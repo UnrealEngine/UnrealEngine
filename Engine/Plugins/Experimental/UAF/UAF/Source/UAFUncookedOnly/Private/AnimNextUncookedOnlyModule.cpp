@@ -140,8 +140,22 @@ FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject
 	
 	return NAME_None;
 }
-#endif // WITH_EDITOR
 
+void FModule::GetExternalVariablesForAsset(const UUAFRigVMAsset* InAsset, TArray<FRigVMExternalVariable>& OutVariables) const
+{
+	FUtils::GetExternalVariables(FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset), OutVariables);
+}
+
+bool FModule::DoesAssetVariablesRequireCompilation(const UUAFRigVMAsset* InAsset) const
+{
+	UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset);
+	
+	const bool bNeedsCompilation = !EditorData->bIsCompiling && (EditorData->bVMRecompilationRequired || EditorData->bVMRecompilationRequested);
+	const bool bVariablesNotYetCompiled = EditorData->bIsCompiling && !EditorData->bHasCompiledVariables;
+	
+	return bNeedsCompilation || bVariablesNotYetCompiled;
+}
+#endif // WITH_EDITOR
 }
 
 #undef LOCTEXT_NAMESPACE 

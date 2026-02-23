@@ -498,7 +498,7 @@ void FAnimNextParamType::ToString(FStringBuilderBase& InStringBuilder) const
 		case EValueType::Enum:
 			if(const UEnum* Enum = Cast<UEnum>(ValueTypeObject.Get()))
 			{
-				InStringBuilder.Append(TEXT("U"));
+				InStringBuilder.Append(TEXT("E"));
 				InStringBuilder.Append(Enum->GetName());
 			}
 			else

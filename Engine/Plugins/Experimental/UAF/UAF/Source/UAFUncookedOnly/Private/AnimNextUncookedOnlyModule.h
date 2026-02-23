@@ -27,6 +27,9 @@ private:
 #if WITH_EDITOR
 	virtual FGuid GetVariableGuidByName(const FName InName, const UObject* InObject) const override;
 	virtual FName GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const override;
+
+	virtual void GetExternalVariablesForAsset(const UUAFRigVMAsset* InAsset, TArray<FRigVMExternalVariable>& OutVariables) const override;
+	virtual bool DoesAssetVariablesRequireCompilation(const UUAFRigVMAsset* InAsset) const override;
 #endif // WITH_EDITOR
 
 	TMap<FName, TSharedPtr<IVariableBindingType>> VariableBindingTypes;

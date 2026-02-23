@@ -774,6 +774,7 @@ protected:
 	bool bSuspendCompilerReports = false;
 	bool bUpgradeDataInterfacesOnLoad = false;
 	bool bFunctionsPatched = false;
+	bool bHasCompiledVariables = false;
 };
 
 #undef UE_API

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "AnimNextAnimGraphTraitGraphTest.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
@@ -8,6 +9,26 @@ namespace UE::UAF::AnimGraph::Tests
 {
 	class FModule : public IModuleInterface
 	{
+	public:
+		virtual void StartupModule() override
+		{
+			// Register struct/class types required for contained tests
+			static UScriptStruct* const AllowedStructTypes[] =
+			{
+				FTestDerivedVector::StaticStruct()
+			};
+
+			FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
+			RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
+			
+			static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
+			{
+				{ UUAFSharedVariables::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			};
+
+			
+			RigVMRegistry.RegisterObjectTypes(AllowedObjectTypes);
+		}
 	};
 }
 

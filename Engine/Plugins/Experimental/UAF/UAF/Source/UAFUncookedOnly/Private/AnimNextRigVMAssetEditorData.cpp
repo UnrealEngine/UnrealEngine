@@ -1096,6 +1096,7 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 
 	bWarningsDuringCompilation = false;
 	bErrorsDuringCompilation = false;
+	bHasCompiledVariables = false;
 
 	RigGraphDisplaySettings.MinMicroSeconds = RigGraphDisplaySettings.LastMinMicroSeconds = DBL_MAX;
 	RigGraphDisplaySettings.MaxMicroSeconds = RigGraphDisplaySettings.LastMaxMicroSeconds = (double)INDEX_NONE;
@@ -1204,6 +1205,8 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 			AssetRegistry->AssetUpdateTags(Asset, EAssetRegistryTagsCaller::Fast);
 		}
 	}
+
+	checkf(bHasCompiledVariables, TEXT("Asset variables are expected to be compiled as part of compilation process"));
 }
 
 void UUAFRigVMAssetEditorData::GatherDefaultComponents(UUAFRigVMAsset* InAsset)
@@ -2346,6 +2349,12 @@ UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAni
 		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - type (%s) is not valid."), *InType.ToString()));
 		return nullptr;
 	}
+	
+	if (InType.ToRigVMTemplateArgument().IsUnknownType() || InType.ToRigVMTemplateArgument().IsWildCard())
+	{
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - type (%s) is not supported by RigVM."), *InType.ToString()));
+		return nullptr;
+	}
 
 	// Check for duplicate name
 	FName NewParameterName = InName;
@@ -3118,7 +3127,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 		{
 			InCompileContext.GetAssetCompileContext().Error(
 				Asset,
-				LOCTEXT("FailedToGenerateCombinedPropertyBag", "Failed to generate combined property bag for %s"), FText::FromName(Asset->GetFName())
+				LOCTEXT("FailedToGenerateCombinedPropertyBag", "Failed to generate combined property bag for {0}"), FText::FromName(Asset->GetFName())
 			);
 		}
 	 }

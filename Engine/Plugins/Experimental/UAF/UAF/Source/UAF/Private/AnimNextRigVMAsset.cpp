@@ -9,8 +9,11 @@
 #include "AnimNextRigVMFunctionData.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "Graph/RigUnit_AnimNextBeginExecution.h"
-#include "Modules/ModuleManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
+
+#if WITH_EDITOR
+#include "IAnimNextUncookedOnlyModule.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextRigVMAsset)
 
@@ -115,6 +118,19 @@ void UUAFRigVMAsset::PreDuplicate(FObjectDuplicationParameters& DupParams)
 TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFallbackToBlueprint) const
 {
 	TArray<FRigVMExternalVariable> ExternalVariables;
+#if WITH_EDITOR
+	UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule& UncookedModule = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get();
+	const bool bCompiledVariableDataOutOfDate = UncookedModule.DoesAssetVariablesRequireCompilation(this);
+	if (bCompiledVariableDataOutOfDate && bFallbackToBlueprint)
+	{
+		UncookedModule.GetExternalVariablesForAsset(this, ExternalVariables);
+		// Cannot rely on compiled property bag below as it might contain out-of-date information (e.g. removed or renamed variables, yet to be re-compiled)
+		return ExternalVariables;
+	}
+
+	// Using of CombinedPropertyBag data is only valid if its up-to-date (or assumed up to date bFallbackToBlueprint = false)
+	check(!bCompiledVariableDataOutOfDate || !bFallbackToBlueprint);
+#endif // WITH_EDITOR
 
 	if(const UPropertyBag* PropertyBag = CombinedPropertyBag.GetPropertyBagStruct())
 	{
