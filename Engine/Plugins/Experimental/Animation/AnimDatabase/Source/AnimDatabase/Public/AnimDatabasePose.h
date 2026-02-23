@@ -416,7 +416,7 @@ namespace UE::AnimDatabase
 		 * @param InPoseLocalBoneData		Input Local Bone Transforms of shape (FrameNum, BoneIndicesNum)
 		 * @param InPoseRootData			Input Root Transforms of shape (FrameNum)
 		 * @param BoneParents				Input Bone Parents Array of shape (BoneNum)
-		 * @param BoneIndices				Input Bone Parents Array of shape (BoneIndicesNum)
+		 * @param BoneIndices				Input Bone Indices Array of shape (BoneIndicesNum)
 		 */
 		UE_API void ForwardKinematics(
 			const FPoseGlobalBoneDataView& OutPoseGlobalBoneData,
@@ -438,6 +438,28 @@ namespace UE::AnimDatabase
 			const FPoseLocalBoneDataConstView& InPoseLocalBoneData,
 			const FPoseRootDataConstView& InPoseRootData,
 			const TLearningArrayView<1, const int32> BoneParents);
+
+		/**
+		 * Compute Forward Kinematics on a subset of bones to produce global transforms from local transforms.
+		 *
+		 * The OutPoseGlobalBoneData and InPoseLocalBoneData parameters are expected to be allocated for just the subset of bones being used, which
+		 * is then provided by BoneIndices. The BoneParents array however should still refer to bone indices in the full reference skeleton. All
+		 * required parent bones must be present in BoneIndices.
+		 *
+		 * @param OutPoseGlobalBoneData		Output Global Bone Transforms of shape (FrameNum, BoneIndicesNum)
+		 * @param InPoseLocalBoneData		Input Local Bone Transforms of shape (FrameNum, BoneIndicesNum)
+		 * @param InPoseRootData			Input Root Transforms of shape (FrameNum)
+		 * @param BoneParents				Input Bone Parents Array of shape (BoneNum)
+		 * @param BoneIndices				Input Bone Indices Array of shape (BoneIndicesNum)
+		 * @param BonesToUpdate				Which bones to compute the global transforms for
+		 */
+		UE_API void ForwardKinematicsPartial(
+			const FPoseGlobalBoneDataView& OutPoseGlobalBoneData,
+			const FPoseLocalBoneDataConstView& InPoseLocalBoneData,
+			const FPoseRootDataConstView& InPoseRootData,
+			const TLearningArrayView<1, const int32> BoneParents,
+			const UE::Learning::FIndexSet BoneIndices,
+			const UE::Learning::FIndexSet BonesToUpdate);
 
 		/**
 		 * Computes the bone indices which are different from the reference pose transforms in the given pose data
@@ -618,6 +640,264 @@ namespace UE::AnimDatabase
 
 		/** Recomputes Velocities using finite difference assuming the first dimension is frames */
 		UE_API void RecomputeVelocities(const FPoseRootDataView& InOutRootData, const float DeltaTime);
+
+		/** Teleport some pose data to a new location and rotation. Adjusts the velocities appropriately. */
+		UE_API void Teleport(
+			const FPoseRootDataView& InOutRootData,
+			const TLearningArrayView<1, const FVector> RootLocations,
+			const TLearningArrayView<1, const FQuat4f> RootRotations);
+
+		/** Blend root data using a given alpha value */
+		UE_API void BlendRoot(
+			const FPoseRootDataView& OutPoseData,
+			const FPoseRootDataConstView& InPoseA,
+			const FPoseRootDataConstView& InPoseB,
+			const float Alpha);
+
+		/** Integrates the root location and rotation using the velocities. */
+		UE_API void IntegrateRoot(const FPoseRootDataView& InOutRootData, const float DeltaTime);
+
+		/** Blend pose data of two poses, ensuring to blend via the given set of rotations. Updates the blend via rotations. */
+		UE_API void BlendVia(
+			const FPoseLocalBoneDataView& OutPoseData,
+			const TLearningArrayView<2, FQuat4f> InOutViaRotations,
+			const FPoseLocalBoneDataConstView& InPoseA,
+			const FPoseLocalBoneDataConstView& InPoseB,
+			const float Alpha);
+
+		/** Fit extrapolation half-lives given source and target pose data */
+		UE_API void FitExtrapolationHalfLives(
+			const TLearningArrayView<2, FVector3f> OutBoneLocationHalfLives,
+			const TLearningArrayView<2, FVector3f> OutBoneRotationHalfLives,
+			const TLearningArrayView<2, FVector3f> OutBoneScaleHalfLives,
+			const FPoseLocalBoneDataConstView& InPoseSource,
+			const FPoseLocalBoneDataConstView& InPoseTarget,
+			const float ExtrapolationHalfLife = 1.0f,
+			const float ExtrapolationHalfLifeMin = 0.05f,
+			const float ExtrapolationHalfLifeMax = 1.0f,
+			const float MaxLinearVelocity = 500.0f,
+			const float MaxAngularVelocity = UE_TWO_PI,
+			const float MaxScalarVelocity = 4.0f);
+
+		/** Extrapolate the root data forward given a half-life */
+		UE_API void ExtrapolateRoot(
+			const FPoseRootDataView& OutPoseData,
+			const FPoseRootDataConstView& InPoseData,
+			const float Time,
+			const float RootHalfLife = 1.0f);
+
+		/** Extrapolate pose data forward in time given sets of half-lives */
+		UE_API void Extrapolate(
+			const FPoseLocalBoneDataView& OutPoseData,
+			const FPoseLocalBoneDataConstView& InPoseData,
+			const float Time,
+			const TLearningArrayView<2, const FVector3f> BoneLocationHalfLives,
+			const TLearningArrayView<2, const FVector3f> BoneRotationHalfLives,
+			const TLearningArrayView<2, const FVector3f> BoneScaleHalfLives);
+
+		/** Fit inertialization offsets to the provided root data */
+		UE_API void FitInertializationOffsetsRoot(
+			const FPoseRootDataView& OutOffsetPose,
+			const FPoseRootDataConstView& InPoseSource,
+			const FPoseRootDataConstView& InPoseTarget);
+
+		/** Apply inertialization offsets to the given root data */
+		UE_API void ApplyInertializationOffsetsRoot(
+			const FPoseRootDataView& OutFinalPose,
+			const FPoseRootDataConstView& InOffsetPose,
+			const FPoseRootDataConstView& InPoseTarget,
+			const float BlendTime,
+			const float BlendDuration);
+
+		/** Fit inertialization offsets to the provided pose data */
+		UE_API void FitInertializationOffsets(
+			const FPoseLocalBoneDataView& OutOffsetPose,
+			const FPoseLocalBoneDataConstView& InPoseSource,
+			const FPoseLocalBoneDataConstView& InPoseTarget);
+
+		/** Apply inertialization offsets to the given pose data */
+		UE_API void ApplyInertializationOffsets(
+			const FPoseLocalBoneDataView& OutFinalPose,
+			const FPoseLocalBoneDataConstView& InOffsetPose,
+			const FPoseLocalBoneDataConstView& InPoseTarget,
+			const float BlendTime,
+			const float BlendDuration);
+
+		/** Fit inertialization offsets to the provided attribute data */
+		UE_API void FitInertializationOffsetsAttributes(
+			const FPoseAttributeDataView& OutOffsetPose,
+			const FPoseAttributeDataConstView& InPoseSource,
+			const FPoseAttributeDataConstView& InPoseTarget);
+
+		/** Apply inertialization offsets to the given attribute data */
+		UE_API void ApplyInertializationOffsetsAttributes(
+			const FPoseAttributeDataView& OutFinalPose,
+			const FPoseAttributeDataConstView& InOffsetPose,
+			const FPoseAttributeDataConstView& InPoseTarget,
+			const float BlendTime,
+			const float BlendDuration);
+
+		/** Update root data in-place using a mix of integrating the velocity and the next target pose */
+		UE_API void UpdateInplaceUsingVelocityIntegrationMix(
+			const FPoseRootDataView& InOutPose,
+			const FPoseRootDataConstView& InTargetPose,
+			const float DeltaTime,
+			const float VelocityAlpha = 0.25f);
+
+		/** Update pose data in-place using a mix of integrating the velocity and the next target pose */
+		UE_API void UpdateInplaceUsingVelocityIntegrationMix(
+			const FPoseLocalBoneDataView& InOutPose,
+			const FPoseLocalBoneDataConstView& InTargetPose,
+			const float DeltaTime,
+			const float VelocityAlpha = 0.25f);
+
+		/** Update pose data in-place using a mix of integrating the velocity and the next target pose */
+		UE_API void DampInplaceUsingVelocityIntegrationMix(
+			const FPoseLocalBoneDataView& InOutPose,
+			const FPoseLocalBoneDataConstView& InTargetPose,
+			const float DeltaTime,
+			const float PoseSmoothingTime = 0.2f);
+
+		/** Update pose data in-place using an adaptive mix of integrating the velocity and the next target pose based on the absolute velocity magnitude */
+		UE_API void DampInplaceUsingAdaptiveVelocityIntegrationMix(
+			const FPoseLocalBoneDataView& InOutPose,
+			const FPoseLocalBoneDataConstView& InTargetPose,
+			const float DeltaTime,
+			const float MinPoseSmoothingTime = 0.0f,
+			const float MaxPoseSmoothingTime = 0.25f,
+			const float LinearVelocitySmoothingThreshold = 5.0f,
+			const float AngularVelocitySmoothingThreshold = UE_PI / 8.0f,
+			const float ScalarVelocitySmoothingThreshold = 0.5f);
+
+		/** Update pose data representing a sequence of frames in-place using an adaptive mix of integrating the velocity and the next target pose based on the absolute velocity magnitude */
+		UE_API void DampFramesInplaceUsingAdaptiveVelocityIntegrationMix(
+			const FPoseLocalBoneDataView& InOutPoses,
+			const float DeltaTime,
+			const float MinPoseSmoothingTime = 0.0f,
+			const float MaxPoseSmoothingTime = 0.25f,
+			const float LinearVelocitySmoothingThreshold = 5.0f,
+			const float AngularVelocitySmoothingThreshold = UE_PI / 8.0f,
+			const float ScalarVelocitySmoothingThreshold = 0.5f);
+
+		/** Helper functions for performing contact pinning */
+		namespace ContactPinning
+		{
+			/** Const View of Contact States */
+			struct FContactStateConstView
+			{
+				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
+				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
+				UE_API FContactStateConstView Slice(const int32 FrameStart, const int32 FrameNum) const;
+
+				TLearningArrayView<2, const bool> Locked;
+				TLearningArrayView<2, const float> TimeSinceTransition;
+				TLearningArrayView<2, const FVector> Position;
+				TLearningArrayView<2, const FVector3f> Velocity;
+				TLearningArrayView<2, const FVector> Point;
+				TLearningArrayView<2, const FVector3f> OffsetPosition;
+				TLearningArrayView<2, const FVector3f> OffsetVelocity;
+			};
+
+			/** Non-Const View of Contact States */
+			struct FContactStateView
+			{
+				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
+				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
+				UE_API FContactStateView Slice(const int32 FrameStart, const int32 FrameNum) const;
+
+				TLearningArrayView<2, bool> Locked;
+				TLearningArrayView<2, float> TimeSinceTransition;
+				TLearningArrayView<2, FVector> Position;
+				TLearningArrayView<2, FVector3f> Velocity;
+				TLearningArrayView<2, FVector> Point;
+				TLearningArrayView<2, FVector3f> OffsetPosition;
+				TLearningArrayView<2, FVector3f> OffsetVelocity;
+			};
+
+			/** Contact State data */
+			struct FContactState
+			{
+				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
+				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
+				UE_API void Resize(const int32 FrameNum, const int32 BoneNum);
+				UE_API bool IsEmpty() const;
+				UE_API void Empty();
+
+				UE_API FContactStateView View();
+				UE_API FContactStateConstView ConstView() const;
+				UE_API FContactStateView Slice(const int32 FrameStart, const int32 FrameNum);
+				UE_API FContactStateConstView ConstSlice(const int32 FrameStart, const int32 FrameNum) const;
+
+				TLearningArray<2, bool> Locked;
+				TLearningArray<2, float> TimeSinceTransition;
+				TLearningArray<2, FVector> Position;
+				TLearningArray<2, FVector3f> Velocity;
+				TLearningArray<2, FVector> Point;
+				TLearningArray<2, FVector3f> OffsetPosition;
+				TLearningArray<2, FVector3f> OffsetVelocity;
+			};
+
+			/** Contact look-at IK helper function */
+			UE_API void ContactLookAtIK(
+				FQuat4f& InOutBoneRotation,
+				const FQuat4f GlobalParentRotation,
+				const FQuat4f GlobalRotation,
+				const FVector GlobalPosition,
+				const FVector ChildPosition,
+				const FVector TargetPosition,
+				const float Eps = 1e-5f);
+
+			/** Contact two-bone IK helper function */
+			UE_API void ContactTwoBoneIK(
+				FQuat4f& BoneRootLocalRotation,
+				FQuat4f& BoneMidLocalRotation,
+				const FVector BoneRoot,
+				const FVector BoneMid,
+				const FVector BoneEnd,
+				const FVector Target,
+				const FVector3f RotationAxis,
+				const FQuat4f BoneRootGlobalRotation,
+				const FQuat4f BoneMidGlobalRotation,
+				const FQuat4f BoneParentGlobalRotation,
+				const float MaxLengthBuffer = 1.0f);
+
+			/** Resets the contact pinning state given the pose data and toe indices */
+			UE_API void ResetContactPinning(
+				const FContactStateView& OutContactState,
+				const FPoseGlobalBoneDataConstView& InPoseGlobalBoneData,
+				const TArrayView<const int32> ToeBoneIndices);
+
+			/** Contact pinning settings */
+			struct FContactPinningSettings
+			{
+				float BlendTime = 0.25f;
+				float LockRadius = 5.0f;
+				float UnlockRadius = 20.0f;
+				float ContactHeight = 0.0f;
+				float MinToeHeight = 0.0f;
+				float MinAnkleHeight = 7.0f;
+				float ToeLength = 5.0f;
+				float HyperExtensionLimit = 0.5f;
+			};
+
+			/** Updates the contact pinning state using the provided pose data, bone indices, and settings */
+			UE_API void UpdateContactPinning(
+				const FContactStateView& InOutContactState,
+				const FPoseGlobalBoneDataView& InOutPoseGlobalBoneData,
+				const FPoseLocalBoneDataView& InOutPoseLocalBoneData,
+				const FPoseRootDataConstView& InPoseRootData,
+				const FPoseAttributeDataConstView& InPoseAttributeData,
+				const TArrayView<const int32> InBoneParents,
+				const TArrayView<const int32> ContactStateAttributeIndices,
+				const TArrayView<const int32> PelvisBoneIndices,
+				const TArrayView<const int32> HipBoneIndices,
+				const TArrayView<const int32> KneeBoneIndices,
+				const TArrayView<const int32> AnkleBoneIndices,
+				const TArrayView<const int32> ToeBoneIndices,
+				const TArrayView<const FVector3f> KneeSideVectors,
+				const float DeltaTime,
+				const FContactPinningSettings& Settings = FContactPinningSettings());
+		}
 	}
 
 	//--------------------------------------------------

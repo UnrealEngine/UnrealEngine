@@ -547,7 +547,7 @@ namespace UE::AnimDatabase::Editor
 
 		for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 		{
-			if (PreviewScene->GetPoseableMeshComponent(CharacterIdx)->GetSkinnedAsset() != nullptr)
+			if (PreviewScene->GetPoseableMeshComponent(CharacterIdx)->GetSkinnedAsset())
 			{
 				for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 				{
@@ -556,11 +556,10 @@ namespace UE::AnimDatabase::Editor
 						(FVector)PoseState.PoseGlobalBoneData->BoneLocations[CharacterIdx][BoneIdx],
 						(FVector)PoseState.PoseGlobalBoneData->BoneScales[CharacterIdx][BoneIdx]);
 
-					const FName BoneName = Database->GetSkeleton()->GetReferenceSkeleton().GetBoneName(BoneIdx);
-					PreviewScene->GetPoseableMeshComponent(CharacterIdx)->SetBoneTransformByName(BoneName, BoneTransform, EBoneSpaces::WorldSpace);
+					PreviewScene->GetPoseableMeshComponent(CharacterIdx)->SetBoneTransformByName(Database->GetBoneName(BoneIdx), BoneTransform, EBoneSpaces::WorldSpace);
 				}
 
-				PreviewScene->GetPoseableMeshComponent(CharacterIdx)->RefreshBoneTransforms(nullptr);
+				PreviewScene->GetPoseableMeshComponent(CharacterIdx)->RefreshBoneTransforms();
 			}
 		}
 
