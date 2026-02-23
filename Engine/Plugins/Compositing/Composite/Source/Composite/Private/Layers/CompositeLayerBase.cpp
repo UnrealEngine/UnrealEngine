@@ -5,28 +5,29 @@
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	// Ensure instances are always transactional
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		SetFlags(RF_Transactional);
-	}
-
-#if WITH_EDITOR
-	Name = GetClass()->GetName();
-	
-	const int32 NameNumber = GetFName().GetNumber();
-	if (NameNumber > 1)
-	{
-		Name.AppendInt(NameNumber);
-	}
-#endif
+	// Marked RF_Transactional if non-CDO in parent UCompositePassBase
 }
 
 UCompositeLayerBase::~UCompositeLayerBase() = default;
+
+void UCompositeLayerBase::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	const bool bDeprecatedNameMigration = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::Composite_LayerNameDeprecation;
+
+	if (bDeprecatedNameMigration && !Name_DEPRECATED.IsEmpty() && (DisplayName.IsEmpty() || DisplayName == GetClass()->GetName()))
+	{
+		DisplayName = Name_DEPRECATED;
+	}
+#endif
+}
 
 void UCompositeLayerBase::BeginDestroy()
 {
@@ -75,14 +76,13 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 }
 #endif //WITH_EDITOR
 
-bool UCompositeLayerBase::IsEnabled() const
+bool UCompositeLayerBase::GetProxy(
+	const UE::CompositeCore::FPassInputDecl& /*InputDecl*/,
+	FCompositeTraversalContext& /*InContext*/,
+	FSceneRenderingBulkObjectAllocator& /*InFrameAllocator*/,
+	FCompositeCorePassProxy*& /*OutProxy*/) const
 {
-	return bIsEnabled;
-}
-
-void UCompositeLayerBase::SetEnabled(bool bInEnabled)
-{
-	bIsEnabled = bInEnabled;
+	return false;
 }
 
 void UCompositeLayerBase::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent, TArrayView<TSoftObjectPtr<AActor>> InActors)

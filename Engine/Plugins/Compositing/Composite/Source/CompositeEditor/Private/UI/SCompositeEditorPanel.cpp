@@ -235,7 +235,8 @@ void SCompositeEditorPanel::SelectObjects(const TArray<UObject*>& InSelection)
 			CompositeActorsAndLayers.Add(Object);
 		}
 
-		if (UCompositePassBase* Pass = Cast<UCompositePassBase>(Object))
+		UCompositePassBase* Pass = Cast<UCompositePassBase>(Object);
+		if (Pass && !Pass->IsA<UCompositeLayerBase>())
 		{
 			if (UCompositeLayerBase* ParentLayer = Pass->GetTypedOuter<UCompositeLayerBase>())
 			{

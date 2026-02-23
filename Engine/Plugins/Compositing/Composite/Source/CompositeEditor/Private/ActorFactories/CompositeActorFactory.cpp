@@ -35,10 +35,10 @@ void UCompositeActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 		NewLayers.Add(NewObject<UCompositeLayerShadowReflection>(CompositeActor, TEXT("ShadowReflectionLayer"), RF_Transactional));
 		NewLayers.Add(NewObject<UCompositeLayerPlate>(CompositeActor, TEXT("PlateLayer"), RF_Transactional));
 
-		// Assign default Name value to all layers
+		// Assign default display name value to all layers
 		for (TObjectPtr<UCompositeLayerBase>& Layer : NewLayers)
 		{
-			Layer->Name = Layer->GetName();
+			Layer->SetDisplayName(Layer->GetName());
 		}
 
 		// By default, we disable the shadow reflection catcher due to its significant added cost.

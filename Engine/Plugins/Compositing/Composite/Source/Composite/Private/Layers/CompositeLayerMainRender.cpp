@@ -12,7 +12,7 @@ UCompositeLayerMainRender::UCompositeLayerMainRender(const FObjectInitializer& O
 
 UCompositeLayerMainRender::~UCompositeLayerMainRender() = default;
 
-bool UCompositeLayerMainRender::GetProxy(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositeLayerMainRender::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
 

@@ -340,44 +340,45 @@ private:
 		constexpr bool bCloseMenuAfterSelection = true;
 		FMenuBuilder MenuBuilder(bCloseMenuAfterSelection, nullptr);
 
-		TArray<UClass*> BaseLayerTypes;
+		TArray<UClass*> BasePassTypes;
 		const bool bRecursive = false;
-		GetDerivedClasses(UCompositePassBase::StaticClass(), BaseLayerTypes, bRecursive);
+		GetDerivedClasses(UCompositePassBase::StaticClass(), BasePassTypes, bRecursive);
 
 		auto ShouldSkipClass = [](const UClass* InClass)
 			{
 				constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
 				return InClass->HasAnyClassFlags(InvalidClassFlags) ||
+					InClass->IsChildOf(UCompositeLayerBase::StaticClass()) ||
 					InClass->GetName().StartsWith(TEXT("SKEL_")) ||
 					InClass->GetName().StartsWith(TEXT("REINST_"));
 			};
 		
-		// Add the native child classes of UCompositeLayerBase to the menu first
-		for (const UClass* BaseLayerType : BaseLayerTypes)
+		// Add the native child classes of UCompositePassBase to the menu first
+		for (const UClass* BasePassType : BasePassTypes)
 		{
-			if (ShouldSkipClass(BaseLayerType))
+			if (ShouldSkipClass(BasePassType))
 			{
 				continue;
 			}
 
 			if (OnFilterNewPassType.IsBound())
 			{
-				if (OnFilterNewPassType.Execute(BaseLayerType))
+				if (OnFilterNewPassType.Execute(BasePassType))
 				{
 					continue;
 				}
 			}
 			
 			MenuBuilder.AddMenuEntry(
-				BaseLayerType->GetDisplayNameText(),
+				BasePassType->GetDisplayNameText(),
 				TAttribute<FText>(),
-				FSlateIconFinder::FindIconForClass(BaseLayerType),
-				FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, BaseLayerType)));
+				FSlateIconFinder::FindIconForClass(BasePassType),
+				FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, BasePassType)));
 		}
 				
 		// Add any blueprint derived classes in a new section of the menu
 		bool bHasAddedSeparator = false;
-		for (const UClass* BaseLayerType : BaseLayerTypes)
+		for (const UClass* BaseLayerType : BasePassTypes)
 		{
 			TArray<UClass*> ChildLayerTypes;
 			GetDerivedClasses(BaseLayerType, ChildLayerTypes);
@@ -391,7 +392,7 @@ private:
 
 				if (OnFilterNewPassType.IsBound())
 				{
-					if (OnFilterNewPassType.Execute(BaseLayerType))
+					if (OnFilterNewPassType.Execute(ChildLayerType))
 					{
 						continue;
 					}
@@ -1467,6 +1468,11 @@ void SCompositePassTree::OnFilterChanged()
 
 void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 {
+	if (!IsValid(InPassClass) || InPassClass->IsChildOf<UCompositeLayerBase>())
+	{
+		return;
+	}
+
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
 	if (SelectedItems.IsEmpty())
 	{
@@ -1525,6 +1531,11 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 
 bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
 {
+	if (!IsValid(InPassType) || InPassType->IsChildOf<UCompositeLayerBase>())
+	{
+		return true;
+	}
+
 	// Filter out Distortion passes as those are implicitly added when there is a lens file on the composite actor camera
 	if (InPassType->IsChildOf<UCompositePassDistortion>())
 	{
@@ -1736,7 +1747,7 @@ public:
 
 	virtual bool CanCreateClass(UClass* ObjectClass, bool& bOmitSubObjs) const override
 	{
-		return ObjectClass->IsChildOf(UCompositePassBase::StaticClass());
+		return ObjectClass->IsChildOf(UCompositePassBase::StaticClass()) && !ObjectClass->IsChildOf(UCompositeLayerBase::StaticClass());
 	}
 
 	virtual void ProcessConstructedObject(UObject* NewObject) override
@@ -1745,7 +1756,10 @@ public:
 
 		if (UCompositePassBase* Pass = Cast<UCompositePassBase>(NewObject))
 		{
-			CompositePasses.Add(Pass);
+			if (!Pass->IsA<UCompositeLayerBase>())
+			{
+				CompositePasses.Add(Pass);
+			}
 		}
 	}
 

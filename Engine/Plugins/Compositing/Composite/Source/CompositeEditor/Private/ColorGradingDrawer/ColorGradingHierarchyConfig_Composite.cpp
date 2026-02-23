@@ -21,7 +21,7 @@ TArray<FObjectMixerEditorActorSubObject> FColorGradingHierarchyConfig_Composite:
 			{
 				FObjectMixerEditorActorSubObject SubObject;
 				SubObject.Object = CompositeLayer;
-				SubObject.DisplayName = FText::FromString(!CompositeLayer->Name.IsEmpty() ? CompositeLayer->Name : CompositeLayer->GetName());
+				SubObject.DisplayName = FText::FromString(!CompositeLayer->GetDisplayName().IsEmpty() ? CompositeLayer->GetDisplayName() : CompositeLayer->GetName());
 				SubObject.bIncludeObjectStack = true;
 				
 				SubObjects.Add(SubObject);

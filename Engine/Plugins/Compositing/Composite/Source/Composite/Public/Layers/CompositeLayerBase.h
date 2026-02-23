@@ -4,7 +4,6 @@
 
 #include "CoreTypes.h"
 #include "Containers/ContainersFwd.h"
-#include "UObject/Object.h"
 
 #include "Passes/CompositePassBase.h"
 #include "Passes/CompositeCorePassMergeProxy.h"
@@ -16,9 +15,9 @@
 class ACompositeActor;
 class UWorld;
 
-/** Base class for defining a pass object, and its associated render proxy. */
+/** Base class for defining a composite layer object, and its associated render proxy. */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
-class UCompositeLayerBase : public UObject
+class UCompositeLayerBase : public UCompositePassBase
 {
 	GENERATED_BODY()
 
@@ -30,10 +29,11 @@ public:
 	UE_API virtual ~UCompositeLayerBase();
 
 	//~ Begin UObject Interface
+	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject Interface
@@ -58,16 +58,8 @@ public:
 	*/
 	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) {}
 
-	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
-	UE_API virtual bool GetProxy(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
-
-	/** Get the enabled state. */
-	UFUNCTION(BlueprintGetter)
-	UE_API virtual bool IsEnabled() const;
-
-	/** Set the enabled state. */
-	UFUNCTION(BlueprintSetter)
-	UE_API virtual void SetEnabled(bool bInEnabled);
+	/** Getter function to override, returning layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
+	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
 protected:
 	/** Convenience function to update scene capture primitive components, depending on the scene capture primitive render mode. */
@@ -82,19 +74,14 @@ public:
 	bool bIsSolo = false;
 
 #if WITH_EDITORONLY_DATA
-	/** Pass layer name. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "1"))
-	FString Name;
+	/** Deprecated layer display name, use UCompositePassBase::DisplayName. */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use DisplayName instead."))
+	FString Name_DEPRECATED;
 #endif
 
 	/** Merge operation applied on Input0 with Input1. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "3"))
 	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
-
-protected:
-	/** Whether or not the pass is enabled. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Category = "", meta = (DisplayPriority = "2"))
-	bool bIsEnabled = true;
 
 	/** Convenience function to register post-processing child passes. */
 	void AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;

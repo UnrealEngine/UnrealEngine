@@ -179,7 +179,7 @@ private:
 				
 			if (UCompositeLayerBase* CompositeLayer = InItem->GetCompositeLayer())
 			{
-				OutStrings.Add(CompositeLayer->Name);
+				OutStrings.Add(CompositeLayer->GetDisplayName());
 				OutStrings.Add(CompositeLayer->GetClass()->GetDisplayNameText().ToString());
 			}
 		}));
@@ -336,7 +336,7 @@ private:
 			{
 				if (UCompositeLayerBase* CompositeLayer = PinnedItem->GetCompositeLayer())
 				{
-					const FString LayerName = !CompositeLayer->Name.IsEmpty() ? CompositeLayer->Name : CompositeLayer->GetName();
+					const FString LayerName = !CompositeLayer->GetDisplayName().IsEmpty() ? CompositeLayer->GetDisplayName() : CompositeLayer->GetName();
 					const FSlateBrush* LayerIcon = FSlateIconFinder::FindIconForClass(CompositeLayer->GetClass()).GetIcon();
 					SetToolTip(FText::FromString(LayerName), LayerIcon);
 				}
@@ -655,13 +655,13 @@ private:
 		{
 			if (UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
 			{
-				if (CompositeLayer->Name.IsEmpty())
+				if (CompositeLayer->GetDisplayName().IsEmpty())
 				{
-					// Display the UObject name for the layer if its Name property is empty.
+					// Display the UObject name for the layer if its display name is empty.
 					return FText::FromString(CompositeLayer->GetName());
 				}
 			
-				return FText::FromString(CompositeLayer->Name);
+				return FText::FromString(CompositeLayer->GetDisplayName());
 			}
 
 			// In the case where there is a valid layer index, but the layer itself is null
@@ -686,7 +686,7 @@ private:
 				FScopedTransaction SetLayerNameTransaction(LOCTEXT("SetLayerNameTransaction", "Set Layer Name"));
 				CompositeLayer->Modify();
 
-				CompositeLayer->Name = InNewName.ToString();
+				CompositeLayer->SetDisplayName(InNewName.ToString());
 				return;
 			}
 

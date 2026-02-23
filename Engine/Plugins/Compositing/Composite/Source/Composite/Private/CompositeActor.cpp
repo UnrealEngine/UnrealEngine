@@ -111,7 +111,8 @@ namespace UE
 					}
 
 					FCompositeCorePassProxy* OutProxy;
-					if (Layer->GetProxy(Context, InFrameAllocator, OutProxy))
+					UE::CompositeCore::FPassInputDecl LayerInputDecl;
+					if (Layer->GetProxy(LayerInputDecl, Context, InFrameAllocator, OutProxy))
 					{
 						OutProxies.Add(OutProxy);
 						Context.bIsFirstPass = false;

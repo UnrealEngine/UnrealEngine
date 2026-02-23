@@ -778,5 +778,8 @@ FORTNITE_MAIN_VERSION(AnimSequenceTransformProviderBounds, 254)
 // UEnum now have Underlyingtype
 FORTNITE_MAIN_VERSION(EnumUnderlyingType, 255)
 
+// Composite layer name deprecation
+FORTNITE_MAIN_VERSION(Composite_LayerNameDeprecation, 256)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
