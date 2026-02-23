@@ -69,7 +69,7 @@ public:
 	// if Cameras is empty, it considers all distances to be zero for update purposes:
 	//   - it won't evict anything for distance
 	//   - it will not start tracking (building grass maps) for any components
-	void AmortizedUpdateGrassMaps(const TArray<FVector>& Cameras, bool bPrioritizeCreation, bool bAllowStartGrassMapGeneration);
+	void AmortizedUpdateGrassMaps(const TArray<FVector>& Cameras, bool bPrioritizeCreation, bool bAllowStartGrassMapGeneration, bool bAnyLandscapeActorHasGrassEnabled);
 
 	// synchronous build of grassmaps for a specific set of components
 	// returns true if it successfully makes all LandscapeComponents have up to date Grass Maps.

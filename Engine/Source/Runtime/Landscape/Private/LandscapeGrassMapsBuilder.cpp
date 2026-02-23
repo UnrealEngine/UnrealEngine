@@ -786,7 +786,8 @@ bool FLandscapeGrassMapsBuilder::CanCurrentlyRender() const
 void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 	const TArray<FVector>& Cameras,
 	bool bPrioritizeCreation,
-	bool bAllowStartGrassMapGeneration)
+	bool bAllowStartGrassMapGeneration,
+	bool bAnyLandscapeActorHasGrassEnabled)
 {
 #if !WITH_EDITOR
 	if (!GGrassMapUseRuntimeGeneration) // in cooked builds, we don't run any updates at all unless runtime generation is enabled
@@ -794,6 +795,11 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 		return;
 	}
 #endif // WITH_EDITOR
+
+	if (!bAnyLandscapeActorHasGrassEnabled && !StreamingCount && !RenderingCount && !AsyncFetchCount && !PopulatedCount)
+	{
+		return;
+	}
 
 	if (!CanEverRender())
 	{

@@ -96,6 +96,7 @@ static FAutoConsoleVariableRef CVarLandscapeMaxSimultaneousMultithreadNaniteBuil
 	LandscapeMaxSimultaneousMultithreadNaniteBuilds,
 	TEXT("Max number of simultaneous Nanite static mesh tasks (-1 = unlimited )"));
 
+extern int32 GGrassEnable;
 extern int32 GGrassMapUseRuntimeGeneration;
 
 DECLARE_CYCLE_STAT(TEXT("LandscapeSubsystem Tick"), STAT_LandscapeSubsystemTick, STATGROUP_Landscape);
@@ -755,12 +756,19 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	// run early update on Proxies, and determine if all of the proxies are ready for grass generation to start
 	bool bAllProxiesReadyForGrassMapGeneration = true;
 	bool bAllProxiesRuntimeGrassMapsDisabled = true;
+	bool bAnyLandscapeActorHasGrassEnabled = false;
 
 #if WITH_EDITOR
 	TSet<ALandscape*> DisallowedGrassTickLandscapes;
+#endif // WITH_EDITOR
+
 	for (TObjectPtr<ALandscape> ActorPtr : LandscapeActors)
 	{
 		ALandscape* Landscape = ActorPtr.Get();
+
+		bAnyLandscapeActorHasGrassEnabled |= Landscape->GetGrassEnabled();
+
+#if WITH_EDITOR
 		if (ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo())
 		{
 			const bool bLandscapeIsUpToDate = Landscape->IsUpToDate();
@@ -777,8 +785,10 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 				DisallowedGrassTickLandscapes.Add(Landscape);
 			}
 		}
-	}
 #endif // WITH_EDITOR
+	}
+
+	bAnyLandscapeActorHasGrassEnabled &= !!GGrassEnable;
 
 	static TArray<ALandscapeProxy*> ActiveProxies;
 	{
@@ -829,7 +839,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 
 	bool bAllowStartGrassMapGeneration = bAllProxiesReadyForGrassMapGeneration && !bGrassMapGenerationDisabled && (!bIsGameWorld || GGrassMapUseRuntimeGeneration);
 
-	GrassMapsBuilder->AmortizedUpdateGrassMaps(Cameras ? *Cameras : TArray<FVector>(), bIsGrassCreationPrioritized, bAllowStartGrassMapGeneration);
+	GrassMapsBuilder->AmortizedUpdateGrassMaps(Cameras ? *Cameras : TArray<FVector>(), bIsGrassCreationPrioritized, bAllowStartGrassMapGeneration, bAnyLandscapeActorHasGrassEnabled);
 
 	// run edge fixup for streaming proxies, which only exist in partitioned worlds
 	// TODO [chris.tchou] : remove this check once we support edge fixup on non-partitioned worlds (requires removing heightmap sharing between components)
