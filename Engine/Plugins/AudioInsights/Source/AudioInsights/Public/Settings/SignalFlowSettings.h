@@ -52,7 +52,7 @@ struct FSignalFlowNodeDetailFilterSettings
 	GENERATED_BODY()
 
 	bool GetParameterIsVisible(const UE::Audio::Insights::ESignalFlowNodeDetailParam Param) const;
-	int32 GetNumVisibleParams() const;
+	int32 GetNumVisibleParams(const TSet<UE::Audio::Insights::ESignalFlowNodeDetailParam>& IgnoredParams = TSet<UE::Audio::Insights::ESignalFlowNodeDetailParam>()) const;
 	ECheckBoxState GetShowAllNodeDetailFiltersCheckboxState() const;
 
 	void ToggleEnableAllNodeDetailFilters();
@@ -93,6 +93,10 @@ struct FSignalFlowNodeDetailFilterSettings
 	/** Toggles visibility of relative render cost parameters. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bRelativeRenderCost = false;
+
+	/** Toggles visibility of send output volume parameters on node output pins. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bSendOutputVolume = true;
 };
 
 USTRUCT()

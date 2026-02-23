@@ -16,7 +16,10 @@ struct FSignalFlowNodeDetailFilterSettings;
 
 class SBorder;
 class SHorizontalBox;
+class SImage;
+class SOverlay;
 class SScrollBox;
+class STextBlock;
 class SVerticalBox;
 
 #if WITH_EDITOR
@@ -95,10 +98,17 @@ namespace UE::Audio::Insights
 		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
 
 		UE_API FVector2D GetLocalInputPos() const;
-		UE_API FVector2D GetLocalOutputPos() const;
+		UE_API FVector2D GetLocalCenteredOutputPos() const;
+		UE_API FVector2D GetLocalSendLabelPos(const FSignalFlowEntryKey& ReceiverEntryKey, const int32 LabelIndex) const;
+		UE_API int32 GetNumSendLabels() const;
 
 		UE_API void UpdateNodeLayout();
 		UE_API FVector2D GetCachedPositionInGraph() const;
+
+		UE_API void SetSendLabelWidgets(const TArray<FSignalFlowEntryKey>& ReceiverEntryKeys);
+		UE_API void AddSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey);
+		UE_API void RemoveSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey);
+		UE_API bool ContainsSendLabel(const FSignalFlowEntryKey& ReceiverEntryKey) const;
 
 		const FSignalFlowEntryKey& GetNodeEntryKey() const { return NodeEntryKey; }
 		const TSharedPtr<FSignalFlowDashboardEntry> GetEntry() const { return Entry; }
@@ -113,8 +123,11 @@ namespace UE::Audio::Insights
 		TSharedRef<SHorizontalBox> CreateNodeName(const SSignalFlowGraphNode::FArguments& InArgs);
 		TSharedRef<SVerticalBox> CreateNodeDetails() const;
 		TSharedRef<SHorizontalBox> CreateNodeDetailsRow(const ESignalFlowNodeDetailParam ParamType) const;
+		TSharedRef<SVerticalBox> CreateSendOutputsVerticalContainer();
+		TSharedRef<SHorizontalBox> CreateSendOutputsHorizontalContainer();
 
 		bool NodeDetailsExpanderArrowIsEnabled() const;
+		bool SendLabelsAreVisible() const;
 
 		TSharedPtr<FSignalFlowDashboardEntry> Entry;
 		TAttribute<FVector2d> PositionInGraph;
@@ -125,6 +138,8 @@ namespace UE::Audio::Insights
 		TAttribute<bool> ShowNodeDetails;
 		TAttribute<bool> DisplayAmpPeakInDb;
 		TAttribute<EOrientation> GraphOrientation;
+
+		TMap<FSignalFlowEntryKey, TSharedRef<class SSignalFlowGraphSendLabel>> SendLabels;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
 
@@ -140,6 +155,9 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<SBorder> SelectedNodeBorder;
 		TSharedPtr<SBorder> NodeBorder;
+		TSharedPtr<SHorizontalBox> NodeLabelHorizontalBox;
+		TSharedPtr<SVerticalBox> SendLevelsVerticalBox;
+		TSharedPtr<SHorizontalBox> SendLevelsHorizontalBox;
 
 		bool bNodeDetailsAreExpanded = true;
 	};
@@ -148,18 +166,15 @@ namespace UE::Audio::Insights
 	{
 	public:
 		SLATE_BEGIN_ARGS(SSignalFlowGraphSendLabel)
-			: _SendReceiverEntryKey(),
-			_SenderPositionInGraph(FVector2d::ZeroVector),
-			_ReceiverPositionInGraph(FVector2d::ZeroVector),
+			: _ReceiverEntryType(ESignalFlowEntryType::AudioDevice),
 			_SendLevel(),
 			_GraphOrientation(EOrientation::Orient_Vertical),
 			_ZoomScaleFactor(1.0f)
 		{
 		}
 
-		SLATE_ARGUMENT(FSignalFlowEntryKey, SendReceiverEntryKey)
-		SLATE_ATTRIBUTE(FVector2d, SenderPositionInGraph)
-		SLATE_ATTRIBUTE(FVector2d, ReceiverPositionInGraph)
+		SLATE_ARGUMENT(ESignalFlowEntryType, ReceiverEntryType)
+
 		SLATE_ATTRIBUTE(TOptional<float>, SendLevel)
 		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
 		SLATE_ATTRIBUTE(float, ZoomScaleFactor)
@@ -167,24 +182,20 @@ namespace UE::Audio::Insights
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
-		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
-		
-		UE_API void UpdateLabelLayout();
-		UE_API FVector2D GetCachedPositionInGraph() const;
 
-		const FSignalFlowEntryKey& GetSendReceiverEntryKey() const { return SendReceiverEntryKey; }
+		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+
+		UE_API bool ValueIsSet() const;
 
 	private:
-		FSignalFlowEntryKey SendReceiverEntryKey;
-		TAttribute<FVector2d> SenderPositionInGraph;
-		TAttribute<FVector2d> ReceiverPositionInGraph;
+		TSharedRef<STextBlock> CreateOutputLabelText(const FText& ToolTipText) const;
+		TSharedRef<SOverlay> CreatePinIconWidget(const FText& ToolTipText, const ESignalFlowEntryType ReceiverEntryType);
+
 		TAttribute<TOptional<float>> SendLevel;
 		TAttribute<EOrientation> GraphOrientation;
 		TAttribute<float> ZoomScaleFactor;
 
-		FVector2d CachedPositionInGraph = FVector2d::Zero();
-
-		TSharedPtr<SBorder> LabelBorder;
+		TSharedPtr<SImage> OutputPinImage;
 	};
 
 	class SSignalFlowGraph : public SCompoundWidget
@@ -284,7 +295,6 @@ namespace UE::Audio::Insights
 		float CalculateGraphSizeIncreaseAtBottom(const TArray<TreeDepthPair>& NewTreeDepthOrder, const float OriginalGraphHeight, const float OriginalViewportPosY) const;
 
 		void CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
-		void CreateSendLabelWidget(const FSignalFlowEntryKey& SenderEntryKey, const FSignalFlowEntryKey& ReceiverEntryKey);
 
 		enum class ENodeConnectionType : uint8
 		{
@@ -294,9 +304,6 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<SSignalFlowGraphNode> FindRealNode(const FSignalFlowEntryKey& EntryKey, const ENodeConnectionType ConnectionType) const;
 		TOptional<FSignalFlowEntryKey> FindRealNodeKey(const FSignalFlowEntryKey& EntryKey, const ENodeConnectionType ConnectionType) const;
-
-		TSharedPtr<SSignalFlowGraphSendLabel> FindSendLabel(const FSignalFlowEntryKey& SenderKey, const FSignalFlowEntryKey& ReceiverKey) const;
-		const TSharedPtr<SSignalFlowGraphSendLabel>* FindSendLabelInList(const TArray<TSharedPtr<SSignalFlowGraphSendLabel>>& SendLabelWidgets, const FSignalFlowEntryKey& ReceiverKey) const;
 
 		enum class EAnimationResult : uint8
 		{
@@ -321,7 +328,6 @@ namespace UE::Audio::Insights
 		};
 
 		TMap<FSignalFlowEntryKey, FConnectedNodeKeys> DummyToRealConnectionKeys;
-		TMultiMap<FSignalFlowEntryKey, TSharedPtr<SSignalFlowGraphSendLabel>> SendLevelWidgets;
 
 		TArray<TSharedPtr<ISignalFlowNode>>* ListSource = nullptr;
 		FSignalFlowNodeDetailFilterSettings* NodeDetailFilterSettings = nullptr;
@@ -346,6 +352,8 @@ namespace UE::Audio::Insights
 
 		FGraphLimits CachedGraphWidthLimits;
 		TArray<struct TreeDepthPair> CachedTreeDepthPairs;
+		int32 MaxNumNodeOutputsInGraph = 0;
+
 		float ZoomScaleFactor = 1.0f;
 		float WireSplineAmplitudePowerFactor = 0.4f;
 		float WireSplineThicknessScalarMax = 14.0f;

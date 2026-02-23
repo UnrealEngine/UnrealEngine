@@ -45,6 +45,9 @@ bool FSignalFlowNodeDetailFilterSettings::GetParameterIsVisible(const UE::Audio:
 		case ESignalFlowNodeDetailParam::RelativeRenderCost:
 			return bRelativeRenderCost;
 
+		case ESignalFlowNodeDetailParam::SendOutputVolume:
+			return bSendOutputVolume;
+
 		default:
 			ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
 			break;
@@ -53,7 +56,7 @@ bool FSignalFlowNodeDetailFilterSettings::GetParameterIsVisible(const UE::Audio:
     return false;
 }
 
-int32 FSignalFlowNodeDetailFilterSettings::GetNumVisibleParams() const
+int32 FSignalFlowNodeDetailFilterSettings::GetNumVisibleParams(const TSet<UE::Audio::Insights::ESignalFlowNodeDetailParam>& IgnoredParams /* = TSet<UE::Audio::Insights::ESignalFlowNodeDetailParam>()*/) const
 {
 	using namespace UE::Audio::Insights;
 
@@ -62,7 +65,8 @@ int32 FSignalFlowNodeDetailFilterSettings::GetNumVisibleParams() const
 	const int32 NumFilters = static_cast<int32>(ESignalFlowNodeDetailParam::MAX);
 	for (uint8 FilterID = 0u; FilterID < NumFilters; ++FilterID)
 	{
-		if (GetParameterIsVisible(static_cast<ESignalFlowNodeDetailParam>(FilterID)))
+		const ESignalFlowNodeDetailParam ParamType = static_cast<ESignalFlowNodeDetailParam>(FilterID);
+		if (!IgnoredParams.Contains(ParamType) && GetParameterIsVisible(ParamType))
 		{
 			NumVisibleParams++;
 		}
@@ -145,6 +149,10 @@ void FSignalFlowNodeDetailFilterSettings::SetParameterVisibility(const UE::Audio
 
 		case ESignalFlowNodeDetailParam::RelativeRenderCost:
 			bRelativeRenderCost = bIsVisible;
+			break;
+
+		case ESignalFlowNodeDetailParam::SendOutputVolume:
+			bSendOutputVolume = bIsVisible;
 			break;
 
 		default:

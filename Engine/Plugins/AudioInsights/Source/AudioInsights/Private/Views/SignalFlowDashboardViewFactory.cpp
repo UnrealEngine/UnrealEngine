@@ -63,16 +63,19 @@ namespace UE::Audio::Insights
 					return LOCTEXT("AudioDashboard_SignalFlow_Param_HPFFreq", "HPF Freq");
 
 				case ESignalFlowNodeDetailParam::Priority:
-					return LOCTEXT("AudioDashboard_SignalFlow_Param_Priority", "Priority");;
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Priority", "Priority");
 
 				case ESignalFlowNodeDetailParam::Distance:
-					return LOCTEXT("AudioDashboard_SignalFlow_Param_Distance", "Distance");;
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Distance", "Distance");
 
 				case ESignalFlowNodeDetailParam::Attenuation:
-					return LOCTEXT("AudioDashboard_SignalFlow_Param_Attenuation", "Distance/Occlusion Attenuation");;
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Attenuation", "Distance/Occlusion Attenuation");
 
 				case ESignalFlowNodeDetailParam::RelativeRenderCost:
-					return LOCTEXT("AudioDashboard_SignalFlow_Param_RelativeRanderCost", "Rel. Render Cost");;
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_RelativeRanderCost", "Rel. Render Cost");
+
+				case ESignalFlowNodeDetailParam::SendOutputVolume:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_SendOutputVolume", "Send Output Vol.");
 
 				default:
 					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
