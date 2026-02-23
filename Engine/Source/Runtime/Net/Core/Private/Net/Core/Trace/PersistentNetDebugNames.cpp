@@ -131,9 +131,4 @@ const FNetDebugName* CreatePersistentNetDebugName(const TCHAR* Name, uint32 Name
 	return DebugName;
 }
 
-void ResetPersistentNetDebugNameIds()
-{
-	FPersistentNetDebugNames::Get().ResetNameIds();
-}
-
 }

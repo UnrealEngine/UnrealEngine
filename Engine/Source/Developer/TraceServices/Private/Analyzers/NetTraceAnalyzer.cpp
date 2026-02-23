@@ -94,8 +94,8 @@ bool FNetTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 	FAnalysisSessionEditScope _(Session);
 
 	// sometimes when a trace starts, the cache buffer contains some events which get written before the init event can be written,
-	// so we need to discard those
-	if ((NetTraceVersion == 0) && (RouteId != RouteId_InitEvent))
+	// so we need to discard those. NameEvents are part of the ImportantEvents, so are also expected to arrive before InitEvent
+	if ((NetTraceVersion == 0) && (RouteId != RouteId_InitEvent) && (RouteId != RouteId_NameEvent))
 	{
 		return true;
 	}
@@ -670,25 +670,28 @@ void FNetTraceAnalyzer::HandleConnectionCreatedEvent(const FOnEventContext& Cont
 	const uint16 ConnectionId = EventData.GetValue<uint16>("ConnectionId");
 
 	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
-	ensureAlwaysMsgf(!GameInstanceState->ActiveConnections.Contains(ConnectionId), TEXT("Got ConnectionCreatedEvent for already existing connection GameInstanceId: %u ConnectionId: %u"), GameInstanceId, ConnectionId);
 
-	// Add to both active connections and to persistent connections
- 	FNetProfilerConnectionInternal& Connection = NetProfilerProvider.CreateConnection(GameInstanceState->GameInstanceIndex);
-	TSharedRef<FNetTraceConnectionState> ConnectionState = MakeShared<FNetTraceConnectionState>();
-	GameInstanceState->ActiveConnections.Add(ConnectionId, ConnectionState);
+	//Sometimes it's possible for CreateConnection to be called multiple times for a ConnectionId if the capture was made using the TailBuffer (can cause multiple OnConnection calls)
+	if (!GameInstanceState->ActiveConnections.Contains(ConnectionId))
+	{
+		// Add to both active connections and to persistent connections
+		FNetProfilerConnectionInternal& Connection = NetProfilerProvider.CreateConnection(GameInstanceState->GameInstanceIndex);
+		TSharedRef<FNetTraceConnectionState> ConnectionState = MakeShared<FNetTraceConnectionState>();
+		GameInstanceState->ActiveConnections.Add(ConnectionId, ConnectionState);
 
-	// Fill in Connection data
-	Connection.Connection.ConnectionId = ConnectionId;
-	Connection.Connection.LifeTime.Begin =  GetLastTimestamp();
-	ConnectionState->ConnectionIndex = Connection.Connection.ConnectionIndex;
-	ConnectionState->CurrentPacketStartIndex[ENetProfilerConnectionMode::Outgoing] = 0U;
-	ConnectionState->CurrentPacketStartIndex[ENetProfilerConnectionMode::Incoming] = 0U;
+		// Fill in Connection data
+		Connection.Connection.ConnectionId = ConnectionId;
+		Connection.Connection.LifeTime.Begin = GetLastTimestamp();
+		ConnectionState->ConnectionIndex = Connection.Connection.ConnectionIndex;
+		ConnectionState->CurrentPacketStartIndex[ENetProfilerConnectionMode::Outgoing] = 0U;
+		ConnectionState->CurrentPacketStartIndex[ENetProfilerConnectionMode::Incoming] = 0U;
 
-	ConnectionState->CurrentPacketBitOffset[ENetProfilerConnectionMode::Outgoing] = 0U;
-	ConnectionState->CurrentPacketBitOffset[ENetProfilerConnectionMode::Incoming] = 0U;
+		ConnectionState->CurrentPacketBitOffset[ENetProfilerConnectionMode::Outgoing] = 0U;
+		ConnectionState->CurrentPacketBitOffset[ENetProfilerConnectionMode::Incoming] = 0U;
 
-	ConnectionState->CurrentPacketStatsStartIndex[ENetProfilerConnectionMode::Outgoing] = 0U;
-	ConnectionState->CurrentPacketStatsStartIndex[ENetProfilerConnectionMode::Incoming] = 0U;
+		ConnectionState->CurrentPacketStatsStartIndex[ENetProfilerConnectionMode::Outgoing] = 0U;
+		ConnectionState->CurrentPacketStatsStartIndex[ENetProfilerConnectionMode::Incoming] = 0U;
+	}
 }
 
 uint32 FNetTraceAnalyzer::GetOrCreateNetProfilerStatsCounterTypeIndex(FNetProfilerNameIndexType NameId, ENetProfilerStatsCounterType StatsType)

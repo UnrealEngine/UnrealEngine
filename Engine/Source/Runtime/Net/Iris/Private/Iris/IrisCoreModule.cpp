@@ -66,13 +66,6 @@ private:
 		{
 			RepSystemCount += (RepSystem != nullptr ? 1 : 0);
 		}
-
-#if UE_NET_TRACE_ENABLED
-		FNetTrace::OnResetPersistentNetDebugNames.AddLambda([]() 
-		{
-			UE::Net::ResetLifetimeConditionDebugNames();
-		});
-#endif
 	}
 
 	virtual void ShutdownModule() override

@@ -192,9 +192,6 @@ struct FNetTrace
 
 	static void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
-	DECLARE_TS_MULTICAST_DELEGATE(FOnResetPersistentNetDebugNames);
-	static NETCORE_API FOnResetPersistentNetDebugNames OnResetPersistentNetDebugNames;
-
 	DECLARE_TS_MULTICAST_DELEGATE(FOnNetTraceStarted);
 	static NETCORE_API FOnNetTraceStarted OnNetTraceStarted;
 

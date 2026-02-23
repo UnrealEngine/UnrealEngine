@@ -132,7 +132,6 @@ private:
 
 static FGameInstanceContainer GameInstanceContainer;
 
-FNetTrace::FOnResetPersistentNetDebugNames FNetTrace::OnResetPersistentNetDebugNames;
 FNetTrace::FOnNetTraceStarted FNetTrace::OnNetTraceStarted;
 
 TUniquePtr<FNetTraceInternal::FThreadBuffer>& FNetTraceInternal::GetThreadBufferUniquePtr()
@@ -176,9 +175,7 @@ void FNetTrace::SetupInstanceForNetTraceId(uint32 InNetTraceId)
 void FNetTrace::OnTraceConnected()
 {
 	++CurrentTraceId;
-	NextNameId = 1;
-	UE::Net::ResetPersistentNetDebugNameIds();
-	OnResetPersistentNetDebugNames.Broadcast();
+	//We no longer reset NextNameId or PersistentNetDebugNames as that is incompatible with the Trace Tail Buffer which is always capturing
 
 	FNetTraceInternal::Reporter::ReportInitEvent(FNetTraceInternal::NetTraceVersion);
 

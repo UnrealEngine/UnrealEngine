@@ -23,8 +23,6 @@ struct FNetDebugName
 NETCORE_API const FNetDebugName* CreatePersistentNetDebugName(const TCHAR* Name, uint32 NameLen);
 inline const FNetDebugName* CreatePersistentNetDebugName(const TCHAR* Name) { return CreatePersistentNetDebugName(Name, FCString::Strlen(Name)); }
 
-NETCORE_API void ResetPersistentNetDebugNameIds();
-
 NETCORE_API FNetDebugName const* GetReliabilityNetDebugName(bool bIsReliable);
 
 }

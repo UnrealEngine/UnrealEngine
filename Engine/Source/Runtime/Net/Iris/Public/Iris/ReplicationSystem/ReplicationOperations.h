@@ -162,6 +162,4 @@ struct FReplicationProtocolOperations
 	static IRISCORE_API void DeserializeWithMaskDelta(FNetSerializationContext& Context, uint32* DstChangeMaskData, uint8* RESTRICT DstObjectStateBuffer, const uint8* RESTRICT PrevObjectStateBuffer, const FReplicationProtocol* Protocol);
 };
 
-IRISCORE_API void ResetLifetimeConditionDebugNames();
-
 }

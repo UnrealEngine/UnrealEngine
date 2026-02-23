@@ -24,7 +24,7 @@ UE_TRACE_EVENT_BEGIN(NetTrace, InitEvent)
 UE_TRACE_EVENT_END()
 
 // Trace a name
-UE_TRACE_EVENT_BEGIN(NetTrace, NameEvent)
+UE_TRACE_EVENT_BEGIN(NetTrace, NameEvent, Important | NoSync)
 	UE_TRACE_EVENT_FIELD(uint32, NameId)
 	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
 UE_TRACE_EVENT_END()
@@ -178,7 +178,7 @@ void FNetTraceReporter::ReportInstanceDestroyed(uint32 GameInstanceId)
 
 void FNetTraceReporter::ReportAnsiName(UE::Net::FNetDebugNameId NameId, uint32 NameSize, const char* Name)
 {
-	UE_TRACE_LOG(NetTrace, NameEvent, NetChannel)
+	UE_TRACE_LOG(NetTrace, NameEvent, NetChannel, NameSize * sizeof(char))
 		<< NameEvent.NameId(NameId)
 		<< NameEvent.Name(Name, NameSize);
 }
