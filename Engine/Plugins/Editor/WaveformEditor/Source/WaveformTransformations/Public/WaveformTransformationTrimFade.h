@@ -120,15 +120,6 @@ struct UE_DEPRECATED(5.8, "UFadeFunction has been deprecated. Use UTransformatio
 
 	void MigrateToTransformationFadeFunction(const TObjectPtr<UWaveformTransformationFade> InFadeTransformation, FTransformationFadeFunctionData& NewFadeRegion);
 };
-
-UENUM()
-enum class UE_DEPRECATED(5.8, "UFadeFunction has been deprecated. Use UTransformationFadeFunction.") EWaveEditorFadeMode : uint8
-{
-	Linear = 0,
-	Exponential,
-	Logarithmic,
-	Sigmoid
-};
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 class FWaveTransformationTrimFade : public Audio::IWaveTransformation
@@ -222,19 +213,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0, ClampMax = 1.0, DisplayName = "S-Curve Sharpness", EditCondition = "EndFadeTime != 0 && EndFadeCurve < 0", EditConditionHides))
 	float EndSCurveSharpness = 0.75;
 
-	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use UTransformationFadeFunction instead.")
-	static UE_API const float MinFadeCurve;
-
-	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use UTransformationFadeFunction instead.")
-	static UE_API const float MaxFadeCurve;
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use UTransformationFadeFunction instead.")
-	static UE_API const TMap<EWaveEditorFadeMode, float> FadeModeToCurveValueMap;
-
-	static UE_API const TMap<EWaveEditorFadeMode, TSubclassOf<UFadeFunction>> FadeModeToFadeFunctionMap;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 
 	UE_API void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
@@ -242,12 +220,6 @@ public:
 
 	UE_API const FTransformationFadeFunctionData& GetFadeRegion() const;
 	UE_API FTransformationFadeFunctionData& GetMutableFadeRegion() const;
-
-	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use UTransformationFadeFunction instead.")
-	static UE_API const double GetFadeInCurveValue(const float StartFadeCurve, const double FadeFraction, const float SCurveSharpness = 0);
-
-	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use UTransformationFadeFunction instead.")
-	static UE_API const double GetFadeOutCurveValue(const float EndFadeCurve, const double FadeFraction, const float SCurveSharpness = 0);
 	
 private:	
 
