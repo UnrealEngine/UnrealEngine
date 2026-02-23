@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "GameFeatureTypesFwd.h"
 #include "GameFeaturePluginOperationResult.h"
+#include "JsonUtils/RapidJsonUtils.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Stats/StatsMisc.h"
 #include "Templates/PimplPtr.h"
@@ -487,6 +488,7 @@ public:
 	static UGameFeaturesSubsystem& Get() { return *GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>(); }
 
 	UE_API static FSimpleMulticastDelegate OnGameFeaturePolicyPreInit;
+	UE_API static FSimpleMulticastDelegate OnGameFeaturePolicyPostInit;
 
 public:
 	/** Loads the specified game feature data and its bundles */
@@ -749,11 +751,23 @@ public:
 	/** Gets relevant properties out of a uplugin file. Should only be used for built-in GFPs */
 	UE_API bool GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, struct FGameFeaturePluginDetails& OutPluginDetails) const;
 
+	/** Returns a shared pointer to immutable cached data about the given plugin. Should only be used for built-in GFPs */
+	UE_API TSharedPtr<const FGameFeaturePluginDetails> GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin) const;
+
+	/** 
+	  * Load and cache all details for all builtin game feature plugins 
+	  * @param bForce If true, will try to load all details even if it has been done already. 
+	  * 	Use if the GameSpecificPolicies has changed which plugins are allowed.
+	  */
+	UE_API void LoadAllBuiltInGameFeaturePluginDetails(bool bForce = false);
+
 	/** Gets the URL for the given plugin, applying game-specific policies where appropriate. Should only be used for built-in GFPs */
 	UE_API bool GetBuiltInGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
 
 	/** Gets relevant properties out of a uplugin file if it's installed */
 	UE_API bool GetGameFeaturePluginDetails(const FString& PluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
+	/**  Returns a shared pointer to immutable cached data about the given plugin if it's installed. */
+	UE_API TSharedPtr<const FGameFeaturePluginDetails> GetGameFeaturePluginDetails(const FString& PluginURL) const;
 
 	/** 
 	 * Sets OutGameFeatureControlsUPlugin to true if the uplugin was added by a GFP as opposed to existing independent of the GFP subsystem.
@@ -774,6 +788,7 @@ public:
 
 	/** Determine the initial feature state for a built-in plugin */
 	static UE_API EBuiltInAutoState DetermineBuiltInInitialFeatureState(TSharedPtr<FJsonObject> Descriptor, const FString& ErrorContext);
+	static UE_API EBuiltInAutoState DetermineBuiltInInitialFeatureState(UE::Json::FConstObject Descriptor, const FString& ErrorContext);
 
 	static UE_API EGameFeaturePluginState ConvertInitialFeatureStateToTargetState(EBuiltInAutoState InitialState);
 
@@ -874,7 +889,17 @@ private:
 	UE_API const UGameFeatureData* GetRegisteredDataForStateMachine(UGameFeaturePluginStateMachine* GFSM) const;
 
 	/** Gets relevant properties out of a uplugin file */
-	UE_API TSharedPtr<struct FGameFeaturePluginDetails> GetGameFeaturePluginDetailsInternal(const FString& PluginDescriptorFilename) const;
+	UE_API TSharedPtr<const struct FGameFeaturePluginDetails> GetGameFeaturePluginDetailsInternal(const FString& PluginDescriptorFilename) const;
+
+	/** Load details for the given plugin if they are not cached and return them asynchronously. */
+	UE_API UE::Tasks::TTask<TSharedPtr<const struct FGameFeaturePluginDetails>> LoadGameFeaturePluginDetailsAsync(const FString& PluginDescriptorFilename) const;
+
+	/** Parse FGameFeaturePluginDetails from a string. Note that parsing may modify the string in-place */
+	TSharedPtr<const FGameFeaturePluginDetails> ParseGameFeaturePluginDetails(const FString& ErrorContext, TArrayView<TCHAR> JsonTxt) const;
+	/** Parse FGameFeaturePluginDetails from a JSON object */
+	TSharedPtr<const FGameFeaturePluginDetails> ParseGameFeaturePluginDetails(const FString& ErrorContext, TSharedRef<FJsonObject> JsonObject) const;
+	/** Parse FGameFeaturePluginDetails from a RapidJSON object */
+	TSharedPtr<const FGameFeaturePluginDetails> ParseGameFeaturePluginDetails(const FString& ErrorContext, UE::Json::FConstObject JsonObject) const;
 
 	/** Prunes any cached GFP details */
 	UE_API void PruneCachedGameFeaturePluginDetails(const FString& PluginURL, const FString& PluginDescriptorFilename) const;
@@ -1018,7 +1043,7 @@ private:
 	mutable FTransactionallySafeRWLock GameFeaturePluginNameToPathMapLock;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	mutable TMap<FString, TSharedPtr<FGameFeaturePluginDetails>> CachedPluginDetailsByFilename;
+	mutable TMap<FString, TSharedRef<const FGameFeaturePluginDetails>> CachedPluginDetailsByFilename;
 	mutable FTransactionallySafeRWLock CachedGameFeaturePluginDetailsLock;
 
 	UPROPERTY()
@@ -1042,6 +1067,7 @@ private:
 	FDelegateHandle GetExplanationForUnavailablePackageDelegateHandle;
 
 	bool bInitializedPolicyManager = false;
+	bool bLoadedBuiltInDetails = false;
 
 	static UE_API TSet<FString> DlcPlugins;
 

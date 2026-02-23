@@ -8,9 +8,11 @@
 #include "Algo/Unique.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Async/ParallelFor.h"
 #include "BundlePrereqCombinedStatusHelper.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Dom/JsonValue.h"
+#include "GameFeaturePluginOperationResult.h"
 #include "GameFeaturesSubsystemSettings.h"
 #include "GameFeaturesProjectPolicies.h"
 #include "GameFeatureData.h"
@@ -21,6 +23,8 @@
 #include "HAL/Platform.h"
 #include "Interfaces/IPluginManager.h"
 #include "IO/IoStoreOnDemand.h"
+#include "JsonUtils/JsonConversion.h"
+#include "JsonUtils/RapidJsonUtils.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
@@ -31,6 +35,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Stats/StatsMisc.h"
 #include "String/ParseTokens.h"
+#include "Tasks/Task.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManagerSettings.h"
@@ -42,6 +47,7 @@
 DEFINE_LOG_CATEGORY(LogGameFeatures);
 
 FSimpleMulticastDelegate UGameFeaturesSubsystem::OnGameFeaturePolicyPreInit;
+FSimpleMulticastDelegate UGameFeaturesSubsystem::OnGameFeaturePolicyPostInit;
 
 namespace UE::GameFeatures
 {
@@ -59,6 +65,7 @@ namespace UE::GameFeatures
 		const TCHAR* PluginNotAllowed = TEXT("Plugin_Denied_By_GameSpecificPolicy");
 		const TCHAR* PluginFiltered = TEXT("Plugin_Filtered_By_GameSpecificPolicy");
 		const TCHAR* PluginDetailsNotFound = TEXT("Plugin_Details_Not_Found");
+		const TCHAR* NotGFP = TEXT("Plugin_Not_GFP");
 		const TCHAR* PluginURLNotFound = TEXT("Plugin_URL_Not_Found");
 		const TCHAR* DependencyFailedRegister = TEXT("Failed_Dependency_Register");
 		const TCHAR* BadURL = TEXT("Bad_URL");
@@ -79,13 +86,6 @@ namespace UE::GameFeatures
 		return nullptr;
 	}
 #undef GAME_FEATURE_PLUGIN_PROTOCOL_PREFIX
-
-	static bool GCachePluginDetails = true;
-	static FAutoConsoleVariableRef CVarCachePluginDetails(
-		TEXT("GameFeaturePlugin.CachePluginDetails"),
-		GCachePluginDetails,
-		TEXT("Should use plugin details caching."),
-		ECVF_Default);
 
 #if !UE_BUILD_SHIPPING
 	static float GBuiltInPluginLoadTimeReportThreshold = 3.0;
@@ -693,6 +693,7 @@ void UGameFeaturesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #endif
 
 	GetExplanationForUnavailablePackageDelegateHandle = IPluginManager::Get().GetExplanationForUnavailablePackageWithPluginInfoDelegate().AddUObject(this, &UGameFeaturesSubsystem::GetExplanationForUnavailablePackage);
+	// TODO: Should this only remove terminal plugins? Depends on editor or not? 
 	IPluginManager::Get().OnPluginUnmounted().AddWeakLambda(this, [this] (const IPlugin& Plugin) { PruneCachedGameFeaturePluginDetails(/* doesnt use URL */ FString(""), Plugin.GetDescriptorFileName()); });
 	IPluginManager::Get().OnPluginEdited().AddWeakLambda(this, [this](IPlugin& Plugin) { PruneCachedGameFeaturePluginDetails(/* doesnt use URL */ FString(""), Plugin.GetDescriptorFileName()); });
 
@@ -769,6 +770,48 @@ void UGameFeaturesSubsystem::OnAssetManagerCreated()
 	UE_LOG(LogGameFeatures, Verbose, TEXT("Initializing game features policy (type %s)"), *GameSpecificPolicies->GetClass()->GetName());
 	bInitializedPolicyManager = true; // Set before calling InitGameFeatureManager() because InitGameFeatureManager may load GFPs
 	GameSpecificPolicies->InitGameFeatureManager();
+
+	LoadAllBuiltInGameFeaturePluginDetails();
+
+	// Give systems that want to cache data now that GameSpecificPolicies is initialized a chance
+	OnGameFeaturePolicyPostInit.Broadcast();
+}
+
+void UGameFeaturesSubsystem::LoadAllBuiltInGameFeaturePluginDetails(bool bForce /*= false */)
+{
+	// Preload the details for all builtin game features which the policies allow us to load
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UGameFeaturesSubsystem::LoadAllBuiltInGameFeaturePluginDetails");
+	if (bLoadedBuiltInDetails && !bForce)
+	{
+		return;
+	}
+	bLoadedBuiltInDetails = true;
+	TArray<TSharedRef<IPlugin>> BuiltinPlugins = GetInternalEnabledPlugins();
+	TArray<UE::Tasks::TTask<TSharedPtr<const FGameFeaturePluginDetails>>> Tasks;
+	Tasks.Reserve(BuiltinPlugins.Num());
+	Tasks.AddDefaulted(BuiltinPlugins.Num());
+	// We can't kick off the tasks in parallel yet because we need to add the thread safety contract to the GameSpecificPolicies 
+	EParallelForFlags Flags = EParallelForFlags::ForceSingleThread;
+	// Some things constrain us from even beginning the tasks off the game thread
+	if (WITH_EDITOR 
+		|| FPluginDescriptor::CustomPluginDescriptorReaderDelegate.IsBound())
+	{
+		Flags = EParallelForFlags::ForceSingleThread;
+	}
+	ParallelFor(BuiltinPlugins.Num(), [&BuiltinPlugins, &Tasks, this](int32 PluginIndex)
+	{
+		const FString& DescriptorFilename = BuiltinPlugins[PluginIndex]->GetDescriptorFileName();
+		if (DescriptorFilename.IsEmpty() || !GetDefault<UGameFeaturesSubsystemSettings>()->IsValidGameFeaturePlugin(DescriptorFilename))
+		{
+			Tasks[PluginIndex] = UE::Tasks::MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>();
+		}
+		else
+		{
+			Tasks[PluginIndex] = LoadGameFeaturePluginDetailsAsync(DescriptorFilename);
+		}
+	}, Flags);
+	// Not strictly necessary but block on completion in case other systems want the data after this point and might block or duplicate work
+	UE::Tasks::Wait(Tasks); 
 }
 
 bool UGameFeaturesSubsystem::IsPluginAllowed(const FString& PluginURL, FString* OutReason) const
@@ -2624,7 +2667,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 		return;
 	}
 
-	TSharedPtr<FGameFeaturePluginDetails> PluginDetails = GetGameFeaturePluginDetailsInternal(PluginDescriptorFilename);
+	TSharedPtr<const FGameFeaturePluginDetails> PluginDetails = GetGameFeaturePluginDetailsInternal(PluginDescriptorFilename);
 	if (PluginDetails == nullptr)
 	{
 		CompleteDelegate.ExecuteIfBound(AddUnmountedPluginExplination(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginDetailsNotFound)));
@@ -2793,6 +2836,7 @@ private:
 
 TArray<TSharedRef<IPlugin>> UGameFeaturesSubsystem::GetInternalEnabledPlugins() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UGameFeaturesSubsystem::GetInternalEnabledPlugins");
 	TArray<TSharedRef<IPlugin>> EnabledPlugins = IPluginManager::Get().GetEnabledPlugins();
 
 	if (UE::GameFeatures::bTrimNonStartupEnabledPlugins)
@@ -3036,19 +3080,25 @@ bool UGameFeaturesSubsystem::GetBuiltInGameFeaturePluginDetails(const TSharedRef
 
 bool UGameFeaturesSubsystem::GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, struct FGameFeaturePluginDetails& OutPluginDetails) const
 {
+	TSharedPtr<const FGameFeaturePluginDetails> Ptr = GetBuiltInGameFeaturePluginDetails(Plugin);
+	if (Ptr)
+	{
+		OutPluginDetails = *Ptr;
+		return true;
+	}
+	return false;
+}
+
+TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin) const
+{
 	const FString& PluginDescriptorFilename = Plugin->GetDescriptorFileName();
 	// Make sure you are in a game feature plugins folder. All GameFeaturePlugins are rooted in a GameFeatures folder.
-	if (!PluginDescriptorFilename.IsEmpty() && GetDefault<UGameFeaturesSubsystemSettings>()->IsValidGameFeaturePlugin(FPaths::ConvertRelativePathToFull(PluginDescriptorFilename)))
+	if (!PluginDescriptorFilename.IsEmpty() && GetDefault<UGameFeaturesSubsystemSettings>()->IsValidGameFeaturePlugin(PluginDescriptorFilename))
 	{
-		TSharedPtr<FGameFeaturePluginDetails> PluginDetails = GetGameFeaturePluginDetailsInternal(PluginDescriptorFilename);
-		if (PluginDetails)
-		{
-			OutPluginDetails = *PluginDetails;
-			return true;
-		}
+		return GetGameFeaturePluginDetailsInternal(PluginDescriptorFilename);
 	}
 
-	return false;
+	return {};
 }
 
 
@@ -3061,7 +3111,7 @@ bool UGameFeaturesSubsystem::GetBuiltInGameFeaturePluginURL(const TSharedRef<IPl
 	// Make sure you are in a game feature plugins folder. All GameFeaturePlugins are rooted in a GameFeatures folder.
 	if (!PluginDescriptorFilename.IsEmpty() && GetDefault<UGameFeaturesSubsystemSettings>()->IsValidGameFeaturePlugin(FPaths::ConvertRelativePathToFull(PluginDescriptorFilename)))
 	{
-		const FString PluginName = Plugin->GetName();
+		const FString& PluginName = Plugin->GetName();
 		bool bFoundPluginURL = GetPluginURLByName(PluginName, OutPluginURL);
 		if (!bFoundPluginURL)
 		{
@@ -3075,18 +3125,25 @@ bool UGameFeaturesSubsystem::GetBuiltInGameFeaturePluginURL(const TSharedRef<IPl
 
 bool UGameFeaturesSubsystem::GetGameFeaturePluginDetails(const FString& PluginURL, FGameFeaturePluginDetails& OutPluginDetails) const
 {
-	FStringView PluginPath;
-	if (UGameFeaturesSubsystem::ParsePluginURL(PluginURL, nullptr, &PluginPath))
+	TSharedPtr<const FGameFeaturePluginDetails> PluginDetails = GetGameFeaturePluginDetails(PluginURL);
+	if (PluginDetails)
 	{
-		TSharedPtr<FGameFeaturePluginDetails> PluginDetails = GetGameFeaturePluginDetailsInternal(FString(PluginPath));
-		if (PluginDetails)
-		{
-			OutPluginDetails = *PluginDetails;
-			return true;
-		}
+		OutPluginDetails = *PluginDetails;
+		return true;
 	}
 
 	return false;
+}
+
+TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::GetGameFeaturePluginDetails(const FString& PluginURL) const
+{
+	FStringView PluginPath;
+	if (UGameFeaturesSubsystem::ParsePluginURL(PluginURL, nullptr, &PluginPath))
+	{
+		return GetGameFeaturePluginDetailsInternal(FString(PluginPath));
+	}
+
+	return {};
 }
 
 bool UGameFeaturesSubsystem::GetGameFeatureControlsUPlugin(const FString& PluginURL, bool& OutGameFeatureControlsUPlugin) const
@@ -3100,51 +3157,50 @@ bool UGameFeaturesSubsystem::GetGameFeatureControlsUPlugin(const FString& Plugin
 	return false;
 }
 
-TSharedPtr<FGameFeaturePluginDetails> UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& PluginDescriptorFilename) const
+UE::Tasks::TTask<TSharedPtr<const FGameFeaturePluginDetails>> UGameFeaturesSubsystem::LoadGameFeaturePluginDetailsAsync(const FString& PluginDescriptorFilename) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_GetPluginDetails);
+	using namespace UE::Tasks;
 
-	check(GameSpecificPolicies);
+	if (PluginDescriptorFilename.IsEmpty()) 
+	{
+		return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>();
+	}
+
 	if (!GameSpecificPolicies->ShouldReadPluginDetails(PluginDescriptorFilename))
 	{
-		return nullptr;
+		return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>();
 	}
 
-	// GFPs are implemented with a plugin so FPluginReferenceDescriptor doesn't know anything about them.
-	// Need a better way of storing GFP specific plugin data...
-
-	if (UE::GameFeatures::GCachePluginDetails)
 	{
 		UE::TReadScopeLock ReadLock(CachedGameFeaturePluginDetailsLock);
-
-		if (const TSharedPtr<FGameFeaturePluginDetails>* ExistingDetails = CachedPluginDetailsByFilename.Find(PluginDescriptorFilename))
+		if (TSharedRef<const FGameFeaturePluginDetails>* PluginDetails = CachedPluginDetailsByFilename.Find(PluginDescriptorFilename))
 		{
-			return *ExistingDetails;
+			return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>(*PluginDetails);
 		}
 	}
 
-	FGameFeaturePluginDetails PluginDetails;
-
-#if WITH_EDITOR
-	// if we failed to find the plugin and add it to the plugin manager, we may leak this when closing a project
-	// so make sure to clean up the plugin when leaving this function
-	bool bPluginWasAdded = false;
-
-	ON_SCOPE_EXIT
+	// Under some conditions we must fetch the plugin details text or json object on the main thread
+	if (WITH_EDITOR || FPluginDescriptor::CustomPluginDescriptorReaderDelegate.IsBound())
 	{
-		if (bPluginWasAdded)
+		// There is existing code which calls this in ParallelFor
+		// check (IsInGameThread());
+
+		auto CompleteAndCache = [this, PluginDescriptorFilename](TSharedPtr<const FGameFeaturePluginDetails> Result)
 		{
-			verify(IPluginManager::Get().RemoveFromPluginsList(PluginDescriptorFilename));
-		}
-	};
-#endif
+			if (Result)
+			{ 
+				UE::TWriteScopeLock Lock(CachedGameFeaturePluginDetailsLock);
+				CachedPluginDetailsByFilename.Add(PluginDescriptorFilename, Result.ToSharedRef());
+			}
+			return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>(Result);
+		};
 
-	TSharedPtr<FJsonObject> ObjectPtr;
-	{
 #if WITH_EDITOR
+		// if we failed to find the plugin and add it to the plugin manager, we may leak this when closing a project
+		// so make sure to clean up the plugin when leaving this function
 		// In the editor we already have the plugin JSON cached
+		bool bPluginWasAdded = false;
 		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(FPathViews::GetBaseFilename(PluginDescriptorFilename));
-
 		if (!Plugin.IsValid())
 		{
 			if (IPluginManager::Get().AddToPluginsList(PluginDescriptorFilename))
@@ -3156,52 +3212,182 @@ TSharedPtr<FGameFeaturePluginDetails> UGameFeaturesSubsystem::GetGameFeaturePlug
 
 		if (Plugin)
 		{
-			ObjectPtr = Plugin->GetDescriptorJson();
+			if (TSharedPtr<FJsonObject> ObjectPtr = Plugin->GetDescriptorJson())
+			{ 
+				TSharedPtr<const FGameFeaturePluginDetails> OutPluginDetails = ParseGameFeaturePluginDetails(PluginDescriptorFilename, ObjectPtr.ToSharedRef());
+				if (bPluginWasAdded)
+				{
+					verify(IPluginManager::Get().RemoveFromPluginsList(PluginDescriptorFilename));
+				}
+				return CompleteAndCache(OutPluginDetails);
+			}
 		}
-		else
-#endif // WITH_EDITOR
+#endif
+	
+		if (FPluginDescriptor::CustomPluginDescriptorReaderDelegate.IsBound())
 		{
-			bool TryWithNative = true;
-			if (FPluginDescriptor::CustomPluginDescriptorReaderDelegate.IsBound())
+			bool TryWithNative = false;
+			FText FailReason; 
+			TSharedPtr<FJsonObject> ObjectPtr;
+			bool Success = FPluginDescriptor::CustomPluginDescriptorReaderDelegate.Execute(*PluginDescriptorFilename, &FailReason, ObjectPtr, TryWithNative);
+			if (!TryWithNative)
 			{
-				TryWithNative = false;
-				FText FailReason; 
-				bool Success = FPluginDescriptor::CustomPluginDescriptorReaderDelegate.Execute(*PluginDescriptorFilename, &FailReason, ObjectPtr, TryWithNative);
-				if (!Success && !TryWithNative)
+				if (Success)
 				{
-					UE_LOG(LogGameFeatures, Error, TEXT("Failed to read plugin descriptor %s. Reason: %s"), *PluginDescriptorFilename, *FailReason.ToString());
-					return nullptr;
+					TSharedPtr<const FGameFeaturePluginDetails> OutPluginDetails = ParseGameFeaturePluginDetails(PluginDescriptorFilename, ObjectPtr.ToSharedRef());
+					return CompleteAndCache(OutPluginDetails);
+				}
+				else
+				{
+					UE_LOGFMT(LogGameFeatures, Error, "Failed to read plugin descriptor {Filename}. Reason: {FailReason}", PluginDescriptorFilename, FailReason.ToString());
+					return CompleteAndCache({});
 				}
 			}
+		}
 
-			if (TryWithNative)
-			{
-				// Read the file to a string
-				FString FileContents;
-				if (!FFileHelper::LoadFileToString(FileContents, *PluginDescriptorFilename))
-				{
-					UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not load plugin descriptor. Failed to read file. File:%s Error:%d"), *PluginDescriptorFilename, FPlatformMisc::GetLastError());
-					return nullptr;
-				}
+		// Read the file to a string
+		FString FileContents;
+		if (!FFileHelper::LoadFileToString(FileContents, *PluginDescriptorFilename))
+		{
+			UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not load plugin descriptor. Failed to read file. File:%s Error:%d"), *PluginDescriptorFilename, FPlatformMisc::GetLastError());
+			return CompleteAndCache({});
+		}
 
-				// Deserialize a JSON object from the string	
-				TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileContents);
-				if (!FJsonSerializer::Deserialize(Reader, ObjectPtr) || !ObjectPtr.IsValid())
+		// Deserialize a JSON object from the string	
+		TSharedPtr<const FGameFeaturePluginDetails> OutPluginDetails = ParseGameFeaturePluginDetails(PluginDescriptorFilename, FileContents);
+		return CompleteAndCache(OutPluginDetails);
+	}
+	else
+	{
+		// If there are no special places to read the json from we just need to deal with loading the file async and parsing on completion
+		TTask<TValueOrError<FString, FFileSystemError>> StringTask = FFileHelper::LoadFileToStringAsync(*PluginDescriptorFilename, {});
+		return UE::Tasks::Launch(TEXT("ParsePluginDesc"), [StringTask, this, PluginDescriptorFilename]() mutable -> TSharedPtr<const FGameFeaturePluginDetails>
+		{
+			TValueOrError<FString, FFileSystemError>& Result = StringTask.GetResult();
+			if (Result.HasValue())
+			{ 
+				TSharedPtr<const FGameFeaturePluginDetails> Details = ParseGameFeaturePluginDetails(PluginDescriptorFilename, Result.GetValue());
+				if (Details)
 				{
-					UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not load plugin descriptor. Json invalid. File:%s. Error:%s"), *PluginDescriptorFilename, *Reader->GetErrorMessage());
-					return nullptr;
+					UE::TWriteScopeLock Lock(CachedGameFeaturePluginDetailsLock);
+					CachedPluginDetailsByFilename.Add(PluginDescriptorFilename, Details.ToSharedRef());
 				}
+				return Details; 
 			}
+			return {}; 
+		}, UE::Tasks::Prerequisites(StringTask));
+	}
+}
+
+TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& PluginDescriptorFilename) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_GetPluginDetails);
+	UE::Tasks::TTask<TSharedPtr<const FGameFeaturePluginDetails>> Task = LoadGameFeaturePluginDetailsAsync(PluginDescriptorFilename);
+	Task.Wait();
+	return Task.GetResult();
+}
+
+/** Parse FGameFeaturePluginDetails from a string */
+TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::ParseGameFeaturePluginDetails(const FString& ErrorContext, TArrayView<TCHAR> JsonTxt) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UGameFeaturesSubsystem::ParseGameFeaturePluginDetails");
+	TValueOrError<UE::Json::FDocument, UE::Json::FParseError> Result = UE::Json::ParseInPlace(JsonTxt);
+	if (Result.HasValue())
+	{
+		if (TOptional<UE::Json::FConstObject> Root = UE::Json::GetRootObject(Result.GetValue()); Root.IsSet())
+		{
+			return ParseGameFeaturePluginDetails(ErrorContext, Root.GetValue());
 		}
 	}
 
+	if (Result.HasError())
+	{
+		UE_LOGFMT(LogGameFeatures, Error, "Failed to parse plugin descriptor from {ErrorContext}. Error: {Error}", ErrorContext, Result.GetError().CreateMessage(FStringView(JsonTxt)));
+	}
+	else
+	{
+		UE_LOGFMT(LogGameFeatures, Error, "Failed to parse plugin descriptor from {ErrorContext}. No root object element?", ErrorContext);
+	}
+	return {};
+}
+
+/** Parse FGameFeaturePluginDetails from a RapidJSON object */
+TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::ParseGameFeaturePluginDetails(const FString& ErrorContext, UE::Json::FConstObject InObject) const
+{
+	FGameFeaturePluginDetails PluginDetails;
+	// Read the properties
+	// Hotfixable. If it is not specified, then we assume it is
+	PluginDetails.bHotfixable = UE::Json::GetBoolField(InObject, TEXT("Hotfixable")).Get(true);
+
+	// Determine the initial plugin state
+	PluginDetails.BuiltInAutoState = DetermineBuiltInInitialFeatureState(InObject, ErrorContext);
+
+	// Read any additional metadata the policy might want to consume (e.g., a release version number)
+	for (const FString& ExtraKey : GetDefault<UGameFeaturesSubsystemSettings>()->AdditionalPluginMetadataKeys)
+	{
+		UE::Json::FValue::ConstMemberIterator Field = InObject.FindMember(*ExtraKey);
+		if (Field != InObject.MemberEnd())
+		{
+			PluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), UE::Json::ConvertRapidJsonToSharedJsonValue(Field->value));
+		}
+		else
+		{
+			PluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), MakeShared<FJsonValueString>(TEXT("")));
+		}
+	}
+
+	// Parse plugin dependencies
+	if (TOptional<UE::Json::FConstArray> PluginsArray = UE::Json::GetArrayField(InObject, TEXT("Plugins")); PluginsArray.IsSet())
+	{
+		constexpr const TCHAR* NameField = TEXT("Name");
+		constexpr const TCHAR* EnabledField = TEXT("Enabled");
+		constexpr const TCHAR* ActivateField = TEXT("Activate");
+		for (const UE::Json::FValue& PluginElement : *PluginsArray)
+		{
+			if (!PluginElement.IsObject())
+			{
+				continue;
+			}
+			UE::Json::FConstObject ElementObject = PluginElement.GetObject();
+
+			FStringView DependencyName = UE::Json::GetStringField(ElementObject, NameField).Get({});
+			if (DependencyName.IsEmpty())
+			{
+				UE_LOGFMT(LogGameFeatures, Error, "Error parsing dependency name in {PluginDescriptorFilename}! Invalid JSON data!", ErrorContext);
+				continue;
+			}
+
+			const bool bElementEnabled = UE::Json::GetBoolField(ElementObject, EnabledField).Get(false);
+			if (!bElementEnabled)
+			{
+				UE_LOGFMT(LogGameFeatures, VeryVerbose, "Skipping adding dependency {DependencyName} in {PluginDescriptorFileName}. Plugin is disabled.", 
+					DependencyName, ErrorContext);
+				continue;
+			}
+
+			//Have to get Activate from JSON as it's unique to GFP and not in the PluginManager
+			bool bElementActivate = UE::Json::GetBoolField(ElementObject, ActivateField).Get(false);
+
+			FGameFeaturePluginReferenceDetails& RefDetails = PluginDetails.PluginDependencies.Emplace_GetRef();
+			RefDetails.PluginName = TO_PLUGIN_STRING(DependencyName);
+			RefDetails.bShouldActivate = bElementActivate;
+		}
+	}
+
+	return MakeShared<FGameFeaturePluginDetails>(MoveTemp(PluginDetails));
+}
+
+/** Parse FGameFeaturePluginDetails from a JSON object */
+TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::ParseGameFeaturePluginDetails(const FString& ErrorContext, TSharedRef<FJsonObject> ObjectPtr) const
+{
+	FGameFeaturePluginDetails PluginDetails;
 	// Read the properties
 	// Hotfixable. If it is not specified, then we assume it is
 	PluginDetails.bHotfixable = true;
 	ObjectPtr->TryGetBoolField(TEXTVIEW("Hotfixable"), PluginDetails.bHotfixable);
 
 	// Determine the initial plugin state
-	PluginDetails.BuiltInAutoState = DetermineBuiltInInitialFeatureState(ObjectPtr, PluginDescriptorFilename);
+	PluginDetails.BuiltInAutoState = DetermineBuiltInInitialFeatureState(ObjectPtr, ErrorContext);
 
 	// Read any additional metadata the policy might want to consume (e.g., a release version number)
 	for (const FString& ExtraKey : GetDefault<UGameFeaturesSubsystemSettings>()->AdditionalPluginMetadataKeys)
@@ -3244,7 +3430,7 @@ TSharedPtr<FGameFeaturePluginDetails> UGameFeaturesSubsystem::GetGameFeaturePlug
 			ElementObject->TryGetStringField(NameField, DependencyName);
 			if (DependencyName.IsEmpty())
 			{
-				UE_LOG(LogGameFeatures, Error, TEXT("Error parsing dependency name in %s! Invalid JSON data!"), *PluginDescriptorFilename);
+				UE_LOGFMT(LogGameFeatures, Error, "Error parsing dependency name in {ErrorContext}! Invalid JSON data!", ErrorContext);
 				continue;
 			}
 
@@ -3252,7 +3438,7 @@ TSharedPtr<FGameFeaturePluginDetails> UGameFeaturesSubsystem::GetGameFeaturePlug
 			ElementObject->TryGetBoolField(EnabledField, bElementEnabled);
 			if (!bElementEnabled)
 			{
-				UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Skipping adding dependency %s in %s. Plugin is disabled."), *DependencyName, *PluginDescriptorFilename);
+				UE_LOGFMT(LogGameFeatures, VeryVerbose, "Skipping adding dependency {DependencyName} in {ErrorContext}. Plugin is disabled.", DependencyName, ErrorContext);
 				continue;
 			}
 
@@ -3266,15 +3452,7 @@ TSharedPtr<FGameFeaturePluginDetails> UGameFeaturesSubsystem::GetGameFeaturePlug
 		}
 	}
 
-	TSharedPtr<FGameFeaturePluginDetails> OutPluginDetails = MakeShared<FGameFeaturePluginDetails>(PluginDetails);
-
-	if (UE::GameFeatures::GCachePluginDetails)
-	{
-		UE::TWriteScopeLock WriteLock(CachedGameFeaturePluginDetailsLock);
-		CachedPluginDetailsByFilename.Add(PluginDescriptorFilename, OutPluginDetails);
-	}
-
-	return OutPluginDetails;
+	return MakeShared<FGameFeaturePluginDetails>(MoveTemp(PluginDetails));
 }
 
 void UGameFeaturesSubsystem::PruneCachedGameFeaturePluginDetails(const FString& PluginURL, const FString& PluginDescriptorFilename) const
@@ -4153,7 +4331,7 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 	const bool bWarnOnDepCreation = InStateProperties.ProtocolOptions.bLogWarningOnForcedDependencyCreation;
 	const bool bErrorOnDepCreation = InStateProperties.ProtocolOptions.bLogErrorOnForcedDependencyCreation;
 
-	TSharedPtr<FGameFeaturePluginDetails> Details = GetGameFeaturePluginDetailsInternal(PluginFilename);
+	TSharedPtr<const FGameFeaturePluginDetails> Details = GetGameFeaturePluginDetailsInternal(PluginFilename);
 	if (Details)
 	{
 		FString DependencyName;
@@ -4293,7 +4471,7 @@ bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToDeactivate(const
 		FStringView PluginPath;
 		if (UGameFeaturesSubsystem::ParsePluginURL(DependencyURL, nullptr, &PluginPath))
 		{
-			if (TSharedPtr<FGameFeaturePluginDetails> Details = GetGameFeaturePluginDetailsInternal(FString(PluginPath)))
+			if (TSharedPtr<const FGameFeaturePluginDetails> Details = GetGameFeaturePluginDetailsInternal(FString(PluginPath)))
 			{
 				if (Details->BuiltInAutoState >= EBuiltInAutoState::Active) // if our builtin state is active dont deactivate these
 				{
@@ -4335,7 +4513,7 @@ bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToDeactivate(const
 template <typename CallableT>
 bool UGameFeaturesSubsystem::EnumeratePluginDependenciesWithShouldActivate(const FString& PluginURL, const FString& PluginFilename, CallableT Callable) const
 {
-	TSharedPtr<FGameFeaturePluginDetails> Details = GetGameFeaturePluginDetailsInternal(PluginFilename);
+	TSharedPtr<const FGameFeaturePluginDetails> Details = GetGameFeaturePluginDetailsInternal(PluginFilename);
 	if (Details)
 	{
 		FString DependencyName;
@@ -4874,6 +5052,80 @@ EBuiltInAutoState UGameFeaturesSubsystem::DetermineBuiltInInitialFeatureState(TS
 				bBuiltInAutoRegister ? 1 : 0,
 				bBuiltInAutoLoad ? 1 : 0,
 				bBuiltInAutoActivate ? 1 : 0);
+		}
+	}
+
+	return InitialState;
+}
+
+EBuiltInAutoState UGameFeaturesSubsystem::DetermineBuiltInInitialFeatureState(UE::Json::FConstObject Descriptor, const FString& ErrorContext)
+{
+	EBuiltInAutoState InitialState = EBuiltInAutoState::Invalid;
+
+	if (TOptional<FStringView> InitialFeatureStateStr = UE::Json::GetStringField(Descriptor, TEXT("BuiltInInitialFeatureState")).Get({}))
+	{
+		if (*InitialFeatureStateStr == TEXT("Installed"))
+		{
+			InitialState = EBuiltInAutoState::Installed;
+		}
+		else if (*InitialFeatureStateStr == TEXT("Registered"))
+		{
+			InitialState = EBuiltInAutoState::Registered;
+		}
+		else if (*InitialFeatureStateStr == TEXT("Loaded"))
+		{
+			InitialState = EBuiltInAutoState::Loaded;
+		}
+		else if (*InitialFeatureStateStr == TEXT("Active"))
+		{
+			InitialState = EBuiltInAutoState::Active;
+		}
+		else
+		{
+			if (!ErrorContext.IsEmpty())
+			{
+				UE_LOGFMT(LogGameFeatures, Error, "Game feature '{ErrorContext}' has an unknown value '{ValueString}' for BuiltInInitialFeatureState"
+					" (expected Installed, Registered, Loaded, or Active); defaulting to Active.",
+					ErrorContext, *InitialFeatureStateStr);
+			}
+			InitialState = EBuiltInAutoState::Active;
+		}
+	}
+	else
+	{
+		// BuiltInAutoRegister. Default to true. If this is a built in plugin, should it be registered automatically (set to false if you intent to load late with LoadAndActivateGameFeaturePlugin)
+		bool bBuiltInAutoRegister = UE::Json::GetBoolField(Descriptor, TEXT("BuiltInAutoRegister")).Get(true);
+
+		// BuiltInAutoLoad. Default to true. If this is a built in plugin, should it be loaded automatically (set to false if you intent to load late with LoadAndActivateGameFeaturePlugin)
+		bool bBuiltInAutoLoad = UE::Json::GetBoolField(Descriptor, TEXT("BuiltInAutoLoad")).Get(true);
+
+		// The cooker will need to activate the plugin so that assets can be scanned properly
+		bool bBuiltInAutoActivate = UE::Json::GetBoolField(Descriptor, TEXT("BuiltInAutoActivate")).Get(true);
+
+		InitialState = EBuiltInAutoState::Installed;
+		if (bBuiltInAutoRegister)
+		{
+			InitialState = EBuiltInAutoState::Registered;
+			if (bBuiltInAutoLoad)
+			{
+				InitialState = EBuiltInAutoState::Loaded;
+				if (bBuiltInAutoActivate)
+				{
+					InitialState = EBuiltInAutoState::Active;
+				}
+			}
+		}
+
+		if (!ErrorContext.IsEmpty())
+		{
+			//@TODO: Increase severity to a warning after changing existing features
+			UE_LOGFMT(LogGameFeatures, Log, "Game feature '{ErrorContext}' has no BuiltInInitialFeatureState key,"
+				" using legacy BuiltInAutoRegister({BuiltInAutoRegister})/BuiltInAutoLoad({BuiltInAutoLoad})/BuiltInAutoActivate({BuiltInAutoActivate})"
+				" values to arrive at initial state.",
+				ErrorContext,
+				bBuiltInAutoRegister,
+				bBuiltInAutoLoad,
+				bBuiltInAutoActivate);
 		}
 	}
 

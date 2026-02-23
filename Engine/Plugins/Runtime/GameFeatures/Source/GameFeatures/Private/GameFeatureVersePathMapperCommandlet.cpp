@@ -601,10 +601,9 @@ namespace GameFeatureVersePathMapper
 		auto PluginIsDynamicCooked = [](const TSharedRef<IPlugin>& Plugin) -> bool
 			{
 				bool bDynamicModule = false;
-				FGameFeaturePluginDetails PluginDetails;
-				if (UGameFeaturesSubsystem::Get().GetBuiltInGameFeaturePluginDetails(Plugin, PluginDetails))
+				if (TSharedPtr<const FGameFeaturePluginDetails> PluginDetails = UGameFeaturesSubsystem::Get().GetBuiltInGameFeaturePluginDetails(Plugin))
 				{
-					const TSharedPtr<FJsonValue>& CookBehavior = PluginDetails.AdditionalMetadata.FindRef(PLUGIN_TEXT("CookBehavior"));
+					const TSharedPtr<FJsonValue>& CookBehavior = PluginDetails->AdditionalMetadata.FindRef(PLUGIN_TEXT("CookBehavior"));
 					if (CookBehavior.IsValid() && CookBehavior->Type == EJson::Object)
 					{
 						FString CookType;
