@@ -170,6 +170,8 @@ UGeometryCacheComponent* FNiagaraRendererGeometryCache::CreateOrGetPooledCompone
 			GeometryComponent->AddTickPrerequisiteComponent(AttachComponent);
 			GeometryComponent->SetLooping(Properties->bIsLooping);
 			GeometryComponent->SetManualTick(true); // we want to tick the component with the delta time of the niagara sim
+			GeometryComponent->SetCanEverAffectNavigation(Properties->bAffectsNavigation);
+			GeometryComponent->SetCollisionEnabled(Properties->EnableCollision);
 
 			if (Emitter->IsLocalSpace())
 			{
