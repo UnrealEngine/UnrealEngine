@@ -57,7 +57,6 @@ namespace ProjectLauncher
 
 			FLaunchProfileTreeNode& ContentSchemeHeader = AddHeading( GeneralBuildCookRunHeader, TEXT("ContentScheme"), LOCTEXT("ContentSchemeHeading", "Content Scheme") );
 			BuildCookRun.AddCompressPakFilesProperty(ContentSchemeHeader);
-			BuildCookRun.AddUseIoStoreProperty(ContentSchemeHeader);
 			BuildCookRun.AddGenerateChunksProperty(ContentSchemeHeader);
 			BuildCookRun.AddZenSnapshotProperty(ContentSchemeHeader);
 			BuildCookRun.AddImportZenSnapshotProperty(ContentSchemeHeader);

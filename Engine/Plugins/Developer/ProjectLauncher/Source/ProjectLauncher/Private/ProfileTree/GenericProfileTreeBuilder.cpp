@@ -308,23 +308,6 @@ namespace ProjectLauncher
 		);
 	}
 
-	void FGenericProfileTreeBuilder::FBuildCookRun::AddUseIoStoreProperty( FLaunchProfileTreeNode& HeadingNode )
-	{
-		auto IoStorePropertyVisible = [this]()
-		{
-			return ForPak()  && !Model->GetProjectSettings(Owner.Profile).bUseIoStore;
-		};
-
-		HeadingNode.AddBoolean( LOCTEXT("UseIoStoreLabel", "Use Io Store"),
-			{
-				.GetValue = [this]()			{ return BuildCookRun->IsUsingIoStore(); },
-				.SetValue = [this](bool bValue)	{ BuildCookRun->SetUseIoStore(bValue); },
-				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsUsingIoStore(); },
-				.IsVisible = IoStorePropertyVisible,
-			}
-		);
-	}
-
 	void FGenericProfileTreeBuilder::FBuildCookRun::AddGenerateChunksProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("GenerateChunksLabel", "Generate Chunks"),

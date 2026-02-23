@@ -66,7 +66,6 @@ namespace ProjectLauncher
 			UE_API void AddConfigurationProperty( FLaunchProfileTreeNode& HeadingNode );
 			UE_API void AddContentSchemeProperty( FLaunchProfileTreeNode& HeadingNode );
 			UE_API void AddCompressPakFilesProperty( FLaunchProfileTreeNode& HeadingNode );
-			UE_API void AddUseIoStoreProperty( FLaunchProfileTreeNode& HeadingNode );
 			UE_API void AddGenerateChunksProperty( FLaunchProfileTreeNode& HeadingNode );
 			UE_API void AddZenSnapshotProperty(FLaunchProfileTreeNode& HeadingNode);
 			UE_API void AddImportZenSnapshotProperty( FLaunchProfileTreeNode& HeadingNode );
