@@ -5,6 +5,7 @@
 #include "GraphEditAction.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EngineLogs.h"
+#include "UObject/LinkerLoad.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraph)
 
@@ -260,7 +261,8 @@ void UEdGraph::SelectNodeSet(TSet<const UEdGraphNode*> NodeSelection, bool bFrom
 bool UEdGraph::RemoveNode( UEdGraphNode* NodeToRemove, bool bBreakAllLinks, bool bAlwaysMarkDirty )
 {
 	Modify(bAlwaysMarkDirty);
-
+	
+	FLinkerLoad::InvalidateExport(NodeToRemove);
 	int32 NumTimesNodeRemoved = Nodes.Remove(NodeToRemove);
 #if WITH_EDITOR
 	if (bBreakAllLinks)
