@@ -207,9 +207,8 @@ struct FTraceWriterFieldTypeResolver
 
 		else if constexpr (std::is_same_v<std::remove_const_t<NativeType>, AnsiString>) return EType::AnsiString;
 		else if constexpr (std::is_same_v<std::remove_const_t<NativeType>, WideString>) return EType::WideString;
-
-		// No default return value (to generate a compile error for unsupported native types)!
-	}
+		else static_assert(sizeof(NativeType) == 0, "Unknown NativeType");
+	} //-V591
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

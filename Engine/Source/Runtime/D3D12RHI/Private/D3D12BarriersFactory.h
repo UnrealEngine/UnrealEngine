@@ -198,9 +198,13 @@ private:
 			{
 				return new TFirst::AdapterImplType();
 			}
-			if constexpr (InComponentType == EComponentType::Context)
+			else if constexpr (InComponentType == EComponentType::Context)
 			{
 				return new TFirst::ContextImplType();
+			}
+			else
+			{
+				static_assert(sizeof(InComponentType) == 0, "Unknown adapter type");
 			}
 		}
 		else if (TFirst::ImplType == PreferredType)
@@ -209,16 +213,20 @@ private:
 			{
 				return new TFirst::AdapterImplType();
 			}
-			if constexpr (InComponentType == EComponentType::Context)
+			else if constexpr (InComponentType == EComponentType::Context)
 			{
 				return new TFirst::ContextImplType();
+			}
+			else
+			{
+				static_assert(sizeof(InComponentType) == 0, "Unknown adapter type");
 			}
 		}
 		else
 		{
 			return CreateBarriersInternal<InComponentType, TRest...>(PreferredType);
 		}
-	}
+	} //-V591
 
 	template <typename T, typename TFirst, typename... TRest>
 	static consteval bool CheckThatLastTypeInPackIs()
