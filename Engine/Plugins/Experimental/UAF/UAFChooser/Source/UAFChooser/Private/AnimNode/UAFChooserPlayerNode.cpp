@@ -46,7 +46,7 @@ namespace
 					Result = InResult;
 					return FObjectChooserBase::EIteratorStatus::Stop;
 				}
-				return FObjectChooserBase::EIteratorStatus::Continue;
+				return FObjectChooserBase::EIteratorStatus::Failed;
 			}));
 
 			OutStartTime = Settings.StartTime;
@@ -92,7 +92,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 			Result = InResult;
 			return FObjectChooserBase::EIteratorStatus::Stop;
 		}
-		return FObjectChooserBase::EIteratorStatus::Continue;
+		return FObjectChooserBase::EIteratorStatus::Failed;
 	}));
 
 

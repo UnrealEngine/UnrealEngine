@@ -270,7 +270,7 @@ FObjectChooserBase::EIteratorStatus UProxyTable::FindProxyObjectMulti(const FGui
     	return Result;
     }
     	
-    return FObjectChooserBase::EIteratorStatus::Continue;
+    return FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid& Key, FChooserEvaluationContext& Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const
@@ -285,7 +285,7 @@ FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid
 		return Result;
 	}
 
-	return FObjectChooserBase::EIteratorStatus::Continue;
+	return FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid& Key, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const

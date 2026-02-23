@@ -87,7 +87,7 @@ namespace UE::UAF
 					Result = InResult;
 					return FObjectChooserBase::EIteratorStatus::Stop;
 				}
-				return FObjectChooserBase::EIteratorStatus::Continue;
+				return FObjectChooserBase::EIteratorStatus::Failed;
 			}));
 
 			// todo: update to match the ABP version:

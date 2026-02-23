@@ -596,7 +596,7 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 
 	if (Chooser == nullptr)
 	{
-		return FObjectChooserBase::EIteratorStatus::Continue;
+		return FObjectChooserBase::EIteratorStatus::Failed;
 	}
 	
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Chooser->GetName());
@@ -706,6 +706,8 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	{
 		Algo::Sort(*IndicesOut);
 	}
+
+	bool bAnyRowSucceeded = false;
 	
 	// of the rows that passed all column filters, iterate through them calling the callback until it returns Stop
 	for (FChooserIndexArray::FIndexData& SelectedIndexData : *IndicesOut)
@@ -734,13 +736,16 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 					Column.SetOutputs(Context, SelectedIndexData.Index, ColumnScratchArea);
 				}
 				check(ScratchAreaStart == TotalScratchAreaSize);
-
 			}
-			
 			
 			const FObjectChooserBase& SelectedResult = (*ResultsArray)[SelectedIndexData.Index].Get<FObjectChooserBase>();
 			FObjectChooserBase::EIteratorStatus Status = SelectedResult.ChooseMulti(Context, Callback);
 			
+			if (Status != FObjectChooserBase::EIteratorStatus::Failed)
+			{
+				bAnyRowSucceeded = true;
+			}
+
 			if (Status == FObjectChooserBase::EIteratorStatus::Stop)
 			{
 				DeinitializeScratchAreas();
@@ -754,14 +759,13 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	}
 
 	// if no rows passed output fallback result
-	if (IndicesOut->Num() == 0)
+	if (!bAnyRowSucceeded)
 	{
-
 		if (Chooser->FallbackResult.IsValid())
 		{
 			const FObjectChooserBase& SelectedResult = Chooser->FallbackResult.Get<FObjectChooserBase>();
 			FObjectChooserBase::EIteratorStatus Status = SelectedResult.ChooseMulti(Context, Callback);
-			if (Status != FObjectChooserBase::EIteratorStatus::Continue)
+			if (Status != FObjectChooserBase::EIteratorStatus::Failed)
 			{
 				// trigger all output columns to set their default output value
 				ScratchAreaStart = 0;
@@ -813,7 +817,7 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 
 	DeinitializeScratchAreas();
 
-	return FObjectChooserBase::EIteratorStatus::Continue;
+	return bAnyRowSucceeded ? FObjectChooserBase::EIteratorStatus::Continue : FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 FObjectChooserBase::EIteratorStatus UChooserTable::IterateChooser(const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback)

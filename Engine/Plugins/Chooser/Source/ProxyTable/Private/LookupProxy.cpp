@@ -31,7 +31,7 @@ FObjectChooserBase::EIteratorStatus FLookupProxy::ChooseMulti(FChooserEvaluation
 		// fallback codepath will look up the table from the property binding on the proxy asset
 		return Proxy->FindProxyObjectMulti(Context, Callback);
 	}
-	return FObjectChooserBase::EIteratorStatus::Continue;
+	return FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 UObject* FLookupProxy::ChooseObject(FChooserEvaluationContext& Context) const
@@ -71,7 +71,7 @@ FObjectChooserBase::EIteratorStatus FLookupProxyWithOverrideTable::ChooseMulti(F
 	{
 		return OverrideProxyTable->FindProxyObjectMulti(Proxy->Guid, Context, Callback);
 	}
-	return FObjectChooserBase::EIteratorStatus::Continue;
+	return FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 bool FProxyTableContextProperty::GetValue(FChooserEvaluationContext& Context, const UProxyTable*& OutResult) const

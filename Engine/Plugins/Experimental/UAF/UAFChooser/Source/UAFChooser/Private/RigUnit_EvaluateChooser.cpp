@@ -133,7 +133,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 						return FObjectChooserBase::EIteratorStatus::Continue;
 					}
 				}
-				return FObjectChooserBase::EIteratorStatus::Continue;
+				return FObjectChooserBase::EIteratorStatus::Failed;
 			}));
 		}
 	}
@@ -153,7 +153,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 				}
 			}
 			
-			return FObjectChooserBase::EIteratorStatus::Continue;
+			return FObjectChooserBase::EIteratorStatus::Failed;
 		}));
 	}
 }

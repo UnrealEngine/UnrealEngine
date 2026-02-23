@@ -134,5 +134,5 @@ UObject* UProxyAsset::FindProxyObject(FChooserEvaluationContext& Context) const
 
 FObjectChooserBase::EIteratorStatus UProxyAsset::FindProxyObjectMulti(FChooserEvaluationContext &Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const
 {
-	return FObjectChooserBase::EIteratorStatus::Continue;
+	return FObjectChooserBase::EIteratorStatus::Failed;
 }

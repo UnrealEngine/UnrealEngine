@@ -48,7 +48,7 @@ UObject* UChooserFunctionLibrary::EvaluateChooser(const UObject* ContextObject, 
 			Result = InResult;
 			return FObjectChooserBase::EIteratorStatus::Stop;
 		}
-		return FObjectChooserBase::EIteratorStatus::Continue;
+		return FObjectChooserBase::EIteratorStatus::Failed;
 	}));
 
 	return Result;
@@ -275,7 +275,7 @@ UObject* UChooserFunctionLibrary::EvaluateObjectChooserBase(FChooserEvaluationCo
 					return FObjectChooserBase::EIteratorStatus::Stop;
 				}
 			}
-			return FObjectChooserBase::EIteratorStatus::Continue;
+			return FObjectChooserBase::EIteratorStatus::Failed;
 		}));
 	}
 	
@@ -338,8 +338,12 @@ TArray<UObject*> UChooserFunctionLibrary::EvaluateObjectChooserBaseMulti(FChoose
 				{
 					OutputArray.OutputValues.Add(FInstancedStruct(Context.Params[OutputArray.SourceParamIndex]));
 				}
+				return FObjectChooserBase::EIteratorStatus::Continue;
 			}
-			return FObjectChooserBase::EIteratorStatus::Continue;
+			else
+			{
+				return FObjectChooserBase::EIteratorStatus::Failed;
+			}
 		}));
 	}
 	
@@ -389,8 +393,12 @@ TArray<UObject*> UChooserFunctionLibrary::EvaluateChooserMulti(const UObject* Co
 		if (InResult && (ObjectClass == nullptr || InResult->IsA(ObjectClass)))
 		{
 			Result.Add(InResult);
+			return FObjectChooserBase::EIteratorStatus::Continue;
 		}
-		return FObjectChooserBase::EIteratorStatus::Continue;
+		else
+		{
+			return FObjectChooserBase::EIteratorStatus::Failed;
+		}
 	}));
 
 	for (int Index = 0; Index < Result.Num(); ++Index)

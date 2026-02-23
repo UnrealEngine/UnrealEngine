@@ -133,9 +133,10 @@ public:
 
 	enum class EIteratorStatus
 	{
-		Continue,
-		ContinueWithOutputs,
-		Stop
+		Continue, // Succeeded, but continue on to the next entry (for getting multiple results from choosers)
+		ContinueWithOutputs = Continue, // Backwards compatibility from when only single outputs were supported
+		Stop,     // Succeeded, and stop iterating now  (for getting first result from choosers)
+		Failed,   // Failed, continue iterating to the next entry  (will trigger chooser to continue evaluating to find a valid result, including evaluating the fallback row)
 	};
 
 	DECLARE_DELEGATE_RetVal_OneParam( EIteratorStatus, FObjectChooserIteratorCallback, UObject*);
@@ -158,7 +159,7 @@ public:
 		{
 			return Callback.Execute(Result);
 		}
-		return EIteratorStatus::Continue;
+		return EIteratorStatus::Failed;
 	}
 	
 	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext& ContextData, FObjectChooserSoftObjectIteratorCallback Callback) const
@@ -171,7 +172,7 @@ public:
 			return Callback.Execute(Result);
 		}
 	
-		return EIteratorStatus::Continue;
+		return EIteratorStatus::Failed;
 	}
 
 
