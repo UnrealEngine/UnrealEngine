@@ -56,14 +56,14 @@ Name | Description
 Name | Description
 ---- | -----------
 `analytics` | [AnalyticsConfig](#analyticsconfig)<br>Configuration for the analytics plugin
-`build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
 `compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
+`exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
+`build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
 `storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
-`exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
-`tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
 `symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
+`tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
 
 ## AnalyticsConfig
 
@@ -71,121 +71,20 @@ Name | Description
 ---- | -----------
 `stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>
 
-## BuildConfig
+## ComputeConfig
 
 Name | Description
 ---- | -----------
-`perforceClusters` | [PerforceCluster](#perforcecluster)`[]`<br>
-`devices` | [DeviceConfig](#deviceconfig)<br>
-`maxConformCount` | `integer`<br>
-`agentShutdownIfDisabledGracePeriod` | `string`<br>
-`artifactTypes` | [ArtifactTypeConfig](#artifacttypeconfig)`[]`<br>
-`projects` | [ProjectConfig](Projects.md)`[]`<br>
-`enableConformTasks` | `boolean`<br>
-`enableJobTaskConformCheck` | `boolean`<br>
-`issueFixedTag` | `string`<br>
-`issues` | [IssueConfig](Issues.md)<br>
-`enableIssueRootCauseAnalysisNotifications` | `boolean`<br>
-`autoRcaUseMultiStage` | `boolean`<br>
-`maxConcurrentRcaRequests` | `integer`<br>
-`issueFindSuspectsMaxSuccessDays` | `integer`<br>
-`issueFindSuspectsMaxScoringSeconds` | `integer`<br>
-`issueFindSuspectsMaxChanges` | `integer`<br>
-`issueFindSuspectsEnableParallelScoring` | `boolean`<br>
-`issueFindSuspectsMaxParallelism` | `integer`<br>
-`issueFindSuspectsEnableEarlyExit` | `boolean`<br>
-`issueFindSuspectsEnableBidirectionalQuery` | `boolean`<br>
-`issueFindSuspectsEnableFingerprintFallback` | `boolean`<br>
-`issueFingerprintFallbackMinScore` | `integer`<br>
-`issueFingerprintFallbackMaxAgeDays` | `integer`<br>
-`issueFingerprintFallbackExcludedTypes` | `string[]`<br>
-`enableExpandedIgnorePatterns` | `boolean`<br>
-
-## PerforceCluster
-
-Name | Description
----- | -----------
-`name` | `string`<br>
-`serviceAccount` | `string`<br>
-`canImpersonate` | `boolean`<br>
-`supportsPartitionedWorkspaces` | `boolean`<br>
-`servers` | [PerforceServer](#perforceserver)`[]`<br>
-`credentials` | [PerforceCredentials](#perforcecredentials)`[]`<br>
-`autoSdk` | [AutoSdkWorkspace](#autosdkworkspace)`[]`<br>
-
-## PerforceServer
-
-Name | Description
----- | -----------
-`serverAndPort` | `string`<br>
-`healthCheck` | `boolean`<br>
-`resolveDns` | `boolean`<br>
-`maxConformCount` | `integer`<br>
-`condition` | `string`<br>
-`properties` | `string[]`<br>
-
-## PerforceCredentials
-
-Name | Description
----- | -----------
-`userName` | `string`<br>
-`password` | `string`<br>
-`ticket` | `string`<br>
-
-## AutoSdkWorkspace
-
-Name | Description
----- | -----------
-`name` | `string`<br>
-`properties` | `string[]`<br>
-`userName` | `string`<br>
-`stream` | `string`<br>
-
-## DeviceConfig
-
-Name | Description
----- | -----------
-`platforms` | [DevicePlatformConfig](#deviceplatformconfig)`[]`<br>
-`pools` | [DevicePoolConfig](#devicepoolconfig)`[]`<br>
-
-## DevicePlatformConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`name` | `string`<br>
-`models` | `string[]`<br>
-`legacyNames` | `string[]`<br>
-`legacyPerfSpecHighModel` | `string`<br>
-
-## DevicePoolConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`name` | `string`<br>
-`poolType` | [DevicePoolType](#devicepooltype-enum)<br>
-`projectIds` | `string[]`<br>
-
-## DevicePoolType (Enum)
-
-The type of device pool
-
-Name | Description
----- | -----------
-`Automation` | Available to CIS jobs
-`Shared` | Shared by users with remote checking and checkouts
-
-## ArtifactTypeConfig
-
-Name | Description
----- | -----------
-`name` | `string`<br>
-`type` | `string`<br>
+`include` | [ConfigInclude](#configinclude)`[]`<br>
+`macros` | [ConfigMacro](#configmacro)`[]`<br>
 `acl` | [AclConfig](#aclconfig)<br>
-`keepCount` | `integer`<br>
-`keepDays` | `integer`<br>
-`namespaceId` | `string`<br>
+`versionEnum` | [ConfigVersion](#configversion-enum)<br>
+`telemetryStoreId` | `string`<br>
+`rates` | [AgentRateConfig](#agentrateconfig)`[]`<br>
+`clusters` | [ComputeClusterConfig](#computeclusterconfig)`[]`<br>
+`pools` | [PoolConfig](#poolconfig)`[]`<br>
+`software` | [AgentSoftwareConfig](#agentsoftwareconfig)`[]`<br>
+`networks` | [NetworkConfig](#networkconfig)`[]`<br>
 
 ## AclConfig
 
@@ -219,19 +118,6 @@ Name | Description
 `actions` | `string[]`<br>
 `excludeActions` | `string[]`<br>
 `extends` | `string[]`<br>
-
-## ComputeConfig
-
-Name | Description
----- | -----------
-`acl` | [AclConfig](#aclconfig)<br>
-`versionEnum` | [ConfigVersion](#configversion-enum)<br>
-`telemetryStoreId` | `string`<br>
-`rates` | [AgentRateConfig](#agentrateconfig)`[]`<br>
-`clusters` | [ComputeClusterConfig](#computeclusterconfig)`[]`<br>
-`pools` | [PoolConfig](#poolconfig)`[]`<br>
-`software` | [AgentSoftwareConfig](#agentsoftwareconfig)`[]`<br>
-`networks` | [NetworkConfig](#networkconfig)`[]`<br>
 
 ## ConfigVersion (Enum)
 
@@ -385,6 +271,12 @@ Name | Description
 `description` | `string`<br>
 `computeId` | `string`<br>
 
+## ExamplePluginConfig
+
+Name | Description
+---- | -----------
+`greetingMessage` | `string`<br>
+
 ## ExperimentalConfig
 
 Name | Description
@@ -457,6 +349,122 @@ Name | Description
 ---- | -----------
 `vaultUri` | `string`<br>
 
+## BuildConfig
+
+Name | Description
+---- | -----------
+`perforceClusters` | [PerforceCluster](#perforcecluster)`[]`<br>
+`devices` | [DeviceConfig](#deviceconfig)<br>
+`maxConformCount` | `integer`<br>
+`agentShutdownIfDisabledGracePeriod` | `string`<br>
+`artifactTypes` | [ArtifactTypeConfig](#artifacttypeconfig)`[]`<br>
+`projects` | [ProjectConfig](Projects.md)`[]`<br>
+`enableConformTasks` | `boolean`<br>
+`enableJobTaskConformCheck` | `boolean`<br>
+`issueFixedTag` | `string`<br>
+`issues` | [IssueConfig](Issues.md)<br>
+`enableIssueRootCauseAnalysisNotifications` | `boolean`<br>
+`autoRcaUseMultiStage` | `boolean`<br>
+`maxConcurrentRcaRequests` | `integer`<br>
+`issueFindSuspectsMaxSuccessDays` | `integer`<br>
+`issueFindSuspectsMaxScoringSeconds` | `integer`<br>
+`issueFindSuspectsMaxChanges` | `integer`<br>
+`issueFindSuspectsEnableParallelScoring` | `boolean`<br>
+`issueFindSuspectsMaxParallelism` | `integer`<br>
+`issueFindSuspectsEnableEarlyExit` | `boolean`<br>
+`issueFindSuspectsEnableBidirectionalQuery` | `boolean`<br>
+`issueFindSuspectsEnableFingerprintFallback` | `boolean`<br>
+`issueFingerprintFallbackMinScore` | `integer`<br>
+`issueFingerprintFallbackMaxAgeDays` | `integer`<br>
+`issueFingerprintFallbackExcludedTypes` | `string[]`<br>
+`enableExpandedIgnorePatterns` | `boolean`<br>
+
+## PerforceCluster
+
+Name | Description
+---- | -----------
+`name` | `string`<br>
+`serviceAccount` | `string`<br>
+`canImpersonate` | `boolean`<br>
+`supportsPartitionedWorkspaces` | `boolean`<br>
+`servers` | [PerforceServer](#perforceserver)`[]`<br>
+`credentials` | [PerforceCredentials](#perforcecredentials)`[]`<br>
+`autoSdk` | [AutoSdkWorkspace](#autosdkworkspace)`[]`<br>
+
+## PerforceServer
+
+Name | Description
+---- | -----------
+`serverAndPort` | `string`<br>
+`healthCheck` | `boolean`<br>
+`resolveDns` | `boolean`<br>
+`maxConformCount` | `integer`<br>
+`condition` | `string`<br>
+`properties` | `string[]`<br>
+
+## PerforceCredentials
+
+Name | Description
+---- | -----------
+`userName` | `string`<br>
+`password` | `string`<br>
+`ticket` | `string`<br>
+
+## AutoSdkWorkspace
+
+Name | Description
+---- | -----------
+`name` | `string`<br>
+`properties` | `string[]`<br>
+`userName` | `string`<br>
+`stream` | `string`<br>
+
+## DeviceConfig
+
+Name | Description
+---- | -----------
+`platforms` | [DevicePlatformConfig](#deviceplatformconfig)`[]`<br>
+`pools` | [DevicePoolConfig](#devicepoolconfig)`[]`<br>
+
+## DevicePlatformConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`name` | `string`<br>
+`models` | `string[]`<br>
+`legacyNames` | `string[]`<br>
+`legacyPerfSpecHighModel` | `string`<br>
+
+## DevicePoolConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`name` | `string`<br>
+`poolType` | [DevicePoolType](#devicepooltype-enum)<br>
+`projectIds` | `string[]`<br>
+
+## DevicePoolType (Enum)
+
+The type of device pool
+
+Name | Description
+---- | -----------
+`Automation` | Available to CIS jobs
+`Shared` | Shared by users with remote checking and checkouts
+
+## ArtifactTypeConfig
+
+Name | Description
+---- | -----------
+`name` | `string`<br>
+`type` | `string`<br>
+`acl` | [AclConfig](#aclconfig)<br>
+`keepCount` | `integer`<br>
+`keepDays` | `integer`<br>
+`namespaceId` | `string`<br>
+
 ## StorageConfig
 
 Name | Description
@@ -519,11 +527,20 @@ Name | Description
 `enableAliases` | `boolean`<br>
 `acl` | [AclConfig](#aclconfig)<br>
 
-## ExamplePluginConfig
+## SymbolsConfig
 
 Name | Description
 ---- | -----------
-`greetingMessage` | `string`<br>
+`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>
+
+## SymbolStoreConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`namespaceId` | `string`<br>
+`public` | `boolean`<br>
+`acl` | [AclConfig](#aclconfig)<br>
 
 ## ToolsConfig
 
@@ -547,19 +564,4 @@ Name | Description
 `showInToolbox` | `boolean`<br>
 `metadata` | `string` `->` `string`<br>
 `namespaceId` | `string`<br>
-`acl` | [AclConfig](#aclconfig)<br>
-
-## SymbolsConfig
-
-Name | Description
----- | -----------
-`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>
-
-## SymbolStoreConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`namespaceId` | `string`<br>
-`public` | `boolean`<br>
 `acl` | [AclConfig](#aclconfig)<br>
