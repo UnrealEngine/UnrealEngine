@@ -2572,6 +2572,15 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 				KeyGen.Append(TEXT("EXPTOONRQ"));
 			}
 		}
+
+		{
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+			if (CVar && CVar->GetInt() > 0)
+			{
+				KeyGen.AppendSeparator();
+				KeyGen.Append(TEXT("EXPTOONUD"));
+			}
+		}
 	}
 
 	{

@@ -37,6 +37,7 @@
 #include "RHIResourceUtils.h"
 #include "RectLightSceneProxy.h"
 #include "Shadows/FirstPersonSelfShadow.h"
+#include "PixelShaderUtils.h"
 
 #include "PSOPrecacheValidation.h"
 
@@ -211,6 +212,13 @@ static FAutoConsoleVariableRef CVarDebugLightDiscardProp(
 	TEXT("[0,1]: Proportion of lights to discard for debug/performance profiling purposes.")
 );
 #endif // ENABLE_DEBUG_DISCARD_PROP
+
+// Accessor to experimental variable static local here to not have have it exposed in public header RenderUtils.h for now.
+static bool IsExperimentalToonUnifiedDiffuseEnabled()
+{
+	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+	return CVar && CVar->GetInt() > 0;
+}
 
 #if RHI_RAYTRACING
 
@@ -1216,6 +1224,38 @@ class FDeferredLightPS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FDeferredLightPS, "/Engine/Private/DeferredLightPixelShaders.usf", "DeferredLightPixelMain", SF_Pixel);
+
+/** Shader used to compose toon diffuse lighting. */
+class FDeferredLightApplyToonDiffusePS : public FGlobalShader
+{
+	DECLARE_SHADER_TYPE(FDeferredLightApplyToonDiffusePS, Global)
+	SHADER_USE_PARAMETER_STRUCT(FDeferredLightApplyToonDiffusePS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<Substrate::FSubstrateTileType>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ToonDataTexture)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("USE_HAIR_LIGHTING"), -1);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FDeferredLightApplyToonDiffusePS, "/Engine/Private/DeferredLightPixelShaders.usf", "DeferredLightApplyToonDiffusePS", SF_Pixel);
 
 /** Shader used to visualize stationary light overlap. */
 class FDeferredLightOverlapPS : public FGlobalShader
@@ -2459,6 +2499,40 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				UnbatchedLightsPass(true/*bIsHairPass*/);
 			}
 		}
+
+		if (Substrate::IsSubstrateEnabled() && IsExperimentalToonUnifiedDiffuseEnabled())
+		{
+			for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
+			{
+				FViewInfo& View = Views[ViewIndex];
+
+				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex) || Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
+				{
+					FDeferredLightApplyToonDiffusePS::FParameters* ToonPassParameters = GraphBuilder.AllocParameters<FDeferredLightApplyToonDiffusePS::FParameters>();
+					// PS - General parameters
+					ToonPassParameters->View = View.ViewUniformBuffer;
+					ToonPassParameters->SceneTextures = SceneTextures.UniformBuffer;
+					ToonPassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+
+					//	const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
+					ToonPassParameters->ToonDataTexture = SubstrateSceneData.SubstrateSceneToonData;
+
+					ToonPassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
+
+					FDeferredLightApplyToonDiffusePS::FPermutationDomain ToonPermutationVector;
+					const ESubstrateTileType TileType = ESubstrateTileType::EComplex;											// TODO render "complex" and "complex special" tiles
+					ToonPermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
+					TShaderMapRef<FDeferredLightApplyToonDiffusePS> PixelShader(View.ShaderMap, ToonPermutationVector);
+
+					FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+
+					FPixelShaderUtils::AddFullscreenPass<FDeferredLightApplyToonDiffusePS>(
+						GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("Light::ApplyToonDiffuse"), PixelShader, ToonPassParameters,
+						View.ViewRect, BlendState);
+					// A full screen pass for now. SUBSTRATE_TODO use EComplex tiles.
+				}
+			}
+		}
 	}
 
 	GraphBuilder.FlushSetupQueue();
@@ -2631,7 +2705,8 @@ static FDeferredLightPS::FParameters GetDeferredLightPSParameters(
 	bool bCloudShadow,
 	TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> VirtualShadowMapUniformBuffer = nullptr,
 	FRDGTextureRef ShadowMaskBits = nullptr,
-	int32 VirtualShadowMapId = INDEX_NONE)
+	int32 VirtualShadowMapId = INDEX_NONE,
+	ESubstrateTileType SubstrateTileType = ESubstrateTileType::ECount)
 {
 	FDeferredLightPS::FParameters Out;
 
@@ -2674,12 +2749,21 @@ static FDeferredLightPS::FParameters GetDeferredLightPSParameters(
 
 	// PS - Render Targets
 	Out.RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
-	if (Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()) && Substrate::UsesSubstrateMaterialBuffer(View.GetShaderPlatform()))
+	if (SubstrateTileType >= ESubstrateTileType::EComplex && IsExperimentalToonUnifiedDiffuseEnabled())
+	{
+		const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
+		Out.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData, ERenderTargetLoadAction::ELoad);
+
+		// As of today, OpaqueRoughRefraction cannot be used together with experimental toon features. This is reflected in the implementation of IsOpaqueRoughRefractionEnabled().
+		check(!Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()));
+	}
+	else if (Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()) && Substrate::UsesSubstrateMaterialBuffer(View.GetShaderPlatform()))
 	{
 		const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
 		Out.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
 		Out.RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 	}
+
 	if (SceneDepthTexture)
 	{
 		Out.RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
@@ -2703,7 +2787,16 @@ uint32 SetupLightGraphicsPSOState(
 	EShaderPlatform ShaderPlatform)
 {
 	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-	if (Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform))
+	if (SubstrateTileMaterialType >= ESubstrateTileType::EComplex && IsExperimentalToonUnifiedDiffuseEnabled())
+	{
+		GraphicsPSOInit.BlendState = TStaticBlendState<
+			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+			CW_RGBA, BO_Add, BF_One, BF_One, BO_Max, BF_One, BF_One>::GetRHI();
+
+		// As of today, OpaqueRoughRefraction cannot be used together with experimental toon features. This is reflected in the implementation of IsOpaqueRoughRefractionEnabled().
+		check(!Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform));
+	}
+	else if (Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform))
 	{
 		GraphicsPSOInit.BlendState = TStaticBlendState<
 			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
@@ -3019,7 +3112,7 @@ static void RenderLight(
 		// PS - Generatl parameters
 		PassParameters->PS = GetDeferredLightPSParameters(
 			GraphBuilder, Scene, View, LightSceneInfo, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.UniformBuffer, View.HairStrandsViewData.UniformBuffer, 
-			ScreenShadowMaskTexture, LightingChannelsTexture, bCloudShadow, VirtualShadowMapUniformBuffer, ShadowMaskBits, VirtualShadowMapId);
+			ScreenShadowMaskTexture, LightingChannelsTexture, bCloudShadow, VirtualShadowMapUniformBuffer, ShadowMaskBits, VirtualShadowMapId, SubstrateTileType);
 		// VS - General parameters
 		if (bIsRadial)
 		{

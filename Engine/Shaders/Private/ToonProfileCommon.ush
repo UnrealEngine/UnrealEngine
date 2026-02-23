@@ -46,6 +46,7 @@ struct FToonProfileEvaluateSettings
 	float SpecularDitherPatternSize;
 	float bSpecularUsesGGX;
 	float bEnergyConservation;
+	float bUnifiedDiffuseIncludeShadow;
 };
 
 FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfileId)
@@ -70,6 +71,7 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 
 	Ret.bSpecularUsesGGX = Data2.x;
 	Ret.bEnergyConservation = Data2.y;
+	Ret.bUnifiedDiffuseIncludeShadow = Data2.z;
 
 	return Ret;
 }

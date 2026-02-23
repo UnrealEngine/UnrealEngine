@@ -173,6 +173,13 @@ bool UsesSubstrateClosureCountFromMaterialData()
 	return CVarSubstrateUseClosureCountFromMaterial.GetValueOnRenderThread() > 0;
 }
 
+// Accessor to experimental variable static local here to not have have it exposed in public header RenderUtils.h for now.
+static bool IsExperimentalToonUnifiedDiffuseEnabled()
+{
+	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+	return CVar && CVar->GetInt() > 0;
+}
+
 uint32 GetSubstrateMaxClosureCount(const FViewInfo& View)
 {
 	uint32 Out = 1;
@@ -601,6 +608,14 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene,
 				AddClearRenderTargetPass(GraphBuilder, Out.SeparatedSubSurfaceSceneColor, Out.SeparatedSubSurfaceSceneColor->Desc.ClearValue.GetClearColor());
 				AddClearRenderTargetPass(GraphBuilder, Out.SeparatedOpaqueRoughRefractionSceneColor, Out.SeparatedOpaqueRoughRefractionSceneColor->Desc.ClearValue.GetClearColor());
 			}
+		}
+
+		Out.SubstrateSceneToonData = nullptr;
+		if (IsExperimentalToonUnifiedDiffuseEnabled())
+		{
+			Out.SubstrateSceneToonData = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(SceneTextureExtent, PF_FloatRGBA, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, -1.0f)), TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable), TEXT("Substrate.SubstrateSceneToonData"));
+			AddClearRenderTargetPass(GraphBuilder, Out.SubstrateSceneToonData, Out.SubstrateSceneToonData->Desc.ClearValue.GetClearColor());
 		}
 
 		// Closure offsets

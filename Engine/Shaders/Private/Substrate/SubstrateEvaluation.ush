@@ -57,6 +57,10 @@
 #define SUBSTRATE_DIFFUSE_COLOR_BOOST 0
 #endif
 
+#ifndef SUBSTRATE_ENABLE_TOON_DIFFUSE_RAMP
+#define SUBSTRATE_ENABLE_TOON_DIFFUSE_RAMP 1 
+#endif
+
 #ifndef SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL
 #define SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL 0
 #endif
@@ -416,6 +420,9 @@ struct FSubstrateEvaluateResult
 	float3 TransmittanceAlongN;			// Transmittance to the next layer along the surface normal. This is used later to compute the transmittance towards the light.
 	bool   bPostProcessSubsurface;		// True if we need to separate the subsurface light contribution for the screen space diffusion process.
 	bool   bApplyProjectedSolidAngle;	// True if the Saturate(NoL) factor should be applied or not over the value of the BSDF
+
+	// This is NoL maybe weighted by the shadow for toon shading model only.
+	float  ToonData;
 };
 
 // PUNCTUAL corresponds to an evaluation (from in & out directions).
@@ -1400,16 +1407,17 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				Specular = pow(saturate(BSDFContext.Context.NoH), max(1.0f, 1.0 + RoughnessExponent2 * SpecularExponentScale));					// NoH based
 			#endif
 			}
-			// TOON_TODO add anisotropy support
-			// TOON_TODO energy conservation
-			// TOON_TODO experiment with GGX alike lob that is normalize according to peak lobe?
-			// TOON_TODO Area light, the roughness expand trick here does not make sense to use. MRP?
 			
+			const bool bApplyDiffuseRamp	= SUBSTRATE_ENABLE_TOON_DIFFUSE_RAMP;
+			const bool bApplyDiffuseShadow	= !SUBSTRATE_ENABLE_TOON_DIFFUSE_RAMP && ToonEvalSettings.bUnifiedDiffuseIncludeShadow;
+
+			Sample.ToonData					= AreaLight.NoL * (bApplyDiffuseShadow ? 1.0f : TransmittanceShadow);
 
 			// Diffuse
-			Sample.DiffuseColor				= DirectionalAlbedo_SpecularTransmission * DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL + ToonProfileDiffuseDither); // AreaLight.NoL to handle capsule shape?
+			const float3 DiffuseRamp		= bApplyDiffuseRamp ? EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL + ToonProfileDiffuseDither) : 1.0f;
+			Sample.DiffuseColor				= DirectionalAlbedo_SpecularTransmission * DiffuseColor * DiffuseRamp;
 			Sample.DiffusePathValue			= DirectionalAlbedo_SpecularTransmission * Diffuse_Lambert(Sample.DiffuseColor);
-			Sample.IntegratedDiffuseValue	= DirectionalAlbedo_SpecularTransmission * TransmittanceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
+			Sample.IntegratedDiffuseValue	= DirectionalAlbedo_SpecularTransmission * (bApplyDiffuseShadow ? TransmittanceShadow : 1.0f) * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue; //  * AreaLight.NoL for smoother edges? But then transmittance is blocked. So this is left in the hand of the artist.
 
 			const float3 SpecularRamp = SpecularColor * MSScale * EvaluateToonProfileSpecularRamp(ToonProfileId, saturate(dot(Specular, 1.0f/3.0f) + ToonProfileSpecularDither));
 			Sample.SpecularPathValue = SpecularRamp;

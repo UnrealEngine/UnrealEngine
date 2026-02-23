@@ -73,7 +73,7 @@ void BuildEnergyTableCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const float3 L = reflect(-V, H);
 		if (L.z > 0)
 		{
-			const float a2 = Alpha * Alpha;
+			const float a2 = Alpha.x * Alpha.x;	// no anisotropy
 			const float NoH = H.z;
 			const float NoL = L.z;
 			Weight  = D_GGX(a2, NoH);

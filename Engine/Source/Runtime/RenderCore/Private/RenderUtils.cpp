@@ -2220,6 +2220,12 @@ static TAutoConsoleVariable<int32> CVarSubstrateExperimentalToonReflectionQuanti
 	TEXT("Enable experimental toon reflection quantization."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateExperimentalToonUnifiedDiffuse(
+	TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"),
+	0,
+	TEXT("Enable experimental toon unified diffuse evaluation."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 namespace Substrate
 {
 	bool IsSubstrateEnabled()
@@ -2509,6 +2515,13 @@ namespace Substrate
 		return IsSubstrateEnabled() && IsUsingDBuffers(InPlatform) && bDBufferPassSupported && CVarSubstrateDBufferPassPlatform.Get(InPlatform) > 0;
 	}
 
+	// Accessor to experimental variable static local here to not have have it exposed in public header RenderUtils.h for now.
+	static bool IsExperimentalToonUnifiedDiffuseEnabled()
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+		return CVar && CVar->GetInt() > 0;
+	}
+
 	bool IsOpaqueRoughRefractionEnabled(EShaderPlatform InPlatform)
 	{
 		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.OpaqueMaterialRoughRefraction"));
@@ -2537,7 +2550,7 @@ namespace Substrate
 			}
 		}
 
-		return IsSubstrateEnabled() && CVar.Get(InPlatform) > 0 && !bIsSubstrateBlendableGBufferEnabled && bManyClosures;
+		return IsSubstrateEnabled() && CVar.Get(InPlatform) > 0 && !bIsSubstrateBlendableGBufferEnabled && bManyClosures && !IsExperimentalToonUnifiedDiffuseEnabled();
 	}
 
 	bool IsAdvancedVisualizationEnabled()

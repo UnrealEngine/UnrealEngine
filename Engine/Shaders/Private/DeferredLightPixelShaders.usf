@@ -28,6 +28,9 @@
   #endif
 #endif
 
+#define SUBSTRATE_OUTPUT_TOON_DATA (SUBSTRATE_ENABLED && SUBSTRATE_TILETYPE >= 2 && SUBSTRATE_EXPERIMENTAL_TOON_UNIFIED_DIFFUSE)
+#define SUBSTRATE_ENABLE_TOON_DIFFUSE_RAMP (SUBSTRATE_OUTPUT_TOON_DATA ? 0 : 1)
+
 #if SUBSTRATE_GBUFFER_FORMAT==0 || USE_HAIR_LIGHTING
 #define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0	// Load from a specified BSDF, not from MaterialBuffer.
 #define SUBSTRATE_INLINE_SHADING 1				// Inline shading for normal setup if needed.
@@ -258,6 +261,9 @@ void DeferredLightPixelMain(
 #endif
 	float4 SVPos			: SV_POSITION,
 	out float4 OutColor		: SV_Target0
+#if SUBSTRATE_OUTPUT_TOON_DATA
+	, out float4 OutToonData : SV_Target1
+#endif
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	, out float3 OutOpaqueRoughRefractionSceneColor : SV_Target1
 	, out float3 OutSubSurfaceSceneColor : SV_Target2
@@ -266,6 +272,9 @@ void DeferredLightPixelMain(
 {
 	const float2 PixelPos = SVPos.xy;
 	OutColor = 0;
+#if SUBSTRATE_OUTPUT_TOON_DATA
+	OutToonData = float4(0.0f, 0.0f, 0.0f, -1.0f);
+#endif
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	OutOpaqueRoughRefractionSceneColor = 0;
 	OutSubSurfaceSceneColor = 0;
@@ -364,6 +373,12 @@ void DeferredLightPixelMain(
 			EstimatedCost += SubstrateLighting.EstimatedCost;
 
 			OutColor += SubstrateLighting.SceneColor;
+		#if SUBSTRATE_OUTPUT_TOON_DATA
+			// We do not need to test for toon BSDF as it is a single BSDF and always will work correctly when needed.
+			{
+				OutToonData = SubstrateLighting.ToonData;
+			}
+		#endif
 		#if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 			OutOpaqueRoughRefractionSceneColor += SubstrateLighting.OpaqueRoughRefractionSceneColor;
 			OutSubSurfaceSceneColor += SubstrateLighting.SubSurfaceSceneColor;
@@ -377,6 +392,9 @@ void DeferredLightPixelMain(
 	// Doing the same to match the legacy output.
 	const float4 CostWithColorCode = ConvertEstimatedCostToColor(EstimatedCost);
 	OutColor = CostWithColorCode + CostWithColorCode;
+	#if SUBSTRATE_OUTPUT_TOON_DATA
+	OutToonData = float4(0.0f, 0.0f, 0.0f, -1.0f);
+	#endif
 	#if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	OutOpaqueRoughRefractionSceneColor = 0.0f;
 	OutSubSurfaceSceneColor = 0.0f;
@@ -422,6 +440,9 @@ void DeferredLightPixelMain(
 	// A:Non Specular SceneColor Luminance
 	// So we need PreExposure for both color and alpha
 	OutColor.rgba *= GetExposure();
+#if SUBSTRATE_OUTPUT_TOON_DATA
+	OutToonData.rgb *= GetExposure();
+#endif
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED 
 	// Idem
 	OutOpaqueRoughRefractionSceneColor *= GetExposure();
@@ -622,3 +643,72 @@ void DeferredLightPixelMain(
 #endif // SUBSTRATE_ENABLED
 }
 #endif
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#ifdef DeferredLightApplyToonDiffusePS
+
+Texture2D<float4> ToonDataTexture;
+
+void DeferredLightApplyToonDiffusePS(
+	in float4 SVPos : SV_POSITION,
+	out float4 OutColor : SV_Target0
+)
+{
+	const float2 PixelPos = SVPos.xy;
+	OutColor = 0;
+
+
+	FInputParams InputParams = (FInputParams)0;
+	InputParams.PixelPos = SVPos.xy;
+	InputParams.ScreenPosition = SvPositionToScreenPosition(SVPos);
+	InputParams.ScreenUV = InputParams.ScreenPosition.xy / InputParams.ScreenPosition.w * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz;
+	InputParams.ScreenVector = 0;
+
+#if SUBSTRATE_ENABLED==1
+
+#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
+	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
+	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
+	const bool bMaterialIsLit = SubstratePixelHeader.ClosureCount > 0;	// This test is also enough to exclude sky pixels
+#else
+	const bool bForceUnlitOrDefaultLit = SUBSTRATE_FASTPATH;
+	FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(InputParams.ScreenUV, true, bForceUnlitOrDefaultLit);
+	const FGBufferData GBuffer = ScreenSpaceData.GBuffer;
+	const bool bMaterialIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+#endif
+
+	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
+	if (SubstratePixelHeader.GetComplexPathMode() == COMPLEXPATH_MODE_TOON)	// TODO turn off that test This test is in fact no necessary since toon is single BSDF and always min will work and no leak cross pixel
+	{
+		FSubstrateBSDF BSDF = UnpackSubstrateBSDF(MaterialBuffer, SubstrateAddressing, SubstratePixelHeader);
+		float ToonProfileId = TOON_PROFILEID(BSDF);
+		const float2 ToonPatternUV = TOON_PATTERNUVS(BSDF);
+	#else
+	if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+	{
+		float ToonProfileId = 0.0f;
+		float2 ToonPatternUV = 0.0;
+		UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), ToonPatternUV, ToonProfileId);
+	#endif
+
+		float4 ToonData = ToonDataTexture[SVPos.xy];
+
+		FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
+		float ToonProfileDiffuseDither = EvaluateToonProfileDiffuseDither(ToonProfileId, ToonPatternUV, ToonEvalSettings);
+
+		const float NoL = ToonData.a;
+		const float3 ToonDiffuse = ToonData.rgb * EvaluateToonProfileDiffuseRamp(ToonProfileId, NoL + ToonProfileDiffuseDither);
+		OutColor = float4(ToonDiffuse, Luminance(ToonDiffuse));
+	}
+	else
+	{
+		clip(-1);
+	}
+
+#endif
+
+}
+
+
+#endif // DeferredLightApplyToonDiffusePS

@@ -140,6 +140,12 @@ struct FToonProfileStruct
 	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Energy Conservation"))
 	uint8 bEnergyConservation : 1;
 
+	/**
+	 * Experimental. Requires r.Substrate.Experimental.ToonUnifiedDiffuse=1.
+	 */
+	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Unified Diffuse Include Shadow"))
+	uint8 bUnifiedDiffuseIncludeShadow : 1;
+
 	FToonProfileStruct();
 
 	void Invalidate()

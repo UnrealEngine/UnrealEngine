@@ -199,6 +199,19 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 		#endif
 				;
 
+		#if SUBSTRATE_OUTPUT_TOON_DATA
+			const bool bIsToon = BSDF_GETTYPE(BSDFContext.BSDF) == SUBSTRATE_BSDF_TYPE_TOON;
+			if (bIsToon)
+			{
+				const float3 ToonDiffuseLuminance = DiffuseLuminance * CommonMultiplier;
+				if (any(ToonDiffuseLuminance > 0))
+				{
+					SubstrateLighting.ToonData = float4(ToonDiffuseLuminance, BSDFEvaluate.ToonData) ;
+					DiffuseLuminance = 0.0f;
+				}
+			}
+		#endif
+
 			FLightAccumulator Out = (FLightAccumulator)0;
 			LightAccumulator_AddSplit(Out, DiffuseLuminance, SpecularLuminance, DiffuseLuminance, CommonMultiplier, BSDFEvaluate.bPostProcessSubsurface);
 			AccumulateSubstrateDeferredLighting(SubstrateLighting, Out, BSDFEvaluate.bPostProcessSubsurface, BSDF_GETISTOPLAYER(BSDF));

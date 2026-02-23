@@ -83,6 +83,7 @@ public:
 		SHADER_PARAMETER(float, DiffuseIndirectScale)
 		SHADER_PARAMETER(float, SpecularIndirectScale)
 		SHADER_PARAMETER(float, bSpecularUsesGGX)
+		SHADER_PARAMETER(float, bUnifiedDiffuseIncludeShadow)
 		SHADER_PARAMETER(float, bEnergyConservation)
 		SHADER_PARAMETER(float, SpecularIndirectRampRepetition)
 
@@ -418,6 +419,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->DiffuseIndirectScale = Data.DiffuseIndirectScale;
 			PassParameters->SpecularIndirectScale = Data.SpecularIndirectScale;
 			PassParameters->bSpecularUsesGGX = Data.bSpecularUsesGGX ? 1.0f : 0.0f;
+			PassParameters->bUnifiedDiffuseIncludeShadow = Data.bUnifiedDiffuseIncludeShadow ? 1.0f : 0.0f;
 			PassParameters->bEnergyConservation = Data.bEnergyConservation ? 1.0f : 0.0f;
 			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
 
@@ -557,6 +559,7 @@ FToonProfileStruct::FToonProfileStruct()
 	SpecularIndirectRampRepetition = 0.0f;
 
 	bSpecularUsesGGX = 0;
+	bUnifiedDiffuseIncludeShadow = 0;
 	bEnergyConservation = 0;
 
 	AddPointToCurve(ShadowRamp, 0.00, 0.0);
