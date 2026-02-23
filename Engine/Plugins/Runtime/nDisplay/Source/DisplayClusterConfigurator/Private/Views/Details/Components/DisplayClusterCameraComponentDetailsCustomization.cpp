@@ -87,7 +87,10 @@ void FDisplayClusterCameraComponentDetailsCustomization::RebuildCameraOptions()
 	check(DestCameraComponent != nullptr);
 
 	const AActor* RootActor = GetRootActor();
-	check(RootActor);
+	if (!IsValid(RootActor))
+	{
+		return;
+	}
 
 	TArray<UActorComponent*> ActorComponents;
 	RootActor->GetComponents(GetCameraComponentClass(), ActorComponents);
@@ -179,7 +182,10 @@ void FDisplayClusterCameraComponentDetailsCustomization::OnSelectComponentButton
 		UActorComponent* RootActorComponent = nullptr;
 
 		const AActor* RootActor = GetRootActor();
-		check(RootActor);
+		if (!IsValid(RootActor))
+		{
+			return;
+		}
 
 		TArray<UActorComponent*> ActorComponents;
 		RootActor->GetComponents(GetCameraComponentClass(), ActorComponents);

@@ -129,7 +129,6 @@ ADisplayClusterRootActor* FDisplayClusterConfiguratorBaseDetailCustomization::Ge
 		RootActor = RootActorPtr.Get();
 	}
 
-	check(RootActor);
 	return RootActor;
 }
 
