@@ -2803,7 +2803,7 @@ protected:
 	{
 		// this is only necessary if the legacy project launcher was used to create complex build target situations
 		// or if the legacy project launcher is being used	
-		if (BuildCookRun->GetCookedPlatforms().Num() == 1 && BuildCookRun->GetBuildTargets().Num() <= 1 && !BuildTargetOptionsChangedDelegate.IsBound() )
+		if (BuildCookRun->GetCookedPlatforms().Num() <= 1 && BuildCookRun->GetBuildTargets().Num() <= 1 && !BuildTargetOptionsChangedDelegate.IsBound() )
 		{
 			return;
 		}
