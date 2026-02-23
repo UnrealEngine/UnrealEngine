@@ -2,7 +2,7 @@
 #pragma once
 
 #include "Chaos/ArrayCollectionArray.h"
-#include "Chaos/Framework/Handles.h"
+#include "Chaos/HandleArray.h"
 #include "Chaos/ParticleHandleFwd.h"
 #include "Chaos/Serializable.h"
 #include "Chaos/ShapeInstanceFwd.h"

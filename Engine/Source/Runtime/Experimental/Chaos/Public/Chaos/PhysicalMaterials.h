@@ -4,7 +4,7 @@
 
 #include "Chaos/Core.h"
 #include "Chaos/Defines.h"
-#include "Chaos/Framework/Handles.h"
+#include "Chaos/HandleArray.h"
 
 namespace Chaos
 {

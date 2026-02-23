@@ -3,7 +3,7 @@
 #include "Chaos/Core.h"
 #include "Chaos/ConstraintHandle.h"
 #include "Chaos/Framework/PoolBackedArray.h"
-#include "Chaos/Framework/Handles.h"
+#include "Chaos/HandleArray.h"
 #include "Chaos/Island/IslandManagerFwd.h"
 #include "Chaos/ParticleHandleFwd.h"
 #include "Chaos/ParticleHandle.h"

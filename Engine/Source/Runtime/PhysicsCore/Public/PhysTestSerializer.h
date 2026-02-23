@@ -4,7 +4,7 @@
 
 #include "Chaos/ChaosArchive.h"
 #include "Chaos/Defines.h"
-#include "Chaos/Framework/Handles.h"
+#include "Chaos/HandleArray.h"
 #include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/PBDRigidsSOAs.h"
