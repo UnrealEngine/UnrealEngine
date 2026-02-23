@@ -3171,12 +3171,9 @@ namespace UE::Private
 UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TWeakObjectPtr<UBodySetup> BodySetupPtr, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
 {
 	const FBodyInstancePhysicsCreationInputsPtr& PhysicsCreationInputs = BodyInstance->GetPhysicsCreationInputs();
-	if (!IsInGameThread() && !IsInParallelGameThread())
+	if (!IsInGameThread() && !IsInParallelGameThread() && PhysicsCreationInputs.IsValid())
 	{
-		if (ensureMsgf(PhysicsCreationInputs.IsValid(), TEXT("FBodyInstance::GetSimplePhysicalMaterial called outside of game thread, expected a valid cache for %s"), *BodyInstance->GetBodyDebugName()))
-		{
-			return PhysicsCreationInputs->ResolvedSimpleMaterial;
-		}
+		return PhysicsCreationInputs->ResolvedSimpleMaterial;
 	}
 
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
@@ -3272,17 +3269,14 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 	if (BodyInstance)
 	{
 		const FBodyInstancePhysicsCreationInputsPtr& PhysicsCreationInputs = BodyInstance->GetPhysicsCreationInputs();
-		if (!IsInGameThread() && !IsInParallelGameThread())
+		if (!IsInGameThread() && !IsInParallelGameThread() && PhysicsCreationInputs.IsValid())
 		{
-			if (ensureMsgf(PhysicsCreationInputs.IsValid(), TEXT("FBodyInstance::GetComplexPhysicalMaterials called outside of game thread, expected a valid cache for %s"), *BodyInstance->GetBodyDebugName()))
+			if (OutPhysMaterialMasks)
 			{
-				if (OutPhysMaterialMasks)
-				{
-					*OutPhysMaterialMasks = PhysicsCreationInputs->ResolvedComplexMasks;
-				}
-				OutPhysMaterials = PhysicsCreationInputs->ResolvedComplexMaterials;
-				return;
+				*OutPhysMaterialMasks = PhysicsCreationInputs->ResolvedComplexMasks;
 			}
+			OutPhysMaterials = PhysicsCreationInputs->ResolvedComplexMaterials;
+			return;
 		}
 	}
 
