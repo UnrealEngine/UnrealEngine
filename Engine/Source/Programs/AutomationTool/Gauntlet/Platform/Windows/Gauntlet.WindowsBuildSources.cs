@@ -47,8 +47,8 @@ namespace Gauntlet
 					UnrealHelpers.ConfigInfo FileConfig = UnrealHelpers.GetUnrealConfigFromFileName(AppConfig.ProjectName, File.Name);
 					if (FileConfig.Configuration != UnrealTargetConfiguration.Unknown)
 					{
-						// We found a config, that means it is relevant file. Now ensure it matches the config and flavor
-						if (FileConfig.Configuration != AppConfig.Configuration || !FileConfig.Flavor.Equals(Build.Flavor, StringComparison.OrdinalIgnoreCase))
+						// We found a config, that means it is relevant file
+						if (ShouldFilterFile(FileConfig, AppConfig, Build))
 						{
 							bFilter = true;
 							Log.Verbose("\tSkipping copy of {FileName}", File.FullName);
@@ -63,6 +63,12 @@ namespace Gauntlet
 			}
 
 			return FilteredFiles;
+		}
+
+		protected virtual bool ShouldFilterFile(UnrealHelpers.ConfigInfo FileConfig, UnrealAppConfig AppConfig, StagedBuild Build)
+		{
+			// Filter if not matches the config and flavor
+			return FileConfig.Configuration != AppConfig.Configuration || !FileConfig.Flavor.Equals(Build.Flavor, StringComparison.OrdinalIgnoreCase);
 		}
 	}
 }
