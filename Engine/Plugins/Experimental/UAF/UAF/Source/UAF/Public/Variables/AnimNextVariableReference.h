@@ -46,6 +46,8 @@ struct FAnimNextVariableReference
 	UAF_API void PostSerialize(const FArchive& Ar);
 #endif // WITH_EDITOR
 
+	UAF_API bool Identical(const FAnimNextVariableReference* Other, uint32 PortFlags) const;
+	
 	// Legacy constructor from an FName
 	UE_DEPRECATED(5.6, "Constructor should no longer be used, please use constructor that takes an asset or a struct")
 	explicit FAnimNextVariableReference(FName InName)
@@ -151,6 +153,7 @@ struct TStructOpsTypeTraits<FAnimNextVariableReference> : public TStructOpsTypeT
 	{
 		WithSerializer = true,
 		WithPostSerialize = true,
+		WithIdentical = true,
 	};
 #endif
 };

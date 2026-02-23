@@ -185,6 +185,11 @@ void FAnimNextVariableReference::ValidateVariableNameAndGuid(FName& InOutName, F
 }
 #endif // WITH_EDITOR
 
+bool FAnimNextVariableReference::Identical(const FAnimNextVariableReference* Other, uint32 PortFlags) const
+{
+	return Object != nullptr && (Name == Other->Name && Object == Other->Object);
+}
+
 bool FAnimNextVariableReference::IsValid() const
 {
 	// TODO: Remove legacy name-based lookup path when deprecations are all fixed up

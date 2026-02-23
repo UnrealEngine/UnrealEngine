@@ -35,7 +35,7 @@ private:
 
 	FAnimNextParamType FilterType;
 
-	TArray<TWeakObjectPtr<UUAFRigVMAsset>> FilterAssets;
+	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> FilterAssets;
 
 	FOnIsContextSensitive OnIsContextSensitiveDelegate;
 

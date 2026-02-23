@@ -13,6 +13,11 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 #include "AnimNextRigVMAsset.h"
+#include "ScopedTransaction.h"
+#include "Component/AnimNextComponent.h"
+#include "Factory/SystemFactory.h"
+#include "Module/UAFSystemAssetData.h"
+#include "UAF/UAFAssetFactory.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 
 #define LOCTEXT_NAMESPACE "VariableReferencePropertyCustomization"
@@ -40,20 +45,56 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 			{
 				FilterAssets.Add(Asset);
 			}
-			else
+
+			UUAFRigVMAsset* OuterAsset = Object->GetTypedOuter<UUAFRigVMAsset>();
+			if (OuterAsset != nullptr)
 			{
-				UUAFRigVMAsset* OuterAsset = Object->GetTypedOuter<UUAFRigVMAsset>();
-				if (OuterAsset != nullptr)
+				FilterAssets.Add(OuterAsset);
+			}
+			
+			UUAFComponent* Component = Cast<UUAFComponent>(Object);
+			if (Component != nullptr)
+			{
+				const UUAFSystem* System = nullptr;
+				
+				if (Component->GetAssetData().IsValid())
 				{
-					FilterAssets.Add(OuterAsset);
+					if (Component->GetAssetData().GetScriptStruct()->IsChildOf<FUAFSystemFactoryAsset_System>())
+					{
+						System = Component->GetAssetData().Get<FUAFSystemFactoryAsset_System>().System.Get();
+					}
+					else
+					{
+						FUAFSystemFactoryParams FactoryParams = FSystemFactory::GetDefaultParamsForAsset(Component->GetAssetData());
+						System = FSystemFactory::BuildSystem(FactoryParams.GetBuilder());
+					}
+				}
+				
+				if (System)
+				{
+					FilterAssets.Add(System);
 				}
 			}
 		}
 	}
+	
+	// Add any referenced assets
+	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> ReferencedAssets;
+	for (TWeakObjectPtr<const UUAFRigVMAsset> FilterAsset : FilterAssets)
+	{
+		for (const UUAFRigVMAsset* ReferencedAsset : FilterAsset->GetReferencedVariableAssets())
+		{
+			ReferencedAssets.Add(ReferencedAsset);
+		}
+	}
+	
+	FilterAssets.Append(ReferencedAssets);
 
 	FVariablePickerArgs Args;
 	Args.OnVariablePicked = FOnVariablePicked::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference, const FAnimNextParamType& InType)
 	{
+		FScopedTransaction Transaction(LOCTEXT("PickVariableReference", "Pick Variable Reference"));
+
 		PropertyHandle->NotifyPreChange();
 
 		PropertyHandle->EnumerateRawData([this, &InVariableReference](void* RawData, const int32 DataIndex, const int32 NumDatas)
@@ -126,7 +167,7 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 			return EFilterVariableResult::Include;
 		}
 
-		for (TWeakObjectPtr<UUAFRigVMAsset> WeakFilterAsset : FilterAssets)
+		for (TWeakObjectPtr<const UUAFRigVMAsset> WeakFilterAsset : FilterAssets)
 		{
 			if (const UUAFRigVMAsset* FilterAsset = WeakFilterAsset.Get())
 			{
