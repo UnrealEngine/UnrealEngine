@@ -21,7 +21,9 @@ public:
 	bool HiddenProperty;
 
 	UFUNCTION(BlueprintCallable, Category = "Main")
-	void TestDefault(UObject* TestObject = nullptr) {}
+	void TestDefault(
+		UObject* TestObject = nullptr, FColor TestColor = FColor(10, 20, 30, 40),
+		FLinearColor TestLinearColor = FLinearColor(0.1, 0.2, 0.3, 0.4)) {}
 };
 
 USTRUCT(BlueprintType)
@@ -46,4 +48,10 @@ public:
 
 	UPROPERTY()
 	FSoftClassPath TestClassPath;
+
+	UPROPERTY()
+	FColor TestColor = FColor::White;
+
+	UPROPERTY()
+	FLinearColor TestLinearColor = FLinearColor::White;
 };

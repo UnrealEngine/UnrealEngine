@@ -31,7 +31,7 @@ FAIAssistantContext UAIAssistantToolset::GetProjectContext()
 		TEXT("100 units is 1 meter"),
 		TEXT("Screen space coordinates are normalized coordinates where 0, 0 is the upper left corner "
 			 "and 1, 1 is the lower right corner."),
-		TEXT("Colors are [0,255]. LinearColors are [0,1]"),
+		TEXT("Colors with a max of 1 are LDR. No max means HDR."),
 		TEXT("If you aren't sure what the user is referring to, try checked to see what they have selected.")
 	});
 

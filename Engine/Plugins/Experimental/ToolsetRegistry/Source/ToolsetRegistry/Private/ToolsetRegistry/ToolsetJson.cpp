@@ -69,11 +69,13 @@ namespace
 		return false;
 	}
 
-	const FStructProperty* AsColorProperty(TNotNull<const FProperty*> Property)
+	const FStructProperty* AsColorProperty(
+		TNotNull<const FProperty*> Property, bool AllowLinearColor = false)
 	{
 		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 		{
-			if (StructProperty->Struct->GetFName() == NAME_Color)
+			const FName StructName = StructProperty->Struct->GetFName();
+			if (StructName == NAME_Color || (AllowLinearColor && StructName == NAME_LinearColor))
 			{
 				return StructProperty;
 			}
@@ -144,6 +146,42 @@ bool CustomJsonSchema(
 		}
 		return true;
 	}
+	else if (const FStructProperty* ColorProperty = AsColorProperty(Property, true))
+	{
+		bool IsLinear = ColorProperty->Struct->GetFName() == NAME_LinearColor;
+		if (ParameterDefaultString.IsEmpty())
+		{
+			TSharedPtr Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(
+				TBaseStructure<FLinearColor>::Get());
+			TSharedPtr<FJsonObject> Properties = Schema->GetObjectField(TEXT("properties"));
+			TArray<FString> PropertyNames({ "r", "g", "b", "a" });
+			for (const auto& Name : PropertyNames)
+			{
+				TSharedPtr<FJsonObject> Component = Properties->GetObjectField(Name);
+				Component->SetNumberField(FString(TEXT("minimum")), 0.f);
+				if (!IsLinear)
+				{
+					Component->SetNumberField(FString(TEXT("maximum")), 1.f);
+				}
+			}
+			// The default description isn't very useful and includes a source code reference,
+			// so we just remove it to save some tokens.
+			Schema->RemoveField(FString(TEXT("description")));
+			FJsonObject::Duplicate(Schema, OutputSchema);
+			return true;
+		}
+		else if (!IsLinear)
+		{
+			FColor DefaultColor = FColor::Black;
+			Property->ImportText_Direct(*ParameterDefaultString, &DefaultColor, nullptr, PPF_None);
+			FLinearColor DefaultLinearColor = DefaultColor.ReinterpretAsLinear();
+			TSharedPtr<FJsonObject> OutJson = MakeShared<FJsonObject>();
+			FJsonObjectConverter::UStructToJsonObject(
+				TBaseStructure<FLinearColor>::Get(), &DefaultLinearColor, OutJson.ToSharedRef());
+			OutputSchema->SetObjectField(TEXT("default"), OutJson);
+			return true;
+		}
+	}
 	return false;
 }
 
@@ -167,6 +205,21 @@ bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, 
 		if (!RefPath.IsEmpty() && Property->ImportText_Direct(*RefPath, Value, nullptr, 0))
 		{
 			return true;
+		}
+	}
+	else if (AsColorProperty(Property))
+	{
+		TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
+		if (JsonObject.IsValid())
+		{
+			FLinearColor LinearColor;
+			if (FJsonObjectConverter::JsonObjectToUStruct(
+				JsonObject.ToSharedRef(), TBaseStructure<FLinearColor>::Get(), &LinearColor))
+			{
+				FColor& ColorOut = *(static_cast<FColor*>(Value));
+				ColorOut = LinearColor.ToFColor(false);
+				return true;
+			}
 		}
 	}
 	return false;
@@ -214,6 +267,15 @@ TSharedPtr<FJsonValue> CustomExport(FProperty* Property, const void* Value)
 			check(false);
 		}
 		return MakeShared<FJsonValueObject>(FJsonObjectConverter::UStructToJsonObject(Reference));
+	}
+	else if (AsColorProperty(Property))
+	{
+		const FColor& InColor = *(static_cast<const FColor*>(Value));
+		FLinearColor OutColor = InColor.ReinterpretAsLinear();
+		TSharedPtr<FJsonObject> OutJson = MakeShared<FJsonObject>();
+		FJsonObjectConverter::UStructToJsonObject(
+			TBaseStructure<FLinearColor>::Get(), &OutColor, OutJson.ToSharedRef());
+		return MakeShared<FJsonValueObject>(OutJson);
 	}
 	
 	return nullptr;

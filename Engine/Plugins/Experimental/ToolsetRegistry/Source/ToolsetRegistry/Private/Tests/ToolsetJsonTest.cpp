@@ -32,7 +32,7 @@ namespace
 			Test.TestTrue("Title", Schema->TryGetStringField(TEXT("title"), Title));
 			FString ClassPrefix(IsClass ? TEXT("Class@") : TEXT(""));
 			Test.TestEqual("Title", Title, ClassPrefix + Class->GetPathName());
-		}	
+		}
 	
 		const TSharedPtr<FJsonObject>* Properties = nullptr;
 		Test.TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
@@ -78,6 +78,97 @@ namespace
 		if (Property)
 		{
 			TestObjectRefData(Test, *Property, Expected);
+		}
+	}
+
+	void TestColorSchema(
+		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, bool HasMax)
+	{
+		Test.TestTrue("Schema", Schema.IsValid());
+		if (!Schema.IsValid())
+		{
+			return;
+		}
+
+		FString Type;
+		Test.TestTrue("Type", Schema->TryGetStringField(TEXT("type"), Type));
+		Test.TestEqual("Type", Type, FString(TEXT("object")));
+
+		FString Title;
+		Test.TestTrue("Title", Schema->TryGetStringField(TEXT("title"), Title));
+		Test.TestEqual("Title", Title, FString(TEXT("LinearColor")));
+
+		Test.TestFalse("Description", Schema->HasField(TEXT("description")));
+
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		Test.TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+		if (Properties)
+		{
+			TArray<FString> PropertyNames({ "r", "g", "b", "a" });
+			for (const auto& Name : PropertyNames)
+			{
+				const TSharedPtr<FJsonObject>* Property = nullptr;
+				Test.TestTrue(
+					"Property", Properties->Get()->TryGetObjectField(Name, Property));
+				if (Property)
+				{
+					Test.TestEqual("Property", Property->Get()->GetStringField(
+						TEXT("type")), FString(TEXT("number")));
+					Test.TestEqual("Property", Property->Get()->GetNumberField(
+						TEXT("minimum")), 0.0);
+					if (HasMax)
+					{
+						Test.TestEqual("Property", Property->Get()->GetNumberField(
+							TEXT("maximum")), 1.0);
+					}
+				}
+			}
+		}
+	}
+
+	void TestColorData(
+		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FColor& Expected)
+	{
+		Test.TestTrue("Schema", Schema.IsValid());
+		if (!Schema.IsValid())
+		{
+			return;
+		}
+
+		const FLinearColor LinearExpected = Expected.ReinterpretAsLinear();
+
+		float R;
+		Test.TestTrue("Color", Schema->TryGetNumberField(TEXT("r"), R));
+		Test.TestEqual("Color", R, LinearExpected.R, 2e-3f);
+
+		float G;
+		Test.TestTrue("Color", Schema->TryGetNumberField(TEXT("g"), G));
+		Test.TestEqual("Color", G, LinearExpected.G, 2e-3f);
+
+		float B;
+		Test.TestTrue("Color", Schema->TryGetNumberField(TEXT("b"), B));
+		Test.TestEqual("Color", B, LinearExpected.B, 2e-3f);
+
+		float A;
+		Test.TestTrue("Color", Schema->TryGetNumberField(TEXT("a"), A));
+		Test.TestEqual("Color", A, LinearExpected.A, 2e-3f);
+	}
+
+	void TestColorDataInStruct(
+		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema,
+		const FString& PropertyName, const FColor& Expected)
+	{
+		Test.TestTrue("Schema", Schema.IsValid());
+		if (!Schema.IsValid())
+		{
+			return;
+		}
+
+		const TSharedPtr<FJsonObject>* Property = nullptr;
+		Test.TestTrue("Unpack", Schema->TryGetObjectField(PropertyName, Property));
+		if (Property)
+		{
+			TestColorData(Test, *Property, Expected);
 		}
 	}
 }
@@ -238,6 +329,54 @@ void FToolsetJsonSpec::Define()
 		TestEqual("RefCheck", TestIn.TestClassPath, TestOut.TestClassPath);
 	});
 
+	It("Converts FColor property to FLinearColor schema", [this]()
+	{
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Prop = Struct->FindPropertyByName("TestColor");
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
+		TestColorSchema(*this, Schema, true);
+	});
+
+	It("Converts FColor property to and from JSON", [this]()
+	{
+		FToolsetJsonTest TestIn;
+		TestIn.TestColor = FColor(10, 20, 30, 40);
+
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestColor");
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestColor);
+		TestColorData(*this, OutJson->AsObject(), TestIn.TestColor);
+
+		FToolsetJsonTest TestOut;
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestColor));
+		TestEqual("ColorCheck", TestIn.TestColor, TestOut.TestColor);
+	});
+
+	It("Converts FLinearColor property to FLinearColor schema", [this]()
+	{
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Prop = Struct->FindPropertyByName("TestLinearColor");
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
+		TestColorSchema(*this, Schema, false);
+	});
+
+	It("Converts FLinearColor property to and from JSON", [this]()
+	{
+		FToolsetJsonTest TestIn;
+		TestIn.TestLinearColor = FLinearColor(0.1, 0.2, 0.3, 0.4);
+
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestLinearColor");
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestLinearColor);
+		TestColorData(*this, OutJson->AsObject(), TestIn.TestLinearColor.ToFColor(false));
+
+		FToolsetJsonTest TestOut;
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestLinearColor));
+		TestEqual("ColorCheck", TestIn.TestLinearColor, TestOut.TestLinearColor);
+	});
+
 	It("Converts struct to reference schema", [this]()
 	{		
 		TSharedPtr<FJsonObject> Schema = StructToJsonSchema(FToolsetJsonTest::StaticStruct());
@@ -258,7 +397,15 @@ void FToolsetJsonSpec::Define()
 				TestTrue("Object", Properties->Get()->TryGetObjectField(JsonPropertyName, TestProperty));
 				if (TestProperty)
 				{
-					TestObjectRefSchema(*this, *TestProperty, nullptr, false);
+					if (JsonPropertyName == FString(TEXT("testColor")) ||
+						JsonPropertyName == FString(TEXT("testLinearColor")))
+					{
+						TestColorSchema(*this, *TestProperty, JsonPropertyName == FString(TEXT("testColor")));
+					}
+					else
+					{
+						TestObjectRefSchema(*this, *TestProperty, nullptr, false);
+					}
 				}
 			}
 		}
@@ -274,6 +421,7 @@ void FToolsetJsonSpec::Define()
 		TestIn.TestObjectWeak = TestOther;
 		TestIn.TestClass = UToolsetJsonTestObject::StaticClass();
 		TestIn.TestClassPath = UToolsetJsonTestObject::StaticClass();
+		TestIn.TestColor = FColor(10, 20, 30, 40);
 
 		TSharedPtr<FJsonObject> JsonObject = StructToJsonData(
 			FToolsetJsonTest::StaticStruct(), &TestIn);
@@ -285,6 +433,16 @@ void FToolsetJsonSpec::Define()
 			{
 				TestObjectRefDataInStruct(
 					*this, JsonObject, JsonPropertyName, UToolsetJsonTestObject::StaticClass()->GetPathName());
+			}
+			else if (JsonPropertyName == "testColor")
+			{
+				TestColorDataInStruct(
+					*this, JsonObject, JsonPropertyName, TestIn.TestColor);
+			}
+			else if (JsonPropertyName == "testLinearColor")
+			{
+				TestColorDataInStruct(
+					*this, JsonObject, JsonPropertyName, TestIn.TestLinearColor.ToFColor(false));
 			}
 			else
 			{
@@ -302,6 +460,7 @@ void FToolsetJsonSpec::Define()
 		TestEqual("RefCheck", TestIn.TestObjectWeak, TestOut.TestObjectWeak);
 		TestEqual("RefCheck", TestIn.TestClass, TestOut.TestClass);
 		TestEqual("RefCheck", TestIn.TestClassPath, TestOut.TestClassPath);
+		TestEqual("ColorCheck", TestIn.TestColor, TestOut.TestColor);
 	});
 
 	It("Imports from old string style path", [this]()
@@ -368,6 +527,23 @@ void FToolsetJsonSpec::Define()
 				if (TestObject)
 				{
 					TestTrue("Default", TestObject->Get()->GetField(TEXT("default"), EJson::Null)->IsNull());
+				}
+
+				const TSharedPtr<FJsonObject>* TestColor = nullptr;
+				TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("testColor"), TestColor));
+				if (TestColor)
+				{
+					TestColorData(
+						*this, TestColor->Get()->GetObjectField(TEXT("default")), FColor(10, 20, 30, 40));
+				}
+
+				const TSharedPtr<FJsonObject>* TestLinearColor = nullptr;
+				TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("testLinearColor"), TestLinearColor));
+				if (TestLinearColor)
+				{
+					TestColorData(
+						*this, TestLinearColor->Get()->GetObjectField(TEXT("default")),
+						FLinearColor(0.1, 0.2, 0.3, 0.4).ToFColor(false));
 				}
 			}
 		}
