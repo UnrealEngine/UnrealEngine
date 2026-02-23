@@ -366,7 +366,12 @@ void UMediaPlateComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 				PendingPlaybackState = IntendedPlaybackState;
 				if (IntendedPlaybackState == EPlaybackState::Playing)
 				{
-					MediaPlayer->Play();
+					if (FMath::IsNearlyZero(CurrentRate) || !MediaPlayer->SupportsRate(CurrentRate, /* Unthinned */ true))
+					{
+						CurrentRate = 1.f;
+					}
+
+					MediaPlayer->SetRate(CurrentRate);
 				}
 				else
 				{
@@ -443,12 +448,7 @@ bool UMediaPlateComponent::IsEventStateChangeAllowed(EMediaPlateEventState InEve
 	{
 	case EMediaPlateEventState::Open:
 	case EMediaPlateEventState::Play:
-	case EMediaPlateEventState::JumpForward:
-	case EMediaPlateEventState::JumpBackward:
 		return !IsAnyMediaTextureProxied();
-	case EMediaPlateEventState::StepForward:
-	case EMediaPlateEventState::StepBackward:
-		return IntendedPlaybackState == EPlaybackState::Paused && !IsAnyMediaTextureProxied();
 	default:
 		return true;
 	}
@@ -542,6 +542,12 @@ void UMediaPlateComponent::Play()
 {
 	IntendedPlaybackState = EPlaybackState::Playing;
 	CurrentRate = 1.0f;
+}
+
+void UMediaPlateComponent::PlayReverse()
+{
+	IntendedPlaybackState = EPlaybackState::Playing;
+	CurrentRate = -1.f;
 }
 
 void UMediaPlateComponent::Pause()
@@ -1850,6 +1856,11 @@ void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 			Play();
 		}
 		break;
+	case EMediaPlateEventState::PlayReverse:
+		{
+			PlayReverse();
+		}
+		break;
 	case EMediaPlateEventState::Open:
 		{
 			Open();
@@ -1899,7 +1910,7 @@ void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 			Previous();
 		}
 		break;
-	case EMediaPlateEventState::FastForward:
+	case EMediaPlateEventState::JumpToEnd:
 		{
 			if (MediaPlayer != nullptr)
 			{
@@ -1931,41 +1942,6 @@ void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 				if (!FMath::IsNearlyZero(FrameRate))
 				{
 					MediaPlayer->Seek(MediaPlayer->GetTime() - FTimespan::FromSeconds(1.f / FrameRate));
-				}
-			}
-		}
-		break;
-	case EMediaPlateEventState::JumpForward:
-		{
-			if (MediaPlayer != nullptr)
-			{
-				const FTimespan CurrentTime = MediaPlayer->GetTime();
-				const FTimespan Duration = MediaPlayer->GetDuration();
-
-				if ((Duration - CurrentTime) <= TenSeconds)
-				{
-					MediaPlayer->Seek(Duration);
-				}
-				else
-				{
-					MediaPlayer->Seek(MediaPlayer->GetTime() + FTimespan::FromSeconds(10.f));
-				}
-			}
-		}
-		break;
-	case EMediaPlateEventState::JumpBackward:
-		{
-			if (MediaPlayer != nullptr)
-			{
-				const FTimespan CurrentTime = MediaPlayer->GetTime();
-
-				if (CurrentTime <= TenSeconds)
-				{
-					MediaPlayer->Seek(0);
-				}
-				else
-				{
-					MediaPlayer->Seek(MediaPlayer->GetTime() - FTimespan::FromSeconds(10.f));
 				}
 			}
 		}

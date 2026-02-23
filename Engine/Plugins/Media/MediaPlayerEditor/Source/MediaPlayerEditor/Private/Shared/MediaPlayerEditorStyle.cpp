@@ -34,6 +34,14 @@ FMediaPlayerEditorStyle::FMediaPlayerEditorStyle()
 	Set("MediaPlayerEditor.ReloadButton", new IMAGE_BRUSH("btn_reload_12x", Icon12x12));
 	Set("MediaPlayerEditor.SettingsButton", new IMAGE_BRUSH("btn_settings_16x", Icon12x12));
 
+	Set<FButtonStyle>("MediaPlayerEditor.MediaControlButton", FButtonStyle()
+		.SetNormal(FSlateNoResource())
+		.SetDisabled(FSlateNoResource())
+		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2, 0.2, 0.2, 0.5), 3.f, Icon20x20))
+		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1, 0.1, 0.1, 0.5), 3.f, Icon20x20))
+		.SetNormalPadding(FMargin(2.f, 2.f, 2.f, 2.f))
+		.SetPressedPadding(FMargin(2.f, 2.f, 2.f, 2.f)));
+
 	// misc
 	Set("MediaPlayerEditor.DragDropBorder", new BOX_BRUSH("border_dragdrop", 0.5f));
 	Set("MediaPlayerEditor.MediaSourceOpened", new IMAGE_BRUSH("mediasource_opened", Icon8x8));
@@ -46,26 +54,20 @@ FMediaPlayerEditorStyle::FMediaPlayerEditorStyle()
 	Set("MediaPlayerEditor.Tabs.Stats", new IMAGE_BRUSH("tab_stats_16x", Icon16x16));
 
 	// toolbar icons
-	Set("MediaPlayerEditor.CloseMedia", new IMAGE_BRUSH("icon_eject_40x", Icon40x40));
-	Set("MediaPlayerEditor.ForwardMedia", new IMAGE_BRUSH("icon_forward_40x", Icon40x40));
-	Set("MediaPlayerEditor.ForwardMedia.Small", new IMAGE_BRUSH("icon_forward_40x", Icon20x20));
-	Set("MediaPlayerEditor.GenerateThumbnail", new CORE_IMAGE_BRUSH_SVG("Starship/AssetEditors/SaveThumbnail", Icon40x40));
-	Set("MediaPlayerEditor.NextMedia", new IMAGE_BRUSH("icon_step_40x", Icon40x40));
-	Set("MediaPlayerEditor.NextMedia.Small", new IMAGE_BRUSH("icon_step_40x", Icon20x20));
-	Set("MediaPlayerEditor.OpenMedia", new IMAGE_BRUSH("icon_open_40x", Icon40x40));
-	Set("MediaPlayerEditor.OpenMedia.Small", new IMAGE_BRUSH("icon_open_40x", Icon20x20));
-	Set("MediaPlayerEditor.PauseMedia", new IMAGE_BRUSH("icon_pause_40x", Icon40x40));
-	Set("MediaPlayerEditor.PauseMedia.Small", new IMAGE_BRUSH("icon_pause_40x", Icon20x20));
-	Set("MediaPlayerEditor.PlayMedia", new IMAGE_BRUSH("icon_play_40x", Icon40x40));
-	Set("MediaPlayerEditor.PlayMedia.Small", new IMAGE_BRUSH("icon_play_40x", Icon20x20));
-	Set("MediaPlayerEditor.PreviousMedia", new IMAGE_BRUSH("icon_step_back_40x", Icon40x40));
-	Set("MediaPlayerEditor.PreviousMedia.Small", new IMAGE_BRUSH("icon_step_back_40x", Icon20x20));
-	Set("MediaPlayerEditor.ReverseMedia", new IMAGE_BRUSH("icon_reverse_40x", Icon40x40));
-	Set("MediaPlayerEditor.ReverseMedia.Small", new IMAGE_BRUSH("icon_reverse_40x", Icon20x20));
-	Set("MediaPlayerEditor.RewindMedia", new IMAGE_BRUSH("icon_rewind_40x", Icon40x40));
-	Set("MediaPlayerEditor.RewindMedia.Small", new IMAGE_BRUSH("icon_rewind_40x", Icon20x20));
-	Set("MediaPlayerEditor.StopMedia", new IMAGE_BRUSH("icon_stop_40x", Icon40x40));
-	Set("MediaPlayerEditor.StopMedia.Small", new IMAGE_BRUSH("icon_stop_40x", Icon20x20));
+	Set("MediaPlayerEditor.GenerateThumbnail", new CORE_IMAGE_BRUSH_SVG("Starship/AssetEditors/SaveThumbnail", Icon20x20));
+	//Set("MediaPlayerEditor.ForwardMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/SaveThumbnail", Icon20x20));
+	Set("MediaPlayerEditor.NextMedia", new CORE_IMAGE_BRUSH_SVG("Starship/Common/NextArrow", Icon20x20));
+	Set("MediaPlayerEditor.PauseMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/PlayControlsPause", Icon20x20));
+	Set("MediaPlayerEditor.PlayMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/PlayControlsPlayForward", Icon20x20));
+	Set("MediaPlayerEditor.PlayReverseMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/PlayControlsPlayReverse", Icon20x20));
+	Set("MediaPlayerEditor.PreviousMedia", new CORE_IMAGE_BRUSH_SVG("Starship/Common/PreviousArrow", Icon20x20));
+	//Set("MediaPlayerEditor.ReverseMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/SaveThumbnail", Icon20x20));
+	Set("MediaPlayerEditor.RewindMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/PlayControlsToFront", Icon20x20));
+	Set("MediaPlayerEditor.JumpToEndMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/PlayControlsToEnd", Icon20x20));
+	Set("MediaPlayerEditor.StepForwardMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/PlayControlsToNext", Icon20x20));
+	Set("MediaPlayerEditor.StepBackwardMedia", new CORE_IMAGE_BRUSH_SVG("Sequencer/PlaybackControls/PlayControlsToPrevious", Icon20x20));	
+	Set("MediaPlayerEditor.CloseMedia", new CORE_IMAGE_BRUSH_SVG("Starship/MainToolbar/eject", Icon20x20));
+	Set("MediaPlayerEditor.OpenMedia", new IMAGE_BRUSH_SVG("icon_open_20x", Icon20x20));
 
 	// scrubber
 	Set("MediaPlayerEditor.Scrubber", FSliderStyle()

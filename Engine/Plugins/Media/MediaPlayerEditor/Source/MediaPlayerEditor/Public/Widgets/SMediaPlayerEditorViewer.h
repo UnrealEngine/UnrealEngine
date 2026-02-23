@@ -162,6 +162,9 @@ private:
 	/** Callback for creating the video capture devices sub-menu. */
 	UE_API void HandleVideoCaptureDevicesMenuNewMenu(FMenuBuilder& MenuBuilder);
 
+	/** Creates controls for the media */
+	UE_API TSharedRef<SWidget> CreatePlayerControls();
+
 private:
 
 	/** Whether something is currently being dragged over the widget. */
@@ -184,6 +187,9 @@ private:
 
 	/** The viewport that shows the media. */
 	TSharedPtr<SMediaPlayerEditorViewport> PlayerViewport;
+
+	/** The controls that can be executed by this viewer. */
+	TWeakPtr<FUICommandList> CommandListWeak;
 };
 
 #undef UE_API

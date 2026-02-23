@@ -75,7 +75,7 @@ float FMediaPlayerEditorToolkitMediaPlayerBase::GetForwardRate() const
 		Rate = 1.0f;
 	}
 
-	return 2.0f * Rate;
+	return 2 * Rate;
 }
 
 float FMediaPlayerEditorToolkitMediaPlayerBase::GetReverseRate() const
@@ -87,7 +87,7 @@ float FMediaPlayerEditorToolkitMediaPlayerBase::GetReverseRate() const
 		return -1.0f;
 	}
 
-	return 2.0f * Rate;
+	return 2 * Rate;
 }
 
 void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
@@ -102,8 +102,14 @@ void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.ForwardMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->SetRate(GetForwardRate()); }),
-		FCanExecuteAction::CreateLambda([this]{ return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(GetForwardRate(), false); })
+		FExecuteAction::CreateLambda([this] { MediaPlayer->SetRate(GetForwardRate()); }),
+		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(GetForwardRate(), false); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.PlayReverseMedia,
+		FExecuteAction::CreateLambda([this] { MediaPlayer->SetRate(-1.f); }),
+		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(-1.f,  /* Unthinned */ true) && (!MediaPlayer->IsPlaying() || (MediaPlayer->GetRate() != -1.0f)); })
 	);
 
 	ToolkitCommands->MapAction(
@@ -138,7 +144,24 @@ void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
 					MediaPlayer->Play();
 				}
 			}),
-		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady(); })
+		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && (MediaPlayer->IsPlaying() || MediaPlayer->GetRate() != 1.f); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.TogglePlayReversePauseMedia,
+		FExecuteAction::CreateLambda(
+			[this]
+			{
+				if (MediaPlayer->IsPlaying())
+				{
+					MediaPlayer->Pause();
+				}
+				else
+				{
+					MediaPlayer->SetRate(-1.f);
+				}
+			}),
+		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(-1.f, /* Unthinned */ true) && (MediaPlayer->IsPlaying() || MediaPlayer->GetRate() != -1.f ); })
 	);
 
 	ToolkitCommands->MapAction(
@@ -149,8 +172,8 @@ void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.ReverseMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->SetRate(GetReverseRate()); } ),
-		FCanExecuteAction::CreateLambda([this]{ return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(GetReverseRate(), false); })
+		FExecuteAction::CreateLambda([this] { MediaPlayer->SetRate(GetReverseRate()); }),
+		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(GetReverseRate(), false); })
 	);
 
 	ToolkitCommands->MapAction(
@@ -160,7 +183,7 @@ void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
 	);
 
 	ToolkitCommands->MapAction(
-		Commands.FastForwardMedia,
+		Commands.JumpToEndMedia,
 		FExecuteAction::CreateLambda([this] { MediaPlayer->Seek(MediaPlayer->GetDuration()); }),
 		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->SupportsSeeking(); })
 	);
@@ -168,7 +191,7 @@ void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
 	static const FTimespan TenSeconds = FTimespan::FromSeconds(10.f);
 
 	ToolkitCommands->MapAction(
-		Commands.StepBackward,
+		Commands.StepBackwardMedia,
 		FExecuteAction::CreateLambda([this] 
 			{
 				// TODO: Convert to underlying media player command when framework support is added.
@@ -184,26 +207,7 @@ void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
 	);
 
 	ToolkitCommands->MapAction(
-		Commands.JumpBackward,
-		FExecuteAction::CreateLambda(
-			[this]
-			{
-				const FTimespan CurrentTime = MediaPlayer->GetTime();
-
-				if (CurrentTime <= TenSeconds)
-				{
-					MediaPlayer->Seek(0);
-				}
-				else
-				{
-					MediaPlayer->Seek(MediaPlayer->GetTime() - FTimespan::FromSeconds(10.f));
-				}
-			}),
-		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->SupportsSeeking(); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.StepForward,
+		Commands.StepForwardMedia,
 		FExecuteAction::CreateLambda([this] 
 			{
 				// TODO: Convert to underlying media player command when framework support is added.
@@ -216,26 +220,6 @@ void FMediaPlayerEditorToolkitMediaPlayerBase::BindCommands()
 			}
 		),
 		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->IsPaused() && MediaPlayer->SupportsSeeking(); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.JumpForward,
-		FExecuteAction::CreateLambda(
-			[this]
-			{
-				const FTimespan CurrentTime = MediaPlayer->GetTime();
-				const FTimespan Duration = MediaPlayer->GetDuration();
-
-				if ((Duration - CurrentTime) <= TenSeconds)
-				{
-					MediaPlayer->Seek(Duration);
-				}
-				else
-				{
-					MediaPlayer->Seek(MediaPlayer->GetTime() + FTimespan::FromSeconds(10.f));
-				}
-			}),
-		FCanExecuteAction::CreateLambda([this] { return MediaPlayer->IsReady() && MediaPlayer->SupportsSeeking(); })
 	);
 
 	ToolkitCommands->MapAction(

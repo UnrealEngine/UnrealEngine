@@ -22,9 +22,9 @@ void FMediaPlayerEditorCommands::RegisterCommands()
 	UI_COMMAND(OpenMedia, "Open", "Open the current media", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(PauseMedia, "Pause", "Pause media playback", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(PlayMedia, "Play", "Start media playback", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(NextMedia, "Next", "Jump to next item in the play list", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(PreviousMedia, "Prev", "Jump to previous item in the play list", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(ReverseMedia, "Reverse", "Reverse media playback", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(PlayReverseMedia, "Play in Reverse", "Start media playback in reverse. Not widely supported.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(NextMedia, "Next", "Jump to next item in the play list", EUserInterfaceActionType::Button, FInputChord(EKeys::L, EModifierKey::Shift));
+	UI_COMMAND(PreviousMedia, "Prev", "Jump to previous item in the play list", EUserInterfaceActionType::Button, FInputChord(EKeys::J, EModifierKey::Shift));
 	
 	UI_COMMAND(
 		RewindMedia,
@@ -35,19 +35,19 @@ void FMediaPlayerEditorCommands::RegisterCommands()
 	);
 
 	UI_COMMAND(
-		JumpBackward,
-		"Jump Backward",
-		"Jump the media backward 10 seconds",
-		EUserInterfaceActionType::Button,
-		FInputChord(EKeys::J)
+		ReverseMedia, 
+		"Reverse", 
+		"Play media in reverse at ever increasing speed. Not widely supported.", 
+		EUserInterfaceActionType::Button, 
+		FInputChord(EKeys::J, EModifierKey::Alt)
 	);
 
 	UI_COMMAND(
-		StepBackward,
+		StepBackwardMedia,
 		"Step Backward",
 		"Step the media backward 1 frame if it is paused",
 		EUserInterfaceActionType::Button,
-		FInputChord(EKeys::J, EModifierKey::Alt)
+		FInputChord(EKeys::J)
 	);
 
 	UI_COMMAND(
@@ -55,38 +55,39 @@ void FMediaPlayerEditorCommands::RegisterCommands()
 		"Toggle Play/Pause",
 		"Toggles between media play and pause",
 		EUserInterfaceActionType::ToggleButton,
-		FInputChord(EKeys::SpaceBar),
-		FInputChord(EKeys::K)
+		FInputChord(EKeys::K),
+		FInputChord(EKeys::SpaceBar)
+	);
+
+	UI_COMMAND(
+		TogglePlayReversePauseMedia,
+		"Toggle Reverse Play/Pause",
+		"Toggles between media reverse play and pause. Not widely supported.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::K, EModifierKey::Control),
+		FInputChord(EKeys::SpaceBar, EModifierKey::Control)
 	);
 
 	UI_COMMAND(
 		ForwardMedia, 
-		"Forward", 
-		"Fast forward media playback", 
+		"Fast Forward", 
+		"Play media forward at ever increasing speed", 
 		EUserInterfaceActionType::Button, 
-		FInputChord()
-	);
-
-	UI_COMMAND(
-		StepForward,
-		"Step Forward",
-		"Step the media forward 1 frame if it is paused",
-		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::L, EModifierKey::Alt)
 	);
 
 	UI_COMMAND(
-		JumpForward,
-		"Jump Forward",
-		"Jump the media forward 10 seconds",
+		StepForwardMedia,
+		"Step Forward",
+		"Step the media forward 1 frame if it is paused",
 		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::L)
 	);
 
 	UI_COMMAND(
-		FastForwardMedia,
-		"Fast Forward", 
-		"Fast forwards the media to the end", 
+		JumpToEndMedia,
+		"Jumo to End", 
+		"Jump to the end of the media. Will jump back to the start if looping is enabled.", 
 		EUserInterfaceActionType::Button, 
 		FInputChord(EKeys::L, EModifierKey::Control)
 	);

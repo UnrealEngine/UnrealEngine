@@ -37,6 +37,11 @@
 #include "SMediaPlayerEditorCache.h"
 #include "SMediaPlayerEditorViewport.h"
 
+#include "EditorWidgetsModule.h"
+#include "Models/MediaPlayerEditorCommands.h"
+#include "Modules/ModuleManager.h"
+#include "Widgets/SMediaControls.h"
+
 
 #define LOCTEXT_NAMESPACE "SMediaPlayerEditorViewer"
 
@@ -69,6 +74,7 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 {
 	MediaPlayer = &InMediaPlayer;
 	Style = InStyle;
+	CommandListWeak = InArgs._Commands;
 
 	// initialize media player asset
 	MediaPlayer->OnMediaEvent().AddSP(this, &SMediaPlayerEditorViewer::HandleMediaPlayerMediaEvent);
@@ -408,48 +414,60 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 									[
 										SNew(SHorizontalBox)
 
-										// timer
 										+ SHorizontalBox::Slot()
 											.AutoWidth()
-											.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 											.VAlign(VAlign_Center)
+											.HAlign(HAlign_Left)
 											[
-												SNew(STextBlock)
-													.Text(this, &SMediaPlayerEditorViewer::HandleTimerTextBlockText)
-													.ToolTipText(this, &SMediaPlayerEditorViewer::HandleTimerTextBlockToolTipText)
+												SNew(SHorizontalBox)
+
+												// timer
+												+ SHorizontalBox::Slot()
+													.MinWidth(85.f)
+													.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+													.VAlign(VAlign_Center)
+													.HAlign(HAlign_Right)
+													[
+														SNew(STextBlock)
+															.Text(this, &SMediaPlayerEditorViewer::HandleTimerTextBlockText)
+															.ToolTipText(this, &SMediaPlayerEditorViewer::HandleTimerTextBlockToolTipText)
+													]
+
+												// fps
+												+ SHorizontalBox::Slot()
+													.MinWidth(45.f)
+													.Padding(8.0f, 0.0f, 4.0f, 0.0f)
+													.VAlign(VAlign_Center)
+													.HAlign(HAlign_Left)
+													[
+														SNew(STextBlock)
+															.Text(this, &SMediaPlayerEditorViewer::HandleFpsTextBlockText)
+													]
+
+												// buffering indicator
+												+ SHorizontalBox::Slot()
+													.AutoWidth()
+													.Padding(4.0f, 0.0f)
+													.VAlign(VAlign_Center)
+													[
+														SNew(SThrobber)
+															.ToolTipText(LOCTEXT("BufferingTooltip", "Buffering..."))
+															.Visibility_Lambda([this]() -> EVisibility
+															{
+																return MediaPlayer->IsBuffering() ? EVisibility::Visible : EVisibility::Hidden;
+															})
+													]
 											]
 
-										// fps
-										+ SHorizontalBox::Slot()
-											.AutoWidth()
-											.Padding(8.0f, 0.0f, 4.0f, 0.0f)
-											.VAlign(VAlign_Center)
-											[
-												SNew(STextBlock)
-													.Text(this, &SMediaPlayerEditorViewer::HandleFpsTextBlockText)
-											]
-
-										// buffering indicator
-										+ SHorizontalBox::Slot()
-											.AutoWidth()
-											.Padding(4.0f, 0.0f)
-											.VAlign(VAlign_Center)
-											[
-												SNew(SThrobber)
-													.ToolTipText(LOCTEXT("BufferingTooltip", "Buffering..."))
-													.Visibility_Lambda([this]() -> EVisibility
-													{
-														return MediaPlayer->IsBuffering() ? EVisibility::Visible : EVisibility::Hidden;
-													})
-											]
 
 										// transport controls
 										+ SHorizontalBox::Slot()
 											.FillWidth(1.0f)
 											.Padding(8.0f, 0.0f)
 											.VAlign(VAlign_Center)
+											.HAlign(HAlign_Center)
 											[
-												SNew(SSpacer)//SNew(STransportControl)
+												CreatePlayerControls()
 											]
 
 										// settings
@@ -1142,6 +1160,9 @@ void SMediaPlayerEditorViewer::HandleVideoCaptureDevicesMenuNewMenu(FMenuBuilder
 	MakeCaptureDeviceMenu(DeviceInfos, MenuBuilder);
 }
 
-
+TSharedRef<SWidget> SMediaPlayerEditorViewer::CreatePlayerControls()
+{
+	return SNew(SMediaControls, CommandListWeak.Pin(), MediaPlayer);
+}
 
 #undef LOCTEXT_NAMESPACE

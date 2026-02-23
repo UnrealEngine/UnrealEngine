@@ -38,11 +38,10 @@ enum class EMediaPlateEventState : uint8
 	Rewind,
 	Next,
 	Previous,
-	FastForward,
+	PlayReverse,
+	JumpToEnd,
 	StepForward,
 	StepBackward,
-	JumpForward,
-	JumpBackward,
 	MAX
 };
 
@@ -148,11 +147,18 @@ public:
 	UE_API bool Next();
 
 	/**
-	 * Call this to start playing.
+	 * Call this to start playing at a rate of 1.0 (forward at normal speed)
 	 * Open must be called before this.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
 	UE_API void Play();
+
+	/**
+	 * Call this to start playing at a rate of -1.0 (reverse at normal speed)
+	 * Open must be called before this.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
+	UE_API void PlayReverse();
 
 	/**
 	 * Call this to pause playback.

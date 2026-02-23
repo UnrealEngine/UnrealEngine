@@ -190,26 +190,6 @@ void FMediaPlayerEditorToolkit::ExtendToolBar()
 		FToolBarExtensionDelegate::CreateLambda(
 			[this](FToolBarBuilder& ToolbarBuilder)
 			{
-				const FMediaPlayerEditorCommands& Commands = FMediaPlayerEditorCommands::Get();
-
-				ToolbarBuilder.BeginSection("PlaybackControls");
-				{
-					ToolbarBuilder.AddToolBarButton(Commands.PreviousMedia);
-					ToolbarBuilder.AddToolBarButton(Commands.RewindMedia);
-					ToolbarBuilder.AddToolBarButton(Commands.ReverseMedia);
-					ToolbarBuilder.AddToolBarButton(Commands.PlayMedia);
-					ToolbarBuilder.AddToolBarButton(Commands.PauseMedia);
-					ToolbarBuilder.AddToolBarButton(Commands.ForwardMedia);
-					ToolbarBuilder.AddToolBarButton(Commands.NextMedia);
-				}
-				ToolbarBuilder.EndSection();
-
-				ToolbarBuilder.BeginSection("MediaControls");
-				{
-					ToolbarBuilder.AddToolBarButton(Commands.CloseMedia);
-				}
-				ToolbarBuilder.EndSection();
-
 				using namespace MediaPlayerEditor::MediaImage;
 
 				ToolbarBuilder.BeginSection("TextureControls");

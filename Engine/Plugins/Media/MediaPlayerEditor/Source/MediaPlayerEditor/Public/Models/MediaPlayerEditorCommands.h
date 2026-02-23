@@ -32,7 +32,7 @@ public:
 	/** Close the currently opened media. */
 	TSharedPtr<FUICommandInfo> CloseMedia;
 
-	/** Plays media forward. */
+	/** Plays media forward at ever increasing speed. */
 	TSharedPtr<FUICommandInfo> ForwardMedia;
 
 	/** Generate a thumnbnail. */
@@ -50,32 +50,32 @@ public:
 	/** Starts media playback. */
 	TSharedPtr<FUICommandInfo> PlayMedia;
 
+	/** Starts media playback in reverse. */
+	TSharedPtr<FUICommandInfo> PlayReverseMedia;
+
 	/** Toggles between media play and pause. */
 	TSharedPtr<FUICommandInfo> TogglePlayPauseMedia;
+
+	/** Toggles between media reverse play and pause. */
+	TSharedPtr<FUICommandInfo> TogglePlayReversePauseMedia;
 
 	/** Jump to previous item in the play list. */
 	TSharedPtr<FUICommandInfo> PreviousMedia;
 
-	/** Reverses media playback. */
+	/** Reverses media playback at ever increasing speed. */
 	TSharedPtr<FUICommandInfo> ReverseMedia;
 
 	/** Rewinds the media to the beginning. */
 	TSharedPtr<FUICommandInfo> RewindMedia;
 
 	/** Fast forwards the media to the end. */
-	TSharedPtr<FUICommandInfo> FastForwardMedia;
+	TSharedPtr<FUICommandInfo> JumpToEndMedia;
 
 	/** Step forward media 1 frame */
-	TSharedPtr<FUICommandInfo> StepForward;
+	TSharedPtr<FUICommandInfo> StepForwardMedia;
 
 	/** Step backward media 1 frame. */
-	TSharedPtr<FUICommandInfo> StepBackward;
-
-	/** Jump forward media 10s */
-	TSharedPtr<FUICommandInfo> JumpForward;
-
-	/** Jump backward media 10s. */
-	TSharedPtr<FUICommandInfo> JumpBackward;
+	TSharedPtr<FUICommandInfo> StepBackwardMedia;
 
 	/** Toggles red texture channel. */
 	TSharedPtr<FUICommandInfo> ToggledRedTextureChannel;
