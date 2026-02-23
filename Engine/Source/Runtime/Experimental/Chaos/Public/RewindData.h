@@ -478,6 +478,21 @@ public :
 		return nullptr;
 	}
 
+	/** Loads and returns the data on the next index */
+	DataType* GetAndLoadNextData()
+	{
+		if (NumFrames > 0)
+		{
+			const int32 NextIndex = GetFrameIndex(CurrentIndex + 1);
+			CurrentIndex = NextIndex;
+			CurrentFrame = DataHistory[NextIndex].LocalFrame;
+
+			return &DataHistory[NextIndex];
+		}
+
+		return nullptr;
+	}
+
 	/** Get the number of valid data in the buffer index range */
 	FORCEINLINE uint32 NumValidData(const uint32 StartFrame, const uint32 EndFrame) const
 	{
