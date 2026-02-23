@@ -4,10 +4,10 @@
 
 #include "AnimationRuntime.h"
 #include "AnimNextExecuteContext.h"
+#include "ChooserPlayerTraitData.h"
 #include "UAFAnimChooser.h"
 #include "ChooserTypes.h"
 #include "EvaluationVM/EvaluationProgram.h"
-#include "Factory/AnimAssetParams.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
@@ -17,13 +17,13 @@
 
 #include "UAFChooserPlayerNode.generated.h"
 
-struct FUAFChooserPlayerNodeData;
-
 namespace UE::UAF::Chooser
 {
 	
+struct FUAFChooserPlayerNodeData;
+	
 USTRUCT(BlueprintType)
-struct FUAFChooserPlayerNodeSettings : public FChooserPlayerSettings
+struct FUAFChooserPlayerNodeSettings : public FUAFChooserPlayerSettings
 {
 	GENERATED_BODY()
 
@@ -51,9 +51,6 @@ private:
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
 	TSharedPtr<FUAFAnimNode> ChildInstance;
 	TInstancedStruct<FUAFTransitionNodeData> Transition;
-
-	FUAFChooserPlayerNodeSettings Settings;
-	FChooserEvaluationContext ChooserContext;
 };
 
 USTRUCT(DisplayName="Chooser Player")

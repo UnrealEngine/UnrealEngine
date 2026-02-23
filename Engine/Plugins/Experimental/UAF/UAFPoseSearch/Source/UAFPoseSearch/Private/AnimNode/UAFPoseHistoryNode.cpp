@@ -13,9 +13,26 @@ namespace UE::UAF
 FUAFPoseHistoryNode::FUAFPoseHistoryNode(const FUAFPoseHistoryNodeData* InData, UE::UAF::FUAFAnimGraphUpdateContext& Context)
 	: Data(InData)
 {
-	if (InData->ChildNode.IsValid())
+	PostEvaluateTask = MakeShared<FAnimNextHistoryCollectorTask>();
+	
+	if (ensure(InData))
 	{
-		ChildNode = InData->ChildNode.Get().CreateInstance(Context);
+		if (InData->ChildNode.IsValid())
+		{
+			ChildNode = InData->ChildNode.Get().CreateInstance(Context);
+		}
+
+		PostEvaluateTask->PoseHistory = InstanceData.PoseHistoryPtr.Get();
+		PostEvaluateTask->CollectedBones = InData->Settings.CollectedBones;
+		PostEvaluateTask->CollectedCurves = InData->Settings.CollectedCurves;
+		PostEvaluateTask->bStoreScales = InData->Settings.bStoreScales;
+		PostEvaluateTask->PoseCount = InData->Settings.PoseCount;
+		PostEvaluateTask->SamplingInterval = InData->Settings.SamplingInterval;
+		PostEvaluateTask->HostObject = Context.GetHostObject();
+
+#if WITH_EDITORONLY_DATA
+		PostEvaluateTask->AnimContext = Context.GetHostObject();
+#endif // WITH_EDITORONLY_DATA
 	}
 }
 
@@ -54,11 +71,6 @@ void FUAFPoseHistoryNode::Update(FUAFAnimGraphUpdateContext& Context, float Delt
 
 	}
 
-	if (Data->Settings.PoseCount != InstanceData.PoseHistoryPtr->GetMaxNumPoses() || Data->Settings.SamplingInterval != InstanceData.PoseHistoryPtr->GetSamplingInterval())
-	{
-		InstanceData.PoseHistoryPtr->Initialize_AnyThread(Data->Settings.PoseCount, Data->Settings.SamplingInterval);
-	}
-
 	if (ChildNode)
 	{
 		// update + evaluate child
@@ -71,21 +83,9 @@ void FUAFPoseHistoryNode::Update(FUAFAnimGraphUpdateContext& Context, float Delt
 	}
 
 	// post-evaluate
-	FAnimNextHistoryCollectorTask PostEvaluateTask;
-	PostEvaluateTask.PoseHistory = InstanceData.PoseHistoryPtr.Get();
-	PostEvaluateTask.CollectedBones = Data->Settings.CollectedBones;
-	PostEvaluateTask.CollectedCurves = Data->Settings.CollectedCurves;
-	PostEvaluateTask.bStoreScales = Data->Settings.bStoreScales;
-	PostEvaluateTask.PoseCount = Data->Settings.PoseCount;
-	PostEvaluateTask.SamplingInterval = Data->Settings.SamplingInterval;
-	PostEvaluateTask.DeltaTime = DeltaTime;
-	PostEvaluateTask.HostObject = Context.GetHostObject();
+    PostEvaluateTask->DeltaTime = DeltaTime;
 
-#if WITH_EDITORONLY_DATA
-	PostEvaluateTask.AnimContext = Context.GetHostObject();
-#endif // WITH_EDITORONLY_DATA
-	
-	Context.AppendTask(PostEvaluateTask);	
+	Context.AppendTaskPtr(PostEvaluateTask);	
 }
 
 void* FUAFPoseHistoryNode::GetInterface(UE::UAF::FUAFAnimNodeInterfaceId Id)

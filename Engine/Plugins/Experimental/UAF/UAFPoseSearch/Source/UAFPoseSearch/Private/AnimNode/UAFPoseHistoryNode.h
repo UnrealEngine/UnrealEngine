@@ -24,10 +24,12 @@ struct FUAFPoseHistoryNode : public FUAFAnimNode
 
 	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
+private:
+
 	TSharedPtr<FUAFAnimNode> ChildNode;
-
 	FHistoryCollectorTrait::FInstanceData InstanceData;
-
+	
+	TSharedPtr<FAnimNextHistoryCollectorTask> PostEvaluateTask;
 	const FUAFPoseHistoryNodeData* Data = nullptr;
 };
 

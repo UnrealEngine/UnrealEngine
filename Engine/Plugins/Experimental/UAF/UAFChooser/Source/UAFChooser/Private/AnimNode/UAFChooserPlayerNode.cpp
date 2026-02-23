@@ -21,10 +21,6 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* In
 	EvaluationFrequency = InData->EvaluationFrequency;
 	Chooser = InData->Chooser;
 	Transition = InData->Transition;
-
-	ChooserContext.AddStructViewParam(FStructView::Make(*Context.GetVariablesOwner()));
-	ChooserContext.AddStructViewParam(FStructView::Make(Settings));
-	ChooserContext.AddObjectParam(const_cast<UObject*>(Context.GetHostObject()));
 }
 
 namespace
@@ -62,7 +58,31 @@ namespace
 
 void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context)
 {
-	Settings.AnimNodeData = nullptr;
+	FChooserEvaluationContext ChooserContext;
+	ChooserContext.AddStructViewParam(FStructView::Make(*Context.GetVariablesOwner()));
+
+	FUAFChooserPlayerNodeSettings Settings;
+	ChooserContext.AddStructViewParam(FStructView::Make(Settings));
+	
+	// Add outer object, only for Debugging
+	ChooserContext.AddObjectParam(const_cast<UObject*>(Context.GetHostObject()));
+
+	if (ChildInstance)
+	{
+		if (CurrentSelection)
+		{
+			if (const IUAFAnimNodeDataHasAsset* HasAsset = CurrentSelection->GetInterface<IUAFAnimNodeDataHasAsset>())
+			{
+				Settings.PlayingAsset = HasAsset->GetAsset();
+			}
+		}
+
+		if (const IUAFAnimNodeTimeline* Timeline = ChildInstance->GetInterface<IUAFAnimNodeTimeline>())
+		{
+			// @TODO: This won't work well with blendspaces and Motion Matching.
+			Settings.PlayingAssetAccumulatedTime = Timeline->GetCurrentTime();
+		}
+	}
 
 	UObject* Result = nullptr;
 	UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&Result](UObject* InResult)
