@@ -87,6 +87,12 @@ void UPoseableMeshComponent::FillComponentSpaceTransforms()
 		return;
 	}
 
+	// If skeleton has changed then attempt to reallocate internal transform data
+	if (BoneSpaceTransforms.Num() != GetSkinnedAsset()->GetRefSkeleton().GetNum())
+	{
+		verify(AllocateTransformData());
+	}
+
 	// right now all this does is to convert to SpaceBases
 	check( GetSkinnedAsset()->GetRefSkeleton().GetNum() == BoneSpaceTransforms.Num() );
 	check( GetSkinnedAsset()->GetRefSkeleton().GetNum() == GetNumComponentSpaceTransforms());
