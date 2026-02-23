@@ -1128,9 +1128,8 @@ EControlRigType IControlRigEditorAssetInterface::GetRigType(const FAssetData& In
 		return Result;
 	}
 
-	EControlRigType RigType;
-	ControlRigTypeProperty->ImportText_Direct(*ControlRigTypeString, &RigType, nullptr, EPropertyPortFlags::PPF_None);
-	return RigType;
+	ControlRigTypeProperty->ImportText_Direct(*ControlRigTypeString, &Result, nullptr, EPropertyPortFlags::PPF_None);
+	return Result;
 }
 
 TArray<FSoftObjectPath> IControlRigEditorAssetInterface::GetReferencesToRigModule(const FAssetData& InModuleAsset)

@@ -177,7 +177,7 @@ FTypedElementCommonActions_CopyPasteCapability UTypedElementCommonActions::CanCo
 		ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(ElementsByTypePair.Key);
 		if (CommonActionsCustomization && WorldInterface)
 		{
-			bCapable = bCapable & CommonActionsCustomization->IsCopyCapable();
+			bCapable = bCapable && CommonActionsCustomization->IsCopyCapable();
 			bAllowed = bAllowed && CommonActionsCustomization->CanCopyElements(WorldInterface, ElementsByTypePair.Value);
 		}
 		else
