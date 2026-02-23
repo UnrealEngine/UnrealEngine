@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Engine",
+					"FileUtilities",
 					"Json",
 					"JsonUtilities", 
 					"RenderCore",

@@ -9,6 +9,7 @@ class FString;
 enum class EBreakBehavior : uint8;
 struct FDateTime;
 struct FFileSandboxCore_ManifestData;
+struct FFileSandboxCore_SandboxMetaData;
 template<typename OptionalType> struct TOptional;
 
 namespace UE::FileSandboxCore
@@ -17,6 +18,11 @@ namespace UE::FileSandboxCore
 bool SaveManifest(const FFileSandboxCore_ManifestData& InData, const FString& InRootDirectory);
 /** Loads the manifest file. */
 TOptional<FFileSandboxCore_ManifestData> LoadManifest(const FString& InRootDirectory, bool bLogErrorIfNotExist = true);
+/** Loads the manifest if you already have the file content. */
+TOptional<FFileSandboxCore_ManifestData> LoadManifestFromContent(const FString& InFileContent);
+
+/** Reads metadata about a sandbox if you already have the content of the file. */
+TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaDataFromFileContent(const FString& InFileContent);
 
 /* @return The name to give the manifest file. */
 FString GetManifestFileName();

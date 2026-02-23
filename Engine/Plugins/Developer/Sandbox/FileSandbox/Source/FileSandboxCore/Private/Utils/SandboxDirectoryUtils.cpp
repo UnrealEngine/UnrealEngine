@@ -32,7 +32,12 @@ FString GetBaseSandboxDirectory()
 		? FPaths::ProjectIntermediateDir() / TEXT("Sandboxes")
 		: CommandLineOverride;
 }
-	
+
+bool ValidateManifestContent(const FString& InFileContent)
+{
+	return LoadManifestFromContent(InFileContent).IsSet();
+}
+
 void ForEachSandbox(
 	TFunctionRef<FProcessSandboxDirectorySignature> InProcessSandbox,
 	const FString& InBaseDirectory
@@ -52,9 +57,10 @@ void ForEachSandbox(
 
 bool IsRootSandboxDirectory(const FString& InRootDirectory)
 {
-	return FPaths::DirectoryExists(InRootDirectory)
-		&& FPaths::FileExists(InRootDirectory / GetManifestFileName())
-		&& FPaths::FileExists(InRootDirectory / GetMetadataFileName());
+	const bool bDirectoryExists = FPaths::DirectoryExists(InRootDirectory);
+	const bool bHasManifest = FPaths::FileExists(InRootDirectory / GetManifestFileName());
+	const bool bHasMetadata = FPaths::FileExists(InRootDirectory / GetMetadataFileName());
+	return bDirectoryExists && bHasManifest && bHasMetadata;
 }
 
 bool SaveMetaData(
@@ -75,17 +81,23 @@ bool SaveMetaData(
 	
 TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaData(const FString& InSandboxDirectory)
 {
-	FFileSandboxCore_SandboxMetaData ManifestPlatformFileState;
 	FString JSONPayload;
-	
 	const FString AbsFileName = InSandboxDirectory / GetMetadataFileName();
 	if (FFileHelper::LoadFileToString(JSONPayload, *AbsFileName))
 	{
-		const bool bParsed = FJsonObjectConverter::JsonObjectStringToUStruct(JSONPayload, &ManifestPlatformFileState, 0, 0);
-		UE_CLOG(!bParsed, LogFileSandbox, Error, TEXT("Failed to parse sandbox metadata file %s"), *AbsFileName);
-		return bParsed ? ManifestPlatformFileState : TOptional<FFileSandboxCore_SandboxMetaData>{};
+		const TOptional<FFileSandboxCore_SandboxMetaData> Result = LoadMetaDataFromFileContent(JSONPayload);
+		UE_CLOG(!Result.IsSet(), LogFileSandbox, Error, TEXT("Failed to parse sandbox metadata file %s"), *AbsFileName);
+		return Result;
 	}
 	return {};
+}
+
+TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaDataFromFileContent(const FString& InFileContent)
+{
+	FFileSandboxCore_SandboxMetaData ManifestPlatformFileState;
+	const FString& JSONPayload = InFileContent;
+	const bool bParsed = FJsonObjectConverter::JsonObjectStringToUStruct(JSONPayload, &ManifestPlatformFileState, 0, 0);
+	return bParsed ? ManifestPlatformFileState : TOptional<FFileSandboxCore_SandboxMetaData>{};
 }
 
 bool RenameSandboxWithDirectory(
@@ -294,6 +306,18 @@ TOptional<FString> GetSandboxPathFor(const FString& InSandboxDirectory, const FS
 	});
 	
 	return Result;
+}
+
+TOptional<FString> GetSandboxName(const FString& InSandboxDirectory)
+{
+	if (!IsRootSandboxDirectory(InSandboxDirectory))
+	{
+		return {};
+	}
+	
+	// We'll assume that the directory has the name, i.e. has a structure like ../Sandboxes/MySandboxName
+	const FString& PathLeaf = FPaths::GetPathLeaf(InSandboxDirectory);
+	return ensure(!PathLeaf.IsEmpty()) ? PathLeaf : TOptional<FString>();
 }
 }
 

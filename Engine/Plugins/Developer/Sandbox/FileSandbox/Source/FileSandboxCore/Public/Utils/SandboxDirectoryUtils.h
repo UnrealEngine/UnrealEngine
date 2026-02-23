@@ -18,10 +18,9 @@ namespace UE::FileSandboxCore
 enum class EBreakBehavior : uint8;
 using FProcessSandboxDirectorySignature = EBreakBehavior(const FString& InBaseDirectory);
 
-
-	
 /** @return The base directory into which new sandboxes are stored. */
 UE_API FString GetBaseSandboxDirectory();
+
 
 /**
  * Enumerates all directories that contain a sandbox. The search only considers the top-level directories.
@@ -153,6 +152,9 @@ UE_API FText FormatDirectorySuitabilityAsReason(
  * @return Path to sandboxed file corresponding to the non-sandbox file, if the file has a sandboxed edit or add operation. Unset, otherwise.
  */
 UE_API TOptional<FString> GetSandboxPathFor(const FString& InSandboxDirectory, const FString& InNonSandboxPath);
+
+/** @return Name of the sandbox if the directory is the root of a sandbox. Unset otherwise. */
+UE_API TOptional<FString> GetSandboxName(const FString& InSandboxDirectory);
 }
 
 #undef UE_API

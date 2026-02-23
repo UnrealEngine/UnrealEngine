@@ -2,9 +2,9 @@
 
 #include "SandboxFileUtils.h"
 
+#include "Data/ManifestData.h"
 #include "JsonObjectConverter.h"
 #include "LogFileSandbox.h"
-#include "Data/ManifestData.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageName.h"
@@ -12,6 +12,7 @@
 #include "Sandbox/Platform/SanboxedFilePathUtils.h"
 #include "Sandbox/Platform/SandboxedPlatformFilePath.h"
 #include "Types/EBreakBehavior.h"
+#include "Utils/SandboxDirectoryUtils.h"
 
 namespace UE::FileSandboxCore
 {
@@ -33,13 +34,21 @@ TOptional<FFileSandboxCore_ManifestData> LoadManifest(const FString& InRootDirec
 	const FString AbsFileName = InRootDirectory / GetManifestFileName();
 	if (FFileHelper::LoadFileToString(JSONPayload, *AbsFileName))
 	{
-		const bool bSuccess = FJsonObjectConverter::JsonObjectStringToUStruct(JSONPayload, &ManifestPlatformFileState, 0, 0);
-		UE_CLOG(!bSuccess, LogFileSandbox, Error, TEXT("Failed to parse sandbox manifest file %s"), *InRootDirectory);
-		return bSuccess ? ManifestPlatformFileState : TOptional<FFileSandboxCore_ManifestData>{};
+		const TOptional<FFileSandboxCore_ManifestData> Result = LoadManifestFromContent(JSONPayload);
+		UE_CLOG(!Result.IsSet(), LogFileSandbox, Error, TEXT("Failed to parse sandbox manifest file %s"), *InRootDirectory);
+		return Result;
 	}
 	
 	UE_CLOG(bLogErrorIfNotExist, LogFileSandbox, Error, TEXT("Failed to load sandbox manifest file %s"), *InRootDirectory);
 	return {};
+}
+
+TOptional<FFileSandboxCore_ManifestData> LoadManifestFromContent(const FString& InFileContent)
+{
+	FFileSandboxCore_ManifestData ManifestPlatformFileState;
+	const FString& JSONPayload = InFileContent;
+	const bool bSuccess = FJsonObjectConverter::JsonObjectStringToUStruct(JSONPayload, &ManifestPlatformFileState, 0, 0);
+	return bSuccess ? ManifestPlatformFileState : TOptional<FFileSandboxCore_ManifestData>{};
 }
 
 FString GetManifestFileName()
