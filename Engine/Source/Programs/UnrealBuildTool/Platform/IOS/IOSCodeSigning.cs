@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -82,6 +83,38 @@ namespace UnrealBuildTool
 			{
 				CertToolData += Line.Data + "\n";
 			}
+		}
+
+		/// <summary>
+		/// Finds all identites that could be used for apple code signing and gets their certificate hashes
+		/// </summary>
+		public static HashSet<string> GetCodeSigningIdentityHashes()
+		{
+			CertToolData = "";
+			HashSet<string> Identities = new HashSet<string>();
+			Process CertTool = new Process();
+			CertTool.StartInfo.FileName = "/usr/bin/security";
+			CertTool.StartInfo.UseShellExecute = false;
+			CertTool.StartInfo.Arguments = String.Format("find-identity -v -p codesigning");
+			CertTool.StartInfo.RedirectStandardOutput = true;
+			CertTool.StartInfo.StandardOutputEncoding = Encoding.UTF8;
+			CertTool.OutputDataReceived += new DataReceivedEventHandler(OutputReceivedCertToolProcessCall);
+			CertTool.Start();
+			CertTool.BeginOutputReadLine();
+			CertTool.WaitForExit();
+
+			if (CertTool.ExitCode == 0)
+			{
+				const string IdentityHashPattern = @"^\s*\d+\)\s+([A-F0-9]{40})\s+";
+				Identities = 
+					Regex.Matches(CertToolData, IdentityHashPattern, RegexOptions.Multiline).Cast<Match>()
+					.Select(Match => Match.Groups[1].Value)
+					.ToHashSet();
+			}
+
+			CertTool.Dispose();
+
+			return Identities;
 		}
 
 		/// <summary>

@@ -50,6 +50,7 @@ namespace UnrealBuildTool
 	    {
 	    	Regex CertOrgRegex = new Regex(@"OU=([^,]+)", RegexOptions.IgnoreCase);
 			Regex CertCommonNameRegex = new Regex(@"CN=([^,]+)", RegexOptions.IgnoreCase);
+			HashSet<string> IdentityHashes = AppleCodeSign.GetCodeSigningIdentityHashes();
 
 			foreach (X509Certificate2 FoundCert in CertCollection)
 			{
@@ -67,9 +68,14 @@ namespace UnrealBuildTool
 				if (CertCommonNameVal.StartsWith("Apple Development: ", StringComparison.Ordinal) && CodeSigningTeamID == CertOrgVal &&
 				    !CertOfTruthHashes.Contains(FoundCert.GetCertHashString()))
 				{
-					Logger.LogError("Found interfering cert identity: {FoundCert.Subject}!", FoundCert.Subject);
-				
-					return true;
+					// we found a possible interfering cert, check that that cert has a valid identity it can sign with
+					// otherwise it won't interfere
+					if(IdentityHashes.Contains(FoundCert.GetCertHashString()))
+					{
+						Logger.LogError("Found interfering cert identity: {FoundCert.Subject}!", FoundCert.Subject);
+
+						return true;
+					}
 				}
 			}
 
