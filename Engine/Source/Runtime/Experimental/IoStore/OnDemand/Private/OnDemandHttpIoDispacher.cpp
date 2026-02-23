@@ -459,7 +459,6 @@ struct FHttpRequest final
 
 	EHttpRequestType				GetHttpRequestType() const		{ return Options.GetCategory() == 1 ? EHttpRequestType::Installed : EHttpRequestType::Streaming; }
 	virtual EIoErrorCode			GetStatus() const override		{ return CompletionStatus.load(std::memory_order_acquire); }
-	uint32							GetRangeSize() const			{ return Options.GetRange().IsValid() ? Options.GetRange().GetSize() : 0; }
 
 	virtual void					AddRef() const override			{ RefCount.fetch_add(1, std::memory_order_acq_rel); }
 	virtual FRefCountValue			GetRefCount() const override	{ return FRefCountValue(RefCount.load(std::memory_order_relaxed)); }
@@ -824,8 +823,8 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 		if(PausedRequests.Remove(Request) != 0)
 		{
 			// Cancel stats assume that the request was enqueued, so we have to add that back
-			FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Request->GetHttpRequestType(), 0);
-			FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), 0, /*bWasCanceled=*/true);
+			FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Request->GetHttpRequestType());
+			FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), /*bWasCanceled=*/true);
 			FOnDemandIoBackendStats::Get()->OnHttpUnpaused(Request->GetHttpRequestType());
 			return true;
 		}
@@ -839,8 +838,7 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 		if (int32 Index = Heap.Find(Request); Index != INDEX_NONE)
 		{
 			Heap.HeapRemoveAt(Index, HttpRequestSortPredicate);
-			const bool bWasCanceled = true;
-			FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), Request->GetRangeSize(), bWasCanceled);
+			FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), /*bWasCanceled=*/true);
 			return true;
 		}
 		return false;
@@ -858,12 +856,14 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 	if (int32 Index = Heap.Find(Request); Index != INDEX_NONE)
 	{
 		Heap.HeapRemoveAt(Index, HttpRequestSortPredicate);
+		FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), /*bWasCanceled=*/true);
 
 		if (!List->IsEmpty())
 		{
 			FHttpRequest* Head = List->PeekHead();
 			ensure(Heap.Find(Head) == INDEX_NONE);
 			Heap.HeapPush(Head, HttpRequestSortPredicate);
+			FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Head->GetHttpRequestType());
 		}
 	}
 
@@ -871,9 +871,6 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 	{
 		ByChunkKey.Remove(Request->ChunkHash);
 	}
-
-	const bool bWasCanceled = true;
-	FOnDemandIoBackendStats::Get()->OnHttpDequeued(Request->GetHttpRequestType(), Request->GetRangeSize(), bWasCanceled);
 
 	return true;
 }
@@ -900,13 +897,13 @@ void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
 	check(Request->Next == nullptr);
 
 	Request->Flags.Remove(EHttpRequestFlags::CacheInflight);
-	FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Request->GetHttpRequestType(), Request->GetRangeSize());
 
 	const bool bGenericHttpRequest = Request->ChunkHash.IsZero();
 	if (bGenericHttpRequest)
 	{
 		Heap.HeapPush(Request, HttpRequestSortPredicate);
 		Request->Flags.Add(EHttpRequestFlags::HttpQueued);
+		FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Request->GetHttpRequestType());
 		return;
 	}
 
@@ -930,6 +927,7 @@ void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
 	{
 		Heap.HeapPush(Request, HttpRequestSortPredicate);
 		ByChunkKey.Add(Request->ChunkHash, FHttpRequestList(Request));
+		FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Request->GetHttpRequestType());
 	}
 
 	Request->Flags.Add(EHttpRequestFlags::HttpQueued);
@@ -991,6 +989,7 @@ FHttpRequest* FHttpQueue::Dequeue()
 				FHttpRequest* Head = List->PeekHead();
 				ensure(Heap.Find(Head) == INDEX_NONE);
 				Heap.HeapPush(Head, HttpRequestSortPredicate);
+				FOnDemandIoBackendStats::Get()->OnHttpEnqueued(Head->GetHttpRequestType());
 			}
 
 			Next = Batch.PeekHead();
@@ -1006,8 +1005,11 @@ FHttpRequest* FHttpQueue::Dequeue()
 	{
 		It->Flags.Add(EHttpRequestFlags::HttpInflight);
 		It->Flags.Remove(EHttpRequestFlags::HttpQueued);
-		bool bWasCanceled = false;
-		FOnDemandIoBackendStats::Get()->OnHttpDequeued(It->GetHttpRequestType(), It->GetRangeSize(), bWasCanceled);
+	}
+
+	if (Next != nullptr)
+	{
+		FOnDemandIoBackendStats::Get()->OnHttpDequeued(Next->GetHttpRequestType(), /*bWasCanceled=*/false);
 	}
 
 	return Next;
@@ -1066,7 +1068,7 @@ void FHttpQueue::OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter)
 
 					FHttpRequest* NewHeadRequest = List->PeekHead();
 					NewHeap.HeapPush(NewHeadRequest, HttpRequestSortPredicate);
-					FOnDemandIoBackendStats::Get()->OnHttpEnqueued(NewHeadRequest->GetHttpRequestType(), NewHeadRequest->GetRangeSize());
+					FOnDemandIoBackendStats::Get()->OnHttpEnqueued(NewHeadRequest->GetHttpRequestType());
 				}
 			}
 			else if (IsPaused(HeadRequest))
