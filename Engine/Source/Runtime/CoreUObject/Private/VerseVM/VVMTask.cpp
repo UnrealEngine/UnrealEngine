@@ -332,14 +332,21 @@ int64 VTask::GetNumChildrenRecursively() const
 
 void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 {
-	if (NativeAwaitsTail)
+	if (Completed())
 	{
-		NativeAwaitsTail->Next.SetTransactionally(Context, &Hook);
+		Hook.InvokeTransactionally(Context, this);
 	}
-	NativeAwaitsTail.SetTransactionally(Context, &Hook);
-	if (!NativeAwaitsHead)
+	else
 	{
-		NativeAwaitsHead.SetTransactionally(Context, &Hook);
+		if (NativeAwaitsTail)
+		{
+			NativeAwaitsTail->Next.SetTransactionally(Context, &Hook);
+		}
+		NativeAwaitsTail.SetTransactionally(Context, &Hook);
+		if (!NativeAwaitsHead)
+		{
+			NativeAwaitsHead.SetTransactionally(Context, &Hook);
+		}
 	}
 }
 
