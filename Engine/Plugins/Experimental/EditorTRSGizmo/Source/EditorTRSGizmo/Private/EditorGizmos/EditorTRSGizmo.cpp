@@ -1610,20 +1610,20 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		
 		const FMouseInputDeviceState& Mouse = Input.Mouse;
 		
-		// With additive axes off, the combination of LMB & RMB is equivalent to the MMB
-		const FSimpleButtonState MiddleButton = bAdditiveIndirectAxes ? Mouse.Middle : FSimpleButtonState::Or(Mouse.Middle, FSimpleButtonState::And(Mouse.Left, Mouse.Right));
-		
 		// The binding list determines which axis has precedence.
-		// The middle button binding should always be first as it is potentially the LMB+RMB instead.
 		FSimpleBinding Bindings[3];
 		if (bSequentialIndirectAxesButtons)
 		{
-			Bindings[0] = { MiddleButton, EAxisList::Y };
-			Bindings[1] = { Mouse.Left, EAxisList::X };
+			Bindings[0] = { Mouse.Left, EAxisList::X };
+			Bindings[1] = { Mouse.Middle, EAxisList::Y };
 			Bindings[2] = { Mouse.Right, EAxisList::Z };
 		}
 		else
 		{
+			// The middle button binding should be first here as it is potentially the LMB+RMB instead.
+			// With additive axes off, the combination of LMB & RMB is equivalent to the MMB
+			const FSimpleButtonState MiddleButton = bAdditiveIndirectAxes ? Mouse.Middle : FSimpleButtonState::Or(Mouse.Middle, FSimpleButtonState::And(Mouse.Left, Mouse.Right));
+			
 			Bindings[0] = { MiddleButton, EAxisList::Z };
 			Bindings[1] = { Mouse.Left, EAxisList::X };
 			Bindings[2] = { Mouse.Right, EAxisList::Y };
