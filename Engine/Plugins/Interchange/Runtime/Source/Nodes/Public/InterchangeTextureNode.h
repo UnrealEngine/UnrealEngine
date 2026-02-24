@@ -77,6 +77,11 @@ public:
 	}
 
 	/**
+	 * Utility function to build a unique and deterministic UID and Name for a given texture file path.
+	 */
+	static INTERCHANGENODES_API bool ExtractNodeUidAndNameFromFilePath(const FStringView TextureFilePath, FString& OutNodeUid, FString& OutNodeName);
+
+	/**
 	 * Return the node type name of the class. This is used when reporting errors.
 	 */
 	virtual FString GetTypeName() const override

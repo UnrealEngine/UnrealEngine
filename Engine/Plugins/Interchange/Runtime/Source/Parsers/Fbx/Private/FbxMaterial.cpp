@@ -45,16 +45,18 @@ namespace UE
 				{
 					return nullptr;
 				}
-				const FString TextureName = FPaths::GetBaseFilename(TextureFilePath);
-				const FString TextureNodeID = UInterchangeTextureNode::MakeNodeUid(TextureName);
 
-				if (const UInterchangeTexture2DNode* TextureNode = Cast<const UInterchangeTexture2DNode>(NodeContainer.GetNode(TextureNodeID)))
+				FString TextureName;
+				FString TextureNodeUid;
+				
+				ensure(UInterchangeTextureNode::ExtractNodeUidAndNameFromFilePath(NormalizeFilePath, TextureNodeUid, TextureName));
+
+				if (const UInterchangeTexture2DNode* TextureNode = Cast<const UInterchangeTexture2DNode>(NodeContainer.GetNode(TextureNodeUid)))
 				{
 					return TextureNode;
 				}
 
-				UInterchangeTexture2DNode* NewTextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeID);
-				NewTextureNode->SetDisplayLabel(TextureName);
+				UInterchangeTexture2DNode* NewTextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeUid, TextureName);
 
 				//All texture translator expect a file as the payload key
 				NewTextureNode->SetPayLoadKey(NormalizeFilePath);

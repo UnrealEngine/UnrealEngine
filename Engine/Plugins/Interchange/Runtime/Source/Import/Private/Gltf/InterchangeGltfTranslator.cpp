@@ -661,8 +661,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 				continue;
 			}
 
-			UInterchangeTexture2DNode* TextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, GltfTexture.UniqueId);
-			TextureNode->SetDisplayLabel(GltfTexture.Name);
+			const FString TextureNodeUid = UInterchangeTextureNode::MakeNodeUid(GltfTexture.UniqueId);
+			UInterchangeTexture2DNode* TextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeUid, GltfTexture.Name);
 
 			TextureNode->SetCustomFilter(ConvertFilter(GltfTexture.Sampler.MinFilter));
 

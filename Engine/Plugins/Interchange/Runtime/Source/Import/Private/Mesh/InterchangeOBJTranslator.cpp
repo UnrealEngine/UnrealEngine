@@ -1100,7 +1100,7 @@ namespace ObjTranslatorUtils
 			UInterchangeTexture2DNode* TextureNode = const_cast<UInterchangeTexture2DNode*>(Cast<const UInterchangeTexture2DNode>(BaseNodeContainer.GetNode(TextureNodeUid)));
 			if (!TextureNode)
 			{
-				TextureNode = UInterchangeTexture2DNode::Create(&BaseNodeContainer, TextureName);
+				TextureNode = UInterchangeTexture2DNode::Create(&BaseNodeContainer, TextureNodeUid, TextureName);
 				TextureNode->SetPayLoadKey(NormalizedTexturePath);
 
 				InOutTextureName = TextureName;
@@ -1115,7 +1115,7 @@ namespace ObjTranslatorUtils
 			}
 
 			// Generate different texture name(and therefore NodeUid)
-			TextureName  = InOutTextureName + FString::FromInt(Index);
+			TextureName = InOutTextureName + FString::FromInt(Index);
 		}
 	}
 

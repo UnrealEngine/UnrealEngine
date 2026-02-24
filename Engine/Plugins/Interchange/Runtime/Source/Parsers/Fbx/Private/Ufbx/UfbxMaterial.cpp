@@ -135,16 +135,16 @@ namespace UE::Interchange::Private
 		// Expected normalized full path for existing file textures
 		const UInterchangeTexture2DNode* CreateTexture2DNode(const FString& TextureFilePath)
 		{
-			const FString TextureName = FPaths::GetBaseFilename(TextureFilePath);
-			const FString TextureNodeID = UInterchangeTextureNode::MakeNodeUid(TextureName);
+			FString TextureName;
+			FString TextureNodeID;
+			ensure(UInterchangeTextureNode::ExtractNodeUidAndNameFromFilePath(TextureFilePath, TextureNodeID, TextureName));
 
 			if (const UInterchangeTexture2DNode* TextureNode = Cast<const UInterchangeTexture2DNode>(NodeContainer.GetNode(TextureNodeID)))
 			{
 				return TextureNode;
 			}
 
-			UInterchangeTexture2DNode* NewTextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeID);
-			NewTextureNode->SetDisplayLabel(TextureName);
+			UInterchangeTexture2DNode* NewTextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeID, TextureName);
 
 			//All texture translator expect a file as the payload key
 			NewTextureNode->SetPayLoadKey(TextureFilePath);
