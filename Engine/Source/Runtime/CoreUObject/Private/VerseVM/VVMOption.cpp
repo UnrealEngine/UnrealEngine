@@ -49,8 +49,11 @@ FOpResult VOption::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* Awai
 		V_RETURN(*this);
 	}
 
-	VValue Inner = UnwrapTransparentRef(
-		Context, GetValue(), Task, AwaitPC, [this, Context](VValue Ref) { Value.Set(Context, Ref); });
+	VValue Inner = UnwrapTransparentRef(Context, GetValue(), Task, AwaitPC,
+		[this, Context](VValue Ref) {
+			AUTORTFM_SANITIZER_DISABLE_SCOPE();
+			Value.Set(Context, Ref);
+		});
 	FOpResult Result = VValue::Freeze(Context, Inner, Task, AwaitPC);
 	if (!Result.IsReturn())
 	{

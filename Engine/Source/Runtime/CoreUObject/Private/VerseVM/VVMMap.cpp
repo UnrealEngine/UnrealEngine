@@ -382,7 +382,10 @@ FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* 
 			Value,
 			Task,
 			AwaitPC,
-			[&](VValue Value) { Pair.Value.Set(Context, Value); });
+			[&](VValue Value) {
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				Pair.Value.Set(Context, Value);
+			});
 		FOpResult FrozenValue = VValue::Freeze(Context, UnwrappedValue, Task, AwaitPC);
 		V_DIE_UNLESS(FrozenValue.IsReturn());
 		return FrozenValue.Value;

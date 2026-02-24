@@ -16,6 +16,29 @@
 
 namespace Verse
 {
+
+inline EArrayType VArrayBase::DetermineArrayType(VValue Value)
+{
+	if (IsA<VMutableArray>())
+	{
+		return EArrayType::VValue;
+	}
+
+	if (Value.IsInt32())
+	{
+		return EArrayType::Int32;
+	}
+	if (Value.IsChar())
+	{
+		return EArrayType::Char8;
+	}
+	if (Value.IsChar32())
+	{
+		return EArrayType::Char32;
+	}
+	return EArrayType::VValue;
+}
+
 template <EWriteMode WriteMode>
 void VBuffer::SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
 {

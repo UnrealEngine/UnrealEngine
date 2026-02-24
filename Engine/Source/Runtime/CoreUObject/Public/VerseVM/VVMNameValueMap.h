@@ -16,7 +16,7 @@ namespace Verse
 struct VNameValueMap
 {
 	AUTORTFM_DISABLE VNameValueMap(FAllocationContext Context, uint32 Capacity)
-		: NameAndValues(Context, &VMutableArray::New(Context, 0, Capacity, EArrayType::VValue))
+		: NameAndValues(Context, &VMutableArray::New(Context, 0, Capacity))
 	{
 	}
 

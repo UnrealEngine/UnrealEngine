@@ -45,17 +45,15 @@ public:
 	/** Eliminates the array element at `RemoveIndex`, and moves the last array element into its place. */
 	COREUOBJECT_API void RemoveSwap(uint32 RemoveIndex);
 
-	template <typename T>
-	AUTORTFM_DISABLE void Append(FAllocationContext Context, VArrayBase& Array);
 	AUTORTFM_DISABLE void Append(FAllocationContext Context, VArrayBase& Array);
 
 	static VMutableArray& Concat(FAllocationContext Context, VArrayBase& Lhs, VArrayBase& Rhs);
 
 	void InPlaceMakeImmutable(FAllocationContext);
 
-	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity, EArrayType ArrayType)
+	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VMutableArray))) VMutableArray(Context, NumValues, InitialCapacity, ArrayType);
+		return *new (Context.AllocateFastCell(sizeof(VMutableArray))) VMutableArray(Context, NumValues, InitialCapacity);
 	}
 
 	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context, std::initializer_list<VValue> InitList)
@@ -71,12 +69,14 @@ public:
 
 	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context, FUtf8StringView String)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VMutableArray))) VMutableArray(Context, String);
+		return New(Context, String.Len(), [&](uint32 Index) {
+			return VValue::Char(String[Index]);
+		});
 	}
 
 	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context)
 	{
-		return VMutableArray::New(Context, 0, 0, EArrayType::None);
+		return VMutableArray::New(Context, 0, 0);
 	}
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMutableArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableArray>(Context, This, Visitor); }
@@ -87,8 +87,8 @@ public:
 	void Truncate(uint32 ElementsToRemove);
 
 private:
-	AUTORTFM_DISABLE VMutableArray(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity, EArrayType ArrayType)
-		: VArrayBase(Context, NumValues, InitialCapacity, ArrayType, &GlobalTrivialEmergentType.Get(Context))
+	AUTORTFM_DISABLE VMutableArray(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity)
+		: VArrayBase(Context, NumValues, InitialCapacity, EArrayType::VValue, &GlobalTrivialEmergentType.Get(Context))
 	{
 		V_DIE_UNLESS(InitialCapacity >= NumValues);
 	}

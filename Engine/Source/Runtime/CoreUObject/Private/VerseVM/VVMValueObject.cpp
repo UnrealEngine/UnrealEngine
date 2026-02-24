@@ -197,7 +197,10 @@ FOpResult VValueObject::FreezeImpl(FAllocationContext Context, VTask* Task, FOp*
 			Data[I].Get(Context),
 			Task,
 			AwaitPC,
-			[&](VValue FieldValue) { Data[I].Set(Context, FieldValue); });
+			[&](VValue FieldValue) {
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				Data[I].Set(Context, FieldValue);
+			});
 		FOpResult Result = VValue::Freeze(Context, FieldValue, Task, AwaitPC);
 		V_DIE_UNLESS(Result.IsReturn()); // Verse objects should always contain valid data.
 		TargetData[I].Set(Context, Result.Value);

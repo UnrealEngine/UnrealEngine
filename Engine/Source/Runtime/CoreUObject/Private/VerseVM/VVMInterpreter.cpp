@@ -2372,11 +2372,12 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				FAIL();
 			}
-			VRef& Ref = GetOrCreateTransparentRef(
-				Context,
-				Array->GetValue(Index),
-				[&](VValue Ref) { Array->SetValue(Context, Index, Ref); });
-			return RefSetImpl(Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+			if (VRef* Ref = Array->GetValue(Index).ExtractTransparentRef())
+			{
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+			}
+			Array->SetValueTransactionally(Context, Index, ValueToSet);
+			return {FOpResult::Return};
 		}
 		// NOTE: `VPersistentMap` is a subtype of `VMutableMap`, so keep it above `VMutableMap`
 		if (VPersistentMap* PMap = Container.DynamicCast<VPersistentMap>())
@@ -2388,24 +2389,15 @@ class AUTORTFM_DISABLE FInterpreter
 				return {FOpResult::Error};
 			}
 
-			VValue Value = PMap->Find(Context, Argument);
-			VRef& Ref = GetOrCreateTransparentRef(Context, Value, [&](VValue Ref) {
-				if (Value.IsUninitialized())
-				{
-					PMap->AddTransactionally(Context, Argument, Ref);
-				}
-				else
-				{
-					PMap->Add(Context, Argument, Ref);
-				}
-			});
-			FOpResult Result = RefSetImpl(Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
-			if (!Result.IsReturn())
+			VValue ExistingValue = PMap->Find(Context, Argument);
+			if (VRef* Ref = ExistingValue.ExtractTransparentRef())
 			{
-				return Result;
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
 			}
 
-			if (Value.IsUninitialized())
+			PMap->AddTransactionally(Context, Argument, ValueToSet);
+
+			if (ExistingValue.IsUninitialized())
 			{
 				VFunction* Function = &GlobalProgram->GetUpdatePersistentWeakMapPlayer();
 				VRestValue* Dest = nullptr;
@@ -2431,18 +2423,12 @@ class AUTORTFM_DISABLE FInterpreter
 		if (VMutableMap* Map = Container.DynamicCast<VMutableMap>())
 		{
 			REQUIRE_CONCRETE(IncomingEffectToken);
-			VValue Value = Map->Find(Context, Argument);
-			VRef& Ref = GetOrCreateTransparentRef(Context, Value, [&](VValue Ref) {
-				if (Value.IsUninitialized())
-				{
-					Map->AddTransactionally(Context, Argument, Ref);
-				}
-				else
-				{
-					Map->Add(Context, Argument, Ref);
-				}
-			});
-			return RefSetImpl(Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+			if (VRef* Ref = Map->Find(Context, Argument).ExtractTransparentRef())
+			{
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+			}
+			Map->AddTransactionally(Context, Argument, ValueToSet);
+			return {FOpResult::Return};
 		}
 		V_DIE("Unsupported container type passed!");
 	}
@@ -2679,7 +2665,10 @@ class AUTORTFM_DISABLE FInterpreter
 				MutableArray->GetValue(Index),
 				CurrentTask,
 				CurrentAwaitPC,
-				[&](VValue Element) { MutableArray->SetValue(Context, Index, Element); });
+				[&](VValue Element) {
+					AUTORTFM_SANITIZER_DISABLE_SCOPE();
+					MutableArray->SetValue(Context, Index, Element);
+				});
 			DEF(Op.Dest, Element);
 		}
 		else if (VMap* Map = Callee.DynamicCast<VMap>())
@@ -2717,7 +2706,10 @@ class AUTORTFM_DISABLE FInterpreter
 				WrappedValue,
 				CurrentTask,
 				CurrentAwaitPC,
-				[&](VValue Value) { MutableMap->GetPairTable()[Slot].Value.Set(Context, Value); });
+				[&](VValue Value) {
+					AUTORTFM_SANITIZER_DISABLE_SCOPE();
+					MutableMap->GetPairTable()[Slot].Value.Set(Context, Value);
+				});
 			DEF(Op.Dest, Value);
 		}
 		else if (VType* Type = Callee.DynamicCast<VType>())
@@ -2887,7 +2879,7 @@ class AUTORTFM_DISABLE FInterpreter
 		// capacity. The way to do this right in the future is to use profiling to
 		// guide what array type we pick. This opcode is currently only being
 		// used in our bytecode tests.
-		DEF(Op.Dest, VMutableArray::New(Context, 0, static_cast<uint32>(Size.AsInt32()), EArrayType::None));
+		DEF(Op.Dest, VMutableArray::New(Context, 0, static_cast<uint32>(Size.AsInt32())));
 
 		return {FOpResult::Return};
 	}
@@ -3629,7 +3621,10 @@ class AUTORTFM_DISABLE FInterpreter
 							RestValue->Get(Context),
 							CurrentTask,
 							CurrentAwaitPC,
-							[&](VValue Value) { RestValue->Set(Context, Value); });
+							[&](VValue Value) {
+								AUTORTFM_SANITIZER_DISABLE_SCOPE();
+								RestValue->Set(Context, Value);
+							});
 					}
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICConstant>)
 					{
@@ -3746,7 +3741,10 @@ class AUTORTFM_DISABLE FInterpreter
 					Result,
 					CurrentTask,
 					CurrentAwaitPC,
-					[&](VValue Value) { Object->SetField(Context, FieldName, Value); });
+					[&](VValue Value) {
+						AUTORTFM_SANITIZER_DISABLE_SCOPE();
+						Object->SetField(Context, FieldName, Value);
+					});
 			}
 
 			DEF(Op.Dest, Result);
@@ -4302,11 +4300,12 @@ class AUTORTFM_DISABLE FInterpreter
 			if (Field->Type == EFieldType::Offset)
 			{
 				VRestValue& FieldValue = Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index];
-				VRef& Ref = GetOrCreateTransparentRef(
-					Context,
-					FieldValue.GetRaw(),
-					[&](VValue Ref) { FieldValue.Set(Context, Ref); });
-				return RefSetImpl(Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+				if (VRef* Ref = FieldValue.GetRaw().ExtractTransparentRef())
+				{
+					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+				}
+				FieldValue.SetTransactionally(Context, Value);
+				return FOpResult{FOpResult::Return};
 			}
 			VNativeStruct& NativeStruct = ObjectOperand.StaticCast<VNativeStruct>();
 			if (Field->Type == EFieldType::FProperty)
@@ -4317,11 +4316,11 @@ class AUTORTFM_DISABLE FInterpreter
 			else if (Field->Type == EFieldType::FVerseProperty)
 			{
 				VRestValue* FieldValue = Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo));
-				VRef& Ref = GetOrCreateTransparentRef(
-					Context,
-					FieldValue->GetRaw(),
-					[&](VValue Ref) { FieldValue->Set(Context, Ref); });
-				return RefSetImpl(Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+				if (VRef* Ref = FieldValue->GetRaw().ExtractTransparentRef())
+				{
+					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+				}
+				FieldValue->SetTransactionally(Context, Value);
 			}
 			else
 			{
@@ -4952,7 +4951,10 @@ class AUTORTFM_DISABLE FInterpreter
 					MutableArray->GetValue(Index),
 					CurrentTask,
 					CurrentAwaitPC,
-					[&](VValue Element) { MutableArray->SetValue(Context, Index, Element); });
+					[&](VValue Element) {
+						AUTORTFM_SANITIZER_DISABLE_SCOPE();
+						MutableArray->SetValue(Context, Index, Element);
+					});
 				return FOpResult{FOpResult::Return, Element};
 			}
 			V_DIE("Got non-array for `FOpArrayIndexFastFail`");

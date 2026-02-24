@@ -197,19 +197,6 @@ private:
 	}
 };
 
-template <typename SetType>
-VRef& GetOrCreateTransparentRef(FAllocationContext Context, VValue Value, SetType Set)
-{
-	VRef* Ref = Value.ExtractTransparentRef();
-	if (!Ref)
-	{
-		Ref = &VRef::New(Context, {});
-		Ref->SetNonTransactionally(Context, Value);
-		Set(VValue::TransparentRef(*Ref));
-	}
-	return *Ref;
-}
-
 // There are different designs going on in regards to VNativeRef and VTransparentRef in the VM currently, ie:
 //
 // VTransparentRef --> We call `UnwrapTransparentRef` in several OpCodes (see LoadField as example) to unwrap these

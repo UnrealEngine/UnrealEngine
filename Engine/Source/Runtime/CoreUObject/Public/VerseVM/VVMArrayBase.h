@@ -225,22 +225,7 @@ protected:
 		SetBufferWithoutStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 
-	static EArrayType DetermineArrayType(VValue Value)
-	{
-		if (Value.IsInt32())
-		{
-			return EArrayType::Int32;
-		}
-		if (Value.IsChar())
-		{
-			return EArrayType::Char8;
-		}
-		if (Value.IsChar32())
-		{
-			return EArrayType::Char32;
-		}
-		return EArrayType::VValue;
-	}
+	EArrayType DetermineArrayType(VValue);
 
 	static EArrayType DetermineCombinedType(EArrayType A, EArrayType B)
 	{

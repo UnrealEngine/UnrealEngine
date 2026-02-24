@@ -213,7 +213,10 @@ FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task, FOp
 						FieldRestValue->Get(Context),
 						Task,
 						AwaitPC,
-						[&](VValue FieldValue) { FieldRestValue->Set(Context, FieldValue); });
+						[&](VValue FieldValue) {
+							AUTORTFM_SANITIZER_DISABLE_SCOPE();
+							FieldRestValue->Set(Context, FieldValue);
+						});
 					FOpResult FrozenValue = VValue::Freeze(
 						Context,
 						FieldValue,

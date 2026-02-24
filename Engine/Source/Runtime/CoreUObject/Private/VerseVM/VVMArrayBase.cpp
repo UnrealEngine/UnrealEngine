@@ -100,17 +100,8 @@ uint32 VArrayBase::GetTypeHashImpl()
 VValue VArrayBase::MeltImpl(FAllocationContext Context)
 {
 	EArrayType ArrayType = GetArrayType();
-	if (ArrayType != EArrayType::VValue)
-	{
-		VMutableArray& MeltedArray = VMutableArray::New(Context, Num(), Num(), ArrayType);
-		if (Num())
-		{
-			FMemory::Memcpy(MeltedArray.GetData(), GetData(), ByteLength());
-		}
-		return MeltedArray;
-	}
 
-	VMutableArray& MeltedArray = VMutableArray::New(Context, 0, Num(), EArrayType::VValue);
+	VMutableArray& MeltedArray = VMutableArray::New(Context, 0, Num());
 	for (uint32 I = 0; I < Num(); ++I)
 	{
 		VValue Result = VValue::Melt(Context, GetValue(I));

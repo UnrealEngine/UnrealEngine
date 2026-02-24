@@ -39,38 +39,18 @@ void VMutableArray::CopyRange(uint32 SrcIndex, uint32 DstIndex, uint32 NumElemen
 	V_DIE_UNLESS(SrcIndex >= DstIndex || SrcIndex + NumElements <= DstIndex);
 
 	uint8* Data = GetData<uint8>();
-	const EArrayType ArrayType = GetArrayType();
-	switch (ArrayType)
+	V_DIE_UNLESS(GetArrayType() == EArrayType::VValue);
+	// Since VValues can contain pointers, and GC might run concurrently, we make sure to copy
+	// entire VValues at a time so no element is in an invalid state at any time (assuming we
+	// run on a 64-bit processor, which is true for all platforms currently supported by UE).
+	// GC might see the same element twice, but that doesn't hurt.
+	checkSlow(IsAligned(Data, sizeof(VValue)));
+	static_assert(sizeof(VValue) == sizeof(uint64), "VValue is expected to fit in a uint64");
+	uint64* Dst = BitCast<uint64*>(Data) + DstIndex;
+	uint64* Src = BitCast<uint64*>(Data) + SrcIndex;
+	for (uint32 Index = 0; Index < NumElements; ++Index)
 	{
-		case EArrayType::VValue:
-		{
-			// Since VValues can contain pointers, and GC might run concurrently, we make sure to copy
-			// entire VValues at a time so no element is in an invalid state at any time (assuming we
-			// run on a 64-bit processor, which is true for all platforms currently supported by UE).
-			// GC might see the same element twice, but that doesn't hurt.
-			checkSlow(IsAligned(Data, sizeof(VValue)));
-			static_assert(sizeof(VValue) == sizeof(uint64), "VValue is expected to fit in a uint64");
-			uint64* Dst = BitCast<uint64*>(Data) + DstIndex;
-			uint64* Src = BitCast<uint64*>(Data) + SrcIndex;
-			for (uint32 Index = 0; Index < NumElements; ++Index)
-			{
-				Dst[Index] = Src[Index];
-			}
-			break;
-		}
-		case EArrayType::Int32:
-		case EArrayType::Char8:
-		case EArrayType::Char32:
-		case EArrayType::None:
-		default:
-		{
-			// All other types aren't of interest to GC, so just move them as we please.
-			uint32 ElementSize = ::Verse::ByteLength(ArrayType);
-			uint8* Dst = Data + DstIndex * ElementSize;
-			uint8* Src = Data + SrcIndex * ElementSize;
-			FMemory::Memmove(Dst, Src, NumElements * ElementSize);
-			break;
-		}
+		Dst[Index] = Src[Index];
 	}
 }
 
@@ -112,76 +92,27 @@ void VMutableArray::RemoveSwap(uint32 RemoveIndex)
 	Truncate(1);
 }
 
-void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
-{
-	if (!Buffer && Array.Num())
-	{
-		uint32 Num = 0;
-		uint32 Capacity = Array.Num();
-		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, Array.GetArrayType());
-		// We barrier because the GC needs to see the store to ArrayType/Num if
-		// it sees the new buffer.
-		SetBufferWithStoreBarrier(Context, NewBuffer);
-	}
-	else if (GetArrayType() != EArrayType::VValue && GetArrayType() != Array.GetArrayType())
-	{
-		ConvertDataToVValues(Context, Num() + Array.Num());
-	}
-
-	switch (GetArrayType())
-	{
-		case EArrayType::None:
-			V_DIE_UNLESS(Array.GetArrayType() == EArrayType::None);
-			// Empty-Untyped VMutableArray appending Empty-Untyped VMutableArray
-			break;
-		case EArrayType::VValue:
-			Append<TWriteBarrier<VValue>>(Context, Array);
-			break;
-		case EArrayType::Int32:
-			Append<int32>(Context, Array);
-			break;
-		case EArrayType::Char8:
-			Append<UTF8CHAR>(Context, Array);
-			break;
-		case EArrayType::Char32:
-			Append<UTF32CHAR>(Context, Array);
-			break;
-		default:
-			V_DIE("Unhandled EArrayType encountered!");
-	}
-}
-
 FOpResult VMutableArray::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
 {
-	EArrayType ArrayType = GetArrayType();
-	VArray* FrozenArray = nullptr;
+	V_DIE_UNLESS(GetArrayType() == EArrayType::VValue || GetArrayType() == EArrayType::None);
 
-	if (!AwaitPC && ArrayType != EArrayType::VValue)
-	{
-		// For simple arrays holding ints or chars, we can use memcpy to freeze everything at once.
-		FrozenArray = &VArray::New(Context, Num(), ArrayType);
-		if (Num())
-		{
-			FMemory::Memcpy(FrozenArray->GetData(), GetData(), ByteLength());
-		}
-	}
-	else
-	{
-		// For arrays of VValues, we need to individually unwrap, freeze and clone each element.
-		FrozenArray = &VArray::New(Context, Num(), [&](uint32 Index) -> VValue {
-			VValue Element = UnwrapTransparentRef(
-				Context,
-				GetValue(Index),
-				Task,
-				AwaitPC,
-				[&](VValue Element) { SetValue(Context, Index, Element); });
-			FOpResult Result = VValue::Freeze(Context, Element, Task, AwaitPC);
-			V_DIE_UNLESS(Result.IsReturn()); // Values inside a Verse-native array should always be valid.
-			return Result.Value;
-		});
-	}
+	// For arrays of VValues, we need to individually unwrap, freeze and clone each element.
+	VArray& FrozenArray = VArray::New(Context, Num(), [&](uint32 Index) -> VValue {
+		VValue Element = UnwrapTransparentRef(
+			Context,
+			GetValue(Index),
+			Task,
+			AwaitPC,
+			[&](VValue Element) {
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				SetValue(Context, Index, Element);
+			});
+		FOpResult Result = VValue::Freeze(Context, Element, Task, AwaitPC);
+		V_DIE_UNLESS(Result.IsReturn()); // Values inside a Verse-native array should always be valid.
+		return Result.Value;
+	});
 
-	V_RETURN(*FrozenArray);
+	V_RETURN(FrozenArray);
 }
 
 } // namespace Verse
