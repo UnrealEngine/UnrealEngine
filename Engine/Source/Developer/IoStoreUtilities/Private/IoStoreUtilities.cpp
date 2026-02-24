@@ -2461,9 +2461,9 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 
 		if (TotalOverhead > (int64)GeneralIoWriterSettings.PatchInPlaceMaximumTotalGrowth)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Patch-in-place total growth %lld bytes exceeds limit %llu bytes. Packaged data is valid."),
-				TotalOverhead,
-				GeneralIoWriterSettings.PatchInPlaceMaximumTotalGrowth);
+			UE_LOG(LogIoStore, Warning, TEXT("Patch-in-place total growth %.2f MiB exceeds limit %.2f MiB. Packaged data is valid."),
+				(double)TotalOverhead / 1024.0 / 1024.0,
+				(double)GeneralIoWriterSettings.PatchInPlaceMaximumTotalGrowth / 1024.0 / 1024.0);
 		}
 	}
 
@@ -9192,6 +9192,11 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 				WriterSettings.PatchInPlaceParetoFrontFineSamples,
 				WriterSettings.PatchInPlaceParetoFrontHeuristic
 			);
+		}
+
+		if (WriterSettings.CompressionBlockAlignment)
+		{
+			UE_LOG(LogIoStore, Warning, TEXT("Ignoring CompressionBlockAlignment due to patch-in-place enabled"));
 		}
 	}
 
