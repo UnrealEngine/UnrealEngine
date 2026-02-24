@@ -231,15 +231,16 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::InvokeUI()
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::ShutdownUI()
 {
-	//Skeleton
-	DynamicMeshSkeletonTreeNotifierBindScope.Reset();
+	// Restore Skeleton UI
+	EnableSkeletalMeshSkeletonCommands();
+	ShowSkeletalMeshSkeletonTree();
 	
+	// Restore Morph Target	UI
 	if (ModeUILayer.IsValid())
 	{
 		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
 
-		// Morph Target
 		{
 			const FName& MorphTargetTabID = FPersonaTabs::MorphTargetsID;
 			TSharedPtr<SDockTab> MorphTargetTab = TabManager->FindExistingLiveTab(MorphTargetTabID);

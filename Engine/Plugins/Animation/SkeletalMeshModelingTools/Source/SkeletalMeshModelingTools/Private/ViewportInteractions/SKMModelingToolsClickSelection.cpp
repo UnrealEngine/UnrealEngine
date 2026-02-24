@@ -4,11 +4,17 @@
 
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
+#include "SkeletalMeshModelingToolsEditorMode.h"
 
 USkeletalMeshModelingToolsClickSelection::USkeletalMeshModelingToolsClickSelection()
 {
 	InteractionName = TEXT("Skeletal Mesh Modeling Tools Click Selection");
 	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
+}
+
+void USkeletalMeshModelingToolsClickSelection::Bind(USkeletalMeshModelingToolsEditorMode* InEditorMode)
+{
+	EditorMode = InEditorMode;
 }
 
 FInputRayHit USkeletalMeshModelingToolsClickSelection::IsHitByClick(const FInputDeviceRay& ClickPos)
@@ -23,5 +29,5 @@ FInputRayHit USkeletalMeshModelingToolsClickSelection::IsHitByClick(const FInput
 
 void USkeletalMeshModelingToolsClickSelection::ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View)
 {
-	GetEditorViewportClient()->GetModeTools()->HandleClick(GetEditorViewportClient(),  InHitProxy, InViewportClick);
+	EditorMode->HandleClick(GetEditorViewportClient(),  InHitProxy, InViewportClick);
 }

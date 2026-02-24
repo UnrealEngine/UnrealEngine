@@ -275,6 +275,7 @@ void USkeletalMeshEditingCache::Destroy()
 	if (SkeletalMeshComponent.IsValid())
 	{
 		SkeletalMeshComponent->SetVisibility(true);
+		SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode::Default);
 	}
 }
 

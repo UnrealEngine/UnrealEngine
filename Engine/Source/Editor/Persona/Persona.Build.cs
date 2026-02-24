@@ -20,6 +20,7 @@ public class Persona : ModuleRules
             new string[] {
                 "AdvancedPreviewScene",
                 "AnimationEditMode",
+				"EditorInteractiveToolsFramework"
             }
         );
 

@@ -17,6 +17,9 @@
 #include "IEditableSkeleton.h"
 
 #include "SceneView.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportInteractions/SkeletonSelectionClickInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #define LOCTEXT_NAMESPACE "SkeletonSelectionEditMode"
 
@@ -40,6 +43,16 @@ const FReferenceSkeleton& FSkeletonSelectionEditMode::GetReferenceSkeletonForCom
 	check(Component);
 	return Component->GetSkeletalMeshAsset() && !Component->GetSkeletalMeshAsset()->IsCompiling() ? Component->GetSkeletalMeshAsset()->GetRefSkeleton() : GetAnimPreviewScene().GetPersonaToolkit()->GetSkeleton()->GetReferenceSkeleton();
 }
+
+void FSkeletonSelectionEditMode::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
+{
+	USkeletonSelectionClickInteraction* ClickInteraction = Source->AddInteraction<USkeletonSelectionClickInteraction>();
+	ClickInteraction->Bind(SharedThis(this));
+
+	USkeletonSelectionRightClickInteraction* RightClickInteraction = Source->AddInteraction<USkeletonSelectionRightClickInteraction>();
+	RightClickInteraction->Bind(SharedThis(this));
+}
+
 
 bool FSkeletonSelectionEditMode::GetCameraTarget(FSphere& OutTarget) const
 {
@@ -84,6 +97,26 @@ IPersonaPreviewScene& FSkeletonSelectionEditMode::GetAnimPreviewScene() const
 void FSkeletonSelectionEditMode::GetOnScreenDebugInfo(TArray<FText>& OutDebugInfo) const
 {
 
+}
+
+void FSkeletonSelectionEditMode::Enter()
+{
+	IPersonaEditMode::Enter();
+
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
+	{
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().AddSP(this, &FSkeletonSelectionEditMode::OnBuildViewportInteractions);
+	}	
+}
+
+void FSkeletonSelectionEditMode::Exit()
+{
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
+	{
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
+	}
+	
+	IPersonaEditMode::Exit();
 }
 
 FSelectedSocketInfo FSkeletonSelectionEditMode::DuplicateAndSelectSocket(const FSelectedSocketInfo& SocketInfoToDuplicate)

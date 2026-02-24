@@ -14,9 +14,6 @@
 #include "EditorViewportClient.h"
 #include "Features/IModularFeatures.h"
 
-// Stylus support is currently disabled due to issues with the stylus plugin
-// We are leaving the code in this cpp file, defined out, so that it is easier to bring back if/when the stylus plugin is improved.
-
 #include "SkeletalMeshModelingToolsModule.h"
 #include "Selection/SKMGeometrySelectionTransformTweaker.h"
 #include "ViewportInteractions/SKMModelingToolsClickSelection.h"
@@ -28,8 +25,13 @@
 #include "ViewportInteractions/ViewportMoveYawInteraction.h"
 #include "ViewportInteractions/ViewportOrbitInteraction.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Misc/MessageDialog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshModelingToolsEditorMode)
+
+// Stylus support is currently disabled due to issues with the stylus plugin
+// We are leaving the code in this cpp file, defined out, so that it is easier to bring back if/when the stylus plugin is improved.
+
 #define ENABLE_STYLUS_SUPPORT 0
 
 #if ENABLE_STYLUS_SUPPORT 
@@ -721,9 +723,29 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 		SelectionManager = nullptr;
 	}
 
-	if (GetCurrentEditingCache())
+	
+	if (GetCurrentEditingCache() )
 	{
-		GetCurrentEditingCache()->ApplyChanges();
+		// Inform users if there are unapplied changes
+		int32 ChangeCount = GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount();
+		if (ChangeCount > 0 && GetSkeletalMesh())
+		{
+			EAppReturnType::Type YesNoReply = FMessageDialog::Open(EAppMsgType::YesNo,
+					FText::Format(
+						LOCTEXT("Prompt_SkeletalMeshModelingToolsClose", "Skeletal Mesh \"{Mesh}\" has {ChangeCount} unapplied changes. Would you like to apply them? (Selecting 'No' will cause all changes to be lost!)"),
+						FText::FromString(GetSkeletalMesh()->GetPathName()),
+						ChangeCount));
+
+			if (YesNoReply == EAppReturnType::Yes)
+			{
+				GetCurrentEditingCache()->ApplyChanges();
+			}
+			else
+			{
+				GetCurrentEditingCache()->DiscardChanges();
+			}
+		}
+
 		GetCurrentEditingCache()->Destroy();
 		CurrentEditingCache = nullptr;
 	}
@@ -1053,7 +1075,9 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 
 void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
 {
-	Source->AddInteraction<USkeletalMeshModelingToolsClickSelection>();
+	USkeletalMeshModelingToolsClickSelection* BaseClickSelection = 
+		Source->AddInteraction<USkeletalMeshModelingToolsClickSelection>();
+	BaseClickSelection->Bind(this);
 
 	USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryFrustumSelection>();
@@ -1136,6 +1160,9 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 {
 	Super::Tick(ViewportClient, DeltaTime);
 
+	GeometrySelectionStateWatcher.CheckAndUpdate();
+	SkeletonStateUpdater.CheckAndUpdate();
+
 	if (GetCurrentEditingCache())
 	{
 		GetCurrentEditingCache()->Tick();
@@ -1144,8 +1171,6 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 	CacheChangeCountWatcher.CheckAndUpdate();
 	SkeletonTreeHostStateUpdater.CheckAndUpdate();
 	CacheSkeletonChangeCountWatcher.CheckAndUpdate();
-	GeometrySelectionStateWatcher.CheckAndUpdate();
-	SkeletonStateUpdater.CheckAndUpdate();
 }
 
 bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)

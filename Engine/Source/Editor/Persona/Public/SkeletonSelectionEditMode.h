@@ -18,6 +18,7 @@ struct FSelectedSocketInfo;
 class FViewportClient;
 struct FReferenceSkeleton;
 struct FGizmoState;
+class UViewportInteractionsBehaviorSource;
 
 class FSkeletonSelectionEditMode : public IPersonaEditMode
 {
@@ -30,6 +31,8 @@ public:
 	virtual void GetOnScreenDebugInfo(TArray<FText>& OutDebugInfo) const override;
 
 	/** FEdMode interface */
+	virtual void Enter() override;
+	virtual void Exit() override;
 	virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
@@ -53,7 +56,8 @@ protected:
 	FTransform GetSocketTransform(const USkeletalMeshSocket* Socket) const;
 	FTransform GetWorldSpaceBoneTransform(const FReferenceSkeleton& ReferenceSkeleton, const int32 BoneIndex) const;
 	const FReferenceSkeleton& GetReferenceSkeletonForComponent(const USkeletalMeshComponent* Component) const;
-
+	void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source);
+	
 private:
 	/** Duplicates and selects a socket when we alt-drag */
 	FSelectedSocketInfo DuplicateAndSelectSocket(const FSelectedSocketInfo& SocketInfoToDuplicate);

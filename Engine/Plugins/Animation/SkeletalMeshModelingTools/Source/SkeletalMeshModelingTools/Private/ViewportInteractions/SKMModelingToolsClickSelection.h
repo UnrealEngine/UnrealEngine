@@ -6,6 +6,8 @@
 #include "SKMModelingToolsClickSelection.generated.h"
 
 
+class USkeletalMeshModelingToolsEditorMode;
+
 UCLASS(MinimalAPI, Transient)
 class USkeletalMeshModelingToolsClickSelection
 	: public UViewportClickInteraction
@@ -14,9 +16,12 @@ class USkeletalMeshModelingToolsClickSelection
 
 public:
 	USkeletalMeshModelingToolsClickSelection();
+	void Bind(USkeletalMeshModelingToolsEditorMode* InEditorMode);
 	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
 
 protected:
 	virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) override;
+
+	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> EditorMode;
 };
 
