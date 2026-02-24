@@ -77,13 +77,8 @@ public:
 	{
 	}
 
-	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
-		: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
-	{
-	}
-
-	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop)
-		: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
+	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithOffset& Prop)
+		: Super(InOwner, Prop)
 	{
 	}
 
@@ -132,7 +127,7 @@ public:
 	 * @param InOwner Owner of the property
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
-	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
+	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseCellValuePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	explicit consteval FVCellProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
@@ -198,10 +193,20 @@ public:
 		: Super(InBaseParams)
 	{
 	}
+
+	explicit consteval FVRestValueProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, FProperty* InLegacyProperty)
+		: Super(InBaseParams)
+		, LegacyProperty(InLegacyProperty)
+#if WITH_EDITORONLY_DATA
+		, bNativeRepresentation(false)
+#endif
+	{
+	}
 #endif
 
 	COREUOBJECT_API virtual ~FVRestValueProperty();
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property) override;
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 	AUTORTFM_DISABLE void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
 

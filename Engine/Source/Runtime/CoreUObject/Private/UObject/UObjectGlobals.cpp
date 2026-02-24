@@ -6328,7 +6328,7 @@ namespace UECodeGen_Private
 #if !WITH_VERSE_BPVM
 			case EPropertyGenFlags::VerseCell:
 			{
-				NewProp = NewFProperty<FVCellProperty, FVerseValuePropertyParams>(Outer, *PropBase);
+				NewProp = NewFProperty<FVCellProperty, FVerseCellValuePropertyParams>(Outer, *PropBase);
 			}
 			break;
 #endif
@@ -6359,6 +6359,16 @@ namespace UECodeGen_Private
 				ReadMore = 1; // Next property is the inner
 			}
 			break;
+
+#if !WITH_VERSE_BPVM
+			case EPropertyGenFlags::VerseLegacyValue:
+			{
+				NewProp = NewFProperty<FVRestValueProperty, FVerseValuePropertyParams>(Outer, *PropBase);
+				ReadMore = 1; // Next property is the legacy value
+			}
+#endif
+			break;
+
 		}
 
 		NewProp->ArrayDim = PropBase->ArrayDim;

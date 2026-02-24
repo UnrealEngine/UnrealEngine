@@ -44,7 +44,19 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Destination builder</returns>
 		public static StringBuilder AppendMetaDataParams(this StringBuilder builder, UhtType type, UhtCppIdentifier identifier)
 		{
-			if (!type.MetaData.IsEmpty())
+			return AppendMetaDataParams(builder, type.MetaData, identifier);
+		}
+
+		/// <summary>
+		/// Append the meta data parameters.  This is intended to be used as arguments to a function call.
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="metaData">Meta data</param>
+		/// <param name="identifier">Name prefix</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendMetaDataParams(this StringBuilder builder, UhtMetaData? metaData, UhtCppIdentifier identifier)
+		{
+			if (metaData != null && !metaData.IsEmpty())
 			{
 				return builder.Append($"METADATA_PARAMS(UE_ARRAY_COUNT({identifier}_MetaData), {identifier}_MetaData)");
 			}

@@ -867,7 +867,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			int hashCodeBlockStart = builder.Length;
 
 			// Collect the properties
-			PropertyMemberContextImpl context = new(this, scriptStruct);
+			UhtPropertyMemberContextImpl context = new(this, scriptStruct);
 			UhtUsedDefineScopes<UhtProperty> properties = new(scriptStruct.Properties);
 
 			// Declare the statics structure
@@ -1323,7 +1323,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			int hashCodeBlockStart = builder.Length;
 
 			// Collect the properties
-			PropertyMemberContextImpl context = new(this, function, "", eventParameters);
+			UhtPropertyMemberContextImpl context = new(this, function, "", eventParameters);
 			UhtUsedDefineScopes<UhtProperty> properties = new(function.Properties);
 
 			// Statics declaration
@@ -1559,7 +1559,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private StringBuilder AppendPropertiesDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, int tabs)
+		private StringBuilder AppendPropertiesDecl(StringBuilder builder, UhtPropertyMemberContextImpl context, UhtUsedDefineScopes<UhtProperty> properties, int tabs)
 		{
 			using UhtCodeBlockComment block = new(builder, context.OuterStruct, "constinit property declarations");
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
@@ -1571,15 +1571,33 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				else
 				{
-					builder.AppendInstances(properties, 
-							(builder, property) => builder.AppendConstInitDecl(property, context, UhtNames.GetPropertyIdentifier(property), tabs))
-						// declare consteval function to provide first property for constructor unconditionally - body will be empty if there are no properties
-						.AppendTabs(tabs).Append("static consteval FProperty* GetFirstProperty();\r\n")
-						// for properties which have more than one 'next' property depending on preprocessor definitions, define a function to return the correct property
-						.AppendInstances(properties, (builder, property) =>
+					builder.AppendInstances(properties, (builder, property) =>
+					{
+						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
+						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
 						{
-							property.AppendGetNextProperty(builder, tabs);
-						});
+							builder.AppendLine("#if WITH_VERSE_VM");
+							context.IncludeMetaData = false;
+							builder.AppendConstInitDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
+							context.IncludeMetaData = true;
+							UhtProperty.AppendConstInitDecl(builder, property, identifier, tabs, "RestValueProperty");
+							builder.AppendLine("#else");
+						}
+						builder.AppendConstInitDecl(property, context, identifier, tabs);
+						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						{
+							builder.AppendLine("#endif");
+						}
+					});
+
+					// declare consteval function to provide first property for constructor unconditionally - body will be empty if there are no properties
+					builder.AppendTabs(tabs).Append("static consteval FProperty* GetFirstProperty();\r\n");
+
+					// for properties which have more than one 'next' property depending on preprocessor definitions, define a function to return the correct property
+					builder.AppendInstances(properties, (builder, property) =>
+					{
+						property.AppendGetNextProperty(builder, tabs);
+					});
 				}
 			}
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
@@ -1587,7 +1605,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				using UhtConditionalMacroBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties,
 					builder => { },
-					(builder, property) => builder.AppendParamsDecl(property, context, UhtNames.GetPropertyIdentifier(property), tabs),
+					(builder, property) =>
+					{
+						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
+						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						{
+							builder.AppendLine("#if WITH_VERSE_VM");
+							context.IncludeMetaData = false;
+							builder.AppendParamsDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
+							context.IncludeMetaData = true;
+							builder.AppendLine("#endif");
+						}
+						builder.AppendParamsDecl(property, context, identifier, tabs);
+					},
 					builder => builder.AppendTabs(tabs).Append("static const UECodeGen_Private::FPropertyParamsBase* const PropPointers[];\r\n")
 					);
 			}
@@ -1595,7 +1625,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private StringBuilder AppendPropertiesDefs(StringBuilder builder, IUhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, int tabs)
+		private StringBuilder AppendPropertiesDefs(StringBuilder builder, UhtPropertyMemberContextImpl context, UhtUsedDefineScopes<UhtProperty> properties, int tabs)
 		{
 			if (properties.IsEmpty)
 			{
@@ -1606,8 +1636,30 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
 				using UhtConditionalMacroBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-				builder.AppendInstances(properties, 
-						(builder, property) => builder.AppendConstInitDef(property, context, UhtNames.GetPropertyIdentifier(property), null, null, tabs))
+				builder.AppendInstances(properties, (builder, property) =>
+				{
+					UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
+					if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+					{
+						builder.AppendLine("#if WITH_VERSE_VM");
+						context.IncludeMetaData = false;
+						builder.AppendConstInitDef(property, context, identifier.AppendSuffix("_Legacy"), (builder) => property.AppendConstInitPtr(builder, identifier, tabs, ""), "0", tabs);
+						context.IncludeMetaData = true;
+						UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "RestValueProperty");
+						context.IncludeMetaData = false;
+						property.AppendConstInitPtr(builder, identifier.AppendSuffix("_Legacy"), 0, ", ");
+						context.IncludeMetaData = true;
+						UhtProperty.AppendConstInitDefEnd(builder, property, context);
+						builder.AppendLine("#else");
+					}
+					builder.AppendConstInitDef(property, context, identifier, null, null, tabs);
+					if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+					{
+						builder.AppendLine("#endif");
+					}
+				});
+
+				builder
 					.AppendTabs(tabs).Append($"consteval FProperty* UHT_STATICS::GetFirstProperty() {{\r\n")
 					.AppendScopeLink(context.OuterStruct.FirstProperty, tabs + 1, "return ", ";\r\n")
 					.Append("}\r\n");
@@ -1616,11 +1668,46 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				using UhtConditionalMacroBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties, 
-					(builder, property) => builder.AppendParamsDef(property, context, UhtNames.GetPropertyIdentifier(property), null, tabs));
+					(builder, property) =>
+					{
+						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
+						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						{
+							builder.AppendLine("#if WITH_VERSE_VM");
+							context.IncludeMetaData = false;
+							builder.AppendParamsDef(property, context, identifier.AppendSuffix("_Legacy"), "0", tabs);
+							context.IncludeMetaData = true;
+							UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseLegacyValue", true);
+							UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
+							builder.AppendLine("#else");
+						}
+						builder.AppendParamsDef(property, context, identifier, null, tabs);
+						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						{
+							builder.AppendLine("#endif");
+						}
+					});
 
 				builder.AppendInstances(properties, 
 					builder => builder.AppendTabs(tabs).Append("const UECodeGen_Private::FPropertyParamsBase* const UHT_STATICS::PropPointers[] = {\r\n"),
-					(builder, property) => builder.AppendParamsPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1),
+					(builder, property) =>
+					{
+						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
+						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						{
+							builder.AppendLine("#if WITH_VERSE_VM");
+							context.IncludeMetaData = false;
+							builder.AppendParamsPtr(property, context, identifier.AppendSuffix("_Legacy"), tabs + 1);
+							context.IncludeMetaData = true;
+							builder.AppendParamsPtr(property, context, identifier, tabs + 1);
+							builder.AppendLine("#else");
+						}
+						builder.AppendParamsPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1);
+						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						{
+							builder.AppendLine("#endif");
+						}
+					},
 					builder =>
 					{
 						builder.AppendTabs(tabs).Append("};\r\n");
@@ -2611,7 +2698,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			using UhtStaticsEmitter statics = new(builder, this, classObj);
 
-			PropertyMemberContextImpl context = new(this, classObj);
+			UhtPropertyMemberContextImpl context = new(this, classObj);
 
 			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface)) || classObj.FlattenedVerseInterfaces.Count > 0;
 
@@ -3175,7 +3262,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 #pragma warning restore CA1505 //  'AppendNativeGeneratedInitCode' has a maintainability index of '5'. Rewrite or refactor the code to increase its maintainability index (MI) above '9'. 
 
-		private static StringBuilder AppendImplementedInterfaceParam(StringBuilder builder, PropertyMemberContextImpl context, UhtClass classObj, UhtClass interfaceObj, UhtSingletonType singletonType)
+		private static StringBuilder AppendImplementedInterfaceParam(StringBuilder builder, UhtPropertyMemberContextImpl context, UhtClass classObj, UhtClass interfaceObj, UhtSingletonType singletonType)
 		{
 			if (interfaceObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 			{
@@ -3340,20 +3427,20 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return registrations;
 		}
 
-		private sealed class PropertyMemberContextImpl : IUhtPropertyMemberContext
+		private sealed class UhtPropertyMemberContextImpl : IUhtPropertyMemberContext
 		{
 			private readonly UhtHeaderCodeGenerator _codeGenerator;
 			private readonly UhtStruct _outerStruct;
 			private readonly UhtCppIdentifier _outerIdentifier;
 
-			public PropertyMemberContextImpl(UhtHeaderCodeGenerator codeGenerator, UhtStruct outerStruct, string outerStructNamespaceName, string outerStructSourceName)
+			public UhtPropertyMemberContextImpl(UhtHeaderCodeGenerator codeGenerator, UhtStruct outerStruct, string outerStructNamespaceName, string outerStructSourceName)
 			{
 				_codeGenerator = codeGenerator;
 				_outerStruct = outerStruct;
 				_outerIdentifier = new(outerStructNamespaceName, null, outerStructSourceName, null);
 			}
 
-			public PropertyMemberContextImpl(UhtHeaderCodeGenerator codeGenerator, UhtStruct outerStruct)
+			public UhtPropertyMemberContextImpl(UhtHeaderCodeGenerator codeGenerator, UhtStruct outerStruct)
 			{
 				_codeGenerator = codeGenerator;
 				_outerStruct = outerStruct;
@@ -3365,6 +3452,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public UhtStruct OuterStruct => _outerStruct;
 
 			public UhtCppIdentifier OuterIdentifier => _outerIdentifier;
+
+			public bool IncludeMetaData { get; set; } = true;
 
 			public string GetSingletonName(UhtObject? obj, UhtSingletonType type)
 			{

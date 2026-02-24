@@ -3669,6 +3669,7 @@ namespace UECodeGen_Private
 		VerseString       = 0x25,
 		VerseCell         = 0x26,
 		VerseType         = 0x27,
+		VerseLegacyValue  = 0x28, // FVRestValueProperty with a legacy property
 
 		// Property-specific flags
 		NativeBool        = 0x40,
@@ -3698,352 +3699,157 @@ namespace UECodeGen_Private
 		int64                     Value;
 	};
 
+// Macros with the standard field layouts
+#define UE_PROPERTY_PARAMS_BASE_FIELDS \
+	const char*					NameUTF8; \
+	const char*					RepNotifyFuncUTF8; \
+	EPropertyFlags				PropertyFlags; \
+	EPropertyGenFlags			Flags; \
+	EObjectFlags				ObjectFlags; \
+	SetterFuncPtr				SetterFunc; \
+	GetterFuncPtr				GetterFunc; \
+	uint16						ArrayDim;
+
+#define UE_PROPERTY_PARAMS_BASE_WITHOUT_OFFSET_FIELDS \
+	UE_PROPERTY_PARAMS_BASE_FIELDS
+
+#define UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS \
+	UE_PROPERTY_PARAMS_BASE_FIELDS \
+	uint16						Offset;
+
+#if WITH_METADATA
+#define UE_PROPERTY_PARAMS_METADATA_FIELDS \
+	uint16						NumMetaData; \
+	const FMetaDataPairParam*	MetaDataArray;
+#else
+#define UE_PROPERTY_PARAMS_METADATA_FIELDS
+#endif
+
 	// This is not a base class but is just a common initial sequence of all of the F*PropertyParams types below.
 	// We don't want to use actual inheritance because we want to construct aggregated compile-time tables of these things.
 	struct FPropertyParamsBase
 	{
-		const char*    NameUTF8;
-		const char*       RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags   ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16         ArrayDim;
+		UE_PROPERTY_PARAMS_BASE_FIELDS;
 	};
 
 	struct FPropertyParamsBaseWithoutOffset // : FPropertyParamsBase
 	{
-		const char* NameUTF8;
-		const char* RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags   ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16         ArrayDim;
+		UE_PROPERTY_PARAMS_BASE_WITHOUT_OFFSET_FIELDS;
 	};
 
 	struct FPropertyParamsBaseWithOffset // : FPropertyParamsBase
 	{
-		const char*    NameUTF8;
-		const char*       RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags   ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16         ArrayDim;
-		uint16         Offset;
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
 	};
 
 	struct FGenericPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*       RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FBytePropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UEnum*         (*EnumFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UEnum*					(*EnumFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FBoolPropertyParams // : FPropertyParamsBaseWithoutOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           ElementSize;
-		uint16           SizeOfOuter;
-		void           (*SetBitFunc)(void* Obj);
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITHOUT_OFFSET_FIELDS;
+		uint16					ElementSize;
+		uint16					SizeOfOuter;
+		void					(*SetBitFunc)(void* Obj);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
-	struct FObjectPropertyParamsWithoutClass // : FPropertyParamsBaseWithOffset
+	struct FObjectPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char* NameUTF8;
-		const char* RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
-	};
-
-	struct FObjectPropertyParamsWithClass // : FPropertyParamsBaseWithOffset
-	{
-		const char* NameUTF8;
-		const char* RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*ClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
-	};
-
-	struct FObjectPropertyParams // : FObjectPropertyParamsWithClass
-	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*ClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*ClassFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FClassPropertyParams // : FObjectPropertyParams
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*ClassFunc)();
-		UClass*        (*MetaClassFunc)();		
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*ClassFunc)();
+		UClass*					(*MetaClassFunc)();		
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FVerseClassPropertyParams // : FClassPropertyParams
 	{
-		const char* NameUTF8;
-		const char* RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass* (*ClassFunc)();
-		UClass* (*MetaClassFunc)();
-		bool			bRequiresConcrete;
-		bool			bRequiresCastable;
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam* MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*ClassFunc)();
+		UClass*					(*MetaClassFunc)();
+		bool					bRequiresConcrete;
+		bool					bRequiresCastable;
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FSoftClassPropertyParams // : FObjectPropertyParamsWithoutClass
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*MetaClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*MetaClassFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FInterfacePropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*InterfaceClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*InterfaceClassFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FStructPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UScriptStruct* (*ScriptStructFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UScriptStruct*			(*ScriptStructFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FDelegatePropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UFunction*     (*SignatureFunctionFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UFunction*				(*SignatureFunctionFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FMulticastDelegatePropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UFunction*     (*SignatureFunctionFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UFunction*				(*SignatureFunctionFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FEnumPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*        RepNotifyFuncUTF8;
-		EPropertyFlags     PropertyFlags;
-		EPropertyGenFlags  Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UEnum*         (*EnumFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UEnum*					(*EnumFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FFieldPathPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*        RepNotifyFuncUTF8;
-		EPropertyFlags     PropertyFlags;
-		EPropertyGenFlags  Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		FFieldClass*     (*PropertyClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		FFieldClass*			(*PropertyClassFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FArrayPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*         NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags        ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16              ArrayDim;
-		uint16              Offset;
-		EArrayPropertyFlags ArrayFlags;
-#if WITH_METADATA
-		uint16                    NumMetaData;
-		const FMetaDataPairParam* MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		EArrayPropertyFlags		ArrayFlags;
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FMapPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*       NameUTF8;
-		const char*       RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags      ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16            ArrayDim;
-		uint16            Offset;
-		EMapPropertyFlags MapFlags;
-#if WITH_METADATA
-		uint16                    NumMetaData;
-		const FMetaDataPairParam* MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		EMapPropertyFlags		MapFlags;
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	// These property types don't add new any construction parameters to their base property
@@ -4061,15 +3867,22 @@ namespace UECodeGen_Private
 	typedef FGenericPropertyParams FStrPropertyParams;
 	typedef FGenericPropertyParams FSetPropertyParams;
 	typedef FGenericPropertyParams FTextPropertyParams;
+	typedef FGenericPropertyParams FObjectPropertyParamsWithoutClass;
 	typedef FObjectPropertyParams  FWeakObjectPropertyParams;
 	typedef FObjectPropertyParams  FLazyObjectPropertyParams;
 	typedef FObjectPropertyParams  FObjectPtrPropertyParams;
 	typedef FClassPropertyParams   FClassPtrPropertyParams;
 	typedef FObjectPropertyParams  FSoftObjectPropertyParams;
-	typedef FGenericPropertyParams FVerseValuePropertyParams;
 	typedef FGenericPropertyParams FUtf8StrPropertyParams;
 	typedef FGenericPropertyParams FAnsiStrPropertyParams;
+	typedef FGenericPropertyParams FVerseValuePropertyParams;
+	typedef FGenericPropertyParams FVerseCellValuePropertyParams;
 	typedef FGenericPropertyParams FVerseStringPropertyParams;
+
+#undef UE_PROPERTY_PARAMS_BASE_FIELDS
+#undef UE_PROPERTY_PARAMS_BASE_WITHOUT_OFFSET_FIELDS
+#undef UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS
+#undef UE_PROPERTY_PARAMS_METADATA_FIELDS
 
 	struct FFunctionBaseParams
 	{

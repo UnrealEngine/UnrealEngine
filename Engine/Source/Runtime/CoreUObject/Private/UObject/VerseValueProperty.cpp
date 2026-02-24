@@ -29,8 +29,8 @@ FVCellProperty::FVCellProperty(FFieldVariant InOwner, const FName& InName, EObje
 {
 }
 
-FVCellProperty::FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
-	: Super(InOwner, Prop)
+FVCellProperty::FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseCellValuePropertyParams& Prop)
+	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
 {
 }
 
@@ -40,7 +40,7 @@ FVValueProperty::FVValueProperty(FFieldVariant InOwner, const FName& InName, EOb
 }
 
 FVValueProperty::FVValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
-	: Super(InOwner, Prop)
+	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
 {
 }
 
@@ -50,12 +50,12 @@ FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InN
 }
 
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
-	: Super(InOwner, Prop)
+	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
 {
 }
 
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop)
-	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FClassPropertyParams&>(Prop))
+	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
 {
 }
 
@@ -71,6 +71,16 @@ FVRestValueProperty::~FVRestValueProperty()
 void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedVerseValue(Type);
+}
+
+void FVRestValueProperty::AddCppProperty(FProperty* Property)
+{
+	check(Property);
+	check(!LegacyProperty);
+	LegacyProperty = Property;
+#if WITH_EDITORONLY_DATA
+	bNativeRepresentation = false;
+#endif
 }
 
 FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationContext Context)

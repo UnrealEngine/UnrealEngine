@@ -126,7 +126,18 @@ namespace EpicGames.UHT.Types
 		/// Return the engine name without and 'b' prefixes
 		/// </summary>
 		[JsonIgnore]
-		public override string StrippedEngineName => EngineName.StartsWith('b') ? EngineName[1..] : EngineName;
+		public override string StrippedEngineName
+		{
+			get
+			{
+				string result = base.StrippedEngineName;
+				if (result.StartsWith('b'))
+				{
+					result = result[1..];
+				}
+				return result;
+			}
+		}
 
 		/// <summary>
 		/// Construct a new boolean property

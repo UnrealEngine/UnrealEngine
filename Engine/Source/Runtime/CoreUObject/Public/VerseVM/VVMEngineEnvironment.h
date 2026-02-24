@@ -73,7 +73,7 @@ public:
 	virtual FProperty* CreateLegacyProperty(FAllocationContext Context, FVRestValueProperty* Property) = 0;
 
 	// Validate property information during code generation
-	virtual bool ValidateProperty(FAllocationContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsInstanced) = 0;
+	virtual bool ValidateProperty(FAllocationContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsNative, bool bIsInstanced) = 0;
 
 	// Bind a native structure
 	virtual void TryBindVniType(VPackage* Scope, UStruct* Struct) = 0;

@@ -72,6 +72,7 @@ namespace EpicGames.UHT.Utils
 
 		// Verse names
 		public const string VerseProxySuffix = "__Proxy";
+		public const string VerseNotNativePrefix = "__VerseOnly_";
 
 		// Compiler directives
 		public const string WithHotReload = "WITH_HOT_RELOAD";

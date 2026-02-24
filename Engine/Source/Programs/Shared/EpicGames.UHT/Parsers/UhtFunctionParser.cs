@@ -215,7 +215,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						UhtPropertyParser.Parse(topScope, EPropertyFlags.None,
 							function.GetPropertyParseOptions(true), UhtPropertyCategory.Return,
-							(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtLayoutMacroType layoutMacroType) =>
+							(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
 							{
 								property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
 								returnValueProperty = property;
@@ -457,7 +457,7 @@ namespace EpicGames.UHT.Parsers
 						{
 							UhtPropertyParser.Parse(topScope, EPropertyFlags.None,
 								function.GetPropertyParseOptions(true), UhtPropertyCategory.Return,
-								(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtLayoutMacroType layoutMacroType) =>
+								(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
 								{
 									property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
 									funcNameToken = nameToken;
@@ -612,7 +612,7 @@ namespace EpicGames.UHT.Parsers
 			topScope.TokenReader.RequireList(')', ',', false, () =>
 			{
 				UhtPropertyParser.Parse(topScope, disallowFlags, options, propertyCategory,
-					(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtLayoutMacroType layoutMacroType) =>
+					(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
 					{
 						property.PropertyFlags |= EPropertyFlags.Parm;
 						if (advancedDisplay.CanMarkMore() && advancedDisplay.ShouldMarkParameter(property.EngineName))

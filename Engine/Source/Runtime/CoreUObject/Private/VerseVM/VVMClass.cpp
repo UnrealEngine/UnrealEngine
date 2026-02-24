@@ -1094,7 +1094,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 				if (FieldProperty != nullptr)
 				{
 					VType* PropertyType = Entry.Type.Follow().DynamicCast<VType>();
-					if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(*PropNameString), PropertyType, FieldProperty, Entry.IsInstanced()))
+					if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(*PropNameString), PropertyType, FieldProperty, Entry.IsNativeRepresentation(), Entry.IsInstanced()))
 					{
 						V_DIE("The imported type: `%s` does not have the required property type for the property `%s`", *GetBaseName().AsString(), *PropNameString);
 					}
