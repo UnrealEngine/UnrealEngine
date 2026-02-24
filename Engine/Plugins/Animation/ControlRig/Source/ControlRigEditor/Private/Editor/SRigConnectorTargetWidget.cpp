@@ -233,12 +233,15 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 					// use a nullptr module for it to be ignored when finding matches
 					const FRigModuleInstance* Module = ModularRig ? ModularRig->FindModule(ConnectorElement) : nullptr;
 
-					const UModularRigRuleManager* RuleManager = Hierarchy->GetRuleManager();
-					TArray<FRigElementResolveResult> Matches = RuleManager->FindMatches(ConnectorElement, Module, ControlRig->GetElementKeyRedirector()).GetMatches();
-					PotentialTargets.Reserve(Matches.Num());
-					for(const FRigElementResolveResult& SingleMatch : Matches)
+					if (ModularRig == nullptr || Module != nullptr)
 					{
-						PotentialTargets.Add(SingleMatch.GetKey());
+						const UModularRigRuleManager* RuleManager = Hierarchy->GetRuleManager();
+						TArray<FRigElementResolveResult> Matches = RuleManager->FindMatches(ConnectorElement, Module, ControlRig->GetElementKeyRedirector()).GetMatches();
+						PotentialTargets.Reserve(Matches.Num());
+						for(const FRigElementResolveResult& SingleMatch : Matches)
+						{
+							PotentialTargets.Add(SingleMatch.GetKey());
+						}
 					}
 				}
 			}

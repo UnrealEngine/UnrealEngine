@@ -3596,7 +3596,10 @@ void FRigVMGraphMathTypeDetailCustomization::ConfigureTransformWidgetArgs(TShare
 		InPropertyHandle->GetOuterObjects(ObjectsBeingCustomized);
 		if (!ObjectsBeingCustomized.IsEmpty())
 		{
-			ContainerMemory = (uint8*)ObjectsBeingCustomized[0]->GetClass()->GetDefaultObject();
+			if (ObjectsBeingCustomized[0] != nullptr)
+			{
+				ContainerMemory = (uint8*)ObjectsBeingCustomized[0]->GetClass()->GetDefaultObject();
+			}
 		}
 	}
 
@@ -4116,6 +4119,11 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeHeader(TSharedRef<IPropert
 
 	for (UObject* Object : Objects)
 	{
+		if (Object == nullptr)
+		{
+			continue;
+		}
+
 		if(BlueprintBeingCustomized == nullptr)
 		{
 			BlueprintBeingCustomized = IRigVMEditorAssetInterface::GetInterfaceOuter(Object);
@@ -4174,6 +4182,10 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeChildren(TSharedRef<IPrope
 
 	for (UObject* Object : Objects)
 	{
+		if (Object == nullptr)
+		{
+			continue;
+		}
 		if(BlueprintBeingCustomized == nullptr)
 		{
 			BlueprintBeingCustomized = IRigVMEditorAssetInterface::GetInterfaceOuter(Object);
