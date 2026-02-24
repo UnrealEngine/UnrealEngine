@@ -180,6 +180,9 @@ namespace HordeServer.Jobs
 					{
 						ICommit preflightCommit = await commitCollection.GetAsync(create.PreflightCommitId, cancellationToken);
 						shelfInfo = new ShelfInfo(preflightCommit.Description, new List<CommitTag>());
+
+						// Normalize to the canonical commit ID (revision number) for consistent storage and display
+						create.PreflightCommitId = new CommitId(preflightCommit.Id.Name);
 					}
 					catch (CommitCollectionException)
 					{
