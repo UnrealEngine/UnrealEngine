@@ -48,6 +48,10 @@
 		{
 			"Name": "MotionWarping",
 			"Enabled": true
+		},
+		{
+			"Name": "RigVM",
+			"Enabled": true
 		}
 	]
 }

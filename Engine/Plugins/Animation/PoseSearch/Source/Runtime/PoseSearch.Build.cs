@@ -44,6 +44,8 @@ public class PoseSearch : ModuleRules
 					"AnimationModifiers",
 					"AnimationBlueprintLibrary",
 					"DerivedDataCache",
+					"RigVM",
+					"RigVMDeveloper",
 					"UnrealEd"
 				}
 			);
