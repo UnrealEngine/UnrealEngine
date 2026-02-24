@@ -54,6 +54,36 @@ class FTableTreeNode : public FBaseTreeNode
 
 public:
 	/** Initialization constructor for a table record node. */
+	explicit FTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex)
+		: FBaseTreeNode(false)
+		, ParentTable(InParentTable)
+		, RowId(InRowIndex)
+		, AggregatedValues(nullptr)
+	{
+	}
+
+	/** Initialization constructor for a group node. */
+	explicit FTableTreeNode(TWeakPtr<FTable> InParentTable)
+		: FBaseTreeNode(true)
+		, ParentTable(InParentTable)
+		, RowId(FTableRowId::InvalidRowIndex)
+		, AggregatedValues(nullptr)
+	{
+	}
+
+	/** Initialization constructor for a table record node. */
+	explicit FTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, bool IsGroup)
+		: FBaseTreeNode(IsGroup)
+		, ParentTable(InParentTable)
+		, RowId(InRowIndex)
+		, AggregatedValues(nullptr)
+	{
+	}
+
+	//////////////////////////////////////////////////
+	// Deprecated constructors
+
+	/** Initialization constructor for a table record node. */
 	explicit FTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex)
 		: FBaseTreeNode(InName, false)
 		, ParentTable(InParentTable)
@@ -79,6 +109,8 @@ public:
 		, AggregatedValues(nullptr)
 	{
 	}
+
+	//////////////////////////////////////////////////
 
 	virtual ~FTableTreeNode()
 	{
@@ -175,8 +207,57 @@ class FCustomTableTreeNode : public FTableTreeNode
 
 public:
 	/** Initialization constructor for a table record node. */
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InColor, bool IsGroup)
+		: FTableTreeNode(InParentTable, InRowIndex, IsGroup)
+		, IconBrush(InIconBrush)
+		, IconColor(InColor)
+		, Color(InColor)
+	{
+	}
+
+	/** Initialization constructor for a table record node. */
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor, bool IsGroup)
+		: FTableTreeNode(InParentTable, InRowIndex, IsGroup)
+		, IconBrush(InIconBrush)
+		, IconColor(InIconColor)
+		, Color(InColor)
+	{
+	}
+
+	/** Initialization constructor for the group node. */
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, FLinearColor InColor)
+		: FTableTreeNode(InParentTable)
+		, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
+		, IconColor(InColor)
+		, Color(InColor)
+	{
+	}
+
+	/** Initialization constructor for the group node. */
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InColor)
+		: FTableTreeNode(InParentTable)
+		, IconBrush(InIconBrush)
+		, IconColor(InColor)
+		, Color(InColor)
+	{
+	}
+
+	/** Initialization constructor for the group node. */
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor)
+		: FTableTreeNode(InParentTable)
+		, IconBrush(InIconBrush)
+		, IconColor(InIconColor)
+		, Color(InColor)
+	{
+	}
+
+	//////////////////////////////////////////////////
+	// Deprecated constructors
+
+	/** Initialization constructor for a table record node. */
 	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InColor, bool IsGroup)
 		: FTableTreeNode(InName, InParentTable, InRowIndex, IsGroup)
+		, DisplayName(FText::FromName(InName))
 		, IconBrush(InIconBrush)
 		, IconColor(InColor)
 		, Color(InColor)
@@ -186,6 +267,7 @@ public:
 	/** Initialization constructor for a table record node. */
 	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor, bool IsGroup)
 		: FTableTreeNode(InName, InParentTable, InRowIndex, IsGroup)
+		, DisplayName(FText::FromName(InName))
 		, IconBrush(InIconBrush)
 		, IconColor(InIconColor)
 		, Color(InColor)
@@ -195,6 +277,7 @@ public:
 	/** Initialization constructor for the group node. */
 	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, FLinearColor InColor)
 		: FTableTreeNode(InName, InParentTable)
+		, DisplayName(FText::FromName(InName))
 		, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
 		, IconColor(InColor)
 		, Color(InColor)
@@ -204,6 +287,7 @@ public:
 	/** Initialization constructor for the group node. */
 	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InColor)
 		: FTableTreeNode(InName, InParentTable)
+		, DisplayName(FText::FromName(InName))
 		, IconBrush(InIconBrush)
 		, IconColor(InColor)
 		, Color(InColor)
@@ -213,13 +297,43 @@ public:
 	/** Initialization constructor for the group node. */
 	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor)
 		: FTableTreeNode(InName, InParentTable)
+		, DisplayName(FText::FromName(InName))
 		, IconBrush(InIconBrush)
 		, IconColor(InIconColor)
 		, Color(InColor)
 	{
 	}
 
+	//////////////////////////////////////////////////
+
 	virtual ~FCustomTableTreeNode() = default;
+
+	//////////////////////////////////////////////////
+	// Display Name
+
+	virtual const FText GetDisplayName() const override
+	{
+		return DisplayName;
+	}
+
+	/**
+	 * Sets the display name for this node.
+	 */
+	void SetDisplayName(const FText& InDisplayName)
+	{
+		DisplayName = InDisplayName;
+	}
+
+	/**
+	 * Sets the display name for this node.
+	 */
+	void SetDisplayName(FText&& InDisplayName)
+	{
+		DisplayName = InDisplayName;
+	}
+
+	//////////////////////////////////////////////////
+	// Icon
 
 	virtual const FSlateBrush* GetIcon() const override
 	{
@@ -234,24 +348,51 @@ public:
 		IconBrush = InIconBrush;
 	}
 
+	//////////////////////////////////////////////////
+	// Icon Color
+
 	virtual FLinearColor GetIconColor() const override
 	{
 		return IconColor;
 	}
+
+	/**
+	 * Sets the color tint for the icon of this node.
+	 */
+	void SetIconColor(const FLinearColor& InIconColor)
+	{
+		IconColor = InIconColor;
+	}
+
+	//////////////////////////////////////////////////
+	// Text Color
 
 	virtual FLinearColor GetColor() const override
 	{
 		return Color;
 	}
 
+	/**
+	 * Sets the color tint for the display name of this node.
+	 */
+	void SetColor(const FLinearColor& InColor)
+	{
+		Color = InColor;
+	}
+
+	//////////////////////////////////////////////////
+
 private:
+	/** The display name of this node. */
+	FText DisplayName;
+
 	/** The icon of this node. */
 	const FSlateBrush* IconBrush;
 
 	/** The color tint for the icon of this node. */
 	FLinearColor IconColor;
 
-	/** The color tint for the name text of this node. */
+	/** The color tint for the display name of this node. */
 	FLinearColor Color;
 };
 

@@ -68,13 +68,22 @@ protected:
 
 public:
 	/** Initialization constructor for the node. */
+	explicit FBaseTreeNode(bool bInIsGroup)
+		: GroupData(bInIsGroup ? new FGroupNodeData() : &DefaultGroupData)
+	{
+	}
+
+	//////////////////////////////////////////////////
+	// Deprecated constructor
+
+	/** Initialization constructor for the node. */
 	explicit FBaseTreeNode(const FName InName, bool bInIsGroup)
-		: DefaultSortOrder(0)
-		, Name(InName)
-		, Parent(nullptr)
+		: Name(InName)
 		, GroupData(bInIsGroup ? new FGroupNodeData() : &DefaultGroupData)
 	{
 	}
+
+	//////////////////////////////////////////////////
 
 	virtual ~FBaseTreeNode()
 	{
@@ -515,10 +524,10 @@ protected:
 
 private:
 	/** The default sort order. Index used to optimize sorting. */
-	int32 DefaultSortOrder;
+	int32 DefaultSortOrder = 0;
 
 	/** The name of this node. */
-	const FName Name;
+	const FName Name; // deprecated
 
 	/** A weak pointer to the parent group of this node. */
 	FBaseTreeNodeWeak Parent;

@@ -21,7 +21,7 @@ FBaseTreeNode::FGroupNodeData FBaseTreeNode::DefaultGroupData;
 
 const FText FBaseTreeNode::GetDisplayName() const
 {
-	return FText::FromName(GetName());
+	return FText::FromName(Name);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
