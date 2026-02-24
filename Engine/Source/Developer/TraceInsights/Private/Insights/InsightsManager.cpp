@@ -16,23 +16,19 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
-#include "Templates/UniquePtr.h"
-#include "Trace/DataStream.h"
-#include "Trace/SecureDataStream.h"
-#include "WorkspaceMenuStructure.h"
-#include "WorkspaceMenuStructureModule.h"
 
 // TraceTools
 #include "TraceTools/Interfaces/ITraceToolsModule.h"
 
 // TraceAnalysis
+#include "Trace/DataStream.h"
+#include "Trace/SecureDataStream.h"
 #include "Trace/StoreClient.h"
 
 // TraceServices
 #include "TraceServices/AnalysisService.h"
 #include "TraceServices/Model/Diagnostics.h"
 #include "TraceServices/Model/Modules.h"
-#include "TraceServices/Model/NetProfiler.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/MiscUtils.h"
@@ -42,12 +38,9 @@
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/IUnrealInsightsModule.h"
-#include "Insights/LoadingProfiler/LoadingProfilerManager.h"
 #include "Insights/Log.h"
-#include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
-#include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/Widgets/SSessionInfoWindow.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -578,25 +571,7 @@ void FInsightsManager::SpawnAndActivateTabs()
 void FInsightsManager::ActivateTimingInsightsTab()
 {
 	// Ensure Timing Insights / Timing View is the active tab / view.
-	if (TSharedPtr<SDockTab> TimingInsightsTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FInsightsManagerTabs::TimingProfilerTabId))
-	{
-		TimingInsightsTab->ActivateInParent(ETabActivationCause::SetDirectly);
-
-		using namespace UE::Insights::TimingProfiler;
-
-		//TODO: FTimingProfilerManager::Get()->ActivateWindow();
-		TSharedPtr<class STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
-		if (Wnd)
-		{
-			TSharedPtr<FTabManager> TabManager = Wnd->GetTabManager();
-
-			if (TSharedPtr<SDockTab> TimingViewTab = TabManager->FindExistingLiveTab(FTimingProfilerTabs::TimingViewID))
-			{
-				TimingViewTab->ActivateInParent(ETabActivationCause::SetDirectly);
-				FSlateApplication::Get().SetKeyboardFocus(TimingViewTab->GetContent());
-			}
-		}
-	}
+	TimingProfiler::FTimingProfilerManager::Get()->ActivateMajorTab();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -22,6 +22,7 @@
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/NetworkingProfiler/ViewModels/NetStatsCounterNodeHelper.h"

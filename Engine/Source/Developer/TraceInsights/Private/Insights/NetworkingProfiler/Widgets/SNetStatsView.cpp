@@ -18,10 +18,12 @@
 #include "TraceServices/Model/NetProfiler.h"
 
 // TraceInsightsCore
+#include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/NetworkingProfiler/ViewModels/NetStatsViewColumnFactory.h"

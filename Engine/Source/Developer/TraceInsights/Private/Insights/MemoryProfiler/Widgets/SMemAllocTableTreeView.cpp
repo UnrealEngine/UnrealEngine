@@ -38,6 +38,7 @@
 
 // TraceInsights
 #include "Insights/Common/Utf8FileWriter.h"
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/MemoryProfiler/Common/SymbolSearchPathsHelper.h"
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"

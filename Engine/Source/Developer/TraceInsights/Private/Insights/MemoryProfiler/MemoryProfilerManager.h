@@ -6,10 +6,13 @@
 
 #include "Containers/Ticker.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Templates/SharedPointer.h"
 #include "Logging/LogMacros.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Common/AvailabilityCheck.h"
+
 // TraceInsights
-#include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/MemoryProfiler/MemoryProfilerCommands.h"
 

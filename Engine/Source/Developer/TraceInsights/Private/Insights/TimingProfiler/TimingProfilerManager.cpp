@@ -2,11 +2,11 @@
 
 #include "TimingProfilerManager.h"
 
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "WorkspaceMenuStructure.h"
-#include "WorkspaceMenuStructureModule.h"
 
 // TraceServices
 #include "TraceServices/Model/Counters.h"
@@ -17,6 +17,7 @@
 #include "Insights/InsightsSettings.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/TimingProfiler/ViewModels/TimerButterflyAggregator.h"
+#include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 #include "Insights/TimingProfiler/ViewModels/TimingExporter.h"
 #include "Insights/TimingProfiler/Widgets/SFrameTrack.h"
 #include "Insights/TimingProfiler/Widgets/SStatsView.h"
@@ -24,6 +25,7 @@
 #include "Insights/TimingProfiler/Widgets/STimerTreeView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
+#include "Insights/ViewModels/LogFilter.h"
 #include "Insights/Widgets/SLogView.h"
 #include "Insights/Widgets/STimingView.h"
 
@@ -353,6 +355,37 @@ void FTimingProfilerManager::FinishTimerButterflyAggregation()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FTimingProfilerManager::ActivateMajorTab()
+{
+	// Ensure Timing Insights / Timing View is the active tab / view.
+	TSharedPtr<SDockTab> TimingInsightsTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FInsightsManagerTabs::TimingProfilerTabId);
+	if (TimingInsightsTab.IsValid())
+	{
+		TimingInsightsTab->ActivateInParent(ETabActivationCause::SetDirectly);
+		ActivateView();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingProfilerManager::ActivateView()
+{
+	// Ensure Timing View is the active view.
+	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
+	if (Wnd.IsValid())
+	{
+		TSharedPtr<FTabManager> TabManager = Wnd->GetTabManager();
+		TSharedPtr<SDockTab> TimingViewTab = TabManager->FindExistingLiveTab(FTimingProfilerTabs::TimingViewID);
+		if (TimingViewTab.IsValid())
+		{
+			TimingViewTab->ActivateInParent(ETabActivationCause::SetDirectly);
+			FSlateApplication::Get().SetKeyboardFocus(TimingViewTab->GetContent());
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FTimingProfilerManager::OnSessionChanged()
 {
 	UE_LOG(LogTimingProfiler, Log, TEXT("OnSessionChanged"));
@@ -488,7 +521,7 @@ void FTimingProfilerManager::ShowHideLogView(const bool bIsVisible)
 		Wnd->ShowHideTab(FTimingProfilerTabs::LogViewID, bIsLogViewVisible);
 	}
 }
-	
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTimingProfilerManager::ShowHideModulesView(const bool bIsVisible)

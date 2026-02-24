@@ -6,13 +6,15 @@
 
 #include "Containers/Ticker.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Templates/SharedPointer.h"
+
+// TraceInsightsCore
+#include "InsightsCore/Common/AvailabilityCheck.h"
 
 // TraceInsights
-#include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/TimingProfiler/TimingProfilerCommands.h"
-#include "Insights/TimingProfiler/ViewModels/TimerNode.h"
-#include "Insights/ViewModels/LogFilter.h"
+#include "Insights/TimingProfilerCommon.h"
 
 namespace UE::Insights
 {
@@ -26,11 +28,14 @@ namespace UE::Insights
 
 		Count
 	};
+
+	class FLogFilter;
 }
 
 namespace UE::Insights::TimingProfiler
 {
 
+class FTimerNode;
 class FTimerButterflyAggregator;
 class STimingProfilerWindow;
 
@@ -95,6 +100,8 @@ public:
 		return ProfilerWindowWeakPtr.Pin();
 	}
 
+	const FName& GetLogListingName() const { return LogListingName; }
+
 	const TSharedRef<FLogFilter>& GetLogFilter() const { return Filter; }
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -142,6 +149,9 @@ public:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	void ActivateMajorTab();
+	void ActivateView();
+
 	void OnSessionChanged();
 
 	bool IsValidTimeSelection() const { return SelectionStartTime < SelectionEndTime; }
@@ -149,7 +159,7 @@ public:
 	double GetSelectionEndTime() const { return SelectionEndTime; }
 	void SetSelectedTimeRange(double StartTime, double EndTime);
 
-	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
+	TSharedPtr<FTimerNode> GetTimerNode(uint32 TimerId) const;
 	static constexpr uint32 GetInvalidTimerId() { return InvalidTimerId; }
 	bool IsValidSelectedTimer() const { return SelectedTimerId != InvalidTimerId; }
 	uint32 GetSelectedTimer() const { return SelectedTimerId; }
@@ -164,8 +174,6 @@ public:
 
 	void UpdateAggregatedTimerStats();
 	void UpdateAggregatedCounterStats();
-
-	const FName& GetLogListingName() const { return LogListingName; }
 
 	ETimingEventsColoringMode GetColoringMode() const { return ColoringMode; }
 	void SetColoringMode(ETimingEventsColoringMode InColoringMode) { ColoringMode = InColoringMode; }

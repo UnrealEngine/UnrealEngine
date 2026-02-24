@@ -9,8 +9,10 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Templates/SharedPointer.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Common/AvailabilityCheck.h"
+
 // TraceInsights
-#include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 
 namespace TraceServices
@@ -58,7 +60,7 @@ enum class ETaskEventType : uint32
 	NestedCompleted,
 	SubsequentStarted,
 	CriticalPath,
-	
+
 	NumTaskEventTypes,
 };
 
@@ -137,7 +139,7 @@ public:
 
 	bool GetShowNestedTasks() const { return bShowNestedTasks; }
 	void SetShowNestedTasks(bool bInValue) { bShowNestedTasks = bInValue; }
-	
+
 	bool GetShowAnyRelations() const { return GetShowCriticalPath() || GetShowTransitions() || GetShowConnections() || GetShowPrerequisites() || GetShowSubsequents() || GetShowParentTasks() || GetShowNestedTasks(); }
 
 	int32 GetDepthOfTaskExecution(double TaskStartedTime, double TaskFinishedTime, uint32 ThreadId);
@@ -195,7 +197,7 @@ private:
 	bool bShowSubsequents = false;
 	bool bShowParentTasks = false;
 	bool bShowNestedTasks = false;
-	
+
 	FDelegateHandle OnWindowClosedEventHandle;
 
 	TSet<FString> HiddenTrackNames;

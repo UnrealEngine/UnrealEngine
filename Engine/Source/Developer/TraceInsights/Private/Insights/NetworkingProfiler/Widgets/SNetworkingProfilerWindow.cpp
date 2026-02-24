@@ -10,6 +10,7 @@
 #include "Widgets/Docking/SDockTab.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/NetworkingProfiler/Widgets/SNetStatsView.h"
@@ -55,7 +56,7 @@ SNetworkingProfilerWindow::~SNetworkingProfilerWindow()
 	CloseAllOpenTabs();
 
 	check(NetStatsView == nullptr);
-	check(NetStatsCountersView = nullptr);
+	check(NetStatsCountersView == nullptr);
 	check(PacketContentView == nullptr);
 	check(PacketView == nullptr);
 }
@@ -91,6 +92,7 @@ void SNetworkingProfilerWindow::Reset()
 	{
 		NetStatsCountersView->Reset();
 	}
+
 	AvailableGameInstances.Reset();
 	SelectedGameInstance.Reset();
 	AvailableConnections.Reset();

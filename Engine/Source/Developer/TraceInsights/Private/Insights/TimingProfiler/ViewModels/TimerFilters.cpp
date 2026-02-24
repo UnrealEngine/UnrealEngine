@@ -6,7 +6,11 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
 
+// TraceServices
+#include "TraceServices/Model/TimingProfiler.h"
+
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 

@@ -8,14 +8,18 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Templates/SharedPointer.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Common/AvailabilityCheck.h"
+
 // TraceInsights
-#include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 
 namespace UE::Insights::CookProfiler
 {
 
 class SPackageTableTreeView;
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FCookProfilerTabs
 {
@@ -95,4 +99,3 @@ private:
 };
 
 } // namespace UE::Insights::CookProfiler
-

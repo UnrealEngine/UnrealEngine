@@ -2,18 +2,22 @@
 
 #pragma once
 
-#include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 
 #include "Containers/Ticker.h"
+#include "Containers/UnrealString.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Input/DragAndDrop.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 // TraceAnalysis
 #include "Trace/StoreConnection.h"
 
+// TraceServices
+#include "TraceServices/Model/AnalysisSession.h"
+
 // TraceInsightsCore
-#include "InsightsCore/Common/AvailabilityCheck.h"
 #include "InsightsCore/Common/Stopwatch.h"
 
 // TraceInsights
@@ -21,9 +25,6 @@
 #include "Insights/IInsightsManager.h"
 #include "Insights/InsightsCommands.h"
 #include "Insights/InsightsSettings.h"
-#include "Insights/IUnrealInsightsModule.h"
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Trace
 {
@@ -36,6 +37,7 @@ namespace TraceServices
 	class IModuleService;
 }
 
+class IUnrealInsightsModule;
 class FInsightsTestRunner;
 
 namespace UE::Insights
@@ -44,6 +46,7 @@ namespace UE::Insights
 class SSessionInfoWindow;
 class FInsightsMenuBuilder;
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
  * Struct that holds data about in progress async operations
  */
@@ -58,6 +61,8 @@ struct FAsyncTaskData
 		GraphEvent = InGraphEvent;
 	}
 };
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 enum class ETraceStreamType
 {
@@ -346,7 +351,7 @@ private:
 
 	/** Extract messages from the session */
 	void PollAnalysisInfo();
-	
+
 	void OnSessionChanged();
 	void OnSessionAnalysisCompleted();
 	void OnSessionSymbolResolverCompleted();
