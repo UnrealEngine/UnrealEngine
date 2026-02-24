@@ -16,8 +16,10 @@ namespace TraceServices { class IAnalysisSession; }
 
 struct FPropertyDescriptionData
 {
-	FPropertyDescriptionData(TConstArrayView<uint8> DataView) : Data(DataView) {}
-	TArray<uint8> Data;
+	FPropertyDescriptionData(TConstArrayView<uint8> DataView, const FString& InName) : PropertyBagData(DataView), Name(InName) {}
+	TArray<uint8> PropertyBagData;
+
+	FString Name;
 };
 
 enum class EPropertyVariableDataType
@@ -67,7 +69,7 @@ public:
 
 	void AppendInstance(uint64 InstanceId, uint64 HostInstanceId,  uint64 AssetId, uint64 OuterObjectId);
 	void AppendVariables(double ProfileTime, double RecordingTime, uint64 InModuleInstanceId, EPropertyVariableDataType PropertyVariableDataType, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData);
-	void AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData);
+	void AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData, const FString& Name);
 
 	bool GetModuleId(uint64 ComponentId, uint64& OutModuleId) const;
 	const FDataInterfaceData* GetDataInterfaceData(uint64 DataInterfaceId) const;

@@ -166,19 +166,20 @@ bool FAnimNextModuleTrack::UpdateInternal()
 								}
 
 								// Load the property descriptions
-								FMemoryReader DescriptionReader(DescriptionData->Data);
+								FMemoryReader DescriptionReader(DescriptionData->PropertyBagData);
 								FObjectAsTraceIdProxyArchiveReader DescriptionReaderProxy(DescriptionReader, GameplayProvider);
 								DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FUAFTrace::CustomVersionGUID);
 								DescriptionReaderProxy << PropertyDescriptions;
 								DetailsObject->Properties.SetNum(DetailsObject->Properties.Num() + 1);
-								FInstancedPropertyBag& PropertyBag = DetailsObject->Properties.Last();
+								DetailsObject->Properties.Last().Name = DescriptionData->Name;
+								FInstancedPropertyBag& PropertyBag = DetailsObject->Properties.Last().PropertyBag;
 								PropertyBag.AddProperties(PropertyDescriptions);
 
 								// Load the property values
 								FMemoryReader Reader(VariableListData.ValueData);
 								FObjectAsTraceIdProxyArchiveReader ReaderProxy(Reader, GameplayProvider);
 
-								UPropertyBag* PropertyBagStruct = const_cast<UPropertyBag*>(DetailsObject->Properties.Last().GetPropertyBagStruct());
+								UPropertyBag* PropertyBagStruct = const_cast<UPropertyBag*>(DetailsObject->Properties.Last().PropertyBag.GetPropertyBagStruct());
 								if (PropertyBagStruct != nullptr)
 								{
 									PropertyBagStruct->SerializeItem(ReaderProxy, PropertyBag.GetMutableValue().GetMemory(), nullptr);

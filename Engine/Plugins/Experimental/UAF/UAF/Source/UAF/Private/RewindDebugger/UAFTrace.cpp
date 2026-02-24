@@ -41,6 +41,7 @@ UE_TRACE_EVENT_END()
 UE_TRACE_EVENT_BEGIN(UAF, InstanceVariableDescriptions)
 	UE_TRACE_EVENT_FIELD(uint32, VariableDescriptionHash)
 	UE_TRACE_EVENT_FIELD(uint8[], VariableDescriptionData)
+	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_CHANNEL_DEFINE(UAFChannel);
@@ -163,13 +164,16 @@ void FUAFTrace::OutputUAFVariables(const FUAFAssetInstance* Instance, const UObj
 	OutputUAFInstance(Instance, OuterObject);
 
 	bool bVariablesOutput = false;
-	if (Instance->Variables.AllSharedVariableContainers.Num() > 0)
+	if (Instance->Variables.OwnedVariableContainers.Num() > 0)
 	{
 		for (const TWeakPtr<FUAFInstanceVariableContainer>& OwnedVariableSet : Instance->Variables.AllSharedVariableContainers)
 		{
-			if (OutputUAFVariableSet(OwnedVariableSet.Pin().ToSharedRef(), InstanceId, OuterObject))
+			if (TSharedPtr<FUAFInstanceVariableContainer> PinnedContainer = OwnedVariableSet.Pin())
 			{
-				bVariablesOutput = true;
+				if (OutputUAFVariableSet(PinnedContainer.ToSharedRef(), InstanceId, OuterObject))
+				{
+					bVariablesOutput = true;
+				}
 			}
 		}
 	}
@@ -226,9 +230,12 @@ bool FUAFTrace::OutputUAFVariableSet(const TSharedRef<FUAFInstanceVariableContai
 						Archive.UsingCustomVersion(FPropertyBagCustomVersion::GUID);
 						Archive << PropertyDescriptions;
 
+						FString NameStr = InVariableSet->GetFName().ToString();
+
 						UE_TRACE_LOG(UAF, InstanceVariableDescriptions, UAFChannel)
 							<< InstanceVariableDescriptions.VariableDescriptionHash(PropertyDescHash)
-							<< InstanceVariableDescriptions.VariableDescriptionData(ArchiveData.GetData(), ArchiveData.Num());
+							<< InstanceVariableDescriptions.VariableDescriptionData(ArchiveData.GetData(), ArchiveData.Num())
+							<< InstanceVariableDescriptions.Name(TCHAR_TO_ANSI(*NameStr));
 					}
 				}
 

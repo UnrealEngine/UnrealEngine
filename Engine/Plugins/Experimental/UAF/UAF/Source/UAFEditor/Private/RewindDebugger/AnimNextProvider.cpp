@@ -52,7 +52,7 @@ void FUAFProvider::AppendVariables(double ProfileTime, double RecordingTime, uin
 	}
 }
 
-void FUAFProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData)
+void FUAFProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData, const FString& Name)
 {
 	Session.WriteAccessCheck();
 	
@@ -60,7 +60,7 @@ void FUAFProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHash, co
 	{
 		if (!VariableDescriptionData.IsEmpty())
 		{
-			HashToPropertyDescriptionDataMap.Add(PropertyDescriptionHash, FPropertyDescriptionData(VariableDescriptionData));
+			HashToPropertyDescriptionDataMap.Add(PropertyDescriptionHash, FPropertyDescriptionData(VariableDescriptionData, Name));
 		}
 	}
 }

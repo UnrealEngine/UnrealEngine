@@ -368,7 +368,7 @@ namespace UE::UAF::Editor
 
 				// Load the property descriptions
 				TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
-				FMemoryReader DescriptionReader(DescriptionData->Data);
+				FMemoryReader DescriptionReader(DescriptionData->PropertyBagData);
 				FObjectAsTraceIdProxyArchiveReader DescriptionReaderProxy(DescriptionReader, GameplayProvider);
 				DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FUAFTrace::CustomVersionGUID);
 				DescriptionReaderProxy << PropertyDescriptions;

@@ -14,14 +14,26 @@
 
 #include "AnimNextModuleTrack.generated.h"
 
+USTRUCT()
+struct FInstancedPropertyBagDetails
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = Details)
+	FString Name;
+
+	UPROPERTY(EditAnywhere, Category = Details, meta=(ShowOnlyInnerProperties))
+	FInstancedPropertyBag PropertyBag;
+};
+
 UCLASS()
 class UPropertyBagDetailsObject : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category=Details)
-	TArray<FInstancedPropertyBag> Properties;
+	UPROPERTY(EditAnywhere, Category=Details, meta=(TitleProperty = "Name"))
+	TArray<FInstancedPropertyBagDetails> Properties;
 
 	UPROPERTY(EditAnywhere, Category=Details)
 	TArray<FInstancedStruct> NativeProperties;

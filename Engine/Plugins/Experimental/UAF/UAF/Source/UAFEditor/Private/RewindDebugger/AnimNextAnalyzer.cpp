@@ -71,8 +71,13 @@ bool FUAFAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& 
 		{
 			uint32 VariableDescHash = EventData.GetValue<uint32>("VariableDescriptionHash");
 			TArrayView<const uint8> VariableDescData = EventData.GetArrayView<uint8>("VariableDescriptionData");
+			FString Name;
+			if (EventData.GetString("Name", Name) == false)
+			{
+				Name = TEXT("Unknown Name");
+			}
 
-			Provider.AppendVariableDescriptions(VariableDescHash, VariableDescData);
+			Provider.AppendVariableDescriptions(VariableDescHash, VariableDescData, Name);
 			break;
 		}
 	}
