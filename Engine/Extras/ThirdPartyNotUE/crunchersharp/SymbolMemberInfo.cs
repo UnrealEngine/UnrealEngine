@@ -62,29 +62,29 @@ namespace CruncherSharp
 							return 16;
 						}
 
-						uint Alignemnt = (uint)Size;
+						uint Alignment = (uint)Size;
 						if (Count > 0)
-							Alignemnt = (uint)(Size / Count);
+							Alignment = (uint)(Size / Count);
 
-						if (Alignemnt > 16) // impossible, ignore
+						if (Alignment > 16) // impossible, ignore
 						{
-							Alignemnt = 1;
-						}
-
-						if (PaddingBefore >= 4 && Alignemnt < 8)
-						{
-							Alignemnt = 8;
-						}
-						else if (PaddingBefore >= 2 && Alignemnt < 4)
-						{
-							Alignemnt = 4;
-						}
-						else if (PaddingBefore > 0 && Alignemnt < 2)
-						{
-							Alignemnt = 2;
+							Alignment = 1;
 						}
 
-						return Alignemnt;
+						if (PaddingBefore >= 4 && Alignment < 8)
+						{
+							Alignment = 8;
+						}
+						else if (PaddingBefore >= 2 && Alignment < 4)
+						{
+							Alignment = 4;
+						}
+						else if (PaddingBefore > 0 && Alignment < 2)
+						{
+							Alignment = 2;
+						}
+
+						return Alignment;
 				}
 			}
 		}

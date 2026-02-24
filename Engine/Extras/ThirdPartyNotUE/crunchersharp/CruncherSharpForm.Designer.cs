@@ -1,4 +1,6 @@
-﻿namespace CruncherSharp
+﻿using System.Windows.Forms;
+
+namespace CruncherSharp
 {
     public partial class CruncherSharpForm
     {
@@ -75,6 +77,8 @@
             this.setPrefetchStartOffsetToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.loadPDBBackgroundWorker = new System.ComponentModel.BackgroundWorker();
             this.loadCSVBackgroundWorker = new System.ComponentModel.BackgroundWorker();
+            this.loadFunctionsBackgroundWorker = new System.ComponentModel.BackgroundWorker();
+            this.btnLoadFunctions = new System.Windows.Forms.Button();
             this.tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
             this.panel1 = new System.Windows.Forms.Panel();
             this.checkBoxNamespaces = new System.Windows.Forms.CheckBox();
@@ -123,6 +127,9 @@
             this.colDerivedExpand = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colDerivedClassName = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colDerivedClassSize = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this.colDerivedMemPool = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this.colDerivedDeltaMemPool = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this.colDerivedInstances = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.contextMenuStripClassInfo = new System.Windows.Forms.ContextMenuStrip(this.components);
             this.toolStripMenuItemDerivedClasses = new System.Windows.Forms.ToolStripMenuItem();
             this.contextMenuStripFunctions = new System.Windows.Forms.ContextMenuStrip(this.components);
@@ -485,8 +492,8 @@
             // 
             // tableLayoutPanel1
             // 
-            this.tableLayoutPanel1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
-            | System.Windows.Forms.AnchorStyles.Left)
+            this.tableLayoutPanel1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.tableLayoutPanel1.AutoSize = true;
             this.tableLayoutPanel1.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
@@ -504,8 +511,8 @@
             // 
             // panel1
             // 
-            this.panel1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
-            | System.Windows.Forms.AnchorStyles.Left)
+            this.panel1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.panel1.AutoSize = true;
             this.panel1.Controls.Add(this.checkBoxNamespaces);
@@ -519,6 +526,7 @@
             this.panel1.Controls.Add(this.groupBox1);
             this.panel1.Controls.Add(this.btnLoad);
             this.panel1.Controls.Add(this.btnReset);
+            this.panel1.Controls.Add(this.btnLoadFunctions);
             this.panel1.Controls.Add(this.checkBoxSmartCacheLines);
             this.panel1.Controls.Add(this.chkShowTemplates);
             this.panel1.Controls.Add(this.label1);
@@ -628,8 +636,8 @@
             // 
             // groupBox1
             // 
-            this.groupBox1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
-            | System.Windows.Forms.AnchorStyles.Left)
+            this.groupBox1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.groupBox1.Controls.Add(this.checkedListBoxNamespaces);
             this.groupBox1.Location = new System.Drawing.Point(735, 0);
@@ -649,9 +657,9 @@
             this.btnLoad.Text = "No PDB selected";
             this.btnLoad.UseVisualStyleBackColor = true;
             this.btnLoad.Click += new System.EventHandler(this.btnLoad_Click);
-            // 
+            //
             // btnReset
-            // 
+            //
             this.btnReset.Enabled = false;
             this.btnReset.Location = new System.Drawing.Point(526, 5);
             this.btnReset.Name = "btnReset";
@@ -660,7 +668,26 @@
             this.btnReset.Text = "Reset";
             this.btnReset.UseVisualStyleBackColor = true;
             this.btnReset.Click += new System.EventHandler(this.Reset_Click);
-            // 
+            //
+            // btnLoadFunctions
+            //
+            this.btnLoadFunctions.Enabled = false;
+            this.btnLoadFunctions.Location = new System.Drawing.Point(590, 5);
+            this.btnLoadFunctions.Name = "btnLoadFunctions";
+            this.btnLoadFunctions.Size = new System.Drawing.Size(140, 21);
+            this.btnLoadFunctions.TabIndex = 19;
+            this.btnLoadFunctions.Text = "Load all functions";
+            this.btnLoadFunctions.UseVisualStyleBackColor = true;
+            this.btnLoadFunctions.Click += new System.EventHandler(this.btnLoadFunctions_Click);
+            //
+            // loadFunctionsBackgroundWorker
+            //
+            this.loadFunctionsBackgroundWorker.WorkerReportsProgress = true;
+            this.loadFunctionsBackgroundWorker.WorkerSupportsCancellation = true;
+            this.loadFunctionsBackgroundWorker.DoWork += new System.ComponentModel.DoWorkEventHandler(this.loadFunctionsBackgroundWorker_DoWork);
+            this.loadFunctionsBackgroundWorker.ProgressChanged += new System.ComponentModel.ProgressChangedEventHandler(this.loadFunctionsBackgroundWorker_ProgressChanged);
+            this.loadFunctionsBackgroundWorker.RunWorkerCompleted += new System.ComponentModel.RunWorkerCompletedEventHandler(this.loadFunctionsBackgroundWorker_RunWorkerCompleted);
+            //
             // checkBoxSmartCacheLines
             // 
             this.checkBoxSmartCacheLines.AutoSize = true;
@@ -677,8 +704,8 @@
             // 
             // splitContainer1
             // 
-            this.splitContainer1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
-            | System.Windows.Forms.AnchorStyles.Left)
+            this.splitContainer1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.splitContainer1.Location = new System.Drawing.Point(3, 113);
             this.splitContainer1.Name = "splitContainer1";
@@ -876,7 +903,7 @@
             this.colBitPosition.HeaderText = "Bit offset";
             this.colBitPosition.Name = "colBitPosition";
             this.colBitPosition.ReadOnly = true;
-            this.colBitPosition.Width = 79;
+            this.colBitPosition.Width = 73;
             // 
             // colFieldSize
             // 
@@ -1077,7 +1104,10 @@
             this.dataGridViewDerivedClasses.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] {
             this.colDerivedExpand,
             this.colDerivedClassName,
-            this.colDerivedClassSize});
+            this.colDerivedClassSize,
+            this.colDerivedMemPool,
+            this.colDerivedDeltaMemPool,
+            this.colDerivedInstances});
             this.dataGridViewDerivedClasses.Dock = System.Windows.Forms.DockStyle.Fill;
             this.dataGridViewDerivedClasses.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.dataGridViewDerivedClasses.Location = new System.Drawing.Point(3, 3);
@@ -1111,6 +1141,24 @@
             this.colDerivedClassSize.HeaderText = "Size";
             this.colDerivedClassSize.Name = "colDerivedClassSize";
             this.colDerivedClassSize.ReadOnly = true;
+            // 
+            // colDerivedMemPool
+            // 
+            this.colDerivedMemPool.HeaderText = "Mem Pool";
+            this.colDerivedMemPool.Name = "colDerivedMemPool";
+            this.colDerivedMemPool.ReadOnly = true;
+            // 
+            // colDerivedDeltaMemPool
+            // 
+            this.colDerivedDeltaMemPool.HeaderText = "Delta with lower Mem Pool";
+            this.colDerivedDeltaMemPool.Name = "colDerivedDeltaMemPool";
+            this.colDerivedDeltaMemPool.ReadOnly = true;
+            // 
+            // colDerivedInstances
+            // 
+            this.colDerivedInstances.HeaderText = "Instances";
+            this.colDerivedInstances.Name = "colDerivedInstances";
+            this.colDerivedInstances.ReadOnly = true;
             // 
             // contextMenuStripClassInfo
             // 
@@ -1209,6 +1257,8 @@
         private System.Windows.Forms.CheckedListBox checkedListBoxNamespaces;
         private System.ComponentModel.BackgroundWorker loadPDBBackgroundWorker;
         private System.ComponentModel.BackgroundWorker loadCSVBackgroundWorker;
+        private System.ComponentModel.BackgroundWorker loadFunctionsBackgroundWorker;
+        private System.Windows.Forms.Button btnLoadFunctions;
         private System.Windows.Forms.ToolStripMenuItem loadInstanceCountToolStripMenuItem;
         private System.Windows.Forms.StatusStrip statusStripBar;
         private System.Windows.Forms.ToolStripStatusLabel toolStripStatusLabel;
@@ -1237,9 +1287,6 @@
         private System.Windows.Forms.DataGridViewTextBoxColumn colUsedBySize;
         private System.Windows.Forms.TabPage tabDerivedClasses;
         private System.Windows.Forms.DataGridView dataGridViewDerivedClasses;
-        private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedExpand;
-        private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedClassName;
-        private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedClassSize;
         private System.Windows.Forms.TextBox labelCurrentSymbol;
         private System.Windows.Forms.Panel panel2;
         private System.Windows.Forms.DataGridView dataGridViewFunctionsInfo;
@@ -1283,6 +1330,12 @@
         private System.Windows.Forms.DataGridViewTextBoxColumn ColumnAlignment;
         private System.Windows.Forms.DataGridViewTextBoxColumn colFieldPadding;
         private System.Windows.Forms.DataGridViewTextBoxColumn colFieldSaving;
-    }
+		private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedExpand;
+		private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedClassName;
+		private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedClassSize;
+		private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedMemPool;
+		private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedDeltaMemPool;
+		private System.Windows.Forms.DataGridViewTextBoxColumn colDerivedInstances;
+	}
 }
 

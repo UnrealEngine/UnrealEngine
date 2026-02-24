@@ -14,41 +14,6 @@ using static System.Int32;
 
 namespace CruncherSharp
 {
-	/// <summary>
-	/// Helper class for reading and writing INI files
-	/// </summary>
-	internal static class IniFileHelper
-	{
-		[DllImport("kernel32", CharSet = CharSet.Unicode)]
-		private static extern int GetPrivateProfileString(string section, string key, string defaultValue, StringBuilder retVal, int size, string filePath);
-
-		[DllImport("kernel32", CharSet = CharSet.Unicode)]
-		private static extern long WritePrivateProfileString(string section, string key, string value, string filePath);
-
-		public static string Read(string section, string key, string defaultValue, string filePath)
-		{
-			var retVal = new StringBuilder(255);
-			GetPrivateProfileString(section, key, defaultValue, retVal, 255, filePath);
-			return retVal.ToString();
-		}
-
-		public static void Write(string section, string key, string value, string filePath)
-		{
-			WritePrivateProfileString(section, key, value, filePath);
-		}
-
-		public static bool ReadBool(string section, string key, bool defaultValue, string filePath)
-		{
-			string value = Read(section, key, defaultValue.ToString(), filePath);
-			return bool.TryParse(value, out bool result) ? result : defaultValue;
-		}
-
-		public static void WriteBool(string section, string key, bool value, string filePath)
-		{
-			Write(section, key, value.ToString(), filePath);
-		}
-	}
-
 	public partial class CruncherSharpForm : Form
 	{
 		public enum SearchType
@@ -123,6 +88,7 @@ namespace CruncherSharp
 		public bool _HasInstancesCount = false;
 		public bool _HasSecondPDB = false;
 		public bool _HasMemPools = false;
+		public bool _HasFunctionsLoaded = false;
 		public bool _IgnoreSelectionChange = false;
 		public bool _RestrictToSymbolsImportedFromCSV = false;
 		private ulong _PrefetchStartOffset = 0;
@@ -277,6 +243,8 @@ namespace CruncherSharp
 			_RestrictToSymbolsImportedFromCSV = false;
 			labelCurrentSymbol.Text = "";
 			_SymbolAnalyzerRawPDB.Reset();
+			_HasFunctionsLoaded = false;
+			btnLoadFunctions.Enabled = false;
 			UpdateBtnLoadText();
 		}
 
@@ -365,6 +333,8 @@ namespace CruncherSharp
 		private static string PotentialWinRowName = "Potential total saving";
 		private static string NewSizeRowName = "New size";
 		private static string DeltaRowName = "Delta";
+		private static string VTableWastedRowName = "Vtable wasted";
+		private static string VTableCostRowName = "Vtable cost";
 
 		private DataTable CreateDataTable()
 		{
@@ -382,7 +352,18 @@ namespace CruncherSharp
 				ReadOnly = true,
 				DataType = Type.GetType("System.UInt32")
 			});
-			
+			table.Columns.Add(new DataColumn
+			{
+				ColumnName = VTableWastedRowName,
+				ReadOnly = true,
+				DataType = Type.GetType("System.Int32")
+			});
+			table.Columns.Add(new DataColumn
+			{
+				ColumnName = VTableCostRowName,
+				ReadOnly = true,
+				DataType = Type.GetType("System.Int32")
+			});
 			table.Columns.Add(new DataColumn
 			{
 				ColumnName = MinAlignmentRowName,
@@ -500,6 +481,8 @@ namespace CruncherSharp
 
 		void UpdateColumnVisibility()
 		{
+			dataGridSymbols.Columns[VTableWastedRowName].Visible = _HasFunctionsLoaded;
+			dataGridSymbols.Columns[VTableCostRowName].Visible = _HasFunctionsLoaded;
 			dataGridSymbols.Columns[NewSizeRowName].Visible = _HasSecondPDB;
 			dataGridSymbols.Columns[DeltaRowName].Visible = _HasSecondPDB;
 			dataGridSymbols.Columns[TotalDeltaRowName].Visible = _HasSecondPDB;
@@ -535,6 +518,8 @@ namespace CruncherSharp
 			row[SymbolRowName] = symbolInfo.Name;
 			row[SizeRowName] = symbolInfo.Size;
 			row[NumDerivedClassesRowName] = symbolInfo.NumDerivedClasses();
+			row[VTableWastedRowName] = symbolInfo.VTableWasted;
+			row[VTableCostRowName] = symbolInfo.VTableCost;
 			row[PaddingRowName] = symbolInfo.Padding;
 			row[MinAlignmentRowName] = symbolInfo.MinAlignment.Value;
 			row[PaddingZonesRowName] = symbolInfo.PaddingZonesCount;
@@ -857,8 +842,10 @@ namespace CruncherSharp
 				object[] row = {
 					expandIndicator,
 					indentText + derivedClass.Name,
-					derivedClass.Size
-				};
+					derivedClass.Size,
+					derivedClass.CurrentMemPool,
+					derivedClass.Size - derivedClass.LowerMemPool,
+					derivedClass.NumInstances};
 
 				int rowIndex = dataGridViewDerivedClasses.Rows.Add(row);
 				dataGridViewDerivedClasses.Rows[rowIndex].Tag = node;
@@ -926,8 +913,10 @@ namespace CruncherSharp
 				object[] row = {
 					expandIndicator,
 					indentText + derivedClass.Name,
-					derivedClass.Size
-				};
+					derivedClass.Size,
+					derivedClass.CurrentMemPool,
+					derivedClass.Size - derivedClass.LowerMemPool,
+					derivedClass.NumInstances};
 
 				int rowIndex = dataGridViewDerivedClasses.Rows.Add(row);
 				dataGridViewDerivedClasses.Rows[rowIndex].Tag = node;
@@ -1585,6 +1574,7 @@ namespace CruncherSharp
 
 			compareWithPDBToolStripMenuItem.Enabled = true;
 			exportCsvToolStripMenuItem.Enabled = true;
+			btnLoadFunctions.Enabled = true;
 			findUnusedVtablesToolStripMenuItem.Enabled = true;
 			findMSVCExtraPaddingToolStripMenuItem.Enabled = true;
 			findMSVCEmptyBaseClassToolStripMenuItem.Enabled = true;
@@ -1717,6 +1707,12 @@ namespace CruncherSharp
 			{
 				e.Cancel = true; // Can't close form while background worker is busy!
 				loadPDBBackgroundWorker.CancelAsync();
+				_CloseRequested = true;
+			}
+			if (loadFunctionsBackgroundWorker.IsBusy)
+			{
+				e.Cancel = true;
+				loadFunctionsBackgroundWorker.CancelAsync();
 				_CloseRequested = true;
 			}
 
@@ -2172,6 +2168,64 @@ namespace CruncherSharp
 				LoadPdb(CurrentSymbolAnalyzer.FileName, false);
 				btnLoad.Text = "Cancel";
 			}
+		}
+
+		private void btnLoadFunctions_Click(object sender, EventArgs e)
+		{
+			if (loadFunctionsBackgroundWorker.IsBusy)
+			{
+				loadFunctionsBackgroundWorker.CancelAsync();
+				toolStripStatusLabel.Text = "Canceling...";
+			}
+			else
+			{
+				toolStripProgressBar.Value = 0;
+				toolStripStatusLabel.Text = "Loading functions...";
+				loadFunctionsBackgroundWorker.RunWorkerAsync();
+				btnLoadFunctions.Text = "Cancel";
+				btnLoadFunctions.Enabled = true;
+			}
+		}
+
+		private void loadFunctionsBackgroundWorker_DoWork(object sender, DoWorkEventArgs e)
+		{
+			e.Result = CurrentSymbolAnalyzer.LoadAllFunctions(sender, e);
+		}
+
+		private void loadFunctionsBackgroundWorker_ProgressChanged(object sender, ProgressChangedEventArgs e)
+		{
+			toolStripProgressBar.Value = e.ProgressPercentage;
+			toolStripStatusLabel.Text = e.UserState as string;
+		}
+
+		private void loadFunctionsBackgroundWorker_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
+		{
+			btnLoadFunctions.Text = "Load all functions";
+
+			if (e.Cancelled)
+			{
+				if (_CloseRequested)
+				{
+					Close();
+				}
+				else
+				{
+					toolStripStatusLabel.Text = "";
+					toolStripProgressBar.Value = 0;
+				}
+				return;
+			}
+
+			if (e.Result is bool success && !success)
+			{
+				toolStripStatusLabel.Text = "Failed to load functions.";
+				return;
+			}
+
+			_HasFunctionsLoaded = true;
+			UpdateColumnVisibility();
+			PopulateDataTable();
+			toolStripProgressBar.Value = 0;
 		}
 
 		private void checkBoxMatchCase_CheckedChanged(object sender, EventArgs e)

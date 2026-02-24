@@ -206,6 +206,34 @@ namespace CruncherSharp
 
 		}
 
+		public int CountUnusedNonOverridingVirtuals()
+		{
+			int count = Functions != null ? Functions.Count(f => f.UnusedVirtual) : 0;
+			return count;
+		}
+
+		public int VTableWasted => 8 * CountUnusedNonOverridingVirtuals() * (1 + NumDerivedClasses());
+
+		public int CountVirtualFunctions()
+		{
+			return CountVirtualFunctions(new System.Collections.Generic.HashSet<SymbolInfo>());
+		}
+
+		private int CountVirtualFunctions(System.Collections.Generic.HashSet<SymbolInfo> visited)
+		{
+			if (!visited.Add(this)) return 0;
+			// Count all virtual slots introduced by this class (overrides reuse a parent slot, so only !IsOverride adds a new entry)
+			int count = Functions != null ? Functions.Count(f => f.Virtual && !f.IsOverride) : 0;
+			foreach (var member in Members)
+			{
+				if (member.Category == SymbolMemberInfo.MemberCategory.Base && member.TypeInfo != null)
+					count += member.TypeInfo.CountVirtualFunctions(visited);
+			}
+			return count;
+		}
+
+		public int VTableCost => 8 * CountVirtualFunctions() * (1 + NumDerivedClasses());
+
 		public bool HasBaseClassWithVTable()
 		{
 			foreach (var member in Members)

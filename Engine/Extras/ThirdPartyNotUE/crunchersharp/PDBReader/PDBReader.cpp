@@ -8,7 +8,6 @@
 #include <string>
 #include <vector>
 #include <deque>
-#include <mutex>
 
 #include "raw_pdb/PDB.h"
 #include "raw_pdb/PDB_RawFile.h"
@@ -507,19 +506,18 @@ namespace SignatureHelpers
 // reallocates and invalidates all pointers when it grows beyond capacity.
 namespace StringBuffers
 {
-	std::deque<std::string> g_StringBuffer;
-	std::mutex g_StringBufferMutex;
+	// Thread-local: each thread keeps its own buffer so that ClearStrings() on one
+	// thread never invalidates char* pointers that another thread has not yet marshaled.
+	thread_local std::deque<std::string> g_StringBuffer;
 
 	const char* AllocateString(const std::string& str)
 	{
-		std::lock_guard<std::mutex> lock(g_StringBufferMutex);
 		g_StringBuffer.push_back(str);
 		return g_StringBuffer.back().c_str();
 	}
 
 	void ClearStrings()
 	{
-		std::lock_guard<std::mutex> lock(g_StringBufferMutex);
 		g_StringBuffer.clear();
 	}
 }
@@ -888,6 +886,16 @@ extern "C" void GetBasicTypeInfo(PDBHandle* handle, uint32_t index, FRecordBasic
 	case TypeRecordKind::LF_ENUM:
 		outInfo->Name = record->data.LF_ENUM.name;
 		outInfo->RelatedRecord = record->data.LF_ENUM.utype;
+		if (record->data.LF_ENUM.utype < 0x1000)
+			// Primitive type index - use GetPrimitiveTypeSize
+			outInfo->Size = GetPrimitiveTypeSize(record->data.LF_ENUM.utype);
+		else
+		{
+			// Non-primitive underlying type (e.g. LF_MODIFIER wrapping a primitive) - recurse
+			FRecordBasicInfo underlyingInfo = {};
+			GetBasicTypeInfo(handle, record->data.LF_ENUM.utype, &underlyingInfo);
+			outInfo->Size = underlyingInfo.Size;
+		}
 		return;
 	case TypeRecordKind::LF_ARRAY:
 		outInfo->RelatedRecord = record->data.LF_ARRAY.elemtype;

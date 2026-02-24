@@ -274,14 +274,18 @@ namespace PDBReader
 			{
 				TPIRecord* record = _tpiStream.Records[i - _tpiStream.TypeIndexBegin];
 				var kind = (*record).Kind;
-				if (kind != TypeRecordKind.Structure && kind != TypeRecordKind.Class && kind != TypeRecordKind.Union)
+				if (kind != TypeRecordKind.Structure && kind != TypeRecordKind.Class && kind != TypeRecordKind.Union && kind != TypeRecordKind.Enum)
 				{
 					continue;
 				}
 
-				var flags = (*record).Class.Flags; // Class and union have the same offset for this field 
-				if ((flags & ClassFlags.FwdRef) == ClassFlags.FwdRef
-					|| (flags & ClassFlags.HasUniqueName) != ClassFlags.HasUniqueName)
+				var flags = (*record).Class.Flags; // Class, union and enum have fwdref at the same offset
+				if ((flags & ClassFlags.FwdRef) == ClassFlags.FwdRef)
+				{
+					continue;
+				}
+				// Structs/classes/unions require HasUniqueName to filter anonymous types; enums don't need it
+				if (kind != TypeRecordKind.Enum && (flags & ClassFlags.HasUniqueName) != ClassFlags.HasUniqueName)
 				{
 					continue;
 				}
@@ -318,6 +322,19 @@ namespace PDBReader
 				else if (kind == TypeRecordKind.Union)
 				{
 					var flags = (*record).Union.Flags;
+					if ((flags & ClassFlags.FwdRef) == ClassFlags.FwdRef)
+					{
+						var basicInfo = GetBasicTypeInfoInternal(i);
+						if (_byName.TryGetValue(basicInfo.Name, out var originalIndex))
+						{
+							_byFwdDeclIndex.Add(i, originalIndex);
+						}
+					}
+				}
+				else if (kind == TypeRecordKind.Enum)
+				{
+					// fwdref bit is at the same struct offset as LF_CLASS
+					var flags = (*record).Class.Flags;
 					if ((flags & ClassFlags.FwdRef) == ClassFlags.FwdRef)
 					{
 						var basicInfo = GetBasicTypeInfoInternal(i);
@@ -429,10 +446,9 @@ namespace PDBReader
 						underlying = GetBasicTypeInfo(basicInfo.RelatedTypeIndex);
 						return TypeBasicInfo.MakeModified(underlying, basicInfo.Modifiers, index);
 					case TypeRecordKind.Enum:
-						underlying = GetBasicTypeInfo(basicInfo.RelatedTypeIndex);
 						return TypeBasicInfo.MakeEnum(
 							Marshal.PtrToStringAnsi(basicInfo.Name) ?? "",
-							underlying.Size,
+							basicInfo.Size,
 							index
 							);
 					case TypeRecordKind.Array:

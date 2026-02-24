@@ -443,18 +443,35 @@ namespace CruncherSharp
 
 		private void LoadFunctionsForSymbol(SymbolInfo symbolInfo)
 		{
+			// Fast path: already loaded
 			if (symbolInfo.Functions != null)
-				return; // Already loaded
+				return;
 
-			symbolInfo.Functions = new List<SymbolFunctionInfo>();
-
-			var typeInfo = pdbFile.FindType(symbolInfo.Name, true);
-			if (typeInfo.HasValue)
+			// Double-checked lock: pdbFile reads are thread-safe (read-only data),
+			// but Functions assignment must be atomic to avoid duplicate work.
+			lock (symbolInfo)
 			{
-				var symFullInfo = pdbFile.GetFullTypeInfo(typeInfo.Value);
-				ProcessFunctions(symbolInfo, pdbFile, symFullInfo);
-				symbolInfo.SortFunctions();
+				if (symbolInfo.Functions != null)
+					return; // Loaded by another thread while we waited
+
+				symbolInfo.Functions = new List<SymbolFunctionInfo>();
+				var typeInfo = pdbFile.FindType(symbolInfo.Name, true);
+				if (typeInfo.HasValue)
+				{
+					var symFullInfo = pdbFile.GetFullTypeInfo(typeInfo.Value);
+					ProcessFunctions(symbolInfo, pdbFile, symFullInfo);
+					symbolInfo.SortFunctions();
+				}
 			}
+		}
+
+		/// <summary>
+		/// Thread-safe flat load: loads functions for this symbol only, no cascade.
+		/// Used by the parallel bulk loader in LoadAllFunctions.
+		/// </summary>
+		protected override void LoadFunctionsForSymbolOnly(SymbolInfo symbolInfo)
+		{
+			LoadFunctionsForSymbol(symbolInfo);
 		}
 	}
 }

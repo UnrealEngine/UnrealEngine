@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 
 namespace CruncherSharp
@@ -189,6 +191,58 @@ namespace CruncherSharp
 		protected virtual void EnsureFunctionsLoadedForSymbol(SymbolInfo symbolInfo)
 		{
 			// Default implementation does nothing - override in derived classes for lazy loading
+		}
+
+		/// <summary>
+		/// Loads functions for a single symbol without cascading to base/derived classes.
+		/// Override in derived classes to provide a thread-safe flat implementation.
+		/// </summary>
+		protected virtual void LoadFunctionsForSymbolOnly(SymbolInfo symbolInfo)
+		{
+			EnsureFunctionsLoadedForSymbol(symbolInfo);
+		}
+
+		/// <summary>
+		/// Loads functions for all symbols in parallel, then runs CheckOverride and CheckMasking on all of them.
+		/// </summary>
+		public bool LoadAllFunctions(object sender, DoWorkEventArgs e)
+		{
+			var worker = sender as BackgroundWorker;
+			var symbols = Symbols.Values.ToList();
+			int completed = 0;
+			int cancelledFlag = 0;
+
+			Parallel.ForEach(symbols, symbol =>
+			{
+				if (Volatile.Read(ref cancelledFlag) != 0)
+					return;
+				if (worker?.CancellationPending == true)
+				{
+					Volatile.Write(ref cancelledFlag, 1);
+					return;
+				}
+
+				LoadFunctionsForSymbolOnly(symbol);
+
+				int current = Interlocked.Increment(ref completed);
+				if (current % 500 == 0)
+					worker?.ReportProgress(current * 75 / symbols.Count, $"Loading functions: {current}/{symbols.Count}");
+			});
+
+			if (Volatile.Read(ref cancelledFlag) != 0 || worker?.CancellationPending == true)
+			{
+				e.Cancel = true;
+				return false;
+			}
+
+			worker?.ReportProgress(80, "Running function analysis...");
+			foreach (var symbol in symbols)
+			{
+				symbol.CheckOverride();
+				symbol.CheckMasking();
+			}
+			worker?.ReportProgress(100, $"Functions loaded for {symbols.Count} symbols");
+			return true;
 		}
 	}
 }
