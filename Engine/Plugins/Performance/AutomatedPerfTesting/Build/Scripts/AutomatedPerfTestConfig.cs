@@ -123,6 +123,24 @@ namespace AutomatedPerfTest
 		public string ZenStoreHost;
 
 		/// <summary>
+		/// The port of the Zen Server
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ZenStorePort")]
+		public string ZenStorePort;
+
+		/// <summary>
+		/// The project identifier for the Zen Server
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ZenStoreProject")]
+		public string ZenStoreProject;
+
+		/// <summary>
+		/// The platform identifier for the Zen Server
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ZenStorePlatform")]
+		public string ZenStorePlatform;
+
+		/// <summary>
 		/// Whether or not to run a test against a local Zen Server
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.DoLocalZenTest")]

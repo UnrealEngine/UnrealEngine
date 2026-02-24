@@ -34,7 +34,9 @@
     <Option Name="DefaultZenStreamingTargetTestList" DefaultValue="" Description="Default Zen Streaming Target test list"/>
     <Option Name="ZenStreamingTargetTestList" DefaultValue="$(DefaultZenStreamingTargetTestList)" Description="Zen Streaming tests to run on the target platform(s). Test1+Test2 etc"/>
 
-	<Property Name="ZenTestArgs" Value="-AutomatedPerfTest.DoBuildZenStreaming -AutomatedPerfTest.ZenStoreHost=&quot;$(ZenStoreHost)&quot;"/>
+	<Property Name="ZenTestArgs" Value="-AutomatedPerfTest.DoBuildZenStreaming"/>
+	<Property Name="ZenTestArgs" Value="$(ZenTestArgs) -AutomatedPerfTest.ZenStoreHost=&quot;$(ZenStoreHost)&quot;"/>
+	<Property Name="ZenTestArgs" Value="$(ZenTestArgs) -AutomatedPerfTest.ZenStorePort=&quot;$(ZenStorePort)&quot;"/>
 	<Property Name="ZenTestArgs" Value="$(ZenTestArgs) -AutomatedPerfTest.DoLocalZenTest" If="$(DoLocalZenTest)" />
 
     <!-- Aggregate Stubs -->
@@ -149,6 +151,8 @@
 						<Default>
 							<Property Name="ClientStageArguments" Value="$(ZenBuildArgs) -configuration=$(PackageConfigurations) -skipbuild -skipcook -stage -pak -NoCodeSign" />
 							<Command Name="BuildCookRun" Arguments="$(ClientStageArguments)" />
+							<!-- Copy project file for platforms requiring staged uproject - Required for host mounting -->
+							<Copy From="$(TargetProject)" To="$(ProjectOutputDirectory)/$(StagedPlatformFolder)/$(ProjectName)/$(ProjectName).uproject" If="ContainsItem('$(PlatformsRequiringStagedUproject)', '$(TargetPlatform)', '+')"/>
 						</Default>
 					</Switch>
 				</Node>
@@ -158,15 +162,16 @@
 					<Property Name="TargetDirectory" Value="$(ProjectOutputDirectory)/$(StagedPlatformFolder)"/>
 					<Expand Name="WriteArtifactMetadataFile" Type="staged-build" Platform="$(StagedPlatformFolder)" Configuration="$(PackageConfigurations)" ArtifactDir="$(TargetDirectory)" />
 					<Tag Files="$(TargetDirectory)/..." With="#Published Zen $(ProjectName) $(TargetPlatform) Files"/>
+					<Property Name="ZenArtifactMetadata" Value="cookPlatform=$(StagedPlatformFolder);dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)" />
 
 					<CreateCloudArtifact 
 						Name="$(ProjectName)-$(TargetPlatform)-Zen-Staged"
 						BuildGroup="$(BuildVersion)" 
 						Type="staged-build" 
 						BaseDir="$(TargetDirectory)" 
-						Metadata="cookPlatform=$(StagedPlatformFolder);dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)" 
+						Metadata="$(ZenArtifactMetadata)"
 						Project="$(TargetProject)" 
-						Platform="$(StagedPlatformFolder)" 
+						Platform="$(StagedPlatformFolder)-Zen" 
 						Files="#Published Zen $(ProjectName) $(TargetPlatform) Files"/>
 					<Delete Files="$(TargetDirectory)/artifactmetadata.json"/>
 				</Node>	 
@@ -225,7 +230,7 @@
 									Type="staged-build" 
 									OutputDir="$(ProjectOutputDirectory)/$(StagedPlatformFolder)" 
 									Project="$(TargetProject)" 
-									Platform="$(StagedPlatformFolder)" 
+									Platform="$(StagedPlatformFolder)-Zen" 
 									BuildGroup="$(BuildVersion)" 
 									AllowMultipleMatches="true"
 								/>
@@ -287,15 +292,13 @@
 
 								<!-- 'Requires' should be the package game and the publish folder is used; however some tests may require the editor ie: UE.TargetAutomation -->
 								<Node Name="$(TestNodeName)" Requires="$(PlatformEditorNodeName);$(ZenTestPrerequisites)" Annotations="$(NodeAnnotations)">
-									<Property Name="ZenHost" Value="$(ZenStoreHost)"/>
-									<Property Name="ZenHost" Value="127.0.0.1" If="$(DoLocalZenTest)"/>
 									<Property Name="ZenPlatform" Value="$(TargetPlatform)"/>
 									<Property Name="ZenPlatform" Value="Windows" If="'$(TargetPlatform)' == 'Win64'"/>
-									<Property Name="ZenArgs" Value="-ZenStoreHost=$(ZenHost) -clientargs=&quot;-ZenStorePort=$(ZenStorePort) -ZenStoreProject=$(SnapshotIdentifier) -ZenStorePlatform=$(ZenPlatform)&quot;" />
+									<Property Name="ZenArgs" Value="-AutomatedPerfTest.ZenStoreProject=&quot;$(SnapshotIdentifier)&quot; -AutomatedPerfTest.ZenStorePlatform=&quot;$(ZenPlatform)&quot;" />
 	
 									<!-- Launch a local Zen Server, import the snapshot, execute test, cleanup snapshot -->
 									<ZenLaunch Project="$(TargetProject)" If="$(DoLocalZenTest)" />
-									<ZenImportSnapshot Project="$(TargetProject)" RemoteZenHost="$(ZenHost)" RemoteZenPort="$(ZenStorePort)" SnapshotDescriptorFile="$(ZenSnapshotDescriptorFile)" DestinationProjectId="$(SnapshotIdentifier)" If="$(DoLocalZenTest)"/>
+									<ZenImportSnapshot Project="$(TargetProject)" RemoteZenHost="$(ZenStoreHost)" RemoteZenPort="$(ZenStorePort)" SnapshotDescriptorFile="$(ZenSnapshotDescriptorFile)" DestinationProjectId="$(SnapshotIdentifier)" If="$(DoLocalZenTest)"/>
 									<Command Name="RunUnreal" Arguments="-project=$(TargetProject) -test=&quot;$(TestNameBeforeParentheses)&quot; -platform=$(TargetPlatform) -configuration=$(TestConfiguration) -target=$(TargetName) $(GauntletBuildArg) $(GauntletTestArgs) $(TestArgumentsWithinParentheses) $(GauntletReportArgs) $(TestConfigArgs) $(ZenArgs)"/>
 								</Node>
 
