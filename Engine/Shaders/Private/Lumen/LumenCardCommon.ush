@@ -141,7 +141,7 @@ struct FLumenCardPageData
 	uint2 ResLevelSizeInTiles;
 
 	float2 SizeInTexels;
-	float2 PhysicalAtlasCoord;
+	uint2 PhysicalAtlasCoord;
 
 	float4 CardUVRect;
 	float4 PhysicalAtlasUVRect;
@@ -191,7 +191,7 @@ FLumenCardPageData GetLumenCardPageData(uint CardPageId)
 
 	// Derived properties
 	CardPageData.bMapped = CardPageData.SizeInTexels.x > 0;
-	CardPageData.PhysicalAtlasCoord = CardPageData.PhysicalAtlasUVRect.xy * LumenCardScene.PhysicalAtlasSize;
+	CardPageData.PhysicalAtlasCoord = uint2(CardPageData.PhysicalAtlasUVRect.xy * LumenCardScene.PhysicalAtlasSize + 0.5);
 	CardPageData.PhysicalAtlasUVTexelScale = LumenCardScene.InvPhysicalAtlasSize;
 
 	return CardPageData;
