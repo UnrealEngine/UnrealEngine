@@ -10,12 +10,16 @@
 #include "Animation/IAnimationSequenceCompiler.h"
 #include "AnimationModifier.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "EdGraph/EdGraphNode.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Factories/FbxAnimSequenceImportData.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchDefines.h"
+#include "RigVMCore/RigVMGraphFunctionHost.h"
+#include "RigVMHost.h"
+#include "RigVMModel/RigVMClient.h"
 #include "UObject/DevObjectVersion.h"
 
 namespace UE::PoseSearch
@@ -198,6 +202,8 @@ FArchive& FKeyBuilder::operator<<(FText& Value)
 
 FArchive& FKeyBuilder::TryAddDependency(UObject* Object)
 {
+	check(Object);
+
 	// @todo: add RF_NeedPostLoadSubobjects, RF_NeedInitialization, RF_NeedLoad, RF_WillBeLoaded? 
 	if (Object->HasAnyFlags(RF_NeedPostLoad))
 	{
@@ -493,6 +499,21 @@ bool FKeyBuilder::IsExcludedType(const UObject* Object)
 
 	// excluding ALL the UAnimNotify(s) except the PoseSearch ones
 	if (Object->IsA<UAnimNotify>() && !Object->IsA<UAnimNotify_PoseSearchBase>())
+	{
+		return true;
+	}
+
+	if (Object->IsA<UEdGraphNode>())
+	{
+		return true;
+	}
+	
+	if (Object->IsA<URigVMHost>() || Object->IsA<URigVM>())
+	{
+		return true;
+	}
+
+	if (Cast<IRigVMClientHost>(Object) || Cast<IRigVMGraphFunctionHost>(Object) || Cast<IRigVMClientExternalModelHost>(Object))
 	{
 		return true;
 	}
