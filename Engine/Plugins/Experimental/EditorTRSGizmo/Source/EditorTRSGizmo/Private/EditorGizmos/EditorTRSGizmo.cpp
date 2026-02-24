@@ -3737,7 +3737,7 @@ ETransformGizmoPartIdentifier UEditorTRSGizmo::GetPartForAxisList(const EAxisLis
 
 void UEditorTRSGizmo::InitializeScreenSpaceTranslate(const FInputDeviceRay& InPressPos)
 {
-	InteractionScreenCurrPos = InPressPos.ScreenPosition;
+	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
 	StartRotation = CurrentRotation = GetActiveTransform().GetRotation();
 	bInInteraction = true;
 	SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
@@ -3766,6 +3766,7 @@ void UEditorTRSGizmo::ResetDragTranslate(const FInputDeviceRay& DragPos)
 			// Axis Translate logic
 			OnClickReleaseTranslateAxis(DragPos);
 			OnClickPressAxis(DragPos);
+			OnDragStartTranslateAxis(DragPos);
 		}
 	}
 }
@@ -4981,6 +4982,8 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 		LocalAxisDirection,
 		CurrentTransform)
 	.GetSafeNormal();
+	
+	InteractionScreenStartPos = InteractionScreenCurrPos = PressPos.ScreenPosition;
 
 	// indirect manipulation uses a 2D approach instead as there's no guarantee to intersect a plane
 	// When using shift + drag we also use indirect manipulation
@@ -4990,8 +4993,6 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	}
 	else
 	{
-		InteractionScreenStartPos = InteractionScreenCurrPos = PressPos.ScreenPosition;
-
 		FVector::FReal HitDepth;
 		if (GetRayParamIntersectionWithInteractionPlane(PressPos, HitDepth))
 		{
