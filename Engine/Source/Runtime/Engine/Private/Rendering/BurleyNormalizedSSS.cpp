@@ -8,6 +8,7 @@ BurleyNormalizedSSS.cpp: Compute the transmition profile for Burley normalized S
 #include "Rendering/BurleyNormalizedSSS.h"
 #include "Math/Vector.h"
 #include "HAL/IConsoleManager.h"
+#include "Engine/SubsurfaceScatteringMath.h"
 
 static TAutoConsoleVariable<int32> CVarSSProfilesTransmissionUseLegacy(
 	TEXT("r.SSProfiles.Transmission.UseLegacy"),
@@ -20,35 +21,15 @@ static TAutoConsoleVariable<int32> CVarSSProfilesTransmissionUseLegacy(
 // estimated from the sampling interval, 1/TargetBufferSize(1/32) and MaxTransmissionProfileDistance. If any is changed, this parameter should be re-estimated.
 const float ProfileRadiusOffset = 0.06;
 
-inline float Burley_ScatteringProfile(float r, float A,float S, float L)
-{   //2PIR(r)r
-	float D = 1 / S;
-	float R = r / L;
-	const float Inv8Pi = 1.0 / (8 * UE_PI);
-	float NegRbyD = -R / D;
-	float RrDotR = A*FMath::Max((exp(NegRbyD) + exp(NegRbyD / 3.0)) / (D*L)*Inv8Pi, 0.0);
-	return RrDotR;
-}
-
-inline float Burley_TransmissionProfile(float r, float A, float S, float L)
-{   
-	//integration from t to infty
-	return 0.25* A * (exp(-S * r/L) + 3 * exp(-S * r / (3*L)));
-}
-
-
 inline FVector Burley_ScatteringProfile(float RadiusInMm, FLinearColor SurfaceAlbedo, FVector ScalingFactor, FLinearColor DiffuseMeanFreePathInMm)
 {  
-	return FVector(	Burley_ScatteringProfile(RadiusInMm, SurfaceAlbedo.R, ScalingFactor.X, DiffuseMeanFreePathInMm.R) ,
-					Burley_ScatteringProfile(RadiusInMm, SurfaceAlbedo.G, ScalingFactor.Y, DiffuseMeanFreePathInMm.G) ,
-					Burley_ScatteringProfile(RadiusInMm, SurfaceAlbedo.B, ScalingFactor.Z, DiffuseMeanFreePathInMm.B));
+	return SubsurfaceScattering::BurleyNormalized::DiffusionProfile(RadiusInMm, SurfaceAlbedo, ScalingFactor,DiffuseMeanFreePathInMm);
 }
 
 inline FLinearColor Burley_TransmissionProfile(float RadiusInMm, FLinearColor SurfaceAlbedo, FVector ScalingFactor, FLinearColor DiffuseMeanFreePathInMm)
 {
-	return FLinearColor(Burley_TransmissionProfile(RadiusInMm, SurfaceAlbedo.R, ScalingFactor.X, DiffuseMeanFreePathInMm.R),
-						Burley_TransmissionProfile(RadiusInMm, SurfaceAlbedo.G, ScalingFactor.Y, DiffuseMeanFreePathInMm.G),
-						Burley_TransmissionProfile(RadiusInMm, SurfaceAlbedo.B, ScalingFactor.Z, DiffuseMeanFreePathInMm.B));
+	FVector Transmission = SubsurfaceScattering::BurleyNormalized::TransmissionProfile(RadiusInMm, SurfaceAlbedo, ScalingFactor,DiffuseMeanFreePathInMm);
+	return FLinearColor(Transmission.X, Transmission.Y, Transmission.Z);
 }
 
 //--------------------------------------------------------------------------
@@ -73,64 +54,6 @@ void MapFallOffColor2SurfaceAlbedoAndDiffuseMeanFreePath(float FalloffColor, flo
 #endif
 }
 
-//-----------------------------------------------------------------
-// Functions should be identical on both cpu and gpu
-// Method 1: The light directly goes into the volume in a direction perpendicular to the surface.
-// Average relative error: 5.5% (reference to MC)
-float GetPerpendicularScalingFactor(float SurfaceAlbedo)
-{
-	// add abs() to match the formula in the original paper. 
-	return 1.85 - SurfaceAlbedo + 7 * FMath::Pow(FMath::Abs(SurfaceAlbedo - 0.8), 3);
-}
-
-FVector GetPerpendicularScalingFactor(FLinearColor SurfaceAlbedo)
-{
-	return FVector(GetPerpendicularScalingFactor(SurfaceAlbedo.R),
-		GetPerpendicularScalingFactor(SurfaceAlbedo.G),
-		GetPerpendicularScalingFactor(SurfaceAlbedo.B)
-	);
-}
-
-// Method 2: Ideal diffuse transmission at the surface. More appropriate for rough surface.
-// Average relative error: 3.9% (reference to MC)
-float GetDiffuseSurfaceScalingFactor(float SurfaceAlbedo)
-{
-	return 1.9 - SurfaceAlbedo + 3.5 * FMath::Pow(SurfaceAlbedo - 0.8, 2);
-}
-
-FVector GetDiffuseSurfaceScalingFactor(FLinearColor SurfaceAlbedo)
-{
-	return FVector(GetDiffuseSurfaceScalingFactor(SurfaceAlbedo.R),
-		GetDiffuseSurfaceScalingFactor(SurfaceAlbedo.G),
-		GetDiffuseSurfaceScalingFactor(SurfaceAlbedo.B)
-	);
-}
-
-// Method 3: The spectral of diffuse mean free path on the surface.
-// Avergate relative error: 7.7% (reference to MC)
-float GetSearchLightDiffuseScalingFactor(float SurfaceAlbedo)
-{
-	return 3.5 + 100 * FMath::Pow(SurfaceAlbedo - 0.33, 4);
-}
-
-FVector GetSearchLightDiffuseScalingFactor(FLinearColor SurfaceAlbedo)
-{
-	return FVector(GetSearchLightDiffuseScalingFactor(SurfaceAlbedo.R),
-		GetSearchLightDiffuseScalingFactor(SurfaceAlbedo.G),
-		GetSearchLightDiffuseScalingFactor(SurfaceAlbedo.B)
-	);
-}
-
-FLinearColor GetMeanFreePathFromDiffuseMeanFreePath(FLinearColor SurfaceAlbedo, FLinearColor DiffuseMeanFreePath)
-{
-	return DiffuseMeanFreePath * FLinearColor(GetPerpendicularScalingFactor(SurfaceAlbedo) / GetSearchLightDiffuseScalingFactor(SurfaceAlbedo));
-}
-
-FLinearColor GetDiffuseMeanFreePathFromMeanFreePath(FLinearColor SurfaceAlbedo, FLinearColor MeanFreePath)
-{
-	return MeanFreePath * FLinearColor(GetSearchLightDiffuseScalingFactor(SurfaceAlbedo) / GetPerpendicularScalingFactor(SurfaceAlbedo));
-}
-
 void ComputeMirroredBSSSKernel(FLinearColor* TargetBuffer, uint32 TargetBufferSize,
 	FLinearColor SurfaceAlbedo, FLinearColor DiffuseMeanFreePath, float ScatterRadius)
 {
@@ -140,7 +63,7 @@ void ComputeMirroredBSSSKernel(FLinearColor* TargetBuffer, uint32 TargetBufferSi
 	uint32 nNonMirroredSamples = TargetBufferSize;
 	int32 nTotalSamples = nNonMirroredSamples * 2 - 1;
 
-	FVector ScalingFactor = GetSearchLightDiffuseScalingFactor(SurfaceAlbedo);
+	FVector ScalingFactor = SubsurfaceScattering::BurleyNormalized::GetSearchLightDiffuseScalingFactor(SurfaceAlbedo);
 	// we could generate Out directly but the original code form SeparableSSS wasn't done like that so we convert it later
 	// .a is in mm
 	check(nTotalSamples < 64);
@@ -274,7 +197,7 @@ void ComputeTransmissionProfileBurley(FLinearColor* TargetBuffer, uint32 TargetB
 	static float MaxTransmissionProfileDistance = 5.0f; // See SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE in TransmissionCommon.ush
 	static float CmToMm = 10.0f;
 	//assuming that the volume albedo is the same to the surface albedo for transmission.
-	FVector ScalingFactor = GetSearchLightDiffuseScalingFactor(SurfaceAlbedo);
+	FVector ScalingFactor = SubsurfaceScattering::BurleyNormalized::GetSearchLightDiffuseScalingFactor(SurfaceAlbedo);
 
 	const float InvSize = 1.0f / TargetBufferSize;
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/SubsurfaceProfile.h"
+#include "Engine/SubsurfaceScatteringMath.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
@@ -80,9 +81,6 @@ void UpgradeSeparableToBurley(FSubsurfaceProfileStruct& Settings)
 	Settings.bEnableBurley = true;
 }
 
-// Match the magic number in BurleyNormalizedSSSCommon.ush
-const float Dmfp2MfpMagicNumber = 0.6f;
-
 void UpgradeDiffuseMeanFreePathToMeanFreePath(FSubsurfaceProfileStruct& Settings)
 {
 	// 1. Update dmfp to mean free path
@@ -90,8 +88,7 @@ void UpgradeDiffuseMeanFreePathToMeanFreePath(FSubsurfaceProfileStruct& Settings
 	
 	FLinearColor OldDmfp = Settings.MeanFreePathColor * Settings.MeanFreePathDistance;
 	
-	FLinearColor Mfp = GetMeanFreePathFromDiffuseMeanFreePath(Settings.SurfaceAlbedo, OldDmfp);
-	Mfp *= Dmfp2MfpMagicNumber;
+	FLinearColor Mfp = SubsurfaceScattering::BurleyNormalized::GetMeanFreePathFromDiffuseMeanFreePath(Settings.SurfaceAlbedo, OldDmfp);
 
 	Settings.MeanFreePathDistance = FMath::Max3(Mfp.R, Mfp.G, Mfp.B);
 	Settings.MeanFreePathColor = Mfp / Settings.MeanFreePathDistance;
@@ -411,7 +408,7 @@ void SetupSurfaceAlbedoAndDiffuseMeanFreePath(FLinearColor& SurfaceAlbedo, FLine
 	int32 SamplingSelectionMethod = FMath::Clamp(CVarSSProfilesSamplingChannelSelection.GetValueOnAnyThread(), 0, 1);
 	FLinearColor Distance = SamplingSelectionMethod == 0 ?
 		Dmfp															// 0: by max diffuse mean free path
-		: GetMeanFreePathFromDiffuseMeanFreePath(SurfaceAlbedo, Dmfp);	// 1: by max mean free path
+		: SubsurfaceScattering::BurleyNormalized::GetMeanFreePathFromDiffuseMeanFreePath(SurfaceAlbedo, Dmfp);	// 1: by max mean free path
 	//Store the value that corresponds to the largest Dmfp (diffuse mean free path) channel to A channel.
 	//This is an optimization to shift finding the max correspondence workload
 	//to CPU.
@@ -495,7 +492,8 @@ void FSubsurfaceProfileTexture::CreateTexture(FRHICommandListImmediate& RHICmdLi
 
 		if (Data.bEnableMeanFreePath)
 		{
-			DifffuseMeanFreePathInMm = GetDiffuseMeanFreePathFromMeanFreePath(Data.SurfaceAlbedo, Data.MeanFreePathColor * Data.MeanFreePathDistance) * CmToMm / Dmfp2MfpMagicNumber;
+			DifffuseMeanFreePathInMm = 
+				SubsurfaceScattering::BurleyNormalized::GetDiffuseMeanFreePathFromMeanFreePath(Data.SurfaceAlbedo, Data.MeanFreePathColor * Data.MeanFreePathDistance) * CmToMm;
 		}
 		else
 		{

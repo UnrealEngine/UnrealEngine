@@ -22,5 +22,7 @@ public:
     	static const auto Categories = { EAssetCategoryPaths::Material  / NSLOCTEXT("Material", "MaterialAssetSubMenu_Profiles", "Profiles") };
     	return Categories;
     }
+
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	// UAssetDefinition End
 };
