@@ -1325,7 +1325,7 @@ private:
 		__except(EXCEPTION_EXECUTE_HANDLER)
 		{
 			// The crash reporting thread crashed itself. Exit with a code that the out-of-process monitor will be able to pick up and report into analytics.
-			::exit(ECrashExitCodes::CrashReporterCrashed);
+			TerminateProcess(GetCurrentProcess(), (UINT)ECrashExitCodes::CrashReporterCrashed);
 		}
 #endif
 		return 0;

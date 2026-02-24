@@ -109,8 +109,8 @@ uint32 FRunnableThreadWin::GuardedRun()
 				// The crash handler crashed itself, exit with a code which the 
 				// out-of-process monitor will be able to pick up and report into 
 				// analytics.
-
-				::exit(ECrashExitCodes::CrashHandlerCrashed);
+				
+				TerminateProcess(GetCurrentProcess(), (UINT)ECrashExitCodes::CrashHandlerCrashed);
 			}
 		}
 #endif // !PLATFORM_SEH_EXCEPTIONS_DISABLED
