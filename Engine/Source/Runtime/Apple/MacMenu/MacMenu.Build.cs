@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
+[SupportedPlatforms("Mac")]
 public class MacMenu : ModuleRules
 {
     public MacMenu(ReadOnlyTargetRules Target) : base(Target)
