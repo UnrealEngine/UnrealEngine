@@ -4,13 +4,6 @@
 
 #if defined( PVS_STUDIO )
 
-	//PVS-Studio settings:
-	// v7.38 currently crashes using the new parser, use the old parser until resolved
-	//V_USE_OLD_PARSER
-
-	// PVS 7.39 false positive
-	//-V:NumSampledKeys:609
-
 	//-V::505,542,630,677,704,719,720,730,735,780,1002,1055,1062,1100
 	//-V:check(:501,547,560,605
 	//-V:checkSlow(:547

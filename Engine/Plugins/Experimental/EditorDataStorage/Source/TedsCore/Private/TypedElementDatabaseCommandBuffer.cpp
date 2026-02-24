@@ -122,7 +122,7 @@ namespace UE::Editor::DataStorage::Legacy
 		bool operator()(T& Command)
 		{
 			static_assert(sizeof(T) == 0, "Command requires either `RowHandle Row` or `TArrayView<RowHandle> Rows`.");
-		}
+		} //-V591
 	};
 
 	void FCommandBuffer::Clear(RowHandle Row)

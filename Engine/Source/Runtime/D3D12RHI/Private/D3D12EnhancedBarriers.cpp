@@ -1951,7 +1951,7 @@ D3D12_BARRIER_TYPE GetBarrierType()
 	{
 		static_assert(std::is_same_v<D3D12_BUFFER_BARRIER, T>, "Unknown barrier type");
 	}
-}
+} //-V591
 
 template <D3D12_BARRIER_TYPE TBarrierType>
 static auto FD3D12EnhancedBarriersBatcher::GetMemberArrayForBarrierType()

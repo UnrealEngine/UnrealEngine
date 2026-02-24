@@ -1925,6 +1925,7 @@ static void UnitTestMove(TConstArrayView<uint16> Pattern)
 	FUnitTestValue InputB { FVector4f(X, Y, Z, W), FVector4(X, Y, Z, W) };						\
 	UnitTestDot(InputA, InputB); } while(0)
 
+//-V:UNIT_TEST:567
 void UnitTest()
 {
 	UNIT_TEST_UNARY(-1, 2, -3, 4, Abs, FMath::Abs);

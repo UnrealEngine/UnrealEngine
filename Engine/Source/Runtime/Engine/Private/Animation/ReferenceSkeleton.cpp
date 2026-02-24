@@ -490,7 +490,7 @@ void FReferenceSkeleton::RebuildRefSkeleton(const USkeleton* Skeleton, bool bReb
 	}
 
 	const int32 NumVirtualBones = Skeleton ? Skeleton->GetVirtualBones().Num() : 0;
-	FinalRefBoneInfo = TArray<FMeshBoneInfo>(RawRefBoneInfo, NumVirtualBones);
+	FinalRefBoneInfo = TArray<FMeshBoneInfo>(RawRefBoneInfo, NumVirtualBones); //-V781
 	FinalRefBonePose = TArray<FTransform>(RawRefBonePose, NumVirtualBones);
 	FinalNameToIndexMap = RawNameToIndexMap;
 

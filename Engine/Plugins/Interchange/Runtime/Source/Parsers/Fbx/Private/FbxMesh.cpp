@@ -1063,7 +1063,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						int32 VertexColorMappingIndex = (VertexColorMappingMode == FbxLayerElement::eByControlPoint) ?
 							Mesh->GetPolygonVertex(PolygonIndex, CornerIndex) : (RealFbxVertexIndex);
 
-						int32 VectorColorIndex = (VertexColorReferenceMode == FbxLayerElement::eDirect) ?
+						int32 VectorColorIndex = (VertexColorReferenceMode == FbxLayerElement::eDirect) ? //-V516 PVS 7.41 bug
 							VertexColorMappingIndex : LayerElementVertexColor->GetIndexArray().GetAt(VertexColorMappingIndex);
 
 						FbxColor VertexColor = LayerElementVertexColor->GetDirectArray().GetAt(VectorColorIndex);
@@ -1083,7 +1083,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						//normals may have different reference and mapping mode than tangents and binormals
 						int NormalMapIndex = (NormalMappingMode == FbxLayerElement::eByControlPoint) ?
 							ControlPointIndex : RealFbxVertexIndex;
-						int NormalValueIndex = (NormalReferenceMode == FbxLayerElement::eDirect) ?
+						int NormalValueIndex = (NormalReferenceMode == FbxLayerElement::eDirect) ? //-V516 PVS 7.41 bug
 							NormalMapIndex : LayerElementNormal->GetIndexArray().GetAt(NormalMapIndex);
 
 						FbxVector4 TempValue = LayerElementNormal->GetDirectArray().GetAt(NormalValueIndex);
@@ -1095,7 +1095,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						{
 							int TangentMapIndex = (TangentMappingMode == FbxLayerElement::eByControlPoint) ?
 								ControlPointIndex : RealFbxVertexIndex;
-							int TangentValueIndex = (TangentReferenceMode == FbxLayerElement::eDirect) ?
+							int TangentValueIndex = (TangentReferenceMode == FbxLayerElement::eDirect) ? //-V516 PVS 7.41 bug
 								TangentMapIndex : LayerElementTangent->GetIndexArray().GetAt(TangentMapIndex);
 
 							TempValue = LayerElementTangent->GetDirectArray().GetAt(TangentValueIndex);
@@ -1105,7 +1105,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 
 							int BinormalMapIndex = (BinormalMappingMode == FbxLayerElement::eByControlPoint) ?
 								ControlPointIndex : RealFbxVertexIndex;
-							int BinormalValueIndex = (BinormalReferenceMode == FbxLayerElement::eDirect) ?
+							int BinormalValueIndex = (BinormalReferenceMode == FbxLayerElement::eDirect) ? //-V516 PVS 7.41 bug
 								BinormalMapIndex : LayerElementBinormal->GetIndexArray().GetAt(BinormalMapIndex);
 
 							TempValue = LayerElementBinormal->GetDirectArray().GetAt(BinormalValueIndex);
@@ -1254,7 +1254,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 						{
 							if (bSmoothingAvailable && SmoothingInfo && SmoothingMappingMode == FbxLayerElement::eByEdge)
 							{
-								int32 lSmoothingIndex = (SmoothingReferenceMode == FbxLayerElement::eDirect) ? EdgeIndex : SmoothingInfo->GetIndexArray().GetAt(EdgeIndex);
+								int32 lSmoothingIndex = (SmoothingReferenceMode == FbxLayerElement::eDirect) ? EdgeIndex : SmoothingInfo->GetIndexArray().GetAt(EdgeIndex); //-V516 PVS 7.41 bug
 								//Set the hard edges
 								int32 SmoothingFlag = SmoothingInfo->GetDirectArray().GetAt(lSmoothingIndex);
 								EdgeHardnesses[MatchEdgeId] = (SmoothingFlag == 0);

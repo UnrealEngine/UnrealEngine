@@ -237,7 +237,7 @@ std::vector<Camera*> loadCamerasJson(const std::string& path)
 
         const auto cam = carbonCamera.GetExtrinsics();
         Eigen::MatrixX<real_t> cameraTransform = Eigen::MatrixX<real_t>::Identity(4, 4);
-        cameraTransform.block<3, 4>(0, 0) = cam.template cast<real_t>();
+        cameraTransform.block<3, 4>(0, 0) = cam.template cast<real_t>(); //-V521
 
         camera->setWorldPosition(cameraTransform);
         calibCameras.push_back(camera);
@@ -273,7 +273,7 @@ std::vector<Camera*> loadCamerasXml(const std::string& path)
 
         Eigen::MatrixX<T> cam = carbonCamera.GetExtrinsics();
         Eigen::MatrixX<real_t> cameraTransform = Eigen::MatrixX<real_t>::Identity(4, 4);
-        cameraTransform.block<3, 4>(0, 0) = cam.template cast<real_t>();
+        cameraTransform.block<3, 4>(0, 0) = cam.template cast<real_t>(); //-V521
 
         camera->setWorldPosition(cameraTransform);
         calibCameras.push_back(camera);
