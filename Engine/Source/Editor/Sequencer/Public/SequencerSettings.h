@@ -142,11 +142,6 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnLoopStateChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnTimeDisplayFormatChanged);
 
-	//~ Begin UObject
-	virtual void PostLoad() override;
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	//~ End UObject
-
 	/** Gets the current auto change mode. */
 	UE_API EAutoChangeMode GetAutoChangeMode() const;
 	/** Sets the current auto change mode. */
@@ -528,9 +523,9 @@ public:
 	 */
 	UE_API void SetRestoreOriginalViewportOnCameraCutUnlock(bool bInRestoreOriginalViewportOnCameraCutUnlock);
 
-	/** Gets the tree view width percentage */
+	/** Gets the tree view width in pixels */
 	float GetTreeViewWidth() const { return TreeViewWidth; }
-	/** Sets the tree view width percentage */
+	/** Sets the tree view width in pixels */
 	UE_API void SetTreeViewWidth(float InTreeViewWidth);
 
 	/** Gets the saved view density */
@@ -906,8 +901,8 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category=General)
 	bool bRestoreOriginalViewportOnCameraCutUnlock;
 
-	/** The tree view width percentage */
-	UPROPERTY(config, EditAnywhere, Category = General)
+	/** The tree view width in pixels */
+	UPROPERTY(config, EditAnywhere, Category = General, meta = (ClampMin = "150", UIMin = "150"))
 	float TreeViewWidth;
 
 	UPROPERTY(config, EditAnywhere, Category = General)

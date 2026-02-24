@@ -107,23 +107,6 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	CurveEditorZoomScaling.MaxVerticalZoomOut = 10000;
 }
 
-void USequencerSettings::PostLoad()
-{
-	Super::PostLoad();
-
-	// Because we want to remove proportional outliner sizing,
-	// we need to convert the percentage to a pixel width
-	if (TreeViewWidth <= 1.f)
-	{
-		TreeViewWidth = SSequencer::DefaultOutlinerWidth;
-	}
-}
-
-void USequencerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
 EAutoChangeMode USequencerSettings::GetAutoChangeMode() const
 {
 	return AutoChangeMode;

@@ -4342,34 +4342,30 @@ FText SSequencer::GetSidebarSelectionDrawerToolTipText() const
 
 FOptionalSize SSequencer::GetOutlinerWidth() const
 {
-	const USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (!SequencerSettings)
-	{
-		return DefaultOutlinerWidth;
-	}
-
-	float ActualOutlinerWidth = TreeViewWidth;
-
-	if (OutlinerAndTrackAreaContent.IsValid())
-	{
-		const FGeometry& CachedGeometry = OutlinerAndTrackAreaContent->GetCachedGeometry();
-		const FVector2f LocalSize = CachedGeometry.GetLocalSize();
-
-		if (LocalSize.X > 0.f)
+	// Returns true if the geometry is valid and has non-zero dimensions
+	auto GetCachedLocalSize = [this](FVector2D& OutSize) -> bool
 		{
-			// Limit the outliner size to the parent size
-			const float MaxDynamicWidth = LocalSize.X - MinOutlinerWidth;
-			if (ActualOutlinerWidth > MaxDynamicWidth)
+			if (OutlinerAndTrackAreaContent.IsValid())
 			{
-				ActualOutlinerWidth = MaxDynamicWidth;
+				OutSize = OutlinerAndTrackAreaContent->GetCachedGeometry().GetLocalSize();
+				return OutSize.X > 0 || OutSize.Y > 0;
 			}
+			return false;
+		};
 
-			const float MinWidth = FMath::Min<float>(MaxDynamicWidth, MinOutlinerWidth);
-			return FMath::Clamp<float>(ActualOutlinerWidth, MinWidth, MaxDynamicWidth);
-		}
+	FVector2D LocalSize = FVector2D::ZeroVector;
+	if (GetCachedLocalSize(LocalSize))
+	{
+		// TreeViewWidth is set to SequencerSettings->GetTreeViewWidth() on first construct.
+		// If this is the old percentage value, we will need to convert it to a pixel width value.
+		const float WorkingWidth = FMath::Max(0.f, TreeViewWidth);
+		const bool bIsPercent = WorkingWidth > 0.f && WorkingWidth < 1.f;
+		const float PixelWidth = (LocalSize.X > 0.f && bIsPercent) ? WorkingWidth * LocalSize.X : WorkingWidth;
+		return FMath::Clamp<float>(PixelWidth, MinOutlinerWidth, LocalSize.X);
 	}
 
-	return FMath::Max<float>(ActualOutlinerWidth, MinOutlinerWidth);
+	// No reliable geometry yet
+	return FMath::Max<float>(TreeViewWidth, MinOutlinerWidth);
 }
 
 bool SSequencer::IsTransportControlsPoppedOut() const
