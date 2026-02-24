@@ -676,7 +676,10 @@ void UNiagaraGraph::PostLoad()
 
 		for (UEdGraphNode* Node : Nodes)
 		{
-			Node->ConditionalPostLoad();
+			if (ensureMsgf(Node, TEXT("Unexpected null node in niagara graph %s"), *GetPathName()))
+			{
+				Node->ConditionalPostLoad();
+			}
 		}
 		
 		for (UEdGraphNode* Node : Nodes)
