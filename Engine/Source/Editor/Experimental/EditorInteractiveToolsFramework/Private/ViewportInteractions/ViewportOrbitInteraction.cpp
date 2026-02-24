@@ -17,12 +17,12 @@ UViewportOrbitInteraction::UViewportOrbitInteraction()
 	
 	NormalBindings = FButtonBindings({
 		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
-    	FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false).Complexity(20)
+    	FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
 	});
 	
 	CameraLockedBindings = FButtonBindings({
 		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
-		FButtonBinding(EKeys::LeftAlt).Required(false).Complexity(20)
+		FButtonBinding(EKeys::LeftAlt).Required(false)
 	});
 	
 	ViewportClickDragBehavior->SetBindings(UViewportClickDragBehavior::FGetBindingsDelegate::CreateUObject(this, &UViewportOrbitInteraction::GetBindings));

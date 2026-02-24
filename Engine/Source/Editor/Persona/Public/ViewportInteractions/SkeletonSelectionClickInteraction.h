@@ -20,7 +20,9 @@ public:
 	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
 
 protected:
+	virtual void BuildBehaviors() override;
 	virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) override;
+	
 
 	TWeakPtr<FSkeletonSelectionEditMode> EditMode;
 };
@@ -35,4 +37,6 @@ class USkeletonSelectionRightClickInteraction
 public:
 	USkeletonSelectionRightClickInteraction();
 	
+protected:
+	virtual void BuildBehaviors() override;
 };

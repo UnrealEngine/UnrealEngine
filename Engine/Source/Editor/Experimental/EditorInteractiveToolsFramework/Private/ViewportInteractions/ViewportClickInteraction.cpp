@@ -8,32 +8,38 @@
 #include "SceneView.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
-UViewportClickInteraction::UViewportClickInteraction()
+void UViewportClickInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)
 {
-	USingleClickInputBehavior* SingleClickBehavior = NewObject<USingleClickInputBehavior>();
-	SingleClickBehavior->Initialize(this);
+	Super::Initialize(InViewportInteractionsBehaviorSource);
+	
+	BuildBehaviors();
+}
 
-	SingleClickBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::CLICK_PRIORITY);
-	SingleClickBehavior->SetAllowsCaptureStealing(true);
-	RegisterInputBehavior(SingleClickBehavior);
+void UViewportClickInteraction::BuildBehaviors()
+{
+	UViewportClickBehavior* ClickBehavior = NewObject<UViewportClickBehavior>();
+	ClickBehavior->Initialize(this);
+	
+	ClickBehavior->SetAllowsCaptureStealing(true);
+	RegisterInputBehavior(ClickBehavior);
 
-	SingleClickInputBehaviorWeak = SingleClickBehavior;
+	ClickBehaviorWeak = ClickBehavior;
 }
 
 FInputRayHit UViewportClickInteraction::IsHitByClick(const FInputDeviceRay& InClickPos)
 {
-	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
-	{
-		if (!ViewportInteractionBehaviorSource->IsGizmoDragging())
-		{
-			ViewportInteractionBehaviorSource->SetMouseCursorOverride(EMouseCursor::Crosshairs);
-		}
-	}
-
 	return FInputRayHit(0.0f);
 }
 
-void UViewportClickInteraction::OnClicked(const FInputDeviceRay& InClickPos)
+void UViewportClickInteraction::OnClickDown(const FInputDeviceRay& InClickPos)
+{
+	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		ViewportInteractionBehaviorSource->SetMouseCursorOverride(EMouseCursor::Crosshairs);
+	}
+}
+
+void UViewportClickInteraction::OnClickUp(const FInputDeviceRay& InClickPos)
 {
 	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -81,11 +87,19 @@ void UViewportClickInteraction::OnClicked(const FInputDeviceRay& InClickPos)
 			}
 		}
 	}
+	
+	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		ViewportInteractionBehaviorSource->ClearMouseCursorOverride();
+	}
 }
 
-FDeviceButtonState UViewportClickInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
+void UViewportClickInteraction::OnForceEndCapture()
 {
-	return Input.Mouse.Left;
+	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		ViewportInteractionBehaviorSource->ClearMouseCursorOverride();
+	}
 }
 
 FKey UViewportClickInteraction::GetMouseKey() const

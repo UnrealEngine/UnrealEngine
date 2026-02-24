@@ -139,16 +139,14 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 
 UFrustumSelectInteraction::UFrustumSelectInteraction()
 {
-	using namespace UE::Editor::ViewportInteractions;
-	
-	InteractionName = FrustumSelect;
+	InteractionName = UE::Editor::ViewportInteractions::FrustumSelect;
 
 	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
 	{
 		ClickDragBehavior->SetBindings({
-			FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+			UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
 			EKeys::LeftControl,
-			FButtonBinding(EKeys::LeftAlt).Complexity(20)
+			EKeys::LeftAlt
 		});
 	}
 }

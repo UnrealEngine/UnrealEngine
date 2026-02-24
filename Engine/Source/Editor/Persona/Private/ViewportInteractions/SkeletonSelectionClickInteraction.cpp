@@ -15,6 +15,21 @@ void USkeletonSelectionClickInteraction::Bind(TSharedPtr<FSkeletonSelectionEditM
 	EditMode = InEditMode;
 }
 
+void USkeletonSelectionClickInteraction::BuildBehaviors()
+{
+	Super::BuildBehaviors();
+	
+	using namespace UE::Editor::ViewportInteractions;
+	
+	ClickBehaviorWeak->SetBindings({
+		EKeys::LeftMouseButton,
+		FButtonBinding(EKeys::LeftControl).Required(false),
+		FButtonBinding(EKeys::LeftCommand).Required(false),
+		FButtonBinding(EKeys::LeftAlt).Required(false),
+		FButtonBinding(EKeys::LeftShift).Required(false)
+	});
+}
+
 FInputRayHit USkeletonSelectionClickInteraction::IsHitByClick(const FInputDeviceRay& ClickPos)
 {
 	if (IsEnabled())
@@ -36,6 +51,19 @@ USkeletonSelectionRightClickInteraction::USkeletonSelectionRightClickInteraction
 	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
 
 	MouseButton = EKeys::RightMouseButton;
+}
+
+void USkeletonSelectionRightClickInteraction::BuildBehaviors()
+{
+	Super::BuildBehaviors();
 	
-	SingleClickInputBehaviorWeak->SetUseRightMouseButton();
+	using namespace UE::Editor::ViewportInteractions;
+	
+	ClickBehaviorWeak->SetBindings({
+		EKeys::RightMouseButton,
+		FButtonBinding(EKeys::LeftControl).Required(false),
+		FButtonBinding(EKeys::LeftCommand).Required(false),
+		FButtonBinding(EKeys::LeftAlt).Required(false),
+		FButtonBinding(EKeys::LeftShift).Required(false)
+	});
 }

@@ -4,6 +4,7 @@
 
 #include "ViewportInteraction.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
+#include "Behaviors/ViewportClickBehavior.h"
 #include "ViewportClickInteraction.generated.h"
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
@@ -19,7 +20,6 @@ enum class EViewportClickButton : uint8
 } 
 
 class HHitProxy;
-class USingleClickInputBehavior;
 struct FViewportClick;
 
 /**
@@ -28,30 +28,34 @@ struct FViewportClick;
 UCLASS(MinimalAPI, Abstract)
 class UViewportClickInteraction
 	: public UViewportInteraction
-	, public IClickBehaviorTarget
+	, public IViewportClickBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UViewportClickInteraction();
-
-	// ~Begin IClickBehaviorTarget
+	UE_API virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
+	
+	// ~Begin IViewportClickBehaviorTarget
 	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& InClickPos) override;
-	UE_API virtual void OnClicked(const FInputDeviceRay& InClickPos) override;
-	// ~End IClickBehaviorTarget
+	UE_API virtual void OnClickDown(const FInputDeviceRay& InClickPos) override; 
+	UE_API virtual void OnClickUp(const FInputDeviceRay& InClickPos) override;
+	UE_API virtual void OnForceEndCapture() override;
+	
+	UE_API virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override {}
+	// ~End IViewportClickBehaviorTarget
 
 	FKey MouseButton = EKeys::LeftMouseButton;
 
 protected:
+	UE_API virtual void BuildBehaviors();
+
 	/** Override this function to provide custom functionality */
 	virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) {}
-
-	UE_API virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input);
 
 	UE_API FKey GetMouseKey() const;
 	UE_API virtual EInputEvent GetMouseEvent() const;
 
-	TWeakObjectPtr<USingleClickInputBehavior> SingleClickInputBehaviorWeak;
+	TWeakObjectPtr<UViewportClickBehavior> ClickBehaviorWeak;
 };
 
 #undef UE_API

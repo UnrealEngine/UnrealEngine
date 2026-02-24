@@ -110,7 +110,7 @@ void FButtonBindings::ProcessBindingChord(EInputStage Stage, const FInputDeviceS
 	
 	const bool bRequired = Stage == EInputStage::Start ? Binding.bRequiredToStart : Binding.bRequiredToContinue;
 	
-#define CHECK_REQUIRED(value) if (value) { OutComplexity += Binding.ButtonComplexity; } else if (bRequired) { OutComplexity = INDEX_NONE; return; }
+#define CHECK_REQUIRED(value) if (value) { ++OutComplexity; } else if (bRequired) { OutComplexity = INDEX_NONE; return; }
 
 	CHECK_REQUIRED(State.bDown);
 	

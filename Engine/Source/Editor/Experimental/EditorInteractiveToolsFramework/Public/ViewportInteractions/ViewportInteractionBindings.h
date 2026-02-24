@@ -34,13 +34,6 @@ struct FButtonBinding
 	FInputChord Chord;
 	TWeakPtr<FUICommandInfo> Command;
 	
-	/**
-	 * The complexity value of each activated button.
-	 * This feature is present as an interim patch for the purposes of bespoke priority hacks.
-	 * Modifying complexity like this is high-odor system smell. This WILL go away. 
-	 */
-	int32 ButtonComplexity = 1;
-	
 	// TODO: These could be a flag-based enum, or just bitwise values
 	/** This button must be down for the behavior begin capture. */
 	bool bRequiredToStart = true;
@@ -71,12 +64,6 @@ struct FButtonBinding
 	FButtonBinding& RequiredToContinue(bool bRequired = true)
 	{
 		bRequiredToContinue = bRequired;
-		return *this;
-	}
-	
-	FButtonBinding& Complexity(int32 InComplexityMultiplier)
-	{
-		ButtonComplexity = InComplexityMultiplier;
 		return *this;
 	}
 };

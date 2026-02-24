@@ -29,14 +29,11 @@ void UViewportClickDragBehavior::SetDragConfirmedPriority(FInputCapturePriority 
 
 FInputCapturePriority UViewportClickDragBehavior::GetPriority()
 {
-	FInputCapturePriority BasePriority = DefaultPriority;
-	
-	if (HasMovedEnoughForDrag())
+	if (const FInputCapturePriority* Priority = CachedCapturePriority.GetPtrOrNull())
 	{
-		BasePriority = DragConfirmedPriority;
+		return *Priority;
 	}
-	
-	return BasePriority.MakeHigher(ActiveBindingComplexity);
+	return Super::GetPriority();
 }
 
 FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDeviceState& InInputState)
@@ -45,8 +42,8 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 
 	if (!MouseTraveledDistance.IsSet())
 	{
-		ActiveBindingComplexity = GetBindings().GetBindingComplexity(UE::Editor::ViewportInteractions::EInputStage::Start, InInputState);
-		if (ActiveBindingComplexity > 0)
+		CachedCapturePriority = GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage::Start, InInputState);
+		if (CachedCapturePriority.IsSet())
 		{
 			// Make sure behavior knows we are not dragging yet
 			bDragging = false;
@@ -66,8 +63,8 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 	{
 		if (InInputState.IsFromDevice(EInputDevices::Mouse))
 		{
-			ActiveBindingComplexity = GetBindings().GetBindingComplexity(UE::Editor::ViewportInteractions::EInputStage::Continue, InInputState);
-			if (ActiveBindingComplexity <= 0)
+			CachedCapturePriority = GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage::Continue, InInputState);
+			if (!CachedCapturePriority.IsSet())
 			{
 				MouseTraveledDistance = TOptional<float>();
 				return FInputCaptureRequest::Ignore();
@@ -81,7 +78,7 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 	if (!HitResult.bHit)
 	{
 		MouseTraveledDistance = TOptional<float>();
-		ActiveBindingComplexity = 0;
+		CachedCapturePriority.Reset();
 		return FInputCaptureRequest::Ignore();
 	}
 	
@@ -115,7 +112,8 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 		OnStateUpdatedInternal(InputState);
 	}
 	
-	if (GetBindings().GetBindingComplexity(UE::Editor::ViewportInteractions::EInputStage::Continue, InputState) <= 0)
+	CachedCapturePriority = GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage::Continue, InputState);
+	if (!CachedCapturePriority.IsSet())
 	{
 		if (bDragging)
 		{
@@ -145,7 +143,7 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 void UViewportClickDragBehavior::ForceEndCapture(const FInputCaptureData& CaptureData)
 {
 	MouseTraveledDistance = TOptional<float>();
-	ActiveBindingComplexity = 0;
+	CachedCapturePriority.Reset();
 
 	if (bDragging)
 	{
@@ -247,4 +245,22 @@ const UE::Editor::ViewportInteractions::FButtonBindings& UViewportClickDragBehav
 		return GetBindingsDelegate.Execute();
 	}
 	return Bindings;
+}
+
+TOptional<FInputCapturePriority> UViewportClickDragBehavior::GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage Stage, const FInputDeviceState& InputState) const
+{
+	FInputCapturePriority BasePriority = DefaultPriority;
+	
+	if (HasMovedEnoughForDrag())
+	{
+		BasePriority = DragConfirmedPriority;
+	}
+	
+	const int32 Complexity = GetBindings().GetBindingComplexity(Stage, InputState);
+	if (Complexity <= 0)
+	{
+		return TOptional<FInputCapturePriority>();
+	}
+	
+	return BasePriority.MakeHigher(Complexity * UE::Editor::ViewportInteractions::BINDING_COMPLEXITY_PRIORITY_STEP);
 }

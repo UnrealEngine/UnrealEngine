@@ -29,9 +29,32 @@ constexpr int RightMouseButtonMod = 5;
 constexpr int MiddleMouseButtonMod = 6;
 
 static constexpr int VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY - 5;
-static constexpr int DRAG_CONFIRMED_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + 5;
-static constexpr int CLICK_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + 10;
-static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + 15;
+
+/*
+ * Binding complexity is chosen so that "tool" behaviors win out over viewport interactions on the same complexity footing.
+ * Tool priority in this diagram is assumed to have a grandfathered single point of complexity.
+ *
+ * These statements should be true:
+ *		- A tool beats an unmodified click.
+ *		- A modified click can beat a tool.
+ *		- An unmodified drag loses to a click until it is confirmed.
+ *		- A modified, unconfirmed drag can beat an unmodified click.
+ *
+ *     |--   Tool
+ *      |--  Click
+ *   |--|--  Modified Click
+ *       |-- Drag (unconfirmed)
+ *    |--|-- Drag confirmed (or modified unconfirmed drag)
+ * |--|--|-- Modified drag confirmed
+ *
+ * BINDING_COMPLEXITY_PRIORITY_STEP can be increased to give more wiggle room.
+ * Making it cleanly divisible by 3 gives wiggle room within configurations.  
+ */
+static constexpr int BINDING_COMPLEXITY_PRIORITY_THIRD_STEP = 3;
+static constexpr int BINDING_COMPLEXITY_PRIORITY_STEP = BINDING_COMPLEXITY_PRIORITY_THIRD_STEP * 3;
+static constexpr int CLICK_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + BINDING_COMPLEXITY_PRIORITY_STEP + BINDING_COMPLEXITY_PRIORITY_THIRD_STEP;
+static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + BINDING_COMPLEXITY_PRIORITY_STEP + BINDING_COMPLEXITY_PRIORITY_THIRD_STEP * 2;
+static constexpr int DRAG_CONFIRMED_PRIORITY = DRAG_PRIORITY - BINDING_COMPLEXITY_PRIORITY_STEP;
 
 /**
  * Possible types of Viewport Interactions.

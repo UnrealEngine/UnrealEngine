@@ -95,7 +95,25 @@ void ProcessClick(FEditorViewportClient* InEditorViewportClient, const FViewport
 ULevelViewportClickSelection::ULevelViewportClickSelection()
 {
 	InteractionName = TEXT("Level Viewport Click Selection");
-	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
+    Groups = { UE::Editor::ViewportInteractions::ViewportClick };
+}
+
+void ULevelViewportClickSelection::BuildBehaviors()
+{
+	Super::BuildBehaviors();
+
+	using namespace UE::Editor::ViewportInteractions;
+	
+	if (UViewportClickBehavior* ClickBehavior = ClickBehaviorWeak.Get())
+	{
+		ClickBehavior->SetBindings({
+			EKeys::LeftMouseButton,
+			FButtonBinding(EKeys::LeftControl).Required(false),
+			FButtonBinding(EKeys::LeftCommand).Required(false),
+			FButtonBinding(EKeys::LeftAlt).Required(false),
+			FButtonBinding(EKeys::LeftShift).Required(false)
+		});
+	}
 }
 
 void ULevelViewportClickSelection::ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View)
@@ -110,27 +128,44 @@ ULevelViewportClickContextMenu::ULevelViewportClickContextMenu()
 	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
 
 	MouseButton = EKeys::RightMouseButton;
+}
 
-	if (TStrongObjectPtr<USingleClickInputBehavior> SingleClickInputBehavior = SingleClickInputBehaviorWeak.Pin())
+void ULevelViewportClickContextMenu::BuildBehaviors()
+{
+	Super::BuildBehaviors();
+	
+	using namespace UE::Editor::ViewportInteractions;
+	
+	if (UViewportClickBehavior* ClickBehavior = ClickBehaviorWeak.Get())
 	{
-		SingleClickInputBehavior->SetUseRightMouseButton();
+		ClickBehavior->SetBindings({
+			EKeys::RightMouseButton,
+			FButtonBinding(EKeys::LeftControl).Required(false),
+			FButtonBinding(EKeys::LeftCommand).Required(false),
+			FButtonBinding(EKeys::LeftAlt).Required(false),
+			FButtonBinding(EKeys::LeftShift).Required(false)
+		});
 	}
 }
 
 ULevelViewportSetPivot::ULevelViewportSetPivot()
 {
-	InteractionName = TEXT("Level Viewport Middle Click");
+	InteractionName = TEXT("Level Viewport Set Pivot");
 	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
 
 	MouseButton = EKeys::MiddleMouseButton;
+}
 
-	if (TStrongObjectPtr<USingleClickInputBehavior> SingleClickInputBehavior = SingleClickInputBehaviorWeak.Pin())
+void ULevelViewportSetPivot::BuildBehaviors()
+{
+	Super::BuildBehaviors();
+
+	if (UViewportClickBehavior* ClickBehavior = ClickBehaviorWeak.Get())
 	{
-		SingleClickInputBehavior->SetUseMiddleMouseButton();
-		SingleClickInputBehavior->ModifierCheckFunc = [](const FInputDeviceState& InputDeviceState)
-		{
-			return InputDeviceState.bAltKeyDown;
-		};
+		ClickBehavior->SetBindings({
+			EKeys::MiddleMouseButton,
+			EKeys::LeftAlt
+		});
 	}
 }
 
@@ -145,14 +180,28 @@ void ULevelViewportSetPivot::ProcessClick_Internal(const FViewportClick& InViewp
 	}
 }
 
+TOptional<FInputCapturePriority> ULevelViewportDoubleClickBehavior::GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage Stage, const FInputDeviceState& InputState) const
+{
+	if (InputState.Mouse.Left.bDoubleClicked)
+	{
+		return FInputCapturePriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 1);
+	}
+	return TOptional<FInputCapturePriority>();
+}
+
 ULevelViewportDoubleClick::ULevelViewportDoubleClick()
 {
-	UDoubleClickInputBehavior* DoubleClickInputBehavior = NewObject<UDoubleClickInputBehavior>();
-	DoubleClickInputBehavior->Initialize(this);
-	DoubleClickInputBehavior->SetDefaultPriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 1);
-
 	InteractionName = TEXT("Level Viewport Double Click");
-	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
+    Groups = { UE::Editor::ViewportInteractions::ViewportClick };
+}
 
-	RegisterInputBehavior(DoubleClickInputBehavior);
+void ULevelViewportDoubleClick::BuildBehaviors()
+{
+	ULevelViewportDoubleClickBehavior* ClickBehavior = NewObject<ULevelViewportDoubleClickBehavior>();
+	ClickBehavior->Initialize(this);
+	
+	ClickBehavior->SetAllowsCaptureStealing(true);
+	RegisterInputBehavior(ClickBehavior);
+
+	ClickBehaviorWeak = ClickBehavior;
 }

@@ -130,10 +130,12 @@ protected:
 
 	virtual void OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState);
 	
+	bool HasMovedEnoughForDrag() const;
+	const UE::Editor::ViewportInteractions::FButtonBindings& GetBindings() const;
+	UE_API virtual TOptional<FInputCapturePriority> GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage Stage, const FInputDeviceState& InputState) const;
+	
 	/** Distance after which a drag is considered such */
 	float DragDistanceThreshold = 2.0f;
-	
-	bool HasMovedEnoughForDrag() const;
 	
 	/** Cached cursor position */
 	FVector2D MouseDownPosition;
@@ -156,9 +158,8 @@ protected:
 
 	UE::Editor::ViewportInteractions::FButtonBindings Bindings;
 	FGetBindingsDelegate GetBindingsDelegate;
-	const UE::Editor::ViewportInteractions::FButtonBindings& GetBindings() const;
 	
-	int32 ActiveBindingComplexity = 0;
+	TOptional<FInputCapturePriority> CachedCapturePriority;
 
 	/** True when capturing and dragging */
 	bool bDragging = false;

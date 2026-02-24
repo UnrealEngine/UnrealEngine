@@ -20,6 +20,7 @@ public:
 	UE_API ULevelViewportClickSelection();
 
 protected:
+	UE_API virtual void BuildBehaviors() override;
 	UE_API virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) override;
 };
 
@@ -33,6 +34,9 @@ class ULevelViewportClickContextMenu : public ULevelViewportClickSelection
 
 public:
 	UE_API ULevelViewportClickContextMenu();
+	
+protected:
+	UE_API virtual void BuildBehaviors() override;
 };
 
 /**
@@ -47,7 +51,18 @@ public:
 	UE_API ULevelViewportSetPivot();
 	
 protected:
+	UE_API virtual void BuildBehaviors() override;
+	
 	UE_API virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) override;
+};
+
+UCLASS(MinimalAPI)
+class ULevelViewportDoubleClickBehavior : public UViewportClickBehavior
+{
+	GENERATED_BODY()
+
+protected:
+	UE_API virtual TOptional<FInputCapturePriority> GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage Stage, const FInputDeviceState& InputState) const;
 };
 
 /**
@@ -65,6 +80,9 @@ public:
 	{
 		return IE_DoubleClick;
 	}
+	
+protected:
+	UE_API virtual void BuildBehaviors() override; 
 };
 
 #undef UE_API
