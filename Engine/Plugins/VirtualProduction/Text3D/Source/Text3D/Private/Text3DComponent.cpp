@@ -668,6 +668,16 @@ UText3DRendererBase* UText3DComponent::GetTextRenderer() const
 	return TextRenderer;
 }
 
+UText3DRendererBase* UText3DComponent::GetTextRenderer(TSubclassOf<UText3DRendererBase> InRendererClass) const
+{
+	if (!TextRenderer || !InRendererClass.Get())
+	{
+		return nullptr;
+	}
+	
+	return TextRenderer->IsA(InRendererClass.Get()) ? TextRenderer : nullptr;
+}
+
 UText3DTokenExtensionBase* UText3DComponent::GetTokenExtension(TSubclassOf<UText3DTokenExtensionBase> InExtensionClass)
 {
 	if (!TokenExtension || !InExtensionClass.Get())

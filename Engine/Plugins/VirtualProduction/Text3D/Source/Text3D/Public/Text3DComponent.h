@@ -282,6 +282,9 @@ public:
 	
 	TEXT3D_API UText3DRendererBase* GetTextRenderer() const;
 
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InRendererClass"))
+	UText3DRendererBase* GetTextRenderer(TSubclassOf<UText3DRendererBase> InRendererClass) const;
+
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
 	UText3DTokenExtensionBase* GetTokenExtension(TSubclassOf<UText3DTokenExtensionBase> InExtensionClass);
 	
