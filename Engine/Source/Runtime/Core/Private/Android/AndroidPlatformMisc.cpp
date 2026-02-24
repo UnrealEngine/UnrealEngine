@@ -25,7 +25,6 @@
 #include "HAL/PlatformMallocCrash.h"
 #include "Android/AndroidJavaMessageBox.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
-#include "Unix/UnixPlatformGuid.h"
 
 #include "Misc/Parse.h"
 #include "Internationalization/Regex.h"
@@ -1104,26 +1103,81 @@ bool FAndroidMisc::SupportsLocalCaching()
 
 }
 
+static int SysGetRandomSupported = -1;
+
+// http://man7.org/linux/man-pages/man2/getrandom.2.html
+// getrandom() was introduced in version 3.17 of the Linux kernel
+//   and glibc version 2.25.
+
+// Check known platforms if SYS_getrandom isn't defined
+#if !defined(SYS_getrandom)
+	#if PLATFORM_CPU_X86_FAMILY
+		#define SYS_getrandom 318
+	#elif PLATFORM_CPU_ARM_FAMILY
+		#define SYS_getrandom 278
+	#endif
+#endif // !defined(SYS_getrandom)
+
+namespace
+{
+#if defined(SYS_getrandom)
+
+#if !defined(GRND_NONBLOCK)
+	#define GRND_NONBLOCK 0x0001
+#endif
+
+	int SysGetRandom(void *buf, size_t buflen)
+	{
+		if (SysGetRandomSupported < 0)
+		{
+			int Ret = syscall(SYS_getrandom, buf, buflen, GRND_NONBLOCK);
+
+			// If -1 is returned with ENOSYS, kernel doesn't support getrandom
+			SysGetRandomSupported = ((Ret == -1) && (errno == ENOSYS)) ? 0 : 1;
+		}
+
+		return SysGetRandomSupported ?
+			syscall(SYS_getrandom, buf, buflen, GRND_NONBLOCK) : -1;
+	}
+
+#else
+
+	int SysGetRandom(void *buf, size_t buflen)
+	{
+		return -1;
+	}
+
+#endif // !SYS_getrandom
+}
+
 /**
- * Try to use the Unix/Linux method, clock_gettime() & getrandom(), which would be the fastest, otherwise fall back to 
+ * Try to use SYS_getrandom which would be the fastest, otherwise fall back to 
  * use /proc/sys/kernel/random/uuid to get GUID; do NOT use JNI since this may be called too early
  */
-void FAndroidMisc::CreateGuid(struct FGuid& Result)
+void  FAndroidMisc::CreateGuid(struct FGuid& Result)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FGenericPlatformMisc_CreateGuid);
 
-	static bool bUnixMethodOK = true;
+	static bool bGetRandomFailed = false;
 	static bool bProcUUIDFailed = false;
 
-	if (bUnixMethodOK) [[likely]]
+	if (!bGetRandomFailed)
 	{
-		Result = FUnixPlatformGuid::CreateGuidFromTimeAndRandom();
-		if (Result.IsValid()) [[likely]]
+		int BytesRead = SysGetRandom(&Result, sizeof(Result));
+
+		if (BytesRead == sizeof(Result))
 		{
+			// https://tools.ietf.org/html/rfc4122#section-4.4
+			// https://en.wikipedia.org/wiki/Universally_unique_identifier
+			//
+			// The 4 bits of digit M indicate the UUID version, and the 1â€“3
+			//   most significant bits of digit N indicate the UUID variant.
+			// xxxxxxxx-xxxx-Mxxx-Nxxx-xxxxxxxxxxxx
+			Result[1] = (Result[1] & 0xffff0fff) | 0x00004000; // version 4
+			Result[2] = (Result[2] & 0x3fffffff) | 0x80000000; // variant 1
 			return;
 		}
-
-		bUnixMethodOK = false;
+		bGetRandomFailed = true;
 	}
 
 #define FROM_HEX(_a) ( (_a) <= '9' ? (_a) - '0' : (_a) <= 'F' ?  (_a) - 'A' + 10 : (_a) - 'a' + 10 )
