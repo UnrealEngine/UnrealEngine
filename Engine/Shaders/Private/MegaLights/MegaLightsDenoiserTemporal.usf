@@ -38,7 +38,7 @@ Texture2D<float4> MegaLightsNormalAndShading;
 Texture2D<half3> DiffuseLightingHistoryTexture;
 Texture2D<half3> SpecularLightingHistoryTexture;
 Texture2D<half4> LightingMomentsHistoryTexture;
-Texture2D<half> NumFramesAccumulatedHistoryTexture;
+Texture2D<UNORM float> NumFramesAccumulatedHistoryTexture;
 Texture2D<uint> EncodedHistoryScreenCoordTexture;
 Texture2D<uint> PackedPixelDataTexture;
 
