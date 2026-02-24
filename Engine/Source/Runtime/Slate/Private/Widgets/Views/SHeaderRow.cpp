@@ -954,7 +954,7 @@ void SHeaderRow::RegenerateWidgets()
 						.SizeRule(SSplitter::SizeToContent)
 						[
 							SNew(SBox)
-							.WidthOverride(SomeColumn.GetWidth())
+							.WidthOverride(SomeColumn.GetWidth() - SplitterHandleSize)
 							[
 								NewHeader
 							]
@@ -1052,9 +1052,9 @@ void SHeaderRow::RegenerateWidgets()
 
 				case EColumnSizeMode::FillSized:
 				{
-					auto GetColumnWidthAsOptionalSize = [&SomeColumn]() -> FOptionalSize
+					auto GetColumnWidthAsOptionalSize = [&SomeColumn, SplitterHandleSizeCopy = SplitterHandleSize]() -> FOptionalSize
 					{
-						const float DesiredWidth = SomeColumn.GetWidth();
+						const float DesiredWidth = SomeColumn.GetWidth() - SplitterHandleSizeCopy;
 						return FOptionalSize(DesiredWidth);
 					};
 
