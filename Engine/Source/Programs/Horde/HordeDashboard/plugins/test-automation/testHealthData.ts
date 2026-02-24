@@ -337,6 +337,50 @@ export class TestHealthItem {
     get fetchingRecipes() {
         return this.handler.queryRecipesLoading;
     }
+
+    getAsArray(usersInfo?: UsersInfoCache): string[] {
+        return [
+            this.name,
+            this.stream,
+            this.health.toString(),
+            this.timings?.latestCompletedRun?.toISOString() ?? "",
+            this.cadence.toString(),
+            this.team ?? "",
+            this.profile ?? "",
+            this.harness ?? "",
+            this.intent ?? "",
+            this.notes ?? "",
+            usersInfo?.getInfo(this.owner)?.name ?? this.owner ?? "",
+            this.customers?.map(c => usersInfo?.getInfo(c)?.name ?? c).join(', ') ?? "",
+            this.notification ?? "",
+            this.underAudit.toString(),
+            this.lastAuditDate?.toISOString() ?? "",
+            usersInfo?.getInfo(this.user)?.name ?? this.user ?? "",
+            this.userInputDate?.toISOString() ?? "",
+        ];
+    }
+    
+    static getFields() {
+        return [
+            'Name',
+            'Stream',
+            'Health',
+            'Latest Completed Run',
+            'Cadence',
+            'Team',
+            'Profile',
+            'Harness',
+            'Intent',
+            'Notes',
+            'Owner',
+            'Customers',
+            'Notification',
+            'Under Audit',
+            'Last Audit Date',
+            'User',
+            'User Input Date',
+        ];
+    }
 }
 
 export class UsersInfoCache {
@@ -358,7 +402,7 @@ export class UsersInfoCache {
 
     getInfo(userId?: string) {
         return this.cache.get(userId);
-    } 
+    }
 
     private cache : Map<string | undefined, GetUserResponse>;
 }

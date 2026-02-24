@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, TooltipDelay, Link, IRenderFunction, IDetailsHeaderProps, Sticky, StickyPositionType, ScrollablePane } from "@fluentui/react";
+import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, TooltipDelay, Link, IRenderFunction, IDetailsHeaderProps, Sticky, StickyPositionType, ScrollablePane, IContextualMenuProps } from "@fluentui/react";
 import { MetadataRef, TestDataHandler, TestNameRef, TestSessionResult } from "./testData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react-lite";
@@ -15,6 +15,7 @@ import { booleanColors, cadenceColors, cadenceOrders, healthColors, healthStars,
 import { GetUserResponse, DeepLinkResponse } from "horde/backend/Api";
 import { errorDialogStore } from "horde/components/error/ErrorStore";
 import backend from "horde/backend";
+import { downloadCsv } from "horde/base/utilities/csvDownload";
 
 /// Colors
 const profileColors = new DomainNameColors();
@@ -540,6 +541,37 @@ type DeepLinkState = {
         isFetching?: boolean;
         url?: string;
     };
+}
+
+const ToolsMenu: React.FC<{items: TestHealthItem[]}> = ({items}) => {
+
+    const options: IContextualMenuProps = {
+        items: [
+            {
+                key: 'export',
+                text: 'Export as CSV',
+                iconProps: {iconName: 'DownloadDocument'},
+                onClick: () => {
+                    downloadCsv(
+                        items.map(item => item.getAsArray(usersInfoCache)),
+                        'test-health.csv',
+                        TestHealthItem.getFields()
+                    );
+                }
+            },
+        ],
+    }
+
+    return  <IconButton
+                iconProps={{iconName: "ColumnOptions"}}
+                menuProps={options}
+                style={{
+                    fontSize:16, height: 28,
+                    border: '1px solid', borderColor: dashboard.darktheme ? "#4D4C4B" : "#6D6C6B", borderRadius: 4,
+                    backgroundColor: dashboard.darktheme ? "rgba(255, 255, 255, 0.1)" : "",
+                    color: dashboard.darktheme ? 'white' : 'grey'
+                }}
+            />
 }
 
 export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataHandler, onUpdateItem: (item: TestHealthItem) => void }> = observer(({ test, handler, onUpdateItem }) => {
@@ -1134,6 +1166,11 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
                             layoutMode={DetailsListLayoutMode.justified}
                         />
                     </ScrollablePane>
+                }
+                { !handler.queryAuditsLoading && 
+                    <Stack horizontalAlign='end' style={{ position: "absolute", right: 24, top: 8, zIndex: 1000 }} tokens={{childrenGap: 8}}>
+                        <ToolsMenu items={healthListState.items} />
+                    </Stack>
                 }
                 { handler.queryAuditsLoading &&
                     <Stack horizontalAlign='center' style={{ width: "100%", position: "absolute", top: 24 }} tokens={{childrenGap: 8}}>
