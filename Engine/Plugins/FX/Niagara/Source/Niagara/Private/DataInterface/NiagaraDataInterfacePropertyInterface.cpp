@@ -358,12 +358,8 @@ void UNiagaraDataInterfacePropertyInterface::PostInitProperties()
 	//Can we register data interfaces as regular types and fold them into the FNiagaraVariable framework for UI and function calls etc?
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		static const auto AllowPropertyInterfacesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Valkyrie.ParticleReflection.AllowPropertyInterfaces"));
-		if (AllowPropertyInterfacesCVar && AllowPropertyInterfacesCVar->GetBool())
-		{
-			ENiagaraTypeRegistryFlags Flags = ENiagaraTypeRegistryFlags::AllowAnyVariable | ENiagaraTypeRegistryFlags::AllowParameter;
-			FNiagaraTypeRegistry::Register(FNiagaraTypeDefinition(GetClass()), Flags);
-		}
+		ENiagaraTypeRegistryFlags Flags = ENiagaraTypeRegistryFlags::AllowAnyVariable | ENiagaraTypeRegistryFlags::AllowParameter;
+		FNiagaraTypeRegistry::Register(FNiagaraTypeDefinition(GetClass()), Flags);
 	}
 }
 
