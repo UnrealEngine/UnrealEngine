@@ -35,7 +35,7 @@ struct FDummy
 };
 
 // Make sure that the timer manager works as expected when given invalid delegates and handles
-bool TimerManagerTest_InvalidTimers(UWorld* World, FAutomationTestBase* Test)
+AUTORTFM_DISABLE bool TimerManagerTest_InvalidTimers(UWorld* World, FAutomationTestBase* Test)
 {
 	FTimerManager& TimerManager = World->GetTimerManager();
 	FTimerHandle Handle;
@@ -56,7 +56,7 @@ bool TimerManagerTest_InvalidTimers(UWorld* World, FAutomationTestBase* Test)
 }
 
 // Make sure that the timer manager works as expected when given delegates and handles that aren't in the timer manager
-bool TimerManagerTest_MissingTimers(UWorld* World, FAutomationTestBase* Test)
+AUTORTFM_DISABLE bool TimerManagerTest_MissingTimers(UWorld* World, FAutomationTestBase* Test)
 {
 	FTimerManager& TimerManager = World->GetTimerManager();
 	FTimerHandle Handle = TimerManager.GenerateHandle(123);
@@ -76,7 +76,7 @@ bool TimerManagerTest_MissingTimers(UWorld* World, FAutomationTestBase* Test)
 	return true;
 }
 
-bool TimerManagerTest_ValidTimer_HandleWithDelegate(UWorld* World, FAutomationTestBase* Test)
+AUTORTFM_DISABLE bool TimerManagerTest_ValidTimer_HandleWithDelegate(UWorld* World, FAutomationTestBase* Test)
 {
 	FTimerManager& TimerManager = World->GetTimerManager();
 	FTimerDelegate Delegate;
@@ -193,7 +193,7 @@ FTimerHandle* FLoopingTestFunc::Handle = nullptr;
 int FLoopingTestFunc::TimerCalled = 0;
 float FLoopingTestFunc::NewTime = 1.0f;
 
-bool TimerManagerTest_ValidTimer_HandleLoopingSetDuringExecute(UWorld* World, FAutomationTestBase* Test)
+AUTORTFM_DISABLE bool TimerManagerTest_ValidTimer_HandleLoopingSetDuringExecute(UWorld* World, FAutomationTestBase* Test)
 {
 	FTimerManager& TimerManager = World->GetTimerManager();
 	FTimerHandle Handle;
@@ -222,7 +222,7 @@ bool TimerManagerTest_ValidTimer_HandleLoopingSetDuringExecute(UWorld* World, FA
 	return true;
 }
 
-bool TimerManagerTest_LoopingTimers_DifferentHandles(UWorld* World, FAutomationTestBase* Test)
+AUTORTFM_DISABLE bool TimerManagerTest_LoopingTimers_DifferentHandles(UWorld* World, FAutomationTestBase* Test)
 {
 	FTimerManager& TimerManager = World->GetTimerManager();
 	FTimerHandle HandleOne, HandleTwo;

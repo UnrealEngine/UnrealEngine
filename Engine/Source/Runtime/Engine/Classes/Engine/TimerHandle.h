@@ -44,7 +44,7 @@ struct FTimerHandle
 
 	FString ToString() const
 	{
-		return FString::Printf(TEXT("%llu"), Handle);
+		return FString::Printf(TEXT("%llx"), Handle);
 	}
 
 private:

@@ -1,0 +1,725 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
+#include "CoreGlobals.h"
+#include "Engine/TimerHandle.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/AutomationTest.h"
+#include "TimerManager.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoRTFMTimerManagerTest, "AutoRTFM + FTimerManager", EAutomationTestFlags::EngineFilter | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext)
+
+bool FAutoRTFMTimerManagerTest::RunTest(const FString & Parameters)
+{
+	if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+	{
+		ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info, TEXT("SKIPPED 'FAutoRTFMTimerManagerTest' test. AutoRTFM disabled.")));
+		return true;
+	}
+
+	auto Section = [&](const TCHAR* Name, auto&& Test)
+	{
+		{
+			FTimerManager TimerManager;
+			TimerManager.Tick(0);
+			if (!Test(TimerManager))
+			{
+				AddError(FString::Printf(TEXT("In section '%s' (HasBeenTickedThisFrame: true)."), Name), 1);
+			}
+		}
+		{
+			FTimerManager TimerManager;
+			TimerManager.Tick(0);
+			GFrameCounter++;
+			if (!Test(TimerManager))
+			{
+				AddError(FString::Printf(TEXT("In section '%s' (HasBeenTickedThisFrame: false)."), Name), 1);
+			}
+		}
+	};
+	
+	auto Tick = [&](FTimerManager& TimerManager)
+	{
+		// Simulate two frames to ensure that pending timers are activated and triggered.
+		for (int I = 0; I < 2; I++)
+		{
+			GFrameCounter++;
+			TimerManager.Tick(1.5f);
+		}
+	};
+
+	// Wrapper around FTimerManager::ClearTimer() to prevent invalidating of the handle argument.
+	auto ClearTimer = [&] AUTORTFM_ENABLE (FTimerManager& TimerManager, FTimerHandle TimerHandle)
+	{
+		TimerManager.ClearTimer(TimerHandle);
+	};
+
+	struct AUTORTFM_ENABLE FTimer
+	{
+		FTimerHandle Handle;
+		bool bCalled = false;
+		TFunction<void ()> Callback()
+		{
+			return [this]
+			{
+				bCalled = true;
+			};
+		}
+	};
+
+	Section(TEXT("Transact(SetTimer), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (FTimer& Timer : Timers)
+			{
+				TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(Timer.Handle));
+			}
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& Timer : Timers)
+		{
+			check(Timer.bCalled);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimer, Abort), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (FTimer& Timer : Timers)
+			{
+				TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(Timer.Handle));
+			}
+			AutoRTFM::AbortTransaction();
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& Timer : Timers)
+		{
+			check(!Timer.bCalled);
+			check(!TimerManager.IsTimerActive(Timer.Handle));
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimer, ClearTimer), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (FTimer& Timer : Timers)
+			{
+				TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(Timer.Handle));
+				ClearTimer(TimerManager, Timer.Handle);
+				check(!TimerManager.IsTimerActive(Timer.Handle));
+			}
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& Timer : Timers)
+		{
+			check(!Timer.bCalled);
+			check(!TimerManager.IsTimerActive(Timer.Handle));
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimer, ClearTimer, Abort), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (FTimer& Timer : Timers)
+			{
+				TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(Timer.Handle));
+				ClearTimer(TimerManager, Timer.Handle);
+				check(!TimerManager.IsTimerActive(Timer.Handle));
+			}
+			AutoRTFM::AbortTransaction();
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& Timer : Timers)
+		{
+			check(!Timer.bCalled);
+			check(!TimerManager.IsTimerActive(Timer.Handle));
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimer, Open(SetTimer)), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumOpenTimers = 16;
+		FTimer OpenTimers[NumOpenTimers];
+		constexpr size_t NumClosedTimers = 16;
+		FTimer ClosedTimers[NumClosedTimers];
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (FTimer& ClosedTimer : ClosedTimers)
+			{
+				TimerManager.SetTimer(ClosedTimer.Handle, ClosedTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(ClosedTimer.Handle));
+			}
+			
+			AutoRTFM::Open([&]
+			{
+				for (FTimer& OpenTimer : OpenTimers)
+				{
+					TimerManager.SetTimer(OpenTimer.Handle, OpenTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+					check(TimerManager.IsTimerActive(OpenTimer.Handle));
+				}
+			});
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& ClosedTimer : ClosedTimers)
+		{
+			check(ClosedTimer.bCalled);
+		}
+
+		for (FTimer& OpenTimer : OpenTimers)
+		{
+			check(OpenTimer.bCalled);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimer, Open(SetTimer), Abort), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumOpenTimers = 16;
+		FTimer OpenTimers[NumOpenTimers];
+		constexpr size_t NumClosedTimers = 16;
+		FTimer ClosedTimers[NumClosedTimers];
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (FTimer& ClosedTimer : ClosedTimers)
+			{
+				TimerManager.SetTimer(ClosedTimer.Handle, ClosedTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(ClosedTimer.Handle));
+			}
+			
+			AutoRTFM::Open([&]
+			{
+				for (FTimer& OpenTimer : OpenTimers)
+				{
+					TimerManager.SetTimer(OpenTimer.Handle, OpenTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+					check(TimerManager.IsTimerActive(OpenTimer.Handle));
+				}
+			});
+			
+			AutoRTFM::AbortTransaction();
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& ClosedTimer : ClosedTimers)
+		{
+			check(!ClosedTimer.bCalled);
+		}
+
+		for (FTimer& OpenTimer : OpenTimers)
+		{
+			check(OpenTimer.bCalled);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(Open(SetTimer), SetTimer, Open(ClearTimer)), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumOpenTimers = 16;
+		FTimer OpenTimers[NumOpenTimers];
+		constexpr size_t NumClosedTimers = 16;
+		FTimer ClosedTimers[NumClosedTimers];
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				for (FTimer& OpenTimer : OpenTimers)
+				{
+					TimerManager.SetTimer(OpenTimer.Handle, OpenTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+					check(TimerManager.IsTimerActive(OpenTimer.Handle));
+				}
+			});
+
+			for (FTimer& ClosedTimer : ClosedTimers)
+			{
+				TimerManager.SetTimer(ClosedTimer.Handle, ClosedTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(ClosedTimer.Handle));
+			}
+			
+			AutoRTFM::Open([&]
+			{
+				for (FTimer& OpenTimer : OpenTimers)
+				{
+					check(TimerManager.IsTimerActive(OpenTimer.Handle));
+					ClearTimer(TimerManager, OpenTimer.Handle);
+					check(!TimerManager.IsTimerActive(OpenTimer.Handle));
+				}
+			});
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& OpenTimer : OpenTimers)
+		{
+			check(!OpenTimer.bCalled);
+		}
+
+		for (FTimer& ClosedTimer : ClosedTimers)
+		{
+			check(ClosedTimer.bCalled);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(Open(SetTimer), SetTimer, Open(ClearTimer), Abort), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumOpenTimers = 16;
+		FTimer OpenTimers[NumOpenTimers];
+		constexpr size_t NumClosedTimers = 16;
+		FTimer ClosedTimers[NumClosedTimers];
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				for (FTimer& OpenTimer : OpenTimers)
+				{
+					TimerManager.SetTimer(OpenTimer.Handle, OpenTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+					check(TimerManager.IsTimerActive(OpenTimer.Handle));
+				}
+			});
+
+			for (FTimer& ClosedTimer : ClosedTimers)
+			{
+				TimerManager.SetTimer(ClosedTimer.Handle, ClosedTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(ClosedTimer.Handle));
+			}
+			
+			AutoRTFM::Open([&]
+			{
+				for (FTimer& OpenTimer : OpenTimers)
+				{
+					check(TimerManager.IsTimerActive(OpenTimer.Handle));
+					ClearTimer(TimerManager, OpenTimer.Handle);
+					check(!TimerManager.IsTimerActive(OpenTimer.Handle));
+				}
+			});
+			
+			AutoRTFM::AbortTransaction();
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& OpenTimer : OpenTimers)
+		{
+			check(!OpenTimer.bCalled);
+		}
+
+		for (FTimer& ClosedTimer : ClosedTimers)
+		{
+			check(!ClosedTimer.bCalled);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("SetTimer, Transact(ClearTimer), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		for (FTimer& Timer : Timers)
+		{
+			TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+			check(TimerManager.IsTimerActive(Timer.Handle));
+		}
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (size_t I = 0; I < NumTimers; I++)
+			{
+				if ((I & 1) == 0)
+				{
+					FTimer& Timer = Timers[I];
+					check(TimerManager.IsTimerActive(Timer.Handle));
+					ClearTimer(TimerManager, Timer.Handle);
+					check(!TimerManager.IsTimerActive(Timer.Handle));
+				}
+			}
+		});
+
+		Tick(TimerManager);
+
+		for (size_t I = 0; I < NumTimers; I++)
+		{
+			FTimer& Timer = Timers[I];
+			bool const bCleared = (I & 1) == 0;
+			check(Timer.bCalled == !bCleared);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("SetTimer, Transact(ClearTimer, Abort), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		for (FTimer& Timer : Timers)
+		{
+			TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+			check(TimerManager.IsTimerActive(Timer.Handle));
+		}
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (size_t I = 0; I < NumTimers; I++)
+			{
+				FTimer& Timer = Timers[I];
+				ClearTimer(TimerManager, Timer.Handle);
+			}
+			AutoRTFM::AbortTransaction();
+		});
+
+		Tick(TimerManager);
+
+		for (size_t I = 0; I < NumTimers; I++)
+		{
+			FTimer& Timer = Timers[I];
+			check(Timer.bCalled);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("SetTimer, Transact(PauseTimer), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		for (FTimer& Timer : Timers)
+		{
+			TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+			check(TimerManager.IsTimerActive(Timer.Handle));
+		}
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (size_t I = 0; I < NumTimers; I++)
+			{
+				if ((I & 1) == 0)
+				{
+					FTimer& Timer = Timers[I];
+					check(!TimerManager.IsTimerPaused(Timer.Handle));
+					TimerManager.PauseTimer(Timer.Handle);
+					check(TimerManager.IsTimerPaused(Timer.Handle));
+				}
+			}
+		});
+
+		Tick(TimerManager);
+
+		for (size_t I = 0; I < NumTimers; I++)
+		{
+			FTimer& Timer = Timers[I];
+			bool const bPaused = (I & 1) == 0;
+			check(Timer.bCalled == !bPaused);
+			check(TimerManager.IsTimerPaused(Timer.Handle) == bPaused);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("SetTimer, Transact(PauseTimer, Abort), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		for (FTimer& Timer : Timers)
+		{
+			TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+			check(TimerManager.IsTimerActive(Timer.Handle));
+		}
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (size_t I = 0; I < NumTimers; I++)
+			{
+				if ((I & 1) == 0)
+				{
+					FTimer& Timer = Timers[I];
+					TimerManager.PauseTimer(Timer.Handle);
+					check(TimerManager.IsTimerPaused(Timer.Handle));
+				}
+			}
+			AutoRTFM::AbortTransaction();
+		});
+
+		Tick(TimerManager);
+
+		for (size_t I = 0; I < NumTimers; I++)
+		{
+			FTimer& Timer = Timers[I];
+			check(Timer.bCalled);
+			check(!TimerManager.IsTimerPaused(Timer.Handle));
+		}
+
+		return true;
+	});
+
+	Section(TEXT("SetTimer, PauseTimer, Transact(UnPauseTimer), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		for (FTimer& Timer : Timers)
+		{
+			TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+			check(TimerManager.IsTimerActive(Timer.Handle));
+			TimerManager.PauseTimer(Timer.Handle);
+			check(TimerManager.IsTimerPaused(Timer.Handle));
+		}
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (size_t I = 0; I < NumTimers; I++)
+			{
+				if ((I & 1) == 0)
+				{
+					FTimer& Timer = Timers[I];
+					check(TimerManager.IsTimerPaused(Timer.Handle));
+					TimerManager.UnPauseTimer(Timer.Handle);
+					check(!TimerManager.IsTimerPaused(Timer.Handle));
+				}
+			}
+		});
+
+		Tick(TimerManager);
+
+		for (size_t I = 0; I < NumTimers; I++)
+		{
+			FTimer& Timer = Timers[I];
+			bool const bPaused = (I & 1) != 0;
+			check(Timer.bCalled == !bPaused);
+			check(TimerManager.IsTimerPaused(Timer.Handle) == bPaused);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("SetTimer, PauseTimer, Transact(UnPauseTimer, Abort), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		for (FTimer& Timer : Timers)
+		{
+			TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+			check(TimerManager.IsTimerActive(Timer.Handle));
+			TimerManager.PauseTimer(Timer.Handle);
+			check(TimerManager.IsTimerPaused(Timer.Handle));
+		}
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (size_t I = 0; I < NumTimers; I++)
+			{
+				if ((I & 1) == 0)
+				{
+					FTimer& Timer = Timers[I];
+					check(TimerManager.IsTimerPaused(Timer.Handle));
+					TimerManager.UnPauseTimer(Timer.Handle);
+					check(!TimerManager.IsTimerPaused(Timer.Handle));
+				}
+			}
+			AutoRTFM::AbortTransaction();
+		});
+
+		Tick(TimerManager);
+
+		for (size_t I = 0; I < NumTimers; I++)
+		{
+			FTimer& Timer = Timers[I];
+			check(!Timer.bCalled);
+			check(TimerManager.IsTimerPaused(Timer.Handle));
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimer, ClearTimer, Open(SetTimer), Abort), Tick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer ClosedTimers[NumTimers]{};
+		FTimer OpenTimers[NumTimers]{};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (FTimer& Timer : ClosedTimers)
+			{
+				TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				check(TimerManager.IsTimerActive(Timer.Handle));
+			}
+
+			for (FTimer& Timer : ClosedTimers)
+			{
+				check(TimerManager.IsTimerActive(Timer.Handle));
+				ClearTimer(TimerManager, Timer.Handle);
+				check(!TimerManager.IsTimerActive(Timer.Handle));
+			}
+
+			AutoRTFM::Open([&]
+			{
+				for (FTimer& Timer : OpenTimers)
+				{
+					TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+				}
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		Tick(TimerManager);
+
+		for (FTimer& Timer : ClosedTimers)
+		{
+			check(!Timer.bCalled);
+		}
+		for (FTimer& Timer : OpenTimers)
+		{
+			check(Timer.bCalled);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimer, ClearTimer, ClearTimer, Abort)"), [&] (FTimerManager& TimerManager)
+	{
+		FTimer Timer{};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+
+			ClearTimer(TimerManager, Timer.Handle);
+
+			ClearTimer(TimerManager, Timer.Handle);
+			
+			AutoRTFM::AbortTransaction();
+		});
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimer, ClearTimer, PauseTimer, Abort)"), [&] (FTimerManager& TimerManager)
+	{
+		FTimer Timer{};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			TimerManager.SetTimer(Timer.Handle, Timer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+
+			ClearTimer(TimerManager, Timer.Handle);
+
+			TimerManager.PauseTimer(Timer.Handle);
+			
+			AutoRTFM::AbortTransaction();
+		});
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimerForNextTick, ClearTimer, ClearTimer, Abort)"), [&] (FTimerManager& TimerManager)
+	{
+		FTimer Timer{};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			Timer.Handle = TimerManager.SetTimerForNextTick(Timer.Callback());
+
+			ClearTimer(TimerManager, Timer.Handle);
+
+			ClearTimer(TimerManager, Timer.Handle);
+			
+			AutoRTFM::AbortTransaction();
+		});
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimerForNextTick, ClearTimer, PauseTimer, Abort)"), [&] (FTimerManager& TimerManager)
+	{
+		FTimer Timer{};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			Timer.Handle = TimerManager.SetTimerForNextTick(Timer.Callback());
+
+			ClearTimer(TimerManager, Timer.Handle);
+
+			TimerManager.PauseTimer(Timer.Handle);
+			
+			AutoRTFM::AbortTransaction();
+		});
+
+		return true;
+	});
+
+	Section(TEXT("SetTimerForNextTick(Transact(ClearTimer, ClearTimer)))"), [&] (FTimerManager& TimerManager)
+	{
+		FTimerHandle TimerHandle;
+		TimerHandle = TimerManager.SetTimerForNextTick([&]
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				ClearTimer(TimerManager, TimerHandle);
+
+				ClearTimer(TimerManager, TimerHandle);
+			});
+		});
+
+		Tick(TimerManager);
+
+		return true;
+	});
+	
+	return true;
+}
+
+#endif //WITH_DEV_AUTOMATION_TESTS

@@ -5,13 +5,17 @@
 =============================================================================*/
 
 #include "TimerManager.h"
+#include "AutoRTFM.h"
 #include "Containers/StringConv.h"
 #include "Engine/GameInstance.h"
+#include "Engine/TimerHandle.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/StringOutputDevice.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/StatsTrace.h"
+#include "Templates/UnrealTemplate.h"
 #include "UnrealEngine.h"
 #include "Misc/TimeGuard.h"
 #include "HAL/PlatformStackWalk.h"
@@ -58,6 +62,20 @@ static FAutoConsoleVariableRef CVarTimerManagerGuaranteeEngineTickDelay(
 
 #ifndef UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD
 #define UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD !UE_BUILD_SHIPPING
+#endif
+
+// Verbose debug logging - especially useful for debugging transactional behavior.
+#define UE_TIMER_MANAGER_ENABLE_VERBOSE_LOGGING 0
+#if UE_TIMER_MANAGER_ENABLE_VERBOSE_LOGGING
+static_assert(!UE_BUILD_SHIPPING);
+#define UE_TIMER_MANAGER_DEBUG_LOG(MSG, ...) \
+	UE_LOG(LogEngine, Log, TEXT("%hs:%d %hs " MSG), __FILE__, __LINE__, AutoRTFM::IsClosed() ? "[closed]" : "  [open]", ##__VA_ARGS__)
+#define UE_TIMER_MANAGER_DEBUG_SCOPE(MSG) \
+	UE_TIMER_MANAGER_DEBUG_LOG(MSG " -- begin") \
+	ON_SCOPE_EXIT { UE_TIMER_MANAGER_DEBUG_LOG(MSG " -- end"); }
+#else
+#define UE_TIMER_MANAGER_DEBUG_LOG(MSG, ...)
+#define UE_TIMER_MANAGER_DEBUG_SCOPE(MSG)
 #endif
 
 #if UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD
@@ -379,38 +397,21 @@ void FTimerUnifiedDelegate::Execute() const
 	case FTimerDelegateVariant::IndexOfType<FTimerDelegate>():
 		{
 			const FTimerDelegate& FuncDelegate = VariantDelegate.Get<FTimerDelegate>();
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
-			const FName WorkName{ TEXT("TimerManager::Execute FTimerDelegate") };
-			UE::RemoteExecutor::ExecuteTransactional(WorkName, [&FuncDelegate]()
+			if (FuncDelegate.IsBound())
 			{
-#endif
-				if (FuncDelegate.IsBound())
-				{
-					FScopeCycleCounterUObject Context(FuncDelegate.GetUObject());
-					FuncDelegate.Execute();
-				}
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
-			});
-#endif
+				FScopeCycleCounterUObject Context(FuncDelegate.GetUObject());
+				FuncDelegate.Execute();
+			}
 			break;
 		}
 	case FTimerDelegateVariant::IndexOfType<FTimerDynamicDelegate>():
 		{
 			const FTimerDynamicDelegate& FuncDynDelegate = VariantDelegate.Get<FTimerDynamicDelegate>();
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
-			const FName WorkName { TEXT("TimerManager::Execute FTimerDynamicDelegate") };
-			UE::RemoteExecutor::ExecuteTransactional(WorkName, [&FuncDynDelegate]()
+			if (FuncDynDelegate.IsBound())
 			{
-#endif
-				if (FuncDynDelegate.IsBound())
-				{
-					// stat scope is handled by UObject::ProcessEvent for the UFunction.
-					FuncDynDelegate.ProcessDelegate<UObject>(nullptr);
-				}
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
-			});
-#endif
+				// stat scope is handled by UObject::ProcessEvent for the UFunction.
+				FuncDynDelegate.ProcessDelegate<UObject>(nullptr);
+			}
 			break;
 		}
 	case FTimerDelegateVariant::IndexOfType<FTimerFunction>():
@@ -634,6 +635,8 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 
 void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDelegate&& InDelegate, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
 {
+	UE_TIMER_MANAGER_DEBUG_LOG("InternalSetTimer(InOutHandle: %s)", *InOutHandle.ToString());
+
 	SCOPE_CYCLE_COUNTER(STAT_SetTimer);
 
 	// not currently threadsafe
@@ -643,7 +646,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 	ensureAlwaysMsgf(!InDelegate.VariantDelegate.IsType<FTimerFunction>(), TEXT("Non-UObject Delegates (TFunctions) are not safe with DSTM. Use FTimerDelegate::CreateUObject and don't capture raw pointers."));
 #endif
 
-	if (FindTimer(InOutHandle))
+	if (InOutHandle.IsValid() && (AutoRTFM::IsClosed() || FindTimer(InOutHandle)))
 	{
 		// if the timer is already set, just clear it and we'll re-add it, since 
 		// there's no data to maintain.
@@ -671,6 +674,24 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 		const float FirstDelay = (InTimerParameters.FirstDelay >= 0.f) ? InTimerParameters.FirstDelay : InRate;
 
 		FTimerHandle NewTimerHandle;
+#if UE_AUTORTFM
+		if (AutoRTFM::IsClosed())
+		{
+			// Reserve a slot in Timers for this transactional timer.
+			NewTimerHandle = GenerateReservedHandleForTransaction();
+
+			// Add the timer to TransactionalTimers.
+			NewTimerData.ExpireTime = FirstDelay;
+			NewTimerData.Handle = NewTimerHandle;
+			TransactionalTimers.Add(NewTimerHandle, FTransactionalTimer
+				{
+					.NewData = MoveTemp(NewTimerData),
+					.Status = FTransactionalTimer::Pending,
+				});
+			MaybeRegisterTransactionalCallbacks();
+		}
+		else
+#endif  // UE_AUTORTFM
 		if (HasBeenTickedThisFrame())
 		{
 			NewTimerData.ExpireTime = InternalTime + FirstDelay;
@@ -693,10 +714,13 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 	{
 		InOutHandle.Invalidate();
 	}
+	UE_TIMER_MANAGER_DEBUG_LOG("    InOutHandle: %s", *InOutHandle.ToString());
 }
 
 FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& InDelegate)
 {
+	UE_TIMER_MANAGER_DEBUG_LOG("InternalSetTimerForNextTick()");
+
 	SCOPE_CYCLE_COUNTER(STAT_SetTimerForNextTick);
 
 	// not currently threadsafe
@@ -707,7 +731,6 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 	NewTimerData.bLoop = false;
 	NewTimerData.bRequiresDelegate = true;
 	NewTimerData.TimerDelegate = MoveTemp(InDelegate);
-	NewTimerData.ExpireTime = InternalTime;
 
 	// Set level collection
 	const UWorld* const OwningWorld = OwningGameInstance ? OwningGameInstance->GetWorld() : nullptr;
@@ -720,29 +743,62 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 	const bool bQueueForCurrentFrame = (GuaranteeEngineTickDelay == 0) || HasBeenTickedThisFrame();
 	
 	FTimerHandle NewTimerHandle;
+	
+#if UE_AUTORTFM
+	if (AutoRTFM::IsClosed())
+	{
+		// Reserve a slot in Timers for this transactional timer.
+		NewTimerHandle = GenerateReservedHandleForTransaction();
+		NewTimerData.Handle = NewTimerHandle;
+
+		// Add the timer to TransactionalTimers.
+		TransactionalTimers.FindOrAdd(NewTimerHandle, FTransactionalTimer
+			{
+				.NewData = MoveTemp(NewTimerData),
+				.Status = FTransactionalTimer::Pending,
+			});
+		MaybeRegisterTransactionalCallbacks();
+	}
+	else
+#endif  // UE_AUTORTFM
 	if (bQueueForCurrentFrame)
 	{
 		NewTimerData.Status = ETimerStatus::Active;
+		NewTimerData.ExpireTime = InternalTime;
 		NewTimerHandle = AddTimer(MoveTemp(NewTimerData));
 		ActiveTimerHeap.HeapPush(NewTimerHandle, FTimerHeapOrder(Timers));
 	}
 	else
 	{
 		NewTimerData.Status = ETimerStatus::Pending;
-		NewTimerData.ExpireTime = 0.0;	// Pending timers' ExpireTime means time remaining. It will be converted upon activation.
 		NewTimerHandle = AddTimer(MoveTemp(NewTimerData));
 		PendingTimerSet.Add(NewTimerHandle);
 	}
 
+	UE_TIMER_MANAGER_DEBUG_LOG("    NewTimerHandle: %s", *NewTimerHandle.ToString());
 	return NewTimerHandle;
 }
 
 void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 {
+	UE_TIMER_MANAGER_DEBUG_LOG("InternalClearTimer(InHandle: %s)", *InHandle.ToString());
+
 	SCOPE_CYCLE_COUNTER(STAT_ClearTimer);
 
 	// not currently threadsafe
 	check(IsInGameThread());
+
+#if UE_AUTORTFM
+	if (AutoRTFM::IsClosed())
+	{
+		// Add or replace the transactional timer with the canceled status.
+		FTransactionalTimer& Timer = TransactionalTimers.FindOrAdd(InHandle);
+		Timer.NewData.Reset();
+		Timer.Status = FTransactionalTimer::Canceled;
+		MaybeRegisterTransactionalCallbacks();
+		return;
+	}
+#endif  // UE_AUTORTFM
 
 	FTimerData& Data = GetTimer(InHandle);
 	switch (Data.Status)
@@ -780,6 +836,13 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 			RemoveTimer(InHandle);
 			break;
 
+		case ETimerStatus::ReservedForTransaction:
+			// Only the on-commit or on-abort handler may remove a
+			// transactionally-reserved timer.
+			check(AutoRTFM::IsCommitting() || AutoRTFM::IsAborting());
+			RemoveTimer(InHandle);
+			break;
+			
 		default:
 			check(false);
 	}
@@ -787,6 +850,8 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 
 void FTimerManager::InternalClearAllTimers(void const* Object)
 {
+	UE_TIMER_MANAGER_DEBUG_LOG("InternalClearAllTimers(Object: %p)", Object);
+
 	SCOPE_CYCLE_COUNTER(STAT_ClearAllTimers);
 
 	if (!Object)
@@ -858,8 +923,26 @@ float FTimerManager::InternalGetTimerRate(FTimerData const* const TimerData) con
 
 void FTimerManager::PauseTimer(FTimerHandle InHandle)
 {
+	UE_TIMER_MANAGER_DEBUG_LOG("PauseTimer(InHandle: %s)", *InHandle.ToString());
+
 	// not currently threadsafe
 	check(IsInGameThread());
+
+#if UE_AUTORTFM
+	if (AutoRTFM::IsClosed())
+	{
+		// Add or replace the transactional timer with the paused status (if it
+		// didn't exist with a canceled status).
+		FTransactionalTimer& Timer = TransactionalTimers.FindOrAdd(InHandle);
+		if (Timer.Status != FTransactionalTimer::Canceled)
+		{
+			Timer.Status = FTransactionalTimer::Paused;
+		}
+		MaybeRegisterTransactionalCallbacks();
+		return;
+	}
+#endif  // UE_AUTORTFM
+	
 
 	FTimerData* TimerToPause = FindTimer(InHandle);
 	if (!TimerToPause || TimerToPause->Status == ETimerStatus::Paused)
@@ -923,8 +1006,26 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 
 void FTimerManager::UnPauseTimer(FTimerHandle InHandle)
 {
+	UE_TIMER_MANAGER_DEBUG_LOG("UnPauseTimer(InHandle: %s)", *InHandle.ToString());
+
 	// not currently threadsafe
 	check(IsInGameThread());
+
+#if UE_AUTORTFM
+	if (AutoRTFM::IsClosed())
+	{
+		// Add or replace the transactional timer with the pending status (if it
+		// didn't exist with a canceled status).
+		FTransactionalTimer& Timer = TransactionalTimers.FindOrAdd(InHandle);
+		if (Timer.Status != FTransactionalTimer::Canceled)
+		{
+			Timer.Status = FTransactionalTimer::Pending;
+		}
+		MaybeRegisterTransactionalCallbacks();
+		return;
+	}
+#endif  // UE_AUTORTFM
+	
 
 	FTimerData* TimerToUnPause = FindTimer(InHandle);
 	if (!TimerToUnPause || TimerToUnPause->Status != ETimerStatus::Paused)
@@ -968,6 +1069,7 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("TimerManager Heap Size"),STAT_NumHeapEntries,ST
 
 void FTimerManager::Tick(float DeltaTime)
 {
+	AutoRTFM::UnreachableIfClosed();
 	SCOPED_NAMED_EVENT(FTimerManager_Tick, FColor::Orange);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(TimerManager);
 
@@ -1116,8 +1218,39 @@ void FTimerManager::Tick(float DeltaTime)
 				RunTimerDelegates.Add(Top->TimerDelegate);
 #endif
 
-				checkf(!WillRemoveTimerAssert(CurrentlyExecutingTimer), TEXT("RemoveTimer(CurrentlyExecutingTimer) - due to fail before Execute()"));
-				Top->TimerDelegate.Execute();
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+				FName WorkName;
+				switch (Top->TimerDelegate.VariantDelegate.GetIndex())
+				{
+				case FTimerDelegateVariant::IndexOfType<FTimerDelegate>():
+					WorkName = FName{ TEXT("TimerManager::Execute FTimerDelegate") };
+					break;
+				case FTimerDelegateVariant::IndexOfType<FTimerDynamicDelegate>():
+					WorkName = FName{ TEXT("TimerManager::Execute FTimerDynamicDelegate") };
+					break;
+				default:
+					break;
+				}
+				if (WorkName.IsValid())
+				{
+					UE_TIMER_MANAGER_DEBUG_LOG("ExecuteTransactional(%s)", *CurrentlyExecutingTimer.ToString());
+					UE::RemoteExecutor::ExecuteTransactional(WorkName, [this]
+					{
+						FTimerData* Top = FindTimer(CurrentlyExecutingTimer);
+						checkf(Top && !WillRemoveTimerAssert(CurrentlyExecutingTimer), TEXT("RemoveTimer(CurrentlyExecutingTimer) - due to fail before Execute()"));
+						checkf(Top->Handle == CurrentlyExecutingTimer,
+							TEXT("CurrentlyExecutingTimer changed between retries: Top->Handle=%s, CurrentlyExecutingTimer=%s"),
+							*Top->Handle.ToString(), *CurrentlyExecutingTimer.ToString());
+						Top->TimerDelegate.Execute();
+					});
+				}
+				else
+#else
+				{
+					checkf(!WillRemoveTimerAssert(CurrentlyExecutingTimer), TEXT("RemoveTimer(CurrentlyExecutingTimer) - due to fail before Execute()"));
+					Top->TimerDelegate.Execute();
+				}
+#endif
 
 				// Update Top pointer, in case it has been invalidated by the Execute call
 				Top = FindTimer(CurrentlyExecutingTimer);
@@ -1265,6 +1398,8 @@ void FTimerManager::ListTimers() const
 
 FTimerHandle FTimerManager::AddTimer(FTimerData&& TimerData)
 {
+	UE_TIMER_MANAGER_DEBUG_LOG("AddTimer()");
+	
 	const void* TimerIndicesByObjectKey = TimerData.TimerDelegate.GetBoundObject();
 	TimerData.TimerIndicesByObjectKey = TimerIndicesByObjectKey;
 
@@ -1275,23 +1410,35 @@ FTimerHandle FTimerManager::AddTimer(FTimerData&& TimerData)
 
 	if (TimerIndicesByObjectKey)
 	{
-		TSet<FTimerHandle>& HandleSet = ObjectToTimers.FindOrAdd(TimerIndicesByObjectKey);
-
-		bool bAlreadyExists = false;
-		HandleSet.Add(Result, &bAlreadyExists);
-		checkf(!bAlreadyExists, TEXT("A timer with this handle and object has already been added! (%s)"), *GetFTimerDataSafely(TimerData));
+		AddObjectToTimers(Result, TimerIndicesByObjectKey);
 	}
 
 	return Result;
 }
 
+void FTimerManager::AddObjectToTimers(FTimerHandle TimerHandle, const void *TimerIndicesByObjectKey)
+{
+	UE_TIMER_MANAGER_DEBUG_LOG("AddObjectToTimers(TimerHandle: %s, TimerIndicesByObjectKey: %p)", *TimerHandle.ToString(), TimerIndicesByObjectKey);
+
+	checkSlow(TimerIndicesByObjectKey)
+	TSet<FTimerHandle>& HandleSet = ObjectToTimers.FindOrAdd(TimerIndicesByObjectKey);
+
+	bool bAlreadyExists = false;
+	HandleSet.Add(TimerHandle, &bAlreadyExists);
+	checkf(!bAlreadyExists, TEXT("A timer with this handle and object has already been added! (%s)"), *TimerHandle.ToString());
+}
+
 void FTimerManager::RemoveTimer(FTimerHandle Handle)
 {
+	UE_TIMER_MANAGER_DEBUG_LOG("RemoveTimer(Handle: %s)", *Handle.ToString());
+
 	const FTimerData& Data = GetTimer(Handle);
 
 	// Remove TimerIndicesByObject entry if necessary
 	if (const void* TimerIndicesByObjectKey = Data.TimerIndicesByObjectKey)
 	{
+		UE_TIMER_MANAGER_DEBUG_LOG("    TimerIndicesByObjectKey: %p", TimerIndicesByObjectKey);
+
 		TSet<FTimerHandle>* TimersForObject = ObjectToTimers.Find(TimerIndicesByObjectKey);
 		checkf(TimersForObject, TEXT("Removed timer was bound to an object which is not tracked by ObjectToTimers! (%s)"), *GetFTimerDataSafely(Data));
 
@@ -1304,7 +1451,22 @@ void FTimerManager::RemoveTimer(FTimerHandle Handle)
 		}
 	}
 
-	Timers.RemoveAt(Handle.GetIndex());
+#if UE_AUTORTFM
+	if (AutoRTFM::IsTransactional() && TransactionalTimers.Find(Handle))
+	{
+		// Removing a timer in the transactional open that has been modified in
+		// the transaction. The timer slot cannot be released until the
+		// transaction is complete, so change the status to ReservedForTransaction.
+		FTimerData Reserved{};
+		Reserved.Handle = Handle;
+		Reserved.Status = ETimerStatus::ReservedForTransaction;
+		Timers[Handle.GetIndex()] = MoveTemp(Reserved);
+	}
+	else
+#endif  // UE_AUTORTFM
+	{
+		Timers.RemoveAt(Handle.GetIndex());
+	}
 }
 
 bool FTimerManager::WillRemoveTimerAssert(FTimerHandle Handle) const
@@ -1343,6 +1505,126 @@ FTimerHandle FTimerManager::GenerateHandle(int32 Index)
 	return Result;
 }
 
+#if UE_AUTORTFM
+void FTimerManager::MaybeRegisterTransactionalCallbacks()
+{
+	if (bRegisteredTransactionalCallbacks)
+	{
+		return;
+	}
+
+	bRegisteredTransactionalCallbacks = true;
+
+	AutoRTFM::OnCommit([this]
+	{
+		UE_TIMER_MANAGER_DEBUG_SCOPE("OnCommit()");
+		
+		for (TTuple<FTimerHandle, FTimerManager::FTransactionalTimer>& It : TransactionalTimers)
+		{
+			const FTimerHandle Handle = It.Key;
+			FTransactionalTimer& TransactionalTimer = It.Value;
+			UE_TIMER_MANAGER_DEBUG_LOG("    TransactionalTimer: {%s, Handle: %s, Status: %d}",
+				TransactionalTimer.NewData ? TEXT("with-data") : TEXT("no-data"),
+				*Handle.ToString(), (int)TransactionalTimer.Status);
+
+			if (TransactionalTimer.NewData)
+			{
+				// Timer was created during the transaction
+				FTimerData& TimerData = *TransactionalTimer.NewData;
+				check(Handle == TimerData.Handle);
+
+				switch (TransactionalTimer.Status)
+				{
+				case FTransactionalTimer::Pending:
+					if (HasBeenTickedThisFrame())
+					{
+						TimerData.ExpireTime += InternalTime;
+						TimerData.Status = ETimerStatus::Active;
+						ActiveTimerHeap.HeapPush(TimerData.Handle, FTimerHeapOrder(Timers));
+					}
+					else
+					{
+						TimerData.Status = ETimerStatus::Pending;
+						PendingTimerSet.Add(TimerData.Handle);
+					}
+					break;
+
+				case FTransactionalTimer::Paused:
+					TimerData.Status = ETimerStatus::Paused;
+					PausedTimerSet.Add(Handle);
+					break;
+
+				case FTransactionalTimer::Canceled:
+					checkf(false, TEXT("FTransactionalTimer::NewData should be empty when Status is Canceled"));
+					break;
+				}
+
+				if (const void* TimerIndicesByObjectKey = TimerData.TimerDelegate.GetBoundObject())
+				{
+					TimerData.TimerIndicesByObjectKey = TimerIndicesByObjectKey;
+					AddObjectToTimers(Handle, TimerIndicesByObjectKey);
+				}
+
+				// Move the transactional timer to the non-transactional Timers array.
+				FTimerData& NonTransactionalTimer = Timers[Handle.GetIndex()];
+				check(Handle == NonTransactionalTimer.Handle);
+				NonTransactionalTimer = MoveTemp(TimerData);
+			}
+			else
+			{
+				switch (TransactionalTimer.Status)
+				{
+				case FTransactionalTimer::Pending:
+					UnPauseTimer(Handle);
+					break;
+
+				case FTransactionalTimer::Paused:
+					PauseTimer(Handle);
+					break;
+
+				case FTransactionalTimer::Canceled:
+					if (FindTimer(Handle))
+					{
+						InternalClearTimer(Handle);
+					}
+					break;
+				}
+			}
+		}
+		TransactionalTimers.Empty();
+		bRegisteredTransactionalCallbacks = false;
+	});
+
+	AutoRTFM::OnPreAbort([this]
+	{
+		UE_TIMER_MANAGER_DEBUG_SCOPE("OnPreAbort()");
+		
+		// Remove transactionally reserved timers.
+		for (auto& It : TransactionalTimers)
+		{
+			const FTimerHandle& Handle = It.Key;
+			const int32 Index = Handle.GetIndex();
+			check(Timers[Index].Handle == Handle);
+			if (Timers[Index].Status == ETimerStatus::ReservedForTransaction)
+			{
+				RemoveTimer(Handle);
+			}
+		}
+		// Note: TransactionalTimers & bRegisteredTransactionalCallbacks will be
+		// cleared automatically by AutoRTFM memory rollback.
+	});
+}
+
+FTimerHandle FTimerManager::GenerateReservedHandleForTransaction()
+{
+	FTimerData Reservation;
+	Reservation.Status = ETimerStatus::ReservedForTransaction;
+	int32 NewIndex = Timers.Add(MoveTemp(Reservation));
+	FTimerHandle Handle = GenerateHandle(NewIndex);
+	Timers[NewIndex].Handle = Handle;
+	return Handle;
+}
+#endif  // UE_AUTORTFM
 
 // Handler for ListTimers console command
 static void OnListTimers(UWorld* World)
@@ -1359,3 +1641,9 @@ FAutoConsoleCommandWithWorld ListTimersConsoleCommand(
 	TEXT(""),
 	FConsoleCommandWithWorldDelegate::CreateStatic(OnListTimers)
 	);
+
+#if UE_TIMER_MANAGER_ENABLE_VERBOSE_LOGGING
+#undef UE_TIMER_MANAGER_DEBUG_LOG
+#undef UE_TIMER_MANAGER_DEBUG_SCOPE
+#endif
+#undef UE_TIMER_MANAGER_ENABLE_VERBOSE_LOGGING

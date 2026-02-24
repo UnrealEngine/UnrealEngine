@@ -418,6 +418,13 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsCommitting()
 	return autortfm_is_context_status(autortfm_status_committing);
 }
 
+// Returns true if we are currently aborting a transaction.
+// This will return true when inside an on-commit handler.
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsAborting()
+{
+	return autortfm_is_context_status(autortfm_status_aborting);
+}
+
 // Returns true if we are currently retrying a transaction.
 // This will return true when inside an on-retry handler.
 UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsRetrying()
