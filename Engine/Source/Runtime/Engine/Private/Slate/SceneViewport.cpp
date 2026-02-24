@@ -234,17 +234,19 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 		const FIntPoint NewPos = LocalPixelMousePos.IntPoint();
 		const FIntPoint Delta = NewPos - CachedCursorPos;
 		
+		const int32 PixelWidth = FMath::RoundToInt32(FMath::Clamp(InGeometry.Size.X * CachedGeometry.Scale, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max()));
+		const int32 PixelHeight = FMath::RoundToInt32(FMath::Clamp(InGeometry.Size.Y * CachedGeometry.Scale, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max()));
+		
 		CachedCursorPos = NewPos;
 		
-		// The cached cursor value is scaled and needs to be reversed to get an accurate calculation
-		if (InGeometry.IsUnderLocation(InGeometry.LocalToAbsolute(FVector2f(CachedCursorPos) / InGeometry.Scale)))
+		if (NewPos.X > 0 && NewPos.X < PixelWidth - 1 && NewPos.Y > 0 && NewPos.Y < PixelHeight - 1)
 		{
-			// When the mouse is over the viewport, the unbound cursor should move in lock step with the normal cursor
+			// When the mouse is over the viewport and not on the edge, the unbound cursor should move in lock step with the normal cursor
 			CachedUnboundedCursorPos += Delta;
 		}
 		else if (bIsMoveEvent)
 		{
-			// When the mouse is outside the viewport, rely on straight deltas.
+			// When the mouse is outside the viewport or on the edge, rely on straight deltas.
 			// This distinction was made due to seeing duplicate OnMouseMove deltas being applied.
 			// If that problem can be ameliorated, the above branch should no longer be necessary.
 			const FIntPoint UnboundDelta = (InMouseEvent.GetCursorDelta() * InGeometry.Scale).IntPoint();
