@@ -91,7 +91,6 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 				return;
 			}
 
-			// Server-side error
 			FString ServerError;
 			if (Json->TryGetStringField(TEXT("error"), ServerError))
 			{
@@ -100,7 +99,6 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 				return;
 			}
 
-			// Caption
 			if (!Json->TryGetStringField(TEXT("caption"), Response.Caption))
 			{
 				Response.ErrorMessage = TEXT("Missing 'caption' in response");
@@ -108,7 +106,6 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 				return;
 			}
 
-			// Keywords
 			const TArray<TSharedPtr<FJsonValue>>* KeywordsArray;
 			if (Json->TryGetArrayField(TEXT("keywords"), KeywordsArray))
 			{
@@ -175,7 +172,6 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 				return;
 			}
 
-			// Server-side error
 			FString ServerError;
 			if (Json->TryGetStringField(TEXT("error"), ServerError))
 			{
@@ -184,7 +180,6 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 				return;
 			}
 
-			// Embedding array
 			const TArray<TSharedPtr<FJsonValue>>* EmbArray;
 			if (!Json->TryGetArrayField(TEXT("embedding"), EmbArray))
 			{
@@ -210,7 +205,6 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 				}
 			}
 
-			// Auto-detect dimension from first successful response
 			if (EmbeddingDimension.Load() == 0 && Response.Embedding.Num() > 0)
 			{
 				EmbeddingDimension.Store(Response.Embedding.Num());
@@ -218,7 +212,6 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 					Response.Embedding.Num());
 			}
 
-			// Model version
 			Json->TryGetStringField(TEXT("model_version"), Response.ModelVersion);
 
 			OnComplete.ExecuteIfBound(Response);
