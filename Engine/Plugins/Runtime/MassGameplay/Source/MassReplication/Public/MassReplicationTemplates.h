@@ -6,6 +6,8 @@
 #include "MassExecutionContext.h"
 #include "MassReplicationTypes.h"
 #include "MassClientBubbleHandlerInterface.h"
+#include "MassEntityQuery.h"
+#include "MassReplicationFragments.h"
 #include <tuple>
 
 /**
@@ -412,14 +414,43 @@ namespace UE::Mass::Replication
 	};
 
 	/**
+	 * Helper struct to be used as CRTP to supply types with SpawnQuery creation and caching functionality
+	 * @param THandlers anything that implements AddRequirementsForSpawnQuery
+	 */
+	template<typename THandlers>
+	struct TCachedSpawnQuery
+	{
+#if UE_REPLICATION_COMPILE_CLIENT_CODE
+		/**
+		 * Returns the cached SpawnQuery. If it's not initialized yet EntityManager will be used for the initialization,
+		 * along with AddRequirementsForSpawnQuery member function
+		 */
+		FMassEntityQuery& GetSpawnQuery(const TSharedRef<FMassEntityManager>& EntityManager)
+		{
+			if (!SpawnQuery.IsInitialized())
+			{
+				SpawnQuery.Initialize(EntityManager);
+				static_cast<THandlers*>(this)->AddRequirementsForSpawnQuery(SpawnQuery);
+				SpawnQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadWrite);
+			}
+			return SpawnQuery;
+		}
+	private:
+		/** Entity query used to configure entities added to the client */
+		FMassEntityQuery SpawnQuery;
+#endif // UE_REPLICATION_COMPILE_CLIENT_CODE
+	};
+
+	/**
 	 * Client-side handler pack for multiple replicated data types.
 	 * Orchestrates multiple TClientBubbleFragmentHandler instances.
 	 */
 	template<typename... TFragmentHandlers>
-	struct TClientBubbleDataHandlerPack
+	struct TClientBubbleDataHandlerPack : TCachedSpawnQuery<TClientBubbleDataHandlerPack<TFragmentHandlers...>>
 	{
 		template<typename TDataHandler>
 		using TReplicatedData = typename TRemoveReference<TDataHandler>::Type::FReplicatedDataType;
+		using TCachedSpawnQuery<TClientBubbleDataHandlerPack>::GetSpawnQuery;
 
 		static void AddRequirementsForSpawnQuery(FMassEntityQuery& InQuery)
 		{

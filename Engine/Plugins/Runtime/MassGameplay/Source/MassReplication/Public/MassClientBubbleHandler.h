@@ -166,10 +166,12 @@ protected:
 	 *		CacheFragmentViewsForSpawnQuery;
 	 *		SetSpawnedEntityData;
 	 *		SetModifiedEntityData;
+	 *		GetSpawnQuery -> FMassEntityQuery;
 	 * }
 	 * Note:
 	 *	- PostReplicatedAddEntitiesHelper doesn't call SetModifiedEntityData
 	 *	- PostReplicatedChangeHelper only calls SetModifiedEntityData
+	 *	- it's recommended to supply GetSpawnQuery by deriving from UE::Mass::Replication::TCachedSpawnQuery
 	 */
 
 	/** Called from TClientBubbleHandlerBase derived classes in PostReplicatedAd() */
@@ -534,8 +536,9 @@ template<typename AgentArrayItem>
 void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddHelper(const TArrayView<int32> AddedIndices, FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery
 	, FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery, FSetSpawnedEntityDataFunction SetSpawnedEntityData, FSetModifiedEntityDataFunction SetModifiedEntityData)
 {
-	struct FEventHandlers
+	struct FEventHandlers : UE::Mass::Replication::TCachedSpawnQuery<FEventHandlers>
 	{
+		using UE::Mass::Replication::TCachedSpawnQuery<FEventHandlers>::GetSpawnQuery;
 		FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery;
 		FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery;
 		FSetSpawnedEntityDataFunction SetSpawnedEntityData;
@@ -577,6 +580,9 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(c
 		AgentsArray.Add(&Agent);
 	}
 
+	FMassExecutionContext ExecContext(EntityManager);
+	FMassEntityQuery& Query = EventHandlers.GetSpawnQuery(EntityManager.AsShared());
+
 	// Batch spawn per FMassEntityTemplateID
 	for (const TPair<FMassEntityTemplateID, TArray<typename AgentArrayItem::FReplicatedAgentType*>>& Item : AgentsSpawnMap)
 	{
@@ -586,13 +592,6 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(c
 		TArray<FMassEntityHandle> Entities;
 
 		SpawnerSubsystem->SpawnEntities(TemplateID, AgentsSpawn.Num(), FStructView(), TSubclassOf<UMassProcessor>(), Entities);
-
-		FMassExecutionContext ExecContext(EntityManager);
-		FMassEntityQuery Query(EntityManager.AsShared());
-
-		EventHandlers.AddRequirementsForSpawnQuery(Query);
-
-		Query.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadWrite);
 
 		// if there were any initializer or observer processors it's possible that the spawned entities
 		// are no longer in the archetype indicated by the template. We need to create the entity collections
@@ -636,8 +635,9 @@ template<typename AgentArrayItem>
 void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(const TArrayView<int32> AddedIndices, FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery
 	, FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery, FSetSpawnedEntityDataFunction SetSpawnedEntityData)
 {
-	struct FEventHandlers
+	struct FEventHandlers : UE::Mass::Replication::TCachedSpawnQuery<FEventHandlers>
 	{
+		using UE::Mass::Replication::TCachedSpawnQuery<FEventHandlers>::GetSpawnQuery;
 		FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery;
 		FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery;
 		FSetSpawnedEntityDataFunction SetSpawnedEntityData;
