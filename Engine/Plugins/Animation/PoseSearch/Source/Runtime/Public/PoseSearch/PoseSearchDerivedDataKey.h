@@ -58,8 +58,6 @@ struct FPartialKeyHashes
 
 			return true;
 		}
-
-		friend FArchive& operator<<(FArchive& Ar, FEntry& Entry);
 	};
 
 	typedef TPair<FObjectKey, FEntry> FPair;
@@ -125,7 +123,8 @@ struct FPartialKeyHashes
 	{
 		return Entries.Find(ObjectKey);
 	}
-	
+		
+private:
 	struct FEntries : public TMap<FObjectKey, FEntry>
 	{
 		FPair* FindPair(const FObjectKey& ObjectKey)
@@ -134,12 +133,6 @@ struct FPartialKeyHashes
 		}
 	};
 
-	const FEntries& GetEntries() const
-	{
-		return Entries;
-	}
-
-private:
 	FEntries Entries;
 };
 
