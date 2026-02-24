@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					"GameplayTags",
 					"InstallBundleManager",
 					"IoStoreOnDemandCore",
+					"IrisCore",
 					"Json",
 					"JsonUtilities",
 					"PakFile",
