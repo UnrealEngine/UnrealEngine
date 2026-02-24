@@ -18,6 +18,8 @@
 #include "UObject/ConstructorHelpers.h"
 #include "DaySequenceSubsystem.h"
 #include "DaySequenceCollectionAsset.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "DaySequence/Private/DaySequencePlayer.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
@@ -27,6 +29,8 @@
 #include "CelestialMaths.h"
 #include "CelestialDataTypes.h"
 #include "CelestialVault.h"
+#include "ViewportCameraProvider.h"
+
 
 #if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
 
@@ -64,13 +68,14 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	{
 		GlobalPostProcessVolume->SetupAttachment(RootComponent);
 		GlobalPostProcessVolume->Settings.bOverride_AutoExposureMinBrightness = true;
-		GlobalPostProcessVolume->Settings.AutoExposureMinBrightness = -0.5f;
+		GlobalPostProcessVolume->Settings.AutoExposureMinBrightness = 0.25f;
 		GlobalPostProcessVolume->Settings.bOverride_LocalExposureHighlightContrastCurve = true;
 		GlobalPostProcessVolume->Settings.LocalExposureHighlightContrastCurve = HighlightContrastCurve.Object;
-		GlobalPostProcessVolume->Settings.bOverride_LocalExposureDetailStrength = true;
-		GlobalPostProcessVolume->Settings.LocalExposureDetailStrength = 1.2f;
-		GlobalPostProcessVolume->Settings.bOverride_LocalExposureBlurredLuminanceBlend = true;
-		GlobalPostProcessVolume->Settings.LocalExposureBlurredLuminanceBlend = 0.4f;
+
+		GlobalPostProcessVolume->Settings.bOverride_AutoExposureSpeedUp = true;
+		GlobalPostProcessVolume->Settings.AutoExposureSpeedUp = 100.0f;
+		GlobalPostProcessVolume->Settings.bOverride_AutoExposureSpeedDown = true;
+		GlobalPostProcessVolume->Settings.AutoExposureSpeedDown = 100.0f;
 	}
 	
 	// Components Attached to Root
@@ -90,7 +95,7 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 		if (!IsTemplate())
 		{
 			// We don't want to load this material for the CDO as it will hold on to it forever and it is quite a large asset.
-			static ConstructorHelpers::FObjectFinder<UMaterialInterface> VolumetricCloudDefaultMaterialRef(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
+			static ConstructorHelpers::FObjectFinder<UMaterialInterface> VolumetricCloudDefaultMaterialRef(TEXT("/CelestialVault/Materials/m_SimpleVolumetricCloud_TOD_Inst.m_SimpleVolumetricCloud_TOD_Inst"));
 			VolumetricCloudComponent->SetMaterial(VolumetricCloudDefaultMaterialRef.Object);
 		}	
 	}
@@ -166,11 +171,28 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 		DeepSkyComponent->SetMaterial(0, SkySphereDefaultMaterial.Object.Get());
 		DeepSkyComponent->SetRelativeScale3D(FVector(CelestialVaultDistance*1000.0));	
 	}
+
+
+	// Deep Sky background
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> VelocityProxyDefaultMaterial(TEXT("/CelestialVault/Materials/M_VelocityProxy.M_VelocityProxy"));
+	VelocityVectorsProxyComponent = CreateOptionalDefaultSubobject<UStaticMeshComponent>(TEXT("Velocity Vectors Proxy"));
+	if (VelocityVectorsProxyComponent)
+	{
+		VelocityVectorsProxyComponent->SetupAttachment(DeepSkyComponent);
+		VelocityVectorsProxyComponent->SetStaticMesh(SkySphereDefaultMesh.Object);
+		VelocityVectorsProxyComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		VelocityVectorsProxyComponent->SetGenerateOverlapEvents(false);
+		VelocityVectorsProxyComponent->SetCastShadow(false);
+		VelocityVectorsProxyComponent->SetAffectDynamicIndirectLighting(false);
+		VelocityVectorsProxyComponent->SetCanEverAffectNavigation(false);
+		VelocityVectorsProxyComponent->SetMaterial(0, VelocityProxyDefaultMaterial.Object.Get());
+		VelocityVectorsProxyComponent->SetRelativeScale3D(FVector(1.001));	
+	}
 	
 
 	// Stars ISM
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneXMesh(TEXT("/CelestialVault/Meshes/SM_Plane_FacingX.SM_Plane_FacingX"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StarsDefaultMaterial(TEXT("/CelestialVault/Materials/MI_Stars.MI_Stars"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StarsDefaultMaterial(TEXT("/CelestialVault/Materials/MI_StarsStar_EnergyConservative.MI_StarsStar_EnergyConservative"));
 	StarsComponent = CreateOptionalDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Stars"));
 	if (StarsComponent)
 	{
@@ -257,6 +279,13 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 		static ConstructorHelpers::FObjectFinder<UDataTable> DefaultPlanetaryBodiesCatalog(TEXT("/CelestialVault/Data/DT_SolarSystemPlanets.DT_SolarSystemPlanets"));
 		PlanetsCatalog = DefaultPlanetaryBodiesCatalog.Object.Get();
 	}
+
+	// MPC
+	static ConstructorHelpers::FObjectFinder<UMaterialParameterCollection> MPC(TEXT("/CelestialVault/Materials/MPC_CelestialVault.MPC_CelestialVault"));
+	CelestialVaultMPC = MPC.Object.Get();
+
+	SetTimePerCycle(24);
+	SetInitialTimeOfDay(12);
 }
 
 bool ACelestialVaultDaySequenceActor::IsDaylightSavingsNow() const
@@ -334,6 +363,50 @@ void ACelestialVaultDaySequenceActor::Tick(float DeltaTime)
 		}
 	}
 #endif
+
+	if (CelestialVaultMPC)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UMaterialParameterCollectionInstance* CelestialVaultMPCInstance = World->GetParameterCollectionInstance(CelestialVaultMPC))
+			{
+				CelestialVaultMPCInstance->SetScalarParameterValue(TEXT("TimeOfDay"), (SequenceLoopCount * 24 + GetTimeOfDay())*3600);
+			}	
+		}
+	}
+	
+	if (bAdjustSkyAtmosphereToLocalRadius)
+	{
+		if (IViewportCameraProvider* Provider = GetCameraProvider())
+		{
+			FVector CameraLocation;
+			FRotator CameraRotation;
+
+			if (Provider->GetCamera(CameraLocation, CameraRotation))
+			{
+				// Check if we moved by more than AdjustSkyAtmosphereMovementThreshold
+				if ( FVector::DistSquared(LastViewportCameraLocation, CameraLocation) >  (AdjustSkyAtmosphereMovementThreshold * AdjustSkyAtmosphereMovementThreshold * UE_ONE_KILOMETER * UE_ONE_KILOMETER))
+				{
+					LastViewportCameraLocation = CameraLocation;
+
+					if (PlanetCenterComponent)
+					{
+						FVector CameraECEFLocationMeters = PlanetCenterComponent->GetComponentTransform().InverseTransformPosition(CameraLocation) * FVector(0.01, -0.01, 0.01);
+						const FVector CameraECEFLocationAU =  CameraECEFLocationMeters * UCelestialMaths::MetersToAstronomicalUnits(1);
+
+						double CameraLatitude, CameraLongitude, CameraAltitudeMeters;
+						UCelestialMaths::ECEFXYZAUToGeodeticLatLon(CameraECEFLocationAU, CameraLatitude, CameraLongitude, CameraAltitudeMeters);
+						//UE_LOG(LogCelestialVault, Verbose, TEXT("Current Camera Location: Latitude=%f, Longitude=%f, Altitude=%f m"), CameraLatitude, CameraLongitude, CameraAltitudeMeters);
+
+						double WG84SRadiusMeters = UCelestialMaths::WGS84GeocentricRadius(CameraLatitude);
+						double AdjustedRadiusKm = FMath::GetMappedRangeValueClamped(FVector2D(AdjustSkyAtmosphereFadeMinAltitude * 1000.0, AdjustSkyAtmosphereFadeMaxAltitude * 1000.0), FVector2D(WG84SRadiusMeters, UCelestialMaths::WGS84::SemiMajorAxis), CameraAltitudeMeters) / 1000.0;
+						//UE_LOG(LogCelestialVault, Verbose, TEXT("WG84 Radius: %f km - Retained = %f km"), WG84SRadiusMeters / 1000.0, AdjustedRadiusKm);
+						SkyAtmosphereComponent->SetBottomRadius(AdjustedRadiusKm);
+					}
+				}
+			}
+		}
+	}
 }
 
 void ACelestialVaultDaySequenceActor::SequencePlayerUpdated(float CurrentTime, float PreviousTime)
@@ -764,7 +837,12 @@ void ACelestialVaultDaySequenceActor::PostEditChangeProperty(FPropertyChangedEve
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Day) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, GMT_TimeZone) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Latitude) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Longitude))
+		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Longitude ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, DaylightSavingsMode) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, DaylightSavingsStart) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, DaylightSavingsEnd) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, DaylightSavingsSwitchHour) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, bGeocentric)))
 	{
 		// DateTime has changed, we need to update the Reference CelestialVault Angle.
 		FDateTime LocalTime0 = GetDate();
@@ -1173,7 +1251,7 @@ void ACelestialVaultDaySequenceActor::UpdateBodiesMotion()
 		SunLightComponent->SetIntensity(SunLightIntensity);
 	}
 
-	// Don't use a curve cache for the Celestial Vault rotation. It's a basic angular rotation. 
+	// Don't use a curve cache for the Celestial Vault rotation. It's a basic angular rotation.
 	double VaultYaw = GetCelestialVaultAngle(TimeOfDay );
 	CelestialVaultComponent->SetRelativeRotation(FRotator(0.0, VaultYaw, 0.0));
 }

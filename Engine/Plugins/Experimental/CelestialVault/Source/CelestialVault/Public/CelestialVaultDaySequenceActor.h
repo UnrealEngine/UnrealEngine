@@ -29,6 +29,7 @@ class UExponentialHeightFogComponent;
 class UPostProcessComponent;
 class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
+class UMaterialParameterCollection;
 
 
 UCLASS(Blueprintable, HideCategories=(Tags, Networking, LevelInstance))
@@ -80,6 +81,11 @@ public: // Properties
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Celestial Vault", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UStaticMeshComponent> DeepSkyComponent;
 
+	/* Because the Deep Sky material is set to IsSky to be included in the SkyLight capture, it doesn't write any velocity vector, creating visual artifacts (streaks) when the vault rotates fast.
+	 * This component use a simple opaque material to write the velocities and have the background behaving correctly when the vault rotates quickly. */ 
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Celestial Vault", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UStaticMeshComponent> VelocityVectorsProxyComponent;
+
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Celestial Vault", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UStaticMeshComponent> MoonDiscComponent;
 
@@ -99,7 +105,7 @@ public: // Properties
 
 	/** Current Year*/ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Date", meta = (EditConditionHides, EditCondition = "!bUseCurrentDate", ClampMin = "1", ClampMax = "9999"))
-	int Year = 2025;
+	int Year = 2026;
 
 	/** Current Month*/ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Date", meta = (EditConditionHides, EditCondition = "!bUseCurrentDate", ClampMin = "1", ClampMax = "12"))
@@ -107,7 +113,7 @@ public: // Properties
 
 	/** Current Day*/ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Date", meta = (EditConditionHides, EditCondition = "!bUseCurrentDate", ClampMin = "1", ClampMax = "31"))
-	int Day = 7;
+	int Day = 1;
 
 	/** At runtime, if we cycle over more than one day, we increase this one */
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Date")
@@ -155,7 +161,6 @@ public: // Properties
 	**/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location")
 	bool bGeocentric = false;
-
 	
 	/** Latitude of Level Origin on planet */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-90", ClampMax = "90", EditConditionHides, EditCondition = "bGeocentric==false"))
@@ -176,17 +181,20 @@ public: // Properties
 	double NorthOffset = 0.0;
 	
 	// Greenwich Mean Sidereal Time at corresponding to a 0 Time of Day (midnight in the morning) for the selected Date. 
-	UPROPERTY(BlueprintReadOnly, Category="Location")
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Location")
 	double GMST0_Unwrapped = 0.0;
 
 	// Transform to apply to the planet to have it located tangent to the Origin
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Location")
+	UPROPERTY(Transient, BlueprintReadOnly, VisibleAnywhere, Category="Location")
 	FTransform PlanetCenterTransform;
 	
 #pragma endregion
 
 #pragma region Celestial Vault related Properties
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category="Celestial Vault")
+	TObjectPtr<UMaterialParameterCollection> CelestialVaultMPC;
+	
 	/** We generate the sky elements the "Platon" way, using a sphere surrounding the Earth. This is the radius of this sphere. Make sure it's not too small to avoid parallax effects */ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Kilometers", ClampMin = "8000", ClampMax = "500000"))
 	double CelestialVaultDistance = 400000.0;
@@ -202,6 +210,32 @@ public: // Properties
 	/** Percentage of the CelestialVaultDistance at which the Moons are created */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Percent", ClampMin = "0.1", ClampMax = "100"))
 	double MoonVaultPercentage = 95.0;
+
+	/** Make sure the SkyAtmosphere is dynamically adjusted to the local ellipsoid radius. (Not needed for applications staying close to the Origin).  
+	 *
+	 * If true, the system will track the current viewport camera location, extract its Latitude, and adjust the radius of the SkyAtmosphere to the expected ellipsoidal radius
+	 * This is a trick to have the round SkyAtmosphere fitting with the Earth surface wherever you're located on Earth
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault")
+	bool bAdjustSkyAtmosphereToLocalRadius = false;
+
+	/** We don't need to adust the radius everyframe. On earth, a rought order of magnitude says that the ellipsoid changes by 2.2 meters each km. 
+	 * It's fine to adjust the radius only if we have moved by some dozens of km... 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Km", ClampMin = "1", ClampMax = "2000", EditConditionHides, EditCondition = "bAdjustSkyAtmosphereToLocalRadius==true"))
+	float AdjustSkyAtmosphereMovementThreshold = 10;
+
+	/** For visualization at high altitudes, using the theoretical ellipsoidal radius below the camera is not sufficient, as we can see other areas of the earth.
+	 * Between the AdjustSkyAtmosphereFadeMinAltitude and AdjustSkyAtmosphereFadeMaxAltitude values, we'll progressly scale the SkyAtmosphere radius toward the Ellipsoid major radius to avoid artifacts
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Km", ClampMin = "10", ClampMax = "2000", EditConditionHides, EditCondition = "bAdjustSkyAtmosphereToLocalRadius==true"))
+	float AdjustSkyAtmosphereFadeMinAltitude = 100;
+
+	/** For visualization at high altitudes, using the theoretical ellipsoidal radius below the camera is not sufficient, as we can see other areas of the earth.
+	 * Between the AdjustSkyAtmosphereFadeMinAltitude and AdjustSkyAtmosphereFadeMaxAltitude values, we'll progressly scale the SkyAtmosphere radius toward the Ellipsoid major radius to avoid artifacts
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Km", ClampMin = "10", ClampMax = "10000", EditConditionHides, EditCondition = "bAdjustSkyAtmosphereToLocalRadius==true"))
+	float AdjustSkyAtmosphereFadeMaxAltitude = 300;
 	
 #pragma endregion
 
@@ -224,7 +258,7 @@ public: // Properties
 	bool bKeepStarsInfo = false;
 	
 	/** Array of the created Stars information - Only populated if KeepStarsInfo is true */ 
-	UPROPERTY(BlueprintReadOnly, Category="Stars")
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Stars")
 	TArray<FStellarBody> Stars;
 	
 #pragma endregion
@@ -244,7 +278,7 @@ public: // Properties
 	bool bKeepPlanetsInfos = false;
 	
 	/** Array of the created planetary bodies, with all their computed information - Only populated if KeepPlanetsInfos is true */ 
-	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Planets")
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Celestial Vault|Planets")
 	TArray<FPlanetaryBody> Planets;
 
 #pragma endregion
@@ -415,6 +449,7 @@ private:
 	FInterpCurve<FQuat>  MoonLightRotationCurve;
 	FInterpCurve<float>  MoonAgeCurve;
 	FInterpCurve<FQuat>  SunLightRotationCurve;
+	FVector LastViewportCameraLocation = FVector::ZeroVector;
 	
 #if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
 

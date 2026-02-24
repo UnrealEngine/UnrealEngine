@@ -264,6 +264,18 @@ public:
 
 #pragma region Earth
 
+	class WGS84
+	{
+	public:
+		/**  Semi Major Axis in Meters **/ 
+		static double SemiMajorAxis;
+
+		/**  Semi Minor Axis in Meters **/
+		static double SemiMinorAxis;
+		
+		static double Flattening;
+	};
+	
     /** Retrurn the Earth Rotation Angle (In Degrees) as measured by GMST (Greenwich Mean Sidereal Time)
      *
      * It refers to the angle of Earth's rotation relative to the fixed stars, specifically the hour angle of the mean vernal equinox as observed from the Greenwich meridian.
@@ -281,6 +293,26 @@ public:
      */
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
     static FVector GeodeticLatLonToECEFXYZAU(double Latitude, double Longitude, double Altitude);
+
+
+    /** Converts a ECEF Location for the WGS84 Ellipsoid into Geodetic Latitude and Longitude.  
+     *
+	 *   Be careful, XYZ coordinates are
+	 *    - ECEF Coordinates in the ECEF Right-Handed Frame (not the Left-handed UE ones in UE Units)
+	 *    - Expressed in Astronomical Units (AU)
+	 *
+	 *   Altitude is returned as Meters
+     */
+    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
+	static void ECEFXYZAUToGeodeticLatLon(FVector ECEFLocationAU, double &Latitude, double &Longitude, double &AltitudeMeters);
+
+    /**
+     *  Return the WGS84 Radius (in Meters) for a specific Latitude 
+     */
+    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
+	static double WGS84GeocentricRadius(double Latitude);
+
+    
 
     /** Return the Geocentric position of an observer located at the Earth surface, considering the rotation at this specific JulianDate, using the Greenwich Apparent Didereal Time.
      *

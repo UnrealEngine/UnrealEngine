@@ -5,9 +5,14 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
+class FEditorViewportCameraProvider;
+
 class FCelestialVaultEditorModule : public IModuleInterface
 {
 public:
     virtual void StartupModule() override;
     virtual void ShutdownModule() override;
+
+private:
+    static FEditorViewportCameraProvider EditorProvider;
 };

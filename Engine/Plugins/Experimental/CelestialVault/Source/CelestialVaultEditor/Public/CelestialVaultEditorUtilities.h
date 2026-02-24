@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/Texture2D.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "CelestialVaultEditorUtilities.generated.h"
 
@@ -24,4 +25,7 @@ class CELESTIALVAULTEDITOR_API UCelestialVaultEditorUtilities : public UBlueprin
      */
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Editor Utilities")
 	static void GetViewportCursorInformation(bool& Focused, FVector2D& ScreenLocation, FVector& WorldLocation, FVector& WorldDirection);
+
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Editor Utilities")
+	static bool ComputeTextureMeanLuminance(UTexture2D* Texture, float& OutMean);
 };

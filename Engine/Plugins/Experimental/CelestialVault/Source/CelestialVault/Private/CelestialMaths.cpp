@@ -36,6 +36,11 @@ double const UCelestialMaths::ParsecAstronomicalUnits = 206264.80624709636;
 double const UCelestialMaths::NewMoonReferenceJulianDate = 2460705.025196759; // Known new Moon was January 29th, 2025, at 12:36:17 UTC
 double const UCelestialMaths::SynodicMonthAverage = 29.530588853;
 
+
+double UCelestialMaths::WGS84::SemiMajorAxis = 6378137.0;
+double UCelestialMaths::WGS84::SemiMinorAxis = 6356752.314245;
+double UCelestialMaths::WGS84::Flattening = 1.0 / 298.257223563;
+
 #pragma endregion
 
 #pragma region Colors
@@ -713,18 +718,65 @@ FVector UCelestialMaths::GeodeticLatLonToECEFXYZAU(double Latitude, double Longi
 	double LatitudeRadians = FMath::DegreesToRadians(Latitude);
 	double LongitudeRadians = FMath::DegreesToRadians(Longitude);
 	
-	const double a = MetersToAstronomicalUnits(6378136.6);
-	const double f = 1.0 / 298.25642;
+	const double a = MetersToAstronomicalUnits(WGS84::SemiMajorAxis);
+	const double C = 1.0 / FMath::Sqrt(FMath::Cos(LatitudeRadians) * FMath::Cos(LatitudeRadians) + (1.0 - WGS84::Flattening) * (1.0 - WGS84::Flattening) * (FMath::Sin(LatitudeRadians) * FMath::Sin(LatitudeRadians)));
 
-	const double C = 1.0 / FMath::Sqrt(FMath::Cos(LatitudeRadians) * FMath::Cos(LatitudeRadians) + (1.0 - f) * (1.0 - f) * (FMath::Sin(LatitudeRadians) * FMath::Sin(LatitudeRadians)));
-
-	const double S = (1.0 - f) * (1.0 - f) * C;
+	const double S = (1.0 - WGS84::Flattening) * (1.0 - WGS84::Flattening) * C;
 	const double h = MetersToAstronomicalUnits(Altitude);
 
 	return FVector(
 		(a * C + h) * FMath::Cos(LatitudeRadians) * FMath::Cos(LongitudeRadians),
 		(a * C + h) * FMath::Cos(LatitudeRadians) * FMath::Sin(LongitudeRadians),
 		(a * S + h) * FMath::Sin(LatitudeRadians)); 
+}
+
+void UCelestialMaths::ECEFXYZAUToGeodeticLatLon(FVector ECEFLocationAU, double &Latitude, double &Longitude, double &AltitudeMeters)
+{
+	// Convert coordinates from AU to meters
+	const double Xm = AstronomicalUnitsToMeters(ECEFLocationAU.X);
+	const double Ym = AstronomicalUnitsToMeters(ECEFLocationAU.Y);
+	const double Zm = AstronomicalUnitsToMeters(ECEFLocationAU.Z);
+	const double ProjectedRadius = FMath::Sqrt(Xm * Xm + Ym * Ym);
+	const double e2 = 1.0 - (WGS84::SemiMinorAxis * WGS84::SemiMinorAxis) / (WGS84::SemiMajorAxis * WGS84::SemiMajorAxis);  // first eccentricity squared
+	const double ep2 = (WGS84::SemiMajorAxis * WGS84::SemiMajorAxis) / (WGS84::SemiMinorAxis * WGS84::SemiMinorAxis) - 1.0; // second eccentricity squared
+
+	// Longitude
+	const double LongitudeRadians = FMath::Atan2(Ym, Xm);
+	Longitude = FMath::RadiansToDegrees(LongitudeRadians);
+	
+	// Bowring formula
+	const double Theta = FMath::Atan2(Zm * WGS84::SemiMajorAxis, ProjectedRadius * WGS84::SemiMinorAxis);
+	const double SinTheta = FMath::Sin(Theta);
+	const double CosTheta = FMath::Cos(Theta);
+
+	// Latitude 
+	const double LatitudeRadians = FMath::Atan2(Zm + ep2 * WGS84::SemiMinorAxis * SinTheta * SinTheta * SinTheta,  ProjectedRadius - e2 * WGS84::SemiMajorAxis * CosTheta * CosTheta * CosTheta);
+	Latitude = FMath::RadiansToDegrees(LatitudeRadians);
+
+	// Altitude
+	if (ProjectedRadius > UE_SMALL_NUMBER)
+	{
+		const double SinLatitude = FMath::Sin(LatitudeRadians);
+		const double GeocentricNormal = WGS84::SemiMajorAxis / FMath::Sqrt(1.0 - e2 * SinLatitude * SinLatitude);
+		AltitudeMeters = ProjectedRadius / FMath::Cos(LatitudeRadians) - GeocentricNormal;	
+	}
+	else
+	{
+		AltitudeMeters = FMath::Abs(Zm) - WGS84::SemiMinorAxis; 
+	}
+	
+}
+
+double UCelestialMaths::WGS84GeocentricRadius(double Latitude)
+{
+	const double Phi = FMath::DegreesToRadians(Latitude);
+	const double CosPhi = FMath::Cos(Phi);
+	const double SinPhi = FMath::Sin(Phi);
+
+	const double Numerator = FMath::Square(WGS84::SemiMajorAxis * WGS84::SemiMajorAxis * CosPhi) + FMath::Square(WGS84::SemiMinorAxis * WGS84::SemiMinorAxis * SinPhi);
+	const double Denominator = FMath::Square(WGS84::SemiMajorAxis * CosPhi) + FMath::Square(WGS84::SemiMinorAxis * SinPhi);
+
+	return FMath::Sqrt(Numerator / Denominator);
 }
 
 FVector UCelestialMaths::GetObserverGeocentricLocationAU(double Latitude,double Longitude, double Altitude, double JulianDate )
@@ -857,10 +909,7 @@ FTransform UCelestialMaths::GetEarthCenterTransformECEF(double Latitude, double 
 		double Tolerance = 1.E-50; // Normalize with a very low threshold, because default is 10-8, too high for double computations
 
 		// Compute the ellipsoid normal (Earth...)
-		double SemiMajorMeter = 6378137.0;
-		double SemiMinorMetre = 6356752.3142451793;
-		
-		FVector OneOverRadiiSquared = FVector(1.0 / (SemiMajorMeter * SemiMajorMeter), 1.0 / (SemiMajorMeter * SemiMajorMeter), 1.0 / (SemiMinorMetre * SemiMinorMetre)); 
+		FVector OneOverRadiiSquared = FVector(1.0 / (WGS84::SemiMajorAxis * WGS84::SemiMajorAxis), 1.0 / (WGS84::SemiMajorAxis * WGS84::SemiMajorAxis), 1.0 / (WGS84::SemiMinorAxis * WGS84::SemiMinorAxis)); 
 		FVector GeodeticSurfaceNormal( ECEFLocation.X * OneOverRadiiSquared.X, ECEFLocation.Y * OneOverRadiiSquared.Y, ECEFLocation.Z * OneOverRadiiSquared.Z);
 		GeodeticSurfaceNormal.Normalize(Tolerance);
 
