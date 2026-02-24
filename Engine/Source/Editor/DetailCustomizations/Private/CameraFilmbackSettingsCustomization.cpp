@@ -108,6 +108,8 @@ void FCameraFilmbackSettingsCustomization::CustomizeChildren(TSharedRef<IPropert
 	// Retrieve special case properties
 	SensorWidthHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FCameraFilmbackSettings, SensorWidth));
 	SensorHeightHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FCameraFilmbackSettings, SensorHeight));
+	SensorHorizontalOffsetHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FCameraFilmbackSettings, SensorHorizontalOffset));
+	SensorVerticalOffsetHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FCameraFilmbackSettings, SensorVerticalOffset));
 
 	for( auto Iter(PropertyHandles.CreateConstIterator()); Iter; ++Iter  )
 	{
@@ -126,11 +128,16 @@ TSharedRef<SWidget> FCameraFilmbackSettingsCustomization::MakePresetComboWidget(
 bool FCameraFilmbackSettingsCustomization::IsPresetEnabled() const
 {
 	bool bEnabled = false;
-	if (SensorHeightHandle.IsValid() && SensorWidthHandle.IsValid())
+	if (SensorHeightHandle.IsValid() && 
+			SensorWidthHandle.IsValid() &&
+			SensorHorizontalOffsetHandle.IsValid() &&
+			SensorVerticalOffsetHandle.IsValid())
 	{
 		bEnabled = (
 				SensorHeightHandle->IsEditable() &&
 				SensorWidthHandle->IsEditable() &&
+				SensorHorizontalOffsetHandle->IsEditable() &&
+				SensorVerticalOffsetHandle->IsEditable() &&
 				FSlateApplication::Get().GetNormalExecutionAttribute().Get());
 	}
 	return bEnabled;
@@ -157,6 +164,8 @@ void FCameraFilmbackSettingsCustomization::OnPresetChanged(TSharedPtr<FString> N
 				// all SetValues except the last set to Interactive so we don't rerun construction scripts and invalidate subsequent property handles
 				ensure(SensorHeightHandle->SetValue(P.FilmbackSettings.SensorHeight, EPropertyValueSetFlags::InteractiveChange | EPropertyValueSetFlags::NotTransactable) == FPropertyAccess::Result::Success);
 				ensure(SensorWidthHandle->SetValue(P.FilmbackSettings.SensorWidth, EPropertyValueSetFlags::NotTransactable) == FPropertyAccess::Result::Success);
+				ensure(SensorHorizontalOffsetHandle->SetValue(P.FilmbackSettings.SensorHorizontalOffset, EPropertyValueSetFlags::InteractiveChange | EPropertyValueSetFlags::NotTransactable) == FPropertyAccess::Result::Success);
+				ensure(SensorVerticalOffsetHandle->SetValue(P.FilmbackSettings.SensorVerticalOffset, EPropertyValueSetFlags::InteractiveChange | EPropertyValueSetFlags::NotTransactable) == FPropertyAccess::Result::Success);
 				
 				break;
 			}
@@ -189,13 +198,22 @@ TSharedPtr<FString> FCameraFilmbackSettingsCustomization::GetPresetString() cons
 	float CurSensorHeight;
 	SensorHeightHandle->GetValue(CurSensorHeight);
 
+	float CurSensorHorizontalOffset;
+	SensorHorizontalOffsetHandle->GetValue(CurSensorHorizontalOffset);
+
+	float CurSensorVerticalOffset;
+	SensorVerticalOffsetHandle->GetValue(CurSensorVerticalOffset);
+
 	// search presets for one that matches
 	TArray<FNamedFilmbackPreset> const& Presets = UCineCameraSettings::GetFilmbackPresets();
 	int32 const NumPresets = Presets.Num();
 	for (int32 PresetIdx = 0; PresetIdx < NumPresets; ++PresetIdx)
 	{
 		FNamedFilmbackPreset const& P = Presets[PresetIdx];
-		if ((P.FilmbackSettings.SensorWidth == CurSensorWidth) && (P.FilmbackSettings.SensorHeight == CurSensorHeight))
+		if ((P.FilmbackSettings.SensorWidth == CurSensorWidth) && 
+				(P.FilmbackSettings.SensorHeight == CurSensorHeight) &&
+				(P.FilmbackSettings.SensorHorizontalOffset == CurSensorHorizontalOffset) &&
+				(P.FilmbackSettings.SensorVerticalOffset == CurSensorVerticalOffset))
 		{
 			// this is the one
 			if (PresetComboList.IsValidIndex(PresetIdx + 1))

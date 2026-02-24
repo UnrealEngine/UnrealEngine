@@ -38,6 +38,8 @@ protected:
 
 	TSharedPtr<IPropertyHandle> SensorWidthHandle;
 	TSharedPtr<IPropertyHandle> SensorHeightHandle;
+	TSharedPtr<IPropertyHandle> SensorHorizontalOffsetHandle;
+	TSharedPtr<IPropertyHandle> SensorVerticalOffsetHandle;
 
 	TSharedPtr<class SComboBox< TSharedPtr<FString> > > PresetComboBox;
 	TArray< TSharedPtr< FString > >						PresetComboList;

@@ -78,7 +78,7 @@ void FCameraLensSettingsCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 				.OnGenerateWidget(this, &FCameraLensSettingsCustomization::MakePresetComboWidget)
 				.OnSelectionChanged(this, &FCameraLensSettingsCustomization::OnPresetChanged)
 				.OnComboBoxOpening(this, &FCameraLensSettingsCustomization::BuildPresetComboList)
-				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
+				.IsEnabled(this, &FCameraLensSettingsCustomization::IsPresetEnabled)
 				.ContentPadding(2.f)
 				.Content()
 				[
@@ -133,6 +133,29 @@ TSharedRef<SWidget> FCameraLensSettingsCustomization::MakePresetComboWidget(TSha
 		SNew(STextBlock)
 		.Text(FText::FromString(*InItem))
 		.Font(IDetailLayoutBuilder::GetDetailFont());
+}
+
+bool FCameraLensSettingsCustomization::IsPresetEnabled() const
+{
+	bool bEnabled = false;
+	if (MinFocalLengthHandle.IsValid() &&
+			MaxFocalLengthHandle.IsValid() &&
+			MinFStopHandle.IsValid() &&
+			MaxFStopHandle.IsValid() &&
+			MinFocusDistanceHandle.IsValid() &&
+			SqueezeFactorHandle.IsValid() &&
+			DiaphragmBladeCountHandle.IsValid())
+	{
+		bEnabled = (MinFocalLengthHandle->IsEditable() &&
+				MaxFocalLengthHandle->IsEditable() &&
+				MinFStopHandle->IsEditable() &&
+				MaxFStopHandle->IsEditable() &&
+				MinFocusDistanceHandle->IsEditable() &&
+				SqueezeFactorHandle->IsEditable() &&
+				DiaphragmBladeCountHandle->IsEditable() &&
+				FSlateApplication::Get().GetNormalExecutionAttribute().Get());
+	}
+	return bEnabled;
 }
 
 void FCameraLensSettingsCustomization::OnPresetChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
