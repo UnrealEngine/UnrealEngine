@@ -108,10 +108,6 @@ void ClearCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex)
 	StoreCandidateNodeDataRT(InNodes, NodeIndex, 0xFFFFFFFFu);
 }
 
-#if NANITE_HIERARCHY_TRAVERSAL
-
-RWByteAddressBuffer Nodes;
-
 // TEMP: Duplicated from NaniteClusterCulling.usf
 // TODO: Move to shared file?
 float2 GetProjectedEdgeScales(FNaniteView NaniteView, FInstanceSceneData InstanceData, FInstanceDynamicData DynamicData, float4 Bounds)	// float2(min, max)
@@ -206,6 +202,10 @@ float2 GetProjectedEdgeScales_Offscreen(FNaniteView NaniteView, FInstanceSceneDa
 	else
 		return float2( 0.0f, 0.0f );
 }
+
+#if NANITE_HIERARCHY_TRAVERSAL
+
+RWByteAddressBuffer Nodes;
 
 bool ShouldVisitChildInternal(
 	FNaniteView NaniteView,
@@ -520,12 +520,8 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 
 	const float3 LocalBoundsCenter = InstanceData.LocalBoundsCenter;
 	const float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
-
-	float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.LocalToWorld, NaniteView.PreViewTranslation);
-	float3 Center = mul(float4(0.0f, 0.0f, 0.0f, 1.0f), LocalToTranslatedWorld).xyz;
-	float Z = dot(NaniteView.ViewForward.xyz, Center);
-	float ProjectedEdgeScale = Z;
-	float UniformScale = min3(InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z);
+	const float4 LocalBounds = float4(LocalBoundsCenter, length(LocalBoundsExtent));
+	const float UniformScale = min3(InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z);
 
 	FBoxCull Cull;
 	Cull.Init(NaniteView, LocalBoundsCenter, LocalBoundsExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld);
@@ -534,12 +530,14 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 	float Error;
 	if (Cull.bIsVisible)
 	{
-		Error = ProjectedEdgeScale / UniformScale / NaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
+		float2 ProjectedEdgeScales = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, LocalBounds);
+		Error = ProjectedEdgeScales.x / UniformScale / NaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
 		Error = max(Error, MinCutError);
 	}
 	else
 	{
-		Error = ProjectedEdgeScale / UniformScale / OffscreenNaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
+		float2 ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(OffscreenNaniteView, InstanceData, DynamicData, LocalBounds);
+		Error = ProjectedEdgeScales.x / UniformScale / OffscreenNaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
 		Error = max(Error, OffscreenMinCutError);
 	}
 

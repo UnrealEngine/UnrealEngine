@@ -1464,11 +1464,11 @@ namespace Nanite
 			}
 		}
 
-		FRayTracingLoadBalancer::FGPUData LoadBalanderGPUData = LoadBalancer.Upload(GraphBuilder);
+		FRayTracingLoadBalancer::FGPUData LoadBalancerGPUData = LoadBalancer.Upload(GraphBuilder);
 		
 		if (GNaniteRayTracingUseReferenceInstances)
 		{
-			CalculateReferenceErrors(GraphBuilder, SceneUniformBuffer, PackedNaniteViewsSRV, LoadBalanderGPUData);
+			CalculateReferenceErrors(GraphBuilder, SceneUniformBuffer, PackedNaniteViewsSRV, LoadBalancerGPUData);
 		}
 		else
 		{
@@ -1506,7 +1506,7 @@ namespace Nanite
 				GraphBuilder,
 				ShaderMap,
 				SceneUniformBuffer,
-				LoadBalanderGPUData,
+				LoadBalancerGPUData,
 				PackedNaniteViewsSRV,
 				bUseReferenceErrors,
 				GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG),
