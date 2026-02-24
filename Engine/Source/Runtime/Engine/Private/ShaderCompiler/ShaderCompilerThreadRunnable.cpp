@@ -76,6 +76,16 @@ static FAutoConsoleVariableRef CVarShaderCompilerWorkerSoftLimitInWorkers(
 	TEXT("See r.ShaderCompiler.SoftLimit.\n"),
 	ECVF_Default);
 
+float GShaderCompilerMemoryUsedPerWorkerBiasTowardsMax = 0.15f;
+static FAutoConsoleVariableRef CVarShaderCompilerWorkerMemoryBiasTowardsMax(
+	TEXT("r.ShaderCompiler.MemoryUsedPerWorkerBiasTowardsMax"),
+	GShaderCompilerMemoryUsedPerWorkerBiasTowardsMax,
+	TEXT("How much to bias the memory estimated required per worker from the current average across the workers towards the current max of any worker.\n") \
+	TEXT("Using just the average underestimates the risk of going over the limit when a small number of workers are using a lot of memory.\n")
+	TEXT("A value of 0 uses the pure average, while a value of 1 uses the max.\n")
+	TEXT("The higher the value, the more conservative scaling back workers is, but the slower overall shader compilation will be.\n"),
+	ECVF_Default);
+
 int32 GShaderCompilerWorkerScaleUpApproach = 1;
 static FAutoConsoleVariableRef CVarShaderCompilerWorkerScaleUpApproach(
 	TEXT("r.ShaderCompiler.WorkerScaleUpApproach"),
@@ -1161,14 +1171,21 @@ FString FShaderCompileThreadRunnable::GetWorkingDirectoryForWorker(int32 WorkerI
 	return FPaths::Combine(bRelativePath ? Manager->ShaderBaseWorkingDirectory : Manager->AbsoluteShaderBaseWorkingDirectory, FString::FromInt(WorkerIndex));
 }
 
+
 FShaderCompileMemoryUsage FShaderCompileThreadRunnable::CalcPerWorkerMemoryUsageTotal(const TArray<FWorkerMemoryUsage>& InPerWorkerMemoryUsage) const
 {
-	FShaderCompileMemoryUsage MemoryUsage{ 0ull, 0ull, 0 };
+	FShaderCompileMemoryUsage MemoryUsage{ 0ull, 0ull, 0ll, 0 };
+
 
 	for (const FWorkerMemoryUsage& WorkerMemUsage : InPerWorkerMemoryUsage)
 	{
 		MemoryUsage.VirtualMemory += WorkerMemUsage.VirtualMemory;
 		MemoryUsage.PhysicalMemory += WorkerMemUsage.PhysicalMemory;
+
+		if (WorkerMemUsage.VirtualMemory > MemoryUsage.MaxWorkerMemory)
+		{
+			MemoryUsage.MaxWorkerMemory = WorkerMemUsage.VirtualMemory;
+		}
 	}
 	MemoryUsage.ActiveWorkerCount = GetNumberOfAvailableWorkers();
 
@@ -1188,13 +1205,12 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 	{
 		return;
 	}
-	FShaderCompileMemoryUsage TotalSCMemoryUsage = { 0ull, 0ull, 0 };
 
 	{
 		FScopeLock PerWorkerMemScopeLock(&PerWorkerMemUsageLock);
 		CachePerWorkerMemoryUsage();
 	}
-	TotalSCMemoryUsage = CalcPerWorkerMemoryUsageTotal(PerWorkerMemoryUsage);
+	FShaderCompileMemoryUsage TotalSCMemoryUsage = CalcPerWorkerMemoryUsageTotal(PerWorkerMemoryUsage);
 	MemoryMonitoringState.LastTimeOfMemoryLimitPoll = CurrentTime;
 
 	//	Query the memory violation information once, whether just checking suspend or resume as well.
@@ -1220,9 +1236,9 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 		//	Not violating, check for a soft limit.
 		if(GShaderCompilerWorkerSoftLimit)
 		{
-			if(LimitInfo.ActiveWorkerCount)
+			if(LimitInfo.ActiveWorkerCount > 1)
 			{
-				const int64 MemoryUsedPerWorker = LimitInfo.MemoryUsed / LimitInfo.ActiveWorkerCount;
+				const int64 MemoryUsedPerWorker = GetEstimatedMemoryRequiredPerWorker(TotalSCMemoryUsage);
 
 				//	If there isn't space for one more worker at the current average, suspend one worker.
 				//	Resume checks for space for at least two more workers.
@@ -1308,9 +1324,8 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 		if (MemoryAvailable > 0)
 		{
 			//	Set a memory per worker based on the config, adpating if there are running workers.
-			const int32 EffectiveActiveWorkerCount = LimitInfo.ActiveWorkerCount ? LimitInfo.ActiveWorkerCount : 1;
-			int64 MemoryUsedPerWorker = LimitInfo.MemoryUsed / EffectiveActiveWorkerCount;
-				
+			const int32 EffectiveActiveWorkerCount = LimitInfo.ActiveWorkerCount;
+			const int64 MemoryUsedPerWorker = GetEstimatedMemoryRequiredPerWorker(TotalSCMemoryUsage);
 			if(MemoryAvailable > (MemoryUsedPerWorker*(EffectiveActiveWorkerCount+2)))
 			{
 				NumWorkersToResume = 1;
@@ -1337,6 +1352,15 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 			("TotalWorkerCount", NumberOfWorkers)
 		);
 	}
+}
+
+int64 FShaderCompileThreadRunnable::GetEstimatedMemoryRequiredPerWorker(const FShaderCompileMemoryUsage& MemoryUsage)
+{
+	const float BiasTowardsMax = FMath::Clamp(GShaderCompilerMemoryUsedPerWorkerBiasTowardsMax, 0.0f, 1.0f);
+	int64 MemoryUsedPerWorker = (MemoryUsage.VirtualMemory / (MemoryUsage.ActiveWorkerCount ? MemoryUsage.ActiveWorkerCount : 1));
+	MemoryUsedPerWorker = FMath::Lerp(MemoryUsedPerWorker, MemoryUsage.MaxWorkerMemory, BiasTowardsMax);
+
+	return MemoryUsedPerWorker;
 }
 
 bool FShaderCompileThreadRunnable::QueryMemoryLimitViolationStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo)
@@ -1649,12 +1673,11 @@ int32 FShaderCompileThreadRunnable::CompilingLoop()
 
 	if(NumActiveThreads)
 	{
-		FShaderCompileMemoryUsage TotalSCMemoryUsage = { 0ull, 0ull, 0 };
 		{
 			FScopeLock PerWorkerMemScopeLock(&PerWorkerMemUsageLock);
 			CachePerWorkerMemoryUsage();
 		}
-		TotalSCMemoryUsage = CalcPerWorkerMemoryUsageTotal(PerWorkerMemoryUsage);
+		FShaderCompileMemoryUsage TotalSCMemoryUsage = CalcPerWorkerMemoryUsageTotal(PerWorkerMemoryUsage);
 
 		if(bDynamicSCWBudgetEnabled)
 		{

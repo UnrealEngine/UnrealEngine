@@ -143,6 +143,11 @@ struct FShaderCompileMemoryUsage
 	uint64 PhysicalMemory;
 
 	/**
+	 * The max memory currently used across workers
+	 */
+	uint64 MaxWorkerMemory;
+
+	/**
 	 * The number of active shader compiler workers
 	 */
 	int32 ActiveWorkerCount;
@@ -384,6 +389,9 @@ private:
 
 	/** Checks it the memory limit for shader compile workers has been exceeded and suspend workers as needed. */
 	void CheckMemoryLimitViolation();
+
+	/** Return an estimate for how much memory is required for a single worker. Used for both suspension and resumption */
+	int64 GetEstimatedMemoryRequiredPerWorker(const FShaderCompileMemoryUsage& LimitInfo);
 
 	/** Queries the status if the worker processes have violated the memory limitation. */
 	bool QueryMemoryLimitViolationStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo);
