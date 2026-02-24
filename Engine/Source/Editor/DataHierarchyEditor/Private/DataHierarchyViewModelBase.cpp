@@ -518,13 +518,13 @@ TSharedPtr<FHierarchyElementViewModel> UDataHierarchyViewModelBase::CreateViewMo
 	return nullptr;
 }
 
-void UDataHierarchyViewModelBase::OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload)
+void UDataHierarchyViewModelBase::OnHierarchyEvent(const TInstancedStruct<FHierarchyEventPayload>& Payload)
 {
 	if(Payload.IsValid())
 	{
-		if(Payload.GetScriptStruct() == FHierarchyChangedPayload_ElementsAdded::StaticStruct())
+		if(Payload.GetScriptStruct() == FHierarchyEventPayload_ElementsAdded::StaticStruct())
 		{
-			TArray<TSharedPtr<FHierarchyElementViewModel>> AddedElementViewModels = Payload.GetPtr<FHierarchyChangedPayload_ElementsAdded>()->AddedElementViewModels;
+			TArray<TSharedPtr<FHierarchyElementViewModel>> AddedElementViewModels = Payload.GetPtr<FHierarchyEventPayload_ElementsAdded>()->AddedElementViewModels;
 			
 			bool bContainsHierarchyElement = AddedElementViewModels.ContainsByPredicate([](TSharedPtr<FHierarchyElementViewModel> Candidate)
 			{
@@ -595,9 +595,50 @@ void UDataHierarchyViewModelBase::OnHierarchyChanged(const TInstancedStruct<FHie
 			}
 		}
 
-		if(Payload.GetScriptStruct() == FHierarchyChangedPayload_ElementsDeleted::StaticStruct())
+		if (Payload.GetScriptStruct() == FHierarchyEventPayload_PreElementsDeleted::StaticStruct())
 		{
-			TArray<TSharedPtr<FHierarchyElementViewModel>> DeletedElementViewModels = Payload.GetPtr<FHierarchyChangedPayload_ElementsDeleted>()->DeletedElementViewModels;
+			TArray<TSharedPtr<FHierarchyElementViewModel>> PreDeletedElementViewModels = Payload.GetPtr<FHierarchyEventPayload_PreElementsDeleted>()->PreDeletedElementViewModels;
+			
+			for (TSharedPtr<FHierarchyElementViewModel> PreDeletedElementViewModel : PreDeletedElementViewModels)
+			{
+				if (PreDeletedElementViewModel->ShouldReparentChildrenOnDelete())
+				{
+					TArray<TSharedPtr<FHierarchyElementViewModel>> ChildrenCopy = PreDeletedElementViewModel->GetChildren();
+					for (TSharedPtr<FHierarchyElementViewModel> Child : ChildrenCopy)
+					{
+						// We determine the next valid parent for the reparenting, if it exists
+						TSharedPtr<FHierarchyElementViewModel> NextValidParent = nullptr;
+						TWeakPtr<FHierarchyElementViewModel> Candidate = PreDeletedElementViewModel->GetParent();
+						
+						// we iterate to find the next valid parent, and as long as there are candidates to evaluate 
+						while (NextValidParent == nullptr && Candidate.IsValid())
+						{
+							if (Candidate.IsValid())
+							{
+								// The candidate has to be able to contain the new data, and itself should not be flagged for deletion.
+								TSharedPtr<FHierarchyElementViewModel> CandidatePinned = Candidate.Pin();
+								if (CandidatePinned->CanContain(Child->GetData()->GetClass()).bResult && !PreDeletedElementViewModels.Contains(CandidatePinned))
+								{
+									NextValidParent = CandidatePinned;
+									break;
+								}
+								
+								Candidate = CandidatePinned->GetParent();								
+							}
+						}
+						
+						if (NextValidParent.IsValid())
+						{
+							NextValidParent->ReparentToThis(Child);
+						}
+					}
+				}
+			}
+		}
+		
+		if(Payload.GetScriptStruct() == FHierarchyEventPayload_ElementsDeleted::StaticStruct())
+		{
+			TArray<TSharedPtr<FHierarchyElementViewModel>> DeletedElementViewModels = Payload.GetPtr<FHierarchyEventPayload_ElementsDeleted>()->DeletedElementViewModels;
 			
 			bool bContainsHierarchyElement = DeletedElementViewModels.ContainsByPredicate([](TSharedPtr<FHierarchyElementViewModel> Candidate)
 			{
@@ -610,7 +651,6 @@ void UDataHierarchyViewModelBase::OnHierarchyChanged(const TInstancedStruct<FHie
 			});
 			
 			bool bContainsActiveSection = DeletedElementViewModels.Contains(ActiveHierarchySectionViewModel.Pin());
-			
 			
 			if(bContainsHierarchyElement)
 			{
@@ -628,7 +668,7 @@ void UDataHierarchyViewModelBase::OnHierarchyChanged(const TInstancedStruct<FHie
 		}
 	}
 	
-	OnHierarchyChangedDelegate.Broadcast(Payload);
+	OnHierarchyEventDelegate.Broadcast(Payload);
 }
 
 TSubclassOf<UHierarchyCategory> UDataHierarchyViewModelBase::GetCategoryDataClass() const
@@ -872,9 +912,9 @@ TSharedPtr<FHierarchyElementViewModel> FHierarchyElementViewModel::AddChild(TSub
 	TSharedPtr<FHierarchyElementViewModel> ElementViewModel = FindViewModelForChild(NewChild);
 	ensureMsgf(ElementViewModel.IsValid(), TEXT("Invalid view model detected after syncing view models to data."));
 	
-	TInstancedStruct<FHierarchyChangedPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsAdded>::Make();
-	Payload.GetMutable<FHierarchyChangedPayload_ElementsAdded>().AddedElementViewModels.Add(ElementViewModel);
-	HierarchyViewModel->OnHierarchyChanged(Payload);
+	TInstancedStruct<FHierarchyEventPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyEventPayload_ElementsAdded>::Make();
+	Payload.GetMutable<FHierarchyEventPayload_ElementsAdded>().AddedElementViewModels.Add(ElementViewModel);
+	HierarchyViewModel->OnHierarchyEvent(Payload);
 	
 	return ElementViewModel;
 }
@@ -1060,9 +1100,9 @@ TSharedRef<FHierarchyElementViewModel> FHierarchyElementViewModel::DuplicateToTh
 	
 	TSharedPtr<FHierarchyElementViewModel> ViewModel = FindViewModelForChild(NewItem);
 	
-	TInstancedStruct<FHierarchyChangedPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsAdded>::Make();
-	Payload.GetMutablePtr<FHierarchyChangedPayload_ElementsAdded>()->AddedElementViewModels.Add(ViewModel);
-	HierarchyViewModel->OnHierarchyChanged(Payload);
+	TInstancedStruct<FHierarchyEventPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyEventPayload_ElementsAdded>::Make();
+	Payload.GetMutablePtr<FHierarchyEventPayload_ElementsAdded>()->AddedElementViewModels.Add(ViewModel);
+	HierarchyViewModel->OnHierarchyEvent(Payload);
 	
 	return ViewModel.ToSharedRef();
 }
@@ -1085,9 +1125,9 @@ TSharedRef<FHierarchyElementViewModel> FHierarchyElementViewModel::ReparentToThi
 	
 	TSharedPtr<FHierarchyElementViewModel> ViewModel = FindViewModelForChild(NewItem);
 	
-	TInstancedStruct<FHierarchyChangedPayload_ElementsMoved> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsMoved>::Make();
-	Payload.GetMutablePtr<FHierarchyChangedPayload_ElementsMoved>()->MovedElementViewModels.Add(ViewModel);
-	HierarchyViewModel->OnHierarchyChanged(Payload);
+	TInstancedStruct<FHierarchyEventPayload_ElementsMoved> Payload = TInstancedStruct<FHierarchyEventPayload_ElementsMoved>::Make();
+	Payload.GetMutablePtr<FHierarchyEventPayload_ElementsMoved>()->MovedElementViewModels.Add(ViewModel);
+	HierarchyViewModel->OnHierarchyEvent(Payload);
 	
 	return ViewModel.ToSharedRef();
 }
@@ -1201,16 +1241,33 @@ void FHierarchyElementViewModel::Delete()
 	OnChildRequestedDeletionDelegate.Execute(AsShared());
 }
 
-void FHierarchyElementViewModel::DeleteChild(TSharedPtr<FHierarchyElementViewModel> Child)
-{	
-	ensure(Child->GetParent().Pin() == AsShared());
-	GetDataMutable()->Modify();
-	GetDataMutable()->GetChildrenMutable().Remove(Child->GetDataMutable());
-	Children.Remove(Child);
+void FHierarchyElementViewModel::DeleteChild(TSharedPtr<FHierarchyElementViewModel> ChildToDelete)
+{
+	DeleteChildren({ChildToDelete});
+}
 
-	TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted>::Make();
-	Payload.GetMutable<FHierarchyChangedPayload_ElementsDeleted>().DeletedElementViewModels.Add(Child);
-	HierarchyViewModel->OnHierarchyChanged(Payload);
+void FHierarchyElementViewModel::DeleteChildren(TArray<TSharedPtr<FHierarchyElementViewModel>> ChildrenToDelete)
+{	
+	TInstancedStruct<FHierarchyEventPayload_PreElementsDeleted> PreDeletionPayload = TInstancedStruct<FHierarchyEventPayload_PreElementsDeleted>::Make();
+	PreDeletionPayload.GetMutable<FHierarchyEventPayload_PreElementsDeleted>().PreDeletedElementViewModels.Append(ChildrenToDelete);
+	HierarchyViewModel->OnHierarchyEvent(PreDeletionPayload);
+	
+	for (TSharedPtr<FHierarchyElementViewModel> ChildToDelete : ChildrenToDelete)
+	{
+		ensure(ChildToDelete->GetParent().Pin() == AsShared());
+		GetDataMutable()->Modify();
+		GetDataMutable()->GetChildrenMutable().Remove(ChildToDelete->GetDataMutable());
+		Children.Remove(ChildToDelete);
+	}
+
+	TInstancedStruct<FHierarchyEventPayload_ElementsDeleted> DeletionPayload = TInstancedStruct<FHierarchyEventPayload_ElementsDeleted>::Make();
+	DeletionPayload.GetMutable<FHierarchyEventPayload_ElementsDeleted>().DeletedElementViewModels.Append(ChildrenToDelete);
+	HierarchyViewModel->OnHierarchyEvent(DeletionPayload);
+}
+
+bool FHierarchyElementViewModel::ShouldReparentChildrenOnDelete()
+{
+	return false;
 }
 
 TOptional<EItemDropZone> FHierarchyElementViewModel::OnCanRowAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TSharedPtr<FHierarchyElementViewModel> Item)
@@ -1264,12 +1321,12 @@ void FHierarchyElementViewModel::Rename(FName NewName)
 	
 	RenameInternal(NewName); 
 	
-	TInstancedStruct<FHierarchyChangedPayload_ElementNameChanged> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementNameChanged>::Make();
-	Payload.GetMutable<FHierarchyChangedPayload_ElementNameChanged>().ElementViewModel = AsShared();
-	Payload.GetMutable<FHierarchyChangedPayload_ElementNameChanged>().OldName = OldName;
-	Payload.GetMutable<FHierarchyChangedPayload_ElementNameChanged>().NewName = NewName;
+	TInstancedStruct<FHierarchyEventPayload_ElementNameChanged> Payload = TInstancedStruct<FHierarchyEventPayload_ElementNameChanged>::Make();
+	Payload.GetMutable<FHierarchyEventPayload_ElementNameChanged>().ElementViewModel = AsShared();
+	Payload.GetMutable<FHierarchyEventPayload_ElementNameChanged>().OldName = OldName;
+	Payload.GetMutable<FHierarchyEventPayload_ElementNameChanged>().NewName = NewName;
 	
-	HierarchyViewModel->OnHierarchyChanged(Payload);
+	HierarchyViewModel->OnHierarchyEvent(Payload);
 }
 
 bool FHierarchyElementViewModel::IsExpandedByDefault() const
@@ -1593,9 +1650,9 @@ TSharedPtr<FHierarchySectionViewModel> FHierarchyRootViewModel::AddSection()
 	
 	OnSectionAddedDelegate.ExecuteIfBound(SectionViewModel);
 	
-	TInstancedStruct<FHierarchyChangedPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsAdded>::Make();
-	Payload.GetMutable<FHierarchyChangedPayload_ElementsAdded>().AddedElementViewModels.Add(SectionViewModel);
-	HierarchyViewModel->OnHierarchyChanged(Payload);
+	TInstancedStruct<FHierarchyEventPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyEventPayload_ElementsAdded>::Make();
+	Payload.GetMutable<FHierarchyEventPayload_ElementsAdded>().AddedElementViewModels.Add(SectionViewModel);
+	HierarchyViewModel->OnHierarchyEvent(Payload);
 	
 	OnSectionsChangedDelegate.ExecuteIfBound();
 	
@@ -1610,9 +1667,9 @@ void FHierarchyRootViewModel::DeleteSection(TSharedPtr<FHierarchyElementViewMode
 
 	OnSectionDeletedDelegate.ExecuteIfBound(SectionViewModel);
 	
-	TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted>::Make();
-	Payload.GetMutable<FHierarchyChangedPayload_ElementsDeleted>().DeletedElementViewModels.Add(SectionViewModel);
-	HierarchyViewModel->OnHierarchyChanged(Payload);
+	TInstancedStruct<FHierarchyEventPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyEventPayload_ElementsDeleted>::Make();
+	Payload.GetMutable<FHierarchyEventPayload_ElementsDeleted>().DeletedElementViewModels.Add(SectionViewModel);
+	HierarchyViewModel->OnHierarchyEvent(Payload);
 	
 	OnSectionsChangedDelegate.ExecuteIfBound();
 }
@@ -1816,7 +1873,7 @@ TOptional<bool> FHierarchySectionViewModel::OnDroppedOnOverride(TSharedPtr<FHier
 		if(bDropSucceeded)
 		{
 			HierarchyViewModel->ForceFullRefresh();
-			HierarchyViewModel->OnHierarchyChanged(TInstancedStruct<FHierarchyChangedPayload>::Make("Dropped section next to section"));
+			HierarchyViewModel->OnHierarchyEvent(TInstancedStruct<FHierarchyEventPayload>::Make("Dropped section next to section"));
 		}
 		
 		return true;
@@ -1846,7 +1903,7 @@ TOptional<bool> FHierarchySectionViewModel::OnDroppedOnOverride(TSharedPtr<FHier
 		}
 		
 		HierarchyViewModel->RefreshHierarchyView();
-		HierarchyViewModel->OnHierarchyChanged(TInstancedStruct<FHierarchyChangedPayload>::Make("Dropped element on section"));
+		HierarchyViewModel->OnHierarchyEvent(TInstancedStruct<FHierarchyEventPayload>::Make("Dropped element on section"));
 		
 		return true;
 	}
@@ -2121,13 +2178,6 @@ void UDataHierarchyViewModelBase::DeleteElementWithIdentity(FHierarchyElementIde
 	if (ViewModelToDelete.IsValid())
 	{
 		ViewModelToDelete->Delete();
-		
-		TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted>::Make();
-		Payload.GetMutable<FHierarchyChangedPayload_ElementsDeleted>().DeletedElementViewModels.Add(ViewModelToDelete);
-		
-		HierarchyRootViewModel->SyncViewModelsToData();
-		
-		OnHierarchyChanged(Payload);
 	}
 	else
 	{
@@ -2148,9 +2198,17 @@ void UDataHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyEle
 		if(ViewModel->CanDelete())
 		{
 			ViewModelsToDelete.Add(ViewModel);
-			
 		}
 	}
+	
+	// We sort first so that the deepest elements are deleted first. This order will allow for example reparenting mechanics to work properly.
+	// With a setup like: Root -> Category1 (marked for delete) -> Category2 (marked for delete) -> Property 1:
+	// --- If Category 1 is deleted before Category 2 and reparents Category 2 to the root, the Category 2 view model will no longer for deletion.
+	// --- If Category 2 is deleted first, it will reparent Property 1 to Category 1, then Category 1 gets deleted and it gets propagated to the root.
+	ViewModelsToDelete.Sort([](TSharedPtr<FHierarchyElementViewModel> ElementA, TSharedPtr<FHierarchyElementViewModel> ElementB)
+	{
+		return ElementA->GetHierarchyDepth() > ElementB->GetHierarchyDepth();
+	});
 	
 	for (TSharedPtr<FHierarchyElementViewModel> ViewModelToDelete : ViewModelsToDelete)
 	{
@@ -2158,15 +2216,7 @@ void UDataHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyEle
 		bAnyItemsDeleted = true;
 	}
 
-	if(bAnyItemsDeleted)
-	{
-		HierarchyRootViewModel->SyncViewModelsToData();
-		
-		TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted>::Make();
-		Payload.GetMutablePtr<FHierarchyChangedPayload_ElementsDeleted>()->DeletedElementViewModels = ViewModelsToDelete;
-		OnHierarchyChanged(Payload);
-	}
-	else
+	if(!bAnyItemsDeleted)
 	{
 		Transaction.Cancel();
 	}

@@ -2019,12 +2019,12 @@ void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& Propert
 	{
 		MatchingViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
 		
-		TInstancedStruct<FHierarchyChangedPayload_ElementPropertyChanged> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementPropertyChanged>::Make();
-		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().ElementViewModel = MatchingViewModel;
-		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().PropertyChangedEvent = &PropertyChangedEvent;
-		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().PropertyThatChanged = PropertyThatChanged;
+		TInstancedStruct<FHierarchyEventPayload_ElementPropertyChanged> Payload = TInstancedStruct<FHierarchyEventPayload_ElementPropertyChanged>::Make();
+		Payload.GetMutable<FHierarchyEventPayload_ElementPropertyChanged>().ElementViewModel = MatchingViewModel;
+		Payload.GetMutable<FHierarchyEventPayload_ElementPropertyChanged>().PropertyChangedEvent = &PropertyChangedEvent;
+		Payload.GetMutable<FHierarchyEventPayload_ElementPropertyChanged>().PropertyThatChanged = PropertyThatChanged;
 
-		HierarchyViewModel->OnHierarchyChanged(Payload);
+		HierarchyViewModel->OnHierarchyEvent(Payload);
 	}
 }
 

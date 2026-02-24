@@ -84,7 +84,7 @@ void FNiagaraScratchPadScriptViewModel::Initialize(UNiagaraScript* Script, UNiag
 	ScriptHierarchyViewModel = NewObject<UNiagaraScriptParametersHierarchyViewModel>();
 	ScriptHierarchyViewModel->Initialize(AsShared());
 
-	ScriptHierarchyViewModel->GetOnHierarchyChangedDelegate().AddSP(this, &FNiagaraScratchPadScriptViewModel::OnHierarchyChanged);
+	ScriptHierarchyViewModel->GetOnHierarchyEventDelegate().AddSP(this, &FNiagaraScratchPadScriptViewModel::OnHierarchyEvent);
 }
 
 TSharedPtr<IAssetReferenceFilter> FNiagaraScratchPadScriptViewModel::MakeAssetReferenceFilter() const
@@ -314,7 +314,7 @@ FSimpleDelegate& FNiagaraScratchPadScriptViewModel::OnRequestDiscardChanges()
 	return OnRequestDiscardChangesDelegate;
 }
 
-void FNiagaraScratchPadScriptViewModel::OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload)
+void FNiagaraScratchPadScriptViewModel::OnHierarchyEvent(const TInstancedStruct<FHierarchyEventPayload>& Payload)
 {
 	if (bHasPendingChanges == false)
 	{

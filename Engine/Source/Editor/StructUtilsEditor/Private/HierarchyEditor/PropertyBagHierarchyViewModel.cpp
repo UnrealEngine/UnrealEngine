@@ -409,6 +409,11 @@ FString FPropertyBagHierarchyPropertyViewModel::ToString() const
 	return Desc ? Desc->Name.ToString() : TEXT("Unidentified");
 }
 
+FPropertyBagHierarchyCategoryViewModel::FPropertyBagHierarchyCategoryViewModel(UPropertyBagHierarchyCategory* InCategory, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel)
+	: FHierarchyCategoryViewModel(InCategory, InParent, InHierarchyViewModel)
+{
+}
+
 void UPropertyBagHierarchyViewModel::Initialize(TSharedRef<IPropertyHandle> InOriginalPropertyBagHandle, TSharedRef<IPropertyUtilities> InPropertyUtilities)
 {
 	FPropertyRowGeneratorArgs Args;
@@ -515,15 +520,15 @@ UHierarchyRoot* UPropertyBagHierarchyViewModel::GetHierarchyRoot() const
 	return HierarchyRoot.Get();
 }
 
-void UPropertyBagHierarchyViewModel::OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload)
+void UPropertyBagHierarchyViewModel::OnHierarchyEvent(const TInstancedStruct<FHierarchyEventPayload>& Payload)
 {
-	Super::OnHierarchyChanged(Payload);
+	Super::OnHierarchyEvent(Payload);
 	
 	if(Payload.IsValid())
 	{
-		if(Payload.GetScriptStruct() == FHierarchyChangedPayload_ElementsDeleted::StaticStruct())
+		if(Payload.GetScriptStruct() == FHierarchyEventPayload_ElementsDeleted::StaticStruct())
 		{
-			TArray<TSharedPtr<FHierarchyElementViewModel>> DeletedElementViewModel = Payload.GetPtr<FHierarchyChangedPayload_ElementsDeleted>()->DeletedElementViewModels;
+			TArray<TSharedPtr<FHierarchyElementViewModel>> DeletedElementViewModel = Payload.GetPtr<FHierarchyEventPayload_ElementsDeleted>()->DeletedElementViewModels;
 			
 			bool bContainsHierarchyElement = DeletedElementViewModel.ContainsByPredicate([](TSharedPtr<FHierarchyElementViewModel> Candidate)
 			{
@@ -567,6 +572,10 @@ TSharedPtr<FHierarchyElementViewModel> UPropertyBagHierarchyViewModel::CreateCus
 	if (UPropertyBagHierarchyProperty* Property = Cast<UPropertyBagHierarchyProperty>(Element))
 	{
 		return MakeShared<FPropertyBagHierarchyPropertyViewModel>(Property, Parent.ToSharedRef(), this);
+	}
+	else if (UPropertyBagHierarchyCategory* Category = Cast<UPropertyBagHierarchyCategory>(Element))
+	{
+		return MakeShared<FPropertyBagHierarchyCategoryViewModel>(Category, Parent.ToSharedRef(), this);
 	}
 	
 	return nullptr;

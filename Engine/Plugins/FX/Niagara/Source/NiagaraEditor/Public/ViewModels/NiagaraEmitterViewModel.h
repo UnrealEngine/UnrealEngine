@@ -157,7 +157,7 @@ private:
 
 	void OnEmitterPropertiesChanged();
 
-	void OnSummaryViewHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload);
+	void OnSummaryViewHierarchyChanged(const TInstancedStruct<FHierarchyEventPayload>& Payload);
 
 	void UpdateSelectionOnSummaryViewStateChanged() const;
 

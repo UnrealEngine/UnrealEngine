@@ -27,7 +27,7 @@ public:
 		OnRebuildChildren.ExecuteIfBound();
 	}
 	
-	void RebuildOnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload) const
+	void RebuildOnHierarchyChanged(const TInstancedStruct<FHierarchyEventPayload>& Payload) const
 	{
 		Rebuild();
 	}

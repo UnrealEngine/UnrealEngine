@@ -41,7 +41,7 @@ void UNiagaraStackSummaryViewCollection::Initialize(FRequiredEntryData InRequire
 
 	Emitter = InEmitter;
 	GetEmitterViewModel()->GetEditorData().OnSummaryViewStateChanged().AddUObject(this, &UNiagaraStackSummaryViewCollection::OnViewStateChanged);
-	GetEmitterViewModel()->GetSummaryHierarchyViewModel()->GetOnHierarchyChangedDelegate().AddUObject(this, &UNiagaraStackSummaryViewCollection::OnHierarchyChanged);
+	GetEmitterViewModel()->GetSummaryHierarchyViewModel()->GetOnHierarchyEventDelegate().AddUObject(this, &UNiagaraStackSummaryViewCollection::OnHierarchyChanged);
 
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackSummaryViewCollection::FilterOnlyModified));
 }
@@ -56,7 +56,7 @@ void UNiagaraStackSummaryViewCollection::FinalizeInternal()
 
 	if(EmitterViewModelPtr.IsValid() && EmitterViewModelPtr->GetSummaryHierarchyViewModel() != nullptr)
 	{
-		EmitterViewModelPtr->GetSummaryHierarchyViewModel()->GetOnHierarchyChangedDelegate().RemoveAll(this);
+		EmitterViewModelPtr->GetSummaryHierarchyViewModel()->GetOnHierarchyEventDelegate().RemoveAll(this);
 	}
 
 	Super::FinalizeInternal();

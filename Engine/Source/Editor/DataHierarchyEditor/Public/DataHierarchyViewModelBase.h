@@ -484,21 +484,21 @@ public:
 	TArray<TSharedPtr<FHierarchyElementViewModel>> MenuHierarchyElements;
 };
 
-/** Generic payload struct for when an element in the hierarchy has changed. */
+/** Generic payload struct for when an event in the hierarchy has occurred (elements added, deleted, pre-deletion etc.). */
 USTRUCT()
-struct FHierarchyChangedPayload
+struct FHierarchyEventPayload
 {
 	GENERATED_BODY()
 	
-	FHierarchyChangedPayload() = default;
-	FHierarchyChangedPayload(FString InMessage) : Message(InMessage) {}
+	FHierarchyEventPayload() = default;
+	FHierarchyEventPayload(FString InMessage) : Message(InMessage) {}
 	
 	/** An optional message that can be set. */
 	FString Message;
 };
 
 USTRUCT()
-struct FHierarchyChangedPayload_ElementsAdded : public FHierarchyChangedPayload
+struct FHierarchyEventPayload_ElementsAdded : public FHierarchyEventPayload
 {
 	GENERATED_BODY()
 	
@@ -506,7 +506,7 @@ struct FHierarchyChangedPayload_ElementsAdded : public FHierarchyChangedPayload
 };
 
 USTRUCT()
-struct FHierarchyChangedPayload_ElementsMoved : public FHierarchyChangedPayload
+struct FHierarchyEventPayload_ElementsMoved : public FHierarchyEventPayload
 {
 	GENERATED_BODY()
 	
@@ -514,7 +514,15 @@ struct FHierarchyChangedPayload_ElementsMoved : public FHierarchyChangedPayload
 };
 
 USTRUCT()
-struct FHierarchyChangedPayload_ElementsDeleted : public FHierarchyChangedPayload
+struct FHierarchyEventPayload_PreElementsDeleted : public FHierarchyEventPayload
+{
+	GENERATED_BODY()
+
+	TArray<TSharedPtr<FHierarchyElementViewModel>> PreDeletedElementViewModels;
+};
+
+USTRUCT()
+struct FHierarchyEventPayload_ElementsDeleted : public FHierarchyEventPayload
 {
 	GENERATED_BODY()
 
@@ -522,7 +530,7 @@ struct FHierarchyChangedPayload_ElementsDeleted : public FHierarchyChangedPayloa
 };
 
 USTRUCT()
-struct FHierarchyChangedPayload_ElementPropertyChanged : public FHierarchyChangedPayload
+struct FHierarchyEventPayload_ElementPropertyChanged : public FHierarchyEventPayload
 {
 	GENERATED_BODY()
 	
@@ -532,7 +540,7 @@ struct FHierarchyChangedPayload_ElementPropertyChanged : public FHierarchyChange
 };
 
 USTRUCT()
-struct FHierarchyChangedPayload_ElementNameChanged : public FHierarchyChangedPayload
+struct FHierarchyEventPayload_ElementNameChanged : public FHierarchyEventPayload
 {
 	GENERATED_BODY()
 	
@@ -547,7 +555,7 @@ UCLASS(MinimalAPI, Abstract, Transient)
 class UDataHierarchyViewModelBase : public UObject, public FSelfRegisteringEditorUndoClient
 {
 public:
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHierarchyChanged, const TInstancedStruct<FHierarchyChangedPayload>&)
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHierarchyEvent, const TInstancedStruct<FHierarchyEventPayload>&)
 	DECLARE_DELEGATE_OneParam(FOnSectionActivated, TSharedPtr<FHierarchySectionViewModel> Section)
 	DECLARE_DELEGATE_OneParam(FOnRefreshViewRequested, bool bForceFullRefresh)
 	DECLARE_DELEGATE_OneParam(FOnNavigateToElementIdentityInHierarchyRequested, FHierarchyElementIdentity Identity)
@@ -587,7 +595,7 @@ public:
 	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel) {};
 
 	/** Generic callback for when something in the hierarchy has changed. */
-	UE_API virtual void OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload);
+	UE_API virtual void OnHierarchyEvent(const TInstancedStruct<FHierarchyEventPayload>& Payload);
 	
 	/** If specified, will add a button in the Data Hierarchy Editor that allows adding the given types from a menu rather than drag & dropping them into the hierarchy. */
 	virtual TArray<TSubclassOf<UHierarchyElement>> GetAdditionalTypesToAddInUi() const { return TArray<TSubclassOf<UHierarchyElement>>(); }
@@ -665,7 +673,7 @@ public:
 	FSimpleDelegate& OnRefreshSectionsView() { return RefreshSectionsViewDelegate; }
 
 	// Delegates for external systems
-	FOnHierarchyChanged& GetOnHierarchyChangedDelegate() { return OnHierarchyChangedDelegate; } 
+	FOnHierarchyEvent& GetOnHierarchyEventDelegate() { return OnHierarchyEventDelegate; } 
 	FOnRefreshViewRequested& OnRefreshViewRequested() { return RefreshAllViewsRequestedDelegate; }
 	FOnNavigateToElementIdentityInHierarchyRequested& OnNavigateToElementIdentityInHierarchyRequested() { return OnNavigateToElementIdentityInHierarchyRequestedDelegate; }
 	FOnNavigateToElementInHierarchyRequested& OnNavigateToElementInHierarchyRequested() { return OnNavigateToElementInHierarchyRequestedDelegate; }
@@ -724,7 +732,7 @@ protected:
 	
 	FOnSectionActivated OnHierarchySectionActivatedDelegate;
 	FOnSectionActivated OnSourceSectionActivatedDelegate;
-	FOnHierarchyChanged OnHierarchyChangedDelegate;
+	FOnHierarchyEvent OnHierarchyEventDelegate;
 	
 	FSimpleDelegate OnInitializedDelegate;
 
@@ -797,8 +805,11 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 	
 	UE_API void AddChildFilter(FOnFilterChild InFilterChild);
 	
-	template<class DataClass, class ViewModelChildClass>
-	void GetChildrenViewModelsForType(TArray<TSharedPtr<ViewModelChildClass>>& OutChildren, bool bRecursive = false) const;
+	template<typename DataClass, typename ViewModelClass>
+	void GetChildrenViewModelsForType(TArray<TSharedPtr<ViewModelClass>>& OutChildren, bool bRecursive = false) const;
+	
+	template<typename DataClass, typename ViewModelClass, typename Predicate>
+	void GetChildrenViewModelsByPredicate(TArray<TSharedPtr<ViewModelClass>>& OutChildren, Predicate InPredicate, bool bRecursive = false) const;
 
 	/** Returns the hierarchy depth via number of parents above. */
 	UE_API int32 GetHierarchyDepth() const;
@@ -822,7 +833,11 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 	
 	/** Deleting will ask the parent to delete its child */
 	UE_API void Delete();
-	UE_API void DeleteChild(TSharedPtr<FHierarchyElementViewModel> Child);
+	UE_API void DeleteChild(TSharedPtr<FHierarchyElementViewModel> ChildToDelete);
+	UE_API void DeleteChildren(TArray<TSharedPtr<FHierarchyElementViewModel>> ChildrenToDelete);
+	
+	/** If true, when an element gets deleted it will attempt to reparent its children up one level. If this is not valid, the child will get deleted with the element. */
+	UE_API virtual bool ShouldReparentChildrenOnDelete();
 
 	TWeakObjectPtr<UDataHierarchyViewModelBase> GetHierarchyViewModel() const { return HierarchyViewModel; }
 
@@ -997,10 +1012,10 @@ protected:
 	};
 };
 
-template <class DataClass, class ViewModelClass>
+template <typename DataClass, typename ViewModelClass>
 void FHierarchyElementViewModel::GetChildrenViewModelsForType(TArray<TSharedPtr<ViewModelClass>>& OutChildren, bool bRecursive) const
 {
-	for(auto& Child : Children)
+	for(const TSharedPtr<FHierarchyElementViewModel>& Child : Children)
 	{
 		if(Child->GetData()->IsA<DataClass>())
 		{
@@ -1010,9 +1025,32 @@ void FHierarchyElementViewModel::GetChildrenViewModelsForType(TArray<TSharedPtr<
 
 	if(bRecursive)
 	{
-		for(auto& Child : Children)
+		for(const TSharedPtr<FHierarchyElementViewModel>& Child : Children)
 		{
 			Child->GetChildrenViewModelsForType<DataClass, ViewModelClass>(OutChildren, bRecursive);
+		}
+	}
+}
+
+template <typename DataClass, typename ViewModelClass, typename Predicate>
+void FHierarchyElementViewModel::GetChildrenViewModelsByPredicate(TArray<TSharedPtr<ViewModelClass>>& OutChildren, Predicate InPredicate, bool bRecursive) const
+{
+	for(const TSharedPtr<FHierarchyElementViewModel>& Child : Children)
+	{
+		if(Child->GetData()->IsA<DataClass>())
+		{
+			if (InPredicate(Child))
+			{
+				OutChildren.Add(StaticCastSharedPtr<ViewModelClass>(Child));
+			}
+		}
+	}
+
+	if(bRecursive)
+	{
+		for(const TSharedPtr<FHierarchyElementViewModel>& Child : Children)
+		{
+			Child->GetChildrenViewModelsByPredicate<DataClass, ViewModelClass>(OutChildren, InPredicate, bRecursive);
 		}
 	}
 }

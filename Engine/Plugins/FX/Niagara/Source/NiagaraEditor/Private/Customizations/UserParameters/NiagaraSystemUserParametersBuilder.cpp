@@ -63,7 +63,7 @@ FNiagaraSystemUserParameterBuilder::~FNiagaraSystemUserParameterBuilder()
 		{
 			if (UNiagaraUserParametersHierarchyViewModel* HierarchyViewModel = SystemViewModel.Pin()->GetUserParametersHierarchyViewModel())
 			{
-				HierarchyViewModel->GetOnHierarchyChangedDelegate().RemoveAll(this);
+				HierarchyViewModel->GetOnHierarchyEventDelegate().RemoveAll(this);
 			}
 		}
 	}
@@ -79,8 +79,8 @@ void FNiagaraSystemUserParameterBuilder::GenerateChildContent(IDetailChildrenBui
 		{
 			System->GetExposedParameters().OnStructureChanged().Add(FNiagaraParameterStore::FOnStructureChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::Rebuild));
 
-			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->GetOnHierarchyChangedDelegate().RemoveAll(this);
-			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->GetOnHierarchyChangedDelegate().Add(UDataHierarchyViewModelBase::FOnHierarchyChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::RebuildOnHierarchyChanged));
+			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->GetOnHierarchyEventDelegate().RemoveAll(this);
+			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->GetOnHierarchyEventDelegate().Add(UDataHierarchyViewModelBase::FOnHierarchyEvent::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::RebuildOnHierarchyChanged));
 			
 			TSharedPtr<FNiagaraUserParameterPanelViewModel> UserParameterPanelViewModel = SystemViewModel.Pin()->GetUserParameterPanelViewModel();
 			if(ensure(UserParameterPanelViewModel.IsValid()))
@@ -130,10 +130,27 @@ TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::GetAdditionalHeaderWidge
 			.Padding(2.f, 1.f)
 			[
 				SNew(SButton)
-				.OnClicked(this, &FNiagaraSystemUserParameterBuilder::SummonHierarchyEditor)
-				.Text(LOCTEXT("SummonUserParametersHierarchyButtonLabel", "Edit Hierarchy"))
-				.ButtonStyle(FAppStyle::Get(), "RoundButton")
 				.ToolTipText(LOCTEXT("SummonUserParametersHierarchyButtonTooltip", "Summon the Hierarchy Editor to add categories, sections and tooltips to User Parameters."))
+				.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("RoundButton"))
+				.OnClicked(this, &FNiagaraSystemUserParameterBuilder::SummonHierarchyEditor)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Padding(4.f, 0.f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.EditHierarchy"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("SummonUserParametersHierarchyButtonLabel", "Edit Hierarchy"))
+					]
+				]
 			]
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Center)

@@ -653,7 +653,7 @@ void FNiagaraModuleInputViewModel::AddNativeChildrenInputs()
 		GetDataMutable()->SortChildren(SortChildrenInputs, false);
 		SyncViewModelsToData();
 		
-		HierarchyViewModel->OnHierarchyChanged(TInstancedStruct<FHierarchyChangedPayload>::Make("Native children inputs added"));
+		HierarchyViewModel->OnHierarchyEvent(TInstancedStruct<FHierarchyEventPayload>::Make("Native children inputs added"));
 	}
 }
 

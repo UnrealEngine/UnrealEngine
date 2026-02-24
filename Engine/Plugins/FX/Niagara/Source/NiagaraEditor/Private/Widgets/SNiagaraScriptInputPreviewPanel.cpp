@@ -47,11 +47,26 @@ void SNiagaraScriptInputPreviewPanel::Construct(const FArguments& InArgs, TShare
 		.Padding(4.f)
 		[
 			SNew(SButton)
+			.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("RoundButton"))
 			.OnClicked(this, &SNiagaraScriptInputPreviewPanel::SummonHierarchyEditor)
-			.ButtonStyle(FAppStyle::Get(), "RoundButton")
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("EditHierarchy_ScriptInputs", "Edit Input Hierarchy"))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.Padding(4.f, 0.f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.EditHierarchy"))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("EditHierarchy_ScriptInputs", "Edit Hierarchy"))
+				]
 			]
 		]
 		+ SVerticalBox::Slot()
@@ -340,7 +355,7 @@ void SNiagaraScriptInputPreviewPanel::SetupDelegates()
 {
 	Cast<UNiagaraScriptSource>(ScriptToolkit.Pin()->EditedNiagaraScript.GetScriptData()->GetSource())->NodeGraph->OnParametersChanged().AddSP(this, &SNiagaraScriptInputPreviewPanel::OnParametersChanged);
 
-	ScriptToolkit.Pin()->GetHierarchyViewModel()->GetOnHierarchyChangedDelegate().AddSP(this, &SNiagaraScriptInputPreviewPanel::RefreshOnHierarchyChanged);
+	ScriptToolkit.Pin()->GetHierarchyViewModel()->GetOnHierarchyEventDelegate().AddSP(this, &SNiagaraScriptInputPreviewPanel::RefreshOnHierarchyChanged);
 }
 
 void SNiagaraScriptInputPreviewPanel::RemoveDelegates()
@@ -351,7 +366,7 @@ void SNiagaraScriptInputPreviewPanel::RemoveDelegates()
 
 		if(UNiagaraScriptParametersHierarchyViewModel* HierarchyViewModel = ScriptToolkit.Pin()->GetHierarchyViewModel())
 		{
-			HierarchyViewModel->GetOnHierarchyChangedDelegate().RemoveAll(this);
+			HierarchyViewModel->GetOnHierarchyEventDelegate().RemoveAll(this);
 		}
 	}
 }
