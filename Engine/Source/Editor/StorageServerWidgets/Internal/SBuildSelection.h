@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BuildSelectionInternal.h"
 #include "Experimental/BuildServerInterface.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Internationalization/Regex.h"
@@ -21,6 +22,7 @@
 #define UE_API STORAGESERVERWIDGETS_API
 
 class FUProjectDictionary;
+class SBuildArtifactSelection;
 class SMultiSelectComboBox;
 
 namespace UE::Zen::Build
@@ -51,12 +53,6 @@ class SBuildSelection : public SCompoundWidget
 	SLATE_EVENT(FOnBuildTransferStarted, OnBuildTransferStarted)
 	SLATE_END_ARGS()
 
-	struct FArtifact
-	{
-		TSet<FName> Configurations;
-		UE::Zen::Build::FBuildServiceInstance::FBuildRecord BuildRecord;
-	};
-
 	struct FBuildGroup : public TSharedFromThis<FBuildGroup, ESPMode::ThreadSafe>
 	{
 		FString Namespace;
@@ -65,7 +61,7 @@ class SBuildSelection : public SCompoundWidget
 		FDateTime CreatedAt;
 		FString Category;
 		FString Job;
-		TMap<FString, FArtifact> NamedArtifacts;
+		TMap<FString, UE::BuildSelection::Internal::FArtifact> NamedArtifacts;
 		bool bIsPreflight;
 	};
 
@@ -106,8 +102,7 @@ private:
 	void OnChooseTransferFilterClicked();
 	TSharedRef<SWidget> GetBuildDestinationPanel();
 	TSharedRef<SWidget> GetGridPanel();
-	void RebuildSelectedGroupArtifactHeader(TSharedPtr<FBuildGroup> Item);
-	void RebuildSelectedGroupArtifactGrid(TSharedPtr<FBuildGroup> Item);
+	void RefreshArtifactSelectionWidget(TSharedPtr<FBuildGroup> Item);
 	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
@@ -127,12 +122,6 @@ private:
 	void SetSelectedProject(const TSharedPtr<FString> InSelectedProject);
 	void SetSelectedBuildType(const TSharedPtr<FString> InBuildType);
 	void SetIncludePreflights(const bool bInIncludePreflights);
-	void SetSelectedConfiguration(const TSharedPtr<FString> InSelectedStream);
-
-	bool WriteSetting(FStringView InSectionName, FStringView InKeyName, FStringView InValue);
-	bool WriteSetting(FStringView InKeyName, FStringView InValue);
-	bool ReadSetting(FStringView InSectionName, FStringView InKeyName, FString& OutValue);
-	bool ReadSetting(FStringView InKeyName, FString& OutValue);
 
 	void SetUserSelectedProjectDictionaryRoot(FStringView InRoot);
 	void SetFallbackProjectDictionaryRoot(FStringView InRoot);
@@ -142,15 +131,10 @@ private:
 	static FString SanitizeBranch(const FString& InString);
 	static FString SanitizeBucket(const FString& InString);
 
-	static void ConformSelection(TSharedPtr<FString>& SelectedItem, const TArray<TSharedPtr<FString>>& SelectionList);
-
 	static const TCHAR* LexToString(EBuildType BuildType);
 
 	FReply ExploreDestination_OnClicked();
-
 	void DownloadSelectedArtifactsInSelectedBuildGroup();
-
-	static const FString EmptyString;
 
 	TMap<FString, FString> EngineInstallations;
 
@@ -171,18 +155,12 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> BuildTypeWidget;
 	TSharedPtr<SMultiSelectComboBox> PlatformFiltersWidget;
 
-	TSharedPtr<SGridPanel> SelectedGroupArtifactHeaderGrid;
-	TSharedPtr<SGridPanel> SelectedGroupArtifactGrid;
-	TArray<FString> SelectedGroupSelectedArtifacts;
+	TSharedPtr<SBuildArtifactSelection> BuildArtifactSelection;
 
 	TArray<TSharedPtr<FString>> ProjectList;
 	TArray<TSharedPtr<FString>> StreamList;
 	TArray<TSharedPtr<FString>> BuildTypeList;
 	TArray<TSharedPtr<FString>> PlatformList;
-
-	TMultiMap<FString, FString> ArtifactNameMap;
-	TSet<FString> ArtifactConfigurationSet;
-	TArray<TSharedPtr<FString>> ArtifactConfigurationList;
 
 	struct FTransferFilter
 	{
@@ -199,7 +177,6 @@ private:
 	TSharedPtr<FString> SelectedStream;
 	TSharedPtr<FString> SelectedProject;
 	TSharedPtr<FString> SelectedBuildType;
-	TSharedPtr<FString> SelectedConfiguration;
 	FString SelectedTextFilter;
 	bool bIncludePreflights = true;
 
