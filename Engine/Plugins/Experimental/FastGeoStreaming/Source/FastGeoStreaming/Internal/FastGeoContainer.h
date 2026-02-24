@@ -55,7 +55,13 @@ struct FFastGeoComponentClusterPendingState
 		int32 NumToProcess;
 		int32 NumProcessed;
 		int32 TotalNumProcessed;
-	} RenderState;
+	};
+
+	FRenderState RenderState;
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	FRenderState PrecachePSOState;
+#endif
 
 	struct FPhysicsState
 	{
@@ -89,13 +95,20 @@ struct FFastGeoComponentClusterPendingState
 	void Reset()
 	{
 		RenderState.Reset();
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		PrecachePSOState.Reset();
+#endif
 		PhysicsState.Reset();
 		bIsInBlockingWait = false;
 	}
 
 	bool HasAnyPendingState() const
 	{ 
-		return !RenderState.IsCompleted() || !PhysicsState.IsCompleted();
+		bool bHasAnyPendingState = !RenderState.IsCompleted() || !PhysicsState.IsCompleted();
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		bHasAnyPendingState |= !PrecachePSOState.IsCompleted();
+#endif
+		return bHasAnyPendingState;
 	}
 };
 
@@ -118,7 +131,12 @@ public:
 
 	void Register();
 	void Unregister();
+	bool IsRegistering() const;
 	bool IsRegistered() const;
+	bool IsUnregistering() const;
+	bool IsUnregistered() const;
+	bool IsFullyRegistered() const;
+	bool IsFullyUnregistered() const;
 	void Tick(bool bWaitForCompletion = false);
 	bool HasAnyPendingTasks() const;
 	bool HasAnyPendingCreateTasks() const;
@@ -213,6 +231,22 @@ protected:
 
 private:
 
+	void StartCreatePhysicsStateWork();
+	void StartDestroyPhysicsStateWork();
+	void TickPhysicsWork(bool bWaitForCompletion);
+
+	void StartPrecachePSOWork();
+	void StartCreateRenderStateWork();
+	void StartDestroyRenderStateWork();
+	void TickRenderWork(bool bWaitForCompletion);
+	void TickRenderWork_Sync(bool bWaitForCompletion);
+	bool TickPrecachePSO_Sync(const UE::FTimeout& Timeout);
+	bool TickCreateRenderState_Sync(const UE::FTimeout& Timeout);
+	bool TickDestroyRenderState_Sync(const UE::FTimeout& Timeout);
+	bool IsPrecachePSOCompleted() const;
+	bool IsCreateRenderStateCompleted() const;
+	bool IsDestroyRenderStateCompleted() const;
+
 	void CollectAssetReferences();
 	void SerializeComponentClusters(FArchive& Ar);
 	void RegisterToNavigationSystem();
@@ -220,6 +254,11 @@ private:
 	void OnNavigationInitDone(const UNavigationSystemBase& NavSys);
 	void RegisterBodyInstances();
 	void UnregisterBodyInstances();
+	void OnRegisterCompleted();
+	void OnUnregisterCompleted();
+	void ApplyRegistrationTargetState();
+	void StartRegisterTransition();
+	void StartUnregisterTransition();
 
 	template <typename ThisType, typename TComponentCluster, typename TFunc>
 	static void ForEachComponentCluster(ThisType* Self, TFunc&& InFunc)
@@ -287,14 +326,33 @@ private:
 			ForEachArray(Self->HLODs);
 	}
 
-	enum EPhysicsStateCreation
+	// UFastGeoContainer's physics state
+	enum class EPhysicsState : uint8
 	{
-		NotCreated,
+		None,
 		Creating,
 		Created,
 		Destroying
 	};
-	EPhysicsStateCreation PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
+	EPhysicsState PhysicsState = EPhysicsState::None;
+
+	// UFastGeoContainer's registration state
+	enum class ERegistrationState : uint8
+	{
+		Unregistered,
+		Registering,
+		Registered,
+		Unregistering
+	};
+	ERegistrationState RegistrationState = ERegistrationState::Unregistered;
+
+	// UFastGeoContainer's registration target state
+	enum class ERegistrationTargetState : uint8
+	{
+		Registered,
+		Unregistered
+	};
+	ERegistrationTargetState RegistrationTargetState = ERegistrationTargetState::Unregistered;
 
 	// Persistent data
 	TArray<FFastGeoComponentCluster> ComponentClusters;
@@ -316,7 +374,6 @@ private:
 	TArray<FFastGeoComponent*> CollisionComponents;
 	TArray<FNavigationElementHandle> NavigationElementHandles;
 
-	bool bIsRegistered = false;
 	bool bIsBeingAsyncDestroyed = false;
 	int32 RegistrationEpoch = 0;
 

@@ -31,8 +31,16 @@
 #include "WorldPartition/WorldPartition.h"
 #include "Engine/Engine.h"
 
-namespace FastGeo
+namespace FastGeo::Private
 {
+	// Async mode is disabled by default until issues are fixed
+	static bool GFastGeoAllowAsyncRenderWork = false;
+	static FAutoConsoleVariableRef CVarFastGeoAllowAsyncRenderWork(
+		TEXT("FastGeo.AllowAsyncRenderWork"),
+		GFastGeoAllowAsyncRenderWork,
+		TEXT("Allow FastGeo to perform render state creation/destruction and PSO precaching asynchronously."),
+		ECVF_ReadOnly);
+
 	static int32 GAsyncRenderStateTaskParallelWorkerCount = 1;
 	static FAutoConsoleVariableRef CVarAsyncRenderStateTaskParallelWorkerCount(
 		TEXT("FastGeo.AsyncRenderStateTask.ParallelWorkerCount"),
@@ -165,6 +173,35 @@ namespace FastGeo
 	};
 }
 
+void UFastGeoContainer::ApplyRegistrationTargetState()
+{
+	check(IsInGameThread());
+
+	switch (RegistrationState)
+	{
+	case ERegistrationState::Unregistered:
+		if (RegistrationTargetState == ERegistrationTargetState::Registered)
+		{
+			if (!bIsBeingAsyncDestroyed)
+			{
+				StartRegisterTransition();
+			}
+			UE_CLOG(bIsBeingAsyncDestroyed, LogFastGeoStreaming, Warning, TEXT("Can't start registering FastGeoContainer because it's being destroyed."));
+		}
+		break;
+
+	case ERegistrationState::Registered:
+		if (RegistrationTargetState == ERegistrationTargetState::Unregistered)
+		{
+			StartUnregisterTransition();
+		}
+		break;
+
+	default:
+		break;
+	}
+}
+
 void UFastGeoContainer::Register()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::Register);
@@ -174,6 +211,7 @@ void UFastGeoContainer::Register()
 		return;
 	}
 #endif
+
 	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
 	{
 		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Register() ignored because FastGeo is disabled."));
@@ -182,81 +220,158 @@ void UFastGeoContainer::Register()
 
 	if (bIsBeingAsyncDestroyed)
 	{
-		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Register() ignored because FastGeo is being destroyed."));
+		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Register() ignored because FastGeoContainer is being destroyed."));
 		return;
 	}
 
-	if (!bIsRegistered)
-	{
-		check(!IsUsingSurrogateComponents() || !SurrogateActor->HasRegisteredWithFastGeo());
+	RegistrationTargetState = ERegistrationTargetState::Registered;
+	ApplyRegistrationTargetState();
 
-		if (const bool bHasAnyPendingTasks = HasAnyPendingTasks())
-		{
-			checkf(!bHasAnyPendingTasks, TEXT("UFastGeoContainer::Register() was called while the container still has pending tasks. This will lead to invalid behavior."));
-			return;
-		}
-
-		++RegistrationEpoch;
-		PendingCreate.Reset();
-
-#if WITH_EDITOR
-		// In PIE we need to initialize dynamic properties as there's no serialization
-		InitializeDynamicProperties(true);
-#endif
-		UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(this);
-		const bool bApplyWorldTransform = WorldPartition && WorldPartition->HasInstanceTransform();
-		const FTransform& Transform = WorldPartition ? WorldPartition->GetInstanceTransform() : FTransform::Identity;
-		ForEachComponentCluster([bApplyWorldTransform, &Transform, this](FFastGeoComponentCluster& ComponentCluster)
-		{
-			ComponentCluster.OnRegister();
-
-			ComponentCluster.ForEachComponent<FFastGeoComponent>([bApplyWorldTransform, &Transform, this](FFastGeoComponent& Component)
-			{
-				if (bApplyWorldTransform)
-				{
-					Component.ApplyWorldTransform(Transform);
-				}
-
-				if (Component.ShouldComponentAddToRenderScene())
-				{
-					PendingCreate.RenderState.ComponentsToProcess.Add(&Component);
-				}
-			});
-		});
-
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
-		if (!PendingCreate.RenderState.ComponentsToProcess.IsEmpty())
-		{
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-			check(bPrecachedPSOs);
-#endif
-			WorldSubsystem->PushAsyncCreateRenderStateJob(this);
-		}
-
-		WorldSubsystem->PushAsyncCreatePhysicsStateJobs(this);
-
-		bIsRegistered = true;
-
-		const UNavigationSystemBase* NavigationSystem = GetWorld()->GetNavigationSystem();
-		if (NavigationSystem && NavigationSystem->IsWorldInitDone())
-		{
-			RegisterToNavigationSystem();
-		}
-		else
-		{
-			UNavigationSystemBase::OnNavigationInitDoneStaticDelegate().AddUObject(this, &UFastGeoContainer::OnNavigationInitDone);
-		}
-	}
-
-	if (PendingCreate.HasAnyPendingState())
+	if (HasAnyPendingTasks())
 	{
 		Tick();
 	}
 }
 
+void UFastGeoContainer::StartRegisterTransition()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::StartRegisterTransition);
+
+	check(IsInGameThread());
+#if WITH_EDITOR
+	check(!IsRunningCookCommandlet());
+#endif
+	check(FFastGeoStreamingModule::IsFastGeoEnabled());
+	check(!bIsBeingAsyncDestroyed);
+	check(RegistrationTargetState == ERegistrationTargetState::Registered);
+	check(RegistrationState == ERegistrationState::Unregistered);
+	check(!IsUsingSurrogateComponents() || !SurrogateActor->HasRegisteredWithFastGeo());
+
+	if (const bool bHasAnyPendingTasks = HasAnyPendingTasks())
+	{
+		checkf(!bHasAnyPendingTasks, TEXT("UFastGeoContainer::StartRegisterTransition() was called while the container still has pending tasks. This will lead to invalid behavior."));
+		return;
+	}
+
+	RegistrationState = ERegistrationState::Registering;
+
+	++RegistrationEpoch;
+	PendingCreate.Reset();
+
+#if WITH_EDITOR
+	// In PIE we need to initialize dynamic properties as there's no serialization
+	InitializeDynamicProperties(true);
+#endif
+	UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(this);
+	const bool bApplyWorldTransform = WorldPartition && WorldPartition->HasInstanceTransform();
+	const FTransform& Transform = WorldPartition ? WorldPartition->GetInstanceTransform() : FTransform::Identity;
+
+	// Register clusters (FastGeoHLODs)
+	// Apply world transform
+	// Prepare PendingCreate.RenderState
+	ForEachComponentCluster([bApplyWorldTransform, &Transform, this](FFastGeoComponentCluster& ComponentCluster)
+	{
+		ComponentCluster.OnRegister();
+
+		ComponentCluster.ForEachComponent<FFastGeoComponent>([bApplyWorldTransform, &Transform, this](FFastGeoComponent& Component)
+		{
+			if (bApplyWorldTransform)
+			{
+				Component.ApplyWorldTransform(Transform);
+			}
+
+			if (Component.ShouldComponentAddToRenderScene())
+			{
+				PendingCreate.RenderState.ComponentsToProcess.Add(&Component);
+			}
+		});
+	});
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Prepare PendingCreate.PSOPrecachingState
+	PendingCreate.PrecachePSOState.Reset();
+	if (!FastGeo::Private::GFastGeoAllowAsyncRenderWork && !bPrecachedPSOs)
+	{
+		if (IsComponentPSOPrecachingEnabled())
+		{
+			PendingCreate.PrecachePSOState.ComponentsToProcess = PendingCreate.RenderState.ComponentsToProcess;
+			PendingCreate.PrecachePSOState.NumToProcess = PendingCreate.PrecachePSOState.ComponentsToProcess.Num();
+		}
+		bPrecachedPSOs = (PendingCreate.PrecachePSOState.ComponentsToProcess.Num() == 0);
+	}
+#endif
+
+	StartCreateRenderStateWork();
+	StartCreatePhysicsStateWork();
+
+	// If no work needed for any system, registration is already complete
+	if (!HasAnyPendingCreateTasks())
+	{
+		OnRegisterCompleted();
+	}
+
+	const UNavigationSystemBase* NavigationSystem = GetWorld()->GetNavigationSystem();
+	if (NavigationSystem && NavigationSystem->IsWorldInitDone())
+	{
+		RegisterToNavigationSystem();
+	}
+	else
+	{
+		UNavigationSystemBase::OnNavigationInitDoneStaticDelegate().AddUObject(this, &UFastGeoContainer::OnNavigationInitDone);
+	}
+}
+
+bool UFastGeoContainer::IsRegistering() const
+{
+	return RegistrationState == ERegistrationState::Registering;
+}
+
 bool UFastGeoContainer::IsRegistered() const
 {
-	return bIsRegistered;
+	return RegistrationState == ERegistrationState::Registered;
+}
+
+bool UFastGeoContainer::IsFullyRegistered() const
+{
+	return (RegistrationState == ERegistrationState::Registered) && !HasAnyPendingTasks();
+}
+
+bool UFastGeoContainer::IsUnregistering() const
+{
+	return RegistrationState == ERegistrationState::Unregistering;
+}
+
+bool UFastGeoContainer::IsUnregistered() const
+{
+	return RegistrationState == ERegistrationState::Unregistered;
+}
+
+bool UFastGeoContainer::IsFullyUnregistered() const
+{
+	return (RegistrationState == ERegistrationState::Unregistered) && !HasAnyPendingTasks();
+}
+
+void UFastGeoContainer::OnRegisterCompleted()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnRegisterCompleted);
+	// Verify that registration is truly complete
+	check(!HasAnyPendingCreateTasks());
+	check(RegistrationState == ERegistrationState::Registering);
+	RegistrationState = ERegistrationState::Registered;
+	ApplyRegistrationTargetState();
+}
+
+void UFastGeoContainer::OnUnregisterCompleted()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnUnregisterCompleted);
+	// Verify that unregistration is truly complete
+	check(!HasAnyPendingDestroyTasks());
+	check(RegistrationState == ERegistrationState::Unregistering);
+	RegistrationState = ERegistrationState::Unregistered;
+
+	OnUnregistered.Broadcast();
+
+	ApplyRegistrationTargetState();
 }
 
 UFastGeoContainer* UFastGeoContainer::CreateTransient(UWorld* InWorld)
@@ -326,61 +441,387 @@ void UFastGeoContainer::Unregister()
 	}
 #endif
 
-	if (bIsRegistered)
+	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
 	{
-		check(!IsUsingSurrogateComponents() || SurrogateActor->HasRegisteredWithFastGeo());
-
-		if (const bool bHasAnyPendingDestroyTasks = HasAnyPendingDestroyTasks())
-		{
-			checkf(!bHasAnyPendingDestroyTasks, TEXT("UFastGeoContainer::Unregister() was called while the container still has pending destroy tasks. This will lead to invalid behavior."));
-			return;
-		}
-
-		PendingDestroy.Reset();
-
-		ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
-		{
-			ComponentCluster.OnUnregister();
-
-			ComponentCluster.ForEachComponent<FFastGeoComponent>([this](FFastGeoComponent& Component)
-			{
-				PendingDestroy.RenderState.ComponentsToProcess.Add(&Component);
-			});
-		});
-
-		UnregisterFromNavigationSystem();
-		
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
-		if (!PendingDestroy.RenderState.ComponentsToProcess.IsEmpty())
-		{
-			WorldSubsystem->PushAsyncDestroyRenderStateJob(this);
-		}
-
-		WorldSubsystem->PushAsyncDestroyPhysicsStateJobs(this);
-		bIsRegistered = false;
-
-		OnUnregistered.Broadcast();
+		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Unregister() ignored because FastGeo is disabled."));
+		return;
 	}
 
-	if (PendingDestroy.HasAnyPendingState())
+	RegistrationTargetState = ERegistrationTargetState::Unregistered;
+	ApplyRegistrationTargetState();
+
+	if (HasAnyPendingTasks())
 	{
 		Tick();
 	}
 }
 
+void UFastGeoContainer::StartUnregisterTransition()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::StartUnregisterTransition);
+
+	check(IsInGameThread());
+#if WITH_EDITOR
+	check(!IsRunningCookCommandlet());
+#endif
+	check(FFastGeoStreamingModule::IsFastGeoEnabled());
+	check(RegistrationTargetState == ERegistrationTargetState::Unregistered);
+	check(RegistrationState == ERegistrationState::Registered);
+	check(!IsUsingSurrogateComponents() || SurrogateActor->HasRegisteredWithFastGeo());
+
+	if (const bool bHasAnyPendingDestroyTasks = HasAnyPendingDestroyTasks())
+	{
+		checkf(!bHasAnyPendingDestroyTasks, TEXT("UFastGeoContainer::StartUnregisterTransition() was called while the container still has pending destroy tasks. This will lead to invalid behavior."));
+		return;
+	}
+
+	RegistrationState = ERegistrationState::Unregistering;
+
+	PendingDestroy.Reset();
+
+	ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
+	{
+		ComponentCluster.OnUnregister();
+
+		ComponentCluster.ForEachComponent<FFastGeoComponent>([this](FFastGeoComponent& Component)
+		{
+			PendingDestroy.RenderState.ComponentsToProcess.Add(&Component);
+		});
+	});
+
+	UnregisterFromNavigationSystem();
+		
+	StartDestroyRenderStateWork();
+	StartDestroyPhysicsStateWork();
+
+	// If no work needed for any system, unregistration is already complete
+	if (!HasAnyPendingDestroyTasks())
+	{
+		OnUnregisterCompleted();
+	}
+}
+
+namespace FastGeo::Private
+{
+	template <typename FWorkFn>
+	FORCEINLINE bool AdvanceRenderStateBudgeted(FFastGeoComponentClusterPendingState::FRenderState& State, const UE::FTimeout& Timeout, FWorkFn&& WorkFn)
+	{
+		check(IsInGameThread());
+
+		if (State.IsCompleted())
+		{
+			return true;
+		}
+
+		if (Timeout.IsExpired())
+		{
+			return false;
+		}
+
+		std::atomic<int32> NextIndex{ 0 };
+		std::atomic<int32> NumProcessed{ 0 };
+		static constexpr int32 MinElementsPerTask = 8;
+		const int32 NumRemaining = State.NumToProcess;
+		const int32 StartIndex = State.TotalNumProcessed;
+		const int32 NumWorkers = FTaskGraphInterface::Get().GetNumWorkerThreads();
+		const int32 NumTasks = FMath::Clamp(FMath::DivideAndRoundUp(NumRemaining, MinElementsPerTask), 1, NumWorkers);
+
+		ParallelFor(NumTasks, [&](int32 TaskIndex)
+		{
+			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
+			while (true)
+			{
+				if (Timeout.IsExpired())
+				{
+					return;
+				}
+
+				const int32 LocalIndex = NextIndex.fetch_add(1, std::memory_order_relaxed);
+				if (LocalIndex >= NumRemaining)
+				{
+					return;
+				}
+
+				FFastGeoComponent* Component = State.ComponentsToProcess[StartIndex + LocalIndex];
+				WorkFn(Component);
+
+				NumProcessed.fetch_add(1, std::memory_order_relaxed);
+			}
+		});
+
+		State.NumProcessed = NumProcessed.load(std::memory_order_relaxed);
+		State.TotalNumProcessed += State.NumProcessed;
+		State.NumToProcess = State.ComponentsToProcess.Num() - State.TotalNumProcessed;
+		return State.IsCompleted();
+	}
+}
+
+bool UFastGeoContainer::TickPrecachePSO_Sync(const UE::FTimeout& Timeout)
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	if (!bPrecachedPSOs)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickPrecachePSO_Sync);
+		check(!FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+
+		bPrecachedPSOs = FastGeo::Private::AdvanceRenderStateBudgeted(PendingCreate.PrecachePSOState, Timeout, [](FFastGeoComponent* Component)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs);
+			Component->PrecachePSOs_Concurrent();
+		});
+
+		if (bPrecachedPSOs)
+		{
+			PendingCreate.PrecachePSOState.Reset();
+		}
+	}
+	return bPrecachedPSOs;
+#endif
+	return true;
+}
+
+bool UFastGeoContainer::TickCreateRenderState_Sync(const UE::FTimeout& Timeout)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickCreateRenderState_Sync);
+	check(IsInGameThread());
+	check(!FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+
+	if (PendingCreate.RenderState.ComponentsToProcess.Num() > 0 && PendingCreate.RenderState.NumToProcess == 0)
+	{
+		OnCreateRenderStateBegin_GameThread();
+	}
+
+	const bool bCompleted = FastGeo::Private::AdvanceRenderStateBudgeted(PendingCreate.RenderState, Timeout, [](FFastGeoComponent* Component)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::CreateRenderState);
+		Component->CreateRenderState(nullptr);
+	});
+
+	if (bCompleted)
+	{
+		// Force NumProcessed to zero because OnCreateRenderStateEnd_GameThread was designed to increment TotalNumProcessed
+		PendingCreate.RenderState.NumProcessed = 0;
+		OnCreateRenderStateEnd_GameThread();
+	}
+
+	return bCompleted;
+}
+
+bool UFastGeoContainer::TickDestroyRenderState_Sync(const UE::FTimeout& Timeout)
+{
+	if (Timeout.IsExpired())
+	{
+		return false;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickDestroyRenderState_Sync);
+	check(IsInGameThread());
+	check(!FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+
+	FFastGeoComponentClusterPendingState::FRenderState& State = PendingDestroy.RenderState;
+	if (State.ComponentsToProcess.Num() > 0 && State.NumToProcess == 0)
+	{
+		OnDestroyRenderStateBegin_GameThread();
+	}
+	
+	static constexpr int32 MaxComponentPerIteration = 16;
+	const TArray<FFastGeoComponent*>& Components = State.ComponentsToProcess;
+	const int32 ComponentsCount = Components.Num();
+	while (!IsDestroyRenderStateCompleted())
+	{
+		if (Timeout.IsExpired())
+		{
+			return false;
+		}
+
+		{
+			FFastGeoDestroyRenderStateContext Context(GetWorld()->Scene);
+			const int32 StartIndex = State.TotalNumProcessed;
+			const int32 EndIndex = FMath::Min<int32>(StartIndex + MaxComponentPerIteration, ComponentsCount);
+			for (int Index = StartIndex; Index < EndIndex; ++Index)
+			{
+				Components[Index]->DestroyRenderState(&Context);
+			}
+			State.TotalNumProcessed += (EndIndex - StartIndex);
+			State.NumProcessed = State.TotalNumProcessed;
+			State.NumToProcess = State.ComponentsToProcess.Num() - State.TotalNumProcessed;
+		}
+	}
+
+	check(IsDestroyRenderStateCompleted());
+	// Force NumProcessed to zero because OnDestroyRenderStateEnd_GameThread was designed to increment TotalNumProcessed
+	State.NumProcessed = 0;
+	OnDestroyRenderStateEnd_GameThread();
+	return true;
+}
+
+void UFastGeoContainer::StartCreatePhysicsStateWork()
+{
+	if (const bool bHasPhysicsWork = !CollisionComponents.IsEmpty())
+	{
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		WorldSubsystem->PushAsyncCreatePhysicsStateJobs(this);
+	}
+}
+
+void UFastGeoContainer::StartDestroyPhysicsStateWork()
+{
+	if (const bool bHasPhysicsWork = !CollisionComponents.IsEmpty())
+	{
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		WorldSubsystem->PushAsyncDestroyPhysicsStateJobs(this);
+	}
+}
+
+void UFastGeoContainer::TickPhysicsWork(bool bWaitForCompletion)
+{
+	if (FPhysScene* PhysScene = GetWorld()->GetPhysicsScene())
+	{
+		PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
+	}
+}
+
+void UFastGeoContainer::StartPrecachePSOWork()
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork && !bPrecachedPSOs)
+	{
+		bPrecachedPSOs = true;
+
+		if (IsComponentPSOPrecachingEnabled())
+		{
+			UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+			WorldSubsystem->PushAsyncPrecachePSOsJob(this);
+		}
+	}
+#endif
+}
+
+void UFastGeoContainer::StartCreateRenderStateWork()
+{
+	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork && !IsCreateRenderStateCompleted())
+	{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		// PSO precaching should have been started by UFastGeoWorldSubsystem::OnLevelStreamingStateChanged
+		if (!ensure(bPrecachedPSOs))
+		{
+			StartPrecachePSOWork();
+			check(bPrecachedPSOs);
+		}
+#endif
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		WorldSubsystem->PushAsyncCreateRenderStateJob(this);
+	}
+}
+
+void UFastGeoContainer::StartDestroyRenderStateWork()
+{
+	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork && !IsDestroyRenderStateCompleted())
+	{
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		WorldSubsystem->PushAsyncDestroyRenderStateJob(this);
+	}
+}
+
+bool UFastGeoContainer::IsPrecachePSOCompleted() const
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	return bPrecachedPSOs && PendingCreate.PrecachePSOState.IsCompleted();
+#else
+	return true;
+#endif
+}
+
+bool UFastGeoContainer::IsCreateRenderStateCompleted() const
+{
+	return PendingCreate.RenderState.IsCompleted();
+}
+
+bool UFastGeoContainer::IsDestroyRenderStateCompleted() const
+{
+	return PendingDestroy.RenderState.IsCompleted();
+}
+
+void UFastGeoContainer::TickRenderWork(bool bWaitForCompletion)
+{
+	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork)
+	{
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		WorldSubsystem->ProcessAsyncRenderStateJobs(bWaitForCompletion);
+	}
+	else
+	{
+		TickRenderWork_Sync(bWaitForCompletion);
+	}
+}
+
+void UFastGeoContainer::TickRenderWork_Sync(bool bWaitForCompletion)
+{
+	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork)
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickRenderWork_Sync);
+	check(IsInGameThread());
+
+	switch (RegistrationState)
+	{
+	case ERegistrationState::Registering:
+		{
+			if (!IsPrecachePSOCompleted() || !IsCreateRenderStateCompleted())
+			{
+				const UE::FTimeout Timeout = bWaitForCompletion ? UE::FTimeout::Never() : GetWorld()->GetAddToWorldTimeout();
+				if (TickPrecachePSO_Sync(Timeout))
+				{
+					check(IsPrecachePSOCompleted());
+					if (TickCreateRenderState_Sync(Timeout))
+					{
+						check(IsCreateRenderStateCompleted());
+					}
+				}
+			}
+		}
+		break;
+	case ERegistrationState::Unregistering:
+		{
+			if (!IsDestroyRenderStateCompleted())
+			{
+				const UE::FTimeout Timeout = bWaitForCompletion ? UE::FTimeout::Never() : GetWorld()->GetRemoveFromWorldTimeout();
+				if (TickDestroyRenderState_Sync(Timeout))
+				{
+					check(IsDestroyRenderStateCompleted());
+				}
+			}
+		}
+		break;
+	default:
+		check(!HasAnyPendingTasks());
+		break;
+	}
+}
+
 void UFastGeoContainer::Tick(bool bWaitForCompletion)
 {
-	UWorld* World = GetWorld();
-	check(World);
-	UFastGeoWorldSubsystem* WorldSubsystem = World->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+	check(IsInGameThread());
+	if (!ensureMsgf(GetWorld(), TEXT("UFastGeoContainer::Tick() skipped, world is not valid.")))
+	{
+		return;
+	}
+
+	if (!HasAnyPendingTasks())
+	{
+		ApplyRegistrationTargetState();
+	}
 
 	do
 	{
-		WorldSubsystem->ProcessAsyncRenderStateJobs(bWaitForCompletion);
+		TickRenderWork(bWaitForCompletion);
+		TickPhysicsWork(bWaitForCompletion);
 
-		if (FPhysScene* PhysScene = World->GetPhysicsScene())
+		if (bWaitForCompletion && !HasAnyPendingTasks())
 		{
-			PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
+			ApplyRegistrationTargetState();
 		}
 	} while (bWaitForCompletion && HasAnyPendingTasks());
 }
@@ -393,13 +834,13 @@ bool UFastGeoContainer::HasAnyPendingTasks() const
 bool UFastGeoContainer::HasAnyPendingCreateTasks() const
 {
 	// Physics state can have no PendingState but OnAsyncCreatePhysicsStateEnd_GameThread has not been called yet
-	return (PhysicsStateCreation == EPhysicsStateCreation::Creating) || PendingCreate.HasAnyPendingState();
+	return (PhysicsState == EPhysicsState::Creating) || PendingCreate.HasAnyPendingState();
 }
 
 bool UFastGeoContainer::HasAnyPendingDestroyTasks() const
 {
 	// Physics state can have no PendingState but OnAsyncDestroyPhysicsStateEnd_GameThread has not been called yet
-	return (PhysicsStateCreation == EPhysicsStateCreation::Destroying) || PendingDestroy.HasAnyPendingState();
+	return (PhysicsState == EPhysicsState::Destroying) || PendingDestroy.HasAnyPendingState();
 }
 
 FFastGeoComponentCluster* UFastGeoContainer::GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex)
@@ -433,8 +874,8 @@ ULevel* UFastGeoContainer::GetLevel() const
 
 UWorld* UFastGeoContainer::GetWorld() const
 {
-	check(GetLevel());
-	return GetLevel()->GetWorld();
+	ULevel* Level = GetLevel();
+	return Level ? Level->GetWorld() : nullptr;
 }
 
 void UFastGeoContainer::OnNavigationInitDone(const UNavigationSystemBase& InNavigationSystem)
@@ -456,7 +897,7 @@ void UFastGeoContainer::RegisterToNavigationSystem()
 	const UNavigationSystemBase* NavigationSystem = World->GetNavigationSystem();
 	check(NavigationSystem);
 	check(NavigationSystem->IsWorldInitDone());
-	check(bIsRegistered);
+	check(IsRegistered() || IsRegistering());
 
 	if (!FNavigationSystem::SupportsDynamicChanges(World))
 	{
@@ -536,9 +977,11 @@ void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
 
 void UFastGeoContainer::OnCreateRenderState_Concurrent()
 {
-	static const int32 MinNumElementsToProcessPerThread = 8;
+	check(FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+
+	static constexpr int32 MinNumElementsToProcessPerThread = 8;
 	const int32 NumComponentsToProcess = PendingCreate.RenderState.NumToProcess;
-	const int32 MaxNumThreads = PendingCreate.bIsInBlockingWait ? INT32_MAX : FastGeo::GAsyncRenderStateTaskParallelWorkerCount;
+	const int32 MaxNumThreads = PendingCreate.bIsInBlockingWait ? INT32_MAX : FastGeo::Private::GAsyncRenderStateTaskParallelWorkerCount;
 	const int32 NumThreads = FMath::Clamp(NumComponentsToProcess / MinNumElementsToProcessPerThread, 1, MaxNumThreads);
 	const bool bIsParallelForAllowed = NumThreads > 1 && FApp::ShouldUseThreadingForPerformance();
 
@@ -553,8 +996,8 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 	const double TimeBudgetSeconds = AvailableTimeBudgetMS / 1000.0;
 	UE::FTimeout Timeout = UE::FTimeout(TimeBudgetSeconds);
 
-	TAtomic<int32> NextIndex = 0;
-	TAtomic<int32> NumProcessed = 0;
+	std::atomic<int32> NextIndex{ 0 };
+	std::atomic<int32> NumProcessed{ 0 };
 
 	if (ComponentsBudget > 0 && !Timeout.IsExpired())
 	{
@@ -573,22 +1016,22 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 				}
 
 				// All work completed ?
-				int32 LocalIdx = NextIndex++;
-				if (LocalIdx >= ComponentsBudget)
+				const int32 LocalIndex = NextIndex.fetch_add(1, std::memory_order_relaxed);
+				if (LocalIndex >= ComponentsBudget)
 				{
 					return; 
 				}
 
-				FFastGeoComponent* ComponentToProcess = PendingCreate.RenderState.ComponentsToProcess[PendingCreate.RenderState.TotalNumProcessed + LocalIdx];
+				FFastGeoComponent* ComponentToProcess = PendingCreate.RenderState.ComponentsToProcess[PendingCreate.RenderState.TotalNumProcessed + LocalIndex];
 				ComponentToProcess->CreateRenderState(/*Context = */ nullptr);
 
-				NumProcessed++;
+				NumProcessed.fetch_add(1, std::memory_order_relaxed);
 			}
 		}, bIsParallelForAllowed ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 	}
 
 	// Adjust NumRenderStatesToProcess to the actual number of states we processed. 
-	PendingCreate.RenderState.NumProcessed = NumProcessed.Load(EMemoryOrder::Relaxed);
+	PendingCreate.RenderState.NumProcessed = NumProcessed.load(std::memory_order_relaxed);
 
 	WorldSubsystem->CommitAsyncRenderStateTasksBudget_Concurrent(Timeout.GetElapsedSeconds() * 1000, PendingCreate.RenderState.NumProcessed, TimeEpoch);
 }
@@ -613,35 +1056,57 @@ void UFastGeoContainer::OnDestroyRenderState_Concurrent()
 
 void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 {
-	check(PendingCreate.RenderState.NumToProcess != 0);
-	check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
+	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork)
+	{
+		check(PendingCreate.RenderState.NumToProcess != 0);
+		check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
+	}
 
 	PendingCreate.RenderState.TotalNumProcessed += PendingCreate.RenderState.NumProcessed;
 	PendingCreate.RenderState.NumToProcess = 0;
 	PendingCreate.RenderState.NumProcessed = 0;
 	PendingCreate.bIsInBlockingWait = false;
 
-	if (PendingCreate.RenderState.TotalNumProcessed < PendingCreate.RenderState.ComponentsToProcess.Num())
+	if (!IsCreateRenderStateCompleted())
 	{
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
-		WorldSubsystem->PushAsyncCreateRenderStateJob(this);
+		check(FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+		StartCreateRenderStateWork();
+	}
+	else
+	{
+		// Render work complete - check if all registration systems are done
+		if (!HasAnyPendingCreateTasks())
+	{
+			OnRegisterCompleted();
+		}
 	}
 }
 
 void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 {
-	check(PendingDestroy.RenderState.NumToProcess != 0);
-	check(PendingDestroy.RenderState.TotalNumProcessed != PendingDestroy.RenderState.ComponentsToProcess.Num());
+	if (FastGeo::Private::GFastGeoAllowAsyncRenderWork)
+	{
+		check(PendingDestroy.RenderState.NumToProcess != 0);
+		check(PendingDestroy.RenderState.TotalNumProcessed != PendingDestroy.RenderState.ComponentsToProcess.Num());
+	}
 
 	PendingDestroy.RenderState.TotalNumProcessed += PendingDestroy.RenderState.NumProcessed;
 	PendingDestroy.RenderState.NumToProcess = 0;
 	PendingDestroy.RenderState.NumProcessed = 0;	
 	PendingDestroy.bIsInBlockingWait = false;
 
-	if (PendingDestroy.RenderState.TotalNumProcessed < PendingDestroy.RenderState.ComponentsToProcess.Num())
+	if (!IsDestroyRenderStateCompleted())
 	{
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
-		WorldSubsystem->PushAsyncDestroyRenderStateJob(this);
+		check(FastGeo::Private::GFastGeoAllowAsyncRenderWork);
+		StartDestroyRenderStateWork();
+	}
+	else
+	{
+		// Render work complete - check if all unregistration systems are done
+		if (!HasAnyPendingDestroyTasks())
+		{
+			OnUnregisterCompleted();
+		}
 	}
 }
 
@@ -782,7 +1247,7 @@ void UFastGeoContainer::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	FastGeo::FAssetRemapArchive AssetRemapAr(Ar, Assets);
+	FastGeo::Private::FAssetRemapArchive AssetRemapAr(Ar, Assets);
 	SerializeComponentClusters(AssetRemapAr);
 
 #if !WITH_EDITOR
@@ -819,20 +1284,9 @@ void UFastGeoContainer::OnPrecachePSOs_Concurrent()
 
 void UFastGeoContainer::PrecachePSOs()
 {
+	// This function is currently only starting precaching when running in async mode
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs_GameThread);
-
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (!bPrecachedPSOs)
-	{
-		bPrecachedPSOs = true;
-
-		if (IsComponentPSOPrecachingEnabled())
-		{
-			UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
-			WorldSubsystem->PushAsyncPrecachePSOsJob(this);
-		}
-	}
-#endif
+	StartPrecachePSOWork();
 }
 
 void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
@@ -922,7 +1376,7 @@ bool UFastGeoContainer::AllowsAsyncPhysicsStateDestruction() const
 
 bool UFastGeoContainer::IsAsyncPhysicsStateCreated() const
 {
-	return PhysicsStateCreation == EPhysicsStateCreation::Created;
+	return PhysicsState == EPhysicsState::Created;
 }
 
 UObject* UFastGeoContainer::GetAsyncPhysicsStateObject() const
@@ -933,10 +1387,10 @@ UObject* UFastGeoContainer::GetAsyncPhysicsStateObject() const
 void UFastGeoContainer::OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsStateBegin_GameThread);
-	check(PhysicsStateCreation == EPhysicsStateCreation::NotCreated);
+	check(PhysicsState == EPhysicsState::None);
 	check(PendingCreate.PhysicsState.ComponentsToProcess);
 	check(PendingCreate.PhysicsState.ComponentsToProcess->Num());
-	PhysicsStateCreation = EPhysicsStateCreation::Creating;
+	PhysicsState = EPhysicsState::Creating;
 
 	// No need to fill OutRootedObjects as Assets already keeps objects alive
 	bool bSingleThreaded = !FApp::ShouldUseThreadingForPerformance();
@@ -950,7 +1404,7 @@ void UFastGeoContainer::OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>
 bool UFastGeoContainer::OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsState);
-	check((PhysicsStateCreation == EPhysicsStateCreation::Creating) && !PendingCreate.PhysicsState.IsCompleted());
+	check((PhysicsState == EPhysicsState::Creating) && !PendingCreate.PhysicsState.IsCompleted());
 	
 	for (int Index = PendingCreate.PhysicsState.TotalNumProcessed; Index < PendingCreate.PhysicsState.ComponentsToProcess->Num(); ++Index)
 	{
@@ -971,8 +1425,8 @@ void UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread);
 	check(PendingCreate.PhysicsState.ComponentsToProcess && PendingCreate.PhysicsState.IsCompleted());
 	PendingCreate.PhysicsState.Reset();
-	check(PhysicsStateCreation == EPhysicsStateCreation::Creating);
-	PhysicsStateCreation = EPhysicsStateCreation::Created;
+	check(PhysicsState == EPhysicsState::Creating);
+	PhysicsState = EPhysicsState::Created;
 	
 	for (FFastGeoComponent* Component : CollisionComponents)
 	{
@@ -980,15 +1434,21 @@ void UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread()
 	}
 
 	RegisterBodyInstances();
+
+	// Physics work complete - check if all registration systems are done
+	if (!HasAnyPendingCreateTasks())
+	{
+		OnRegisterCompleted();
+	}
 }
 
 void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread);
-	check(PhysicsStateCreation == EPhysicsStateCreation::Created);
+	check(PhysicsState == EPhysicsState::Created);
 	check(PendingDestroy.PhysicsState.ComponentsToProcess);
 	check(PendingDestroy.PhysicsState.ComponentsToProcess->Num());
-	PhysicsStateCreation = EPhysicsStateCreation::Destroying;
+	PhysicsState = EPhysicsState::Destroying;
 
 	for (FFastGeoComponent* Component : CollisionComponents)
 	{
@@ -1020,12 +1480,18 @@ void UFastGeoContainer::OnAsyncDestroyPhysicsStateEnd_GameThread()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsStateEnd_GameThread);
 	check(PendingDestroy.PhysicsState.ComponentsToProcess && PendingDestroy.PhysicsState.IsCompleted());
 	PendingDestroy.PhysicsState.Reset();
-	check(PhysicsStateCreation == EPhysicsStateCreation::Destroying);
-	PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
+	check(PhysicsState == EPhysicsState::Destroying);
+	PhysicsState = EPhysicsState::None;
 
 	for (FFastGeoComponent* Component : CollisionComponents)
 	{
 		Component->OnAsyncDestroyPhysicsStateEnd_GameThread();
+	}
+
+	// Physics work complete - check if all unregistration systems are done
+	if (!HasAnyPendingDestroyTasks())
+	{
+		OnUnregisterCompleted();
 	}
 }
 

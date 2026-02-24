@@ -513,7 +513,12 @@ bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 
 bool FFastGeoPrimitiveComponent::IsRegistered() const
 {
-	return Super::IsRegistered();
+	// Keep behavior where registering was also considered registered
+	if (UFastGeoContainer* Container = GetOwnerContainer(); ensure(Container))
+	{
+		return Container->IsRegistered() || Container->IsRegistering();
+	}
+	return false;
 }
 
 bool FFastGeoPrimitiveComponent::IsUnreachable() const

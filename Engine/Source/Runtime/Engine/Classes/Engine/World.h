@@ -3176,6 +3176,13 @@ public:
 	{
 		RemoveFromWorld(Level, bAllowIncrementalRemoval, TOptional<const UE::FTimeout>(), TransactionId, OwningLevelStreaming);
 	}
+
+	/** Returns current timeout used by AddToWorld */
+	UE_API UE::FTimeout GetAddToWorldTimeout() const;
+
+	/** Returns current timeout used by RemoveFromWorld */
+	UE_API UE::FTimeout GetRemoveFromWorldTimeout() const;
+
 	/**
 	 * Updates sub-levels (load/unload/show/hide) using streaming levels current state
 	 *
@@ -4388,6 +4395,9 @@ public:
 
 	//PSC Pooling END
 	FWorldSubsystemCollection SubsystemCollection;
+
+	TOptional<UE::FTimeout> AddToWorldTimeout;
+	TOptional<UE::FTimeout> RemoveFromWorldTimeout;
 };
 
 /** Global UWorld pointer. Use of this pointer should be avoided whenever possible. */

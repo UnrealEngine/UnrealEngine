@@ -119,7 +119,8 @@ private:
 	void CommitAsyncRenderStateTasksBudget_Concurrent(float InUsedTimeBudgetMS, int32& InUsedComponentsBudget, int32 TimeEpoch);
 	void PushAsyncDestroyContainer(UFastGeoContainer* FastGeo);
 	FFastGeoAsyncRenderStateJobQueue* GetOrCreateJobQueue();
-	void WaitForAllAsyncJobsCompletion();
+	void WaitForAllPendingWorkCompletion();
+	void DrainPendingDestroyContainers();
 
 	UPROPERTY()
 	TSet<TObjectPtr<UFastGeoContainer>> PendingDestroyContainers;

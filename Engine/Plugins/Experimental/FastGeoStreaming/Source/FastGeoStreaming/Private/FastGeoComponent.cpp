@@ -86,11 +86,6 @@ FSceneInterface* FFastGeoComponent::GetScene() const
 	return nullptr;
 }
 
-bool FFastGeoComponent::IsRegistered() const
-{
-	return GetOwnerContainer()->IsRegistered();
-}
-
 FLinearColor FFastGeoComponent::GetDebugColor() const
 {
 	return UFastGeoWorldSubsystem::IsEnableDebugView() ? FLinearColor::Blue : FLinearColor::White;

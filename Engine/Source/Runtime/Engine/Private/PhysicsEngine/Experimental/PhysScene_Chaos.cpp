@@ -1945,6 +1945,12 @@ void FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs(bool bWaitForCompletion)
 	}
 }
 
+bool FPhysScene_Chaos::HasAsyncPhysicsStateJobs() const
+{
+	check(IsInGameThread());
+	return (AsyncPhysicsStateJobQueue.IsValid() && !AsyncPhysicsStateJobQueue->IsCompleted());
+}
+
 // Collect the actors and transforms of all the bodies we have to move, and process them in bulk
 // to avoid locks in the Spatial Acceleration and the Solver's Dirty Proxy systems.
 void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()

@@ -284,6 +284,7 @@ public:
 	ENGINE_API bool PushAsyncDestroyPhysicsStateJob(IAsyncPhysicsStateProcessor* Processor);
 	ENGINE_API void RemoveAsyncPhysicsStateJobs(IAsyncPhysicsStateProcessor* Processor);
 	ENGINE_API void ProcessAsyncPhysicsStateJobs(bool bWaitForCompletion = false);
+	ENGINE_API bool HasAsyncPhysicsStateJobs() const;
 
 	UChaosEventRelay* GetChaosEventRelay() const { return ChaosEventRelay.Get(); }
 

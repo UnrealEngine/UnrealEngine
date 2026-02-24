@@ -300,25 +300,38 @@ void UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld(UWorld* World, const 
 
 void UFastGeoWorldSubsystem::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 {
-	if (World != GetWorld())
+	if (World == GetWorld())
 	{
-		return;
+		DrainPendingDestroyContainers();
 	}
+}
 
-	const bool bWaitForCompletion = true;
-	for (const TObjectPtr<UFastGeoContainer>& Container : PendingDestroyContainers)
+void UFastGeoWorldSubsystem::DrainPendingDestroyContainers()
+{
+	check(IsInGameThread());
+
+	static constexpr bool bWaitForCompletion = true;
+
+	while (!PendingDestroyContainers.IsEmpty())
 	{
-		Container->Tick(bWaitForCompletion);
-		check(!Container->HasAnyPendingDestroyTasks());
+		TSet<TObjectPtr<UFastGeoContainer>> Containers = MoveTemp(PendingDestroyContainers);
+		for (const TObjectPtr<UFastGeoContainer>& Container : Containers)
+		{
+			if (IsValid(Container))
+			{
+				Container->Tick(bWaitForCompletion);
+				check(Container->IsFullyUnregistered());
+			}
+		}
 	}
-	PendingDestroyContainers.Reset();
+	check(PendingDestroyContainers.IsEmpty());
 }
 
 void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextCreated()
 {
 	check(ReregisteringFastGeoContainers.IsEmpty());
 
-	WaitForAllAsyncJobsCompletion();
+	WaitForAllPendingWorkCompletion();
 	
 	TGuardValue<bool> GuardValue(bWaitingForCompletion, true);
 	UWorld* World = GetWorld();
@@ -332,12 +345,12 @@ void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextCreated()
 		}
 	}
 
-	WaitForAllAsyncJobsCompletion();
+	WaitForAllPendingWorkCompletion();
 }
 
 void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextDestroyed()
 {
-	WaitForAllAsyncJobsCompletion();
+	WaitForAllPendingWorkCompletion();
 
 	TGuardValue<bool> GuardValue(bWaitingForCompletion, true);
 	for (const TWeakObjectPtr<UFastGeoContainer>& WeakFastGeo : ReregisteringFastGeoContainers)
@@ -349,7 +362,7 @@ void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextDestroyed()
 		}
 	}
 
-	WaitForAllAsyncJobsCompletion();
+	WaitForAllPendingWorkCompletion();
 
 	ReregisteringFastGeoContainers.Empty();
 }
@@ -359,10 +372,12 @@ void UFastGeoWorldSubsystem::OnPreRecreateScene(UWorld* World)
 {
 	if (World == GetWorld())
 	{
-		// Make sure to flush AsyncRenderStateJobQueue, as it holds a raw pointer to the scene until it completes
-		const bool bWaitForCompletion = true;
-		ProcessAsyncRenderStateJobs(bWaitForCompletion);
-		check(!AsyncRenderStateJobQueue.IsValid());
+		// Ensure all FastGeo work (sync + async) is fully drained before the scene is recreated.
+		// In sync mode, render state work is advanced via UFastGeoContainer::Tick(),
+		// not through the async job queue, so ProcessAsyncRenderStateJobs() alone is insufficient.
+		// This guarantees no FastGeo render/physics jobs still reference the old scene.
+		WaitForAllPendingWorkCompletion();
+		check(!AsyncRenderStateJobQueue.IsValid() || AsyncRenderStateJobQueue->IsCompleted());
 	}
 }
 #endif // WITH_EDITOR
@@ -380,7 +395,7 @@ void UFastGeoWorldSubsystem::OnLevelComponentsUpdated(UWorld* World, ULevel* Lev
 
 		FastGeo->Register();
 
-		const bool bWaitForCompletion = true;
+		static constexpr bool bWaitForCompletion = true;
 		FastGeo->Tick(bWaitForCompletion);
 	}
 }
@@ -400,13 +415,12 @@ void UFastGeoWorldSubsystem::OnLevelComponentsCleared(UWorld* World, ULevel* Lev
 		{
 			FastGeo->Unregister();
 
-			const bool bWaitForCompletion = true;
+			static constexpr bool bWaitForCompletion = true;
 			FastGeo->Tick(bWaitForCompletion);
 		}
 		else
 		{
-			check(!FastGeo->IsRegistered());
-			check(!FastGeo->HasAnyPendingTasks());
+			check(FastGeo->IsFullyUnregistered());
 		}
 	}
 }
@@ -456,18 +470,52 @@ void UFastGeoWorldSubsystem::OnUpdateLevelStreaming()
 	if (GetWorld()->GetShouldForceUnloadStreamingLevels())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnUpdateLevelStreaming);
-		WaitForAllAsyncJobsCompletion();
+		WaitForAllPendingWorkCompletion();
 	}
 }
 
-void UFastGeoWorldSubsystem::WaitForAllAsyncJobsCompletion()
+void UFastGeoWorldSubsystem::WaitForAllPendingWorkCompletion()
 {
-	const bool bWaitForCompletion = true;
-	ProcessAsyncRenderStateJobs(bWaitForCompletion);
-	if (FPhysScene* PhysScene = GetWorld()->GetPhysicsScene())
+	check(IsInGameThread());
+
+	static constexpr bool bWaitForCompletion = true;
+
+#if DO_CHECK
+	int32 SafetyMaxIteration = 0;
+#endif
+	
+	// Converge all FastGeo containers in this world to their target states
+	UWorld* World = GetWorld();
+	while (true)
 	{
-		PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
+		for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			UFastGeoContainer* FastGeo = *It;
+			if (FastGeo->GetWorld() == World)
+			{
+				FastGeo->Tick(bWaitForCompletion);
+			}
+		}
+
+		// Drain recreate queue
+		ProcessPendingRecreate();
+		if (ComponentsPendingRecreate.IsEmpty())
+		{
+			break;
+		}
+
+#if DO_CHECK
+		checkf(++SafetyMaxIteration < 1000, TEXT("WaitForAllPendingWorkCompletion() not converging."));
+#endif
 	}
+
+	DrainPendingDestroyContainers();
+
+	FPhysScene* PhysScene = World ? World->GetPhysicsScene() : nullptr;
+	check(!PhysScene || !PhysScene->HasAsyncPhysicsStateJobs());
+	check(!AsyncRenderStateJobQueue.IsValid() || AsyncRenderStateJobQueue->IsCompleted());
+	check(ComponentsPendingRecreate.IsEmpty());
+	check(PendingDestroyContainers.IsEmpty());
 }
 
 void UFastGeoWorldSubsystem::AddToComponentsPendingRecreate(FFastGeoComponent* InComponentPendingRecreate)
@@ -587,7 +635,14 @@ void UFastGeoWorldSubsystem::Tick(float DeltaTime)
 	
 	for (auto It = PendingDestroyContainers.CreateIterator(); It; ++It)
 	{
-		if (!(*It)->HasAnyPendingDestroyTasks())
+		UFastGeoContainer* Container = *It;
+		bool bShouldRemove = !IsValid(Container) || Container->IsFullyUnregistered();
+		if (!bShouldRemove)
+		{
+			Container->Tick();
+			bShouldRemove = Container->IsFullyUnregistered();
+		}
+		if (bShouldRemove)
 		{
 			It.RemoveCurrent();
 		}
@@ -651,7 +706,7 @@ void UFastGeoWorldSubsystem::PushAsyncDestroyContainer(UFastGeoContainer* FastGe
 
 	FastGeo->Unregister();
 
-	if (FastGeo->HasAnyPendingDestroyTasks())
+	if (!FastGeo->IsFullyUnregistered())
 	{
 		PendingDestroyContainers.Add(FastGeo);
 	}

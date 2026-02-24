@@ -266,6 +266,18 @@ FAutoConsoleVariableRef CVarShouldInitWorldReleaseScene(
 	TEXT("Set to false to revert to earlier behavior (causes leaking Scene and associated resources in certain situations)."),
 	ECVF_Default);
 
+UE::FTimeout UWorld::GetAddToWorldTimeout() const
+{
+	check(IsInGameThread());
+	return AddToWorldTimeout.Get(UE::FTimeout::Never());
+}
+
+UE::FTimeout UWorld::GetRemoveFromWorldTimeout() const
+{
+	check(IsInGameThread());
+	return RemoveFromWorldTimeout.Get(UE::FTimeout::Never());
+}
+
 // This cvar activates detection of incorrectly unregistered components after a world is cleaned-up.
 // This is important since components left as registered/renderstatecreated after their world is cleaned up will 
 // crash in FGlobalComponentRecreateRenderStateContext unless a GC happens before the recreate.
@@ -3712,6 +3724,9 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 		bExecuteNextStep = !IsTimeLimitExceeded(Timeout, TEXT("computing time limit"), Level);
 	}
 
+	AddToWorldTimeout = Timeout;
+	ON_SCOPE_EXIT { AddToWorldTimeout.Reset(); };
+
 	// Don't make this level visible if it's currently being made invisible
 	if( bExecuteNextStep && !bIsLevelMakingVisible && !IsLevelMakingInvisible(Level) )
 	{
@@ -4107,6 +4122,9 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 		Timeout = ExternalTimeout.IsSet() ? ExternalTimeout.GetValue()
 			: UE::FTimeout(FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldTimeCumul) / 1000.0);
 	}
+
+	RemoveFromWorldTimeout = Timeout;
+	ON_SCOPE_EXIT { RemoveFromWorldTimeout.Reset(); };
 
 	FScopeCycleCounterUObject ScopeContext(Level);
 	check(IsValid(Level));

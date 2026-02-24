@@ -82,7 +82,6 @@ public:
 	UFastGeoContainer* GetOwnerContainer() const;
 	UWorld* GetWorld() const;
 	FSceneInterface* GetScene() const;
-	bool IsRegistered() const;
 	FLinearColor GetDebugColor() const;
 
 protected:

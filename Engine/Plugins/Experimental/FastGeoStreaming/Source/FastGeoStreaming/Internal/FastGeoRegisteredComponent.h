@@ -21,8 +21,11 @@ struct FFastGeoRegisteredComponent
 	{
 		if (T* ComponentPtr = Component.Get<T>())
 		{
-			if (ComponentPtr->GetOwnerContainer()->IsRegistered() &&
-				RegistrationEpoch == ComponentPtr->GetOwnerContainer()->RegistrationEpoch)
+			UFastGeoContainer* Container = ComponentPtr->GetOwnerContainer();
+			if (Container &&
+				Container->GetWorld() &&
+				(Container->IsRegistered() || Container->IsRegistering()) &&
+				(Container->RegistrationEpoch == RegistrationEpoch))
 			{
 				return ComponentPtr;
 			}
