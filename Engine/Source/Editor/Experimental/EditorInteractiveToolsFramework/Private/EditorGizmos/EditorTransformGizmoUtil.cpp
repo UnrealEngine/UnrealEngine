@@ -291,32 +291,49 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 	}
 }
 
+void UEditorTransformGizmoContextObject::SetGizmosEnabled(bool bInEnabled)
+{
+	if (!bInEnabled)
+	{
+		// swap back default mode
+		(void)SwapDefaultMode(FAssetEdModes::EM_AssetDefault, FBuiltinEditorModes::EM_Default);
+
+		// reset the coordinate system if the legacy gizmo doesn't support it
+		if (ModeTools->GetCoordSystem() > COORD_Local)
+		{
+			ModeTools->SetCoordSystem(COORD_Local);
+		}
+			
+		// remove viewports' binding + gizmos as they are useless
+		const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext();
+		const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
+		UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolManager);
+			
+		RemoveViewportsBinding();
+			
+		return;
+	}
+
+	InitializeViewportsBinding();
+}
+
 void UEditorTransformGizmoContextObject::InitializeGizmoManagerBinding()
 {
 	auto OnGizmoVariableChanged = [this](const bool bUseNewTRSGizmos)
 	{
-		if (!bUseNewTRSGizmos)
+		bool bEnableGizmos = bUseNewTRSGizmos;
+	
+		if (UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext())
 		{
-			// swap back default mode
-			(void)SwapDefaultMode(FAssetEdModes::EM_AssetDefault, FBuiltinEditorModes::EM_Default);
-
-			// reset the coordinate system if the legacy gizmo doesn't support it
-			if (ModeTools->GetCoordSystem() > COORD_Local)
+			if (UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(ToolsContext->GizmoManager))
 			{
-				ModeTools->SetCoordSystem(COORD_Local);
+				// When the full context of the manager is available, rely on its state.
+				// The setting to allow `NewTRSGizmo` may be on while a particular mode manager has disabled them.
+				bEnableGizmos = GizmoManager->AreEditorGizmosAllowed();
 			}
-			
-			// remove viewports' binding + gizmos as they are useless
-			const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext();
-			const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
-			UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolManager);
-			
-			RemoveViewportsBinding();
-			
-			return;
 		}
-
-		InitializeViewportsBinding();
+		
+		SetGizmosEnabled(bEnableGizmos);
 	};
 
 	// bind UseNewGizmosChangedHandled if needed

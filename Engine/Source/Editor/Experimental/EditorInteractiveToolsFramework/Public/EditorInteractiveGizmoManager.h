@@ -114,6 +114,11 @@ public:
 	}
 
 	/**
+	 * Gets whether editor gizmos are allowed
+	 */
+	UE_API bool AreEditorGizmosAllowed() const; 
+
+	/**
 	 * Sets whether editor gizmos are allowed
 	 */
 	UE_API void SetAllowEditorGizmos(bool bInAllowed);

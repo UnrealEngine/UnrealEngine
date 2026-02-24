@@ -3,6 +3,7 @@
 
 #include "EditorInteractiveGizmoManager.h"
 
+#include "ContextObjectStore.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "EditorInteractiveGizmoConditionalBuilder.h"
@@ -23,6 +24,7 @@
 #include "Templates/Casts.h"
 #include "ToolContextInterfaces.h"
 #include "TransformGizmoEditorSettings.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorInteractiveGizmoManager)
@@ -275,17 +277,23 @@ bool UEditorInteractiveGizmoManager::GetShowEditorGizmosForView(IToolsContextRen
 	return bShowEditorGizmos && bEngineShowFlagsModeWidget;
 }
 
+bool UEditorInteractiveGizmoManager::AreEditorGizmosAllowed() const
+{
+	return bAllowEditorGizmos && UsesNewTRSGizmos();
+}
+
 void UEditorInteractiveGizmoManager::SetAllowEditorGizmos(bool bInAllowed)
 {
 	if (bAllowEditorGizmos != bInAllowed)
 	{
 		bAllowEditorGizmos = bInAllowed;
 		
-		OnUsesNewTRSGizmosChangedDelegate().Broadcast(bAllowEditorGizmos && UsesNewTRSGizmos());
-		
-		if (bAllowEditorGizmos && UsesNewTRSGizmos())
+		if (UContextObjectStore* Store = GetContextObjectStore())
 		{
-			
+			if (UEditorTransformGizmoContextObject* GizmoContext = Store->FindContext<UEditorTransformGizmoContextObject>())
+			{
+				GizmoContext->SetGizmosEnabled(AreEditorGizmosAllowed());
+			}
 		}
 		
 		UpdateActiveEditorGizmos();
@@ -294,7 +302,7 @@ void UEditorInteractiveGizmoManager::SetAllowEditorGizmos(bool bInAllowed)
 
 void UEditorInteractiveGizmoManager::UpdateActiveEditorGizmos()
 {
-	if (!bAllowEditorGizmos || !UsesNewTRSGizmos())
+	if (!AreEditorGizmosAllowed())
 	{
 		if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
 		{
