@@ -467,10 +467,13 @@ private:
 	void OnModulesChanged(FName Module, EModuleChangeReason Reason);
 
 	void RegisterDynamicCustomizations();
+	void UnregisterDynamicCustomizations();
 	
 	void RegisterMenuExtensions();
 	
 	void RegisterMenuExtension_MigrateToUserAssetTags();
+
+	void ConditionalRegisterDynamicStruct(const UScriptStruct* Struct);
 
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
