@@ -197,7 +197,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
                id: jobIds.length ? jobIds : undefined,
                streamId: searchStreamId?.toLowerCase(),
                name: name,
-               filter: "id,labels,defaultLabel,name,change,createTime,streamId,preflightChange,startedByUserInfo,arguments,abortedByUserInfo,state,batches,cancellationReason",
+               filter: "id,labels,defaultLabel,name,change,createTime,streamId,preflightChange,preflightCommitId,startedByUserInfo,arguments,abortedByUserInfo,state,batches,cancellationReason",
                minChange: minCL,
                maxChange: maxCL,
                t: (!state.global && c_templates.length && !state.containsStep) ? c_templates.map(t => t.id) : undefined,

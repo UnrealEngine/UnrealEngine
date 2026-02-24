@@ -10,6 +10,7 @@ import { GetChangeSummaryResponse, GetJobsTabLabelColumnResponse, GetJobsTabPara
 import { CommitCache } from '../backend/CommitCache';
 import dashboard from '../backend/Dashboard';
 import { JobHandler } from '../backend/JobHandler';
+import { getPreflightDisplay } from '../base/utilities/commitUtils';
 import { filterJob, JobFilterSimple } from '../base/utilities/filter';
 import { displayTimeZone } from '../base/utilities/timeUtils';
 import { getJobStateColor, getLabelColor } from '../styles/colors';
@@ -514,10 +515,9 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
          }
 
          let change = item.job?.change?.toString() ?? "Latest";
-         if (item.job?.preflightChange) {
-            change = `PF ${item.job.preflightChange}`;
-         } else if (item.job?.preflightCommitId) {
-            change = `PF ${item.job.preflightCommitId.substring(0, 8)}`;
+         const pfDisplay = getPreflightDisplay(item.job?.preflightCommitId, item.job?.preflightChange);
+         if (pfDisplay) {
+            change = `PF ${pfDisplay}`;
          }
 
 

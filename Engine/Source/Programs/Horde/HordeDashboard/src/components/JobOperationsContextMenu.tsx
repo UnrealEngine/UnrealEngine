@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { GetJobResponse, JobState } from '../backend/Api';
 import dashboard from '../backend/Dashboard';
 import { projectStore } from '../backend/ProjectStore';
+import { getPreflightDisplay } from '../base/utilities/commitUtils';
 import { AbortJobModal } from './jobDetailsV2/AbortJobModal';
 // import { EditJobModal } from './EditJobModal';
 
@@ -33,8 +34,9 @@ export const JobOperationsContextMenu: React.FC<{ job: GetJobResponse, children?
    const pinned = dashboard.jobPinned(job.id);
 
    let change = job.change!.toString();
-   if (job.preflightChange) {
-      change = job.preflightChange.toString();
+   const pfDisplay = getPreflightDisplay(job.preflightCommitId, job.preflightChange);
+   if (pfDisplay) {
+      change = pfDisplay;
    }
 
    let menuItems: IContextualMenuItem[] = [

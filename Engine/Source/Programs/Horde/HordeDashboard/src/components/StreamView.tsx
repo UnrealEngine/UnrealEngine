@@ -118,7 +118,7 @@ class IncrementalState {
          const batch = rincrementals.slice(0, 5);
 
          await Promise.all(batch.map(b => {
-            return backend.getStreamJobs(b.streamId, { template: [b.template.id], count: 5, filter: "id,labels,createTime,streamId,defaultLabel,preflightChange" })
+            return backend.getStreamJobs(b.streamId, { template: [b.template.id], count: 5, filter: "id,labels,createTime,streamId,defaultLabel,preflightChange,preflightCommitId" })
             // eslint-disable-next-line no-loop-func
          })).then((r) => {
             for (let i = 0; i < r.length; i++) {

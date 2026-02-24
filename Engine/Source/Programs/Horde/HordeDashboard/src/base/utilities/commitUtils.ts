@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/**
+ * Resolves a preflight display string from the available fields.
+ * Prefers preflightCommitId; returns the numeric value if it parses as an integer,
+ * otherwise an abbreviated 8-char hash. Falls back to preflightChange for legacy data.
+ * Returns undefined if no preflight info is available.
+ */
+export function getPreflightDisplay(preflightCommitId?: string, preflightChange?: number): string | undefined {
+	if (preflightCommitId) {
+		const num = parseInt(preflightCommitId);
+		return !isNaN(num) ? num.toString() : preflightCommitId.substring(0, 8);
+	}
+	if (preflightChange && preflightChange > 0) {
+		return preflightChange.toString();
+	}
+	return undefined;
+}
+
+/**
+ * Returns the numeric CL for a preflight, or undefined if the preflight uses a non-numeric commit ID.
+ * Prefers preflightCommitId; falls back to preflightChange for legacy data.
+ */
+export function getPreflightCL(preflightCommitId?: string, preflightChange?: number): number | undefined {
+	if (preflightCommitId) {
+		const num = parseInt(preflightCommitId);
+		return !isNaN(num) ? num : undefined;
+	}
+	if (preflightChange && preflightChange > 0) {
+		return preflightChange;
+	}
+	return undefined;
+}

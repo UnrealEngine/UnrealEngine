@@ -5,6 +5,7 @@ import React, { MutableRefObject, useState } from 'react';
 import { GetBatchResponse, GetChangeSummaryResponse, GetJobStepRefResponse, GetThinUserInfoResponse, JobStepBatchError, JobStepBatchState, JobStepOutcome, JobStepState } from '../backend/Api';
 import dashboard, { StatusColor } from "../backend/Dashboard";
 import { projectStore } from '../backend/ProjectStore';
+import { getPreflightDisplay } from '../base/utilities/commitUtils';
 
 export type ChangeContextMenuTarget = {
 
@@ -19,6 +20,7 @@ export type JobParameters = {
    streamId: string;
    change?: number;
    preflightChange?: number;
+   preflightCommitId?: string;
    preflightDescription?: string;
    abortedByUserInfo?: GetThinUserInfoResponse;
    cancellationReason?: string;
@@ -40,8 +42,9 @@ export const ChangeContextMenu: React.FC<{ target: ChangeContextMenuTarget, onDi
    }
 
    let change = jobChange.toString();
-   if (!stepRef && job?.preflightChange) {
-      change = `PF ${job.preflightChange}`;
+   const pfMenuDisplay = !stepRef ? getPreflightDisplay(job?.preflightCommitId, job?.preflightChange) : undefined;
+   if (pfMenuDisplay) {
+      change = `PF ${pfMenuDisplay}`;
    }
 
    const copyToClipboard = (value: string | undefined) => {
@@ -123,7 +126,7 @@ export const ChangeContextMenu: React.FC<{ target: ChangeContextMenuTarget, onDi
    menuItems.push({
       key: 'copy_to_clipboard',
       text: 'Copy CL to Clipboard',
-      onClick: () => copyToClipboard(change.replace("PF ", ""))
+      onClick: () => copyToClipboard(job?.preflightCommitId ?? change.replace("PF ", ""))
    });
 
    if (dashboard.swarmUrl) {
@@ -265,8 +268,9 @@ export const ChangeButton: React.FC<{ job?: JobParameters, stepRef?: GetJobStepR
    const { text, color } = getJobSummary(job);
 
    let change = job?.change?.toString() ?? "Latest";
-   if (job?.preflightChange) {
-      change = `PF ${job.preflightChange}`;
+   const pfDisplay = getPreflightDisplay(job?.preflightCommitId, job?.preflightChange);
+   if (pfDisplay) {
+      change = `PF ${pfDisplay}`;
    }
 
    if (stepRef) {

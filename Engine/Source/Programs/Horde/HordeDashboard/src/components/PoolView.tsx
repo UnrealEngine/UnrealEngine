@@ -151,7 +151,7 @@ class PoolHandler extends PollBase {
 
          if (streamJobIds.size) {
 
-            const streamJobs = await backend.getJobs({ id: Array.from(streamJobIds), filter: "id,name,batches,change,createTime,streamId,preflightChange" });
+            const streamJobs = await backend.getJobs({ id: Array.from(streamJobIds), filter: "id,name,batches,change,createTime,streamId,preflightChange,preflightCommitId" });
 
             streamJobs.forEach(job => {
 
@@ -209,7 +209,7 @@ class PoolHandler extends PollBase {
 
             const query: JobQuery = {
                id: jobIds,
-               filter: "id,name,batches,change,createTime,streamId,preflightChange",
+               filter: "id,name,batches,change,createTime,streamId,preflightChange,preflightCommitId",
             }
 
             const jobs = await backend.getJobs(query);

@@ -9,6 +9,7 @@ import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
 import { BreadcrumbItem, Breadcrumbs } from "../Breadcrumbs";
 import { useQuery } from "horde/base/utilities/hooks";
+import { getPreflightDisplay } from "../../base/utilities/commitUtils";
 import { getStreamDisplayName, getStreamLink } from "../../base/utilities/streamUtils";
 import { TopNav } from "../TopNav";
 import { JobArtifactsPanel } from "./JobDetailArtifacts";
@@ -95,8 +96,9 @@ const JobBreadCrumbs: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDe
 
 
    let clText = "";
-   if (jobData.preflightChange) {
-      clText = `Preflight ${jobData.preflightChange} `;
+   const preflightDisplay = getPreflightDisplay(jobData.preflightCommitId, jobData.preflightChange);
+   if (preflightDisplay) {
+      clText = `Preflight ${preflightDisplay} `;
       clText += ` - Base ${jobData.change ? jobData.change : "Latest"}`;
 
    } else {

@@ -7,6 +7,7 @@ import backend from '../../backend';
 import { JobState } from '../../backend/Api';
 import dashboard from '../../backend/Dashboard';
 import { ISideRailLink } from '../../base/components/SideRail';
+import { getPreflightCL, getPreflightDisplay } from '../../base/utilities/commitUtils';
 import { errorDialogStore } from '../error/ErrorStore';
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
 import { getHordeStyling } from '../../styles/Styles';
@@ -70,10 +71,11 @@ const AutosubmitInfo: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDe
 
    if (jobData.state !== JobState.Complete) {
 
-      if (jobData.preflightChange) {
+      const preflightCL = getPreflightCL(jobData.preflightCommitId, jobData.preflightChange);
+      if (preflightCL) {
          return <Stack tokens={{ childrenGap: 8 }} style={{ paddingBottom: 12, paddingTop: 18 }}>
             <Stack style={{ paddingTop: 8 }}>
-               <Checkbox label={`Automatically submit changelist ${jobData.preflightChange} upon preflight success`}
+               <Checkbox label={`Automatically submit changelist ${preflightCL} upon preflight success`}
                   checked={state.autoSubmit}
                   disabled={state.inflight || (jobData.startedByUserInfo?.id !== dashboard.userId)}
                   onChange={(ev, checked) => {
@@ -132,7 +134,10 @@ export const PreflightPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer((
       return null;
    }
 
-   const hasPreflight = !!jobData.preflightChange || !!jobData.preflightDescription || !!jobData.preflightCommitId;
+   const pfDisplayCL = getPreflightCL(jobData.preflightCommitId, jobData.preflightChange);
+   const pfDisplayText = getPreflightDisplay(jobData.preflightCommitId, jobData.preflightChange);
+   const pfIsHash = jobData.preflightCommitId && !pfDisplayCL;
+   const hasPreflight = !!pfDisplayText || !!jobData.preflightDescription;
 
    if (!preflightView.initialized) {
       preflightView.initialize(hasPreflight ? [sideRail] : undefined);
@@ -147,16 +152,16 @@ export const PreflightPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer((
          <Stack tokens={{ childrenGap: 12 }} grow>
             <Stack horizontal>
                <Stack>
-                  {jobData.preflightChange && (
-                     <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>{`Preflight (CL ${jobData.preflightChange})`}</Text>
+                  {pfDisplayCL && (
+                     <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>{`Preflight (CL ${pfDisplayCL})`}</Text>
                   )}
-                  {jobData.preflightCommitId && !jobData.preflightChange && (
+                  {pfIsHash && (
                      <Stack horizontal tokens={{ childrenGap: 8 }} verticalAlign="center">
                         <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>
                            Preflight Commit:
                         </Text>
                         <Text variant="medium" styles={{ root: { fontFamily: 'monospace' } }}>
-                           {jobData.preflightCommitId.substring(0, 12)}...
+                           {jobData.preflightCommitId!.substring(0, 12)}...
                         </Text>
                         <IconButton
                            iconProps={{ iconName: commitIdCopied ? 'CheckMark' : 'Copy' }}
