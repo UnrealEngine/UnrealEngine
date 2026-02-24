@@ -577,8 +577,6 @@ protected:
 	AGSContext* AmdAgsContext;
 	uint32 AmdSupportedExtensionFlags;
 
-	bool bNvAPIInitialized = false;
-
 	INTCExtensionContext* IntelExtensionContext = nullptr;
 
 #if WITH_NVAPI_RAYTRACING_VALIDATION
@@ -690,8 +688,6 @@ protected:
 	FDisplayInformationArray DisplayList;
 
 	void ProcessDeferredDeletionQueue_Platform();
-
-	void InitializeDeviceAgnosticVendorAPI();
 };
 
 ENUM_CLASS_FLAGS(FD3D12DynamicRHI::EQueueStatus);

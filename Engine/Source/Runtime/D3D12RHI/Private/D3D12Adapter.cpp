@@ -708,7 +708,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 		));
 
 		INTCExtensionInfo INTCExtensionInfo{};
-		if (INTCExtensionContext* IntelExtensionContext = CreateIntelExtensionsContext(Device, INTCExtensionInfo, GetD3DAdapterDesc().DeviceId))
+		if (INTCExtensionContext* IntelExtensionContext = CreateIntelExtensionsContext(Device, INTCExtensionInfo))
 		{
 			EnableIntelAtomic64Support(IntelExtensionContext, INTCExtensionInfo);
 			// Destroy the context to release all reference to ID3D12Device

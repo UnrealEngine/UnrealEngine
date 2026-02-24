@@ -232,8 +232,6 @@ FD3D11DynamicRHI::FD3D11DynamicRHI(IDXGIFactory1* InDXGIFactory1, D3D_FEATURE_LE
 	}
 
 	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
-
-	InitializeDeviceAgnosticVendorAPI();
 }
 
 FD3D11DynamicRHI::~FD3D11DynamicRHI()

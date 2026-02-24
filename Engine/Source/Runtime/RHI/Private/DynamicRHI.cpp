@@ -85,15 +85,12 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 	if (GRHIVendorId == 0)
 	{
-		UE_LOG(LogRHI, Log, TEXT("Skipping driver check, no vendor ID set."));
+		UE_LOG(LogRHI, Log, TEXT("Skipping Driver Check, no vendor ID set."));
 		return;
 	}
 
-	UE_LOG(LogRHI, Log, TEXT("Performing driver check for denylisted drivers."));
-
 	FGPUDriverInfo DriverInfo;
 	DriverInfo.VendorId = GRHIVendorId;
-	DriverInfo.AdapterGeneration = GRHIGlobals.GpuInfo.AdapterGeneration;
 	DriverInfo.DeviceDescription = GRHIAdapterName;
 	DriverInfo.ProviderName = TEXT("Unknown");
 	DriverInfo.InternalDriverVersion = GRHIAdapterInternalDriverVersion;
@@ -101,11 +98,28 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 	DriverInfo.DriverDate = GRHIAdapterDriverDate;
 	DriverInfo.RHIName = GDynamicRHI ? GDynamicRHI->GetName() : FString();
 
+	FGPUDriverHelper DetectedGPUHardware(DriverInfo);
+
 	// Pre-GCN GPUs usually don't support updating to latest driver
 	// But it is unclear what is the latest version supported as it varies from card to card
 	// So just don't complain if pre-gcn
 	if (DriverInfo.IsValid() && !GRHIDeviceIsAMDPreGCNArchitecture)
 	{
+		TOptional<FDriverDenyListEntry> DenyListEntry = DetectedGPUHardware.FindDriverDenyListEntry();
+
+		GRHIAdapterDriverOnDenyList = DenyListEntry.IsSet() && DenyListEntry->IsValid();
+		FGenericCrashContext::SetEngineData(TEXT("RHI.DriverDenylisted"), GRHIAdapterDriverOnDenyList ? TEXT("true") : TEXT("false"));
+
+		if(!GRHIAdapterDriverOnDenyList)
+		{
+			return;
+		}
+
+		TOptional<FSuggestedDriverEntry> SuggestedDriver = DetectedGPUHardware.FindSuggestedDriverVersion();
+		const FString SuggestedDriverString = SuggestedDriver ? SuggestedDriver->SuggestedDriverVersion : FString("Unknown");
+
+		UE_LOG(LogRHI, Warning, TEXT("Out of date driver found. Using: '%s' Suggested: '%s'"), *DriverInfo.UserDriverVersion, (SuggestedDriver ? *SuggestedDriver->SuggestedDriverVersion : TEXT("Unknown")));
+
 		TArray<FString> DeviceCanUpdateDriverList;
 		GConfig->GetArray(TEXT("Devices"), TEXT("DeviceCanUpdateDriverList"), DeviceCanUpdateDriverList, GHardwareIni);
 
@@ -128,31 +142,10 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 			if (DriverInfo.VendorId && GRHIDeviceId &&
 				DriverInfo.VendorId == VendorIdInt && GRHIDeviceId == DeviceIdInt)
 			{
-				int32 DriverGeneration = 0;
-				if (FParse::Value(Line + 1, TEXT("DriverGeneration="), DriverGeneration) && (DriverGeneration > 0))
-				{
-					// Allow config to override vendor API queries.
-					DriverInfo.AdapterGeneration = DriverGeneration;
-				}
-
 				bDeviceCanUpdateDriver = true;
 				break;
 			}
 		}
-
-		FGPUDriverHelper DetectedGPUHardware(DriverInfo);
-		TOptional<FDriverDenyListEntry> DenyListEntry = DetectedGPUHardware.FindDriverDenyListEntry();
-
-		GRHIAdapterDriverOnDenyList = DenyListEntry.IsSet() && DenyListEntry->IsValid();
-		FGenericCrashContext::SetEngineData(TEXT("RHI.DriverDenylisted"), GRHIAdapterDriverOnDenyList ? TEXT("true") : TEXT("false"));
-
-		if(!GRHIAdapterDriverOnDenyList)
-		{
-			return;
-		}
-
-		const FString SuggestedDriverString = DetectedGPUHardware.FindSuggestedDriverVersion();
-		UE_LOG(LogRHI, Warning, TEXT("Out of date driver found. Using: '%s' Suggested: '%s'"), *DriverInfo.UserDriverVersion, (SuggestedDriverString.IsEmpty() ? TEXT("Unknown") : *SuggestedDriverString));
 
 		// Only alert users who are capable of updating their driver. Assume vendors with an empty list can always update.
 		// The warning message can also be suppressed with r.WarnOfBadDrivers=0.
@@ -161,8 +154,6 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 		if (bShowPrompt)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Current driver is denylisted."));
-
 			// Note: we don't localize the vendor's name.
 			FString VendorString = DriverInfo.ProviderName;
 			FText HyperlinkText;
@@ -194,16 +185,16 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 			Args.Add(TEXT("InstalledVer"), FText::FromString(DriverInfo.UserDriverVersion));
 
 			// Find the best driver version to recommend.
-			if (!SuggestedDriverString.IsEmpty())
+			if (SuggestedDriver)
 			{
 				// Suggest the latest too, if not denylisted.
 				if (!DenyListEntry->AppliesToLatestDrivers())
 				{
-					Args.Add(TEXT("RecommendedVer"), FText::Format(NSLOCTEXT("MessageDialog", "SuggestedDriverOrLatest", "{0} or latest driver available"), FText::FromString(SuggestedDriverString)));
+					Args.Add(TEXT("RecommendedVer"), FText::Format(NSLOCTEXT("MessageDialog", "SuggestedDriverOrLatest", "{0} or latest driver available"), FText::FromString(SuggestedDriver->SuggestedDriverVersion)));
 				}
 				else
 				{
-					Args.Add(TEXT("RecommendedVer"), FText::FromString(SuggestedDriverString));
+					Args.Add(TEXT("RecommendedVer"), FText::FromString(SuggestedDriver->SuggestedDriverVersion));
 				}
 			}
 			else
@@ -305,6 +296,7 @@ void RHIInit(bool bHasEditorToken)
 			if (GDynamicRHI)
 			{
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_UNIX
+
 				// Get driver version. Creating GDynamicRHI is expected to set GRHIAdapterName.
 				FGPUDriverInfo GPUDriverInfo = FPlatformMisc::GetGPUDriverInfo(GRHIAdapterName);
 				if (GPUDriverInfo.IsValid())
