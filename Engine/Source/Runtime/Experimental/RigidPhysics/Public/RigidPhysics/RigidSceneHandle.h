@@ -5,6 +5,8 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
+#include "RigidPhysics/RigidSceneId.h"
+
 namespace UE::Physics
 {
 	class FRigidScene;
@@ -26,7 +28,8 @@ namespace UE::Physics
 		RIGIDPHYSICS_API FRigidContextGameRW LockRW() const;
 
 		UE_INTERNAL RIGIDPHYSICS_API void Reset();
-		UE_INTERNAL RIGIDPHYSICS_API IRigidScene* Get() const;
+		UE_INTERNAL RIGIDPHYSICS_API FRigidSceneId GetId() const;
+		UE_INTERNAL RIGIDPHYSICS_API IRigidScene* GetScene() const;
 
 	private:
 		void DoSafetyCheck() const;

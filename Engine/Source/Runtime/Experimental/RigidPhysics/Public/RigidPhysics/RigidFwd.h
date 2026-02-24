@@ -64,6 +64,7 @@ namespace UE::Physics
 	class FRigidQueryDesc;
 	class FRigidQueryHit;
 	class FRigidSceneHandle;
+	class FRigidSceneId;
 	class FRigidShapeInstance;
 
 	class IJointConstraint;

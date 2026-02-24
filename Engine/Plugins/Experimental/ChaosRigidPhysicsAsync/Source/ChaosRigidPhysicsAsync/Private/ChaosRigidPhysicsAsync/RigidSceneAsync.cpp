@@ -119,6 +119,16 @@ namespace Chaos::Rigids::Async
 		InContainer->SetId(FRigidObjectId());
 	}
 
+	UE::Physics::FRigidSceneId FRigidSceneAsyncGT::GetId() const
+	{
+		return SceneId;
+	}
+
+	void FRigidSceneAsyncGT::SetId(const UE::Physics::FRigidSceneId InId)
+	{
+		SceneId = InId;
+	}
+
 	UE::Physics::FRigidSceneHandle FRigidSceneAsyncGT::GetHandle() const
 	{
 		return UE::Physics::FRigidSceneHandle(const_cast<FRigidSceneAsyncGT*>(this));
@@ -507,6 +517,11 @@ namespace Chaos::Rigids::Async
 
 	void FRigidSceneAsyncPT::Unlock(UE::Physics::ERigidLockType InLockType) const
 	{
+	}
+	
+	UE::Physics::FRigidSceneId FRigidSceneAsyncPT::GetId() const
+	{
+		return SceneHandle.GetId();
 	}
 
 	UE::Physics::FRigidSceneHandle FRigidSceneAsyncPT::GetHandle() const

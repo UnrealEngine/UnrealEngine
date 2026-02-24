@@ -23,6 +23,7 @@ namespace UE::Physics
 		IRigidScene() = default;
 		virtual ~IRigidScene() = default;
 
+		UE_INTERNAL RIGIDPHYSICS_API virtual FRigidSceneId GetId() const = 0;
 		UE_INTERNAL RIGIDPHYSICS_API virtual FRigidSceneHandle GetHandle() const = 0;
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const = 0;

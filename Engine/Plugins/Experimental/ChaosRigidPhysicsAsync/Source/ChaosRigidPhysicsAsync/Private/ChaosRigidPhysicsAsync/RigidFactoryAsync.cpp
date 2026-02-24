@@ -6,6 +6,7 @@
 #include "Logging/StructuredLog.h"
 #include "RigidPhysics/RigidBody.h"
 #include "RigidPhysics/RigidLog.h"
+#include "RigidPhysics/RigidSceneRegistry.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
@@ -43,6 +44,7 @@ namespace Chaos::Rigids::Async
 		{
 			if (FRigidSceneAsyncGT* Scene = new FRigidSceneAsyncGT(InName, *SettingsAsync))
 			{
+				Scene->SetId(FRigidSceneRegistry::GetInstance().Register(Scene));
 				Scenes.Add(Scene);
 
 				Scene->Startup();
@@ -58,7 +60,7 @@ namespace Chaos::Rigids::Async
 	{
 		using namespace UE::Physics;
 
-		if (IRigidScene* Scene = InSceneHandle.Get())
+		if (IRigidScene* Scene = InSceneHandle.GetScene())
 		{
 			if (FRigidSceneAsyncGT* SceneGT = Scene->AsA<FRigidSceneAsyncGT>())
 			{
@@ -67,6 +69,7 @@ namespace Chaos::Rigids::Async
 				SceneGT->Shutdown();
 
 				Scenes.Remove(SceneGT);
+				FRigidSceneRegistry::GetInstance().Unregister(SceneGT->GetId());
 
 				delete SceneGT;
 			}

@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "RigidPhysics/RigidSceneHandle.h"
 
+#if UE_RIGIDPHYSICS_API_ENABLED
+
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidLog.h"
 #include "RigidPhysics/RigidScene.h"
-
-#if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace UE::Physics
 {
@@ -20,13 +20,13 @@ namespace UE::Physics
 	FRigidContextGameRO FRigidSceneHandle::LockRO() const
 	{
 		DoSafetyCheck();
-		return FRigidContextGameRO(SceneRaw);
+		return FRigidContextGameRO(GetScene());
 	}
 
 	FRigidContextGameRW FRigidSceneHandle::LockRW() const
 	{
 		DoSafetyCheck();
-		return FRigidContextGameRW(SceneRaw);
+		return FRigidContextGameRW(GetScene());
 	}
 
 	void FRigidSceneHandle::Reset()
@@ -37,7 +37,12 @@ namespace UE::Physics
 #endif
 	}
 
-	IRigidScene* FRigidSceneHandle::Get() const
+	FRigidSceneId FRigidSceneHandle::GetId() const
+	{
+		return GetScene()->GetId();
+	}
+
+	IRigidScene* FRigidSceneHandle::GetScene() const
 	{
 		return SceneRaw;
 	}

@@ -65,6 +65,9 @@ namespace Chaos::Rigids::Async
 		// IRIGIDSCENE BEGIN
 		//
 	public:
+	
+		UE_INTERNAL virtual UE::Physics::FRigidSceneId GetId() const override final;
+		UE_INTERNAL void SetId(const UE::Physics::FRigidSceneId InId);
 		UE_INTERNAL virtual UE::Physics::FRigidSceneHandle GetHandle() const override final;
 		UE_INTERNAL virtual void RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
 		UE_INTERNAL virtual void UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
@@ -109,6 +112,7 @@ namespace Chaos::Rigids::Async
 		UE::Physics::FRigidDebugName Name;
 
 		FRigidSceneSettingsAsync SceneSettings;
+		UE::Physics::FRigidSceneId SceneId;
 
 		FChaosScene* Scene;
 		TStrongObjectPtr<UObject> Owner;
@@ -147,6 +151,7 @@ namespace Chaos::Rigids::Async
 		// IRIGIDSCENE BEGIN
 		//
 	public:
+		UE_INTERNAL virtual UE::Physics::FRigidSceneId GetId() const override final;
 		UE_INTERNAL virtual UE::Physics::FRigidSceneHandle GetHandle() const override final;
 		UE_INTERNAL virtual UE::Physics::IRigidBody* GetBody(const UE::Physics::FRigidObjectId& InBodyId) const override final;
 		UE_INTERNAL virtual UE::Physics::IRigidBodyContainer* GetBodyContainer(const UE::Physics::FRigidObjectId& InBodyContainerId) const override final;
