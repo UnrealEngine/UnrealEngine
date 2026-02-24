@@ -30,7 +30,7 @@ main: $(MAIN)
 DEBUG = 0
 CC = $(LINUX_ROOT)/bin/clang
 CXX = $(LINUX_ROOT)/bin/clang++
-CPPFLAGS = -fPIC -Wno-switch -Wno-unused-value -Wno-deprecated-register -target $(TARGET_ARCH) -I$(ROOT_DIR)/hlslcc_lib -fvisibility=hidden
+CPPFLAGS = -fPIC --sysroot=$(LINUX_ROOT) -Wno-switch -Wno-unused-value -Wno-deprecated-register -target $(TARGET_ARCH) -I$(ROOT_DIR)/hlslcc_lib -fvisibility=hidden
 CXXFLAGS = -std=c++17
 ifeq ($(DEBUG),1)
 CPPFLAGS += -g -O0 -nostdinc++ -I$(LINUX_ROOT)/include/c++/v1
