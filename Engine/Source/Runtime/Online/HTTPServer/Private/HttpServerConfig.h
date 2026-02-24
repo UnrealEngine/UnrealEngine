@@ -43,4 +43,9 @@ struct FHttpServerConfig
 	* @return The configuration if configured, or default configuration
 	*/
 	static const FHttpServerConnectionConfig GetConnectionConfig();
+
+	/**
+	* Callback when the IniConfig is updated so that the internal cache can be updated
+	*/
+	static void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
 };
