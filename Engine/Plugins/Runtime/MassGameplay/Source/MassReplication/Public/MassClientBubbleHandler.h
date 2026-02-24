@@ -9,6 +9,7 @@
 #include "MassSpawnerSubsystem.h"
 #include "MassReplicationFragments.h"
 #include "MassReplicationSubsystem.h"
+#include "MassReplicationTemplates.h"
 #include "Engine/World.h"
 #include "MassEntityTemplate.h"
 #include "MassEntityView.h"
@@ -26,6 +27,13 @@ struct FMassEntityManager;
 namespace UE::Mass::Replication
 {
 	constexpr float AgentRemoveInterval = 5.f;
+
+	template<typename T>
+	concept TIsCallable = std::is_class_v<typename TRemoveReference<T>::Type>
+		&& requires(T t)
+		{
+			&TRemoveReference<T>::Type::operator();
+		};
 }; //namespace UE::Mass::Replication
 
 /**
@@ -155,6 +163,23 @@ public:
 	/** Faster version to get an agent that performs check()s for debugging */
 	const typename AgentArrayItem::FReplicatedAgentType& GetAgentChecked(FMassReplicatedAgentHandle Handle) const;
 	const TArray<AgentArrayItem>& GetAgents() const { return *Agents; }
+
+	template<typename TReplicatedDataType>
+	void SetBubbleData(const FMassReplicatedAgentHandle Handle, const TReplicatedDataType& NewData)
+	{
+		AgentArrayItem& Item = GetAgentItem(Handle);
+
+		checkf(Item.Agent.GetNetID().IsValid(),
+			TEXT("Data should not be updated on Items that have an Invalid ID! First Add the Agent!"));
+
+		TReplicatedDataType& OldData = Item.Agent.template GetReplicatedData<TReplicatedDataType>();
+
+		if (UE::Mass::Replication::CheckIsDirty(OldData, NewData))
+		{
+			OldData = NewData;
+			MarkItemDirty(Item);
+		}
+	}
 #endif //UE_REPLICATION_COMPILE_SERVER_CODE
 
 protected:
@@ -163,18 +188,41 @@ protected:
 
 	virtual void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize) override;
 
+	/**
+	 * the TEventHandlers template parameters below require the following callable members (functions, lambda, functors):
+	 * {
+	 *		AddRequirementsForSpawnQuery;
+	 *		CacheFragmentViewsForSpawnQuery;
+	 *		SetSpawnedEntityData;
+	 *		SetModifiedEntityData;
+	 * }
+	 * Note:
+	 *	- PostReplicatedAddEntitiesHelper doesn't call SetModifiedEntityData
+	 *	- PostReplicatedChangeHelper only calls SetModifiedEntityData
+	 */
+
 	/** Called from TClientBubbleHandlerBase derived classes in PostReplicatedAd() */
+	template<typename TEventHandlers>
+	void PostReplicatedAddHelper(const TArrayView<int32> AddedIndices, TEventHandlers& EventHandlers);
+
 	void PostReplicatedAddHelper(const TArrayView<int32> AddedIndices, FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery
 		, FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery, FSetSpawnedEntityDataFunction SetSpawnedEntityData, FSetModifiedEntityDataFunction SetModifiedEntityData);
 
 	/** used by PostReplicatedAddHelper */
+	template<typename TEventHandlers>
+	void PostReplicatedAddEntitiesHelper(const TArrayView<int32> AddedIndices, TEventHandlers& EventHandlers);
+
 	void PostReplicatedAddEntitiesHelper(const TArrayView<int32> AddedIndices, FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery
 		, FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery, FSetSpawnedEntityDataFunction SetSpawnedEntityData);
 
 
 	/** Called from TClientBubbleHandlerBase derived classes in PostReplicatedChange() */
 	void PostReplicatedChangeHelper(const TArrayView<int32> ChangedIndices, FSetModifiedEntityDataFunction SetModifiedEntityData);
-#endif //UE_REPLICATION_COMPILE_SERVER_CODE
+
+	template<typename TEventHandlers>
+	requires (!UE::Mass::Replication::TIsCallable<TEventHandlers>)
+	void PostReplicatedChangeHelper(const TArrayView<int32> ChangedIndices, TEventHandlers& HandlersPack);
+#endif //UE_REPLICATION_COMPILE_CLIENT_CODE
 
 #if UE_REPLICATION_COMPILE_SERVER_CODE
 	void RemoveAgentImpl(FMassReplicatedAgentHandle Handle);
@@ -438,8 +486,8 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PreReplicatedRemove(const TArrayV
 
 #if UE_REPLICATION_COMPILE_CLIENT_CODE
 template<typename AgentArrayItem>
-void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddHelper(const TArrayView<int32> AddedIndices, FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery
-	, FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery, FSetSpawnedEntityDataFunction SetSpawnedEntityData, FSetModifiedEntityDataFunction SetModifiedEntityData)
+template<typename TEventHandlers>
+void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddHelper(const TArrayView<int32> AddedIndices, TEventHandlers& EventHandlers)
 {
 	FMassEntityManager& EntityManager = Serializer->GetEntityManagerChecked();
 
@@ -469,7 +517,7 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddHelper(const TAr
 			{
 				FMassEntityView EntityView(EntityManager, EntityInfo->Entity);
 
-				SetModifiedEntityData(EntityView, AddedItem.Agent);
+				EventHandlers.SetModifiedEntityData(EntityView, AddedItem.Agent);
 			}
 			else // This entity is not in the client simulation yet and needs adding.
 			{
@@ -508,14 +556,34 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddHelper(const TAr
 		}
 	}
 
-	PostReplicatedAddEntitiesHelper(AgentsToAddArray, AddRequirementsForSpawnQuery, CacheFragmentViewsForSpawnQuery, SetSpawnedEntityData);
+	PostReplicatedAddEntitiesHelper(AgentsToAddArray, EventHandlers);
 }
-#endif // UE_REPLICATION_COMPILE_CLIENT_CODE
 
-#if UE_REPLICATION_COMPILE_CLIENT_CODE
 template<typename AgentArrayItem>
-void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(const TArrayView<int32> AddedIndices, FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery
-	, FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery, FSetSpawnedEntityDataFunction SetSpawnedEntityData)
+void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddHelper(const TArrayView<int32> AddedIndices, FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery
+	, FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery, FSetSpawnedEntityDataFunction SetSpawnedEntityData, FSetModifiedEntityDataFunction SetModifiedEntityData)
+{
+	struct FEventHandlers
+	{
+		FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery;
+		FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery;
+		FSetSpawnedEntityDataFunction SetSpawnedEntityData;
+		FSetModifiedEntityDataFunction SetModifiedEntityData;
+	};
+
+	FEventHandlers EventHandlers = {
+		.AddRequirementsForSpawnQuery = AddRequirementsForSpawnQuery,
+		.CacheFragmentViewsForSpawnQuery = CacheFragmentViewsForSpawnQuery,
+		.SetSpawnedEntityData = SetSpawnedEntityData,
+		.SetModifiedEntityData = SetModifiedEntityData
+	};
+
+	PostReplicatedAddHelper(AddedIndices, EventHandlers);
+}
+
+template<typename AgentArrayItem>
+template<typename TEventHandlers>
+void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(const TArrayView<int32> AddedIndices, TEventHandlers& EventHandlers)
 {
 	check(Serializer);
 
@@ -556,17 +624,17 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(c
 		FMassExecutionContext ExecContext(EntityManager);
 		FMassEntityQuery Query(EntityManager.AsShared());
 
-		AddRequirementsForSpawnQuery(Query);
+		EventHandlers.AddRequirementsForSpawnQuery(Query);
 
 		Query.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadWrite);
 
 		int32 AgentsSpawnIdx = 0;
 
 		Query.ForEachEntityChunk(FMassArchetypeEntityCollection(ArchetypeHandle, Entities, FMassArchetypeEntityCollection::NoDuplicates)
-								, ExecContext, [&AgentsSpawn, &AgentsSpawnIdx, this, ReplicationSubsystem, &ExecContext, &CacheFragmentViewsForSpawnQuery
-								, &SetSpawnedEntityData, &EntityManager](FMassExecutionContext& Context)
+								, ExecContext, [&AgentsSpawn, &AgentsSpawnIdx, this, ReplicationSubsystem, &ExecContext, &EventHandlers
+								, &EntityManager](FMassExecutionContext& Context)
 			{
-				CacheFragmentViewsForSpawnQuery(ExecContext);
+				EventHandlers.CacheFragmentViewsForSpawnQuery(ExecContext);
 
 				const TArrayView<FMassNetworkIDFragment> NetworkIDList = Context.GetMutableFragmentView<FMassNetworkIDFragment>();
 
@@ -581,12 +649,32 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(c
 					ReplicationSubsystem->SetEntity(NetIDFragment.NetID, Entity);
 
 					FMassEntityView EntityView(EntityManager, Entity);
-					SetSpawnedEntityData(EntityView, AgentSpawn, EntityIt);
+					EventHandlers.SetSpawnedEntityData(EntityView, AgentSpawn, EntityIt);
 
 					++AgentsSpawnIdx;
 				}
 			});
 	}
+}
+
+template<typename AgentArrayItem>
+void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(const TArrayView<int32> AddedIndices, FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery
+	, FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery, FSetSpawnedEntityDataFunction SetSpawnedEntityData)
+{
+	struct FEventHandlers
+	{
+		FAddRequirementsForSpawnQueryFunction AddRequirementsForSpawnQuery;
+		FCacheFragmentViewsForSpawnQueryFunction CacheFragmentViewsForSpawnQuery;
+		FSetSpawnedEntityDataFunction SetSpawnedEntityData;
+	};
+
+	FEventHandlers EventHandlers = {
+		.AddRequirementsForSpawnQuery = AddRequirementsForSpawnQuery,
+		.CacheFragmentViewsForSpawnQuery = CacheFragmentViewsForSpawnQuery,
+		.SetSpawnedEntityData = SetSpawnedEntityData
+	};
+
+	PostReplicatedAddEntitiesHelper(AddedIndices, EventHandlers);
 }
 #endif // UE_REPLICATION_COMPILE_CLIENT_CODE
 
@@ -614,6 +702,35 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedChangeHelper(const 
 		{
 			FMassEntityView EntityView(EntityManager, EntityInfo->Entity);
 			SetModifiedEntityData(EntityView, ChangedItem.Agent);
+		}
+	}
+}
+
+template<typename AgentArrayItem>
+template<typename TEventHandlers>
+requires (!UE::Mass::Replication::TIsCallable<TEventHandlers>)
+void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedChangeHelper(const TArrayView<int32> ChangedIndices, TEventHandlers& HandlersPack)
+{
+	FMassEntityManager& EntityManager = Serializer->GetEntityManagerChecked();
+
+	UMassReplicationSubsystem* ReplicationSubsystem = Serializer->GetReplicationSubsystem();
+	check(ReplicationSubsystem);
+
+	// Go through the changed Entities and update their Mass data
+	for (int32 Idx : ChangedIndices)
+	{
+		const AgentArrayItem& ChangedItem = (*Agents)[Idx];
+
+		const FMassReplicationEntityInfo* EntityInfo = ReplicationSubsystem->FindMassEntityInfo(ChangedItem.Agent.GetNetID());
+
+		checkf(EntityInfo, TEXT("EntityInfo must be valid if the Agent has already been added (which it must have been to get PostReplicatedChange"));
+		checkf(EntityInfo->ReplicationID >= ChangedItem.ReplicationID, TEXT("ReplicationID out of sync, this should never happen!"));
+
+		// Currently we don't think this should be needed, but are leaving it in for bomb proofing.
+		if (ensure(EntityInfo->ReplicationID == ChangedItem.ReplicationID))
+		{
+			FMassEntityView EntityView(EntityManager, EntityInfo->Entity);
+			HandlersPack.SetModifiedEntityData(EntityView, ChangedItem.Agent);
 		}
 	}
 }
