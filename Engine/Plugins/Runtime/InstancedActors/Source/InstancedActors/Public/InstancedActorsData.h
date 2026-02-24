@@ -242,6 +242,7 @@ public:
 
 	// Set/update the transform for an instance.
 	//
+	UFUNCTION(BlueprintCallable, Category = InstancedActors)
 	UE_API bool SetInstanceTransform(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& Transform, const bool bWorldSpace);
 
 	// Removes all instance data for InstanceHandle.
