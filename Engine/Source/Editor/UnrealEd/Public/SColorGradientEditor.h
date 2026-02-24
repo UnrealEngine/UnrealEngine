@@ -16,6 +16,7 @@
 class FCurveOwnerInterface;
 class FPaintArgs;
 class FSlateWindowElementList;
+struct FColorGradientEditorGeometrySolver;
 
 struct FGradientStopMark
 {
@@ -51,6 +52,7 @@ public:
 		, _ViewMaxInput(0.0f)
 		, _IsEditingEnabled( true )
 		, _ClampStopsToViewRange( false )
+		, _WithAlphaChannel( true )
 		, _DrawColorAndAlphaSeparate( true )
 	{}
 		SLATE_ATTRIBUTE( float, ViewMinInput )
@@ -58,6 +60,7 @@ public:
 		SLATE_ATTRIBUTE( bool, IsEditingEnabled )
 		SLATE_ATTRIBUTE(bool, HideStops)
 		SLATE_ARGUMENT( bool, ClampStopsToViewRange )
+		SLATE_ARGUMENT( bool, WithAlphaChannel )
 		SLATE_ARGUMENT(bool, DrawColorAndAlphaSeparate )
 		SLATE_ATTRIBUTE(TOptional<FVector2D>, DesiredSizeOverride)
 	SLATE_END_ARGS()
@@ -236,4 +239,7 @@ private:
 	TAttribute<bool> bRequestHideStops;
 	/** desired size override */
 	TSlateAttribute<TOptional<FVector2D>, EInvalidateWidgetReason::Layout> DesiredSizeOverride;
+
+	/** Solver for the geometry in this widget */
+	TPimplPtr<FColorGradientEditorGeometrySolver> GeometrySolver;
 };

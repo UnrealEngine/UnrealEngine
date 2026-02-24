@@ -7,9 +7,19 @@
 #include "Curves/LinearColorRamp.h"
 #include "DetailWidgetRow.h"
 
+FLinearColorRampCustomization::FLinearColorRampCustomization(const FLinearColorRampCustomizationArgs InArgs)
+	: Args(InArgs)
+{
+}
+
 TSharedRef<IPropertyTypeCustomization> FLinearColorRampCustomization::MakeInstance()
 {
-	return MakeShareable(new FLinearColorRampCustomization);
+	return MakeShared<FLinearColorRampCustomization>();
+}
+
+TSharedRef<IPropertyTypeCustomization> FLinearColorRampCustomization::MakeInstance(const FLinearColorRampCustomizationArgs InArgs)
+{
+	return MakeShared<FLinearColorRampCustomization>(InArgs);
 }
 
 void FLinearColorRampCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
@@ -32,6 +42,7 @@ void FLinearColorRampCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> 
 							.ViewMinInput(0.0f)
 							.ViewMaxInput(1.0f)
 							.ClampStopsToViewRange(true)
+							.WithAlphaChannel(Args.bWithAlphaChannel)
 					];
 
 				GradientEditor->SetCurveOwner(ColorRamp);
