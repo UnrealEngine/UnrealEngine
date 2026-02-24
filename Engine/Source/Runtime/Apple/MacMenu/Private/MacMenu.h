@@ -11,7 +11,7 @@
 @property (assign) TWeakPtr<const FMultiBox> MultiBox;
 @end
 
-class SLATE_API FSlateMacMenu
+class MACMENU_API FSlateMacMenu
 {
 public:
 	static void PostInitStartup();

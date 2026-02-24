@@ -24,11 +24,6 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 
-#if PLATFORM_MAC
-#include "Framework/MultiBox/Mac/MacMenu.h"
-#endif
-
-
 const FVector2D FTabManager::FallbackWindowSize( 1000, 600 );
 TMap<FTabId, FVector2D> FTabManager::DefaultTabWindowSizeMap;
 

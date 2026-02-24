@@ -57,14 +57,7 @@
 #include <sys/sysctl.h>
 #include <malloc/malloc.h>
 
-struct tagRECT
-{
-	int32 left;
-	int32 top;
-	int32 right;
-	int32 bottom;
-};
-typedef struct tagRECT RECT;
+#include "Apple/AppleTagRect.h"
 
 /*----------------------------------------------------------------------------
 Memory. On Mac OS X malloc allocates memory aligned to 16 bytes.

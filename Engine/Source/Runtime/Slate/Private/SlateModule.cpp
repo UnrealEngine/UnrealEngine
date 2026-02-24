@@ -14,11 +14,17 @@ class FSlateModule
 	virtual void StartupModule() override
 	{
 		FAnimatedAttributeManager::Get().SetupTick();
+#if PLATFORM_MAC
+		FModuleManager::Get().LoadModule("MacMenu");
+#endif
 	}
 
 	virtual void ShutdownModule() override
 	{
 		FAnimatedAttributeManager::Get().TeardownTick();
+#if PLATFORM_MAC
+		FModuleManager::Get().UnloadModule("MacMenu");
+#endif
 	}
 };
 

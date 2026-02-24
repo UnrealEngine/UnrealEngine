@@ -2,10 +2,8 @@
 
 #include "Framework/Application/SlateUser.h"
 
-#if PLATFORM_MAC
-#include "Mac/MacSystemIncludes.h"
-#elif PLATFORM_IOS
-#include "IOS/IOSSystemIncludes.h"
+#if PLATFORM_MAC || PLATFORM_IOS
+#include "Apple/AppleTagRect.h"
 #endif
 
 #include "Framework/Application/SlateApplication.h"

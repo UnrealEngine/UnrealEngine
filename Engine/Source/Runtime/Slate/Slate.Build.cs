@@ -6,8 +6,12 @@ public class Slate : ModuleRules
 {
 	public Slate(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bRequiresPlatformSDK = true;
-
+		// Direct SDK dependecies were removed in the mac platform, but IOS still depends on it due to IOSPlatformTextField
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.IOS))
+		{
+			bRequiresPlatformSDK = true;
+		}
+		
         PrivateDefinitions.Add("SLATE_MODULE=1");
         SharedPCHHeaderFile = "Public/SlateSharedPCH.h";
 
@@ -37,6 +41,11 @@ public class Slate : ModuleRules
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");
+		}
+		
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			DynamicallyLoadedModuleNames.Add("MacMenu");
 		}
 
 		// Add slate runtime dependencies

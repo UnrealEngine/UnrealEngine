@@ -37,6 +37,8 @@ struct APPLICATIONCORE_API FMacPlatformApplicationMisc : public FGenericPlatform
 	static void ClipboardCopy(const TCHAR* Str);
 	static void ClipboardPaste(class FString& Dest);
 	
+	static void* GetActiveWindowPtr();
+	
 	// MAC ONLY
 	static void ProcessAsyncTasks();
 	static bool IsMainThread();

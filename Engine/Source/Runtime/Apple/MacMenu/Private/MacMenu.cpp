@@ -12,7 +12,10 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Commands/Commands.h"
 #include "Misc/App.h"
+#include "Modules/ModuleManager.h"
 #include "Widgets/SViewport.h"
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, MacMenu);
 
 struct FMacMenuItemState
 {

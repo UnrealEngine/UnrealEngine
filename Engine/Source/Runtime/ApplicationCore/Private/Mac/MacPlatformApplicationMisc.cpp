@@ -594,6 +594,11 @@ void FMacPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 	}
 }
 
+void* FMacPlatformApplicationMisc::GetActiveWindowPtr()
+{
+	return [NSApp keyWindow];
+}
+
 void FMacPlatformApplicationMisc::ProcessAsyncTasks()
 {
 	[FAppleAsyncTask ProcessAsyncTasks];

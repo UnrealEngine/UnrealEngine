@@ -27,15 +27,14 @@
 #include "Framework/Application/SWindowTitleBar.h"
 #include "Input/Events.h"
 #include "Input/HittestGrid.h"
-#if PLATFORM_MAC
-#include "Mac/MacSystemIncludes.h"
-#elif PLATFORM_IOS
-#include "IOS/IOSSystemIncludes.h"
-#endif
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Null/NullPlatformApplicationMisc.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+
+#if PLATFORM_MAC || PLATFORM_IOS
+#include "Apple/AppleTagRect.h"
+#endif
 
 #if WITH_ACCESSIBILITY
 #include "Widgets/Accessibility/SlateAccessibleMessageHandler.h"
@@ -5354,7 +5353,7 @@ FReply FSlateApplication::RoutePointerDownEvent(const FWidgetPath& WidgetsUnderP
 	SlateUser->UpdatePointerPosition(PointerEvent);
 
 #if PLATFORM_MAC
-	NSWindow* ActiveWindow = [ NSApp keyWindow ];
+	void* ActiveWindow = FMacPlatformApplicationMisc::GetActiveWindowPtr();
 	const bool bNeedToActivateWindow = ( ActiveWindow == nullptr );
 #else
 	const bool bNeedToActivateWindow = false;
@@ -5447,7 +5446,7 @@ FReply FSlateApplication::RoutePointerDownEvent(const FWidgetPath& WidgetsUnderP
 				// Clicking on a context menu should not activate anything
 				// @todo: This needs to be updated when we have window type in SWindow and we no longer have to guess if WidgetsUnderCursor.TopLevelWindow is a menu
 				const bool bIsContextMenu = TopLevelWindow.IsValid() && !TopLevelWindow->IsRegularWindow() && TopLevelWindow->HasMinimizeBox() && TopLevelWindow->HasMaximizeBox();
-				if ( !bIsContextMenu && bIsDetectingLMBDrag && ActiveWindow == [NSApp keyWindow] )
+				if ( !bIsContextMenu && bIsDetectingLMBDrag && ActiveWindow == FMacPlatformApplicationMisc::GetActiveWindowPtr())
 				{
 					TMap<TSharedRef<FSlateUser>, TMap<uint32, FWeakWidgetPath>> AllPointerCaptors;
 					ForEachUser([&AllPointerCaptors](FSlateUser& User) { AllPointerCaptors.Add(User.AsShared(), User.GetCaptorPathsByIndex()); });
@@ -5602,7 +5601,7 @@ FReply FSlateApplication::RoutePointerUpEvent(const FWidgetPath& WidgetsUnderPoi
 				ActiveWindow->BringToFront(true);
 			}
 		}
-		else if ([NSApp keyWindow] == nullptr)
+		else if (FPlatformApplicationMisc::GetActiveWindowPtr() == nullptr)
 		{
 			FPlatformApplicationMisc::ActivateApplication();
 		}
