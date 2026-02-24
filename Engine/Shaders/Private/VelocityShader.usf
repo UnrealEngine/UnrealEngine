@@ -8,6 +8,7 @@
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 #include "VelocityCommon.ush"
+#include "/Engine/Private/BasePassCommonFunctions.ush"
 
 #ifndef VELOCITY_CLIPPED_DEPTH_PASS
 #define VELOCITY_CLIPPED_DEPTH_PASS 0

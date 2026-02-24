@@ -9,6 +9,7 @@
 #include "Common.ush"
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
+#include "/Engine/Private/BasePassCommonFunctions.ush"
 
 struct FLightMapDensityVSToPS
 {
