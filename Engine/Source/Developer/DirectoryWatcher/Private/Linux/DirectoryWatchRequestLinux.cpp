@@ -144,13 +144,20 @@ void FDirectoryWatchRequestLinux::ProcessNotifications(TMap<FString, FDirectoryW
 	checkf(IsInGameThread(), TEXT("INotify operations only support on main thread"));
 
 	ProcessAllINotifyChanges();
-
-	// Trigger any file change notification delegates
+	
+	// Create a list of the WatchRequests to process this tick. Do not iterate over RequestMap when calling ProcessPendingNotifications because
+	// calls to Register or Unregister requests while processing delegates would modify it while we are iterating over it
+	TArray<FDirectoryWatchRequestLinux*> WatchRequestsToProcessThisFrame;
+	WatchRequestsToProcessThisFrame.Reserve(RequestMap.Num());
 	for (auto MapIt = RequestMap.CreateConstIterator(); MapIt; ++MapIt)
 	{
-		FDirectoryWatchRequestLinux &WatchRequest = *MapIt.Value();
-
-		WatchRequest.ProcessPendingNotifications();
+		WatchRequestsToProcessThisFrame.Add(MapIt.Value());
+	}
+	
+	// Trigger any file change notification delegates
+	for (FDirectoryWatchRequestLinux* WatchRequest : WatchRequestsToProcessThisFrame)
+	{
+		WatchRequest->ProcessPendingNotifications();
 	}
 
 	DumpINotifyErrorDetails(RequestMap);
