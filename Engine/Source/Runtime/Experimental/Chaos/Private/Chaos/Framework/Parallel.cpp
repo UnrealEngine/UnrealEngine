@@ -16,7 +16,7 @@ namespace Chaos
 	CHAOS_API int32 MaxNumWorkers = 100;
 	CHAOS_API int32 SmallBatchSize = 1;
 	CHAOS_API int32 LargeBatchSize = 100;
-	CHAOS_API int32 MinParallelTaskSize = 1;
+	CHAOS_API int32 MinParallelTaskSize = 2;
 	
 	CHAOS_API bool bDisablePhysicsParallelFor = false;
 	CHAOS_API bool bDisableParticleParallelFor = false;
