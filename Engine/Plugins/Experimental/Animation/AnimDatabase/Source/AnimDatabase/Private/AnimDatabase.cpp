@@ -370,12 +370,6 @@ namespace UE::AnimDatabase::Private
 		ContainerBoneIndices.Empty(bMirrored ? BoneNum * 4 + 1 : BoneNum + 1);
 		ContainerBoneIndices.AddUnique(0); // Seems important to always include root bone...
 
-		// Add desired bones
-		for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
-		{
-			ContainerBoneIndices.AddUnique(BoneIndices[BoneIdx]);
-		}
-
 		// To mirror we need to include both the parent bone index, the mirror bone index, plus the parent of the mirror bone index
 		if (bMirrored)
 		{
@@ -384,23 +378,36 @@ namespace UE::AnimDatabase::Private
 
 			for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 			{
-				const int32 ParentBoneIndex = AnimSequence->GetSkeleton()->GetReferenceSkeleton().GetParentIndex(BoneIndices[BoneIdx]);
-				if (ParentBoneIndex != INDEX_NONE)
+				// Add bone and ascendants
+				ContainerBoneIndices.AddUnique(BoneIndices[BoneIdx]);
+
+				int32 ParentBoneIndex = AnimSequence->GetSkeleton()->GetReferenceSkeleton().GetParentIndex(BoneIndices[BoneIdx]);
+				while (ParentBoneIndex != INDEX_NONE)
 				{
 					ContainerBoneIndices.AddUnique(ParentBoneIndex);
+					ParentBoneIndex = AnimSequence->GetSkeleton()->GetReferenceSkeleton().GetParentIndex(ParentBoneIndex);
 				}
 
+				// Add mirror bone and ascendants
 				const int32 MirrorBoneIndex = MirrorBoneIndexes[BoneIndices[BoneIdx]].GetInt();
 				if (MirrorBoneIndex != INDEX_NONE)
 				{
 					ContainerBoneIndices.AddUnique(MirrorBoneIndex);
 
-					const int32 MirrorParentBoneIndex = AnimSequence->GetSkeleton()->GetReferenceSkeleton().GetParentIndex(MirrorBoneIndex);
-					if (MirrorParentBoneIndex != INDEX_NONE)
+					int32 MirrorParentBoneIndex = AnimSequence->GetSkeleton()->GetReferenceSkeleton().GetParentIndex(MirrorBoneIndex);
+					while (MirrorParentBoneIndex != INDEX_NONE)
 					{
 						ContainerBoneIndices.AddUnique(MirrorParentBoneIndex);
+						MirrorParentBoneIndex = AnimSequence->GetSkeleton()->GetReferenceSkeleton().GetParentIndex(MirrorParentBoneIndex);
 					}
 				}
+			}
+		}
+		else
+		{
+			for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+			{
+				ContainerBoneIndices.AddUnique(BoneIndices[BoneIdx]);
 			}
 		}
 
@@ -2260,6 +2267,8 @@ namespace UE::AnimDatabase::Private
 #endif
 }
 
+#if WITH_EDITOR
+
 void UAnimDatabaseQuery::UpdateQueryEntries()
 {
 	QueryEntries.Reset();
@@ -2560,10 +2569,14 @@ void UAnimDatabaseDebugDraw::DrawDebug_Implementation(
 	const int32 RangeLength,
 	const FLinearColor& IdentifierColor) {}
 
+#endif
+
 UAnimDatabase::UAnimDatabase(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
+#if WITH_EDITOR
 	ViewportSettings = ObjectInitializer.CreateEditorOnlyDefaultSubobject<UAnimDatabaseViewportSettings>(this, TEXT("ViewportSettings"));
 	Query = ObjectInitializer.CreateEditorOnlyDefaultSubobject<UAnimDatabaseQuery>(this, TEXT("Query"));
+#endif
 }
 
 #if WITH_EDITOR
@@ -2920,7 +2933,14 @@ FString UAnimDatabase::GetSequenceAssetName(const int32 SequenceIdx) const
 
 FString UAnimDatabase::GetSequencePathString(const int32 SequenceIdx) const
 {
-	return GetAnimSequence(SequenceIdx)->GetPathName(this);
+	if (UAnimSequence* Sequence = GetAnimSequence(SequenceIdx))
+	{
+		return Sequence->GetPathName(this);
+	}
+	else
+	{
+		return FString();
+	}
 }
 
 int32 UAnimDatabase::GetBoneParent(const int32 BoneIndex) const
@@ -4142,6 +4162,8 @@ void UAnimDatabase::SampleCurveData(
 	}
 }
 
+#if WITH_EDITOR
+
 void UAnimDatabaseFunction::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) {}
 
 void UAnimDatabaseLibrary::GetAnimSequenceAnimNotifyClasses(TArray<TSubclassOf<UAnimNotify>>& OutClasses, UAnimSequence* AnimSequence)
@@ -4250,7 +4272,6 @@ void UAnimDatabaseLibrary::SetAnimSequencePoseData(
 	const UE::Learning::FIndexSet UsedBones,
 	const bool bShouldTransact)
 {
-#if WITH_EDITOR
 	Controller->OpenBracket(LOCTEXT("KeyAnimSequence", "Keying Animation Sequence"), bShouldTransact);
 
 	const int32 FrameNum = PoseData.GetFrameNum();
@@ -4301,7 +4322,6 @@ void UAnimDatabaseLibrary::SetAnimSequencePoseData(
 
 	Controller->NotifyPopulated();
 	Controller->CloseBracket(bShouldTransact);
-#endif
 }
 
 void UAnimDatabaseLibrary::AddAnimNotifiesToSequence(UAnimSequence* AnimSequence, const FName TrackName, const TSubclassOf<UAnimNotify>& Class, const TArray<float>& Times)
@@ -4311,7 +4331,6 @@ void UAnimDatabaseLibrary::AddAnimNotifiesToSequence(UAnimSequence* AnimSequence
 
 void UAnimDatabaseLibrary::AddAnimNotifiesToSequenceArrayView(UAnimSequence* AnimSequence, const FName TrackName, const TSubclassOf<UAnimNotify>& Class, const TArrayView<const float> Times)
 {
-#if WITH_EDITOR
 	if (!AnimSequence)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "AddAnimNotifiesToSequenceArrayView: AnimSequence is null.");
@@ -4359,12 +4378,10 @@ void UAnimDatabaseLibrary::AddAnimNotifiesToSequenceArrayView(UAnimSequence* Ani
 	// Refresh all cached data
 	AnimSequence->RefreshCacheData();
 	AnimSequence->Modify(true);
-#endif
 }
 
 void UAnimDatabaseLibrary::RemoveAllAnimNotifiesAndAnimNotifyStatesFromSequence(UAnimSequence* AnimSequence)
 {
-#if WITH_EDITOR
 	if (!AnimSequence)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "RemoveAllAnimNotifiesAndAnimNotifyStatesFromSequence: AnimSequence is null.");
@@ -4375,7 +4392,6 @@ void UAnimDatabaseLibrary::RemoveAllAnimNotifiesAndAnimNotifyStatesFromSequence(
 	AnimSequence->Notifies.Empty();
 	AnimSequence->RefreshCacheData();
 	AnimSequence->Modify(true);
-#endif
 }
 
 void UAnimDatabaseLibrary::AddAnimNotifyStatesToSequence(UAnimSequence* AnimSequence, const FName TrackName, const TSubclassOf<UAnimNotifyState>& Class, const TArray<float>& Times, const TArray<float>& Durations)
@@ -4385,7 +4401,6 @@ void UAnimDatabaseLibrary::AddAnimNotifyStatesToSequence(UAnimSequence* AnimSequ
 
 void UAnimDatabaseLibrary::AddAnimNotifyStatesToSequenceArrayView(UAnimSequence* AnimSequence, const FName TrackName, const TSubclassOf<UAnimNotifyState>& Class, const TArrayView<const float> Times, const TArrayView<const float> Durations)
 {
-#if WITH_EDITOR
 	if (!AnimSequence)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "AddAnimNotifyStatesToSequenceArrayView: AnimSequence is null.");
@@ -4435,7 +4450,6 @@ void UAnimDatabaseLibrary::AddAnimNotifyStatesToSequenceArrayView(UAnimSequence*
 	// Refresh all cached data
 	AnimSequence->RefreshCacheData();
 	AnimSequence->Modify(true);
-#endif
 }
 
 void UAnimDatabaseLibrary::EnableRootMotionAndForceRootLockOnSequences(const TArray<UAnimSequence*>& Sequences)
@@ -4445,7 +4459,6 @@ void UAnimDatabaseLibrary::EnableRootMotionAndForceRootLockOnSequences(const TAr
 
 void UAnimDatabaseLibrary::EnableRootMotionAndForceRootLockOnSequencesArrayView(TConstArrayView<UAnimSequence*> Sequences)
 {
-#if WITH_EDITOR
 	for (UAnimSequence* Sequence : Sequences)
 	{
 		if (Sequence)
@@ -4455,15 +4468,19 @@ void UAnimDatabaseLibrary::EnableRootMotionAndForceRootLockOnSequencesArrayView(
 			Sequence->Modify(true);
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges)
 {
-#if WITH_EDITOR
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveNotifies: Database is null.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveNotifies: Invalid Frame Ranges.");
 		return;
 	}
 
@@ -4533,15 +4550,19 @@ void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const
 			}
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseExportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path)
 {
-#if WITH_EDITOR
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportNotifies: Database is null.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportNotifies: Invalid Frame Ranges.");
 		return;
 	}
 
@@ -4679,7 +4700,6 @@ void UAnimDatabaseLibrary::DatabaseExportNotifies(UAnimDatabase* Database, const
 			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportNotifies: Failed to save to file {Filename}.", *Path.FilePath);
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::LoadAllBlueprintAssetsOfClass(UClass* Class)
@@ -4711,10 +4731,15 @@ void UAnimDatabaseLibrary::LoadAllBlueprintAssetsOfClass(UClass* Class)
 
 void UAnimDatabaseLibrary::DatabaseImportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path)
 {
-#if WITH_EDITOR
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportNotifies: Database is null.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportNotifies: Invalid Frame Ranges.");
 		return;
 	}
 
@@ -4914,12 +4939,10 @@ void UAnimDatabaseLibrary::DatabaseImportNotifies(UAnimDatabase* Database, const
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportNotifies: Failed to parse JSON.");
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseExportAsBVH(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FDirectoryPath& Path, const bool bAddRootAxesChangeRotation, const EAnimDatabaseRotationOrder RotationOrder)
 {
-#if WITH_EDITOR
 	if (!FrameRanges.IsValid())
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportAsBVH: Invalid Frame Ranges.");
@@ -5072,12 +5095,10 @@ void UAnimDatabaseLibrary::DatabaseExportAsBVH(UAnimDatabase* Database, const FA
 			}
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseExportAsAnimSequences(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FDirectoryPath& Path, const FString& AssetNameFormatString, const bool bExportMirrored, const bool bShouldTransact)
 {
-#if WITH_EDITOR
 	if (!FrameRanges.IsValid())
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportAsAnimSequences: Invalid Frame Ranges.");
@@ -5228,12 +5249,10 @@ void UAnimDatabaseLibrary::DatabaseExportAsAnimSequences(UAnimDatabase* Database
 			}
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseExportRootMotion(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path)
 {
-#if WITH_EDITOR
 	if (!FrameRanges.IsValid())
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportRootMotion: Invalid Frame Ranges.");
@@ -5339,7 +5358,6 @@ void UAnimDatabaseLibrary::DatabaseExportRootMotion(UAnimDatabase* Database, con
 			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportRootMotion: Failed to save to file {Filename}.", *Path.FilePath);
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseAddCurve(UAnimDatabase* Database, const FName CurveName, const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const bool bSparseKeys, const bool bShouldTransact)
@@ -5354,8 +5372,13 @@ void UAnimDatabaseLibrary::DatabaseAddCurves(UAnimDatabase* Database, const TArr
 
 void UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> CurveNames, const TArrayView<const FAnimDatabaseFrameAttribute> FloatFrameAttributes, const bool bSparseKeys, const bool bShouldTransact)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews);
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddCurvesFromArrayViews: Database is null.");
+		return;
+	}
 
 	if (CurveNames.Num() != FloatFrameAttributes.Num())
 	{
@@ -5437,7 +5460,6 @@ void UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(UAnimDatabase* Databa
 	}
 
 	UE::AnimDatabase::Private::CloseControllers(Controllers, bShouldTransact);
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseAddAnimNotifyState(UAnimDatabase* Database, const FName AnimNotifyStateTrackName, const TSubclassOf<UAnimNotifyState> Class, const FAnimDatabaseFrameRanges& FrameRanges)
@@ -5452,8 +5474,13 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStates(UAnimDatabase* Database, 
 
 void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyStateTrackNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> Classes, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews);
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyStatesFromArrayViews: Database is null.");
+		return;
+	}
 
 	if (AnimNotifyStateTrackNames.Num() != Classes.Num() ||
 		AnimNotifyStateTrackNames.Num() != FrameRanges.Num())
@@ -5524,12 +5551,10 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews(UAnimDataba
 			}
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseAddAnimNotifyObject(UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const FName& TrackName, const UAnimNotify* AnimNotify)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyObject);
 
 	if (!Database)
@@ -5589,12 +5614,10 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifyObject(UAnimDatabase* Database, 
 			AnimSequence->Modify(true);
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName& TrackName, const UAnimNotifyState* AnimNotifyState)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject);
 
 	if (!Database)
@@ -5655,7 +5678,6 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject(UAnimDatabase* Datab
 			AnimSequence->Modify(true);
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseAddAnimNotify(UAnimDatabase* Database, const FName AnimNotifyTrackName, const TSubclassOf<UAnimNotify> Class, const FAnimDatabaseFrames& Frames)
@@ -5670,7 +5692,6 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifies(UAnimDatabase* Database, cons
 
 void UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyTrackNames, const TArrayView<const TSubclassOf<UAnimNotify>> Classes, const TArrayView<const FAnimDatabaseFrames> Frames)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews);
 
 	if (AnimNotifyTrackNames.Num() != Classes.Num() ||
@@ -5745,7 +5766,6 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* 
 			}
 		}
 	}
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransform(UAnimDatabase* Database, const FName BoneName, const FAnimDatabaseFrameAttribute& TransformFrameAttribute, const bool bShouldTransact)
@@ -5760,7 +5780,6 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransforms(UAnimDatabase* Databas
 
 void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> BoneNames, const TArrayView<const FAnimDatabaseFrameAttribute> TransformFrameAttributes, const bool bShouldTransact)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews);
 
 	if (BoneNames.Num() != TransformFrameAttributes.Num())
@@ -5874,12 +5893,10 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 	}
 
 	UE::AnimDatabase::Private::CloseControllers(Controllers, bShouldTransact);
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact)
 {
-#if WITH_EDITOR
 	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
 	
 	// Sample and modify pose data
@@ -5947,12 +5964,10 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 	}
 
 	UE::AnimDatabase::Private::CloseControllers(Controllers, bShouldTransact);
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseMakeLooped(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const float StartEndRatio, const float BlendInTime, const float BlendOutTime, const bool bShouldTransact)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseMakeLooped);
 
 	DatabaseModifyPoseData(Database, FrameRanges, [Database, BlendInTime, BlendOutTime, StartEndRatio](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
@@ -5960,12 +5975,10 @@ void UAnimDatabaseLibrary::DatabaseMakeLooped(UAnimDatabase* Database, const FAn
 			UE::AnimDatabase::PoseData::MakeLooped(InOutPoseData, Database->GetFrameRate(), StartEndRatio, BlendInTime, BlendOutTime);
 
 		}, bShouldTransact);
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabasePatchRanges(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bApplyToRoot, const TArray<int32>& BoneIndices, const bool bShouldTransact)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabasePatchRanges);
 
 	if (!Database) { return; }
@@ -5975,12 +5988,10 @@ void UAnimDatabaseLibrary::DatabasePatchRanges(UAnimDatabase* Database, const FA
 			UE::AnimDatabase::PoseData::PatchInterpolate(InOutPoseData, Database->GetFrameRate(), bApplyToRoot, BoneIndices);
 
 		}, bShouldTransact);
-#endif
 }
 
 void UAnimDatabaseLibrary::DatabaseSetToReferencePose(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bApplyToRoot, const TArray<int32>& IgnoreBoneIndices, const bool bShouldTransact)
 {
-#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabasePatchRanges);
 
 	if (!Database || !Database->GetSkeleton()) { return; }
@@ -5996,7 +6007,6 @@ void UAnimDatabaseLibrary::DatabaseSetToReferencePose(UAnimDatabase* Database, c
 			}
 
 		}, bShouldTransact);
-#endif
 }
 
 void UAnimDatabaseFunction_ExportBVH::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
@@ -6485,5 +6495,7 @@ void UAnimDatabaseDebugDraw_ChairOnAttach::DrawDebug_Implementation(
 			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, 2.0f));
 	}
 }
+
+#endif
 
 #undef LOCTEXT_NAMESPACE

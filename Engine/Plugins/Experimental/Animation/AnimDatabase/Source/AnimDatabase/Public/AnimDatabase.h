@@ -90,6 +90,8 @@ class UAnimDatabaseViewportSettings : public UObject
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
+
 public:
 
 	/** Mesh to use for previewing the character */
@@ -253,6 +255,8 @@ public:
 	/** Scale of the drawn scene origin */
 	UPROPERTY(EditAnywhere, Category = "Origin", meta = (ClampMin = "0", UIMin = "0", EditCondition = "bDrawOrigin", HideEditConditionToggle))
 	float DrawOriginScale = 25.0f;
+
+#endif
 };
 
 //--------------------------------------------------
@@ -293,9 +297,15 @@ class UAnimDatabaseQuery : public UObject
 
 public:
 
+#if WITH_EDITOR
+
 	/** Resets all of the transient properties/members. */
 	UFUNCTION(CallInEditor, Category = "Query", DisplayName = "Refresh")
 	UE_API void ResetTransient();
+
+#endif
+
+#if WITH_EDITORONLY_DATA
 
 	/** A pointer to the query database, used when constructing the query ranges */
 	UPROPERTY()
@@ -330,6 +340,10 @@ public:
 	/** Seed used for the colors of the range identifiers */
 	int32 RangeIndentifierColorSeed = 1234;
 
+#endif
+
+#if WITH_EDITOR
+
 	/**
 	 * Checks if QueryRanges needs updating, and if so updates it. returns true if QueryRanges was updated (and therefore the UI may need updating),
 	 * otherwise false.
@@ -351,6 +365,10 @@ public:
 	 * and frame ranges objects as well as class default objects. Returns true if these were update and UI corresponding model may need updating
 	 */
 	UE_API bool UpdateAdditionalTimelineObjects();
+
+#endif
+
+#if WITH_EDITORONLY_DATA
 
 	/** Additional Frames to display in the timeline */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Timeline")
@@ -413,9 +431,15 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Function")
 	TObjectPtr<UAnimDatabaseFunction> FunctionObject;
 
+#endif
+
+#if WITH_EDITOR
+
 	/** Evaluate the given function on the database with the chosen ranges */
 	UFUNCTION(CallInEditor, Category = "Function", DisplayName = "Run Function")
 	void RunFunction();
+
+#endif
 };
 
 //--------------------------------------------------
@@ -830,11 +854,15 @@ class UAnimDatabaseFunction : public UObject
 {
 	GENERATED_BODY()
 
+#if WITH_EDITOR
+
 public:
 
 	/** Run the database function on the provided database and frame ranges */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "AnimDatabase", meta = (ForceAsFunction))
 	UE_API void Run(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact);
+
+#endif
 };
 
 /**
@@ -848,6 +876,8 @@ UCLASS(BlueprintType)
 class UAnimDatabaseLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
+
+#if WITH_EDITOR
 
 public:
 
@@ -984,6 +1014,7 @@ private:
 	/** Loads into memory all of the blueprint assets of a given class. */
 	static void LoadAllBlueprintAssetsOfClass(UClass* Class);
 
+#endif
 };
 
 
@@ -1007,7 +1038,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	EAnimDatabaseRotationOrder RotationOrder = EAnimDatabaseRotationOrder::XYZ;
 
+#if WITH_EDITOR
+
+public:
+
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for exporting all of the AnimNotifies and AnimNotifyStates from the given animations  */
@@ -1026,7 +1063,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FString FileName = TEXT("Notifies.json");
 
+#if WITH_EDITOR
+
+public:
+
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for importing AnimNotifies and AnimNotifyStates onto the given animations  */
@@ -1041,7 +1084,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (RelativePath))
 	FFilePath ImportPath;
 
+#if WITH_EDITOR
+
+public:
+
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for removing AnimNotifies and AnimNotifyStates from the given animations  */
@@ -1050,9 +1099,13 @@ class UAnimDatabaseFunction_RemoveNotifies : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
 
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for placing IK bones at the correct hand and foot locations  */
@@ -1060,6 +1113,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Update IK Bones"))
 class UAnimDatabaseFunction_UpdateIKBones : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1095,9 +1150,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bones")
 	FName IKHandBoneR = TEXT("ik_hand_r");
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for computing the root transform using the look-at direction  */
@@ -1105,6 +1166,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Root from Look-A
 class UAnimDatabaseFunction_SetRootFromLookAt : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1166,9 +1229,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", EditCondition = "!bUseSavGolFilter", HideEditConditionToggle))
 	float DirectionSmoothingTime = 0.25f;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for baking root motion into the pelvis  */
@@ -1176,6 +1245,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bake Root Motion int
 class UAnimDatabaseFunction_BakeRootMotionIntoPelvis : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1185,9 +1256,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bones")
 	FName PelvisBone = TEXT("pelvis");
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for making the root motion start at the origin for all the provided ranges  */
@@ -1196,14 +1273,22 @@ class UAnimDatabaseFunction_MakeRootStartAtOrigin : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
+
 public:
 
 	UPROPERTY(EditAnywhere, Category = "Bones")
 	FName RootBone = TEXT("root");
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for exporting ranges to AnimSequences  */
@@ -1211,6 +1296,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export to Anim Seque
 class UAnimDatabaseFunction_ExportToAnimSequences : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1223,9 +1310,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bExportMirrored = false;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for exporting root motion from the given animations  */
@@ -1233,6 +1326,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export Root Motion")
 class UAnimDatabaseFunction_ExportRootMotion : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1244,7 +1339,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FString FileName = TEXT("RootMotion.json");
 
+#endif
+
+#if WITH_EDITOR
+
+public:
+
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for making ranges looping  */
@@ -1252,6 +1355,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Make Looped"))
 class UAnimDatabaseFunction_MakeLooped : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1264,9 +1369,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s"))
 	float BlendOutTime = 1.0f;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for patching ranges  */
@@ -1274,6 +1385,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Patch Bones"))
 class UAnimDatabaseFunction_PatchBones : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1286,9 +1399,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "!bEntirePose", HideEditConditionToggle))
 	TArray<FName> BoneNames;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for setting to the reference pose  */
@@ -1296,6 +1415,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set to Reference Pos
 class UAnimDatabaseFunction_SetToReferencePose : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1305,9 +1426,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<FName> IgnoreBoneNames;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for applying a transform to a bone  */
@@ -1315,6 +1442,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Apply Transform
 class UAnimDatabaseFunction_BoneApplyTransform : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1327,9 +1456,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FTransform Transform = FTransform::Identity;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for adding AnimNotifyStates from a reference object  */
@@ -1337,6 +1472,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify Stat
 class UAnimDatabaseFunction_AddAnimNotifyState : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1346,9 +1483,15 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimNotifyState> AnimNotifyState;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function that can execute a sequence of sub-functions  */
@@ -1357,14 +1500,22 @@ class UAnimDatabaseFunction_Sequence : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
+
 public:
 
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TArray<TObjectPtr<UAnimDatabaseFunction>> Functions;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for adding an AnimNotify from a frame function  */
@@ -1372,6 +1523,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify at F
 class UAnimDatabaseFunction_AddAnimNotifyAtFrames : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1384,9 +1537,15 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimDatabaseFramesFunction> Frames;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for adding an AnimNotifyState from a frame ranges function  */
@@ -1394,6 +1553,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify Stat
 class UAnimDatabaseFunction_AddAnimNotifyStateAtFrameRanges : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1406,9 +1567,15 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimDatabaseFrameRangesFunction> FrameRanges;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function for adding a curve from a frame attribute function  */
@@ -1416,6 +1583,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Curve from Frame
 class UAnimDatabaseFunction_AddCurveFromFrameAttribute : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1428,9 +1597,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bSparseKeys = true;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Function to set bone to root location at frame  */
@@ -1438,6 +1613,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone to Root Tra
 class UAnimDatabaseFunction_SetBoneToRootTransformAtFrames : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1447,9 +1624,15 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimDatabaseFramesFunction> Frames;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Computes various statistics about the provided ranges */
@@ -1458,15 +1641,23 @@ class UAnimDatabaseFunction_Statistics : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
+
 public:
 
 	/** Statistics for the given ranges */
 	UPROPERTY(VisibleAnywhere, Category = "Settings")
 	FAnimDatabaseFrameRangesStatistics Statistics;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Computes various stats about root speeds for the provide frame ranges */
@@ -1474,6 +1665,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Speed Statistics"))
 class UAnimDatabaseFunction_SpeedStatistics : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1507,9 +1700,15 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Settings", meta = (ForceUnits = "deg/s"))
 	float MaximumAngularVelocity = 0.0f;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 /** Computes various statistics regarding transitions given by the provided FrameRanges  */
@@ -1517,6 +1716,8 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Transition Statistic
 class UAnimDatabaseFunction_TransitionStatistics : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
 
 public:
 
@@ -1562,9 +1763,15 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Settings", meta = (ForceUnits = "deg"))
 	float MaximumAngle = 0.0f;
 
+#endif
+
+#if WITH_EDITOR
+
 public:
 
 	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
 };
 
 //--------------------------------------------------
@@ -1576,6 +1783,8 @@ UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCatego
 class UAnimDatabaseDebugDraw : public UObject
 {
 	GENERATED_BODY()
+
+#if WITH_EDITOR
 
 public:
 
@@ -1598,6 +1807,8 @@ public:
 		const int32 RangeStart, 
 		const int32 RangeLength,
 		const FLinearColor& IdentifierColor);
+
+#endif
 };
 
 /** Debug Draw class for drawing contact curves */
@@ -1605,6 +1816,10 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Curves"))
 class UAnimDatabaseDebugDraw_ContactCurves : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
 
 	/** Name of the left toe bone */
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -1626,13 +1841,19 @@ class UAnimDatabaseDebugDraw_ContactCurves : public UAnimDatabaseDebugDraw
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
 	float ContactCircleRadius = 15.0f;
 
-public:
+protected:
 
 	/** Left contact curve attribute */
 	FAnimDatabaseFrameAttribute LeftContactCurve;
 
 	/** Right contact curve attribute */
 	FAnimDatabaseFrameAttribute RightContactCurve;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
 
 	virtual void InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) override;
 
@@ -1647,6 +1868,8 @@ public:
 		const int32 RangeStart,
 		const int32 RangeLength,
 		const FLinearColor& IdentifierColor) override;
+
+#endif
 };
 
 
@@ -1656,6 +1879,10 @@ class UAnimDatabaseDebugDraw_RootVelocity : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
+
+public:
+
 	/** Graph axes maximum for linear velocity */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm/s"))
 	float MaxLinearVelocity = 500.0f;
@@ -1664,13 +1891,19 @@ class UAnimDatabaseDebugDraw_RootVelocity : public UAnimDatabaseDebugDraw
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "deg/s"))
 	float MaxAngularVelocity = 180.0f;
 
-public:
+protected:
 
 	/** Root Linear Velocity attribute */
 	FAnimDatabaseFrameAttribute RootLinearVelocity;
 
 	/** Root Angular Velocity attribute */
 	FAnimDatabaseFrameAttribute RootAngularVelocity;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
 
 	virtual void InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) override;
 
@@ -1685,6 +1918,8 @@ public:
 		const int32 RangeStart,
 		const int32 RangeLength,
 		const FLinearColor& IdentifierColor) override;
+
+#endif
 };
 
 
@@ -1694,6 +1929,10 @@ class UAnimDatabaseDebugDraw_ChairOnAttach : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
+
+public:
+
 	/** Name of the attach bone */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FName AttachBoneName = TEXT("attach");
@@ -1702,10 +1941,16 @@ class UAnimDatabaseDebugDraw_ChairOnAttach : public UAnimDatabaseDebugDraw
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimDatabaseFrameRangesFunction> AttachRanges;
 
-public:
+protected:
 
 	/** Valid ranges for attachment */
 	FAnimDatabaseFrameRanges ValidAttachRanges;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
 
 	virtual void InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) override;
 
@@ -1720,6 +1965,8 @@ public:
 		const int32 RangeStart,
 		const int32 RangeLength,
 		const FLinearColor& IdentifierColor) override;
+
+#endif
 };
 
 #undef UE_API
