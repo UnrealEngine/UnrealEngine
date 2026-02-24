@@ -68,8 +68,8 @@ namespace PCGIndexing
 		/** The index collection has no ranges. */
 		bool IsEmpty() const;
 
-		/** Iterate over the entire range of indices. */
-		void ForEach(const TFunctionRef<void(FPCGIndexRange)> Action);
+		/** Iterate over the entire range of indices. Action should return true if the loop should terminate */
+		void ForEach(const TFunctionRef<bool(FPCGIndexRange)> Action) const;
 
 		bool operator==(const FPCGIndexCollection& Other) const;
 		FPCGIndexCollection& operator+=(const FPCGIndexCollection& Other);

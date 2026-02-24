@@ -54,6 +54,8 @@ public:
 	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;
 	virtual void OnManagedResourceAdded(UPCGManagedResource* InResource) override;
 	virtual FPCGTaskId Generate(const FGenerateParams& InGenerateParams = {}) override;
+	virtual FPCGSourceDataContainer* GetSourceDataContainer() override;
+	virtual const FPCGSourceDataContainer* GetSourceDataContainer() const override;
 
 	UE_DEPRECATED(5.8, "Call/Implement Generate instead.")
 	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;

@@ -11,6 +11,7 @@
 #include "PCGSettings.h"
 #include "ChangeTracking/PCGChangeTracker.h"
 #include "Data/PCGToolData.h"
+#include "Graph/PCGSourceDataContainer.h"
 #include "Graph/PCGStackContext.h"
 #include "Grid/PCGGridDescriptor.h"
 #include "Utils/PCGExtraCapture.h"
@@ -845,6 +846,10 @@ public:
 #endif
 
 private:
+	/** Generalized storage for the execution source (ex. tool data, runtime gen data, manual overrides, etc.) */
+	UPROPERTY()
+	FPCGSourceDataContainer SourceDataContainer;
+
 	FPCGComponentExecutionState ExecutionState;
 
 	// Deprecated section

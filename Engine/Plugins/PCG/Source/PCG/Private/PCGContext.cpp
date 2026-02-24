@@ -773,6 +773,18 @@ FPCGContext* FPCGContext::GetContextForThread()
 	return PCGContext::ThisThreadContext;
 }
 
+FPCGSourceDataContainer* FPCGContext::GetSourceDataContainer()
+{
+	IPCGGraphExecutionSource* Source = ExecutionSource.IsValid() ? ExecutionSource.Get() : nullptr;
+	return Source ? Source->GetExecutionState().GetSourceDataContainer() : nullptr;
+}
+
+const FPCGSourceDataContainer* FPCGContext::GetSourceDataContainer() const
+{
+	const IPCGGraphExecutionSource* Source = ExecutionSource.IsValid() ? ExecutionSource.Get() : nullptr;
+	return Source ? Source->GetExecutionState().GetSourceDataContainer() : nullptr;
+}
+
 FPCGContextScope::FPCGContextScope(FPCGContext* InContext)
 {
 	PreviousContext = PCGContext::ThisThreadContext;

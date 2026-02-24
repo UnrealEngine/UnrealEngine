@@ -2013,6 +2013,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		LoadedPreviewGeneratedGraphOutput = GeneratedGraphOutput;
 		bDirtyGenerated = PCGSystemSwitches::CVarDirtyLoadAsPreviewOnLoad.GetValueOnAnyThread();
 	}
+
+	// @todo_pcg: Migrate FPCGInteractiveToolDataContainer and runtime generation scheduling data entries into SourceDataContainer her
 #endif
 
 	if (!IsValid(SchedulingPolicy))
@@ -4049,6 +4051,12 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 			PCGComponent->Refresh();
 		}
 #endif // WITH_EDITOR
+
+		// Copy over the source data container
+		if (ConstructionSourceComponent)
+		{
+			PCGComponent->SourceDataContainer = ConstructionSourceComponent->SourceDataContainer;
+		}
 	}
 }
 

@@ -26,6 +26,7 @@ class UPCGSpatialData;
 struct FPCGGetFromCacheParams;
 struct FPCGInitializeElementParams;
 struct FPCGSettingsOverridableParam;
+struct FPCGSourceDataContainer;
 struct FPCGStack;
 struct FPCGStoreInCacheParams;
 
@@ -308,6 +309,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * implementer to set this context (with FPCGContextScope) when starting new async tasks.
 	 */
 	UE_API static FPCGContext* GetContextForThread();
+
+	UE_API FPCGSourceDataContainer* GetSourceDataContainer();
+	UE_API const FPCGSourceDataContainer* GetSourceDataContainer() const;
 
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }

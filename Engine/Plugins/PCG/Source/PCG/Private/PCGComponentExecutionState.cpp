@@ -288,6 +288,18 @@ FPCGTaskId FPCGComponentExecutionState::Generate(const FGenerateParams& InGenera
 	return Component->GenerateLocalGetTaskId(GenTrigger, InGenerateParams.bEvenIfAlreadyGenerated, Grid, InGenerateParams.Dependencies);
 }
 
+FPCGSourceDataContainer* FPCGComponentExecutionState::GetSourceDataContainer()
+{
+	check(Component);
+	return &Component->SourceDataContainer;
+}
+
+const FPCGSourceDataContainer* FPCGComponentExecutionState::GetSourceDataContainer() const
+{
+	check(Component);
+	return &Component->SourceDataContainer;
+}
+
 // UE_DEPRECATED(5.8)
 FPCGTaskId FPCGComponentExecutionState::GenerateLocalGetTaskId(EPCGHiGenGrid Grid)
 {

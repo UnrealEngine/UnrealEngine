@@ -152,11 +152,14 @@ namespace PCGIndexing
 		return IndexRanges.IsEmpty();
 	}
 
-	void FPCGIndexCollection::ForEach(const TFunctionRef<void(FPCGIndexRange)> Action)
+	void FPCGIndexCollection::ForEach(const TFunctionRef<bool(FPCGIndexRange)> Action) const
 	{
 		for (const FPCGIndexRange& Range : IndexRanges)
 		{
-			Action(Range);
+			if (Action(Range))
+			{
+				break;
+			}
 		}
 	}
 

@@ -11,6 +11,7 @@
 
 #include "PCGGraphExecutionStateInterface.generated.h"
 
+struct FPCGSourceDataContainer;
 class IPCGBaseSubsystem;
 class FPCGGraphExecutionInspection;
 class IPCGGraphExecutionSource;
@@ -167,6 +168,12 @@ public:
 
 	/** Cache any data that is not thread safe or that needs to be computed only once for the whole execution */
 	virtual void ExecutePreGraph(FPCGContext* InContext) {}
+
+	/** Get the data container from the execution source. */
+	virtual FPCGSourceDataContainer* GetSourceDataContainer() { return nullptr; }
+
+	/** Get the immutable data container from the execution source. */
+	virtual const FPCGSourceDataContainer* GetSourceDataContainer() const { return nullptr; }
 
 #if WITH_EDITOR
 
