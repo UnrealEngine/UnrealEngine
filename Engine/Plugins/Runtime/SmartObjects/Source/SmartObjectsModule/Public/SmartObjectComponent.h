@@ -96,19 +96,37 @@ public:
 
 	/**
 	 * Enables or disables the smart object using the default reason (i.e. Gameplay).
-	 * @return false if it was not possible to change the enabled state (ie. if it's not registered or there is no smart object subsystem).
+	 * @return false if it was not possible to change the enabled state (i.e. if it's not registered or there is no smart object subsystem).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (default reason: Gameplay)", ReturnDisplayName="Status changed"))
+	UE_DEPRECATED(5.8, "Use other version that is not blueprint pure.")
+	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (default reason: Gameplay)", ReturnDisplayName="Status changed", DeprecatedFunction="Note", DeprecationMessage="Use version that is not blueprint pure"))
 	UE_API bool SetSmartObjectEnabled(const bool bEnable) const;
+
+	/**
+	 * Enables or disables the smart object using the default reason (i.e. Gameplay).
+	 * @return false if it was not possible to change the enabled state (i.e. if it's not registered or there is no smart object subsystem).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SmartObject", BlueprintPure=false, meta=(DisplayName="Set SmartObject Enabled (default reason: Gameplay)", ReturnDisplayName="Status changed"))
+	UE_API virtual bool K2_SetSmartObjectEnabled(const bool bEnable) const;
 
 	/**
 	 * Enables or disables the smart object for the specified reason.
 	 * @param ReasonTag Valid Tag to specify the reason for changing the enabled state of the object. Method will ensure if not valid (i.e. None).
 	 * @param bEnabled If true enables the smart object, disables otherwise.
-	 * @return false if it was not possible to change the enabled state (ie. if it's not registered or there is no smart object subsystem).
+	 * @return false if it was not possible to change the enabled state (i.e. if it's not registered or there is no smart object subsystem).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (specific reason)", ReturnDisplayName="Status changed"))
+	UE_DEPRECATED(5.8, "Use other version that is not blueprint pure.")
+	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (specific reason)", ReturnDisplayName="Status changed", DeprecatedFunction="Note", DeprecationMessage="Use version that is not blueprint pure"))
 	UE_API bool SetSmartObjectEnabledForReason(FGameplayTag ReasonTag, const bool bEnabled) const;
+
+	/**
+	 * Enables or disables the smart object for the specified reason.
+	 * @param ReasonTag Valid Tag to specify the reason for changing the enabled state of the object. Method will ensure if not valid (i.e. None).
+	 * @param bEnabled If true enables the smart object, disables otherwise.
+	 * @return false if it was not possible to change the enabled state (i.e. if it's not registered or there is no smart object subsystem).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SmartObject", BlueprintPure=false , meta=(DisplayName="Set SmartObject Enabled (specific reason)", ReturnDisplayName="Status changed"))
+	UE_API bool K2_SetSmartObjectEnabledForReason(FGameplayTag ReasonTag, const bool bEnabled) const;
 
 	/**
 	 * Returns the enabled state of the smart object regardless of the disabled reason.

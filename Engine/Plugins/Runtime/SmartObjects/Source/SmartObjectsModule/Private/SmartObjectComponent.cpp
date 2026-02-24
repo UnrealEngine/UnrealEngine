@@ -404,10 +404,20 @@ void USmartObjectComponent::OnRuntimeInstanceUnbound(FSmartObjectRuntime& Runtim
 
 bool USmartObjectComponent::SetSmartObjectEnabled(const bool bEnable) const
 {
-	return SetSmartObjectEnabledForReason(UE::SmartObject::EnabledReason::Gameplay, bEnable);
+	return K2_SetSmartObjectEnabledForReason(UE::SmartObject::EnabledReason::Gameplay, bEnable);
+}
+
+bool USmartObjectComponent::K2_SetSmartObjectEnabled(const bool bEnable) const
+{
+	return K2_SetSmartObjectEnabledForReason(UE::SmartObject::EnabledReason::Gameplay, bEnable);
 }
 
 bool USmartObjectComponent::SetSmartObjectEnabledForReason(const FGameplayTag ReasonTag, const bool bEnabled) const
+{
+	return K2_SetSmartObjectEnabledForReason(ReasonTag, bEnabled);
+}
+
+bool USmartObjectComponent::K2_SetSmartObjectEnabledForReason(FGameplayTag ReasonTag, const bool bEnabled) const
 {
 	if (GetRegisteredHandle().IsValid())
 	{
@@ -418,7 +428,7 @@ bool USmartObjectComponent::SetSmartObjectEnabledForReason(const FGameplayTag Re
 			return true;
 		}
 	}
-	
+
 	return false;
 }
 
