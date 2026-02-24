@@ -37,6 +37,7 @@ void UToolCallAsyncResultFutureHandler::Subscribe(UToolCallAsyncResult* ResultIn
 	check(!Result);
 	Result = ResultIn;
 	Result->OnCompleted.AddUniqueDynamic(this, &ThisClass::OnCompleted);
+	Result->BroadcastOnCompletedIfComplete();
 }
 
 void UToolCallAsyncResultFutureHandler::Unsubscribe()
