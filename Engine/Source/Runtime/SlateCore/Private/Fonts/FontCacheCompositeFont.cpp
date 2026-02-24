@@ -21,7 +21,7 @@ FAutoConsoleVariableRef CVarAsyncLazyLoad(
 	GAsyncFontLazyLoad,
 	TEXT("Causes unloaded font faces that are lazily loaded, to be loaded asynchronously, until then the font won't measure correctly.  Once complete the UI will invalidate. Note that async font loading is disallowed in Editor/PIE, standalone and cooked builds are fine. "));
 
-static bool GNormalizeCachedFontRanges = false;
+static bool GNormalizeCachedFontRanges = true;
 FAutoConsoleVariableRef CVarNormalizeCachedFontRanges(
 	TEXT("Slate.Font.NormalizeCachedFontRanges"),
 	GNormalizeCachedFontRanges,
