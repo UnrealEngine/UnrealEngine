@@ -24,7 +24,7 @@ private:
 	const TSharedRef<FPersistSandboxViewModel> PersistViewModel;
 	
 	/** Shows a modal in which the user can select the files to persist. */
-	void ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflow) const;
+	void ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflow, TConstArrayView<FString> InPreSelectedFiles) const;
 	/** Shows a notification summarizing the result of the operation. */
 	void ShowPersistSummary(const FileSandboxUI::FPersistSummary& InSummary) const;
 };

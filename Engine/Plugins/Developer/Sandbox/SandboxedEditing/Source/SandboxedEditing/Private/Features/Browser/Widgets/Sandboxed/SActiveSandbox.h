@@ -13,6 +13,7 @@ namespace UE::SandboxedEditing
 class FActiveSandboxDetailsViewModel;
 class FActiveSandboxFileStateViewModel;
 class FFilterFileStateViewModel;
+class FPersistSandboxViewModel;
 class FSandboxMetaDataViewModel;
 class SFilterableFileStateListView;
 
@@ -27,17 +28,20 @@ public:
 		TSharedRef<FSandboxMetaDataViewModel> MetaDataViewModel;
 		TSharedRef<FActiveSandboxFileStateViewModel> ActiveSandboxFileStateModel;
 		TSharedRef<FFilterFileStateViewModel> FilterActiveSandboxFileStateModel;
+		TSharedRef<FPersistSandboxViewModel> PersistViewModel;
 
 		explicit FViewModels(
 			const TSharedRef<FActiveSandboxDetailsViewModel>& InActiveSandboxViewModel,
 			const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel,
 			const TSharedRef<FActiveSandboxFileStateViewModel>& InActiveSandboxFileStateModel,
-			const TSharedRef<FFilterFileStateViewModel>& InFilterActiveSandboxFileStateModel
+			const TSharedRef<FFilterFileStateViewModel>& InFilterActiveSandboxFileStateModel,
+			const TSharedRef<FPersistSandboxViewModel>& InPersistViewModel
 			)
 			: ActiveSandboxViewModel(InActiveSandboxViewModel)
 			, MetaDataViewModel(InMetaDataViewModel)
 			, ActiveSandboxFileStateModel(InActiveSandboxFileStateModel)
 			, FilterActiveSandboxFileStateModel(InFilterActiveSandboxFileStateModel)
+			, PersistViewModel(InPersistViewModel)
 		{}
 	};
 	

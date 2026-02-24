@@ -21,7 +21,8 @@ void SSandboxedEditingRoot::Construct(const FArguments& InArgs, const FBrowserVi
 	ExternalSandboxViewModel = InViewModels.ExternalSandboxViewModel;
 	ActiveSandboxViewModels.Emplace(
 		InViewModels.ActiveSandboxDetailsViewModel, InViewModels.MetaDataViewModel, 
-		InViewModels.ActiveSandboxFileStateViewModel, InViewModels.FilterActiveSandboxFileStateViewModel
+		InViewModels.ActiveSandboxFileStateViewModel, InViewModels.FilterActiveSandboxFileStateViewModel,
+		InViewModels.PersistViewModel
 		);
 	ActiveFileStateColumnsAttr = InArgs._ActiveFileStateColumnsFactories;
 	

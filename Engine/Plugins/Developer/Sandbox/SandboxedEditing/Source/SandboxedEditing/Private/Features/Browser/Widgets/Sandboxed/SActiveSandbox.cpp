@@ -91,7 +91,8 @@ TSharedRef<SWidget> SActiveSandbox::MakeDescription(const FViewModels& InViewMod
 TSharedRef<SWidget> SActiveSandbox::MakeFileChangesContent(const FArguments& InArgs, const FViewModels& InViewModels)
 {
 	const SActiveSandboxFileChanges::FViewModels ViewModels(
-		InViewModels.ActiveSandboxViewModel, InViewModels.ActiveSandboxFileStateModel, InViewModels.FilterActiveSandboxFileStateModel
+		InViewModels.ActiveSandboxViewModel, InViewModels.ActiveSandboxFileStateModel, InViewModels.FilterActiveSandboxFileStateModel,
+		InViewModels.PersistViewModel
 		);
 	
 	return SNew(SExpandableArea)

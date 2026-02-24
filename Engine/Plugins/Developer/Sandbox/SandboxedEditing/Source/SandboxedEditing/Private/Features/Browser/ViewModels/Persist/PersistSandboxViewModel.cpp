@@ -13,24 +13,24 @@ FPersistSandboxViewModel::FPersistSandboxViewModel(const TSharedRef<FSandboxSyst
 	: Model(InModel)
 {}
 
-bool FPersistSandboxViewModel::StartPersistWorkflow(FileSandboxCore::FGatheredFileChanges InFileChanges)
+bool FPersistSandboxViewModel::StartPersistWorkflow(FileSandboxCore::FGatheredFileChanges InFileChanges, TConstArrayView<FString> InPreSelected)
 {
 	if (CanStartPersistWorkflow())
 	{
 		ActivePersistWorkflow = MakeUnique<FPersistSandboxWorkflow>(Model, MoveTemp(InFileChanges),
 			FPersistSandboxWorkflow::FCleanupWorkflow::CreateRaw(this, &FPersistSandboxViewModel::OnCleanupPersistWorkflow)
 			);
-		OnStartPersistWorkflowDelegate.Broadcast(*ActivePersistWorkflow);
+		OnStartPersistWorkflowDelegate.Broadcast(*ActivePersistWorkflow, InPreSelected);
 		return true;
 	}
 	
 	return false;
 }
 
-bool FPersistSandboxViewModel::StartPersistWorkflowForActiveSandbox()
+bool FPersistSandboxViewModel::StartPersistWorkflowForActiveSandbox(TConstArrayView<FString> InPreSelected)
 {
 	FileSandboxCore::FGatheredFileChanges FileChanges = Model->GatherActiveFileChanges();
-	return FileChanges.HasChanges() && StartPersistWorkflow(MoveTemp(FileChanges));
+	return FileChanges.HasChanges() && StartPersistWorkflow(MoveTemp(FileChanges), InPreSelected);
 }
 
 bool FPersistSandboxViewModel::CanStartPersistWorkflow() const

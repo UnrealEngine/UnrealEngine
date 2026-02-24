@@ -21,6 +21,8 @@ void FFileStateCommands::RegisterCommands()
 {
 	UI_COMMAND(ShowRootInExplorer, "Show sandbox folder", "Shows sandbox root directory in the system file manager.", EUserInterfaceActionType::Button, FInputChord())
 	UI_COMMAND(ShowFileInExplorer, "Show in file manager", "Shows the file's sandboxed counterpart in the system file manager.", EUserInterfaceActionType::Button, FInputChord())
+	
+	UI_COMMAND(PersistSelected, "Persist", "Open the persist dialogue with the currently selected files already pre-selected in the dialogue.", EUserInterfaceActionType::Button, FInputChord())
 }
 }
 

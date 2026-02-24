@@ -2,8 +2,10 @@
 
 #include "SActiveSandboxFileChanges.h"
 
+#include "Features/Browser/Commands/FileStateActions/FileStateCommands.h"
 #include "Features/Browser/ViewModels/Active/ActiveSandboxDetailsViewModel.h"
 #include "Features/Browser/ViewModels/FileState/FileStateItem.h"
+#include "Features/Browser/ViewModels/Persist/PersistSandboxViewModel.h"
 #include "Features/Browser/Views/Menu/FileStateMenuUtils.h"
 #include "Features/Browser/Widgets/Shared/FileState/SFileStateListView.h"
 #include "Features/Browser/Widgets/Shared/FileState/SFilterableFileStateListView.h"
@@ -17,7 +19,8 @@ void SActiveSandboxFileChanges::Construct(
 	const FArguments& InArgs, const FViewModels& InViewModels
 	)
 {
-	ActiveSandboxViewModel = InViewModels.ActiveSandboxViewModel;
+	PersistViewModel = InViewModels.PersistViewModel;
+	CommandList = InArgs._CommandList;
 	
 	ChildSlot
 	[
@@ -27,19 +30,56 @@ void SActiveSandboxFileChanges::Construct(
 		.OnContextMenuOpening(this, &SActiveSandboxFileChanges::MakeFileChangeContextMenu)	
 	];
 	
-	FileStateCommandBindings = MakeUnique<FFileStateCommandBindings>(
-		ActiveSandboxViewModel->GetSandboxPath(), 
-		FileStateMenu::MakeSelectedFilesAttribute(FileActionWidget->GetListView().ToSharedRef())
-		);
+	BindCommands(InViewModels);
 }
 
 TSharedPtr<SWidget> SActiveSandboxFileChanges::MakeFileChangeContextMenu()
 {
-	FMenuBuilder Menu(true, nullptr);
+	FMenuBuilder Menu(true, CommandList);
+	
+	FFileStateCommands& FileStateCommands = FFileStateCommands::Get();
+	
+	Menu.BeginSection(TEXT("Actions"), LOCTEXT("FileActions", "File Actions"));
+	Menu.AddMenuEntry(FileStateCommands.PersistSelected);
+	Menu.EndSection();
 	
 	FileStateCommandBindings->AppendMenu(Menu);
 	
 	return Menu.MakeWidget();
+}
+
+void SActiveSandboxFileChanges::BindCommands(const FViewModels& InViewModels)
+{
+	FileStateCommandBindings = MakeUnique<FFileStateCommandBindings>(
+		InViewModels.ActiveSandboxViewModel->GetSandboxPath(), 
+		FileStateMenu::MakeSelectedFilesAttribute(FileActionWidget->GetListView().ToSharedRef())
+		);
+	
+	if (!CommandList)
+	{
+		return;
+	}
+	
+	FFileStateCommands& FileStateCommands = FFileStateCommands::Get();
+	CommandList->MapAction(FileStateCommands.PersistSelected,
+		FExecuteAction::CreateSP(this, &SActiveSandboxFileChanges::HandlePersistSelected),
+		FCanExecuteAction::CreateSP(this, &SActiveSandboxFileChanges::CanPersistSelected)
+		);
+}
+
+void SActiveSandboxFileChanges::HandlePersistSelected() const
+{
+	if (CanPersistSelected())
+	{
+		PersistViewModel->StartPersistWorkflowForActiveSandbox(
+			FileStateMenu::TransformSelectedItems(FileActionWidget->GetListView().ToSharedRef())
+			);
+	}
+}
+
+bool SActiveSandboxFileChanges::CanPersistSelected() const
+{
+	return PersistViewModel->CanStartPersistWorkflowForActiveSandbox();
 }
 }
 

@@ -11,7 +11,7 @@ namespace UE::FileSandboxUI { struct FPersistSummary; }
 namespace UE::SandboxedEditing
 {
 enum class EPersistWorkflowAction : uint8;
-DECLARE_MULTICAST_DELEGATE_OneParam(FPersistSandboxWorkflowDelegate, FPersistSandboxWorkflow&)
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPersistSandboxWorkflowDelegate, FPersistSandboxWorkflow&, TConstArrayView<FString> /*InPreSelectedFiles*/)
 DECLARE_MULTICAST_DELEGATE_OneParam(FPersistWorkflowActionDelegate, EPersistWorkflowAction);
 DECLARE_MULTICAST_DELEGATE_OneParam(FRequestPersistSummaryNotificationDelegate, const FileSandboxUI::FPersistSummary&)
 
@@ -23,9 +23,12 @@ public:
 	explicit FPersistSandboxViewModel(const TSharedRef<FSandboxSystemModel>& InModel);
 
 	/** Starts the persist workflow. */
-	bool StartPersistWorkflow(FileSandboxCore::FGatheredFileChanges InFileChanges);
-	/** Starts a perist workflow by using the changes of the active sandbox. */
-	bool StartPersistWorkflowForActiveSandbox();
+	bool StartPersistWorkflow(FileSandboxCore::FGatheredFileChanges InFileChanges, TConstArrayView<FString> InPreSelected = {});
+	/**
+	 * Starts a persist workflow by using the changes of the active sandbox.
+	 * @param 
+	 */
+	bool StartPersistWorkflowForActiveSandbox(TConstArrayView<FString> InPreSelected = {});
 	
 	/** @return Whether a persist workflow can be started */
 	bool CanStartPersistWorkflow() const;

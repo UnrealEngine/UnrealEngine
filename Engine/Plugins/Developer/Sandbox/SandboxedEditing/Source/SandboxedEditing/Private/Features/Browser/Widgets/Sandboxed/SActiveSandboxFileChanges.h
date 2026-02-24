@@ -11,6 +11,7 @@ class FUICommandList;
 
 namespace UE::SandboxedEditing
 {
+class FPersistSandboxViewModel;
 class FActiveSandboxDetailsViewModel;
 class FFilterFileStateViewModel;
 class IFileStateViewModel;
@@ -26,15 +27,18 @@ public:
 		TSharedRef<FActiveSandboxDetailsViewModel> ActiveSandboxViewModel;
 		TSharedRef<IFileStateViewModel> FileActionsViewModel;
 		TSharedRef<FFilterFileStateViewModel> FilterViewModel;
+		TSharedRef<FPersistSandboxViewModel> PersistViewModel;
 
 		explicit FViewModels(
-			const TSharedRef<FActiveSandboxDetailsViewModel>& ActiveSandboxViewModel,
-			const TSharedRef<IFileStateViewModel>& FileActionsViewModel,
-			const TSharedRef<FFilterFileStateViewModel>& FilterViewModel
+			const TSharedRef<FActiveSandboxDetailsViewModel>& InActiveSandboxViewModel,
+			const TSharedRef<IFileStateViewModel>& InFileActionsViewModel,
+			const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel,
+			const TSharedRef<FPersistSandboxViewModel>& InPersistViewModel
 			)
-			: ActiveSandboxViewModel(ActiveSandboxViewModel)
-			, FileActionsViewModel(FileActionsViewModel)
-			, FilterViewModel(FilterViewModel)
+			: ActiveSandboxViewModel(InActiveSandboxViewModel)
+			, FileActionsViewModel(InFileActionsViewModel)
+			, FilterViewModel(InFilterViewModel)
+			, PersistViewModel(InPersistViewModel)
 		{}
 	};
 	
@@ -50,8 +54,10 @@ public:
 	
 private:
 	
-	/** Used for binding commands. */
-	TSharedPtr<FActiveSandboxDetailsViewModel> ActiveSandboxViewModel;
+	/** Used for building the right-click menu. */
+	TSharedPtr<FUICommandList> CommandList;
+	/** Used for binding right-click persist commands. */
+	TSharedPtr<FPersistSandboxViewModel> PersistViewModel;
 	
 	/** Displays the file changes made in this sandbox. */
 	TSharedPtr<SFilterableFileStateListView> FileActionWidget;
@@ -61,6 +67,14 @@ private:
 	
 	/** @return The context menu for FileActionWidget. */
 	TSharedPtr<SWidget> MakeFileChangeContextMenu();
+
+	/** Binds the commands that this widget introduces. */
+	void BindCommands(const FViewModels& InViewModels);
+	
+	/** Brings up the persist dialogue with the current selection pre-selected. */
+	void HandlePersistSelected() const;
+	/** @return Whether the persist dialogue can be created at this time */
+	bool CanPersistSelected() const;
 };
 }
 

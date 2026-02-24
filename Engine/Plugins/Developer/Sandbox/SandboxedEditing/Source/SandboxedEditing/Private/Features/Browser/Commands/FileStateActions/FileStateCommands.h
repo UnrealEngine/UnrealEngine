@@ -22,6 +22,9 @@ public:
 	
 	/** Shows the file's sandboxed counterpart in the system file explorer. */
 	TSharedPtr<FUICommandInfo> ShowFileInExplorer;
+	
+	/** Persists the selected files. */
+	TSharedPtr<FUICommandInfo> PersistSelected;
 };
 }
 

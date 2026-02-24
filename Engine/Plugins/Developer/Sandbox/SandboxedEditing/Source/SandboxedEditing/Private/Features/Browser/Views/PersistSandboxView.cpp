@@ -27,7 +27,32 @@ FPersistSandboxView::~FPersistSandboxView()
 	PersistViewModel->OnRequestPersistSummaryNotification().RemoveAll(this);
 }
 
-void FPersistSandboxView::ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflow) const
+namespace PersistViewDetail
+{
+static void PreSelectFiles(FPersistOperationViewModel& InViewModel, TConstArrayView<FString> InPreSelectedFiles)
+{
+	if (!InPreSelectedFiles.IsEmpty())
+	{
+		InViewModel.SetAllFilesPersisted(false);
+		
+		const TArray<FString>& NonSandboxPaths = InViewModel.GetPersistableFiles().NonSandboxPaths;
+		for (const FString& PreSelected : InPreSelectedFiles)
+		{
+			const int32 Index = NonSandboxPaths.IndexOfByPredicate([&PreSelected](const FString& Path)
+			{
+				return FPaths::IsSamePath(Path, PreSelected);
+			});
+			
+			if (ensure(NonSandboxPaths.IsValidIndex(Index)))
+			{
+				InViewModel.SetFilePersisted(Index, true);
+			}
+		}
+	}
+}
+}
+
+void FPersistSandboxView::ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflow, TConstArrayView<FString> InPreSelectedFiles) const
 {
 	const TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(LOCTEXT("PersistSubmitWindowTitle", "Persist Sandbox"))
@@ -37,6 +62,7 @@ void FPersistSandboxView::ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflo
 		.SupportsMinimize(false);
 	
 	const TSharedRef<FPersistOperationViewModel> ViewModel = MakeShared<FPersistOperationViewModel>(InWorkflow);
+	PersistViewDetail::PreSelectFiles(*ViewModel, InPreSelectedFiles);
 	NewWindow->SetContent(
 		SNew(SPersistOperationWidget, ViewModel)
 	);
