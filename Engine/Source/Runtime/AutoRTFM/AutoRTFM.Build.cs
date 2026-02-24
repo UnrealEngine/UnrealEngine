@@ -32,6 +32,11 @@ namespace UnrealBuildTool.Rules
 				{
 					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/UBSAN.aem");
 				}
+				
+				if (Target.StaticAllocator == StaticAllocatorType.Ansi)
+				{
+					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/NewDelete.Windows.aem");
+				}
 			}
 			if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 			{
