@@ -294,6 +294,7 @@ void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 	}
 
 	SceneViewport = MakeShareable( GameViewportClient->CreateGameViewport(GameViewportWidgetRef) );
+	SceneViewport->bCrashOnDestruction = true; // TEMP: Check for premature destruction
 	GameViewportClient->Viewport = SceneViewport.Get();
 	//GameViewportClient->CreateHighresScreenshotCaptureRegionWidget(); //  Disabled until mouse based input system can be made to work correctly.
 
@@ -807,12 +808,16 @@ void UGameEngine::SwitchGameWindowToUseGameViewport()
 	}
 }
 
-void UGameEngine::OnGameWindowClosed( const TSharedRef<SWindow>& WindowBeingClosed )
+void UGameEngine::OnGameWindowClosed(const TSharedRef<SWindow>& WindowBeingClosed)
 {
 	FSlateApplication::Get().UnregisterGameViewport();
-	// This will shutdown the game
-	GameViewport->CloseRequested(SceneViewport.Get());
-	SceneViewport.Reset();
+	if (ensure(SceneViewport.IsValid()))
+	{
+		// This will shutdown the game
+		GameViewport->CloseRequested(SceneViewport.Get());
+		SceneViewport->bCrashOnDestruction = false; // TEMP: Check for premature destruction
+		SceneViewport.Reset();
+	}
 }
 
 void UGameEngine::OnGameWindowMoved_SavePosition(const TSharedRef<SWindow>& WindowBeingMoved, int32 SaveWinPosIndex)
