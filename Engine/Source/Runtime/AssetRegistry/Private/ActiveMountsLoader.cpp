@@ -225,6 +225,24 @@ void FActiveMountsLoaderWrapper::LoadAsync(UAssetRegistryImpl& UARI, FActiveMoun
 	EventContext.AddCompletion(MoveTemp(OnComplete), true /* bCanceled */);
 }
 
+void FActiveMountsLoaderWrapper::ReloadAllAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
+	TFunction<void(bool bCanceled)>&& OnComplete)
+{
+	if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
+	{
+		ON_SCOPE_EXIT
+		{
+			Unlock();
+		};
+		if (!LocalInner->bShutdown)
+		{
+			LocalInner->ReloadAllAsync(UARI, EventContext, MoveTemp(OnComplete));
+			return;
+		}
+	}
+	EventContext.AddCompletion(MoveTemp(OnComplete), true /* bCanceled */);
+}
+
 void FActiveMountsLoaderWrapper::UnloadAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints,
 	TFunction<void(bool bCanceled)>&& OnComplete)
@@ -911,6 +929,40 @@ void FActiveMountsLoader::LoadAsync(UAssetRegistryImpl& UARI, FActiveMountEvents
 	}
 }
 
+void FActiveMountsLoader::ReloadAllAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
+	TFunction<void(bool bCanceled)>&& OnComplete)
+{
+	if (!bLoaderIsActive)
+	{
+		// See the comment in LoadAsync. We set bCanceled=false because we know all mountpoints are loaded.
+		EventContext.AddCompletion(MoveTemp(OnComplete), false /* bCanceled */);
+		return;
+	}
+
+	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> MountPointsToLoad;
+	for (FMountPointData& MountData : MountPoints)
+	{
+		FAssetProvider* AssetProvider = MountData.GetAssetProvider();
+		if (!AssetProvider || AssetProvider->IsShutdown())
+		{
+			continue;
+		}
+
+		// Reload from AssetRegistry the MountPoints that we have previously unmounted.
+		// Include MountPoints that are in the process of loading but have not finished loading yet, because we need
+		// to wait on those before reporting to our caller.
+		// Include MountPoints that are loaded but that have been requested to unload, because we need to cancel those
+		// unloads.
+		if (MountData.GetCurrentState() != EMountState::Loaded ||
+			MountData.GetTargetState() != EMountState::Loaded)
+		{
+			const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint = MountData.GetMountPoint();
+			MountPointsToLoad.Add(MountPoint);
+		}
+	}
+	LoadAsync(UARI, EventContext, MountPointsToLoad, MoveTemp(OnComplete));
+}
+
 void FActiveMountsLoader::UnloadAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints,
 	TFunction<void(bool bCanceled)>&& OnComplete)
@@ -1518,6 +1570,13 @@ void FActiveMountsLoader::ParseInitialState(FAssetProvider& AssetProvider, const
 				{
 					if (!UnmountedRoots.FindByHash(GetTypeHash(MountPointRoot), MountPointRoot))
 					{
+						if (!AssetProvider.HasMissingMountPoints())
+						{
+							UE_LOGFMT(LogAssetRegistry, Warning,
+								"ActiveMountsLoader found paths in an unrecognized mountpoint in a cooked AssetRegistry. AssetRegistry data for assets in this path will always remain loaded. "
+								"AssetRegistryFile: '{AssetRegistryFile}', Path: '{Path}'.",
+								*FString(AssetProvider.GetFilePath()), *PathStr);
+						}
 						UnmountedRoots.Add(FString(MountPointRoot));
 					}
 				}
@@ -1526,18 +1585,11 @@ void FActiveMountsLoader::ParseInitialState(FAssetProvider& AssetProvider, const
 
 	if (!UnmountedRoots.IsEmpty())
 	{
-		if (!AssetProvider.HasMissingMountPoints())
-		{
-			AssetProvider.SetHasMissingMountPoints(true);
-			AssetProvider.SetIsErrorNoUnload(true);
-			UE_LOGFMT(LogAssetRegistry, Error,
-				"ActiveMountsLoader found a path in an unrecognized mountpoint in a cooked AssetRegistry. "
-				"We cannot validate the correctness of unloading without knowing the mountpoint, so we are marking this AssetRegistry as not unloadable. "
-				"AssetRegistry data for assets in this cooked AssetRegistry will always remain loaded. "
-				"To fix this, declare all MountPoints before calling ActiveMountsRegisterAndLoadFilePathAsync or ActiveMountsInitialize. "
-				"AssetRegistryFile: '{AssetRegistryFile}', Unrecognized mountpoint : '{MountPoint}'.",
-				*FString(AssetProvider.GetFilePath()), **UnmountedRoots.FindArbitraryElement());
-		}
+		// We do not treat this as an error for the entire AssetProvider; we still allow unloading AssetDatas in
+		// recognized mountpoints in the AssetProvider.
+		// TODO: We could eliminate this warning and allow unloading Assets whenever they are registered if we
+		// added support for placeholder MountPoints with known packagename but unknown contentpath.
+		AssetProvider.SetHasMissingMountPoints(true);
 	}
 
 	// Record the MountPoints
@@ -1829,7 +1881,8 @@ void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAs
 
 		// Open the file and preload it, but do not deserialize it yet; we need to know the list of mountpoints first,
 		// and we want to capture those as late as possible in case of stragglers while we are preloading the file.
-		TUniquePtr<FArchive> FileArchive = OpenReadStateFileArchive(StateFilePath);
+		constexpr uint32 BufferSize = 10 * 1024 * 1024;
+		TUniquePtr<FArchive> FileArchive = OpenReadStateFileArchive(StateFilePath, BufferSize);
 		FixedTagPrivate::FWeakStorePtr Store;
 
 		// Reenter the lock to get the list of mountpoints to load from the statefile.
@@ -2032,6 +2085,7 @@ void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAs
 				}
 			}
 		}
+		EventContext.Broadcast();
 	}
 }
 
@@ -2183,6 +2237,7 @@ void FActiveMountsLoader::RunMountPointUnloadTask(UAssetRegistryImpl& UARI)
 				}
 			}
 		}
+		EventContext.Broadcast();
 	}
 }
 

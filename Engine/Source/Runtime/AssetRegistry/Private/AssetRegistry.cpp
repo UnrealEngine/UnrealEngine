@@ -4672,10 +4672,9 @@ UE::AssetRegistry::Impl::EGatherStatus UAssetRegistryImpl::TickOnBackgroundThrea
 			ON_SCOPE_EXIT { GatheredDataProcessingLock.Unlock(); };
 			UE::AssetRegistry::Impl::FEventContext EventContext;
 			UE::AssetRegistry::Impl::FClassInheritanceContext InheritanceContext;
-			UE::AssetRegistry::Impl::FInitializeContext InitializeContext{ *this };
 			UE::AssetRegistry::Impl::FClassInheritanceBuffer InheritanceBuffer;
 			UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock, UE::AssetRegistry::Private::PriorityLow);
-			GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InitializeContext.InheritanceContext, InitializeContext.InheritanceBuffer);
+			GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
 
 			UE::AssetRegistry::Impl::FInterruptionContext::ShouldExitEarlyCallbackType EarlyExitHelper = 
 				[this]()->bool
@@ -6154,6 +6153,13 @@ void UAssetRegistryImpl::ActiveMountsLoadAsync(TConstArrayView<FStringView> Moun
 	ActiveMountEvents.Broadcast();
 }
 
+void UAssetRegistryImpl::ActiveMountsReloadAllAsync(TFunction<void(bool bCanceled)> OnComplete)
+{
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	ActiveMountsLoader.ReloadAllAsync(*this, ActiveMountEvents, MoveTemp(OnComplete));
+	ActiveMountEvents.Broadcast();
+}
+
 void UAssetRegistryImpl::ActiveMountsUnloadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
 	TFunction<void(bool bCanceled)> OnComplete)
 {
@@ -6174,6 +6180,13 @@ void UAssetRegistryImpl::ActiveMountsUnloadAsync(TConstArrayView<FStringView> Mo
 
 	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
 	ActiveMountsLoader.UnloadAsync(*this, ActiveMountEvents, MountPoints, MoveTemp(OnComplete));
+	ActiveMountEvents.Broadcast();
+}
+
+void UAssetRegistryImpl::ActiveMountsUnloadAllUnmountedAsync(TFunction<void(bool bCanceled)> OnComplete)
+{
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	ActiveMountsLoader.UnloadAllUnmountedAsync(*this, ActiveMountEvents, MoveTemp(OnComplete));
 	ActiveMountEvents.Broadcast();
 }
 

@@ -13,7 +13,9 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
+#include "HAL/FileManagerGeneric.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformProperties.h"
@@ -440,38 +442,46 @@ void FAsyncConsumer::Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::
 namespace UE::AssetRegistry::Impl
 {
 
-TUniquePtr<FArchive> OpenReadStateFileArchive(FStringView FilePath)
+TUniquePtr<FArchive> OpenReadStateFileArchive(FStringView FilePath, uint32 BufferSize)
 {
-	// Read the entire file into memory, this is faster than serializing repeatedly from a FileReader.
-	TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*WriteToString<512>(FilePath)));
-	if (!FileReader)
+	TStringBuilder<512> FilePathSZ(InPlace, FilePath);
+	TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*FilePathSZ));
+	if (!FileHandle)
 	{
 		return TUniquePtr<FArchive>();
 	}
-	// FLargeMemoryReader can take ownership of the Data buffer; it requires that we allocate with malloc.
-	int64 Size = FileReader->TotalSize();
-	if (Size <= 0)
+	int64 FileSize = FileHandle->Size();
+	if (FileSize <= 0)
 	{
 		return TUniquePtr<FArchive>();
 	}
-	uint8* Data = static_cast<uint8*>(FMemory::Malloc(Size));
-	ON_SCOPE_EXIT
+	if (BufferSize == 0 || FileSize <= static_cast<int64>(BufferSize))
 	{
-		if (Data)
+		// Read the entire file into memory. We set BufferSize=0 and take this route by default because
+		// AssetRegistry serialization is on the critical path for starting the game in many cases, and its
+		// faster to read all at once rather than serializing repeatedly from a FileReader.
+
+		// FLargeMemoryReader can take ownership of the Data buffer; it requires that we allocate with malloc.
+		uint8* Data = static_cast<uint8*>(FMemory::Malloc(FileSize));
+		ON_SCOPE_EXIT
 		{
-			FMemory::Free(Data);
+			if (Data)
+			{
+				FMemory::Free(Data);
+			}
+		};
+		if (!FileHandle->Read(Data, FileSize))
+		{
+			return TUniquePtr<FArchive>();
 		}
-	};
-
-	FileReader->Serialize(Data, Size);
-	if (FileReader->IsError())
-	{
-		return TUniquePtr<FArchive>();
+		TUniquePtr<FArchive> Result(new FLargeMemoryReader(Data, FileSize, ELargeMemoryReaderFlags::TakeOwnership));
+		Data = nullptr; // detach Data from our call to FMemory::Free
+		return Result;
 	}
-
-	TUniquePtr<FArchive> Result(new FLargeMemoryReader(Data, Size, ELargeMemoryReaderFlags::TakeOwnership));
-	Data = nullptr; // detach Data from our call to FMemory::Free
-	return Result;
+	else
+	{
+		return MakeUnique<FArchiveFileReaderGeneric>(FileHandle.Release(), *FilePathSZ, FileSize, BufferSize);
+	}
 }
 
 FAssetProviderInitData::FAssetProviderInitData(FAssetProviderInitData&& Other)

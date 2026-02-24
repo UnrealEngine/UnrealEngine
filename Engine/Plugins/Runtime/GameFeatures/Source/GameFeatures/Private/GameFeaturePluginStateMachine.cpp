@@ -2792,11 +2792,9 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 
 		if (!UseAsyncLoading())
 		{
-			FAssetRegistryState PluginAssetRegistryState;
-			if (FAssetRegistryState::LoadFromDisk(*PluginAssetRegistry, FAssetRegistryLoadOptions(), PluginAssetRegistryState))
+			IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
+			if (AssetRegistry.ActiveMountsRegisterAndLoadFilePathSynchronous(PluginAssetRegistry))
 			{
-				IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
-				AssetRegistry.AppendState(PluginAssetRegistryState);
 				RefreshPackageLocalizationCacheForPlugin();
 			}
 			else
@@ -2809,41 +2807,59 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		}
 
 		const bool bForceSyncAssetRegistryAppend = UE::GameFeatures::CVarForceSyncAssetRegistryAppend.GetValueOnGameThread();
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, PluginAssetRegistry=MoveTemp(PluginAssetRegistry), bForceSyncAssetRegistryAppend, RefreshPackageLocalizationCacheForPlugin]
+		if (bForceSyncAssetRegistryAppend)
 		{
-			bool bSuccess = false;
-			TSharedPtr<FAssetRegistryState> PluginAssetRegistryState = MakeShared<FAssetRegistryState>();
-			if (FAssetRegistryState::LoadFromDisk(*PluginAssetRegistry, FAssetRegistryLoadOptions(), *PluginAssetRegistryState))
+			// ActiveMountsRegisterAndLoadFilePath does not support bForceSyncAssetRegistryAppend; we have to load the AssetRegistry file
+			// ourselves into an FAssetRegistryState to be able to append it on the game thread.
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, PluginAssetRegistry=MoveTemp(PluginAssetRegistry), RefreshPackageLocalizationCacheForPlugin]
 			{
-				IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
-				if (!bForceSyncAssetRegistryAppend)
+				TSharedPtr<FAssetRegistryState> PluginAssetRegistryState = MakeShared<FAssetRegistryState>();
+				bool bSuccess = FAssetRegistryState::LoadFromDisk(*PluginAssetRegistry, FAssetRegistryLoadOptions(),
+					*PluginAssetRegistryState);
+
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, PluginAssetRegistryState, bSuccess, RefreshPackageLocalizationCacheForPlugin]
 				{
-					AssetRegistry.AppendState(*PluginAssetRegistryState);
-					RefreshPackageLocalizationCacheForPlugin();
-				}
-				bSuccess = true;
-			}
+					TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting_ARComplete);
 
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, PluginAssetRegistryState, bSuccess, bForceSyncAssetRegistryAppend, RefreshPackageLocalizationCacheForPlugin]
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting_ARComplete);
+					if (!bSuccess)
+					{
+						Result = GetErrorResult(TEXT("Failed_To_Load_Plugin_AssetRegistry"));
+					}
+					else
+					{
+						IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
+						AssetRegistry.AppendState(*PluginAssetRegistryState);
+						RefreshPackageLocalizationCacheForPlugin();
+					}
 
-				if (!bSuccess)
+					CompletedSubStates |= ESubState::LoadAssetRegistry;
+					UpdateStateMachineImmediate();
+				});
+
+			}, UE::Tasks::ETaskPriority::BackgroundHigh);
+		}
+		else
+		{
+			IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
+			AssetRegistry.ActiveMountsRegisterAndLoadFilePathAsync(PluginAssetRegistry,
+				[this, RefreshPackageLocalizationCacheForPlugin](bool bSuccess)
 				{
-					Result = GetErrorResult(TEXT("Failed_To_Load_Plugin_AssetRegistry"));
-				}
-				else if (bForceSyncAssetRegistryAppend)
-				{
-					IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
-					AssetRegistry.AppendState(*PluginAssetRegistryState);
-					RefreshPackageLocalizationCacheForPlugin();
-				}
-
-				CompletedSubStates |= ESubState::LoadAssetRegistry;
-				UpdateStateMachineImmediate();
-			});
-
-		}, UE::Tasks::ETaskPriority::BackgroundHigh);
+					if (bSuccess)
+					{
+						RefreshPackageLocalizationCacheForPlugin();
+					}
+					ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, bSuccess]
+						{
+							TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting_ARComplete);
+							if (!bSuccess)
+							{
+								Result = GetErrorResult(TEXT("Failed_To_Load_Plugin_AssetRegistry"));
+							}
+							CompletedSubStates |= ESubState::LoadAssetRegistry;
+							UpdateStateMachineImmediate();
+						});
+				}, UE::Tasks::ETaskPriority::BackgroundHigh);
+		}
 	}
 
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override

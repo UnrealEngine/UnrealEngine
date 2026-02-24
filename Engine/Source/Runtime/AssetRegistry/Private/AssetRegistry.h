@@ -124,7 +124,11 @@ public:
 		UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::Default) override;
 	virtual void ActiveMountsLoadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
 		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
+	virtual void ActiveMountsReloadAllAsync(
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
 	virtual void ActiveMountsUnloadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
+	virtual void ActiveMountsUnloadAllUnmountedAsync(
 		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
 	virtual bool ActiveMountsIsLoaded(FStringView MountPointLongPackageName) override;
 	virtual bool ActiveMountsIsInProgress() override;

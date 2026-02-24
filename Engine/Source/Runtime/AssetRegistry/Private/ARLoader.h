@@ -207,8 +207,11 @@ private:
 namespace UE::AssetRegistry::Impl
 {
 
-/** Open the given AssetRegistry.bin file using the performant archive we use for loading it. */
-TUniquePtr<FArchive> OpenReadStateFileArchive(FStringView FilePath);
+/**
+ * Open the given AssetRegistry.bin file using the performant archive we use for loading it.
+ * If BufferSize == 0 or is greater than filesize, reads the entire file into an in-memory archive.
+ */
+TUniquePtr<FArchive> OpenReadStateFileArchive(FStringView FilePath, uint32 BufferSize=0);
 
 /** Which event triggered our need to register the premade AssetRegistry with the ActiveMountsLoading. */
 enum class EInitialProviderRegisterReason
@@ -283,14 +286,14 @@ public:
 	void LoadAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints,
 		TFunction<void(bool bCanceled)>&& OnComplete);
+	/** @see IAssetRegistry::ActiveMountsReloadAllAsync. Calls OnComplete(bCanceled=true) immediately if disabled. */
+	void ReloadAllAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
+		TFunction<void(bool bCanceled)>&& OnComplete);
 	/** @see IAssetRegistry::ActiveMountsUnloadAsync. Calls OnComplete(bCanceled=true) immediately if disabled. */
 	void UnloadAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints,
 		TFunction<void(bool bCanceled)>&& OnComplete);
-	/**
-	 * Checks the PackageName mounted status of all MountPoints with a registered AssetProvider, and unloads the
-	 * AssetDatas of all of the currently unmounted ones from the AssetRegistry.
-	 */
+	/** @see IAssetRegistry::ActiveMountsUnloadAllUnmountedAsync. Calls OnComplete(bCanceled=true) immediately if disabled. */
 	void UnloadAllUnmountedAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		TFunction<void(bool bCanceled)>&& OnComplete);
 	/** @see IAssetRegistry::ActiveMountsIsLoaded. */

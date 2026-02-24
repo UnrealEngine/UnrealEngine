@@ -1111,6 +1111,17 @@ public:
 	virtual void ActiveMountsLoadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
 		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) = 0;
 	/**
+	 * Requests that all AssetDatas that have been unloaded by ActiveMounts be reloaded. Calls OnComplete once the
+	 * load completes.
+	 *
+	 * @param OnComplete Optional delegate: void OnComplete(bool bCanceled). Called when the load is complete.
+	 *        bCanceled is set to true iff ActiveMountsLoading is not enabled or for any MountPoint the load failed
+	 *        or was overridden by an unload request. 
+	 *        OnComplete is called from an async thread, caller should handle thread safety in their callback.
+	 */
+	virtual void ActiveMountsReloadAllAsync(
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) = 0;
+	/**
 	 * Requests that AssetDatas under the given MountPoints (looked up via FPackageName::FindOrAddMountPoint) be
 	 * unloaded from the AssetRegistry. This is only possible for AssetDatas in the premade AssetRegistry or in an
 	 * AssetRegistry file registered via an ActiveMountsRegister function. Calls OnComplete once the unload completes.
@@ -1122,6 +1133,18 @@ public:
 	 *        OnComplete is called from an async thread, caller should handle thread safety in their callback.
 	 */
 	virtual void ActiveMountsUnloadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) = 0;
+	/**
+	 * Requests that AssetDatas under MountPoints that are available for unloading via the premade
+	 * AssetRegistry or in an AssetRegistry registered via an ActiveMountsRegister function be unloaded if they
+	 * are not currently mounted with FPackageName. Calls OnComplete once the unload completes.
+	 *
+	 * @param OnComplete Optional delegate: void OnComplete(bool bCanceled). Called when the unload is complete.
+	 *        bCanceled is set to true iff ActiveMountsLoading is not enabled or for any MountPoint the unload failed
+	 *        or was overridden by a load request. 
+	 *        OnComplete is called from an async thread, caller should handle thread safety in their callback.
+	 */
+	virtual void ActiveMountsUnloadAllUnmountedAsync(
 		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) = 0;
 	/**
 	 * Returns whether the given MountPoint (looked up via FPackageName::FindOrAddMountPoint) is loaded in the

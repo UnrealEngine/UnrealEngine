@@ -240,6 +240,8 @@ public:
 	void LoadAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints,
 		TFunction<void(bool bCanceled)>&& OnComplete);
+	void ReloadAllAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
+		TFunction<void(bool bCanceled)>&& OnComplete);
 	void UnloadAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints,
 		TFunction<void(bool bCanceled)>&& OnComplete);
