@@ -567,10 +567,13 @@ public class LogEventParserTests
 		Assert.IsNotNull(capture.Events[0].Properties);
 		KeyValuePair<string, object?>? fileProperty = capture.Events[0].Properties?.FirstOrDefault(p => p.Key == "IgnorePatternFile");
 		KeyValuePair<string, object?>? patternProperty = capture.Events[0].Properties?.FirstOrDefault(p => p.Key == "IgnorePattern");
+		KeyValuePair<string, object?>? levelProperty = capture.Events[0].Properties?.FirstOrDefault(p => p.Key == "OriginalLevel");
 		Assert.IsNotNull(fileProperty);
 		Assert.AreEqual("/workspace/Engine/Build/Horde/IgnorePatterns.txt", fileProperty.Value.Value?.ToString());
 		Assert.IsNotNull(patternProperty);
 		Assert.AreEqual(".*hello.*", patternProperty.Value.Value?.ToString());
+		Assert.IsNotNull(levelProperty);
+		Assert.AreEqual("Error", levelProperty.Value.Value?.ToString());
 	}
 
 	[TestMethod]
@@ -776,10 +779,13 @@ public class LogEventParserTests
 		Assert.IsNotNull(capture.Events[0].Properties);
 		KeyValuePair<string, object?>? fileProperty = capture.Events[0].Properties?.FirstOrDefault(p => p.Key == "IgnorePatternFile");
 		KeyValuePair<string, object?>? patternProperty = capture.Events[0].Properties?.FirstOrDefault(p => p.Key == "IgnorePattern");
+		KeyValuePair<string, object?>? levelProperty = capture.Events[0].Properties?.FirstOrDefault(p => p.Key == "OriginalLevel");
 		Assert.IsNotNull(fileProperty);
 		Assert.AreEqual("/workspace/Engine/Build/Horde/IgnorePatterns.txt", fileProperty.Value.Value?.ToString());
 		Assert.IsNotNull(patternProperty);
 		Assert.AreEqual(".*C1234.*", patternProperty.Value.Value?.ToString());
+		Assert.IsNotNull(levelProperty);
+		Assert.AreEqual("Error", levelProperty.Value.Value?.ToString());
 	}
 
 	#endregion
