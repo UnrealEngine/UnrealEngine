@@ -356,7 +356,11 @@ public:
 	void SetApplyInputDecay(const bool bInApplyInputDecay) { bApplyInputDecay = bInApplyInputDecay; }
 	bool ShouldApplyInputDecay() const { return  bApplyInputDecay; }
 
-	/** After simulation first consumes the input, clear the value doesn't persist across multiple async physics ticks */
+	/** During physics resimulation, if input is being decayed, inverse the decay value, this produces better results sometimes for some inputs like steering */
+	void SetInverseInputDecay(const bool bInInverseInputDecay) { bInverseInputDecay = bInInverseInputDecay; }
+	bool ShouldInverseInputDecay() const { return  bInverseInputDecay; }
+
+	/** After simulation first consumes the input, clear the value so that it  doesn't persist across multiple async physics ticks */
 	void SetClearAfterConsumed(const bool bInClearAfterConsumed) { bClearAfterConsumed = bInClearAfterConsumed; }
 	bool ShouldClearAfterConsumed() const { return  bClearAfterConsumed; }
 
@@ -375,12 +379,17 @@ protected:
 	UPROPERTY()
 	EModuleInputValueType ValueType = EModuleInputValueType::MBoolean;
 
+	/** During physics resimulation, apply decay for this input while it's being extrapolated */
 	UPROPERTY()
 	bool bApplyInputDecay = false;
 
+	/** During physics resimulation, if input is being decayed, inverse the decay value, this produces better results sometimes for some inputs like steering */
+	UPROPERTY()
+	bool bInverseInputDecay = false;
+
+	/** After simulation first consumes the input, clear the value so that it doesn't persist across multiple async physics ticks */
 	UPROPERTY()
 	bool bClearAfterConsumed = false;
-
 };
 
 // Supported getter specializations
@@ -510,6 +519,7 @@ struct FModuleInputSetup
 	{
 		Type = EModuleInputValueType::MBoolean;
 		bApplyInputDecay = false;
+		bInverseInputDecay = false;
 		bClearAfterConsumed = false;
 	}
 
@@ -517,6 +527,7 @@ struct FModuleInputSetup
 		: Name(InName)
 		, Type(InType)
 		, bApplyInputDecay(false)
+		, bInverseInputDecay(false)
 		, bClearAfterConsumed(false)
 	{
 	}
@@ -535,6 +546,9 @@ struct FModuleInputSetup
 	/** During physics resimulation, apply decay for this input while it's being extrapolated */
 	UPROPERTY(EditAnywhere, Category = VehicleInput)
 	bool bApplyInputDecay;
+
+	UPROPERTY(EditAnywhere, Category = VehicleInput)
+	bool bInverseInputDecay;
 
 	/** After simulation first consumes the input, clear the value doesn't persist across multiple async physics ticks */
 	UPROPERTY(EditAnywhere, Category = VehicleInput)

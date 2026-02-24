@@ -253,6 +253,7 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 	Ar.SerializeBits(&bIsNonZero, 1);
 	Ar.SerializeBits(&ValueType, 3);
 	Ar.SerializeBits(&bApplyInputDecay, 1);
+	Ar.SerializeBits(&bInverseInputDecay, 1);
 	Ar.SerializeBits(&bClearAfterConsumed, 1);
 	Ar.SerializeBits(&bHasValue, 1);
 
@@ -308,6 +309,7 @@ void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	{
 		Ar.SerializeBits(&ValueType, 3);
 		Ar.SerializeBits(&bApplyInputDecay, 1);
+		Ar.SerializeBits(&bInverseInputDecay, 1);
 		Ar.SerializeBits(&bClearAfterConsumed, 1);
 	}
 
@@ -371,6 +373,7 @@ void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 		Value = PreviousInputValue.Value;
 		ValueInt = PreviousInputValue.ValueInt;
 		bApplyInputDecay = PreviousInputValue.bApplyInputDecay;
+		bInverseInputDecay = PreviousInputValue.bInverseInputDecay;
 		bClearAfterConsumed = PreviousInputValue.bClearAfterConsumed;
 		bHasValue = PreviousInputValue.bHasValue;
 		return;
@@ -502,6 +505,9 @@ void FModuleInputValue::Decay(const float DecayAmount)
 		return;
 	}
 
+	/** Set the multiplier that that applies the decay amount, decay is passed in as for example 0.1 to decay 10 */
+	const float DecayMultiplier = bInverseInputDecay ? DecayAmount : (1.0f - DecayAmount);
+
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
@@ -514,7 +520,7 @@ void FModuleInputValue::Decay(const float DecayAmount)
 	case EModuleInputValueType::MAxis2D:
 	case EModuleInputValueType::MAxis3D:
 		// Reduce input value by DecayAmount
-		Value = (1.0f - DecayAmount) * Value;
+		Value *= DecayMultiplier;
 		break;
 	default:
 		checkf(false, TEXT("Unsupported value type for module input value!"));
@@ -610,6 +616,7 @@ void FModuleInputContainer::Initialize(TArray<FModuleInputSetup>& SetupData, FIn
 	{
 		int Index = AddInput(Setup.Type);
 		InputValues[Index].SetApplyInputDecay(Setup.bApplyInputDecay);
+		InputValues[Index].SetInverseInputDecay(Setup.bInverseInputDecay);
 		InputValues[Index].SetClearAfterConsumed(Setup.bClearAfterConsumed);
 		NameMapOut.Add(Setup.Name, Index);
 	}
