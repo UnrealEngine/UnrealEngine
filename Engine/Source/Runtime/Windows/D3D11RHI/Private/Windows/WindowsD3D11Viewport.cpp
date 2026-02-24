@@ -8,6 +8,7 @@
 #include "Misc/CommandLine.h"
 #include "Windows/IDXGISwapchainProvider.h"
 #include "Features/IModularFeatures.h"
+#include "RHIUtilities.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <dwmapi.h>
@@ -146,10 +147,10 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 				SwapChainDesc1.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 				SwapChainDesc1.Flags = GSwapChainFlags;
 
-				IDXGISwapChain1* SwapChain1 = nullptr;
+				TRefCountPtr<IDXGISwapChain1> SwapChain1;
 				HRESULT CreateSwapChainForHwndResult = DXGISwapchainProvider ?
-					DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc1, nullptr, nullptr, &SwapChain1) :
-					Factory2->CreateSwapChainForHwnd(D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc1, nullptr, nullptr, &SwapChain1);
+					DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc1, nullptr, nullptr, SwapChain1.GetInitReference()) :
+					Factory2->CreateSwapChainForHwnd(D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc1, nullptr, nullptr, SwapChain1.GetInitReference());
 
 				VERIFYD3D11RESULT_EX(CreateSwapChainForHwndResult, D3DRHI->GetDevice());
 				SwapChain = SwapChain1;
@@ -184,13 +185,17 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 			SwapChainDesc.Flags = GSwapChainFlags;
 			SwapChainDesc.Scaling = GSwapScaling;
 
-			IDXGISwapChain1* SwapChain1 = nullptr;
+			TRefCountPtr<IDXGISwapChain1> SwapChain1;
 			HRESULT CreateSwapChainForHwndResult = DXGISwapchainProvider ?
-				DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc, &FSSwapChainDesc, nullptr, &SwapChain1) :
-				Factory2->CreateSwapChainForHwnd(D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc, &FSSwapChainDesc, nullptr, &SwapChain1);
+				DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc, &FSSwapChainDesc, nullptr, SwapChain1.GetInitReference()) :
+				Factory2->CreateSwapChainForHwnd(D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc, &FSSwapChainDesc, nullptr, SwapChain1.GetInitReference());
 			if(SUCCEEDED(CreateSwapChainForHwndResult))
 			{
 				SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain.GetInitReference()));
+
+#if UE_INPUT_LATENCY_TRACKING
+				FlipStatThread = new FRHIFrameFlipStatTrackingRunnable(SwapChain1);
+#endif
 
 				RECT WindowRect = {};
 				GetWindowRect(WindowHandle, &WindowRect);

@@ -18,6 +18,7 @@ DynamicRHI.h: Dynamically bound Render Hardware Interface definitions.
 #include "Containers/ArrayView.h"
 #include "Misc/EnumClassFlags.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "RHIStats.h"
 
 class FBlendStateInitializerRHI;
 class FGraphicsPipelineStateInitializer;
@@ -43,29 +44,6 @@ struct FResourceArrayUploadInterface;
 
 typedef TArray<FScreenResolutionRHI> FScreenResolutionArray;
 using FDisplayInformationArray = TArray<FDisplayInformation>;
-
-/** Struct to provide details of swap chain flips */
-struct FRHIFlipDetails
-{
-	uint64 PresentIndex;
-	double FlipTimeInSeconds;
-	double VBlankTimeInSeconds;
-	uint64 VBlankTimeInCycles;
-
-	FRHIFlipDetails()
-		: PresentIndex(0)
-		, FlipTimeInSeconds(0)
-		, VBlankTimeInSeconds(0)
-		, VBlankTimeInCycles(0)
-	{}
-
-	FRHIFlipDetails(uint64 InPresentIndex, double InFlipTimeInSeconds, double InVBlankTimeInSeconds, uint64 InVBlankTimeInCycles)
-		: PresentIndex(InPresentIndex)
-		, FlipTimeInSeconds(InFlipTimeInSeconds)
-		, VBlankTimeInSeconds(InVBlankTimeInSeconds)
-		, VBlankTimeInCycles(InVBlankTimeInCycles)
-	{}
-};
 
 //UE_DEPRECATED(5.3, "Use the CreateShaderResourceView function that takes an FRHIBufferSRVCreateDesc.")
 struct FShaderResourceViewInitializer : public FRHIViewDesc::FBufferSRV::FInitializer

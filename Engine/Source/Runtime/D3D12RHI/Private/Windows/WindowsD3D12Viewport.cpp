@@ -172,6 +172,9 @@ void FD3D12Viewport::Init()
 	// Resize to setup mGPU correctly.
 	Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
 
+#if UE_INPUT_LATENCY_TRACKING
+	FlipStatThread = new FRHIFrameFlipStatTrackingRunnable(SwapChain1);
+#endif
 	// Tell the window to redraw when they can.
 	// @todo: For Slate viewports, it doesn't make sense to post WM_PAINT messages (we swallow those.)
 	::PostMessageW(WindowHandle, WM_PAINT, 0, 0);
@@ -179,6 +182,10 @@ void FD3D12Viewport::Init()
 
 void FD3D12Viewport::FinalDestroyInternal()
 {
+	if (FlipStatThread)
+	{
+		delete FlipStatThread;
+	}
 }
 
 void FD3D12Viewport::ClearPresentQueue()
@@ -364,23 +371,6 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 	{
 		// Ignore time spent waiting in Present. This function blocks based on GPU progress and space in the swap chain.
 		FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForGPUPresent);
-#if UE_INPUT_LATENCY_TRACKING
-		static FRHIFlipDetails LastFlipFrame;
-		static DXGI_FRAME_STATISTICS LastStats = { 0 };
-		HRESULT GetStatHR;
-		DXGI_FRAME_STATISTICS stats = { 0 };
-		while (SUCCEEDED(GetStatHR = SwapChain1->GetFrameStatistics(&stats)) && (stats.PresentCount > LastFlipFrame.PresentIndex))
-		{
-			FRHIFlipDetails NewFlipFrame;
-			NewFlipFrame.PresentIndex = stats.PresentCount;
-			NewFlipFrame.VBlankTimeInCycles = stats.SyncQPCTime.QuadPart;
-
-			RHIFrameInfoSetVsyncDetails(NewFlipFrame);
-
-			LastFlipFrame = NewFlipFrame;
-			LastStats = stats;
-		}
-#endif
 
 		HRESULT PresentHR;
 		{

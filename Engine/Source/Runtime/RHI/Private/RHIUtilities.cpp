@@ -22,11 +22,15 @@ RHIUtilities.cpp:
 #define USE_FRAME_OFFSET_THREAD 1
 
 #if UE_INPUT_LATENCY_TRACKING
-bool GVsyncInformationInsights = false;
+int32 GVsyncInformationInsights = 0;
 static FAutoConsoleVariableRef CVarVsyncInformationInsights(
 	TEXT("r.VsyncInformationInsights"),
 	GVsyncInformationInsights,
-	TEXT("Whether to show Vsync and Input events in UnrealInsights"));
+	TEXT("Whether to show Vsync and Input events in UnrealInsights:")
+	TEXT("0 - No information (default)")
+	TEXT("1 - Input / Vsync frame counter information")
+	TEXT("2 - Input / Vsync frame counter and present counter information")
+);
 
 static FRHIFrameInfo GRHIFrameInfo;
 #endif
@@ -781,6 +785,7 @@ void FRHIFrameInfo::SetVsyncDetails(const FRHIFlipDetails& NewFlipFrame)
 			{
 				//if VBlankTimeInCycles is not set we compute it from VBlankTimeInSeconds
 				uint64 VBlankTimeInCycle = (NewFlipFrame.VBlankTimeInCycles != 0) ? NewFlipFrame.VBlankTimeInCycles : ((uint64)(NewFlipFrame.VBlankTimeInSeconds / FPlatformTime::GetSecondsPerCycle64()));
+				float Hz = NewFlipFrame.Hz;
 
 				Elem.Value.VSyncCycle = VBlankTimeInCycle;
 				//LatestFrameCounter = Elem.Value.FrameIndex;
@@ -801,10 +806,31 @@ void FRHIFrameInfo::SetVsyncDetails(const FRHIFlipDetails& NewFlipFrame)
 				Elem.Value.InputLatencyMS = FPlatformTime::ToMilliseconds64(CurrentInputLatency);
 
 #if UE_INPUT_LATENCY_TRACKING
-				if (GVsyncInformationInsights)
+				if (GVsyncInformationInsights == 1)
+				{
+					TRACE_BOOKMARK_CYCLES(Elem.Value.InputCycle, TEXT("Input Frame: %" UINT64_FMT), LatestFrameCounter)
+
+					if (Hz)
+					{
+						TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync (%.2f Hz) Frame: %" UINT64_FMT), Hz, LatestFrameCounter)
+					}
+					else
+					{
+						TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync Frame: %" UINT64_FMT), LatestFrameCounter)
+					}
+				}
+				else if (GVsyncInformationInsights == 2)
 				{
 					TRACE_BOOKMARK_CYCLES(Elem.Value.InputCycle, TEXT("Input P:%" UINT64_FMT " F:%" UINT64_FMT), Elem.Value.PresentCounter, LatestFrameCounter)
-					TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%" UINT64_FMT " F:%" UINT64_FMT " Lat:%.2f"), Elem.Value.PresentCounter, LatestFrameCounter, Elem.Value.InputLatencyMS)
+
+					if (Hz)
+					{
+						TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync (%.2f Hz) P:%" UINT64_FMT " F:%" UINT64_FMT " Lat:%.2f"), Hz, Elem.Value.PresentCounter, LatestFrameCounter, Elem.Value.InputLatencyMS)
+					}
+					else
+					{
+						TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%" UINT64_FMT " F:%" UINT64_FMT " Lat:%.2f"), Elem.Value.PresentCounter, LatestFrameCounter, Elem.Value.InputLatencyMS)
+					}
 				}
 #endif
 				break;

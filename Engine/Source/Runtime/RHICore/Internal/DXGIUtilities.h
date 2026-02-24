@@ -5,6 +5,9 @@
 #include "HAL/Platform.h"
 
 #if PLATFORM_MICROSOFT
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+#include "Templates/RefCounting.h"
 
 #ifndef RHICORE_PLATFORM_DXGI_H
 	#error "Platform needs to define RHICORE_PLATFORM_DXGI_H"
@@ -492,5 +495,32 @@ namespace UE::DXGIUtilities
 		}
 	}
 } // UE::DXGIUtilities
+
+#if PLATFORM_WINDOWS
+
+class FRHIFrameFlipStatTrackingRunnable : public FRunnable
+{
+	FRunnableThread* Thread = nullptr;
+	TRefCountPtr<IDXGISwapChain1> SwapChain1;
+	bool bInitialized = false;
+	bool bRun = false;
+
+	FRHIFrameFlipStatTrackingRunnable(const FRHIFrameFlipStatTrackingRunnable&) = delete;
+	FRHIFrameFlipStatTrackingRunnable& operator=(const FRHIFrameFlipStatTrackingRunnable&) = delete;
+	FRHIFrameFlipStatTrackingRunnable(FRHIFrameFlipStatTrackingRunnable&&) = delete;
+	FRHIFrameFlipStatTrackingRunnable& operator=(FRHIFrameFlipStatTrackingRunnable&&) = delete;
+
+	RHICORE_API virtual uint32 Run() override;
+	RHICORE_API virtual void Stop() override;
+	
+	RHICORE_API void StartThread();
+	RHICORE_API void StopThread();
+
+public:
+	RHICORE_API FRHIFrameFlipStatTrackingRunnable(TRefCountPtr<IDXGISwapChain1> InSwapChain1);
+	RHICORE_API ~FRHIFrameFlipStatTrackingRunnable();
+};
+
+#endif //PLATFORM_WINDOWS
 
 #endif // PLATFORM_MICROSOFT

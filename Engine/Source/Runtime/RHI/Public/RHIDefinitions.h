@@ -1767,3 +1767,31 @@ struct FShaderCodeValidationUBSize
 	uint16 BindPoint;
 	uint32 Size;
 };
+
+/** Struct to provide details of swap chain flips */
+struct FRHIFlipDetails
+{
+	uint64 PresentIndex;
+	double FlipTimeInSeconds;
+	double VBlankTimeInSeconds;
+	uint64 VBlankTimeInCycles;
+	float Hz;
+
+	FRHIFlipDetails()
+		: PresentIndex(0)
+		, FlipTimeInSeconds(0)
+		, VBlankTimeInSeconds(0)
+		, VBlankTimeInCycles(0)
+		, Hz(0.f)
+	{
+	}
+
+	FRHIFlipDetails(uint64 InPresentIndex, double InFlipTimeInSeconds, double InVBlankTimeInSeconds, uint64 InVBlankTimeInCycles, float InHz)
+		: PresentIndex(InPresentIndex)
+		, FlipTimeInSeconds(InFlipTimeInSeconds)
+		, VBlankTimeInSeconds(InVBlankTimeInSeconds)
+		, VBlankTimeInCycles(InVBlankTimeInCycles)
+		, Hz(InHz)
+	{
+	}
+};
