@@ -45,12 +45,13 @@ namespace ProjectLauncher
 		void RefreshAllLogMessages();
 		int32 GetNumFilteredMessages() const { return NumFilteredMessages; }
 	protected:
-		TArray<TSharedRef<class IRun>> GetRun(TSharedPtr<FLaunchLogMessage> Message) const;
+		TArray<TSharedRef<class IRun>> GetRun(TSharedPtr<FLaunchLogMessage> Message);
+		bool ParseUATCommand( const TCHAR*& CommandLinePtr, FTextRange& TextRange ) const;
 
 		FTextBlockStyle MessageStyle;
-		FTextBlockStyle DisplayStyle;
 		FTextBlockStyle WarningStyle;
 		FTextBlockStyle ErrorStyle;
+		TArray<FTextBlockStyle> DisplayStyles;
 
 		const TSharedRef<ProjectLauncher::FModel> Model;
 		TSpscQueue<TSharedPtr<FLaunchLogMessage>> PendingMessages;
@@ -58,6 +59,7 @@ namespace ProjectLauncher
 		FString LogFilterString;
 		FTextLayout* TextLayout;
 		int32 NumFilteredMessages = 0;
+		int32 DisplayStyleIndex = 0;
 
 	};
 }
