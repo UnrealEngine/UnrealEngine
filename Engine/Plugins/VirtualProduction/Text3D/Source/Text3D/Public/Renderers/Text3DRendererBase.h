@@ -13,7 +13,7 @@ class UText3DComponent;
  * Base class for a rendering implementation of Text3D
  * The whole rendering logic should be encapsulated into an instance of this class
  */
-UCLASS(MinimalAPI, Abstract)
+UCLASS(MinimalAPI, Abstract, BlueprintType)
 class UText3DRendererBase : public UObject
 {
 	GENERATED_BODY()
@@ -48,19 +48,19 @@ public:
 
 protected:
 	/** Create and setup the implementation components, called on load or creation */
-	virtual void OnCreate() PURE_VIRTUAL(UText3DRenderingImplementationBase::OnCreate, );
+	virtual void OnCreate() PURE_VIRTUAL(UText3DRendererBase::OnCreate, );
 
 	/** Update rendering state of text characters, called when render state is outdated */
-	virtual void OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) PURE_VIRTUAL(UText3DRenderingImplementationBase::OnUpdate, );
+	virtual void OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) PURE_VIRTUAL(UText3DRendererBase::OnUpdate, );
 
 	/** Clear rendering state and remove all visible characters */
-	virtual void OnClear() PURE_VIRTUAL(UText3DRenderingImplementationBase::OnClear, );
+	virtual void OnClear() PURE_VIRTUAL(UText3DRendererBase::OnClear, );
 
 	/** Destroy and clean the implementation components, called on destroy or deactivation */
-	virtual void OnDestroy() PURE_VIRTUAL(UText3DRenderingImplementationBase::OnDestroy, );
+	virtual void OnDestroy() PURE_VIRTUAL(UText3DRendererBase::OnDestroy, );
 
 	/** Calculate the bounds of the rendered text */
-	virtual FBox OnCalculateBounds() const PURE_VIRTUAL(UText3DRenderingImplementationBase::OnCalculateBounds, return FBox(ForceInitToZero); );
+	virtual FBox OnCalculateBounds() const PURE_VIRTUAL(UText3DRendererBase::OnCalculateBounds, return FBox(ForceInitToZero); );
 
 #if WITH_EDITOR
 	void BindDebugDelegate();

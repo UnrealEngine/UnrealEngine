@@ -22,7 +22,7 @@ enum class EText3DExtensionResult : uint8
  * Extensions are piece of data and logic needed to render Text3D that can be reused by multiple renderers,
  * they execute once during every renderer update at the right moment
  */
-UCLASS(MinimalAPI, Abstract)
+UCLASS(MinimalAPI, Abstract, BlueprintType)
 class UText3DExtensionBase : public UObject
 {
 	GENERATED_BODY()
