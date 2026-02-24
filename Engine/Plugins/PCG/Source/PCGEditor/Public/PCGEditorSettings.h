@@ -42,6 +42,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Builder)
 	TSoftObjectPtr<UPCGBuilderSettings> DefaultBuilderSetting;
 
+	/** Actor classes to ignore for the PCG Level to Asset export */
+	UPROPERTY(EditAnywhere, config, Category = "PCG Level to Asset", meta=(DisplayName = "Excluded Actor Classes"))
+	TArray<TSubclassOf<AActor>> PCGLevelToAssetExcludedActorClasses;
+
 	/** [EXPERIMENTAL] Whether to automatically refresh components that use GPU Static Mesh Spawners when materials are modified. Temporary workaround for
 	* issues where instances can be lost.
 	* Note: This setting is subject to change/removal without deprecation.
