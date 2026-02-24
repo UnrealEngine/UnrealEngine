@@ -2596,7 +2596,6 @@ void FVirtualTextureSystem::GatherFeedbackRequests(FConcurrentLinearBulkObjectAl
 		Parameters.UniquePageList = MergedUniquePageList;
 		Parameters.FeedbackSize = FeedbackResult.Size;
 
-		Parameters.UniquePageList->Initialize();
 		FeedbackAnalysisTask(Parameters);
 	}
 
@@ -2625,6 +2624,7 @@ void FVirtualTextureSystem::GatherFeedbackRequests(FConcurrentLinearBulkObjectAl
 			Parameters.RequestBuffer = PageRequestPlaybackBuffer.GetData();
 			Parameters.NumRequests = PageRequestPlaybackBuffer.Num();
 			Parameters.UniquePageList = Allocator.Create<FUniquePageList>();
+			Parameters.UniquePageList->Initialize();
 
 			AddRequestedTilesTask(Parameters);
 			MergedUniquePageList->MergePages(Parameters.UniquePageList);
