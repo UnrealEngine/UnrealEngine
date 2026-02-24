@@ -1686,6 +1686,10 @@ namespace EpicGames.MCP.Automation
 			// The destination manifest can have a different set of tags associated with the alias.
 			public Dictionary<string, List<string>> SourceManifestAliases;
 			public Dictionary<string, List<string>> DestinationManifestAliases;
+
+			// Some tags can be ignored during tag matching
+			public List<string> SourceTagsToIgnore;
+			public List<string> DestinationTagsToIgnore;
 			
 			// If generating with a custom optimized delta, specify it here.
 			public string DeltaFilenameTrailer;
