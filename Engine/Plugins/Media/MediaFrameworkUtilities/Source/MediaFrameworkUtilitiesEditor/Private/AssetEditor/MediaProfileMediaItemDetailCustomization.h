@@ -22,6 +22,7 @@
 
 #define LOCTEXT_NAMESPACE "FMediaProfileMediaItemDetailCustomization"
 
+class UMediaPlayer;
 class FStructOnScopeStructureDataProvider;
 
 /**
@@ -336,12 +337,24 @@ public:
 		: FMediaProfileMediaItemDetailCustomization(InMediaProfileEditor, InMediaProfile, InOnObjectsChanged)
 	{ }
 
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	
 private:
 	virtual FText GetMediaItemTypeText() const override;
 	virtual void RegisterMediaTypeSection(FPropertyEditorModule& PropertyModule, const FName& MediaTypeCategory) override;
 	virtual FText GetMediaObjectLabel(UMediaSource* InMediaObject) const override;
 	virtual void SetMediaObjectLabel(UMediaSource* InMediaObject, const FText& InLabel) override;
 	virtual void SetMediaObject(UMediaSource* InOriginalMediaObject, UMediaSource* InNewMediaObject) override;
+
+	/** Gets whether the properties of the media player that is playing the media source should be displayed in the details panel */
+	bool ShowMediaPlayerOptions(UMediaSource* InSource) const;
+
+	/** Adds appropraite media player properties to the details panel of the media source being displayed */
+	void AddMediaPlayerProperties(UMediaSource* InMediaSource, IDetailLayoutBuilder& DetailBuilder);
+
+private:
+	/** Weak pointer to the media player of the media source being customized */
+	TWeakObjectPtr<UMediaPlayer> SourceMediaPlayer;
 };
 
 /**

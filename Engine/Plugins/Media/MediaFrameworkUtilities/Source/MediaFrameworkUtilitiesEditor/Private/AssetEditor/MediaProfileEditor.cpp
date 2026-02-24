@@ -487,8 +487,8 @@ void FMediaProfileEditor::OnSelectedMediaItemsChanged(const TArray<int32>& Selec
 		return;
 	}
 
-	DetailsPanel->SetSelectedMediaItems(SelectedMediaSources, SelectedMediaOutputs);
 	ViewportPanel->SetSelectedMediaItems(SelectedMediaSources, SelectedMediaOutputs);
+	DetailsPanel->SetSelectedMediaItems(SelectedMediaSources, SelectedMediaOutputs);
 }
 
 void FMediaProfileEditor::OnMapChange(uint32 InMapFlags)

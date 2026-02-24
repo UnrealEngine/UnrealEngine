@@ -715,24 +715,28 @@ int32 FWmfMediaTracks::GetNumTrackFormats(EMediaTrackType TrackType, int32 Track
 		{
 			return AudioTracks[TrackIndex].Formats.Num();
 		}
+		break;
 
 	case EMediaTrackType::Metadata:
 		if (MetadataTracks.IsValidIndex(TrackIndex))
 		{
 			return 1;
 		}
+		break;
 
 	case EMediaTrackType::Caption:
 		if (CaptionTracks.IsValidIndex(TrackIndex))
 		{
 			return 1;
 		}
+		break;
 
 	case EMediaTrackType::Video:
 		if (VideoTracks.IsValidIndex(TrackIndex))
 		{
 			return VideoTracks[TrackIndex].Formats.Num();
 		}
+		break;
 
 	default:
 		break; // unsupported track type
