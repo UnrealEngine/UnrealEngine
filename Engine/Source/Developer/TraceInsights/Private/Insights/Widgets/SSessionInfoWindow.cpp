@@ -684,6 +684,11 @@ FText SSessionInfoWindow::GetModulesText() const
 		ModuleService->GetAvailableModulesEx(Modules);
 	}
 
+	Modules.Sort([](const TraceServices::FModuleInfoEx& LHS, const TraceServices::FModuleInfoEx& RHS)
+		{
+			return FCString::Strcmp(LHS.Info.DisplayName, RHS.Info.DisplayName) < 0;
+		});
+
 	bool bIsFirst = true;
 	for (const TraceServices::FModuleInfoEx& Module : Modules)
 	{
