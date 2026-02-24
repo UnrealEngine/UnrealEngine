@@ -38,7 +38,7 @@ private:
 	float LocalRotationAxisLength = 0.f;
 	
 	UPROPERTY(config)
-	float LocalRotationAxisThickness = 0.1f;
+	float LocalRotationAxisThickness = 0.f;
 
 	UPROPERTY(config)
 	bool bShowAllLocalRotationAxes = false;
