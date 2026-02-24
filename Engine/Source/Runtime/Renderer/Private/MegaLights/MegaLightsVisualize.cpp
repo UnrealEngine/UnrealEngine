@@ -21,13 +21,12 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVisualize(
 	TEXT("5  - Shading Confidence\n")
 	TEXT("6  - Num Frames Accumulated\n")
 	TEXT("7  - Upsample Mask\n")
-	TEXT("8  - Valid History\n")
-	TEXT("9  - Diffuse Demodulate\n")
-	TEXT("10 - Specular Demodulate\n")
-	TEXT("11 - Diffuse Sdt Dev\n")
-	TEXT("12 - Specular Sdt Dev\n")
-	TEXT("13 - Diffuse History Clamp\n")
-	TEXT("14 - Specular History Clamp"),
+	TEXT("8  - Diffuse Demodulate\n")
+	TEXT("9  - Specular Demodulate\n")
+	TEXT("10 - Diffuse Sdt Dev\n")
+	TEXT("11 - Specular Sdt Dev\n")
+	TEXT("12 - Diffuse History Clamp\n")
+	TEXT("13 - Specular History Clamp"),
 	ECVF_RenderThreadSafe
 );
 
@@ -383,15 +382,11 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 				break;
 
 			case MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED:
-				LabelText = TEXT("Num Frames Accumulated");
+				LabelText = TEXT("Num Frames Accumulated, Red - invalid history, Yellow - first frame");
 				break;
 
 			case MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK:
-				LabelText = TEXT("Upsample Mask, Black - invalid pixels this frame");
-				break;
-
-			case MEGA_LIGHTS_VISUALIZE_VALID_HISTORY:
-				LabelText = TEXT("Valid History");
+				LabelText = TEXT("Upsample Mask, Black - invalid pixels");
 				break;
 
 			case MEGA_LIGHTS_VISUALIZE_DIFFUSE_DEMODULATE:
@@ -497,8 +492,8 @@ FScreenPassTexture MegaLights::AddVisualizePass(
 			const int32 VisualizeTiles[] = { 
 				MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK, MEGA_LIGHTS_VISUALIZE_DIFFUSE_DEMODULATE, MEGA_LIGHTS_VISUALIZE_SPECULAR_DEMODULATE, MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP,
 				MEGA_LIGHTS_VISUALIZE_SHADING_CONFIDENCE, -1, -1, MEGA_LIGHTS_VISUALIZE_SPECULAR_HISTORY_CLAMP,
-				MEGA_LIGHTS_VISUALIZE_VALID_HISTORY, -1, -1, MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV,
-				MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED, -1, -1, MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV
+				MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED, -1, -1, MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV,
+				-1, -1, -1, MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV
 			};
 
 			for (int32 TileIndex = 0; TileIndex < UE_ARRAY_COUNT(VisualizeTiles); ++TileIndex)

@@ -215,7 +215,7 @@ void DenoiserSpatialCS(
 						NormalizedDiffuseStdDev,
 						NormalizedSpecularStdDev,
 						DisocclusionFactor,
-						(PackedW + 0.5) / 255.0);
+						(PackedW + 0.5) / 4.0);
 				}
 				#endif
 

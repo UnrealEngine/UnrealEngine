@@ -59,78 +59,83 @@ void MegaLightsVisualizeCS(
 			OutputColor = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
 		}
 
-		if (Material.IsValid())
+		float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[GBufferCoord]);
+		float ShadingConfidence = ShadingConfidenceTexture[GBufferCoord];
+		float4 TemporalFilter = VisualizeTemporalFilterTexture[GBufferCoord];
+
+		float4 SpatialFilter = VisualizeSpatialFilterTexture[GBufferCoord];
+		float NormalizedDiffuseStdDev = SpatialFilter.x;
+		float NormalizedSpecularStdDev = SpatialFilter.y;
+		float DisocclusionFactor = SpatialFilter.z;
+
+		uint SpatialFilterPackedW = uint(clamp(SpatialFilter.w * 4.0, 0.0, 3.0));
+		bool bFilterDiffuse = SpatialFilterPackedW & 0x1;
+		bool bFilterSpecular = SpatialFilterPackedW & 0x2;
+
+		if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SHADING_CONFIDENCE && Material.IsValid())
 		{
-			float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[GBufferCoord]);
-			float ShadingConfidence = ShadingConfidenceTexture[GBufferCoord];
-			float4 TemporalFilter = VisualizeTemporalFilterTexture[GBufferCoord];
-
-			float4 SpatialFilter = VisualizeSpatialFilterTexture[GBufferCoord];
-			float NormalizedDiffuseStdDev = SpatialFilter.x;
-			float NormalizedSpecularStdDev = SpatialFilter.y;
-			float DisocclusionFactor = SpatialFilter.z;
-			bool bFilterDiffuse = uint(SpatialFilter.w * 255.0) & 0x1;
-			bool bFilterSpecular = uint(SpatialFilter.w * 255.0) & 0x2;
-
-			if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SHADING_CONFIDENCE)
+			OutputColor = ShadingConfidence;
+		}
+		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED)
+		{
+			if (NumFramesAccumulated == 0.0)
 			{
-			
-				OutputColor = ShadingConfidence;
+				OutputColor = float3(1, 0, 0);
 			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_NUM_FRAMES_ACCUMULATED)
+			else if (NumFramesAccumulated <= 1.01)
+			{
+				OutputColor = float3(1, 1, 0);
+			}
+			else
 			{
 				OutputColor = (NumFramesAccumulated - 1.0) / TemporalMaxFramesAccumulated;
 			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK)
-			{
-				OutputColor = TemporalFilter.z;
-			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_VALID_HISTORY)
-			{
-				OutputColor = TemporalFilter.w;
-			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_DEMODULATE)
-			{
-				OutputColor = pow(Factors.Diffuse, 1/2.2);
-			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SPECULAR_DEMODULATE)
-			{
-				OutputColor = pow(Factors.Specular, 1/2.2);
-			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV)
-			{
-				OutputColor = NormalizedDiffuseStdDev;
+		}
+		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK)
+		{
+			OutputColor = TemporalFilter.z;
+		}
+		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_DEMODULATE)
+		{
+			OutputColor = pow(Factors.Diffuse, 1/2.2);
+		}
+		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SPECULAR_DEMODULATE)
+		{
+			OutputColor = pow(Factors.Specular, 1/2.2);
+		}
+		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_STD_DEV && Material.IsValid())
+		{
+			OutputColor = NormalizedDiffuseStdDev;
 
-				if (DisocclusionFactor > 0.0)
-				{
-					OutputColor = float3(DisocclusionFactor, 0, 0);
-				}
-				else if (bFilterDiffuse)
-				{
-					OutputColor = float3(0, 0, 1);
-				}
-			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV)
+			if (DisocclusionFactor > 0.0)
 			{
-				OutputColor = NormalizedSpecularStdDev;
+				OutputColor = float3(DisocclusionFactor, 0, 0);
+			}
+			else if (bFilterDiffuse)
+			{
+				OutputColor = float3(0, 0, 1);
+			}
+		}
+		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV && Material.IsValid())
+		{
+			OutputColor = NormalizedSpecularStdDev;
 
-				if (DisocclusionFactor > 0.0)
-				{
-					OutputColor = float3(DisocclusionFactor, 0, 0);
-				}
-				else if (bFilterSpecular)
-				{
-					OutputColor = float3(0, 0, 1);
-				}
-			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP)
+			if (DisocclusionFactor > 0.0)
 			{
-				OutputColor = TemporalFilter.x;
+				OutputColor = float3(DisocclusionFactor, 0, 0);
 			}
-			else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SPECULAR_HISTORY_CLAMP)
+			else if (bFilterSpecular)
 			{
-				OutputColor = TemporalFilter.y;
+				OutputColor = float3(0, 0, 1);
 			}
+		}
+		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP)
+		{
+			OutputColor = TemporalFilter.x;
+		}
+		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SPECULAR_HISTORY_CLAMP)
+		{
+			OutputColor = TemporalFilter.y;
 		}
 
 		RWSceneColor[OutputScreenCoord] = OutputColor;

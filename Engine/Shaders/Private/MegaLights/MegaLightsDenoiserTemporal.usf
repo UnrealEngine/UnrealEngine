@@ -38,7 +38,7 @@ Texture2D<float4> MegaLightsNormalAndShading;
 Texture2D<half3> DiffuseLightingHistoryTexture;
 Texture2D<half3> SpecularLightingHistoryTexture;
 Texture2D<half4> LightingMomentsHistoryTexture;
-Texture2D<half> NumFramesAccumulatedHistoryTexture;
+Texture2D<UNORM half> NumFramesAccumulatedHistoryTexture;
 Texture2D<uint> EncodedHistoryScreenCoordTexture;
 Texture2D<uint> PackedPixelDataTexture;
 
@@ -119,20 +119,6 @@ half2 UnpackDiffuseAndSpecularWeight(PACKED_LIGHTING_TYPE Packed)
 	return Weight;
 }
 
-bool2 IsDiffuseAndSpecularValid(LIGHTING_TYPE Lighting)
-{
-	half2 LightingRed = half2(dpv_lo(Lighting).x, dpv_hi(Lighting).x);
-
-#if PLATFORM_SUPPORTS_REAL_TYPES
-	uint16_t2 LightingRedU = asuint16(LightingRed);
-	uint16_t2 SignBitMask = 0x8000;
-#else
-	uint2 LightingRedU = asuint(LightingRed);
-	uint2 SignBitMask = 0x80000000;
-#endif
-	return (LightingRedU & SignBitMask) == 0;
-}
-
 // Compute local neighborhood statistics
 void GetNeighborhood(
 	uint2 LocalCoord,
@@ -140,8 +126,6 @@ void GetNeighborhood(
 	inout FNeighborhood Neighborhood,
 	inout FShaderPrintContext DebugContext)
 {
-	bool2 bValidCenter = IsDiffuseAndSpecularValid(CenterSample);
-
 	half2 WeightSum = half2(1.0, 1.0);
 	LIGHTING_TYPE SampleSum = CenterSample;
 	LIGHTING_TYPE SampleSqSum = CenterSample * CenterSample;
@@ -218,8 +202,8 @@ void DenoiserTemporalCS(
 		{
 			uint2 DownsampledResolveCoord = (GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy) / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y) + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
 			uint2 ResolvedCoord = DownsampledScreenCoordToScreenCoord(DownsampledResolveCoord);
-			
-			LIGHTING_TYPE ResolvedYCoCg = -0.0;
+
+			LIGHTING_TYPE ResolvedYCoCg = 0.0;
 			half2 Weight = 0.0;
 
 			// Skip corners as they will be also skiped in GetNeighborhood()
@@ -229,11 +213,11 @@ void DenoiserTemporalCS(
 				half3 DiffuseSample = ResolvedDiffuseLighting[ResolvedCoord];
 				half3 SpecularSample = ResolvedSpecularLighting[ResolvedCoord];
 
-				half4 DiffuseW = select(IsLightingValid(DiffuseSample), half4(LumenRGBToYCoCg(DiffuseSample / LIGHTING_EXTRA_EXPOSURE), 1.0), -0.0);
-				half4 SpecularW = select(IsLightingValid(SpecularSample), half4(LumenRGBToYCoCg(SpecularSample / LIGHTING_EXTRA_EXPOSURE), 1.0), -0.0);
+				half4 DiffuseW = select(IsLightingValid(DiffuseSample), half4(LumenRGBToYCoCg(DiffuseSample / LIGHTING_EXTRA_EXPOSURE), 1.0), 0.0);
+				half4 SpecularW = select(IsLightingValid(SpecularSample), half4(LumenRGBToYCoCg(SpecularSample / LIGHTING_EXTRA_EXPOSURE), 1.0), 0.0);
 
 				// Remove outliers
-				SpecularW = select(SpecularW.x < sqrt(half(MaxHalfFloat)), SpecularW, -0.0);
+				SpecularW = select(SpecularW.x < sqrt(half(MaxHalfFloat)), SpecularW, 0.0);
 
 				ResolvedYCoCg = dpv_interleave_registers(DiffuseW.xyz, SpecularW.xyz);
 				Weight = half2(DiffuseW.w, SpecularW.w);
@@ -247,18 +231,21 @@ void DenoiserTemporalCS(
 
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
+		bool bResolvedLightingValid = false;
 		LIGHTING_TYPE ResolvedLighting;
 
 	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
 		// We can load directly from LDS when downsampling is disabled
 		PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.y + SHARED_TILE_BORDER][GroupThreadId.x + SHARED_TILE_BORDER];
+		bResolvedLightingValid = UnpackDiffuseAndSpecularWeight(PackedLighting).x > 0.0;
 		ResolvedLighting = UnpackDiffuseAndSpecular(PackedLighting);
 	#else
 		half3 CenterDiffuse = ResolvedDiffuseLighting[ScreenCoord];
 		half3 CenterSpecular = ResolvedSpecularLighting[ScreenCoord];
 			
-		CenterDiffuse = select(IsLightingValid(CenterDiffuse), LumenRGBToYCoCg(CenterDiffuse / LIGHTING_EXTRA_EXPOSURE), -0.0);
-		CenterSpecular = select(IsLightingValid(CenterSpecular), LumenRGBToYCoCg(CenterSpecular / LIGHTING_EXTRA_EXPOSURE), -0.0);
+		bResolvedLightingValid = IsLightingValid(CenterDiffuse);
+		CenterDiffuse = select(bResolvedLightingValid, LumenRGBToYCoCg(CenterDiffuse / LIGHTING_EXTRA_EXPOSURE), 0.0);
+		CenterSpecular = select(bResolvedLightingValid, LumenRGBToYCoCg(CenterSpecular / LIGHTING_EXTRA_EXPOSURE), 0.0);
 
 		ResolvedLighting = dpv_interleave_registers(CenterDiffuse, CenterSpecular);
 	#endif
@@ -281,19 +268,18 @@ void DenoiserTemporalCS(
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 		uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 		
+		half NumFramesAccumulated = 0.0;
 		half4 VisualizeTemporalFilter = 0.0;
 		half3 DiffuseLighting = INVALID_LIGHTING;
 		half3 SpecularLighting = INVALID_LIGHTING;
 		half2 DiffuseMoments = 0.0;
 		half2 SpecularMoments = 0.0;
 
-		bool bLightingValid = IsDiffuseAndSpecularValid(ResolvedLighting).x;
-		half NumFramesAccumulated = bLightingValid ? 1.0 : 0.0;
-		VisualizeTemporalFilter.z = bLightingValid ? 1.0 : 0.0;
-
 		bool bThisPixelValid = PackedPixelData.IsValid();
 		if (bThisPixelValid)
 		{
+			VisualizeTemporalFilter.z = bResolvedLightingValid ? 1.0 : 0.0;
+
 		#if VALID_HISTORY
 			bool bAnyHistoryValid = PackedPixelData.AnyHistoryValid();
 			if (bAnyHistoryValid)
@@ -328,8 +314,8 @@ void DenoiserTemporalCS(
 						Print(DebugContext, TEXT("HistoryWeights      : "));
 						Print(DebugContext, HistoryWeights, FontValue);
 						Newline(DebugContext);
-						Print(DebugContext, TEXT("LightingValid       : "));
-						Print(DebugContext, bLightingValid ? 1u : 0u, FontValue);
+						Print(DebugContext, TEXT("ResolvedLightinValid: "));
+						Print(DebugContext, bResolvedLightingValid ? 1u : 0u, FontValue);
 					}
 
 					// At least one history neighbor must be valid or this pixel will have INVALID_PACKED_PIXEL_DATA
@@ -372,7 +358,7 @@ void DenoiserTemporalCS(
 						half DiffuseConfidence = 1.0;
 						half SpecularConfidence = 1.0;
 
-						if (bLightingValid)
+						if (bResolvedLightingValid)
 						{
 							FNeighborhood Neighborhood;
 							GetNeighborhood(GroupThreadId.xy, ResolvedLighting, Neighborhood, DebugContext);
@@ -434,6 +420,11 @@ void DenoiserTemporalCS(
 							half SpecularAlpha = 1.0 / SpecularNumFramesAccumulated;
 							SpecularLighting = lerp(ClampedHistorySpecularLighting, SpecularLighting, SpecularAlpha);
 							SpecularMoments = lerp(HistorySpecularMoments, SpecularMoments, SpecularAlpha);
+
+							// Need to stochastic float quantization as we are slowly blending current data with history through a low precision render target
+							const float QuantizationRand = InterleavedGradientNoise(ScreenCoord, MegaLightsStateFrameIndex);
+							DiffuseLighting = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
+							SpecularLighting = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
 						}
 						else
 						{
@@ -446,18 +437,6 @@ void DenoiserTemporalCS(
 
 							NumFramesAccumulated = NumFramesAccumulatedHistory;
 						}
-
-					#if PLATFORM_SUPPORTS_REAL_TYPES
-						DiffuseLighting = select((asuint16(DiffuseLighting) & 0x7C00) != 0x7C00, DiffuseLighting, 0.0);
-						SpecularLighting = select((asuint16(SpecularLighting) & 0x7C00) != 0x7C00, SpecularLighting, 0.0);
-						DiffuseMoments = select((asuint16(DiffuseMoments) & 0x7C00) != 0x7C00, DiffuseMoments, 0.0);
-						SpecularMoments = select((asuint16(SpecularMoments) & 0x7C00) != 0x7C00, SpecularMoments, 0.0);
-					#else
-						DiffuseLighting = MakeFinite(DiffuseLighting);
-						SpecularLighting = MakeFinite(SpecularLighting);
-						DiffuseMoments = MakeFinite(DiffuseMoments);
-						SpecularMoments = MakeFinite(SpecularMoments);
-					#endif
 
 						if (DebugContext.bIsActive)
 						{
@@ -503,37 +482,33 @@ void DenoiserTemporalCS(
 					Print(DebugContext, TEXT("History not valid."), FontDarkRed);
 				}
 
-				bool2 bValidCenter = IsDiffuseAndSpecularValid(ResolvedLighting);
-
-				if (bValidCenter.x)
+				if (bResolvedLightingValid)
 				{
+					NumFramesAccumulated = 1.0;
+
 					DiffuseLighting = LumenYCoCgToRGB(dpv_lo(ResolvedLighting) * LIGHTING_EXTRA_EXPOSURE);
-					half DiffuseLuminance = dot(DiffuseLighting, half3(LuminanceFactors()));
-					DiffuseMoments = half2(DiffuseLuminance, min(DiffuseLuminance * DiffuseLuminance, half(MaxHalfFloat)));
-				}
-				else
-				{
-					DiffuseLighting = 0.0;
-					DiffuseMoments = 0.0;
-				}
-
-				if (bValidCenter.y)
-				{
 					SpecularLighting = LumenYCoCgToRGB(dpv_hi(ResolvedLighting) * LIGHTING_EXTRA_EXPOSURE);
+
+					half DiffuseLuminance = dot(DiffuseLighting, half3(LuminanceFactors()));
 					half SpecularLuminance = dot(SpecularLighting, half3(LuminanceFactors()));
+
+					DiffuseMoments = half2(DiffuseLuminance, min(DiffuseLuminance * DiffuseLuminance, half(MaxHalfFloat)));
 					SpecularMoments = half2(SpecularLuminance, min(SpecularLuminance * SpecularLuminance, half(MaxHalfFloat)));
-				}
-				else
-				{
-					SpecularLighting = 0.0;
-					SpecularMoments = 0.0;
 				}
 			}
 
-			const uint Random = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).x;
-			const float QuantizationRand = Rand16ToFloat(Random);
-			DiffuseLighting = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
-			SpecularLighting = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
+			// Make sure we don't propagate any NaN/INF into history
+		#if PLATFORM_SUPPORTS_REAL_TYPES
+			DiffuseLighting = select((asuint16(DiffuseLighting) & 0x7C00) != 0x7C00, DiffuseLighting, 0.0);
+			SpecularLighting = select((asuint16(SpecularLighting) & 0x7C00) != 0x7C00, SpecularLighting, 0.0);
+			DiffuseMoments = select((asuint16(DiffuseMoments) & 0x7C00) != 0x7C00, DiffuseMoments, 0.0);
+			SpecularMoments = select((asuint16(SpecularMoments) & 0x7C00) != 0x7C00, SpecularMoments, 0.0);
+		#else
+			DiffuseLighting = MakeFinite(DiffuseLighting);
+			SpecularLighting = MakeFinite(SpecularLighting);
+			DiffuseMoments = MakeFinite(DiffuseMoments);
+			SpecularMoments = MakeFinite(SpecularMoments);
+		#endif
 		}
 		else if (DebugContext.bIsActive)
 		{
@@ -567,7 +542,7 @@ RWTexture2D<float3> RWSpecularLighting;
 RWTexture2D<UNORM float> RWNumFramesAccumulated;
 
 /**
- * Clear some data for empty tiles, which won't be processed by ShadeLightSamplesCS
+ * Clear some data for empty tiles, which won't be processed by DenoiserTemporalCS
  */
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void ClearTemporalAccumulationCS(

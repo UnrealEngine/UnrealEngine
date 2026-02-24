@@ -83,10 +83,10 @@ float3 DenoiserSpaceToRGB(float3 V)
 	return V;
 }
 
+// Packing into an UNorm float
 half PackNumFramesAccumulated(half X)
 {
-	// Assume UInt8 quantization
-	return X / 32.0 + 0.5 / 255.0;
+	return X / 32.0;
 }
 
 half UnpackNumFramesAccumulated(half X)
