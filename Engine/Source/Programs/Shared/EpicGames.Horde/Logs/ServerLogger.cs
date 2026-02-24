@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 using System.Threading;
 using System.Threading.Channels;
@@ -31,7 +32,14 @@ namespace EpicGames.Horde.Logs
 		readonly IBlobWriter _writer;
 
 		int _bufferLength;
+		readonly Stopwatch _timeSinceFlush = Stopwatch.StartNew();
+		readonly TimeSpan _flushInterval;
 		string? _closedByStackTrace;
+
+		const int MaxErrors = 200;
+		const int MaxWarnings = 200;
+		int _numErrors;
+		int _numWarnings;
 
 		// Tailing task
 		readonly Task _tailTask;
@@ -48,12 +56,14 @@ namespace EpicGames.Horde.Logs
 		/// <param name="logId">The log id to write to</param>
 		/// <param name="minimumLevel">Minimum level for output</param>
 		/// <param name="internalLogger">Logger for systemic messages</param>
-		public ServerLogger(IHordeClient hordeClient, LogId logId, LogLevel minimumLevel, ILogger internalLogger)
+		/// <param name="flushInterval">Interval for time-based persistent flush (default 30s)</param>
+		public ServerLogger(IHordeClient hordeClient, LogId logId, LogLevel minimumLevel, ILogger internalLogger, TimeSpan? flushInterval = null)
 		{
 			_hordeClient = hordeClient;
 			_logId = logId;
 			_minimumLevel = minimumLevel;
 			_internalLogger = internalLogger;
+			_flushInterval = flushInterval ?? TimeSpan.FromSeconds(30);
 			_builder = new LogBuilder(LogFormat.Json, internalLogger);
 			_store = _hordeClient.GetStorageNamespace(logId);
 			_writer = _store.CreateBlobWriter($"{logId}");
@@ -132,63 +142,21 @@ namespace EpicGames.Horde.Logs
 		/// <returns>Async task</returns>
 		async Task RunDataWriterAsync()
 		{
-			// Current position and line number in the log file
 			long packetOffset = 0;
 			int packetLineIndex = 0;
-
-			// Index of the next line to write to the log
 			int nextLineIndex = 0;
 
-			// Total number of errors and warnings
-			const int MaxErrors = 200;
-			int numErrors = 0;
-			const int MaxWarnings = 200;
-			int numWarnings = 0;
-
-			// Buffer for events read in a single iteration
 			ServerLogPacketBuilder writer = new();
 			List<RpcCreateLogEventRequest> events = [];
 
-			// Whether we've written the flush command
 			for (; ; )
 			{
 				events.Clear();
 
-				// Get the next data
-				Task waitTask = Task.Delay(TimeSpan.FromSeconds(2.0));
-				while (writer.PacketLength < writer.MaxPacketLength)
-				{
-					JsonLogEvent jsonLogEvent;
-					if (_dataChannel.Reader.TryRead(out jsonLogEvent))
-					{
-						int lineCount = writer.SanitizeAndWriteEvent(jsonLogEvent);
-						if (jsonLogEvent.LineIndex == 0)
-						{
-							if (jsonLogEvent.Level == LogLevel.Warning && ++numWarnings <= MaxWarnings)
-							{
-								AddEvent(jsonLogEvent.Data.Span, nextLineIndex, Math.Max(lineCount, jsonLogEvent.LineCount), LogEventSeverity.Warning, events);
-							}
-							else if ((jsonLogEvent.Level == LogLevel.Error || jsonLogEvent.Level == LogLevel.Critical) && ++numErrors <= MaxErrors)
-							{
-								AddEvent(jsonLogEvent.Data.Span, nextLineIndex, Math.Max(lineCount, jsonLogEvent.LineCount), LogEventSeverity.Error, events);
-							}
-						}
-						nextLineIndex += lineCount;
-					}
-					{
-						Task<bool> readTask = _dataChannel.Reader.WaitToReadAsync().AsTask();
-						if (await Task.WhenAny(readTask, waitTask) == waitTask)
-						{
-							break;
-						}
-						if (!await readTask)
-						{
-							break;
-						}
-					}
-				}
+				// Read events from the channel until the packet is full or a 2-second timeout elapses
+				nextLineIndex = await ReadEventsIntoBatchAsync(writer, events, nextLineIndex);
 
-				// Upload it to the server
+				// Upload packet to the server
 				if (writer.PacketLength > 0)
 				{
 					(ReadOnlyMemory<byte> packet, int packetLineCount) = writer.CreatePacket();
@@ -204,7 +172,7 @@ namespace EpicGames.Horde.Logs
 					}
 				}
 
-				// Write all the events
+				// Upload log events to the server
 				if (events.Count > 0)
 				{
 					try
@@ -217,20 +185,129 @@ namespace EpicGames.Horde.Logs
 					}
 				}
 
-				// Wait for more data to be available
-				if (writer.PacketLength <= 0 && !await _dataChannel.Reader.WaitToReadAsync())
+				// When no packet was produced, wait for more data (flushing periodically if needed)
+				if (writer.PacketLength <= 0)
 				{
-					try
+					if (!await WaitForDataWithPeriodicFlushAsync(packetOffset))
 					{
-						await WriteOutputAsync(ReadOnlyMemory<byte>.Empty, true, CancellationToken.None);
+						break;
 					}
-					catch (Exception ex)
-					{
-						_internalLogger.LogWarning(ex, "Unable to flush data to server (log {LogId}, offset {Offset})", _logId, packetOffset);
-					}
-					break;
 				}
 			}
+		}
+
+		/// <summary>
+		/// Reads events from the data channel into a packet builder, with a 2-second timeout.
+		/// Returns the updated next line index.
+		/// </summary>
+		async Task<int> ReadEventsIntoBatchAsync(ServerLogPacketBuilder writer, List<RpcCreateLogEventRequest> events, int nextLineIndex)
+		{
+			using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(2.0));
+			while (writer.PacketLength < writer.MaxPacketLength)
+			{
+				if (_dataChannel.Reader.TryRead(out JsonLogEvent jsonLogEvent))
+				{
+					int lineCount = writer.SanitizeAndWriteEvent(jsonLogEvent);
+					ClassifyAndAddEvent(jsonLogEvent, nextLineIndex, lineCount, events);
+					nextLineIndex += lineCount;
+				}
+				else
+				{
+					// Wait asynchronously only when TryRead fails; avoids unnecessary allocations during bursts
+					bool hasMore;
+					try
+					{
+						hasMore = await _dataChannel.Reader.WaitToReadAsync(timeoutCts.Token);
+					}
+					catch (OperationCanceledException)
+					{
+						break;
+					}
+					if (!hasMore)
+					{
+						break;
+					}
+				}
+			}
+			return nextLineIndex;
+		}
+
+		/// <summary>
+		/// Classifies a log event and adds it to the event list if it is a warning or error
+		/// (up to the configured maximum for each severity).
+		/// </summary>
+		void ClassifyAndAddEvent(JsonLogEvent jsonLogEvent, int lineIndex, int lineCount, List<RpcCreateLogEventRequest> events)
+		{
+			if (jsonLogEvent.LineIndex != 0)
+			{
+				return;
+			}
+
+			int effectiveLineCount = Math.Max(lineCount, jsonLogEvent.LineCount);
+			if (jsonLogEvent.Level == LogLevel.Warning && ++_numWarnings <= MaxWarnings)
+			{
+				AddEvent(jsonLogEvent.Data.Span, lineIndex, effectiveLineCount, LogEventSeverity.Warning, events);
+			}
+			else if (jsonLogEvent.Level is LogLevel.Error or LogLevel.Critical && ++_numErrors <= MaxErrors)
+			{
+				AddEvent(jsonLogEvent.Data.Span, lineIndex, effectiveLineCount, LogEventSeverity.Error, events);
+			}
+		}
+
+		/// <summary>
+		/// Waits for new data on the channel, periodically flushing buffered output while idle.
+		/// Returns true if more data is available, or false if the channel has been closed.
+		/// </summary>
+		async Task<bool> WaitForDataWithPeriodicFlushAsync(long packetOffset)
+		{
+			Task<bool> waitForData = _dataChannel.Reader.WaitToReadAsync().AsTask();
+
+			// If there's unflushed data, use a bounded wait loop so we can flush periodically.
+			// This reuses the same waitForData task to avoid violating the ChannelReader contract
+			// (only one WaitToReadAsync may be outstanding at a time).
+			while (_bufferLength > 0)
+			{
+				double flushDelay = Math.Max(0, _flushInterval.TotalSeconds - _timeSinceFlush.Elapsed.TotalSeconds);
+				if (flushDelay > 0)
+				{
+					Task delayTask = Task.Delay(TimeSpan.FromSeconds(flushDelay));
+					await Task.WhenAny(waitForData, delayTask);
+
+					if (waitForData.IsCompleted)
+					{
+						break;
+					}
+				}
+
+				// Flush timer expired with no new data; persist what we have
+				try
+				{
+					await WriteOutputAsync(ReadOnlyMemory<byte>.Empty, false, CancellationToken.None);
+				}
+				catch (Exception ex)
+				{
+					_internalLogger.LogWarning(ex, "Unable to flush data to server (log {LogId}, offset {Offset})", _logId, packetOffset);
+				}
+				// On success: _bufferLength is reset to 0 inside WriteOutputAsync, so the while
+				// condition becomes false and we fall through to await waitForData below.
+				// On failure: _bufferLength stays >0, _timeSinceFlush.Restart() fires in the
+				// finally block, so the next iteration waits a full 30 seconds.
+			}
+
+			if (!await waitForData)
+			{
+				// Channel closed by StopAsync; do a final flush
+				try
+				{
+					await WriteOutputAsync(ReadOnlyMemory<byte>.Empty, true, CancellationToken.None);
+				}
+				catch (Exception ex)
+				{
+					_internalLogger.LogWarning(ex, "Unable to flush data to server (log {LogId}, offset {Offset})", _logId, packetOffset);
+				}
+				return false;
+			}
+			return true;
 		}
 
 		void AddEvent(ReadOnlySpan<byte> span, int lineIndex, int lineCount, LogEventSeverity severity, List<RpcCreateLogEventRequest> events)
@@ -330,8 +407,7 @@ namespace EpicGames.Horde.Logs
 			return lines;
 		}
 
-		/// <inheritdoc/>
-		public async Task WriteEventsAsync(List<RpcCreateLogEventRequest> events, CancellationToken cancellationToken)
+		private async Task WriteEventsAsync(List<RpcCreateLogEventRequest> events, CancellationToken cancellationToken)
 		{
 			LogRpc.LogRpcClient logRpc = await _hordeClient.CreateGrpcClientAsync<LogRpc.LogRpcClient>(cancellationToken);
 
@@ -341,17 +417,23 @@ namespace EpicGames.Horde.Logs
 			await logRpc.CreateLogEventsAsync(request, cancellationToken: cancellationToken);
 		}
 
-		/// <inheritdoc/>
-		public async Task WriteOutputAsync(ReadOnlyMemory<byte> data, bool flush, CancellationToken cancellationToken)
+		private async Task WriteOutputAsync(ReadOnlyMemory<byte> data, bool flush, CancellationToken cancellationToken)
 		{
 			_builder.WriteData(data);
 			_bufferLength += data.Length;
 
-			if (flush || _bufferLength > FlushLength)
+			if (flush || _bufferLength > FlushLength || (_bufferLength > 0 && _timeSinceFlush.Elapsed > _flushInterval))
 			{
-				IHashedBlobRef<LogNode> target = await _builder.FlushAsync(_writer, flush, cancellationToken);
-				await UpdateLogAsync(target, _builder.LineCount, flush, cancellationToken);
-				_bufferLength = 0;
+				try
+				{
+					IHashedBlobRef<LogNode> target = await _builder.FlushAsync(_writer, flush, cancellationToken);
+					await UpdateLogAsync(target, _builder.LineCount, flush, cancellationToken);
+					_bufferLength = 0;
+				}
+				finally
+				{
+					_timeSinceFlush.Restart();
+				}
 			}
 
 			_newTailDataEvent.Set();
@@ -402,7 +484,7 @@ namespace EpicGames.Horde.Logs
 				// Close the request stream to indicate that we're finished
 				await call.RequestStream.CompleteAsync();
 
-				// Wait for a response or a new update to come in, then close the request stream
+				// Drain any remaining responses from the server
 				RpcUpdateLogTailResponse? response = null;
 				while (await moveNextAsync)
 				{
