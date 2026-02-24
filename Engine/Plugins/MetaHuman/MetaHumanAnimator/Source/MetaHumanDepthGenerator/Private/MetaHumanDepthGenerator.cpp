@@ -37,6 +37,8 @@
 #include "Utils/FrameOffsetCalculator.h"
 #include "CaptureMetadata.h"
 
+#include "Misc/MessageDialog.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDepthGenerator)
 
 #define LOCTEXT_NAMESPACE "MetaHumanDepthGenerator"
@@ -136,6 +138,26 @@ static TOptional<FCameraCalibration> GetCalibrationForView(const TArray<FCameraC
 	return {};
 }
 
+static void ShowErrorMessageDialog(const FString& InMessage)
+{
+	FTextBuilder TextBuilder;
+	TextBuilder.AppendLineFormat(
+		LOCTEXT("FailedDepthGeneration", "Depth generation process has failed to complete.\n\nReason: {0}"), FText::FromString(InMessage));
+
+	FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, TextBuilder.ToText());
+
+	UE_LOGF(LogMetaHumanDepthGeneration, Error, "%ls", *InMessage);
+}
+
+static void ShowSuccessMessageDialog()
+{
+	FTextBuilder TextBuilder;
+	TextBuilder.AppendLine(
+		LOCTEXT("SuccessfullDepthGeneration", "Depth process has completed successfully."));
+
+	FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::Ok, TextBuilder.ToText());
+}
+
 class FDepthGenerator
 {
 public:
@@ -149,17 +171,9 @@ public:
 		TRange<float> DepthDistance;
 	};
 
-	enum EDepthGenerationError
-	{
-		PipelineError = 0,
-		DataError,
-		ImageLoadError,
-		InvalidCalibration
-	};
-
 	FDepthGenerator(FParameters InParameters);
 
-	TValueOrError<FCameraCalibration, EDepthGenerationError> 
+	TValueOrError<FCameraCalibration, FString>
 		RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFootageCaptureData, const UCameraCalibration* InCameraCalibration);
 
 private:
@@ -172,7 +186,7 @@ FDepthGenerator::FDepthGenerator(FParameters InParameters)
 {
 }
 
-TValueOrError<FCameraCalibration, FDepthGenerator::EDepthGenerationError> 
+TValueOrError<FCameraCalibration, FString>
 FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFootageCaptureData, const UCameraCalibration* InCameraCalibration)
 {
 	using namespace UE::MetaHuman::Pipeline;
@@ -187,12 +201,12 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 
 	if (FImageSequenceUtils::GetImageSequenceInfoFromAsset(InFootageCaptureData->ImageSequences[View], ImageDimensions, NumImageFrames))
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Display, TEXT("Detected image resolution %i x %i for first image found at %s"), ImageDimensions.X, ImageDimensions.Y, *FullSequencePath);
+		UE_LOGF(LogMetaHumanDepthGeneration, Display, "Detected image resolution %i x %i for first image found at %ls", ImageDimensions.X, ImageDimensions.Y, *FullSequencePath);
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Could not determine image resolution. Failed to load first image file found at %s. Depth generation aborted."), *FullSequencePath);
-		return MakeError(EDepthGenerationError::ImageLoadError);
+		FString Message = FString::Printf(TEXT("Could not determine image resolution. Failed to load first image file found at %s."), *FullSequencePath);
+		return MakeError(MoveTemp(Message));
 	}
 
 	const int32 ImageResolution = ImageDimensions.X * ImageDimensions.Y;
@@ -200,7 +214,7 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	{
 		// large images; perform stereo reconstruction one frame at a time otherwise can cause crash if run out of graphics memory
 		DepthGenerateNodeCount = 1;
-		UE_LOG(LogMetaHumanDepthGeneration, Warning, TEXT("Image resolution of %i is larger than the expected maximum size for the MetaHuman plugin (1536 x 2048). Image sequence ingest will be slow and may run out of graphics memory."), ImageResolution);
+		UE_LOGF(LogMetaHumanDepthGeneration, Warning, "Image resolution of %i is larger than the expected maximum size for the MetaHuman plugin (1536 x 2048). Image sequence ingest will be slow and may run out of graphics memory.", ImageResolution);
 	}
 
 	FPipeline Pipeline;
@@ -219,8 +233,8 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	TValueOrError<TArray<int32>, FString> OffsetsResult = CalculateFrameOffset(InFootageCaptureData);
 	if (OffsetsResult.HasError())
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Could not determine alignment of image sequences: %s"), *OffsetsResult.GetError());
-		return MakeError(EDepthGenerationError::DataError);
+		FString Message = FString::Printf(TEXT("Could not determine alignment of image sequences: %s"), *OffsetsResult.GetError());
+		return MakeError(MoveTemp(Message));
 	}
 
 	TArray<int32> Offsets = OffsetsResult.StealValue();
@@ -251,8 +265,8 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 
 			if (!CameraCalibration.IsSet())
 			{
-				UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Depth Generation Failed. Could not determine calibration for the camera %s."), *ImageSequence->GetName());
-				return MakeError(EDepthGenerationError::InvalidCalibration);
+				FString Message = FString::Printf(TEXT("Could not determine calibration for the camera %s."), *ImageSequence->GetName());
+				return MakeError(MoveTemp(Message));
 			}
 
 			GenerateDepth->Calibrations.Add(MoveTemp(CameraCalibration.GetValue()));
@@ -315,7 +329,7 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	const bool bShouldRunMultiThreaded = FTaskGraphInterface::Get().GetNumBackgroundThreads() >= TheadsRequiredForParallelProcessing;
 	if (!bShouldRunMultiThreaded)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Warning, TEXT("Not enough background threads available: required %i, available %i. The HMC ingest pipeline is going to run on a single thread"),
+		UE_LOGF(LogMetaHumanDepthGeneration, Warning, "Not enough background threads available: required %i, available %i. The HMC ingest pipeline is going to run on a single thread",
 			TheadsRequiredForParallelProcessing, FTaskGraphInterface::Get().GetNumBackgroundThreads());
 	}
 	
@@ -366,8 +380,8 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 			ErrorMessage = TEXT("Process aborted by the user");
 		}
 
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Failed to complete depth generation: %s"), *ErrorMessage);
-		return MakeError(EDepthGenerationError::PipelineError);
+		FString Message = FString::Printf(TEXT("Pipeline error occurred: %s"), *ErrorMessage);
+		return MakeError(MoveTemp(Message));
 	}
 
 	FCameraCalibration DepthCameraCalibration = GenerateDepths->GetNodes()[0]->Calibrations[1];
@@ -389,7 +403,7 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 		if (DepthCameraCalibration.ImageSize.X < 640 || DepthCameraCalibration.ImageSize.Y < 360) // depth image is orientated on its side 
 		{
 			FText Warning = FText::Format(LOCTEXT("LowDepthResWarning", "Resized depth image has low resolution {0}x{1}"), DepthCameraCalibration.ImageSize.X, DepthCameraCalibration.ImageSize.Y);
-			UE_LOG(LogMetaHumanDepthGeneration, Warning, TEXT("%s"), *Warning.ToString());
+			UE_LOGF(LogMetaHumanDepthGeneration, Warning, "%ls", *Warning.ToString());
 		}
 	}
 
@@ -555,7 +569,7 @@ bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const
 
 	if (NumberOfRemovals != 0)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Warning, TEXT("Removed the previous depth camera calibration data"));
+		UE_LOGF(LogMetaHumanDepthGeneration, Warning, "Removed the previous depth camera calibration data");
 	}
 
 	OutCalibrationAsset->CameraCalibrations.Add(MoveTemp(CameraCalibration));
@@ -595,13 +609,17 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 {
 	if (InFootageCaptureData->ImageSequences.Num() < 2)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible on this footage. Expecting 2 image sequences, found %d"), InFootageCaptureData->ImageSequences.Num());
+		FString Message = FString::Printf(TEXT("Generating depth images is not possible on this footage. Expecting 2 image sequences, found %d"), InFootageCaptureData->ImageSequences.Num());
+		UE::MetaHuman::Private::ShowErrorMessageDialog(Message);
+
 		return false;
 	}
 
 	if (!IsValid(InFootageCaptureData->ImageSequences[0]) || !IsValid(InFootageCaptureData->ImageSequences[1]))
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Could not run Generate Depth. Image Sequences in the Footage Capture Data cannot be null."));
+		FString Message = TEXT("Image Sequences in the Footage Capture Data cannot be null.");
+		UE::MetaHuman::Private::ShowErrorMessageDialog(Message);
+
 		return false;
 	}
 
@@ -613,6 +631,7 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	if (!OptionsOpt.IsSet())
 	{
+		// User didn't start the process
 		return false;
 	}
 
@@ -627,7 +646,9 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	if (!IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Unable to generate depth images. Please make sure Depth Processing plugin is enabled. (Available on Fab)"));
+		FString Message = TEXT("Unable to generate depth images. Please make sure Depth Processing plugin is enabled. (Available on Fab)");
+		ShowErrorMessageDialog(Message);
+
 		return false;
 	}
 
@@ -638,13 +659,17 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	if (InFootageCaptureData->ImageSequences.Num() < 2)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible on this footage. Expecting 2 image sequences, found %d"), InFootageCaptureData->ImageSequences.Num());
+		FString Message = FString::Printf(TEXT("Generating depth images is not possible on this footage. Expecting 2 image sequences, found %d"), InFootageCaptureData->ImageSequences.Num());
+		ShowErrorMessageDialog(Message);
+
 		return false;
 	}
 
 	if (!IsValid(InFootageCaptureData->ImageSequences[0]) || !IsValid(InFootageCaptureData->ImageSequences[1]))
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Could not run Generate Depth. Image Sequences in the Footage Capture Data cannot be null."));
+		FString Message = TEXT("Image Sequences in the Footage Capture Data cannot be null.");
+		ShowErrorMessageDialog(Message);
+
 		return false;
 	}
 
@@ -654,7 +679,9 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	{
 		if (InFootageCaptureData->CameraCalibrations.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible without a Camera Calibration"));
+			FString Message = TEXT("Generating depth images is not possible without a Camera Calibration");
+			ShowErrorMessageDialog(Message);
+
 			return false;
 		}
 
@@ -667,14 +694,18 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	if (!IsValid(ReferenceCameraCalibration))
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Provided calibration is invalid"));
+		FString Message = TEXT("Provided calibration is invalid");
+		ShowErrorMessageDialog(Message);
+
 		return false;
 	}
 	
 	const int32 CameraCalibrationCount = ReferenceCameraCalibration->CameraCalibrations.Num();
 	if (CameraCalibrationCount < 2)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Depth generation requires one Camera Calibration per camera in the stereo pair. Expecting 2, found %d"), CameraCalibrationCount);
+		FString Message = FString::Printf(TEXT("Depth generation requires one Camera Calibration per camera in the stereo pair. Expecting 2, found %d"), CameraCalibrationCount);
+		ShowErrorMessageDialog(Message);
+
 		return false;
 	}
 
@@ -702,14 +733,14 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	FDepthGenerator DepthGenerator(MoveTemp(Parameters));
 
-	TValueOrError<FCameraCalibration, FDepthGenerator::EDepthGenerationError> Result =
+	TValueOrError<FCameraCalibration, FString> Result =
 		DepthGenerator.RunGenerateDepthImagesPipeline(InFootageCaptureData, ReferenceCameraCalibration);
 
 	if (Result.HasError())
 	{
 		IFileManager::Get().DeleteDirectory(*DepthDirectory, false, true);
+		ShowErrorMessageDialog(Result.StealError());
 
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Failed to generate depth images"));
 		return false;
 	}
 
@@ -728,7 +759,9 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	UImgMediaSource* DepthImageSequence = Cast<UImgMediaSource>(AssetTools.CreateAsset(UniqueDepthAssetName, PackagePath, UImgMediaSource::StaticClass(), nullptr));
 	if (!DepthImageSequence)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Unable to create image sequence asset for depth"));
+		FString Message = TEXT("Unable to create image sequence asset for depth images");
+		ShowErrorMessageDialog(Message);
+
 		return false;
 	}
 
@@ -765,6 +798,8 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	{
 		SaveDepthProcessCreatedAssets(PackagePath);
 	}
+
+	ShowSuccessMessageDialog();
 
 	return true;
 }
