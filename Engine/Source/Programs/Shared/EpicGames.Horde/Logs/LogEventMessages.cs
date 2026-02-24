@@ -34,6 +34,38 @@ namespace EpicGames.Horde.Logs
 	}
 
 	/// <summary>
+	/// Request to get events for multiple logs at once
+	/// </summary>
+	public class GetBatchLogEventsRequest
+	{
+		/// <summary>
+		/// Log ids to fetch events for
+		/// </summary>
+		public List<string> LogIds { get; set; } = [];
+
+		/// <summary>
+		/// Maximum number of events to return per log. If null, returns all events.
+		/// </summary>
+		public int? Count { get; set; }
+
+		/// <summary>
+		/// Severity filter. If specified, only events matching this severity are returned.
+		/// </summary>
+		public LogEventSeverity? Severity { get; set; }
+	}
+
+	/// <summary>
+	/// Response containing events grouped by log id
+	/// </summary>
+	public class GetBatchLogEventsResponse
+	{
+		/// <summary>
+		/// Events grouped by log id
+		/// </summary>
+		public Dictionary<string, List<GetLogEventResponse>> LogEvents { get; set; } = [];
+	}
+
+	/// <summary>
 	/// Information about an uploaded event
 	/// </summary>
 	public class GetLogEventResponse

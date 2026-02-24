@@ -375,6 +375,15 @@ export type LogEventQuery = {
 	count?: number;
 }
 
+export type GetBatchLogEventsRequest = {
+	logIds: string[];
+	count?: number;
+	severity?: EventSeverity;
+}
+
+export type GetBatchLogEventsResponse = {
+	logEvents: Record<string, EventData[]>;
+}
 
 export type UsersQuery = {
 	ids?: string[];

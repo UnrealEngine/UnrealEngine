@@ -373,6 +373,73 @@ namespace HordeServer.Logs
 		}
 
 		/// <summary>
+		/// Retrieve events for multiple logs in a single request
+		/// </summary>
+		/// <param name="request">Request containing log ids to fetch events for</param>
+		/// <param name="cancellationToken">Cancellation token for the request</param>
+		/// <returns>Events grouped by log id</returns>
+		[HttpPost]
+		[Route("/api/v1/logs/events")]
+		[ProducesResponseType(typeof(GetBatchLogEventsResponse), 200)]
+		public async Task<ActionResult<GetBatchLogEventsResponse>> GetBatchEventsAsync([FromBody] GetBatchLogEventsRequest request, CancellationToken cancellationToken = default)
+		{
+			GetBatchLogEventsResponse response = new GetBatchLogEventsResponse();
+
+			foreach (string logIdStr in request.LogIds)
+			{
+				LogId logId = LogId.Parse(logIdStr);
+				ILog? log = await _logCollection.GetAsync(logId, cancellationToken);
+				if (log == null)
+				{
+					continue;
+				}
+				if (!await AuthorizeAsync(log, LogAclAction.ViewLog, User, cancellationToken))
+				{
+					continue;
+				}
+
+				List<ILogAnchor> anchors = await log.GetAnchorsAsync(null, null, null, cancellationToken);
+
+				Dictionary<ObjectId, int?> spanIdToIssueId = new Dictionary<ObjectId, int?>();
+				List<GetLogEventResponse> events = new List<GetLogEventResponse>();
+
+				foreach (ILogAnchor anchor in anchors)
+				{
+					if (request.Severity != null && anchor.Severity != request.Severity.Value)
+					{
+						continue;
+					}
+
+					ILogEventData logEventData = await anchor.GetDataAsync(cancellationToken);
+
+					int? issueId = null;
+					if (anchor.SpanId != null && !spanIdToIssueId.TryGetValue(anchor.SpanId.Value, out issueId))
+					{
+						foreach (ILogExtIssueProvider issueProvider in _issueProviders)
+						{
+							issueId ??= await issueProvider.GetIssueIdAsync(anchor.SpanId.Value, cancellationToken);
+						}
+						spanIdToIssueId[anchor.SpanId.Value] = issueId;
+					}
+
+					events.Add(CreateGetLogEventResponse(anchor, logEventData, issueId));
+
+					if (request.Count != null && events.Count >= request.Count.Value)
+					{
+						break;
+					}
+				}
+
+				if (events.Count > 0)
+				{
+					response.LogEvents[logIdStr] = events;
+				}
+			}
+
+			return response;
+		}
+
+		/// <summary>
 		/// Create a log event response message
 		/// </summary>
 		/// <param name="anchor">The event to construct from</param>
