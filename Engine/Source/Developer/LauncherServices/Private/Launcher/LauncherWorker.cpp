@@ -1708,7 +1708,7 @@ FString FLauncherWorker::FinalizeCommandLine( const FString& CommandLine ) const
 	TArray<FString> Result;
 
 	FString Token;
-	while( FParse::Token(CommandLinePtr, Token, false) )
+	while( CommandLinePtr != nullptr && FParse::Token(CommandLinePtr, Token, false) )
 	{
 		Result.AddUnique(Token);
 	}
