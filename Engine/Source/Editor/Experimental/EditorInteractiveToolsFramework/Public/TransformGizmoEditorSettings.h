@@ -20,6 +20,7 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
 #endif
 
 	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Transform Gizmo Size", meta = (ClampMin = "-10.0", ClampMax = "150.0", EditCondition = "!bUseExperimentalGizmo"))
@@ -73,6 +74,9 @@ public:
 private:
 	UE_API void BroadcastNewTRSGizmoChange() const;
 	UE_API void BroadcastGizmosParametersChange() const;
+
+	/** Writes to Gizmos settings from the current LevelEditorSettings. */
+	UE_API void SyncFromLevelEditorSettings();
 
 	UE_API void OnLegacySettingChanged(FName InPropertyName);
 };

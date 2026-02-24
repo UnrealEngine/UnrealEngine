@@ -12,10 +12,7 @@ UTransformGizmoEditorSettings::UTransformGizmoEditorSettings(const FObjectInitia
 {
 	if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
 	{
-		bEnableArcballRotate = ViewportSettings->bAllowArcballRotate;
-		bEnableScreenRotate = ViewportSettings->bAllowScreenRotate;
-		bEnableAxisDrawing = ViewportSettings->bAllowEditWidgetAxisDisplay;
-		bEnableCombinedTranslateRotate = ViewportSettings->bAllowTranslateRotateZWidget;
+		SyncFromLevelEditorSettings();
 
 		ViewportSettings->OnSettingChanged().AddUObject(this, &UTransformGizmoEditorSettings::OnLegacySettingChanged);
 	}
@@ -91,6 +88,22 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 		}
 	}
 }
+
+
+void UTransformGizmoEditorSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+	SyncFromLevelEditorSettings();
+
+	BroadcastNewTRSGizmoChange();
+	BroadcastGizmosParametersChange();
+
+	if (GEditor)
+	{
+		GEditor->RedrawAllViewports();
+	}
+}
 #endif // WITH_EDITOR
 
 void UTransformGizmoEditorSettings::SetUseExperimentalGizmo(bool bInUseExperimentalGizmo)
@@ -153,6 +166,17 @@ void UTransformGizmoEditorSettings::BroadcastNewTRSGizmoChange() const
 void UTransformGizmoEditorSettings::BroadcastGizmosParametersChange() const
 {
 	UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate().Broadcast(GizmosParameters);
+}
+
+void UTransformGizmoEditorSettings::SyncFromLevelEditorSettings()
+{
+	if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		bEnableArcballRotate = ViewportSettings->bAllowArcballRotate;
+		bEnableScreenRotate = ViewportSettings->bAllowScreenRotate;
+		bEnableAxisDrawing = ViewportSettings->bAllowEditWidgetAxisDisplay;
+		bEnableCombinedTranslateRotate = ViewportSettings->bAllowTranslateRotateZWidget;
+	}
 }
 
 void UTransformGizmoEditorSettings::OnLegacySettingChanged(FName InPropertyName)
