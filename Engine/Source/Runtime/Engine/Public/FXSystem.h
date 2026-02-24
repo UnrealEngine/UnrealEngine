@@ -138,7 +138,7 @@ public:
 	/**
 	 * Create an effects system instance.
 	 */
-	ENGINE_API static FFXSystemInterface* Create(ERHIFeatureLevel::Type InFeatureLevel, FSceneInterface* Scene);
+	ENGINE_API static TSharedRef<FFXSystemInterface> Create(ERHIFeatureLevel::Type InFeatureLevel, FSceneInterface* Scene);
 
 	/**
 	 * Notify the effect system instance that it should release resources in preperation for destruction.

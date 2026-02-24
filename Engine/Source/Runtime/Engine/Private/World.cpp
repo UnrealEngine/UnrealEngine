@@ -1593,7 +1593,7 @@ void UWorld::FinishDestroy()
 
 		if (FXSystem)
 		{
-			FFXSystemInterface::MarkPendingKill( FXSystem );
+			FFXSystemInterface::MarkPendingKill( FXSystem.Get() );
 			FXSystem = NULL;
 		}
 
@@ -6486,7 +6486,7 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 
 	if(FXSystem && bWorldChanged)
 	{
-		FFXSystemInterface::MarkPendingKill( FXSystem );
+		FFXSystemInterface::MarkPendingKill( FXSystem.Get() );
 		Scene->SetFXSystem(NULL);
 		FXSystem = NULL;
 	}
@@ -10129,7 +10129,7 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 		if (FXSystem)
 		{
 			bCreateFXSystem = true;
-			FFXSystemInterface::MarkPendingKill(FXSystem);
+			FFXSystemInterface::MarkPendingKill(FXSystem.Get());
 			FXSystem = nullptr;
 			Scene->SetFXSystem(nullptr);
 		}

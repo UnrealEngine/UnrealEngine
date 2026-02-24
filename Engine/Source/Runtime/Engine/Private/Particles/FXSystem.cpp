@@ -54,7 +54,7 @@ void FFXSystemInterface::FFXInterfaceDeletor::operator()(FFXSystemInterface* Obj
 	External FX system interface.
 -----------------------------------------------------------------------------*/
 
-FFXSystemInterface* FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureLevel, FSceneInterface* Scene)
+TSharedRef<FFXSystemInterface> FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureLevel, FSceneInterface* Scene)
 {
 	check(Scene);
 	EShaderPlatform InShaderPlatform = Scene->GetShaderPlatform();
@@ -65,8 +65,8 @@ FFXSystemInterface* FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureL
 
 	if (CreateCustomFXDelegates.Num())
 	{
-		FFXSystemSet* Set = new FFXSystemSet(GPUSortManager);
-		Scene->SetFXSystem(Set);
+		TSharedRef<FFXSystemSet> Set = MakeShareable(new FFXSystemSet(GPUSortManager), FFXInterfaceDeletor());
+		Scene->SetFXSystem(&Set.Get());
 		Set->SetSceneInterface(Scene);
 		Set->SetScene((FScene*)Scene);
 
@@ -86,8 +86,8 @@ FFXSystemInterface* FFXSystemInterface::Create(ERHIFeatureLevel::Type InFeatureL
 	}
 	else
 	{
-		FFXSystemInterface* Ret = new FFXSystem(InFeatureLevel, InShaderPlatform, GPUSortManager);
-		Scene->SetFXSystem(Ret);
+		TSharedRef<FFXSystemInterface> Ret = MakeShareable(new FFXSystem(InFeatureLevel, InShaderPlatform, GPUSortManager), FFXInterfaceDeletor());
+		Scene->SetFXSystem(&Ret.Get());
 		Ret->SetSceneInterface(Scene);
 		Ret->SetScene((FScene*)Scene);
 		return Ret;

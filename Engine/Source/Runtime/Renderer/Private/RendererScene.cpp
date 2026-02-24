@@ -1200,7 +1200,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	if (World->FXSystem)
 	{
-		FFXSystemInterface::MarkPendingKill(World->FXSystem);
+		FFXSystemInterface::MarkPendingKill(World->FXSystem.Get());
 	}
 
 	if (bCreateFXSystem)

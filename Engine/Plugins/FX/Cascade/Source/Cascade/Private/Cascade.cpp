@@ -415,7 +415,7 @@ FFXSystemInterface* FCascade::GetFXSystem() const
 	check(PreviewViewport.IsValid());
 	auto World = PreviewViewport->GetViewportClient()->GetPreviewScene().GetWorld();
 	check(World);
-	return World->FXSystem;
+	return World->FXSystem.Get();
 }
 
 UParticleEmitter* FCascade::GetSelectedEmitter() const

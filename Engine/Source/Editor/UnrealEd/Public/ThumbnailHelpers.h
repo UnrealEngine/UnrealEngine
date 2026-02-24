@@ -106,7 +106,7 @@ protected:
 	class UParticleSystemComponent* PartComponent;
 
 	/** The FXSystem used to render all thumbnail particle systems */
-	class FFXSystemInterface* ThumbnailFXSystem;
+	TSharedPtr<class FFXSystemInterface> ThumbnailFXSystem;
 };
 
 class FMaterialThumbnailScene : public FThumbnailPreviewScene

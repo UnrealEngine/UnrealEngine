@@ -1870,7 +1870,7 @@ public:
 	FURL										URL;
 
 	/** Interface to the FX system managing particles and related effects for this world.										*/
-	class FFXSystemInterface*					FXSystem;
+	TSharedPtr<class FFXSystemInterface>		FXSystem;
 
 	/** Tick function for starting physics																						*/
 	FStartPhysicsTickFunction StartPhysicsTickFunction;

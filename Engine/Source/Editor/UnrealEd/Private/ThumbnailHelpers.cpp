@@ -208,12 +208,12 @@ FParticleSystemThumbnailScene::FParticleSystemThumbnailScene()
 	PartComponent = NULL;
 
 	ThumbnailFXSystem = FFXSystemInterface::Create(GetScene()->GetFeatureLevel(), GetScene());
-	GetScene()->SetFXSystem( ThumbnailFXSystem );
+	GetScene()->SetFXSystem( ThumbnailFXSystem.Get());
 }
 
 FParticleSystemThumbnailScene::~FParticleSystemThumbnailScene()
 {
-	FFXSystemInterface::MarkPendingKill( ThumbnailFXSystem );
+	FFXSystemInterface::MarkPendingKill( ThumbnailFXSystem.Get() );
 }
 
 void FParticleSystemThumbnailScene::SetParticleSystem(UParticleSystem* ParticleSystem)
