@@ -391,6 +391,12 @@ void FModelInterface::GenerateCLDescription()
 
 		FOnCompleted CompleteHandler = FOnCompleted::CreateLambda([this](const int& InExitCode)
 		{
+			FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.StandAlone.GenerateDescription.Complete"),
+				MakeAnalyticsEventAttributeArray(
+					TEXT("ExitCode"), InExitCode
+				)
+			);
+
 			if(InExitCode == 0 && !GeneratedDescription.IsEmpty())
 			{
 				ChangelistService->SetCLDescription(GeneratedDescription);
