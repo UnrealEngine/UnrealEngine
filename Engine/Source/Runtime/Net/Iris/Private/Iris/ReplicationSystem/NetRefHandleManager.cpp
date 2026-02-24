@@ -710,8 +710,12 @@ void FNetRefHandleManager::DestroyObjectsPendingDestroy()
 	for (int32 It = PendingDestroyInfos.Num() - 1; It >= 0; --It)
 	{
 		const FInternalNetRefIndex InternalIndex = PendingDestroyInfos[It].InternalIndex;
-		// If we have subobjects pending tear off and such then wait before destroying the parent.
-		if (ReplicatedObjectRefCount[InternalIndex] == 0 && GetSubObjects(InternalIndex).Num() <= 0)
+
+		// Do not fully destroy objects until they
+		// - are removed from GlobalScopableInternalIndices
+		// - are not referenced by any ReplicationWriter
+		// - do not have any subobjects
+		if (!GlobalScopableInternalIndices.GetBit(InternalIndex) && ReplicatedObjectRefCount[InternalIndex] == 0 && GetSubObjects(InternalIndex).Num() <= 0)
 		{
 			FreedInternalIndices.Add(InternalIndex);
 
