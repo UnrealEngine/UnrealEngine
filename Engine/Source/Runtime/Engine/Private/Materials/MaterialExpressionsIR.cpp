@@ -1185,7 +1185,6 @@ static FValueRef EmitAlmostEquals(MIR::FEmitter& Em, FValueRef A, FValueRef B, f
 
 void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 {
-	// Get input values
 	FValueRef AValue = Em.InputDefaultFloat(&A, 0.f);
 	FValueRef BValue = Em.InputDefaultFloat(&B, ConstB);
 	FValueRef AGreaterThanBValue = Em.InputDefaultFloat(&AGreaterThanB, 0.f);
@@ -4582,7 +4581,10 @@ void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
 
 		void Analyze(MIR::FExternAnalysisContext& Context)
 		{
-			Context.Module->GetStatistics().DynamicParticleParameterMask |= 1 << ParameterIndex;
+			const uint32 DynamicParametersMask = 1 << ParameterIndex;
+			Context.Module->GetStatistics().DynamicParticleParameterMask |= DynamicParametersMask;
+			Context.Module->AddIntegerEnvironmentDefine(TEXT("USE_DYNAMIC_PARAMETERS"), 1);
+			Context.Module->AddIntegerEnvironmentDefine(TEXT("DYNAMIC_PARAMETERS_MASK"), DynamicParametersMask);
 		}
 
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
@@ -4925,7 +4927,10 @@ void UMaterialExpressionClearCoatNormalCustomOutput::Build(MIR::FEmitter& Em)
 void UMaterialExpressionFirstPersonOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&FirstPersonInterpolationAlpha, ConstFirstPersonInterpolationAlpha), 1);
-	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerVertex);
+	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerVertex, [] (FMaterialIRModule& Module)
+	{
+		Module.GetCompilationOutput().bModifiesMeshPosition |= true;
+	});
 }
 
 void UMaterialExpressionMotionVectorWorldOffsetOutput::Build(MIR::FEmitter& Em)

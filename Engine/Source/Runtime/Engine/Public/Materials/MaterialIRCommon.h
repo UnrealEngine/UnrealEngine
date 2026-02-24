@@ -9,7 +9,9 @@
 
 #if WITH_EDITOR
 
-/* Forward declarations */
+//------------------------------------------------------------------------
+//                          Forward declarations
+//------------------------------------------------------------------------
 
 enum EMaterialProperty : int;
 enum EMaterialDomain : int;
@@ -49,30 +51,24 @@ namespace ERHIFeatureLevel { enum Type : int; }
 
 namespace MIR
 {
+	class FEmitter;
+	struct FBlock;
+	struct FExtern;
+	struct FExternImpl;
+	struct FExternPrinterHLSL;
+	struct FInstruction;
+	struct FPrimitive;
+	struct FSetMaterialOutput;
+	struct FType;
+	struct FValue;
+}
 
-class FEmitter;
-struct FBlock;
-struct FExtern;
-struct FExternImpl;
-struct FExternPrinterHLSL;
-struct FInstruction;
-struct FPrimitive;
-struct FSetMaterialOutput;
-struct FType;
-struct FValue;
-
-// A simple string view without constructors, to be used inside FValues.
-struct FSimpleStringView
+namespace MIR
 {
-	const TCHAR* Ptr; // The string characters
-	int32        Len; // The string length (excluding null byte)
 
-	FStringView ToView() const { return { Ptr, Len }; }
-	FString ToString() const { return FString{ ToView() }; }
-	operator FStringView() const { return ToView(); }
-	FSimpleStringView& operator=(FStringView View) { Ptr = View.GetData(); Len = View.Len(); return *this; }
-	const TCHAR* operator*() const { return Ptr; }
-};
+//------------------------------------------------------------------------
+//                          Utilities
+//------------------------------------------------------------------------
 
 // Identifies the block of execution in which an instruction runs.
 // Note: If you introduce a new stage, make sure you update EValueFlags accordingly.
@@ -84,7 +80,7 @@ enum EStage
 	NumStages
 };
 
-//
+// Bitmask of execution stages, aligned with EStage indices.
 enum class EStageMask : uint8
 {
 	None    = 0,
@@ -97,7 +93,7 @@ enum class EStageMask : uint8
 
 ENUM_CLASS_FLAGS(EStageMask);
 
-//
+// Returns whether given Stage is in given Mask.
 static inline bool IsStageInMask(EStage Stage, EStageMask Mask)
 {
 	return (1 << (uint32)Stage & (uint32)Mask) != 0;
@@ -147,7 +143,22 @@ enum class EDerivativeAxis
 	X, Y,
 };
 
-/* Utilities */
+//------------------------------------------------------------------------
+//                          Utilities
+//------------------------------------------------------------------------
+
+// A simple string view without constructors, to be used inside FValues.
+struct FSimpleStringView
+{
+	const TCHAR* Ptr; // The string characters
+	int32        Len; // The string length (excluding null byte)
+
+	FStringView ToView() const { return { Ptr, Len }; }
+	FString ToString() const { return FString{ ToView() }; }
+	operator FStringView() const { return ToView(); }
+	FSimpleStringView& operator=(FStringView View) { Ptr = View.GetData(); Len = View.Len(); return *this; }
+	const TCHAR* operator*() const { return Ptr; }
+};
 
 // Use this to efficiently allocate a temporary array using MemStack, instead
 // of using TArray and going through the global allocator. Only declare local variable
@@ -183,6 +194,7 @@ struct TTemporaryArray : public TArrayView<T>
 	}
 };
 
+// Zeroes an array of elements.
 template <typename T>
 void ZeroArray(TArrayView<T> Array)
 {
@@ -190,6 +202,8 @@ void ZeroArray(TArrayView<T> Array)
 	FMemory::Memzero(Array.GetData(), Array.Num() * sizeof(T));
 }
 
+// Tries to find a value with given Key into given TMap intance. If it's found, its value is assigned to OutValue.
+// Returns whether the value was found and OutValue was set.
 template <typename TKey, typename TValue>
 bool Find(const TMap<TKey, TValue>& Map, const TKey& Key, TValue& OutValue)
 {
@@ -198,20 +212,6 @@ bool Find(const TMap<TKey, TValue>& Map, const TKey& Key, TValue& OutValue)
 		return true;
 	}
 	return false;
-}
-
-// Returns whether given property is a customized UV.
-static inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
-{
-	return Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7;
-}
-
-static constexpr int MaxNumCustomizedUVs = 8;
-
-// @massimo.tristano this needs to be moved off to a better place
-namespace Internal
-{
-	uint32 HashBytes(const char* Ptr, uint32 Size);
 }
 
 } // namespace MIR

@@ -542,6 +542,7 @@ public:
 	// The type of each custom output is inferred by the type of the argument value it is set to, therefore make sure
 	// you cast each output argument to the desired type before calling this function.
 	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency);
+	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func);
 	
 	// Emits a 2D column vector from X and Y scalars.
 	FValueRef Vector2(FValueRef X, FValueRef Y);

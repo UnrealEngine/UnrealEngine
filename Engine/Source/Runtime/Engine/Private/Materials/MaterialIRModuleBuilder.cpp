@@ -46,6 +46,12 @@ static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("2: Everything above, plus dump the 'Uses' graph in Graphviz Dot syntax (to '{SavedDir}/Materials/IRDumpUseGraph.dot').\n"),
 	ECVF_RenderThreadSafe);
 
+// Returns whether given property is a customized UV.
+static inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
+{
+	return Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs;
+}
+
 struct FAnalysisContext
 {
 	UMaterialExpressionMaterialFunctionCall* Call{};
@@ -167,7 +173,7 @@ struct FMaterialIRModuleBuilderImpl
 	// property is active in the translating material.
 	bool PropertyIsActiveInMaterial(const EMaterialProperty Property)
 	{
-		if (MIR::IsMaterialPropertyCustomizedUV(Property) && Property >= MP_CustomizedUVs0 + Emitter.BaseMaterial->NumCustomizedUVs)
+		if (IsMaterialPropertyCustomizedUV(Property) && Property >= MP_CustomizedUVs0 + Emitter.BaseMaterial->NumCustomizedUVs)
 		{
 			return false;
 		}
@@ -756,7 +762,7 @@ struct FMaterialIRModuleBuilderImpl
 					PropertyValue = Emitter.Cast(PropertyValue, OutputArgType);
 				}
 			}
-			else if (MIR::IsMaterialPropertyCustomizedUV(Property))
+			else if (IsMaterialPropertyCustomizedUV(Property))
 			{
 				// To keep backwards compatibility with the old translator, a CustomUV attribute pin with no given value
 				// does not default to (0,0) (as it should) but to the uncustomized texture coordinate. If we find a customized UV
@@ -1116,7 +1122,7 @@ struct FMaterialIRModuleBuilderImpl
 			{
 				const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
 				return SetMaterialOutput
-					&& MIR::IsMaterialPropertyCustomizedUV(SetMaterialOutput->Property)
+					&& IsMaterialPropertyCustomizedUV(SetMaterialOutput->Property)
 					&& (Module->GetStatistics().InterpolatedTexCoordsMask & (1 << (SetMaterialOutput->Property - MP_CustomizedUVs0))) == 0;
 			});
 		}
@@ -1223,21 +1229,8 @@ struct FMaterialIRModuleBuilderImpl
 		CompilationOutput.bUsesAnisotropy 			= MaterialPropertyHasNonZeroValue(MP_Anisotropy);
 		
 		// Check if displacement is actually used (disable if it was left at the default, invalid constant value of -1)
-		CompilationOutput.bUsesDisplacement 		= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Builder->MaterialInterface->IsTessellationEnabled() && MaterialPropertyHasNonZeroValue(MP_Displacement);
-
-		// bModifiesMeshPosition
-		// @massimo.tristano this kind of logic should be moved to the first person custom output expression Build() function
-		bool bHasFirstPersonOutput = false;
-		for (const MIR::FSetMaterialOutput* Output : Module->GetCustomOutputs())
-		{
-			if (Output->Name == TEXTVIEW("FirstPersonOutput"))
-			{
-				bHasFirstPersonOutput = true;
-				break;
-			}
-		}
-		
-		CompilationOutput.bModifiesMeshPosition = CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement || bHasFirstPersonOutput;
+		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Builder->MaterialInterface->IsTessellationEnabled() && MaterialPropertyHasNonZeroValue(MP_Displacement);
+		CompilationOutput.bModifiesMeshPosition  |= CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement;
 		
 		// Run a final material compilation output validation and report any error reported.
 		TArray<FString> ValidationErrors;

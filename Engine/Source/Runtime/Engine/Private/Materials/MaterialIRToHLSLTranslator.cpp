@@ -2293,7 +2293,7 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
 		for (int32 i = 0; i < ShaderTexCoordsArrayLength; i++)
 		{
-			const bool bIsCustomizedUV = i < MIR::MaxNumCustomizedUVs && Module->IsMaterialPropertyUsed((EMaterialProperty)(MP_CustomizedUVs0 + i));
+			const bool bIsCustomizedUV = i < MP_NumCustomizedUVs && Module->IsMaterialPropertyUsed((EMaterialProperty)(MP_CustomizedUVs0 + i));
 			Printer << TEXTVIEW("OutTexCoords[") << i << TEXTVIEW("] = Parameters.");
 			Printer << (bIsCustomizedUV ? TEXTVIEW("CustomizedUVs[") : TEXTVIEW("TexCoords["));
 			Printer << i << TEXT(']') << EndOfStatement;
@@ -2459,14 +2459,6 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 	OutEnvironment.SetDefine(TEXT("MATERIAL_VIRTUALTEXTURE_FEEDBACK"), CompilationOutput.NumVirtualTextureFeedbackRequests > 0);
 	OutEnvironment.SetDefine(TEXT("IS_MATERIAL_SHADER"), true);
 	OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_OUTPUT"), CompilationOutput.bHasRuntimeVirtualTextureOutputNode != 0);
-
-	// @massimo.tristano refactor this
-	uint32 DynamicParametersMask = Module->GetStatistics().DynamicParticleParameterMask;
-	if (DynamicParametersMask)
-	{
-		OutEnvironment.SetDefine(TEXT("USE_DYNAMIC_PARAMETERS"), 1);
-		OutEnvironment.SetDefine(TEXT("DYNAMIC_PARAMETERS_MASK"), DynamicParametersMask);
-	}
 
 	// Set all defines that are defined by the module.
 	// Any conditional exemption via material properties, such as 'Material->IsUsedWithInstancedStaticMeshes()', are handled during the material IR analysis.

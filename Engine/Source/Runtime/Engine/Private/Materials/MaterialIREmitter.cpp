@@ -1402,7 +1402,7 @@ static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModu
 static bool IsVertexStageMaterialProperty(EMaterialProperty Property)
 {
 	return Property == MP_WorldPositionOffset
-		|| (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7);
+		|| (Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs);
 }
 
 void FEmitter::Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg)
@@ -1454,6 +1454,12 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 		// Push the instruction to the custom outputs in the module
 		Module->AddCustomOutput(Instr);
 	}
+}
+
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func)
+{
+	SetCustomOutputs(Name, Args, Frequency);
+	Func(*Module);
 }
 
 static void InvalidVectorConstructionError(FEmitter& Em, int32 DesiredVectorDimensions, FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {})
@@ -4586,9 +4592,37 @@ bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 	return A->Equals(B);
 }
 
+static uint32 HashBytes(const void* InPtr, uint32 Size)
+{
+	check((uintptr_t)InPtr % 4 == 0); // Require the pointer to be 4-byte aligned
+
+	uint32 Hash = 0;
+
+	const uint32* WordPtr = (const uint32*)InPtr;
+	uint32 NumWords = Size / 4;
+	for (uint32 i = 0; i < NumWords; ++i)
+	{
+		Hash = HashCombineFast(Hash, WordPtr[i]);
+	}
+
+	const uint8* EndPtr = (const uint8*)(WordPtr + NumWords);
+
+	uint32 End = 0;
+	switch (Size % 4)
+	{
+		case 3: End |= uint32(EndPtr[2]) << 16; // fallthrough
+		case 2: End |= uint32(EndPtr[1]) << 8;  // fallthrough
+		case 1: End |= uint32(EndPtr[0]);       // fallthrough
+			Hash = HashCombineFast(Hash, End);
+		default: break;
+	}
+
+	return Hash;
+}
+
 uint32 FEmitter::FValueKeyFuncs::GetKeyHash(KeyInitType Key)
 {
-	return Internal::HashBytes(Key, Key->GetSizeInBytes());
+	return MIR::HashBytes(Key, Key->GetSizeInBytes());
 }
 
 } // namespace MIR
