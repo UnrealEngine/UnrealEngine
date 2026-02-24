@@ -7,28 +7,41 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/ValueOrError.h"
 
+#include "ToolsetRegistry/JsonValueOrError.h"
+
 namespace UE::ToolsetRegistry::Internal
 {
 	// Reduces the boilerplate required to construct a completed future with a value 
 	// or error 
-	template<typename ValueT>
-	class TValueOrErrorFuture
+	template<typename ValueT, typename ValueOrErrorT>
+	class TValueOrErrorFutureBase
 	{
 	public:
-		using FValueOrError = TValueOrError<ValueT, FString>;
+		using FValueOrError = ValueOrErrorT;
 		using FFuture = TFuture<FValueOrError>;
 
 	public:
+		static FFuture Make(FValueOrError&& ValueOrError)
+		{
+			return MakeFulfilledPromise<FValueOrError>(MoveTemp(ValueOrError)).GetFuture();
+		}
+
 		static FFuture MakeValue(ValueT&& Value)
 		{
-			return MakeFulfilledPromise<FValueOrError>(::MakeValue(MoveTemp(Value))).GetFuture();
+			return Make(::MakeValue(MoveTemp(Value)));
 		}
 
 		static FFuture MakeError(FString&& Error)
 		{
-			return MakeFulfilledPromise<FValueOrError>(::MakeError(MoveTemp(Error))).GetFuture();
+			return Make(::MakeError(MoveTemp(Error)));
 		}
 	};
 
+	template<typename ValueT>
+	using TValueOrErrorFuture = TValueOrErrorFutureBase<ValueT, TValueOrError<ValueT, FString>>;
+
 	using FStringValueOrErrorFuture = TValueOrErrorFuture<FString>;
+
+	using FJsonValueOrErrorFuture =
+		TValueOrErrorFutureBase<TSharedPtr<FJsonValue>, FJsonValueOrError>;
 }
