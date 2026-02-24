@@ -308,7 +308,7 @@ bool FInputModifierPerformanceTest::RunTest(const FString& Parameters)
 	check(AverageTimings.Num() % 2 == 0);
 	const double MedianTiming = (AverageTimings[NumTimesToRun / 2 - 1] + AverageTimings[NumTimesToRun / 2]) / 2;;
 
-	UE_LOG(LogEnhancedInput, Log, TEXT("Modifiers Perf Test (in seconds)... Median: %lf   Min: %lf   Max: %lf"), MedianTiming, MinRun, MaxRun);
+	UE_LOGF(LogEnhancedInput, Log, "Modifiers Perf Test (in seconds)... Median: %lf   Min: %lf   Max: %lf", MedianTiming, MinRun, MaxRun);
 	
 	TestLessEqual(TEXT("MinRun is less then max"), MinRun, MaxRun);
 	TestNotEqual(TEXT("Median Time was calculated"), MedianTiming, 0.0);

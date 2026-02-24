@@ -95,7 +95,7 @@ void IEnhancedInputSubsystemInterface::BindUserSettingDelegates()
 	UEnhancedInputUserSettings* Settings = GetUserSettings();
 	if (!Settings)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Unable to get the user settings object!"));
+		UE_LOGF(LogEnhancedInput, Error, "Unable to get the user settings object!");
 		return;
 	}
 
@@ -103,7 +103,7 @@ void IEnhancedInputSubsystemInterface::BindUserSettingDelegates()
 	// but do this in case someone implements this interface
 	if (!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableUserSettings)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Attempting to bind to user settings delegates but they are disabled in UEnhancedInputDeveloperSettings!"));
+		UE_LOGF(LogEnhancedInput, Error, "Attempting to bind to user settings delegates but they are disabled in UEnhancedInputDeveloperSettings!");
 		return;
 	}
 
@@ -161,12 +161,12 @@ void IEnhancedInputSubsystemInterface::StartContinuousInputInjectionForPlayerMap
 		}
 		else
 		{
-			UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a Input Action for mapping name '%s'"), *MappingName.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "Could not find a Input Action for mapping name '%ls'", *MappingName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?"));
+		UE_LOGF(LogEnhancedInput, Warning, "Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?");
 	}
 }
 
@@ -188,12 +188,12 @@ void IEnhancedInputSubsystemInterface::UpdateValueOfContinuousInputInjectionForP
 		}
 		else
 		{
-			UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a Input Action for mapping name '%s'"), *MappingName.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "Could not find a Input Action for mapping name '%ls'", *MappingName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?"));
+		UE_LOGF(LogEnhancedInput, Warning, "Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?");
 	}
 }
 
@@ -212,12 +212,12 @@ void IEnhancedInputSubsystemInterface::StopContinuousInputInjectionForPlayerMapp
 		}
 		else
 		{
-			UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a Input Action for mapping name '%s'"), *MappingName.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "Could not find a Input Action for mapping name '%ls'", *MappingName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?"));
+		UE_LOGF(LogEnhancedInput, Warning, "Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?");
 	}
 }
 
@@ -237,12 +237,12 @@ void IEnhancedInputSubsystemInterface::InjectInputVectorForPlayerMapping(const F
 		}
 		else
 		{
-			UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a Input Action for mapping name '%s'"), *MappingName.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "Could not find a Input Action for mapping name '%ls'", *MappingName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?"));
+		UE_LOGF(LogEnhancedInput, Warning, "Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?");
 	}
 }
 
@@ -297,7 +297,7 @@ void IEnhancedInputSubsystemInterface::AddMappingContext(const UInputMappingCont
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Called AddMappingContext with a null Mapping Context! No changes have been applied."));
+		UE_LOGF(LogEnhancedInput, Warning, "Called AddMappingContext with a null Mapping Context! No changes have been applied.");
 	}
 }
 
@@ -356,7 +356,7 @@ FGameplayTagContainer IEnhancedInputSubsystemInterface::GetInputMode() const
 		return Input->GetCurrentInputMode();
 	}
 
-	UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, cannot get the current input mode."), __func__);
+	UE_LOGF(LogEnhancedInput, Error, "[%hs] Null player input, cannot get the current input mode.", __func__);
 	
 	return FGameplayTagContainer {};
 }
@@ -370,7 +370,7 @@ void IEnhancedInputSubsystemInterface::SetInputMode(const FGameplayTagContainer&
 	UEnhancedPlayerInput* Input = GetPlayerInput();
 	if (!Input)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to set the input mode to '%s'"), __func__, *NewMode.ToString());
+		UE_LOGF(LogEnhancedInput, Error, "[%hs] Null player input, unable to set the input mode to '%ls'", __func__, *NewMode.ToString());
 		return;
 	}
 	
@@ -388,7 +388,7 @@ void IEnhancedInputSubsystemInterface::AppendTagsToInputMode(const FGameplayTagC
 	UEnhancedPlayerInput* Input = GetPlayerInput();
 	if (!Input)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to append tags '%s' to the input mode"), __func__, *TagsToAdd.ToString());
+		UE_LOGF(LogEnhancedInput, Error, "[%hs] Null player input, unable to append tags '%ls' to the input mode", __func__, *TagsToAdd.ToString());
 		return;
 	}
 	
@@ -411,7 +411,7 @@ void IEnhancedInputSubsystemInterface::RemoveTagsFromInputMode(const FGameplayTa
 	UEnhancedPlayerInput* Input = GetPlayerInput();
 	if (!Input)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to remove tags '%s' from the input mode"), __func__, *TagsToRemove.ToString());
+		UE_LOGF(LogEnhancedInput, Error, "[%hs] Null player input, unable to remove tags '%ls' from the input mode", __func__, *TagsToRemove.ToString());
 		return;
 	}
 
@@ -757,7 +757,7 @@ void IEnhancedInputSubsystemInterface::ValidateTrackedMappingContextsAreUnregist
 		{
 			if (IsValid(Pair.Key) && Pair.Key->GetRegistrationTrackingMode() != EMappingContextRegistrationTrackingMode::Untracked)
 			{
-				UE_LOG(LogEnhancedInput, Warning, TEXT("Input Mapping Context [%s] has tracking mode [%s] but is still applied and might be leaking, unregister it before deinitialization."),
+				UE_LOGF(LogEnhancedInput, Warning, "Input Mapping Context [%ls] has tracking mode [%ls] but is still applied and might be leaking, unregister it before deinitialization.",
 					*Pair.Key->GetName(), *UEnum::GetValueAsString(Pair.Key->GetRegistrationTrackingMode()));
 			}
 		}
@@ -791,7 +791,7 @@ TArray<FEnhancedActionKeyMapping> IEnhancedInputSubsystemInterface::ReorderMappi
 			{
 				if (!Trigger)
 				{
-					UE_LOG(LogEnhancedInput, Error, TEXT("Null input trigger detected in mapping to input action '%s'"), *GetNameSafe(Mapping.Action));
+					UE_LOGF(LogEnhancedInput, Error, "Null input trigger detected in mapping to input action '%ls'", *GetNameSafe(Mapping.Action));
 					continue;
 				}
 				
@@ -847,7 +847,7 @@ TArray<FEnhancedActionKeyMapping> IEnhancedInputSubsystemInterface::ReorderMappi
 		else
 		{
 			++NumEmptyMappings;
-			UE_LOG(LogEnhancedInput, Warning, TEXT("A Key Mapping with a blank action has been added! Ignoring the key mapping to '%s'"), *Mapping.Key.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "A Key Mapping with a blank action has been added! Ignoring the key mapping to '%ls'", *Mapping.Key.ToString());
 		}
 	}
 
@@ -916,7 +916,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 		{
 			if (!Pair.Key || !Pair.Value)
 			{
-				UE_LOG(LogEnhancedInput, Error, TEXT("An invalid Mapping Context Redirect specified in '%s'"), PlatformSettings->GetConfigOverridePlatform());
+				UE_LOGF(LogEnhancedInput, Error, "An invalid Mapping Context Redirect specified in '%ls'", PlatformSettings->GetConfigOverridePlatform());
 				continue;
 			}
 			
@@ -930,10 +930,10 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 				// Optional logging that may be helpful for debugging purposes
 				if (PlatformSettings->ShouldLogMappingContextRedirects())
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogEnhancedInput,
 						Log,
-						TEXT("'%s' Redirecting Mapping Context '%s' -> '%s'"),
+						"'%ls' Redirecting Mapping Context '%ls' -> '%ls'",
 						PlatformSettings->GetConfigOverridePlatform(), *Pair.Key->GetName(), *Pair.Value->GetName()
 					);
 				}
@@ -967,7 +967,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 
 		if (!ensure(IsValid(MappingContext)))
 		{
-			UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Encountered an invalid mapping context while rebuilding control mappings. Some inputs may be ignored!"), __func__);
+			UE_LOGF(LogEnhancedInput, Error, "[%hs] Encountered an invalid mapping context while rebuilding control mappings. Some inputs may be ignored!", __func__);
 			continue;
 		}
 		
@@ -977,7 +977,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			MappingContext->ShouldFilterMappingByInputMode() &&
 			!MappingContext->GetInputModeQuery().Matches(CurrentInputMode))
 		{
-			UE_LOG(LogEnhancedInput, Verbose, TEXT("[%hs] Not applying mappings from IMC '%s' because it does not meet the requirements of the current input mode '%s'"),
+			UE_LOGF(LogEnhancedInput, Verbose, "[%hs] Not applying mappings from IMC '%ls' because it does not meet the requirements of the current input mode '%ls'",
 				__func__, *GetNameSafe(MappingContext), *CurrentInputMode.ToString());
 				
 			continue;

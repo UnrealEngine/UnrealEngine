@@ -94,7 +94,7 @@ void UEnhancedInputLocalPlayerSubsystem::InitalizeUserSettings()
 
 	if (!LP)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Failed to initialize user settings, there is no valid local player!"));
+		UE_LOGF(LogEnhancedInput, Error, "Failed to initialize user settings, there is no valid local player!");
 		return;
 	}
 	
@@ -108,14 +108,14 @@ void UEnhancedInputLocalPlayerSubsystem::InitalizeUserSettings()
 
 	if (!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableUserSettings)
 	{
-		UE_LOG(LogEnhancedInput, Verbose, TEXT("bEnableUserSettings is set to false, skipping creation of UEnhancedInputUserSettings!"));
+		UE_LOGF(LogEnhancedInput, Verbose, "bEnableUserSettings is set to false, skipping creation of UEnhancedInputUserSettings!");
 		return;
 	}
 
 	// We can't load the user settings without a valid player input object because we get the save file name from it
 	if (!GetPlayerInput())
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("UEnhancedInputLocalPlayerSubsystem for Local Player '%s' does not have a valid PlayerInput object. Failed to load user settings."), *GetNameSafe(LP));
+		UE_LOGF(LogEnhancedInput, Warning, "UEnhancedInputLocalPlayerSubsystem for Local Player '%ls' does not have a valid PlayerInput object. Failed to load user settings.", *GetNameSafe(LP));
 		return;
 	}
 	
@@ -128,7 +128,7 @@ void UEnhancedInputLocalPlayerSubsystem::InitalizeUserSettings()
 		
 		OnPostUserSettingsInitialized.Broadcast(UserSettings);
 		
-		UE_LOG(LogEnhancedInput, Log, TEXT("Enhanced Input local player subsystem has initialized the user settings!"));
+		UE_LOGF(LogEnhancedInput, Log, "Enhanced Input local player subsystem has initialized the user settings!");
 	}
 }
 
@@ -168,7 +168,7 @@ bool UEnhancedInputWorldSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	const bool bShouldCreate = GetDefault<UEnhancedInputDeveloperSettings>()->bEnableWorldSubsystem;
 	if (!bShouldCreate)
 	{
-		UE_LOG(LogWorldSubsystemInput, Verbose, TEXT("UEnhancedInputDeveloperSettings::bEnableWorldSubsystem is false, the world subsystem will not be created!"));
+		UE_LOGF(LogWorldSubsystemInput, Verbose, "UEnhancedInputDeveloperSettings::bEnableWorldSubsystem is false, the world subsystem will not be created!");
 	}
 
 	return bShouldCreate;
@@ -284,7 +284,7 @@ void UEnhancedInputWorldSubsystem::AddActorInputComponent(AActor* Actor)
 		}
 		else
 		{
-			UE_LOG(LogWorldSubsystemInput, Error, TEXT("Attempted to push a null Input Component to the Enhanced Input World Subsystem!"));
+			UE_LOGF(LogWorldSubsystemInput, Error, "Attempted to push a null Input Component to the Enhanced Input World Subsystem!");
 		}
 	}
 }
@@ -310,7 +310,7 @@ bool UEnhancedInputWorldSubsystem::InputKey(const FInputKeyEventArgs& Params)
 {
 	if (PlayerInput)
 	{
-		UE_LOG(LogWorldSubsystemInput, VeryVerbose, TEXT("EI %s World Subsystem InputKey : [%s]"), LexToString(GetWorld()->WorldType), *Params.Key.ToString());
+		UE_LOGF(LogWorldSubsystemInput, VeryVerbose, "EI %ls World Subsystem InputKey : [%ls]", LexToString(GetWorld()->WorldType), *Params.Key.ToString());
 		return PlayerInput->InputKey(Params);
 	}
 

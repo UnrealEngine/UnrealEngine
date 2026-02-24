@@ -278,7 +278,7 @@ ETriggerState UInputTriggerRepeatedTap::UpdateState_Implementation(const UEnhanc
 		NumberOfTapsSinceLastTrigger = 0;
 	}
 	
-	UE_LOG(LogEnhancedInput, Verbose, TEXT("Repeated Tap InputState:  %d / %d taps :: %s"), NumberOfTapsSinceLastTrigger, NumberOfTapsWhichTriggerRepeat, *UE::Input::LexToString(State));
+	UE_LOGF(LogEnhancedInput, Verbose, "Repeated Tap InputState:  %d / %d taps :: %ls", NumberOfTapsSinceLastTrigger, NumberOfTapsWhichTriggerRepeat, *UE::Input::LexToString(State));
 	
 	return State;
 }
@@ -353,7 +353,7 @@ ETriggerState UInputTriggerCombo::UpdateState_Implementation(const UEnhancedPlay
 {
 	if (ComboActions.IsEmpty())
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("A Combo Trigger has no combo actions and will not work properly!"));
+		UE_LOGF(LogEnhancedInput, Warning, "A Combo Trigger has no combo actions and will not work properly!");
 		return ETriggerState::None;
 	}
 	

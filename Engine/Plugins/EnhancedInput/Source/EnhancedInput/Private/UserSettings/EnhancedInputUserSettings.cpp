@@ -74,7 +74,7 @@ namespace UE::EnhancedInput
 	{
 		if (!Args.IsValidIndex(0))
 		{
-			UE_LOG(LogEnhancedInput, Error, TEXT("EnhancedInput.SetActiveKeyProfile command failed - you must provide a desired key profile name! Example usage:\n\t EnhancedInput.SetActiveKeyProfile PresetA"));
+			UE_LOGF(LogEnhancedInput, Error, "EnhancedInput.SetActiveKeyProfile command failed - you must provide a desired key profile name! Example usage:\n\t EnhancedInput.SetActiveKeyProfile PresetA");
 			return;
 		}
 
@@ -373,17 +373,17 @@ void UEnhancedPlayerMappableKeyProfile::ResetToDefault()
 		}
 	}
 	
-	UE_LOG(LogEnhancedInput, Verbose, TEXT("Reset Player Mappable Key Profile '%s' to default values"), *ProfileIdentifierString);
+	UE_LOGF(LogEnhancedInput, Verbose, "Reset Player Mappable Key Profile '%ls' to default values", *ProfileIdentifierString);
 }
 
 void UEnhancedPlayerMappableKeyProfile::EquipProfile()
 {
-	UE_LOG(LogEnhancedInput, Verbose, TEXT("Equipping Player Mappable Key Profile '%s'"), *ProfileIdentifierString);
+	UE_LOGF(LogEnhancedInput, Verbose, "Equipping Player Mappable Key Profile '%ls'", *ProfileIdentifierString);
 }
 
 void UEnhancedPlayerMappableKeyProfile::UnEquipProfile()
 {
-	UE_LOG(LogEnhancedInput, Verbose, TEXT("Unequipping Player Mappable Key Profile '%s'"), *ProfileIdentifierString);
+	UE_LOGF(LogEnhancedInput, Verbose, "Unequipping Player Mappable Key Profile '%ls'", *ProfileIdentifierString);
 }
 
 void UEnhancedPlayerMappableKeyProfile::SetDisplayName(const FText& NewDisplayName)
@@ -436,7 +436,7 @@ const FKeyMappingRow* UEnhancedPlayerMappableKeyProfile::FindKeyMappingRow(const
 
 void UEnhancedPlayerMappableKeyProfile::DumpProfileToLog() const
 {
-	UE_LOG(LogEnhancedInput, Log, TEXT("%s"), *ToString());
+	UE_LOGF(LogEnhancedInput, Log, "%ls", *ToString());
 }
 
 FString UEnhancedPlayerMappableKeyProfile::ToString() const
@@ -471,7 +471,7 @@ int32 UEnhancedPlayerMappableKeyProfile::GetMappedKeysInRow(const FName MappingN
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Verbose, TEXT("Player Mappable Key Profile '%s' doesn't have any mappings for '%s'"), *ProfileIdentifierString, *MappingName.ToString());
+		UE_LOGF(LogEnhancedInput, Verbose, "Player Mappable Key Profile '%ls' doesn't have any mappings for '%ls'", *ProfileIdentifierString, *MappingName.ToString());
 	}
 	return OutKeys.Num();
 }
@@ -519,7 +519,7 @@ int32 UEnhancedPlayerMappableKeyProfile::QueryPlayerMappedKeys(const FPlayerMapp
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Verbose, TEXT("Player Mappable Key Profile '%s' doesn't have any mappings for '%s'"), *ProfileIdentifierString, *Options.MappingName.ToString());
+		UE_LOGF(LogEnhancedInput, Verbose, "Player Mappable Key Profile '%ls' doesn't have any mappings for '%ls'", *ProfileIdentifierString, *Options.MappingName.ToString());
 	}
 
 	return OutKeys.Num();
@@ -657,7 +657,7 @@ UEnhancedInputUserSettings* UEnhancedInputUserSettings::LoadOrCreateSettings(ULo
 
 	if (!LocalPlayer)
 	{
-		UE_LOG(LogEnhancedInput, Log, TEXT("Unable to determine an owning Local Player for the given Enhanced Player Input object"));
+		UE_LOGF(LogEnhancedInput, Log, "Unable to determine an owning Local Player for the given Enhanced Player Input object");
 		return nullptr;
 	}
 
@@ -691,11 +691,11 @@ UEnhancedInputUserSettings* UEnhancedInputUserSettings::LoadOrCreateSettings(ULo
 	// or if you change the class of your user settings object and would to keep some of the old data.
 	else if (Settings->GetClass() != SettingsClass)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogEnhancedInput,
 			Log,
-			TEXT("[%hs] Enhanced Input User Settings class has been changed from '%s' to '%s'. A new settings save object will be created (your saved settings will be reset). Override HandleSettingsClassChangedOnLoad_Impl to retain data."),
-			__func__, *GetNameSafe(Settings->GetClass()), *GetNameSafe(SettingsClass))
+			"[%hs] Enhanced Input User Settings class has been changed from '%ls' to '%ls'. A new settings save object will be created (your saved settings will be reset). Override HandleSettingsClassChangedOnLoad_Impl to retain data.",
+			__func__, *GetNameSafe(Settings->GetClass()), *GetNameSafe(SettingsClass));
 
 		// Create a new settings object here with the new class which it has been changed to
 		UEnhancedInputUserSettings* NewSettingsObject = Cast<UEnhancedInputUserSettings>(UGameplayStatics::CreateSaveGameObject(SettingsClass));
@@ -748,7 +748,7 @@ void UEnhancedInputUserSettings::Initialize(ULocalPlayer* InLocalPlayer)
 
 void UEnhancedInputUserSettings::ApplySettings()
 {
-	UE_LOG(LogEnhancedInput, Verbose, TEXT("Enhanced Input User Settings applied!"));
+	UE_LOGF(LogEnhancedInput, Verbose, "Enhanced Input User Settings applied!");
 
 	OnSettingsApplied.Broadcast();
 }
@@ -758,11 +758,11 @@ void UEnhancedInputUserSettings::SaveSettings()
 	if (ULocalPlayer* OwningPlayer = GetLocalPlayer())
 	{
 		UGameplayStatics::SaveGameToSlot(this, GetSaveFilename(OwningPlayer), OwningPlayer->GetLocalPlayerIndex());
-		UE_LOG(LogEnhancedInput, Verbose, TEXT("Enhanced Input User Settings saved!"));
+		UE_LOGF(LogEnhancedInput, Verbose, "Enhanced Input User Settings saved!");
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Attempting to save Enhanced Input User settings without an owning local player!"));
+		UE_LOGF(LogEnhancedInput, Warning, "Attempting to save Enhanced Input User settings without an owning local player!");
 	}
 }
 
@@ -777,7 +777,7 @@ void UEnhancedInputUserSettings::AsyncSaveSettings()
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[UEnhancedInputUserSettings::AsyncSaveSettings] Failed async save, there is no owning local player!"));
+		UE_LOGF(LogEnhancedInput, Error, "[UEnhancedInputUserSettings::AsyncSaveSettings] Failed async save, there is no owning local player!");
 	}
 }
 
@@ -825,11 +825,11 @@ void UEnhancedInputUserSettings::OnAsyncSaveComplete(const FString& SlotName, co
 {
 	if (bSuccess)
 	{
-		UE_LOG(LogEnhancedInput, Log, TEXT("UEnhancedInputUserSettings::OnAsyncSaveComplete] Async save of slot '%s' for user index '%d' completed successfully!"), *SlotName, UserIndex);
+		UE_LOGF(LogEnhancedInput, Log, "UEnhancedInputUserSettings::OnAsyncSaveComplete] Async save of slot '%ls' for user index '%d' completed successfully!", *SlotName, UserIndex);
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[UEnhancedInputUserSettings::OnAsyncSaveComplete] Failed async save of slot '%s' for user index '%d'"), *SlotName, UserIndex);
+		UE_LOGF(LogEnhancedInput, Error, "[UEnhancedInputUserSettings::OnAsyncSaveComplete] Failed async save of slot '%ls' for user index '%d'", *SlotName, UserIndex);
 	}
 }
 
@@ -1106,7 +1106,7 @@ void UEnhancedInputUserSettings::Serialize(FArchive& Ar)
 #else
 		if (!ensure(SavedObjectTerminator == TEXT("ObjectEnd")))
 		{
-			UE_LOG(LogEnhancedInput, Error, TEXT("Serialization size mismatch! Possible over-read or over-write of this buffer."));
+			UE_LOGF(LogEnhancedInput, Error, "Serialization size mismatch! Possible over-read or over-write of this buffer.");
 			break;
 		}
 #endif	// WITH_EDITOR
@@ -1204,7 +1204,7 @@ void UEnhancedInputUserSettings::MapPlayerKey(const FMapPlayerKeyArgs& InArgs, F
 					}
 					else
 					{
-						UE_LOG(LogEnhancedInput, Log, TEXT("[UEnhancedInputUserSettings::MapPlayerKey] Unable to find a matching Hardware Device Identifier with the HardwareDeviceId of '%s'"), *InArgs.HardwareDeviceId.ToString());
+						UE_LOGF(LogEnhancedInput, Log, "[UEnhancedInputUserSettings::MapPlayerKey] Unable to find a matching Hardware Device Identifier with the HardwareDeviceId of '%ls'", *InArgs.HardwareDeviceId.ToString());
 					}
 				}
 			}
@@ -1245,7 +1245,7 @@ void UEnhancedInputUserSettings::MapPlayerKey(const FMapPlayerKeyArgs& InArgs, F
 	{
 		// If there is neither an existing key mapping or a key mapping row, then mapping the key has failed
 		FailureReason.AddTag(UE::EnhancedInput::TAG_NoMappingRowFound);
-		UE_LOG(LogEnhancedInput, Warning, TEXT("[UEnhancedInputUserSettings::MapPlayerKey] Failed to map a player key for '%s'"), *InArgs.MappingName.ToString());
+		UE_LOGF(LogEnhancedInput, Warning, "[UEnhancedInputUserSettings::MapPlayerKey] Failed to map a player key for '%ls'", *InArgs.MappingName.ToString());
 	}
 }
 
@@ -1297,7 +1297,7 @@ void UEnhancedInputUserSettings::UnMapPlayerKey(const FMapPlayerKeyArgs& InArgs,
 			}
 		}
 		
-		UE_LOG(LogEnhancedInput, Verbose, TEXT("[UEnhancedInputUserSettings::MapPlayerKey] Reset keymapping to default: '%s'"), *FoundMapping->ToString());
+		UE_LOGF(LogEnhancedInput, Verbose, "[UEnhancedInputUserSettings::MapPlayerKey] Reset keymapping to default: '%ls'", *FoundMapping->ToString());
 	}
 	// if a mapping doesn't exist, then we can't unmap it
 	else
@@ -1335,7 +1335,7 @@ void UEnhancedInputUserSettings::ResetAllPlayerKeysInRow(const FMapPlayerKeyArgs
 				OnKeyMappingUpdated(&Mapping, InArgs, true);
 				OnSettingsChanged.Broadcast(this);
 			}
-			UE_LOG(LogEnhancedInput, Verbose, TEXT("[UEnhancedInputUserSettings::MapPlayerKey] Reset keymapping to default: '%s'"), *Mapping.ToString());
+			UE_LOGF(LogEnhancedInput, Verbose, "[UEnhancedInputUserSettings::MapPlayerKey] Reset keymapping to default: '%ls'", *Mapping.ToString());
 		}
 	}
 	else
@@ -1377,7 +1377,7 @@ const TSet<FPlayerKeyMapping>& UEnhancedInputUserSettings::FindMappingsInRow(con
 		return ExistingMappings.Mappings;
 	}
 	
-	UE_LOG(LogEnhancedInput, Error, TEXT("There is no current mappable key profile! No mappings will be returned."));
+	UE_LOGF(LogEnhancedInput, Error, "There is no current mappable key profile! No mappings will be returned.");
 	
 	static TSet<FPlayerKeyMapping> EmptyMappings;
 	return EmptyMappings;
@@ -1394,7 +1394,7 @@ const FPlayerKeyMapping* UEnhancedInputUserSettings::FindCurrentMappingForSlot(c
 		}
 	}
 	
-	UE_LOG(LogEnhancedInput, Warning, TEXT("No mappings could be found for action '%s'"), *ActionName.ToString());
+	UE_LOGF(LogEnhancedInput, Warning, "No mappings could be found for action '%ls'", *ActionName.ToString());
 	return nullptr;
 }
 
@@ -1428,7 +1428,7 @@ bool UEnhancedInputUserSettings::SetActiveKeyProfile(const FString& InProfileId)
 	// If this key profile is already equipped, then there is nothing to do
 	if (InProfileId.Equals(OriginalProfileId))
 	{
-		UE_LOG(LogEnhancedInput, Log, TEXT("Key profile '%s' is already currently equipped. Nothing will happen."), *InProfileId);
+		UE_LOGF(LogEnhancedInput, Log, "Key profile '%ls' is already currently equipped. Nothing will happen.", *InProfileId);
 		return false;
 	}
 	
@@ -1454,11 +1454,11 @@ bool UEnhancedInputUserSettings::SetActiveKeyProfile(const FString& InProfileId)
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("No profile with name '%s' exists! Did you call CreateNewKeyProfile at any point?"), *InProfileId);
+		UE_LOGF(LogEnhancedInput, Error, "No profile with name '%ls' exists! Did you call CreateNewKeyProfile at any point?", *InProfileId);
 		return false;
 	}
 
-	UE_LOG(LogEnhancedInput, Verbose, TEXT("Successfully changed Key Profile from '%s' to '%s'"), *OriginalProfileId, *CurrentProfileIdentifierString);
+	UE_LOGF(LogEnhancedInput, Verbose, "Successfully changed Key Profile from '%ls' to '%ls'", *OriginalProfileId, *CurrentProfileIdentifierString);
 	return true;
 }
 
@@ -1528,7 +1528,7 @@ UEnhancedPlayerMappableKeyProfile* UEnhancedInputUserSettings::CreateNewKeyProfi
 {
 	if (!InArgs.ProfileType)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Invalid ProfileType given CreateNewKeyProfile!"));
+		UE_LOGF(LogEnhancedInput, Error, "Invalid ProfileType given CreateNewKeyProfile!");
 		return nullptr;
 	}
 	
@@ -1537,7 +1537,7 @@ UEnhancedPlayerMappableKeyProfile* UEnhancedInputUserSettings::CreateNewKeyProfi
 	// Check for an existing profile of this name
 	if (OutProfile)
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("A key profile with the name '%s' already exists! Use a different name."), *InArgs.ProfileStringIdentifier);
+		UE_LOGF(LogEnhancedInput, Warning, "A key profile with the name '%ls' already exists! Use a different name.", *InArgs.ProfileStringIdentifier);
 	}
 	else
 	{
@@ -1562,7 +1562,7 @@ UEnhancedPlayerMappableKeyProfile* UEnhancedInputUserSettings::CreateNewKeyProfi
 		SetActiveKeyProfile(InArgs.ProfileStringIdentifier);
 	}
 
-	UE_LOG(LogEnhancedInput, Verbose, TEXT("Completed creation of key mapping profile '%s'"), *OutProfile->ProfileIdentifierString);
+	UE_LOGF(LogEnhancedInput, Verbose, "Completed creation of key mapping profile '%ls'", *OutProfile->ProfileIdentifierString);
 	
 	return OutProfile;
 }
@@ -1599,7 +1599,7 @@ bool UEnhancedInputUserSettings::RegisterInputMappingContext(const UInputMapping
 {
 	if (!IMC)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Attempting to register a null mapping context with the user settings!"));
+		UE_LOGF(LogEnhancedInput, Error, "Attempting to register a null mapping context with the user settings!");
 		ensure(false);
 		return false;
 	}
@@ -1620,7 +1620,7 @@ bool UEnhancedInputUserSettings::RegisterInputMappingContextInternal(const UInpu
 {
 	if (!IMC)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Attempting to register a null mapping context with the user settings!"));
+		UE_LOGF(LogEnhancedInput, Error, "Attempting to register a null mapping context with the user settings!");
 		ensure(false);
 		return false;
 	}	
@@ -1665,7 +1665,7 @@ bool UEnhancedInputUserSettings::RegisterKeyMappingsToProfile(UEnhancedPlayerMap
 {
 	if (!IMC)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Attempting to register a null mapping context with the user settings!"));
+		UE_LOGF(LogEnhancedInput, Error, "Attempting to register a null mapping context with the user settings!");
 		ensure(false);
 		return false;
 	}
@@ -1762,7 +1762,7 @@ bool UEnhancedInputUserSettings::RegisterKeyMappingsToProfile(UEnhancedPlayerMap
 		MappingSlot = static_cast<EPlayerMappableKeySlot>(FMath::Min<uint8>(static_cast<uint8>(MappingSlot) + 1, static_cast<uint8>(EPlayerMappableKeySlot::Max)));
 	}
 
-	UE_LOG(LogEnhancedInput, Verbose, TEXT("Registered IMC with UEnhancedInputUserSettings: %s"), *IMC->GetFName().ToString());
+	UE_LOGF(LogEnhancedInput, Verbose, "Registered IMC with UEnhancedInputUserSettings: %ls", *IMC->GetFName().ToString());
 	return true;
 }
 

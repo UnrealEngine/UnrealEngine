@@ -782,7 +782,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 			// Skip input actions which have been marked for consumption by a higher priority UEnhancedInputComponent
 			if (UE::Input::bEnableListenerConsumption && ConsumedInputActions.Contains(DelegateAction))
 			{
-				UE_LOG(LogEnhancedInput, Verbose, TEXT("Input action '%s' was consumed by a higher priority input component listener. It will no longer fire"), *DelegateAction->GetName());
+				UE_LOGF(LogEnhancedInput, Verbose, "Input action '%ls' was consumed by a higher priority input component listener. It will no longer fire", *DelegateAction->GetName());
 				continue;
 			}
 
@@ -797,7 +797,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 						bCanTrigger &= !TriggeredActionsThisTick.Contains(DepAction.SourceAction);
 						if(!bCanTrigger)
 						{
-							UE_LOG(LogEnhancedInput, Verbose, TEXT("'%s' action was cancelled, its dependant on '%s'"), *DelegateAction->GetName(), *DepAction.SourceAction->GetName());
+							UE_LOGF(LogEnhancedInput, Verbose, "'%ls' action was cancelled, its dependant on '%ls'", *DelegateAction->GetName(), *DepAction.SourceAction->GetName());
 						}
 					}
 				}
@@ -961,7 +961,7 @@ FInputActionValue UEnhancedPlayerInput::GetActionValue(TObjectPtr<const UInputAc
 {
 	if (!ForAction)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Attempting to get the value of an invalid Input action!"), __func__);
+		UE_LOGF(LogEnhancedInput, Error, "[%hs] Attempting to get the value of an invalid Input action!", __func__);
 		return FInputActionValue();
 	}
 
@@ -1073,7 +1073,7 @@ void UEnhancedPlayerInput::NotifyInputActionsUnmapped(const TSet<const UInputAct
 			ActionInstanceData.Remove(Action);
 		}
 		
-		UE_LOG(LogEnhancedInput, VeryVerbose, TEXT("[%hs] EnhancedInput.ReconcileRemovedMappingDelegates is false! Using the legacy behavior to remove action instance data. Canceled events will not be fired."), __func__);
+		UE_LOGF(LogEnhancedInput, VeryVerbose, "[%hs] EnhancedInput.ReconcileRemovedMappingDelegates is false! Using the legacy behavior to remove action instance data. Canceled events will not be fired.", __func__);
 	}
 }
 

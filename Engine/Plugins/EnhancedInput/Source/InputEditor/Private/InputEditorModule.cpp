@@ -419,7 +419,7 @@ namespace UE::Input
 		Info->bFireAndForget = true;
 		FSlateNotificationManager::Get().QueueNotification(Info);
 		
-		UE_LOG(LogEnhancedInputEditor, Log, TEXT("Upgrading Default %s class from '%s' to '%s'"), *ClassBeingChanged.ToString(), *OldClassName, *NewClassName);
+		UE_LOGF(LogEnhancedInputEditor, Log, "Upgrading Default %ls class from '%ls' to '%ls'", *ClassBeingChanged.ToString(), *OldClassName, *NewClassName);
 	}
 }
 

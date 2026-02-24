@@ -77,12 +77,12 @@ FInputActionValue UEnhancedInputLibrary::GetBoundActionValue(AActor* Actor, cons
 	{
 		if (!Actor)
 		{
-			UE_LOG(LogEnhancedInput, Error, TEXT("UEnhancedInputLibrary::GetBoundActionValue was called with an invalid Actor!"));
+			UE_LOGF(LogEnhancedInput, Error, "UEnhancedInputLibrary::GetBoundActionValue was called with an invalid Actor!");
 		}
 		
 		if (!Action)
 		{
-			UE_LOG(LogEnhancedInput, Error, TEXT("UEnhancedInputLibrary::GetBoundActionValue was called with an invalid Action!"));
+			UE_LOGF(LogEnhancedInput, Error, "UEnhancedInputLibrary::GetBoundActionValue was called with an invalid Action!");
 		}		
 		ensureMsgf(false, TEXT("Invalid GetBoundActionValue call. Check logs for details!"));
 	}

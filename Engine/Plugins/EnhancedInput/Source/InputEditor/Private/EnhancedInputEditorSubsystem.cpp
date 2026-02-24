@@ -99,7 +99,7 @@ void UEnhancedInputEditorSubsystem::Tick(float DeltaTime)
 {
 	if (!ensure(PlayerInput))
 	{
-		UE_LOG(LogEditorInput, Error, TEXT("UEnhancedInputEditorSubsystem is ticking before it has created a PlayerInput!"));
+		UE_LOGF(LogEditorInput, Error, "UEnhancedInputEditorSubsystem is ticking before it has created a PlayerInput!");
 		return;
 	}
 
@@ -140,7 +140,7 @@ void UEnhancedInputEditorSubsystem::PushInputComponent(UInputComponent* InInputC
 	{
 		if (GetDefault<UEnhancedInputEditorSettings>()->bLogAllInput)
 		{
-			UE_LOG(LogEditorInput, Log, TEXT("PUSHING AN INPUT COMPONENT! '%s'"), *InInputComponent->GetName());
+			UE_LOGF(LogEditorInput, Log, "PUSHING AN INPUT COMPONENT! '%ls'", *InInputComponent->GetName());
 		}
 
 		// Mark this input component for firing delegates in the editor
@@ -173,7 +173,7 @@ void UEnhancedInputEditorSubsystem::PushInputComponent(UInputComponent* InInputC
 	}
 	else
 	{
-		UE_LOG(LogEditorInput, Error, TEXT("Attempted to push a null Input Component to the Enhanced Input Editor Subsystem!"));
+		UE_LOGF(LogEditorInput, Error, "Attempted to push a null Input Component to the Enhanced Input Editor Subsystem!");
 	}
 }
 
@@ -239,7 +239,7 @@ bool UEnhancedInputEditorSubsystem::InputKey(const FInputKeyEventArgs& Params)
 		{
 			if (GetDefault<UEnhancedInputEditorSettings>()->bLogAllInput)
 			{
-				UE_LOG(LogEditorInput, Log, TEXT("EI Editor Subsystem InputKey : [%s]"), *Params.Key.ToString());
+				UE_LOGF(LogEditorInput, Log, "EI Editor Subsystem InputKey : [%ls]", *Params.Key.ToString());
 			}
 			return PlayerInput->InputKey(Params);
 		}
