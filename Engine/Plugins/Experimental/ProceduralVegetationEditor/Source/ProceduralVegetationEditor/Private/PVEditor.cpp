@@ -511,6 +511,9 @@ void FPVEditor::UpdateInspectedCollection()
 
 void FPVEditor::UpdateCollectionSpreadSheet()
 {
+	if (!CollectionSpreadSheetWidget)
+		return;
+	
 	if (!NodeBeingInspected)
 	{
 		CollectionSpreadSheetWidget->SetData(FString());

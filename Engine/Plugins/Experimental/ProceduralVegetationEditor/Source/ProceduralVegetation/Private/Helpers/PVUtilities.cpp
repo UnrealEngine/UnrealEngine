@@ -24,7 +24,7 @@ namespace PV::Utilities
 #if WITH_EDITOR
 	static TAutoConsoleVariable<bool> CVarEnablePVDebugMode(
 		TEXT("PV.DebugMode.Enabled"),
-		true,
+		false,
 		TEXT("Enables debug mode for the Procedural Vegetation Editor"), 
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* ConsoleVariable)
 			{
