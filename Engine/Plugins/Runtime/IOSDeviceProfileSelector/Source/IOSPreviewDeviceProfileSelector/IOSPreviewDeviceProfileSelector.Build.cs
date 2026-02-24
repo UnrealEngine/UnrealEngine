@@ -25,6 +25,7 @@ namespace UnrealBuildTool.Rules
 					"Json",
 					"JsonUtilities",
 					"PIEPreviewDeviceSpecification",
+					"Projects",
 				}
 				);
 

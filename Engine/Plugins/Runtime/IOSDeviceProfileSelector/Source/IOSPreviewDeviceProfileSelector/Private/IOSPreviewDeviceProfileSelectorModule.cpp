@@ -10,6 +10,7 @@
 #include "Internationalization/Regex.h"
 #include "Misc/ConfigCacheIni.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Interfaces/IPluginManager.h"
 #if WITH_IOS_DEVICE_DETECTION
 #include "IOSDeviceHelper.h"
 #endif
@@ -19,9 +20,44 @@ DEFINE_LOG_CATEGORY_STATIC(LogIOSDPSelector, Log, All)
 
 IMPLEMENT_MODULE(FIOSPreviewDeviceProfileSelectorModule, IOSPreviewDeviceProfileSelector);
 
+struct FIOSPreviewDeviceSpec
+{
+	float ResX;
+	float ResY;
+};
+
+static TMap<TArray<FString>, FIOSPreviewDeviceSpec> DeviceModelToDeviceSpec;
 
 void FIOSPreviewDeviceProfileSelectorModule::StartupModule()
 {
+	FString IniPath = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("IOSDeviceProfileSelector"))->GetBaseDir(), TEXT("Config/DeviceModelsInfo.ini"));
+	TArray<FString> RawInputs;
+	FConfigFile DeviceModelsInfo;
+	DeviceModelsInfo.Read(IniPath);
+	if (DeviceModelsInfo.GetArray(TEXT("DeviceModelToDeviceSpec"), TEXT("Entry"), RawInputs))
+	{
+		for (const FString& Line : RawInputs)
+		{
+			FString RawDeviceModels, RawResXValues, RawResYValues;
+			if (FParse::Value(*Line, TEXT("Devices="), RawDeviceModels) &&
+				FParse::Value(*Line, TEXT("ResX="), RawResXValues) &&
+				FParse::Value(*Line, TEXT("ResY="), RawResYValues))
+			{
+				RawDeviceModels = RawDeviceModels.TrimQuotes().TrimStartAndEnd();
+				RawResXValues = RawResXValues.TrimQuotes().TrimStartAndEnd();
+				RawResYValues = RawResYValues.TrimQuotes().TrimStartAndEnd();
+
+				TArray<FString> DeviceModels;
+				RawDeviceModels.ParseIntoArray(DeviceModels, TEXT("|"), true);
+
+				FIOSPreviewDeviceSpec DeviceSpec;
+				DeviceSpec.ResX = FCString::Atof(*RawResXValues);
+				DeviceSpec.ResY = FCString::Atof(*RawResYValues);
+
+				DeviceModelToDeviceSpec.Add(DeviceModels, DeviceSpec);
+			}
+		}
+	}
 }
 
 
@@ -39,7 +75,7 @@ FString const FIOSPreviewDeviceProfileSelectorModule::GetRuntimeDeviceProfileNam
 	return FString();
 }
 
-const FString GetDeviceProfileNameFromDeviceModel(FString& DeviceModel)
+const FString GetDeviceProfileNameFromDeviceModel(const FString& DeviceModel)
 {
 	TArray<FString> MappingSections;
 	MappingSections.Add(TEXT("IOSDeviceMappings"));
@@ -245,6 +281,47 @@ const EShaderPlatform FIOSPreviewDeviceProfileSelectorModule::GetPreviewShaderPl
 
 void FIOSPreviewDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FString, FString>& InSelectorProperties)
 {
+	const FString IPhone = TEXT("iPhone");
+	const FString IPad = TEXT("iPad");
+	if (const FString* DeviceModel = InSelectorProperties.Find(TEXT("SRC_DeviceModel")))
+	{
+		// Fallbacks if we do not find the model.
+		if (DeviceModel->StartsWith(IPhone))
+		{
+			ConstrainedAspectRatio = 19.5f/9.f;
+		}
+		else if (DeviceModel->StartsWith(IPad))
+		{
+			ConstrainedAspectRatio = 4.f/3.f;
+		}
+
+		FIOSPreviewDeviceSpec DeviceSpec;
+		for (const auto& Pair : DeviceModelToDeviceSpec)
+		{
+			for (const FString& DeviceModelName : Pair.Key)
+			{
+				FString MajorModelName;
+				FString MinorModelNumberArray;
+				DeviceModelName.Split(":", &MajorModelName, &MinorModelNumberArray);
+
+				TArray<FString> MinorModelNumbers;
+				MinorModelNumberArray.ParseIntoArray(MinorModelNumbers, TEXT(","), true);
+				for (const FString& MinorModelNumber : MinorModelNumbers)
+				{
+					FString FullModelNumberToVerify = MajorModelName + TEXT(",") + MinorModelNumber;
+					if (*DeviceModel == FullModelNumberToVerify)
+					{
+						DeviceSpec = Pair.Value;
+						if(DeviceSpec.ResY != 0.f)
+						{
+							ConstrainedAspectRatio = DeviceSpec.ResX / DeviceSpec.ResY;
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
 	SelectorProperties = InSelectorProperties;
 }
 
