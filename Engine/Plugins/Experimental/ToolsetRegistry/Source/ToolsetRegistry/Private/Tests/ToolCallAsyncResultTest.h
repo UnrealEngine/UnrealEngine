@@ -11,6 +11,9 @@
 
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+
+#include "ToolCallAsyncResultTest.generated.h"
 
 BEGIN_DEFINE_SPEC(
 	FToolCallAsyncResultBaseSpec,
@@ -104,3 +107,26 @@ BEGIN_DEFINE_SPEC(
 		        TEXT(UE_INLINE_STRINGIFY(                                                          \
 		            FToolCallAsyncResultWith##AsyncResultValueShortName##Spec)));                  \
 	}
+
+// Used to test matching UFunction that returns UToolCallAsyncResult.
+UCLASS(BlueprintType, Hidden)
+class UToolCallAsyncResultReturnPropertyTest : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION()
+	static UToolCallAsyncResultString* SlowGreeting(
+		const FString& Subject)
+	{
+		TObjectPtr<UToolCallAsyncResultString> Result =
+			NewObject<UToolCallAsyncResultString>();
+		Result->SetValue(FString::Printf(TEXT("Hello %s"), *Subject));
+		return Result.Get();
+	}
+
+	static UFunction* FindTestFunction()
+	{
+		return StaticClass()->FindFunctionByName(TEXT("SlowGreeting"));
+	}
+};

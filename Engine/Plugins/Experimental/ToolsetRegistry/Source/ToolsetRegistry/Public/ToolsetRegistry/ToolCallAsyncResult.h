@@ -5,12 +5,16 @@
 #include "Async/Mutex.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/DelegateCombinations.h"
+#include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Misc/NotNull.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/UnrealType.h"
 
 #include "ToolCallAsyncResult.generated.h"
 
@@ -138,9 +142,21 @@ private:
 	// Guards: bIsComplete.
 	mutable UE::FMutex CompletedLock;
 
+public:
+	// Get the JSON schema for an async result class' value.
+	static TSharedRef<FJsonObject> GetValueJsonSchema(TSubclassOf<UToolCallAsyncResult> Class);
+
+	// Check whether a property references an async result class.
+	// Returns the async result UClass if the property is an FObjectProperty whose class
+	// derives from UToolCallAsyncResult, nullptr otherwise.
+	static UClass* MatchesProperty(TNotNull<const FProperty*> Property);
+
 private:
 	// Run a function on the main thread as soon as possible.
 	static void RunOnMainThread(TUniqueFunction<void()>&& Function);
+
+private:
+	static FString ValuePropertyName;
 };
 
 #undef UE_API

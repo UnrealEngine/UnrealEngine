@@ -20,7 +20,7 @@ public:
 		return MaybeBroadcastSuccessfulCompletion(FString(InValue), Value);
 	}
 
-	// Value of the result if it has been completed. This should only be set via SetValue().
+	// Value of the result.
 	UPROPERTY(BlueprintReadOnly, Category = "ToolsetRegistry")
 	FString Value;
 };

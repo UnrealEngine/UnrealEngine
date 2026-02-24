@@ -13,7 +13,10 @@
 
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+
+FString UToolCallAsyncResult::ValuePropertyName = TEXT("Value");
 
 TSharedPtr<FJsonValue> UToolCallAsyncResult::GetValueAsJson() const
 {
@@ -21,7 +24,7 @@ TSharedPtr<FJsonValue> UToolCallAsyncResult::GetValueAsJson() const
 
 	UClass* Class = GetClass();
 	check(Class);
-	FProperty* Property = Class->FindPropertyByName(TEXT("Value"));
+	FProperty* Property = Class->FindPropertyByName(*ValuePropertyName);
 	if (!Property)
 	{
 		UE_LOG(
@@ -130,4 +133,30 @@ void UToolCallAsyncResult::RunOnMainThread(TUniqueFunction<void()>&& Function)
 	{
 		AsyncTask(ENamedThreads::GameThread, MoveTemp(Function));
 	}
+}
+
+TSharedRef<FJsonObject> UToolCallAsyncResult::GetValueJsonSchema(
+	TSubclassOf<UToolCallAsyncResult> Class)
+{
+	using namespace UE::ToolsetRegistry::Internal;
+	check(Class);
+	FProperty* Property = Class->FindPropertyByName(*ValuePropertyName);
+	TSharedPtr<FJsonObject> Schema =
+		Property
+		? ToolsetJson::PropertyToJsonSchema(Property)
+		: UToolCallAsyncResultVoid::GetValueJsonSchema();
+	check(Schema.IsValid());
+	return Schema.ToSharedRef();
+}
+
+UClass* UToolCallAsyncResult::MatchesProperty(TNotNull<const FProperty*> Property)
+{
+	TObjectPtr<UClass> Class;
+	const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+	if (ObjectProperty)
+	{
+		Class = ObjectProperty->PropertyClass;
+		if (!Class->IsChildOf<UToolCallAsyncResult>()) Class = nullptr;
+	}
+	return Class;
 }

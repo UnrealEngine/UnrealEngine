@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
@@ -27,6 +28,10 @@ public:
 	}
 
 	UE_API virtual TSharedPtr<FJsonValue> GetValueAsJson() const override;
+
+public:
+	// Get the JSON schema for this class's value.
+	static TSharedRef<FJsonObject> GetValueJsonSchema();
 };
 
 #undef UE_API 

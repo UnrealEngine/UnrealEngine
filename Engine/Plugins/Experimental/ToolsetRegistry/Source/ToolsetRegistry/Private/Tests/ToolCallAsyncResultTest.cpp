@@ -10,12 +10,15 @@
 #include "Templates/FunctionFwd.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/Field.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/UnrealType.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolsetJson.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -455,6 +458,24 @@ void FToolCallAsyncResultBaseSpec::Define()
 					}),
 				TEXT("Schedule broadcast on completed")));
 	});
+
+	It(TEXT("Should provide the value's JSON schema"), [this]()
+	{
+		using namespace UE::ToolsetRegistry::Internal;
+
+		// This is a bit odd since it partially mirrors the implementation. However, the
+		// alternative would be to force all value types to specify their expected schema.
+		FProperty* Property = Result->GetClass()->FindPropertyByName(TEXT("Value"));
+		if (!Property) return;  // No value, ignore
+
+		TSharedPtr<FJsonObject> ExpectedSchema = ToolsetJson::PropertyToJsonSchema(Property);
+		if (!TestTrue(TEXT("Value has schema"), ExpectedSchema.IsValid())) return;
+
+		TestEqual(
+			TEXT("Value schema"),
+			JsonToString(UToolCallAsyncResult::GetValueJsonSchema(Result->GetClass())),
+			JsonToString(ExpectedSchema.ToSharedRef()));
+	});
 }
 
 // Test functionality of UToolCallAsyncResult where there is no way to successfully complete.
@@ -480,6 +501,42 @@ namespace
 {
 	FToolCallAsyncResultNoCompletionSpec FToolCallAsyncResultNoCompletionSpecInstance(
 		TEXT("FToolCallAsyncResultNoCompletionSpec"));
+}
+
+BEGIN_DEFINE_SPEC(
+	FToolCallAsyncResultTestProperty,
+	"AI.ToolsetRegistry.ToolCallAsyncResult.Property",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+END_DEFINE_SPEC(FToolCallAsyncResultTestProperty)
+
+void FToolCallAsyncResultTestProperty::Define()
+{
+	Describe(TEXT("MatchesProperty"), [this]()
+	{
+		It(TEXT("Should match an async result class"), [this]()
+		{
+			UFunction* Function = UToolCallAsyncResultReturnPropertyTest::FindTestFunction();
+			if (!TestTrue(TEXT("Has test function"), Function != nullptr)) return;
+			FProperty* ReturnProperty = Function->GetReturnProperty();
+			if (!TestTrue(TEXT("Has return property"), ReturnProperty != nullptr)) return;
+			UClass* ReturnClass = UToolCallAsyncResult::MatchesProperty(ReturnProperty);
+			if (!TestTrue(TEXT("Is a class"), ReturnClass != nullptr)) return;
+			TestTrue(
+				TEXT("Returns async result class"),
+				ReturnClass->IsChildOf<UToolCallAsyncResult>());
+		});
+
+		It(TEXT("Should not match a non-async result class"), [this]()
+		{
+			UFunction* Function = UToolCallAsyncResultReturnPropertyTest::FindTestFunction();
+			if (!TestTrue(TEXT("Has test function"), Function != nullptr)) return;
+			FProperty* Argument = Function->FindPropertyByName(TEXT("Subject"));
+			if (!TestTrue(TEXT("Has argument"), Argument != nullptr)) return;
+			TestTrue(
+				TEXT("Does not match non-async result property"),
+				UToolCallAsyncResult::MatchesProperty(Argument) == nullptr);
+		});
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS
