@@ -190,7 +190,7 @@ void FWidget::Render( const FSceneView* View,FPrimitiveDrawInterface* PDI, FEdit
 	bool bUseLegacyWidget = (WidgetMode == UE::Widget::EWidgetMode::WM_TranslateRotateZ || WidgetMode == UE::Widget::EWidgetMode::WM_2D);
 	if (!bUseLegacyWidget)
 	{
-		bUseLegacyWidget = !ViewportClient->GetModeTools()->UsesViewportITF();
+		bUseLegacyWidget = !(ViewportClient->GetModeTools()->SupportsViewportITF() && UEditorInteractiveGizmoManager::UsesNewTRSGizmos());
 	}
 
 	bool bDrawWidget;
