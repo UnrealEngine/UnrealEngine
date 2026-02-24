@@ -400,16 +400,27 @@ namespace HordeServer.Logs
 
 				List<ILogAnchor> anchors = await log.GetAnchorsAsync(null, null, null, cancellationToken);
 
+				IEnumerable<ILogAnchor> matchingAnchors = anchors;
+				if (request.Severity != null)
+				{
+					matchingAnchors = anchors.Where(a => a.Severity == request.Severity.Value);
+				}
+
+				List<ILogAnchor> matchingList = matchingAnchors.ToList();
+				int total = matchingList.Count;
+
+				if (total == 0)
+				{
+					continue;
+				}
+
+				IEnumerable<ILogAnchor> anchorsToFetch = request.Count != null ? matchingList.Take(request.Count.Value) : matchingList;
+
 				Dictionary<ObjectId, int?> spanIdToIssueId = new Dictionary<ObjectId, int?>();
 				List<GetLogEventResponse> events = new List<GetLogEventResponse>();
 
-				foreach (ILogAnchor anchor in anchors)
+				foreach (ILogAnchor anchor in anchorsToFetch)
 				{
-					if (request.Severity != null && anchor.Severity != request.Severity.Value)
-					{
-						continue;
-					}
-
 					ILogEventData logEventData = await anchor.GetDataAsync(cancellationToken);
 
 					int? issueId = null;
@@ -423,17 +434,9 @@ namespace HordeServer.Logs
 					}
 
 					events.Add(CreateGetLogEventResponse(anchor, logEventData, issueId));
-
-					if (request.Count != null && events.Count >= request.Count.Value)
-					{
-						break;
-					}
 				}
 
-				if (events.Count > 0)
-				{
-					response.LogEvents[logIdStr] = events;
-				}
+				response.LogEvents[logIdStr] = new BatchLogEventsEntry { Total = total, Events = events };
 			}
 
 			return response;

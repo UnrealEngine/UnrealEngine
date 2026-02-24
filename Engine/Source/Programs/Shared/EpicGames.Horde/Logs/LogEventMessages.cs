@@ -55,6 +55,22 @@ namespace EpicGames.Horde.Logs
 	}
 
 	/// <summary>
+	/// Events for a single log within a batch response
+	/// </summary>
+	public class BatchLogEventsEntry
+	{
+		/// <summary>
+		/// Total number of matching events in this log (before count limit)
+		/// </summary>
+		public int Total { get; set; }
+
+		/// <summary>
+		/// The returned events (may be truncated by count)
+		/// </summary>
+		public List<GetLogEventResponse> Events { get; set; } = [];
+	}
+
+	/// <summary>
 	/// Response containing events grouped by log id
 	/// </summary>
 	public class GetBatchLogEventsResponse
@@ -62,7 +78,7 @@ namespace EpicGames.Horde.Logs
 		/// <summary>
 		/// Events grouped by log id
 		/// </summary>
-		public Dictionary<string, List<GetLogEventResponse>> LogEvents { get; set; } = [];
+		public Dictionary<string, BatchLogEventsEntry> LogEvents { get; set; } = [];
 	}
 
 	/// <summary>

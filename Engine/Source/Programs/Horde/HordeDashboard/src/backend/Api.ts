@@ -381,8 +381,13 @@ export type GetBatchLogEventsRequest = {
 	severity?: EventSeverity;
 }
 
+export type BatchLogEventsEntry = {
+	total: number;
+	events: EventData[];
+}
+
 export type GetBatchLogEventsResponse = {
-	logEvents: Record<string, EventData[]>;
+	logEvents: Record<string, BatchLogEventsEntry>;
 }
 
 export type UsersQuery = {
