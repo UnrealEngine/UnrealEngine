@@ -649,7 +649,9 @@ namespace Chaos
 			const FTransform ActorToWorld = InRootTransform;
 			const FTransform WorldToComponent = Comp->GetComponentTransform().Inverse();
 			FTransform ActorToComponent = ActorToWorld * WorldToComponent;
-			
+			const FTransform CompScaleTransform = FTransform(FQuat::Identity, FVector::ZeroVector, Comp->GetComponentTransform().GetScale3D());
+			const bool bIsScaledComponent = !CompScaleTransform.GetScale3D().Equals(FVector::OneVector);
+
 			if (const UGeometryCollection* RestCollection = Comp->GetRestCollection())
 			{
 				TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> GeometryCollection = RestCollection->GetGeometryCollection();
@@ -678,6 +680,17 @@ namespace Chaos
 				{
 					const int32 TransformIdx = EvaluatedResult.ParticleIndices[CacheIdx];
 					RestTransforms[TransformIdx] = EvaluatedResult.Transform[CacheIdx] * ActorToComponent;
+				}
+
+				if (bIsScaledComponent)
+				{
+					const TManagedArray<FTransform>& MassToLocal = GeometryCollection->GetAttribute<FTransform>("MassToLocal", FGeometryCollection::TransformGroup);
+					for (int32 CacheIdx = 0; CacheIdx < NumCacheTransforms; ++CacheIdx)
+					{
+						const int32 TransformIdx = EvaluatedResult.ParticleIndices[CacheIdx];
+						FTransform MassToLocalTransform = MassToLocal[TransformIdx];
+						RestTransforms[TransformIdx] = MassToLocalTransform.Inverse() * CompScaleTransform * MassToLocalTransform * RestTransforms[TransformIdx];
+					}
 				}
 
 				// Set any broken clusters to identity so that they no longer influence child transforms.
