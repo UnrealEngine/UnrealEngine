@@ -3,10 +3,17 @@
 #include "ToolsetJsonTest.h"
 
 #include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
 
+#include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "Tests/ToolCallAsyncResultTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -171,14 +178,43 @@ namespace
 			TestColorData(Test, *Property, Expected);
 		}
 	}
+
+	TSharedPtr<FJsonObject> TestHasObjectField(
+		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema,
+		const FString& RootObjectName, const TArrayView<FString>& FieldPath)
+	{
+		const TSharedPtr<FJsonObject>* MaybeObjectField = nullptr;
+		TSharedPtr<FJsonObject> OutputObject;
+		verify(FieldPath.Num() > 0);
+		FString FieldName = FieldPath[0];
+		FString ParentName =
+			FieldPath.Num() > 1
+			? FString::Printf(TEXT("%s.%s"), *RootObjectName, *FieldName)
+			: RootObjectName;
+		if (Schema.IsValid() &&
+			Test.TestTrue(
+				FString::Printf(TEXT("%s has field %s"), *ParentName, *FieldName),
+				Schema->TryGetObjectField(*FieldName, MaybeObjectField) &&
+				MaybeObjectField && MaybeObjectField->IsValid()) &&
+			MaybeObjectField)
+		{
+			OutputObject =
+				FieldPath.Num() > 1
+				? TestHasObjectField(
+					Test, *MaybeObjectField, ParentName, FieldPath.Right(FieldPath.Num() - 1))
+				: *MaybeObjectField;
+		}
+		return OutputObject;
+	}
 }
 
 BEGIN_DEFINE_SPEC(FToolsetJsonSpec, "AI.ToolsetRegistry.ToolsetJsonSpec",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)	
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetJsonSpec)
 
 void FToolsetJsonSpec::Define()
 {
+	using namespace UE::ToolsetRegistry::Internal;
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
 
 	It("Converts UObject* property to reference schema", [this]()
@@ -402,6 +438,10 @@ void FToolsetJsonSpec::Define()
 					{
 						TestColorSchema(*this, *TestProperty, JsonPropertyName == FString(TEXT("testColor")));
 					}
+					else if (JsonPropertyName == TEXT("testToolCallAsyncResult"))
+					{
+						continue;  // Ignored as references to the base class are always null.
+					}
 					else
 					{
 						TestObjectRefSchema(*this, *TestProperty, nullptr, false);
@@ -443,6 +483,10 @@ void FToolsetJsonSpec::Define()
 			{
 				TestColorDataInStruct(
 					*this, JsonObject, JsonPropertyName, TestIn.TestLinearColor.ToFColor(false));
+			}
+			else if (JsonPropertyName == TEXT("testToolCallAsyncResult"))
+			{
+				continue;  // Does not support conversion.
 			}
 			else
 			{
@@ -549,6 +593,46 @@ void FToolsetJsonSpec::Define()
 		}
 	});
 
+	It(TEXT("Converts ToolCallAsyncResult return value to JSON schema"), [this]()
+	{
+		UFunction* Function = UToolCallAsyncResultReturnPropertyTest::FindTestFunction();
+		if (!TestTrue(TEXT("Has test function"), Function != nullptr)) return;
+
+		const TSharedPtr<FJsonObject> Schema = StructToJsonSchema(Function);
+		const TSharedPtr<FJsonObject> ReturnValueSchema =
+			TestHasObjectField(
+				*this, Schema, TEXT("Function schema"),
+				TArray<FString>{ TEXT("outputSchema"), TEXT("properties"), TEXT("returnValue") });
+		if (!ReturnValueSchema) return;
+
+		TestEqual(
+			TEXT("Matches expected schema"),
+			JsonToString(ReturnValueSchema.ToSharedRef()),
+			JsonToString(PropertyToJsonSchema(Function->GetReturnProperty()).ToSharedRef()));
+			
+	});
+
+	It(TEXT("Converts ToolCallAsyncResult to JSON"), [this]()
+	{
+		TObjectPtr<UToolCallAsyncResultString> ToolCallAsyncResult =
+			NewObject<UToolCallAsyncResultString>();
+		ToolCallAsyncResult->SetValue(TEXT("hello world"));
+
+		FToolsetJsonTest TestIn;
+		TestIn.TestToolCallAsyncResult = ToolCallAsyncResult;
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName(TEXT("TestToolCallAsyncResult"));
+		if (!TestTrue(TEXT("Has property"), Property != nullptr)) return;
+
+		TSharedPtr<FJsonValue> JsonValue = PropertyToJsonData(
+			Property, &TestIn.TestToolCallAsyncResult);
+		if (!TestTrue(TEXT("Converted return value to JSON"), JsonValue.IsValid())) return;
+
+		TestEqual(
+			TEXT("Matches value JSON"),
+			JsonToString(JsonValue.ToSharedRef()),
+			ToolCallAsyncResult->GetValueAsJsonString());
+	});
 }
 
 #endif

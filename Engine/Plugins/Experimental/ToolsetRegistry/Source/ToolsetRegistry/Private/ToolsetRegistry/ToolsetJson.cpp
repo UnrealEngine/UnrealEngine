@@ -9,6 +9,9 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/AssertionMacros.h"
 
+#include "ToolsetRegistry/PropertyAccessors.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
+
 namespace
 {
 	// Use RequiredModules::EnsureLoaded() to lazily load required modules.
@@ -94,7 +97,12 @@ bool CustomJsonSchema(
 	const FProperty* Property, const FString& ParameterDefaultString, const TSharedRef<FJsonObject>& OutputSchema)
 {
 	RequiredModules::EnsureLoaded();
-	if (IsReferenceLikeProperty(Property))
+	if (UClass* Class = UToolCallAsyncResult::MatchesProperty(Property))
+	{
+		FJsonObject::Duplicate(UToolCallAsyncResult::GetValueJsonSchema(Class), OutputSchema);
+		return true;
+	}
+	else if (IsReferenceLikeProperty(Property))
 	{
 		if (ParameterDefaultString.IsEmpty())
 		{
@@ -230,14 +238,20 @@ bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, 
 TSharedPtr<FJsonValue> CustomExport(FProperty* Property, const void* Value)
 {
 	RequiredModules::EnsureLoaded();
-	if (IsReferenceLikeProperty(Property))
+	if (auto Result = PropertyValueAsObject<UToolCallAsyncResult>(Property, Value);
+		Result.IsSet())
+	{
+		return *Result ? (*Result)->GetValueAsJson() : nullptr;
+	}
+	else if (IsReferenceLikeProperty(Property))
 	{
 		FToolsetReference Reference;
-		if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		if (auto MaybeObject = PropertyValueAsObject<UObject>(Property, Value);
+			MaybeObject.IsSet())
 		{
-			if (const UObject* Object = ObjectProperty->GetObjectPropertyValue(Value))
+			if (*MaybeObject)
 			{
-				Reference.RefPath = Object->GetPathName();
+				Reference.RefPath = (*MaybeObject)->GetPathName();
 			}
 			else
 			{

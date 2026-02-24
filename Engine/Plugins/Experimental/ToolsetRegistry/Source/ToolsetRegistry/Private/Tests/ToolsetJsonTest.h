@@ -6,6 +6,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
+
 #include "ToolsetJsonTest.generated.h"
 
 
@@ -54,4 +56,7 @@ public:
 
 	UPROPERTY()
 	FLinearColor TestLinearColor = FLinearColor::White;
+
+	UPROPERTY()
+	TObjectPtr<UToolCallAsyncResult> TestToolCallAsyncResult;
 };
