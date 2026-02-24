@@ -28,6 +28,8 @@ namespace UsdToUnreal
 	 * @param ParentTransform - The prim transform to propagate to the children
 	 * @param HairDescription - The hair description where the groom prim data is outputted
 	 * @param AnimInfo -  Optional GroomAnimationInfo to fill when parsing the hierarchy
+	 * @param bCheckGroomAttributes -  Optional Whether to check the groom-scope attributes, 
+	 *                                 should only be checked (true) on the top-level prim
 	 * @return true if the conversion was successful; false otherwise
 	 */
 	USDUTILITIES_API bool ConvertGroomHierarchy(
@@ -35,7 +37,8 @@ namespace UsdToUnreal
 		const pxr::UsdTimeCode& TimeCode,
 		const FTransform& ParentTransform,
 		FHairDescription& HairDescription,
-		FGroomAnimationInfo* AnimInfo = nullptr
+		FGroomAnimationInfo* AnimInfo = nullptr,
+		bool bCheckGroomAttributes = true
 	);
 }
 
