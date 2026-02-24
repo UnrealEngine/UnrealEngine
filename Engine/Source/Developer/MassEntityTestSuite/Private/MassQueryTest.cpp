@@ -645,13 +645,13 @@ struct FQueryTest_AllOptional : FEntityTestBase
 
 		{
 			FTestConstSharedFragment_Int FragmentInstance;
-			FConstSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
+			FConstSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
 			EntityManager->AddConstSharedFragmentToEntity(Entities[CurrentEntityIndex++], SharedFragmentInstance);
 			++ExpectedNumOfArchetypes;
 		}
 		{
 			FTestConstSharedFragment_Float FragmentInstance;
-			FConstSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
+			FConstSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
 			EntityManager->AddConstSharedFragmentToEntity(Entities[CurrentEntityIndex++], SharedFragmentInstance);
 		}
 		Query.CacheArchetypes();
@@ -845,13 +845,13 @@ struct FQueryTest_JustAConstSharedFragment : FEntityTestBase
 
 		{
 			FTestConstSharedFragment_Int FragmentInstance;
-			FConstSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
+			FConstSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
 			EntityManager->AddConstSharedFragmentToEntity(Entities[CurrentEntityIndex++], SharedFragmentInstance);
 			++ExpectedNumOfArchetypes;
 		}
 		{
 			FTestConstSharedFragment_Float FragmentInstance;
-			FConstSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
+			FConstSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
 			EntityManager->AddConstSharedFragmentToEntity(Entities[CurrentEntityIndex++], SharedFragmentInstance);
 		}
 		Query.CacheArchetypes();
@@ -1056,7 +1056,7 @@ struct FQueryTest_LinkedFragmentAccess : FEntityTestBase
 
 		FMassEntityLinkFragment LinkedEntityFragment;
 		LinkedEntityFragment.LinkedEntityHandle = LinkedEntity;
-		FConstSharedStruct SharedLinkedEntityFragment = FSharedStruct::Make(LinkedEntityFragment);
+		FConstSharedStruct SharedLinkedEntityFragment = EntityManager->GetOrCreateConstSharedFragment(LinkedEntityFragment);
 
 		TArray<FMassEntityHandle> Entities;
 		EntityManager->BatchCreateEntities(IntsArchetype, 10, Entities);

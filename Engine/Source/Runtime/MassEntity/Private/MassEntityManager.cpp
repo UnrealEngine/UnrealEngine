@@ -1574,8 +1574,9 @@ bool FMassEntityManager::SwapConstSharedFragmentForEntity(const FMassEntityHandl
 		return false;
 	}
 
-	checkf(ConstSharedFragmentsContainer.Find(InConstSharedFragment.GetScriptStruct())
-		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment"));
+	testableCheckfReturn(ConstSharedFragmentsContainer.Find(InConstSharedFragment.GetScriptStruct()) != nullptr
+		, return false
+		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment)"));
 
 	CheckIfEntityIsActive(Entity);
 
@@ -1610,11 +1611,12 @@ bool FMassEntityManager::AddConstSharedFragmentToEntity(const FMassEntityHandle 
 		return false;
 	}
 
-	checkf(ConstSharedFragmentsContainer.Find(InConstSharedFragment.GetScriptStruct())
-		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment"));
+	testableCheckfReturn(ConstSharedFragmentsContainer.Find(InConstSharedFragment.GetScriptStruct()) != nullptr
+		, return false
+		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment)"));
 
 	CheckIfEntityIsActive(Entity);
-	
+
 	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetypeAsShared(Entity.Index).Get();
 	check(CurrentArchetype);
 
@@ -1712,11 +1714,12 @@ bool FMassEntityManager::AddSharedFragmentToEntity(const FMassEntityHandle Entit
 		return false;
 	}
 
-	checkf(SharedFragmentsContainer.Find(InSharedFragment.GetScriptStruct())
-		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateSharedFragment"));
+	testableCheckfReturn(SharedFragmentsContainer.Find(InSharedFragment.GetScriptStruct()) != nullptr
+		, return false
+		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateSharedFragment)"));
 
 	CheckIfEntityIsActive(Entity);
-	
+
 	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetypeAsShared(Entity.Index).Get();
 	check(CurrentArchetype);
 
