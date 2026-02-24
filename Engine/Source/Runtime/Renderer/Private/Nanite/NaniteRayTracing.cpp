@@ -80,6 +80,14 @@ static FAutoConsoleVariableRef CVarNaniteRayTracingOffscreenMinCutError(
 	ECVF_RenderThreadSafe
 );
 
+static bool GNaniteRayTracingUseReferenceInstances = true;
+static FAutoConsoleVariableRef CVarNaniteRayTracingUseReferenceInstances(
+	TEXT("r.RayTracing.Nanite.UseReferenceInstances"),
+	GNaniteRayTracingUseReferenceInstances,
+	TEXT("Whether streaming requests and BLAS LOD should be based on a per-resource 'reference instance'."),
+	ECVF_RenderThreadSafe
+);
+
 static bool GNaniteRayTracingDriveStreaming = false;
 static FAutoConsoleVariableRef CVarNaniteRayTracingDriveStreaming(
 	TEXT("r.RayTracing.Nanite.DriveStreaming"),
@@ -209,8 +217,6 @@ static const uint32 GDisabledMinAuxiliaryBufferEntries = 8; // used when Nanite 
 
 namespace Nanite
 {
-	using FRayTracingLoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingQueueParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FQueuePassState>, QueueState)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Nodes)
@@ -229,11 +235,25 @@ namespace Nanite
 			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingLoadBalancer::FShaderParameters, LoadBalancerParameters)
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FStreamingTraversalRequest>, StreamingTraversalRequests)
+			SHADER_PARAMETER(uint32, NumStreamingTraversalRequests)
 		END_SHADER_PARAMETER_STRUCT()
 
-		using FPermutationDomain = TShaderPermutationDomain<>;
+		class FUseReferenceInstancesDim : SHADER_PERMUTATION_BOOL("USE_REFERENCE_INSTANCES");
+		using FPermutationDomain = TShaderPermutationDomain<FUseReferenceInstancesDim>;
 
-		static constexpr int32 ThreadGroupSize = FRayTracingLoadBalancer::ThreadGroupSize;
+		static int32 GetThreadGroupSize(FPermutationDomain PermutationVector)
+		{
+			if (PermutationVector.Get<FUseReferenceInstancesDim>())
+			{
+				return 64;
+			}
+			else
+			{
+				return FRayTracingLoadBalancer::ThreadGroupSize;
+			}
+		}
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -242,7 +262,8 @@ namespace Nanite
 
 			FRayTracingLoadBalancer::SetShaderDefines(OutEnvironment);
 
-			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+			const FPermutationDomain PermutationVector(Parameters.PermutationId);
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetThreadGroupSize(PermutationVector));
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FRayTracingStreamingInitQueueCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "InitQueueCS", SF_Compute);
@@ -273,6 +294,12 @@ namespace Nanite
 			SHADER_PARAMETER(float, MinCutError)
 			SHADER_PARAMETER(float, OffscreenMinCutError)
 
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
+			SHADER_PARAMETER(uint32, UseReferenceErrors)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FStreamingTraversalRequest>, StreamingTraversalRequests)
+			SHADER_PARAMETER(uint32, NumStreamingTraversalRequests)
+
 			SHADER_PARAMETER(uint32, NodeLevel)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedNaniteView>, PackedNaniteViews)
@@ -283,7 +310,8 @@ namespace Nanite
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FCullingTypeDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_TYPE", NANITE_CULLING_TYPE_NODES, NANITE_CULLING_TYPE_CLUSTERS); // don't need cluster permutation
-		using FPermutationDomain = TShaderPermutationDomain<FCullingTypeDim>;
+		class FUseReferenceInstancesDim : SHADER_PERMUTATION_BOOL("USE_REFERENCE_INSTANCES");
+		using FPermutationDomain = TShaderPermutationDomain<FCullingTypeDim, FUseReferenceInstancesDim>;
 
 		static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -294,6 +322,37 @@ namespace Nanite
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingStreamingTraversalCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "NaniteRayTracingStreamingTraversalCS", SF_Compute);
+
+	class FNaniteRayTracingCalculateReferenceErrorCS : public FNaniteGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingCalculateReferenceErrorCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingCalculateReferenceErrorCS, FNaniteGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingLoadBalancer::FShaderParameters, LoadBalancerParameters)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedNaniteView>, PackedNaniteViews)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWReferenceErrors)
+
+			SHADER_PARAMETER(float, MinCutError)
+			SHADER_PARAMETER(float, OffscreenMinCutError)
+		END_SHADER_PARAMETER_STRUCT()
+
+		using FPermutationDomain = TShaderPermutationDomain<>;
+
+		static constexpr int32 ThreadGroupSize = FRayTracingLoadBalancer::ThreadGroupSize;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+			FRayTracingLoadBalancer::SetShaderDefines(OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingCalculateReferenceErrorCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "CalculateReferenceErrorCS", SF_Compute);
 
 	class FNaniteRayTracingStreamOutClusterCS : public FNaniteGlobalShader
 	{
@@ -575,6 +634,8 @@ namespace Nanite
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PageDataBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CLASDataBuffer)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
+			SHADER_PARAMETER(uint32, UseReferenceErrors)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC>, RWBLASBuildDescs)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWCLASAddresses)
@@ -1176,7 +1237,10 @@ namespace Nanite
 		FRDGBuilder& GraphBuilder,
 		FGlobalShaderMap* ShaderMap,
 		FRayTracingQueueParameters& QueueParameters,
-		const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData)
+		const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData,
+		bool bUseReferenceErrors,
+		FRDGBufferSRVRef RequestSRV,
+		uint32 NumRequests)
 	{
 		// Reset queue to empty state
 		AddClearUAVPass(GraphBuilder, QueueParameters.QueueState, 0);
@@ -1185,14 +1249,25 @@ namespace Nanite
 		{
 			FRayTracingStreamingInitQueueCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRayTracingStreamingInitQueueCS::FParameters>();
 			PassParameters->QueueParameters = QueueParameters;
+			PassParameters->StreamingTraversalRequests = RequestSRV;
+			PassParameters->NumStreamingTraversalRequests = NumRequests;
 
 			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
 
 			FRayTracingStreamingInitQueueCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FRayTracingStreamingInitQueueCS::FUseReferenceInstancesDim>(bUseReferenceErrors);
 
 			auto ComputeShader = ShaderMap->GetShader<FRayTracingStreamingInitQueueCS>(PermutationVector);
 
-			LoadBalancerGPUData.AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::StreamingInitQueue"), ComputeShader, PassParameters);
+			if (bUseReferenceErrors)
+			{
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(NumRequests, FRayTracingStreamingInitQueueCS::GetThreadGroupSize(PermutationVector));
+				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::StreamingInitQueue"), ComputeShader, PassParameters, GroupCount);
+			}
+			else
+			{
+				LoadBalancerGPUData.AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::StreamingInitQueue"), ComputeShader, PassParameters);
+			}
 		}
 	}
 
@@ -1235,6 +1310,10 @@ namespace Nanite
 		FSceneUniformBuffer& SceneUniformBuffer,
 		const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData,
 		FRDGBufferSRVRef PackedNaniteViews,
+		bool bUseReferenceErrors,
+		FRDGBufferSRVRef ReferenceErrorsSRV,
+		FRDGBufferSRVRef RequestSRV,
+		uint32 NumRequests,
 		FRayTracingQueueParameters& QueueParameters
 	)
 	{
@@ -1242,7 +1321,10 @@ namespace Nanite
 			GraphBuilder,
 			ShaderMap,
 			QueueParameters,
-			LoadBalancerGPUData);
+			LoadBalancerGPUData,
+			bUseReferenceErrors,
+			RequestSRV,
+			NumRequests);
 
 		FNaniteRayTracingStreamingTraversalCS::FParameters SharedParameters;
 
@@ -1258,6 +1340,12 @@ namespace Nanite
 		SharedParameters.MinCutError = GNaniteRayTracingMinCutError;
 		SharedParameters.OffscreenMinCutError = GNaniteRayTracingOffscreenMinCutError;
 
+		SharedParameters.ReferenceErrors = ReferenceErrorsSRV;
+		SharedParameters.UseReferenceErrors = bUseReferenceErrors;
+
+		SharedParameters.StreamingTraversalRequests = RequestSRV;
+		SharedParameters.NumStreamingTraversalRequests = NumRequests;
+
 		FRDGBufferRef StreamingRequests = Nanite::GStreamingManager.GetStreamingRequestsBuffer(GraphBuilder);
 
 		SharedParameters.OutStreamingRequests = GraphBuilder.CreateUAV(StreamingRequests);
@@ -1270,6 +1358,7 @@ namespace Nanite
 		ShaderPrint::SetParameters(GraphBuilder, SharedParameters.ShaderPrint);
 
 		FNaniteRayTracingStreamingTraversalCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FNaniteRayTracingStreamingTraversalCS::FUseReferenceInstancesDim>(bUseReferenceErrors);
 
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "StreamingTraversal");
@@ -1313,7 +1402,7 @@ namespace Nanite
 	
 	void FRayTracingManager::UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize)
 	{
-		if (!GNaniteRayTracingDriveStreaming || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
+		if ((!GNaniteRayTracingDriveStreaming && !GNaniteRayTracingUseReferenceInstances) || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
 		{
 			return;
 		}
@@ -1376,11 +1465,84 @@ namespace Nanite
 		}
 
 		FRayTracingLoadBalancer::FGPUData LoadBalanderGPUData = LoadBalancer.Upload(GraphBuilder);
+		
+		if (GNaniteRayTracingUseReferenceInstances)
+		{
+			CalculateReferenceErrors(GraphBuilder, SceneUniformBuffer, PackedNaniteViewsSRV, LoadBalanderGPUData);
+		}
+		else
+		{
+			ReferenceErrorsBuffer = nullptr;
+		}
 
-		FRayTracingQueueParameters QueueParameters;
-		GetQueueParams(GraphBuilder, ShaderMap, /*bStreamingRequestsOnly*/ true, QueueParameters);
+		if (GNaniteRayTracingDriveStreaming)
+		{
+			FRayTracingQueueParameters QueueParameters;
+			GetQueueParams(GraphBuilder, ShaderMap, /*bStreamingRequestsOnly*/ true, QueueParameters);
 
-		AddPass_StreamingTraversal(GraphBuilder, ShaderMap, SceneUniformBuffer, LoadBalanderGPUData, PackedNaniteViewsSRV, QueueParameters);
+			const bool bUseReferenceErrors = ReferenceErrorsBuffer != nullptr;
+			FRDGBufferRef ReferenceErrorsBufferRDG = bUseReferenceErrors ? GraphBuilder.RegisterExternalBuffer(ReferenceErrorsBuffer) : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
+
+			uint32 NumRequests = 0;
+			FRDGBufferRef RequestBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FStreamingTraversalRequest));
+			
+			if (bUseReferenceErrors)
+			{
+				FRDGUploadData<FStreamingTraversalRequest> UploadData(GraphBuilder, Geometries.Num());
+
+				for (FInternalData* Data : Geometries)
+				{
+					FStreamingTraversalRequest& Request = UploadData[NumRequests];
+					Request.HierarchyOffset = Data->HierarchyOffset;
+					Request.RuntimeResourceID = Data->RuntimeResourceID;
+
+					++NumRequests;
+				}
+
+				RequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.GeometryClusterCutRequestBuffer"), UploadData);
+			}
+
+			AddPass_StreamingTraversal(
+				GraphBuilder,
+				ShaderMap,
+				SceneUniformBuffer,
+				LoadBalanderGPUData,
+				PackedNaniteViewsSRV,
+				bUseReferenceErrors,
+				GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG),
+				GraphBuilder.CreateSRV(RequestBuffer),
+				NumRequests,
+				QueueParameters);
+		}
+	}
+
+	void FRayTracingManager::CalculateReferenceErrors(
+		FRDGBuilder& GraphBuilder,
+		FSceneUniformBuffer& SceneUniformBuffer,
+		FRDGBufferSRVRef PackedNaniteViews,
+		const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData)
+	{
+		FRDGBufferRef ReferenceErrorsBufferRDG = ResizeStructuredBufferIfNeeded(GraphBuilder, ReferenceErrorsBuffer, sizeof(uint32), MaxRuntimeResourceId + 1, TEXT("NaniteRayTracing.ReferenceErrorsBuffer"), /*bCopy*/ false, EAllowShrinking::Yes);
+		FRDGBufferUAVRef ReferenceErrorsBufferUAV = GraphBuilder.CreateUAV(ReferenceErrorsBufferRDG);
+
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+
+		AddClearUAVPass(GraphBuilder, ReferenceErrorsBufferUAV, UINT32_MAX);
+
+		{
+			FNaniteRayTracingCalculateReferenceErrorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingCalculateReferenceErrorCS::FParameters>();
+			PassParameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
+			PassParameters->PackedNaniteViews = PackedNaniteViews;
+			PassParameters->MinCutError = GNaniteRayTracingMinCutError;
+			PassParameters->OffscreenMinCutError = GNaniteRayTracingOffscreenMinCutError;
+			PassParameters->RWReferenceErrors = ReferenceErrorsBufferUAV;
+
+			FNaniteRayTracingCalculateReferenceErrorCS::FPermutationDomain PermutationVector;
+
+			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingCalculateReferenceErrorCS>(PermutationVector);
+
+			LoadBalancerGPUData.AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::CalculateReferenceError"), ComputeShader, PassParameters);
+		}
 	}
 
 	void FRayTracingManager::ProcessUpdateRequests(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -2672,6 +2834,8 @@ namespace Nanite
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BLASCountBuffer), Geometries.Num());
 
+		FRDGBufferRef ReferenceErrorsBufferRDG = ReferenceErrorsBuffer ? GraphBuilder.RegisterExternalBuffer(ReferenceErrorsBuffer) : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
+
 		FRDGBufferRef BLASBufferRDG = GraphBuilder.RegisterExternalBuffer(BLASBuffer);
 		FRDGBufferRef CLASBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASBuffer);
 
@@ -2760,6 +2924,9 @@ namespace Nanite
 
 			SharedParameters.CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
 			SharedParameters.NumCutRequests = NumRequests;
+			
+			SharedParameters.ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
+			SharedParameters.UseReferenceErrors = ReferenceErrorsBuffer ? 1 : 0;
 
 			SharedParameters.MinCutError = GNaniteRayTracingMinCutError;
 

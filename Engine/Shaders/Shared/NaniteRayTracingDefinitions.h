@@ -138,3 +138,9 @@ struct FFreeClustersRequest
 {
 	UINT32_TYPE GPUPageIndex;
 };
+
+struct FStreamingTraversalRequest
+{
+	UINT32_TYPE HierarchyOffset;
+	UINT32_TYPE RuntimeResourceID;
+};

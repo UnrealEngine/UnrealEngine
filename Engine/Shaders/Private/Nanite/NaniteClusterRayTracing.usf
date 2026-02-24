@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Shared/NaniteDefinitions.h"
+#include "/Engine/Shared/NaniteRayTracingDefinitions.h"
 
 #ifndef NANITE_HIERARCHY_TRAVERSAL
 #	define NANITE_HIERARCHY_TRAVERSAL 0
@@ -20,8 +21,6 @@
 #include "../ColorMap.ush"
 #include "../WaveOpUtil.ush"
 #include "../ComputeShaderUtils.ush"
-
-#include "/Engine/Shared/NaniteRayTracingDefinitions.h"
 
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
@@ -161,6 +160,8 @@ RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWCLASAddresses;
 
 ByteAddressBuffer PageDataBuffer;
 ByteAddressBuffer CLASDataBuffer;
+StructuredBuffer<uint> ReferenceErrors;
+uint UseReferenceErrors;
 
 struct FTraversalCallback
 {
@@ -193,7 +194,15 @@ struct FTraversalCallback
 		BRANCH
 		if (bShouldVisitChild)
 		{
-			bShouldVisitChild = MinCutError < HierarchyNodeSlice.MaxParentLODError;
+			if (UseReferenceErrors)
+			{
+				const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID]);
+				bShouldVisitChild = ReferenceError < HierarchyNodeSlice.MaxParentLODError;
+			}
+			else
+			{
+				bShouldVisitChild = MinCutError < HierarchyNodeSlice.MaxParentLODError;
+			}
 		}
 		
 		BRANCH
@@ -290,18 +299,26 @@ struct FTraversalCallback
 
 	void ProcessCluster(uint4 PackedCluster)
 	{
-		FCandidateCluster CandidateCluster = UnpackCandidateClusterRT(PackedCluster);
+		const FCandidateCluster CandidateCluster = UnpackCandidateClusterRT(PackedCluster);
+		const FCluster Cluster = GetCluster(CandidateCluster.PageIndex, CandidateCluster.ClusterIndex);
+		const FGeometryClusterCutRequest RequestData = CutRequests[CandidateCluster.RequestIndex];
 
-		FCluster Cluster = GetCluster(CandidateCluster.PageIndex, CandidateCluster.ClusterIndex);
+		bool bSmallEnoughToDraw;
+		if (UseReferenceErrors)
+		{
+			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID]);
+			bSmallEnoughToDraw = ReferenceError > Cluster.LODError;
+		}
+		else
+		{
+			bSmallEnoughToDraw = MinCutError > Cluster.LODError;
+		}
 
-		bool bSmallEnoughToDraw = MinCutError > Cluster.LODError;
 		bool bVisible = bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_STREAMING_LEAF);
 
 		BRANCH
 		if (bVisible)
 		{
-			const FGeometryClusterCutRequest RequestData = CutRequests[CandidateCluster.RequestIndex];
-
 			const FNaniteRayTracingPageData PageData = PageDataBuffer.Load<FNaniteRayTracingPageData>(CandidateCluster.PageIndex * uint(sizeof(FNaniteRayTracingPageData)));
 			const uint CLASDataIndex = PageData.BaseCLASDataIndex + CandidateCluster.ClusterIndex;
 			FNaniteRayTracingASData CLASData = CLASDataBuffer.Load<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(FNaniteRayTracingASData)));

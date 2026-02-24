@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Shared/NaniteDefinitions.h"
+#include "/Engine/Shared/NaniteRayTracingDefinitions.h"
 
 #ifndef NANITE_HIERARCHY_TRAVERSAL
 #	define NANITE_HIERARCHY_TRAVERSAL 0
@@ -31,12 +32,24 @@ RWStructuredBuffer<FStreamingRequest> OutStreamingRequests;			// First entry hol
 float MinCutError;
 float OffscreenMinCutError;
 
+StructuredBuffer<uint> ReferenceErrors;
+uint UseReferenceErrors;
+
+#if USE_REFERENCE_INSTANCES
+StructuredBuffer<FStreamingTraversalRequest> StreamingTraversalRequests;
+uint NumStreamingTraversalRequests;
+#endif
+
 StructuredBuffer<FPackedNaniteView> PackedNaniteViews;
 
 struct FCandidateNodeRT
 {
 	uint NodeIndex;
+#if USE_REFERENCE_INSTANCES
+	uint RequestIndex;
+#else
 	uint InstanceId;
+#endif
 };
 
 uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
@@ -44,7 +57,11 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 	// Leave at least one bit unused in each of the fields, so 0xFFFFFFFFu is never a valid value.
 	uint4 RawData;
 	RawData.x = Node.NodeIndex;
+#if USE_REFERENCE_INSTANCES
+	RawData.y = Node.RequestIndex;
+#else
 	RawData.y = Node.InstanceId;
+#endif
 	RawData.z = 0;
 	RawData.w = 0;
 
@@ -57,7 +74,11 @@ FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 {
 	FCandidateNodeRT Node;
 	Node.NodeIndex = RawData.x;
+#if USE_REFERENCE_INSTANCES
+	Node.RequestIndex = RawData.y;
+#else
 	Node.InstanceId = RawData.y;
+#endif
 	return Node;
 }
 
@@ -232,7 +253,11 @@ struct FNaniteTraversalRayTracingStreamingCallback
 	FNaniteView NaniteView;
 	FNaniteView OffscreenNaniteView;
 
+#if USE_REFERENCE_INSTANCES
+	FStreamingTraversalRequest RequestData;
+#else
 	FInstanceSceneData InstanceData;
+#endif
 
 	bool bVisible;
 
@@ -248,12 +273,20 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
 		OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
 
+#if USE_REFERENCE_INSTANCES
+		RequestData = StreamingTraversalRequests[CandidateNode.RequestIndex];
+#else
 		InstanceData = GetInstanceSceneDataUnchecked(CandidateNode.InstanceId);
+#endif
 	}
 
 	uint GetHierarchyNodeOffset()
 	{
+#if USE_REFERENCE_INSTANCES
+		return ::GetHierarchyNodeOffset(RequestData.HierarchyOffset, CandidateNode.NodeIndex);
+#else
 		return ::GetHierarchyNodeOffset(InstanceData.NaniteHierarchyOffset, CandidateNode.NodeIndex);
+#endif
 	}
 
 	bool ShouldVisitChild(FHierarchyNodeSlice HierarchyNodeSlice, bool bInVisible)
@@ -266,6 +299,11 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		BRANCH
 		if (bVisible)
 		{
+#if USE_REFERENCE_INSTANCES
+			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID]);
+			bVisible = ReferenceError < HierarchyNodeSlice.MaxParentLODError;
+			StreamingPriorityCategory = 2; // TODO
+#else
 			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 			FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 			FNodeCullingBounds NodeBounds = InitNodeCullingBounds(HierarchyNodeSlice);
@@ -294,6 +332,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 					StreamingPriorityCategory = OffscreenNaniteView.StreamingPriorityCategory;
 				}
 			}
+#endif
 		}
 
 		return bVisible;
@@ -308,7 +347,11 @@ struct FNaniteTraversalRayTracingStreamingCallback
 	{
 		if (bVisible && HierarchyNodeSlice.bLeaf)
 		{
+#if USE_REFERENCE_INSTANCES
+			RequestPageRange(OutStreamingRequests, RequestData.RuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
+#else
 			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
+#endif
 		}
 	}
 
@@ -316,7 +359,12 @@ struct FNaniteTraversalRayTracingStreamingCallback
 	{
 		FCandidateNodeRT Node;
 		Node.NodeIndex = HierarchyNodeSlice.ChildStartReference;
+#if USE_REFERENCE_INSTANCES
+		Node.RequestIndex = CandidateNode.RequestIndex;
+#else
 		Node.InstanceId = CandidateNode.InstanceId;
+#endif
+
 		StoreCandidateNodeRT(Nodes, StoreIndex, Node);
 	}
 
@@ -396,9 +444,30 @@ RWStructuredBuffer<FQueueState> QueueState;
 RWByteAddressBuffer Nodes;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void InitQueueCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIndex)
+void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
-	FInstanceWorkSetup WorkSetup = InstanceCullingLoadBalancer_Setup(GroupId, GroupThreadIndex, 0U);
+#if USE_REFERENCE_INSTANCES
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
+
+	if (Index >= NumStreamingTraversalRequests)
+	{
+		return;
+	}
+
+	const FStreamingTraversalRequest RequestData = StreamingTraversalRequests[Index];
+
+	uint NodeOffset = 0;
+	WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
+	WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
+
+	{
+		FCandidateNodeRT Node;
+		Node.NodeIndex = 0;
+		Node.RequestIndex = Index;
+		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
+	}
+#else
+	FInstanceWorkSetup WorkSetup = InstanceCullingLoadBalancer_Setup(GroupId, GroupIndex, 0U);
 
 	if (!WorkSetup.bValid)
 	{
@@ -419,6 +488,72 @@ void InitQueueCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupInde
 		Node.InstanceId = InstanceId;
 		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 	}
+#endif
 }
 
 #endif
+
+#ifdef CalculateReferenceErrorCS
+
+#include "../InstanceCulling/InstanceCullingLoadBalancer.ush"
+
+RWStructuredBuffer<uint> RWReferenceErrors;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	FInstanceWorkSetup WorkSetup = InstanceCullingLoadBalancer_Setup(GroupId, GroupIndex, 0U);
+
+	if (!WorkSetup.bValid)
+	{
+		return;
+	}
+
+	FNaniteView NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
+	FNaniteView OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
+
+	const uint InstanceId = WorkSetup.Item.InstanceDataOffset + uint(WorkSetup.LocalItemIndex);
+
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
+	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+	FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
+
+	const float3 LocalBoundsCenter = InstanceData.LocalBoundsCenter;
+	const float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
+
+	float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.LocalToWorld, NaniteView.PreViewTranslation);
+	float3 Center = mul(float4(0.0f, 0.0f, 0.0f, 1.0f), LocalToTranslatedWorld).xyz;
+	float Z = dot(NaniteView.ViewForward.xyz, Center);
+	float ProjectedEdgeScale = Z;
+	float UniformScale = min3(InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z);
+
+	FBoxCull Cull;
+	Cull.Init(NaniteView, LocalBoundsCenter, LocalBoundsExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld);
+	Cull.Frustum();
+
+	float Error;
+	if (Cull.bIsVisible)
+	{
+		Error = ProjectedEdgeScale / UniformScale / NaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
+		Error = max(Error, MinCutError);
+	}
+	else
+	{
+		Error = ProjectedEdgeScale / UniformScale / OffscreenNaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
+		Error = max(Error, OffscreenMinCutError);
+	}
+
+	const uint ErrorUint = asuint(Error);
+	
+	uint Current = RWReferenceErrors[PrimitiveData.NaniteResourceID];
+	
+	// Branch trying to avoid unnecessary atomic operations
+	// TODO: verify whether this is safe
+	if (ErrorUint < Current)
+	{
+		// TODO: Reduce using wave ops first when all threads are processing the same primitive
+		InterlockedMin(RWReferenceErrors[PrimitiveData.NaniteResourceID], ErrorUint);
+	}
+}
+
+#endif // CalculateReferenceErrorCS

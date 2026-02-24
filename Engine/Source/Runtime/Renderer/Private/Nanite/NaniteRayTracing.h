@@ -11,6 +11,7 @@
 #include "RHIGPUReadback.h"
 
 #include "MeshPassProcessor.h"
+#include "InstanceCulling/InstanceCullingLoadBalancer.h"
 
 #include "Experimental/Containers/SherwoodHashTable.h"
 
@@ -21,6 +22,8 @@ class FRayTracingScene;
 
 namespace Nanite
 {
+	using FRayTracingLoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
+
 	class FRayTracingManager : public FRenderResource
 	{
 	public:
@@ -127,6 +130,12 @@ namespace Nanite
 			FRDGBufferRef ResourceAddressesBuffer,
 			FRDGBufferRef SegmentMappingBuffer);
 
+		void CalculateReferenceErrors(
+			FRDGBuilder& GraphBuilder,
+			FSceneUniformBuffer& SceneUniformBuffer,
+			FRDGBufferSRVRef PackedNaniteViews,
+			const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData);
+
 		void BuildCLASForPages(FRDGBuilder& GraphBuilder,
 							   const TArray<FPageInfo>& Pages,
 							   FRDGBufferRef ResourceAddressesBufferRDG);
@@ -199,6 +208,8 @@ namespace Nanite
 
 		TRefCountPtr<FRDGPooledBuffer> VertexBuffer;
 		TRefCountPtr<FRDGPooledBuffer> IndexBuffer;
+
+		TRefCountPtr<FRDGPooledBuffer> ReferenceErrorsBuffer;
 
 		TRefCountPtr<FRDGPooledBuffer> CLASResourceAddressesBuffer;
 		TRefCountPtr<FRDGPooledBuffer> BLASResourceAddressesBuffer;
