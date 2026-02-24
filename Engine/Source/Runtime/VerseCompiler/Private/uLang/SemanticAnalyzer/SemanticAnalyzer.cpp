@@ -20953,10 +20953,35 @@ private:
         }
     }
 
-    void ValidateFunctionTypeVariableVarUse(const CScope& TypeVariableScope, const CFunctionType& FunctionType, const CAstNode& AstNode)
+    void ValidateFunctionTypeVariableVarUse(const CFunction& Function, const CFunctionType& FunctionType, const CAstNode& AstNode)
     {
+        if (!Function.GetReturnTypeAst())
+        {
+            return;
+        }
+        const TArray<const CTypeVariable*>& TypeVariables = FunctionType.GetTypeVariables();
+        if (TypeVariables.IsEmpty())
+        {
+            return;
+        }
+        const CTypeBase& ParamsType = FunctionType.GetParamsType();
+        const CTypeBase& ReturnType = FunctionType.GetReturnType();
+        TArray<STypeVariableSubstitution> InstTypeVariables = SemanticTypeUtils::Instantiate(FunctionType.GetTypeVariables(), Function.GetPackage()->_UploadedAtFNVersion);
+        const CTypeBase* InstParamsType = SemanticTypeUtils::Substitute(ParamsType, ETypePolarity::Negative, InstTypeVariables);
+        const CTypeBase* InstReturnType = SemanticTypeUtils::Substitute(ReturnType, ETypePolarity::Positive, InstTypeVariables);
+		if (&ParamsType == InstParamsType && &ReturnType == InstReturnType)
+		{
+			return;
+		}
+        const CFunctionType& InstFunctionType = _Program->GetOrCreateFunctionType(
+            *InstParamsType,
+            *InstReturnType,
+            FunctionType.GetEffects(),
+            /*bClosed*/ FunctionType.IsClosed(),
+            {},
+            FunctionType.ImplicitlySpecialized());
         SemanticTypeUtils::ForEachTypeRecursive(
-            &FunctionType, ETypePolarity::Positive,
+            &InstFunctionType, ETypePolarity::Positive,
             [&](const CTypeBase* Type, ETypePolarity TypePolarity) {
                 const CNormalType& NormalType = Type->GetNormalType();
                 const CLogicalScope* LogicalScope;
@@ -20991,32 +21016,26 @@ private:
                             {
                                 return;
                             }
-                            const CTypeVariable* TypeVariable = Type->GetNormalType().AsNullable<CTypeVariable>();
-                            if (!TypeVariable)
+                            for (auto [TypeVariable, InstNegativeType, InstPositiveType] : InstTypeVariables)
                             {
-                                return;
+                                if (TypeVariable->_ExplicitParam)
+                                {
+                                    continue;
+                                }
+                                if (InstPositiveType == Type)
+                                {
+                                    AppendGlitch(
+                                        AstNode,
+                                        EDiagnostic::ErrSemantic_Unsupported,
+                                        CUTF8String(
+                                            "An implicit type parameter (`%s`) used in the type of mutable data (`%s.%s`) may not be used in the type of a function.",
+                                            TypeVariable->AsNameCString(),
+                                            DataDefinition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
+                                            DataDefinition->AsNameCString()));
+                                    bAppendedGlitch = true;
+                                    return;
+                                }
                             }
-                            if (TypeVariable->_ExplicitParam)
-                            {
-                                return;
-                            }
-                            if (&TypeVariable->_EnclosingScope != &TypeVariableScope)
-                            {
-                                return;
-                            }
-                            if (bAppendedGlitch)
-                            {
-                                return;
-                            }
-                            AppendGlitch(
-                                AstNode,
-                                EDiagnostic::ErrSemantic_Unsupported,
-                                CUTF8String(
-                                    "An implicit type parameter (`%s`) used in the type of mutable data (`%s.%s`) may not be used in the type of a function.",
-                                    TypeVariable->AsNameCString(),
-                                    DataDefinition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
-                                    DataDefinition->AsNameCString()));
-                            bAppendedGlitch = true;
                         });
                 }
             });
