@@ -2388,8 +2388,8 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 			.SetCheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f))
 			.SetPadding(FMargin(2, 2))
 		);
-		Set("Sequencer.LinkedFiltering.LinkedIcon", new IMAGE_BRUSH_SVG("Starship/Sequencer/FilteringLinked_16", Icon20x20));
-		Set("Sequencer.LinkedFiltering.InstancedIcon", new IMAGE_BRUSH_SVG("Starship/Sequencer/FilteringInstanced_16", Icon20x20));
+		Set("Sequencer.LinkedFiltering.LinkedIcon", new IMAGE_BRUSH_SVG("Starship/Sequencer/FilteringLinked_16", Icon16x16));
+		Set("Sequencer.LinkedFiltering.InstancedIcon", new IMAGE_BRUSH_SVG("Starship/Sequencer/FilteringInstanced_16", Icon16x16));
 
 		Set("Sequencer.ShotFilter", new IMAGE_BRUSH("Sequencer/FilteredArea", FVector2f(74.f, 74.f), FLinearColor::White, ESlateBrushTileType::Both));
 		Set("Sequencer.KeyMark", new IMAGE_BRUSH("Sequencer/KeyMark", FVector2f(3.f, 21.f), FLinearColor::White, ESlateBrushTileType::NoTile));
