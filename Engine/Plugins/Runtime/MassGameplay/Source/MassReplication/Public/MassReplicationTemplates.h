@@ -5,6 +5,7 @@
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"
 #include "MassReplicationTypes.h"
+#include "MassClientBubbleHandlerInterface.h"
 #include <tuple>
 
 /**
