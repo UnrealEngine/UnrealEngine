@@ -18,6 +18,8 @@ public class SemanticSearch : ModuleRules
 				"AssetRegistry",
 				"Core",
 				"CoreUObject",
+				"HTTP",
+				"Json",
 			}
 			);
 	}
