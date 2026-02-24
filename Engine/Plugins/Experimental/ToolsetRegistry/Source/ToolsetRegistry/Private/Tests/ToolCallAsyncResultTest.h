@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Async.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
@@ -12,6 +13,7 @@
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 
 #include "ToolCallAsyncResultTest.generated.h"
 
@@ -115,14 +117,45 @@ class UToolCallAsyncResultReturnPropertyTest : public UObject
 	GENERATED_BODY()
 
 public:
+	// Async function that returns a result that resolves to a greeting.
 	UFUNCTION()
-	static UToolCallAsyncResultString* SlowGreeting(
-		const FString& Subject)
+	static UToolCallAsyncResultString* SlowGreeting(const FString& Subject)
 	{
 		TObjectPtr<UToolCallAsyncResultString> Result =
 			NewObject<UToolCallAsyncResultString>();
-		Result->SetValue(FString::Printf(TEXT("Hello %s"), *Subject));
+		AsyncTask(ENamedThreads::GameThread,
+			[
+				Result = TStrongObjectPtr(Result.Get()),
+				Subject = FString(Subject)
+			]() -> void
+			{
+				Result->SetValue(FString::Printf(TEXT("Hello %s"), *Subject));
+			});
 		return Result.Get();
+	}
+
+	// Async function that return a result that resolves to an error.
+	UFUNCTION()
+	static UToolCallAsyncResultVoid* SlowError(const FString& Error)
+	{
+		TObjectPtr<UToolCallAsyncResultVoid> Result =
+			NewObject<UToolCallAsyncResultVoid>();
+		AsyncTask(ENamedThreads::GameThread,
+			[
+				Result = TStrongObjectPtr(Result.Get()),
+				Error = FString(Error)
+			]() -> void
+			{
+				Result->SetError(Error);
+			});
+		return Result.Get();
+	}
+
+	// Broken async function that doesn't return a result instance.
+	UFUNCTION()
+	static UToolCallAsyncResultVoid* Broken()
+	{
+		return nullptr;
 	}
 
 	static UFunction* FindTestFunction()

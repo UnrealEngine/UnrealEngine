@@ -17,6 +17,7 @@
 #include "ToolsetRegistryDelegateHandle.h"
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
@@ -205,10 +206,10 @@ namespace UE::ToolsetRegistry
 		for (UFunction* Function : ValidTools)
 		{
 			check(Function);
-			const FObjectFunctionToolCall ToolCall =
-				FObjectFunctionToolCall(TNotNull<UObject*>(Toolset.Get()), TNotNull<UFunction*>(Function));
 			Tools.Add(
-				Function->GetName(), MakeShared<FObjectFunctionToolCall>(ToolCall));
+				Function->GetName(),
+				FObjectFunctionToolCall::Create(
+					TNotNull<UObject*>(Toolset.Get()), TNotNull<UFunction*>(Function)));
 		}
 	}
 
@@ -248,9 +249,7 @@ namespace UE::ToolsetRegistry
 				ToolCall = ToolCall,
 				ExceptionHandler = ExceptionHandler,
 				ToolNameCopy = ToolNameCopy
-			](
-				FObjectFunctionToolCall::FToolCallResult&& ToolCallResult) ->
-					TValueOrError<FString, FString>
+			](FJsonValueOrError&& ToolCallResult) -> TValueOrError<FString, FString>
 			{
 				ensureAlways(IsInGameThread());
 				if (ToolCallResult.HasError())
@@ -265,7 +264,7 @@ namespace UE::ToolsetRegistry
 					return MakeError(MoveTemp(ScriptException));
 				}
 				check(ToolCallResult.HasValue());
-				TSharedPtr<FJsonObject> ResultValue = ToolCallResult.StealValue();
+				TSharedPtr<FJsonValue> ResultValue = ToolCallResult.StealValue();
 				if (!ResultValue.IsValid())
 				{
 					return MakeError(

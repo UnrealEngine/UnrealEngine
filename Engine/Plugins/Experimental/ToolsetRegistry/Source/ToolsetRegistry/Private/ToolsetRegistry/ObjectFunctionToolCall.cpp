@@ -6,14 +6,17 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/EngineTypes.h"
+#include "Misc/Optional.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
 #include "ToolsetJson.h"
 #include "UObject/FieldIterator.h"
 
+#include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 
 namespace UE::ToolsetRegistry
@@ -264,32 +267,33 @@ namespace UE::ToolsetRegistry
 		check(FunctionSchemaJsonObject);
 	}
 
-	/*static*/ FObjectFunctionToolCall FObjectFunctionToolCall::ConstructWithNamedClassFunction(
+	TSharedPtr<FObjectFunctionToolCall> FObjectFunctionToolCall::Create(
+		TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction)
+	{
+		return MakeShared<FObjectFunctionToolCall>(InInstanceObject, InFunction);
+	}
+
+	TSharedPtr<FObjectFunctionToolCall> FObjectFunctionToolCall::Create(
 		TNotNull<UObject*> InInstanceObject, const FName& InFunctionName)
 	{
 		check(!InFunctionName.IsNone());
-
 		UFunction* Function = InInstanceObject->GetClass()->FindFunctionByName(InFunctionName);
 		check(Function);
-
-		return FObjectFunctionToolCall(InInstanceObject, Function);
+		return Create(InInstanceObject, Function);
 	}
 
-	TFuture<FObjectFunctionToolCall::FToolCallResult> FObjectFunctionToolCall::Execute(
+	TFuture<FJsonValueOrError> FObjectFunctionToolCall::Execute(
 		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const
 	{
-		using FJsonObjectOrErrorFuture = TValueOrErrorFuture<TSharedPtr<FJsonObject>>;
-
 		// Get function input params JSON as a JSON object.
 		TSharedPtr<FJsonObject> FunctionInputParamsJsonObject;
-		TValueOrError<TSharedRef<FJsonObject>, FString> JsonObjectOrError =
+		FJsonValueOrError JsonValueOrError =
 			BuildValidFunctionInputParamsJsonObject(FunctionInputParamsJson);
-		if (JsonObjectOrError.HasError())
+		if (JsonValueOrError.HasError())
 		{
-			auto Error = JsonObjectOrError.StealError();
-			return FJsonObjectOrErrorFuture::MakeError(MoveTemp(Error));
+			return FJsonValueOrErrorFuture::Make(MoveTemp(JsonValueOrError));
 		}
-		FunctionInputParamsJsonObject = JsonObjectOrError.GetValue();
+		FunctionInputParamsJsonObject = JsonValueOrError.GetValue()->AsObject();
 
 		// Allocate the frame memory.
 		uint8* FrameMemory;
@@ -330,7 +334,7 @@ namespace UE::ToolsetRegistry
 				FunctionInputParamsJsonObject.ToSharedRef(), Function, FrameMemory))
 		{
 			// Caller error. Ill-formed incoming function input params JSON. 
-			return FJsonObjectOrErrorFuture::MakeError(FString::Printf(TEXT(
+			return FJsonValueOrErrorFuture::MakeError(FString::Printf(TEXT(
 				"Function \"%s\", "
 				"could not convert incoming function input params Json to a UStruct. "
 				"Incoming function input params Json may be incorrect or contain unsupported "
@@ -398,44 +402,65 @@ namespace UE::ToolsetRegistry
 			(FrameMemory + Function->ReturnValueOffset) : nullptr);
 		Function->Invoke(InstanceObject, StackFrame, ReturnValueAddress);
 
+		FProperty* ReturnProperty = Function->GetReturnProperty();
+
+		auto MaybeToolCallAsyncResult =
+			ReturnProperty
+			? PropertyValueAsObject<UToolCallAsyncResult>(ReturnProperty, ReturnValueAddress)
+			: TOptional<TObjectPtr<UToolCallAsyncResult>>();
+		// If the return value is an async result, return a future that completes when the result
+		// completes.
+		if (MaybeToolCallAsyncResult.IsSet())
+		{
+			if (!(*MaybeToolCallAsyncResult))
+			{
+				return FJsonValueOrErrorFuture::MakeError(
+					FString::Printf(
+						TEXT("%s failed to return a UToolCallAsyncResult instance."),
+						*Function->GetName()));
+			}
+			TStrongObjectPtr<UToolCallAsyncResultFutureHandler>
+				ToolCallAsyncResultFutureHandler =
+					UToolCallAsyncResultFutureHandler::Create(*MaybeToolCallAsyncResult);
+			return ToolCallAsyncResultFutureHandler->GetValueAsJson().Next(
+				[This = SharedThis(this), ToolCallAsyncResultFutureHandler](
+					UE::ToolsetRegistry::FJsonValueOrError&& ValueOrError) -> FJsonValueOrError
+				{
+					return This->MakeResult(MoveTemp(ValueOrError));
+				});
+		}
+
 		// Get the return value, if we have one.
-		TSharedPtr<FJsonValue> ReturnJsonValue = Function->GetReturnProperty() ?
-			ToolsetJson::PropertyToJsonData(Function->GetReturnProperty(), ReturnValueAddress) :
-			MakeShared<FJsonValueNull>();
-
-		FString ErrorMessage;
-		TSharedPtr<FJsonObject> ReturnJsonObject = MakeReturnObject(ReturnJsonValue, ErrorMessage);
-
-		if (!ErrorMessage.IsEmpty())
-		{
-			return FJsonObjectOrErrorFuture::MakeError(MoveTemp(ErrorMessage));
-		}
-		return FJsonObjectOrErrorFuture::MakeValue(MoveTemp(ReturnJsonObject));
+		TSharedPtr<FJsonValue> ReturnJsonValue =
+			ReturnProperty
+			? ToolsetJson::PropertyToJsonData(ReturnProperty, ReturnValueAddress)
+			: MakeShared<FJsonValueNull>();
+		return FJsonValueOrErrorFuture::Make(MakeResult(MakeValue(ReturnJsonValue)));
 	}
 
-	TSharedPtr<FJsonObject> FObjectFunctionToolCall::MakeReturnObject(
-		const TSharedPtr<FJsonValue>& InReturnValue, FString& OutErrorMessage) const
+	FJsonValueOrError FObjectFunctionToolCall::MakeResult(FJsonValueOrError&& ValueOrError) const
 	{
+		if (ValueOrError.HasError()) return MoveTemp(ValueOrError);
+		
 		// If the value to return is invalid, return an error message instead of the return object.
-		OutErrorMessage.Empty();
-		if (!InReturnValue.IsValid())
+		TSharedPtr<FJsonValue> JsonValue = ValueOrError.GetValue();
+		if (!JsonValue.IsValid())
 		{
-			OutErrorMessage = FString::Printf(
-				TEXT("Function \"%s\": could not convert function return value to Json value."),
-				*Function->GetName());
-			return nullptr;
+			return MakeError(
+				FString::Printf(
+					TEXT("Function \"%s\": could not convert return value to JSON."),
+					*Function->GetName()));
 		}
 
-		// According to the output schema: all returned values are required to be wrapped in a "returnValue"
-		// object.
+		// According to the output schema: all returned values are required to be wrapped in a
+		// "returnValue" object.
 		TSharedPtr<FJsonObject> ReturnJsonObject = MakeShared<FJsonObject>();
-		ReturnJsonObject->SetField(TEXT("returnValue"), InReturnValue);
-		return ReturnJsonObject;
+		ReturnJsonObject->SetField(TEXT("returnValue"), JsonValue);
+		return MakeValue(MakeShared<FJsonValueObject>(ReturnJsonObject));
 	}
 
-	TValueOrError<TSharedRef<FJsonObject>, FString>
-		FObjectFunctionToolCall::BuildValidFunctionInputParamsJsonObject(
-			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const
+	FJsonValueOrError FObjectFunctionToolCall::BuildValidFunctionInputParamsJsonObject(
+		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const
 	{
 		// Get incoming function params as JSON object.
 		const TSharedRef<FJsonObject> FunctionInputParamsJsonObject =
@@ -473,7 +498,7 @@ namespace UE::ToolsetRegistry
 			}
 		}
 
-		return MakeValue(FunctionInputParamsJsonObject);
+		return MakeValue(MakeShared<FJsonValueObject>(FunctionInputParamsJsonObject));
 	}
 }
 
