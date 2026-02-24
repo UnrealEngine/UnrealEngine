@@ -43,8 +43,12 @@
 
 // When enabled the cvar 'iax.InvalidUrlChance' will be enabled and allow us to simulate invalid urls
 #define UE_ALLOW_INVALID_URL_DEBUGGING !UE_BUILD_SHIPPING
+// When enabled it is possible to poison data loaded from the IAS cache via the cvar 'ias.PoisonCache'
 #define UE_ALLOW_CACHE_POISONING !UE_BUILD_SHIPPING
+// When enabled it is possible to pause the http requests via the cvar 'iax.HttpPause'
 #define UE_ALLOW_HTTP_PAUSE (1 && !NO_CVARS && !UE_BUILD_SHIPPING)
+// When enabled it is possible to disable all http bandwidth limits via the 'iax.HttpNoRateLimits' cvar
+#define UE_ALLOW_DISABLE_HTTP_LIMITS !UE_BUILD_SHIPPING
 
 ////////////////////////////////////////////////////////////////////////////////
 const TCHAR* LexToString(EThreadPriority Priority)
@@ -301,6 +305,15 @@ static FAutoConsoleVariableRef CVar_GIasHttpRateLimitKiBPerSecond(
 	TEXT("Http throttle limit in KiBPerSecond")
 );
 
+#if UE_ALLOW_DISABLE_HTTP_LIMITS
+bool GIasHttpNoRateLimits = false;
+static FAutoConsoleVariableRef CVar_GIasHttpNoRateLimit(
+	TEXT("iax.HttpNoRateLimits"),
+	GIasHttpNoRateLimits,
+	TEXT("When true, we ignore all bandwidth limits and completely unthrottle the connection. Not avaliable in UE_BUILD_SHIPPING.")
+);
+#endif // UE_ALLOW_DISABLE_HTTP_LIMITS
+
 int32 GIasHttpPollTimeoutMs = 17;
 static FAutoConsoleVariableRef CVar_GIasHttpPollTimeoutMs(
 	TEXT("ias.HttpPollTimeoutMs"),
@@ -341,6 +354,23 @@ int32 CalculateRequestQueueLengthMax()
 	int32 InflightNum = (GIaxHttpVersion == 2) ? GIaxHttpMaxInflight : 1;
 	int32 Value = FMath::Max((ConnNum * InflightNum) + 2, 1);
 	return FMath::Min(Value, int32(HTTP::FEventLoop::MaxActiveTickets));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+// TODO: Should be a member of FHttpDispatcher but needs to be global so that we can expose GetHttpRateLimitKiBPerSecond to FOnDemandIoBackendStats for now
+std::atomic<int32> DLBWHttpRateLimitKiBPerSecond = 0;
+
+int32 GetHttpRateLimitKiBPerSecond()
+{
+#if UE_ALLOW_DISABLE_HTTP_LIMITS
+	if (GIasHttpNoRateLimits)
+	{
+		return 0;
+	}
+#endif // UE_ALLOW_DISABLE_HTTP_LIMITS
+
+	return (FDownlinkBandwidthManager::IsEnabled()) ? DLBWHttpRateLimitKiBPerSecond.load() : GIasHttpRateLimitKiBPerSecond;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1184,7 +1214,7 @@ private:
 	void							RecreateHttpClientIfNeeded();
 
 	bool							TryReadFromCache(FHttpRequest* Request);
-	int32							GetHttpRateLimitKiBPerSecond() const;
+	
 	bool							ProcessHttpRequests();
 	void							CancelRemainingHttpRequests();
 	FHttpRequest*					DequeueHttpRequests();
@@ -1217,7 +1247,7 @@ private:
 	std::atomic_bool						bRecreateHttpClient = false;
 	std::atomic_bool						bStopRequested = false;
 	std::atomic_int32_t						InflightRequestCount{0};
-	FThreadSafeCounter						DLBWHttpRateLimitKiBPerSecond = 0;
+	
 	UE::BandwidthManager::FServiceHandleID	BandwidthManagerServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 
 #if UE_ALLOW_HTTP_PAUSE
@@ -1309,10 +1339,10 @@ bool FHttpDispatcher::Init()
 		BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
 
 		BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, true,
-			[this](int32 AllottedBandwidthKbps) 
+			[](int32 AllottedBandwidthKbps) 
 			{
 				// 1 Kilobyte is equal to (1000 / 1024) kibibytes
-				DLBWHttpRateLimitKiBPerSecond.Set(static_cast<int32>((float)AllottedBandwidthKbps * (1000.0f / 1024.0f)));
+				DLBWHttpRateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * (1000.0f / 1024.0f));
 			});
 	}
 
@@ -1767,11 +1797,6 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 	}
 
 	return false;
-}
-
-int32 FHttpDispatcher::GetHttpRateLimitKiBPerSecond() const
-{
-	return (FDownlinkBandwidthManager::IsEnabled()) ? DLBWHttpRateLimitKiBPerSecond.GetValue() : GIasHttpRateLimitKiBPerSecond;
 }
 
 bool FHttpDispatcher::ProcessHttpRequests()

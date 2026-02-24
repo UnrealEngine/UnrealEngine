@@ -31,6 +31,7 @@ namespace UE::IoStore
 extern int32 GHttpIoDispatcherMaxRangeKiB;
 
 int32 CalculateRequestQueueLengthMax();
+int32 GetHttpRateLimitKiBPerSecond();
 
 float GIasStatisticsLogInterval = 60.f;
 static FAutoConsoleVariableRef CVar_StatisticsLogInterval(
@@ -83,7 +84,6 @@ FAutoConsoleCommand CmdLogOnDemandContentInstallerStats(
 );
 #endif // !UE_BUILD_SHIPPING
 
-extern int32 GIasHttpRateLimitKiBPerSecond;
 extern int32 GIasHttpConcurrentRequests;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -960,9 +960,10 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			}
 
 			TStringBuilder<32> RateLimit;
-			if (GIasHttpRateLimitKiBPerSecond > 0)
+			const int32 RateLimitKiBPerSecond = GetHttpRateLimitKiBPerSecond();
+			if (RateLimitKiBPerSecond > 0)
 			{
-				RateLimit << GIasHttpRateLimitKiBPerSecond;
+				RateLimit << RateLimitKiBPerSecond;
 			}
 			else
 			{
