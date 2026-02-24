@@ -21,6 +21,7 @@ enum TagType {
    ProjectId,
    StreamId,
    DeviceId,
+   IgnoredLine,
 }
 
 export type LogItem = {
@@ -316,6 +317,13 @@ const renderTags = (navigate: NavigateFunction, line: LogLine, lineNumber: numbe
                }
             }
             break;
+
+         case TagType.IgnoredLine:
+            return (
+               <span key={key}>
+                  <span style={{ fontFamily: "Horde Open Sans SemiBold, sans-serif", fontWeight: 600 }}>IGNORED:</span> {highlight}
+               </span>
+            );
       }
 
       return linkProps ? <a key={key} {...linkProps}>{highlight}</a> : <span key={key}/>

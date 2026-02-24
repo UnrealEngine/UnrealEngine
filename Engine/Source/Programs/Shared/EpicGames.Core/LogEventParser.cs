@@ -457,13 +457,17 @@ namespace EpicGames.Core
 		/// <param name="originalLevel">The log level the line would have been emitted at before suppression</param>
 		void WriteIgnoredLine(string line, IgnorePatternEntry ignoredBy, LogLevel originalLevel)
 		{
+			LogValue ignoredLineValue = new(LogValueType.IgnoredLine, line, new Dictionary<Utf8String, object?>
+			{
+				[new Utf8String("ignorePatternFile")] = ignoredBy.SourceFile,
+				[new Utf8String("ignorePattern")] = ignoredBy.Pattern.ToString(),
+				[new Utf8String("originalLevel")] = originalLevel.ToString(),
+			});
+
 			KeyValuePair<string, object?>[] state =
 			[
 				new(MessageTemplate.FormatPropertyName, "{IgnoredLine}"),
-				new("IgnoredLine", line),
-				new("IgnorePatternFile", ignoredBy.SourceFile),
-				new("IgnorePattern", ignoredBy.Pattern.ToString()),
-				new("OriginalLevel", originalLevel.ToString()),
+				new("IgnoredLine", ignoredLineValue),
 			];
 
 			_logger.Log(LogLevel.Information, KnownLogEvents.None, state, null, (s, _) => line);

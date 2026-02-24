@@ -27,6 +27,7 @@ namespace EpicGames.Core
 		public static readonly Utf8String ScreenshotTest = new("ScreenshotTest");
 		public static readonly Utf8String DepotPath = new("DepotPath");
 		public static readonly Utf8String Link = new("Link");
+		public static readonly Utf8String IgnoredLine = new("IgnoredLine");
 #pragma warning restore CS1591
 	}
 
