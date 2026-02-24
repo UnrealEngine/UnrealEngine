@@ -15,8 +15,8 @@ INSIGHTS_IMPLEMENT_RTTI(FFilterConfiguratorNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FFilterConfiguratorNode::FFilterConfiguratorNode(const FName InName, bool bInIsGroup)
-	: FBaseTreeNode(InName, bInIsGroup)
+FFilterConfiguratorNode::FFilterConfiguratorNode(bool bInIsGroup)
+	: FBaseTreeNode(bInIsGroup)
 {
 	if (bInIsGroup)
 	{
@@ -30,7 +30,7 @@ FFilterConfiguratorNode::FFilterConfiguratorNode(const FName InName, bool bInIsG
 
 TSharedRef<FFilterConfiguratorNode> FFilterConfiguratorNode::DeepCopy(const FFilterConfiguratorNode& InSourceNode)
 {
-	TSharedRef<FFilterConfiguratorNode> NodeCopyPtr = MakeShared<FFilterConfiguratorNode>(InSourceNode.GetName(), InSourceNode.IsGroup());
+	TSharedRef<FFilterConfiguratorNode> NodeCopyPtr = MakeShared<FFilterConfiguratorNode>(InSourceNode.IsGroup());
 	FFilterConfiguratorNode& NodeCopy = *NodeCopyPtr;
 
 	NodeCopy.AvailableFilters = InSourceNode.AvailableFilters;

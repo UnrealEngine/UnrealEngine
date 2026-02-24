@@ -36,7 +36,10 @@ class FFilterConfiguratorNode : public FBaseTreeNode
 
 public:
 	/** Initialization constructor for the filter configurator node. */
-	UE_API FFilterConfiguratorNode(const FName InName, bool bInIsGroup);
+	UE_API FFilterConfiguratorNode(bool bInIsGroup);
+
+	UE_DEPRECATED(5.8, "Use constructor without Name")
+	UE_API FFilterConfiguratorNode(FName InName, bool bInIsGroup) : FFilterConfiguratorNode(bInIsGroup) {}
 
 	static UE_API TSharedRef<FFilterConfiguratorNode> DeepCopy(const FFilterConfiguratorNode& Node);
 

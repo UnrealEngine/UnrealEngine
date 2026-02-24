@@ -11,7 +11,7 @@ namespace UE::Insights
 
 FFilterConfigurator::FFilterConfigurator()
 {
-	RootNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), true);
+	RootNode = MakeShared<FFilterConfiguratorNode>(true);
 	AvailableFilters = MakeShared<TArray<TSharedPtr<FFilter>>>();
 	RootNode->SetAvailableFilters(AvailableFilters);
 }
