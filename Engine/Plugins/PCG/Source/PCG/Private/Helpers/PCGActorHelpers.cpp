@@ -718,7 +718,7 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 
 #if WITH_EDITOR
 	// Capture label before potentially changing it for previewing
-	FString Label = SpawnParams.Name.IsNone() ? FString() : SpawnParams.Name.ToString();
+	FString DefaultLabel = SpawnParams.Name.IsNone() ? FString() : SpawnParams.Name.ToString();
 
 	// If we are spawning a non-runtime preview actor in a world partition world, we need to assign it an external package as Data Layers are not supported on non OFPA actors.
 	// Note: this could at somepoint become an option in the FActorSpawnParameters to allow RF_Transient actors to create their own package in UWorld::SpawnActor.
@@ -734,9 +734,9 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 		SpawnParams.Name = FActorSpawnUtils::MakeUniqueActorName(SpawnParams.OverrideLevel, Params.ActorClass, *ActorClassName, /*bGloballyUniqueName*/true);
 		
 		// If Label wasn't empty add suffix to it, if not use basename as label
-		if (Label.IsEmpty())
+		if (DefaultLabel.IsEmpty())
 		{
-			Label = ActorClassName;
+			DefaultLabel = ActorClassName;
 		}
 		
 		SpawnParams.OverridePackage = UPCGActorHelpers::CreatePreviewPackage(SpawnParams.OverrideLevel, SpawnParams.Name.ToString());
@@ -746,7 +746,10 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 		}
 	}
 
-	SpawnParams.InitialActorLabel = Label;
+	if (SpawnParams.InitialActorLabel.IsEmpty())
+	{
+		SpawnParams.InitialActorLabel = DefaultLabel;
+	}
 
 	// Avoid creating an actor package for runtime actors
 	SpawnParams.bCreateActorPackage &= !Params.bIsRuntime;

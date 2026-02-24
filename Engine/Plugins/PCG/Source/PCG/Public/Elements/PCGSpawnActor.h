@@ -72,6 +72,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Option!=EPCGSpawnActorOption::CollapseActors", EditConditionHides))
 	TArray<FName> TagsToAddOnActors;
 
+	/** Overrides the default label that would be set on the spawned actors (class based) by a user-specified one. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Option!=EPCGSpawnActorOption::CollapseActors", EditConditionHides, PCG_Overridable))
+	FString ActorLabel;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = Settings, meta = (ShowInnerProperties, EditCondition = "GetAllowTemplateActorEditing()", EditConditionHides))
 	TObjectPtr<AActor> TemplateActor;
 

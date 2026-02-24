@@ -1003,6 +1003,11 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		bool bAllActorOverridesSucceeded = true;
 
+#if WITH_EDITOR
+		// Since the actor params take a string view as a parameter, we need a temporary string on the stack.
+		FString TempLabelString;
+#endif
+
 		const FConstPCGPointValueRanges ValueRanges(PointData);
 
 		TPCGValueRange<int64> OutMetadataEntryRange = OutPointData ? OutPointData->GetMetadataEntryValueRange() : TPCGValueRange<int64>();
@@ -1012,6 +1017,15 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 			bAllActorOverridesSucceeded &= ActorOverrides.Apply(i);
 
 			SpawnDefaultActorParams.Transform = ValueRanges.TransformRange[i];
+
+#if WITH_EDITOR
+			if (!Settings->ActorLabel.IsEmpty())
+			{
+				TempLabelString = FString::Format(TEXT("{0}{1}"), { Settings->ActorLabel, i });
+				SpawnDefaultActorParams.SpawnParams.InitialActorLabel = TempLabelString;
+			}
+#endif
+
 			AActor* GeneratedActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 
 			if (!GeneratedActor)
