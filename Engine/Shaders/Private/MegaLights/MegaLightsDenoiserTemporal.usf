@@ -38,7 +38,7 @@ Texture2D<float4> MegaLightsNormalAndShading;
 Texture2D<half3> DiffuseLightingHistoryTexture;
 Texture2D<half3> SpecularLightingHistoryTexture;
 Texture2D<half4> LightingMomentsHistoryTexture;
-Texture2D<UNORM half> NumFramesAccumulatedHistoryTexture;
+Texture2D<half> NumFramesAccumulatedHistoryTexture;
 Texture2D<uint> EncodedHistoryScreenCoordTexture;
 Texture2D<uint> PackedPixelDataTexture;
 
@@ -423,8 +423,8 @@ void DenoiserTemporalCS(
 
 							// Need to stochastic float quantization as we are slowly blending current data with history through a low precision render target
 							const float QuantizationRand = InterleavedGradientNoise(ScreenCoord, MegaLightsStateFrameIndex);
-							DiffuseLighting = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
-							SpecularLighting = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
+							DiffuseLighting = (half3)QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
+							SpecularLighting = (half3)QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
 						}
 						else
 						{
