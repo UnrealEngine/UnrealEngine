@@ -84,8 +84,9 @@ END_SHADER_PARAMETER_STRUCT()
 class FLandscapeGrassWeightShaderElementData : public FMeshMaterialShaderElementData
 {
 public:
-	FIntVector4 PerChannelGrassWeightIndices;
-	FVector2f RenderOffset;
+	uint32 HeightGrassWeightChannelMask = 0;
+	FUint32Vector4 PerGrassWeightChannelMask = FUint32Vector4(0, 0, 0, 0);
+	FVector2f RenderOffset = FVector2f::ZeroVector;
 };
 
 
@@ -180,7 +181,8 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(, FLandscapeGrassWeightVS, TEXT("/Engine/Private/
 class FLandscapeGrassWeightPS : public FMeshMaterialShader
 {
 	DECLARE_SHADER_TYPE(FLandscapeGrassWeightPS, MeshMaterial);
-	LAYOUT_FIELD(FShaderParameter, PerChannelGrassWeightIndicesParameter);
+	LAYOUT_FIELD(FShaderParameter, HeightGrassWeightChannelMaskParameter);
+	LAYOUT_FIELD(FShaderParameter, PerGrassWeightChannelMaskParameter);
 public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
@@ -191,7 +193,8 @@ public:
 	FLandscapeGrassWeightPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
 		: FMeshMaterialShader(Initializer)
 	{
-		PerChannelGrassWeightIndicesParameter.Bind(Initializer.ParameterMap, TEXT("PerChannelGrassWeightIndices"));
+		HeightGrassWeightChannelMaskParameter.Bind(Initializer.ParameterMap, TEXT("HeightGrassWeightChannelMask"));
+		PerGrassWeightChannelMaskParameter.Bind(Initializer.ParameterMap, TEXT("PerGrassWeightChannelMask"));
 		PassUniformBuffer.Bind(Initializer.ParameterMap, FSceneTextureUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
 	}
 
@@ -209,7 +212,8 @@ public:
 	{
 		FMeshMaterialShader::GetShaderBindings(Scene, FeatureLevel, PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, ShaderBindings);
 
-		ShaderBindings.Add(PerChannelGrassWeightIndicesParameter, ShaderElementData.PerChannelGrassWeightIndices);
+		ShaderBindings.Add(HeightGrassWeightChannelMaskParameter, ShaderElementData.HeightGrassWeightChannelMask);
+		ShaderBindings.Add(PerGrassWeightChannelMaskParameter, ShaderElementData.PerGrassWeightChannelMask);
 	}
 };
 
@@ -348,6 +352,8 @@ bool FLandscapeGrassWeightMeshProcessor::Process(
 	int32 FirstHeightMipsPassIndex,
 	const TArray<int32>& HeightMips)
 {
+	using namespace UE::Landscape::Grass::Private;
+
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
 
 	FMaterialShaderTypes ShaderTypes;
@@ -378,7 +384,30 @@ bool FLandscapeGrassWeightMeshProcessor::Process(
 	const int32 NumPasses = PerPassPerChannelGrassWeightIndices.Num();
 	for (int32 PassIndex = 0; PassIndex < NumPasses; ++PassIndex)
 	{
-		ShaderElementData.PerChannelGrassWeightIndices = PerPassPerChannelGrassWeightIndices[PassIndex];
+		ShaderElementData.HeightGrassWeightChannelMask = 0;
+		ShaderElementData.PerGrassWeightChannelMask = FUint32Vector4(0, 0, 0, 0);
+		// Convert the grass weight indices into a format that's more appropriate to the shader compiler : 
+		for (uint32 ChannelIndex = 0; ChannelIndex < 4; ++ChannelIndex)
+		{
+			int32 GrassWeightIndex = PerPassPerChannelGrassWeightIndices[PassIndex][ChannelIndex];
+			// 4 bits per output (one per RGBA channel)
+			if (GrassWeightIndex == HeightGrassWeightIndex0)
+			{
+				// The first 4 bits of HeightGrassWeightChannelMask are for HeightGrassWeightIndex0
+				ShaderElementData.HeightGrassWeightChannelMask |= (1u << (ChannelIndex + 0));
+			}
+			else if (GrassWeightIndex == HeightGrassWeightIndex1)
+			{
+				// The next 4 bits of HeightGrassWeightChannelMask are for HeightGrassWeightIndex1
+				ShaderElementData.HeightGrassWeightChannelMask |= (1u << (ChannelIndex + 4));
+			}
+			// Grass weights : max 32 (MaxGrassTypes), 4 bits per grass weight (one per RGBA channel) = 128 bits, which fit in a uint4 (i.e. 8 grass weights per uint)
+			else if (GrassWeightIndex != GrassWeightInvalidIndex)
+			{
+				ShaderElementData.PerGrassWeightChannelMask[GrassWeightIndex / 8] |= (1u << (ChannelIndex + (GrassWeightIndex % 8) * 4u));
+			}
+		}
+
 		ShaderElementData.RenderOffset = FVector2f(ViewOffset) + FVector2f(PassOffsetX * PassIndex, 0);	// LWC_TODO: Precision loss
 
 		uint64 Mask = (PassIndex >= FirstHeightMipsPassIndex) ? HeightMips[PassIndex - FirstHeightMipsPassIndex] : BatchElementMask;

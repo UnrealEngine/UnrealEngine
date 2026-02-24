@@ -53,146 +53,24 @@ void VSMain(
 
 #elif PIXELSHADER
 
-int4 PerChannelGrassWeightIndices; // One index per channel in the OutColor. 0 indicates the channel exports grass weight 0, 1 for grass weight 1, etc. 
+uint HeightGrassWeightChannelMask; // first 4 bits for HeightGrassWeightIndex0 (i.e. indicates whether a channel is active for the low 8 height bits), the next 4 bits for HeightGrassWeightIndex1 (same for the high 8 height bits), the rest is unused
+uint4 PerGrassWeightChannelMask; // == 128 bits : 4 bits per grass weight x MaxGrassTypes (32 currently). Add more if MaxGrassTypes is increased
 
-// 1 special index to indicate we don't want to export anything
-#define GrassWeightInvalidIndex -3
-// 2 special indices to indicate we want to export heights
-#define HeightGrassWeightIndex0 -2
-#define HeightGrassWeightIndex1 -1
-
-float GetGrassWeightForChannel(uint ChannelIndex, float2 PackedHeight, FMaterialPixelParameters MaterialParameters)
+// FourBitsMask is a mask ([0, 3] range) to store whether a channel (RGBA) is active 
+float4 FourBitsMaskToChannelMask(uint FourBitsMask)
 {
-	float OutputColor = 0;
+	return float4(
+		(FourBitsMask >> 0) & 1u,
+		(FourBitsMask >> 1) & 1u,
+		(FourBitsMask >> 2) & 1u,
+		(FourBitsMask >> 3) & 1u);
+}
 
-#define GRASSWEIGHTCASE(N) case N: \
-	{ \
-	OutputColor = GetGrassWeight##N(MaterialParameters).x; \
-	break; \
-	}
-
-
-	// Do not remove : this branch directive is actually necessary to avoid FXC screwing up the generated shader
-	BRANCH
-	switch(PerChannelGrassWeightIndices[ChannelIndex])
-	{
-		case GrassWeightInvalidIndex: 
-			break;
-		case HeightGrassWeightIndex0: 
-		{
-			OutputColor = PackedHeight.x; 
-			break;
-		}
-		case HeightGrassWeightIndex1: 
-		{
-			OutputColor = PackedHeight.y; 
-			break;
-		}
-#if HAVE_GetGrassWeight0
-		GRASSWEIGHTCASE(0);
-#endif // HAVE_GetGrassWeight0
-#if HAVE_GetGrassWeight1
-		GRASSWEIGHTCASE(1);
-#endif // HAVE_GetGrassWeight1
-#if HAVE_GetGrassWeight2
-		GRASSWEIGHTCASE(2);
-#endif // HAVE_GetGrassWeight2
-#if HAVE_GetGrassWeight3
-		GRASSWEIGHTCASE(3);
-#endif // HAVE_GetGrassWeight3
-#if HAVE_GetGrassWeight4
-		GRASSWEIGHTCASE(4);
-#endif // HAVE_GetGrassWeight4
-#if HAVE_GetGrassWeight5
-		GRASSWEIGHTCASE(5);
-#endif // HAVE_GetGrassWeight5
-#if HAVE_GetGrassWeight6
-		GRASSWEIGHTCASE(6);
-#endif // HAVE_GetGrassWeight6
-#if HAVE_GetGrassWeight7
-		GRASSWEIGHTCASE(7);
-#endif // HAVE_GetGrassWeight7
-#if HAVE_GetGrassWeight8
-		GRASSWEIGHTCASE(8);
-#endif // HAVE_GetGrassWeight8
-#if HAVE_GetGrassWeight9
-		GRASSWEIGHTCASE(9);
-#endif // HAVE_GetGrassWeight9
-
-#if HAVE_GetGrassWeight10
-		GRASSWEIGHTCASE(10);
-#endif // HAVE_GetGrassWeight10
-#if HAVE_GetGrassWeight11
-		GRASSWEIGHTCASE(11);
-#endif // HAVE_GetGrassWeight11
-#if HAVE_GetGrassWeight12
-		GRASSWEIGHTCASE(12);
-#endif // HAVE_GetGrassWeight12
-#if HAVE_GetGrassWeight13
-		GRASSWEIGHTCASE(13);
-#endif // HAVE_GetGrassWeight13
-#if HAVE_GetGrassWeight14
-		GRASSWEIGHTCASE(14);
-#endif // HAVE_GetGrassWeight14
-#if HAVE_GetGrassWeight15
-		GRASSWEIGHTCASE(15);
-#endif // HAVE_GetGrassWeight15
-#if HAVE_GetGrassWeight16
-		GRASSWEIGHTCASE(16);
-#endif // HAVE_GetGrassWeight16
-#if HAVE_GetGrassWeight17
-		GRASSWEIGHTCASE(17);
-#endif // HAVE_GetGrassWeight17
-#if HAVE_GetGrassWeight18
-		GRASSWEIGHTCASE(18);
-#endif // HAVE_GetGrassWeight18
-#if HAVE_GetGrassWeight19
-		GRASSWEIGHTCASE(19);
-#endif // HAVE_GetGrassWeight19
-
-#if HAVE_GetGrassWeight20
-		GRASSWEIGHTCASE(20);
-#endif // HAVE_GetGrassWeight20
-#if HAVE_GetGrassWeight21
-		GRASSWEIGHTCASE(21);
-#endif // HAVE_GetGrassWeight21
-#if HAVE_GetGrassWeight22
-		GRASSWEIGHTCASE(22);
-#endif // HAVE_GetGrassWeight22
-#if HAVE_GetGrassWeight23
-		GRASSWEIGHTCASE(23);
-#endif // HAVE_GetGrassWeight23
-#if HAVE_GetGrassWeight24
-		GRASSWEIGHTCASE(24);
-#endif // HAVE_GetGrassWeight24
-#if HAVE_GetGrassWeight25
-		GRASSWEIGHTCASE(25);
-#endif // HAVE_GetGrassWeight25
-#if HAVE_GetGrassWeight26
-		GRASSWEIGHTCASE(26);
-#endif // HAVE_GetGrassWeight26
-#if HAVE_GetGrassWeight27
-		GRASSWEIGHTCASE(27);
-#endif // HAVE_GetGrassWeight27
-#if HAVE_GetGrassWeight28
-		GRASSWEIGHTCASE(28);
-#endif // HAVE_GetGrassWeight28
-#if HAVE_GetGrassWeight29
-		GRASSWEIGHTCASE(29);
-#endif // HAVE_GetGrassWeight29
-
-#if HAVE_GetGrassWeight30
-		GRASSWEIGHTCASE(30);
-#endif // HAVE_GetGrassWeight30
-#if HAVE_GetGrassWeight31
-		GRASSWEIGHTCASE(31);
-#endif // HAVE_GetGrassWeight31
-
-		default:
-			break;
-	}
-	
-	return OutputColor;
+// GrassWeightIndex is betweenin the [0, MaxGrassTypes[ range. This allows to store 4 bits per grass weight in a single uint4 (PerGrassWeightChannelMask) : 8 per uint
+// This function retrieves the 4 bits mask (range [0, 15], hence the & 0xf masking) for a given grass weight index
+uint GrassWeightIndexToFourBitsMask(uint GrassWeightIndex)
+{
+	return (PerGrassWeightChannelMask[GrassWeightIndex / 8] >> ((GrassWeightIndex % 8) * 4)) & 0xf;
 }
 
 // Pixel Shader
@@ -214,21 +92,134 @@ void PSMain(
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcMaterialParameters(MaterialParameters, PixelMaterialInputs, SvPositionPreOffset, bIsFrontFace);
 
-	// Calculate and pack landscape height.
-#if VF_USE_PRIMITIVE_SCENE_DATA
-	float Height = clamp(round(Interpolants.LocalPosZ / TERRAIN_ZSCALE) + 32768.0, 0, 65535);
-#else // !VF_USE_PRIMITIVE_SCENE_DATA
-	float3 LocalPos = WSMultiplyDemote(GetWorldPosition(MaterialParameters), GetWorldToInstance(MaterialParameters));
-	float Height = clamp(round(LocalPos.z / TERRAIN_ZSCALE) + 32768.0, 0, 65535);
-#endif // VF_USE_PRIMITIVE_SCENE_DATA
-	float2 PackedHeight = float2(floor(Height / 256), fmod(Height, 256)) / 255;
-
 	OutColor = 0.0;
 
-	OutColor.r = GetGrassWeightForChannel(0, PackedHeight, MaterialParameters);
-	OutColor.g = GetGrassWeightForChannel(1, PackedHeight, MaterialParameters);
-	OutColor.b = GetGrassWeightForChannel(2, PackedHeight, MaterialParameters);
-	OutColor.a = GetGrassWeightForChannel(3, PackedHeight, MaterialParameters);
+	if (HeightGrassWeightChannelMask != 0)
+	{
+		// Calculate and pack landscape height.
+#if VF_USE_PRIMITIVE_SCENE_DATA
+		float Height = clamp(round(Interpolants.LocalPosZ / TERRAIN_ZSCALE) + 32768.0, 0, 65535);
+#else // !VF_USE_PRIMITIVE_SCENE_DATA
+		float3 LocalPos = WSMultiplyDemote(GetWorldPosition(MaterialParameters), GetWorldToInstance(MaterialParameters));
+		float Height = clamp(round(LocalPos.z / TERRAIN_ZSCALE) + 32768.0, 0, 65535);
+#endif // VF_USE_PRIMITIVE_SCENE_DATA
+		float2 PackedHeight = float2(floor(Height / 256), fmod(Height, 256)) / 255;
 
+		OutColor += FourBitsMaskToChannelMask((HeightGrassWeightChannelMask >> 0) & 0xf) * PackedHeight.x;
+		OutColor += FourBitsMaskToChannelMask((HeightGrassWeightChannelMask >> 4) & 0xf) * PackedHeight.y;
+	}
+
+	if (any(PerGrassWeightChannelMask) != 0)
+	{	
+#define COMPUTEGRASSWEIGHT(N) \
+{ \
+	uint FourBitsMask = GrassWeightIndexToFourBitsMask(N); \
+	BRANCH \
+	if (FourBitsMask != 0) \
+	{ \
+		OutColor += FourBitsMaskToChannelMask(FourBitsMask) * GetGrassWeight##N(MaterialParameters).x; \
+	} \
+}
+
+#if HAVE_GetGrassWeight0
+		COMPUTEGRASSWEIGHT(0);
+#endif // HAVE_GetGrassWeight0
+#if HAVE_GetGrassWeight1
+		COMPUTEGRASSWEIGHT(1);
+#endif // HAVE_GetGrassWeight1
+#if HAVE_GetGrassWeight2
+		COMPUTEGRASSWEIGHT(2);
+#endif // HAVE_GetGrassWeight2
+#if HAVE_GetGrassWeight3
+		COMPUTEGRASSWEIGHT(3);
+#endif // HAVE_GetGrassWeight3
+#if HAVE_GetGrassWeight4
+		COMPUTEGRASSWEIGHT(4);
+#endif // HAVE_GetGrassWeight4
+#if HAVE_GetGrassWeight5
+		COMPUTEGRASSWEIGHT(5);
+#endif // HAVE_GetGrassWeight5
+#if HAVE_GetGrassWeight6
+		COMPUTEGRASSWEIGHT(6);
+#endif // HAVE_GetGrassWeight6
+#if HAVE_GetGrassWeight7
+		COMPUTEGRASSWEIGHT(7);
+#endif // HAVE_GetGrassWeight7
+#if HAVE_GetGrassWeight8
+		COMPUTEGRASSWEIGHT(8);
+#endif // HAVE_GetGrassWeight8
+#if HAVE_GetGrassWeight9
+		COMPUTEGRASSWEIGHT(9);
+#endif // HAVE_GetGrassWeight9
+
+#if HAVE_GetGrassWeight10
+		COMPUTEGRASSWEIGHT(10);
+#endif // HAVE_GetGrassWeight10
+#if HAVE_GetGrassWeight11
+		COMPUTEGRASSWEIGHT(11);
+#endif // HAVE_GetGrassWeight11
+#if HAVE_GetGrassWeight12
+		COMPUTEGRASSWEIGHT(12);
+#endif // HAVE_GetGrassWeight12
+#if HAVE_GetGrassWeight13
+		COMPUTEGRASSWEIGHT(13);
+#endif // HAVE_GetGrassWeight13
+#if HAVE_GetGrassWeight14
+		COMPUTEGRASSWEIGHT(14);
+#endif // HAVE_GetGrassWeight14
+#if HAVE_GetGrassWeight15
+		COMPUTEGRASSWEIGHT(15);
+#endif // HAVE_GetGrassWeight15
+#if HAVE_GetGrassWeight16
+		COMPUTEGRASSWEIGHT(16);
+#endif // HAVE_GetGrassWeight16
+#if HAVE_GetGrassWeight17
+		COMPUTEGRASSWEIGHT(17);
+#endif // HAVE_GetGrassWeight17
+#if HAVE_GetGrassWeight18
+		COMPUTEGRASSWEIGHT(18);
+#endif // HAVE_GetGrassWeight18
+#if HAVE_GetGrassWeight19
+		COMPUTEGRASSWEIGHT(19);
+#endif // HAVE_GetGrassWeight19
+
+#if HAVE_GetGrassWeight20
+		COMPUTEGRASSWEIGHT(20);
+#endif // HAVE_GetGrassWeight20
+#if HAVE_GetGrassWeight21
+		COMPUTEGRASSWEIGHT(21);
+#endif // HAVE_GetGrassWeight21
+#if HAVE_GetGrassWeight22
+		COMPUTEGRASSWEIGHT(22);
+#endif // HAVE_GetGrassWeight22
+#if HAVE_GetGrassWeight23
+		COMPUTEGRASSWEIGHT(23);
+#endif // HAVE_GetGrassWeight23
+#if HAVE_GetGrassWeight24
+		COMPUTEGRASSWEIGHT(24);
+#endif // HAVE_GetGrassWeight24
+#if HAVE_GetGrassWeight25
+		COMPUTEGRASSWEIGHT(25);
+#endif // HAVE_GetGrassWeight25
+#if HAVE_GetGrassWeight26
+		COMPUTEGRASSWEIGHT(26);
+#endif // HAVE_GetGrassWeight26
+#if HAVE_GetGrassWeight27
+		COMPUTEGRASSWEIGHT(27);
+#endif // HAVE_GetGrassWeight27
+#if HAVE_GetGrassWeight28
+		COMPUTEGRASSWEIGHT(28);
+#endif // HAVE_GetGrassWeight28
+#if HAVE_GetGrassWeight29
+		COMPUTEGRASSWEIGHT(29);
+#endif // HAVE_GetGrassWeight29
+
+#if HAVE_GetGrassWeight30
+		COMPUTEGRASSWEIGHT(30);
+#endif // HAVE_GetGrassWeight30
+#if HAVE_GetGrassWeight31
+		COMPUTEGRASSWEIGHT(31);
+#endif // HAVE_GetGrassWeight31
+	}
 }
 #endif
