@@ -4829,7 +4829,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 		FD3D12Buffer* ScratchBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.ScratchBuffer);
 		FD3D12Buffer* InstanceBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.InstanceBuffer);
 
-		Scene->ReferencedGeometries.Reserve(SceneBuildParams.ReferencedGeometries.Num());
+		Scene->ReferencedGeometries.Empty(SceneBuildParams.ReferencedGeometries.Num());
 
 		for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
 		{

@@ -269,9 +269,6 @@ public:
 	void UpdateResidency(FD3D12CommandContext& CommandContext) const;
 
 	bool bBuilt = false;
-
-private:
-	UE::FMutex Mutex;
 };
 
 // Manages all the pending BLAS compaction requests
