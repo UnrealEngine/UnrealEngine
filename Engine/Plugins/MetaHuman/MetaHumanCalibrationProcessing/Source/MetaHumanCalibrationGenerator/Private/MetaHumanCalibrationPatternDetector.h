@@ -8,6 +8,8 @@
 
 #include "MetaHumanStereoCalibrator.h"
 
+#include "Async/StopToken.h"
+
 class FMetaHumanCalibrationPatternDetector
 {
 private:
@@ -17,7 +19,7 @@ private:
 public:
 
 	using FDetectedFrame = TMap<FString, TArray<FVector2D>>;
-	using FDetectedFrames = TArray<FDetectedFrame>;
+	using FDetectedFrames = TMap<int32, FDetectedFrame>;
 
 	struct FPatternInfo
 	{
@@ -43,6 +45,8 @@ public:
 	FMetaHumanCalibrationPatternDetector(FPrivateToken, TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator, TOptional<float> InScale = {});
 
 	void SetOnProgressReporter(FProgressReporter InProgressReporter);
+	void SetMaximumNumberOfThreads(int32 InMaximumNumberOfThreads);
+	void SetStopToken(UE::CaptureManager::FStopToken InStopToken);
 
 	FDetectedFrames DetectPatterns(const TPair<FString, FString>& InCameraNames,
 								   const TPair<TArray<FString>, TArray<FString>>& InFilteredFrames,
@@ -59,4 +63,6 @@ private:
 	TOptional<float> Scale;
 
 	FProgressReporter ProgressReporter;
+	int32 MaximumNumberOfThreads = 4;
+	TOptional<UE::CaptureManager::FStopToken> StopToken;
 };

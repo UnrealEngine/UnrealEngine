@@ -291,9 +291,9 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	using FFrameCameraPaths = TPair<TArray<FString>, TArray<FString>>;
 
-	FFrameCameraPaths AllCameraPaths;
-	Resolver.GetFramePathsForCameraIndex(0, AllCameraPaths.Key);
-	Resolver.GetFramePathsForCameraIndex(1, AllCameraPaths.Value);
+	FFrameCameraPaths AllFramePaths;
+	Resolver.GetFramePathsForCameraIndex(0, AllFramePaths.Key);
+	Resolver.GetFramePathsForCameraIndex(1, AllFramePaths.Value);
 
 	TSharedPtr<FMetaHumanCalibrationNotificationManager> NotificationManager = 
 		MakeShared<FMetaHumanCalibrationNotificationManager>();
@@ -302,14 +302,14 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	FFrameCameraPaths SelectedFramePaths;
 	if (!InOptions->SelectedFrames.IsEmpty())
 	{
-		SelectedFramePaths = FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
+		SelectedFramePaths = FilterFramePaths(AllFramePaths, [&](int32 InFrameIndex) -> bool
 		{
 			return InOptions->SelectedFrames.Contains(InFrameIndex);
 		});
 	}
 	else
 	{
-		SelectedFramePaths = FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
+		SelectedFramePaths = FilterFramePaths(AllFramePaths, [&](int32 InFrameIndex) -> bool
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			bool bShouldIncludeFrame = (InFrameIndex % InOptions->SampleRate_DEPRECATED) == 0;
@@ -322,53 +322,42 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
 		FMetaHumanCalibrationPatternDetector::CreateFromExistingCalibrator(StereoCalibrator);
 
-	TMonitor<FFrameCameraPaths> ProtectedPaths(MoveTemp(AllCameraPaths));
-	TMonitor<FFrameCameraPaths> ProtectedSelectedPaths(MoveTemp(SelectedFramePaths));
-
-	auto OnFailureLambda = [&ProtectedPaths, &ProtectedSelectedPaths](const FMetaHumanCalibrationPatternDetector::FFramePaths& InFailedPaths, int32 InTry)
+	auto OnFailureLambda = [AllFramePaths = MoveTemp(AllFramePaths), &SelectedFramePaths](const FMetaHumanCalibrationPatternDetector::FFramePaths& InFailedPaths, int32 InTry)
 		-> TOptional<FMetaHumanCalibrationPatternDetector::FFramePaths>
 		{
-			FString NewFirstCameraPath;
-			FString NewSecondCameraPath;
+			int32 FirstCameraPathIndex = AllFramePaths.Key.IndexOfByKey(InFailedPaths.Key);
+			int32 SecondCameraPathIndex = AllFramePaths.Value.IndexOfByKey(InFailedPaths.Value);
+
+			check(FirstCameraPathIndex == SecondCameraPathIndex);
+
+			const int32 FrameIndex = FirstCameraPathIndex;
+
+			if (FrameIndex == INDEX_NONE)
 			{
-				TMonitor<FFrameCameraPaths>::FHelper ScopeLock = ProtectedPaths.Lock();
-				int32 FirstCameraPathIndex = ScopeLock->Key.IndexOfByKey(InFailedPaths.Key);
-				int32 SecondCameraPathIndex = ScopeLock->Value.IndexOfByKey(InFailedPaths.Value);
-
-				if (FirstCameraPathIndex == INDEX_NONE ||
-					SecondCameraPathIndex == INDEX_NONE)
-				{
-					return {};
-				}
-
-				const int32 FirstPathIndex = FirstCameraPathIndex + InTry;
-
-				if (ScopeLock->Key.IsValidIndex(FirstPathIndex))
-				{
-					NewFirstCameraPath = ScopeLock->Key[FirstPathIndex];
-				}
-
-				const int32 SecondPathIndex = SecondCameraPathIndex + InTry;
-
-				if (ScopeLock->Value.IsValidIndex(SecondPathIndex))
-				{
-					NewSecondCameraPath = ScopeLock->Value[SecondPathIndex];
-				}
+				return {};
 			}
 
+			const int32 NewFrameIndex = FrameIndex + InTry;
+
+			FString NewFirstCameraPath;
+			FString NewSecondCameraPath;
+
+			if (AllFramePaths.Key.IsValidIndex(NewFrameIndex) && 
+				AllFramePaths.Value.IsValidIndex(NewFrameIndex))
 			{
-				TMonitor<FFrameCameraPaths>::FHelper ScopeSelectedLock = ProtectedSelectedPaths.Lock();
+				NewFirstCameraPath = AllFramePaths.Key[NewFrameIndex];
+				NewSecondCameraPath = AllFramePaths.Value[NewFrameIndex];
+			}
 
-				if (NewFirstCameraPath.IsEmpty() || NewSecondCameraPath.IsEmpty())
-				{
-					return {};
-				}
+			if (NewFirstCameraPath.IsEmpty() || NewSecondCameraPath.IsEmpty())
+			{
+				return {};
+			}
 
-				if (ScopeSelectedLock->Key.Contains(NewFirstCameraPath) ||
-					ScopeSelectedLock->Value.Contains(NewSecondCameraPath))
-				{
-					return {};
-				}
+			if (SelectedFramePaths.Key.Contains(NewFirstCameraPath) ||
+				SelectedFramePaths.Value.Contains(NewSecondCameraPath))
+			{
+				return {};
 			}
 
 			FMetaHumanCalibrationPatternDetector::FFramePaths NewFrame = { MoveTemp(NewFirstCameraPath), MoveTemp(NewSecondCameraPath) };
@@ -379,7 +368,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 		FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider::CreateLambda(MoveTemp(OnFailureLambda));
 
 	FMetaHumanCalibrationPatternDetector::FDetectedFrames DetectedFrames =
-		PatternDetector->DetectPatterns({ FirstCameraName, SecondCameraName }, ProtectedSelectedPaths.GetUnsafe(), InOptions->SharpnessThreshold, MoveTemp(OnFailureFrameProvider));
+		PatternDetector->DetectPatterns({ FirstCameraName, SecondCameraName }, SelectedFramePaths, InOptions->SharpnessThreshold, MoveTemp(OnFailureFrameProvider));
 
 	PatternDetector = nullptr;
 
@@ -399,7 +388,11 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationInProgress", "MetaHumanCalibrationGenerator: Waiting for calibration..."));
 	TArray<FCameraCalibration> CameraCalibrations;
 	double OutReprojectionError = 0.0f;
-	bool bResult = StereoCalibrator->Calibrate(DetectedFrames, CameraCalibrations, OutReprojectionError);
+
+	TArray<FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFramesArray;
+	DetectedFrames.GenerateValueArray(DetectedFramesArray);
+
+	bool bResult = StereoCalibrator->Calibrate(DetectedFramesArray, CameraCalibrations, OutReprojectionError);
 
 	TOptional<FText> NewMessage = bResult ? FText::Format(LOCTEXT("CalibrationSuccess", "Calibrated Successfully {0}"), OutReprojectionError) : TOptional<FText>();
 	NotificationManager->NotificationOnEnd(bResult, MoveTemp(NewMessage));
