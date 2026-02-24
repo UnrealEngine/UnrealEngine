@@ -205,6 +205,8 @@ public:
 
 	void TrackDoubleClicked(TSharedPtr<RewindDebugger::FRewindDebuggerTrack> InSelectedTrack);
 	void TrackSelectionChanged(TSharedPtr<RewindDebugger::FRewindDebuggerTrack> InSelectedTrack);
+	void ClearTrackSelection();
+
 	TSharedPtr<SWidget> BuildTrackContextMenu() const;
 
 	void UpdateDetailsPanel(TSharedRef<SDockTab> DetailsTab);

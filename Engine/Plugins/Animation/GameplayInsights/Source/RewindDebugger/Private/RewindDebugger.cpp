@@ -630,7 +630,7 @@ void FRewindDebugger::ClearTrackData()
 	RecordingDuration.Set(0.0);
 	SetCurrentScrubTime(0.0, EAutoScrollChange::PreserveCurrentState);
 
-	TrackSelectionChanged(nullptr);
+	ClearTrackSelection();
 
 	// update extensions
 	UE::RewindDebugger::IterateExtensions([this](IRewindDebuggerExtension* Extension)
@@ -1415,6 +1415,24 @@ void FRewindDebugger::OpenDetailsPanel()
 {
 	bIsDetailsPanelOpen = true;
 	TrackSelectionChanged(SelectedTrack);
+}
+
+void FRewindDebugger::ClearTrackSelection()
+{
+	SelectedTrack.Reset();
+
+	if (bIsDetailsPanelOpen)
+	{
+		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
+
+		const TSharedPtr<SDockTab> DetailsTab = LevelEditorTabManager->TryInvokeTab(FRewindDebuggerModule::DetailsTabName);
+
+		if (DetailsTab.IsValid())
+		{
+			UpdateDetailsPanel(DetailsTab.ToSharedRef());
+		}
+	}
 }
 
 void FRewindDebugger::TrackSelectionChanged(const TSharedPtr<RewindDebugger::FRewindDebuggerTrack> InSelectedTrack)
