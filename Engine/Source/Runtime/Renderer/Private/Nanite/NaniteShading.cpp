@@ -2233,7 +2233,7 @@ uint32 FNaniteRasterPipeline::GetFixedFunctionBinMask() const
 		(bVoxel       ? NANITE_FIXED_FUNCTION_BIN_VOXEL       : 0);
 }
 
-bool FNaniteRasterPipeline::IsPSOPrecaching(ERHIFeatureLevel::Type FeatureLevel, FNaniteRasterPipeline& OutFixedFunctionRasterPipeline, FGraphEventArray& OutAsyncPSOCompileEvents) const
+bool FNaniteRasterPipeline::IsPSOPrecaching(ERHIFeatureLevel::Type FeatureLevel, FGraphEventArray& OutAsyncPSOCompileEvents) const
 {	
 	if (!PipelineStateCache::IsPSOPrecachingEnabled())
 	{
@@ -2266,7 +2266,6 @@ bool FNaniteRasterPipeline::IsPSOPrecaching(ERHIFeatureLevel::Type FeatureLevel,
 		{
 			check(CompletionEvent.IsValid());
 			OutAsyncPSOCompileEvents.Add(CompletionEvent);
-			OutFixedFunctionRasterPipeline = GetFixedFunctionPipeline(FixedBinMask);
 			PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::High, PSOPrecacheRequestID);
 			bIsPSOPrecaching = true;
 		}

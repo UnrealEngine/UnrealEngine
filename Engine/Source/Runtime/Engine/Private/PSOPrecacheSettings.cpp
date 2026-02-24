@@ -198,6 +198,13 @@ static FAutoConsoleVariableRef CVarPSOPrecacheNaniteProgrammableRasterRequired(
 	TEXT("Make nanite raster programmable raster PSOs required before the component can be rendered with desired material or otherwise fallback to fixed function pipeline untill programmable raster PSOs are ready (-1 use engine default)"),
 	ECVF_ReadOnly);
 
+static int32 GPSOPrecacheNaniteLumenCardRequired = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheNaniteLumenCardRequired(
+	TEXT("r.PSOPrecache.NaniteLumenCardRequired"), 
+	GPSOPrecacheNaniteLumenCardRequired, 
+	TEXT("Make nanite lumen card PSOs required before the component can be rendered with desired material or otherwise mesh is not added to LumenScene until PSOs are compiled (-1 use engine default)"),
+	ECVF_ReadOnly);
+
 static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPrecacheSettings)
 {
 #define SET_CVAR_VALUE(Value, MemberName) \
@@ -237,6 +244,7 @@ static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPreca
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate, bSkipSlateMaterialDrawOnPSOTooLate);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials, bKeepSlatePSOsInMemoryForActiveMaterials);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheNaniteProgrammableRasterRequired, bNaniteProgrammableRasterRequired);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheNaniteLumenCardRequired, bNaniteLumenCardRequired);
 
 #undef SET_CVAR_VALUE
 }

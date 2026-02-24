@@ -9,12 +9,20 @@
 class FNaniteMaterialListContext
 {
 public:
+
+	struct FMaterialSectionData
+	{
+		FNaniteRasterPipeline RasterPipeline;
+		FNaniteShadingPipeline TriangleShadingPipeline;
+		FNaniteShadingPipeline VoxelShadingPipeline;
+		FGraphEventArray RasterAsyncPSOCompilationEvents;
+		FGraphEventArray TriangleShadingAsyncPSOCompilationEvents;
+	};
+
 	struct FDeferredPipelines
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo;
-		TArray<FNaniteRasterPipeline, TInlineAllocator<4>> RasterPipelines;
-		TArray<FNaniteShadingPipeline, TInlineAllocator<4>> TriangleShadingPipelines;
-		TArray<FNaniteShadingPipeline, TInlineAllocator<4>> VoxelShadingPipelines;
+		TArray<FMaterialSectionData, TInlineAllocator<4>> MaterialSectionData;
 	};
 
 public:

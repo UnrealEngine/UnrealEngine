@@ -938,7 +938,9 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 					check(MaterialSection.RasterMaterialProxy != nullptr);
 					check(MaterialSection.ShadingMaterialProxy != nullptr);
 
-					FNaniteRasterPipeline& RasterPipeline = PipelinesCommand.RasterPipelines.Emplace_GetRef();
+					FNaniteMaterialListContext::FMaterialSectionData& MaterialSectionData = PipelinesCommand.MaterialSectionData.Emplace_GetRef();
+
+					FNaniteRasterPipeline& RasterPipeline = MaterialSectionData.RasterPipeline;
 					RasterPipeline.RasterMaterial = MaterialSection.RasterMaterialProxy;
 					RasterPipeline.bIsTwoSided = !!MaterialSection.MaterialRelevance.bTwoSided;
 					RasterPipeline.bCastShadow = MaterialSection.bCastShadow;
@@ -978,7 +980,10 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 						RasterPipeline.bHasWPODistance = false;
 					}
 
-					FNaniteShadingPipeline& TriangleShadingPipeline = PipelinesCommand.TriangleShadingPipelines.Emplace_GetRef();
+					// Check if the raster pipeline is still compiling it's PSOs
+					RasterPipeline.IsPSOPrecaching(Scene->GetFeatureLevel(), MaterialSectionData.RasterAsyncPSOCompilationEvents);
+
+					FNaniteShadingPipeline& TriangleShadingPipeline = MaterialSectionData.TriangleShadingPipeline;
 					switch (MeshPassIndex)
 					{
 						case ENaniteMeshPass::BasePass:
@@ -986,7 +991,7 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 							bool bLoaded = LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, false, TriangleShadingPipeline);
 							check(bLoaded);
 
-							FNaniteShadingPipeline& VoxelShadingPipeline = PipelinesCommand.VoxelShadingPipelines.Emplace_GetRef();
+							FNaniteShadingPipeline& VoxelShadingPipeline = MaterialSectionData.VoxelShadingPipeline;
 							if (MaterialSection.bHasVoxels)
 							{
 								LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, true, VoxelShadingPipeline);
@@ -995,8 +1000,7 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 						}
 						case ENaniteMeshPass::LumenCardCapture:
 						{
-							bool bLoaded = LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
-							check(bLoaded);
+							LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline, MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents);
 							break;
 						}
 					}

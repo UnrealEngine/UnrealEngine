@@ -67,7 +67,8 @@ bool LoadLumenCardPipeline(
 	const FScene& Scene,
 	FSceneProxyBase* SceneProxy,
 	FSceneProxyBase::FMaterialSection& Section,
-	FNaniteShadingPipeline& ShadingPipeline
+	FNaniteShadingPipeline& ShadingPipeline,
+	FGraphEventArray& OutAsyncPSOCompileEvents
 );
 
 void DispatchBasePass(

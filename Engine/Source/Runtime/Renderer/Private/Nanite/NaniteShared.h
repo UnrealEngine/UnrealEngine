@@ -583,7 +583,7 @@ struct FNaniteRasterPipeline
 	bool GetFallbackPipeline(FNaniteRasterPipeline& OutFallback) const;
 	uint32 GetFixedFunctionBinMask() const;
 
-	bool IsPSOPrecaching(ERHIFeatureLevel::Type FeatureLevel, FNaniteRasterPipeline& OutFixedFunctionRasterPipeline, FGraphEventArray& OutAsyncPSOCompileEvents) const;
+	bool IsPSOPrecaching(ERHIFeatureLevel::Type FeatureLevel, FGraphEventArray& OutAsyncPSOCompileEvents) const;
 
 	FORCENOINLINE friend uint32 GetTypeHash(const FNaniteRasterPipeline& Other)
 	{

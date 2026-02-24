@@ -14,6 +14,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "RenderUtils.h"
 #include "MeshPassUtils.h"
+#include "PSOPrecacheSettings.h"
 
 static TAutoConsoleVariable<float> GLumenSceneSurfaceCacheMeshTargetScreenSize(
 	TEXT("r.LumenScene.SurfaceCache.MeshTargetScreenSize"),
@@ -231,6 +232,7 @@ void CollectLumenCardPSOInitializers(
 	FPSOPrecacheData ComputePSOPrecacheData;
 	ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
 	ComputePSOPrecacheData.SetComputeShader(LumenCardComputeShader);
+	ComputePSOPrecacheData.bRequired = UPSOPrecacheSettingsManager::GetSettings().bNaniteLumenCardRequired;
 #if PSO_PRECACHING_VALIDATE
 	ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
 	ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
@@ -275,7 +277,8 @@ bool LoadLumenCardPipeline(
 	const FScene& Scene,
 	FSceneProxyBase* SceneProxy,
 	FSceneProxyBase::FMaterialSection& Section,
-	FNaniteShadingPipeline& ShadingPipeline
+	FNaniteShadingPipeline& ShadingPipeline,
+	FGraphEventArray& OutAsyncPSOCompileEvents
 )
 {
 	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
@@ -323,10 +326,25 @@ bool LoadLumenCardPipeline(
 	{
 		MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 		bLoaded = LoadShadingMaterial(MaterialProxy);
-	}
+	}	
 
 	if (bLoaded)
 	{
+		// check if PSOs are compiled
+		if (PipelineStateCache::IsPSOPrecachingEnabled())
+		{
+			FGraphEventRef CompletionEvent;		
+			FPSOPrecacheRequestID PSOPrecacheRequestID;
+			EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(LumenCardComputeShader.GetComputeShader(), CompletionEvent, PSOPrecacheRequestID);
+			if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+			{
+				check(CompletionEvent.IsValid());
+				OutAsyncPSOCompileEvents.Add(CompletionEvent);
+				PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::High, PSOPrecacheRequestID);
+				bLoaded = false;
+			}
+		}
+
 		ShadingPipeline.MaterialProxy		= MaterialProxy;
 		ShadingPipeline.Material			= MaterialProxy->GetMaterialNoFallback(FeatureLevel);
 		ShadingPipeline.BoundTargetMask		= 0x0u; //LumenCardComputeShader->GetBoundTargetMask();
