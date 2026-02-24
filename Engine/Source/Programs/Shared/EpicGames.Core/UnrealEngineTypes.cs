@@ -1576,6 +1576,7 @@ namespace EpicGames.Core
 		EpicInternalConstructor = 0x00000400, // This class' has a <castable> attribute's constructor is epic_internal
 		Persistable = 0x00000800u,            // This class has a <persistable> attribute
 		Parametric = 0x00001000u,             // This class definition is local to a function, i.e. is parametric
+		HasTransientSubobjects = 0x00020000u, // This class has a non-serialized reference to an archetype instantiation
 
 		// @TODO: this should be a per-function flag; a class flag is not granular enough
 		ErrInoperable = 0x40000000, // One or more of the class's functions contain mis-linked (malformed) bytecode

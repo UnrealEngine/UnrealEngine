@@ -3898,6 +3898,9 @@ protected:
 	
 	/** TRUE if this class should not rely exclusively on instanced property semantics for subobject template instancing. */
 	bool bNeedsDynamicSubobjectInstancing = false;
+
+	/** TRUE if instances of this class contain non-serialized references that require construction on load via instancing. */
+	bool bNeedsPostLoadSubobjectInstancing = false;
 	
 public:
 
@@ -4800,6 +4803,14 @@ public:
 	inline bool ShouldUseDynamicSubobjectInstancing() const
 	{
 		return bNeedsDynamicSubobjectInstancing;
+	}
+
+	/**
+	 * Returns true if instances of this class rely on instancing on load even in a cooked build to construct non-serialized references.
+	 */
+	inline bool RequiresPostLoadSubobjectInstancing() const
+	{
+		return bNeedsPostLoadSubobjectInstancing;
 	}
 
 private:

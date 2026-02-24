@@ -254,6 +254,11 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 			}
 		}
 #endif
+		// When set, objects of this type have references to archetype instantiations that require construction on load.
+		if (HasTransientSubobjects())
+		{
+			bNeedsPostLoadSubobjectInstancing = true;
+		}
 	}
 }
 
@@ -448,11 +453,6 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 {
 	Super::PostLoadInstance(InObj);
 
-	if (bNeedsSubobjectInstancingForLoadedInstances && RefLink && !InObj->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		InstanceNewSubobjects(InObj);
-	}
-
 	// For VerseVM: The loaded object should already contain everything it needs
 	// and additionally calling the constructor should not be necessary
 #if WITH_VERSE_BPVM
@@ -596,6 +596,52 @@ void UVerseClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FS
 	TrackDefaultInitializedProperties(Object);
 }
 
+static void MaybeSetHasTransientSubobjectsTrait(UObject* CDO, const FProperty* Property, const UObject* Subobject)
+{
+	UVerseClass* VerseClass = Cast<UVerseClass>(CDO->GetClass());
+	if (!ensure(VerseClass))
+	{
+		return;
+	}
+
+	// Already set; we can early exit.
+	if (VerseClass->HasTransientSubobjects())
+	{
+		return;
+	}
+
+	// This might be the inner property of an optional/container field.
+	const FProperty* OwnerProperty = Property->GetOwnerProperty();
+	
+	// We only need to consider non-native transient properties - these require instancing on load if they are not
+	// serialized and if they reference a default subobject instantiation within the CDO, which we determine below.
+	// Native transient properties are expected to be natively instanced and should not require instancing on load.
+	const bool bIsTransientReference = OwnerProperty->HasAnyPropertyFlags(CPF_Transient);
+	if (bIsTransientReference && OwnerProperty->IsNative())
+	{
+		return;
+	}
+
+	// Look for references to default subobject instantiations for which (a) the reference is transient or (b) is of a
+	// transient class type. The referenced object will not be serialized/exported for instances of this class on save,
+	// and requires instancing on load to reconstruct default subobjects that are not serialized/exported at cook time.
+	// This is necessary because, unlike for Blueprints that inherit from native C++ types for example, serialized Verse
+	// types are default-initialized from the CDO as their archetype, and do not get initialized by a UClass constructor.
+	//
+	// To facilitate this, we set a class trait to direct cooked builds to always instance objects of this type on load.
+	//
+	// Notes:
+	//  - CPF_Transient reference properties will always be serialized on save for Verse CDOs at cook time.
+	//  - CPF_Transient reference properties will not be serialized on save for all other instances of this type.
+	//	- RF_ArchetypeObject allocations of CLASS_Transient types are not marked RF_Transient and will be serialized/exported on save.
+	//	- Non-RF_ArchetypeObject allocations of CLASS_Transient types are marked RF_Transient and will not be serialized/exported on save.
+	const bool bIsInstancedReference = OwnerProperty->HasAnyPropertyFlags(CPF_InstancedReference) || Subobject->IsInOuter(CDO);
+	if (bIsInstancedReference && (bIsTransientReference || Subobject->GetClass()->HasAnyClassFlags(CLASS_Transient)))
+	{
+		VerseClass->SetHasTransientSubobjects();
+	}
+}
+
 struct FInitializedPropertyVisitor
 {
 	// Keep track of visited property-owner pairs to avoid referencing cycles.
@@ -705,8 +751,9 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 		}
 
 		VerseClassPrivate::TraverseSubobjectsInternal(
-			CDO, CDO, Property, /*Prefix*/ FString(), [CDO](UObject* Subobject, const FString& CanonicalSubobjectName) {
+			CDO, CDO, Property, /*Prefix*/ FString(), [CDO, Property](UObject* Subobject, const FString& CanonicalSubobjectName) {
 				TrackDefaultInitializedPropertiesInSubobject(Subobject, CDO);
+				MaybeSetHasTransientSubobjectsTrait(CDO, Property, Subobject);
 			},
 			VerseClassPrivate::ETraverseSubobjectsFlag::NoNameGeneration);
 	}
@@ -942,31 +989,6 @@ void UVerseClass::CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInsta
 				}
 			}
 		}
-	}
-}
-
-void UVerseClass::InstanceNewSubobjects(TNotNull<UObject*> InObj)
-{
-	bool bHasInstancedProperties = false;
-	TArray<const FStructProperty*> EncounteredStructProps;
-	for (FProperty* Property = RefLink; Property != nullptr && !bHasInstancedProperties; Property = Property->NextRef)
-	{
-		if (Property->ContainsInstancedObjectProperty()
-			|| (bNeedsDynamicSubobjectInstancing && Property->ContainsObjectReference(EncounteredStructProps)))
-		{
-			bHasInstancedProperties = true;
-		}
-	}
-
-	if (bHasInstancedProperties)
-	{
-		FObjectInstancingGraph InstancingGraph(EObjectInstancingGraphOptions::InstanceTemplatesOnly);
-		UObject* Archetype = GetDefaultObject();
-
-		InstancingGraph.AddNewObject(InObj, Archetype);
-		// We call the base class InstanceSubobjectTemplates which tries to instance subobjects on all instanced properties
-		// because it should only instance subobject templates and keep already instanced subobjects without changes
-		InstanceSubobjectTemplates(InObj, Archetype, nullptr, InObj, &InstancingGraph);
 	}
 }
 

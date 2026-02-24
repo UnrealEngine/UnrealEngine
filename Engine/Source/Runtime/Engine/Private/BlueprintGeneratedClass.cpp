@@ -2340,6 +2340,9 @@ void UBlueprintGeneratedClass::Link(FArchive& Ar, bool bRelinkExistingProperties
 
 	// If our parent class needs dynamic instancing, this class should also inherit that trait.
 	bNeedsDynamicSubobjectInstancing = bSupportsDynamicInstancedReference || GetSuperClass()->ShouldUseDynamicSubobjectInstancing();
+
+	// If our parent class needs to be instanced on load, this class should also inherit that trait.
+	bNeedsPostLoadSubobjectInstancing = GetSuperClass()->RequiresPostLoadSubobjectInstancing();
 }
 
 void UBlueprintGeneratedClass::PurgeClass(bool bRecompilingOnLoad)

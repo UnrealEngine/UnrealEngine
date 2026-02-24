@@ -371,10 +371,10 @@ public:
 	 * @param  InArchetype The archetype of InObject
 	 */
 	COREUOBJECT_API static bool ValidateSubobjectArchetypes(UObject* InObject, UObject* InArchetype);
-
+ 
 	void SetNeedsSubobjectInstancingForLoadedInstances(bool bNeedsInstancing)
 	{
-		bNeedsSubobjectInstancingForLoadedInstances = bNeedsInstancing;
+		bNeedsPostLoadSubobjectInstancing = RefLink && bNeedsInstancing;
 	}
 
 	// Allows dynamic instanced reference support to be toggled on/off for this class.
@@ -388,6 +388,7 @@ public:
 	bool IsUHTNative() const { return (SolClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 	bool IsEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternal) != VCLASS_None; }
 	bool HasInstancedSemantics() const { return (SolClassFlags & VCLASS_HasInstancedSemantics) != VCLASS_None; }
+	bool HasTransientSubobjects() const { return (SolClassFlags & VCLASS_HasTransientSubobjects) != VCLASS_None; }
 	bool IsFinalSuper() const { return (SolClassFlags & VCLASS_FinalSuper) != VCLASS_None; }
 	bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
 	bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
@@ -397,6 +398,7 @@ public:
 	bool IsErrIncomplete() const { return (SolClassFlags & VCLASS_Err_Incomplete) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
+	void SetHasTransientSubobjects() { SolClassFlags |= VCLASS_HasTransientSubobjects; }
 
 	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName)
 	{
@@ -583,16 +585,12 @@ public:
 private:
 	COREUOBJECT_API void CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
 	COREUOBJECT_API void CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
-	COREUOBJECT_API void InstanceNewSubobjects(TNotNull<UObject*> InObj);
 
 #if WITH_VERSE_BPVM
 	COREUOBJECT_API void AddPersistentVars(UObject*);
 #endif
 
 	COREUOBJECT_API void AddSessionVars(UObject*);
-
-	/** True if this class needs to run subobject instancing on loaded instances of classes (by default the engine does not run subobject instancing on instances that are being loaded) */
-	bool bNeedsSubobjectInstancingForLoadedInstances = false;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
