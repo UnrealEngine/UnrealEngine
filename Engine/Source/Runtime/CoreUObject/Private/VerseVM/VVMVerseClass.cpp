@@ -612,7 +612,7 @@ static void MaybeSetHasTransientSubobjectsTrait(UObject* CDO, const FProperty* P
 
 	// This might be the inner property of an optional/container field.
 	const FProperty* OwnerProperty = Property->GetOwnerProperty();
-	
+
 	// We only need to consider non-native transient properties - these require instancing on load if they are not
 	// serialized and if they reference a default subobject instantiation within the CDO, which we determine below.
 	// Native transient properties are expected to be natively instanced and should not require instancing on load.

@@ -371,7 +371,7 @@ public:
 	 * @param  InArchetype The archetype of InObject
 	 */
 	COREUOBJECT_API static bool ValidateSubobjectArchetypes(UObject* InObject, UObject* InArchetype);
- 
+
 	void SetNeedsSubobjectInstancingForLoadedInstances(bool bNeedsInstancing)
 	{
 		bNeedsPostLoadSubobjectInstancing = RefLink && bNeedsInstancing;
