@@ -45,6 +45,7 @@ FMediaPlayerEditorStyle::FMediaPlayerEditorStyle()
 	// misc
 	Set("MediaPlayerEditor.DragDropBorder", new BOX_BRUSH("border_dragdrop", 0.5f));
 	Set("MediaPlayerEditor.MediaSourceOpened", new IMAGE_BRUSH("mediasource_opened", Icon8x8));
+	Set("MediaPlayerEditor.DiscoverUrl", new CORE_IMAGE_BRUSH_SVG( "Starship/EditorViewport/globe", Icon16x16 ));
 
 	// tabs
 	Set("MediaPlayerEditor.Tabs.Info", new IMAGE_BRUSH("tab_info_16x", Icon16x16));
