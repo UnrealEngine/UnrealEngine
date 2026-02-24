@@ -48,9 +48,6 @@ private:
 	
 	/** Used to update Sequencer's filters. */
 	TWeakPtr<FSequencer> WeakSequencer;
-	
-	/** The widget displaying the search bar, and other filter widgets. */
-	TSharedPtr<SSearchAndFilterWidget> FilterRow;
 
 	/** Filter model for Sequencer. */
 	TSharedPtr<FLinkedFilterViewModel> SequencerFilterModel;

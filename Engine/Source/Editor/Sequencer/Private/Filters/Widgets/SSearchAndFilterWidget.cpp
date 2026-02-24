@@ -39,6 +39,15 @@ void SSearchAndFilterWidget::Construct(
 			MakeAddFilterButton(InFilterBar, InArgs._OnMakeAddFilterMenuContent)
 		]
 
+		// Injected content, e.g. linked filter state toggle button
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.f, 0.f, 0.f, 0.f)
+		[
+			InArgs._BeforeSearchBox.Widget
+		]
+
 		// Advanced Search Box
 		+ SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)

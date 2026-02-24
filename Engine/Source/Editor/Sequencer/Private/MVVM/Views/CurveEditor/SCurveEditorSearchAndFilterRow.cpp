@@ -13,6 +13,7 @@
 #include "Filters/Widgets/SSearchAndFilterWidget.h"
 #include "MVVM/Selection/Selection.h"
 #include "Sequencer.h"
+#include "Filters/Utils/LinkedFilteringViewUtils.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Sequencer/SSequencerViewOptionsButton.h"
 
@@ -39,22 +40,7 @@ void SCurveEditorSearchAndFilterRow::Construct(const FArguments& InArgs)
 	
 	ChildSlot
 	[
-		SNew(SHorizontalBox)
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SLinkedFilteringToggleButton, InArgs._FilterViewModel.ToSharedRef())
-		]
-
-		// Advanced Search Filter Combo Button
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		.VAlign(VAlign_Center)
-		[
-			MakeFilterContent(InArgs)
-		]
+		MakeFilterContent(InArgs)
 	];
 }
 
@@ -72,7 +58,15 @@ TSharedRef<SWidget> SCurveEditorSearchAndFilterRow::MakeFilterContent(const FArg
 		const TSharedPtr<ISequencerTrackFilters> Filter = StaticCastSharedPtr<ISequencerTrackFilters>(InFilterBar.ToSharedPtr());
 		return SNew(SSearchAndFilterWidget, InFilterBar, IsolateViewModel)
 			.OnSearchTextChanged(this, &SCurveEditorSearchAndFilterRow::OnSearchTextChanged, Filter)
-			.OnMakeAddFilterMenuContent(CurveEditorRowDetail::MakeDelegate_AddFilterMenuContent(InFilterBar));
+			.OnMakeAddFilterMenuContent(CurveEditorRowDetail::MakeDelegate_AddFilterMenuContent(InFilterBar))
+			.BeforeSearchBox()
+			[
+				SNew(SLinkedFilteringToggleButton, InArgs._FilterViewModel.ToSharedRef())
+				.Visibility_Lambda([]
+				{
+					return IsLinkedFilteringFeatureEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+			];
 	};
 	
 	const TSharedPtr<FLinkedFilterViewModel> LinkedFilterViewModel = InArgs._FilterViewModel;

@@ -29,6 +29,9 @@ public:
 
 		/** Makes the content for the add filter combo button. */
 		SLATE_EVENT(FOnGetContent, OnMakeAddFilterMenuContent)
+
+		/** Slot between "Add filter" combo and search box. Useful for injecting e.g. linked filter toggle button. */
+		SLATE_NAMED_SLOT(FArguments, BeforeSearchBox)
 	SLATE_END_ARGS()
 
 	void Construct(
