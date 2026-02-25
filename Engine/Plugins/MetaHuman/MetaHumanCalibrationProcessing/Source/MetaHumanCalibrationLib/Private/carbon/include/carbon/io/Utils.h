@@ -23,6 +23,13 @@ FILE* OpenUtf8File(const std::string& utf8Path, const char* mode);
 std::string ReadFile(const std::string& filename);
 
 /**
+ * @brief Check if the @p filename exists.
+ * @return bool indicating if the file exists. False if filename is greater than max filename length.
+ * @throw std::filesystem::filesystem_error upon error.
+ */
+bool FileExists(const std::string& filename);
+
+/**
  * @brief Writes @p data to file @p filename.
  * @throw std::runtime_error if the file could not be written.
  */

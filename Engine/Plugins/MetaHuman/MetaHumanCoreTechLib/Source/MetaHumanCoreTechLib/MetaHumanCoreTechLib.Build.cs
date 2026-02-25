@@ -53,6 +53,7 @@ public class MetaHumanCoreTechLib : ModuleRules
 			Path.Combine(ModuleDirectory, "Private/texture_synthesis/include"),
 			Path.Combine(ModuleDirectory, "Private/rigmorpher/include"),
 			Path.Combine(ModuleDirectory, "Private/conformer/include"),
+			Path.Combine(ModuleDirectory, "Private/resourceloader/include"),
 		});
 
 		PrivateDefinitions.Add("TITAN_DYNAMIC_API");

@@ -102,7 +102,7 @@ void RobustFeatureMatcherContext::setParams(const RobustFeatureMatcherParams& pa
     cameras = selectedCameras;
 }
 
-std::vector<MetaShapeCamera<real_t>> RobustFeatureMatcherContext::getCameras()
+std::vector<MetaShapeCamera<real_t>>& RobustFeatureMatcherContext::getCameras()
 {
     return cameras;
 }

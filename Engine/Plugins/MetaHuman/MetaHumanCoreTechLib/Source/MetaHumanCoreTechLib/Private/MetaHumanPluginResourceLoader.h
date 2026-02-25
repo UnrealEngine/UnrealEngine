@@ -3,11 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IMetaHumanFileResourceLoader.h"
+#include "resourceloader/IMetaHumanFileResourceLoader.h"
 
 struct JsonElement;
 
-class FMetaHumanPluginResourceLoader : public IMetaHumanFileResourceLoader
+class FMetaHumanPluginResourceLoader : public coretechlib::epic::nls::IMetaHumanFileResourceLoader
 {
 public:
 	// IMetaHumanFileResourceLoader

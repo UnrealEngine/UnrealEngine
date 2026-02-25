@@ -4,6 +4,8 @@
 
 #include "resourceloader/IMetaHumanFileResourceLoader.h"
 
+CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
+
 class FMetaHumanResourceLoaderHub
 {
 public:
@@ -22,3 +24,5 @@ private:
 	
 	static IMetaHumanFileResourceLoader* ResourceLoader;
 };
+
+CARBON_NAMESPACE_END(TITAN_NAMESPACE)

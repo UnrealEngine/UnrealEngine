@@ -13,6 +13,8 @@
 
 struct FMetaHumanRigEvaluatedState;
 
+namespace coretechlib { namespace titan {namespace api {class MetaHumanCreatorAPI; } }}
+
 namespace dna {
 	class Reader;
 }
@@ -95,6 +97,9 @@ public:
 	UE_API int32 GetNumLOD0MeshVertices(EHeadFitToTargetMeshes InMeshType) const;
 
 private:
+	friend class FMetaHumanCharacterBodyIdentity;
+	const coretechlib::titan::api::MetaHumanCreatorAPI* GetMHCAPIPtr() const;	
+	
 	struct FImpl;
 	TPimplPtr<FImpl> Impl;
 };
@@ -284,6 +289,12 @@ public:
 	 * Note that this leaves the Identity in a state where it needs autorigging. Returns true if successful, false if not
 	 */
 	UE_API bool FitToTarget(const TMap<int32, TArray<FVector3f>>& InPartsVertices, const FFitToTargetOptions& InFitToTargetOptions);
+	
+	/** 
+	 * Fit the Character Identity to the body state vertices, using the supplied options.
+	 * Note that this leaves the Identity in a state where it needs autorigging. Returns true if successful, false if not
+	 */
+	UE_API bool FitFromBodyVertices(const TArray<FVector3f>& InBodyStateVertices, const FFitToTargetOptions& InFitToTargetOptions);
 
 	/** 
 	 * Fit the Character Identity to the supplied DNA, using the supplied options.

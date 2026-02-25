@@ -5,16 +5,17 @@
 #include <cstdlib>
 
 #include <filesystem>
+#include <ctime>
 #include <chrono>
 
 #ifdef _WIN32
 #ifdef WITH_EDITOR
 #include "Microsoft/MinimalWindowsApi.h"
-#define MAX_PATH_LENGTH WINDOWS_MAX_PATH
+#define MAX_PATH_LENGTH WINDOWS_MAX_PATH 
 #else
 #include <windows.h>
-#define MAX_PATH_LENGTH MAX_PATH
-#endif // WITH_EDITOR 
+#define MAX_PATH_LENGTH MAX_PATH 
+#endif // WITH_EDITOR
 #else
 #include <limits.h>
 #define MAX_PATH_LENGTH PATH_MAX
@@ -42,7 +43,7 @@ FILE* OpenUtf8File(const std::string& utf8Path, const char* mode) {
 
 bool FileExists(const std::string& filename)
 {
-	return filename.length() < MAX_PATH_LENGTH && std::filesystem::exists(filename);
+    return filename.length() < MAX_PATH_LENGTH && std::filesystem::exists(filename);
 }
 
 std::string ReadFile(const std::string& utf8Path) {
@@ -121,8 +122,17 @@ std::string GetUsername() {
 JsonElement WriteFileinfo() {
     std::string username, currentTime;
     try {
-		const auto now  = floor<std::chrono::seconds>(std::chrono::system_clock::now());
-		currentTime = std::format("{:%a %b %e %H:%M:%S %Y UTC}", now);
+        auto ctime = std::chrono::system_clock::now();
+        std::time_t timet = std::chrono::system_clock::to_time_t(ctime);
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+        currentTime = std::ctime(&timet);
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+        currentTime.pop_back();
         username = GetUsername();
     } catch (std::exception& e) {
         std::string errmsg = "Failure to write camera data to json. Cannot Get username and/or current time. Error: " +

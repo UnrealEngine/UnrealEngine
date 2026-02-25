@@ -4,6 +4,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "carbon/common/Defs.h"
+
+CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 class IMetaHumanFileResourceLoader
 {
@@ -28,3 +31,5 @@ public:
 	virtual bool ResolveDataLoadingPath(const char* InBasePathUtf8, const std::size_t& InBaseSize,
 		const char* InAppendPathUtf8, std::size_t& InAppendSize, char*& OutPathUtf8, std::size_t& OutSize) const = 0;
 };
+
+CARBON_NAMESPACE_END(TITAN_NAMESPACE)

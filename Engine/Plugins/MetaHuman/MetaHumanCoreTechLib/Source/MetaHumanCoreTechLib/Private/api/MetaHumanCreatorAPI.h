@@ -23,6 +23,10 @@ namespace trio
 class BoundedIOStream;
 } // namespace trio
 
+namespace TITAN_NAMESPACE
+{
+template <class T> class PatchBlendModel;
+}
 
 namespace TITAN_API_NAMESPACE
 {
@@ -77,9 +81,12 @@ public:
     TITAN_API const std::vector<std::string>& GetRegionNames() const;
 
     int TITAN_API NumVertices() const;
-	
-	//! @returns LOD 0 triangle indices
-	Eigen::Matrix<int, 3, -1> TITAN_API GetLod0TriangleIndices() const;
+    
+    //! @returns LOD 0 triangle indices
+    Eigen::Matrix<int, 3, -1> TITAN_API GetLod0TriangleIndices() const;
+
+    //! @returns the face-only PatchBlendModel (reduced to face mesh vertices only, no teeth/eyes)
+    std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> TITAN_API GetFacePatchBlendModel() const;
 
     bool TITAN_API Evaluate(const State& State, float* OutVertices) const;
 
@@ -102,7 +109,7 @@ public:
 
     //! Sets the state parameters @p InParameters into @p State
     bool TITAN_API SetParameters(State& State, const Eigen::VectorXf& InParameters) const;
-
+    
     //! Gets the model identifier
     bool TITAN_API GetModelIdentifier(const State& State, std::string& OutIdentifier) const;
 
@@ -232,6 +239,8 @@ public:
     bool FitToTarget(const std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InVertices, const FitToTargetOptions& options, FitToTargetResult* result = nullptr, bool useStabModel = true);
 
     bool FitToTarget(const dna::Reader* InDnaReader, const FitToTargetOptions& option, FitToTargetResult* result = nullptr);
+
+    bool FitToTarget(const Eigen::Matrix<float, 3, -1>& InBodyVertices, const FitToTargetOptions& options);
 
     //! Adapt the neck by blending the vertex delta to zero. Does not do anything if the vertex delta of the neck seam is alerady zero.
     bool AdaptNeck();

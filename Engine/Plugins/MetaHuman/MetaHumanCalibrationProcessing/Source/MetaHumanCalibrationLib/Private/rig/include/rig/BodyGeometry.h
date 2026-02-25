@@ -50,7 +50,7 @@ public:
     //! Sets the joints and evaluates the mesh vertices for LOD @p lod and mesh indices @p meshIndices.
     State& EvaluateBodyGeometry(const int lod, const DiffData<T>& diffJoints, const DiffData<T>& diffPsd, State& state) const;
     State& EvaluateIndexedBodyGeometry(const int lod, const DiffData<T>& diffJoints, const DiffData<T>& diffPsd, const std::vector<int>& indices, State& state) const;
-    State& EvaluateBodyGeometryWithOffset(const int lod, const Eigen::Matrix3X<T>& offset, const DiffData<T>& diffJoints, const DiffData<T>& diffPsd, State& state) const;
+    State& EvaluateBodyGeometryWithOffset(const int lod, const DiffDataMatrix<T, 3, -1>& offset, const DiffData<T>& diffJoints, const DiffData<T>& diffPsd, State& state) const;
 
     //! @return the mesh
     const Mesh<T>& GetMesh(const int lod) const { return mesh[lod]; }
@@ -221,6 +221,10 @@ private:
     Eigen::Matrix<T, 3, -1> blendshapeVertices;
     std::shared_ptr<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>> blendshapeJacobianRM = std::make_shared<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>>();
     int blendshapeJacobianColOffset = -1;
+
+    //! offset Jacobian info (for differentiable offset in EvaluateBodyGeometryWithOffset)
+    int offsetJacobianColOffset = -1;
+    std::shared_ptr<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>> offsetJacobianRM = std::make_shared<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>>();
 
     //! final vertices after applying the joint evaluation
     Eigen::Matrix<T, 3, -1> finalVertices;

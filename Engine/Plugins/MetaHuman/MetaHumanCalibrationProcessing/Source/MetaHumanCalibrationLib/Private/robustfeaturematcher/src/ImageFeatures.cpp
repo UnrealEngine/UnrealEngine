@@ -67,8 +67,8 @@ void featureDetection(const Eigen::MatrixX<real_t>& img, Eigen::MatrixX<real_t>&
     cv::Ptr<cv::Feature2D> detector;
     std::vector<cv::Point2f> kptsPoints;
     std::vector<cv::KeyPoint> kpts;
-    cv::Ptr<cv::Feature2D> akaze = cv::AKAZE::create();
-    akaze->detect(cvImage, kpts);
+    cv::Ptr<cv::Feature2D> sift = cv::SIFT::create(static_cast<int>(ptsNumThreshold));
+    sift->detect(cvImage, kpts);
     nonMaxSupression(kpts, 8, cvImage.cols, cvImage.rows);
     if (kpts.size() > ptsNumThreshold) {
         std::sort(kpts.begin(), kpts.end(), compareKeypoints);
@@ -76,7 +76,7 @@ void featureDetection(const Eigen::MatrixX<real_t>& img, Eigen::MatrixX<real_t>&
         kpts.erase(kpts.end() - delta, kpts.end());
     }
 
-    akaze->compute(cvImage, kpts, cvdesc);
+    sift->compute(cvImage, kpts, cvdesc);
     cv::KeyPoint::convert(kpts, kptsPoints, std::vector<int>());
 
     Eigen::MatrixX<real_t> pointmatrix(kptsPoints.size(), 2);
@@ -111,10 +111,10 @@ std::vector<Match> featureMatching(const Eigen::MatrixX<real_t>& descriptor1,
     std::vector<cv::Point2f> matches;
     std::vector<Match> matchesF;
 
-    cv::Ptr<cv::DescriptorMatcher> matcher = cv::DescriptorMatcher::create("BruteForce-Hamming");
+    cv::Ptr<cv::DescriptorMatcher> matcher = cv::DescriptorMatcher::create(cv::DescriptorMatcher::MatcherType::BRUTEFORCE);
 
-    matcher->knnMatch(descriptor1cv, descriptor2cv, knnMatches12, 4);
-    matcher->knnMatch(descriptor2cv, descriptor1cv, knnMatches21, 4);
+    matcher->knnMatch(descriptor1cv, descriptor2cv, knnMatches12, 2);
+    matcher->knnMatch(descriptor2cv, descriptor1cv, knnMatches21, 2);
 
     newKnn12 = ratioTest(knnMatches12, ratioThreshold);
     newKnn21 = ratioTest(knnMatches21, ratioThreshold);
@@ -158,6 +158,22 @@ void points3dFromCvToMat(std::vector<cv::Point3f> points3d, Eigen::MatrixX<real_
         pts3d(i, 0) = (points3d[i].x);
         pts3d(i, 1) = (points3d[i].y);
         pts3d(i, 2) = (points3d[i].z);
+    }
+}
+
+void repackVisibility(const std::vector<std::vector<bool>>& inputVis,
+                      size_t numCameras,
+                      std::vector<std::vector<bool>>& outputVis)
+{
+    for (size_t i = 0; i < numCameras; ++i)
+    {
+        std::vector<bool> cameraVis;
+        for (size_t j = 0; j < inputVis.size(); ++j)
+        {
+            cameraVis.push_back(inputVis[j][i]);
+        }
+
+        outputVis.push_back(std::move(cameraVis));
     }
 }
 
@@ -315,7 +331,7 @@ void createMultiViewScene(const std::vector<calib::rfm::Match>& matches, const s
     points2dToCameraPoints(points2d, cameras.size(), cameraPoints);
     points2dToCameraPoints(points3dReprojected, cameras.size(), pts3dReprojected);
     points3dFromCvToMat(points3d, pts3d);
-    vis = std::move(visibility);
+    repackVisibility(visibility, cameras.size(), vis);
 }
 
 Eigen::MatrixX<real_t> applyClahe(const Eigen::MatrixX<real_t>& image, int limit) {

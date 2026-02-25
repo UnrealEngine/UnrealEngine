@@ -16,14 +16,16 @@
 #include <limits>
 #include <functional>
 
+CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
+
 bool FMetaHumanFileResourceLoader::Exists(const char* InPathUtf8) const
 {
-    return coretechlib::epic::nls::FileExists(std::filesystem::path(InPathUtf8).string());
+    return TITAN_NAMESPACE::FileExists(std::filesystem::path(InPathUtf8).string());
 }
 
 bool FMetaHumanFileResourceLoader::ReadAllText(const char* InPathUtf8, char*& OutData, std::size_t& OutSize) const
 {
-    const std::string TextString = coretechlib::epic::nls::ReadFile(InPathUtf8);
+    const std::string TextString = TITAN_NAMESPACE::ReadFile(InPathUtf8);
 
 	void* Buf = std::malloc(TextString.size());
 	if (!Buf) return false;
@@ -115,16 +117,16 @@ bool FMetaHumanFileResourceLoader::ResolveDataLoadingPath(const char* InBasePath
 	return true;
 }
 
-coretechlib::epic::nls::JsonElement FMetaHumanFileResourceLoader::GetJsonElementForFile(const std::string& InFilePath)
+TITAN_NAMESPACE::JsonElement FMetaHumanFileResourceLoader::GetJsonElementForFile(const std::string& InFilePath)
 {
 	const IMetaHumanFileResourceLoader& ResourceLoader = FMetaHumanResourceLoaderHub::GetResourceLoader();
-	coretechlib::epic::nls::JsonElement JSONElement;
+	TITAN_NAMESPACE::JsonElement JSONElement;
 	char* JSONData = nullptr;
 	std::size_t JSONSize = 0;
 	if (ResourceLoader.ReadAllText(InFilePath.c_str(), JSONData, JSONSize))
 	{
 		std::string JsonAsString = ToStdString(JSONData, JSONSize);
-		JSONElement = coretechlib::epic::nls::ReadJson(JsonAsString);
+		JSONElement = TITAN_NAMESPACE::ReadJson(JsonAsString);
 	}
 	
 	ResourceLoader.Free(JSONData);
@@ -170,24 +172,24 @@ bool FMetaHumanFileResourceLoader::ResourceExists(const std::string& InResourceP
 
 namespace
 {
-void DestroyFile(trio::BoundedIOStream* p)
+void DestroyFile(::trio::BoundedIOStream* p)
 {
-    trio::FileStream::destroy(static_cast<trio::FileStream*>(p));
+    ::trio::FileStream::destroy(static_cast<::trio::FileStream*>(p));
 }
 
-void DestroyMemory(trio::BoundedIOStream* p)
+void DestroyMemory(::trio::BoundedIOStream* p)
 {
-    trio::MemoryStream::destroy(static_cast<trio::MemoryStream*>(p));
+    ::trio::MemoryStream::destroy(static_cast<::trio::MemoryStream*>(p));
 }
 } // namespace
 
 FMetaHumanFileResourceLoader::BoundedStreamPtr FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(const std::string& InFilePath, bool bForceMemoryStream)
 {
-    if (coretechlib::epic::nls::FileExists(std::filesystem::path(InFilePath).string()) && !bForceMemoryStream)
+    if (TITAN_NAMESPACE::FileExists(std::filesystem::path(InFilePath).string()) && !bForceMemoryStream)
     {
         // Can use a file-based stream
 
-        auto fileStream = trio::FileStream::create(InFilePath.c_str(), trio::AccessMode::Read, trio::OpenMode::Binary);
+        auto fileStream = ::trio::FileStream::create(InFilePath.c_str(), ::trio::AccessMode::Read, ::trio::OpenMode::Binary);
         return BoundedStreamPtr { fileStream, BoundedDestroy { &DestroyFile } };
     }
     else
@@ -200,7 +202,7 @@ FMetaHumanFileResourceLoader::BoundedStreamPtr FMetaHumanFileResourceLoader::Get
             std::size_t DataSize = 0;
             if (ResourceLoader.ReadAllBytes(InFilePath.c_str(), DataBuffer, DataSize))
             {
-                auto MemoryStream = trio::MemoryStream::create(DataSize);
+                auto MemoryStream = ::trio::MemoryStream::create(DataSize);
 				if (!MemoryStream)
 				{
                     ResourceLoader.Free(DataBuffer);
@@ -218,3 +220,5 @@ FMetaHumanFileResourceLoader::BoundedStreamPtr FMetaHumanFileResourceLoader::Get
 
     return nullptr;
 }
+
+CARBON_NAMESPACE_END(TITAN_NAMESPACE)

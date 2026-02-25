@@ -27,6 +27,10 @@ struct DeformationModelRigLogic<T>::Private
     //! matrix representing the symmetric controls
     SparseMatrix<T> symmetricControlsMatrix;
 
+    //! user-defined mutal exclusivity controls can be used to add a model constraint favoring activations where two controls cannot be both be activated at the same time
+    std::vector<std::tuple<int, int, T>> mutuallyExclusiveControls;
+
+
     Configuration config = { DeformationModelRigLogic<T>::ConfigName(), {
                                  //!< weight on regularizing the parameter activation
                                  { "l2Regularization", ConfigurationParameter(T(0), T(0), T(10)) },
@@ -160,6 +164,77 @@ Cost<T> DeformationModelRigLogic<T>::EvaluateSymmetryConstraints(const DiffData<
         {
             cost.Add(DiffData<T>(std::move(symmetricActivationResidual)), symmetricRegularization, "symmetricRegularization");
         }
+    }
+    return cost;
+}
+
+template <class T>
+void DeformationModelRigLogic<T>::SetMutuallyExclusiveControls(const std::vector<std::tuple<std::string, std::string, T>>& controlNamesAndWeights)
+{
+    m->mutuallyExclusiveControls.clear();
+    const std::vector<std::string>& guiControlNames = m->rig->GetRigLogic()->GuiControlNames();
+
+    for (const auto& controlTuple : controlNamesAndWeights)
+    {
+        const auto name1 = std::get<0>(controlTuple);
+        const auto name2 = std::get<1>(controlTuple);
+        auto it1 = std::find(guiControlNames.begin(), guiControlNames.end(), name1);
+        auto it2 = std::find(guiControlNames.begin(), guiControlNames.end(), name2);
+        if ((it1 != guiControlNames.end()) && (it2 != guiControlNames.end()))
+        {
+            const int id1 = static_cast<int>(std::distance(guiControlNames.begin(), it1));
+            const int id2 = static_cast<int>(std::distance(guiControlNames.begin(), it2));
+            m->mutuallyExclusiveControls.emplace_back(std::tuple<int, int, T>(id1, id2, std::get<2>(controlTuple)));
+        }
+        else
+        {
+            if (it1 == guiControlNames.end())
+            {
+                LOG_WARNING("{} is not part of the rig", name1);
+            }
+            if (it2 == guiControlNames.end())
+            {
+                LOG_WARNING("{} is not part of the rig", name2);
+            }
+        }
+    }
+}
+
+
+template <class T>
+Cost<T> DeformationModelRigLogic<T>::EvaluateMutuallyExclusiveConstraints(const DiffData<T>& guiControls)
+{
+    Cost<T> cost;
+    unsigned count = 0;
+    for (const auto& tuple : m->mutuallyExclusiveControls)
+    {
+        const int id1 = std::get<0>(tuple);
+        const int id2 = std::get<1>(tuple);
+        const T mutualExclusionWeight = std::get<2>(tuple);
+        const T c1 = guiControls.Value()[id1];
+        const T c2 = guiControls.Value()[id2];
+
+        // residual is sqrt(mutualExclusionWeight) * c1 * c2
+        Vector<T> residual(1);
+        residual[0] = std::sqrt(mutualExclusionWeight) * c1 * c2;
+
+        if (guiControls.HasJacobian())
+        {
+            // jacobian for the residual above
+            SparseMatrix<T> jacobian(1, guiControls.Size());
+            jacobian.insert(0, id1) = std::sqrt(mutualExclusionWeight) * c2;
+            jacobian.insert(0, id2) = std::sqrt(mutualExclusionWeight) * c1;
+
+            // combine with gui controls jacobian
+            cost.Add(DiffData<T>(std::move(residual), guiControls.Jacobian().Premultiply(jacobian)),
+                mutualExclusionWeight,
+                "mutualExclusion_" + std::to_string(count));
+        }
+        else
+        {
+            cost.Add(DiffData<T>(residual), mutualExclusionWeight, "mutualExclusion_" + std::to_string(count));
+        }
+        count++;
     }
     return cost;
 }

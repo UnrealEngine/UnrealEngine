@@ -1660,7 +1660,7 @@ bool ActorCreationAPI::GenerateBrowMeshLandmarks(const std::string& InCameraName
         const auto headMeshLandmarks = m->browLandmarksGenerator->Generate(m->faceFitting->CurrentDeformedVertices(),
                                                                            m->currentToScanTransforms[0],
                                                                            m->currentToScanScales[0],
-																		   OutFractionLandmarksInBrowRegion,
+                                                                           OutFractionLandmarksInBrowRegion,
                                                                            concatenate);
 
         std::string localStream = "{}";

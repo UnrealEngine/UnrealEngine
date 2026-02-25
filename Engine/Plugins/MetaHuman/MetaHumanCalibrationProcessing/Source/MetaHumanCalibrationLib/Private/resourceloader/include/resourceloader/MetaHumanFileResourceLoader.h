@@ -2,12 +2,16 @@
 
 #pragma once
 
+#include <carbon/common/Defs.h>
+
 #include "IMetaHumanFileResourceLoader.h"
 #include <string>
 #include "pma/ScopedPtr.h"
 
-namespace coretechlib { namespace epic { namespace nls { class JsonElement; } } }
 namespace trio { class BoundedIOStream; }
+
+CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
+class JsonElement;
 
 class FMetaHumanFileResourceLoader : public IMetaHumanFileResourceLoader
 {
@@ -21,7 +25,7 @@ public:
 		const char* InAppendPathUtf8, std::size_t& InAppendSize, char*& OutPathUtf8, std::size_t& OutSize) const override;
 
 	/** Reads the json data based on static IResourceLoader implementation of ReadAllText override and returns json element */
-	static coretechlib::epic::nls::JsonElement GetJsonElementForFile(const std::string& InFilePath);
+    static TITAN_NAMESPACE::JsonElement GetJsonElementForFile(const std::string& InFilePath);
 
 	/** Appends the paths based on the corresponding implementation of static IResourceLoader */
 	static std::string GetResolvedPathForFile(const std::string& InBasePathUtf8, const std::string& InAppendPathUtf8);
@@ -43,7 +47,7 @@ public:
     };
 
     // Unified smart pointer type that contains deleter
-    using BoundedStreamPtr = pma::ScopedPtr<trio::BoundedIOStream, BoundedDestroy>;
+    using BoundedStreamPtr = pma::ScopedPtr<::trio::BoundedIOStream, BoundedDestroy>;
 
 	/** A convenience function that returns File or Memory based IO stream for input binary file. Or nullptr if failed */
     static BoundedStreamPtr GetBoundedIOStreamFromFile(const std::string& InFilePath, bool bForceMemoryStream = false);
@@ -53,3 +57,5 @@ private:
 	// Copies raw UTF-8 (InData/InSize) into std::string.
 	static std::string ToStdString(const char* InData, std::size_t InSize);
 };
+
+CARBON_NAMESPACE_END(TITAN_NAMESPACE)

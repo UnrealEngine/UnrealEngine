@@ -1274,11 +1274,16 @@ int MetaHumanCreatorAPI::NumVertices() const
 {
     return m->patchBlendModelDataManipulator ? m->patchBlendModelDataManipulator->Size() : 0;
 }
-	
+
 Eigen::Matrix<int, 3, -1> MetaHumanCreatorAPI::GetLod0TriangleIndices() const
 {
-	constexpr int LodIndex = 0;
-	return m->archetypeTriangulatedMeshes[LodIndex].Triangles();
+    constexpr int LodIndex = 0;
+    return m->archetypeTriangulatedMeshes[LodIndex].Triangles();
+}
+
+std::shared_ptr<PatchBlendModel<float>> MetaHumanCreatorAPI::GetFacePatchBlendModel() const
+{
+    return m->facePatchBlendModel;
 }
 
 int MetaHumanCreatorAPI::GetNeckRegionIndex() const
@@ -1779,19 +1784,19 @@ bool MetaHumanCreatorAPI::GetParameters(const State& State, Eigen::VectorXf& Out
 
 bool MetaHumanCreatorAPI::SetParameters(State& state, const Eigen::VectorXf& inParameters) const
 {
-	try
-	{
-		TITAN_RESET_ERROR;
-		auto pbmStateConst = state.m->State();
-		auto pbmState = std::const_pointer_cast<PatchBlendModel<float>::State>(pbmStateConst);
-		pbmState->DeserializeFromVector(inParameters);
-		state.m->UpdateCombinedState();
-		return true;
-	}
-	catch (const std::exception& e)
-	{
-		TITAN_HANDLE_EXCEPTION("failure to set state parameters: {}", e.what());
-	}
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto pbmStateConst = state.m->State();
+        auto pbmState = std::const_pointer_cast<PatchBlendModel<float>::State>(pbmStateConst);
+        pbmState->DeserializeFromVector(inParameters);
+        state.m->UpdateCombinedState();
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set state parameters: {}", e.what());
+    }
 }
 
 bool MetaHumanCreatorAPI::GetModelIdentifier(const State& State, std::string& OutIdentifier) const
@@ -2548,6 +2553,30 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const dna::Reader* reader, const Fi
         }
 
         return FitToTarget(vertexMap, options, result);
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to fit to target: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::State::FitToTarget(const Eigen::Matrix<float, 3, -1>& InBodyVertices, const FitToTargetOptions& options)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        constexpr int faceMeshIndex = 0;
+        std::pair<int, int> faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(faceMeshIndex);
+        const int numFaceVertices = faceRange.second - faceRange.first;
+        if (numFaceVertices > InBodyVertices.cols())
+        {
+            return false;
+        }
+
+        std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> HeadPartsVertices;
+        HeadPartsVertices.insert(std::pair<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>(faceMeshIndex, InBodyVertices.leftCols(numFaceVertices)));
+
+        return FitToTarget(HeadPartsVertices, options);
     }
     catch (const std::exception& e)
     {

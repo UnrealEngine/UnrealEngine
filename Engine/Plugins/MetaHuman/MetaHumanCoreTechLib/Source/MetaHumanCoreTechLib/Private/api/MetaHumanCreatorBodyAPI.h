@@ -27,6 +27,13 @@ class BoundedIOStream;
 
 } // namespace trio
 
+namespace TITAN_NAMESPACE
+{
+
+template <class T> class PatchBlendModel;
+
+} // namespace TITAN_NAMESPACE
+
 namespace TITAN_API_NAMESPACE
 {
 
@@ -58,6 +65,7 @@ public:
         const std::string& PhysicsBodiesConfigPath = {},
         const std::string& BodyMasksPath = {},
         const std::string& RegionLandmarksPath = {},
+        std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> FacePatchBlendModel = nullptr,
         int numThreads = -1);
 
     void TITAN_API SetNumThreads(int numThreads);
@@ -121,8 +129,8 @@ public:
 
     TITAN_API void SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const;
 
-	TITAN_API void ResetPose(State& State) const;
-	TITAN_API void UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const;
+    TITAN_API void ResetPose(State& State) const;
+    TITAN_API void UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const;
 
     TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const;
 
@@ -188,6 +196,10 @@ public:
 		float regularizationGlobalControls = 0.086f;
 		float regularizationLocalControls = 0.155f;
 		float regularizationPose = 0.301f;
+
+        int faceIterations = 3;
+        float faceModelRegularization = 0.01f;
+        float facePatchSmoothness = 0.001f;
 	};
 
     struct RefinementSettings
@@ -237,6 +249,8 @@ public:
 
     TITAN_API int SelectVertex(const State& State, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const;
 
+    TITAN_API void SetFacePatchBlendModel(std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> facePatchModel);
+
 private:
     MetaHumanCreatorBodyAPI();
 
@@ -277,9 +291,9 @@ public:
 
     bool SetApplyFloorOffset(bool floorOffset);
     bool GetApplyFloorOffset() const;
-	
-	bool SetEvaluatePose(bool evaluatePose);
-	bool GetEvaluatePose() const;
+
+    bool SetEvaluatePose(bool evaluatePose);
+    bool GetEvaluatePose() const;
 
     float VertexDeltaScale() const;
 

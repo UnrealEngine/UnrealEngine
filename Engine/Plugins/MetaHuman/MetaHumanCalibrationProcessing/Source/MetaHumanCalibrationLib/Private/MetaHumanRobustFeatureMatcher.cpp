@@ -13,7 +13,7 @@ namespace Wrappers
 namespace Private
 {
 
-static TArray<FVector2D> PointsVectorToTArrayPoints(const std::vector<float>& InPoints)
+static TArray<FVector2D> PointsVectorToTArrayPoints(const std::vector<double>& InPoints)
 {
 	TArray<FVector2D> Points;
 
@@ -31,7 +31,7 @@ static TArray<FVector2D> PointsVectorToTArrayPoints(const std::vector<float>& In
 	return Points;
 }
 
-static TArray<FVector> PointsVectorToTArray3dPoints(const std::vector<float>& InPoints)
+static TArray<FVector> PointsVectorToTArray3dPoints(const std::vector<double>& InPoints)
 {
 	TArray<FVector> Points;
 
@@ -66,7 +66,7 @@ bool FMetaHumanRobustFeatureMatcher::Init(const TArray<FCameraCalibration>& InCa
 										  double InReprojectionThreshold,
 										  double InRatioThreshold)
 {
-	std::map<std::string, TITAN_API_NAMESPACE::OpenCVCamera> CameraCalibrations;
+	std::map<std::string, TITAN_API_NAMESPACE::OpenCVCameraD> CameraCalibrations;
 	SetCamerasHelper(InCameraCalibrations, CameraCalibrations);
 
 	return ImplPtr->API.Init(CameraCalibrations, InReprojectionThreshold, InRatioThreshold);
@@ -103,11 +103,12 @@ bool FMetaHumanRobustFeatureMatcher::GetFeatures(int64 InFrame,
 												 TArray<TArray<FVector2D>>& OutCameraPoints,
 												 TArray<TArray<FVector2D>>& OutPoints3dReprojected)
 {
-	std::vector<float> Points3d;
-	std::vector<std::vector<float>> CameraPoints;
-	std::vector<std::vector<float>> Points3dReprojected;
+	std::vector<double> Points3d;
+	std::vector<std::vector<double>> CameraPoints;
+	std::vector<std::vector<double>> Points3dReprojected;
+	std::vector<std::vector<bool>> Visibility;
 
-	bool bFoundFeatures = ImplPtr->API.GetDetectedFeatures(InFrame, Points3d, CameraPoints, Points3dReprojected);
+	bool bFoundFeatures = ImplPtr->API.GetDetectedFeatures(InFrame, Points3d, CameraPoints, Points3dReprojected, Visibility);
 
 	if (!bFoundFeatures)
 	{
@@ -120,12 +121,12 @@ bool FMetaHumanRobustFeatureMatcher::GetFeatures(int64 InFrame,
 
 	OutPoints3d = Private::PointsVectorToTArray3dPoints(Points3d);
 
-	for (const std::vector<float>& Points : CameraPoints)
+	for (const std::vector<double>& Points : CameraPoints)
 	{
 		OutCameraPoints.Add(Private::PointsVectorToTArrayPoints(Points));
 	}
 
-	for (const std::vector<float>& Points : Points3dReprojected)
+	for (const std::vector<double>& Points : Points3dReprojected)
 	{
 		OutPoints3dReprojected.Add(Private::PointsVectorToTArrayPoints(Points));
 	}

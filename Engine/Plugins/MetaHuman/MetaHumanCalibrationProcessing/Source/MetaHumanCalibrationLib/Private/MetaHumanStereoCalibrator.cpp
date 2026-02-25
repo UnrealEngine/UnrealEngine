@@ -9,7 +9,7 @@ namespace UE
 {
 namespace Wrappers
 {
-	void PointsVectorToTArrayPoints(const std::vector<float>& InPoints, TArray<FVector2D>& OutPoints)
+	void PointsVectorToTArrayPoints(const std::vector<double>& InPoints, TArray<FVector2D>& OutPoints)
 	{
 		std::size_t PointsSize = InPoints.size() / 2;
 		OutPoints.Reserve(PointsSize);
@@ -23,7 +23,7 @@ namespace Wrappers
 		}
 	}
 
-	void TArrayToPointsVector(const TArray<FVector2D>& InPoints, std::vector<float>& OutPoints)
+	void TArrayToPointsVector(const TArray<FVector2D>& InPoints, std::vector<double>& OutPoints)
 	{
 		OutPoints.reserve(InPoints.Num() * 2);
 		for (int32 PointIndex = 0; PointIndex < InPoints.Num(); PointIndex++)
@@ -55,7 +55,7 @@ namespace Wrappers
 
 	bool FMetaHumanStereoCalibrator::DetectPattern(const FString& InCameraName, const unsigned char* InImage, TArray<FVector2D>& OutCornerPoints, double& OutChessboardSharpness)
 	{
-		std::vector<float> DetectedPoints;
+		std::vector<double> DetectedPoints;
 
 		bool DetectionSucessful = Impl->API.DetectPattern(TCHAR_TO_ANSI(*InCameraName), InImage, DetectedPoints, OutChessboardSharpness);
 			
@@ -66,15 +66,15 @@ namespace Wrappers
 
 	bool FMetaHumanStereoCalibrator::Calibrate(const TArray<TMap<FString, TArray<FVector2D>>>& InPointsPerCameraPerFrame, TArray<FCameraCalibration>& OutCalibrations, double& OutMse)
 	{
-		std::vector<std::map<std::string, std::vector<float>>> PointsVectorPerCameraPerFrame;
-		std::map<std::string, TITAN_API_NAMESPACE::OpenCVCamera> Calibrations;
+		std::vector<std::map<std::string, std::vector<double>>> PointsVectorPerCameraPerFrame;
+		std::map<std::string, TITAN_API_NAMESPACE::OpenCVCameraD> Calibrations;
 			
 		for (const TMap<FString, TArray<FVector2D>>& PointsPerCamera : InPointsPerCameraPerFrame)
 		{
-			std::map<std::string, std::vector<float>>& PointsVectorPerCamera = PointsVectorPerCameraPerFrame.emplace_back();
+			std::map<std::string, std::vector<double>>& PointsVectorPerCamera = PointsVectorPerCameraPerFrame.emplace_back();
 			for (const TPair<FString, TArray<FVector2D>>& Points: PointsPerCamera)
 			{
-				PointsVectorPerCamera[TCHAR_TO_ANSI(*Points.Key)] = std::vector<float>();
+				PointsVectorPerCamera[TCHAR_TO_ANSI(*Points.Key)] = std::vector<double>();
 				TArrayToPointsVector(Points.Value, PointsVectorPerCamera[TCHAR_TO_ANSI(*Points.Key)]);
 			}
 		}
@@ -91,7 +91,7 @@ namespace Wrappers
 
 	bool FMetaHumanStereoCalibrator::ExportCalibrations(const TArray<FCameraCalibration>& InCalibrations, const FString& ExportFilepath)
 	{
-		std::map<std::string, TITAN_API_NAMESPACE::OpenCVCamera> OpenCVCameras;
+		std::map<std::string, TITAN_API_NAMESPACE::OpenCVCameraD> OpenCVCameras;
 		SetCamerasHelper(InCalibrations, OpenCVCameras);
 		return Impl->API.ExportCalibrations(OpenCVCameras, TCHAR_TO_ANSI(*ExportFilepath));
 	}

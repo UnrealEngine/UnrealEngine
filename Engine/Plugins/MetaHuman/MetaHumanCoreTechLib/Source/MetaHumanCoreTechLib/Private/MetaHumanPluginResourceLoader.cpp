@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "resourceloader/MetaHumanPluginResourceLoader.h"
+#include "MetaHumanPluginResourceLoader.h"
 #include "MetaHumanCoreTechLibGlobals.h"
 
 #include "Misc/Paths.h"
