@@ -518,10 +518,7 @@ public:
 		*   information is available */
 		FString DebugInfo;
 
-		/** A (deduplicated/sorted) array of all the compiler warnings that were emitted when all shaders resulting 
-		 *  in the associated bytecode were compiled (i.e. if multiple shader sources have warnings but compile to
-		 *  the same code, all warnings for each unique source will be reported).
-		 *  Does not contain errors since if there were any errors, this object wouldn't exist. */
+		UE_DEPRECATED(5.8, "Warnings are no longer serialized with shadermaps to DDC due to significant overhead. If you need to see shader compile warnings, please enable shader dev mode and force a recompile.")
 		TArray<FString> CompilerWarnings;
 		
 		/** An array of the hash of all FShaderType names which generate this particular shader (i.e. the return value
@@ -533,7 +530,7 @@ public:
 
 		friend FArchive& operator<<(FArchive& Ar, FShaderEditorOnlyDataEntry& Entry)
 		{
-			return Ar << Entry.DebugInfo << Entry.CompilerWarnings << Entry.ShaderTypeHashes << Entry.ShaderStatistics;
+			return Ar << Entry.DebugInfo << Entry.ShaderTypeHashes << Entry.ShaderStatistics;
 		}
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -566,10 +563,11 @@ public:
 	int32 FindShaderIndex(const FSHAHash& InHash) const;
 
 #if WITH_EDITORONLY_DATA
-	void AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
-	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo);
+	void AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
+	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, const FString& DebugInfo);
 
-	RENDERCORE_API void LogShaderCompilerWarnings();
+	UE_DEPRECATED(5.8, "Shader compiler warnings are no longer stored with shadermap data, and so cannot be logged via this API; please force a recompile of any shaders you wish to see warnings for.")
+	inline void LogShaderCompilerWarnings() {}
 #endif
 
 	RENDERCORE_API void ToString(FStringBuilderBase& OutString) const;

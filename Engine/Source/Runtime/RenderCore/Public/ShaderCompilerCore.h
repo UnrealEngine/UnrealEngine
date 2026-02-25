@@ -33,7 +33,7 @@ typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStrin
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
 inline const int32 ShaderCompileWorkerInputVersion = 33;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
-inline const int32 ShaderCompileWorkerOutputVersion = 30;
+inline const int32 ShaderCompileWorkerOutputVersion = 31;
 // this is for the protocol, not the data.
 inline const int32 ShaderCompileWorkerSingleJobHeader = 'S';
 // this is for the protocol, not the data.
@@ -624,12 +624,12 @@ struct FShaderCompilerOutput
 	{
 		// Note: this serialize is used to pass between UE and the shader compile worker, recompile both when modifying
 		Ar << Output.ParameterMap;
-		Ar << Output.Errors;
 		Ar << Output.Target;
 		Ar << Output.bSerializingForCache;
 		if (!Output.bSerializingForCache)
 		{
 			// skip serializing these fields when saving to cache/DDC; only needed when reading back results from workers
+			Ar << Output.Errors;
 			Ar << Output.ShaderCode;
 			Ar << Output.ValidateInputHash;
 			Ar << Output.CompileTime;

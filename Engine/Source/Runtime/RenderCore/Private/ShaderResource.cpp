@@ -30,19 +30,9 @@
 #include "Interfaces/IShaderFormat.h"
 #endif
 
-DECLARE_LOG_CATEGORY_CLASS(LogShaderWarnings, Log, Log);
-
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
 TCsvPersistentCustomStat<int>* CsvStatNumShaderMapsUsedForRendering = nullptr;
 #endif
-
-static int32 GShaderCompilerEmitWarningsOnLoad = 0;
-static FAutoConsoleVariableRef CVarShaderCompilerEmitWarningsOnLoad(
-	TEXT("r.ShaderCompiler.EmitWarningsOnLoad"),
-	GShaderCompilerEmitWarningsOnLoad,
-	TEXT("When 1, shader compiler warnings are emitted to the log for all shaders as they are loaded."),
-	ECVF_Default
-);
 
 FName GetShaderCompressionFormat()
 {
@@ -236,10 +226,6 @@ void FShaderMapResourceCode::Finalize()
 	Hasher.Final();
 	Hasher.GetHash(ResourceHash.Hash);
 	ApplyResourceStats(*this);
-
-#if WITH_EDITORONLY_DATA
-	LogShaderCompilerWarnings();
-#endif
 }
 
 uint32 FShaderMapResourceCode::GetSizeBytes() const
@@ -292,7 +278,7 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 
 #if WITH_EDITORONLY_DATA
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
-		AddEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), Output.Errors, MoveTemp(ShaderStatsSorted), DebugInfo);
+		AddEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), MoveTemp(ShaderStatsSorted), DebugInfo);
 #endif
 
 		ShaderCodeResources.Insert(CodeResource, Index);
@@ -303,14 +289,14 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
 		// We append the warnings and deduplicate other data like DebugInfo for any additional jobs which resulted in the
 		// same bytecode for the sake of determinism in the results saved to DDC.
-		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), Output.Errors, DebugInfo);
+		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), DebugInfo);
 		ValidateShaderStatisticsEditorOnlyData(Index, ShaderStatsSorted);
 	}
 #endif
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
+void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.InsertDefaulted_GetRef(Index);
 
@@ -318,10 +304,10 @@ void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& Debug
 	check(Entry.ShaderStatistics.Num() == 0);
 	Entry.ShaderStatistics = MoveTemp(ShaderStatistics);
 
-	UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, InSymbols, InCompilerWarnings, DebugInfo);
+	UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, InSymbols, DebugInfo);
 }
 
-void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo)
+void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries[Index];
 
@@ -333,17 +319,6 @@ void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& De
 
 	Entry.ConditionalSetSymbolBuffer(InSymbols);
 
-	for (const FShaderCompilerError& Warning : InCompilerWarnings)
-	{
-		FString ModifiedWarning = !DebugName.IsEmpty() ? FString::Printf(TEXT("%s [%s]"), *Warning.GetErrorString(), *DebugName) : Warning.GetErrorString();
-		// Maintain sorted order in Entry.CompilerWarnings & deduplicate
-		const int32 WarningIndex = Algo::LowerBound(Entry.CompilerWarnings, ModifiedWarning);
-		if (WarningIndex >= Entry.CompilerWarnings.Num() || Entry.CompilerWarnings[WarningIndex] != ModifiedWarning)
-		{
-			Entry.CompilerWarnings.Insert(ModifiedWarning, WarningIndex);
-		}
-	}
-	
 	const int32 HashIndex = Algo::LowerBound(Entry.ShaderTypeHashes, ShaderTypeHash);
 	if (HashIndex >= Entry.ShaderTypeHashes.Num() || Entry.ShaderTypeHashes[HashIndex] != ShaderTypeHash)
 	{
@@ -385,22 +360,6 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 	}
 }
 
-void FShaderMapResourceCode::LogShaderCompilerWarnings()
-{
-	if (ShaderEditorOnlyDataEntries.Num() > 0 && GShaderCompilerEmitWarningsOnLoad != 0)
-	{
-		// Emit all the compiler warnings seen whilst serializing/loading this shader to the log.
-		// Since successfully compiled shaders are stored in the DDC, we'll get the compiler warnings
-		// even if we didn't compile the shader this run.
-		for (const FShaderEditorOnlyDataEntry& Entry : ShaderEditorOnlyDataEntries)
-		{
-			for (const FString& CompilerWarning : Entry.CompilerWarnings)
-			{
-				UE_LOG(LogShaderWarnings, Warning, TEXT("%s"), *CompilerWarning);
-			}
-		}
-	}
-}
 #endif // WITH_EDITORONLY_DATA
 
 void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
@@ -456,13 +415,6 @@ void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 	}
 #endif // WITH_EDITORONLY_DATA
 	ApplyResourceStats(*this);
-
-#if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading())
-	{
-		LogShaderCompilerWarnings();
-	}
-#endif
 }
 
 #if WITH_EDITORONLY_DATA
