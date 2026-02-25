@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include <UAF/AnimNodeCore/UAFAnimNodeFactory.h>
+
 #include "CoreMinimal.h"
 #include "Module/AnimNextModule.h"
 #include "Modules/ModuleInterface.h"
@@ -11,6 +13,7 @@
 #include "UAFAnimChooser.h"
 #include "ChooserPlayerTraitData.h"
 #include "UAFGraphFactoryAsset_Chooser.h"
+#include "AnimNode/UAFChooserPlayerNode.h"
 #include "Traits/BlendSmoother.h"
 #include "Traits/BlendStackTrait.h"
 #include "UAF/UAFAssetFactory.h"
@@ -57,11 +60,24 @@ public:
 				return FUAFGraphFactoryAsset_Chooser(ChooserTable);
 			});
 		}
+
+		FUAFAnimNodeFactory::RegisterAsset(UUAFAnimChooserTable::StaticClass(), [](UObject* Object, FUAFAnimGraphUpdateContext& Context)
+			{
+				UUAFAnimChooserTable* Chooser = CastChecked<UUAFAnimChooserTable>(Object);
+
+				// For now just make a ChooserPlayerNodeData on the stack, configure it to evaluate once immediately, and create an instance from that
+				FUAFChooserPlayerNodeData NodeData;
+				NodeData.Chooser = Chooser;
+				NodeData.EvaluationFrequency = EChooserEvaluationFrequency::OnInitialUpdate;
+				return NodeData.CreateInstance(Context);
+			});
 	}
 
 	virtual void ShutdownModule() override
 	{
 		FAssetDataFactory::UnregisterAsset(ChooserTableClassPath);
+		
+		FUAFAnimNodeFactory::UnregisterAsset(ChooserTableClassPath);
 	}
 	
 	FTopLevelAssetPath ChooserTableClassPath;

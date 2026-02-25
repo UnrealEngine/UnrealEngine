@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace UE::UAF::AnimNodeEditor
 {
@@ -13,6 +14,8 @@ class FModule : public IModuleInterface
 private:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+	FTopLevelAssetPath AnimSequenceClassPath;
 };
 
 }

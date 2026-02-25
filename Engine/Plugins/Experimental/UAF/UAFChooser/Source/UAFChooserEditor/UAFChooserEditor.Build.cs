@@ -55,6 +55,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"Kismet",
 					"UAFChooserUncookedOnly",
+					"UAFAnimNodeEditor",
 				}
 			);
 		}

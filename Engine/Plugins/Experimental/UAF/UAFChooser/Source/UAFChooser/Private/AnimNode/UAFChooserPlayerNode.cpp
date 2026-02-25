@@ -2,6 +2,8 @@
 
 #include "AnimNode/UAFChooserPlayerNode.h"
 
+#include <UAF/AnimNodeCore/UAFAnimNodeFactory.h>
+
 #include "Module/AnimNextModuleInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "EvaluationVM/EvaluationVM.h"
@@ -15,45 +17,17 @@
 
 namespace UE::UAF::Chooser
 {
-	
+FUAFChooserPlayerNode::FUAFChooserPlayerNode(const UUAFAnimChooserTable* InChooser, EChooserEvaluationFrequency InEvaluationFrequency)
+{
+	EvaluationFrequency = InEvaluationFrequency;
+	Chooser = InChooser;
+}
+
 FUAFChooserPlayerNode::FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context)
 {
 	EvaluationFrequency = InData->EvaluationFrequency;
 	Chooser = InData->Chooser;
 	Transition = InData->Transition;
-}
-
-namespace
-{
-	const FUAFAnimNodeData* EvaluateChooser(const UChooserTable* Chooser, FUAFAnimGraphUpdateContext& Context, float& OutStartTime)
-	{
-		if (Chooser)
-		{
-			FChooserEvaluationContext ChooserContext;
-			ChooserContext.AddStructViewParam(FStructView::Make(*Context.GetVariablesOwner()));
-		
-			FUAFChooserPlayerNodeSettings Settings;
-			ChooserContext.AddStructViewParam(FStructView::Make(Settings));
-			
-			// Add outer object, only for Debugging
-			ChooserContext.AddObjectParam(const_cast<UObject*>(Context.GetHostObject()));
-
-			UObject* Result = nullptr;
-			UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&Result](UObject* InResult)
-			{
-				if (InResult)
-				{
-					Result = InResult;
-					return FObjectChooserBase::EIteratorStatus::Stop;
-				}
-				return FObjectChooserBase::EIteratorStatus::Failed;
-			}));
-
-			OutStartTime = Settings.StartTime;
-			return Settings.AnimNodeData;
-		}
-		return nullptr;
-	}
 }
 
 void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context)
@@ -69,9 +43,13 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 
 	if (ChildInstance)
 	{
-		if (CurrentSelection)
+		if (CurrentSelectionObject)
 		{
-			if (const IUAFAnimNodeDataHasAsset* HasAsset = CurrentSelection->GetInterface<IUAFAnimNodeDataHasAsset>())
+			Settings.PlayingAsset = CurrentSelectionObject;
+		}
+		else if (CurrentSelectionNodeData)
+		{
+			if (const IUAFAnimNodeDataHasAsset* HasAsset = CurrentSelectionNodeData->GetInterface<IUAFAnimNodeDataHasAsset>())
 			{
 				Settings.PlayingAsset = HasAsset->GetAsset();
 			}
@@ -95,43 +73,56 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 		return FObjectChooserBase::EIteratorStatus::Failed;
 	}));
 
-
-	if (Settings.AnimNodeData)
+	// if we have a NodeData to create an instance from, or an Object to call into the Factory to create an instance
+	if (Settings.AnimNodeData || Result)
 	{
-		if (Settings.bForceBlendTo || Settings.AnimNodeData != CurrentSelection ||
+		// check if this result is different from the most recently selected one
+		if (Settings.bForceBlendTo || Result != CurrentSelectionObject || Settings.AnimNodeData != CurrentSelectionNodeData ||
 				 CurrentMirror != Settings.bMirror ||
 				 (!FMath::IsNearlyEqual(CurrentStartTime, Settings.StartTime, Settings.MinDeltaTimeToForceBlendTo) && Settings.PlaybackRate == 0.0f) ||
 				 CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
 		{
-			TSharedPtr<FUAFAnimNode> NodeInstance = Settings.AnimNodeData->CreateInstance(Context);
-
-			if (IUAFAnimNodeTimeline* Timeline = NodeInstance->GetInterface<IUAFAnimNodeTimeline>())
+			TSharedPtr<FUAFAnimNode> NodeInstance;
+			if (Settings.AnimNodeData)
 			{
-				// todo: move this to controller creation parameters
-				Timeline->SetCurrentTime(Settings.StartTime);
-			}	
-
-			if (ChildInstance)
-			{
-				if (Transition.IsValid())
-				{
-					ChildInstance = Transition.Get().CreateInstance(Context, ChildInstance, NodeInstance);
-				}
-				else
-				{
-					ChildInstance = MakeShared<FUAFSimpleTransitionInstance>(ChildInstance, NodeInstance, 0.1f, EAlphaBlendOption::Linear);
-				}
+				NodeInstance = Settings.AnimNodeData->CreateInstance(Context);
 			}
 			else
 			{
-				ChildInstance = NodeInstance;
+				NodeInstance = FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(Result, Context);
 			}
 
-			CurrentSelection = Settings.AnimNodeData;
-			CurrentStartTime = Settings.StartTime;
-			CurrentMirror = Settings.bMirror;
-			CurrentStartTime = Settings.StartTime;
-			CurrentCurveOverridesHash = Settings.CurveOverrides.Hash;
+			if (ensure(NodeInstance))
+			{
+				if (IUAFAnimNodeTimeline* Timeline = NodeInstance->GetInterface<IUAFAnimNodeTimeline>())
+				{
+					// todo: move this to controller creation parameters
+					Timeline->SetCurrentTime(Settings.StartTime);
+				}	
+
+				if (ChildInstance)
+				{
+					if (Transition.IsValid())
+					{
+						ChildInstance = Transition.Get().CreateInstance(Context, ChildInstance, NodeInstance);
+					}
+					else
+					{
+						ChildInstance = MakeShared<FUAFSimpleTransitionInstance>(ChildInstance, NodeInstance, 0.1f, EAlphaBlendOption::Linear);
+					}
+				}
+				else
+				{
+					ChildInstance = NodeInstance;
+				}
+
+				CurrentSelectionObject = Result;
+				CurrentSelectionNodeData = Settings.AnimNodeData;
+				CurrentStartTime = Settings.StartTime;
+				CurrentMirror = Settings.bMirror;
+				CurrentStartTime = Settings.StartTime;
+				CurrentCurveOverridesHash = Settings.CurveOverrides.Hash;
+			}
 		}
 	}
 }
@@ -195,18 +186,50 @@ TSharedPtr<FUAFAnimNode> FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraph
 {
 	if (EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate)
 	{
-		// evaluate on create
-		float StartTime;
-		if (const FUAFAnimNodeData* NodeData =  EvaluateChooser(Chooser, Context, StartTime))
+		// evaluate immediately
+		if (Chooser)
 		{
-			TSharedPtr<FUAFAnimNode> Instance = NodeData->CreateInstance(Context);
-			if (IUAFAnimNodeTimeline* Timeline = Instance->GetInterface<IUAFAnimNodeTimeline>())
+			FChooserEvaluationContext ChooserContext;
+			ChooserContext.AddStructViewParam(FStructView::Make(*Context.GetVariablesOwner()));
+		
+			FUAFChooserPlayerNodeSettings Settings;
+			ChooserContext.AddStructViewParam(FStructView::Make(Settings));
+			
+			// Add outer object, only for Debugging
+			ChooserContext.AddObjectParam(const_cast<UObject*>(Context.GetHostObject()));
+
+			UObject* Result = nullptr;
+			UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&Result](UObject* InResult)
 			{
-				Timeline->SetCurrentTime(StartTime);
+				if (InResult)
+				{
+					Result = InResult;
+					return FObjectChooserBase::EIteratorStatus::Stop;
+				}
+				return FObjectChooserBase::EIteratorStatus::Failed;
+			}));
+
+			TSharedPtr<FUAFAnimNode> Instance;
+			if (Settings.AnimNodeData)
+			{
+				Instance = Settings.AnimNodeData->CreateInstance(Context);
 			}
-			return Instance;
+			else if (Result)
+			{
+				Instance = FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(Result, Context);
+			}
+			
+			if (Instance)
+			{
+				if (IUAFAnimNodeTimeline* Timeline = Instance->GetInterface<IUAFAnimNodeTimeline>())
+				{
+					Timeline->SetCurrentTime(Settings.StartTime);
+				}
+				return Instance;
+			}
 		}
 	}
+	
 	return MakeShared<FUAFChooserPlayerNode>(this, Context);
 }
 
@@ -214,7 +237,7 @@ void* FUAFChooserPlayerNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
 {
 	if (Id == IUAFAnimNodeDataHasAsset::InterfaceId)
 	{
-		return this;
+		return static_cast<IUAFAnimNodeDataHasAsset*>(this);
 	}
 	return nullptr;
 }

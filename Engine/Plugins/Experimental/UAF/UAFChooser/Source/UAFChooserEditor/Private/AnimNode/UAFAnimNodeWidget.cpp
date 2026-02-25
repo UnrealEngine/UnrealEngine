@@ -12,6 +12,7 @@
 #include "Editor.h"
 #include "AnimNode/UAFChooserPlayerNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
+#include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeWidget"
 
@@ -53,7 +54,14 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 						return true;
 					 }
 				}
-				return false;
+				if (const UClass* AssetClass = AssetData.GetClass())
+				{
+					if (FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass))
+					{
+						return false;
+					}
+				}
+				return true;
 			}
 			)
 		.ObjectPath_Lambda([AnimNodeResult]()
@@ -73,28 +81,21 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 		.bOnlyRecognizeOnDragEnter(true)
 		.OnObjectChanged_Lambda([TransactionObject, AnimNodeResult, ValueChanged](const FAssetData& AssetData)
 		{
-				// todo: we need an Asset->AnimNode struct factory to make the asset selector work
-			// const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
-			// TransactionObject->Modify(true);
-			// UObject* Asset = AssetData.GetAsset();
-			//
-			// if (Asset)
-			// {
-			// 	// if the Asset type has changed, reset parameters to default for that type	
-			// 	if (GraphChooser->Asset == nullptr || Asset->GetClass() != GraphChooser->Asset->GetClass())
-			// 	{
-			// 		GraphChooser->Parameters = FAnimGraphFactory::GetDefaultParamsForObject(Asset);
-			// 	}
-			// }
-			// else
-			// {
-			// 	GraphChooser->Parameters.Reset();
-			// }
-			//
-			// GraphChooser->Asset = Asset;
-			// 	
-			// ValueChanged.ExecuteIfBound();
-			// TransactionObject->PostEditChange();
+			const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
+			TransactionObject->Modify(true);
+			UObject* Asset = AssetData.GetAsset();
+			
+			if (Asset)
+			{
+				AnimNodeResult->NodeData = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(Asset);
+			}
+			else
+			{
+				AnimNodeResult->NodeData.Reset();
+			}
+				
+			ValueChanged.ExecuteIfBound();
+			TransactionObject->PostEditChange();
 	});
 }
 

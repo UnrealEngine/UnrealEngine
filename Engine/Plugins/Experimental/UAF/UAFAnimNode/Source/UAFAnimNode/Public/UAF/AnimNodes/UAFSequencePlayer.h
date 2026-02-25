@@ -32,32 +32,30 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = "Data")
 		EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto;
 
-		// Returns whether or not this instance is looping
-		bool IsLooping() const;
-
 		// FUAFAnimNodeData impl
-		virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-		virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id) override;
+		UE_API virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id) override;
 
 		// IAnimNodeDataHasAsset impl
-		virtual UObject* GetAsset() const override { return Sequence; }
+		UE_API virtual UObject* GetAsset() const override { return Sequence; }
 	};
 
 	// Anim node instance for playing an AnimSequence 
 	struct FUAFSequencePlayer : public FUAFAnimNode, public IUAFAnimNodeTimeline
 	{
 		explicit FUAFSequencePlayer(const FUAFSequencePlayerData* InData);
+		explicit FUAFSequencePlayer(const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto);
 
 		// FUAFAnimNode impl
-		virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime) override;
-		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+		UE_API virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 		// IUAFAnimNodeTimeline
-		virtual float GetCurrentTime() const override;
-		virtual void SetCurrentTime(float InCurrentTime) override;
-		virtual bool IsLooping() const override;
-		virtual float GetLength() const override;
-		virtual ETypeAdvanceAnim GetTimeAdvanceResult() const override;
+		UE_API virtual float GetCurrentTime() const override;
+		UE_API virtual void SetCurrentTime(float InCurrentTime) override;
+		UE_API virtual bool IsLooping() const override;
+		UE_API virtual float GetLength() const override;
+		UE_API virtual ETypeAdvanceAnim GetTimeAdvanceResult() const override;
 
 	private:
 		/** Delta time range required for root motion extraction **/
@@ -65,27 +63,9 @@ namespace UE::UAF
 		float CurrentTime = 0.0f;
 
 		const UAnimSequence* Sequence = nullptr;
-		ETypeAdvanceAnim TimeAdvanceResult;
+		ETypeAdvanceAnim TimeAdvanceResult = ETAA_Default;
 		bool bIsLooping;
 	};
-
-	//////////////////////////////////////////////////////////////////////////
-	// Inline implementation
-
-	inline bool FUAFSequencePlayerData::IsLooping() const
-	{
-		switch (LoopMode)
-		{
-		case EAnimAssetLoopMode::Auto:
-			return Sequence ? Sequence->bLoop : false;
-		case EAnimAssetLoopMode::ForceLoop:
-			return true;
-		case EAnimAssetLoopMode::ForceNonLoop:
-			return false;
-		default:
-			return false;
-		}
-	}
 }
 
 #undef UE_API

@@ -19,9 +19,11 @@
 #include "EditorModeManager.h"
 #include "IChooserEditorModule.h"
 #include "UAFChooserEditorMode.h"
+#include "AnimNode/UAFChooserPlayerNode.h"
 
 #include "ChooserOutlinerItemDetails.h"
 #include "ToolMenus.h"
+#include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
 
 #define LOCTEXT_NAMESPACE "UAFChooserEditorModule"
 
@@ -66,6 +68,14 @@ void FModule::StartupModule()
 	RegisterChooserWidgets();
 	RegisterChooserAnimNodeWidgets();
 	RegisterVariableMenus();
+	
+	ChooserClassPath = FUAFAnimNodeDataFactory::RegisterAsset<Chooser::FUAFChooserPlayerNodeData, UUAFAnimChooserTable>(
+		[](UUAFAnimChooserTable* Chooser)
+			{
+				Chooser::FUAFChooserPlayerNodeData ChooserPlayer;
+				ChooserPlayer.Chooser = Chooser;
+				return ChooserPlayer;
+			});
 
 	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	
 	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimChooserTable::StaticClass()->GetClassPathName());
@@ -211,6 +221,7 @@ void FModule::StartupModule()
 
 void FModule::ShutdownModule()
 {
+	FUAFAnimNodeDataFactory::UnregisterAsset(ChooserClassPath);
 
 	if (UObjectInitialized())
 	{

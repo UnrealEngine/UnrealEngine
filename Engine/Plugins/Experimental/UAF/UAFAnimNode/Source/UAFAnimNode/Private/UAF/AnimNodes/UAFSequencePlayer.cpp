@@ -14,10 +14,32 @@
 
 namespace UE::UAF
 {
+	// Return if the sequence player should loop, based on the setting on the Sequence itself, and the LoopMode enum
+	bool ShouldLoopSequence(const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode)
+	{
+		switch (LoopMode)
+		{
+		case EAnimAssetLoopMode::Auto:
+			return Sequence ? Sequence->bLoop : false;
+		case EAnimAssetLoopMode::ForceLoop:
+			return true;
+		case EAnimAssetLoopMode::ForceNonLoop:
+			return false;
+		default:
+			return false;
+		}
+	}
+	
 	FUAFSequencePlayer::FUAFSequencePlayer(const FUAFSequencePlayerData* InData)
 	{
-		bIsLooping = InData->IsLooping();
 		Sequence = InData->Sequence;
+		bIsLooping = ShouldLoopSequence(Sequence, InData->LoopMode);
+	}
+
+	FUAFSequencePlayer::FUAFSequencePlayer(const UAnimSequence* InSequence, EAnimAssetLoopMode InLoopMode)
+	{
+		Sequence = InSequence;
+		bIsLooping = ShouldLoopSequence(InSequence, InLoopMode);
 	}
 
 	void FUAFSequencePlayer::Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime)

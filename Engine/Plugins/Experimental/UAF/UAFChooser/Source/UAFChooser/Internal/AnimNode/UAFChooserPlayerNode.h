@@ -32,16 +32,18 @@ struct FUAFChooserPlayerNodeSettings : public FUAFChooserPlayerSettings
 
 struct FUAFChooserPlayerNode : public FUAFAnimNode
 {
-	FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context);
+	UAFCHOOSER_API FUAFChooserPlayerNode(const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant);
+	UAFCHOOSER_API FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context);
 
-	virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime) override;
-	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+	UAFCHOOSER_API virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime) override;
+	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 private:
 	void ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context);
 
 	// properties for determining if a new selection is actually new
-	const FUAFAnimNodeData* CurrentSelection = nullptr;
+	const FUAFAnimNodeData* CurrentSelectionNodeData = nullptr;
+	const UObject* CurrentSelectionObject = nullptr;
 	float CurrentStartTime = 0;
 	bool CurrentMirror = false;
 	uint32 CurrentCurveOverridesHash = 0;
@@ -72,10 +74,10 @@ struct FUAFChooserPlayerNodeData : public FUAFAnimNodeData
 	UPROPERTY(EditAnywhere, Category = "Chooser")
 	TInstancedStruct<FUAFTransitionNodeData> Transition;
 
-	virtual UObject* GetAsset() const override { return Chooser; }
+	UAFCHOOSER_API virtual UObject* GetAsset() const override { return Chooser; }
 
-	virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-	virtual void* GetInterface(FUAFAnimNodeDataInterfaceId InterfaceId) override;
+	UAFCHOOSER_API virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId InterfaceId) override;
 };
 
 USTRUCT()
