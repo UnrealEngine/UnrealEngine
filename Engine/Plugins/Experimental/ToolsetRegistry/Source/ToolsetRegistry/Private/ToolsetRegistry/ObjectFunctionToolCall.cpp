@@ -412,7 +412,7 @@ namespace UE::ToolsetRegistry
 		// completes.
 		if (MaybeToolCallAsyncResult.IsSet())
 		{
-			if (!(*MaybeToolCallAsyncResult))
+			if (!MaybeToolCallAsyncResult.GetValue())
 			{
 				return FJsonValueOrErrorFuture::MakeError(
 					FString::Printf(
