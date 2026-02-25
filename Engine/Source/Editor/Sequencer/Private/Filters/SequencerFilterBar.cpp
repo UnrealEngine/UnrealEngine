@@ -20,15 +20,11 @@
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/SequencerTrackFilterExtension.h"
 #include "Filters/Utils/FilterViewUtils.h"
-#include "Filters/Widgets/SFilterBarIsolateHideShow.h"
-#include "Filters/Widgets/SFilterExpressionHelpDialog.h"
-#include "Filters/Widgets/SSequencerFilterBar.h"
 #include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
 #include "MovieScene.h"
 #include "MVVM/CurveEditorExtension.h"
-#include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
@@ -171,6 +167,33 @@ void FSequencerFilterBar::CreateDefaultFilters()
 
 	CommonFilters->Sort();
 
+	// Activate filters internally based on saved config
+	if (USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings())
+	{
+		const FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
+
+		auto ActivateFilterIfConfigActive = [this, &Config](const TSharedRef<FSequencerTrackFilter>& InFilter)
+			{
+				const FString FilterName = InFilter->GetDisplayName().ToString();
+				if (Config.IsFilterActive(FilterName))
+				{
+					InFilter->SetActive(true);
+				}
+			};
+
+		CommonFilters->ForEachFilter([ActivateFilterIfConfigActive](const TSharedRef<FSequencerTrackFilter>& InFilter)
+			{
+				ActivateFilterIfConfigActive(InFilter);
+				return true;
+			});
+		InternalFilters->ForEachFilter([ActivateFilterIfConfigActive](const TSharedRef<FSequencerTrackFilter>& InFilter)
+			{
+				ActivateFilterIfConfigActive(InFilter);
+				return true;
+			});
+	}
+
+	// Broadcast changes
 	CommonFilters->OnChanged().Broadcast();
 	InternalFilters->OnChanged().Broadcast();
 	TextFilter->OnChanged().Broadcast();
@@ -594,7 +617,6 @@ bool FSequencerFilterBar::SetFilterActive(const TSharedRef<FSequencerTrackFilter
 		SequencerSettings->SaveConfig();
 
 		InFilter->SetActive(bNewActive);
-		InFilter->ActiveStateChanged(bNewActive);
 
 		const ESequencerFilterChange FilterChangeType = bNewActive
 			? ESequencerFilterChange::Activate : ESequencerFilterChange::Deactivate;
@@ -684,7 +706,6 @@ void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate
 				FiltersChangedEvent.Broadcast(FilterChangeType, InFilter);
 
 				InFilter->SetActive(bInActivate);
-				InFilter->ActiveStateChanged(bInActivate);
 
 				bNeedsSave = true;
 			}
@@ -888,7 +909,6 @@ bool FSequencerFilterBar::SetFilterEnabled(const TSharedRef<FSequencerTrackFilte
 		if (!bInEnabled && IsFilterActive(InFilter))
 		{
 			InFilter->SetActive(false);
-			InFilter->ActiveStateChanged(false);
 		}
 
 		if (bInRequestFilterUpdate)
@@ -927,7 +947,6 @@ void FSequencerFilterBar::EnableFilters(const bool bInEnable
 					if (!bInEnable && IsFilterActive(InFilter))
 					{
 						InFilter->SetActive(false);
-						InFilter->ActiveStateChanged(false);
 					}
 				}
 			}
@@ -1120,7 +1139,6 @@ void FSequencerFilterBar::ActivateCustomTextFilters(const bool bInActivate, cons
 				if (!bInActivate && IsFilterActive(CustomTextFilter))
 				{
 					CustomTextFilter->SetActive(false);
-					CustomTextFilter->ActiveStateChanged(false);
 				}
 
 				const ESequencerFilterChange FilterChangeType = bInActivate
@@ -1155,7 +1173,6 @@ void FSequencerFilterBar::EnableCustomTextFilters(const bool bInEnable, const TA
 				if (!bInEnable && IsFilterActive(CustomTextFilter))
 				{
 					CustomTextFilter->SetActive(false);
-					CustomTextFilter->ActiveStateChanged(false);
 				}
 
 				const ESequencerFilterChange FilterChangeType = bInEnable

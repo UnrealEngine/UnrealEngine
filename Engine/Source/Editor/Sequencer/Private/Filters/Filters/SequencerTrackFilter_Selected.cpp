@@ -1,12 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Filters/SequencerTrackFilter_Selected.h"
-#include "EditorModeManager.h"
-#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
+#include "ISequencer.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Selection.h"
-#include "Sequencer.h"
+
+using namespace UE::Sequencer;
 
 #define LOCTEXT_NAMESPACE "SequencerTrackFilter_Selected"
 
@@ -35,28 +37,6 @@ void FSequencerTrackFilter_Selected::UnbindSelectionChanged()
 		USelection::SelectionChangedEvent.Remove(OnSelectionChangedHandle);
 		OnSelectionChangedHandle.Reset();
 	}
-}
-
-TSharedPtr<ILevelEditor> FSequencerTrackFilter_Selected::GetLevelEditor() const
-{
-	const FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
-	if (!LevelEditorModule)
-	{
-		return nullptr;
-	}
-
-	return LevelEditorModule->GetLevelEditorInstance().Pin();
-}
-
-FEditorModeTools* FSequencerTrackFilter_Selected::GetEditorModeManager() const
-{
-	const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditor();
-	if (!LevelEditor.IsValid())
-	{
-		return nullptr;
-	}
-
-	return &LevelEditor->GetEditorModeManager();
 }
 
 bool FSequencerTrackFilter_Selected::ShouldUpdateOnTrackValueChanged() const
@@ -105,43 +85,32 @@ FString FSequencerTrackFilter_Selected::GetName() const
 
 bool FSequencerTrackFilter_Selected::PassesFilter(FSequencerTrackFilterType InItem) const
 {
-	const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditor();
-	if (!LevelEditor.IsValid())
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = GetSequencer().GetViewModel();
+	if (!ViewModel.IsValid())
 	{
 		return false;
 	}
 
-	const UTypedElementSelectionSet* const Selection = LevelEditor->GetElementSelectionSet();
-	if (!Selection)
+	const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection();
+	if (!SequencerSelection.IsValid())
 	{
 		return false;
 	}
 
-	FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
-
-	const UObject* const TrackObject = FilterData.ResolveTrackBoundObject(GetSequencer(), InItem);
-	if (!TrackObject)
+	for (const FViewModelPtr& SelectedNode : SequencerSelection->Outliner)
 	{
-		return false;
-	}
+		if (!SelectedNode.IsValid())
+		{
+			continue;
+		}
 
-	const TArray<UObject*> SelectedObjects = Selection->GetSelectedObjects<UObject>();
-
-	if (SelectedObjects.Contains(TrackObject))
-	{
-		return true;
-	}
-
-	const USceneComponent* const Component = TrackObject->GetTypedOuter<USceneComponent>();
-	if (Component && SelectedObjects.Contains(Component))
-	{
-		return true;
-	}
-
-	const AActor* const Actor = TrackObject->GetTypedOuter<AActor>();
-	if (Actor && SelectedObjects.Contains(Actor))
-	{
-		return true;
+		for (FParentFirstChildIterator It(SelectedNode, /*bIncludeThis=*/true); It; ++It)
+		{
+			if (*It == InItem)
+			{
+				return true;
+			}
+		}
 	}
 
 	return false;

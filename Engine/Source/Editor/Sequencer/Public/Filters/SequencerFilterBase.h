@@ -105,6 +105,12 @@ public:
 		}
 	}
 
+	virtual void SetActive(const bool bInActive)
+	{
+		FFilterBase<InFilterType>::SetActive(bInActive);
+		ActiveStateChanged(bInActive);
+	}
+
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const { return nullptr; }
 
 	bool CanToggleFilter() const
