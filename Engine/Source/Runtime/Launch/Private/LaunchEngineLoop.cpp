@@ -1744,9 +1744,19 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	// until initialization is far enough along to try to start a dedicated primary thread.
 	GLog->SetCurrentThreadAsPrimaryThread();
 
-	// Most targets have the backlog enabled by default. Enable it as early as possible here for
+#if IS_PROGRAM
+	// Non-program targets have the backlog enabled by default. Enable it as early as possible here for
 	// cases where it is disabled by default. It will be disabled when module loading is complete.
-	GLog->EnableBacklog(true);
+	// Do not disable the backlog if the program enabled it explicitly before calling PreInit().
+	const bool bDisableBacklog = !GLog->EnableBacklog(true);
+	ON_SCOPE_EXIT
+	{
+		if (bDisableBacklog)
+		{
+			GLog->EnableBacklog(false);
+		}
+	};
+#endif
 
 	// Command line option for enabling named events
 	if (FParse::Param(CmdLine, TEXT("statnamedevents")))

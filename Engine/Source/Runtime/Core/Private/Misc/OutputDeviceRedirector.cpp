@@ -255,7 +255,7 @@ struct FOutputDeviceRedirectorState
 		}
 	}
 
-	FORCENOINLINE void EnableBacklog(bool bEnable);
+	FORCENOINLINE bool EnableBacklog(bool bEnable);
 	FORCENOINLINE void AddToBacklog(const FLogRecord& Record);
 	FORCENOINLINE void AddToBacklog(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category, double Time);
 	FORCENOINLINE void SerializeBacklog(TNotNull<FOutputDevice*> OutputDevice);
@@ -650,7 +650,7 @@ void FOutputDeviceRedirectorState::WaitFence(uint64 Index)
 }
 
 UE_AUTORTFM_NOAUTORTFM
-void FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
+bool FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
 {
 	FWriteScopeLock ScopeLock(BacklogLock);
 	const bool bWasEnabled = bEnableBacklog;
@@ -688,6 +688,7 @@ void FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
 			FlushBufferedItemsTo(FVisitor{*this, IsPanicThread(ThreadId)});
 		}
 	}
+	return bWasEnabled;
 }
 
 UE_AUTORTFM_NOAUTORTFM
@@ -801,9 +802,9 @@ void FOutputDeviceRedirector::SerializeBacklog(FOutputDevice* OutputDevice)
 }
 
 UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
-void FOutputDeviceRedirector::EnableBacklog(bool bEnable)
+bool FOutputDeviceRedirector::EnableBacklog(bool bEnable)
 {
-	State->EnableBacklog(bEnable);
+	return State->EnableBacklog(bEnable);
 }
 
 UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
