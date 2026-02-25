@@ -633,6 +633,7 @@ void StochasticLightingTileClassificationMarkCS(
 	if (LinearThreadIndex == 0)
 	{
 		#if TILE_CLASSIFY_LUMEN
+		if (bIsAnyValid)
 		{
 			RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = ReadSharedTileBitmask(0, TILE_BITMASK_INDEX_LUMEN);
 		}
