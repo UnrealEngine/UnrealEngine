@@ -406,10 +406,9 @@ bool IUsdPrim::SetActiveLODIndex(const pxr::UsdPrim& Prim, int LODIndex)
 		{
 			vector<string> VariantNames = LODVariantSet.GetVariantNames();
 
-			bool bResult = false;
 			if (LODIndex < VariantNames.size())
 			{
-				bResult = LODVariantSet.SetVariantSelection(VariantNames[LODIndex]);
+				return LODVariantSet.SetVariantSelection(VariantNames[LODIndex]);
 			}
 		}
 	}
