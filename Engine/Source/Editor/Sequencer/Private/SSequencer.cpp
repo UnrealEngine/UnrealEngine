@@ -2211,6 +2211,13 @@ void SSequencer::FillColumnVisibilityMenu(FMenuBuilder& InMenuBuilder)
 	}
 }
 
+void SSequencer::FillPlayheadScrubbingLimitMenu(FMenuBuilder& InMenuBuilder)
+{
+	InMenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetPlayheadScrubbingLimitNone);
+	InMenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetPlayheadScrubbingLimitPlaybackRange);
+	InMenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetPlayheadScrubbingLimitSelectionRange);
+}
+
 void SSequencer::FillTimeDisplayFormatMenu(UToolMenu* InMenu)
 {
 	USequencerToolMenuContext* ContextObject = InMenu->FindContext<USequencerToolMenuContext>();
@@ -2414,6 +2421,8 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleAsyncEvaluation );
 		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleDynamicWeighting );
 		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleLoopCuts );
+
+		MenuBuilder.AddSubMenu(LOCTEXT("PlayheadScrubbingLimit", "Playhead Scrubbing Limit"), FText::GetEmpty(), FNewMenuDelegate::CreateRaw(this, &SSequencer::FillPlayheadScrubbingLimitMenu));
 	}
 	MenuBuilder.EndSection();
 
@@ -2424,8 +2433,6 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 			MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleEvaluateSubSequencesInIsolation );
 			MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleResetPlayheadWhenNavigating );
 		}
-
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleKeepCursorInPlaybackRangeWhileScrubbing );
 
 		if (!SequencerPtr.Pin()->IsLevelEditorSequencer())
 		{
