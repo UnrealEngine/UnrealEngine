@@ -109,15 +109,7 @@ PROCEDURALVEGETATION_API extern void TransformPoint(
 	const FQuat4f& Rotation
 );
 
-struct FRotateBranchPointParams
-{
-	int32 BranchIndex;
-	int32 BranchPointIndex; // The index of the point in the branch points attribute
-	int32 PointIndex;		// The global point index of this point
-	int32 ParentPointIndex; // INDEX_NONE for the first point on the trunk
-	const TArray<int32>& ChildBranchIndices;
-	const TArray<int32>& ChildPointIndices;
-};
+using FRotateBranchPointParams = PV::PlantTraversalHelper::FRecursiveWalkBranchPointsParams;
 
 struct FRotateBranchPointResult
 {
@@ -168,7 +160,6 @@ inline bool RecursiveRotateBranchPoints(
 
 	struct FPointState
 	{
-		int32      ParentPointIndex;
 		FVector3f  ParentPivotPoint;
 		FVector3f  ParentIdentityPosition;
 		FMatrix44f TransformMatrix;
@@ -176,7 +167,6 @@ inline bool RecursiveRotateBranchPoints(
 	};
 
 	const FPointState DefaultPointState = {
-		INDEX_NONE,
 		FVector3f::ZeroVector,
 		FVector3f::ZeroVector,
 		FMatrix44f::Identity,
@@ -193,22 +183,14 @@ inline bool RecursiveRotateBranchPoints(
 		DefaultPointState,
 		[&](const FRecursiveWalkBranchPointsParams& InParams, FPointState& PointState)
 		{
-			const FRotateBranchPointParams Params = FRotateBranchPointParams(
-				InParams.BranchIndex,
-				InParams.BranchPointIndex,
-				InParams.PointIndex,
-				PointState.ParentPointIndex,
-				InParams.ChildBranchIndices,
-				InParams.ChildPointIndices
-			);
 			FRotateBranchPointResult Result = {
 				.Rotation = FQuat4f::Identity,
 				.bAbsoluteRotation = false,
 			};
-			RotatePointsBody(Params, Result, PointState.UserState);
+			RotatePointsBody(InParams, Result, PointState.UserState);
 
 			const FVector3f& PointPosition = Attributes.PointPosition[InParams.PointIndex];
-			const FVector3f RelativePosition = PointState.ParentPointIndex == INDEX_NONE
+			const FVector3f RelativePosition = InParams.ParentPointIndex == INDEX_NONE
 				? TrunkPivot
 				: PointPosition - PointState.ParentIdentityPosition;
 
@@ -232,8 +214,6 @@ inline bool RecursiveRotateBranchPoints(
 			const FQuat4f PointRotation = PointState.TransformMatrix.ToQuat();
 			TransformPoint(Attributes, InParams.BranchIndex, InParams.PointIndex, PointTranslation, PointRotation);
 
-			PointState.ParentPointIndex = InParams.PointIndex;
-
 			return EForEachResult::Continue;
 		}
 	);
@@ -251,6 +231,52 @@ inline bool RecursiveRotateBranchPoints(
 	return RecursiveRotateBranchPoints<int32>(
 		Attributes, 
 		BranchIndex, 
+		0,
+		[&](const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result, int32&) { RotatePointsBody(Params, Result); },
+		TrunkPivot
+	);
+}
+
+template<typename StateType>
+inline bool RecursiveRotatePlantPoints(
+	const FRotateBranchPointsAttributeCollection& Attributes,
+	const StateType& RootPointState,
+	const TFunction<void(const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result, StateType& State)>& RotatePointsBody,
+	const FVector3f& TrunkPivot = FVector3f::ZeroVector
+)
+{
+	if (!Attributes.BranchParentNumber.IsValid())
+	{
+		return false;
+	}
+
+	for (const int32 TrunkIndex : PV::PlantTraversalHelper::GetTrunkIndices(Attributes.BranchParentNumber))
+	{
+		const auto Result = RecursiveRotateBranchPoints<StateType>(
+			Attributes,
+			TrunkIndex,
+			RootPointState,
+			RotatePointsBody,
+			TrunkPivot
+		);
+
+		if (!Result)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+inline bool RecursiveRotatePlantPoints(
+	const FRotateBranchPointsAttributeCollection& Attributes,
+	const TFunction<void(const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result)>& RotatePointsBody,
+	const FVector3f& TrunkPivot = FVector3f::ZeroVector
+)
+{
+	return RecursiveRotatePlantPoints<int32>(
+		Attributes,
 		0,
 		[&](const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result, int32&) { RotatePointsBody(Params, Result); },
 		TrunkPivot

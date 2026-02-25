@@ -432,7 +432,7 @@ void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& I
 					InAttributes.BranchPoints,
 					InAttributes.PointLengthFromRoot,
 					BranchIndex, 
-					PointIndex
+					BranchPointIndex
 				).Num();
 
 				if (NumChildren > 0) 
