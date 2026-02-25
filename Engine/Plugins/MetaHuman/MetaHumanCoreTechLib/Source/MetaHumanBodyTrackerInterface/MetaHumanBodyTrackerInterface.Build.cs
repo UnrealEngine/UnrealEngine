@@ -14,6 +14,7 @@ public class MetaHumanBodyTrackerInterface : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"Engine",
 			"MetaHumanCoreTech",
 			"MetaHumanPipelineCore",
 		});

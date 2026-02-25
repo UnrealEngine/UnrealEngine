@@ -67,6 +67,8 @@ public class MetaHumanPerformance : ModuleRules
 			"CameraCalibrationCore",
 			"LensComponent",
 			"ContentBrowserData",
+			"GeometryCore",
+			"GeometryFramework",
 			"MetaHumanCore",
 			"MetaHumanCoreEditor",
 			"MetaHumanImageViewer",
@@ -85,6 +87,7 @@ public class MetaHumanPerformance : ModuleRules
 			"AudioPlatformConfiguration",
 			"MetaHumanSpeech2Face",
 			"SpeechAnimationSolver",
+			"MetaHumanBodyTrackerInterface",
 		});
 	}
 }
