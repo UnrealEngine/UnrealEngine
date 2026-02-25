@@ -20,7 +20,6 @@ struct FMobileBloomSetupInputs
 {
 	FScreenPassTexture SceneColor;
 	FScreenPassTexture SunShaftAndDof;
-	FIntPoint OutputFixedTextureSize;
 
 	bool bUseBloom = false;
 	bool bUseSun = false;
@@ -92,9 +91,7 @@ FScreenPassTexture AddMobileIntegrateDofPass(FRDGBuilder& GraphBuilder, const FV
 
 struct FMobileBloomDownInputs
 {
-	FIntPoint			BloomDownOutputFixedTextureExtent;
-	FIntPoint			BloomDownOutputViewExtent;
-	FScreenPassTexture	BloomDownSource;
+	FScreenPassTexture BloomDownSource;
 
 	float BloomDownScale = 0.66f * 4.0f;
 };
@@ -106,8 +103,6 @@ struct FMobileBloomUpInputs
 	FScreenPassTexture BloomUpSourceA;
 	FScreenPassTexture BloomUpSourceB;
 
-	FIntPoint BloomUpOutputFixedTextureExtent;
-	FIntPoint BloomUpOutputViewExtent;
 	FVector2D ScaleAB;
 	FVector4f TintA;
 	FVector4f TintB;
