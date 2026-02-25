@@ -279,6 +279,45 @@ struct TSetTestHelper
 			}
 		}
 
+		SECTION("Clear Tests")
+		{
+			SetType<int32> Set;
+
+			const uint32 PartialElements = 4;
+			// + 1 so it's immune to < vs <=, we want to make sure to test both unhash and memset scenarios for both set types
+			const uint32 MaxElements = (PartialElements + 1) * FMath::Max(UE_SPARSESET_UNHASH_THRESHOLD, UE_COMPACTSET_UNHASH_THRESHOLD);
+			Set.Empty(MaxElements);
+			CHECK(Set.Max() == MaxElements);
+
+			// There's not really much to test here, just run multiple passes of reusing the set to make sure things don't explode
+			for (uint32 LoopIndex = 0; LoopIndex < 4; ++LoopIndex)
+			{
+				const int32 Seed = MaxElements * (LoopIndex & 1);
+
+				for (uint32 PartialIndex = 0; PartialIndex < PartialElements; ++PartialIndex)
+				{
+					Set.Add(Seed + PartialIndex);
+					CHECK(Set.Contains(Seed + PartialIndex));
+				}
+
+				CHECK(Set.Num() == PartialElements);
+				Set.Reset();
+				CHECK(Set.Num() == 0);
+				CHECK(Set.Max() == MaxElements);
+
+				for (uint32 FullIndex = 0; FullIndex < MaxElements; ++FullIndex)
+				{
+					Set.Add(Seed + FullIndex);
+					CHECK(Set.Contains(Seed + FullIndex));
+				}
+
+				CHECK(Set.Num() == MaxElements);
+				Set.Reset();
+				CHECK(Set.Num() == 0);
+				CHECK(Set.Max() == MaxElements);
+			}
+		}
+
 		SECTION("Iteration")
 		{
 			int32 IntTestItems[256];

@@ -502,6 +502,7 @@ public:
 		this->NumElements = 0;
 
 		ResizeAllocation(ExpectedNumElements);
+
 		if (this->MaxElements > 0)
 		{
 			GetHashTableView().Reset();
@@ -513,10 +514,29 @@ public:
 	{
 		if (this->NumElements > 0)
 		{
+			FCompactHashTableView HashTable = GetHashTableView();
+
+			if (this->NumElements < (SizeType)(HashTable.GetHashCount() / UE_COMPACTSET_UNHASH_THRESHOLD))
+			{
+				// if we've only used a portion of the full allocated size then it can be faster
+				// to only clear out the used hash elements instead of memsetting the whole of the memory
+				// The exact number can be hard to determine since we have to recalculate the hash value to clear it
+
+				for (const ElementType& Element : *this)
+				{
+					const KeyInitType Key = KeyFuncs::GetSetKey(Element);
+					const uint32 KeyHash = KeyFuncs::GetKeyHash(Key);
+
+					HashTable.RemoveHashElement(KeyHash);
+				}
+			}
+			else
+			{
+				HashTable.Reset();
+			}
+
 			DestructItems(GetData(), this->NumElements);
 			this->NumElements = 0;
-			
-			GetHashTableView().Reset();
 		}
 	}
 

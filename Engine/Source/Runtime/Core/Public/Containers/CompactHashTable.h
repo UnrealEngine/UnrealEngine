@@ -238,6 +238,16 @@ namespace UE::Core::CompactHashTable
 
 		return IndexTypeToSizeType(NextIndex);
 	}
+
+	/*
+	 * Only remove the hash element, not the next index, this is only to be used when clearing the hash data to only hit the specific hash elements instead of writing the entirety of memory
+	 */
+	template<typename IndexType>
+	inline void RemoveHashElement(const uint32 Key, IndexType* HashData, const uint32 HashCount)
+	{
+		const uint32 HashIndex = Key & (HashCount - 1);
+		HashData[HashIndex] = (IndexType)INDEX_NONE;
+	}
 }
 
 /* Helper to lookup a type from a type size, todo: Add support for 3 byte lookup */
@@ -410,5 +420,12 @@ public:
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 		return INDEX_NONE;
+	}
+
+	UE_FORCEINLINE_HINT void RemoveHashElement(uint32 Key) const
+	{
+		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) UE::Core::CompactHashTable::RemoveHashElement(Key, (Type*)(HashData), HashCount)
+		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
+		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 	}
 };
