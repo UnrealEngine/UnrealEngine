@@ -127,13 +127,13 @@ Name | Description
 ---- | -----------
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
 `compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
-`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
-`secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
+`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
 `experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
-`tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
 `symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
+`tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
+`secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
 
 ## BuildServerConfig
 
@@ -310,12 +310,6 @@ Name | Description
 `ComputeQueueAwsMetric` | 
 `LeaseUtilizationAwsMetric` | 
 
-## ExamplePluginServerConfig
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>
-
 ## AnalyticsServerConfig
 
 Name | Description
@@ -345,11 +339,10 @@ Name | Description
 `retainDays` | `number`<br>
 `enabled` | `boolean`<br>
 
-## SecretsServerConfig
+## ExamplePluginServerConfig
 
 Name | Description
 ---- | -----------
-`withAws` | `boolean`<br>
 `enabled` | `boolean`<br>
 
 ## StorageServerConfig
@@ -404,6 +397,12 @@ Name | Description
 `AssumeRoleWebIdentity` | 
 
 ## ExperimentalServerConfig
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>
+
+## PluginServerConfig
 
 Name | Description
 ---- | -----------
@@ -470,8 +469,9 @@ Name | Description
 `excludeActions` | `string[]`<br>
 `extends` | `string[]`<br>
 
-## PluginServerConfig
+## SecretsServerConfig
 
 Name | Description
 ---- | -----------
+`withAws` | `boolean`<br>
 `enabled` | `boolean`<br>
