@@ -68,7 +68,8 @@ namespace HordeServer.Tests
 				.Enrich.FromLogContext()
 				.Enrich.WithExceptionDetails(new DestructuringOptionsBuilder()
 					.WithDefaultDestructurers()
-					.WithDestructurers(new[] { new RpcExceptionDestructurer() }))
+					.WithDestructurers([new RpcExceptionDestructurer()])
+					.WithDestructuringDepth(3))
 				.WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:w3}] {Indent}{Message:l}{NewLine}{Exception}")
 				.CreateLogger();
 		}
