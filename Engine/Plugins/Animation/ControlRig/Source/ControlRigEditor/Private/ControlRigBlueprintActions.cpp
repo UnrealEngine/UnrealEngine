@@ -160,6 +160,11 @@ void FControlRigBlueprintActions::ExtendSketalMeshToolMenu()
 		FToolMenuSection& Section = Menu->AddSection("ControlRig", LOCTEXT("ControlRigSectionName", "Control Rig"));
 		Section.AddDynamicEntry("CreateControlRig", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 		{
+			if (CVarRigVMBlueprintIndependentAssets->GetBool())
+			{
+				return;
+			}
+			
 			UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
 			if (Context)
 			{

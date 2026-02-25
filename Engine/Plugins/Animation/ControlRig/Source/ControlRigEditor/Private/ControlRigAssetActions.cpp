@@ -179,7 +179,7 @@ void FControlRigAssetActions::ExtendSketalMeshToolMenu()
 					static constexpr bool bModularRig = true;
 					InSection.AddMenuEntry(
 						"CreateControlRigAsset",
-						LOCTEXT("CreateControlRig", "Control Rig Asset"),
+						LOCTEXT("CreateControlRig", "Control Rig"),
 						LOCTEXT("CreateControlRig_ToolTip", "Creates a control rig and preconfigures it for this asset"),
 						FSlateIcon(FRigVMEditorStyle::Get().GetStyleSetName(), "RigVM", "RigVM.Unit"),
 						FExecuteAction::CreateLambda([InSelectedAssets = Context->SelectedAssets]()
@@ -204,7 +204,7 @@ void FControlRigAssetActions::ExtendSketalMeshToolMenu()
 					);
 					InSection.AddMenuEntry(
 						"CreateModularRigAsset",
-						LOCTEXT("CreateModularRig", "Modular Rig Asset"),
+						LOCTEXT("CreateModularRig", "Modular Rig"),
 						LOCTEXT("CreateModularRig_ToolTip", "Creates a modular rig and preconfigures it for this asset"),
 						FSlateIcon(FRigVMEditorStyle::Get().GetStyleSetName(), "RigVM", "RigVM.Unit"),
 						FExecuteAction::CreateLambda([InSelectedAssets = Context->SelectedAssets]()

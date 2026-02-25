@@ -603,6 +603,15 @@ UObject* UControlRigBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* I
 	return FactoryCreateNew(Class, InParent, Name, Flags, Context, Warn, NAME_None);
 }
 
+bool UControlRigBlueprintFactory::CanCreateNew() const
+{
+	if (CVarRigVMBlueprintIndependentAssets->GetBool())
+	{
+		return false;
+	}
+	return Super::CanCreateNew();
+}
+
 UControlRigBlueprint* UControlRigBlueprintFactory::CreateNewControlRigAsset(const FString& InDesiredPackagePath, const bool bModularRig)
 {
 	return FControlRigBlueprintActions::CreateNewControlRigAsset(InDesiredPackagePath, bModularRig);
