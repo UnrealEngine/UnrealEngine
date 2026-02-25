@@ -54,10 +54,7 @@ UObject* UInterchangeLevelInstanceActorFactory::GetObjectToReimport(UObject* Rei
 					FSoftObjectPath ObjectPath;
 					ensure(ActorFactoryNode->GetCustomReferenceObject(ObjectPath));
 
-					UObject* ObjectToReimport = ObjectPath.TryLoad();
-					ensure(ObjectToReimport);
-
-					return ObjectToReimport;
+					return ObjectPath.TryLoad();
 				}
 
 			}

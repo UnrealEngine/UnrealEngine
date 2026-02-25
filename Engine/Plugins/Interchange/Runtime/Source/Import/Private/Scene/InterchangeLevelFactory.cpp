@@ -159,12 +159,6 @@ namespace UE::Interchange::Private::InterchangeLevelFactory
 			return nullptr;
 		}
 
-		bool bShouldCreateLevel = false;
-		if (LevelFactoryNode->GetCustomShouldCreateLevel(bShouldCreateLevel))
-		{
-			ensure(bShouldCreateLevel);
-		}
-
 		bool bCreateWorldPartition = false;
 		LevelFactoryNode->GetCustomCreateWorldPartitionLevel(bCreateWorldPartition);
 
