@@ -177,7 +177,7 @@ namespace EyeAdaptation
 		return 1.0f / FMath::Exp2(GetCachedLightingPreExposureEV());
 	}
 
-	bool WriteWarnings(const FViewInfo& View, FScreenMessageWriter* Writer)
+	bool WriteWarnings(const FScene* Scene, const FViewInfo& View, FScreenMessageWriter* Writer)
 	{
 		// Float16 has [-14;+16] range in EV units
 		// Additionally need at least 2 stops below and 8 stops above that in order to not clip any lighting response
@@ -187,8 +187,13 @@ namespace EyeAdaptation
 
 		const float ExposureEV = FMath::Log2(1.0f / View.PreExposure);
 
-		bool bShowCachedLightingWarning = false;		
-		if (View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen)
+		bool bShowCachedLightingWarning = false;
+
+		// This warning only makes scene if scene is lit, has Lumen and it's the main view
+		if (Scene
+			&& Scene->GetWorld()->WorldType != EWorldType::EditorPreview
+			&& Scene->Lights.Num() > 0
+			&& View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen)
 		{
 			bShowCachedLightingWarning = ExposureEV < CachedLightingPreExposureMin || ExposureEV > CachedLightingPreExposureMax;
 		}

@@ -4439,7 +4439,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				const bool bStereoView = IStereoRendering::IsStereoEyeView(View);
 				const bool bGPUSkinCacheVisualzationMode = SkinCache && ViewFamily.EngineShowFlags.VisualizeGPUSkinCache && View.CurrentGPUSkinCacheVisualizationMode != NAME_None;
 				const bool bMegaLightsHasWarning = MegaLights::HasWarning(View);
-				const bool bEyeAdaptationHasWarning = EyeAdaptation::WriteWarnings(View, /*Writer*/ nullptr);
+				const bool bEyeAdaptationHasWarning = EyeAdaptation::WriteWarnings(Scene, View, /*Writer*/ nullptr);
 
 				// display a warning if an ambient cubemap uses non-angular mipmap filtering
 				bool bShowAmbientCubemapMipGenSettingsWarning = false;
@@ -4613,7 +4613,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 						if (bEyeAdaptationHasWarning)
 						{
-							EyeAdaptation::WriteWarnings(View, &Writer);
+							EyeAdaptation::WriteWarnings(Scene, View, &Writer);
 						}
 
 						if (bNaniteEnabledButNoAtomics)

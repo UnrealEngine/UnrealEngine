@@ -5,6 +5,7 @@
 #include "ScreenPass.h"
 
 class FLocalExposureParameters;
+class FScene;
 
 namespace AutoExposurePermutation
 {
@@ -23,7 +24,7 @@ namespace EyeAdaptation
 {
 	float GetCachedLightingPreExposure();
 
-	bool WriteWarnings(const FViewInfo& View, FScreenMessageWriter* Writer);
+	bool WriteWarnings(const FScene* Scene, const FViewInfo& View, FScreenMessageWriter* Writer);
 }
 
 // For converting the auto exposure to new values from 4.24 to 4.25
