@@ -548,6 +548,7 @@ public:
         , _Symbol_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Subtype)))
         , _Symbol_castable_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::CastableSubtype)))
         , _Symbol_concrete_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::ConcreteSubtype)))
+        , _Symbol_castable_concrete_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::CastableConcreteSubtype)))
         , _Symbol_tuple(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Tuple)))
         , _Symbol_break(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Break)))
         , _Symbol_import(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Import)))
@@ -13509,7 +13510,7 @@ private:
                     InnerTypes._NegativeType->GetNormalType(), 
                     SubtypeAst.GetInnerTypeAst()->GetMappedVstNode());
             }
-            else if (bConcreteSubtype)
+            if (bConcreteSubtype)
             {
                 EnqueueValidateConcreteSubtypeUsesClassOrInterface(
                     InnerTypes._NegativeType->GetNormalType(),
@@ -13524,7 +13525,7 @@ private:
             NegativeUpperBound = &_Program->GetOrCreateCastableType(*NegativeUpperBound);
             PositiveUpperBound = &_Program->GetOrCreateCastableType(*PositiveUpperBound);
         }
-        else if (bConcreteSubtype)
+        if (bConcreteSubtype)
         {
             NegativeUpperBound = &_Program->GetOrCreateConcreteType(*NegativeUpperBound);
             PositiveUpperBound = &_Program->GetOrCreateConcreteType(*PositiveUpperBound);
@@ -14219,6 +14220,11 @@ private:
             && VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
         {
             return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Concrete);
+        }
+        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_castable_concrete_subtype)
+            && VerseFN::UploadedAtFNVersion::EnableCastableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
+        {
+            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Castable | ETypeConstraintFlags::Concrete);
         }
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -18074,6 +18080,7 @@ private:
                 if (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_subtype)
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_castable_subtype) && VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion))
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_concrete_subtype) && VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
+					|| (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_castable_concrete_subtype) && VerseFN::UploadedAtFNVersion::EnableCastableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
                     || IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_tuple)
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_generator) && VerseFN::UploadedAtFNVersion::EnableGenerators(_Context._Package->_UploadedAtFNVersion)))
                 {
@@ -21062,6 +21069,7 @@ private:
     const CSymbol _Symbol_subtype;
     const CSymbol _Symbol_castable_subtype;
     const CSymbol _Symbol_concrete_subtype;
+    const CSymbol _Symbol_castable_concrete_subtype;
     const CSymbol _Symbol_tuple;
     const CSymbol _Symbol_break;
     const CSymbol _Symbol_import;

@@ -1336,16 +1336,23 @@ private:
                 }
                 const CTypeBase* SuperType = &PositiveType;
                 ETypeConstraintFlags SubtypeConstraints = ETypeConstraintFlags::None;
-                if (const CCastableType* CastablePositiveType = PositiveType.AsNullable<CCastableType>())
+                for (;;)
                 {
-                    SuperType = &CastablePositiveType->SuperType();
-                    SubtypeConstraints |= ETypeConstraintFlags::Castable;
-                }
-                
-                if (const CConcreteType* ConcretePositiveType = PositiveType.AsNullable<CConcreteType>())
-                {
-                    SuperType = &ConcretePositiveType->SuperType();
-                    SubtypeConstraints |= ETypeConstraintFlags::Concrete;
+                    const CNormalType& SuperNormalType = SuperType->GetNormalType();
+                    if (const CCastableType* CastablePositiveType = SuperNormalType.AsNullable<CCastableType>())
+                    {
+                        SuperType = &CastablePositiveType->SuperType();
+                        SubtypeConstraints |= ETypeConstraintFlags::Castable;
+                    }
+                    else if (const CConcreteType* ConcretePositiveType = SuperNormalType.AsNullable<CConcreteType>())
+                    {
+                        SuperType = &ConcretePositiveType->SuperType();
+                        SubtypeConstraints |= ETypeConstraintFlags::Concrete;
+                    }
+                    else
+                    {
+                        break;
+                    }
                 }
 
                 return GenerateForSubtypeType(SuperType, SubtypeConstraints);

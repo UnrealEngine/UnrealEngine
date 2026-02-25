@@ -36,26 +36,35 @@ const char* TypeKindAsCString(ETypeKind Type)
 
 const char* GetConstraintTypeAsCString(ETypeConstraintFlags TypeConstraints, bool bIsSubtype)
 {
-    const bool bCastableSubtype = Enum_HasAnyFlags(TypeConstraints, ETypeConstraintFlags::Castable);
-    const bool bConcreteSubtype = Enum_HasAnyFlags(TypeConstraints, ETypeConstraintFlags::Concrete);
-
+    if (Enum_HasAnyFlags(TypeConstraints, ETypeConstraintFlags::Castable))
+    {
+        if (Enum_HasAnyFlags(TypeConstraints, ETypeConstraintFlags::Concrete))
+        {
+            if (bIsSubtype)
+            {
+                return "castable_concrete_subtype";
+            }
+            return "castable_concrete_type";
+        }
+        if (bIsSubtype)
+        {
+            return "castable_subtype";
+        }
+        return "castable_type";
+    }
+    if (Enum_HasAnyFlags(TypeConstraints, ETypeConstraintFlags::Concrete))
+    {
+        if (bIsSubtype)
+        {
+            return "concrete_subtype";
+        }
+        return "concrete_type";
+    }
     if (bIsSubtype)
     {
-        return bCastableSubtype
-            ? "castable_subtype"
-            : bConcreteSubtype
-                ? "concrete_subtype"
-                : "subtype";
+        return "subtype";
     }
-    else
-    {
-        return bCastableSubtype
-            ? "castable_type"
-            : bConcreteSubtype
-                ? "concrete_type"
-                : "type";
-
-    }
+    return "type";
 }
 
 //=======================================================================================
@@ -134,13 +143,23 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
         }
 
         ETypeConstraintFlags TypeConstraints = ETypeConstraintFlags::None;
-        if (PositiveType.IsA<CCastableType>())
+        for (const CTypeBase* FlattenedType = &PositiveType;;)
         {
-            TypeConstraints |= ETypeConstraintFlags::Castable;
-        }
-        else if (PositiveType.IsA<CConcreteType>())
-        {
-            TypeConstraints |= ETypeConstraintFlags::Concrete;
+            const CNormalType& NormalType = FlattenedType->GetNormalType();
+            if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
+            {
+                TypeConstraints |= ETypeConstraintFlags::Castable;
+                FlattenedType = &CastableType->SuperType();
+            }
+            else if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
+            {
+                TypeConstraints |= ETypeConstraintFlags::Concrete;
+                FlattenedType = &ConcreteType->SuperType();
+            }
+            else
+            {
+                break;
+            }
         }
 
         const char* const KeywordString = GetConstraintTypeAsCString(TypeConstraints, true);

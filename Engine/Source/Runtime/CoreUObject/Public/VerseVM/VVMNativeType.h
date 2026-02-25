@@ -273,6 +273,18 @@ public:
 template <class T>
 using TNativeConcreteSubtype = TNativeSubtype<T, FNativeConcreteType, true>;
 
+// Support for castable and concrete types
+
+class FNativeCastableConcreteType : public FNativeType
+{
+public:
+	using FNativeType::FNativeType;
+	using FNativeType::IsTypeOf;
+};
+
+template <class T>
+using TNativeCastableConcreteSubtype = TNativeSubtype<T, FNativeCastableConcreteType, true>;
+
 template <class T, class BaseType, bool bAllowInvalid>
 inline bool TNativeSubtype<T, BaseType, bAllowInvalid>::IsValid() const
 {

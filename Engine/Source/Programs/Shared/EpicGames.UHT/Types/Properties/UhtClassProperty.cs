@@ -144,8 +144,16 @@ namespace EpicGames.UHT.Types
 
 			if (IsVerseClassType(CppForm))
 			{
-				string requiresConcreteValue = CppForm == UhtObjectCppForm.VerseConcreteType || CppForm == UhtObjectCppForm.VerseConcreteSubtype ? "true" : "false";
-				string requiresCastableValue = CppForm == UhtObjectCppForm.VerseCastableType || CppForm == UhtObjectCppForm.VerseCastableSubtype ? "true" : "false";
+				string requiresConcreteValue =
+					CppForm == UhtObjectCppForm.VerseConcreteType || CppForm == UhtObjectCppForm.VerseConcreteSubtype ||
+					CppForm == UhtObjectCppForm.VerseCastableConcreteType || CppForm == UhtObjectCppForm.VerseCastableConcreteSubtype ?
+						"true" :
+						"false";
+				string requiresCastableValue =
+					CppForm == UhtObjectCppForm.VerseCastableType || CppForm == UhtObjectCppForm.VerseCastableSubtype ||
+					CppForm == UhtObjectCppForm.VerseCastableConcreteType || CppForm == UhtObjectCppForm.VerseCastableConcreteSubtype ?
+						"true" :
+						"false";
 				builder.Append($"{requiresConcreteValue}, ");
 				builder.Append($"{requiresCastableValue}, ");
 			}
@@ -165,6 +173,8 @@ namespace EpicGames.UHT.Types
 				|| cppForm == UhtObjectCppForm.VerseConcreteSubtype
 				|| cppForm == UhtObjectCppForm.VerseCastableType
 				|| cppForm == UhtObjectCppForm.VerseCastableSubtype
+				|| cppForm == UhtObjectCppForm.VerseCastableConcreteType
+				|| cppForm == UhtObjectCppForm.VerseCastableConcreteSubtype
 				|| cppForm == UhtObjectCppForm.VerseType
 				|| cppForm == UhtObjectCppForm.VerseSubtype;
 		}
