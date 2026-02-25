@@ -130,11 +130,26 @@ struct FRemoteObjectData
 	}
 
 	/**
-	* Returns a unique FName based on its index the id tables
+	* Returns a unique FName based on its index the name tables
 	*/
-	inline FName GetName(FRemoteObjectTables::FNameIndexType IdIndex) const
+	inline FName GetName(FRemoteObjectTables::FNameIndexType NameIndex) const
 	{
-		return Tables.Names[IdIndex];
+		return Tables.Names[NameIndex];
+	}
+
+	/**
+	* Attempts to return an object name associated with a remote id. 'None' if the id does not represent an object serialized in this object data.
+	*/
+	inline FName GetName(FRemoteObjectId RemoteId) const
+	{
+		for (int32 ObjectIndex = 0; ObjectIndex < SerializedObjectHeaders.Num(); ++ObjectIndex)
+		{
+			if (GetSerializedObjectId(ObjectIndex) == RemoteId)
+			{
+				return GetName(SerializedObjectHeaders[ObjectIndex].NameIndex);
+			}
+		}
+		return FName();
 	}
 
 	// Support for iterating over serialized object ids:
