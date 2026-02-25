@@ -2,6 +2,7 @@
 
 #include <rig/EyelashConnectedVertices.h>
 #include <carbon/geometry/KdTree.h>
+#include <trio/Stream.h>
 #include <set>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
@@ -225,5 +226,36 @@ template bool ToBinaryFile(FILE* pFile, const EyelashConnectedVertices<double>& 
 
 template bool FromBinaryFile(FILE* pFile, EyelashConnectedVertices<float>& eyelashConnectedVertices);
 template bool FromBinaryFile(FILE* pFile, EyelashConnectedVertices<double>& eyelashConnectedVertices);
+
+template <class T>
+bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashConnectedVertices<T>& eyelashConnectedVertices)
+{
+    if (!stream)
+    {
+        return false;
+    }
+
+    bool success = true;
+    int32_t version;
+
+    success &= io::FromBinaryFile(stream, version);
+
+    if (success && version == 1)
+    {
+        success &= io::FromBinaryFile(stream, eyelashConnectedVertices.valid);
+        success &= io::FromBinaryFile(stream, eyelashConnectedVertices.indices);
+        success &= FromBinaryFile(stream, eyelashConnectedVertices.affine);
+        success &= io::FromBinaryFile(stream, eyelashConnectedVertices.headvIDs);
+    }
+    else
+    {
+        success = false;
+    }
+
+    return success;
+}
+
+template bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashConnectedVertices<float>& eyelashConnectedVertices);
+template bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashConnectedVertices<double>& eyelashConnectedVertices);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

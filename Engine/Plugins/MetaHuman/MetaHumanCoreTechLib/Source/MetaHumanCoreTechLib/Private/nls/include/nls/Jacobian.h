@@ -219,7 +219,7 @@ public:
     DenseJacobian(const std::shared_ptr<const DenseMatrixType>& denseMatrix, int startCol)
         : Jacobian<T>(int(denseMatrix->rows()), startCol, startCol + int(denseMatrix->cols()))
         , m_denseMatrix(denseMatrix) {}
-    virtual ~DenseJacobian() = default;
+    virtual ~DenseJacobian() {}
 
     virtual bool IsSparse() const final override { return false; }
 

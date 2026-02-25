@@ -41,7 +41,7 @@ public:
      * @param[in] InRatioThreshold Ratio threshold
      * @returns True if initialization is successful, False otherwise.
      */
-    bool Init(const std::map<std::string, OpenCVCamera>& InCalibrationInformation, double InReprojectionThreshold, double InRatioThreshold);
+    bool Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation, double InReprojectionThreshold, double InRatioThreshold);
 
     /**
      * Adds camera information
@@ -58,12 +58,14 @@ public:
      * @param[out] OutPoints3d 3D points
      * @param[out] OutCameraPoints Camera points
      * @param[out] OutPoints3dReprojected Reprojected camera points
+     * @param[out] OutVisibility Visibility of camera points
      * @returns True if successful, False otherwise
      */
     bool GetDetectedFeatures(size_t InFrame,
-                             std::vector<float>& OutPoints3d,
-                             std::vector<std::vector<float>>& OutCameraPoints,
-                             std::vector<std::vector<float>>& OutPoints3dReprojected);
+                             std::vector<double>& OutPoints3d,
+                             std::vector<std::vector<double>>& OutCameraPoints,
+                             std::vector<std::vector<double>>& OutPoints3dReprojected,
+                             std::vector<std::vector<bool>>& OutVisibility);
 
     /**
      * Provides the detected feature for an array of frames
@@ -71,12 +73,14 @@ public:
      * @param[out] OutPoints3d 3D points
      * @param[out] OutCameraPoints Camera points
      * @param[out] OutPoints3dReprojected Reprojected camera points
+     * @param[out] OutVisibility Visibility of camera points
      * @returns True if successful, False otherwise
      */
     bool GetDetectedFeatures(const std::vector<size_t>& InFrames,
-                             std::map<size_t, std::vector<float>>& OutPoints3d,
-                             std::map<size_t, std::vector<std::vector<float>>>& OutCameraPoints,
-                             std::map<size_t, std::vector<std::vector<float>>>& OutPoints3dReprojected);
+                             std::map<size_t, std::vector<double>>& OutPoints3d,
+                             std::map<size_t, std::vector<std::vector<double>>>& OutCameraPoints,
+                             std::map<size_t, std::vector<std::vector<double>>>& OutPoints3dReprojected,
+                             std::map<size_t, std::vector<std::vector<bool>>>& OutVisibility);
 
     /**
      * Detects the matching features for a single frame

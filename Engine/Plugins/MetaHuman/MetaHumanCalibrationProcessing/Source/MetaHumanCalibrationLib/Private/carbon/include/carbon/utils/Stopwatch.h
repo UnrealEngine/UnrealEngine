@@ -20,7 +20,8 @@ class Stopwatch {
         Stopwatch() : m_tick(Timer::now()) {
         }
 
-        ~Stopwatch() = default; 
+        ~Stopwatch() {
+        }
 
         /**
             Tick the stopwatch - start counting anew.

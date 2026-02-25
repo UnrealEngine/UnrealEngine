@@ -38,7 +38,8 @@ public class MetaHumanCalibrationLib : ModuleRules
 			Path.Combine(ModuleDirectory, "Private/nls/include"),
 			Path.Combine(ModuleDirectory, "Private/calib/include"),
 			Path.Combine(ModuleDirectory, "Private/rig/include"),
-			Path.Combine(ModuleDirectory, "Private/robustfeaturematcher/include")
+			Path.Combine(ModuleDirectory, "Private/robustfeaturematcher/include"),
+			Path.Combine(ModuleDirectory, "Private/resourceloader/include")
 		});
 
 		PrivateDefinitions.Add("TITAN_DYNAMIC_API");

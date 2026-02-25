@@ -16,6 +16,7 @@
 #include <nls/geometry/Mesh.h>
 #include <nls/geometry/LodGeneration.h>
 #include <nrr/VertexWeights.h>
+#include <nrr/PatchBlendModel.h>
 #include <dna/Reader.h>
 #include <dna/Writer.h>
 
@@ -35,6 +36,17 @@ struct Constraint2D
 
 // <projection matrix, list of constraints>
 using ViewportConstraints2D = std::pair<Eigen::Matrix4f, std::vector<Constraint2D>>;
+
+template <class T> class Mesh;
+
+struct SolveTarget {
+    std::shared_ptr<const Mesh<float>> targetMesh;
+    std::vector<std::pair<int, Eigen::Vector3f>> keypointCorrespondences;
+    std::vector<std::pair<int, Eigen::Vector3f>> jointCorrespondences;
+    std::vector<ViewportConstraints2D> viewportConstraints2D;
+
+    bool HasTargetMesh() const { return targetMesh != nullptr; }
+};
 
 class BodyShapeEditor
 {
@@ -128,9 +140,11 @@ public:
             float keypoint = 0.0f;
             float joint = 10.0f;
             float constraint2D = 8.67f;
+            float collision = 0.0f;
             struct {
                 float globalControls = 0.086f;
-                float localControls = 0.155f;
+                float shapeControls = 0.155f;
+                float proportionsControls = 0.155f;
                 float pose = 0.301f;
             } regularization;
         } weights;
@@ -143,6 +157,8 @@ public:
             int vertexIterations = 2;
             float vertexReg = 1e-4f;
             float vertexEpsilon = 1e-4f;
+
+            Eigen::VectorXf vertexMask;
         };
 
         RefinementSettings refinement;
@@ -161,22 +177,39 @@ public:
 
         bool enforceAnatomicalPose = false;
         bool solveForPose = true;
+        bool useSymmetry = true;
+
+        struct FaceSettings {
+            float modelRegularization = 0.01f;
+            float patchSmoothness = 0.001f;
+            int iterations = 3;
+        } face;
     };
+
+
+    void SetFacePatchBlendModel(std::shared_ptr<PatchBlendModel<float>> facePatchModel);
 
     Vector<float> SolveForArbitraryMeshWithICP(
         State& state,
-        const Mesh<float>& targetMesh,
-        const std::vector<std::pair<int, Eigen::Vector3f>>& keypointCorrespondences,
+        const SolveTarget& target,
         const SolveConfiguration& options,
         av::ConstArrayView<float> inJointRotations = {},
         const std::vector<int>& lockedControlIndices = {},
-        const std::vector<std::pair<int, Eigen::Vector3f>>& jointCorrespondences = {},
-        const std::vector<ViewportConstraints2D>& viewportConstraints2D = {},
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
                                         const Eigen::Matrix<float, 3, -1>&,
                                         int,
                                         float,
                                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
+
+    void SolveFace(
+        State& state,
+        const SolveTarget& target,
+        const SolveConfiguration& options,
+        IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
+                                       const Eigen::Matrix<float, 3, -1>&,
+                                       int,
+                                       float,
+                                       std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
     static bool SaveSolverConfiguration(const SolveConfiguration& config, const std::string& filePath);
 
@@ -185,7 +218,7 @@ public:
 
     void RefineVertices(
         State& state,
-        const Mesh<float>& targetMesh,
+        const SolveTarget& target,
         const SolveConfiguration::RefinementSettings& refinementSettings);
 
     void SetNeutralJointRotations(State& state, av::ConstArrayView<float> inJointRotations);
@@ -196,6 +229,8 @@ public:
     void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh);
     
     void ResetPoseGuiControls(State& State);
+
+    void ResetFaceState(State& State);
 
     const BodyJointEstimator& JointEstimator();
 
@@ -236,6 +271,12 @@ public:
 
     //! Get the mesh triangle indices for LOD
     const Eigen::Matrix<int, 3, -1>& GetMeshTriangles(int lod) const;
+
+    //! Get the names of all available part weights (masks)
+    std::vector<std::string> GetPartWeightNames() const;
+
+    //! Get a specific part weight by name, returns nullptr if not found
+    const VertexWeights<float>* GetPartWeight(const std::string& name) const;
 
 private:
     void UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, const Eigen::VectorXf& joints, std::shared_ptr<BodyGeometry<float>> poseLogic, std::shared_ptr<BodyLogic<float>> poseGeometry) const;
@@ -287,9 +328,9 @@ public:
 
     bool GetApplyFloorOffset() const;
     void SetApplyFloorOffset(bool floorOffset);
-	
-	bool GetEvaluatePose() const;
-	void SetEvaluatePose(bool evaluatePose);
+
+    bool GetEvaluatePose() const;
+    void SetEvaluatePose(bool evaluatePose);
 
     void SetGuiControls(const Eigen::VectorXf& guiControls);
     const Eigen::VectorXf& GetGuiControls() const;
@@ -298,6 +339,12 @@ public:
     void SetLockedControlIndices(const std::vector<int>& indices);
     void ClearLockedControls();
     const std::vector<int>& GetLockedControlIndices() const;
+
+    PatchBlendModel<float>::State* GetFaceState();
+    const PatchBlendModel<float>::State* GetFaceState() const;
+
+    float GetFaceBlend() const;
+    void SetFaceBlend(float blend);
 
 public:
     State(State&&) = delete;

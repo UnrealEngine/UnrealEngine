@@ -61,7 +61,7 @@ JsonElement FlattenJson(const JsonElement& jsonIn, const std::string& baseDir)
         case JsonElement::JsonType::String:
         {
             const std::string possibleFilename = makeAbsolute(jsonIn.String());
-            if (!jsonIn.String().empty() && std::filesystem::exists(possibleFilename))
+            if (!jsonIn.String().empty() && FileExists(possibleFilename))
             {
                 const std::string fileContent = ReadFile(possibleFilename);
                 if (StringEndsWith(possibleFilename, ".json"))

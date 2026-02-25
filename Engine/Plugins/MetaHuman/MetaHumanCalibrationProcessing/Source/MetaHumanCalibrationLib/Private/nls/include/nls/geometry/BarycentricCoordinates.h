@@ -5,6 +5,10 @@
 #include <carbon/Common.h>
 #include <nls/math/Math.h>
 #include <nls/serialization/BinarySerialization.h>
+#include <trio/Stream.h>
+#include <terse/archives/binary/InputArchive.h>
+
+namespace trio { class BoundedIOStream; }
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -97,6 +101,9 @@ public:
     template <class T2, int C2>
     friend bool FromBinaryFile(FILE* pFile, BarycentricCoordinates<T2, C2>& bcs);
 
+    template <class T2, int C2>
+    friend bool FromBinaryFile(trio::BoundedIOStream* stream, BarycentricCoordinates<T2, C2>& bcs);
+
 private:
     static constexpr int32_t m_version = 1;
     Eigen::Vector<int, C> m_indices;
@@ -154,5 +161,30 @@ bool FromBinaryFile(FILE* pFile, BarycentricCoordinates<T, C>& bcs)
     return success;
 }
 
+template <typename T, int C = 3>
+bool FromBinaryFile(trio::BoundedIOStream* stream, BarycentricCoordinates<T, C>& bcs)
+{
+    if (!stream)
+    {
+        return false;
+    }
+
+    bool success = true;
+    int32_t version;
+
+    success &= io::FromBinaryFile(stream, version);
+
+    if (success && version == 1)
+    {
+        success &= io::FromBinaryFile(stream, bcs.m_indices);
+        success &= io::FromBinaryFile(stream, bcs.m_weights);
+    }
+    else
+    {
+        success = false;
+    }
+
+    return success;
+}
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
