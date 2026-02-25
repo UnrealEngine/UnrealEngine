@@ -312,7 +312,7 @@ void AddReferentialTWS(float3 Pos, float3 T, float3 B, float3 N, float Scale = 1
 	AddReferentialTWS(InitShaderPrintContext(), Pos, T, B, N, Scale);
 }
 void AddReferential(float3 Pos, float3x3 InM, float Scale = 1) 
-{	
+{
 	AddReferential(InitShaderPrintContext(), Pos, InM, Scale);
 }
 void AddReferential(float4x4 InM, float Scale = 1) 
