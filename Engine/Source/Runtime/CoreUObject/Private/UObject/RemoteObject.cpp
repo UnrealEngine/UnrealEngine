@@ -1176,10 +1176,10 @@ namespace
 	*/
 	FString GetUObjectBasePathNameSafe(UObjectBase* InObject, const TCHAR* InName, const TCHAR* InOuterPathName)
 	{
-		FString Result;		
+		FString Result;
 		if (InObject)
 		{
-			FStringBuilderBase ObjectPathBuilder;
+			TStringBuilder<256> ObjectPathBuilder;
 			if (InObject->GetOuter())
 			{
 				ObjectPathBuilder << InObject->GetOuter()->GetPathName();
@@ -1194,7 +1194,7 @@ namespace
 				ObjectPathBuilder << SUBOBJECT_DELIMITER_CHAR;
 			}
 			ObjectPathBuilder << InName;
-			Result += FStringView(ObjectPathBuilder);
+			Result += ObjectPathBuilder.ToView();
 		}
 		else
 		{

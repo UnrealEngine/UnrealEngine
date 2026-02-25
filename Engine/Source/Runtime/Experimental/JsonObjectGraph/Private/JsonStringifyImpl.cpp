@@ -522,11 +522,10 @@ FUtf8String FJsonStringifyImpl::WriteObjectReference(const UObject* ForObject) c
 	// Encode objects with the long standing pathname convention, we can
 	// encode a basis in the buffer to give users options when an asset
 	// is moved on the filesystem:
-	FUtf8StringBuilderBase Reference;
+	TUtf8StringBuilder<256> Reference;
 	Reference << UE_JSON_OBJECT_REF_PREFIX;
 	Reference << ForObject->GetPathName();
-
-	return Reference.ToString();
+	return FUtf8String(Reference);
 }
 
 FUtf8String FJsonStringifyImpl::WriteFieldReference(const FField* Value) const
@@ -538,11 +537,10 @@ FUtf8String FJsonStringifyImpl::WriteFieldReference(const FField* Value) const
 
 	// identical convention for FField as above, albeit with a fieldref prefix
 	// instead of a uobject:
-	FUtf8StringBuilderBase Reference;
+	TUtf8StringBuilder<256> Reference;
 	Reference << UE_JSON_FIELD_REF_PREFIX;
 	Reference << Value->GetPathName();
-
-	return Reference.ToString();
+	return FUtf8String(Reference);
 }
 
 void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, const void* DefaultContainer, const FProperty* Property)

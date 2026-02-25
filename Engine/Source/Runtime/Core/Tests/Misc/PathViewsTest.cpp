@@ -617,7 +617,7 @@ TEST_CASE_NAMED(FPathViewsAncestorTest, "System::Core::Misc::PathViews::IterateA
 		FPathViews::IterateAncestors(InPath, [&Ancestors](FStringView Comp) { Ancestors.Add(Comp); return true; });
 		if (!Algo::Compare(Ancestors, ExpectedAncestors))
 		{
-			FStringBuilderBase Builder;
+			TStringBuilder<256> Builder;
 			Builder << TEXT("Incorrect ancestors splitting ") << InPath << TEXT("- got ") << Ancestors.Num() << TEXT(", expected ") << ExpectedAncestors.Num();
 			Builder << LINE_TERMINATOR TEXT("Got ancestors      (");
 			Builder.Join(Ancestors, TEXT(","));

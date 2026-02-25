@@ -3321,7 +3321,7 @@ void GlobalBeginCompileShader(
 
 	if (GDumpShaderDebugInfoBindless)
 	{
-		FStringBuilderBase Builder;
+		TStringBuilder<32> Builder;
 		Builder.Append("Bindless");
 
 		switch (FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform))

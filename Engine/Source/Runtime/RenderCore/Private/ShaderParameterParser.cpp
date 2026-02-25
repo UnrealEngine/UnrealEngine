@@ -1151,7 +1151,7 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 	// Generate the root cbuffer content.
 	if (RootParametersStructure && bMoveGlobalsToRootCB)
 	{
-		FStringBuilderBase ConstantBufferMembers;
+		TStringBuilder<0> ConstantBufferMembers;
 		bool bNeedDescriptorRangeType = false;
 
 		IterateShaderParameterMembers(
@@ -1216,7 +1216,7 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 
 		if (ConstantBufferMembers.Len() > 0)
 		{
-			FStringBuilderBase ConstantBufferCode;
+			TStringBuilder<0> ConstantBufferCode;
 
 			// Hack-ish approach to make sure the descriptor range type is defined before the constant buffer.
 			if (bNeedDescriptorRangeType)

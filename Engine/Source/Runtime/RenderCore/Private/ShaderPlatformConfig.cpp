@@ -101,7 +101,7 @@ void FShaderPlatformConfig::FPlatformConfig::Initialize(EShaderPlatform InShader
 
 	SetDefaultValues();
 
-	FStringBuilderBase SectionName;
+	TStringBuilder<64> SectionName;
 	if (const FConfigSection* Section = UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlatform(InShaderPlatform, SectionName))
 	{
 		ConfigSectionName = SectionName;

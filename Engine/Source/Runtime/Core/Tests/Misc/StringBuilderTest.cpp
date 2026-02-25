@@ -65,29 +65,11 @@ TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 		STATIC_REQUIRE(TIsContiguousContainer<TWideStringBuilder<128>>::Value);
 	}
 
-	SECTION("Empty Base")
-	{
-		FStringBuilderBase Builder;
-		CHECK(Builder.Len() == 0);
-		CHECK(Builder == TEXTVIEW(""));
-		CHECK(**Builder == TEXT('\0'));
-	}
-
 	SECTION("Empty with Buffer")
 	{
 		TStringBuilder<16> Builder;
 		CHECK(Builder.Len() == 0);
 		CHECK(Builder == TEXTVIEW(""));
-	}
-
-	SECTION("Append Char to Base")
-	{
-		FStringBuilderBase Builder;
-		Builder.AppendChar(TEXT('A'));
-		CHECK(Builder.Len() == 1);
-		CHECK(Builder == TEXTVIEW("A"));
-		CHECK_FALSE(Builder.GetData() == FStringBuilderBase().GetData());
-		CHECK(**Builder == TEXT('A'));
 	}
 
 	SECTION("Append Char")

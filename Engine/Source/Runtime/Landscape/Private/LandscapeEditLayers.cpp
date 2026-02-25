@@ -5243,7 +5243,7 @@ void ALandscape::OnDirtyWeightmap(FTextureToComponentHelper const& MapHelper, UT
 							static const TCHAR* Channels = TEXT("RGBA");
 							int32 NumDifferentPixels = 0;
 							uint8 MaxDiff = 0;
-							FStringBuilderBase StrBuilder;
+							TStringBuilder<0> StrBuilder;
 							FIntPoint MaxDiffUV(ForceInit);
 							for (int32 V = 0; V < SizeV; ++V)
 							{
@@ -5382,7 +5382,7 @@ void ALandscape::OnDirtyHeightmap(FTextureToComponentHelper const& MapHelper, UT
 				FIntPoint MaxHeightDiffUV(ForceInit);
 				uint8 MaxNormalDiff = 0;
 				FIntPoint MaxNormalDiffUV(ForceInit);
-				FStringBuilderBase StrBuilder;
+				TStringBuilder<0> StrBuilder;
 				const FColor* OldDataStartPtr = InOldData + (HeightmapOffsetY * SizeU + HeightmapOffsetX);
 				const FColor* NewDataStartPtr = InNewData + (HeightmapOffsetY * SizeU + HeightmapOffsetX);
 				for (int32 V = 0; V < ComponentWidth; ++V)

@@ -359,7 +359,7 @@ void UEdGraphNode::DiffProperties(UStruct* StructA, UStruct* StructB, uint8* Dat
 			// Only bother setting up the display data if we're storing the result
 			if (Results.CanStoreResults())
 			{
-				FStringBuilderBase StringBuilder;
+				TStringBuilder<256> StringBuilder;
 				for (int DifferingIndex = 0; DifferingIndex < DifferingSubProperties.Num(); DifferingIndex++)
 				{
 					StringBuilder += DifferingSubProperties[DifferingIndex].ToDisplayName();

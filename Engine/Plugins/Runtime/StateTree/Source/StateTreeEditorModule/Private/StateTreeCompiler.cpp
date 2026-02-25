@@ -260,7 +260,7 @@ namespace UE::StateTree::Compiler
 		ScanLevelActorReferences(InstanceView, LevelActors);
 		if (!LevelActors.IsEmpty())
 		{
-			FStringBuilderBase AllActorsString;
+			TStringBuilder<256> AllActorsString;
 			for (const AActor* Actor : LevelActors)
 			{
 				if (AllActorsString.Len() > 0)

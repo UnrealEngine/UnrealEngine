@@ -25,9 +25,9 @@ FStringBuilderBase& ToHex(FMemoryView Memory, FStringBuilderBase& Out)
 
 FString ToHex(FMemoryView Memory)
 {
-	FStringBuilderBase Sb;
+	TStringBuilder<256> Sb;
 	ToHex(Memory, Sb);
-	return Sb.ToString();
+	return FString(Sb);
 }
 
 } // namesapce UE::GenericHash

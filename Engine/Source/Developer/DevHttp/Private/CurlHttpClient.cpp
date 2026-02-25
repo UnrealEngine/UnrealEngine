@@ -8,6 +8,7 @@
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Containers/LockFreeList.h"
 #include "Containers/StringView.h"
+#include "Containers/Utf8String.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
 #include "Logging/StructuredLog.h"
@@ -157,7 +158,7 @@ public:
 private:
 	const FCbObjectId SessionId = FApp::GetSessionObjectId();
 	std::atomic<uint32> RequestId = 1;
-	FUtf8StringBuilderBase UserAgent;
+	FUtf8String UserAgent;
 };
 
 class FCurlHttpConnectionPool final : public IHttpConnectionPool
@@ -274,7 +275,7 @@ private:
 #endif
 
 	EHttpMethod Method;
-	FAnsiStringBuilderBase Uri;
+	FAnsiString Uri;
 	FAnsiString UnixSocketPath;
 	FCurlHttpClient& Client;
 	FCurlHttpHeaders Headers;
@@ -336,7 +337,7 @@ private:
 
 	static EHttpErrorCode ConvertErrorCode(CURLcode Code);
 
-	FAnsiStringBuilderBase Uri;
+	FAnsiString Uri;
 	EHttpMethod Method;
 	bool bHasBody = false;
 	EHttpErrorCode ErrorCode = EHttpErrorCode::Unknown;
@@ -371,8 +372,9 @@ private:
 FCurlHttpManager::FCurlHttpManager()
 {
 	// User-Agent: UnrealEngine/X.Y.Z-<CL> (<Platform>; <Config> <TargetType>; <BranchName>) <AppName>[CommandletName] (<ProjectName>)
+	TUtf8StringBuilder<256> UserAgentBuilder;
 	const FEngineVersion& Version = FEngineVersion::Current();
-	UserAgent << ANSITEXTVIEW("User-Agent: UnrealEngine/")
+	UserAgentBuilder << ANSITEXTVIEW("User-Agent: UnrealEngine/")
 		<< Version.GetMajor() << '.' << Version.GetMinor() << '.' << Version.GetPatch() << '-' << Version.GetChangelist()
 		<< ANSITEXTVIEW(" (") << FPlatformProperties::PlatformName()
 		<< ANSITEXTVIEW("; ") << LexToString(FApp::GetBuildConfiguration()) << ' ' << LexToString(FApp::GetBuildTargetType())
@@ -384,14 +386,14 @@ FCurlHttpManager::FCurlHttpManager()
 		FString CommandletName;
 		FParse::Value(FCommandLine::Get(), TEXT("Run="), CommandletName);
 		CommandletName.ToLowerInline();
-		UserAgent << '[' << CommandletName << ']';
+		UserAgentBuilder << '[' << CommandletName << ']';
 	}
 
 	if (FApp::HasProjectName() && FApp::GetName() != FApp::GetProjectName())
 	{
-		UserAgent << ANSITEXTVIEW(" (") << FApp::GetProjectName() << ')';
+		UserAgentBuilder << ANSITEXTVIEW(" (") << FApp::GetProjectName() << ')';
 	}
-	UserAgent.ToString();
+	UserAgent = UserAgentBuilder;
 }
 
 THttpUniquePtr<IHttpConnectionPool> FCurlHttpManager::CreateConnectionPool(const FHttpConnectionPoolParams& Params)
@@ -402,7 +404,7 @@ THttpUniquePtr<IHttpConnectionPool> FCurlHttpManager::CreateConnectionPool(const
 void FCurlHttpManager::SetDefaultOptions(CURL* Curl, FCurlHttpHeaders& Headers)
 {
 	curl_easy_setopt(Curl, CURLOPT_NOSIGNAL, 1L);
-	curl_easy_setopt(Curl, CURLOPT_USERAGENT, UserAgent.GetData());
+	curl_easy_setopt(Curl, CURLOPT_USERAGENT, *UserAgent);
 
 	Headers.AddHeader(*WriteToAnsiString<64>(ANSITEXTVIEW("UE-IsBuildMachine: "), GIsBuildMachine));
 	Headers.AddHeader(*WriteToAnsiString<64>(ANSITEXTVIEW("UE-Session: "), SessionId));
@@ -774,15 +776,14 @@ void FCurlHttpRequest::SetDefaultOptions()
 void FCurlHttpRequest::CheckIdle(const TCHAR* FunctionName)
 {
 	checkf(!Response.load(std::memory_order_relaxed),
-		TEXT("%.*hs %.*hs: %s requires the request to be idle."),
-		LexToString(Method).Len(), LexToString(Method).GetData(), Uri.Len(), Uri.GetData(), FunctionName);
+		TEXT("%.*hs %hs: %s requires the request to be idle."),
+		LexToString(Method).Len(), LexToString(Method).GetData(), *Uri, FunctionName);
 }
 
 void FCurlHttpRequest::SetUri(const FAnsiStringView InUri)
 {
 	CheckIdle(TEXT("SetUri"));
-	Uri.Reset();
-	Uri.Append(InUri);
+	Uri = InUri;
 	curl_easy_setopt(Curl, CURLOPT_URL, *Uri);
 }
 
@@ -1021,7 +1022,7 @@ FCurlHttpResponse::FCurlHttpResponse(CURL* InCurl, EHttpMethod InMethod, FAnsiSt
 	// Release() is called by Destroy().
 	AddRef();
 
-	Uri.Append(InUri);
+	Uri = InUri;
 	checkf(Receiver, TEXT("Receiver must not be null for %s"), *WriteToString<256>(*this));
 
 	curl_easy_setopt(Curl, CURLOPT_ERRORBUFFER, ErrorBuffer);

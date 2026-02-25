@@ -140,7 +140,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FString FStateTreeBindableStructDesc::ToString() const
 {
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 
 	Result += *UEnum::GetDisplayValueAsText(DataSource).ToString();
 	Result += TEXT(" '");
@@ -151,7 +151,7 @@ FString FStateTreeBindableStructDesc::ToString() const
 	Result += Name.ToString();
 	Result += TEXT("'");
 
-	return Result.ToString();
+	return FString(Result);
 }
 
 //----------------------------------------------------------------//

@@ -276,8 +276,7 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 		HostBuilder.AddFromString(Settings.GetHost());
 		if (HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency))
 		{
-			EffectiveDomain.Reset();
-			EffectiveDomain.Append(ResolvedHost);
+			EffectiveDomain = ResolvedHost;
 
 			EDesktopLoginInteractionLevel InteractionLevel = bAllowInteractive ? EDesktopLoginInteractionLevel::Interactive : EDesktopLoginInteractionLevel::None;
 			if (AcquireAccessToken(InteractionLevel))
@@ -304,8 +303,7 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 		else
 		{
 			// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
-			EffectiveDomain.Reset();
-			EffectiveDomain.Append(ResolvedHost);
+			EffectiveDomain = ResolvedHost;
 
 			FString HostCandidates = HostBuilder.GetHostCandidatesString();
 			const FString MessageString = FString::Printf(TEXT("Unable to resolve best host candidate to use. Most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), *HostCandidates );
@@ -1037,8 +1035,8 @@ FBuildServiceInstance::GetAccessToken() const
 FString
 FBuildServiceInstance::AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const
 {
-	return FString::Printf(TEXT("%s --host %s --access-token \"%s\""),
-			InCommandLineArgs, *WriteToString<64>(EffectiveDomain), *GetAccessToken());
+	return FString::Printf(TEXT("%s --host %hs --access-token \"%s\""),
+			InCommandLineArgs, *EffectiveDomain, *GetAccessToken());
 }
 
 bool
@@ -1188,8 +1186,8 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		{
 		case FBuildTransfer::EType::Files:
 			DestinationDirectory = FPaths::ConvertRelativePathToFull(State->Destination);
-			CommandLineBuilder.Append(FString::Printf(TEXT("builds download --log-progress --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
-				*WriteToString<64>(EffectiveDomain), *DestinationDirectory, *State->Namespace, *State->Bucket,
+			CommandLineBuilder.Append(FString::Printf(TEXT("builds download --log-progress --host %hs --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
+				*EffectiveDomain, *DestinationDirectory, *State->Namespace, *State->Bucket,
 				*WriteToString<64>(State->BuildId),
 				State->IncludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --wildcard \""), State->IncludeFilter, TEXT("\"")),
 				State->ExcludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --exclude-wildcard \""), State->ExcludeFilter, TEXT("\"")),
@@ -1329,8 +1327,8 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					InvokeZenUtilitySync(FString::Printf(TEXT("oplog-create --project \"%s\" --oplog \"%s\""),
 						*DestinationProjectId, *DestinationOplogId));
 				}
-				CommandLineBuilder.Append(FString::Printf(TEXT("oplog-import %s %s --builds %s --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
-					*DestinationProjectId, *DestinationOplogId, *WriteToString<64>(EffectiveDomain),
+				CommandLineBuilder.Append(FString::Printf(TEXT("oplog-import %s %s --builds %hs --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
+					*DestinationProjectId, *DestinationOplogId, *EffectiveDomain,
 					*State->Namespace, *State->Bucket,
 					*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename));
 

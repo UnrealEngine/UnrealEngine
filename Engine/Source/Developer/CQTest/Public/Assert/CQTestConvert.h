@@ -10,7 +10,7 @@
 
 namespace CQTestConvert
 {
-	using PrintStream = FStringBuilderBase;
+	using PrintStream = TStringBuilder<64>;
 }
 
 namespace

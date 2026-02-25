@@ -2221,7 +2221,7 @@ void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context)
 	// Append world references so we can perform changelists validations without loading it
 	if (WorldExternalActorReferences.Num())
 	{
-		FStringBuilderBase StringBuilder;
+		TStringBuilder<256> StringBuilder;
 		for (const ActorsReferencesUtils::FActorReference& ActorReference : WorldExternalActorReferences)
 		{
 			StringBuilder.Append(ActorReference.Actor->GetActorGuid().ToString(EGuidFormats::Short));
@@ -2230,7 +2230,7 @@ void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context)
 		StringBuilder.RemoveSuffix(1);
 
 		static const FName NAME_WorldExternalActorsReferences("WorldExternalActorsReferences");
-		Context.AddTag(FAssetRegistryTag(NAME_WorldExternalActorsReferences, StringBuilder.ToString(), FAssetRegistryTag::TT_Hidden));
+		Context.AddTag(FAssetRegistryTag(NAME_WorldExternalActorsReferences, FString(StringBuilder), FAssetRegistryTag::TT_Hidden));
 
 		WorldExternalActorReferences.Empty();
 	}

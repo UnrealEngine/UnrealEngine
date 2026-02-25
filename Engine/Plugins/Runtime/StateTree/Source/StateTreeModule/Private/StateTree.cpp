@@ -1582,7 +1582,7 @@ void UStateTree::CompileIfChanged()
 #if WITH_EDITOR || WITH_STATETREE_DEBUG
 FString UStateTree::DebugInternalLayoutAsString() const
 {
-	FStringBuilderBase DebugString;
+	TStringBuilder<0> DebugString;
 	DebugString << TEXT("StateTree (asset: '");
 	GetFullName(DebugString);
 	DebugString << TEXT("')\n");
@@ -1852,7 +1852,7 @@ FString UStateTree::DebugInternalLayoutAsString() const
 		}
 	}
 
-	return DebugString.ToString();
+	return FString(DebugString);
 }
 #endif // WITH_EDITOR || WITH_STATETREE_DEBUG
 

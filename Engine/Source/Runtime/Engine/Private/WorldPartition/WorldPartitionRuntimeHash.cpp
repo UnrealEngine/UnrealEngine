@@ -580,10 +580,10 @@ int32 UWorldPartitionRuntimeHash::GetDataLayersStreamingPriority(const TArray<co
 	}
 
 #if !NO_LOGGING
-	if (bDetectedMismatch)
+	if (bDetectedMismatch && UE_LOG_ACTIVE(LogWorldPartition, Log))
 	{
-		FStringBuilderBase HighestPriorityLayers;
-		FStringBuilderBase MismatchedLayers;
+		TStringBuilder<0> HighestPriorityLayers;
+		TStringBuilder<0> MismatchedLayers;
 		for (const UDataLayerInstance* DataLayerInstance : InCellDataLayerInstances)
 		{
 			if (StreamingPriority == DataLayerInstance->GetStreamingPriority())

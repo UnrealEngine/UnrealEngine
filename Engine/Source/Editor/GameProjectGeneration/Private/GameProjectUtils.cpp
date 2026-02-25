@@ -939,7 +939,7 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 					{
 						auto CombineStrings = [](const TArray<FString>& Strings) -> FString
 							{
-								FStringBuilderBase Output;
+								TStringBuilder<64> Output;
 								const int32 LastIndex = Strings.Num() - 1;
 								for (int32 I = 0; I <= LastIndex; ++I)
 								{
@@ -949,7 +949,7 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 										Output += TEXT(", ");
 									}
 								}
-								return Output.ToString();
+								return FString(Output);
 							};
 
 						UE_LOG(LogGameProjectGeneration, Log, TEXT("Project %s requires update. Plugin %s SupportedTargetPlatforms value in project descriptor (%s) differs from value in plugin descriptor (%s) "),

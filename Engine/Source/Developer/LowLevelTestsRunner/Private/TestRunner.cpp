@@ -72,7 +72,7 @@ public:
 
 private:
 	TArray<const ANSICHAR*> CatchArgs;
-	FStringBuilderBase ExtraArgs;
+	TStringBuilder<0> ExtraArgs;
 	FTestRunnerOutputDeviceError ErrorOutputDevice;
 	bool bGlobalSetup = true;
 	bool bLogOutput = false;

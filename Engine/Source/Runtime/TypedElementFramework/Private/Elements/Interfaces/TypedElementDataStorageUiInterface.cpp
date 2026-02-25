@@ -429,7 +429,7 @@ UE::Editor::DataStorage::IUiProvider::FPurposeID UE::Editor::DataStorage::IUiPro
 FName UE::Editor::DataStorage::IUiProvider::FPurposeInfo::ToString() const
 {
 	// Create the unique ID from the purpose by combining the namespace, name and frame
-	FStringBuilderBase PurposeIDBuilder;
+	TStringBuilder<256> PurposeIDBuilder;
 
 	if (!Namespace.IsNone())
 	{

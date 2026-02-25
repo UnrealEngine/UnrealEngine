@@ -365,7 +365,7 @@ void FNDCAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 		//This variable is not present in the NDC. If it was required then warn and/or ensure if appropriate.
 		if (NDCCVars::MissingNDCAccessorMode >= 1)
 		{
-			FStringBuilderBase ErrorBuilder;
+			TStringBuilder<0> ErrorBuilder;
 			ErrorBuilder.Appendf(TEXT("Niagara Data Channel being accessed from C++ is missing expected required variables.\nNDC:%s\nVariables:\n"), *GetNameSafe(DataChannel->GetAsset()));
 			for(FNiagaraVariableBase& MissingVar : MissingVars)
 			{
@@ -376,7 +376,7 @@ void FNDCAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 			{
 				ErrorBuilder << *NDCVar.GetType().GetName() << TEXT(" ") << NDCVar.GetName() << TEXT("\n");
 			}
-			UE_LOG(LogNiagara, Warning, TEXT("%s"), ErrorBuilder.ToString());
+			UE_LOG(LogNiagara, Warning, TEXT("%s"), *ErrorBuilder);
 		}
 		
 		if (NDCCVars::MissingNDCAccessorMode == 2)

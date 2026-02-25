@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/AnsiString.h"
 #include "Containers/CircularBuffer.h"
 #include "Containers/Map.h"
 #include "Containers/MpscQueue.h"
@@ -231,7 +232,7 @@ private:
 	std::atomic<bool> bBuildTransferThreadStopping = false;
 
 	FServiceSettings Settings;
-	FAnsiStringBuilderBase EffectiveDomain;
+	FAnsiString EffectiveDomain;
 };
 
 bool LoadFromCompactBinary(FCbFieldView Field, FBuildServiceInstance::FBuildRecord& OutBuildRecord);

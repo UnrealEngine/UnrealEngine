@@ -980,11 +980,11 @@ const FName& FControlRigReplayTracks::GetTrackName(const FRigElementKey& InEleme
 	{
 		return *ExistingTrackName;
 	}
-	FStringBuilderBase Builder;
+	TStringBuilder<256> Builder;
 	Builder.Append(InElementKey.ToString());
 	Builder.AppendChar(TEXT(':'));
 	Builder.Append(InMetadataName.ToString());
-	const FName TrackName = Builder.ToString();
+	const FName TrackName(Builder);
 	return MetadataToTrackName.Add(MetadataKey, TrackName);
 }
 
@@ -995,10 +995,10 @@ const FName& FControlRigReplayTracks::GetTrackName(const FProperty* InProperty) 
 	{
 		return *ExistingTrackName;
 	}
-	FStringBuilderBase Builder;
+	TStringBuilder<256> Builder;
 	Builder.Append(TEXT("Variable:"));
 	Builder.Append(InProperty->GetName());
-	const FName TrackName = Builder.ToString();
+	const FName TrackName(Builder);
 	return PropertyNameToTrackName.Add(InProperty->GetFName(), TrackName);
 }
 

@@ -43,7 +43,7 @@ namespace ObjectPropertyTrace
 
 	static uint32 CurrentClassPropertyStringId = 0;
 	static TMap<FString, uint32> StringIdMap;
-	typedef TFunctionRef<void(const FString& /*InTypeString*/, const FString& /*InValue*/, int32 /*InId*/, int32 /*InParentId*/, FStringBuilderBase & /*InPropertyNameBuilder*/)> IterateFunction;
+	typedef TFunctionRef<void(const FString& /*InTypeString*/, const FString& /*InValue*/, int32 /*InId*/, int32 /*InParentId*/, FStringBuilderBase& /*InPropertyNameBuilder*/)> IterateFunction;
 
 	static uint32 TraceStringId(const FString& InString)
 	{
@@ -75,7 +75,7 @@ namespace ObjectPropertyTrace
 	 */
 	struct FScopedPropertyName
 	{
-		FScopedPropertyName(FStringBuilderBase & InBuilder) : StartSize(InBuilder.Len()), Builder(InBuilder)
+		FScopedPropertyName(FStringBuilderBase& InBuilder) : StartSize(InBuilder.Len()), Builder(InBuilder)
 		{
 		}
 
@@ -85,10 +85,10 @@ namespace ObjectPropertyTrace
 		}
 		
 		int32 StartSize;
-		FStringBuilderBase & Builder;
+		FStringBuilderBase& Builder;
 	};
 	
-	static void IteratePropertiesRecursive(FProperty* InProperty, const void* InContainer, const FString& InKey, IterateFunction InFunction, int32& InId, int32 InParentId, FStringBuilderBase & InPropertyNameBuilder)
+	static void IteratePropertiesRecursive(FProperty* InProperty, const void* InContainer, const FString& InKey, IterateFunction InFunction, int32& InId, int32 InParentId, FStringBuilderBase& InPropertyNameBuilder)
 	{
 		// Handle container properties
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
@@ -232,7 +232,7 @@ namespace ObjectPropertyTrace
 
 	static void IterateProperties(UStruct* InStruct, const void* InContainer, IterateFunction InFunction)
 	{
-		FStringBuilderBase ParentNameBuilder;
+		TStringBuilder<256> ParentNameBuilder;
 		
 		int32 Id = INDEX_NONE;
 		for(TFieldIterator<FProperty> It(InStruct); It; ++It)
@@ -256,7 +256,7 @@ namespace ObjectPropertyTrace
 					<< PropertiesStart2.ObjectId(ObjectId)
 					<< PropertiesStart2.RecordingTime(FObjectTrace::GetWorldElapsedTime(TracedObject->GetWorld()));
 
-				IterateProperties(TracedObject->GetClass(), TracedObject, [StartCycle, ObjectId](const FString& InTypeString, const FString& InValue, int32 InId, int32 InParentId, FStringBuilderBase & InPropertyNameBuilder)
+				IterateProperties(TracedObject->GetClass(), TracedObject, [StartCycle, ObjectId](const FString& InTypeString, const FString& InValue, int32 InId, int32 InParentId, FStringBuilderBase& InPropertyNameBuilder)
 				{
 					const FString NameString = InPropertyNameBuilder.ToString();
 

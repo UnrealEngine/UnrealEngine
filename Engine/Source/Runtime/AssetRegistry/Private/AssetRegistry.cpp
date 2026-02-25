@@ -8372,9 +8372,9 @@ void UAssetRegistryImpl::OnDirectoryChanged(const TArray<FFileChangeData>& FileC
 
 	{
 		// Check that the change is related to a directory that has actually been mounted.
-		FStringBuilderBase MountPointPackageName;
-		FStringBuilderBase MountPointFilePath;
-		FStringBuilderBase RelativePath;
+		TStringBuilder<256> MountPointPackageName;
+		TStringBuilder<256> MountPointFilePath;
+		TStringBuilder<256> RelativePath;
 		for (int32 FileEntryIndex = FileChangesProcessed.Num() - 1; FileEntryIndex >= 0; FileEntryIndex--)
 		{
 			FFileChangeData& Data = FileChangesProcessed[FileEntryIndex];

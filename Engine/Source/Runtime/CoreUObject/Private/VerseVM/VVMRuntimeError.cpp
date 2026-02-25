@@ -35,7 +35,7 @@ const SRuntimeDiagnosticInfo& GetRuntimeDiagnosticInfo(const ERuntimeDiagnostic 
 FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& MessageText)
 {
 	const SRuntimeDiagnosticInfo& Info = GetRuntimeDiagnosticInfo(Diagnostic);
-	FStringBuilderBase Result;
+	TStringBuilder<128> Result;
 	Result += TEXT("Verse ");
 	switch (Info.Severity)
 	{
@@ -47,12 +47,12 @@ FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& Mes
 			ensureMsgf(false, TEXT("Unsupported enum: %d!"), Info.Severity);
 			break;
 	}
-	Result.Appendf(TEXT(": %s: %s"), ANSI_TO_TCHAR(Info.Name), ANSI_TO_TCHAR(Info.Description));
+	Result.Appendf(TEXT(": %hs: %hs"), Info.Name, Info.Description);
 	if (!MessageText.IsEmpty())
 	{
 		Result.Appendf(TEXT(" (%s)"), *MessageText.ToString());
 	}
-	return Result.ToString();
+	return FString(Result);
 }
 
 #if WITH_VERSE_VM

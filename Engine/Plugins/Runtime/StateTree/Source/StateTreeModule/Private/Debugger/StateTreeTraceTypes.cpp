@@ -41,7 +41,7 @@ FString FStateTreeTracePhaseEvent::ToFullString(const UStateTree& StateTree) con
 
 FString FStateTreeTracePhaseEvent::GetValueString(const UStateTree& StateTree) const
 {
-	FStringBuilderBase StrBuilder;
+	TStringBuilder<256> StrBuilder;
 
 	// Override to display only selection behavior
 	if (Phase == EStateTreeUpdatePhase::TrySelectBehavior
@@ -76,7 +76,7 @@ FString FStateTreeTracePhaseEvent::GetValueString(const UStateTree& StateTree) c
 		}
 	}
 
-	return StrBuilder.ToString();
+	return FString(StrBuilder);
 }
 
 FString FStateTreeTracePhaseEvent::GetTypeString(const UStateTree& StateTree) const
@@ -133,7 +133,7 @@ FString FStateTreeTraceTransitionEvent::ToFullString(const UStateTree& StateTree
 FString FStateTreeTraceTransitionEvent::GetValueString(const UStateTree& StateTree) const
 {
 	const FCompactStateTreeState* CompactState = StateTree.GetStateFromHandle(TransitionSource.TargetState);
-	FStringBuilderBase StrBuilder;
+	TStringBuilder<256> StrBuilder;
 
 	if (TransitionSource.SourceType == EStateTreeTransitionSourceType::Asset)
 	{
@@ -178,7 +178,7 @@ FString FStateTreeTraceTransitionEvent::GetValueString(const UStateTree& StateTr
 	}
 
 
-	return StrBuilder.ToString();
+	return FString(StrBuilder);
 }
 
 FString FStateTreeTraceTransitionEvent::GetTypeString(const UStateTree& StateTree) const
@@ -367,7 +367,7 @@ FString FStateTreeTraceActiveStatesEvent::ToFullString(const UStateTree& StateTr
 
 FString FStateTreeTraceActiveStatesEvent::GetValueString(const UStateTree&) const
 {
-	FStringBuilderBase StatePath;
+	TStringBuilder<256> StatePath;
 	for (const FStateTreeTraceActiveStates::FAssetActiveStates& PerAssetStates : ActiveStates.PerAssetStates)
 	{
 		if (const UStateTree* StateTree = PerAssetStates.WeakStateTree.Get())
@@ -381,7 +381,7 @@ FString FStateTreeTraceActiveStatesEvent::GetValueString(const UStateTree&) cons
 			}
 		}
 	}
-	return StatePath.ToString();
+	return FString(StatePath);
 }
 
 FString FStateTreeTraceActiveStatesEvent::GetTypeString(const UStateTree& StateTree) const

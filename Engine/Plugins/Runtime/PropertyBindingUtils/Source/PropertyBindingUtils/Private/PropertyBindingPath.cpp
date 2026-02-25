@@ -183,7 +183,7 @@ bool FPropertyBindingPath::IndirectionsContainAnyStruct(TConstArrayView<const US
 
 FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCHAR* HighlightPrefix, const TCHAR* HighlightPostfix, const bool bOutputInstances, const int32 FirstSegment) const
 {
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(TConstArrayView<FPropertyBindingPathSegment>(Segments).Mid(FMath::Max(FirstSegment, 0))))
 	{
 		if (Segment.GetIndex() > 0)
@@ -225,7 +225,7 @@ FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCH
 			Result << HighlightPostfix;
 		}
 	}
-	return Result.ToString();
+	return FString(Result);
 }
 
 bool FPropertyBindingPath::Includes(const FPropertyBindingPath& Other) const

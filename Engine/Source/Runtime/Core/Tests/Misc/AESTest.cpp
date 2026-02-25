@@ -41,7 +41,7 @@ TEST_CASE_NAMED(FMiscAESTest, "System::Core::Misc::AES", "[Core][AES][SmokeFilte
 				FAES::EncryptData(Encrypted.GetData(), Encrypted.Num(), KeyBytes.GetData(), KeyBytes.Num());
 			}
 
-			FAnsiStringBuilderBase EncryptedHex;
+			TAnsiStringBuilder<32> EncryptedHex;
 			UE::String::BytesToHex(Encrypted, EncryptedHex);
 
 			REQUIRE(EncryptedHex.ToView() == CipherText);
@@ -55,7 +55,7 @@ TEST_CASE_NAMED(FMiscAESTest, "System::Core::Misc::AES", "[Core][AES][SmokeFilte
 				FAES::DecryptData(Decrypted.GetData(), Decrypted.Num(), KeyBytes.GetData(), KeyBytes.Num());
 			}
 
-			FAnsiStringBuilderBase DecryptedHex;
+			TAnsiStringBuilder<32> DecryptedHex;
 			UE::String::BytesToHex(Decrypted, DecryptedHex);
 
 			REQUIRE(DecryptedHex.ToView() == PlainText);

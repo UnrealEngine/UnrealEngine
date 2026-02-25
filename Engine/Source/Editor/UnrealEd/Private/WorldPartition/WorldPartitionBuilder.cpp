@@ -387,7 +387,7 @@ bool UWorldPartitionBuilder::SavePackages(const TArray<UPackage*>& Packages, FPa
 	Algo::Transform(Packages, PackageNames, [](UPackage* InPackage) { return InPackage->GetName(); });
 
 	// Display all affected files : that can be useful when analyzing what was saved (or at least what we tried to) by this commandlet : 
-	FStringBuilderBase PackageNamesString;
+	TStringBuilder<0> PackageNamesString;
 	Algo::ForEach(PackageNames, [&PackageNamesString](const FString& InPackageName) { PackageNamesString.Appendf(TEXT("\t%s\n"), *InPackageName); });
 	UE_LOG(LogWorldPartitionBuilder, Display, TEXT("%s"), PackageNamesString.ToString());
 

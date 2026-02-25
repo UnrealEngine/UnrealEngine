@@ -708,9 +708,9 @@ bool UOpenColorIOConfiguration::GetHash(FString& OutHash) const
 			}
 		}
 		
-		FStringBuilderBase StringBuilder;
+		TStringBuilder<32> StringBuilder;
 		StringBuilder << HashBuilder.Finalize();
-		OutHash = StringBuilder.ToString();
+		OutHash = FString(StringBuilder);
 
 		return true;
 	}

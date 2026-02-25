@@ -13,6 +13,7 @@
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Compression/CompressedBuffer.h"
+#include "Containers/AnsiString.h"
 #include "Containers/StringView.h"
 #include "Containers/Ticker.h"
 #include "DerivedDataCacheKey.h"
@@ -304,7 +305,7 @@ private:
 	FString UnixSocketPath;
 	FString AuthScheme;
 
-	FAnsiStringBuilderBase EffectiveDomain;
+	FAnsiString EffectiveDomain;
 
 	ICacheStoreOwner* StoreOwner = nullptr;
 	ICacheStoreStats* StoreStats = nullptr;
@@ -2255,7 +2256,7 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 	// Remove any trailing / because constructing a URI will add one.
 	while (Domain.RemoveFromEnd(TEXT("/")));
 
-	EffectiveDomain.Append(Domain);
+	EffectiveDomain = WriteToAnsiString<128>(Domain);
 
 	TAnsiStringBuilder<256> ResolvedHost;
 	double ResolvedLatency;
@@ -2270,14 +2271,12 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 	}
 	if (HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency))
 	{
-		EffectiveDomain.Reset();
-		EffectiveDomain.Append(ResolvedHost);
+		EffectiveDomain = ResolvedHost;
 	}
 	else
 	{
 		// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
-		EffectiveDomain.Reset();
-		EffectiveDomain.Append(ResolvedHost);
+		EffectiveDomain = ResolvedHost;
 
 		FString HostCandidates = HostBuilder.GetHostCandidatesString();
 		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), *NodeName, *HostCandidates);
@@ -2289,14 +2288,13 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 		// Store the URI with the canonical name to pin to one region when using DNS-based region selection.
 		UE_LOG(LogDerivedDataCache, Display,
 			TEXT("%s: Pinned to %hs based on DNS canonical name."), *NodeName, *ResolvedDomain);
-		EffectiveDomain.Reset();
-		EffectiveDomain.Append(ResolvedDomain);
+		EffectiveDomain = ResolvedDomain;
 	}
 
 	UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Using session id %s."), *NodeName, *WriteToString<64>(FApp::GetSessionObjectId()));
 
 #if WITH_SSL
-	if (!Params.HostPinnedPublicKeys.IsEmpty() && EffectiveDomain.ToView().StartsWith(ANSITEXTVIEW("https://")))
+	if (!Params.HostPinnedPublicKeys.IsEmpty() && EffectiveDomain.StartsWith(ANSITEXTVIEW("https://")))
 	{
 		FSslModule::Get().GetCertificateManager().SetPinnedPublicKeys(FString(GetDomainFromUri(EffectiveDomain)), Params.HostPinnedPublicKeys);
 	}

@@ -580,7 +580,7 @@ FString UStateTreeState::GetPath() const
 	}
 	Algo::Reverse(States);
 	
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 	for (const UStateTreeState* CurrState : States)
 	{
 		if (Result.Len() > 0)
@@ -590,7 +590,7 @@ FString UStateTreeState::GetPath() const
 		Result.Append(CurrState->Name.ToString());
 	}
 
-	return Result.ToString();
+	return FString(Result);
 }
 
 FStateTreeStateLink UStateTreeState::GetLinkToState() const

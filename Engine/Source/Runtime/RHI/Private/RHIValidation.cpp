@@ -1185,7 +1185,7 @@ inline bool ValidateDescriptorGroups(ERHIDescriptorTypeMask TypeMask)
 
 inline FString GetAllDescriptorTypeGroupsAsString()
 {
-	FStringBuilderBase Result;
+	TStringBuilder<128> Result;
 	for (ERHIDescriptorTypeMask GroupMask : GRHIGlobals.DescriptorTypeGroups)
 	{
 		if (Result.Len())
@@ -1194,7 +1194,7 @@ inline FString GetAllDescriptorTypeGroupsAsString()
 		}
 		Result.Append(GetDescriptorMaskString(GroupMask));
 	}
-	return Result.ToString();
+	return FString(Result);
 }
 
 void FValidationRHI::ValidateDescriptorTypes(const FRHIDescriptorRangeDesc& RangeDesc, TConstArrayView<FRHIDescriptorResource> Resources)

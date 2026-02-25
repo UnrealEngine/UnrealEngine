@@ -630,7 +630,7 @@ void FGenericCrashContext::CopySharedCrashContext(FSharedCrashContext& Dst)
 	FMemory::Memcpy(Dst.SessionContext, NCached::Session);
 	FMemory::Memcpy(Dst.UserSettings, NCached::UserSettings);
 
-	FStringBuilderBase DynamicDataBuilder;
+	TStringBuilder<0> DynamicDataBuilder;
 	DynamicDataBuilder.Reserve(CR_MAX_DYNAMIC_BUFFER_CHARS);
 
 	Dst.EnabledPluginsOffset = (uint32)DynamicDataBuilder.Len();

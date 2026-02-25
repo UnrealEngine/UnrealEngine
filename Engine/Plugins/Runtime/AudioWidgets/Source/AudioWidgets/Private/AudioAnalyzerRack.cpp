@@ -27,7 +27,7 @@ namespace AudioWidgets
 		{
 			// Append rack unit type names to the tab manager layout name.
 			// When a new rack unit type becomes available a new default layout will be generated including the new rack unit.
-			FStringBuilderBase StringBuilder;
+			TStringBuilder<256> StringBuilder;
 			StringBuilder.Append(TabManagerLayoutName.ToString());
 
 			TArray<FName> RackUnitTypeNames;
@@ -35,11 +35,10 @@ namespace AudioWidgets
 			RackUnitTypeNames.Sort([](const FName& A, const FName& B) { return A.Compare(B) < 0; });
 			for (FName RackUnitTypeName : RackUnitTypeNames)
 			{
-				StringBuilder.AppendChar('_');
-				StringBuilder.Append(RackUnitTypeName.ToString());
+				StringBuilder << '_' << RackUnitTypeName;
 			}
 
-			TabManagerLayoutName = StringBuilder.ToString();
+			TabManagerLayoutName = FName(StringBuilder);
 		}
 
 		RackUnitConstructParams.StyleSet = (Params.StyleSet != nullptr) ? Params.StyleSet : &FAudioWidgetsStyle::Get();

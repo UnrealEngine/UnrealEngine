@@ -255,7 +255,7 @@ void FRHICommandListBase::FinishRecording()
 
 	if (PendingBufferUploads.Num() > 0)
 	{
-		FStringBuilderBase BufferList;
+		TStringBuilder<0> BufferList;
 
 		for (const FRHIBuffer* Buffer : PendingBufferUploads)
 		{
@@ -270,7 +270,7 @@ void FRHICommandListBase::FinishRecording()
 	}
 	if (PendingTextureUploads.Num() > 0)
 	{
-		FStringBuilderBase TextureList;
+		TStringBuilder<0> TextureList;
 
 		for (const FRHITexture* Texture : PendingTextureUploads)
 		{

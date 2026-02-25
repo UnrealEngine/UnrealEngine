@@ -30,7 +30,7 @@ FAutoConsoleVariableRef FWorldPartitionStreamingSource::CVarDebugDisplaySpeedUni
 
 FString FStreamingSourceShape::ToString() const
 {
-	FStringBuilderBase StringBuilder;
+	TStringBuilder<128> StringBuilder;
 	if (bIsSector)
 	{
 		StringBuilder += TEXT("IsSector ");
@@ -47,12 +47,12 @@ FString FStreamingSourceShape::ToString() const
 	{
 		StringBuilder.Appendf(TEXT("Radius: %d"), (int32)Radius);
 	}
-	return StringBuilder.ToString();
+	return FString(StringBuilder);
 }
 
 FString FWorldPartitionStreamingSource::ToString() const
 {
-	FStringBuilderBase StringBuilder;
+	TStringBuilder<256> StringBuilder;
 
 	static EUnit SupportedUnits[] = { EUnit::CentimetersPerSecond, EUnit::MetersPerSecond, EUnit::KilometersPerHour, EUnit::MilesPerHour };
 	const EUnit VelocityUnitEnum = SupportedUnits[FMath::Min<int32>(DebugDisplaySpeedUnit, (sizeof(SupportedUnits) / sizeof((SupportedUnits)[0])) - 1)];
@@ -107,7 +107,7 @@ FString FWorldPartitionStreamingSource::ToString() const
 		StringBuilder.RemoveSuffix(2);
 	}
 
-	return StringBuilder.ToString();
+	return FString(StringBuilder);
 }
 
 void FWorldPartitionStreamingSource::UpdateHash()

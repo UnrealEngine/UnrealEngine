@@ -48,13 +48,13 @@ const FConfigSection* UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlat
 
 const FConfigSection* UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform)
 {
-	FStringBuilderBase SectionName;
+	TStringBuilder<64> SectionName;
 	return GetConfigSectionForShaderPlatform(Config, ShaderPlatform, SectionName);
 }
 
 const FConfigSection* UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlatform(EShaderPlatform ShaderPlatform)
 {
-	FStringBuilderBase SectionName;
+	TStringBuilder<64> SectionName;
 	return GetConfigSectionForShaderPlatform(ShaderPlatform, SectionName);
 }
 

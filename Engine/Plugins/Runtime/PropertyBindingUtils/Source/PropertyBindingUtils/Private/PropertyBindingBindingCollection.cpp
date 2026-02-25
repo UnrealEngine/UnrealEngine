@@ -1473,7 +1473,7 @@ bool FPropertyBindingBindingCollection::ResolveBindingCopyInfo(const FPropertyBi
 #if WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG
 FString FPropertyBindingBindingCollection::DebugAsString() const
 {
-	FStringBuilderBase DebugString;
+	TStringBuilder<0> DebugString;
 	/** Array of expected source structs. */
 	DebugString.Appendf(TEXT("\nSourceStructs (%d)\n"), GetNumBindableStructDescriptors());
 	if (GetNumBindableStructDescriptors())
@@ -1574,7 +1574,7 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 		}
 	}
 
-	return DebugString.ToString();
+	return FString(DebugString);
 }
 #endif // WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG
 

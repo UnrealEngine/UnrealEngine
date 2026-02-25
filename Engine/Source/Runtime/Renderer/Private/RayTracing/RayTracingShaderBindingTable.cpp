@@ -301,7 +301,7 @@ void FRayTracingShaderBindingTable::CheckPersistentRHI(FRHICommandListBase& RHIC
 	bool bRecreate = !UseRayTracingPersistentSBTs();
 	if (UseRayTracingPersistentSBTs())
 	{
-		FStringBuilderBase Reason;
+		TStringBuilder<256> Reason;
 		auto NewDifferent = [&Reason](const TCHAR* MemberName, uint32 CurrentValue, uint32 NewValue)
 		{
 			if (CurrentValue != NewValue)
@@ -332,7 +332,7 @@ void FRayTracingShaderBindingTable::CheckPersistentRHI(FRHICommandListBase& RHIC
 
 		if (bRecreate)
 		{			
-			UE_LOG(LogRenderer, Log, TEXT("Recreating Persistent SBTs due to initializer changes: %s"), Reason.ToString());
+			UE_LOG(LogRenderer, Log, TEXT("Recreating Persistent SBTs due to initializer changes: %s"), *Reason);
 		}
 	}
 

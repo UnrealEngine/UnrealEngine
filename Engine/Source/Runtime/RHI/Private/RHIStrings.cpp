@@ -830,7 +830,7 @@ const TCHAR* GetDescriptorTypeString(ERHIDescriptorType InDescriptorType)
 
 FString GetDescriptorMaskString(ERHIDescriptorTypeMask InTypeMask)
 {
-	FStringBuilderBase Result;
+	TStringBuilder<128> Result;
 
 	if (InTypeMask == ERHIDescriptorTypeMask::None)
 	{
@@ -853,6 +853,6 @@ FString GetDescriptorMaskString(ERHIDescriptorTypeMask InTypeMask)
 		}
 	}
 
-	return Result.ToString();
+	return FString(Result);
 }
 

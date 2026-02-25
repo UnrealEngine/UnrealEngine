@@ -286,8 +286,7 @@ void SerializeForLog(FCbWriter& Writer, const FError& Error)
 	TemplateOptions.bAllowSubObjectReferences = true;
 	FInlineLogTemplate Template(*FormatText.ToString(), TemplateOptions);
 #endif
-	FUtf8StringBuilderBase OutputMessage;
-
+	TUtf8StringBuilder<256> OutputMessage;
 
 	FCbFieldIterator CbInnerIterator = InnerWriter.Save();
 

@@ -113,7 +113,7 @@ USmartObjectComponent* FSmartObjectRuntime::GetOwnerComponent(const ETrySpawnAct
 #if WITH_SMARTOBJECT_DEBUG
 FString FSmartObjectRuntime::DebugGetDisableFlagsString() const
 {
-	FStringBuilderBase DisableFlagsStringBuilder;
+	TStringBuilder<256> DisableFlagsStringBuilder;
 	for (int TagIndex = 0; TagIndex < MaxNumDisableFlags; ++TagIndex)
 	{
 		const uint16 TagMask = (uint16)(1 << TagIndex);
@@ -124,7 +124,7 @@ FString FSmartObjectRuntime::DebugGetDisableFlagsString() const
 			DisableFlagsStringBuilder += UE::SmartObject::GEnabledReasonTags[TagIndex].ToString();
 		}
 	}
-	return DisableFlagsStringBuilder.ToString();
+	return FString(DisableFlagsStringBuilder);
 }
 #endif // WITH_SMARTOBJECT_DEBUG
 

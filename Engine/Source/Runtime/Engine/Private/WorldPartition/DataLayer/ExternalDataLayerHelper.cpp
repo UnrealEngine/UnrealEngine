@@ -257,7 +257,7 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 		const UObject* Referencer = NewExternalDataLayerAsset ? (UObject*)NewExternalDataLayerAsset : (UObject*)InActor->GetLevel();
 		if (!UE::Private::ExternalDataLayerHelper::ValidateAssetUsingAssetReferenceRestrictions(Referencer, ActorReferencedAssets, InvalidReferences))
 		{
-			FStringBuilderBase StringBuilder;
+			TStringBuilder<0> StringBuilder;
 			for (auto& [Reason, InvalidReferenceAssets] : InvalidReferences)
 			{
 				const FString JoinedInvalidReferences = FString::Join(InvalidReferenceAssets, TEXT(", "));
