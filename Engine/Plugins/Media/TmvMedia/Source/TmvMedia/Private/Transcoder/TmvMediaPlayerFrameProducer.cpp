@@ -89,7 +89,7 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 		MediaSource = InParentJob->Settings.InputMediaSource.LoadSynchronous();
 		if (MediaSource == nullptr)
 		{
-			const FText Message = FText::Format(LOCTEXT("FailedToCreateMediaSource", 
+			const FText Message = FText::Format(LOCTEXT("InvalidMediaSourceAsset", 
 				"Invalid Media Source Asset: \"{0}\""),
 				FText::FromString(InParentJob->Settings.InputMediaSource.ToString()));
 			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
