@@ -14,6 +14,7 @@ class UPVPresetLoaderSettings : public UPVBaseSettings
 	GENERATED_BODY()
 
 public:
+	UPVPresetLoaderSettings();
 	virtual void PostLoad() override;
 	
 #if WITH_EDITOR

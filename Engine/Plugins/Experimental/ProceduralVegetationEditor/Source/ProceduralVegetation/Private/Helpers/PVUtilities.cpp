@@ -17,6 +17,7 @@
 #include "Facades/PVPointFacade.h"
 #include "Implementations/PVFoliage.h"
 #include "Misc/FileHelper.h"
+#include "Nodes/PVPresetLoaderSettings.h"
 #include "Rendering/SkeletalMeshRenderData.h"
  
 namespace PV::Utilities
@@ -29,6 +30,7 @@ namespace PV::Utilities
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* ConsoleVariable)
 			{
 				UPVImporterSettings::StaticClass()->GetDefaultObject<UPVImporterSettings>()->bExposeToLibrary = ConsoleVariable->GetBool();
+				UPVPresetLoaderSettings::StaticClass()->GetDefaultObject<UPVPresetLoaderSettings>()->bExposeToLibrary = ConsoleVariable->GetBool();
 				UProceduralVegetationPreset::ShowHideInternalProperties(ConsoleVariable->GetBool());
 			})
 	);
