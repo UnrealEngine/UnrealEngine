@@ -156,6 +156,57 @@ namespace
 		ECVF_RenderThreadSafe);
 }
 
+static TAutoConsoleVariable<float> CVarEyeAdaptationCachedLightingPreExposure(
+	TEXT("r.EyeAdaptation.CachedLightingPreExposure"),
+	4.0f,
+	TEXT("Fixed pre-exposure offset in EV units for cached lighting. Adjust it per project to cover used exposure range.\n")
+	TEXT("Default 4 maps to ~[-8; 12] of usable exposure range, which should mostly cover physically based lighting range without any lighting response clipping.\n")
+	TEXT("8 maps to ~[-4; 16] of usable exposure range, which fully covers physically based lighting range."),
+	ECVF_RenderThreadSafe
+);
+
+namespace EyeAdaptation
+{
+	float GetCachedLightingPreExposureEV()
+	{
+		return FMath::Clamp(CVarEyeAdaptationCachedLightingPreExposure.GetValueOnRenderThread(), -16.0f, 16.0f);
+	}
+
+	float GetCachedLightingPreExposure()
+	{
+		return 1.0f / FMath::Exp2(GetCachedLightingPreExposureEV());
+	}
+
+	bool WriteWarnings(const FViewInfo& View, FScreenMessageWriter* Writer)
+	{
+		// Float16 has [-14;+16] range in EV units
+		// Additionally need at least 2 stops below and 8 stops above that in order to not clip any lighting response
+		const float CachedExposureEV = GetCachedLightingPreExposureEV();
+		const float CachedLightingPreExposureMin = CachedExposureEV - 14.0f + 2.0f;
+		const float CachedLightingPreExposureMax = CachedExposureEV + 16.0f - 8.0f;
+
+		const float ExposureEV = FMath::Log2(1.0f / View.PreExposure);
+
+		bool bShowCachedLightingWarning = false;		
+		if (View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen)
+		{
+			bShowCachedLightingWarning = ExposureEV < CachedLightingPreExposureMin || ExposureEV > CachedLightingPreExposureMax;
+		}
+
+		if (bShowCachedLightingWarning && Writer)
+		{
+			const FString String = FString::Printf(
+				TEXT("Cached lighting in Lumen and real-time sky capture lighting is going to be clipped. Please adjust r.EyeAdaptation.CachedLightingPreExposure to match expected exposure range in project. Current safe exposure range: [%.1f, %.1f]."),
+					CachedLightingPreExposureMin,
+					CachedLightingPreExposureMax);
+
+			Writer->DrawLine(FText::FromString(String));
+		}
+
+		return bShowCachedLightingWarning;
+	}
+}
+
 namespace AutoExposurePermutation
 {
 	bool ShouldCompileCommonPermutation(const FCommonDomain& PermutationVector)

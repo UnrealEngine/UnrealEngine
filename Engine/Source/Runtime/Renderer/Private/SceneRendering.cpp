@@ -473,13 +473,6 @@ static TAutoConsoleVariable<int32> CVarCrossGPUTransferOption(
 	TEXT(" 2: optimized pull transfer (destination GPU runs copy, with transfers delayed to last view's render); (default)"),
 	ECVF_Default);
 
-static TAutoConsoleVariable<float> CVarSkyLightRealTimeReflectionCapturePreExposure(
-	TEXT("r.SkyLight.RealTimeReflectionCapture.PreExposure"),
-	8.0f,
-	TEXT("Fixed pre-exposure value for real time sky light capture in EV. Default 8 means [-8;24] EV representable range, which should cover physically based lighting range."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 FOcclusionSubmittedFenceState FSceneRenderer::OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
 
 // cleanup OcclusionSubmittedFence to avoid undefined order of destruction that can destroy it after its allocator
@@ -1952,8 +1945,7 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	ViewUniformShaderParameters.RenderingReflectionCaptureMask = bIsReflectionCapture ? 1.0f : 0.0f;
 	ViewUniformShaderParameters.RealTimeReflectionCapture = 0.0f;
-	const float RealTimeReflectionCapturePreExposureInv = FMath::Exp2(CVarSkyLightRealTimeReflectionCapturePreExposure.GetValueOnAnyThread());
-	ViewUniformShaderParameters.RealTimeReflectionCapturePreExposure = 1.0f / RealTimeReflectionCapturePreExposureInv;
+	ViewUniformShaderParameters.RealTimeReflectionCapturePreExposure = EyeAdaptation::GetCachedLightingPreExposure();
 
 	ViewUniformShaderParameters.bPrimitiveAlphaHoldoutEnabled = IsPrimitiveAlphaHoldoutEnabled(*this);
 
@@ -1971,7 +1963,7 @@ void FViewInfo::SetupUniformBufferParameters(
 		float SkyPreExposureInv = 1.0f;
 		if (SkyLight->bRealTimeCaptureEnabled)
 		{
-			SkyPreExposureInv = RealTimeReflectionCapturePreExposureInv;
+			SkyPreExposureInv = 1.0f / EyeAdaptation::GetCachedLightingPreExposure();
 		}
 
 		// Setup the sky color mulitpler, and use it to nullify the sky contribution in case SkyLighting is disabled.
@@ -4447,6 +4439,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				const bool bStereoView = IStereoRendering::IsStereoEyeView(View);
 				const bool bGPUSkinCacheVisualzationMode = SkinCache && ViewFamily.EngineShowFlags.VisualizeGPUSkinCache && View.CurrentGPUSkinCacheVisualizationMode != NAME_None;
 				const bool bMegaLightsHasWarning = MegaLights::HasWarning(View);
+				const bool bEyeAdaptationHasWarning = EyeAdaptation::WriteWarnings(View, /*Writer*/ nullptr);
 
 				// display a warning if an ambient cubemap uses non-angular mipmap filtering
 				bool bShowAmbientCubemapMipGenSettingsWarning = false;
@@ -4470,7 +4463,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 					|| bStereoView
 					|| bShowAmbientCubemapMipGenSettingsWarning
 					|| bGPUSkinCacheVisualzationMode
-					|| bMegaLightsHasWarning;
+					|| bMegaLightsHasWarning
+					|| bEyeAdaptationHasWarning;
 
 				if ((GAreScreenMessagesEnabled && !GEngine->bSuppressMapWarnings) && bViewHasWarnings)
 				{
@@ -4488,7 +4482,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						bShowMobileLowQualityLightmapWarning, bShowMobileDynamicCSMWarning, bMobileMissingSkyMaterial, 
 						bSingleLayerWaterWarning, bLightFunctionAtlasOutOfSlotWarning, bShowNoSkyAtmosphereComponentWarning, bFxDebugDraw, FXInterface,
 						bShowLocalExposureDisabledWarning, bNaniteEnabledButNoAtomics, bNaniteEnabledButDisabledInProject, bNaniteDisabledButNoFallbackMeshes, bRealTimeSkyCaptureButNothingToCapture, bShowWaitingSkylight,
-						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bLumenHasWarnings, bMegaLightsHasWarning,
+						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bLumenHasWarnings, bMegaLightsHasWarning, bEyeAdaptationHasWarning,
 						bStereoView, bPrimaryStereoView, bIsInstancedStereoEnabled, bIsMultiViewportEnabled, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud]
 						(FCanvas& Canvas)
 					{
@@ -4615,6 +4609,11 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						if (bMegaLightsHasWarning)
 						{
 							MegaLights::WriteWarnings(View, Writer);
+						}
+
+						if (bEyeAdaptationHasWarning)
+						{
+							EyeAdaptation::WriteWarnings(View, &Writer);
 						}
 
 						if (bNaniteEnabledButNoAtomics)

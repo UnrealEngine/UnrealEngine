@@ -12,6 +12,7 @@
 #include "RenderUtils.h"
 #include "Substrate/Substrate.h"
 #include "Quantization.h"
+#include "PostProcess/PostProcessEyeAdaptation.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSupported(
 	TEXT("r.Lumen.Supported"),
@@ -48,13 +49,6 @@ static TAutoConsoleVariable<int32> CVarLumenLightingDataFormat(
 	TEXT("0 - Float_R11G11B10 (fast default)\n")
 	TEXT("1 - Float16_RGBA (slow, but higher precision, mostly for testing)\n")
 	TEXT("2 - Float32_RGBA (reference for testing)"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<float> CVarLumenCachedLightingPreExposure(
-	TEXT("r.Lumen.CachedLightingPreExposure"),
-	8.0f,
-	TEXT("Fixed pre-exposure value for cached lighting in EV. Default 8 means [-8;24] EV representable range, which should cover physically based lighting range."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -120,7 +114,7 @@ FVector3f Lumen::GetLightingQuantizationError()
 
 float Lumen::GetCachedLightingPreExposure()
 {
-	return 1.0f / FMath::Exp2(CVarLumenCachedLightingPreExposure.GetValueOnRenderThread());
+	return EyeAdaptation::GetCachedLightingPreExposure();
 }
 
 namespace Lumen

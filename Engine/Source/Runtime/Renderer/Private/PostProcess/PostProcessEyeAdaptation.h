@@ -19,6 +19,13 @@ namespace AutoExposurePermutation
 	FCommonDomain BuildCommonPermutationDomain();
 } // namespace AutoExposurePermutation
 
+namespace EyeAdaptation
+{
+	float GetCachedLightingPreExposure();
+
+	bool WriteWarnings(const FViewInfo& View, FScreenMessageWriter* Writer);
+}
+
 // For converting the auto exposure to new values from 4.24 to 4.25
 float CalculateEyeAdaptationParameterExposureConversion(const FPostProcessSettings& Settings, const bool bExtendedLuminanceRange);
 
