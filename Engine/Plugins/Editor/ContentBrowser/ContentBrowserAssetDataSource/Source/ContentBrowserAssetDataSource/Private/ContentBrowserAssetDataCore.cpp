@@ -30,7 +30,6 @@
 #include "ObjectTools.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenu.h"
-#include "VerseVM/VVMVerseClass.h"
 #include "Virtualization/VirtualizationSystem.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetDataSource"
@@ -193,44 +192,12 @@ void EnumerateAssetItemPayloads(const UContentBrowserDataSource* InOwnerDataSour
 
 bool IsPrimaryAsset(const FAssetData& InAssetData)
 {
-	if (InAssetData.AssetClassPath == UVerseClass::VerseClassTopLevelAssetPath)
-	{
-		// We should not be showing generic compiled Verse classes, only `creative_device` subclasses and other types that 
-		// can be drag-and-dropped into the level. We create aliases to display these elsewhere (ie: See FVerseClassAlias)
-		return false;
-	}
-
-	// Both GetOptionalOuterPathName and IsUAsset currently do not work on cooked assets
-	//
-	// GetOptionalOuterPathName is not serialized to the asset registry during cook
-	// IsUAsset when called on compiled blueprint class compares Name_C vs Name and returns false
-	if (InAssetData.HasAnyPackageFlags(PKG_Cooked | PKG_FilterEditorOnly))
-	{
-		// Check for the asset being a redirector first, as currently only class 
-		// redirectors emit non-primary assets from the Asset Registry
-		return !InAssetData.IsRedirector() || InAssetData.IsUAsset();
-	}
-	else
-	{
-		// External assets are not displayed in the Content Browser or other asset pickers
-		bool bIsExternalAsset = !InAssetData.GetOptionalOuterPathName().IsNone();
-		return !bIsExternalAsset && InAssetData.IsUAsset();
-	}
+	return ContentBrowserDataUtils::IsPrimaryAsset(InAssetData);
 }
 
 bool IsPrimaryAsset(UObject* InObject)
 {
-	if (const UVerseClass* VerseClass = Cast<UVerseClass>(InObject))
-	{
-		// We should not be showing generic compiled Verse classes, only `creative_device` subclasses and other types that 
-		// can be drag-and-dropped into the level. We create aliases to display these elsewhere (ie: See FVerseClassAlias)
-		return false;
-	}
-
-	// External assets are not displayed in the Content Browser or other asset pickers
-	const bool bIsExternalAsset = InObject->IsPackageExternal();
-	
-	return !bIsExternalAsset && FAssetData::IsUAsset(InObject);
+	return ContentBrowserDataUtils::IsPrimaryAsset(InObject);
 }
 
 void SetOptionalErrorMessage(FText* OutErrorMsg, FText InErrorMsg)

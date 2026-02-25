@@ -45,6 +45,9 @@ public:
 		SIZE_T ExplicitAlignment = 0);
 	COREUOBJECT_API explicit UVerseStruct(const FObjectInitializer& ObjectInitializer);
 
+	// This is the asset path that all `UVerseStruct`s get when generated.
+	COREUOBJECT_API static const FTopLevelAssetPath VerseStructTopLevelAssetPath;
+
 #if UE_WITH_CONSTINIT_UOBJECT
 	consteval UVerseStruct(
 		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
@@ -78,6 +81,10 @@ public:
 	COREUOBJECT_API virtual uint32 GetStructTypeHash(const void* Src) const override;
 	virtual FGuid GetCustomGuid() const override { return Guid; }
 
+private:
+	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+
+public:
 #if UE_WITH_CONSTINIT_UOBJECT
 	// CONSTINIT_UOBJECT_TODO: This increases size
 	const UTF8CHAR* CompiledInQualifiedName = nullptr;

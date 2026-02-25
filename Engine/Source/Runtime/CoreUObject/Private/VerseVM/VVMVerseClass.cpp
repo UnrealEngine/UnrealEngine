@@ -19,6 +19,7 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
 
@@ -381,6 +382,12 @@ void UVerseClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	// PackageRelativeVersePath
 	{
 		Context.AddTag(FAssetRegistryTag(PackageRelativeVersePathTagName, PackageRelativeVersePath, FAssetRegistryTag::TT_Alphabetical));
+	}
+	// NOTE: (yiliang.siew) If this is an "internal compiler detail" class instance, just add the AR tag so that we don't need to load
+	// the whole asset in order to determine this.
+	if (SolClassFlags & VCLASS_InternalCodegen)
+	{
+		Context.AddTag(FAssetRegistryTag(Verse::InternalCodegenAssetRegistryTagName, TEXT("True"), FAssetRegistryTag::TT_Hidden));
 	}
 #endif
 }
@@ -1874,3 +1881,21 @@ void UVerseClass::BindVerseCallableFunctions(Verse::VPackage* VersePackage, FUtf
 	}
 }
 #endif
+
+namespace Verse
+{
+bool IsInternalCodegenAsset(const UObject& Object)
+{
+	// This is for everything else that we generate in the compiler during codegen.
+	if (const UVerseClass* MaybeVerseClass = Cast<UVerseClass>(&Object); MaybeVerseClass && MaybeVerseClass->SolClassFlags & EVerseClassFlags::VCLASS_InternalCodegen)
+	{
+		return true;
+	}
+	if (const UVerseStruct* MaybeVerseStruct = Cast<UVerseStruct>(&Object); MaybeVerseStruct && MaybeVerseStruct->VerseClassFlags & EVerseClassFlags::VCLASS_InternalCodegen)
+	{
+		return true;
+	}
+	return false;
+}
+
+} // namespace Verse

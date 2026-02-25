@@ -4,6 +4,7 @@
 
 #include "Logging/LogMacros.h"
 #include "Templates/TypeHash.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEngineEnvironment.h"
@@ -21,6 +22,8 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseStruct)
+
+const FTopLevelAssetPath UVerseStruct::VerseStructTopLevelAssetPath(FName("/Script/CoreUObject"), FName("VerseStruct"));
 
 UVerseStruct::UVerseStruct(
 	const FObjectInitializer& ObjectInitializer,
@@ -153,6 +156,20 @@ uint32 UVerseStruct::GetStructTypeHash(const void* Src) const
 		}
 	}
 	return CumulativeHash;
+}
+
+void UVerseStruct::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+#if WITH_EDITOR
+	// NOTE: (yiliang.siew) If this is an "internal compiler detail" struct instance, just add the AR tag so that we don't need to load
+	// the whole asset in order to determine this.
+	if (VerseClassFlags & VCLASS_InternalCodegen)
+	{
+		Context.AddTag(FAssetRegistryTag(Verse::InternalCodegenAssetRegistryTagName, TEXT("True"), FAssetRegistryTag::TT_Hidden));
+	}
+#endif
 }
 
 FString UVerseStruct::GetAuthoredNameForField(const FField* Field) const

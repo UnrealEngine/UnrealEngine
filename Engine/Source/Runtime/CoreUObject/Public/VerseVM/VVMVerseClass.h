@@ -14,6 +14,7 @@
 #include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseConstraints.h"
 #include "VerseVM/VVMVerseEffectSet.h"
+#include "VerseVM/VVMVerseStruct.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMNativeFunction.h"
@@ -603,3 +604,8 @@ private:
 
 	const FVniTypeDesc* NativeTypeDesc{nullptr};
 };
+
+namespace Verse
+{
+COREUOBJECT_API bool IsInternalCodegenAsset(const UObject& Object);
+} // namespace Verse

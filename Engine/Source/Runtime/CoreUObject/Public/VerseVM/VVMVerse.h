@@ -50,4 +50,6 @@ public:
 #define V_PRESERVE_NONE __attribute__((preserve_none))
 #endif
 
+const FName InternalCodegenAssetRegistryTagName("VerseInternalCodegen");
+
 } // namespace Verse
