@@ -109,8 +109,7 @@ FMetalCommandBuffer* FMetalCommandQueue::CreateCommandBuffer(void)
 	
 #if PLATFORM_MAC
 	static bool bUnretainedRefs = FParse::Param(FCommandLine::Get(),TEXT("metalunretained"))
-	|| (!FParse::Param(FCommandLine::Get(),TEXT("metalretainrefs"))
-			&& (Device.GetDevice()->name()->rangeOfString(NS::String::string("Intel", NS::UTF8StringEncoding), NSCaseInsensitiveSearch).location == NSNotFound));
+	|| !FParse::Param(FCommandLine::Get(),TEXT("metalretainrefs"));
 #else
 	static bool bUnretainedRefs = !FParse::Param(FCommandLine::Get(),TEXT("metalretainrefs"));
 #endif
