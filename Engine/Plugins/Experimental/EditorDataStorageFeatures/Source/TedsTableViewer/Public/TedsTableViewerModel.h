@@ -42,6 +42,7 @@ namespace UE::Editor::DataStorage
 		{
 			TSharedPtr<QueryStack::IRowNode> RowQueryStack;
 			TArray<TWeakObjectPtr<const UScriptStruct>> RequestedColumns;
+			TSharedPtr<FMetaData> GenericMetaData;
 			TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
 			IUiProvider::FPurposeID CellWidgetPurpose; 
 			IUiProvider::FPurposeID HeaderWidgetPurpose;
@@ -146,6 +147,9 @@ namespace UE::Editor::DataStorage
 
 		// The initial TEDS columns the widget was requested to display
 		TArray<TWeakObjectPtr<const UScriptStruct>> RequestedTedsColumns;
+
+		// Generic Metadata for all widgets
+		TSharedPtr<FMetaData> GenericMetaData;
 
 		// Metadata for RequestedTedsColumns
 		TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;

@@ -17,12 +17,18 @@ namespace UE::Editor::DataStorage
 {
 	FTedsTableViewerModel::FTedsTableViewerModel(const FArguments& Args)
 		: RequestedTedsColumns(Args.RequestedColumns)
+		, GenericMetaData(Args.GenericMetaData)
 		, ColumnMetaData(Args.ColumnMetaData)
 		, CellWidgetPurpose(Args.CellWidgetPurpose)
 		, HeaderWidgetPurpose(Args.HeaderWidgetPurpose)
 		, IsItemVisible(Args.IsItemVisibleDelegate)
 		, PrimaryColumn(Args.PrimaryColumn)
 	{
+		if (!GenericMetaData.IsValid())
+		{
+			GenericMetaData = MakeShared<FMetaData>();
+		}
+
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 
@@ -241,7 +247,7 @@ namespace UE::Editor::DataStorage
 				// Currently we are passing in metadata for all columns to individual columns, we might want to only pass in the metadata for the matched columns
 				// for each one
 				TSharedRef<FTedsTableViewerColumn> Column = MakeShared<FTedsTableViewerColumn>(NameId, CellConstructor, MoveTemp(MatchedColumnsCopy), HeaderConstructor,
-					FMetaData(), ColumnMetaData);
+					*GenericMetaData, ColumnMetaData);
 			
 				Column->SetIsRowVisibleDelegate(FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsTableViewerModel::IsRowVisible));
 				Column->SetSortDelegates(FTedsTableViewerColumn::FSortHandler

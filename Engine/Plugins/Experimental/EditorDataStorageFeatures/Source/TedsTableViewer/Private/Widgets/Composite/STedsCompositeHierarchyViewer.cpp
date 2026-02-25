@@ -200,6 +200,7 @@ namespace UE::Editor::DataStorage
 			.EmptyRowsMessage(HierarchyViewerArgs._EmptyRowsMessage)
 			.CellWidgetPurpose(HierarchyViewerArgs._CellWidgetPurpose)
 			.HeaderWidgetPurpose(HierarchyViewerArgs._HeaderWidgetPurpose)
+			.GenericMetaData(HierarchyViewerArgs._GenericMetaData)
 			.ColumnMetaData(HierarchyViewerArgs._ColumnMetaData)
 			.ListSelectionMode(HierarchyViewerArgs._ListSelectionMode)
 			.OnSelectionChanged(HierarchyViewerArgs._OnSelectionChanged)

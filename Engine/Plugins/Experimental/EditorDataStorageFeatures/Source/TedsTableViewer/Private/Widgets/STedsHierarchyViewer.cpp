@@ -75,6 +75,7 @@ namespace UE::Editor::DataStorage
 		Model = MakeShared<FTedsTableViewerModel>(FTedsTableViewerModel::FArguments{
 			.RowQueryStack = InArgs._AllNodeProvider,
 			.RequestedColumns = InArgs._Columns,
+			.GenericMetaData = InArgs._GenericMetaData,
 			.ColumnMetaData = InArgs._ColumnMetaData,
 			.CellWidgetPurpose = CellWidgetPurpose,
 			.HeaderWidgetPurpose = HeaderWidgetPurpose,
