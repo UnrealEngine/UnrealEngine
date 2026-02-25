@@ -21,11 +21,11 @@
 #include "MuR/OpImageApplyComposite.h"
 #include "MuR/OpImageBinarise.h"
 #include "MuR/OpImageBlend.h"
+#include "MuR/OpImageLayer.h"
 #include "MuR/OpImageColourMap.h"
 #include "MuR/OpImageDisplace.h"
 #include "MuR/OpImageInterpolate.h"
 #include "MuR/OpImageLuminance.h"
-#include "MuR/OpImageNormalCombine.h"
 #include "MuR/OpImageProject.h"
 #include "MuR/OpImageRasterMesh.h"
 #include "MuR/OpImageTransform.h"
@@ -3392,15 +3392,20 @@ namespace UE::Mutable::Private
 					Data.MultiLayer.Iterations = Iterations;
 					Data.MultiLayer.OriginalBaseFormat = InitialBaseFormat;
 					Data.MultiLayer.bBlendOnlyOneMip = false;
-					int32 DataPos = HeapData.Add(Data);
+					int32 HeapDataIndex = HeapData.Add(Data);
 
 					// Request the first layer
 					int32 CurrentIteration = 0;
-					FScheduledOp ItemCopy = Item;
+					FScheduledOp ItemForFirstLayerBlend = Item;
+
 					ExecutionIndex Index = GetMemory().GetRangeIndex(Item.ExecutionIndex);
 					Index.SetFromModelRangeIndex(Args.rangeId, CurrentIteration);
-					ItemCopy.ExecutionIndex = GetMemory().GetRangeIndexIndex(Index);
-					AddOp(FScheduledOp(Item.At, Item, 2, DataPos), FScheduledOp(Args.base, Item), FScheduledOp(Args.blended, ItemCopy), FScheduledOp(Args.mask, ItemCopy));
+					ItemForFirstLayerBlend.ExecutionIndex = GetMemory().GetRangeIndexIndex(Index);
+
+					AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), 
+							FScheduledOp(Args.base, Item), 
+							FScheduledOp(Args.blended, ItemForFirstLayerBlend), 
+							FScheduledOp(Args.mask, ItemForFirstLayerBlend));
 				}
 
                 break;
@@ -3422,169 +3427,113 @@ namespace UE::Mutable::Private
 
 				TManagedPtr<FImage> Base = StaticCastManagedPtr<FImage>(ConstCastManagedPtr<FResource>(Data.Resource));
 				 
-                FScheduledOp itemCopy = Item;
-                ExecutionIndex index = GetMemory().GetRangeIndex( Item.ExecutionIndex );
+                FScheduledOp ItemForLayerBlend = Item;
+                ExecutionIndex Index = GetMemory().GetRangeIndex(Item.ExecutionIndex);
 				
                 {
-                    index.SetFromModelRangeIndex( Args.rangeId, CurrentIteration);
-                    itemCopy.ExecutionIndex = GetMemory().GetRangeIndexIndex(index);
-					itemCopy.CustomState = 0;
+                    Index.SetFromModelRangeIndex(Args.rangeId, CurrentIteration);
+                    ItemForLayerBlend.ExecutionIndex = GetMemory().GetRangeIndexIndex(Index);
+					ItemForLayerBlend.CustomState = 0;
 
-                    TManagedPtr<const FImage> Blended = LoadImage( FCacheAddress(Args.blended,itemCopy) );
+                    TManagedPtr<const FImage> Blended = LoadImage(FCacheAddress(Args.blended, ItemForLayerBlend));
+                    TManagedPtr<const FImage> Mask = LoadImage(FCacheAddress(Args.mask, ItemForLayerBlend));
 
-                    // This shouldn't happen in optimised models, but it could happen in editors, etc.
-                    // \todo: raise a performance warning?
-                    if (Blended && Blended->GetFormat() != Base->GetFormat())
-                    {
-						MUTABLE_CPUPROFILER_SCOPE(ImageResize_BlendedReformat);
-
-						TManagedPtr<FImage> Formatted = CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
-
-						bool bSuccess = false;
-						ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Blended.Get());
-						check(bSuccess);
-
-						Blended = Formatted;
-                    }
-
-					// TODO: This shouldn't happen, but be defensive.
-					FImageSize ResultSize = Base->GetSize();
-					if (Blended && Blended->GetSize() != ResultSize)
+					if (Blended)
 					{
-						MUTABLE_CPUPROFILER_SCOPE(ImageResize_BlendedFixForMultilayer);
-
-						TManagedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Blended->GetLODCount(), Blended->GetFormat(), EInitializationType::NotInitialized);
-						ImOp.ImageResizeLinear(Resized.Get(), 0, Blended.Get());
-
-						Blended = Resized;
-					}
-
-					if (Blended->GetLODCount() < Base->GetLODCount())
-					{
-						Data.MultiLayer.bBlendOnlyOneMip = true;
-					}
-
-					bool bApplyColorBlendToAlpha = false;
-
-					bool bDone = false;
-
-					// This becomes true if we need to update the mips of the resulting image
-					// This could happen in the base image has mips, but one of the blended one doesn't.
-					bool bBlendOnlyOneMip = Data.MultiLayer.bBlendOnlyOneMip;
-					bool bUseBlendSourceFromBlendAlpha = false; // (Args.flags& OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
-
-					if (!Args.mask && Args.bUseMaskFromBlended
-						&&
-						Args.blendType == uint8(EBlendType::BT_BLEND)
-						&&
-						Args.blendTypeAlpha == uint8(EBlendType::BT_LIGHTEN) )
-					{
-						// This is a frequent critical-path case because of multilayer projectors.
-						bDone = true;
-					
-						constexpr bool bUseVectorImpl = false;
-						if constexpr (bUseVectorImpl)
+						// This shouldn't happen in optimised models, but it could happen in editors, etc.
+						// \todo: raise a performance warning?
+						if (Blended->GetFormat() != Base->GetFormat())
 						{
-							BufferLayerCompositeVector<VectorBlendChannelMasked, VectorLightenChannel, false>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, Args.BlendAlphaSourceChannel);
-						}
-						else
-						{
-							BufferLayerComposite<BlendChannelMasked, LightenChannel, false>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, Args.BlendAlphaSourceChannel);
-						}
-					}
+							MUTABLE_CPUPROFILER_SCOPE(ImageFormat_BlendedFixForMultilayer);
 
-                    if (!bDone && Args.mask)
-                    {
-                        TManagedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.mask,itemCopy) );
+							TManagedPtr<FImage> Formatted = CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
+
+							bool bSuccess = false;
+							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Blended.Get());
+							check(bSuccess);
+
+							Blended = Formatted;
+						}
 
 						// TODO: This shouldn't happen, but be defensive.
+						FImageSize ResultSize = Base->GetSize();
+						if (Blended->GetSize() != ResultSize)
+						{
+							MUTABLE_CPUPROFILER_SCOPE(ImageResize_BlendedFixForMultilayer);
+
+							TManagedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Blended->GetLODCount(), Blended->GetFormat(), EInitializationType::NotInitialized);
+							ImOp.ImageResizeLinear(Resized.Get(), 0, Blended.Get());
+
+							Blended = Resized;
+						}
+
+						if (Mask && !(Mask->GetFormat() == EImageFormat::L_UByte || Mask->GetFormat() == EImageFormat::L_UByteRLE))
+						{
+							MUTABLE_CPUPROFILER_SCOPE(ImageFormat_MaskFixForMultilayer);
+							
+							TManagedPtr<FImage> Formatted = CreateImage(Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
+
+							bool bSuccess = false;
+							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Mask.Get());
+							check(bSuccess);
+
+							Mask = Formatted;
+						}
+
 						if (Mask && Mask->GetSize() != ResultSize)
 						{
 							MUTABLE_CPUPROFILER_SCOPE(ImageResize_MaskFixForMultilayer);
 
 							TManagedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Mask->GetLODCount(), Mask->GetFormat(), EInitializationType::NotInitialized);
 							ImOp.ImageResizeLinear(Resized.Get(), 0, Mask.Get());
+
 							Mask = Resized;
 						}
 
-						// Not implemented yet
-						check(!bUseBlendSourceFromBlendAlpha);
-
-                        switch (EBlendType(Args.blendType))
-                        {
-						case EBlendType::BT_NORMAL_COMBINE: check(false); break;
-                        case EBlendType::BT_SOFTLIGHT: BufferLayer<SoftLightChannelMasked, SoftLightChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_HARDLIGHT: BufferLayer<HardLightChannelMasked, HardLightChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_BURN: BufferLayer<BurnChannelMasked, BurnChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_DODGE: BufferLayer<DodgeChannelMasked, DodgeChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_SCREEN: BufferLayer<ScreenChannelMasked, ScreenChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_OVERLAY: BufferLayer<OverlayChannelMasked, OverlayChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_LIGHTEN: BufferLayer<LightenChannelMasked, LightenChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_MULTIPLY: BufferLayer<MultiplyChannelMasked, MultiplyChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_BLEND: BufferLayer<BlendChannelMasked, BlendChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        default: check(false);
+						if (Blended->GetLODCount() < Base->GetLODCount())
+						{
+							Data.MultiLayer.bBlendOnlyOneMip = true;
 						}
 
-						Mask = nullptr;
-                    }
-					else if (!bDone && Args.bUseMaskFromBlended)
-					{
-						// Not implemented yet
-						check(!bUseBlendSourceFromBlendAlpha);
+						bool bApplyColorBlendToAlpha = false;
 
-						switch (EBlendType(Args.blendType))
+						// This becomes true if we need to update the mips of the resulting image
+						// This could happen in the base image has mips, but one of the blended one doesn't.
+						bool bBlendOnlyOneMip = Data.MultiLayer.bBlendOnlyOneMip;
+					
+						const int32 LODBegin = 0;
+						const int32 LODEnd   = bBlendOnlyOneMip ? 1 : Base->GetLODCount();
+
+						bool bUseBlendSourceFromBlendAlpha = false; // (Args.flags& OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
+					
+						if (EBlendType(Args.blendType) != EBlendType::BT_NORMAL_COMBINE)
 						{
-						case EBlendType::BT_NORMAL_COMBINE: check(false); break;
-						case EBlendType::BT_SOFTLIGHT: BufferLayerEmbeddedMask<SoftLightChannelMasked, SoftLightChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_HARDLIGHT: BufferLayerEmbeddedMask<HardLightChannelMasked, HardLightChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_BURN: BufferLayerEmbeddedMask<BurnChannelMasked, BurnChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_DODGE: BufferLayerEmbeddedMask<DodgeChannelMasked, DodgeChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_SCREEN: BufferLayerEmbeddedMask<ScreenChannelMasked, ScreenChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_OVERLAY: BufferLayerEmbeddedMask<OverlayChannelMasked, OverlayChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_LIGHTEN: BufferLayerEmbeddedMask<LightenChannelMasked, LightenChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_MULTIPLY: BufferLayerEmbeddedMask<MultiplyChannelMasked, MultiplyChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_BLEND: BufferLayerEmbeddedMask<BlendChannelMasked, BlendChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						default: check(false);
+							bool bUseMaskFromBlendAlpha = static_cast<bool>(Args.bUseMaskFromBlended);
+
+							FBlendFuncType* ColorBlendFunc = SelectBlendFunc(EBlendType(Args.blendType));
+							FBlendFuncType* AlphaBlendFunc = nullptr; //ColorBlendFunc;
+
+							if (!bApplyColorBlendToAlpha)
+							{
+								AlphaBlendFunc = SelectBlendFunc(EBlendType(Args.blendTypeAlpha));
+							}
+
+							constexpr uint8 BlendAlphaSourceChannel = 3;
+
+							ImageLayerBlend(
+									Base.Get(), Base.Get(), Blended.Get(), Mask.Get(), 
+									ColorBlendFunc, AlphaBlendFunc, 
+									LODBegin, LODEnd, 
+									bApplyColorBlendToAlpha, bUseMaskFromBlendAlpha, bUseBlendSourceFromBlendAlpha, BlendAlphaSourceChannel);
+						}
+						else
+						{
+							ImageLayerCombine(
+									Base.Get(), Base.Get(), Blended.Get(), Mask.Get(),
+									OpImageLayerCombineOps::NormalCombine,
+									LODBegin, LODEnd);
 						}
 					}
-                    else if (!bDone)
-                    {
-                        switch (EBlendType(Args.blendType))
-                        {
-						case EBlendType::BT_NORMAL_COMBINE: check(false); break;
-                        case EBlendType::BT_SOFTLIGHT: BufferLayer<SoftLightChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_HARDLIGHT: BufferLayer<HardLightChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_BURN: BufferLayer<BurnChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_DODGE: BufferLayer<DodgeChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_SCREEN: BufferLayer<ScreenChannel, false>(Base.Get(), Base.Get(),  Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_OVERLAY: BufferLayer<OverlayChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_LIGHTEN: BufferLayer<LightenChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_MULTIPLY: BufferLayer<MultiplyChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_BLEND: BufferLayer<BlendChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        default: check(false);
-                        }
-                    }
-
-					// Apply the separate blend operation for alpha
-					if (!bDone && !bApplyColorBlendToAlpha && Args.blendTypeAlpha != uint8(EBlendType::BT_NONE) )
-					{
-						// Separate alpha operation ignores the mask.
-						switch (EBlendType(Args.blendTypeAlpha))
-						{
-						case EBlendType::BT_SOFTLIGHT: BufferLayerInPlace<SoftLightChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_HARDLIGHT: BufferLayerInPlace<HardLightChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_BURN: BufferLayerInPlace<BurnChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_DODGE: BufferLayerInPlace<DodgeChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_SCREEN: BufferLayerInPlace<ScreenChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_OVERLAY: BufferLayerInPlace<OverlayChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_LIGHTEN: BufferLayerInPlace<LightenChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_MULTIPLY: BufferLayerInPlace<MultiplyChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_BLEND: BufferLayerInPlace<BlendChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						default: check(false);
-						}
-					}
-
-					Blended = nullptr;
 				}
 
 				// Are we done?
@@ -3607,11 +3556,14 @@ namespace UE::Mutable::Private
 				{
 					// Request a new layer
 					++CurrentIteration;
-					FScheduledOp ItemCopy = Item;
-					ExecutionIndex Index = GetMemory().GetRangeIndex(Item.ExecutionIndex);
-					Index.SetFromModelRangeIndex(Args.rangeId, CurrentIteration);
-					ItemCopy.ExecutionIndex = GetMemory().GetRangeIndexIndex(Index);
-					AddOp(FScheduledOp(Item.At, Item, 2+CurrentIteration, Item.CustomState), FScheduledOp(Args.blended, ItemCopy), FScheduledOp(Args.mask, ItemCopy));
+					FScheduledOp ItemForNextLayerBlend = Item;
+					ExecutionIndex NextIndex = GetMemory().GetRangeIndex(Item.ExecutionIndex);
+					NextIndex.SetFromModelRangeIndex(Args.rangeId, CurrentIteration);
+					ItemForNextLayerBlend.ExecutionIndex = GetMemory().GetRangeIndexIndex(NextIndex);
+
+					AddOp(FScheduledOp(Item.At, Item, 2+CurrentIteration, Item.CustomState), 
+							FScheduledOp(Args.blended, ItemForNextLayerBlend), 
+							FScheduledOp(Args.mask, ItemForNextLayerBlend));
 
 				}
 
@@ -3629,45 +3581,72 @@ namespace UE::Mutable::Private
 			switch (Item.Stage)
 			{
 			case 0:
+			{
 				if (Args.base && Args.normal)
 				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.base, Item),
-						FScheduledOp(Args.normal, Item));
+					int32 OutChannel = -1;
+					switch (Args.mode)
+					{
+						case ECompositeImageMode::CIM_NormalRoughnessToRed   : OutChannel = 0; break;
+						case ECompositeImageMode::CIM_NormalRoughnessToGreen : OutChannel = 1; break;
+						case ECompositeImageMode::CIM_NormalRoughnessToBlue  : OutChannel = 2; break;
+						case ECompositeImageMode::CIM_NormalRoughnessToAlpha : OutChannel = 3; break;
+						default: OutChannel = -1; break;
+					}
+
+					if (OutChannel < 0)
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1, (uint32)OutChannel),
+							FScheduledOp(Args.base, Item));
+					}
+					else
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1, (uint32)OutChannel),
+							FScheduledOp(Args.base, Item),
+							FScheduledOp(Args.normal, Item));
+					}
 				}
 				else
 				{
 					StoreImage(Item, nullptr);
 				}
 				break;
-
+			}
 			case 1:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(IM_NORMALCOMPOSITE_1)
 
-				TManagedPtr<const FImage> Base = LoadImage(FCacheAddress(Args.base, Item));
-				TManagedPtr<const FImage> Normal = LoadImage(FCacheAddress(Args.normal, Item));
-
-				if (Normal->GetLODCount() < Base->GetLODCount())
+				int32 OutChannel = (int32)Item.CustomState;
+				if (OutChannel < 0)
 				{
-					MUTABLE_CPUPROFILER_SCOPE(ImageNormalComposite_EmergencyFix);
-
-					int32 StartLevel = Normal->GetLODCount() - 1;
-					int32 LevelCount = Base->GetLODCount();
-					
-					TManagedPtr<FImage> NormalFix = CloneOrTakeOver(MoveTemp(Normal));
-					NormalFix->DataStorage.SetNumLODs(LevelCount);
-
-					FMipmapGenerationSettings MipSettings{};
-					ImOp.ImageMipmap(Settings.ImageCompressionQuality, NormalFix.Get(), NormalFix.Get(), StartLevel, LevelCount, MipSettings);
-
-					Normal = NormalFix;
+					StoreImage(Item, LoadImage(FCacheAddress(Args.base, Item)));
 				}
+				else
+				{
+					TManagedPtr<const FImage> Base = LoadImage(FCacheAddress(Args.base, Item));
+					TManagedPtr<const FImage> Normal = LoadImage(FCacheAddress(Args.normal, Item));
 
-                TManagedPtr<FImage> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
-				ImageNormalComposite(Result.Get(), Base.Get(), Normal.Get(), Args.mode, Args.power);
+					if (Normal->GetLODCount() < Base->GetLODCount())
+					{
+						MUTABLE_CPUPROFILER_SCOPE(ImageNormalComposite_EmergencyFix);
 
-				StoreImage(Item, Result);
+						int32 StartLevel = Normal->GetLODCount() - 1;
+						int32 LevelCount = Base->GetLODCount();
+						
+						TManagedPtr<FImage> NormalFix = CloneOrTakeOver(MoveTemp(Normal));
+						NormalFix->DataStorage.SetNumLODs(LevelCount);
+
+						FMipmapGenerationSettings MipSettings{};
+						ImOp.ImageMipmap(Settings.ImageCompressionQuality, NormalFix.Get(), NormalFix.Get(), StartLevel, LevelCount, MipSettings);
+
+						Normal = NormalFix;
+					}
+
+					TManagedPtr<FImage> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
+					ImageNormalComposite(Result.Get(), Base.Get(), Normal.Get(), OutChannel, Args.power);
+
+					StoreImage(Item, Result);
+				}
 				break;
 			}
 

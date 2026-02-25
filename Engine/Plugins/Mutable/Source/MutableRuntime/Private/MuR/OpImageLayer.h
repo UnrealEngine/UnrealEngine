@@ -3,67 +3,58 @@
 #pragma once
 
 #include "MuR/ImagePrivate.h"
-#include "MuR/OpImageBlend.h"
+#include "MuR/ImageTypes.h"
 
 namespace UE::Mutable::Private
-{	
-	/** Used function templates need to be manually instanciated in OpImageLayer.cpp */ 
+{
 
-	template<uint32(*BlendFuncMasked)(uint32, uint32, uint32), uint32(*BlendFunc)(uint32, uint32), bool bClamp>
-    void BufferLayer(FImage* DestImage, const FImage* BaseImage, const FImage* MaskImage, const FImage* BlendImage, bool bApplyToAlpha, bool bOnlyFirstLOD);
+using FBlendFuncType = void(uint8*, const uint8*, const uint8*, int32);
 
-	template<uint32(*BlendFunc)(uint32, uint32), bool bClamp>
-	void BufferLayer(FImage* ResultImage, const FImage* BaseImage, const FImage* BlendedImage, bool bApplyToAlpha, bool bOnlyOneMip, bool bUseBlendSourceFromBlendAlpha);
-
-	template<uint32(*BlendFuncMasked)(uint32, uint32, uint32), uint32 (*BlendFunc)(uint32, uint32), bool bClamp>
-	void BufferLayerEmbeddedMask(FImage* DestImage, const FImage* BaseImage, const FImage* BlendImage, bool bApplyToAlpha, bool bOnlyFirstLOD);
+namespace OpImageLayerBlendOps
+{
+	void Blend    (uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+	void Screen   (uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+	void SoftLight(uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+	void HardLight(uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+	void Dodge    (uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+	void Lighten  (uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+	void Burn     (uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+	void Multiply (uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+	void Overlay  (uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+} // namespace OpImageLayerBlendOps
 	
-	template<uint32(*BlendFunc)(uint32, uint32), bool bClamp, int32 ChannelCount>
-	void BufferLayerInPlace(FImage* BaseImage, const FImage* BlendedImage, bool bOnlyOneMip, uint32 BaseOffset, uint32 BlendedOffset);
+using FCombineFuncType = void(uint8*, const uint8*, const uint8*, int32);
+namespace OpImageLayerCombineOps
+{
+	void NormalCombine(uint8* Dest, const uint8* Base, const uint8* Blen, int32 NumElems);
+} // namespace OpImageLayerCombineOps
 
-	template<uint32(*RGBFuncMasked)(uint32, uint32, uint32), uint32(*AlphaFunc)(uint32, uint32), bool bClamp>
-	void BufferLayerComposite(FImage* BaseImage, const FImage* BlendImage, bool bOnlyFirstLOD, uint8 BlendAlphaSourceChannel);
 
-	template<> 
-	void BufferLayerComposite<BlendChannelMasked, LightenChannel, false>(FImage*, const FImage*, bool, uint8);
+/** Blend a subimage on the base using a mask */
+void ImageBlendOnBaseNoAlpha(FImage* BaseImage, const FImage* MaskImage, const FImage* BlendedImage, const box<FIntVector2>& Rect);
 
-	template<VectorRegister4Int(*RGBFuncMasked)(const VectorRegister4Int&, const VectorRegister4Int&, const VectorRegister4Int&), int32(*AlphaFunc)(int32, int32), bool bClamp>
-	void BufferLayerCompositeVector(FImage* BaseImage, const FImage* BlendImage, bool bOnlyFirstLOD, uint8 BlendAlphaSourceChannel);
+FBlendFuncType* SelectBlendFunc(EBlendType BlendType); 
 
-	template<> 
-	void BufferLayerCompositeVector<VectorBlendChannelMasked, VectorLightenChannel, false>(FImage*, const FImage*, bool, uint8);
+void ImageLayerBlend(
+		FImage* Dest, const FImage* Base, const FImage* Blend, const FImage* Mask, 
+		FBlendFuncType* ColorBlendFunc, FBlendFuncType* AlphaBlendFunc,
+		int32 LODBegin, int32 LODEnd, 
+		bool bApplyColorBlendToAlpha, bool bUseMaskFromBlendAlpha, bool bUseBlendSourceFromBlendAlpha, uint8 BlendAlphaSourceChannel);
 
-	/** Blend a subimage on the base using a mask */
-	void ImageBlendOnBaseNoAlpha(FImage* BaseImage, const FImage* MaskImage, const FImage* BlendedImage, const box<FIntVector2>& Rect);
+void ImageLayerBlendConstant(
+		FImage* Dest, const FImage* Base, const FImage* Mask, const FVector4f& Constant, 
+		FBlendFuncType* ColorBlendFunc, FBlendFuncType* AlphaBlendFunc,
+		int32 LODBegin, int32 LODEnd, 
+		bool bApplyColorBlendToAlpha, bool bUseMaskFromBlendAlpha, bool bUseBlendSourceFromBlendAlpha, uint8 BlendAlphaSourceChannel);
 
-	template<uint32 (*BlendFuncMasked)(uint32, uint32, uint32), uint32 (*BlendFunc)(uint32, uint32), uint32 ChannelCount>
-	void BufferLayerColourInPlace(FImage* BaseImage, const FImage* MaskImage, FVector4f Color, bool bOnlyOneMip, uint32 BaseOffset, uint8 ColorOffset);
+void ImageLayerCombine(
+		FImage* Dest, const FImage* Base, const FImage* Blend, const FImage* Mask,
+		FCombineFuncType* CombineFunc,
+		int32 LODBegin, int32 LODEnd);
 
-	template<uint32 (*BlendFunc)(uint32, uint32), uint32 ChannelCount>
-	void BufferLayerColourInPlace(FImage* BaseImage, FVector4f Color, bool bOnlyOneMip, uint32 BaseOffset, uint8 ColorOffset);
-
-	template<uint32 (*BlendFuncMasked)(uint32, uint32, uint32), uint32 (*BlendFunc)(uint32, uint32)>
-	void BufferLayerColour(FImage* DestImage, const FImage* BaseImage, const FImage* MaskImage, FVector4f Color);
-
-	template<uint32 (*BlendFunc)(uint32,uint32)>
-    void BufferLayerColour(FImage* ResultImage, const FImage* BaseImage, FVector4f Color);
-
-	template<uint32 (*BlendFunc)(uint32, uint32)>
-	void BufferLayerColourFromAlpha(FImage* ResultImage, const FImage* BaseImage, FVector4f Color);
-	
-	template<uint32 (*BlendFunc)(uint32, uint32)>
-	void ImageLayerCombine(FImage* ResultImage, const FImage* BaseImage, const FImage* BlendedImage, bool bOnlyFirstLOD);
-
-	template<uint32 (*BlendFunc)(uint32, uint32), uint32 (*BlendFuncMasked)(uint32, uint32, uint32)>
-	void ImageLayerCombine(FImage* ResultImage, const FImage* BaseImage, const FImage* MaskImage, const FImage* BlendedImage, bool bOnlyFirstLOD);
-
-	template<uint32 (*BlendFunc)(uint32, uint32)>
-	void ImageLayerCombineColour(FImage* ResultImage, const FImage* BaseImage, FVector4f Color);
-
-	template<uint32 (*BlendFunc)(uint32, uint32), uint32 (*BlendFuncMasked)(uint32, uint32, uint32)>
-	void ImageLayerCombineColour(FImage* ResultImage, const FImage* BaseImage, const FImage* MaskImage, FVector4f Color);
-
-	template<class ImageCombineFn>
-	void ImageLayerCombineFunctor(FImage* ResultImage, const FImage* BaseImage, const FImage* BlendedImage, ImageCombineFn&& ImageCombine);
+void ImageLayerCombineConstant(
+		FImage* Dest, const FImage* Base, const FImage* Mask, const FVector4f& Constant,
+		FCombineFuncType* CombineFunc,
+		int32 LODBegin, int32 LODEnd);
 
 }
