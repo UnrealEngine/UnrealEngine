@@ -823,7 +823,7 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 
 
 #if WITH_EDITORONLY_DATA
-		if (FLandscapeEditLayerReadback::HasWork())
+		if (FLandscapeEditLayerReadback::HasAnyGlobalWork())
 		{
 			GROUP_DEBUG_LOG_DETAIL(TEXT("-- Patch (All Components) -------- PAUSED (deferred while any readbacks pending)"));
 		}

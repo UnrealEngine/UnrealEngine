@@ -434,7 +434,7 @@ void FLandscapeEditLayerReadback::ReleaseCompletedResults(int32 InResultNum)
 	TaskHandles.RemoveAt(0, InResultNum, EAllowShrinking::No);
 }
 
-bool FLandscapeEditLayerReadback::HasWork()
+bool FLandscapeEditLayerReadback::HasAnyGlobalWork()
 {
 	return GReadbackTaskPool.AllocCount > 0;
 }

@@ -58,8 +58,13 @@ public:
 	/* Release results. Pass in a value which is no more than the value returned by GetCompletedResultNum(). */
 	void ReleaseCompletedResults(int32 InResultNum);
 
-	/** Returns true if there are any queued tasks that haven't been released. */
-	static bool HasWork();
+	bool HasActiveTasks() const
+	{
+		return !TaskHandles.IsEmpty();
+	}
+
+	/** Returns true if there are any queued tasks that haven't been released for any readback object. */
+	static bool HasAnyGlobalWork();
 
 	/** Optional call to allow garbage collection of any task resources and check for leaks. Call once per frame. */
 	static void GarbageCollectTasks();

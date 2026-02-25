@@ -5087,6 +5087,12 @@ void ALandscape::ResolveLayersHeightmapTexture(
 		check(LandscapeProxy);
 		if (FLandscapeEditLayerReadback** CPUReadback = LandscapeProxy->HeightmapsCPUReadback.Find(Heightmap))
 		{
+			// Only process the readback object if it has active tasks.
+			if (!(*CPUReadback)->HasActiveTasks())
+			{
+				continue;
+			}
+
 			const bool bChanged = ResolveLayersTexture(MapHelper, *CPUReadback, Heightmap, InOutComponentReadbackResults, /*bIsWeightmap = */false);
 			if (bChanged)
 			{
@@ -6721,6 +6727,12 @@ void ALandscape::ResolveLayersWeightmapTexture(
 		check(LandscapeProxy);
 		if (FLandscapeEditLayerReadback** CPUReadback = LandscapeProxy->WeightmapsCPUReadback.Find(Weightmap))
 		{
+			// Only process the readback object if it has active tasks.
+			if (!(*CPUReadback)->HasActiveTasks())
+			{
+				continue;
+			}
+
 			const bool bChanged = ResolveLayersTexture(MapHelper, *CPUReadback, Weightmap, InOutComponentReadbackResults, /*bIsWeightmap = */true);
 			if (bChanged)
 			{
@@ -7363,7 +7375,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		}
 	}
 
-	const bool bProcessReadbacks = FLandscapeEditLayerReadback::HasWork();
+	const bool bProcessReadbacks = FLandscapeEditLayerReadback::HasAnyGlobalWork();
 
 	// User triggered change has been completely processed, resetting user triggered flag on all components.
 	if(IsUpToDate())
@@ -8048,7 +8060,7 @@ bool ALandscape::IsUpToDate() const
 #if WITH_EDITORONLY_DATA
 	if (!IsTemplate() && GetWorld() != nullptr && !GetWorld()->IsGameWorld())
 	{
-		return LayerContentUpdateModes == 0 && !FLandscapeEditLayerReadback::HasWork();
+		return LayerContentUpdateModes == 0 && !FLandscapeEditLayerReadback::HasAnyGlobalWork();
 	}
 #endif
 
