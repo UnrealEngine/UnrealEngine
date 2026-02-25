@@ -1082,6 +1082,14 @@ int32 tchar_main(int32 ArgC, TCHAR* ArgV[])
 #	define UE_NO_PROFILE_SVE_BUG
 #endif
 
+// By default we assume that platforms require us to not have `nullptr` as arguments to
+// memory operations (like `memcpy`, `memset`, `memmove`, etc). `n3322` will define that
+// having `nullptr` as arguments to these functions with a size of 0 is ok, rather than
+// the UB it caused previously.
+#ifndef UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+#	define UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS 1
+#endif
+
 //--------------------------------------------------------------------------------------------
 // POD types refactor for porting old code:
 //

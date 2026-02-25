@@ -32,3 +32,6 @@
 #endif
 
 #define UE_NO_PROFILE_ATTRIBUTE
+
+// MSVC doesn't complain if we pass `nullptr` to memory operations.
+#define UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS 0

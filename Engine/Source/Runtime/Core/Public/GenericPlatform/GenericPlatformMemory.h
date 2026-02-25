@@ -570,44 +570,140 @@ struct FGenericPlatformMemory
 	 */
 	static UE_FORCEINLINE_HINT void* Memmove( void* Dest, const void* Src, SIZE_T Count )
 	{
+#if UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+		// On this platform `memmove` is required to not have `nullptr` as `Dest` or `Src`.
+		// 
+		// This will eventually go away when `n3322` is adopted, but for now we workaround
+		// this by checking for `Count == 0` and bailing early (the only defined behavior
+		// way going forward).
+		if (UNLIKELY(Count == 0))
+		{
+			return Dest;
+		}
+#endif
+
 		return memmove( Dest, Src, Count );
 	}
 
 	static UE_FORCEINLINE_HINT int32 Memcmp( const void* Buf1, const void* Buf2, SIZE_T Count )
 	{
+#if UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+		// On this platform `memcmp` is required to not have `nullptr` as `Dest` or `Src`.
+		// 
+		// This will eventually go away when `n3322` is adopted, but for now we workaround
+		// this by checking for `Count == 0` and bailing early (the only defined behavior
+		// way going forward).
+		if (UNLIKELY(Count == 0))
+		{
+			return 0;
+		}
+#endif
+
 		return memcmp( Buf1, Buf2, Count );
 	}
 
 	static UE_FORCEINLINE_HINT void* Memset(void* Dest, uint8 Char, SIZE_T Count)
 	{
+#if UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+		// On this platform `memset` is required to not have `nullptr` as `Dest`.
+		//
+		// This will eventually go away when `n3322` is adopted, but for now we workaround
+		// this by checking for `Count == 0` and bailing early (the only defined behavior
+		// way going forward).
+		if (UNLIKELY(Count == 0))
+		{
+			return Dest;
+		}
+#endif
+
 		return memset( Dest, Char, Count );
 	}
 
 	static UE_FORCEINLINE_HINT void* Memzero(void* Dest, SIZE_T Count)
 	{
+#if UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+		// On this platform `memset` is required to not have `nullptr` as `Dest`.
+		//
+		// This will eventually go away when `n3322` is adopted, but for now we workaround
+		// this by checking for `Count == 0` and bailing early (the only defined behavior
+		// way going forward).
+		if (UNLIKELY(Count == 0))
+		{
+			return Dest;
+		}
+#endif
+
 		return memset( Dest, 0, Count );
 	}
 
 	static UE_FORCEINLINE_HINT void* Memcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
+#if UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+		// On this platform `memcpy` is required to not have `nullptr` as `Dest` or `Src`.
+		// 
+		// This will eventually go away when `n3322` is adopted, but for now we workaround
+		// this by checking for `Count == 0` and bailing early (the only defined behavior
+		// way going forward).
+		if (UNLIKELY(Count == 0))
+		{
+			return Dest;
+		}
+#endif
+
 		return memcpy( Dest, Src, Count );
 	}
 
 	/** Memcpy optimized for big blocks. */
 	static UE_FORCEINLINE_HINT void* BigBlockMemcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
+#if UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+		// On this platform `memcpy` is required to not have `nullptr` as `Dest` or `Src`.
+		// 
+		// This will eventually go away when `n3322` is adopted, but for now we workaround
+		// this by checking for `Count == 0` and bailing early (the only defined behavior
+		// way going forward).
+		if (UNLIKELY(Count == 0))
+		{
+			return Dest;
+		}
+#endif
+
 		return memcpy(Dest, Src, Count);
 	}
 
 	/** On some platforms memcpy optimized for big blocks that avoid L2 cache pollution are available */
 	static UE_FORCEINLINE_HINT void* StreamingMemcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
+#if UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+		// On this platform `memcpy` is required to not have `nullptr` as `Dest` or `Src`.
+		// 
+		// This will eventually go away when `n3322` is adopted, but for now we workaround
+		// this by checking for `Count == 0` and bailing early (the only defined behavior
+		// way going forward).
+		if (UNLIKELY(Count == 0))
+		{
+			return Dest;
+		}
+#endif
+
 		return memcpy( Dest, Src, Count );
 	}
 
 	/** On some platforms memcpy can be distributed over multiple threads for throughput. */
 	static inline void* ParallelMemcpy(void* Dest, const void* Src, SIZE_T Count, EMemcpyCachePolicy Policy = EMemcpyCachePolicy::StoreCached)
 	{
+#if UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+		// On this platform `memcpy` is required to not have `nullptr` as `Dest` or `Src`.
+		// 
+		// This will eventually go away when `n3322` is adopted, but for now we workaround
+		// this by checking for `Count == 0` and bailing early (the only defined behavior
+		// way going forward).
+		if (UNLIKELY(Count == 0))
+		{
+			return Dest;
+		}
+#endif
+
 		(void)Policy;
 		return memcpy( Dest, Src, Count );
 	}
