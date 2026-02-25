@@ -1959,7 +1959,7 @@ bool UNiagaraDataInterfaceGrid2DCollection::InitPerInstanceData(void* PerInstanc
 	// give an error if there are any unnamed attributes
 	if (NumAttributes > 0 && NumNamedAttribChannelsFound > 0) //-V1051
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("%s: Unnamed attributes should not be used with named.  This is a deprecated workflow"), *Proxy->SourceDIName.ToString());
+		UE_LOG(LogNiagara, Log, TEXT("%s: Unnamed attributes should not be used with named.  This is a deprecated workflow"), *Proxy->SourceDIName.ToString());
 	}
 
 	InstanceData->WorldBBoxSize = WorldBBoxSize;
