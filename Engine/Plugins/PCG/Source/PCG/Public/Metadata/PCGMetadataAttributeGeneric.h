@@ -14,6 +14,7 @@
 #include "Misc/TVariant.h"
 #include "StructUtils/PropertyBag.h"
 
+struct FPCGAttributeDefaultValue;
 class FPCGMetadataAttributeGeneric;
 
 namespace PCG::Private
@@ -31,7 +32,9 @@ namespace PCG::Private
 		TIsTArray_V<Container> 
 		|| TIsTArrayView_V<Container>
 		|| TIsStaticArray<Container>::value;
-		
+
+	/** Magic number for AddValues to know if we need to write to the DefaultValue or not. */
+	constexpr int32 ExistingIndexForDefaultValue = -2;
 }
 
 struct FPCGAttributeProperty
@@ -41,10 +44,11 @@ public:
 	PCG_API ~FPCGAttributeProperty();
 
 	PCG_API void Copy(void* DestPtr, const void* SrcPtr, int32 Count = 1);
-	PCG_API void AllocateValues(int32 Count = 1);
+	PCG_API bool IsValid() const;
 
 private:
 	friend FPCGMetadataAttributeGeneric;
+	friend FPCGAttributeDefaultValue;
 
 	/** Unsafe method that will apply pointer arithmetic to get to the element in the array at the specified index. */
 	const void* GetPtrInArray(const void* InArrayStart, int32 Index) const;
@@ -53,6 +57,29 @@ private:
 	size_t InnerElementCachedSize = 0;
 	bool bCompressData = false;
 	bool bIsPlainOldData = false;
+};
+
+// Simple wrapper around a raw pointer to hold the default value to mimic how it was stored in the typed attributes
+struct FPCGAttributeDefaultValue
+{
+	FPCGAttributeDefaultValue() = default;
+	PCG_API ~FPCGAttributeDefaultValue();
+	
+	// Since this is an internal struct and attributes are never copied with constructor/assignment, just delete the copy/move
+	UE_NONCOPYABLE(FPCGAttributeDefaultValue);
+
+	PCG_API void Init(TSharedPtr<FPCGAttributeProperty> InUnderlyingProperty);
+	PCG_API void CopyFrom(const void* SrcData);
+	
+	void* GetRawPtr() { return Memory; }
+	const void* GetRawPtr() const { return Memory; };
+	bool IsValid() const { return Memory != nullptr; }
+
+private:
+	void Destroy();
+	
+	TSharedPtr<FPCGAttributeProperty> UnderlyingProperty;
+	void* Memory = nullptr;
 };
 
 class FPCGMetadataAttributeGeneric : public FPCGMetadataAttributeBase
@@ -83,7 +110,7 @@ public:
 	const FPCGMetadataAttributeDesc& GetAttributeDesc() const { return CachedDesc; }
 
 	PCG_API virtual PCGMetadataValueKey GetValueKeyOffsetForChild() const override;
-
+	
 	/**
 	 * GetValues section
 	 * Templated code to support all container types.
@@ -254,8 +281,8 @@ public:
 	{
 		if (TOptional<FScriptArrayHelper> Helper = MakeArrayHelper(); Helper.IsSet())
 		{
-			check(Helper->Num() > 0);
-			AddValues(MakeArrayView(&Value, 1), /*ExistingIndex=*/0);
+			check(DefaultValue.IsValid());
+			AddValues(MakeArrayView(&Value, 1), /*ExistingIndex=*/PCG::Private::ExistingIndexForDefaultValue, /*Count=*/1);
 		}
 	}
 
@@ -573,7 +600,8 @@ private:
 	FPCGMetadataAttributeDesc CachedDesc;
 	TSharedPtr<FPCGAttributeProperty> UnderlyingProperty;
 	FScriptArray Values;
-	
+	FPCGAttributeDefaultValue DefaultValue;
+
 	mutable PCG::FSharedLock ValueLock;
 	PCGMetadataValueKey ValueKeyOffset = 0;
 };

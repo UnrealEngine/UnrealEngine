@@ -866,8 +866,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	// Set the values
 	GenericAttribute->SetValues<FString>(EntryKeys, MakeArrayView(Values.GetData(), NumPoints / 2));
 	
-	// Verify that we have only 10 Value keys (including the default value one)
-	REQUIRE_EQUAL(GenericAttribute->GetValueKeyOffsetForChild(), 10);
+	// Verify that we have only 9 Value keys (the tenth one is the default value).
+	REQUIRE_EQUAL(GenericAttribute->GetValueKeyOffsetForChild(), 9);
 	
 	// Then add a mix of existing strings and new strings, to test that we only add what does not exist
 	for (int32 i = NumPoints/2; i < NumPoints; ++i)
@@ -888,8 +888,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	// Set the values
 	GenericAttribute->SetValues<FString>(EntryKeys, MakeArrayView(Values.GetData() + (NumPoints / 2), NumPoints / 2));
 	
-	// Verify that we have only 20 Value keys (including the default value one)
-	REQUIRE_EQUAL(GenericAttribute->GetValueKeyOffsetForChild(), 20);
+	// Verify that we have only 19 Value keys (the twentieth one is the default value)
+	REQUIRE_EQUAL(GenericAttribute->GetValueKeyOffsetForChild(), 19);
 	
 	// Verify that all the values can be retrieved.
 	TStaticArray<const FString*, NumPoints> ReadValues{};

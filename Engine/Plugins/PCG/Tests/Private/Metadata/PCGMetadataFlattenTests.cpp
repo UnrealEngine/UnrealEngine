@@ -329,11 +329,10 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 
 	SECTION("Flatten metadata has the right number of entries/values")
 	{
-		// + 1 for the default value
 		REQUIRE_EQUAL(FinalPointData->Metadata->GetItemCountForChild(), 5);
-		REQUIRE_EQUAL(Attribute1->GetValueKeyOffsetForChild(), 5 + 1);
-		REQUIRE_EQUAL(Attribute2->GetValueKeyOffsetForChild(), 1 + 1);
-		REQUIRE_EQUAL(Attribute3->GetValueKeyOffsetForChild(), 5 + 1);
+		REQUIRE_EQUAL(Attribute1->GetValueKeyOffsetForChild(), 5);
+		REQUIRE_EQUAL(Attribute2->GetValueKeyOffsetForChild(), 1);
+		REQUIRE_EQUAL(Attribute3->GetValueKeyOffsetForChild(), 5);
 		REQUIRE_EQUAL(FinalPointData->GetNumPoints(), NumPoints);
 	}
 
