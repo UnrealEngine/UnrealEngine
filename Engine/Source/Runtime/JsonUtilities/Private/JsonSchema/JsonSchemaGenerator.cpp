@@ -120,8 +120,14 @@ public:
 		}
 		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 		{
+			// This will catch UObject* and UClass*.
 			ValidProperty = BuildJsonForObjectProperty(*ObjectProperty, OutputSchema);
-		}		
+		}
+		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+		{
+			// This will catch SoftObjectPtr and SoftClassPtr.
+			ValidProperty = BuildJsonForObjectProperty(*SoftObjectProperty, OutputSchema);
+		}
 		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 		{
 			ValidProperty = BuildJsonForArrayProperty(*ArrayProperty, PropertyFilter, OutputSchema);
@@ -465,7 +471,7 @@ private:
 		return false;
 	}
 
-	bool BuildJsonForObjectProperty(const FObjectProperty& ObjectProperty, const TSharedRef<FJsonObject>& OutputSchema)
+	bool BuildJsonForObjectProperty(const FObjectPropertyBase& ObjectProperty, const TSharedRef<FJsonObject>& OutputSchema)
 	{
 		// This mirrors the behavior of JsonObjectConverter which exports instance objects by value instead of by reference.
 		if (ObjectProperty.HasAnyPropertyFlags(CPF_PersistentInstance))

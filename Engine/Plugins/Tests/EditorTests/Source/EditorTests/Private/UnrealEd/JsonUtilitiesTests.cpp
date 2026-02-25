@@ -120,9 +120,9 @@ void TestString(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema
 	}
 }
 
-void TestObjectRef(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, bool HasNullDefault)
+void TestObjectRef(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, const FString& Title, bool HasNullDefault)
 {
-	TestBasics(Test, Schema, "string", Description, FString("Object"));
+	TestBasics(Test, Schema, "string", Description, Title);
 	TSharedPtr<FJsonValue> Default = Schema->TryGetField(TEXT("default"));
 	Test.TestEqual("Default", Default.IsValid(), HasNullDefault);
 	if (Default.IsValid())
@@ -581,7 +581,17 @@ void FJsonUtilitiesEditorSpec::Define()
 					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestObject");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestObjectRef(*this, Schema, "TestObjectDesc", false);
+					TestObjectRef(*this, Schema, "TestObjectDesc", FString(TEXT("Actor")), false);
+				});
+
+			It(
+				"Should generate valid JSON schema from SoftObject property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestSoftObject");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestObjectRef(*this, Schema, "TestSoftObjectDesc", FString(TEXT("Actor")), false);
 				});
 
 			It(
@@ -592,6 +602,16 @@ void FJsonUtilitiesEditorSpec::Define()
 					FProperty* Prop = Struct->FindPropertyByName("TestClass");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestClassRef(*this, Schema, "TestClassDesc", false);
+				});
+
+			It(
+				"Should generate valid JSON schema from SoftClass property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestSoftClass");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestClassRef(*this, Schema, "TestSoftClassDesc", false);
 				});
 
 			It(
@@ -728,7 +748,16 @@ void FJsonUtilitiesEditorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestObject"), Property));
 							if (Property)
 							{
-								TestObjectRef(*this, *Property, "TestObjectDesc", false);
+								TestObjectRef(*this, *Property, "TestObjectDesc", FString(TEXT("Actor")), false);
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestSoftObject"), Property));
+							if (Property)
+							{
+								TestObjectRef(*this, *Property, "TestSoftObjectDesc", FString(TEXT("Actor")), false);
 							}
 						}
 
@@ -738,6 +767,15 @@ void FJsonUtilitiesEditorSpec::Define()
 							if (Property)
 							{
 								TestClassRef(*this, *Property, "TestClassDesc", false);
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestsoftClass"), Property));
+							if (Property)
+							{
+								TestClassRef(*this, *Property, "TestSoftClassDesc", false);
 							}
 						}
 
@@ -889,7 +927,7 @@ void FJsonUtilitiesEditorSpec::Define()
 								TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("objectParam"), Property));
 								if (Property)
 								{
-									TestObjectRef(*this, *Property, "TestObjectDesc", true);
+									TestObjectRef(*this, *Property, "TestObjectDesc", FString(TEXT("Object")), true);
 								}
 							}
 

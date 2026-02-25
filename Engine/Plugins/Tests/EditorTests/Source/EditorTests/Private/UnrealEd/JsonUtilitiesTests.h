@@ -88,13 +88,25 @@ struct FJsonUtilitiesFakeStruct
 	 * TestObjectDesc
 	 */
 	UPROPERTY(EditAnywhere, Category = "Main")
-	TObjectPtr<UObject> TestObject;
+	TObjectPtr<AActor> TestObject;
+
+	/**
+	 * TestSoftObjectDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TSoftObjectPtr<AActor> TestSoftObject;
 
 	/**
 	 * TestClassDesc
 	 */
 	UPROPERTY(EditAnywhere, Category = "Main")
 	TObjectPtr<UClass> TestClass;
+
+	/**
+	 * TestSoftClassDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TSoftClassPtr<UClass> TestSoftClass;
 	
 	/**
 	 * TestNestedStructDesc
