@@ -615,6 +615,9 @@ FReply SGizmoSettings::LoadSettings()
 		Settings->PostEditChangeChainProperty(ChangedChainEvent);
 	};
 
+	// Reset to defaults first, so that if the JSON is missing any fields, we won't end up with stale values from a previous import
+	ResetSettings();
+
 	int32 Version = INDEX_NONE;
 	if (RootJsonObject->TryGetNumberField(TEXT("Version"), Version))
 	{
