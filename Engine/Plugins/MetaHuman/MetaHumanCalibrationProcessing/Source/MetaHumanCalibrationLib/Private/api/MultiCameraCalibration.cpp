@@ -10,6 +10,7 @@
 #include <calib/Calibration.h>
 #include <calib/CalibContext.h>
 #include <calib/DHInputOutput.h>
+#include <OpenCVCamera.h>
 #include <carbon/data/CameraModelOpenCV.h>
 #include <carbon/io/CameraIO.h>
 
@@ -29,19 +30,19 @@ using namespace TITAN_NAMESPACE::calib;
 namespace TITAN_API_NAMESPACE
 {
 
-void EigenToPointsVector(const Eigen::MatrixX<double>& InPoints, std::vector<double>& OutPoints)
+void EigenToPointsVector(const Eigen::MatrixX<double>& InPoints, std::vector<float>& OutPoints)
 {
     int pointsSize = (int)InPoints.size() / 2;
     for (int pointIndex = 0; pointIndex < pointsSize; ++pointIndex)
     {
         double x = InPoints(pointIndex);
         double y = InPoints(pointIndex + pointsSize);
-        OutPoints.push_back(x);
-        OutPoints.push_back(y);
+        OutPoints.push_back((float)x);
+        OutPoints.push_back((float)y);
     }
 }
 
-void PointsVectorToEigen(const std::vector<double>& InPoints, Eigen::MatrixX<double>& OutPoints)
+void PointsVectorToEigen(const std::vector<float>& InPoints, Eigen::MatrixX<double>& OutPoints)
 {
     int pointsSize = static_cast<int>(InPoints.size()) / 2;
     OutPoints.resize(pointsSize, 2);
@@ -52,21 +53,20 @@ void PointsVectorToEigen(const std::vector<double>& InPoints, Eigen::MatrixX<dou
     }
 }
 
-void PointsVectorToCvPoints(const std::vector<double>& InPoints, std::vector<cv::Point2d>& OutPoints)
+void PointsVectorToCvPoints(const std::vector<float>& InPoints, std::vector<cv::Point2f>& OutPoints)
 {
     int NumPoints = static_cast<int>(InPoints.size()) / 2;
     for (int i = 0; i < NumPoints; i++)
     {
-        double x = InPoints[(i * 2)];
-        double y = InPoints[(i * 2) + 1];
-        OutPoints.push_back(cv::Point2d(x, y));
+        float x = InPoints[(i * 2)];
+        float y = InPoints[(i * 2) + 1];
+        OutPoints.push_back(cv::Point2f(x, y));
     }
 }
 
-template<typename T>
-std::map<std::string, OpenCVCameraTemplate<T>> GetOpenCvCameras(const std::vector<TITAN_NAMESPACE::calib::Camera*>& InCameras)
+std::map<std::string, OpenCVCamera> GetOpenCvCameras(const std::vector<TITAN_NAMESPACE::calib::Camera*>& InCameras)
 {
-    std::map<std::string, OpenCVCameraTemplate<T>> OpenCVCameras;
+    std::map<std::string, OpenCVCamera> OpenCVCameras;
 
     bool setOriginInFirstCamera = true;
     for (const auto* calibCamera : InCameras)
@@ -84,18 +84,18 @@ std::map<std::string, OpenCVCameraTemplate<T>> GetOpenCvCameras(const std::vecto
         const int cameraHeight = static_cast<int>(calibCamera->getCameraModel()->getFrameHeight());
         const std::string cameraTag = calibCamera->getTag();
 
-        OpenCVCameraTemplate<T> openCVCamera;
+        OpenCVCamera openCVCamera;
         openCVCamera.width = cameraWidth;
         openCVCamera.height = cameraHeight;
-        openCVCamera.fx = (T)K(0, 0);
-        openCVCamera.fy = (T)K(1, 1);
-        openCVCamera.cx = (T)K(0, 2);
-        openCVCamera.cy = (T)K(1, 2);
-        openCVCamera.k1 = (T)D(0);
-        openCVCamera.k2 = (T)D(1);
-        openCVCamera.p1 = (T)D(2);
-        openCVCamera.p2 = (T)D(3);
-        openCVCamera.k3 = (T)D(4);
+        openCVCamera.fx = (float)K(0, 0);
+        openCVCamera.fy = (float)K(1, 1);
+        openCVCamera.cx = (float)K(0, 2);
+        openCVCamera.cy = (float)K(1, 2);
+        openCVCamera.k1 = (float)D(0);
+        openCVCamera.k2 = (float)D(1);
+        openCVCamera.p1 = (float)D(2);
+        openCVCamera.p2 = (float)D(3);
+        openCVCamera.k3 = (float)D(4);
 
         Eigen::Matrix<real_t, 4, 4> aff = Eigen::Matrix<real_t, 4, 4>::Identity();
         aff.topLeftCorner(3, 4) = transform;
@@ -103,7 +103,7 @@ std::map<std::string, OpenCVCameraTemplate<T>> GetOpenCvCameras(const std::vecto
         {
             for (int column = 0; column < 4; ++column)
             {
-                openCVCamera.Extrinsics[i++] = (T)aff(row, column);
+                openCVCamera.Extrinsics[i++] = (float)aff(row, column);
             }
         }
 
@@ -219,7 +219,7 @@ bool MultiCameraCalibration::AddCamera(const std::string& InCameraName, int32_t 
 
 bool MultiCameraCalibration::DetectPattern(const std::string& InCameraName,
                                            const unsigned char* InImage,
-                                           std::vector<double>& OutPoints,
+                                           std::vector<float>& OutPoints,
                                            double& OutChessboardSharpness) const
 {
     try
@@ -254,7 +254,7 @@ bool MultiCameraCalibration::DetectPattern(const std::string& InCameraName,
             EigenToPointsVector(projectionPoints, OutPoints);
         }
 
-        std::vector<cv::Point2d> cvPoints;
+        std::vector<cv::Point2f> cvPoints;
         PointsVectorToCvPoints(OutPoints, cvPoints);
         cv::normalize(cvImage, cvImage, 255, 0, cv::NORM_MINMAX, CV_8U);
 
@@ -270,8 +270,8 @@ bool MultiCameraCalibration::DetectPattern(const std::string& InCameraName,
     }
 }
 
-bool MultiCameraCalibration::Calibrate(const std::vector<std::map<std::string, std::vector<double>>>& InCornerPointsPerCameraPerFrame,
-                                       std::map<std::string, OpenCVCameraD>& OutCalibrations, double& OutMSE)
+bool MultiCameraCalibration::Calibrate(const std::vector<std::map<std::string, std::vector<float>>>& InCornerPointsPerCameraPerFrame,
+                                       std::map<std::string, OpenCVCamera>& OutCalibrations, double& OutMSE)
 {
     try
     {
@@ -317,7 +317,7 @@ bool MultiCameraCalibration::Calibrate(const std::vector<std::map<std::string, s
 
         if (calibSucess)
         {
-            OutCalibrations = GetOpenCvCameras<real_t>(m->calibContext->getCameras());
+            OutCalibrations = GetOpenCvCameras(m->calibContext->getCameras());
             OutMSE = m->calibContext->getMse();
         }
 
@@ -330,7 +330,7 @@ bool MultiCameraCalibration::Calibrate(const std::vector<std::map<std::string, s
 }
 
 bool MultiCameraCalibration::Calibrate(const std::vector<std::map<std::string, const unsigned char*>>& InImagePerCameraPerFrame,
-                                       std::map<std::string, OpenCVCameraD>& OutCalibrations, double& OutMSE)
+                                       std::map<std::string, OpenCVCamera>& OutCalibrations, double& OutMSE)
 {
     try
     {
@@ -375,7 +375,7 @@ bool MultiCameraCalibration::Calibrate(const std::vector<std::map<std::string, c
 
         if (calibSucess)
         {
-            OutCalibrations = GetOpenCvCameras<real_t>(m->calibContext->getCameras());
+            OutCalibrations = GetOpenCvCameras(m->calibContext->getCameras());
             OutMSE = m->calibContext->getMse();
         }
 
@@ -387,7 +387,7 @@ bool MultiCameraCalibration::Calibrate(const std::vector<std::map<std::string, c
     }
 }
 
-bool MultiCameraCalibration::ExportCalibrations(const std::map<std::string, OpenCVCameraD>& InCalibrations, const std::string& InExportFilepath) const
+bool MultiCameraCalibration::ExportCalibrations(const std::map<std::string, OpenCVCamera>& InCalibrations, const std::string& InExportFilepath) const
 {
     try
     {

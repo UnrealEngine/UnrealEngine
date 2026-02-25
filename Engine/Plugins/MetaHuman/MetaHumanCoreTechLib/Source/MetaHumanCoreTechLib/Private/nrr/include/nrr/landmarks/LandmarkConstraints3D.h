@@ -12,7 +12,7 @@ class LandmarkConstraints3D : public LandmarkConstraintsBase<T>
 public:
     using typename LandmarkConstraintsBase<T>::MeshType;
 
-    virtual ~LandmarkConstraints3D() {}
+    virtual ~LandmarkConstraints3D() = default;
 
     //! Set target landmarks - in case of 3D landmarks input is LandmarkInstance3D
     void SetTargetLandmarks(const LandmarkInstance<T, 3>& landmarks) { m_targetLandmarks = landmarks; }

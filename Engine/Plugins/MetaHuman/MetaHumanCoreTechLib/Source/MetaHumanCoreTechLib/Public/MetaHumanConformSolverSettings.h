@@ -52,15 +52,6 @@ struct FBodyConformSolveSettings
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
 	float RegularizationPose = 0.301f;
-	
-	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	int FaceIterations = 3;
-	
-	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	float ModelRegularization = 0.01f;
-	
-	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	float PatchSmoothness = 0.001f;
 };
 
 USTRUCT()

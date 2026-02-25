@@ -11,7 +11,6 @@
 #include <rig/CombinedBodyJointLodMapping.h>
 #include <dna/BinaryStreamWriter.h>
 #include <nrr/MeshLandmarks.h>
-#include <nrr/PatchBlendModel.h>
 #include <nrr/VertexWeights.h>
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
@@ -163,7 +162,6 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
     const std::string& PhysicsBodiesConfigPath,
     const std::string& BodyMasksPath,
     const std::string& RegionLandmarksPath,
-    std::shared_ptr<PatchBlendModel<float>> FacePatchBlendModel,
     int numThreads)
 {
     try
@@ -240,8 +238,6 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         APIInstance->m->presetNames.clear();
         APIInstance->m->presetStates.clear();
         std::sort(APIInstance->m->presetNames.begin(), APIInstance->m->presetNames.end());
-
-        APIInstance->SetFacePatchBlendModel(FacePatchBlendModel);
 
         return APIInstance;
     }
@@ -387,11 +383,6 @@ int MetaHumanCreatorBodyAPI::SelectVertex(const State& State, const Eigen::Vecto
     }
 }
 
-void MetaHumanCreatorBodyAPI::SetFacePatchBlendModel(std::shared_ptr<PatchBlendModel<float>> facePatchModel)
-{
-    m->ptr.SetFacePatchBlendModel(facePatchModel);
-}
-
 void MetaHumanCreatorBodyAPI::GetVertexInfluenceWeights(const State& State, std::vector<TITAN_NAMESPACE::SparseMatrix<float>>& vertexInfluenceWeights) const
 {
     m->ptr.GetVertexInfluenceWeights(*State.m->ptr, vertexInfluenceWeights);
@@ -534,22 +525,22 @@ void MetaHumanCreatorBodyAPI::ResetPose(State& State) const
     m->ptr.ResetPoseGuiControls(*State.m->ptr);
     m->ptr.EvaluateState(*State.m->ptr);
 }
-
+	
 void MetaHumanCreatorBodyAPI::UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const
 {
-    const bool bApplyFloorOffset = !bEvaluatePose;
+	const bool bApplyFloorOffset = !bEvaluatePose;
 	
-    if (State.GetEvaluatePose() != bEvaluatePose ||
-        State.GetApplyFloorOffset() != bApplyFloorOffset)
-    {
-        auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+	if (State.GetEvaluatePose() != bEvaluatePose ||
+		State.GetApplyFloorOffset() != bApplyFloorOffset)
+	{
+		auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
 		
-        newBodyShapeState->SetEvaluatePose(bEvaluatePose);
-        newBodyShapeState->SetApplyFloorOffset(bApplyFloorOffset);
-        m->ptr.EvaluateState(*newBodyShapeState);
+		newBodyShapeState->SetEvaluatePose(bEvaluatePose);
+		newBodyShapeState->SetApplyFloorOffset(bApplyFloorOffset);
+		m->ptr.EvaluateState(*newBodyShapeState);
 		
-        State.m->ptr = newBodyShapeState;
-    }
+		State.m->ptr = newBodyShapeState;
+	}
 }
 
 void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const
@@ -828,23 +819,18 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
                 }
             };
         
-        auto TargetMesh = std::make_shared<Mesh<float>>();
-        TargetMesh->SetTriangles(InTriangleIndices);
-        TargetMesh->SetVertices(InVertices);
-        TargetMesh->CalculateVertexNormals();
-
-        SolveTarget solveTarget;
-        solveTarget.targetMesh = TargetMesh;
-        solveTarget.keypointCorrespondences = keyPointCorrespondences;
-
+        Mesh<float> TargetMesh;
+        TargetMesh.SetTriangles(InTriangleIndices);
+        TargetMesh.SetVertices(InVertices);
+        TargetMesh.CalculateVertexNormals();
+        
         BodyShapeEditor::SolveConfiguration bseSolveConfiguration;
         bseSolveConfiguration.icpSearchTolerance = options.icpSearchTolerance;
         bseSolveConfiguration.icpNormalCompatibility = options.icpNormalCompatibility;
         bseSolveConfiguration.weights.icp = options.icpGeometryWeight;
         bseSolveConfiguration.weights.keypoint = options.icpKeyPointWeight;
         bseSolveConfiguration.weights.regularization.globalControls = options.regularizationGlobalControls;
-        bseSolveConfiguration.weights.regularization.shapeControls = options.regularizationLocalControls;
-        bseSolveConfiguration.weights.regularization.proportionsControls = options.regularizationLocalControls;
+        bseSolveConfiguration.weights.regularization.localControls = options.regularizationLocalControls;
         bseSolveConfiguration.weights.regularization.pose = options.regularizationPose;
         bseSolveConfiguration.iterations = options.iterations;
         bseSolveConfiguration.innerIterations = options.innerIterations;
@@ -853,26 +839,21 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
         bseSolveConfiguration.epsilon2 = options.epsilon2;
         bseSolveConfiguration.enforceAnatomicalPose = options.enforceAnatomicalPose;
         bseSolveConfiguration.solveForPose = options.solveForPose;
-        bseSolveConfiguration.face.iterations = options.faceIterations;
-        bseSolveConfiguration.face.modelRegularization = options.faceModelRegularization;
-        bseSolveConfiguration.face.patchSmoothness = options.facePatchSmoothness;
         
-		m->ptr.SolveForArbitraryMeshWithICP(*newState,
-			solveTarget,
-			bseSolveConfiguration,
-			jointRotations,
-			{},
-			iterationCallback);
-        
-        m->ptr.SolveFace(*newState,
-            solveTarget,
+        m->ptr.SolveForArbitraryMeshWithICP(*newState, 
+            TargetMesh,
+            keyPointCorrespondences,
             bseSolveConfiguration,
+            jointRotations,
+            {},
+            {},
+            {},
             iterationCallback);
     
-		for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
-		{
-			newState->RemoveConstraintTarget(constraintIndex);
-		}
+        for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
+        {
+            newState->RemoveConstraintTarget(constraintIndex);
+        }
 
         state.m->ptr = newState;
         return true;
@@ -901,16 +882,13 @@ bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
         bseRefinementSettings.vertexReg = refinementSettings.vertexReg;
         bseRefinementSettings.vertexEpsilon = refinementSettings.vertexEpsilon;
         
-        auto TargetMesh = std::make_shared<Mesh<float>>();
-        TargetMesh->SetTriangles(InTriangleIndices);
-        TargetMesh->SetVertices(InVertices);
-        TargetMesh->CalculateVertexNormals();
-
-        SolveTarget solveTarget;
-        solveTarget.targetMesh = TargetMesh;
-
+        Mesh<float> TargetMesh;
+        TargetMesh.SetTriangles(InTriangleIndices);
+        TargetMesh.SetVertices(InVertices);
+        TargetMesh.CalculateVertexNormals();
+        
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
-        m->ptr.RefineVertices(*newState, solveTarget, bseRefinementSettings);
+        m->ptr.RefineVertices(*newState, TargetMesh, bseRefinementSettings);
         m->ptr.EvaluateState(*newState);
 
         state.m->ptr = newState;
@@ -982,12 +960,12 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetBindPose() const
         sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) * m->ptr->GetJointBindMatrices().size());
     return view;
 }
-
+	
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetWorldPose() const
 {
     av::ConstArrayView<float> view((const float*)m->ptr->GetWorldMatrices().data(),
         sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) * m->ptr->GetWorldMatrices().size());
-    return view;
+	return view;
 }
 
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMeasurements() const
@@ -1097,23 +1075,23 @@ bool MetaHumanCreatorBodyAPI::State::GetApplyFloorOffset() const
 
 bool MetaHumanCreatorBodyAPI::State::SetEvaluatePose(bool evaluatePose)
 {
-    try
-    {
-        TITAN_RESET_ERROR;
-        auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*m->ptr);
-        newBodyShapeState->SetEvaluatePose(evaluatePose);
-        m->ptr = newBodyShapeState;
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set evaluate pose: {}", e.what());
-    }
+	try
+	{
+		TITAN_RESET_ERROR;
+		auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*m->ptr);
+		newBodyShapeState->SetEvaluatePose(evaluatePose);
+		m->ptr = newBodyShapeState;
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to set evaluate pose: {}", e.what());
+	}
 }
 
 bool MetaHumanCreatorBodyAPI::State::GetEvaluatePose() const
 {
-    return m->ptr->GetEvaluatePose();
+	return m->ptr->GetEvaluatePose();
 }
 
 float MetaHumanCreatorBodyAPI::State::VertexDeltaScale() const

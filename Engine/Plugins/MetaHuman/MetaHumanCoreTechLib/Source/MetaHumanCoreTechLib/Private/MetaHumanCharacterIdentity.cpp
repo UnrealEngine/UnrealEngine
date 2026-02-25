@@ -6,7 +6,6 @@
 #include "MetaHumanCommonDataUtils.h"
 
 #include "api/MetaHumanCreatorAPI.h"
-#include "nrr/PatchBlendModel.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "DNAUtils.h"
@@ -74,12 +73,6 @@ int32 FMetaHumanCharacterIdentity::GetNumLOD0MeshVertices(EHeadFitToTargetMeshes
 
 	int NumVertices = Impl->MHCAPI->GetNumLOD0MeshVertices(static_cast<TITAN_API_NAMESPACE::HeadFitToTargetMeshes>(static_cast<int32>(InMeshType)));
 	return static_cast<int32>(NumVertices);
-}
-
-const coretechlib::titan::api::MetaHumanCreatorAPI* FMetaHumanCharacterIdentity::GetMHCAPIPtr() const
-{
-	check(Impl->MHCAPI);
-	return Impl->MHCAPI.get();
 }
 
 bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
@@ -214,6 +207,7 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBod
 	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
 
 }
+
 
 FMetaHumanCharacterIdentity::FSettings::FSettings() 
 {
@@ -407,33 +401,6 @@ bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<F
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
 	if (NewMHCState->FitToTarget(Vertices, FitToTargetOptions, &Result, /* useStabModel*/ false)) // TODO turning off stabilization model for now as it does not seem to be working correctly
-	{
-		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
-		NewSettings->SetGlobalVertexDeltaScale(1.0f);
-		if (InFitToTargetOptions.bDisableHighFrequencyDelta)
-		{
-			NewSettings->SetGlobalHFScale(0.0f);
-		}
-		NewMHCState->SetSettings(NewSettings);
-		Impl->MHCState = NewMHCState;
-		Impl->CachedEvaluatedState.Reset();
-		return true;
-	}
-
-	return false;
-}
-
-bool FMetaHumanCharacterIdentity::FState::FitFromBodyVertices(const TArray<FVector3f>& InBodyStateVertices, const FFitToTargetOptions& InFitToTargetOptions)
-{
-	check(Impl->MHCState);
-
-	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)InBodyStateVertices.GetData(), 3, InBodyStateVertices.Num());
-	
-	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetOptions FitToTargetOptions;
-	FitToTargetOptions.alignmentOptions = static_cast<TITAN_API_NAMESPACE::AlignmentOptions>(static_cast<int32>(InFitToTargetOptions.AlignmentOptions));
-		
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
-	if (NewMHCState->FitToTarget(VerticesEigen, FitToTargetOptions))
 	{
 		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
 		NewSettings->SetGlobalVertexDeltaScale(1.0f);

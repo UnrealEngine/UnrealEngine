@@ -5,7 +5,6 @@
 #include "DNAAsset.h"
 #include "MetaHumanBodyType.h"
 #include "MetaHumanConformTargetParams.h"
-#include "MetaHumanCharacterIdentity.h"
 #include "Memory/SharedBuffer.h"
 #include "MetaHumanCharacterBodyIdentity.generated.h"
 
@@ -62,7 +61,7 @@ public:
 	UE_API FMetaHumanCharacterBodyIdentity();
 	UE_API ~FMetaHumanCharacterBodyIdentity();
 
-	UE_API bool Init(const FString& InPCAModelPath, const FString& InLegacyBodiesPath, const TSharedPtr<FMetaHumanCharacterIdentity>& InFaceIdentity = nullptr);
+	UE_API bool Init(const FString& InPCAModelPath, const FString& InLegacyBodiesPath);
 
 	/* get the number of vertices in the body model for LOD0, either for the body model or the combined body model */
 	UE_API int32 GetNumLOD0MeshVertices(bool bInCombined) const;

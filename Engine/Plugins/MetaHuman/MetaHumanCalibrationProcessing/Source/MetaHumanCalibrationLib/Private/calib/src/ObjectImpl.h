@@ -11,7 +11,7 @@ struct ObjectPlaneInternal : ObjectPlane
 {
     virtual void setProjectionFlag(bool) = 0;
 
-    virtual bool isInternalType() const override { return true; }
+	virtual bool isInternalType() const override { return true; }
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::calib)

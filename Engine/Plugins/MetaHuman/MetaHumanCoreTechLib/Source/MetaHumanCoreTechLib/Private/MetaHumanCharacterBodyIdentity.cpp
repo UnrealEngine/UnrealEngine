@@ -22,7 +22,6 @@
 
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanConformTargetParams.h"
-#include "MetaHumanCreatorAPI.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterBodyIdentity)
 
@@ -75,7 +74,7 @@ FMetaHumanCharacterBodyIdentity::FMetaHumanCharacterBodyIdentity()
 {
 }
 
-bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FString& InLegacyBodiesPath,  const TSharedPtr<FMetaHumanCharacterIdentity>& InFaceIdentity)
+bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FString& InLegacyBodiesPath)
 {
 #if WITH_EDITORONLY_DATA
 
@@ -93,11 +92,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	
 	FString CombinedBodyArchetypeFilename = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
 	TArray<uint8> CombinedDNABuffer;
-	if (!FFileHelper::LoadFileToArray(CombinedDNABuffer, *CombinedBodyArchetypeFilename))
-	{
-		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to load MHC body model"));
-		return false;
-	}
+	FFileHelper::LoadFileToArray(CombinedDNABuffer, *CombinedBodyArchetypeFilename);
 	TSharedPtr<IDNAReader> CombinedBodyArchetypeReader = ReadDNAFromBuffer(&CombinedDNABuffer, EDNADataLayer::All);
 
 	FString PhysicsBodiesConfigPath = InModelPath + TEXT("/physics_bodies.json");
@@ -105,15 +100,6 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	FString SkinningWeightGenerationConfigPath = InModelPath + TEXT("/body_joint_mapping.json");
 	FString LodGenerationDataPath = InModelPath + TEXT("/combined_lod_generation.binary");
 	FString RegionsLandmarksPath = InModelPath + TEXT("/region_landmarks.json");
-	
-	std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> FacePatchBlendModel = nullptr;
-	if (InFaceIdentity)
-	{
-		if (const TITAN_API_NAMESPACE::MetaHumanCreatorAPI* MHCAPI = InFaceIdentity->GetMHCAPIPtr())
-		{
-			FacePatchBlendModel = MHCAPI->GetFacePatchBlendModel();
-		}
-	}
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> MHCBodyAPI = TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::CreateMHCBodyApi(
 		PCAModelReader->Unwrap(), 
@@ -125,7 +111,6 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 		TCHAR_TO_UTF8(*PhysicsBodiesConfigPath),
 		TCHAR_TO_UTF8(*PhysicsBodiesMaskPath),
 		TCHAR_TO_UTF8(*RegionsLandmarksPath),
-		FacePatchBlendModel,
 		-1);
 
 	TMap<EMetaHumanBodyType, int32> BodyTypeLegacyIndexMap;
@@ -553,9 +538,9 @@ TArray<FMatrix44f> FMetaHumanCharacterBodyIdentity::FState::CopyComponentPose() 
 
 	TArray<FMatrix44f> Out;
 
-	av::ConstArrayView<float> ComponentPose = Impl->MHCBodyState->GetWorldPose();
-	Out.AddUninitialized(ComponentPose.size() / 16);
-	FMemory::Memcpy((float*)Out.GetData(), ComponentPose.data(), ComponentPose.size()*sizeof(float));
+	av::ConstArrayView<float> BindPose = Impl->MHCBodyState->GetWorldPose();
+	Out.AddUninitialized(BindPose.size() / 16);
+	FMemory::Memcpy((float*)Out.GetData(), BindPose.data(), BindPose.size()*sizeof(float));
 
 	return Out;
 }
@@ -878,9 +863,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	options.regularizationGlobalControls = SolveSettings.RegularizationGlobalControls;
 	options.regularizationLocalControls = SolveSettings.RegularizationLocalControls;
 	options.regularizationPose = SolveSettings.RegularizationPose;
-	options.faceIterations = SolveSettings.FaceIterations;
-	options.faceModelRegularization = SolveSettings.ModelRegularization;
-	options.facePatchSmoothness = SolveSettings.PatchSmoothness;
+	
 	
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	NewBodyState->SetApplyFloorOffset(false);

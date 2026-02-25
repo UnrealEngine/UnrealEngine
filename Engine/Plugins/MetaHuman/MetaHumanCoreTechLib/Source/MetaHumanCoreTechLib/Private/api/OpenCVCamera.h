@@ -8,25 +8,21 @@
 namespace TITAN_API_NAMESPACE
 {
 
-template<typename T>
-struct OpenCVCameraTemplate
+struct OpenCVCamera
 {
     int32_t width;
     int32_t height;
-    T fx;
-    T fy;
-    T cx;
-    T cy;
-    T k1;
-    T k2;
-    T k3;
-    T p1;
-    T p2;
+    float fx;
+    float fy;
+    float cx;
+    float cy;
+    float k1;
+    float k2;
+    float k3;
+    float p1;
+    float p2;
     //! Transform from world coordinates to camera coordinates in column-major format.
-    T Extrinsics[16];
+    float Extrinsics[16];
 };
-
-using OpenCVCameraD = OpenCVCameraTemplate<double>;
-using OpenCVCamera = OpenCVCameraTemplate<float>;
 
 } // namespace TITAN_API_NAMESPACE

@@ -238,6 +238,8 @@ bool BindPoseJointsCalculation::LoadSurfaceConfig(const std::string& filepath)
 		LOG_ERROR("File {} does not exist.", filepath);
 		return false;
 	}
+
+	return true;
 }
 
 bool BindPoseJointsCalculation::LoadSurfaceJointsMapFromJson(const JsonElement& json)

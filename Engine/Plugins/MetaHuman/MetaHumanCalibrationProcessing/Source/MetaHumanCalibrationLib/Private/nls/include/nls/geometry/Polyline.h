@@ -5,7 +5,6 @@
 #include <nls/math/Math.h>
 
 #include <limits>
-#include <utility>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -218,19 +217,17 @@ public:
         return dist;
     }
 
-
     /**
-    * Finds all intersection points of the line [A, B] with the polyline.
-    * @returns the intersection points as pairs, which contain alpha and control point index below, where alpha values define the intersection point: (1 - alpha) A + alpha B
-    */
+     * Finds all intersection points of the line [A, B] with the polyline.
+     * @returns the intersection points as alpha values i.e. an intersection point is (1 - alpha) A + alpha B
+     */
     template <typename U = T>
-    std::vector<std::pair<T, int>> FindIntersections(const Eigen::Vector2<T>& A,
-        const Eigen::Vector2<T>& B,
-        typename std::enable_if<std::is_same<U, T>::value&& D == 2>::type* = 0) const
+    std::vector<T> FindIntersections(const Eigen::Vector2<T>& A,
+                                     const Eigen::Vector2<T>& B,
+                                     typename std::enable_if<std::is_same<U, T>::value && D == 2>::type* = 0) const
     {
-        std::vector<std::pair<T, int>> intersections;
+        std::vector<T> intersections;
         const int numControlPoints = int(m_controlPoints.cols());
-
         for (int i = 0; i < numControlPoints - 1; ++i)
         {
             const Eigen::Vector2<T> P = m_controlPoints.col(i);
@@ -244,7 +241,7 @@ public:
                 const T beta = v3 / v2;
                 if ((alpha >= 0) && (alpha <= 1) && (beta >= 0) && ((beta < 1) || ((i == numControlPoints - 2) && (beta <= 1))))
                 {
-                    intersections.push_back(std::pair<T, int>{ alpha, i });
+                    intersections.push_back(alpha);
                 }
             }
         }

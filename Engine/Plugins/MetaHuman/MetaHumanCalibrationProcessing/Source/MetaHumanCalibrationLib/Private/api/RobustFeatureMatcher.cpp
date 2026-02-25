@@ -13,36 +13,35 @@ using namespace TITAN_NAMESPACE;
 namespace TITAN_API_NAMESPACE
 {
 
-static std::vector<double> EigenToPointsVector(const Eigen::MatrixX<double>& InPoints)
+static std::vector<float> EigenToPointsVector(const Eigen::MatrixX<double>& InPoints)
 {
-    std::vector<double> Points;
+    std::vector<float> Points;
     for (Eigen::MatrixX<double>::Index Row = 0; Row < InPoints.rows(); ++Row)
     {
         double X = InPoints(Row, 0);
         double Y = InPoints(Row, 1);
-        Points.push_back(X);
-        Points.push_back(Y);
+        Points.push_back((float)X);
+        Points.push_back((float)Y);
     }
 
     return Points;
 }
 
-static std::vector<double> EigenTo3dPointsVector(const Eigen::MatrixX<double>& InPoints)
+static std::vector<float> EigenTo3dPointsVector(const Eigen::MatrixX<double>& InPoints)
 {
-    std::vector<double> Points;
-    for (Eigen::MatrixX<double>::Index Row = 0; Row < InPoints.rows(); ++Row)
-    {
-        double X = InPoints(Row, 0);
-        double Y = InPoints(Row, 1);
-        double Z = InPoints(Row, 2);
-        Points.push_back(X);
-        Points.push_back(Y);
-        Points.push_back(Z);
-    }
+	std::vector<float> Points;
+	for (Eigen::MatrixX<double>::Index Row = 0; Row < InPoints.rows(); ++Row)
+	{
+		double X = InPoints(Row, 0);
+		double Y = InPoints(Row, 1);
+		double Z = InPoints(Row, 2);
+		Points.push_back((float) X);
+		Points.push_back((float) Y);
+		Points.push_back((float) Z);
+	}
 
-    return Points;
+	return Points;
 }
-
 
 struct RobustFeatureMatcher::Private
 {
@@ -100,14 +99,13 @@ bool RobustFeatureMatcher::Init(const std::string& InCalibrationFilePath, double
     return true;
 }
 
-bool RobustFeatureMatcher::Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation, double InReprojectionThreshold, double InRatioThreshold)
+bool RobustFeatureMatcher::Init(const std::map<std::string, OpenCVCamera>& InCalibrationInformation, double InReprojectionThreshold, double InRatioThreshold)
 {
-    std::vector<MetaShapeCamera<double>> MetaShapeCalibrationInformation;
+    std::vector<MetaShapeCamera<real_t>> MetaShapeCalibrationInformation;
 
-    std::transform(InCalibrationInformation.begin(), InCalibrationInformation.end(),
-                   std::back_inserter(MetaShapeCalibrationInformation), [](const std::pair<std::string, OpenCVCameraD>& InElem)
+    std::transform(InCalibrationInformation.begin(), InCalibrationInformation.end(), std::back_inserter(MetaShapeCalibrationInformation), [](const std::pair<std::string, OpenCVCamera>& InElem) 
     {
-        return OpenCVCamera2MetaShapeCamera<double, double>(InElem.first.c_str(), InElem.second);
+        return OpenCVCamera2MetaShapeCamera<real_t>(InElem.first.c_str(), InElem.second);
     });
     
     pImpl->Params.setMetaShapeCameras(MetaShapeCalibrationInformation);
@@ -132,32 +130,29 @@ bool RobustFeatureMatcher::AddCamera(const std::string& InCameraName, int32_t In
 }
 
 bool RobustFeatureMatcher::GetDetectedFeatures(size_t InFrame,
-                                               std::vector<double>& OutPoints3d,
-                                               std::vector<std::vector<double>>& OutCameraPoints,
-                                               std::vector<std::vector<double>>& OutPoints3dReprojected,
-                                               std::vector<std::vector<bool>>& OutVisibility)
+                                               std::vector<float>& OutPoints3d,
+                                               std::vector<std::vector<float>>& OutCameraPoints,
+                                               std::vector<std::vector<float>>& OutPoints3dReprojected)
 {
     try
     {
         TITAN_RESET_ERROR;
 
-        Eigen::MatrixX<double> Points3d;
+        Eigen::MatrixX<real_t> Points3d;
         std::vector<std::vector<bool>> Visibility;
-        std::vector<Eigen::MatrixX<double>> CameraPoints;
-        std::vector<Eigen::MatrixX<double>> Points3dReprojected;
+        std::vector<Eigen::MatrixX<real_t>> CameraPoints;
+        std::vector<Eigen::MatrixX<real_t>> Points3dReprojected;
         pImpl->Context.getScene(InFrame, Points3d, Visibility, CameraPoints, Points3dReprojected);
 
         OutPoints3d = EigenTo3dPointsVector(Points3d);
 
-        auto TransformLambda = [](const Eigen::MatrixX<double>& InElem)
+        auto TransformLambda = [](const Eigen::MatrixX<real_t>& InElem)
         {
             return EigenToPointsVector(InElem);
         };
 
         std::transform(CameraPoints.begin(), CameraPoints.end(), std::inserter(OutCameraPoints, OutCameraPoints.end()), TransformLambda);
         std::transform(Points3dReprojected.begin(), Points3dReprojected.end(), std::inserter(OutPoints3dReprojected, OutPoints3dReprojected.end()), TransformLambda);
-
-        OutVisibility = std::move(Visibility);
 
         return true;
     }
@@ -168,14 +163,13 @@ bool RobustFeatureMatcher::GetDetectedFeatures(size_t InFrame,
 }
 
 bool RobustFeatureMatcher::GetDetectedFeatures(const std::vector<size_t>& InFrames,
-                                               std::map<size_t, std::vector<double>>& OutPoints3d,
-                                               std::map<size_t, std::vector<std::vector<double>>>& OutCameraPoints,
-                                               std::map<size_t, std::vector<std::vector<double>>>& OutPoints3dReprojected,
-                                               std::map<size_t, std::vector<std::vector<bool>>>& OutVisibility)
+                                               std::map<size_t, std::vector<float>>& OutPoints3d,
+                                               std::map<size_t, std::vector<std::vector<float>>>& OutCameraPoints,
+                                               std::map<size_t, std::vector<std::vector<float>>>& OutPoints3dReprojected)
 {
     for (size_t Frame : InFrames)
     {
-        bool bSuccess = GetDetectedFeatures(Frame, OutPoints3d[Frame], OutCameraPoints[Frame], OutPoints3dReprojected[Frame], OutVisibility[Frame]);
+        bool bSuccess = GetDetectedFeatures(Frame, OutPoints3d[Frame], OutCameraPoints[Frame], OutPoints3dReprojected[Frame]);
 
         if (!bSuccess)
         {

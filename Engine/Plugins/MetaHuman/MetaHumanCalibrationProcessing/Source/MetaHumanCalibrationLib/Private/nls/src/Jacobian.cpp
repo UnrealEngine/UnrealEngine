@@ -287,12 +287,16 @@ void DenseJacobian<T>::AddSparseJtJLower(SparseMatrix<T>& JtJ, const T scale) co
 template <class T>
 void DenseJacobian<T>::AddSparseJtJLower(std::vector<Eigen::Triplet<T>>& JtJ, const T scale) const
 {
-    const Eigen::Matrix<T, -1, -1> block = scale * (m_denseMatrix->transpose() * (*m_denseMatrix));
-    for (int r = 0; r < (int)block.rows(); ++r)
+    for (int r = 0; r < (int)m_denseMatrix->cols(); ++r)
     {
         for (int c = 0; c <= r; ++c)
         {
-            JtJ.push_back(Eigen::Triplet<T>(this->StartCol() + r, this->StartCol() + c, block(r, c)));
+            T val = 0;
+            for (int k = 0; k < (int)m_denseMatrix->rows(); ++k)
+            {
+                val += (*m_denseMatrix)(k, r) * (*m_denseMatrix)(k, c);
+            }
+            JtJ.push_back(Eigen::Triplet<T>(this->StartCol() + r, this->StartCol() + c, scale * val));
         }
     }
 }

@@ -4,7 +4,6 @@
 
 #include <carbon/Common.h>
 #include <nls/Context.h>
-#include <nls/Cost.h>
 #include <nls/DiffData.h>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
@@ -26,7 +25,6 @@ public:
         T residualErrorStoppingCriterion = ResidualErrorStoppingCriterion<T>();
         T predictionReductionStoppingCriterion = PredictionReductionErrorStoppingCriterion<T>();
         bool optimizeForRectangularDenseJacobian = false;
-        bool useDenseJtJAccumulation = true;
     };
 
     GaussNewtonSolver() = default;
@@ -53,29 +51,6 @@ public:
     }
 
     bool Solve(const std::function<DiffData<T>(Context<T>*)>& evaluationFunction, Context<T>& context, const Settings& settings) const;
-
-    bool Solve(const std::function<Cost<T>(Context<T>*)>& evaluationFunction, int iterations = 1, T reg = DiagonalRegularization<T>()) const
-    {
-        Context<T> context;
-        return Solve(evaluationFunction, context, iterations, reg);
-    }
-
-    bool Solve(const std::function<Cost<T>(Context<T>*)>& evaluationFunction, const Settings& settings) const
-    {
-        Context<T> context;
-        return Solve(evaluationFunction, context, settings);
-    }
-
-    bool Solve(const std::function<Cost<T>(Context<T>*)>& evaluationFunction, Context<T>& context, int iterations = 1,
-               T reg = DiagonalRegularization<T>()) const
-    {
-        Settings settings;
-        settings.iterations = iterations;
-        settings.reg = reg;
-        return Solve(evaluationFunction, context, settings);
-    }
-
-    bool Solve(const std::function<Cost<T>(Context<T>*)>& evaluationFunction, Context<T>& context, const Settings& settings) const;
 
 private:
 };

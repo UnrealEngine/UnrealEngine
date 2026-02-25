@@ -6,8 +6,6 @@
 #include <carbon/io/JsonIO.h>
 #include <nls/math/Math.h>
 #include <nls/serialization/BinarySerialization.h>
-#include <trio/Stream.h>
-#include <terse/archives/binary/InputArchive.h>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -69,31 +67,6 @@ bool FromBinaryFile(FILE* pFile, SnapConfig<T>& snapConfig)
     return success;
 }
 
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, SnapConfig<T>& snapConfig)
-{
-    if (!stream)
-    {
-        return false;
-    }
 
-    bool success = true;
-    int32_t version;
-
-    success &= io::FromBinaryFile(stream, version);
-
-    if (success && version == 1)
-    {
-        success &= io::FromBinaryFile(stream, snapConfig.sourceMesh);
-        success &= io::FromBinaryFile(stream, snapConfig.sourceVertexIndices);
-        success &= io::FromBinaryFile(stream, snapConfig.targetVertexIndices);
-    }
-    else
-    {
-        success = false;
-    }
-
-    return success;
-}
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

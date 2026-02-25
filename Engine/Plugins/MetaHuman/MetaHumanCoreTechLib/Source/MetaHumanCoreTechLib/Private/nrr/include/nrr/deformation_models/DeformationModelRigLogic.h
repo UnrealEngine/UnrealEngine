@@ -59,9 +59,6 @@ public:
     //! Evaluates the symmetry model constraint
     Cost<T> EvaluateSymmetryConstraints(const DiffData<T>& guiControls) const;
 
-    //! Evaluate the constraint for mutually exclusive GUI control activations
-    Cost<T> EvaluateMutuallyExclusiveConstraints(const DiffData<T>& guiControls);
-
     //! Set the RigLogic and geometry (required)
     void SetRig(const std::shared_ptr<const Rig<T>>& rig);
 
@@ -135,8 +132,6 @@ public:
     //! Sets symmetric controls. @see SymmetricControls().
     void SetSymmetricControls(const std::vector<std::tuple<std::string, std::string, T>>& symmetricControls);
 
-    //! Sets mutual exclusivity controls.
-    void SetMutuallyExclusiveControls(const std::vector<std::tuple<std::string, std::string, T>>& controlNamesAndWeights);
     
 
 private:

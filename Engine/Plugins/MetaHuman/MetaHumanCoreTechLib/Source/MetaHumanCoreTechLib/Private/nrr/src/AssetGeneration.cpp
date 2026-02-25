@@ -697,6 +697,8 @@ bool AssetGeneration<T>::LoadModelBinary(const std::string& AssetGenerationModel
         bSuccess = false;
     }
 
+    ModelData.release();
+
     return bSuccess;
 }
 

@@ -119,25 +119,14 @@ enum SceneCalibrationType
 
 struct/*CALIB_API TODO this is the core module which is a static library, external APIs should be done separately. Is this correct?*/BAParams
 {
-    std::size_t iterations { 50 };
-    std::size_t frameNum { 1 };
-    bool optimizeIntrinsics { false };
-    bool optimizeDistortion { false };
-    bool optimizePoints { false };
-    std::vector<int> fixedIntrinsicIndices {};
-    std::vector<int> fixedDistortionIndices {};
+    std::size_t iterations{ 50 };
+    std::size_t frameNum{ 1 };
+    bool optimizeIntrinsics{ false };
+    bool optimizeDistortion{ false };
+    bool optimizePoints{ false };
+    std::vector<int> fixedIntrinsicIndices{};
+    std::vector<int> fixedDistortionIndices{};
 };
-
-struct FBBAParams : public BAParams
-{
-    bool fixedScale { true };
-
-    // Two points per camera for every frame (using vector instead of pair)
-    std::vector<std::vector<std::vector<Eigen::Vector2<real_t>>>> referencePoints;
-
-    real_t referenceDistance = 0.0;
-};
-
 /*CALIB_API TODO this is the core module which is a static library, external APIs should be done separately. Is this correct?*/ImageReliability
 checkFrameReliability(const Eigen::MatrixX<real_t>& image, int patternWidth, int patternHeight, double sharpnessThreshold);
 
@@ -685,10 +674,6 @@ bundleAdjustment(const Eigen::MatrixX<real_t>& points,
                  std::vector<Eigen::VectorX<real_t>>& distCoeffs,
                  const BAParams& params);
 
-Eigen::MatrixX<real_t> triangulatePointsForFrame(const std::vector<std::vector<Eigen::Vector2<real_t>>>& referencePoints,
-                                                 const std::vector<Eigen::Matrix3<real_t>>& cameraMatrix,
-                                                 const std::vector<Eigen::Matrix4<real_t>>& cameraTransform);
-
 /**
    @brief
     Bundle adjustment of current scene in order to reduce reprojection error of cameras.
@@ -720,12 +705,12 @@ Eigen::MatrixX<real_t> triangulatePointsForFrame(const std::vector<std::vector<E
  */
 
 /*CALIB_API TODO this is the core module which is a static library, external APIs should be done separately. Is this correct?*/
-std::optional<real_t> featureBundleAdjustment(std::vector<Eigen::MatrixX<real_t>>& points,
+std::optional<real_t> featureBundleAdjustment(Eigen::MatrixX<real_t>& points,
                                               const std::vector<std::vector<Eigen::MatrixX<real_t>>>& imagePoints,
                                               const std::vector<std::vector<std::vector<bool>>>& visibility,
                                               std::vector<Eigen::Matrix3<real_t>>& cameraMatrix,
                                               std::vector<Eigen::Matrix4<real_t>>& cameraTransform,
                                               std::vector<Eigen::VectorX<real_t>>& distCoeffs,
-                                              const FBBAParams& params);
+                                              const BAParams& params);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::calib)

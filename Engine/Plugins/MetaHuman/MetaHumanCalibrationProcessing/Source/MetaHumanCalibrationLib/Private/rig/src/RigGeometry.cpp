@@ -30,6 +30,7 @@ CARBON_RENABLE_WARNINGS
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
+
 // ###################################################################################################################################
 template <class T> RigGeometry<T>::State::State() = default;
 template <class T> RigGeometry<T>::State::~State() = default;
@@ -2922,16 +2923,12 @@ void RigGeometry<T>::Transfer(int meshIndex, const RigGeometry<T>& otherRig, int
     m->jointRig2.SetSkinningWeights(newMeshData->meshName, otherRig.m->jointRig2.GetSkinningWeights(newMeshData->meshName));
 
     Eigen::Matrix<T, -1, -1> blendshapeMatrixDense;
+
     if (otherMeshData->blendshapeMatrixDense.size() > 0)
     {
         blendshapeMatrixDense = Eigen::Matrix<T, -1, -1>::Zero(newMeshData->mesh.NumVertices() * 3, currMeshData->blendshapeMatrixDense.cols());
         Mesh<T> currMesh = currMeshData->mesh;
         currMesh.Triangulate();
-
-        newMeshData->blendshapeChannels.clear();
-        for (auto blendshapeChannelIndex : currMeshData->blendshapeChannels) {
-            newMeshData->blendshapeChannels.push_back(blendshapeChannelIndex);
-        }
 
         const Mesh<T>& newMesh = newMeshData->mesh;
         if (newMesh.NumTriangles() > 0)

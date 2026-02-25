@@ -32,8 +32,8 @@ private:
     Mesh<T> m_topology;
     MeshLandmarks<T> m_templateMeshLandmarks;
 
-    static bool CheckLandmarkInBrowsMask(const Eigen::Matrix<T, 3, -1>& vertices, const Camera<T>& camera, const Affine<T, 3, 3>& mesh2scanTransform, const T mesh2ScanScale,
-        const Mesh<T>& browMesh, const Eigen::Matrix<T, 2, -1>& curvePts, int ptIndex, BarycentricCoordinates<T>& landmarkBarycentricCoordinates);
+	static bool CheckLandmarkInBrowsMask(const Eigen::Matrix<T, 3, -1>& vertices, const Camera<T>& camera, const Affine<T, 3, 3>& mesh2scanTransform, const T mesh2ScanScale,
+		const Mesh<T>& browMesh, const Eigen::Matrix<T, 2, -1>& curvePts, int ptIndex, BarycentricCoordinates<T>& landmarkBarycentricCoordinates);
 
 };
 

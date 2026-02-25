@@ -33,7 +33,7 @@ public:
         if (v.HasJacobian())
         {
             // calculate residuals + jacobians in a single loop for efficiency
-            std::vector<Eigen::Triplet<T>> triplets;
+            std::vector<Eigen::Triplet<float>> triplets;
             triplets.reserve(numConstraints * 20 * 6);
             for (int i = 0; i < numConstraints; i++)
             {

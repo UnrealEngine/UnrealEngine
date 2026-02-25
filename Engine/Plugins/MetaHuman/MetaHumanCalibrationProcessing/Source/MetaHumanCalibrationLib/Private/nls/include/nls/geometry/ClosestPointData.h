@@ -40,7 +40,4 @@ bool ToBinaryFile(FILE* pFile, const ClosestPointData<T>& closestPointData);
 template <class T>
 bool FromBinaryFile(FILE* pFile, ClosestPointData<T>& closestPointData);
 
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, ClosestPointData<T>& closestPointData);
-
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

@@ -15,7 +15,7 @@ class DeformationModel
 {
 public:
     DeformationModel() = default;
-    virtual ~DeformationModel() {}
+    virtual ~DeformationModel() = default;
 
     //! Evaluates the vertices of the mesh
     virtual DiffDataMatrix<T, 3, -1> EvaluateVertices(Context<T>* context) = 0;

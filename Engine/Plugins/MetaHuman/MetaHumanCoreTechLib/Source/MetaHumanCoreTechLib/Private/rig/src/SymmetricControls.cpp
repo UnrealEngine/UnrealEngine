@@ -71,36 +71,13 @@ SymmetricControls<T>::SymmetricControls(const BodyLogic<T>& refBodyLogic) : m(ne
             triplets.push_back(Eigen::Triplet<T>((int)i, m->solveCount, T(1)));
             m->solveCount++;
         }
-        else if (name.find("pose_") != name.npos) {
-            const auto pos = name.find("_l.");
-            if (pos != std::string::npos) {
-                std::string rightName = name;
-                rightName.replace(pos, 3, "_r.");
-                const auto symIt = std::find(controls.begin(), controls.end(), rightName);
-                if (symIt != controls.end()) {
-                    const auto symIndex = static_cast<int>(symIt - controls.begin());
-                    m->solveToGuiControlMapping.push_back({ m->solveCount, i });
-                    m->solveToGuiControlMapping.push_back({ m->solveCount, symIndex });
-                    m->symmetryMapping[i] = m->solveCount;
-                    m->symmetryMapping[symIndex] = m->solveCount;
-                    std::string symName = name;
-                    symName.erase(pos, 3);
-                    m->controlNames.push_back(symName);
-
-                    triplets.push_back(Eigen::Triplet<T>((int)i, m->solveCount, T(1)));
-                    triplets.push_back(Eigen::Triplet<T>(symIndex, m->solveCount, T(1)));
-                    m->solveCount++;
-                }
-            }
-            else if (name.find("_r.") == std::string::npos) {
-                // neither left or right control, just keep it as it is
-                m->symmetryMapping[i] = m->solveCount;
-                m->solveToGuiControlMapping.push_back({ m->solveCount, i });
-                m->controlNames.push_back(name);
-                triplets.push_back(Eigen::Triplet<T>((int)i, m->solveCount, T(1)));
-                m->solveCount++;
-            }
-        }
+    //    else if (name.find("pose_") != name.npos) {
+    //        if (name.find("length") != name.npos || name.find("width") != name.npos || name.find("extension") != name.npos) {
+    //            m->symmetryMapping[i] = m->solveCount;
+    //            m->solveToGuiControlMapping.push_back({ m->solveCount, i });
+    //            m->solveCount++;
+    //        }
+    //    }
     }
 
     m->solveToGuiControlMatrix = Eigen::SparseMatrix<T>(m->guiControlCount, m->solveCount);
