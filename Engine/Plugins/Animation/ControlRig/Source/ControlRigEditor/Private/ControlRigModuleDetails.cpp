@@ -890,7 +890,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 		return;
 	}
 
-	FStringBuilderBase PathBuilder;
+	TStringBuilder<256> PathBuilder;
 
 	auto AppendProperty = [&PathBuilder](const FProperty* Property, int32 InArrayIndex)
 	{
@@ -967,7 +967,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 		}
 	}
 
-	FString PropertyPathString = PathBuilder.ToString();
+	FString PropertyPathString(PathBuilder);
 	
 	// we need to shorten the path if we already have data on something above this.
 	bool bFoundValueWithShorterPath = true;

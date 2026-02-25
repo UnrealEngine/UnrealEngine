@@ -193,7 +193,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 
 			if (!OutputFilename.IsEmpty())
 			{
-				FStringBuilderBase Output;
+				TStringBuilder<0> Output;
 
 				if (!DeviceName.IsEmpty())
 				{
@@ -242,7 +242,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 					CVarsOnly += FString::Printf(TEXT("%s\n"), *CVar);
 				}
 				Output.Append(CVarsOnly);
-				FFileHelper::SaveStringToFile(Output.ToString(), *(OutputFolder / OutputFilename));
+				FFileHelper::SaveStringToFile(Output, *(OutputFolder / OutputFilename));
 
 				FFileHelper::SaveStringToFile(CVarsOnly, *(OutputFolder / TEXT("CVarsOnly") / OutputFilename));
 			}

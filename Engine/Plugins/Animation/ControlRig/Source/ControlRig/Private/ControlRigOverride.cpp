@@ -916,7 +916,7 @@ FString FControlRigOverrideValue::GetPathFromProperties() const
 FString FControlRigOverrideValue::GetPathFromProperties(const TArray<FPropertyInfo>& InProperties)
 {
 	// rebuild path from properties
-	FStringBuilderBase PathBuilder;
+	TStringBuilder<256> PathBuilder;
 	bool bFirstProperty = true;
 
 	const int32 NumProperties = InProperties.Num();
@@ -945,9 +945,9 @@ FString FControlRigOverrideValue::GetPathFromProperties(const TArray<FPropertyIn
 		}
 	}
 
-	if(PathBuilder.Len() > 0)
+	if (PathBuilder.Len() > 0)
 	{
-		return PathBuilder.ToString();
+		return FString(PathBuilder);
 	}
 
 	return FString();

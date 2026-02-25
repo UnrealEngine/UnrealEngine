@@ -365,7 +365,7 @@ static void WriteConfigFile(
 	const FKeyChain& KeyChain)
 {
 	// This string can get quite long so don't bother with any inline storage
-	FStringBuilderBase Sb;
+	TStringBuilder<0> Sb;
 	Sb << TEXT("[Endpoint]") << TEXT("\r\n");
 
 	if (!UploadParams.DistributionUrl.IsEmpty())
@@ -413,7 +413,7 @@ static void WriteConfigFile(
 
 	FString ConfigFilePath = UploadParams.TocOutputDir / TEXT("IoStoreOnDemand.ini");
 	UE_LOG(LogIoStore, Display, TEXT("Saving on demand config file '%s'"), *ConfigFilePath);
-	if (FFileHelper::SaveStringToFile(Sb.ToString(), *ConfigFilePath) == false)
+	if (FFileHelper::SaveStringToFile(Sb, *ConfigFilePath) == false)
 	{
 		UE_LOG(LogIoStore, Error, TEXT("Failed to save on demand config file '%s'"), *ConfigFilePath);
 	}

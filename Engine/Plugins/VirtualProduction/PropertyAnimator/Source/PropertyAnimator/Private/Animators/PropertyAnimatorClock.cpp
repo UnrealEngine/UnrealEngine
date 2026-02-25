@@ -72,7 +72,7 @@ void UPropertyAnimatorClock::SetDisplayMask(const FString& InPadding)
 
 FString UPropertyAnimatorClock::FormatDateTime(const FDateTime& InDateTime, const FString& InDisplayFormat, const FString& InMask)
 {
-	FStringBuilderBase Builder;
+	TStringBuilder<256> Builder;
 
     for (int32 CharIndex = 0; CharIndex < InDisplayFormat.Len(); ++CharIndex)
     {
@@ -96,7 +96,7 @@ FString UPropertyAnimatorClock::FormatDateTime(const FDateTime& InDateTime, cons
 		Builder.Prepend(InMask.Left(InMask.Len() - Builder.Len()));
 	}
 
-    return *Builder;
+    return FString(Builder);
 }
 
 void UPropertyAnimatorClock::OnAnimatorRegistered(FPropertyAnimatorCoreMetadata& InMetadata)

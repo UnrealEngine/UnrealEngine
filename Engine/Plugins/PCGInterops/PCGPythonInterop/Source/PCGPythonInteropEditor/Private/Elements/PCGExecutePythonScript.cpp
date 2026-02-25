@@ -258,7 +258,7 @@ bool FPCGExecutePythonScriptElement::ExecuteInternal(FPCGContext* InContext) con
 		.Flags = EPythonCommandFlags::None,
 	};
 
-	FStringBuilderBase CommandBuilder;
+	TStringBuilder<0> CommandBuilder;
 
 	if (Settings->ScriptInputMethod == EPCGPythonScriptInputMethod::Input)
 	{
@@ -314,7 +314,7 @@ bool FPCGExecutePythonScriptElement::ExecuteInternal(FPCGContext* InContext) con
 		CommandBuilder = Settings->ScriptPath.FilePath;
 	}
 
-	PythonSource.Command = CommandBuilder.ToString();
+	PythonSource.Command = CommandBuilder;
 
 	if (!IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonSource))
 	{

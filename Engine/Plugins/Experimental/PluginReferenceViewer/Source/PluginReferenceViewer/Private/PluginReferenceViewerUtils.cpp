@@ -185,10 +185,10 @@ namespace PluginReferenceViewerUtils
 		}
 		Algo::Reverse(ReversePath); // Now correct path
 
-		FStringBuilderBase PathString;
-		PathString.Append(FString::Format(TEXT("Found dependency path of length {0} : "), { ReversePath.Num() }));
-		PathString.Append(FString::Join(ReversePath, TEXT(" -> ")));
-		FoundPathToEndPlugin = PathString.ToString();
+		TStringBuilder<256> PathString;
+		PathString.Appendf(TEXT("Found dependency path of length %d : "), ReversePath.Num());
+		PathString.Join(ReversePath, TEXTVIEW(" -> "));
+		FoundPathToEndPlugin = PathString;
 		UE_LOG(LogPluginReferenceViewerUtils, Display, TEXT("%s"), *FoundPathToEndPlugin);
 		return true;
 	}
@@ -529,16 +529,8 @@ namespace PluginReferenceViewerCVars
 	ExportFileHandle->Flush();
 
 
-	FStringBuilderBase ConcatenatePluginNames;
-	for (int32 Index = 0; Index < InPluginNames.Num(); ++Index)
-	{
-		ConcatenatePluginNames.Append(InPluginNames[Index]);
-		if (Index < InPluginNames.Num() - 1)
-		{
-			ConcatenatePluginNames.Append(TEXT(", "));
-		}
-	}
-
+	TStringBuilder<256> ConcatenatePluginNames;
+	ConcatenatePluginNames.Join(InPluginNames, TEXTVIEW(", "));
 	UE_LOG(LogPluginReferenceViewerUtils, Display, TEXT("Exported plugins; '%s' to '%s'"), *ConcatenatePluginNames, *FPaths::ConvertRelativePathToFull(InFilename));
 }
 

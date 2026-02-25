@@ -884,7 +884,7 @@ TUniquePtr<FScalableVideoController> TVideoEncoderLibVpxVP9<TResource>::CreateSc
 		return MakeUnique<FScalableVideoControllerNoLayering>();
 	}
 
-	FStringBuilderBase Builder;
+	TStringBuilder<64> Builder;
 	if (Config.InterLayerPrediction == EInterLayerPrediction::On || NumSpatialLayer == 1)
 	{
 		Builder << TEXT("L") << NumSpatialLayer << TEXT("T") << NumTemporalLayer;
@@ -938,7 +938,7 @@ TUniquePtr<FScalableVideoController> TVideoEncoderLibVpxVP9<TResource>::CreateSc
 		}
 	}
 
-	TOptional<EScalabilityMode> ScalabilityMode = ScalabilityModeFromString(Builder.ToString());
+	TOptional<EScalabilityMode> ScalabilityMode = ScalabilityModeFromString(FString(Builder));
 	if (!ScalabilityMode.IsSet())
 	{
 		FAVResult::Log(EAVResult::Warning, FString::Printf(TEXT("Invalid scalability mode %s"), Builder.ToString()), TEXT("LibVpx"));

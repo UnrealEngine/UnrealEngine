@@ -27,7 +27,7 @@ namespace UE::UnifiedError::IoStore
 ////////////////////////////////////////////////////////////////////////////////
 void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId)
 {
-	FUtf8StringBuilderBase Sb;
+	TUtf8StringBuilder<256> Sb;
 	FUtf8StringView ContainerName;
 	FUtf8StringView Filename = FIoDispatcherInternal::GetFilename(ChunkId, Sb, ContainerName);
 

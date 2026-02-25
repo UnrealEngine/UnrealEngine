@@ -121,7 +121,7 @@ void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPr
 		FirstSegment = 1;
 	}
 
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(InSourcePath.GetSegments().RightChop(FirstSegment)))
 	{
 		const int32 SegmentIndex = Segment.GetIndex() + FirstSegment;
@@ -165,7 +165,7 @@ void FSceneStateCachedBindingData::UpdateSourcePropertyPath(TConstStructView<FPr
 		}
 	}
 
-	OutString = Result.ToString();
+	OutString = Result;
 }
 
 bool FSceneStateCachedBindingData::CanBindToContextStructInternal(const UStruct* InStruct, const int32 InStructIndex)

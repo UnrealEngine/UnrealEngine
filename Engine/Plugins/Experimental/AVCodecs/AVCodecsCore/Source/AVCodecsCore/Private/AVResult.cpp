@@ -9,7 +9,7 @@ FString ToString(EAVResult Result)
 {
 	static auto constexpr Prettify = [](FString RawValue) -> FString
 	{
-		FStringBuilderBase ResultString;
+		TStringBuilder<256> ResultString;
 		ResultString.Append(RawValue);
 
 		for (int i = 1; i < ResultString.Len(); ++i)
@@ -22,7 +22,7 @@ FString ToString(EAVResult Result)
 			}
 		}
 		
-		return ResultString.ToString();
+		return FString(ResultString);
 	};
 
 // Macro to stringify enum values
@@ -72,7 +72,7 @@ FAVResult& FAVResult::Handle()
 
 AVCODECSCORE_API FString FAVResult::ToString() const
 {
-	FStringBuilderBase ResultString;
+	TStringBuilder<256> ResultString;
 	ResultString.Append(Message);
 
 	if (!Vendor.IsEmpty())
@@ -99,7 +99,7 @@ AVCODECSCORE_API FString FAVResult::ToString() const
 
 	ResultString.InsertAt(0, ::ToString(Value));
 
-	return ResultString.ToString();
+	return FString(ResultString);
 }
 
 void FAVResult::Log() const

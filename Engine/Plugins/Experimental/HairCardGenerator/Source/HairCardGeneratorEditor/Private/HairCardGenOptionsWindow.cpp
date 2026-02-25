@@ -380,7 +380,7 @@ FText SGroupSettingsListRow::TestGetIndex() const
 
 FText SGroupSettingsListRow::GetGroupFilterText() const
 {
-	FStringBuilderBase ListBuilder;
+	TStringBuilder<256> ListBuilder;
 	ListBuilder.AppendChar(TCHAR('['));
 	for ( FName id : GroupSettingsRow->ApplyToCardGroups )
 	{
@@ -392,7 +392,7 @@ FText SGroupSettingsListRow::GetGroupFilterText() const
 	}
 	ListBuilder.AppendChar(TCHAR(']'));
 
-	return FText::Format(LOCTEXT("HairCardSettings.CardGroupFilter", "{0}"), FText::FromString(ListBuilder.ToString()));
+	return FText::Format(LOCTEXT("HairCardSettings.CardGroupFilter", "{0}"), FText::FromString(FString(ListBuilder)));
 }
 
 int32 SGroupSettingsListRow::ReadTargetNumCards() const

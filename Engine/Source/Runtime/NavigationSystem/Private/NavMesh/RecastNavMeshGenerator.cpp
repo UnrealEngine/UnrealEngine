@@ -2537,12 +2537,12 @@ void FRecastTileGenerator::AppendModifier(const FCompositeNavModifier& Modifier,
 #if RECAST_INTERNAL_DEBUG_DATA
 	if (IsTileDebugActive())
 	{
-		FStringBuilderBase StrBuilder;
+		TStringBuilder<256> StrBuilder;
 		for (const FTransform& Transform : ModifierElement.PerInstanceTransform)
 		{
-			StrBuilder += FString::Printf(TEXT(" %s"), *Transform.ToString());
+			StrBuilder.AppendChar(' ').Append(Transform.ToString());
 		}
-		UE_LOG(LogNavigation, Log, TEXT("    Modifier transforms [%d]:%s"), ModifierElement.PerInstanceTransform.Num(), StrBuilder.ToString());
+		UE_LOG(LogNavigation, Log, TEXT("    Modifier transforms [%d]:%s"), ModifierElement.PerInstanceTransform.Num(), *StrBuilder);
 
 		for (const FAreaNavModifier& AreaNavModifier : ModifierElement.Areas)
 		{

@@ -110,9 +110,9 @@ bool FNetworkPhysicsMoverInputs::CompareData(const FNetworkPhysicsData& Predicte
 
 const FString FNetworkPhysicsMoverInputs::DebugData()
 {
-	FAnsiStringBuilderBase StringBuilder;
+	TAnsiStringBuilder<256> StringBuilder;
 	InputCmdContext.ToString(StringBuilder);
-	return FString::Printf(TEXT("FNetworkPhysicsMoverInputs:\n%hs"), StringBuilder.ToString());
+	return FString::Printf(TEXT("FNetworkPhysicsMoverInputs:\n%hs"), *StringBuilder);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -174,9 +174,9 @@ bool FNetworkPhysicsMoverState::CompareData(const FNetworkPhysicsData& Predicted
 
 const FString FNetworkPhysicsMoverState::DebugData()
 {
-	FAnsiStringBuilderBase StringBuilder;
+	TAnsiStringBuilder<256> StringBuilder;
 	SyncStateContext.ToString(StringBuilder);
-	return FString::Printf(TEXT("FNetworkPhysicsMoverState:\n%hs"), StringBuilder.ToString());
+	return FString::Printf(TEXT("FNetworkPhysicsMoverState:\n%hs"), *StringBuilder);
 }
 
 //////////////////////////////////////////////////////////////////////////

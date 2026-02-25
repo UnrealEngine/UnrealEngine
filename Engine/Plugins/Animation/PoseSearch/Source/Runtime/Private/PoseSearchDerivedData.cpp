@@ -2084,7 +2084,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 							{
 								if (TestSearchIndexBase != SearchIndexBase)
 								{
-									FStringBuilderBase Message;
+									TStringBuilder<0> Message;
 									CompareSearchIndexBase(TestSearchIndexBase, SearchIndexBase, DependentDatabaseSchema, Message);
 									UE_LOG(LogPoseSearch, Warning, TEXT("OnGetComplete - IndexDatabase is not deterministic\n%s"), *Message);
 								}
@@ -2234,7 +2234,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 #if ENABLE_ANIM_DEBUG
 				if (bCompareSearchIndex && SearchIndexCompare != SearchIndex)
 				{
-					FStringBuilderBase Message;
+					TStringBuilder<0> Message;
 					CompareSearchIndex(SearchIndexCompare, SearchIndex, MainDatabaseSchema, Message);
 					UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex mismatch with DDC Index\n%s"), *LexToString(FullIndexKey.Hash), *MainDatabaseName, *Message);
 				}
@@ -2292,7 +2292,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 
 											if (TestSearchIndex != SearchIndex)
 											{
-												FStringBuilderBase Message;
+												TStringBuilder<0> Message;
 												CompareSearchIndex(TestSearchIndex, SearchIndex, MainDatabaseSchema, Message);
 												UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s DDC Index mismatch with BuildIndex\n%s"), *LexToString(FullIndexKey.Hash), *MainDatabaseName, *Message);
 											}

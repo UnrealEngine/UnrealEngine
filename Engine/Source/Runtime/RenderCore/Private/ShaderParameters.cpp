@@ -464,7 +464,7 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 			? FString::Printf(TEXT("_REG(%s,%d,%d)"), UniformBufferName, UniformBufferSBLayout->CBVResourceIndex, UniformBufferSBLayout->RegisterSpace)
 			: FString::Printf(TEXT("(%s)"), UniformBufferName);
 
-		FStringBuilderBase Builder;
+		TStringBuilder<0> Builder;
 		Builder.Append(TEXT("#pragma once\n"));
 
 		// Type declarations are common between all UB generated code.
@@ -540,7 +540,7 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 
 		Builder.Append(TEXT("\n"));
 
-		FString Result = *Builder;
+		FString Result(Builder);
 
 		if (Decl.ResourceMembers.Len() == 0 && !bBindlessAccessible)
 		{

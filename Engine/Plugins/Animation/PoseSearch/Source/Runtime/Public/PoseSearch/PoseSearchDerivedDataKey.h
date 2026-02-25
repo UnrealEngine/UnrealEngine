@@ -215,7 +215,7 @@ private:
 	FPartialKeyHashes* ExternalPartialKeyHashes = nullptr;
 	FPartialKeyHashes InternalPartialKeyHashes;
 
-	FStringBuilderBase StringBuilder;
+	TStringBuilder<256> StringBuilder;
 };
 
 } // namespace UE::PoseSearch

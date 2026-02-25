@@ -128,7 +128,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 		// Debug messages are already culled by camera frustum, but a point limit is desired to prevent overloading
 		for (int I = 0; I < NumPoints; ++I)
 		{
-			FStringBuilderBase CompoundedString;
+			TStringBuilder<256> CompoundedString;
 
 			CompoundedString += Settings->CustomPrefixString;
 
@@ -144,7 +144,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 
 			CompoundedString = FString::Printf(TEXT("%s %s"), *CompoundedString, *ValuesToString[I % NumValues]);
 
-			DebugStrings.Emplace(CompoundedString.ToString(), TransformRanges[I].GetLocation() + Settings->LocalOffset, Settings->Color);
+			DebugStrings.Emplace(FString(CompoundedString), TransformRanges[I].GetLocation() + Settings->LocalOffset, Settings->Color);
 		}
 
 		check(DebugDrawComponent);

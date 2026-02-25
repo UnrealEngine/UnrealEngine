@@ -1085,7 +1085,7 @@ TSet<UStateTree*> FCompilerManagerImpl::GatherStateTreeDependencies_AnyThread(TN
 
 void FCompilerManagerImpl::LogDependencies(TNotNull<UStateTree*> StateTree) const
 {
-	FStringBuilderBase LogString;
+	TStringBuilder<0> LogString;
 	LogString << TEXT("StateTree Dependencies (asset: '");
 	StateTree->GetFullName(LogString);
 	LogString << TEXT("')\n");
@@ -1143,7 +1143,7 @@ void FCompilerManagerImpl::LogDependencies(TNotNull<UStateTree*> StateTree) cons
 		LogString << TEXT("  No Dependency");
 	}
 
-	UE_LOG(LogStateTreeEditor, Log, TEXT("%s"), LogString.ToString());
+	UE_LOG(LogStateTreeEditor, Log, TEXT("%s"), *LogString);
 }
 
 

@@ -435,7 +435,7 @@ FIoStatus FPackageGraph::Save(const FPackageGraph& Graph, const FString& Filenam
 			else
 			{
 				FCbObject GraphCb = Writer.Save().AsObject();
-				FUtf8StringBuilderBase Sb;
+				TUtf8StringBuilder<0> Sb;
 				CompactBinaryToJson(GraphCb, Sb);
 				UTF8CHAR UTF8BOM[] = { (UTF8CHAR)0xEF, (UTF8CHAR)0xBB, (UTF8CHAR)0xBF };
 				Ar->Serialize(&UTF8BOM, UE_ARRAY_COUNT(UTF8BOM) * sizeof(UTF8CHAR));

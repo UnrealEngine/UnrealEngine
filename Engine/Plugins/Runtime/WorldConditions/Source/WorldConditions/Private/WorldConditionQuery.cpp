@@ -323,7 +323,7 @@ void FWorldConditionQuerySharedDefinition::PostSerialize(const FArchive& Ar)
 		{
 			UE_SUPPRESS(LogWorldCondition, Error,
 			{
-				FStringBuilderBase PropertyPath;
+				TStringBuilder<256> PropertyPath;
 				if (const FArchiveSerializedPropertyChain* PropertyChain = Ar.GetSerializedPropertyChain())
 				{
 					const int32 MaxProperties = PropertyChain->GetNumProperties();

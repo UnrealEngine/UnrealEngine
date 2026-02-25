@@ -407,7 +407,6 @@ namespace DetailedCookStats
 		FString CookStatsFileName;
 		FString CookStatsJsonString;
 		TSharedPtr<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> CookStatsWriter{};
-		FStringBuilderBase Builder;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-CookStatsFile="), CookStatsFileName))
 		{
 			uint32 MultiprocessId = UE::GetMultiprocessId();

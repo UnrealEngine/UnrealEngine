@@ -156,7 +156,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 			{
 				const double ElapsedMs = (FPlatformTime::Seconds() - TickStartTime) * 1000.0;
 
-				FStringBuilderBase GenSourceStringBuilder;
+				TStringBuilder<0> GenSourceStringBuilder;
 				for (const IPCGGenSourceBase* GenSource : InGenSources)
 				{
 					if (GenSource)
@@ -197,7 +197,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 						NumGeneratingComponents, FMath::Max(1, CVarNumGeneratingComponentsAtSameTime.GetValueOnGameThread()),
 						InRuntimeGenScheduler.PartitionActorPool.Num(), InRuntimeGenScheduler.PartitionActorPoolSize,
 						VTPreloadCounter,
-						GenSourceStringBuilder.ToString())
+						*GenSourceStringBuilder)
 				);
 			}
 		}

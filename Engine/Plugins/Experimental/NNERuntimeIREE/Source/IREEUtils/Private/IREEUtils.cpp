@@ -139,14 +139,14 @@ void RunCommand(const FString& Command, const FString& Arguments, const FString&
 	{
 		const FString Output = Process.GetFullOutputWithoutDelegate();
 
-		FStringBuilderBase Builder;
+		TStringBuilder<256> Builder;
 		Builder.Append(Command)
 			.Append(TEXT(" "))
 			.Append(Arguments)
 			.Append(LINE_TERMINATOR LINE_TERMINATOR)
 			.Append(Output);
 
-		FFileHelper::SaveStringToFile(Builder.ToString(), *LogFilePath);
+		FFileHelper::SaveStringToFile(Builder, *LogFilePath);
 
 		UE_LOG(LogIREEUtils, Log, TEXT("Saved subprocess output to: %s"), *LogFilePath);
 	}

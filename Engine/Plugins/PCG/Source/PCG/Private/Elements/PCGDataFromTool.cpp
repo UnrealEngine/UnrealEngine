@@ -20,7 +20,7 @@
 
 FString UPCGDataFromTool::GetAdditionalTitleInformation() const
 {
-	FStringBuilderBase Builder;
+	TStringBuilder<128> Builder;
 	if (ToolTag.IsNone() == false)
 	{
 		Builder.Append(ToolTag.ToString());
@@ -42,7 +42,7 @@ FString UPCGDataFromTool::GetAdditionalTitleInformation() const
 		Builder.Append(DataInstance.ToString());
 	}
 	
-	return Builder.ToString();
+	return FString(Builder);
 }
 
 #if WITH_EDITOR

@@ -1019,7 +1019,7 @@ TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetA
 			FString ActorName = Proxy->GetActorLabel();
 			FString FilePath = FString::Format(TEXT("{0}/LandscapeGrass/{1}/{2}/{3}/{4}-{5}"), 
 				{ FPaths::ProjectSavedDir(), CurrentTime.ToString(), WorldName, ParentLandscapeActorName, ActorName, Component->GetDebugName() });
-			FStringBuilderBase StrBuilder;
+			TStringBuilder<1024> StrBuilder;
 			for (int32 PassIndex = 0; PassIndex < ComponentInfo.GetNumPasses(); ++PassIndex)
 			{
 				auto GetChannelString = [&](const FComponentInfo::FPassChannelIndex& InPassChannelIndex) -> FString
@@ -1069,7 +1069,7 @@ TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetA
 				StrBuilder.Appendf(TEXT("B : %s\n"), *GetChannelString(FComponentInfo::FPassChannelIndex { PassIndex, 2 }));
 				StrBuilder.Appendf(TEXT("A : %s\n"), *GetChannelString(FComponentInfo::FPassChannelIndex { PassIndex, 3 }));
 			}
-			FFileHelper::SaveStringToFile(StrBuilder.ToView(), *(FilePath + ".desc.txt"));
+			FFileHelper::SaveStringToFile(StrBuilder, *(FilePath + ".desc.txt"));
 			FFileHelper::CreateBitmap(*(FilePath + ".bmp"), TargetSize.X, TargetSize.Y, Samples.GetData(), /*SubRegion = */nullptr, &IFileManager::Get(), /*OutFilename = */nullptr, /*bInWriteAlpha = */!ComponentInfo.PerGrassNamePassChannelIndices.IsEmpty());
 		}
 #endif // WITH_EDITOR

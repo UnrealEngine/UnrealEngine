@@ -1012,7 +1012,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(IDNAReader* InDnaRe
 		}
 
 		bool bJointsOk = true;
-		FStringBuilderBase ResultMsg;
+		TStringBuilder<0> ResultMsg;
 
 		for (uint16 JointIndex = 0; JointIndex < JointCountA; JointIndex++)
 		{
@@ -1052,7 +1052,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(IDNAReader* InDnaRe
 		const uint16 MeshCountB = InDnaReaderB->GetMeshCount();
 		const uint16 MeshCount = FMath::Max(MeshCountA, MeshCountB);
 
-		FStringBuilderBase ResultMsg;
+		TStringBuilder<0> ResultMsg;
 
 		for (uint16 MeshIndex = 0; MeshIndex < MeshCount; MeshIndex++)
 		{
@@ -1064,8 +1064,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(IDNAReader* InDnaRe
 				// Compare vertex count
 				if (VertexCountA != VertexCountB)
 				{
-					ResultMsg.Appendf(TEXT("Vertex count mismatch on mesh '%s' (mesh index: %u): %u vs %u"), *InDnaReaderA->GetMeshName(MeshIndex), MeshIndex, VertexCountA, VertexCountB);
-					ResultMsg.AppendChar('\n');
+					ResultMsg.Appendf(TEXT("Vertex count mismatch on mesh '%s' (mesh index: %u): %u vs %u\n"), *InDnaReaderA->GetMeshName(MeshIndex), MeshIndex, VertexCountA, VertexCountB);
 					bMeshesOk = false;
 				}
 			}

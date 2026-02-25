@@ -89,21 +89,21 @@ namespace Metasound::Engine
 			TMap<FGuid, FConfigClassInfo> ClassIDToInfo;
 			TMap<FGuid, FConfigNodeInfo> NodeIDToInfo;
 
-			FStringBuilderBase NodeCode;
-			FStringBuilderBase NodeInputDefaultsCode;
+			TStringBuilder<0> NodeCode;
+			TStringBuilder<0> NodeInputDefaultsCode;
 
-			FStringBuilderBase InterfaceCode;
+			TStringBuilder<0> InterfaceCode;
 
-			FStringBuilderBase InputCode;
+			TStringBuilder<0> InputCode;
 
 #if WITH_EDITORONLY_DATA
-			FStringBuilderBase InputNodeCode; // Input Template nodes
+			TStringBuilder<0> InputNodeCode; // Input Template nodes
 #endif // WITH_EDITORONLY_DATA
 
-			FStringBuilderBase OutputCode;
-			FStringBuilderBase OutputEdgesCode;
+			TStringBuilder<0> OutputCode;
+			TStringBuilder<0> OutputEdgesCode;
 
-			FStringBuilderBase EdgesCode;
+			TStringBuilder<0> EdgesCode;
 
 			void CacheDependencies()
 			{
@@ -483,7 +483,7 @@ namespace Metasound::Engine
 
 			void ReflectNodeInputDefaults()
 			{
-				FStringBuilderBase LiteralsCode;
+				TStringBuilder<0> LiteralsCode;
 
 				for (const FMetasoundFrontendNode& Node : Layer.Graph.Nodes)
 				{
@@ -724,7 +724,7 @@ namespace Metasound::Engine
 
 				ReflectNodeInputDefaults();
 
-				FStringBuilderBase LayerCode;
+				TStringBuilder<0> LayerCode;
 				auto AddSection = [&LayerCode](FStringBuilderBase& SectionCode, bool bNextLine = true)
 				{
 					FStringView SectionView = SectionCode.ToView();
@@ -756,7 +756,7 @@ namespace Metasound::Engine
 				AddSection(OutputEdgesCode);
 
 				LayerCode.Append(TEXT(".Succeeded();\n"));
-				return LayerCode.ToString();
+				return FString(LayerCode);
 			}
 		};
 	} // namespace ConfigCodeReflectorPrivate

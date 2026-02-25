@@ -36,7 +36,7 @@ bool FPCGPrintGrammarElement::ExecuteInternal(FPCGContext* Context) const
 
 	FPCGGrammarResult Result = PCGGrammar::Parse(Settings->Grammar);
 
-	FStringBuilderBase Description;
+	TStringBuilder<0> Description;
 
 	for (const FPCGGrammarResult::FLog& Log : Result.GetLogs())
 	{
