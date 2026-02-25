@@ -5423,6 +5423,10 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadCacheFiles);
 	TArray<FCachePayload> Results;
+	if (UNLIKELY(InCacheFilenames.IsEmpty()))
+	{
+		return MoveTemp(Results);
+	}
 	Results.AddDefaulted(InCacheFilenames.Num());
 
 	// when writing cache files, disable memory mapping on the builder machines until the situation with deletion clarifies
