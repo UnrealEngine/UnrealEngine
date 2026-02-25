@@ -6,6 +6,8 @@
 #include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
 #include "TmvMediaFrameInfo.h"
 
+#define UE_API TMVMEDIA_API
+
 class IFileHandle;
 enum EPixelFormat : uint8;
 struct FImageInfo;
@@ -19,21 +21,21 @@ namespace UE::TmvMedia::FrameUtils
 	 * @param InColorMatrixRange Matrix coefficient range (full, limited)
 	 * @param InBitDepth Component bit depth 
 	 */
-	FVector GetYuvOffset(ETmvMediaFrameComponentType InType, ETmvMediaFrameColorMatrixRange InColorMatrixRange, uint8 InBitDepth);
+	UE_API FVector GetYuvOffset(ETmvMediaFrameComponentType InType, ETmvMediaFrameColorMatrixRange InColorMatrixRange, uint8 InBitDepth);
 
 	/**
 	 * Returns the RGB to YUV conversion matrix (without the YUV offset). Only 3x3 sub-matrix is populated.
 	 * @param InColorMatrix Specify Yuv matrix
 	 * @param InColorMatrixRange Specify coefficient range
 	 */
-	FMatrix GetRgbToYuvMatrix(ETmvMediaFrameColorMatrix InColorMatrix, ETmvMediaFrameColorMatrixRange InColorMatrixRange);
+	UE_API FMatrix GetRgbToYuvMatrix(ETmvMediaFrameColorMatrix InColorMatrix, ETmvMediaFrameColorMatrixRange InColorMatrixRange);
 
 	/**
 	 * Returns the YUV to RGB conversion matrix (without the YUV offset). Only 3x3 sub-matrix is populated.
 	 * @param InColorMatrix Specify Yuv matrix
 	 * @param InColorMatrixRange Specify coefficient range
 	 */
-	FMatrix GetYuvToRgbMatrix(ETmvMediaFrameColorMatrix InColorMatrix, ETmvMediaFrameColorMatrixRange InColorMatrixRange);
+	UE_API FMatrix GetYuvToRgbMatrix(ETmvMediaFrameColorMatrix InColorMatrix, ETmvMediaFrameColorMatrixRange InColorMatrixRange);
 
 	/**
 	* Utility function to populate an FImageInfo from the FrameMipInfo if the format allows, i.e. single plane packed format.
@@ -42,7 +44,7 @@ namespace UE::TmvMedia::FrameUtils
 	* @param OutError Optional string populated with the specific reason for the incompatibility.
 	* @return true if the format is supported by FImage, false otherwise.
 	*/
-	bool PopulateImageInfo(const FTmvMediaFrameMipInfo& InMipInfo, FImageInfo& OutImageInfo, FString* OutError = nullptr);
+	UE_API bool PopulateImageInfo(const FTmvMediaFrameMipInfo& InMipInfo, FImageInfo& OutImageInfo, FString* OutError = nullptr);
 
 	/**
 	 * Utility function to populate a FrameMipInfo from an ImageInfo.
@@ -50,7 +52,7 @@ namespace UE::TmvMedia::FrameUtils
 	 * @param InImageInfo Source image info
 	 * @param OutMipInfo  Populated FrameMipInfo
 	 */
-	void PopulateMipInfoFromImageInfo(int32 InMipLevel, const FImageInfo& InImageInfo, FTmvMediaFrameMipInfo& OutMipInfo);
+	UE_API void PopulateMipInfoFromImageInfo(int32 InMipLevel, const FImageInfo& InImageInfo, FTmvMediaFrameMipInfo& OutMipInfo);
 	
 	/**
 	* Get the packed pixel format exactly matching the plane's memory layout.
@@ -59,7 +61,7 @@ namespace UE::TmvMedia::FrameUtils
 	* @param bInNormalized In case of an integer format indicate if the format should be normalized or not.
 	* @return Request pixel format if supported, PF_Unknown if not.
 	*/
-	EPixelFormat GetPlanePixelFormat(const FTmvMediaFramePlaneInfo& InPlaneInfo, bool bInNormalized);
+	UE_API EPixelFormat GetPlanePixelFormat(const FTmvMediaFramePlaneInfo& InPlaneInfo, bool bInNormalized);
 
 	/**
 	 * Helper function to save mip buffers to file for inspection.
@@ -70,7 +72,7 @@ namespace UE::TmvMedia::FrameUtils
 	 * @param InMipBuffer Mip Buffer to save.
 	 * @return true if operation succeeded.
 	 */
-	bool WriteMipBufferToFile(const FString& InFilepath, const FTmvMediaFrameMipBufferHandle& InMipBuffer);
+	UE_API bool WriteMipBufferToFile(const FString& InFilepath, const FTmvMediaFrameMipBufferHandle& InMipBuffer);
 }
 
 /** Helper functions to debug YUV frame conversion. */
@@ -122,3 +124,5 @@ namespace UE::TmvMedia::FrameUtils::Pfm
 	 */
 	bool WriteFrame(IFileHandle& InArchive, const FTmvMediaFrameMipBufferHandle& InMipBuffer, FString* OutError = nullptr);
 }
+
+#undef UE_API

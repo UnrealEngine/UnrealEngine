@@ -6,6 +6,8 @@
 #include "SampleConverter/TmvMediaFrameMipBuffer.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API TMVMEDIA_API
+
 struct FImage;
 
 /**
@@ -17,21 +19,21 @@ class FTmvMediaFrameMipImageBuffer : public FTmvMediaFrameMipBuffer
 {
 public:
 	/* Constructor */
-	FTmvMediaFrameMipImageBuffer();
+	UE_API FTmvMediaFrameMipImageBuffer();
 
 	/** Construct from an existing image, using the image as backing buffer. */
-	FTmvMediaFrameMipImageBuffer(const TSharedPtr<FImage>& InImage, int32 InMipLevel);
+	UE_API FTmvMediaFrameMipImageBuffer(const TSharedPtr<FImage>& InImage, int32 InMipLevel);
 
 	/** Destructor to clean up render resources */
-	virtual ~FTmvMediaFrameMipImageBuffer() override;
+	UE_API virtual ~FTmvMediaFrameMipImageBuffer() override;
 
 	//~ Begin FTmvMediaFrameMipBuffer
-	virtual bool RequestAllocation(const FTmvMediaFrameMipInfo& InMipInfo) override;
+	UE_API virtual bool RequestAllocation(const FTmvMediaFrameMipInfo& InMipInfo) override;
 	virtual void WaitAllocation() override {}
 	virtual bool TryUpdateMipInfo(const FTmvMediaFrameMipInfo& InMipInfo) override { return false; }
-	virtual void* GetMappedBuffer() override;
-	virtual void* GetPlaneBufferForComponent(int32 InComponentIndex) override;
-	virtual FShaderResourceViewRHIRef GetShaderResourceView(int32 InComponentIndex) const override;
+	UE_API virtual void* GetMappedBuffer() override;
+	UE_API virtual void* GetPlaneBufferForComponent(int32 InComponentIndex) override;
+	UE_API virtual FShaderResourceViewRHIRef GetShaderResourceView(int32 InComponentIndex) const override;
 	virtual void CopyTileRegions(int32 InFrameId, const FTmvMediaFrameMipInfo& InTmvMipInfo, TConstArrayView<FIntRect> InTileRegions, TConstArrayView<FTmvMediaShaderTileDesc> InTileInfos) override {}
 	virtual bool IsValidForRendering() const override
 	{
@@ -43,3 +45,5 @@ private:
 	/** Image buffer for each plane. */
 	TArray<TSharedPtr<FImage>> PlaneImages;
 };
+
+#undef UE_API
