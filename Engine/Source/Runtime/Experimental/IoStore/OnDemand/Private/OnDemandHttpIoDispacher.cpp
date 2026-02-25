@@ -250,7 +250,7 @@ static FAutoConsoleVariableRef CVar_IaxHttpMaxInflight(
 	TEXT("Number of requests to issue at once")
 );
 
-int32 GIaxHttpOneRequestsPerConnection = 2;
+int32 GIaxHttpOneRequestsPerConnection = 1;
 static FAutoConsoleVariableRef CVar_IaxHttpOneRequestsPerConnection(
 	TEXT("iax.Http1RequestPerConnection"),
 	GIaxHttpOneRequestsPerConnection,
