@@ -21,7 +21,7 @@ namespace Gauntlet
 		public static readonly Regex CommandlineOptionRegex = new Regex(@"-(?<option>-?[\w\d.:!\[\]\/\\?-]+)(=(?<value>(""(?:(?:\\""|[^""])+)"")|(?:\S+)))?", RegexOptions.Compiled);
 
 		// Give external people read-only access
-		public IReadOnlyDictionary<string, object> Arguments {  get { return Params;  } }
+		public IReadOnlyDictionary<string, object> Arguments { get { return Params; } }
 
 		/// <summary>
 		/// String containing extra commandline args that do not conform to UE commandline arg specs.
@@ -622,7 +622,7 @@ namespace Gauntlet
 		/// The minimum time interval between retrieval of heartbeat logs
 		/// </summary>
 		public float LogHeartbeatInterval;
-		
+
 		public UnrealHeartbeatOptions(float InHeartbeatPeriod = 30f, bool bShouldExpectHeartbeats = false, float InTimeoutBeforeFirstActiveHeartbeat = 0f, float InTimeoutBetweenActiveHeartbeats = 0f, float InTimeoutBetweenAnyHeartbeats = 90f, float InLogHeartbeatInterval = 0f)
 		{
 			HeartbeatPeriod = InHeartbeatPeriod;
@@ -842,6 +842,11 @@ namespace Gauntlet
 		[AutoParam]
 		public string TagFilter { get; set; }
 
+		/// <summary>
+		/// If true, an individual process role failing (i.e. crash) does not flag the test as a failure
+		/// </summary>
+		public bool IgnoreRoleFailures { get; set; }
+
 		// Member variables 
 
 		/// <summary>
@@ -892,7 +897,7 @@ namespace Gauntlet
 		/// <returns></returns>
 		public UnrealTestRole RequireRole(UnrealTargetRole InRole)
 		{
-			if(InRole.IsEditor())
+			if (InRole.IsEditor())
 			{
 				return GetEditorRole();
 			}
@@ -920,7 +925,7 @@ namespace Gauntlet
 		/// <param name="InRole"></param>
 		/// <param name="Count"></param>
 		/// <returns></returns>
-		public IEnumerable<UnrealTestRole> RequireRoles(UnrealTargetRole InRole, int Count)
+		public List<UnrealTestRole> RequireRoles(UnrealTargetRole InRole, int Count)
 		{
 			return RequireRoles(InRole, null, Count);
 		}
@@ -933,7 +938,7 @@ namespace Gauntlet
 			RequiredRoles.Clear();
 		}
 
-		public IEnumerable<UnrealTestRole> RequireRoles(UnrealTargetRole InRole, UnrealTargetPlatform? PlatformOverride, int Count, ERoleModifier roleType = ERoleModifier.None)
+		public List<UnrealTestRole> RequireRoles(UnrealTargetRole InRole, UnrealTargetPlatform? PlatformOverride, int Count, ERoleModifier roleType = ERoleModifier.None)
 		{
 			if (RequiredRoles.ContainsKey(InRole) == false)
 			{
@@ -977,7 +982,7 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="InRole"></param>
 		/// <returns></returns>
-		public IEnumerable<UnrealTestRole> GetRequiredRoles(UnrealTargetRole InRole)
+		public List<UnrealTestRole> GetRequiredRoles(UnrealTargetRole InRole)
 		{
 			if (RequiredRoles.ContainsKey(InRole))
 			{

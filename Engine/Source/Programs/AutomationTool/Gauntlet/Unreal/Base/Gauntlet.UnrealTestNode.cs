@@ -609,7 +609,7 @@ namespace Gauntlet
 			return TestPriority.Normal;
 		}
 
-		protected virtual IEnumerable<UnrealSessionInstance.RoleInstance> FindAnyMissingRoles()
+		protected virtual IEnumerable<RoleInstance> FindAnyMissingRoles()
 		{
 			return TestInstance.RunningRoles.Where(R => R.AppInstance.HasExited);
 		}
@@ -1310,7 +1310,7 @@ namespace Gauntlet
 					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.TestTimeoutExceeded);
 					SetTestResult(TestResult.TimedOut);
 				}
-				else
+				else if (!GetCachedConfiguration().IgnoreRoleFailures)
 				{
                     SetTestResult(TestResult.OperationalException);
                 }
@@ -1389,7 +1389,6 @@ namespace Gauntlet
 		/// </summary>
 		public virtual void AddProcessResultEventsFromTestNode()
 		{
-
 			if (RoleResults != null)
 			{
 				// First, make sure we have all of our process exit events.
@@ -2522,7 +2521,7 @@ namespace Gauntlet
 			bool HasFailed = InRoleResult.ProcessResult != UnrealProcessResult.ExitOk && InRoleResult.ProcessResult != UnrealProcessResult.EngineTestError;
 			string RoleState = HasFailed ? "failed:" : "completed:";
 			string StatusMessage = string.Format(" #### {0} {1} {2} ({3}, ExitCode={4})", RoleArtifacts.SessionRole.RoleType, RoleState, InRoleResult.Summary, InRoleResult.ProcessResult, InRoleResult.ExitCode);
-			if (HasFailed)
+			if (HasFailed && !GetCachedConfiguration().IgnoreRoleFailures)
 			{
 				Log.Error(KnownLogEvents.Gauntlet_TestEvent, StatusMessage);
 			}
@@ -2553,7 +2552,16 @@ namespace Gauntlet
 			foreach (UnrealTestEvent Event in Asserts)
 			{
 				LogEvent AssertData = DecomposeAssert(Event, MaxCallstackLines);
-				Log.Error(AssertData.Id, AssertData.Format ?? AssertData.Message, ((Dictionary<string, object>)AssertData.Properties)?.Values.ToArray());
+				
+				if (GetCachedConfiguration().IgnoreRoleFailures)
+				{
+					Log.Info(AssertData.Id, AssertData.Format ?? AssertData.Message, ((Dictionary<string, object>)AssertData.Properties)?.Values.ToArray());
+				}
+				else
+				{
+					Log.Error(AssertData.Id, AssertData.Format ?? AssertData.Message, ((Dictionary<string, object>)AssertData.Properties)?.Values.ToArray());
+				}
+					
 				Log.Info("");
 			}
 
@@ -2579,7 +2587,16 @@ namespace Gauntlet
 				{
 					Callstack.Add("Could not parse callstack. See log for full callstack");
 				}
-				Log.Warning(KnownLogEvents.Gauntlet_TestEvent, " * Ensure: {Summary}\n{Callstack}", Event.Summary, string.Join("\n", Callstack.Select(C => "    " + C)));
+
+				if (GetCachedConfiguration().IgnoreRoleFailures)
+				{
+					Log.Info(KnownLogEvents.Gauntlet_TestEvent, " * Ensure: {Summary}\n{Callstack}", Event.Summary, string.Join("\n", Callstack.Select(C => "    " + C)));
+				}
+				else
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_TestEvent, " * Ensure: {Summary}\n{Callstack}", Event.Summary, string.Join("\n", Callstack.Select(C => "    " + C)));
+				}
+					
 				Log.Info("");
 			}
 
@@ -2607,7 +2624,14 @@ namespace Gauntlet
 
 				foreach (var Error in PrintedErrorList)
 				{
-					Log.Error(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
+					if (GetCachedConfiguration().IgnoreRoleFailures)
+					{
+						Log.Info(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
+					}
+					else
+					{
+						Log.Error(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
+					}	
 				}
 				if (!string.IsNullOrEmpty(TrimStatement))
 				{
