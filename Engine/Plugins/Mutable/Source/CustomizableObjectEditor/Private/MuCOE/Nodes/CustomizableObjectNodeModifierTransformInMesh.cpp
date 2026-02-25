@@ -18,7 +18,7 @@ FText UCustomizableObjectNodeModifierTransformInMesh::GetNodeTitle(ENodeTitleTyp
 
 FText UCustomizableObjectNodeModifierTransformInMesh::GetTooltipText() const
 {
-	return LOCTEXT("Transform_Mesh_In_Mesh_Tooltip", "Applies a transform to the vertices of a mesh that is contained within the given bounding mesh");
+	return LOCTEXT("Transform_Mesh_In_Mesh_Tooltip", "Applies a transform to the vertices of a mesh that are contained within the given bounding mesh");
 }
 
 
