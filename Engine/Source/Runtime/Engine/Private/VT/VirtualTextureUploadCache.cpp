@@ -480,6 +480,7 @@ void FVirtualTextureUploadCache::FinalizeWithUpdateTexture(FRDGBuilder& GraphBui
 			else
 			{
 				TileEntry.Texture = GraphBuilder.RegisterExternalTexture(TileEntry.PooledRenderTarget, ERDGTextureFlags::None);
+				GraphBuilder.UseInternalAccessMode(TileEntry.Texture);
 				UploadParameters->TextureArray.AddUnique(FRDGTextureAccess(TileEntry.Texture, ERHIAccess::CopyDest));
 			}
 			
