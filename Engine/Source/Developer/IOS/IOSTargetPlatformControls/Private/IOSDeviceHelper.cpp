@@ -187,10 +187,10 @@ static TArray<FLibIMobileDevice> GetSimulatorDevices()
 		{
 			// We only track iOS, for now
 			// The Key is format is: com.apple.CoreSimulator.SimRuntime.iOS-17-2
-			int IOSIndex = OSSimPair.Key.ToView().Find(TEXT("iOS"));
+			int IOSIndex = OSSimPair.Key.Find(TEXT("iOS"));
 			if (IOSIndex > 0)
 			{
-				FString OSVer(OSSimPair.Key.ToView().RightChop(IOSIndex+4));
+				FString OSVer = OSSimPair.Key.RightChop(IOSIndex+4);
 				OSVer.ReplaceInline(TEXT("-"), TEXT("."));
 
 				FLibIMobileDevice ToAdd;

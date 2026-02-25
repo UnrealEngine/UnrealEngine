@@ -78,7 +78,7 @@ namespace UE
 			const TSharedRef<TJsonReader<>>& Reader = TJsonReaderFactory<>::Create(JsonFileContent);
 			if (FJsonSerializer::Deserialize(Reader, TopLevelObject))
 			{
-				if (const TSharedPtr <FJsonValue>* SnapshotValues = TopLevelObject->Values.Find(UE::FSharedString(TEXT("snapshots"))))
+				if (const TSharedPtr <FJsonValue>* SnapshotValues = TopLevelObject->Values.Find("snapshots"))
 				{
 					for (const TSharedPtr<FJsonValue>& SnapshotEntry : (*SnapshotValues)->AsArray())
 					{
@@ -86,10 +86,10 @@ namespace UE
 						{
 							NewSnapshots.Add(
 							{
-								.CloudHost = SnapshotJson->GetStringField(UE::FSharedString(TEXT("host"))),
-								.Namespace = SnapshotJson->GetStringField(UE::FSharedString(TEXT("namespace"))),
-								.Bucket = SnapshotJson->GetStringField(UE::FSharedString(TEXT("bucket"))),
-								.BuildID = SnapshotJson->GetStringField(UE::FSharedString(TEXT("builds-id")))
+								.CloudHost = SnapshotJson->GetStringField(TEXT("host")),
+								.Namespace = SnapshotJson->GetStringField(TEXT("namespace")),
+								.Bucket = SnapshotJson->GetStringField(TEXT("bucket")),
+								.BuildID = SnapshotJson->GetStringField(TEXT("builds-id"))
 							});
 						}
 					}

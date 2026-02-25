@@ -168,15 +168,15 @@ FText UDMMaterialValueColorAtlas::GetComponentDescription() const
 TSharedPtr<FJsonValue> UDMMaterialValueColorAtlas::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize({
-		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Value)), FDMJsonUtils::Serialize(Value)},
-		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas)), FDMJsonUtils::Serialize(Atlas)},
-		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve)), FDMJsonUtils::Serialize(Curve)}
+		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Value), FDMJsonUtils::Serialize(Value)},
+		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas), FDMJsonUtils::Serialize(Atlas)},
+		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve), FDMJsonUtils::Serialize(Curve)}
 	});
 }
 
 bool UDMMaterialValueColorAtlas::JsonDeserialize(const TSharedPtr<FJsonValue>& InJsonValue)
 {
-	TMap<UE::FSharedString, TSharedPtr<FJsonValue>> Data;
+	TMap<FString, TSharedPtr<FJsonValue>> Data;
 
 	if (!FDMJsonUtils::Deserialize(InJsonValue, Data))
 	{
@@ -186,7 +186,7 @@ bool UDMMaterialValueColorAtlas::JsonDeserialize(const TSharedPtr<FJsonValue>& I
 	bool bSuccess = false;
 	EDMUpdateType UpdateType = EDMUpdateType::Value;
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas))))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas)))
 	{
 		UCurveLinearColorAtlas* AtlasJson = nullptr;
 
@@ -199,7 +199,7 @@ bool UDMMaterialValueColorAtlas::JsonDeserialize(const TSharedPtr<FJsonValue>& I
 		}
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve))))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve)))
 	{
 		UCurveLinearColor* CurveJson = nullptr;
 
@@ -212,7 +212,7 @@ bool UDMMaterialValueColorAtlas::JsonDeserialize(const TSharedPtr<FJsonValue>& I
 		}
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Value))))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Value)))
 	{
 		float ValueJson;
 

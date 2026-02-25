@@ -41,7 +41,7 @@ public:
 	DYNAMICMATERIAL_API static TSharedPtr<FJsonValue> Serialize(const UScriptStruct* InScriptStruct, const void* InData);
 	DYNAMICMATERIAL_API static TSharedPtr<FJsonValue> Serialize(const UObject* InObject);
 	DYNAMICMATERIAL_API static TSharedPtr<FJsonValue> Serialize(const FObjectPtr& InObject);
-	DYNAMICMATERIAL_API static TSharedPtr<FJsonValue> Serialize(const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& InMap);
+	DYNAMICMATERIAL_API static TSharedPtr<FJsonValue> Serialize(const TMap<FString, TSharedPtr<FJsonValue>>& InMap);
 
 	template<typename InArithmeticType
 		UE_REQUIRES(TIsArithmetic<InArithmeticType>::Value)>
@@ -80,7 +80,7 @@ public:
 	DYNAMICMATERIAL_API static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, const UEnum* InEnum, int64& OutValue);
 	DYNAMICMATERIAL_API static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObject*& OutObject, UObject* InOuter = nullptr);
 	DYNAMICMATERIAL_API static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, FObjectPtr& OutObject, UObject* InOuter = nullptr);
-	DYNAMICMATERIAL_API static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& OutMap);
+	DYNAMICMATERIAL_API static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, TMap<FString, TSharedPtr<FJsonValue>>& OutMap);
 
 	template<typename InArithmeticType
 		UE_REQUIRES(TIsArithmetic<InArithmeticType>::Value)>

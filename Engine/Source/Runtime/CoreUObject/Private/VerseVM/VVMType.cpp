@@ -271,7 +271,7 @@ AUTORTFM_DISABLE static VArray* ArrayFromJson(
 	{
 		// A dummy padding field implies an empty tuple.
 		int32 Index;
-		if (FieldKey.ToView().FindChar('$', Index))
+		if (FieldKey.FindChar('$', Index))
 		{
 			V_DIE_UNLESS(NumElements == 1);
 			return &VArray::New(Context, 0, EArrayType::None);

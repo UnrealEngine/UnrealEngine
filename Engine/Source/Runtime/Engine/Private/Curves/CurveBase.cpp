@@ -203,7 +203,7 @@ void UCurveBase::ImportFromJSONString(const FString& InString, TArray<FString>& 
 	}
 
 	const TSharedRef<FJsonObject> BackupJSONObject = MakeShared<FJsonObject>();
-	if (!FJsonObjectConverter::UStructToJsonAttributes(GetClass(), this, BackupJSONObject))
+	if (!FJsonObjectConverter::UStructToJsonAttributes(GetClass(), this, BackupJSONObject->Values))
 	{
 		OutProblems.Add(FString::Printf(TEXT("Failed to backup existing data before import.")));
 		return;
@@ -225,7 +225,7 @@ FString UCurveBase::ExportAsJSONString() const
 {
 	FString Result;
 	const TSharedRef<FJsonObject> JSONObject = MakeShared<FJsonObject>();
-	if (FJsonObjectConverter::UStructToJsonAttributes(GetClass(), this, JSONObject, 0, CPF_Deprecated | CPF_Transient))
+	if (FJsonObjectConverter::UStructToJsonAttributes(GetClass(), this, JSONObject->Values, 0, CPF_Deprecated | CPF_Transient))
 	{
 		const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> JsonWriter = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Result);
 		FJsonSerializer::Serialize(JSONObject, JsonWriter);

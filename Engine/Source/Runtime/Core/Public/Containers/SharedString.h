@@ -9,7 +9,6 @@
 #include "HAL/MemoryBase.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/CString.h"
-#include "Misc/UEOps.h"
 
 #include <atomic>
 
@@ -40,17 +39,9 @@ public:
 
 	/** Allocates a copy of the string and constructs this as a reference to it. */
 	[[nodiscard]] TSharedString(TStringView<CharType> String);
-	[[nodiscard]] UE_REWRITE TSharedString(const CharType* String)
-		: TSharedString(TStringView<CharType>(String)) 
-	{
-	}
 
 	/** Allocates a copy of the string and assigns this as a reference to it. */
 	TSharedString& operator=(TStringView<CharType> String);
-	UE_REWRITE TSharedString& operator=(const CharType* String)
-	{ 
-		return operator=(TStringView<CharType>(String)); 
-	}
 
 	inline ~TSharedString()
 	{
@@ -82,41 +73,8 @@ public:
 		return Chars ? Chars : &NullChar;
 	}
 
-	/** Returns the amount of allocated bytes for this TSharedString. */
-	inline SIZE_T GetAllocatedSize() const
-	{
-		return sizeof(int32) + sizeof(int32) + sizeof(CharType) + sizeof(CharType) * Len();
-	}
-
-	/** Returns a TStringView on this TSharedString. */
-	inline TStringView<CharType> ToView() const 
-	{
-		return {operator*(), Len()};
-	}
-
 	/** An empty string provided mainly for returning a reference to an empty TSharedString. */
 	static const TSharedString Empty;
-
-	[[nodiscard]] inline bool UEOpEquals(const TSharedString& Rhs) const
-	{
-		return MakeStringView(*this).Equals(MakeStringView(Rhs), ESearchCase::IgnoreCase);
-	}
-	[[nodiscard]] inline bool UEOpEquals(const CharType* Rhs) const
-	{
-		return MakeStringView(*this).Equals(Rhs, ESearchCase::IgnoreCase);
-	}
-	[[nodiscard]] inline bool UEOpLessThan(const TSharedString& Rhs) const
-	{
-		return MakeStringView(*this).Compare(MakeStringView(Rhs), ESearchCase::IgnoreCase) < 0;
-	}
-	[[nodiscard]] inline bool UEOpLessThan(const CharType* Rhs) const
-	{
-		return MakeStringView(*this).Compare(Rhs, ESearchCase::IgnoreCase) < 0;
-	}
-	[[nodiscard]] inline bool UEOpGreaterThan(const CharType* Rhs) const
-	{
-		return MakeStringView(*this).Compare(Rhs, ESearchCase::IgnoreCase) > 0;
-	}
 
 private:
 	[[nodiscard]] friend constexpr inline const CharType* GetData(const TSharedString String)
@@ -132,6 +90,16 @@ private:
 	[[nodiscard]] friend inline uint32 GetTypeHash(const TSharedString& String)
 	{
 		return GetTypeHash(MakeStringView(String));
+	}
+
+	[[nodiscard]] friend inline bool operator==(const TSharedString& Lhs, const TSharedString& Rhs)
+	{
+		return MakeStringView(Lhs).Equals(MakeStringView(Rhs), ESearchCase::IgnoreCase);
+	}
+
+	[[nodiscard]] friend inline bool operator<(const TSharedString& Lhs, const TSharedString& Rhs)
+	{
+		return MakeStringView(Lhs).Compare(MakeStringView(Rhs), ESearchCase::IgnoreCase) < 0;
 	}
 
 	static inline void AddRef(CharType* Chars);
@@ -232,10 +200,5 @@ void TSharedString<CharType>::Release(CharType* const MaybeNullChars)
 		RefCount.Release<FMemory::Free>();
 	}
 }
-
-UE_OPS_NAMESPACE_VISIBLE(FSharedString);
-UE_OPS_NAMESPACE_VISIBLE(FAnsiSharedString);
-UE_OPS_NAMESPACE_VISIBLE(FWideSharedString);
-UE_OPS_NAMESPACE_VISIBLE(FUtf8SharedString);
 
 } // UE

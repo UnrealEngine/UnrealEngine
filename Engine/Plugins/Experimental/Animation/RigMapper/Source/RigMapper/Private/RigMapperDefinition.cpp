@@ -526,7 +526,7 @@ bool URigMapperDefinition::LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObje
 	}
 	for (const auto& FeatureInfo : JsonObject->GetObjectField(TEXT("features"))->Values)
 	{
-		if (Inputs.Contains(FeatureInfo.Key.ToView()))
+		if (Inputs.Contains(FeatureInfo.Key))
 		{
 			UE_LOG(LogRigMapper, Warning, TEXT("Feature conflicting with input of similar name: %s"), *FeatureInfo.Key)
 			SetDefinitionValid(false);

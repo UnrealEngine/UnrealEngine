@@ -143,11 +143,11 @@ bool TSpeech2FaceTest::LoadValidationDataFromJsonFile(const FString& InPathToJso
 	for (int32 I = 0; I < FrameCountJson; ++I)
 	{
 		TSharedPtr<FJsonObject> FrameObject = SequenceObject->GetObjectField(FString::FromInt(I));
-		TArray<UE::FSharedString> FrameObjectKeys;
+		TArray<FString> FrameObjectKeys;
 		FrameObject->Values.GetKeys(FrameObjectKeys);
 
 		FSpeech2Face::FAnimationFrame AnimFrame;
-		for (const UE::FSharedString& Key : FrameObjectKeys)
+		for (const FString& Key : FrameObjectKeys)
 		{
 			AnimFrame.Add(FString(Key), static_cast<float>(FrameObject->GetNumberField(Key)));
 		}

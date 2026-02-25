@@ -98,7 +98,7 @@ namespace Private {
 				{
 					FValue DstObject(rapidjson::kObjectType);
 					
-					for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Member : (*SrcObject)->Values)
+					for (const TPair<FString, TSharedPtr<FJsonValue>>& Member : (*SrcObject)->Values)
 					{
 						TOptional<FValue> DstMember = ConvertToRapidJsonValueInternal(*Member.Value, Allocator);
 						if (DstMember.IsSet())
@@ -211,7 +211,7 @@ TOptional<FDocument> ConvertSharedJsonToRapidJsonDocument(const FJsonObject& Src
 	DstDocument.SetObject();
 	FDocument::AllocatorType& Allocator = DstDocument.GetAllocator();
 
-	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& SrcField : SrcObject.Values)
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& SrcField : SrcObject.Values)
 	{
 		TOptional<FValue> DstMember = Private::ConvertToRapidJsonValueInternal(*SrcField.Value, Allocator);
 		if (DstMember.IsSet())

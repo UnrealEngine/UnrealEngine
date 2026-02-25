@@ -168,7 +168,7 @@ namespace UE::AvaPlayableRemoteControlValues::Private
 		case EJson::Object:
 			if (const TSharedPtr<FJsonObject>& JsonObject = InJsonValue->AsObject())
 			{
-				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonValue : JsonObject->Values)
+				for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonValue : JsonObject->Values)
 				{
 					CollectReferencedAssetPaths(JsonValue.Value, OutReferencedPaths);
 				}

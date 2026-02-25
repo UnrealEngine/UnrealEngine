@@ -246,7 +246,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 		REQUIRE(TypedObject_1->Values.Num() == TypedObject_2->Values.Num());
 
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
 		{
 			REQUIRE(TypedObject_2->Values.Contains(KV.Key));
 			TSharedPtr<FJsonValue> Typed1_FieldValue = KV.Value;
@@ -333,7 +333,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 		REQUIRE(TypedObject_1->Values.Num() == TypedObject_2->Values.Num());
 
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
 		{
 			REQUIRE(TypedObject_2->Values.Contains(KV.Key));
 			TSharedPtr<FJsonValue> Typed1_FieldValue = KV.Value;
@@ -424,7 +424,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 		REQUIRE(TypedObject_1->Values.Num() == TypedObject_2->Values.Num());
 
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
 		{
 			REQUIRE(TypedObject_2->Values.Contains(KV.Key));
 			TSharedPtr<FJsonValue> Typed1_FieldValue = KV.Value;
@@ -509,7 +509,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 		REQUIRE(TypedObject_1->Values.Num() == TypedObject_2->Values.Num());
 
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : TypedObject_1->Values)
 		{
 			REQUIRE(TypedObject_2->Values.Contains(KV.Key));
 			TSharedPtr<FJsonValue> Typed1_FieldValue = KV.Value;
@@ -683,7 +683,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* Value = Object->Values.Find(UE::FSharedString(TEXT("Value")));
+		const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value"));
 		REQUIRE(Value);
 		REQUIRE((*Value)->Type == EJson::String);
 		const FString String = (*Value)->AsString();
@@ -717,7 +717,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(Object.IsValid());
 
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(UE::FSharedString(TEXT("Value")));
+			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value"));
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
@@ -757,7 +757,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(Object.IsValid());
 
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(UE::FSharedString(TEXT("Value")));
+			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value"));
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
@@ -765,7 +765,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 			REQUIRE(Utf8String == UTF8TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
 		}
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(UE::FSharedString(TEXT("Value1")));
+			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value1"));
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Greek String, Σὲ γνωρίζω ἀπὸ τὴν κόψη"));
@@ -773,7 +773,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 			REQUIRE(Utf8String == UTF8TEXT("Greek String, Σὲ γνωρίζω ἀπὸ τὴν κόψη"));
 		}
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(UE::FSharedString(TEXT("Value2")));
+			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value2"));
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Thai String, สิบสองกษัตริย์ก่อนหน้าแลถัดไป"));
@@ -781,7 +781,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 			REQUIRE(Utf8String == UTF8TEXT("Thai String, สิบสองกษัตริย์ก่อนหน้าแลถัดไป"));
 		}
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(UE::FSharedString(TEXT("Value3")));
+			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value3"));
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Hello world, Καλημέρα κόσμε, コンニチハ"));
@@ -840,7 +840,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		double TestValues[] = {2.544e+15, -0.544e-2, 251e3, -0.0, 843};
 		for (int32 i = 0; i < 5; ++i)
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), i + 1)));
+			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(FString::Printf(TEXT("Value%i"), i + 1));
 			REQUIRE((Value && (*Value)->Type == EJson::Number));
 			const double Number = (*Value)->AsNumber();
 			REQUIRE(Number == TestValues[i]);
@@ -886,10 +886,10 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* Value0 = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), 0)));
-		const TSharedPtr<FJsonValue>* Value1 = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), 1)));
-		const TSharedPtr<FJsonValue>* Value2 = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), 2)));
-		const TSharedPtr<FJsonValue>* Value3 = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), 3)));
+		const TSharedPtr<FJsonValue>* Value0 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 0));
+		const TSharedPtr<FJsonValue>* Value1 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 1));
+		const TSharedPtr<FJsonValue>* Value2 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 2));
+		const TSharedPtr<FJsonValue>* Value3 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 3));
 		const double Number0 = (*Value0)->AsNumber();
 		const double Number1 = (*Value1)->AsNumber();
 		const double Number2 = (*Value2)->AsNumber();
@@ -956,10 +956,10 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* Value0 = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), 0)));
-		const TSharedPtr<FJsonValue>* Value1 = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), 1)));
-		const TSharedPtr<FJsonValue>* Value2 = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), 2)));
-		const TSharedPtr<FJsonValue>* Value3 = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), 3)));
+		const TSharedPtr<FJsonValue>* Value0 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 0));
+		const TSharedPtr<FJsonValue>* Value1 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 1));
+		const TSharedPtr<FJsonValue>* Value2 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 2));
+		const TSharedPtr<FJsonValue>* Value3 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 3));
 		const double Number0 = (*Value0)->AsNumber();
 		const double Number1 = (*Value1)->AsNumber();
 		const double Number2 = (*Value2)->AsNumber();
@@ -1027,7 +1027,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		bool TestValues[] = {true, true, false};
 		for (int32 i = 0; i < 5; ++i)
 		{
-			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(UE::FSharedString(FString::Printf(TEXT("Value%i"), i + 1)));
+			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(FString::Printf(TEXT("Value%i"), i + 1));
 			REQUIRE(Value);
 			if (i < 3)
 			{
@@ -1092,31 +1092,31 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* InnerValueFail = Object->Values.Find(UE::FSharedString(TEXT("InnerValue")));
+		const TSharedPtr<FJsonValue>* InnerValueFail = Object->Values.Find(TEXT("InnerValue"));
 		REQUIRE(!InnerValueFail);
 
-		const TSharedPtr<FJsonValue>* ObjectValue = Object->Values.Find(UE::FSharedString(TEXT("Object")));
+		const TSharedPtr<FJsonValue>* ObjectValue = Object->Values.Find(TEXT("Object"));
 		REQUIRE((ObjectValue && (*ObjectValue)->Type == EJson::Object));
 		const TSharedPtr<FJsonObject> InnerObject = (*ObjectValue)->AsObject();
 		REQUIRE(InnerObject.IsValid());
 
 		{
-			const TSharedPtr<FJsonValue>* NestedValueValue = InnerObject->Values.Find(UE::FSharedString(TEXT("NestedValue")));
+			const TSharedPtr<FJsonValue>* NestedValueValue = InnerObject->Values.Find(TEXT("NestedValue"));
 			REQUIRE((NestedValueValue && (*NestedValueValue)->Type == EJson::Null));
 			REQUIRE((*NestedValueValue)->IsNull());
 
-			const TSharedPtr<FJsonValue>* NestedObjectValue = InnerObject->Values.Find(UE::FSharedString(TEXT("NestedObject")));
+			const TSharedPtr<FJsonValue>* NestedObjectValue = InnerObject->Values.Find(TEXT("NestedObject"));
 			REQUIRE((NestedObjectValue && (*NestedObjectValue)->Type == EJson::Object));
 			const TSharedPtr<FJsonObject> InnerInnerObject = (*NestedObjectValue)->AsObject();
 			REQUIRE(InnerInnerObject.IsValid());
 
 			{
-				const TSharedPtr<FJsonValue>* NestedValueValueFail = InnerInnerObject->Values.Find(UE::FSharedString(TEXT("NestedValue")));
+				const TSharedPtr<FJsonValue>* NestedValueValueFail = InnerInnerObject->Values.Find(TEXT("NestedValue"));
 				REQUIRE(!NestedValueValueFail);
 			}
 		}
 
-		const TSharedPtr<FJsonValue>* ValueValue = Object->Values.Find(UE::FSharedString(TEXT("Value")));
+		const TSharedPtr<FJsonValue>* ValueValue = Object->Values.Find(TEXT("Value"));
 		REQUIRE((ValueValue && (*ValueValue)->Type == EJson::Boolean));
 		const bool Bool = (*ValueValue)->AsBool();
 		REQUIRE(Bool);
@@ -1152,10 +1152,10 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
-		const TSharedPtr<FJsonValue>* InnerValueFail = Object->Values.Find(UE::FSharedString(TEXT("InnerValue")));
+		const TSharedPtr<FJsonValue>* InnerValueFail = Object->Values.Find(TEXT("InnerValue"));
 		REQUIRE(!InnerValueFail);
 
-		const TSharedPtr<FJsonValue>* ArrayValue = Object->Values.Find(UE::FSharedString(TEXT("Array")));
+		const TSharedPtr<FJsonValue>* ArrayValue = Object->Values.Find(TEXT("Array"));
 		REQUIRE((ArrayValue && (*ArrayValue)->Type == EJson::Array));
 		const TArray< TSharedPtr<FJsonValue> > Array = (*ArrayValue)->AsArray();
 		REQUIRE(Array.Num() == 8);

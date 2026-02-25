@@ -65,7 +65,7 @@ bool FWebSocketDeserializedMessage::ParseJson(const FString& InJson, FString& Ou
 		const TSharedPtr<FJsonObject>* JsonAnnotations = nullptr;
 		if (RootObject->TryGetObjectField(WebSocketMessaging::Tag::Annotations, JsonAnnotations))
 		{
-			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : (*JsonAnnotations)->Values)
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*JsonAnnotations)->Values)
 			{
 				Annotations.Add(*Pair.Key, Pair.Value->AsString());
 			}

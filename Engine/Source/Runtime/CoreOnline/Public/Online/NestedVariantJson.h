@@ -31,15 +31,8 @@ struct FJsonSerializerPolicy_NestedVariant
 	using FArrayOfValues = FNestedVariantJson::FArrayPtr;
 	using FMapOfValues = FNestedVariantJson::FMapPtr;
 
-	struct FGlobalState
+	struct StackState
 	{
-	};
-
-	struct FStackState
-	{
-		FStackState() = default;
-		explicit FStackState(const FGlobalState&) {}
-
 		EJson Type;
 		FString Identifier;
 		FNestedVariantJson::FArrayPtr Array;
@@ -77,14 +70,14 @@ struct FJsonSerializerPolicy_NestedVariant
 		bool bIsKeyValuePair = false;
 	};
 
-	COREONLINE_API static bool GetValueFromState(const FStackState& State, FValue& OutValue);
-	COREONLINE_API static bool GetValueFromState(const FStackState& State, FArrayOfValues& OutArray);
-	COREONLINE_API static bool GetValueFromState(const FStackState& State, FMapOfValues& OutMap);
+	COREONLINE_API static bool GetValueFromState(const StackState& State, FValue& OutValue);
+	COREONLINE_API static bool GetValueFromState(const StackState& State, FArrayOfValues& OutArray);
+	COREONLINE_API static bool GetValueFromState(const StackState& State, FMapOfValues& OutMap);
 	COREONLINE_API static void ResetValue(FValue& OutValue);
-	COREONLINE_API static void ReadObjectStart(FStackState& State);
-	COREONLINE_API static void ReadObjectEnd(FStackState& State, FValue& OutValue);
-	COREONLINE_API static void ReadArrayStart(FStackState& State);
-	COREONLINE_API static void ReadArrayEnd(FStackState& State, FValue& OutValue);
+	COREONLINE_API static void ReadObjectStart(StackState& State);
+	COREONLINE_API static void ReadObjectEnd(StackState& State, FValue& OutValue);
+	COREONLINE_API static void ReadArrayStart(StackState& State);
+	COREONLINE_API static void ReadArrayEnd(StackState& State, FValue& OutValue);
 
 	template<class CharType>
 	static void ReadBoolean(TJsonReader<CharType>& Reader, FValue& OutValue)
@@ -144,8 +137,8 @@ struct FJsonSerializerPolicy_NestedVariant
 	}
 
 	static void ReadNull(FValue& OutValue);
-	static void AddValueToObject(FStackState& State, const FString& Identifier, FValue& NewValue);
-	static void AddValueToArray(FStackState& State, FValue& NewValue);
+	static void AddValueToObject(StackState& State, const FString& Identifier, FValue& NewValue);
+	static void AddValueToArray(StackState& State, FValue& NewValue);
 
 	template<class CharType, class PrintPolicy>
 	static bool SerializeIfBool(TSharedRef<FElement>& Element,  TJsonWriter<CharType, PrintPolicy>& Writer, bool bWriteValueOnly)

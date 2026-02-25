@@ -94,7 +94,7 @@ namespace UE::MetaHuman
 			void ParseReleaseNotesFromJson(const FJsonValue* Data)
 			{
 				ReleaseNotes.Reset();
-				for (const TTuple<UE::FSharedString, TSharedPtr<FJsonValue>>& ReleaseNoteEntry : Data->AsObject()->Values)
+				for (const TTuple<FString, TSharedPtr<FJsonValue>>& ReleaseNoteEntry : Data->AsObject()->Values)
 				{
 					const FString MHCVersion(ReleaseNoteEntry.Key);
 					const TSharedPtr<FJsonObject>& ReleaseNote = ReleaseNoteEntry.Value->AsObject();

@@ -438,7 +438,7 @@ namespace UE
 
 	static bool ApplyOverridesToObject(const TSharedPtr<FJsonObject>& Overrides, TSharedPtr<FJsonObject>& Dest)
 	{
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Override : Overrides->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Override : Overrides->Values)
 		{
 			TSharedPtr<FJsonValue> DestValue = Dest->TryGetField(Override.Key);
 			if (!DestValue.IsValid())
@@ -788,7 +788,7 @@ namespace UE
 
 	static const TSharedPtr<FJsonValue>* FindPartInObject(const TSharedPtr<FJsonObject>& Object, const FJsonPath::FPart& PathPart)
 	{
-		const TSharedPtr<FJsonValue>* NextValue = Object->Values.Find(UE::FSharedString(PathPart.Name));
+		const TSharedPtr<FJsonValue>* NextValue = Object->Values.Find(PathPart.Name);
 		if (NextValue == nullptr)
 		{
 			// part of path didn't exist
@@ -973,14 +973,14 @@ namespace UE
 		if (ParentObject == nullptr)
 		{
 			// no parent, just set everything we were given into the object
-			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& NewValuePair : NewObject->Values)
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& NewValuePair : NewObject->Values)
 			{
 				CurrentObject->SetField(NewValuePair.Key, NewValuePair.Value);
 			}
 		}
 		else
 		{
-			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& NewValuePair : NewObject->Values)
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& NewValuePair : NewObject->Values)
 			{
 				TSharedPtr<FJsonValue> ParentField = (*ParentObject)->TryGetField(NewValuePair.Key);
 				if (!ParentField.IsValid())
@@ -1489,20 +1489,20 @@ namespace UE
 			return false;
 		}
 
-		TArray<UE::FSharedString> NewKeys;
+		TArray<FString> NewKeys;
 		Object->Values.GenerateKeyArray(NewKeys);
 
-		TArray<UE::FSharedString> ExistingKeys;
+		TArray<FString> ExistingKeys;
 		OverrideObject->Values.GenerateKeyArray(ExistingKeys);
 
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : Object->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Object->Values)
 		{
 			FJsonPath Path(Pair.Key);
 			SetJsonValue(Path, Pair.Value);
 		}
 
 		// remove all keys that are not in the new object
-		for (const UE::FSharedString& Key : ExistingKeys)
+		for (const FString& Key : ExistingKeys)
 		{
 			if (!NewKeys.Contains(Key))
 			{

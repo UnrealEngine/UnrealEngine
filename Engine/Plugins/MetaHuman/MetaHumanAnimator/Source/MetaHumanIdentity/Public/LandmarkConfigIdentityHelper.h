@@ -68,7 +68,7 @@ private:
 	UE_API void GetProjectedScreenCoordinates(const TArray<FVector>& InWorldPositions, const struct FMinimalViewInfo& InViewInfo,
 		TArray<FVector2d>& OutScreenPositions, const FIntRect& InViewRect) const;
 
-	UE_API void PopulateMarkerDataFromConfig(const TMap<UE::FSharedString, TSharedPtr<class FJsonValue>>& InConfigContourData);
+	UE_API void PopulateMarkerDataFromConfig(const TMap<FString, TSharedPtr<class FJsonValue>>& InConfigContourData);
 
 	UE_API bool LoadCurvesAndLandmarksFromJson(const FString& InFileName);
 	UE_API bool LoadGroupsFromJson(const FString& InFileName) const;

@@ -719,7 +719,7 @@ namespace BlueprintSearchMetaDataHelpers
 
 			// Go through all value/key pairs to see if any of them are searchable, remove the ones that are not
 			const TSharedPtr<FJsonObject>& JsonObject = InJsonValue->AsObject();
-			for(TMap<UE::FSharedString, TSharedPtr<FJsonValue>>::TIterator Iter = JsonObject->Values.CreateIterator(); Iter; ++Iter)
+			for(TMap<FString, TSharedPtr<FJsonValue>>::TIterator Iter = JsonObject->Values.CreateIterator(); Iter; ++Iter)
 			{
 				// Empty keys don't convert to JSON, so we also remove the entry in that case. Note: This means the entry is not going to be searchable.
 				// @todo - Potentially use a placeholder string that uniquely identifies this as an empty key?

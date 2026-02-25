@@ -1,63 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dom/JsonObject.h"
-#include "HAL/LowLevelMemTracker.h"
-#include "ProfilingDebugging/MetadataTrace.h"
-#include "Hash/xxhash.h"
 
-namespace UE::JSON::Private
+void FJsonObject::SetField(FString&& FieldName, const TSharedPtr<FJsonValue>& Value)
 {
-	UE::FSharedString FJsonStringSet::Place(FStringView Text)
-	{
-		LLM_SCOPE_BYNAME(TEXT("EngineMisc/Json"));
-		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
-		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-		UE_TRACE_METADATA_CLEAR_SCOPE();
-		return Strings.FindOrAdd(Text);
-	}
-
-	SIZE_T FJsonStringSet::GetAllocatedSize() const
-	{
-		SIZE_T Size = Strings.GetAllocatedSize();
-		for (const UE::FSharedString& String : Strings)
-		{
-			Size += String.GetAllocatedSize();
-		}
-		return Size;
-	}
-	
-	uint32 FJsonStringSet::FCaseSensitiveStringKeyFuncs::GetKeyHash(const UE::FSharedString& Key)
-	{
-		const FXxHash64 Hash = FXxHash64::HashBuffer(*Key, Key.Len());
-		return GetTypeHash(Hash.Hash);
-	}
-}
-
-void FJsonObject::SetField(const UE::FSharedString& FieldName, const TSharedPtr<FJsonValue>& Value) 
-{
-	TSharedPtr<UE::JSON::Private::FJsonStringSet> SS = GetOrAddStringSet();
-	UE::FSharedString Str = SS->Place(FieldName);
-	Values.Add(MoveTemp(Str), Value);
+	this->Values.Add(MoveTemp(FieldName), Value);
 }
 
 void FJsonObject::SetField(const FString& FieldName, const TSharedPtr<FJsonValue>& Value)
 {
-	SetField(UE::FSharedString(FieldName), Value);
-}
-
-void FJsonObject::SetField(const TCHAR* FieldName, const TSharedPtr<FJsonValue>& Value)
-{
-	SetField(UE::FSharedString(FieldName), Value);
-}
-
-void FJsonObject::SetField(FStringView FieldName, const TSharedPtr<FJsonValue>& Value)
-{
-	SetField(UE::FSharedString(FieldName), Value);
+	SetField(CopyTemp(FieldName), Value);
 }
 
 void FJsonObject::RemoveField(FStringView FieldName)
 {
-	Values.RemoveByHash(GetTypeHash(FieldName), FieldName);
+	this->Values.RemoveByHash(GetTypeHash(FieldName), FieldName);
 }
 
 double FJsonObject::GetNumberField(FStringView FieldName) const
@@ -127,7 +84,7 @@ bool FJsonObject::TryGetNumberField(FStringView FieldName, uint64& OutNumber) co
 
 void FJsonObject::SetNumberField(FString&& FieldName, double Number)
 {
-	Values.Add(GetOrAddStringSet()->Place(FieldName), MakeShared<FJsonValueNumber>(Number));
+	this->Values.Add(MoveTemp(FieldName), MakeShared<FJsonValueNumber>(Number));
 }
 
 void FJsonObject::SetNumberField(const FString& FieldName, double Number)
@@ -184,7 +141,7 @@ bool FJsonObject::TryGetStringArrayField(FStringView FieldName, TArray<FString>&
 
 void FJsonObject::SetStringField(FString&& FieldName, FString&& StringValue)
 {
-	Values.Add(GetOrAddStringSet()->Place(FieldName), MakeShared<TJsonValueString<TCHAR>>(MoveTemp(StringValue)));
+	this->Values.Add(MoveTemp(FieldName), MakeShared<TJsonValueString<TCHAR>>(MoveTemp(StringValue)));
 }
 
 void FJsonObject::SetStringField(FString&& FieldName, const FString& StringValue)
@@ -204,7 +161,7 @@ void FJsonObject::SetStringField(const FString& FieldName, const FString& String
 
 void FJsonObject::SetStringField(FString&& FieldName, FUtf8String&& StringValue)
 {
-	Values.Add(GetOrAddStringSet()->Place(FieldName), MakeShared<TJsonValueString<UTF8CHAR>>(MoveTemp(StringValue)));
+	this->Values.Add(MoveTemp(FieldName), MakeShared<TJsonValueString<UTF8CHAR>>(MoveTemp(StringValue)));
 }
 
 void FJsonObject::SetStringField(FString&& FieldName, const FUtf8String& StringValue)
@@ -235,7 +192,7 @@ bool FJsonObject::TryGetBoolField(FStringView FieldName, bool& OutBool) const
 
 void FJsonObject::SetBoolField(FString&& FieldName, bool InValue)
 {
-	Values.Add(GetOrAddStringSet()->Place(FieldName), MakeShared<FJsonValueBoolean>(InValue));
+	this->Values.Add(MoveTemp(FieldName), MakeShared<FJsonValueBoolean>(InValue));
 }
 
 void FJsonObject::SetBoolField(const FString& FieldName, bool InValue)
@@ -256,7 +213,7 @@ bool FJsonObject::TryGetArrayField(FStringView FieldName, const TArray<TSharedPt
 
 void FJsonObject::SetArrayField(FString&& FieldName, TArray<TSharedPtr<FJsonValue>>&& Array)
 {
-	Values.Add(GetOrAddStringSet()->Place(FieldName), MakeShared<FJsonValueArray>(MoveTemp(Array)));
+	this->Values.Add(MoveTemp(FieldName), MakeShared<FJsonValueArray>(MoveTemp(Array)));
 }
 
 void FJsonObject::SetArrayField(FString&& FieldName, const TArray<TSharedPtr<FJsonValue>>& Array)
@@ -289,11 +246,11 @@ void FJsonObject::SetObjectField(FString&& FieldName, TSharedPtr<FJsonObject>&& 
 {
 	if (JsonObject.IsValid())
 	{
-		Values.Emplace(GetOrAddStringSet()->Place(FieldName), MakeShared<FJsonValueObject>(MoveTemp(JsonObject)));
+		this->Values.Emplace(MoveTemp(FieldName), MakeShared<FJsonValueObject>(MoveTemp(JsonObject)));
 	}
 	else
 	{
-		Values.Emplace(GetOrAddStringSet()->Place(FieldName), MakeShared<FJsonValueNull>());
+		this->Values.Emplace(MoveTemp(FieldName), MakeShared<FJsonValueNull>());
 	}
 }
 
@@ -312,14 +269,10 @@ SIZE_T FJsonObject::GetAllocatedSize() const
 	SIZE_T SizeBytes = 0;
 
 	SizeBytes += Values.GetAllocatedSize();
-	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KV : Values)
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : Values)
 	{
+		SizeBytes += KV.Key.GetAllocatedSize();
 		SizeBytes += KV.Value.IsValid() ? KV.Value->GetMemoryFootprint() : 0;
-	}
-
-	if (StringSet)
-	{
-		SizeBytes += StringSet->GetAllocatedSize();
 	}
 
 	return SizeBytes;
@@ -329,9 +282,9 @@ void FJsonObject::Duplicate(const TSharedPtr<const FJsonObject>& Source, const T
 {
 	if (Source && Dest)
 	{
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KV : Source->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Source->Values)
 		{
-			Dest->SetField(KV.Key, FJsonValue::Duplicate(KV.Value));
+			Dest->SetField(Pair.Key, FJsonValue::Duplicate(Pair.Value));
 		}
 	}
 }

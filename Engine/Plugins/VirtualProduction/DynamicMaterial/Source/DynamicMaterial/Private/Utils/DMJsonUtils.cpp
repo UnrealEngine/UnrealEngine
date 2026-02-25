@@ -17,8 +17,8 @@
 
 namespace UE::DynamicMaterial::Private
 {
-	const UE::FSharedString JsonKey_Class(TEXT("Class"));
-	const UE::FSharedString JsonKey_Data(TEXT("Data"));
+	const FString JsonKey_Class = TEXT("Class");
+	const FString JsonKey_Data = TEXT("Data");
 }
 
 TSharedPtr<FJsonValue> FDMJsonUtils::SerializeNumber(double InNumber)
@@ -130,7 +130,7 @@ TSharedPtr<FJsonValue> FDMJsonUtils::Serialize(const FObjectPtr& InObject)
 	return Serialize(InObject.Get());
 }
 
-TSharedPtr<FJsonValue> FDMJsonUtils::Serialize(const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& InMap)
+TSharedPtr<FJsonValue> FDMJsonUtils::Serialize(const TMap<FString, TSharedPtr<FJsonValue>>& InMap)
 {
 	TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
 	JsonObject->Values = InMap;
@@ -315,7 +315,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 	{
 		using namespace UE::DynamicMaterial::Private;
 
-		TMap<UE::FSharedString, TSharedPtr<FJsonValue>> Data;
+		TMap<FString, TSharedPtr<FJsonValue>> Data;
 
 		if (!Deserialize(InJsonValue, Data))
 		{
@@ -382,7 +382,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 	return false;
 }
 
-bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& OutMap)
+bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, TMap<FString, TSharedPtr<FJsonValue>>& OutMap)
 {
 	const TSharedPtr<FJsonObject>* JsonObject;
 

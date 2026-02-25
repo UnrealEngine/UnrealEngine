@@ -312,7 +312,7 @@ bool FJsonValue::CompareEqual( const FJsonValue& Lhs, const FJsonValue& Rhs )
 				// compare each element
 				for (const auto& It : LhsObject->Values)
 				{
-					const UE::FSharedString& Key = It.Key;
+					const FString& Key = It.Key;
 					const TSharedPtr<FJsonValue>* RhsValue = RhsObject->Values.Find(Key);
 					if (RhsValue == NULL)
 					{

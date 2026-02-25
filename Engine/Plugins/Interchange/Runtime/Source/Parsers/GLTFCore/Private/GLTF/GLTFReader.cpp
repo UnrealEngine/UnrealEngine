@@ -139,7 +139,7 @@ namespace GLTF
 				const TSharedPtr<FJsonObject>& Extras = Object.GetObjectField(TEXT("extras"));
 				if (KeyExceptions.Num() > 0)
 				{
-					for (TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : Extras->Values)
+					for (TPair<FString, TSharedPtr<FJsonValue>>& Pair : Extras->Values)
 					{
 						FString KeyStr(Pair.Key);
 						if (KeyExceptions.Contains(KeyStr))
@@ -156,7 +156,7 @@ namespace GLTF
 				}
 				else
 				{
-					for (TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : Extras->Values)
+					for (TPair<FString, TSharedPtr<FJsonValue>>& Pair : Extras->Values)
 					{
 						FString ExtraString;
 						if (Pair.Value->TryGetString(ExtraString))

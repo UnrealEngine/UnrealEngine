@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JsonUtils/JsonPointer.h"
 
@@ -59,7 +59,7 @@ namespace UE::Json
 			const TSharedPtr<FJsonObject>* ObjectPtr;
 			if((*NextValue)->TryGetObject(ObjectPtr))
 			{
-				NextValue = (*ObjectPtr)->Values.Find(TStringView<TCHAR>(PathPart));
+				NextValue = (*ObjectPtr)->Values.Find(PathPart);
 				if (NextValue == nullptr)
 				{
 					// part of path didn't exist

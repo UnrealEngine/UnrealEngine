@@ -12,14 +12,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"RapidJSON",
 				}
-			);
-
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"TraceLog",
-				}
-			);
+			); 
 
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		}

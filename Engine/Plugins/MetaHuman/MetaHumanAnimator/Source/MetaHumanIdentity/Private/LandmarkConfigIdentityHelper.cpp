@@ -68,11 +68,11 @@ bool FLandmarkConfigIdentityHelper::LoadCurvesAndLandmarksFromJson(const FString
 
 	if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
 	{
-		const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& TopLevelValues = JsonObject->Values;
+		const TMap<FString, TSharedPtr<FJsonValue>>& TopLevelValues = JsonObject->Values;
 
-		if (const TSharedPtr<FJsonValue>* ConfigDataEntry = TopLevelValues.Find(UE::FSharedString(TEXT("data"))))
+		if (const TSharedPtr<FJsonValue>* ConfigDataEntry = TopLevelValues.Find(TEXT("data")))
 		{
-			const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& ConfigCurveDataMap = (*ConfigDataEntry)->AsObject()->Values;
+			const TMap<FString, TSharedPtr<FJsonValue>>& ConfigCurveDataMap = (*ConfigDataEntry)->AsObject()->Values;
 			PopulateMarkerDataFromConfig(ConfigCurveDataMap);
 		}
 		else
@@ -102,9 +102,9 @@ bool FLandmarkConfigIdentityHelper::LoadGroupsFromJson(const FString& InFileName
 
 	if (FJsonSerializer::Deserialize(JsonReader, RootJsonObject) && RootJsonObject.IsValid())
 	{
-		const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& Values = RootJsonObject->Values;
+		const TMap<FString, TSharedPtr<FJsonValue>>& Values = RootJsonObject->Values;
 		MarkerDefs->GroupNames.Empty();
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Values)
 		{
 			const FString GroupName(Pair.Key);
 			MarkerDefs->GroupNames.Add(GroupName);
@@ -139,10 +139,10 @@ bool FLandmarkConfigIdentityHelper::LoadGroupsFromJson(const FString& InFileName
 	return true;
 }
 
-void FLandmarkConfigIdentityHelper::PopulateMarkerDataFromConfig(const TMap<UE::FSharedString, TSharedPtr<class FJsonValue>>& InConfigContourData)
+void FLandmarkConfigIdentityHelper::PopulateMarkerDataFromConfig(const TMap<FString, TSharedPtr<class FJsonValue>>& InConfigContourData)
 {
 	MarkerDefs = MakeShared<FMarkerDefs>();
-	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : InConfigContourData)
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : InConfigContourData)
 	{
 		FString Name(Pair.Key);
 		TSharedPtr<FJsonValue> JsonValue = Pair.Value;

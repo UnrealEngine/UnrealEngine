@@ -160,114 +160,114 @@ bool UDMRenderTargetTextRenderer::JsonDeserialize(const TSharedPtr<FJsonValue>& 
 		return false;
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::FontInfoName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::FontInfoName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize<FSlateFontInfo>(*JsonValue, FontInfo);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::TextName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::TextName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, Text);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::TextColorName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::TextColorName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, TextColor);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::HasHighlightName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::HasHighlightName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, bHasHighlight);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::HighlightColorName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::HighlightColorName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, HighlightColor);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::HasShadowName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::HasShadowName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, bHasShadow);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::ShadowColorName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::ShadowColorName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, ShadowColor);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::ShadowOffsetName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::ShadowOffsetName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, ShadowOffset);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::AutoWrapTextName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::AutoWrapTextName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, bAutoWrapText);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::WrapTextAtName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::WrapTextAtName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, WrapTextAt);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::WrappingPolicyName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::WrappingPolicyName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, WrappingPolicy);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::JustifyName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::JustifyName.GetPlainNameString()))
 	{
 		ETextJustify::Type EnumValue = ETextJustify::Left;
 		FDMJsonUtils::Deserialize(*JsonValue, EnumValue);
 		Justify = EnumValue;
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::TransformPolicyName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::TransformPolicyName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, TransformPolicy);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::FlowDirectionName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::FlowDirectionName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, FlowDirection);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::ShapingMethodName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::ShapingMethodName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, ShapingMethod);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::LineHeightName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::LineHeightName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, LineHeight);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::PaddingLeftName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::PaddingLeftName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, PaddingLeft);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::PaddingRightName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::PaddingRightName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, PaddingRight);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::PaddingTopName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::PaddingTopName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, PaddingTop);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::PaddingBottomName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::PaddingBottomName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, PaddingBottom);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::OverrideRenderTargetSizeName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::OverrideRenderTargetSizeName.GetPlainNameString()))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, bOverrideRenderTargetSize);
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::StrikeBrushName.GetPlainNameSharedString()))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Object->Values.Find(FDMRenderTargetTextRenderer::StrikeBrushName.GetPlainNameString()))
 	{
 		if (!(*JsonValue)->IsNull())
 		{

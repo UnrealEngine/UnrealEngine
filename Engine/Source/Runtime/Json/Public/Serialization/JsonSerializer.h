@@ -17,24 +17,12 @@ struct FJsonSerializerPolicy_JsonObject
 	using FArrayOfValues = TArray<TSharedPtr<FJsonValue>>;
 	using FMapOfValues = TSharedPtr<FJsonObject>;
 
-	struct FGlobalState
+	struct StackState
 	{
-		TSharedPtr<UE::JSON::Private::FJsonStringSet> StringSet = MakeShared<UE::JSON::Private::FJsonStringSet>();
-	};
-
-	struct FStackState
-	{
-		FStackState() = default;
-		explicit FStackState(const FGlobalState& GlobalState)
-			: StringSet(GlobalState.StringSet) 
-		{
-		}
-
 		EJson Type;
 		FString Identifier;
 		TArray<TSharedPtr<FJsonValue>> Array;
 		TSharedPtr<FJsonObject> Object;
-		TSharedPtr<UE::JSON::Private::FJsonStringSet> StringSet;
 	};
 
 	struct FElement
@@ -66,14 +54,14 @@ struct FJsonSerializerPolicy_JsonObject
 		bool bIsKeyValuePair = false;
 	};
 
-	JSON_API static bool GetValueFromState(const FStackState& State, FValue& OutValue);
-	JSON_API static bool GetValueFromState(const FStackState& State, FArrayOfValues& OutArray);
-	JSON_API static bool GetValueFromState(const FStackState& State, FMapOfValues& OutMap);
+	JSON_API static bool GetValueFromState(const StackState& State, FValue& OutValue);
+	JSON_API static bool GetValueFromState(const StackState& State, FArrayOfValues& OutArray);
+	JSON_API static bool GetValueFromState(const StackState& State, FMapOfValues& OutMap);
 	JSON_API static void ResetValue(FValue& OutValue);
-	JSON_API static void ReadObjectStart(FStackState& State);
-	JSON_API static void ReadObjectEnd(FStackState& State, FValue& OutValue);
-	JSON_API static void ReadArrayStart(FStackState& State);
-	JSON_API static void ReadArrayEnd(FStackState& State, FValue& OutValue);
+	JSON_API static void ReadObjectStart(StackState& State);
+	JSON_API static void ReadObjectEnd(StackState& State, FValue& OutValue);
+	JSON_API static void ReadArrayStart(StackState& State);
+	JSON_API static void ReadArrayEnd(StackState& State, FValue& OutValue);
 
 	template<class CharType>
 	static void ReadBoolean(TJsonReader<CharType>& Reader, FValue& OutValue)
@@ -102,8 +90,8 @@ struct FJsonSerializerPolicy_JsonObject
 	}
 
 	JSON_API static void ReadNull(FValue& OutValue);
-	JSON_API static void AddValueToObject(FStackState& State, const FString& Identifier, FValue& NewValue);
-	JSON_API static void AddValueToArray(FStackState& State, FValue& NewValue);
+	JSON_API static void AddValueToObject(StackState& State, const FString& Identifier, FValue& NewValue);
+	JSON_API static void AddValueToArray(StackState& State, FValue& NewValue);
 
 	template<class CharType, class PrintPolicy>
 	static bool SerializeIfBool(TSharedRef<FElement>& Element,  TJsonWriter<CharType, PrintPolicy>& Writer, bool bWriteValueOnly)
@@ -259,7 +247,7 @@ struct FJsonSerializerPolicy_JsonObject
 					Writer.WriteObjectStart(Element->Identifier);
 				}
 
-				TArray<UE::FSharedString> Keys; 
+				TArray<FString> Keys; 
 				FArrayOfValues Values;
 				FMapOfValues ElementObject = Element->Value->AsObject();
 				ElementObject->Values.GenerateKeyArray(Keys);
@@ -269,7 +257,7 @@ struct FJsonSerializerPolicy_JsonObject
 
 				for (int Index = Values.Num() - 1; Index >= 0; --Index)
 				{
-					ElementStack.Push(MakeShared<FElement>(*Keys[Index], Values[Index]));
+					ElementStack.Push(MakeShared<FElement>(Keys[Index], Values[Index]));
 				}
 			}
 
@@ -300,7 +288,7 @@ public:
 	template <class CharType>
 	static bool Deserialize(TJsonReader<CharType>& Reader, typename Policy::FValue& OutValue, EFlags InOptions = EFlags::None)
 	{
-		typename Policy::FStackState State;
+		typename Policy::StackState State;
 		if (!Deserialize(Reader, /*OUT*/State, InOptions))
 		{
 			return false;
@@ -318,7 +306,7 @@ public:
 	template <class CharType>
 	static bool Deserialize(TJsonReader<CharType>& Reader, typename Policy::FArrayOfValues& OutArray, EFlags InOptions = EFlags::None)
 	{
-		typename Policy::FStackState State;
+		typename Policy::StackState State;
 		if (!Deserialize(Reader, /*OUT*/State, InOptions))
 		{
 			return false;
@@ -336,7 +324,7 @@ public:
 	template <class CharType>
 	static bool Deserialize(TJsonReader<CharType>& Reader, typename Policy::FMapOfValues& OutMap, EFlags InOptions = EFlags::None)
 	{
-		typename Policy::FStackState State;
+		typename Policy::StackState State;
 		if (!Deserialize(Reader, /*OUT*/State, InOptions))
 		{
 			return false;
@@ -486,11 +474,10 @@ public:
 
 private:
 	template <class CharType>
-	static bool Deserialize(TJsonReader<CharType>& Reader, typename Policy::FStackState& OutStackState, EFlags InOptions)
+	static bool Deserialize(TJsonReader<CharType>& Reader, typename Policy::StackState& OutStackState, EFlags InOptions)
 	{
-		typename Policy::FGlobalState GlobalState;
-		TArray<TSharedRef<typename Policy::FStackState>> ScopeStack; 
-		TSharedPtr<typename Policy::FStackState> CurrentState;
+		TArray<TSharedRef<typename Policy::StackState>> ScopeStack; 
+		TSharedPtr<typename Policy::StackState> CurrentState;
 
 		typename Policy::FValue NewValue;
 		EJsonNotation Notation;
@@ -512,7 +499,7 @@ private:
 						ScopeStack.Push(CurrentState.ToSharedRef());
 					}
 
-					CurrentState = MakeShared<typename Policy::FStackState>(GlobalState);
+					CurrentState = MakeShared<typename Policy::StackState>();
 					CurrentState->Identifier = Identifier;
 					Policy::ReadObjectStart(*CurrentState);
 				}
@@ -537,7 +524,7 @@ private:
 						ScopeStack.Push(CurrentState.ToSharedRef());
 					}
 
-					CurrentState = MakeShared<typename Policy::FStackState>(GlobalState);
+					CurrentState = MakeShared<typename Policy::StackState>();
 					Policy::ReadArrayStart(*CurrentState);
 					CurrentState->Identifier = Identifier;
 				}

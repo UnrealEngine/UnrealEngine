@@ -194,10 +194,10 @@ namespace UE::ToolsetRegistry
 				FunctionSchemaInputSchemaJsonObject->TryGetObjectField(
 					TEXT("properties"), InputPropertiesJsonObject))
 			{
-				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair :
+				for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair :
 					(*InputPropertiesJsonObject)->Values)
 				{
-					const UE::FSharedString& InputParamPropertyName = Pair.Key;
+					const FString& InputParamPropertyName = Pair.Key;
 
 					const TSharedPtr<FJsonObject>& InputPropertyJsonObject =
 						Pair.Value->AsObject();

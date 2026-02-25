@@ -173,11 +173,11 @@ void FStageMonitorSessionManager::LoadSessionTask_AnyThread(const FString& FileN
 						TMap<FGuid, FGuid> Mapping;
 						Mapping.Reserve(MapSize);
 
-						for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Entry : MappingObject->Values)
+						for (const TPair<FString, TSharedPtr<FJsonValue>>& Entry : MappingObject->Values)
 						{
 							if (Entry.Value.IsValid() && !Entry.Value->IsNull())
 							{
-								const FGuid Key(FString(Entry.Key));
+								const FGuid Key(Entry.Key);
 								FString IdentifierValue;
 								if (Entry.Value->TryGetString(IdentifierValue))
 								{

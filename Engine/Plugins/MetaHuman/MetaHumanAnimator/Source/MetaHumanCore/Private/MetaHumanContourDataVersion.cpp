@@ -25,9 +25,9 @@ FString FMetaHumanContourDataVersion::GetContourDataVersionString()
 
 	if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
 	{
-		const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& TopLevelValues = JsonObject->Values;
+		const TMap<FString, TSharedPtr<FJsonValue>>& TopLevelValues = JsonObject->Values;
 
-		if (const TSharedPtr<FJsonValue>* ConfigDataEntry = TopLevelValues.Find(UE::FSharedString(TEXT("version"))))
+		if (const TSharedPtr<FJsonValue>* ConfigDataEntry = TopLevelValues.Find(TEXT("version")))
 		{
 			TSharedPtr<FJsonObject> CurrentObject = (*ConfigDataEntry)->AsObject();
 			uint16 MajorVersion = 0; uint16 MinorVersion = 0;

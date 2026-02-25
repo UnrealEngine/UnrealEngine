@@ -6,19 +6,18 @@
 namespace Verse
 {
 
-TOptional<TMap<UE::FSharedString, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject)
+TOptional<TMap<FString, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject)
 {
-	TMap<UE::FSharedString, TSharedPtr<FJsonValue>> JsonValues;
+	TMap<FString, TSharedPtr<FJsonValue>> JsonValues;
 	for (auto&& [FieldKey, FieldJsonValue] : JsonObject.Values)
 	{
 		// Ignore dummy padding field, package name field, and class name field.
 		int32 Index;
-		const FStringView FieldKeyView = FieldKey.ToView();
-		if (FieldKeyView.FindChar('$', Index))
+		if (FieldKey.FindChar('$', Index))
 		{
 			continue;
 		}
-		TOptional<FStringView> ShortName = NameToShortName(FieldKeyView);
+		TOptional<FString> ShortName = NameToShortName(FieldKey);
 		if (!ShortName)
 		{
 			return {};
