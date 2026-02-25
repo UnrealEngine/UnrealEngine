@@ -780,6 +780,7 @@ public:
 		Writer.WriteValue("BuildTargetSpecified", BuildTargetSpecified);
 		Writer.WriteValue("UseZenStore", bUseZenStore);
 		Writer.WriteValue("ImportingZenSnapshot", bImportingZenSnapshot);
+		Writer.WriteValue("UseZenStreaming", bUseZenStreaming);
 		Writer.WriteValue("UseZenPakStreaming", bUseZenPakStreaming);
 		Writer.WriteValue("ZenPakStreamingPath", ZenPakStreamingPath);
 		Writer.WriteValue("ClientArchitectures", ClientArchitectures);
@@ -1072,6 +1073,7 @@ public:
 			bUseZenStore = Object.GetBoolField(TEXT("UseZenStore"));
 			bImportingZenSnapshot = Object.GetBoolField(TEXT("ImportingZenSnapshot"));
 			bUseZenPakStreaming = Object.GetBoolField(TEXT("UseZenPakStreaming"));
+			bUseZenStreaming = Object.GetBoolField(TEXT("UseZenStreaming"));
 			ZenPakStreamingPath = Object.GetStringField(TEXT("ZenPakStreamingPath"));
 		}
 
@@ -1241,6 +1243,7 @@ public:
 		bUseIoStore = false;
 		bUseZenStore = false;
 		bImportingZenSnapshot = false;
+		bUseZenStreaming = false;
 		bUseZenPakStreaming = false;
 		bIsDeviceASimulator = false;
 		bMakeBinaryConfig = false;
@@ -1656,6 +1659,21 @@ public:
 	virtual bool IsImportingZenSnapshot() const override
 	{
 		return bImportingZenSnapshot;
+	}
+
+	virtual bool IsUsingZenStreaming() const override
+	{
+		return bUseZenStreaming;
+	}
+
+	virtual void SetUseZenStreaming( bool UseZenStreaming) override
+	{
+		if (bUseZenStreaming != UseZenStreaming)
+		{
+			bUseZenStreaming = UseZenStreaming;
+
+			Validate();
+		}
 	}
 
 	virtual void SetUseZenPakStreaming( bool UseZenPakStreaming ) override
@@ -2086,6 +2104,8 @@ private:
 
 	// Import a Zen snapshot before cooking
 	bool bImportingZenSnapshot;
+
+	bool bUseZenStreaming;
 
 	// Use Zen pak streaming
 	bool bUseZenPakStreaming;

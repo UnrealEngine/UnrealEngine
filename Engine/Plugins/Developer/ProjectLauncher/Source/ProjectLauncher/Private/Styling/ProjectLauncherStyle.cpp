@@ -98,6 +98,14 @@ void FProjectLauncherStyle::Initialize()
 	StyleSet->Set("Profile.NoPlatform", new CORE_IMAGE_BRUSH_SVG("Starship/Launcher/PaperAirplane", Icon24x24));
 	StyleSet->Set("Profile.NoPlatform.Large", new CORE_IMAGE_BRUSH_SVG("Starship/Launcher/PaperAirplane", Icon64x64));
 
+	const FTextBlockStyle NormalText = FAppStyle::GetWidgetStyle<FTextBlockStyle>("NormalText");
+	FTextBlockStyle BoldText = FTextBlockStyle(NormalText)
+		.SetColorAndOpacity(FSlateColor::UseForeground())
+		.SetHighlightColor(FLinearColor(0.3f, 0.3f, 0.3f))
+		.SetFont(DEFAULT_FONT("Bold", 10));
+
+	StyleSet->Set("RichTextBlock.Bold", BoldText);
+
 	FSlateStyleRegistry::RegisterSlateStyle( *StyleSet.Get() );
 }
 

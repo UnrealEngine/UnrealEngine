@@ -693,6 +693,7 @@ void SCustomLaunchCustomProfileEditor::Construct(const FArguments& InArgs, const
 					.Padding(4)
 					[
 						SNew(STextBlock)
+						.AutoWrapText(true)
 						.Text_Lambda(GetErrorText)
 					]
 				]

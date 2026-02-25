@@ -155,7 +155,15 @@ void FUGSSyncLaunchExtensionInstance::RefreshLatestSyncedState()
 		return;
 	}
 
-	StateObject->TryGetNumberField(TEXTVIEW("LastSyncChangeNumber"), SyncedChangelist);
+	int32 NewlySyncedChangelist = SyncedChangelist;
+	if (StateObject->TryGetNumberField(TEXTVIEW("LastSyncChangeNumber"), NewlySyncedChangelist))
+	{
+		if (NewlySyncedChangelist >= 0 && NewlySyncedChangelist != SyncedChangelist)
+		{
+			SyncedChangelist = NewlySyncedChangelist;
+			GetProfile()->GetCustomStringProperties().Add(TEXT("SyncedChangelist"), ::LexToString(SyncedChangelist));
+		}
+	}
 }
 
 FUGSSyncLaunchExtension::FUGSSyncLaunchExtension()

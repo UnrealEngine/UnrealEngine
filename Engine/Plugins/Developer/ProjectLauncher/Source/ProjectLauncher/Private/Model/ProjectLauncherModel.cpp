@@ -824,12 +824,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		bool bPakFiles = (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
 		bool bUseZen = (ContentScheme != EContentScheme::LooseFiles && ContentScheme != EContentScheme::CookOnTheFly);
+		bool bUseZenStreaming = (ContentScheme == EContentScheme::ZenStreaming);
 		bool bCOTF = (ContentScheme == EContentScheme::CookOnTheFly);
 		bool bPackage = (ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
 		bool bZenPakStreaming = (ContentScheme == EContentScheme::ZenPakStreaming);
 		bool bSubmissionPackage = (ContentScheme == EContentScheme::SubmissionPackage);
 		// FIXME: may need to turn off Zen/Pak in UAT somehow if it's set in project defaults?
 
+		BuildCookRun->SetUseZenStreaming(bUseZenStreaming);
 		BuildCookRun->SetUseZenPakStreaming(bZenPakStreaming);
 		BuildCookRun->SetDeployWithUnrealPak(bPakFiles);
 		BuildCookRun->SetUseZenStore(bUseZen);
@@ -1367,7 +1369,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (bShowUATCommand)
 		{
 			MsgTextBuilder.AppendLine(FText::FromString(UATCommand->GetDescription()));
-			MsgTextBuilder.Indent();
 		}
 
 		if (CustomErrors.Num() > 0 || Profile->HasValidationError(UATCommand))

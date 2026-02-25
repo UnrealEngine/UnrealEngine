@@ -32,6 +32,7 @@ public:
 
 	UE_API void SetProjectName( const FString& InProjectName );
 	UE_API void SetBuildType( const FString& InBuildType );
+	UE_API FString GetBuildType() const;
 	UE_API void SetBuildsRefreshedHandler(TFunction<void()> OnBuildsRefreshed);
 
 

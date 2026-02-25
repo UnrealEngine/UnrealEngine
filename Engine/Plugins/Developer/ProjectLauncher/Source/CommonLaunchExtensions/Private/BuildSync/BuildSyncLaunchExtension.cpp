@@ -23,6 +23,7 @@
 #include "Internationalization/Regex.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "BuildSync/SBuildSyncBuildCombo.h"
+#include "Extension/BuildCookRunLaunchExtension.h"
 
 #define LOCTEXT_NAMESPACE "FBuildSyncLaunchExtensionInstance"
 
@@ -735,6 +736,23 @@ void FBuildSyncLaunchExtensionInstance::OnValidateProfile()
 			}
 		}
 	}
+
+	if (BuildInfo->GetBuildType() == TEXT("oplog") && SelectedBuild.IsValid())
+	{
+		ILauncherProfileBuildCookRunPtr BCR = GetProfile()->GetFirstBuildCookRun();
+
+		if (BCR.IsValid() && BCR->IsEnabled() && BCR->IsUsingZenStreaming() && BCR->GetCookMode() == ELauncherProfileCookModes::DoNotCook)
+		{
+			if (FString* SyncedClStr = GetProfile()->GetCustomStringProperties().Find(TEXT("SyncedChangelist")))
+			{
+				int32 SyncedCl = FCString::Atoi(**SyncedClStr);
+				if (SelectedBuild->Group->Changelist != SyncedCl)
+				{
+					GetProfile()->AddCustomError( TEXT("Validation_BuildSync_NeedCook"), LOCTEXT("Validation_BuildSync_NeedCook", "The downloaded cook snapshot version is different than the synced project version. Enable cooking or incremental cooking"));
+				}
+			}
+		}
+	}
 }
 
 
@@ -753,10 +771,8 @@ void FBuildSyncLaunchExtensionInstance::CustomizeUATCommandLine( FString& InOutC
 	CommandLine += FString::Printf(TEXT(" -CL=%s"), *SelectedBuild->Group->CommitIdentifier);
 
 	FString Branch = FEngineVersion::Current().GetBranch();
-	Branch = Branch.Replace(TEXT("//"), TEXT("")).Replace(TEXT("/"), TEXT("-")).ToLower();
 	CommandLine += FString::Printf(TEXT(" -Stream=%s"), *Branch);
 
-	CommandLine += TEXT(" -getbuild");
 	CommandLine += FString::Printf(TEXT(" -buildtype=%s"), *GetBuildType());
 	CommandLine += FString::Printf(TEXT(" -buildplatform=%s"), *FString::Join(CachedNamedArtifacts, TEXT("+")));
 

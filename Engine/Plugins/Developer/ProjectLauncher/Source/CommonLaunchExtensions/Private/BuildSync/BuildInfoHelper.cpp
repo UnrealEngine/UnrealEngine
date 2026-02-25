@@ -168,6 +168,11 @@ void FBuildInfoHelper::SetBuildType( const FString& InBuildType )
 	}
 }
 
+FString FBuildInfoHelper::GetBuildType() const
+{
+	return BuildType;
+}
+
 void FBuildInfoHelper::SetBuildsRefreshedHandler(TFunction<void()> InOnBuildsRefreshed)
 {
 	OnBuildsRefreshed = InOnBuildsRefreshed;

@@ -1110,6 +1110,20 @@ public:
 	virtual bool IsImportingZenSnapshot() const = 0;
 
 	/**
+	 * Checks whether Zen streaming will be used.
+	 * 
+	 * @return true if using Zen streaming, false otherwise
+	 */
+	virtual bool IsUsingZenStreaming() const = 0;
+	
+	/**
+	 * Set whether to use Zen streaming.
+	 *
+	 * @param UseZenStreaming Whether use Zen stremaing.
+	 */
+	virtual void SetUseZenStreaming( bool UseZenStreaming ) = 0;
+
+	/**
 	 * Set whether to use Zen pak streaming.
 	 * 
 	 * @param UseZenPakStreaming Whether use Zen pak streaming.

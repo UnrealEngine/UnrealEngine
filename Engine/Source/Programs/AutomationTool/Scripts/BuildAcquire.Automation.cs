@@ -13,10 +13,12 @@ using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Diagnostics;
+using System.IO;
 using UnrealBuildBase;
-using EpicGames.UHT.Types;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.FileSystemGlobbing.Internal.PathSegments;
+using UnrealBuildTool;
+using EpicGames.Horde;
+using System.Reflection.Metadata;
 
 class BuildInfo
 {
@@ -51,6 +53,11 @@ public static class EnumExtensions
 
 	public static string GetEnumDescription(Enum value)
 	{
+		if (value == null)
+		{
+			return String.Empty;
+		}
+
 		FieldInfo fi = value.GetType().GetField(value.ToString());
 		DescriptionAttribute[] attributes = (DescriptionAttribute[])fi.GetCustomAttributes(typeof(DescriptionAttribute), false);
 
@@ -89,8 +96,11 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 	{
 		[Description("staged-build")]
 		Staged,
-		[Description("packaged")]
-		Packaged
+		[Description("packaged-build")]
+		Packaged,
+		[Description("oplog")]
+		Snapshot,
+		Unspecified
 	}
 
 	public BuildAcquire()
@@ -110,12 +120,19 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 				RawProjectPath: ProjectPath
 			);
 
+		Params.Validate();
+
 		if (DownloadBuild)
 		{
 			DownloadBuilds(Params);
 		}
 
-		if (SyncUGS)
+		if (DownloadSnapshot)
+		{
+			ImportSnapshot(Params);
+		}
+
+		if (SyncUGS && !DryRun)
 		{
 			if (!IsEditorRunning(Params))
 			{
@@ -141,11 +158,15 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 			BuildConfigType = BuildVariant.Development;
 		}
 
+		DryRun = ParseParam("DryRun");
 		SyncUGS = ParseParam("SyncUGS");
+		ClosestSnapshot = ParseParam("ClosestSnapshot");
+		DownloadSnapshot = (BuildType == BuildTypeEnum.Snapshot) || ClosestSnapshot;
 		DownloadClient = ParseParam("DownloadClient");
 		DownloadServer = ParseParam("DownloadServer");
 		DownloadGame = ParseParam("DownloadGame");
-		DownloadBuild = DownloadClient || DownloadServer || DownloadGame || ParseParam("BuildPlatform");
+		BuildPlatform = ParseParamValue("BuildPlatform");
+		DownloadBuild = DownloadClient || DownloadServer || DownloadGame || (!String.IsNullOrEmpty(BuildPlatform) && !DownloadSnapshot && BuildType != BuildTypeEnum.Unspecified);
 
 		Stream = ParseParamValue("Stream");
 		if (Stream == null)
@@ -159,9 +180,9 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 			throw new AutomationException("No CL number specified. Use -CL=<changelist>");
 		}
 
-		if (!DownloadBuild && !SyncUGS)
+		if (!DownloadBuild && !SyncUGS && !DownloadSnapshot)
 		{
-			throw new AutomationException("No action to perform. To download a build use -DownloadGame|-DownloadServer|-DownloadClient or -BuildPlatform. To sync UGS pass in -SyncUGS");
+			throw new AutomationException("No action to perform specified on the commandline.");
 		}
 
 		UGSExePath = FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UnrealGameSync", "Latest", "ugs.exe");
@@ -170,6 +191,15 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 			if (!FileReference.Exists(UGSExePath))
 			{
 				throw new AutomationException("UGS not found at {}, cannot continue", UGSExePath.ToString());
+			}
+		}
+
+		ZenExePath = new FileReference(Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", HostPlatform.Current.HostEditorPlatform.ToString(), String.Format("zen{0}", RuntimePlatform.ExeExtension)));
+		if (DownloadSnapshot)
+		{
+			if (!FileReference.Exists(ZenExePath))
+			{
+				throw new AutomationException("Zen executable not found at {}, cannot continue", ZenExePath.ToString());
 			}
 		}
 
@@ -199,25 +229,35 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 
 	private void DownloadBuilds(ProjectParams Params)
 	{
+		string BuildTypeDesc = EnumExtensions.GetEnumDescription(BuildType);
+		if (String.IsNullOrEmpty(BuildTypeDesc))
+		{
+			throw new AutomationException("Build type description is uncrecognized");
+		}
+
 		CloudStorageQueryBuilder query = new CloudStorageQueryBuilder();
-		query.Equals("type", BuildType);
+		query.Equals("type", BuildTypeDesc);
 		query.Equals("commit", Changelist);
 		query.Equals("isPreflight", "false");
 
-		string[] BuildPlatforms = ParseOptionalStringParam("BuildPlatform")?.Split('+');
+		string[] BuildPlatforms = BuildPlatform?.Split('+');
+		string[] Overlay = ParseOptionalStringParam("Overlay")?.Split('+');
 
 		CbObject obj = query.Done();
 
-		List<FindBuildResponse> foundBuilds = CloudStorageService.FindBuilds(ProjectPath.GetFileNameWithoutExtension(), BuildType, Stream, obj).ToList();
+		string SanitizedStream = StringId.Sanitize(Stream).ToString().Replace(".", "-", StringComparison.Ordinal);
+
+		List<FindBuildResponse> foundBuilds = CloudStorageService.FindBuilds(ProjectPath.GetFileNameWithoutExtension(), BuildTypeDesc, SanitizedStream, obj).ToList();
         List<FindBuildResponse> BuildsToDownload = new();
+		List<FindBuildResponse> OverlayBuilds = new();
 		
 		if (foundBuilds.Count > 0)
 		{
-			if (BuildPlatforms != null && BuildPlatforms.Length > 0 && ParseParam("GetBuild"))
+			if (BuildPlatforms?.Length > 0)
 			{
-				foreach (string BuildPlatform in BuildPlatforms)
+				foreach (string BuildPlatformEntry in BuildPlatforms)
 				{
-					BuildsToDownload.Add(foundBuilds.Where(Build => Build.Name.Equals(BuildPlatform, StringComparison.OrdinalIgnoreCase)).First());
+					BuildsToDownload.Add(foundBuilds.Where(Build => Build.Name.Equals(BuildPlatformEntry, StringComparison.OrdinalIgnoreCase)).First());
 				}
 			}
 			else
@@ -243,6 +283,19 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 			}
 
 			BuildsToDownload = BuildsToDownload.DistinctBy(Build => Build.Name).ToList();
+
+			if (Overlay?.Length > 0)
+			{
+				foreach (string OverlayBuild in Overlay)
+				{
+					OverlayBuilds.Add(foundBuilds.Where(Build => Build.Name.Equals(OverlayBuild, StringComparison.OrdinalIgnoreCase)).First());
+				}
+			}
+		}
+
+		if (DryRun)
+		{
+			Logger.LogInformation("Will be performing a dry run");
 		}
 
 		if (BuildsToDownload.Count == 0)
@@ -258,14 +311,133 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 
         foreach (FindBuildResponse Build in BuildsToDownload)
         {
-            DirectoryReference FinalDownloadDir = DirectoryReference.Combine(new DirectoryReference(Params.BaseStageDirectory), Build.Metadata.Find("cookPlatform").AsString());
-			CloudStorageService.DownloadBuild(Build.BucketId, Build.BuildId, FinalDownloadDir, downloadOptions: new CloudBuildDownloadOptions
+			DirectoryReference BaseDir;
+			//DirectoryReference FinalDownloadDir = DirectoryReference.Combine(new DirectoryReference(Params.BaseStageDirectory), Build.Metadata.Find("cookPlatform").AsString());
+			if (BuildType == BuildTypeEnum.Snapshot)
 			{
-				AssumeHttp2 = true,
-				BoostWorkers = true
-			});
+				BaseDir = new DirectoryReference(Path.Combine(Params.RawProjectPath.Directory.FullName, "Saved", "Cooked"));
+			}
+			else
+			{
+				BaseDir = new DirectoryReference(Params.BaseStageDirectory);
+			}
+
+			DirectoryReference FinalDownloadDir = DirectoryReference.Combine(BaseDir, Build.Metadata.Find("cookPlatform").AsString());
+            
+			Logger.LogInformation("Downloading {Name}:{BuildId} to {FinalDownloadDir}", Build.Name, Build.BuildId, FinalDownloadDir);
+
+			if (!DryRun)
+			{
+				CloudStorageService.DownloadBuild(Build.BucketId, Build.BuildId, FinalDownloadDir, downloadOptions: new CloudBuildDownloadOptions
+				{
+					AssumeHttp2 = true,
+					BoostWorkers = true
+				});
+
+				foreach (FindBuildResponse OverlayBuild in OverlayBuilds)
+				{
+					CloudStorageService.DownloadBuild(OverlayBuild.BucketId, OverlayBuild.BuildId, FinalDownloadDir, downloadOptions: new CloudBuildDownloadOptions
+					{
+						AssumeHttp2 = true,
+						BoostWorkers = true,
+						Append = true
+					});
+				}
+			}
         }
     }
+
+	private struct CloudStorageConfig
+	{
+		public string Host = "";
+		public string BuildsNamespace = "";
+		public string OAuthProviderIdentifier = "";
+
+		public CloudStorageConfig()
+		{
+		}
+	}
+
+	private List<string> GetCookPlatforms(ProjectParams Params)
+	{
+		var PlatformsSet = new HashSet<string>();
+
+		if (!Params.NoClient)
+		{
+			foreach (var ClientPlatform in Params.ClientTargetPlatforms)
+			{
+				var PlatformDescriptor = Params.GetCookedDataPlatformForClientTarget(ClientPlatform);
+				string CookPlatform = Platform.Platforms[PlatformDescriptor].GetCookPlatform(false, Params.Client);
+				PlatformsSet.Add(CookPlatform);
+			}
+		}
+
+		if (Params.DedicatedServer)
+		{
+			foreach (var ServerPlatform in Params.ServerTargetPlatforms)
+			{
+				var PlatformDescriptor = Params.GetCookedDataPlatformForServerTarget(ServerPlatform);
+				string CookPlatform = Platform.Platforms[PlatformDescriptor].GetCookPlatform(true, false);
+				PlatformsSet.Add(CookPlatform);
+			}
+		}
+
+		if (!String.IsNullOrEmpty(BuildPlatform))
+		{
+			PlatformsSet.AddRange(BuildPlatform.Split('+'));
+		}
+
+		return PlatformsSet.ToList();
+	}
+
+	private void ImportSnapshot(ProjectParams Params)
+	{
+
+		ConfigHierarchy HostPlatformConfig = Params.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
+		if (!HostPlatformConfig.TryGetValueGeneric("StorageServers", "Cloud", out CloudStorageConfig cloudConfig))
+		{
+			throw new AutomationException("Failed to read config values for storage servers");
+		}
+
+		UnrealCloudDDCBuildIndex Index = new UnrealCloudDDCBuildIndex(cloudConfig.Host.Split(";")[0], cloudConfig.BuildsNamespace, cloudConfig.OAuthProviderIdentifier, (string app, string commandLine) => CommandUtils.Run(app, commandLine));
+		DirectoryReference CookOutputDir;
+		if (String.IsNullOrEmpty(Params.CookOutputDir))
+		{
+			CookOutputDir = new DirectoryReference(Path.Combine(Params.RawProjectPath.Directory.FullName, "Saved", "Cooked", "{Platform}"));
+		}
+		else
+		{
+			CookOutputDir = new DirectoryReference(Params.CookOutputDir);
+		}
+
+		foreach (string CookPlatform in GetCookPlatforms(Params))
+		{
+			string Platform;
+			string Runtime;
+
+			if (CookPlatform.EndsWith("client", StringComparison.OrdinalIgnoreCase))
+			{
+				Platform = CookPlatform.Substring(0, CookPlatform.Length - "client".Length);
+				Runtime = "client";
+			}
+			else if (CookPlatform.EndsWith("server", StringComparison.OrdinalIgnoreCase))
+			{
+				Platform = CookPlatform.Substring(0, CookPlatform.Length - "server".Length);
+				Runtime = "server";
+			}
+			else
+			{
+				Platform = CookPlatform;
+				Runtime = "game";
+			}
+
+			EpicGames.ProjectStore.Build Snapshot = Index.GetBuild(Stream, ProjectPath.GetFileNameWithoutExtension(), Platform, Runtime, Int32.Parse(Changelist), ClosestSnapshot);
+			if (!DryRun)
+			{
+				Snapshot.Import(Params.RawProjectPath, CookOutputDir, false, false);
+			}
+		}
+	}
 
 	private bool IsEditorRunning(ProjectParams Params)
 	{
@@ -275,6 +447,11 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 		{
 			// Skip the system and the idle process
 			if (process.Id == 0 || process.Id == 4)
+			{
+				continue;
+			}
+
+			if (process.HasExited)
 			{
 				continue;
 			}
@@ -300,15 +477,20 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 
 	private ICloudStorage CloudStorageService;
 
-	string _BuildType;
-	private string BuildType
+	//string _BuildType;
+	BuildTypeEnum? _BuildType;
+	private BuildTypeEnum? BuildType
 	{
 		get
 		{
 			if (_BuildType == null)
 			{
-                String CmdBuildType = ParseRequiredStringParam("BuildType");
-				if (!Enum.TryParse(CmdBuildType, true, out BuildTypeEnum BuildType))
+				String CmdBuildType = ParseOptionalStringParam("BuildType");
+				if (String.IsNullOrEmpty(CmdBuildType))
+				{
+					_BuildType = BuildTypeEnum.Unspecified;
+				}
+				else if (!Enum.TryParse(CmdBuildType, true, out BuildTypeEnum OutBuildType))
 				{
 					EnumDescription BuildTypeDescriptions = EnumExtensions.ConvertEnumWithDescription<BuildTypeEnum>();
 					int BuildTypeIndex = BuildTypeDescriptions.Descriptions.IndexOf(CmdBuildType);
@@ -319,10 +501,14 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 					}
 					else
 					{
-						_BuildType = BuildTypeDescriptions.Descriptions[BuildTypeIndex];
+						_BuildType = (BuildTypeEnum)BuildTypeIndex;
 					}
 				}
-				_BuildType = EnumExtensions.GetEnumNameOrDescription(BuildType);
+				else
+				{
+					//_BuildType = EnumExtensions.GetEnumNameOrDescription(OutBuildType);
+					_BuildType = OutBuildType;
+				}
 			}
 
 			return _BuildType;
@@ -332,14 +518,19 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 	string Stream;
 	string Changelist;
 	FileReference ProjectPath;
+	string BuildPlatform;
 	bool DownloadServer;
 	bool DownloadClient;
 	bool DownloadGame;
+	bool DownloadSnapshot;
+	bool ClosestSnapshot;
 
 	bool SyncUGS;
 	bool DownloadBuild;
+	bool DryRun;
 
 	FileReference UGSExePath;
+	FileReference ZenExePath;
 	// TODO: Add support for build config once established how PL2 wants to pass in build configs. Currently it uses build platform which contains the full set: platform, config, executable type
 	BuildVariant BuildConfigType;
 }

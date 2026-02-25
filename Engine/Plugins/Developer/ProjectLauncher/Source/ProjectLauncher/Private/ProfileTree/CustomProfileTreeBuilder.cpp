@@ -58,8 +58,6 @@ namespace ProjectLauncher
 			FLaunchProfileTreeNode& ContentSchemeHeader = AddHeading( GeneralBuildCookRunHeader, TEXT("ContentScheme"), LOCTEXT("ContentSchemeHeading", "Content Scheme") );
 			BuildCookRun.AddCompressPakFilesProperty(ContentSchemeHeader);
 			BuildCookRun.AddGenerateChunksProperty(ContentSchemeHeader);
-			BuildCookRun.AddZenSnapshotProperty(ContentSchemeHeader);
-			BuildCookRun.AddImportZenSnapshotProperty(ContentSchemeHeader);
 			BuildCookRun.AddZenPakStreamingPathProperty(ContentSchemeHeader);
 
 			FLaunchProfileTreeNode& SubmissionHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("Release"), LOCTEXT("ReleaseHeading", "Release / DLC / Patching") );
