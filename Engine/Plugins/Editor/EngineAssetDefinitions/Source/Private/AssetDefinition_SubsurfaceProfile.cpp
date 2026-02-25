@@ -655,7 +655,7 @@ private:
 			}
 		}
 
-		return LOCTEXT("SelectPreset", "Select Preset...");
+		return LOCTEXT("SelectPreset", "Custom");
 	}
 
 	void ApplyProfilePreset(int32 PresetIndex)
