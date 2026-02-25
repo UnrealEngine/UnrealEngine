@@ -79,7 +79,10 @@ AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitial
 #endif
 
 #if WITH_EDITOR
-	FWorldDelegates::OnWorldCleanup.AddUObject(this, &AWorldPartitionHLOD::OnWorldCleanup);
+	if (!IsInAsyncLoadingThread())
+	{
+		FWorldDelegates::OnWorldCleanup.AddUObject(this, &AWorldPartitionHLOD::OnWorldCleanup);
+	}
 #endif
 }
 
@@ -331,6 +334,8 @@ void AWorldPartitionHLOD::PostLoad()
 			check(SourceCellGuid.IsValid());
 		}
 	}
+
+	FWorldDelegates::OnWorldCleanup.AddUObject(this, &AWorldPartitionHLOD::OnWorldCleanup);
 #endif
 }
 
