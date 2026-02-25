@@ -133,6 +133,7 @@ void UGameplayCueManager::HandleGameplayCues(AActor* TargetActor, const FGamepla
 
 	for (auto It = GameplayCueTags.CreateConstIterator(); It; ++It)
 	{
+		Parameters.OriginalTag = *It;
 		HandleGameplayCue(TargetActor, *It, EventType, Parameters, Options);
 	}
 }
