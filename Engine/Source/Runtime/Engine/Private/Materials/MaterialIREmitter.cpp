@@ -3903,7 +3903,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		case UO_Floor:
 		case UO_Round:
 		case UO_Truncate:
-			return Zero();
+			return E.Cast(Zero(), Op->Type);
 
 		// d/dx (f(x) + g(x)) = f'(x) + g'(x)
 		case BO_Add:
@@ -3983,7 +3983,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 					   E.Add(E.Multiply(dH, E.Subtract(G, F)), 
 						   E.Multiply(H, E.Subtract(dG, dF))));
 
-		// d/dx select(F, g(x), h(x)) ˜ select(F, g'(x), h'(x))
+		// d/dx select(F, g(x), h(x)) = select(F, g'(x), h'(x))
 		case TO_Select:
 			return E.Select(F, dG, dH);
 
@@ -4010,7 +4010,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		case BO_BitShiftLeft:
 		case BO_BitShiftRight:
 		case BO_Step:
-			return Zero();
+			return E.Cast(Zero(), Op->Type);
 
 		default:
 			UE_MIR_UNREACHABLE();

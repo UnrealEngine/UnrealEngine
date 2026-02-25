@@ -3728,6 +3728,11 @@ static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttr
 		// Arguments are aggregates, so recursively blend each attribute pair.
 		return BlendAggregate(Em, PixelAttributeBlendMode, VertexAttributeBlendMode, A, B, Alpha);
 	}
+	else if (A->Type.IsSubstrateData())
+	{
+		// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
+		return Em.SubstrateDefaultSlab();
+	}
 	else
 	{
 		Em.Errorf(TEXT("Cannot blend values of type '%s'."), *A->Type.GetSpelling());
