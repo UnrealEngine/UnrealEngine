@@ -353,6 +353,10 @@ void FSlateViewportInfo::CreateTexture2D()
 
 void FSlateViewportInfo::CreateNativeLayer(int32 NativeLayer, void* NativeViewHandle)
 {
+	// this flush is needed to make sure that the rendering thread is finished and not
+	// using any of the NativeLayer resources to prevent race conditions.
+	FlushRenderingCommands();
+	
 	bool bAlreadyCreated = false;
 	Layers.NativeLayers.Add(NativeLayer, &bAlreadyCreated);
 
@@ -403,6 +407,10 @@ void FSlateViewportInfo::CreateNativeLayer(int32 NativeLayer, void* NativeViewHa
 
 void FSlateViewportInfo::DeleteNativeLayer(int32 NativeLayer)
 {
+	// this flush is needed to make sure that the rendering thread is finished and not
+	// using any of the NativeLayer resources to prevent race conditions.
+	FlushRenderingCommands();
+	
 	// Make sure we aren't deleting the bottom most layer
 	check(NativeLayer != std::numeric_limits<int32>::min());
 
@@ -1387,17 +1395,19 @@ struct FSlateDrawWindowsCommand : public TConcurrentLinearObject<FSlateDrawWindo
 void FSlateRHIRenderer::CreateNativeLayer(int32 NewNativeLayer, SWindow& InWindow, void* NativeViewHandle)
 {
 	FSlateViewportInfo* ViewportInfo = WindowToViewportInfo.FindRef(&InWindow);
-	check(ViewportInfo != nullptr);
-
-	ViewportInfo->CreateNativeLayer(NewNativeLayer, NativeViewHandle);
+	if(ViewportInfo != nullptr)
+	{
+		ViewportInfo->CreateNativeLayer(NewNativeLayer, NativeViewHandle);
+	}
 }
 
 void FSlateRHIRenderer::DeleteNativeLayer(int32 OldNativeLayer, SWindow& InWindow)
 {
 	FSlateViewportInfo* ViewportInfo = WindowToViewportInfo.FindRef(&InWindow);
-	check(ViewportInfo != nullptr);
-
-	ViewportInfo->DeleteNativeLayer(OldNativeLayer);
+	if(ViewportInfo != nullptr)
+	{
+		ViewportInfo->DeleteNativeLayer(OldNativeLayer);
+	}
 }
 #endif
 

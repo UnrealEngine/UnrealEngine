@@ -319,7 +319,10 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 	SizeX = ContentScaleFactor * WindowHandle.openGLFrame.size.width;
 	SizeY = ContentScaleFactor * WindowHandle.openGLFrame.size.height;
 	
+	bool bWaitForRenderingThread = true;
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+	bWaitForRenderingThread = false;
+	
 	MainThreadCall(^{
 		UE_LOG(LogMetal, Display, TEXT("Creating NativeLayer %d in Metal Viewport %p"), NewNativeLayer, this);
 		
@@ -395,7 +398,7 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 	});
 #endif
 	
-	Resize(SizeX, SizeY, bIsFullScreen, Format);
+	Resize(SizeX, SizeY, bIsFullScreen, Format, bWaitForRenderingThread);
 }
 #endif
 
@@ -502,7 +505,7 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 }
 #endif
 
-void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat)
+void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat, bool bWaitForRenderingThread)
 {
 	bIsFullScreen = bInIsFullscreen;
 	uint32 Index = GetViewportIndex(EMetalViewportAccessGame);
@@ -543,10 +546,13 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 			});
 	}
     
-    // Issue a fence command to the rendering thread and wait for it to complete.
-    FRenderCommandFence Fence;
-    Fence.BeginFence();
-    Fence.Wait();
+	if(bWaitForRenderingThread)
+	{
+		// Issue a fence command to the rendering thread and wait for it to complete.
+		FRenderCommandFence Fence;
+		Fence.BeginFence();
+		Fence.Wait();
+	}
     
 #if PLATFORM_MAC
 	float ContentScaleFactor = FSlateApplication::Get().GetApplicationScale() * MacApplication->FindWindowByNSWindow(WindowHandle)->GetDPIScaleFactor();
