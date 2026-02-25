@@ -127,6 +127,9 @@ public:
 	/** Clear CachedPropertyPermissionList to cause the PermissionListed property list to be regenerated next time it's queried */
 	UE_API void ClearCache();
 
+	/** Gets a read-only reference to the cached permission list for the given struct, or null if the filtering is disabled. A non-null value will remain valid to read, but the info in it may become stale if this struct is re-cached because its raw rules change. */
+	UE_API TSharedPtr<const FNamePermissionList> GetCachedPermissionListForStructIfEnabled(const UStruct* Struct) const;
+
 	/** If true, PermissionListUpdatedDelegate will not broadcast when modifying the permission lists */
 	bool bSuppressUpdateDelegate = false;
 
@@ -159,13 +162,24 @@ private:
 	friend bool operator==(const FPermissionListUpdate& A, const FPermissionListUpdate& B);
 	friend uint32 GetTypeHash(const FPermissionListUpdate& PermisisonList);
 	TSet< FPermissionListUpdate > PendingUpdates;
+
+	struct FCachedPermissionList
+	{
+		FCachedPermissionList(FNamePermissionList&& InPermissionList, EPropertyPermissionListRules InRules)
+			: PermissionList(MakeShared<FNamePermissionList>(MoveTemp(InPermissionList)))
+			, Rules(InRules)
+		{
+		}
+
+		TSharedRef<const FNamePermissionList> PermissionList;
+		EPropertyPermissionListRules Rules = EPropertyPermissionListRules::UseExistingPermissionList;
+	};
 	/** Lazily-constructed combined cache of both the flattened class PermissionList and struct PermissionList */
-	mutable TMap<TWeakObjectPtr<const UStruct>, TUniquePtr<FPropertyPermissionListEntry>> CachedPropertyPermissionList;
+	mutable TMap<TWeakObjectPtr<const UStruct>, TSharedRef<const FCachedPermissionList>> CachedPropertyPermissionList;
 	mutable FRWLock CachedPropertyPermissionListRW;
 
 	/** Get or create the cached PermissionList for a specific UStruct */
-	const FNamePermissionList& GetCachedPermissionListForStruct(const UStruct* Struct) const;
-	const FPropertyPermissionListEntry& GetCachedPermissionListEntryForStructHelper(const UStruct* Struct) const;
+	TSharedRef<const FCachedPermissionList> GetCachedPermissionListEntryForStruct(const UStruct* Struct) const;
 };
 
 class FPropertyEditorPermissionList : public FPropertyPermissionList

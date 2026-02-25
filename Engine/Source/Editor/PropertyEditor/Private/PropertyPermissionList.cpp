@@ -264,14 +264,20 @@ void FPropertyPermissionList::ClearCache()
 
 bool FPropertyPermissionList::HasFiltering(const UStruct* ObjectStruct) const
 {
-	return ObjectStruct ? GetCachedPermissionListForStruct(ObjectStruct).HasFiltering() : false;
+	if (ObjectStruct && IsEnabled())
+	{
+		TSharedRef<const FCachedPermissionList> CachedPermissionList = GetCachedPermissionListEntryForStruct(ObjectStruct);
+		return CachedPermissionList->PermissionList->HasFiltering();
+	}
+	return false;
 }
 
 bool FPropertyPermissionList::DoesPropertyPassFilter(const UStruct* ObjectStruct, FName PropertyName) const
 {
 	if (ObjectStruct && IsEnabled())
 	{
-		return GetCachedPermissionListForStruct(ObjectStruct).PassesFilter(PropertyName);
+		TSharedRef<const FCachedPermissionList> CachedPermissionList = GetCachedPermissionListEntryForStruct(ObjectStruct);
+		return CachedPermissionList->PermissionList->PassesFilter(PropertyName);
 	}
 	return true;
 }
@@ -289,18 +295,23 @@ bool FPropertyPermissionList::DoesDetailTreeNodePassFilter(const UStruct* Object
 			}
 		}
 
-		return GetCachedPermissionListForStruct(ObjectStruct).PassesFilter(DetailTreeNode->GetNodeName());
+		TSharedRef<const FCachedPermissionList> CachedPermissionList = GetCachedPermissionListEntryForStruct(ObjectStruct);
+		return CachedPermissionList->PermissionList->PassesFilter(DetailTreeNode->GetNodeName());
 	}
 	
 	return true;
 }
 
-const FNamePermissionList& FPropertyPermissionList::GetCachedPermissionListForStruct(const UStruct* Struct) const
+TSharedPtr<const FNamePermissionList> FPropertyPermissionList::GetCachedPermissionListForStructIfEnabled(const UStruct* Struct) const
 {
-	return GetCachedPermissionListEntryForStructHelper(Struct).PermissionList;
+	if (Struct && IsEnabled())
+	{
+		return GetCachedPermissionListEntryForStruct(Struct)->PermissionList;
+	}
+	return nullptr;
 }
 
-const FPropertyPermissionListEntry& FPropertyPermissionList::GetCachedPermissionListEntryForStructHelper(const UStruct* Struct) const
+TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermissionList::GetCachedPermissionListEntryForStruct(const UStruct* Struct) const
 {
 	check(Struct);
 
@@ -320,9 +331,9 @@ const FPropertyPermissionListEntry& FPropertyPermissionList::GetCachedPermission
 		FReadScopeLock _(CachedPropertyPermissionListRW);
 
 		// Is this struct already cached? If so, we can just return its result
-		if (const TUniquePtr<FPropertyPermissionListEntry>* CachedPermissionListPtr = CachedPropertyPermissionList.Find(Struct))
+		if (const TSharedRef<const FCachedPermissionList>* CachedPermissionListPtr = CachedPropertyPermissionList.Find(Struct))
 		{
-			return **CachedPermissionListPtr;
+			return *CachedPermissionListPtr;
 		}
 	}
 
@@ -354,9 +365,9 @@ const FPropertyPermissionListEntry& FPropertyPermissionList::GetCachedPermission
 	EPropertyPermissionListRules SuperEntryRule = EPropertyPermissionListRules::UseExistingPermissionList;
 	if (SuperStruct)
 	{
-		const FPropertyPermissionListEntry& SuperPermissionList = GetCachedPermissionListEntryForStructHelper(SuperStruct);
-		SuperEntryRule = SuperPermissionList.Rules;
-		NewPermissionList.Append(SuperPermissionList.PermissionList);
+		TSharedRef<const FCachedPermissionList> SuperPermissionList = GetCachedPermissionListEntryForStruct(SuperStruct);
+		SuperEntryRule = SuperPermissionList->Rules;
+		NewPermissionList.Append(*SuperPermissionList->PermissionList);
 	}
 
 	// Resolve the permission list rule for this entry
@@ -429,14 +440,13 @@ const FPropertyPermissionListEntry& FPropertyPermissionList::GetCachedPermission
 		FWriteScopeLock _(CachedPropertyPermissionListRW);
 
 		// Check the cache again in case another thread beat us to it
-		if (const TUniquePtr<FPropertyPermissionListEntry>* CachedPermissionListPtr = CachedPropertyPermissionList.Find(Struct))
+		if (const TSharedRef<const FCachedPermissionList>* CachedPermissionListPtr = CachedPropertyPermissionList.Find(Struct))
 		{
-			return **CachedPermissionListPtr;
+			return *CachedPermissionListPtr;
 		}
 
-		return *CachedPropertyPermissionList.Add(Struct, MakeUnique<FPropertyPermissionListEntry>(
+		return CachedPropertyPermissionList.Add(Struct, MakeShared<FCachedPermissionList>(
 			MoveTemp(NewPermissionList),
-			TArray<FName>(), // Note: The AdditionalOwnerNames are only used to prevent removal from RawPropertyPermissionList by calls to RemoveOwner()
 			EntryRuleToPropagate
 			));
 	}
