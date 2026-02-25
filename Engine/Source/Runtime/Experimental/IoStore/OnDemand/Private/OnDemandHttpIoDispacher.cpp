@@ -247,7 +247,14 @@ int32 GIaxHttpMaxInflight = 8;
 static FAutoConsoleVariableRef CVar_IaxHttpMaxInflight(
 	TEXT("iax.HttpMaxInflight"),
 	GIaxHttpMaxInflight,
-	TEXT("Number of requests to issue at once per connection"),
+	TEXT("Number of requests to issue at once")
+);
+
+int32 GIaxHttpOneRequestsPerConnection = 2;
+static FAutoConsoleVariableRef CVar_IaxHttpOneRequestsPerConnection(
+	TEXT("iax.Http1RequestPerConnection"),
+	GIaxHttpOneRequestsPerConnection,
+	TEXT("The number of requests to allow on each connection when GIaxHttpVersion == 1"),
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
 );
 
@@ -289,13 +296,6 @@ static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
 	GIasHttpAllowChunkedXfer,
 	TEXT("Enable/disable IAS' support for chunked transfer encoding"),
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
-);
-
-int32 GIasHttpConcurrentRequests = 8;
-static FAutoConsoleVariableRef CVar_IasHttpConcurrentRequests(
-	TEXT("ias.HttpConcurrentRequests"),
-	GIasHttpConcurrentRequests,
-	TEXT("Number of concurrent requests in the http client.")
 );
 
 int32 GIasHttpRateLimitKiBPerSecond = 0;
@@ -351,8 +351,9 @@ int32 CalculateRequestQueueLengthMax()
 	// latency and the effect of CDN cache misses. Reducing what is in the queue
 	// DOES NOT have any effect on throughput throttling.
 	int32 ConnNum = (GIaxHttpVersion == 2) ? 1 : GIasHttpConnectionCount;
-	int32 InflightNum = (GIaxHttpVersion == 2) ? GIaxHttpMaxInflight : 1;
+	int32 InflightNum = (GIaxHttpVersion == 2) ? GIaxHttpMaxInflight : GIaxHttpOneRequestsPerConnection;
 	int32 Value = FMath::Max((ConnNum * InflightNum) + 2, 1);
+
 	return FMath::Min(Value, int32(HTTP::FEventLoop::MaxActiveTickets));
 }
 

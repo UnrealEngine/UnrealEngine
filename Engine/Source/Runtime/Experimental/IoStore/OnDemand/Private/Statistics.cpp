@@ -84,8 +84,6 @@ FAutoConsoleCommand CmdLogOnDemandContentInstallerStats(
 );
 #endif // !UE_BUILD_SHIPPING
 
-extern int32 GIasHttpConcurrentRequests;
-
 ////////////////////////////////////////////////////////////////////////////////
 static FOnDemandImmediateAnalyticHandler OnDemandImmediateAnalyticEventHandler;
 static TArray<FOnDemandImmediateAnalytic> QueuedOnDemandImmediateAnalyticEventStartupEvents;

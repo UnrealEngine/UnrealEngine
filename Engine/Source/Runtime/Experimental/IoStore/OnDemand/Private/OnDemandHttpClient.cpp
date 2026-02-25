@@ -17,7 +17,7 @@
 namespace UE::IoStore
 {
 
-extern int32 GIaxHttpMaxInflight;
+extern int32 GIaxHttpOneRequestsPerConnection;
 extern int32 GIaxHttpVersion;
 
 /** Not intended as a long term cvar, only including so that we can revert the new behavior easily if needed */
@@ -776,16 +776,16 @@ TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAn
 	bUseHttpTwo &= HostUrl.StartsWith("https://");
 	Params.HttpVersion = bUseHttpTwo ? EHttpVersion::Two : EHttpVersion::One;
 
-	Params.ConnectionCount = uint16(Config.MaxConnectionCount);
-	Params.MaxInflight = uint8(FMath::Clamp(GIaxHttpMaxInflight, 1, 64));
 	if (Params.HttpVersion == EHttpVersion::Two)
 	{
 		Params.ConnectionCount = 1; // rfc9113 conformance
 		Params.VerifyCert = HTTP::FCertRoots::Default();
+		Params.MaxInflight = HTTP::FEventLoop::MaxActiveTickets;
 	}
 	else
 	{
-		Params.MaxInflight = 1;
+		Params.ConnectionCount = uint16(Config.MaxConnectionCount);
+		Params.MaxInflight = (uint8)FMath::Clamp(GIaxHttpOneRequestsPerConnection, 1, MAX_uint8);
 	}
 
 	return MakeUnique<HTTP::FConnectionPool>(Params);
