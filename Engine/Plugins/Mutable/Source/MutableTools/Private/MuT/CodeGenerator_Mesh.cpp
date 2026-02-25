@@ -3,6 +3,7 @@
 #include "ASTOpConstantBool.h"
 #include "ASTOpExternal.h"
 #include "ASTOpMeshMaskClipMesh.h"
+#include "ASTOpMeshMaskDiff.h"
 #include "ASTOpMeshRemoveMask.h"
 #include "ASTOpMeshSkeletalMeshBreak.h"
 #include "Containers/Array.h"
@@ -51,6 +52,7 @@
 #include "MuT/NodeMeshFragment.h"
 #include "MuT/NodeMeshMakeMorph.h"
 #include "MuT/NodeMeshMorph.h"
+#include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshReshape.h"
 #include "MuT/NodeMeshSwitch.h"
 #include "MuT/NodeMeshTable.h"
@@ -96,6 +98,7 @@ namespace UE::Mutable::Private
 		case Node::EType::MeshTransform: Result = GenerateMesh_Transform(StaticOptions, InOptions, static_cast<const NodeMeshTransform*>(Node)); break;
 		case Node::EType::MeshClipMorphPlane: Result = GenerateMesh_ClipMorphPlane(StaticOptions, InOptions, static_cast<const NodeMeshClipMorphPlane*>(Node)); break;
 		case Node::EType::MeshClipWithMesh: Result = GenerateMesh_ClipWithMesh(StaticOptions, InOptions, static_cast<const NodeMeshClipWithMesh*>(Node)); break;
+		case Node::EType::MeshRemoveMesh: Result = GenerateMesh_RemoveMesh(StaticOptions, InOptions, static_cast<const NodeMeshRemoveMesh*>(Node)); break;
 		case Node::EType::MeshApplyPose: Result = GenerateMesh_ApplyPose(StaticOptions, InOptions, static_cast<const NodeMeshApplyPose*>(Node)); break;
 		case Node::EType::MeshVariation: Result = GenerateMesh_Variation(StaticOptions, InOptions, static_cast<const NodeMeshVariation*>(Node)); break;
 		case Node::EType::MeshTable: Result = GenerateMesh_Table(StaticOptions, InOptions, static_cast<const NodeMeshTable*>(Node)); break;
@@ -1171,8 +1174,7 @@ namespace UE::Mutable::Private
 					MaskOp->source = SourceResult.MeshOp;
 					MaskOp->clip = ClipResult.MeshOp;
 
-					Ptr<UE::Mutable::Private::ASTOpConstantBool> ConditionOp = new UE::Mutable::Private::ASTOpConstantBool();
-					ConditionOp->bValue = true;
+					Ptr<UE::Mutable::Private::ASTOpConstantBool> ConditionOp = new UE::Mutable::Private::ASTOpConstantBool(true);
 										
 					Ptr<UE::Mutable::Private::ASTOpMeshRemoveMask> RemoveOp = new UE::Mutable::Private::ASTOpMeshRemoveMask();
 					RemoveOp->source = SourceResult.MeshOp;
@@ -1184,14 +1186,14 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					Ptr<ASTOpMeshClipWithMesh> op = new ASTOpMeshClipWithMesh();
+					Ptr<ASTOpMeshClipWithMesh> ClipOp = new ASTOpMeshClipWithMesh();
 
 					// Base
-					op->Source = SourceResult.MeshOp;
-					op->ClipMesh = ClipResult.MeshOp;
+					ClipOp->Source = SourceResult.MeshOp;
+					ClipOp->ClipMesh = ClipResult.MeshOp;
 
 					Result = SourceResult;
-					Result.MeshOp = op;
+					Result.MeshOp = ClipOp;
 				}
 					
 				return Result;
@@ -1199,6 +1201,66 @@ namespace UE::Mutable::Private
 			UE::Tasks::Prerequisites( SourceTask, ClipTask )
 		);
     }
+
+
+	FMeshTask CodeGenerator::GenerateMesh_RemoveMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshRemoveMesh* RemoveMeshNode)
+	{
+		if (!RemoveMeshNode->Source)
+		{
+			// This argument is required
+			ErrorLog->Add("RemoveMesh base mesh node is not set.", ELMT_ERROR, RemoveMeshNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		if (!RemoveMeshNode->RemoveMesh)
+		{
+			// This argument is required
+			ErrorLog->Add("RemoveMesh mesh to remove node is not set.", ELMT_ERROR, RemoveMeshNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		FMeshTask BaseMeshTask = GenerateMesh(StaticOptions, InOptions, RemoveMeshNode->Source);
+		
+		FMeshGenerationStaticOptions StaticRemoveOptions = StaticOptions;
+		StaticRemoveOptions.ActiveTags.Empty();
+		FMeshOptionsTask RemoveMeshOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshRemoveMeshOptions"),
+			[InOptions]() mutable
+			{
+				FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+				Result.bLayouts = false;
+				Result.OverrideLayouts.Empty();
+				return Result;
+			},
+			InOptions
+		);
+		
+		FMeshTask RemoveMeshTask = GenerateMesh(StaticRemoveOptions, RemoveMeshOptionsTask, RemoveMeshNode->RemoveMesh);
+		
+		return UE::Tasks::Launch(TEXT("MutableRemoveMesh"),
+			[RemoveMeshTask, BaseMeshTask, RemoveMeshNode]() mutable
+			{
+				FMeshGenerationResult RemoveResults = RemoveMeshTask.GetResult();
+				FMeshGenerationResult BaseResults = BaseMeshTask.GetResult();
+					
+				Ptr<ASTOpMeshMaskDiff> MaskOp = new ASTOpMeshMaskDiff;
+				MaskOp->Source = BaseResults.BaseMeshOp;
+				MaskOp->Fragment = RemoveResults.MeshOp;
+					
+				Ptr<UE::Mutable::Private::ASTOpConstantBool> ConditionOp = new UE::Mutable::Private::ASTOpConstantBool(true);
+					
+				Ptr<ASTOpMeshRemoveMask> RemoveOp = new ASTOpMeshRemoveMask();
+				RemoveOp->source = BaseResults.MeshOp;
+				RemoveOp->FaceCullStrategy = RemoveMeshNode->FaceCullStrategy;
+				RemoveOp->AddRemove(ConditionOp, MaskOp);
+
+				FMeshGenerationResult Result = BaseResults;
+				Result.MeshOp = RemoveOp;
+					
+				return Result;
+			},
+			UE::Tasks::Prerequisites( BaseMeshTask, RemoveMeshTask)
+		);
+	}
 
 
 	FMeshTask CodeGenerator::GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipDeform* ClipDeform)

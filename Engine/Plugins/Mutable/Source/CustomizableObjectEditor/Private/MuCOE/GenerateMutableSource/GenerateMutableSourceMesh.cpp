@@ -61,8 +61,10 @@
 #include "PackedNormal.h"
 #include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
+#include "MuCOE/Nodes/CONodeRemoveMesh.h"
 #include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshExternal.h"
+#include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransform.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -3256,6 +3258,43 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		Result = ClipNode;
 	}
 
+	else if (const UCONodeRemoveMesh* RemoveMeshNode = Cast<UCONodeRemoveMesh>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshRemoveMesh> RemoveNode = new UE::Mutable::Private::NodeMeshRemoveMesh();
+		RemoveNode->FaceCullStrategy = RemoveMeshNode->FaceCullStrategy;
+
+		// Base Mesh
+		UEdGraphPin* BaseMeshPin = RemoveMeshNode->BaseMeshPin.Get();
+		check(BaseMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BaseMeshPin))
+		{
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> BaseMeshCoreNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
+			RemoveNode->Source = BaseMeshCoreNode;
+		}
+		
+		// Remove Mesh
+		UEdGraphPin* RemoveMeshPin = RemoveMeshNode->RemoveMeshPin.Get();
+		check(RemoveMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*RemoveMeshPin))
+		{
+			constexpr EMutableMeshConversionFlags RemoveMeshFlags = 
+				EMutableMeshConversionFlags::IgnoreSkinning |
+				EMutableMeshConversionFlags::IgnorePhysics |
+				EMutableMeshConversionFlags::IgnoreMorphs |
+				EMutableMeshConversionFlags::IgnoreTexCoords |
+				EMutableMeshConversionFlags::IgnoreAUD |
+				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+			GenerationContext.MeshGenerationFlags.Push(RemoveMeshFlags);
+			
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> RemoveMeshCoreNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
+			RemoveNode->RemoveMesh = RemoveMeshCoreNode;
+			
+			GenerationContext.MeshGenerationFlags.Pop();
+		}
+		
+		Result = RemoveNode;
+	}
+	
 	else if (const UCustomizableObjectNodeAnimationPose* TypedNode = Cast<UCustomizableObjectNodeAnimationPose>(Node))
 	{
 		if (const UEdGraphPin* InputMeshPin = FollowInputPin(*TypedNode->GetInputMeshPin()))

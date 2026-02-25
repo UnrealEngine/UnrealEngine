@@ -50,6 +50,7 @@
 #include "MuT/NodeMeshFragment.h"
 #include "MuT/NodeMeshMakeMorph.h"
 #include "MuT/NodeMeshMorph.h"
+#include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeModifierMeshClipDeform.h"
 #include "MuT/NodeModifierMeshClipMorphPlane.h"
@@ -101,6 +102,7 @@ static const char* MutableNodeNames[] =
 	"MeshTransform",
 	"MeshClipMorphPlane",
 	"MeshClipWithMesh",
+	"MeshRemoveMesh",
 	"MeshApplyPose",
 	"MeshVariation",
 	"MeshReshape",
@@ -624,6 +626,13 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ClipMeshWithMeshVar->ClipMesh.get(), FString::Printf(TEXT("CLIP MESH")));
 	}
 
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshRemoveMesh::GetStaticType())
+	{
+		UE::Mutable::Private::NodeMeshRemoveMesh* RemoveMeshVar = StaticCast<UE::Mutable::Private::NodeMeshRemoveMesh*>(ParentNode);
+		AddChildFunc(RemoveMeshVar->Source.get(), FString::Printf(TEXT("SOURCE MESH")));
+		AddChildFunc(RemoveMeshVar->RemoveMesh.get(), FString::Printf(TEXT("REMOVE MESH")));
+	}
+	
 	else if (ParentNode->GetType() == UE::Mutable::Private::NodeModifierMeshClipDeform::GetStaticType())
 	{
 		UE::Mutable::Private::NodeModifierMeshClipDeform* ModifierMeshClipDeformVar = StaticCast<UE::Mutable::Private::NodeModifierMeshClipDeform*>(ParentNode);

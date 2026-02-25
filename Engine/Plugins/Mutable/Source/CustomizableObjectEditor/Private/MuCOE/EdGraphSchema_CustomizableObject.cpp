@@ -121,6 +121,7 @@
 #include "Nodes/CONodeClipMeshWithMesh.h"
 #include "Nodes/CONodeExternalOperation.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
+#include "Nodes/CONodeRemoveMesh.h"
 #include "Nodes/CONodeSkeletalMeshBreak.h"
 #include "UObject/Class.h"
 #include "Widgets/SMutablePinTypeSelector.h"
@@ -532,6 +533,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackApplication>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeAnimationPose>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeClipMeshWithMesh>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeRemoveMesh>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, TEXT("Mesh"), GeneralGrouping, Filter);

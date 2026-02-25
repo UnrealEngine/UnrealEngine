@@ -2,7 +2,6 @@
 
 
 #include "MuT/Node.h"
-#include "Misc/AssertionMacros.h"
 
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
@@ -93,7 +92,6 @@
 #include "MuT/NodeString.h"
 #include "MuT/NodeStringConstant.h"
 #include "MuT/NodeStringParameter.h"
-#include "MuT/NodeBool.h"
 #include "MuT/NodeColourExternal.h"
 #include "MuT/NodeExternal.h"
 #include "MuT/NodeExternalOperation.h"
@@ -118,12 +116,13 @@
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshParameter.h"
 #include "MuT/NodeMaterialModify.h"
+#include "MuT/NodeMeshRemoveMesh.h"
 
 
 namespace UE::Mutable::Private
 {
 
-	// Static initialisation
+	// Static initialization
 	FNodeType Node::StaticType = FNodeType(Node::EType::Node, nullptr);
 
 	FNodeType NodeObject::StaticType = FNodeType(Node::EType::Object, Node::GetStaticType());
@@ -217,6 +216,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeMeshClipMorphPlane::StaticType = FNodeType(Node::EType::MeshClipMorphPlane, NodeMesh::GetStaticType());
 	FNodeType NodeMeshClipDeform::StaticType = FNodeType(Node::EType::MeshClipDeform, NodeMesh::GetStaticType());
 	FNodeType NodeMeshClipWithMesh::StaticType = FNodeType(Node::EType::MeshClipWithMesh, NodeMesh::GetStaticType());
+	FNodeType NodeMeshRemoveMesh::StaticType = FNodeType(Node::EType::MeshRemoveMesh, NodeMesh::GetStaticType());
 	FNodeType NodeMeshSkeletalMeshBreak::StaticType = FNodeType(Node::EType::MeshSkeletalMeshBreak, NodeMesh::GetStaticType());
 	FNodeType NodeMeshMakeMorph::StaticType = FNodeType(Node::EType::MeshMakeMorph, NodeMesh::GetStaticType());
 	FNodeType NodeMeshApplyPose::StaticType = FNodeType(Node::EType::MeshApplyPose, NodeMesh::GetStaticType());
