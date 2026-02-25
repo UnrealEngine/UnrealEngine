@@ -2,9 +2,12 @@
 
 #include "Cooker/GlobalCookArtifact.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Cooker/CookArtifactReader.h"
+#include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -12,6 +15,7 @@
 #include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/ConfigAccessTracking.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
@@ -212,6 +216,75 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 			return;
 		}
 	}
+
+	if (!TryLoadPreviousAssetRegistry(Context))
+	{
+		// Log and RequestFullRecook was issued by TryLoadPreviousAssetRegistry.
+		return;
+	}
+}
+
+bool FGlobalCookArtifact::TryLoadPreviousAssetRegistry(UE::Cook::Artifact::FCompareSettingsContext& Context)
+{
+	// Load the previous asset registry; if we cannot load it then we are missing required data for all packages
+	// and will need to do a full recook. After loading the PreviousAssetRegistry we hand it over during
+	// PopulateCookedPackages to the AssetRegistryGenerator for update during the cook and writing at end of cook.
+	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
+	FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
+	check(PlatformData);
+	FString PreviousAssetRegistryFile;
+	if (!PlatformData->bLegacyIterativeSharedBuild)
+	{
+		PreviousAssetRegistryFile = FPaths::Combine(Context.GetCookInfo().GetCookMetadataOutputFolder(TargetPlatform),
+			GetDevelopmentAssetRegistryFilename());
+	}
+	else
+	{
+		PreviousAssetRegistryFile = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("SharedIterativeBuild"),
+			*TargetPlatform->PlatformName(), TEXT("Metadata"), GetDevelopmentAssetRegistryFilename());
+	}
+
+	TUniquePtr<FArchive> Reader(Context.GetArtifactReader().CreateFileReader(*PreviousAssetRegistryFile));
+
+	if (!Reader)
+	{
+		UE_LOGFMT(LogCook, Display, "Cook invalidated for platform {Platform} because the previous AssetRegistry is not available. "
+			"Unable to load '{AssetRegistryFile}'. Clearing previously cooked packages.",
+			*TargetPlatform->PlatformName(), *PreviousAssetRegistryFile);
+		Context.RequestFullRecook(true);
+		return false;
+	}
+
+	TUniquePtr<FAssetRegistryState> PreviousState = MakeUnique<FAssetRegistryState>();
+	if (!PreviousState->Load(*Reader))
+	{
+		UE_LOGFMT(LogCook, Display, "Cook invalidated for platform {Platform} because the previous AssetRegistry is not available. "
+			"Error during reading '{AssetRegistryFile}'. Clearing previously cooked packages.",
+			*TargetPlatform->PlatformName(), *PreviousAssetRegistryFile);
+		Context.RequestFullRecook(true);
+		return false;
+	}
+
+	PreviousAssetRegistries.Add(TargetPlatform, MoveTemp(PreviousState));
+	return true;
+}
+
+TUniquePtr<FAssetRegistryState> FGlobalCookArtifact::DetachAssetRegistry(const ITargetPlatform* TargetPlatform)
+{
+	TUniquePtr<FAssetRegistryState> Result;
+	PreviousAssetRegistries.RemoveAndCopyValue(TargetPlatform, Result);
+	return Result;
+}
+
+void FGlobalCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+{
+	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
+	FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
+	check(PlatformData && PlatformData->RegistryGenerator);
+	FAssetRegistryGenerator& Generator = *PlatformData->RegistryGenerator;
+
+	Generator.RemoveStalePackages(Context.GetOplogPackages());
+	Generator.AddGlobalsToCookedAssetRegistry(COTFS);
 }
 
 } // namespace UE::Cook

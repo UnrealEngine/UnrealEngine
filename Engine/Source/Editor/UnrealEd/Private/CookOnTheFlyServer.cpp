@@ -7861,18 +7861,18 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 		UE_LOG(LogCook, Display, TEXT("Populating cooked package(s) from %s package store on platform '%s'"),
 			*CookSavePackageContext.WriterDebugName, *TargetPlatform->PlatformName());
 
-		TUniquePtr<FAssetRegistryState> PreviousAssetRegistry(PackageWriter.LoadPreviousAssetRegistry());
-		int32 NumPreviousPackages = PreviousAssetRegistry ? PreviousAssetRegistry->GetNumPackages() : 0;
+		TUniquePtr<FAssetRegistryState> PreviousAssetRegistry(GlobalArtifact->DetachAssetRegistry(TargetPlatform));
+		if (!PreviousAssetRegistry)
+		{
+			UE_LOG(LogCook, Error, TEXT("Could not load PreviousAssetRegistry, which is unexpected when cooking incrementally. Abandoning incremental cook and executing a full cook."));
+			continue;
+		}
+		int32 NumPreviousPackages;
+		PackageWriter.PopulateOplog(*PreviousAssetRegistry, NumPreviousPackages);
 		if (NumPreviousPackages == 0)
 		{
 			UE_LOG(LogCook, Display, TEXT("Found %d cooked package(s) in package store."), NumPreviousPackages);
 			continue;
-		}
-
-		if (!PlatformAssetRegistry.HasClonedGlobalAssetRegistry())
-		{
-			PlatformAssetRegistry.CloneGlobalAssetRegistryFilteredByPreviousState(*PreviousAssetRegistry,
-				PlatformData->AssetRegistryDevelopmentSaveOptions);
 		}
 
 		TMap<FName, FAssetRegistryGenerator::FGeneratorPackageInfo> PreviousGeneratorPackages;
@@ -7881,11 +7881,9 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 			// Incremental cook does the equivalent operation of bRecurseModifications=true and bRecurseScriptModifications=true,
 			// but checks for out-of-datedness are done by FRequestCluster using the TargetDomainKey (which is built
 			// from dependencies), so we do not need to check for out-of-datedness here
-
-			TArray<FName> TombstonePackages;
 			int32 NumNeverCookPlaceHolderPackages;
-			PlatformAssetRegistry.ComputePackageRemovals(*PreviousAssetRegistry, TombstonePackages,
-				PreviousGeneratorPackages, NumNeverCookPlaceHolderPackages);
+			PlatformAssetRegistry.ReportGeneratorPackages(*PreviousAssetRegistry, PreviousGeneratorPackages,
+				NumNeverCookPlaceHolderPackages);
 
 			// Do not show NeverCookPlaceholder packages in the package counts
 			NumPreviousPackages -= NumNeverCookPlaceHolderPackages;
@@ -7985,7 +7983,6 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 			};
 
 			// Add CookedPackages for any identical packages, delete from disk any modified packages
-			// For legacy paranoia, also delete from disk any packages that were marked as uncooked.
 			for (const TPair<FName, EDifference>& Pair : Difference.Packages)
 			{
 				FName PackageName = Pair.Key;
@@ -8003,7 +8000,6 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 					break;
 				case EDifference::IdenticalUncooked:
 					AddPlaceholderPackage(PackageName, ECookResult::Failed, true /* bLegacyIterativelyUnmodified */);
-					PackagesToRemove.Add(PackageName);
 					break;
 				case EDifference::ModifiedUncooked:
 					PackagesToRemove.Add(PackageName);
@@ -8225,28 +8221,13 @@ void UCookOnTheFlyServer::RefreshPlatformAssetRegistries(const TArrayView<const 
 			{
 				PlatformData->RegistryGenerator = MakeUnique<FAssetRegistryGenerator>(TargetPlatform);
 				PlatformData->RegistryReporter = MakeUnique<UE::Cook::FAssetRegistryReporterLocal>(*PlatformData->RegistryGenerator);
+				PlatformData->RegistryGenerator->Initialize();
 			}
 			else
 			{
 				PlatformData->RegistryReporter = MakeUnique<UE::Cook::FAssetRegistryReporterRemote>(*CookWorkerClient, TargetPlatform);
 			}
 			RegistryReporter = PlatformData->RegistryReporter.Get();
-		}
-
-		if (PlatformData->RegistryGenerator)
-		{
-			// if we are cooking DLC, we will just spend a lot of time removing the shipped packages from the AR,
-			// so we don't bother copying them over. can easily save 10 seconds on a large project
-			bool bInitializeFromExisting = !IsCookingDLC();
-			if (EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::SkipHardReferences) &&
-				bCookFastStartup)
-			{
-				// We don't want to wait on the AssetRegistry when just testing the cook of a single file
-				bInitializeFromExisting = false;
-			}
-
-			PlatformData->RegistryGenerator->Initialize(bInitializeFromExisting,
-				PlatformData->AssetRegistryDevelopmentSaveOptions);
 		}
 	}
 }
@@ -9479,9 +9460,6 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		// correctly. FShaderLibraryCookArtifact needs UpdateOplogPackages called after FinishPopulateShaderLibrary,
 		// so that it has all of its data loaded and ready to be pruned. But it has to do this pruning before any calls
 		// to FinalizeChunkIds or SaveShaderLibrary; those functions need to write out the pruned version of the data.
-		// Another reason: We call Generator.GetPreviousIncrementalCookPackages to calculate the data we pass to 
-		// UpdateOplogPackages, and the data read by that function is cleared during FinalizeChunkIds.
-		if (!bLegacyBuildDependencies)
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(CookArtifacts.UpdateOplogPackages);
 			using namespace UE::Cook::Artifact;
@@ -9494,7 +9472,18 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 				const FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 				Data.bIncrementallyCooked = !PackagePlatformData.IsIncrementallySkipped();
 			}
-			for (FName PackageName : Generator.GetPreviousIncrementalCookPackages())
+			for (FPackageData* PackageData : IgnorePackageDatas)
+			{
+				FOplogPackageData& Data = OplogContext.OplogPackages.FindOrAdd(PackageData->GetPackageName());
+				Data.ReferenceType = UE::Cook::EPackageReferenceType::Cook;
+				const FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+				Data.bIncrementallyCooked = !PackagePlatformData.IsIncrementallySkipped();
+			}
+
+			// Call UpdateLastReferenceDateAndPruneStaleOps to remove any stale ops from the oplog, and then
+			// add all of the ops in the oplog to OplogContext.OplogPackages, if they do not already exist.
+			SaveContext.PackageWriter->UpdateLastReferenceDateAndPruneStaleOps(OplogContext);
+			for (FName PackageName : SaveContext.PackageWriter->GetOplogPackageNames())
 			{
 				// We rely on ReferenceType being initialized to EPackageReferenceType::Unreferenced for newly added
 				// elements. In that case, calling FindOrAdd is sufficient to add the entry we need because we only
@@ -9505,7 +9494,10 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 			for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
 			{
-				Artifact->UpdateOplogPackages(OplogContext);
+				if (!bLegacyBuildDependencies || Artifact == GlobalArtifact)
+				{
+					Artifact->UpdateOplogPackages(OplogContext);
+				}
 			}
 		}
 	}

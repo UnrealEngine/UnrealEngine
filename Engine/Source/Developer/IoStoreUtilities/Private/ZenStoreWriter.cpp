@@ -1123,63 +1123,26 @@ void FZenStoreWriter::GetEntries(TFunction<void(TArrayView<const FPackageStoreEn
 	Callback(PackageStoreEntries, CookedPackagesInfo);
 }
 
-TUniquePtr<FAssetRegistryState> FZenStoreWriter::LoadPreviousAssetRegistry() 
+void FZenStoreWriter::PopulateOplog(const FAssetRegistryState& /* PreviousState*/, int32& OutNumPackagesInOplog)
 {
-	// Load the previous asset registry to return to CookOnTheFlyServer, and set the packages enumerated in both *this and
-	// the returned asset registry to the intersection of the oplog and the previous asset registry;
-	// to report a package as already cooked we have to have the information from both sources.
-	FString PreviousAssetRegistryFile = FPaths::Combine(MetadataDirectoryPath, GetDevelopmentAssetRegistryFilename());
-	TUniquePtr<FArchive> Reader(CookArtifactReader->CreateFileReader(*PreviousAssetRegistryFile));
+	// We already populated the oplog during FZenStoreWriter::Initialize. Just return the number of packages.
+	FReadScopeLock _(EntriesLock);
+	OutNumPackagesInOplog = PackageNameToIndex.Num();
+}
 
-	if (!Reader)
-	{
-		RemoveCookedPackages();
-		return TUniquePtr<FAssetRegistryState>();
-	}
+void FZenStoreWriter::UpdateLastReferenceDateAndPruneStaleOps(
+	UE::Cook::Artifact::FUpdateOplogPackagesContext& OplogContext)
+{
+	// Not yet implemented. We need to store a LastReferenced timestamp in oplog entries, and this timestamp has to be
+	// understood by the ZenServer so it can update the value for all ops that we pass to it in this function.
+}
 
-	TUniquePtr<FAssetRegistryState> PreviousState = MakeUnique<FAssetRegistryState>();
-	PreviousState->Load(*Reader);
-
-	TSet<FName> RemoveSet;
-	TArray<FName> RemoveArray;
-	const TMap<FName, const FAssetPackageData*>& PreviousStatePackages = PreviousState->GetAssetPackageDataMap();
-	{
-		FReadScopeLock _(EntriesLock);
-		for (const TPair<FName, const FAssetPackageData*>& Pair : PreviousStatePackages)
-		{
-			FName PackageName = Pair.Key;
-			if (Pair.Value->DiskSize < 0)
-			{
-				// Keep the FailedSave previous cook packages; some of them (NeverCookPlaceholders) are not expected to exist
-				// in the package store
-				continue;
-			}
-			if (PackageNameToIndex.Find(PackageName))
-			{
-				continue;
-			}
-			RemoveSet.Add(PackageName);
-		}
-		if (RemoveSet.Num())
-		{
-			PreviousState->PruneAssetData(TSet<FName>(), RemoveSet, FAssetRegistrySerializationOptions());
-		}
-
-		for (TPair<FName, int32>& Pair : PackageNameToIndex)
-		{
-			FName PackageName = Pair.Key;
-			if (!PreviousStatePackages.Find(PackageName))
-			{
-				RemoveArray.Add(PackageName);
-			}
-		}
-	}
-	if (RemoveArray.Num())
-	{
-		RemoveCookedPackages(RemoveArray);
-	}
-
-	return PreviousState;
+TArray<FName> FZenStoreWriter::GetOplogPackageNames()
+{
+	FReadScopeLock _(EntriesLock);
+	TArray<FName> Result;
+	PackageNameToIndex.GenerateKeyArray(Result);
+	return Result;
 }
 
 FCbObject FZenStoreWriter::GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey)

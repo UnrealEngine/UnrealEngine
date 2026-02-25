@@ -151,7 +151,11 @@ public:
 
 	IOSTOREUTILITIES_API void WriteIoStorePackageData(const FPackageInfo& Info, const FIoBuffer& PackageData, const FPackageStoreEntryResource& PackageStoreEntry, const TArray<FFileRegion>& FileRegions);
 
-	IOSTOREUTILITIES_API TUniquePtr<FAssetRegistryState> LoadPreviousAssetRegistry() override;
+	IOSTOREUTILITIES_API virtual void PopulateOplog(const FAssetRegistryState& PreviousState,
+		int32& OutNumPackagesInOplog) override;
+	IOSTOREUTILITIES_API virtual void UpdateLastReferenceDateAndPruneStaleOps(
+		UE::Cook::Artifact::FUpdateOplogPackagesContext& OplogContext) override;
+	IOSTOREUTILITIES_API virtual TArray<FName> GetOplogPackageNames() override;
 	IOSTOREUTILITIES_API virtual FCbObject GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey) override;
 	IOSTOREUTILITIES_API virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
 		TArrayView<FUtf8StringView> AttachmentKeys,

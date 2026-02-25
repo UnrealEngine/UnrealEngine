@@ -229,7 +229,6 @@ FAssetRegistryGenerator::FAssetRegistryGenerator(const ITargetPlatform* InPlatfo
 	: AssetRegistry(FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get())
 	, TargetPlatform(InPlatform)
 	, bGenerateChunks(false)
-	, bClonedGlobalAssetRegistry(false)
 	, HighestChunkId(0)
 	, DependencyInfo(*GetMutableDefault<UChunkDependencyInfo>())
 {
@@ -1039,39 +1038,8 @@ bool FAssetRegistryGenerator::CleanManifestDirectories(UE::Cook::FCookSandbox& I
 void FAssetRegistryGenerator::SetPreviousAssetRegistry(TUniquePtr<FAssetRegistryState>&& InPreviousState)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	PreviousPackagesToUpdate.Empty();
-	if (InPreviousState)
-	{
-		const TMap<FName, const FAssetPackageData*>& PreviousPackageDataMap = InPreviousState->GetAssetPackageDataMap();
-		PreviousPackagesToUpdate.Reserve(PreviousPackageDataMap.Num());
-		for (const TPair<FName, const FAssetPackageData*>& Pair : PreviousPackageDataMap)
-		{
-			FName PackageName = Pair.Key;
-			if (FPackageName::IsScriptPackage(WriteToString<256>(PackageName)))
-			{
-				continue;
-			}
-			FIterativelySkippedPackageUpdateData& UpdateData = PreviousPackagesToUpdate.FindOrAdd(PackageName);
-			bool bGenerated = false;
-
-			UpdateData.AssetDatas.Reserve(InPreviousState->NumAssetsByPackageName(PackageName));
-			InPreviousState->EnumerateAssetsByPackageName(PackageName, [&bGenerated, &UpdateData](const FAssetData* AssetData)
-				{
-					bGenerated |= (AssetData->PackageFlags & PKG_CookGenerated) != 0;
-					UpdateData.AssetDatas.Emplace(*AssetData);
-					return true; // Keep iterating
-				});
-			UpdateData.PackageData = *Pair.Value;
-
-			// Keep the dependencies and referencers of generated packages
-			if (bGenerated)
-			{
-				FAssetIdentifier PackageIdentifier(PackageName);
-				InPreviousState->GetDependencies(PackageIdentifier, UpdateData.PackageDependencies, UE::AssetRegistry::EDependencyCategory::Package);
-				InPreviousState->GetReferencers(PackageIdentifier, UpdateData.PackageReferencers, UE::AssetRegistry::EDependencyCategory::Package);
-			}
-		}
-	}
+	check(InPreviousState);
+	this->State = MoveTemp(*InPreviousState);
 }
 
 void FAssetRegistryGenerator::InjectEncryptionData(FAssetRegistryState& TargetState)
@@ -1208,40 +1176,6 @@ FAssetPackageData* FAssetRegistryGenerator::GetAssetPackageData(const FName& Pac
 	return State.CreateOrGetAssetPackageData(PackageName);
 }
 
-void FAssetRegistryGenerator::UpdateKeptPackages(TSet<FName>& InOutAllPackages)
-{
-	for (TPair<FName, FIterativelySkippedPackageUpdateData>& Pair : PreviousPackagesToUpdate)
-	{
-		for (FAssetData& PreviousAssetData : Pair.Value.AssetDatas)
-		{
-			State.UpdateAssetData(MoveTemp(PreviousAssetData), true /* bCreateIfNotExists */);
-		}
-		*State.CreateOrGetAssetPackageData(Pair.Key) = MoveTemp(Pair.Value.PackageData);
-
-		if (!Pair.Value.PackageDependencies.IsEmpty())
-		{
-			State.AddDependencies(FAssetIdentifier(Pair.Key), Pair.Value.PackageDependencies);
-		}
-		if (!Pair.Value.PackageReferencers.IsEmpty())
-		{
-			State.AddReferencers(FAssetIdentifier(Pair.Key), Pair.Value.PackageReferencers);
-		}
-
-		// Keep each of currently unreferenced but previously referenced (or previously development-only)
-		// packages from an earlier incremental cook in our development AssetRegistry, but not in the list
-		// of referenced packages for the current cook.
-		InOutAllPackages.Add(Pair.Key); // May already be present
-	}
-	PreviousPackagesToUpdate.Empty();
-}
-
-TArray<FName> FAssetRegistryGenerator::GetPreviousIncrementalCookPackages()
-{
-	TArray<FName> PackageNames;
-	PreviousPackagesToUpdate.GetKeys(PackageNames);
-	return PackageNames;
-}
-
 TMap<int32, FString> FAssetRegistryGenerator::GetPakChunkIdToStringOverrideMap()
 {
 	TMap<int32, FString> ChunkIdStringOverride;
@@ -1364,36 +1298,9 @@ void FAssetRegistryGenerator::UpdateCollectionAssetData()
 	}
 }
 
-void FAssetRegistryGenerator::Initialize(bool bInitializeFromExisting,
-	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
+void FAssetRegistryGenerator::Initialize()
 {
-	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-
-	if (bInitializeFromExisting)
-	{
-		// If the asset registry is still doing its background scan, we need to wait for it to finish and tick it so that the results are flushed out
-		AssetRegistry.WaitForCompletion();
-		ensureMsgf(!AssetRegistry.IsLoadingAssets(), TEXT("Cannot initialize asset registry generator while asset registry is still scanning source assets "));
-
-		bClonedGlobalAssetRegistry = true;
-		AssetRegistry.InitializeTemporaryAssetRegistryState(State, DevelopmentSaveOptions);
-	}
-
 	FGameDelegates::Get().GetAssignLayerChunkDelegate() = FAssignLayerChunkDelegate::CreateStatic(AssignLayerChunkDelegate);
-}
-
-void FAssetRegistryGenerator::CloneGlobalAssetRegistryFilteredByPreviousState(const FAssetRegistryState& PreviousState,
-	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
-{
-	TSet<FName> KeepPackages;
-	const TMap<FName, const FAssetPackageData*> &PreviousPackageDatas = PreviousState.GetAssetPackageDataMap();
-	KeepPackages.Reserve(PreviousPackageDatas.Num());
-	for (const TPair<FName, const FAssetPackageData*>& Pair : PreviousPackageDatas)
-	{
-		KeepPackages.Add(Pair.Key);
-	}
-	AssetRegistry.InitializeTemporaryAssetRegistryState(State, DevelopmentSaveOptions,
-		false /* bRefreshExisting */, KeepPackages);
 }
 
 static UE::Cook::ECookResult DiskSizeToCookResult(int64 DiskSize)
@@ -1424,14 +1331,17 @@ static int64 CookResultToDiskSize(UE::Cook::ECookResult CookResult)
 void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifferenceOptions& Options,
 	const FAssetRegistryState& PreviousState, FAssetRegistryDifference& OutDifference)
 {
+	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
+
 	TArray<FName> ModifiedScriptPackages;
 	const TMap<FName, const FAssetPackageData*>& PreviousAssetPackageDataMap = PreviousState.GetAssetPackageDataMap();
 	OutDifference.Packages.Reserve(PreviousAssetPackageDataMap.Num());
 
-	for (const TPair<FName, const FAssetPackageData*>& PackagePair : State.GetAssetPackageDataMap())
+	AssetRegistry.EnumerateAllPackages(
+		[this, &Options, &PreviousAssetPackageDataMap, &OutDifference]
+		(FName PackageName, const FAssetPackageData& CurrentPackageDataRef)
 	{
-		FName PackageName = PackagePair.Key;
-		const FAssetPackageData* CurrentPackageData = PackagePair.Value;
+		const FAssetPackageData* CurrentPackageData = &CurrentPackageDataRef;
 		const FAssetPackageData* PreviousPackageData = PreviousAssetPackageDataMap.FindRef(PackageName);
 
 		if (!PreviousPackageData)
@@ -1485,13 +1395,14 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 				OutDifference.Packages.Add(PackageName, EDifference::ModifiedCooked);
 			}
 		}
-	}
+	});
 
 	for (const TPair<FName, const FAssetPackageData*>& PackagePair : PreviousAssetPackageDataMap)
 	{
 		FName PackageName = PackagePair.Key;
 		const FAssetPackageData* PreviousPackageData = PackagePair.Value;
-		const FAssetPackageData* CurrentPackageData = State.GetAssetPackageData(PackageName);
+		TOptional<FAssetPackageData> CurrentPackageDataCopy = AssetRegistry.GetAssetPackageDataCopy(PackageName);
+		const FAssetPackageData* CurrentPackageData = CurrentPackageDataCopy.GetPtrOrNull();
 
 		if (!CurrentPackageData)
 		{
@@ -1503,7 +1414,8 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 			if (!GeneratorName.IsNone())
 			{
 				// Keep track of all generators and their list of generated
-				const FAssetPackageData* GeneratorData = State.GetAssetPackageData(GeneratorName);
+				TOptional<FAssetPackageData> GeneratorDataCopy = AssetRegistry.GetAssetPackageDataCopy(GeneratorName);
+				const FAssetPackageData* GeneratorData = GeneratorDataCopy.GetPtrOrNull();
 				if (!GeneratorData)
 				{
 					// Mark it as removed; it will be regenerated when the Generator cooks
@@ -1573,7 +1485,7 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 		}
 
 		TSet<FName> Visited;
-		Visited.Reserve(State.GetNumPackages());
+		Visited.Reserve(PreviousState.GetNumPackages());
 		for (FName PackageName : VisitStack)
 		{
 			Visited.Add(PackageName);
@@ -1583,12 +1495,13 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 			FName ModifiedPackage = VisitStack.Pop(EAllowShrinking::No);
 			FString ModifiedPackageLeafName;
 
-			// Read referencers from the current state. If there are referencers in the old state that are not in the
-			// current state, then they must have changed themselves and so are already in the modified set.
+			// Read referencers from the current global assetregistry. If there are referencers in the old state that are not in the
+			// current assetregistry, then they must have changed themselves and so are already in the modified set.
 			TArray<FAssetIdentifier> Referencers;
-			State.GetReferencers(ModifiedPackage, Referencers, UE::AssetRegistry::EDependencyCategory::Package,
+			FAssetIdentifier ModifiedPackageAssetId(ModifiedPackage);
+			AssetRegistry.GetReferencers(ModifiedPackageAssetId, Referencers, UE::AssetRegistry::EDependencyCategory::Package,
 				UE::AssetRegistry::EDependencyQuery::Hard);
-			State.GetReferencers(ModifiedPackage, Referencers, UE::AssetRegistry::EDependencyCategory::Package,
+			AssetRegistry.GetReferencers(ModifiedPackageAssetId, Referencers, UE::AssetRegistry::EDependencyCategory::Package,
 				UE::AssetRegistry::EDependencyQuery::Build);
 
 			for (const FAssetIdentifier& Referencer : Referencers)
@@ -1643,7 +1556,7 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 				}
 
 				// Convert this Referencer to modified. We do not need to handle Removed differences, because we found
-				// it in the current state's dependency tree and so it can not be a Removed difference.
+				// it in the current assetregistry's dependency tree and so it can not be a Removed difference.
 				switch (*ReferencerDifference)
 				{
 				case EDifference::IdenticalCooked: *ReferencerDifference = EDifference::ModifiedCooked; break;
@@ -1736,48 +1649,52 @@ FName FAssetRegistryGenerator::GetGeneratorPackage(FName PackageName, const FAss
 	return Dependency.AssetId.PackageName;
 }
 
-void FAssetRegistryGenerator::ComputePackageRemovals(const FAssetRegistryState& PreviousState, TArray<FName>& OutRemovedPackages,
+void FAssetRegistryGenerator::ReportGeneratorPackages(const FAssetRegistryState& PreviousState,
 	TMap<FName, FGeneratorPackageInfo>& OutGeneratorPackages, int32& OutNumNeverCookPlaceHolderPackages)
 {
+	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
+
 	OutGeneratorPackages.Reset();
 	OutNumNeverCookPlaceHolderPackages = 0;
-	TSet<FName> RemovedPackageSet;
 
 	for (const TPair<FName, const FAssetPackageData*>& PackagePair : PreviousState.GetAssetPackageDataMap())
 	{
 		FName PackageName = PackagePair.Key;
 		const FAssetPackageData* PreviousPackageData = PackagePair.Value;
-		const FAssetPackageData* CurrentPackageData = State.GetAssetPackageData(PackageName);
-		if (!CurrentPackageData)
-		{
-			// If it's a generated package, never mark it as removed (that can only be handled by the generator)
-			// Mark it as modified if its generator or any of its dependencies are modified.
-			bool bGenerated = false;
-			PreviousState.EnumerateAssetsByPackageName(PackageName, [&bGenerated](const FAssetData* AssetData)
-				{
-					bGenerated = (AssetData->PackageFlags & PKG_CookGenerated) != 0;
-					return false; // stop iterating
-				});
-			if (bGenerated)
+		bool bGenerated = false;
+		PreviousState.EnumerateAssetsByPackageName(PackageName, [&bGenerated](const FAssetData* AssetData)
 			{
-				TArray<FAssetIdentifier> Referencers;
-				PreviousState.GetReferencers(FAssetIdentifier(PackageName), Referencers, UE::AssetRegistry::EDependencyCategory::Package);
-				FName GeneratorName = Referencers.Num() == 1 ? Referencers[0].PackageName : NAME_None;
-				const FAssetPackageData* GeneratorData = !GeneratorName.IsNone() ? State.GetAssetPackageData(GeneratorName) : nullptr;
-				if (!GeneratorData)
+				bGenerated = (AssetData->PackageFlags & PKG_CookGenerated) != 0;
+				return false; // stop iterating
+			});
+		if (bGenerated)
+		{
+			// A generated package is always referenced by its generator, and it might be referenced by its fellow generated
+			// packages. Look in its referencers for a non-generated package, and assume that is the generator.
+			TArray<FAssetIdentifier> Referencers;
+			PreviousState.GetReferencers(FAssetIdentifier(PackageName), Referencers,
+				UE::AssetRegistry::EDependencyCategory::Package);
+			for (TArray<FAssetIdentifier>::TIterator ReferencerIter(Referencers); ReferencerIter; ++ReferencerIter)
+			{
+				bool bReferencerIsGenerated = false;
+				PreviousState.EnumerateAssetsByPackageName(ReferencerIter->PackageName,
+					[&bReferencerIsGenerated](const FAssetData* AssetData)
+					{
+						bReferencerIsGenerated = (AssetData->PackageFlags & PKG_CookGenerated) != 0;
+						return false; // stop iterating
+					});
+				if (bReferencerIsGenerated)
 				{
-					// Mark it as removed; it will be regenerated when the Generator cooks
-					RemovedPackageSet.Add(PackageName);
-				}
-				else
-				{
-					OutGeneratorPackages.FindOrAdd(GeneratorName).Generated.Add(PackageName,
-						CopyAssetPackageDataForIncrementalCook(*PreviousPackageData));
+					ReferencerIter.RemoveCurrent();
 				}
 			}
-			else
+			FName GeneratorName = Referencers.Num() == 1 ? Referencers[0].PackageName : NAME_None;
+			const FAssetPackageData* GeneratorData = !GeneratorName.IsNone()
+				? PreviousState.GetAssetPackageData(GeneratorName) : nullptr;
+			if (GeneratorData)
 			{
-				RemovedPackageSet.Add(PackageName);
+				OutGeneratorPackages.FindOrAdd(GeneratorName).Generated.Add(PackageName,
+					CopyAssetPackageDataForIncrementalCook(*PreviousPackageData));
 			}
 		}
 		if (PreviousPackageData->DiskSize < 0)
@@ -1789,22 +1706,159 @@ void FAssetRegistryGenerator::ComputePackageRemovals(const FAssetRegistryState& 
 			}
 		}
 	}
+}
 
-	// If a Generator package has been removed, remove all its generated packages
-	for (TMap<FName, FGeneratorPackageInfo>::TIterator Iter(OutGeneratorPackages); Iter; ++Iter)
+void FAssetRegistryGenerator::RemoveStalePackages(
+	const TMap<FName, UE::Cook::Artifact::FOplogPackageData>& OplogPackages)
+{
+	using namespace UE::Cook;
+
+	TStringBuilder<256> PackageNameStr;
+
+	// Delete stale script packages. We know which script packages are stale immediately, no LastReferencedDate timeout
+	// required,by looking for them in the current editor binary.
+	TSet<FAssetIdentifier> StaleScriptPackages;
+	for (const TPair<FName, const FAssetPackageData*>& Pair : State.GetAssetPackageDataMap())
 	{
-		FName GeneratorName = Iter->Key;
-		if (RemovedPackageSet.Contains(GeneratorName))
+		PackageNameStr.Reset();
+		PackageNameStr << Pair.Key;
+		if (FPackageName::IsScriptPackage(PackageNameStr))
 		{
-			for (const TPair<FName, FAssetPackageData>& Generated : Iter->Value.Generated)
+			if (!FindPackage(nullptr, *PackageNameStr))
 			{
-				RemovedPackageSet.Add(Generated.Key);
+				StaleScriptPackages.Add(FAssetIdentifier(Pair.Key));
 			}
-			Iter.RemoveCurrent();
 		}
 	}
+	if (!StaleScriptPackages.IsEmpty())
+	{
+		State.RemovePackageDatas(StaleScriptPackages);
+		State.RemoveDependsNodes(StaleScriptPackages);
+	}
 
-	OutRemovedPackages = RemovedPackageSet.Array();
+	// Delete stale content packages: if the PackageWriter removed them from the oplog for staleness then we need
+	// to remove them from AssetRegistry is well.
+	TArray<FAssetData*> RemoveDatas;
+	for (const TPair<FName, const FAssetPackageData*>& Pair : State.GetAssetPackageDataMap())
+	{
+		FName PackageName = Pair.Key;
+		const FAssetPackageData* PackageData = Pair.Value;
+
+		// TODO: NeverCookPlaceholders were accidentally stripped from the AssetRegistry by CL 38685901 to support
+		// build dependencies in the oplog; that changelist dropped them from the list of IgnorePackageDatas passed
+		// into the AssetRegistryGenerator to keep for the DevelopmentAssetRegistry.
+		// Culling of data from the DevelopmentAssetRegistry now only occurs here, so if we change this function to
+		// keep NeverCookPlaceholders, we will change the behavior back to keeping them in the AssetRegistry. This
+		// might no longer be needed. Investigate and enable or delete this block.
+		static volatile bool bKeepNeverCookPlaceholders = false;
+		if (bKeepNeverCookPlaceholders)
+		{
+			// Special case: NeverCookPlaceholders are not culled, because they are never put into the Oplog.
+			// TODO: Need to add some way to cull stale NeverCookPlaceholders; add NeverCookPlaceholders to
+			// the oplog?
+			if (PackageData->DiskSize < 0)
+			{
+				ECookResult CookResult = DiskSizeToCookResult(PackageData->DiskSize);
+				if (CookResult == ECookResult::NeverCookPlaceholder)
+				{
+					continue;
+				}
+			}
+		}
+		if (!OplogPackages.Contains(PackageName))
+		{
+			State.EnumerateMutableAssetsByPackageName(PackageName, [&RemoveDatas](FAssetData* AssetData)
+				{
+					RemoveDatas.Add(AssetData);
+					return true; // keep enumerating
+				});
+		}
+	}
+	if (!RemoveDatas.IsEmpty())
+	{
+		TBitArray<FDefaultBitArrayAllocator> bRemoved;
+		TBitArray<FDefaultBitArrayAllocator> bRemovedDependencyData;
+		bRemoved.SetNumUninitialized(RemoveDatas.Num());
+		bRemovedDependencyData.SetNumUninitialized(RemoveDatas.Num());
+		State.RemoveAssetDatas(RemoveDatas, true /* bRemoveDependencyData */, bRemoved, bRemovedDependencyData);
+	}
+}
+
+void FAssetRegistryGenerator::AddGlobalsToCookedAssetRegistry(UCookOnTheFlyServer& COTFS)
+{
+	const bool bCookingDLC = COTFS.IsCookingDLC();
+	TStringBuilder<256> PackageNameStr;
+
+	// Script packages: add Script packages from global assetregistry.
+	// This addition of script packages is possibly no longer used, we include it for now as a legacy behavior.
+	// We also take advantage of it in RemoveStalePackages to find all the stale /Script depends nodes.
+
+	// Copy /Script PackageDatas from the current global AssetRegistry
+	// DLC cooks skip this behavior to save time.
+	if (!bCookingDLC)
+	{
+		AssetRegistry.EnumerateAllPackages([this, &PackageNameStr](FName PackageName, const FAssetPackageData& PackageData)
+			{
+				PackageNameStr.Reset();
+				PackageNameStr << PackageName;
+				if (FPackageName::IsScriptPackage(PackageNameStr))
+				{
+					*State.CreateOrGetAssetPackageData(PackageName) = PackageData;
+				}
+			});
+	}
+
+	// DependsNodes: 1) Remove dependencies to unrecorded assets. We copied dependencies for recorded assets from the
+	// global assetregistry, but the targets of those dependencies could have included assets that were not cooked
+	// (in this session or even in previous incremental cooks) because they are editoronly or NeverCook.
+	
+	// DependsNodes: 2) Manage Dependencies: add in manage dependenciesfrom the global AssetRegistry, and remove
+	// any stale PrimaryAsset values from previous cooks. Mange dependencies are used by some editor tools that
+	// analyze the cooked assetregistry such as AssetManagerEditorModule.
+	TSet<FAssetIdentifier> RemoveNodes;
+	for (TPair<FAssetIdentifier, FDependsNode*>& Pair : State.CachedDependsNodes)
+	{
+		const FAssetIdentifier& Id = Pair.Key;
+		if (Id.IsValue())
+		{
+			// DependsNode for a SearchableName, keep it.
+		}
+		else if (Id.PrimaryAssetType.IsValid())
+		{
+			// DependsNode for a PrimaryAsset, remove it (to be added back below).
+			RemoveNodes.Add(Pair.Key);
+		}
+		else if (Id.IsPackage())
+		{
+			// DependsNode for a Package. Either /Script or content. Keep the dependsnode for either type if and only
+			// if we have a PackageAssetData for it.
+			if (!State.CachedPackageData.Contains(Id.PackageName))
+			{
+				RemoveNodes.Add(Id);
+			}
+		}
+		else if (!Id.PackageName.IsNone() && !Id.ObjectName.IsNone())
+		{
+			// A DependsNode to an object within a package. Invalid, remove it.
+			RemoveNodes.Add(Id);
+		}
+		else
+		{
+			// Invalid depends node with all fields == NAME_None; remove it
+			RemoveNodes.Add(Id);
+		}
+	}
+	if (!RemoveNodes.IsEmpty())
+	{
+		State.RemoveDependsNodes(RemoveNodes, FAssetRegistryState::ERemoveDependsFlags::RemoveOrphans);
+	}
+
+	// Copy Manage dependencies from the current global AssetRegistry.
+	// DLC cooks skip this behavior to save time.
+	if (!bCookingDLC)
+	{
+		AssetRegistry.CopyManageDependenciesToState(State);
+	}
 }
 
 void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages,
@@ -1827,18 +1881,6 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 	else
 	{
 		bGenerateChunks = ShouldPlatformGenerateStreamingInstallManifest(TargetPlatform);
-	}
-
-	TSet<FName> AllPackages;
-	AllPackages.Append(CookedPackages);
-	AllPackages.Append(DevelopmentOnlyPackages);
-
-	// Possibly apply previous AssetData and AssetPackageData for packages kept from a previous cook
-	UpdateKeptPackages(AllPackages);
-
-	// Prune our asset registry to union of cooked + dev only + (previously cooked or dev only)
-	{
-		State.PruneAssetData(AllPackages, TSet<FName>(), TSet<int32>(), DevelopmentSaveOptions);
 	}
 
 	// Development only packages should have been marked via UpdateAssetRegistryData with a negative size indicating why they were not cooked 
@@ -2928,8 +2970,6 @@ UE::Cook::FAssetRegistryPackageMessage FAssetRegistryGenerator::RecordUpdateAsse
 
 void FAssetRegistryGenerator::StoreUpdateAssetRegistryData(FName PackageName, UE::Cook::FAssetRegistryPackageMessage&& Message)
 {
-	PreviousPackagesToUpdate.Remove(PackageName);
-
 	// Copy latest data for all Assets in the package into the cooked registry. This should be done even
 	// if not successful so that editor-only packages are recorded as well.
 	for (FAssetData& AssetData : Message.AssetDatas)
@@ -2942,18 +2982,17 @@ void FAssetRegistryGenerator::StoreUpdateAssetRegistryData(FName PackageName, UE
 
 	// Copy AssetPackageData and Dependencies
 	FAssetPackageData* AssetPackageData = GetAssetPackageData(PackageName);
-	if (!bClonedGlobalAssetRegistry)
+	// Copy the Dependencies and PackageData from the global AssetRegistry
+	TOptional<FAssetPackageData> GlobalPackageData = AssetRegistry.GetAssetPackageDataCopy(PackageName);
+	if (GlobalPackageData)
 	{
-		// Copy the Dependencies and PackageData from the global AssetRegistry
-		TOptional<FAssetPackageData> GlobalPackageData = AssetRegistry.GetAssetPackageDataCopy(PackageName);
-		if (GlobalPackageData)
-		{
-			*AssetPackageData = MoveTemp(*GlobalPackageData);
-		}
-		TArray<FAssetDependency> GlobalDependencies;
-		AssetRegistry.GetDependencies(PackageName, GlobalDependencies, UE::AssetRegistry::EDependencyCategory::All);
-		State.SetDependencies(FAssetIdentifier(PackageName), GlobalDependencies, UE::AssetRegistry::EDependencyCategory::All);
+		*AssetPackageData = MoveTemp(*GlobalPackageData);
 	}
+	TArray<FAssetDependency> GlobalDependencies;
+	AssetRegistry.GetDependencies(PackageName, GlobalDependencies, UE::AssetRegistry::EDependencyCategory::All);
+	State.SetDependencies(FAssetIdentifier(PackageName), GlobalDependencies, UE::AssetRegistry::EDependencyCategory::All);
+
+	// Override the global AssetRegistry's data with the data discovered during save
 	if (Message.OverrideAssetPackageData)
 	{
 		// Generated packages pass in their own AssetPackageData

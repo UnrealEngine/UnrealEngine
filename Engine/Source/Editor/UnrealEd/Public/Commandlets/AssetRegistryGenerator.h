@@ -8,6 +8,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CookArtifact.h"
 #include "Cooker/MPCollector.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/Optional.h"
@@ -48,24 +49,9 @@ public:
 	 */
 	~FAssetRegistryGenerator();
 
-	/**
-	 * Initializes manifest generator - creates manifest lists, hooks up delegates.
-	 */
-	void Initialize(bool bInitializeFromExisting, const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
-	/**
-	 * Used by DLC which does not Clone the entire global AR. Copies data from the global assetregistry
-	 * for all packages present in the previous AssetRegistry
-	 */
-	void CloneGlobalAssetRegistryFilteredByPreviousState(const FAssetRegistryState& PreviousState,
-		const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
+	void Initialize();
 
 	const ITargetPlatform* GetTargetPlatform() const { return TargetPlatform; }
-
-	/**
-	 * Whether *this cloned the global the AssetRegistry during its construction.
-	 * If false, package data must be copied during UpdataAssetRegistryData.
-	 */
-	bool HasClonedGlobalAssetRegistry() const { return bClonedGlobalAssetRegistry; }
 
 	/**
 	 * Options when computing the differences between current and previous state.
@@ -142,15 +128,21 @@ public:
 	void ComputePackageDifferences(const FComputeDifferenceOptions& Options, const FAssetRegistryState& PreviousState, 
 		FAssetRegistryDifference& OutDifference);
 
-	/** Computes just the list of packages in the PreviousState that no longer exist in the current state. */
-	void ComputePackageRemovals(const FAssetRegistryState& PreviousState, TArray<FName>& OutRemovedPackages,
+	/** Reads Generator packages and other cooking data from the previous incrementalcook's DevelopmentAssetRegistry. */
+	void ReportGeneratorPackages(const FAssetRegistryState& PreviousState,
 		TMap<FName, FGeneratorPackageInfo>& OutGeneratorPackages, int32& OutNumNeverCookPlaceHolderPackages);
 
 	/**
-	 * Return the list of packages from Previous IncrementalCooks the Generator received from the PackageWriter during
-	 * StartCookByTheBook.
+	 * Given the list of packages still in the oplog, remove any packages from the AssetRegistryState that are no longer
+	 * in the oplog (they were not referenced in the current session and were pruned for being too old or invalid).
 	 */
-	TArray<FName> GetPreviousIncrementalCookPackages();
+	void RemoveStalePackages(const TMap<FName, UE::Cook::Artifact::FOplogPackageData>& OplogPackages);
+
+	/**
+	 * Add or update data in the generated AssetRegistry for non-package data such as management references from
+	 * PrimaryAssets and /Script PackageDatas.
+	 */
+	void AddGlobalsToCookedAssetRegistry(UCookOnTheFlyServer& COTFS);
 
 	/**
 	 * FinalizeChunkIDs 
@@ -294,16 +286,6 @@ private:
 	 */
 	bool UpdateAssetPackageFlags(const FName& PackageName, const uint32 PackageFlags);
 
-	/**
-	 * Updates AssetData with previous TagsAndValues, and updates PackageData values with previous PackageData,
-	 * for all packages kept from a previous cook.
-	 * 
-	 * InOutAllPackages: Initially contains the list of packages that were referenced in the current cook. The function
-	 * appends to it to also include any packages that were present in a previous incremental cook so that we can keep
-	 * the information for them in case they are referenced again in a later cook.
-	 */
-	void UpdateKeptPackages(TSet<FName>& InOutAllPackages);
-
 	static UE::Cook::FAssetRegistryPackageMessage RecordUpdateAssetRegistryData(FName PackageName,
 		const ITargetPlatform* TargetPlatform, UE::Cook::ECookResult CookResult,
 		FSavePackageResultStruct* SavePackageResult,
@@ -320,7 +302,7 @@ private:
 		const FAssetPackageData& CurrentPackageData, const FAssetPackageData& PreviousPackageData);
 	/**
 	 * When copying AssetPackageData from the previous saved development assetregistry into the
-	 * FGeneratorPackageInfo returned from ComputePackageRemovals that are used for incremental cook,
+	 * FGeneratorPackageInfo returned from ComputePackageDifferences that are used for incremental cook,
 	 * we only need a subset of the data; we skip copying the portions we don't need to improve performance.
 	 */
 	static FAssetPackageData CopyAssetPackageDataForIncrementalCook(const FAssetPackageData& Source);
@@ -328,14 +310,6 @@ private:
 	/** State of the asset registry that is being built for this platform */
 	FAssetRegistryState State;
 	
-	struct FIterativelySkippedPackageUpdateData
-	{
-		TArray<FAssetData> AssetDatas;
-		FAssetPackageData PackageData;
-		TArray<FAssetDependency> PackageDependencies;
-		TArray<FAssetDependency> PackageReferencers;
-	};
-	TMap<FName, FIterativelySkippedPackageUpdateData> PreviousPackagesToUpdate;
 	/** Map of Package name to Sandbox Paths */
 	typedef TMap<FName, FString> FChunkPackageSet;
 	/** Holds a reference to asset registry */
@@ -350,7 +324,6 @@ private:
 	TSet<FName> PackagesContainingMaps;
 	/** Should the chunks be generated or only asset registry */
 	bool bGenerateChunks;
-	bool bClonedGlobalAssetRegistry;
 	/** Highest chunk id, being used for geneating dependency tree */
 	int32 HighestChunkId;
 	/** Array of Maps with chunks<->packages assignments */

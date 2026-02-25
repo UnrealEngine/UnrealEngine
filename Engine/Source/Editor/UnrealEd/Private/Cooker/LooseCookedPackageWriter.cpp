@@ -341,102 +341,68 @@ void FLooseCookedPackageWriter::EndCook(const FCookInfo& Info)
 	}
 }
 
-TUniquePtr<FAssetRegistryState> FLooseCookedPackageWriter::LoadPreviousAssetRegistry()
+void FLooseCookedPackageWriter::PopulateOplog(const FAssetRegistryState& PreviousState, int32& OutNumPackagesInOplog)
 {
-	// Report files from the shared build if the option is set
-	FString PreviousAssetRegistryFile;
-	if (bLegacyIterativeSharedBuild)
-	{
-		// clean the sandbox
-		DeleteSandboxDirectory();
-		PreviousAssetRegistryFile = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("SharedIterativeBuild"),
-			*TargetPlatform.PlatformName(), TEXT("Metadata"), GetDevelopmentAssetRegistryFilename());
-	}
-	else
-	{
-		PreviousAssetRegistryFile = FPaths::Combine(MetadataDirectoryPath, GetDevelopmentAssetRegistryFilename());
-	}
-
 	PackageNameToCookedFiles.Reset();
-
-	TUniquePtr<FArchive> Reader(CookArtifactReader->CreateFileReader(*PreviousAssetRegistryFile));
-	if (!Reader)
-	{ 
-		RemoveCookedPackages();
-		return TUniquePtr<FAssetRegistryState>();
-	}
-
-	TUniquePtr<FAssetRegistryState> PreviousState = MakeUnique<FAssetRegistryState>();
-	PreviousState->Load(*Reader);
 
 	// If we are legacyiterative from a shared build the cooked files do not exist in the local cooked directory;
 	// we assume they are packaged in the pak file (which we don't want to extract to confirm) and keep them all.
 	if (!bLegacyIterativeSharedBuild)
 	{
-		// For regular iteration, remove each SuccessfulSave cooked file from the PreviousState if it no longer exists
-		// in the cooked directory. Keep the FailedSave previous cook packages; we don't expect them to exist on disk.
-		// Also, remove from the registry and from disk the cooked files that no longer exist in the editor.
+		// Remove from disk the cooked files that no longer exist in the editor.
 		GetAllCookedFiles();
-		TSet<FName> RemoveFromRegistry;
 		TSet<FName> RemoveFromDisk;
-		RemoveFromDisk.Reserve(PackageNameToCookedFiles.Num());
-		for (TPair<FName, TArray<FString>>& Pair : PackageNameToCookedFiles)
-		{
-			RemoveFromDisk.Add(Pair.Key);
-		}
 		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-		for (const TPair<FName, const FAssetPackageData*>& Pair : PreviousState->GetAssetPackageDataMap())
+		for (const TPair<FName, TArray<FString>>& Pair : PackageNameToCookedFiles)
 		{
 			FName PackageName = Pair.Key;
-			bool bCurrentPackageExists = AssetRegistry.DoesPackageExistOnDisk(PackageName);
 
-			bool bNoLongerExistsInEditor = false;
-			bool bIsScriptPackage = FPackageName::IsScriptPackage(WriteToString<256>(PackageName));
-			if (!bCurrentPackageExists)
+			if (!AssetRegistry.DoesPackageExistOnDisk(PackageName))
 			{
-				// Script and generated packages do not exist uncooked
-				// Check that the package is not an exception before removing from cooked
-				bool bIsCookedOnly = bIsScriptPackage;
+				// Check that the package is not an exception before removing from cooked.
+				// Generated packages do not exist uncooked.
+				bool bIsCookedOnly = false;
+				PreviousState.EnumerateAssetsByPackageName(PackageName, [&bIsCookedOnly](const FAssetData* AssetData)
+					{
+						bIsCookedOnly |= !!(AssetData->PackageFlags & PKG_CookGenerated);
+						return true; // Keep iterating
+					});
 				if (!bIsCookedOnly)
 				{
-					PreviousState->EnumerateAssetsByPackageName(PackageName, [&bIsCookedOnly](const FAssetData* AssetData)
-						{
-							bIsCookedOnly |= !!(AssetData->PackageFlags & PKG_CookGenerated);
-							return true; // Keep iterating
-						});
-				}
-				bNoLongerExistsInEditor = !bIsCookedOnly;
-			}
-			if (bNoLongerExistsInEditor)
-			{
-				// Remove package from both disk and registry
-				// Keep its RemoveFromDisk entry
-				RemoveFromRegistry.Add(PackageName); // Add a RemoveFromRegistry entry
-			}
-			else
-			{
-				// Keep package on disk if it exists. Keep package in registry if it exists on disk or was a FailedSave.
-				bool bExistsOnDisk = (RemoveFromDisk.Remove(PackageName) == 1); // Remove its RemoveFromDisk entry
-				const FAssetPackageData* PackageData = Pair.Value;
-				if (!bExistsOnDisk && PackageData->DiskSize >= 0 && !bIsScriptPackage)
-				{
-					// Add RemoveFromRegistry entry if it didn't exist on disk and is a SuccessfulSave package
-					RemoveFromRegistry.Add(PackageName);
+					RemoveFromDisk.Add(PackageName);
 				}
 			}
-		}
-
-		if (RemoveFromRegistry.Num())
-		{
-			PreviousState->PruneAssetData(TSet<FName>(), RemoveFromRegistry, FAssetRegistrySerializationOptions());
 		}
 		if (RemoveFromDisk.Num())
 		{
 			RemoveCookedPackagesByPackageName(RemoveFromDisk.Array(), true /* bRemoveRecords */);
 		}
+		OutNumPackagesInOplog = PackageNameToCookedFiles.Num();
 	}
+	else
+	{
+		// Clean the sandbox, since we are getting files from the SharedBuild location rather than from the local cook
+		// directory.
+		DeleteSandboxDirectory();
+		// If we are legacyiterative from a shared build the cooked files do not exist in the local cooked directory;
+		// we assume they are packaged in the pak file (which we don't want to extract to confirm) and keep them all.
+		OutNumPackagesInOplog = PreviousState.GetNumPackages();
+	}
+}
 
-	return PreviousState;
+void FLooseCookedPackageWriter::UpdateLastReferenceDateAndPruneStaleOps(
+	UE::Cook::Artifact::FUpdateOplogPackagesContext& OplogContext)
+{
+	// LooseCookedPackageWriter does not support setting LastReferenceDate and pruning stale ops; it only does
+	// pruning based on packages that no longer exist in editor. That more limited pruning was already done in
+	// PopulateOplog.
+}
+
+TArray<FName> FLooseCookedPackageWriter::GetOplogPackageNames()
+{
+	TArray<FName> Result;
+	PackageNameToCookedFiles.GenerateKeyArray(Result);
+	return Result;
 }
 
 FCbObject FLooseCookedPackageWriter::GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey)

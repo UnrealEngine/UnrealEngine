@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "IO/IoDispatcher.h"
@@ -25,6 +26,7 @@ class ICookedPackageWriter;
 class IPackageStoreWriter;
 class UObject;
 namespace UE::Cook { class IDeterminismHelper; }
+namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 struct FPackageStoreEntryResource;
 struct FSavePackageArgs;
 struct FSavePackageResultStruct;
@@ -414,12 +416,26 @@ public:
 	virtual void EndCook(const FCookInfo& Info) = 0;
 
 	/**
-	 * Returns an AssetRegistry describing the previous cook results. This doesn't mean a cook saved off
-	 * to another directory - it means the AssetRegistry that's living in the directory we are about
-	 * to cook in to.
+	 * Called from UCookOnTheFlyServer::PopulateCookedPackages. Load the oplog of previously cooked packages, if not
+	 * already done, and return the number of them.
 	 */
-	virtual TUniquePtr<FAssetRegistryState> LoadPreviousAssetRegistry() = 0;
-
+	virtual void PopulateOplog(const FAssetRegistryState& PreviousState, int32& OutNumPackagesInOplog) = 0;
+	/**
+	 * Called during CookByTheBookFinished. Remove Ops from the Oplog that have not been referenced recently
+	 * and should be removed to save space in the oplog and in artifacts that cache data about packages.
+	 * 
+	 * @param OplogContext Information that describes which packages were cooked or their previously cooked op
+	 *        inspected (by e.g. incremental cook) in the current cook. The PackageWriter should update the
+	 *        LastReferencedDate for these packages before checking for ops that have not recently been referenced.
+	 */
+	virtual void UpdateLastReferenceDateAndPruneStaleOps(
+		UE::Cook::Artifact::FUpdateOplogPackagesContext& OplogContext) = 0;
+	/**
+	 * Called during CookByTheBookFinished, after UpdateLastReferenceDateAndPruneStaleOps. Return the list of all
+	 * packages that have cooked data from the current or previous cooks. CookArtifacts use this to cull their data
+	 * when previously cooked packages are pruned.
+	 */
+	virtual TArray<FName> GetOplogPackageNames() = 0;
 	/**
 	 * Returns an Attachment that was previously commited for the given PackageName.
 	 * Returns an empty object if not found.
