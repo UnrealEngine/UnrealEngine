@@ -974,9 +974,10 @@ void FHierarchyPropertyCategoryBuilder::GenerateChildContent(IDetailChildrenBuil
 	
 	for (const UPropertyBagHierarchyProperty* ContainedHierarchyProperty : ContainedProperties)
 	{
-		if (OwningDetails.Pin()->GetHierarchyPropertyHandleMap().Contains(ContainedHierarchyProperty))
+		TObjectKey<const UPropertyBagHierarchyProperty> Key(ContainedHierarchyProperty);
+		if (const TSharedPtr<IPropertyHandle>* PropertyHandle = OwningDetails.Pin()->GetHierarchyPropertyHandleMap().Find(Key))
 		{
-			IDetailPropertyRow& PropertyRow = ChildrenBuilder.AddProperty(OwningDetails.Pin()->GetHierarchyPropertyHandleMap()[ContainedHierarchyProperty].ToSharedRef());
+			IDetailPropertyRow& PropertyRow = ChildrenBuilder.AddProperty(PropertyHandle->ToSharedRef());
 			PropertyRow.Visibility(MakeAttributeSP(OwningDetails.Pin().Get(), &FPropertyBagInstanceDataDetails::ShouldShowHierarchyProperty, PropertyRow.GetPropertyHandle()));
 			OwningDetails.Pin()->OnChildRowAdded(PropertyRow);
 		}
@@ -1081,6 +1082,7 @@ void FPropertyBagInstanceDataDetails::AddChildRows(IDetailChildrenBuilder& Child
 		HierarchyData.HierarchyRoot->GetChildrenOfType(AllHierarchyProperties, true);
 		
 		HierarchyData.HierarchyPropertyHandleMap.Empty();
+		HierarchyData.PropertyPathPropertyMap.Empty();
 		for(const UPropertyBagHierarchyProperty* HierarchyProperty : AllHierarchyProperties)
 		{
 			if (const FPropertyBagPropertyDesc* PropertyDesc = Bag->FindPropertyDescByID(HierarchyProperty->GetPropertyId()))
@@ -1092,7 +1094,8 @@ void FPropertyBagInstanceDataDetails::AddChildRows(IDetailChildrenBuilder& Child
 				
 				if (MatchingPropertyHandle)
 				{
-					HierarchyData.HierarchyPropertyHandleMap.Add(HierarchyProperty, *MatchingPropertyHandle);			
+					HierarchyData.HierarchyPropertyHandleMap.Add(TObjectKey<const UPropertyBagHierarchyProperty>(HierarchyProperty), *MatchingPropertyHandle);
+					HierarchyData.PropertyPathPropertyMap.Add(FString((*MatchingPropertyHandle)->GetPropertyPath()), HierarchyProperty);
 				}
 			}
 		}
@@ -2323,9 +2326,18 @@ EVisibility FPropertyBagInstanceDataDetails::ShouldShowHierarchyProperty(TShared
 		return EVisibility::Visible;
 	}
 	
-	if (FProperty* MetaDataProperty = ChildPropertyHandle->GetMetaDataProperty())
+	// We read directly from the common metadata to check if a property is advanced since the property advanced flag might go out of sync.
+	// This can happen when a property is deleted somehow (parent category deleted), which will re-add at the root automatically but with new metadata
+	// The advanced property flag is pointless anyway in customized UI.
+	if (const TWeakObjectPtr<const UPropertyBagHierarchyProperty>* Property = HierarchyData.PropertyPathPropertyMap.Find(FString(ChildPropertyHandle->GetPropertyPath())))
 	{
-		return MetaDataProperty->HasAnyPropertyFlags(CPF_AdvancedDisplay) ? EVisibility::Collapsed : EVisibility::Visible;
+		if (Property != nullptr && Property->IsValid())
+		{
+			if (const FPropertyBagPropertyMetadata_Common* CommonMetaData = (*Property)->FindPropertyMetaDataOfType<FPropertyBagPropertyMetadata_Common>())
+			{
+				return CommonMetaData->bAdvanced ? EVisibility::Collapsed : EVisibility::Visible;
+			}
+		}
 	}
 	
 	return EVisibility::Visible;

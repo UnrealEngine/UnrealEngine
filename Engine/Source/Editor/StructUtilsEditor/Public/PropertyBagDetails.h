@@ -307,7 +307,7 @@ public:
 	TWeakObjectPtr<const UHierarchySection> GetActiveHierarchySection() const { return HierarchyData.ActiveHierarchySection; }
 	
 	/** Retrieves the hierarchy property handle map. Only meaningful if used in conjunction with a hierarchy root. */
-	const TMap<const UPropertyBagHierarchyProperty*, TSharedPtr<IPropertyHandle>>& GetHierarchyPropertyHandleMap() const { return HierarchyData.HierarchyPropertyHandleMap; }
+	const TMap<TObjectKey<const UPropertyBagHierarchyProperty>, TSharedPtr<IPropertyHandle>>& GetHierarchyPropertyHandleMap() const { return HierarchyData.HierarchyPropertyHandleMap; }
 	/**~ End of Hierarchy Editor API */
 	
 protected:
@@ -348,7 +348,8 @@ protected:
 	struct FHierarchyData
 	{
 		TWeakObjectPtr<UPropertyBagHierarchyRoot> HierarchyRoot;
-		TMap<const UPropertyBagHierarchyProperty*, TSharedPtr<IPropertyHandle>> HierarchyPropertyHandleMap;
+		TMap<TObjectKey<const UPropertyBagHierarchyProperty>, TSharedPtr<IPropertyHandle>> HierarchyPropertyHandleMap;
+		TMap<FString, TWeakObjectPtr<const UPropertyBagHierarchyProperty>> PropertyPathPropertyMap;
 		TWeakObjectPtr<const UHierarchySection> ActiveHierarchySection;
 	
 		FPropertyBagPropertyDelegate OnNavigateToHierarchyPropertyRequestedDelegate;
