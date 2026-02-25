@@ -187,6 +187,12 @@ public:
 	UE_API EStateTreeVisitor VisitStructBoundPropertyFunctions(FGuid StructID, const FString& StatePath, TFunctionRef<EStateTreeVisitor(const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
 
 	/**
+	 * Iterates over all bindings whose target path is in a given state.
+	 * @param InFunc function called at each binding, should return Continue if visiting is continued or Break to stop.
+	 */
+	UE_API EStateTreeVisitor VisitStateBindings(TNotNull<const UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(TNotNull<const UStateTreeState*> State, const FStateTreePropertyPathBinding& Binding, const FStateTreeBindableStructDesc& BindingTargetNodeDesc, const FStateTreeDataView BindingTargetNodeValue)> InFunc) const;
+
+	/**
 	 * Returns array of nodes along the execution path, up to the TargetStruct.
 	 * @param Path The states to visit during the check
 	 * @param TargetStructID The ID of the node where to stop.
@@ -335,6 +341,15 @@ public:
 	void AddPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> SourcePathSegments, const FPropertyBindingPath& TargetPath)
 	{
 		EditorBindings.AddFunctionBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
+	}
+
+	/**
+	 * Removes property binding of target path.
+	 */
+	void RemovePropertyBinding(const FPropertyBindingPath& TargetPath)
+	{
+		constexpr FPropertyBindingBindingCollection::ESearchMode SearchMode = FPropertyBindingBindingCollection::ESearchMode::Includes;
+		EditorBindings.RemoveBindings(TargetPath, SearchMode);
 	}
 
 	/**

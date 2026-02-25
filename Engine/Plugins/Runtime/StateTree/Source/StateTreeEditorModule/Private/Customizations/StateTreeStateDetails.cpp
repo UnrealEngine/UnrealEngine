@@ -261,7 +261,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 		const FButtonStyle* const CloseButtonStyle = &FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.Tab").CloseButtonStyle;
 		StateCategory.AddCustomRow(LOCTEXT("WarningBindingWithLinkedAsset", "WarningBindingWithLinkedAsset"))
-			.Visibility(MakeAttributeSP(this, &FStateTreeStateDetails::HandleLinkedAssetVisibility))
+			.Visibility(MakeAttributeSP(this, &FStateTreeStateDetails::HandleDisableLinkedAssetOverrideVisibility))
 			.WholeRowContent()
 			[
 				SNew(SWarningOrErrorBox)
@@ -484,7 +484,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 }
 
-EVisibility FStateTreeStateDetails::HandleLinkedAssetVisibility() const
+EVisibility FStateTreeStateDetails::HandleDisableLinkedAssetOverrideVisibility() const
 {
 	const UStateTreeEditorData* EditorData = WeakEditorData.Get();
 	const UStateTreeState* State = WeakState.Get();
@@ -494,11 +494,19 @@ EVisibility FStateTreeStateDetails::HandleLinkedAssetVisibility() const
 		&& State->Type == EStateTreeStateType::LinkedAsset
 		&& State->Tag.IsValid())
 	{
-		TArray<const FPropertyBindingBinding*> Bindings;
-		EditorData->GetEditorPropertyBindings()->GetBindingsFor(State->Parameters.ID, Bindings);
-		const bool bHasBinding = Bindings.Num() > 0;
-		return bHasBinding ? EVisibility::Visible : EVisibility::Collapsed;
+		const EStateTreeVisitor VisitResult = EditorData->VisitStateBindings(State, [](TNotNull<const UStateTreeState*> State, const FStateTreePropertyPathBinding& Binding, const FStateTreeBindableStructDesc& BindingTargetNodeDesc, const FStateTreeDataView BindingTargetNodeValue)
+			{
+				if (Binding.GetTargetPath().GetStructID() == State->Parameters.ID || Binding.GetSourcePath().GetStructID() == State->Parameters.ID)
+				{
+					return EStateTreeVisitor::Break;
+				}
+
+				return EStateTreeVisitor::Continue;
+			});
+
+		return VisitResult == EStateTreeVisitor::Break ? EVisibility::Visible : EVisibility::Collapsed;
 	}
+
 	return EVisibility::Collapsed;
 }
 

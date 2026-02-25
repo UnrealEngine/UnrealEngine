@@ -903,6 +903,24 @@ bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FSta
 		return false;
 	}
 
+	if (State.Type == EStateTreeStateType::LinkedAsset && State.Tag.IsValid())
+	{
+		const EStateTreeVisitor VisitResult = EditorData->VisitStateBindings(&State, [](TNotNull<const UStateTreeState*> State, const FStateTreePropertyPathBinding& Binding, const FStateTreeBindableStructDesc& BindingTargetNodeDesc, const FStateTreeDataView BindingTargetNodeValue)
+			{
+				if (Binding.GetSourcePath().GetStructID() == State->Parameters.ID || Binding.GetTargetPath().GetStructID() == State->Parameters.ID)
+				{
+					return EStateTreeVisitor::Break;
+				}
+
+				return EStateTreeVisitor::Continue;
+			});
+
+		if (VisitResult == EStateTreeVisitor::Break)
+		{
+			CompactState.bCanOverrideLinkedAssetAtRuntime = false;
+		}
+	}
+
 	SourceStates.Add(&State);
 	IDToState.Add(State.ID, StateIdx);
 

@@ -1808,8 +1808,8 @@ struct FStateTreeTest_OverrideLinkedAsset : FStateTreeTestBase
 			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree3.EditorData);
 			GetRootPropertyBag(EditorData).AddProperty("B", EPropertyBagPropertyType::Int32);
 
-			UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Tree3Root")));
-			TStateTreeEditorNode<FTestTask_PrintValue>& RootTask1 = Root.AddTask<FTestTask_PrintValue>(FName(TEXT("Tree3RootTask1")));
+			UStateTreeState& Root = EditorData.AddSubTree(FName("Tree3Root"));
+			TStateTreeEditorNode<FTestTask_PrintValue>& RootTask1 = Root.AddTask<FTestTask_PrintValue>(FName("Tree3RootTask1"));
 			RootTask1.GetInstanceData().Value = -3;
 
 			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "B"), FPropertyBindingPath(RootTask1.ID, TEXT("Value")));
@@ -1827,19 +1827,19 @@ struct FStateTreeTest_OverrideLinkedAsset : FStateTreeTestBase
 			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
 			GetRootPropertyBag(EditorData).AddProperty("A", EPropertyBagPropertyType::Int32);
 
-			UStateTreeState& Root2 = EditorData.AddSubTree(FName(TEXT("Tree2Root")));
+			UStateTreeState& Root2 = EditorData.AddSubTree(FName("Tree2Root"));
 
 			UStateTreeState& State1 = Root2.AddChildState("Tree2State1");
-			TStateTreeEditorNode<FTestTask_Stand>& State1Task1 = State1.AddTask<FTestTask_Stand>(FName(TEXT("Tree2State1Task1")));
-			TStateTreeEditorNode<FTestTask_PrintValue>& State1Task2 = State1.AddTask<FTestTask_PrintValue>(FName(TEXT("Tree2State1Task2")));
+			TStateTreeEditorNode<FTestTask_Stand>& State1Task1 = State1.AddTask<FTestTask_Stand>(FName("Tree2State1Task1"));
+			TStateTreeEditorNode<FTestTask_PrintValue>& State1Task2 = State1.AddTask<FTestTask_PrintValue>(FName("Tree2State1Task2"));
 			State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextState);
 
-			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "A"), FPropertyBindingPath(State1Task2.ID, TEXT("Value")));
+			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "A"), FPropertyBindingPath(State1Task2.ID, "Value"));
 
 			UStateTreeState& State2 = Root2.AddChildState("Tree2State2");
-			TStateTreeEditorNode<FTestTask_PrintValue>& State2Task1 = State2.AddTask<FTestTask_PrintValue>(FName(TEXT("Tree2State2Task1")));
+			TStateTreeEditorNode<FTestTask_PrintValue>& State2Task1 = State2.AddTask<FTestTask_PrintValue>(FName("Tree2State2Task1"));
 
-			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "A"), FPropertyBindingPath(State2Task1.ID, TEXT("Value")));
+			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "A"), FPropertyBindingPath(State2Task1.ID, "Value"));
 
 			{
 				FStateTreeCompiler Compiler(Log);
@@ -1849,33 +1849,42 @@ struct FStateTreeTest_OverrideLinkedAsset : FStateTreeTestBase
 		}
 
 		// Main asset
-		UStateTree& StateTree = NewStateTree();
+		UStateTree& StateTree1 = NewStateTree();
+		UStateTreeEditorData& EditorData1 = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+		FPropertyBindingPath Tree1LinkedStateParameterBindingPath;
+		FPropertyBindingPath Tree1LinkedStateCondition1BindingPath;
+		FPropertyBindingPath Tree1LinkedStateCondition2BindingPath;
 		{
-			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			GetRootPropertyBag(EditorData1).AddProperty("Int1Param", EPropertyBagPropertyType::Int32);
 
-			GetRootPropertyBag(EditorData).AddProperty("Int1Param", EPropertyBagPropertyType::Int32);
-
-			UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Tree1Root1")));
-			UStateTreeState& State1 = Root.AddChildState(FName(TEXT("Tree1State1")), EStateTreeStateType::LinkedAsset);
+			UStateTreeState& Root = EditorData1.AddSubTree(FName("Tree1Root1"));
+			UStateTreeState& State1 = Root.AddChildState(FName("Tree1State1"), EStateTreeStateType::LinkedAsset);
 			State1.Tag = GetTestTag1();
 			State1.SetLinkedStateAsset(&StateTree2);
 
-			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "Int1Param"), FPropertyBindingPath(State1.Parameters.ID, "A"));
+			FStateTreeEditorNode& Cond = State1.AddEnterCondition<FTestCondition_PrintValue>(FName("Tree1State2Condition1"));
+			Tree1LinkedStateCondition1BindingPath = FPropertyBindingPath(Cond.ID, "Value");
+			
+			FStateTreeEditorNode& PropertyRefCond = State1.AddEnterCondition<FTestCondition_PropertyRefOnNodeAndInstance>(FName("Tree1State2Condition2"));
+			Tree1LinkedStateCondition2BindingPath = FPropertyBindingPath(PropertyRefCond.GetNodeID(), "RefOnNode");
 
+			Tree1LinkedStateParameterBindingPath = FPropertyBindingPath(State1.Parameters.ID, "A");
+			EditorData1.AddPropertyBinding(FPropertyBindingPath(EditorData1.GetRootParametersGuid(), "Int1Param"), Tree1LinkedStateParameterBindingPath);
+			
 			{
 				FStateTreeCompiler Compiler(Log);
-				const bool bResult = Compiler.Compile(StateTree);
+				const bool bResult = Compiler.Compile(StateTree1);
 				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 			}
 		}
 
 		{
 			FStateTreeInstanceData InstanceData;
-			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 			const bool bInitSucceeded = Exec.IsValid();
 			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
-			FInstancedPropertyBag GlobalParameters = StateTree.GetDefaultParameters();
+			FInstancedPropertyBag GlobalParameters = StateTree1.GetDefaultParameters();
 			GlobalParameters.SetValueInt32("Int1Param", 11);
 			{
 				EStateTreeRunStatus Status = Exec.Start(GlobalParameters.GetValue());
@@ -1915,6 +1924,86 @@ struct FStateTreeTest_OverrideLinkedAsset : FStateTreeTestBase
 			Exec.Stop();
 		}
 
+		auto RecompileAndStartTree = [this, &StateTree1, &Log, &StateTree2, &StateTree3](TNotNull<const UStateTree*> TargetLinkedAsset)
+			{
+				{
+					FStateTreeCompiler Compiler(Log);
+					const bool bResult = Compiler.Compile(StateTree1);
+					AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+				}
+
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+				// Set the overrides
+				{
+					FStateTreeReference StateTreeReference;
+					StateTreeReference.SetStateTree(&StateTree3);
+					FStateTreeReferenceOverrides Overrides;
+					Overrides.AddOverride(GetTestTag1(), StateTreeReference);
+					Exec.SetLinkedStateTreeOverrides(Overrides);
+				}
+
+				{
+					EStateTreeRunStatus Status = Exec.Start();
+					AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+
+					if (TargetLinkedAsset == &StateTree2)
+					{
+						AITEST_TRUE("StateTree should be in Tree2's active frame because binding from condition to linked state parameter prevents override",
+							Exec.ExpectInActiveStates("Tree1Root1", "Tree1State1", "Tree2Root", "Tree2State1"));
+					}
+					else
+					{
+						AITEST_TRUE("StateTree should be in Tree3's active frame because of linked tree override",
+							Exec.ExpectInActiveStates("Tree1Root1", "Tree1State1", "Tree3Root"));
+					}
+					
+				}
+
+				{
+					Exec.Stop();
+					Exec.LogClear();
+				}
+
+				return true;
+			};
+
+
+		// Reset binding from global parameter to linked state parameter and add binding from state parameter to enter condition
+		// Linked asset override should be disabled
+		{
+			EditorData1.RemovePropertyBinding(Tree1LinkedStateParameterBindingPath);
+			EditorData1.AddPropertyBinding(Tree1LinkedStateParameterBindingPath, Tree1LinkedStateCondition1BindingPath);
+
+			if (!RecompileAndStartTree(&StateTree2))
+			{
+				return false;
+			}
+		}
+
+		// Reset binding from Linked state parameter to enter condition
+		// Linked asset override should be enabled
+		{
+			EditorData1.RemovePropertyBinding(Tree1LinkedStateCondition1BindingPath);
+			if (!RecompileAndStartTree(&StateTree3))
+			{
+				return false;
+			}
+		}
+
+		// Add binding from enter condition property ref to linked state parameter
+		// Linked asset override should be disabled
+		{
+			EditorData1.AddPropertyBinding(Tree1LinkedStateParameterBindingPath, Tree1LinkedStateCondition2BindingPath);
+			
+			if (!RecompileAndStartTree(&StateTree2))
+			{
+				return false;
+			}
+		}
 		return true;
 	}
 };

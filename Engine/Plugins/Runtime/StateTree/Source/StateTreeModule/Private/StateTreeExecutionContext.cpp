@@ -7027,8 +7027,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		}
 
 		// LinkedAsset that has bindings cannot be overridden by another asset. The bindings will write invalid data.
-		const bool bInvalidOverride = NextState.ParameterBindingsBatch.IsValid();
-		if (bCreateNewState && !bInvalidOverride)
+		if (bCreateNewState && NextState.bCanOverrideLinkedAssetAtRuntime)
 		{
 			if (const FStateTreeReference* Override = GetLinkedStateTreeOverrideForTag(NextState.Tag))
 			{

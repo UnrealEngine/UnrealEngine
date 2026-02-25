@@ -1593,6 +1593,34 @@ EStateTreeVisitor UStateTreeEditorData::VisitStructBoundPropertyFunctions(FGuid 
 	return EStateTreeVisitor::Continue;
 }
 
+EStateTreeVisitor UStateTreeEditorData::VisitStateBindings(TNotNull<const UStateTreeState*> State,
+	TFunctionRef<EStateTreeVisitor(TNotNull<const UStateTreeState*> State, const FStateTreePropertyPathBinding& Binding, const
+	FStateTreeBindableStructDesc& BindingTargetNodeDesc, const FStateTreeDataView BindingTargetNodeValue)> InFunc) const
+{
+	return VisitStateNodes(*State, [&InFunc, Self = this](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
+		{
+			check(State);
+			EStateTreeVisitor VisitResult = EStateTreeVisitor::Continue;
+
+			Self->EditorBindings.VisitBindings([&InFunc, &Desc, &Value, State, &VisitResult](const FPropertyBindingBinding& Binding)
+				{
+					const FStateTreePropertyPathBinding& StateTreeBinding = static_cast<const FStateTreePropertyPathBinding&>(Binding);
+					if (Desc.ID == StateTreeBinding.GetTargetPath().GetStructID())
+					{
+						if (InFunc(State, static_cast<const FStateTreePropertyPathBinding&>(Binding), Desc, Value) == EStateTreeVisitor::Break)
+						{
+							VisitResult = EStateTreeVisitor::Break;
+							return FPropertyBindingBindingCollection::EVisitResult::Break;
+						}
+					}
+
+					return FPropertyBindingBindingCollection::EVisitResult::Continue;
+				});
+
+			return VisitResult;
+		});
+}
+
 EStateTreeVisitor UStateTreeEditorData::VisitHierarchy(TFunctionRef<EStateTreeVisitor(UStateTreeState& State, UStateTreeState* ParentState)> InFunc) const
 {
 	using FStatePair = TTuple<UStateTreeState*, UStateTreeState*>; 

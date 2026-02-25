@@ -36,7 +36,7 @@ protected:
 	virtual void PostRedo(bool bSuccess) override;
 
 private:
-	EVisibility HandleLinkedAssetVisibility() const;
+	EVisibility HandleDisableLinkedAssetOverrideVisibility() const;
 
 protected:
 	TWeakPtr<IPropertyUtilities> WeakPropertyUtilities;

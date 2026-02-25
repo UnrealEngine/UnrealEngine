@@ -959,6 +959,10 @@ struct FCompactStateTreeState
 	UPROPERTY()
 	EStateTreeStateSelectionBehavior SelectionBehavior = EStateTreeStateSelectionBehavior::TrySelectChildrenInOrder;
 
+	/** Whether the linked state supports Linked Asset override. */
+	UPROPERTY()
+	uint8 bCanOverrideLinkedAssetAtRuntime : 1 = true;
+
 	/** True if the state contains tasks that should be called during transition handling. */
 	UPROPERTY()
 	uint8 bHasTransitionTasks : 1 = false;
