@@ -672,22 +672,22 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 		},
 		AttributeList
 	};
-	PROCESS_INFORMATION ProcessInfomation;
+	PROCESS_INFORMATION ProcessInformation;
 
-	if (!CreateProcess(nullptr, CommandLine.GetCharArray().GetData(), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInfomation))
+	if (!CreateProcess(nullptr, CommandLine.GetCharArray().GetData(), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInformation))
 	{
 		HandleError();
 		return {};
 	}
 
-	CloseHandle(ProcessInfomation.hThread);
+	CloseHandle(ProcessInformation.hThread);
 
 	if (OutProcessID)
 	{
-		*OutProcessID = ProcessInfomation.dwProcessId;
+		*OutProcessID = ProcessInformation.dwProcessId;
 	}
 
-	return FProcHandle{ProcessInfomation.hProcess};
+	return FProcHandle{ProcessInformation.hProcess};
 }
 #include "Windows/HideWindowsPlatformTypes.h"
 
@@ -2776,7 +2776,10 @@ public:
 	virtual ~FWindowsProcessSentinel()
 	{
 		// this will also delete the file
-		CloseHandle(FileHandle);
+		if (FileHandle != INVALID_HANDLE_VALUE)
+		{
+			CloseHandle(FileHandle);
+		}
 	}
 
 	virtual bool CreateSentinelFile(const TCHAR* Name, const FString& Contents) override
@@ -2844,7 +2847,7 @@ public:
 		return true;
 	}
 	
-	HANDLE FileHandle;
+	HANDLE FileHandle = INVALID_HANDLE_VALUE;
 };
 
 TSharedPtr<IProcessSentinel> FWindowsPlatformProcess::CreateProcessSentinelObject()
