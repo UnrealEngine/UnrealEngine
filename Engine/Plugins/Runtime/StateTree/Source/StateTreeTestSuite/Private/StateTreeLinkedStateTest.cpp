@@ -4,11 +4,12 @@
 #include "StateTreeTestBase.h"
 #include "StateTreeTestTypes.h"
 
+#include "Conditions/StateTreeCommonConditions.h"
+#include "Misc/ScopedCVar.h"
 #include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeCompiler.h"
-#include "Conditions/StateTreeCommonConditions.h"
 
 #define LOCTEXT_NAMESPACE "AITestSuite_StateTreeTest"
 
@@ -16,36 +17,6 @@ UE_DISABLE_OPTIMIZATION_SHIP
 
 namespace UE::StateTree::Tests
 {
-
-namespace Private
-{
-	struct FScopedCVarBool
-	{
-		FScopedCVarBool(const TCHAR* VariableName)
-		{
-			CVar = IConsoleManager::Get().FindConsoleVariable(VariableName);
-			check(CVar);
-			bPreviousValue = CVar->GetBool();
-		}
-		~FScopedCVarBool()
-		{
-			CVar->SetWithCurrentPriority(bPreviousValue);
-		}
-
-		FScopedCVarBool(const FScopedCVarBool&) = delete;
-		FScopedCVarBool& operator=(const FScopedCVarBool&) = delete;
-
-		void Set(bool NewValue)
-		{
-			CVar->SetWithCurrentPriority(NewValue);
-			check(CVar->GetBool() == NewValue);
-		}
-
-	private:
-		IConsoleVariable* CVar;
-		bool bPreviousValue;
-	};
-} // namespace Private
 
 struct FStateTreeTest_FailEnterLinkedAsset : FStateTreeTestBase
 {
@@ -498,11 +469,10 @@ struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 			AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 		}
 
-		Private::FScopedCVarBool CVarTickGlobalNodesWithHierarchy = TEXT("StateTree.TickGlobalNodesFollowingTreeHierarchy");
 		for (int32 Counter = 0; Counter < 2; ++Counter)
 		{
 			const bool bTickGlobalNodesWithHierarchy = Counter == 0;
-			CVarTickGlobalNodesWithHierarchy.Set(bTickGlobalNodesWithHierarchy);
+			FScopedCVar CVarTickGlobalNodesWithHierarchy = FScopedCVar(TEXT("StateTree.TickGlobalNodesFollowingTreeHierarchy"), bTickGlobalNodesWithHierarchy);
 
 			FStateTreeInstanceData InstanceData;
 			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
@@ -774,11 +744,10 @@ struct FStateTreeTest_EmptyStateWithTickTransitionLinkedAsset : FStateTreeTestBa
 			AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 		}
 
-		Private::FScopedCVarBool CVarTickGlobalNodesWithHierarchy = TEXT("StateTree.TickGlobalNodesFollowingTreeHierarchy");
 		for (int32 Counter = 0; Counter < 2; ++Counter)
 		{
 			const bool bTickGlobalNodesWithHierarchy = Counter == 0;
-			CVarTickGlobalNodesWithHierarchy.Set(bTickGlobalNodesWithHierarchy);
+			FScopedCVar CVarTickGlobalNodesWithHierarchy = FScopedCVar(TEXT("StateTree.TickGlobalNodesFollowingTreeHierarchy"), bTickGlobalNodesWithHierarchy);
 
 			FStateTreeInstanceData InstanceData;
 			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
@@ -1721,13 +1690,11 @@ struct FStateTreeTest_Linked_FinishGlobalTasks : FStateTreeTestBase
 
 		for (int32 Index = 0; Index < 4; ++Index)
 		{
-			Private::FScopedCVarBool CVarGGlobalTasksCompleteOwningFrame = TEXT("StateTree.GlobalTasksCompleteOwningFrame");
 			const bool bGlobalTasksCompleteOwningFrame = (Index % 2) == 0;
-			CVarGGlobalTasksCompleteOwningFrame.Set(bGlobalTasksCompleteOwningFrame);
+			FScopedCVar CVarGGlobalTasksCompleteOwningFrame = FScopedCVar(TEXT("StateTree.GlobalTasksCompleteOwningFrame"), bGlobalTasksCompleteOwningFrame);
 
-			Private::FScopedCVarBool CVarTickGlobalNodesWithHierarchy = TEXT("StateTree.TickGlobalNodesFollowingTreeHierarchy");
 			const bool bTickGlobalNodesWithHierarchy = Index >= 2;
-			CVarTickGlobalNodesWithHierarchy.Set(bTickGlobalNodesWithHierarchy);
+			FScopedCVar CVarTickGlobalNodesWithHierarchy = FScopedCVar(TEXT("StateTree.TickGlobalNodesFollowingTreeHierarchy"), bTickGlobalNodesWithHierarchy);
 
 			FStateTreeInstanceData InstanceData;
 			{
