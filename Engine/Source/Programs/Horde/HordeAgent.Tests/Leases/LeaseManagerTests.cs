@@ -11,6 +11,7 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
+using EpicGames.Horde.Agents.Metrics;
 using EpicGames.Horde.Agents.Sessions;
 using HordeAgent.Leases;
 using HordeAgent.Services;
@@ -32,6 +33,16 @@ public class FakeCapabilitiesService : ICapabilitiesService
 	{
 		return Task.FromResult(Capabilities);
 	}
+}
+
+public class FakeSystemMetrics : ISystemMetrics
+{
+	public long DiskFreeSpace { get; set; } = 1000;
+	public CpuMetrics? GetCpu() => null;
+	public CpuTimeMetrics? GetCpuTime() => null;
+	public MemoryMetrics? GetMemory() => null;
+	public DiskMetrics? GetWorkingDisk() => new() { FreeSpace = DiskFreeSpace, TotalSize = 10000 };
+	public DiskMetrics? GetSystemDisk() => null;
 }
 
 public class SessionStub(AgentId agentId, SessionId sessionId, DirectoryReference workingDir, IHordeClient hordeClient) : ISession
@@ -140,7 +151,63 @@ public sealed class LeaseManagerTests
 		Assert.AreEqual(new SessionResult(SessionOutcome.Terminate, SessionReason.Completed), await _leaseManager.RunAsync(cts.Token));
 		Assert.AreEqual(RpcAgentStatus.Stopped, _hordeServer.AgentStatus);
 	}
-	
+
+	[TestMethod]
+	public async Task UpdateSession_SendsDiskFreeSpaceInCapabilitiesAsync()
+	{
+		using CancellationTokenSource cts = new(5000);
+		FakeSystemMetrics fakeMetrics = new() { DiskFreeSpace = 2000 };
+		FakeHordeRpcServer server = new(CreateConsoleLogger<FakeHordeRpcServer>());
+		LeaseManager leaseManager = CreateLeaseManager(server.GetHordeClient(), systemMetrics: fakeMetrics);
+		leaseManager.TerminateSessionAfterLease = true;
+
+		await leaseManager.RunAsync(cts.Token);
+		server.UpdateSessionRequests.Writer.Complete();
+
+		List<RpcUpdateSessionRequest> requests = await server.UpdateSessionRequests.Reader.ReadAllAsync(cts.Token).ToListAsync(cts.Token);
+		RpcUpdateSessionRequest request = requests.Last();
+		Assert.Contains($"{KnownPropertyNames.WorkingDiskFreeSpace}=2000", request.CapabilityOverrides.Properties, StringComparer.Ordinal);
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_SendsDiskFreeSpaceInCapabilityOverridesAsync()
+	{
+		using CancellationTokenSource cts = new(5000);
+		FakeSystemMetrics fakeMetrics = new() { DiskFreeSpace = 2000 };
+		FakeCapabilitiesService capsService = new()
+		{
+			Capabilities = new RpcAgentCapabilities { Properties = { $"{KnownPropertyNames.WorkingDiskFreeSpace}=1000" } }
+		};
+
+		FakeHordeRpcServer server = new(CreateConsoleLogger<FakeHordeRpcServer>());
+		LeaseManager leaseManager = CreateLeaseManager(server.GetHordeClient(), capsService, systemMetrics: fakeMetrics);
+		leaseManager.TerminateSessionAfterLease = true;
+
+		await leaseManager.RunAsync(cts.Token);
+		server.UpdateSessionRequests.Writer.Complete();
+
+		List<RpcUpdateSessionRequest> requests = await server.UpdateSessionRequests.Reader.ReadAllAsync(cts.Token).ToListAsync(cts.Token);
+		RpcUpdateSessionRequest request = requests.Last();
+		Assert.Contains($"{KnownPropertyNames.WorkingDiskFreeSpace}=1000", request.Capabilities.Properties, StringComparer.Ordinal);
+		Assert.Contains($"{KnownPropertyNames.WorkingDiskFreeSpace}=2000", request.CapabilityOverrides.Properties, StringComparer.Ordinal);
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_NoDiskMetrics_NoCapabilityOverridesAsync()
+	{
+		using CancellationTokenSource cts = new(5000);
+		FakeHordeRpcServer server = new(CreateConsoleLogger<FakeHordeRpcServer>());
+		LeaseManager leaseManager = CreateLeaseManager(server.GetHordeClient());
+		leaseManager.TerminateSessionAfterLease = true;
+
+		await leaseManager.RunAsync(cts.Token);
+		server.UpdateSessionRequests.Writer.Complete();
+
+		List<RpcUpdateSessionRequest> requests = await server.UpdateSessionRequests.Reader.ReadAllAsync(cts.Token).ToListAsync(cts.Token);
+		RpcUpdateSessionRequest request = requests.Last();
+		Assert.IsNull(request.CapabilityOverrides);
+	}
+
 	/// <summary>
 	/// Create a console logger for tests
 	/// </summary>
@@ -158,7 +225,7 @@ public sealed class LeaseManagerTests
 	}
 	
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope")]
-	private static LeaseManager CreateLeaseManager(IHordeClient hordeClient, FakeCapabilitiesService? capsService = null, LeaseResult? leaseResult = null)
+	private static LeaseManager CreateLeaseManager(IHordeClient hordeClient, FakeCapabilitiesService? capsService = null, LeaseResult? leaseResult = null, ISystemMetrics? systemMetrics = null)
 	{
 		DirectoryReference tempWorkingDir = new(Path.Join(Path.GetTempPath(), Path.GetRandomFileName()));
 		AgentSettings settings = new() { WriteStepOutputToLogger = true };
@@ -170,7 +237,7 @@ public sealed class LeaseManagerTests
 			session,
 			capsService ?? new FakeCapabilitiesService(),
 			statusService,
-			new DefaultSystemMetrics(),
+			systemMetrics ?? new DefaultSystemMetrics(),
 			new List<LeaseHandlerFactory>() { new TestHandlerFactory(leaseResult) },
 			new LeaseLoggerFactory(settingsOptions, CreateConsoleLogger<LeaseLoggerFactory>()),
 			settingsOptions,

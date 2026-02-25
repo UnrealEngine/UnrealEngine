@@ -615,9 +615,9 @@ namespace HordeServer.Agents
 		}
 
 		/// <summary>
-		/// 
+		///
 		/// </summary>
-		public async Task<IAgent?> UpdateSessionWithWaitAsync(IAgent inAgent, SessionId sessionId, AgentStatus status, RpcAgentCapabilities? capabilities, IList<HordeCommon.Rpc.Messages.RpcLease> newLeases, CancellationToken cancellationToken = default)
+		public async Task<IAgent?> UpdateSessionWithWaitAsync(IAgent inAgent, SessionId sessionId, AgentStatus status, RpcAgentCapabilities? capabilities, IList<HordeCommon.Rpc.Messages.RpcLease> newLeases, RpcAgentCapabilities? capabilityOverrides = null, CancellationToken cancellationToken = default)
 		{
 			IAgent? agent = inAgent;
 
@@ -625,7 +625,7 @@ namespace HordeServer.Agents
 			uint updateIndex = agent.UpdateIndex;
 
 			// Update the agent session and return to the caller if anything changes
-			agent = await UpdateSessionAsync(agent, sessionId, status, capabilities, newLeases, cancellationToken);
+			agent = await UpdateSessionAsync(agent, sessionId, status, capabilities, newLeases, capabilityOverrides, cancellationToken);
 			if (agent != null && agent.UpdateIndex == updateIndex && (agent.Leases.Count > 0 || agent.Status != AgentStatus.Stopping))
 			{
 				_logger.LogDebug("Waiting for lease update on agent {AgentId} session {SessionId}", agent.Id, sessionId);
@@ -642,9 +642,10 @@ namespace HordeServer.Agents
 		/// <param name="status">New status for the agent</param>
 		/// <param name="capabilities">New agent capabilities</param>
 		/// <param name="newLeases">New list of leases for this session</param>
+		/// <param name="capabilityOverrides">Capability overrides to merge into existing agent capabilities</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Updated agent state</returns>
-		public async Task<IAgent?> UpdateSessionAsync(IAgent inAgent, SessionId sessionId, AgentStatus status, RpcAgentCapabilities? capabilities, IList<HordeCommon.Rpc.Messages.RpcLease> newLeases, CancellationToken cancellationToken = default)
+		public async Task<IAgent?> UpdateSessionAsync(IAgent inAgent, SessionId sessionId, AgentStatus status, RpcAgentCapabilities? capabilities, IList<HordeCommon.Rpc.Messages.RpcLease> newLeases, RpcAgentCapabilities? capabilityOverrides = null, CancellationToken cancellationToken = default)
 		{
 			DateTime utcNow = _clock.UtcNow;
 
@@ -674,7 +675,7 @@ namespace HordeServer.Agents
 				List<PoolId> dynamicPools = await GetDynamicPoolsAsync(agent, cancellationToken);
 
 				// Update the agent, and try to create new lease documents if we succeed
-				IAgent? newAgent = await agent.TryUpdateSessionAsync(new UpdateSessionOptions(status, capabilities, dynamicPools, newLeases), cancellationToken);
+				IAgent? newAgent = await agent.TryUpdateSessionAsync(new UpdateSessionOptions(status, capabilities, dynamicPools, newLeases, CapabilityOverrides: capabilityOverrides), cancellationToken);
 				if (newAgent != null)
 				{
 					agent = newAgent;

@@ -253,14 +253,12 @@ public class AgentServiceTest : BuildTestSetup
 		AgentId agentId = new(fixture.Agent1Name);
 
 		IAgent agent = Deref(await AgentService.GetAgentAsync(agentId));
-		agent = Deref(await agent.TryUpdateAsync(new UpdateAgentOptions(RequestFullConform: true, RequestConformSkipWhenDiskFreeSpaceIsAvailable: true)));
+		agent = Deref(await agent.TryUpdateAsync(new UpdateAgentOptions(RequestFullConform: true)));
 		Assert.IsTrue(agent.RequestFullConform);
-		Assert.IsTrue(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 
 		await AgentService.TryUpdateWorkspacesAsync(agent, agent.Workspaces.ToList(), false, CancellationToken.None);
 
 		agent = Deref(await AgentService.GetAgentAsync(agentId));
 		Assert.IsFalse(agent.RequestFullConform);
-		Assert.IsFalse(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 	}
 }

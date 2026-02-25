@@ -209,13 +209,11 @@ namespace HordeServer.Tests.Jobs
 			if (expectingConform)
 			{
 				Assert.IsTrue(agent.RequestFullConform);
-				Assert.IsTrue(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 				Assert.IsNull(leaseResult);
 			}
 			else
 			{
 				Assert.IsFalse(agent.RequestFullConform);
-				Assert.IsFalse(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 				Assert.IsNotNull(leaseResult);
 			}
 		}
@@ -228,15 +226,9 @@ namespace HordeServer.Tests.Jobs
 			Fixture fixture = await CreateFixtureAsync();
 			IAgent agent = fixture.Agent1;
 
-			UpdateAgentOptions options = new() { RequestConformSkipWhenDiskFreeSpaceIsAvailable = true };
-			if (fullConform)
-			{
-				options = options with { RequestFullConform = true };
-			}
-			else
-			{
-				options = options with { RequestConform = true };
-			}
+			UpdateAgentOptions options = fullConform
+				? new() { RequestFullConform = true }
+				: new() { RequestConform = true };
 
 			agent = Deref(await agent.TryUpdateAsync(options));
 
@@ -248,12 +240,10 @@ namespace HordeServer.Tests.Jobs
 
 			if (fullConform)
 			{
-				Assert.IsTrue(conformTask.SkipWhenDiskFreeSpaceIsAvailable);
 				Assert.IsTrue(conformTask.RemoveUntrackedFiles);
 			}
 			else
 			{
-				Assert.IsFalse(conformTask.SkipWhenDiskFreeSpaceIsAvailable);
 				Assert.IsFalse(conformTask.RemoveUntrackedFiles);
 			}
 		}

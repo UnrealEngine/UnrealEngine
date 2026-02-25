@@ -380,6 +380,145 @@ public class AgentCollectionTests : ComputeTestSetup
 	}
 
 	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesReplacesExistingPropertyAsync()
+	{
+		// Boot with initial WorkingDiskFreeSpace in capabilities
+		List<string> initialProps = [$"{KnownPropertyNames.WorkingDiskFreeSpace}=500"];
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
+		Assert.AreEqual(500, agent.GetDiskFreeSpace());
+
+		// Update replaces (not duplicates) the property via CapabilityOverrides
+		RpcAgentCapabilities overrides = new([$"{KnownPropertyNames.WorkingDiskFreeSpace}=250"]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
+		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+		Assert.HasCount(1, agent.GetPropertyValues(KnownPropertyNames.WorkingDiskFreeSpace));
+
+		// Re-read from DB to verify replacement persisted
+		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
+		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+		Assert.HasCount(1, agentFromDb.GetPropertyValues(KnownPropertyNames.WorkingDiskFreeSpace));
+
+		// Update without CapabilityOverrides preserves existing value
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { Status = AgentStatus.Ok }));
+		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+
+		agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
+		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesReplacesExistingResourceAsync()
+	{
+		// Boot with initial resources
+		RpcAgentCapabilities initialCaps = new();
+		initialCaps.Resources.Add("LogicalCores", 16);
+		initialCaps.Resources.Add("Ram", 32768);
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(initialCaps, [], "foo")));
+		Assert.AreEqual(16, agent.Resources["LogicalCores"]);
+		Assert.AreEqual(32768, agent.Resources["Ram"]);
+
+		// Override one resource, leave the other unchanged
+		RpcAgentCapabilities overrides = new();
+		overrides.Resources.Add("Ram", 65536);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
+		Assert.AreEqual(16, agent.Resources["LogicalCores"]);
+		Assert.AreEqual(65536, agent.Resources["Ram"]);
+
+		// Re-read from DB to verify
+		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
+		Assert.AreEqual(16, agentFromDb.Resources["LogicalCores"]);
+		Assert.AreEqual(65536, agentFromDb.Resources["Ram"]);
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesReplacesResourceAsync()
+	{
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(), [], "foo")));
+
+		RpcAgentCapabilities caps = new();
+		caps.Resources.Add("LogicalCores", 16);
+		caps.Resources.Add("Ram", 32768);
+
+		RpcAgentCapabilities overrides = new();
+		overrides.Resources.Add("Ram", 65536);
+
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { Capabilities = caps, CapabilityOverrides = overrides }));
+		Assert.AreEqual(16, agent.Resources["LogicalCores"]);
+		Assert.AreEqual(65536, agent.Resources["Ram"]);
+
+		// Re-read from DB to verify
+		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
+		Assert.AreEqual(16, agentFromDb.Resources["LogicalCores"]);
+		Assert.AreEqual(65536, agentFromDb.Resources["Ram"]);
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesReplacesMultiPropertiesAsync()
+	{
+		// Boot with multiple properties
+		List<string> initialProps = ["OSFamily=Windows", "OsVersion=10.0", $"{KnownPropertyNames.WorkingDiskFreeSpace}=500"];
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
+		Assert.AreEqual(500, agent.GetDiskFreeSpace());
+		Assert.HasCount(1, agent.GetPropertyValues("OSFamily"));
+
+		// Override WorkingDiskFreeSpace and OSFamily, leave OsVersion unchanged
+		RpcAgentCapabilities overrides = new([$"{KnownPropertyNames.WorkingDiskFreeSpace}=250", "OSFamily=Linux"]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
+		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+		Assert.AreEqual("Linux", agent.GetPropertyValues("OSFamily").First());
+		Assert.AreEqual("10.0", agent.GetPropertyValues("OsVersion").First());
+
+		// Re-read from DB to verify
+		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
+		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+		Assert.AreEqual("Linux", agentFromDb.GetPropertyValues("OSFamily").First());
+		Assert.AreEqual("10.0", agentFromDb.GetPropertyValues("OsVersion").First());
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesIgnoresNewPropertyAsync()
+	{
+		// Boot with a single property
+		List<string> initialProps = ["OSFamily=Windows"];
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
+		Assert.AreEqual("Windows", agent.GetPropertyValues("OSFamily").First());
+
+		// Override with one existing key and one new key; new key should be ignored
+		RpcAgentCapabilities overrides = new(["OSFamily=Linux", "NewProp=ShouldBeIgnored"]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
+		Assert.AreEqual("Linux", agent.GetPropertyValues("OSFamily").First());
+		Assert.HasCount(0, agent.GetPropertyValues("NewProp"));
+
+		// Re-read from DB to verify
+		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
+		Assert.AreEqual("Linux", agentFromDb.GetPropertyValues("OSFamily").First());
+		Assert.HasCount(0, agentFromDb.GetPropertyValues("NewProp"));
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesIgnoresNewResourceAsync()
+	{
+		// Boot with initial resources
+		RpcAgentCapabilities initialCaps = new();
+		initialCaps.Resources.Add("LogicalCores", 16);
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(initialCaps, [], "foo")));
+		Assert.AreEqual(16, agent.Resources["LogicalCores"]);
+
+		// Override with one existing key and one new key; new key should be ignored
+		RpcAgentCapabilities overrides = new();
+		overrides.Resources.Add("LogicalCores", 32);
+		overrides.Resources.Add("Gpu", 2);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
+		Assert.AreEqual(32, agent.Resources["LogicalCores"]);
+		Assert.IsFalse(agent.Resources.ContainsKey("Gpu"));
+
+		// Re-read from DB to verify
+		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
+		Assert.AreEqual(32, agentFromDb.Resources["LogicalCores"]);
+		Assert.IsFalse(agentFromDb.Resources.ContainsKey("Gpu"));
+	}
+
+	[TestMethod]
 	public async Task GetChildLeaseIdsAsync()
 	{
 		IAgent? agent = _agent;

@@ -3,6 +3,7 @@
 using System.Diagnostics;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Metrics;
 using Google.Protobuf.WellKnownTypes;
@@ -337,6 +338,14 @@ namespace HordeAgent.Leases
 
 				// Update the capabilities whenever the background task has generated a new instance
 				updateSessionRequest.Capabilities = Interlocked.Exchange(ref _capabilities, null);
+
+				// Add working disk free space as a capability override (updated every UpdateSession for fresh data)
+				DiskMetrics? workingDiskMetrics = _systemMetrics.GetWorkingDisk();
+				if (workingDiskMetrics != null)
+				{
+					updateSessionRequest.CapabilityOverrides ??= new RpcAgentCapabilities();
+					updateSessionRequest.CapabilityOverrides.Properties.Add($"{KnownPropertyNames.WorkingDiskFreeSpace}={workingDiskMetrics.FreeSpace}");
+				}
 
 				// Complete the wait task if we subsequently stop
 				using (stopping ? (CancellationTokenRegistration?)null : stoppingToken.Register(() => _updateLeasesEvent.Set()))

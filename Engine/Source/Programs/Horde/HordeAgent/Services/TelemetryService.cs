@@ -371,6 +371,95 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 }
 
 /// <summary>
+/// macOS specific implementation for gathering system metrics
+/// </summary>
+[SupportedOSPlatform("macos")]
+public sealed class MacSystemMetrics : ISystemMetrics
+{
+	private readonly DirectoryReference _workingDir;
+	private readonly Stopwatch _driveInfoUpdateTimer = Stopwatch.StartNew();
+	private DriveInfo? _workingDriveInfo;
+	private DriveInfo? _systemDriveInfo;
+
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	public MacSystemMetrics(DirectoryReference workingDir)
+	{
+		_workingDir = workingDir;
+		_workingDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+		_systemDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.System);
+	}
+
+	/// <inheritdoc/>
+	public CpuMetrics? GetCpu() => null;
+
+	/// <inheritdoc/>
+	public CpuTimeMetrics? GetCpuTime() => null;
+
+	/// <inheritdoc/>
+	public MemoryMetrics? GetMemory() => null;
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetWorkingDisk()
+	{
+		RefreshDriveInfo();
+
+		if (_workingDriveInfo == null)
+		{
+			return null;
+		}
+
+		return new DiskMetrics
+		{
+			FreeSpace = _workingDriveInfo.AvailableFreeSpace,
+			TotalSize = _workingDriveInfo.TotalSize
+		};
+	}
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk()
+	{
+		RefreshDriveInfo();
+
+		if (_systemDriveInfo == null)
+		{
+			return null;
+		}
+
+		return new DiskMetrics
+		{
+			FreeSpace = _systemDriveInfo.AvailableFreeSpace,
+			TotalSize = _systemDriveInfo.TotalSize
+		};
+	}
+
+	/// <summary>
+	/// Restart the drive info poll timer if the time period has elapsed
+	/// </summary>
+	void RefreshDriveInfo()
+	{
+		if (_driveInfoUpdateTimer.Elapsed > TimeSpan.FromSeconds(20))
+		{
+			_workingDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+			_systemDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.System);
+			_driveInfoUpdateTimer.Restart();
+		}
+	}
+
+	/// <summary>
+	/// Fetches the drive info for the given drive type
+	/// </summary>
+	/// <param name="type">Classification of the drive we're fetching telemetry for</param>
+	/// <returns>DriveInfo for the matching drive</returns>
+	private DriveInfo GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType type)
+	{
+		string driveName = type == EpicGames.Horde.Agents.Metrics.DriveType.Working ? _workingDir.FullName : "/";
+		return new DriveInfo(driveName);
+	}
+}
+
+/// <summary>
 /// Send telemetry events back to server at regular intervals
 /// </summary>
 class TelemetryService : IHostedService, IDisposable

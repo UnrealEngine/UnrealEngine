@@ -254,6 +254,10 @@ namespace HordeAgent
 				{
 					return new LinuxSystemMetrics(workingDir);
 				}
+				if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+				{
+					return new MacSystemMetrics(workingDir);
+				}
 			}
 			catch (Exception e)
 			{

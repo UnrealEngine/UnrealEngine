@@ -319,7 +319,8 @@ namespace HordeServer.Server
 						// Update the session
 						try
 						{
-							agent = await _agentService.UpdateSessionWithWaitAsync(agent, sessionId, (AgentStatus)request.Status, request.Capabilities?.MergeDevices(), request.Leases, cancellationSource.Token);
+							RpcAgentCapabilities? capabilityOverrides = request.CapabilityOverrides?.Properties.Count == 0 && request.CapabilityOverrides?.Resources.Count == 0 ? null : request.CapabilityOverrides;
+							agent = await _agentService.UpdateSessionWithWaitAsync(agent, sessionId, (AgentStatus)request.Status, request.Capabilities?.MergeDevices(), request.Leases, capabilityOverrides, cancellationSource.Token);
 						}
 						catch (OperationCanceledException)
 						{

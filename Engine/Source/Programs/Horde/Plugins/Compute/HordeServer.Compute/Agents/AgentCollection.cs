@@ -69,7 +69,6 @@ namespace HordeServer.Agents
 			IReadOnlyList<PoolId> IAgent.ExplicitPools => _document.ExplicitPools;
 			bool IAgent.RequestConform => _document.RequestConform;
 			bool IAgent.RequestFullConform => _document.RequestFullConform;
-			bool IAgent.RequestConformSkipWhenDiskFreeSpaceIsAvailable => _document.RequestConformSkipWhenDiskFreeSpaceIsAvailable;
 			bool IAgent.RequestRestart => _document.RequestRestart;
 			bool IAgent.RequestShutdown => _document.RequestShutdown;
 			bool IAgent.RequestForceRestart => _document.RequestForceRestart;
@@ -189,9 +188,6 @@ namespace HordeServer.Agents
 
 			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
 			public bool RequestFullConform { get; set; }
-
-			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
-			public bool RequestConformSkipWhenDiskFreeSpaceIsAvailable { get; set; }
 
 			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
 			public bool RequestRestart { get; set; }
@@ -798,23 +794,11 @@ namespace HordeServer.Agents
 			{
 				updates.Add(updateBuilder.Set(x => x.RequestConform, options.RequestConform.Value));
 				updates.Add(updateBuilder.Unset(x => x.ConformAttemptCount));
-				if (options.RequestFullConform == null)
-				{
-					updates.Add(updateBuilder.Unset(x => x.RequestConformSkipWhenDiskFreeSpaceIsAvailable));
-				}
 			}
 			if (options.RequestFullConform != null)
 			{
 				updates.Add(updateBuilder.Set(x => x.RequestFullConform, options.RequestFullConform.Value));
 				updates.Add(updateBuilder.Unset(x => x.ConformAttemptCount));
-				if (options.RequestConformSkipWhenDiskFreeSpaceIsAvailable is true)
-				{
-					updates.Add(updateBuilder.Set(x => x.RequestConformSkipWhenDiskFreeSpaceIsAvailable, true));
-				}
-				else
-				{
-					updates.Add(updateBuilder.Unset(x => x.RequestConformSkipWhenDiskFreeSpaceIsAvailable));
-				}
 			}
 			if (options.RequestRestart != null)
 			{
@@ -878,16 +862,26 @@ namespace HordeServer.Agents
 				UpdateDefinitionBuilder<AgentDocument> updateBuilder = Builders<AgentDocument>.Update;
 				List<UpdateDefinition<AgentDocument>> updates = new List<UpdateDefinition<AgentDocument>>();
 
-				List<string> newProperties = newDocument.Properties ?? new List<string>();
+				List<string> newProperties = newDocument.Properties ?? [];
+				Dictionary<string, int>? newResources = null;
 				if (options.Capabilities != null)
 				{
-					newProperties = new List<string>(options.Capabilities.Properties);
+					newProperties = [.. options.Capabilities.Properties];
+					newResources = options.Capabilities.Resources.ToDictionary();
+				}
 
-					if (!ResourcesEqual(options.Capabilities.Resources, newDocument.Resources))
+				if (options.CapabilityOverrides != null)
+				{
+					if (options.CapabilityOverrides.Properties.Count > 0)
 					{
-						updates.Add(updateBuilder.Set(x => x.Resources, options.Capabilities.Resources.ToDictionary()));
+						newProperties = MergeOverrideProperties(agentId, newProperties, options.CapabilityOverrides.Properties);
+					}
+					if (options.CapabilityOverrides.Resources.Count > 0)
+					{
+						newResources = MergeOverrideResources(agentId, newResources ?? newDocument.Resources, options.CapabilityOverrides.Resources);
 					}
 				}
+
 				if (options.DynamicPools != null)
 				{
 					List<PoolId> dynamicPools = CreatePoolsList(options.DynamicPools).ToList();
@@ -904,6 +898,11 @@ namespace HordeServer.Agents
 				}
 
 				SetPoolProperties(newProperties, pools);
+
+				if (newResources != null && !ResourcesEqual(newResources, newDocument.Resources))
+				{
+					updates.Add(updateBuilder.Set(x => x.Resources, newResources));
+				}
 
 				if (!Enumerable.SequenceEqual(newDocument.Properties ?? Enumerable.Empty<string>(), newProperties, StringComparer.Ordinal))
 				{
@@ -1070,6 +1069,76 @@ namespace HordeServer.Agents
 			properties.Sort(StringComparer.OrdinalIgnoreCase);
 		}
 
+		/// <summary>
+		/// Merges override properties into a property list. For each key present in both the overrides
+		/// and the existing properties, existing entries with that key are replaced by the override entries.
+		/// Override entries with keys not present in the existing properties are ignored.
+		/// </summary>
+		List<string> MergeOverrideProperties(AgentId agentId, IEnumerable<string> properties, IReadOnlyList<string> overrides)
+		{
+			List<string> newProperties = [.. properties];
+
+			HashSet<string> existingKeys = new(StringComparer.OrdinalIgnoreCase);
+			foreach (string prop in newProperties)
+			{
+				existingKeys.Add(GetPropertyKey(prop));
+			}
+
+			HashSet<string> overrideKeys = new(StringComparer.OrdinalIgnoreCase);
+			foreach (string prop in overrides)
+			{
+				string key = GetPropertyKey(prop);
+				if (existingKeys.Contains(key))
+				{
+					overrideKeys.Add(key);
+				}
+				else
+				{
+					_logger.LogWarning("Agent {AgentId}: capability override property {Key} ignored - key not present in existing properties", agentId, key);
+				}
+			}
+
+			newProperties.RemoveAll(x => overrideKeys.Contains(GetPropertyKey(x)));
+			newProperties.AddRange(overrides.Where(x => overrideKeys.Contains(GetPropertyKey(x))));
+			newProperties.Sort(StringComparer.OrdinalIgnoreCase);
+			return newProperties;
+		}
+
+		/// <summary>
+		/// Merges override resources into an existing resource dictionary, replacing values for existing keys.
+		/// Override entries with keys not present in the existing resources are ignored.
+		/// </summary>
+		Dictionary<string, int>? MergeOverrideResources(AgentId agentId, IReadOnlyDictionary<string, int>? resources, IReadOnlyDictionary<string, int> overrides)
+		{
+			if (resources == null)
+			{
+				return null;
+			}
+			Dictionary<string, int> newResources = new(resources, StringComparer.OrdinalIgnoreCase);
+			foreach ((string key, int value) in overrides)
+			{
+				if (newResources.ContainsKey(key))
+				{
+					newResources[key] = value;
+				}
+				else
+				{
+					_logger.LogWarning("Agent {AgentId}: capability override resource {Key} ignored - key not present in existing resources", agentId, key);
+				}
+			}
+			return newResources;
+		}
+
+		/// <summary>
+		/// Extracts the key portion from a "KEY=VALUE" property string.
+		/// Returns the full string if no '=' is found.
+		/// </summary>
+		static string GetPropertyKey(string property)
+		{
+			int eqIdx = property.IndexOf('=', StringComparison.Ordinal);
+			return eqIdx >= 0 ? property[..eqIdx] : property;
+		}
+
 		static List<PoolId> CreatePoolsList(IEnumerable<PoolId> pools)
 			=> pools.Distinct().OrderBy(x => x.Id.Text).ToList();
 
@@ -1132,7 +1201,6 @@ namespace HordeServer.Agents
 			UpdateDefinition<AgentDocument> update = Builders<AgentDocument>.Update.Set(x => x.Workspaces, workspaces);
 			update = update.Set(x => x.LastConformTime, lastConformTime);
 			update = update.Unset(x => x.ConformAttemptCount);
-			update = update.Unset(x => x.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 			if (!requestConform)
 			{
 				update = update.Unset(x => x.RequestConform);
