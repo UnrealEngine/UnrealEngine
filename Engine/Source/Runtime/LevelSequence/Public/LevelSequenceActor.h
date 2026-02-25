@@ -259,6 +259,9 @@ protected:
 	LEVELSEQUENCE_API virtual UObject* GetInstanceData() const override;
 	LEVELSEQUENCE_API virtual TOptional<EAspectRatioAxisConstraint> GetAspectRatioAxisConstraint() const override;
 	LEVELSEQUENCE_API virtual bool GetIsReplicatedPlayback() const override;
+#if WITH_EDITOR
+	LEVELSEQUENCE_API virtual bool CanPreview(const UMovieSceneSequence& InSequence) const override;
+#endif
 	//~ End IMovieScenePlaybackClient interface
 
 	//~ Begin UObject interface

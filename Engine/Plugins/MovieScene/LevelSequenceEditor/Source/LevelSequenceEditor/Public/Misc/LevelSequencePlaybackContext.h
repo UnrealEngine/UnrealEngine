@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakInterfacePtr.h"
 
 class SWidget;
 
@@ -45,6 +46,9 @@ public:
 	/**
 	 * Resolve the current playback client. May be nullptr.
 	 */
+	UE_API UObject* GetPlaybackClientAsUObject() const;
+
+	UE_DEPRECATED(5.8, "GetPlaybackClient has been deprecated, please use GetPlaybackClientAsUObject")
 	UE_API ALevelSequenceActor* GetPlaybackClient() const;
 
 	/**
@@ -61,11 +65,11 @@ public:
 	 * Specify a new world to use as the context. Persists until the next PIE or map change event.
 	 * May be null, in which case the context will be recomputed automatically
 	 */
-	UE_API void OverrideWith(UWorld* InNewContext, ALevelSequenceActor* InNewClient);
+	UE_API void OverrideWith(UWorld* InNewContext, IMovieScenePlaybackClient* InNewClient);
 
 private:
 
-	using FContextAndClient = TTuple<UWorld*, ALevelSequenceActor*>;
+	using FContextAndClient = TTuple<UWorld*, IMovieScenePlaybackClient*>;
 
 	/**
 	 * Compute the new playback context based on the user's current auto-bind settings.
@@ -81,7 +85,7 @@ private:
 	/**
 	 * Gets both the context and client.
 	 */
-	//TTuple<UWorld*, ALevelSequenceActor*>
+	//TTuple<UWorld*, IMovieScenePlaybackClient*>
 	UE_API FContextAndClient GetPlaybackContextAndClient() const;
 
 	UE_API void OnPieEvent(bool);
@@ -97,7 +101,7 @@ private:
 	mutable TWeakObjectPtr<UWorld> WeakCurrentContext;
 
 	/** Mutable cached client pointer */
-	mutable TWeakObjectPtr<ALevelSequenceActor> WeakCurrentClient;
+	mutable TWeakInterfacePtr<IMovieScenePlaybackClient> WeakCurrentClient;
 };
 
 #undef UE_API

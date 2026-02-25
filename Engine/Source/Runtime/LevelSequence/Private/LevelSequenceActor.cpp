@@ -146,6 +146,13 @@ bool ALevelSequenceActor::GetIsReplicatedPlayback() const
 	return bReplicatePlayback;
 }
 
+#if WITH_EDITOR
+bool ALevelSequenceActor::CanPreview(const UMovieSceneSequence& InSequence) const
+{
+	return GetSequence() == &InSequence;
+}
+#endif
+
 ULevelSequencePlayer* ALevelSequenceActor::GetSequencePlayer() const
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // make SequencePlayer protected and remove this for 5.6
