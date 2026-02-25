@@ -4,6 +4,7 @@
 
 #include "AssetEditorModeManager.h"
 #include "Dataflow/CollectionRenderingPatternUtility.h"
+#include "Dataflow/DataflowDebugDrawComponent.h"
 #include "Dataflow/DataflowEditorCollectionComponent.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowEditorToolkit.h"
@@ -11,8 +12,10 @@
 #include "Dataflow/DataflowEditorStyle.h"
 #include "Dataflow/DataflowRenderingFactory.h"
 #include "Dataflow/DataflowEditorUtil.h"
+#include "DataflowRendering/DataflowDebugMeshRenderableType.h"
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
+#include "Debug/DebugDrawComponent.h"
 #include "Drawing/MeshElementsVisualizer.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Selection.h"
@@ -45,14 +48,39 @@ TArray<TObjectPtr<UDynamicMeshComponent>> FDataflowConstructionScene::GetDynamic
 	return MoveTemp(OutValues);
 }
 
+TArray<TObjectPtr<UDebugDrawComponent>> FDataflowConstructionScene::GetDebugDrawComponents() const
+{
+	TArray<TObjectPtr<UDebugDrawComponent>> DebugDrawComponents;
+	for (TObjectPtr<UPrimitiveComponent> PrimitiveComponent : PrimitiveComponents)
+	{
+		if (UDebugDrawComponent* DebugDrawComponentToAdd = Cast<UDebugDrawComponent>(PrimitiveComponent))
+		{
+			DebugDrawComponents.Add(DebugDrawComponentToAdd);
+		}
+	}
+	if (UDebugDrawComponent* DebugDrawComponentToAdd = Cast<UDebugDrawComponent>(GetDebugDrawComponent()))
+	{
+		DebugDrawComponents.Add(DebugDrawComponentToAdd);
+	}
+	return DebugDrawComponents;
+}
+
 TArray<UDataflowRenderableTypeSettings*> FDataflowConstructionScene::GetRenderableTypeSettings() const
 {
 	TArray<UDataflowRenderableTypeSettings*> RenderSettingsArray;
-	for (const UE::Dataflow::FRenderableTypeInstance& RenderableInstance : RenderableTypeInstances)
+	// make sure we do not add debug mesh render settings if there's no instances
+	if (RenderableTypeInstances.Num() > 0)
 	{
-		if (UDataflowRenderableTypeSettings* RenderSettings = RenderableInstance.GetRenderSettings())
+		for (const UE::Dataflow::FRenderableTypeInstance& RenderableInstance : RenderableTypeInstances)
 		{
-			RenderSettingsArray.AddUnique(RenderSettings);
+			if (UDataflowRenderableTypeSettings* RenderSettings = RenderableInstance.GetRenderSettings())
+			{
+				RenderSettingsArray.AddUnique(RenderSettings);
+			}
+		}
+		if (DebugMeshRenderSettings)
+		{
+			RenderSettingsArray.AddUnique(DebugMeshRenderSettings);
 		}
 	}
 	return RenderSettingsArray;
@@ -95,6 +123,7 @@ void FDataflowConstructionScene::AddReferencedObjects(FReferenceCollector& Colle
 
 	Collector.AddReferencedObjects(DynamicMeshComponents);
 	Collector.AddReferencedObjects(WireframeElements);
+	Collector.AddReferencedObject(DebugMeshRenderSettings);
 }
 
 void FDataflowConstructionScene::TickDataflowScene(const float DeltaSeconds)
@@ -178,6 +207,11 @@ void FDataflowConstructionScene::FDebugMesh::Build(const TArray<TObjectPtr<UDyna
 void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 {
 	using namespace UE::Geometry;//FDynamicMesh3
+
+	if (!DebugMeshRenderSettings)
+	{
+		DebugMeshRenderSettings = NewObject<UDataflowDebugMeshRenderSettings>();
+	}
 
 	// The preview scene for the construction view will be
 	// cleared and rebuilt from scratch. This will generate a 
@@ -722,6 +756,12 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 
 					ProgressNotification.AddProgress(RenderableTypeProgress);
 				}
+
+				if (DebugMeshRenderSettings)
+				{
+					UE::Dataflow::Private::AddDebugComponents(NodeRenderableComponents, *DebugMeshRenderSettings);
+				}
+
 				PrimitiveComponents.Append(NodeRenderableComponents.GetComponents());
 
 				int32 MeshIndex = 0;

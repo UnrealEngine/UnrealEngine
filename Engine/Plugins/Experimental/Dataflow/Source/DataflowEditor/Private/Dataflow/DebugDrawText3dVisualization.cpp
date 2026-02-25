@@ -36,13 +36,17 @@ namespace UE::Dataflow
 	{
 		if (ConstructionScene)
 		{
-			if (const UDataflowDebugDrawComponent* DebugDrawComponent = ConstructionScene->GetDebugDrawComponent())
+			const TArray<TObjectPtr<UDebugDrawComponent>> DebugDrawComponents = ConstructionScene->GetDebugDrawComponents();
+			for (const TObjectPtr<UDebugDrawComponent>& DebugDrawComponent : DebugDrawComponents)
 			{
-				if (const FDataflowDebugRenderSceneProxy* SceneProxy = static_cast<FDataflowDebugRenderSceneProxy*>(DebugDrawComponent->GetSceneProxy()))
+				if (DebugDrawComponent)
 				{
-					for (const FDebugRenderSceneProxy::FText3d& Text : SceneProxy->Texts)
+					if (const FDebugRenderSceneProxy* SceneProxy = static_cast<FDebugRenderSceneProxy*>(DebugDrawComponent->GetSceneProxy()))
 					{
-						Private::DrawText(Canvas, SceneView, Text.Location, Text.Text, Text.Color);
+						for (const FDebugRenderSceneProxy::FText3d& Text : SceneProxy->Texts)
+						{
+							Private::DrawText(Canvas, SceneView, Text.Location, Text.Text, Text.Color);
+						}
 					}
 				}
 			}

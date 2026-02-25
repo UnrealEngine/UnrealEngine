@@ -11,11 +11,13 @@
 
 class UDataflowEditor;
 class USkeletalMeshComponent;
+class UDebugDrawComponent;
 class UDynamicMeshComponent;
 class UMeshElementsVisualizer;
 class UDataflowEdNode;
 class UInteractiveToolPropertySet;
 class UDataflowRenderableTypeSettings;
+class UDataflowDebugMeshRenderSettings;
 
 namespace UE
 {
@@ -51,6 +53,8 @@ class FDataflowConstructionScene : public FDataflowPreviewSceneBase
 
 public:
 
+	inline static FName DebugMeshComponentTag = TEXT("MeshDebugComponent");
+
 	UE_API FDataflowConstructionScene(FPreviewScene::ConstructionValues ConstructionValues, UDataflowEditor* Editor);
 	UE_API virtual ~FDataflowConstructionScene();
 
@@ -77,6 +81,9 @@ public:
 
 	/** Array of all DynamicMeshComponents in the scene */
 	UE_API TArray<TObjectPtr<UDynamicMeshComponent>> GetDynamicMeshComponents() const;
+
+	/** Get all Debug draw components */
+	UE_API TArray<TObjectPtr<UDebugDrawComponent>> GetDebugDrawComponents() const;
 
 	/** Get the render settings for the selected nodes */
 	UE_API TArray<UObject*> GetRenderSettings() const;
@@ -155,6 +162,8 @@ private:
 
 	/** list of renderable type instance, there's one per node/output that can be rendered */
 	TArray<UE::Dataflow::FRenderableTypeInstance> RenderableTypeInstances;
+
+	TObjectPtr<UDataflowDebugMeshRenderSettings> DebugMeshRenderSettings = nullptr;
 };
 
 #undef UE_API
