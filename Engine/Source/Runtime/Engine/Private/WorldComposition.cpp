@@ -42,6 +42,17 @@ UWorldComposition::UWorldComposition(const FObjectInitializer& ObjectInitializer
 {
 }
 
+void UWorldComposition::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!IsTemplate() && !GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor) && !FPlatformProperties::RequiresCookedData())
+	{
+		// Tiles information is not serialized to disk in the editor, and should be regenerated on world composition object construction
+		Rescan();
+	}
+}
+
 void UWorldComposition::Serialize( FArchive& Ar )
 {
 	Super::Serialize(Ar);
@@ -64,7 +75,6 @@ void UWorldComposition::PostDuplicate(bool bDuplicateForPIE)
 
 	if (bDuplicateForPIE)
 	{
-		// When duplicating for PIE, we assume the source was up-to-date and has fresh Tiles, so no need to rescan here. But Tiles need PIE package name fixup.
 		FixupForPIE(GetOutermost()->GetPIEInstanceID());	
 	}
 }
@@ -73,18 +83,12 @@ void UWorldComposition::PostLoad()
 {
 	Super::PostLoad();
 
-	if (!IsTemplate() && !GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor) && !FPlatformProperties::RequiresCookedData())
-	{
-		// Tiles information is not serialized to disk in the editor, and should be regenerated after world composition object load
-		Rescan();
-	}
-
 	if (FPlatformProperties::RequiresCookedData())
 	{
 		// Create streaming levels for each Tile
 		PopulateStreamingLevels();
 		// Calculate absolute positions since they are not serialized to disk
-		CalculateTilesAbsolutePositions();
+		CaclulateTilesAbsolutePositions();
 	}
 
 	UWorld* World = GetWorld();
@@ -321,7 +325,7 @@ void UWorldComposition::Rescan()
 	PopulateStreamingLevels();
 
 	// Calculate absolute positions since they are not serialized to disk
-	CalculateTilesAbsolutePositions();
+	CaclulateTilesAbsolutePositions();
 }
 
 void UWorldComposition::ReinitializeForPIE()
@@ -358,7 +362,7 @@ ULevelStreaming* UWorldComposition::CreateStreamingLevel(const FWorldComposition
 	return StreamingLevel;
 }
 
-void UWorldComposition::CalculateTilesAbsolutePositions()
+void UWorldComposition::CaclulateTilesAbsolutePositions()
 {
 	for (FWorldCompositionTile& Tile : Tiles)
 	{

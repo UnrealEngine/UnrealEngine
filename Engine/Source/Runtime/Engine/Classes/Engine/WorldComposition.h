@@ -169,6 +169,7 @@ class UWorldComposition : public UObject
 
 private:
 	// UObject interface
+	ENGINE_API virtual void PostInitProperties() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	ENGINE_API virtual void PostLoad() override;
@@ -178,7 +179,7 @@ private:
 	void PopulateStreamingLevels();
 
 	/** Calculates tiles absolute positions based on relative positions */
-	void CalculateTilesAbsolutePositions();
+	void CaclulateTilesAbsolutePositions();
 
 	/** Resets world composition structures */
 	void Reset();

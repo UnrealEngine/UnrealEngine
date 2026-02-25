@@ -992,11 +992,10 @@ bool FUnrealEdMisc::EnableWorldComposition(UWorld* InWorld, bool bEnable)
 			return false;
 		}
 			
-		auto WorldComposition = NewObject<UWorldComposition>(InWorld);
+		auto WorldCompostion = NewObject<UWorldComposition>(InWorld);
 		// All map files found in the same and folder and all sub-folders will be added ass sub-levels to this map
 		// Make sure user understands this
-		WorldComposition->Rescan();
-		int32 NumFoundSublevels = WorldComposition->GetTilesList().Num();
+		int32 NumFoundSublevels = WorldCompostion->GetTilesList().Num();
 		if (NumFoundSublevels)
 		{
 			FFormatNamedArguments Arguments;
@@ -1007,13 +1006,13 @@ bool FUnrealEdMisc::EnableWorldComposition(UWorld* InWorld, bool bEnable)
 			auto AppResult = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
 			if (AppResult != EAppReturnType::Ok)
 			{
-				WorldComposition->MarkAsGarbage();
+				WorldCompostion->MarkAsGarbage();
 				return false;
 			}
 		}
 			
 		// 
-		InWorld->WorldComposition = WorldComposition;
+		InWorld->WorldComposition = WorldCompostion;
 		UWorldComposition::WorldCompositionChangedEvent.Broadcast(InWorld);
 	}
 	
