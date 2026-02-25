@@ -144,7 +144,6 @@ MTL::Device* GMetalDevice = nullptr;
 	// the check for the function pointer itself is to determine if the Metal framework exists, before calling it
 	if ((bSupportsMetal || bSupportsMetalMRT) && MTLCreateSystemDefaultDevice != NULL)
 	{
-		SCOPED_BOOT_TIMING("CreateMetalDevice");
 		// if the device is unable to run with Metal (pre-A7), this will return nullptr
 		GMetalDevice = (__bridge MTL::Device*)MTLCreateSystemDefaultDevice();
 
@@ -175,8 +174,6 @@ MTL::Device* GMetalDevice = nullptr;
 
 - (id)initInternal:(CGRect)Frame
 {
-	SCOPED_BOOT_TIMING("[FIOSView initInternal]");
-
 	CachedMarkedText = nil;
 
 	check(GMetalDevice);
