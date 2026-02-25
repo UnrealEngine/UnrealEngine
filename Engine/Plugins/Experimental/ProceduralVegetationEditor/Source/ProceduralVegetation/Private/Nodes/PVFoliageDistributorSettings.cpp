@@ -31,24 +31,6 @@ FText UPVFoliageDistributorSettings::GetNodeTooltipText() const
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	); 
 }
- 
-void UPVFoliageDistributorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
- 
-	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, OverrideDistribution))
-	{
-		if (OverrideDistribution)
-		{
-			Conditions = CustomConditions;
-		}
-		else
-		{
-			Conditions = DefaultConditions;
-		}	
-	}
-}
 #endif
  
 UPVFoliageDistributorSettings::UPVFoliageDistributorSettings()
@@ -77,7 +59,7 @@ UPVFoliageDistributorSettings::UPVFoliageDistributorSettings()
 		RichCurve->SetKeyInterpMode(Handle5, RCIM_Linear);
 	}
 }
-
+ 
 TArray<FPCGPinProperties> UPVFoliageDistributorSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties = Super::InputPinProperties();
@@ -88,7 +70,7 @@ TArray<FPCGPinProperties> UPVFoliageDistributorSettings::InputPinProperties() co
 	
 	return Properties;
 }
-
+ 
 FPCGDataTypeIdentifier UPVFoliageDistributorSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
@@ -113,9 +95,6 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPVFoliageDistributorSettings* Settings = InContext->GetInputSettings<UPVFoliageDistributorSettings>();
 	check(Settings);
  
-	UPVFoliageDistributorSettings* MutableSettings = const_cast<UPVFoliageDistributorSettings*>(Settings);
-	check(MutableSettings);
-
 	FManagedArrayCollection FoliageCollection;
 	
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PV::Pins::FoliageDistributorFoliageInputLabel))
@@ -136,7 +115,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
  
 			const FDistributionSettings DistributionSettings = {
 				.EthyleneThreshold = Settings->EthyleneThreshold,
-				.OverrideDistribution = Settings->OverrideDistribution,
+				.OverrideDistribution = true,
 				.InstanceSpacing = Settings->InstanceSpacing,
 				.InstanceSpacingRamp = &Settings->InstanceSpacingRamp,
 				.InstanceSpacingRampEffect = Settings->InstanceSpacingRampEffect,
@@ -173,45 +152,6 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 			const FMiscSettings MiscSettings = {
 				.RandomSeed = Settings->RandomSeed
 			};
- 
-			if (!Settings->OverrideDistribution)
-			{
-				PV::Facades::FFoliageConditionFacade FoliageConditionFacade(Collection);
- 
-				auto DefaultConditionsData = FoliageConditionFacade.GetData();
- 
-				for (auto ConditonInfo : DefaultConditionsData)
-				{
-					auto ConditionType = ConditonInfo.GetType();
- 
-					if (ConditionType != EFoliageDistributionCondition::None)
-					{
-						
-						if (auto ConditionSettings = MutableSettings->DefaultConditions.GetSettings(ConditionType))
-						{
-							ConditionSettings->Weight = ConditonInfo.Weight;
-							ConditionSettings->Offset = ConditonInfo.Offset;
- 
-							MutableSettings->DefaultConditions.SetConditionState(ConditionType, true);	
-						}
-					}
-				}
- 
-				if (!MutableSettings->bCustomConditionSet)
-				{
-					MutableSettings->CustomConditions = MutableSettings->DefaultConditions;
-					MutableSettings->bCustomConditionSet = true;
-				}
-			}
- 
-			if (!MutableSettings->OverrideDistribution)
-			{
-				MutableSettings->Conditions = MutableSettings->DefaultConditions;
-			}
-			else
-			{
-				MutableSettings->CustomConditions = MutableSettings->Conditions;
-			}	
  
 			FPVFoliage::DistributeFoliage(Collection, Collection, FoliageCollection, DistributionSettings, ScaleSettings, VectorSettings,
 												 PhyllotaxySettings, MiscSettings, Settings->Conditions);
