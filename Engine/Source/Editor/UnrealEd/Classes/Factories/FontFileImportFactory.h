@@ -23,6 +23,8 @@ enum class EBatchCreateFontAsset : uint8
 	Yes,
 	// Do not create a UFont to match the new UFontFace
 	No,
+	// Only create a new font if one doesn't already exist, this will help with automated/script imports
+	CreateIfNoFontExists,
 };
 
 UCLASS(MinimalAPI)
