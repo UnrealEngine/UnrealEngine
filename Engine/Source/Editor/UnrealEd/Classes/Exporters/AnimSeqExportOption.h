@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bExportMaterialCurves = true;
 
+	/** If enabled, we will skip any curves that have only zero values */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bSkipCurvesWithZeroValue = true;
+
 	/** If enabled we record in World Space otherwise we record from 0,0,0 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bRecordInWorldSpace = false;

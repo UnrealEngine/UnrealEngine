@@ -196,6 +196,8 @@ public:
 	uint8 bRecordAttributeCurves : 1;
 	/** Whether or not to record material curves*/
 	uint8 bRecordMaterialCurves : 1;
+	/** If enabled, we will skip any curves that have only zero values */
+	uint8 bSkipCurvesWithZeroValue : 1;
 	/** Include list */
 	TArray<FString> IncludeAnimationNames;
 	/** Exclude list */

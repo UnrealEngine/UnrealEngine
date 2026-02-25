@@ -39,6 +39,7 @@ struct FAnimationRecordingSettings
 		, bRecordMorphTargets(true)
 		, bRecordAttributeCurves(true)
 		, bRecordMaterialCurves(true)
+		, bSkipCurvesWithZeroValue(true)
 		, bTransactRecording(true) 
 	{}
 	
@@ -97,6 +98,10 @@ struct FAnimationRecordingSettings
 	/** Whether or not to record material curves */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bRecordMaterialCurves;
+
+	/** If enabled, we will skip any curves that have only zero values */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bSkipCurvesWithZeroValue;
 
 	/** Whether or not to transact recording changes */
 	UPROPERTY(EditAnywhere, Category = "Settings")

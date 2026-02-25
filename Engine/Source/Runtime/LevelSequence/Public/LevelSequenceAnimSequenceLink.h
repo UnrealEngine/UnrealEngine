@@ -38,6 +38,8 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = Property)
 	bool bExportMaterialCurves = true;
 	UPROPERTY(BlueprintReadWrite, Category = Property)
+	bool bSkipCurvesWithZeroValue = false;
+	UPROPERTY(BlueprintReadWrite, Category = Property)
 	bool bSetRetargetSourceAsset = true;
 	UPROPERTY(BlueprintReadWrite, Category = Property);
 	EAnimInterpolationType Interpolation = EAnimInterpolationType::Linear;

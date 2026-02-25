@@ -1546,6 +1546,7 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 							const bool bSavedExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
 							const bool bSavedExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
 							const bool bSavedExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
+							const bool bSkipCurvesWithZeroValue = AnimSeqExportOption->bSkipCurvesWithZeroValue;
 							const bool bSavedExportTransforms = AnimSeqExportOption->bExportTransforms;
 							const bool bSavedIncludeComponentTransform = AnimSeqExportOption->bRecordInWorldSpace;
 							const bool bSavedEvaluateAllSkeletalMeshComponents = AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents;
@@ -1581,6 +1582,7 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 							AnimSeqExportOption->bExportMorphTargets = Item.bExportMorphTargets;
 							AnimSeqExportOption->bExportAttributeCurves = Item.bExportAttributeCurves;
 							AnimSeqExportOption->bExportMaterialCurves = Item.bExportMaterialCurves;
+							AnimSeqExportOption->bSkipCurvesWithZeroValue = Item.bSkipCurvesWithZeroValue;
 							AnimSeqExportOption->bExportTransforms = Item.bExportTransforms;
 							AnimSeqExportOption->bRecordInWorldSpace = Item.bRecordInWorldSpace;
 							AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents = Item.bEvaluateAllSkeletalMeshComponents;
@@ -1613,6 +1615,7 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 							AnimSeqExportOption->bExportMorphTargets = bSavedExportMorphTargets;
 							AnimSeqExportOption->bExportAttributeCurves = bSavedExportAttributeCurves;
 							AnimSeqExportOption->bExportMaterialCurves = bSavedExportMaterialCurves;
+							AnimSeqExportOption->bSkipCurvesWithZeroValue = bSkipCurvesWithZeroValue;
 							AnimSeqExportOption->bExportTransforms = bSavedExportTransforms;
 							AnimSeqExportOption->bRecordInWorldSpace = bSavedIncludeComponentTransform;
 							AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents = bSavedEvaluateAllSkeletalMeshComponents;
@@ -1798,6 +1801,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 								LevelAnimLinkItem.bExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
 								LevelAnimLinkItem.bExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
 								LevelAnimLinkItem.bExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
+								LevelAnimLinkItem.bSkipCurvesWithZeroValue = AnimSeqExportOption->bSkipCurvesWithZeroValue;
 								LevelAnimLinkItem.bExportTransforms = AnimSeqExportOption->bExportTransforms;
 								LevelAnimLinkItem.bRecordInWorldSpace = AnimSeqExportOption->bRecordInWorldSpace;
 								LevelAnimLinkItem.bEvaluateAllSkeletalMeshComponents = AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents;
@@ -1831,6 +1835,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 						LevelAnimLinkItem.bExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
 						LevelAnimLinkItem.bExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
 						LevelAnimLinkItem.bExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
+						LevelAnimLinkItem.bSkipCurvesWithZeroValue = AnimSeqExportOption->bSkipCurvesWithZeroValue;
 						LevelAnimLinkItem.bExportTransforms = AnimSeqExportOption->bExportTransforms;
 						LevelAnimLinkItem.bRecordInWorldSpace = AnimSeqExportOption->bRecordInWorldSpace;
 						LevelAnimLinkItem.bEvaluateAllSkeletalMeshComponents = AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents;

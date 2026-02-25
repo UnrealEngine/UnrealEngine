@@ -1426,6 +1426,7 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 							LevelAnimLinkItem.Interpolation = EAnimInterpolationType::Linear;
 							LevelAnimLinkItem.CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
 							LevelAnimLinkItem.bExportMaterialCurves = true;
+							LevelAnimLinkItem.bSkipCurvesWithZeroValue = true;
 							LevelAnimLinkItem.bExportTransforms = true;
 							LevelAnimLinkItem.bRecordInWorldSpace = false;
 							LevelAnimLinkItem.bEvaluateAllSkeletalMeshComponents = true;

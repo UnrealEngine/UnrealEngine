@@ -556,6 +556,7 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 						LevelAnimLinkItem.bExportMorphTargets = ExportOptions->bExportMorphTargets;
 						LevelAnimLinkItem.bExportAttributeCurves = ExportOptions->bExportAttributeCurves;
 						LevelAnimLinkItem.bExportMaterialCurves = ExportOptions->bExportMaterialCurves;
+						LevelAnimLinkItem.bSkipCurvesWithZeroValue = ExportOptions->bSkipCurvesWithZeroValue;
 						LevelAnimLinkItem.bExportTransforms = ExportOptions->bExportTransforms;
 						LevelAnimLinkItem.Interpolation = ExportOptions->Interpolation;
 						LevelAnimLinkItem.CurveInterpolation = ExportOptions->CurveInterpolation;
@@ -593,6 +594,7 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 				LevelAnimLinkItem.Interpolation = ExportOptions->Interpolation;
 				LevelAnimLinkItem.CurveInterpolation = ExportOptions->CurveInterpolation;
 				LevelAnimLinkItem.bExportMaterialCurves = ExportOptions->bExportMaterialCurves;
+				LevelAnimLinkItem.bSkipCurvesWithZeroValue = ExportOptions->bSkipCurvesWithZeroValue;
 				LevelAnimLinkItem.bExportTransforms = ExportOptions->bExportTransforms;
 				LevelAnimLinkItem.bRecordInWorldSpace = ExportOptions->bRecordInWorldSpace;
 				LevelAnimLinkItem.bEvaluateAllSkeletalMeshComponents = ExportOptions->bEvaluateAllSkeletalMeshComponents;

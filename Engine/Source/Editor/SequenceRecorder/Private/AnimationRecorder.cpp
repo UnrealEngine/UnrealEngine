@@ -470,17 +470,17 @@ UAnimSequence* FAnimationRecorder::StopRecord(bool bShowMessage)
 					const bool bMaterial = EnumHasAnyFlags(InElement.Flags, UE::Anim::ECurveElementFlags::Material);
 					const bool bShouldSkipName = ShouldSkipName(InElement.Name);
 					const bool bAttributeCurve = !bMorphTarget && !bMaterial;
-					const bool bSkipCurve = (bMorphTarget && !bRecordMorphTargets) ||
+					bool bSkipCurve = (bMorphTarget && !bRecordMorphTargets) ||
 											(bAttributeCurve && !bRecordAttributeCurves) ||
 											(bMaterial && !bRecordMaterialCurves) ||
 											bShouldSkipName;
-
 					if(!bSkipCurve)
 					{
 						AllCurveNames.Add(InElement.Name);
 					}
 				});
 			}
+			
 
 			StartTime = FPlatformTime::Seconds();
 			USkeleton* SkeletonObj = AnimationObject->GetSkeleton();
@@ -526,17 +526,34 @@ UAnimSequence* FAnimationRecorder::StopRecord(bool bShowMessage)
 				// Fill all the curve data at once
 				if (FloatCurveData)
 				{
+					//since default is true to check nonzero values we avoid the if state to test and just
+					//always check
+					bool bHasNonZeroValue = false;
 					TArray<FRichCurveKey> Keys;
 					for (int32 Index = 0; Index < WriteIndex; ++Index)
 					{
-						FRichCurveKey Key(TimesToRecord[Index], ValuesToRecord[Index]);
+						float Value = ValuesToRecord[Index];
+						if (bHasNonZeroValue == false)
+						{
+							if (FMath::IsNearlyZero(Value, UE_KINDA_SMALL_NUMBER) == false)
+							{
+								bHasNonZeroValue = true;
+							}
+						}
+						FRichCurveKey Key(TimesToRecord[Index], Value);
 						Key.InterpMode = InterpMode;
 						Key.TangentMode = TangentMode;
 						Keys.Add(Key);
 					}
-
 					const FAnimationCurveIdentifier CurveId(FloatCurveData->GetName(), ERawCurveTrackTypes::RCT_Float);
-					Controller.SetCurveKeys(CurveId, Keys, bTransactRecording);
+					if(bSkipCurvesWithZeroValue == false || bHasNonZeroValue)
+					{ 
+						Controller.SetCurveKeys(CurveId, Keys, bTransactRecording);
+					}
+					else
+					{
+						Controller.RemoveCurve(CurveId, bTransactRecording);
+					}
 				}
 			}
 
@@ -1214,6 +1231,7 @@ void FAnimRecorderInstance::InitInternal(USkeletalMeshComponent* InComponent, co
 	Recorder->bRecordMorphTargets = Settings.bRecordMorphTargets;
 	Recorder->bRecordAttributeCurves = Settings.bRecordAttributeCurves;
 	Recorder->bRecordMaterialCurves = Settings.bRecordMaterialCurves;
+	Recorder->bSkipCurvesWithZeroValue = Settings.bSkipCurvesWithZeroValue;
 	Recorder->bTransactRecording = Settings.bTransactRecording;
 	Recorder->IncludeAnimationNames = Settings.IncludeAnimationNames;
 	Recorder->ExcludeAnimationNames = Settings.ExcludeAnimationNames;

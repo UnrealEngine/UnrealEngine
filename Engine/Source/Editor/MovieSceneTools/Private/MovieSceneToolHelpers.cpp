@@ -4464,6 +4464,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			RecordingSettings.bRecordMorphTargets = ExportOptions->bExportMorphTargets;
 			RecordingSettings.bRecordAttributeCurves = ExportOptions->bExportAttributeCurves;
 			RecordingSettings.bRecordMaterialCurves = ExportOptions->bExportMaterialCurves;
+			RecordingSettings.bSkipCurvesWithZeroValue = ExportOptions->bSkipCurvesWithZeroValue;
 			RecordingSettings.bRecordInWorldSpace = ExportOptions->bRecordInWorldSpace;
 			RecordingSettings.IncludeAnimationNames = ExportOptions->IncludeAnimationNames;
 			RecordingSettings.ExcludeAnimationNames = ExportOptions->ExcludeAnimationNames;
