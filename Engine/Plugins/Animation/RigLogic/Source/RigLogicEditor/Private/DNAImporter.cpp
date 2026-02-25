@@ -170,7 +170,7 @@ bool UDNAImporter::ConvertFromLegacyAssetUserData(USkeletalMesh* SkeletalMesh)
 	}
 }
 
-void UDNAImporter::ReimportDNAs(UDNA* ReimportDNA)
+void UDNAImporter::ReimportDNA(UDNA* ReimportDNA)
 {
 	if(!ReimportDNA)
 	{

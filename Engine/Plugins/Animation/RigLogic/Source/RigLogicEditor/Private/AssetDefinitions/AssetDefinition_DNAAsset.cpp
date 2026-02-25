@@ -2,6 +2,7 @@
 
 #include "AssetDefinition_DNAAsset.h"
 #include "DNAAsset.h"
+#include "DNAUtils.h"
 #include "DNA.h"
 #include "DNAAssetUserData.h"
 #include "DNAImporter.h"
@@ -11,6 +12,8 @@
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ThumbnailHelpers.h"
 #include "Engine/SkeletalMesh.h"
+#include "EditorFramework/AssetImportData.h"
+
 
 DEFINE_LOG_CATEGORY_STATIC(LogDNAAssetDefinition, Log, All);
 
@@ -32,15 +35,6 @@ namespace MenuExtention_SkelMeshDNAAsset
 			const FText Message = LOCTEXT("DNAImportFromSkeletalMeshMenuFail", "Importing of DNA failed");
 			UE_LOGFMT(LogDNAAssetDefinition, Error, "{}", *Message.ToString());
 		}
-	}
-
-	static void ExecuteDNAReimport(const UContentBrowserAssetContextMenuContext* InCBContext)
-	{
-		UDNA* DNAAsset = Cast<UDNA>(InCBContext->SelectedAssets[0].GetAsset());
-
-		UDNAImporter* DNAImporter = NewObject<UDNAImporter>();
-
-		DNAImporter->ReimportDNAs(DNAAsset);
 	}
 
 	static void ExecuteDNAExport(const UContentBrowserAssetContextMenuContext* InCBContext)
@@ -134,18 +128,9 @@ namespace MenuExtention_SkelMeshDNAAsset
 								FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("GetAssetActions"));
 								{
 									{
-										const FText Label = LOCTEXT("DNAAssetReimport", "Reimport DNA");
-										const FText Tooltip = LOCTEXT("DNAAssetReimportTooltip", "Reimport this DNA asset");
-										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
-										const FUIAction UIAction = FUIAction(
-											FExecuteAction::CreateStatic(&ExecuteDNAReimport, Context)
-										);
-										Section.AddMenuEntry(TEXT("DNAAssetReimport"), Label, Tooltip, Icon, UIAction);
-									}
-									{
 										const FText Label = LOCTEXT("DNAAssetExport", "Export DNA");
 										const FText Tooltip = LOCTEXT("DNAAssetExportTooltip", "Export DNA file from this asset");
-										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
+										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "Themes.Export" };
 										const FUIAction UIAction = FUIAction(
 											FExecuteAction::CreateStatic(&ExecuteDNAExport, Context)
 										);
@@ -200,6 +185,53 @@ EAssetCommandResult UAssetDefinition_DNAAsset::OpenAssets(const FAssetOpenArgs& 
 {
 	// This should open up FSimpleAssetEditor, that should do it for now, but for future work we should probably have our own AssetEditor
 	return Super::OpenAssets(InOpenArgs);
+}
+
+EAssetCommandResult UAssetDefinition_DNAAsset::GetSourceFiles(const FAssetSourceFilesArgs& InArgs, TFunctionRef<bool(const FAssetSourceFilesResult& InSourceFile)> SourceFileFunc) const
+{
+	for (const FAssetData& AssetData : InArgs.Assets)
+	{
+		if (const UDNA* DNAAsset = Cast<UDNA>(AssetData.GetAsset()))
+		{
+			if (DNAAsset->AssetImportData)
+			{
+				const FAssetImportInfo& ImportInfo = DNAAsset->AssetImportData->GetSourceData();
+
+				for (const FAssetImportInfo::FSourceFile& SourceFile : ImportInfo.SourceFiles)
+				{
+					FAssetSourceFilesResult Result;
+
+					FString ResolvedFilename = UAssetImportData::ResolveImportFilename(
+						SourceFile.RelativeFilename,
+						DNAAsset->GetPackage());
+
+					if (InArgs.FilePathFormat == EPathUse::Display)
+					{
+						Result.FilePath = FPaths::GetCleanFilename(ResolvedFilename);
+					}
+					else
+					{
+						Result.FilePath = ResolvedFilename;
+					}
+
+					Result.DisplayLabel = SourceFile.DisplayLabelName.IsEmpty()
+						? Result.FilePath
+						: SourceFile.DisplayLabelName;
+					Result.Timestamp = SourceFile.Timestamp;
+					Result.FileHash = SourceFile.FileHash;
+
+					if (!SourceFileFunc(Result))
+					{
+						break;
+					}
+				}
+
+				return EAssetCommandResult::Handled;
+			}
+		}
+	}
+
+	return EAssetCommandResult::Unhandled;
 }
 
 

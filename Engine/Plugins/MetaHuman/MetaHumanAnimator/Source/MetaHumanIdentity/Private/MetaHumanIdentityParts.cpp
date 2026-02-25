@@ -1950,7 +1950,7 @@ USkeletalMesh* UMetaHumanIdentityFace::CreateFaceArchetypeSkelmesh(const FString
 		USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath());
 		if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel))
 		{
-			DNAImportModule.SetSkelMeshDNAData(SkelMeshAsset, FaceDnaReader);
+			DNAImportModule.CreateAndAttachDNAToSkeletalMesh(SkelMeshAsset, FaceDnaReader);
 			FMetaHumanCommonDataUtils::SetPostProcessAnimBP(SkelMeshAsset, FMetaHumanCommonDataUtils::GetAnimatorPluginFacePostProcessABPPath());
 			SetSkeletalMeshMaterials(SkelMeshAsset);
 			return SkelMeshAsset;

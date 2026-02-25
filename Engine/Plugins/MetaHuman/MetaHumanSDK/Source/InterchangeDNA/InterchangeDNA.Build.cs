@@ -21,6 +21,7 @@ public class InterchangeDNA : ModuleRules
 				"StaticMeshDescription",
 				"SkeletalMeshDescription",
 				"RigLogicLib",
+				"ToolMenus"
 			}
 		);	
 		
@@ -33,6 +34,11 @@ public class InterchangeDNA : ModuleRules
 				"SlateCore",
 				"RigLogicModule",
 				"Projects",
+				"ToolMenus",
+				"ContentBrowser",
+				"ContentBrowserData",
+				"MetaHumanSDKEditor",
+				"UnrealEd"
 			}
 		);
 	}

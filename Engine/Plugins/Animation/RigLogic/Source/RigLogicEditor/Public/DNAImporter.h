@@ -34,10 +34,10 @@ public:
 	bool ConvertFromLegacyAssetUserData(USkeletalMesh* SkeletalMesh);
 
 	/**
-	* Reimporting DNA assets associated with SkeletalMeshes provided
+	* Reimporting DNA asset provided
 	*/
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "DNAImporter")
-	void ReimportDNAs(UDNA* ReimportDNA);
+	void ReimportDNA(UDNA* ReimportDNA);
 
 	/**
 	* Export DNA asset to choosen folder

@@ -1354,7 +1354,7 @@ void FMetaHumanCharacterSkelMeshUtils::EnableRecomputeTangents(TNotNull<USkeleta
 
 void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh)
 {
-	FInterchangeDnaModule::GetModule().SetSkelMeshDNAData(InSkelMesh, InDNAReader);	
+	FInterchangeDnaModule::GetModule().CreateAndAttachDNAToSkeletalMesh(InSkelMesh, InDNAReader);
 	constexpr EMetaHumanCharacterTemplateType TemplateType = EMetaHumanCharacterTemplateType::MetaHuman;
 
 	if (bIsFaceMesh)

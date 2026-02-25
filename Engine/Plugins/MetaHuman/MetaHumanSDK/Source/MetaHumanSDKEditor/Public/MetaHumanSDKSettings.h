@@ -19,6 +19,10 @@ public:
 	UPROPERTY(Config)
 	FString VersionServiceBaseUrl;
 
+	// The Interchange pipeline asset used when generating Skeletal Meshes from DNA assets
+	UPROPERTY(EditAnywhere, Config, Category = "DNA Interchange", meta = (AllowedClasses = "/Script/InterchangePipelines.InterchangeGenericAssetsPipeline", DisplayName = "Default DNA Pipeline"))
+	FSoftObjectPath DefaultDNAPipelinePath{ TEXT("/MetaHumanSDK/DefaultDNAPipeline.DefaultDNAPipeline") };
+
 	// The asset path for importing Cinematic MetaHumans.
 	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Import Paths", meta = (ContentDir, DisplayName = "Cinematic Characters"))
 	FDirectoryPath CinematicImportPath{TEXT("/Game/MetaHumans")};

@@ -47,10 +47,16 @@ void UDNAAssetImportFactory::PostInitProperties()
 
 bool UDNAAssetImportFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilenames)
 {
-	TArray<FString> FactoryExtensions;
-	GetSupportedFileExtensions(FactoryExtensions);
+	UDNA* DNAAsset = Cast<UDNA>(Obj);
+	if (DNAAsset && DNAAsset->AssetImportData)
+	{
+		FString Filename = DNAAsset->AssetImportData->GetFirstFilename();
+		OutFilenames.Add(Filename);
 
-	return FactoryExtensions.Contains(FPaths::GetExtension(PreferredReimportPath));
+		return !Filename.IsEmpty();
+	}
+
+	return false;
 }
 
 void UDNAAssetImportFactory::SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths)

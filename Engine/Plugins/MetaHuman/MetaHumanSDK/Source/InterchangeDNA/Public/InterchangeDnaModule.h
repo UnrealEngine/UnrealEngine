@@ -22,7 +22,11 @@ public:
 	static UE_API FInterchangeDnaModule& GetModule();
 
 	/** Set DNA asset user data and map joints for skeletal mesh */
+	UE_DEPRECATED(5.8, "This function has been deprecated, use CreateAndAttachDNAToSkeletalMesh instead")
 	UE_API void SetSkelMeshDNAData(TNotNull<class USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader);
+
+	/** Create DNA Asset and attach it to skeletal mesh via DNAAssetUserData */
+	UE_API void CreateAndAttachDNAToSkeletalMesh(TNotNull<class USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader);
 
 	/** DNAInterchangeModule implementation */
 	UE_API class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TSoftObjectPtr<class USkeleton> InSkeleton);

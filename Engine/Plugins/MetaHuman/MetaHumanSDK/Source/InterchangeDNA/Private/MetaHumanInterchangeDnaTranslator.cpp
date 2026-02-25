@@ -133,7 +133,7 @@ TArray<FString> UMetaHumanInterchangeDnaTranslator::GetSupportedFormats() const
 	TArray<FString> DnaExtensions;
 
 	//TODO: Remove the dna import convenience function when actual dna importer is implemented
-	DnaExtensions.Add(TEXT("dna;MetaHuman DNA format"));
+	DnaExtensions.Add(TEXT("mhdna;MetaHuman DNA format"));
 
 	return DnaExtensions;
 }
