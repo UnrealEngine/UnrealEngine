@@ -48,6 +48,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsRayTracing : 1;
 	uint32 bSupportsRayTracingCallableShaders : 1;
 	uint32 bSupportsRayTracingProceduralPrimitive : 1;
+	uint32 bSupportsRayTracingLinearSweptSpheres : 1;
 	uint32 bSupportsRayTracingTraversalStatistics : 1;
 	uint32 bSupportsRayTracingIndirectInstanceData : 1; // Whether instance transforms can be copied from the GPU to the TLAS instances buffer
 	uint32 bSupportsRayTracingClusterOps : 1; // Accelerated building and ray tracing of Nanite clusters
@@ -395,6 +396,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingProceduralPrimitive;
+	}
+
+	static inline const bool GetSupportsRayTracingLinearSweptSpheres(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingLinearSweptSpheres;
 	}
 
 	static inline const bool GetSupportsRayTracingTraversalStatistics(const FStaticShaderPlatform Platform)

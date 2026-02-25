@@ -3402,6 +3402,12 @@ enum ERayTracingGeometryType
 	// Vertex stride must be at least 24 bytes, but may be larger to support custom per-primitive data.
 	// Index buffers can't be used with procedural geometry.
 	RTGT_Procedural,
+
+	// Linear Swept Sphere (LSS) is a ray tracing primitive that represents the volume traced by a sphere moving
+	// linearly between two endpoints, optionally with varying radii. It efficiently models strand-like geometry
+	// such as hair or fur without tessellating into triangles, offering smoother appearance, lower memory use,
+	// and hardware-accelerated ray intersections.
+	RTGT_LinearSweptSpheres,
 };
 DECLARE_INTRINSIC_TYPE_LAYOUT(ERayTracingGeometryType);
 

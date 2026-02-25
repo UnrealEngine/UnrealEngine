@@ -196,7 +196,7 @@ void AddGenerateRaytracingGeometryPass(
 	const FShaderPrintData* ShaderPrintData,
 	uint32 InstanceRegisteredIndex,
 	uint32 PointCount,
-	bool bProceduralPrimitive,
+	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType,
 	int ProceduralSplits,
 	float HairRadius,
 	float RootScale,

@@ -935,6 +935,8 @@ bool UGroomAsset::HasGeometryType(EGroomGeometryType Type) const
 	return false;
 }
 
+bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform);
+
 TArray<FHairVertexFactoryTypesPerMaterialData> UGroomAsset::CollectVertexFactoryTypesPerMaterialData(EShaderPlatform ShaderPlatform)
 {
 	TArray<FHairVertexFactoryTypesPerMaterialData> VFsPerMaterials;
@@ -964,7 +966,15 @@ TArray<FHairVertexFactoryTypesPerMaterialData> UGroomAsset::CollectVertexFactory
 		// Strands
 		{
 			const int32 MaterialIndex = GetMaterialIndex(GetHairGroupsRendering()[GroupIt].MaterialSlotName);
-			AddVFPerMaterial(MaterialIndex, EHairGeometryType::Strands, &FHairStrandsVertexFactory::StaticType);
+
+			if (GetSupportHairStrandsLinearSweptSpheres(ShaderPlatform) && IsHairStrandsLinearSweptSpheresEnabled())
+			{
+				AddVFPerMaterial(MaterialIndex, EHairGeometryType::Strands, &FLinearSweptSpheresHairStrandsVertexFactory::StaticType);
+			}
+			else
+			{
+				AddVFPerMaterial(MaterialIndex, EHairGeometryType::Strands, &FHairStrandsVertexFactory::StaticType);
+			}
 		}
 
 		// Cards

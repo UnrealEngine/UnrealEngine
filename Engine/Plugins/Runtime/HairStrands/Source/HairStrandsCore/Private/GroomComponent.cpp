@@ -87,6 +87,7 @@ static FAutoConsoleVariableRef CVarHairStrands_ForceVelocityOutput(TEXT("r.HairS
 // Forward declarations
 
 bool IsHairManualSkinCacheEnabled();
+bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -130,6 +131,7 @@ FHairGroupInstance::~FHairGroupInstance()
 #endif
 		Strands.DebugCurveAttributeBuffer.Release();
 
+		InternalResourceRelease(Strands.LinearSweptSphereVertexFactory);
 		InternalResourceRelease(Strands.VertexFactory);
 	}
 
@@ -486,9 +488,22 @@ public:
 			HairInstance->bForceCards = Component->bUseCards;
 			HairInstance->bUpdatePositionOffset = Component->RegisteredMeshComponent != nullptr;
 
-			if (HairInstance->Strands.IsValid() && HairInstance->Strands.VertexFactory == nullptr)
+			if (HairInstance->Strands.IsValid())
 			{
-				HairInstance->Strands.VertexFactory = new FHairStrandsVertexFactory(HairInstance, FeatureLevel, "FStrandsHairSceneProxy");
+				if (GetSupportHairStrandsLinearSweptSpheres(ShaderPlatform) && IsHairStrandsLinearSweptSpheresEnabled())
+				{
+					if (HairInstance->Strands.LinearSweptSphereVertexFactory == nullptr)
+					{
+						HairInstance->Strands.LinearSweptSphereVertexFactory = new FLinearSweptSpheresHairStrandsVertexFactory(HairInstance, FeatureLevel, "FLinearSweptSphereStrandsHairSceneProxy");
+					}
+				}
+				else 
+				{
+					if (HairInstance->Strands.VertexFactory == nullptr)
+					{
+						HairInstance->Strands.VertexFactory = new FHairStrandsVertexFactory(HairInstance, FeatureLevel, "FStrandsHairSceneProxy");
+					}
+				}
 			}
 
 			// (Experimental) For now only use the resource of the first group
@@ -988,8 +1003,9 @@ public:
 		}
 		else // if (GeometryType == EHairGeometryType::Strands)
 		{
-			VertexFactory = (FVertexFactory*)Instance->Strands.VertexFactory;
-			PrimitiveIdMode = Instance->Strands.VertexFactory->GetPrimitiveIdMode(FeatureLevel);
+			check(Instance->Strands.LinearSweptSphereVertexFactory != nullptr || Instance->Strands.VertexFactory != nullptr);
+			VertexFactory = Instance->Strands.LinearSweptSphereVertexFactory != nullptr ? static_cast<const FVertexFactory*>(Instance->Strands.LinearSweptSphereVertexFactory) : static_cast<const FVertexFactory*>(Instance->Strands.VertexFactory);
+			PrimitiveIdMode = Instance->Strands.LinearSweptSphereVertexFactory != nullptr ? Instance->Strands.LinearSweptSphereVertexFactory->GetPrimitiveIdMode(FeatureLevel) : Instance->Strands.VertexFactory->GetPrimitiveIdMode(FeatureLevel);
 			HairVertexCount = Instance->HairGroupPublicData->GetActiveStrandsPointCount();
 			MaxVertexIndex = HairVertexCount * GetPointToVertexCount();
 			bUseCulling = Instance->Strands.bCullingEnable;

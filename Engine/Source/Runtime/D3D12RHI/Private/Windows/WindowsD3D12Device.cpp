@@ -1710,6 +1710,28 @@ void FD3D12DynamicRHI::Init()
 				GRHIGlobals.RayTracing.SupportsClusterOps = false;
 				UE_LOG(LogD3D12RHI, Log, TEXT("Skipped NVAPI RT queries since we the feature level is below SM6"));
 			}
+
+			// LSS primitive support
+			GRHIGlobals.RayTracing.SupportsLinearSweptSpheres = false;
+			if (GRHISupportsRayTracing)
+			{
+				NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAPS LSSCaps = NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAP_NONE;
+				NvAPI_Status NvStatusLSS = NvAPI_D3D12_GetRaytracingCaps(GetAdapter().GetD3DDevice5(), NVAPI_D3D12_RAYTRACING_CAPS_TYPE_LINEAR_SWEPT_SPHERES, &LSSCaps, sizeof(NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAPS));
+
+				if (NvStatusLSS == NVAPI_OK && LSSCaps != NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAP_NONE)
+				{
+					GRHIGlobals.RayTracing.SupportsLinearSweptSpheres = CheckPipelineStateCap(NVAPI_D3D12_PIPELINE_CREATION_STATE_FLAGS_ENABLE_LSS_SUPPORT);
+				}
+
+				if (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres)
+				{
+					UE_LOG(LogD3D12RHI, Log, TEXT("LSS support is enabled."));
+				}
+				else
+				{
+					UE_LOG(LogD3D12RHI, Log, TEXT("LSS not supported on this device."));
+				}
+			}
 		}
 
 		// Disable ray tracing for old Nvidia drivers
@@ -1756,7 +1778,6 @@ void FD3D12DynamicRHI::Init()
 				checkf(0, TEXT("NvAPI SetCreatePipelineStateOptions failed, incompatible feature flags are enabled"));
 			}
 		}
-
 	} // if NVIDIA
 #endif // NVAPI
 

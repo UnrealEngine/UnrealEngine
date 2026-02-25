@@ -35,7 +35,7 @@ protected:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && Parameters.VertexFactoryType->GetFName() == FName("FHairStrandsVertexFactory");
+		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && HairStrands::IsHairStrandsVF(Parameters.VertexFactoryType);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -67,7 +67,7 @@ protected:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && Parameters.VertexFactoryType->GetFName() == FName("FHairStrandsVertexFactory");
+		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && HairStrands::IsHairStrandsVF(Parameters.VertexFactoryType);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -99,7 +99,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && Parameters.VertexFactoryType->GetFName() == FName("FHairStrandsVertexFactory");
+		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && HairStrands::IsHairStrandsVF(Parameters.VertexFactoryType);
 	}
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FDeepShadowDepthMeshPS, TEXT("/Engine/Private/HairStrands/HairStrandsDeepShadowPS.usf"), TEXT("MainDepth"), SF_Pixel);
@@ -123,7 +123,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && Parameters.VertexFactoryType->GetFName() == FName("FHairStrandsVertexFactory");
+		return IsCompatibleWithHairStrands(Parameters.Platform, Parameters.MaterialParameters) && HairStrands::IsHairStrandsVF(Parameters.VertexFactoryType);
 	}
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FDeepShadowDomMeshPS, TEXT("/Engine/Private/HairStrands/HairStrandsDeepShadowPS.usf"), TEXT("MainDom"), SF_Pixel);
@@ -236,7 +236,6 @@ bool FHairRasterMeshProcessor::Process(
 	ERasterizerCullMode MeshCullMode)
 {
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
-	static const FVertexFactoryType* CompatibleVF = FVertexFactoryType::GetVFByName(TEXT("FHairStrandsVertexFactory"));
 
 	FMaterialShaderTypes ShaderTypes;
 	ShaderTypes.AddShaderType<VertexShaderType>();
@@ -253,7 +252,7 @@ bool FHairRasterMeshProcessor::Process(
 		PixelShaderType> PassShaders;
 	{
 		FVertexFactoryType* VertexFactoryType = VertexFactory->GetType();
-		const bool bIsHairStrandsFactory = MeshBatch.VertexFactory->GetType()->GetHashedName() == CompatibleVF->GetHashedName();
+		const bool bIsHairStrandsFactory = HairStrands::IsHairStrandsVF(MeshBatch.VertexFactory->GetType());
 		if (!bIsHairStrandsFactory)
 			return true;	// Skip adding this batch if the VF type does not match.
 

@@ -17,6 +17,8 @@
 	#error Hair triangle geometry type needs to be defined
 #endif
 
+#define ENABLE_HAIRSTRANDS_TRIANGLE_INTERSECTOR !(ENABLE_HAIRSTRANDS_LINEAR_SWEPT_SPHERE_INTERSECTOR || ENABLE_HAIRSTRANDS_PROCEDURAL_INTERSECTOR)
+
 #if MANUAL_VERTEX_FETCH
 	Buffer<float4> VertexFetch_InstanceOriginBuffer;
 	Buffer<float4> VertexFetch_InstanceTransformBuffer;
@@ -33,7 +35,7 @@
 // HAIR_STRAND_MESH_FACTORY
 // Define used in certain shader like DeepShadow for running specific code (coverage computation for instance) 
 // when vertices are produced by the strand hair vertex factory 
-// This is set by compilation enviromenent of the vertex factory
+// This is set by compilation environment of the vertex factory
 ///////////////////////////////////////////////////////////////////////////////
 
 
@@ -86,8 +88,11 @@ struct FVertexFactoryInput
 {
 #if RAYHITGROUPSHADER
 	float4 Position;
-	uint TriangleId;          // from RayHit
-	uint TriangleVertexId;    // 0,1,2
+	uint PrimitiveId;          // from RayHit (either TriangleId or SegmendId)
+
+#if ENABLE_HAIRSTRANDS_TRIANGLE_INTERSECTOR
+	uint PrimitiveVertexId;    // 0,1,2 (Vertex within the triangle)
+#endif
 #endif
 
 	// Dynamic instancing related attributes with InstanceIdOffset : ATTRIBUTE13
@@ -116,10 +121,23 @@ FVertexInfo GetVertexInfo(FVertexFactoryInput Input)
 
 	FVertexInfo VertexInfo;
 #if RAYHITGROUPSHADER
+
+#if ENABLE_HAIRSTRANDS_LINEAR_SWEPT_SPHERE_INTERSECTOR
+	VertexInfo.IsTip		= 0;
+	uint BaseIndex			= VertexId;
+#elif ENABLE_HAIRSTRANDS_PROCEDURAL_INTERSECTOR
+	VertexInfo.IsTip		= 0;
+	uint BaseIndex			= VertexId;
+#else
+	// Triangle intersection
 	uint BaseIndex			= VertexId / 4;
 	// TODO: is there any easy way we could handle end-caps?
-	VertexInfo.IsTip		= (Input.TriangleId % 2) == 0 ? Input.TriangleVertexId != 2 : Input.TriangleVertexId == 0;
-#elif USE_HAIR_TRIANGLE_STRIP
+	VertexInfo.IsTip		= (Input.PrimitiveId % 2) == 0 ? Input.PrimitiveVertexId != 2 : Input.PrimitiveVertexId == 0;
+#endif
+
+#else
+
+#if USE_HAIR_TRIANGLE_STRIP
 	uint QuadIndex 			= VertexId % 2;
 	uint BaseIndex			= VertexId / 2;
 	VertexInfo.IsTip		= 0;
@@ -129,6 +147,8 @@ FVertexInfo GetVertexInfo(FVertexFactoryInput Input)
 	uint BaseIndex			= VertexId / 6;
 	VertexInfo.IsTip		= QuadIndex == 0 || QuadIndex == 2 || QuadIndex == 4 ? 0 : 1;
 	VertexInfo.IsLeft		= QuadIndex == 0 || QuadIndex == 1 || QuadIndex == 5 ? 1 : 0;
+#endif
+
 #endif
 	VertexInfo.HairControlPointId = BaseIndex;
 	VertexInfo.VertexIndex = BaseIndex + VertexInfo.IsTip;
@@ -171,18 +191,41 @@ half3x3 AssembleTangentToWorldForHairStrand(half3 TangentToWorld0, half4 Tangent
 }
 
 #if RAYHITGROUPSHADER
-FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexIndex)
+FHairControlPoint GetVertexPosition(const FVertexInfo VertexInfo, bool bInvalidJointVertex);
+
+FVertexFactoryInput LoadVertexFactoryInputForHGS(uint PrimitiveIndex, int VertexIndex)
 {
 	FVertexFactoryInput Input = (FVertexFactoryInput)0;
 
-#if !ENABLE_PROCEDURAL_INTERSECTOR
-	FTriangleBaseAttributes TriangleBase = LoadTriangleBaseAttributes(TriangleIndex);
+#if ENABLE_HAIRSTRANDS_LINEAR_SWEPT_SPHERE_INTERSECTOR
+	if (VertexIndex == 0 || VertexIndex == 1)
+	{
+		Input.VertexId = PrimitiveIndex + VertexIndex;
+		Input.PrimitiveId = PrimitiveIndex;
+	}
+#elif ENABLE_HAIRSTRANDS_PROCEDURAL_INTERSECTOR
+	if (VertexIndex == 0 || VertexIndex == 1)
+	{
+		const uint BasePrimitiveIndex = PrimitiveIndex / HairStrandsVF.RaytracingProceduralSplits;
 
-	Input.Position = float4(TriangleBase.LocalPositions[VertexIndex], 1.0f);
-	Input.VertexId = TriangleBase.Indices[VertexIndex];
-	Input.TriangleId = TriangleIndex;
-	Input.TriangleVertexId = VertexIndex;
-#endif // !ENABLE_PROCEDURAL_INTERSECTOR
+		Input.VertexId = BasePrimitiveIndex + VertexIndex;
+		Input.PrimitiveId = PrimitiveIndex;
+	}
+#else
+	{
+		FTriangleBaseAttributes TriangleBase = LoadTriangleBaseAttributes(PrimitiveIndex);
+
+		// The data in this buffer has 32 bits per float, while the data read from previous buffer only has 16 bits.
+		// This mismatch will cause motion vector to be non-zero when there is no motion.
+		// Input.Position = float4(TriangleBase.LocalPositions[VertexIndex], 1.0f);
+		Input.VertexId = TriangleBase.Indices[VertexIndex];
+		Input.PrimitiveId = PrimitiveIndex;
+		Input.PrimitiveVertexId = VertexIndex;
+	}
+#endif // !ENABLE_HAIRSTRANDS_PROCEDURAL_INTERSECTOR && !ENABLE_HAIRSTRANDS_LINEAR_SWEPT_SPHERE_INTERSECTOR
+	
+	const FVertexInfo VertexInfo = GetVertexInfo(Input);
+	Input.Position = float4(GetVertexPosition(VertexInfo, true).Position, 1.f);
 
 	// Note: GetInstanceUserData() stores the GPU-Scene instance ID
 	VF_GPUSCENE_SET_INPUT_FOR_RT(Input, GetInstanceUserData(), 0U);
@@ -551,111 +594,74 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 
 	FSceneDataIntermediates SceneData = VF_GPUSCENE_GET_INTERMEDIATES(Input); // NOTE: Input is not used when VF_USE_PRIMITIVE_SCENE_DATA == 0
 
+	const float EffectiveRadius = HairStrandsVF.Radius * HairStrandsVF.RaytracingRadiusScale;
+
 	const float2 Barycentrics = HitAttributes.GetBarycentrics();
 
-#if ENABLE_PROCEDURAL_INTERSECTOR
-	uint VertexIndex0 = HitPrimitiveIndex / HairStrandsVF.RaytracingProceduralSplits;
-	uint VertexIndex1 = VertexIndex0 + 1;
-
-	if (HairStrandsVF.bCullingEnable)
-	{
-		VertexIndex0 = HairStrandsVF.CullingIndexBuffer[VertexIndex0];
-		VertexIndex1 = HairStrandsVF.CullingIndexBuffer[VertexIndex1];
-	}
-
-	const float EffectiveRadius = HairStrandsVF.Radius * HairStrandsVF.RaytracingRadiusScale;
 	float UCoord = Barycentrics.x;
 	float VCoord = Barycentrics.y;
-	const float3 PositionOffset = GetPositionOffset();
-	FHairControlPoint P0 = ReadHairControlPoint(
-		HairStrandsVF.PositionBuffer,
-		VertexIndex0,
-		PositionOffset,
-		EffectiveRadius,
-		HairStrandsVF.RootScale,
-		HairStrandsVF.TipScale);
-	FHairControlPoint P1 = ReadHairControlPoint(
-		HairStrandsVF.PositionBuffer,
-		VertexIndex1,
-		PositionOffset,
-		EffectiveRadius,
-		HairStrandsVF.RootScale,
-		HairStrandsVF.TipScale);
 
+#if ENABLE_HAIRSTRANDS_LINEAR_SWEPT_SPHERE_INTERSECTOR
+	uint VertexIndex0 = HitPrimitiveIndex;
+#elif ENABLE_HAIRSTRANDS_PROCEDURAL_INTERSECTOR
+	uint VertexIndex0 = HitPrimitiveIndex / HairStrandsVF.RaytracingProceduralSplits;
 #else
-	const float3 Weights = float3(
-		1 - Barycentrics.x - Barycentrics.y,
-		Barycentrics.x,
-		Barycentrics.y);
-
 	// fetch triangle
-	FTriangleBaseAttributes Tri = LoadTriangleBaseAttributes(HitPrimitiveIndex);
-	// Transform vertices into world space
-	const float3 WorldPositions[3] = {
-		CalcWorldPosition(Tri.LocalPositions[0], SceneData.Primitive.LocalToWorld).xyz,
-		CalcWorldPosition(Tri.LocalPositions[1], SceneData.Primitive.LocalToWorld).xyz,
-		CalcWorldPosition(Tri.LocalPositions[2], SceneData.Primitive.LocalToWorld).xyz
-	};
-	// Compute triangle normal
-	{
-		const float3 PA = WorldPositions[1] - WorldPositions[0];
-		const float3 PB = WorldPositions[2] - WorldPositions[0];
-		const float3 Unnormalized = cross(PB, PA);
-		const float InvWorldArea = rsqrt(dot(Unnormalized, Unnormalized));
-		WorldGeoNormal = Unnormalized * InvWorldArea;
-	}
+	const FTriangleBaseAttributes Tri = LoadTriangleBaseAttributes(HitPrimitiveIndex);
 
 	// NOTE: This must match the tesselation pattern produced by SetBodySegment() in HairStrandsRaytracingGeometry.usf
 	// TODO: is there a way we could handle end-caps elegantly?
 	uint VertexIndex0 = Tri.Indices.z / 4; // last index always belongs to the "bottom" vertex of the hair segment
-	uint VertexIndex1 = VertexIndex0 + 1;
 
+	const float3 Weights = float3(1 - Barycentrics.x - Barycentrics.y, Barycentrics.x, Barycentrics.y);
+	UCoord = dot(float3(1, float((HitPrimitiveIndex % 2) == 0), 0), Weights);
+#endif
+
+	uint VertexIndex1 = VertexIndex0 + 1;
 	if (HairStrandsVF.bCullingEnable)
 	{
 		VertexIndex0 = HairStrandsVF.CullingIndexBuffer[VertexIndex0];
 		VertexIndex1 = HairStrandsVF.CullingIndexBuffer[VertexIndex1];
 	}
-
-	float UCoord = dot(float3(1, float((HitPrimitiveIndex % 2) == 0), 0), Weights);
-	float VCoord = 0;
+	
+#if !ENABLE_HAIRSTRANDS_PROCEDURAL_INTERSECTOR
+	// Azimuth distance for procedural primitives are evaluated in intersection shader.
+	// A different approach is used here for better precision
 	{
-		// find central point of the hair strand
 		const float3 PositionOffset = GetPositionOffset();
-		const float EffectiveRadius = HairStrandsVF.Radius * HairStrandsVF.RaytracingRadiusScale;
-		FHairControlPoint P0 = ReadHairControlPoint(
+		const FHairControlPoint P0 = ReadHairControlPoint(
 			HairStrandsVF.PositionBuffer,
 			VertexIndex0,
 			PositionOffset,
 			EffectiveRadius,
 			HairStrandsVF.RootScale,
 			HairStrandsVF.TipScale);
-		FHairControlPoint P1 = ReadHairControlPoint(
+		const FHairControlPoint P1 = ReadHairControlPoint(
 			HairStrandsVF.PositionBuffer,
 			VertexIndex1,
 			PositionOffset,
 			EffectiveRadius,
 			HairStrandsVF.RootScale,
 			HairStrandsVF.TipScale);
-		float4 A = float4(P0.Position, P0.WorldRadius);
-		float4 B = float4(P1.Position, P1.WorldRadius);
-		float4 C = lerp(A, B, UCoord);
+
+		float3 A = DFDemote(CalcWorldPosition(P0.Position, SceneData.Primitive.LocalToWorld));
+		float3 B = DFDemote(CalcWorldPosition(P1.Position, SceneData.Primitive.LocalToWorld));
+
 		// approximate position along the width of the ribbon
-		float3 WorldC = DFDemote(CalcWorldPosition(C.xyz, SceneData.Primitive.LocalToWorld));
-		float3 rd = RayDirection;
-		float3 cp = WorldC - RayOrigin;
-		float t = dot(cp, rd) / dot(rd, rd);
-		float3 dp = t * RayDirection - cp;
-		float d2 = length2(dp);
-		float v = saturate(sqrt(d2 / Pow2(C.w))); // TODO: account for scale of radius
-		// figure out sign of v
-		float3 WorldU = DFDemote(TransformLocalToWorld(B.xyz - A.xyz, SceneData.Primitive.LocalToWorld));
-		VCoord = v * sign(dot(dp, cross(RayDirection, WorldU)));
-		VCoord = 0.5 * VCoord + 0.5;
+		
+
+		const float3 AxisIntersection = lerp(A, B, UCoord.x);
+		const float3 IntersectedPoint = RayOrigin + RayDirection * HitT;
+		const float3 ShadingNormal = normalize(IntersectedPoint - AxisIntersection);
+		const float3 HairStrandDirection = normalize(B - A);
+
+		const float3 Proj = normalize(RayDirection - dot(RayDirection, HairStrandDirection) * HairStrandDirection);
+		const float3 ProjPerpendicular = cross(Proj, HairStrandDirection);
+		const float h = dot(ShadingNormal, ProjPerpendicular);
+		VCoord = 0.5f * h + 0.5f;
 	}
+#endif
 
-
-
-#endif // ENABLE_PROCEDURAL_INTERSECTOR
 	Result.HairControlPointId = VertexIndex0;
 	Result.HairPrimitiveUV = float2(UCoord, VCoord);
 
@@ -674,7 +680,11 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	float3 D = RayDirection;
 	WorldGeoNormal = normalize(cross(T, normalize(cross(D, T))));
 
+#if ENABLE_HAIRSTRANDS_LINEAR_SWEPT_SPHERE_INTERSECTOR
+	Result.TwoSidedSign = 1.f;
+#else
 	Result.TwoSidedSign = sign(dot(RayDirection, WorldGeoNormal));
+#endif
 
 	Result.PrimitiveId = SceneData.PrimitiveId;
 
@@ -912,14 +922,14 @@ float3 VertexFactoryGetWorldNormal(FVertexFactoryInput Input, FVertexFactoryInte
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// Regular material evalution for raytracing
+// Regular material evaluation for raytracing
 
-#if RAYHITGROUP || COMPUTESHADER
-FVertexFactoryInput LoadVertexFactoryInputForDynamicUpdate(uint TriangleIndex, int VertexIndex, uint PrimitiveId, uint DrawInstanceId)
+#if COMPUTESHADER
+FVertexFactoryInput LoadVertexFactoryInputForDynamicUpdate(uint PrimitiveIndex, int VertexIndex, uint PrimitiveId, uint DrawInstanceId)
 {
 	FVertexFactoryInput Input;
 
-	Input.VertexId = TriangleIndex * 3 + VertexIndex;
+	Input.VertexId = PrimitiveIndex * 3 + VertexIndex;
 
 	return Input;
 }
@@ -928,7 +938,7 @@ uint GetNumRayTracingDynamicMeshVerticesIndirect()
 {
 	return 0;
 }
-#endif // RAYHITGROUP || COMPUTESHADER
+#endif // COMPUTESHADER
 
 #if NEEDS_VERTEX_FACTORY_INTERPOLATION
 
@@ -1002,5 +1012,13 @@ FVertexFactoryRayTracingInterpolants VertexFactoryInterpolate(FVertexFactoryRayT
 	return O;
 }
 #endif // NEEDS_VERTEX_FACTORY_INTERPOLATION
+
+#if RAYHITGROUPSHADER && ALLOW_CUSTOM_RAYTRACING_HIT_TYPE
+bool IsFrontFaceHit()
+{
+	// Hardware-accelerated LSS intersection tests or procedural tests won’t hit back faces.
+	return true;
+}
+#endif
 
 #include "/Engine/Private/VertexFactoryDefaultInterface.ush"

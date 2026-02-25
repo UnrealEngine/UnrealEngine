@@ -60,6 +60,7 @@ struct FVkRtBLASBuildData
 	}
 
 	TArray<VkAccelerationStructureGeometryKHR, TInlineAllocator<1>> Segments;
+	TArray<VkAccelerationStructureGeometryLinearSweptSpheresDataNV, TInlineAllocator<1>> LSSSegments;
 	TArray<VkAccelerationStructureBuildRangeInfoKHR, TInlineAllocator<1>> Ranges;
 	VkAccelerationStructureBuildGeometryInfoKHR GeometryInfo;
 	VkAccelerationStructureBuildSizesInfoKHR SizesInfo;

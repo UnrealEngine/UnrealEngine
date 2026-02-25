@@ -1494,6 +1494,43 @@ private:
 	VkPhysicalDeviceRayTracingValidationFeaturesNV RayTracingValidationFeaturesNV;
 };
 
+// ***** VK_NV_ray_tracing_linear_swept_spheres (vendor)
+class FVulkanNVRayTracingLinearSweptSphereExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanNVRayTracingLinearSweptSphereExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_NV_RAY_TRACING_LINEAR_SWEPT_SPHERES_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+		bEnabledInCode = bEnabledInCode && UE::RHICore::AllowVendorDevice();
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(LinearSweptSphereFeaturesNV, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_LINEAR_SWEPT_SPHERES_FEATURES_NV);
+		AddToPNext(PhysicalDeviceFeatures2, LinearSweptSphereFeaturesNV);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (LinearSweptSphereFeaturesNV.linearSweptSpheres == VK_TRUE);
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		GRHIGlobals.RayTracing.SupportsLinearSweptSpheres = false;
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, LinearSweptSphereFeaturesNV);
+
+			GRHIGlobals.RayTracing.SupportsLinearSweptSpheres = (LinearSweptSphereFeaturesNV.linearSweptSpheres == VK_TRUE);
+		}
+	}
+
+private:
+	VkPhysicalDeviceRayTracingLinearSweptSpheresFeaturesNV LinearSweptSphereFeaturesNV;
+};
+
 // ***** VK_EXT_device_fault
 class FVulkanEXTDeviceFaultExtension : public FVulkanDeviceExtension
 {
@@ -2690,6 +2727,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanNVDeviceDiagnosticCheckpointsExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanNVDeviceDiagnosticConfigExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanNVRayTracingValidationExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanNVRayTracingLinearSweptSphereExtension);
 
 	// Add in platform specific extensions
 	FVulkanPlatform::GetDeviceExtensions(InDevice, OutUEDeviceExtensions);

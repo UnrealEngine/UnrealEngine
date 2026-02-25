@@ -19,10 +19,16 @@
 
 #define VF_STRANDS_SUPPORT_GPU_SCENE 1
 #define VF_STRANDS_PROCEDURAL_INTERSECTOR 1
+#define VF_STRANDS_LINEAR_SWEPT_SPHERES_INTERSECTOR 1
 
 bool GetSupportHairStrandsProceduralPrimitive(EShaderPlatform InShaderPlatform)
 {
 	return VF_STRANDS_PROCEDURAL_INTERSECTOR && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(InShaderPlatform);
+}
+
+bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform)
+{
+	return VF_STRANDS_LINEAR_SWEPT_SPHERES_INTERSECTOR && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingLinearSweptSpheres(InShaderPlatform);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -152,6 +158,7 @@ FHairStrandsVertexFactoryUniformShaderParameters FHairGroupInstance::GetHairStan
 
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FHairStrandsVertexFactoryUniformShaderParameters, "HairStrandsVF");
 
+template<bool bSupportLinearSweptSpheres>
 class HAIRSTRANDSCORE_API FHairStrandsVertexFactoryShaderParameters : public FVertexFactoryShaderParameters
 {
 	DECLARE_TYPE_LAYOUT(FHairStrandsVertexFactoryShaderParameters, NonVirtual);
@@ -173,22 +180,33 @@ public:
 		FVertexInputStreamArray& VertexStreams
 	) const
 	{
-		const FHairStrandsVertexFactory* VF = static_cast<const FHairStrandsVertexFactory*>(VertexFactory);
+		const THairStrandsVertexFactory<bSupportLinearSweptSpheres>* VF = static_cast<const THairStrandsVertexFactory<bSupportLinearSweptSpheres>*>(VertexFactory);
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FHairStrandsVertexFactoryUniformShaderParameters>(), VF->Data.Instance->Strands.UniformBuffer);
 	}
 };
 
-IMPLEMENT_TYPE_LAYOUT(FHairStrandsVertexFactoryShaderParameters);
+IMPLEMENT_TEMPLATE_TYPE_LAYOUT(template<>, FHairStrandsVertexFactoryShaderParameters<true>);
+IMPLEMENT_TEMPLATE_TYPE_LAYOUT(template<>, FHairStrandsVertexFactoryShaderParameters<false>);
 
 /**
  * Should we cache the material's shadertype on this platform with this vertex factory? 
  */
-bool FHairStrandsVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
+template<bool bSupportLinearSweptSpheres>
+bool THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
+	if constexpr (bSupportLinearSweptSpheres)
+	{
+		if (!GetSupportHairStrandsLinearSweptSpheres(Parameters.Platform))
+		{
+			return false;
+		}
+	}
+
 	return (Parameters.MaterialParameters.MaterialDomain == MD_Surface && Parameters.MaterialParameters.bIsUsedWithHairStrands && IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform)) || Parameters.MaterialParameters.bIsSpecialEngineMaterial;
 }
 
-void FHairStrandsVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	bool bUseGPUSceneAndPrimitiveIdStream = false;
 #if VF_STRANDS_SUPPORT_GPU_SCENE
@@ -198,13 +216,30 @@ void FHairStrandsVertexFactory::ModifyCompilationEnvironment(const FVertexFactor
 		// TODO: support GPUScene on mobile
 		&& !IsMobilePlatform(Parameters.Platform);
 #endif
-	const bool bUseProceduralIntersection = GetSupportHairStrandsProceduralPrimitive(Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bUseGPUSceneAndPrimitiveIdStream);
 	OutEnvironment.SetDefine(TEXT("HAIR_STRAND_MESH_FACTORY"), 1);
-	OutEnvironment.SetDefine(TEXT("ENABLE_PROCEDURAL_INTERSECTOR"), bUseProceduralIntersection);
+
+	if constexpr (bSupportLinearSweptSpheres)
+	{
+		OutEnvironment.SetDefine(TEXT("ENABLE_HAIRSTRANDS_LINEAR_SWEPT_SPHERE_INTERSECTOR"), 1);
+		OutEnvironment.SetDefine(TEXT("ALLOW_CUSTOM_RAYTRACING_HIT_TYPE"), 1);
+	}
+	else
+	{
+		const bool bUseProceduralIntersection = GetSupportHairStrandsProceduralPrimitive(Parameters.Platform);
+		OutEnvironment.SetDefine(TEXT("ENABLE_HAIRSTRANDS_PROCEDURAL_INTERSECTOR"), bUseProceduralIntersection);
+
+		// This is not strictly needed since it always return front face hit in IS.
+		// However, hard coding front face check may allow compiler to optimize code more aggressively.
+		if (bUseProceduralIntersection)
+		{
+			OutEnvironment.SetDefine(TEXT("ALLOW_CUSTOM_RAYTRACING_HIT_TYPE"), 1);
+		}
+	}
 }
 
-void FHairStrandsVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
 #if VF_STRANDS_SUPPORT_GPU_SCENE
 	if (Type->SupportsPrimitiveIdStream()
@@ -217,7 +252,8 @@ void FHairStrandsVertexFactory::ValidateCompiledResult(const FVertexFactoryType*
 #endif
 }
 
-void FHairStrandsVertexFactory::SetData(const FDataType& InData)
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::SetData(const FDataType& InData)
 {
 	Data = InData;
 	UpdateRHI(FRHICommandListImmediate::Get());
@@ -227,9 +263,10 @@ void FHairStrandsVertexFactory::SetData(const FDataType& InData)
 * Copy the data from another vertex factory
 * @param Other - factory to copy from
 */
-void FHairStrandsVertexFactory::Copy(const FHairStrandsVertexFactory& Other)
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::Copy(const THairStrandsVertexFactory& Other)
 {
-	FHairStrandsVertexFactory* VertexFactory = this;
+	THairStrandsVertexFactory* VertexFactory = this;
 	const FDataType* DataCopy = &Other.Data;
 	ENQUEUE_RENDER_COMMAND(FHairStrandsVertexFactoryCopyData)(/*UE::RenderCommandPipe::Groom,*/
 		[VertexFactory, DataCopy](FRHICommandListImmediate& RHICmdList)
@@ -239,7 +276,8 @@ void FHairStrandsVertexFactory::Copy(const FHairStrandsVertexFactory& Other)
 	BeginUpdateResourceRHI(this);
 }
 
-void FHairStrandsVertexFactory::InitResources(FRHICommandListBase& RHICmdList)
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::InitResources(FRHICommandListBase& RHICmdList)
 {
 	if (bIsInitialized)
 		return;
@@ -272,36 +310,53 @@ void FHairStrandsVertexFactory::InitResources(FRHICommandListBase& RHICmdList)
 	Data.Instance->Strands.UniformBuffer = FHairStrandsUniformBuffer::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame);
 }
 
-void FHairStrandsVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 #if VF_STRANDS_SUPPORT_GPU_SCENE
 	Elements.Add(FVertexElement(0, 0, VET_UInt, 13, sizeof(uint32), true));
 #endif
 }
 
-EPrimitiveIdMode FHairStrandsVertexFactory::GetPrimitiveIdMode(ERHIFeatureLevel::Type In) const
+template<bool bSupportLinearSweptSpheres>
+EPrimitiveIdMode THairStrandsVertexFactory<bSupportLinearSweptSpheres>::GetPrimitiveIdMode(ERHIFeatureLevel::Type In) const
 {
 	return PrimID_ForceZero;
 }
 
-IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairStrandsVertexFactory, SF_Vertex,		FHairStrandsVertexFactoryShaderParameters);
-IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairStrandsVertexFactory, SF_Pixel,		FHairStrandsVertexFactoryShaderParameters);
-IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairStrandsVertexFactory, SF_Compute,		FHairStrandsVertexFactoryShaderParameters);
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairStrandsVertexFactory, SF_Vertex,      FHairStrandsVertexFactoryShaderParameters<false>);
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairStrandsVertexFactory, SF_Pixel,       FHairStrandsVertexFactoryShaderParameters<false>);
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairStrandsVertexFactory, SF_Compute,     FHairStrandsVertexFactoryShaderParameters<false>);
 #if RHI_RAYTRACING
-IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairStrandsVertexFactory, SF_RayHitGroup,	FHairStrandsVertexFactoryShaderParameters);
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairStrandsVertexFactory, SF_RayHitGroup, FHairStrandsVertexFactoryShaderParameters<false>);
 #endif
 
-void FHairStrandsVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
+#if VF_STRANDS_LINEAR_SWEPT_SPHERES_INTERSECTOR
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FLinearSweptSpheresHairStrandsVertexFactory, SF_Vertex,     FHairStrandsVertexFactoryShaderParameters<true>);
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FLinearSweptSpheresHairStrandsVertexFactory, SF_Pixel,      FHairStrandsVertexFactoryShaderParameters<true>);
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FLinearSweptSpheresHairStrandsVertexFactory, SF_Compute,    FHairStrandsVertexFactoryShaderParameters<true>);
+#if RHI_RAYTRACING
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FLinearSweptSpheresHairStrandsVertexFactory, SF_RayHitGroup, FHairStrandsVertexFactoryShaderParameters<true>);
+#endif
+#endif
+
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	// Nothing as the initialize runs only on first use
 }
 
-void FHairStrandsVertexFactory::ReleaseRHI()
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ReleaseRHI()
 {
 	FVertexFactory::ReleaseRHI();
 }
 
-IMPLEMENT_VERTEX_FACTORY_TYPE(FHairStrandsVertexFactory, "/Engine/Private/HairStrands/HairStrandsVertexFactory.ush",
+// Explicit instantiations
+template class THairStrandsVertexFactory<true>;
+template class THairStrandsVertexFactory<false>;
+
+IMPLEMENT_TEMPLATE_VERTEX_FACTORY_TYPE(template<>, FHairStrandsVertexFactory, "/Engine/Private/HairStrands/HairStrandsVertexFactory.ush",
 	EVertexFactoryFlags::UsedWithMaterials
 	| EVertexFactoryFlags::SupportsDynamicLighting
 	| EVertexFactoryFlags::SupportsPrecisePrevWorldPos
@@ -312,3 +367,15 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FHairStrandsVertexFactory, "/Engine/Private/HairSt
 	| EVertexFactoryFlags::SupportsManualVertexFetch
 	| EVertexFactoryFlags::SupportsPSOPrecaching
 );
+
+IMPLEMENT_TEMPLATE_VERTEX_FACTORY_TYPE(template<>, FLinearSweptSpheresHairStrandsVertexFactory, "/Engine/Private/HairStrands/HairStrandsVertexFactory.ush",
+	EVertexFactoryFlags::UsedWithMaterials
+	| EVertexFactoryFlags::SupportsDynamicLighting
+	| EVertexFactoryFlags::SupportsPrecisePrevWorldPos
+	| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
+	| (VF_STRANDS_SUPPORT_GPU_SCENE ? EVertexFactoryFlags::SupportsPrimitiveIdStream : EVertexFactoryFlags::None)
+	| EVertexFactoryFlags::SupportsRayTracing
+	| EVertexFactoryFlags::SupportsManualVertexFetch
+	| EVertexFactoryFlags::SupportsPSOPrecaching
+);
+

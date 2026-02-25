@@ -20,10 +20,13 @@ struct FHairGroupInstance;
 
 /**
  * A vertex factory which simply transforms explicit vertex attributes from local to world space.
+ * 
+ * This is templated to allow different behavior for Linear Swept Spheres, which do not require an intersection shader.
  */
-class FHairStrandsVertexFactory : public FVertexFactory
+template<bool bSupportLinearSweptSpheres>
+class THairStrandsVertexFactory : public FVertexFactory
 {
-	DECLARE_VERTEX_FACTORY_TYPE(FHairStrandsVertexFactory);
+	DECLARE_VERTEX_FACTORY_TYPE(THairStrandsVertexFactory);
 public:
 	
 	struct FDataType
@@ -31,7 +34,7 @@ public:
 		FHairGroupInstance* Instance = nullptr;
 	};
 
-	FHairStrandsVertexFactory(FHairGroupInstance* Instance, ERHIFeatureLevel::Type InFeatureLevel, const char* InDebugName)
+	THairStrandsVertexFactory(FHairGroupInstance* Instance, ERHIFeatureLevel::Type InFeatureLevel, const char* InDebugName)
 		: FVertexFactory(InFeatureLevel)
 		, DebugName(InDebugName)
 	{		
@@ -58,7 +61,7 @@ public:
 	* Copy the data from another vertex factory
 	* @param Other - factory to copy from
 	*/
-	UE_API void Copy(const FHairStrandsVertexFactory& Other);
+	UE_API void Copy(const THairStrandsVertexFactory& Other);
 
 	// FRenderResource interface.
 	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -83,5 +86,8 @@ protected:
 #endif
 	} DebugName;
 };
+
+using FLinearSweptSpheresHairStrandsVertexFactory = THairStrandsVertexFactory<true>;
+using FHairStrandsVertexFactory = THairStrandsVertexFactory<false>;
 
 #undef UE_API

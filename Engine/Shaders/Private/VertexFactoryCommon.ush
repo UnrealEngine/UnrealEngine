@@ -206,3 +206,10 @@ float3 OctToUnit( float2 Oct )
 	}
 	return normalize(N);
 }
+
+#if RAYHITGROUPSHADER && !ALLOW_CUSTOM_RAYTRACING_HIT_TYPE
+bool IsFrontFaceHit()
+{
+    return HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+}
+#endif

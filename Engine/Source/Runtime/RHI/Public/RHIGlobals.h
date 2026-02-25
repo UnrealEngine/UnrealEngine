@@ -473,6 +473,9 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports a separate hit group buffer when building the acceleration structure */
 		bool RequiresSeparateHitGroupContributionsBuffer = false;
 
+		/** Whether or not the RHI supports linear swept sphere primitives **/
+		bool SupportsLinearSweptSpheres = false;
+
 		/** Required alignment for ray tracing acceleration structures. */
 		uint32 AccelerationStructureAlignment = 0;
 

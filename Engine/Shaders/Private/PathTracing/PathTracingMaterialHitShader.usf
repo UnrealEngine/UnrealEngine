@@ -224,7 +224,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 	FPixelMaterialInputs PixelMaterialInputs;
 
-	const bool bIsFrontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+	const bool bIsFrontFace = IsFrontFaceHit();
 	{
 		const float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
 		MaterialParameters.CameraVector = -WorldRayDirection();
@@ -329,7 +329,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	Payload.PrimitiveLightingChannelMask = GetPrimitive_LightingChannelMask_FromFlags(PrimitiveFlags);
 
 	Payload.HitT = RayTCurrent();
-	if (HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE)
+
+	if (IsFrontFaceHit())
 	{
 		Payload.SetFrontFace();
 	}
@@ -886,6 +887,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #if HAIR_STRAND_MESH_FACTORY
 	Payload.WorldNormal = Payload.WorldGeoNormal;
 	Payload.WorldTangent = MaterialParameters.TangentToWorld[2];
+
 	// Repurpose WorldSmoothNormal to encode hair strand direction
 	Payload.WorldSmoothNormal = normalize(MaterialParameters.WorldNormal);
 #endif
@@ -1400,7 +1402,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 
 	FPixelMaterialInputs PixelMaterialInputs;
 
-	const bool bIsFrontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+	const bool bIsFrontFace = IsFrontFaceHit();
 
 	{
 		const float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);

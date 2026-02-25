@@ -78,6 +78,9 @@ bool GetHairStrandsBindingDataValidation()
 	#endif
 }
 
+bool GetSupportHairStrandsProceduralPrimitive(EShaderPlatform InShaderPlatform);
+bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform);
+
 uint32 GetHairStrandsForceSingleGuideInterpolation()
 {
 	return GStrandHairInterpolationForceSingleGuide > 0;
@@ -1246,8 +1249,8 @@ class FHairRaytracingGeometryCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FHairRaytracingGeometryCS, FGlobalShader);
 
 	class FCulling : SHADER_PERMUTATION_BOOL("PERMUTATION_CULLING");
-	class FProceduralPrimitive : SHADER_PERMUTATION_BOOL("PERMUTATION_PROCEDURAL_PRIMITIVE"); 
-	using FPermutationDomain = TShaderPermutationDomain<FCulling, FProceduralPrimitive>;
+	class FPrimitiveType : SHADER_PERMUTATION_ENUM_CLASS("PRIMITIVE_TYPE", EHairStrandsRayTracingPrimitiveType);
+	using FPermutationDomain = TShaderPermutationDomain<FCulling, FPrimitiveType>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, PointCount)
@@ -1272,7 +1275,29 @@ class FHairRaytracingGeometryCS : public FGlobalShader
 
 public:
 	static uint32 GetGroupSize() { return HAIR_VERTEXCOUNT_GROUP_SIZE; }
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
+	{ 
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		const EHairStrandsRayTracingPrimitiveType PrimitiveType = PermutationVector.Get<FPrimitiveType>();
+
+		if ((PrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere) && !GetSupportHairStrandsLinearSweptSpheres(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if ((PrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural) && !GetSupportHairStrandsProceduralPrimitive(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if ((PrimitiveType == EHairStrandsRayTracingPrimitiveType::Triangle) && GetSupportHairStrandsProceduralPrimitive(Parameters.Platform))
+		{
+			return false;
+		}
+
+		return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); 
+	}
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -1298,7 +1323,7 @@ void AddGenerateRaytracingGeometryPass(
 	const FShaderPrintData* ShaderPrintData,
 	uint32 InstanceRegisteredIndex,
 	uint32 PointCount,
-	bool bProceduralPrimitive,
+	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType,
 	int ProceduralSplits,
 	float HairRadius,
 	float RootScale,
@@ -1339,13 +1364,13 @@ void AddGenerateRaytracingGeometryPass(
 
 	FHairRaytracingGeometryCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FHairRaytracingGeometryCS::FCulling>(bCullingEnable);
-	PermutationVector.Set<FHairRaytracingGeometryCS::FProceduralPrimitive>(bProceduralPrimitive);
+	PermutationVector.Set<FHairRaytracingGeometryCS::FPrimitiveType>(RayTracingPrimitiveType);
 	TShaderMapRef<FHairRaytracingGeometryCS> ComputeShader(ShaderMap, PermutationVector);
 
 	const FIntVector DispatchCount(FMath::DivideAndRoundUp(PointCount, FHairRaytracingGeometryCS::GetGroupSize()), 1, 1);
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("HairStrands::GenerateRaytracingGeometry(bCulling:%d, Procedural:%d)", bCullingEnable, bProceduralPrimitive),
+		RDG_EVENT_NAME("HairStrands::GenerateRaytracingGeometry(bCulling:%d, PrimitiveType:%d)", bCullingEnable, (int32)RayTracingPrimitiveType),
 		ComputeShader,
 		Parameters,
 		DispatchCount);
@@ -1420,7 +1445,7 @@ static void BuildHairAccelerationStructure_Strands(
 	const FString& AssetDebugName,
 	const FString& MeshComponentName,
 	uint32 LODIndex,
-	bool bProceduralPrimitive,
+	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType,
 	int ProceduralSplits)
 {
 	FRayTracingGeometryInitializer Initializer;
@@ -1436,7 +1461,15 @@ static void BuildHairAccelerationStructure_Strands(
 	const FName OwnerName(FString::Printf(TEXT("%s [LOD%d]"), *MeshComponentName, LODIndex));
 	Initializer.OwnerName = OwnerName;
 #endif
-	if (bProceduralPrimitive)
+	
+	if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+	{
+		Initializer.IndexBuffer = IndexBuffer;
+		Initializer.IndexBufferOffset = 0;
+		Initializer.GeometryType = RTGT_LinearSweptSpheres;
+		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 2;
+	}
+	else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
 	{
 		Initializer.GeometryType = RTGT_Procedural;
 		Initializer.TotalPrimitiveCount = (RaytracingVertexCount / (2 * STRANDS_PROCEDURAL_INTERSECTOR_MAX_SPLITS)) * ProceduralSplits;
@@ -1454,7 +1487,14 @@ static void BuildHairAccelerationStructure_Strands(
 	FRayTracingGeometrySegment Segment;
 	Segment.VertexBuffer = PositionBuffer;
 	Segment.VertexBufferElementType = FHairStrandsRaytracingFormat::VertexElementType;
-	if (bProceduralPrimitive)
+
+	if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+	{
+		Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte;
+		Segment.MaxVertices = RaytracingVertexCount;
+		Segment.NumPrimitives = Initializer.TotalPrimitiveCount;
+	}
+	else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
 	{
 		// stride covers one AABB (which is made up of two vertices)
 		Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte * 2;
@@ -1569,7 +1609,7 @@ void AddBuildStrandsAccelerationStructurePass(
 	FRDGBufferRef Raytracing_IndexBuffer)
 {
 	const uint32 HairLODIndex = Instance->HairGroupPublicData->GetIntLODIndex();
-	const bool bProceduralPrimitive = Instance->Strands.RenRaytracingResource->bProceduralPrimitive;
+	const EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = Instance->Strands.RenRaytracingResource->RayTracingPrimitiveType;
 
 	FStrandsResourceBLASParameters* Parameters = GraphBuilder.AllocParameters < FStrandsResourceBLASParameters > ();
 	Parameters->PositionBuffer = Raytracing_PositionBuffer;
@@ -1579,7 +1619,7 @@ void AddBuildStrandsAccelerationStructurePass(
 		RDG_EVENT_NAME("HairStrands::UpdateBLAS(Strands)"),
 		Parameters,
 		ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
-		[Instance, HairLODIndex, bNeedUpdate, bProceduralPrimitive, ProceduralSplits](FRHICommandListImmediate& RHICmdList)
+		[Instance, HairLODIndex, bNeedUpdate, RayTracingPrimitiveType, ProceduralSplits](FRHICommandListImmediate& RHICmdList)
 		{
 			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
 	
@@ -1589,7 +1629,13 @@ void AddBuildStrandsAccelerationStructurePass(
 				FBufferRHIRef PositionBuffer(Instance->Strands.RenRaytracingResource->PositionBuffer.Buffer->GetRHI());
 	
 				// no index buffer needed for procedural primitive
-				FBufferRHIRef IndexBuffer(bProceduralPrimitive ? nullptr : Instance->Strands.RenRaytracingResource->IndexBuffer.Buffer->GetRHI());
+				FBufferRHIRef IndexBuffer = nullptr;
+				if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Triangle ||
+				    RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+				{
+					IndexBuffer = Instance->Strands.RenRaytracingResource->IndexBuffer.Buffer->GetRHI();
+				}
+
 				Instance->Strands.CachedProceduralSplits = ProceduralSplits;
 				BuildHairAccelerationStructure_Strands(
 					RHICmdList,
@@ -1601,7 +1647,7 @@ void AddBuildStrandsAccelerationStructurePass(
 					Instance->Debug.GroomAssetName,
 					Instance->Debug.MeshComponentName,
 					HairLODIndex,
-					bProceduralPrimitive,
+					RayTracingPrimitiveType,
 					ProceduralSplits
 				);
 			}

@@ -194,6 +194,14 @@ enum EHairGeometryType
 	NoneGeometry
 };
 
+enum class EHairStrandsRayTracingPrimitiveType : uint8
+{
+	Procedural,
+	Triangle,
+	LinearSweptSphere,
+	MAX
+};
+
 enum EHairBindingType
 {
 	NoneBinding,
@@ -537,6 +545,9 @@ RENDERER_API bool IsHairStrandContinuousDecimationReorderingEnabled();
 
 // Return true if continuous LOD is enabled - implies computer raster and continuous decimation reordering is true
 RENDERER_API bool IsHairVisibilityComputeRasterContinuousLODEnabled();
+
+// Return true if Linear Swept Spheres enabled for hair strands
+RENDERER_API bool IsHairStrandsLinearSweptSpheresEnabled();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

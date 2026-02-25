@@ -696,7 +696,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
 		float3 TranslatedWorldPosition = TranslatedWorldRayOrigin() + WorldRayDirection() * RayTCurrent();
 		
-		bool bIsFrontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+		const bool bIsFrontFace = IsFrontFaceHit();
 
 		// #dxr_todo: UE-72130 support world position offset 
 		// #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
@@ -733,7 +733,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	Payload.PrimitiveLightingChannelMask = GetPrimitive_LightingChannelMask_FromFlags(PrimitiveFlags);
 
 	Payload.HitT = RayTCurrent();
-	if (HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE)
+
+	if (IsFrontFaceHit())
 	{
 		Payload.SetFrontFace();
 	}
@@ -867,8 +868,8 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 	{
 		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
 		float3 TranslatedWorldPosition = TranslatedWorldRayOrigin() + WorldRayDirection() * RayTCurrent();
-		
-		bool bIsFrontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+
+		const bool bIsFrontFace = IsFrontFaceHit();
 
 		MaterialParameters.CameraVector = -WorldRayDirection();
 		

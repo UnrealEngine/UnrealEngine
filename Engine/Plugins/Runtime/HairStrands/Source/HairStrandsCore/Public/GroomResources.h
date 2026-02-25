@@ -689,7 +689,7 @@ struct FHairStrandsRaytracingResource : public FHairCommonResource
 	uint32 MaxIndexCount = 0;
 	bool bOwnBuffers = false;
 	bool bIsRTGeometryInitialized = false;
-	bool bProceduralPrimitive = false;
+	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::Triangle;
 };
 #endif
 

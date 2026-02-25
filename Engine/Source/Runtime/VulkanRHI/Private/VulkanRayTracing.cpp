@@ -217,6 +217,12 @@ static void GetBLASBuildData(
 			: (IndexBuffer->GetSize() > 0) ? IndexBuffer->GetStride() : 4;
 	}
 
+	// Pre allocate LSS Segments to avoid memory reallocation
+	if (GeometryType == RTGT_LinearSweptSpheres)
+	{
+		BuildData.LSSSegments.Reserve(Segments.Num());
+	}
+
 	TArray<uint32, TInlineAllocator<1>> PrimitiveCounts;
 
 	for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num(); ++SegmentIndex)
@@ -243,6 +249,9 @@ static void GetBLASBuildData(
 			// Allow only a single any-hit shader invocation per primitive
 			SegmentGeometry.flags |= VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
 		}
+
+		VkAccelerationStructureGeometryLinearSweptSpheresDataNV LSSSegmentGeometry;
+		ZeroVulkanStruct(LSSSegmentGeometry, VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_LINEAR_SWEPT_SPHERES_DATA_NV);
 
 		uint32 PrimitiveOffset = 0;
 		switch (GeometryType)
@@ -295,6 +304,36 @@ static void GetBLASBuildData(
 				SegmentGeometry.geometry.aabbs.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR;
 				SegmentGeometry.geometry.aabbs.data = VertexBufferDeviceAddress;
 				SegmentGeometry.geometry.aabbs.stride = Segment.VertexBufferStride;
+
+				break;
+
+			case RTGT_LinearSweptSpheres:
+				// no other application rather than hair strands for now.
+				check(IndexStrideInBytes == 4);
+				check(IndexBufferRHI != nullptr); // must have an index buffer in this case
+
+				// there are 2 indices per primitive
+				PrimitiveOffset = Segment.FirstPrimitive * 2 * IndexStrideInBytes;
+
+				LSSSegmentGeometry.indexType = VK_INDEX_TYPE_UINT32;
+				LSSSegmentGeometry.indexData = IndexBufferDeviceAddress;
+				LSSSegmentGeometry.indexStride = sizeof(uint32);
+				LSSSegmentGeometry.indexingMode = VkRayTracingLssIndexingModeNV::VK_RAY_TRACING_LSS_INDEXING_MODE_LIST_NV;
+				
+				LSSSegmentGeometry.vertexData = VertexBufferDeviceAddress;
+				LSSSegmentGeometry.vertexFormat = VkFormat::VK_FORMAT_R32G32B32_SFLOAT;
+				LSSSegmentGeometry.vertexStride = 4 * sizeof(float);
+				
+				LSSSegmentGeometry.radiusData = {.deviceAddress = VertexBufferDeviceAddress.deviceAddress + 3 * sizeof(float)};
+				LSSSegmentGeometry.radiusFormat = VkFormat::VK_FORMAT_R32_SFLOAT;
+				LSSSegmentGeometry.radiusStride = 4 * sizeof(float);
+
+				LSSSegmentGeometry.endCapsMode = VkRayTracingLssPrimitiveEndCapsModeNV::VK_RAY_TRACING_LSS_PRIMITIVE_END_CAPS_MODE_NONE_NV;
+				
+				BuildData.LSSSegments.Add(LSSSegmentGeometry);
+
+				SegmentGeometry.pNext = &BuildData.LSSSegments[SegmentIndex];
+				SegmentGeometry.geometryType = VkGeometryTypeKHR::VK_GEOMETRY_TYPE_LINEAR_SWEPT_SPHERES_NV;
 
 				break;
 			default:
@@ -1438,6 +1477,15 @@ public:
 				RayTracingPipelineCreateInfo.layout = Device.GetBindlessDescriptorManager()->GetPipelineLayout();
 				RayTracingPipelineCreateInfo.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
 
+				VkPipelineCreateFlags2CreateInfoKHR PipelineFlags2;
+				ZeroVulkanStruct(PipelineFlags2, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR);
+				PipelineFlags2.flags = RayTracingPipelineCreateInfo.flags | VK_PIPELINE_CREATE_2_RAY_TRACING_ALLOW_SPHERES_AND_LINEAR_SWEPT_SPHERES_BIT_NV;
+
+				if (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres)
+				{
+					RayTracingPipelineCreateInfo.pNext = &PipelineFlags2;
+				}
+
 				const VkResult Result = Device.GetPipelineStateCache()->CreateRayTracingPipeline(RayTracingPipelineCreateInfo, bPartial, PipelineLibrary->PipelineHandle);
 				if (!bPartial)
 				{
@@ -1605,6 +1653,15 @@ FVulkanRayTracingPipelineState::FVulkanRayTracingPipelineState(FVulkanDevice& In
 	RayTracingPipelineCreateInfo.layout = InDevice.GetBindlessDescriptorManager()->GetPipelineLayout();
 	RayTracingPipelineCreateInfo.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
 
+	VkPipelineCreateFlags2CreateInfoKHR PipelineFlags2;
+	ZeroVulkanStruct(PipelineFlags2, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR);
+	PipelineFlags2.flags = RayTracingPipelineCreateInfo.flags | VK_PIPELINE_CREATE_2_RAY_TRACING_ALLOW_SPHERES_AND_LINEAR_SWEPT_SPHERES_BIT_NV;
+
+	if (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres)
+	{
+		RayTracingPipelineCreateInfo.pNext = &PipelineFlags2;
+	}
+	
 	VERIFYVULKANRESULT_EXPANDED(InDevice.GetPipelineStateCache()->CreateRayTracingPipeline(RayTracingPipelineCreateInfo, bIsPartialPipeline, Pipeline));
 
 	// Grab all shader handles for each stage

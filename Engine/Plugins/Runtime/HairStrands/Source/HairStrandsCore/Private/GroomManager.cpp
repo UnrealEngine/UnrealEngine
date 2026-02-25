@@ -85,6 +85,7 @@ uint32 GetHairRaytracingProceduralSplits();
 void CreateHairStrandsDebugAttributeBuffer(FRDGBuilder& GraphBuilder, FRDGExternalBuffer* DebugAttributeBuffer, uint32 VertexCount, const FName& OwnerName);
 FHairGroupPublicData::FVertexFactoryInput InternalComputeHairStrandsVertexInputData(FRDGBuilder* GraphBuilder, const FHairGroupInstance* Instance, EGroomViewMode ViewMode);
 EGroomCacheType GetHairInstanceCacheType(const FHairGroupInstance* Instance);
+bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform);
 
 void AddHairClusterAABBPass(
 	FRDGBuilder& GraphBuilder,
@@ -1815,14 +1816,13 @@ static void RunHairStrandsInterpolation_Strands(
 				InstanceData.bNeedRaytracingBuild = !InstanceData.Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized;
 				if (InstanceData.bNeedRaytracingBuild || InstanceData.bNeedRaytracingUpdate)
 				{
-					const bool bProceduralPrimitive = InstanceData.Instance->Strands.RenRaytracingResource->bProceduralPrimitive;
 					AddGenerateRaytracingGeometryPass(
 						GraphBuilder,
 						ShaderMap,
 						ShaderPrintData,
 						InstanceData.Instance->RegisteredIndex,
 						InstanceData.ActivePointCount,
-						bProceduralPrimitive,
+						InstanceData.Instance->Strands.RenRaytracingResource->RayTracingPrimitiveType,
 						ProceduralSplits,
 						HairRadiusRT,
 						HairRootScaleRT,
@@ -2865,7 +2865,16 @@ static bool SelectValidLOD(
 #if RHI_RAYTRACING
 		if (Instance->Strands.RenRaytracingResource)	{ Instance->Strands.RenRaytracingResource->Allocate	(GraphBuilder, EHairResourceLoadingType::Async, ResourceStatus, RequestedCurveCount, RequestedPointCount, Instance->Strands.RenRaytracingResourceOwned/*bAllowDeallocation*/); }
 #endif
-		Instance->Strands.VertexFactory->InitResources(GraphBuilder.RHICmdList);
+		
+		if (Instance->Strands.LinearSweptSphereVertexFactory != nullptr)
+		{
+			Instance->Strands.LinearSweptSphereVertexFactory->InitResources(GraphBuilder.RHICmdList);
+		}
+		else
+		{
+			check(Instance->Strands.VertexFactory != nullptr);
+			Instance->Strands.VertexFactory->InitResources(GraphBuilder.RHICmdList);
+		}
 
 		// Early initialization, so that when filtering MeshBatch block in SceneVisiblity, we can use this value to know 
 		// if the hair instance is visible or not (i.e., HairLengthScale > 0)

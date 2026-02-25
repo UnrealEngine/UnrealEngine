@@ -10,6 +10,7 @@
 #include "RenderingThread.h"
 #include "Engine/AssetUserData.h"
 #include "HairStrandsVertexFactory.h"
+#include "HairStrandsInterface.h"
 #include "Misc/Paths.h"
 #include "RHIStaticStates.h"
 #include "RHIUtilities.h"
@@ -1981,16 +1982,25 @@ void FHairCardsInterpolationResource::InternalRelease()
 
 #if RHI_RAYTRACING
 bool GetSupportHairStrandsProceduralPrimitive(EShaderPlatform InShaderPlatform);
+bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform);
 
-static void ConvertPointToRaytracingVertexCount(bool bProceduralPrimitive, uint32 InPointCount, uint32& OutVertexCount, uint32& OutIndexCount)
+static void ConvertPointToRaytracingVertexCount(EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType, uint32 InPointCount, uint32& OutVertexCount, uint32& OutIndexCount)
 {
-	if (bProceduralPrimitive)
+	if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+	{
+		// 1 vertex at the beginning to indicate invalid hair strand
+		OutVertexCount = InPointCount + 1;
+		OutIndexCount  = InPointCount * 2;
+	}
+	else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
 	{
 		// only allocate space for primitive AABBs
 		OutVertexCount = InPointCount * 2 * STRANDS_PROCEDURAL_INTERSECTOR_MAX_SPLITS;
+		OutIndexCount  = 0;
 	}
 	else
 	{
+		// triangle fallback path
 		OutVertexCount = InPointCount * 4;
 		OutIndexCount  = InPointCount * 8 * 3;
 	}
@@ -2011,7 +2021,16 @@ FHairStrandsRaytracingResource::FHairStrandsRaytracingResource(const FHairStrand
 	MaxVertexCount = 0;
 	MaxIndexCount = 0;
 	MaxAvailableCurveCount = 0;
-	bProceduralPrimitive = GetSupportHairStrandsProceduralPrimitive(GMaxRHIShaderPlatform);
+
+	RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::Triangle;
+	if (GetSupportHairStrandsLinearSweptSpheres(GMaxRHIShaderPlatform) && IsHairStrandsLinearSweptSpheresEnabled())
+	{
+		RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::LinearSweptSphere;
+	}
+	else if (GetSupportHairStrandsProceduralPrimitive(GMaxRHIShaderPlatform))
+	{
+		RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::Procedural;
+	}
 }
 
 FHairStrandsRaytracingResource::FHairStrandsRaytracingResource(const FHairCardsBulkData& InData, const FHairResourceName& ResourceName, const FName& InOwnerName) :
@@ -2028,7 +2047,7 @@ void FHairStrandsRaytracingResource::InternalAllocate(FRDGBuilder& GraphBuilder,
 {
 	if (bOwnBuffers)
 	{
-		ConvertPointToRaytracingVertexCount(bProceduralPrimitive, InPointCount, MaxVertexCount, MaxIndexCount);
+		ConvertPointToRaytracingVertexCount(RayTracingPrimitiveType, InPointCount, MaxVertexCount, MaxIndexCount);
 
 		InternalCreateVertexBufferRDG<FHairStrandsRaytracingFormat>(GraphBuilder, MaxVertexCount, PositionBuffer, ToHairResourceDebugName(TEXT("Hair.StrandsRaytracing_PositionBuffer"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 		InternalCreateStructuredBufferRDG<FHairStrandsIndexFormat>(GraphBuilder, MaxIndexCount, IndexBuffer, ToHairResourceDebugName(TEXT("Hair.StrandsRaytracing_IndexBuffer"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
