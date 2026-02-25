@@ -1,7 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowSimulationContext.h"
 #include "Dataflow/DataflowSimulationProxy.h"
+#include "Dataflow/RigidPhysicsSceneState.h"
 
 namespace UE::Dataflow
 {
@@ -90,6 +91,33 @@ int32 TSimulationContext<Base>::NumSimulationProxies(const FString& ProxyType) c
 	const TSet<FDataflowSimulationProxy*>* TypedProxies = SimulationProxies.Find(ProxyType);
 	return TypedProxies ? TypedProxies->Num() : 0;
 }
+
+#if UE_RIGIDPHYSICS_API_ENABLED 
+
+template<typename Base>
+FRigidPhysicsSceneDataflowState* TSimulationContext<Base>::GetRigidState()
+{
+	if (!RigidState)
+	{
+		RigidState = MakePimpl<FRigidPhysicsSceneDataflowState>();
+	}
+
+	return RigidState.Get();
+}
+
+template<typename Base>
+void TSimulationContext<Base>::SetRigidSceneName(const FString& InSceneName)
+{
+	SceneName = InSceneName;
+}
+
+template<typename Base>
+const FString& TSimulationContext<Base>::GetRigidSceneName()
+{
+	return SceneName;
+}
+
+#endif
 
 template class TSimulationContext<UE::Dataflow::FContextSingle>;
 template class TSimulationContext<UE::Dataflow::FContextThreaded>;

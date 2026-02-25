@@ -7,6 +7,10 @@
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowSimulationProxy.h"
 
+#include "RigidPhysics/RigidFwd.h"
+
+struct FRigidPhysicsSceneDataflowState;
+
 namespace UE::Dataflow
 {
 	/** Simulation context that will be used by all the simulation nodes*/
@@ -56,6 +60,17 @@ namespace UE::Dataflow
 		/** Build group bits based on the string array */
 		DATAFLOWSIMULATION_API void BuildGroupBits(const TArray<FString>& SimulationGroups, TBitArray<>& GroupBits) const;
 
+#if UE_RIGIDPHYSICS_API_ENABLED 
+		/** Return state associated with the rigids dataflow simulation */
+		UE_INTERNAL DATAFLOWSIMULATION_API FRigidPhysicsSceneDataflowState* GetRigidState();
+
+		/** Set the name of scene created through the rigids dataflow */
+		UE_INTERNAL DATAFLOWSIMULATION_API void SetRigidSceneName(const FString& InSceneName);
+
+		/** Get the name of scene created through the rigids dataflow */
+		UE_INTERNAL DATAFLOWSIMULATION_API const FString& GetRigidSceneName();
+#endif
+
 		/** Push another level of iteration indices */
 		void PushIterationIndex()
 		{
@@ -96,6 +111,11 @@ namespace UE::Dataflow
 
 		/** List of all the nested iteration indices */
 		TArray<int32> IterationIndices;
+
+#if UE_RIGIDPHYSICS_API_ENABLED
+		UE_INTERNAL TPimplPtr<FRigidPhysicsSceneDataflowState> RigidState;
+		UE_INTERNAL FString SceneName = "";
+#endif
 	};
 
 	template<typename Base>

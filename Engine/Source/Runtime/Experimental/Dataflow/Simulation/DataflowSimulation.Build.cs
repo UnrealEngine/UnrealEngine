@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"DataflowCore",
 					"DataflowEngine",
+					"RigidPhysics",
 				}
 			);
 			PrivateDependencyModuleNames.AddRange(

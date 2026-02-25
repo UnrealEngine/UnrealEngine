@@ -104035,6 +104035,7 @@
     <File Name="Engine/Plugins/Experimental/CelestialVault/Resources/Icon128.png" Hash="99f740da4aa44a5326357e9b0435beeaccb99ad6" />
     <File Name="Engine/Plugins/Experimental/ChaosCaching/Content/fracture.svg" Hash="ee184ae2d9bd7f2355b5df2e1b76e8dddde03380" />
     <File Name="Engine/Plugins/Experimental/ChaosCachingUSD/Source/ChaosCachingUSD/Resources/schema.usda" Hash="f3b25ab24c43f5c02ae629c7a878db27d20e58b0" />
+    <File Name="Engine/Plugins/Experimental/ChaosDataflowSolver/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/ChaosEditor/Content/EditMats_40x.png" Hash="f0e117dc5f00b635794abb0e6bd02f1d4f4ffcb7" />
     <File Name="Engine/Plugins/Experimental/ChaosEditor/Content/FractureAutoCluster.svg" Hash="664f435c51f4a8aea42195937a42d05a1648889a" />
     <File Name="Engine/Plugins/Experimental/ChaosEditor/Content/FractureAutoEmbed.svg" Hash="70f61a8bb2755935f9dcef7969b6187fe0769659" />

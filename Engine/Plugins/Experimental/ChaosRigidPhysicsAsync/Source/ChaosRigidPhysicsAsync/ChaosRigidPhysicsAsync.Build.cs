@@ -14,6 +14,9 @@ namespace UnrealBuildTool.Rules
                 "Core",
                 "CoreUObject",
                 "RigidPhysics",
+				"DataflowCore",
+				"DataflowEngine",
+				"DataflowSimulation",
 				}
 			);
 
