@@ -36,6 +36,7 @@
 #include "EditorToolDataVisualizer.h"
 #include "EditorTRSSettings.h"
 #include "EditorViewportClient.h"
+#include "GizmoEdModeInterface.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GizmoElementRotateAxisSet.h"
@@ -50,6 +51,7 @@
 #include "SceneQueries/SceneSnappingManager.h"
 #include "Selection.h"
 #include "SGizmoCursor.h"
+#include "ScopedTransaction.h"
 #include "ToolDataVisualizer.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Tools/AssetEditorContextInterface.h"
@@ -3832,6 +3834,20 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 	{
 		return;
 	}
+
+		StateTarget->EndUpdate();
+
+	// Setting up a dedicated transaction - see UEditorGizmoStateTarget::BeginUpdate()
+	if (bDroppingDuplicate)
+	{
+		GetGizmoManager()->BeginUndoTransaction(LOCTEXT("DropDuplicateTransactionName", "Drop Duplicate"));
+	}
+	else
+	{
+		GetGizmoManager()->BeginUndoTransaction(LOCTEXT("DuplicateAndTransformTransactionName", "Duplicate and Transform"));
+	}
+
+	(void)ModeTools->BeginTransform(FGizmoState());
 
 	// Do not use the cached manipulation list here, as it will have removed attachments, and we do want to duplicate those
 	const TArray<FTypedElementHandle> DuplicatedElements = CommonActions->DuplicateSelectedElements(
