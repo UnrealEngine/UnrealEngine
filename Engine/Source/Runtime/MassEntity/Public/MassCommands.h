@@ -411,10 +411,11 @@ struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<EMassCommandCheckTime::CompileTimeCheck, TOthers...>())
 	{}
 
-	void Add(FMassEntityHandle Entity, TOthers... InFragments)
+	template<typename... TInstances>
+	void Add(FMassEntityHandle Entity, TInstances... InFragments)
 	{
 		Super::Add(Entity);
-		Fragments.Add(InFragments...);
+		Fragments.Add(Forward<TInstances>(InFragments)...);
 	}
 
 #if WITH_MASSENTITY_DEBUG
