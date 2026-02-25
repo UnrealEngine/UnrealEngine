@@ -23,8 +23,8 @@ namespace UE::DynamicMaterialEditor::Private
 {
 	static const FString JsonPath = FString(TEXT("Config")) / FString(TEXT("MaterialEffectPresets"));
 	static const FString EffectListFieldName = TEXT("Effects");
-	static const FString EffectClassFieldName = TEXT("Class");
-	static const FString EffectDataFieldName = TEXT("Data");
+	static const UE::FSharedString EffectClassFieldName(TEXT("Class"));
+	static const UE::FSharedString EffectDataFieldName(TEXT("Data"));
 
 	FString GetEffectPresetBasePath(bool bInAllowCreate = true)
 	{

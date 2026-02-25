@@ -18,6 +18,7 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Utf8String.h"
+#include "Containers/SharedString.h"
 #include "UObject/NameTypes.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ByteSwap.h"
@@ -2492,6 +2493,13 @@ static const TCHAR* EntryToCString(const FNameEntry& Entry, FNameBuffer& Temp)
 	}
 }
 
+UE::FSharedString FNameEntry::GetPlainNameSharedString() const
+{
+	checkName(Header.Len != 0);
+	FNameBuffer Temp;
+	return UE::FSharedString(TStringView<TCHAR>(EntryToCString(*this, Temp), Header.Len));
+}
+
 FString FNameEntry::GetPlainNameString() const
 {
 	checkName(Header.Len != 0);
@@ -3518,6 +3526,11 @@ uint32 FName::GetPlainNameString(TCHAR(&OutName)[NAME_SIZE]) const
 FString FName::GetPlainNameString() const
 {
 	return GetDisplayNameEntry()->GetPlainNameString();
+}
+
+UE::FSharedString FName::GetPlainNameSharedString() const
+{
+	return GetDisplayNameEntry()->GetPlainNameSharedString();
 }
 
 void FName::GetPlainANSIString(ANSICHAR(&AnsiName)[NAME_SIZE]) const

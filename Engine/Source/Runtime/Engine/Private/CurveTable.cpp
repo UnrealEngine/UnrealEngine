@@ -921,7 +921,7 @@ TArray<FString> UCurveTable::CreateTableFromJSONString(const FString& InString, 
 		for (const auto& ParsedTableRowEntry : ParsedTableRowObject->Values)
 		{
 			// Skip the name entry
-			if (ParsedTableRowEntry.Key == RowNameJsonKey)
+			if (ParsedTableRowEntry.Key.ToView() == RowNameJsonKey)
 			{
 				continue;
 			}

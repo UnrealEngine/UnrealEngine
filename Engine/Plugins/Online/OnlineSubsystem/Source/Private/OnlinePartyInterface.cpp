@@ -108,7 +108,7 @@ void FOnlinePartyData::FromJson(const FString& JsonString)
 		if (JsonObject->HasTypedField<EJson::Object>(TEXT("Attrs")))
 		{
 			const TSharedPtr<FJsonObject>& JsonProperties = JsonObject->GetObjectField(TEXT("Attrs"));
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonProperty : JsonProperties->Values)
+			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonProperty : JsonProperties->Values)
 			{
 				FString PropertyName;
 				FVariantData PropertyData;

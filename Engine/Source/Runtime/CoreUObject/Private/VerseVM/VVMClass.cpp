@@ -1656,7 +1656,20 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 	{
 		return VValue();
 	}
-	auto JsonValues = bPersistence ? MapFromPersistentJson(**JsonObject) : (*JsonObject)->Values;
+
+	TOptional<TMap<UE::FSharedString, TSharedPtr<FJsonValue>>> JsonValues;
+	if (bPersistence)
+	{
+		JsonValues = MapFromPersistentJson(**JsonObject);
+	}
+	else
+	{
+		JsonValues.Emplace();
+		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KV : (*JsonObject)->Values)
+		{
+			JsonValues->Emplace(FString(KV.Key), KV.Value);
+		}
+	}
 	if (!JsonValues)
 	{
 		return VValue();
@@ -1674,7 +1687,7 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 			}
 
 			FString PropName = bPersistence ? FString(Verse::Names::RemoveQualifier(Entry.Name->AsString())) : Entry.Name->AsString();
-			const TSharedPtr<FJsonValue>* FieldJsonValue = JsonValues->Find(PropName);
+			const TSharedPtr<FJsonValue>* FieldJsonValue = JsonValues->Find(UE::FSharedString(PropName));
 			if (!FieldJsonValue)
 			{
 				if (Format == EValueJSONFormat::Persona && IsStruct())

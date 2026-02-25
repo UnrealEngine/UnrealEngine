@@ -702,7 +702,7 @@ namespace BlueprintSearchMetaDataHelpers
 
 			// Go through all value/key pairs to see if any of them are searchable, remove the ones that are not
 			const TSharedPtr<FJsonObject>& JsonObject = InJsonValue->AsObject();
-			for(TMap<FString, TSharedPtr<FJsonValue>>::TIterator Iter = JsonObject->Values.CreateIterator(); Iter; ++Iter)
+			for(TMap<UE::FSharedString, TSharedPtr<FJsonValue>>::TIterator Iter = JsonObject->Values.CreateIterator(); Iter; ++Iter)
 			{
 				// Map variables should always be searchable. (Iter->Key, Iter->Value) represents a user entered key-value pair.
 				// Even if the value is uninteresting (empty string, 0, etc) then the key could be interesting.

@@ -123,7 +123,7 @@ bool TMetaHumanControlJsonUtilitiesParseObject::RunTest(const FString& InParamet
     const TSharedPtr<FJsonObject>* ParseValue;
     TestTrue(TEXT("ParseObject"), FJsonUtility::ParseObject(Object, Key, ParseValue).IsValid());
 
-    for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Value->Values)
+    for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : Value->Values)
     {
         TestTrue(TEXT("ParseObject"), (*ParseValue)->HasField(Pair.Key));
 

@@ -406,7 +406,7 @@ void FEditorConfig::ReadValue(const TSharedPtr<FJsonValue>& JsonValue, const FPr
 			TArray<uint8> TempValue;
 			TempValue.AddZeroed(ValueProperty->GetElementSize());
 
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonPair : (*JsonObjectValue)->Values)
+			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonPair : (*JsonObjectValue)->Values)
 			{
 				KeyProperty->InitializeValue(TempKey.GetData());
 				KeyProperty->ImportText_Direct(*JsonPair.Key, TempKey.GetData(), Owner, 0);

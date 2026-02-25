@@ -29,20 +29,20 @@ TSharedPtr<FJsonValue> UDMMaterialValueMediaStreamDynamic::JsonSerialize() const
 		return nullptr;
 	}
 
-	TMap<FString, TSharedPtr<FJsonValue>> Data;
+	TMap<UE::FSharedString, TSharedPtr<FJsonValue>> Data;
 
 	const FMediaStreamSource& Source = MediaStream->GetSource();
 
-	Data.Add(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Scheme), FDMJsonUtils::Serialize(Source.Scheme));
-	Data.Add(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Path), FDMJsonUtils::Serialize(Source.Path));
+	Data.Add(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Scheme)), FDMJsonUtils::Serialize(Source.Scheme));
+	Data.Add(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Path)), FDMJsonUtils::Serialize(Source.Path));
 
 	if (TScriptInterface<IMediaStreamPlayer> Player = MediaStream->GetPlayer())
 	{
 		const FMediaStreamPlayerConfig& PlayerConfig = Player->GetPlayerConfig();
-		Data.Add(TEXT("PlayerConfig"), FDMJsonUtils::Serialize<FMediaStreamPlayerConfig>(PlayerConfig));
+		Data.Add(UE::FSharedString(TEXT("PlayerConfig")), FDMJsonUtils::Serialize<FMediaStreamPlayerConfig>(PlayerConfig));
 
 		const FMediaStreamTextureConfig& TextureConfig = Player->GetTextureConfig();
-		Data.Add(TEXT("TextureConfig"), FDMJsonUtils::Serialize<FMediaStreamTextureConfig>(TextureConfig));
+		Data.Add(UE::FSharedString(TEXT("TextureConfig")), FDMJsonUtils::Serialize<FMediaStreamTextureConfig>(TextureConfig));
 	}
 
 	return FDMJsonUtils::Serialize(Data);
@@ -55,7 +55,7 @@ bool UDMMaterialValueMediaStreamDynamic::JsonDeserialize(const TSharedPtr<FJsonV
 		return false;
 	}
 
-	TMap<FString, TSharedPtr<FJsonValue>> Data;
+	TMap<UE::FSharedString, TSharedPtr<FJsonValue>> Data;
 
 	if (!FDMJsonUtils::Deserialize(InJsonValue, Data))
 	{
@@ -66,7 +66,7 @@ bool UDMMaterialValueMediaStreamDynamic::JsonDeserialize(const TSharedPtr<FJsonV
 
 	FMediaStreamSource Source;
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Scheme)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Scheme))))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, Source.Scheme);
 	}
@@ -75,7 +75,7 @@ bool UDMMaterialValueMediaStreamDynamic::JsonDeserialize(const TSharedPtr<FJsonV
 		bSuccess = false;
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Path)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Path))))
 	{
 		FDMJsonUtils::Deserialize(*JsonValue, Source.Path);
 	}
@@ -91,14 +91,14 @@ bool UDMMaterialValueMediaStreamDynamic::JsonDeserialize(const TSharedPtr<FJsonV
 
 	if (TScriptInterface<IMediaStreamPlayer> Player = MediaStream->GetPlayer())
 	{
-		if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(TEXT("PlayerConfig")))
+		if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(TEXT("PlayerConfig"))))
 		{
 			FMediaStreamPlayerConfig PlayerConfig;
 			FDMJsonUtils::Deserialize<FMediaStreamPlayerConfig>(*JsonValue, PlayerConfig);
 			Player->SetPlayerConfig(PlayerConfig);
 		}
 
-		if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(TEXT("TextureConfig")))
+		if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(TEXT("TextureConfig"))))
 		{
 			FMediaStreamTextureConfig TextureConfig;
 			FDMJsonUtils::Deserialize<FMediaStreamTextureConfig>(*JsonValue, TextureConfig);

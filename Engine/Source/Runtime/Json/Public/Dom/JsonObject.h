@@ -3,8 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "Containers/Map.h"
-#include "Containers/UnrealString.h"
+#include "Containers/Set.h"
+#include "Containers/SharedString.h"
+#include "Containers/StringFwd.h"
 #include "CoreMinimal.h"
 #include "Dom/JsonValue.h"
 #include "HAL/Platform.h"
@@ -15,15 +16,72 @@
 #include "Templates/SharedPointer.h"
 #include "Trace/Detail/Channel.h"
 
+namespace UE::JSON::Private
+{
+	/**
+	 * A set of shared strings that appear as keys in a FJsonObject. 
+	 * They are shared among the entire Json structure to reduce memory usage.
+	 */
+	class FJsonStringSet
+	{
+	public:
+		JSON_API UE::FSharedString Place(FStringView Text);
+		UE_REWRITE UE::FSharedString Place(const FString& Text) 
+		{
+			return Place(FStringView(Text));
+		}
+		JSON_API SIZE_T GetAllocatedSize() const;
+	private:
+		/** Case sensitive hashing function for TSet */
+		struct FCaseSensitiveStringKeyFuncs : BaseKeyFuncs<UE::FSharedString, UE::FSharedString>
+		{
+			static FORCEINLINE const UE::FSharedString& GetSetKey(const UE::FSharedString& Element)
+			{
+				return Element;
+			}
+			static FORCEINLINE bool Matches(const UE::FSharedString& A, const UE::FSharedString& B)
+			{
+				return A.ToView().Equals(B.ToView(), ESearchCase::CaseSensitive);
+			}
+			static uint32 GetKeyHash(const UE::FSharedString& Key);
+		};
+
+		TCompactSet<UE::FSharedString, FCaseSensitiveStringKeyFuncs> Strings;
+	};
+}
+
 /**
  * A Json Object is a structure holding an unordered set of name/value pairs.
  * In a Json file, it is represented by everything between curly braces {}.
  */
 class FJsonObject
 {
-public:
+	TSharedPtr<UE::JSON::Private::FJsonStringSet> StringSet;
+	TSharedPtr<UE::JSON::Private::FJsonStringSet> GetOrAddStringSet() 
+	{
+		if (!StringSet)
+		{
+			StringSet = MakeShared<UE::JSON::Private::FJsonStringSet>();
+		}
+		return StringSet;
+	}
 
-	TMap<FString, TSharedPtr<FJsonValue>> Values;
+public:
+	FJsonObject() = default;
+	explicit FJsonObject(TSharedPtr<UE::JSON::Private::FJsonStringSet> StringSet) 
+		: StringSet(MoveTemp(StringSet)) 
+	{
+	}
+
+	/**
+	 *  Returns the stringset used to store shared key strings. Can be empty if no keys were added yet.
+	 */
+	TSharedPtr<UE::JSON::Private::FJsonStringSet> GetStringSet() const 
+	{
+		return StringSet;
+	}
+
+	TMap<UE::FSharedString, TSharedPtr<FJsonValue>> Values;
 
 	template<EJson JsonType>
 	TSharedPtr<FJsonValue> GetField(FStringView FieldName) const
@@ -119,8 +177,10 @@ public:
 	 * @param FieldName The name of the field to set.
 	 * @param Value The value to set.
 	 */
-	JSON_API void SetField(FString&& FieldName, const TSharedPtr<FJsonValue>& Value);
+	JSON_API void SetField(const UE::FSharedString& FieldName, const TSharedPtr<FJsonValue>& Value);
+	JSON_API void SetField(FStringView FieldName, const TSharedPtr<FJsonValue>& Value);
 	JSON_API void SetField(const FString& FieldName, const TSharedPtr<FJsonValue>& Value);
+	JSON_API void SetField(const TCHAR* FieldName, const TSharedPtr<FJsonValue>& Value);
 
 	/**
 	 * Removes the field with the specified name.
@@ -301,7 +361,7 @@ public:
 	 * Returns the memory footprint for this object in Bytes, including sizeof(*this) and allocated memory.
 	 */
 	SIZE_T GetMemoryFootprint() const { return sizeof(*this) + GetAllocatedSize(); }
-private:
+
 	/** Helper to calculate allocated size of the Values map and its contents */
 	JSON_API SIZE_T GetAllocatedSize() const;
 

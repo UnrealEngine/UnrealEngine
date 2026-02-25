@@ -140,7 +140,7 @@ namespace UE::AvaMedia::RundownSerializationUtils::Private
 						UE_LOG(LogAvaRundown, Warning, TEXT("Rundown Json Parsing FInstancedStruct Property: Json Object should have only 1 field (has %d)"), (*InstancedStructObject)->Values.Num());
 					}
 						
-					for (const TPair<FString, TSharedPtr<FJsonValue>>& Value : (*InstancedStructObject)->Values)
+					for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Value : (*InstancedStructObject)->Values)
 					{
 						if (!Value.Value.IsValid())
 						{
@@ -148,7 +148,7 @@ namespace UE::AvaMedia::RundownSerializationUtils::Private
 							continue;
 						}
 
-						FSoftObjectPath ScriptPath(Value.Key);
+						FSoftObjectPath ScriptPath(*Value.Key);
 						if (const UScriptStruct* Struct = Cast<UScriptStruct>(ScriptPath.ResolveObject()))	// so we got a valid struct
 						{
 							if (Value.Value->Type !=  EJson::Object)

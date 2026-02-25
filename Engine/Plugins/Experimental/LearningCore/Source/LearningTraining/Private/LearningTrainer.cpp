@@ -863,17 +863,17 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaAndParameters Parameters = ObservationSchema.GetAnd(ObservationSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FString> ElementNames;
+			TArray<UE::FSharedString> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const FString& ElementName : ElementNames)
+			for (const UE::FSharedString& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
 				bool bFound = false;
 				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					if (ElementName == Parameters.ElementNames[ElementIdx])
 					{
 						bFound = true;
 						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
@@ -895,17 +895,17 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaOrExclusiveParameters Parameters = ObservationSchema.GetOrExclusive(ObservationSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FString> ElementNames;
+			TArray<UE::FSharedString> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const FString& ElementName : ElementNames)
+			for (const UE::FSharedString& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
 				bool bFound = false;
 				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					if (ElementName == Parameters.ElementNames[ElementIdx])
 					{
 						bFound = true;
 						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
@@ -927,17 +927,17 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaOrInclusiveParameters Parameters = ObservationSchema.GetOrInclusive(ObservationSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FString> ElementNames;
+			TArray<UE::FSharedString> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const FString& ElementName : ElementNames)
+			for (const UE::FSharedString& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
 				bool bFound = false;
 				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					if (ElementName == Parameters.ElementNames[ElementIdx])
 					{
 						bFound = true;
 						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
@@ -1365,17 +1365,17 @@ namespace UE::Learning::Trainer
 			const Action::FSchemaAndParameters Parameters = ActionSchema.GetAnd(ActionSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FString> ElementNames;
+			TArray<UE::FSharedString> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const FString& ElementName : ElementNames)
+			for (const UE::FSharedString& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
 				bool bFound = false;
 				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					if (ElementName == Parameters.ElementNames[ElementIdx])
 					{
 						bFound = true;
 						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);
@@ -1397,17 +1397,17 @@ namespace UE::Learning::Trainer
 			const Action::FSchemaOrExclusiveParameters Parameters = ActionSchema.GetOrExclusive(ActionSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FString> ElementNames;
+			TArray<UE::FSharedString> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const FString& ElementName : ElementNames)
+			for (const UE::FSharedString& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
 				bool bFound = false;
 				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					if (ElementName == Parameters.ElementNames[ElementIdx])
 					{
 						bFound = true;
 						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);
@@ -1429,17 +1429,17 @@ namespace UE::Learning::Trainer
 			const Action::FSchemaOrInclusiveParameters Parameters = ActionSchema.GetOrInclusive(ActionSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<FString> ElementNames;
+			TArray<UE::FSharedString> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const FString& ElementName : ElementNames)
+			for (const UE::FSharedString& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
 				bool bFound = false;
 				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					if (ElementName == Parameters.ElementNames[ElementIdx])
 					{
 						bFound = true;
 						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);

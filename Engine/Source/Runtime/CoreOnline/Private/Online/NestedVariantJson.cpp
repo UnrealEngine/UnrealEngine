@@ -88,7 +88,7 @@ void LexFromString(FNestedVariantJson::FMap& OutValue, const TCHAR* InString)
 	OutValue = OutValueRef.Get();
 }
 
-bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const StackState& State, FValue& OutValue)
+bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const FStackState& State, FValue& OutValue)
 {
 	switch (State.Type)
 	{
@@ -121,7 +121,7 @@ bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const StackState& St
 	return false;
 }
 
-bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const StackState& State, FArrayOfValues& OutArray)
+bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const FStackState& State, FArrayOfValues& OutArray)
 {
 	// Returning an empty array is ok
 	if (State.Type != EJson::Array)
@@ -134,7 +134,7 @@ bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const StackState& St
 	return true;
 }
 
-bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const StackState& State, FMapOfValues& OutMap)
+bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const FStackState& State, FMapOfValues& OutMap)
 {
 	// Returning an empty object is ok
 	if (State.Type != EJson::Object)
@@ -152,24 +152,24 @@ void FJsonSerializerPolicy_NestedVariant::ResetValue(FValue& OutValue)
 	OutValue = FValue();
 }
 
-void FJsonSerializerPolicy_NestedVariant::ReadObjectStart(StackState& State)
+void FJsonSerializerPolicy_NestedVariant::ReadObjectStart(FStackState& State)
 {
 	State.Type = EJson::Object;
 	State.Object = FNestedVariantJson::FMap::CreateVariant();
 }
 
-void FJsonSerializerPolicy_NestedVariant::ReadObjectEnd(StackState& State, FValue& OutValue)
+void FJsonSerializerPolicy_NestedVariant::ReadObjectEnd(FStackState& State, FValue& OutValue)
 {
 	OutValue.Set<FNestedVariantJson::FMapRef>(State.Object.ToSharedRef());
 }
 
-void FJsonSerializerPolicy_NestedVariant::ReadArrayStart(StackState& State)
+void FJsonSerializerPolicy_NestedVariant::ReadArrayStart(FStackState& State)
 {
 	State.Type = EJson::Array;
 	State.Array = FNestedVariantJson::FArray::CreateVariant();
 }
 
-void FJsonSerializerPolicy_NestedVariant::ReadArrayEnd(StackState& State, FValue& OutValue)
+void FJsonSerializerPolicy_NestedVariant::ReadArrayEnd(FStackState& State, FValue& OutValue)
 {
 	OutValue.Set<FNestedVariantJson::FArrayRef>(State.Array.ToSharedRef());
 }
@@ -178,12 +178,12 @@ void FJsonSerializerPolicy_NestedVariant::ReadNull(FValue& OutValue)
 {
 }
 
-void FJsonSerializerPolicy_NestedVariant::AddValueToObject(StackState& State, const FString& Identifier, FValue& NewValue)
+void FJsonSerializerPolicy_NestedVariant::AddValueToObject(FStackState& State, const FString& Identifier, FValue& NewValue)
 {
 	State.Object->Add(Identifier, NewValue);
 }
 
-void FJsonSerializerPolicy_NestedVariant::AddValueToArray(StackState& State, FValue& NewValue)
+void FJsonSerializerPolicy_NestedVariant::AddValueToArray(FStackState& State, FValue& NewValue)
 {
 	State.Array->Add(NewValue);
 }

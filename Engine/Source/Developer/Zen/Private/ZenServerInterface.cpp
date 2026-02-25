@@ -104,9 +104,9 @@ struct FZenServiceLink
 			TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(JsonText);
 			if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
 			{
-				FString ServicePath = JsonObject->Values.FindRef(TEXT("ServicePath"))->AsString();
-				FString UtilityPath = JsonObject->Values.FindRef(TEXT("UtilityPath"))->AsString();
-				auto VersionObject = JsonObject->Values.FindRef(TEXT("Version"))->AsObject();
+				FString ServicePath = JsonObject->Values.FindRef(UE::FSharedString(TEXT("ServicePath")))->AsString();
+				FString UtilityPath = JsonObject->Values.FindRef(UE::FSharedString(TEXT("UtilityPath")))->AsString();
+				auto VersionObject = JsonObject->Values.FindRef(UE::FSharedString(TEXT("Version")))->AsObject();
 				if (VersionObject)
 				{
 					uint32_t MajorVersion = static_cast<uint32_t>(VersionObject->TryGetField(TEXT("Major"))->AsNumber());
@@ -1898,12 +1898,12 @@ TryGetLocalServiceRunContext(FZenLocalServiceRunContext& OutContext)
 bool
 FZenLocalServiceRunContext::ReadFromJson(FJsonObject& JsonObject)
 {
-	Executable = JsonObject.Values.FindRef(TEXT("Executable"))->AsString();
-	CommandlineArguments = JsonObject.Values.FindRef(TEXT("CommandlineArguments"))->AsString();
-	WorkingDirectory = JsonObject.Values.FindRef(TEXT("WorkingDirectory"))->AsString();
-	DataPath = JsonObject.Values.FindRef(TEXT("DataPath"))->AsString();
-	bShowConsole = JsonObject.Values.FindRef(TEXT("ShowConsole"))->AsBool();
-	if (!JsonObject.TryGetBoolField(TEXT("LimitProcessLifetime"), bLimitProcessLifetime))
+	Executable = JsonObject.Values.FindRef(UE::FSharedString(TEXT("Executable")))->AsString();
+	CommandlineArguments = JsonObject.Values.FindRef(UE::FSharedString(TEXT("CommandlineArguments")))->AsString();
+	WorkingDirectory = JsonObject.Values.FindRef(UE::FSharedString(TEXT("WorkingDirectory")))->AsString();
+	DataPath = JsonObject.Values.FindRef(UE::FSharedString(TEXT("DataPath")))->AsString();
+	bShowConsole = JsonObject.Values.FindRef(UE::FSharedString(TEXT("ShowConsole")))->AsBool();
+	if (!JsonObject.TryGetBoolField(UE::FSharedString(TEXT("LimitProcessLifetime")), bLimitProcessLifetime))
 	{
 		bLimitProcessLifetime = false;
 	}
@@ -2882,7 +2882,7 @@ ReadInstalledPluginInfo()
 
 			for (const TSharedPtr<FJsonValue>& Option : Object->GetArrayField(TEXT("options")))
 			{
-				for (const TTuple<FString, TSharedPtr<FJsonValue>>& NameValuePair : Option->AsObject()->Values)
+				for (const TTuple<UE::FSharedString, TSharedPtr<FJsonValue>>& NameValuePair : Option->AsObject()->Values)
 				{
 					PluginInfo[Index].Options.Add(FName(NameValuePair.Get<0>()), NameValuePair.Get<1>()->AsString());
 				}

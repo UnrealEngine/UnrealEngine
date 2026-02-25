@@ -1534,18 +1534,18 @@ public:
 			CustomStringProperties.Reset();
 			if (Object.TryGetObjectField(TEXT("CustomStringProperties"), CustomPropertiesObject))
 			{
-				for (const auto& KeyPairs : (*CustomPropertiesObject)->Values)
+				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KeyPairs : (*CustomPropertiesObject)->Values)
 				{
-					CustomStringProperties.Add(FString(KeyPairs.Key), KeyPairs.Value->AsString());
+					CustomStringProperties.Add(FString(KeyPairs.Key.ToView()), KeyPairs.Value->AsString());
 				}
 			}
 
 			CustomBoolProperties.Reset();
 			if (Object.TryGetObjectField(TEXT("CustomBoolProperties"), CustomPropertiesObject))
 			{
-				for (const auto& KeyPairs : (*CustomPropertiesObject)->Values)
+				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KeyPairs : (*CustomPropertiesObject)->Values)
 				{
-					CustomBoolProperties.Add(FString(KeyPairs.Key), KeyPairs.Value->AsBool());
+					CustomBoolProperties.Add(FString(KeyPairs.Key.ToView()), KeyPairs.Value->AsBool());
 				}
 			}
 		}

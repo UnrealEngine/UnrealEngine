@@ -2,7 +2,7 @@
 
 #include "Serialization/JsonSerializer.h"
 
-bool FJsonSerializerPolicy_JsonObject::GetValueFromState(const StackState& State, FValue& OutValue)
+bool FJsonSerializerPolicy_JsonObject::GetValueFromState(const FStackState& State, FValue& OutValue)
 {
 	switch (State.Type)
 	{
@@ -28,7 +28,7 @@ bool FJsonSerializerPolicy_JsonObject::GetValueFromState(const StackState& State
 	return true;
 }
 
-bool FJsonSerializerPolicy_JsonObject::GetValueFromState(const StackState& State, FArrayOfValues& OutArray)
+bool FJsonSerializerPolicy_JsonObject::GetValueFromState(const FStackState& State, FArrayOfValues& OutArray)
 {
 	// Returning an empty array is ok.
 	if (State.Type != EJson::Array)
@@ -41,7 +41,7 @@ bool FJsonSerializerPolicy_JsonObject::GetValueFromState(const StackState& State
 	return true;
 }
 
-bool FJsonSerializerPolicy_JsonObject::GetValueFromState(const StackState& State, FMapOfValues& OutMap)
+bool FJsonSerializerPolicy_JsonObject::GetValueFromState(const FStackState& State, FMapOfValues& OutMap)
 {
 	// Returning an empty object is ok
 	if (!State.Object.IsValid())
@@ -59,23 +59,23 @@ void FJsonSerializerPolicy_JsonObject::ResetValue(FValue& OutValue)
 	OutValue.Reset();
 }
 
-void FJsonSerializerPolicy_JsonObject::ReadObjectStart(StackState& State)
+void FJsonSerializerPolicy_JsonObject::ReadObjectStart(FStackState& State)
 {
 	State.Type = EJson::Object;
-	State.Object = MakeShared<FJsonObject>();
+	State.Object = MakeShared<FJsonObject>(State.StringSet);	// Share string pool with rest of current JSON structure, reduces memory consumption by avoiding string duplication.
 }
 
-void FJsonSerializerPolicy_JsonObject::ReadObjectEnd(StackState& State, FValue& OutValue)
+void FJsonSerializerPolicy_JsonObject::ReadObjectEnd(FStackState& State, FValue& OutValue)
 {
 	OutValue = MakeShared<FJsonValueObject>(State.Object);
 }
 
-void FJsonSerializerPolicy_JsonObject::ReadArrayStart(StackState& State)
+void FJsonSerializerPolicy_JsonObject::ReadArrayStart(FStackState& State)
 {
 	State.Type = EJson::Array;
 }
 
-void FJsonSerializerPolicy_JsonObject::ReadArrayEnd(StackState& State, FValue& OutValue)
+void FJsonSerializerPolicy_JsonObject::ReadArrayEnd(FStackState& State, FValue& OutValue)
 {
 	OutValue = MakeShared<FJsonValueArray>(State.Array);
 }
@@ -85,12 +85,12 @@ void FJsonSerializerPolicy_JsonObject::ReadNull(FValue& OutValue)
 	OutValue = MakeShared<FJsonValueNull>();
 }
 
-void FJsonSerializerPolicy_JsonObject::AddValueToObject(StackState& State, const FString& Identifier, FValue& NewValue)
+void FJsonSerializerPolicy_JsonObject::AddValueToObject(FStackState& State, const FString& Identifier, FValue& NewValue)
 {
 	State.Object->SetField(Identifier, NewValue);
 }
 
-void FJsonSerializerPolicy_JsonObject::AddValueToArray(StackState& State, FValue& NewValue)
+void FJsonSerializerPolicy_JsonObject::AddValueToArray(FStackState& State, FValue& NewValue)
 {
 	State.Array.Add(NewValue);
 }
