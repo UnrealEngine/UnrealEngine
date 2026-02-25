@@ -928,6 +928,8 @@ public:
 	}
 
 private:
+	void FreeLODResources();
+
 #if WITH_EDITORONLY_DATA
 	/** Allow the editor to explicitly update section information. */
 	friend class FLevelOfDetailSettingsLayout;
