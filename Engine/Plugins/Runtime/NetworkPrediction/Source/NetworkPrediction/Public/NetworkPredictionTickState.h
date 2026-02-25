@@ -48,7 +48,10 @@ struct FFixedTickState
 
 	// Realtime steps. That is, one of these = one FixedStepMS in simulation time.
 	// This means sim time ticks slightly slower than real time.
-	float FixedStepRealTimeMS = 1/30.f;
+	float FixedStepRealTimeMS = 1.0f /30.0f;
+
+	// If time dilation is enabled, one of these = one FixedStepMS in simulation time. This will shrink or grow slightly as network latency changes.
+	float FixedStepDilatedRealTimeMS = 1.0f / 30.0f;
 
 	// Next frame to be ticked (used as input to generated PendingFrame+1)
 	int32 PendingFrame=0;
@@ -63,6 +66,12 @@ struct FFixedTickState
 
 	// Accumulates raw delta time into our fixed steps
 	float UnspentTimeMS = 0.f;
+
+	// Signals whether any time dilation is active. If so, use @SuggestedTimeDilation
+	bool bHasTimeDilation = false;
+	
+	// Only valid when bHasTimeDilation is true. Represents a percentage of time speed up/down.  1.0 = no dilation.
+	float SuggestedTimeDilation = 1.f;
 
 	struct FInterpolationState
 	{

@@ -95,6 +95,16 @@ void UNetworkPredictionWorldManager::OnWorldPreTick_Internal(float InDeltaSecond
 	FixedTickState.FixedStepRealTimeMS = (1.f /  InFixedFrameRate) * 1000.f;
 	FixedTickState.FixedStepMS = (int32)FixedTickState.FixedStepRealTimeMS;
 
+	// Time Dilation (Fixed Tick only) : happens only on autonomous clients as a throttle up/down of the client's simulation frequency in order to minimize server-side input buffering.
+	// Higher latency network conditions require more input buffering, and the buffer should grow/shrink as network latency changes.
+	// This is calculated by the server based on its input buffer count and sent to autonomous proxy via TFixedTickReplicator_AP NetSend().
+	FixedTickState.FixedStepDilatedRealTimeMS = FixedTickState.FixedStepRealTimeMS;
+	
+	if (NetworkPredictionCVars::EnableTimeDilation->GetBool())
+	{
+		FixedTickState.FixedStepDilatedRealTimeMS = FixedTickState.FixedStepRealTimeMS * FixedTickState.SuggestedTimeDilation;
+	}
+
 	ActiveInstance = this;
 }
 
@@ -261,9 +271,9 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 
 		FixedTickState.UnspentTimeMS += fEngineFrameDeltaTimeMS;
 
-		while ((FixedTickState.UnspentTimeMS + KINDA_SMALL_NUMBER) >= FixedTickState.FixedStepRealTimeMS)
+		while ((FixedTickState.UnspentTimeMS + KINDA_SMALL_NUMBER) >= FixedTickState.FixedStepDilatedRealTimeMS)
 		{
-			FixedTickState.UnspentTimeMS -= FixedTickState.FixedStepRealTimeMS;
+			FixedTickState.UnspentTimeMS -= FixedTickState.FixedStepDilatedRealTimeMS;
 			if (FMath::IsNearlyZero(FixedTickState.UnspentTimeMS))
 			{
 				FixedTickState.UnspentTimeMS = 0.f;
