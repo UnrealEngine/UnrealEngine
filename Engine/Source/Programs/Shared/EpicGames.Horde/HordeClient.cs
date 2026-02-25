@@ -238,7 +238,13 @@ namespace EpicGames.Horde
 				}
 			}
 
-			HttpStorageBackend httpStorageBackend = new(basePath, CreateClient, CreateUnauthenticatedHttpClient, _loggerFactory.CreateLogger<HttpStorageBackend>());
+			// Upload redirect clients talk directly to S3 (or similar) via presigned URLs.
+			// Use a bare SocketsHttpHandler without the Polly retry/timeout policies that are
+			// designed for Horde server communication. The single outer retry policy in
+			// WriteBlobAsync provides adequate retry behavior for transient S3 errors.
+			static HttpClient CreateUploadRedirectClient() => new(HttpMessageHandlers.CreateDefaultHandler());
+
+			HttpStorageBackend httpStorageBackend = new(basePath, CreateClient, CreateUploadRedirectClient, _loggerFactory.CreateLogger<HttpStorageBackend>());
 			return new BundleStorageNamespace(httpStorageBackend, _bundleCache, _hordeOptions.Bundle, _loggerFactory.CreateLogger<BundleStorageNamespace>());
 		}
 

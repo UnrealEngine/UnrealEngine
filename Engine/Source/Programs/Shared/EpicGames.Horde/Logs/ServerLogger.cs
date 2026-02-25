@@ -126,13 +126,24 @@ namespace EpicGames.Horde.Logs
 				_tailTaskStop.Latch();
 				_newTailDataEvent.Latch();
 
-				await _tailTask;
+				try
+				{
+					await _tailTask;
+				}
+				catch (Exception ex)
+				{
+					_internalLogger.LogError(ex, "Exception while waiting for tail task to complete (log {LogId})", _logId);
+				}
 				_tailTaskStop = null!;
 			}
 
-			if (_writer != null)
+			try
 			{
 				await _writer.DisposeAsync();
+			}
+			catch (Exception ex)
+			{
+				_internalLogger.LogError(ex, "Exception while disposing blob writer (log {LogId})", _logId);
 			}
 		}
 

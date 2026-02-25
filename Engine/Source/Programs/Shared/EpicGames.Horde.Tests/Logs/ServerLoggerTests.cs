@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Channels;
@@ -129,6 +130,7 @@ namespace EpicGames.Horde.Tests
 		{
 			public FakeLogRpcClient LogRpc { get; } = new FakeLogRpcClient();
 			public Dictionary<string, BundleStorageNamespace> StorageNamespaces { get; } = [];
+			public Func<IStorageNamespace, IStorageNamespace>? StorageNamespaceDecorator { get; set; }
 
 			public Uri ServerUrl => throw new NotImplementedException();
 
@@ -158,7 +160,12 @@ namespace EpicGames.Horde.Tests
 					storageNamespace = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
 					StorageNamespaces.Add(relativePath, storageNamespace);
 				}
-				return storageNamespace;
+				IStorageNamespace result = storageNamespace;
+				if (StorageNamespaceDecorator != null)
+				{
+					result = StorageNamespaceDecorator(result);
+				}
+				return result;
 			}
 
 			public ValueTask DisposeAsync()
@@ -187,6 +194,40 @@ namespace EpicGames.Horde.Tests
 
 			public IServerLogger CreateServerLogger(LogId logId, LogLevel minimumLevel = LogLevel.Information)
 				=> throw new NotImplementedException();
+		}
+
+		class ThrowOnWriterDisposeStorageNamespace(IStorageNamespace inner) : IStorageNamespace
+		{
+			public IBlobRef CreateBlobRef(BlobLocator locator) => inner.CreateBlobRef(locator);
+			public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null, CancellationToken cancellationToken = default)
+				=> new ThrowOnDisposeBlobWriter(inner.CreateBlobWriter(basePath, serializerOptions, cancellationToken));
+			public IStorageWriter CreateWriter(CancellationToken cancellationToken = default) => inner.CreateWriter(cancellationToken);
+			public Task<BlobAlias[]> FindAliasesAsync(string name, int? maxResults = null, CancellationToken cancellationToken = default) => inner.FindAliasesAsync(name, maxResults, cancellationToken);
+			public Task<IHashedBlobRef?> TryReadRefAsync(RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default) => inner.TryReadRefAsync(name, cacheTime, cancellationToken);
+			public void GetStats(StorageStats stats) => inner.GetStats(stats);
+		}
+
+		class ThrowOnDisposeBlobWriter(IBlobWriter inner) : IBlobWriter
+		{
+			public BlobSerializerOptions Options => inner.Options;
+			public ReadOnlyMemory<byte> WrittenMemory => inner.WrittenMemory;
+			public int Length => inner.Length;
+			public void AddAlias(string name, int rank, ReadOnlyMemory<byte> data) => inner.AddAlias(name, rank, data);
+			public Task FlushAsync(CancellationToken cancellationToken = default) => inner.FlushAsync(cancellationToken);
+			public IBlobWriter Fork() => inner.Fork();
+			public ValueTask<IHashedBlobRef> CompleteAsync(BlobType type, CancellationToken cancellationToken = default) => inner.CompleteAsync(type, cancellationToken);
+			public ValueTask<IHashedBlobRef<T>> CompleteAsync<T>(BlobType type, CancellationToken cancellationToken = default) => inner.CompleteAsync<T>(type, cancellationToken);
+			public void WriteBlobHandleDangerous(IBlobRef handle) => inner.WriteBlobHandleDangerous(handle);
+			public void WriteBlobRef(IHashedBlobRef blobRef) => inner.WriteBlobRef(blobRef);
+			public Span<byte> GetSpan(int sizeHint = 0) => inner.GetSpan(sizeHint);
+			public Memory<byte> GetMemory(int sizeHint = 0) => inner.GetMemory(sizeHint);
+			public void Advance(int length) => inner.Advance(length);
+
+			public ValueTask DisposeAsync()
+			{
+				GC.SuppressFinalize(this);
+				return ValueTask.FromException(new IOException("Simulated S3 upload failure during writer disposal"));
+			}
 		}
 
 		static List<T> DrainChannel<T>(Channel<T> channel)
@@ -538,6 +579,22 @@ namespace EpicGames.Horde.Tests
 			// Should not throw even though the channel is closed
 			logger.LogInformation("After stop");
 
+			await logger.DisposeAsync();
+		}
+
+		[TestMethod]
+		public async Task DisposeAsync_DoesNotThrow_WhenWriterDisposeThrowsAsync()
+		{
+			await using FakeHordeClient hordeClient = new();
+			hordeClient.StorageNamespaceDecorator = ns => new ThrowOnWriterDisposeStorageNamespace(ns);
+			LogId logId = default;
+
+			// The logger works normally during its lifecycle...
+			ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance);
+			logger.LogInformation("Line before dispose");
+
+			// ... but DisposeAsync must not propagate the IOException from the writer.
+			// Before the fix, this would throw IOException("Simulated S3 upload failure during writer disposal").
 			await logger.DisposeAsync();
 		}
 	}
