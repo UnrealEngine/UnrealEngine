@@ -4239,11 +4239,14 @@ void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::F
 			OutMorphTargets[MorphIndex].Vertices.SetNumUninitialized(NumMorphVertices);
 			OutMorphTargets[MorphIndex].NumVertices = NumMorphVertices;
 			
+			TConstArrayView<uint32> MorphDataBufferView = Mesh.MorphDataBuffer;
+
 			int32 MorphVertexIndex = 0;
 			for (int32 BatchHeaderIndex = 0; BatchHeaderIndex < MorphNumBatches; ++BatchHeaderIndex)
 			{
+				check((BatchStartOffset + BatchHeaderIndex) * NumBatchHeaderDwords + NumBatchHeaderDwords <= (uint32)MorphDataBufferView.Num());
 				TConstArrayView<uint32> BatchHeaderData(
-						&Mesh.MorphDataBuffer[(BatchStartOffset + BatchHeaderIndex) * NumBatchHeaderDwords], 
+						MorphDataBufferView.GetData() + (BatchStartOffset + BatchHeaderIndex) * NumBatchHeaderDwords, 
 						NumBatchHeaderDwords);
 
 				FDeltaBatchHeader BatchHeader;
@@ -4257,9 +4260,12 @@ void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::F
 				TArray<FQuantizedDelta, TInlineAllocator<UE::MorphTargetVertexCodec::BatchSize>> QuantizedDeltas;
 				QuantizedDeltas.SetNumUninitialized(BatchHeader.NumElements);
 
+				const uint32 BatchSizeInDwords = CalculateBatchDwords(BatchHeader); 
+
+				check(BatchHeader.DataOffset / sizeof(uint32) + BatchSizeInDwords <= (uint32)MorphDataBufferView.Num());
 				TConstArrayView<uint32> Data(
-						&Mesh.MorphDataBuffer[BatchHeader.DataOffset / sizeof(uint32)], 
-						CalculateBatchDwords(BatchHeader));
+						MorphDataBufferView.GetData() + (BatchHeader.DataOffset / sizeof(uint32)), 
+						BatchSizeInDwords);
 
 				ReadQuantizedDeltas(QuantizedDeltas, BatchHeader, Data);
 				for (FQuantizedDelta& QuantizedDelta : QuantizedDeltas)

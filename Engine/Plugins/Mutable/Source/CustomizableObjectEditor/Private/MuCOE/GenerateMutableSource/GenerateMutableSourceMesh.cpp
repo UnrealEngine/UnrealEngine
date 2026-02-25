@@ -86,9 +86,6 @@ struct FMutableConvertSkeletalMeshContext
 	UE::Mutable::Private::EMeshBufferFormat SourceSkinWeightFormat;
 	int32 NumBoneInfluences = 0;
 
-	// Bake Morph
-	TArray<FVector3f> MorphDeltaPosition;
-	TArray<FVector3f> MorphDeltaNormal;
 };
 
 void SetBuffersFormat(FMutableCompilationContext& Context,
@@ -142,7 +139,6 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	const bool bHasTexCoords = !bIgnoreTexCoords;
 	const bool bHasSkinWeights = !bIgnoreSkinning && MutableBonesPerVertex > 0;
 	const bool bHasVertexColors = SourceMesh.GetHasVertexColors();
-	const bool bHasRealTimeMorphs = !bIgnoreMorphs && Context.Options.bRealTimeMorphTargetsEnabled && SourceMesh.GetMorphTargets().Num();
 	const bool bHasClothing = !bIgnoreSkinning && SourceMesh.HasActiveClothingAssetsForLOD(LODIndex);
 	const bool bHasSkinWeightProfiles = !bIgnoreSkinning && Context.Options.bSkinWeightProfilesEnabled && LODModel.SkinWeightProfiles.Num();
 
@@ -597,10 +593,15 @@ bool IsSkeletalMeshCompatibleWithRefSkeleton(FSkeletalMeshComponentInfo& Compone
 }
 
 
-TArray<FName> GetUsedRealTimeMorphsNames(const FMutableSourceMeshData& SourceMeshData, const TArray<FRealTimeMorphSelectionOverride>& Overrides)
+TArray<FName> GetUsedRealTimeMorphsNames(const FMutableSourceMeshData& SourceMeshData, bool bEnableRealTimeMorphTargets, const TArray<FRealTimeMorphSelectionOverride>& Overrides)
 {
 	TArray<FName> Result;
 	
+	if (!bEnableRealTimeMorphTargets)
+	{
+		return Result;
+	}
+
 	if (SourceMeshData.TableReferenceSkeletalMesh.IsNull())
 	{	
 		const USkeletalMesh* SourceSkeletalMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(SourceMeshData.Mesh));
@@ -777,25 +778,10 @@ namespace UE::Mutable::Private
 							check(NumChannels == 1);
 
 							FVector3f* DestPosition = reinterpret_cast<FVector3f*>(VertexBuffer.Data.GetData());
-							if (MeshContext->MorphDeltaPosition.IsEmpty())
+							for (const FSoftSkinVertex& Vertex : Vertices)
 							{
-								for (const FSoftSkinVertex& Vertex : Vertices)
-								{
-									*DestPosition = Vertex.Position;
-									++DestPosition;
-								}
-							}
-							else
-							{
-								check(MeshContext->MorphDeltaPosition.Num() == NumVertices);
-
-								const FVector3f* MorphDeltaPosition = MeshContext->MorphDeltaPosition.GetData();
-								for (const FSoftSkinVertex& Vertex : Vertices)
-								{
-									*DestPosition = Vertex.Position + *MorphDeltaPosition;
-									++DestPosition;
-									++MorphDeltaPosition;
-								}
+								*DestPosition = Vertex.Position;
+								++DestPosition;
 							}
 						}
 						else if (NumChannels == 2
@@ -817,43 +803,18 @@ namespace UE::Mutable::Private
 
 							FPackedNormal* TypedDestData = reinterpret_cast<FPackedNormal*>(DestData);
 
-							if (MeshContext->MorphDeltaNormal.IsEmpty())
+							for (const FSoftSkinVertex& Vertex : Vertices)
 							{
-								for (const FSoftSkinVertex& Vertex : Vertices)
-								{
-									// Tangent
-									*TypedDestData = Vertex.TangentX;
-									(*TypedDestData).Vector.W = 0;
-									++TypedDestData;
+								// Tangent
+								*TypedDestData = Vertex.TangentX;
+								(*TypedDestData).Vector.W = 0;
+								++TypedDestData;
 
-									// Normal
-									*TypedDestData = Vertex.TangentZ;
-									FMatrix44f Mat(Vertex.TangentX, Vertex.TangentY, FVector3f(Vertex.TangentZ), FVector3f(0, 0, 0));
-									(*TypedDestData).Vector.W = Mat.RotDeterminant() < 0 ? -128 : 127;
-									++TypedDestData;
-								}
-							}
-							else
-							{
-								check(MeshContext->MorphDeltaNormal.Num() == NumVertices);
-
-								FVector3f* MorphDeltaNormal = MeshContext->MorphDeltaNormal.GetData();
-								for (const FSoftSkinVertex& Vertex : Vertices)
-								{
-									// Tangent
-									*TypedDestData = Vertex.TangentX;
-									(*TypedDestData).Vector.W = 0;
-									++TypedDestData;
-
-									// Normal
-									*MorphDeltaNormal += Vertex.TangentZ;
-									*TypedDestData = *MorphDeltaNormal;
-
-									FMatrix44f Mat(Vertex.TangentX, Vertex.TangentY, *MorphDeltaNormal, FVector3f(0, 0, 0));
-									(*TypedDestData).Vector.W = Mat.RotDeterminant() < 0 ? -128 : 127;
-									++TypedDestData;
-									++MorphDeltaNormal;
-								}
+								// Normal
+								*TypedDestData = Vertex.TangentZ;
+								FMatrix44f Mat(Vertex.TangentX, Vertex.TangentY, FVector3f(Vertex.TangentZ), FVector3f(0, 0, 0));
+								(*TypedDestData).Vector.W = Mat.RotDeterminant() < 0 ? -128 : 127;
+								++TypedDestData;
 							}
 						}
 						else if (NumChannels == 2
@@ -1319,9 +1280,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 	int32 NextBufferIndex = MeshContext->NumBaseBuffers;
 
-	// RealTimeMorphs and Clothing buffers might be removed if unused. Convert them before launching the tasks to convert non-optional buffers.
-
-	if (!bIgnoreMorphs && Context.Options.bRealTimeMorphTargetsEnabled && SkeletalMesh->GetMorphTargets().Num())
+	if (!bIgnoreMorphs && SkeletalMesh->GetMorphTargets().Num())
 	{
 		UnrealConversionUtils::SetMorphData(
 				MutableMesh.Get(), SkeletalMesh, 
@@ -1342,33 +1301,6 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			}
 
 			MeshContext->SourceSkinWeightFormat = TotalWeight > MAX_uint8 ? UE::Mutable::Private::EMeshBufferFormat::NUInt16 : UE::Mutable::Private::EMeshBufferFormat::NUInt8;
-		}
-	}
-
-	// Copy embedded Morph Data
-	if (!bIgnoreMorphs && !MorphName.IsEmpty())
-	{
-		UMorphTarget* MorphTarget = SkeletalMesh->FindMorphTarget(*MorphName);
-		if (MorphTarget && MorphTarget->GetMorphLODModels().IsValidIndex(LODIndex))
-		{
-			const int32 MorphVertexStart = SkeletalMesh->GetImportedModel()->LODModels[LODIndex].Sections[SectionIndex].GetVertexBufferIndex();
-
-			MeshContext->MorphDeltaPosition.SetNumZeroed(MeshSection.NumVertices);
-			MeshContext->MorphDeltaNormal.SetNumZeroed(MeshSection.NumVertices);
-
-			TArrayView<FVector3f> DeltaPosition(MeshContext->MorphDeltaPosition);
-			TArrayView<FVector3f> DeltaNormal(MeshContext->MorphDeltaNormal);
-
-			const FMorphTargetLODModel& MorphLODModel = MorphTarget->GetMorphLODModels()[LODIndex];
-			for (const FMorphTargetDelta& MorphDelta : MorphLODModel.Vertices)
-			{
-				const int32 VertexIndex = MorphDelta.SourceIdx - MorphVertexStart;
-				if (VertexIndex >= 0 && (uint32)VertexIndex < VertexCount)
-				{
-					DeltaPosition[VertexIndex] = MorphDelta.PositionDelta;
-					DeltaNormal[VertexIndex] = MorphDelta.TangentZDelta;
-				}
-			}
 		}
 	}
 
@@ -2770,7 +2702,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				}	
 			}
 
-			MeshNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
+			const bool bEnableRealTimeMorphTargets = GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled;
+			MeshNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, bEnableRealTimeMorphTargets, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
 
 			MeshNode->BonePosePriority = GenerationContext.BonePosePriorityStack.Last();
 			MeshNode->SocketPriority = GenerationContext.SocketPriorityStack.Last();
@@ -3535,9 +3468,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 							// Set real-time morph names.
 							{
+								const bool bEnableRealTimeMorphTargets = GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled;
 								FMutableSourceMeshData Source;
 								Source.TableReferenceSkeletalMesh = DefaultSkeletalMesh;
-								MeshTableNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, {});
+								MeshTableNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, bEnableRealTimeMorphTargets, {});
 							}
 
 							// Applying Mesh Morph Nodes
@@ -3641,8 +3575,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			}
 		}
 
+		const bool bEnableRealTimeMorphTargets = GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled;
 		Source.bUseAllRealTimeMorphs = true; // TODO: Remove, this should be selected similarly to the constant case, meanwhile use all morphs from the Reference Mesh.
-		BreakNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
+		BreakNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, bEnableRealTimeMorphTargets, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
 
 		// For constants we also have:
 		// animbp instance?

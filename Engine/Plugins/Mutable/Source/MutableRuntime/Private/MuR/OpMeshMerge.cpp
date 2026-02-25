@@ -488,7 +488,7 @@ namespace OpMeshMergeMorphsInternal
 				}
 			}
 
-			check(BatchAccumulatedOffsetInDwords == Result.MorphDataBuffer.Num());
+			check(BatchAccumulatedOffsetInDwords <= Result.MorphDataBuffer.Num());
 		}
 	}
 } // namespace OpMeshMergeMorphsInternal
