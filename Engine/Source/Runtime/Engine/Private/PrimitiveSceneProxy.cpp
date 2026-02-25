@@ -905,17 +905,6 @@ void FPrimitiveSceneProxy::SetTransform(FRHICommandListBase& RHICmdList, const F
 	OnTransformChanged(RHICmdList);
 }
 
-void FPrimitiveSceneProxy::UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FBoxSphereBounds& InStaticMeshBounds)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FPrimitiveSceneProxy::UpdateInstances_RenderThread");
-	ensureMsgf(false, TEXT("Incorrect call to UpdateInstances_RenderThread, please update the code to call the correct version."));
-	// Update the cached bounds.
-	Bounds = InBounds;
-	LocalBounds = InLocalBounds;
-
-	bAlwaysHasVelocity = CVarVelocityForceOutput.GetValueOnAnyThread() ||  GetInstanceDataHeader().Flags.bHasPerInstanceDynamicData || GetInstanceDataHeader().Flags.bHasPerInstanceSkinningData;
-}
-
 void FPrimitiveSceneProxy::UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FPrimitiveSceneProxy::UpdateInstances_RenderThread");

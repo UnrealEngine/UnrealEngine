@@ -390,10 +390,6 @@ public:
 
 	/** Returns the LOD that the primitive will render at for this view. */
 	virtual int32 GetLOD(const FSceneView* View) const { return INDEX_NONE; }
-	
-
-
-	
 
 	/** 
 	* All FPrimitiveSceneProxy derived classes can decide to fully override the HHitProxy
@@ -561,10 +557,6 @@ public:
 		OutDistanceFieldData = nullptr;
 		SelfShadowBias = 0;
 	}
-	UE_DEPRECATED(5.4, "Use generic instance data through GetInstanceSceneDataBuffers().")
-	virtual void GetDistanceFieldInstanceData(TArray<FRenderTransform>& InstanceLocalToPrimitiveTransforms) const final
-	{
-	}
 
 	virtual bool HeightfieldHasPendingStreaming() const { return false; }
 
@@ -593,11 +585,9 @@ public:
 	virtual void DestroyRenderThreadResources() {}
 
 	/**
-	 * Called by the rendering thread to notify the proxy when a light is no longer
-	 * associated with the proxy, so that it can clean up any cached resources.
-	 * @param Light - The light to be removed.
 	 */
-	virtual void OnDetachLight(const FLightSceneInfo* Light)
+	UE_DEPRECATED(5.8, "No longer called.")
+	virtual void OnDetachLight(const FLightSceneInfo* Light) final
 	{
 	}
 
@@ -811,8 +801,6 @@ public:
 	inline bool CastsDynamicShadow() const { return bCastDynamicShadow; }
 	inline bool IsEmissiveLightSource() const { return bEmissiveLightSource; }
 	inline bool WritesVirtualTexture() const{ return bSupportsRuntimeVirtualTexture && RuntimeVirtualTextures.Num() > 0; }
-	UE_DEPRECATED(5.6, "Use GetRuntimeVirtualTextureIds() instead.")
-	inline bool WritesVirtualTexture(URuntimeVirtualTexture* VirtualTexture) const { return false; }
 	inline bool AffectsDynamicIndirectLighting() const { return bAffectDynamicIndirectLighting; }
 	inline bool AffectsDistanceFieldLighting() const { return bAffectDistanceFieldLighting; }
 	inline bool AffectsIndirectLightingWhileHidden() const { return bAffectIndirectLightingWhileHidden; }
@@ -1059,14 +1047,6 @@ public:
 	{
 		OutWPODisableDistance = 0.0f;
 		return false;
-	}
-
-	UE_DEPRECATED(5.6, "This interface will be removed in a future release. Use Nanite::FSceneProxyBase::GetResourcePrimitiveInfo instead.")
-	virtual void GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& ImposterIndex) const
-	{
-		ResourceID = INDEX_NONE;
-		HierarchyOffset = INDEX_NONE;
-		ImposterIndex = INDEX_NONE;
 	}
 
 	/**
@@ -1825,10 +1805,7 @@ protected:
 	 * Called on the render thread for a proxy that has an instance data update, the buffers are updated asynchronously so it is unclear what this should do, except update legacy data if needed.
 	 * @param InBounds - Primitive world space bounds.
 	 * @param InLocalBounds - Primitive local space bounds.
-	 * @param InStaticMeshBounds - Bounds of the primitive mesh instance.
 	 */
-	UE_DEPRECATED(5.6, "StaticMeshBounds is no longer a parameter of this interface, please update the implementation.")
-	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FBoxSphereBounds& InStaticMeshBounds) final;
 	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds);
 
 	/** Updates selection for the primitive proxy. This is called in the rendering thread by SetSelection_GameThread. */

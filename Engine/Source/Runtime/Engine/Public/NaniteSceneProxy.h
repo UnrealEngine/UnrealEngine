@@ -392,15 +392,6 @@ public:
 	virtual FResourceMeshInfo GetResourceMeshInfo() const = 0;
 	virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const = 0;
 
-	UE_DEPRECATED(5.6, "This interface will be removed in a future release. Use Nanite::FSceneProxyBase::GetResourcePrimitiveInfo instead.")
-	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutImposterIndex) const override
-	{
-		FResourcePrimitiveInfo PrimitiveInfo = GetResourcePrimitiveInfo();
-		OutResourceID = PrimitiveInfo.ResourceID;
-		OutHierarchyOffset = PrimitiveInfo.HierarchyOffset;
-		OutImposterIndex = PrimitiveInfo.ImposterIndex;
-	}
-
 	inline void SetRayTracingId(uint32 InRayTracingId) { RayTracingId = InRayTracingId; }
 	inline uint32 GetRayTracingId() const { return RayTracingId; }
 
