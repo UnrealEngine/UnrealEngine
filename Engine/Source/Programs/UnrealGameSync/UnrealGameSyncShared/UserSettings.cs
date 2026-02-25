@@ -419,9 +419,9 @@ namespace UnrealGameSync
 		public string ClientProjectPath => $"//{ClientName}{BranchPath}{ProjectPath}";
 
 		[JsonIgnore]
-		public FileReference LocalProjectPath => new FileReference(RootDir.FullName + ProjectPath);
+		public FileReference? LocalProjectPath { get; set; } = null;
 
-		public void Init(string? serverAndPort, string? userName, string clientName, string branchPath, string projectPath)
+		public void Init(string? serverAndPort, string? userName, string clientName, string branchPath, string projectPath, string localPath)
 		{
 			ProjectInfo.ValidateBranchPath(branchPath);
 			ProjectInfo.ValidateProjectPath(projectPath);
@@ -431,6 +431,7 @@ namespace UnrealGameSync
 			ClientName = clientName;
 			BranchPath = branchPath;
 			ProjectPath = projectPath;
+			LocalProjectPath = new FileReference(localPath);
 		}
 
 		public static bool TryLoad(DirectoryReference rootDir, [NotNullWhen(true)] out UserWorkspaceSettings? settings)
@@ -453,9 +454,14 @@ namespace UnrealGameSync
 
 		public bool Save(ILogger logger)
 		{
+			return Save(logger, ConfigFile);
+		}
+
+		public bool Save(ILogger logger, FileReference workspaceSettingsFile)
+		{
 			try
 			{
-				SaveInternal();
+				SaveInternal(workspaceSettingsFile);
 				return true;
 			}
 			catch (Exception ex)
@@ -465,13 +471,13 @@ namespace UnrealGameSync
 			}
 		}
 
-		private void SaveInternal()
+		private void SaveInternal(FileReference fileReference)
 		{
 			lock (_syncRoot)
 			{
-				UserSettings.CreateConfigDir(ConfigFile.Directory);
-				Utility.SaveJson(ConfigFile, this);
-				LastModifiedTimeUtc = FileReference.GetLastWriteTimeUtc(ConfigFile).Ticks;
+				UserSettings.CreateConfigDir(fileReference.Directory);
+				Utility.SaveJson(fileReference, this);
+				LastModifiedTimeUtc = FileReference.GetLastWriteTimeUtc(fileReference).Ticks;
 			}
 		}
 
@@ -568,9 +574,14 @@ namespace UnrealGameSync
 
 		public bool Save(ILogger logger)
 		{
+			return Save(logger, ConfigFile);
+		}
+
+		public bool Save(ILogger logger, FileReference projectSettingsFile)
+		{
 			try
 			{
-				SaveInternal();
+				SaveInternal(projectSettingsFile);
 				return true;
 			}
 			catch (Exception ex)
@@ -580,13 +591,13 @@ namespace UnrealGameSync
 			}
 		}
 
-		private void SaveInternal()
+		private void SaveInternal(FileReference fileReference)
 		{
 			lock (s_syncRoot)
 			{
 				Version = CurrentVersion();
 				// save the file with the current version
-				Utility.SaveJson(ConfigFile, this);
+				Utility.SaveJson(fileReference, this);
 			}
 		}
 	}
@@ -1147,6 +1158,28 @@ namespace UnrealGameSync
 			currentProject.RequiredBadges.AddRange(projectSection.GetValues("RequiredBadges", Array.Empty<string>())); 
 		}
 
+		public bool Save(ILogger logger, FileReference globalSettingsJsonFile, FileReference globalSettingsIniFile)
+		{
+			if (!base.Save(logger, globalSettingsJsonFile))
+			{
+				return false;
+			}
+
+			PrepareConfigFileforSave();
+
+			// Save the file
+			try
+			{
+				_configFile.Save(globalSettingsIniFile);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Unable to save config file {FileName}: {Message}", globalSettingsIniFile, ex.Message);
+				return false;
+			}
+		}
+
 		public override bool Save(ILogger logger)
 		{
 			if (!base.Save(logger))
@@ -1154,6 +1187,23 @@ namespace UnrealGameSync
 				return false;
 			}
 
+			PrepareConfigFileforSave();
+
+			// Save the file
+			try
+			{
+				_configFile.Save(_fileName);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Unable to save config file {FileName}: {Message}", _fileName, ex.Message);
+				return false;
+			}
+		}
+
+		private void PrepareConfigFileforSave()
+		{
 			// General settings
 			ConfigSection generalSection = _configFile.FindOrAddSection("General");
 			generalSection.Clear();
@@ -1190,7 +1240,7 @@ namespace UnrealGameSync
 
 			// Editor arguments
 			List<string> editorArgumentList = new List<string>();
-			foreach (LockableEditorArgument editorArgument in  EditorArguments)
+			foreach (LockableEditorArgument editorArgument in EditorArguments)
 			{
 				editorArgumentList.Add(String.Format("{0}:{1}", editorArgument.Enabled ? 1 : 0, editorArgument.Name));
 			}
@@ -1253,18 +1303,6 @@ namespace UnrealGameSync
 
 			// Perforce settings
 			_configFile.RemoveSection("Perforce");
-
-			// Save the file
-			try
-			{
-				_configFile.Save(_fileName);
-				return true;
-			}
-			catch (Exception ex)
-			{
-				logger.LogError(ex, "Unable to save config file {FileName}: {Message}", _fileName, ex.Message);
-				return false;
-			}
 		}
 
 		[return: NotNullIfNotNull("text")]

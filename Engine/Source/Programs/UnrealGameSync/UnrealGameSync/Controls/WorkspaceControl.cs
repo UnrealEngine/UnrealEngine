@@ -1141,6 +1141,9 @@ namespace UnrealGameSync
 
 				WorkspaceUpdateContext context = new WorkspaceUpdateContext(
 					_serviceProvider,
+					_settings,
+					_workspaceSettings,
+					_projectSettings,
 					changeNumber,
 					options,
 					GetEditorBuildConfig(),
@@ -3751,7 +3754,7 @@ namespace UnrealGameSync
 				_owner.ShowAndActivate();
 
 				WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Build | WorkspaceUpdateOptions.RunAfterSync;
-				WorkspaceUpdateContext context = new WorkspaceUpdateContext(_serviceProvider, _workspace.CurrentChangeNumber, options, _settings.CompiledEditorBuildConfig, null, _projectSettings.BuildSteps, null);
+				WorkspaceUpdateContext context = new WorkspaceUpdateContext(_serviceProvider, _settings, _workspaceSettings, _projectSettings, _workspace.CurrentChangeNumber, options, _settings.CompiledEditorBuildConfig, null, _projectSettings.BuildSteps, null);
 				StartWorkspaceUpdate(context, null);
 			}
 		}
@@ -5688,7 +5691,7 @@ namespace UnrealGameSync
 				List<ConfigObject> userBuildSteps = new List<ConfigObject>();
 				userBuildSteps.Add(customBuildStep.ToConfigObject());
 
-				WorkspaceUpdateContext context = new WorkspaceUpdateContext(_serviceProvider, _workspace.CurrentChangeNumber, WorkspaceUpdateOptions.Build, GetEditorBuildConfig(), null, userBuildSteps, new HashSet<Guid> { customBuildStep.UniqueId });
+				WorkspaceUpdateContext context = new WorkspaceUpdateContext(_serviceProvider, _settings, _workspaceSettings, _projectSettings, _workspace.CurrentChangeNumber, WorkspaceUpdateOptions.Build, GetEditorBuildConfig(), null, userBuildSteps, new HashSet<Guid> { customBuildStep.UniqueId });
 				StartWorkspaceUpdate(context, null);
 			}
 		}
@@ -6757,7 +6760,7 @@ namespace UnrealGameSync
 						}
 					}
 
-					WorkspaceUpdateContext context = new WorkspaceUpdateContext(_serviceProvider, _workspace.CurrentChangeNumber, WorkspaceUpdateOptions.Build, GetEditorBuildConfig(), null, _projectSettings.BuildSteps, stepSet);
+					WorkspaceUpdateContext context = new WorkspaceUpdateContext(_serviceProvider, _settings, _workspaceSettings, _projectSettings, _workspace.CurrentChangeNumber, WorkspaceUpdateOptions.Build, GetEditorBuildConfig(), null, _projectSettings.BuildSteps, stepSet);
 
 					if (step.ToolId != Guid.Empty)
 					{

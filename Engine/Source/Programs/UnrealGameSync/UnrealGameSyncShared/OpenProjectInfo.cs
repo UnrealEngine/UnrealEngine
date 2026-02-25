@@ -214,7 +214,8 @@ namespace UnrealGameSync
 				int branchIdx = branchClientPath.IndexOf('/', 2);
 				string branchPath = (branchIdx == -1) ? String.Empty : branchClientPath.Substring(branchIdx);
 				string projectPath = newSelectedClientFileName.Substring(branchClientPath.Length);
-				UserWorkspaceSettings userWorkspaceSettings = userSettings.FindOrAddWorkspaceSettings(branchDirectoryName, perforceSettings.ServerAndPort, perforceSettings.UserName, perforceSettings.ClientName!, branchPath, projectPath, logger);
+
+				UserWorkspaceSettings userWorkspaceSettings = userSettings.FindOrAddWorkspaceSettings(branchDirectoryName, perforceSettings.ServerAndPort, perforceSettings.UserName, perforceSettings.ClientName!, branchPath, projectPath, selectedProject.LocalPath ?? String.Empty, logger);
 
 				// Now compute the updated project info
 				ProjectInfo projectInfo = await ProjectInfo.CreateAsync(perforceClient, userWorkspaceSettings, cancellationToken);

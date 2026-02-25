@@ -68,6 +68,7 @@ namespace UnrealGameSyncCmd.Commands
 		public override async Task ExecuteAsync(CommandContext context)
 		{
 			ILogger logger = context.Logger!;
+			UserSettings? globalSettings = context.GlobalSettings;
 			UserProjectSettings projectSettings = context.UserProjectSettings!;
 			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
 			IPerforceConnection perforceClient = context.PerforceClient!;
@@ -138,7 +139,7 @@ namespace UnrealGameSyncCmd.Commands
 				return;
 			}
 
-			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(context.ServiceProvider, change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
+			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(context.ServiceProvider, globalSettings, settings, projectSettings, change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
 			updateContext.PerforceSyncOptions = userSettings.Global.Perforce;
 
 			if (syncOptions.Binaries)

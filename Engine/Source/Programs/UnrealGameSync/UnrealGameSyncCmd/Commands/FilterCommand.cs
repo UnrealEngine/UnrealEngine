@@ -193,7 +193,7 @@ namespace UnrealGameSyncCmd.Commands
 			FilterCommandOptions commandOptions, 
 			IEnumerable<WorkspaceSyncCategory> syncCategories)
 		{
-			if (context.UserWorkspaceSettings!.LocalProjectPath.HasExtension(".uefnproject") && context.UserWorkspaceSettings!.SyncBaseContent == false)
+			if (context.UserWorkspaceSettings!.LocalProjectPath!.HasExtension(".uefnproject") && context.UserWorkspaceSettings!.SyncBaseContent == false)
 			{
 				logger.LogInformation("Sync Base Content is not active, Categories and Views are readonly");
 				return;

@@ -116,6 +116,12 @@ namespace UnrealGameSync
 		public string SnapshotNamespace { get; set; } = "";
 		public IServiceProvider ServiceProvider { get; init; }
 
+		public UserSettings? Usersettings { get; init; }
+
+		public UserWorkspaceSettings? UserWorkspaceSettings { get; init; }
+
+		public UserProjectSettings? UserProjectSettings { get; init; }
+
 		// May be updated during sync
 #pragma warning disable CA2227 // Collection properties should be read only
 		public ConfigFile? ProjectConfigFile { get; set; }
@@ -123,9 +129,22 @@ namespace UnrealGameSync
 		public ISet<string> BaseContentPaths { get; set; } = new HashSet<string>();
 #pragma warning restore CA2227
 
-		public WorkspaceUpdateContext(IServiceProvider serviceProvider, int changeNumber, WorkspaceUpdateOptions options, BuildConfig editorConfig, string[]? syncFilter, List<ConfigObject> userBuildSteps, HashSet<Guid>? customBuildSteps)
+		public WorkspaceUpdateContext(
+			IServiceProvider serviceProvider,
+			UserSettings? usersettings,
+			UserWorkspaceSettings? userWorkspaceSettings,
+			UserProjectSettings? userProjectSettings,
+			int changeNumber, 
+			WorkspaceUpdateOptions options, 
+			BuildConfig editorConfig, 
+			string[]? syncFilter, 
+			List<ConfigObject> userBuildSteps, 
+			HashSet<Guid>? customBuildSteps)
 		{
 			ServiceProvider = serviceProvider;
+			Usersettings = usersettings;
+			UserWorkspaceSettings = userWorkspaceSettings;
+			UserProjectSettings = userProjectSettings;
 			ChangeNumber = changeNumber;
 			Options = options;
 			EditorConfig = editorConfig;
@@ -239,9 +258,11 @@ namespace UnrealGameSync
 		public bool IsEnterpriseProject { get; } // whether it's an enterprise project
 
 		// derived properties
-		public FileReference LocalFileName => new FileReference(LocalRootPath.FullName + ProjectPath);
+		public FileReference LocalFileName { get; } // local path to the project file
+			
 		public string ClientRootPath => $"//{ClientName}{BranchPath}";
 		public string ClientFileName => $"//{ClientName}{BranchPath}{ProjectPath}";
+
 		public string TelemetryProjectIdentifier => PerforceUtils.GetClientOrDepotDirectoryName(ProjectIdentifier);
 		public DirectoryReference EngineDir => DirectoryReference.Combine(LocalRootPath, "Engine");
 		public DirectoryReference? ProjectDir => ProjectPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)|| ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) ? LocalFileName.Directory : null;
@@ -252,12 +273,7 @@ namespace UnrealGameSync
 		public static DirectoryReference GetDataFolder(DirectoryReference workspaceDir) => DirectoryReference.Combine(workspaceDir, ".ugs");
 		public static DirectoryReference GetCacheFolder(DirectoryReference workspaceDir) => DirectoryReference.Combine(workspaceDir, ".ugs", "cache");
 
-		public ProjectInfo(DirectoryReference localRootPath, ReadOnlyWorkspaceState state)
-			: this(localRootPath, state.ClientName, state.BranchPath, state.ProjectPath, state.StreamName, state.ProjectIdentifier, state.IsEnterpriseProject)
-		{
-		}
-
-		public ProjectInfo(DirectoryReference localRootPath, string clientName, string branchPath, string projectPath, string? streamName, string projectIdentifier, bool isEnterpriseProject)
+		public ProjectInfo(DirectoryReference localRootPath, string clientName, string branchPath, string projectPath, string localProjectPath, string? streamName, string projectIdentifier, bool isEnterpriseProject)
 		{
 			ValidateBranchPath(branchPath);
 			ValidateProjectPath(projectPath);
@@ -269,6 +285,7 @@ namespace UnrealGameSync
 			StreamName = streamName;
 			ProjectIdentifier = projectIdentifier;
 			IsEnterpriseProject = isEnterpriseProject;
+			LocalFileName = new FileReference(localProjectPath);
 		}
 
 		public static async Task<ProjectInfo> CreateAsync(IPerforceConnection perforceClient, UserWorkspaceSettings settings, CancellationToken cancellationToken)
@@ -317,7 +334,7 @@ namespace UnrealGameSync
 			if (settings.ClientProjectPath.EndsWith(".uproject", StringComparison.InvariantCultureIgnoreCase))
 			{
 				string text;
-				if (FileReference.Exists(settings.LocalProjectPath))
+				if (settings.LocalProjectPath!= null && FileReference.Exists(settings.LocalProjectPath))
 				{
 					text = await FileReference.ReadAllTextAsync(settings.LocalProjectPath, cancellationToken);
 				}
@@ -333,7 +350,7 @@ namespace UnrealGameSync
 				isEnterpriseProject = Utility.IsEnterpriseProjectFromText(text);
 			}
 
-			return new ProjectInfo(settings.RootDir, settings.ClientName, settings.BranchPath, settings.ProjectPath, streamName, newSelectedProjectIdentifier, isEnterpriseProject);
+			return new ProjectInfo(settings.RootDir, settings.ClientName, settings.BranchPath, settings.ProjectPath, settings.LocalProjectPath!.FullName, streamName, newSelectedProjectIdentifier, isEnterpriseProject);
 		}
 
 		public static async Task<string?> TryGetStreamPrefixAsync(IPerforceConnection perforce, string streamName, CancellationToken cancellationToken)
@@ -1288,71 +1305,52 @@ namespace UnrealGameSync
 									Context.ProjectConfigFile, 
 									perforceSettings);
 
-								if (!String.IsNullOrWhiteSpace(project.StreamName))
-								{
-									string? streamPrefix = await ProjectInfo.TryGetStreamPrefixAsync(perforce, project.StreamName, cancellationToken);
-									if (!String.IsNullOrWhiteSpace(streamPrefix))
-									{
-										postSyncVariables.Add("StreamPrefix", streamPrefix);
-									}
-									else
-									{
-										postSyncVariables.Add("StreamPrefix", String.Empty);
-									}
-								}
-
-								FileReference configTempFile = new FileReference(Path.GetTempFileName());
-								try
-								{
-									// add the config file to the post sync variables
-									Context.ProjectConfigFile.Save(configTempFile);
-									postSyncVariables.Add("ConfigFile", configTempFile.FullName);
-								
-									foreach (string postSyncStep in postSyncSteps.Select(x => x.Trim()))
-									{
-										ConfigObject postSyncStepObject = new ConfigObject(postSyncStep);
-
-										string toolFileName = Utility.ExpandVariables(postSyncStepObject.GetValue("FileName", ""), postSyncVariables);
-										if (toolFileName != null)
-										{
-											string toolArguments =
-												Utility.ExpandVariables(postSyncStepObject.GetValue("Arguments", ""), postSyncVariables);
-
-											logger.LogInformation("post-sync> Running {FileName} {Arguments}", toolFileName, toolArguments);
-
-											if (!File.Exists(toolFileName))
-											{
-												return (WorkspaceUpdateResult.FailedToSync,
-													$"Unable to find {toolFileName}. You may have an incomplete sync; try cleaning your workspace.");
-											}
-
-											int resultFromTool = await Utility.ExecuteProcessAsync(toolFileName, null, toolArguments,
-												line => ProcessOutput(line, "post-sync> ", Progress, logger), cancellationToken);
-											if (resultFromTool != 0)
-											{
-												return (WorkspaceUpdateResult.FailedToSync,
-													$"Post-sync step terminated with exit code {resultFromTool}.");
-											}
-										}
-									}
-								}
-								catch (Exception e)
-								{
-									logger.LogError(e, "Exception raised in post-sync scripts");
-									return (WorkspaceUpdateResult.FailedToSync,
-													$"Post-sync step terminated with exception {e.Message}.");
-								}
-								finally
+								using (PostSyncExtension postSyncExtension = new PostSyncExtension(logger, Context, perforce, project))
 								{
 									try
 									{
-										File.Delete(configTempFile.FullName);
+										foreach (string postSyncStep in postSyncSteps.Select(x => x.Trim()))
+										{
+											ConfigObject postSyncStepObject = new ConfigObject(postSyncStep);
+
+											Dictionary<string, string> expandedPostSyncVariables = await postSyncExtension.ExpandAsync(postSyncStep, postSyncVariables, cancellationToken);
+
+											string toolFileName = Utility.ExpandVariables(postSyncStepObject.GetValue("FileName", ""), expandedPostSyncVariables);
+											if (toolFileName != null)
+											{
+												string toolArguments =
+													Utility.ExpandVariables(postSyncStepObject.GetValue("Arguments", ""), expandedPostSyncVariables);
+
+												logger.LogInformation("post-sync> Running {FileName} {Arguments}", toolFileName, toolArguments);
+
+												if (!File.Exists(toolFileName))
+												{
+													return (WorkspaceUpdateResult.FailedToSync,
+														$"Unable to find {toolFileName}. You may have an incomplete sync; try cleaning your workspace.");
+												}
+
+												int resultFromTool = await Utility.ExecuteProcessAsync(
+													toolFileName,
+													null,
+													toolArguments,
+													line => ProcessOutput(line, "post-sync> ", Progress, logger),
+													cancellationToken);
+												if (resultFromTool != 0)
+												{
+													return (WorkspaceUpdateResult.FailedToSync,
+														$"Post-sync step terminated with exit code {resultFromTool}.");
+												}
+											}
+										}
 									}
-									catch
+									catch (Exception e)
 									{
-										// ignored
+										logger.LogError(e, "Exception raised in post-sync scripts");
+										return (WorkspaceUpdateResult.FailedToSync,
+														$"Post-sync step terminated with exception {e.Message}.");
 									}
 								}
+
 								times.Add(new Tuple<string, TimeSpan>("Sync Post Sync Steps", postSyncStopwatch.Stop("Success")));
 							}
 						}

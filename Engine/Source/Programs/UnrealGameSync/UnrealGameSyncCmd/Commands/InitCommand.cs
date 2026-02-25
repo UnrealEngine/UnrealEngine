@@ -69,6 +69,7 @@ namespace UnrealGameSyncCmd.Commands
 			// Make up a new client name 
 			string clientName = options.ClientName ?? Regex.Replace($"{perforce.Settings.UserName}_{hostName}_{stream.Stream.Trim('/')}", "[^0-9a-zA-Z_.-]", "+");
 
+			ClientRecord? existingClient = null;
 			if (!options.IgnoreExistingClients)
 			{
 				// Check there are no existing clients under the current path
@@ -78,6 +79,7 @@ namespace UnrealGameSyncCmd.Commands
 					if (clients.Count == 1 && clientName.Equals(clients[0].Name, StringComparison.OrdinalIgnoreCase) && clientDir == TryParseRoot(clients[0].Root))
 					{
 						logger.LogInformation("Reusing existing client for {ClientDir} ({ClientName})", clientDir, options.ClientName);
+						existingClient = await perforce.GetClientAsync(clients[0].Name);
 					}
 					else
 					{
@@ -87,7 +89,8 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			// Create the new client
-			ClientRecord client = new ClientRecord(clientName, perforce.Settings.UserName, clientDir.FullName);
+			ClientRecord client = existingClient ?? new ClientRecord(clientName, perforce.Settings.UserName, clientDir.FullName);
+
 			client.Host = hostName;
 			client.Stream = stream.Stream;
 			client.Options = ClientOptions.Rmdir;
@@ -97,10 +100,17 @@ namespace UnrealGameSyncCmd.Commands
 			string branchPath = options.BranchPath ?? String.Empty;
 			string projectPath = await ProjectUtils.FindProjectPathAsync(perforce, clientName, branchPath, options.ProjectName);
 
+			// get the client path to the project file
+			List<WhereRecord> records = await perforce.WhereAsync($"//{client.Name}{projectPath}").Where(x => !x.Unmap).ToListAsync();
+			if(records.Count == 0)
+			{
+				throw new UserErrorException("Unable to find project file for {ClientName} at {ProjectPath}", client.Name, projectPath);
+			}
+
 			// Create the settings object
 			UserWorkspaceSettings settings = new UserWorkspaceSettings();
 			settings.RootDir = clientDir;
-			settings.Init(perforce.Settings.ServerAndPort, perforce.Settings.UserName, clientName, branchPath, projectPath);
+			settings.Init(perforce.Settings.ServerAndPort, perforce.Settings.UserName, clientName, branchPath, projectPath, records[0].Path);
 			options.ApplyTo(settings);
 			settings.Save(logger);
 
@@ -170,10 +180,17 @@ namespace UnrealGameSyncCmd.Commands
 			string branchPath = options.BranchPath ?? String.Empty;
 			string projectPath = await ProjectUtils.FindProjectPathAsync(perforce, clientName, branchPath, projectName);
 
+			// get the client path to the project file
+			List<WhereRecord> records = await perforce.WhereAsync($"//{client.Name}{projectPath}").Where(x => !x.Unmap).ToListAsync();
+			if (records.Count == 0)
+			{
+				throw new UserErrorException("Unable to find project file for {ClientName} at {ProjectPath}", client.Name, projectPath);
+			}
+
 			// Create the settings object
 			UserWorkspaceSettings settings = new UserWorkspaceSettings();
 			settings.RootDir = clientDir;
-			settings.Init(perforce.Settings.ServerAndPort, perforce.Settings.UserName, clientName, branchPath, projectPath);
+			settings.Init(perforce.Settings.ServerAndPort, perforce.Settings.UserName, clientName, branchPath, projectPath, records[0].Path);
 			options.ApplyTo(settings);
 			settings.Save(logger);
 

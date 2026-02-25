@@ -47,10 +47,12 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			List<string> launchArguments = new List<string>();
-			if (settings.LocalProjectPath.HasExtension(ProjectUtils.UProjectExtension))
+
+			if (settings.LocalProjectPath != null && settings.LocalProjectPath!.HasExtension(ProjectUtils.UProjectExtension))
 			{
 				launchArguments.Add($"\"{settings.LocalProjectPath}\"");
 			}
+			
 			if (EditorConfig == BuildConfig.Debug || EditorConfig == BuildConfig.DebugGame)
 			{
 				launchArguments.Add("-debug");

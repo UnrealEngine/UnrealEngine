@@ -123,6 +123,9 @@ namespace UnrealGameSyncCmd.Commands
 
 			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(
 				context.ServiceProvider,
+				context.GlobalSettings,
+				context.UserWorkspaceSettings,
+				context.UserProjectSettings,
 				state.Current.CurrentChangeNumber,
 				WorkspaceUpdateOptions.Build,
 				BuildConfig.Development,

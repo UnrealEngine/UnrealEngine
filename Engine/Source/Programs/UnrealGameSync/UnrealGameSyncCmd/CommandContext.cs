@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -72,9 +74,29 @@ namespace UnrealGameSyncCmd
 			context.HordeClient = hordeClient;
 			context.CloudStorage = cloudStorage;
 			context.UserWorkspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			context.PerforceClient = await PerforceConnectionUtils.ConnectAsync(context.UserWorkspaceSettings, context.LoggerFactory!);
+			context.PerforceClient = await PerforceConnectionUtils.ConnectAsync(context.UserWorkspaceSettings!, context.LoggerFactory!);
 			context.WorkspaceState = await WorkspaceStateUtils.ReadWorkspaceState(context.PerforceClient, context.UserWorkspaceSettings, context.UserSettings!, context.Logger!);
-			context.ProjectInfo = new ProjectInfo(context.UserWorkspaceSettings.RootDir, context.WorkspaceState.Current);
+
+			// get the local path for the project
+			List<WhereRecord> records = await context.PerforceClient.WhereAsync($"//{context.WorkspaceState.Current.ClientName}{context.WorkspaceState.Current.ProjectPath}", CancellationToken.None).Where(x => !x.Unmap).ToListAsync();
+			if(records.Count == 0)
+			{
+				throw new Exception($"Unable to find a local path for the project. Client: {context.WorkspaceState.Current.ClientName}, ProjectPath: {context.WorkspaceState.Current.ProjectPath}");
+			}
+
+			string localProjectPath = records[0].Path;
+
+			context.UserWorkspaceSettings.LocalProjectPath = new FileReference(localProjectPath);
+
+			context.ProjectInfo = new ProjectInfo(
+				context.UserWorkspaceSettings.RootDir,
+				context.WorkspaceState.Current.ClientName,
+				context.WorkspaceState.Current.BranchPath,
+				context.WorkspaceState.Current.ProjectPath, 
+				localProjectPath,
+				context.WorkspaceState.Current.StreamName,
+				context.WorkspaceState.Current.ProjectIdentifier,
+				context.WorkspaceState.Current.IsEnterpriseProject);
 			context.ProjectConfig = await ConfigUtils.ReadProjectConfigFileAsync(context.PerforceClient, context.ProjectInfo, context.Logger, CancellationToken.None);
 			context.UserProjectSettings = context.UserSettings!.FindOrAddProjectSettings(context.ProjectInfo, context.UserWorkspaceSettings, context.Logger);
 
