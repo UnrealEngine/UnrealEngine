@@ -1962,6 +1962,9 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 
 		StreamRenderAssets(bProcessEverything);
 
+		// Release the old view now as the destructors can be expensive. Now only the dynamic manager holds a ref.
+		AsyncWork->GetTask().ReleaseAsyncViews();
+
 		STAT(GatheredStats.SetupAsyncTaskCycles = 0);
 		STAT(GatheredStats.UpdateStreamingDataCycles = 0);
 		STAT(GatheredStats.StreamRenderAssetsCycles = 0);

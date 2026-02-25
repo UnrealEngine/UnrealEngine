@@ -159,6 +159,9 @@ void FDynamicRenderAssetInstanceManager::OnCreateViewDone(FRenderAssetInstanceVi
 	// The incremental update will refresh the bounds within the next update loop.
 	FRenderAssetInstanceView::SwapData(InView, State);
 
+	// All of the data is dirty now since we just got uninitialized data.
+	DirtyIndex = 0;
+
 	AsyncView = TRefCountPtr<const FRenderAssetInstanceView>(InView);
 }
 
