@@ -445,9 +445,16 @@ bool FModularRigModel::IsModuleParentedTo(const FRigModuleReference* InChildModu
 	{
 		return false;
 	}
-	
+	TArray<const FRigModuleReference*> VisitedModules;
 	while(InChildModule)
 	{
+		if (VisitedModules.Contains(InChildModule))
+		{
+			// we have found a cycle, lets prevent an infinite loop
+			break;
+		}
+		VisitedModules.Add(InChildModule);
+		
 		if(InChildModule == InParentModule)
 		{
 			return true;

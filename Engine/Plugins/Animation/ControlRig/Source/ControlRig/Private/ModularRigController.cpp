@@ -1557,6 +1557,16 @@ bool UModularRigController::ReparentModule(const FName& InModuleName, const FNam
 		GetOuter()->Modify();
 	}
 #endif
+	
+	// if the new parent is currently a descendant of the module, then first reparent the new parent to the current parent of the module
+	if (Model->IsModuleParentedTo(InNewParentModuleName, InModuleName))
+	{
+		if (!ReparentModule(InNewParentModuleName, Module->ParentModuleName, bSetupUndo))
+		{
+			UE_LOG(LogControlRig, Error, TEXT("Fail to reparent %s under %s"), *InNewParentModuleName.ToString(), *Module->ParentModuleName.ToString());
+			return false;
+		}
+	}
 
 	Module->PreviousParentName = Module->ParentModuleName;
 	Module->ParentModuleName = (NewParentModule) ? NewParentModule->Name : NAME_None;
