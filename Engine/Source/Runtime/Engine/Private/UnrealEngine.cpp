@@ -18920,9 +18920,19 @@ bool AllowHighQualityLightmaps(const FStaticFeatureLevel FeatureLevel)
 		&& !IsMobilePlatform(GShaderPlatformForFeatureLevel[FeatureLevel]);
 }
 
+static bool bLockUnknownMonitor = false;
+void FSystemResolution::LockUnknownMonitor()
+{
+	SetMonitorIndex(-1);
+	bLockUnknownMonitor = true;
+}
+
 void FSystemResolution::SetMonitorIndex(int32 MonitorIndex)
 {
-	CVarMonitorIndex->Set(MonitorIndex);
+	if (!bLockUnknownMonitor)
+	{
+		CVarMonitorIndex->Set(MonitorIndex);
+	}
 }
 
 // Helper function for changing system resolution via the r.setres console command

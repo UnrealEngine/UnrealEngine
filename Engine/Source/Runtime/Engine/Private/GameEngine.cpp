@@ -503,7 +503,7 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	int32 ResX = GSystemResolution.ResX;
 	int32 ResY = GSystemResolution.ResY;
 	EWindowMode::Type WindowMode = GSystemResolution.WindowMode;
-	const int32 MonitorIndex = GSystemResolution.MonitorIndex;
+	int32 MonitorIndex = GSystemResolution.MonitorIndex;
 	
 #if WITH_EDITOR
 	/**************************************************************/
@@ -631,6 +631,13 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 				}
 			}
 		}
+	}
+
+	if (AutoCenterType == EAutoCenter::None)
+	{
+		// Position has been set explicitly, so disable multiple monitor behavior.
+		MonitorIndex = -1;
+		GSystemResolution.LockUnknownMonitor();
 	}
 
 	// Give the window the max width/height of either the requested resolution, or your available desktop resolution
