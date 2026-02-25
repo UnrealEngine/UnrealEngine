@@ -606,6 +606,7 @@ bool FWorldRenderCapture::CaptureUsingPostProcessMaterialPipe(
 	// create new FImagePixelPipe and add output lambda that takes ownership of the data
 	NewView->FinalPostProcessSettings.BufferVisualizationPipes.Empty();
 	TSharedPtr<FImagePixelPipe, ESPMode::ThreadSafe> ImagePixelPipe = MakeShared<FImagePixelPipe, ESPMode::ThreadSafe>();
+	ImagePixelPipe->bIsExpecting32BitPixelData = true;
 	ImagePixelPipe->AddEndpoint([&PostProcessPassPixelData](TUniquePtr<FImagePixelData>&& Data) {
 		PostProcessPassPixelData = MoveTemp(Data);
 	});
