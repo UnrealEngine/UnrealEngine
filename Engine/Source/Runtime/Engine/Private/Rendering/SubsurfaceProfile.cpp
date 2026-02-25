@@ -10,6 +10,7 @@
 #include "PixelShaderUtils.h"
 #include "RenderingThread.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "Serialization/CustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsurfaceProfile)
 
@@ -48,7 +49,6 @@ static bool ForceUpdateSSProfilesPreIntegratedTexture()
 #endif
 }
 
-
 // lives on the render thread
 ENGINE_API TGlobalResource<FSubsurfaceProfileTexture> GSubsurfaceProfileTextureObject;
 
@@ -57,6 +57,36 @@ static TRefCountPtr<IPooledRenderTarget> GSSProfiles;
 
 // Texture with one or more pre-integrated textures or 0 if there is no user
 static TRefCountPtr<IPooledRenderTarget> GSSProfilesPreIntegratedTexture;
+
+
+// Custom serialization for USubsurfaceProfile
+struct FSubsurfaceProfileCustomVersion
+{
+	enum Type
+	{
+		// Before any version changes were made
+		BeforeCustomVersionWasAdded = 0,
+
+		// Old profile will change extinction value and transmission unit scale
+		ExtinctionTransmissionMultiplierFix,
+
+		// -----<new versions can be added above this line>-------------------------------------------------
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	// The GUID for this custom version number
+	const static FGuid GUID;
+
+private:
+	FSubsurfaceProfileCustomVersion() {}
+};
+
+const FGuid FSubsurfaceProfileCustomVersion::GUID(0xDCC215F2, 0x6CB44CD0, 0x9693A2A0, 0xBE6A6D23);
+
+// Register the custom version with core
+FCustomVersionRegistration GRegisterSubsurfaceProfileCustomVersion(FSubsurfaceProfileCustomVersion::GUID, FSubsurfaceProfileCustomVersion::LatestVersion, TEXT("SubsurfaceProfileVer"));
+
 
 void ConvertSubsurfaceParametersFromSeparableToBurley(const FSubsurfaceProfileStruct& Settings, FLinearColor& SurfaceAlbedo, FLinearColor& MeanFreePathColor, float& MeanFreePathDistance)
 {
@@ -129,6 +159,15 @@ FSubsurfaceProfileTexture::FSubsurfaceProfileTexture()
 
 	//The default burley in slot 0 behaves the same as Separable previously
 	UpgradeSubsurfaceProfileParameters(DefaultSkin);
+
+	// Default skin is not loaded from the disk, so we have to add this so that the default retains the old look for backward compatability.
+	// Same to Ar.CustomVer(FSubsurfaceProfileCustomVersion::GUID) < FSubsurfaceProfileCustomVersion::ExtinctionTransmissionMultiplierFix
+	{
+		DefaultSkin.ExtinctionScale *= 3.1f;
+
+		// The transmission distance was scaled up by 10.0 in old profiles.
+		DefaultSkin.DistanceScale *= 10.0f;
+	}
 
 	// add element 0, it is used as default profile
 	SubsurfaceProfileEntries.Add(FSubsurfaceProfileEntry(DefaultSkin, 0));
@@ -542,7 +581,7 @@ void FSubsurfaceProfileTexture::CreateTexture(FRHICommandListImmediate& RHICmdLi
 		}
 
 		ComputeTransmissionProfileBurley(&TextureRow[BSSS_TRANSMISSION_PROFILE_OFFSET], BSSS_TRANSMISSION_PROFILE_SIZE, 
-			Data.FalloffColor, Data.ExtinctionScale, Data.SurfaceAlbedo, DifffuseMeanFreePathInMm, Data.WorldUnitScale, Data.TransmissionTintColor);
+			Data.FalloffColor, Data.ExtinctionScale, Data.SurfaceAlbedo, DifffuseMeanFreePathInMm, Data.WorldUnitScale * Data.DistanceScale, Data.TransmissionTintColor);
 
 		// could be lower than 1 (but higher than 0) to range compress for better quality (for 8 bit)
 		const float TableMaxRGB = 1.0f;
@@ -865,6 +904,25 @@ void USubsurfaceProfile::Serialize(FArchive& Ar)
 		// Generate a unique GUID from the unique project asset path the first time we load an older asset.
 		const FString PathName = this->GetPathName();
 		Guid = FGuid::NewDeterministicGuid(PathName, 123u);
+	}
+
+	// Engine-level subsurface profile versioning
+	Ar.UsingCustomVersion(FSubsurfaceProfileCustomVersion::GUID);
+
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FSubsurfaceProfileCustomVersion::GUID) < FSubsurfaceProfileCustomVersion::ExtinctionTransmissionMultiplierFix)
+		{
+			// Previously we have 3.1f multiplied in all shaders calculating the transmission distance.
+			// The ray traced shadow tries to mimic it.
+			// The original purpose is to reduce the max transmission distance to 5.0/3.1 = 1.61 cm while the transmission profile is 10 times larger.
+			// d * 3.1 * ExtinctionScale = d * (3.1 * ExtinctionScale)
+			// Move 3.1 to extinction scale.
+			Settings.ExtinctionScale *= 3.1f;
+
+			// The transmission distance was scaled up by 10.0 in old profiles.
+			Settings.DistanceScale *= 10.0f;
+		}
 	}
 }
 

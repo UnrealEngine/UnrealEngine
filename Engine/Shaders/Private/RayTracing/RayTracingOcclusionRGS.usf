@@ -593,8 +593,7 @@ FOcclusionResult ComputeOcclusion(
 		const float3 V = normalize(TranslatedWorldPosition - TranslatedWorldViewOrigin);
 
 		// Apply sqrt to match the behavior of the rasterizer closer visually when ExtinctionScale <=1.
-		const float ExtinctionScale = lerp(sqrt(TransmissionProfileParams.ExtinctionScale), 
-											TransmissionProfileParams.ExtinctionScale, TransmissionProfileParams.ExtinctionScale > 1);
+		const float ExtinctionScale = TransmissionProfileParams.ExtinctionScale;
 		
 		// Decrease ExtinctionScale should increase the max transmission distance. Keep rasterizer and raytracing shadow behave similar for transmission.
 		const float MaxTransmissionDistance = SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE / ExtinctionScale; 
@@ -614,11 +613,7 @@ FOcclusionResult ComputeOcclusion(
 		Out.TransmissionDistance += NormalScale;
 
 		// Conversion to raster model: 1.0 - (distance / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE).
-		// Originally, the max distance is SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE = 5cm. 
-		// In the raster path, we can change the extinction scale to make thin region more translucent, e.g. around ears.
-		// This does not work for ray tracing as ExtinctionScale in the Subsurface profile is not taking effect in this path.
-		// With MaxTransmissionDistance = SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE / ExtinctionScale, we can achieve the same transmission effects.
-		Out.TransmissionDistance = saturate(EncodeOpticalDepthToShadowMask(Out.TransmissionDistance, MaxTransmissionDistance));
+		Out.TransmissionDistance = saturate(EncodeOpticalDepthToShadowMask(Out.TransmissionDistance * ExtinctionScale));
 	}
 	else if (ShadingDesc.bIsSubsurface || ShadingDesc.bIsHair)
 	{

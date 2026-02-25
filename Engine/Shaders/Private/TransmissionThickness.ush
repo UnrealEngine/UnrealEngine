@@ -133,7 +133,7 @@ float CalculateEncodedOpticalDepth(float3 ViewPos, float3 LightPos, float3 World
 
 	//Shrink world position with neg worldNormal to get thickness
 	//These scalar const is based on adjust expericence.
-	float Extinction = TransmissionParams.ExtinctionScale * 3.1f;
+	float Extinction = TransmissionParams.ExtinctionScale;
 	float NormalScale = TransmissionParams.NormalScale * 0.5;
 
 	float ShadowFilterRadius = ShadowBufferSize.w;
@@ -172,7 +172,7 @@ float CalculateEncodedOpticalDepth(float3 WorldNormal, FTransmissionProfileParam
 {
 	float OpticalDepth = 1;
 
-	float DepthScale = TransmissionParams.ExtinctionScale * 3.1f;
+	float DepthScale = TransmissionParams.ExtinctionScale;
 	float NormalScale = TransmissionParams.NormalScale * 0.5;
 
 	//Shrink pos aligh -WorldNormal

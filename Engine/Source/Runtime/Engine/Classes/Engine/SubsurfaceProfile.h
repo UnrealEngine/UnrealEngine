@@ -101,11 +101,18 @@ struct FSubsurfaceProfileStruct
 	UPROPERTY(Category = "Burley Normalized", EditAnywhere, BlueprintReadOnly)
 	ESubsurfaceImplementationTechniqueHint Implementation;
 
-	UPROPERTY(Category = "Transmission", EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.01", UIMax = "100.0", ClampMax = "100.0", SliderExponent="24"))
+	/** A value of 1 indicates physically correct extinction. */
+	UPROPERTY(Category = "Transmission", EditAnywhere, BlueprintReadOnly, AdvancedDisplay, meta = (ClampMin = "0.01", UIMax = "100.0", ClampMax = "100.0", SliderExponent="24"))
 	float ExtinctionScale;
 	
-	UPROPERTY(Category = "Transmission", EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.01", UIMax = "0.99", ClampMax = "1.0"))
+	UPROPERTY(Category = "Transmission", EditAnywhere, BlueprintReadOnly, AdvancedDisplay, meta = (ClampMin = "0.01", UIMax = "0.99", ClampMax = "1.0"))
 	float NormalScale;
+
+	/**
+	* Scale the transmission in addition to scattering. Majorly used for backward compatability. A value of 1 indicates physically correct scale - No additional scaling.
+	*/
+	UPROPERTY(Category = "Transmission", EditAnywhere, BlueprintReadOnly, AdvancedDisplay, meta = (ClampMin = "0.1", UIMax = "10.0", ClampMax = "10.0"))
+	float DistanceScale;
 
 	UPROPERTY(Category = "Transmission", EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.01", UIMax = "0.99", ClampMax = "1.0"))
 	float ScatteringDistribution;
@@ -153,6 +160,7 @@ struct FSubsurfaceProfileStruct
 		Tint = FLinearColor(1.0f, 1.0f, 1.0f);
 		Implementation = ESubsurfaceImplementationTechniqueHint::SIH_AFIS;
 		bEnableMeanFreePath = false;
+		DistanceScale = 1.0f;
 	}
 
 	void Invalidate()

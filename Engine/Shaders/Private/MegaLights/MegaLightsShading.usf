@@ -376,7 +376,7 @@ void ShadeLightSamplesCS(
 												if (bHasTransmissionProfile)
 												{
 													const FTransmissionProfileParams TransmissionParams = GetSubstrateSubsurfaceTransmissionProfileParams(SSSType, Material.SSSHeader);
-													MaterialDepthScale = TransmissionParams.ExtinctionScale * 3.1f;
+													MaterialDepthScale = TransmissionParams.ExtinctionScale;
 												}
 												else
 												{
@@ -390,7 +390,7 @@ void ShadeLightSamplesCS(
 												{
 													// Follow CalculateEncodedOpticalDepth() computations
 													const FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ExtractSubsurfaceProfileInt(Material.GBuffer));
-													MaterialDepthScale = TransmissionParams.ExtinctionScale * 3.1f;
+													MaterialDepthScale = TransmissionParams.ExtinctionScale;
 												}
 												else
 												{

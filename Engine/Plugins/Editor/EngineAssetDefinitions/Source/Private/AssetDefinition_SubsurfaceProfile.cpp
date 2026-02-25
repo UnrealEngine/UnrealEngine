@@ -105,7 +105,7 @@ static const TArray<FSubsurfaceProfilePreset> GetSubsurfaceProfilePresets();
 struct FPreviewUtil
 {
 	static constexpr float MaxTransmissionDistance = 5.0f; // SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE
-	static constexpr float ExtinctionScaleConstant = 3.1f; // This is used in Raster/Megalights
+	static constexpr float ExtinctionScaleConstant = 1.0f;
 	static constexpr float CmToMm = 10.0f;
 
 	static FLinearColor ComputeDiffuseMeanFreePathInMm(const FSubsurfaceProfileStruct& Settings)
@@ -121,8 +121,8 @@ struct FPreviewUtil
 	static float CalculateThickness(float ThicknessFraction, float ExtinctionScale)
 	{
 		// Max transmission distance
-		// D * 3.1f * Coeff = MaxTransmissionDistance, as EncodedDistance = saturate(D * 3.1f * Coeff/MaxTransmissionDistance);
-		// D_{max} = 5.0f / (3.1f * Coeff)
+		// D * ExtinctionScaleConstant * Coeff = MaxTransmissionDistance, as EncodedDistance = saturate(D * ExtinctionScaleConstant * Coeff/MaxTransmissionDistance);
+		// D_{max} = 5.0f / (ExtinctionScaleConstant * Coeff)
 		const float ScaledMaxTransmissionDistance = MaxTransmissionDistance / (ExtinctionScaleConstant * FMath::Max(ExtinctionScale, 0.001f));
 
 		return ThicknessFraction * ScaledMaxTransmissionDistance;
@@ -135,7 +135,7 @@ struct FPreviewUtil
 		const FVector ScalingFactor = SubsurfaceScattering::BurleyNormalized::GetSearchLightDiffuseScalingFactor(SurfaceAlbedo);
 		
 		const float SubsurfaceScatteringUnitInCm = 0.1f;
-		const float UnitScale = Settings.WorldUnitScale / SubsurfaceScatteringUnitInCm;
+		const float UnitScale = (Settings.WorldUnitScale * Settings.DistanceScale) / SubsurfaceScatteringUnitInCm;
 		float InvUnitScale = 1.0 / UnitScale; // Scaling the unit is equivalent to inverse scaling of the profile.
 
 		float ThicknessMm = ThicknessFraction * MaxTransmissionDistance * CmToMm * InvUnitScale;
@@ -614,9 +614,7 @@ private:
 					
 			];
 
-		GenerateTransmissionGradientImage();
-		GenerateTransmissionGraphImage();
-		GenerateDiffusionProfileImage();
+		UpdateGraph();
 
 		return SpawnedTab;
 	}
@@ -988,7 +986,7 @@ private:
 
 	FLinearColor SelectedTransmission = FLinearColor::White;
 
-	float ResolvedMaxTransmissionDistanceInCm = 5.0f / 3.1f;
+	float ResolvedMaxTransmissionDistanceInCm = 5.0f;
 
 	/** Hold the reference of the subsurface profile to modify or check modified*/
 	USubsurfaceProfile* SubsurfaceProfile = nullptr;
