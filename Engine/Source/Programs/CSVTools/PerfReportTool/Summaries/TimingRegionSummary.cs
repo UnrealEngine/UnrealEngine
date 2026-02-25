@@ -59,7 +59,8 @@ namespace PerfSummaries
 			}
 
 			bShowTimingTable = element.GetSafeAttribute<bool>(vars, "showTimingTable", true);
-			
+			bFindLast = element.GetSafeAttribute<bool>(vars, "findLast", false);
+
 			metricPrefix = element.GetSafeAttribute<string>(vars, "metricPrefix");
 			foreach (XElement regionFilterXml in element.Elements("regionFilter"))
 			{
@@ -441,10 +442,12 @@ namespace PerfSummaries
 				throw new Exception("TimingRegion summary requires a frametime stat");
 			}
 
-			CsvEvent beginEvent = (beginEventName != null) ? csvStatsUnstripped.FindEvent(beginEventName) : null;
+			Tuple<CsvEvent, CsvEvent> eventPair = csvStatsUnstripped.FindEventPair(beginEventName, endEventName, bFindLast);
+
+			CsvEvent beginEvent = eventPair.Item1;
 			double startTime = (beginEvent != null) ? beginEvent.Timestamp : 0.0;
 
-			CsvEvent endEvent = (endEventName != null) ? csvStatsUnstripped.FindEvent(endEventName, startTime) : null;
+			CsvEvent endEvent = eventPair.Item2;
 			double endTime = (endEvent != null) ? endEvent.Timestamp : frameTimeStat.total / 1000.0;
 
 			double totalDuration = endTime - startTime;
@@ -586,6 +589,7 @@ namespace PerfSummaries
 		string endEventName;
 		string metricPrefix;
 		bool bShowTimingTable;
+		bool bFindLast;
 		List<RegionFilterInfo> regionFilters = new List<RegionFilterInfo>();
 	};
 

@@ -529,9 +529,24 @@ namespace CSVStats
 			return metaData.GetValue(key, null);
 		}
 
+		public Tuple<CsvEvent, CsvEvent> FindEventPair(string patternBegin, string patternEnd, bool bFindLast = false)
+		{
+			IEnumerable<CsvEvent> eventsOrdered = bFindLast == false ? Events : Events.Reverse<CsvEvent>();
+			CsvEvent beginEvent = patternBegin != null? FindEventInternal(eventsOrdered, patternBegin) : null;
+			double startTime = (beginEvent != null) ? beginEvent.Timestamp : 0.0;
+
+			CsvEvent endEvent = (patternEnd != null) ? FindEventInternal(eventsOrdered, patternEnd, startTime, double.MaxValue) : null;
+			return Tuple.Create(beginEvent, endEvent);
+		}
+
 		public CsvEvent FindEvent(string pattern, double startTime = 0.0, double endTime = double.MaxValue)
 		{
-			foreach (CsvEvent ev in Events)
+			return FindEventInternal(Events, pattern, startTime, endTime);
+		}
+
+		private CsvEvent FindEventInternal(IEnumerable<CsvEvent> InEvents, string pattern, double startTime = 0.0, double endTime = double.MaxValue)
+		{
+			foreach (CsvEvent ev in InEvents)
 			{
 				if (CsvStats.DoesSearchStringMatch(ev.Name, pattern) && ev.Timestamp >= startTime && ev.Timestamp <= endTime)
 				{
@@ -543,8 +558,13 @@ namespace CSVStats
 
 		public List<CsvEvent> FindEvents(string pattern, double startTime = 0.0, double endTime = double.MaxValue)
 		{
+			return FindEventsInternal(Events, pattern, startTime, endTime);
+		}
+
+		private List<CsvEvent> FindEventsInternal(IEnumerable<CsvEvent> InEvents, string pattern, double startTime = 0.0, double endTime = double.MaxValue)
+		{
 			List<CsvEvent> eventList = new List<CsvEvent>();
-			foreach (CsvEvent ev in Events)
+			foreach (CsvEvent ev in InEvents)
 			{
 				if (CsvStats.DoesSearchStringMatch(ev.Name, pattern) && ev.Timestamp >= startTime && ev.Timestamp <= endTime)
 				{
