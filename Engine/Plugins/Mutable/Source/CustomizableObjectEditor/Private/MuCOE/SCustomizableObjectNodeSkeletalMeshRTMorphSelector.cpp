@@ -115,6 +115,7 @@ void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::Construct(const FArgume
     UpdateWidget();
 }
 
+
 void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::AddReferencedObjects(
         FReferenceCollector& Collector)
 {
@@ -166,6 +167,7 @@ void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::UpdateWidget()
         +SVerticalBox::Slot()
         [
             SAssignNew(ListWidget, ListViewType)
+	        .IsEnabled(this, &ThisType::IsRuntimeMorphsListEnabled)
             .ListItemsSource(&Items)
             .OnGenerateRow(this, &ThisType::GenerateRow)
             .SelectionMode(ESelectionMode::Single)
@@ -184,6 +186,7 @@ void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::UpdateWidget()
 
     ListWidget->RequestListRefresh();
 }
+
 
 void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::GenerateMorphsInfoList()
 {
@@ -216,6 +219,7 @@ void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::GenerateMorphsInfoList(
     });
 }
 
+
 TSharedRef<ITableRow> SCustomizableObjectNodeSkeletalMeshRTMorphSelector::GenerateRow(
     TSharedPtr<SCustomizableObjectNodeSkeletalMeshRTMorphSelector::ItemType> InItem, 
     const TSharedRef<STableViewBase>& OwnerTable)
@@ -230,6 +234,13 @@ TSharedRef<ITableRow> SCustomizableObjectNodeSkeletalMeshRTMorphSelector::Genera
         .OwnerWidget(SharedThis(this));
 }
 
+
+bool SCustomizableObjectNodeSkeletalMeshRTMorphSelector::IsRuntimeMorphsListEnabled() const
+{
+	return Node ? !Node->bUseAllRealTimeMorphs : true;
+}
+
+
 ECheckBoxState SCustomizableObjectNodeSkeletalMeshRTMorphSelector::IsSelectAllChecked() const
 {
     if (!Node)
@@ -241,6 +252,7 @@ ECheckBoxState SCustomizableObjectNodeSkeletalMeshRTMorphSelector::IsSelectAllCh
             ? ECheckBoxState::Checked 
             : ECheckBoxState::Unchecked;
 }
+
 
 void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::OnSelectAllCheckStateChanged(
         ECheckBoxState CheckBoxState)
