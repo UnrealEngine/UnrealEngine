@@ -6,9 +6,6 @@
 #include "Dataflow/DataflowNodeColorsRegistry.h"
 #include "Dataflow/Interfaces/DataflowPhysicsSolver.h"
 
-#include "RigidPhysics/RigidContext.h"
-#include "RigidPhysics/RigidScene.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSimulationNodes)
 
 namespace UE::Dataflow
@@ -25,14 +22,6 @@ namespace UE::Dataflow
 		// Proxies nodes
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFilterSimulationProxiesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimulationProxiesTerminalDataflowNode);
-
-#if UE_RIGIDPHYSICS_API_ENABLED
-		// Scene Setup
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRigidSceneSetupTerminalDataflowNode);
-
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAdvanceRigidPhysicsSolverDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSceneSimulationTerminalDataflowNode);
-#endif
 		
 		static constexpr FLinearColor CDefaultNodeBodyTintColor = FLinearColor(0.f, 0.f, 0.0f, 0.5f);
 		
@@ -107,38 +96,4 @@ void FFilterSimulationProxiesDataflowNode::EvaluateSimulation(UE::Dataflow::FDat
 void FSimulationProxiesTerminalDataflowNode::EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const
 {
 	const TArray<FDataflowSimulationProperty> SolverProperties = GetValue(SimulationContext, &SimulationProxies);
-}
-
-void FAdvanceRigidPhysicsSolverDataflowNode::EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const
-{
-#if UE_RIGIDPHYSICS_API_ENABLED
-	const FRigidPhysicsSceneDataflowState InRigidState = GetValue(SimulationContext, &State);
-
-	const float SimulationDeltaTime = GetValue(SimulationContext, &SimulationTime).DeltaTime;
-	
-	if(FRigidPhysicsSceneDataflowState* RigidState = SimulationContext.GetRigidState())
-	{
-		if (UE::Physics::FRigidContextGameRW Context = RigidState->Handle.LockRW())
-		{
-			Context->Tick(SimulationDeltaTime);
-		}
-	}
-
-	SetValue(SimulationContext, InRigidState, &State);
-#endif
-}
-
-void FSceneSimulationTerminalDataflowNode::EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const
-{
-#if UE_RIGIDPHYSICS_API_ENABLED
-	FRigidPhysicsSceneDataflowState InState = GetValue(SimulationContext, &State);
-#endif
-}
-
-void FRigidSceneSetupTerminalDataflowNode::EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const
-{
-#if UE_RIGIDPHYSICS_API_ENABLED
-	FRigidPhysicsSceneDataflowState InState = GetValue(SimulationContext, &State);
-	*SimulationContext.GetRigidState() = InState;
-#endif
 }

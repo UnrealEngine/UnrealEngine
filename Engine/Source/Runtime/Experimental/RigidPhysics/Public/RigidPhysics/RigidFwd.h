@@ -98,7 +98,7 @@ namespace UE::Physics
 
 	using FConstRigidShapeInstancePtr = TRigidShapeInstancePtr<true>;
 	using FRigidShapeInstancePtr = TRigidShapeInstancePtr<false>;
-	using FRigidDebugName = ::Chaos::FSharedDebugName;
+	using FRigidDebugName = Chaos::FSharedDebugName;
 	using FRigidSceneWeakPtr = TWeakPtr<IRigidScene, ESPMode::ThreadSafe>;
 }
 
