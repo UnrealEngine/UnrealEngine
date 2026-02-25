@@ -1950,6 +1950,13 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 		}
 		else if (PyUtil::LogPythonError(&InOutPythonCommand.CommandResult))
 		{
+			TArray<FString> ErrorLines;
+			InOutPythonCommand.CommandResult.ParseIntoArrayLines(ErrorLines);
+
+			for (const FString& ErrorLine : ErrorLines)
+			{
+				InOutPythonCommand.LogOutput.Add(FPythonLogOutputEntry{ EPythonLogOutputType::Error, ErrorLine });
+			}
 			return false;
 		}
 	}
