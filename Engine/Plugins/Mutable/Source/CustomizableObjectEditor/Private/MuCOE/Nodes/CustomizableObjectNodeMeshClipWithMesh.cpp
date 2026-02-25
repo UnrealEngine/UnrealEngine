@@ -110,7 +110,7 @@ void UCustomizableObjectNodeModifierClipWithMesh::PostEditChangeProperty(struct 
 
 FText UCustomizableObjectNodeModifierClipWithMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Clip_Mesh_With_Mesh", "Clip Mesh With Mesh");
+	return LOCTEXT("Clip_Mesh_With_Mesh_Modifier", "Clip Mesh With Mesh");
 }
 
 
@@ -128,7 +128,7 @@ UEdGraphPin* UCustomizableObjectNodeModifierClipWithMesh::GetClipMeshPin() const
 
 FText UCustomizableObjectNodeModifierClipWithMesh::GetTooltipText() const
 {
-	return LOCTEXT("Clip_Mesh_Mesh_Tooltip", "Removes the part of a mesh section that is completely enclosed in a mesh volume.\nIt only removes the faces that fall completely inside the cutting volume, along with the vertices and edges that define only faces that are deleted.");
+	return LOCTEXT("Clip_Mesh_With_Mesh_Modifier_Tooltip", "Removes the part of a mesh section that is completely enclosed in a mesh volume.\nIt only removes the faces that fall completely inside the cutting volume, along with the vertices and edges that define only faces that are deleted.");
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -58,7 +58,7 @@ FLinearColor UCONodeClipMeshWithMesh::GetNodeTitleColor() const
 
 FText UCONodeClipMeshWithMesh::GetTooltipText() const
 {
-	return LOCTEXT("Clip_Mesh_Mesh_Tooltip", "Removes the part of a mesh section that is completely enclosed in a mesh volume.");
+	return LOCTEXT("Clip_Mesh_With_Mesh_Tooltip", "Removes the part of a mesh section that is completely enclosed in a mesh volume.");
 }
 
 #undef LOCTEXT_NAMESPACE
