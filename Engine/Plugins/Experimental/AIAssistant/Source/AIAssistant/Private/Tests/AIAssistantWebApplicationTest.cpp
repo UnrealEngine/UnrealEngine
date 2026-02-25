@@ -1134,13 +1134,15 @@ namespace UE::AIAssistant
 		// Set up fake ProcessToolCallContent result, but leave the promise unfulfilled.
 		auto PeanutButterPromise = MakeShared<TPromise<TValueOrError<void, FString>>>();
 		WebApplication->bCallBaseProcessToolCallContent = false;
+		WebApplication->bCallBaseAddUserMessageToConversation = false;
 		WebApplication->ProcessToolCallContentFakeResults.Enqueue(PeanutButterPromise);
 
 		// Process tool call and wait for it to complete.
 		WebApplication->ProcessMessage(AgentToolCallMessage, TEXT("test_conversation"));
 
 		AddExpectedError(
-			TEXT("Error processing tool call for message Message1: Peanut butter exploded"),
+			TEXT("Error processing tool call for message Message1: "
+			     "Peanut butter exploded"),
 			EAutomationExpectedErrorFlags::Contains);
 
 		// Fulfill the promise after the WebApplication has been shut down.
@@ -1154,6 +1156,22 @@ namespace UE::AIAssistant
 				TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
 				WebApplication->ProcessToolCallContentCalls[0].ToJson(true),
 				PeanutButter.ToJson(true));
+		}
+
+		// Jelly should receive an abort tool response.
+		FString JellyToolCallId = MakeToolCallId(1, 2);
+		TValueOrError<FString, FString> AbortResult =
+			MakeError(FString(TEXT("Tool call aborted due to previous failure")));
+		auto ExpectedAbortResponse = CreateToolResponseMessage(
+			Jelly.Name, JellyToolCallId, AbortResult);
+		if (TestEqual(
+			TEXT("AddUserMessageToConversation should be called for Jelly's abort response"),
+			WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+		{
+			(void)TestEqual(
+				TEXT("Abort response should match expected format"),
+				WebApplication->AddUserMessageToConversationCalls[0].ToJson(true),
+				ExpectedAbortResponse.ToJson(true));
 		}
 
 		return true;

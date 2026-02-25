@@ -78,6 +78,8 @@ namespace UE::AIAssistant
 		// Get the current agent environment.
 		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
 
+		friend class FSequentialToolCallProcessor;
+
 	private:
 		// Handle language / culture changed notification.
 		void OnCultureChanged();

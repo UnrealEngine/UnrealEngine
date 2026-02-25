@@ -5,58 +5,45 @@
 #include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/ValueOrError.h"
 
 namespace UE::AIAssistant
 {
-	template <typename T> struct TFutureValue;
-	template <typename T> struct TFutureValue<TFuture<T>> { using Type = T; };
-	template <typename T> using TFutureValue_T = TFutureValue<T>::Type;
-
-	// Runs a series of asynchronous operations sequentially, stopping if any operation fails.
+	// Runs a series of asynchronous operations sequentially.
 	//
-	// Given a list of arguments and a predicate that takes an argument and returns a future,
-	// this function will execute the predicate for each argument in order. If any predicate
-	// invocation returns an error, the sequence stops and returns the error. The predicate
-	// must return a future of TValueOrError<void, T>.
+	// Given a list of arguments and a predicate that returns TFuture<void>,
+	// this function executes the predicate for each argument in order and
+	// signals completion when all have finished.
+	//
+	// Index and InPromise are internal parameters used for recursive chaining.
 	template <typename FArgument, typename FPredicate>
-	auto RunSequential(TArray<FArgument> Arguments, FPredicate Predicate, int32 Index = 0)
-		-> TInvokeResult_T<FPredicate, const FArgument&>
+	TFuture<void> RunSequential(
+		TArray<FArgument> Arguments,
+		FPredicate Predicate,
+		int32 Index = 0,
+		TSharedPtr<TPromise<void>> InPromise = nullptr)
 	{
-		using FPredicateResult = TInvokeResult_T<FPredicate, const FArgument&>;
-		using FFutureValueType = TFutureValue_T<FPredicateResult>;
+		bool bIsTopLevel = !InPromise;
+		auto Promise = bIsTopLevel ? MakeShared<TPromise<void>>() : InPromise;
 
-		// Base case: We've processed all arguments successfully.
 		if (Index >= Arguments.Num())
 		{
-			return MakeFulfilledPromise<FFutureValueType>(MakeValue()).GetFuture();
+			Promise->SetValue();
+			return bIsTopLevel ? Promise->GetFuture() : TFuture<void>();
 		}
 
-		// Create a promise to unwrap the nested future.
-		auto Promise = MakeShared<TPromise<FFutureValueType>>();
-		auto ResultFuture = Promise->GetFuture();
-
-		// Execute the predicate for the current argument and chain the next operation.
 		Predicate(Arguments[Index]).Next(
-			[Promise, Arguments = MoveTemp(Arguments), Predicate, Index](
-				FFutureValueType Result) mutable
+			[Promise, Arguments = MoveTemp(Arguments), Predicate, Index]() mutable
 			{
-				if (Result.HasError())
-				{
-					// If current operation failed, stop recursing and propagate the error.
-					Promise->SetValue(MakeError(Result.StealError()));
-				}
-				else
-				{
-					// Otherwise, continue with the next item.
-					RunSequential(MoveTemp(Arguments), Predicate, Index + 1).Next(
-						[Promise](const FFutureValueType& FinalResult)
-						{
-							Promise->SetValue(FinalResult);
-						});
-				}
+				RunSequential(MoveTemp(Arguments), Predicate, Index + 1, Promise);
 			});
 
+		// Only retrieve the future on the initial call. Recursive calls
+		// discard the return value so they do not need a valid future.
+		TFuture<void> ResultFuture;
+		if (bIsTopLevel)
+		{
+			ResultFuture = Promise->GetFuture();
+		}
 		return ResultFuture;
 	}
 }

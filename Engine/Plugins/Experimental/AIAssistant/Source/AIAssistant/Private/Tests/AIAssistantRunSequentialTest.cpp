@@ -23,16 +23,17 @@ bool FAIAssistantWebApplicationRunSequentialSuccess::RunTest(const FString& Unus
 	TArray<int32> ProcessedValues;
 	auto Result = RunSequential(
 		TestInputs,
-		[&ProcessedValues](int32 Value) -> TFuture<TValueOrError<void, FString>>
+		[&ProcessedValues](int32 Value) -> TFuture<void>
 		{
 			ProcessedValues.Add(Value);
-			return MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue()).GetFuture();
+			return MakeFulfilledPromise<void>().GetFuture();
 		});
 
-	TestTrue(
-		TEXT("RunSequential should return true for all successful operations"),
-		Result.Get().HasValue());
-	TestEqual(TEXT("All inputs should be processed"), ProcessedValues.Num(), TestInputs.Num());
+	Result.Get();
+	if (!TestEqual(TEXT("All inputs should be processed"), ProcessedValues.Num(), TestInputs.Num()))
+	{
+		return false;
+	}
 
 	// Validate that lambdas were called in the correct sequential order.
 	for (int32 i = 0; i < TestInputs.Num(); ++i)
@@ -52,42 +53,43 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantWebApplicationRunSequentialFailure::RunTest(
 	const FString& UnusedParameters)
 {
-	// Predicate that fails on value 3
+	// Predicate that fails on value 3. RunSequential continues unconditionally,
+	// so all items are processed regardless of earlier failures.
 	TArray<int32> TestInputs = { 1, 2, 3, 4, 5 };
-	TArray<int32> ProcessedValues;
+	TArray<int32> SucceededValues;
+	TArray<int32> FailedValues;
 	auto Result = RunSequential(
 		TestInputs,
-		[&ProcessedValues](int32 Value)
+		[&SucceededValues, &FailedValues](int32 Value) -> TFuture<void>
 		{
-			ProcessedValues.Add(Value);
-			bool bShouldSucceed = (Value != 3);
-			if (bShouldSucceed)
+			if (Value == 3)
 			{
-				return MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue()).GetFuture();
+				FailedValues.Add(Value);
+				return MakeFulfilledPromise<void>().GetFuture();
 			}
-			else
-			{
-				return MakeFulfilledPromise<TValueOrError<void, FString>>(
-					MakeError(FString::Printf(TEXT("Operation failed for value %d"), Value)))
-					.GetFuture();
-			}
+			SucceededValues.Add(Value);
+			return MakeFulfilledPromise<void>().GetFuture();
 		});
 
-	// Validate failure
-	if (TestTrue(
-		TEXT("RunSequential should return an error when an operation fails"),
-		Result.Get().HasError()))
-	{
-		TestEqual(
-			TEXT("RunSequential should propagate the error message"),
-			Result.Get().GetError(), TEXT("Operation failed for value 3"));
-	}
+	Result.Get();
 
-	// Validate that processing stopped after the failure
-	TestEqual(TEXT("Should process up to and including the failed item"), ProcessedValues.Num(), 3);
-	TestEqual(TEXT("First value should be 1"), ProcessedValues[0], 1);
-	TestEqual(TEXT("Second value should be 2"), ProcessedValues[1], 2);
-	TestEqual(TEXT("Third value should be 3 (the failing value)"), ProcessedValues[2], 3);
+	// All items should have been processed (no abort on failure).
+	if (!TestEqual(
+		TEXT("All successful values should be processed"),
+		SucceededValues.Num(), 4))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Value 1 should succeed"), SucceededValues[0], 1);
+	TestEqual(TEXT("Value 2 should succeed"), SucceededValues[1], 2);
+	TestEqual(TEXT("Value 4 should succeed"), SucceededValues[2], 4);
+	TestEqual(TEXT("Value 5 should succeed"), SucceededValues[3], 5);
+
+	if (!TestEqual(TEXT("Only one value should fail"), FailedValues.Num(), 1))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Value 3 should fail"), FailedValues[0], 3);
 
 	return true;
 }

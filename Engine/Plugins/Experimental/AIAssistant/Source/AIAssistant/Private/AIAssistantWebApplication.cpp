@@ -239,6 +239,62 @@ namespace UE::AIAssistant
 		return Promise->GetFuture();
 	}
 
+	// Processes tool calls sequentially, aborting remaining calls if one fails.
+	// Allocated via MakeShared and shared across RunSequential iterations so that
+	// bToolCallAborted state is visible to all iterations without boxing.
+	class FSequentialToolCallProcessor
+	{
+	public:
+		FSequentialToolCallProcessor(
+			TWeakPtr<FWebApplication> InWebApplication,
+			FString InConversationId,
+			FMessage InMessage) :
+			WeakWebApplication(MoveTemp(InWebApplication)),
+			ConversationId(MoveTemp(InConversationId)),
+			Message(MoveTemp(InMessage))
+		{}
+
+		TFuture<void> operator()(const FToolCallContent& ToolCall)
+		{
+			TSharedPtr<FWebApplication> WebApplication = WeakWebApplication.Pin();
+			if (!WebApplication)
+			{
+				return MakeFulfilledPromise<void>().GetFuture();
+			}
+			if (bToolCallAborted)
+			{
+				// A previous tool call failed. Send an error response without executing.
+				TValueOrError<FString, FString> AbortResult =
+					MakeError(FString(TEXT("Tool call aborted due to previous failure")));
+				if (ToolCall.ToolCallId.IsSet())
+				{
+					WebApplication->AddUserMessageToConversation(CreateToolResponseMessage(
+						ToolCall.Name, *ToolCall.ToolCallId, AbortResult));
+				}
+				return MakeFulfilledPromise<void>().GetFuture();
+			}
+			return WebApplication->ProcessToolCallContent(ToolCall, ConversationId).Next(
+				[this](TValueOrError<void, FString> Result)
+				{
+					if (Result.HasError())
+					{
+						bToolCallAborted = true;
+						UE_LOGF(
+							LogAIAssistant, Error,
+							"Error processing tool call for message %ls: %ls",
+							*Message.MessageId.Get(FMessageId()).Id,
+							*Result.GetError());
+					}
+				});
+		}
+
+	private:
+		TWeakPtr<FWebApplication> WeakWebApplication;
+		FString ConversationId;
+		FMessage Message;
+		bool bToolCallAborted = false;
+	};
+
 	void FWebApplication::ProcessMessage(const FMessage& Message, const FString& ConversationId)
 	{
 		// In order to process a message, it must have an ID and not have been processed before.
@@ -259,28 +315,16 @@ namespace UE::AIAssistant
 			},
 			[](const auto& Item) { return Item.Content.template Get<FToolCallContent>(); });
 
-		// Process each tool call sequentially.
+		// Process each tool call sequentially. If a tool call fails, subsequent tool calls
+		// respond with an abort message rather than executing.
+		auto Processor = MakeShared<FSequentialToolCallProcessor>(
+			SharedThis(this).ToWeakPtr(), ConversationId, Message);
 		RunSequential(
 			MoveTemp(ToolCalls),
-			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId](
-				const FToolCallContent& ToolCall) -> TFuture<TValueOrError<void, FString>>
+			[Processor](const FToolCallContent& ToolCall) -> TFuture<void>
 			{
-				auto This = WeakThis.Pin();
-				return This
-					? This->ProcessToolCallContent(ToolCall, ConversationId)
-					:  MakeFulfilledPromise<TValueOrError<void, FString>>(
-						MakeError(WebApplicationShutDownMessage)).GetFuture();
-			}).Next([Message](const TValueOrError<void, FString>& FinalResult)
-				{
-					if (FinalResult.HasError())
-					{
-						UE_LOG(
-							LogAIAssistant, Error,
-							TEXT("Error processing tool call for message %s: %s"),
-							*Message.MessageId.Get(FMessageId()).Id,
-							*FinalResult.GetError());
-					}
-				});
+				return (*Processor)(ToolCall);
+			});
 	}
 
 	TFuture<TValueOrError<void, FString>> FWebApplication::ProcessToolCallContent(
