@@ -76,26 +76,5 @@ public:
 	static void ShowHideInternalProperties(bool bDebugEnable);
 private:
 	void CreateProfileDataAsset();
-	
 	void UpdateFoliageAndMaterialPath();
-};
-
-USTRUCT(BlueprintType)
-struct PROCEDURALVEGETATION_API FPlantProfile
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY(VisibleAnywhere, Category="PlantProfile")
-	FString ProfileName;
-	UPROPERTY(VisibleAnywhere, Category="PlantProfile")
-	TArray<float> ProfilePoints;
-};
-
-UCLASS(BlueprintType)
-class PROCEDURALVEGETATION_API UPlantProfileAsset : public UDataAsset
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY(VisibleAnywhere, Category="PlantProfile")
-	TArray<FPlantProfile> Profiles;
 };

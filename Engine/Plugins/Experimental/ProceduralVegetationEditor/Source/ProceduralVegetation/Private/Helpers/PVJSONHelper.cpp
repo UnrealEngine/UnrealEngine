@@ -4,6 +4,7 @@
 
 #include "ProceduralVegetationModule.h"
 #include "PVAttributesHelper.h"
+#include "DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Facades/PVAttributesNames.h"
@@ -20,6 +21,25 @@
 
 namespace PV::JSON
 {
+	bool LoadJSON(const FString& InPath, TSharedPtr<FJsonObject>& OutData, FString& OutErrorMessage)
+	{
+		FString JsonString;
+		if (!FFileHelper::LoadFileToString(JsonString, *InPath))
+		{
+			OutErrorMessage = TEXT("Failed to open file");
+			return false;
+		}
+
+		OutData = MakeShareable(new FJsonObject);
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonString), OutData))
+		{
+			OutErrorMessage = TEXT("Failed to deserialize JSON file");
+			return false;
+		}
+
+		return true;
+	}
+	
 	void FillAttributes(FManagedArrayCollection& Collection, const FName Group, const TSharedPtr<FJsonObject>& AttributesObject)
 	{
 		for (const auto& [Key, Attribute] : AttributesObject->Values)
@@ -701,6 +721,82 @@ namespace PV::JSON
 		Facades::FBranchFacade Facade = Facades::FBranchFacade(Collection);
 		Facade.SetTrunkURange(URanges);
 		
+		return true;
+	}
+
+	bool LoadProfileData(FString InPath, TArray<FPVPlantProfile>& OutProfileData, FString& OutErrorMessage)
+	{
+		TSharedPtr<FJsonObject> OutData = MakeShareable(new FJsonObject);
+		
+		OutProfileData.Empty();
+
+		if (LoadJSON(InPath, OutData, OutErrorMessage))
+		{
+			if (OutData->HasTypedField(TEXT("PlantProfiles"), EJson::Array))
+			{
+				TArray<FPVPlantProfile> Profiles;
+				
+				const TArray<TSharedPtr<FJsonValue>>& ProfilesArray = OutData->GetArrayField(TEXT("PlantProfiles"));
+
+				int Index = 0;
+
+				for (TSharedPtr<FJsonValue> ProfileJSONValue : ProfilesArray)
+				{
+					if (ProfileJSONValue->Type == EJson::Object)
+					{
+						FPVPlantProfile Profile;
+						
+						const TSharedPtr<FJsonObject> ProfilesObject = ProfileJSONValue->AsObject();
+
+						if (!ProfilesObject->TryGetStringField(TEXT("Name"), Profile.Name))
+						{
+							OutErrorMessage = FString::Printf(TEXT("ProfileInfo Doesnt contain valid name for Profile[%i]"), Index);
+							return false;
+						}
+
+						if (ProfilesObject->HasTypedField<EJson::Array>(TEXT("Points")))
+						{
+							const TArray<TSharedPtr<FJsonValue>>& Values = ProfilesObject->GetArrayField(TEXT("Points"));
+						
+							Profile.Points.Reserve(Values.Num());
+
+							for (const TSharedPtr<FJsonValue>& AttribValue : Values)
+							{
+								if (double Point; AttribValue->TryGetNumber(Point))
+								{
+									Profile.Points.Add(static_cast<float>(AttribValue->AsNumber()));
+								}
+							}	
+						}
+						else
+						{
+							OutErrorMessage = FString::Printf(TEXT("ProfileInfo doesnt contain valid points for Profile[%i]"), Index);
+							return false;
+						}
+
+						Profiles.Add(Profile);
+					}
+
+					Index++;
+				}
+
+				if (Profiles.Num())
+				{
+					OutProfileData = Profiles;
+				}
+			}
+			else
+			{
+				OutErrorMessage = FString::Printf(TEXT("Unable to load profile data"));
+				
+				return false;	
+			}
+		}
+		else
+		{
+			return false;
+		}
+
 		return true;
 	}
 }

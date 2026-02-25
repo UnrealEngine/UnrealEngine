@@ -45,7 +45,7 @@ void MergeMaterials(const TArray<FTrunkGenerationMaterialSetup>& InMaterialSetup
 	}
 }
 
-void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FPVMeshBuilderParams& MeshBuilderParams,
+void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
                                                 FGeometryCollection& OutGeometryCollection)
 {
 	InSkeletonCollection.CopyTo(&OutGeometryCollection);
@@ -75,7 +75,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	PV::AttributesHelper::ComputeGradients(OutGeometryCollection);
 
 	MeshBuilderParams.MaterialSettings.ApplyMaterialSettings(OutGeometryCollection);
-	GetLocalDynamicMeshData(OutGeometryCollection, MeshBuilderParams, MeshesDataCollection);
+	GetLocalDynamicMeshData(OutGeometryCollection, InPlantProfileCollection, MeshBuilderParams, MeshesDataCollection);
 
 	uint32 VertexCount = 0;
 	uint32 TriangleCount = 0;
@@ -365,11 +365,11 @@ void FPVMeshBuilder::RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade
 	}
 }
 
-void FPVMeshBuilder::GenerateDynamicMesh(FManagedArrayCollection& Collection, const FPVMeshBuilderParams& MeshBuilderParams,
+void FPVMeshBuilder::GenerateDynamicMesh(FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
                                          TObjectPtr<UDynamicMesh>& OutMesh)
 {
 	TArray<FLocalDynamicMeshData> MeshesDataCollection;
-	GetLocalDynamicMeshData(Collection, MeshBuilderParams, MeshesDataCollection);
+	GetLocalDynamicMeshData(Collection, InPlantProfileCollection, MeshBuilderParams, MeshesDataCollection);
 
 	uint32 VertexCount = 0;
 	uint32 TriangleCount = 0;
@@ -841,7 +841,7 @@ TMap<int32, TArray<int32>> FPVMeshBuilder::GetPointsIndicesToFoliageIndicesMap(c
 
 void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32 GenerationNumber, const TArray<int32>& PrimitivePoints,
                                             const FDisplacementData& DisplacementData, const FPVMeshBuilderParams& MeshBuilderParams,
-                                            const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection,
+                                            const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection,
                                             FLocalDynamicMeshData& OutLocalMeshData)
 {
 	if (PrimitivePoints.Num() < 2)
@@ -851,25 +851,16 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	
 	const PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBudVectorsFacade BudVectorFacade(Collection);
-	const PV::Facades::FPlantProfileFacade PlantProfileFacade(Collection);
+	const PV::Facades::FPlantProfileFacade PlantProfileFacade(InPlantProfileCollection);
 
 	bool bShouldApplyProfile =
 		PlantProfileFacade.NumProfileEntries() > 0
-		&& MeshBuilderParams.PlantProfileOptions.Num() > 0
 		&& (MeshBuilderParams.bApplyProfileToBranches || bPrimitiveIsTrunk);
 
 	TArray<float> ProfilePoints;
 	if (bShouldApplyProfile)
 	{
-		if (const int32 ProfileId = MeshBuilderParams.PlantProfileOptions.Find(MeshBuilderParams.SelectedPlantProfile) - 1;
-			ProfileId > -1)
-		{
-			ProfilePoints = PlantProfileFacade.GetProfilePoints(ProfileId);
-		}
-		else
-		{
-			bShouldApplyProfile = false;
-		}
+		ProfilePoints = PlantProfileFacade.GetProfilePoints(0);
 	}
 
 	const TManagedArray<FVector3f>& PointPositions = PointFacade.GetPositions();
@@ -1259,7 +1250,7 @@ bool IsDisplacementTextureValid(const TObjectPtr<UTexture2D>& Texture)
 #endif
 }
 
-void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection, const FPVMeshBuilderParams& MeshBuilderParams,
+void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
                                              TArray<FLocalDynamicMeshData>& MeshesData)
 {
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
@@ -1332,7 +1323,7 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 				MeshesData[PrimitiveIndex].MaterialID = BranchFacade.GetBranchUVMaterial(PrimitiveIndex);
 
 				GenerateBranchMeshData(PrimitiveIsTrunk, GenerationNumber, PrimitivePoints, DisplacementData, MeshBuilderParams, TargetMeshDivisions,
-					Collection, MeshesData[PrimitiveIndex]);
+					Collection, InPlantProfileCollection, MeshesData[PrimitiveIndex]);
 			});
 }
 

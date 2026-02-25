@@ -1,10 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVMeshBuilderSettings.h"
+
+#include "PVCommon.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataTypes/PVPlantProfileData.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVProfileFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -130,6 +133,17 @@ FPCGElementPtr UPVMeshBuilderSettings::CreateElement() const
 	return MakeShared<FPVMeshBuilderElement>();
 }
 
+TArray<FPCGPinProperties> UPVMeshBuilderSettings::InputPinProperties() const
+{
+	TArray<FPCGPinProperties> Properties = Super::InputPinProperties();
+
+	FPCGPinProperties& PlantProfilePin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderPlantProfileInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoPlantProfile::AsId()});
+	PlantProfilePin.SetAllowMultipleConnections(false);
+	PlantProfilePin.SetAdvancedPin();
+
+	return Properties;
+}
+
 bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilderElement::Execute);
@@ -142,8 +156,15 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 	UPVMeshBuilderSettings* MutableSettings = const_cast<UPVMeshBuilderSettings*>(Settings);
 	check(MutableSettings);
 
-	MutableSettings->MesherSettings.PlantProfileOptions.Empty();
-	MutableSettings->MesherSettings.PlantProfileOptions.Add(TEXT("None"));
+	FManagedArrayCollection PlantProfileCollection;
+
+	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderPlantProfileInputLabel))
+	{
+		if(const UPVPlantProfileData* Profile = Cast<UPVPlantProfileData>(Input.Data))
+		{
+			PlantProfileCollection = Profile->GetCollection();
+		}		
+	}
 
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	if (!Inputs.IsEmpty())
@@ -179,21 +200,6 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 				MutableSettings->CustomMaterialSettings = MaterialSettings;
 			}
 
-			if (const PV::Facades::FPlantProfileFacade PlantProfileFacade = PV::Facades::FPlantProfileFacade(SkeletonCollection);
-				PlantProfileFacade.NumProfileEntries() > 0)
-			{
-				for (int32 i = 0; i < PlantProfileFacade.NumProfileEntries(); i++)
-				{
-					MutableSettings->MesherSettings.PlantProfileOptions.Add(FString::FromInt(i));
-				}
-
-				MutableSettings->MesherSettings.bIsPlantProfileDropdownEnabled = true;
-			}
-			else
-			{
-				MutableSettings->MesherSettings.bIsPlantProfileDropdownEnabled = false;
-			}
-
 			if (!Settings->DisplacementWarnings.IsEmpty())
 			{
 				PCGLog::LogWarningOnGraph(FText::FromString(FString::Format(TEXT("{0} "), {*Settings->DisplacementWarnings})), InContext);
@@ -202,7 +208,7 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			UPVMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVMeshData>(InContext);
 
 			FGeometryCollection OutGeometryCollection;
-			FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, Settings->MesherSettings, OutGeometryCollection);
+			FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, PlantProfileCollection, Settings->MesherSettings, OutGeometryCollection);
 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutGeometryCollection));
 

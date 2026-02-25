@@ -5,6 +5,7 @@
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVProfileFacade.h"
 #include "HAL/FileManager.h"
@@ -214,18 +215,21 @@ void UProceduralVegetationPreset::CreateProfileDataAsset()
 	FString PackagePath = FPaths::Combine(FPackageName::GetLongPackagePath(GetPackage()->GetName()), ProfilePackageName);
 	UPackage* PlantProfilePackage = CreatePackage(*PackagePath);
 	
-	UPlantProfileAsset* NewPlantProfileAsset = NewObject<UPlantProfileAsset>(PlantProfilePackage, *ProfilePackageName, RF_Public | RF_Standalone);
- 
+	UProceduralVegetationPlantProfileDataAsset* NewPlantProfileAsset = NewObject<UProceduralVegetationPlantProfileDataAsset>(PlantProfilePackage, *ProfilePackageName, RF_Public | RF_Standalone);
+
+	int ProfileIndex = 0;
 	for (auto& Pair : Variants)
 	{
 		PV::Facades::FPlantProfileFacade Facade = PV::Facades::FPlantProfileFacade(Pair.Value);
 		for (int32 Index = 0; Index < Facade.NumProfileEntries(); Index++)
 		{
-			FPlantProfile Profile;
-			Profile.ProfileName = FString::Format(TEXT("Profile_{0}"), {Index});
+			FPVPlantProfile Profile;
+			Profile.Name = FString::Format(TEXT("Profile_{0}"), {Index});
 			auto Points = Facade.GetProfilePoints(Index);
-			Profile.ProfilePoints = Points;
+			Profile.Points = Points;
 			NewPlantProfileAsset->Profiles.Add(Profile);
+
+			ProfileIndex++;
 		}
 	}
 	

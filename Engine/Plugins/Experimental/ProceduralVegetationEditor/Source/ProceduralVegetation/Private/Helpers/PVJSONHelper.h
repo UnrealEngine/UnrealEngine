@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+struct FPVPlantProfile;
 struct FManagedArrayCollection;
 class FJsonObject;
 
@@ -28,4 +29,6 @@ namespace PV::JSON
 	TSharedPtr<FJsonObject> LoadMetaFileIntoJsonObject(const FString& FilePath, FString& OutErrorMessage);
 
 	bool LoadMetaJsonToCollection(FManagedArrayCollection& Collection, TSharedPtr<FJsonObject> LoadedData);
+
+	bool LoadProfileData(FString FilePath, TArray<FPVPlantProfile>& OutProfileData, FString& OutErrorMessage);
 }

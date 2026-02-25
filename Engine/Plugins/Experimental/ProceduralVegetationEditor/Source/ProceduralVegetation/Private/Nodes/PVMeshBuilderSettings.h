@@ -31,7 +31,7 @@ public:
 
 protected:
 	virtual FPCGElementPtr CreateElement() const override;
-
+	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 
@@ -50,12 +50,6 @@ public:
 
 	UPROPERTY()
 	FString DisplacementWarnings;
-	
-	UFUNCTION()
-	TArray<FString> GetPlantProfileOptions() const
-	{
-		return MesherSettings.PlantProfileOptions;
-	}
 };
 
 class FPVMeshBuilderElement : public FPVBaseElement

@@ -18,4 +18,5 @@ namespace PV::Pins
 	const FName GrowerRandomAngleInputLabel = TEXT("RandomAngle");
 	
 	const FName FoliageDistributorFoliageInputLabel = TEXT("Foliage");
+	const FName MeshBuilderPlantProfileInputLabel = TEXT("PlantProfile");
 }
