@@ -1715,7 +1715,7 @@ TWeakPtr<IClassTypeActions> UAssetToolsImpl::GetClassTypeActionsForClass( UClass
 	return MostDerivedClassTypeActions;
 }
 
-UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FName CallingContext)
+UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FName CallingContext, bool bOverwriteExisting)
 {
 	FGCObjectScopeGuard DontGCFactory(Factory);
 
@@ -1745,7 +1745,7 @@ UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& P
 	const FString PackageName = UPackageTools::SanitizePackageName(PackagePath + TEXT("/") + AssetName);
 
 	// Make sure we can create the asset without conflicts
-	if ( !CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object")) )
+	if ( !CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object"), bOverwriteExisting) )
 	{
 		return nullptr;
 	}
@@ -1781,7 +1781,7 @@ UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& P
 	return NewObj;
 }
 
-bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled, FName CallingContext)
+bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled, FName CallingContext, bool bOverwriteExisting)
 {
 	// Verify the factory class
 	if (!ensure(AssetClass && Factory))
@@ -1810,7 +1810,7 @@ bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& 
 	const FString PackageName = UPackageTools::SanitizePackageName(PackagePath + TEXT("/") + AssetName);
 
 	// Make sure we can create the asset without conflicts
-	if (!CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object")))
+	if (!CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object"), bOverwriteExisting))
 	{
 		OnCancelled.ExecuteIfBound(Factory);
 		return false;
@@ -2150,7 +2150,7 @@ UObject* UAssetToolsImpl::PerformDuplicateAsset(const FString& AssetName, const 
 	const FString PackageName = PackagePath / AssetName;
 
 	// Make sure we can create the asset without conflicts
-	if ( !CanCreateAsset(AssetName, PackageName, LOCTEXT("DuplicateAnObject", "Duplicate an object")) )
+	if ( !CanCreateAsset(AssetName, PackageName, LOCTEXT("DuplicateAnObject", "Duplicate an object"), false) )
 	{
 		return nullptr;
 	}
@@ -4809,7 +4809,7 @@ bool UAssetToolsImpl::CheckForDeletedPackage(const UPackage* Package) const
 	return true;
 }
 
-bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& PackageName, const FText& OperationText) const
+bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& PackageName, const FText& OperationText, bool bOverwriteExisting) const
 {
 	// @todo: These 'reason' messages are not localized strings!
 	FText Reason;
@@ -4860,28 +4860,32 @@ bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& Pa
 	{
 		// Object already exists in either the specified package or another package.
 
-		if (!CanShowDialogs())
+		if (!CanShowDialogs() && !bOverwriteExisting)
 		{
 			UE_LOG(LogAssetTools, Error, TEXT("The asset '%s' already exists in package '%s'. CanCreateAsset cannot ask the user as the application is running unattended and will return false"), *AssetName, *PackageName);
 			return false;
 		}
 		
-		// Check to see if the user wants to replace the object.
-		TSharedRef<SMessageDialog> ConfirmDialog = SNew(SMessageDialog)
-			.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor.Large"))
-			.Title(FText(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_Title", "Overwrite Existing Object")))
-			.Message(FText::Format(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_Message", "An object already exists with this name.\n\n\tName: {0}\n\tClass: {1}\n\tAsset path: {2}\n\nOverwrite the existing object?"),
-				FText::FromString(AssetName),
-				FText::FromString(ExistingObject->GetClass()->GetName()),
-				FText::FromString(PackageName)))
-			.Buttons({
-				SCustomDialog::FButton(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_ButtonOverwrite", "Overwrite")).SetPrimary(true),
-				SCustomDialog::FButton(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_ButtonCancel", "Cancel")),
-				})
-			.ContentMinWidth(300.0f);
-		uint32 ConfirmationResult = ConfirmDialog->ShowModal();
+		bool bWantReplace = bOverwriteExisting;
+		if (!bWantReplace)
+		{
+			// Check to see if the user wants to replace the object.
+			TSharedRef<SMessageDialog> ConfirmDialog = SNew(SMessageDialog)
+				.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor.Large"))
+				.Title(FText(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_Title", "Overwrite Existing Object")))
+				.Message(FText::Format(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_Message", "An object already exists with this name.\n\n\tName: {0}\n\tClass: {1}\n\tAsset path: {2}\n\nOverwrite the existing object?"),
+					FText::FromString(AssetName),
+					FText::FromString(ExistingObject->GetClass()->GetName()),
+					FText::FromString(PackageName)))
+				.Buttons({
+					SCustomDialog::FButton(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_ButtonOverwrite", "Overwrite")).SetPrimary(true),
+					SCustomDialog::FButton(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_ButtonCancel", "Cancel")),
+					})
+					.ContentMinWidth(300.0f);
+			uint32 ConfirmationResult = ConfirmDialog->ShowModal();
 
-		bool bWantReplace = ConfirmationResult == 0;
+			bWantReplace = ConfirmationResult == 0;
+		}
 
 		if( bWantReplace )
 		{
