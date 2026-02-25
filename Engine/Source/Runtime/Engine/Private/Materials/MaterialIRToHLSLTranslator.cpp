@@ -995,7 +995,7 @@ struct FEntryPointCodeGen
 
 	void LowerSetMaterialOutput(const MIR::FSetMaterialOutput* SetMaterialOutput)
 	{
-		if (SetMaterialOutput->Property >= MP_CustomizedUVs0 && SetMaterialOutput->Property <= MP_CustomizedUVs7)
+		if (SetMaterialOutput->Property >= MP_CustomizedUVs0 && SetMaterialOutput->Property <= MP_LastCustomizedUVs)
 		{
 			Printer << TEXTVIEW("Parameters.CustomizedUVs[") << (int)(SetMaterialOutput->Property - MP_CustomizedUVs0) << TEXT(']');
 		}
@@ -2269,7 +2269,7 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
-			if (Property == MP_WorldPositionOffset || (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)) // todo: fixme
+			if (Property == MP_WorldPositionOffset || (Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs)) // todo: fixme
 			{
 				continue;
 			}

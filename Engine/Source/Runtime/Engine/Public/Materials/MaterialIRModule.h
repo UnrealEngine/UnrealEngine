@@ -265,8 +265,8 @@ private:
 	// Parameter metadata.
 	TArray<TPair<FMaterialParameterInfo, FMaterialParameterMetadata>> ParameterIdToData;
 
-	// Stores user-defined strings in this module.
-	TArray<FString> UserStrings;
+	// Stores the set of user generated interned strings in this module.
+	TSet<FStringView> InternedStrings;
 
 	// Environment define names for shader compilation in this module.
 	// @massimo.tristano refactor this into a better way to carry output flags from the builder to the backend.

@@ -4203,6 +4203,7 @@ const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 	Function->Code = Module->InternString(Desc.Code);
 	Function->Defines = MakeArrayCopy(*this, Desc.Defines);
 	Function->Includes = MakeArrayCopy(*this, Desc.Includes);
+	Function->UniqueId = Module->FunctionHLSLs.Num();
 
 	// Add it to the module list
 	Module->FunctionHLSLs.Push(Function);

@@ -27,7 +27,7 @@ void FMaterialIRModule::Empty()
 	ParameterCollections.Empty();
 	EnvironmentDefines.Empty();
 	IntegerEnvironmentDefines.Empty();
-	UserStrings.Empty();
+	InternedStrings.Empty();
 	ParameterIdToData.Empty();
 	ParameterInfoToId.Empty();
 	Statistics = {};
@@ -63,6 +63,16 @@ void FMaterialIRModule::BeginCustomOutputGroup(FStringView Name, int32 NumOutput
 
 FStringView FMaterialIRModule::InternString(FStringView InString)
 {
+	// Precompute the hash first, to be used in both finding and inserting the string into the set of interned strings
+	uint32 KeyHash = GetTypeHash(InString);
+
+	// Look for the string in the set of interned strings first, and return existing if found.
+	const FStringView* ExistingString = InternedStrings.FindByHash(KeyHash, InString);
+	if (ExistingString)
+	{
+		return *ExistingString;
+	}
+
 	// Allocate the buffer to contain the string
 	FStringView::ElementType* String = (FStringView::ElementType*)Allocator.PushBytes(InString.NumBytes() + sizeof(FStringView::ElementType), alignof(FStringView::ElementType));
 
@@ -72,7 +82,13 @@ FStringView FMaterialIRModule::InternString(FStringView InString)
 	// Mark the null-character at the end
 	String[InString.Len()] = 0;
 
-	return { String, InString.Len() };
+	// Make the view
+	FStringView View = { String, InString.Len() };
+
+	// Add the new string into the set of interned strings so future fetches of this string will result in the same unique string
+	InternedStrings.AddByHash(KeyHash, View);
+
+	return View;
 }
 
 void FMaterialIRModule::AddError(UMaterialExpression* Source, FString Message)
