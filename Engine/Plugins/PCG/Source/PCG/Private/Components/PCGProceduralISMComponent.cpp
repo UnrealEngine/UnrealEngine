@@ -90,6 +90,7 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 	const EObjectFlags ObjectFlags = RF_Transient;
 	UPCGProceduralISMComponent* ISMC = NewObject<UPCGProceduralISMComponent>(InTargetActor, UPCGProceduralISMComponent::StaticClass(), MakeUniqueObjectName(InTargetActor, UPCGProceduralISMComponent::StaticClass(), FName(ComponentName)), ObjectFlags);
 	ISMC->InitFromDescriptor(Descriptor);
+	ISMC->PrecachePSOs();
 
 	ISMC->RegisterComponent();
 	InTargetActor->AddInstanceComponent(ISMC);
