@@ -190,7 +190,12 @@ private:
 
 #if DO_CHECK
 	void CheckIntegrity();
-#endif
+#endif // DO_CHECK
+
+#if !UE_BUILD_SHIPPING
+	bool DumpRayTracingGeometries(TArrayView<RayTracing::FGeometryHandle> Geometries, const FString& Filename);
+	void DumpUnreferencedAlwaysResidentRayTracingGeometries();
+#endif // !UE_BUILD_SHIPPING
 
 	FBuildRequest& GetBuildRequest(RayTracing::FBuildRequestHandle Handle);
 	FRegisteredGeometry& GetRegisteredGeometry(RayTracing::FGeometryHandle Handle);
