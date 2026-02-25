@@ -6,6 +6,7 @@
 
 #define UE_API STATETREEMODULE_API
 
+class UStateTreeEditorData;
 class UStateTree;
 #if WITH_EDITOR
 struct FAppendToClassSchemaContext;
@@ -17,6 +18,9 @@ namespace UE::StateTree::Delegates::Private
 	/** A StateTree asset loads. */
 	DECLARE_DELEGATE_OneParam(FOnStateTreeAssetLoaded, TNotNull<UStateTree*> /*StateTree*/);
 	extern UE_API FOnStateTreeAssetLoaded OnStateTreeAssetLoaded;
+
+	DECLARE_DELEGATE_OneParam(FOnStateTreeEditorBindingUpdated, TNotNull<UStateTreeEditorData*> /*StateTree*/);
+	extern UE_API FOnStateTreeEditorBindingUpdated OnStateTreeEditorBindingUpdated;
 
 #if WITH_EDITOR
 	/** A callback for UStateTree::CompileIfChanged. */

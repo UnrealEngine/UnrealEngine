@@ -51,6 +51,13 @@ public:
 	 */
 	static UE_API TOptional<bool> CompileIfNeededSynchronously(TNotNull<UStateTree*> StateTree);
 	
+	/*
+	 * Cache dependent external objects for tree's editor bindings. 
+	 * This includes any objects outside StateTree and CoreModule, that editor bindings are dependent on.
+	 * This function gets called when EditorData updates its bindings.
+	 */
+	static UE_API void CacheEditorBindingExternalDependencies(TNotNull<UStateTreeEditorData*> EditorData);
+
 private:
 	FCompilerManager() = delete;
 	FCompilerManager(const FCompilerManager&) = delete;

@@ -1023,7 +1023,7 @@ void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, cons
 						StateNodeHandle.GetEditorNodeArray().RemoveAt(StateNodeHandle.GetNodeIndex());
 					}
 
-					UE::StateTreeEditor::RemoveInvalidBindings(InEditorData);
+					InEditorData->RemoveInvalidBindings();
 				};
 
 			UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
@@ -1068,7 +1068,7 @@ void FStateTreeViewModel::DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, 
 						StateNodeHandle.GetEditorNodeArray().Empty();
 					}
 
-					UE::StateTreeEditor::RemoveInvalidBindings(InEditorData);
+					InEditorData->RemoveInvalidBindings();
 				};
 
 			UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(

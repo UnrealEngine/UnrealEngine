@@ -84,12 +84,28 @@ struct FPropertyBindingBindingCollection
 	 * @param InPredicate Predicate to validate the binding
 	 */
 	PROPERTYBINDINGUTILS_API void RemoveBindings(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate);
+	
+	enum class EInvalidBindingCriteria : uint8
+	{
+		// Binding is removed if Binding Source Struct is invalid
+		RemoveMissingSourceStruct = 1 << 0,
+		// Binding is removed if Binding Target Struct is invalid
+		RemoveMissingTargetStruct = 1 << 1,
+		// Binding is removed if Binding Source Path failed to resolve
+		RemoveFailedToResolveSourcePath = 1 << 2,
+		// Binding is removed if Binding Target Path failed to resolve
+		RemoveFailedToResolveTargetPath = 1 << 3,
+
+		// Missing Source Struct is not included to be consistent with the old behavior 
+		Default = RemoveMissingTargetStruct | RemoveFailedToResolveSourcePath | RemoveFailedToResolveTargetPath
+	};
 
 	/**
 	 * Removes bindings which do not point to valid structs IDs.
 	 * @param InValidStructs Set of struct IDs that are currently valid.
+	 * @param InCriteria Rules for what bindings are regarded as invalid
 	 */
-	PROPERTYBINDINGUTILS_API void RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs);
+	PROPERTYBINDINGUTILS_API void RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs, EInvalidBindingCriteria InCriteria = EInvalidBindingCriteria::Default);
 
 	/**
 	 * Has any binding to the target path.
@@ -393,3 +409,7 @@ struct TStructOpsTypeTraits<FPropertyBindingBindingCollection> : public TStructO
 		WithPureVirtual = true,
 	};
 };
+
+#if WITH_EDITOR
+ENUM_CLASS_FLAGS(FPropertyBindingBindingCollection::EInvalidBindingCriteria)
+#endif //WITH_EDITOR

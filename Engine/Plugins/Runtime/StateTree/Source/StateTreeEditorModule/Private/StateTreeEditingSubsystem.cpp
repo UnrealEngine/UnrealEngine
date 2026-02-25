@@ -263,9 +263,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 
 	auto RemoveUnusedBindings = [](TNotNull<UStateTreeEditorData*> EditorData)
 		{
-			TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
-			EditorData->GetAllStructValues(AllStructValues);
-			EditorData->GetPropertyEditorBindings()->RemoveInvalidBindings(AllStructValues);
+			EditorData->RemoveInvalidBindings();
 		};
 
 	auto UpdateLinkedStateParameters = [](TNotNull<UStateTreeEditorData*> TreeData)
@@ -342,7 +340,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		EditorData->FixDuplicateIDs();
 
 		RemoveUnusedBindings(EditorData);
-		EditorData->UpdateBindingsInstanceStructs();
+		EditorData->UpdateBindings();
 		ValidateLinkedStates(EditorData);
 		UpdateLinkedStateParameters(EditorData);
 		UpdateTransactionalFlags(EditorData);

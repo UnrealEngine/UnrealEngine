@@ -136,6 +136,7 @@ private:
 	void HandleCompileIfChanged(TNotNull<UStateTree*> InStateTree);
 	void HandleRequestAssetRegistryTags(TNotNull<const UStateTree*> InStateTree, FAssetRegistryTagsContext& Context);
 	void HandleStateTreeAssetLoaded(TNotNull<UStateTree*> InStateTree);
+	void HandleStateTreeEditorBindingUpdated(TNotNull<UStateTreeEditorData*> InStateTreeEditorData);
 	void HandleAppendToStateTreeClassSchema(FAppendToClassSchemaContext& Context);
 
 protected:

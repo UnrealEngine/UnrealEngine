@@ -537,7 +537,7 @@ void FStateTreeTransitionDetails::OnDeleteTransition() const
 
 				ArrayHandle->DeleteItem(Index);
 
-				UE::StateTreeEditor::RemoveInvalidBindings(EditorData);
+				EditorData->RemoveInvalidBindings();
 			}
 		}
 	}
@@ -556,7 +556,7 @@ void FStateTreeTransitionDetails::OnDeleteAllTransitions() const
 
 				ArrayHandle->EmptyArray();
 
-				UE::StateTreeEditor::RemoveInvalidBindings(EditorData);
+				EditorData->RemoveInvalidBindings();
 			}
 		}
 	}

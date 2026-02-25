@@ -11,6 +11,7 @@
 #include "StateTreeEditorPropertyBindings.h"
 #include "StateTreeSchema.h"
 
+#include "Algo/Copy.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "StructUtilsDelegates.h"
@@ -77,14 +78,21 @@ struct FStateTreeDependencies
 };
 ENUM_CLASS_FLAGS(FStateTreeDependencies::EDependencyType);
 
+bool IsStructCoreOrStateTreeInternal(TNotNull<const UStruct*> InStruct)
+{
+	const TNotNull<const UPackage*> StateTreeModulePackage = UStateTree::StaticClass()->GetOutermost();
+	const TNotNull<const UPackage*> StateTreeEditorModulePackage = UStateTreeEditorData::StaticClass()->GetOutermost();
+	const TNotNull<const UPackage*> CoreUObjectModulePackage = UObject::StaticClass()->GetOutermost();
+
+	return InStruct->IsInPackage(StateTreeModulePackage)
+		|| InStruct->IsInPackage(StateTreeEditorModulePackage)
+		|| InStruct->IsInPackage(CoreUObjectModulePackage);
+}
 /** Find the references that are needed by the asset. */
 class FArchiveReferencingPropertiesBase : public FArchiveUObject
 {
 public:
 	FArchiveReferencingPropertiesBase()
-		: StateTreeModulePackage(UStateTree::StaticClass()->GetOutermost())
-		, StateTreeEditorModulePackage(UStateTreeEditorData::StaticClass()->GetOutermost())
-		, CoreUObjectModulePackage(UObject::StaticClass()->GetOutermost())
 	{
 		ArIsObjectReferenceCollector = true;
 		ArIgnoreOuterRef = true;
@@ -95,18 +103,11 @@ public:
 		SetShouldSkipCompilingAssets(false);
 	}
 
-	bool IsSupportedObject(TNotNull<const UStruct*> Struct)
+	static bool IsSupportedObject(TNotNull<const UStruct*> Struct)
 	{
 		/** As an optimization, do not include basic structures like FVector and state tree internal types. */
-		return !Struct->IsInPackage(StateTreeModulePackage)
-			&& !Struct->IsInPackage(StateTreeEditorModulePackage)
-			&& !Struct->IsInPackage(CoreUObjectModulePackage);
+		return !IsStructCoreOrStateTreeInternal(Struct);
 	}
-
-private:
-	TNotNull<const UPackage*> StateTreeModulePackage;
-	TNotNull<const UPackage*> StateTreeEditorModulePackage;
-	TNotNull<const UPackage*> CoreUObjectModulePackage;
 };
 
 /** Find the references that are needed by the asset. */
@@ -218,9 +219,18 @@ public:
 	bool CompileInternalSynchronously(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog);
 	TOptional<bool> CompileIfNeededSynchronously(TNotNull<UStateTree*> StateTree);
 
+	void CacheEditorBindingExternalDependencies(TNotNull<UStateTreeEditorData*> InEditorData);
+
 private:
 	void AddToQueue_AnyThread(TNotNull<UStateTree*> InStateTree);
-	void UpdateBindingsInstanceStructsIfNeeded(TSet<const UStruct*>& Structs, TNotNull<UStateTreeEditorData*> EditorData);
+
+	/**
+	 * Fix up editor bindings when external Blueprint or UserDefinedStruct that an EditorData is dependent on got changed and reinstanced
+	 * For editor bindings fixup, we don't need to recompile. Editor bindings are in sync with compiled bindings(otherwise the compilation would have already been dirty). 
+	 * When a UDS changes or an UObject reinstanced, we perform fix up on editor bindings, and relink the compiled data, during which it will also fix up the compiled bindings. So compiled bindings are still in sync with editor bindings.
+	 * @param InChangedStructs changed User Defined Structs or reinstanced UObjects
+	 */
+	void UpdateEditorBindingsIfNeeded(TSet<const UStruct*>& InChangedStructs);
 
 	void GatherDependencies(TNotNull<UStateTree*> StateTree);
 	TSet<UStateTree*> GatherStateTreeDependencies_AnyThread(TNotNull<UStateTree*> StateTree) const;
@@ -234,7 +244,6 @@ private:
 	void ConditionalResetLastCompilationHash(TNotNull<UStateTree*> StateTree) const;
 	bool AllowQueuedCompilation(TNotNull<UStateTree*> StateTree) const;
 
-	void HandleStateTreeLoaded(TNotNull<UStateTree*> StateTree);
 	void HandleStateTreeCooking(TNotNull<UStateTree*> StateTree);
 	using FReplacementObjectMap = TMap<UObject*, UObject*>;
 	void HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
@@ -242,11 +251,29 @@ private:
 	void HandleEndPIE(bool bIsSimulating);
 	void HandleUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
 
+	void PurgeEditorBindingExternalDependencies();
+
 private:
 	FDelegateHandle ObjectsReinstancedHandle;
 	FDelegateHandle UserDefinedStructReinstancedHandle;
 	FDelegateHandle PreBeginPIEHandle;
 	FDelegateHandle EndPIEHandle;
+
+	struct FEditorBindingDependencies
+	{
+		using FTreeToDependencyMap = TMap<TObjectKey<const UStateTree>, TSet<TObjectKey<const UStruct>>>;
+		using FDependencyToTreeMap = TMap<TObjectKey<const UStruct>, TSet<TObjectKey<const UStateTree>>>;
+		FTreeToDependencyMap TreeToDependencyMap;
+		FDependencyToTreeMap DependencyToTreeMap;
+
+		static bool IsExternalDependency(TNotNull<const UStruct*> InStruct)
+		{
+			return IsStructCoreOrStateTreeInternal(InStruct) == false;
+		}
+	};
+
+	/** Dependencies that are state tree external, and not in core */
+	FEditorBindingDependencies EditorBindingExternalDependencies;
 
 	/** Referencee to dependencies. Generated with GatherDependencies and used when a dependencies is "recreated" (blueprint compilation). */
 	TMap<TObjectKey<UStateTree>, TSharedPtr<FStateTreeDependencies>> StateTreeToDependencies;
@@ -344,6 +371,47 @@ TOptional<bool> FCompilerManagerImpl::CompileIfNeededSynchronously(TNotNull<USta
 		return TOptional<bool>(bResult);
 	}
 	return {};
+}
+
+void FCompilerManagerImpl::CacheEditorBindingExternalDependencies(TNotNull<UStateTreeEditorData*> InEditorData)
+{
+	// For now, state tree asset only gets loaded on game thread and we don't use StrongObjPtr here.
+	check(IsInGameThread());
+
+	PurgeEditorBindingExternalDependencies();
+
+	const UStateTree* StateTree = InEditorData->GetTypedOuter<UStateTree>();
+	check(StateTree);
+
+	TSet<TObjectKey<const UStruct>>& CurrentExternalDependencies = EditorBindingExternalDependencies.TreeToDependencyMap.FindOrAdd(StateTree);
+
+	// Clean up registered dependencies
+	for (TObjectKey<const UStruct> DependentStruct : CurrentExternalDependencies)
+	{
+		TSet<TObjectKey<const UStateTree>>* Trees = EditorBindingExternalDependencies.DependencyToTreeMap.Find(DependentStruct);
+		check(Trees);
+
+		const int32 RemovedCnt = Trees->Remove(StateTree);
+		check(RemovedCnt == 1);
+		if (Trees->IsEmpty())
+		{
+			EditorBindingExternalDependencies.DependencyToTreeMap.Remove(DependentStruct);
+		}
+	}
+
+	CurrentExternalDependencies.Reset();
+	
+	const FStateTreeEditorPropertyBindings* EditorBindings = InEditorData->GetPropertyEditorBindings();
+	check(EditorBindings);
+
+	const TArray<TNotNull<const UStruct*>> NewExternalDependencies = EditorBindings->GatherDependenciesByPredicate(FEditorBindingDependencies::IsExternalDependency);
+	Algo::Copy(NewExternalDependencies, CurrentExternalDependencies, Algo::NoRef);
+
+	for (TObjectKey<const UStruct> DependentStruct : CurrentExternalDependencies)
+	{
+		TSet<TObjectKey<const UStateTree>>& Trees = EditorBindingExternalDependencies.DependencyToTreeMap.FindOrAdd(DependentStruct);
+		Trees.Emplace(StateTree);
+	}
 }
 
 void FCompilerManagerImpl::QueueForCompilation(TNotNull<UStateTree*> StateTree)
@@ -565,27 +633,74 @@ void FCompilerManagerImpl::CompileStateTree_AnyThread(TNotNull<UStateTree*> Stat
 	}
 }
 
-void FCompilerManagerImpl::UpdateBindingsInstanceStructsIfNeeded(TSet<const UStruct*>& Structs, TNotNull<UStateTreeEditorData*> EditorData)
+void FCompilerManagerImpl::UpdateEditorBindingsIfNeeded(TSet<const UStruct*>& InChangedStructs)
 {
-	bool bShouldUpdate = false;
-	EditorData->VisitAllNodes([&Structs, &bShouldUpdate](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
+	for (const UStruct* ChangedStruct : InChangedStructs)
+	{
+		if (const TSet<TObjectKey<const UStateTree>>* Trees = EditorBindingExternalDependencies.DependencyToTreeMap.Find(ChangedStruct))
 		{
-			if (Structs.Contains(Value.GetStruct()))
+			for (TObjectKey<const UStateTree> Tree : *Trees)
 			{
-				bShouldUpdate = true;
-				return EStateTreeVisitor::Break;
+				if (const UStateTree* TreePtr = Tree.ResolveObjectPtr())
+				{
+					UStateTreeEditorData* EditorDataPtr = Cast<UStateTreeEditorData>(TreePtr->EditorData);
+					check(EditorDataPtr);
+
+					FStateTreeEditorPropertyBindings* EditorBindings = EditorDataPtr->GetPropertyEditorBindings();
+					check(EditorBindings);
+
+					TMap<FGuid, const FStateTreeDataView> AllValues;
+					EditorDataPtr->GetAllStructValues(AllValues);
+
+					bool bAnyBindingChanged = false;
+
+					TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+					auto UpdateBindingPathIfNeeded = [&AllValues, &bAnyBindingChanged, &Indirections, ChangedStruct](FPropertyBindingPath& InBindingPath)
+						{
+							if (const FStateTreeDataView* StructValue = AllValues.Find(InBindingPath.GetStructID()))
+							{
+								constexpr FString* Error = nullptr;
+								constexpr bool bHandleRedirects = true;
+
+								// Will reset the last Indirections
+								if (InBindingPath.ResolveIndirectionsWithValue(*StructValue, Indirections, Error, bHandleRedirects))
+								{
+									if (FPropertyBindingPath::IndirectionsContainAnyStruct({ ChangedStruct }, Indirections))
+									{
+										const FPropertyBindingPath BindingPathBeforeUpdate = InBindingPath;
+										InBindingPath.UpdateSegmentsFromIndirections(Indirections);
+
+										bAnyBindingChanged |= (InBindingPath != BindingPathBeforeUpdate);
+									}
+								}
+							}
+						};
+
+					EditorBindings->ForEachMutableBinding([&UpdateBindingPathIfNeeded](FPropertyBindingBinding& Binding)
+						{
+							UpdateBindingPathIfNeeded(Binding.GetMutableSourcePath());
+						});
+
+					const UPackage* Package = EditorDataPtr->GetPackage();
+					check(Package);
+
+					// During object re-instancing, blueprint intentionally un-dirtied packages that were not dirty before the process but got dirtied during the process. This is to prevent dirtying assets on load.
+					// During load, bindings either will fail to resolve indirections, or are already up to date. So no package dirtying will happen during load.
+					// Outside loading phase, we need to defer dirtying the package to next frame to work around the blueprint mechanism.
+					// Object re-instancing is not transactable. We call this function when a UDS change is undone/redone. It is expected that a dirty package remains dirty after a UDS change is undone.
+					if (!Package->IsDirty() && bAnyBindingChanged)
+					{
+						ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakEditorData = TWeakObjectPtr<UStateTreeEditorData>(EditorDataPtr)]()
+						{
+							if (UStateTreeEditorData* EditorDataPtr = WeakEditorData.Get())
+							{
+								EditorDataPtr->MarkPackageDirty();
+							}
+						});
+					}
+				}
 			}
-			return EStateTreeVisitor::Continue;
-		});
-
-	if (!bShouldUpdate)
-	{
-		bShouldUpdate = EditorData->GetEditorPropertyBindings()->ContainsAnyStruct(Structs);
-	}
-
-	if (bShouldUpdate)
-	{
-		EditorData->UpdateBindingsInstanceStructs();
+		}
 	}
 }
 
@@ -654,6 +769,8 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 		}
 	}
 
+	UpdateEditorBindingsIfNeeded(StructsToBeReplaced);
+
 	if (bUseDependenciesToTriggerCompilation)
 	{
 		TArray<TNotNull<UStateTree*>, TInlineAllocator<8>> StateTreeToLink;
@@ -709,12 +826,6 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 	}
 	else
 	{
-		for (TObjectIterator<UStateTreeEditorData> It; It; ++It)
-		{
-			UStateTreeEditorData* StateTreeEditorData = *It;
-			UpdateBindingsInstanceStructsIfNeeded(StructsToBeReplaced, StateTreeEditorData);
-		}
-
 		for (TObjectIterator<UStateTree> It; It; ++It)
 		{
 			UStateTree* StateTree = *It;
@@ -776,7 +887,12 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 
 void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct)
 {
-	if (UE::StateTree::Compiler::Private::bUseDependenciesToTriggerCompilation)
+	TSet<const UStruct*> Structs;
+	Structs.Add(&UserDefinedStruct);
+
+	UpdateEditorBindingsIfNeeded(Structs);
+
+	if (bUseDependenciesToTriggerCompilation)
 	{
 		TSet<TNotNull<UStateTree*>> StateTreeToLink;
 		const FObjectKey StructToReplacedKey = &UserDefinedStruct;
@@ -803,15 +919,6 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 	}
 	else
 	{
-		TSet<const UStruct*> Structs;
-		Structs.Add(&UserDefinedStruct);
-
-		for (TObjectIterator<UStateTreeEditorData> It; It; ++It)
-		{
-			UStateTreeEditorData* StateTreeEditorData = *It;
-			UpdateBindingsInstanceStructsIfNeeded(Structs, StateTreeEditorData);
-		}
-
 		for (TObjectIterator<UStateTree> It; It; ++It)
 		{
 			UStateTree* StateTree = *It;
@@ -825,6 +932,34 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 			}
 		}
 	}
+}
+
+void FCompilerManagerImpl::PurgeEditorBindingExternalDependencies()
+{
+	auto PurgeImpl = []<typename MapType>(MapType& InMap)
+		requires std::is_same_v<MapType, FEditorBindingDependencies::FDependencyToTreeMap> || std::is_same_v<MapType, FEditorBindingDependencies::FTreeToDependencyMap>
+	{
+		for (auto MapIt = InMap.CreateIterator(); MapIt; ++MapIt)
+		{
+			if (!MapIt->Key.ResolveObjectPtr())
+			{
+				MapIt.RemoveCurrent();
+			}
+			else
+			{
+				for (auto SetIt = MapIt->Value.CreateIterator(); SetIt; ++SetIt)
+				{
+					if (!SetIt->ResolveObjectPtr())
+					{
+						SetIt.RemoveCurrent();
+					}
+				}
+			}
+		}
+	};
+
+	PurgeImpl(EditorBindingExternalDependencies.TreeToDependencyMap);
+	PurgeImpl(EditorBindingExternalDependencies.DependencyToTreeMap);
 }
 
 void FCompilerManagerImpl::GatherDependencies(TNotNull<UStateTree*> StateTree)
@@ -900,7 +1035,7 @@ void FCompilerManagerImpl::GatherDependencies(TNotNull<UStateTree*> StateTree)
 		{
 			TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
 			EditorData->GetAllStructValues(AllStructValues);
-			auto AddBindingPathDependencies = [&AddDependency , &AllStructValues](const FPropertyBindingPath& PropertyPath)
+			auto AddBindingPathDependencies = [&AddDependency, &AllStructValues](const FPropertyBindingPath& PropertyPath)
 				{
 					const FPropertyBindingDataView* FoundStruct = AllStructValues.Find(PropertyPath.GetStructID());
 					if (FoundStruct)
@@ -915,7 +1050,8 @@ void FCompilerManagerImpl::GatherDependencies(TNotNull<UStateTree*> StateTree)
 								{
 									AddDependency(Indirection.GetInstanceStruct(), FStateTreeDependencies::EDependencyType::DT_Link);
 								}
-								else if (Indirection.GetContainerStruct())
+
+								if (Indirection.GetContainerStruct())
 								{
 									AddDependency(Indirection.GetContainerStruct(), FStateTreeDependencies::EDependencyType::DT_Link);
 								}
@@ -1072,5 +1208,13 @@ TOptional<bool> FCompilerManager::CompileIfNeededSynchronously(TNotNull<UStateTr
 	return {};
 }
 
+void FCompilerManager::CacheEditorBindingExternalDependencies(TNotNull<UStateTreeEditorData*> EditorData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCompilerManager::CacheEditorBindingExternalDependencies)
+	if (ensureMsgf(Private::CompilerManagerImpl.IsValid(), TEXT("Can't compile the asset when the module is not available.")))
+	{
+		return Private::CompilerManagerImpl->CacheEditorBindingExternalDependencies(EditorData);
+	}
+}
 } // UE::StateTree::Compiler
 

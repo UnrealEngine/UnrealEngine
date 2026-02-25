@@ -11,6 +11,8 @@
 #include "PropertyBindingPath.h"
 #endif // WITH_EDITOR
 
+#include "Algo/Copy.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBindingBindingCollection)
 
 #if WITH_EDITOR
@@ -193,31 +195,22 @@ void FPropertyBindingBindingCollection::GetBindingsFor(const FGuid InStructID, T
 	});
 }
 
-void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs)
+void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs, EInvalidBindingCriteria InCriteria)
 {
 	const UObject* LogOwner = GetLogOwner();
 	// first pass, we remove invalid ones
-	RemoveBindingsInternal([LogOwner, InValidStructs](const FPropertyBindingBinding& Binding)
+	RemoveBindingsInternal([LogOwner, InValidStructs, InCriteria](const FPropertyBindingBinding& Binding)
 		{
-			// Remove binding if it's target struct has been removed
-			if (!InValidStructs.Contains(Binding.GetTargetPath().GetStructID()))
-			{
-				// Remove
-				return true;
-			}
-
-			// Target path should always have at least one segment (copy bind directly on a target struct/object is not allowed). 
-			if (Binding.GetTargetPath().IsPathEmpty())
-			{
-				return true;
-			}
-
 			constexpr bool bHandleRedirects = true;
 
-			// Remove binding if path containing instanced indirections (e.g. instance struct or object) cannot be resolved.
 			{
 				const FPropertyBindingDataView* SourceValue = InValidStructs.Find(Binding.GetSourcePath().GetStructID());
-				if (SourceValue && SourceValue->IsValid())
+				if (EnumHasAnyFlags(InCriteria, EInvalidBindingCriteria::RemoveMissingSourceStruct) && (!SourceValue || !SourceValue->IsValid()))
+				{
+					return true;
+				}
+
+				if (EnumHasAnyFlags(InCriteria, EInvalidBindingCriteria::RemoveFailedToResolveSourcePath) && SourceValue && SourceValue->IsValid())
 				{
 					FString Error;
 					TArray<FPropertyBindingPathIndirection> Indirections;
@@ -233,16 +226,30 @@ void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, 
 			}
 			
 			{
-				const FPropertyBindingDataView TargetValue = InValidStructs.FindChecked(Binding.GetTargetPath().GetStructID());
-				FString Error;
-				TArray<FPropertyBindingPathIndirection> Indirections;
-				if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(TargetValue, Indirections, &Error, bHandleRedirects))
+				const FPropertyBindingDataView* TargetValue = InValidStructs.Find(Binding.GetTargetPath().GetStructID());
+				if (EnumHasAnyFlags(InCriteria, EInvalidBindingCriteria::RemoveMissingTargetStruct) &&(!TargetValue || !TargetValue->IsValid()))
 				{
-					PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("Removing binding from '%s' because target path '%s' cannot be resolved: %s"),
-						*GetPathNameSafe(LogOwner), *Binding.GetTargetPath().ToString(), *Error);
-
-					// Remove
 					return true;
+				}
+
+				if (EnumHasAnyFlags(InCriteria, EInvalidBindingCriteria::RemoveFailedToResolveTargetPath) && TargetValue && TargetValue->IsValid())
+				{
+					// Target path should always have at least one segment (copy bind directly on a target struct/object is not allowed). 
+					if (Binding.GetTargetPath().IsPathEmpty())
+					{
+						return true;
+					}
+
+					FString Error;
+					TArray<FPropertyBindingPathIndirection> Indirections;
+					if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(*TargetValue, Indirections, &Error, bHandleRedirects))
+					{
+						PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("Removing binding from '%s' because target path '%s' cannot be resolved: %s"),
+							*GetPathNameSafe(LogOwner), *Binding.GetTargetPath().ToString(), *Error);
+
+						// Remove
+						return true;
+					}
 				}
 			}
 
@@ -1400,34 +1407,59 @@ bool FPropertyBindingBindingCollection::ContainsAnyStruct(const TSet<const UStru
 		}
 	}
 
-	auto PathContainsStruct = [&InStructs](const FPropertyBindingPath& PropertyPath)
-	{
-		for (const FPropertyBindingPathSegment& Segment : PropertyPath.GetSegments())
-		{
-			if (InStructs.Contains(Segment.GetInstanceStruct()))
-			{
-				return true;
-			}
-		}
-		return false;
-	};
-
+	// @todo: at runtime, we won't be able to check any Container Struct.
+	// Ex: we are able to check Container Structs for FStateTreeEditorPropertyBindings but not FStateTreePropertyBindings 
 	bool bPathContainsStruct = false;
-	VisitBindings([PathContainsStruct, &bPathContainsStruct](const FPropertyBindingBinding& Binding)
-		{
-			if (PathContainsStruct(Binding.GetSourcePath()))
-			{
-				bPathContainsStruct = true;
-				return EVisitResult::Break;
-			}
 
-			if (PathContainsStruct(Binding.GetTargetPath()))
+	TArray<const UStruct*> StructsArray;
+	StructsArray.Reserve(InStructs.Num());
+	Algo::Copy(InStructs, StructsArray, Algo::NoRef);
+
+#if WITH_EDITOR
+	if (const IPropertyBindingBindingCollectionOwner* BindingsOwnerPtr = GetBindingsOwner())
+	{
+		VisitBindings([&bPathContainsStruct, &BindingsOwnerPtr, &StructsArray](const FPropertyBindingBinding& Binding)
 			{
-				bPathContainsStruct = true;
-				return EVisitResult::Break;
-			}
-			return EVisitResult::Continue;
-		});
+				FPropertyBindingDataView SourceDataView;
+				BindingsOwnerPtr->GetBindingDataViewByID(Binding.GetSourcePath().GetStructID(), SourceDataView);
+				if (Binding.GetSourcePath().ContainsAnyStructWithValue(StructsArray, SourceDataView))
+				{
+					bPathContainsStruct = true;
+					return EVisitResult::Break;
+				}
+
+				FPropertyBindingDataView TargetDataView;
+				BindingsOwnerPtr->GetBindingDataViewByID(Binding.GetTargetPath().GetStructID(), TargetDataView);
+				if (Binding.GetTargetPath().ContainsAnyStructWithValue(StructsArray, TargetDataView))
+				{
+					bPathContainsStruct = true;
+					return EVisitResult::Break;
+				}
+
+				return EVisitResult::Continue;
+			});
+	}
+	else
+#endif //WITH_EDITOR
+	{
+		VisitBindings([&bPathContainsStruct, &StructsArray](const FPropertyBindingBinding& Binding)
+			{
+				if (Binding.GetSourcePath().ContainsAnyStruct(StructsArray))
+				{
+					bPathContainsStruct = true;
+					return EVisitResult::Break;
+				}
+
+				if (Binding.GetTargetPath().ContainsAnyStruct(StructsArray))
+				{
+					bPathContainsStruct = true;
+					return EVisitResult::Break;
+				}
+
+				return EVisitResult::Continue;
+			});
+	}
+
 	return bPathContainsStruct;
 }
 

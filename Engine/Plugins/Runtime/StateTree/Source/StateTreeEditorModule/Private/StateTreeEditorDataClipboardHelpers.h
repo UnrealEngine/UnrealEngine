@@ -23,8 +23,6 @@ void ExportTextAsClipboardEditorData(const FClipboardEditorData& InClipboardEdit
 bool ImportTextAsClipboardEditorData(const UScriptStruct* InTargetType, TNotNull<UStateTreeEditorData*> InTargetTree, TNotNull<UObject*> InOwner,
                                      FClipboardEditorData& OutClipboardEditorData, bool bProcessBuffer = true);
 
-void RemoveInvalidBindings(TNotNull<UStateTreeEditorData*> InEditorData);
-
 void AddErrorNotification(const FText& InText, float InExpiredDuration = 5.f);
 
 USTRUCT()

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeEditorPropertyBindings.h"
+
+#include "Algo/Copy.h"
 #include "StateTreePropertyBindingCompiler.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreePropertyFunctionBase.h"
@@ -58,6 +60,43 @@ const FStateTreePropertyPathBinding* FStateTreeEditorPropertyBindings::AddOutput
 	}
 
 	return nullptr;
+}
+
+bool FStateTreeEditorPropertyBindings::IsDependentOn(TConstArrayView<UStruct*> InStructsDependedOn) const
+{
+	for (const UStruct* Struct : InStructsDependedOn)
+	{
+		if (CachedDependencies.Contains(Struct))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+TArray<TNotNull<const UStruct*>> FStateTreeEditorPropertyBindings::GatherDependencies() const
+{
+	TArray<TNotNull<const UStruct*>> DependentStructs;
+	DependentStructs.Reserve(CachedDependencies.Num());
+
+	for (const TObjectKey<const UStruct> StructObjectKey : CachedDependencies)
+	{
+		if (const UStruct* Struct = StructObjectKey.ResolveObjectPtr())
+		{
+			DependentStructs.Emplace(Struct);
+		}
+	}
+
+	return DependentStructs;
+}
+
+void FStateTreeEditorPropertyBindings::CacheDependency(const TConstArrayView<TNotNull<const UStruct*>> InDependentStructs)
+{
+	CachedDependencies.Reset();
+	CachedDependencies.Reserve(InDependentStructs.Num());
+
+	Algo::Copy(InDependentStructs, CachedDependencies, Algo::NoRef);
 }
 
 FPropertyBindingBinding* FStateTreeEditorPropertyBindings::AddBindingInternal(const FPropertyBindingPath& InSourcePath

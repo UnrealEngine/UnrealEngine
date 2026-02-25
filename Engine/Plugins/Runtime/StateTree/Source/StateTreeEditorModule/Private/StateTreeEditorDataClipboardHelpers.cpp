@@ -68,16 +68,6 @@ bool ImportTextAsClipboardEditorData(const UScriptStruct* InTargetType, TNotNull
 	return !bProcessBuffer || OutClipboardEditorData.IsValid();
 }
 
-void RemoveInvalidBindings(TNotNull<UStateTreeEditorData*> InEditorData)
-{
-	if (FStateTreeEditorPropertyBindings* Bindings = InEditorData->GetPropertyEditorBindings())
-	{
-		TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
-		InEditorData->GetAllStructValues(AllStructValues);
-		Bindings->RemoveInvalidBindings(AllStructValues);
-	}
-}
-
 void AddErrorNotification(const FText& InText, float InExpiredDuration)
 {
 	FNotificationInfo NotificationInfo(FText::GetEmpty());

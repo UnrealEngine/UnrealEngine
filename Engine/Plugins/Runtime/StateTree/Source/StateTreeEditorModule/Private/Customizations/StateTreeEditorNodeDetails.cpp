@@ -2271,7 +2271,7 @@ void FStateTreeEditorNodeDetails::OnDeleteNode() const
 
 			ParentArrayProperty->DeleteItem(Index);
 
-			UE::StateTreeEditor::RemoveInvalidBindings(EditorDataPtr);
+			EditorDataPtr->RemoveInvalidBindings();
 		}
 	}
 }
@@ -2290,7 +2290,7 @@ void FStateTreeEditorNodeDetails::OnDeleteAllNodes() const
 
 				ArrayHandle->EmptyArray();
 
-				UE::StateTreeEditor::RemoveInvalidBindings(EditorDataPtr);
+				EditorDataPtr->RemoveInvalidBindings();
 			}
 		}
 	}

@@ -94,12 +94,18 @@ bool FPropertyBindingPath::UpdateSegments(const UStruct* BaseStruct, FString* Ou
 
 bool FPropertyBindingPath::UpdateSegmentsFromValue(const FPropertyBindingDataView BaseValueView, FString* OutError)
 {
-	TArray<FPropertyBindingPathIndirection> Indirections;
-	if (!ResolveIndirectionsWithValue(BaseValueView, Indirections, OutError, /*bHandleRedirects*/true))
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+	if (ResolveIndirectionsWithValue(BaseValueView, Indirections, OutError, /*bHandleRedirects*/true))
 	{
-		return false;
+		UpdateSegmentsFromIndirections(Indirections);
+		return true;
 	}
+	
+	return false;
+}
 
+void FPropertyBindingPath::UpdateSegmentsFromIndirections(const TConstArrayView<FPropertyBindingPathIndirection>& Indirections)
+{
 	for (const FPropertyBindingPathIndirection& Indirection : Indirections)
 	{
 		FPropertyBindingPathSegment& Segment = Segments[Indirection.PathSegmentIndex];
@@ -123,10 +129,56 @@ bool FPropertyBindingPath::UpdateSegmentsFromValue(const FPropertyBindingDataVie
 			Segment.SetName(Indirection.GetRedirectedName());
 		}
 		Segment.SetPropertyGuid(Indirection.GetPropertyGuid());
+		if (!Indirection.GetDisplayName().IsNone())
+		{
+			Segment.SetDisplayName(Indirection.GetDisplayName());
+		}
 #endif
 	}
+}
 
-	return true;
+bool FPropertyBindingPath::ContainsAnyStruct(TConstArrayView<const UStruct*> InStructs) const
+{
+	for (const FPropertyBindingPathSegment& Segment : Segments)
+	{
+		if (InStructs.Contains(Segment.GetInstanceStruct()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FPropertyBindingPath::ContainsAnyStruct(TConstArrayView<const UStruct*> InStructs, const UStruct* BaseStruct) const
+{
+	return ContainsAnyStructWithValue(InStructs, FPropertyBindingDataView(BaseStruct, nullptr));
+}
+
+bool FPropertyBindingPath::ContainsAnyStructWithValue(TConstArrayView<const UStruct*> InStructs, const FPropertyBindingDataView BaseValueView) const
+{
+	constexpr bool bHandleRedirects = true;
+	constexpr FString* Error = nullptr;
+	// Check for any of the structs found so far even if it failed to resolve
+	constexpr bool bResetIndirectionsIfFailed = false;
+
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+	ResolveIndirectionsWithValue(BaseValueView, Indirections, Error, bHandleRedirects, bResetIndirectionsIfFailed);
+
+	return IndirectionsContainAnyStruct(InStructs, Indirections);
+}
+
+bool FPropertyBindingPath::IndirectionsContainAnyStruct(TConstArrayView<const UStruct*> InStructs, const TConstArrayView<FPropertyBindingPathIndirection> Indirections)
+{
+	for (const FPropertyBindingPathIndirection& Indirection : Indirections)
+	{
+		if (InStructs.Contains(Indirection.GetInstanceStruct()) || InStructs.Contains(Indirection.GetContainerStruct()))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCHAR* HighlightPrefix, const TCHAR* HighlightPostfix, const bool bOutputInstances, const int32 FirstSegment) const
@@ -151,19 +203,9 @@ FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCH
 		}
 
 #if WITH_EDITORONLY_DATA
-		const UStruct* ParentInstanceStruct = Segment.GetIndex() > 0 ? Segments[Segment.GetIndex() - 1].GetInstanceStruct() : nullptr;
-		if (const UUserDefinedStruct* ParentUserDefinedStruct = Cast<const UUserDefinedStruct>(ParentInstanceStruct))
+		if (!Segment->GetDisplayName().IsNone())
 		{
-			// Find friendly names for UDS properties (the property name itself has hash in it). 
-			const FString FriendlyName = FStructureEditorUtils::GetVariableFriendlyName(ParentUserDefinedStruct, Segment->GetPropertyGuid());
-			if (!FriendlyName.IsEmpty())
-			{
-				Result << FriendlyName;
-			}
-			else
-			{
-				Result << Segment->GetName();
-			}
+			Result << Segment->GetDisplayName();
 		}
 		else
 #endif // WITH_EDITORONLY_DATA
@@ -241,6 +283,16 @@ bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct,
 template<typename Allocator>
 bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
+	auto GetAuthoritativeStruct = [](const UStruct* InStruct)->const UStruct*
+		{
+			if (const UClass* Class = Cast<UClass>(InStruct))
+			{
+				return Class->GetAuthoritativeClass();
+			}
+
+			return InStruct;
+		};
+
 	OutIndirections.Reset();
 	if (OutError)
 	{
@@ -279,6 +331,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		const bool bWithValue = CurrentAddress != nullptr;
 
 #if WITH_EDITORONLY_DATA
+		FName DisplayName = Segment->GetDisplayName();
 		FName RedirectedName;
 		FGuid PropertyGuid = Segment->GetPropertyGuid();
 
@@ -324,6 +377,18 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		if (!Property)
 		{
 			Property = CurrentStruct->CustomFindProperty(PropertyName);
+
+#if WITH_EDITORONLY_DATA
+			if(!Property && !DisplayName.IsNone())
+			{
+				Property = CurrentStruct->CustomFindProperty(DisplayName);
+			}
+#endif // WITH_EDITORONLY_DATA
+
+			if (Property)
+			{
+				PropertyName = Property->GetFName();
+			}
 		}
 
 		if (!Property)
@@ -349,6 +414,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		{
 			PropertyGuid = CurrentStruct->FindPropertyGuidFromName(PropertyName);
 		}
+		DisplayName = FName(Property->GetDisplayNameText().ToString());
 #endif // WITH_EDITORONLY_DATA
 
 		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
@@ -371,6 +437,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 #if WITH_EDITORONLY_DATA
 			Indirection.RedirectedName = RedirectedName;
 			Indirection.PropertyGuid = PropertyGuid;
+			Indirection.DisplayName = DisplayName;
 #endif
 
 			ArrayIndex = INDEX_NONE;
@@ -439,6 +506,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 #if WITH_EDITORONLY_DATA
 		Indirection.RedirectedName = RedirectedName;
 		Indirection.PropertyGuid = PropertyGuid;
+		Indirection.DisplayName = DisplayName;
 #endif
 		const bool bLastSegment = Segment.GetIndex() == (Segments.Num() - 1);
 
@@ -452,7 +520,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					// The property path is pointing into the instanced struct, it must be present.
 					// @TODO:	We could potentially check the BaseStruct metadata in editor (for similar behavior as objects)
 					//			Omitting for now to have matching functionality in editor and runtime.
-					auto SetStructInstanceIndirection = [this, bResetIndirectionsIfFailed, &CurrentAddress, &CurrentStruct, &Indirection, &OutError, &OutIndirections]
+					auto SetStructInstanceIndirection = [&GetAuthoritativeStruct, this, bResetIndirectionsIfFailed, &CurrentAddress, &CurrentStruct, &Indirection, &OutError, &OutIndirections]
 						(const UScriptStruct* ScriptStruct, const uint8* StructMemory, const int32 SegmentIndex, const UStruct* SegmentScriptStruct)
 						{
 							if (ScriptStruct == nullptr || StructMemory == nullptr)
@@ -472,7 +540,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 							}
 
 							CurrentAddress = StructMemory;
-							CurrentStruct = ScriptStruct;
+							CurrentStruct = GetAuthoritativeStruct(ScriptStruct);
 							Indirection.InstanceStruct = CurrentStruct;
 							Indirection.ArrayIndex = INDEX_NONE;
 							return true;
@@ -520,13 +588,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 				{
 					if (Segment->GetInstanceStruct())
 					{
-						CurrentStruct = Segment->GetInstanceStruct();
+						CurrentStruct = GetAuthoritativeStruct(Segment->GetInstanceStruct());
 						Indirection.InstanceStruct = CurrentStruct;
 						Indirection.AccessType = Segment->GetInstancedStructAccessType();
 					}
 					else
 					{
-						CurrentStruct = StructProperty->Struct;
+						CurrentStruct = GetAuthoritativeStruct(StructProperty->Struct);
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::Offset;
 					}
 				}
@@ -541,13 +609,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					// The property path is pointing into the object, if the object is present use it's specific type, otherwise use the type of the pointer.
 					if (Object)
 					{
-						CurrentStruct = Object->GetClass();
+						CurrentStruct = GetAuthoritativeStruct(Object->GetClass());
 						Indirection.InstanceStruct = CurrentStruct;
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::ObjectInstance;
 					}
 					else
 					{
-						CurrentStruct = ObjectProperty->PropertyClass;
+						CurrentStruct = GetAuthoritativeStruct(ObjectProperty->PropertyClass);
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::Object;
 					}
 				}
@@ -555,13 +623,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 				{
 					if (Segment->GetInstanceStruct())
 					{
-						CurrentStruct = Segment->GetInstanceStruct();
+						CurrentStruct = GetAuthoritativeStruct(Segment->GetInstanceStruct());
 						Indirection.InstanceStruct = CurrentStruct;
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::ObjectInstance;
 					}
 					else
 					{
-						CurrentStruct = ObjectProperty->PropertyClass;
+						CurrentStruct = GetAuthoritativeStruct(ObjectProperty->PropertyClass);
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::Object;
 					}
 				}
@@ -577,13 +645,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 
 					if (Object)
 					{
-						CurrentStruct = Object->GetClass();
+						CurrentStruct = GetAuthoritativeStruct(Object->GetClass());
 						Indirection.InstanceStruct = CurrentStruct;
 					}
 				}
 				else
 				{
-					CurrentStruct = WeakObjectProperty->PropertyClass;
+					CurrentStruct = GetAuthoritativeStruct(WeakObjectProperty->PropertyClass);
 				}
 
 				Indirection.AccessType = EPropertyBindingPropertyAccessType::WeakObject;
@@ -599,13 +667,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 
 					if (Object)
 					{
-						CurrentStruct = Object->GetClass();
+						CurrentStruct = GetAuthoritativeStruct(Object->GetClass());
 						Indirection.InstanceStruct = CurrentStruct;
 					}
 				}
 				else
 				{
-					CurrentStruct = SoftObjectProperty->PropertyClass;
+					CurrentStruct = GetAuthoritativeStruct(SoftObjectProperty->PropertyClass);
 				}
 
 				Indirection.AccessType = EPropertyBindingPropertyAccessType::SoftObject;

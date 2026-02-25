@@ -21,9 +21,10 @@
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 
 #if WITH_EDITOR
-#include "StructUtilsDelegates.h"
 #include "StructUtils/UserDefinedStruct.h"
 #endif
+
+#include "StateTreeDelegatesInternal.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorData)
 
@@ -37,6 +38,17 @@ namespace UE::StateTree::Editor
 		TEXT("Enable binding from enter condition, utility/consideration and state argument to bind to task instance data.\n")
 		TEXT("The task instance data is only available once the transition is completed.")
 		TEXT("A parent state can enter a child state during state selection (before the transition completes).")
+	);
+
+	FAutoConsoleVariable CVarAutoRemoveSourcePathInvalidPropertyBindings(
+		TEXT("StateTree.Editor.AutoRemoveSourcePathInvalidEditorBindings"),
+		true,
+		TEXT("If set to true, EditorBindings whose source path does not resolve anymore,")
+		TEXT("will be automatically removed when the asset is loaded, when the users authors in the editor,")
+		TEXT("when state tree gets compiled.\n")
+		TEXT("If set to false, the compilation will fail and the user will be notified and be responsible for which binding is invalid and fixing them.\n")
+		TEXT("Note that missing target struct or failed to resolve target binding path bindings will always be removed automatically.")
+		TEXT("Note that missing source struct bindings will never be removed automatically.")
 	);
 
 	const FString GlobalStateName(TEXT("Global"));
@@ -132,7 +144,7 @@ void UStateTreeEditorData::OnParametersChanged(const UStateTree& StateTree)
 	{
 		if (OwnerStateTree == &StateTree)
 		{
-			UpdateBindingsInstanceStructs();
+			UpdateBindings();
 		}
 	}
 }
@@ -143,7 +155,10 @@ void UStateTreeEditorData::OnStateParametersChanged(const UStateTree& StateTree,
 	{
 		if (OwnerStateTree == &StateTree)
 		{
-			UpdateBindingsInstanceStructs();
+			if (UStateTreeState* State = GetMutableStateByID(StateID))
+			{
+				UpdateBindings();
+			}
 		}
 	}
 }
@@ -188,7 +203,10 @@ void UStateTreeEditorData::PostLoad()
 	ReparentStates();
 	FixObjectNodes();
 	FixDuplicateIDs();
-	UpdateBindingsInstanceStructs();
+
+	RemoveInvalidBindings();
+
+	UpdateBindings();
 }
 
 void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -277,10 +295,7 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 			if (MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Evaluators)
 				|| MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks))
 			{
-				TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
-				GetAllStructValues(AllStructValues);
-				Modify();
-				EditorBindings.RemoveInvalidBindings(AllStructValues);
+				RemoveInvalidBindings();
 			}
 		}
 
@@ -1050,11 +1065,6 @@ void UStateTreeEditorData::FixDuplicateIDs()
 		
 		return EStateTreeVisitor::Continue;
 	});
-
-	// It is possible that the user has changed the node type so some of the bindings might not make sense anymore, clean them up.
-	TMap<FGuid, const FPropertyBindingDataView> AllValues;
-	GetAllStructValues(AllValues);
-	EditorBindings.RemoveInvalidBindings(AllValues);
 }
 
 void UStateTreeEditorData::DuplicateIDs()
@@ -1149,22 +1159,72 @@ void UStateTreeEditorData::DuplicateIDs()
 	}
 }
 
-void UStateTreeEditorData::UpdateBindingsInstanceStructs()
+void UStateTreeEditorData::UpdateBindings()
 {
 	TMap<FGuid, const FStateTreeDataView> AllValues;
 	GetAllStructValues(AllValues);
+
+	TArray<TNotNull<const UStruct*>, TInlineAllocator<32>> BindingsDependentStructs;
+
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+
+	auto UpdateBindingPathAndAddDependencies = [&AllValues, &Indirections, &BindingsDependentStructs](FPropertyBindingPath& InBindingPath)
+		{
+			constexpr bool bHandleRedirects = true;
+			constexpr FString* Error = nullptr;
+
+			// For failed to resolve bindings, we need to log dependency on structs found so far
+			constexpr bool bResetIndirectionsIfFailed = false;
+
+			if (AllValues.Contains(InBindingPath.GetStructID()))
+			{
+				// Will reset Indirection 
+				if (InBindingPath.ResolveIndirectionsWithValue(AllValues[InBindingPath.GetStructID()], Indirections, Error, bHandleRedirects, bResetIndirectionsIfFailed))
+				{
+					InBindingPath.UpdateSegmentsFromIndirections(Indirections);
+				}
+
+				for (const FPropertyBindingPathIndirection& Indirection : Indirections)
+				{
+					if (const UStruct* InstanceStruct = Indirection.GetInstanceStruct())
+					{
+						BindingsDependentStructs.Emplace(InstanceStruct);
+					}
+
+					if (const UStruct* ContainerStruct = Indirection.GetContainerStruct())
+					{
+						BindingsDependentStructs.Emplace(ContainerStruct);
+					}
+				}
+			}
+		};
+
 	for (FPropertyBindingBinding& Binding : EditorBindings.GetMutableBindings())
 	{
-		if (AllValues.Contains(Binding.GetSourcePath().GetStructID()))
-		{
-			Binding.GetMutableSourcePath().UpdateSegmentsFromValue(AllValues[Binding.GetSourcePath().GetStructID()]);
-		}
-
-		if (AllValues.Contains(Binding.GetTargetPath().GetStructID()))
-		{
-			Binding.GetMutableTargetPath().UpdateSegmentsFromValue(AllValues[Binding.GetTargetPath().GetStructID()]);
-		}
+		UpdateBindingPathAndAddDependencies(Binding.GetMutableSourcePath());
+		UpdateBindingPathAndAddDependencies(Binding.GetMutableTargetPath());
 	}
+
+	EditorBindings.CacheDependency(BindingsDependentStructs);
+
+	UE::StateTree::Delegates::Private::OnStateTreeEditorBindingUpdated.ExecuteIfBound(this);
+}
+
+void UStateTreeEditorData::RemoveInvalidBindings()
+{
+	TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
+	GetAllStructValues(AllStructValues);
+
+	FPropertyBindingBindingCollection::EInvalidBindingCriteria Criteria = 
+		FPropertyBindingBindingCollection::EInvalidBindingCriteria::RemoveMissingTargetStruct
+		| FPropertyBindingBindingCollection::EInvalidBindingCriteria::RemoveFailedToResolveTargetPath;
+
+	if (UE::StateTree::Editor::CVarAutoRemoveSourcePathInvalidPropertyBindings->GetBool())
+	{
+		Criteria |= FPropertyBindingBindingCollection::EInvalidBindingCriteria::RemoveFailedToResolveSourcePath;
+	}
+
+	EditorBindings.RemoveInvalidBindings(AllStructValues, Criteria);
 }
 
 void UStateTreeEditorData::CallPostLoadOnNodes()

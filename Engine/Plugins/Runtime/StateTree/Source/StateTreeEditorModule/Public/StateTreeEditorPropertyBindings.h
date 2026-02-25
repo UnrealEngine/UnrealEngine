@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/Interface.h"
+#include "UObject/ObjectKey.h"
 #include "PropertyBindingExtension.h"
 #include "PropertyBindingBindingCollectionOwner.h"
 #include "StateTreePropertyBindings.h"
@@ -72,6 +73,43 @@ struct FStateTreeEditorPropertyBindings : public FPropertyBindingBindingCollecti
 	 */
 	UE_API const FStateTreePropertyPathBinding* AddOutputBinding(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath);
 
+         /**
+	 * Check if any editor binding is dependent on any of the structs
+	 * @param InStructsDependedOn Structs to check if any editor binding is dependent on
+	 * @return true if any editor binding is dependent on any of the passed in structs
+	 */
+	UE_API bool IsDependentOn(TConstArrayView<UStruct*> InStructsDependedOn) const;
+
+	/**
+	 * Collect all the structs that this editor bindings are dependent on
+	 */
+	UE_API TArray<TNotNull<const UStruct*>> GatherDependencies() const;
+
+	template<typename Predicate>
+	TArray<TNotNull<const UStruct*>> GatherDependenciesByPredicate(Predicate Pred) const
+	{
+		TArray<TNotNull<const UStruct*>> DependentStructs;
+		DependentStructs.Reserve(CachedDependencies.Num());
+
+		for (const TObjectKey<const UStruct> StructObjectKey : CachedDependencies)
+		{
+			if (const UStruct* Struct = StructObjectKey.ResolveObjectPtr())
+			{
+				if (::Invoke(Pred, Struct))
+				{
+					DependentStructs.Emplace(Struct);
+				}
+			}
+		}
+
+		return DependentStructs;
+	}
+
+	/**
+	 * Set Dependency for Editor Bindings
+	 * @param InDependentStructs Structs editor bindings are dependent on
+	 */
+	UE_API void CacheDependency(const TConstArrayView<TNotNull<const UStruct*>> InDependentStructs);
 protected:
 	//~ Begin FPropertyBindingBindingCollection overrides
 	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
@@ -84,6 +122,8 @@ protected:
 private:
 	UPROPERTY()
 	TArray<FStateTreePropertyPathBinding> PropertyBindings;
+
+	TSet<TObjectKey<const UStruct>> CachedDependencies;
 };
 
 

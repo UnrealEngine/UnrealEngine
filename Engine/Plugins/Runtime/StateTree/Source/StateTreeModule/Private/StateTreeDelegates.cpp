@@ -35,6 +35,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace UE::StateTree::Delegates::Private
 {
+	FOnStateTreeEditorBindingUpdated OnStateTreeEditorBindingUpdated;
 	FOnStateTreeAssetLoaded OnStateTreeAssetLoaded;
 #if WITH_EDITOR
 	FOnCompileIfChanged OnCompileIfChanged;

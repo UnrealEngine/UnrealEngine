@@ -239,9 +239,19 @@ public:
 	UE_API void ReparentStates();
 	/** Fix any nodes or bindings with duplicated ID. */
 	UE_API void FixDuplicateIDs();
-	/** Update the binding segments. */
-	UE_API void UpdateBindingsInstanceStructs();
-	
+
+	UE_DEPRECATED(5.8, "Use UpdateEditorBindings instead")
+	void UpdateBindingsInstanceStructs()
+	{
+		UpdateBindings();
+	}
+
+	/** Update the editor binding segments and cache editor bindings dependency. */
+	UE_API void UpdateBindings();
+
+	/** Remove invalid editor property bindings. */
+	UE_API void RemoveInvalidBindings();
+
 	// StateTree Builder API
 
 	/**
