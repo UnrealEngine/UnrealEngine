@@ -71,7 +71,8 @@ public:
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 
 	TSharedPtr<bool> AddPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
-	void ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	void ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);	
+	bool HasPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
 
 #if WITH_EDITOR
 	FRDGBufferRef CreateHitProxyIDBuffer(FRDGBuilder& GraphBuilder) const;
@@ -184,6 +185,7 @@ private:
 #endif
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 
+	FCriticalSection PrimitivesWithPendingRequestStaticMeshUpdateCS;
 	TMap<const FPrimitiveSceneInfo*, TSharedPtr<bool>> PrimitivesWithPendingRequestStaticMeshUpdate;
 };
 

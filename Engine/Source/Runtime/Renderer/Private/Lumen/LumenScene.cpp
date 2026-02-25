@@ -1104,12 +1104,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 		{
 			FPrimitiveSceneProxy* SceneProxy = ScenePrimitiveInfo->Proxy;
 
-			// Don't add primitives without nanite lumen card shading bins (can happen when PSOs are still compiling)
-			if (SceneProxy->IsNaniteMesh() && ScenePrimitiveInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture].IsEmpty())
-			{
-				continue;
-			}
-
 			const int32 NumInstances = ScenePrimitiveInfo->GetNumInstanceSceneDataEntries();
 			const FInstanceSceneDataBuffers *InstanceData = ScenePrimitiveInfo->GetInstanceSceneDataBuffers();
 

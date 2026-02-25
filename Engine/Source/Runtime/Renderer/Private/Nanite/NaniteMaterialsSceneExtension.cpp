@@ -120,6 +120,8 @@ ISceneExtensionRenderer* FMaterialsSceneExtension::CreateRenderer(FSceneRenderer
 
 TSharedPtr<bool> FMaterialsSceneExtension::AddPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
 {
+	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
+
 	// Create shared bool which can be used to check if the primitive is still valid when pending task is executed
 	TSharedPtr<bool> RequestValid = MakeShared<bool>(true);
 	check(!PrimitivesWithPendingRequestStaticMeshUpdate.Contains(PrimitiveSceneInfo));
@@ -129,6 +131,8 @@ TSharedPtr<bool> FMaterialsSceneExtension::AddPendingRequestStaticMeshUpdate(con
 
 void FMaterialsSceneExtension::ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
 {
+	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
+
 	TSharedPtr<bool>* RequestValid = PrimitivesWithPendingRequestStaticMeshUpdate.Find(PrimitiveSceneInfo);
 	if (RequestValid)
 	{
@@ -136,6 +140,12 @@ void FMaterialsSceneExtension::ClearPendingRequestStaticMeshUpdate(const FPrimit
 		*(RequestValid->Get()) = false;
 		PrimitivesWithPendingRequestStaticMeshUpdate.Remove(PrimitiveSceneInfo);
 	}	
+}
+
+bool FMaterialsSceneExtension::HasPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+{
+	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
+	return PrimitivesWithPendingRequestStaticMeshUpdate.Find(PrimitiveSceneInfo) != nullptr;
 }
 
 #if WITH_EDITOR

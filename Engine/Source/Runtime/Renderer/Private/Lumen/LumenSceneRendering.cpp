@@ -838,6 +838,12 @@ bool UpdateStaticMeshes(const FLumenPrimitiveGroup& PrimitiveGroup, FLumenCardRe
 			{
 				bReadyToRender = false;
 			}
+			         
+			// Skip nanite meshes which don't have lumen card shading bins yet (PSOs are still compiling)
+			if (PrimitiveSceneInfo->Proxy->IsNaniteMesh() && PrimitiveSceneInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture].IsEmpty())
+			{
+				bReadyToRender = false;
+			}
 		}
 	}
 

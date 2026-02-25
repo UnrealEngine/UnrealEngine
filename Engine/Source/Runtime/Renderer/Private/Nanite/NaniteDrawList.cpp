@@ -409,10 +409,6 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 						{
 							PrimitiveSceneInfo->RequestStaticMeshUpdate();
 						}
-						if (bAddToLumenScene)
-						{
-							Scene.LumenAddPrimitive(PrimitiveSceneInfo);
-						}
 					}
 
 					if (auto Extension = Scene.GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
