@@ -24,6 +24,7 @@
 #include "ObjectClassColumnEditor.h"
 #include "OutputEnumColumnEditor.h"
 #include "OutputFloatColumnEditor.h"
+#include "OutputNameColumnEditor.h"
 #include "OutputObjectColumnEditor.h"
 #include "OutputStructColumnEditor.h"
 #include "PropertyAccessChainCustomization.h"
@@ -143,6 +144,7 @@ void FChooserEditorModule::StartupModule()
 	RegisterMultiEnumWidgets();
 	RegisterOutputEnumWidgets();
 	RegisterNameWidgets();
+	RegisterOutputNameWidgets();
 	RegisterObjectWidgets();
 	RegisterObjectClassWidgets();
 	RegisterOutputObjectWidgets();
