@@ -136,6 +136,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnHeadMovementReferenceFrameChanged, bool bInAutoChooseHeadMovementReferenceFrame, uint32 InHeadMovementReferenceFrame);
 	DECLARE_MULTICAST_DELEGATE(FOnNeutralPoseCalibrationChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnExcludedFramesChanged);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBodyTrackerModeChanged, EMetaHumanBodyTrackerMode InBodyTrackerMode);
 
 	FOnDataInputTypeChanged& OnDataInputTypeChanged() { return OnDataInputTypeChangedDelegate; }
 	FOnSourceDataChanged& OnSourceDataChanged() { return OnSourceDataChangedDelegate; }
@@ -153,6 +154,7 @@ public:
 	FOnHeadMovementReferenceFrameChanged& OnHeadMovementReferenceFrameChanged() { return OnHeadMovementReferenceFrameChangedDelegate; }
 	FOnNeutralPoseCalibrationChanged& OnNeutralPoseCalibrationChanged() { return OnNeutralPoseCalibrationChangedDelegate; }
 	FOnExcludedFramesChanged& OnExcludedFramesChanged() { return OnExcludedFramesChangedDelegate; }
+	FOnBodyTrackerModeChanged& OnBodyTrackerModeChanged() { return OnBodyTrackerModeChangedDelegate; }
 	FFrameRangeArrayBuilder::FOnGetCurrentFrame& OnGetCurrentFrame() { return OnGetCurrentFrameDelegate; }
 
 	METAHUMANPERFORMANCE_API FFrameRate GetFrameRate() const;
@@ -495,6 +497,7 @@ private:
 	FOnHeadMovementReferenceFrameChanged OnHeadMovementReferenceFrameChangedDelegate;
 	FOnNeutralPoseCalibrationChanged OnNeutralPoseCalibrationChangedDelegate;
 	FOnExcludedFramesChanged OnExcludedFramesChangedDelegate;
+	FOnBodyTrackerModeChanged OnBodyTrackerModeChangedDelegate;
 	FFrameRangeArrayBuilder::FOnGetCurrentFrame OnGetCurrentFrameDelegate;
 
 	TArray<TSharedPtr<UE::MetaHuman::Pipeline::FPipeline>> Pipelines;

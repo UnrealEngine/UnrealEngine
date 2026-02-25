@@ -28,4 +28,11 @@ void FFrameAnimationData::Serialize(FArchive& Ar)
 	{
 		Ar << BodyAnimationData;
 	}
+	
+	if (Ar.CustomVer(FMetaHumanCoreCustomVersion::GUID) >= FMetaHumanCoreCustomVersion::AddRawBodyAnimationSMPLXToFrameData && !BodyAnimationData.IsEmpty())
+	{
+		Ar << RawBodyAnimationSMPLXShape;
+		Ar << RawBodyAnimationSMPLXPose;
+		Ar << RawBodyAnimationSMPLXTranslation;
+	}
 }

@@ -6,6 +6,7 @@
 #include "FrameRange.h"
 
 #include "UI/MetaHumanPerformanceControlRigViewportManager.h"
+#include "MetaHumanBodyTrackerInterface.h"
 
 #include "Styling/SlateBrush.h"
 #include "Pipeline/PipelineData.h"
@@ -100,6 +101,7 @@ private:
 	void HandleFrameProcessed(int32 InFrameNumber);
 	void HandleStage1ProcessingFinished();
 	void HandleProcessingFinished(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+	void HandleBodyTrackerModeChanged(EMetaHumanBodyTrackerMode InBodyTrackerMode);
 
 	void DeleteSequencerKeysInProcessingRange();
 	void UpdateSequencerAnimationData(int32 InFrameNumber);
@@ -140,6 +142,15 @@ private:
 
 	/** The skeletal mesh component that represents the face */
 	TObjectPtr<class USkeletalMeshComponent> VisualizationObjectComponent;
+
+	/** The mesh component to visualize the raw body solve data */
+	TObjectPtr<class UMetaHumanSMPLXComponent> SMPLXComponent;
+
+	/** The mesh component for the origin */
+	TObjectPtr<class UStaticMeshComponent> OriginComponent;
+
+	/** The mesh component for the groundplane */
+	TObjectPtr<class UStaticMeshComponent> GroundplaneComponent;
 
 	/** The component used to display the footage in the AB views */
 	TObjectPtr<class UMetaHumanFootageComponent> FootageComponent;

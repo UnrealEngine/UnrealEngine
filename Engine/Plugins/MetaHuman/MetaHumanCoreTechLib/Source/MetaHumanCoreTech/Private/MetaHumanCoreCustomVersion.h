@@ -20,6 +20,9 @@ struct FMetaHumanCoreCustomVersion
 		// Added body animation to frame data
 		AddBodyAnimationToFrameData = 2,
 
+		// Added raw SMPLX body animation to frame data
+		AddRawBodyAnimationSMPLXToFrameData = 3,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

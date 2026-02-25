@@ -47,6 +47,15 @@ struct FFrameAnimationData
 	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
 	TMap<FString, FTransform> BodyAnimationData;
 
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TArray<float> RawBodyAnimationSMPLXShape;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TArray<float> RawBodyAnimationSMPLXPose;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	FVector RawBodyAnimationSMPLXTranslation = FVector::ZeroVector;
+
 	UPROPERTY(Transient)
 	FMetaHumanMeshData MeshData;
 

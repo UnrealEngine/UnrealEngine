@@ -215,6 +215,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		const bool bNeutralPoseCalibrationAlphaChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, NeutralPoseCalibrationAlpha);
 		const bool bNeutralPoseCalibrationCurvesChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, NeutralPoseCalibrationCurves);
 		const bool bExcludedFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, UserExcludedFrames);
+		const bool bBodyTrackerModeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, BodyTrackerMode);
 
 		if (bTimecodeAlignmentChanged && ContainsAnimationData() && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
 		{
@@ -437,6 +438,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else if (bExcludedFrameChanged)
 		{
 			OnExcludedFramesChangedDelegate.Broadcast();
+		}
+		else if (bBodyTrackerModeChanged)
+		{
+			OnBodyTrackerModeChangedDelegate.Broadcast(BodyTrackerMode);
 		}
 	}
 }
