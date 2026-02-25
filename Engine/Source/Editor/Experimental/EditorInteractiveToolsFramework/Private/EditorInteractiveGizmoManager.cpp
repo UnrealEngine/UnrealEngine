@@ -300,6 +300,22 @@ void UEditorInteractiveGizmoManager::SetAllowEditorGizmos(bool bInAllowed)
 	}
 }
 
+bool UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(const FEditorModeTools* ModeTools)
+{
+	if (ModeTools && ModeTools->SupportsViewportITF())
+	{
+		if (const UModeManagerInteractiveToolsContext* Context = ModeTools->GetInteractiveToolsContext())
+		{
+			if (const UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(Context->GizmoManager))
+			{
+				return GizmoManager->AreEditorGizmosAllowed();
+			}
+		}
+	}
+
+	return false;
+}
+
 void UEditorInteractiveGizmoManager::UpdateActiveEditorGizmos()
 {
 	if (!AreEditorGizmosAllowed())

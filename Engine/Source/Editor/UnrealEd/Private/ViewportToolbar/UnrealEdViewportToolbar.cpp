@@ -1064,7 +1064,7 @@ FToolMenuEntry CreateTransformsSubmenu()
 
 													if (TSharedPtr<FEditorViewportClient> Client = UUnrealEdViewportToolbarContext::GetEditorViewportClient(InSubmenu->Context))
 													{
-														if (FEditorModeTools* ModeTools = Client->GetModeTools(); ModeTools && ModeTools->UsesViewportITF())
+														if (UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(Client->GetModeTools()))
 														{
 															FToolMenuEntry ParentCoords = FToolMenuEntry::InitMenuEntry(
 																FEditorViewportCommands::Get().RelativeCoordinateSystem_Parent

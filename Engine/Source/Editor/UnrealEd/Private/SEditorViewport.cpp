@@ -1198,7 +1198,7 @@ void SEditorViewport::OnCycleCoordinateSystem()
 
 	// parent mode is only supported with new trs gizmos for now
 	int CoordMax = COORD_Parent;
-	if (Client->GetModeTools()->UsesViewportITF())
+	if (UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(Client->GetModeTools()))
 	{
 		CoordMax = UEditorInteractiveGizmoManager::IsExplicitModeEnabled() ? COORD_Max : COORD_Explicit;
 	}

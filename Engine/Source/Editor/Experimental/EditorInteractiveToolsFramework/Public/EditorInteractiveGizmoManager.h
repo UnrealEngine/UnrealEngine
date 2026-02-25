@@ -147,6 +147,11 @@ public:
 	static UE_API const FString& TransformBuilderIdentifier();
 
 	/**
+	 * Returns true if editor gizmos are enabled for the provided ModeTools instance.
+	 */
+	static UE_API bool AreEditorGizmosAllowed(const FEditorModeTools* ModeTools);
+
+	/**
 	 * Returns true if the new TRS gizmos are used.
 	 */
 	static UE_API bool UsesNewTRSGizmos();

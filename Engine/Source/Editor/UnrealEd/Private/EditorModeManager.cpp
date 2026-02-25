@@ -146,7 +146,7 @@ void FEditorModeTools::LoadConfig(void)
 	if (CoordinateSystem == COORD_Parent || CoordinateSystem == COORD_Explicit)
 	{
 		// parent mode is only supported with new trs gizmos for now
-		if (!UsesViewportITF())
+		if (!(bViewportITF && UEditorInteractiveGizmoManager::UsesNewTRSGizmos()))
 		{
 			CoordSystemAsInt = static_cast<int32>(COORD_Local);
 		}

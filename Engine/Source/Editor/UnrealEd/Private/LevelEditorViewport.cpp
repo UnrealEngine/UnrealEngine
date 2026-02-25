@@ -3320,7 +3320,7 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				// enable MMB for New TRS Gizmos
 				const bool bModifyTransform = [this, MiddleMouseButtonDown]() -> bool
 				{
-					if (!ModeTools->UsesViewportITF())
+					if (!UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(ModeTools.Get()))
 					{
 						return !MiddleMouseButtonDown;
 					}

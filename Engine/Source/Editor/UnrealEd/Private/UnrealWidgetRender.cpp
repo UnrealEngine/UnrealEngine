@@ -16,6 +16,7 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "TransformGizmoEditorSettings.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 /*
  *  Simple struct used to create and group data related to the current window's / viewport's space,
@@ -190,7 +191,7 @@ void FWidget::Render( const FSceneView* View,FPrimitiveDrawInterface* PDI, FEdit
 	bool bUseLegacyWidget = (WidgetMode == UE::Widget::EWidgetMode::WM_TranslateRotateZ || WidgetMode == UE::Widget::EWidgetMode::WM_2D);
 	if (!bUseLegacyWidget)
 	{
-		bUseLegacyWidget = !ViewportClient->GetModeTools()->UsesViewportITF();
+		bUseLegacyWidget = !UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(ViewportClient->GetModeTools());
 	}
 
 	bool bDrawWidget;
