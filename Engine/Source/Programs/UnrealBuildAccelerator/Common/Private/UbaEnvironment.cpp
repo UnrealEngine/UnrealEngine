@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaEnvironment.h"
+#include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 
 #if PLATFORM_WINDOWS
@@ -132,6 +133,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		//SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+		#elif PLATFORM_MAC
+		pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
 		#endif
 	}
 
@@ -321,6 +324,27 @@ namespace uba
 		{
 			outTotal = memStatus.ullTotalPageFile;
 			outAvailable = memStatus.ullAvailPageFile;
+		}
+#elif PLATFORM_MAC
+		u64 memKb;
+		GetPhysicallyInstalledSystemMemory(memKb);
+		outTotal = memKb*1024*1024;
+
+		mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+		vm_statistics64_data_t vm_stat;
+		if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm_stat, &count) == KERN_SUCCESS)
+		{
+			vm_size_t page_size;
+			host_page_size(mach_host_self(), &page_size);
+			uint64_t active      = vm_stat.active_count * page_size;
+			uint64_t wired       = vm_stat.wire_count * page_size;
+			uint64_t compressed  = vm_stat.compressor_page_count * page_size;
+			uint64_t used = active + wired + compressed;
+			outAvailable = outTotal - used;
+		}
+		else
+		{
+			outAvailable = outTotal;
 		}
 #else
 		u64 memKb;

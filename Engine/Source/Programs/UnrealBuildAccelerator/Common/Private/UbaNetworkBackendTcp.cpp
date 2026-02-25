@@ -981,6 +981,8 @@ namespace uba
 		if (!connection.ready.IsSet(60000)) // This should never time out!
 			return;
 
+		ElevateCurrentThreadPriority();
+
 		SendBlock* first = nullptr;
 		SendBlock* last = nullptr;
 

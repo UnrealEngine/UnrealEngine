@@ -254,7 +254,7 @@ extern "C"
 		info.workerCount = workerCount;
 		info.sendSize = sendSize;
 		info.receiveTimeoutSeconds = receiveTimeoutSeconds;
-		info.useThreadedSend = true;
+		info.useThreadedSend = !IsLinux; // Threaded send is turned off for linux since it is not needed (it improves perf/throughput on win and mac)
 		info.Apply(GetConfig());
 
 		bool success = true;

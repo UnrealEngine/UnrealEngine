@@ -730,8 +730,6 @@ namespace uba
 
 	void NetworkServer::Worker::ThreadWorker(NetworkServer& server)
 	{
-		ElevateCurrentThreadPriority();
-
 		t_worker = this;
 		while (m_context->workAvailable.IsSet(~0u) && m_loop)
 		{
@@ -1607,9 +1605,8 @@ namespace uba
 				backend.SetSendBufferSize(backendConnection, m_sendBufferSize);
 		}
 
-		if (IsWindows)
-			if (m_useThreadedSend)
-				backend.SetThreadedSend(backendConnection);
+		if (m_useThreadedSend)
+			backend.SetThreadedSend(backendConnection);
 
 		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++);
 		m_maxActiveConnections = Max(m_maxActiveConnections, u32(m_connections.size()));

@@ -2372,11 +2372,12 @@ namespace uba
 			}
 			
 			errno = 0;
-			int prio = getpriority(PRIO_PROCESS, processID);
-			if (prio != -1)
+
+			if (m_startInfo.priorityClass != ProcessPriority_Normal)
 			{
-				errno = 0;
-				if (setpriority(PRIO_PROCESS, processID, prio + 2) == -1)
+				UBA_ASSERT(m_startInfo.priorityClass == ProcessPriority_BelowNormal);
+				int newPrio = 10;
+				if (setpriority(PRIO_PROCESS, processID, newPrio) == -1)
 				{
 					UBA_ASSERTF(errno == ESRCH || errno == EPERM, TC("setpriority failed: %s. pid: %i prio: %i (%s)"), m_realApplication.c_str(), processID, prio + 2, strerror(errno));
 				}
