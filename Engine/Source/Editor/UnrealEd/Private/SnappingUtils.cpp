@@ -49,7 +49,7 @@ public:
 	virtual bool IsScaleSnappingEnabled() const override;
 	// End of FEditorViewportSnapping interface
 
-	bool IsSnappingEnabled() const;
+	bool IsSnappingActive() const;
 
 	bool IsSnapToGridEnabled();
 	bool IsSnapRotationEnabled();
@@ -148,7 +148,7 @@ private:
 
 bool FEditorViewportSnapping::IsSnapToGridEnabled()
 {
-	return IsSnappingEnabled() && GetDefault<ULevelEditorViewportSettings>()->GridEnabled && !IsSnapToVertexEnabledInternal();
+	return IsSnappingActive() && GetDefault<ULevelEditorViewportSettings>()->GridEnabled && !IsSnapToVertexEnabledInternal();
 }
 
 bool FEditorViewportSnapping::IsSnapRotationEnabled()
@@ -163,11 +163,6 @@ bool FEditorViewportSnapping::IsSnapScaleEnabled()
 
 bool FEditorViewportSnapping::IsSnapRotationEnabledInternal() const
 {
-	if (!IsSnappingEnabled())
-	{
-		return false;
-	}
-
 	// Ask Current Editor Mode if Rotation Snap is enabled
 	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
 	return GLevelEditorModeTools().IsSnapRotationEnabled() || (Settings->SnapToSurface.bEnabled && Settings->SnapToSurface.bSnapRotation);
@@ -175,7 +170,7 @@ bool FEditorViewportSnapping::IsSnapRotationEnabledInternal() const
 
 bool FEditorViewportSnapping::IsSnapScaleEnabledInternal() const
 {
-	return IsSnappingEnabled() &&  GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
+	return IsSnappingActive() && GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
 }
 
 bool FEditorViewportSnapping::IsSnapToVertexEnabled(bool bIsPivot)
@@ -185,7 +180,7 @@ bool FEditorViewportSnapping::IsSnapToVertexEnabled(bool bIsPivot)
 
 bool FEditorViewportSnapping::IsSnapToVertexEnabledInternal(bool bIsPivot) const
 {
-	if (!IsSnappingEnabled())
+	if (!IsSnappingActive())
 	{
 		return false;
 	}
@@ -213,7 +208,7 @@ bool FEditorViewportSnapping::IsSnapToActorEnabled()
 
 bool FEditorViewportSnapping::IsSnapToActorEnabledInternal() const
 {
-	return IsSnappingEnabled() && (GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap && !IsSnapToVertexEnabledInternal());
+	return IsSnappingActive() && (GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap && !IsSnapToVertexEnabledInternal());
 }
 
 void FEditorViewportSnapping::EnableActorSnap(bool bEnable)
@@ -442,19 +437,14 @@ void FEditorViewportSnapping::DrawSnappingHelpers(const FSceneView* View, FPrimi
 	VertexSnappingImpl.DrawSnappingHelpers( View, PDI );
 }
 
-bool FEditorViewportSnapping::IsSnappingEnabled() const
+bool FEditorViewportSnapping::IsSnappingActive() const
 {
 	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-	return ViewportSettings->bSnappingEnabled;
+	return ViewportSettings->bSnappingActive;
 }
 
 bool FEditorViewportSnapping::IsTranslationSnappingEnabled() const
 {
-	if (!IsSnappingEnabled())
-	{
-		return false;
-	}
-
 	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
 	return Settings->GridEnabled || Settings->SnapToSurface.bEnabled || IsSnapToVertexEnabledInternal() || IsSnapToActorEnabledInternal();
 }
@@ -509,14 +499,21 @@ bool FEditorViewportSnapping::SnapDragLocationToNearestVertex( const FVector& Ba
 
 TSharedPtr<FEditorViewportSnapping> FSnappingUtils::EditorViewportSnapper;
 
+bool FSnappingUtils::IsSnappingActive()
+{
+	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnappingActive();
+}
+
 bool FSnappingUtils::IsSnapToGridEnabled()
 {
 	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnapToGridEnabled();
 }
 
-bool FSnappingUtils::IsTranslationSnappingEnabled()
+bool FSnappingUtils::IsTranslationSnappingEnabled(const bool bInRequireSnappingActive)
 {
-	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsTranslationSnappingEnabled();
+	return EditorViewportSnapper.IsValid()
+		&& (!bInRequireSnappingActive || EditorViewportSnapper->IsSnappingActive()) 
+		&& EditorViewportSnapper->IsTranslationSnappingEnabled();
 }
 
 bool FSnappingUtils::IsRotationSnapEnabled()
@@ -524,9 +521,11 @@ bool FSnappingUtils::IsRotationSnapEnabled()
 	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnapRotationEnabled();
 }
 
-bool FSnappingUtils::IsRotationSnappingEnabled()
+bool FSnappingUtils::IsRotationSnappingEnabled(const bool bInRequireSnappingActive)
 {
-	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsRotationSnappingEnabled();
+	return EditorViewportSnapper.IsValid() 
+		&& (!bInRequireSnappingActive || EditorViewportSnapper->IsSnappingActive()) 
+		&& EditorViewportSnapper->IsRotationSnappingEnabled();
 }
 
 bool FSnappingUtils::IsScaleSnapEnabled()
@@ -534,9 +533,11 @@ bool FSnappingUtils::IsScaleSnapEnabled()
 	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnapScaleEnabled();
 }
 
-bool FSnappingUtils::IsScaleSnappingEnabled()
+bool FSnappingUtils::IsScaleSnappingEnabled(const bool bInRequireSnappingActive)
 {
-	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsScaleSnappingEnabled();
+	return EditorViewportSnapper.IsValid()
+		&& (!bInRequireSnappingActive || EditorViewportSnapper->IsSnappingActive()) 
+		&& EditorViewportSnapper->IsScaleSnappingEnabled();
 }
 
 bool FSnappingUtils::IsSnapToActorEnabled()

@@ -14,6 +14,11 @@ class FSnappingUtils
 {
 public:
 	/**
+	 * @return true if any snapping is active and should be applied
+	 */
+	static UNREALED_API bool IsSnappingActive();
+
+	/**
 	 * @return true if snapping (translation) to the grid is enabled
 	 */
 	static UNREALED_API bool IsSnapToGridEnabled();
@@ -21,7 +26,7 @@ public:
 	/**
 	 * @return true if *any* snapping that affects translation is enabled
 	 */
-	static UNREALED_API bool IsTranslationSnappingEnabled();
+	static UNREALED_API bool IsTranslationSnappingEnabled(const bool bInRequireSnappingActive = true);
 
 	/**
 	 * @return true if orientation snapping to angular grid is enabled
@@ -31,7 +36,7 @@ public:
 	/**
 	 * @return true if *any* snapping that affects orientation is enabled
 	 */
-	static UNREALED_API bool IsRotationSnappingEnabled();
+	static UNREALED_API bool IsRotationSnappingEnabled(const bool bInRequireSnappingActive = true);
 
 	/**
 	 * @return true if scale snapping to grid is enabled
@@ -41,7 +46,7 @@ public:
 	/**
 	 * @return true if *any* snapping that affects scale is enabled
 	 */
-	static UNREALED_API bool IsScaleSnappingEnabled();
+	static UNREALED_API bool IsScaleSnappingEnabled(const bool bInRequireSnappingActive = true);
 
 	/**
 	 * @return true if snapping actors to other actors is enabled

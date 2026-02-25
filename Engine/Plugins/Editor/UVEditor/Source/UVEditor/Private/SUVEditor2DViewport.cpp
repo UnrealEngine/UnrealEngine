@@ -84,7 +84,7 @@ void SUVEditor2DViewport::BindCommands()
 		{
 			if (TSharedPtr<FUVEditor2DViewportClient> Client = StaticCastSharedPtr<FUVEditor2DViewportClient>(WeakClient.Pin()))
 			{
-				Client->SetSnappingEnabled(!Client->GetSnappingEnabled());
+				Client->SetSnappingActive(!Client->IsSnappingActive());
 			}
 		}),
 		FCanExecuteAction(),
@@ -92,7 +92,7 @@ void SUVEditor2DViewport::BindCommands()
 		{
 			if (TSharedPtr<FUVEditor2DViewportClient> Client = StaticCastSharedPtr<FUVEditor2DViewportClient>(WeakClient.Pin()))
 			{
-				return Client->GetSnappingEnabled();
+				return Client->IsSnappingActive();
 			}
 			return false;
 		}));

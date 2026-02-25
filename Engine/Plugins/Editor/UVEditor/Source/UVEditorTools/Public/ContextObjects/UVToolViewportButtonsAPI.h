@@ -103,14 +103,14 @@ public:
 	}
 
 	// Sets snapping on/off, rather than the explicit type to enable/disable
-	void SetSnappingEnabled(bool bInEnabled)
+	void SetSnappingActive(bool bInEnabled)
 	{
-		bSnappingEnabled = bInEnabled;
+		bSnappingActive = bInEnabled;
 	}
 
-	bool IsSnappingEnabled() const
+	bool IsSnappingActive() const
 	{
-		return bSnappingEnabled;
+		return bSnappingActive;
 	}
 
 	void ToggleSnapEnabled(ESnapTypeFlag SnapMode)
@@ -126,7 +126,7 @@ public:
 	// Whether to perform the snapping, not just get it's checkbox state
 	bool IsSnapActive(ESnapTypeFlag SnapMode) const
 	{
-		return bSnappingEnabled && GetSnapEnabled(SnapMode);
+		return bSnappingActive && GetSnapEnabled(SnapMode);
 	}
 
 	void SetSnapValue(ESnapTypeFlag SnapMode, float SnapValue)
@@ -167,7 +167,7 @@ public:
 protected:
 
 	// Toggle for all snapping, can be toggled so that whatever options were stored aren't cleared on enable (vs. ESnapTypeFlag::NoSnap)
-	bool bSnappingEnabled = true;
+	bool bSnappingActive = true;
 	int32 SnapEnabled = (uint8)ESnapTypeFlag::NoSnap;
 	float LocationSnap = 1.0;
 	float RotationSnap = 5.0;
