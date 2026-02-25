@@ -537,7 +537,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ILauncherProfileRef Profile = ProfileManager->CreateUnsavedProfile(Name);
 
 		//set defaults
-		Profile->SetBuildUAT(false);
 		if (!ProfileManager->GetProjectPath().IsEmpty())
 		{
 			Profile->SetProjectPath(ProfileManager->GetProjectPath());
