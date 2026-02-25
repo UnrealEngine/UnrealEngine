@@ -65,8 +65,14 @@ namespace uba
 		PipeReader(ProcessImpl& p, LogEntryType lt) : process(p), logType(lt) {}
 		~PipeReader()
 		{
+			Flush();
+		}
+
+		void Flush()
+		{
 			if (!currentString.empty())
 				process.InternalLogLine(false, TString(currentString), logType);
+			currentString.clear();
 		}
 
 		void ReadData(char* buf, u32 readCount)
@@ -641,22 +647,22 @@ namespace uba
 		{
 			exitCode = InternalCreateProcess(environment, m_comMemory.handle, m_comMemory.offset);
 
+			#if !PLATFORM_WINDOWS
+			PipeReader outReader(*this, LogEntryType_Info);
+			PipeReader errReader(*this, LogEntryType_Error);
+			Atomic<bool> pollStdDone = false;
+			Thread pollStdThread([&]()
+			{
+				while (!pollStdDone)
+					if (!PollStdPipes(outReader, errReader, -1))
+						return false;
+				return true;
+			}, TC("PollStd"));
+			#endif
+			
 			if (exitCode == 0)
 			{
 				m_session.ProcessNativeCreated(*this);
-
-				#if !PLATFORM_WINDOWS
-				PipeReader outReader(*this, LogEntryType_Info);
-				PipeReader errReader(*this, LogEntryType_Error);
-				Atomic<bool> pollStdDone = false;
-				Thread pollStdThread([&]()
-				{
-					while (!pollStdDone)
-						if (!PollStdPipes(outReader, errReader, 500))
-							return false;
-					return true;
-				}, TC("PollStd"));
-				#endif
 
 				bool loop = m_detourEnabled;
 				while (loop && WaitForRead())
@@ -669,13 +675,6 @@ namespace uba
 					m_processStats.hostTotalTime += GetTime() - startTime;
 					++m_messageCount;
 				}
-
-				#if !PLATFORM_WINDOWS
-				pollStdDone = true;
-				pollStdThread.Wait();
-				while (PollStdPipes(outReader, errReader, 500) && !IsCancelled())
-					continue;
-				#endif
 			}
 
 			m_processStats.exitTime = GetTime();
@@ -693,6 +692,14 @@ namespace uba
 			// We need to wait also because we need all written files to be added in shared file system
 			WaitForChildrenExit();
 
+			#if !PLATFORM_WINDOWS
+			pollStdDone = true;
+			pollStdThread.Wait();
+			PollStdPipes(outReader, errReader, -1);
+			outReader.Flush();
+			errReader.Flush();
+			#endif
+			
 			if (cancelled)
 			{
 				m_session.ProcessCancelled(*this);
@@ -2326,17 +2333,27 @@ namespace uba
 
 			if (true)
 			{
+				#if PLATFORM_MAC
 				if (pipe(outPipe) || pipe(errPipe))
+				#else
+				if (pipe2(outPipe, O_CLOEXEC) || pipe2(errPipe, O_CLOEXEC))
+				#endif
 				{
 					logger.Error("pipe failed (%s)", strerror(errno));
 					return UBA_EXIT_CODE(18);
 				}
+				
+				#if PLATFORM_MAC
+				auto set_cloexec = [](int fd){ int f = fcntl(fd, F_GETFD); if (f != -1) fcntl(fd, F_SETFD, f | FD_CLOEXEC); };
+				set_cloexec(outPipe[0]); set_cloexec(outPipe[1]);
+				set_cloexec(errPipe[0]); set_cloexec(errPipe[1]);
+				#endif
 
 				res = posix_spawn_file_actions_addclose(&fileActions, outPipe[0]);
 				UBA_ASSERTF(!res, "posix_spawn_file_actions_addclose outPipe[0] failed: %i", res);
 
 				res = posix_spawn_file_actions_addclose(&fileActions, errPipe[0]);
-				UBA_ASSERTF(!res, "posix_spawn_file_actions_addclose errPipe[1] failed: %i", res);
+				UBA_ASSERTF(!res, "posix_spawn_file_actions_addclose errPipe[0] failed: %i", res);
 
 				res = posix_spawn_file_actions_adddup2(&fileActions, outPipe[1], 1);
 				UBA_ASSERTF(!res, "posix_spawn_file_actions_adddup2 outPipe[1] failed: %i", res);
@@ -2502,11 +2519,6 @@ namespace uba
 		logger.Warning(TC("GetExitCodeProcess failed (%s)"), LastErrorToText().data);
 		return UBA_EXIT_CODE(14);
 #else
-
-		if (m_stdOutPipe != -1)
-			close(m_stdOutPipe);
-		if (m_stdErrPipe != -1)
-			close(m_stdErrPipe);
 
 		auto g = MakeGuard([this]() { m_nativeProcessId = 0; });
 

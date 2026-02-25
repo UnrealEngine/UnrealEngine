@@ -2447,7 +2447,7 @@ UBA_EXPORT pid_t UBA_WRAPPER(wait4)(pid_t pid, int* status, int options, struct 
 	pid_t res = TRUE_WRAPPER(wait4)(pid, status, options, rusage);
 	if (WIFEXITED(*status))
 		Rpc_UpdateTables();
-	//DEBUG_LOG_TRUE("wait4", "(pid %i) -> %i (%i)", pid, res, *status);
+	DEBUG_LOG_TRUE("wait4", "(pid %i) -> %i (%i)", pid, res, *status);
 	return res;
 }
 
