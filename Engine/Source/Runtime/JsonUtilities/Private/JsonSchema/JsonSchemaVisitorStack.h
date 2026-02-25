@@ -20,7 +20,8 @@ namespace UE::JsonSchema
 	{
 		None					= 0,
 		IsRootStruct			= 1 << 0,
-		RequireAllProperties	= 1 << 1
+		RequireAllProperties	= 1 << 1,
+		SkipDescription			= 1 << 2
 	};
 	ENUM_CLASS_FLAGS(EVisitorStackElementFlags);
 

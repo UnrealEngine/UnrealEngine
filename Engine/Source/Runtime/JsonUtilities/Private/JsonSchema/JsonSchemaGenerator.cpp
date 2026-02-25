@@ -181,6 +181,11 @@ public:
 				OutputSchema->SetField(*JsonMemberName, Tuple.Value);
 			}
 		}
+
+		if (static_cast<uint8>(Flags) & static_cast<uint8>(EVisitorStackElementFlags::SkipDescription))
+		{
+			OutputSchema->RemoveField(TEXT("description"));
+		}
 		
 		return true;
 	}
@@ -413,13 +418,10 @@ private:
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
 		VisitorStack.Emplace(
 			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), ArrayProperty.Inner), 
-			EVisitorStackElementFlags::None,
+			EVisitorStackElementFlags::SkipDescription,
 			EditorMetadata.CurrentPropertyMemberPath, 
 			PropertyFilter,
 			ItemsJson);
-
-		// Don't double-up the description for the inner items. Especially as the description will be written for the container e.g: "A list of ..."
-		ItemsJson->RemoveField(TEXT("description"));
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
@@ -432,13 +434,10 @@ private:
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
 		VisitorStack.Emplace(
 			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), SetProperty.ElementProp), 
-			EVisitorStackElementFlags::None, 
+			EVisitorStackElementFlags::SkipDescription,
 			EditorMetadata.CurrentPropertyMemberPath, 
 			PropertyFilter,
 			ItemsJson);
-
-		// Don't double-up the description for the inner items. Especially as the description will be written for the container e.g: "A list of ..."
-		ItemsJson->RemoveField(TEXT("description"));
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetBoolField(TEXT("uniqueItems"), true);
@@ -454,13 +453,10 @@ private:
 			const TSharedRef<FJsonObject> MapValuesJson = MakeShared<FJsonObject>();
 			VisitorStack.Emplace(
 				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp), 
-				EVisitorStackElementFlags::None, 
+				EVisitorStackElementFlags::SkipDescription,
 				EditorMetadata.CurrentPropertyMemberPath, 
 				PropertyFilter,
 				MapValuesJson);
-
-			// Don't double-up the description for the map values. Especially as the description will be written for the container e.g: "A map of ..."
-			MapValuesJson->RemoveField(TEXT("description"));
 
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetObjectField(TEXT("additionalProperties"), MapValuesJson);

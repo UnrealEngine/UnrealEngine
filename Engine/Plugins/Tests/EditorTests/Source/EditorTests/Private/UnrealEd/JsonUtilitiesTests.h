@@ -98,9 +98,27 @@ struct FJsonUtilitiesFakeStruct
 	
 	/**
 	 * TestNestedStructDesc
-	 */ 
+	 */
 	UPROPERTY(EditAnywhere, Category="Main")
 	FJsonUtilitiesFakeNestedStruct TestNestedStruct;
+
+	/**
+	 * TestArrayDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TArray<float> TestArray;
+
+	/**
+	 * TestSetDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TSet<float> TestSet;
+
+	/**
+	 * TestMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<FString, float> TestMap;
 };
 
 /**

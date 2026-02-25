@@ -617,6 +617,57 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
+				"Should generate valid JSON schema from an Array property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestArray");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "array", "TestArrayDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("items"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+				});
+
+			It(
+				"Should generate valid JSON schema from a Set property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestSet");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "array", "TestSetDesc");
+					bool UniqueItems = false;
+					TestTrue("Items", Schema->TryGetBoolField(TEXT("uniqueItems"), UniqueItems));
+					TestTrue("Items", UniqueItems);
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("items"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+				});
+
+			It(
+				"Should generate valid JSON schema from a Map property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "TestMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+				});
+
+			It(
 				"Should generate valid JSON schema from structs.",
 				[this]() -> void
 				{
@@ -696,6 +747,33 @@ void FJsonUtilitiesEditorSpec::Define()
 							if (Property)
 							{
 								TestBasics(*this, *Property, "object", "TestNestedStructDesc", FString("JsonUtilitiesFakeNestedStruct"));
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestArray"), Property));
+							if (Property)
+							{
+								TestBasics(*this, *Property, "array", "TestArrayDesc");
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestSet"), Property));
+							if (Property)
+							{
+								TestBasics(*this, *Property, "array", "TestSetDesc");
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestMap"), Property));
+							if (Property)
+							{
+								TestBasics(*this, *Property, "object", "TestMapDesc");
 							}
 						}
 					}
