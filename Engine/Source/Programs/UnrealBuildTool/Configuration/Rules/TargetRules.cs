@@ -1708,6 +1708,14 @@ namespace UnrealBuildTool
 		public bool bUseCompactSetAsDefault { get; set; } = false;
 
 		/// <summary>
+		/// Enable additional debug features for compact sets to help detect improper use better, these features tend to have undesirable perf impacts
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-EnableCompactSetDebug")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bEnableCompactSetDebug { get; set; } = false;
+
+		/// <summary>
 		/// Whether to use Android Java Native Interface.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

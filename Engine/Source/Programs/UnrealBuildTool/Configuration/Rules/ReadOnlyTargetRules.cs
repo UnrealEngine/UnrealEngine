@@ -284,6 +284,8 @@ namespace UnrealBuildTool
 
 		public bool bUseCompactSetAsDefault => Inner.bUseCompactSetAsDefault;
 
+		public bool bEnableCompactSetDebug => Inner.bEnableCompactSetDebug;
+
 		public bool bUseAndroidJni => Inner.bUseAndroidJni;
 
 		public FPSemanticsMode FPSemantics => Inner.FPSemantics;
