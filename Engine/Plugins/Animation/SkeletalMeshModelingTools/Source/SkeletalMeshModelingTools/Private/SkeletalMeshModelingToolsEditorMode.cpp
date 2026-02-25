@@ -16,7 +16,6 @@
 
 #include "SkeletalMeshModelingToolsModule.h"
 #include "Selection/SKMGeometrySelectionTransformTweaker.h"
-#include "ViewportInteractions/SKMModelingToolsClickSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryClickSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryFrustumSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
@@ -1075,10 +1074,6 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 
 void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
 {
-	USkeletalMeshModelingToolsClickSelection* BaseClickSelection = 
-		Source->AddInteraction<USkeletalMeshModelingToolsClickSelection>();
-	BaseClickSelection->Bind(this);
-
 	USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryFrustumSelection>();
 	GeometryFrustumSelection->BindSelectionManager(SelectionManager);
@@ -1123,8 +1118,7 @@ void USkeletalMeshModelingToolsEditorMode::ToggleGeometrySelectionViewportIntera
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryHoverInteraction::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::StaticClass())->SetEnabled(bEnable);
-				
-		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsClickSelection::StaticClass())->SetEnabled(!bEnable);
+		
 		BehaviorSource->FindInteraction(UViewportMoveYawInteraction::StaticClass())->SetEnabled(!bEnable);	
 	}	
 }

@@ -126,8 +126,6 @@ ULevelViewportClickContextMenu::ULevelViewportClickContextMenu()
 {
 	InteractionName = TEXT("Level Viewport Context Menu");
 	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
-
-	MouseButton = EKeys::RightMouseButton;
 }
 
 void ULevelViewportClickContextMenu::BuildBehaviors()
@@ -152,8 +150,6 @@ ULevelViewportSetPivot::ULevelViewportSetPivot()
 {
 	InteractionName = TEXT("Level Viewport Set Pivot");
 	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
-
-	MouseButton = EKeys::MiddleMouseButton;
 }
 
 void ULevelViewportSetPivot::BuildBehaviors()

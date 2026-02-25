@@ -76,11 +76,6 @@ class ULevelViewportDoubleClick : public ULevelViewportClickSelection
 public:
 	UE_API ULevelViewportDoubleClick();
 
-	virtual EInputEvent GetMouseEvent() const override
-	{
-		return IE_DoubleClick;
-	}
-	
 protected:
 	UE_API virtual void BuildBehaviors() override; 
 };

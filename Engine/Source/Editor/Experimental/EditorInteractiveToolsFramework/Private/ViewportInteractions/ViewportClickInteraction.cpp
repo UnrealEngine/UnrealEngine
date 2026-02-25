@@ -28,7 +28,11 @@ void UViewportClickInteraction::BuildBehaviors()
 
 FInputRayHit UViewportClickInteraction::IsHitByClick(const FInputDeviceRay& InClickPos)
 {
-	return FInputRayHit(0.0f);
+	if (IsEnabled())
+	{
+		return FInputRayHit(0.0f);
+	}
+	return FInputRayHit();
 }
 
 void UViewportClickInteraction::OnClickDown(const FInputDeviceRay& InClickPos)
@@ -37,6 +41,34 @@ void UViewportClickInteraction::OnClickDown(const FInputDeviceRay& InClickPos)
 	{
 		ViewportInteractionBehaviorSource->SetMouseCursorOverride(EMouseCursor::Crosshairs);
 	}
+}
+
+void UViewportClickInteraction::OnStateUpdated(const FInputDeviceState& InInputDeviceState)
+{
+	auto CacheChange = [this](const FDeviceButtonState& ButtonState) -> bool
+	{
+		if (ButtonState.bDoubleClicked)
+		{
+			LastChangedMouseButton = ButtonState.Button;
+			LastInputEvent = IE_DoubleClick;
+			return true;
+		}
+		if (ButtonState.bPressed)
+		{
+			LastChangedMouseButton = ButtonState.Button;
+			LastInputEvent = IE_Pressed;
+			return true;
+		}
+		if (ButtonState.bReleased)
+		{
+			LastChangedMouseButton = ButtonState.Button;
+			LastInputEvent = IE_Released;
+			return true;
+		}
+		return false;
+	};
+
+	CacheChange(InInputDeviceState.Mouse.Left) || CacheChange(InInputDeviceState.Mouse.Right) || CacheChange(InInputDeviceState.Mouse.Middle);
 }
 
 void UViewportClickInteraction::OnClickUp(const FInputDeviceRay& InClickPos)
@@ -80,7 +112,7 @@ void UViewportClickInteraction::OnClickUp(const FInputDeviceRay& InClickPos)
 			if (FSceneView* View = EditorViewportClient->CalcSceneView(&ViewFamily))
 			{
 				const FViewportClick ViewportClick(
-					View, EditorViewportClient, GetMouseKey(), GetMouseEvent(), CurrentClickPosX, CurrentClickPosY
+					View, EditorViewportClient, LastChangedMouseButton, LastInputEvent, CurrentClickPosX, CurrentClickPosY
 				);
 
 				ProcessClick_Internal(ViewportClick, HitProxy, *View);
@@ -100,14 +132,4 @@ void UViewportClickInteraction::OnForceEndCapture()
 	{
 		ViewportInteractionBehaviorSource->ClearMouseCursorOverride();
 	}
-}
-
-FKey UViewportClickInteraction::GetMouseKey() const
-{
-	return MouseButton;
-}
-
-EInputEvent UViewportClickInteraction::GetMouseEvent() const
-{
-	return IE_Released;
 }

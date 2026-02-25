@@ -40,6 +40,9 @@
 #include "Toolkits/SStandaloneAssetEditorToolkitHost.h"
 #include "Toolkits/ToolkitManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
+#include "ViewportInteractions/ViewportLegacyClickInteraction.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
@@ -919,6 +922,13 @@ void FAssetEditorToolkit::RestoreFromLayout(const TSharedRef<FTabManager::FLayou
 		// Apply the new layout
 		HostWidget->RestoreFromLayout(UserConfiguredNewLayout);
 	}
+}
+
+void FAssetEditorToolkit::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
+{
+	UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(Source);
+	
+	Source->AddInteraction<UViewportLegacyClickInteraction>();
 }
 
 FAssetEditorModeManager* FAssetEditorToolkit::GetAssetEditorModeManager() const

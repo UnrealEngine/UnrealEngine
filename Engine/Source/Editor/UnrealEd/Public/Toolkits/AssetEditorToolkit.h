@@ -486,7 +486,7 @@ protected:
 	virtual FName GetOverrideTabId() const { return NAME_None; }
 	
 	UE_EXPERIMENTAL(5.8, "Viewport Interactions are Experimental")
-	virtual void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source) {};
+	UNREALED_API virtual void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source);
 	
 	UE_EXPERIMENTAL(5.8, "Viewport Interactions are Experimental")
 	virtual void PostBuildViewportInteractions(const UViewportInteractionsBehaviorSource* Source) {};

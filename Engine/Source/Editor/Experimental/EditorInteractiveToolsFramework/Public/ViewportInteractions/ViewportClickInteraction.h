@@ -23,7 +23,7 @@ class HHitProxy;
 struct FViewportClick;
 
 /**
- *
+ * Provides click-on-up interactions with binding-complexity-based priority compatible with FViewportClick.
  */
 UCLASS(MinimalAPI, Abstract)
 class UViewportClickInteraction
@@ -41,10 +41,8 @@ public:
 	UE_API virtual void OnClickUp(const FInputDeviceRay& InClickPos) override;
 	UE_API virtual void OnForceEndCapture() override;
 	
-	UE_API virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override {}
+	UE_API virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override;
 	// ~End IViewportClickBehaviorTarget
-
-	FKey MouseButton = EKeys::LeftMouseButton;
 
 protected:
 	UE_API virtual void BuildBehaviors();
@@ -52,10 +50,10 @@ protected:
 	/** Override this function to provide custom functionality */
 	virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) {}
 
-	UE_API FKey GetMouseKey() const;
-	UE_API virtual EInputEvent GetMouseEvent() const;
-
 	TWeakObjectPtr<UViewportClickBehavior> ClickBehaviorWeak;
+	
+	FKey LastChangedMouseButton = FKey();
+	EInputEvent LastInputEvent = EInputEvent::IE_MAX;
 };
 
 #undef UE_API

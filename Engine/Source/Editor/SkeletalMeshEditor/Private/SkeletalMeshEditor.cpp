@@ -1628,11 +1628,6 @@ TSharedPtr<FUICommandInfo> FSkeletalMeshEditor::GetResetAllBonesTransformsComman
 	return Commands.ResetAllBonesTransforms;
 }
 
-void FSkeletalMeshEditor::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
-{
-	UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(Source);
-}
-
 FSkeletalMeshEditorBinding::FSkeletalMeshEditorBinding(TSharedRef<FSkeletalMeshEditor> InEditor)
 	: Editor(InEditor)
 {}
