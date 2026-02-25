@@ -80,6 +80,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	void GetHeadStabilization(bool& HeadStabilization) const;
 
+	/* The models to be used by the realtime pipeline */
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Information", meta = (DisplayName = "Models"), meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
+	FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
+
 	/* Shows the video being processed. Options are None (no image), Input Video (the raw video), or Trackers (the video with tracking markers overlaid which can be useful in analysing the stability of the animation solve). Note this monitoring takes up resources so you may want to use it sparingly especially at high webcam frame rate or heavily loaded scenes */
 	UPROPERTY(EditAnywhere, Category = "Image", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	EHyprsenseRealtimeNodeDebugImage MonitorImage = EHyprsenseRealtimeNodeDebugImage::None;

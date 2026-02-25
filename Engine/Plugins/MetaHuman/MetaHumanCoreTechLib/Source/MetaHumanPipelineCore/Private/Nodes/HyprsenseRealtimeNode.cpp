@@ -56,6 +56,11 @@ FMonocularAnimationPipelineModels::FMonocularAnimationPipelineModels()
 	SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
 }
 
+bool FMonocularAnimationPipelineModels::IsValid() const
+{
+	return FaceDetector.IsValid() && FaceHeadPoseTracker.IsValid() && FaceSolver.IsValid();
+}
+
 void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration InModelConfiguration)
 {
 	// TODO rename the head pose tracker and face solver models to be more intuitive when we settle on a final version

@@ -66,6 +66,9 @@ struct FMonocularAnimationPipelineModels
 	// The model which will be used for solving
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Properties, meta = (AllowedClasses = "/Script/NNE.NNEModelData"))
 	FSoftObjectPath FaceSolver;
+
+	// are all model paths set?
+	UE_API bool IsValid() const;
 };
 
 

@@ -3,6 +3,7 @@
 #include "MetaHumanMediaSourceCustomization.h"
 #include "MetaHumanVideoLiveLinkSourceCustomization.h"
 #include "MetaHumanLocalLiveLinkSourceSettings.h"
+#include "MetaHumanVideoLiveLinkSourceSettings.h"
 #include "MetaHumanVideoLiveLinkSubjectSettings.h"
 #include "MetaHumanAudioLiveLinkSubjectSettings.h"
 #include "MetaHumanMediaSourceWidget.h"
@@ -29,14 +30,6 @@ void FMetaHumanMediaSourceCustomization::Setup(IDetailLayoutBuilder& InDetailBui
 
 	check(Objects.Num() == 1);
 	UMetaHumanLocalLiveLinkSourceSettings* Settings = Cast<UMetaHumanLocalLiveLinkSourceSettings>(Objects[0]);
-
-	// Return if some derived class of the settings has already applied customization
-	TArray<FName> CategoryNames;
-	InDetailBuilder.GetCategoryNames(CategoryNames);
-	if (CategoryNames.Contains("Create"))
-	{
-		return;
-	}
 
 	MediaSource = SNew(SMetaHumanMediaSourceWidget, bInIsVideo ? SMetaHumanMediaSourceWidget::EMediaType::Video : SMetaHumanMediaSourceWidget::EMediaType::Audio);
 
@@ -113,9 +106,9 @@ void FMetaHumanMediaSourceCustomization::Setup(IDetailLayoutBuilder& InDetailBui
 				.Text(LOCTEXT("Connect", "Connect"))
 				.TextStyle(&ButtonTextStyle)
 				.HAlign(HAlign_Center)
-				.IsEnabled_Lambda([this]()
+				.IsEnabled_Lambda([this, Settings, bInIsVideo]()
 				{
-					return ValidateSubjectName().IsEmpty() && MediaSource->CanCreate();
+					return ValidateSubjectName().IsEmpty() && MediaSource->CanCreate() && (!bInIsVideo || Cast<UMetaHumanVideoLiveLinkSourceSettings>(Settings)->MonocularAnimationPipelineModels.IsValid());
 				})
 				.OnClicked_Lambda([this, Settings, bInIsVideo]()
 				{
@@ -126,6 +119,8 @@ void FMetaHumanMediaSourceCustomization::Setup(IDetailLayoutBuilder& InDetailBui
 					{ 
 						UMetaHumanVideoLiveLinkSubjectSettings* VideoSubjectSettings = NewObject<UMetaHumanVideoLiveLinkSubjectSettings>(GetTransientPackage());
 						VideoSubjectSettings->MediaSourceCreateParams = MediaSource->GetCreateParams();
+						UMetaHumanVideoLiveLinkSourceSettings* VideoSourceSettings = Cast<UMetaHumanVideoLiveLinkSourceSettings>(Settings);
+						VideoSubjectSettings->MonocularAnimationPipelineModels = VideoSourceSettings->MonocularAnimationPipelineModels;
 						SubjectSettings = VideoSubjectSettings;
 						DeviceName = VideoSubjectSettings->MediaSourceCreateParams.VideoName;
 					}
