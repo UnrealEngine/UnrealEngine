@@ -140,9 +140,12 @@ protected:
 	UE_API ~FPropertyPermissionList();
 
 private:
-	UE_API bool Tick(float DeltaTime);
-	UE_API void RegisterOnBlueprintCompiled();
-	UE_API void ClearCacheAndBroadcast(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
+	bool Tick(float DeltaTime);
+	void OnObjectPostCDOCompiled(UObject* CDO, const FObjectPostCDOCompiledContext& Context);
+	void ClearCacheAndBroadcast(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
+
+	/** Clear the given class (and any derived classes) from the cache. You must hold a write lock on CachedPropertyPermissionListRW before calling this function! */
+	void ClearCacheForClass_NoLock(const UClass* Class);
 
 	/** Delegate to return whether DoesPropertyPassFilter should perform its PermissionList check or always return true */
 	FDelegateEnablePathFilter EnablePermissionList;

@@ -42,25 +42,20 @@ uint32 GetTypeHash(const FPropertyPermissionList::FPermissionListUpdate& Permisi
 
 FPropertyPermissionList::FPropertyPermissionList()
 {
-	if (GEditor)
+	if (!IsRunningCommandlet()) // Commandlets don't Tick
 	{
-		RegisterOnBlueprintCompiled();
+		OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPropertyPermissionList::Tick), 1.0f);
 	}
-	else
-	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPropertyPermissionList::RegisterOnBlueprintCompiled);
-	}
-	OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPropertyPermissionList::Tick), 1.0f);
+	FCoreUObjectDelegates::OnObjectPostCDOCompiled.AddRaw(this, &FPropertyPermissionList::OnObjectPostCDOCompiled);
 }
 
 FPropertyPermissionList::~FPropertyPermissionList()
 {
-	FTSTicker::RemoveTicker(OnTickHandle);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
-	if (GEditor)
+	if (OnTickHandle.IsValid())
 	{
-		GEditor->OnBlueprintCompiled().RemoveAll(this);
+		FTSTicker::RemoveTicker(OnTickHandle);
 	}
+	FCoreUObjectDelegates::OnObjectPostCDOCompiled.RemoveAll(this);
 }
 
 bool FPropertyPermissionList::Tick(float DeltaTime)
@@ -79,11 +74,17 @@ bool FPropertyPermissionList::Tick(float DeltaTime)
 	return true;
 }
 
-void FPropertyPermissionList::RegisterOnBlueprintCompiled()
+void FPropertyPermissionList::OnObjectPostCDOCompiled(UObject* CDO, const FObjectPostCDOCompiledContext& Context)
 {
-	if (GEditor)
+	if (Context.bIsRegeneratingOnLoad)
 	{
-		GEditor->OnBlueprintCompiled().AddRaw(this, &FPropertyPermissionList::ClearCache);
+		// Can skip compile-on-load as the class layout can't have changed from what was cached
+		return;
+	}
+
+	{
+		FWriteScopeLock _(CachedPropertyPermissionListRW);
+		ClearCacheForClass_NoLock(CDO->GetClass());
 	}
 }
 
@@ -93,9 +94,25 @@ void FPropertyPermissionList::ClearCacheAndBroadcast(TSoftObjectPtr<const UStruc
 	// and lazily repopulated any time the raw PermissionList changes.
 	ClearCache();
 
-	if (!bSuppressUpdateDelegate)
+	if (!bSuppressUpdateDelegate && OnTickHandle.IsValid())
 	{
 		PendingUpdates.Add({ObjectStruct, OwnerName});
+	}
+}
+
+void FPropertyPermissionList::ClearCacheForClass_NoLock(const UClass* Class)
+{
+	if (CachedPropertyPermissionList.Remove(Class) == 0)
+	{
+		// If this class wasn't cached, then none of its derived types can be either
+		return;
+	}
+
+	TArray<UClass*> DerivedClasses;
+	GetDerivedClasses(Class, DerivedClasses, /*bRecursive*/false);
+	for (const UClass* DerivedClass : DerivedClasses)
+	{
+		ClearCacheForClass_NoLock(DerivedClass);
 	}
 }
 
