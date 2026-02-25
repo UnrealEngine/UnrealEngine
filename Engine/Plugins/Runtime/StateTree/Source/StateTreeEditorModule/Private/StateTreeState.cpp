@@ -481,6 +481,11 @@ void UStateTreeState::SetParametersPropertyOverridden(const FGuid PropertyID, co
 			}
 		}
 	}
+
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 }
 
 const FInstancedPropertyBag* UStateTreeState::GetDefaultParameters() const
@@ -618,6 +623,11 @@ void UStateTreeState::SetLinkedState(FStateTreeStateLink InStateLink)
 	Parameters.bFixedLayout = true;
 	UpdateParametersFromLinkedSubtree();
 	SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 }
 
 void UStateTreeState::SetLinkedStateAsset(UStateTree* InLinkedAsset)
@@ -630,4 +640,65 @@ void UStateTreeState::SetLinkedStateAsset(UStateTree* InLinkedAsset)
 	Parameters.bFixedLayout = true;
 	UpdateParametersFromLinkedSubtree();
 	SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+}
+
+UStateTreeState& UStateTreeState::AddChildState(const FName ChildName, const EStateTreeStateType StateType)
+{
+	UStateTreeState* ChildState = NewObject<UStateTreeState>(this, FName(), RF_Transactional);
+	check(ChildState);
+	ChildState->Name = ChildName;
+	ChildState->Parent = this;
+	ChildState->Type = StateType;
+	Children.Add(ChildState);
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+	return *ChildState;
+}
+
+void UStateTreeState::AddNodeImpl(FStateTreeEditorNode& EditorNode)
+{
+	EditorNode.ID = FGuid::NewGuid();
+	const FStateTreeNodeBase& Node = EditorNode.Node.GetMutable<FStateTreeNodeBase>();
+	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
+	{
+		EditorNode.Instance.InitializeAs(InstanceType);
+	}
+	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
+	{
+		EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
+	}
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+}
+
+FStateTreeTransition& UStateTreeState::AddTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState)
+{
+	FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InType, InState);
+	AddTransitionImpl(Transition);
+	return Transition;
+}
+
+FStateTreeTransition& UStateTreeState::AddTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState)
+{
+	FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InEventTag, InType, InState);
+	AddTransitionImpl(Transition);
+	return Transition;
+}
+
+void UStateTreeState::AddTransitionImpl(FStateTreeTransition& Transition)
+{
+	Transition.ID = FGuid::NewGuid();
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 }

@@ -16,6 +16,7 @@
 #include "StateTreeTaskBase.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
+#include "StateTreeEditingSubsystem.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
 #include "Styling/SlateBrush.h"
@@ -501,7 +502,7 @@ void FStateTreeViewModel::HandleIdentifierChanged(const UStateTree& StateTree) c
 {
 	if (GetStateTree() == &StateTree)
 	{
-		OnAssetChanged.Broadcast();
+		NotifyAssetChangedExternally();
 	}
 }
 
@@ -839,11 +840,21 @@ void FStateTreeViewModel::RefreshDebuggerBreakpoints()
 void FStateTreeViewModel::NotifyAssetChangedExternally() const
 {
 	OnAssetChanged.Broadcast();
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::NotifyStatesChangedExternally(const TSet<UStateTreeState*>& ChangedStates, const FPropertyChangedEvent& PropertyChangedEvent) const
 {
 	OnStatesChanged.Broadcast(ChangedStates, PropertyChangedEvent);
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 TArray<TObjectPtr<UStateTreeState>>* FStateTreeViewModel::GetSubTrees() const
@@ -947,12 +958,12 @@ UStateTreeState* FStateTreeViewModel::GetTransitionToState(TNotNull<const UState
 void FStateTreeViewModel::PostUndo(bool bSuccess)
 {
 	// TODO: see if we can narrow this down.
-	OnAssetChanged.Broadcast();
+	NotifyAssetChangedExternally();
 }
 
 void FStateTreeViewModel::PostRedo(bool bSuccess)
 {
-	OnAssetChanged.Broadcast();
+	NotifyAssetChangedExternally();
 }
 
 void FStateTreeViewModel::ClearSelection()
@@ -1026,6 +1037,7 @@ void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, cons
 
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -1070,6 +1082,7 @@ void FStateTreeViewModel::DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, 
 
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -1233,6 +1246,7 @@ void FStateTreeViewModel::PasteNode(TWeakObjectPtr<UStateTreeState> State, const
 				EPropertyChangeType::ValueSet);
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -1356,6 +1370,7 @@ void FStateTreeViewModel::MoveNode(TWeakObjectPtr<UStateTreeState> From, TWeakOb
 			
 			OnStateNodesChanged.Broadcast(FromState);
 			OnStateNodesChanged.Broadcast(ToState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -1438,6 +1453,7 @@ void FStateTreeViewModel::DuplicateNode(TWeakObjectPtr<UStateTreeState> State, c
 				EPropertyChangeType::Duplicate);
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+			UStateTreeEditingSubsystem::MarkAsModified(EditorData->GetTypedOuter<UStateTree>());
 		}
 	}
 }
@@ -1671,6 +1687,7 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 	}
 
 	OnStateAdded.Broadcast(ParentState, NewState);
+	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 }
 
 void FStateTreeViewModel::AddChildState(UStateTreeState* ParentState)
@@ -1691,6 +1708,7 @@ void FStateTreeViewModel::AddChildState(UStateTreeState* ParentState)
 	NewState->Parent = ParentState;
 
 	OnStateAdded.Broadcast(ParentState, NewState);
+	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 }
 
 void FStateTreeViewModel::RenameState(UStateTreeState* State, FName NewName)
@@ -1709,7 +1727,7 @@ void FStateTreeViewModel::RenameState(UStateTreeState* State, FName NewName)
 
 	FProperty* NameProperty = FindFProperty<FProperty>(UStateTreeState::StaticClass(), GET_MEMBER_NAME_CHECKED(UStateTreeState, Name));
 	FPropertyChangedEvent PropertyChangedEvent(NameProperty, EPropertyChangeType::ValueSet);
-	OnStatesChanged.Broadcast(AffectedStates, PropertyChangedEvent);
+	NotifyStatesChangedExternally(AffectedStates, PropertyChangedEvent);
 }
 
 void FStateTreeViewModel::RemoveSelectedStates()
@@ -1762,6 +1780,7 @@ void FStateTreeViewModel::RemoveSelectedStates()
 		}
 
 		OnStatesRemoved.Broadcast(AffectedParents);
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 
 		ClearSelection();
 	}
@@ -1903,6 +1922,7 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 	{
 		OnStateAdded.Broadcast(State->Parent, State);
 	}
+	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 }
 
 void FStateTreeViewModel::DuplicateSelectedStates()
@@ -2024,7 +2044,7 @@ void FStateTreeViewModel::SetSelectedStatesEnabled(const bool bEnable)
 			State->bEnabled = bEnable;
 		}
 
-		OnAssetChanged.Broadcast();
+		NotifyAssetChangedExternally();
 	}
 }
 
@@ -2532,6 +2552,7 @@ void FStateTreeViewModel::MoveSelectedStates(UStateTreeState* TargetState, const
 		}
 
 		OnStatesMoved.Broadcast(AffectedParents, AffectedStates);
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 
 		TArray<TWeakObjectPtr<UStateTreeState>> WeakStates;
 		for (UStateTreeState* State : States)
@@ -2673,6 +2694,7 @@ void FStateTreeViewModel::PasteNodesToState(TNotNull<UStateTreeEditorData*> InEd
 	}
 
 	OnStateNodesChanged.Broadcast(InState);
+	UStateTreeEditingSubsystem::MarkAsModified(InEditorData->GetTypedOuter<UStateTree>());
 }
 
 bool FStateTreeViewModel::IsStateActiveInDebugger(const UStateTreeState& State) const

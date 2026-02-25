@@ -265,16 +265,7 @@ public:
 	UE_API FStateTreeStateLink GetLinkToState() const;
 	
 	/** Adds child state with specified name. */
-	UStateTreeState& AddChildState(const FName ChildName, const EStateTreeStateType StateType = EStateTreeStateType::State)
-	{
-		UStateTreeState* ChildState = NewObject<UStateTreeState>(this, FName(), RF_Transactional);
-		check(ChildState);
-		ChildState->Name = ChildName;
-		ChildState->Parent = this;
-		ChildState->Type = StateType;
-		Children.Add(ChildState);
-		return *ChildState;
-	}
+	UE_API UStateTreeState& AddChildState(const FName ChildName, const EStateTreeStateType StateType = EStateTreeStateType::State);
 
 	/**
 	 * Adds enter condition of specified type.
@@ -284,35 +275,21 @@ public:
 	TStateTreeEditorNode<T>& AddEnterCondition(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& CondNode = EnterConditions.AddDefaulted_GetRef();
-		CondNode.ID = FGuid::NewGuid();
 		CondNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		const FStateTreeNodeBase& Node = CondNode.Node.GetMutable<FStateTreeNodeBase>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
-		{
-			CondNode.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
-		{
-			CondNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		AddNodeImpl(CondNode);
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
 
+	/**
+	 * Adds enter utility consideration of specified type.
+	 * @return reference to the new consideration.
+	 */
 	template<typename T, typename... TArgs>
 	TStateTreeEditorNode<T>& AddConsideration(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& ConsiderationNode = Considerations.AddDefaulted_GetRef();
-		ConsiderationNode.ID = FGuid::NewGuid();
 		ConsiderationNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		const FStateTreeNodeBase& Node = ConsiderationNode.Node.GetMutable<FStateTreeNodeBase>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
-		{
-			ConsiderationNode.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
-		{
-			ConsiderationNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		AddNodeImpl(ConsiderationNode);
 		return static_cast<TStateTreeEditorNode<T>&>(ConsiderationNode);
 	}
 	
@@ -324,20 +301,15 @@ public:
 	TStateTreeEditorNode<T>& AddTask(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& TaskItem = Tasks.AddDefaulted_GetRef();
-		TaskItem.ID = FGuid::NewGuid();
 		TaskItem.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		const FStateTreeNodeBase& Node = TaskItem.Node.GetMutable<FStateTreeNodeBase>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
-		{
-			TaskItem.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
-		{
-			TaskItem.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		AddNodeImpl(TaskItem);
 		return static_cast<TStateTreeEditorNode<T>&>(TaskItem);
 	}
 
+private:
+	UE_API void AddNodeImpl(FStateTreeEditorNode& EditorNode);
+
+public:
 	/** Sets linked state and updates parameters to match the linked state. */
 	UE_API void SetLinkedState(FStateTreeStateLink InStateLink);
 
@@ -348,19 +320,17 @@ public:
 	 * Adds Transition.
 	 * @return reference to the new Transition.
 	 */
-	FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr)
-	{
-		FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InType, InState);
-		Transition.ID = FGuid::NewGuid();
-		return Transition;
-	}
+	UE_API FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
+	/**
+	 * Adds Transition.
+	 * @return reference to the new Transition.
+	 */
+	UE_API FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
 
-	FStateTreeTransition& AddTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr)
-	{
-		FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InEventTag, InType, InState);
-		Transition.ID = FGuid::NewGuid();
-		return Transition;
-	}
+private:
+	void AddTransitionImpl(FStateTreeTransition& Transition);
+
+public:
 
 	const FStateTreeTransition* GetTransitionByID(const FGuid TransitionID) const
 	{
