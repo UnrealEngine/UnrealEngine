@@ -87,6 +87,9 @@ private:
 
 	//If we import without a pure texture translator, we should not override an existing texture and we must skip the import. See the implementation of BeginImportAssetObject_GameThread function.
 	bool bSkipImport = false;
+
+	// This is set to true if the factory itself called NewObject and created the texture asset referenced by the factory node
+	bool bCreatedAsset = false;
 };
 
 
