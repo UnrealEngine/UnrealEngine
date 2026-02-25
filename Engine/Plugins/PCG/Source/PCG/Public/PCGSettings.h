@@ -12,6 +12,7 @@
 #include "Tests/Determinism/PCGDeterminismSettings.h"
 
 #include "Algo/AllOf.h"
+#include "Misc/TVariant.h"
 
 #include "PCGSettings.generated.h"
 
@@ -24,6 +25,7 @@ class UPCGGraph;
 class UPCGNode;
 class UPCGSettings;
 class UPropertyBag;
+class UTexture;
 struct FPCGGPUCompilationContext;
 struct FPCGKernelEdge;
 struct FPCGPinProperties;
@@ -78,6 +80,16 @@ enum class EPCGSettingsType : uint8
 };
 
 #if WITH_EDITOR
+struct FPCGNodeThumbnailProxy
+{
+	using FTextureType = TVariant<const UTexture*, FSoftObjectPath>;
+
+	PCG_API static FPCGNodeThumbnailProxy FromAssetPath(const FSoftObjectPath& InAssetPath);
+	PCG_API static FPCGNodeThumbnailProxy FromTexture(const UTexture* InTexture);
+
+	FTextureType TextureSource;
+};
+
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPCGSettingsChanged, UPCGSettings*, EPCGChangeType);
 #endif
 
@@ -325,6 +337,7 @@ public:
 
 	virtual FText GetNodeTooltipText() const { return FText::GetEmpty(); }
 	virtual FLinearColor GetNodeTitleColor() const { return FLinearColor::White; }
+	virtual TOptional<FPCGNodeThumbnailProxy> GetNodeThumbnail() const { return {}; }
 	virtual EPCGSettingsType GetType() const { return EPCGSettingsType::Generic; }
 
 	/** Can override the label style for a pin. Return false if no override is available. */

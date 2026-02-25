@@ -38,6 +38,18 @@ void UPCGTextureSamplerSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettings
 	OutKeysToSettings.FindOrAdd(Key).Emplace(this, /*bCulling=*/false);
 }
 
+EPCGChangeType UPCGTextureSamplerSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGTextureSamplerSettings, Texture))
+	{
+		ChangeType |= EPCGChangeType::Cosmetic;
+	}
+
+	return ChangeType;
+}
+
 void UPCGTextureSamplerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) 
 {
 	if (PropertyChangedEvent.Property)
@@ -76,6 +88,16 @@ FText UPCGTextureSamplerSettings::GetNodeTooltipText() const
 	return LOCTEXT("NodeTooltip", "Generates points by sampling the given texture.\n"
 		"If the texture is CPU-accessible, the sampler will prefer the CPU version of the texture.\n"
 		"Otherwise, the texture will be read back from the GPU if one is present.");
+}
+
+TOptional<FPCGNodeThumbnailProxy> UPCGTextureSamplerSettings::GetNodeThumbnail() const
+{
+	if (Texture.IsNull())
+	{
+		return {};
+	}
+
+	return FPCGNodeThumbnailProxy::FromAssetPath(Texture.ToSoftObjectPath());
 }
 #endif // WITH_EDITOR
 

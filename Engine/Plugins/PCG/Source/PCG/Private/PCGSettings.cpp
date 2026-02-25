@@ -29,6 +29,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Engine/Texture.h"
 #include "Hash/PCGSettingsHashContext.h"
 #endif
 
@@ -91,6 +92,18 @@ private:
 
 	const UPCGSettings* PCGSettings = nullptr;
 };
+
+#if WITH_EDITOR
+FPCGNodeThumbnailProxy FPCGNodeThumbnailProxy::FromAssetPath(const FSoftObjectPath& InAssetPath)
+{
+	return FPCGNodeThumbnailProxy{FTextureType{TInPlaceType<FSoftObjectPath>(), InAssetPath}};
+}
+
+FPCGNodeThumbnailProxy FPCGNodeThumbnailProxy::FromTexture(const UTexture* InTexture)
+{
+	return FPCGNodeThumbnailProxy{FTextureType{TInPlaceType<const UTexture*>(), InTexture}};
+}
+#endif // WITH_EDITOR
 
 FString FPCGSettingsOverridableParam::GetPropertyPath() const
 {

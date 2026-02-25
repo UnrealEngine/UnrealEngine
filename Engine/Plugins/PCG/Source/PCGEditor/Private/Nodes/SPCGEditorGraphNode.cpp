@@ -18,12 +18,15 @@
 #include "Pins/SPCGEditorGraphPinVectorSlider.h"
 #include "Schema/PCGEditorGraphSchema.h"
 
+#include "AssetThumbnail.h"
 #include "GraphEditorSettings.h"
 #include "IDocumentation.h"
 #include "Nodes/PCGEditorGraphNode.h"
 #include "SCommentBubble.h"
 #include "SGraphPin.h"
 #include "SPinTypeSelector.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
@@ -197,6 +200,53 @@ FReply SPCGEditorGraphNode::OnAddPin()
 	PCGEditorGraphNode->OnUserAddDynamicInputPin();
 	
 	return FReply::Handled();
+}
+
+void SPCGEditorGraphNode::CreateBelowPinControls(const TSharedPtr<SVerticalBox> MainBox)
+{
+	const UPCGSettings* NodeSettings = PCGEditorGraphNode->GetSettings();
+	TSharedPtr<FAssetThumbnailPool> ThumbnailPool = UThumbnailManager::Get().GetSharedThumbnailPool();
+	if (!NodeSettings || !ThumbnailPool.IsValid())
+	{
+		return;
+	}
+
+	if (TOptional<FPCGNodeThumbnailProxy> ThumbnailProxy = NodeSettings->GetNodeThumbnail(); ThumbnailProxy.IsSet())
+	{
+		TSharedPtr<FAssetThumbnail> NodeThumbnail;
+
+		if (ThumbnailProxy->TextureSource.IsType<FSoftObjectPath>())
+		{
+			const FSoftObjectPath& Path = ThumbnailProxy->TextureSource.Get<FSoftObjectPath>();
+			if (const FAssetData Asset = IAssetRegistry::Get()->GetAssetByObjectPath(Path); Asset.IsValid())
+			{
+				NodeThumbnail = MakeShared<FAssetThumbnail>(Asset, 64, 64, ThumbnailPool);
+			}
+		}
+		else if (ensure(ThumbnailProxy->TextureSource.IsType<const UTexture*>()))
+		{
+			// @todo_pcg: handle UTexture here in the future
+		}
+
+		if (NodeThumbnail.IsValid())
+		{
+			FAssetThumbnailConfig ThumbnailConfig;
+			ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::AssetName;
+
+			MainBox->AddSlot()
+			   .AutoHeight()
+			   .HAlign(HAlign_Center)
+			   .Padding(2)
+				[
+					SNew(SBox)
+				   .MaxDesiredWidth(64)
+				   .MaxDesiredHeight(64)
+					[
+						NodeThumbnail->MakeThumbnailWidget(ThumbnailConfig)
+					]
+				];
+		}
+	}
 }
 
 void SPCGEditorGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
