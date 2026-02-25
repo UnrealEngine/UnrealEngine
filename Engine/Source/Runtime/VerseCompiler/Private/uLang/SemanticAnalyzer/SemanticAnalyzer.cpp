@@ -13736,13 +13736,11 @@ private:
                 }
             }
 
-            const CNormalType* PositiveNormalType = &PositiveType->GetNormalType();
-            if (const CCastableType* PositiveCastableType = PositiveNormalType->AsNullable<CCastableType>())
-            {
-                PositiveNormalType = &PositiveCastableType->SuperType().GetNormalType();
-            }
-            const CClass* PositiveClassType = PositiveNormalType->AsNullable<CClass>();
-            const CInterface* PositiveInterfaceType = PositiveNormalType->AsNullable<CInterface>();
+            ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
+            PositiveType = &SemanticTypeUtils::StripCastableAndConcrete(*PositiveType, ConstraintFlags);
+            const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
+            const CClass* PositiveClassType = PositiveNormalType.AsNullable<CClass>();
+            const CInterface* PositiveInterfaceType = PositiveNormalType.AsNullable<CInterface>();
             if (PositiveClassType || PositiveInterfaceType)
             {
                 if (PositiveClassType)
@@ -13773,7 +13771,7 @@ private:
                 // Check that the cast type is either an interface or a non-attribute-derived class.
                 if ((!PositiveClassType
                         || PositiveClassType->IsStruct()
-                        || SemanticTypeUtils::IsAttributeType(PositiveNormalType))
+                        || SemanticTypeUtils::IsAttributeType(&PositiveNormalType))
                     && !PositiveInterfaceType)
                 {
                     AppendGlitch(
@@ -13792,7 +13790,7 @@ private:
                 }
 
             }
-            else if (PositiveNormalType->IsA<CIntType>())
+            else if (PositiveNormalType.IsA<CIntType>())
             {
                 if (!ArgNormalType.IsA<CIntType>())
                 {
@@ -13801,7 +13799,7 @@ private:
                         CUTF8String("Dynamic cast to `%s` takes an int as its parameter, instead got %s", NegativeType->AsCode().AsCString(), ArgType->AsCode().AsCString()));
                 }
             }
-            else if (PositiveNormalType->IsA<CFloatType>())
+            else if (PositiveNormalType.IsA<CFloatType>())
             {
                 if (!ArgNormalType.IsA<CFloatType>())
                 {

@@ -1334,28 +1334,9 @@ private:
                 {
                     return GenerateUseOfIntrinsic("type");
                 }
-                const CTypeBase* SuperType = &PositiveType;
-                ETypeConstraintFlags SubtypeConstraints = ETypeConstraintFlags::None;
-                for (;;)
-                {
-                    const CNormalType& SuperNormalType = SuperType->GetNormalType();
-                    if (const CCastableType* CastablePositiveType = SuperNormalType.AsNullable<CCastableType>())
-                    {
-                        SuperType = &CastablePositiveType->SuperType();
-                        SubtypeConstraints |= ETypeConstraintFlags::Castable;
-                    }
-                    else if (const CConcreteType* ConcretePositiveType = SuperNormalType.AsNullable<CConcreteType>())
-                    {
-                        SuperType = &ConcretePositiveType->SuperType();
-                        SubtypeConstraints |= ETypeConstraintFlags::Concrete;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-
-                return GenerateForSubtypeType(SuperType, SubtypeConstraints);
+                ETypeConstraintFlags SubtypeConstraintFlags = ETypeConstraintFlags::None;
+                const CTypeBase& SuperType = SemanticTypeUtils::StripCastableAndConcrete(PositiveType, SubtypeConstraintFlags);
+                return GenerateForSubtypeType(&SuperType, SubtypeConstraintFlags);
             }
             if (PositiveType.IsA<CAnyType>())
             {

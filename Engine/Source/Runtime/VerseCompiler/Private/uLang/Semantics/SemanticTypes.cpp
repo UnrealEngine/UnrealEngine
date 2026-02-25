@@ -143,24 +143,7 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
         }
 
         ETypeConstraintFlags TypeConstraints = ETypeConstraintFlags::None;
-        for (const CTypeBase* FlattenedType = &PositiveType;;)
-        {
-            const CNormalType& NormalType = FlattenedType->GetNormalType();
-            if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
-            {
-                TypeConstraints |= ETypeConstraintFlags::Castable;
-                FlattenedType = &CastableType->SuperType();
-            }
-            else if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
-            {
-                TypeConstraints |= ETypeConstraintFlags::Concrete;
-                FlattenedType = &ConcreteType->SuperType();
-            }
-            else
-            {
-                break;
-            }
-        }
+        SemanticTypeUtils::StripCastableAndConcrete(PositiveType, TypeConstraints);
 
         const char* const KeywordString = GetConstraintTypeAsCString(TypeConstraints, true);
         return CUTF8String("%s(%s)", KeywordString, PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString());
@@ -2685,32 +2668,14 @@ namespace {
         };
     }
 
-    const CNormalType* StripCastable(const CNormalType& Type)
-    {
-        if (const CCastableType* CastableType = Type.AsNullable<CCastableType>())
-        {
-            return &CastableType->SuperType().GetNormalType();
-        }
-        return nullptr;
-    }
-
-    const CNormalType* StripConcrete(const CNormalType& Type)
-    {
-        if (const CConcreteType* ConcreteType = Type.AsNullable<CConcreteType>())
-        {
-            return &ConcreteType->SuperType().GetNormalType();
-        }
-        return nullptr;
-    }
-
     // If a type variable corresponding to the negative use of an explicit type
     // argument, return the corresponding type variable for positive uses.  It
     // is not terribly important which (the type variable for negative use or
     // the type variable for positive use) is used, as long as all type tests
     // use the same one, as pointer equality is important.
-    const CNormalType& FixTypeVariable(const CNormalType& Type)
+    const CTypeBase& FixTypeVariable(const CTypeBase& Type)
     {
-        if (const CTypeVariable* TypeVariable = Type.AsNullable<CTypeVariable>())
+        if (const CTypeVariable* TypeVariable = Type.GetNormalType().AsNullable<CTypeVariable>())
         {
             if (const CDataDefinition* ExplicitParam = TypeVariable->_ExplicitParam)
             {
@@ -2720,28 +2685,13 @@ namespace {
         return Type;
     }
 
-    TPair<ETypeConstraintFlags, const CNormalType*> FlattenType(const CNormalType& Type)
+    TPair<ETypeConstraintFlags, const CNormalType*> FlattenType(const CNormalType& NormalType)
     {
-        ETypeConstraintFlags Constraints = ETypeConstraintFlags::None;
-        const CNormalType* FlatType = &Type;
-        for (;;)
-        {
-            if (const CNormalType* CastableSuperType = StripCastable(*FlatType))
-            {
-                Constraints |= ETypeConstraintFlags::Castable;
-                FlatType = CastableSuperType;
-            }
-            else if (const CNormalType* ConcreteSuperType = StripConcrete(*FlatType))
-            {
-                Constraints |= ETypeConstraintFlags::Concrete;
-                FlatType = ConcreteSuperType;
-            }
-            else
-            {
-                break;
-            }
-        }
-        return {Constraints, &FixTypeVariable(*FlatType)};
+        ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
+        const CTypeBase& Type = SemanticTypeUtils::StripCastableAndConcrete(NormalType, ConstraintFlags);
+        return {
+            ConstraintFlags,
+            &FixTypeVariable(Type).GetNormalType()};
     }
 
     template <typename TArg1, typename TArg2, typename TFunction>
@@ -5507,7 +5457,9 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
 {
     using namespace uLang;
 
-    const CNormalType& NormalType = Type->GetNormalType();
+    ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
+    const CTypeBase& FlatType = StripCastableAndConcrete(*Type, ConstraintFlags);
+    const CNormalType& NormalType = FlatType.GetNormalType();
     if (const CClass* Class = NormalType.AsNullable<CClass>())
     {
         // @HACK: https://jira.it.epicgames.com/browse/SOL-3577, https://jira.it.epicgames.com/browse/SOL-8017
@@ -5535,19 +5487,18 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
 
         return (Class->IsStruct() && !Class->IsExplicitlyConcrete()) ? EIsEditable::MissingConcrete : EIsEditable::Yes;
     }
-    else if (NormalType.IsA<CInterface>())
+    if (NormalType.IsA<CInterface>())
     {
         return EIsEditable::Yes;
     }
-    else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
+    if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
         return IsEditableClassType(TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>().PositiveType());
     }
-	else if (const CConcreteType* ConcreteVariable = NormalType.AsNullable<CConcreteType>())
+	if (Enum_HasAnyFlags(ConstraintFlags, ETypeConstraintFlags::Concrete))
 	{
-		return IsEditableClassType(&ConcreteVariable->SuperType().GetNormalType());
+		return IsEditableClassType(&NormalType);
 	}
-
     return EIsEditable::NotEditableType;
 }
 
@@ -5579,6 +5530,28 @@ const CTypeBase* SemanticTypeUtils::RemoveReference(const CTypeBase* Type, EType
             ? RefType->NegativeValueType() : RefType->PositiveValueType();
     }
     return Type;
+}
+
+const CTypeBase& SemanticTypeUtils::StripCastableAndConcrete(const CTypeBase& Type, ETypeConstraintFlags& ConstraintFlags)
+{
+    for (const CTypeBase* I = &Type;;)
+    {
+        const CNormalType& NormalType = I->GetNormalType();
+        if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
+        {
+            ConstraintFlags |= ETypeConstraintFlags::Castable;
+            I = &CastableType->SuperType();
+        }
+        else if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
+        {
+            ConstraintFlags |= ETypeConstraintFlags::Concrete;
+            I = &ConcreteType->SuperType();
+        }
+        else
+        {
+            return *I;
+        }
+    }
 }
 
 const CNormalType& SemanticTypeUtils::StripVariableAndConstraints(const CNormalType& Type)
