@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
+
 #include "Misc/NotNull.h"
+
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 
 class UWorld;
@@ -130,7 +133,7 @@ public:
 private:
 
 	/** Map of root objects and how many times we are dependent to each. */
-	TMap<FNetRefHandle /* RootObject */, uint32 /* DependentCount */> DependentRootObjects;
+	TMap<FObjectKey /* RootObject */, uint32 /* DependentCount */> DependentRootObjects;
 
 	FName ExplicitNetFactoryName;	
 
