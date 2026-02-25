@@ -19,7 +19,7 @@
 namespace AutoRTFM
 {
 
-void DoAssert(void (*Logger)())  //-V1082 Silence PVS [[noreturn]] false positive warning
+void DoAssert(void (*Logger)())
 {
 	Logger();
 	__builtin_unreachable();

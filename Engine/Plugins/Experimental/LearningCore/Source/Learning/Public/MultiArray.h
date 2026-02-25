@@ -21,11 +21,6 @@
 
 #include "MultiArrayView.h"
 
-// Disable static analysis warnings
-// PVS does not correctly infer the use of the template specialization for single dimension 
-// arrays and so throws up a bunch of warnings from assuming DimNum <= 1 in the generic template
-//-V::654,621,547
-
 namespace UE::MultiArray::Private
 {
 	// Copied from Core/Public/Containers/Array.h
@@ -1261,7 +1256,7 @@ public:
 		DimensionCheck(Dimension);
 
 		int64 Total = 1;
-		for (uint8 Idx = Dimension + 1; Idx < DimNum; Idx++)
+		for (uint8 Idx = Dimension + 1; Idx < DimNum; Idx++) //-V621
 		{
 			Total *= ArrayShape[Idx];
 		}

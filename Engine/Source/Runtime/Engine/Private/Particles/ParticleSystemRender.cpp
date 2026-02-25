@@ -5506,8 +5506,8 @@ int32 FDynamicRibbonEmitterData::FillVertexData(struct FAsyncBufferFillData& Dat
 				FVector CurrUp = WorkingUp;
 				FLinearColor CurrColor = PackingParticle->Color;
 
-				FVector PrevPosition = PrevParticle->Location; //-V522
-				FVector PrevTangent = (FVector)PrevTrailPayload->Tangent; //-V522
+				FVector PrevPosition = PrevParticle->Location;
+				FVector PrevTangent = (FVector)PrevTrailPayload->Tangent;
 				FVector PrevUp = PrevWorkingUp;
 				FLinearColor PrevColor = PrevParticle->Color;
 				float PrevSize = PrevParticle->Size.X * Source.Scale.X;

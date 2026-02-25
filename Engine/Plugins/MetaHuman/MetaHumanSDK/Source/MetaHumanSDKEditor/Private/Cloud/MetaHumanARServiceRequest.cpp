@@ -18,7 +18,6 @@ THIRD_PARTY_INCLUDES_START
 #undef verify
 #pragma warning(disable:4068)
 #pragma pvs(push)
-#pragma pvs(disable: 590)
 #pragma pvs(disable: 568)
 #include "Proto/metahuman_service_api.pb.cc.inc"
 #pragma pvs(pop)

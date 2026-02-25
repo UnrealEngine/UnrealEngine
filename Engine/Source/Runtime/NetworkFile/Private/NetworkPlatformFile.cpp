@@ -1190,7 +1190,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 		}
 		if (FinishedAsyncWriteUnsolicitedFiles)
 		{
-			if (bIncrementedPackageWaits == false && FinishedAsyncWriteUnsolicitedFiles->Get() == 0) //-V522
+			if (bIncrementedPackageWaits == false && FinishedAsyncWriteUnsolicitedFiles->Get() == 0)
 			{
 				++UnsolicitedPackageWaits;
 			}

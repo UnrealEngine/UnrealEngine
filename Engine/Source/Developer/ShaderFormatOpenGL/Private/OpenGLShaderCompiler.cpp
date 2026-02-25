@@ -3057,7 +3057,7 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 #if VALIDATE_GLSL_WITH_DRIVER
 		PrecompileShaderInternal(Output, Input, ShaderParameterParser, GlslShaderSource, Version);
 #else // VALIDATE_GLSL_WITH_DRIVER
-		int32 SourceLen = FCStringAnsi::Strlen(GlslShaderSource); //-V595
+		int32 SourceLen = FCStringAnsi::Strlen(GlslShaderSource);
 		Output.Target = Input.Target;
 		BuildShaderOutputInternal(Output, Input, ShaderParameterParser, GlslShaderSource, SourceLen, Version);
 #endif // VALIDATE_GLSL_WITH_DRIVER

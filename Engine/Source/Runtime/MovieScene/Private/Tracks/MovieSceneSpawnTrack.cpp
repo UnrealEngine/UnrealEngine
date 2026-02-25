@@ -105,7 +105,7 @@ void UMovieSceneSpawnTrack::PopulateSpawnedRangeMask(const TRange<FFrameNumber>&
 				break;
 			}
 
-			if (bIsSpawned != Values[Index]) //-V562
+			if (bIsSpawned != Values[Index])
 			{
 				if (bIsSpawned)
 				{

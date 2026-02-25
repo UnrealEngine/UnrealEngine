@@ -455,7 +455,7 @@ bool FMRSWRecursiveAccessDetectorSingleThreadTest::RunTest(const FString& Parame
 	}
 
 	{	// destroying detector from inside access scope
-		auto* AD = new FMRSWRecursiveAccessDetector; //-V774: "The 'AD' pointer was used after the memory was released." - no, it wasn't because of the `if`
+		auto* AD = new FMRSWRecursiveAccessDetector;
 
 		FMRSWRecursiveAccessDetector::FDestructionSentinel DestructionSentinel{ FMRSWRecursiveAccessDetector::EAccessType::Reader };
 		AD->AcquireReadAccess(DestructionSentinel);

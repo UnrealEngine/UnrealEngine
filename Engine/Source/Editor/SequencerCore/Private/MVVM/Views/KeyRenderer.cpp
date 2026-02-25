@@ -438,7 +438,7 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 			NumOverlaps += ThisNumOverlaps;
 		}
 
-		if (NumKeyTimes == 0) //-V547
+		if (NumKeyTimes == 0)
 		{
 			// This is not actually possible since HandleKey must have been called
 			// at least once, but it needs to be here to avoid a static analysis warning

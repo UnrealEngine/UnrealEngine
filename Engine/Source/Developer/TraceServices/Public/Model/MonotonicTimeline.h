@@ -1056,7 +1056,7 @@ public:
 				StackEntry.Event = *Event;
 				StackEntry.StartTime = -ScopeEntry->Time;
 
-				//if (ensure(CurrentStackDepth > 1)) //-V547
+				//if (ensure(CurrentStackDepth > 1))
 				{
 					FEventInfoStackEntry& ParentStackEntry = EventStack[CurrentStackDepth - 2];
 					ParentStackEntry.ExclTime += StackEntry.StartTime - LastTime;

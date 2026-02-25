@@ -568,7 +568,7 @@ namespace Audio
 			InitParams.DebugName = WaveInstance->GetName();
 
 			bool bIsDebug = false;
-			FString WaveInstanceName = WaveInstance->GetName(); //-V595
+			FString WaveInstanceName = WaveInstance->GetName();
 			FString TestName = GEngine->GetAudioDeviceManager()->GetDebugger().GetAudioMixerDebugSoundName();
 			if (!TestName.IsEmpty() && WaveInstanceName.Contains(TestName))
 			{

@@ -630,7 +630,7 @@ namespace MemPro
 				used_size += size;
 				new_range = (old_range & 0xffffffff00000000LL) | used_size;
 
-			} while(Platform::MemProInterlockedCompareExchange(&m_UsedRange, new_range, old_range) != old_range);
+			} while(Platform::MemProInterlockedCompareExchange(&m_UsedRange, new_range, old_range) != old_range); //-V567
 
 			m_BytesAddedEvent.Set();
 
@@ -659,7 +659,7 @@ namespace MemPro
 				used_size -= size;
 				new_range = (used_start << 32) | used_size;
 
-			} while(Platform::MemProInterlockedCompareExchange(&m_UsedRange, new_range, old_range) != old_range);
+			} while(Platform::MemProInterlockedCompareExchange(&m_UsedRange, new_range, old_range) != old_range); //-V567
 
 			m_BytesRemovedEvent.Set();
 

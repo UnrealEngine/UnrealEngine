@@ -417,7 +417,7 @@ private:
 	 */
 	void Trim_()
 	{
-		constexpr uint32 NumOverflowBits = NumBits % NumBitsPerWord; //-V1064 The 'NumBits' operand of the modulo operation is less than the 'NumBitsPerWord' operand. The result is always equal to the left operand.
+		constexpr uint32 NumOverflowBits = NumBits % NumBitsPerWord;
 		if constexpr (NumOverflowBits != 0)
 		{
 			Words[NumWords-1] &= (WordType(1) << NumOverflowBits) - 1;

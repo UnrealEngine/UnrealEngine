@@ -707,7 +707,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static T* GetFirstAsset(const TArray<FAssetData>& Assets)
 	{
 		UClass* DesiredClass = T::StaticClass();
-		UObject* Asset = FAssetData::GetFirstAssetDataOfClass(Assets, DesiredClass).GetAsset(); //-V758
+		UObject* Asset = FAssetData::GetFirstAssetDataOfClass(Assets, DesiredClass).GetAsset();
 		check(Asset == NULL || Asset->IsA(DesiredClass));
 		return (T*)Asset;
 	}

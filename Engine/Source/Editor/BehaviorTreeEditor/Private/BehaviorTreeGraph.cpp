@@ -933,7 +933,7 @@ void UBehaviorTreeGraph::CreateBTFromGraph(UBehaviorTreeGraphNode* RootEdNode)
 			, /*ChildIdx*/0);
 
 		// connect tree nodes
-		BTGraphHelpers::CreateChildren(BTAsset, BTAsset->RootNode, RootEdNode, &ExecutionIndex, /*TreeDepth*/1); //-V595
+		BTGraphHelpers::CreateChildren(BTAsset, BTAsset->RootNode, RootEdNode, &ExecutionIndex, /*TreeDepth*/1);
 
 		// mark root level nodes
 		BTGraphHelpers::ClearRootLevelFlags(this);

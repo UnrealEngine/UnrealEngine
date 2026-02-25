@@ -37,7 +37,7 @@ namespace AutoRTFM
 AUTORTFM_DISABLE __attribute__((__format__(__printf__, 4, 5))) UE_AUTORTFM_API void ReportError(
 	const char* File, int Line, void* ProgramCounter, const char* Format, ...);
 
-[[noreturn]] inline void InternalUnreachable();  //-V1082 Silence PVS [[noreturn]] false positive warning
+[[noreturn]] inline void InternalUnreachable();
 
 std::string GetFunctionDescription(void* FunctionPtr);
 
@@ -397,7 +397,7 @@ private:
 #define CA_SUPPRESS(WarningNumber)
 #endif
 
-[[noreturn]] inline void AutoRTFM::InternalUnreachable()  //-V1082 Silence PVS [[noreturn]] false positive warning
+[[noreturn]] inline void AutoRTFM::InternalUnreachable()
 {
 	AUTORTFM_FATAL("Unreachable encountered!");
 	__builtin_unreachable();

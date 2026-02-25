@@ -342,7 +342,7 @@ bool FAnimTrack::IsAdditive() const
 	{
 		const FAnimSegment& AnimSegment = AnimSegments[0];
 		const UAnimSequenceBase* AnimReference = AnimSegment.GetAnimReference();
-		return (AnimReference && AnimSegment.bValid && AnimReference->IsValidAdditive() ); //-V612
+		return (AnimReference && AnimSegment.bValid && AnimReference->IsValidAdditive() );
 	}
 
 	return false;

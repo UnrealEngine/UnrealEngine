@@ -511,7 +511,7 @@ bool FPCGManagedResourceContainerHelper::FCleanupTask::Execute(bool bReleaseMana
 					return true;
 				});
 
-				for (const FFolder& FolderToDelete : SubfoldersToDelete) //-V1078
+				for (const FFolder& FolderToDelete : SubfoldersToDelete)
 				{
 					FActorFolders::Get().DeleteFolder(*ThisWorld, FolderToDelete);
 				}

@@ -641,9 +641,6 @@ FRigUnit_PoseAssetGetBoneNames_Execute()
 // so it gets to the conclusion
 #pragma warning(push)
 #pragma warning(disable:4068) // Disable unknown pragma (for non pvs builds)
-#pragma pvs(push)
-#pragma pvs(disable:621)  // Consider inspecting the 'for' operator. It's possible that the loop will be executed incorrectly or won't be executed at all.
-#pragma pvs(disable:654)  // The condition 'KeyIndex < BonesView.Num()' of loop is always false.
 
 FRigUnit_PoseAssetGetInfluences_Execute()
 {
@@ -679,7 +676,7 @@ FRigUnit_PoseAssetGetInfluences_Execute()
 	Bones.Reserve(BonesView.Num());
 	Curves.Reserve(CurvesView.Num());
 
-	for (int32 KeyIndex = 0; KeyIndex < BonesView.Num(); KeyIndex++)
+	for (int32 KeyIndex = 0; KeyIndex < BonesView.Num(); KeyIndex++) //-V621 //-V654
 	{
 		if (WorkData.TrackIndexPerBone[KeyIndex] == INDEX_NONE)
 		{
@@ -687,7 +684,7 @@ FRigUnit_PoseAssetGetInfluences_Execute()
 		}
 		Bones.Add(BonesView[KeyIndex]);
 	}
-	for (int32 KeyIndex = 0; KeyIndex < CurvesView.Num(); KeyIndex++)
+	for (int32 KeyIndex = 0; KeyIndex < CurvesView.Num(); KeyIndex++) //-V621 //-V654
 	{
 		if (WorkData.TrackIndexPerCurve[KeyIndex] == INDEX_NONE)
 		{
@@ -700,7 +697,6 @@ FRigUnit_PoseAssetGetInfluences_Execute()
 }
 
 // Restore static analysis warnings
-#pragma pvs(pop)
 #pragma warning(pop)
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////

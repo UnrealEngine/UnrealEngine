@@ -3780,7 +3780,7 @@ FVector UDistributionVectorUniformCurve::GetMinValue() const
 
 // PVS-Studio notices that the implementation of GetMinValue is identical to this one
 // and warns us. In this case, it is intentional, so we disable the warning:
-FVector UDistributionVectorUniformCurve::GetMaxValue() const //-V524
+FVector UDistributionVectorUniformCurve::GetMaxValue() const
 {
 	check(!TEXT("Don't call me!"));
 	return FVector::ZeroVector;

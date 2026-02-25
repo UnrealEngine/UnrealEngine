@@ -999,7 +999,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		{	// launch a GT task, then an any-thread task that depends on it. wait for the any-thread task. this was a deadlock on the new frontend
-			FGraphEventRef GTTask = FFunctionGraphTask::CreateAndDispatchWhenReady([] { check(IsInGameThread()); }, TStatId{}, nullptr, ENamedThreads::GameThread); //-V530
+			FGraphEventRef GTTask = FFunctionGraphTask::CreateAndDispatchWhenReady([] { check(IsInGameThread()); }, TStatId{}, nullptr, ENamedThreads::GameThread);
 			FGraphEventRef AnyThreadTask = FFunctionGraphTask::CreateAndDispatchWhenReady([] {}, TStatId{}, GTTask);
 			AnyThreadTask->Wait();
 		}

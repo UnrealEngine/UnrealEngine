@@ -112,7 +112,7 @@ FText FSubversionSourceControlState::GetDisplayName() const
 		return FText::Format( LOCTEXT("LockedOther", "Locked by "), FText::FromString(LockUser) );
 	}
 
-	switch(WorkingCopyState) //-V719
+	switch(WorkingCopyState)
 	{
 	case EWorkingCopyState::Unknown:
 		return LOCTEXT("Unknown", "Unknown");
@@ -165,7 +165,7 @@ FText FSubversionSourceControlState::GetDisplayTooltip() const
 		return FText::Format( LOCTEXT("LockedOther_Tooltip", "Locked for editing by: {0}"), FText::FromString(LockUser) );
 	}
 
-	switch(WorkingCopyState) //-V719
+	switch(WorkingCopyState)
 	{
 	case EWorkingCopyState::Unknown:
 		return LOCTEXT("Unknown_Tooltip", "Unknown revision control state");

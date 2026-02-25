@@ -571,7 +571,7 @@ bool UTransformableComponentHandle::AddTransformKeys(const TArray<FFrameNumber>&
 						int32 ExistingIndex = ChannelData.FindKey(Frame);
 						if (ExistingIndex != INDEX_NONE)
 						{
-							FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+							FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex];
 							DoubleValue.Value = Value;
 						}
 						else

@@ -1691,7 +1691,7 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 	{
 		WorkerParameters += FString::Printf(TEXT(" -TimeToLive=%f"), GRegularWorkerTimeToLive);
 	}
-	if (PLATFORM_LINUX) //-V560
+	if (PLATFORM_LINUX)
 	{
 		// suppress log generation as much as possible
 		WorkerParameters += FString(" -logcmds=\"Global None\" ");

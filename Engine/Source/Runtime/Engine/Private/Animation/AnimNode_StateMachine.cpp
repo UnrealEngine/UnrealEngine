@@ -481,7 +481,7 @@ void FAnimNode_StateMachine::Update_AnyThread(const FAnimationUpdateContext& Con
 				return false;
 			}
 
-			const FAnimationTransitionBetweenStates& ReferenceTransition = GetTransitionInfo(PotentialTransition.TransitionRule->TransitionIndex); //-V595
+			const FAnimationTransitionBetweenStates& ReferenceTransition = GetTransitionInfo(PotentialTransition.TransitionRule->TransitionIndex);
 
 			// If transition is valid and not waiting on other conditions
 			// and we're not doing a transition to self, unless the self-transition can inertialize
@@ -497,7 +497,7 @@ void FAnimNode_StateMachine::Update_AnyThread(const FAnimationUpdateContext& Con
 		{
 			bFoundValidTransition = true;
 
-			const FAnimationTransitionBetweenStates& ReferenceTransition = GetTransitionInfo(PotentialTransition.TransitionRule->TransitionIndex); //-V595
+			const FAnimationTransitionBetweenStates& ReferenceTransition = GetTransitionInfo(PotentialTransition.TransitionRule->TransitionIndex);
 			TransitionToState(Context, ReferenceTransition, &PotentialTransition);
 
 			TransitionCountThisFrame++;

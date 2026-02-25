@@ -5982,7 +5982,7 @@ void UEdGraphSchema_K2::DroppedAssetsOnPin(const TArray<FAssetData>& Assets, con
 				TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(FBlueprintEditorUtils::FindBlueprintForNode(Pin->GetOwningNode()));
 				if (!AssetReferenceFilter || AssetReferenceFilter->PassesFilter(AssetData))
 				{
-					UObject* Asset = AssetData.GetAsset(); //-V758
+					UObject* Asset = AssetData.GetAsset();
 					if (Asset != nullptr)
 					{
 						TrySetDefaultObject(*Pin, Asset);

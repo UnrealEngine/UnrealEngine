@@ -361,7 +361,7 @@ void FBulkData::FAllocatedPtr::Free(FBulkData* Owner)
 {
 	if (!Owner->IsDataMemoryMapped())
 	{
-		FMemory::Free(Allocation.RawData); //-V611 We know this was allocated via FMemory::Malloc if ::IsDataMemoryMapped returned false
+		FMemory::Free(Allocation.RawData);
 		Allocation.RawData = nullptr;
 	}
 	else

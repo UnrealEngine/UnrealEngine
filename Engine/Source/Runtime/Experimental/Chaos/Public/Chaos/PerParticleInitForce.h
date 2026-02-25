@@ -13,18 +13,18 @@ class FPerParticleInitForce : public FPerParticleRule
 	FPerParticleInitForce() {}
 	virtual ~FPerParticleInitForce() = default;
 
-	inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int Index) const override //-V762
+	inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int Index) const override
 	{
 		InParticles.Acceleration(Index) = FVec3(0);
 	}
 
-	inline void Apply(TRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int Index) const override //-V762
+	inline void Apply(TRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int Index) const override
 	{
 		InParticles.Acceleration(Index) = FVec3(0);
 		InParticles.AngularAcceleration(Index) = FVec3(0);
 	}
 
-	inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override //-V762
+	inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override
 	{
 		Particle.Acceleration() = FVec3(0);
 		Particle.AngularAcceleration() = FVec3(0);

@@ -207,17 +207,18 @@ static void AddInternalOITComposePass(
 	FRDGTextureRef OutLightingTexture,
 	FRDGTextureRef OutTransmittanceTexture)
 {
-	const bool bValidSceneColor = OutColorTexture && OutColorTexture->Desc.NumSamples == 1;
-	const bool bValidModulateColor = OutLightingTexture && OutLightingTexture->Desc.NumSamples == 1 && OutTransmittanceTexture && OutTransmittanceTexture->Desc.NumSamples == 1;
-	const bool bModulate = bValidModulateColor;
+	if (!OutColorTexture || !OutLightingTexture) return;
 
-	if (!(bValidSceneColor || bValidModulateColor) ||
+	const bool bValidSceneColor = OutColorTexture->Desc.NumSamples == 1;
+	const bool bModulate = OutLightingTexture->Desc.NumSamples == 1 && OutTransmittanceTexture && OutTransmittanceTexture->Desc.NumSamples == 1;
+
+	if (!(bValidSceneColor || bModulate) ||
 		!OITData.SampleDataTexture ||
 		!OITData.SampleCountTexture)
 		return;
 
 	FIntPoint InResolution = OITData.SampleDataTexture->Desc.Extent;
-	FIntPoint OutResolution = bModulate ? OutLightingTexture->Desc.Extent : OutColorTexture->Desc.Extent; //-V522
+	FIntPoint OutResolution = bModulate ? OutLightingTexture->Desc.Extent : OutColorTexture->Desc.Extent;
 	FIntPoint Resolution = FIntPoint(FMath::Min(InResolution.X, OutResolution.X), FMath::Min(InResolution.Y, OutResolution.Y));
 
 	FOITPixelCombineCS::FParameters* Parameters = GraphBuilder.AllocParameters<FOITPixelCombineCS::FParameters>();

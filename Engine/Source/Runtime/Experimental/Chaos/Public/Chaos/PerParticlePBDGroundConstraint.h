@@ -12,7 +12,7 @@ class FPerParticlePBDGroundConstraint : public FPerParticleRule
 	    : MHeight(Height) {}
 	virtual ~FPerParticlePBDGroundConstraint() = default;
 
-	inline void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override //-V762
+	inline void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override
 	{
 		if (InParticles.P(Index)[1] >= MHeight || InParticles.InvM(Index) == 0)
 			return;

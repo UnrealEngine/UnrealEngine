@@ -2541,7 +2541,7 @@ void UActorChannel::DestroyActorAndComponents(EChannelCloseReason Reason)
 				Connection->Driver->NotifySubObjectDestroyed(SubObject);
 			}
 
-			Actor->OnSubobjectDestroyFromReplication(SubObject); //-V595
+			Actor->OnSubobjectDestroyFromReplication(SubObject);
 
 			SubObject->PreDestroyFromReplication();
 			SubObject->MarkAsGarbage();

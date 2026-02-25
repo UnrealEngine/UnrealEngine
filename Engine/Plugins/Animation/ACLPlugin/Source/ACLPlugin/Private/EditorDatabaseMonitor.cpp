@@ -26,7 +26,7 @@ namespace EditorDatabaseMonitor
 		}
 
 		// Iterate over our dirty databases and refresh any stale mappings we might have
-		for (TWeakObjectPtr<UAnimationCompressionLibraryDatabase>& DatabasePtr : DirtyDatabasesTmp) //-V1078 7.39 Swap Bugsamp
+		for (TWeakObjectPtr<UAnimationCompressionLibraryDatabase>& DatabasePtr : DirtyDatabasesTmp)
 		{
 			if (UAnimationCompressionLibraryDatabase* Database = DatabasePtr.Get())
 			{

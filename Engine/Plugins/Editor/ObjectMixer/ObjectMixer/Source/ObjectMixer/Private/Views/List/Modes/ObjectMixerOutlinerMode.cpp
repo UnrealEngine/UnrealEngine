@@ -1236,7 +1236,7 @@ FText FObjectMixerOutlinerMode::GetStatusText() const
 
 	if (!SceneOutliner->IsTextFilterActive())
 	{
-		if (SelectedActorCount == 0) //-V547
+		if (SelectedActorCount == 0)
 		{
 			if (bRepresentingWorldPartitionedWorld)
 			{
@@ -1256,7 +1256,7 @@ FText FObjectMixerOutlinerMode::GetStatusText() const
 	{
 		return FText::Format(LOCTEXT("ShowingNoActorsFmt", "No matching actors ({0} total)"), FText::AsNumber(TotalActorCount));
 	}
-	else if (SelectedActorCount != 0) //-V547
+	else if (SelectedActorCount != 0)
 	{
 		return FText::Format(LOCTEXT("ShowingOnlySomeActorsSelectedFmt", "Showing {0} of {1} actors ({2} selected)"), FText::AsNumber(FilteredActorCount), FText::AsNumber(TotalActorCount), FText::AsNumber(SelectedActorCount));
 	}

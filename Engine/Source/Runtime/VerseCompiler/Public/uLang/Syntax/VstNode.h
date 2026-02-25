@@ -592,7 +592,7 @@ namespace Vst
 
             for (int32_t i = First; i <= Last; i += 1)
             {
-                const auto & CurChild = From->GetChildren()[i]; //-V758
+                const auto & CurChild = From->GetChildren()[i];
                 CurChild->_Parent = nullptr;
                 To->AppendChild(CurChild);
             }
@@ -940,8 +940,8 @@ namespace Vst
     {
         static const Vst::NodeType StaticType = NodeType::Package;
 
-        Package(const CUTF8StringView& Name) : Node(StaticType), _Name(Name), _DependencyPackages() //-V730
-        {} //-V730
+        Package(const CUTF8StringView& Name) : Node(StaticType), _Name(Name), _DependencyPackages()
+        {}
 
         // The name of this package
         CUTF8String _Name;

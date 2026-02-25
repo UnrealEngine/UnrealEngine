@@ -40,12 +40,12 @@ namespace Chaos
 			}
 		}
 
-		inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int32 Index) const override //-V762
+		inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int32 Index) const override
 		{
 			ensure(false);
 		}
 
-		inline void Apply(TRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override //-V762
+		inline void Apply(TRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override
 		{
 			FVec3 V = InParticles.GetV(Index);
 			FVec3 W = InParticles.GetW(Index);
@@ -54,7 +54,7 @@ namespace Chaos
 			InParticles.SetW(Index, W);
 		}
 
-		inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override //-V762
+		inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override
 		{
 			FVec3 V = Particle.GetV();
 			FVec3 W = Particle.GetW();

@@ -214,7 +214,7 @@ IRigVMEditorAssetInterface::IRigVMEditorAssetInterface(const FObjectInitializer&
 		Swap(QueuedCompilerMessageDelegates, DelegatesForReportFromCompiler);
 	}
 
-	for(const FOnRigVMReportCompilerMessage::FDelegate& Delegate : DelegatesForReportFromCompiler) //-V1078 7.39 Swap Bug
+	for(const FOnRigVMReportCompilerMessage::FDelegate& Delegate : DelegatesForReportFromCompiler)
 	{
 		ReportCompilerMessageEvent.Add(Delegate);
 	}

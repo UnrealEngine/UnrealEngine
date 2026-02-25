@@ -616,7 +616,7 @@ IMemoryReadStreamRef FFileCacheHandle::ReadDataUncached(FGraphEventArray& OutCom
 	return new FMemoryReadStreamAsyncRequest(AsyncRequest, BytesToRead);
 }
 
-class FMemoryReadStreamCache : public IMemoryReadStream //-V1062
+class FMemoryReadStreamCache : public IMemoryReadStream
 {
 public:
 	virtual const void* Read(int64& OutSize, int64 InOffset, int64 InSize) override

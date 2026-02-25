@@ -1983,7 +1983,7 @@ FReply FCollisionProfileDetails::OnNewChannel(bool bTraceType)
 	// find empty channel and see if we can add it. 
 	ECollisionChannel NewChannel = FindAvailableChannel();
 
-	if (ensure(NewChannel >= MinCustomCollisionChannel && NewChannel <= MaxCustomCollisionChannel)) //-V547
+	if (ensure(NewChannel >= MinCustomCollisionChannel && NewChannel <= MaxCustomCollisionChannel))
 	{
 		// Create modal window for modification
 		TSharedRef<SWindow> WidgetWindow = SNew(SWindow)

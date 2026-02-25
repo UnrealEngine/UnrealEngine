@@ -157,7 +157,7 @@ void FSlateTextureAtlas::InitAtlasData()
 #endif
 
 	INC_MEMORY_STAT_BY(STAT_SlateTextureAtlasMemory, AtlasData.GetAllocatedSize());
-} //-V773
+}
 
 
 void FSlateTextureAtlas::CopyRow( const FCopyRowData& CopyRowData )

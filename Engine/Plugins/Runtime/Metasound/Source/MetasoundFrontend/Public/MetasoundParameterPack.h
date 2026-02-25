@@ -57,7 +57,7 @@ namespace MetasoundParameterPackPrivate
 	{
 		using ThisType = FMetasoundParameterPackItem<T,MaxNumItems>;
 		FMetasoundParameterPackItem(const FName& InName, const FName& InTypeName, const T& InValue)
-			: FMetasoundParameterPackItemBase(InName, InTypeName, SizeOfParam(InValue), offsetof(FMetasoundParameterPackItem<ThisType>, Value)) //-V1050
+			: FMetasoundParameterPackItemBase(InName, InTypeName, SizeOfParam(InValue), offsetof(FMetasoundParameterPackItem<ThisType>, Value))
 			, Value(InValue)
 		{
 			if constexpr (TIsTArray_V<T>)

@@ -936,7 +936,7 @@ EMovieSceneKeyInterpolation TMovieSceneCurveChannelImpl<ChannelType>::GetInterpo
 		{
 			Index = 0;
 		}
-		const ChannelValueType& Value = Values[Index]; //-V758
+		const ChannelValueType& Value = Values[Index];
 		switch (Value.InterpMode.GetValue())
 		{
 		case RCIM_Linear:
@@ -1021,7 +1021,7 @@ FKeyHandle TMovieSceneCurveChannelImpl<ChannelType>::AddKeyToChannel(ChannelType
 	int32 ExistingIndex = ChannelData.FindKey(InFrameNumber);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		ChannelValueType& Value = ChannelData.GetValues()[ExistingIndex]; //-V758
+		ChannelValueType& Value = ChannelData.GetValues()[ExistingIndex];
 		Value.Value = InValue;
 		AutoSetTangents(InChannel);
 	}

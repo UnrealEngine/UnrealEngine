@@ -5426,7 +5426,7 @@ void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatV
 	int32 ExistingIndex = ChannelData.FindKey(Time);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex];
 		FloatValue.Value = Value;
 	}
 	else
@@ -5490,7 +5490,7 @@ void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatV
 	int32 ExistingIndex = ChannelData.FindKey(Time);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+		FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex];
 		FloatValue.Value = Value.Value;
 	}
 	else
@@ -5536,7 +5536,7 @@ void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneDouble
 	int32 ExistingIndex = ChannelData.FindKey(Time);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex];
 		DoubleValue.Value = Value.Value;
 	}
 	else
@@ -5550,7 +5550,7 @@ void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneDouble
 	int32 ExistingIndex = ChannelData.FindKey(Time);
 	if (ExistingIndex != INDEX_NONE)
 	{
-		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+		FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex];
 		DoubleValue.Value = Value;
 	}
 	else

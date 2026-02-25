@@ -924,7 +924,7 @@ bool TextureSpecifiedFaces(
 				const int32 CollectionFaceIndex = MeshData.GetCollectionFaceFromMeshFace(TID);
 				if (ensure(CollectionFaceIndex != INDEX_NONE && ToTextureTriangles.IsValidIndex(CollectionFaceIndex)))
 				{
-					if (ToTextureTriangles[CollectionFaceIndex] == false) //-V562
+					if (ToTextureTriangles[CollectionFaceIndex] == false)
 					{
 						UV->UnsetTriangle(TID);
 					}

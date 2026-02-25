@@ -289,7 +289,7 @@ namespace Private
 				if (Factor > UE_SMALL_NUMBER)
 				{
 					MaskFactor = ((MaskFactor > 0.0f) && Context.MaskData)
-							? static_cast<float>(Context.MaskData[(BufferPos - Context.TargetData) / PIXEL_SIZE]) //-V609
+							? static_cast<float>(Context.MaskData[(BufferPos - Context.TargetData) / PIXEL_SIZE])
 							: MaskFactor;
 					Factor = (Factor * MaskFactor) * (1.0f/255.0f);
 				}
@@ -488,7 +488,7 @@ namespace Private
 				if (Factor > 0)
 				{
 					MaskFactor = ((MaskFactor > 0) && Context.MaskData) 
-							? Context.MaskData[(BufferPos - Context.TargetData) / PIXEL_SIZE]  //-V609
+							? Context.MaskData[(BufferPos - Context.TargetData) / PIXEL_SIZE]
 							: MaskFactor;
 					Factor = (Factor * MaskFactor) / 255;
 				}

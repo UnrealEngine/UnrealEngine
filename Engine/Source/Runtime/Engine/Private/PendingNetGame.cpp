@@ -533,11 +533,6 @@ void UPendingNetGame::Tick( float DeltaTime )
 {
 	check(NetDriver && NetDriver->ServerConnection);
 
-	// The following line disables checks for nullptr access on NetDriver. We have checked() it's validity above,
-	// but the TickDispatch call below may invalidate the ptr, thus we must null check after calling TickDispatch.
-	// PVS-Studio notes that we have used the pointer before null checking (it currently does not understand check)
-	//-V:NetDriver<<:522
-
 	// Handle timed out or failed connection.
 	if (NetDriver->ServerConnection->GetConnectionState() == USOCK_Closed && ConnectionError == TEXT(""))
 	{

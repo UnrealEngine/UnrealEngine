@@ -65,7 +65,7 @@ TEST_CASE_NAMED(FLocContextTest, "System::Core::Misc::Internationalization Conte
 
 
 		// Test copy ctor
-		{ //-V760
+		{
 			FManifestContext ContextAClone = ContextA;
 
 			if (ContextAClone.InfoMetadataObj == ContextA.InfoMetadataObj)

@@ -19,13 +19,13 @@ namespace Chaos
 			InParticles.SetV(Index, InParticles.GetV(Index) + InParticles.LinearImpulseVelocity(Index));
 		}
 
-		inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int32 Index) const override //-V762
+		inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int32 Index) const override
 		{
 			// @todo(mlentine): Is this something we want to support?
 			ensure(false);
 		}
 
-		inline void Apply(TRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override //-V762
+		inline void Apply(TRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override
 		{
 			if (InParticles.InvM(Index) == 0 || InParticles.Disabled(Index) || InParticles.Sleeping(Index))
 				return;
@@ -44,7 +44,7 @@ namespace Chaos
 			InParticles.AngularImpulseVelocity(Index) = FVec3(0);
 		}
 
-		inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override //-V762
+		inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override
 		{
 			Particle.SetV(Particle.GetV() + Particle.LinearImpulseVelocity());
 			Particle.SetW(Particle.GetW() + Particle.AngularImpulseVelocity());

@@ -12,7 +12,7 @@ namespace UE::FractureEngineMaterialHelpers
 		bool bInternalFaces = TargetFaces == FFractureEngineMaterials::ETargetFaces::InternalFaces;
 		for (int32 FIdx = Start; FIdx < End; ++FIdx)
 		{
-			if (bAllFaces || bInternalFaces == Internal[FIdx]) //-V562
+			if (bAllFaces || bInternalFaces == Internal[FIdx])
 			{
 				Material[FIdx] = MaterialID;
 			}

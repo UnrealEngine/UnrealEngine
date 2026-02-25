@@ -538,7 +538,7 @@ public:
 		UpdateArrayViews();
 
 		// add the values back
-		for(const T& Value : CopyOfValues) //-V1078 7.39 Swap Bug
+		for(const T& Value : CopyOfValues)
 		{
 			AddSample(Value, InTolerance);
 		}

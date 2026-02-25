@@ -342,7 +342,7 @@ private:
 	{
 		if (SimpleProfile.IsValid())
 		{
-			switch (SimpleProfile->GetCookMode()) //-V719
+			switch (SimpleProfile->GetCookMode())
 			{
 			case ELauncherProfileCookModes::DoNotCook:
 				return LOCTEXT("CookMode_DoNotCook", "Do not cook");

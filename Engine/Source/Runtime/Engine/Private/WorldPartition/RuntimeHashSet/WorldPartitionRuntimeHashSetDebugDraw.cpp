@@ -163,7 +163,7 @@ bool UWorldPartitionRuntimeHashSet::Draw2D(FWorldPartitionDraw2DContext& DrawCon
 
 		if (FilteredCells.Num())
 		{
-			for (const UWorldPartitionRuntimeCell* Cell : FilteredCells) //-V1078
+			for (const UWorldPartitionRuntimeCell* Cell : FilteredCells)
 			{
 				// Draw fixed cell bounds
 				const FVector2D CellBoundsSize = FVector2D(Cell->GetCellBounds().GetSize());

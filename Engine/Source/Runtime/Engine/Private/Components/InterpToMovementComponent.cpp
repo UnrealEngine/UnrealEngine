@@ -88,7 +88,7 @@ void UInterpToMovementComponent::TickComponent(float DeltaTime, enum ELevelTick 
 	FVector WaitPos = FVector::ZeroVector;
 	if (bIsWaiting == true)
 	{
-		WaitPos = UpdatedComponent->GetComponentLocation(); //-V595
+		WaitPos = UpdatedComponent->GetComponentLocation();
 	}
 	while (RemainingTime >= MIN_TICK_TIME && (Iterations < MaxSimulationIterations) && IsValid(ActorOwner) && UpdatedComponent && IsActive())
 	{
@@ -105,7 +105,7 @@ void UInterpToMovementComponent::TickComponent(float DeltaTime, enum ELevelTick 
 		Velocity = MoveDelta / TimeTick;
 
 		// Update the rotation on the spline if required
-		FRotator CurrentRotation = UpdatedComponent->GetComponentRotation(); //-V595
+		FRotator CurrentRotation = UpdatedComponent->GetComponentRotation();
 		
 		// Move the component
  		if ((bPauseOnImpact == false ) && (BehaviourType != EInterpToBehaviourType::OneShot))

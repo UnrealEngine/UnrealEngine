@@ -528,7 +528,7 @@ void FRemoteSessionARCameraChannel::UpdateRenderingTexture()
 			delete TextureData;
 			delete InRegions;
 		});
-	} //-V773
+	}
 }
 
 

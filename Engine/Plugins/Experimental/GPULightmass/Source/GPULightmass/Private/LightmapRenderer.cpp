@@ -2127,7 +2127,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 
 	TStaticArray<FRDGTextureUAVRef, 3> ScratchTilePoolLayerUAVs;
 
-	for (int32 Index = 0; Index < ScratchTilePoolLayerUAVs.Num(); ++Index) //-V621 //-V654
+	for (int32 Index = 0; Index < ScratchTilePoolLayerUAVs.Num(); ++Index)
 	{
 		ScratchTilePoolLayerUAVs[Index] = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(ScratchTilePoolGPU->PooledRenderTargets[Index]));
 	}

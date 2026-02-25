@@ -57,7 +57,7 @@ struct FSetPathProperties
 	bool IsSet() const
 	{
 		return IsOnAllowList.IsSet() | HasScanned.IsSet() | MatchesDenyList.IsSet() | //-V792
-			IgnoreDenyList.IsSet(); //-V792
+			IgnoreDenyList.IsSet();
 	}
 };
 

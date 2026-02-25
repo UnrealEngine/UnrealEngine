@@ -110,7 +110,7 @@ void FTimerGraphSeries::Update(FTimingGraphTrack& GraphTrack, const FTimingTrack
 					int32 NumOfCachedEvents = CachedEvents.Num();
 					for (auto& Array : Events) //-V1078
 					{
-						for (auto& Event : Array) //-V1078
+						for (auto& Event : Array)
 						{
 							CachedEvents.Add(Event);
 						}

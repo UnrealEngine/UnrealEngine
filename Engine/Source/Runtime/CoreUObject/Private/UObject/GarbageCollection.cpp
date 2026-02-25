@@ -757,7 +757,7 @@ bool FUObjectItem::SetRootFlags(EInternalObjectFlags FlagsToSet)
 			}
 		}
 	}
-	if (bIChangedIt & GIsIncrementalReachabilityPending) //-V792
+	if (bIChangedIt & GIsIncrementalReachabilityPending)
 	{
 		// Setting any of the root flags on an object during incremental reachability requires a GC barrier
 		// to make sure an object with root flags does not get Garbage Collected
@@ -3060,7 +3060,7 @@ public:
 				MakeRemoteHandleReference(Object);
 				return;
 			}
-			else if (Metadata.Has(KillFlag) & bKillable) //-V792
+			else if (Metadata.Has(KillFlag) & bKillable)
 			{
 				check(ReferencingObject || IsEliminatingGarbage());
 				checkSlow(Metadata.ObjectItem->GetOwnerIndex() <= 0);
@@ -6276,7 +6276,7 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 			}
 
 			const bool bPollTimeLimit = ((TimePollCounter++) % TimeLimitEnforcementGranularityForBeginDestroy == 0);
-			if (bUseTimeLimit & bPollTimeLimit) //-V792
+			if (bUseTimeLimit & bPollTimeLimit)
 			{
 				LastPollTime = FPlatformTime::Seconds();
 				if ((LastPollTime - StartTime) > TimeLimit)

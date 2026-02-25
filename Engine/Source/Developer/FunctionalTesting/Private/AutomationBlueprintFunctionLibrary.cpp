@@ -925,7 +925,7 @@ bool UAutomationBlueprintFunctionLibrary::TakeAutomationScreenshotOfUI_Immediate
 					}
 #endif
 
-					return true; //-V773
+					return true;
 				}
 			}
 		}

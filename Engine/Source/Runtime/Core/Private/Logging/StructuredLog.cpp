@@ -1555,7 +1555,7 @@ void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLog
 #endif // !NO_LOGGING
 
 UE_AUTORTFM_ALWAYS_OPEN
-[[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount) //-V1082
+[[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
 	TStringBuilder<512> Message;
@@ -1577,7 +1577,7 @@ void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogReco
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
-[[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount) //-V1082
+[[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
 	TStringBuilder<512> Message;

@@ -1447,7 +1447,7 @@ void FNiagaraWorldManager::PostActorTick(float DeltaSeconds)
 		// Execute spawning
 		TArray<FNiagaraSystemSimulationRef> LocalSimulationsWithPostActorWork;
 		Swap(SimulationsWithPostActorWork, LocalSimulationsWithPostActorWork);
-		for (FNiagaraSystemSimulationRef& Simulation : LocalSimulationsWithPostActorWork) //-V1078 7.39 Swap Bug
+		for (FNiagaraSystemSimulationRef& Simulation : LocalSimulationsWithPostActorWork)
 		{
 			if (Simulation->IsValid())
 			{

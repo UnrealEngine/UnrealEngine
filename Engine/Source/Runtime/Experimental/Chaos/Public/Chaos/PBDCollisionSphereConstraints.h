@@ -45,7 +45,7 @@ class FPBDCollisionSphereConstraints : public FPerParticleRule
 	}
 	virtual ~FPBDCollisionSphereConstraints() = default;
 
-	void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override //-V762
+	void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override
 	{
 		if (InParticles.InvM(Index) == 0 || !MConstraints.Contains(Index))
 			return;

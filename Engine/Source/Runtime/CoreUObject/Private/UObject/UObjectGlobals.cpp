@@ -2154,7 +2154,7 @@ void EndLoad(FUObjectSerializeContext* LoadContext, TArray<UPackage*>* OutLoaded
 	if (OutLoadedPackages)
 	{
 		OutLoadedPackages->Reserve(LoadedPackages.Num());
-		for (UPackage* Package : LoadedPackages) //-V1078
+		for (UPackage* Package : LoadedPackages)
 		{
 			OutLoadedPackages->Add(Package);
 		}
@@ -5308,7 +5308,7 @@ void CollectPropertyReferences(FReferenceCollector& Collector, FProperty& Proper
 	const EClassCastFlags CastFlags = static_cast<EClassCastFlags>(Class->GetCastFlags());
 	
 	if (EnumHasAnyFlags(CastFlags, GetCastFlagsToSkip(CollectFlags)) |			//-V792
-		EnumHasAnyFlags(PropertyFlags, GetPropertyFlagsToSkip(CollectFlags)))	//-V792
+		EnumHasAnyFlags(PropertyFlags, GetPropertyFlagsToSkip(CollectFlags)))
 	{
 		return;
 	}

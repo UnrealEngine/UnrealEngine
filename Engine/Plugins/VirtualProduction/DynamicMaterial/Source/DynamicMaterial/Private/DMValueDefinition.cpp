@@ -269,14 +269,14 @@ const TArray<EDMValueType>& UDMValueDefinitionLibrary::GetValueTypes()
 {
 	using namespace UE::MaterialDesigner::Private;
 
-	return TypeList; //-V558
+	return TypeList;
 }
 
 const FDMValueDefinition& UDMValueDefinitionLibrary::GetValueDefinition(EDMValueType InValueType)
 {
 	using namespace UE::MaterialDesigner::Private;
 
-	return TypeDefinitions[InValueType]; //-V558
+	return TypeDefinitions[InValueType];
 }
 
 #if WITH_EDITOR

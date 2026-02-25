@@ -1741,8 +1741,8 @@ bool FAssetRegistryState::EnumerateAssets(const FARCompiledFilter& Filter, const
 		(const FAssetData* AssetData)
 		{
 			if (PackageNamesToSkip.Contains(AssetData->PackageName) |			//-V792
-				AssetData->HasAnyPackageFlags(FilterWithoutPackageFlags) |		//-V792
-				!AssetData->HasAllPackageFlags(FilterWithPackageFlags))			//-V792
+				AssetData->HasAnyPackageFlags(FilterWithoutPackageFlags) |
+				!AssetData->HasAllPackageFlags(FilterWithPackageFlags))
 			{
 				return true;
 			}

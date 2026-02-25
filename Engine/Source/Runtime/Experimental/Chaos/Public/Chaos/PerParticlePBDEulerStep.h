@@ -22,12 +22,12 @@ class FPerParticlePBDEulerStep : public FPerParticleRule
 		InParticles.SetP(Index, InParticles.GetX(Index) + InParticles.GetV(Index) * Dt);
 	}
 
-	inline void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override //-V762
+	inline void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override
 	{
 		ApplyHelper(InParticles, Dt, Index);
 	}
 
-	inline void Apply(TPBDRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override //-V762
+	inline void Apply(TPBDRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override
 	{
 		FVec3 PCoM = InParticles.XCom(Index);
 		FRotation3 QCoM = InParticles.RCom(Index);

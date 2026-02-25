@@ -792,7 +792,7 @@ void UVREditorUISystem::Tick( FEditorViewportClient* ViewportClient, const float
 		FSlateApplication::Get().SetUserFocus(0, ViewportClient->GetEditorViewportWidget());
 	}
 
-	const FTimespan CompareTime = FMath::Max(UIInteractor->GetLastActiveTrackpadUpdateTime(), RadialMenuModifierSpawnTime); //-V595
+	const FTimespan CompareTime = FMath::Max(UIInteractor->GetLastActiveTrackpadUpdateTime(), RadialMenuModifierSpawnTime);
 	if (!bRadialMenuIsNumpad &&
 		FTimespan::FromSeconds(FPlatformTime::Seconds()) - CompareTime > FTimespan::FromSeconds(1.5f))
 	{

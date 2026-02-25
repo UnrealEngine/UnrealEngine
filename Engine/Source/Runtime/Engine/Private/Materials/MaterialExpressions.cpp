@@ -18842,8 +18842,8 @@ void UMaterialExpressionMaterialCache::ConstructOutputs()
 				*GetMaterialCacheAttributeDecoration(Attribute),
 				1,
 				ComponentCount > 0, //-V547
-				ComponentCount > 1, //-V547
-				ComponentCount > 2, //-V547
+				ComponentCount > 1,
+				ComponentCount > 2,
 				ComponentCount > 3 //-V547
 			));
 		}

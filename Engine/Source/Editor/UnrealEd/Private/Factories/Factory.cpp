@@ -580,9 +580,7 @@ bool UFactory::ImportUntypedBulkDataFromText(const TCHAR*& Buffer, FBulkData& Bu
 				else if (FParse::Value(Str, TEXT("BEGIN "), ParsedText) && (ParsedText.ToUpper() == TEXT("BINARY")))
 				{
 					check(RawData);
-#ifndef PVS_STUDIO // Build machine refuses to disable to warning below
 					uint8* BulkDataPointer = RawData;
-#endif
 					while(FParse::Line(&Buffer,StrLine))
 					{
 						Str = *StrLine;
@@ -608,10 +606,8 @@ bool UFactory::ImportUntypedBulkDataFromText(const TCHAR*& Buffer, FBulkData& Bu
 								ParseStr +=2;
 							}
 							Value = FParse::HexDigit(ParseStr[0]) * 16 + FParse::HexDigit(ParseStr[1]);
-#ifndef PVS_STUDIO // Build machine refuses to disable to warning below
-							*BulkDataPointer = (uint8)Value; //-V522
+							*BulkDataPointer = (uint8)Value;
 							BulkDataPointer++;
-#endif
 							ParseStr += 2;
 							ParseStr++;
 						}

@@ -223,7 +223,7 @@ namespace UE::Mutable::Private
 
 		// Geometric linear regression of top, bottom and rings centroids.
 		FVector3f Centroid = FVector3f::Zero();
-		for (const FVector3f& C : Centroids) //-V1078
+		for (const FVector3f& C : Centroids)
 		{
 			Centroid += C;
 		}
@@ -231,7 +231,7 @@ namespace UE::Mutable::Private
 		constexpr float OneOverNumCentroids = 1.0f / static_cast<float>(NumCentroids);
 		Centroid *= OneOverNumCentroids;
 		
-		for (FVector3f& C : Centroids) //-V1078
+		for (FVector3f& C : Centroids)
 		{
 			C -= Centroid;
 		}
@@ -241,7 +241,7 @@ namespace UE::Mutable::Private
 		for (int32 Iter = 0; Iter < NumIters; ++Iter)
 		{
 			FVector3f IterDirRefinement = Direction;
-			for (const FVector3f& C : Centroids) //-V1078
+			for (const FVector3f& C : Centroids)
 			{
 				IterDirRefinement += C * FVector3f::DotProduct(Direction, C);
 			}
@@ -250,7 +250,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Project centroids to the line described by Direction and Centroid.
-		for (FVector3f& C : Centroids) //-V1078
+		for (FVector3f& C : Centroids)
 		{
 			C = Centroid + Direction * FVector3f::DotProduct(C, Direction);
 		}
@@ -309,7 +309,7 @@ namespace UE::Mutable::Private
 	
 		// Geometric linear regression of top, bottom and ring centroids.
 		FVector3f Centroid = FVector3f::Zero();
-		for (const FVector3f& C : Centroids) //-V1078
+		for (const FVector3f& C : Centroids)
 		{
 			Centroid += C;
 		}
@@ -317,7 +317,7 @@ namespace UE::Mutable::Private
 		constexpr float OneOverNumCentroids = 1.0f / static_cast<float>(NumCentroids);
 		Centroid *= OneOverNumCentroids;
 		
-		for (FVector3f& C : Centroids) //-V1078
+		for (FVector3f& C : Centroids)
 		{
 			C -= Centroid;
 		}
@@ -327,7 +327,7 @@ namespace UE::Mutable::Private
 		for (int32 Iter = 0; Iter < NumIters; ++Iter)
 		{
 			FVector3f IterDirRefinement = Direction;
-			for (const FVector3f& C : Centroids) //-V1078
+			for (const FVector3f& C : Centroids)
 			{
 				IterDirRefinement += C * FVector3f::DotProduct(Direction, C);
 			}
@@ -336,7 +336,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Project centroids to the line described by Direction and Centroid.
-		for (FVector3f& C : Centroids) //-V1078
+		for (FVector3f& C : Centroids)
 		{
 			C = Centroid + Direction * FVector3f::DotProduct(C, Direction);
 		}

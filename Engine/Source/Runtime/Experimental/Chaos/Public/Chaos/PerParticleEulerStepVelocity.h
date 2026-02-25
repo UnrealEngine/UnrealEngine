@@ -19,14 +19,14 @@ class FPerParticleEulerStepVelocity : public FPerParticleRule
 		InParticles.SetV(Index, InParticles.GetV(Index) + InParticles.Acceleration(Index) * Dt);
 	}
 
-	inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int32 Index) const override //-V762
+	inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int32 Index) const override
 	{
 		if (InParticles.InvM(Index) == 0)
 			return;
 		ApplyHelper(InParticles, Dt, Index);
 	}
 
-	inline void Apply(TRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override //-V762
+	inline void Apply(TRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override
 	{
 		if (InParticles.InvM(Index) == 0 || InParticles.Disabled(Index) || InParticles.Sleeping(Index))
 			return;
@@ -42,7 +42,7 @@ class FPerParticleEulerStepVelocity : public FPerParticleRule
 		InParticles.SetW(Index, InParticles.GetW(Index) + InParticles.AngularAcceleration(Index) * Dt);
 	}
 	
-	inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override //-V762
+	inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override
 	{
 		Particle.SetV(Particle.GetV() + Particle.Acceleration() * Dt);
 		Particle.SetW(Particle.GetW() + Particle.AngularAcceleration() * Dt);

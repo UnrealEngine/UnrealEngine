@@ -1506,7 +1506,7 @@ bool FPluginManager::FindCommandLinePlugins(FPluginDiscoveryContext& Context)
 				for (const FString& PotentialPluginName : PluginsToConfigure)
 				{
 					bool bMatchesAnyWildcard = false;
-					for (const FString& WildcardPluginName : WildcardPluginsList) //-V1078
+					for (const FString& WildcardPluginName : WildcardPluginsList)
 					{
 						if (PotentialPluginName.MatchesWildcard(WildcardPluginName))
 						{
@@ -1660,7 +1660,7 @@ bool FPluginManager::FindTargetPlugins(FPluginDiscoveryContext& Context)
 			// Configure the plugins that were enabled from the target file using defines
 			SCOPED_BOOT_TIMING("ConfigureTargetEnabledPlugins");
 
-			for (const FStringView& TargetEnabledPlugin : std::initializer_list<FStringView>{UBT_TARGET_ENABLED_PLUGINS}) //-V1078
+			for (const FStringView& TargetEnabledPlugin : std::initializer_list<FStringView>{UBT_TARGET_ENABLED_PLUGINS})
 			{
 				if (!Context.ConfiguredPluginNames.ContainsByHash(GetTypeHash(TargetEnabledPlugin), TargetEnabledPlugin))
 				{
@@ -1677,7 +1677,7 @@ bool FPluginManager::FindTargetPlugins(FPluginDiscoveryContext& Context)
 			// Configure the plugins that were disabled from the target file using defines
 			SCOPED_BOOT_TIMING("ConfigureTargetDisabledPlugins");
 
-			for (const FStringView& TargetDisabledPlugin : std::initializer_list<FStringView>{UBT_TARGET_DISABLED_PLUGINS}) //-V1078
+			for (const FStringView& TargetDisabledPlugin : std::initializer_list<FStringView>{UBT_TARGET_DISABLED_PLUGINS})
 			{
 				if (!Context.ConfiguredPluginNames.ContainsByHash(GetTypeHash(TargetDisabledPlugin), TargetDisabledPlugin))
 				{

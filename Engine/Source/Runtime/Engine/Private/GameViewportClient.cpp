@@ -1918,7 +1918,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	ViewFamily.bIsMainViewFamily = true;
 
 	// Draw the player views.
-	if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender()) //-V560
+	if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
 	{
 		// Scene view extension SetupView calls already done in LocalPlayer->CalcSceneView above.
 

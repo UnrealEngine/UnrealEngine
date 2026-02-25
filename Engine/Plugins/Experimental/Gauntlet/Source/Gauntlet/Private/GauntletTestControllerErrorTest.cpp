@@ -37,12 +37,10 @@ void UGauntletTestControllerErrorTest::OnTick(float TimeDelta)
 		}
 		else if (ErrorType == TEXT("gpf"))
 		{
-#ifndef PVS_STUDIO
 			UE_LOG(LogGauntlet, Display, TEXT("Issuing GPF as requested"));
 			int* Ptr = (int*)0;
 			CA_SUPPRESS(6011);
-			*Ptr = 42; // -V522
-#endif // PVS_STUDIO
+			*Ptr = 42; //-V522
 		}
 		else
 		{

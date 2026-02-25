@@ -646,7 +646,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 				ViewFamily.ProfileDescription = DCViewFamily.Views[0].Viewport->GetId();
 
 				// Draw the player views.
-				if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender()) //-V560
+				if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
 				{
 					// If we reach here, the view family should be rendered
 					bIsFamilyVisible = true;

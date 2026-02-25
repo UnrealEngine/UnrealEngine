@@ -20,19 +20,19 @@ class FPerParticlePBDUpdateFromDeltaPosition : public FPerParticleRule
 		InParticles.SetV(Index, (InParticles.GetP(Index) - InParticles.GetX(Index)) / Dt);
 	}
 
-	inline void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override //-V762
+	inline void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override
 	{
 		InParticles.V(Index) = (InParticles.GetP(Index) - InParticles.GetX(Index)) / Dt;
 		InParticles.SetX(Index,  InParticles.GetP(Index));
 	}
 
-	inline void Apply(TPBDRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override //-V762
+	inline void Apply(TPBDRigidParticles<FReal, 3>& InParticles, const FReal Dt, const int32 Index) const override
 	{
 		ApplyHelper(InParticles, Dt, Index);
 		InParticles.SetW(Index, FRotation3f::CalculateAngularVelocity(InParticles.GetRf(Index), InParticles.GetQf(Index), FRealSingle(Dt)));
 	}
 
-	inline void Apply(FPBDRigidParticleHandle* Particle, const FReal Dt) const override //-V762
+	inline void Apply(FPBDRigidParticleHandle* Particle, const FReal Dt) const override
 	{
 		const FVec3& CenterOfMass = Particle->CenterOfMass();
 		const FVec3 CenteredX = Particle->XCom();
@@ -41,7 +41,7 @@ class FPerParticlePBDUpdateFromDeltaPosition : public FPerParticleRule
 		Particle->SetWf(FRotation3f::CalculateAngularVelocity(Particle->GetRf(), Particle->GetQf(), FRealSingle(Dt)));
 	}
 
-	inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override //-V762
+	inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override
 	{
 		const FVec3& CenterOfMass = Particle.CenterOfMass();
 		const FVec3 CenteredX = Particle.XCom();

@@ -33,7 +33,7 @@ namespace AlgoImpl
 			return;
 		}
 		FStack RecursionStack[32]={{First,First+Num-1}}, Current, Inner;
-		for( FStack* StackTop=RecursionStack; StackTop>=RecursionStack; --StackTop ) //-V625
+		for( FStack* StackTop=RecursionStack; StackTop>=RecursionStack; --StackTop )
 		{
 			Current = *StackTop;
 		Loop:

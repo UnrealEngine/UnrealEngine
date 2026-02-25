@@ -2830,7 +2830,7 @@ static void AddHairAuxilaryPass(
 	PermutationVector.Set<FHairVisibilityDepthPS::FOutputType>(OutputType);
 	TShaderMapRef<FHairVisibilityDepthPS> PixelShader(View.ShaderMap, PermutationVector);
 	const FIntRect Viewport = View.ViewRect;
-	const FIntPoint Resolution = OutDepthTexture->Desc.Extent; //-V522
+	const FIntPoint Resolution = OutDepthTexture->Desc.Extent;
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("HairStrands::AuxilaryPass(%s)", Method),

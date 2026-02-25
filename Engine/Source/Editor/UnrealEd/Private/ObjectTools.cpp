@@ -4582,43 +4582,7 @@ namespace ObjectTools
 
 	bool RenameObjects( const TArray< UObject* >& SelectedObjects, bool bIncludeLocInstances, const FString& SourcePath, const FString& DestinationPath, bool bOpenDialog )
 	{
-	// seems like bug in pvs makes disabling the warning not work as expected
-	#ifndef PVS_STUDIO
-		// @todo asset: Find a proper location for localized files
-		bIncludeLocInstances = false; //-V763
-	#endif
-		if( !bIncludeLocInstances )
-		{
-			return RenameObjectsInternal( SelectedObjects, bIncludeLocInstances, NULL, SourcePath, DestinationPath, bOpenDialog );
-		}
-		else
-		{
-			bool bSucceed = true;
-			// For each object, find any localized variations and rename them as well
-			for( int32 Index = 0; Index < SelectedObjects.Num(); Index++ )
-			{
-				TArray<UObject*> LocObjects;
-				LocObjects.Empty();
-
-				UObject* Object = SelectedObjects[ Index ];
-				if( Object )
-				{
-					// NOTE: Only supported for SoundWaves right now
-					USoundWave* Wave = ExactCast<USoundWave>( Object );
-					if( Wave )
-					{
-						// A mapping of object to language extension, so we know where to move the localized sounds to if the user requests it.
-						TMap< UObject*, FString > ObjectToLanguageExtMap;
-						// Find if this is localized and add in the other languages
-						AddLanguageVariants( LocObjects, ObjectToLanguageExtMap, Wave );
-						// Prompt the user, and rename the files.
-						bSucceed &= RenameObjectsInternal( LocObjects, bIncludeLocInstances, &ObjectToLanguageExtMap, SourcePath, DestinationPath, bOpenDialog );
-					}
-				}
-			}
-
-			return bSucceed;
-		}
+		return RenameObjectsInternal( SelectedObjects, bIncludeLocInstances, NULL, SourcePath, DestinationPath, bOpenDialog );
 	}
 
 	FString SanitizeObjectName(const FString& InObjectName)

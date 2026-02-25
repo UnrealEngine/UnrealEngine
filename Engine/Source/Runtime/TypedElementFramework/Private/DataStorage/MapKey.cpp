@@ -157,7 +157,7 @@ namespace UE::Editor::DataStorage
 
 		bool operator()(const TUniquePtr<FSoftObjectPath>& Other)
 		{
-			if (const TUniquePtr<FSoftObjectPath>* Local = Key.TryGet<TUniquePtr<FSoftObjectPath>>()) //-V593
+			if (const TUniquePtr<FSoftObjectPath>* Local = Key.TryGet<TUniquePtr<FSoftObjectPath>>())
 			{
 				if (Local->IsValid() && Other.IsValid())
 				{

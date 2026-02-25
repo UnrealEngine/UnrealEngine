@@ -1673,8 +1673,8 @@ static void CreateSelectionFromAttr(const FManagedArrayCollection& InCollection,
 
 		for (int32 Idx = 0; Idx < NumElements; ++Idx)
 		{
-			if ((InOperation == ESelectionByAttrOperation::Equal && (*Array)[Idx] == BoolValue) || //-V562
-				(InOperation == ESelectionByAttrOperation::NotEqual && !((*Array)[Idx] == BoolValue))) //-V562
+			if ((InOperation == ESelectionByAttrOperation::Equal && (*Array)[Idx] == BoolValue) ||
+				(InOperation == ESelectionByAttrOperation::NotEqual && !((*Array)[Idx] == BoolValue)))
 			{
 				OutSelection.SetSelected(Idx);
 			}

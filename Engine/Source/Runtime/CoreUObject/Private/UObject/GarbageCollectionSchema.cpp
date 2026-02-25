@@ -269,7 +269,7 @@ FMemberInfo GetMemberDebugInfo(FSchemaView Schema, FMemberId Id)
 			}
 			else if (IsIn<StopTypes>(Member.Type))
 			{
-				return { Offset, DebugNameIdx >= 0 ? ((FName*)WordIt)[DebugNameIdx] : EName::Error }; //-V547
+				return { Offset, DebugNameIdx >= 0 ? ((FName*)WordIt)[DebugNameIdx] : EName::Error };
 			}
 			else if (Member.Type == EMemberType::Jump)
 			{

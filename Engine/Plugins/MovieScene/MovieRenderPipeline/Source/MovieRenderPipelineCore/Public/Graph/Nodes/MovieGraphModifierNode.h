@@ -178,13 +178,13 @@ private:
 	// These private override properties exist so that the associated non-override properties are merged properly
 	// by UMovieGraphMergeableModifierContainer
 	UPROPERTY()
-	uint8 bOverride_Collections : 1 = 1; //-V570
+	uint8 bOverride_Collections : 1 = 1;
 
 	UPROPERTY()
-	uint8 bOverride_ModifiersContainer : 1 = 1; //-V570
+	uint8 bOverride_ModifiersContainer : 1 = 1;
 
 	UPROPERTY()
-	uint8 bOverride_DisabledCollections : 1 = 1; //-V570
+	uint8 bOverride_DisabledCollections : 1 = 1;
 	
 	/** The names of collections being modified. */
 	UPROPERTY()

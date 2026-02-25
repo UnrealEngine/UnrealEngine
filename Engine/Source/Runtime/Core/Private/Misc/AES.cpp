@@ -201,7 +201,7 @@ static struct FAesRuntimeHWSupportDetection
 {
 	FAesRuntimeHWSupportDetection()
 	{
-		PickImplementation(); //-V607
+		PickImplementation();
 	}
 } AesRuntimeHWSupportDetection;
 

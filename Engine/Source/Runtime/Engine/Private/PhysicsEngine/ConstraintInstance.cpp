@@ -449,7 +449,7 @@ float ComputeAverageMass_AssumesLocked(Chaos::FPhysicsObject* Body1, Chaos::FPhy
 
 	if(NumDynamic > 1)
 	{
-		AverageMass = AverageMass / NumDynamic; //-V609
+		AverageMass = AverageMass / NumDynamic;
 	}
 
 	return AverageMass;

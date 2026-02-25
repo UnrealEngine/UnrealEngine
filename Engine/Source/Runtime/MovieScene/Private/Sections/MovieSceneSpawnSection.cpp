@@ -104,7 +104,7 @@ bool UMovieSceneSpawnSection::PopulateEvaluationFieldImpl(const TRange<FFrameNum
 			break;
 		}
 
-		if (bIsSpawned != Values[Index]) //-V562
+		if (bIsSpawned != Values[Index])
 		{
 			if (bIsSpawned)
 			{

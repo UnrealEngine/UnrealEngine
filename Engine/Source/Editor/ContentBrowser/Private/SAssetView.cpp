@@ -6268,7 +6268,7 @@ float SAssetView::GetTileViewThumbnailDimension() const
 	return GetThumbnailSizeValue();
 }
 
-float SAssetView::GetTileViewItemBaseWidth() const //-V524
+float SAssetView::GetTileViewItemBaseWidth() const
 {
 	return UE::Editor::ContentBrowser::IsNewStyleEnabled()
 		? GetTileViewThumbnailDimension()

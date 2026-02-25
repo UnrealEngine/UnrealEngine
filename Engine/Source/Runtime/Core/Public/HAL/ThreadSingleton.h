@@ -109,7 +109,7 @@ public:
 	 */
 	FORCEINLINE static T& Get(TFunctionRef<FTlsAutoCleanup*()> CreateInstance)
 	{
-		return *(T*)FThreadSingletonInitializer::Get(CreateInstance, T::GetTlsSlot()); //-V572
+		return *(T*)FThreadSingletonInitializer::Get(CreateInstance, T::GetTlsSlot());
 	}
 
 	/**

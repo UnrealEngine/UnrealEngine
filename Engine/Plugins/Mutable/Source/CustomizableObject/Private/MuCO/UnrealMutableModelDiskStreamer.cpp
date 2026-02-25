@@ -86,7 +86,7 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 	const TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
 
 	// There's no need to prepare the object for streaming if there's no data to stream (Dataless COs).
-	if (!ModelStreamableBulkData || ModelStreamableBulkData->ModelStreamables.IsEmpty()) //-V1051
+	if (!ModelStreamableBulkData || ModelStreamableBulkData->ModelStreamables.IsEmpty())
 	{
 		return true;
 	}

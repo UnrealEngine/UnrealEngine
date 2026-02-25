@@ -4737,7 +4737,7 @@ void FProtocol5Stage::DetectSerialGaps(TArray<FEventDescStream>& EventDescHeap)
 
 		UE_TRACE_ANALYSIS_DEBUG_LOG("Serial gaps: %d", GapCount);
 
-		if (GapCount == 0) //-V547
+		if (GapCount == 0)
 		{
 			SerialGaps.Empty();
 			return;

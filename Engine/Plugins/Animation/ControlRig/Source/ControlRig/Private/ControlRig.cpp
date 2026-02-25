@@ -2378,7 +2378,7 @@ void UControlRig::CreateRigControlsForCurveContainer()
         {
 			const FString Name = CurveElement->GetFName().ToString();
 			
-			if (Name.Contains(CtrlPrefix) && !DynamicHierarchy->Contains(FRigElementKey(*Name, ERigElementType::Curve))) //-V1051
+			if (Name.Contains(CtrlPrefix) && !DynamicHierarchy->Contains(FRigElementKey(*Name, ERigElementType::Curve)))
 			{
 				FRigControlSettings Settings;
 				Settings.AnimationType = ERigControlAnimationType::AnimationChannel;

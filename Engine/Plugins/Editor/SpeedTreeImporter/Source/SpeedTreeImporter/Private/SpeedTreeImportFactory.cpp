@@ -2627,7 +2627,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary8(UClass* InClass, UObject*
 
 			for (uint32 VertexIndex = 0; VertexIndex < LOD.Vertices().Count(); ++VertexIndex)
 			{
-				const GameEngine8::SVertex& Vertex = LOD.Vertices()[VertexIndex]; //-V758
+				const GameEngine8::SVertex& Vertex = LOD.Vertices()[VertexIndex];
 				FVector vPosition = FVector(Vertex.m_vAnchor.x, Vertex.m_vAnchor.y, Vertex.m_vAnchor.z) + FVector(Vertex.m_vOffset.x, Vertex.m_vOffset.y, Vertex.m_vOffset.z);
 				FVertexID VertexID = MeshDescription->CreateVertex();
 				VertexPositions[VertexID] = FVector3f(vPosition);
@@ -2639,7 +2639,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary8(UClass* InClass, UObject*
 
 			for (uint32 DrawCallIndex = 0; DrawCallIndex < LOD.DrawCalls().Count(); ++DrawCallIndex)
 			{
-				const GameEngine8::SDrawCall& DrawCall = LOD.DrawCalls()[DrawCallIndex]; //-V758
+				const GameEngine8::SDrawCall& DrawCall = LOD.DrawCalls()[DrawCallIndex];
 
 				// find correct material/geometry combo
 				FIntPoint MaterialKey(DrawCall.m_uiMaterialIndex, DrawCall.m_eWindGeometryType);
@@ -2692,7 +2692,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary8(UClass* InClass, UObject*
 					for (int32 Corner = 0; Corner < 3; ++Corner)
 					{
 						int32 VertexIndex = LOD.Indices()[DrawCall.m_uiIndexStart + TriangleIndex * 3 + (2 - Corner)];
-						const GameEngine8::SVertex& Vertex = LOD.Vertices()[VertexIndex]; //-V758
+						const GameEngine8::SVertex& Vertex = LOD.Vertices()[VertexIndex];
 
 						FVertexID VertexID(VertexIndex);
 						const FVertexInstanceID& VertexInstanceID = MeshDescription->CreateVertexInstance(VertexID);
@@ -2939,7 +2939,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 			GameEngine9::CLod LOD = SpeedTree.Lods()[LODIndex];
 			for (uint32 DrawCallIndex = 0; DrawCallIndex < LOD.DrawCalls().Count(); ++DrawCallIndex)
 			{
-				const GameEngine9::SDrawCall& DrawCall = LOD.DrawCalls()[DrawCallIndex]; //-V758
+				const GameEngine9::SDrawCall& DrawCall = LOD.DrawCalls()[DrawCallIndex];
 				bHasFacingData |= DrawCall.m_bContainsFacingGeometry;
 			}
 		}
@@ -2986,7 +2986,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 
 			for (uint32 VertexIndex = 0; VertexIndex < LOD.Vertices().Count(); ++VertexIndex)
 			{
-				const GameEngine9::SVertex& Vertex = LOD.Vertices()[VertexIndex]; //-V758
+				const GameEngine9::SVertex& Vertex = LOD.Vertices()[VertexIndex];
 				FVector vPosition = FVector(Vertex.m_vAnchor.x, Vertex.m_vAnchor.y, Vertex.m_vAnchor.z) + FVector(Vertex.m_vOffset.x, Vertex.m_vOffset.y, Vertex.m_vOffset.z);
 				FVertexID VertexID = MeshDescription->CreateVertex();
 				VertexPositions[VertexID] = FVector3f(vPosition);
@@ -2994,7 +2994,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 
 			for (uint32 DrawCallIndex = 0; DrawCallIndex < LOD.DrawCalls().Count(); ++DrawCallIndex)
 			{
-				const GameEngine9::SDrawCall& DrawCall = LOD.DrawCalls()[DrawCallIndex]; //-V758
+				const GameEngine9::SDrawCall& DrawCall = LOD.DrawCalls()[DrawCallIndex];
 
 				// find correct material
 				if (!MaterialMap.Contains(DrawCall.m_uiMaterialIndex))
@@ -3027,7 +3027,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 					for (int32 Corner = 0; Corner < 3; ++Corner)
 					{
 						int32 VertexIndex = LOD.Indices()[DrawCall.m_uiIndexStart + TriangleIndex * 3 + (2 - Corner)];
-						const GameEngine9::SVertex& Vertex = LOD.Vertices()[VertexIndex]; //-V758
+						const GameEngine9::SVertex& Vertex = LOD.Vertices()[VertexIndex];
 
 						FVertexID VertexID(VertexIndex);
 						const FVertexInstanceID& VertexInstanceID = MeshDescription->CreateVertexInstance(VertexID);

@@ -152,7 +152,7 @@ namespace UE::CameraCalibration::Private
 			int32 FoundCorners = 0;
 			for (int32 CornerIndex = 0; CornerIndex < NumExpectedCorners; ++CornerIndex)
 			{
-				const FString CornerName = FString::Printf(TEXT("%s-%s"), *OutArucoCalibrationPoint.Name, *CornerNames[CornerIndex]); //-V557
+				const FString CornerName = FString::Printf(TEXT("%s-%s"), *OutArucoCalibrationPoint.Name, *CornerNames[CornerIndex]);
 				OutArucoCalibrationPoint.Corners2D[CornerIndex] = ArucoMarker.Corners[CornerIndex];
 
 				// If the current corner is a subpoint of the current calibration component being inspected, get its 3D world location

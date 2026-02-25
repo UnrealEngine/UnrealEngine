@@ -142,7 +142,7 @@ public:
 		{
 			// Disable the code analysis warning that complains that Free is being passed
 			// a pointer that may be null. Free explicitly handles this case already.
-			this->Free(Ptr); //-V575
+			this->Free(Ptr);
 		};
 
 		return Ptr;
@@ -176,7 +176,7 @@ public:
 		{
 			// Disable the code analysis warning that complains that Free is being passed
 			// a pointer that may be null. Free explicitly handles this case already.
-			FrameProMalloc::Free(Ptr); //-V575
+			FrameProMalloc::Free(Ptr);
 		};
 
 		return Ptr;

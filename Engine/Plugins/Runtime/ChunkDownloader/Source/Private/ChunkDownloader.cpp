@@ -1746,7 +1746,6 @@ void FChunkDownloader::DownloadChunks(const TArray<int32>& ChunkIds, const FCall
 	}
 
 	// if there's no callback for some reason, avoid a bunch of boilerplate
-#ifndef PVS_STUDIO // Build machine refuses to disable this warning
 	if (Callback)
 	{
 		// loop over chunks and issue individual callback
@@ -1765,7 +1764,6 @@ void FChunkDownloader::DownloadChunks(const TArray<int32>& ChunkIds, const FCall
 			DownloadChunkInternal(*Chunk, FCallback(), Priority);
 		}
 	}
-#endif
 
 	// resave manifest if needed
 	SaveLocalManifest(false);
@@ -1843,7 +1841,7 @@ void FChunkDownloader::MountChunks(const TArray<int32>& ChunkIds, const FCallbac
 			MountChunkInternal(*Chunk, MultiCallback->AddPending());
 		}
 		check(MultiCallback->GetNumPending() > 0);
-	} //-V773
+	}
 	else
 	{
 		// no need to manage callbacks

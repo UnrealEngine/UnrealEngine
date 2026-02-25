@@ -539,7 +539,7 @@ void FSceneViewState::AddLumenSceneData(FSceneInterface* InScene, float InSurfac
 
 					Scene->PerViewOrGPULumenSceneData.Emplace(ByViewKey, SceneData);
 				});
-		} //-V773
+		}
 		else if (LumenSurfaceCacheResolution != InSurfaceCacheResolution)
 		{
 			LumenSurfaceCacheResolution = InSurfaceCacheResolution;

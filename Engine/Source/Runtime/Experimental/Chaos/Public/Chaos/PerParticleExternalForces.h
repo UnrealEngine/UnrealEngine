@@ -13,7 +13,7 @@ namespace Chaos
 
 		virtual ~FPerParticleExternalForces() = default;
 
-		inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& HandleIn, const FReal Dt) const override //-V762
+		inline void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& HandleIn, const FReal Dt) const override
 		{
 			if (TPBDRigidParticleHandleImp<FReal, 3, true>* Handle = HandleIn.Handle())
 			{

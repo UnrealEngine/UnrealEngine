@@ -1828,8 +1828,8 @@ void FStaticMeshEditor::GenerateUVChannelComboList(UToolMenu* InMenu)
 void FStaticMeshEditor::UpdateLODStats(int32 CurrentLOD)
 {
 	NumTriangles[CurrentLOD] = 0; //-V781
-	NumVertices[CurrentLOD] = 0; //-V781
-	NumUVChannels[CurrentLOD] = 0; //-V781
+	NumVertices[CurrentLOD] = 0;
+	NumUVChannels[CurrentLOD] = 0;
 	int32 NumLODLevels = 0;
 
 	if( StaticMesh->GetRenderData())

@@ -156,7 +156,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 				const FIntVector2& InnerStitch = InnerSeam[InnerStitchID];
 
-				for (const int32& SeamVertex : SeamEdgeVertices) //-V1078
+				for (const int32& SeamVertex : SeamEdgeVertices)
 				{
 					if (SeamVertex == InnerStitch[0] || SeamVertex == InnerStitch[1])
 					{
@@ -306,7 +306,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 				const FIntVector2& InnerStitch = InnerSeam[InnerStitchID];
 
-				for (const int32& SeamVertex : SeamEdgeVertices) //-V1078
+				for (const int32& SeamVertex : SeamEdgeVertices)
 				{
 					if (SeamVertex == InnerStitch[0] || SeamVertex == InnerStitch[1])
 					{

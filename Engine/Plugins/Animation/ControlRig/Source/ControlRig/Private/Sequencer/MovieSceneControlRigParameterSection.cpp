@@ -3884,7 +3884,7 @@ namespace UE::Private
 		int32 ExistingIndex = ChannelData.FindKey(Time);
 		if (ExistingIndex != INDEX_NONE)
 		{
-			FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+			FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex];
 			FloatValue.Value = Value;
 		}
 		else
@@ -4013,7 +4013,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 					int32 ExistingIndex = BoolChannels[ChannelIndex]->GetData().FindKey(FrameNumber);
 					if (ExistingIndex != INDEX_NONE)
 					{
-						bool& BValue = BoolChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex]; //-V758
+						bool& BValue = BoolChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex];
 						BValue = Val;
 					}
 					else
@@ -4034,7 +4034,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 						int32 ExistingIndex = EnumChannels[ChannelIndex]->GetData().FindKey(FrameNumber);
 						if (ExistingIndex != INDEX_NONE)
 						{
-							uint8& BValue = EnumChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex]; //-V758
+							uint8& BValue = EnumChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex];
 							BValue = Val;
 						}
 						else
@@ -4055,7 +4055,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 						int32 ExistingIndex = IntChannels[ChannelIndex]->GetData().FindKey(FrameNumber);
 						if (ExistingIndex != INDEX_NONE)
 						{
-							int32& BValue = IntChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex]; //-V758
+							int32& BValue = IntChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex];
 							BValue = Val;
 						}
 						else

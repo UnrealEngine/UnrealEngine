@@ -1090,7 +1090,7 @@ bool FDynamicMeshEditor::ReinsertSubmesh(const FDynamicSubmesh3& Region, FOption
 		{
 			int sub_v = sub_t[j];
 			int new_v = -1;
-			if (done_v[sub_v] == false) //-V562
+			if (done_v[sub_v] == false)
 			{
 				// first check if this is a boundary vtx on submesh and maps to a bdry vtx on base mesh
 				if (Sub.IsBoundaryVertex(sub_v))

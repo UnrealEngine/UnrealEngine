@@ -953,7 +953,7 @@ class FWorldPartitionStreamingGenerator
 			else
 			{
 				const FGuid ActorGuid = InActorDescView.GetGuid();
-				OutActorDescViewMap.Emplace(ActorGuid, MoveTemp(InActorDescView)); //-V530
+				OutActorDescViewMap.Emplace(ActorGuid, MoveTemp(InActorDescView));
 			}
 		};
 

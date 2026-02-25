@@ -11738,7 +11738,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 					void* Eat = FMemory::Malloc(65536);
 					FMemory::Memset(Eat, 0, 65536);
 #				endif
-			}
+			} //-V773
 		}
 
 		return true;
@@ -15678,8 +15678,8 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 		}
 
 		WorldContext.PendingNetGame = NewObject<UPendingNetGame>();
-		WorldContext.PendingNetGame->Initialize(URL); //-V595
-		WorldContext.PendingNetGame->InitNetDriver(); //-V595
+		WorldContext.PendingNetGame->Initialize(URL);
+		WorldContext.PendingNetGame->InitNetDriver();
 
 		if( !WorldContext.PendingNetGame )
 		{

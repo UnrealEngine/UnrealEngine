@@ -843,7 +843,7 @@ public:
 		DimensionCheck(Dimension);
 
 		int64 Total = 1;
-		for (uint8 Idx = Dimension + 1; Idx < DimNum; Idx++)
+		for (uint8 Idx = Dimension + 1; Idx < DimNum; Idx++) //-V621
 		{
 			Total *= ArrayShape[Idx];
 		}

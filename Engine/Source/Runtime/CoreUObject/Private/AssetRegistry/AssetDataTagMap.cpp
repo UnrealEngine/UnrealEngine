@@ -322,7 +322,7 @@ namespace FixedTagPrivate
 		return	EqualsInsensitive(A.ClassPackage, B.ClassPackage) &		//-V792
 				EqualsInsensitive(A.ClassObject, B.ClassObject) &		//-V792
 				EqualsInsensitive(A.Package, B.Package) &	//-V792
-				EqualsInsensitive(A.Object, B.Object);		//-V792
+				EqualsInsensitive(A.Object, B.Object);
 	}
 
 	static bool EqualsInsensitive(const FAssetRegistryExportPath& A, const FAssetRegistryExportPath& B)

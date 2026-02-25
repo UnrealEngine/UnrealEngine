@@ -537,8 +537,8 @@ EBrowseReturnVal::Type UDisplayClusterGameEngine::BrowseLoadMap(FWorldContext& W
 			}
 
 			WorldContext.PendingNetGame = NewObject<UPendingNetGame>();
-			WorldContext.PendingNetGame->Initialize(URL); //-V595
-			WorldContext.PendingNetGame->InitNetDriver(); //-V595
+			WorldContext.PendingNetGame->Initialize(URL);
+			WorldContext.PendingNetGame->InitNetDriver();
 
 			UNetDriver* PendingNetDriver = WorldContext.PendingNetGame->GetNetDriver();
 

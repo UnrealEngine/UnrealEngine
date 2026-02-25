@@ -102,11 +102,11 @@ void VirtualMemoryRange::FreePages(const void* addressStart, const void* address
 			const bool success = ::VirtualFreeEx(+m_processHandle, data.address, 0u, MEM_RELEASE);
 			if (success)
 			{
-				LC_LOG_DEV("Freeing virtual memory region at 0x%p", data.address); //-V774
+				LC_LOG_DEV("Freeing virtual memory region at 0x%p", data.address);
 			}
 			else
 			{
-				LC_WARNING_DEV("Cannot free virtual memory region at 0x%p", data.address); //-V774
+				LC_WARNING_DEV("Cannot free virtual memory region at 0x%p", data.address);
 			}
 
 			it = m_pageData.erase(it);

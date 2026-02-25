@@ -100,7 +100,7 @@ bool FMeshRegionBoundaryLoops::Compute()
 	// process all edges of mesh
 	for (int eid : edges_roi)
 	{
-		if (used_edge[eid] == true) //-V562
+		if (used_edge[eid] == true)
 		{
 			continue;
 		}
@@ -212,7 +212,7 @@ bool FMeshRegionBoundaryLoops::Compute()
 			else
 			{
 				// push onto accumulated list
-				check(used_edge[eNext] == false); //-V562
+				check(used_edge[eNext] == false);
 				loop_edges.Add(eNext);
 				eCur = eNext;
 				used_edge.Add(eCur);
