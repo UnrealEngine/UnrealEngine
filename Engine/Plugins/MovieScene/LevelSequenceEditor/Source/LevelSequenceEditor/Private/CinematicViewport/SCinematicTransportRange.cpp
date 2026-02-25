@@ -89,10 +89,9 @@ void SCinematicTransportRange::SetTime(const FGeometry& MyGeometry, const FPoint
 		FFrameTime ScrubTime = NewTimeSeconds * TickResolution;
 
 		// Clamp first, snap to frame last
-		TRange<FFrameNumber> PlayheadScrubbingRange = Sequencer->GetSequencerSettings()->GetPlayheadScrubbingRange(Sequencer->GetRootMovieSceneSequence()->GetMovieScene());
-		if (!PlayheadScrubbingRange.IsEmpty())
+		if (Sequencer->GetSequencerSettings()->ShouldKeepCursorInPlayRangeWhileScrubbing())
 		{
-			TRange<FFrameNumber> PlaybackRange = Sequencer->GetSubSequenceRange().Get(PlayheadScrubbingRange);
+			TRange<FFrameNumber> PlaybackRange = Sequencer->GetSubSequenceRange().Get(Sequencer->GetRootMovieSceneSequence()->GetMovieScene()->GetPlaybackRange());
 			ScrubTime = UE::MovieScene::ClampToDiscreteRange(ScrubTime, PlaybackRange);
 		}
 

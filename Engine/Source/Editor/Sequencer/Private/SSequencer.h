@@ -448,9 +448,6 @@ private:
 	/** Makes the column visibility menu for the toolbar. */
 	void FillColumnVisibilityMenu(FMenuBuilder& InMenuBuilder);
 
-	/** Makes the playhead scrubbing limit menu for the toolbar. */
-	void FillPlayheadScrubbingLimitMenu(FMenuBuilder& InMenuBuilder);
-
 	/** Return the current sequencer settings */ 
 	USequencerSettings* GetSequencerSettings() const;
 

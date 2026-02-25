@@ -60,16 +60,6 @@ enum ESequencerLoopMode : int
 };
 
 UENUM()
-enum ESequencerPlayheadScrubbingLimit : int
-{
-	SPSL_None UMETA(DisplayName="None"),
-
-	SPSL_PlaybackRange UMETA(DisplayName="Playback Range"),
-
-	SPSL_SelectionRange UMETA(DisplayName="Selection Range")
-};
-
-UENUM()
 enum class ESequencerTimeWarpDisplay : uint8
 {
 	UnwarpedTime = 1 UMETA(DisplayName="Unwarped Time"),
@@ -326,12 +316,10 @@ public:
 	/** Set whether or not the cursor should be reset when navigating in and out of subsequences */
 	UE_API void SetResetPlayheadWhenNavigating(bool bInResetPlayheadWhenNavigating);
 
-	/** @return the limit that the playhead should be restricted to when scrubbing */
-	UE_API ESequencerPlayheadScrubbingLimit GetPlayheadScrubbingLimit() const;
-	/** Set the limit that the playhead should be restricted to when scrubbing */
-	UE_API void SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLimit InPlayheadScrubbingLimit);
-	/** Get the actual frame number range that the playhead should be restricted to when scrubbing */
-	UE_API TRange<FFrameNumber> GetPlayheadScrubbingRange(UMovieScene* MovieScene) const;
+	/** @return true if the cursor should be kept within the playback (or subsequence/shot) range while scrubbing in sequencer, false otherwise */
+	UE_API bool ShouldKeepCursorInPlayRangeWhileScrubbing() const;
+	/** Set whether or not the cursor should be kept within the playback (or subsequence/shot) range while scrubbing in sequencer */
+	UE_API void SetKeepCursorInPlayRangeWhileScrubbing(bool bInKeepCursorInPlayRangeWhileScrubbing);
 
 	/** @return true if the playback range should be synced to the section bounds, false otherwise */
 	UE_API bool ShouldKeepPlayRangeInSectionBounds() const;
@@ -603,7 +591,7 @@ public:
 	UE_API void SetNavigationToolVisible(const bool bInVisible);
 
 	/** @return True if the selection details are popped out from the Sequencer tab to their own tab */
-	bool IsSelectionDetailsPoppedOut() const { return bSelectionDetailsPoppedOut; }
+	UE_API bool IsSelectionDetailsPoppedOut() const { return bSelectionDetailsPoppedOut; }
 	/** Sets the popped out state of the selection details in the Sequencer tab */
 	UE_API void SetSelectionDetailsPoppedOut(const bool bInPoppedOut);
 
@@ -761,9 +749,9 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Reset Playhead When Navigating"))
 	bool bResetPlayheadWhenNavigating;
 
-	/** The limit that the playhead should be restricted to when scrubbing */
-	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Playhead Scrubbing Limit"))
-	TEnumAsByte<ESequencerPlayheadScrubbingLimit> PlayheadScrubbingLimit;
+	/** Enable or disable keeping the playhead in the current playback range while scrubbing. */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Keep Playhead in Play Range While Scrubbing"))
+	bool bKeepCursorInPlayRangeWhileScrubbing;
 
 	/** Enable or disable keeping the playback range constrained to the section bounds. */
 	UPROPERTY( config, EditAnywhere, Category=Timeline )

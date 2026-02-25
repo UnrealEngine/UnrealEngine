@@ -3729,10 +3729,9 @@ void FSequencer::PlayTo(FMovieSceneSequencePlaybackParams PlaybackParams)
 void FSequencer::SnapSequencerTime(FFrameTime& ScrubTime)
 {
 	// Clamp first, snap to frame last
-	TRange<FFrameNumber> PlayheadScrubbingRange = GetSequencerSettings()->GetPlayheadScrubbingRange(GetRootMovieSceneSequence()->GetMovieScene());
-	if (!PlayheadScrubbingRange.IsEmpty())
+	if (GetSequencerSettings()->ShouldKeepCursorInPlayRangeWhileScrubbing())
 	{
-		TRange<FFrameNumber> PlaybackRange = GetSubSequenceRange().Get(PlayheadScrubbingRange);
+		TRange<FFrameNumber> PlaybackRange = GetSubSequenceRange().Get(GetRootMovieSceneSequence()->GetMovieScene()->GetPlaybackRange());
 		ScrubTime = UE::MovieScene::ClampToDiscreteRange(ScrubTime, PlaybackRange);
 	}
 
@@ -11955,22 +11954,10 @@ void FSequencer::BindCommands()
 		FIsActionChecked::CreateLambda( [this]{ return this->UsesLoopCuts(); } ) );
 
 	SequencerCommandBindings->MapAction(
-		Commands.SetPlayheadScrubbingLimitNone,
-		FExecuteAction::CreateLambda([this] { Settings->SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLimit::SPSL_None); }),
+		Commands.ToggleKeepCursorInPlaybackRangeWhileScrubbing,
+		FExecuteAction::CreateLambda([this] { Settings->SetKeepCursorInPlayRangeWhileScrubbing(!Settings->ShouldKeepCursorInPlayRangeWhileScrubbing()); }),
 		FCanExecuteAction::CreateLambda([] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return Settings->GetPlayheadScrubbingLimit() == ESequencerPlayheadScrubbingLimit::SPSL_None; }));
-	
-	SequencerCommandBindings->MapAction(
-		Commands.SetPlayheadScrubbingLimitPlaybackRange,
-		FExecuteAction::CreateLambda([this] { Settings->SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLimit::SPSL_PlaybackRange); }),
-		FCanExecuteAction::CreateLambda([] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return Settings->GetPlayheadScrubbingLimit() == ESequencerPlayheadScrubbingLimit::SPSL_PlaybackRange; }));
-
-	SequencerCommandBindings->MapAction(
-		Commands.SetPlayheadScrubbingLimitSelectionRange,
-		FExecuteAction::CreateLambda([this] { Settings->SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLimit::SPSL_SelectionRange); }),
-		FCanExecuteAction::CreateLambda([] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return Settings->GetPlayheadScrubbingLimit() == ESequencerPlayheadScrubbingLimit::SPSL_SelectionRange; }));
+		FIsActionChecked::CreateLambda([this] { return Settings->ShouldKeepCursorInPlayRangeWhileScrubbing(); }));
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleResetPlayheadWhenNavigating,

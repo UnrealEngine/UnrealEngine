@@ -5,7 +5,6 @@
 #include "ISequencer.h"
 #include "SSequencer.h"
 #include "Misc/ConsoleVariables.h"
-#include "MovieScene.h"
 #include "MVVM/ViewModels/ViewDensity.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerSettings)
@@ -44,7 +43,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bCurveEditorVisible = false;
 	LoopMode = ESequencerLoopMode::SLM_NoLoop;
 	bResetPlayheadWhenNavigating = false;
-	PlayheadScrubbingLimit = ESequencerPlayheadScrubbingLimit::SPSL_None;
+	bKeepCursorInPlayRangeWhileScrubbing = false;
 	bKeepPlayRangeInSectionBounds = true;
 	bCompileDirectorOnEvaluate = true;
 	bLeftMouseDragDoesMarquee = false;
@@ -510,31 +509,18 @@ void USequencerSettings::SetResetPlayheadWhenNavigating(bool bInResetPlayheadWhe
 	}
 }
 
-ESequencerPlayheadScrubbingLimit USequencerSettings::GetPlayheadScrubbingLimit() const
+bool USequencerSettings::ShouldKeepCursorInPlayRangeWhileScrubbing() const
 {
-	return PlayheadScrubbingLimit;
+	return bKeepCursorInPlayRangeWhileScrubbing;
 }
 
-void USequencerSettings::SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLimit InPlayheadScrubbingLimit)
+void USequencerSettings::SetKeepCursorInPlayRangeWhileScrubbing(bool bInKeepCursorInPlayRangeWhileScrubbing)
 {
-	if (PlayheadScrubbingLimit != InPlayheadScrubbingLimit)
+	if (bKeepCursorInPlayRangeWhileScrubbing != bInKeepCursorInPlayRangeWhileScrubbing)
 	{
-		PlayheadScrubbingLimit = InPlayheadScrubbingLimit;
+		bKeepCursorInPlayRangeWhileScrubbing = bInKeepCursorInPlayRangeWhileScrubbing;
 		SaveConfig();
 	}
-}
-
-TRange<FFrameNumber> USequencerSettings::GetPlayheadScrubbingRange(UMovieScene* MovieScene) const
-{
-	if (PlayheadScrubbingLimit == ESequencerPlayheadScrubbingLimit::SPSL_PlaybackRange)
-	{
-		return MovieScene->GetPlaybackRange();
-	}
-	else if (PlayheadScrubbingLimit == ESequencerPlayheadScrubbingLimit::SPSL_SelectionRange)
-	{
-		return MovieScene->GetSelectionRange();
-	}
-	return TRange<FFrameNumber>::Empty();
 }
 
 bool USequencerSettings::ShouldKeepPlayRangeInSectionBounds() const
