@@ -80,6 +80,24 @@ void UPVData::AddVisualizationCollection(FManagedArrayCollection InCollection, T
 {
 	VisualizationCollections.Emplace(MoveTemp(InCollection), MoveTemp(InVisualizationSettings));
 }
+
+void UPVData::SetDebugSettings(const FPVDebugSettings& InSettings) const
+{
+	const FScopeLock Lock(&DebugSettingsMutex);
+	DebugSettings = InSettings;
+}
+
+void UPVData::SetDebugSettings(FPVDebugSettings&& InSettings) const
+{ 
+	const FScopeLock Lock(&DebugSettingsMutex);
+	DebugSettings = MoveTemp(InSettings);
+}
+
+FPVDebugSettings UPVData::GetDebugSettings() const 
+{ 
+	const FScopeLock Lock(&DebugSettingsMutex);
+	return DebugSettings;
+}
 #endif
 
 const UPCGPointArrayData* UPVData::ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const

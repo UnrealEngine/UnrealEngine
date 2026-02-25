@@ -211,9 +211,9 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	void AddVisualizationCollection(FManagedArrayCollection InCollection, TArray<FPVVisualizationSettings> InVisualizationSettings = {});
-	void SetDebugSettings(const FPVDebugSettings& InSettings) const { DebugSettings = InSettings; }
-	void SetDebugSettings(FPVDebugSettings&& InSettings) const { DebugSettings = MoveTemp(InSettings); }
-	const FPVDebugSettings& GetDebugSettings() const { return DebugSettings; }
+	void SetDebugSettings(const FPVDebugSettings& InSettings) const;
+	void SetDebugSettings(FPVDebugSettings&& InSettings) const;
+	FPVDebugSettings GetDebugSettings() const;
 	const TArray<FPVVisualizationCollection>& GetVisualizationCollections() const { return VisualizationCollections; }
 #endif
 	
@@ -242,6 +242,7 @@ protected:
 	TArray<TObjectPtr<const UObject>> ManagedResources;
 
 #if WITH_EDITOR
+	mutable FCriticalSection DebugSettingsMutex;
 	mutable FPVDebugSettings DebugSettings;
 
 	TArray<FPVVisualizationCollection> VisualizationCollections;
