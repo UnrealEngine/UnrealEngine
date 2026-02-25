@@ -215,6 +215,9 @@ private:
 
 	struct FFilterInfo
 	{
+		bool IsValid() const { return Filter != nullptr; };
+		explicit operator bool() const { return IsValid(); }
+
 		TStrongObjectPtr<UNetObjectFilter> Filter;
 		FName Name;
 		uint32 ObjectCount = 0;
@@ -302,6 +305,7 @@ private:
 
 	uint32 GetOwningConnectionIfDirty(uint32 ObjectIndex) const;
 
+	bool IsValidDynamicFilter(uint32 FilterIndex) const;
 	void RemoveFromDynamicFilter(uint32 ObjectIndex, uint32 FilterIndex);
 
 	void NotifyFiltersOfDirtyObjects();
@@ -431,6 +435,7 @@ private:
 	// Dynamic filters 
 	TArray<FNetObjectFilteringInfo> NetObjectFilteringInfos;
 	TArray<uint8> ObjectIndexToDynamicFilterIndex;
+	// Dynamic Filter infos. May contain invalid/null filters after dynamic filters are destroyed. Invalid/null filters must be ignored.
 	TArray<FFilterInfo> DynamicFilterInfos;
 
 	FNetBitArray DynamicFilterEnabledObjects;
