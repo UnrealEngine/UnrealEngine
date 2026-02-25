@@ -94,24 +94,33 @@ namespace HordeServer.Issues
 					return Forbid(StreamAclAction.ViewStream, streamId.Value);
 				}
 
-				IReadOnlyList<IIssueSpan> spans = await _issueCollection.FindSpansAsync(null, ids, streamId.Value, minChange, maxChange, resolved, cancellationToken: cancellationToken);
-				if (spans.Count > 0)
+				// Get distinct issue ids from spans using aggregate (avoids transferring full span documents)
+				IReadOnlyList<int> issueIds = await _issueCollection.FindSpanIssueIdsAsync(streamId.Value, minChange, maxChange, resolved, cancellationToken);
+				if (ids != null)
 				{
-					// Group all the spans by their issue id
+					HashSet<int> spanIssueIds = new HashSet<int>(issueIds);
+					issueIds = ids.Where(x => spanIssueIds.Contains(x)).ToArray();
+				}
+
+				if (issueIds.Count > 0)
+				{
+					// Paginate the issues
+					IReadOnlyList<IIssue> issues = await _issueCollection.FindIssuesAsync(issueIds, index: index, count: count, cancellationToken: cancellationToken);
+
+					// Fetch spans only for the paginated issues
+					IReadOnlyList<IIssueSpan> spans = await _issueCollection.FindSpansAsync(null, issues.Select(x => x.Id), streamId.Value, minChange, maxChange, resolved, cancellationToken: cancellationToken);
+
+					// Group spans by issue id
 					Dictionary<int, List<IIssueSpan>> issueIdToSpans = new Dictionary<int, List<IIssueSpan>>();
 					foreach (IIssueSpan span in spans)
 					{
-						List<IIssueSpan>? spansForIssue;
-						if (!issueIdToSpans.TryGetValue(span.IssueId, out spansForIssue))
+						if (!issueIdToSpans.TryGetValue(span.IssueId, out List<IIssueSpan>? spansForIssue))
 						{
 							spansForIssue = new List<IIssueSpan>();
 							issueIdToSpans.Add(span.IssueId, spansForIssue);
 						}
 						spansForIssue.Add(span);
 					}
-
-					// Find the matching issues
-					IReadOnlyList<IIssue> issues = await _issueCollection.FindIssuesAsync(issueIdToSpans.Keys, index: index, count: count, cancellationToken: cancellationToken);
 
 					// Create the corresponding responses
 					foreach (IIssue issue in issues.OrderByDescending(x => x.Id))

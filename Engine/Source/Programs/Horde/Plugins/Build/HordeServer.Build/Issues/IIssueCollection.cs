@@ -182,6 +182,17 @@ namespace HordeServer.Issues
 		/// <returns>List of streams open in the given stream at the given changelist</returns>
 		Task<IReadOnlyList<IIssueSpan>> FindSpansAsync(IEnumerable<ObjectId>? ids = null, IEnumerable<int>? issueIds = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, int? index = null, int? count = null, CancellationToken cancellationToken = default);
 
+		/// <summary>
+		/// Gets distinct issue ids from spans matching the given filter, using an aggregate pipeline to avoid transferring full span documents.
+		/// </summary>
+		/// <param name="streamId">The stream to query</param>
+		/// <param name="minCommitId">Minimum commit id filter</param>
+		/// <param name="maxCommitId">Maximum commit id filter</param>
+		/// <param name="resolved">Include resolved or unresolved spans</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>List of distinct issue ids</returns>
+		Task<IReadOnlyList<int>> FindSpanIssueIdsAsync(StreamId streamId, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, CancellationToken cancellationToken = default);
+
 		#endregion
 
 		#region Steps

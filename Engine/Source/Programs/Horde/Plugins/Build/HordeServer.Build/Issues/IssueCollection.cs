@@ -739,6 +739,8 @@ namespace HordeServer.Issues
 			List<MongoIndex<IssueSpanDocument>> issueSpanIndexes = new List<MongoIndex<IssueSpanDocument>>();
 			issueSpanIndexes.Add(keys => keys.Ascending(x => x.IssueId));
 			issueSpanIndexes.Add(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.MinCommitOrder).Ascending(x => x.MaxCommitOrder));
+			// This index is created, though we need to move away from these C# index declarations, so only documenting it here
+			// issueSpanIndexes.Add(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.ResolvedAt));
 			issueSpanIndexes.Add("StreamChanges", keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateRefId).Ascending(x => x.NodeName).Ascending(x => x.MinCommitOrder).Ascending(x => x.MaxCommitOrder));
 			_issueSpans = mongoService.GetCollection<IssueSpanDocument>("IssuesV2.Spans", issueSpanIndexes);
 
@@ -1883,6 +1885,38 @@ namespace HordeServer.Issues
 			}
 
 			return await _issueSpans.Find(filter).Range(index, count).ToListAsync(cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<int>> FindSpanIssueIdsAsync(StreamId streamId, CommitId? minCommitId, CommitId? maxCommitId, bool? resolved, CancellationToken cancellationToken)
+		{
+			FilterDefinition<IssueSpanDocument> filter = Builders<IssueSpanDocument>.Filter.Eq(x => x.StreamId, streamId);
+
+			if (minCommitId != null)
+			{
+				CommitIdWithOrder minCommitIdWithOrder = await _commitService.GetOrderedAsync(streamId, minCommitId, cancellationToken);
+				filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Lt(x => x.MaxCommitOrder, minCommitIdWithOrder.Order));
+			}
+			if (maxCommitId != null)
+			{
+				CommitIdWithOrder maxCommitIdWithOrder = await _commitService.GetOrderedAsync(streamId, maxCommitId, cancellationToken);
+				filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Gt(x => x.MinCommitOrder, maxCommitIdWithOrder.Order));
+			}
+
+			if (resolved != null)
+			{
+				if (resolved.Value)
+				{
+					filter &= Builders<IssueSpanDocument>.Filter.Ne(x => x.ResolvedAt, null);
+				}
+				else
+				{
+					filter &= Builders<IssueSpanDocument>.Filter.Eq(x => x.ResolvedAt, null);
+				}
+			}
+
+			List<ProjectedIssueId> result = await _issueSpans.Aggregate().Match(filter).Group(x => x.IssueId, x => new ProjectedIssueId { _id = x.Key }).ToListAsync(cancellationToken);
+			return result.Where(x => x._id != null).Select(x => x._id!.Value).ToList();
 		}
 
 		#endregion
