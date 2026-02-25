@@ -302,6 +302,9 @@ void SMeshLayerItem::Construct(const FArguments& InArgs, const TSharedRef<STable
 	}
 
 	// enable Checkbox - TODO
+	// Note the code for this checkbox is intentionally left here but disabled, as the underlying feature doesn't exist yet
+	// but this has the desired UI look for when it does
+#if 0
 	BoxArgs
 	+ SHorizontalBox::Slot()
 	.AutoWidth()
@@ -347,6 +350,7 @@ void SMeshLayerItem::Construct(const FArguments& InArgs, const TSharedRef<STable
 			]
 		]
 	];
+#endif
 
 	// display Name
 	BoxArgs
