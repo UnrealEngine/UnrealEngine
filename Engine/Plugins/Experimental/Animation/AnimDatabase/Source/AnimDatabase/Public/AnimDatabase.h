@@ -1635,6 +1635,55 @@ public:
 #endif
 };
 
+/** Function to adjust neck rotation to remove potential artifacts after retargeting */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Adjust Neck Rotation"))
+class UAnimDatabaseFunction_AdjustNeckRotation : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Name of the neck0 bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName Neck0Bone = TEXT("neck_01");
+
+	/** Name of the neck1 bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName Neck1Bone = TEXT("neck_02");
+
+	/** Name of the head bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName HeadBone = TEXT("head");
+
+	/** Rotation to apply to the neck0 bone */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "deg"))
+	float Neck0Rotation = -18.0f;
+
+	/** Rotation to apply to the neck1 bone */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "deg"))
+	float Neck1Rotation = 0.0f;
+
+	/** Rotation to apply to the head bone */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "deg"))
+	float HeadRotation = 16.0f;
+
+	/** Local axis to apply rotation on */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LocalAxis = FVector(0.0, 0.0, 1.0);
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 /** Computes various statistics about the provided ranges */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Statistics"))
 class UAnimDatabaseFunction_Statistics : public UAnimDatabaseFunction

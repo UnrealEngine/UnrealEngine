@@ -6267,6 +6267,29 @@ void UAnimDatabaseFunction_SetBoneToRootTransformAtFrames::Run_Implementation(UA
 
 }
 
+void UAnimDatabaseFunction_AdjustNeckRotation::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	const FAnimDatabaseFrameAttribute Neck0Transform = UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributeFromName(InDatabase, InFrameRanges, Neck0Bone);
+	const FAnimDatabaseFrameAttribute Neck1Transform = UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributeFromName(InDatabase, InFrameRanges, Neck1Bone);
+	const FAnimDatabaseFrameAttribute HeadTransform = UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributeFromName(InDatabase, InFrameRanges, HeadBone);
+
+	UAnimDatabaseLibrary::DatabaseSetLocalBoneTransforms(
+		InDatabase,
+		{ Neck0Bone, Neck1Bone, HeadBone },
+		{
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiply(UAnimDatabaseFrameAttributeLibrary::MakeTransformFrameAttributeNoScale(
+				UAnimDatabaseFrameAttributeLibrary::MakeLocationFrameAttributeFromConstant(InFrameRanges, FVector::ZeroVector),
+				UAnimDatabaseFrameAttributeLibrary::MakeRotationFrameAttributeFromConstant(InFrameRanges, FQuat::MakeFromRotationVector(FMath::DegreesToRadians(Neck0Rotation) * LocalAxis).Rotator())), Neck0Transform),
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiply(UAnimDatabaseFrameAttributeLibrary::MakeTransformFrameAttributeNoScale(
+				UAnimDatabaseFrameAttributeLibrary::MakeLocationFrameAttributeFromConstant(InFrameRanges, FVector::ZeroVector),
+				UAnimDatabaseFrameAttributeLibrary::MakeRotationFrameAttributeFromConstant(InFrameRanges, FQuat::MakeFromRotationVector(FMath::DegreesToRadians(Neck1Rotation) * LocalAxis).Rotator())), Neck1Transform),
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiply(UAnimDatabaseFrameAttributeLibrary::MakeTransformFrameAttributeNoScale(
+				UAnimDatabaseFrameAttributeLibrary::MakeLocationFrameAttributeFromConstant(InFrameRanges, FVector::ZeroVector),
+				UAnimDatabaseFrameAttributeLibrary::MakeRotationFrameAttributeFromConstant(InFrameRanges, FQuat::MakeFromRotationVector(FMath::DegreesToRadians(HeadRotation) * LocalAxis).Rotator())), HeadTransform)
+		},
+		bShouldTransact);
+}
+
 void UAnimDatabaseFunction_Statistics::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
 	UAnimDatabaseFrameRangesLibrary::FrameRangesStatistics(Statistics, InDatabase, InFrameRanges);
