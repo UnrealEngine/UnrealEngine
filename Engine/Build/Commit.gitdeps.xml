@@ -105217,6 +105217,7 @@
     <File Name="Engine/Plugins/Experimental/MediaStream/Content/MediaStreamComponentMaterial.uasset" Hash="9b92ae4ba1b047edd5e4da88ac103d2896d69eb1" />
     <File Name="Engine/Plugins/Experimental/MediaStream/Resources/Icons/MediaStream.svg" Hash="1ce7745c6cdfb985d36b6303df8c9a20214b41ff" />
     <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Curves/ContrastAdjustmentCurve.uasset" Hash="50f12ad1a066c6761995b5b29dcc3b659c452144" />
+    <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Icons/DragSolver.png" Hash="7478ef129fe4da48f5ea883a867d2f16a5e3e2c4" />
     <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Materials/BakeBentNormalPreviewMaterial.uasset" Hash="0104cdc048c0f545d1cf9f984257621d9d9dc099" />
     <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Materials/BakePreviewMaterial.uasset" Hash="36d7ddb7df1efbf0967f7bcbc49825d82f70d25c" />
     <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Materials/BakeRenderCaptureOutputMaterial.uasset" Hash="84f45abb15142702c260538ab9fe71df807d30c6" />
