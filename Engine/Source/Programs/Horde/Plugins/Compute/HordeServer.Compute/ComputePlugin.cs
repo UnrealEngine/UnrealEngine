@@ -106,6 +106,7 @@ namespace HordeServer
 
 			services.AddSingleton<ComputeService>();
 			services.AddSingleton<EnrollmentService>();
+			services.AddSingleton<SessionConflictService>();
 			services.AddSingleton<LogTailService>();
 			services.AddSingleton<PoolService>();
 

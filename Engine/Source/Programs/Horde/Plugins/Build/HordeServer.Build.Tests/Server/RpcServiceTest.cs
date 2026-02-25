@@ -2,6 +2,7 @@
 
 using System.IdentityModel.Tokens.Jwt;
 using System.IO.Compression;
+using System.Net;
 using System.Security.Claims;
 using System.Text;
 using EpicGames.Horde.Agents;
@@ -14,107 +15,11 @@ using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Tools;
 using HordeServer.Utilities;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace HordeServer.Tests.Server
 {
-	sealed class HttpContextStub : HttpContext
-	{
-		public override ConnectionInfo Connection { get; } = null!;
-		public override IFeatureCollection Features { get; } = null!;
-		public override IDictionary<object, object?> Items { get; set; } = null!;
-		public override HttpRequest Request { get; } = null!;
-		public override CancellationToken RequestAborted { get; set; }
-		public override IServiceProvider RequestServices { get; set; } = null!;
-		public override HttpResponse Response { get; } = null!;
-		public override ISession Session { get; set; } = null!;
-		public override string TraceIdentifier { get; set; } = null!;
-		public override ClaimsPrincipal User { get; set; }
-		public override WebSocketManager WebSockets { get; } = null!;
-
-		public HttpContextStub(Claim? roleClaimType)
-		{
-			User = new ClaimsPrincipal(new ClaimsIdentity(roleClaimType != null ? [roleClaimType] : [], "TestAuthType"));
-		}
-
-		public HttpContextStub(ClaimsPrincipal user)
-		{
-			User = user;
-		}
-
-		public override void Abort()
-		{
-			throw new NotImplementedException();
-		}
-	}
-
-	public class ServerCallContextStub : ServerCallContext
-	{
-		// Copied from ServerCallContextExtensions.cs in Grpc.Core
-		const string HttpContextKey = "__HttpContext";
-
-		protected override string MethodCore { get; } = null!;
-		protected override string HostCore { get; } = null!;
-		protected override string PeerCore { get; } = null!;
-		protected override DateTime DeadlineCore { get; } = DateTime.Now.AddHours(24);
-		protected override Metadata RequestHeadersCore { get; } = null!;
-		protected override CancellationToken CancellationTokenCore => _cancellationToken;
-		protected override Metadata ResponseTrailersCore { get; } = null!;
-		protected override Status StatusCore { get; set; }
-		protected override WriteOptions? WriteOptionsCore { get; set; } = null!;
-		protected override AuthContext AuthContextCore { get; } = null!;
-
-		private CancellationToken _cancellationToken;
-
-		public static ServerCallContext ForAdminWithAgentSessionId(string agentSessionId)
-		{
-			return new ServerCallContextStub(new ClaimsPrincipal(new ClaimsIdentity(new List<Claim>
-			{
-				HordeClaims.AdminClaim.ToClaim(),
-				new Claim(HordeClaimTypes.AgentSessionId, agentSessionId),
-			}, "TestAuthType")));
-		}
-
-		public static ServerCallContext ForAdmin()
-		{
-			return new ServerCallContextStub(new ClaimsPrincipal(new ClaimsIdentity(new List<Claim>
-			{
-				HordeClaims.AdminClaim.ToClaim()
-			}, "TestAuthType")));
-		}
-
-		public ServerCallContextStub(Claim? roleClaimType)
-		{
-			// The GetHttpContext extension falls back to getting the HttpContext from UserState
-			// We can piggyback on that behavior during tests
-			UserState[HttpContextKey] = new HttpContextStub(roleClaimType);
-		}
-
-		public ServerCallContextStub(ClaimsPrincipal user)
-		{
-			// The GetHttpContext extension falls back to getting the HttpContext from UserState
-			// We can piggyback on that behavior during tests
-			UserState[HttpContextKey] = new HttpContextStub(user);
-		}
-
-		public void SetCancellationToken(CancellationToken cancellationToken)
-		{
-			_cancellationToken = cancellationToken;
-		}
-
-		protected override Task WriteResponseHeadersAsyncCore(Metadata responseHeaders)
-		{
-			throw new NotImplementedException();
-		}
-
-		protected override ContextPropagationToken CreatePropagationTokenCore(ContextPropagationOptions? options)
-		{
-			throw new NotImplementedException();
-		}
-	}
-
 	[TestClass]
 	public class RpcServiceTest : BuildTestSetup
 	{
@@ -344,6 +249,53 @@ namespace HordeServer.Tests.Server
 			}
 		}
 		
+		[TestMethod]
+		public async Task UpdateSession_SessionMismatch_QuarantinesAfterThresholdAsync()
+		{
+			int threshold = ServiceProvider.GetRequiredService<IOptionsSnapshot<ComputeServerConfig>>().Value.SessionConflictThreshold;
+			AgentId agentId = new AgentId("conflict-agent");
+			IPAddress callerIp = IPAddress.Parse("10.0.0.1");
+			ServerCallContext adminCtx = ServerCallContextStub.ForAdmin(callerIp);
+
+			// Create agent and first session
+			RpcCreateSessionRequest createReq1 = new RpcCreateSessionRequest
+			{
+				Id = agentId.ToString(),
+				Capabilities = new RpcAgentCapabilities()
+			};
+			RpcCreateSessionResponse createRes1 = await RpcService.CreateSession(createReq1, adminCtx);
+			string staleSessionId = createRes1.SessionId;
+
+			// Create a second session (invalidates the first)
+			RpcCreateSessionRequest createReq2 = new RpcCreateSessionRequest
+			{
+				Id = agentId.ToString(),
+				Capabilities = new RpcAgentCapabilities()
+			};
+			await RpcService.CreateSession(createReq2, adminCtx);
+
+			// Attempt UpdateSession with the stale session ID repeatedly
+			// Each call should hit the session mismatch path and record a conflict
+			for (int i = 0; i < threshold; i++)
+			{
+				TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new(adminCtx);
+				TestServerStreamWriter<RpcUpdateSessionResponse> responseStream = new(adminCtx);
+				requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = agentId.ToString(), SessionId = staleSessionId });
+
+				StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(
+					() => RpcService.UpdateSession(requestStream, responseStream, adminCtx));
+				Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
+			}
+
+			// Verify the agent has been quarantined
+			IAgent? agent = await AgentService.GetAgentAsync(agentId);
+			Assert.IsNotNull(agent);
+			Assert.IsFalse(agent.Enabled, "Agent should be disabled after session conflict threshold");
+			Assert.IsNotNull(agent.Comment);
+			Assert.IsTrue(agent.Comment.StartsWith(SessionConflictService.CommentPrefix, StringComparison.Ordinal),
+				$"Comment should start with session-conflict prefix, was: {agent.Comment}");
+		}
+
 		private static ServerCallContextStub CreateServerContext(string? roleClaim)
 		{
 			return new ServerCallContextStub(roleClaim != null ? new AclClaimConfig(HordeClaimTypes.Role, roleClaim).ToClaim() : null);

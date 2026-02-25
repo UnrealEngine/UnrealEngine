@@ -43,6 +43,8 @@ namespace HordeServer.Server
 		readonly IAgentTelemetryCollection _agentTelemetryCollection;
 		readonly IAclService _aclService;
 		readonly IOptionsSnapshot<ComputeConfig> _computeConfig;
+		readonly SessionConflictService _sessionConflictService;
+		readonly IOptionsMonitor<ComputeServerConfig> _staticComputeConfig;
 		readonly ILogger _logger;
 		readonly ITelemetryWriter _telemetryWriter;
 
@@ -50,12 +52,14 @@ namespace HordeServer.Server
 		/// Constructor
 		/// </summary>
 		public RpcService(
-			AgentService agentService, 
-			ILifetimeService lifetimeService, 
-			IToolCollection toolCollection, 
-			IAgentTelemetryCollection agentTelemetryCollection, 
-			IAclService aclService, 
-			IOptionsSnapshot<ComputeConfig> computeConfig, 
+			AgentService agentService,
+			ILifetimeService lifetimeService,
+			IToolCollection toolCollection,
+			IAgentTelemetryCollection agentTelemetryCollection,
+			IAclService aclService,
+			IOptionsSnapshot<ComputeConfig> computeConfig,
+			SessionConflictService sessionConflictService,
+			IOptionsMonitor<ComputeServerConfig> staticComputeConfig,
 			ILogger<RpcService> logger,
 			ITelemetryWriter telemetryWriter)
 		{
@@ -65,6 +69,8 @@ namespace HordeServer.Server
 			_agentTelemetryCollection = agentTelemetryCollection;
 			_aclService = aclService;
 			_computeConfig = computeConfig;
+			_sessionConflictService = sessionConflictService;
+			_staticComputeConfig = staticComputeConfig;
 			_logger = logger;
 			_telemetryWriter = telemetryWriter;
 		}
@@ -258,6 +264,9 @@ namespace HordeServer.Server
 				throw new StructuredRpcException(StatusCode.NotFound, "Agent {AgentId} not found", agentId);
 			}
 
+			IPAddress? createRemoteIp = context.GetHttpContext().Connection?.RemoteIpAddress;
+			_logger.LogDebug("Session {SessionId} created for agent {AgentId} from IP {RemoteIp}", agent.SessionId, agent.Id, createRemoteIp);
+
 			// Create the response
 			RpcCreateSessionResponse response = new RpcCreateSessionResponse();
 			response.AgentId = agent.Id.ToString();
@@ -309,6 +318,22 @@ namespace HordeServer.Server
 						// Check we're authorized to update it
 						if (agent.SessionId != sessionId)
 						{
+							IPAddress? remoteIp = context.GetHttpContext().Connection?.RemoteIpAddress;
+							bool conflictEnabled = _staticComputeConfig.CurrentValue.SessionConflictEnabled;
+							bool alreadyQuarantined = conflictEnabled && !agent.Enabled && agent.Comment?.StartsWith(SessionConflictService.CommentPrefix, StringComparison.Ordinal) == true;
+
+							if (alreadyQuarantined)
+							{
+								// Suppress log spam: log at Debug and throw plain RpcException (bypasses the interceptor's ERROR log).
+								_logger.LogDebug("Session mismatch for already-quarantined agent {AgentId}: caller has {StaleSessionId} but current is {CurrentSessionId}, remote IP {RemoteIp}", agent.Id, sessionId, agent.SessionId, remoteIp);
+								throw new RpcException(new Status(StatusCode.PermissionDenied, $"Agent {request.AgentId} is quarantined for session conflicts."));
+							}
+
+							_logger.LogInformation("Session mismatch for agent {AgentId}: caller has {StaleSessionId} but current is {CurrentSessionId}, remote IP {RemoteIp}", agent.Id, sessionId, agent.SessionId, remoteIp);
+							if (conflictEnabled)
+							{
+								await _sessionConflictService.RecordConflictAsync(agent.Id, sessionId, agent.SessionId, remoteIp, context.CancellationToken);
+							}
 							throw new StructuredRpcException(StatusCode.PermissionDenied, "Agent {AgentId} has completed session {SessionId}; now executing session {NewSessionId}. Cannot update state.", request.AgentId, sessionId, agent.SessionId?.ToString() ?? "(None)");
 						}
 						if (!_agentService.AuthorizeSession(agent, context.GetHttpContext().User, out string authReason))
