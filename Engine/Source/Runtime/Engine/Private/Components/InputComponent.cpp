@@ -130,7 +130,7 @@ void UInputComponent::LogDeprecatedBindingWarning(const FName BindingName)
 	const UInputSettings* Settings = GetDefault<UInputSettings>();
 	if (Settings->bEnabledLegacyMappingDeprecationWarnings && Settings->IsActionMappingDeprecated(BindingName))
 	{
-		UE_LOG(LogPlayerInput, Warning, TEXT("Attempting to access a deprecated action/axis mapping '%s'"), *BindingName.ToString());
+		UE_LOG(LogPlayerInput, Verbose, TEXT("Attempting to access a deprecated action/axis mapping '%s'"), *BindingName.ToString());
 	}
 }
 
