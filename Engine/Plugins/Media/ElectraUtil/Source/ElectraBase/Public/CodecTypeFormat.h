@@ -139,18 +139,33 @@ namespace Electra
 
 
 	/**
-	 *
+	 * Encryption information of a track.
 	 */
 	struct FDRMTypeFormat
 	{
-		bool bIsEncrypted = false;
-
-		struct FEncryptionInfo
+		struct FNullEncryptionInfo
 		{
+		};
+
+		// As defined by ISO/IEC 14496-12 Section 8.12 and ISO/IEC 23001-7
+		struct FISOEncryptionInfo
+		{
+			// Set by `schm` box, if it exists.
+			uint32 Scheme = 0;
+			uint32 SchemeVersion = 0;
+
+			// Set by `tenc` box, if it exists.
+			struct FBlockPattern
+			{
+				uint8 CryptByteBlock = 0;
+				uint8 SkipByteBlock = 0;
+			};
 			TArray<uint8> DefaultKID;
 			TArray<uint8> DefaultIV;
+			TOptional<FBlockPattern> BlockPattern;
 			int32 DefaultIVSize = 0;
-			uint32 Scheme = 0;
+
+			// Set by `pssh` boxes, if they exist.
 			struct FCDMInfo
 			{
 				TArray<uint8> SystemID;
@@ -160,6 +175,9 @@ namespace Electra
 			TArray<FCDMInfo> CDMInfos;
 		};
 
+		TVariant<FNullEncryptionInfo, FISOEncryptionInfo> EncryptionInfo;
+		bool IsEncrypted() const
+		{ return !EncryptionInfo.IsType<FNullEncryptionInfo>(); }
 	};
 
 	struct FDecoderInformation

@@ -925,5 +925,63 @@ namespace MP4Boxes
 		int32 CurrentEntryIndex = 0;
 	};
 
+	/****************************************************************************************************************************************************/
+
+	struct FSENCBoxIterator
+	{
+		void SetBox(const TSharedPtr<FMP4BoxSENC, ESPMode::ThreadSafe>& InSencBox, uint32 InMaxSamples)
+		{
+			NumTotalSamples = InMaxSamples;
+			CurrentSampleNum = 0;
+			SencBox = InSencBox;
+			if (SencBox.IsValid())
+			{
+				NumBoxSamples = SencBox->GetEntries().Num();
+			}
+		}
+
+		void SetToSampleNumber(uint32 InSampleNum)
+		{
+			InSampleNum = InSampleNum < NumTotalSamples ? InSampleNum : NumTotalSamples-1;
+			CurrentSampleNum = InSampleNum;
+		}
+
+		bool Next()
+		{
+			if (IsLast())
+			{
+				return false;
+			}
+			++CurrentSampleNum;
+			return true;
+		}
+
+		bool Prev()
+		{
+			if (IsFirst())
+			{
+				return false;
+			}
+			--CurrentSampleNum;
+			return true;
+		}
+
+		bool IsFirst() const
+		{ return CurrentSampleNum == 0; }
+		bool IsLast() const
+		{ return CurrentSampleNum + 1 >= NumTotalSamples; }
+
+		const FMP4BoxSENC::FEntry& GetCurrentEntry() const
+		{
+			return CurrentSampleNum < NumBoxSamples ? SencBox->GetEntries()[CurrentSampleNum] : EmptyEntry;
+		}
+
+	private:
+		TSharedPtr<FMP4BoxSENC, ESPMode::ThreadSafe> SencBox;
+		FMP4BoxSENC::FEntry EmptyEntry;
+		uint32 NumTotalSamples = 0;
+		uint32 NumBoxSamples = 0;
+		uint32 CurrentSampleNum = 0;
+	};
 
 } // namespace MP4Boxes

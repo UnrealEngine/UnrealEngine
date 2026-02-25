@@ -189,7 +189,7 @@ public:
 
 		virtual ~FTimelineAssetISOBMFF() = default;
 
-		FErrorDetail Build(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtr<MP4Boxes::FMP4BoxBase>>&& InParsedRootBoxes, const FString& InURL,
+		FErrorDetail Build(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>>&& InParsedRootBoxes, const FString& InURL,
 						   TSharedPtr<FMP4DataLoader, ESPMode::ThreadSafe> InDataLoader, FMP4DataLoader::FCancellationCheckDelegate InCancelCheck);
 
 		FTimeRange GetTimeRange() const override
@@ -332,6 +332,9 @@ public:
 		ELoaderType GetLoaderType() const
 		{ return LoaderType; }
 
+		TSharedPtrTS<ElectraCDM::IMediaCDMClient> GetDrmClient() const
+		{ return DrmClient; }
+
 	private:
 		struct FPlayRangeEndInfo
 		{
@@ -359,7 +362,7 @@ public:
 		FPlayRangeEndInfo PlayRangeEndInfo;
 		// Metadata from the 'meta' box, if any.
 		TSharedPtrTS<FMetadataParser> MediaMetadata;
-		//TSharedPtrTS<ElectraCDM::IMediaCDMClient> DrmClient;
+		TSharedPtrTS<ElectraCDM::IMediaCDMClient> DrmClient;
 	};
 
 

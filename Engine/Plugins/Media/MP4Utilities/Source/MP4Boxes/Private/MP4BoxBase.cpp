@@ -8,13 +8,7 @@ namespace MP4Boxes
 
 	TArray<uint8> FMP4BoxBase::GetBoxDataRAW() const
 	{
-		TArray<uint8> Raw;
-		Raw.AddUninitialized(8 + BoxInfo.Data.Num());
-		uint32* bd = reinterpret_cast<uint32*>(Raw.GetData());
-		*bd++ = MP4Utilities::EndianSwap(static_cast<uint32>(Raw.Num()));
-		*bd++ = MP4Utilities::EndianSwap(BoxInfo.Type);
-		FMemory::Memcpy(bd, BoxInfo.Data.GetData(), BoxInfo.Data.Num());
-		return Raw;
+		return BoxInfo.GetBoxDataRAW();
 	}
 
 	void FMP4BoxBase::ProcessBoxChildrenRecursively(MP4Utilities::FMP4AtomReader& InOutReader, const MP4Utilities::FMP4BoxInfo& InCurrentBoxInfo)
@@ -33,7 +27,7 @@ namespace MP4Boxes
 	}
 
 
-	bool FMP4BoxTreeParser::ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase>& InParent, const MP4Utilities::FMP4BoxInfo& InBox)
+	bool FMP4BoxTreeParser::ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBox)
 	{
 		BoxTree = FMP4BoxFactory::Get().Create(InParent, InBox);
 		// Parse the enclosed box recursively unless it contains

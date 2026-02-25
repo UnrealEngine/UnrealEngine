@@ -251,7 +251,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	const TArray<uint32> ReadBoxes;			// Empty means to read in all boxes except `mdat`
 	const TArray<uint32> StopAfterBoxes;	// Empty means to read all boxes and not stop after a specific one.
 	TArray<TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>> RootBoxes;
-	if (!BoxLocator.LocateAndReadRootBoxes(RootBoxes, Reader, FirstBoxes, StopAfterBoxes, ReadBoxes, MP4Utilities::IMP4DataReaderBase::FCancellationCheckDelegate::CreateLambda([&](){return bAbort;})))
+	if (!BoxLocator.LocateAndReadRootBoxes(RootBoxes, Reader, FirstBoxes, StopAfterBoxes, false, ReadBoxes, MP4Utilities::IMP4DataReaderBase::FCancellationCheckDelegate::CreateLambda([&](){return bAbort;})))
 	{
 		LastErrorMessage = BoxLocator.GetLastError();
 		return;

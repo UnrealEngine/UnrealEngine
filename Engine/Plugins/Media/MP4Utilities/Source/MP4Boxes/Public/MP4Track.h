@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Timespan.h"
+#include "Misc/Optional.h"
 #include "MP4Boxes.h"
 #include "MP4BoxIterators.h"
 #include "MP4BoxMetadata.h"
@@ -45,7 +46,6 @@ namespace MP4Boxes
 			MP4Utilities::FFractionalTime DurationFromTkhdBox;
 			MP4Utilities::FFractionalTime DurationFromMdhdBox;
 			MP4Utilities::FFractionalTime MappedDurationFromElstBox;
-			int64 BaseMediaDecodeTime = 0;
 			int64 CompositionTimeAtZeroPoint = 0;
 			int64 DTSShiftAtZeroPoint = 0;
 			uint32 TrackID = 0;
@@ -62,8 +62,10 @@ namespace MP4Boxes
 				TSharedPtr<FMP4BoxMOOF, ESPMode::ThreadSafe> MoofBox;
 				TSharedPtr<FMP4BoxTRAF, ESPMode::ThreadSafe> TrafBox;
 				TSharedPtr<FMP4BoxTFHD, ESPMode::ThreadSafe> TfhdBox;
+				TSharedPtr<FMP4BoxSENC, ESPMode::ThreadSafe> SencBox;
 				TArray<TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>> TrunBoxes;
 				TArray<TSharedPtr<FMP4BoxSUBS, ESPMode::ThreadSafe>> SubsBoxes;
+				TOptional<uint64> BaseMediaDecodeTime;
 				uint32 AbsoluteFirstSampleNumber = 0;
 				int64 FirstTrackTotalDTS = 0;
 				int64 LastTrackTotalDTSAndDur = 0;
@@ -74,6 +76,7 @@ namespace MP4Boxes
 			TSharedPtr<FMP4BoxTKHD, ESPMode::ThreadSafe> TkhdBox;
 			TSharedPtr<FMP4BoxMDHD, ESPMode::ThreadSafe> MdhdBox;
 			TSharedPtr<FMP4BoxTREX, ESPMode::ThreadSafe> TrexBox;
+			TSharedPtr<FMP4BoxTENC, ESPMode::ThreadSafe> TencBox;
 			uint32 NumTotalFragmentSamples = 0;
 
 			bool HasBeenPrepared() const
@@ -143,18 +146,18 @@ namespace MP4Boxes
 			// Returns the effective track's duration, as specified by an edit list. Timescale has been converted into `mdhd` timescale!
 			MP4Utilities::FFractionalTime GetEffectiveTrackDuration() const
 			{ return Convs.MappedDurationFromElstBox; }
+			// Returns the base media decode time for the current fragment.
+			TOptional<MP4Utilities::FFractionalTime> GetBaseMediaDecodeTime() const
+			{ return CurrentBaseMediaDecodeTime; }
 			// Returns the flags from the `subs` full box. Unset if there is no subsample box.
 			TOptional<uint32> GetSubsampleBoxFlags() const
 			{ return CurrentSubsampleBoxFlags; }
 			// Returns the list of subsamples for this sample, if there are any.
 			const FMP4BoxSUBS::FSubsampleList& GetSubsampleList() const
 			{ return CurrentSubsampleList; }
-			// Returns information about the first sample that is mapped to the 0-based timeline via `elst` box.
-			const FFirstSample& GetFirstSampleInfo() const
-			{ return Convs.FirstSample; }
-			// Returns information about the last sample that is mapped to the 0-based timeline via `elst` box.
-			const FLastSample& GetLastSampleInfo() const
-			{ return Convs.LastSample; }
+			// Returns the encryption information for this sample.
+			const FMP4BoxSENC::FEntry& GetEncryptionInfo() const
+			{ return EncryptionEntry; } 
 
 			// Advances this iterator to the next sample. Returns true if there is one, false if not.
 			// This iterates over the entire track, ignoring timeline mapping.
@@ -225,11 +228,16 @@ namespace MP4Boxes
 				{ return Duration; }
 				bool IsSyncSample() const
 				{ return (SampleFlags & 0x00010000U) == 0; }
+				TOptional<uint64> GetBaseMediaDecodeTime() const
+				{ return BaseMediaDecodeTime; }
 
 				TOptional<uint32> GetSubsampleBoxFlags() const
 				{ return subsIt.GetSubsampleBoxFlags(); }
 				const FMP4BoxSUBS::FSubsampleList& GetSubsampleList() const
 				{ return SubsampleList; }
+
+				const FMP4BoxSENC::FEntry& GetEncryptionInfo() const
+				{ return EncryptionEntry; } 
 
 				bool GetCurrentTrafRemainingSampleInfo(FChunkInfo& OutInfo) const;
 			private:
@@ -241,6 +249,7 @@ namespace MP4Boxes
 				uint32 TrexDefaultSampleSize = 0;
 				uint32 TrexDefaultSampleFlags = 0;
 
+				TOptional<uint64> BaseMediaDecodeTime;
 				int64 TrunStartDTS = 0;
 				int64 BaseOffset = 0;
 				int64 DataOffset = 0;
@@ -265,6 +274,9 @@ namespace MP4Boxes
 
 				FSUBSBoxIterator subsIt;
 				FMP4BoxSUBS::FSubsampleList SubsampleList;
+
+				FSENCBoxIterator sencIt;
+				FMP4BoxSENC::FEntry EncryptionEntry;
 			};
 
 			FIterator() = default;
@@ -285,6 +297,7 @@ namespace MP4Boxes
 			FSTCOBoxIterator stcoIt;
 			FSBGPBoxIterator rapIt;
 			FSUBSBoxIterator subsIt;
+			FSENCBoxIterator sencIt;
 			uint32 SampleNumber = 0;
 
 			struct FFragmentVars
@@ -299,12 +312,14 @@ namespace MP4Boxes
 			MP4Utilities::FFractionalTime CurrentEffectiveDTS;
 			MP4Utilities::FFractionalTime CurrentEffectivePTS;
 			MP4Utilities::FFractionalTime CurrentDuration;
+			TOptional<MP4Utilities::FFractionalTime> CurrentBaseMediaDecodeTime;
 			FTimespan CurrentDurationTS;
 			int64 CurrentSampleFileOffset = 0;
 			int64 CurrentSampleSize = 0;
 			bool bCurrentIsSyncOrRAP = false;
 			FMP4BoxSUBS::FSubsampleList CurrentSubsampleList;
 			TOptional<uint32> CurrentSubsampleBoxFlags;
+			FMP4BoxSENC::FEntry EncryptionEntry;
 		};
 
 		// Create an interator starting at the first sample.
@@ -356,6 +371,8 @@ namespace MP4Boxes
 		TSharedPtr<FMP4BoxSTSZ, ESPMode::ThreadSafe> StszBox;
 		TSharedPtr<FMP4BoxSTCO, ESPMode::ThreadSafe> StcoBox;
 		TSharedPtr<FMP4BoxSTSS, ESPMode::ThreadSafe> StssBox;
+		TSharedPtr<FMP4BoxTENC, ESPMode::ThreadSafe> TencBox;
+		TSharedPtr<FMP4BoxSENC, ESPMode::ThreadSafe> SencBox;
 		TSharedPtr<FMP4BoxUDTA, ESPMode::ThreadSafe> UdtaBox;
 
 		TArray<TSharedPtr<FMP4BoxSUBS, ESPMode::ThreadSafe>> SubsBoxes;

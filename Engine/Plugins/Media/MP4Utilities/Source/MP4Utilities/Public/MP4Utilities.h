@@ -93,6 +93,16 @@ namespace MP4Utilities
 	#if !UE_BUILD_SHIPPING
 		char Name[5]{0};
 	#endif
+		TArray<uint8> GetBoxDataRAW() const
+		{
+			TArray<uint8> Raw;
+			Raw.AddUninitialized(8 + Data.Num());
+			uint32* bd = reinterpret_cast<uint32*>(Raw.GetData());
+			*bd++ = EndianSwap(static_cast<uint32>(Raw.Num()));
+			*bd++ = EndianSwap(Type);
+			FMemory::Memcpy(bd, Data.GetData(), Data.Num());
+			return Raw;
+		}
 	};
 
 	/**
@@ -103,6 +113,11 @@ namespace MP4Utilities
 	{
 		TArray<uint8> DataBuffer;
 	};
+
+
+	// Create an FMP4BoxData from a transient data buffer. The data is copied into the FMP4BoxData.
+	// If the box data fails to be recognized as an mp4 box a nullptr is returned.
+	UE_API TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe> CreateBoxDataFromBuffer(TConstArrayView<uint8> InBoxDataBuffer, int64 InBoxDataFileOffset);
 
 
 	class FMP4AtomReader
@@ -134,6 +149,7 @@ namespace MP4Utilities
 		UE_API bool ReadString(FString& OutString, uint16 InNumBytes);
 		UE_API bool ReadStringUTF8(FString& OutString, int32 InNumBytes);
 		UE_API bool ReadStringUTF16(FString& OutString, int32 InNumBytes);
+		UE_API bool ReadNullTerminatedStringUTF8(FString& OutString);
 		UE_API bool ReadBytes(void* OutBuffer, int32 InNumBytes);
 		UE_API bool ReadAsNumber(int64& OutValue, int32 InNumBytes);
 		UE_API bool ReadAsNumber(uint64& OutValue, int32 InNumBytes);
@@ -161,12 +177,12 @@ namespace MP4Utilities
 		FMP4BoxLocator() = default;
 		~FMP4BoxLocator() = default;
 
-		UE_API bool LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate);
+		UE_API bool LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, bool bStopWithMDAT, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate);
 		FString GetLastError() const
 		{ return LastError; }
 
 		static bool LocateAndReadRootBoxesFromBuffer(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, TConstArrayView<const uint8> InData)
-		{ return FMP4BoxLocator().LocateAndReadRootBoxes(OutBoxInfos, FMP4BufferDataReader::Create(InData), TArray<uint32>(), TArray<uint32>(), TArray<uint32>(), IMP4DataReaderBase::FCancellationCheckDelegate()); }
+		{ return FMP4BoxLocator().LocateAndReadRootBoxes(OutBoxInfos, FMP4BufferDataReader::Create(InData), TArray<uint32>(), TArray<uint32>(), false, TArray<uint32>(), IMP4DataReaderBase::FCancellationCheckDelegate()); }
 	private:
 		FString LastError;
 		int64 CurrentOffset = 0;

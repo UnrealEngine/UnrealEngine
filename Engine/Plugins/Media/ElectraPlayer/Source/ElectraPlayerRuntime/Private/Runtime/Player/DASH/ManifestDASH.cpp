@@ -7,6 +7,8 @@
 #include "PlaylistReaderDASH.h"
 #include "Stats/Stats.h"
 #include "Player/StreamSegmentReaderCommon.h"
+#include "MP4Boxes.h"
+#include "MP4Utilities.h"
 #include "Demuxer/ParserISO14496-12.h"
 #include "Demuxer/ParserISO14496-12_Utils.h"
 #include "Demuxer/ParserMKV.h"
@@ -56,39 +58,6 @@ namespace DashUtils
 	GETPLAYEROPTION(bool, SafeGetBool);
 	GETPLAYEROPTION(FTimeValue, SafeGetTimeValue);
 	#undef GETPLAYEROPTION
-
-
-	/**
-	 * Helper class to parse a segment index (sidx box) from an ISO/IEC-14496:12 file.
-	 */
-	class FMP4SidxBoxReader : public FMP4StaticDataReader, public IParserISO14496_12::IBoxCallback
-	{
-	public:
-		FMP4SidxBoxReader() = default;
-		virtual ~FMP4SidxBoxReader() = default;
-	private:
-		//----------------------------------------------------------------------
-		// Methods from IParserISO14496_12::IBoxCallback
-		//
-		virtual EParseContinuation OnFoundBox(IParserISO14496_12::FBoxType Box, int64 BoxSizeInBytes, int64 FileDataOffset, int64 BoxDataOffset) override
-		{
-			if (bHaveSIDX)
-			{
-				return IParserISO14496_12::IBoxCallback::EParseContinuation::Stop;
-			}
-			if (Box == IParserISO14496_12::BoxType_sidx)
-			{
-				bHaveSIDX = true;
-			}
-			return IParserISO14496_12::IBoxCallback::EParseContinuation::Continue;
-		}
-		virtual EParseContinuation OnEndOfBox(IParserISO14496_12::FBoxType Box, int64 BoxSizeInBytes, int64 FileDataOffset, int64 BoxDataOffset) override
-		{
-			return IParserISO14496_12::IBoxCallback::EParseContinuation::Continue;
-		}
-		bool bHaveSIDX = false;
-	};
-
 
 
 	class FMatroskaParserDataReader : public IGenericDataReader, public TSharedFromThis<FMatroskaParserDataReader, ESPMode::ThreadSafe>
@@ -2109,23 +2078,42 @@ void FDASHPlayPeriod::InitSegmentMP4DownloadComplete(TSharedPtrTS<FMPDLoadReques
 {
 	if (bSuccess)
 	{
-		FInitSegmentInfo::FAcceptBoxes AllBoxes;
-		FMP4StaticDataReader StaticDataReader;
-		StaticDataReader.SetParseData(LoadRequest->Request->GetResponseBuffer());
-		TSharedPtrTS<IParserISO14496_12> Init = IParserISO14496_12::CreateParser();
-		UEMediaError parseError = Init->ParseHeader(&StaticDataReader, &AllBoxes, PlayerSessionServices, nullptr);
-		if (parseError == UEMEDIA_ERROR_OK || parseError == UEMEDIA_ERROR_END_OF_STREAM)
+		if (Stream::CVarElectraStreamUseLegacyMP4.GetValueOnAnyThread())
 		{
-			// Parse the tracks of the init segment. We do this mainly to get to the CSD we might need should we have to insert filler data later.
-			parseError = Init->PrepareTracks(PlayerSessionServices, TSharedPtrTS<const IParserISO14496_12>());
-			if (parseError == UEMEDIA_ERROR_OK)
+			FInitSegmentInfo::FAcceptBoxes AllBoxes;
+			FMP4StaticDataReader StaticDataReader;
+			StaticDataReader.SetParseData(LoadRequest->Request->GetResponseBuffer());
+			TSharedPtrTS<IParserISO14496_12> Init = IParserISO14496_12::CreateParser();
+			UEMediaError parseError = Init->ParseHeader(&StaticDataReader, &AllBoxes, PlayerSessionServices, nullptr);
+			if (parseError == UEMEDIA_ERROR_OK || parseError == UEMEDIA_ERROR_END_OF_STREAM)
 			{
-				// Add this to the entity cache in case it needs to be retrieved again.
-				IPlayerEntityCache::FCacheItem CacheItem;
-				CacheItem.URL = LoadRequest->Url.URL;
-				CacheItem.Range = LoadRequest->Range;
-				CacheItem.Parsed14496_12Data = Init;
-				PlayerSessionServices->GetEntityCache()->CacheEntity(CacheItem);
+				// Parse the tracks of the init segment. We do this mainly to get to the CSD we might need should we have to insert filler data later.
+				parseError = Init->PrepareTracks(PlayerSessionServices, TSharedPtrTS<const IParserISO14496_12>());
+				if (parseError == UEMEDIA_ERROR_OK)
+				{
+					// Add this to the entity cache in case it needs to be retrieved again.
+					IPlayerEntityCache::FCacheItem CacheItem;
+					CacheItem.URL = LoadRequest->Url.URL;
+					CacheItem.Range = LoadRequest->Range;
+					CacheItem.Parsed14496_12Data = Init;
+					PlayerSessionServices->GetEntityCache()->CacheEntity(CacheItem);
+				}
+			}
+		}
+		else
+		{
+			TSharedPtrTS<IPlayerEntityCache> EntityCache = PlayerSessionServices ? PlayerSessionServices->GetEntityCache() : nullptr;
+			if (EntityCache)
+			{
+				TSharedPtr<FParsedMOOVCommon, ESPMode::ThreadSafe> ParsedMOOV = MakeShared<FParsedMOOVCommon, ESPMode::ThreadSafe>();
+				if (ParsedMOOV->Parse(MakeConstArrayView<uint8>(LoadRequest->Request->GetResponseBuffer()->GetLinearReadData(), LoadRequest->Request->GetResponseBuffer()->GetLinearReadSize())))
+				{
+					IPlayerEntityCache::FCacheItem CacheItem;
+					CacheItem.URL = LoadRequest->Url.URL;
+					CacheItem.Range = LoadRequest->Range;
+					CacheItem.ParsedMOOV = MoveTemp(ParsedMOOV);
+					EntityCache->CacheEntity(CacheItem);
+				}
 			}
 		}
 	}
@@ -2256,7 +2244,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	}
 
 	// Is a segment index (still) needed?
-	if (!SegmentIndexMP4.IsValid() && bNeedsSegmentIndex)
+	if (!SIDXBox.IsValid() && bNeedsSegmentIndex)
 	{
 		// Since this method may only be called with a still valid MPD representation we can pin again and don't need to check if it's still valid.
 		TSharedPtrTS<FDashMPD_RepresentationType> MPDRepresentation = Representation.Pin();
@@ -2346,7 +2334,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			if (InPlayerSessionServices->GetEntityCache()->GetCachedEntity(CachedItem, ChosenIndex.MediaURL.URL, RepresentationIndexSegmentURLRange))
 			{
 				// Already cached. Use it.
-				SegmentIndexMP4 = CachedItem.Parsed14496_12Data;
+				SIDXBox = StaticCastSharedPtr<MP4Boxes::FMP4BoxSIDX>(CachedItem.ISOBMFFBox);
 				SegmentMKV = CachedItem.ParsedMatroskaData;
 			}
 			else
@@ -2926,15 +2914,13 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	{
 		return SegIndexResult;
 	}
-	if (!SegmentIndexMP4.IsValid())
+	if (!SIDXBox.IsValid())
 	{
 		PostError(InPlayerSessionServices, FString::Printf(TEXT("A segment index is required for Representation \"%s\""), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
 		bIsUsable = false;
 		return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
 	}
-	const IParserISO14496_12::ISegmentIndex* Sidx = SegmentIndexMP4->GetSegmentIndexByIndex(0);
-	check(Sidx);	// The existence was already checked for in SegmentIndexDownloadComplete(), but just in case.
-	uint32 SidxTimescale = Sidx->GetTimescale();
+	uint32 SidxTimescale = SIDXBox->GetTimescale();
 	if (SidxTimescale == 0)
 	{
 		PostError(InPlayerSessionServices, FString::Printf(TEXT("Timescale of segment index for Representation \"%s\" is invalid!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
@@ -2976,9 +2962,9 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	//       The EPT also includes the very first composition time offset, so it may not be zero.
 	//       We have to remember that the segment index does not necessarily have access to an edit list as this is stored in the init segment and is not
 	//       available at this point in time, so any offsets that would come from an edit list need to have been applied to the EPT here already.
-	int64 EarliestPresentationTime = Sidx->GetEarliestPresentationTime();
+	int64 EarliestPresentationTime = SIDXBox->GetEarliestPresentationTime();
 	int64 CurrentT = EarliestPresentationTime;
-	int32 CurrentN, StartNumber=0, EndNumber=Sidx->GetNumEntries();
+	int32 CurrentN, StartNumber=0, EndNumber=SIDXBox->GetEntries().Num();
 	int32 CurrentD = 0;
 	int64 PreviousT = CurrentT;
 	int32 PreviousD = 0;
@@ -2988,7 +2974,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	bool bFound = false;
 	for(CurrentN=0; CurrentN<EndNumber; ++CurrentN)
 	{
-		const IParserISO14496_12::ISegmentIndex::FEntry& SegmentInfo = Sidx->GetEntry(CurrentN);
+		const MP4Boxes::FMP4BoxSIDX::FEntry& SegmentInfo = SIDXBox->GetEntries()[CurrentN];
 
 		// We do not support hierarchical segment indices!
 		if (SegmentInfo.IsReferenceType)
@@ -3113,7 +3099,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			--CurrentN;
 			CurrentD = PreviousD;
 			CurrentT = PreviousT;
-			CurrentOffset -= Sidx->GetEntry(CurrentN).Size;
+			CurrentOffset -= SIDXBox->GetEntries()[CurrentN].Size;
 			bFound = true;
 		}
 	}
@@ -3125,8 +3111,8 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 		OutSegmentInfo.PTO = PTO;
 		OutSegmentInfo.Duration = CurrentD;
 		OutSegmentInfo.Number = CurrentN;
-		OutSegmentInfo.NumberOfBytes = Sidx->GetEntry(CurrentN).Size;
-		OutSegmentInfo.FirstByteOffset = Sidx->GetFirstOffset() + SegmentIndexRangeStart + SegmentIndexRangeSize + CurrentOffset;
+		OutSegmentInfo.NumberOfBytes = SIDXBox->GetEntries()[CurrentN].Size;
+		OutSegmentInfo.FirstByteOffset = SIDXBox->GetFirstOffset() + SegmentIndexRangeStart + SegmentIndexRangeSize + CurrentOffset;
 		OutSegmentInfo.MediaLocalFirstAUTime = OutSegmentInfo.MediaLocalFirstPTS = MediaLocalSearchTime;
 		OutSegmentInfo.MediaLocalLastAUTime = MediaLocalEndTime;
 		OutSegmentInfo.Timescale = SidxTimescale;
@@ -3140,8 +3126,8 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			int64 nlt = CurrentT + CurrentD;
 			for(int32 jj=CurrentN+1; jj<EndNumber && nlt<MediaLocalEndTime; ++jj)
 			{
-				int64 nss = Sidx->GetEntry(jj).Size;
-				int64 nsd = Sidx->GetEntry(jj).SubSegmentDuration;
+				int64 nss = SIDXBox->GetEntries()[jj].Size;
+				int64 nsd = SIDXBox->GetEntries()[jj].SubSegmentDuration;
 				int64 NextSegStart = cbo;
 				int64 NextSegEnd = cbo + nss - 1;
 				OutSegmentInfo.NextMediaURLS.Emplace_GetRef().Range = FString::Printf(TEXT("%lld-%lld"), (long long int)NextSegStart, (long long int)NextSegEnd);
@@ -3908,7 +3894,7 @@ void FManifestDASHInternal::FRepresentation::GetAverageSegmentDuration(FTimeValu
 				SegmentTemplate.Remove(nullptr);
 				if (SegmentBase.Num())
 				{
-					TSharedPtrTS<const IParserISO14496_12> SI = SegmentIndexMP4;
+					TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe> SI = SIDXBox;
 					// If the segment index on this representation is not there we look for any segment index of another representation.
 					// Since they need to be segmented the same we can at least use the segment durations from there.
 					bool bExact = true;
@@ -3919,29 +3905,25 @@ void FManifestDASHInternal::FRepresentation::GetAverageSegmentDuration(FTimeValu
 						for(int32 nR=0; nR<ParentAdaptation->GetNumberOfRepresentations(); ++nR)
 						{
 							FRepresentation* Rep = static_cast<FRepresentation*>(ParentAdaptation->GetRepresentationByIndex(nR).Get());
-							if (Rep->SegmentIndexMP4.IsValid())
+							if (Rep->SIDXBox.IsValid())
 							{
-								SI = Rep->SegmentIndexMP4;
+								SI = Rep->SIDXBox;
 								break;
 							}
 						}
 					}
 					if (SI.IsValid())
 					{
-						const IParserISO14496_12::ISegmentIndex* Sidx = SI->GetSegmentIndexByIndex(0);
-						if (Sidx)
+						uint32 SidxTimescale = SI->GetTimescale();
+						if (SidxTimescale)
 						{
-							uint32 SidxTimescale = Sidx->GetTimescale();
-							if (SidxTimescale)
+							int64 DurationSum = 0;
+							for(int32 nI=0, nIMax=SI->GetEntries().Num(); nI<nIMax; ++nI)
 							{
-								int64 DurationSum = 0;
-								for(int32 nI=0, nIMax=Sidx->GetNumEntries(); nI<nIMax; ++nI)
-								{
-									DurationSum += Sidx->GetEntry(nI).SubSegmentDuration;
-								}
-								OutAverageSegmentDuration.SetFromND(DurationSum / Sidx->GetNumEntries(), SidxTimescale);
-								return;
+								DurationSum += SI->GetEntries()[nI].SubSegmentDuration;
 							}
+							OutAverageSegmentDuration.SetFromND(DurationSum / SI->GetEntries().Num(), SidxTimescale);
+							return;
 						}
 					}
 				}
@@ -4006,23 +3988,22 @@ void FManifestDASHInternal::FRepresentation::SegmentIndexDownloadComplete(TShare
 		{
 			if (LoadRequest->OwningManifest.Pin().IsValid() && LoadRequest->XLinkElement == Representation)
 			{
-				DashUtils::FMP4SidxBoxReader BoxReader;
-				BoxReader.SetParseData(LoadRequest->Request->GetResponseBuffer());
-				TSharedPtrTS<IParserISO14496_12> Index = IParserISO14496_12::CreateParser();
-				UEMediaError parseError = Index->ParseHeader(&BoxReader, &BoxReader, LoadRequest->PlayerSessionServices, nullptr);
-				if (parseError == UEMEDIA_ERROR_OK || parseError == UEMEDIA_ERROR_END_OF_STREAM)
+				TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe> bd = MP4Utilities::CreateBoxDataFromBuffer(MakeConstArrayView<uint8>(LoadRequest->Request->GetResponseBuffer()->GetLinearReadData(), LoadRequest->Request->GetResponseBuffer()->GetLinearReadSize()), 0);
+				MP4Boxes::FMP4BoxTreeParser tp;
+				if (bd && tp.ParseBoxTree(bd))
 				{
-					if (Index->PrepareTracks(LoadRequest->PlayerSessionServices, nullptr) == UEMEDIA_ERROR_OK && Index->GetNumberOfSegmentIndices() > 0)
+					TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe> sidx = StaticCastSharedPtr<MP4Boxes::FMP4BoxSIDX>(tp.GetBoxTree());
+					if (sidx->GetEntries().Num() > 0)
 					{
-						SegmentIndexMP4 = MoveTemp(Index);
+						SIDXBox = MoveTemp(sidx);
 						bOk = true;
 						// Add this to the entity cache in case it needs to be retrieved again.
 						IPlayerEntityCache::FCacheItem ci;
 						ci.URL = LoadRequest->Url.URL;
 						ci.Range = LoadRequest->Range;
-						ci.Parsed14496_12Data = SegmentIndexMP4;
+						ci.ISOBMFFBox = SIDXBox;
 						LoadRequest->PlayerSessionServices->GetEntityCache()->CacheEntity(ci);
-					}
+  					}
 					else
 					{
 						LogMessage(LoadRequest->PlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Representation segment index is invalid. Marking representation as unusable.")));

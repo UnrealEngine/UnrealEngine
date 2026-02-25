@@ -355,6 +355,9 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 	{
 		TSharedPtr<FAccessUnit::CodecData, ESPMode::ThreadSafe> CSD;
 		TSharedPtr<FBufferSourceInfo, ESPMode::ThreadSafe> BufferInfo;
+		TSharedPtr<ElectraCDM::IMediaCDMDecrypter, ESPMode::ThreadSafe> Decrypter;
+		FDRMTypeFormat DrmFormat;
+		ElectraCDM::FMediaCDMSampleInfo SampleEncryptionInfo;
 		TArray<FAccessUnit*> AccessUnits;
 		FTimeValue DurationSuccessfullyRead { FTimeValue::GetZero() };
 		FTimeValue DurationSuccessfullyDelivered { FTimeValue::GetZero() };
@@ -363,6 +366,7 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 		bool bEndOfTrack { false };
 		bool bDeliveredLastAccessUnit { false };
 		bool bNotifiedOfTrackEnd { false };
+		bool bIsEncrypted { false };
 		int32 DependendStreamIdx { -1 };
 	};
 	TMap<uint32, FTrackVars> TrackMap;
@@ -393,6 +397,29 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 		{
 			tv.bNotifiedOfTrackEnd = true;
 			Parameters.EventListener->OnFragmentReachedEOS(tv.StreamType, tv.BufferInfo);
+		}
+		// Encrypted?
+		if (Request->DependentStreams[i]->Track.TrackInfo->DrmFormat.IsEncrypted())
+		{
+			tv.bIsEncrypted = true;
+			tv.DrmFormat = Request->DependentStreams[i]->Track.TrackInfo->DrmFormat;
+			if (tv.DrmFormat.EncryptionInfo.IsType<FDRMTypeFormat::FISOEncryptionInfo>())
+			{
+				const FDRMTypeFormat::FISOEncryptionInfo& encInf(tv.DrmFormat.EncryptionInfo.Get<FDRMTypeFormat::FISOEncryptionInfo>());
+				tv.SampleEncryptionInfo.DefaultKID = encInf.DefaultKID;
+				tv.SampleEncryptionInfo.IV = encInf.DefaultIV;
+				tv.SampleEncryptionInfo.Scheme4CC = encInf.Scheme;
+				if (encInf.BlockPattern.IsSet())
+				{
+					tv.SampleEncryptionInfo.Pattern.PatternType = 1;
+					tv.SampleEncryptionInfo.Pattern.CryptByteBlock = encInf.BlockPattern.GetValue().CryptByteBlock;
+					tv.SampleEncryptionInfo.Pattern.SkipByteBlock = encInf.BlockPattern.GetValue().SkipByteBlock;
+				}
+				if (Request->DependentStreams[i]->DrmClient)
+				{
+					Request->DependentStreams[i]->DrmClient->CreateDecrypter(tv.Decrypter, FString());
+				}
+			}
 		}
 		TrackMap.Emplace(Request->DependentStreams[i]->Track.TrackInfo->TrackID, MoveTemp(tv));
 	}
@@ -625,6 +652,50 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 				FScopeLock lock(ReceiveBuffer->GetLock());
 				FMemory::Memcpy(AccessUnit->AUData, reinterpret_cast<const uint8*>(ReceiveBuffer->GetLinearReadData()) + SampleRelativeOffset, SampleSize);
 			}
+			// Decrypt?
+			if (TrackVars.bIsEncrypted)
+			{
+				if (TrackVars.Decrypter)
+				{
+					// Wait for the decrypter to get ready.
+					while(!ShouldStop() && (TrackVars.Decrypter->GetState() == ElectraCDM::ECDMState::WaitingForKey || TrackVars.Decrypter->GetState() == ElectraCDM::ECDMState::Idle))
+					{
+						FMediaRunnable::SleepMilliseconds(100);
+					}
+					// Set up the sample encryption info.
+					const MP4Boxes::FMP4BoxSENC::FEntry& enc = TrackIt->GetEncryptionInfo();
+					TrackVars.SampleEncryptionInfo.SubSamples.Empty();
+					TrackVars.SampleEncryptionInfo.IV = enc.IV;
+					for(auto &sub : enc.SubSamples)
+					{
+						TrackVars.SampleEncryptionInfo.SubSamples.Add({.NumClearBytes = sub.NumClearBytes, .NumEncryptedBytes = sub.NumEncryptedBytes});
+					}
+					// Decrypt
+					ElectraCDM::ECDMError DecryptResult = ElectraCDM::ECDMError::Failure;
+					if (TrackVars.Decrypter->GetState() == ElectraCDM::ECDMState::Ready)
+					{
+						DecryptResult = TrackVars.Decrypter->DecryptInPlace((uint8*) AccessUnit->AUData, (int32) AccessUnit->AUSize, TrackVars.SampleEncryptionInfo);
+					}
+					if (DecryptResult != ElectraCDM::ECDMError::Success)
+					{
+						FAccessUnit::Release(AccessUnit);
+						AccessUnit = nullptr;
+						ds.FailureReason = FString::Printf(TEXT("Failed to decrypt segment with error %d (%s)"), (int32)DecryptResult, *TrackVars.Decrypter->GetLastErrorMessage());
+						bHasErrored = true;
+						bDone = true;
+						break;
+					}
+				}
+				else
+				{
+					FAccessUnit::Release(AccessUnit);
+					AccessUnit = nullptr;
+					ds.FailureReason = FString::Printf(TEXT("No valid decrypter to decrypt track"));
+					bHasErrored = true;
+					bDone = true;
+					break;
+				}
+			}
 			if (AccessUnit->DTS >= AccessUnit->LatestPTS && AccessUnit->PTS >= AccessUnit->LatestPTS)
 			{
 				AccessUnit->bIsLastInPeriod = true;
@@ -680,7 +751,10 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 	ds.TimeToDownload = (Request->ConnectionInfo.RequestEndTime - Request->ConnectionInfo.RequestStartTime).GetAsSeconds();
 	ds.ByteSize = Request->ConnectionInfo.ContentLength;
 	ds.NumBytesDownloaded = Request->ConnectionInfo.BytesReadSoFar;
-	ds.FailureReason = Request->ConnectionInfo.StatusInfo.ErrorDetail.GetMessage();
+	if (ds.FailureReason.IsEmpty())
+	{
+		ds.FailureReason = Request->ConnectionInfo.StatusInfo.ErrorDetail.GetMessage();
+	}
 	ds.bWasSuccessful = !bHasErrored;
 	ds.URL.URL = Request->ConnectionInfo.EffectiveURL;
 	if (Request->ReportingIndexInMux >= 0)
@@ -770,6 +844,42 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleChunkOrFragmentRequest()
 	BufferSource->Codec = CSD->ParsedInfo.GetCodecName();
 	BufferSource->Kind = Request->KindOfTrack;
 
+	struct FDecryptVars
+	{
+		ElectraCDM::FMediaCDMSampleInfo SampleEncryptionInfo;
+		FDRMTypeFormat DrmFormat;
+		TSharedPtr<ElectraCDM::IMediaCDMDecrypter, ESPMode::ThreadSafe> Decrypter;
+		bool bIsEncrypted { false };
+	};
+	FDecryptVars DecryptVars;
+	if (Request->Track.TrackInfo->DrmFormat.IsEncrypted())
+	{
+		DecryptVars.bIsEncrypted = true;
+		DecryptVars.DrmFormat = Request->Track.TrackInfo->DrmFormat;
+		if (DecryptVars.DrmFormat.EncryptionInfo.IsType<FDRMTypeFormat::FISOEncryptionInfo>())
+		{
+			const FDRMTypeFormat::FISOEncryptionInfo& encInf(DecryptVars.DrmFormat.EncryptionInfo.Get<FDRMTypeFormat::FISOEncryptionInfo>());
+			DecryptVars.SampleEncryptionInfo.DefaultKID = encInf.DefaultKID;
+			DecryptVars.SampleEncryptionInfo.IV = encInf.DefaultIV;
+			DecryptVars.SampleEncryptionInfo.Scheme4CC = encInf.Scheme;
+			if (encInf.BlockPattern.IsSet())
+			{
+				DecryptVars.SampleEncryptionInfo.Pattern.PatternType = 1;
+				DecryptVars.SampleEncryptionInfo.Pattern.CryptByteBlock = encInf.BlockPattern.GetValue().CryptByteBlock;
+				DecryptVars.SampleEncryptionInfo.Pattern.SkipByteBlock = encInf.BlockPattern.GetValue().SkipByteBlock;
+			}
+			if (Request->DrmClient)
+			{
+				Request->DrmClient->CreateDecrypter(DecryptVars.Decrypter, FString());
+			}
+		}
+	}
+
+	auto ShouldStop = [&]() -> bool
+	{
+		return HasErrored() || HasBeenAborted() || bTerminate;
+	};
+
 	uint32 PlaybackSequenceID = Request->GetPlaybackSequenceID();
 	auto TrackIt = Request->Track.TrackIterator;
 	int64 SizeNeededInBuffer = 0;
@@ -777,13 +887,13 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleChunkOrFragmentRequest()
 	FTimeValue DurationSuccessfullyDelivered(FTimeValue::GetZero());
 	bool bIsFirstInSequence = true;
 	bool bSentLastAccessUnit = false;
-	while(!bDone && !HasErrored() && !HasBeenAborted() && !bTerminate)
+	while(!bDone && !ShouldStop())
 	{
 		// Get the number of bytes we need for the next sample.
 		int64 SampleSize = TrackIt->GetSampleSize();
 		SizeNeededInBuffer = TrackIt->GetSampleFileOffset() + SampleSize - StartOffset;
 		// Wait until the required amount of data has been read.
-		while(!HasErrored() && !HasBeenAborted() && !bTerminate)
+		while(!ShouldStop())
 		{
 			// Check periodically if we are to abort in case we do not have enough data yet.
 			if (ReceiveBuffer->WaitUntilSizeAvailable(SizeNeededInBuffer, 1000 * 100))
@@ -792,7 +902,7 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleChunkOrFragmentRequest()
 			}
 		}
 		// Leave the loop if we have to abort.
-		if (!(!HasErrored() && !HasBeenAborted() && !bTerminate))
+		if (ShouldStop())
 		{
 			break;
 		}
@@ -840,6 +950,52 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleChunkOrFragmentRequest()
 				FScopeLock lock(ReceiveBuffer->GetLock());
 				FMemory::Memcpy(AccessUnit->AUData, reinterpret_cast<const uint8*>(ReceiveBuffer->GetLinearReadData()) + SampleBufferOffset, SampleSize);
 			}
+
+			// Decrypt?
+			if (DecryptVars.bIsEncrypted)
+			{
+				if (DecryptVars.Decrypter)
+				{
+					// Wait for the decrypter to get ready.
+					while(!ShouldStop() && (DecryptVars.Decrypter->GetState() == ElectraCDM::ECDMState::WaitingForKey || DecryptVars.Decrypter->GetState() == ElectraCDM::ECDMState::Idle))
+					{
+						FMediaRunnable::SleepMilliseconds(100);
+					}
+					// Set up the sample encryption info.
+					const MP4Boxes::FMP4BoxSENC::FEntry& enc = TrackIt->GetEncryptionInfo();
+					DecryptVars.SampleEncryptionInfo.SubSamples.Empty();
+					DecryptVars.SampleEncryptionInfo.IV = enc.IV;
+					for(auto &sub : enc.SubSamples)
+					{
+						DecryptVars.SampleEncryptionInfo.SubSamples.Add({.NumClearBytes = sub.NumClearBytes, .NumEncryptedBytes = sub.NumEncryptedBytes});
+					}
+					// Decrypt
+					ElectraCDM::ECDMError DecryptResult = ElectraCDM::ECDMError::Failure;
+					if (DecryptVars.Decrypter->GetState() == ElectraCDM::ECDMState::Ready)
+					{
+						DecryptResult = DecryptVars.Decrypter->DecryptInPlace((uint8*) AccessUnit->AUData, (int32) AccessUnit->AUSize, DecryptVars.SampleEncryptionInfo);
+					}
+					if (DecryptResult != ElectraCDM::ECDMError::Success)
+					{
+						FAccessUnit::Release(AccessUnit);
+						AccessUnit = nullptr;
+						ds.FailureReason = FString::Printf(TEXT("Failed to decrypt segment with error %d (%s)"), (int32)DecryptResult, *DecryptVars.Decrypter->GetLastErrorMessage());
+						bHasErrored = true;
+						bDone = true;
+						break;
+					}
+				}
+				else
+				{
+					FAccessUnit::Release(AccessUnit);
+					AccessUnit = nullptr;
+					ds.FailureReason = FString::Printf(TEXT("No valid decrypter to decrypt track"));
+					bHasErrored = true;
+					bDone = true;
+					break;
+				}
+			}
+
 
 			if (AccessUnit->DTS >= AccessUnit->LatestPTS && AccessUnit->PTS >= AccessUnit->LatestPTS)
 			{
@@ -895,7 +1051,10 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleChunkOrFragmentRequest()
 	ds.TimeToDownload = (Request->ConnectionInfo.RequestEndTime - Request->ConnectionInfo.RequestStartTime).GetAsSeconds();
 	ds.ByteSize = Request->ConnectionInfo.ContentLength;
 	ds.NumBytesDownloaded = Request->ConnectionInfo.BytesReadSoFar;
-	ds.FailureReason = Request->ConnectionInfo.StatusInfo.ErrorDetail.GetMessage();
+	if (ds.FailureReason.IsEmpty())
+	{
+		ds.FailureReason = Request->ConnectionInfo.StatusInfo.ErrorDetail.GetMessage();
+	}
 	ds.bWasSuccessful = !bHasErrored;
 	ds.URL.URL = Request->ConnectionInfo.EffectiveURL;
 	ds.DurationDownloaded = DurationSuccessfullyRead.GetAsSeconds();

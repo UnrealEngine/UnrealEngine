@@ -20,7 +20,7 @@
 /*********************************************************************************************************************/
 
 #include "HAL/IConsoleManager.h"
-static TAutoConsoleVariable<bool> CVarElectraUseLegacyMP4PLayer(
+static TAutoConsoleVariable<bool> CVarElectraUseLegacyMP4Player(
 	TEXT("Electra.UseLegacyMP4Player"),
 	false,
 	TEXT("Use old sequentially reading mp4 player instead of new player.\n")
@@ -244,7 +244,7 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 			}
 			else if (mimeType == Playlist::MIMETypeMP4 || mimeType == Playlist::MIMETypeMP4A || mimeType == Playlist::MIMETypeQuickTime)
 			{
-				if (CVarElectraUseLegacyMP4PLayer.GetValueOnAnyThread())
+				if (CVarElectraUseLegacyMP4Player.GetValueOnAnyThread())
 				{
 					ManifestReader = IPlaylistReaderMP4::Create(this);
 				}

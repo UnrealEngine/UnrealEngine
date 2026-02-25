@@ -34,8 +34,8 @@ namespace MP4Boxes
 
 
 	/**
-	 * `ftyp` box, `styp` box
-	 * ISO/IEC 14496-12:2022 - 4.3 File-type box & 8.16.2 Segment type box
+	 * `ftyp` box
+	 * ISO/IEC 14496-12:2022 - 4.3 File-type box
 	 */
 	class FMP4BoxFTYP : public FMP4BoxBase
 	{
@@ -43,9 +43,33 @@ namespace MP4Boxes
 		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 		{ return MakeShareable<FMP4BoxFTYP>(new FMP4BoxFTYP(InParent, InBoxInfo)); }
 		virtual ~FMP4BoxFTYP() = default;
+		UE_API uint32 GetMajorBrand();
+		UE_API uint32 GetMinorVersion();
+		UE_API TConstArrayView<uint32> GetCompatibleBrands();
+		UE_API TConstArrayView<uint32> GetAllBrands();
 	protected:
 		FMP4BoxFTYP(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
+		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
+	};
+
+
+	/**
+	 * `styp` box
+	 * ISO/IEC 14496-12:2022 - 8.16.2 Segment type box
+	 */
+	class FMP4BoxSTYP : public FMP4BoxFTYP
+	{
+	public:
+		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+		{ return MakeShareable<FMP4BoxSTYP>(new FMP4BoxSTYP(InParent, InBoxInfo)); }
+		virtual ~FMP4BoxSTYP() = default;
+	protected:
+		FMP4BoxSTYP(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+			: FMP4BoxFTYP(InParent, InBoxInfo)
 		{ }
 	};
 
@@ -1035,7 +1059,11 @@ namespace MP4Boxes
 		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 		{ return MakeShareable<FMP4BoxSAIZ>(new FMP4BoxSAIZ(InParent, InBoxInfo)); }
 		virtual ~FMP4BoxSAIZ() = default;
-		UE_API void Test();
+		UE_API bool HasAuxInfoType();
+		UE_API uint32 GetAuxInfoType();
+		UE_API uint32 GetAuxInfoTypeParameter();
+		UE_API uint32 GetSampleCount();
+		UE_API uint8 GetSampleInfoSize(uint32 InForSampleNumber);
 	protected:
 		FMP4BoxSAIZ(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
@@ -1056,7 +1084,11 @@ namespace MP4Boxes
 		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 		{ return MakeShareable<FMP4BoxSAIO>(new FMP4BoxSAIO(InParent, InBoxInfo)); }
 		virtual ~FMP4BoxSAIO() = default;
-		UE_API void Test();
+		UE_API bool HasAuxInfoType();
+		UE_API uint32 GetAuxInfoType();
+		UE_API uint32 GetAuxInfoTypeParameter();
+		UE_API uint32 GetEntryCount();
+		UE_API uint64 GetEntry(uint32 InForEntryNumber);
 	protected:
 		FMP4BoxSAIO(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
@@ -1204,6 +1236,49 @@ namespace MP4Boxes
 		FMP4BoxLEVA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
 		{ }
+	};
+
+
+	/**
+	 * `prft` box
+	 * ISO/IEC 14496-12:2022 - 8.16.5 Producer reference time box
+	 */
+	class FMP4BoxPRFT : public FMP4BoxBase
+	{
+	public:
+		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+		{ return MakeShareable<FMP4BoxPRFT>(new FMP4BoxPRFT(InParent, InBoxInfo)); }
+		virtual ~FMP4BoxPRFT() = default;
+
+		enum class EReferenceType
+		{
+			Undefined,
+			Encoder,		// Input or output. If distinction is needed, look at the flags.
+			Writer,			// Fragment written or finalized. If distinction is needed, look at the flags.
+			Captured,		// Flags == 8|16
+			Application		// Flags == 8 (also Flags == 16 despite this not being defined to be set alone)
+		};
+
+		UE_API uint32 GetFlags();
+		UE_API uint32 GetReferenceTrackID();
+		UE_API uint64 GetNTPTimestamp();
+		UE_API uint64 GetMediaTime();
+		EReferenceType GetReferenceType()
+		{
+			uint32 Flg = GetFlags();
+			if (Flg == 0 || Flg == 1) return EReferenceType::Encoder;
+			else if (Flg == 2 || Flg == 4) return EReferenceType::Writer;
+			else if (Flg == 8 || Flg == 16) return EReferenceType::Application;
+			else if (Flg == 24) return EReferenceType::Captured;
+			return EReferenceType::Undefined;
+		}
+	protected:
+		FMP4BoxPRFT(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+			: FMP4BoxBase(InParent, InBoxInfo)
+		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
 	};
 
 
@@ -1425,7 +1500,7 @@ namespace MP4Boxes
 			uint32 SAPType : 3;
 			uint32 SAPDeltaTime : 28;
 		};
-		using FEntryList = TChunkedArray<FEntry, 3000>;
+		using FEntryList = TChunkedArray<FEntry, 1024>;
 		UE_API uint32 GetReferenceID();
 		UE_API uint32 GetTimescale();
 		UE_API uint64 GetEarliestPresentationTime();
@@ -1612,10 +1687,14 @@ namespace MP4Boxes
 		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 		{ return MakeShareable<FMP4BoxFRMA>(new FMP4BoxFRMA(InParent, InBoxInfo)); }
 		virtual ~FMP4BoxFRMA() = default;
+		UE_API uint32 GetOriginalFormat();
 	protected:
 		FMP4BoxFRMA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
 		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
 	};
 
 
@@ -1629,10 +1708,15 @@ namespace MP4Boxes
 		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 		{ return MakeShareable<FMP4BoxSCHM>(new FMP4BoxSCHM(InParent, InBoxInfo)); }
 		virtual ~FMP4BoxSCHM() = default;
+		UE_API uint32 GetSchemeType();
+		UE_API uint32 GetSchemeVersion();
 	protected:
 		FMP4BoxSCHM(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
 		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
 	};
 
 
@@ -1715,7 +1799,7 @@ namespace MP4Boxes
 		{ return MakeShareable<FMP4BoxSENC>(new FMP4BoxSENC(InParent, InBoxInfo)); }
 		virtual ~FMP4BoxSENC() = default;
 
-		UE_API void Prepare(const TArray<TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe>>& InRelatedBoxes);
+		UE_API void Prepare(TWeakPtr<FMP4BoxTENC, ESPMode::ThreadSafe> InTENCBox);
 
 		struct FSubSample
 		{
@@ -1735,8 +1819,37 @@ namespace MP4Boxes
 		void ParseIfRequired();
 		struct FParsed;
 		TPimplPtr<FParsed> Parsed;
-		struct FInitRefs;
-		TPimplPtr<FInitRefs> InitRefs;
+		TWeakPtr<FMP4BoxTENC, ESPMode::ThreadSafe> ParentTENCBox;
+	};
+
+
+	/**
+	 * `emsg` box
+	 * ISO/IEC 23009-1:2022 - 5.10.3.3 Event message box
+	 */
+	class FMP4BoxEMSG : public FMP4BoxBase
+	{
+	public:
+		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+		{ return MakeShareable<FMP4BoxEMSG>(new FMP4BoxEMSG(InParent, InBoxInfo)); }
+		virtual ~FMP4BoxEMSG() = default;
+
+		UE_API uint8 GetVersion();	// version 0: GetPresentationTimeDelta(); version 1: GetPresentationTime()
+		UE_API FString GetSchemeIdUri();
+		UE_API FString GetValue();
+		UE_API uint32 GetTimescale();
+		UE_API uint32 GetPresentationTimeDelta();
+		UE_API uint64 GetPresentationTime();
+		UE_API uint32 GetEventDuration();
+		UE_API uint32 GetID();
+		UE_API TConstArrayView<uint8> GetMessageData();
+	protected:
+		FMP4BoxEMSG(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+			: FMP4BoxBase(InParent, InBoxInfo)
+		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
 	};
 
 

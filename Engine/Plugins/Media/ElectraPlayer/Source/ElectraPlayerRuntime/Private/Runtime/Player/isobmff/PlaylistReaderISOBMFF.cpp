@@ -195,7 +195,7 @@ void FPlaylistReaderISOBMFF::WorkerThread()
 	const TArray<uint32> FirstBoxes { MP4Utilities::MakeBoxAtom('f','t','y','p'), MP4Utilities::MakeBoxAtom('s','t','y','p'), MP4Utilities::MakeBoxAtom('s','i','d','x'), MP4Utilities::MakeBoxAtom('f','r','e','e'), MP4Utilities::MakeBoxAtom('s','k','i','p') };
 	const TArray<uint32> StopAfterBoxes { MP4Utilities::MakeBoxAtom('m','o','o','v') };	// Empty means to read all boxes and not stop after a specific one.
 	const TArray<uint32> ReadBoxes;			// Empty means to read in all boxes except `mdat`
-	bool bGotBoxes = BoxLocator.LocateAndReadRootBoxes(RootBoxes, DataLoader, FirstBoxes, StopAfterBoxes, ReadBoxes, DataLoaderCancel);
+	bool bGotBoxes = BoxLocator.LocateAndReadRootBoxes(RootBoxes, DataLoader, FirstBoxes, StopAfterBoxes, false, ReadBoxes, DataLoaderCancel);
 	ConnectionInfo = DataLoader->GetConnectionInfo();
 	bool bHasErrored = ConnectionInfo.StatusInfo.ErrorDetail.IsSet();
 
@@ -230,7 +230,7 @@ void FPlaylistReaderISOBMFF::WorkerThread()
 			}
 
 			// Parse all the root boxes. There are typically no more than 4 to 6.
-			TArray<TSharedPtr<MP4Boxes::FMP4BoxBase>> ParsedRootBoxes;
+			TArray<TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>> ParsedRootBoxes;
 			ParsedRootBoxes.SetNum(RootBoxes.Num());
 			bool bIsFragmented = false;
 			for(int32 i=0; i<RootBoxes.Num(); ++i)
@@ -269,7 +269,7 @@ void FPlaylistReaderISOBMFF::WorkerThread()
 				const TArray<uint32> FrgFirstBoxes;
 				const TArray<uint32> FrgStopAfterBoxes;	// Empty means to read all boxes and not stop after a specific one.
 				const TArray<uint32> FrgReadBoxes;		// Empty means to read in all boxes except `mdat`
-				bGotBoxes = BoxLocator.LocateAndReadRootBoxes(FrgRootBoxes, DataLoader, FrgFirstBoxes, FrgStopAfterBoxes, FrgReadBoxes, DataLoaderCancel);
+				bGotBoxes = BoxLocator.LocateAndReadRootBoxes(FrgRootBoxes, DataLoader, FrgFirstBoxes, FrgStopAfterBoxes, false, FrgReadBoxes, DataLoaderCancel);
 				ConnectionInfo = DataLoader->GetConnectionInfo();
 				bHasErrored = ConnectionInfo.StatusInfo.ErrorDetail.IsSet();
 				if (BoxLocator.GetLastError().Len())

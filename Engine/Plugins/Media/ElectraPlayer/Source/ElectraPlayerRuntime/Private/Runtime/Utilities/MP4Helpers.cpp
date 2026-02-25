@@ -333,6 +333,58 @@ bool GetTrackFormatInfo(FString& OutMessage, FCodecTypeFormat& OutCodecInfo, FDR
 		}
 	};
 
+	auto SetupEncryption = [&](uint32& InOutSampleType, const TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>& InSample) -> bool
+	{
+		// Locate the encryption related boxes
+		auto Frma = InSample->FindBoxRecursive<MP4Boxes::FMP4BoxFRMA>(MP4Utilities::MakeBoxAtom('f','r','m','a'), 2);
+		if (!Frma)
+		{
+			OutMessage = FString::Printf(TEXT("Encrypted track #%u is missing mandatory `frma` box, ignoring this track."), InTrackID);
+			return false;
+		}
+		InOutSampleType = Frma->GetOriginalFormat();
+
+		OutDRMInfo.EncryptionInfo.Emplace<FDRMTypeFormat::FISOEncryptionInfo>();
+		FDRMTypeFormat::FISOEncryptionInfo& iso = OutDRMInfo.EncryptionInfo.Get<FDRMTypeFormat::FISOEncryptionInfo>();
+		// Optional `schm` box.
+		if (auto Schm = InSample->FindBoxRecursive<MP4Boxes::FMP4BoxSCHM>(MP4Utilities::MakeBoxAtom('s','c','h','m'), 2))
+		{
+			iso.Scheme = Schm->GetSchemeType();
+			iso.SchemeVersion = Schm->GetSchemeVersion();
+		}
+		// Optional `tenc` box.
+		if (auto Tenc = InSample->FindBoxRecursive<MP4Boxes::FMP4BoxTENC>(MP4Utilities::MakeBoxAtom('t','e','n','c'), 3))
+		{
+			if (Tenc->HasDefaultCryptBlockValues())
+			{
+				FDRMTypeFormat::FISOEncryptionInfo::FBlockPattern ptn;
+				ptn.CryptByteBlock = Tenc->GetDefaultCryptByteBlock();
+				ptn.SkipByteBlock = Tenc->GetDefaultSkipByteBlock();
+				iso.BlockPattern = MoveTemp(ptn);
+			}
+			iso.DefaultKID = Tenc->GetDefaultKID();
+			iso.DefaultIV = Tenc->GetDefaultConstantIV();
+			iso.DefaultIVSize = Tenc->GetDefaultPerSampleIVSize();
+		}
+		// Optional `pssh` boxes.
+		if (auto Moov = InSample->FindParentBox<MP4Boxes::FMP4BoxMOOV>(MP4Utilities::MakeBoxAtom('m','o','o','v')))
+		{
+			TArray<TSharedPtr<MP4Boxes::FMP4BoxPSSH, ESPMode::ThreadSafe>> PsshBoxes;
+			Moov->GetAllBoxInstances<MP4Boxes::FMP4BoxPSSH>(PsshBoxes, MP4Utilities::MakeBoxAtom('p','s','s','h'));
+			for(auto &pssh : PsshBoxes)
+			{
+				FDRMTypeFormat::FISOEncryptionInfo::FCDMInfo& cdm = iso.CDMInfos.Emplace_GetRef();
+				cdm.SystemID = pssh->GetSystemID();
+				cdm.Data = pssh->GetData();
+				for(auto &kid : pssh->GetKIDs())
+				{
+					cdm.KIDs.Emplace(kid);
+				}
+			}
+		}
+		return true;
+	};
+
 	// Get the sample type of this track. This call is necessary to trigger parsing of child nodes.
 	MP4Boxes::FMP4BoxSampleEntry::ESampleType SampleType = Stsd->GetSampleType();
 	// If already knows to not be supported, skip it.
@@ -354,7 +406,6 @@ bool GetTrackFormatInfo(FString& OutMessage, FCodecTypeFormat& OutCodecInfo, FDR
 	}
 
 	OutDecoderInfo.bIsDecodable = true;
-	OutDRMInfo.bIsEncrypted = false;
 	// Based on the sample type, get it and see if it is using codec we support.
 	if (SampleType == MP4Boxes::FMP4BoxSampleEntry::ESampleType::Video)
 	{
@@ -373,47 +424,44 @@ bool GetTrackFormatInfo(FString& OutMessage, FCodecTypeFormat& OutCodecInfo, FDR
 			return false;
 		}
 
-		switch(Visuals[0]->GetType())
+		uint32 VisualType = Visuals[0]->GetType();
+		// Encrypted?
+		if (VisualType == MP4Utilities::MakeBoxAtom('e','n','c','v'))
 		{
-			case MP4Utilities::MakeBoxAtom('e','n','c','v'):
+			if (!SetupEncryption(VisualType, Visuals[0]))
 			{
-				OutDRMInfo.bIsEncrypted = true;
-				break;
+				return false;
 			}
-			default:
+		}
+		if (Visuals[0]->GetFrameCount() == 1)
+		{
+			OutCodecInfo.Type = Electra::FCodecTypeFormat::EType::Video;
+			OutCodecInfo.FourCC = VisualType;
+			OutCodecInfo.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
+			Electra::FCodecTypeFormat::FVideo& cvid = OutCodecInfo.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+			cvid.Width = Visuals[0]->GetWidth();
+			cvid.Height = Visuals[0]->GetHeight();
+			auto Stts = InTrack->FindBoxRecursive<MP4Boxes::FMP4BoxSTTS>(MP4Utilities::MakeBoxAtom('s','t','t','s'), 5);
+			if (Mdhd.IsValid() && Stts.IsValid() && Stts->GetEntries().Num())
 			{
-				if (Visuals[0]->GetFrameCount() == 1)
-				{
-					OutCodecInfo.Type = Electra::FCodecTypeFormat::EType::Video;
-					OutCodecInfo.FourCC = Visuals[0]->GetType();
-					OutCodecInfo.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
-					Electra::FCodecTypeFormat::FVideo& cvid = OutCodecInfo.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
-					cvid.Width = Visuals[0]->GetWidth();
-					cvid.Height = Visuals[0]->GetHeight();
-					auto Stts = InTrack->FindBoxRecursive<MP4Boxes::FMP4BoxSTTS>(MP4Utilities::MakeBoxAtom('s','t','t','s'), 5);
-					if (Mdhd.IsValid() && Stts.IsValid() && Stts->GetEntries().Num())
-					{
-						cvid.FrameRate = FFrameRate(Mdhd->GetTimescale(), Stts->GetEntries()[0].sample_delta);
-					}
-					for(auto& Ch : Visuals[0]->GetChildren())
-					{
-						OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
-					}
-					if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
-					{
-						OutMessage = FString::Printf(TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
-						return false;
-					}
-					// Check if this video is decodable.
-					CheckIfDecodable();
-				}
-				else
-				{
-					OutMessage = FString::Printf(TEXT("Track #%u has a frame count other than 1 in the VisualSampleEntry, ignoring this track."), InTrackID);
-					return false;
-				}
-				break;
+				cvid.FrameRate = FFrameRate(Mdhd->GetTimescale(), Stts->GetEntries()[0].sample_delta);
 			}
+			for(auto& Ch : Visuals[0]->GetChildren())
+			{
+				OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
+			}
+			if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
+			{
+				OutMessage = FString::Printf(TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
+				return false;
+			}
+			// Check if this video is decodable.
+			CheckIfDecodable();
+		}
+		else
+		{
+			OutMessage = FString::Printf(TEXT("Track #%u has a frame count other than 1 in the VisualSampleEntry, ignoring this track."), InTrackID);
+			return false;
 		}
 	}
 	else if (SampleType == MP4Boxes::FMP4BoxSampleEntry::ESampleType::Audio)
@@ -433,36 +481,32 @@ bool GetTrackFormatInfo(FString& OutMessage, FCodecTypeFormat& OutCodecInfo, FDR
 			return false;
 		}
 
-		switch(Audios[0]->GetType())
+		uint32 AudioType = Audios[0]->GetType();
+		// Encrypted?
+		if (AudioType == MP4Utilities::MakeBoxAtom('e','n','c','a'))
 		{
-			case MP4Utilities::MakeBoxAtom('e','n','c','a'):
+			if (!SetupEncryption(AudioType, Audios[0]))
 			{
-				OutDRMInfo.bIsEncrypted = true;
-				break;
-			}
-			default:
-			{
-				OutCodecInfo.Type = Electra::FCodecTypeFormat::EType::Audio;
-				OutCodecInfo.FourCC = Audios[0]->GetType();
-				OutCodecInfo.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
-				Electra::FCodecTypeFormat::FAudio& caud = OutCodecInfo.Properties.Get<Electra::FCodecTypeFormat::FAudio>();
-				caud.NumChannels = Audios[0]->GetChannelCount();
-				caud.SampleRate = Audios[0]->GetSampleRate();
-				for(auto& Ch : Audios[0]->GetChildren())
-				{
-					OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
-				}
-				if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
-				{
-					OutMessage = FString::Printf(TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
-					return false;
-				}
-				// Check if this video is decodable.
-				CheckIfDecodable();
-				break;
+				return false;
 			}
 		}
-
+		OutCodecInfo.Type = Electra::FCodecTypeFormat::EType::Audio;
+		OutCodecInfo.FourCC = AudioType;
+		OutCodecInfo.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
+		Electra::FCodecTypeFormat::FAudio& caud = OutCodecInfo.Properties.Get<Electra::FCodecTypeFormat::FAudio>();
+		caud.NumChannels = Audios[0]->GetChannelCount();
+		caud.SampleRate = Audios[0]->GetSampleRate();
+		for(auto& Ch : Audios[0]->GetChildren())
+		{
+			OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
+		}
+		if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
+		{
+			OutMessage = FString::Printf(TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
+			return false;
+		}
+		// Check if this audio is decodable.
+		CheckIfDecodable();
 	}
 	else if (SampleType == MP4Boxes::FMP4BoxSampleEntry::ESampleType::Subtitles || SampleType == MP4Boxes::FMP4BoxSampleEntry::ESampleType::TimedText)
 	{
@@ -481,33 +525,29 @@ bool GetTrackFormatInfo(FString& OutMessage, FCodecTypeFormat& OutCodecInfo, FDR
 			return false;
 		}
 
-		switch(Subtitles[0]->GetType())
+		uint32 SubtitleType = Subtitles[0]->GetType();
+		// Encrypted?
+		if (SubtitleType == MP4Utilities::MakeBoxAtom('e','n','c','t') || SubtitleType == MP4Utilities::MakeBoxAtom('e','n','c','u'))
 		{
-			case MP4Utilities::MakeBoxAtom('e','n','c','t'):
-			case MP4Utilities::MakeBoxAtom('e','n','c','u'):
+			if (!SetupEncryption(SubtitleType, Subtitles[0]))
 			{
-				OutDRMInfo.bIsEncrypted = true;
-				break;
+				return false;
 			}
-			default:
-			{
-				OutCodecInfo.Type = Electra::FCodecTypeFormat::EType::Subtitle;
-				OutCodecInfo.FourCC = Subtitles[0]->GetType();
-				OutCodecInfo.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
-				//Electra::FCodecTypeFormat::FSubtitle& csub = OutCodecInfo.Properties.Get<Electra::FCodecTypeFormat::FSubtitle>();
-				// Add the sample box itself as an extra box.
-				OutCodecInfo.ExtraBoxes.Emplace(Subtitles[0]->GetType(), Subtitles[0]->GetBoxData());
-				for(auto& Ch : Subtitles[0]->GetChildren())
-				{
-					OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
-				}
-				if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
-				{
-					OutMessage = FString::Printf( TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
-					return false;
-				}
-				break;
-			}
+		}
+		OutCodecInfo.Type = Electra::FCodecTypeFormat::EType::Subtitle;
+		OutCodecInfo.FourCC = SubtitleType;
+		OutCodecInfo.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
+		//Electra::FCodecTypeFormat::FSubtitle& csub = OutCodecInfo.Properties.Get<Electra::FCodecTypeFormat::FSubtitle>();
+		// Add the sample box itself as an extra box.
+		OutCodecInfo.ExtraBoxes.Emplace(SubtitleType, Subtitles[0]->GetBoxData());
+		for(auto& Ch : Subtitles[0]->GetChildren())
+		{
+			OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
+		}
+		if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
+		{
+			OutMessage = FString::Printf( TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
+			return false;
 		}
 	}
 	else if (SampleType == MP4Boxes::FMP4BoxSampleEntry::ESampleType::QTFFTimecode)
@@ -551,17 +591,10 @@ bool GetTrackFormatInfo(FString& OutMessage, FCodecTypeFormat& OutCodecInfo, FDR
 	// If the track has not been identified as usable so far, remove it.
 	if (OutCodecInfo.Type == Electra::FCodecTypeFormat::EType::Invalid)
 	{
-		if (!OutDRMInfo.bIsEncrypted)
-		{
-			TArray<TSharedPtr<MP4Boxes::FMP4BoxSampleEntry, ESPMode::ThreadSafe>> Entries;
-			Stsd->GetSampleDescriptions(Entries);
-			check(Entries.Num() == 1);
-			OutMessage = FString::Printf(TEXT("Track of sample type \"%s\" is not supported, ignoring track #%u."), *MP4Utilities::GetPrintableBoxAtom(Entries[0]->GetType()), InTrackID);
-		}
-		else
-		{
-			OutMessage = FString::Printf(TEXT("Track is using encryption, ignoring track #%u."), InTrackID);
-		}
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxSampleEntry, ESPMode::ThreadSafe>> Entries;
+		Stsd->GetSampleDescriptions(Entries);
+		check(Entries.Num() == 1);
+		OutMessage = FString::Printf(TEXT("Track of sample type \"%s\" is not supported, ignoring track #%u."), *MP4Utilities::GetPrintableBoxAtom(Entries[0]->GetType()), InTrackID);
 		return false;
 	}
 	return true;

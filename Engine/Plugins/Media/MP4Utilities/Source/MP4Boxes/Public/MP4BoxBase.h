@@ -200,11 +200,11 @@ namespace MP4Boxes
 	{
 	public:
 		UE_API bool ParseBoxTree(const TSharedPtr<MP4Utilities::FMP4BoxInfo, ESPMode::ThreadSafe>& InRootBox);
-		TSharedPtr<FMP4BoxBase> GetBoxTree() const
+		TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> GetBoxTree() const
 		{ return BoxTree; }
 	private:
-		UE_API bool ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase>& InParent, const MP4Utilities::FMP4BoxInfo& InBox);
-		TSharedPtr<FMP4BoxBase> BoxTree;
+		UE_API bool ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBox);
+		TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> BoxTree;
 	};
 
 } // namespace MP4Boxes

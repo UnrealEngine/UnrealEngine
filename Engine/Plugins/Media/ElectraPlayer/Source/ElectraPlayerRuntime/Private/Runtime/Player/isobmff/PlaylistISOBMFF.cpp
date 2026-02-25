@@ -738,7 +738,7 @@ IManifest::FResult FManifestISOBMFFInternal::FPlayPeriodISOBMFF::GetStartingSegm
 	{
 		IManifest::FResult res(IManifest::FResult::EType::NotFound);
 		res.SetErrorDetail(FErrorDetail().SetError(UEMEDIA_ERROR_DETAIL)
-							.SetFacility(Facility::EFacility::MP4Playlist)
+							.SetFacility(Facility::EFacility::ISOBMFFPlaylist)
 							.SetCode(ERRCODE_MANIFEST_ISOBMFF_STARTSEGMENT_NOT_FOUND)
 							.SetMessage(FString::Printf(TEXT("Could not find start segment for time %lld"), (long long int)StartPosition.Time.GetAsHNS())));
 		return res;
@@ -840,6 +840,7 @@ IManifest::FResult FManifestISOBMFFInternal::FPlayPeriodISOBMFF::GetStartingSegm
 			Requests[i]->EarliestPTS = StartRequest->EarliestPTS;
 			Requests[i]->LastPTS = StartRequest->LastPTS;
 			Requests[i]->TimestampSequenceIndex = StartRequest->TimestampSequenceIndex;
+			Requests[i]->DrmClient = Requests[i]->Track.TrackInfo->DrmFormat.IsEncrypted() ? ma->GetDrmClient() : nullptr;
 
 			if (LoaderType == FTimelineAssetISOBMFF::ELoaderType::Chunks)
 			{
@@ -927,6 +928,7 @@ IManifest::FResult FManifestISOBMFFInternal::FPlayPeriodISOBMFF::GetStartingSegm
 					TrkReq->EarliestPTS = StartRequest->EarliestPTS;
 					TrkReq->LastPTS = StartRequest->LastPTS;
 					TrkReq->TimestampSequenceIndex = StartRequest->TimestampSequenceIndex;
+					TrkReq->DrmClient = TrkReq->Track.TrackInfo->DrmFormat.IsEncrypted() ? ma->GetDrmClient() : nullptr;
 					TrkReq->bWasSelectedAtStart = AS->GetUniqueIdentifier().Equals(SelectedStreamTypeIDs[stIdx]);
 					// Add this track request to the list of dependent streams.
 					// Note: This track could be at EOS at that time already, which is indicated by it not having an iterator!
@@ -1149,7 +1151,7 @@ void FManifestISOBMFFInternal::FPlayPeriodISOBMFF::IncreaseSegmentFetchDelay(con
 /**
  * Builds the timeline asset.
  */
-FErrorDetail FManifestISOBMFFInternal::FTimelineAssetISOBMFF::Build(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtr<MP4Boxes::FMP4BoxBase>>&& InParsedRootBoxes, const FString& InURL,
+FErrorDetail FManifestISOBMFFInternal::FTimelineAssetISOBMFF::Build(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>>&& InParsedRootBoxes, const FString& InURL,
 																	TSharedPtr<FMP4DataLoader, ESPMode::ThreadSafe> InDataLoader, FMP4DataLoader::FCancellationCheckDelegate InCancelCheck)
 {
 	PlayerSessionServices = InPlayerSessionServices;
@@ -1157,15 +1159,18 @@ FErrorDetail FManifestISOBMFFInternal::FTimelineAssetISOBMFF::Build(IPlayerSessi
 	MediaURL = InURL;
 	bIsLocalFile = MediaURL.StartsWith(TEXT("file:"), ESearchCase::IgnoreCase);
 
+	TArray<ElectraCDM::IMediaCDM::FCDMCandidate> DRMCandidates;
+	auto DRMManager = PlayerSessionServices->GetDRMManager();
+
 	FErrorDetail Error;
 	auto SetError = [&Error](const FString& InMsg) -> void
 	{
-		Error.SetFacility(Facility::EFacility::MP4Playlist);
+		Error.SetFacility(Facility::EFacility::ISOBMFFPlaylist);
 		Error.SetMessage(InMsg);
 		Error.SetCode(ERRCODE_MANIFEST_ISOBMFF_NO_PLAYABLE_STREAMS);
 	};
 
-	auto FindRootBox = [&](uint32 InType) -> TSharedPtr<MP4Boxes::FMP4BoxBase>
+	auto FindRootBox = [&](uint32 InType) -> TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>
 	{
 		auto rb = ParsedRootBoxes.FindByPredicate([Type=InType](const TSharedPtr<MP4Boxes::FMP4BoxBase>& In) { return In->GetType() == Type;});
 		return rb ? *rb : nullptr;
@@ -1281,10 +1286,47 @@ FErrorDetail FManifestISOBMFFInternal::FTimelineAssetISOBMFF::Build(IPlayerSessi
 		{
 			continue;
 		}
-		// Skip encrypted tracks.
-		if (TrkInf->DrmFormat.bIsEncrypted)
+		// Can we decode this encrypted track?
+		if (TrkInf->DrmFormat.IsEncrypted())
 		{
-			continue;
+			if (!TrkInf->DrmFormat.EncryptionInfo.IsType<FDRMTypeFormat::FISOEncryptionInfo>() || !DRMManager)
+			{
+				continue;
+			}
+			const FDRMTypeFormat::FISOEncryptionInfo& EncInfo(TrkInf->DrmFormat.EncryptionInfo.Get<FDRMTypeFormat::FISOEncryptionInfo>());
+			if (!EncInfo.Scheme)
+			{
+				continue;
+			}
+			FString Scheme = FDRMManager::MakePrintableStringFromUint32(EncInfo.Scheme);
+			TSharedPtr<ElectraCDM::IMediaCDMCapabilities, ESPMode::ThreadSafe> DRMCapabilities;
+			bool bCanBeDecrypted = false;
+			for(int32 nI=0; nI<EncInfo.CDMInfos.Num(); ++nI)
+			{
+				FString uuid = FDRMManager::MakeHexStringFromArray(EncInfo.CDMInfos[nI].SystemID);
+				DRMCapabilities = DRMManager->GetCDMCapabilitiesForScheme(uuid, FString(), FString());
+				if (DRMCapabilities.IsValid())
+				{
+					ElectraCDM::IMediaCDMCapabilities::ESupportResult Result = DRMCapabilities->SupportsCipher(Scheme);
+					if (Result == ElectraCDM::IMediaCDMCapabilities::ESupportResult::Supported)
+					{
+						bCanBeDecrypted = true;
+						ElectraCDM::IMediaCDM::FCDMCandidate cand;
+						cand.SchemeId = uuid;
+						cand.CommonScheme = Scheme;
+						for(int32 j=0; j<EncInfo.CDMInfos[nI].KIDs.Num(); ++j)
+						{
+							cand.DefaultKIDs.Emplace(FDRMManager::MakeHexStringFromArray(EncInfo.CDMInfos[nI].KIDs[j]));
+						}
+						DRMCandidates.Emplace(MoveTemp(cand));
+					}
+				}
+			}
+			// If this track cannot be decrypted we skip over it.
+			if (!bCanBeDecrypted)
+			{
+				continue;
+			}
 		}
 
 		// Can this track be decoded and meets the current playback restrictions?
@@ -1621,6 +1663,24 @@ FErrorDetail FManifestISOBMFFInternal::FTimelineAssetISOBMFF::Build(IPlayerSessi
 			}
 		}
 	}
+
+	// Request licenses
+	if (DRMCandidates.Num())
+	{
+		ElectraCDM::ECDMError Result = DRMManager->CreateDRMClient(DrmClient, DRMCandidates);
+		if (Result == ElectraCDM::ECDMError::Success && DrmClient.IsValid())
+		{
+			DrmClient->RegisterEventListener(DRMManager);
+			DrmClient->SetLicenseServerURL(MediaURL);
+			DrmClient->PrepareLicenses();
+		}
+		else
+		{
+			Error.SetFacility(Facility::EFacility::ISOBMFFPlaylist);
+			Error.SetMessage(FString::Printf(TEXT("Failed to create DRM client with error %d"), (int32)Result));
+			Error.SetCode(ERRCODE_MANIFEST_ISOBMFF_DRM_ERROR);
+		}
+	}
 	return Error;
 }
 
@@ -1629,7 +1689,7 @@ void FManifestISOBMFFInternal::FTimelineAssetISOBMFF::LogMessage(IInfoLog::ELeve
 {
 	if (PlayerSessionServices)
 	{
-		PlayerSessionServices->PostLog(Facility::EFacility::MP4Playlist, Level, Message);
+		PlayerSessionServices->PostLog(Facility::EFacility::ISOBMFFPlaylist, Level, Message);
 	}
 }
 

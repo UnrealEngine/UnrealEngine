@@ -5,6 +5,15 @@
 
 namespace MP4Utilities
 {
+	TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe> CreateBoxDataFromBuffer(TConstArrayView<uint8> InBoxDataBuffer, int64 InBoxDataFileOffset)
+	{
+		TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe> bd = MakeShared<FMP4BoxData, ESPMode::ThreadSafe>();
+		bd->DataBuffer = InBoxDataBuffer;
+		FMP4AtomReader ar(bd->DataBuffer);
+		return ar.ParseIntoBoxInfo(*bd, InBoxDataFileOffset) ? bd : nullptr;
+	}
+
+
 	FMP4AtomReader::FMP4AtomReader(const TConstArrayView<uint8>& InData)
 		: DataPtr(InData.GetData()), DataSize(InData.Num()), CurrentOffset(0)
 	{
@@ -126,6 +135,38 @@ namespace MP4Utilities
 		}
 		return false;
 	}
+
+	bool FMP4AtomReader::ReadNullTerminatedStringUTF8(FString& OutString)
+	{
+		TArray<uint8> TempBuf;
+		TempBuf.Reserve(256);
+		while(GetNumBytesRemaining())
+		{
+			uint8 b;
+			if (!Read(b))
+			{
+				return false;
+			}
+			if (b == 0)
+			{
+				break;
+			}
+			TempBuf.Add(b);
+		}
+		if (TempBuf.Num())
+		{
+			// Check that this is not accidentally a Pascal string with the length (as a byte) as the first value.
+			if (TempBuf.Num() < 256 && TempBuf[0] == TempBuf.Num())
+			{
+				TempBuf.RemoveAt(0);
+			}
+			FUTF8ToTCHAR cnv((const ANSICHAR*)TempBuf.GetData(), TempBuf.Num());
+			OutString = FString::ConstructFromPtrSize(cnv.Get(), cnv.Length());
+			return true;
+		}
+		return false;
+	}
+
 
 	bool FMP4AtomReader::ReadAsNumber(uint64& OutValue, int32 InNumBytes)
 	{
@@ -261,7 +302,7 @@ namespace MP4Utilities
 
 
 
-	bool FMP4BoxLocator::LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate)
+	bool FMP4BoxLocator::LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, bool bStopWithMDAT, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate)
 	{
 		// We NEVER want to read the `mdat` box here!
 		if (!InDataReader.IsValid() || InReadDataOfBoxes.Contains(MakeBoxAtom('m','d','a','t')))
@@ -339,15 +380,31 @@ namespace MP4Utilities
 				BoxInternalOffset += 16;
 			}
 			// Shall we read this box?
-			if ((bi->Type != MakeBoxAtom('m','d','a','t')) && (InReadDataOfBoxes.IsEmpty() || InReadDataOfBoxes.Contains(bi->Type)))
+			if (bi->Type != MakeBoxAtom('m','d','a','t'))
 			{
-				bi->DataBuffer.SetNumUninitialized(bi->Size-BoxInternalOffset);
-				bi->Data = MakeConstArrayView(bi->DataBuffer);
-				NumRead = InDataReader->ReadData(bi->DataBuffer.GetData(), bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+				if (InReadDataOfBoxes.IsEmpty() || InReadDataOfBoxes.Contains(bi->Type))
+				{
+					bi->DataBuffer.SetNumUninitialized(bi->Size-BoxInternalOffset);
+					bi->Data = MakeConstArrayView(bi->DataBuffer);
+					NumRead = InDataReader->ReadData(bi->DataBuffer.GetData(), bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+				}
+				else
+				{
+					NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+				}
 			}
 			else
 			{
-				NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+				if (!bStopWithMDAT)
+				{
+					NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+				}
+				else
+				{
+					bi->DataOffset = BoxInternalOffset;
+					OutBoxInfos.Emplace(MoveTemp(bi));
+					return true;
+				}
 			}
 			CHECK_READ(bi->Size - BoxInternalOffset);
 			bi->DataOffset = BoxInternalOffset;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PlayerCore.h"
+#include "PlayerTime.h"
 
 namespace Electra
 {
@@ -45,7 +46,7 @@ public:
 
 /**
  * Client side event receiver.
- * 
+ *
  * As per ISO/IEC 23009-1:2019/DAM 1 event receivers subscribing to "on_receive" will receive the event the
  * instant it is received by the player. Handling of the event is the sole responsibility of the receiver.
  * Events will be received at any time and the same event can be received multiple times. Events will also
@@ -75,7 +76,7 @@ class IAdaptiveStreamingPlayerAEMSHandler
 public:
 	static IAdaptiveStreamingPlayerAEMSHandler* Create();
 	virtual ~IAdaptiveStreamingPlayerAEMSHandler() = default;
-	
+
 	// Call periodically to dispatch pending events.
 	virtual void ExecutePendingEvents(FTimeValue CurrentPlaybackTime) = 0;
 	// Unconditionally flushes all events from the queue.

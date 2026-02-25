@@ -3,7 +3,9 @@
 #include "StreamSegmentReaderCommon.h"
 #include "PlayerCore.h"
 #include "HTTP/HTTPManager.h"
+#include "HTTP/HTTPResponseCache.h"
 #include "MP4Utilities.h"
+#include "MP4Track.h"
 #include "Demuxer/ParserISO14496-12.h"
 #include "Demuxer/ParserISO14496-12_Utils.h"
 #include "Demuxer/ParserISO13818-1.h"
@@ -26,6 +28,7 @@
 #include "Utilities/UtilsMP4.h"
 #include "Utilities/UtilsMPEG.h"
 #include "Utilities/ElectraBitstream.h"
+#include "Utilities/MP4Helpers.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
@@ -36,6 +39,20 @@
 
 
 DECLARE_CYCLE_STAT(TEXT("FStreamSegmentReaderCommon::HandleRequest"), STAT_ElectraPlayer_Common_StreamReader, STATGROUP_ElectraPlayer);
+
+
+/*********************************************************************************************************************/
+
+namespace Electra { namespace Stream {
+TAutoConsoleVariable<bool> CVarElectraStreamUseLegacyMP4(
+	TEXT("Electra.UseLegacyMP4Stream"),
+	false,
+	TEXT("Use old mp4 parser for DASH and HLS streaming.\n")
+	TEXT(" true: use old parser, false use new parser"),
+	ECVF_Default);
+}}
+/*********************************************************************************************************************/
+
 
 namespace Electra
 {
@@ -67,6 +84,7 @@ namespace
 		bool HasReachedEOF() const override;
 
 		void SetSourceBuffer(TSharedPtrTS<FWaitableBuffer> InDataBuffer);
+		void SetSourceBuffer(TArray<uint8>&& InData);
 		bool HaveSourceBuffer() const;
 		void Abort();
 		bool HasErrored() const;
@@ -74,8 +92,11 @@ namespace
 		bool GetEOD() const;
 		const uint8* GetBufferBaseAddress() const;
 
+		TConstArrayView<uint8> GetConstArrayView() const
+		{ return DataBuffer ? MakeConstArrayView<uint8>(DataBuffer->GetLinearReadData(), DataBuffer->GetLinearReadSize()) : Data; }
 	private:
 		TSharedPtrTS<FWaitableBuffer> DataBuffer;
+		TArray<uint8> Data;
 		std::atomic<int64> CurrentPos {0};
 		volatile bool bAborted = false;
 	};
@@ -83,6 +104,14 @@ namespace
 	void FGenericDataReader::SetSourceBuffer(TSharedPtrTS<FWaitableBuffer> InDataBuffer)
 	{
 		DataBuffer = MoveTemp(InDataBuffer);
+		CurrentPos = 0;
+		bAborted = false;
+	}
+
+	void FGenericDataReader::SetSourceBuffer(TArray<uint8>&& InData)
+	{
+		DataBuffer.Reset();
+		Data = MoveTemp(InData);
 		CurrentPos = 0;
 		bAborted = false;
 	}
@@ -172,6 +201,8 @@ namespace
 		return bEOF;
 	}
 }
+
+
 
 
 
@@ -578,13 +609,14 @@ void FStreamSegmentReaderCommon::FStreamHandler::WorkerThread()
 	StreamSelector.Reset();
 }
 
-void FStreamSegmentReaderCommon::FStreamHandler::SetError(const FString& InMessage, uint16 InCode)
+FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCommon::FStreamHandler::SetError(const FString& InMessage, uint16 InCode)
 {
 	SegmentError.SetError(UEMEDIA_ERROR_FORMAT_ERROR);
 	SegmentError.SetFacility(Facility::EFacility::CommonSegmentReader);
 	SegmentError.SetCode(InCode);
 	SegmentError.SetMessage(InMessage);
 	bHasErrored = true;
+	return EHandleResult::Failed;
 }
 
 bool FStreamSegmentReaderCommon::FStreamHandler::HasErrored() const
@@ -705,7 +737,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleRequest()
 		{
 			if (Request->ExpectedContainerFormat == FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12)
 			{
-				SegmentHandleResult = HandleMP4Media(Request);
+				SegmentHandleResult = Stream::CVarElectraStreamUseLegacyMP4.GetValueOnAnyThread() ? HandleMP4MediaLegacy(Request) : HandleMP4Media(Request);
 			}
 			else if (Request->ExpectedContainerFormat == FStreamSegmentRequestCommon::EContainerFormat::Matroska_WebM)
 			{
@@ -819,7 +851,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleRequest()
 
 			if (ContainerFormat == FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12)
 			{
-				SegmentHandleResult = HandleMP4Media(Request);
+				SegmentHandleResult = Stream::CVarElectraStreamUseLegacyMP4.GetValueOnAnyThread() ? HandleMP4MediaLegacy(Request) : HandleMP4Media(Request);
 			}
 			else if (ContainerFormat == FStreamSegmentRequestCommon::EContainerFormat::Matroska_WebM)
 			{
@@ -944,7 +976,12 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		IPlayerEntityCache::FCacheItem CachedItem;
 		if (EntityCache->GetCachedEntity(CachedItem, InitURLToUse.Url.URL, InitURLToUse.Range))
 		{
-			if (CachedItem.Parsed14496_12Data.IsValid())
+			if (CachedItem.ParsedMOOV.IsValid())
+			{
+				InitSegmentData.Emplace<TSharedPtrTS<FParsedMOOVCommon>>(CachedItem.ParsedMOOV);
+				DownloadStats.bWasSuccessful = true;
+			}
+			else if (CachedItem.Parsed14496_12Data.IsValid())
 			{
 				InitSegmentData.Emplace<TSharedPtrTS<const IParserISO14496_12>>(CachedItem.Parsed14496_12Data);
 				DownloadStats.bWasSuccessful = true;
@@ -1136,55 +1173,113 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	}
 	else
 	{
-		// For self-initializing media we need to locate the 'moov' box.
-		UtilsMP4::FMP4RootBoxLocator BoxLocator;
-		TArray<UtilsMP4::FMP4RootBoxLocator::FBoxInfo> Boxes;
-		const TArray<uint32> FirstBox { MP4Utilities::MakeBoxAtom('f','t','y','p') };
-		const TArray<uint32> MoovBox { MP4Utilities::MakeBoxAtom('m','o','o','v') };
+		// For self-initializing media we need to locate the `moov` box.
 		FString InitSegmentUrl(InitURLToUse.Url.URL);
-
 		// Set up information for CMCD.
 		FCMCDHandler::FRequestObjectInfo ri;
 		ri.MediaStreamType = InRequest->StreamType;
 		ri.EncodedBitrate = InRequest->GetBitrate();
 		PlayerSessionService->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::InitSegment, FCMCDHandler::EObjectType::InitSegment, InitSegmentUrl, ReqHeaders, InitURLToUse.Url.CDN, ri);
-		bool bSuccess = BoxLocator.LocateRootBoxes(Boxes, PlayerSessionService->GetHTTPManager(), InitSegmentUrl, ReqHeaders, FirstBox, MoovBox, MoovBox, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
+
+		if (!Stream::CVarElectraStreamUseLegacyMP4.GetValueOnAnyThread())
 		{
-			return HasReadBeenAborted();
-		}));
-		if (HasReadBeenAborted())
-		{
-			return true;
-		}
-		CurrentConnectionInfo = BoxLocator.GetConnectionInfo();
-		// If CMCD added query parameters to the URL then we need to remove them from the effective URL.
-		if (!InitSegmentUrl.Equals(InitURLToUse.Url.URL))
-		{
-			// Keep the initial URL though as it was since it was (a) not modified and (b) it is what the init segment gets cached under.
-			// We do not want to use the redirected effective URL for the cache.
-			CurrentConnectionInfo.EffectiveURL = PlayerSessionService->GetCMCDHandler()->RemoveParamsFromURL(CurrentConnectionInfo.EffectiveURL);
-		}
-		SetupSegmentDownloadStatsFromConnectionInfo(CurrentConnectionInfo);
-		if (!bSuccess)
-		{
-			FString ErrMsg = BoxLocator.GetErrorMessage();
-			if (ErrMsg.IsEmpty())
+  			TSharedPtr<FMP4DataLoader, ESPMode::ThreadSafe> DataLoader = FMP4DataLoader::Create();
+			FMP4DataLoader::FHttpParams HttpParams;
+			HttpParams.HTTPManager = PlayerSessionService->GetHTTPManager();
+			HttpParams.HTTPResponseCache = IHTTPResponseCache::Create(1024*1024, 32, nullptr);
+			HttpParams.RequestHeaders = ReqHeaders;
+			HttpParams.ConnectTimeoutMillis = 5000;
+			HttpParams.NoDataTimeoutMillis = 2000;
+			DataLoader->Open(InitSegmentUrl, HttpParams);
+
+			MP4Utilities::FMP4BoxLocator BoxLocator;
+			TArray<TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>> RootBoxes;
+			const TArray<uint32> StopAfterBoxes { MP4Utilities::MakeBoxAtom('m','o','o','v') };
+			bool bGotBoxes = BoxLocator.LocateAndReadRootBoxes(RootBoxes, DataLoader, TArray<uint32>(), StopAfterBoxes, false, TArray<uint32>(), FMP4DataLoader::FCancellationCheckDelegate::CreateLambda([&](){return HasReadBeenAborted();}));
+			if (HasReadBeenAborted())
 			{
-				ErrMsg = CurrentConnectionInfo.StatusInfo.ErrorDetail.GetMessage();
+				return true;
 			}
-			SetError(FString::Printf(TEXT("Self-initializing media 'moov' scan error: %s"),	*ErrMsg), INTERNAL_SEG_ERROR_INIT_SEGMENT_DOWNLOAD_ERROR);
-			return false;
-		}
-		const UtilsMP4::FMP4RootBoxLocator::FBoxInfo* Moov = Boxes.FindByPredicate([InType=MP4Utilities::MakeBoxAtom('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;});
-		if (Moov)
-		{
-			StaticSegmentDataReader.SetSourceBuffer(Moov->DataBuffer);
-			ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
+			CurrentConnectionInfo = DataLoader->GetConnectionInfo();
+			// If CMCD added query parameters to the URL then we need to remove them from the effective URL.
+			if (!InitSegmentUrl.Equals(InitURLToUse.Url.URL))
+			{
+				// Keep the initial URL though as it was since it was (a) not modified and (b) it is what the init segment gets cached under.
+				// We do not want to use the redirected effective URL for the cache.
+				CurrentConnectionInfo.EffectiveURL = PlayerSessionService->GetCMCDHandler()->RemoveParamsFromURL(CurrentConnectionInfo.EffectiveURL);
+			}
+			SetupSegmentDownloadStatsFromConnectionInfo(CurrentConnectionInfo);
+			if (!bGotBoxes)
+			{
+				FString ErrMsg = BoxLocator.GetLastError();
+				if (ErrMsg.IsEmpty())
+				{
+					ErrMsg = CurrentConnectionInfo.StatusInfo.ErrorDetail.GetMessage();
+				}
+				SetError(FString::Printf(TEXT("Self-initializing media `moov` scan error: %s"),	*ErrMsg), INTERNAL_SEG_ERROR_INIT_SEGMENT_DOWNLOAD_ERROR);
+				return false;
+			}
+			bool bHaveMoov = false;
+			for(int32 i=0; i<RootBoxes.Num(); ++i)
+			{
+				if (RootBoxes[i]->Type == MP4Utilities::MakeBoxAtom('m','o','o','v'))
+				{
+					StaticSegmentDataReader.SetSourceBuffer(RootBoxes[i]->GetBoxDataRAW());
+					ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
+					bHaveMoov = true;
+					break;
+				}
+			}
+			if (!bHaveMoov)
+			{
+				SetError(FString::Printf(TEXT("Self-initializing media does not have a 'moov' box")), INTERNAL_SEG_ERROR_INIT_SEGMENT_NOTFOUND_ERROR);
+				return false;
+			}
 		}
 		else
 		{
-			SetError(FString::Printf(TEXT("Self-initializing media does not have a 'moov' box")), INTERNAL_SEG_ERROR_INIT_SEGMENT_NOTFOUND_ERROR);
-			return false;
+			UtilsMP4::FMP4RootBoxLocator BoxLocator;
+			TArray<UtilsMP4::FMP4RootBoxLocator::FBoxInfo> Boxes;
+			const TArray<uint32> FirstBox { MP4Utilities::MakeBoxAtom('f','t','y','p') };
+			const TArray<uint32> MoovBox { MP4Utilities::MakeBoxAtom('m','o','o','v') };
+			bool bSuccess = BoxLocator.LocateRootBoxes(Boxes, PlayerSessionService->GetHTTPManager(), InitSegmentUrl, ReqHeaders, FirstBox, MoovBox, MoovBox, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
+			{
+				return HasReadBeenAborted();
+			}));
+			if (HasReadBeenAborted())
+			{
+				return true;
+			}
+			CurrentConnectionInfo = BoxLocator.GetConnectionInfo();
+			// If CMCD added query parameters to the URL then we need to remove them from the effective URL.
+			if (!InitSegmentUrl.Equals(InitURLToUse.Url.URL))
+			{
+				// Keep the initial URL though as it was since it was (a) not modified and (b) it is what the init segment gets cached under.
+				// We do not want to use the redirected effective URL for the cache.
+				CurrentConnectionInfo.EffectiveURL = PlayerSessionService->GetCMCDHandler()->RemoveParamsFromURL(CurrentConnectionInfo.EffectiveURL);
+			}
+			SetupSegmentDownloadStatsFromConnectionInfo(CurrentConnectionInfo);
+			if (!bSuccess)
+			{
+				FString ErrMsg = BoxLocator.GetErrorMessage();
+				if (ErrMsg.IsEmpty())
+				{
+					ErrMsg = CurrentConnectionInfo.StatusInfo.ErrorDetail.GetMessage();
+				}
+				SetError(FString::Printf(TEXT("Self-initializing media 'moov' scan error: %s"),	*ErrMsg), INTERNAL_SEG_ERROR_INIT_SEGMENT_DOWNLOAD_ERROR);
+				return false;
+			}
+			const UtilsMP4::FMP4RootBoxLocator::FBoxInfo* Moov = Boxes.FindByPredicate([InType=MP4Utilities::MakeBoxAtom('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;});
+			if (Moov)
+			{
+				StaticSegmentDataReader.SetSourceBuffer(Moov->DataBuffer);
+				ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
+			}
+			else
+			{
+				SetError(FString::Printf(TEXT("Self-initializing media does not have a 'moov' box")), INTERNAL_SEG_ERROR_INIT_SEGMENT_NOTFOUND_ERROR);
+				return false;
+			}
 		}
 	}
 
@@ -1200,23 +1295,19 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	{
 		case FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12:
 		{
-			TSharedPtrTS<IParserISO14496_12> MP4InitSeg = IParserISO14496_12::CreateParser();
-			FMediaSegmentBoxCallback ParseBoxCallback;
-			parseError = MP4InitSeg->ParseHeader(&StaticSegmentDataReader, &ParseBoxCallback, PlayerSessionService, nullptr);
-			if (parseError == UEMEDIA_ERROR_OK || parseError == UEMEDIA_ERROR_END_OF_STREAM)
+			if (!Stream::CVarElectraStreamUseLegacyMP4.GetValueOnAnyThread())
 			{
-				// Parse the tracks of the init segment. We do this mainly to get to the CSD we might need should we have to insert filler data later.
-				parseError = MP4InitSeg->PrepareTracks(PlayerSessionService, TSharedPtrTS<const IParserISO14496_12>());
-				if (parseError == UEMEDIA_ERROR_OK)
+				TSharedPtr<FParsedMOOVCommon, ESPMode::ThreadSafe> ParsedMOOV = MakeShared<FParsedMOOVCommon, ESPMode::ThreadSafe>();
+				if (ParsedMOOV->Parse(StaticSegmentDataReader.GetConstArrayView()))
 				{
-					InitSegmentData.Emplace<TSharedPtrTS<const IParserISO14496_12>>(MP4InitSeg);
+					InitSegmentData.Emplace<TSharedPtrTS<FParsedMOOVCommon>>(ParsedMOOV);
 					// Add this to the entity cache in case it needs to be retrieved again.
 					if (EntityCache.IsValid())
 					{
 						IPlayerEntityCache::FCacheItem CacheItem;
 						CacheItem.URL = InitURLToUse.Url.URL;
 						CacheItem.Range = InitURLToUse.Range;
-						CacheItem.Parsed14496_12Data = MP4InitSeg;
+						CacheItem.ParsedMOOV = MoveTemp(ParsedMOOV);
 						EntityCache->CacheEntity(CacheItem);
 					}
 					DownloadStats.bWasSuccessful = true;
@@ -1227,16 +1318,50 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 				{
 					DownloadStats.bParseFailure = true;
 					StreamSelector->ReportDownloadEnd(DownloadStats);
-					SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
+					SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 					return false;
 				}
 			}
 			else
 			{
-				DownloadStats.bParseFailure = true;
-				StreamSelector->ReportDownloadEnd(DownloadStats);
-				SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
-				return false;
+				TSharedPtrTS<IParserISO14496_12> MP4InitSeg = IParserISO14496_12::CreateParser();
+				FMediaSegmentBoxCallback ParseBoxCallback;
+				parseError = MP4InitSeg->ParseHeader(&StaticSegmentDataReader, &ParseBoxCallback, PlayerSessionService, nullptr);
+				if (parseError == UEMEDIA_ERROR_OK || parseError == UEMEDIA_ERROR_END_OF_STREAM)
+				{
+					// Parse the tracks of the init segment. We do this mainly to get to the CSD we might need should we have to insert filler data later.
+					parseError = MP4InitSeg->PrepareTracks(PlayerSessionService, TSharedPtrTS<const IParserISO14496_12>());
+					if (parseError == UEMEDIA_ERROR_OK)
+					{
+						InitSegmentData.Emplace<TSharedPtrTS<const IParserISO14496_12>>(MP4InitSeg);
+						// Add this to the entity cache in case it needs to be retrieved again.
+						if (EntityCache.IsValid())
+						{
+							IPlayerEntityCache::FCacheItem CacheItem;
+							CacheItem.URL = InitURLToUse.Url.URL;
+							CacheItem.Range = InitURLToUse.Range;
+							CacheItem.Parsed14496_12Data = MP4InitSeg;
+							EntityCache->CacheEntity(CacheItem);
+						}
+						DownloadStats.bWasSuccessful = true;
+						StreamSelector->ReportDownloadEnd(DownloadStats);
+						return true;
+					}
+					else
+					{
+						DownloadStats.bParseFailure = true;
+						StreamSelector->ReportDownloadEnd(DownloadStats);
+						SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
+						return false;
+					}
+				}
+				else
+				{
+					DownloadStats.bParseFailure = true;
+					StreamSelector->ReportDownloadEnd(DownloadStats);
+					SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
+					return false;
+				}
 			}
 		}
 		case FStreamSegmentRequestCommon::EContainerFormat::Matroska_WebM:
@@ -1666,6 +1791,697 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCommon::FStreamHandler::HandleMP4Media(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest)
 {
 	// We need to have an mp4 init segment.
+	if (!InitSegmentData.IsType<TSharedPtrTS<FParsedMOOVCommon>>())
+	{
+		return SetError(FString::Printf(TEXT("Wrong init segment type for fmp4 media segment")), INTERNAL_SEG_ERROR_BAD_SEGMENT_TYPE);
+	}
+	TSharedPtrTS<FParsedMOOVCommon> InitSegment = InitSegmentData.Get<TSharedPtrTS<FParsedMOOVCommon>>();
+	if (!InitSegment.IsValid())
+	{
+		return SetError(FString::Printf(TEXT("No init segment for fmp4 media segment")), INTERNAL_SEG_ERROR_BAD_SEGMENT_TYPE);
+	}
+	if (InitSegment->GetTrackMap().IsEmpty())
+	{
+		return SetError(FString::Printf(TEXT("Init segment contains no tracks")), INTERNAL_SEG_ERROR_BAD_SEGMENT_TYPE);
+	}
+	TSortedMap<uint64, TSharedPtrTS<FActiveTrackData>> NewTrackDataTypeMap[4];
+	for(auto &tkmIt : InitSegment->GetTrackMap())
+	{
+		const FParsedMOOVCommon::FTrackInfo& tkInf(tkmIt.Value);
+		if (tkInf.CodecFormat.Type == FCodecTypeFormat::EType::Video && InRequest->bIgnoreVideo)
+		{
+			continue;
+		}
+		else if (tkInf.CodecFormat.Type == FCodecTypeFormat::EType::Audio && InRequest->bIgnoreAudio)
+		{
+			continue;
+		}
+		else if (tkInf.CodecFormat.Type == FCodecTypeFormat::EType::Subtitle && InRequest->bIgnoreSubtitles)
+		{
+			continue;
+		}
+
+		TSharedPtrTS<FActiveTrackData> td = MakeSharedTS<FActiveTrackData>();
+		td->StreamType = tkInf.CodecFormat.Type == FCodecTypeFormat::EType::Video ? EStreamType::Video :
+						 tkInf.CodecFormat.Type == FCodecTypeFormat::EType::Audio ? EStreamType::Audio : EStreamType::Subtitle;
+		const int32 stIdx = StreamTypeToArrayIndex(td->StreamType);
+		// Copy the source buffer info into a new instance and set the playback sequence ID in it.
+		check(InRequest->SourceBufferInfo[stIdx].IsValid());
+		if (!InRequest->SourceBufferInfo[stIdx].IsValid())
+		{
+			continue;
+		}
+		td->BufferSourceInfo = MakeSharedTS<FBufferSourceInfo>(*(InRequest->SourceBufferInfo[stIdx]));
+		td->BufferSourceInfo->PlaybackSequenceID = InRequest->GetPlaybackSequenceID();
+		// Set the CSD
+		td->CSD = MakeSharedTS<FAccessUnit::CodecData>();
+		td->CSD->CodecSpecificData = tkInf.CodecFormat.CSD;
+		td->CSD->RawCSD = tkInf.CodecFormat.DCR;
+		td->CSD->ParsedInfo = FStreamCodecInformation(tkInf.CodecFormat);
+		// Set information from the playlist codec information that may not be available or accurate in the init segment.
+		td->CSD->ParsedInfo.SetBitrate(InRequest->CodecInfo[stIdx].GetBitrate());
+		NewTrackDataTypeMap[stIdx].Emplace(tkInf.TrackID, MoveTemp(td));
+	}
+	// At present we only want to have a single track per type in the media segment. If there are more we use the one
+	// with the smallest ID (a stipulation made by the HLS specification; we apply it regardless of protocol)
+	for(int32 nt=0; nt<3; ++nt)
+	{
+		if (NewTrackDataTypeMap[nt].Num())
+		{
+			auto it(NewTrackDataTypeMap[nt].CreateConstIterator());
+			TrackDataMap.Add(it.Key(), it.Value());
+		}
+	}
+	if (TrackDataMap.Num() == 0 || (InRequest->bIsMultiplex && NewTrackDataTypeMap[StreamTypeToArrayIndex(InRequest->GetType())].Num() == 0))
+	{
+		SetError(FString::Printf(TEXT("Init segment contains no usable tracks")), INTERNAL_SEG_ERROR_BAD_SEGMENT_TYPE);
+		return EHandleResult::Failed;
+	}
+
+	SelectPrimaryTrackData(InRequest);
+
+	// If this is a filler segment then we are done at this point and let the end-of-segment handling
+	// create the filler data for the active tracks we just set up.
+	if (InRequest->bInsertFillerData)
+	{
+		return EHandleResult::Finished;
+	}
+
+	// See if the segment is encrypted (sample encryption, not whole segment)
+	// The assumption is that all tracks in the segment are encrypted the same way and a single decrypter will do.
+	if (!ReadBuffer.bIsEncrypted && InRequest->DrmMedia.DrmClient.IsValid())
+	{
+		check(!Decrypter.IsValid());
+		if (InRequest->DrmMedia.DrmClient->CreateDecrypter(Decrypter, InRequest->DrmMedia.DrmMimeType) != ElectraCDM::ECDMError::Success)
+		{
+			SetError(FString::Printf(TEXT("Failed to create decrypter for segment, \"%s\""), *InRequest->DrmMedia.DrmClient->GetLastErrorMessage()), INTERNAL_SEG_ERROR_FAILED_TO_DECRYPT);
+			return EHandleResult::Failed;
+		}
+	}
+
+	// Create a box loader wrapper.
+	TSharedPtr<FBoxDataLoader, ESPMode::ThreadSafe> BoxLoader = MakeShared<FBoxDataLoader, ESPMode::ThreadSafe>(this);
+
+	// Enter the parsing loop.
+	bool bDone = false;
+	FTimeValue SegmentDuration(InRequest->Segment.Duration, InRequest->Segment.Timescale, 0);
+	FTimeValue TimeOffset = InRequest->PeriodStart + InRequest->AST + InRequest->AdditionalAdjustmentTime;
+	bool bDoNotTruncateAtPresentationEnd = PlayerSessionService->GetOptionValue(OptionKeyDoNotTruncateAtPresentationEnd).SafeGetBool(false);
+	bool bIsLastSegment = InRequest->Segment.bIsLastInPeriod;
+	const FString& RequestURL(InRequest->Segment.MediaURL.Url.URL);
+	bool bSkippedBecauseOfTimestampCheck = false;
+	int32 StreamTypeAUCount[4] { 0,0,0,0 };
+	int64 LastByteOffsetOfMDAT = -1;
+	bool bTimeCheckPassed = InRequest->TimestampVars.Next.bCheck == false;
+	bool bSendMetaData = !!InitSegment->GetMETABox();
+	bool bSendEventData = true;
+	while(!bDone && !HasErrored() && !HasReadBeenAborted())
+	{
+		if (HasReachedEOF())
+		{
+			bDone = true;
+			break;
+		}
+		Metrics::FSegmentDownloadStats::FMovieChunkInfo MoofInfo;
+		MoofInfo.HeaderOffset = GetCurrentOffset();
+		LastByteOffsetOfMDAT = -1;
+
+		// Read all the root boxes up to the next `mdat` box.
+		MP4Utilities::FMP4BoxLocator BoxLocator;
+		const TArray<uint32> UnspecBoxes;
+		TArray<TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>> RootBoxes;
+		bool bGotBoxes = BoxLocator.LocateAndReadRootBoxes(RootBoxes, BoxLoader, UnspecBoxes, UnspecBoxes, true, UnspecBoxes, FMP4DataLoader::FCancellationCheckDelegate());
+		// If we did not get the necessary boxes see if we hit EOF. This may happen if there are trailing boxes that we do
+		// not need, like `mfra` or similar.
+		if (!bGotBoxes)
+		{
+			bDone = true;
+			if (HasReachedEOF())
+			{
+				break;
+			}
+			else if (!HasErrored() && !HasReadBeenAborted())
+			{
+				SetError(FString::Printf(TEXT("Failed to find movie boxes in segment \"%s\""), *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+			}
+			break;
+		}
+
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>> ParsedRootBoxes;
+		ParsedRootBoxes.SetNum(RootBoxes.Num());
+		TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe> MetaBox;
+		TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe> SidxBox;
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxPRFT, ESPMode::ThreadSafe>> ProducerReferenceTimeBoxes;
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxEMSG, ESPMode::ThreadSafe>> EventMessageBoxes;
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxPSSH, ESPMode::ThreadSafe>> ProtectionSystemBoxes;
+		for(int32 i=0; i<RootBoxes.Num(); ++i)
+		{
+			MP4Boxes::FMP4BoxTreeParser tp;
+			if (tp.ParseBoxTree(RootBoxes[i]))
+			{
+				ParsedRootBoxes[i] = tp.GetBoxTree();
+				switch(ParsedRootBoxes[i]->GetType())
+				{
+					case MP4Utilities::MakeBoxAtom('m','d','a','t'):
+					{
+						LastByteOffsetOfMDAT = ParsedRootBoxes[i]->GetBoxFileOffset() + ParsedRootBoxes[i]->GetBoxSize();
+						break;
+					}
+					case MP4Utilities::MakeBoxAtom('s','t','y','p'):
+					case MP4Utilities::MakeBoxAtom('f','t','y','p'):
+					{
+						auto XtypBox = StaticCastSharedPtr<MP4Boxes::FMP4BoxFTYP>(ParsedRootBoxes[i]);
+						if (XtypBox->GetAllBrands().Contains(MP4Utilities::MakeBoxAtom('l','m','s','g')))
+						{
+							InRequest->Segment.bSawLMSG = true;
+						}
+						break;
+					}
+					case MP4Utilities::MakeBoxAtom('u','d','t','a'):
+					{
+						MetaBox = StaticCastSharedPtr<MP4Boxes::FMP4BoxUDTA>(ParsedRootBoxes[i])->FindBoxRecursive<MP4Boxes::FMP4BoxMETA>(MP4Utilities::MakeBoxAtom('m','e','t','a'), 0);
+						bSendMetaData = true;
+						break;
+					}
+					case MP4Utilities::MakeBoxAtom('s','i','d','x'):
+					{
+						SidxBox = StaticCastSharedPtr<MP4Boxes::FMP4BoxSIDX>(ParsedRootBoxes[i]);
+						break;
+					}
+					case MP4Utilities::MakeBoxAtom('p','r','f','t'):
+					{
+						ProducerReferenceTimeBoxes.Add(StaticCastSharedPtr<MP4Boxes::FMP4BoxPRFT>(ParsedRootBoxes[i]));
+						break;
+					}
+					case MP4Utilities::MakeBoxAtom('e','m','s','g'):
+					{
+						EventMessageBoxes.Add(StaticCastSharedPtr<MP4Boxes::FMP4BoxEMSG>(ParsedRootBoxes[i]));
+						break;
+					}
+					case MP4Utilities::MakeBoxAtom('p','s','s','h'):
+					{
+						ProtectionSystemBoxes.Add(StaticCastSharedPtr<MP4Boxes::FMP4BoxPSSH>(ParsedRootBoxes[i]));
+						break;
+					}
+					default:
+					{
+						break;
+					}
+				}
+			}
+			else
+			{
+				return SetError(FString::Printf(TEXT("Failed to parse movie boxes in segment \"%s\""), *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+			}
+		}
+		if (LastByteOffsetOfMDAT < 0)
+		{
+			return SetError(FString::Printf(TEXT("`mdat` box not found in segment \"%s\""), *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+		}
+
+		struct FSelectedTrackParams
+		{
+			FDRMTypeFormat DrmFormat;
+			ElectraCDM::FMediaCDMSampleInfo SampleEncryptionInfo;
+			TSharedPtr<MP4Boxes::FMP4Track, ESPMode::ThreadSafe> Track;
+			TSharedPtr<MP4Boxes::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe> FragmentInfo;
+			TSharedPtr<MP4Boxes::FMP4Track::FIterator, ESPMode::ThreadSafe> Iterator;
+			TArray<TSharedPtr<MP4Boxes::FMP4BoxPRFT, ESPMode::ThreadSafe>> PRFTBoxes;
+			uint32 Timescale = 0;
+			bool bIsEncrypted = false;
+			bool SetupBaseEncryption()
+			{
+				bIsEncrypted = DrmFormat.EncryptionInfo.IsType<FDRMTypeFormat::FISOEncryptionInfo>();
+				if (bIsEncrypted)
+				{
+					const FDRMTypeFormat::FISOEncryptionInfo& encInf(DrmFormat.EncryptionInfo.Get<FDRMTypeFormat::FISOEncryptionInfo>());
+					SampleEncryptionInfo.DefaultKID = encInf.DefaultKID;
+					SampleEncryptionInfo.IV = encInf.DefaultIV;
+					SampleEncryptionInfo.Scheme4CC = encInf.Scheme;
+					if (encInf.BlockPattern.IsSet())
+					{
+						SampleEncryptionInfo.Pattern.PatternType = 1;
+						SampleEncryptionInfo.Pattern.CryptByteBlock = encInf.BlockPattern.GetValue().CryptByteBlock;
+						SampleEncryptionInfo.Pattern.SkipByteBlock = encInf.BlockPattern.GetValue().SkipByteBlock;
+					}
+					return true;
+				}
+				return false;
+			}
+			bool SetupSampleEncryption()
+			{
+				if (bIsEncrypted)
+				{
+					const MP4Boxes::FMP4BoxSENC::FEntry& enc = Iterator->GetEncryptionInfo();
+					SampleEncryptionInfo.SubSamples.Empty();
+					SampleEncryptionInfo.IV = enc.IV;
+					for(auto &sub : enc.SubSamples)
+					{
+						SampleEncryptionInfo.SubSamples.Add({.NumClearBytes = sub.NumClearBytes, .NumEncryptedBytes = sub.NumEncryptedBytes});
+					}
+					return true;
+				}
+				return false;
+			}
+		};
+		TMap<uint32, FSelectedTrackParams> SelectedTrackParamMap;
+
+		// Prepare tracks
+		for(auto &tkmIt : InitSegment->GetTrackMap())
+		{
+			const FParsedMOOVCommon::FTrackInfo& tkInf(tkmIt.Value);
+			FSelectedTrackParams SelectedTrackParam;
+			SelectedTrackParam.Timescale = tkInf.TrackTimescale;
+			SelectedTrackParam.DrmFormat = tkInf.DrmFormat;
+			SelectedTrackParam.SetupBaseEncryption();
+			SelectedTrackParam.FragmentInfo = MakeShared<MP4Boxes::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe>();
+			if (!SelectedTrackParam.FragmentInfo->Prepare(tkInf.TrakBox, InitSegment->GetMVEXBox(), ParsedRootBoxes))
+			{
+				return SetError(FString::Printf(TEXT("Failed to prepare fragment information in segment \"%s\""), *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+			}
+			SelectedTrackParam.Track = MP4Boxes::FMP4Track::Create(tkInf.TrakBox, SelectedTrackParam.FragmentInfo);
+			MP4Utilities::FFractionalTime Inf;
+			if (!SelectedTrackParam.Track->Prepare(Inf, Inf))
+			{
+				return SetError(FString::Printf(TEXT("Failed to prepare track in segment \"%s\""), *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+			}
+			SelectedTrackParam.Iterator = SelectedTrackParam.Track->CreateIterator();
+			if (!SelectedTrackParam.Iterator)
+			{
+				return SetError(FString::Printf(TEXT("Failed to prepare track iterator in segment \"%s\""), *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+			}
+			// Collect the `prft` boxes for this track
+			for(auto &prft : ProducerReferenceTimeBoxes)
+			{
+				if (prft->GetReferenceTrackID() == tkInf.TrackID)
+				{
+					SelectedTrackParam.PRFTBoxes.Add(prft);
+				}
+			}
+			SelectedTrackParamMap.Add(tkInf.TrackID, SelectedTrackParam);
+		}
+
+		// Send the metadata from the init segment or from this `moof`.
+		// This is not per-track metadata, only segment-global metadata!
+		if (bSendMetaData)
+		{
+			HandleMP4Metadata(InRequest, InitSegment->GetMETABox(), MetaBox);
+			bSendMetaData = false;
+		}
+
+		// Send event data from `emsg` boxes. Do this only for the first round of boxes we encounter, not repeated ones.
+		if (bSendEventData && EventMessageBoxes.Num())
+		{
+			HandleMP4EventMessages(InRequest, SidxBox, EventMessageBoxes);
+			bSendEventData = false;
+		}
+
+		// Locate the track iterator that will handle the next incoming data.
+		auto GetNextTrackIndexToIterate = [&]() -> int64
+		{
+			int64 NextIteratorFileDataOffset = TNumericLimits<int64>::Max();
+			int64 ItIdx = -1;
+			for(auto &stpIt : SelectedTrackParamMap)
+			{
+				if (stpIt.Value.Iterator && stpIt.Value.Iterator->GetSampleFileOffset() < NextIteratorFileDataOffset)
+				{
+					NextIteratorFileDataOffset = stpIt.Value.Iterator->GetSampleFileOffset();
+					ItIdx = stpIt.Key;
+				}
+			}
+			return ItIdx;
+		};
+
+
+		// Process consecutive samples from each track.
+		int64 NextTrackIndex = -1;
+		while(!bDone && !HasErrored() && !HasReadBeenAborted())
+		{
+			if (NextTrackIndex < 0)
+			{
+				NextTrackIndex = GetNextTrackIndexToIterate();
+				// All tracks finished in this `moof`?
+				if (NextTrackIndex < 0)
+				{
+					break;
+				}
+			}
+
+			FSelectedTrackParams& stp(SelectedTrackParamMap[(uint32)NextTrackIndex]);
+
+			MP4Boxes::FMP4Track::FIterator::FChunkInfo SampleChunkInfo;
+			if (!stp.Iterator->GetCurrentChunkRemainingSampleInfo(SampleChunkInfo))
+			{
+				return SetError(FString::Printf(TEXT("Failed to get sample chunk information in segment \"%s\""), *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+			}
+
+			// Set this as the currently active track.
+			CurrentlyActiveTrackData = TrackDataMap[NextTrackIndex];
+			const int32 stIdx = StreamTypeToArrayIndex(CurrentlyActiveTrackData->StreamType);
+			const uint32 TrackTimescale = stp.Timescale;
+
+			// Perform some checks and adjustments for the first access unit.
+			// Note: this is not necessarily correct in that the times given in the segment are
+			//       presently in media track local time and since we may be dealing with multiple
+			//       tracks here this one value does not necessarily apply to all.
+			if (StreamTypeAUCount[stIdx] == 0)
+			{
+				CurrentlyActiveTrackData->MediaLocalFirstAUTime = InRequest->Segment.MediaLocalFirstAUTime;
+				CurrentlyActiveTrackData->MediaLocalLastAUTime = bDoNotTruncateAtPresentationEnd ? TNumericLimits<int64>::Max() : InRequest->Segment.MediaLocalLastAUTime;
+				CurrentlyActiveTrackData->PTO = InRequest->Segment.PTO;
+
+				if (TrackTimescale != InRequest->Segment.Timescale)
+				{
+					// Need to rescale the AU times from the MPD timescale to the media timescale.
+					CurrentlyActiveTrackData->MediaLocalFirstAUTime = FTimeFraction(InRequest->Segment.MediaLocalFirstAUTime, InRequest->Segment.Timescale).GetAsTimebase(TrackTimescale);
+					CurrentlyActiveTrackData->MediaLocalLastAUTime = CurrentlyActiveTrackData->MediaLocalLastAUTime == TNumericLimits<int64>::Max() ? CurrentlyActiveTrackData->MediaLocalLastAUTime : FTimeFraction(InRequest->Segment.MediaLocalLastAUTime, InRequest->Segment.Timescale).GetAsTimebase(TrackTimescale);
+					CurrentlyActiveTrackData->PTO = FTimeFraction(InRequest->Segment.PTO, InRequest->Segment.Timescale).GetAsTimebase(TrackTimescale);
+					/*
+					Removed because this keeps irritating people who do not understand the problem and how to fix this in their MPD generator.
+
+						if (InRequest->StreamingProtocol == FStreamSegmentRequestCommon::EStreamingProtocol::DASH && !InRequest->bWarnedAboutTimescale)
+						{
+							InRequest->bWarnedAboutTimescale = true;
+							LogMessage(IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Track timescale %u differs from timescale of %u in MPD or segment index. This may cause playback problems!"), TrackTimescale, InRequest->Segment.Timescale));
+						}
+					*/
+				}
+				// Set the PTO in the codec data extras. This is a rarely used value and constant for the segment.
+				// The only use we have for it so far is to remap subtitle timestamps to split periods.
+				CurrentlyActiveTrackData->CSD->ParsedInfo.GetExtras().Set(StreamCodecInformationOptions::PresentationTimeOffset, FVariantValue(FTimeValue(CurrentlyActiveTrackData->PTO, TrackTimescale)));
+
+				// Producer reference time (DASH only)
+				if (InRequest->Segment.MeasureLatencyViaReferenceTimeInfoID >= 0 && InRequest->Segment.ProducerReferenceTimeInfos.Num())
+				{
+					// We only look at inband 'prtf' boxes if the <ProducerReferenceTime> element in the MPD tells us to.
+					// This is similar to events that are not to be considered any more if the MPD doesn't specify them.
+					for(auto &MPDPrtf : InRequest->Segment.ProducerReferenceTimeInfos)
+					{
+						if (MPDPrtf.GetID() == (uint32)InRequest->Segment.MeasureLatencyViaReferenceTimeInfoID)
+						{
+							// Use the inband 'prft' boxes?
+							if (MPDPrtf.bInband)
+							{
+								bool bFound = false;
+								for(auto &MP4Prtf : stp.PRFTBoxes)
+								{
+									if ((MPDPrtf.Type == FProducerReferenceTimeInfo::EType::Encoder && MP4Prtf->GetReferenceType() == MP4Boxes::FMP4BoxPRFT::EReferenceType::Encoder) ||
+										(MPDPrtf.Type == FProducerReferenceTimeInfo::EType::Captured && MP4Prtf->GetReferenceType() == MP4Boxes::FMP4BoxPRFT::EReferenceType::Captured))
+									{
+										RFC5905::ParseNTPTime(CurrentlyActiveTrackData->ProducerTime.Base, MP4Prtf->GetNTPTimestamp());
+										CurrentlyActiveTrackData->ProducerTime.Media = MP4Prtf->GetMediaTime();
+										bFound = true;
+										break;
+									}
+								}
+								// When the MPD says that there are inband prtf's then this has to be so. If for some reason this is not the case
+								// then what are we to do?
+								if (!bFound)
+								{
+									// We take the values from the MPD here, which may be better than nothing?!
+									CurrentlyActiveTrackData->ProducerTime.Base = MPDPrtf.WallclockTime;
+									CurrentlyActiveTrackData->ProducerTime.Media = MPDPrtf.PresentationTime;
+								}
+							}
+							else
+							{
+								// Use values from MPD
+								CurrentlyActiveTrackData->ProducerTime.Base = MPDPrtf.WallclockTime;
+								CurrentlyActiveTrackData->ProducerTime.Media = MPDPrtf.PresentationTime;
+							}
+							break;
+						}
+					}
+				}
+			}
+
+			// Establish time mapping for this track
+			if (!CurrentlyActiveTrackData->TimeMappingOffset.IsValid())
+			{
+				if (InRequest->StreamingProtocol == FStreamSegmentRequestCommon::EStreamingProtocol::HLS && InRequest->HLS.bNoPDTMapping == false)
+				{
+					const int64 bmdt = stp.Iterator->GetBaseMediaDecodeTime().Get(MP4Utilities::FFractionalTime(0,1)).GetNumerator();
+					FTimeValue BaseMediaDecodeTime(bmdt, TrackTimescale, 0);
+					CurrentlyActiveTrackData->TimeMappingOffset = FTimeValue().SetFromHNS(InRequest->Segment.Time) - BaseMediaDecodeTime;
+				}
+				else
+				{
+					CurrentlyActiveTrackData->TimeMappingOffset.SetToZero();
+				}
+			}
+
+
+			// Process all samples in the current chunk
+			while(NextTrackIndex >= 0 && !bDone && !HasErrored() && !HasReadBeenAborted())
+			{
+				// Get the DTS and PTS. Those are 0-based in a fragment and offset by the base media decode time of the fragment.
+				MP4Utilities::FFractionalTime AUDTS = stp.Iterator->GetEffectiveDTS();
+				MP4Utilities::FFractionalTime AUPTS = stp.Iterator->GetEffectivePTS();
+				MP4Utilities::FFractionalTime AUDuration = stp.Iterator->GetDuration();
+
+				// Create access unit
+				FAccessUnit *AccessUnit = FAccessUnit::Create(Parameters.MemoryProvider);
+				AccessUnit->ESType = CurrentlyActiveTrackData->StreamType;
+				AccessUnit->AUSize = (uint32) stp.Iterator->GetSampleSize();
+				AccessUnit->AUData = AccessUnit->AllocatePayloadBuffer(AccessUnit->AUSize);
+				AccessUnit->bIsFirstInSequence = CurrentlyActiveTrackData->bIsFirstInSequence;
+				AccessUnit->bIsSyncSample = stp.Iterator->IsSyncOrRAPSample();
+				AccessUnit->bIsDummyData = false;
+				AccessUnit->AUCodecData = CurrentlyActiveTrackData->CSD;
+				AccessUnit->BufferSourceInfo = CurrentlyActiveTrackData->BufferSourceInfo;
+
+				FTimeValue Duration(AUDuration.GetNumerator(), AUDuration.GetDenominator(), 0);
+				AccessUnit->Duration = Duration;
+
+				// Offset the AU's DTS and PTS to the time mapping of the segment.
+				AccessUnit->DTS.SetFromND(AUDTS.GetNumerator() - CurrentlyActiveTrackData->PTO, TrackTimescale);
+				AccessUnit->DTS += TimeOffset + CurrentlyActiveTrackData->TimeMappingOffset;
+				AccessUnit->PTS.SetFromND(AUPTS.GetNumerator() - CurrentlyActiveTrackData->PTO, TrackTimescale);
+				AccessUnit->PTS += TimeOffset + CurrentlyActiveTrackData->TimeMappingOffset;
+
+				// Remember the first AU's DTS for this stream type in the segment
+				if (!InRequest->TimestampVars.Local.First[stIdx].IsValid())
+				{
+					InRequest->TimestampVars.Local.First[stIdx] = AccessUnit->DTS;
+				}
+				if (CurrentlyActiveTrackData == PrimaryTrackData)
+				{
+					if (StreamTypeAUCount[stIdx] == 0)
+					{
+						// Check that the timestamps are greater than what we are expecting.
+						// This is to prevent reading the same segment data from a different stream again after a stream switch.
+						if (InRequest->TimestampVars.Next.bCheck)
+						{
+							check(InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid());
+							if (InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
+							{
+								FAccessUnit::Release(AccessUnit);
+								AccessUnit = nullptr;
+								bDone = true;
+								InRequest->TimestampVars.Next.bFailed = true;
+								bSkippedBecauseOfTimestampCheck = true;
+								break;
+							}
+						}
+						bTimeCheckPassed = true;
+
+						InRequest->FirstTimestampReceivedDelegate.ExecuteIfBound(InRequest);
+					}
+
+					// If the track uses encryption we update the DRM system with the PSSH boxes that are currently in use.
+					// NOTE: This works only if there is a single decrypter for any of the multiplexed tracks.
+					//       If there is ever more than one this needs to be extended.
+					if (Decrypter.IsValid() && ProtectionSystemBoxes.Num())
+					{
+						TArray<TArray<uint8>> PSSHBoxes;
+						for(auto &psb : ProtectionSystemBoxes)
+						{
+							PSSHBoxes.Emplace(psb->GetBoxDataRAW());
+						}
+						Decrypter->UpdateInitDataFromMultiplePSSH(PSSHBoxes);
+					}
+				}
+
+				// Set the sequence index member and update all timestamps with it as well.
+				AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;
+				AccessUnit->DTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+				AccessUnit->PTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+
+				AccessUnit->EarliestPTS.SetFromND(CurrentlyActiveTrackData->MediaLocalFirstAUTime - CurrentlyActiveTrackData->PTO, TrackTimescale);
+				AccessUnit->EarliestPTS += TimeOffset;
+				if (InRequest->Segment.bFrameAccuracyRequired && InRequest->FrameAccurateStartTime.IsValid())
+				{
+					AccessUnit->EarliestPTS = InRequest->FrameAccurateStartTime;
+				}
+				AccessUnit->EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+				if (CurrentlyActiveTrackData->MediaLocalLastAUTime != TNumericLimits<int64>::Max())
+				{
+					AccessUnit->LatestPTS.SetFromND(CurrentlyActiveTrackData->MediaLocalLastAUTime - CurrentlyActiveTrackData->PTO, TrackTimescale);
+					AccessUnit->LatestPTS += TimeOffset;
+				}
+				else
+				{
+					AccessUnit->LatestPTS.SetToPositiveInfinity();
+				}
+				AccessUnit->LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+
+				AccessUnit->ProducerReferenceTime = CurrentlyActiveTrackData->ProducerTime.Base + FTimeValue(AUDTS.GetNumerator() - CurrentlyActiveTrackData->ProducerTime.Media, TrackTimescale);
+
+				// Set up the sample encryption if any. This needs to be done prior to reading the sample data.
+				bool bIsSampleEncrypted = stp.SetupSampleEncryption();
+				if (bIsSampleEncrypted)
+				{
+					// If the sample is encrypted in a HLS stream we need to replace the default KID.
+					// That's because when the .m3u8 playlist was parsed there is no KID in the `#EXT-X-KEY` tag (for KEYFORMAT identity)
+					// and we had to create a "KID" by hashing the license key URL, and thus need to now set that hash as the KID.
+					if (InRequest->StreamingProtocol == FStreamSegmentRequestCommon::EStreamingProtocol::HLS)
+					{
+						stp.SampleEncryptionInfo.DefaultKID = InRequest->DrmMedia.DrmKID;
+					}
+				}
+
+				const int64 AUFileOffset = stp.Iterator->GetSampleFileOffset();
+				const int64 NumBytesToSkip = AUFileOffset - GetCurrentOffset();
+				if (NumBytesToSkip < 0)
+				{
+					// Current read position is already farther than where the data is supposed to be.
+					FAccessUnit::Release(AccessUnit);
+					AccessUnit = nullptr;
+					SetError(FString::Printf(TEXT("Read position already at %lld but data starts at %lld in segment \"%s\""), (long long int)GetCurrentOffset(), (long long int)AUFileOffset, *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+					break;
+				}
+				else if (NumBytesToSkip > 0)
+				{
+					int64 NumSkipped = ReadData(nullptr, NumBytesToSkip, -1);
+					if (NumSkipped != NumBytesToSkip)
+					{
+						FAccessUnit::Release(AccessUnit);
+						AccessUnit = nullptr;
+						if (!HasReadBeenAborted())
+						{
+							SetError(FString::Printf(TEXT("Failed to skip over %lld bytes in segment \"%s\""), (long long int)NumBytesToSkip, *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+						}
+						break;
+					}
+				}
+				if (MoofInfo.PayloadStartOffset == 0)
+				{
+					MoofInfo.PayloadStartOffset = GetCurrentOffset();
+				}
+
+				int64 NumRead = ReadData(AccessUnit->AUData, AccessUnit->AUSize, -1);
+				if (NumRead == AccessUnit->AUSize)
+				{
+					MoofInfo.NumKeyframeBytes += AccessUnit->bIsSyncSample ? AccessUnit->AUSize : 0;
+					// Only update duration for the primary stream type.
+					if (InRequest->GetType() == CurrentlyActiveTrackData->StreamType)
+					{
+						MoofInfo.ContentDuration += Duration;
+					}
+					CurrentlyActiveTrackData->DurationSuccessfullyRead += Duration;
+
+					// If we need to decrypt we have to wait for the decrypter to become ready.
+					if (bIsSampleEncrypted && Decrypter.IsValid())
+					{
+						while(!bTerminate && !HasReadBeenAborted() &&
+								(Decrypter->GetState() == ElectraCDM::ECDMState::WaitingForKey || Decrypter->GetState() == ElectraCDM::ECDMState::Idle))
+						{
+							FMediaRunnable::SleepMilliseconds(100);
+						}
+						ElectraCDM::ECDMError DecryptResult = ElectraCDM::ECDMError::Failure;
+						if (Decrypter->GetState() == ElectraCDM::ECDMState::Ready)
+						{
+							SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_Common_StreamReader);
+							CSV_SCOPED_TIMING_STAT(ElectraPlayer, Common_StreamReader);
+							DecryptResult = Decrypter->DecryptInPlace((uint8*) AccessUnit->AUData, (int32) AccessUnit->AUSize, stp.SampleEncryptionInfo);
+						}
+						if (DecryptResult != ElectraCDM::ECDMError::Success)
+						{
+							FAccessUnit::Release(AccessUnit);
+							AccessUnit = nullptr;
+							SetError(FString::Printf(TEXT("Failed to decrypt segment \"%s\" with error %d (%s)"), *RequestURL, (int32)DecryptResult, *Decrypter->GetLastErrorMessage()), INTERNAL_SEG_ERROR_FAILED_TO_DECRYPT);
+							break;
+						}
+					}
+				}
+				else
+				{
+					// Did not get the number of bytes we needed. Either because of a read error or because we got aborted.
+					FAccessUnit::Release(AccessUnit);
+					AccessUnit = nullptr;
+					bHasErrored = true;
+					break;
+				}
+
+				// Check if the AU is outside the time range we are allowed to read.
+				// The last one (the one that is already outside the range, actually) is tagged as such and sent into the buffer.
+				// The respective decoder has to handle this flag if necessary and/or drop the AU.
+				// We need to send at least one AU down so the FMultiTrackAccessUnitBuffer does not stay empty for this period!
+				if (AccessUnit)
+				{
+					// Already sent the last one?
+					if (!CurrentlyActiveTrackData->bReadPastLastPTS)
+					{
+						CurrentlyActiveTrackData->AddAccessUnit(AccessUnit);
+					}
+					FAccessUnit::Release(AccessUnit);
+					AccessUnit = nullptr;
+				}
+
+				// Shall we pass on any AUs we already read?
+				if (bAllowEarlyEmitting && bTimeCheckPassed)
+				{
+					EmitSamples(EEmitType::UntilBlocked);
+				}
+
+				CurrentlyActiveTrackData->bIsFirstInSequence = false;
+				++StreamTypeAUCount[stIdx];
+
+				bool bHaveNextSample = stp.Iterator->Next();
+				if (!bHaveNextSample)
+				{
+					NextTrackIndex = -1;
+					stp.Iterator.Reset();
+				}
+				else if (--SampleChunkInfo.NumSamples == 0)
+				{
+					NextTrackIndex = -1;
+				}
+			}
+		}
+
+		// If we have not yet reached the end of the `mdat` because of tracks we are not interested in
+		// we need to skip over the remaining data in order to reach the following `moof` if there is one.
+		int64 NumExcessMdatBytes = LastByteOffsetOfMDAT - GetCurrentOffset();
+		check(NumExcessMdatBytes >= 0);
+		if (NumExcessMdatBytes > 0 && !bDone && !HasErrored() && !HasReadBeenAborted())
+		{
+			int64 NumSkipped = ReadData(nullptr, NumExcessMdatBytes, -1);
+			if (NumSkipped != NumExcessMdatBytes)
+			{
+				if (!HasReadBeenAborted())
+				{
+					SetError(FString::Printf(TEXT("Failed to skip over %lld bytes in segment \"%s\" to reach next moof"), (long long int)NumExcessMdatBytes, *RequestURL), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+				}
+				break;
+			}
+		}
+		MoofInfo.PayloadEndOffset = GetCurrentOffset();
+		if (InRequest->Segment.bLowLatencyChunkedEncodingExpected)
+		{
+			DownloadStats.MovieChunkInfos.Emplace(MoveTemp(MoofInfo));
+		}
+	}
+	BoxLoader.Reset();
+	return HasReadBeenAborted() ? EHandleResult::Aborted :
+		   HasErrored() ? EHandleResult::Failed :
+		   bSkippedBecauseOfTimestampCheck ? EHandleResult::Skipped :
+		   EHandleResult::Finished;
+}
+
+FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCommon::FStreamHandler::HandleMP4MediaLegacy(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest)
+{
+	// We need to have an mp4 init segment.
 	if (!InitSegmentData.IsType<TSharedPtrTS<const IParserISO14496_12>>())
 	{
 		SetError(FString::Printf(TEXT("Wrong init segment type for fmp4 media segment")), INTERNAL_SEG_ERROR_BAD_SEGMENT_TYPE);
@@ -1829,7 +2645,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 
 					const int32 stIdx = StreamTypeToArrayIndex(CurrentlyActiveTrackData->StreamType);
 
-
 					const uint32 TrackTimescale = TrackIterator->GetTimescale();
 
 					// Perform some checks and adjustments for the first access unit.
@@ -1974,8 +2789,8 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 							InRequest->FirstTimestampReceivedDelegate.ExecuteIfBound(InRequest);
 						}
 
-						HandleMP4Metadata(InRequest, MP4Parser, InitSegment, TimeOffset);
-						HandleMP4EventMessages(InRequest, MP4Parser);
+						HandleMP4MetadataLegacy(InRequest, MP4Parser, InitSegment, TimeOffset);
+						HandleMP4EventMessagesLegacy(InRequest, MP4Parser);
 						// If the track uses encryption we update the DRM system with the PSSH boxes that are currently in use.
 						// NOTE: This works only if there is a single decrypter for any of the multiplexed tracks.
 						//       If there is ever more than one this needs to be extended.
@@ -3511,7 +4326,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		StreamSelector->ReportDownloadEnd(DownloadStats);
 	}
 
-
 	if (SideloadedData.IsValid())
 	{
 		TSortedMap<uint64, TSharedPtrTS<FActiveTrackData>> NewTrackDataMap;
@@ -3862,7 +4676,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::CheckForInbandDASHEvents(const 
 	}
 }
 
-void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4EventMessages(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser)
+void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4EventMessagesLegacy(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser)
 {
 	if (InRequest->StreamingProtocol != FStreamSegmentRequestCommon::EStreamingProtocol::DASH)
 	{
@@ -3953,7 +4767,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4EventMessages(const TS
 	}
 }
 
-void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4Metadata(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser, const TSharedPtrTS<const IParserISO14496_12>& InMP4InitSegment, const FTimeValue& InBaseTime)
+void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4MetadataLegacy(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser, const TSharedPtrTS<const IParserISO14496_12>& InMP4InitSegment, const FTimeValue& InBaseTime)
 {
 	// Get the metadata from the movie fragment or the init segment.
 	const IParserISO14496_12::IMetadata* MoofMetadata = InMP4Parser->GetMetadata(IParserISO14496_12::EBaseBoxType::Moof);
@@ -3977,6 +4791,122 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4Metadata(const TShared
 		}
 	}
 }
+
+void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4Metadata(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& InMoovMetaBox, const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& InMoofMetaBox)
+{
+	if (!InMoovMetaBox && !InMoofMetaBox)
+	{
+		return;
+	}
+	const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& MetaBox = InMoovMetaBox ? InMoovMetaBox : InMoofMetaBox;
+	if (auto HdlrBox = MetaBox->GetHandler())
+	{
+		uint32 hdlr = HdlrBox->GetHandlerType();
+		uint32 res0 = HdlrBox->GetReservedValue(0);
+
+		TArray<MP4Utilities::FMP4BoxInfo> Boxes;
+		for(auto &ch : MetaBox->GetChildren())
+		{
+			Boxes.Emplace(ch->GetBoxInfo());
+		}
+		TSharedPtr<MP4Utilities::FMP4MetadataParser, ESPMode::ThreadSafe> MediaMetadata = MakeShared<MP4Utilities::FMP4MetadataParser, ESPMode::ThreadSafe>();
+		if (MediaMetadata->Parse(hdlr, res0, Boxes) == FMetadataParser::EResult::Success)
+		{
+			FTimeValue StartTime = InRequest->GetFirstPTS();
+			StartTime.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+  			PlayerSessionService->SendMessageToPlayer(FPlaylistMetadataUpdateMessage::Create(StartTime, MediaMetadata, false));
+		}
+	}
+}
+
+void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4EventMessages(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe>& InSidxBox, const TArray<TSharedPtr<MP4Boxes::FMP4BoxEMSG, ESPMode::ThreadSafe>>& InEventMessageBoxes)
+{
+	if (InRequest->StreamingProtocol != FStreamSegmentRequestCommon::EStreamingProtocol::DASH || InEventMessageBoxes.IsEmpty())
+	{
+		return;
+	}
+
+	SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_Common_StreamReader);
+	CSV_SCOPED_TIMING_STAT(ElectraPlayer, Common_StreamReader);
+	// Are there `emsg` boxes we need to handle?
+	FTimeValue AbsPeriodStart = InRequest->PeriodStart + InRequest->AST + InRequest->AdditionalAdjustmentTime;
+	// We may need the EPT from the `sidx` if there is one.
+	for(int32 nEmsg=0, nEmsgs=InEventMessageBoxes.Num(); nEmsg<nEmsgs; ++nEmsg)
+	{
+		const TSharedPtr<MP4Boxes::FMP4BoxEMSG, ESPMode::ThreadSafe>& Emsg = InEventMessageBoxes[nEmsg];
+		// This event must be described by an <InbandEventStream> in order to be processed.
+		for(int32 i=0; i<InRequest->Segment.InbandEventStreams.Num(); ++i)
+		{
+			const FSegmentInformationCommon::FInbandEventStream& ibs = InRequest->Segment.InbandEventStreams[i];
+			if (ibs.SchemeIdUri.Equals(Emsg->GetSchemeIdUri()) &&
+				(ibs.Value.IsEmpty() || ibs.Value.Equals(Emsg->GetValue())))
+			{
+				TSharedPtrTS<DASH::FPlayerEvent> NewEvent = MakeSharedTS<DASH::FPlayerEvent>();
+				NewEvent->SetOrigin(IAdaptiveStreamingPlayerAEMSEvent::EOrigin::InbandEventStream);
+				NewEvent->SetSchemeIdUri(Emsg->GetSchemeIdUri());
+				NewEvent->SetValue(Emsg->GetValue());
+				NewEvent->SetID(LexToString(Emsg->GetID()));
+				uint32 Timescale = Emsg->GetTimescale();
+				uint32 Duration = Emsg->GetEventDuration();
+				FTimeValue PTS;
+				if (Emsg->GetVersion() == 0)
+				{
+					// Version 0 uses a presentation time delta relative to the EPT of the SIDX, if it exists, or if not
+					// to the PTS of the first AU, which should be the same as the segment media start time.
+					FTimeValue PTD((int64)Emsg->GetPresentationTimeDelta(), Timescale);
+					FTimeValue EPT;
+					if (InSidxBox)
+					{
+						EPT.SetFromND((int64)InSidxBox->GetEarliestPresentationTime(), InSidxBox->GetTimescale());
+					}
+					else
+					{
+						EPT.SetFromND((int64)InRequest->Segment.Time, InRequest->Segment.Timescale);
+					}
+					FTimeValue PTO(InRequest->Segment.PTO, InRequest->Segment.Timescale);
+					PTS = AbsPeriodStart - PTO + EPT + PTD;
+				}
+				else if (Emsg->GetVersion() == 1)
+				{
+					FTimeValue EventTime(Emsg->GetPresentationTime(), Timescale);
+					FTimeValue PTO(FTimeValue::GetZero());
+					PTS = AbsPeriodStart - PTO + EventTime;
+				}
+				NewEvent->SetPresentationTime(PTS);
+				if (Duration != 0xffffffff)
+				{
+					NewEvent->SetDuration(FTimeValue((int64)Duration, Timescale));
+				}
+				NewEvent->SetMessageData(Emsg->GetMessageData());
+				NewEvent->SetPeriodID(InRequest->Period->GetUniqueIdentifier());
+				// Add the event to the handler.
+				if (PTS.IsValid())
+				{
+					/*
+						Check that we have no seen this event in this segment already. This is for the case where the 'emsg' appears
+						inbetween multiple 'moof' boxes. As per ISO/IEC 23009-1:2019 Section 5.10.3.3.1 General:
+							A Media Segment if based on the ISO BMFF container may contain one or more event message ('emsg') boxes. If present, any 'emsg' box shall be placed as follows:
+							- It may be placed before the first 'moof' box of the segment.
+							- It may be placed in between any 'mdat' and 'moof' box. In this case, an equivalent 'emsg' with the same id value shall be present before the first 'moof' box of any Segment.
+					*/
+					int32 EventIdx = SegmentEventsFound.IndexOfByPredicate([&NewEvent](const TSharedPtrTS<DASH::FPlayerEvent>& This) {
+						return NewEvent->GetSchemeIdUri().Equals(This->GetSchemeIdUri()) &&
+								NewEvent->GetID().Equals(This->GetID()) &&
+								(NewEvent->GetValue().IsEmpty() || NewEvent->GetValue().Equals(This->GetValue()));
+					});
+					if (EventIdx == INDEX_NONE)
+					{
+						PlayerSessionService->GetAEMSEventHandler()->AddEvent(NewEvent, InRequest->Period->GetUniqueIdentifier(), IAdaptiveStreamingPlayerAEMSHandler::EEventAddMode::AddIfNotExists);
+						SegmentEventsFound.Emplace(MoveTemp(NewEvent));
+					}
+				}
+				break;
+			}
+		}
+	}
+}
+
+
 
 
 FStreamSegmentReaderCommon::FStreamHandler::EEmitResult FStreamSegmentReaderCommon::FStreamHandler::EmitSamples(EEmitType InEmitType)
@@ -4372,4 +5302,3 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FReadBuffer::WasAborted() const
 
 
 } // namespace Electra
-

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 #include "PlayerCore.h"
 
 #include "MPDElementsDASH.h"
@@ -12,6 +12,7 @@
 #include "Player/StreamSegmentReaderCommon.h"
 #include "Player/ContentSteeringHandler.h"
 #include "Utilities/URLParser.h"
+#include "MP4Boxes.h"
 
 
 namespace Electra
@@ -274,7 +275,7 @@ public:
 		bool bWarnedAboutInconsistentAvailabilityTimeComplete = false;
 		//
 		bool bNeedsSegmentIndex = true;
-		TSharedPtrTS<const IParserISO14496_12> SegmentIndexMP4;
+		TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe> SIDXBox;
 		TSharedPtrTS<const IParserMKV> SegmentMKV;
 		int64 SegmentIndexRangeStart = 0;
 		int64 SegmentIndexRangeSize = 0;

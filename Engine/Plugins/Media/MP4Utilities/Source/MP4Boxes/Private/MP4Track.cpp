@@ -18,6 +18,8 @@ namespace MP4Boxes
 		}
 		TkhdBox = InTrakBox->FindBoxRecursive<FMP4BoxTKHD>(MP4Utilities::MakeBoxAtom('t','k','h','d'), 0);
 		MdhdBox = InTrakBox->FindBoxRecursive<FMP4BoxMDHD>(MP4Utilities::MakeBoxAtom('m','d','h','d'), 1);
+		TencBox = InTrakBox->FindBoxRecursive<FMP4BoxTENC>(MP4Utilities::MakeBoxAtom('t','e','n','c'), 10);
+
 		auto _StszBox = InTrakBox->FindBoxRecursive<FMP4BoxSTSZ>(MP4Utilities::MakeBoxAtom('s','t','s','z'), 5);
 
 		check(TkhdBox && MdhdBox && _StszBox);
@@ -63,9 +65,19 @@ namespace MP4Boxes
 				Frg->TrafBox = TrackTrafBoxes[i];
 				Frg->MoofBox = Frg->TrafBox->FindParentBox<FMP4BoxMOOF>(MP4Utilities::MakeBoxAtom('m','o','o','f'));
 				Frg->TfhdBox = Frg->TrafBox->FindBoxRecursive<FMP4BoxTFHD>(MP4Utilities::MakeBoxAtom('t','f','h','d'), 0);
+				Frg->SencBox = Frg->TrafBox->FindBoxRecursive<FMP4BoxSENC>(MP4Utilities::MakeBoxAtom('s','e','n','c'), 0);
+				if (Frg->SencBox)
+				{
+					Frg->SencBox->Prepare(TencBox);
+				}
 				Frg->TrafBox->GetAllBoxInstances<FMP4BoxTRUN>(Frg->TrunBoxes, MP4Utilities::MakeBoxAtom('t','r','u','n'));
 				Frg->TrafBox->GetAllBoxInstances<FMP4BoxSUBS>(Frg->SubsBoxes, MP4Utilities::MakeBoxAtom('s','u','b','s'));
 				Frg->AbsoluteFirstSampleNumber = NumBaseTrackSamples + NumTotalFragmentSamples;
+				auto TfdtBox = Frg->TrafBox->FindBoxRecursive<FMP4BoxTFDT>(MP4Utilities::MakeBoxAtom('t','f','d','t'), 0);
+				if (TfdtBox)
+				{
+					Frg->BaseMediaDecodeTime = TfdtBox->GetBaseMediaDecodeTime();
+				}
 
 				Frg->NumSamples = 0;
 				for(int32 j=0, jMax=Frg->TrunBoxes.Num(); j<jMax; ++j)
@@ -121,7 +133,16 @@ namespace MP4Boxes
 						}
 					}
 				}
-				tf->FirstTrackTotalDTS = BaseTrackDuration + SumOfFragmentDurations;
+				if (tf->BaseMediaDecodeTime.IsSet())
+				{
+					//int64 ExpectedDTS = BaseTrackDuration + SumOfFragmentDurations;
+					int64 bmdt = (int64)tf->BaseMediaDecodeTime.GetValue();
+					tf->FirstTrackTotalDTS = bmdt;
+				}
+				else
+				{
+					tf->FirstTrackTotalDTS = BaseTrackDuration + SumOfFragmentDurations;
+				}
 				tf->LastTrackTotalDTSAndDur = tf->FirstTrackTotalDTS + tf->Duration;
 				SumOfFragmentDurations += tf->Duration;
 			}
@@ -248,6 +269,12 @@ namespace MP4Boxes
 		// Optional sample information boxes:
 		CttsBox = StblBox->FindBoxRecursive<FMP4BoxCTTS>(MP4Utilities::MakeBoxAtom('c','t','t','s'), 0);
 		StssBox = StblBox->FindBoxRecursive<FMP4BoxSTSS>(MP4Utilities::MakeBoxAtom('s','t','s','s'), 0);
+		TencBox = StblBox->FindBoxRecursive<FMP4BoxTENC>(MP4Utilities::MakeBoxAtom('t','e','n','c'), 6);
+		SencBox = TrakBox->FindBoxRecursive<FMP4BoxSENC>(MP4Utilities::MakeBoxAtom('s','e','n','c'), 1);
+		if (TencBox && SencBox)
+		{
+			SencBox->Prepare(TencBox);
+		}
 		StblBox->GetAllBoxInstances(SubsBoxes, MP4Utilities::MakeBoxAtom('s','u','b','s'));
 		StblBox->GetAllBoxInstances(SgpdBoxes, MP4Utilities::MakeBoxAtom('s','g','p','d'));
 		StblBox->GetAllBoxInstances(SbgpBoxes, MP4Utilities::MakeBoxAtom('s','b','g','p'));
@@ -286,54 +313,51 @@ namespace MP4Boxes
 				LastErrorMessage = FString::Printf(TEXT("Edit list is empty."));
 				return false;
 			}
-			if (ElstEntries.Num() > 1)
+			// Look for the first entry that maps media time to establish the start offset.
+			// Any other entries we ignore.
+			int32 Idx=-1;
+			for(int32 i=0; i<ElstEntries.Num(); ++i)
 			{
-				LastErrorMessage = FString::Printf(TEXT("Edit list with more than one entry is not supported."));
-				return false;
-			}
-			if (!(ElstEntries[0].media_rate_integer == 1 && ElstEntries[0].media_rate_fraction == 0))
-			{
-				LastErrorMessage = FString::Printf(TEXT("Edit list entries with playback rates other than 1.0 are not supported."));
-				return false;
-			}
-			if (ElstEntries[0].media_time < 0)
-			{
-				LastErrorMessage = FString::Printf(TEXT("Edit list specifies an empty edit, which is not supported."));
-				return false;
-			}
-
-			// The `media_time` in the edit list entry is specified in composition time. Typically an entry is used to shift
-			// a track having non-zero composition times to zero. In that case the `media_time` should correspond to the
-			// first composition time offset, or be greater.
-			// If it is less then the entry maps non-existing media, meaning that it essentially inserts an empty edit,
-			// which we do not support (what should be displayed then?)
-			if (ElstEntries[0].media_time < Convs.CompositionTimeAtZeroPoint)
-			{
-				// We assume that this is not actually wanted but a problem with the tool creating the file,
-				// so we emit a warning and ignore the edits `media_time`
-				UE_LOG(LogMP4Boxes, Verbose, TEXT("Edit list entry of track #%u maps non-existent media at composition time %lld to the timeline track. First available media composition time is %lld. Empty media will be ignored."), Convs.TrackID, (long long int)ElstEntries[0].media_time, (long long int)Convs.CompositionTimeAtZeroPoint);
-			}
-			else
-			{
-				Convs.CompositionTimeAtZeroPoint = ElstEntries[0].media_time;
-			}
-
-			// The mapped duration may be different from the media duration itself, in which case the track is either truncated
-			// or the last sample has a longer duration to be repeated until the end.
-			if (ElstEntries[0].edit_duration == 0)
-			{
-				// The value of 0 is reserved for fragmented files with no `mehd` box.
-				// We do not handle this case.
-				if (!FragmentInfo.IsValid())
+				if (ElstEntries[i].media_time >= 0)
 				{
-					LastErrorMessage = FString::Printf(TEXT("Edit list specifies zero edit duration, which is not supported."));
-					return false;
+					Idx = i;
+					break;
 				}
-				// Otherwise the mapped duration is already set as the entire movie duration.
 			}
-			else
+			if (Idx != -1)
 			{
-				Convs.MappedDurationFromElstBox.SetFromND(ElstEntries[0].edit_duration, Convs.DurationFromMvhdBox.GetDenominator());
+				// The `media_time` in the edit list entry is specified in composition time. Typically an entry is used to shift
+				// a track having non-zero composition times to zero. In that case the `media_time` should correspond to the
+				// first composition time offset, or be greater.
+				// If it is less then the entry maps non-existing media, meaning that it essentially inserts an empty edit,
+				// which we do not support (what should be displayed then?)
+				if (ElstEntries[Idx].media_time < Convs.CompositionTimeAtZeroPoint)
+				{
+					// We assume that this is not actually wanted but a problem with the tool creating the file,
+					// so we emit a warning and ignore the edits `media_time`
+					UE_LOG(LogMP4Boxes, Verbose, TEXT("Edit list entry of track #%u maps non-existent media at composition time %lld to the timeline track. First available media composition time is %lld. Empty media will be ignored."), Convs.TrackID, (long long int)ElstEntries[0].media_time, (long long int)Convs.CompositionTimeAtZeroPoint);
+				}
+				else
+				{
+					Convs.CompositionTimeAtZeroPoint = ElstEntries[Idx].media_time;
+				}
+
+				// The mapped duration may be different from the media duration itself, in which case the track is either truncated
+				// or the last sample has a longer duration to be repeated until the end.
+				if (ElstEntries[Idx].edit_duration == 0)
+				{
+					// The value of 0 is reserved for fragmented files with no `mehd` box.
+					if (!FragmentInfo.IsValid())
+					{
+						LastErrorMessage = FString::Printf(TEXT("Edit list specifies zero edit duration, which is not supported."));
+						return false;
+					}
+					// Otherwise the mapped duration is already set as the entire movie duration.
+				}
+				else
+				{
+					Convs.MappedDurationFromElstBox.SetFromND(ElstEntries[Idx].edit_duration, Convs.DurationFromMvhdBox.GetDenominator());
+				}
 			}
 		}
 		// For convenience sake convert the mapped duration from `mvhd` timescale into `mdhd` timescale.
@@ -383,12 +407,17 @@ namespace MP4Boxes
 
 		bHasBeenPrepared = true;
 
+		// If we are called with no movie duration we assume this is for iterating a `moof` of a fragmented
+		// file with a separate initialization segment. In this case we do not set up first and last sample
+		// convenience information as it is not needed and is not guaranteed to find sync samples.
+		if (!InFullMovieDuration.IsValid() && FragmentInfo.IsValid())
+		{
+			return true;
+		}
+
 		// Given the timeline mapping, locate the sample number that falls onto the start of the timeline
 		// and last one falling onto the end of the timeline.
 		TSharedPtr<FIterator, ESPMode::ThreadSafe> StartIt = CreateIterator();
-
-		// If we could not create an iterator then this file is most likely a fragmented mp4
-		// which is not handled.
 		if (!StartIt.IsValid())
 		{
 			LastErrorMessage = FString::Printf(TEXT("Could not locate first media sample. Is this an empty mp4?"));
@@ -556,6 +585,8 @@ namespace MP4Boxes
 			It->stssIt.SetBox(StssBox, Convs.NumMoovSamples);
 			// Are there subsample boxes? If yes, we use the first one only in the iterator for now.
 			It->subsIt.SetBox(SubsBoxes.Num() ? SubsBoxes[0] : nullptr, Convs.NumMoovSamples);
+			// Encryption?
+			It->sencIt.SetBox(SencBox, Convs.NumMoovSamples);
 			// Do we have a `rap ` group?
 			TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>* rapSGPD = SgpdBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>& e){ return e->GetGroupingType() == MP4Utilities::MakeBoxAtom('r','a','p',' ');});
 			TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>* rapSBGP = SbgpBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>& e){ return e->GetGroupingType() == MP4Utilities::MakeBoxAtom('r','a','p',' ');});
@@ -707,6 +738,7 @@ namespace MP4Boxes
 			stssIt.SetToSampleNumber(InFrameNumber);
 			rapIt.SetToSampleNumber(InFrameNumber);
 			subsIt.SetToSampleNumber(InFrameNumber);
+			sencIt.SetToSampleNumber(InFrameNumber);
 			FragmentVars.bInFragments = false;
 		}
 		else
@@ -726,7 +758,7 @@ namespace MP4Boxes
 		if (!FragmentVars.bInFragments)
 		{
 			// We are in the samples from the moov box.
-			int64 DTS = sttsIt.GetCurrentTime() + Convs.BaseMediaDecodeTime;
+			int64 DTS = sttsIt.GetCurrentTime();
 			uint32 Duration = sttsIt.GetCurrentDuration();
 			int64 CompositionTimeOffset = cttsIt.GetCurrentOffset();
 			int64 PTS = DTS + CompositionTimeOffset;
@@ -742,11 +774,14 @@ namespace MP4Boxes
 			// in timespan units. This is to avoid transformation issues from media local
 			// time into the timescale used in engine.
 			CurrentDurationTS = MP4Utilities::FFractionalTime(DTS + Duration, Timescale).GetAsTimespan() - CurrentDTS.GetAsTimespan();
+			CurrentBaseMediaDecodeTime.Reset();
 			CurrentSampleSize = stszIt.GetCurrentSampleSize();
 			bCurrentIsSyncOrRAP = stssIt.IsSyncSample() || rapIt.GetCurrentGroupDescriptionIndex() != 0;
 			// Subsample list
 			CurrentSubsampleList = subsIt.GetCurrentSubsamples();
 			CurrentSubsampleBoxFlags = subsIt.GetSubsampleBoxFlags();
+			// Encryption
+			EncryptionEntry = sencIt.GetCurrentEntry();
 
 			// Which chunk is this sample in?
 			uint32 chunkIndex = stscIt.GetCurrentChunkIndex();
@@ -766,9 +801,8 @@ namespace MP4Boxes
 		else
 		{
 			// We are in the fragment samples.
-			const int64 BaseMediaDecodeTime = 0;
-			int64 DTS = FragmentVars.TrafTrunIterator.GetDTS() + BaseMediaDecodeTime;
-			int64 PTS = FragmentVars.TrafTrunIterator.GetPTS() + BaseMediaDecodeTime;
+			int64 DTS = FragmentVars.TrafTrunIterator.GetDTS();
+			int64 PTS = FragmentVars.TrafTrunIterator.GetPTS();
 			int64 Duration = FragmentVars.TrafTrunIterator.GetDuration();
 			const uint32 Timescale = Convs.DurationFromMdhdBox.GetDenominator();
 			CurrentDTS.SetFromND(DTS, Timescale);
@@ -781,6 +815,14 @@ namespace MP4Boxes
 			// in timespan units. This is to avoid transformation issues from media local
 			// time into the timescale used in engine.
 			CurrentDurationTS = MP4Utilities::FFractionalTime(DTS + Duration, Timescale).GetAsTimespan() - CurrentDTS.GetAsTimespan();
+			if (FragmentVars.TrafTrunIterator.GetBaseMediaDecodeTime().IsSet())
+			{
+				CurrentBaseMediaDecodeTime = MP4Utilities::FFractionalTime((int64) FragmentVars.TrafTrunIterator.GetBaseMediaDecodeTime().GetValue(), Timescale);
+			}
+			else
+			{
+				CurrentBaseMediaDecodeTime.Reset();
+			}
 			CurrentSampleSize = FragmentVars.TrafTrunIterator.GetSampleSize();
 			bCurrentIsSyncOrRAP = FragmentVars.TrafTrunIterator.IsSyncSample();
 			CurrentSampleFileOffset = FragmentVars.TrafTrunIterator.GetAbsoluteOffset();
@@ -788,6 +830,8 @@ namespace MP4Boxes
 			// Subsample list
 			CurrentSubsampleList = FragmentVars.TrafTrunIterator.GetSubsampleList();
 			CurrentSubsampleBoxFlags = FragmentVars.TrafTrunIterator.GetSubsampleBoxFlags();
+			// Encryption
+			EncryptionEntry = FragmentVars.TrafTrunIterator.GetEncryptionInfo();
 		}
 	}
 
@@ -809,6 +853,7 @@ namespace MP4Boxes
 			verify(stssIt.Next());
 			verify(rapIt.Next());
 			verify(subsIt.Next());
+			verify(sencIt.Next());
 		}
 		else
 		{
@@ -847,6 +892,7 @@ namespace MP4Boxes
 			verify(stssIt.Prev());
 			verify(rapIt.Prev());
 			verify(subsIt.Prev());
+			verify(sencIt.Prev());
 		}
 		else
 		{
@@ -1003,6 +1049,10 @@ namespace MP4Boxes
 				// Are there subsample boxes? If yes, we use the first one only in the iterator for now.
 				subsIt.SetBox(Traf->SubsBoxes.Num() ? Traf->SubsBoxes[0] : nullptr, Traf->NumSamples);
 				subsIt.SetToSampleNumber(SampleNumber);
+
+				// Likewise there can only be a single `senc` box.
+				sencIt.SetBox(Traf->SencBox, Traf->NumSamples);
+				sencIt.SetToSampleNumber(SampleNumber);
 			}
 		}
 		check(Trun.IsValid());
@@ -1037,6 +1087,8 @@ namespace MP4Boxes
 		{
 			BaseOffset = InTraf->MoofBox->GetBoxFileOffset();
 		}
+
+		BaseMediaDecodeTime = InTraf->BaseMediaDecodeTime;
 
 		// Calculate the byte range of the first sample in the first `trun` up to and including the last sample in the last `trun`.
 		// This does not necessarily mean that all samples are consecutive in the file as each `trun` has its own offset so `trun`'s
@@ -1104,6 +1156,8 @@ namespace MP4Boxes
 		}
 		// Subsample list
 		SubsampleList = subsIt.GetCurrentSubsamples();
+		// Encryption
+		EncryptionEntry = sencIt.GetCurrentEntry();
 	}
 
 	bool FMP4Track::FIterator::FTrafTrunIterator::Prev()
@@ -1117,6 +1171,8 @@ namespace MP4Boxes
 
 		// Step the subsample iterator. There is only one for all truns so we do not need to handle moving across multiple.
 		subsIt.Prev();
+		// Same for the encryption
+		sencIt.Prev();
 
 		TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe> Traf = FragmentInfo->TrackFragments[TrafNumber];
 		TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe> Trun = Traf->TrunBoxes[TrunNumber];
@@ -1133,6 +1189,8 @@ namespace MP4Boxes
 			PTS = DTS + (Trun->HasSampleCompositionTimeOffsets() ? Trun->GetSampleCompositionTimeOffsets()[SampleNumber] : 0);
 			// Update subsample list
 			SubsampleList = subsIt.GetCurrentSubsamples();
+			// Update encryption
+			EncryptionEntry = sencIt.GetCurrentEntry();
 			return true;
 		}
 		// Is there a trun before we can move into?
@@ -1183,6 +1241,10 @@ namespace MP4Boxes
 			subsIt.SetBox(Traf->SubsBoxes.Num() ? Traf->SubsBoxes[0] : nullptr, Traf->NumSamples);
 			subsIt.SetToSampleNumber(SampleNumber);
 
+			// Encryption?
+			sencIt.SetBox(Traf->SencBox, Traf->NumSamples);
+			sencIt.SetToSampleNumber(SampleNumber);
+
 			Update(Trun);
 			return true;
 		}
@@ -1198,6 +1260,8 @@ namespace MP4Boxes
 
 		// Advance the subsample iterator. There is only one for all truns so we do not need to handle moving across multiple.
 		subsIt.Next();
+		// Same for the encryption
+		sencIt.Next();
 
 		// Still samples in this trun?
 		if (SampleNumber + 1 < (int32)Trun->GetNumberOfSamples())
@@ -1212,6 +1276,8 @@ namespace MP4Boxes
 			Duration = Trun->HasSampleDurations() ? Trun->GetSampleDurations()[SampleNumber] : DefaultSampleDuration;
 			// Update subsample list
 			SubsampleList = subsIt.GetCurrentSubsamples();
+			// Update encryption
+			EncryptionEntry = sencIt.GetCurrentEntry();
 			return true;
 		}
 		// Is there another trun following we can move into?
@@ -1242,6 +1308,10 @@ namespace MP4Boxes
 			// Are there subsample boxes? If yes, we use the first one only in the iterator for now.
 			subsIt.SetBox(Traf->SubsBoxes.Num() ? Traf->SubsBoxes[0] : nullptr, Traf->NumSamples);
 			subsIt.SetToSampleNumber(SampleNumber);
+
+			// Encryption?
+			sencIt.SetBox(Traf->SencBox, Traf->NumSamples);
+			sencIt.SetToSampleNumber(SampleNumber);
 
 			Update(Trun);
 			return true;

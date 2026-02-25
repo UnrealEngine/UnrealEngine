@@ -101,7 +101,6 @@ public:
 
 	// Encryption
 	TSharedPtrTS<ElectraCDM::IMediaCDMClient> DrmClient;
-	FString DrmMimeType;
 
 	// Download stats that are set during and after download.
 	Metrics::FSegmentDownloadStats DownloadStats;
@@ -157,7 +156,6 @@ private:
 		volatile bool bHasErrored = false;
 
 		TSharedPtrTS<FWaitableBuffer> ReceiveBuffer;
-		TSharedPtr<ElectraCDM::IMediaCDMDecrypter, ESPMode::ThreadSafe> Decrypter;
 
 		static std::atomic<uint32> UniqueDownloadID;
 	};

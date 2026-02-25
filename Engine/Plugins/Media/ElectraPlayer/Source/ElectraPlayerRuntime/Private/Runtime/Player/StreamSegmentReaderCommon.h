@@ -5,17 +5,141 @@
 #include "Player/PlayerStreamReader.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
 #include "Player/DASH/PlayerEventDASH.h"
+#include "MP4Boxes.h"
+#include "MP4Utilities.h"
+#include "Utilities/MP4Helpers.h"
 #include "Demuxer/ParserISO14496-12.h"
 #include "Demuxer/ParserMKV.h"
 #include "HTTP/HTTPManager.h"
 #include "Player/DRM/DRMManager.h"
 #include "Misc/TVariant.h"
+#include "HAL/IConsoleManager.h"
 
 
 
 namespace Electra
 {
+namespace Stream
+{
+extern TAutoConsoleVariable<bool> CVarElectraStreamUseLegacyMP4;
+}
+
 struct FMediaPlaylistAndStateHLS;
+
+class FParsedMOOVCommon
+{
+public:
+	virtual ~FParsedMOOVCommon() = default;
+
+	struct FTrackInfo
+	{
+		TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe> TrakBox;
+		FCodecTypeFormat CodecFormat;
+		FDRMTypeFormat DrmFormat;
+		FDecoderInformation DecoderInformation;
+		uint32 TrackID = 0;
+		uint32 TrackTimescale = 0;
+	};
+
+	bool Parse(TConstArrayView<uint8> InInitSegmentData)
+	{
+		TSharedPtr<MP4Boxes::FMP4BoxMOOV, ESPMode::ThreadSafe> MOOV;
+		TArray<TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>> RootBoxes;
+		if (MP4Utilities::FMP4BoxLocator::LocateAndReadRootBoxesFromBuffer(RootBoxes, InInitSegmentData))
+		{
+			TArray<TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>> ParsedRootBoxes;
+			ParsedRootBoxes.SetNum(RootBoxes.Num());
+			for(int32 i=0; i<RootBoxes.Num(); ++i)
+			{
+				MP4Boxes::FMP4BoxTreeParser tp;
+				if (tp.ParseBoxTree(RootBoxes[i]))
+				{
+					ParsedRootBoxes[i] = tp.GetBoxTree();
+					if (ParsedRootBoxes[i]->GetType() == MP4Utilities::MakeBoxAtom('m','o','o','v'))
+					{
+						MOOV = StaticCastSharedPtr<MP4Boxes::FMP4BoxMOOV>(ParsedRootBoxes[i]);
+						break;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+			if (MOOV)
+			{
+				return Parse(MOOV);
+			}
+		}
+		return false;
+	}
+
+	bool Parse(TSharedPtr<MP4Boxes::FMP4BoxMOOV, ESPMode::ThreadSafe> InMOOV)
+	{
+		if (!InMOOV)
+		{
+			return false;
+		}
+		MoovBox = InMOOV;
+		MvexBox = MoovBox->FindBoxRecursive<MP4Boxes::FMP4BoxMVEX>(MP4Utilities::MakeBoxAtom('m','v','e','x'), 0);
+		if (!MvexBox)
+		{
+			return false;
+		}
+		auto Udta = MoovBox->FindBoxRecursive<MP4Boxes::FMP4BoxUDTA>(MP4Utilities::MakeBoxAtom('u','d','t','a'), 0);
+		MetaBox = Udta ? Udta->FindBoxRecursive<MP4Boxes::FMP4BoxMETA>(MP4Utilities::MakeBoxAtom('m','e','t','a'), 0) : nullptr;
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe>> AllTracks;
+		MoovBox->GetAllBoxInstances(AllTracks, MP4Utilities::MakeBoxAtom('t','r','a','k'));
+		for(int32 nTk=0; nTk<AllTracks.Num(); ++nTk)
+		{
+			auto Tkhd = AllTracks[nTk]->FindBoxRecursive<MP4Boxes::FMP4BoxTKHD>(MP4Utilities::MakeBoxAtom('t','k','h','d'), 0);
+			auto Mdhd = AllTracks[nTk]->FindBoxRecursive<MP4Boxes::FMP4BoxMDHD>(MP4Utilities::MakeBoxAtom('m','d','h','d'), 1);
+			if (!Tkhd || !Mdhd)
+			{
+				continue;
+			}
+			FTrackInfo ti;
+			ti.TrakBox = AllTracks[nTk];
+			ti.TrackID = Tkhd->GetTrackID();
+			ti.TrackTimescale = Mdhd->GetTimescale();
+
+			FString Msg;
+			if (!GetTrackFormatInfo(Msg, ti.CodecFormat, ti.DrmFormat, ti.DecoderInformation, AllTracks[nTk], ti.TrackID, true))
+			{
+				continue;
+			}
+			if (!ti.DecoderInformation.bIsDecodable)
+			{
+				continue;
+			}
+			if (ti.CodecFormat.Type != FCodecTypeFormat::EType::Video && ti.CodecFormat.Type != FCodecTypeFormat::EType::Audio && ti.CodecFormat.Type != FCodecTypeFormat::EType::Subtitle)
+			{
+				continue;
+			}
+			TrackMap.Add(ti.TrackID, ti);
+		}
+		MoovBox->GetAllBoxInstances(PsshBoxes, MP4Utilities::MakeBoxAtom('p','s','s','h'));
+		return true;
+	}
+
+	const TMap<uint32, FTrackInfo>& GetTrackMap() const
+	{ return TrackMap; }
+
+	TSharedPtr<MP4Boxes::FMP4BoxMVEX, ESPMode::ThreadSafe> GetMVEXBox() const
+	{ return MvexBox; }
+
+	TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe> GetMETABox() const
+	{ return MetaBox; }
+	const TArray<TSharedPtr<MP4Boxes::FMP4BoxPSSH, ESPMode::ThreadSafe>>& GetPSSHBoxes() const
+	{ return PsshBoxes; }
+private:
+	TSharedPtr<MP4Boxes::FMP4BoxMOOV, ESPMode::ThreadSafe> MoovBox;
+	TSharedPtr<MP4Boxes::FMP4BoxMVEX, ESPMode::ThreadSafe> MvexBox;
+	TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe> MetaBox;
+	TArray<TSharedPtr<MP4Boxes::FMP4BoxPSSH, ESPMode::ThreadSafe>> PsshBoxes;
+	TMap<uint32, FTrackInfo> TrackMap;
+};
+
 
 
 struct FProducerReferenceTimeInfo : public IProducerReferenceTimeInfo
@@ -544,12 +668,37 @@ private:
 			int64 PrevDTS90k = 0;
 		};
 
+		class FBoxDataLoader : public MP4Utilities::IMP4DataReaderBase, public TSharedFromThis<FBoxDataLoader, ESPMode::ThreadSafe>
+		{
+		public:
+			FBoxDataLoader(IGenericDataReader* InGenericReader)
+				: GenericReader(InGenericReader)
+			{ }
+			virtual ~FBoxDataLoader() = default;
+			int64 ReadData(void* InOutBuffer, int64 InNumBytes, int64 InFromOffset, FCancellationCheckDelegate InCheckCancellationDelegate) override
+			{
+				check(InFromOffset == GetCurrentFileOffset());
+				int64 nr = GenericReader->ReadData(InOutBuffer, InNumBytes, InFromOffset);
+				return nr == InNumBytes ? nr : GenericReader->HasReadBeenAborted() ? EResult::Canceled : EResult::ReadError;
+			}
+			int64 GetTotalFileSize() override
+			{ return GenericReader->GetTotalSize(); }
+			int64 GetCurrentFileOffset() override
+			{ return GenericReader->GetCurrentOffset(); }
+			bool HasReachedEOF() override
+			{ return GenericReader->HasReachedEOF(); }
+			FString GetLastError() override
+			{ return FString(); }
+		private:
+			IGenericDataReader* GenericReader = nullptr;
+		};
+
 		FStreamHandler();
 		virtual ~FStreamHandler();
 		void Cancel(bool bSilent);
 		void SignalWork();
 		void WorkerThread();
-		void SetError(const FString& InMessage, uint16 InCode);
+		EHandleResult SetError(const FString& InMessage, uint16 InCode);
 		bool HasErrored() const;
 		void LogMessage(IInfoLog::ELevel Level, const FString& Message);
 		int32 HTTPProgressCallback(const IElectraHttpManager::FRequest* Request);
@@ -563,6 +712,7 @@ private:
 		void HandleCommonMediaBegin(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		void HandleCommonMediaEnd(EHandleResult InSegmentResult, TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleMP4Media(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
+		EHandleResult HandleMP4MediaLegacy(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleMKVMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleTSMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleID3RawMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest, int32 InID3HeaderSize);
@@ -571,8 +721,10 @@ private:
 		EHandleResult HandleFillerDataSetup(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		void InsertFillerData(TSharedPtrTS<FActiveTrackData> InActiveTrackData, TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		void CheckForInbandDASHEvents(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest);
-		void HandleMP4Metadata(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser, const TSharedPtrTS<const IParserISO14496_12>& InMP4InitSegment, const FTimeValue& InBaseTime);
-		void HandleMP4EventMessages(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser);
+		void HandleMP4Metadata(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& InMoovMetaBox, const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& InMoofMetaBox);
+		void HandleMP4EventMessages(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe>& InSidxBox, const TArray<TSharedPtr<MP4Boxes::FMP4BoxEMSG, ESPMode::ThreadSafe>>& InEventMessageBoxes);
+		void HandleMP4MetadataLegacy(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser, const TSharedPtrTS<const IParserISO14496_12>& InMP4InitSegment, const FTimeValue& InBaseTime);
+		void HandleMP4EventMessagesLegacy(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser);
 
 		void SelectPrimaryTrackData(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest);
 		EEmitResult EmitSamples(EEmitType InEmitType);
@@ -614,7 +766,7 @@ private:
 		FString ABRAbortReason;
 
 		struct FNoInitSegmentData {int32 Zero=0;};
-		TVariant<FNoInitSegmentData, TSharedPtrTS<const IParserISO14496_12>, TSharedPtrTS<const IParserMKV>, TSharedPtrTS<const TArray<uint8>>> InitSegmentData;
+		TVariant<FNoInitSegmentData, TSharedPtrTS<FParsedMOOVCommon>, TSharedPtrTS<const IParserISO14496_12>, TSharedPtrTS<const IParserMKV>, TSharedPtrTS<const TArray<uint8>>> InitSegmentData;
 		Metrics::FSegmentDownloadStats DownloadStats;
 		HTTP::FConnectionInfo CurrentConnectionInfo;
 		TSharedPtrTS<IElectraHttpManager::FProgressListener> ProgressListener;

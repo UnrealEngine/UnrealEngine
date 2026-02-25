@@ -8,6 +8,55 @@ namespace MP4Boxes
 {
 
 /****************************************************************************************************************************************************/
+	struct FMP4BoxFTYP::FParsed
+	{
+		TArray<uint32> Brands;
+		uint32 MinorVersion = 0;
+	};
+	void FMP4BoxFTYP::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+		uint32 Major, Minor;
+		ar.Read(Major);
+		ar.Read(Minor);
+		int32 NumCompatibleBrands = ar.GetNumBytesRemaining() / sizeof(uint32);
+		Parsed->Brands.SetNumUninitialized(1 + NumCompatibleBrands);
+		Parsed->MinorVersion = Minor;
+		Parsed->Brands[0] = Major;
+		for(int32 i=0; i<NumCompatibleBrands; ++i)
+		{
+			uint32 Compatible;
+			ar.Read(Compatible);
+			Parsed->Brands[1 + i] = Compatible;
+		}
+	}
+	uint32 FMP4BoxFTYP::GetMajorBrand()
+	{
+		ParseIfRequired();
+		return Parsed->Brands[0];
+	}
+	uint32 FMP4BoxFTYP::GetMinorVersion()
+	{
+		ParseIfRequired();
+		return Parsed->MinorVersion;
+	}
+	TConstArrayView<uint32> FMP4BoxFTYP::GetCompatibleBrands()
+	{
+		ParseIfRequired();
+		return Parsed->Brands.Num() > 1 ? MakeConstArrayView<uint32>(Parsed->Brands.GetData() + 1, Parsed->Brands.Num()-1) : TConstArrayView<uint32>();
+	}
+	TConstArrayView<uint32> FMP4BoxFTYP::GetAllBrands()
+	{
+		ParseIfRequired();
+		return Parsed->Brands;
+	}
+
+/****************************************************************************************************************************************************/
 	struct FMP4BoxMVHD::FParsed
 	{
 		uint64 Duration = 0;
@@ -1863,9 +1912,31 @@ namespace MP4Boxes
 		}
 	}
 
-	void FMP4BoxSAIZ::Test()
+	bool FMP4BoxSAIZ::HasAuxInfoType()
 	{
 		ParseIfRequired();
+		return !!(Parsed->Flags & 1);
+	}
+	uint32 FMP4BoxSAIZ::GetAuxInfoType()
+	{
+		ParseIfRequired();
+		return Parsed->AuxInfoType;
+	}
+	uint32 FMP4BoxSAIZ::GetAuxInfoTypeParameter()
+	{
+		ParseIfRequired();
+		return Parsed->AuxInfoTypeParameter;
+	}
+	uint32 FMP4BoxSAIZ::GetSampleCount()
+	{
+		ParseIfRequired();
+		return Parsed->SampleCount;
+	}
+	uint8 FMP4BoxSAIZ::GetSampleInfoSize(uint32 InForSampleNumber)
+	{
+		ParseIfRequired();
+		return Parsed->DefaultSampleInfoSize ? Parsed->DefaultSampleInfoSize :
+			   InForSampleNumber < Parsed->SampleCount ? Parsed->SampleInfoSizes[InForSampleNumber] : 0;
 	}
 
 /****************************************************************************************************************************************************/
@@ -1907,9 +1978,32 @@ namespace MP4Boxes
 		}
 	}
 
-	void FMP4BoxSAIO::Test()
+	bool FMP4BoxSAIO::HasAuxInfoType()
 	{
 		ParseIfRequired();
+		return !!(Parsed->Flags & 1);
+	}
+	uint32 FMP4BoxSAIO::GetAuxInfoType()
+	{
+		ParseIfRequired();
+		return Parsed->AuxInfoType;
+	}
+	uint32 FMP4BoxSAIO::GetAuxInfoTypeParameter()
+	{
+		ParseIfRequired();
+		return Parsed->AuxInfoTypeParameter;
+	}
+	uint32 FMP4BoxSAIO::GetEntryCount()
+	{
+		ParseIfRequired();
+		return Parsed->EntryCount;
+	}
+	uint64 FMP4BoxSAIO::GetEntry(uint32 InForEntryNumber)
+	{
+		ParseIfRequired();
+		return InForEntryNumber >= Parsed->EntryCount ? 0 :
+				Parsed->Offsets32 ? MP4Utilities::GetFromBigEndian(Parsed->Offsets32[InForEntryNumber]) :
+				Parsed->Offsets64 ? MP4Utilities::GetFromBigEndian(Parsed->Offsets64[InForEntryNumber]) : 0;
 	}
 
 /****************************************************************************************************************************************************/
@@ -2505,7 +2599,66 @@ namespace MP4Boxes
 	}
 
 /****************************************************************************************************************************************************/
+	struct FMP4BoxFRMA::FParsed
+	{
+		uint32 OriginalFormat = 0;
+	};
+	void FMP4BoxFRMA::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+		ar.Read(Parsed->OriginalFormat);
+	}
 
+	uint32 FMP4BoxFRMA::GetOriginalFormat()
+	{
+		ParseIfRequired();
+		return Parsed->OriginalFormat;
+	}
+
+/****************************************************************************************************************************************************/
+	struct FMP4BoxSCHM::FParsed
+	{
+		FString SchemeURI;
+		uint32 SchemeType = 0;
+		uint32 SchemeVersion = 0;
+		uint32 Flags = 0;
+		uint8 Version = 0;
+	};
+	void FMP4BoxSCHM::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
+		ar.Read(Parsed->SchemeType);
+		ar.Read(Parsed->SchemeVersion);
+		if ((Parsed->Flags & 1) != 0)
+		{
+			ar.ReadNullTerminatedStringUTF8(Parsed->SchemeURI);
+		}
+	}
+
+	uint32 FMP4BoxSCHM::GetSchemeType()
+	{
+		ParseIfRequired();
+		return Parsed->SchemeType;
+	}
+
+	uint32 FMP4BoxSCHM::GetSchemeVersion()
+	{
+		ParseIfRequired();
+		return Parsed->SchemeVersion;
+	}
+
+/****************************************************************************************************************************************************/
 	struct FMP4BoxPSSH::FParsed
 	{
 		TConstArrayView<uint8> SystemID;
@@ -2533,6 +2686,7 @@ namespace MP4Boxes
 			for(uint32 i=0; i<KID_count; ++i)
 			{
 				Parsed->KIDs[i] = MakeConstArrayView(ar.GetCurrentDataPointer(), 16);
+				ar.SkipBytes(16);
 			}
 		}
 		uint32 DataSize;
@@ -2641,11 +2795,6 @@ namespace MP4Boxes
 
 /****************************************************************************************************************************************************/
 
-	struct FMP4BoxSENC::FInitRefs
-	{
-		TArray<TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe>> RelatedBoxes;
-	};
-
 	struct FMP4BoxSENC::FParsed
 	{
 		TArray<FEntry> Entries;
@@ -2654,14 +2803,15 @@ namespace MP4Boxes
 	};
 	void FMP4BoxSENC::ParseIfRequired()
 	{
-		if (Parsed.IsValid() && InitRefs.IsValid())
+		if (Parsed.IsValid())
 		{
 			return;
 		}
 		Parsed = MakePimpl<FParsed>();
 		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-		if (InitRefs.IsValid())
+		auto TencBox = ParentTENCBox.Pin();
+		if (TencBox)
 		{
 			// Check that we do not try to handle a pre-PIFF 1.3 box which has a different layout.
 			if ((Parsed->Flags & 1) != 0)
@@ -2685,16 +2835,6 @@ namespace MP4Boxes
 			}
 
 			// We need the `Per_Sample_IV_Size` value from the `tenc` box.
-			TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe>* TencBoxPointer = InitRefs->RelatedBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InBox)
-			{
-				return InBox->GetType() == MP4Utilities::MakeBoxAtom('t','e','n','c');
-			});
-			if (!TencBoxPointer)
-			{
-				UE_LOG(LogMP4Boxes, Error, TEXT("Parsing a `senc` box requires the `tenc` box of the related track to be first passed via Prepare()"));
-				return;
-			}
-			TSharedPtr<FMP4BoxTENC, ESPMode::ThreadSafe> TencBox = StaticCastSharedPtr<FMP4BoxTENC>(*TencBoxPointer);
 			const uint8 Per_Sample_IV_Size = TencBox->GetDefaultPerSampleIVSize();
 
 			const bool senc_use_subsamples = !!(Parsed->Flags & 2);
@@ -2744,18 +2884,14 @@ namespace MP4Boxes
 		}
 		else
 		{
-			UE_LOG(LogMP4Boxes, Error, TEXT("Accessing a `senc` box that has not been prepared with the corresponding `tenc` and other related boxes"));
+			UE_LOG(LogMP4Boxes, Error, TEXT("Cannot access a `senc` that has not been prepared with the corresponding `tenc`box"));
 		}
 	}
 
-	void FMP4BoxSENC::Prepare(const TArray<TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe>>& InRelatedBoxes)
+	void FMP4BoxSENC::Prepare(TWeakPtr<FMP4BoxTENC, ESPMode::ThreadSafe> InTENCBox)
 	{
-		// If already prepared we're done.
-		if (!InitRefs.IsValid())
-		{
-			InitRefs = MakePimpl<FInitRefs>();
-			InitRefs->RelatedBoxes = InRelatedBoxes;
-		}
+		ParentTENCBox = InTENCBox;
+		ParseIfRequired();
 	}
 
 	const TArray<FMP4BoxSENC::FEntry>& FMP4BoxSENC::GetEntries()
@@ -2899,6 +3035,154 @@ namespace MP4Boxes
 	}
 
 /****************************************************************************************************************************************************/
+	struct FMP4BoxPRFT::FParsed
+	{
+		uint64 NTPTimestamp = 0;
+		uint64 MediaTime = 0;
+		uint32 ReferenceTrackID = 0;
+		uint32 Flags = 0;
+		uint8 Version = 0;
+	};
+	void FMP4BoxPRFT::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
+		ar.Read(Parsed->ReferenceTrackID);
+		ar.Read(Parsed->NTPTimestamp);
+		if (Parsed->Version == 0)
+		{
+			uint32 v;
+			ar.Read(v);
+			Parsed->MediaTime = v;
+		}
+		else
+		{
+			ar.Read(Parsed->MediaTime);
+		}
+	}
+
+	uint32 FMP4BoxPRFT::GetFlags()
+	{
+		ParseIfRequired();
+		return Parsed->Flags;
+	}
+	uint32 FMP4BoxPRFT::GetReferenceTrackID()
+	{
+		ParseIfRequired();
+		return Parsed->ReferenceTrackID;
+	}
+	uint64 FMP4BoxPRFT::GetNTPTimestamp()
+	{
+		ParseIfRequired();
+		return Parsed->NTPTimestamp;
+	}
+	uint64 FMP4BoxPRFT::GetMediaTime()
+	{
+		ParseIfRequired();
+		return Parsed->MediaTime;
+	}
+
+/****************************************************************************************************************************************************/
+	struct FMP4BoxEMSG::FParsed
+	{
+		TArray<uint8> MessageData;
+		FString SchemeIdUri;
+		FString Value;
+		uint64 PresentationTimeOrDelta = 0;
+		uint32 Timescale = 0;
+		uint32 EventDuration = 0;
+		uint32 ID = 0;
+		uint32 Flags = 0;
+		uint8 Version = 0;
+	};
+	void FMP4BoxEMSG::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
+		if (Parsed->Version == 0)
+		{
+			ar.ReadNullTerminatedStringUTF8(Parsed->SchemeIdUri);
+			ar.ReadNullTerminatedStringUTF8(Parsed->Value);
+			ar.Read(Parsed->Timescale);
+			uint32 PresentationTimeDelta;
+			ar.Read(PresentationTimeDelta);
+			Parsed->PresentationTimeOrDelta = PresentationTimeDelta;
+			ar.Read(Parsed->EventDuration);
+			ar.Read(Parsed->ID);
+		}
+		else
+		{
+			ar.Read(Parsed->Timescale);
+			ar.Read(Parsed->PresentationTimeOrDelta);
+			ar.Read(Parsed->EventDuration);
+			ar.Read(Parsed->ID);
+			ar.ReadNullTerminatedStringUTF8(Parsed->SchemeIdUri);
+			ar.ReadNullTerminatedStringUTF8(Parsed->Value);
+		}
+		if (ar.GetNumBytesRemaining())
+		{
+			Parsed->MessageData.SetNumUninitialized(ar.GetNumBytesRemaining());
+			ar.ReadBytes(Parsed->MessageData.GetData(), ar.GetNumBytesRemaining());
+		}
+	}
+
+	uint8 FMP4BoxEMSG::GetVersion()
+	{
+		ParseIfRequired();
+		return Parsed->Version;
+	}
+	FString FMP4BoxEMSG::GetSchemeIdUri()
+	{
+		ParseIfRequired();
+		return Parsed->SchemeIdUri;
+	}
+	FString FMP4BoxEMSG::GetValue()
+	{
+		ParseIfRequired();
+		return Parsed->Value;
+	}
+	uint32 FMP4BoxEMSG::GetTimescale()
+	{
+		ParseIfRequired();
+		return Parsed->Timescale;
+	}
+	uint32 FMP4BoxEMSG::GetPresentationTimeDelta()
+	{
+		ParseIfRequired();
+		return (uint32)Parsed->PresentationTimeOrDelta;
+	}
+	uint64 FMP4BoxEMSG::GetPresentationTime()
+	{
+		ParseIfRequired();
+		return Parsed->PresentationTimeOrDelta;
+	}
+	uint32 FMP4BoxEMSG::GetEventDuration()
+	{
+		ParseIfRequired();
+		return Parsed->EventDuration;
+	}
+	uint32 FMP4BoxEMSG::GetID()
+	{
+		ParseIfRequired();
+		return Parsed->ID;
+	}
+	TConstArrayView<uint8> FMP4BoxEMSG::GetMessageData()
+	{
+		ParseIfRequired();
+		return Parsed->MessageData;
+	}
+
+/****************************************************************************************************************************************************/
 #if 0 // TEMPLATE
 	struct FMP4BoxCCCC::FParsed
 	{
@@ -2939,7 +3223,7 @@ namespace MP4Boxes
 	FMP4BoxFactory::FMP4BoxFactory()
 	{
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('f','t','y','p'), &FMP4BoxFTYP::Create);
-		FactoryMap.Add(MP4Utilities::MakeBoxAtom('s','t','y','p'), &FMP4BoxFTYP::Create);
+		FactoryMap.Add(MP4Utilities::MakeBoxAtom('s','t','y','p'), &FMP4BoxSTYP::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('m','o','o','v'), &FMP4BoxMOOV::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('m','v','h','d'), &FMP4BoxMVHD::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('t','r','a','k'), &FMP4BoxTRAK::Create);
@@ -2975,6 +3259,7 @@ namespace MP4Boxes
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('m','v','e','x'), &FMP4BoxMVEX::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('m','e','h','d'), &FMP4BoxMEHD::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('t','r','e','x'), &FMP4BoxTREX::Create);
+		FactoryMap.Add(MP4Utilities::MakeBoxAtom('p','r','f','t'), &FMP4BoxPRFT::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('l','e','v','a'), &FMP4BoxLEVA::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('m','o','o','f'), &FMP4BoxMOOF::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('m','f','h','d'), &FMP4BoxMFHD::Create);
@@ -3016,6 +3301,8 @@ namespace MP4Boxes
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('p','s','s','h'), &FMP4BoxPSSH::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('t','e','n','c'), &FMP4BoxTENC::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('s','e','n','c'), &FMP4BoxSENC::Create);
+
+		FactoryMap.Add(MP4Utilities::MakeBoxAtom('e','m','s','g'), &FMP4BoxEMSG::Create);
 
 		// `mdat` box is never parsed, we only handle it as a base box here to create the box tree.
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('m','d','a','t'), &FMP4BoxBase::Create);

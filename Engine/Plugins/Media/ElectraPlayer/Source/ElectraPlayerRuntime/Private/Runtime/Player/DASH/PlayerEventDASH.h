@@ -4,6 +4,7 @@
 
 #include "PlayerCore.h"
 #include "Player/AdaptiveStreamingPlayerEvents.h"
+#include "Utilities/StringHelpers.h"
 #include "Misc/Base64.h"
 
 namespace Electra
@@ -44,7 +45,7 @@ public:
 			StringHelpers::StringToArray(MessageData, InData);
 		}
 	}
-	void SetMessageData(const TArray<uint8>& InData)
+	void SetMessageData(TConstArrayView<uint8> InData)
 	{
 		MessageData = InData;
 	}
