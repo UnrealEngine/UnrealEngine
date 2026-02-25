@@ -436,7 +436,7 @@ UGeometryCache* FAbcImporter::ImportAsGeometryCache(UObject* InParent, EObjectFl
 					bool bConstantTopology = true;
 					const bool bStoreImportedVertexNumbers = ImportSettings->GeometryCacheSettings.bStoreImportedVertexNumbers;
 
-					int32 FrameTimeIndex = FrameIndex - ImportSettings->SamplingSettings.FrameStart;
+					int32 FrameTimeIndex = FMath::Max(0, FrameIndex - ImportSettings->SamplingSettings.FrameStart);
 					AbcImporterUtilities::MergePolyMeshesToMeshData(FrameIndex, ImportSettings->SamplingSettings.FrameStart, AbcFile->GetSecondsPerFrame(), bUseVelocitiesAsMotionVectors,
 						PolyMeshes,
 						AbcFile->GetLookupMaterialSlot(),
