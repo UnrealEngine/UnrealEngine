@@ -301,17 +301,21 @@ void FSlateUser::ReleaseCapture(uint32 PointerIndex)
 	if (const FWeakWidgetPath* CaptorPath = PointerCaptorPathsByIndex.Find(PointerIndex))
 	{
 		WidgetsUnderPointerLastEventByIndex.Add(PointerIndex, *CaptorPath);
+		
+		TSharedPtr<SWidget> CaptorWidget = CaptorPath->GetLastWidget().Pin();
+		CaptorPath = nullptr;
 
-		if (TSharedPtr<SWidget> CaptorWidget = CaptorPath->GetLastWidget().Pin())
+		// Make sure we don't recursively come back here, in case OnMouseCaptureLost causes
+		// release capture again.
+		PointerCaptorPathsByIndex.Remove(PointerIndex);
+		
+		if (CaptorWidget.IsValid())
 		{
 			CaptorWidget->OnMouseCaptureLost(FCaptureLostEvent(UserIndex, PointerIndex));
 #if WITH_SLATE_DEBUGGING
 			FSlateDebugging::BroadcastMouseCaptureLost(UserIndex, PointerIndex, CaptorWidget);
 #endif
 		}
-
-		CaptorPath = nullptr;
-		PointerCaptorPathsByIndex.Remove(PointerIndex);
 
 		if (PointerIndex == FSlateApplication::CursorPointerIndex)
 		{
