@@ -1,6 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "PVJSONHelper.h"
+
+#include "ProceduralVegetationModule.h"
+#include "PVAttributesHelper.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Facades/PVAttributesNames.h"
@@ -498,6 +501,59 @@ namespace PV::JSON
 		return true;
 	}
 
+	void AddGrowthMissingData(FManagedArrayCollection& Collection)
+	{
+		if (!PV::FPointLengthFromRootAttribute::HasAttribute(Collection)
+			|| !PV::FPointLengthFromSeedAttribute::HasAttribute(Collection))
+		{
+			PV::FPointLengthFromRootAttribute::AddAttribute(Collection);
+			PV::FPointLengthFromSeedAttribute::AddAttribute(Collection);
+			PV::AttributesHelper::ComputeLengthFromRoot(Collection);
+		}
+
+		if (!PV::FPointGroundGradientAttribute::HasAttribute(Collection))
+		{
+			PV::FPointGroundGradientAttribute::AddAttribute(Collection);
+			PV::AttributesHelper::ComputePointGroundGradient(Collection);
+		}
+
+		if (!PV::FPointScaleGradientAttribute::HasAttribute(Collection))
+		{
+			PV::FPointScaleGradientAttribute::AddAttribute(Collection);
+			PV::AttributesHelper::ComputePointScaleGradient(Collection);
+		}
+
+		if (!PV::FPointPlantGradientAttribute::HasAttribute(Collection) 
+			|| !PV::FPointBranchGradientAttribute::HasAttribute(Collection))
+		{
+			PV::FPointPlantGradientAttribute::AddAttribute(Collection);
+			PV::FPointBranchGradientAttribute::AddAttribute(Collection);
+			PV::AttributesHelper::ComputePointPlantAndBranchGradient(Collection);
+		}
+
+		if (!PV::FPointHullGradientAttribute::HasAttribute(Collection))
+		{
+			PV::FPointHullGradientAttribute::AddAttribute(Collection, 0);
+		}
+
+		if (!PV::FPointMainTrunkGradientAttribute::HasAttribute(Collection))
+		{
+			PV::FPointMainTrunkGradientAttribute::AddAttribute(Collection, 0);
+		}
+
+		if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(Collection))
+		{
+			PV::FPointNjordPixelIndexAttribute::AddAttribute(Collection);
+			PV::AttributesHelper::ComputeNjordPixelIndex(Collection);
+		}
+
+		if (!PV::FBranchHierarchyNumberAttribute::HasAttribute(Collection))
+		{
+			PV::FBranchHierarchyNumberAttribute::AddAttribute(Collection);
+			PV::AttributesHelper::ComputeBranchHierarchyNumbers(Collection);
+		}
+	}
+
 	bool LoadGrowthDataJsonToCollection(FManagedArrayCollection& Collection, const FString& FilePath, FString& OutErrorMessage)
 	{
 		FString MegaPlantsData;
@@ -534,35 +590,18 @@ namespace PV::JSON
 
 		const TSharedPtr<FJsonObject>& Points = LoadedData->GetObjectField(TEXT("points"));
 		const TSharedPtr<FJsonObject>& PointAttributes = Points->GetObjectField(TEXT("attributes"));
-
 		const TArray<TSharedPtr<FJsonValue>>& PointPositions = Points->GetArrayField(TEXT("positions"));
-
-		const TArray<TSharedPtr<FJsonValue>>* PointScales = Invoke([&]()
-		{
-			const TArray<TSharedPtr<FJsonValue>>* OutPointScales = nullptr;
-			const TSharedPtr<FJsonObject>* PScaleObject = nullptr;
-			if (PointAttributes->TryGetObjectField(TEXT("pscale"), PScaleObject))
-			{
-				(*PScaleObject)->TryGetArrayField(TEXT("values"), OutPointScales);
-			}
-			return OutPointScales;
-		});
 
 		Collection.AddGroup(GroupNames::PointGroup);
 		Collection.AddElements(PointPositions.Num(), GroupNames::PointGroup);
 
 		TManagedArray<FVector3f>& PositionArray = Collection.AddAttribute<FVector3f>(AttributeNames::PointPosition, GroupNames::PointGroup);
-		TManagedArray<float>& ScaleArray = Collection.AddAttribute<float>("Scale", GroupNames::PointGroup);
 
 		for (int32 PointIndex = 0; PointIndex < PointPositions.Num(); ++PointIndex)
 		{
 			const TArray<TSharedPtr<FJsonValue>>& PointPosition = PointPositions[PointIndex]->AsArray();
-
 			const FVector3f Position = FVector3f(PointPosition[0]->AsNumber(), PointPosition[2]->AsNumber(), PointPosition[1]->AsNumber()) * 100.0f;
-			const float Scale = PointScales ? (*PointScales)[PointIndex]->AsNumber() * 100.0f : 0.f;
-
 			PositionArray[PointIndex] = Position;
-			ScaleArray[PointIndex] = Scale;
 		}
 
 		const TSharedPtr<FJsonObject>& Primitives = LoadedData->GetObjectField(TEXT("primitives"));
@@ -589,12 +628,26 @@ namespace PV::JSON
 
 		FillAttributes(Collection, GroupNames::PointGroup, PointAttributes);
 		FillAttributes(Collection, GroupNames::BranchGroup, PrimitiveAttributes);
-		FillDetailsAttributes(Collection, GroupNames::DetailsGroup, LoadedData->GetObjectField(TEXT("globalAttributes")));
 
+		TManagedArray<float>& ScaleArray = Collection.AddAttribute<float>("Scale", GroupNames::PointGroup);
+		FBudLateralMeristemAttributeConstView BudLateralMeristem = FBudLateralMeristemAttribute::GetAttribute(Collection);
+
+		for (int32 PointIndex = 0; PointIndex < PointPositions.Num(); ++PointIndex)
+		{
+			float Scale = BudLateralMeristem[PointIndex].LateralMeristem;
+			
+			Scale *= 100.0f;
+
+			ScaleArray[PointIndex] = Scale;
+		}
+		
+		AddGrowthMissingData(Collection);
+		
 		Facades::FMetaInfoFacade MetaInfoFacade(Collection);
 		MetaInfoFacade.CreateGuid(FilePath);
 
 		OutErrorMessage = "";
+		
 		return true;
 	}
 

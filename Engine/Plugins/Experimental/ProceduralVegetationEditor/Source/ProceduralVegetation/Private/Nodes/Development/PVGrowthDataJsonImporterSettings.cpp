@@ -73,61 +73,6 @@ bool FPVGrowthDataJsonImporterElement::ExecuteInternal(FPCGContext* InContext) c
 		return true;
 	}
 
-	if (!PV::FPointScaleAttribute::HasAttribute(Collection))
-	{
-		PV::FPointScaleAttribute::AddAttribute(Collection, 0);
-	}
-	
-	if (!PV::FPointLengthFromRootAttribute::HasAttribute(Collection)
-		|| !PV::FPointLengthFromSeedAttribute::HasAttribute(Collection))
-	{
-		PV::FPointLengthFromRootAttribute::AddAttribute(Collection);
-		PV::FPointLengthFromSeedAttribute::AddAttribute(Collection);
-		PV::AttributesHelper::ComputeLengthFromRoot(Collection);
-	}
-
-	if (!PV::FPointGroundGradientAttribute::HasAttribute(Collection))
-	{
-		PV::FPointGroundGradientAttribute::AddAttribute(Collection);
-		PV::AttributesHelper::ComputePointGroundGradient(Collection);
-	}
-
-	if (!PV::FPointScaleGradientAttribute::HasAttribute(Collection))
-	{
-		PV::FPointScaleGradientAttribute::AddAttribute(Collection);
-		PV::AttributesHelper::ComputePointScaleGradient(Collection);
-	}
-
-	if (!PV::FPointPlantGradientAttribute::HasAttribute(Collection) 
-		|| !PV::FPointBranchGradientAttribute::HasAttribute(Collection))
-	{
-		PV::FPointPlantGradientAttribute::AddAttribute(Collection);
-		PV::FPointBranchGradientAttribute::AddAttribute(Collection);
-		PV::AttributesHelper::ComputePointPlantAndBranchGradient(Collection);
-	}
-
-	if (!PV::FPointHullGradientAttribute::HasAttribute(Collection))
-	{
-		PV::FPointHullGradientAttribute::AddAttribute(Collection, 0);
-	}
-
-	if (!PV::FPointMainTrunkGradientAttribute::HasAttribute(Collection))
-	{
-		PV::FPointMainTrunkGradientAttribute::AddAttribute(Collection, 0);
-	}
-
-	if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(Collection))
-	{
-		PV::FPointNjordPixelIndexAttribute::AddAttribute(Collection);
-		PV::AttributesHelper::ComputeNjordPixelIndex(Collection);
-	}
-
-	if (!PV::FBranchHierarchyNumberAttribute::HasAttribute(Collection))
-	{
-		PV::FBranchHierarchyNumberAttribute::AddAttribute(Collection);
-		PV::AttributesHelper::ComputeBranchHierarchyNumbers(Collection);
-	}
-
 	UPVGrowthData* OutGrowthData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 	OutGrowthData->Initialize(MoveTemp(Collection));
 	InContext->OutputData.TaggedData.Emplace(OutGrowthData);
