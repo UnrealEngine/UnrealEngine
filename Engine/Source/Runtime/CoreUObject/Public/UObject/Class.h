@@ -5166,6 +5166,11 @@ public:
 	COREUOBJECT_API void PrepopulateWithInstance(TNotNull<UObject*> ObjectInstance, TNotNull<UObject*> InArchetype);
 
 	/**
+	 * Removes an object instance from the prepopulated graph, if it exists
+	 */
+	COREUOBJECT_API void RemoveInstanceFromPrepopulate(TNotNull<UObject*> ObjectInstance);
+
+	/**
 	 * Retrieves a list of objects that have the specified Outer
 	 *
 	 * @param	SearchOuter		the object to retrieve object instances for

@@ -525,6 +525,20 @@ void FObjectInstancingGraph::PrepopulateWithInstance(TNotNull<UObject*> ObjectIn
 	DestinationToSourceMap.Add(ObjectInstance, InArchetype);
 }
 
+void FObjectInstancingGraph::RemoveInstanceFromPrepopulate(TNotNull<UObject*> ObjectInstance)
+{
+	checkf(!HasDestinationRoot(), TEXT("Expecting destination root to NOT be set before calling method"));
+
+	UObject** FoundArchetype = DestinationToSourceMap.Find(ObjectInstance);
+
+	if (FoundArchetype)
+	{
+		check(*FoundArchetype);
+		SourceToDestinationMap.Remove(*FoundArchetype);
+		DestinationToSourceMap.Remove(ObjectInstance);
+	}
+}
+
 void FObjectInstancingGraph::RetrieveObjectInstances( UObject* SearchOuter, TArray<UObject*>& out_Objects )
 {
 	if ( HasDestinationRoot() && SearchOuter != nullptr && (SearchOuter == DestinationRoot || SearchOuter->IsIn(DestinationRoot)) )
