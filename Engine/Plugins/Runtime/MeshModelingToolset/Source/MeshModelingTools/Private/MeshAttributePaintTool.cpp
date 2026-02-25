@@ -323,6 +323,7 @@ void UMeshAttributePaintTool::Setup()
 	{
 		BrushProperties->bToolSupportsPressureSensitivity = true;
 		BrushProperties->bShowHitBackFaces = true;
+		BrushProperties->bSpecifyRadius = true;
 	}
 
 	// hide strength and falloff
