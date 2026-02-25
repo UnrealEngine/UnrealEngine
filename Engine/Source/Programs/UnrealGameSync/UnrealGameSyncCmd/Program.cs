@@ -185,7 +185,7 @@ namespace UnrealGameSyncCmd
 					//////////////////////////////////////
 					case SettingsCommand _:
 						{
-							await SettingsCommand.ExecuteAsync(logger, args, globalSettings, settings);
+							await SettingsCommand.ExecuteAsync(logger, loggerFactory, args, globalSettings, settings);
 							break;
 						}
 
