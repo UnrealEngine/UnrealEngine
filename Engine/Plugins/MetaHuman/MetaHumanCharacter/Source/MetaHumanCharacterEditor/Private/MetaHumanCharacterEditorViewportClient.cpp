@@ -454,7 +454,8 @@ void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterR
 			EngineShowFlags.SetDynamicShadows(true);
 			EngineShowFlags.SetSubsurfaceScattering(true);
 			EngineShowFlags.SetGlobalIllumination(true);
-			EngineShowFlags.SetLumenGlobalIllumination(false);
+			EngineShowFlags.SetTemporalAA(true);
+			EngineShowFlags.SetLumenGlobalIllumination(true);
 			EngineShowFlags.SetLumenReflections(true);
 
 			SetPreviewingScreenPercentage(true);
