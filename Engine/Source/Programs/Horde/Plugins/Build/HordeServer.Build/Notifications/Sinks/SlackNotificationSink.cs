@@ -1035,7 +1035,7 @@ namespace HordeServer.Notifications.Sinks
 							}
 						}
 					}
-					else
+					else if (!errorCode.Equals("already_in_channel", StringComparison.Ordinal))
 					{
 						_logger.LogWarning("Unable to invite user {UserId} to {Channel}: {Error}", slackUserId, channel, errorCode);
 					}
@@ -1415,6 +1415,12 @@ namespace HordeServer.Notifications.Sinks
 					string assignmentEventId = $"issue_{issue.Id}_nominated";
 					string assignmentMessage = $"{await FormatMentionAsync(issue.OwnerId.Value, workflow.AllowMentions, cancellationToken)} was nominated to fix by {await FormatNameAsync(issue.NominatedById.Value, cancellationToken)}.";
 					await PostSingleMessageToThreadAsync(triageChannel, assignmentEventId, threadId, assignmentMessage, cancellationToken);
+
+					// Invite the nominated user to the channel so they receive the notification
+					if (_environment.IsProduction() && workflow.AllowMentions)
+					{
+						await InviteUsersAsync(state.Channel, new[] { issue.OwnerId.Value }, workflow.InviteRestrictedUsers, cancellationToken);
+					}
 				}
 			}
 
