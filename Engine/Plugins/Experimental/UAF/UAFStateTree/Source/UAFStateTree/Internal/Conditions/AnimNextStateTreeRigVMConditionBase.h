@@ -64,7 +64,10 @@ public:
 	
 #if WITH_EDITOR
 	/** Adds condition function headers to parent StateTree RigVM */
-	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
+	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, UStateTreeState* State, FStateTreeDataView InstanceDataView, const FStateTreeBindableStructDesc& Desc);
+
+	/** Regenerates the instance data params */
+	void RegenerateInstanceDataFunctionParams(TNotNull<FInstanceDataType*> InstanceData);
 #endif
 
 public:

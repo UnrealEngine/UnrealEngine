@@ -102,7 +102,7 @@ void UAnimNextStateTree_EditorData::BuildFunctionHeadersContext(const FRigVMComp
 					Desc.DataSource = EStateTreeBindableStructSource::Condition;
 
 					// Graph gen isn't const since we need to cache generated names in the node
-					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
+					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
 				}
 			}
 
@@ -120,7 +120,7 @@ void UAnimNextStateTree_EditorData::BuildFunctionHeadersContext(const FRigVMComp
 						Desc.DataSource = EStateTreeBindableStructSource::Transition;
 
 						// Graph gen isn't const since we need to cache generated names in the node
-						const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
+						const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
 					}
 				}
 			}
@@ -138,7 +138,7 @@ void UAnimNextStateTree_EditorData::BuildFunctionHeadersContext(const FRigVMComp
 					Desc.DataSource = EStateTreeBindableStructSource::Task;
 
 					// Graph gen isn't const since we need to cache generated names in the node
-					const_cast<FAnimNextStateTreeRigVMTaskBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
+					const_cast<FAnimNextStateTreeRigVMTaskBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
 				}
 			}
 
