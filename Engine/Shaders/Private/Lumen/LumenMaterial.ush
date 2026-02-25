@@ -273,6 +273,7 @@ struct FLumenMaterialData
 	float2 BottomNormalOct;
 	float3x3 TangentBasis;
 	uint ClosureIndex;
+	uint ClosureCount;
 #elif !FRONT_LAYER_TRANSLUCENCY
 	FGBufferData GBufferData;
 #endif
@@ -300,6 +301,15 @@ struct FLumenMaterialData
 	bool IsComplexSpecial()
 	{
 		return bIsComplexSpecial;
+	}
+
+	uint GetClosureCount()
+	{
+		#if SUBSTRATE_GBUFFER_FORMAT==1
+		return ClosureCount;
+		#else
+		return bIsValid ? 1 : 0;
+		#endif
 	}
 };
 
@@ -353,6 +363,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 			Out.bHasBottomNormal				= false;	// SUBSTRATE_TODO
 			Out.BottomNormalOct					= 0.0f;	// SUBSTRATE_TODO
 			Out.ClosureIndex					= SampledMaterial.ClosureIndex;
+			Out.ClosureCount					= 1; // SUBSTRATE_TODO: this is not correct and need to be stored
 			Out.bIsFirstPerson 					= SampledMaterial.bIsFirstPerson;
 			Out.bIsMegaLightsValid              = Out.bIsValid;
 
@@ -422,7 +433,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 	Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
 	Out.bIsValid 						= SubstratePixelHeader.ClosureCount > 0;
 	Out.bIsFirstPerson					= SubstratePixelHeader.IsFirstPerson();
-	Out.bIsMegaLightsValid              = Out.bIsValid;
+	Out.ClosureCount 					= SubstratePixelHeader.ClosureCount;
+	Out.bIsMegaLightsValid				= Out.bIsValid;
 
 	// SUBSTRATE_TODO: For now, use only the last BSDF (arbitrary)
 	Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
@@ -487,7 +499,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 			Out.bIsFrontLayerTranslucency		= false;
 			Out.Anisotropy						= SubstrateGetBSDFAnisotropy(BSDF);
 			Out.ClosureIndex					= InClosureIndex;
-            Out.bIsMegaLightsValid              = Out.bIsValid;
+			Out.ClosureCount 					= SubstratePixelHeader.ClosureCount;
+			Out.bIsMegaLightsValid				= Out.bIsValid;
 
 			Out.Roughness				= SubstrateGetBSDFRoughness(BSDF);
 			Out.TopLayerRoughness		= Out.Roughness;

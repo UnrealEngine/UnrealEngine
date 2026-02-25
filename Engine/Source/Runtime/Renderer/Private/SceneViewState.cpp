@@ -346,6 +346,7 @@ uint64 FStochasticLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
 	return
 		GetRenderTargetGPUSizeBytes(SceneDepthHistory, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(SceneNormalHistory, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(SceneClosureHistory, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(FrontLayerTranslucencyDepthHistory, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(FrontLayerTranslucencyNormalHistory, bLogSizes);
 }
@@ -829,6 +830,7 @@ static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSc
 
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.StochasticLighting.SceneDepthHistory);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.StochasticLighting.SceneNormalHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.StochasticLighting.SceneClosureHistory);
 
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.BloomFFTKernel.Spectral);
 }

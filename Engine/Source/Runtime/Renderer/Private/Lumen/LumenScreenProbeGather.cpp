@@ -1758,6 +1758,7 @@ void UpdateHistoryScreenProbeGather(
 	FIntPoint HistoryEffectiveResolution(0, 0);
 	FRDGTextureRef OldDepthHistory = nullptr;
 	FRDGTextureRef OldNormalHistory = nullptr;
+	FRDGTextureRef OldClosureHistory = nullptr;
 	FRDGTextureRef OldDiffuseIndirectHistory = nullptr;
 	FRDGTextureRef OldBackfaceDiffuseIndirectHistory = nullptr;
 	FRDGTextureRef OldRoughSpecularIndirectHistory = nullptr;
@@ -1786,6 +1787,7 @@ void UpdateHistoryScreenProbeGather(
 
 			OldDepthHistory = View.ViewState->StochasticLighting.SceneDepthHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) : nullptr;
 			OldNormalHistory = View.ViewState->StochasticLighting.SceneNormalHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneNormalHistory) : nullptr;
+			OldClosureHistory = View.ViewState->StochasticLighting.SceneClosureHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneClosureHistory) : nullptr;
 
 			OldRoughSpecularIndirectHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.RoughSpecularIndirectHistoryRT);
 			OldFastUpdateMode_NumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.FastUpdateMode_NumFramesAccumulatedHistoryRT);

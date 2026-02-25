@@ -74,6 +74,7 @@ namespace StochasticLighting
 	{
 		FLumenSharedRT DepthHistory;
 		FLumenSharedRT NormalHistory;
+		FLumenSharedRT ClosureHistory;
 
 		FLumenSharedRT DownsampledSceneDepth2x1;
 		FLumenSharedRT DownsampledWorldNormal2x1;
@@ -119,6 +120,7 @@ namespace StochasticLighting
 		EMaterialSource MaterialSource;
 		FRDGTextureUAVRef DepthHistoryUAV = nullptr;
 		FRDGTextureUAVRef NormalHistoryUAV = nullptr;
+		FRDGTextureUAVRef ClosureHistoryUAV = nullptr;
 		FRDGTextureUAVRef DownsampledSceneDepth2x1UAV = nullptr;
 		FRDGTextureUAVRef DownsampledWorldNormal2x1UAV = nullptr;
 		FRDGTextureUAVRef DownsampledSceneDepth2x2UAV = nullptr;

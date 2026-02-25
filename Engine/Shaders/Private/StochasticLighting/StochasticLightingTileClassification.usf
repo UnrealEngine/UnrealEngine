@@ -25,10 +25,12 @@ MAX_OCCUPANCY
 
 Texture2D DepthHistoryTexture;
 Texture2D<float4> NormalAndShadingInfoHistory;
+Texture2D<uint> ClosureHistory;
 Texture2D<UNORM half> MegaLightsNumFramesAccumulatedHistory;
 
 RWTexture2D<float> RWDepthTexture;
 RWTexture2D<float4> RWNormalTexture;
+RWTexture2D<uint> RWClosureTexture;
 RWTexture2DArray<uint> RWLumenTileBitmask;
 RWTexture2D<uint> RWMegaLightsTileBitmask;
 RWTexture2D<uint> RWEncodedHistoryScreenCoord;
@@ -428,6 +430,9 @@ void StochasticLightingTileClassificationMarkCS(
 		Info.bIsHair = Material.bIsHair;
 		Info.bHasBackfaceDiffuse = Material.bHasBackfaceDiffuse;
 		RWNormalTexture[Coord.SvPosition] = PackNormalAndShadingInfo(Info);
+		#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+		RWClosureTexture[Coord.SvPosition] = Material.GetClosureCount();
+		#endif
 	}
 #endif
 
@@ -904,6 +909,13 @@ void StochasticLightingTileClassificationMarkCS(
 					MegaLightsHistoryWeights = select(FramesAccumulatedHistory4 > 0.0, MegaLightsHistoryWeights, 0.0);
 				#endif
 				}
+
+				#if PERMUTATION_OVERFLOW_TILE
+				{
+					const uint4 PackedClosureCount = ClosureHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
+					LumenHistoryWeights *= select(Coord.ClosureIndex < PackedClosureCount, half(1.0), half(0.0));
+				}
+				#endif
 
 				// History neighbor valid mask for ScreenProbeTemporalReprojectionCS and DenoiserTemporalCS
 				LumenPackedPixelData.SetHistorySampleValidity(LumenHistoryWeights > 0.01);

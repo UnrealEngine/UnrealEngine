@@ -9,6 +9,7 @@ class FStochasticLightingViewState
 public:
 	TRefCountPtr<IPooledRenderTarget> SceneDepthHistory;
 	TRefCountPtr<IPooledRenderTarget> SceneNormalHistory;
+	TRefCountPtr<IPooledRenderTarget> SceneClosureHistory;
 
 	TRefCountPtr<IPooledRenderTarget> FrontLayerTranslucencyDepthHistory;
 	TRefCountPtr<IPooledRenderTarget> FrontLayerTranslucencyNormalHistory;
@@ -24,6 +25,7 @@ public:
 	{
 		SceneDepthHistory.SafeRelease();
 		SceneNormalHistory.SafeRelease();
+		SceneClosureHistory.SafeRelease();
 
 		FrontLayerTranslucencyDepthHistory.SafeRelease();
 		FrontLayerTranslucencyNormalHistory.SafeRelease();

@@ -109,11 +109,13 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthHistoryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NormalAndShadingInfoHistory)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ClosureHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM half>, MegaLightsNumFramesAccumulatedHistory)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLumenTileBitmask)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWMegaLightsTileBitmask)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWNormalTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWClosureTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth2x1)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth2x2)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledWorldNormal2x1)
@@ -313,6 +315,10 @@ void StochasticLighting::FContext::Validate(const StochasticLighting::FRunConfig
 	if (RunConfig.bCopyDepthAndNormal)
 	{
 		check(DepthHistoryUAV && NormalHistoryUAV);
+		if (MaterialSource == EMaterialSource::GBuffer && Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(RunConfig.View.GetShaderPlatform()))
+		{
+			check(ClosureHistoryUAV);
+		}
 	}
 
 	if (RunConfig.bDownsampleDepthAndNormal2x1)
@@ -360,6 +366,7 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 	FRDGTextureRef DepthHistoryTexture = nullptr;
 	FRDGTextureRef NormalAndShadingInfoHistory = nullptr;
 	FRDGTextureRef MegaLightsNumFramesAccumulatedHistory = nullptr;
+	FRDGTextureRef ClosureHistory = nullptr;
 	
 	if (View.ViewState)
 	{
@@ -372,6 +379,7 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 			{
 				DepthHistoryTexture = TryRegisterExternalTexture(GraphBuilder, StochasticLightingViewState.SceneDepthHistory);
 				NormalAndShadingInfoHistory = TryRegisterExternalTexture(GraphBuilder, StochasticLightingViewState.SceneNormalHistory);
+				ClosureHistory = TryRegisterExternalTexture(GraphBuilder, StochasticLightingViewState.SceneClosureHistory);
 			}
 			else if (MaterialSource == EMaterialSource::HairStrands)
 			{
@@ -451,6 +459,11 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 		NormalAndShadingInfoHistory = GSystemTextures.GetBlackDummy(GraphBuilder);
 	}
 
+	if (!ClosureHistory)
+	{
+		ClosureHistory = GSystemTextures.GetBlackDummy(GraphBuilder);
+	}
+
 	if (RunConfig.bReprojectMegaLights && !MegaLightsNumFramesAccumulatedHistory)
 	{
 		MegaLightsNumFramesAccumulatedHistory = GSystemTextures.GetBlackDummy(GraphBuilder);
@@ -493,9 +506,11 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	PassParameters->DepthHistoryTexture = DepthHistoryTexture;
 	PassParameters->NormalAndShadingInfoHistory = NormalAndShadingInfoHistory;
+	PassParameters->ClosureHistory = ClosureHistory;
 	PassParameters->MegaLightsNumFramesAccumulatedHistory = MegaLightsNumFramesAccumulatedHistory;
 	PassParameters->RWDepthTexture = DepthHistoryUAV;
 	PassParameters->RWNormalTexture = NormalHistoryUAV;
+	PassParameters->RWClosureTexture = ClosureHistoryUAV;
 	PassParameters->RWDownsampledSceneDepth2x1 = DownsampledSceneDepth2x1UAV;
 	PassParameters->RWDownsampledSceneDepth2x2 = DownsampledSceneDepth2x2UAV;
 	PassParameters->RWDownsampledWorldNormal2x1 = DownsampledWorldNormal2x1UAV;
@@ -616,6 +631,7 @@ StochasticLighting::FFrameTemporaries StochasticLighting::TileClassificationMark
 
 	FRDGTextureRef DepthHistory = nullptr;
 	FRDGTextureRef NormalHistory = nullptr;
+	FRDGTextureRef ClosureHistory = nullptr;
 	if (bAnyViewCopyDepthAndNormal)
 	{
 		DepthHistory = FrameTemporaries.DepthHistory.CreateSharedRT(GraphBuilder,
@@ -627,6 +643,14 @@ StochasticLighting::FFrameTemporaries StochasticLighting::TileClassificationMark
 			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			VisualizeExtent,
 			TEXT("StochasticLighting.NormalAndShadingInfoHistory"));
+
+		if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(GMaxRHIShaderPlatform))
+		{
+			ClosureHistory = FrameTemporaries.ClosureHistory.CreateSharedRT(GraphBuilder,
+				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				VisualizeExtent,
+				TEXT("StochasticLighting.ClosureHistory"));
+		}
 	}
 
 	FRDGTextureRef DownsampledSceneDepth2x1 = nullptr;
@@ -716,6 +740,7 @@ StochasticLighting::FFrameTemporaries StochasticLighting::TileClassificationMark
 	FContext StochasticLightingContext(GraphBuilder, SceneTextures, FrontLayerTranslucencyGBuffer, MaterialSource);
 	StochasticLightingContext.DepthHistoryUAV = DepthHistory ? GraphBuilder.CreateUAV(DepthHistory, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	StochasticLightingContext.NormalHistoryUAV = NormalHistory ? GraphBuilder.CreateUAV(NormalHistory, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.ClosureHistoryUAV = ClosureHistory ? GraphBuilder.CreateUAV(ClosureHistory, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	StochasticLightingContext.DownsampledSceneDepth2x1UAV = DownsampledSceneDepth2x1 ? GraphBuilder.CreateUAV(DownsampledSceneDepth2x1, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	StochasticLightingContext.DownsampledWorldNormal2x1UAV = DownsampledWorldNormal2x1 ? GraphBuilder.CreateUAV(DownsampledWorldNormal2x1, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	StochasticLightingContext.DownsampledSceneDepth2x2UAV = DownsampledSceneDepth2x2 ? GraphBuilder.CreateUAV(DownsampledSceneDepth2x2, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
@@ -972,6 +997,15 @@ void FDeferredShadingSceneRenderer::QueueExtractStochasticLighting(FRDGBuilder& 
 			else
 			{
 				ViewState.SceneNormalHistory = nullptr;
+			}
+
+			if (FrameTemporaries.StochasticLighting.ClosureHistory.GetRenderTarget())
+			{
+				GraphBuilder.QueueTextureExtraction(FrameTemporaries.StochasticLighting.ClosureHistory.GetRenderTarget(), &ViewState.SceneClosureHistory);
+			}
+			else
+			{
+				ViewState.SceneClosureHistory = nullptr;
 			}
 
 			if (FrontLayerTranslucencyData.SceneDepth)

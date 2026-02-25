@@ -1034,6 +1034,7 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT NewRoughSpecularIndirect;
 	FLumenSharedRT NewHistoryFastUpdateMode_NumFramesAccumulated;
 	FLumenSharedRT NewResolveVariance;
+	FLumenSharedRT ClosureHistory;
 
 	FLumenSharedRT ReservoirRayDirection;
 	FLumenSharedRT ReservoirTraceRadiance;
