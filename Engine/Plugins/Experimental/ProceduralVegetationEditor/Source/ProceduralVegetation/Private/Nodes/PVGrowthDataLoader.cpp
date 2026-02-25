@@ -7,7 +7,7 @@
 #include "DataTypes/PVGrowthData.h"
 #include "Facades/PVPointFacade.h"
 
-#define LOCTEXT_NAMESPACE "PVPresetLoaderSettings"
+#define LOCTEXT_NAMESPACE "PVGrowthDataLoaderSettings"
 
 #if WITH_EDITOR
 FText UPVGrowthDataLoaderSettings::GetDefaultNodeTitle() const
