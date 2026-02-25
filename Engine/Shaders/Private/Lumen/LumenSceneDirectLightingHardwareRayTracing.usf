@@ -75,6 +75,7 @@ uint LumenLightType;
 float MaxTraceDistance;
 float FarFieldMaxTraceDistance;
 
+float FarFieldBias;
 float HardwareRayTracingEndBias;
 float HardwareRayTracingShadowRayBias;
 float HeightfieldShadowReceiverBias;
@@ -218,6 +219,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 			#if ENABLE_FAR_FIELD_TRACING
 			{
 				FRayDesc FarFieldRay = Ray;
+				FarFieldRay.TMin = max(FarFieldRay.TMin, FarFieldBias);
 				FarFieldRay.TMax = FarFieldTMax;
 						
 				FRayTracedLightingResult RayResult = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, FarFieldRay, Context);
@@ -330,6 +332,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 					#if ENABLE_FAR_FIELD_TRACING
 					{
 						FRayDesc FarFieldRay = Ray;
+						FarFieldRay.TMin = max(FarFieldRay.TMin, FarFieldBias);
 						FarFieldRay.TMax = FarFieldTMax;
 						
 						FRayTracedLightingResult RayResult = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, FarFieldRay, Context);

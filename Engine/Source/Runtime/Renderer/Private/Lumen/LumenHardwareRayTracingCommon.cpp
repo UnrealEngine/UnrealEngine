@@ -125,8 +125,8 @@ static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingPullbackBias(
 
 static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingFarFieldBias(
 	TEXT("r.Lumen.HardwareRayTracing.FarFieldBias"),
-	200.0f,
-	TEXT("Determines bias for the far field traces. Default = 200"),
+	500.0f,
+	TEXT("Determines bias for the far field traces. Default = 500"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -475,6 +475,7 @@ void SetLumenHardwareRayTracingSharedParameters(
 	SharedParameters->MinTraceDistanceToSampleSurfaceCache = CVarLumenHardwareRayTracingMinTraceDistanceToSampleSurfaceCache.GetValueOnRenderThread();
 	SharedParameters->SurfaceCacheSamplingDepthBias = CVarLumenHardwareRayTracingSurfaceCacheSamplingDepthBias.GetValueOnRenderThread();
 	SharedParameters->MeshSectionVisibilityTest = CVarLumenHardwareRayTracingMeshSectionVisibilityTest.GetValueOnRenderThread();
+	SharedParameters->FarFieldBias = LumenHardwareRayTracing::GetFarFieldBias();
 }
 
 #endif // RHI_RAYTRACING
