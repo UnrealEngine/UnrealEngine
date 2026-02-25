@@ -7,29 +7,23 @@
 
 namespace UE::Mutable::Private
 {
-	void MeshExtractLayoutBlock(FMesh* Result, const FMesh* Source, uint32 LayoutIndex, TArrayView<uint64> BlockIds, bool& bOutSuccess)
+	void MeshExtractLayoutBlock(TNotNull<FMesh*> Result, uint32 LayoutIndex, TArrayView<uint64> BlockIds)
 	{
-		check(Source);
-		bOutSuccess = true;
-
-		// TODO: Optimise
-		Result->CopyFrom(*Source);
-
-		UntypedMeshBufferIteratorConst ItBlocks(Source->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, LayoutIndex);
+		UntypedMeshBufferIteratorConst ItBlocks(Result->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, LayoutIndex);
 
 		if (ItBlocks.GetFormat() != EMeshBufferFormat::None)
 		{
-			int32 ResultVertices = 0;
+			const int32 NumVertices = Result->GetVertexCount();
 
 			TBitArray<> VerticesToCull;
-			VerticesToCull.SetNumUninitialized(Source->GetVertexCount());
+			VerticesToCull.SetNumUninitialized(NumVertices);
 
 			if (ItBlocks.GetFormat() == EMeshBufferFormat::UInt16)
 			{
-				TArrayView<const uint16> VertexBlockIdsView(reinterpret_cast<const uint16*>(ItBlocks.ptr()), Source->GetVertexCount());
+				TArrayView<const uint16> VertexBlockIdsView(reinterpret_cast<const uint16*>(ItBlocks.ptr()), NumVertices);
 
-				const uint64 AbsoluteVertexBlockIdHighBits = uint64(Source->MeshIDPrefix) << 32;
-				for (int32 VertexIndex = VertexBlockIdsView.Num() - 1; VertexIndex >= 0; --VertexIndex)
+				const uint64 AbsoluteVertexBlockIdHighBits = uint64(Result->MeshIDPrefix) << 32;
+				for (int32 VertexIndex = NumVertices - 1; VertexIndex >= 0; --VertexIndex)
 				{
 					const uint64 AbsoluteVertexBlockId = AbsoluteVertexBlockIdHighBits | VertexBlockIdsView[VertexIndex];
 					VerticesToCull[VertexIndex] = BlockIds.Find(AbsoluteVertexBlockId) == INDEX_NONE;
@@ -37,8 +31,8 @@ namespace UE::Mutable::Private
 			}
 			else if (ItBlocks.GetFormat() == EMeshBufferFormat::UInt64)
 			{
-				TArrayView<const uint64> VertexBlockIdsView(reinterpret_cast<const uint64*>(ItBlocks.ptr()), Source->GetVertexCount());
-				for (int32 VertexIndex = VertexBlockIdsView.Num() - 1; VertexIndex >= 0; --VertexIndex)
+				TArrayView<const uint64> VertexBlockIdsView(reinterpret_cast<const uint64*>(ItBlocks.ptr()), NumVertices);
+				for (int32 VertexIndex = NumVertices - 1; VertexIndex >= 0; --VertexIndex)
 				{
 					VerticesToCull[VertexIndex] = BlockIds.Find(VertexBlockIdsView[VertexIndex]) == INDEX_NONE;
 				}
@@ -53,36 +47,29 @@ namespace UE::Mutable::Private
 		}
 	}
 
-	void MeshExtractLayoutBlock(FMesh* Result, const FMesh* Source, uint32 LayoutIndex, bool& bOutSuccess)
+	void MeshExtractLayoutBlock(TNotNull<FMesh*> Result, uint32 LayoutIndex)
 	{
-		check(Source);
-		bOutSuccess = true;
-
-		// TODO: Optimise
-		Result->CopyFrom(*Source);
-
-		UntypedMeshBufferIteratorConst ItBlocks(Source->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, LayoutIndex);
+		UntypedMeshBufferIteratorConst ItBlocks(Result->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, LayoutIndex);
 
 		if (ItBlocks.GetFormat() != EMeshBufferFormat::None)
 		{
-			int32 ResultVertices = 0;
-
+			const int32 NumVertices = Result->GetVertexCount();
 			TBitArray<> VerticesToCull;
-			VerticesToCull.SetNumUninitialized(Source->GetVertexCount());
+			VerticesToCull.SetNumUninitialized(NumVertices);
 
 			if (ItBlocks.GetFormat() == EMeshBufferFormat::UInt16)
 			{
-				TArrayView<const uint16> VertexBlockIdsView(reinterpret_cast<const uint16*>(ItBlocks.ptr()), Source->GetVertexCount());
+				TArrayView<const uint16> VertexBlockIdsView(reinterpret_cast<const uint16*>(ItBlocks.ptr()), NumVertices);
 
-				for (int32 VertexIndex = VertexBlockIdsView.Num() - 1; VertexIndex >= 0; --VertexIndex)
+				for (int32 VertexIndex = NumVertices - 1; VertexIndex >= 0; --VertexIndex)
 				{
 					VerticesToCull[VertexIndex] = VertexBlockIdsView[VertexIndex] == std::numeric_limits<uint16>::max();
 				}
 			}
 			else if (ItBlocks.GetFormat() == EMeshBufferFormat::UInt64)
 			{
-				TArrayView<const uint64> VertexBlockIdsView(reinterpret_cast<const uint64*>(ItBlocks.ptr()), Source->GetVertexCount());
-				for (int32 VertexIndex = VertexBlockIdsView.Num() - 1; VertexIndex >= 0; --VertexIndex)
+				TArrayView<const uint64> VertexBlockIdsView(reinterpret_cast<const uint64*>(ItBlocks.ptr()), NumVertices);
+				for (int32 VertexIndex = NumVertices - 1; VertexIndex >= 0; --VertexIndex)
 				{
 					VerticesToCull[VertexIndex] = VertexBlockIdsView[VertexIndex] == std::numeric_limits<uint64>::max();
 				}

@@ -1849,28 +1849,19 @@ namespace UE::Mutable::Private
 
 					if (Source)
 					{
-						TManagedPtr<FMesh> Result = CreateMesh();
-						bool bOutSuccess;
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Source));
 
 						if (BlockCount > 0)
 						{
 							TArrayView<uint64> BlockIds(Blocks, BlockCount);
-							MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, BlockIds, bOutSuccess);
+							MeshExtractLayoutBlock(Result.Get(), LayoutIndex, BlockIds);
 						}
 						else
 						{
-							MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, bOutSuccess);
-						}
-						
-						if (!bOutSuccess)
-						{
-							StoreMesh(Item, Source);
-						}
-						else
-						{
-							StoreMesh(Item, Result);
+							MeshExtractLayoutBlock(Result.Get(), LayoutIndex);
 						}
 
+						StoreMesh(Item, Result);
 					}
 					else
 					{
