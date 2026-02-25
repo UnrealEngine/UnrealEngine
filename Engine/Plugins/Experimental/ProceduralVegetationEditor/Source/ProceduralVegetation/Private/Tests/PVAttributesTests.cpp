@@ -443,7 +443,7 @@ PV_ATTRIBUTES_TEST(ComputeBudHormoneLevels)
 		float AxillaryInhibition;
 		float Radical;
 		float Ethylene;
-		float Cykininin;
+		float Cytokinin;
 
 		bool operator==(const TArray<float>& Other) const
 		{
@@ -453,7 +453,7 @@ PV_ATTRIBUTES_TEST(ComputeBudHormoneLevels)
 				&& FMath::IsNearlyEqual(Other[2], AxillaryInhibition, 0.01f)
 				&& FMath::IsNearlyEqual(Other[3], Radical, 0.01f)
 				&& FMath::IsNearlyEqual(Other[4], Ethylene, 0.01f)
-				&& FMath::IsNearlyEqual(Other[5], Cykininin, 0.01f);
+				&& FMath::IsNearlyEqual(Other[5], Cytokinin, 0.01f);
 		}
 	};
 
@@ -463,7 +463,7 @@ PV_ATTRIBUTES_TEST(ComputeBudHormoneLevels)
 		.AxillaryInhibition = 0,
 		.Radical = 0,
 		.Ethylene = 1,
-		.Cykininin = 0,
+		.Cytokinin = 0,
 	};
 	const FBudHormoneLevelsDataLayout Point5_ExpectedBudHormoneLevels = {
 		.Apical = 1,
@@ -471,7 +471,7 @@ PV_ATTRIBUTES_TEST(ComputeBudHormoneLevels)
 		.AxillaryInhibition = 0,
 		.Radical = 0,
 		.Ethylene = 0,
-		.Cykininin = 0,
+		.Cytokinin = 0,
 	};
 	const FBudHormoneLevelsDataLayout Point6_ExpectedBudHormoneLevels = {
 		.Apical = 1,
@@ -479,7 +479,7 @@ PV_ATTRIBUTES_TEST(ComputeBudHormoneLevels)
 		.AxillaryInhibition = 0,
 		.Radical = 0,
 		.Ethylene = 0,
-		.Cykininin = 0,
+		.Cytokinin = 0,
 	};
 	const FBudHormoneLevelsDataLayout Point9_ExpectedBudHormoneLevels = {
 		.Apical = 1,
@@ -487,7 +487,7 @@ PV_ATTRIBUTES_TEST(ComputeBudHormoneLevels)
 		.AxillaryInhibition = 0,
 		.Radical = 0,
 		.Ethylene = 0,
-		.Cykininin = 0,
+		.Cytokinin = 0,
 	};
 	const FBudHormoneLevelsDataLayout Point11_ExpectedBudHormoneLevels = {
 		.Apical = 1,
@@ -495,7 +495,7 @@ PV_ATTRIBUTES_TEST(ComputeBudHormoneLevels)
 		.AxillaryInhibition = 0,
 		.Radical = 0,
 		.Ethylene = 0,
-		.Cykininin = 0,
+		.Cytokinin = 0,
 	};
 
 	const TSharedRef<FManagedArrayCollection> Collection = PVMockTreeCollection::CreateCollection();

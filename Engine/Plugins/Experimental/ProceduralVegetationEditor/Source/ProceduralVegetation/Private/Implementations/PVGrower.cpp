@@ -139,7 +139,7 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 		BudNumbers.Add(Point->Bud.BudNumber);
 		
 		BudDirections.Add(Point->Bud.Direction.GetDataArray());
-		BudHormoneLevels.Add(Point->Bud.HarmoneLevels.GetDataArray());
+		BudHormoneLevels.Add(Point->Bud.HormoneLevels.GetDataArray());
 		BudDevelopment.Add(Point->Bud.Development.GetDataArray());
 		BudLightDetected.Add(Point->Bud.LightDetected.GetDataArray());
 		BudStatus.Add(Point->Bud.Status.GetDataArray());
@@ -266,7 +266,7 @@ void FPVGrower::FillPointsFromCollection(const FManagedArrayCollection& Collecti
 		
 			TArray<float> HormoneLevelsArray;
 			PointFacade.GetBudHormoneLevels(i, HormoneLevelsArray);
-			Bud.HarmoneLevels.SetData(HormoneLevelsArray);
+			Bud.HormoneLevels.SetData(HormoneLevelsArray);
 
 			TArray<FVector3f> DirectionArray;
 			PointFacade.GetBudDirections(i, DirectionArray);
@@ -496,7 +496,7 @@ UPVGrowerPoint* FPVGrower::InitializePointFromSeed(const FPVSeedPoint& SeedPoint
 	Bud.BudNumber = 1; // One For now
 	
 	Bud.Status = FPVBudStatus{1,0,0,1,1,0,0,0,0,0};
-	Bud.HarmoneLevels = FPVBudHarmoneLevels{1,1, InGrowerParams.Branching.RadicalAuxin,0,0 };
+	Bud.HormoneLevels = FPVBudHormoneLevels{1,1, InGrowerParams.Branching.RadicalAuxin,0,0 };
 	Bud.LightDetected = {0,0,0,0};
 	Bud.Development = { 1,0,0,0,0,1};
 	
@@ -829,7 +829,7 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 				ApicalPriorityRandom, ApicalPriorityMultiplier, ApicalPriority, ApicalPriorityGradient, *Point->Position.ToString(), (int)bIsSprout, Point->Bud.BudNumber, RelativeLFR);*/
 
 			float CodominantRandom = RandomStream.FRand();
-			if (bIsSprout && PhyllotaxyLocal.bAllowCodominantBranching && Point->Bud.HarmoneLevels.Cykininin > 0.99 && CodominantRandom > BranchingLocal.CytokininDominance)
+			if (bIsSprout && PhyllotaxyLocal.bAllowCodominantBranching && Point->Bud.HormoneLevels.Cytokinin > 0.99 && CodominantRandom > BranchingLocal.CytokininDominance)
 			{
 				Point->Bud.Status.ApicalMeristem = 0;
 				Point->Bud.Status.Codominant = 1;
@@ -862,7 +862,7 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 			}
 			
 			float AuxinPriority = 1 - BranchingLocal.ApicalDominance;
-			if ( Point->Bud.HarmoneLevels.Apical > AuxinPriority  || Point->Bud.HarmoneLevels.Radical > 0.05)
+			if ( Point->Bud.HormoneLevels.Apical > AuxinPriority  || Point->Bud.HormoneLevels.Radical > 0.05)
 			{
 				bIsSprout = false;
 			}
@@ -981,7 +981,7 @@ void FPVGrower::SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, const FPVAxi
 
 		LightAdjustedElongation = FMath::Lerp(Elongation, LightAdjustedElongation, FMath::Abs(AxialElongationLocal.LightEffect));
 
-		float AxillaryAuxinInhibition = Sprout->Bud.HarmoneLevels.AxillaryInhibition;
+		float AxillaryAuxinInhibition = Sprout->Bud.HormoneLevels.AxillaryInhibition;
 		AxillaryAuxinInhibition = 1 - AxillaryAuxinInhibition;
 
 		float AuxinAdjustedAxialElongation = FMath::Lerp(0, LightAdjustedElongation, AxillaryAuxinInhibition);
@@ -1105,7 +1105,7 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			// Calculate Cytokinin
 			FRandomStream CytokininRandomStream(Sprout->Bud.BudNumber + 277);
 			float CytokininRandomValue = CytokininRandomStream.FRand() * CytokininBuildup;
-			float NewCytokininValue = Sprout->Bud.HarmoneLevels.Cykininin + FMath::Lerp(CytokininBuildup,CytokininRandomValue,CytokininRandom);
+			float NewCytokininValue = Sprout->Bud.HormoneLevels.Cytokinin + FMath::Lerp(CytokininBuildup,CytokininRandomValue,CytokininRandom);
 			NewCytokininValue = FMath::Clamp(NewCytokininValue,0,1);
 
 			check(Sprout->NextAxialElongations.IsValidIndex(0));
@@ -1122,7 +1122,7 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			NewPoint->Position = NewPos;
 			// Set New Shoot Attributes
 			NewPoint->Bud.Status = FPVBudStatus{1,0,0,0,1,0,0,0,0,0};
-			NewPoint->Bud.HarmoneLevels = FPVBudHarmoneLevels{1,1,Sprout->Bud.HarmoneLevels.AxillaryInhibition,Sprout->Bud.HarmoneLevels.Radical/2,0,NewCytokininValue};
+			NewPoint->Bud.HormoneLevels = FPVBudHormoneLevels{1,1,Sprout->Bud.HormoneLevels.AxillaryInhibition,Sprout->Bud.HormoneLevels.Radical/2,0,NewCytokininValue};
 			NewPoint->Bud.Development = FPVBudDevelopment{Sprout->Bud.Development.Generation,0,Sprout->Bud.Development.BranchAge,0,0,0};
 			NewPoint->Bud.Direction = FPVBudDirection{NextApicalDirection, NextAxillaryDirection, NextApicalDirection, NextApicalDirection, NextApicalDirection, NextUpVector};
 			NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,Sprout->Bud.LateralMeristem.Multiplier,0,0,0,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[0]),0);
@@ -1323,7 +1323,7 @@ void FPVGrower::AxillaryGrowthCycle(const FPVGrowerParams& InGrowerParams, TArra
 				NewPoint->Position = NewPosition;
 				// Set New Shoot Attributes
 				NewPoint->Bud.Status = FPVBudStatus{1,0,0,0,1,0,0,0,0,0};
-				NewPoint->Bud.HarmoneLevels = FPVBudHarmoneLevels{1,1,Sprout->Bud.HarmoneLevels.Ethylene,BranchingLocal.RadicalAuxin,0,0};
+				NewPoint->Bud.HormoneLevels = FPVBudHormoneLevels{1,1,Sprout->Bud.HormoneLevels.Ethylene,BranchingLocal.RadicalAuxin,0,0};
 				NewPoint->Bud.Development = FPVBudDevelopment{Sprout->Bud.Development.Generation + 1,0,0,0,0,0};
 				NewPoint->Bud.Direction = FPVBudDirection{BaseApicalDirection, BaseAxillaryDirection, BaseApicalDirection, BaseApicalDirection, BaseApicalDirection, BaseUpVector};
 				NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,LateralMultiplier,0,0,ParentDot,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[i]),0);
@@ -1494,7 +1494,7 @@ void FPVGrower::CodominantSprouting(const FPVGrowerParams& InGrowerParams, UPVGr
 		NewPoint->Position = NewPosition;
 		// Set New Shoot Attributes
 		NewPoint->Bud.Status = FPVBudStatus{1,0,0,0,1,0,0,0,0,0};
-		NewPoint->Bud.HarmoneLevels = FPVBudHarmoneLevels{1,1,Bud.HarmoneLevels.AxillaryInhibition,Bud.HarmoneLevels.Radical / 2.0f,0,0};
+		NewPoint->Bud.HormoneLevels = FPVBudHormoneLevels{1,1,Bud.HormoneLevels.AxillaryInhibition,Bud.HormoneLevels.Radical / 2.0f,0,0};
 		NewPoint->Bud.Development = FPVBudDevelopment{Sprout->Bud.Development.Generation + 1,0,Bud.Development.BranchAge,0,0,0};
 		NewPoint->Bud.Direction = FPVBudDirection{BaseApicalDirection, BaseAxillaryDirection, BaseApicalDirection, BaseApicalDirection, BaseApicalDirection, BaseUpVector};
 		NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,LateralMultiplier,0,0,ParentDot,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[i]),0);
@@ -1631,10 +1631,10 @@ void FPVGrower::PostGrowth(const FPVGrowerParams& InGrowerParams, UPVGrowerData*
 			Point->Bud.LateralMeristem.LateralMeristem += Elongation;
 			Point->Bud.Development.RelativeBudAge += 1;
 
-			Point->Bud.HarmoneLevels.Apical = FMath::Lerp(Point->Bud.HarmoneLevels.Apical,0,BranchingLocal.AuxinFalloff);
-			Point->Bud.HarmoneLevels.Axillary = FMath::Lerp(Point->Bud.HarmoneLevels.Axillary,0,0.1);
-			Point->Bud.HarmoneLevels.AxillaryInhibition = FMath::Lerp(Point->Bud.HarmoneLevels.AxillaryInhibition,0,0.1);
-			Point->Bud.HarmoneLevels.Ethylene += InGrowerParams.LeafGrowth.Ethylene;
+			Point->Bud.HormoneLevels.Apical = FMath::Lerp(Point->Bud.HormoneLevels.Apical,0,BranchingLocal.AuxinFalloff);
+			Point->Bud.HormoneLevels.Axillary = FMath::Lerp(Point->Bud.HormoneLevels.Axillary,0,0.1);
+			Point->Bud.HormoneLevels.AxillaryInhibition = FMath::Lerp(Point->Bud.HormoneLevels.AxillaryInhibition,0,0.1);
+			Point->Bud.HormoneLevels.Ethylene += InGrowerParams.LeafGrowth.Ethylene;
 		}
 		else if (Point->bNewBud)
 		{
@@ -1644,7 +1644,7 @@ void FPVGrower::PostGrowth(const FPVGrowerParams& InGrowerParams, UPVGrowerData*
 		{
 			float Ethylene = InGrowerParams.LeafGrowth.Ethylene;
 			Ethylene *= 0.5;
-			Point->Bud.HarmoneLevels.Ethylene += FMath::Clamp(Ethylene,0,1);
+			Point->Bud.HormoneLevels.Ethylene += FMath::Clamp(Ethylene,0,1);
 		}
 
 		//Point->bNewBud = false;
@@ -1789,8 +1789,8 @@ void FPVGrower::ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravi
 		
 		PointGravityAttribute.Generation = Bud.Development.Generation;
 		PointGravityAttribute.BudAge = Bud.Development.BudAge;
-		PointGravityAttribute.LeafWeight = Bud.HarmoneLevels.Ethylene < InLeafGrowth.EthyleneThreshold ? (InGravityParams.LeafWeight * 0.1) : 0;
-		//UE_LOG(LogProceduralVegetation, Log, TEXT("LeafWeight %f for BudNumber %i  Bud.HarmoneLevels.Ethylene %f Leaf Growth Ethylene %f Param LeafWeight %f"), PointGravityAttribute.LeafWeight,Bud.BudNumber, Bud.HarmoneLevels.Ethylene, LeafGrowth.Ethylene, GravityParams.LeafWeight);
+		PointGravityAttribute.LeafWeight = Bud.HormoneLevels.Ethylene < InLeafGrowth.EthyleneThreshold ? (InGravityParams.LeafWeight * 0.1) : 0;
+		//UE_LOG(LogProceduralVegetation, Log, TEXT("LeafWeight %f for BudNumber %i  Bud.HormoneLevels.Ethylene %f Leaf Growth Ethylene %f Param LeafWeight %f"), PointGravityAttribute.LeafWeight,Bud.BudNumber, Bud.HormoneLevels.Ethylene, LeafGrowth.Ethylene, GravityParams.LeafWeight);
 		PointGravityAttribute.Position = Point->Position;
 		PointGravityAttribute.Direction = Bud.Direction.Apical;
 		PointGravityAttribute.Up = Bud.Direction.UpVector;
@@ -2306,8 +2306,8 @@ void FPVGrower::SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoin
     		FPVBud& Bud = UnbrokenPoint->Bud;
 
     		Bud.LateralMeristem.Degredation = 0;
-    		Bud.HarmoneLevels.Apical = 0;
-    		Bud.HarmoneLevels.Ethylene = 1;
+    		Bud.HormoneLevels.Apical = 0;
+    		Bud.HormoneLevels.Ethylene = 1;
     	}
     }
 }

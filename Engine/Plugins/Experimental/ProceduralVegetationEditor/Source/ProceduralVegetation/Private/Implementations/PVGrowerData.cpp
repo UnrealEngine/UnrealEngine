@@ -29,7 +29,7 @@ void FPVBudDirection::SetData(const TArray<FVector3f>& InArray)
 	}
 }
 
-void FPVBudHarmoneLevels::SetData(const TArray<float>& InArray)
+void FPVBudHormoneLevels::SetData(const TArray<float>& InArray)
 {
 	if (ensure(InArray.Num() == 6))
 	{
@@ -38,7 +38,7 @@ void FPVBudHarmoneLevels::SetData(const TArray<float>& InArray)
 		AxillaryInhibition = InArray[2];
 		Radical = InArray[3];
 		Ethylene = InArray[4];
-		Cykininin = InArray[5];
+		Cytokinin = InArray[5];
 	}
 }
 

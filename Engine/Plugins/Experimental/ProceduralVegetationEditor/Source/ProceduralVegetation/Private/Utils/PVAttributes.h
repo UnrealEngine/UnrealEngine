@@ -465,7 +465,7 @@ struct TBudHormoneLevelsView
 	TFloatType& AxillaryInhibition;
 	TFloatType& Radical;
 	TFloatType& Ethylene;
-	TFloatType& Cykininin;
+	TFloatType& Cytokinin;
 
 	TBudHormoneLevelsView() = delete;
 	TBudHormoneLevelsView(ArrayType& InData)
@@ -475,7 +475,7 @@ struct TBudHormoneLevelsView
 		, AxillaryInhibition(Array[2])
 		, Radical(Array[3])
 		, Ethylene(Array[4])
-		, Cykininin(Array[5])
+		, Cytokinin(Array[5])
 	{
 	}
 };

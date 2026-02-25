@@ -282,7 +282,7 @@ void PV::AttributesHelper::ComputeBudHormoneLevels(const FComputeBudHormoneLevel
 		InAttributes.BudHormoneLevels[PointIndex].AxillaryInhibition = 0;
 		InAttributes.BudHormoneLevels[PointIndex].Radical = 0;
 		InAttributes.BudHormoneLevels[PointIndex].Ethylene = Gradient;
-		InAttributes.BudHormoneLevels[PointIndex].Cykininin = 0;
+		InAttributes.BudHormoneLevels[PointIndex].Cytokinin = 0;
 	}
 }
 

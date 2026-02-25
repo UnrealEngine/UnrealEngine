@@ -56,7 +56,7 @@ struct FPVBudDirection
 };
 
 USTRUCT()
-struct FPVBudHarmoneLevels
+struct FPVBudHormoneLevels
 {
 	GENERATED_BODY()
 
@@ -70,11 +70,11 @@ struct FPVBudHarmoneLevels
 
 	float Ethylene = 0.0;
 
-	float Cykininin = 0.0;
+	float Cytokinin = 0.0;
 
 	TArray<float> GetDataArray() const
 	{
-		return { Apical, Axillary, AxillaryInhibition, Radical, Ethylene, Cykininin };
+		return { Apical, Axillary, AxillaryInhibition, Radical, Ethylene, Cytokinin };
 	}
 
 	void SetData(const TArray<float>& InArray);
@@ -172,7 +172,7 @@ struct FPVBud
 
 	FPVBudDirection Direction;
 
-	FPVBudHarmoneLevels HarmoneLevels;
+	FPVBudHormoneLevels HormoneLevels;
 
 	FPVBudLateralMeristem LateralMeristem;
 

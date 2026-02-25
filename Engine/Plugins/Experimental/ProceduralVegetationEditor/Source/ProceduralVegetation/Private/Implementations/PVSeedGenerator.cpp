@@ -162,7 +162,7 @@ void FPVConvertToSeedPointImplementation::FillCollection(FManagedArrayCollection
 		LengthFromSeeds.Add(0);
 		BudNumbers.Add(BudNumber);
 
-		FPVBudHarmoneLevels HarmoneLevels;
+		FPVBudHormoneLevels HormoneLevels;
 		FPVBudStatus Status;
 		FPVBudLateralMeristem LateralMeristem;
 		FPVBudLightDetected LightDetected;
@@ -170,11 +170,11 @@ void FPVConvertToSeedPointImplementation::FillCollection(FManagedArrayCollection
 		
 		LateralMeristem = {0,1,0,0,0,0,0};
 		Status = FPVBudStatus{1,0,0,1,1,0,0,0,0,0};
-		HarmoneLevels = FPVBudHarmoneLevels{1,1, 0,0,0 };
+		HormoneLevels = FPVBudHormoneLevels{1,1, 0,0,0 };
 		LightDetected = {0,0,0,0};
 		Development = { 1,0,0,0,0,1};
 		
-		BudHormoneLevels.Add(HarmoneLevels.GetDataArray());
+		BudHormoneLevels.Add(HormoneLevels.GetDataArray());
 		BudDevelopment.Add(Development.GetDataArray());
 		BudLightDetected.Add(LightDetected.GetDataArray());
 		BudStatus.Add(Status.GetDataArray());
