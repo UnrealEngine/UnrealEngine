@@ -1696,6 +1696,16 @@ FString UBlueprintEditorLibrary::GetNodeTitle(const UK2Node* Node)
 	return Node->GetNodeTitle(ENodeTitleType::ListView).ToString();
 }
 
+FString UBlueprintEditorLibrary::GetNodeCategory(const UK2Node* Node)
+{
+	if (!::IsValid(Node))
+	{
+		return TEXT("");
+	}
+
+	return Node->GetMenuCategory().ToString();
+}
+
 UBlueprintGraphPin* UBlueprintEditorLibrary::FindElsePin(const UK2Node_IfThenElse* Node)
 {
 	if(!::IsValid(Node))

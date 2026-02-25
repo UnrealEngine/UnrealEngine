@@ -454,6 +454,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
 	static FString GetNodeTitle(const UK2Node* Node);
+
+	/**
+	 * Returns this node's menu category
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static FString GetNodeCategory(const UK2Node* Node);
+
 	/// end UK2Node extension/script methods
 
 	/// begin UK2Node_IfThenElse textension/script methods:

@@ -69,6 +69,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UBlueprintGraphEditor* GetGraphEditor(UEdGraph* InGraph);
 
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	UEdGraph* GetGraph() const { return Graph; }
+
 	/**
 	 * Lists all nodes in the graph
 	 */
@@ -95,6 +98,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	void ListNodesWithNotes(TArray<UK2Node*>& OutNodes);
 	
+	/**
+	 * List all of the nodes by name that can be added to this graph
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta=(AutoCreateRefTerm = "ContextPins"))
+	void ListAvailableNodes(TArray<FString>& Result, const TArray<UBlueprintGraphPin*>& ContextPins) const;
+
+	/**
+	 * Creates node from Catagory and Name. Example:
+	 *			- 'Development|PrintString'
+	 *			- 'Utilities|Operators|Add'
+	 *			- 'Utilities|FlowControl|Branch'
+	 *			- 'Math|Vector|VectorLength'
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (AutoCreateRefTerm = "ContextPins"))
+	UEdGraphNode* CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<UBlueprintGraphPin*>& ContextPins);
+
 	/**
 	 * Adds a graph input parameter with name InputName, and optional PinType and Value. Returns the added pin.
 	 * By default the type will be a boolean as defined by UBlueprintEditorLibrary.

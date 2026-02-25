@@ -27,8 +27,10 @@
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
+#include "BlueprintActionDatabase.h"
 
 #define LOCTEXT_NAMESPACE "UBlueprintGraphEditor"
+
 
 UBlueprintGraphEditor::UBlueprintGraphEditor()
 {
@@ -1088,6 +1090,144 @@ void UBlueprintGraphEditor::SetFunctionFlagImpl(UFunction* Function, UK2Node_Fun
 		Function->FunctionFlags &= ~Flag;
 		EntryNode->SetExtraFlags(EntryNode->GetExtraFlags() & ~Flag);
 	}
+}
+
+void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TArray<UBlueprintGraphPin*>& ContextPins) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
+
+	Result.Reset();
+	if (!IsValid())
+	{
+		return;
+	}
+	FBlueprintActionFilter Filter;
+	FBlueprintActionContext& FilterContext = Filter.Context;
+	for (UBlueprintGraphPin* ContextPin : ContextPins) 
+	{
+		if (UEdGraphPin* NativePin = UBlueprintGraphPin::GetNativePinSafe(ContextPin))
+		{
+			FilterContext.Pins.Add(NativePin);
+		}
+	}
+
+	FilterContext.Graphs.Add(Graph);
+	FilterContext.Blueprints.Add(Blueprint);
+
+	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
+	FBlueprintActionDatabase::FActionRegistry const& ActionRegistry = ActionDatabase.GetAllActions();
+
+	for (auto Iterator(ActionRegistry.CreateConstIterator()); Iterator; ++Iterator)
+	{
+		const FObjectKey& ObjKey = Iterator->Key;
+		const FBlueprintActionDatabase::FActionList& ActionList = Iterator->Value;
+
+		if (UObject* ActionObject = ObjKey.ResolveObjectPtr())
+		{
+			for (UBlueprintNodeSpawner const* NodeSpawner : ActionList)
+			{
+				FBlueprintActionInfo BlueprintAction(ActionObject, NodeSpawner);
+
+				bool bPassedFilter = !Filter.IsFiltered(BlueprintAction);
+
+				if (bPassedFilter)
+				{
+					UBlueprintNodeSpawner const* Action = BlueprintAction.NodeSpawner;
+					if (!Action)
+					{
+						continue;
+					}
+					FBlueprintActionUiSpec UISpec = Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+					FString NameAndCategory = FString::Printf(TEXT("%s|%s"),
+						*UISpec.Category.ToString().Replace(TEXT(" "), TEXT("")),
+						*UISpec.MenuName.ToString().Replace(TEXT(" "), TEXT("")));
+					Result.Add(NameAndCategory);	
+				}
+			}
+		}
+		else
+		{
+			// Remove this (invalid) entry on the next tick.
+			ActionDatabase.DeferredRemoveEntry(ObjKey);
+		}
+	}
+}
+
+
+UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<UBlueprintGraphPin*>& ContextPins)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
+
+	if (!IsValid())
+	{
+		return nullptr;
+	}
+	FBlueprintActionFilter Filter;
+	FBlueprintActionContext& FilterContext = Filter.Context;
+	FilterContext.Graphs.Add(Graph);
+	FilterContext.Blueprints.Add(Blueprint);
+	for (UBlueprintGraphPin* ContextPin : ContextPins)
+	{
+		if (UEdGraphPin* NativePin = UBlueprintGraphPin::GetNativePinSafe(ContextPin))
+		{
+			FilterContext.Pins.Add(NativePin);
+		}
+	}
+
+	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
+	FBlueprintActionDatabase::FActionRegistry const& ActionRegistry = ActionDatabase.GetAllActions();
+
+	for (auto Iterator(ActionRegistry.CreateConstIterator()); Iterator; ++Iterator)
+	{
+		const FObjectKey& ObjKey = Iterator->Key;
+		const FBlueprintActionDatabase::FActionList& ActionList = Iterator->Value;
+
+		if (UObject* ActionObject = ObjKey.ResolveObjectPtr())
+		{
+			for (UBlueprintNodeSpawner const* NodeSpawner : ActionList)
+			{
+				FBlueprintActionInfo BlueprintAction(ActionObject, NodeSpawner);
+
+				bool bPassedFilter = !Filter.IsFiltered(BlueprintAction);
+
+				if (bPassedFilter)
+				{
+					UBlueprintNodeSpawner const* Action = BlueprintAction.NodeSpawner;
+					if (!Action) 
+					{
+						continue;
+					}
+					FBlueprintActionUiSpec UISpec = Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+					FString NameAndCategory = FString::Printf(TEXT("%s|%s"),
+						*UISpec.Category.ToString().Replace(TEXT(" "), TEXT("")),
+						*UISpec.MenuName.ToString().Replace(TEXT(" "), TEXT("")));
+					if (NodeWithCategory.Equals(NameAndCategory, ESearchCase::CaseSensitive))
+					{
+						UEdGraphNode* SpawnedNode = Action->Invoke(Graph, BlueprintAction.GetBindings(), Location);
+						if (!SpawnedNode)
+						{
+							continue;
+						}
+						for (UEdGraphPin* Pin : FilterContext.Pins)
+						{
+							SpawnedNode->AutowireNewNode(Pin);
+						}
+						if (UK2Node* K2Node = Cast<UK2Node>(SpawnedNode)) 
+						{
+							HandleNodeSpawned(K2Node);
+						}
+						return SpawnedNode;
+					}
+				}
+			}
+		}
+		else
+		{
+			// Remove this (invalid) entry on the next tick.
+			ActionDatabase.DeferredRemoveEntry(ObjKey);
+		}
+	}
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE
