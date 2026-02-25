@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGData.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
 
 #include "Logging/LogVerbosity.h"
 #include "Templates/SharedPointer.h"
@@ -10,17 +11,19 @@
 
 #define UE_API PCG_API
 
+class IPCGElement;
+class IPCGGraphCache;
 class IPCGGraphExecutionSource;
+class UPCGComponent;
+class UPCGNode;
+class UPCGSettings;
 class UPCGSettingsInterface;
+
 struct FPCGContext;
 struct FPCGCrc;
 struct FPCGGetFromCacheParams;
 
-class IPCGElement;
-class IPCGGraphCache;
-class UPCGComponent;
-class UPCGSettings;
-class UPCGNode;
+enum class EPCGDataOverridePhase : uint8;
 
 typedef TSharedPtr<IPCGElement, ESPMode::ThreadSafe> FPCGElementPtr;
 
@@ -244,6 +247,9 @@ protected:
 #if WITH_EDITOR
 	virtual bool ShouldLog() const { return true; }
 #endif
+
+	/** Which phase to apply the data overrides to the internal data. */
+	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
 
 private:
 	UE_API void CleanupAndValidateOutput(FPCGContext* Context) const;

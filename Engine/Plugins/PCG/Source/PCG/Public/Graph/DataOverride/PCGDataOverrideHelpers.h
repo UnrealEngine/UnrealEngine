@@ -1,0 +1,95 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PCGCommon.h"
+#include "PCGDataOverride.h"
+#include "Metadata/PCGAttributePropertySelector.h"
+
+struct FXxHash64;
+struct FPCGTaggedData;
+
+namespace PCG::DataOverride
+{
+	namespace Constants
+	{
+		constexpr double SpatialToleranceDefault = 10.0;
+	}
+
+	namespace Helpers
+	{
+		/** Compute the node-level override key from the execution stack. */
+		PCG_API FXxHash64 ComputeDataHash(const FPCGStack& InStack);
+		/** Compute a pin-level override key by combining the stack and pin label. */
+		PCG_API FXxHash64 ComputeDataHashWithPin(const FPCGStack& InStack, FName PinLabel);
+		/** Compute a pin-level override key by appending a pin label to a precomputed node key. */
+		PCG_API FXxHash64 ComputeDataHashWithPin(FXxHash64 NodeKey, FName PinLabel);
+	} // namespace Helpers
+
+	namespace Keys
+	{
+		PCG_API FXxHash64 ComputePositionHash(const FVector& InLocation, double Tolerance = Constants::SpatialToleranceDefault);
+		PCG_API FXxHash64 ComputeTransformHash(const FTransform& InTransform, double Tolerance = Constants::SpatialToleranceDefault);
+		PCG_API FXxHash64 ComputeAABBHash(const FBox& InBounds, double Tolerance = Constants::SpatialToleranceDefault);
+		// @todo_pcg: Could do a radial sphere bounds key as well.
+
+		/** Create a key directly with a custom label. */
+		struct FPCGLabelDeltaKey
+		{
+			explicit FPCGLabelDeltaKey(const FName InLabel) : Label(InLabel) {}
+
+			operator FPCGDeltaKey() const { return FPCGDeltaKey(FXxHash64{}, Label); }
+
+		private:
+			FName Label;
+		};
+
+		struct FPCGLocationDeltaKey
+		{
+			explicit FPCGLocationDeltaKey(const FVector& InLocation, const double InTolerance = Constants::SpatialToleranceDefault, const FName DeltaLabel = NAME_None)
+				: Key(ComputePositionHash(InLocation, InTolerance), DeltaLabel) {}
+
+			operator FPCGDeltaKey() const { return Key; }
+
+		private:
+			FPCGDeltaKey Key;
+		};
+
+		struct FPCGAABBDeltaKey
+		{
+			explicit FPCGAABBDeltaKey(const FBox& InBounds, const double InTolerance = Constants::SpatialToleranceDefault, const FName DeltaLabel = NAME_None)
+				: Key(ComputeAABBHash(InBounds, InTolerance), DeltaLabel) {}
+
+			operator FPCGDeltaKey() const { return Key; }
+
+		private:
+			FPCGDeltaKey Key;
+		};
+
+		struct FPCGTransformDeltaKey
+		{
+			explicit FPCGTransformDeltaKey(const FTransform& InTransform, const double InTolerance = Constants::SpatialToleranceDefault, const FName DeltaLabel = NAME_None)
+				: Key(ComputeTransformHash(InTransform, InTolerance), DeltaLabel) {}
+
+			operator FPCGDeltaKey() const { return Key; }
+
+		private:
+			FPCGDeltaKey Key;
+		};
+
+		// @todo_pcg: still to implement in future pass
+		PCG_API FPCGDeltaKey ComputeAttributeKey(const FPCGAttributePropertyInputSelector& InSelector);
+	} // namespace Keys
+
+	/** Returns true if the node has node-level data overrides that apply to all outputs. */
+	bool HasNodeLevelDataOverrides(FPCGContext* Context);
+
+	/** Returns true if the specific tagged data entry has pin-level data overrides. */
+	bool HasPinLevelDataOverrides(FPCGContext* Context, const FPCGTaggedData& InTaggedData);
+
+	/** Returns true if node-level or pin-level data overrides exist. */
+	bool HasAnyDataOverrides(FPCGContext* Context, const TArrayView<const FPCGTaggedData> InTaggedData);
+
+	/** Applies override deltas from the container to the tagged data. Data must be owned/duplicated before calling. */
+	void ApplyDataOverrides(FPCGContext* Context, const TArrayView<FPCGTaggedData> OutTaggedData);
+} // namespace PCG::DataOverride

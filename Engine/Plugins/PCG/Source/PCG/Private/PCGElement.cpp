@@ -10,6 +10,8 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
+#include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 #include "Graph/PCGGraphCache.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -547,6 +549,31 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 		}
 	}
 
+	if (EnumHasAnyFlags(GetDataOverridePhase(), EPCGDataOverridePhase::PrepareData))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::ConvertInputsIfNeeded::ApplyDataOverrides);
+
+		const bool bHasNodeLevelOverrides = PCG::DataOverride::HasNodeLevelDataOverrides(Context);
+		bool bHasAnyOverrides = bHasNodeLevelOverrides;
+
+		// Need to duplicate the data in pre-application phase to avoid stomping data shared by other elements.
+		// @todo_pcg: Consider data stealing if possible.
+		for (FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
+		{
+			// If we have node overrides, all data will be copied. If not, check for pin level overrides.
+			if (TaggedData.Data && (bHasNodeLevelOverrides || PCG::DataOverride::HasPinLevelDataOverrides(Context, TaggedData)))
+			{
+				TaggedData.Data = TaggedData.Data->DuplicateData(Context);
+				bHasAnyOverrides = true;
+			}
+		}
+
+		if (bHasAnyOverrides)
+		{
+			PCG::DataOverride::ApplyDataOverrides(Context, Context->InputData.TaggedData);
+		}
+	}
+
 	Context->bConvertInputsIfNeededDone = true;
 	return true;
 }
@@ -579,6 +606,15 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 		{
 			PostExecutePrimaryLoopElement(Context, Settings);
 		}
+	}
+
+	// Data overrides must be applied before the Crc
+	if (!Context->OutputData.TaggedData.IsEmpty()
+		&& EnumHasAnyFlags(GetDataOverridePhase(), EPCGDataOverridePhase::PostExecute)
+		&& PCG::DataOverride::HasAnyDataOverrides(Context, Context->OutputData.TaggedData))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::ApplyDataOverrides);
+		PCG::DataOverride::ApplyDataOverrides(Context, Context->OutputData.TaggedData);
 	}
 
 	if (Context->IsCacheEnabled())
@@ -1236,6 +1272,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (InParams.ExecutionSource && (!InParams.Settings || InParams.Settings->UseSeed()))
 		{
 			Crc.Combine(InParams.ExecutionSource->GetExecutionState().GetSeed());
+		}
+
+		const FPCGSourceDataContainer* DataContainer = InParams.ExecutionSource ? InParams.ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+		if (DataContainer && !DataContainer->IsEmpty())
+		{
+			// @todo_pcg: This ties a non-empty data container to every element's Crc. If the data within the container is changed,
+			// every element's Crc will be invalidated. To be addressed in a secondary pass.
+			Crc.Combine(DataContainer->GetDirtyGeneration());
 		}
 
 		OutCrc = Crc;

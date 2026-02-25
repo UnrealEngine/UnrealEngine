@@ -24,6 +24,7 @@
 #include "GrassInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
 
@@ -890,6 +891,11 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Added {0} instances of '{1}' on actor '{2}'"),
 			InstanceList.Instances.Num(), FText::FromString(InstanceList.Descriptor.StaticMesh->GetFName().ToString()), FText::FromString(TargetActor->GetFName().ToString())));
 	}
+}
+
+EPCGDataOverridePhase FPCGStaticMeshSpawnerElement::GetDataOverridePhase() const
+{
+	return EPCGDataOverridePhase::PrepareData;
 }
 
 void FPCGStaticMeshSpawnerElement::AbortInternal(FPCGContext* InContext) const
