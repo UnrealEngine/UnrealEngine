@@ -150,8 +150,14 @@ public:
 	/** Toggle resetting the playhead when navigating in and out of subsequences */
 	TSharedPtr< FUICommandInfo > ToggleResetPlayheadWhenNavigating;
 
-	/** Toggle constraining the time cursor to the playback range while scrubbing */
-	TSharedPtr< FUICommandInfo > ToggleKeepCursorInPlaybackRangeWhileScrubbing;
+	/** While scrubbing, don't restrict the playhead to any range */
+	TSharedPtr< FUICommandInfo > SetPlayheadScrubbingLimitNone;
+
+	/** While scrubbing, restrict the playhead to the playback range */
+	TSharedPtr< FUICommandInfo > SetPlayheadScrubbingLimitPlaybackRange;
+
+	/** While scrubbing, restrict the playhead to the selection range */
+	TSharedPtr< FUICommandInfo > SetPlayheadScrubbingLimitSelectionRange;
 
 	/** Toggle constraining the playback range to the section bounds */
 	TSharedPtr< FUICommandInfo > ToggleKeepPlaybackRangeInSectionBounds;
