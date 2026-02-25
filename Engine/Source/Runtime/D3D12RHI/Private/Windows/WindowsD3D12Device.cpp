@@ -33,6 +33,16 @@ extern bool D3D12RHI_AllowSoftwareFallback();
 extern bool D3D12RHI_ShouldAllowAsyncResourceCreation();
 extern bool D3D12RHI_ShouldForceCompatibility();
 
+#if WITH_AMD_AGS
+// Filled in during InitializeDeviceAgnosticVendorAPI if IsRHIDeviceAMD
+struct AmdAgsInfo
+{
+	AGSContext* AmdAgsContext;
+	AGSGPUInfo AmdGpuInfo;
+};
+static AmdAgsInfo AmdInfo;
+#endif
+
 #if INTEL_EXTENSIONS
 bool GDX12INTCAtomicUInt64Emulation = false;
 #endif
@@ -321,7 +331,6 @@ INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExt
 			IntelExtensionContext = nullptr;
 		}
 	}
-
 
 	return IntelExtensionContext;
 }
@@ -1309,6 +1318,107 @@ static void ClearPSODriverCache()
 	}
 }
 
+void FD3D12DynamicRHI::InitializeDeviceAgnosticVendorAPI()
+{
+	// We set up AMD and NVIDIA APIs here since they don't
+	// need a device. Intel extensions are enabled after
+	// device creation.
+	if (!UE::RHICore::AllowVendorDevice())
+	{
+		return;
+	}
+
+	const DXGI_ADAPTER_DESC& AdapterDesc = GetAdapter().GetD3DAdapterDesc();
+
+#ifdef AMD_AGS_API
+	if (IsRHIDeviceAMD())
+	{
+		check(AmdAgsContext == nullptr);
+
+		// agsInitialize should be called before D3D device creation.
+		if (agsInitialize(AGS_MAKE_VERSION(AMD_AGS_VERSION_MAJOR, AMD_AGS_VERSION_MINOR, AMD_AGS_VERSION_PATCH), nullptr, &AmdAgsContext, &AmdInfo.AmdGpuInfo) == AGS_SUCCESS)
+		{
+			AmdInfo.AmdAgsContext = AmdAgsContext;
+			for (int32 DeviceIndex = 0; DeviceIndex < AmdInfo.AmdGpuInfo.numDevices; DeviceIndex++)
+			{
+				const AGSDeviceInfo& DeviceInfo = AmdInfo.AmdGpuInfo.devices[DeviceIndex];
+				if (AdapterDesc.VendorId == DeviceInfo.vendorId && AdapterDesc.DeviceId == DeviceInfo.deviceId)
+				{
+					const uint32 AsicFamily = DeviceInfo.asicFamily;
+					UE_LOG(LogD3D12RHI, Log, TEXT("AMD asicFamily=%u"), AsicFamily);
+					GRHIDeviceIsAMDPreGCNArchitecture = DeviceInfo.asicFamily == AGSDeviceInfo::AsicFamily_PreGCN;
+					GRHIGlobals.GpuInfo.AdapterGeneration = AsicFamily;
+				}
+			}
+
+			if (GRHIDeviceIsAMDPreGCNArchitecture)
+			{
+				UE_LOG(LogD3D12RHI, Log, TEXT("AMD Pre GCN architecture detected, some driver workarounds will be in place"));
+			}
+		}
+		else
+		{
+			UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to initialize AMD AGS API"));
+
+			FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
+			// If agsInitialize returns anything but AGS_SUCCESS, the context pointer should be
+			// guaranteed to be NULL, but we'll set it here explicitly, just to be safe.
+			AmdAgsContext = nullptr;
+		}
+	}
+	else
+	{
+		FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
+	}
+#endif // AMD_AGS_API
+
+#ifdef NVAPI_INTERFACE
+	if (IsRHIDeviceNVIDIA())
+	{
+		if (NvAPI_Initialize() == NVAPI_OK)
+		{
+			bNvAPIInitialized = true;
+
+			NvPhysicalGpuHandle GPUHandles[NVAPI_MAX_PHYSICAL_GPUS];
+			NvU32 NumGPUs = 0;
+			if (NvAPI_EnumPhysicalGPUs(GPUHandles, &NumGPUs) == NVAPI_OK)
+			{
+				for (NvU32 GPU = 0; GPU < NumGPUs; ++GPU)
+				{
+					const NvPhysicalGpuHandle& GPUHandle = GPUHandles[GPU];
+
+					NvU32 Unused = 0, SubsystemId = 0, RevisionId = 0, ExtDeviceId = 0;
+					if (NvAPI_GPU_GetPCIIdentifiers(GPUHandle, &Unused, &SubsystemId, &RevisionId, &ExtDeviceId) != NVAPI_OK)
+					{
+						continue;
+					}
+
+					if (ExtDeviceId != AdapterDesc.DeviceId || SubsystemId != AdapterDesc.SubSysId || RevisionId != AdapterDesc.Revision)
+					{
+						continue;
+					}
+
+					NV_GPU_ARCH_INFO ArchInfo;
+					ArchInfo.version = NV_GPU_ARCH_INFO_VER_2;
+					if (NvAPI_GPU_GetArchInfo(GPUHandle, &ArchInfo) != NVAPI_OK)
+					{
+						continue;
+					}
+
+					const uint32 Architecture = ArchInfo.architecture;
+					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Architecture=%u"), Architecture);
+					GRHIGlobals.GpuInfo.AdapterGeneration = Architecture;
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to initialize NVAPI"));
+		}
+	}
+#endif // NVAPI_INTERFACE
+}
+
 void FD3D12DynamicRHI::Init()
 {
 #if D3D12RHI_SUPPORTS_WIN_PIX
@@ -1334,23 +1444,9 @@ void FD3D12DynamicRHI::Init()
 		ClearPSODriverCache();
 	}
 
-
 	const DXGI_ADAPTER_DESC& AdapterDesc = GetAdapter().GetD3DAdapterDesc();
 
 	UE_LOG(LogD3D12RHI, Log, TEXT("    GPU DeviceId: 0x%x (for the marketing name, search the web for \"GPU Device Id\")"), AdapterDesc.DeviceId);
-
-#if WITH_AMD_AGS
-	// Initialize the AMD AGS utility library, when running on an AMD device
-	AGSGPUInfo AmdAgsGpuInfo = {};
-	if (IsRHIDeviceAMD() && UE::RHICore::AllowVendorDevice())
-	{
-		check(AmdAgsContext == nullptr);
-		check(AmdSupportedExtensionFlags == 0);
-
-		// agsInit should be called before D3D device creation
-		agsInitialize(AGS_MAKE_VERSION(AMD_AGS_VERSION_MAJOR, AMD_AGS_VERSION_MINOR, AMD_AGS_VERSION_PATCH), nullptr, &AmdAgsContext, &AmdAgsGpuInfo);
-	}
-#endif
 
 	// Create a device chain for the adapter we have chosen. This could be a single discrete card,
 	// a set discrete cards linked together (i.e. SLI/Crossfire) an Integrated device or any combination of the above
@@ -1390,13 +1486,12 @@ void FD3D12DynamicRHI::Init()
 	bool bHasVendorSupportForAtomic64 = false;
 
 #if WITH_AMD_AGS
-
 	// Check if the AMD device is pre-RDNA, and ensure it doesn't misreport wave32 support
 	if (IsRHIDeviceAMD() && UE::RHICore::AllowVendorDevice() && AmdAgsContext)
 	{
-		for (int32 DeviceIndex = 0; DeviceIndex < AmdAgsGpuInfo.numDevices; DeviceIndex++)
+		for (int32 DeviceIndex = 0; DeviceIndex < AmdInfo.AmdGpuInfo.numDevices; DeviceIndex++)
 		{
-			const AGSDeviceInfo& DeviceInfo = AmdAgsGpuInfo.devices[DeviceIndex];
+			const AGSDeviceInfo& DeviceInfo = AmdInfo.AmdGpuInfo.devices[DeviceIndex];
 			if (DeviceInfo.deviceId == AdapterDesc.DeviceId && DeviceInfo.vendorId == AdapterDesc.VendorId)
 			{
 				if (DeviceInfo.asicFamily != AGSDeviceInfo::AsicFamily_Unknown && DeviceInfo.asicFamily < AGSDeviceInfo::AsicFamily_RDNA)
@@ -1444,13 +1539,11 @@ void FD3D12DynamicRHI::Init()
 		UE_LOG(LogD3D12RHI, Warning, TEXT("Ray tracing is disabled because it requires Windows 10 version %u"), (uint32)GMinimumWindowsBuildVersionForRayTracing);
 	}
 
-	const FDriverVersion CurrentDriverVersion(GRHIAdapterUserDriverVersion);
+	const FDriverVersion CurrentDriverVersion(GRHIGlobals.GpuInfo.AdapterUserDriverVersion);
 
 #if WITH_NVAPI
 	if (IsRHIDeviceNVIDIA() && UE::RHICore::AllowVendorDevice())
 	{
-		const NvAPI_Status NvStatus = NvAPI_Initialize();
-
 		NvU32 PipelineFlags = NVAPI_D3D12_PIPELINE_CREATION_STATE_FLAGS_NONE;
 
 		// Helper to allow all pipeline state capabilities to test and accumulate their support, so all can be applied atomically
@@ -1468,7 +1561,7 @@ void FD3D12DynamicRHI::Init()
 				return false;
 			};
 
-		if (NvStatus == NVAPI_OK)
+		if (bNvAPIInitialized)
 		{
 			NvAPI_Status NvStatusAtomicU64 = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(GetAdapter().GetD3DDevice(), NV_EXTN_OP_UINT64_ATOMIC, &bHasVendorSupportForAtomic64);
 			if (NvStatusAtomicU64 != NVAPI_OK)
@@ -1617,10 +1710,6 @@ void FD3D12DynamicRHI::Init()
 				GRHIGlobals.RayTracing.SupportsClusterOps = false;
 				UE_LOG(LogD3D12RHI, Log, TEXT("Skipped NVAPI RT queries since we the feature level is below SM6"));
 			}
-		}
-		else
-		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to initialize NVAPI"));
 		}
 
 		// Disable ray tracing for old Nvidia drivers

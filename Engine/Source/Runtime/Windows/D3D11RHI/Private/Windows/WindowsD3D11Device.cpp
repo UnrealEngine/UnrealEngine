@@ -35,7 +35,7 @@ FD3D11DynamicRHI*	GD3D11RHI = nullptr;
 bool D3D11RHI_ShouldAllowAsyncResourceCreation();
 
 #ifdef AMD_AGS_API
-// Filled in during InitD3DDevice if IsRHIDeviceAMD
+// Filled in during InitializeDeviceAgnosticVendorAPI if IsRHIDeviceAMD
 struct AmdAgsInfo
 {
 	AGSContext* AmdAgsContext;
@@ -1012,6 +1012,105 @@ void FD3D11DynamicRHI::StopIntelExtensions()
 }
 #endif // INTEL_EXTENSIONS
 
+void FD3D11DynamicRHI::InitializeDeviceAgnosticVendorAPI()
+{
+	// We set up AMD and NVIDIA APIs here since they don't
+	// need a device. Intel extensions are enabled after
+	// device creation.
+	if (!UE::RHICore::AllowVendorDevice())
+	{
+		return;
+	}
+
+#ifdef AMD_AGS_API
+	if (IsRHIDeviceAMD())
+	{
+		check(AmdAgsContext == nullptr);
+
+		// agsInitialize should be called before D3D device creation.
+		if (agsInitialize(AGS_MAKE_VERSION(AMD_AGS_VERSION_MAJOR, AMD_AGS_VERSION_MINOR, AMD_AGS_VERSION_PATCH), nullptr, &AmdAgsContext, &AmdInfo.AmdGpuInfo) == AGS_SUCCESS)
+		{
+			AmdInfo.AmdAgsContext = AmdAgsContext;
+			for (int32 DeviceIndex = 0; DeviceIndex < AmdInfo.AmdGpuInfo.numDevices; DeviceIndex++)
+			{
+				const AGSDeviceInfo& DeviceInfo = AmdInfo.AmdGpuInfo.devices[DeviceIndex];
+				if (Adapter.DXGIAdapterDesc.VendorId == DeviceInfo.vendorId && Adapter.DXGIAdapterDesc.DeviceId == DeviceInfo.deviceId)
+				{
+					const uint32 AsicFamily = DeviceInfo.asicFamily;
+					UE_LOG(LogD3D11RHI, Log, TEXT("AMD asicFamily=%u"), AsicFamily);
+					GRHIDeviceIsAMDPreGCNArchitecture = DeviceInfo.asicFamily == AGSDeviceInfo::AsicFamily_PreGCN;
+					GRHIGlobals.GpuInfo.AdapterGeneration = AsicFamily;
+				}
+			}
+
+			if (GRHIDeviceIsAMDPreGCNArchitecture)
+			{
+				UE_LOG(LogD3D11RHI, Log, TEXT("AMD Pre GCN architecture detected, some driver workarounds will be in place"));
+			}
+		}
+		else
+		{
+			UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to initialize AMD AGS API"));
+
+			FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
+			// If agsInitialize returns anything but AGS_SUCCESS, the context pointer should be
+			// guaranteed to be NULL, but we'll set it here explicitly, just to be safe.
+			AmdAgsContext = nullptr;
+		}
+	}
+	else
+	{
+		FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
+	}
+#endif // AMD_AGS_API
+
+#ifdef NVAPI_INTERFACE
+	if (IsRHIDeviceNVIDIA())
+	{
+		if (NvAPI_Initialize() == NVAPI_OK)
+		{
+			bNvAPIInitialized = true;
+
+			NvPhysicalGpuHandle GPUHandles[NVAPI_MAX_PHYSICAL_GPUS];
+			NvU32 NumGPUs = 0;
+			if (NvAPI_EnumPhysicalGPUs(GPUHandles, &NumGPUs) == NVAPI_OK)
+			{
+				for (NvU32 GPU = 0; GPU < NumGPUs; ++GPU)
+				{
+					const NvPhysicalGpuHandle& GPUHandle = GPUHandles[GPU];
+
+					NvU32 Unused = 0, SubsystemId = 0, RevisionId = 0, ExtDeviceId = 0;
+					if (NvAPI_GPU_GetPCIIdentifiers(GPUHandle, &Unused, &SubsystemId, &RevisionId, &ExtDeviceId) != NVAPI_OK)
+					{
+						continue;
+					}
+
+					if (ExtDeviceId != Adapter.DXGIAdapterDesc.DeviceId || SubsystemId != Adapter.DXGIAdapterDesc.SubSysId || RevisionId != Adapter.DXGIAdapterDesc.Revision)
+					{
+						continue;
+					}
+
+					NV_GPU_ARCH_INFO ArchInfo;
+					ArchInfo.version = NV_GPU_ARCH_INFO_VER_2;
+					if (NvAPI_GPU_GetArchInfo(GPUHandle, &ArchInfo) != NVAPI_OK)
+					{
+						continue;
+					}
+
+					const uint32 Architecture = ArchInfo.architecture;
+					UE_LOG(LogD3D11RHI, Log, TEXT("NVIDIA Architecture=%u"), Architecture);
+					GRHIGlobals.GpuInfo.AdapterGeneration = Architecture;
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to initialize NVAPI"));
+		}
+	}
+#endif // NVAPI_INTERFACE
+}
+
 void FD3D11DynamicRHI::InitD3DDevice()
 {
 	check( IsInGameThread() );
@@ -1157,45 +1256,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 
 #if NV_AFTERMATH
 		UE::RHICore::Nvidia::Aftermath::InitializeBeforeDeviceCreation();
-#endif 
-
-#ifdef AMD_AGS_API
-		if (IsRHIDeviceAMD() && UE::RHICore::AllowVendorDevice())
-		{
-			check(AmdAgsContext == nullptr);
-
-			// agsInit should be called before D3D device creation
-			if (agsInitialize(AGS_MAKE_VERSION(AMD_AGS_VERSION_MAJOR, AMD_AGS_VERSION_MINOR, AMD_AGS_VERSION_PATCH), nullptr, &AmdAgsContext, &AmdInfo.AmdGpuInfo) == AGS_SUCCESS)
-			{
-				AmdInfo.AmdAgsContext = AmdAgsContext;
-				bool bFoundMatchingDevice = false;
-				// Search the device list for a matching vendor ID and device ID marked as GCN
-				for (int32 DeviceIndex = 0; DeviceIndex < AmdInfo.AmdGpuInfo.numDevices; DeviceIndex++)
-				{
-					const AGSDeviceInfo& DeviceInfo = AmdInfo.AmdGpuInfo.devices[DeviceIndex];
-					GRHIDeviceIsAMDPreGCNArchitecture |= (Adapter.DXGIAdapterDesc.VendorId == DeviceInfo.vendorId) && (Adapter.DXGIAdapterDesc.DeviceId == DeviceInfo.deviceId) && (DeviceInfo.asicFamily == AGSDeviceInfo::AsicFamily_PreGCN);
-					bFoundMatchingDevice |= (Adapter.DXGIAdapterDesc.VendorId == DeviceInfo.vendorId) && (Adapter.DXGIAdapterDesc.DeviceId == DeviceInfo.deviceId);
-				}
-				check(bFoundMatchingDevice);
-
-				if (GRHIDeviceIsAMDPreGCNArchitecture)
-				{
-					UE_LOG(LogD3D11RHI, Log, TEXT("AMD Pre GCN architecture detected, some driver workarounds will be in place"));
-				}
-			}
-			else
-			{
-				FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
-				// If agsInit returns anything but AGS_SUCCESS, the context pointer should be
-				// guaranteed to be NULL, but we'll set it here explicitly, just to be safe.
-				AmdAgsContext = nullptr;
-			}
-		}
-		else
-		{
-			FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
-		}
-#endif //AMD_AGS_API
+#endif
 
 		D3D_FEATURE_LEVEL ActualFeatureLevel = (D3D_FEATURE_LEVEL)0;
 
@@ -1423,22 +1484,11 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		GRHISupportsMultithreadedResources = GRHISupportsAsyncTextureCreation;
 
 #ifdef NVAPI_INTERFACE
-
-		if (IsRHIDeviceNVIDIA() && UE::RHICore::AllowVendorDevice())
+		if (IsRHIDeviceNVIDIA() && UE::RHICore::AllowVendorDevice() && bNvAPIInitialized)
 		{
-			NvAPI_Status NvStatus;
-			NvStatus = NvAPI_Initialize();
-			if (NvStatus == NVAPI_OK)
+			if (NvAPI_D3D11_IsNvShaderExtnOpCodeSupported(Direct3DDevice, NV_EXTN_OP_UINT64_ATOMIC, &GRHISupportsAtomicUInt64) != NVAPI_OK)
 			{
-				NvStatus = NvAPI_D3D11_IsNvShaderExtnOpCodeSupported(Direct3DDevice, NV_EXTN_OP_UINT64_ATOMIC, &GRHISupportsAtomicUInt64);
-				if (NvStatus != NVAPI_OK)
-				{
-					UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to query support for 64 bit atomics"));
-				}
-			}
-			else
-			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to initialize NVAPI"));
+				UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to query support for 64 bit atomics"));
 			}
 		}
 

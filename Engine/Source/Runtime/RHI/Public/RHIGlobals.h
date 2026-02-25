@@ -135,6 +135,9 @@ struct FRHIGlobals
 
 		// 0 means not defined yet, use functions like IsRHIDeviceAMD() to access
 		uint32 VendorId = 0;
+
+		// Vendor-specific generation number of the GPU. 0 if unknown.
+		uint32 AdapterGeneration = 0;
 	} GpuInfo;
 
 	// true if the RHI supports Pixel Shader UAV

@@ -157,6 +157,9 @@ struct FGPUDriverInfo
 	// Hardware vendor ID, e.g. 0x10DE for NVIDIA.
 	uint32 VendorId = 0;
 
+	// Hardware adapter generation (vendor-specific).
+	uint32 AdapterGeneration = 0;
+
 	// Name of the graphics device, e.g. "NVIDIA GeForce GTX 680" or "AMD Radeon R9 200 / HD 7900 Series".
 	FString DeviceDescription;
 
@@ -196,6 +199,11 @@ struct FGPUDriverInfo
 		// On Windows, the DXGI vendor ID is reported as 0x4D4F4351.
 		// On other platforms, it's 0x5143.
 		return VendorId == 0x5143 || VendorId == 0x4D4F4351;
+	}
+
+	bool IsAdapterGenerationKnown() const
+	{
+		return AdapterGeneration != 0;
 	}
 
 	bool IsSameDriverVersionGeneration(const FDriverVersion& UnifiedDriverVersion) const
@@ -275,9 +283,25 @@ static FDateTime ParseMonthDayYearDate(const FString& DateString)
 // Represents an optional set of constraints that a driver configuration entry can include:
 //   * The RHI being used (e.g. "D3D12" will result in the entry to be considered only when running in D3D12).
 //   * The adapter name, using a regular expression (e.g. ".*RTX.*" will result in the entry to be considered only for cards that contain the string "RTX").
+//   * The adapter generation. This is a vendor-specific integer and may not be implemented for all vendors.
 struct FDriverConfigEntryConstraints {
+	struct FIntegerConstraint {
+		EComparisonOp ComparisonOp;
+		uint32 Value;
+
+		static FIntegerConstraint FromString(const FString& IntegerConstraintString)
+		{
+			FIntegerConstraint Constraint;
+			const TCHAR* Chars = *IntegerConstraintString;
+			Constraint.ComparisonOp = ParseComparisonOp(Chars);
+			Constraint.Value = FCString::Atoi(Chars);
+			return Constraint;
+		}
+	};
+
 	TOptional<FString> RHINameConstraint;
 	TOptional<FRegexPattern> AdapterNameRegexConstraint;
+	TOptional<FIntegerConstraint> AdapterGenerationConstraint;
 
 	FDriverConfigEntryConstraints() = default;
 
@@ -295,6 +319,13 @@ struct FDriverConfigEntryConstraints {
 		if (!AdapterNameRegexString.IsEmpty())
 		{
 			AdapterNameRegexConstraint.Emplace(AdapterNameRegexString);
+		}
+
+		FString AdapterGenerationString;
+		FParse::Value(Entry, TEXT("AdapterGeneration="), AdapterGenerationString);
+		if (!AdapterGenerationString.IsEmpty())
+		{
+			AdapterGenerationConstraint = FIntegerConstraint::FromString(AdapterGenerationString);
 		}
 	}
 
@@ -321,12 +352,21 @@ struct FDriverConfigEntryConstraints {
 			OutNumSatisfiedConstraints++;
 		}
 
+		if (AdapterGenerationConstraint)
+		{
+			if (!Info.IsAdapterGenerationKnown() || !CompareWithOp(Info.AdapterGeneration, AdapterGenerationConstraint->ComparisonOp, AdapterGenerationConstraint->Value))
+			{
+				return false;
+			}
+			OutNumSatisfiedConstraints++;
+		}
+
 		return true;
 	}
 
 	bool HasConstraints()
 	{
-		return RHINameConstraint || AdapterNameRegexConstraint;
+		return RHINameConstraint || AdapterNameRegexConstraint || AdapterGenerationConstraint;
 	}
 };
 
@@ -483,6 +523,37 @@ struct FSuggestedDriverEntry : public FDriverConfigEntryConstraints {
 	FString SuggestedDriverVersion;
 };
 
+// This corresponds to one SuggestedDriverList entry in the Hardware.ini configuration file. One entry includes:
+//   * A driver version
+//   * A set of optional constraints that the entry will consider when the driver is being tested (see FDriverConfigEntryConstraints).
+struct FSuggestedDriverListEntry : public FDriverConfigEntryConstraints {
+	FSuggestedDriverListEntry() = default;
+
+	FSuggestedDriverListEntry(const TCHAR* Entry)
+		: FDriverConfigEntryConstraints(Entry)
+	{
+		FParse::Value(Entry, TEXT("DriverVersion="), DriverVersion);
+
+		ensureMsgf(IsValid(), TEXT("DriverVersion must be specified in a suggested driver list entry"));
+	}
+
+	// Checks whether this entry applies to the given driver info, and also returns the number
+	// of constraints that have been satisfied in OutNumSatisfiedConstraints.
+	bool AppliesToDriver(const FGPUDriverInfo& Info, uint32& OutNumSatisfiedConstraints) const
+	{
+		OutNumSatisfiedConstraints = 0;
+
+		return IsValid() && AreConstraintsSatisfied(Info, OutNumSatisfiedConstraints);
+	}
+
+	bool IsValid() const
+	{
+		return !DriverVersion.IsEmpty();
+	}
+
+	FString	DriverVersion;
+};
+
 class FGPUDriverHelper
 {
 public:
@@ -492,9 +563,21 @@ public:
 	}
 
 	// Returns the best suggested driver version that matches the current configuration, if it exists. 
-	TOptional<FSuggestedDriverEntry> FindSuggestedDriverVersion() const
+	FString FindSuggestedDriverVersion() const
 	{
-		return GetBestConfigEntry<FSuggestedDriverEntry>(TEXT("SuggestedDriverVersion"));
+		TOptional<FSuggestedDriverListEntry> ListEntry = GetBestConfigEntry<FSuggestedDriverListEntry>(TEXT("SuggestedDriverList"));
+		if (ListEntry.IsSet())
+		{
+			return ListEntry->DriverVersion;
+		}
+
+		TOptional<FSuggestedDriverEntry> Entry = GetBestConfigEntry<FSuggestedDriverEntry>(TEXT("SuggestedDriverVersion"));
+		if (Entry.IsSet())
+		{
+			return Entry->SuggestedDriverVersion;
+		}
+
+		return FString();
 	}
 
 	// Finds the best driver denylist entry that matches the current driver and configuration, if it exists. 
