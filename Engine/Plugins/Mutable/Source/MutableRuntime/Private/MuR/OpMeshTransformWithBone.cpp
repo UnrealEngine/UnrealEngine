@@ -2,7 +2,6 @@
 
 #include "MuR/OpMeshTransformWithBone.h"
 
-#include "OpMeshClipWithMesh.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshPrivate.h"
 #include "MuR/MutableTrace.h"

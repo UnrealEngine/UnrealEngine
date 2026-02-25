@@ -41,7 +41,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
-#include "MuCOE/Nodes/CONodeModifierTransformWithBone.h"
 #include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
 #include "MuCOE/SCustomizableObjectEditorAdvancedPreviewSettings.h"
 #include "MuCOE/SCustomizableObjectEditorTagExplorer.h"
@@ -964,7 +963,6 @@ void FCustomizableObjectEditor::HideGizmoClipMesh()
 		const UObject* Node = *NodeIt;
 		if (Node->IsA<UCustomizableObjectNodeModifierClipWithMesh>() ||
 			Node->IsA<UCustomizableObjectNodeModifierTransformInMesh>() ||
-			Node->IsA<UCONodeModifierTransformWithBone>() || 
 			Node->IsA<UCONodeClipMeshWithMesh>())
 		{
 			GraphEditor->ClearSelectionSet();
@@ -1639,7 +1637,7 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 		}
 		else if (UCustomizableObjectNodeModifierTransformInMesh* NodeModifierTransformInMesh = Cast<UCustomizableObjectNodeModifierTransformInMesh>(Objects[0]))
 		{
-			if (const UEdGraphPin* Pin = NodeModifierTransformInMesh->GetBoundingMeshPin())
+			if (const UEdGraphPin* Pin = NodeModifierTransformInMesh->BoundingMeshPin.Get())
 			{
 				ShowGizmoClipMesh(*NodeModifierTransformInMesh, &NodeModifierTransformInMesh->BoundingMeshTransform, *Pin);
 			}

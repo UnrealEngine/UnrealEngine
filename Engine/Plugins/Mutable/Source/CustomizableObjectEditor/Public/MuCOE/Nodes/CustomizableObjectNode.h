@@ -368,7 +368,7 @@ protected:
 	 * 
 	 * Given the node context (this), create all the required pins.
 	 *
-	 * @param RemapPins remap pins action. Use this object to save any information required to later perfrom the remap pins action. Can be null.
+	 * @param RemapPins remap pins action. Use this object to save any information required to later perform the remap pins action. Can be null.
 	 */
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) {}
 

@@ -7,8 +7,6 @@
 
 #include "CustomizableObjectNodeModifierTransformInMesh.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
-
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObject;
@@ -17,43 +15,41 @@ class UEdGraphPin;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(OnTransformChanged, const FTransform&);
 
-UCLASS(MinimalAPI)
+UCLASS()
 class UCustomizableObjectNodeModifierTransformInMesh : public UCustomizableObjectNodeModifierBase
 {
 	GENERATED_BODY()
 
 public:
+	
+	// EdGraphNode interface
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FText GetTooltipText() const override;
+
+	// UCustomizableObjectNode interface
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	// UCustomizableObjectNodeModifierBase interface
+	virtual UEdGraphPin* GetOutputPin() const override;
+	virtual bool IsExperimental() const override { return true; }
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+
 	/** Transform to apply to the bounding mesh before selecting for vertices to transform. */
 	UPROPERTY(EditAnywhere, Category = BoundingMesh)
 	FTransform BoundingMeshTransform = FTransform::Identity;
-
+	
+	UPROPERTY()
+	FEdGraphPinReference BoundingMeshPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference TransformMeshPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference OutputPin;
+	
 	/**
 	 * Delegate invoked each time the BoundingMeshTransform value gets modified
 	 */
 	OnTransformChanged TransformChangedDelegate;
-	
-public:
-	// EdGraphNode interface
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	UE_API virtual FText GetTooltipText() const override;
-
-	// UCustomizableObjectNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsExperimental() const override { return true; }
-	UE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
-
-	// UCustomizableObjectNodeModifierBase interface
-	UE_API virtual UEdGraphPin* GetOutputPin() const override;
-
-	// Own interface
-	UE_API UEdGraphPin* GetBoundingMeshPin() const;
-	UE_API UEdGraphPin* GetTransformPin() const;
-
-private:
-	static UE_API const TCHAR* OutputPinName;
-	static UE_API const TCHAR* BoundingMeshPinName;
-	static UE_API const TCHAR* TransformPinName;
-	
 };
-
-#undef UE_API

@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierTransformInMesh)
@@ -9,28 +10,24 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-const TCHAR* UCustomizableObjectNodeModifierTransformInMesh::OutputPinName = TEXT("Modifier");
-const TCHAR* UCustomizableObjectNodeModifierTransformInMesh::BoundingMeshPinName = TEXT("Bounding Mesh");
-const TCHAR* UCustomizableObjectNodeModifierTransformInMesh::TransformPinName = TEXT("Transform");
-
-
 FText UCustomizableObjectNodeModifierTransformInMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("Transform_Mesh_In_Mesh", "Transform Mesh In Mesh");
 }
+
 
 FText UCustomizableObjectNodeModifierTransformInMesh::GetTooltipText() const
 {
 	return LOCTEXT("Transform_Mesh_In_Mesh_Tooltip", "Applies a transform to the vertices of a mesh that is contained within the given bounding mesh");
 }
 
+
 void UCustomizableObjectNodeModifierTransformInMesh::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(BoundingMeshPinName), FText::FromString(BoundingMeshPinName));
-	CustomCreatePin(EGPD_Input, Schema->PC_Transform, FName(TransformPinName), FText::FromString(TransformPinName));
-	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName(OutputPinName), FText::FromString(TransformPinName));
+	BoundingMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh, TEXT("Bounding Mesh"), LOCTEXT("BoundingMesh", "Bounding Mesh"));
+	TransformMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Transform, TEXT("Transform"), LOCTEXT("Transform", "Transform"));
+	
+	OutputPin =  CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
@@ -58,17 +55,49 @@ void UCustomizableObjectNodeModifierTransformInMesh::PostEditChangeProperty(stru
 
 UEdGraphPin* UCustomizableObjectNodeModifierTransformInMesh::GetOutputPin() const
 {
-	return FindPin(OutputPinName);
+	return OutputPin.Get();
 }
 
-UEdGraphPin* UCustomizableObjectNodeModifierTransformInMesh::GetBoundingMeshPin() const
-{
-	return FindPin(BoundingMeshPinName);
-}
 
-UEdGraphPin* UCustomizableObjectNodeModifierTransformInMesh::GetTransformPin() const
+void UCustomizableObjectNodeModifierTransformInMesh::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	return FindPin(TransformPinName);
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+	
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NodeModifierTransformInMeshStorePinsAsReferences)
+	{
+		const FString OutputPinName = TEXT("Modifier");
+		const FString BoundingMeshPinName = TEXT("Bounding Mesh");
+		const FString TransformPinName = TEXT("Transform");
+
+		for (UEdGraphPin* Pin : Pins)
+		{
+			const FString PinName = Pin->GetName();
+			const EEdGraphPinDirection PinDirection = Pin->Direction;
+			
+			if (PinDirection == EEdGraphPinDirection::EGPD_Input)
+			{
+				if (PinName == BoundingMeshPinName)
+				{
+					BoundingMeshPin = Pin;
+				}
+				else if (PinName == TransformPinName)
+				{
+					TransformMeshPin = Pin;
+				}
+			}
+			else 
+			{
+				if (PinName == OutputPinName)
+				{
+					OutputPin = Pin;
+				}
+			}
+		}
+		
+		check(BoundingMeshPin.Get());
+		check(TransformMeshPin.Get());
+		check(OutputPin.Get());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

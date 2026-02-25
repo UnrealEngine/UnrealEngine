@@ -7,64 +7,43 @@
 
 #include "CONodeModifierTransformWithBone.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
-
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObject;
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
+struct FPropertyChangedEvent;
 
-DECLARE_MULTICAST_DELEGATE_OneParam(OnTransformChanged, const FTransform&);
-
-UCLASS(MinimalAPI)
+UCLASS()
 class UCONodeModifierTransformWithBone : public UCustomizableObjectNodeModifierBase
 {
 	GENERATED_BODY()
-
+	
 public:
-	/** Transform to apply to the vertices. */
-	UPROPERTY(EditAnywhere, Category = Transform)
-	FTransform BoundingMeshTransform = FTransform::Identity;
+	
+	// EdGraphNode interface
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FText GetTooltipText() const override;
+
+	// UCustomizableObjectNode interface
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+
+	// UCustomizableObjectNodeModifierBase interface
+	virtual UEdGraphPin* GetOutputPin() const override;
 
 	/** Root bone used to filter vertices based on skinning weights. Vertices skinned to this
-	  * bone or below will me transformed. */
+	  * bone or below will be transformed. */
 	UPROPERTY(EditAnywhere, Category = Transform)
 	FString BoneName;
 
 	/** Vertex influences under this threshold will not be considered when filtering vertices.
-	  * Percentage of total skin weight [0.0 .. 1.0]. */
+	  * Percentage of total skin weight [0.0 , 1.0]. */
 	UPROPERTY(EditAnywhere, Category = Transform, meta = (ClampMin = 0.0f, ClampMax = 1.0f))
 	float ThresholdFactor = 0.05f;
-
-	/**
-	 * Delegate invoked each time the BoundingMeshTransform value gets modified
-	 */
-	OnTransformChanged TransformChangedDelegate;
 	
-public:
-	// EdGraphNode interface
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	UE_API virtual FText GetTooltipText() const override;
-
-	// UCustomizableObjectNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsExperimental() const override { return true; }
-	UE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
-
-	// UCustomizableObjectNodeModifierBase interface
-	UE_API virtual UEdGraphPin* GetOutputPin() const override;
-
-	// Own interface
-	UE_API UEdGraphPin* GetTransformPin() const;
-	
-private:
-
 	UPROPERTY()
 	FEdGraphPinReference TransformPin;
 
 	UPROPERTY()
 	FEdGraphPinReference OutputPin;
 };
-
-#undef UE_API

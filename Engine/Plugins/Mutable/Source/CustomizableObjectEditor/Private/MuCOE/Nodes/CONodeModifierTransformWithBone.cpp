@@ -8,15 +8,18 @@
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
+
 FText UCONodeModifierTransformWithBone::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy", "Transform Mesh In Bone Hierarchy");
 }
 
+
 FText UCONodeModifierTransformWithBone::GetTooltipText() const
 {
-	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy_Tooltip", "Applies a transform to the vertices of a mesh that is skinned to the target bone or its child bones");
+	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy_Tooltip", "Applies a transform to the vertices of a mesh that are skinned to the target bone or its child bones");
 }
+
 
 void UCONodeModifierTransformWithBone::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
@@ -29,35 +32,10 @@ void UCONodeModifierTransformWithBone::AllocateDefaultPins(UCustomizableObjectNo
 }
 
 
-void UCONodeModifierTransformWithBone::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (PropertyChangedEvent.Property == nullptr)
-	{
-		return;
-	}
-	
-	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeModifierTransformWithBone, BoundingMeshTransform)
-		|| PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeModifierTransformWithBone, BoneName))
-	{
-		if (TransformChangedDelegate.IsBound())
-		{
-			TransformChangedDelegate.Broadcast(BoundingMeshTransform);
-		}
-	}
-}
-
-
 UEdGraphPin* UCONodeModifierTransformWithBone::GetOutputPin() const
 {
 	return OutputPin.Get();
 }
 
-
-UEdGraphPin* UCONodeModifierTransformWithBone::GetTransformPin() const
-{
-	return TransformPin.Get();
-}
 
 #undef LOCTEXT_NAMESPACE

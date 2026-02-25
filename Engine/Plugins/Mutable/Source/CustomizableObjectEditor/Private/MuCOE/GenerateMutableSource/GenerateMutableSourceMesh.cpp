@@ -12,6 +12,7 @@
 #include "GenerateMutableSourceExternal.h"
 #include "GenerateMutableSourceImage.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
+#include "GenerateMutableSourceTransform.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/UnrealConversionUtils.h"
@@ -60,12 +61,14 @@
 #include "Hash/CityHash.h"
 #include "PackedNormal.h"
 #include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
+#include "MuCOE/Nodes/CONodeTransformWithBone.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeRemoveMesh.h"
 #include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransform.h"
+#include "MuT/NodeMeshTransformWithBone.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -3293,6 +3296,29 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 		
 		Result = RemoveNode;
+	}
+	
+	else if (const UCONodeTransformWithBone* TransformWithBoneNode = Cast<UCONodeTransformWithBone>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshTransformWithBone> TransformNode = new UE::Mutable::Private::NodeMeshTransformWithBone();
+		Result = TransformNode;
+
+		TransformNode->BoneName = *TransformWithBoneNode->BoneName;
+		TransformNode->ThresholdFactor = TransformWithBoneNode->ThresholdFactor;
+
+		const UEdGraphPin* SourceMeshPin = TransformWithBoneNode->BaseMeshPin.Get();
+		check(SourceMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SourceMeshPin))
+		{
+			TransformNode->Source = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
+		}
+		
+		const UEdGraphPin* TransformPin = TransformWithBoneNode->TransformPin.Get();
+		check(TransformPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TransformPin))
+		{
+			TransformNode->MatrixNode = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
+		}
 	}
 	
 	else if (const UCustomizableObjectNodeAnimationPose* TypedNode = Cast<UCustomizableObjectNodeAnimationPose>(Node))

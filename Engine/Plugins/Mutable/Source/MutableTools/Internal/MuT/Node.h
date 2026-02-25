@@ -45,6 +45,7 @@ namespace UE::Mutable::Private
 			MeshClipMorphPlane,
 			MeshClipWithMesh,
 			MeshRemoveMesh,
+			MeshTransformWithBone,
 			MeshApplyPose,
 			MeshVariation,
 			MeshReshape,

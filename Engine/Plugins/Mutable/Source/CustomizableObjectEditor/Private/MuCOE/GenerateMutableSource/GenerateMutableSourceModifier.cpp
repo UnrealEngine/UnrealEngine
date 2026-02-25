@@ -623,13 +623,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifierMeshTransformInMesh> TransformNode = new UE::Mutable::Private::NodeModifierMeshTransformInMesh();
 		Result = TransformNode;
 
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformMesh->GetTransformPin()))
+		const UEdGraphPin* TransformPin = TypedNodeTransformMesh->TransformMeshPin.Get();
+		check(TransformPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TransformPin))
 		{
 			TransformNode->MatrixNode = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
 		}
 
 		// If no bounding mesh is provided, we transform the entire mesh.
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformMesh->GetBoundingMeshPin()))
+		const UEdGraphPin* BoundingMeshPin = TypedNodeTransformMesh->BoundingMeshPin.Get();
+		check(BoundingMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*BoundingMeshPin))
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> BoundingMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
 
@@ -661,7 +665,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		TransformNode->BoneName = *TypedNodeTransformWithBone->BoneName;
 		TransformNode->ThresholdFactor = TypedNodeTransformWithBone->ThresholdFactor;
 
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformWithBone->GetTransformPin()))
+		const UEdGraphPin* TransformPin = TypedNodeTransformWithBone->TransformPin.Get();
+		check(TransformPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TransformPin))
 		{
 			TransformNode->MatrixNode = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
 		}

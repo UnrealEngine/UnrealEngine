@@ -6,6 +6,7 @@
 #include "ASTOpMeshMaskDiff.h"
 #include "ASTOpMeshRemoveMask.h"
 #include "ASTOpMeshSkeletalMeshBreak.h"
+#include "ASTOpMeshTransformWithBone.h"
 #include "Containers/Array.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Layout.h"
@@ -59,6 +60,7 @@
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshVariation.h"
 #include "MuT/NodeMeshSkeletalMeshBreak.h"
+#include "MuT/NodeMeshTransformWithBone.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
 
@@ -99,6 +101,7 @@ namespace UE::Mutable::Private
 		case Node::EType::MeshClipMorphPlane: Result = GenerateMesh_ClipMorphPlane(StaticOptions, InOptions, static_cast<const NodeMeshClipMorphPlane*>(Node)); break;
 		case Node::EType::MeshClipWithMesh: Result = GenerateMesh_ClipWithMesh(StaticOptions, InOptions, static_cast<const NodeMeshClipWithMesh*>(Node)); break;
 		case Node::EType::MeshRemoveMesh: Result = GenerateMesh_RemoveMesh(StaticOptions, InOptions, static_cast<const NodeMeshRemoveMesh*>(Node)); break;
+		case Node::EType::MeshTransformWithBone: Result = GenerateMesh_TransformWithBone(StaticOptions, InOptions, static_cast<const NodeMeshTransformWithBone*>(Node)); break;
 		case Node::EType::MeshApplyPose: Result = GenerateMesh_ApplyPose(StaticOptions, InOptions, static_cast<const NodeMeshApplyPose*>(Node)); break;
 		case Node::EType::MeshVariation: Result = GenerateMesh_Variation(StaticOptions, InOptions, static_cast<const NodeMeshVariation*>(Node)); break;
 		case Node::EType::MeshTable: Result = GenerateMesh_Table(StaticOptions, InOptions, static_cast<const NodeMeshTable*>(Node)); break;
@@ -1201,6 +1204,53 @@ namespace UE::Mutable::Private
 			UE::Tasks::Prerequisites( SourceTask, ClipTask )
 		);
     }
+
+	
+	FMeshTask CodeGenerator::GenerateMesh_TransformWithBone(const FMeshGenerationStaticOptions& InStaticOptions, FMeshOptionsTask InOptions, const NodeMeshTransformWithBone* InNode)
+	{
+		const NodeMeshTransformWithBone* TransformWithBoneNode = static_cast<const NodeMeshTransformWithBone*>(InNode);
+		const void* MessageContext = TransformWithBoneNode->GetMessageContext();
+		
+		if (!TransformWithBoneNode->Source)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh Transform with Bone source node is not set.", ELMT_ERROR, MessageContext);
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		if (!TransformWithBoneNode->MatrixNode)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh Transform with Bone transform matrix node is not set.", ELMT_ERROR, MessageContext);
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		// Generate the source mesh
+		FMeshTask MeshGenerationTask = GenerateMesh(InStaticOptions, InOptions, TransformWithBoneNode->Source);
+		
+		// Transform matrix.
+		FMatrixGenerationResult ChildResult;
+		GenerateMatrix(ChildResult, InStaticOptions, TransformWithBoneNode->MatrixNode);
+		Ptr<ASTOp> MatrixOp = ChildResult.op;
+		
+		return UE::Tasks::Launch(TEXT("MutableMeshTransformWithBone"),
+			[MeshGenerationTask, MatrixOp, BoneName = TransformWithBoneNode->BoneName, ThresholdFactor = TransformWithBoneNode->ThresholdFactor]() mutable
+			{
+				FMeshGenerationResult SourceMeshGenerationResults = MeshGenerationTask.GetResult();
+
+				Ptr<ASTOpMeshTransformWithBone> TransformOp = new ASTOpMeshTransformWithBone();
+				TransformOp->SourceMesh = SourceMeshGenerationResults.MeshOp;
+				TransformOp->Matrix = MatrixOp;
+				TransformOp->BoneName = BoneName;
+				TransformOp->ThresholdFactor = ThresholdFactor;
+
+				SourceMeshGenerationResults.MeshOp = TransformOp;
+
+				return SourceMeshGenerationResults;
+			},
+			UE::Tasks::Prerequisites(MeshGenerationTask)
+		);
+	}
 
 
 	FMeshTask CodeGenerator::GenerateMesh_RemoveMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshRemoveMesh* RemoveMeshNode)
