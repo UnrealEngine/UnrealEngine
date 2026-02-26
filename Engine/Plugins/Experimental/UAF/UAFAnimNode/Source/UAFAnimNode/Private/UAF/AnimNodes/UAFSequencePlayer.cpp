@@ -8,7 +8,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAFLogging.h"
 #include "EvaluationVM/EvaluationVM.h"
-#include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
+#include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFSequencePlayer)
 
@@ -34,34 +34,52 @@ namespace UE::UAF
 	{
 		Sequence = InData->Sequence;
 		bIsLooping = ShouldLoopSequence(Sequence, InData->LoopMode);
+
+		if (Sequence)
+		{
+			ExtractAnimOp = MakeShared<FAnimNextAnimSequenceKeyframeTask>();
+			SetPostAnimOp(ExtractAnimOp);
+		}
+		else
+		{
+			SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
+		}
 	}
 
 	FUAFSequencePlayer::FUAFSequencePlayer(const UAnimSequence* InSequence, EAnimAssetLoopMode InLoopMode)
 	{
 		Sequence = InSequence;
 		bIsLooping = ShouldLoopSequence(InSequence, InLoopMode);
+
+		if (Sequence)
+		{
+			ExtractAnimOp = MakeShared<FAnimNextAnimSequenceKeyframeTask>();
+			SetPostAnimOp(ExtractAnimOp);
+		}
+		else
+		{
+			SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
+		}
 	}
 
-	void FUAFSequencePlayer::Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime)
+	void FUAFSequencePlayer::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_SequenceController, FColor::Green);
 
 		if (Sequence)
 		{
+			const float DeltaTime = GraphContext.GetDeltaTime();
 			const float SequenceLength = Sequence->GetPlayLength();
 
 			DeltaTimeRecord.Set(CurrentTime, DeltaTime);
 			TimeAdvanceResult = FAnimationRuntime::AdvanceTime(bIsLooping, DeltaTime, CurrentTime, SequenceLength);
-	
-			FAnimNextAnimSequenceKeyframeTask Task;
-			Task.AnimSequence = Sequence;
-			Task.SampleTime = CurrentTime;
-			Task.bInterpolate = true;
-			Task.DeltaTimeRecord = DeltaTimeRecord;
-			Task.bLooping = bIsLooping;
-			Task.bExtractTrajectory = true;
 
-			Context.AppendTask(Task);
+			ExtractAnimOp->AnimSequence = Sequence;
+			ExtractAnimOp->SampleTime = CurrentTime;
+			ExtractAnimOp->bInterpolate = true;
+			ExtractAnimOp->DeltaTimeRecord = DeltaTimeRecord;
+			ExtractAnimOp->bLooping = bIsLooping;
+			ExtractAnimOp->bExtractTrajectory = true;
 		}
 	}
 
@@ -100,7 +118,7 @@ namespace UE::UAF
 		return Sequence ? Sequence->GetPlayLength() : 0.0f;
 	}
 
-	TSharedPtr<FUAFAnimNode> FUAFSequencePlayerData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	FUAFAnimNodePtr FUAFSequencePlayerData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
 		return MakeShared<FUAFSequencePlayer>(this);
 	}

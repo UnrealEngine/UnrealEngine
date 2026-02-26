@@ -3,13 +3,21 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EvaluationVM/EvaluationProgram.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 
 #define UE_API UAFANIMNODE_API
 
+struct FAnimNextEvaluationTask;
+
 namespace UE::UAF
 {
 	class FUAFAnimGraphUpdateContext;
+
+	// Smart pointer to an instance of FUAFAnimNode
+	// TODO: Can we use a custom deleter to avoid recursion during destruction?
+	// TODO: Does this need to be thread safe? We shouldn't be manipulating graphs from concurrent threads
+	using FUAFAnimNodePtr = TSharedPtr<class FUAFAnimNode>;
 
 	/**
 	 * FUAFAnimNode
@@ -21,17 +29,190 @@ namespace UE::UAF
 	public:
 		virtual ~FUAFAnimNode() = default;
 
-		// Called during the update pass
-		UE_API virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime);
+		// Returns the child at the specified index
+		const FUAFAnimNodePtr& GetChildAt(int32 ChildIndex) const;
+
+		// Returns the first child
+		const FUAFAnimNodePtr& GetFirstChild() const;
+
+		// Returns the number of children held by this node
+		int32 GetNumChildren() const;
+
+		// Returns whether or not this node holds children
+		bool HasChildren() const;
+
+		// Returns the list of children held by this node
+		const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& GetChildren() const;
+
+		// Returns the current total weight factoring in all inherited blend weights
+		float GetTotalWeight() const;
+
+		// Sets the total weight
+		void SetTotalWeight(float Weight);
+
+		// Returns whether or not we are blending out
+		bool IsBlendingOut() const;
+
+		// Sets whether or not we are blending out
+		void SetIsBlendingOut(bool bIsBlendingOut);
+
+		// Returns whether or not we are newly relevant
+		bool IsNewlyRelevant() const;
+
+		// Sets whether or not we are newly relevant
+		void SetIsNewlyRelevant(bool bIsNewlyRelevant);
+
+		// Returns the AnimOp to perform before our children evaluate theirs
+		const TSharedPtr<FAnimNextEvaluationTask>& GetPreAnimOp() const;
+
+		// Returns the AnimOp to perform after our children evaluate theirs
+		const TSharedPtr<FAnimNextEvaluationTask>& GetPostAnimOp() const;
 
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
 		template<typename InterfaceType> InterfaceType* GetInterface();
 		template<typename InterfaceType> const InterfaceType* GetInterface() const;
 		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id);
+
+	protected:
+		// Main update entry point for node instances
+		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
+		// Called during the update pass before children have been queued and traversed
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext);
+
+		// Main update entry point for node instances
+		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
+		// Called during the update pass after children have been queued and traversed
+		virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext);
+
+		// Adds a new child to this node and returns its index
+		UE_API int32 AddChild(FUAFAnimNodePtr&& Child);
+		UE_API int32 AddChild(const FUAFAnimNodePtr& Child);
+
+		// Removes the specified child
+		// Returns true on success if the child was found, false otherwise
+		UE_API bool RemoveChild(const FUAFAnimNodePtr& Child);
+
+		// Removes the child at the specified index
+		UE_API void RemoveChildAt(int32 ChildIndex);
+
+		// Sets the child at the specified index
+		UE_API void SetChildAt(const FUAFAnimNodePtr& Child, int32 ChildIndex);
+
+		// Sets the AnimOp to perform before our children evaluate theirs
+		void SetPreAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp);
+
+		// Sets the AnimOp to perform after our children evaluate theirs
+		void SetPostAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp);
+
+	private:
+		// An array of children owned by this node
+		// Note that children can be nullptr
+		TArray<FUAFAnimNodePtr, TInlineAllocator<2>> Children;
+
+		// The AnimOps to perform before and after our children evaluate theirs
+		TSharedPtr<FAnimNextEvaluationTask> PreAnimOp;
+		TSharedPtr<FAnimNextEvaluationTask> PostAnimOp;
+
+		// The current total weight factoring in all inherited blend weights
+		// Nodes with a single child will automatically propagate this value
+		float TotalWeight = 0.0f;
+
+		// Whether or not we are blending out
+		// Nodes with a single child will automatically propagate this value
+		bool bIsBlendingOut = false;
+
+		// Whether or not we are newly relevant
+		// Nodes with a single child will automatically propagate this value
+		bool bIsNewlyRelevant = true;
+
+		friend UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 	};
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
+
+	inline void FUAFAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	{
+	}
+
+	inline void FUAFAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	{
+	}
+
+	inline const FUAFAnimNodePtr& FUAFAnimNode::GetChildAt(int32 ChildIndex) const
+	{
+		return Children[ChildIndex];
+	}
+
+	inline const FUAFAnimNodePtr& FUAFAnimNode::GetFirstChild() const
+	{
+		return Children[0];
+	}
+
+	inline int32 FUAFAnimNode::GetNumChildren() const
+	{
+		return Children.Num();
+	}
+
+	inline bool FUAFAnimNode::HasChildren() const
+	{
+		return !Children.IsEmpty();
+	}
+
+	inline const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& FUAFAnimNode::GetChildren() const
+	{
+		return Children;
+	}
+
+	inline float FUAFAnimNode::GetTotalWeight() const
+	{
+		return TotalWeight;
+	}
+
+	inline void FUAFAnimNode::SetTotalWeight(float Weight)
+	{
+		TotalWeight = FMath::Clamp(Weight, 0.0f, 1.0f);
+	}
+
+	inline bool FUAFAnimNode::IsBlendingOut() const
+	{
+		return bIsBlendingOut;
+	}
+
+	inline void FUAFAnimNode::SetIsBlendingOut(bool bInIsBlendingOut)
+	{
+		bIsBlendingOut = bInIsBlendingOut;
+	}
+
+	inline bool FUAFAnimNode::IsNewlyRelevant() const
+	{
+		return bIsNewlyRelevant;
+	}
+
+	inline void FUAFAnimNode::SetIsNewlyRelevant(bool bInIsNewlyRelevant)
+	{
+		bIsNewlyRelevant = bInIsNewlyRelevant;
+	}
+
+	inline const TSharedPtr<FAnimNextEvaluationTask>& FUAFAnimNode::GetPreAnimOp() const
+	{
+		return PreAnimOp;
+	}
+
+	inline void FUAFAnimNode::SetPreAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp)
+	{
+		PreAnimOp = AnimOp;
+	}
+
+	inline const TSharedPtr<FAnimNextEvaluationTask>& FUAFAnimNode::GetPostAnimOp() const
+	{
+		return PostAnimOp;
+	}
+
+	inline void FUAFAnimNode::SetPostAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp)
+	{
+		PostAnimOp = AnimOp;
+	}
 
 	template<typename InterfaceType>
 	inline InterfaceType* FUAFAnimNode::GetInterface()

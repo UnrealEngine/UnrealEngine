@@ -20,15 +20,14 @@ struct FUAFPoseHistoryNode : public FUAFAnimNode
 	FUAFPoseHistoryNode() = default;
 	FUAFPoseHistoryNode(const FUAFPoseHistoryNodeData* InData, FUAFAnimGraphUpdateContext& Context);
 
-	virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime) override;
-
+	// FUAFAnimNode impl
+	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 private:
-
-	TSharedPtr<FUAFAnimNode> ChildNode;
 	FHistoryCollectorTrait::FInstanceData InstanceData;
 	
+	TSharedPtr<FAnimNextHistoryCollectorPreEvaluateTask> PreEvaluateAnimOp;
 	TSharedPtr<FAnimNextHistoryCollectorTask> PostEvaluateTask;
 	const FUAFPoseHistoryNodeData* Data = nullptr;
 };
@@ -54,7 +53,7 @@ struct FUAFPoseHistoryNodeData : public FUAFAnimNodeData
 	UPROPERTY(EditAnywhere, Category = "NodeData")
 	FAnimNextHistoryCollectorTraitSharedData Settings;
 
-	virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 };
 	

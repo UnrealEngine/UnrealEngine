@@ -6,7 +6,7 @@
 
 namespace UE::UAF
 {
-	TSharedPtr<FUAFAnimNode> FUAFTransitionNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context, TSharedPtr<FUAFAnimNode> Source, TSharedPtr<FUAFAnimNode> Target) const
+	FUAFAnimNodePtr FUAFTransitionNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const
 	{
 		ensureMsgf(false, TEXT("FUAFTransitionNodeData CreateInstance Unimplemented!!"));
 		return nullptr;

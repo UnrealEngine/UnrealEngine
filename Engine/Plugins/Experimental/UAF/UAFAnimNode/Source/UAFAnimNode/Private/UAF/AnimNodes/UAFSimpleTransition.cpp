@@ -2,70 +2,119 @@
 
 #include "UAF/AnimNodes/UAFSimpleTransition.h"
 
-#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFSimpleTransition)
 
 namespace UE::UAF
 {
-	
-	void FUAFSimpleTransitionInstance::Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime)
+	FUAFAnimNodePtr FUAFSimpleTransitionData::CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const
 	{
-		SCOPED_NAMED_EVENT(AnimNode_Update_UAFBasocTransitionNode, FColor::Blue);
-
-		TimeRemaining -= DeltaTime;
-
-		if (TimeRemaining <= 0.0f)
+		if (Duration <= 0.0f)
 		{
-			// if we had a special kind of shared ptr, in place of the normal TSharedPtr, we could actually prune ourselves automagically.
-			// AnimNodes would have to keep a list of Pointers to themselves (similar to the target of a weak pointer)
-			// and then when the transition completes we could set all the pointers to this transition to now point to the target controller instead.
-			Source = nullptr;
+			return Target;
+		}
 
-			if (Target)
-			{
-				Target->Update(Context, DeltaTime);
-				return;
-			}
+		return MakeShared<FUAFSimpleTransition>(Source, Target, Duration, BlendOption);
+	}
+
+	FUAFSimpleTransition::FUAFSimpleTransition(FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption)
+		: Duration(InDuration)
+		, BlendOption(InBlendOption)
+		, TimeRemaining(InDuration)
+	{
+		checkf(InSource || InTarget, TEXT("Must have a source and/or target to generate a transition"));
+
+		if (InSource && InTarget && InDuration > 0.0f)
+		{
+			AddChild(InSource);
+			AddChild(InTarget);
+
+			InSource->SetIsBlendingOut(true);
+
+			bHasNestedTransition = InSource->GetInterface<IUAFTransitionNode>() != nullptr;
+
+			BlendAnimOp = MakeShared<FAnimNextBlendTwoKeyframesTask>();
+			SetPostAnimOp(BlendAnimOp);
+		}
+		else if (InTarget)
+		{
+			// We only have a target or our duration is zero, we'll snap to it
+			AddChild(nullptr);
+			AddChild(InTarget);
+
+			Duration = 0.0f;
+			TimeRemaining = 0.0f;
 		}
 		else
 		{
-			if (Source)
-			{
-				// manual pruning of nested transitions that are complete
-    			if (IUAFTransitionNode* NestedTransition = Source->GetInterface<IUAFTransitionNode>())
-    			{
-    				if (NestedTransition->IsComplete())
-    				{
-    					Source = NestedTransition->GetTarget();
-    				}
-    			}
-    		
-				if (Source && Target)
-				{
-					Source->Update(Context, DeltaTime);
-					Target->Update(Context, DeltaTime);
+			// We have no target, we cannot transition meaningfully
+			// We do not track the source, we'll pop to the bind pose
+			AddChild(nullptr);
+			AddChild(nullptr);
 
-					float BlendWeight = 1.0 - TimeRemaining/Duration;
-					Context.AppendTask(FAnimNextBlendTwoKeyframesTask::Make(BlendWeight));
-					return;
-				}
-			}
+			SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
+
+			Duration = 0.0f;
+			TimeRemaining = 0.0f;
 		}
-	
-		Context.AppendTask(FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton());
 	}
 
-	void* FUAFSimpleTransitionInstance::GetInterface(FUAFAnimNodeInterfaceId Id)
+	void FUAFSimpleTransition::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	{
+		SCOPED_NAMED_EVENT(AnimNode_Update_UAFBasocTransitionNode, FColor::Blue);
+
+		if (!IsComplete())
+		{
+			const float CurrentWeight = GetTotalWeight();
+
+			TimeRemaining -= GraphContext.GetDeltaTime();
+
+			if (TimeRemaining <= 0.0f)
+			{
+				// Transition is done
+				TimeRemaining = 0.0f;
+
+				// Prune our source and stop blending
+				SetChildAt(nullptr, SourceChildIndex);
+				SetPostAnimOp(nullptr);
+			}
+			else
+			{
+				// Transition isn't done yet, continue to update our weights
+				if (bHasNestedTransition)
+				{
+					// If we have a nested transition as our source, prune it when it completes
+					const IUAFTransitionNode* NestedTransition = GetChildAt(SourceChildIndex)->GetInterface<IUAFTransitionNode>();
+					if (NestedTransition->IsComplete())
+					{
+						FUAFAnimNodePtr NewSource = NestedTransition->GetTarget();
+						SetChildAt(NewSource, SourceChildIndex);
+
+						bHasNestedTransition = NewSource->GetInterface<IUAFTransitionNode>() != nullptr;
+					}
+				}
+
+				const float SourceWeight = TimeRemaining / Duration;
+				const float TargetWeight = 1.0f - SourceWeight;
+
+				GetChildAt(SourceChildIndex)->SetTotalWeight(CurrentWeight * SourceWeight);
+				GetChildAt(TargetChildIndex)->SetTotalWeight(CurrentWeight * TargetWeight);
+
+				BlendAnimOp->InterpolationAlpha = TargetWeight;
+			}
+		}
+	}
+
+	void* FUAFSimpleTransition::GetInterface(FUAFAnimNodeInterfaceId Id)
 	{
 		if (Id == IUAFTransitionNode::InterfaceId)
 		{
 			return static_cast<IUAFTransitionNode*>(this);
 		}
 
-		if (Target)
+		if (const FUAFAnimNodePtr& Target = GetChildAt(TargetChildIndex))
 		{
 			return Target->GetInterface(Id);
 		}

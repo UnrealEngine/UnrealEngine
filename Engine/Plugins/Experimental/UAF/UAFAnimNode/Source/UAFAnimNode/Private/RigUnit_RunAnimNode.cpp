@@ -59,8 +59,7 @@ FRigUnit_RunAnimNode_Execute()
 	// This reduces churn internally by avoiding a chunk to be repeatedly allocated and freed as we push/pop marks
 	MemStack.Alloc(size_t(FPageAllocator::SmallPageSize) + 1, 16);
 
-	FEvaluationProgram EvaluationProgram;
-	FUAFAnimGraphUpdateContext Context(EvaluationProgram, ModuleContextData.GetObject(), &ModuleInstance);
+	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, ExecuteContext.GetDeltaTime());
 
 	if (WorkData.AnimNodeInstance == nullptr)
 	{
@@ -72,31 +71,29 @@ FRigUnit_RunAnimNode_Execute()
 
 	if (WorkData.AnimNodeInstance)
 	{
-		{
-			SCOPED_NAMED_EVENT(AnimNode_Update, FColor::Orange);
-			WorkData.AnimNodeInstance->Update(Context, ExecuteContext.GetDeltaTime());
-		}
+		FEvaluationProgram EvaluationProgram = UpdateGraph(Context, *WorkData.AnimNodeInstance);
 
+		TRACE_UAF_EVALUATIONPROGRAM_WITHOWNER(EvaluationProgram, ModuleInstance, ModuleInstance.GetObject());
+
+		// TODO: Once update pass is done, use AnimOps to compute our phase contributors, we'll need them for the next update
+		// TODO: Use AnimOps to compute our notifies
+
+		// Use AnimOps to compute our pose
 		{
-			SCOPED_NAMED_EVENT(AnimNode_ExecuteEvaluationProgram, FColor::Orange);
-			
-			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, nullptr, NAME_None, DesiredLOD);
-			
-			if (!EvaluationProgram.IsEmpty())
+			FUAFEvaluateValuesArgs EvaluateArgs(RefPose, DesiredLOD, EvaluationProgram);
+
+			if (UseAbstractSkeletonRuntime())
 			{
-				EvaluationProgram.Execute(EvaluationVM);
+				// By default, use the everything set
+				USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
+				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(*Skeleton);
 
-				TUniquePtr<FKeyframeState> EvaluatedKeyframe;
-				if (EvaluationVM.PopValue(KEYFRAME_STACK_NAME, EvaluatedKeyframe))
-				{
-					Result.LODPose.CopyFrom(EvaluatedKeyframe->Pose);
-					Result.Curves.CopyFrom(EvaluatedKeyframe->Curves);
-					Result.Attributes.CopyFrom(EvaluatedKeyframe->Attributes);
-				}
+				UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
 
-				TRACE_UAF_EVALUATIONPROGRAM_WITHOWNER(EvaluationProgram, ModuleInstance, ModuleInstance.GetObject());
+				EvaluateArgs.SetSkeletonSet(Binding, AttributeSet);
 			}
+
+			EvaluateValues(EvaluateArgs, Result);
 		}
 	}
-		
 }

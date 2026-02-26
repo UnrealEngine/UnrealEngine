@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
@@ -33,7 +34,7 @@ namespace UE::UAF
 		EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto;
 
 		// FUAFAnimNodeData impl
-		UE_API virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id) override;
 
 		// IAnimNodeDataHasAsset impl
@@ -43,11 +44,11 @@ namespace UE::UAF
 	// Anim node instance for playing an AnimSequence 
 	struct FUAFSequencePlayer : public FUAFAnimNode, public IUAFAnimNodeTimeline
 	{
-		explicit FUAFSequencePlayer(const FUAFSequencePlayerData* InData);
-		explicit FUAFSequencePlayer(const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto);
+		UE_API explicit FUAFSequencePlayer(const FUAFSequencePlayerData* InData);
+		UE_API explicit FUAFSequencePlayer(const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto);
 
 		// FUAFAnimNode impl
-		UE_API virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 		// IUAFAnimNodeTimeline
@@ -65,6 +66,8 @@ namespace UE::UAF
 		const UAnimSequence* Sequence = nullptr;
 		ETypeAdvanceAnim TimeAdvanceResult = ETAA_Default;
 		bool bIsLooping;
+
+		TSharedPtr<FAnimNextAnimSequenceKeyframeTask> ExtractAnimOp;
 	};
 }
 

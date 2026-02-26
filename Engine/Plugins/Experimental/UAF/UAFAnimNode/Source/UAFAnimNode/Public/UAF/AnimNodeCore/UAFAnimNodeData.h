@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDataInterfaceId.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
 
 #include "UAFAnimNodeData.generated.h"
 
@@ -11,9 +12,6 @@
 
 namespace UE::UAF
 {
-	class FUAFAnimGraphUpdateContext;
-	class FUAFAnimNode;
-
 	/**
 	 * FUAFAnimNodeData
 	 *
@@ -28,7 +26,7 @@ namespace UE::UAF
 		virtual ~FUAFAnimNodeData() = default;
 	
 		// Creates a new node instance based on the current node data
-		UE_API virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const;
+		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const;
 
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
 		template<typename InterfaceType> InterfaceType* GetInterface();

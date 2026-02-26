@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -23,10 +24,10 @@ namespace UE::UAF
 		virtual ~IUAFTransitionNode() = default;
 
 		// Returns the source node we are transitioning away from
-		virtual TSharedPtr<FUAFAnimNode> GetSource() const = 0;
+		virtual FUAFAnimNodePtr GetSource() const = 0;
 
 		// Returns the target node we are transitioning towards to
-		virtual TSharedPtr<FUAFAnimNode> GetTarget() const = 0;
+		virtual FUAFAnimNodePtr GetTarget() const = 0;
 
 		// Returns whether or not the transition has completed
 		virtual bool IsComplete() const = 0;

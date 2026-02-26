@@ -52,6 +52,10 @@ struct FRigUnit_RunAnimNode : public FRigUnit_AnimNextBase
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
 	FAnimNextGraphReferencePose ReferencePose;
 
+	// The name of the attribute set to execute with, if 'None' will include everything
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
+	FName AttributeSet;
+
 	// Pose result
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Output))
 	FAnimNextGraphLODPose Result;

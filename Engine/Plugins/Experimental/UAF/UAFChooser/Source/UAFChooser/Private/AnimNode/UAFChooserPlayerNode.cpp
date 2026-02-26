@@ -21,6 +21,15 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(const UUAFAnimChooserTable* InChoos
 {
 	EvaluationFrequency = InEvaluationFrequency;
 	Chooser = InChooser;
+
+	if (!Chooser)
+	{
+		// Without a chooser, we'll output the bind pose
+		SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
+	}
+
+	// Reserve a child entry
+	AddChild(nullptr);
 }
 
 FUAFChooserPlayerNode::FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context)
@@ -28,6 +37,15 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* In
 	EvaluationFrequency = InData->EvaluationFrequency;
 	Chooser = InData->Chooser;
 	Transition = InData->Transition;
+
+	if (!Chooser)
+	{
+		// Without a chooser, we'll output the bind pose
+		SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
+	}
+
+	// Reserve a child entry
+	AddChild(nullptr);
 }
 
 void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context)
@@ -37,11 +55,11 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 
 	FUAFChooserPlayerNodeSettings Settings;
 	ChooserContext.AddStructViewParam(FStructView::Make(Settings));
-	
+
 	// Add outer object, only for Debugging
 	ChooserContext.AddObjectParam(const_cast<UObject*>(Context.GetHostObject()));
 
-	if (ChildInstance)
+	if (const FUAFAnimNodePtr& Child = GetFirstChild())
 	{
 		if (CurrentSelectionObject)
 		{
@@ -55,7 +73,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 			}
 		}
 
-		if (const IUAFAnimNodeTimeline* Timeline = ChildInstance->GetInterface<IUAFAnimNodeTimeline>())
+		if (const IUAFAnimNodeTimeline* Timeline = Child->GetInterface<IUAFAnimNodeTimeline>())
 		{
 			// @TODO: This won't work well with blendspaces and Motion Matching.
 			Settings.PlayingAssetAccumulatedTime = Timeline->GetCurrentTime();
@@ -82,38 +100,42 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 				 (!FMath::IsNearlyEqual(CurrentStartTime, Settings.StartTime, Settings.MinDeltaTimeToForceBlendTo) && Settings.PlaybackRate == 0.0f) ||
 				 CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
 		{
-			TSharedPtr<FUAFAnimNode> NodeInstance;
+			FUAFAnimNodePtr TargetChild;
 			if (Settings.AnimNodeData)
 			{
-				NodeInstance = Settings.AnimNodeData->CreateInstance(Context);
+				TargetChild = Settings.AnimNodeData->CreateInstance(Context);
 			}
 			else
 			{
-				NodeInstance = FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(Result, Context);
+				TargetChild = FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(Result, Context);
 			}
 
-			if (ensure(NodeInstance))
+			if (ensure(TargetChild))
 			{
-				if (IUAFAnimNodeTimeline* Timeline = NodeInstance->GetInterface<IUAFAnimNodeTimeline>())
+				if (IUAFAnimNodeTimeline* Timeline = TargetChild->GetInterface<IUAFAnimNodeTimeline>())
 				{
 					// todo: move this to controller creation parameters
 					Timeline->SetCurrentTime(Settings.StartTime);
-				}	
+				}
 
-				if (ChildInstance)
+				if (const FUAFAnimNodePtr& SourceChild = GetFirstChild())
 				{
+					// We already had a child, transition to our new target
+					FUAFAnimNodePtr TransitionChild;
 					if (Transition.IsValid())
 					{
-						ChildInstance = Transition.Get().CreateInstance(Context, ChildInstance, NodeInstance);
+						TransitionChild = Transition.Get().CreateInstance(Context, SourceChild, TargetChild);
 					}
 					else
 					{
-						ChildInstance = MakeShared<FUAFSimpleTransitionInstance>(ChildInstance, NodeInstance, 0.1f, EAlphaBlendOption::Linear);
+						TransitionChild = MakeShared<FUAFSimpleTransition>(SourceChild, TargetChild, 0.1f, EAlphaBlendOption::Linear);
 					}
+
+					SetChildAt(TransitionChild, 0);
 				}
 				else
 				{
-					ChildInstance = NodeInstance;
+					SetChildAt(TargetChild, 0);
 				}
 
 				CurrentSelectionObject = Result;
@@ -127,62 +149,70 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 	}
 }
 
-void FUAFChooserPlayerNode::Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime)
+void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 {
 	SCOPED_NAMED_EVENT(AnimNode_ChooserPlayer_Update, FColor::Red);
-	if (Chooser)
+
+	if (!Chooser)
 	{
-		if (ChildInstance)
+		return;
+	}
+
+	const FUAFAnimNode* Child = GetFirstChild().Get();
+
+	if (Child != nullptr)
+	{
+		if (const IUAFTransitionNode* TransitionInstance = Child->GetInterface<IUAFTransitionNode>())
 		{
-			if(IUAFTransitionNode* TransitionInstance = ChildInstance->GetInterface<IUAFTransitionNode>())
+			if (TransitionInstance->IsComplete())
 			{
-				if (TransitionInstance->IsComplete())
-				{
-					ChildInstance = TransitionInstance->GetTarget();
-				}
+				// Our transition is complete, prune it
+				FUAFAnimNodePtr Target = TransitionInstance->GetTarget();
+				SetChildAt(Target, 0);
+
+				Child = Target.Get();
 			}
-		}
-	
-		if (ChildInstance == nullptr || EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
-		{
-			ChooseNewAnimation(Context);
-		}
-		else if (EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
-		{
-			if (IUAFAnimNodeTimeline* Timeline = ChildInstance->GetInterface<IUAFAnimNodeTimeline>())
-			{
-				if (Timeline->GetTimeAdvanceResult() == ETypeAdvanceAnim::ETAA_Looped)
-				{
-					ChooseNewAnimation(Context);
-				}
-			}
-		}
-	
-		if (ChildInstance)
-		{
-			ChildInstance->Update(Context, DeltaTime);
-		}
-		else
-		{
-			Context.AppendTask(FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton());
 		}
 	}
-	else
+
+	if (Child == nullptr || EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
 	{
-		Context.AppendTask(FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton());
+		ChooseNewAnimation(GraphContext);
+	}
+	else if (EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
+	{
+		if (const IUAFAnimNodeTimeline* Timeline = Child->GetInterface<IUAFAnimNodeTimeline>())
+		{
+			if (Timeline->GetTimeAdvanceResult() == ETypeAdvanceAnim::ETAA_Looped)
+			{
+				ChooseNewAnimation(GraphContext);
+			}
+		}
+	}
+
+	if (Child != nullptr)
+	{
+		// We have a valid child, we'll simply pass-through
+		SetPostAnimOp(nullptr);
+	}
+	else if (!GetPostAnimOp())
+	{
+		// We have no valid child, we'll output the bind pose
+		SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
 	}
 }
 
 void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id)
 {
-	if (ChildInstance)
+	if (const FUAFAnimNodePtr& Child = GetFirstChild())
 	{
-		return ChildInstance->GetInterface(Id);
+		return Child->GetInterface(Id);
 	}
+
 	return nullptr;
 }
 
-TSharedPtr<FUAFAnimNode> FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	if (EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate)
 	{

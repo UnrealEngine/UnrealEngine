@@ -13,14 +13,23 @@ namespace UE::UAF
 FUAFPoseHistoryNode::FUAFPoseHistoryNode(const FUAFPoseHistoryNodeData* InData, UE::UAF::FUAFAnimGraphUpdateContext& Context)
 	: Data(InData)
 {
-	PostEvaluateTask = MakeShared<FAnimNextHistoryCollectorTask>();
-	
 	if (ensure(InData))
 	{
 		if (InData->ChildNode.IsValid())
 		{
-			ChildNode = InData->ChildNode.Get().CreateInstance(Context);
+			if (FUAFAnimNodePtr Child = InData->ChildNode.Get().CreateInstance(Context))
+			{
+				AddChild(Child);
+			}
 		}
+	}
+
+	if (HasChildren())
+	{
+		PreEvaluateAnimOp = MakeShared<FAnimNextHistoryCollectorPreEvaluateTask>();
+		PostEvaluateTask = MakeShared<FAnimNextHistoryCollectorTask>();
+
+		PreEvaluateAnimOp->InstanceData = &InstanceData;
 
 		PostEvaluateTask->PoseHistory = InstanceData.PoseHistoryPtr.Get();
 		PostEvaluateTask->CollectedBones = InData->Settings.CollectedBones;
@@ -33,20 +42,28 @@ FUAFPoseHistoryNode::FUAFPoseHistoryNode(const FUAFPoseHistoryNodeData* InData, 
 #if WITH_EDITORONLY_DATA
 		PostEvaluateTask->AnimContext = Context.GetHostObject();
 #endif // WITH_EDITORONLY_DATA
+
+		SetPreAnimOp(PreEvaluateAnimOp);
+		SetPostAnimOp(PostEvaluateTask);
+	}
+	else
+	{
+		// We have no child, output the bind pose
+		SetPostAnimOp(MakeShared<FAnimNextPushReferenceKeyframeTask>());
 	}
 }
 
-void FUAFPoseHistoryNode::Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime)
+void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 {
 	SCOPED_NAMED_EVENT(AnimNode_Update_PoseHistory, FColor::Blue);
-	if (Data==nullptr)
+
+	if (Data == nullptr)
 	{
-		// this should never happen... but fallback TPose in case
-		Context.AppendTask(FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton());
+		// this should never happen...
 		return;
 	}
 
-	InstanceData.DeltaTime = DeltaTime;
+	InstanceData.DeltaTime = GraphContext.GetDeltaTime();
 
 	check(InstanceData.PoseHistoryPtr.IsValid());
 
@@ -54,51 +71,31 @@ void FUAFPoseHistoryNode::Update(FUAFAnimGraphUpdateContext& Context, float Delt
 	{
 		FTransformTrajectory TransformTrajectory;
 		// probably need a way to get a pointer to trajectory to avoid array copies
-		Context.GetVariablesOwner()->GetVariable(Data->Trajectory, TransformTrajectory);
+		GraphContext.GetVariablesOwner()->GetVariable(Data->Trajectory, TransformTrajectory);
 		InstanceData.PoseHistoryPtr->SetTrajectory(TransformTrajectory);
 	}
-
-	// pre-evaluate 
-	FAnimNextHistoryCollectorPreEvaluateTask PreEvaluateTask;
-	PreEvaluateTask.InstanceData = &InstanceData;
-	Context.AppendTask(PreEvaluateTask);
 
 	if (Data->PoseHistory.IsValid())
 	{
 		FPoseHistoryReference Reference;
 		Reference.PoseHistory = InstanceData.PoseHistoryPtr;
-		Context.GetVariablesOwner()->SetVariable(Data->PoseHistory, Reference);
-
+		GraphContext.GetVariablesOwner()->SetVariable(Data->PoseHistory, Reference);
 	}
 
-	if (ChildNode)
-	{
-		// update + evaluate child
-		ChildNode->Update(Context, DeltaTime);
-	}
-	else
-	{
-		// fallback T-Pose if child node is not valid
-		Context.AppendTask(FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton());
-	}
-
-	// post-evaluate
-    PostEvaluateTask->DeltaTime = DeltaTime;
-
-	Context.AppendTaskPtr(PostEvaluateTask);	
+	PostEvaluateTask->DeltaTime = GraphContext.GetDeltaTime();
 }
 
 void* FUAFPoseHistoryNode::GetInterface(UE::UAF::FUAFAnimNodeInterfaceId Id)
 {
-	if (ChildNode)
+	if (HasChildren())
 	{
-		return ChildNode->GetInterface(Id);
+		return GetChildAt(0)->GetInterface(Id);
 	}
 
 	return nullptr;
 }
 
-TSharedPtr<FUAFAnimNode> FUAFPoseHistoryNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFPoseHistoryNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return MakeShared<FUAFPoseHistoryNode>(this, Context);
 }

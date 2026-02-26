@@ -35,7 +35,7 @@ struct FUAFChooserPlayerNode : public FUAFAnimNode
 	UAFCHOOSER_API FUAFChooserPlayerNode(const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant);
 	UAFCHOOSER_API FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context);
 
-	UAFCHOOSER_API virtual void Update(FUAFAnimGraphUpdateContext& Context, float DeltaTime) override;
+	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 private:
@@ -51,7 +51,6 @@ private:
 	float CachedCurrentTime = 0;
 	const UUAFAnimChooserTable* Chooser = nullptr;
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
-	TSharedPtr<FUAFAnimNode> ChildInstance;
 	TInstancedStruct<FUAFTransitionNodeData> Transition;
 };
 
@@ -76,7 +75,7 @@ struct FUAFChooserPlayerNodeData : public FUAFAnimNodeData
 
 	UAFCHOOSER_API virtual UObject* GetAsset() const override { return Chooser; }
 
-	UAFCHOOSER_API virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	UAFCHOOSER_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId InterfaceId) override;
 };
 

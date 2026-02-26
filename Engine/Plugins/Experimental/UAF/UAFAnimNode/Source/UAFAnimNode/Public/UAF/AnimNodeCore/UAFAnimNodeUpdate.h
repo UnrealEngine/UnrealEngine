@@ -4,12 +4,24 @@
 
 #include "CoreMinimal.h"
 #include "EvaluationVM/EvaluationProgram.h"
+#include "LODPose.h"
 #include "UAFAssetInstance.h"
 
 #define UE_API UAFANIMNODE_API
 
+struct FAnimNextGraphLODPose;
+struct FRigUnit_RunAnimNode;
+class UAbstractSkeletonSetBinding;
+
 namespace UE::UAF
 {
+	namespace Private
+	{
+		struct FUAFUpdateNodeEntry;
+	}
+
+	class FUAFAnimNode;
+
 	/**
 	 * FUAFAnimGraphUpdateContext
 	 *
@@ -18,50 +30,84 @@ namespace UE::UAF
 	class FUAFAnimGraphUpdateContext
 	{
 	public:
-		FUAFAnimGraphUpdateContext(FEvaluationProgram& InEvaluationProgram, UObject* InHostObject, FUAFAssetInstance* InVariablesOwner);
+		UE_API FUAFAnimGraphUpdateContext(UObject* HostObject, FUAFAssetInstance* VariablesOwner, float DeltaTime);
 	
-		// Appends a new task into the evaluation program, tasks mutate state in the order they have been appended in
-		// This means that child nodes need to evaluate first, tasks will usually be appended in IEvaluate::PostEvaluate
-		// Tasks are moved into their final memory location, caller can allocate the task anywhere, it is no longer needed after this operation
-		// @see FEvaluationProgram, FEvaluationTask, FEvaluationVM
-		template<class TaskType>
-		void AppendTask(TaskType&& Task);
-
-		template<class TaskType>
-		void AppendTaskPtr(const TSharedPtr<TaskType>& TaskPtr);
-	
+		// Returns the UAF asset that owns the shared variables
 		FUAFAssetInstance* GetVariablesOwner();
 
+		// Returns the object that hosts the current graph
 		UObject* GetHostObject();
+
+		// Returns how much time should the update pass advance by
+		float GetDeltaTime() const;
 	
 	private:
-		UObject* HostObject;
-		FUAFAssetInstance* VariablesOwner;
+		UObject* HostObject = nullptr;
+		FUAFAssetInstance* VariablesOwner = nullptr;
 
-		FEvaluationProgram& EvaluationProgram;
+		float DeltaTime = 0.0f;
+
+		friend UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 	};
+
+	// Updates the specified animation graph and advances time forward
+	// This populates a list of AnimOps
+	UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+
+	// Encapsulates a phase synchronization contributor
+	struct FUAFSyncContributor
+	{
+		// TODO
+	};
+
+	// Evaluates the specified AnimOps to produce a list of phase synchronization contributors
+	UE_API TArray<FUAFSyncContributor> EvaluateSyncContributors(const FEvaluationProgram& EvaluationProgram);
+
+	// Encapsulates a UAF notify
+	struct FUAFNotify
+	{
+		// TODO
+	};
+
+	// Evaluates the specified AnimOps to produce a list of notifies
+	UE_API TArray<FUAFNotify> EvaluateNotifies(const FEvaluationProgram& EvaluationProgram);
+
+	class FUAFEvaluateValuesArgs
+	{
+	public:
+		UE_API FUAFEvaluateValuesArgs(const FReferencePose& ReferencePose, int32 LOD, const FEvaluationProgram& EvaluationProgram);
+
+		const FEvaluationProgram& GetEvaluationProgram() const { return EvaluationProgram; }
+		const FReferencePose& GetReferencePose() const { return ReferencePose; }
+		int32 GetLOD() const { return LOD; }
+
+		// Only set if the new abstract skeleton runtime is enabled
+		UAbstractSkeletonSetBinding* GetSkeletonSetBinding() const { return SkeletonSetBinding; }
+		FName GetSkeletonSetName() const { return SkeletonSetName; }
+
+	private:
+		void SetSkeletonSet(UAbstractSkeletonSetBinding* InSkeletonSetBinding, FName InSkeletonSetName)
+		{
+			SkeletonSetBinding = InSkeletonSetBinding;
+			SkeletonSetName = InSkeletonSetName;
+		}
+
+		const FReferencePose& ReferencePose;
+		const FEvaluationProgram& EvaluationProgram;
+
+		UAbstractSkeletonSetBinding* SkeletonSetBinding = nullptr;
+		FName SkeletonSetName;
+
+		int32 LOD = 0;
+
+		friend FRigUnit_RunAnimNode;
+	};
+
+	// Evaluates the specified AnimOps to produce our value bundle (pose, curves, attributes, etc)
+	UE_API void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
-
-	inline FUAFAnimGraphUpdateContext::FUAFAnimGraphUpdateContext(FEvaluationProgram& InEvaluationProgram, UObject* InHostObject, FUAFAssetInstance* InVariablesOwner)
-		: HostObject(InHostObject)
-		, VariablesOwner(InVariablesOwner)
-		, EvaluationProgram(InEvaluationProgram)
-	{
-	}
-
-	template<class TaskType>
-	inline void FUAFAnimGraphUpdateContext::AppendTask(TaskType&& Task)
-	{
-		EvaluationProgram.AppendTask(MoveTemp(Task));
-	}
-
-	template<class TaskType>
-	inline void FUAFAnimGraphUpdateContext::AppendTaskPtr(const TSharedPtr<TaskType>& TaskPtr)
-	{
-		EvaluationProgram.AppendTaskPtr(TaskPtr);
-	}
 
 	inline FUAFAssetInstance* FUAFAnimGraphUpdateContext::GetVariablesOwner()
 	{
@@ -71,6 +117,11 @@ namespace UE::UAF
 	inline UObject* FUAFAnimGraphUpdateContext::GetHostObject()
 	{
 		return HostObject;
+	}
+
+	inline float FUAFAnimGraphUpdateContext::GetDeltaTime() const
+	{
+		return DeltaTime;
 	}
 }
 

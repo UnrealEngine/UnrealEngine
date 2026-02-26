@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
 
 #include "UAFTransitionNodeData.generated.h"
 
@@ -10,9 +11,6 @@
 
 namespace UE::UAF
 {
-	class FUAFAnimGraphUpdateContext;
-	class FUAFAnimNode;
-
 	/**
 	 * FUAFTransitionNodeData
 	 *
@@ -25,7 +23,7 @@ namespace UE::UAF
 
 		virtual ~FUAFTransitionNodeData() = default;
 
-		UE_API virtual TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context, TSharedPtr<FUAFAnimNode> Source, TSharedPtr<FUAFAnimNode> Target) const;
+		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const;
 	};
 }
 
