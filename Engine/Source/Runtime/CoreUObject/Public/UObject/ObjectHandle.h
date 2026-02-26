@@ -709,7 +709,7 @@ namespace UE::CoreUObject::Private
 		{
 			Handle = MakeObjectHandle(ResolvedObject);
 		}
-
+		UE::RemoteObject::Handle::TouchResidentObject(ResolvedObject);
 		return ResolvedObject;
 #else
 		return ReadObjectHandlePointerNoCheck(Handle);
