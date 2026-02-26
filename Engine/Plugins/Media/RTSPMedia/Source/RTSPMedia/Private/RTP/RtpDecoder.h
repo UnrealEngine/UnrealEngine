@@ -1,0 +1,122 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "RtspMediaDefaults.h"
+
+#include "RtpPacket.h"
+
+#include "Containers/Queue.h"
+#include "CoreMinimal.h"
+#include "ElectraDecodersPlatformResources.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+#include "MediaSamples.h"
+#include "Misc/Variant.h"
+#include "Templates/SharedPointer.h"
+
+class IElectraDecoder;
+class IElectraDecoderBitstreamProcessor;
+class IElectraCodecFactory;
+class IElectraDecoderVideoOutput;
+class FElectraTextureSample;
+class FElectraTextureSamplePool;
+class FMediaSamples;
+class FRtpH264Depacketizer;
+
+struct FSdpSession;
+
+// Provides Width and Height, executed on the decoder thread.
+DECLARE_DELEGATE_TwoParams(FOnVideoDimensions, int32, int32);
+
+DECLARE_DELEGATE(FOnDecoderError);
+
+/**
+ * Uses a dedicated worker thread for:
+ * - Depacketizing H.264 NAL units
+ * - H.264 Decoder execution
+ *
+ * The Initialize, Start and Shutdown methods are all expected to be called from the game thread.
+ * EnqueuePacket is expected to be called from the RtspClient worker thread to avoid
+ * a hop to the game thread in order to minimise latency.
+ */
+class FRtpDecoder : public FRunnable
+{
+public:
+	FRtpDecoder();
+	virtual ~FRtpDecoder();
+	
+	bool Initialize(
+		FMediaSamples* InSamples,
+		const FSdpSession& InSession,
+		int64 InMaxFragmentBufferSize,
+		int64 InDecoderBufferSize,
+		uint32 InDecoderPollIntervalMs);
+	
+	bool Start();
+	void Shutdown();
+	void EnqueuePacket(FRtpPacket InPacket);
+
+	double GetFrameRate() const;
+
+	FOnVideoDimensions OnVideoDimensions;
+	FOnDecoderError OnDecoderError;
+
+protected:
+	// ~FRunnable Start
+	virtual bool Init() override;
+	virtual uint32 Run() override;
+	virtual void Stop() override;
+	// ~FRunnable Stop
+
+private:
+
+	bool CreateElectraDecoder(const TArray<uint8>& InSequenceParameterSet, const TArray<uint8>& InPictureParameterSet);
+	void HandleOnH264NalUnit(TArray<uint8> InNalUnit, uint32 InTimestamp, bool bIsIDRFrame, bool bIsMarkerBitSet, bool bIsSlice);
+	void PollDecodedOutput();
+	
+	void ResetFrameBuffer();
+	void ResetPlatformVideoResource();
+
+	TQueue<FRtpPacket, EQueueMode::Spsc> Queue;
+
+	// Thread Management
+	std::atomic<bool> bStopping;
+	TUniquePtr<FRunnableThread> Thread;
+	FEvent* WaitEvent;
+
+	// Decoding Tools
+	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> BitstreamProcessor;
+	TSharedPtr<IElectraCodecFactory> CodecFactory;
+	TSharedPtr<IElectraDecoder> ElectraDecoder;
+	TUniquePtr<FRtpH264Depacketizer> H264Depacketizer;
+
+	// Decoding Configuration
+	TArray<uint8> SequenceParameterSet;
+	TArray<uint8> PictureParameterSet;
+	TMap<FString, FVariant> CodecOptions;
+	int64 MaxFragmentBufferSize = RtspMedia::Default::MaxFragmentBufferSizeBytes;
+	int64 DecoderBufferSize = RtspMedia::Default::DecoderBufferSize;
+	uint32 DecoderPollIntervalMs = RtspMedia::Default::DecoderPollIntervalMs;
+
+	// Decoding State
+	uint32 CurrentFrameTimestamp = 0;
+	TArray<uint8> FrameBuffer;
+	TUniquePtr<FSdpSession> SdpSession;
+	uint32 VideoClockRate = 90000;
+	bool bWaitForIDRFrame = true;
+
+	// Texture Sample Generation
+	int32 CurrentVideoWidth = 0;
+	int32 CurrentVideoHeight = 0;
+	FTimespan LastPresentationTimestamp;
+	FElectraDecodersPlatformResources::IDecoderPlatformResource* PlatformResource = nullptr;
+	TUniquePtr<FElectraTextureSamplePool> TextureSamplePool;
+	int64 FrameDurationTicks = 333333;
+	FMediaSamples* Samples = nullptr;
+	
+	// Frame rate will be updated on the decoder thread and read by the game thread for UI display
+	std::atomic<double> FrameRate;
+	double LastFrameRateUpdate = 0.0;
+	int32 NumFramesSinceLastUpdate = 0;
+};

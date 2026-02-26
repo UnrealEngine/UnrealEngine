@@ -110217,6 +110217,8 @@
     <File Name="Engine/Plugins/Media/PixelStreaming2/Source/ThirdParty/EpicRtc/Lib/Linux/x86_64/Release/libepicrtc.a" Hash="ae04f6562b183a56707f341297ea244c183213d6" />
     <File Name="Engine/Plugins/Media/PixelStreaming2/Source/ThirdParty/EpicRtc/Lib/Mac/Release/libepicrtc.a" Hash="16ab11ee718f45079a338136c19da624ff0c3db7" IsExecutable="true" />
     <File Name="Engine/Plugins/Media/PixelStreaming2/Source/ThirdParty/EpicRtc/Lib/Windows/x86_64/Release/libepicrtc.lib" Hash="8ea1ca3219375a0f149fd9af97acec8d52020245" />
+    <File Name="Engine/Plugins/Media/RTSPMedia/Content/Editor/Icons/RtspMediaSource_16.svg" Hash="ef10cbf5b5d15cedd9bee29ae475a2c302af0ef8" />
+    <File Name="Engine/Plugins/Media/RTSPMedia/Content/Editor/Icons/RtspMediaSource_64.svg" Hash="5dcb53746c1ce0b4659264f88d0adcb403f2b2ef" />
     <File Name="Engine/Plugins/Media/TimecodeSynchronizer/Content/Editor/Icons/Icon_Stop_40x.png" Hash="c1346aca8e29d1fa43d53aa8d92eb933b9f594e1" />
     <File Name="Engine/Plugins/Media/TimecodeSynchronizer/Content/Editor/Icons/Icon_SynchronizationWidget_20x.png" Hash="8adc458be81804530ddab90cb5bae4b2f3bfc986" />
     <File Name="Engine/Plugins/Media/TimecodeSynchronizer/Content/Editor/Icons/Icon_Synchronized_40x.png" Hash="7d6800e208ce66f2f50d6931903d9046f37d113d" />
