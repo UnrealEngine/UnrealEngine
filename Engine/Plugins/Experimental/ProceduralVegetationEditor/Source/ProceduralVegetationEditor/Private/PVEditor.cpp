@@ -449,7 +449,10 @@ void FPVEditor::ChangeNodeInspection(UPCGNode* InNode)
 
 		NodeBeingInspected = InNode;
 
-		SetNodeInspected(GetEditorNodeFromPCGNode(NodeBeingInspected), true);
+		if(UPCGEditorGraphNodeBase* EditorNode = GetEditorNodeFromPCGNode(NodeBeingInspected))
+		{
+			SetNodeInspected(EditorNode, true);	
+		}
 	}
 }
 
@@ -482,17 +485,22 @@ UPCGNode* FPVEditor::GetFirstSelectedNode()
 
 UPCGEditorGraphNodeBase* FPVEditor::GetEditorNodeFromPCGNode(const UPCGNode* InPCGNode) const
 {
-	const TObjectPtr<UEdGraphNode>* EdGraphNode = GetMainEditorGraph()->Nodes.FindByPredicate(
-		[&](UEdGraphNode* GraphNode)
-			{
-				const UPCGEditorGraphNodeBase* PCGEdGraphNode = Cast<UPCGEditorGraphNodeBase>(GraphNode);
-				return PCGEdGraphNode
-					? PCGEdGraphNode->GetPCGNode() == InPCGNode
-					: false;
-			});
-	return EdGraphNode
-		? CastChecked<UPCGEditorGraphNodeBase>(*EdGraphNode)
-		: nullptr;
+	if (UPCGEditorGraph* FocusedGraph = GetFocusedEditorGraph())
+	{
+		const TObjectPtr<UEdGraphNode>* EdGraphNode = FocusedGraph->Nodes.FindByPredicate
+		(
+			[&](UEdGraphNode* GraphNode)
+				{
+					const UPCGEditorGraphNodeBase* PCGEdGraphNode = Cast<UPCGEditorGraphNodeBase>(GraphNode);
+					return PCGEdGraphNode
+						? PCGEdGraphNode->GetPCGNode() == InPCGNode
+						: false;
+				});
+		
+		return EdGraphNode ? CastChecked<UPCGEditorGraphNodeBase>(*EdGraphNode) : nullptr;	
+	}
+	
+	return nullptr;
 }
 
 
