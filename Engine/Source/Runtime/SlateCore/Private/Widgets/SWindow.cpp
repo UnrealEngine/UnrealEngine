@@ -1925,26 +1925,22 @@ bool PointWithinSlateRect(const FVector2f& Point, const FSlateRect& Rect)
 
 EWindowZone::Type SWindow::GetCurrentWindowZone(UE::Slate::FDeprecateVector2DParameter LocalMousePosition)
 {
-	const bool bIsFullscreenMode = GetWindowMode() == EWindowMode::WindowedFullscreen || GetWindowMode() == EWindowMode::Fullscreen;
-	const bool bIsBorderlessGameWindow = Type == EWindowType::GameWindow && !bHasOSWindowBorder;
-
 	const float WindowDPIScale = FSlateApplicationBase::Get().GetApplicationScale() * (NativeWindow.IsValid() ? GetDPIScaleFactor() : 1.0f);
 
 	const FMargin DPIScaledResizeBorder = UserResizeBorder * WindowDPIScale;
 
-	const bool bIsCursorVisible = FSlateApplicationBase::Get().GetPlatformCursor()->GetType() != EMouseCursor::None;
-
-	// Don't allow position/resizing of window while in fullscreen mode by ignoring Title Bar/Border Zones
-	if ( (bIsFullscreenMode && !bIsBorderlessGameWindow) || !bIsCursorVisible )
+	if (FSlateApplicationBase::Get().GetPlatformCursor()->GetType() == EMouseCursor::None)
 	{
 		return EWindowZone::ClientArea;
 	}
-	else if(LocalMousePosition.X >= 0 && LocalMousePosition.X < Size.X &&
-			LocalMousePosition.Y >= 0 && LocalMousePosition.Y < Size.Y)
+	if (LocalMousePosition.X >= 0 && LocalMousePosition.X < Size.X && LocalMousePosition.Y >= 0 && LocalMousePosition.Y < Size.Y)
 	{
 		int32 Row = 1;
 		int32 Col = 1;
-		if (SizingRule == ESizingRule::UserSized && !bIsFullscreenMode && !NativeWindow->IsMaximized())
+		EWindowMode::Type Mode = GetWindowMode();
+		const bool bFullscreen = Mode == EWindowMode::Fullscreen || Mode == EWindowMode::WindowedFullscreen;
+		const bool bResizable = SizingRule == ESizingRule::UserSized && !bFullscreen && !NativeWindow->IsMaximized();
+		if (bResizable)
 		{
 			if (LocalMousePosition.X < (DPIScaledResizeBorder.Left + 5))
 			{
@@ -1989,11 +1985,13 @@ EWindowZone::Type SWindow::GetCurrentWindowZone(UE::Slate::FDeprecateVector2DPar
 		if (InZone == EWindowZone::ClientArea)
 		{
 			// Hittest to see if the widget under the mouse should be treated as a title bar (i.e. should move the window)
-			FWidgetPath HitTestResults = FSlateApplicationBase::Get().GetHitTesting().LocateWidgetInWindow(FSlateApplicationBase::Get().GetCursorPos(), SharedThis(this), false, INDEX_NONE);
+			constexpr bool bIgnoreEnabledStatus = false;
+			FWidgetPath HitTestResults = FSlateApplicationBase::Get().GetHitTesting()
+				.LocateWidgetInWindow(GetPositionInScreen() + LocalMousePosition, SharedThis(this), bIgnoreEnabledStatus, INDEX_NONE);
 			if( HitTestResults.Widgets.Num() > 0 )
 			{
 				const EWindowZone::Type ZoneOverride = HitTestResults.Widgets.Last().Widget->GetWindowZoneOverride();
-				if( ZoneOverride != EWindowZone::Unspecified )
+				if (ZoneOverride != EWindowZone::Unspecified && (bResizable || !EWindowZone::IsBorder(ZoneOverride)))
 				{
 					// The widget overrode the window zone
 					InZone = ZoneOverride;

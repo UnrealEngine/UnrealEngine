@@ -86,15 +86,18 @@ namespace EWindowZone
 	enum Type
 	{
 		NotInWindow			= 0,
-		TopLeftBorder		= 1,
-		TopBorder			= 2,
-		TopRightBorder		= 3,
-		LeftBorder			= 4,
-		ClientArea			= 5,
+		ClientArea			= 1,
+
+		// IsBorder below assumes these are contiguous in this order
+		TopLeftBorder		= 2,
+		TopBorder			= 3,
+		TopRightBorder		= 4,
+		LeftBorder			= 5,
 		RightBorder			= 6,
 		BottomLeftBorder	= 7,
 		BottomBorder		= 8,
 		BottomRightBorder	= 9,
+
 		TitleBar			= 10,
 		MinimizeButton		= 11,
 		MaximizeButton		= 12,
@@ -104,6 +107,11 @@ namespace EWindowZone
 		/** No zone specified */
 		Unspecified	= 0,
 	};
+
+	inline bool IsBorder(Type Zone)
+	{
+		return Zone >= TopLeftBorder && Zone <= BottomRightBorder;
+	}
 }
 
 

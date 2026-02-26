@@ -1017,13 +1017,6 @@ void FSlateUser::LockCursorInternal(const FWidgetPath& WidgetPath)
 		LastComputedLockBounds = SlateClipRect;
 		LockingWidgetPath = WidgetPath;
 
-		// Generate a screen space clip rect based on the widget's geometry
-#if PLATFORM_DESKTOP
-		const bool bIsBorderlessGameWindow = NativeWindow->IsDefinitionValid() && NativeWindow->GetDefinition().Type == EWindowType::GameWindow && !NativeWindow->GetDefinition().HasOSWindowBorder;
-		const int32 ClipRectAdjustment = bIsBorderlessGameWindow ? 0 : 1;
-#else
-		const int32 ClipRectAdjustment = 0;
-#endif
 		// Screen space mapping scales everything. When viewport resolution doesn't match platform resolution, 
 		// this causes offset cursor hit-tests in fullscreen. Correct when capturing mouse as viewport widget may be smaller than screen in pixels.
 		if (FSlateApplication::Get().GetTransformFullscreenMouseInput() && !GIsEditor && NativeWindow->GetWindowMode() == EWindowMode::Fullscreen)
@@ -1038,13 +1031,14 @@ void FSlateUser::LockCursorInternal(const FWidgetPath& WidgetPath)
 			SlateClipRect.Bottom /= DisplayDistortion.Y;
 		}
 
-		// Note: We round the upper left coordinate of the clip rect so we guarantee the rect is inside the geometry of the widget.  If we truncated when there is a half pixel we would cause the clip
-		// rect to be half a pixel larger than the geometry and cause the mouse to go outside of the geometry.
+		// Note: Slate uses floating point bounds, but the cursor needs integers. Round the clip rect inwardly, to guarantee it remains inside the
+		// widget.  Truncating the left and/or top would cause the clip rect to fall outside the geometry in cases where the widget's left/top
+		// coordinates are fractional.
 		RECT ClipRect;
-		ClipRect.left = FMath::RoundToInt(SlateClipRect.Left + ClipRectAdjustment);
-		ClipRect.top = FMath::RoundToInt(SlateClipRect.Top + ClipRectAdjustment);
-		ClipRect.right = FMath::TruncToInt(SlateClipRect.Right - ClipRectAdjustment);
-		ClipRect.bottom = FMath::TruncToInt(SlateClipRect.Bottom - ClipRectAdjustment);
+		ClipRect.left = FMath::RoundToPositiveInfinity(SlateClipRect.Left);
+		ClipRect.top = FMath::RoundToPositiveInfinity(SlateClipRect.Top);
+		ClipRect.right = FMath::RoundToNegativeInfinity(SlateClipRect.Right);
+		ClipRect.bottom = FMath::RoundToNegativeInfinity(SlateClipRect.Bottom);
 
 		// Lock the cursor to the widget
 		Cursor->Lock(&ClipRect);
