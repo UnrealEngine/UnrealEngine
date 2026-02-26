@@ -4,8 +4,13 @@
 #include "../SceneTextureParameters.ush"
 #include "LumenReflectionCommon.ush"
 #include "LumenReflectionDenoiserCommon.ush"
+
 #if PERMUTATION_DEBUG
 	#include "../ShaderPrint.ush"
+	#define FontValue FontWhite
+	#define FontSelected FontRed
+	#define FontTitle FontEmerald
+	#define FontBackground float4(0, 0, 0, 0.25f)
 #endif
 
 Texture2D VelocityTexture;
@@ -267,7 +272,7 @@ void LumenReflectionDenoiserTemporalCS(
 #if PERMUTATION_DEBUG
 	int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction : -1;
 	Debug.bActive = all(Coord.SvPosition == DebugScreenCoord);
-	Debug.Context = InitShaderPrintContext(true, float2(0.6, 0.05));
+	Debug.Context = InitShaderPrintContext(true, float2(0.7, 0.05));
 #endif
 
 	// Load resolved specular neighborhood into shared memory
@@ -342,7 +347,7 @@ void LumenReflectionDenoiserTemporalCS(
 			#if PERMUTATION_DEBUG
 			if (Debug.bActive)
 			{
-				Print(Debug.Context, TEXT("TemporalAccumulation"));
+				Print(Debug.Context, TEXT("TemporalAccumulation"), FontTitle);
 				Newline(Debug.Context);
 				PrintLineN(Debug.Context, ClosureIndex);
 				Print(Debug.Context, TEXT("ScreenCoord: "));
@@ -487,6 +492,18 @@ void LumenReflectionDenoiserTemporalCS(
 
 					// #lumen_todo: figure out how to clamp second moment without breaking temporal variance accumulation
 					LightingHistory.Specular = LumenYCoCgToRGB(ClampedHistoryLighting);
+
+					#if PERMUTATION_DEBUG
+					if (Debug.bActive)
+					{
+						Newline(Debug.Context);
+						Print(Debug.Context, TEXT("Neighborhood Center: "));
+						Print(Debug.Context, SpecularNeighborhood.Center);
+						Newline(Debug.Context);
+						Print(Debug.Context, TEXT("Neighborhood Extent: "));
+						Print(Debug.Context, SpecularNeighborhood.Extent);
+					}
+					#endif
 				}
 
 				// Speedup accumulation if preferred history isn't available
@@ -529,16 +546,18 @@ void LumenReflectionDenoiserTemporalCS(
 		{
 			Newline(Debug.Context);
 			Print(Debug.Context, TEXT("NumFramesAccumulated: "));
-			Print(Debug.Context, NumFramesAccumulated);
+			Print(Debug.Context, NumFramesAccumulated, FontValue);
 			Newline(Debug.Context);
 			Print(Debug.Context, TEXT("Specular Second Moment: "));
-			Print(Debug.Context, SpecularSecondMoment);
+			Print(Debug.Context, SpecularSecondMoment, FontValue);
 			Newline(Debug.Context);
 			Print(Debug.Context, TEXT("Specular Lighting: "));
-			Print(Debug.Context, SpecularLighting);
+			Print(Debug.Context, SpecularLighting, FontValue);
 			Newline(Debug.Context);
 			Print(Debug.Context, TEXT("Luminance: "));
-			Print(Debug.Context, Luminance(SpecularLighting));
+			Print(Debug.Context, Luminance(SpecularLighting), FontValue);
+
+			AddTextBackground(Debug.Context, FontBackground);
 		}
 		#endif
 

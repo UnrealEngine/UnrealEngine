@@ -5,8 +5,13 @@
 #include "LumenReflectionCommon.ush"
 #include "LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
+
 #if DEBUG_MODE
 	#include "../ShaderPrint.ush"
+	#define FontValue FontWhite
+	#define FontSelected FontRed
+	#define FontTitle FontEmerald
+	#define FontBackground float4(0, 0, 0, 0.25f)
 #endif
 
 RWTexture2DArray<float3> RWSpecularIndirect;
@@ -81,19 +86,19 @@ void LumenReflectionResolveCS(
 #if DEBUG_MODE
 	int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction : -1;
 	bool bDebug = all(Coord.SvPosition == DebugScreenCoord);
-	FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.2, 0.05));
+	FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.05, 0.05));
 #endif
 
 	#if DEBUG_MODE
 	if (bDebug)
 	{
-		Print(Context, TEXT("ReflectionsResolve"));
+		Print(Context, TEXT("ReflectionsResolve"), FontTitle);
 		Newline(Context);
-		Print(Context, TEXT("ScreenCoord: "));
+		Print(Context, TEXT("ScreenCoord   : "));
+		Print(Context, Coord.SvPosition, FontValue);
 		Newline(Context);
-		Print(Context, Coord.SvPosition);
-		Newline(Context);
-		PrintLineN(Context, ClosureIndex);
+		Print(Context, TEXT("ClosureIndex  : "));
+		Print(Context, ClosureIndex, FontValue);
 	}
 	#endif
 
@@ -635,6 +640,8 @@ void LumenReflectionResolveCS(
 			Newline(Context);
 			Print(Context, TEXT("ReflectionLighting: "));
 			Print(Context, Center.Lighting);
+
+			AddTextBackground(Context, FontBackground);
 		}
 		#endif
 	}

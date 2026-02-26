@@ -4,8 +4,13 @@
 #include "../SceneTextureParameters.ush"
 #include "LumenReflectionCommon.ush"
 #include "LumenReflectionDenoiserCommon.ush"
+
 #if DEBUG_MODE
 	#include "../ShaderPrint.ush"
+	#define FontValue FontWhite
+	#define FontSelected FontRed
+	#define FontTitle FontEmerald
+	#define FontBackground float4(0, 0, 0, 0.25f)
 #endif
 
 Texture2DArray<float4> SpecularLightingAndSecondMomentTexture;
@@ -60,7 +65,7 @@ void LumenReflectionDenoiserSpatialCS(
 #if DEBUG_MODE
 	int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction : -1;
 	bool bDebug = all(Coord.SvPosition == DebugScreenCoord);
-	FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.55, 0.7));
+	FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.7, 0.7));
 #endif
 
 	float4 CenterSpecularLightingAndSecondMoment = RGBAToDenoiserSpace(SpecularLightingAndSecondMomentTexture[Coord.SvPositionFlatten]);
@@ -143,7 +148,7 @@ void LumenReflectionDenoiserSpatialCS(
 		#if DEBUG_MODE	
 		if (bDebug)
 		{	
-			Print(Context, TEXT("Spatial"));
+			Print(Context, TEXT("Spatial Filter"), FontTitle);
 			Newline(Context);
 			Print(Context, TEXT("KernelRadiusInPixels  : "));
 			Print(Context, KernelRadiusInPixels);
@@ -158,6 +163,8 @@ void LumenReflectionDenoiserSpatialCS(
 			Newline(Context);
 			Print(Context, TEXT("Filter                : "));
 			Print(Context, bFilterSpecular ? 1u : 0u);
+
+			AddTextBackground(Context, FontBackground);
 		}
 		#endif
 
