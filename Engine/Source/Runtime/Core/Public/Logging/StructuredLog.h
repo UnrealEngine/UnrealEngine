@@ -334,7 +334,6 @@ namespace UE::Logging::Private
 /** Data about a static log that is created on-demand. */
 struct FStaticLogDynamicData
 {
-	std::atomic<FLogTemplate*> Template = nullptr;
 #if LOGTRACE_ENABLED
 	std::atomic<bool> bInitializedTrace = false;
 #endif
@@ -347,7 +346,9 @@ struct FStaticLogRecord
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
 	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
+#if LOGTRACE_ENABLED
 	FStaticLogDynamicData& DynamicData;
+#endif
 
 	// Workaround for https://developercommunity.visualstudio.com/t/Incorrect-warning-C4700-with-unrelated-s/10285950
 	constexpr FStaticLogRecord(
@@ -355,14 +356,16 @@ struct FStaticLogRecord
 		const ANSICHAR* InFile,
 		int32 InLine,
 		ELogVerbosity::Type InVerbosity,
-		FStaticLogDynamicData& InDynamicData)
+		FStaticLogDynamicData* InDynamicData)
 		: Format(InFormat)
 	#if UE_LOG_INCLUDE_SOURCE_LOCATION
 		, File(InFile)
 		, Line(InLine)
 	#endif
 		, Verbosity(InVerbosity)
-		, DynamicData(InDynamicData)
+	#if LOGTRACE_ENABLED
+		, DynamicData(*InDynamicData)
+	#endif
 	{
 	}
 };
@@ -376,7 +379,9 @@ struct FStaticLocalizedLogRecord
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
 	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
+#if LOGTRACE_ENABLED
 	FStaticLogDynamicData& DynamicData;
+#endif
 
 	// Workaround for https://developercommunity.visualstudio.com/t/Incorrect-warning-C4700-with-unrelated-s/10285950
 	constexpr FStaticLocalizedLogRecord(
@@ -386,7 +391,7 @@ struct FStaticLocalizedLogRecord
 		const ANSICHAR* InFile,
 		int32 InLine,
 		ELogVerbosity::Type InVerbosity,
-		FStaticLogDynamicData& InDynamicData)
+		FStaticLogDynamicData* InDynamicData)
 		: TextNamespace(InTextNamespace)
 		, TextKey(InTextKey)
 		, Format(InFormat)
@@ -395,7 +400,9 @@ struct FStaticLocalizedLogRecord
 		, Line(InLine)
 	#endif
 		, Verbosity(InVerbosity)
-		, DynamicData(InDynamicData)
+	#if LOGTRACE_ENABLED
+		, DynamicData(*InDynamicData)
+	#endif
 	{
 	}
 };
@@ -554,8 +561,8 @@ void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogNam
 			((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && \
 			 (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= UE_PRIVATE_LOG_CATEGORY(CategoryName).CompileTimeVerbosity)) \
 		{ \
-			static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic; \
-			static constexpr ::UE::Logging::Private::FStaticLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(UTF8TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, LOG_Dynamic); \
+			UE_IF(LOGTRACE_ENABLED, static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic, ); \
+			static constexpr ::UE::Logging::Private::FStaticLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(UTF8TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
 			UE_PRIVATE_LOGFMT_LOG_IF_ACTIVE(Condition, CategoryName, Verbosity, LOG_Static, ##__VA_ARGS__); \
 		} \
 	} \
@@ -568,8 +575,8 @@ void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogNam
 			((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && \
 			 (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= UE_PRIVATE_LOG_CATEGORY(CategoryName).CompileTimeVerbosity)) \
 		{ \
-			static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic; \
-			static constexpr ::UE::Logging::Private::FStaticLocalizedLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(TEXT(Namespace), TEXT(Key), UTF8TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, LOG_Dynamic); \
+			UE_IF(LOGTRACE_ENABLED, static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic, ); \
+			static constexpr ::UE::Logging::Private::FStaticLocalizedLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(TEXT(Namespace), TEXT(Key), UTF8TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
 			UE_PRIVATE_LOGFMT_LOG_IF_ACTIVE(Condition, CategoryName, Verbosity, LOG_Static, ##__VA_ARGS__); \
 		} \
 	} \

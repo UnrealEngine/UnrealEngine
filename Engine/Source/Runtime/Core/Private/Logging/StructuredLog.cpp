@@ -1259,83 +1259,6 @@ FORCENOINLINE static void BasicLogToTrace(const void* LogPoint, const TCHAR* For
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FStaticLogTemplateAllocator
-{
-public:
-	~FStaticLogTemplateAllocator()
-	{
-		for (FBlock* Block = Tail; Block;)
-		{
-			FBlock* Previous = Block->Previous;
-			FMemory::Free(Block);
-			Block = Previous;
-		}
-	}
-
-	void* Allocate(int32 Size)
-	{
-		TUniqueLock Lock(Mutex);
-		if (!Tail || TailOffset + Size > Tail->Size)
-		{
-			int32 NewSize = (sizeof(FBlock) + Size + BlockSize - 1) & ~(BlockSize - 1);
-			Tail = new(FMemory::Malloc(NewSize, alignof(FBlock))) FBlock{Tail, NewSize};
-			TailOffset = sizeof(FBlock);
-		}
-		void* Address = (uint8*)Tail + TailOffset;
-		// TODO: Aligned to 8 until unaligned pointer access has been tested on every platform.
-		TailOffset += (Size + 7) & ~7;
-		return Address;
-	}
-
-private:
-	inline constexpr static int32 BlockSize = 4096;
-
-	struct FBlock
-	{
-		FBlock* Previous = nullptr;
-		int32 Size = 0;
-	};
-
-	FBlock* Tail = nullptr;
-	int32 TailOffset = 0;
-	FMutex Mutex;
-};
-
-static FStaticLogTemplateAllocator& GetStaticLogTemplateAllocator()
-{
-	static FStaticLogTemplateAllocator Allocator;
-	return Allocator;
-}
-
-class FStaticLogTemplateStorage
-{
-public:
-	FStaticLogTemplateStorage() = default;
-	FStaticLogTemplateStorage(const FStaticLogTemplateStorage&) = delete;
-	FStaticLogTemplateStorage& operator=(const FStaticLogTemplateStorage&) = delete;
-
-	inline void* Allocate(int32 Size)
-	{
-		Data = GetStaticLogTemplateAllocator().Allocate(Size);
-		return Data;
-	}
-
-	inline const void* Get() const
-	{
-		return Data;
-	}
-
-	inline void* Detach()
-	{
-		ON_SCOPE_EXIT { Data = nullptr; };
-		return Data;
-	}
-
-private:
-	// Intentionally leaked because the allocator will free the memory on exit.
-	void* Data = nullptr;
-};
-
 // Serializing log fields to compact binary happens in its own function because that allows stack
 // space for the writer to be returned before calling into the output devices.
 FORCENOINLINE static FCbObject SerializeLogFields(
@@ -1423,48 +1346,14 @@ FORCENOINLINE static FCbObject SerializeLogFields(
 	return Writer.Save().AsObject();
 }
 
-template <typename StaticLogRecordType>
-FORCENOINLINE static FLogTemplate& CreateLogTemplate(const FLogCategoryBase& Category, const StaticLogRecordType& Log, const FLogField* Fields, const int32 FieldCount)
+inline static FInlineLogTemplate CreateLogTemplate(const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
-	for (FLogTemplate* Template = Log.DynamicData.Template.load(std::memory_order_acquire);;)
-	{
-		if (Template && Template->GetUtf8Format() == Log.Format)
-		{
-			return *Template;
-		}
-
-		struct FTemplateCreator
-		{
-			static TLogTemplate<FStaticLogTemplateStorage> Create(const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount)
-			{
-				return TLogTemplate<FStaticLogTemplateStorage>(Log.Format, {}, Fields, FieldCount);
-			}
-
-			static TLogTemplate<FStaticLogTemplateStorage> Create(const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount)
-			{
-				return TLogTemplate<FStaticLogTemplateStorage>(Log.TextNamespace, Log.TextKey, Log.Format, {}, Fields, FieldCount);
-			}
-		};
-
-		TLogTemplate<FStaticLogTemplateStorage> LocalTemplate = FTemplateCreator::Create(Log, Fields, FieldCount);
-		FLogTemplate* NewTemplate = LocalTemplate.Get();
-		if (LIKELY(Log.DynamicData.Template.compare_exchange_strong(Template, NewTemplate, std::memory_order_release, std::memory_order_acquire)))
-		{
-			LocalTemplate.Detach();
-			return *NewTemplate;
-		}
-	}
+	return FInlineLogTemplate(Log.Format, {}, Fields, FieldCount);
 }
 
-template <typename StaticLogRecordType>
-inline static FLogTemplate& EnsureLogTemplate(const FLogCategoryBase& Category, const StaticLogRecordType& Log, const FLogField* Fields, const int32 FieldCount)
+inline static FInlineLogTemplate CreateLogTemplate(const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
-	// Format can change on a static log record due to Live Coding.
-	if (FLogTemplate* Template = Log.DynamicData.Template.load(std::memory_order_acquire); LIKELY(Template && Template->GetUtf8Format() == Log.Format))
-	{
-		return *Template;
-	}
-	return CreateLogTemplate(Category, Log, Fields, FieldCount);
+	return FInlineLogTemplate(Log.TextNamespace, Log.TextKey, Log.Format, {}, Fields, FieldCount);
 }
 
 template <typename StaticLogRecordType>
@@ -1477,12 +1366,11 @@ inline static FLogRecord CreateLogRecord(const FLogCategoryBase& Category, const
 	}
 #endif
 
-	FLogTemplate& Template = EnsureLogTemplate(Category, Log, Fields, FieldCount);
+	const FInlineLogTemplate Template = CreateLogTemplate(Log, Fields, FieldCount);
 
 	FLogRecord Record;
 	Record.SetUtf8Format(Log.Format);
-	Record.SetTemplate(&Template);
-	Record.SetFields(SerializeLogFields(Template, Fields, FieldCount));
+	Record.SetFields(SerializeLogFields(*Template.Get(), Fields, FieldCount));
 	Record.SetFile(Log.File);
 	Record.SetLine(Log.Line);
 	Record.SetCategory(Category.GetCategoryName());
