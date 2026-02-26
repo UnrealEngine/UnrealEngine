@@ -1569,7 +1569,7 @@ UObject* UReplicationSystem::GetConnectionUserData(uint32 ConnectionId) const
 
 UObjectReplicationBridge* UReplicationSystem::GetReplicationBridge() const
 {
-	return Impl->ReplicationSystemInternal.GetReplicationBridge();
+	return ReplicationBridge;
 }
 
 bool UReplicationSystem::IsNetRefHandleAssigned(FNetRefHandle Handle) const
