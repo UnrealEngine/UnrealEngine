@@ -103,6 +103,7 @@ private:
 		if (!Model.IsValid())
 		{
 			Model = MakeShared<ProjectLauncher::FModel>(TargetDeviceServicesModule.GetDeviceProxyManager(), LauncherServicesModule.CreateLauncher(), LauncherServicesModule.GetProfileManager() );
+			Model->Init();
 		}
 		
 		auto OnTabActivated = [this](TSharedRef<SDockTab>, ETabActivationCause Cause)
