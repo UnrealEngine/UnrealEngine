@@ -81,6 +81,10 @@ public:
 
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "InternalEventName is deprecated, use CallFunctionInfo.FunctionEvent"))
 	FName InternalEventName = NAME_None;
+
+	/** Bag to hold defaults for function signature. Used to perform manual delta serialization for defaults as InstancedPropertyBag doesn't support that */
+	UPROPERTY()
+	FInstancedPropertyBag DefaultValues;
 #endif
 
 	/** Info needed to call a UAF function. Also has a custom function picker. */

@@ -17,6 +17,7 @@
 #include "RigVMFunctions/RigVMFunctionDefines.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
+#include "UAFStateTreeRigVMUtils.h"
 #include "UncookedOnlyUtils.h"
 #endif // WITH_EDITOR
 
@@ -110,47 +111,7 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticFunctionHeaders(FAnimN
 	UStateTree* OwningStateTree = State->GetTypedOuter<UStateTree>();
 	if (FAnimNextStateTreeRigVMConditionInstanceData* InstanceData = InstanceDataView.GetMutablePtr<FAnimNextStateTreeRigVMConditionInstanceData>())
 	{
-		auto IsBindingOutdated = [&]()
-		{
-			if (!InstanceData->Parameters.IsValid())
-			{
-				return false;
-			}
-
-			TConstArrayView<FPropertyBagPropertyDesc> CachedDescs = InstanceData->Parameters.GetPropertyBagStruct()->GetPropertyDescs();
-
-			// Our function header might be out of date. Get latest
-			CallFunctionInfo.FunctionHeader = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(CallFunctionInfo.FunctionHeader.LibraryPointer);
-			int32 RigVMFunctionBindableArgumentIndex = 0;
-
-			for (const FRigVMGraphFunctionArgument& Argument : CallFunctionInfo.FunctionHeader.Arguments)
-			{
-				const bool bIsBindable = Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output;
-				if (bIsBindable && !Argument.bIsInputVariable)
-				{
-					FString CppTypeString = Argument.CPPType.ToString();
-					UObject* CppTypeObject = Argument.CPPTypeObject.Get();
-					FPropertyBagPropertyDesc PropertyDesc = FRigVMMemoryStorageStruct::GeneratePropertyBagDescriptor(FRigVMPropertyDescription(Argument.Name, CppTypeString, CppTypeObject, Argument.DefaultValue));
-
-					if (!CachedDescs.IsValidIndex(RigVMFunctionBindableArgumentIndex) || CachedDescs[RigVMFunctionBindableArgumentIndex] != PropertyDesc)
-					{
-						return true;
-					}
-
-					RigVMFunctionBindableArgumentIndex++;
-				}
-			}
-
-			const int32 NumBindableArguments = RigVMFunctionBindableArgumentIndex;
-			if (NumBindableArguments != CachedDescs.Num())
-			{
-				return true;
-			}
-
-			return false;
-		};
-
-		if (IsBindingOutdated())
+		if (UE::UAF::StateTree::FUtils::IsBindingOutDated(CallFunctionInfo, DefaultValues, InstanceData->Parameters))
 		{
 			RegenerateInstanceDataFunctionParams(InstanceData);
 		}
@@ -163,31 +124,7 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticFunctionHeaders(FAnimN
 
 void FAnimNextStateTreeRigVMConditionBase::RegenerateInstanceDataFunctionParams(TNotNull<FInstanceDataType*> InstanceData)
 {
-	InstanceData->Parameters.Reset();
-	ResultIndex = INDEX_NONE;
-
-	TArray<FPropertyBagPropertyDesc> PropertyDescs;
-	PropertyDescs.Reserve(CallFunctionInfo.FunctionHeader.Arguments.Num());
-	for (const FRigVMGraphFunctionArgument& Argument : CallFunctionInfo.FunctionHeader.Arguments)
-	{
-		const bool bIsBindable = Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output;
-		if (bIsBindable && !Argument.bIsInputVariable)
-		{
-			FString CppTypeString = Argument.CPPType.ToString();
-			UObject* CppTypeObject = Argument.CPPTypeObject.Get();
-			FPropertyBagPropertyDesc PropertyDesc = FRigVMMemoryStorageStruct::GeneratePropertyBagDescriptor(FRigVMPropertyDescription(Argument.Name, CppTypeString, CppTypeObject, Argument.DefaultValue));
-			if (Argument.Direction == ERigVMPinDirection::Output && Argument.CPPType == RigVMTypeUtils::BoolTypeName)
-			{
-				PropertyDesc.PropertyFlags &= ~CPF_Edit;	// Hide the result from the UI
-				ResultIndex = PropertyDescs.Num();
-			}
-
-			PropertyDescs.Add(PropertyDesc);
-		}
-	}
-
-	// @TODO: Constrain functions we can pick to those returning only a bool
-	InstanceData->Parameters.AddProperties(PropertyDescs);
+	UE::UAF::StateTree::FUtils::RegenerateParameterPropertyBag(CallFunctionInfo, DefaultValues, InstanceData->Parameters, ResultIndex);
 }
 
 #endif // WITH_EDITOR
