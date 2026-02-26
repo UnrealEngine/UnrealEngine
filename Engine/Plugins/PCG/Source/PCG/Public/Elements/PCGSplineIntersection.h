@@ -90,7 +90,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(PCG_Overridable, InlineEditConditionToggle))
 	bool bOutputIntersectionType = false;
 
-	/** Attribute that will contain the intersection type (0: not an intersection, 1: point intersection, 2: intersection start, 3: intersection end. */
+	/** Attribute that will contain the intersection type (0: not an intersection, 1: point intersection, 2: intersection start, 3: intersection end.) */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection, EditCondition="bOutputIntersectionType"))
 	FPCGAttributePropertyOutputNoSourceSelector IntersectionTypeAttribute;
 
@@ -98,7 +98,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin="0.0001", PCG_Overridable))
 	double DistanceThreshold = 10.0;
 
-	/** Controls whether the output for intersection points is oriented using a best fix box (using PCA - Principal Component Analysis) or if it's aligned on the longest intersection. */
+	/** Controls whether the output for intersection points is oriented using a best fit box (using PCA - Principal Component Analysis) or if it's aligned on the longest intersection. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(PCG_Overridable, EditCondition="Output==EPCGSplineIntersectionOutput::IntersectionPointsOnly", EditConditionHides))
 	bool bUseBestFitBox = true;
 };

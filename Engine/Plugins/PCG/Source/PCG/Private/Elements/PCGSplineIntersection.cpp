@@ -434,14 +434,13 @@ namespace PCGSplineIntersection
 			return false;
 		}
 
-		const double ABHint = (X - A).Length() / (B - A).Length();
-		const double CDHint = (Y - C).Length() / (D - C).Length();
-
 		// TODO : we should early test out trivial cases
 		auto FindRange = [&SqrDistanceThreshold](const FVector& A, const FVector& B, const FVector& C, const FVector& D, const double& Hint, double& MinRange, double& MaxRange)
 		{
 			const FVector& Start = A;
 			const double Len = (B - A).Length();
+			check(Len >= UE_DOUBLE_SMALL_NUMBER);
+
 			const FVector Dir = (B - A) / Len;
 
 			auto FindEnd = [&SqrDistanceThreshold, &Start, &Len, &Dir, &C, &D, &Hint](bool bFindMin)
@@ -471,9 +470,30 @@ namespace PCGSplineIntersection
 			MinRange = FindEnd(/*bFindMin=*/true);
 			MaxRange = FindEnd(/*bFindMin=*/false);
 		};
-		
-		FindRange(A, B, C, D, ABHint, ABStart, ABEnd);
-		FindRange(C, D, A, B, CDHint, CDStart, CDEnd);
+
+		const double ABLen = (B - A).Length();
+		if (ABLen >= UE_DOUBLE_SMALL_NUMBER)
+		{
+			const double ABHint = (X - A).Length() / ABLen;
+			FindRange(A, B, C, D, ABHint, ABStart, ABEnd);
+		}
+		else
+		{
+			ABStart = 0.0;
+			ABEnd = 1.0;
+		}
+
+		const double CDLen = (D - C).Length();
+		if (CDLen >= UE_DOUBLE_SMALL_NUMBER)
+		{
+			const double CDHint = (Y - C).Length() / CDLen;
+			FindRange(C, D, A, B, CDHint, CDStart, CDEnd);
+		}
+		else
+		{
+			CDStart = 0.0;
+			CDEnd = 1.0;
+		}
 
 		check(ABStart <= ABEnd);
 		check(CDStart <= CDEnd);
