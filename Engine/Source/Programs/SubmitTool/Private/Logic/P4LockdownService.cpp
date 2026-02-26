@@ -39,7 +39,7 @@ void FP4LockdownService::DownloadAllowListData()
 			DepotPaths.Add(Pair.Value);
 		}
 
-		DownloadTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(MoveTemp(DepotPaths), DownloadedFiles);
+		DownloadTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(MoveTemp(DepotPaths), DownloadedFiles, true);
 	}
 }
 
