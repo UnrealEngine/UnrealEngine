@@ -11,11 +11,16 @@
 #include "Dataflow/SamplerNodes/DataflowTurbulenceSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowAbsSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowSignSamplerNode.h"
-
 #include "Dataflow/SamplerNodes/DataflowAddSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowMultiplySamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowMinSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowMaxSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowScaleSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowClampSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowNegateSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowNormalizeSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowOneMinusSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowRemapSamplerNode.h"
 
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowCategoryRegistry.h"
@@ -40,29 +45,28 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowLinearGradientFromBoxFloatSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRadialGradientFloatSamplerNode);
 
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTransformFloatSamplerNode);
-
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowUniformFloatSamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowUniformVectorSamplerNode);
-
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRandomFloatSamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRandomVectorSamplerNode);
-
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPerlinNoiseFloatSamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPerlinNoiseVectorSamplerNode);
-
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAbsSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAddSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowClampFloatSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowfBmFloatSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowfBmVectorSamplerNode);
-
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTurbulenceFloatSamplerNode);
-
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAbsSamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSignSamplerNode);
-
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAddSamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMultiplySamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMinSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMaxSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMinSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMultiplySamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowNegateSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowNormalizeSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowOneMinusFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPerlinNoiseFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPerlinNoiseVectorSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRandomFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRandomVectorSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRemapFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowScaleVectorSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSignSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTransformFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTurbulenceFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowUniformFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowUniformVectorSamplerNode);
 
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Samplers", FLinearColor(1.f, 0.f, 0.93f), CDefaultNodeBodyTintColor);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowFloatSampler", FLinearColor(1.f, 0.3f, 0.95f), CDefaultWireThickness);
