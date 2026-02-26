@@ -120,9 +120,6 @@ public:
 	void DrainHeap();
 	void GarbageCollect();
 	
-	/** Get the index of the bound Metal device in the global list of rendering devices. */
-	uint32 GetDeviceIndex(void) const;
-	
 	FMetalTempAllocator* GetTransferAllocator()
 	{
 		return TransferBufferAllocator;
@@ -193,7 +190,7 @@ public:
 	}
 	
 private:
-	FMetalDevice(MTL::Device* MetalDevice, uint32 DeviceIndex);
+	FMetalDevice(MTL::Device* MetalDevices);
 	
 	void FlushFreeList(bool const bFlushFences = true);
 	
@@ -204,9 +201,6 @@ private:
 	
 	/** A sempahore used to ensure that wait for previous frames to complete if more are in flight than we permit */
 	dispatch_semaphore_t FrameSemaphore;
-	
-	/** The index into the GPU device list for the selected Metal device */
-	uint32 DeviceIndex;
 	
 	/** Dynamic memory heap */
 	FMetalResourceHeap Heap;

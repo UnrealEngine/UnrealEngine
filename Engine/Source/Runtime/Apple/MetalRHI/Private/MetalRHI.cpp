@@ -252,9 +252,9 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	if (!MTLDevice->supportsFamily(MTL::GPUFamilyApple3))
 	{
 		static const FText UnsupportedGPUFamilyApple9 = NSLOCTEXT("MetalRHI", "UnsupportedA8FeatureSet", "This device does not support the Apple family 3 GPU features (Apple A9+), which is required as the minimum for this engine version.");
+		UE_LOG(LogMetal, Log, TEXT("%s"), *UnsupportedGPUFamilyApple9.ToString());
 		FMessageDialog::Open(EAppMsgType::Ok, UnsupportedGPUFamilyApple9); 
-		UE_LOG(LogMetal, Fatal, TEXT("%s"), *UnsupportedGPUFamilyApple9.ToString());
-		FPlatformMisc::RequestExit(true);
+		FPlatformMisc::RequestExit(true, TEXT("FMetalDynamicRHI::FMetalDynamicRHI.UnsupportedA8FeatureSet"));
 	}
         
 	GRHISupportsDrawIndirect = true;
@@ -352,12 +352,10 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM5] = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5) ? GMaxRHIShaderPlatform : SP_NumPlatforms;
 
 #else // PLATFORM_IOS
-                
-	uint32 DeviceIndex = Device->GetDeviceIndex();
-	
+                	
 	TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
-	check(DeviceIndex < GPUs.Num());
-	FMacPlatformMisc::FGPUDescriptor const& GPUDesc = GPUs[DeviceIndex];
+	check(GPUs.Num());
+	FMacPlatformMisc::FGPUDescriptor const& GPUDesc = GPUs[0];
 	
 	bool bSupportsD16 = false;
 	
@@ -369,76 +367,44 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	
     bool bSupportsSM6 = false;
 	bool bSupportsSM5 = true;
-	bool bIsIntelHaswell = false;
 	
 	GSupportsTimestampRenderQueries = true;
+
+	// At this point this should be valid because we checked it while creating the FMetalDevice
+	check(MTLDevice->supportsFamily(MTL::GPUFamilyApple7));
 	
-    checkf(!GRHIAdapterName.Contains("Nvidia"), TEXT("NVIDIA GPU's are no longer supported in UE 5.4 and above"));
-    
-	if(GRHIAdapterName.Contains("ATi") || GRHIAdapterName.Contains("AMD"))
+	bSupportsPointLights = true;
+	GRHIVendorId = (uint32)EGpuVendorId::Apple;
+	bSupportsTiledReflections = true;
+	bSupportsDistanceFields = true;
+	GSupportsTimestampRenderQueries = true;
+	GSupportsParallelOcclusionQueries = true;
+	
+	GRHISupportsWaveOperations = true;
+	GRHIMinimumWaveSize = 32;
+	GRHIMaximumWaveSize = 32;
+	
+	// Only MacOS 15.0+ can use SM6 with MSC
+	if (@available(macOS 15.0, *))
 	{
-		bSupportsPointLights = true;
-		GRHIVendorId = (uint32)EGpuVendorId::Amd;
-		if(GPUDesc.GPUVendorId == GRHIVendorId)
-		{
-			GRHIAdapterName = FString(GPUDesc.GPUName);
-		}
-		bSupportsTiledReflections = true;
-		bSupportsDistanceFields = true;
+		// A M2+ Mac Apple GPU is required for SM6
+		bSupportsSM6 = MTLDevice->supportsFamily(MTL::GPUFamilyApple8);
+	}
+	
+	if(bSupportsSM6)
+	{
+		// Int64 atomic support was introduced with M2 devices.
+		GRHISupportsAtomicUInt64 = true;
+		GRHIPersistentThreadGroupCount = 1024;
 		
-		// On AMD can also use completion handler time stamp if macOS < Catalina
-		GSupportsTimestampRenderQueries = true;
-		
-		// Only tested on Vega.
-		GRHISupportsWaveOperations = GRHIAdapterName.Contains(TEXT("Vega"));
-		if (GRHISupportsWaveOperations)
+		// Disable persistent threads on Apple Silicon (as it doesn't support forward progress guarantee).
+		IConsoleVariable* NanitePersistentThreadCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.PersistentThreadsCulling"));
+		if (NanitePersistentThreadCVar != nullptr && NanitePersistentThreadCVar->GetInt() == 1)
 		{
-			GRHIMinimumWaveSize = 32;
-			GRHIMaximumWaveSize = 64;
+			NanitePersistentThreadCVar->Set(0);
 		}
 	}
-	else if(GRHIAdapterName.Contains("Intel"))
-	{
-		bSupportsTiledReflections = false;
-		bSupportsPointLights = true;
-		GRHIVendorId = (uint32)EGpuVendorId::Intel;
-		bSupportsDistanceFields = true;
-		bIsIntelHaswell = (GRHIAdapterName == TEXT("Intel HD Graphics 5000") || GRHIAdapterName == TEXT("Intel Iris Graphics") || GRHIAdapterName == TEXT("Intel Iris Pro Graphics"));
-		GRHISupportsWaveOperations = false;
-	}
-	else if(GRHIAdapterName.Contains("Apple"))
-	{
-		bSupportsPointLights = true;
-		GRHIVendorId = (uint32)EGpuVendorId::Apple;
-		bSupportsTiledReflections = true;
-		bSupportsDistanceFields = true;
-		GSupportsTimestampRenderQueries = true;
-		GSupportsParallelOcclusionQueries = true;
-		
-		GRHISupportsWaveOperations = true;
-		GRHIMinimumWaveSize = 32;
-		GRHIMaximumWaveSize = 32;
-		
-		// Only MacOS 15.0+ can use SM6 with MSC
-		if (@available(macOS 15.0, *))
-		{
-			bSupportsSM6 = !GRHIAdapterName.Contains("M1");
-		}
-		
-        if(bSupportsSM6)
-        {
-            // Int64 atomic support was introduced with M2 devices.
-            GRHISupportsAtomicUInt64 = bSupportsSM6;
-            GRHIPersistentThreadGroupCount = 1024;
-            
-            // Disable persistent threads on Apple Silicon (as it doesn't support forward progress guarantee).
-            IConsoleVariable* NanitePersistentThreadCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.PersistentThreadsCulling"));
-            if (NanitePersistentThreadCVar != nullptr && NanitePersistentThreadCVar->GetInt() == 1)
-            {
-                NanitePersistentThreadCVar->Set(0);
-            }
-        }
-	}
+
 
     bool const bRequestedSM6 = RequestedFeatureLevel == ERHIFeatureLevel::SM6 ||
                                (!bRequestedFeatureLevel && (FParse::Param(FCommandLine::Get(),TEXT("metalsm6"))));
@@ -448,13 +414,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
                                 
 	if(bRequestedSM6 && !bSupportsSM6)
 	{
-		if(GRHIAdapterName.Contains("Apple") && !GRHIAdapterName.Contains("M1"))
+		if(!GRHIAdapterName.Contains("M1"))
 		{
-			UE_LOG(LogMetal, Warning, TEXT("To use SM6 on this system, please ensure you are running Mac OS 15. Falling back to SM5"));
+			UE_LOG(LogMetal, Warning, TEXT("SM6 is enabled but is not supported on this system, falling back to SM5"));
 		}
 		else
 		{
-			UE_LOG(LogMetal, Warning, TEXT("SM6 is enabled but is not supported on this system, falling back to SM5"));
+			UE_LOG(LogMetal, Warning, TEXT("To use SM6 on this system, please ensure you are running Mac OS 15. Falling back to SM5"));
 		}
 	}
 	
@@ -640,17 +606,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		}
 	}
 
-#if PLATFORM_MAC
-    if (bIsIntelHaswell)
-	{
-		static auto CVarForceDisableVideoPlayback = IConsoleManager::Get().FindConsoleVariable((TEXT("Fort.ForceDisableVideoPlayback")));
-		if (CVarForceDisableVideoPlayback && CVarForceDisableVideoPlayback->GetInt() != 1)
-		{
-			CVarForceDisableVideoPlayback->Set(1);
-		}
-	}
-#endif
-
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 	// we don't want to auto-enable draw events in Test
 	SetEmitDrawEvents(GetEmitDrawEvents() | ENABLE_METAL_GPUEVENTS);
@@ -670,7 +625,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHIGlobals.MaxViewDimensionForTypedBuffer = 1 << 28;
 
 #if PLATFORM_MAC
-	check(MTLDevice->supportsFamily(MTL::GPUFamilyMac2));
 	GRHISupportsBaseVertexIndex = true;
 	GRHISupportsFirstInstance = true; // Supported on macOS & iOS but not tvOS.
 	GMaxTextureDimensions = 16384;
