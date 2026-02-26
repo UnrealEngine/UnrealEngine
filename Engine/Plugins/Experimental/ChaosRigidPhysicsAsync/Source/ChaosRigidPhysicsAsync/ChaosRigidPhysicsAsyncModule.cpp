@@ -2,4 +2,17 @@
 
 #include "Modules/ModuleManager.h"
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, ChaosRigidPhysicsAsync)
+#include "ChaosRigidPhysicsAsync/Dataflow/RigidPhysicsAsyncDataflowNodes.h"
+
+class FChaosRigidPhysicsAsyncModule : public FDefaultModuleImpl
+{
+public:
+	virtual void StartupModule() override
+	{
+		RegisterRigidPhysicsAsyncDataflowSimulationNodes();
+	}
+	virtual void ShutdownModule() override
+	{
+	}
+};
+IMPLEMENT_MODULE(FChaosRigidPhysicsAsyncModule, ChaosRigidPhysicsAsync)

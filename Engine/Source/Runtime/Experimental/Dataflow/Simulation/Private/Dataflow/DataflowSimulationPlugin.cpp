@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowSimulationPlugin.h"
 #include "Dataflow/DataflowSimulationNodes.h"
@@ -15,6 +15,11 @@ void IDataflowSimulationPlugin::StartupModule()
 	UE::Dataflow::RegisterNodeFilter(FDataflowSimulationNode::StaticType());
 	UE::Dataflow::RegisterNodeFilter(FDataflowInvalidNode::StaticType());
 	UE::Dataflow::RegisterNodeFilter(FDataflowExecutionNode::StaticType());
+
+#if UE_RIGIDPHYSICS_API_ENABLED
+	UE::Dataflow::RegisterNodeFilter(FRigidSceneSetupTerminalDataflowNode::StaticType());
+	UE::Dataflow::RegisterNodeFilter(FSceneSimulationTerminalDataflowNode::StaticType());
+#endif
 
 	UDataflowSimulationManager::OnStartup();
 }

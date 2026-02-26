@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSimulationProxy.h"
 #include "Dataflow/DataflowSimulationContext.h"
+#include "Dataflow/RigidPhysicsSceneState.h"
 
 #include "DataflowSimulationNodes.generated.h"
 
@@ -288,6 +289,74 @@ public:
 	/** Physics solvers to evaluate  */
 	UPROPERTY(Transient, SkipSerialization, Meta = (DataflowInput))
 	TArray<FDataflowSimulationProperty> SimulationProxies;
+	
+	/** Evaluate simulation node given a simulation context */
+	virtual void EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const override;
+};
+
+/** Advance the rigid solver in time */
+USTRUCT(meta = (DataflowSimulation))
+struct FAdvanceRigidPhysicsSolverDataflowNode : public FDataflowSimulationNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FAdvanceRigidPhysicsSolverDataflowNode, "AdvanceRigidSolver", "Physics|Solver", UDataflow::SimulationTag)
+
+public:
+	
+	FAdvanceRigidPhysicsSolverDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+	: FDataflowSimulationNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&SimulationTime);
+		RegisterInputConnection(&State);
+		RegisterOutputConnection(&State,&State);
+	}
+
+	/** Delta time to use to advance the solver*/
+	UPROPERTY(Transient, SkipSerialization, Meta = (DataflowInput))
+	FDataflowSimulationTime SimulationTime = FDataflowSimulationTime(0.0f,0.0f);
+
+	UPROPERTY(Transient, SkipSerialization, Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "State"))
+	FRigidPhysicsSceneDataflowState State;
+
+	/** Evaluate simulation node given a simulation context */
+	virtual void EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const override;
+};
+
+/** Main terminal node for simulation */
+USTRUCT(meta = (DataflowSimulation))
+struct FSceneSimulationTerminalDataflowNode : public FDataflowSimulationNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSceneSimulationTerminalDataflowNode, "SceneSimulationTerminal", "Terminal|Scene", UDataflow::SimulationTag)
+public:
+	
+	FSceneSimulationTerminalDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+	: FDataflowSimulationNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&State);
+	}
+	UPROPERTY(Transient, SkipSerialization, Meta = (DataflowInput))
+	FRigidPhysicsSceneDataflowState State;
+	
+	/** Evaluate simulation node given a simulation context */
+	virtual void EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const override;
+};
+
+/** Main terminal node for scene setup */
+USTRUCT(meta = (DataflowSimulation))
+struct FRigidSceneSetupTerminalDataflowNode : public FDataflowSimulationNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FRigidSceneSetupTerminalDataflowNode, "RigidSceneSetupTerminal", "Terminal|Scene", UDataflow::SimulationTag)
+public:
+	
+	FRigidSceneSetupTerminalDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+	: FDataflowSimulationNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&State);
+	}
+	UPROPERTY(Transient, SkipSerialization, Meta = (DataflowInput))
+	FRigidPhysicsSceneDataflowState State;
 	
 	/** Evaluate simulation node given a simulation context */
 	virtual void EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const override;
