@@ -241,22 +241,19 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 
 		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
 
-		// Pick the first render context that we can parse this material with
-		bool bSuccess = false;
+		// Try parsing the material with all the render contexts we support, in order.
+		// Even if we find nothing that works we must continue however, so as to finish setting up our
+		// MaterialNode with a valid (default) CustomParent at the bottom of this function.
+		// Otherwise it's possible we end up producing no valid factory nodes for this USD material
 		UsdToUnreal::FUsdPreviewSurfaceMaterialData MaterialData;
 		for (const FString& RenderContext : RenderContexts)
 		{
 			UsdToUnreal::FUsdPreviewSurfaceMaterialData MaterialDataForRenderContext;
-			bSuccess = UsdToUnreal::ConvertMaterial(Prim, MaterialDataForRenderContext, *RenderContext);
-			if (bSuccess)
+			if (UsdToUnreal::ConvertMaterial(Prim, MaterialDataForRenderContext, *RenderContext))
 			{
 				MaterialData = MaterialDataForRenderContext;
 				break;
 			}
-		}
-		if (!bSuccess)
-		{
-			return;
 		}
 
 		// Set all the parameter values to the interchange node
