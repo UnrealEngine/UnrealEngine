@@ -650,7 +650,7 @@ public:
 	 * @param	InUserInterfaceActionType	Optional user interface action type to use if a command isn't bound. If a command is bound, we use the action type associated with the command instead.
 	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
-	SLATE_API void AddComboButton(
+	SLATE_API TSharedPtr<class FToolBarComboButtonBlock> AddComboButton(
 		const FUIAction& InAction,
 		const FOnGetContent& InMenuContentGenerator,
 		const TAttribute<FText>& InLabelOverride = TAttribute<FText>(),

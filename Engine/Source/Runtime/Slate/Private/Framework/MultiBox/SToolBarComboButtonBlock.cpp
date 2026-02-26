@@ -156,9 +156,20 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 	// - The ComboButton that opens the menu
 	const bool bIsSplitButton = HasAction();
 
+	// A custom widget overrides all of the default content, including the icon and label, so we don't need to create those if we have a custom widget
+	const bool bHasCustomWidget = ToolBarComboButtonBlock->CustomWidget.IsValid();
+
+	// Some of the same layout considerations happen if either are true
+	const bool bIsSplitButtonOrHasCustomWidget = bIsSplitButton || bHasCustomWidget;
+
 	// Create the content for our button
 	TSharedRef<SWidget> ButtonContent = SNullWidget::NullWidget;
-	if (MultiBox->GetType() == EMultiBoxType::SlimHorizontalToolBar
+	if (!bIsSplitButton && bHasCustomWidget)
+	{
+		// The CustomWidget is the entire content of the button when it's not a split button
+		ButtonContent = ToolBarComboButtonBlock->CustomWidget.ToSharedRef();
+	}
+	else if (MultiBox->GetType() == EMultiBoxType::SlimHorizontalToolBar
 		|| MultiBox->GetType() == EMultiBoxType::SlimHorizontalUniformToolBar
 		|| MultiBox->GetType() == EMultiBoxType::SlimWrappingToolBar)
 	{
@@ -171,8 +182,8 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Center)
 			[
-				// A split button will have the icon handled in its own widget
-				bIsSplitButton ? SNullWidget::NullWidget : IconWidget
+				// A split button or custom widget will have the icon or content handled in its own widget
+				bIsSplitButtonOrHasCustomWidget ? SNullWidget::NullWidget : IconWidget
 			]
 			// Label text
 			+ SHorizontalBox::Slot()
@@ -180,9 +191,9 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 			.MinWidth(ToolBarStyle.ComboContentMinWidth)
 			.MaxWidth(ToolBarStyle.ComboContentMaxWidth)
 			.Padding(TAttribute<FMargin>::CreateLambda(
-				[bIsSplitButton, Label, ToolBarStyle]() -> FMargin
+				[bIsSplitButtonOrHasCustomWidget, Label, ToolBarStyle]() -> FMargin
 				{
-					return bIsSplitButton || Label.Get().IsEmpty() ? FMargin(0) : ToolBarStyle.LabelPadding;
+					return bIsSplitButtonOrHasCustomWidget || Label.Get().IsEmpty() ? FMargin(0) : ToolBarStyle.LabelPadding;
 				}
 			))
 			.HAlign(ToolBarStyle.ComboContentHorizontalAlignment)
@@ -265,6 +276,23 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 
 	if (bIsSplitButton)
 	{
+		TSharedRef<SWidget> SplitButtonContent = SNullWidget::NullWidget;
+		if (bHasCustomWidget)
+		{
+			// If there's a custom widget, in the case of a split button, use it in place of the icon
+			SplitButtonContent = ToolBarComboButtonBlock->CustomWidget.ToSharedRef();
+		}
+		else
+		{
+			SplitButtonContent = 
+				SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					IconWidget
+				];
+		}
+		
 		if (UserInterfaceType == EUserInterfaceActionType::Button)
 		{
 			// When a button is specified, the combo menu is implied to be
@@ -288,12 +316,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 			.IsChecked(this, &SToolBarComboButtonBlock::GetCheckState)
 			.IsEnabled(this, &SToolBarComboButtonBlock::IsEnabled)
 			[
-				SNew(SBox)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					IconWidget
-				]
+				SplitButtonContent
 			];
 		// clang-format on
 	}

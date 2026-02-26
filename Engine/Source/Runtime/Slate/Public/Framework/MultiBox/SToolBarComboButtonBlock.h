@@ -63,6 +63,9 @@ public:
 	void SetForceSmallIcons( const bool InForceSmallIcons ) { bForceSmallIcons = InForceSmallIcons; }
 
 	bool IsSimpleComboBox() const { return bSimpleComboBox; }
+
+	void SetCustomWidget(const TSharedPtr<SWidget>& InCustomWidget) { CustomWidget = InCustomWidget; }
+
 private:
 
 	/**
@@ -98,6 +101,9 @@ private:
 
 	/** Controls the Labels visibility, defaults to GetIconVisibility if no override is provided */
 	TOptional< EVisibility > LabelVisibility;
+
+	/** Optional custom widget to use instead of the standard button content */
+	TSharedPtr<SWidget> CustomWidget;
 
 	/** In the case where a command is not bound, the user interface action type to use. If a command is bound, we
 		simply use the action type associated with that command. */

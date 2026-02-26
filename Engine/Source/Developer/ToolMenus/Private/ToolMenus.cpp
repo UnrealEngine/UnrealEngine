@@ -10,6 +10,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
+#include "Framework/MultiBox/SToolBarComboButtonBlock.h"
 #include "Internationalization/Internationalization.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -2104,7 +2105,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			bCouldHaveChildren = true;
 		}
 		
-		ToolBarBuilder.AddComboButton(
+		TSharedPtr<FToolBarComboButtonBlock> ComboButtonBlock = ToolBarBuilder.AddComboButton(
 			UIAction,
 			OnGetContent,
 			Block.Label,
@@ -2119,6 +2120,21 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			ActualResizeParams
 		);
 			
+		if (ComboButtonBlock.IsValid() && Block.MakeCustomWidget.IsBound())
+		{
+			TSharedRef<FMultiBox> MultiBox = ToolBarBuilder.GetMultiBox();
+
+			FToolMenuCustomWidgetContext EntryWidgetContext;
+			EntryWidgetContext.StyleSet = MultiBox->GetStyleSet();
+			EntryWidgetContext.StyleName = MultiBox->GetStyleName();
+
+			TSharedPtr<SWidget> CustomWidget = Block.MakeCustomWidget.Execute(MenuData->Context, EntryWidgetContext);
+			if (CustomWidget.IsValid())
+			{
+				ComboButtonBlock->SetCustomWidget(CustomWidget);
+			}
+		}
+
 		// Also add any top-level flagged children to the toolbar.
 		if (bCouldHaveChildren && !bIsRaisingToTopLevel)
 		{
