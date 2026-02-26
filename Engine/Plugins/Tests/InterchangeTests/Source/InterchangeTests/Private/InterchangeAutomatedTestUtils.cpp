@@ -276,8 +276,20 @@ bool FInterchangeCaptureScreenshotCommand::Update()
 	if (TestStepData->ScreenshotTask == nullptr)
 	{
 		using namespace InterchangeAutomationTestUtils::Private;
+		
+		constexpr bool bMaskEnabled = false;
+		constexpr bool bCaptureHDR = false;
+		constexpr float Delay = 0.0f;
 
-		TestStepData->ScreenshotTask = UAutomationBlueprintFunctionLibrary::TakeHighResScreenshot(1280, 720, GetScreenshotNameString(*TestStepData), nullptr, false, false, ScreenshotParameters.ComparisonTolerance);
+		TestStepData->ScreenshotTask = UAutomationBlueprintFunctionLibrary::TakeHighResScreenshot(
+			1280, 720, 
+			GetScreenshotNameString(*TestStepData), 
+			nullptr, 
+			bMaskEnabled, bCaptureHDR, 
+			ScreenshotParameters.ComparisonTolerance,
+			TEXT(""),
+			Delay,
+			ScreenshotParameters.bForceGameView);
 	}
 
 	if (TestStepData->ScreenshotTask && !TestStepData->ScreenshotTask->IsValidTask())

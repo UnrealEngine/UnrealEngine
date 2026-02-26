@@ -127,6 +127,11 @@ namespace UE::Interchange::InterchangeEditorModule
 
 	void ImportedObjectAvailable(TMap<int32, TArray<TObjectPtr<UObject>>> ImportedAssetsPerSourceIndex, TMap<int32, TArray<TObjectPtr<UObject>>> ImportedSceneObjectsPerSourceIndex)
 	{
+		if (GIsAutomationTesting)
+		{
+			return;
+		}
+
 		bool bHasHiddenActors = false;
 		for (const TPair<int32, TArray<TObjectPtr<UObject>>>& SourceIndexSceneObjectsPair : ImportedSceneObjectsPerSourceIndex)
 		{
