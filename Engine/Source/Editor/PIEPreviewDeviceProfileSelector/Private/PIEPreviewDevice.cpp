@@ -18,6 +18,8 @@
 #include "SEditorViewport.h"
 #include "Widgets/SWindow.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static const int32 g_JSON_VALUE_NOT_SET = 0;
 
 FPIEPreviewDevice::FPIEPreviewDevice()
@@ -515,3 +517,5 @@ int32 FPIEPreviewDevice::GetWindowClientHeight() const
 {
 	return WindowHeight - FMath::TruncToInt32((float)WindowTitleBarSize * DPIScaleFactor);
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

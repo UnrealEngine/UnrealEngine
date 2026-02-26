@@ -33,14 +33,6 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
                 }
 			);
-
-			CircularlyReferencedDependentModules.AddRange(
-				new string[]
-				{
-					"MaterialShaderQualitySettings",
-					"UnrealEd"
-				}
-			);
 		}
 	}
 }

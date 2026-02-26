@@ -25,6 +25,8 @@
 #include "PIEPreviewWindowCoreStyle.h"
 #include "Misc/CommandLine.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 DECLARE_LOG_CATEGORY_EXTERN(LogPIEPreviewDevice, Log, All); 
 DEFINE_LOG_CATEGORY(LogPIEPreviewDevice);
 IMPLEMENT_MODULE(FPIEPreviewDeviceModule, PIEPreviewDeviceProfileSelector);
@@ -312,3 +314,4 @@ void FPIEPreviewDeviceModule::SetGameLayerManagerWidget(TSharedPtr<class SGameLa
 		WindowPtr->SetGameLayerManagerWidget(GameLayerManager);
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

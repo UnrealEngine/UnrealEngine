@@ -7,14 +7,12 @@ namespace UnrealBuildTool.Rules
 	{
         public PIEPreviewDeviceSpecification(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PrivateIncludePathModuleNames.Add("Engine");
-
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
-				    "CoreUObject",
-                }
+					"CoreUObject",
+				}
 				);
 		}
 	}

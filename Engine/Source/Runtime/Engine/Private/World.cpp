@@ -96,7 +96,6 @@
 	#include "HierarchicalLODUtilitiesModule.h"
 	#include "ObjectTools.h"
 	#include "Engine/LODActor.h"
-	#include "PIEPreviewDeviceProfileSelectorModule.h"
 	#include "StaticMeshCompiler.h"
 	#include "WorldPartition/DataLayer/WorldDataLayers.h"
 	#include "PieFixupSerializer.h"
@@ -9283,8 +9282,7 @@ bool UWorld::IsPlayInPreview() const
 bool UWorld::IsPlayInMobilePreview() const
 {
 #if WITH_EDITOR
-	if (FPIEPreviewDeviceModule::IsRequestingPreviewDevice()
-		|| FParse::Param(FCommandLine::Get(), TEXT("featureleveles31")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("featureleveles31")))
 	{
 		return true;
 	}

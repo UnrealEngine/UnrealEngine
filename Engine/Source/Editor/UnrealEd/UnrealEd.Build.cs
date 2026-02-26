@@ -167,7 +167,6 @@ public class UnrealEd : ModuleRules
 				"ClothingSystemEditor",
 				"ClothingSystemRuntimeInterface",
 				"ClothingSystemRuntimeCommon",
-				"PIEPreviewDeviceProfileSelector",
 				"PakFileUtilities",
 				"TimeManagement",
 				"ScriptDisassembler",

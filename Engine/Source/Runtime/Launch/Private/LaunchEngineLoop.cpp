@@ -136,7 +136,6 @@
 	#include "UObject/StrongObjectPtr.h"
 	#include "Editor/UnrealEdEngine.h"
 	#include "Settings/EditorExperimentalSettings.h"
-	#include "PIEPreviewDeviceProfileSelectorModule.h"
 #endif// WITH_ENGINE
 	#include "Serialization/BulkDataRegistry.h"
 	#include "Virtualization/VirtualizationSystem.h"
@@ -3071,10 +3070,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	InitEngineTextLocalization();
 
 	bool bForceEnableHighDPI = false;
-#if WITH_EDITOR
-	bForceEnableHighDPI = FPIEPreviewDeviceModule::IsRequestingPreviewDevice();
-#endif
-
 	// This must be called before any window (including the splash screen is created
 	FSlateApplication::InitHighDPI(bForceEnableHighDPI);
 
@@ -3734,16 +3729,6 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 
 		FEmbeddedCommunication::ForceTick(6);
 
-#if WITH_EDITOR
-		if(FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-		{
-			auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<IPIEPreviewDeviceModule>("PIEPreviewDeviceProfileSelector");
-			if (PIEPreviewDeviceModule)
-			{
-				PIEPreviewDeviceModule->ApplyPreviewDeviceState();
-			}
-		}
-#endif
 #if USE_LOCALIZED_PACKAGE_CACHE
 		{
 			SCOPED_BOOT_TIMING("FPackageLocalizationManager::Get().PerformLazyInitialization()");
@@ -6899,17 +6884,6 @@ bool FEngineLoop::AppInit( )
 		SCOPED_BOOT_TIMING("FCoreDelegates::OnInit");
 		FCoreDelegates::OnInit.Broadcast();
 	}
-
-#if WITH_EDITOR && WITH_ENGINE
-	if (FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		FPIEPreviewDeviceModule* PIEPreviewDeviceProfileSelectorModule = FModuleManager::LoadModulePtr<FPIEPreviewDeviceModule>("PIEPreviewDeviceProfileSelector");
-		if (PIEPreviewDeviceProfileSelectorModule)
-		{
-			Scalability::ChangeScalabilityPreviewPlatform(PIEPreviewDeviceProfileSelectorModule->GetPreviewPlatformName(), GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1]);
-		}
-	}
-#endif
 
 	FEmbeddedCommunication::ForceTick(19);
 

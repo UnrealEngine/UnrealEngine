@@ -38,7 +38,6 @@ public class LiveLinkHubLauncher : ModuleRules
 				"ProfileVisualizer",
 				"Projects",
 				"PreLoadScreen",
-				"PIEPreviewDeviceProfileSelector",
 				"RenderCore",
 				"RHI",
 				"Slate",

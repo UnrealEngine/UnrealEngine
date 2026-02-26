@@ -12,8 +12,8 @@
 /**
 * Implements the Preview Device Profile Selector module.
 */
-
-class FPIEPreviewDeviceModule
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEPreviewDeviceModule
 	: public IPIEPreviewDeviceModule
 {
 public:
@@ -107,3 +107,4 @@ private:
 
 	TSharedPtr<class SGameLayerManager> GameLayerManagerWidget;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

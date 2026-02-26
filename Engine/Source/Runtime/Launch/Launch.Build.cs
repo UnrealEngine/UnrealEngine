@@ -207,7 +207,6 @@ public class Launch : ModuleRules
 					"EditorFramework",
 					"UnrealEd",
 					"DesktopPlatform",
-					"PIEPreviewDeviceProfileSelector",
 			});
 
 			// ExtraModules that are loaded when WITH_EDITOR=1 is true

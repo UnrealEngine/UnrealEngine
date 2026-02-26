@@ -418,7 +418,6 @@ public class Engine : ModuleRules
 					"HierarchicalLODUtilities",
 					"MeshBuilder",
 					"NaniteBuilder",
-					"PIEPreviewDeviceProfileSelector",
 				}
 			);
 

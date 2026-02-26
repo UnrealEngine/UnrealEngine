@@ -5,7 +5,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PIEPreviewWindowStyle)
 
 #if WITH_EDITOR
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FPIEPreviewWindowStyle::FPIEPreviewWindowStyle()
 {
 }
@@ -25,4 +25,5 @@ const FPIEPreviewWindowStyle& FPIEPreviewWindowStyle::GetDefault()
 	static FPIEPreviewWindowStyle Default;
 	return Default;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif

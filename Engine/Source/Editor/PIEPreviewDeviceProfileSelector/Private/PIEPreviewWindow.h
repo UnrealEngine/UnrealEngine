@@ -7,9 +7,10 @@
 #include "Widgets/SWindow.h"
 #include "PIEPreviewDevice.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class SPIEPreviewWindowTitleBar;
 
-class SPIEPreviewWindow
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") SPIEPreviewWindow
 	: public SWindow
 {
 public:
@@ -178,5 +179,5 @@ FORCEINLINE float SPIEPreviewWindow::GetScaleToDeviceSizeFactor() const
 {
 	return 0.0f;
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif

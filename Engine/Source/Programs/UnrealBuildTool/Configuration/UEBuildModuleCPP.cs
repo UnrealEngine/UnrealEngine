@@ -259,8 +259,6 @@ namespace UnrealBuildTool
 			new("MovieSceneTools", "Sequencer"),
 			new("NavigationSystem", "UnrealEd"),
 			new("PacketHandler", "ReliabilityHandlerComponent"),
-			new("PIEPreviewDeviceProfileSelector", "MaterialShaderQualitySettings"),
-			new("PIEPreviewDeviceProfileSelector", "UnrealEd"),
 			new("PixelInspectorModule", "UnrealEd"),
 			new("Sequencer", "MovieSceneCaptureDialog"),
 			new("Sequencer", "MovieSceneTools"),

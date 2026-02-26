@@ -40,7 +40,6 @@
 #include "Internationalization/Regex.h"
 
 #if WITH_EDITOR
-#include "PIEPreviewDeviceProfileSelectorModule.h"
 #include "IDesktopPlatform.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
@@ -907,30 +906,10 @@ public:
 		// create and fire off our device detection thread
 		DetectionThreadRunnable = new FAndroidDeviceDetectionRunnable(DeviceMap, &DeviceMapLock, &ADBPathCheckLock);
 		DetectionThread = FRunnableThread::Create(DetectionThreadRunnable, TEXT("FAndroidDeviceDetectionRunnable"));
-
-#if WITH_EDITOR
-		// add some menu options just for Android
-		FPIEPreviewDeviceModule* PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<FPIEPreviewDeviceModule>(TEXT("PIEPreviewDeviceProfileSelector"));
-		PIEPreviewDeviceModule->AddToDevicePreviewMenuDelegates.AddLambda([this](const FText& CategoryName, class FMenuBuilder& MenuBuilder)
-			{
-				if (CategoryName.CompareToCaseIgnored(FText::FromString(TEXT("Android"))) == 0)
-				{
-					CreatePIEPreviewMenu(MenuBuilder);
-				}
-			});
-#endif
 	}
 
 	virtual ~FAndroidDeviceDetection()
 	{
-#if WITH_EDITOR
-		FPIEPreviewDeviceModule* PIEPreviewDeviceModule = FModuleManager::GetModulePtr<FPIEPreviewDeviceModule>(TEXT("PIEPreviewDeviceProfileSelector"));
-		if (PIEPreviewDeviceModule != nullptr)
-		{
-			PIEPreviewDeviceModule->AddToDevicePreviewMenuDelegates.Remove(DelegateHandle);
-		}
-#endif
-
 		if (DetectionThreadRunnable && DetectionThread)
 		{
 			DetectionThreadRunnable->Stop();

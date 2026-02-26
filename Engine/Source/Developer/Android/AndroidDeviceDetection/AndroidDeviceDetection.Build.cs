@@ -38,7 +38,6 @@ public class AndroidDeviceDetection : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"PIEPreviewDeviceProfileSelector",
 					"DesktopPlatform",
 					"SlateCore",
 					"Slate",

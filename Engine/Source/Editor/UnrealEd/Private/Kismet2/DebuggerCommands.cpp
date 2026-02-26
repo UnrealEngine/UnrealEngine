@@ -61,7 +61,6 @@
 #include "Interfaces/IProjectManager.h"
 
 #include "InstalledPlatformInfo.h"
-#include "PIEPreviewDeviceProfileSelectorModule.h"
 #include "IDesktopPlatform.h"
 #include "DesktopPlatformModule.h"
 #include "CookerSettings.h"

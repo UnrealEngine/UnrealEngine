@@ -7,7 +7,7 @@
 #include "SViewportToolBar.h"
 
 #if WITH_EDITOR
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /** Toolbar class used to add some menus to configure various device display settings */
 class SPIEToolbar : public SViewportToolBar
 {
@@ -197,5 +197,5 @@ const FSlateBrush* SPIEPreviewWindowTitleBar::GetScreenRotationButtonImage() con
 		return &FPIEPreviewWindowCoreStyle::Get().GetWidgetStyle<FPIEPreviewWindowStyle>("PIEWindow").ScreenRotationButtonStyle.Normal;
 	}
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif

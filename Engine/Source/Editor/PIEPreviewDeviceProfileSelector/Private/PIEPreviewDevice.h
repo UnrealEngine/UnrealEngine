@@ -11,7 +11,8 @@ namespace ERHIFeatureLevel { enum Type : int; }
 /**
  * FPIEPreviewDevice class stores specific device settings (FPIEPreviewDeviceSpecifications) and, on request, applies them to the Unreal runtime system
 */
-class FPIEPreviewDevice
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEPreviewDevice
 {
 private:
 	TSharedPtr<FPIEPreviewDeviceSpecifications> DeviceSpecs;
@@ -204,3 +205,4 @@ FORCEINLINE bool FPIEPreviewDevice::GetIgnoreMobileContentScaleFactor() const
 {
 	return bIgnoreContentScaleFactor;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

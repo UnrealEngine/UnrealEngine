@@ -23,7 +23,6 @@ public class ChaosVisualDebugger : ModuleRules
 				"MoviePlayerProxy",
 				"Projects",
 				"PreLoadScreen",
-				"PIEPreviewDeviceProfileSelector",
 				"RenderCore",
 				"RHI",
 				"Slate",

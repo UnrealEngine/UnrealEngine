@@ -10,7 +10,7 @@
 * Represents the appearance of an SPIEWindow
 */
 USTRUCT()
-struct FPIEPreviewWindowStyle : public FSlateWidgetStyle
+struct UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEPreviewWindowStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 

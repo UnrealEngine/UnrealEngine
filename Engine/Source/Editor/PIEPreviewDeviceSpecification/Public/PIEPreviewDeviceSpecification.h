@@ -5,10 +5,6 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
-#include "HAL/Platform.h"
-#include "UObject/Object.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/UObjectGlobals.h"
 
 #include "PIEPreviewDeviceSpecification.generated.h"
 
@@ -29,7 +25,7 @@ enum class EPIEPreviewDeviceType : uint8
 };
 
 UCLASS(MinimalAPI)
-class UPIEPreviewDeviceSpecification : public UObject
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") UPIEPreviewDeviceSpecification : public UObject
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -152,7 +148,7 @@ public:
 
 
 USTRUCT()
-struct FPIEPreviewDeviceBezelViewportRect
+struct UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEPreviewDeviceBezelViewportRect
 {
 public:
 	GENERATED_USTRUCT_BODY()
@@ -168,14 +164,17 @@ public:
 }; 
 
 USTRUCT()
-struct FPIEBezelProperties
+struct UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEBezelProperties
 {
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY()
 	FString DeviceBezelFile;
-	UPROPERTY()
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY(meta = (DeprecatedProperty))
 	FPIEPreviewDeviceBezelViewportRect BezelViewportRect;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 USTRUCT()
@@ -209,9 +208,11 @@ struct FPIEPreviewDeviceSpecifications
 
 	UPROPERTY()
 	TArray<float> ScaleFactors;
-	
-	UPROPERTY()
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY(meta = (DeprecatedProperty))
 	FPIEBezelProperties BezelProperties;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	FPIEAndroidDeviceProperties AndroidProperties;

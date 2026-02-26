@@ -73,10 +73,6 @@
 #include "Windows/WindowsPlatformCrashContext.h"
 #endif
 
-#if WITH_EDITOR
-#include "PIEPreviewDeviceProfileSelectorModule.h"
-#endif
-
 #if !UE_SERVER
 	#include "IMediaModule.h"
 #endif
@@ -225,17 +221,6 @@ void UGameEngine::CreateGameViewportWidget( UGameViewportClient* GameViewportCli
 		[
 			ViewportOverlayWidgetRef
 		];
-
-	// when we're running in a "device simulation" window, render the scene to an intermediate texture
-	// in the mobile device "emulation" case this is needed to properly position the viewport (as a widget) inside its bezel
-#if WITH_EDITOR
-	auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<IPIEPreviewDeviceModule>("PIEPreviewDeviceProfileSelector");
-	if (PIEPreviewDeviceModule && FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		bRenderDirectlyToWindow = false;
-		PIEPreviewDeviceModule->SetGameLayerManagerWidget(GameLayerManagerRef);
-	}
-#endif
 
 	const bool bStereoAllowed = bRenderDirectlyToWindow;
 
@@ -504,14 +489,6 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	int32 ResY = GSystemResolution.ResY;
 	EWindowMode::Type WindowMode = GSystemResolution.WindowMode;
 	int32 MonitorIndex = GSystemResolution.MonitorIndex;
-	
-#if WITH_EDITOR
-	/**************************************************************/
-	/*****PIE Window Gets its Size from SETRES console variable****/
-	/**************************************************************/
-	if (!FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-#endif
-	
 	{
 		ConditionallyOverrideSettings(ResX, ResY, WindowMode, MonitorIndex);
 
@@ -731,13 +708,6 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	.HasCloseButton(bAllowClose)
 	.SupportsMinimize(bAllowMinimize)
 	.SupportsMaximize(bAllowMaximize);
-#if WITH_EDITOR
-	auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<IPIEPreviewDeviceModule>("PIEPreviewDeviceProfileSelector");
-	if (PIEPreviewDeviceModule && FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		Window = PIEPreviewDeviceModule->CreatePIEPreviewDeviceWindow(FVector2D(ResX, ResY), WindowTitle, AutoCenterType, FVector2D(WinX, WinY), MaxWindowWidth, MaxWindowHeight);
-	}
-#endif
 	Window->SetAllowFastUpdate(true);
 
 	const bool bShowImmediately = false;
@@ -765,13 +735,6 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	{
 		Window->ShowWindow();
 	}
-
-#if WITH_EDITOR
-	if (PIEPreviewDeviceModule && FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		PIEPreviewDeviceModule->OnWindowReady(Window);
-	}
-#endif
 
 	// Tick now to force a redraw of the window and ensure correct fullscreen application
 	FSlateApplication::Get().Tick();

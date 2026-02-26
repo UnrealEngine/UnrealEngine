@@ -16,10 +16,9 @@
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "PIEPreviewDeviceProfileSelectorModule.h"
-#else
-#include "IDeviceProfileSelectorModule.h"
 #endif
+#include "IDeviceProfileSelectorModule.h"
+
 #include "DeviceProfiles/DeviceProfileFragment.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 
@@ -1560,7 +1559,7 @@ IDeviceProfileSelectorModule* UDeviceProfileManager::GetPreviewDeviceProfileSele
 	if (PreviewConfigSystemIn->GetString(TEXT("DeviceProfileManager"), TEXT("PreviewDeviceProfileSelectionModule"), PreviewDeviceProfileSelectionModuleName, GEngineIni))
 	{
 		// this should only be specified when previewing.
-		if (IPIEPreviewDeviceModule* DPSelectorModule = FModuleManager::LoadModulePtr<IPIEPreviewDeviceModule>(*PreviewDeviceProfileSelectionModuleName))
+		if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*PreviewDeviceProfileSelectionModuleName))
 		{
 			return DPSelectorModule;
 		}
@@ -1607,20 +1606,6 @@ const FString UDeviceProfileManager::GetPlatformDeviceProfileName()
 		ActiveProfileName = DPSelectorModule->GetRuntimeDeviceProfileName();
 	}
 
-#if WITH_EDITOR
-	if (FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		IDeviceProfileSelectorModule* PIEPreviewDeviceProfileSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>("PIEPreviewDeviceProfileSelector");
-		if (PIEPreviewDeviceProfileSelectorModule)
-		{
-			FString PIEProfileName = PIEPreviewDeviceProfileSelectorModule->GetRuntimeDeviceProfileName();
-			if (!PIEProfileName.IsEmpty())
-			{
-				ActiveProfileName = PIEProfileName;
-			}
-		}
-	}
-#endif
 	return ActiveProfileName;
 }
 
