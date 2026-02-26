@@ -218,18 +218,20 @@ FText FVariableCustomization::GetCategory() const
 	for(int32 Index = 0; Index < Variables.Num(); Index++)
 	{
 		TWeakObjectPtr<UAnimNextVariableEntry> WeakVariable = Variables[Index];
-		UAnimNextVariableEntry* PinnedVariable = WeakVariable.Get();
-		check(PinnedVariable);
-
-		if (Index == 0)
+		if (WeakVariable.IsValid())
 		{
-			CommonCategory = PinnedVariable->GetVariableCategory(); 	
-		}
-		else
-		{
-			if (CommonCategory != PinnedVariable->GetVariableCategory())
+			const UAnimNextVariableEntry* PinnedVariable = WeakVariable.Get();
+			check(PinnedVariable);
+			if (Index == 0)
 			{
-				return LOCTEXT("MultipleValuesLabel", "Multiple Values");
+				CommonCategory = PinnedVariable->GetVariableCategory(); 	
+			}
+			else
+			{
+				if (CommonCategory != PinnedVariable->GetVariableCategory())
+				{
+					return LOCTEXT("MultipleValuesLabel", "Multiple Values");
+				}
 			}
 		}
 	}
