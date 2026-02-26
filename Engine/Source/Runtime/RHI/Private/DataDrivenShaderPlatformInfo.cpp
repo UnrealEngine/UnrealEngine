@@ -26,6 +26,7 @@ struct FDataDrivenShaderPlatformInfoEditorOnly
 {
 	TMap<FName,FText> DeviceProfileToFriendlyName;
 	EShaderPlatform PreviewShaderPlatformParent = SP_NumPlatforms;
+	EShaderPlatform RuntimePlatform = SP_NumPlatforms;
 	uint32 bCanUsePreviewPlatformForMaterialValidation : 1;
 };
 static FDataDrivenShaderPlatformInfoEditorOnly DataDrivenShaderPlatformInfoEditorOnlyInfos[SP_NumPlatforms];
@@ -519,6 +520,9 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				FGenericDataDrivenShaderPlatformInfo& PreviewInfo = Infos[PreviewPlatform];
 				const FGenericDataDrivenShaderPlatformInfo& RuntimeInfo = Infos[RuntimePlatform];
 
+				FDataDrivenShaderPlatformInfoEditorOnly& PreviewEditorInfo = DataDrivenShaderPlatformInfoEditorOnlyInfos[PreviewPlatform];
+				PreviewEditorInfo.RuntimePlatform = RuntimePlatform;
+
 #define PREVIEW_USE_RUNTIME_VALUE(SettingName) \
 	PreviewInfo.SettingName = RuntimeInfo.SettingName
 
@@ -612,7 +616,7 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 	}
 }
 
-FText FGenericDataDrivenShaderPlatformInfo::GetFriendlyName(const FStaticShaderPlatform Platform, FName DeviceProfileName)
+FText FGenericDataDrivenShaderPlatformInfo::GetFriendlyName(EShaderPlatform Platform, FName DeviceProfileName)
 {
 	if (IsRunningCommandlet() || GUsingNullRHI)
 	{
@@ -629,19 +633,26 @@ FText FGenericDataDrivenShaderPlatformInfo::GetFriendlyName(const FStaticShaderP
 	return FText::FromName(DeviceProfileName);
 }
 
-const EShaderPlatform FGenericDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(const FStaticShaderPlatform Platform)
+const EShaderPlatform FGenericDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(EShaderPlatform Platform)
 {
 	check(IsValid(Platform));
 	return DataDrivenShaderPlatformInfoEditorOnlyInfos[Platform].PreviewShaderPlatformParent;
 }
 
-const bool FGenericDataDrivenShaderPlatformInfo::CanUseForMaterialValidation(const FStaticShaderPlatform Platform)
+const EShaderPlatform FGenericDataDrivenShaderPlatformInfo::GetPreviewRuntimePlatform(EShaderPlatform Platform)
+{
+	check(IsValid(Platform));
+	check(GetIsPreviewPlatform(Platform));
+	return DataDrivenShaderPlatformInfoEditorOnlyInfos[Platform].RuntimePlatform;
+}
+
+const bool FGenericDataDrivenShaderPlatformInfo::CanUseForMaterialValidation(EShaderPlatform Platform)
 {
 	check(IsValid(Platform));
 	return DataDrivenShaderPlatformInfoEditorOnlyInfos[Platform].bCanUsePreviewPlatformForMaterialValidation || !Infos[Platform].bIsPreviewPlatform;
 }
 
-FName FGenericDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(const FStaticShaderPlatform Platform)
+FName FGenericDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(EShaderPlatform Platform)
 {
 	return FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform) ? GRHIGlobals.PreferredPreviewShaderCodeFormat : NAME_None;
 }

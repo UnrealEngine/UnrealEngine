@@ -910,10 +910,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	RHI_API static void UpdatePreviewPlatforms();
-	RHI_API static FText GetFriendlyName(const FStaticShaderPlatform Platform, FName DeviceProfileName = NAME_None);
-	RHI_API static const EShaderPlatform GetPreviewShaderPlatformParent(const FStaticShaderPlatform Platform);
-	RHI_API static const bool CanUseForMaterialValidation(const FStaticShaderPlatform Platform);
-	RHI_API static FName GetPreferredShaderCodeFormat(const FStaticShaderPlatform Platform);
+	RHI_API static FText GetFriendlyName(EShaderPlatform Platform, FName DeviceProfileName = NAME_None);
+	RHI_API static const EShaderPlatform GetPreviewShaderPlatformParent(EShaderPlatform Platform);
+	RHI_API static const EShaderPlatform GetPreviewRuntimePlatform(EShaderPlatform Platform);
+	RHI_API static const bool CanUseForMaterialValidation(EShaderPlatform Platform);
+	RHI_API static FName GetPreferredShaderCodeFormat(EShaderPlatform Platform);
 
 	RHI_API static TMap<FString, TFunction<bool(const FStaticShaderPlatform Platform)>> PropertyToShaderPlatformFunctionMap;
 #endif
