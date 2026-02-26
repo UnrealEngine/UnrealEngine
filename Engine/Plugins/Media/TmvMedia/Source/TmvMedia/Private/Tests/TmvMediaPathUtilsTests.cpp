@@ -395,4 +395,59 @@ bool FTmvMediaSanitizePathTests::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTmvMediaMakeFrameFilenameTests, "System.Plugins.TmvMedia.MakeFrameFilename", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTmvMediaMakeFrameFilenameTests::RunTest(const FString& Parameters)
+{
+	// Testing MakeFrameFilename
+	auto TestMakeFrameFilename = [this](const FString& InBaseName, int32 InFrameNumber, int32 InZeroPad, const FString& InExtension, const FString& InExpectedResult, FString& OutError)
+	{
+		const FString FrameFilename = UE::TmvMedia::PathUtils::MakeFrameFilename(InBaseName, InFrameNumber, InZeroPad, InExtension);
+		if (FrameFilename != InExpectedResult)
+		{
+			OutError = FString::Printf(TEXT("MakeFrameFilename Test Failed: BaseName: \"%s\" FrameNumber: %d  ZeroPad: %d Ext: \"%s\" Result: \"%s\" Expected \"%s\""),
+				*InBaseName, InFrameNumber, InZeroPad, *InExtension, *FrameFilename, *InExpectedResult);
+			return false;
+		}
+		return true;
+	};
+
+	FString Error;
+
+	// Test zero pad
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 0, 1, TEXT(".exr"), TEXT("Frame_0.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 0, 2, TEXT(".exr"), TEXT("Frame_00.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 0, 3, TEXT(".exr"), TEXT("Frame_000.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 0, 4, TEXT(".exr"), TEXT("Frame_0000.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 0, 5, TEXT(".exr"), TEXT("Frame_00000.exr"), Error), Error);
+
+	// Test frame index
+	constexpr int32 ZeroPad = 5;
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 0, ZeroPad, TEXT(".exr"), TEXT("Frame_00000.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 0, ZeroPad, TEXT("exr"), TEXT("Frame_00000.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 123, ZeroPad, TEXT(".exr"), TEXT("Frame_00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 123, ZeroPad, TEXT(".tmv.exr"), TEXT("Frame_00123.tmv.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame."), 123, ZeroPad, TEXT(".exr"), TEXT("Frame.00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame."), 123, ZeroPad, TEXT(".tmv.exr"), TEXT("Frame.00123.tmv.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 123456, ZeroPad, TEXT(".exr"), TEXT("Frame_123456.exr"), Error), Error);
+
+	// {frame_number} token and dot naming
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}"), 123, ZeroPad, TEXT(".exr"), TEXT("Frame_00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}"), 123, ZeroPad, TEXT("exr"), TEXT("Frame_00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}"), 123, ZeroPad, TEXT("apv1"), TEXT("Frame_00123.apv1"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}"), 123, ZeroPad, TEXT(".apv1"), TEXT("Frame_00123.apv1"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}"), 123, ZeroPad, TEXT(".apv1.exr"), TEXT("Frame_00123.apv1.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame.{frame_number}"), 123, ZeroPad, TEXT("exr"), TEXT("Frame.00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}."), 123, ZeroPad, TEXT(".exr"), TEXT("Frame_00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}."), 123, ZeroPad, TEXT("exr"), TEXT("Frame_00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}_PostFix"), 123, ZeroPad, TEXT(".exr"), TEXT("Frame_00123_PostFix.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame.{frame_number}.PostFix"), 123, ZeroPad, TEXT(".exr"), TEXT("Frame.00123.PostFix.exr"), Error), Error);
+
+	// Test invalid characters /?:&\\*\"<>|%#@^ in either base name or extension.
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("?Fra?me_?"), 123, ZeroPad, TEXT(".exr"), TEXT("Frame_00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("&Fra*me_>"), 123, ZeroPad, TEXT(".exr"), TEXT("Frame_00123.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("\\Fra/me_\""), 123, ZeroPad, TEXT(".&ex*r"), TEXT("Frame_00123.exr"), Error), Error);
+	
+	return !HasAnyErrors();
+}
+
 #endif

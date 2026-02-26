@@ -9,6 +9,7 @@
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
+#include "Utils/TmvMediaPathUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTranscodeMuxer)
 
@@ -100,8 +101,8 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 	// For a container muxer, we need to keep the access units and re-order them. They can be
 	// received out of order because of multiple worker threads. We would need to know the number of worker threads.
 	const FString OutPath = InParentJob->Settings.GetAbsoluteOutputPath();
-	const FString FileName = FString::Printf(TEXT("%s%05d.%s"), *StreamInfo.StreamName, InTimeInfo.FrameIndex, *StreamInfo.Extension);
-	const FString FullFileName = FPaths::Combine(OutPath, FPaths::MakeValidFileName(FileName));
+	const FString FileName = UE::TmvMedia::PathUtils::MakeFrameFilename(*StreamInfo.StreamName, InTimeInfo.FrameIndex, InParentJob->Settings.ZeroPadFrameNumbers, *StreamInfo.Extension);
+	const FString FullFileName = FPaths::Combine(OutPath, FileName);
 
 	TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*FullFileName));
 	if (File)

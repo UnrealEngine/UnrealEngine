@@ -92,9 +92,13 @@ struct FTmvMediaTranscodeJobSettings
 	UPROPERTY(EditAnywhere, Category = "Output Sequence")
 	FDirectoryPath OutputPath;
 
-	/** Specify the output base name. */
+	/** Specify the output base name. Supports {frame_number} token. */
 	UPROPERTY(EditAnywhere, Category = "Output Sequence")
 	FString OutputBaseName;
+
+	/** Specify the zero padding on the frame number in the output sequence files. */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta=(ClampMin=0, UIMin=0))
+	int32 ZeroPadFrameNumbers = 5;
 
 	/** todo - A media source will be made for the sequence. */
 	//UPROPERTY(EditAnywhere, Category = "Output Sequence")

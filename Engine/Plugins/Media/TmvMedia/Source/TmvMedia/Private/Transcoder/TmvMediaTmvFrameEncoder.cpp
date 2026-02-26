@@ -18,6 +18,7 @@
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "Utils/TTmvMediaSharedObjectPool.h"
 #include "Utils/TmvMediaFrameUtils.h"
+#include "Utils/TmvMediaPathUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTmvFrameEncoder)
 
@@ -316,8 +317,8 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 			return;
 		}
 
-		FString FileName = FString::Printf(TEXT("%s%05d.%s"), *StreamName, InMips->TimeInfo.FrameIndex, *EncoderOptions.Get().GetFileSequenceExtension());
-		FString FullFilename = FPaths::Combine(OutputPath, FPaths::MakeValidFileName(FileName));
+		const FString FileName = UE::TmvMedia::PathUtils::MakeFrameFilename(*StreamName, InMips->TimeInfo.FrameIndex, InParentJob->Settings.ZeroPadFrameNumbers, *EncoderOptions.Get().GetFileSequenceExtension());
+		FString FullFilename = FPaths::Combine(OutputPath, FileName);
 
 		FTmvMediaMemoryEncoderAccessUnit AccessUnit(*AccessUnitBuffer, InMips->TimeInfo.FrameIndex, FullFilename);
 

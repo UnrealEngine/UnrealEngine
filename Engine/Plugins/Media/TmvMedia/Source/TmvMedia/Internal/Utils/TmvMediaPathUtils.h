@@ -47,6 +47,17 @@ namespace UE::TmvMedia::PathUtils
 	 * @return Absolute path
 	 */
 	UE_API FString ConvertSanitizedPathToFull(const FString& InSanitizedPath);
+
+	/**
+	 * Utility function to make a filename from a given base name, possibly including tokens.
+	 * 
+	 * @param InBaseName Base name to use, may contain token {frame_number} (only token supported for now) 
+	 * @param InFrameIndex Frame index (or frame number) of the frame.
+	 * @param InZeroPadFrameNumbers Number of zeros to pad the frame number with.
+	 * @param InExtension file extension to append.
+	 * @return formatted filename with frame index and extension appended. 
+	 */
+	UE_API FString MakeFrameFilename(const FString& InBaseName, int32 InFrameIndex, int32 InZeroPadFrameNumbers, const FString& InExtension);
 }
 
 #undef UE_API

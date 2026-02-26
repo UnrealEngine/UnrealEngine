@@ -54,7 +54,8 @@ namespace UE::TmvMedia::PathUtils
 				{
 					const FString BaseDirectory = FPaths::ConvertRelativePathToFull(PathToken.GetPathFunction());
 					FString ExpandedPath = FPaths::Combine(BaseDirectory, InPath.RightChop(PathToken.Token.Len()));
-					FPaths::NormalizeDirectoryName(ExpandedPath); // Removes potential double slashes because of Combine.
+					FPaths::NormalizeDirectoryName(ExpandedPath); 
+					FPaths::RemoveDuplicateSlashes(ExpandedPath); // Removes potential double slashes because of Combine.
 					return ExpandedPath;
 				}
 			}
@@ -221,5 +222,44 @@ namespace UE::TmvMedia::PathUtils
 
 		// Final fallback: try to make it absolute (in case it was still relative to process base dir).
 		return FPaths::ConvertRelativePathToFull(PathExpanded);
+	}
+
+	FString MakeFrameFilename(const FString& InBaseName, int32 InFrameIndex, int32 InZeroPadFrameNumbers, const FString& InExtension)
+	{
+		static const FString FrameNumberToken = TEXT("{frame_number}");
+		
+		// Specify an upper bound (somewhere around typical max filename length for Os) for protection against DOS or OOM.
+		constexpr int32 ZeroPadFrameNumbersUpperBound = 255;
+		const int32 ZeroPadFrameNumber = FMath::Min(InZeroPadFrameNumbers, ZeroPadFrameNumbersUpperBound);
+		FString FormattedName = InBaseName;
+		FString FrameNumber = FString::Printf(TEXT("%0*d"), ZeroPadFrameNumber, InFrameIndex);
+
+		if (FormattedName.Contains(FrameNumberToken))
+		{
+			FormattedName.ReplaceInline(*FrameNumberToken, *FrameNumber);
+		}
+		else
+		{
+			FormattedName += FrameNumber;
+		}
+
+		// Append the extension
+		if (!InExtension.IsEmpty())
+		{
+			if (InExtension.StartsWith(TEXT(".")))
+			{
+				if (FormattedName.EndsWith(TEXT(".")))
+				{
+					FormattedName.LeftChopInline(1);
+				}
+			}
+			else if (!FormattedName.EndsWith(TEXT(".")))
+			{
+				FormattedName += TEXT(".");	
+			}
+			FormattedName += InExtension;
+		}
+		
+		return FPaths::MakeValidFileName(FormattedName);
 	}
 }
