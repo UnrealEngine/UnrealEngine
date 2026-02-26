@@ -2107,6 +2107,11 @@ UE_TRACE_EVENT_END()
 
 void SWidget::InvalidateCachedSupportsInvalidation()
 {
+	if (!DoesSharedInstanceExist())
+	{
+		return;
+	}
+
 #if UE_SLATE_TRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, SWidget_InvalidateCachedSupportsInvalidation, SlateChannel)
 		<< SWidget_InvalidateCachedSupportsInvalidation.CreatedInLocation(*GetCreatedInLocation().ToString());
