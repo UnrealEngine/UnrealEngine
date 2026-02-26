@@ -64,8 +64,7 @@ private:
 		static constexpr bool bCanUseInline = sizeof(T) <= InlineDataSize && alignof(T) <= InlineDataAlignment;
 
 		// True iff the copy constructor of the functor T is AutoRTFM-disabled.
-		static constexpr bool bCopyDisabled =
-			AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<const T&>())));
+		static constexpr bool bCopyDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<const T&>())));
 
 		// True iff the move constructor of the functor T is AutoRTFM-disabled.
 		static constexpr bool bMoveDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<T&&>())));
