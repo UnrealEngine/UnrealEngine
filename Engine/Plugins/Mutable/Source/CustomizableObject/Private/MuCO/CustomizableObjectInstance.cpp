@@ -4064,7 +4064,7 @@ void BuildOrCopyClothingData(
 			if (Cloth.IsValid())
 			{
 				RenderSection.ClothMappingDataLODs.SetNum(1);
-				RenderSection.ClothMappingDataLODs[0].SetNum(RenderSection.NumVertices);
+				RenderSection.ClothMappingDataLODs[0].SetNumUninitialized(RenderSection.NumVertices);
 			}
 		}
 			
