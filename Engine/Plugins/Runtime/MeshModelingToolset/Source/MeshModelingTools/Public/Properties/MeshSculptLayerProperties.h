@@ -61,11 +61,18 @@ public:
 
 	MESHMODELINGTOOLS_API void Init(IModelingToolExternalDynamicMeshUpdateAPI* InTool, int32 InNumLockedBaseLayers);
 
+	/** Refresh properties from current mesh data */
+	MESHMODELINGTOOLS_API void RefreshFromMesh();
+
 #if WITH_EDITOR
 	MESHMODELINGTOOLS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	int32 GetNumLockedBaseLayers() const { return NumLockedBaseLayers; }
+
+
+	DECLARE_MULTICAST_DELEGATE(OnMeshLayersPropertiesPanelRequestRebuild);
+	OnMeshLayersPropertiesPanelRequestRebuild OnMeshLayersPanelRequestRebuild;
 
 private:
 

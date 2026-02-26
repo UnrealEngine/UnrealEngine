@@ -128,6 +128,14 @@ FMeshSculptLayerPropertiesDetails::FMeshSculptLayerPropertiesDetails()
 	Controller = MakeShared<FSculptLayersController>();
 }
 
+FMeshSculptLayerPropertiesDetails::~FMeshSculptLayerPropertiesDetails()
+{
+	if (SculptProperties.IsValid())
+	{
+		SculptProperties->OnMeshLayersPanelRequestRebuild.Remove(SculptUpdatesHandle);
+	}
+}
+
 TSharedRef<IDetailCustomization> FMeshSculptLayerPropertiesDetails::MakeInstance()
 {
 	return MakeShareable(new FMeshSculptLayerPropertiesDetails);
@@ -139,7 +147,7 @@ void FMeshSculptLayerPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder& D
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
 	check(ObjectsBeingCustomized.Num() > 0);
 	UMeshSculptLayerProperties* SculptLayersProperties = Cast<UMeshSculptLayerProperties>(ObjectsBeingCustomized[0]);
-
+	SculptProperties = SculptLayersProperties;
 	Controller->SetProperties(SculptLayersProperties);
 
 	TSharedPtr<IPropertyHandle> ActiveLayerHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, ActiveLayer), UMeshSculptLayerProperties::StaticClass());
@@ -156,6 +164,13 @@ void FMeshSculptLayerPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder& D
 	[
 		SNew(SMeshLayersStack, Controller)
 	];
+
+	// verify invariant that this is always a fresh details object (if this were not the case, would need to unbind delegate handle above.)
+	ensureMsgf(!SculptUpdatesHandle.IsValid(), TEXT("Unexpected re-use of detail customization object"));
+	// ensure this stack is rebuilt when Mesh Layers are updated elsewhere in the editor
+	SculptUpdatesHandle = SculptLayersProperties->OnMeshLayersPanelRequestRebuild.AddLambda([this]() {
+		Controller->RefreshLayersStackView();
+	});
 }
 
 template<typename BrushClass>

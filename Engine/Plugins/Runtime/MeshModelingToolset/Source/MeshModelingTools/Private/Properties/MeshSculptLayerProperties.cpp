@@ -287,6 +287,18 @@ FName UMeshSculptLayerProperties::GetLayerName(const int32 InIndex)
 	return LayerName;
 }
 
+void UMeshSculptLayerProperties::RefreshFromMesh()
+{
+	ReadSculptLayers([this](const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)->void
+	{
+		if (SculptLayers)
+		{
+			UpdateSettingsFromMesh(SculptLayers);
+			OnMeshLayersPanelRequestRebuild.Broadcast();
+		}
+	});
+}
+
 void UMeshSculptLayerProperties::SetLayerName(const int32 InIndex, const FName InLayerName)
 {
 	// ensure the provided index is valid

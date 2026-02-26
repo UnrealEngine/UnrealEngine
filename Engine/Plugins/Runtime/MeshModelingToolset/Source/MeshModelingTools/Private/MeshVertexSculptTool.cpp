@@ -490,6 +490,11 @@ void UMeshVertexSculptTool::UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegion
 			{
 				this->WaitForPendingUndoRedoUpdate();
 			};
+			// refresh sculpt layer UI w/ any external mesh changes
+			NewChange->AfterModify = [this](bool bRevert)
+			{
+				this->RefreshSculptLayerProperties();
+			};
 			// Note this change should be in the context of a larger transaction, so the text isn't that important
 			GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), LOCTEXT("UpdateVertexSculptMesh", "Updated Mesh"));
 			
@@ -1936,10 +1941,17 @@ void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent*
 		bUndoUpdatePending = false;
 	});
 
+	RefreshSculptLayerProperties();
 }
 
 
-
+void UMeshVertexSculptTool::RefreshSculptLayerProperties()
+{
+	if (SculptLayerProperties)
+	{
+		SculptLayerProperties->RefreshFromMesh();
+	}
+}
 
 
 

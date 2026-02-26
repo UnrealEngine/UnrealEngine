@@ -285,6 +285,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMeshSculptLayerProperties> SculptLayerProperties;
 
+	// Call to sync sculpt layer properties to the current mesh state
+	void RefreshSculptLayerProperties();
+
 public:
 	UE_API virtual void IncreaseBrushSpeedAction() override;
 	UE_API virtual void DecreaseBrushSpeedAction() override;
