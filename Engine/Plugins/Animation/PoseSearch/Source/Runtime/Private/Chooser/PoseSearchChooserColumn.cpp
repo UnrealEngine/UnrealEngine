@@ -117,7 +117,10 @@ namespace UE::PoseSearch
 
 	static void IterateChooserRows(UChooserTable* Chooser, FVisitedChoosers& VisitedChoosers, const FProcessRow& ProcessRow)
 	{
-		ensure(Chooser);
+		if (!ensure(Chooser))
+		{
+			return;
+		}
 
 		bool bAlreadyVisited = false;
 		VisitedChoosers.Add(Chooser, &bAlreadyVisited);
