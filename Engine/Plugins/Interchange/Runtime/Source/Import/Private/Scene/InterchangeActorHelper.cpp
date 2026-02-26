@@ -148,9 +148,6 @@ namespace UE::Interchange::ActorHelper
 			if (!SpawnedActor->GetRootComponent())
 			{
 				USceneComponent* RootComponent = NewObject<USceneComponent>(SpawnedActor, USceneComponent::GetDefaultSceneRootVariableName(), RF_Transactional);
-#if WITH_EDITORONLY_DATA
-				RootComponent->bVisualizeComponent = true;
-#endif
 				SpawnedActor->SetRootComponent(RootComponent);
 				SpawnedActor->AddInstanceComponent(RootComponent);
 			}
