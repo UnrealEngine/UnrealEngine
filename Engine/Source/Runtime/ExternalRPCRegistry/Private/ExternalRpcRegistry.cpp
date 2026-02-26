@@ -222,6 +222,8 @@ UExternalRpcRegistry* UExternalRpcRegistry::GetInstance()
 		ObjectInstance->RegisterNewRoute(TEXT("SwaggerUIHTML"), FHttpPath("/swagger/index.html"), EHttpServerRequestVerbs::VERB_GET,
 			SwaggerUIHandler, true, true);
 
+		FHttpServerModule::Get().StartAllListeners();
+
 		ObjectInstance->AddToRoot();
 	}
 #endif
@@ -361,7 +363,7 @@ void UExternalRpcRegistry::CleanUpRoute(FName RouteName, bool bFailIfUnbound /* 
 			int DotIndex;
 			if (!RouteNameString.FindLastChar('.', DotIndex))
 			{
-				UE_LOG(LogExternalRpcRegistry, Warning, TEXT("Expected a .portnum in the route name %s when using multport"), *RouteNameString);
+				UE_LOG(LogExternalRpcRegistry, Warning, TEXT("Expected a .portnum in the route name %s when using multiport"), *RouteNameString);
 				check(!bFailIfUnbound);
 				return;
 			}
@@ -483,7 +485,7 @@ bool UExternalRpcRegistry::HttpSwaggerUI(const FHttpServerRequest& Request, cons
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta
     name="description"
-    content="SwaggerIU"
+    content="SwaggerUI"
   />
   <title>SwaggerUI</title>
   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@4.4.1/swagger-ui.css" />

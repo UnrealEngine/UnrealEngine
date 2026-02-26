@@ -6,7 +6,10 @@
 #include "HttpServerResponse.h"
 #include "ExternalRpcRegistry.h"
 
+#include "Dom/JsonObject.h"
 #include "Interfaces/IHttpRequest.h"
+#include "Misc/CommandLine.h"
+#include "Serialization/JsonSerializer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalRpcRegistrationComponent)
 
@@ -14,6 +17,30 @@
 #ifndef WITH_RPC_REGISTRY
 #define WITH_RPC_REGISTRY (USE_RPC_REGISTRY_IN_SHIPPING || !UE_BUILD_SHIPPING )
 #endif
+
+UExternalRpcRegistrationComponent::UExternalRpcRegistrationComponent()
+{
+	FParse::Value(FCommandLine::Get(), TEXT("externalrpclistenaddress="), ListenerAddress);
+	FParse::Value(FCommandLine::Get(), TEXT("rpcsenderid="), SenderID);
+}
+
+TSharedPtr<FJsonObject> UExternalRpcRegistrationComponent::GetJsonObjectFromRequestBody(const TArray<uint8>& InRequestBody)
+{
+#if WITH_RPC_REGISTRY
+	FUTF8ToTCHAR WByteBuffer(reinterpret_cast<const ANSICHAR*>(InRequestBody.GetData()), InRequestBody.Num());
+	const FString IncomingRequestBody = FString::ConstructFromPtrSize(WByteBuffer.Get(), WByteBuffer.Length());
+	TSharedPtr<FJsonObject> BodyObject = MakeShareable(new FJsonObject());
+	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(IncomingRequestBody);
+
+	if (FJsonSerializer::Deserialize(JsonReader, BodyObject) && BodyObject.IsValid())
+	{
+		return BodyObject;
+	}
+#endif
+
+	return nullptr;
+}
+
 void UExternalRpcRegistrationComponent::DeregisterHttpCallbacks()
 {
 #if WITH_RPC_REGISTRY

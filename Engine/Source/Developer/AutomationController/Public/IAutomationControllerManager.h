@@ -152,6 +152,9 @@ DECLARE_MULTICAST_DELEGATE(FOnAutomationControllerManagerShutdown);
 /** Delegate to call when the tests are complete. */
 DECLARE_MULTICAST_DELEGATE(FOnAutomationControllerTestsComplete);
 
+/** Delegate for receiving a test report upon test pass completion. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnAutomationControllerReportGenerated, const FString&);
+
 
 /**
  * Interface for AutomationController .
@@ -457,8 +460,22 @@ public:
 	*/
 	virtual FOnAutomationControllerReset& OnControllerReset() = 0;
 
+	/**
+	* Gets a delegate that is invoked when the controller generates a report.
+	*
+	* @return The delegate.
+	*/
+	virtual FOnAutomationControllerReportGenerated& OnTestReportGenerated()
+	{
+		return TestReportGeneratedDelegate;
+	}
+
 public:
 
 	/** Virtual destructor.*/
 	virtual ~IAutomationControllerManager() = default;
+
+protected:
+	/** Holds a delegate that is invoked when the tests have generated a report. */
+	FOnAutomationControllerReportGenerated TestReportGeneratedDelegate;
 };

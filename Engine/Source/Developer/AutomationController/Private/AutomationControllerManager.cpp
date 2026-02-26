@@ -316,8 +316,9 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 	//reset all tests
 	ReportManager.ResetForExecution(NumTestPasses);
 
-	// Register All tests that we'll need to be exported as json report
-	if (!ReportExportPath.IsEmpty())
+	// Register all tests that we'll need to be exported as json report
+	bRequiresReportGeneration = (TestReportGeneratedDelegate.IsBound() || !ReportExportPath.IsEmpty());
+	if (bRequiresReportGeneration)
 	{
 		JsonTestPassResults.IsRequired = true;
 		TArray<IAutomationReportPtr> TestsToRun = ReportManager.GetEnabledTestReports();
@@ -325,10 +326,21 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 		// Load previous test results
 		if (bResumeRunTest)
 		{
-			FString ReportFileName = FString::Printf(TEXT("%s/index.json"), *ReportExportPath);
-			if (FPaths::FileExists(ReportFileName))
+			if (!ReportExportPath.IsEmpty())
 			{
-				LoadJsonTestPassSummary(ReportFileName, TestsToRun);
+				FString ReportFileName = FString::Printf(TEXT("%s/index.json"), *ReportExportPath);
+				if (FPaths::FileExists(ReportFileName))
+				{
+					LoadJsonTestPassSummary(ReportFileName, TestsToRun);
+				}
+				else
+				{
+					UE_LOG(LogAutomationController, Warning, TEXT("Cannot load previous test results. ReportFileName '%s' was not found."), *ReportFileName);
+				}
+			}
+			else
+			{
+				UE_LOG(LogAutomationController, Warning, TEXT("Cannot load previous test results. Report export path not provided."));
 			}
 		}
 
@@ -336,8 +348,12 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 		{
 			JsonTestPassResults.AddTestResult(TestReport);
 		}
-		// Get the html index written down as soon as possible so once results are updated, they can be reviewed.
-		GenerateTestPassHtmlIndex();
+
+		if (!ReportExportPath.IsEmpty())
+		{
+			// Get the html index written down as soon as possible so once results are updated, they can be reviewed.
+			GenerateTestPassHtmlIndex();
+		}
 	}
 
 	for ( int32 ClusterIndex = 0; ClusterIndex < DeviceClusterManager.GetNumClusters(); ++ClusterIndex )
@@ -622,55 +638,72 @@ void FAutomationControllerManager::CollectTestResults(TSharedPtr<IAutomationRepo
 
 		JsonTestPassResults.TotalDuration += Results.Duration;
 
-		FString ArtifactDirName = TEXT("imageCompare");
-		if (FEngineVersion::Current().GetChangelist() != 0)
+		// Only save the artifacts if there is a valid ReportExportPath
+		if (!ReportExportPath.IsEmpty())
 		{
-			ArtifactDirName = ArtifactDirName / FString::FromInt(FEngineVersion::Current().GetChangelist());
-		}
-		FString ArtifactExportPath = ReportExportPath / ArtifactDirName;
+			FString ArtifactDirName = TEXT("imageCompare");
+			if (FEngineVersion::Current().GetChangelist() != 0)
+			{
+				ArtifactDirName = ArtifactDirName / FString::FromInt(FEngineVersion::Current().GetChangelist());
+			}
+			FString ArtifactExportPath = ReportExportPath / ArtifactDirName;
 
-		// Copy new artifacts to Report export path
-		FCriticalSection CS;
-		for (FAutomationArtifact& Artifact : TestResult.GetArtifacts())
-		{
-			TArray<FString> Keys;
-			Artifact.LocalFiles.GetKeys(Keys);
+			// Copy new artifacts to Report export path
+			FCriticalSection CS;
+			for (FAutomationArtifact& Artifact : TestResult.GetArtifacts())
+			{
+				TArray<FString> Keys;
+				Artifact.LocalFiles.GetKeys(Keys);
 
-			ParallelFor(Keys.Num(), [&](int32 Index)
-				{
-					const FString& Key = Keys[Index];
-					FString Path = Artifact.LocalFiles[Key];
-					FPaths::MakePathRelativeTo(Path, *FPaths::AutomationReportsDir());
-					Path = ArtifactDirName / Path;
+				ParallelFor(Keys.Num(), [&](int32 Index)
 					{
-						FScopeLock Lock(&CS);
-						Artifact.Files.Add(Key, MoveTemp(Path));
-					}
-					if (Artifact.Type == EAutomationArtifactType::Comparison && Key == ComparisonFileTypes::Unapproved)
-					{
-						// Trigger the copy of screenshot comparison artifacts only once, using 'Unapproved' key file as cue (since it is always generated)
-						bool bOnlyGeneratedFiles = Keys.Num() < 3;
-						FScreenshotExportResult ExportResult = ScreenshotManager->ExportScreenshotComparisonResult(Artifact.Name, ArtifactExportPath, bOnlyGeneratedFiles);
-
-						FScopeLock Lock(&CS);
-						if (!JsonTestPassResults.ComparisonExported && ExportResult.Success)
+						const FString& Key = Keys[Index];
+						FString Path = Artifact.LocalFiles[Key];
+						FPaths::MakePathRelativeTo(Path, *FPaths::AutomationReportsDir());
+						Path = ArtifactDirName / Path;
 						{
-							JsonTestPassResults.ComparisonExported = ExportResult.Success;
-							JsonTestPassResults.ComparisonExportDirectory = ExportResult.ExportPath;
+							FScopeLock Lock(&CS);
+							Artifact.Files.Add(Key, MoveTemp(Path));
 						}
-					}
-				});
+						if (Artifact.Type == EAutomationArtifactType::Comparison && Key == ComparisonFileTypes::Unapproved)
+						{
+							// Trigger the copy of screenshot comparison artifacts only once, using 'Unapproved' key file as cue (since it is always generated)
+							bool bOnlyGeneratedFiles = Keys.Num() < 3;
+							FScreenshotExportResult ExportResult = ScreenshotManager->ExportScreenshotComparisonResult(Artifact.Name, ArtifactExportPath, bOnlyGeneratedFiles);
+
+							FScopeLock Lock(&CS);
+							if (!JsonTestPassResults.ComparisonExported && ExportResult.Success)
+							{
+								JsonTestPassResults.ComparisonExported = ExportResult.Success;
+								JsonTestPassResults.ComparisonExportDirectory = ExportResult.ExportPath;
+							}
+						}
+					});
+			}
 		}
 	}
 }
 
-bool FAutomationControllerManager::GenerateJsonTestPassSummary(FAutomatedTestPassResults& SerializedPassResults)
+bool FAutomationControllerManager::GenerateJsonTestPassSummary(FAutomatedTestPassResults& SerializedPassResults, FString& OutTestReportJson)
 {
 	UE_LOG(LogAutomationController, Display, TEXT("Converting results to json object..."));
 	SerializedPassResults.ReportCreatedOn = FDateTime::UtcNow();
 
-	FString Json;
-	if (FJsonObjectConverter::UStructToJsonObjectString(SerializedPassResults, Json))
+	if (FJsonObjectConverter::UStructToJsonObjectString(SerializedPassResults, OutTestReportJson))
+	{
+		return true;
+	}
+	else
+	{
+		UE_LOG(LogAutomationController, Error, TEXT("Failed to convert test results to json object - No report will be generated."));
+	}
+		
+	return false;
+}
+
+bool FAutomationControllerManager::SaveJsonTestPassSummary(const FString& TestReportJson)
+{
+	if (!TestReportJson.IsEmpty())
 	{
 		FString ReportFileName = FString::Printf(TEXT("%s/index.json"), *ReportExportPath);
 		const int32 WriteAttempts = 3;
@@ -678,7 +711,7 @@ bool FAutomationControllerManager::GenerateJsonTestPassSummary(FAutomatedTestPas
 
 		for (int32 Attempt = 1; Attempt <= WriteAttempts; ++Attempt)
 		{
-			if (FFileHelper::SaveStringToFile(Json, *ReportFileName, FFileHelper::EEncodingOptions::ForceUTF8))
+			if (FFileHelper::SaveStringToFile(TestReportJson, *ReportFileName, FFileHelper::EEncodingOptions::ForceUTF8))
 			{
 				UE_LOG(LogAutomationController, Display, TEXT("Successfully wrote json results file!"));
 				return true;
@@ -691,10 +724,27 @@ bool FAutomationControllerManager::GenerateJsonTestPassSummary(FAutomatedTestPas
 	}
 	else
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Failed to convert test results to json object - No report will be generated."));
+		UE_LOG(LogAutomationController, Error, TEXT("Json is empty. No test results report has been generated."));
 	}
-		
+
 	return false;
+}
+
+void FAutomationControllerManager::BroadcastJsonTestPassSummary(const FString& TestReportJson)
+{
+	if (!TestReportGeneratedDelegate.IsBound())
+	{
+		return;
+	}
+
+	if (!TestReportJson.IsEmpty())
+	{
+		TestReportGeneratedDelegate.Broadcast(TestReportJson);
+	}
+	else
+	{
+		UE_LOG(LogAutomationController, Error, TEXT("Json is empty. No test results report has been broadcast."));
+	}
 }
 
 bool FAutomationControllerManager::GenerateTestPassHtmlIndex()
@@ -843,10 +893,14 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 							JsonTestPassResults.UpdateTestResultStatus(NextTest, EAutomationState::InProcess);
 							FAutomatedTestResult& TestResult = JsonTestPassResults.GetTestResult(NextTest);
 							TestResult.DeviceInstance = GameInstances;
-							if (bResumeRunTest)
+							if (!ReportExportPath.IsEmpty() && bResumeRunTest)
 							{
 								// Save the whole pass report so that if the next test triggers a critical failure we are not left with no pass report and we can resume.
-								GenerateJsonTestPassSummary(JsonTestPassResults);
+								FString Json;
+								if (GenerateJsonTestPassSummary(JsonTestPassResults, Json))
+								{
+									SaveJsonTestPassSummary(Json);
+								}
 							}
 						}
 
@@ -936,6 +990,7 @@ void FAutomationControllerManager::RemoveCallbacks()
 	TestsAvailableDelegate.Clear();
 	TestsRefreshedDelegate.Clear();
 	TestsCompleteDelegate.Clear();
+	TestReportGeneratedDelegate.Clear();
 }
 
 void FAutomationControllerManager::SetTestNames(const FGuid& AutomationWorkerInstanceId, TArray<FAutomationTestInfo>& TestInfo)
@@ -999,7 +1054,7 @@ void FAutomationControllerManager::ProcessResults()
 
 	if ( JsonTestPassResults.IsRequired )
 	{
-		UE_LOG(LogAutomationController, Display, TEXT("Exporting Automation Report to %s."), *ReportExportPath);
+		UE_LOG(LogAutomationController, Display, TEXT("Exporting Automation Report."));
 
 		FAutomatedTestPassResults SerializedPassResults = JsonTestPassResults;
 
@@ -1047,14 +1102,30 @@ void FAutomationControllerManager::ProcessResults()
 			});
 		}
 
+		if (bRequiresReportGeneration)
 		{
-			FDateTime StepTime = FDateTime::Now();
-			UE_LOG(LogAutomationController, Log, TEXT("Writing reports to %s..."), *ReportExportPath);
-
 			// Generate Json
-			GenerateJsonTestPassSummary(SerializedPassResults);
+			FString Json;
+			if (GenerateJsonTestPassSummary(SerializedPassResults, Json))
+			{
+				if (!ReportExportPath.IsEmpty())
+				{
+					FDateTime StepTime = FDateTime::Now();
+					UE_LOG(LogAutomationController, Log, TEXT("Writing reports to %s..."), *ReportExportPath);
 
-			UE_LOG(LogAutomationController, Log, TEXT("Exported report to '%s' in %.02f Seconds"), *ReportExportPath, (FDateTime::Now() - StepTime).GetTotalSeconds());
+					SaveJsonTestPassSummary(Json);
+					UE_LOG(LogAutomationController, Log, TEXT("Exported report to '%s' in %.02f Seconds"), *ReportExportPath, (FDateTime::Now() - StepTime).GetTotalSeconds());
+				}
+
+				if (TestReportGeneratedDelegate.IsBound())
+				{
+					BroadcastJsonTestPassSummary(Json);
+				}
+			}
+			else
+			{
+				UE_LOG(LogAutomationController, Error, TEXT("Failed to serialize test results into json. No test results report can be generated."));
+			}
 		}
 
 		if (!ReportURLPath.IsEmpty())
