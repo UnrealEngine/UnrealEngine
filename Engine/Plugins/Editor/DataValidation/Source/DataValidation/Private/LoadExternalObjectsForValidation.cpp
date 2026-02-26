@@ -105,7 +105,7 @@ FScopedLoadExternalObjects::FScopedLoadExternalObjects(UObject* InAsset, FDataVa
 			FWorldPartitionLoadingContext::FDeferred LoadingContext;
 			for (const FAssetData& ActorData : ActorsData)
 			{
-				if (const FWorldPartitionActorDescInstance* ActorDesc = ContainersToValidate.GetActorDescInstanceByPath(ActorData.AssetName.ToString()))
+				if (const FWorldPartitionActorDescInstance* ActorDesc = ContainersToValidate.GetActorDescInstanceByName(ActorData.AssetName))
 				{
 					ActorRefs.Add(FWorldPartitionReference(&ContainersToValidate, ActorDesc->GetGuid()));
 				}
