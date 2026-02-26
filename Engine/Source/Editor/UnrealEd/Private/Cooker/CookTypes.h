@@ -499,6 +499,7 @@ namespace UE::Cook
 
 		FString CookShowInstigator;
 		bool bLegacyBuildDependencies = false;
+		bool bDependencyTrackingEnabled = true;
 		bool bCookIncrementalAllowAllClasses = false;
 		TArray<FName> NeverCookPackageList;
 		TMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;

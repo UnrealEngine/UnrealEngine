@@ -1631,6 +1631,12 @@ private:
 	 * incrementally in the current mode; see PlatformManager.GetPlatformData().bFullCook for that property.
 	 */
 	bool bLegacyBuildDependencies = false;
+	/**
+	 * Automated DependencyTracking is only used in CookIncremental; legacyiterative does not use its data.
+	 * Additionally, it can be turned off to improve performance in CookIncremental, at the cost of not being able to
+	 * cook incrementally afterwards.
+	 */
+	bool bDependencyTrackingEnabled = true;
 	bool bCookIncrementalAllowAllClasses = false;
 	bool bHiddenDependenciesDebug = false;
 	bool bIncrementallyModifiedDiagnostics = false;
@@ -1810,3 +1816,15 @@ private:
 
 	friend void UE::Cook::CalculateGlobalDependenciesHash(const ITargetPlatform* Platform, const UCookOnTheFlyServer& COTFS);
 };
+
+namespace UE::Cook
+{
+
+/**
+ * Public function for systems that track dependencies for the cooker and need to disable the tracking as early as
+ * possible for performance when commandline or config settings disable CookIncremental dependency tracking. If this
+ * function returns false, systems can turn off dependency tracking or reporting to the cooker.
+ */
+UNREALED_API bool IsDependencyTrackingEnabled();
+
+}

@@ -56,6 +56,7 @@ FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, c
 
 	CookSettingStrings.Add(FName(TEXT("Version")), TEXT("21F52B9EDD4D456AB1AF381CA172BD28"));
 	CookSettingStrings.Add(FName(TEXT("LegacyBuildDependencies")), ::LexToString(COTFS.bLegacyBuildDependencies));
+	CookSettingStrings.Add(FName(TEXT("DependencyTrackingEnabled")), ::LexToString(COTFS.bDependencyTrackingEnabled));
 
 	if (!COTFS.bLegacyBuildDependencies)
 	{

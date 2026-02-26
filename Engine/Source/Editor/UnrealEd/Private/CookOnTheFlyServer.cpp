@@ -10224,36 +10224,80 @@ void UCookOnTheFlyServer::LoadBeginCookConfigSettings(FBeginCookContext& BeginCo
 namespace UE::Cook
 {
 
-void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
+struct FDependencyTrackingConfigParser
+{
+	void Parse();
+
+	// Input parameters
+	bool bInIssueLogs = false;
+	TOptional<bool> bInUsingZenStore;
+
+	// Output environment settings
+	bool bOutLegacyBuildDependencies = false;
+	bool bOutDependencyTrackingEnabled = true;
+};
+
+void FDependencyTrackingConfigParser::Parse()
 {
 	const TCHAR* CommandLine = FCommandLine::Get();
-	bLegacyBuildDependencies = false;
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyBuildDependencies, GEditorIni);
+	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bOutLegacyBuildDependencies, GEditorIni);
 
-	if (!bLegacyBuildDependencies && FParse::Param(CommandLine, TEXT("ODSC")))
+	if (!bOutLegacyBuildDependencies && FParse::Param(CommandLine, TEXT("ODSC")))
 	{
 		// INCREMENTALCOOK_TODO: implement incremental cook for ODSC
-		UE_LOG(LogCook, Display,
+		UE_CLOG(bInIssueLogs, LogCook, Display,
 			TEXT("INCREMENTAL COOK DEPENDENCIES: Disabled. The cooker is running as ODSC which forces use of legacyiterative."));
-		bLegacyBuildDependencies = true;
+		bOutLegacyBuildDependencies = true;
 	}
-	else if (!bLegacyBuildDependencies && !BeginContext.COTFS.IsUsingZenStore())
+	// TODO: Parse bIsUsingZenStore in this function from config and commandline, so that we can have a more accurate result
+	// for bDependencyTrackingEnabled for callers that don't know the value of bInUsingZenStore.
+	else if (!bOutLegacyBuildDependencies && bInUsingZenStore.IsSet() && !*bInUsingZenStore)
 	{
 		// Incremental cook uses TargetDomain storage of dependencies which is only implemented in ZenStore
-		UE_LOG(LogCook, Display,
+		UE_CLOG(bInIssueLogs, LogCook, Display,
 			TEXT("INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled because the cooker is not using ZenStore, ")
 			TEXT("and we do not yet support storage of Incremental Cook dependency data with loose cooked packages. ")
 			TEXT("Falling back to legacy iterative cook mode."));
-		bLegacyBuildDependencies = true;
+		bOutLegacyBuildDependencies = true;
+	}
+	else if (!bOutLegacyBuildDependencies)
+	{
+		UE_CLOG(bInIssueLogs, LogCook, Display,
+			TEXT("INCREMENTAL COOK DEPENDENCIES: Enabled. Incremental Cook Dependencies are enabled in Editor.ini:[CookSettings]:LegacyIterative=false."));
 	}
 	else
 	{
-		UE_CLOG(!bLegacyBuildDependencies, LogCook, Display,
-			TEXT("INCREMENTAL COOK DEPENDENCIES: Enabled. Incremental Cook Dependencies are enabled in Editor.ini:[CookSettings]:LegacyIterative=false."));
-		UE_CLOG(bLegacyBuildDependencies, LogCook, Display,
+		UE_CLOG(bInIssueLogs, LogCook, Display,
 			TEXT("INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled in Editor.ini:[CookSettings]:LegacyIterative=true."));
 	}
-		 
+
+	if (bOutLegacyBuildDependencies)
+	{
+		bOutDependencyTrackingEnabled = false;
+	}
+	else
+	{
+		bOutDependencyTrackingEnabled = true;
+		FParse::Bool(CommandLine, TEXT("-Cook.DependencyTracking="), bOutDependencyTrackingEnabled);
+	}
+}
+bool IsDependencyTrackingEnabled()
+{
+	FDependencyTrackingConfigParser Parser;
+	Parser.Parse();
+	return Parser.bOutDependencyTrackingEnabled;
+}
+
+void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
+{
+	FDependencyTrackingConfigParser Parser;
+	Parser.bInIssueLogs= true;
+	Parser.bInUsingZenStore.Emplace(BeginContext.COTFS.IsUsingZenStore());
+	Parser.Parse();
+	bLegacyBuildDependencies = Parser.bOutLegacyBuildDependencies;
+	bDependencyTrackingEnabled = Parser.bOutDependencyTrackingEnabled;
+
+	const TCHAR* CommandLine = FCommandLine::Get();
 	bCookIncrementalAllowAllClasses = FParse::Param(CommandLine, TEXT("CookIncrementalAllowAllClasses"));
 
 	FParse::Value(CommandLine, TEXT("-CookShowInstigator="), CookShowInstigator);
@@ -10278,6 +10322,7 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings)
 {
 	bLegacyBuildDependencies = Settings.bLegacyBuildDependencies;
+	bDependencyTrackingEnabled = Settings.bDependencyTrackingEnabled;
 	bCookIncrementalAllowAllClasses = Settings.bCookIncrementalAllowAllClasses;
 	PackageDatas->SetBeginCookConfigSettings(Settings.CookShowInstigator);
 	UE::Cook::FGenerationHelper::SetBeginCookConfigSettings();
@@ -10483,7 +10528,16 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 					);
 				}
 			}
-			else
+
+			if (bIncrementalOrLegacyIterativeAllowed && !bLegacyBuildDependencies && !bDependencyTrackingEnabled)
+			{
+				UE_LOG(LogCook, Display,
+					TEXT("FULL COOK: -cookincremental was specified, but -Cook.DependencyTracking=0 was present on commandline and so cookincremental is not supported. Deleting previously cooked packages for platform %s and recooking all packages discovered in the current cook."),
+					*TargetPlatform->PlatformName());
+				bIncrementalOrLegacyIterativeAllowed = false;
+			}
+
+			if (bIncrementalOrLegacyIterativeAllowed)
 			{
 				UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
 				for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact: CookArtifacts)

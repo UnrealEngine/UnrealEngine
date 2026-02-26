@@ -843,7 +843,7 @@ private:
 void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* GenerationHelper, bool bGenerated,
 	const TArray<FAssetDependency>* ExtraArDependencies, FBuildResultDependenciesMap* ExtraBuildResultDependencies)
 {
-	if (COTFS.bLegacyBuildDependencies)
+	if (!COTFS.bDependencyTrackingEnabled)
 	{
 		return;
 	}
@@ -936,7 +936,7 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 
 void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
 {
-	if (COTFS.bLegacyBuildDependencies)
+	if (!COTFS.bDependencyTrackingEnabled)
 	{
 		return;
 	}
