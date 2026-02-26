@@ -9,6 +9,7 @@
 #include "ILauncherWorker.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "HAL/Event.h"
 
 #define UE_API PROJECTLAUNCHER_API
 
@@ -113,6 +114,10 @@ namespace ProjectLauncher
 
 		// cached project config ini
 		FConfigCacheIni* Config = nullptr;
+
+		// whether this is still being initialized
+		FEvent* Pending = nullptr;
+		bool bIsReady = false;
 	};
 
 
@@ -121,6 +126,9 @@ namespace ProjectLauncher
 
 	/* Delegate fired when the selected profile changes */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSelectedProfileChanged, const ILauncherProfilePtr& /*new*/, const ILauncherProfilePtr& /*old*/)
+
+	/* Delegate fired when project settings have been loaded */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnProjectSettingsReady, const FString& /*ProjectPath*/)
 
 	/* Delegate fired when the selected platform changes */
 	DECLARE_MULTICAST_DELEGATE(FOnSelectedPlatformChanged)
@@ -140,9 +148,10 @@ namespace ProjectLauncher
 	class FModel : public TSharedFromThis<FModel>
 	{
 	public:
-		/* Constructor/destructor */
+		/* Constructor/destructor/one-time init */
 		UE_API FModel(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const TSharedRef<ILauncher>& InLauncher, const TSharedRef<ILauncherProfileManager>& InProfileManager);
 		UE_API ~FModel();
+		UE_API void Init();
 
 		/* Get the target device proxy manager */
 		const TSharedRef<ITargetDeviceProxyManager>& GetDeviceProxyManager() const
@@ -281,9 +290,18 @@ namespace ProjectLauncher
 		static UE_API FString GetBuildTargetPlatformName(const FString& PlatformName, const FTargetInfo& BuildTargetInfo);
 
 		/* Retrieve project settings from a project path or profile */
-		UE_API const FProjectSettings GetProjectSettings(const FString& ProjectPath);
-		UE_API const FProjectSettings GetProjectSettings(const ILauncherProfileRef& Profile);
+		UE_API const FProjectSettings GetProjectSettings(const FString& ProjectPath, bool bWait = true);
+		UE_API const FProjectSettings GetProjectSettings(const ILauncherProfileRef& Profile, bool bWait = true);
+		UE_API bool AreProjectSettingsReady(const FString& ProjectPath);
+		UE_API bool AreProjectSettingsReady(const ILauncherProfileRef& Profile);
 		UE_API FString GetProjectPath(const ILauncherProfileRef& Profile) const;
+
+		/* Delegate fired when a project's settings have been loaded */
+		FOnProjectSettingsReady& OnProjectSettingsReady()
+		{
+			return ProjectSettingsReady;
+		}
+
 
 		/* Get config section and ini file used for storing project launcher state */
 		UE_API const TCHAR* GetConfigSection() const;
@@ -325,6 +343,10 @@ namespace ProjectLauncher
 		UE_API void HandleDeviceProxyAdded(const TSharedRef<ITargetDeviceProxy>& DeviceProxy);
 		UE_API void HandleDeviceProxyRemoved(const TSharedRef<ITargetDeviceProxy>& DeviceProxy);
 
+		/* Handler for profile properties changing */
+		UE_API void HandleProfileProjectChanged( ILauncherProfilePtr InProfile );
+		UE_API void HandleProjectSettingsReady( const FString& ProjectPath );
+
 		/* Helper for reading project settings from config */
 		UE_API void ReadProjectSettingsFromConfig(FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult);
 
@@ -350,11 +372,13 @@ namespace ProjectLauncher
 		friend class FLaunchLogTextLayoutMarshaller;
 		TArray<TSharedPtr<FLaunchLogMessage>> LaunchLogMessages;
 
+		FCriticalSection CachedProjectSettingsCS;
 		TMap<FString,FProjectSettings> CachedProjectSettings;
 		TMap<FString,TArray<FString>> CachedMapPaths;
 
 		FOnSelectedProfileChanged ProfileSelectedDelegate;
 		FOnSelectedPlatformChanged PlatformChangedDelegate;
+		FOnProjectSettingsReady ProjectSettingsReady;
 
 		ILauncherProfilePtr DefaultBasicLaunchProfile;
 		ILauncherProfilePtr DefaultCustomLaunchProfile;

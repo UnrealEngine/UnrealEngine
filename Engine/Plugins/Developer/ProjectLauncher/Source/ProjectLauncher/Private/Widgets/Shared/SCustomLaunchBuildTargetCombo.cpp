@@ -117,6 +117,11 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 FText SCustomLaunchBuildTargetCombo::GetBuildTargetName() const
 {
+	if (SelectedProject.IsSet() && !Model->AreProjectSettingsReady(SelectedProject.Get()))
+	{
+		return FText::Format( LOCTEXT("TargetRefreshingLabel", "(loading {0} configuration...)"), FText::FromString(FPaths::GetBaseFilename(SelectedProject.Get())));
+	}
+
 	TArray<FString> BuildTargetNames = SelectedBuildTargets.Get();
 
 	if (BuildTargetNames.Num() > 1)

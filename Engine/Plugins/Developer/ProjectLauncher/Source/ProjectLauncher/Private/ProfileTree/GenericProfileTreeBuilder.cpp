@@ -43,10 +43,14 @@ namespace ProjectLauncher
 
 		Profile->OnUATCommandAdded().AddRaw( this, &FGenericProfileTreeBuilder::OnUATCommandAdded );
 		Profile->OnUATCommandRemoved().AddRaw( this, &FGenericProfileTreeBuilder::OnUATCommandRemoved );
+
+		Model->OnProjectSettingsReady().AddRaw(this, &FGenericProfileTreeBuilder::ValidateBuildTargets );
+
 	}
 
 	FGenericProfileTreeBuilder::~FGenericProfileTreeBuilder()
 	{
+		Model->OnProjectSettingsReady().RemoveAll(this);
 		Profile->OnUATCommandAdded().RemoveAll(this);
 		Profile->OnUATCommandRemoved().RemoveAll(this);
 	}
@@ -115,11 +119,13 @@ namespace ProjectLauncher
 		};
 
 		Owner.Profile->OnCustomUATCommandValidation().AddRaw( this, &FBuildCookRun::OnValidateProfile );
+		Model->OnProjectSettingsReady().AddRaw( this, &FBuildCookRun::OnProjectSettingsReady );
 	}
 	
 	FGenericProfileTreeBuilder::FBuildCookRun::~FBuildCookRun()
 	{
 		Owner.Profile->OnCustomUATCommandValidation().RemoveAll( this );
+		Model->OnProjectSettingsReady().RemoveAll( this );
 	}
 
 
@@ -209,6 +215,7 @@ namespace ProjectLauncher
 				{
 					.IsDefault = [this]()		{ return !BuildCookRun->HasBuildTargetSpecified() || (BuildCookRun->GetBuildTargets().Num() == 0); },
 					.SetToDefault = [this]()	{ SetBuildTargets(TArray<FString>()); },
+					.IsEnabled = [this]()		{ return Model->AreProjectSettingsReady(Owner.Profile); },
 					.Validation = FValidation( {ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch, ELauncherProfileValidationErrors::BuildTargetIsRequired, ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer} ),
 				},
 				SAssignNew(BuildTargetCombo, SCustomLaunchBuildTargetCombo, Model)
@@ -224,7 +231,7 @@ namespace ProjectLauncher
 				{
 					.IsDefault = [this]()		{ return !BuildCookRun->HasBuildTargetSpecified() || (BuildCookRun->GetBuildTargets().Num() == 0); },
 					.SetToDefault = [this]()	{ SetBuildTargets(TArray<FString>()); },
-					.IsEnabled = [this]()		{ return Owner.Profile->HasProjectSpecified(); },
+					.IsEnabled = [this]()		{ return Owner.Profile->HasProjectSpecified() && Model->AreProjectSettingsReady(Owner.Profile); },
 					.Validation = FValidation( {ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch, ELauncherProfileValidationErrors::BuildTargetIsRequired, ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer}, {TEXT("Validation_GameAndClientTargetsDisallowed")}),
 				},
 				SAssignNew(BuildTargetCombo, SCustomLaunchBuildTargetCombo, Model)
@@ -242,7 +249,8 @@ namespace ProjectLauncher
 	{
 		HeadingNode.AddWidget( LOCTEXT("PlatformLabel", "Platform"), 
 			{
-				.Validation = FValidation({ELauncherProfileValidationErrors::NoPlatformSelected, ELauncherProfileValidationErrors::NoPlatformSDKInstalled})
+				.IsEnabled = [this]() { return Model->AreProjectSettingsReady(Owner.Profile); },
+				.Validation = FValidation({ELauncherProfileValidationErrors::NoPlatformSelected, ELauncherProfileValidationErrors::NoPlatformSDKInstalled}),
 			},
 			SAssignNew(PlatformCombo, SCustomLaunchPlatformCombo)
 			.SelectedPlatforms(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetSelectedPlatforms)
@@ -825,6 +833,11 @@ namespace ProjectLauncher
 			return;
 		}
 
+		if (!Model->AreProjectSettingsReady(Owner.Profile))
+		{
+			return;
+		}
+
 		// verify that IoStore is available when a Zen Workflow is in use
 		if ((ContentScheme == EContentScheme::ZenStreaming || ContentScheme == EContentScheme::ZenPakStreaming))
 		{
@@ -842,6 +855,15 @@ namespace ProjectLauncher
 		if (CachedBuildTargetTypes.Contains(EBuildTargetType::Game) && CachedBuildTargetTypes.Contains(EBuildTargetType::Client))
 		{
 			Owner.Profile->AddCustomError(TEXT("Validation_GameAndClientTargetsDisallowed"), LOCTEXT("Error_NoGameAndClient", "Cannot specify Game and Client targets to be built together"), BuildCookRun.ToSharedPtr());
+		}
+	}
+
+	void FGenericProfileTreeBuilder::FBuildCookRun::OnProjectSettingsReady(const FString& ProjectPath)
+	{
+		if (ProjectPath == Owner.Profile->GetProjectPath())
+		{
+			CacheBuildTargets();
+			OnValidateProfile(BuildCookRun);
 		}
 	}
 
@@ -937,15 +959,18 @@ namespace ProjectLauncher
 	{
 		CachedBuildTargetTypes.Reset();
 
-		TArray<FTargetInfo> TargetInfos = Model->GetBuildTargetInfos(Owner.Profile, BuildCookRun);
-		for (const FTargetInfo& TargetInfo : TargetInfos)
+		if (Model->AreProjectSettingsReady(Owner.Profile))
 		{
-			CachedBuildTargetTypes.Add(TargetInfo.Type);
-		}
+			TArray<FTargetInfo> TargetInfos = Model->GetBuildTargetInfos(Owner.Profile, BuildCookRun);
+			for (const FTargetInfo& TargetInfo : TargetInfos)
+			{
+				CachedBuildTargetTypes.Add(TargetInfo.Type);
+			}
 
-		if (bHasAdvancedPlatformTargets && PlatformCombo.IsValid())
-		{
-			PlatformCombo->RefreshPlatformsList();
+			if (bHasAdvancedPlatformTargets && PlatformCombo.IsValid())
+			{
+				PlatformCombo->RefreshPlatformsList();
+			}
 		}
 	}
 
@@ -1032,14 +1057,9 @@ namespace ProjectLauncher
 		Profile->SetProjectPath(ProjectPath);
 		Profile->SetProjectSpecified(!ProjectPath.IsEmpty());
 
-		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
+		if (Model->AreProjectSettingsReady(Profile))
 		{
-			Model->EnsureValidBuildTarget(Profile, BuildCookRun);
-
-			if (ProfileType != EProfileType::Basic )
-			{
-				Model->UpdateCookedPlatformsFromBuildTarget(Profile, BuildCookRun);
-			}
+			ValidateBuildTargets(ProjectPath);
 		}
 
 		OnPropertyChanged();
@@ -1052,6 +1072,22 @@ namespace ProjectLauncher
 		return Profile->HasProjectSpecified();
 	}
 
+	void FGenericProfileTreeBuilder::ValidateBuildTargets(const FString& InProjectPath)
+	{
+		if (InProjectPath == Profile->GetProjectPath())
+		{
+			for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
+			{
+				Model->EnsureValidBuildTarget(Profile, BuildCookRun);
+
+				if (ProfileType != EProfileType::Basic )
+				{
+					Model->UpdateCookedPlatformsFromBuildTarget(Profile, BuildCookRun);
+				}
+			}
+			OnPropertyChanged();
+		}
+	}
 
 	TArray<FString> FGenericProfileTreeBuilder::FBuildCookRun::GetBuildTargets() const
 	{

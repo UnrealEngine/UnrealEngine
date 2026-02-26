@@ -6,6 +6,7 @@
 #include "Misc/ConfigContext.h"
 #include "Misc/App.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/ScopeLock.h"
 #include "PlatformInfo.h"
 #include "GameProjectHelper.h"
 #include "ITargetDeviceProxy.h"
@@ -17,6 +18,8 @@
 #include "Modules/ModuleManager.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Experimental/ZenServerInterface.h"
+#include "HAL/PlatformProcess.h"
+#include "Async/Async.h"
 
 #if WITH_EDITOR
 #include "Engine/World.h"
@@ -44,6 +47,10 @@ namespace ProjectLauncher
 		, Launcher(InLauncher)
 		, ProfileManager(InProfileManager)
 	{
+	}
+
+	void FModel::Init()
+	{
 		// use a custom ini file so that it can be shared between UnrealFrontend and the editor
 		ConfigFileName = FPaths::EngineSavedDir() / TEXT("Config") / TEXT("ProjectLauncher") / TEXT("UserSettings.ini");
 		FConfigContext::ReadSingleIntoGConfig().Load(*ConfigFileName);
@@ -60,12 +67,15 @@ namespace ProjectLauncher
 		DeviceProxyManager->OnProxyAdded().AddRaw(this, &FModel::HandleDeviceProxyAdded);
 		DeviceProxyManager->OnProxyRemoved().AddRaw(this, &FModel::HandleDeviceProxyRemoved);
 
+		ProjectSettingsReady.AddRaw(this, &FModel::HandleProjectSettingsReady);
+
 		// ensure there's a project when we're in the editor
 		// this means we don't need to display the global project selector in the editor
 		if (GIsEditor && FPaths::IsProjectFilePathSet())
 		{
 			ProfileManager->SetProjectPath(FPaths::GetProjectFilePath());
 		}
+		GetProjectSettings(ProfileManager->GetProjectPath(), false); // begin caching the current project settings
 
 		// prepare profiles
 		BasicLaunchProfile = CreateBasicLaunchProfile();
@@ -74,6 +84,8 @@ namespace ProjectLauncher
 		AllProfiles = ProfileManager->GetAllProfiles();
 		for (const ILauncherProfilePtr& Profile : AllProfiles)
 		{
+			Profile->OnProjectChanged().AddRaw(this, &FModel::HandleProfileProjectChanged, Profile);
+
 			Profile->SetBuildUAT(false); // this isn't serialized, so set a better default
 		}
 
@@ -102,7 +114,13 @@ namespace ProjectLauncher
 	{
 		for (TPair<FString, FProjectSettings>& Pair : CachedProjectSettings)
 		{
+			FPlatformProcess::ReturnSynchEventToPool(Pair.Value.Pending);
 			delete Pair.Value.Config;
+		}
+
+		for (const ILauncherProfilePtr& Profile : AllProfiles)
+		{
+			Profile->OnProjectChanged().RemoveAll(this);
 		}
 
 		ProfileManager->OnPostProcessLaunchCommandLine().RemoveAll(this);
@@ -469,6 +487,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FModel::HandleProfileManagerProfileAdded(const ILauncherProfileRef& Profile)
 	{
 		AllProfiles.Add(Profile);
+
+		Profile->OnProjectChanged().AddRaw(this, &FModel::HandleProfileProjectChanged, Profile.ToSharedPtr());
 	}
 
 	extern void RemoveExtensionInstancesForProfile( const ILauncherProfileRef& Profile );
@@ -476,6 +496,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FModel::HandleProfileManagerProfileRemoved(const ILauncherProfileRef& Profile)
 	{
+		Profile->OnProjectChanged().RemoveAll(this);
+
 		RemoveExtensionInstancesForProfile(Profile);
 
 		AllProfiles.Remove(Profile);
@@ -488,12 +510,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FModel::HandleProfileManagerFallbackProjectChanged()
 	{
-		if (SelectedProfile.IsValid() && !SelectedProfile->HasProjectSpecified())
+		if (SelectedProfile.IsValid() && !SelectedProfile->HasProjectSpecified() && AreProjectSettingsReady(SelectedProfile.ToSharedRef()))
 		{
 			for (const ILauncherProfileBuildCookRunRef& BuildCookRun : SelectedProfile->GetBuildCookRunCommands())
 			{
 				UpdateCookedPlatformsFromBuildTarget(SelectedProfile.ToSharedRef(), BuildCookRun);
 			}
+		}
+	}
+
+	void FModel::HandleProjectSettingsReady( const FString& ProjectPath )
+	{
+		if (ProjectPath == ProfileManager->GetProjectPath())
+		{
+			HandleProfileManagerFallbackProjectChanged();
 		}
 	}
 
@@ -512,7 +542,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	}
 
+	void FModel::HandleProfileProjectChanged( ILauncherProfilePtr InProfile )
+	{
+		if (InProfile.IsValid())
+		{
+			FString GlobalProjectPath;
+			if (FPaths::IsProjectFilePathSet())
+			{
+				GlobalProjectPath = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
+			}
 
+			FString ProjectPath = FPaths::ConvertRelativePathToFull(InProfile->GetProjectPath());
+			if (!GlobalProjectPath.IsEmpty() && GlobalProjectPath == ProjectPath )
+			{
+				// this is the current project in-editor project - not for UFE. The build target list will have been loaded already and all ini files are already in memory
+			}
+			else
+			{
+				// begin caching the new project settings
+				GetProjectSettings(InProfile->GetProjectPath(), false);
+			}
+		}
+	}
 
 
 	TSharedPtr<ITargetDeviceProxy> FModel::GetDeviceProxy(const ILauncherProfileBuildCookRunRef& BuildCookRun)
@@ -722,7 +773,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FModel::EnsureValidBuildTarget(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
-		if (Profile->HasProjectSpecified())
+		if (Profile->HasProjectSpecified() && AreProjectSettingsReady(Profile))
 		{
 			const FProjectSettings& ProjectSettings = GetProjectSettings(Profile);
 			if (!ProjectSettings.FallbackDefaultBuildTarget.IsEmpty() && (BuildCookRun->GetBuildTargets().Num() == 0 || BuildCookRun->GetBuildTargets().Contains(FString())))
@@ -938,10 +989,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	}
+	
+	
+	bool FModel::AreProjectSettingsReady(const FString& ProjectPath)
+	{
+		FScopeLock Lock(&CachedProjectSettingsCS);
+		return GetProjectSettings(ProjectPath, false).bIsReady;
+	}
 
-	const FProjectSettings FModel::GetProjectSettings( const FString& InProjectPath )
+	bool FModel::AreProjectSettingsReady(const ILauncherProfileRef& Profile)
+	{
+		return AreProjectSettingsReady(*Profile->GetProjectPath());
+	}
+	
+	
+
+	const FProjectSettings FModel::GetProjectSettings( const FString& InProjectPath, bool bWait )
 	{
 		FProjectSettings Result;
+		Result.bIsReady = true;
 
 		FString ProjectPath = FPaths::ConvertRelativePathToFull(InProjectPath);
 		FString ProjectName = FPaths::GetBaseFilename(ProjectPath);
@@ -970,37 +1036,92 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// note this is not cached because the user could edit the properties from within the editor
 		}
-		else if (CachedProjectSettings.Contains(ProjectName))
+		else if (!ProjectName.IsEmpty())
 		{
-			Result = CachedProjectSettings[ProjectName];
-		}
-		else if (!ProjectPath.IsEmpty())
-		{
-			// load the other project's ini files into a temporary config cache
-			Result.Config = new FConfigCacheIni(EConfigCacheType::Temporary);
-			FConfigContext Context = FConfigContext::ReadIntoConfigSystem(Result.Config, FString());
-			Context.ProjectConfigDir = FPaths::Combine(FPaths::GetPath(ProjectPath), TEXT("Config/"));
+			FEvent* WaitEvent = nullptr;
 
-			const TCHAR* IniNames[] = { *GEngineIni, *GGameIni }; // only need a subset of the other project's config files
-			for (const TCHAR* IniName : IniNames)
+			// find or add cached project settings
 			{
-				Context.Load(IniName);
+				FScopeLock Lock(&CachedProjectSettingsCS);
+
+				// check if it exists already
+				if (!CachedProjectSettings.Contains(ProjectName))
+				{
+					// create a placeholder entry
+					FProjectSettings& Settings = CachedProjectSettings.Emplace( ProjectName );
+					Settings.Pending = FPlatformProcess::GetSynchEventFromPool(true);
+					WaitEvent = Settings.Pending;
+
+					// initialize it in the background
+					AsyncTask(ENamedThreads::AnyHiPriThreadNormalTask, [WeakThis = AsWeak(), ProjectName, ProjectPath = InProjectPath]()
+					{
+						TSharedPtr<FModel> StrongThis = WeakThis.Pin();
+						if (StrongThis.IsValid())
+						{
+							FProjectSettings NewSettings;
+
+							// load the other project's ini files into a temporary config cache
+							NewSettings.Config = new FConfigCacheIni(EConfigCacheType::Temporary);
+							FConfigContext Context = FConfigContext::ReadIntoConfigSystem(NewSettings.Config, FString());
+							Context.ProjectConfigDir = FPaths::Combine(FPaths::GetPath(ProjectPath), TEXT("Config/"));
+
+							const TCHAR* IniNames[] = { *GEngineIni, *GGameIni }; // only need a subset of the other project's config files
+							for (const TCHAR* IniName : IniNames)
+							{
+								Context.Load(IniName);
+							}
+
+							// read the ini settings
+							NewSettings.bIsCurrentEditorProject = false;
+							StrongThis->ReadProjectSettingsFromConfig(*NewSettings.Config, ProjectPath, NewSettings);
+
+							// cache the result
+							{
+								FScopeLock Lock(&StrongThis->CachedProjectSettingsCS);
+								NewSettings.Pending = StrongThis->CachedProjectSettings[ProjectName].Pending;
+								StrongThis->CachedProjectSettings[ProjectName] = MoveTemp(NewSettings);
+								StrongThis->CachedProjectSettings[ProjectName].bIsReady = true;
+							}
+
+							// signal completion
+							StrongThis->CachedProjectSettings[ProjectName].Pending->Trigger();
+							ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis, ProjectPath]()
+							{
+								TSharedPtr<FModel> StrongThis = WeakThis.Pin();
+								if (StrongThis.IsValid())
+								{
+									StrongThis->ProjectSettingsReady.Broadcast(ProjectPath);
+								}
+							});
+						}
+					});
+				}
+			
+				WaitEvent = CachedProjectSettings[ProjectName].Pending;				
 			}
 
-			// read the ini settings
-			Result.bIsCurrentEditorProject = false;
-			ReadProjectSettingsFromConfig(*Result.Config, InProjectPath, Result);
+			// optionally wait for the settings to be ready
+			if (bWait && WaitEvent != nullptr)
+			{
+				WaitEvent->Wait();
+			}
 
-			// cache the result
-			CachedProjectSettings.Add( ProjectName, Result);
+			// grab the cached result
+			{
+				FScopeLock Lock(&CachedProjectSettingsCS);
+				Result = CachedProjectSettings[ProjectName];
+			}
 		}
 
 		return MoveTemp(Result);
 	}
-
-	const FProjectSettings FModel::GetProjectSettings( const ILauncherProfileRef& Profile )
+	
+	
+	
+	
+	const FProjectSettings FModel::GetProjectSettings( const ILauncherProfileRef& Profile, bool bWait )
 	{
-		return GetProjectSettings(*Profile->GetProjectPath());
+		return GetProjectSettings(*Profile->GetProjectPath(), bWait);
 	}
 
 	FString FModel::GetProjectPath(const ILauncherProfileRef& Profile) const

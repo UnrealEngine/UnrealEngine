@@ -53,7 +53,7 @@ namespace ProjectLauncher
 		UE_API FString GetProjectPath() const;
 		UE_API void SetProjectName(FString ProjectPath);
 		UE_API bool HasProject() const;
-
+		UE_API void ValidateBuildTargets(const FString& ProjectPath);
 
 		class FBuildCookRun : public TSharedFromThis<FBuildCookRun>
 		{
@@ -149,6 +149,7 @@ namespace ProjectLauncher
 			UE_API void RefreshContentScheme();
 			UE_API void ValidateArchitectures();
 			UE_API void OnValidateProfile(ILauncherProfileUATCommandRef UATCommand);
+			UE_API void OnProjectSettingsReady(const FString& ProjectPath);
 
 			UE_API void CacheArchitectures();
 			UE_API void CacheBuildTargets();
