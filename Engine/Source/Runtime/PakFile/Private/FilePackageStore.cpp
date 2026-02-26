@@ -734,7 +734,6 @@ void FFilePackageStoreBackend::Update()
 			{	
 				// Add an empty entry per mounted container to allow inverse mapping handle offset -> container,
 				// which in turn allows releasing FIoContainerHeader::PackageIds after first Update()
-				UniqueEntriesPerNewContainer.Reset();
 				UniqueEntriesPerNewContainer.Add({&EmptyEntry}, AddNewEntryData(EmptyEntry, nullptr));
 
 				TConstArrayView<FFilePackageStoreEntrySoftReferences> AllSoftReferences;
@@ -758,6 +757,9 @@ void FFilePackageStoreBackend::Update()
 					const FPackageId& PackageId = ContainerHeader->PackageIds[Idx++];
 					Pairs.Add({PackageId, Handle});
 				}
+
+				// Clear for next use
+				UniqueEntriesPerNewContainer.Reset();
 
 				MountedContainer.NumMountedPackages = NumNewPackages;
 				ContainerHeader->PackageIds.Empty();
