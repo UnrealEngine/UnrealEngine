@@ -1018,6 +1018,8 @@ protected:
 
 	bool bAltKeyDown = false;
 
+	bool bZeroCrossingDeltaScaleSwap = false;
+
 	/** Used when hiding the cursor */
 	FIntPoint CachedCursorPosition;
 	
