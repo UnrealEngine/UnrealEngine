@@ -46,7 +46,6 @@ class UObjectBaseUtility : public UObjectBase
 	/** If true references to objects marked as Garbage will be automatically eliminated by Garbage Collector*/
 	static COREUOBJECT_API bool bGarbageEliminationEnabled;
 
-	friend void InitGarbageElimination();
 	friend struct FInternalUObjectBaseUtilityIsValidFlagsChecker;
 
 public:
@@ -407,8 +406,11 @@ public:
 		return IsGarbageEliminationEnabled();
 	}
 
-	/** Helper function to set the private bGarbageEliminationEnabled variable. */
-	static inline void SetGarbageEliminationEnabled(bool bEnabled)
+	/** Helper function to try to set the private bGarbageEliminationEnabled variable. */
+	static COREUOBJECT_API void SetGarbageEliminationEnabled(bool bEnabled);
+
+	/** Helper function to set the private bGarbageEliminationEnabled variable for testing purposes only as garbage elimination may not be available for general use based on compile settings. */
+	static inline void ForceSetGarbageEliminationEnabledForTest(bool bEnabled)
 	{
 		bGarbageEliminationEnabled = bEnabled;
 	}

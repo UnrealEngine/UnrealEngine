@@ -167,7 +167,7 @@ void FScopeCycleCounterUObject::StartObjectTrace(const UObjectBaseUtility* Objec
 
 
 // Console variable so that GarbageCollectorSettings work in the editor but we don't want to use it in runtime as we can't support changing its value from console
-int32 GGarbageEliminationEnabled = 1;
+int32 GGarbageEliminationEnabled = !UE_USE_COMPACT_SET_AS_DEFAULT;
 static FAutoConsoleVariableRef CVarGarbageEliminationEnabled(
 	TEXT("gc.GarbageEliminationEnabled"),
 	GGarbageEliminationEnabled,
@@ -179,7 +179,7 @@ bool UObjectBaseUtility::bGarbageEliminationEnabled = !!GGarbageEliminationEnabl
 void InitGarbageElimination()
 {
 	check(GConfig);
-	bool bGarbageEliminationEnabled = true;
+	bool bGarbageEliminationEnabled = UObjectBaseUtility::IsGarbageEliminationEnabled();
 	if (GConfig->GetBool(TEXT("/Script/Engine.GarbageCollectionSettings"), TEXT("gc.PendingKillEnabled"), bGarbageEliminationEnabled, GEngineIni))
 	{
 		// The old gc.PendingKillEnabled will always take precedence over gc.GarbageEliminationEnabled because the new setting is always present in BaseEngine.ini
@@ -201,7 +201,25 @@ void InitGarbageElimination()
 	{
 		bGarbageEliminationEnabled = true;
 	}
+
+	UObjectBaseUtility::SetGarbageEliminationEnabled(bGarbageEliminationEnabled);
+}
+
+void UObjectBaseUtility::SetGarbageEliminationEnabled(bool bEnabled)
+{
+#if !UE_USE_COMPACT_SET_AS_DEFAULT
 	// Try to sync even though we're not gonna use the console var
-	UObjectBaseUtility::bGarbageEliminationEnabled = bGarbageEliminationEnabled;
-	GGarbageEliminationEnabled = bGarbageEliminationEnabled;
+	UObjectBaseUtility::bGarbageEliminationEnabled = bEnabled;
+	GGarbageEliminationEnabled = bEnabled;
+#else
+	if (bEnabled)
+	{
+		// Garbage elimination is not compatible when compact sets are default since it can modify key data which invalidates
+		// the lookup table used to manage the set which can lead to crashes or infinite loops on subsequent operations.
+		UE_LOG(LogObj, Warning, TEXT("Request made to enable Garbage Elimination, however this feature is not currently compatible with compact sets. Leaving it disabled."));
+	}
+
+	UObjectBaseUtility::bGarbageEliminationEnabled = false;
+	GGarbageEliminationEnabled = 0;
+#endif
 }
