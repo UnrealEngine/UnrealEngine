@@ -346,7 +346,7 @@ TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator FMovementModifierGroup
 
 TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator FMovementModifierGroup::GetQueuedModifiersIterator() const
 {
-	return ActiveModifiers.CreateConstIterator();
+	return QueuedModifiers.CreateConstIterator();
 }
 
 void FMovementModifierGroup::FlushModifierArrays(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
