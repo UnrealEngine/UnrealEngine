@@ -231,6 +231,21 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 	{
 		SettingsEditorModule->OnSearchTermsChanged().AddSP(this, &SSettingsEditor::OnSearchTermsChanged);
 	}
+
+	// Focus search box next tick
+	FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateSPLambda(
+			this, 
+			[this](float)
+			{
+				if (FSlateApplication::IsInitialized() && SearchBox.IsValid())
+				{
+					FSlateApplication::Get().SetKeyboardFocus(SearchBox, EFocusCause::SetDirectly);
+				}
+				return false; // Stop
+			}
+		)
+	);
 }
 
 /* FNotifyHook interface

@@ -136,34 +136,26 @@ void FGlobalEditorCommonCommands::MapActions(TSharedRef<FUICommandList>& Toolkit
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OnOpenFindInAllBlueprints));
 	
 	// Get editor default category and section
-	FName CategoryName;
-	FName SectionName;
+	FName CategoryName = NAME_None; // "All settings"
+	FName SectionName = NAME_None; // "All settings"
 	if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
 	{
 		MainFrameModule->GetEditorSettingsDefaultSelectionOverride(CategoryName, SectionName);
-		
-		if (CategoryName.IsNone())
-		{
-			CategoryName = FName("General");
-		}
-		
-		if (SectionName.IsNone())
-		{
-			SectionName = FName("Appearance");
-		}
 	}
 
 	ToolkitCommands->MapAction(
 		GlobalEditorCommands.OpenEditorPreferences,
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Editor"), CategoryName, SectionName));
-	
+
 	ToolkitCommands->MapAction(
 		GlobalEditorCommands.OpenKeyboardShortcuts,
 		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Editor"), FName("Shortcuts"), FName("InputBindings")));
-	
+
+	CategoryName = NAME_None; // "All settings"
+	SectionName = NAME_None; // "All settings"
 	ToolkitCommands->MapAction(
 		GlobalEditorCommands.OpenProjectSettings,
-		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Project"), FName("Project"), FName("General")));
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Project"), CategoryName, SectionName));
 }
 
 void FGlobalEditorCommonCommands::OnPressedCtrlTab(TSharedPtr<FUICommandInfo> TriggeringCommand)
