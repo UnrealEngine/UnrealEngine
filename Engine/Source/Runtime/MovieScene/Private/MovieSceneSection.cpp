@@ -2,7 +2,6 @@
 
 #include "MovieSceneSection.h"
 #include "MovieScene.h"
-#include "MovieSceneTrack.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"

@@ -1376,7 +1376,20 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 		// transformed (moving the section moves the keys + we add the delta to the key positions).
 		if (!bOwningSectionIsSelected)
 		{
-			CurrentKeyTimes[Index] += MaxDeltaX.Get(DesiredDeltaX);
+			const FFrameNumber NewKeyTime = CurrentKeyTimes[Index] + MaxDeltaX.Get(DesiredDeltaX);
+
+			const UMovieSceneTrack* Track = SelectedKey.Section->GetTypedOuter<UMovieSceneTrack>();
+			check(Track);
+
+			if (Track->bAutoExpandToKeyframes) // Auto expand allows keyframes to be dragged outside sections and sections will resize to keyframes
+			{
+				CurrentKeyTimes[Index] = NewKeyTime;
+			}
+			// Without auto expand, ensure that keyframe is within section bounds. We include exclusive end frame to allow keyframes to visually align with section rendering
+			else if (NewKeyTime <= SelectedKey.Section->GetExclusiveEndFrame() && NewKeyTime >= SelectedKey.Section->GetInclusiveStartFrame())
+			{
+				CurrentKeyTimes[Index] = NewKeyTime;
+			}
 		}
 	}
 
@@ -1396,7 +1409,10 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 			const FFrameNumber   NewKeyTime = CurrentKeyTimes[Index];
 			TRange<FFrameNumber> SectionRange = Section->GetRange();
 
-			if (!SectionRange.Contains(NewKeyTime))
+			const UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+			check(Track);
+
+			if (!SectionRange.Contains(NewKeyTime) && Track->bAutoExpandToKeyframes) // If we can auto expand and we are out of bounds, expand to new range
 			{
 				TRange<FFrameNumber> NewRange = TRange<FFrameNumber>::Hull(SectionRange, TRange<FFrameNumber>(NewKeyTime));
 				Section->SetRange(NewRange);

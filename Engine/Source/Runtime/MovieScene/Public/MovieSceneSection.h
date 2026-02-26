@@ -28,6 +28,7 @@
 #include "MovieSceneFrameMigration.h"
 #include "MovieSceneSequenceID.h"
 #include "MovieSceneSignedObject.h"
+#include "MovieSceneTrack.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -297,10 +298,18 @@ public:
 	}
 
 	/**
-	 * Expands this section's range to include the specified time
+	 * Expands this section's range to include the specified time if bAutoExpandToKeyframes is enabled for the track
 	 */
 	void ExpandToFrame(FFrameNumber InFrame)
 	{
+		UMovieSceneTrack* Track = GetTypedOuter<UMovieSceneTrack>();
+		check(Track != nullptr);
+
+		if (!Track->bAutoExpandToKeyframes)
+		{
+			return;
+		}
+
 		FFrameNumber StartOffset = HasStartFrame() ? FMath::Min(GetInclusiveStartFrame(), InFrame) - GetInclusiveStartFrame() : 0;
 
 		SetRange(TRange<FFrameNumber>::Hull(GetRange(), TRange<FFrameNumber>::Inclusive(InFrame, InFrame)));

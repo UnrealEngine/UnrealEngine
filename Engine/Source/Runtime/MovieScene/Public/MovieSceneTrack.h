@@ -231,6 +231,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Track")
 	FMovieSceneConditionContainer ConditionContainer;
 
+	UPROPERTY()
+	bool bAutoExpandToKeyframes = true;
+
 	/**
 	 * Gets what kind of blending is supported by this section
 	 */
