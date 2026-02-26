@@ -1589,6 +1589,50 @@ public:
 };
 #endif
 
+
+enum class EShadowCVarBehavior : uint8
+{
+	// skip all messaging
+	NoMessaging,
+	// log a warning on first usage
+	Warn,
+	// log an error on first usage
+	Error,
+	// throw an ensure on first usage
+	Ensure,
+	// throw an assertion on first usage
+	Assert,
+};
+
+/**
+ * Disable deprecation warnings for access to cvars for the duration of the current scope, enabling internal use of deprecated cvars without generating warnings / ensures.
+ * Analogous to the use case for the pragmas for deprecated code.
+ */
+struct FCVarDisableDeprecationWarningScope
+{
+	/**
+	 * if bInCondition is false, the scope does nothing such that it can be conditionally used.
+	 */
+	CORE_API FCVarDisableDeprecationWarningScope(bool bInCondition = true);
+	CORE_API ~FCVarDisableDeprecationWarningScope();
+
+	CORE_API static bool IsDisabled();
+
+private:
+	const bool bCondition = true;
+};
+
+struct FCVarDeprecationArgs
+{
+	// The first UE version when this was deprecated
+	const TCHAR* Version = TEXT("");
+	// How to handle uses of the deprecated cvar  - defaults to ensure
+	EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure;
+	 // Optional deprecation message - defaults to empty / auto-generated.
+	const TCHAR* Message = TEXT("");
+};
+
+
 #if !NO_CVARS
 /**
  * Autoregistering float, int, bool, FString REF variable class...this changes that value when the console variable is changed. 
@@ -1603,6 +1647,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, int32& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, int32& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
 	/**
 	 * Create a reference to a float console variable
 	 * @param Name must not be 0
@@ -1610,6 +1655,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, float& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, float& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
 	/**
 	 * Create a reference to a bool console variable
 	 * @param Name must not be 0
@@ -1617,6 +1663,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, bool& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, bool& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
 	/**
 	 * Create a reference to a FString console variable
 	 * @param Name must not be 0
@@ -1624,6 +1671,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
 
 	/**
 	 * Create a reference to a FName console variable
@@ -1632,6 +1680,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
 
 	/**
 	 * Create a reference to a int console variable
@@ -1641,6 +1690,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, int32& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, int32& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
 
 	/**
 	 * Create a reference to a float console variable
@@ -1650,6 +1700,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, float& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, float& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
 
 	/**
 	 * Create a reference to a bool console variable
@@ -1659,6 +1710,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, bool& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, bool& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
 
 	/**
 	 * Create a reference to a FString console variable
@@ -1668,6 +1720,7 @@ public:
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
 	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	CORE_API FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, FString& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
 
 	virtual ~FAutoConsoleVariableRef()
 	{
@@ -1847,6 +1900,8 @@ public:
 	{
 	}
 
+	CORE_API TAutoConsoleVariable(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	
 	/**
 	 * Create a float, int or string console variable
 	 * @param Name must not be 0
@@ -1856,6 +1911,12 @@ public:
 	 */
 	FORCENOINLINE TAutoConsoleVariable(const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
 		: TAutoConsoleVariable(Name, DefaultValue, Help, Flags)
+	{
+		AsVariable()->SetOnChangedCallback(Callback);
+	}
+
+	FORCENOINLINE TAutoConsoleVariable(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: TAutoConsoleVariable(DeprecationArgs,Name, DefaultValue, Help, Flags)
 	{
 		AsVariable()->SetOnChangedCallback(Callback);
 	}
@@ -2247,20 +2308,6 @@ public:
 
 #endif
 
-
-enum class EShadowCVarBehavior : uint8
-{
-	// skip all messaging
-	NoMessaging,
-	// log a warning on first usage
-	Warn,
-	// log an error on first usage
-	Error,
-	// throw an ensure on first usage
-	Ensure,
-	// throw an assertion on first usage
-	Assert,
-};
 
 /**
  * A class that can be used to shadow (alias) a CVar, where both names are valid to use.

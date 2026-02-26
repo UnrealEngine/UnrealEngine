@@ -4741,7 +4741,7 @@ protected:
 			return false;
 		}
 
-		if (!bHasMessagedForUsage)
+		if (!bHasMessagedForUsage && !FCVarDisableDeprecationWarningScope::IsDisabled() )
 		{
 			if (UsageBehavior != EShadowCVarBehavior::NoMessaging)
 			{
@@ -5317,22 +5317,69 @@ static FString MakeDeprecatedHelp(const TCHAR* Name, const TCHAR* DeprecatedAtVe
 	return Message;
 }
 
-template<typename T>
-void CreateInPlaceDeprecatedVar(const TCHAR* Name, const T& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage)
+static thread_local int32 GDisabledCount = 0;
+
+FCVarDisableDeprecationWarningScope::FCVarDisableDeprecationWarningScope(const bool bInCondition) 
+	: bCondition(bInCondition)
+{
+	if (bCondition)
+	{
+		++GDisabledCount;
+	}
+}
+FCVarDisableDeprecationWarningScope::~FCVarDisableDeprecationWarningScope() 
+{
+	if (bCondition)
+	{
+		--GDisabledCount;
+	}
+}
+
+bool FCVarDisableDeprecationWarningScope::IsDisabled()
+{ 
+	return GDisabledCount > 0; 
+}
+
+template<typename T, typename CreateVarFuncType>
+IConsoleVariable* CreateInPlaceDeprecatedVar(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, uint32 Flags, CreateVarFuncType CreateVarFunc)
 {
 #if !NO_CVARS
 	// create a backing unregistered cvar with a dummy name, but this name won't show up since Unregistered
 	FString BackingName = FString(Name) + "_dep";
-	IConsoleVariable* BackingCVar = new FConsoleVariable<T>(DefaultValue, *MakeDeprecatedHelp(Name, DeprecatedAtVersion, DeprecationMessage), (EConsoleVariableFlags)(ECVF_Default | ECVF_Unregistered));
+	IConsoleVariable* BackingCVar = CreateVarFunc(*MakeDeprecatedHelp(Name, DeprecationArgs.Version, DeprecationArgs.Message), (EConsoleVariableFlags)(Flags| ECVF_Unregistered));
 	GetManager().AddConsoleObject(*BackingName, BackingCVar);
 	
 	// create the shadow cvar that shadows the backing cvar, so we can use all the existing logic
-	FConsoleVariableDeprecatedNoReplace* DeprecatedCVar = new FConsoleVariableDeprecatedNoReplace(*BackingName, DeprecatedAtVersion, UsageBehavior, DeprecationMessage);
+	FConsoleVariableDeprecatedNoReplace* DeprecatedCVar = new FConsoleVariableDeprecatedNoReplace(*BackingName, DeprecationArgs.Version, DeprecationArgs.UsageBehavior, DeprecationArgs.Message);
 	// don't let the AddCosoleObject throw an error by calling GetFlags()
 	GetManager().AddShadowConsoleObject(Name, DeprecatedCVar);
 
+	return BackingCVar;
+#else
+	return nullptr;
 #endif
 }
+
+template<typename T>
+IConsoleVariable* CreateInPlaceDeprecatedVar(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, const T& DefaultValue, uint32 Flags)
+{
+	return CreateInPlaceDeprecatedVar<T>(DeprecationArgs, Name, Flags, 
+		[&](const FString& DeprecationHelp, EConsoleVariableFlags ConsoleVariableFlags)
+	{ 
+		return new FConsoleVariable<T>(DefaultValue, *DeprecationHelp, ConsoleVariableFlags);
+	});
+}
+
+template<typename T>
+TAutoConsoleVariable<T>::TAutoConsoleVariable(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, uint32 Flags)
+	: TAutoConsoleVariable(CreateInPlaceDeprecatedVar(DeprecationArgs, Name, DefaultValue, Flags))
+{
+}	
+
+template CORE_API TAutoConsoleVariable<int32>::TAutoConsoleVariable(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, const int32& DefaultValue, const TCHAR* Help, uint32 Flags);
+template CORE_API TAutoConsoleVariable<float>::TAutoConsoleVariable(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, const float& DefaultValue, const TCHAR* Help, uint32 Flags);
+template CORE_API TAutoConsoleVariable<bool>::TAutoConsoleVariable(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, const bool& DefaultValue, const TCHAR* Help, uint32 Flags);
+template CORE_API TAutoConsoleVariable<FString>::TAutoConsoleVariable(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, const FString& DefaultValue, const TCHAR* Help, uint32 Flags);
 
 template<typename T, typename CmdType>
 void CreateInPlaceDeprecatedCommand(const TCHAR* Name, const CmdType& Command, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage)
@@ -5373,31 +5420,17 @@ void CreateInPlaceDeprecatedCommandExec(const TCHAR* Name, const TCHAR* Deprecat
 #endif
 }
 
+template<typename T>
+TAutoConsoleVariableDeprecated_NoReplace<T>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const T& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage)
+{
+	CreateInPlaceDeprecatedVar(FCVarDeprecationArgs{ DeprecatedAtVersion, UsageBehavior, DeprecationMessage }, Name, DefaultValue, ECVF_Default);
+}
+
 // because we create a variable whose type is not in the header, we have to instantiate each possible type here
-template<>
-TAutoConsoleVariableDeprecated_NoReplace<int32>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const int32& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage)
-{
-	CreateInPlaceDeprecatedVar(Name, DefaultValue, DeprecatedAtVersion, UsageBehavior, DeprecationMessage);
-}
-
-template<>
-TAutoConsoleVariableDeprecated_NoReplace<float>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const float& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage)
-{
-	CreateInPlaceDeprecatedVar(Name, DefaultValue, DeprecatedAtVersion, UsageBehavior, DeprecationMessage);
-}
-
-template<>
-TAutoConsoleVariableDeprecated_NoReplace<bool>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const bool& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage)
-{
-	CreateInPlaceDeprecatedVar(Name, DefaultValue, DeprecatedAtVersion, UsageBehavior, DeprecationMessage);
-}
-
-template<>
-TAutoConsoleVariableDeprecated_NoReplace<FString>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const FString& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage)
-{
-	CreateInPlaceDeprecatedVar(Name, DefaultValue, DeprecatedAtVersion, UsageBehavior, DeprecationMessage);
-}
-
+template CORE_API TAutoConsoleVariableDeprecated_NoReplace<int32>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const int32& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage);
+template CORE_API TAutoConsoleVariableDeprecated_NoReplace<float>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const float& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage);
+template CORE_API TAutoConsoleVariableDeprecated_NoReplace<bool>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const bool& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage);
+template CORE_API TAutoConsoleVariableDeprecated_NoReplace<FString>::TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const FString& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage);
 
 FAutoConsoleCommandDeprecated_NoReplace::FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, const TCHAR* DeprecationMessage)
 {
@@ -5481,6 +5514,16 @@ namespace ConsoleVariablePlatformMapping
 
 #if !NO_CVARS
 
+template<typename T>
+IConsoleVariable* CreateInPlaceDeprecatedVarRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, T& RefValue, const TCHAR* Help, uint32 Flags)
+{
+	return CreateInPlaceDeprecatedVar<T>(DeprecationArgs, Name, Flags, 
+		[&](const FString& DeprecationHelp, EConsoleVariableFlags ConsoleVariableFlags)
+	{ 
+		return IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, *DeprecationHelp, ConsoleVariableFlags);
+	});
+}
+
 FAutoConsoleVariable::FAutoConsoleVariable(const TCHAR* Name, bool DefaultValue, const TCHAR* Help, uint32 Flags)
 	: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariable(Name, DefaultValue, Help, Flags))
 {
@@ -5530,28 +5573,55 @@ FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, int32& RefVa
 {
 }
 
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, int32& RefValue, const TCHAR* Help, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
+{
+}
+
 FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, float& RefValue, const TCHAR* Help, uint32 Flags)
 	: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
 {
 }
 
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, float& RefValue, const TCHAR* Help, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
+{
+}
 FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, bool& RefValue, const TCHAR* Help, uint32 Flags)
 	: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
 {
 }
 
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, bool& RefValue, const TCHAR* Help, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
+{
+}
 FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags)
 	: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
 {
 }
 
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
+{
+}
 FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags)
 	: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
 {
 }
 
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
+{
+}
 FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, int32& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags)
 	: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
+{
+	AsVariable()->SetOnChangedCallback(Callback);
+}
+
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, int32& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
 {
 	AsVariable()->SetOnChangedCallback(Callback);
 }
@@ -5561,15 +5631,30 @@ FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, float& RefVa
 {
 	AsVariable()->SetOnChangedCallback(Callback);
 }
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, float& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
+{
+	AsVariable()->SetOnChangedCallback(Callback);
+}
 
 FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, bool& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags)
 	: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
 {
 	AsVariable()->SetOnChangedCallback(Callback);
 }
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, bool& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
+{
+	AsVariable()->SetOnChangedCallback(Callback);
+}
 
 FAutoConsoleVariableRef::FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags)
 	: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleVariableRef(Name, RefValue, Help, Flags))
+{
+	AsVariable()->SetOnChangedCallback(Callback);
+}
+FAutoConsoleVariableRef::FAutoConsoleVariableRef(FCVarDeprecationArgs DeprecationArgs, const TCHAR* Name, FString& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags)
+	: FAutoConsoleObject(CreateInPlaceDeprecatedVarRef(DeprecationArgs, Name, RefValue, Help, Flags))
 {
 	AsVariable()->SetOnChangedCallback(Callback);
 }
