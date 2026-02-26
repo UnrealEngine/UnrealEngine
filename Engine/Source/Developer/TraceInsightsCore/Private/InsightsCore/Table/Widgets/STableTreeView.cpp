@@ -1706,7 +1706,6 @@ TSharedRef<ITableRow> STableTreeView::TreeView_OnGenerateRow(FTableTreeNodePtr N
 		.OnSetHoveredCell(this, &STableTreeView::TableRow_SetHoveredCell)
 		.OnGetColumnOutlineHAlignmentDelegate(this, &STableTreeView::TableRow_GetColumnOutlineHAlignment)
 		.HighlightText(this, &STableTreeView::TableRow_GetHighlightText)
-		.HighlightedNodeName(this, &STableTreeView::TableRow_GetHighlightedNodeName)
 		.TablePtr(Table)
 		.TableTreeNodePtr(NodePtr);
 
@@ -1737,15 +1736,15 @@ void STableTreeView::TableRow_SetHoveredCell(TSharedPtr<FTable> InTablePtr, TSha
 EHorizontalAlignment STableTreeView::TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const
 {
 	const TIndirectArray<SHeaderRow::FColumn>& Columns = TreeViewHeaderRow->GetColumns();
-	const int32 LastColumnIdx = Columns.Num() - 1;
 
 	// First column
-	if (Columns[0].ColumnId == ColumnId)
+	if (Columns.Num() == 0 ||
+		Columns[0].ColumnId == ColumnId)
 	{
 		return HAlign_Left;
 	}
 	// Last column
-	else if (Columns[LastColumnIdx].ColumnId == ColumnId)
+	else if (Columns[Columns.Num() - 1].ColumnId == ColumnId)
 	{
 		return HAlign_Right;
 	}
@@ -1760,13 +1759,6 @@ EHorizontalAlignment STableTreeView::TableRow_GetColumnOutlineHAlignment(const F
 FText STableTreeView::TableRow_GetHighlightText() const
 {
 	return SearchBox->GetText();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FName STableTreeView::TableRow_GetHighlightedNodeName() const
-{
-	return HighlightedNodeName;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

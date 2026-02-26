@@ -33,7 +33,6 @@ void SNetStatsCountersTableRow::Construct(const FArguments& InArgs, const TShare
 	SetHoveredCellDelegate = InArgs._OnSetHoveredCell;
 
 	HighlightText = InArgs._HighlightText;
-	HighlightedNodeName = InArgs._HighlightedNodeName;
 
 	TablePtr = InArgs._TablePtr;
 	NetStatsCounterNodePtr = InArgs._NetStatsCounterNodePtr;
@@ -129,10 +128,7 @@ FSlateColor SNetStatsCountersTableRow::GetBackgroundColorAndOpacity(uint32 Size)
 
 FSlateColor SNetStatsCountersTableRow::GetOutlineColorAndOpacity() const
 {
-	const FLinearColor NoColor(0.0f, 0.0f, 0.0f, 0.0f);
-	const bool bShouldBeHighlighted = NetStatsCounterNodePtr->GetName() == HighlightedNodeName.Get();
-	const FLinearColor OutlineColorAndOpacity = bShouldBeHighlighted ? FLinearColor(FColorList::SlateBlue) : NoColor;
-	return OutlineColorAndOpacity;
+	return FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -140,11 +136,10 @@ FSlateColor SNetStatsCountersTableRow::GetOutlineColorAndOpacity() const
 const FSlateBrush* SNetStatsCountersTableRow::GetOutlineBrush(const FName ColumnId) const
 {
 	EHorizontalAlignment HAlign = HAlign_Center;
-	if (IsColumnVisibleDelegate.IsBound())
+	if (GetColumnOutlineHAlignmentDelegate.IsBound())
 	{
 		HAlign = GetColumnOutlineHAlignmentDelegate.Execute(ColumnId);
 	}
-
 	return FInsightsStyle::GetOutlineBrush(HAlign);
 }
 
@@ -152,22 +147,15 @@ const FSlateBrush* SNetStatsCountersTableRow::GetOutlineBrush(const FName Column
 
 bool SNetStatsCountersTableRow::HandleShouldBeEnabled() const
 {
-	bool bResult = false;
-
 	if (NetStatsCounterNodePtr->IsGroup())
 	{
-		bResult = true;
-	}
-	else
-	{
-		if (OnShouldBeEnabled.IsBound())
-		{
-			bResult = OnShouldBeEnabled.Execute(NetStatsCounterNodePtr);
-		}
 		return true;
 	}
-
-	return bResult;
+	if (OnShouldBeEnabled.IsBound())
+	{
+		return OnShouldBeEnabled.Execute(NetStatsCounterNodePtr);
+	}
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -175,12 +163,10 @@ bool SNetStatsCountersTableRow::HandleShouldBeEnabled() const
 EVisibility SNetStatsCountersTableRow::IsColumnVisible(const FName ColumnId) const
 {
 	EVisibility Result = EVisibility::Collapsed;
-
 	if (IsColumnVisibleDelegate.IsBound())
 	{
 		Result = IsColumnVisibleDelegate.Execute(ColumnId) ? EVisibility::Visible : EVisibility::Collapsed;
 	}
-
 	return Result;
 }
 

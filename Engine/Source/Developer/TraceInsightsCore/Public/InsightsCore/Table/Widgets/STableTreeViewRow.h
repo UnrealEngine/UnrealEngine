@@ -38,7 +38,6 @@ public:
 		SLATE_EVENT(FGetColumnOutlineHAlignmentDelegate, OnGetColumnOutlineHAlignmentDelegate)
 		SLATE_EVENT(FSetHoveredTableTreeViewCell, OnSetHoveredCell)
 		SLATE_ATTRIBUTE(FText, HighlightText)
-		SLATE_ATTRIBUTE(FName, HighlightedNodeName)
 		SLATE_ARGUMENT(TSharedPtr<FTable>, TablePtr)
 		SLATE_ARGUMENT(FTableTreeNodePtr, TableTreeNodePtr)
 	SLATE_END_ARGS()
@@ -91,9 +90,6 @@ protected:
 
 	/** Text to be highlighted on tree node's name. */
 	TAttribute<FText> HighlightText;
-
-	/** Name of the tree node that should be drawn as highlighted. */
-	TAttribute<FName> HighlightedNodeName;
 
 	TSharedPtr<STableTreeRowToolTip> RowToolTip;
 };

@@ -34,7 +34,6 @@ void SStatsTableRow::Construct(const FArguments& InArgs, const TSharedRef<STable
 	SetHoveredCellDelegate = InArgs._OnSetHoveredCell;
 
 	HighlightText = InArgs._HighlightText;
-	HighlightedNodeName = InArgs._HighlightedNodeName;
 
 	TablePtr = InArgs._TablePtr;
 	StatsNodePtr = InArgs._StatsNodePtr;
@@ -142,10 +141,7 @@ FSlateColor SStatsTableRow::GetBackgroundColorAndOpacity(double Time) const
 
 FSlateColor SStatsTableRow::GetOutlineColorAndOpacity() const
 {
-	const FLinearColor NoColor(0.0f, 0.0f, 0.0f, 0.0f);
-	const bool bShouldBeHighlighted = StatsNodePtr->GetName() == HighlightedNodeName.Get();
-	const FLinearColor OutlineColorAndOpacity = bShouldBeHighlighted ? FLinearColor(FColorList::SlateBlue) : NoColor;
-	return OutlineColorAndOpacity;
+	return FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -153,7 +149,7 @@ FSlateColor SStatsTableRow::GetOutlineColorAndOpacity() const
 const FSlateBrush* SStatsTableRow::GetOutlineBrush(const FName ColumnId) const
 {
 	EHorizontalAlignment HAlign = HAlign_Center;
-	if (IsColumnVisibleDelegate.IsBound())
+	if (GetColumnOutlineHAlignmentDelegate.IsBound())
 	{
 		HAlign = GetColumnOutlineHAlignmentDelegate.Execute(ColumnId);
 	}
@@ -164,21 +160,15 @@ const FSlateBrush* SStatsTableRow::GetOutlineBrush(const FName ColumnId) const
 
 bool SStatsTableRow::HandleShouldBeEnabled() const
 {
-	bool bResult = false;
-
 	if (StatsNodePtr->IsGroup())
 	{
-		bResult = true;
+		return true;
 	}
-	else
+	if (OnShouldBeEnabled.IsBound())
 	{
-		if (OnShouldBeEnabled.IsBound())
-		{
-			bResult = OnShouldBeEnabled.Execute(StatsNodePtr);
-		}
+		return OnShouldBeEnabled.Execute(StatsNodePtr);
 	}
-
-	return bResult;
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -186,12 +176,10 @@ bool SStatsTableRow::HandleShouldBeEnabled() const
 EVisibility SStatsTableRow::IsColumnVisible(const FName ColumnId) const
 {
 	EVisibility Result = EVisibility::Collapsed;
-
 	if (IsColumnVisibleDelegate.IsBound())
 	{
 		Result = IsColumnVisibleDelegate.Execute(ColumnId) ? EVisibility::Visible : EVisibility::Collapsed;
 	}
-
 	return Result;
 }
 

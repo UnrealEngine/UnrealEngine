@@ -275,7 +275,6 @@ protected:
 	UE_API EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
 
 	UE_API FText TableRow_GetHighlightText() const;
-	UE_API FName TableRow_GetHighlightedNodeName() const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Node Filtering (TableRowNodes --> FilteredNodes)
@@ -536,9 +535,6 @@ protected:
 
 	/** A shared pointer to the tree node currently being hovered by the mouse. */
 	FTableTreeNodePtr HoveredNodePtr;
-
-	/** Name of the tree node that should be drawn as highlighted. */
-	FName HighlightedNodeName;
 
 	//////////////////////////////////////////////////
 	// Tree Nodes

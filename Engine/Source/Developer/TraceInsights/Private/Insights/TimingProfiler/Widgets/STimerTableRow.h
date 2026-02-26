@@ -41,7 +41,6 @@ public:
 		SLATE_EVENT(FGetColumnOutlineHAlignmentDelegate, OnGetColumnOutlineHAlignmentDelegate)
 		SLATE_EVENT(FSetHoveredTimerTableCell, OnSetHoveredCell)
 		SLATE_ATTRIBUTE(FText, HighlightText)
-		SLATE_ATTRIBUTE(FName, HighlightedNodeName)
 		SLATE_ARGUMENT(TSharedPtr<FTable>, TablePtr)
 		SLATE_ARGUMENT(FTimerNodePtr, TimerNodePtr)
 	SLATE_END_ARGS()
@@ -93,9 +92,6 @@ protected:
 
 	/** Text to be highlighted on timer name. */
 	TAttribute<FText> HighlightText;
-
-	/** Name of the timer node that should be drawn as highlighted. */
-	TAttribute<FName> HighlightedNodeName;
 
 	TSharedPtr<STimerTableRowToolTip> RowToolTip;
 };

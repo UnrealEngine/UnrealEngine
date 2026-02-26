@@ -209,7 +209,6 @@ private:
 	EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
 
 	FText TableRow_GetHighlightText() const;
-	FName TableRow_GetHighlightedNodeName() const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Filtering
@@ -362,9 +361,6 @@ private:
 
 	/** A shared pointer to the counter node currently being hovered by the mouse. */
 	FStatsNodePtr HoveredNodePtr;
-
-	/** Name of the counter that should be drawn as highlighted. */
-	FName HighlightedNodeName;
 
 	//////////////////////////////////////////////////
 	// Stats Nodes

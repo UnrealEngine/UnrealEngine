@@ -253,8 +253,7 @@ private:
 	EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
 
 	FText TableRow_GetHighlightText() const;
-	FName TableRow_GetHighlightedNodeName() const;
-
+	
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Filtering
 
@@ -445,9 +444,6 @@ private:
 
 	/** A shared pointer to the timer node currently being hovered by the mouse. */
 	FTimerNodePtr HoveredNodePtr;
-
-	/** Name of the timer that should be drawn as highlighted. */
-	FName HighlightedNodeName;
 
 	//////////////////////////////////////////////////
 	// Timer Nodes

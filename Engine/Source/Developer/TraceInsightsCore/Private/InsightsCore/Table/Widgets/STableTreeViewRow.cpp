@@ -28,7 +28,6 @@ void STableTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 	SetHoveredCellDelegate = InArgs._OnSetHoveredCell;
 
 	HighlightText = InArgs._HighlightText;
-	HighlightedNodeName = InArgs._HighlightedNodeName;
 
 	TablePtr = InArgs._TablePtr;
 	TableTreeNodePtr = InArgs._TableTreeNodePtr;
@@ -131,10 +130,7 @@ FSlateColor STableTreeViewRow::GetBackgroundColorAndOpacity(double Time) const
 
 FSlateColor STableTreeViewRow::GetOutlineColorAndOpacity() const
 {
-	const FLinearColor NoColor(0.0f, 0.0f, 0.0f, 0.0f);
-	const bool bShouldBeHighlighted = TableTreeNodePtr->GetName() == HighlightedNodeName.Get();
-	const FLinearColor OutlineColorAndOpacity = bShouldBeHighlighted ? FLinearColor(FColorList::SlateBlue) : NoColor;
-	return OutlineColorAndOpacity;
+	return FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -142,7 +138,7 @@ FSlateColor STableTreeViewRow::GetOutlineColorAndOpacity() const
 const FSlateBrush* STableTreeViewRow::GetOutlineBrush(const FName ColumnId) const
 {
 	EHorizontalAlignment HAlign = HAlign_Center;
-	if (IsColumnVisibleDelegate.IsBound())
+	if (GetColumnOutlineHAlignmentDelegate.IsBound())
 	{
 		HAlign = GetColumnOutlineHAlignmentDelegate.Execute(ColumnId);
 	}
@@ -153,21 +149,15 @@ const FSlateBrush* STableTreeViewRow::GetOutlineBrush(const FName ColumnId) cons
 
 bool STableTreeViewRow::HandleShouldBeEnabled() const
 {
-	bool bResult = false;
-
 	if (TableTreeNodePtr->IsGroup())
 	{
-		bResult = true;
+		return true;
 	}
-	else
+	else if (OnShouldBeEnabled.IsBound())
 	{
-		if (OnShouldBeEnabled.IsBound())
-		{
-			bResult = OnShouldBeEnabled.Execute(TableTreeNodePtr);
-		}
+		return OnShouldBeEnabled.Execute(TableTreeNodePtr);
 	}
-
-	return bResult;
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -175,12 +165,10 @@ bool STableTreeViewRow::HandleShouldBeEnabled() const
 EVisibility STableTreeViewRow::IsColumnVisible(const FName ColumnId) const
 {
 	EVisibility Result = EVisibility::Collapsed;
-
 	if (IsColumnVisibleDelegate.IsBound())
 	{
 		Result = IsColumnVisibleDelegate.Execute(ColumnId) ? EVisibility::Visible : EVisibility::Collapsed;
 	}
-
 	return Result;
 }
 

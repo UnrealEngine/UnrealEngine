@@ -1061,7 +1061,6 @@ TSharedRef<ITableRow> STimerTreeView::TreeView_OnGenerateRow(FTimerNodePtr NodeP
 		.OnSetHoveredCell(this, &STimerTreeView::TableRow_SetHoveredCell)
 		.OnGetColumnOutlineHAlignmentDelegate(this, &STimerTreeView::TableRow_GetColumnOutlineHAlignment)
 		.HighlightText(this, &STimerTreeView::TableRow_GetHighlightText)
-		.HighlightedNodeName(this, &STimerTreeView::TableRow_GetHighlightedNodeName)
 		.TablePtr(Table)
 		.TimerNodePtr(NodePtr);
 
@@ -1093,15 +1092,15 @@ void STimerTreeView::TableRow_SetHoveredCell(TSharedPtr<FTable> InTablePtr, TSha
 EHorizontalAlignment STimerTreeView::TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const
 {
 	const TIndirectArray<SHeaderRow::FColumn>& Columns = TreeViewHeaderRow->GetColumns();
-	const int32 LastColumnIdx = Columns.Num() - 1;
 
 	// First column
-	if (Columns[0].ColumnId == ColumnId)
+	if (Columns.Num() == 0 ||
+		Columns[0].ColumnId == ColumnId)
 	{
 		return HAlign_Left;
 	}
 	// Last column
-	else if (Columns[LastColumnIdx].ColumnId == ColumnId)
+	else if (Columns[Columns.Num() - 1].ColumnId == ColumnId)
 	{
 		return HAlign_Right;
 	}
@@ -1116,13 +1115,6 @@ EHorizontalAlignment STimerTreeView::TableRow_GetColumnOutlineHAlignment(const F
 FText STimerTreeView::TableRow_GetHighlightText() const
 {
 	return FText::GetEmpty();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FName STimerTreeView::TableRow_GetHighlightedNodeName() const
-{
-	return HighlightedNodeName;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

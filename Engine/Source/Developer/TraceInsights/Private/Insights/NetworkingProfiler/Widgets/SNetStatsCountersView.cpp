@@ -821,7 +821,6 @@ TSharedRef<ITableRow> SNetStatsCountersView::TreeView_OnGenerateRow(FNetStatsCou
 		.OnSetHoveredCell(this, &SNetStatsCountersView::TableRow_SetHoveredCell)
 		.OnGetColumnOutlineHAlignmentDelegate(this, &SNetStatsCountersView::TableRow_GetColumnOutlineHAlignment)
 		.HighlightText(this, &SNetStatsCountersView::TableRow_GetHighlightText)
-		.HighlightedNodeName(this, &SNetStatsCountersView::TableRow_GetHighlightedNodeName)
 		.TablePtr(Table)
 		.NetStatsCounterNodePtr(NetStatsCounterNodePtr);
 
@@ -853,15 +852,15 @@ void SNetStatsCountersView::TableRow_SetHoveredCell(TSharedPtr<FTable> InTablePt
 EHorizontalAlignment SNetStatsCountersView::TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const
 {
 	const TIndirectArray<SHeaderRow::FColumn>& Columns = TreeViewHeaderRow->GetColumns();
-	const int32 LastColumnIdx = Columns.Num() - 1;
 
 	// First column
-	if (Columns[0].ColumnId == ColumnId)
+	if (Columns.Num() == 0 ||
+		Columns[0].ColumnId == ColumnId)
 	{
 		return HAlign_Left;
 	}
 	// Last column
-	else if (Columns[LastColumnIdx].ColumnId == ColumnId)
+	else if (Columns[Columns.Num() - 1].ColumnId == ColumnId)
 	{
 		return HAlign_Right;
 	}
@@ -876,13 +875,6 @@ EHorizontalAlignment SNetStatsCountersView::TableRow_GetColumnOutlineHAlignment(
 FText SNetStatsCountersView::TableRow_GetHighlightText() const
 {
 	return SearchBox->GetText();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FName SNetStatsCountersView::TableRow_GetHighlightedNodeName() const
-{
-	return HighlightedNodeName;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -41,7 +41,6 @@ public:
 		SLATE_EVENT(FGetColumnOutlineHAlignmentDelegate, OnGetColumnOutlineHAlignmentDelegate)
 		SLATE_EVENT(FSetHoveredStatsTableCell, OnSetHoveredCell)
 		SLATE_ATTRIBUTE(FText, HighlightText)
-		SLATE_ATTRIBUTE(FName, HighlightedNodeName)
 		SLATE_ARGUMENT(TSharedPtr<FTable>, TablePtr)
 		SLATE_ARGUMENT(FStatsNodePtr, StatsNodePtr)
 	SLATE_END_ARGS()
@@ -93,9 +92,6 @@ protected:
 
 	/** Text to be highlighted on stats counter name. */
 	TAttribute<FText> HighlightText;
-
-	/** Name of the stats counter node that should be drawn as highlighted. */
-	TAttribute<FName> HighlightedNodeName;
 
 	TSharedPtr<SStatsCounterTableRowToolTip> RowToolTip;
 };

@@ -33,7 +33,6 @@ void SNetStatsTableRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 	SetHoveredCellDelegate = InArgs._OnSetHoveredCell;
 
 	HighlightText = InArgs._HighlightText;
-	HighlightedNodeName = InArgs._HighlightedNodeName;
 
 	TablePtr = InArgs._TablePtr;
 	NetEventNodePtr = InArgs._NetEventNodePtr;
@@ -129,10 +128,7 @@ FSlateColor SNetStatsTableRow::GetBackgroundColorAndOpacity(uint32 Size) const
 
 FSlateColor SNetStatsTableRow::GetOutlineColorAndOpacity() const
 {
-	const FLinearColor NoColor(0.0f, 0.0f, 0.0f, 0.0f);
-	const bool bShouldBeHighlighted = NetEventNodePtr->GetName() == HighlightedNodeName.Get();
-	const FLinearColor OutlineColorAndOpacity = bShouldBeHighlighted ? FLinearColor(FColorList::SlateBlue) : NoColor;
-	return OutlineColorAndOpacity;
+	return FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -140,11 +136,10 @@ FSlateColor SNetStatsTableRow::GetOutlineColorAndOpacity() const
 const FSlateBrush* SNetStatsTableRow::GetOutlineBrush(const FName ColumnId) const
 {
 	EHorizontalAlignment HAlign = HAlign_Center;
-	if (IsColumnVisibleDelegate.IsBound())
+	if (GetColumnOutlineHAlignmentDelegate.IsBound())
 	{
 		HAlign = GetColumnOutlineHAlignmentDelegate.Execute(ColumnId);
 	}
-
 	return FInsightsStyle::GetOutlineBrush(HAlign);
 }
 
@@ -152,21 +147,15 @@ const FSlateBrush* SNetStatsTableRow::GetOutlineBrush(const FName ColumnId) cons
 
 bool SNetStatsTableRow::HandleShouldBeEnabled() const
 {
-	bool bResult = false;
-
 	if (NetEventNodePtr->IsGroup())
 	{
-		bResult = true;
+		return true;
 	}
-	else
+	if (OnShouldBeEnabled.IsBound())
 	{
-		if (OnShouldBeEnabled.IsBound())
-		{
-			bResult = OnShouldBeEnabled.Execute(NetEventNodePtr);
-		}
+		return OnShouldBeEnabled.Execute(NetEventNodePtr);
 	}
-
-	return bResult;
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -174,12 +163,10 @@ bool SNetStatsTableRow::HandleShouldBeEnabled() const
 EVisibility SNetStatsTableRow::IsColumnVisible(const FName ColumnId) const
 {
 	EVisibility Result = EVisibility::Collapsed;
-
 	if (IsColumnVisibleDelegate.IsBound())
 	{
 		Result = IsColumnVisibleDelegate.Execute(ColumnId) ? EVisibility::Visible : EVisibility::Collapsed;
 	}
-
 	return Result;
 }
 
