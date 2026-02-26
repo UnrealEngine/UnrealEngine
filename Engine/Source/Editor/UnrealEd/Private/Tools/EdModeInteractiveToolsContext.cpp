@@ -1547,12 +1547,6 @@ bool UModeManagerInteractiveToolsContext::OnChildEdModeDeactivated(UEdModeIntera
 
 void UModeManagerInteractiveToolsContext::SetBypassAltModifier(bool bInBypassAltModifier)
 {
-	if (bInBypassAltModifier
-		&& (UE::Editor::ViewportInteractions::UseEditorViewportInteractions() || UE::Editor::DragTools::UseEditorDragTools()))
-	{
-		return;
-	}
-
 	bBypassAltModifier = bInBypassAltModifier;
 }
 
