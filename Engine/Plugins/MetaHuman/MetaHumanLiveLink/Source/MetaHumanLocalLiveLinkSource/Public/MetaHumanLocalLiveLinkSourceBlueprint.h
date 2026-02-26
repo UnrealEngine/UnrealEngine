@@ -4,6 +4,7 @@
 
 #include "ILiveLinkSource.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Nodes/HyprsenseRealtimeNode.h"
 
 #include "MetaHumanLocalLiveLinkSourceBlueprint.generated.h"
 
@@ -144,8 +145,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void CreateVideoSource(FLiveLinkSourceHandle& VideoSource, bool& Succeeded);
 
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
-	static void CreateVideoSubject(const FLiveLinkSourceHandle& VideoSource, const FMetaHumanLiveLinkVideoFormat& VideoFormat, const FString& SubjectName, FLiveLinkSubjectKey& VideoSubject, bool& Succeeded, float StartTimeout = 5, float FormatWaitTime = 0.1, float SampleTimeout = 5);
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link", meta = (AutoCreateRefTerm = "MonocularAnimationPipelineModels"))
+	static void CreateVideoSubject(const FLiveLinkSourceHandle& VideoSource, const FMetaHumanLiveLinkVideoFormat& VideoFormat, const FString& SubjectName, FLiveLinkSubjectKey& VideoSubject, bool& Succeeded, float StartTimeout = 5, float FormatWaitTime = 0.1, float SampleTimeout = 5, const FMonocularAnimationPipelineModels& MonocularAnimationPipelineModels = FMonocularAnimationPipelineModels());
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void GetAudioDevices(TArray<FMetaHumanLiveLinkAudioDevice>& AudioDevices, bool IncludeMediaBundles = true);

@@ -371,7 +371,7 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSource(FLiveLinkSourceHa
 	bOutSucceeded = GUID.IsValid();
 }
 
-void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSubject(const FLiveLinkSourceHandle& InVideoSource, const FMetaHumanLiveLinkVideoFormat& InVideoFormat, const FString& InSubjectName, FLiveLinkSubjectKey& OutVideoSubject, bool& bOutSucceeded, float InStartTimeout, float InFormatWaitTime, float InSampleTimeout)
+void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSubject(const FLiveLinkSourceHandle& InVideoSource, const FMetaHumanLiveLinkVideoFormat& InVideoFormat, const FString& InSubjectName, FLiveLinkSubjectKey& OutVideoSubject, bool& bOutSucceeded, float InStartTimeout, float InFormatWaitTime, float InSampleTimeout, const FMonocularAnimationPipelineModels& InMonocularAnimationPipelineModels)
 {
 	if (!IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
 	{
@@ -399,6 +399,7 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSubject(const FLiveLinkS
 			VideoSubjectSettings->MediaSourceCreateParams.StartTimeout = InStartTimeout;
 			VideoSubjectSettings->MediaSourceCreateParams.FormatWaitTime = InFormatWaitTime;
 			VideoSubjectSettings->MediaSourceCreateParams.SampleTimeout = InSampleTimeout;
+			VideoSubjectSettings->MonocularAnimationPipelineModels = InMonocularAnimationPipelineModels;
 
 			VideoSubjectSettings->Setup();
 
