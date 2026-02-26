@@ -714,7 +714,7 @@ public:
 	requires std::is_same_v<typename TDecay<TSharedStruct>::Type, FSharedStruct> || std::is_same_v<typename TDecay<TSharedStruct>::Type, FConstSharedStruct>
 	void SetSharedFragmentsData(const FMassEntityHandle Entity, const TArray<TSharedStruct>& SharedFragmentValueOverrides)
 	{
-		SetSharedFragmentsData<TSharedStruct>(Entity, MakeArrayView(SharedFragmentValueOverrides));
+		SetSharedFragmentsData(Entity, MakeArrayView(SharedFragmentValueOverrides));
 	}
 
 	/**
