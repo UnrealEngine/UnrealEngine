@@ -393,7 +393,7 @@ public:
 
 	FOpenColorIOShaderMap* GetGameThreadShaderMap() const
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		return GameThreadShaderMap;
 	}
 
@@ -406,7 +406,7 @@ public:
 	/** Note: SetRenderingThreadShaderMap must also be called with the same value, but from the rendering thread. */
 	void SetGameThreadShaderMap(FOpenColorIOShaderMap* InShaderMap)
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		GameThreadShaderMap = InShaderMap;
 		if (LIKELY(GameThreadShaderMap))
 		{
@@ -426,7 +426,7 @@ public:
 
 	void SetInlineShaderMap(FOpenColorIOShaderMap* InShaderMap)
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		GameThreadShaderMap = InShaderMap;
 		if (LIKELY(GameThreadShaderMap))
 		{

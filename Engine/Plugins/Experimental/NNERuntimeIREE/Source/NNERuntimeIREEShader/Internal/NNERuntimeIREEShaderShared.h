@@ -298,7 +298,7 @@ public:
 
 	FNNERuntimeIREEShaderMap* GetGameThreadShaderMap() const
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		return GameThreadShaderMap;
 	}
 
@@ -311,7 +311,7 @@ public:
 	/** Note: SetRenderingThreadShaderMap must also be called with the same value, but from the rendering thread. */
 	void SetGameThreadShaderMap(FNNERuntimeIREEShaderMap* InShaderMap)
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		GameThreadShaderMap = InShaderMap;
 		if (LIKELY(GameThreadShaderMap))
 		{

@@ -951,7 +951,7 @@ const FMaterialShaderMap* FMaterial::GetShaderMapToUse() const
 { 
 	const FMaterialShaderMap* ShaderMapToUse = NULL;
 
-	if (IsInGameThread() || IsInParallelGameThread())
+	if (!IsInAnyRenderingThread())
 	{
 		// If we are accessing uniform texture expressions on the game thread, use results from a shader map whose compile is in flight that matches this material
 		// This allows querying what textures a material uses even when it is being asynchronously compiled
@@ -1255,7 +1255,7 @@ ESubstrateBsdfFeature FMaterial::MaterialGetSubstrateMaterialBsdfFeatures_Render
 
 void FMaterial::SetGameThreadShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 {
-	checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+	checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 
 	bool bAssumeShaderMapIsComplete = false;
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
@@ -1280,7 +1280,7 @@ void FMaterial::SetGameThreadShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 
 void FMaterial::UpdateInlineShaderMapIsComplete()
 {
-	checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+	checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 	check(bContainsInlineShaders);
 	// We expect inline shader maps to be complete, so we want to log missing shaders here
 	const bool bSilent = false;
@@ -1301,7 +1301,7 @@ void FMaterial::UpdateInlineShaderMapIsComplete()
 
 void FMaterial::SetInlineShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 {
-	checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+	checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 	check(InMaterialShaderMap);
 
 	GameThreadShaderMap = InMaterialShaderMap;
