@@ -319,6 +319,32 @@ bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Cont
 	return false;
 }
 
+static EConvertFromTypeResult SerializeWithConversion(FProperty* Property, const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* DefaultsData)
+{
+	EConvertFromTypeResult Result = Property->ConvertFromType(Tag, Slot, Data, DefaultsStruct, (uint8*)DefaultsData);
+	switch (Result)
+	{
+		case EConvertFromTypeResult::UseSerializeItem:
+			if (Tag.Type == NAME_BoolProperty)
+			{
+				// Bool properties are stored directly in the tag and serialize no extra data
+				check(Property->GetElementSize() == 1);
+				*(bool*)Data = !!Tag.BoolVal;
+			}
+			else
+			{
+				Property->SerializeItem(Slot, Data, DefaultsData);
+			}
+			return EConvertFromTypeResult::Serialized;
+
+		case EConvertFromTypeResult::Serialized:
+		case EConvertFromTypeResult::CannotConvert:
+		case EConvertFromTypeResult::Converted:
+			return Result;
+	}
+	VERSE_UNREACHABLE();
+}
+
 EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults)
 {
 	if (Tag.Type == GetID())
@@ -331,98 +357,84 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 
 	// Generate the corresponding BPVM property if necessary.
-	GetOrCreateLegacyProperty(Context);
-
-	// Do we know how to deserialize this tag?
-	// Note that this type comparison is shallow and does not verify inner types for compatibility
-	if (LegacyProperty && LegacyProperty->CanSerializeFromTypeName(Tag.GetType()))
+	if (!GetOrCreateLegacyProperty(Context))
 	{
-		void* DeserializedData = AllocateAndInitializeLegacyValue(Context);
+		return EConvertFromTypeResult::CannotConvert;
+	}
 
-		// Convert the default value back to a legacy value in the destination buffer.
-		// This is required for things like structs that delta serialize against the default.
-		// When there is no default, leave the buffer default-initialized.
-		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
-		if (!RestValue.IsUninitialized())
+	void* DeserializedData = AllocateAndInitializeLegacyValue(Context);
+
+	// Convert the default value back to a legacy value in the destination buffer.
+	// This is required for things like structs that delta serialize against the default.
+	// When there is no default, leave the buffer default-initialized.
+	Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
+	if (!RestValue.IsUninitialized())
+	{
+		Verse::VValue Value = RestValue.Get(Context);
+		if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 		{
-			Verse::VValue Value = RestValue.Get(Context);
+			Value = Ref->Get(Context);
+		}
+
+		Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DeserializedData, LegacyProperty, Value);
+		V_DIE_UNLESS(Result.IsReturn());
+	}
+
+	// Serialize the legacy data. If Defaults is provided, convert it in the same way as Data above.
+	EConvertFromTypeResult SerializeResult;
+	if (Defaults)
+	{
+		void* DefaultsData = AllocateAndInitializeLegacyValue(Context);
+
+		Verse::VRestValue& DefaultRestValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
+		if (!DefaultRestValue.IsUninitialized())
+		{
+			Verse::VValue Value = DefaultRestValue.Get(Context);
 			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 			{
 				Value = Ref->Get(Context);
 			}
 
-			Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DeserializedData, LegacyProperty, Value);
+			Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DefaultsData, LegacyProperty, Value);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 
-		if (Tag.Type == NAME_BoolProperty)
-		{
-			// Bool properties are stored directly in the tag and serialize no extra data
-			check(LegacyProperty->GetElementSize() == 1);
-			*(bool*)DeserializedData = !!Tag.BoolVal;
-		}
-		else
-		{
-			// Serialize the legacy data. If Defaults is provided, convert it in the same way as Data above.
-			if (Defaults)
-			{
-				void* DefaultsData = AllocateAndInitializeLegacyValue(Context);
+		SerializeResult = SerializeWithConversion(LegacyProperty, Tag, Slot, (uint8*)DeserializedData, DefaultsStruct, (uint8*)DefaultsData);
 
-				Verse::VRestValue& DefaultRestValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
-				if (!DefaultRestValue.IsUninitialized())
-				{
-					Verse::VValue Value = DefaultRestValue.Get(Context);
-					if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
-					{
-						Value = Ref->Get(Context);
-					}
-
-					Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DefaultsData, LegacyProperty, Value);
-					V_DIE_UNLESS(Result.IsReturn());
-				}
-
-				// TODO: Should this call ConvertFromType?
-				LegacyProperty->SerializeItem(Slot, DeserializedData, DefaultsData);
-
-				LegacyProperty->DestroyAndFreeValue(DefaultsData);
-			}
-			else
-			{
-				// TODO: Should this call ConvertFromType?
-				LegacyProperty->SerializeItem(Slot, DeserializedData, nullptr);
-			}
-		}
-
-		// Convert legacy to VValue
-		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
-
-		// Clean up
-		LegacyProperty->DestroyAndFreeValue(DeserializedData);
-
-		if (Result.IsError())
-		{
-			UE_LOG(LogProperty, Warning, TEXT("Invalid value for %s"), *GetFullName());
-			return EConvertFromTypeResult::CannotConvert;
-		}
-		V_DIE_UNLESS(Result.IsReturn());
-
-		// Store in this property's data value
-		if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())
-		{
-			Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Result.Value);
-			Verse::VRef& NewRef = Verse::VRef::New(Context, {});
-			NewRef.SetNonTransactionally(Context, MeltedValue);
-			RestValue.Set(Context, NewRef);
-		}
-		else
-		{
-			RestValue.Set(Context, Result.Value);
-		}
-
-		return EConvertFromTypeResult::Serialized;
+		LegacyProperty->DestroyAndFreeValue(DefaultsData);
+	}
+	else
+	{
+		SerializeResult = SerializeWithConversion(LegacyProperty, Tag, Slot, (uint8*)DeserializedData, DefaultsStruct, nullptr);
 	}
 
-	return EConvertFromTypeResult::CannotConvert;
+	// Convert legacy to VValue
+	Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
+
+	// Clean up
+	LegacyProperty->DestroyAndFreeValue(DeserializedData);
+
+	if (Result.IsError())
+	{
+		UE_LOG(LogProperty, Warning, TEXT("Invalid value for %s"), *GetFullName());
+		return EConvertFromTypeResult::CannotConvert;
+	}
+	V_DIE_UNLESS(Result.IsReturn());
+
+	// Store in this property's data value
+	if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())
+	{
+		Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Result.Value);
+		Verse::VRef& NewRef = Verse::VRef::New(Context, {});
+		NewRef.SetNonTransactionally(Context, MeltedValue);
+		RestValue.Set(Context, NewRef);
+	}
+	else
+	{
+		RestValue.Set(Context, Result.Value);
+	}
+
+	return SerializeResult;
 }
 
 #endif
