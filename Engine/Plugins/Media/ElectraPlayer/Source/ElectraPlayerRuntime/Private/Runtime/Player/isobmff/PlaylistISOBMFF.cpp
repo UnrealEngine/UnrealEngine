@@ -12,6 +12,7 @@
 #include "Utilities/TimeUtilities.h"
 #include "Utilities/BCP47-Helpers.h"
 #include "Utilities/MP4Helpers.h"
+#include "Utils/MPEG/ElectraUtilsMP4.h"
 #include "ElectraPlayerPrivate.h"
 #include "HTTP/HTTPManager.h"
 #include "Misc/FrameRate.h"
@@ -1277,7 +1278,7 @@ FErrorDetail FManifestISOBMFFInternal::FTimelineAssetISOBMFF::Build(IPlayerSessi
 		*/
 
 		FString Msg;
-		if (!GetTrackFormatInfo(Msg, TrkInf->CodecFormat, TrkInf->DrmFormat, TrkInf->DecoderInformation, ThisTrakBox, TrkInf->TrackID, true))
+		if (!ElectraDecodersUtil::MP4::GetTrackFormatInfo(Msg, TrkInf->CodecFormat, TrkInf->DrmFormat, TrkInf->DecoderInformation, ThisTrakBox, TrkInf->TrackID, true))
 		{
 			continue;
 		}

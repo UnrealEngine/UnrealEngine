@@ -8,6 +8,7 @@
 #include "MP4Boxes.h"
 #include "MP4Utilities.h"
 #include "Utilities/MP4Helpers.h"
+#include "Utils/MPEG/ElectraUtilsMP4.h"
 #include "Demuxer/ParserISO14496-12.h"
 #include "Demuxer/ParserMKV.h"
 #include "HTTP/HTTPManager.h"
@@ -104,7 +105,7 @@ public:
 			ti.TrackTimescale = Mdhd->GetTimescale();
 
 			FString Msg;
-			if (!GetTrackFormatInfo(Msg, ti.CodecFormat, ti.DrmFormat, ti.DecoderInformation, AllTracks[nTk], ti.TrackID, true))
+			if (!ElectraDecodersUtil::MP4::GetTrackFormatInfo(Msg, ti.CodecFormat, ti.DrmFormat, ti.DecoderInformation, AllTracks[nTk], ti.TrackID, true))
 			{
 				continue;
 			}

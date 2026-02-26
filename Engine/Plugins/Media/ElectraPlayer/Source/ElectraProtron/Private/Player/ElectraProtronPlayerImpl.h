@@ -16,12 +16,9 @@
 #include "MP4Boxes.h"
 #include "MP4Track.h"
 #include "CodecTypeFormat.h"
-#include "IElectraDecoder.h"
-#include "IElectraCodecFormatUtils.h"
 #include "ElectraDecodersPlatformResources.h"
 #include "MediaSamples.h"
 #include "ElectraTextureSample.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/AudioChannelMapper.h"
 #include "Utils/VideoDecoderHelpers.h"
 #include "ElectraProtronPlayerCache.h"
@@ -344,16 +341,10 @@ private:
 	{
 		TArray<TWeakPtr<FTrackInfo, ESPMode::ThreadSafe>> IsReferencedByTracks;
 		Electra::FCodecTypeFormat CodecInfo;
-		FString HumanReadableCodecFormat;
-		struct FDecoderProviderInfo
-		{
-			FString Name;
-			FString Version;
-			FString Implementation;
-			FString Vendor;
-		};
+		Electra::FDRMTypeFormat DrmFormat;
+		Electra::FDecoderInformation DecoderInformation;
+
 		FTimespan Duration;
-		FDecoderProviderInfo DecoderProviderInfo;
 		TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe> TrackBox;
 		TSharedPtr<MP4Boxes::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe> FragmentInfo;
 		TSharedPtr<MP4Boxes::FMP4Track, ESPMode::ThreadSafe> MP4Track;
@@ -417,7 +408,6 @@ private:
 	void SendWorkerThreadMessage(FWorkerThreadMessage&& InMessage);
 
 	void InternalOpen(const FString& InFilename);
-	void GetTrackCodecInfo(Electra::FCodecTypeFormat& OutCodecInfo, const TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID);
 
 	void UpdateTrackLoader(int32 InCodecTypeIndex);
 
@@ -434,8 +424,6 @@ private:
 	};
 
 	FConfig Config;
-
-	IElectraCodecFormatUtilsModularFeature* CodecFormatUtils = nullptr;
 
 	FRunnableThread* Thread = nullptr;
 	ImplPointer SelfDuringTerminate;

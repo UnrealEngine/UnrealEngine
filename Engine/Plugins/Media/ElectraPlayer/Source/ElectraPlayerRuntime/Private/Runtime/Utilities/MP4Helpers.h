@@ -6,12 +6,9 @@
 #include "Templates/SharedPointer.h"
 #include "HAL/FileManager.h"
 #include "Serialization/Archive.h"
-
 #include "HTTP/HTTPManager.h"
 #include "Core/MediaEventSignal.h"
 #include "MP4DataReader.h"
-#include "MP4Boxes.h"
-#include "CodecTypeFormat.h"
 
 namespace Electra
 {
@@ -63,10 +60,5 @@ namespace Electra
 		volatile bool bHasErrored = false;
 		volatile bool bWasAborted = false;
 	};
-
-
-
-	bool GetTrackFormatInfo(FString& OutMessage, FCodecTypeFormat& OutCodecInfo, FDRMTypeFormat& OutDRMInfo, FDecoderInformation& OutDecoderInfo, const TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID, bool bInCheckIfDecodable);
-
 
 } // namespace Electra
