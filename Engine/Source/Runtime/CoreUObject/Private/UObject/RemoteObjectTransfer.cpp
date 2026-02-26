@@ -1641,8 +1641,21 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 			};
 			FScopedObjectMigrationContext ScopedMigrationContext(StoreToDatabaseContext);
 
-			// Do the actual serialization
-			FRemoteObjectData ObjectData = SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects, ReferencedObjects, &StoreToDatabaseContext);
+			// Do the actual serialization but skip canonical root object search since we've already done this with the outermost unreachable reference and
+			// we don't want to find the root again if we're serializing a subobject that's unreachable from its root (Outer)
+			FRemoteObjectData ObjectData = SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects, ReferencedObjects, &StoreToDatabaseContext, ERemoteObjectSerializationFlags::SkipCanonicalRootSearch);
+#if DO_CHECK
+			// Make sure none of the sent objects is marked as remote at this point, otherwise we either stored a remote (an outdated) object memory to database or we stored the object to database twice
+			for (UObject* SentObject : SentObjects)
+			{
+				FRemoteObjectId SentObjectId(SentObject);
+				FRemoteObjectStub* Stub = FindRemoteObjectStub(SentObjectId);
+				checkf(Stub, TEXT("Stub for sent object %s does not exist"), *SentObjectId.ToString());
+				checkf(GetResidence(SentObject) != EResidence::Remote, TEXT("Double store to database for %s? Object is remote on server %s"), 
+					*SentObjectId.ToString(ERemoteIdToStringVerbosity::PathName),
+					*Stub->ResidentServerId.ToString());
+			}
+#endif
 
 			const FMigrateSendParams Params { .MigrationContext = StoreToDatabaseContext, .ObjectData = ObjectData };
 			StoreRemoteObjectDataDelegate.Execute(Params);
@@ -1657,10 +1670,12 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 		{
 			MarkAsRemoteReference(ReferencedObject);
 		}
-
-		// MarkAsRemote clears EInternalObjectFlags::RemoteReference flag which will prevent re-enetring this loop with the same outermost object but 
-		// we still want to separately process its subobjects (so that they're stored as separate entries in the database) so only mark the root object as remote
-		SetResidence(OutermostUnreachableRemoteReference, EResidence::Remote, DatabaseId);
+		
+		// Mark all stored objects as remote to make sure we don't accidentally store them again
+		for (UObject* SentObject : SentObjects)
+		{
+			SetResidence(SentObject, EResidence::Remote, DatabaseId);
+		}
 
 		// It's possible that OutermostUnreachableRemoteReference no longer referenced this Object and Object hasn't been stored to disk
 		// in which case we need to repeat this loop until Object is marked as remote (and is no longer marked as RemoteReference).

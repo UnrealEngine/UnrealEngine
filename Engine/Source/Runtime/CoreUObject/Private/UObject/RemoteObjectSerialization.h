@@ -17,7 +17,8 @@ namespace UE::RemoteObject::Serialization
 		None = 0,
 		UseExistingObjects = (1 << 0),			// If possible re-use existing UObjects and don't reconstruct them when deserializing object data
 		PreserveRemoteReferences = (1 << 1),		// Don't overwrite references to objects that are remote
-		Resetting = (1 << 2)						// Indicates that the serialization process is resetting an object to its archetype state
+		Resetting = (1 << 2),						// Indicates that the serialization process is resetting an object to its archetype state
+		SkipCanonicalRootSearch = (1 << 3),			// Don't attempt to find a canonical root for serialization
 	};
 	ENUM_CLASS_FLAGS(ERemoteObjectSerializationFlags);
 
@@ -134,9 +135,10 @@ namespace UE::RemoteObject::Serialization
 	* @param OutObjects All objects that have been serialized (Object and its subobjects and/or parent)
 	* @param OutReferencedObjects Keeps track of all objects that need to be tagged with RemoteReference
 	* @param MigrationContext Contains the meta data of the current migration request
+	* @param InFlags Serialization flags
 	* @return Remote object data representing the serialized objects
 	*/
-	FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext);
+	FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags = ERemoteObjectSerializationFlags::None);
 
 	/**
 	* Deserializes remote object data

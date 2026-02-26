@@ -66,6 +66,39 @@ FArchive& operator<<(FArchive& Ar, FPackedRemoteObjectHeader& Header)
 namespace UE::RemoteObject::Serialization::Disk
 {
 
+enum class ERemoteObjectFileType : int32
+{
+	Unknown = 0,
+	Data = 1,
+	Redirector = 2,
+
+	MaxPlusOne,
+	Max = MaxPlusOne - 1
+};
+
+struct FRemoteObjectFileHeader
+{
+	ERemoteObjectFileType FileType = ERemoteObjectFileType::Unknown;
+	FRemoteObjectId RootObjectId;
+};
+
+void SerializeFileHeader(FArchive& Ar, FRemoteObjectFileHeader& InHeader)
+{
+	int32 SerializedFileType = (int32)InHeader.FileType;
+	Ar << SerializedFileType;
+	Ar << InHeader.RootObjectId;
+}
+
+void DeserializeFileHeader(FArchive& Ar, FRemoteObjectFileHeader& OutHeader)
+{
+	int32 SerializedFileType = -1;
+	Ar << SerializedFileType;
+	checkf(SerializedFileType >= (int32)ERemoteObjectFileType::Data && SerializedFileType <= (int32)ERemoteObjectFileType::Max, TEXT("Unknown remote object file type %d"), SerializedFileType);
+	
+	OutHeader.FileType = (ERemoteObjectFileType)SerializedFileType;
+	Ar << OutHeader.RootObjectId;
+}
+
 void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 {
 	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(InObjectData.Tables.Names.Num());
@@ -101,17 +134,46 @@ FString GenerateRemoteObjectFilename(FRemoteObjectId ObjectId, FRemoteServerId O
 	return FPaths::Combine(*FPaths::ProjectSavedDir(), *(FString::Printf(TEXT("%s-%s_%s.remote"), *FRemoteServerId::GetLocalServerId().ToString(), *ObjectId.ToString(ERemoteIdToStringVerbosity::Id), *OwnerServerId.ToString())));
 }
 
-void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext)
+void LoadObjectFromDiskInternal(const FUObjectMigrationContext& MigrationContext, FRemoteObjectId RootObjectId, FRemoteObjectData& OutData, ERemoteObjectFileType PreviousFileType)
 {
-	const FString Filename(GenerateRemoteObjectFilename(MigrationContext.ObjectId, MigrationContext.OwnerServerId));
+	FString Filename(GenerateRemoteObjectFilename(RootObjectId, MigrationContext.OwnerServerId));
 	TUniquePtr<FArchive> FileReader{ IFileManager::Get().CreateFileReader(*Filename) };
 	checkf(FileReader.IsValid(), TEXT("Unable to create file reader for remote object %s"), *MigrationContext.ObjectId.ToString());
 
-	FRemoteObjectData ObjectData;	
-	DeserializeNameTables(*FileReader, ObjectData);
-	*FileReader << ObjectData.Bytes;
+	FRemoteObjectFileHeader Header;
+	DeserializeFileHeader(*FileReader, Header);
+
+	if (Header.FileType == ERemoteObjectFileType::Redirector)
+	{
+		// We allow only one level of recursion: a redirector must point to an actual data file
+		checkf(PreviousFileType != ERemoteObjectFileType::Redirector, TEXT("A remote object file redirector redirected to another redirector (Context Object ID: %s, RootObjectId: %s)"),
+			*MigrationContext.ObjectId.ToString(), *RootObjectId.ToString());
+		LoadObjectFromDiskInternal(MigrationContext, Header.RootObjectId, OutData, Header.FileType);
+	}
+	else
+	{
+		DeserializeNameTables(*FileReader, OutData);
+		*FileReader << OutData.Bytes;
+	}
+
 	FileReader->Close();
 	IFileManager::Get().Delete(*Filename, false, true, true);
+}
+
+void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext)
+{
+	FRemoteObjectData ObjectData;
+	LoadObjectFromDiskInternal(MigrationContext, MigrationContext.ObjectId, ObjectData, ERemoteObjectFileType::Unknown);
+
+	FRemoteObjectId RootObjectId(ObjectData.GetRootSerializedObjectId());
+	for (FRemoteObjectId SerializedObjectId : ObjectData)
+	{
+		if (SerializedObjectId != RootObjectId)
+		{
+			FString Filename(GenerateRemoteObjectFilename(SerializedObjectId, MigrationContext.OwnerServerId));
+			IFileManager::Get().Delete(*Filename, false, true, true);
+		}
+	}
 
 	// We have transferred ownership from the Database to the local server
 	FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
@@ -121,12 +183,31 @@ void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext)
 
 void SaveObjectToDisk(const UE::RemoteObject::Transfer::FMigrateSendParams& Params)
 {
-	TUniquePtr<FArchive> FileWriter{ IFileManager::Get().CreateFileWriter(*GenerateRemoteObjectFilename(Params.MigrationContext.ObjectId, Params.MigrationContext.OwnerServerId)) };
-	checkf(FileWriter.IsValid(), TEXT("Unable to create file writer for remote object %s"), *Params.MigrationContext.ObjectId.ToString());
-	
-	SerializeNameTables(*FileWriter, Params.ObjectData);
-	*FileWriter << const_cast<TArray<FRemoteObjectBytes>&>(Params.ObjectData.Bytes);
-	FileWriter->Close();
+	checkf(Params.MigrationContext.ObjectId == Params.ObjectData.GetRootSerializedObjectId(), TEXT("Saving a subobject %s to disk. Only its root %s can be saved directly."),
+		*Params.MigrationContext.ObjectId.ToString(), *Params.ObjectData.GetRootSerializedObjectId().ToString());
+
+	{
+		TUniquePtr<FArchive> RootFileWriter{ IFileManager::Get().CreateFileWriter(*GenerateRemoteObjectFilename(Params.MigrationContext.ObjectId, Params.MigrationContext.OwnerServerId)) };
+		checkf(RootFileWriter.IsValid(), TEXT("Unable to create file writer for remote object %s"), *Params.MigrationContext.ObjectId.ToString());
+
+		FRemoteObjectFileHeader RootHeader{ ERemoteObjectFileType::Data, Params.MigrationContext.ObjectId };
+		SerializeFileHeader(*RootFileWriter, RootHeader);
+		SerializeNameTables(*RootFileWriter, Params.ObjectData);
+		*RootFileWriter << const_cast<TArray<FRemoteObjectBytes>&>(Params.ObjectData.Bytes);
+		RootFileWriter->Close();
+	}
+
+	FRemoteObjectFileHeader SubobjectHeader{ ERemoteObjectFileType::Redirector, Params.MigrationContext.ObjectId };
+	for (FRemoteObjectId SerializedObjectId : Params.ObjectData)
+	{
+		if (SerializedObjectId != Params.MigrationContext.ObjectId)
+		{
+			TUniquePtr<FArchive> SubobjectFileWriter{ IFileManager::Get().CreateFileWriter(*GenerateRemoteObjectFilename(SerializedObjectId, Params.MigrationContext.OwnerServerId)) };
+			checkf(SubobjectFileWriter.IsValid(), TEXT("Unable to create file writer for remote object redirector %s"), *SerializedObjectId.ToString());
+			SerializeFileHeader(*SubobjectFileWriter, SubobjectHeader);
+			SubobjectFileWriter->Close();
+		}
+	}
 }
 
 } // namespace UE::RemoteObject::Serialization::Disk
@@ -1291,10 +1372,10 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 	}
 }
 
-FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext)
+FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags)
 {
 	UObject* Object = InObject;
-	if (GRemoteObjectsMigrateFullHierarchy)
+	if (GRemoteObjectsMigrateFullHierarchy && !EnumHasAnyFlags(InFlags, ERemoteObjectSerializationFlags::SkipCanonicalRootSearch))
 	{
 		Object = FindCanonicalRootObjectForSerialization(Object);
 	}
@@ -1305,7 +1386,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	{
 		FArchiveRemoteObjectWriter Ar(Object, ObjectData, MigrationContext, nullptr, &OutReferencedObjects);
 		Ar.SetMigratingRemoteObjects(true);
-		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, ERemoteObjectSerializationFlags::None);
+		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, InFlags);
 	}
 	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *RequestedObjectId.ToString());
 
