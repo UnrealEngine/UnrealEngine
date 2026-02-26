@@ -1315,6 +1315,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			bool isOutput = (isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName, g_systemTemp);
 			bool isLocal = !isOutput;
 			MemoryFile* mf = new MemoryFile(isLocal, FileTypeMaxSize(fileName, isSystemOrTempFile), isThrowAway, FileTypeCommitSize(fileName), fileName.data);
+			auto mfg = MakeGuard([mf](){ delete mf; });
 
 			if (!isThrowAway && CreateDisposition == FILE_OPEN)
 			{
@@ -1389,6 +1390,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				mf->volumeSerial = 1;
 				mf->fileIndex = InterlockedDecrement(&g_memoryFileIndexCounter);
 			}
+
+			mfg.Cancel();
 
 			info.created = true;
 			info.memoryFile = mf;
