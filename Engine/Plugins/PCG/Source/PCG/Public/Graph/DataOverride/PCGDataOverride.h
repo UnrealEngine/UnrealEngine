@@ -148,7 +148,7 @@ struct FPCGDeltaCollection
 	// For now, this will be editor only for storage mutation.
 #if WITH_EDITOR
 	/** Add a new delta entry to the collection, as a TInstancedStruct<FPCGDeltaBase>. */
-	PCG_API TInstancedStruct<FPCGDeltaBase>& Add(const FPCGDeltaKey& InKey, TInstancedStruct<FPCGDeltaBase>&& InDelta);
+	[[maybe_unused]] PCG_API TInstancedStruct<FPCGDeltaBase>& Add(const FPCGDeltaKey& InKey, TInstancedStruct<FPCGDeltaBase>&& InDelta);
 
 	/** Remove a delta entry by key. */
 	PCG_API bool Remove(const FPCGDeltaKey& InKey);
