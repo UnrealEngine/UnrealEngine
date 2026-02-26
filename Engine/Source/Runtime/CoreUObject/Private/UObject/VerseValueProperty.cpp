@@ -325,11 +325,17 @@ static EConvertFromTypeResult SerializeWithConversion(FProperty* Property, const
 	switch (Result)
 	{
 		case EConvertFromTypeResult::UseSerializeItem:
-			if (Tag.Type == NAME_BoolProperty)
+			if (FName PropID = Property->GetID(); Tag.Type != PropID)
 			{
-				// Bool properties are stored directly in the tag and serialize no extra data
-				check(Property->GetElementSize() == 1);
-				*(bool*)Data = !!Tag.BoolVal;
+				UE_LOG(LogClass, Warning, TEXT("Type mismatch in %s of %s - Previous (%s) Current(%s) in package: %s"),
+					*WriteToString<32>(Tag.Name), *WriteToString<32>(Property->GetOwnerClass()->GetFName()),
+					*WriteToString<32>(Tag.Type), *WriteToString<32>(PropID),
+					*Slot.GetUnderlyingArchive().GetArchiveName());
+				return EConvertFromTypeResult::CannotConvert;
+			}
+			if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+			{
+				BoolProperty->SetPropertyValue(Data, Tag.BoolVal != 0);
 			}
 			else
 			{
