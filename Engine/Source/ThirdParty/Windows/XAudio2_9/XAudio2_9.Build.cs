@@ -9,6 +9,7 @@ public class XAudio2_9 : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
+			PublicDelayLoadDLLs.Add("XAudio2_9.dll");
 			PublicSystemLibraries.Add("xaudio2.lib");
 			if (Target.Architecture.bIsX64)
 			{
