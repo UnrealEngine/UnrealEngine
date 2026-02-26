@@ -172,30 +172,6 @@ bool UExternalRpcRegistry::IsEnabled()
 	return false;
 }
 
-FHttpRequestHandler UExternalRpcRegistry::CreateRouteHandle(TDelegate<bool(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)> InFunc)
-{
-	FHttpRequestHandler OutHandler = nullptr;
-
-#if WITH_RPC_REGISTRY
-	OutHandler = FHttpRequestHandler::CreateLambda([this, InFunc](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
-		{
-			UExternalRpcRegistry::GetInstance()->AddRequestToLedger(Request);
-
-			FHttpResultCallback WrappedOnComplete([&OnComplete](TUniquePtr<FHttpServerResponse> Response)
-				{
-					// Inject headers on every response here
-					Response->Headers.Add(TEXT("Access-Control-Allow-Origin"), { TEXT("*") });
-					OnComplete(MoveTemp(Response));
-				});
-
-			return InFunc.Execute(Request, WrappedOnComplete);
-
-		});
-#endif
-	return OutHandler;
-}
-
-
 UExternalRpcRegistry* UExternalRpcRegistry::GetInstance()
 {
 #if WITH_RPC_REGISTRY
@@ -230,21 +206,21 @@ UExternalRpcRegistry* UExternalRpcRegistry::GetInstance()
 
 		FHttpRequestHandler ListRoutesRequestHandler = FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpListOpenRoutes);
 		ObjectInstance->RegisterNewRoute(TEXT("ListRegisteredRpcs"), FHttpPath("/listrpcs"), EHttpServerRequestVerbs::VERB_GET,
-			ObjectInstance->CreateRouteHandle(ListRoutesRequestHandler), true, true);
+			ListRoutesRequestHandler, true, true);
 
 		FHttpRequestHandler PrintLedgerRequestHandler = FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpPrintRequestLedger);
 		// We always want the ListRegisteredRpcs route bound, no matter what.
 		ObjectInstance->RegisterNewRoute(TEXT("GetRequestHistory"), FHttpPath("/requesthistory"), EHttpServerRequestVerbs::VERB_GET,
-			ObjectInstance->CreateRouteHandle(PrintLedgerRequestHandler), true, true);
+			PrintLedgerRequestHandler, true, true);
 
 		FHttpRequestHandler ListOASv3RequestHandler = FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpListOASv3JSONRoutes);
 		// /swagger.json escaped as %2e
 		ObjectInstance->RegisterNewRoute(TEXT("ListSwaggerJson"), FHttpPath("/swagger.json"), EHttpServerRequestVerbs::VERB_GET,
-			ObjectInstance->CreateRouteHandle(ListOASv3RequestHandler), true, true);
+			ListOASv3RequestHandler, true, true);
 
 		FHttpRequestHandler SwaggerUIHandler = FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpSwaggerUI);
 		ObjectInstance->RegisterNewRoute(TEXT("SwaggerUIHTML"), FHttpPath("/swagger/index.html"), EHttpServerRequestVerbs::VERB_GET,
-			ObjectInstance->CreateRouteHandle(SwaggerUIHandler), true, true);
+			SwaggerUIHandler, true, true);
 
 		ObjectInstance->AddToRoot();
 	}
