@@ -2103,29 +2103,6 @@ namespace impl
 			{
 				Material->Material = GetMaterialTask.GetResult();
 
-				// Scalars
-				Material->FirstScalar = Context->InstanceUpdateData.Scalars.Num();
-				Material->ScalarCount = Material->Material->ScalarParameters.Num();
-				for (TTuple<UE::Mutable::Private::FParameterKey, float> ScalarParameter : Material->Material->ScalarParameters)
-				{
-					FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars.AddDefaulted_GetRef();
-					Scalar.Name = ScalarParameter.Key.ParameterName;
-					Scalar.MaterialLayer = (int32)ScalarParameter.Key.LayerIndex;
-					Scalar.Scalar = ScalarParameter.Value;
-					
-				}
-
-				// Vectors
-				Material->FirstVector = Context->InstanceUpdateData.Vectors.Num();
-				Material->VectorCount = Material->Material->ColorParameters.Num();
-				for (TTuple<UE::Mutable::Private::FParameterKey, UE::Math::TVector4<float>> VectorParameter : Material->Material->ColorParameters)
-				{
-					FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors.AddDefaulted_GetRef();
-					Vector.Name = VectorParameter.Key.ParameterName;
-					Vector.MaterialLayer = (int32)VectorParameter.Key.LayerIndex;
-					Vector.Vector = VectorParameter.Value;
-				}
-
 				// Images
 				Material->FirstImage = Context->InstanceUpdateData.Images.Num();
 				Material->ImageCount = Material->Material->ImageParameters.Num();

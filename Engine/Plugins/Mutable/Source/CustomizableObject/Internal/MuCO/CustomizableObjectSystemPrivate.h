@@ -252,36 +252,12 @@ struct FInstanceUpdateData
 
 		int32 MaterialLayer = INDEX_NONE; // TODO MATERIAL_PIN This does not belong to the Image but the Material
 	};
-
-	struct FVector
-	{
-		FName Name;
-		FLinearColor Vector;
-
-		int32 MaterialLayer;
-	};
-
-	struct FScalar
-	{
-		FName Name;
-		float Scalar;
-		
-		int32 MaterialLayer;
-	};
-
+	
 	struct FMaterial
 	{
 		/** Range in the Images array */
 		uint16 FirstImage = 0;
 		uint16 ImageCount = 0;
-
-		/** Range in the Vectors array */
-		uint16 FirstVector = 0;
-		uint16 VectorCount = 0;
-
-		/** Range in the Scalar array */
-		uint16 FirstScalar = 0;
-		uint16 ScalarCount = 0;
 				
 		UE::Mutable::Private::FMaterialId MaterialId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> Material;
@@ -367,8 +343,6 @@ struct FInstanceUpdateData
 	TArray<TSharedRef<FMaterial>> Materials;
 	TArray<TSharedRef<FSurface>> Surfaces;
 	TArray<TSharedRef<FImage>> Images;
-	TArray<FVector> Vectors;
-	TArray<FScalar> Scalars;
 
 	TArray<FName> ActiveBones;
 	TArray<FName> BoneMaps;
@@ -394,8 +368,6 @@ struct FInstanceUpdateData
 		OverlayMaterials.Empty();
 		Materials.Empty();
 		Images.Empty();
-		Scalars.Empty();
-		Vectors.Empty();
 		RealTimeMorphTargets.Empty();
 		ExtendedInputPins.Empty();
 	}
