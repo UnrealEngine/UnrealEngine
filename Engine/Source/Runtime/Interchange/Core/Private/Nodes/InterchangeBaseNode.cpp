@@ -8,6 +8,8 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "InterchangeHelper.h"
+#include "InterchangeLogPrivate.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeBaseNode)
 
@@ -87,6 +89,21 @@ UInterchangeBaseNode::UInterchangeBaseNode()
 	RegisterAttribute<uint8>(UE::Interchange::FBaseNodeStaticData::NodeContainerTypeKey(), static_cast<uint8>(EInterchangeNodeContainerType::None));
 }
 
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+static void UpdateNameForDebugging(UInterchangeBaseNode* Node)
+{
+	//For debugging purpose
+	const FString Name = Node->GetDisplayLabel() + " | " + Node->GetUniqueID();
+	if (!Node->Rename(*Name, nullptr, REN_Test))
+	{
+		UE_LOG(LogInterchangeCore, Error, TEXT("Duplicate NodeUid Found `%s`. This might indicates a potential issue in how this node was added without checking for its existence first."), *Name);
+		return;
+	}
+
+	Node->Rename(*Name, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+}
+#endif
+
 void UInterchangeBaseNode::InitializeNode(const FString& UniqueID, const FString& DisplayLabel, const EInterchangeNodeContainerType NodeContainerType)
 {
 	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::UniqueIDKey(), UniqueID, UE::Interchange::EAttributeProperty::NoHash);
@@ -107,6 +124,10 @@ void UInterchangeBaseNode::InitializeNode(const FString& UniqueID, const FString
 	}
 
 	bIsInitialized = true;
+
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+	UpdateNameForDebugging(this);
+#endif
 }
 
 FString UInterchangeBaseNode::GetTypeName() const
@@ -344,13 +365,23 @@ bool UInterchangeBaseNode::SetDisplayLabel(const FString& InDisplayLabel)
 	//This can still be bypassed by using the Attributes system directly.
 	FString Sanitized = UE::Interchange::MakeSanitizedName(InDisplayLabel);
 
+	bool bSuccess = false;
+
 	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey(), Sanitized);
 	if (IsAttributeStorageResultSuccess(Result))
 	{
 		UE::Interchange::FAttributeStorage::TAttributeHandle<FString> Handle = Attributes->GetAttributeHandle<FString>(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey());
-		return Handle.IsValid();
+		bSuccess = Handle.IsValid();
 	}
-	return false;
+
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+	if (bIsInitialized && bSuccess)
+	{
+		UpdateNameForDebugging(this);
+	}
+#endif
+
+	return bSuccess;
 }
 
 bool UInterchangeBaseNode::GetNamespace(FString& OutNamespace) const

@@ -57,8 +57,7 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 				if (!ShaderGraphNode)
 				{
 					ShaderGraphNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
-					ShaderGraphNode->InitializeNode(ShaderGraphNodeUID, SurfaceMaterialNode->getName().c_str(), EInterchangeNodeContainerType::TranslatedAsset);
-					NodeContainer.AddNode(ShaderGraphNode);
+					NodeContainer.SetupNode(ShaderGraphNode, ShaderGraphNodeUID, SurfaceMaterialNode->getName().c_str(), EInterchangeNodeContainerType::TranslatedAsset);
 					bIsShaderGraphInContainer = false;
 				}
 

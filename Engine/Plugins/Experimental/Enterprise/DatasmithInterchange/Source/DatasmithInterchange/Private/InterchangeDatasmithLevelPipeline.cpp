@@ -139,7 +139,7 @@ void UInterchangeDatasmithLevelPipeline::ExecutePostImportPipeline(const UInterc
 	}
 }
 
-UInterchangeActorFactoryNode* UInterchangeDatasmithLevelPipeline::CreateActorFactoryNode(const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const
+UInterchangeActorFactoryNode* UInterchangeDatasmithLevelPipeline::CreateActorFactoryNode(const UInterchangeBaseNode* TranslatedAssetNode) const
 {
 	if (!ensure(BaseNodeContainer))
 	{
@@ -152,7 +152,7 @@ UInterchangeActorFactoryNode* UInterchangeDatasmithLevelPipeline::CreateActorFac
 	}
 	else
 	{
-		return Super::CreateActorFactoryNode(SceneNode, TranslatedAssetNode);
+		return Super::CreateActorFactoryNode(TranslatedAssetNode);
 	}
 }
 

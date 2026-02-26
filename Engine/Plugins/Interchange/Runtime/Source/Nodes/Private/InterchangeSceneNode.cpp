@@ -277,12 +277,9 @@ bool UInterchangeSceneNode::SetCustomAssetInstanceUid(const FString& AttributeVa
 
 void UInterchangeSceneNode::ResetAllGlobalTransformCaches(const UInterchangeBaseNodeContainer* BaseNodeContainer)
 {
-	BaseNodeContainer->IterateNodes([](const FString& NodeUid, UInterchangeBaseNode* Node)
+	BaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>([](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
 		{
-			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
-			{
-				SceneNode->GlobalTransformCache.Reset();
-			}
+			SceneNode->GlobalTransformCache.Reset();
 		});
 }
 

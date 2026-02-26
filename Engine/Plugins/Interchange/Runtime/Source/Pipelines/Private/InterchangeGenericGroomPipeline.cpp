@@ -106,18 +106,10 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 	}
 
 	// Find all the translated groom nodes we need for this pipeline
-	TArray<UInterchangeGroomNode*> GroomNodes;
 	if (bImportGrooms || bImportGroomCaches)
 	{
-		InBaseNodeContainer->IterateNodes(
-			[&GroomNodes](const FString& NodeUid, UInterchangeBaseNode* Node)
-			{
-				if (UInterchangeGroomNode* GroomNode = Cast<UInterchangeGroomNode>(Node))
-				{
-					GroomNodes.Add(GroomNode);
-				}
-			}
-		);
+		TArray<UInterchangeGroomNode*> GroomNodes;
+		InBaseNodeContainer->GetNodesOfType<UInterchangeGroomNode>(GroomNodes);
 
 		// Create groom factory nodes
 		for (const UInterchangeGroomNode* GroomNode : GroomNodes)

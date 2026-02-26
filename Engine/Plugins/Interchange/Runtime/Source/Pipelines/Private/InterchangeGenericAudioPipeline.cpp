@@ -29,15 +29,9 @@ void UInterchangeGenericAudioPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 
 	BaseNodeContainer = InBaseNodeContainer;
 
-	BaseNodeContainer->IterateNodes([this](const FString& NodeUid, UInterchangeBaseNode* Node)
+	BaseNodeContainer->IterateNodesOfType<UInterchangeAudioSoundWaveNode>([this](const FString& NodeUid, UInterchangeAudioSoundWaveNode* Node)
 	{
-		if (Node->GetNodeContainerType() == EInterchangeNodeContainerType::TranslatedAsset)
-		{
-			if (UInterchangeAudioSoundWaveNode* SoundWaveNode = Cast<UInterchangeAudioSoundWaveNode>(Node))
-			{
-				SoundWaveNodes.Add(SoundWaveNode);
-			}
-		}
+		SoundWaveNodes.Add(Node);
 	});
 
 	if (bImportSounds)

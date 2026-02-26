@@ -431,7 +431,7 @@ namespace UE::InterchangeUsdPipeline::Private
 			}
 
 			// Disable the pseudoroot itself (we shouldn't have any asset node for it though)
-			NodeContainer.ReplaceNode(FactoryNodeUid, nullptr);
+			NodeContainer.RemoveFactoryNode(FactoryNodeUid);
 		}
 	}
 

@@ -120,16 +120,14 @@ void UInterchangeDatasmithStaticMeshPipeline::ApplyAdditionalData(const UInterch
 
 	const FString& MeshNodeUid = TargetNodes[0];
 
-	UDatasmithInterchangeStaticMeshDataNode* StaticMeshDataNode = nullptr;
-	NodeContainer->IterateNodes([&StaticMeshDataNode](const FString& NodeUid, UInterchangeBaseNode* Node)
-		{
-			if (UDatasmithInterchangeStaticMeshDataNode* TypedNode = Cast<UDatasmithInterchangeStaticMeshDataNode>(Node))
-			{
-				StaticMeshDataNode = TypedNode;
-				return;
-			}
-		});
+	TArray<UDatasmithInterchangeStaticMeshDataNode*> StaticMeshDataNodes;
+	NodeContainer->GetNodesOfType<UDatasmithInterchangeStaticMeshDataNode>(StaticMeshDataNodes);
+	if (StaticMeshDataNodes.Num() == 0)
+	{
+		return;
+	}
 
+	const UDatasmithInterchangeStaticMeshDataNode* StaticMeshDataNode = StaticMeshDataNodes[0];
 	if (!StaticMeshDataNode)
 	{
 		return;

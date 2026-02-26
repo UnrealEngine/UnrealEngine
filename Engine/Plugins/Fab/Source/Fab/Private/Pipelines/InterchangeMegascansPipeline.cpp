@@ -554,7 +554,7 @@ void UInterchangeMegascansPipeline::SetupStaticMeshParams(const UInterchangeStat
 		const UInterchangeSceneNode* SceneNode = FindNodeOfTypeByName<UInterchangeSceneNode>(StaticMeshFactoryNode->GetDisplayLabel());
 		SetupMeshLod(ParentStaticMeshFactoryNode, SceneNode, LodIndex);
 
-		BaseNodeContainer->ReplaceNode(StaticMeshFactoryUid, nullptr);
+		BaseNodeContainer->RemoveFactoryNode(StaticMeshFactoryUid);
 	}
 }
 

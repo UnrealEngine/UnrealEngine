@@ -920,7 +920,11 @@ void FInterchangeBaseNodeDetailsCustomization::CustomizeDetails( IDetailLayoutBu
 		IDetailCategoryBuilder& AttributeCategoryBuilder = DetailBuilder.EditCategory(NodeInformationCategoryName, NodeInformationCategoryText);
 		
 		FText NodeTypeValueText = FText::GetEmpty();
-		FText ClassNameValueText = FText::GetEmpty();
+		FText NodeClassValueText = FText::GetEmpty();
+		FText ObjectClassNameValueText = FText::GetEmpty();
+
+		NodeClassValueText = FText::FromString(InterchangeBaseNode->GetClass()->GetName());
+
 		if (UInterchangeFactoryBaseNode* FactoryNode = Cast<UInterchangeFactoryBaseNode>(InterchangeBaseNode))
 		{
 			const FString ClassName = FactoryNode->GetObjectClass() 
@@ -928,46 +932,42 @@ void FInterchangeBaseNodeDetailsCustomization::CustomizeDetails( IDetailLayoutBu
 										: "None - Unprocessed";
 
 			NodeTypeValueText = LOCTEXT("NodeFactoryInformation_FactoryNodeValueText", "Factory Node");
-			ClassNameValueText = FText::FromString(ClassName);
+			ObjectClassNameValueText = FText::FromString(ClassName);
 		}
 		else
 		{
 			NodeTypeValueText = LOCTEXT("NodeFactoryInformation_TranslatedNodeValueText", "Translated Node");
-			ClassNameValueText = FText::FromString(InterchangeBaseNode->GetClass()->GetName());
 		}
 
+		auto AddNodeInformationRow = [&AttributeCategoryBuilder, &NodeInformationCategoryText](const FText& Name, const FText& Value)
+			{
+				AttributeCategoryBuilder.AddCustomRow(NodeInformationCategoryText)
+					.FilterString(Name)
+					.NameContent()
+					[
+						SNew(STextBlock)
+							.Text(Name)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+					.ValueContent()
+					[
+						SNew(STextBlock)
+							.Text(Value)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					];
+			};
 
 		const FText NodeTypeNameText = LOCTEXT("NodeFactoryInformationNodeTypeNameText", "Node Type");
-		const FText ClassNameNameText = LOCTEXT("NodeFactoryInformationClassNameNameText", "Class Name");
-		AttributeCategoryBuilder.AddCustomRow(NodeInformationCategoryText)
-			.FilterString(NodeTypeNameText)
-			.NameContent()
-			[
-				SNew(STextBlock)
-					.Text(NodeTypeNameText)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			[
-				SNew(STextBlock)
-					.Text(NodeTypeValueText)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			];
+		AddNodeInformationRow(NodeTypeNameText, NodeTypeValueText);
 
-		AttributeCategoryBuilder.AddCustomRow(NodeInformationCategoryText)
-			.FilterString(ClassNameNameText)
-			.NameContent()
-			[
-				SNew(STextBlock)
-					.Text(ClassNameNameText)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			[
-				SNew(STextBlock)
-					.Text(ClassNameValueText)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			];
+		const FText NodeClassNameText = LOCTEXT("NodeFactoryInformationNodeClassNameText", "Node Class");
+		AddNodeInformationRow(NodeClassNameText, NodeClassValueText);
+
+		if (!ObjectClassNameValueText.IsEmpty())
+		{
+			const FText ObjectClassNameNameText = LOCTEXT("NodeFactoryInformationObjectClassNameNameText", "Object Class Name");
+			AddNodeInformationRow(ObjectClassNameNameText, ObjectClassNameValueText);
+		}
 	}
 
 	TArray< UE::Interchange::FAttributeKey> AttributeKeys;

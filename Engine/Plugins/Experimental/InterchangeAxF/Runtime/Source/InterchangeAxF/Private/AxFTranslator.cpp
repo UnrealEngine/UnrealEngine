@@ -183,21 +183,19 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer)
 
             FString TextureUID = TEXT("T_") + DisplayLabel + TEXT("_") + UEParameterName;
             UInterchangeTexture2DNode *Texture2D = NewObject<UInterchangeTexture2DNode>(&BaseNodeContainer, FName(TextureUID));
-            Texture2D->InitializeNode(TextureUID, TextureUID, EInterchangeNodeContainerType::TranslatedAsset);
+			BaseNodeContainer.SetupNode(Texture2D, TextureUID, TextureUID, EInterchangeNodeContainerType::TranslatedAsset);
             Texture2D->SetPayLoadKey(Path + "|" + Name + "." + Extension + "|" + TexturePath);
             Texture2D->AddFloatAttribute(TEXT("WidthMM"), WidthMM);
             Texture2D->AddFloatAttribute(TEXT("HeightMM"), HeightMM);
-            BaseNodeContainer.AddNode(Texture2D);
 
             if (UEParameterName == TEXT("CPA2ColorTable"))
             {
                 FString SpecProfileUID = TEXT("SP_") + DisplayLabel;
                 UInterchangeSpecularProfileFactoryNode* SpecularProfileNode = NewObject<UInterchangeSpecularProfileFactoryNode>(&BaseNodeContainer, FName(SpecProfileUID));
-                SpecularProfileNode->InitializeNode(SpecProfileUID, SpecProfileUID, EInterchangeNodeContainerType::TranslatedAsset);
+				BaseNodeContainer.SetupNode(SpecularProfileNode, SpecProfileUID, SpecProfileUID, EInterchangeNodeContainerType::TranslatedAsset);
                 SpecularProfileNode->SetCustomFormat(ESpecularProfileFormat::HalfVector);
                 SpecularProfileNode->SetCustomTexture(TextureUID);
                 SpecularProfileNode->SetCustomSubPath(AxFMaterialObjectNode->GetDisplayLabel());
-                BaseNodeContainer.AddNode(SpecularProfileNode);
             }
         }
         else if (bool ValueBool; JSON->TryGetBoolField(ParameterName, ValueBool)) 

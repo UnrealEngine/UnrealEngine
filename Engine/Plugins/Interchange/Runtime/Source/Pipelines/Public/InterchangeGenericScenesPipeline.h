@@ -101,7 +101,13 @@ protected:
 	/**
 	 * Return a new Actor Factory Node to be used for the given SceneNode.
 	 */
-	UE_API virtual UInterchangeActorFactoryNode* CreateActorFactoryNode(const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const;
+	UE_API virtual UInterchangeActorFactoryNode* CreateActorFactoryNode(const UInterchangeBaseNode* TranslatedAssetNode) const;
+
+	UE_DEPRECATED(5.8, "Use CreateActorFactoryNode(const UInterchangeBaseNode* TranslatedAssetNode) instead")
+	virtual UInterchangeActorFactoryNode* CreateActorFactoryNode(const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const
+	{
+		return CreateActorFactoryNode(TranslatedAssetNode);
+	}
 
 	/**
 	 * Return a new Component Factory Node.
@@ -154,7 +160,7 @@ protected:
 #endif
 
 	UE_API void CacheActiveJointUids();
-	TArray<FString> Cached_ActiveJointUids;
+	TSet<FString> Cached_ActiveJointUids;
 
 	FPreviewScene* PreviewScene = nullptr;
 };

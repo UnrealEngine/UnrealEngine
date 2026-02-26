@@ -193,7 +193,7 @@ UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeo
 		}
 	}
 
-	const FString StaticMeshUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(GeometryCacheUid);
+	const FString StaticMeshUid = TEXT("Factory_GeometryCache_") + GeometryCacheUid;
 	UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = NewObject<UInterchangeGeometryCacheFactoryNode>(BaseNodeContainer, NAME_None);
 	if (!ensure(GeometryCacheFactoryNode))
 	{

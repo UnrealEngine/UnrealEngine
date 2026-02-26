@@ -71,7 +71,16 @@ public:
 	INTERCHANGECORE_API FString AddNode(UInterchangeBaseNode* Node);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
-	INTERCHANGECORE_API void ReplaceNode(const FString& NodeUniqueID, UInterchangeFactoryBaseNode* NewNode);
+	INTERCHANGECORE_API bool ReplaceFactoryNode(const FString& NodeUniqueID, UInterchangeFactoryBaseNode* NewNode);
+
+	UE_DEPRECATED(5.8, "Use ReplaceFactoryNode instead.")
+	void ReplaceNode(const FString& NodeUniqueID, UInterchangeFactoryBaseNode* NewNode)
+	{
+		ReplaceFactoryNode(NodeUniqueID, NewNode);
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
+	INTERCHANGECORE_API bool RemoveFactoryNode(const FString& NodeUniqueID);
 
 	/** Return true if the node unique ID exists in the container. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
@@ -85,7 +94,7 @@ public:
 	 * @Param Namespace - Is the new namespace you want to set. Pass an empty string to remove an existing namespace.
 	 * @Param TargetClass - Optional, this parameter represent the node class we want to apply the namespace on. If null all node will be tagged with the namespace
 	 * 
-	 * @Note - Changing all node namespace wont work since some node class use a combinaison of the unique ID in there attributes and we cannot change those attribute
+	 * @Note - Changing all node namespace wont work since some node class use a combination of the unique ID in there attributes and we cannot change those attribute
 	 *         in a generic way.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
@@ -102,6 +111,20 @@ public:
 			if (T* Node = Cast<T>(NodeKeyValue.Value))
 			{
 				IterationLambda(NodeKeyValue.Key, Node);
+			}
+		}
+	}
+
+	template <typename T>
+	void GetNodesOfType(TArray<T*>& OutNodes) const
+	{
+		OutNodes.Empty();
+
+		for (const TPair<FString, TObjectPtr<UInterchangeBaseNode>>& NodeKeyValue : Nodes)
+		{
+			if (T* Node = Cast<T>(NodeKeyValue.Value))
+			{
+				OutNodes.Add(Node);
 			}
 		}
 	}
@@ -124,7 +147,6 @@ public:
 	 */
 	void IterateNodeChildren(const FString& NodeUniqueID, TFunctionRef<void(const UInterchangeBaseNode*)> IterationLambda) const
 	{
-
 		if (const UInterchangeBaseNode* Node = GetNode(NodeUniqueID))
 		{
 			IterationLambda(Node);

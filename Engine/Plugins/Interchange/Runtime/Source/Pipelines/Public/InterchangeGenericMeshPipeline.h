@@ -393,12 +393,6 @@ private:
 	 */
 	UE_API void ExecutePreImportPipelineSkeletalMesh();
 
-	/** Skeleton factory assets nodes */
-	TArray<UInterchangeSkeletonFactoryNode*> SkeletonFactoryNodes;
-
-	/** Skeletal mesh factory assets nodes */
-	TArray<UInterchangeSkeletalMeshFactoryNode*> SkeletalMeshFactoryNodes;
-
 	/*
 	* This function will create the SkeletalMeshFactoryNode and all necessary UInterchangeSkeletalMeshLodDataNode nodes.
 	*	It will also process/parse all input nodes into the created UInterchangeSkeletalMeshLodDataNode nodes, and will also generate the Transforms that should be used for Mesh acquisitions.

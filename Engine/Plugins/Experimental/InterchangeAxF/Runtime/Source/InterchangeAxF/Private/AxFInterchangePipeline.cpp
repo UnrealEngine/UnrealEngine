@@ -127,10 +127,8 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 
 		FString MaterialInstanceUID = TEXT("MI_") + AxFNode->GetDisplayLabel();
 
-        UInterchangeMaterialInstanceFactoryNode* MaterialInstance =
-            NewObject<UInterchangeMaterialInstanceFactoryNode>(BaseNodeContainer, FName(MaterialInstanceUID));
-        MaterialInstance->InitializeNode(
-            MaterialInstanceUID, AxFNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+        UInterchangeMaterialInstanceFactoryNode* MaterialInstance = NewObject<UInterchangeMaterialInstanceFactoryNode>(BaseNodeContainer, FName(MaterialInstanceUID));
+		BaseNodeContainer->SetupNode(MaterialInstance, MaterialInstanceUID, AxFNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
 
 		for (const EAxFFeature Feature : Features)
 		{
@@ -214,7 +212,6 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
         MaterialInstance->SetCustomParent(FullBaseMaterialPath);
         MaterialInstance->MarkPackageDirty();
         MaterialInstance->PostEditChange();
-        BaseNodeContainer->AddNode(MaterialInstance);
     }
 
 	BaseNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>(
@@ -238,7 +235,7 @@ void UAxFInterchangePipeline::ExecutePostImportPipeline(
     UMaterialInstanceConstant* Instance = Cast<UMaterialInstanceConstant>(CreatedAsset);
     if (Instance != nullptr && !AxFObjectNodes.IsEmpty())
     {
-        TObjectPtr<UAxFMaterialObjectNode>* FoundData = AxFObjectNodes.FindByPredicate(
+		TObjectPtr<UAxFMaterialObjectNode>* FoundData = AxFObjectNodes.FindByPredicate(
             [Instance](UAxFMaterialObjectNode const* Node) { return Node->GetDisplayLabel() == Instance->GetName(); });
 
         if (FoundData == nullptr)

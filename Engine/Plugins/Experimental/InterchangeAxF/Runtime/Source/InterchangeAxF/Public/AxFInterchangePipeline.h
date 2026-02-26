@@ -76,12 +76,12 @@ protected:
     virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const override;
 
 private:
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAxFMaterialObjectNode>> AxFObjectNodes;
 
     // Texture handling
-	UPROPERTY()
-    TArray<TObjectPtr<UInterchangeTexture2DFactoryNode>> Texture2DFactoryNodes;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInterchangeTexture2DFactoryNode>> Texture2DFactoryNodes;
 
 	UPROPERTY()
     TMap<FString, FAxFTextureMap> TexturesMap;

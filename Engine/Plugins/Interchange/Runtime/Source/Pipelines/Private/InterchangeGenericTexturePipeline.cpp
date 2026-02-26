@@ -456,20 +456,7 @@ void UInterchangeGenericTexturePipeline::ExecutePipeline(UInterchangeBaseNodeCon
 	}
 	
 	//Find all translated node we need for this pipeline
-	BaseNodeContainer->IterateNodes([this](const FString& NodeUid, UInterchangeBaseNode* Node)
-	{
-		switch(Node->GetNodeContainerType())
-		{
-			case EInterchangeNodeContainerType::TranslatedAsset:
-			{
-				if (UInterchangeTextureNode* TextureNode = Cast<UInterchangeTextureNode>(Node))
-				{
-					TextureNodes.Add(TextureNode);
-				}
-			}
-			break;
-		}
-	});
+	BaseNodeContainer->GetNodesOfType<UInterchangeTextureNode>(TextureNodes);
 
 	if (bImportTextures)
 	{
