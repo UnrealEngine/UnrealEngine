@@ -5,17 +5,23 @@
 #include "Async/Async.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "GenericPlatform/GenericPlatformProcess.h"
 #include "Misc/AutomationTest.h"
+#include "Templates/Function.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 
+#include "BPToolsetRegistry.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 
 #include "ToolCallAsyncResultTest.generated.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(
 	FToolCallAsyncResultBaseSpec,
@@ -110,44 +116,42 @@ BEGIN_DEFINE_SPEC(
 		            FToolCallAsyncResultWith##AsyncResultValueShortName##Spec)));                  \
 	}
 
+#endif  // WITH_DEV_AUTOMATION_TESTS
+
 // Used to test matching UFunction that returns UToolCallAsyncResult.
 UCLASS(BlueprintType, Hidden)
-class UToolCallAsyncResultReturnPropertyTest : public UObject
+class UToolCallAsyncResultReturnPropertyTest : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
 public:
 	// Async function that returns a result that resolves to a greeting.
 	UFUNCTION()
-	static UToolCallAsyncResultString* SlowGreeting(const FString& Subject)
+	static UToolCallAsyncResultString* SlowGreeting(const FString& Subject, float DelayInSeconds)
 	{
 		TObjectPtr<UToolCallAsyncResultString> Result =
 			NewObject<UToolCallAsyncResultString>();
-		AsyncTask(ENamedThreads::GameThread,
-			[
-				Result = TStrongObjectPtr(Result.Get()),
-				Subject = FString(Subject)
-			]() -> void
+		RunAfterDelay(
+			[Result = TStrongObjectPtr(Result.Get()), Subject = FString(Subject)]() -> void
 			{
 				Result->SetValue(FString::Printf(TEXT("Hello %s"), *Subject));
-			});
+			},
+			DelayInSeconds);
 		return Result.Get();
 	}
 
 	// Async function that return a result that resolves to an error.
 	UFUNCTION()
-	static UToolCallAsyncResultVoid* SlowError(const FString& Error)
+	static UToolCallAsyncResultVoid* SlowError(const FString& Error, float DelayInSeconds)
 	{
 		TObjectPtr<UToolCallAsyncResultVoid> Result =
 			NewObject<UToolCallAsyncResultVoid>();
-		AsyncTask(ENamedThreads::GameThread,
-			[
-				Result = TStrongObjectPtr(Result.Get()),
-				Error = FString(Error)
-			]() -> void
+		RunAfterDelay(
+			[Result = TStrongObjectPtr(Result.Get()), Error = FString(Error)]() -> void
 			{
 				Result->SetError(Error);
-			});
+			},
+			DelayInSeconds);
 		return Result.Get();
 	}
 
@@ -161,5 +165,27 @@ public:
 	static UFunction* FindTestFunction()
 	{
 		return StaticClass()->FindFunctionByName(TEXT("SlowGreeting"));
+	}
+
+private:
+	// Run a callable after a delay.
+	static void RunAfterDelay(TFunction<void()>&& Callable, float DelayInSeconds)
+	{
+		Async(
+			EAsyncExecution::Thread,
+			[DelayInSeconds, Callable = MoveTemp(Callable)]()
+			{
+				// ConditionalSleep polls the condition once before sleeping the thread.
+				bool bPolledOnce = false;
+				FGenericPlatformProcess::ConditionalSleep(
+					[&bPolledOnce]() -> bool
+					{
+						bool bStopPolling = bPolledOnce;
+						bPolledOnce = true;
+						return bStopPolling;
+					},
+					DelayInSeconds);
+				Callable();
+			});
 	}
 };

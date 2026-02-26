@@ -216,7 +216,8 @@ void FObjectFunctionToolCallTest::Define()
 				FUntilFutureCommand<FJsonValueOrError>::Create(
 					ToolCallRef->ToolCall->Execute(
 						FObjectFunctionToolCall::FFunctionInputParamsJson(
-							TInPlaceType<FString>(), TEXT(R"json({"Subject": "world"})json"))),
+							TInPlaceType<FString>(),
+							TEXT(R"json({"Subject": "world", "DelayInSeconds": 0.1})json"))),
 					[this, InstanceObject = ToolCallRef->InstanceObject](
 						FJsonValueOrError&& ToolCallResult) -> void
 					{
@@ -245,7 +246,9 @@ void FObjectFunctionToolCallTest::Define()
 					ToolCallRef->ToolCall->Execute(
 						FObjectFunctionToolCall::FFunctionInputParamsJson(
 							TInPlaceType<FString>(),
-							FString::Printf(TEXT(R"json({"Error": "%s"})json"), *ErrorMessage))),
+							FString::Printf(
+								TEXT(R"json({"Error": "%s", "DelayInSeconds": 0.1})json"),
+								*ErrorMessage))),
 					[this, InstanceObject = ToolCallRef->InstanceObject](
 						FJsonValueOrError&& ToolCallResult) -> void
 					{
