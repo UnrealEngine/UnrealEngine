@@ -26,6 +26,8 @@ public:
 	{
 		return Mutex.IsLocked();
 	}
+
+	[[nodiscard]] UE_API bool IsLockedByCurrentThread() const;
 	[[nodiscard]] UE_API bool TryLock();
 	UE_API void Lock();
 	UE_API void Unlock();

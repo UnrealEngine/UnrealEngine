@@ -77,6 +77,12 @@ inline const void* FSharedRecursiveMutex::GetSharedLockAddress() const
 	return (const uint8*)&State + 1;
 }
 
+bool FSharedRecursiveMutex::IsLockedByCurrentThread() const
+{
+	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
+	return ThreadId.load(std::memory_order_relaxed) == CurrentThreadId;
+}
+
 bool FSharedRecursiveMutex::TryLock()
 {
 	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();

@@ -10,6 +10,14 @@
 namespace UE
 {
 
+bool FRecursiveMutex::IsLockedByCurrentThread() const
+{
+	UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(RecursiveMutex);
+
+	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
+	return ThreadId.load(std::memory_order_relaxed) == CurrentThreadId;
+}
+
 bool FRecursiveMutex::TryLock()
 {
 	UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(RecursiveMutex);

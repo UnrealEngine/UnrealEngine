@@ -30,6 +30,7 @@ public:
 		return !!(State.load(std::memory_order_relaxed) & LockCountMask);
 	}
 
+	[[nodiscard]] UE_API bool IsLockedByCurrentThread() const;
 	[[nodiscard]] UE_API bool TryLock();
 	UE_API void Lock();
 	UE_API void Unlock();
