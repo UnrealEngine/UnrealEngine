@@ -12,6 +12,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IWebBrowserCookieManager.h"
 #include "WebBrowserLog.h"
+#include "HAL/Platform.h"
 
 #if PLATFORM_APPLE
 #include "Apple/ScopeAutoreleasePool.h"
@@ -77,10 +78,11 @@ THIRD_PARTY_INCLUDES_END
 #	if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
 #		if PLATFORM_WINDOWS_ARM64EC
 #			define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win64") CEF_VERSION_DIR CEF_VERSION_SUFFIX TEXT("/Resources")
+#			define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelper.exe")
 #		else
 #			define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/WinArm64") CEF_VERSION_DIR TEXT("/Resources")
+#			define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelperarm64.exe")
 #		endif
-#		define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelperarm64.exe")
 #	elif PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
 #		define CEF3_RESOURCES_DIR CEF3_BIN_DIR TEXT("/Win64") CEF_VERSION_DIR CEF_VERSION_SUFFIX TEXT("/Resources")
 #		define CEF3_SUBPROCES_EXE TEXT("Binaries/Win64/EpicWebHelper.exe")

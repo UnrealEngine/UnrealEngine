@@ -101,7 +101,7 @@ public class WebBrowser : ModuleRules
 				}
 				else
 				{
-					if (Target.Architecture == UnrealArch.Arm64 || Target.Architecture == UnrealArch.Arm64ec)
+					if (Target.Architecture == UnrealArch.Arm64)
 					{
 						RuntimeDependencies.Add("$(EngineDir)/Binaries/" + Target.Platform.ToString() + "/EpicWebHelperarm64.exe");
 					}
