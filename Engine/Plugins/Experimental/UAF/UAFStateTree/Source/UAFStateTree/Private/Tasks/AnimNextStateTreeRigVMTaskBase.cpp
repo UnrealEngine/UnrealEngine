@@ -45,6 +45,16 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 	return CallFunction(Context);
 }
 
+void FAnimNextStateTreeRigVMTaskBase::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnExit)
+	{
+		return Super::ExitState(Context, Transition);
+	}
+
+	CallFunction(Context);
+}
+
 EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnTick)
