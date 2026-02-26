@@ -131,8 +131,8 @@ Built-in handlers:
 | `UnacceptableWordsIssueHandler` | `CheckUnacceptableWords` UAT command output. | `AutomationTool_UnacceptableWords` |
 | `SanitizerIssueHandler` | ASAN, TSAN, etc. output. | Sanitizer events |
 
-Workflows can opt into specific handlers via the [`issueHandlers`](#issue-handlers-1)
-property.
+Workflows can opt into specific handlers via the `issueHandlers`
+[workflow property](#other).
 
 ### Summary Templates
 
