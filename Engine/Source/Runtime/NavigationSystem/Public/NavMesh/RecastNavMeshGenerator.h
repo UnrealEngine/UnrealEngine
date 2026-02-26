@@ -94,6 +94,8 @@ struct FRecastBuildConfig : public rcConfig
 	int32 AgentIndex;
 	/** Resolution level */ 
 	ENavigationDataResolution TileResolution;
+	/** Average layers per tile */
+	float AverageLayersPerTile;
 	/** Ledge filtering mode */
 	ENavigationLedgeSlopeFilterMode LedgeSlopeFilterMode;
 	/** Is the config completely setup */
@@ -121,6 +123,7 @@ struct FRecastBuildConfig : public rcConfig
 		JumpConfigs.Empty();
 		AgentIndex = 0;
 		TileResolution = ENavigationDataResolution::Default;
+		AverageLayersPerTile = 3;
 		LedgeSlopeFilterMode = ENavigationLedgeSlopeFilterMode::Recast;
 		bIsTileSetupConfigCompleted = false;
 		LinkSpillDistance = 0.f;
@@ -1019,8 +1022,6 @@ protected:
 	 *  but not by ProcessTileTasksSyncTimeSliced.
 	 */
 	int32 MaxTileGeneratorTasks;
-
-	FVector::FReal AvgLayersPerTile;
 
 	/** Total bounding box that includes all volumes, in unreal units. */
 	FBox TotalNavBounds;

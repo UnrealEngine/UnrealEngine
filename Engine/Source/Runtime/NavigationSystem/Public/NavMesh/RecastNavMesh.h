@@ -693,6 +693,12 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category=Generation, config, meta=(ClampMin = "300.0"))
 	float TileSizeUU;
 
+	/** Expected average number of layers per tile. 
+	 *  This is a factor in the number of tiles the navmesh can hold when not using bFixedTilePoolSize.
+	 *  Log warnings are issued if this is too low. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, meta=(ClampMin = "1.0"))
+	float AverageLayersPerTile;
+
 	/**
 	 * Note that we are not using _DEPRECATED on the following deprecated properties
 	 * since it prevents the property from being serialized back which can break the
