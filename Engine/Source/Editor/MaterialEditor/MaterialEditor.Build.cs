@@ -25,6 +25,7 @@ public class MaterialEditor : ModuleRules
 			new string[] {
                 "AppFramework",
 				"ContentBrowser",
+				"ContentBrowserData",
 				"Core",
 				"CoreUObject",
 				"ApplicationCore",

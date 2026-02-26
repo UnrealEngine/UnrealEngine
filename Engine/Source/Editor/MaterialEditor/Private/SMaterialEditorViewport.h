@@ -101,6 +101,11 @@ protected:
 	virtual EVisibility OnGetViewportContentVisibility() const override;
 	virtual void BindCommands() override;
 	virtual void OnFocusViewportToSelection() override;
+	
+	//~ Begin SWidget
+	virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InEvent) override;
+	//~ End SWidget
+	
 private:
 	/** If we have a MaterialEditor, it will look up the preview material from that. Otherwise it will fallback to previewing this material */
 	UMaterialInterface* GetPreviewingMaterialInterface();

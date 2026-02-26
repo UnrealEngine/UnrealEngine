@@ -49,6 +49,7 @@
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 #include "AdvancedPreviewSceneMenus.h"
+#include "ContentBrowserDataDragDropOp.h"
 #include "MaterialEditorTabs.h"
 #include "PreviewProfileController.h"
 #include "SMaterialEditorTopologyWidget.h"
@@ -797,6 +798,47 @@ void SMaterialEditor3DPreviewViewport::OnFocusViewportToSelection()
 	{
 		EditorViewportClient->FocusViewportOnBounds( PreviewMeshComponent->Bounds );
 	}
+}
+
+FReply SMaterialEditor3DPreviewViewport::OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InEvent)
+{
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> ContentBrowserAsset = InEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+	{
+		if (!ContentBrowserAsset->GetDraggedFiles().IsEmpty())
+		{
+			for (const FContentBrowserItem& Item : ContentBrowserAsset->GetDraggedFiles())
+			{
+				FAssetData AssetData;
+				if (Item.Legacy_TryGetAssetData(AssetData))
+				{
+					// Only load class first to validate
+					if (const UClass* Class = AssetData.GetClass(EResolveClass::Yes))
+					{
+						if (Class->IsChildOf<UStaticMesh>() || Class->IsChildOf<USkeletalMesh>())
+						{
+							// Load asset now
+							if (UObject* Asset = AssetData.GetAsset())
+							{
+								SetPreviewAsset(Asset);
+								
+								// Save the preview mesh as default
+								if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+								{
+									MaterialEditorOptions->SetPreviewMesh(Asset);
+								}
+
+								// Notify the change
+								RefreshViewport();
+
+								return FReply::Handled();
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return FReply::Unhandled();
 }
 
 UMaterialInterface* SMaterialEditor3DPreviewViewport::GetPreviewingMaterialInterface()
