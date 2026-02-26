@@ -204,6 +204,15 @@ namespace UsdUtils
 					);
 				}
 
+				if (Prim && ConvertedChange.Flags.bDidRename)
+				{
+					USD_LOG_INFO(
+						TEXT("Recorded the rename of prim '%s' into '%s'"),
+						*ConvertedChange.OldPath,
+						*ObjectPath
+					);
+				}
+
 				// Don't record any attribute changes if we can't find the prim anyway
 				if (!Prim)
 				{
