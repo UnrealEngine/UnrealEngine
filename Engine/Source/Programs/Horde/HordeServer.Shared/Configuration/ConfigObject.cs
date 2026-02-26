@@ -3,6 +3,7 @@
 using System.Collections;
 using System.Reflection;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace HordeServer.Configuration
 {
@@ -53,7 +54,8 @@ namespace HordeServer.Configuration
 		/// Merges any unassigned properties from the source object to the target
 		/// </summary>
 		/// <param name="objects">Set of objects to use for merging</param>
-		public static void MergeDefaults<TKey, TValue>(IEnumerable<(TKey Key, TKey? BaseKey, TValue Value)> objects)
+		/// <param name="logger">Optional logger. When provided, invalid bases and circular dependencies are logged as warnings instead of throwing exceptions.</param>
+		public static void MergeDefaults<TKey, TValue>(IEnumerable<(TKey Key, TKey? BaseKey, TValue Value)> objects, ILogger? logger = null)
 			where TKey : notnull
 			where TValue : class
 		{
@@ -100,18 +102,46 @@ namespace HordeServer.Configuration
 				{
 					if (!validKeys.Contains(baseKey!))
 					{
-						throw new Exception($"{key} has invalid/missing base {baseKey}");
+						if (logger != null)
+						{
+							logger.LogWarning("{Key} has invalid/missing base {BaseKey}; skipping merge", key, baseKey);
+							handledValues.Add(key, value);
+						}
+						else
+						{
+							throw new Exception($"{key} has invalid/missing base {baseKey}");
+						}
 					}
 				}
 
-				List<TKey> circularKeys = objects.Where(x => !handledValues.ContainsKey(x.Key)).Select(x => x.Key).ToList();
-				if (circularKeys.Count == 1)
+				// Remove items that were handled above (invalid base, logged as warning)
+				remainingObjects.RemoveAll(x => handledValues.ContainsKey(x.Key));
+
+				if (remainingObjects.Count > 0)
 				{
-					throw new Exception($"{circularKeys[0]} has a circular dependency on itself");
-				}
-				else
-				{
-					throw new Exception($"{StringUtils.FormatList(circularKeys.Select(x => x.ToString() ?? "(unknown)"))} have circular dependencies.");
+					List<TKey> circularKeys = remainingObjects.Select(x => x.Key).ToList();
+					if (logger != null)
+					{
+						if (circularKeys.Count == 1)
+						{
+							logger.LogWarning("{Key} has a circular dependency on itself; skipping merge", circularKeys[0]);
+						}
+						else
+						{
+							logger.LogWarning("{Keys} have circular dependencies; skipping merge", StringUtils.FormatList(circularKeys.Select(x => x.ToString() ?? "(unknown)")));
+						}
+					}
+					else
+					{
+						if (circularKeys.Count == 1)
+						{
+							throw new Exception($"{circularKeys[0]} has a circular dependency on itself");
+						}
+						else
+						{
+							throw new Exception($"{StringUtils.FormatList(circularKeys.Select(x => x.ToString() ?? "(unknown)"))} have circular dependencies.");
+						}
+					}
 				}
 			}
 		}

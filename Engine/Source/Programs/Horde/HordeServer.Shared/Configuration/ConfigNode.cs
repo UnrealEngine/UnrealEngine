@@ -538,15 +538,18 @@ namespace HordeServer.Configuration
 			// Before parsing properties into this object, read all the includes recursively
 			if (IncludeRoot)
 			{
-				// Each [ConfigIncludeRoot] type gets its own scope for diamond include dedup.
-				// When IncludeRootDepth is 0, we're entering a new top-level root (e.g. GlobalConfig,
-				// ProjectConfig, StreamConfig) and should clear the dedup set. When positive, we're
-				// recursing within the same include tree and share the set.
-				bool isNewScope = (context.IncludeRootDepth == 0);
-				if (isNewScope)
+				// When entering from property/array processing (not from an include), create a
+				// fresh diamond dedup scope so sibling roots (e.g. two StreamConfigs in the same
+				// project) can independently include the same file.
+				// When entering from include processing (InIncludeScope is true), share the
+				// parent's scope so diamonds within the same include tree are still detected.
+				Dictionary<Uri, Uri?>? savedProcessedIncludes = null;
+				if (!context.InIncludeScope)
 				{
-					context.ProcessedIncludes.Clear();
+					savedProcessedIncludes = context.ProcessedIncludes;
+					context.ProcessedIncludes = new Dictionary<Uri, Uri?>();
 				}
+				bool savedInIncludeScope = context.InIncludeScope;
 				context.IncludeRootDepth++;
 
 				try
@@ -559,6 +562,7 @@ namespace HordeServer.Configuration
 					// processed to handle diamond dependencies (e.g. A includes B and C, both B and C
 					// include D - D should only be merged once).
 					string currentFile = context.CurrentFile?.ToString() ?? "(unknown)";
+					context.InIncludeScope = true;
 					foreach (IConfigFile include in includes)
 					{
 						if (context.ProcessedIncludes.TryGetValue(include.Uri, out Uri? firstIncluder))
@@ -578,7 +582,12 @@ namespace HordeServer.Configuration
 				}
 				finally
 				{
+					context.InIncludeScope = savedInIncludeScope;
 					context.IncludeRootDepth--;
+					if (savedProcessedIncludes != null)
+					{
+						context.ProcessedIncludes = savedProcessedIncludes;
+					}
 				}
 			}
 

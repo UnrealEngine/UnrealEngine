@@ -368,9 +368,9 @@ namespace HordeServer.Streams
 				}
 			}
 
-			ConfigObject.MergeDefaults(AgentTypes.Select(x => (x.Key, x.Value.Base, x.Value)));
-			ConfigObject.MergeDefaults(WorkspaceTypes.Select(x => (x.Key, x.Value.Base, x.Value)));
-			ConfigObject.MergeDefaults(Templates.Select(x => (x.Id, x.Base, x)));
+			ConfigObject.MergeDefaults(AgentTypes.Select(x => (x.Key, x.Value.Base, x.Value)), logger);
+			ConfigObject.MergeDefaults(WorkspaceTypes.Select(x => (x.Key, x.Value.Base, x.Value)), logger);
+			ConfigObject.MergeDefaults(Templates.Select(x => (x.Id, x.Base, x)), logger);
 
 			foreach (TemplateRefConfig template in Templates)
 			{
