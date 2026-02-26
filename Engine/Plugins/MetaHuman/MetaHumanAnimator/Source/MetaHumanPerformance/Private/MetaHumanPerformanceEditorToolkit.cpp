@@ -1661,24 +1661,26 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerGlobalTimeChanged()
 		TArray<float> Pose;
 		FVector Translation;
 
+		Shape.SetNumZeroed(400);
+		Pose.SetNumZeroed(165);
+		Translation = FVector::ZeroVector;
+
 		const int32 AnimationFrameNumber = GetCurrentAnimationFrameNumber().Value;
 		if (AnimationFrameNumber >= 0 && AnimationFrameNumber < Performance->AnimationData.Num())
 		{
 			const FFrameAnimationData& Data = Performance->AnimationData[AnimationFrameNumber];
-			const FFrameAnimationData& OriginData = Performance->AnimationData[0];
-			const FVector Trans = Data.RawBodyAnimationSMPLXTranslation - (OriginData.RawBodyAnimationSMPLXTranslation * FVector(1, 0, 1)); // The XZ values of first frame map to (0,0), but preserve Y (height) value
 
-			Shape = Data.RawBodyAnimationSMPLXShape;
-			Pose = Data.RawBodyAnimationSMPLXPose;
+			if (!Data.RawBodyAnimationSMPLXPose.IsEmpty())
+			{
+				const FFrameAnimationData& OriginData = Performance->AnimationData[0];
+				const FVector Trans = Data.RawBodyAnimationSMPLXTranslation - (OriginData.RawBodyAnimationSMPLXTranslation * FVector(1, 0, 1)); // The XZ values of first frame map to (0,0), but preserve Y (height) value
 
-			Translation = FVector(-Trans.Z, Trans.X, Trans.Y); // Orientation and left/right coord system
-			Translation *= 100; // Meters to cm
-		}
-		else
-		{
-			Shape.SetNumZeroed(400);
-			Pose.SetNumZeroed(165);
-			Translation = FVector::ZeroVector;
+				Shape = Data.RawBodyAnimationSMPLXShape;
+				Pose = Data.RawBodyAnimationSMPLXPose;
+
+				Translation = FVector(-Trans.Z, Trans.X, Trans.Y); // Orientation and left/right coord system
+				Translation *= 100; // Meters to cm
+			}
 		}
 
 		SMPLXComponent->SetShape(Shape);
