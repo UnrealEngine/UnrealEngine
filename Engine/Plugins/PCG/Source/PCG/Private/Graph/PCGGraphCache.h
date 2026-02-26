@@ -9,6 +9,7 @@
 #include "Containers/LruCache.h"
 #include "Misc/SpinLock.h"
 #include "UObject/GCObject.h"
+#include "UObject/ObjectKey.h"
 
 class IPCGElement;
 class UPCGComponent;
@@ -25,6 +26,9 @@ struct FCachedMemoryRecord
 
 	/** Memory usage in bytes of one instance. Cached here to save recomputing later. */
 	SIZE_T MemoryPerInstance = 0;
+
+	/** Allows retrieval of data ptr for logging purposes. */
+	FObjectKey Data;
 };
 
 struct FPCGCacheEntryKey
@@ -145,6 +149,7 @@ private:
 		int64 StoreCount = 0;
 		int64 HitCount = 0;
 		int64 GrowCount = 0;
+		int64 RemoveCount = 0;
 	};
 	
 	mutable FPCGCacheStats Stats;
