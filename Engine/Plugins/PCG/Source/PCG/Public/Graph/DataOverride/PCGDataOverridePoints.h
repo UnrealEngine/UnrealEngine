@@ -16,15 +16,15 @@ namespace PCG::DataOverride::Points::Constants
 
 /** Base delta for point data overrides. Uses an octree bounds query to filter candidate points spatially. */
 USTRUCT()
-struct PCG_API FPCGPointDeltaBase : public FPCGDeltaBase
+struct FPCGPointDeltaBase : public FPCGDeltaBase
 {
 	GENERATED_BODY()
 
 	/** Queries the point octree with Bounds to find candidate points. */
-	virtual PCGIndexing::FPCGIndexCollection FilterCandidates(const UPCGData* InData) const override;
+	PCG_API virtual PCGIndexing::FPCGIndexCollection FilterCandidates(const UPCGData* InData) const override;
 
 	/** Computes the spatial key for each candidate and compares against this delta's key to find the matching point. */
-	virtual int32 Resolve(const UPCGData* InData, const PCGIndexing::FPCGIndexCollection& FilteredCandidates, const FPCGDeltaSettings& DeltaSettings) const override;
+	PCG_API virtual int32 Resolve(const UPCGData* InData, const PCGIndexing::FPCGIndexCollection& FilteredCandidates, const FPCGDeltaSettings& DeltaSettings) const override;
 
 	/** The original transform of the point. For use with matching the key during override. */
 	UPROPERTY()
@@ -37,13 +37,13 @@ struct PCG_API FPCGPointDeltaBase : public FPCGDeltaBase
 
 /** Delta that overrides the transform of a specific point. */
 USTRUCT()
-struct PCG_API FPCGPointEditDelta : public FPCGPointDeltaBase
+struct FPCGPointEditDelta : public FPCGPointDeltaBase
 {
 	GENERATED_BODY()
 
 	static FName GetDeltaNameStatic() { return PCG::DataOverride::Points::Constants::PointEditDeltaName; }
-	virtual FName GetDeltaName() const override;
-	virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const override;
+	PCG_API virtual FName GetDeltaName() const override;
+	PCG_API virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const override;
 
 	/** The desired transform to apply as the override. */
 	UPROPERTY()
@@ -70,13 +70,13 @@ struct PCG_API FPCGPointEditDelta : public FPCGPointDeltaBase
 
 /** Delta that marks a specific point for deletion. */
 USTRUCT()
-struct PCG_API FPCGPointDeletionDelta : public FPCGPointDeltaBase
+struct FPCGPointDeletionDelta : public FPCGPointDeltaBase
 {
 	GENERATED_BODY()
 
 	static FName GetDeltaNameStatic() { return PCG::DataOverride::Points::Constants::PointDeleteDeltaName; }
-	virtual FName GetDeltaName() const override;
-	virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const override;
+	PCG_API virtual FName GetDeltaName() const override;
+	PCG_API virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const override;
 
 #if WITH_EDITORONLY_DATA
 	/** The original element index. For debugging purposes only. */
@@ -87,14 +87,14 @@ struct PCG_API FPCGPointDeletionDelta : public FPCGPointDeltaBase
 
 /** Delta that injects a new point. */
 USTRUCT()
-struct PCG_API FPCGPointInsertionDelta : public FPCGDeltaBase
+struct FPCGPointInsertionDelta : public FPCGDeltaBase
 {
 	GENERATED_BODY()
 
 	static FName GetDeltaNameStatic() { return PCG::DataOverride::Points::Constants::PointInsertDeltaName; }
-	virtual FName GetDeltaName() const override;
-	virtual PCGIndexing::FPCGIndexCollection FilterCandidates(const UPCGData* InData) const override;
-	virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const override;
+	PCG_API virtual FName GetDeltaName() const override;
+	PCG_API virtual PCGIndexing::FPCGIndexCollection FilterCandidates(const UPCGData* InData) const override;
+	PCG_API virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const override;
 
 	/** Points to be appended to the point data. */
 	UPROPERTY()

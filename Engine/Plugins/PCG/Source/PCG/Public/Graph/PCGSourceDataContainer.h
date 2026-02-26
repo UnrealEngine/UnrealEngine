@@ -16,14 +16,14 @@ concept CPCGSourceDataCompatibleType = requires { T::StaticStruct(); };
  * Note: The Label can be used independently if desired, with the Hash left as 0.
  */
 USTRUCT()
-struct PCG_API FPCGSourceDataStorageKey
+struct FPCGSourceDataStorageKey
 {
 	GENERATED_BODY()
 
 	FPCGSourceDataStorageKey() = default;
-	FPCGSourceDataStorageKey(FName InLabel, uint64 InHash = 0u);
+	PCG_API FPCGSourceDataStorageKey(FName InLabel, uint64 InHash = 0u);
 
-	bool operator==(const FPCGSourceDataStorageKey& Other) const = default;
+	PCG_API bool operator==(const FPCGSourceDataStorageKey& Other) const = default;
 
 	PCG_API friend uint32 GetTypeHash(const FPCGSourceDataStorageKey& Key);
 
@@ -38,7 +38,7 @@ struct PCG_API FPCGSourceDataStorageKey
 
 /** Type-erased storage value. Wraps a FSharedStruct payload for runtime verification and key collision avoidance. */
 USTRUCT()
-struct PCG_API FPCGSourceDataStorageValue
+struct FPCGSourceDataStorageValue
 {
 	GENERATED_BODY()
 
@@ -58,7 +58,7 @@ struct PCG_API FPCGSourceDataStorageValue
  * NOTE: This container is READ-ONLY at runtime.
  */
 USTRUCT()
-struct PCG_API FPCGSourceDataContainer
+struct FPCGSourceDataContainer
 {
 	GENERATED_BODY()
 
@@ -66,10 +66,10 @@ struct PCG_API FPCGSourceDataContainer
 	~FPCGSourceDataContainer() = default;
 	// Required by USTRUCT
 	// NOT THREAD SAFE: These must only be called from a single thread with no concurrent readers/writers.
-	FPCGSourceDataContainer(const FPCGSourceDataContainer& Other);
-	FPCGSourceDataContainer(FPCGSourceDataContainer&& Other);
-	FPCGSourceDataContainer& operator=(const FPCGSourceDataContainer& Other);
-	FPCGSourceDataContainer& operator=(FPCGSourceDataContainer&& Other);
+	PCG_API FPCGSourceDataContainer(const FPCGSourceDataContainer& Other);
+	PCG_API FPCGSourceDataContainer(FPCGSourceDataContainer&& Other);
+	PCG_API FPCGSourceDataContainer& operator=(const FPCGSourceDataContainer& Other);
+	PCG_API FPCGSourceDataContainer& operator=(FPCGSourceDataContainer&& Other);
 
 #if WITH_EDITOR
 	/** Store data of type T within the storage container. */
@@ -77,30 +77,30 @@ struct PCG_API FPCGSourceDataContainer
 	void Store(const FPCGSourceDataStorageKey& DataKey, const T& Data);
 
 	/** Remove the data attached to a specific Data Key. */
-	bool Remove(const FPCGSourceDataStorageKey& DataKey);
+	PCG_API bool Remove(const FPCGSourceDataStorageKey& DataKey);
 
 	/** Get a mutable shared reference to stored data by type. Returns an empty FSharedStruct if key or type doesn't exist. */
 	template <CPCGSourceDataCompatibleType T>
 	FSharedStruct GetMutable(const FPCGSourceDataStorageKey& DataKey);
 
 	/** Mark the container dirty to invalidate the Crc cache. */
-	void MarkDirty();
+	PCG_API void MarkDirty();
 
 	/** Set the container to automatically dirty to invalidate the Crc cache. */
-	void SetShouldAutoDirty(bool bShouldAutoDirty);
+	PCG_API void SetShouldAutoDirty(bool bShouldAutoDirty);
 
 	/** Empty the contents of the container. */
-	void Empty();
+	PCG_API void Empty();
 #endif // WITH_EDITOR
 
 	/** Get the dirty generation value for Crc combination. */
-	uint32 GetDirtyGeneration() const;
+	PCG_API uint32 GetDirtyGeneration() const;
 
 	/** Get the number of storage values. */
-	int32 Num() const;
+	PCG_API int32 Num() const;
 
 	/** True if the storage is empty. */
-	bool IsEmpty() const;
+	PCG_API bool IsEmpty() const;
 
 	/** Get a const shared reference to stored data by type. Returns an empty FConstSharedStruct if key or type doesn't exist. */
 	template <CPCGSourceDataCompatibleType T>
