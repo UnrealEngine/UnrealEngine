@@ -2250,6 +2250,8 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 			PreviewActor->RemoveInstanceComponent(GroundplaneComponent);
 			GroundplaneComponent->DestroyComponent();
 			GroundplaneComponent = nullptr;
+
+			PreviewActor->SetActorRelativeLocation(FVector::ZeroVector);
 		}
 	}
 	else
@@ -2259,7 +2261,6 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 			SMPLXComponent = NewObject<UMetaHumanSMPLXComponent>(PreviewActor, TEXT("SMPLX"));
 			PreviewActor->AddInstanceComponent(SMPLXComponent);
 			SMPLXComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			SMPLXComponent->SetRelativeLocation(FVector(80.0, 0.0, 0.0));
 			SMPLXComponent->SetRelativeRotation(FRotator(0.0, 90.0, -90.0));
 			SMPLXComponent->RegisterComponent();
 
@@ -2280,6 +2281,8 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 			GroundplaneComponent->RegisterComponent();
 
 			GroundplaneComponent->SetStaticMesh(LoadObject<UStaticMesh>(GroundplaneComponent, TEXT("/Engine/BasicShapes/Plane")));
+
+			PreviewActor->SetActorRelativeLocation(FVector(285.0, 0.0, -80.0));
 		}
 	}
 
