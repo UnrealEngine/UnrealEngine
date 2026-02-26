@@ -9,15 +9,14 @@ class UGeometrySelectionManager;
 
 UCLASS(MinimalAPI, Transient)
 class USkeletalMeshModelingToolsGeometryClickSelection
-	: public UViewportInteraction
-	, public IClickBehaviorTarget
+	: public UViewportClickInteraction
 {
 	GENERATED_BODY()
 
 public:
 	USkeletalMeshModelingToolsGeometryClickSelection();
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	virtual void BuildBehaviors() override;
+	virtual void OnClickUp(const FInputDeviceRay& InClickPos) override;
 
 	void BindSelectionManager(UGeometrySelectionManager* InSelectionManager);
 

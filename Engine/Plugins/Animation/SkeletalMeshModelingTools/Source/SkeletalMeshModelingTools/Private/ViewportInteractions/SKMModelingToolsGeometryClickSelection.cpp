@@ -6,32 +6,53 @@
 #include "EditorViewportClient.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
 #include "Selection/GeometrySelectionManager.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 USkeletalMeshModelingToolsGeometryClickSelection::USkeletalMeshModelingToolsGeometryClickSelection()
 {
 	InteractionName = TEXT("Skeletal Mesh Modeling Tools Geometry Click Selection");
 	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
-
-	USingleClickInputBehavior* SingleClickBehavior = NewObject<USingleClickInputBehavior>();
-	SingleClickBehavior->Initialize(this);
-
-	SingleClickBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::CLICK_PRIORITY);
-	SingleClickBehavior->SetAllowsCaptureStealing(true);
-	RegisterInputBehavior(SingleClickBehavior);
 }
 
-FInputRayHit USkeletalMeshModelingToolsGeometryClickSelection::IsHitByClick(const FInputDeviceRay& ClickPos)
+void USkeletalMeshModelingToolsGeometryClickSelection::BuildBehaviors()
 {
-	if (IsEnabled())
-	{
-		return FInputRayHit((double)TNumericLimits<float>::Max());
-	}
+	Super::BuildBehaviors();
 	
-	return FInputRayHit();
+	if (UViewportClickBehavior* ClickBehavior = ClickBehaviorWeak.Get())
+	{
+		using namespace UE::Editor::ViewportInteractions;
+	
+		ClickBehavior->SetBindings({
+			FButtonBinding(EKeys::LeftMouseButton).TriggersStart(true),
+			FButtonBinding(EKeys::LeftControl).Required(false),
+			FButtonBinding(EKeys::LeftShift).Required(false)
+		});
+	}
 }
 
-void USkeletalMeshModelingToolsGeometryClickSelection::OnClicked(const FInputDeviceRay& ClickPos)
+void USkeletalMeshModelingToolsGeometryClickSelection::OnClickUp(const FInputDeviceRay& InClickPos)
 {
+	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		ViewportInteractionBehaviorSource->ClearMouseCursorOverride();
+	}
+
+	if (IsMouseLooking())
+	{
+		if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
+		{
+			// Store info about camera movement locally, since SetIsMouseLooking call will reset it
+			const bool bCameraHasMoved = ViewportInteractionBehaviorSource->HasCameraMoved();
+			ViewportInteractionBehaviorSource->SetIsMouseLooking(false);
+
+			// If camera has moved, this was definitely not a click
+			if (bCameraHasMoved)
+			{
+				return;
+			}
+		}
+	}
+
 	UE::Geometry::FGeometrySelectionUpdateConfig UpdateConfig;
 	UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Replace;
 	if (IsShiftDown())
@@ -43,7 +64,7 @@ void USkeletalMeshModelingToolsGeometryClickSelection::OnClicked(const FInputDev
 		UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Remove;
 	}
 	UE::Geometry::FGeometrySelectionUpdateResult Result;
-	SelectionManager->UpdateSelectionViaRaycast(ClickPos.WorldRay, UpdateConfig, Result);	
+	SelectionManager->UpdateSelectionViaRaycast(InClickPos.WorldRay, UpdateConfig, Result);	
 }
 
 void USkeletalMeshModelingToolsGeometryClickSelection::BindSelectionManager(UGeometrySelectionManager* InSelectionManager)

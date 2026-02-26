@@ -15,8 +15,11 @@ USkeletalMeshModelingToolsGeometryFrustumSelection::USkeletalMeshModelingToolsGe
 
 	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
 	{
+		using namespace UE::Editor::ViewportInteractions;
 		ClickDragBehavior->SetBindings({
-			UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart()
+			FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+			FButtonBinding(EKeys::LeftControl).Required(false),
+			FButtonBinding(EKeys::LeftShift).Required(false)
 		});
 	}
 }

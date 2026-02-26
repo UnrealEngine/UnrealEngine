@@ -210,7 +210,7 @@ public:
 	 */
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
 
-	void ClearMouseCursorOverride();
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void ClearMouseCursorOverride();
 
 	/**
 	 * Use the templated version in case there is some class specific initialization required by the newly created interaction,
@@ -254,7 +254,7 @@ public:
 
 	bool IsMouseLooking() const;
 
-	void SetIsMouseLooking(bool bInIsLooking);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetIsMouseLooking(bool bInIsLooking);
 
 	bool HasCameraMoved() const
 	{
