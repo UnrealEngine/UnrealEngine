@@ -3885,7 +3885,15 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 
 bool UEditorTRSGizmo::AllowsDragDuplicate() const
 {
-	return CurrentMode == EGizmoTransformMode::Translate || (CurrentMode == EGizmoTransformMode::Rotate && GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation);
+	const bool bDuplicateInCurrentMode = CurrentMode == EGizmoTransformMode::Translate || (CurrentMode == EGizmoTransformMode::Rotate && GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation);
+
+	bool bUpdatingPivot = bOnlyUpdatePivot;
+	if (ActiveTarget)
+	{
+		bUpdatingPivot |= ActiveTarget->bSetPivotMode;
+	}
+
+	return bDuplicateInCurrentMode && !bUpdatingPivot;
 }
 
 FEditorViewportClient* UEditorTRSGizmo::GetEditorViewportClient() const
