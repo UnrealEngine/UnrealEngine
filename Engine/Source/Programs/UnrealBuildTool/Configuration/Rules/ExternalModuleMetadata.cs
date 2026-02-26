@@ -21,7 +21,18 @@ public record ExternalModuleMetadata(
 	Uri Uri,
 	string Version,
 	string TpsFilePath
-);
+)
+{
+	/// <summary>
+	/// Used to denote a missing .tps file for third party software when one should exist.
+	/// </summary>
+	public const string TpsMissing = "<missing>";
+
+	/// <summary>
+	/// Used to denote a .tps file not being required - for instance when a first-party component is being linked externally.
+	/// </summary>
+	public const string TpsNotRequired = "<notrequired>";
+}
 
 internal record ProcessedExternalModuleMetadata(
 	Uri Uri,

@@ -270,7 +270,15 @@ namespace UnrealBuildTool.Modes
 					continue;
 				}
 
-				if (!FileReference.Exists(moduleInfo.ExternalMetadata.TpsFilePath))
+				if (String.Equals(moduleInfo.ExternalMetadata.TpsFilePath.GetFileName(), ExternalModuleMetadata.TpsMissing, StringComparison.OrdinalIgnoreCase))
+				{
+					logger.LogInformation("Module '{ModuleName}' is missing a TPS file.", moduleInfo.Module.Name);
+				}
+				else if (String.Equals(moduleInfo.ExternalMetadata.TpsFilePath.GetFileName(), ExternalModuleMetadata.TpsNotRequired, StringComparison.OrdinalIgnoreCase))
+				{
+					// Nothing to log here, it's declared as not required and that's fine.
+				}
+				else if (!FileReference.Exists(moduleInfo.ExternalMetadata.TpsFilePath))
 				{
 					logger.LogInformation("Module '{ModuleName}' points to TPS file '{TpsFile}' that does not exist.", moduleInfo.Module.Name, moduleInfo.ExternalMetadata.TpsFilePath);
 				}
