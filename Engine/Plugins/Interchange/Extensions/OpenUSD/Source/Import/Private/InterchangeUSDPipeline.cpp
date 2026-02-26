@@ -2,21 +2,18 @@
 
 #include "InterchangeUSDPipeline.h"
 
+#include "InterchangeImportModule.h"
 #include "InterchangeGeometryCacheFactoryNode.h"
 #include "InterchangeHeterogeneousVolumeActorFactoryNode.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshActorFactoryNode.h"
-#include "InterchangeMeshBundleNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
-#include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSparseVolumeTextureFactoryNode.h"
-#include "InterchangeStaticMeshLodDataNode.h"
 #include "InterchangeVolumeNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
@@ -40,6 +37,7 @@
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "UsdWrappers/SdfPath.h"
+#include "USDMaterialUtils.h"
 
 #if WITH_EDITORONLY_DATA
 #include "AssetUtils/Texture2DBuilder.h"
@@ -1406,12 +1404,59 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 
 	Super::ExecutePipeline(NodeContainer, InSourceDatas, ContentBasePath);
 
+	if (IInterchangeImportModule::Get().IsSubstrateEnabled())
+	{
+		NodeContainer->IterateNodesOfType<UInterchangeMaterialInstanceNode>(
+			[NodeContainer](const FString& NodeUID, UInterchangeMaterialInstanceNode* MaterialInstanceNode)
+			{
+				FString ParentPath;
+				MaterialInstanceNode->GetCustomParent(ParentPath);
+				// Let's keep Vertex Color parent material for the moment (maybe we could instead set UseVertexColor in the parent material for Substrate?)
+				if (ParentPath.Contains("DisplayColor", ESearchCase::CaseSensitive))
+				{
+					return;
+				}
+
+				const FString FactoryNodeUID = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUID);
+				if (UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUID)))
+				{
+					MaterialInstanceFactoryNode->SetCustomParent(TEXT("/InterchangeAssets/Substrate/UsdPreviewSurface.UsdPreviewSurface"));
+
+					if (int32 Value; MaterialInstanceNode->GetInt32Attribute(UE::Interchange::USD::UsdReferenceMaterialProperties, Value))
+					{
+						EUsdReferenceMaterialProperties Properties = static_cast<EUsdReferenceMaterialProperties>(Value);
+						if (EnumHasAnyFlags(Properties, EUsdReferenceMaterialProperties::VT))
+						{
+							MaterialInstanceFactoryNode->SetCustomParent(TEXT("/InterchangeAssets/Substrate/UsdPreviewSurfaceVT.UsdPreviewSurfaceVT"));
+						}
+
+						if (EnumHasAnyFlags(Properties, EUsdReferenceMaterialProperties::Translucent))
+						{
+							MaterialInstanceFactoryNode->SetCustomBlendMode(EBlendMode::BLEND_TranslucentGreyTransmittance);
+						}
+
+						if (EnumHasAnyFlags(Properties, EUsdReferenceMaterialProperties::TwoSided))
+						{
+							MaterialInstanceFactoryNode->SetCustomTwoSided(true);
+						}
+
+						FString DisplacementTexture;
+						float Displacement;
+						if (MaterialInstanceNode->GetFloatAttribute(TEXT("Displacement"), Displacement) ||
+							MaterialInstanceNode->GetTextureParameterValue(TEXT("DisplacementTexture"), DisplacementTexture))
+						{
+							MaterialInstanceFactoryNode->SetCustomEnableTessellation(true);
+						}
+					}
+				}
+			});
+	}
+
 #if USE_USD_SDK
 	if (!NodeContainer)
 	{
 		return;
 	}
-
 	MoveCustomAttributesToMaterialFactoryNodes(*NodeContainer);
 
 	ProcessVolumeNodes(*NodeContainer);

@@ -91,6 +91,9 @@ namespace UE::Interchange::USD
 
 	inline const FString PrimPathAttributeKeyString = TEXT("_USDPrimPathAttributeKey_");
 
+	// Attribute used to store the different properties of a material (Translucent, TwoSided, VT)
+	inline const FString UsdReferenceMaterialProperties = TEXT("UsdReferenceMaterialProperties");
+
 	// Custom attribute keys used to describe SVT info extracted from the USD custom schemas.
 	// We add these to the Volume nodes that the USD translator emits.
 	namespace SparseVolumeTexture

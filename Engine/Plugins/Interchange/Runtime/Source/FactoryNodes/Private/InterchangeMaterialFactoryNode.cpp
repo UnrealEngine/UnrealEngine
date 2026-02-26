@@ -516,6 +516,16 @@ bool UInterchangeMaterialInstanceFactoryNode::SetCustomTwoSided(bool AttributeVa
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TwoSided, bool);
 }
 
+bool UInterchangeMaterialInstanceFactoryNode::GetCustomEnableTessellation(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(EnableTessellation, bool);
+}
+
+bool UInterchangeMaterialInstanceFactoryNode::SetCustomEnableTessellation(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(EnableTessellation, bool);
+}
+
 FString UInterchangeMaterialReferenceFactoryNode::GetTypeName() const
 {
 	const FString TypeName = TEXT("MaterialReferenceFactoryNode");

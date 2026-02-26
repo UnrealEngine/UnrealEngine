@@ -347,11 +347,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
 	INTERCHANGEFACTORYNODES_API bool SetCustomTwoSided(bool AttributeValue);
 
+	/** Used to enable displacement*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
+	INTERCHANGEFACTORYNODES_API bool GetCustomEnableTessellation(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
+	INTERCHANGEFACTORYNODES_API bool SetCustomEnableTessellation(bool AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(InstanceClassName)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(Parent)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSided)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(EnableTessellation)
 };
 
 /**

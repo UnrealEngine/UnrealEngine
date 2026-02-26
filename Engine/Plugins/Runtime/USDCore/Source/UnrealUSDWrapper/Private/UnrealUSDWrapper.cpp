@@ -130,11 +130,18 @@ namespace UnrealIdentifiers
 	const TfToken Metallic = TfToken("metallic");
 	const TfToken Roughness = TfToken("roughness");
 	const TfToken Opacity = TfToken("opacity");
+	const TfToken OpacityMode = TfToken("opacityMode");
+	const TfToken OpacityThreshold = TfToken("opacityThreshold");
 	const TfToken Normal = TfToken("normal");
 	const TfToken Specular = TfToken("specular");
+	const TfToken SpecularColor = TfToken("specularColor");
+	const TfToken UseSpecularWorkflow = TfToken("useSpecularWorkflow");
+	const TfToken ClearCoat = TfToken("clearcoat");
+	const TfToken ClearCoatRoughness = TfToken("clearcoatRoughness");
 	const TfToken Anisotropy = TfToken("anisotropy");
 	const TfToken Tangent = TfToken("tangent");
 	const TfToken SubsurfaceColor = TfToken("subsurfaceColor");
+	const TfToken Displacement = TfToken("displacement");
 	const TfToken Occlusion = TfToken("occlusion");
 	const TfToken Refraction = TfToken("ior");
 

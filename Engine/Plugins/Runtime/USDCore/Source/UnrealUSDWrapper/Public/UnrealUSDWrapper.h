@@ -526,11 +526,18 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Metallic;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Roughness;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Opacity;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken OpacityMode;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken OpacityThreshold;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Normal;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Specular;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken SpecularColor;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken UseSpecularWorkflow;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken ClearCoat;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken ClearCoatRoughness;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Anisotropy;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Tangent;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken SubsurfaceColor;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken Displacement;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Occlusion;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Refraction;
 

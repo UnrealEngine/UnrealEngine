@@ -108,3 +108,13 @@ bool UInterchangeMaterialInstanceNode::SetCustomTwoSided(bool AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TwoSided, bool);
 }
+
+bool UInterchangeMaterialInstanceNode::GetCustomEnableTessellation(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(EnableTessellation, bool);
+}
+
+bool UInterchangeMaterialInstanceNode::SetCustomEnableTessellation(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(EnableTessellation, bool);
+}

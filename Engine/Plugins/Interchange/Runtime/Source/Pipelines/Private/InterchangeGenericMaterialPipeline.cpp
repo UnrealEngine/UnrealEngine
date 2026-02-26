@@ -1037,6 +1037,11 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 			MaterialFactoryNode->SetCustomTwoSided(bTwoSided);
 		}
 
+		if (bool bEnableTessellation; MaterialNode->GetCustomEnableTessellation(bEnableTessellation))
+		{
+			MaterialFactoryNode->SetCustomEnableTessellation(bEnableTessellation);
+		}
+
 		UE::Interchange::InterchangeGenericMaterialPipeline::Private::AddSpecularProfileToFactoryNode(MaterialNode, MaterialFactoryNode, BaseNodeContainer);
 
 		TArray<FString> Inputs;

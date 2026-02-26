@@ -997,6 +997,43 @@ namespace UE::UsdShadeConversion::Private
 		return true;
 	}
 
+	bool GetIntParameterValue(
+		pxr::UsdShadeConnectableAPI& Connectable,
+		const pxr::TfToken& InputName,
+		int32 DefaultValue,
+		UsdToUnreal::FParameterValue& OutValue
+	)
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::UsdShadeInput Input = Connectable.GetInput(InputName);
+		if (!Input)
+		{
+			return false;
+		}
+
+		// If we have another shader/node connected
+		pxr::UsdShadeConnectableAPI Source;
+		pxr::TfToken SourceName;
+		pxr::UsdShadeAttributeType AttributeType;
+		if (pxr::UsdShadeConnectableAPI::GetConnectedSource(Input.GetAttr(), &Source, &SourceName, &AttributeType))
+		{
+			// Recurse because the attribute may just be pointing at some other attribute that has the data
+			// (e.g. when shader input is just "hoisted" and connected to the parent material input)
+			return GetIntParameterValue(Source, SourceName, DefaultValue, OutValue);
+		}
+		// No other node connected, so we must have some value
+		else
+		{
+			int32 InputValue = DefaultValue;
+			Input.Get<int32>(&InputValue);
+
+			OutValue.Set<int32>(InputValue);
+		}
+
+		return true;
+	}
+
 #if WITH_EDITOR
 	/**
 	 * Intended to be used with Visit(), this will create a UMaterialExpression in InMaterial, set it with the
@@ -1114,6 +1151,12 @@ namespace UE::UsdShadeConversion::Private
 		void operator()(const bool BoolValue) const
 		{
 			UsdUtils::SetBoolParameterValue(Material, ParameterName, BoolValue);
+		}
+
+		// we handle int as scalar parameters
+		void operator()(const int32 Int32Value) const
+		{
+			UsdUtils::SetScalarParameterValue(Material, ParameterName, Int32Value);
 		}
 
 	protected:
@@ -2234,10 +2277,46 @@ bool UsdToUnreal::ConvertMaterial(
 		OutMaterialData.Parameters.Add(TEXT("Roughness"), ParameterValue);
 	}
 
+	// SpecularColor
+	if (GetVec3ParameterValue(Connectable, UnrealIdentifiers::SpecularColor, FLinearColor::White, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("SpecularColor"), ParameterValue);
+	}
+
+	// Use Specular Workflow
+	if (GetIntParameterValue(Connectable, UnrealIdentifiers::UseSpecularWorkflow, 0, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("UseSpecularWorkflow"), ParameterValue);
+	}
+
+	// ClearCoat
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::ClearCoat, 0, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("ClearCoat"), ParameterValue);
+	}
+
+	// ClearCoat Roughness
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::ClearCoatRoughness, 0.1, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("ClearCoatRoughness"), ParameterValue);
+	}
+
 	// Opacity
 	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::Opacity, 1.f, ParameterValue))
 	{
 		OutMaterialData.Parameters.Add(TEXT("Opacity"), ParameterValue);
+	}
+
+	// Opacity Mode
+	if (GetIntParameterValue(Connectable, UnrealIdentifiers::OpacityMode, 0, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("OpacityMode"), ParameterValue);
+	}
+
+	// Opacity Threshold
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::OpacityThreshold, 0, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("OpacityThreshold"), ParameterValue);
 	}
 
 	// Normal
@@ -2256,6 +2335,12 @@ bool UsdToUnreal::ConvertMaterial(
 	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::Occlusion, 1.0f, ParameterValue))
 	{
 		OutMaterialData.Parameters.Add(TEXT("AmbientOcclusion"), ParameterValue);
+	}
+
+	// Displacement
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::Displacement, 0.0f, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("Displacement"), ParameterValue);
 	}
 
 	TMap<FString, FString> ParameterToPrimvar;

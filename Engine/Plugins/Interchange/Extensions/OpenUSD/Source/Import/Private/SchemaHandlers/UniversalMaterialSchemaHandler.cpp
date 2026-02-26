@@ -14,11 +14,9 @@
 #include "USDErrorUtils.h"
 #include "USDShadeConversion.h"
 #include "UsdWrappers/UsdPrim.h"
-#include "UsdWrappers/UsdStage.h"
 
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMaterialReferenceNode.h"
-#include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTranslatorHelper.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -216,6 +214,12 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 			MaterialNode.AddScalarParameterValue(*BaseParameterName, static_cast<float>(Value));
 		}
 
+		void operator()(const int32 Value) const
+		{
+			// integers are treated as scalars
+			MaterialNode.AddScalarParameterValue(*BaseParameterName, static_cast<float>(Value));
+		}
+
 	public:
 		const UE::FUsdPrim& Prim;
 		UInterchangeMaterialInstanceNode& MaterialNode;
@@ -323,6 +327,7 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 			Properties |= EUsdReferenceMaterialProperties::VT;
 		}
 
+		MaterialNode->AddInt32Attribute(UsdReferenceMaterialProperties, uint8(Properties));
 		FSoftObjectPath ParentMaterial = UsdUnreal::MaterialUtils::GetReferencePreviewSurfaceMaterial(Properties);
 		if (ParentMaterial.IsValid())
 		{

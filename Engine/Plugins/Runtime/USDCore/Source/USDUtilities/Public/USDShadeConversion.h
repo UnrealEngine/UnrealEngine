@@ -78,7 +78,7 @@ namespace UsdToUnreal
 		FVector FallbackValue;
 	};
 
-	using FParameterValue = TVariant<float, FVector, FTextureParameterValue, FPrimvarReaderParameterValue, bool>;
+	using FParameterValue = TVariant<float, FVector, FTextureParameterValue, FPrimvarReaderParameterValue, bool, int32>;
 
 	struct FUsdPreviewSurfaceMaterialData
 	{

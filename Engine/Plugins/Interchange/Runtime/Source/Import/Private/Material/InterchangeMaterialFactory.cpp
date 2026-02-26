@@ -830,6 +830,20 @@ namespace UE::Interchange::MaterialFactory::Internal
 			MaterialInstance.BasePropertyOverrides.bOverride_TwoSided = false;
 		}
 	}
+
+	void OverrideEnableTessellation(UMaterialInstance& MaterialInstance, const UInterchangeMaterialInstanceFactoryNode& FactoryNode)
+	{
+		if (bool bEnableTessellation; FactoryNode.GetCustomEnableTessellation(bEnableTessellation))
+		{
+			MaterialInstance.BasePropertyOverrides.bOverride_bEnableTessellation = true;
+			MaterialInstance.BasePropertyOverrides.bEnableTessellation = bEnableTessellation;
+			MaterialInstance.bEnableTessellation = bEnableTessellation;
+		}
+		else
+		{
+			MaterialInstance.BasePropertyOverrides.bOverride_bEnableTessellation = false;
+		}
+	}
 }
 
 namespace UE::Interchange::Materials::HashUtils
@@ -2082,6 +2096,7 @@ void UInterchangeMaterialFactory::SetupMaterialInstance(UMaterialInstance& Mater
 
 	OverrideBlendMode(MaterialInstance, FactoryNode);
 	OverrideTwoSided(MaterialInstance, FactoryNode);
+	OverrideEnableTessellation(MaterialInstance, FactoryNode);
 }
 
 void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInstance& MaterialInstance, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMaterialInstanceFactoryNode& FactoryNode, const UInterchangeMaterialInstanceFactoryNode& PreviousFactoryNode)

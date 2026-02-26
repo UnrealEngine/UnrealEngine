@@ -77,11 +77,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
 	UE_API bool SetCustomTwoSided(bool AttributeValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	UE_API bool GetCustomEnableTessellation(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	UE_API bool SetCustomEnableTessellation(bool AttributeValue);
+
 private:
 
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(Parent);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSided);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(EnableTessellation);
 };
 
 #undef UE_API
