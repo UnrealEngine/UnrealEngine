@@ -972,7 +972,7 @@ namespace uba
 			UBA_PROCESS_MESSAGES
 			#undef UBA_PROCESS_MESSAGE
 		}
-		return CancelWithError(m_session.m_logger.Error(TC("Unknown message type %u"), messageType));
+		return CancelWithError(m_session.m_logger.Error(TC("Unknown message type %u when communicating with detoured process %s. (Message index %u after %s)"), messageType, m_startInfo.GetDescription(), m_messageCount, TimeToText(GetTime() - m_startTime).str));
 	}
 
 	void ProcessImpl::CallSession(MessageType type, bool success)

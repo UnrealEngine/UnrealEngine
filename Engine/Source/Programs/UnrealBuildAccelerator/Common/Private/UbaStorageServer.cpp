@@ -115,8 +115,6 @@ namespace uba
 		u32 timeout = 0;
 		while (!waitEntry.done.IsSet(timeout)) // TODO WaitMultipleObjects (additional work and Done)
 		{
-			timeout = m_server.DoAdditionalWork() ? 0 : 50;
-
 			u64 waited = GetTime() - startTime;
 			u64 waitedMs = TimeToMs(waited);
 			if (waitedMs > 500)
@@ -124,8 +122,10 @@ namespace uba
 				if (!m_server.IsConnectedSlow(clientId))
 					return m_logger.Info(TC("Client with id %u disconnected while waiting for cas %s (%s)"), clientId, CasKeyString(casKey).str, hint).ToFalse();
 				if (waitedMs > 4 * 60 * 1000) // 4 minutes timeout
-					return m_logger.Info(TC("Timed out waiting %s for cas %s to be transferred from remote to storage (%s)"), TimeToText(waited).str, CasKeyString(casKey).str, hint).ToFalse();
+					return m_logger.Info(TC("Timed out waiting %s for cas %s to be transferred from remote to storage (%s)"), TimeToText(waited, true).str, CasKeyString(casKey).str, hint).ToFalse();
 			}
+
+			timeout = m_server.DoAdditionalWork() ? 0 : 50;
 		}
 		return waitEntry.success;
 	}

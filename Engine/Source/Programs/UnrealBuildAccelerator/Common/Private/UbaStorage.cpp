@@ -2472,8 +2472,21 @@ namespace uba
 			if (!HasCasFile(actualKey, &casEntryPtr))
 			{
 				if (!testCompressed)
-					return m_logger.Warning(TC("[CopyOrLink] Trying to copy cas %s to %s but can't find neither compressed or uncompressed version"), CasKeyString(actualKey).str, destination);
+				{
+					SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+					auto it = m_casLookup.find(casKey);
+					bool found = it == m_casLookup.end();
+					lookupLock.Leave();
+					const tchar* extraInfo = TC("NeverExisted");
+					if (found)
+					{
+						CasEntry& casEntry = it->second;
+						CasEntryWriteLock casEntryLock(casEntry);
+						extraInfo = casEntry.dropped ? TC("Dropped") : TC("InLookup");
+					}
 
+					return m_logger.Warning(TC("[CopyOrLink] Trying to copy cas %s to %s but can't find neither compressed or uncompressed version (%s)"), CasKeyString(actualKey).str, destination, extraInfo);
+				}
 				actualKey = AsCompressed(casKey, true);
 				testCompressed = false;
 				continue;
