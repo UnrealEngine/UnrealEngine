@@ -31,6 +31,7 @@ public class IOSPlatformEditor : ModuleRules
 				"FreeImage",
                 "MacTargetPlatformSettings",
 				"MacTargetPlatformControls",
+				"ShaderPlatformConfigEditor",
 			}
 		);
 

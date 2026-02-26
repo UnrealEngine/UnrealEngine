@@ -39,6 +39,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "UEFreeImage.h"
 #include "XcodeProjectSettings.h"
+#include "ShaderPlatformConfigEditor.h"
 
 #define LOCTEXT_NAMESPACE "IOSTargetSettings"
 DEFINE_LOG_CATEGORY_STATIC(LogIOSTargetSettings, Log, All);
@@ -155,6 +156,7 @@ void FIOSTargetSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 
 	AudioPluginWidgetManager.BuildAudioCategory(DetailLayout, FString(TEXT("IOS")));
 
+	UE::ShaderPlatformConfigEditor::AddShaderPlatformConfigsFromSettingsModule(DetailLayout, "IOSTargetPlatformSettings");
 }
 
 void FIOSTargetSettingsCustomization::OnSelect()

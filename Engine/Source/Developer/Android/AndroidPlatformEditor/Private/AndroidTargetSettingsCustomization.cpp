@@ -36,6 +36,7 @@
 #include "AndroidLicenseDialog.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Framework/Application/SlateApplication.h"
+#include "ShaderPlatformConfigEditor.h"
 
 #define LOCTEXT_NAMESPACE "AndroidRuntimeSettings"
 
@@ -83,6 +84,8 @@ void FAndroidTargetSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	BuildIconSection(DetailLayout);
 	BuildLaunchImageSection(DetailLayout);
 	AudioPluginWidgetManager.BuildAudioCategory(DetailLayout, FString(TEXT("Android")));
+
+	UE::ShaderPlatformConfigEditor::AddShaderPlatformConfigsFromSettingsModule(DetailLayout, "AndroidTargetPlatformSettings");
 }
 
 static void OnBrowserLinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata)
