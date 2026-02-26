@@ -308,6 +308,24 @@ bool Lumen::WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags
 		bVisualizeButDisabled = ShouldVisualizeScene(ShowFlags) && !(ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View));
 	}
 
+	bool bSurfaceCacheAtlasOversubscribed = false;
+	int32 PhysicalAtlasTexels = 0;
+	int32 DesiredAtlasTexels = 0;
+
+	if (Views.Num() > 0)
+	{
+		const FLumenSceneData* LumenSceneData = Scene->GetLumenSceneData(Views[0]);
+
+		if (LumenSceneData)
+		{
+			const FIntPoint PhysicalAtlasSize = LumenSceneData->GetPhysicalAtlasSize();
+
+			PhysicalAtlasTexels = PhysicalAtlasSize.X * PhysicalAtlasSize.Y;
+			DesiredAtlasTexels = LumenSceneData->NumDesiredSurfaceCacheTexels;
+			bSurfaceCacheAtlasOversubscribed = DesiredAtlasTexels > PhysicalAtlasTexels;
+		}
+	}
+
 	if (Writer)
 	{
 		if (bEnabledButHasNoDataForTracing)
@@ -327,7 +345,15 @@ bool Lumen::WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags
 			static const FText Message = NSLOCTEXT("Renderer", "LumenCantVisualize", "Lumen visualization is enabled but cannot render, because Lumen is disabled.");
 			Writer->DrawLine(Message);
 		}
+
+		if (bSurfaceCacheAtlasOversubscribed)
+		{
+			const float OverSubscribePercent = float(DesiredAtlasTexels - PhysicalAtlasTexels) / PhysicalAtlasTexels * 100.0f;
+			const FString OverSubscribePercentStr = FString::Printf(TEXT("%.2f"), OverSubscribePercent);
+			const FText Message = FText::Format(NSLOCTEXT("Renderer", "LumenAtlasFull", "Lumen surface cache atlas oversubscribed by {0}%. Consider increasing r.LumenScene.SurfaceCache.AtlasSize."), FText::FromString(OverSubscribePercentStr));
+			Writer->DrawLine(Message);
+		}
 	}
 
-	return bEnabledButHasNoDataForTracing || bEnabledButDisabledForTheProject || bVisualizeButDisabled;
+	return bEnabledButHasNoDataForTracing || bEnabledButDisabledForTheProject || bVisualizeButDisabled || bSurfaceCacheAtlasOversubscribed;
 }

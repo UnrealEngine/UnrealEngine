@@ -365,16 +365,16 @@ void FLumenSceneData::UpdateSurfaceCacheFeedback(FFeedbackData FeedbackData, con
 					const float NormalizeNumberOfHits = PageHitNum / float(Lumen::GetFeedbackBufferSize(ViewFamily));
 					Distance += 2500.0f + 2500.0f * (1.0f - NormalizeNumberOfHits);
 
+					uint32 Bin = Lumen::GetMeshCardDistanceBin(Distance);
+					RequestHistogram[Bin]++;
+
 					// Requested missing page
 					FSurfaceCacheRequest Request;
 					Request.CardIndex = PageIndex.CardIndex;
 					Request.ResLevel = PageIndex.ResLevel;
 					Request.LocalPageIndex = PageIndex.LocalPageIndex;
-					Request.Distance = Distance;
+					Request.DistanceBin = Bin;
 					SurfaceCacheRequests.Add(Request);
-
-					uint32 Bin = Lumen::GetMeshCardDistanceBin(Distance);
-					RequestHistogram[Bin]++;
 
 					ensure(!Request.IsLockedMip());
 

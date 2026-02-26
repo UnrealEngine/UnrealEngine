@@ -649,7 +649,6 @@ FMeshPassProcessor* CreateLumenCardCapturePassProcessor(ERHIFeatureLevel::Type F
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(LumenCardCapturePass, CreateLumenCardCapturePassProcessor, EShadingPath::Deferred, EMeshPass::LumenCardCapture, EMeshPassFlags::CachedMeshCommands);
 
 FCardPageRenderData::FCardPageRenderData(
-	const FViewInfo& InMainView,
 	const FLumenCard& InLumenCard,
 	FVector4f InCardUVRect,
 	FIntRect InCardCaptureAtlasRect,
@@ -669,7 +668,7 @@ FCardPageRenderData::FCardPageRenderData(
 	, CardWorldOBB(InLumenCard.GetWorldOBB())
 	, bHeightField(InLumenCard.bHeightfield)
 	, bResampleLastLighting(bInResampleLastLighting)
-	, DilationMode(InLumenCard.DilationMode)
+	, DilationMode(InLumenCard.GetDilationMode())
 	, bAxisXFlipped(bInAxisXFlipped)
 	, CopyCardIndex(InCopyCardIndex)
 {
@@ -679,25 +678,14 @@ FCardPageRenderData::FCardPageRenderData(
 		GLumenSceneSurfaceCacheNaniteLandscapeLODScaleFactor.GetValueOnRenderThread() :
 		GLumenSceneSurfaceCacheNaniteLODScaleFactor.GetValueOnRenderThread();
 
-	UpdateViewMatrices(InMainView);
+	CacheProjectionMatrix();
 }
 
 FCardPageRenderData::~FCardPageRenderData() = default;
 
-void FCardPageRenderData::UpdateViewMatrices(const FViewInfo& MainView)
+void FCardPageRenderData::CacheProjectionMatrix()
 {
-	ensureMsgf(FVector3f::DotProduct(CardWorldOBB.AxisX, FVector3f::CrossProduct(CardWorldOBB.AxisY, CardWorldOBB.AxisZ)) < 0.0f, TEXT("Card has wrong handedness"));
-
-	// Moved lower as workaround for MSVC 14.44.35211 bug - portions of these calls are incorrectly optimized out on some platforms when done before the ProjectionMatrix setup
-	/*FMatrix ViewRotationMatrix = FMatrix::Identity;
-	ViewRotationMatrix.SetColumn(0, CardWorldOBB.AxisX);
-	ViewRotationMatrix.SetColumn(1, CardWorldOBB.AxisY);
-	ViewRotationMatrix.SetColumn(2, -CardWorldOBB.AxisZ);*/
-
-	FVector ViewLocation(CardWorldOBB.Origin);
-	FVector FaceLocalExtent(CardWorldOBB.Extent);
-	// Pull the view location back so the entire box is in front of the near plane
-	ViewLocation += FVector(FaceLocalExtent.Z * CardWorldOBB.AxisZ);
+	const FVector FaceLocalExtent(CardWorldOBB.Extent);
 
 	const float NearPlane = 0.0f;
 	const float FarPlane = FaceLocalExtent.Z * 2.0f;
@@ -722,8 +710,17 @@ void FCardPageRenderData::UpdateViewMatrices(const FViewInfo& MainView)
 		ZOffset);
 
 	ProjectionMatrixUnadjustedForRHI = ProjectionMatrix;
+}
 
-	// Moved lower as workaround for MSVC 14.44.35211 bug - see above
+void FCardPageRenderData::GetViewMatrices(const FViewInfo& MainView, FViewMatrices& OutViewMatrices) const
+{
+	ensureMsgf(FVector3f::DotProduct(CardWorldOBB.AxisX, FVector3f::CrossProduct(CardWorldOBB.AxisY, CardWorldOBB.AxisZ)) < 0.0f, TEXT("Card has wrong handedness"));
+
+	FVector ViewLocation(CardWorldOBB.Origin);
+	FVector FaceLocalExtent(CardWorldOBB.Extent);
+	// Pull the view location back so the entire box is in front of the near plane
+	ViewLocation += FVector(FaceLocalExtent.Z * CardWorldOBB.AxisZ);
+
 	FMatrix ViewRotationMatrix = FMatrix::Identity;
 	ViewRotationMatrix.SetColumn(0, FVector(CardWorldOBB.AxisX));
 	ViewRotationMatrix.SetColumn(1, FVector(CardWorldOBB.AxisY));
@@ -732,17 +729,17 @@ void FCardPageRenderData::UpdateViewMatrices(const FViewInfo& MainView)
 	FViewMatrices::FMinimalInitializer Initializer;
 	Initializer.ViewRotationMatrix = ViewRotationMatrix;
 	Initializer.ViewOrigin = ViewLocation;
-	Initializer.ProjectionMatrix = ProjectionMatrix;
+	Initializer.ProjectionMatrix = ProjectionMatrixUnadjustedForRHI;
 	Initializer.ConstrainedViewRect = MainView.SceneViewInitOptions.GetConstrainedViewRect();
 	Initializer.StereoPass = MainView.SceneViewInitOptions.StereoPass;
 
-	ViewMatrices = FViewMatrices(Initializer);
+	OutViewMatrices = FViewMatrices(Initializer);
 }
 
 void FCardPageRenderData::PatchView(const FScene* Scene, FViewInfo* View) const
 {
 	View->ProjectionMatrixUnadjustedForRHI = ProjectionMatrixUnadjustedForRHI;
-	View->ViewMatrices = ViewMatrices;
+	GetViewMatrices(*View, View->ViewMatrices);
 	View->ViewRect = CardCaptureAtlasRect;
 
 	FBox VolumeBounds[TVC_MAX];

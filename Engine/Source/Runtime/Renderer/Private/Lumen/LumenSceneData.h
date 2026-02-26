@@ -282,6 +282,10 @@ struct FLumenMipMapDesc
 class FLumenCard
 {
 public:
+	static constexpr uint32 DilationModeNumBits = 1;
+
+	static_assert(uint32(ELumenCardDilationMode::Num) <= (1u << DilationModeNumBits), "Not enough bits for DilationMode");
+
 	FLumenCard() = default;
 	~FLumenCard();
 
@@ -289,6 +293,7 @@ public:
 	uint32 bHeightfield : 1 = false;
 	uint32 bFarField : 1 = false;
 	uint32 bAxisXFlipped : 1 = false;
+	uint32 DilationMode : DilationModeNumBits = uint32(ELumenCardDilationMode::Disabled);
 
 	uint32 LocalOBBAxisX : 3 = 1;
 	uint32 LocalOBBAxisY : 3 = 3;
@@ -303,14 +308,15 @@ public:
 
 	FVector3f LocalToWorldScale = FVector3f::ZeroVector;
 
-	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
-
 	// First and last allocated mip map
 	uint8 MinAllocatedResLevel = UINT8_MAX;
 	uint8 MaxAllocatedResLevel = 0;
 
-	// Requested res level based on distance. Actual allocated res level may be lower if atlas is out of space.
+	// Requested res level based on distance. Actual allocated res level may be lower if atlas is out of space. Used for stats
 	uint8 DesiredLockedResLevel = 0;
+
+	// Similar to DesiredLockedResLevel but only updated on successful allocation from the atlas. Used to adjust surface cache request priorities
+	uint8 DesiredLockedResLevelOnLastAlloc = 0;
 
 	// Surface cache allocations per mip map, indexed by [ResLevel - Lumen::MinResLevel]
 	FLumenSurfaceMipMap SurfaceMipMaps[Lumen::NumResLevels];
@@ -372,6 +378,13 @@ public:
 		check(MipIndex >= 0 && MipIndex < UE_ARRAY_COUNT(SurfaceMipMaps));
 		return SurfaceMipMaps[MipIndex];
 	}
+
+	ELumenCardDilationMode GetDilationMode() const
+	{
+		return ELumenCardDilationMode(DilationMode);
+	}
+
+	int32 SetDesiredLockedResLevel(int32 NewLevel);
 
 	FLumenCardOBBf GetLocalOBB() const;
 	FLumenCardOBBd GetWorldOBB() const;
@@ -582,9 +595,9 @@ class FSurfaceCacheRequest
 {
 public:
 	int32 CardIndex = -1;
-	uint16 ResLevel = 0;
 	uint16 LocalPageIndex = UINT16_MAX;
-	float Distance = 0.0f;
+	uint8 ResLevel = 0;
+	uint8 DistanceBin = UINT8_MAX;
 
 	bool IsLockedMip() const { return LocalPageIndex == UINT16_MAX; }
 };
@@ -1176,6 +1189,9 @@ public:
 	// Scale factor to adjust atlas size for tuning memory usage
 	float SurfaceCacheResolution = 1.0f;
 
+	// Number of surface cache texels wanted by cards passed culling
+	int32 NumDesiredSurfaceCacheTexels = 0;
+
 	// Multi-view multi-GPU information
 	bool bViewSpecific = false;
 #if WITH_MGPU
@@ -1249,7 +1265,6 @@ public:
 	void UpdateSurfaceCacheFeedback(FFeedbackData Data, const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& LumenSceneCameraOrigins, TArray<FSurfaceCacheRequest>& MeshCardsUpdate, const FViewFamilyInfo& ViewFamily, int32 RequestHistogram[Lumen::NumDistanceBuckets]);
 
 	void ProcessLumenSurfaceCacheRequests(
-		const FViewInfo& MainView,
 		float MaxCardUpdateDistanceFromCamera,
 		int32 MaxTileCapturesPerFrame,
 		FLumenCardRenderer& LumenCardRenderer,
@@ -1277,7 +1292,7 @@ private:
 	void AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const FMatrix& LocalToWorld, const FMeshCardsBuildData& MeshCardsBuildData, FLumenPrimitiveGroup& PrimitiveGroup);
 
 	void UnmapSurfaceCachePage(bool bLocked, FLumenPageTableEntry& Page, int32 PageIndex);
-	bool RecaptureCardPage(const FViewInfo& MainView, FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex);
+	bool RecaptureCardPage(FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex);
 
 	// Try to find a card with the same ID and has a MinAllocatedResLevel >= ResLevel
 	const FLumenCardSharingInfo* FindMatchingCardForCopy(const FLumenCardId& CardId, uint32 ResLevel) const;

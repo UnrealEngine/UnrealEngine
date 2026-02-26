@@ -16,7 +16,8 @@ class FMeshCardsBuildData;
 enum class ELumenCardDilationMode : uint8
 {
 	Disabled,
-	DilateOneTexel
+	DilateOneTexel,
+	Num
 };
 
 namespace MeshCardRepresentation

@@ -2922,7 +2922,7 @@ void DispatchLumenMeshCapturePass(
 
 	FLumenCaptureContext& CaptureContext = *GraphBuilder.AllocObject<FLumenCaptureContext>();
 
-	GraphBuilder.AddSetupTask([&CaptureContext, CardPagesToRender, &Scene, ViewportSize]
+	GraphBuilder.AddSetupTask([&CaptureContext, CardPagesToRender, &Scene, ViewportSize, SharedView]
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BuildLumenMeshCaptureMaterialPasses);
 
@@ -3026,8 +3026,8 @@ void DispatchLumenMeshCapturePass(
 		for (const FCardPageRenderData& CardPageRenderData : CardPagesToRender)
 		{
 			Nanite::FPackedViewParams Params;
-			Params.ViewMatrices = CardPageRenderData.ViewMatrices;
-			Params.PrevViewMatrices = CardPageRenderData.ViewMatrices;
+			CardPageRenderData.GetViewMatrices(*SharedView, Params.ViewMatrices);
+			Params.PrevViewMatrices = Params.ViewMatrices;
 			Params.ViewRect = CardPageRenderData.CardCaptureAtlasRect;
 			Params.RasterContextSize = ViewportSize;
 			Params.MaxPixelsPerEdgeMultipler = 1.0f;

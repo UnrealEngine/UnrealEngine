@@ -45,7 +45,6 @@ public:
 
 	FLumenCardOBBd CardWorldOBB;
 
-	FViewMatrices ViewMatrices;
 	FMatrix ProjectionMatrixUnadjustedForRHI;
 
 	int32 StartMeshDrawCommandIndex = 0;
@@ -66,7 +65,6 @@ public:
 	TArray<uint32, SceneRenderingAllocator> InstanceRuns;
 
 	FCardPageRenderData(
-		const FViewInfo& InMainView,
 		const FLumenCard& InLumenCard,
 		FVector4f InCardUVRect,
 		FIntRect InCardCaptureAtlasRect,
@@ -80,7 +78,8 @@ public:
 
 	~FCardPageRenderData();
 
-	void UpdateViewMatrices(const FViewInfo& MainView);
+	void GetViewMatrices(const FViewInfo& MainView, FViewMatrices& OutViewMatrices) const;
+
 	void PatchView(const FScene* Scene, FViewInfo* View) const;
 
 	inline bool HasNanite() const
@@ -92,6 +91,9 @@ public:
 	{
 		return CopyCardIndex == INDEX_NONE;
 	}
+
+private:
+	void CacheProjectionMatrix();
 };
 
 namespace LumenScene

@@ -1178,7 +1178,9 @@ void FLumenSceneData::InvalidateSurfaceCache(FRHIGPUMask GPUMask, int32 MeshCard
 void FLumenSceneData::RemoveCardFromAtlas(int32 CardIndex)
 {
 	FLumenCard& Card = Cards[CardIndex];
-	Card.DesiredLockedResLevel = 0;
+	NumDesiredSurfaceCacheTexels += Card.SetDesiredLockedResLevel(0);
+	check(NumDesiredSurfaceCacheTexels >= 0);
+	Card.DesiredLockedResLevelOnLastAlloc = 0;
 	FreeVirtualSurface(Card, Card.MinAllocatedResLevel, Card.MaxAllocatedResLevel);
 	CardIndicesToUpdateInBuffer.Add(CardIndex);
 }
@@ -1212,7 +1214,7 @@ void FLumenCard::Initialize(
 	AxisAlignedDirectionIndex = CardBuildData.AxisAlignedDirectionIndex;
 	bHeightfield = InMeshCardsInstance.bHeightfield;
 	bFarField = InMeshCardsInstance.bFarField;
-	DilationMode = CardBuildData.DilationMode;
+	DilationMode = uint32(CardBuildData.DilationMode);
 
 	SetTransform(LocalToWorld, InMeshCardsInstance);
 
@@ -1323,6 +1325,39 @@ void FLumenCard::GetMipMapDesc(int32 ResLevel, FLumenMipMapDesc& Desc) const
 		Desc.PageResolution.X = Desc.Resolution.X;
 		Desc.PageResolution.Y = Desc.Resolution.Y;
 	}
+}
+
+int32 FLumenCard::SetDesiredLockedResLevel(int32 NewLevel)
+{
+	const int32 OldLevel = DesiredLockedResLevel;
+	int32 DesiredTexelsDelta = 0;
+
+	if (OldLevel != NewLevel)
+	{
+		DesiredLockedResLevel = NewLevel;
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		if (OldLevel > 0)
+		{
+			FLumenMipMapDesc MipDesc;
+			GetMipMapDesc(OldLevel, MipDesc);
+
+			const FIntPoint MipSize = MipDesc.SizeInPages * MipDesc.PageResolution;
+			DesiredTexelsDelta -= MipSize.X * MipSize.Y;
+		}
+
+		if (NewLevel > 0)
+		{
+			FLumenMipMapDesc MipDesc;
+			GetMipMapDesc(NewLevel, MipDesc);
+
+			const FIntPoint MipSize = MipDesc.SizeInPages * MipDesc.PageResolution;
+			DesiredTexelsDelta += MipSize.X * MipSize.Y;
+		}
+#endif
+	}
+
+	return DesiredTexelsDelta;
 }
 
 void FLumenCard::GetSurfaceStats(const TSparseSpanArray<FLumenPageTableEntry>& PageTable, FSurfaceStats& Stats) const

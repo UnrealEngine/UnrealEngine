@@ -685,7 +685,7 @@ struct FLumenSurfaceCacheUpdateMeshCardsTask
 public:
 	FLumenSurfaceCacheUpdateMeshCardsTask(
 		const TSparseSpanArray<FLumenMeshCards>& InLumenMeshCards,
-		const TSparseSpanArray<FLumenCard>& InLumenCards,
+		TSparseSpanArray<FLumenCard>& InLumenCards,
 		const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& InViewOrigins,
 		bool bInOrthographicCamera,
 		float InSurfaceCacheResolution,
@@ -714,6 +714,7 @@ public:
 	TArray<FSurfaceCacheRequest> SurfaceCacheRequests;
 	TArray<int32> CardsToHide;
 	int32 Histogram[Lumen::NumDistanceBuckets] { 0 };
+	int32 NumDesiredSurfaceCacheTexelsDelta = 0;
 
 	void AnyThreadTask()
 	{
@@ -732,7 +733,7 @@ public:
 
 				for (uint32 CardIndex = MeshCardsInstance.FirstCardIndex; CardIndex < MeshCardsInstance.FirstCardIndex + MeshCardsInstance.NumCards; ++CardIndex)
 				{
-					const FLumenCard& LumenCard = LumenCards[CardIndex];
+					FLumenCard& LumenCard = LumenCards[CardIndex];
 					const FLumenCardOBBd& LumenCardWorldOBB = LumenCard.GetWorldOBB();
 
 					float ViewerDistance = FLT_MAX; // LWC_TODO
@@ -772,28 +773,33 @@ public:
 					{
 						CardsToHide.Add(CardIndex);
 					}
-					else if (bVisible && ResLevel != LumenCard.DesiredLockedResLevel)
+					else if (bVisible)
 					{
-						float Distance = ViewerDistance;
+						NumDesiredSurfaceCacheTexelsDelta += LumenCard.SetDesiredLockedResLevel(ResLevel);
 
-						if (LumenCard.bVisible && LumenCard.DesiredLockedResLevel != ResLevel)
+						if (ResLevel != LumenCard.DesiredLockedResLevelOnLastAlloc)
 						{
-							// Make reallocation less important than capturing new cards
-							const float ResLevelDelta = FMath::Abs((int32)LumenCard.DesiredLockedResLevel - ResLevel);
-							Distance += (1.0f - FMath::Clamp((ResLevelDelta + 1.0f) / 3.0f, 0.0f, 1.0f)) * 2500.0f;
+							float Distance = ViewerDistance;
+
+							if (LumenCard.bVisible && LumenCard.DesiredLockedResLevelOnLastAlloc != ResLevel)
+							{
+								// Make reallocation less important than capturing new cards
+								const float ResLevelDelta = FMath::Abs((int32)LumenCard.DesiredLockedResLevelOnLastAlloc - ResLevel);
+								Distance += (1.0f - FMath::Clamp((ResLevelDelta + 1.0f) / 3.0f, 0.0f, 1.0f)) * 2500.0f;
+							}
+
+							const int32 DistanceBin = Lumen::GetMeshCardDistanceBin(Distance);
+							Histogram[DistanceBin]++;
+
+							FSurfaceCacheRequest Request;
+							Request.ResLevel = ResLevel;
+							Request.CardIndex = CardIndex;
+							Request.LocalPageIndex = UINT16_MAX;
+							Request.DistanceBin = DistanceBin;
+							SurfaceCacheRequests.Add(Request);
+
+							ensure(Request.IsLockedMip());
 						}
-
-						FSurfaceCacheRequest Request;
-						Request.ResLevel = ResLevel;
-						Request.CardIndex = CardIndex;
-						Request.LocalPageIndex = UINT16_MAX;
-						Request.Distance = Distance;
-						SurfaceCacheRequests.Add(Request);
-
-						const int32 DistanceBin = Lumen::GetMeshCardDistanceBin(Distance);
-						Histogram[DistanceBin]++;
-
-						ensure(Request.IsLockedMip());
 					}
 				}
 			}
@@ -801,7 +807,7 @@ public:
 	}
 
 	const TSparseSpanArray<FLumenMeshCards>& LumenMeshCards;
-	const TSparseSpanArray<FLumenCard>& LumenCards;
+	TSparseSpanArray<FLumenCard>& LumenCards;
 	TArray<FVector, TInlineAllocator<2>> ViewOrigins;
 	bool bOrthographicCamera;
 	float SurfaceCacheResolution;
@@ -850,7 +856,7 @@ bool UpdateStaticMeshes(const FLumenPrimitiveGroup& PrimitiveGroup, FLumenCardRe
 	return bReadyToRender;
 }
 
-bool FLumenSceneData::RecaptureCardPage(const FViewInfo& MainView, FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex)
+bool FLumenSceneData::RecaptureCardPage(FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex)
 {
 	TArray<FCardPageRenderData, SceneRenderingAllocator>& CardPagesToRender = LumenCardRenderer.CardPagesToRender;
 	FLumenPageTableEntry& PageTableEntry = GetPageTableEntry(PageTableIndex);
@@ -866,7 +872,6 @@ bool FLumenSceneData::RecaptureCardPage(const FViewInfo& MainView, FLumenCardRen
 		check(CardCaptureAllocation.PhysicalPageCoord.X >= 0);
 
 		CardPagesToRender.Add(FCardPageRenderData(
-			MainView,
 			Card,
 			PageTableEntry.CardUVRect,
 			CardCaptureAllocation.PhysicalAtlasRect,
@@ -892,7 +897,6 @@ bool FLumenSceneData::RecaptureCardPage(const FViewInfo& MainView, FLumenCardRen
  * It will make virtual and physical allocations, and evict old pages as required
  */
 void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
-	const FViewInfo& MainView,
 	float MaxCardUpdateDistanceFromCamera,
 	int32 MaxTileCapturesPerFrame,
 	FLumenCardRenderer& LumenCardRenderer,
@@ -902,6 +906,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 	QUICK_SCOPE_CYCLE_COUNTER(ProcessLumenSurfaceCacheRequests);
 
 	TArray<FCardPageRenderData, SceneRenderingAllocator>& CardPagesToRender = LumenCardRenderer.CardPagesToRender;
+	CardPagesToRender.Reserve(SurfaceCacheRequests.Num());
 
 	TArray<FVirtualPageIndex, SceneRenderingAllocator> HiResPagesToMap;
 	TSparseUniqueList<int32, SceneRenderingAllocator> DirtyCards;
@@ -918,7 +923,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 			// Update low-res locked (always resident) pages
 			FLumenCard& Card = Cards[Request.CardIndex];
 
-			if (Card.DesiredLockedResLevel != Request.ResLevel)
+			if (Card.DesiredLockedResLevelOnLastAlloc != Request.ResLevel)
 			{
 				// Check if we can make this allocation at all
 				bool bCanAlloc = true;
@@ -954,7 +959,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 				if (bCanAlloc && UpdateStaticMeshes(PrimitiveGroup, LumenCardRenderer))
 				{
 					Card.bVisible = true;
-					Card.DesiredLockedResLevel = Request.ResLevel;
+					Card.DesiredLockedResLevelOnLastAlloc = Request.ResLevel;
 
 					const bool bResampleLastLighting = Card.IsAllocated();
 					const bool bCopyFromSelf = bAllowCardDownsampleFromSelf && Card.IsAllocated() && NewLockedAllocationResLevel <= Card.MinAllocatedResLevel;
@@ -1000,7 +1005,6 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 							check(CardCaptureAllocation.PhysicalPageCoord.X >= 0);
 
 							CardPagesToRender.Add(FCardPageRenderData(
-								MainView,
 								Card,
 								PageTableEntry.CardUVRect,
 								CardCaptureAllocation.PhysicalAtlasRect,
@@ -1101,7 +1105,6 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 					check(CardCaptureAllocation.PhysicalPageCoord.X >= 0);
 
 					CardPagesToRender.Add(FCardPageRenderData(
-						MainView,
 						Card,
 						PageTableEntry.CardUVRect,
 						CardCaptureAllocation.PhysicalAtlasRect,
@@ -1143,7 +1146,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 		while (PageHeap.Num() > 0)
 		{
 			const uint32 PageTableIndex = PageHeap.Top();
-			if (RecaptureCardPage(MainView, LumenCardRenderer, CaptureAtlasAllocator, GPUMask, PageTableIndex))
+			if (RecaptureCardPage(LumenCardRenderer, CaptureAtlasAllocator, GPUMask, PageTableIndex))
 			{
 				PageHeap.Pop();
 			}
@@ -1201,7 +1204,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 
 				if (NumTexelsLeftToRefresh >= 0 && NumPagesLeftToRefesh >= 0)
 				{
-					bCanCapture = RecaptureCardPage(MainView, LumenCardRenderer, CaptureAtlasAllocator, GPUMask, PageTableIndex);
+					bCanCapture = RecaptureCardPage(LumenCardRenderer, CaptureAtlasAllocator, GPUMask, PageTableIndex);
 				}
 			}
 		}
@@ -1547,6 +1550,7 @@ void UpdateSurfaceCacheMeshCards(
 	{
 		const FLumenSurfaceCacheUpdateMeshCardsTask& Task = Tasks[TaskIndex];
 		LumenSceneData.NumLockedCardsToUpdate += Task.SurfaceCacheRequests.Num();
+		LumenSceneData.NumDesiredSurfaceCacheTexels += Task.NumDesiredSurfaceCacheTexelsDelta;
 
 		for (int32 i = 0; i < Lumen::NumDistanceBuckets; ++i)
 		{
@@ -1595,7 +1599,7 @@ void UpdateSurfaceCacheMeshCards(
 		for (int32 RequestIndex = 0; RequestIndex < Task.SurfaceCacheRequests.Num(); ++RequestIndex)
 		{
 			const FSurfaceCacheRequest& Request = Task.SurfaceCacheRequests[RequestIndex];
-			const int32 BucketIndex = Lumen::GetMeshCardDistanceBin(Request.Distance);
+			const int32 BucketIndex = Request.DistanceBin;
 			if (BucketIndex > LastBucketIndex)
 			{
 				continue;
@@ -2187,7 +2191,6 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 				ViewFamily);
 
 			LumenSceneData.ProcessLumenSurfaceCacheRequests(
-				Views[0],
 				MaxCardUpdateDistanceFromCamera,
 				MaxTileCapturesPerFrame,
 				LumenCardRenderer,
@@ -2987,11 +2990,12 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 						RDG_EVENT_SCOPE(GraphBuilder, "Nanite::RasterizeLumenCards");
 
 						const uint32 NumPrimaryViews = CardPagesToCreatePackedView.Num();
+						const FViewInfo& MainView = Views[0];
 
 						Nanite::FPackedViewArray* NaniteViews = Nanite::FPackedViewArray::CreateWithSetupTask(
 							GraphBuilder,
 							NumPrimaryViews,
-							[CardPagesToCreatePackedView = MoveTemp(CardPagesToCreatePackedView), &CardPagesToRender, NumCardPagesToRender, DepthStencilAtlasSize] (Nanite::FPackedViewArray::ArrayType& OutViews)
+							[&MainView, CardPagesToCreatePackedView = MoveTemp(CardPagesToCreatePackedView), &CardPagesToRender, NumCardPagesToRender, DepthStencilAtlasSize] (Nanite::FPackedViewArray::ArrayType& OutViews)
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(CreateLumenPackedViews);
 
@@ -3000,8 +3004,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 								const FCardPageRenderData& CardPageRenderData = CardPagesToRender[CardPageToRenderIndex];
 
 								Nanite::FPackedViewParams Params;
-								Params.ViewMatrices = CardPageRenderData.ViewMatrices;
-								Params.PrevViewMatrices = CardPageRenderData.ViewMatrices;
+								CardPageRenderData.GetViewMatrices(MainView, Params.ViewMatrices);
+								Params.PrevViewMatrices = Params.ViewMatrices;
 								Params.ViewRect = CardPageRenderData.CardCaptureAtlasRect;
 								Params.RasterContextSize = DepthStencilAtlasSize;
 								Params.MaxPixelsPerEdgeMultipler = 1.0f / CardPageRenderData.NaniteLODScaleFactor;
