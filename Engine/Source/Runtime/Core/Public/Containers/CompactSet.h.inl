@@ -634,7 +634,7 @@ public:
 		// Template property, branch will be optimized out
 		if constexpr (AllocatorType::RequireRangeCheck)
 		{
-			checkf(IsValidId(Id), TEXT("Array index out of bounds: %d into an array of size %lld"), Id.AsInteger(), (long long)this->NumElements); // & for one branch
+			checkf(IsValidId(Id), TEXT("Array index out of bounds: %d into an array of size %d"), Id.AsInteger(), this->NumElements);
 		}
 	}
 
@@ -1167,13 +1167,13 @@ public:
 	{
 		if (this->MaxElements == 0)
 		{
-			Ar.Logf(TEXT("UE_TCOMPACT_SET: empty"), this->NumElements, this->MaxElements);
+			Ar.Log(TEXT("UE_TCOMPACT_SET: empty"));
 		}
 		else if (this->MaxElements > 0)
 		{
 			FConstCompactHashTableView HashTable = this->GetConstHashTableView();
 
-			Ar.Logf(TEXT("UE_TCOMPACT_SET: %i elements, %i max elements, %i hash slots"), this->NumElements, this->MaxElements, HashTable.GetHashCount());
+			Ar.Logf(TEXT("UE_TCOMPACT_SET: %d elements, %d max elements, %d hash slots"), this->NumElements, this->MaxElements, HashTable.GetHashCount());
 
 			for (uint32 HashIndex = 0; HashIndex < HashTable.GetHashCount(); ++HashIndex)
 			{
@@ -1515,42 +1515,45 @@ private:
 	template <bool IsStable = false>
 	void RemoveByIndex(const SizeType ElementIndex)
 	{
-		checkf(ElementIndex >= 0 && ElementIndex < this->NumElements, TEXT("Invalid ElementIndex passed to UE_TCOMPACT_SET::RemoveByIndex"));
-		RemoveByIndexAndHash<IsStable>(ElementIndex, KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(GetData()[ElementIndex])));
-	}
-
-	template <bool IsStable = false>
-	SizeType RemoveByIndexAndHash(const SizeType ElementIndex, const uint32 KeyHash)
-	{
-		checkf(ElementIndex >= 0 && ElementIndex < this->NumElements, TEXT("Invalid ElementIndex passed to UE_TCOMPACT_SET::RemoveByIndex"));
+		checkf(ElementIndex >= 0 && ElementIndex < this->NumElements, TEXT("Invalid ElementIndex (%d) passed to UE_TCOMPACT_SET::RemoveByIndex. NumElements=%d"), ElementIndex, this->NumElements);
 
 		ElementType* ElementsData = GetData();
 		FCompactHashTableView HashTable = GetHashTableView();
 
-		--this->NumElements;
+		RemoveByIndexAndHash<IsStable>(ElementIndex, KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(ElementsData[ElementIndex])), ElementsData, HashTable);
+	}
 
-		const SizeType LastElementIndex = this->NumElements;
+	template <bool IsStable = false>
+	SizeType RemoveByIndexAndHash(const SizeType ElementIndex, const uint32 KeyHash, ElementType* ElementsData, FCompactHashTableView& HashTable)
+	{
+		const SizeType LastElementIndex = this->NumElements - 1;
+		SizeType NextIndex; 
+		
+		// Note: Destructing/moving elements for better debugability
 		if (ElementIndex == LastElementIndex)
 		{
+			NextIndex = HashTable.Remove(ElementIndex, KeyHash, ElementIndex, KeyHash);
+			
 			ElementsData[LastElementIndex].~ElementType();
-			return HashTable.Remove(ElementIndex, KeyHash, ElementIndex, KeyHash);
 		}
-
-		if constexpr (IsStable)
+		else if constexpr (IsStable)
 		{
+			NextIndex = HashTable.RemoveStable(ElementIndex, KeyHash);
+
 			ElementsData[ElementIndex].~ElementType();
 			RelocateConstructItems<ElementType>(ElementsData + ElementIndex, ElementsData + ElementIndex + 1, LastElementIndex - ElementIndex);
-
-			return HashTable.RemoveStable(ElementIndex, KeyHash);
 		}
 		else
 		{
 			const uint32 LastElementHash = KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(ElementsData[LastElementIndex]));
-
+			NextIndex = HashTable.Remove(ElementIndex, KeyHash, LastElementIndex, LastElementHash);
+			
 			MoveByRelocate(ElementsData[ElementIndex], ElementsData[LastElementIndex]);
-
-			return HashTable.Remove(ElementIndex, KeyHash, LastElementIndex, LastElementHash);
 		}
+
+		--this->NumElements;
+
+		return NextIndex;
 	}
 
 	template<typename ComparableKey, bool IsStable = false>
@@ -1559,24 +1562,25 @@ private:
 		checkSlow(this->NumElements > 0);
 		int32 NumRemovedElements = 0;
 
-		const ElementType* ElementsData = GetData();
+		ElementType* ElementsData = GetData();
 		FCompactHashTableView HashTable = GetHashTableView();
 
 		SizeType ElementIndex = HashTable.GetFirst(KeyHash);
 
 		while (ElementIndex != INDEX_NONE)
 		{
+			checkf(ElementIndex >= 0 && ElementIndex < this->NumElements, TEXT("Invalid ElementIndex (%d) passed to UE_TCOMPACT_SET::RemoveByIndexAndHash. NumElements=%d"), ElementIndex, this->NumElements);
 			if (KeyFuncs::Matches(KeyFuncs::GetSetKey(ElementsData[ElementIndex]), Key))
 			{
 				if constexpr (!KeyFuncs::bAllowDuplicateKeys)
 				{
-					RemoveByIndexAndHash<IsStable>(ElementIndex, KeyHash);
+					RemoveByIndexAndHash<IsStable>(ElementIndex, KeyHash, ElementsData, HashTable);
 					// If the hash disallows duplicate keys, we're done removing after the first matched key.
 					return 1;
 				}
 				else
 				{
-					ElementIndex = RemoveByIndexAndHash<IsStable>(ElementIndex, KeyHash);
+					ElementIndex = RemoveByIndexAndHash<IsStable>(ElementIndex, KeyHash, ElementsData, HashTable);
 					NumRemovedElements++;
 				}
 			}
