@@ -493,6 +493,25 @@ TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(
 	return FindModuleInstancesOfClass(*InClass.ToString());
 }
 
+TArray<FName> FModularRigModel::GetSupportedEvents() const
+{
+	TArray<FName> Result;
+	ForEachModule([&Result](const FRigModuleReference* Module) -> bool
+	{
+		FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+		if (AssetReference.IsValid())
+		{
+			TArray<FName> Events = AssetReference.GetSupportedEvents();
+			for (const FName& Event : Events)
+			{
+				Result.AddUnique(Event);
+			}
+		}
+		return true;
+	});
+	return Result;
+}
+
 void FModularRigModel::ForEachModule(TFunction<bool(const FRigModuleReference*)> PerModule, bool bDepthFirst) const
 {
 	if (bDepthFirst)

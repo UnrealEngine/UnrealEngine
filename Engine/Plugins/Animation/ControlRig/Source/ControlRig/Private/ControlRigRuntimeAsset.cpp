@@ -34,6 +34,18 @@ UClass* UControlRigRuntimeAsset::GetRigVMHostClass() const
 	return UControlRig::StaticClass();
 }
 
+void UControlRigRuntimeAsset::UpdateSupportedEventNames()
+{
+	if (IsModularRig())
+	{
+		SupportedEventNames = ModularRigModel.GetSupportedEvents();
+	}
+	else
+	{
+		Super::UpdateSupportedEventNames();
+	}
+}
+
 void UControlRigRuntimeAsset::PostLoad()
 {
 	Super::PostLoad();

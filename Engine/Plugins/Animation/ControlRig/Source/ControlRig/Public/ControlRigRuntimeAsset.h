@@ -90,6 +90,7 @@ public:
 	virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() override { return ShapeLibraries; }
 	virtual TSoftObjectPtr<USkeletalMesh> GetPreviewSkeletalMesh() const override { return PreviewSkeletalMesh; }
 	virtual void SetPreviewSkeletalMesh(TSoftObjectPtr<USkeletalMesh> InMesh) override { PreviewSkeletalMesh = InMesh; }
+	UE_API virtual void UpdateSupportedEventNames() override;
 	
 	virtual void SetCustomThumbnail(FString InThumbnail) { CustomThumbnail = InThumbnail; }
 	virtual FString GetCustomThumbnail() const { return CustomThumbnail; }

@@ -914,19 +914,7 @@ void UModularRig::UpdateSupportedEvents() const
 {
 	SupportedEvents.Reset();
 	const FModularRigModel& Model = GetModularRigModel();
-	Model.ForEachModule([this](const FRigModuleReference* Module) -> bool
-	{
-		FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
-		if (AssetReference.IsValid())
-		{
-			TArray<FName> Events = AssetReference.GetSupportedEvents();
-			for (const FName& Event : Events)
-			{
-				SupportedEvents.AddUnique(Event);
-			}
-		}
-		return true;
-	});
+	SupportedEvents = Model.GetSupportedEvents();
 }
 
 TArray<FString> UModularRig::GetModulePaths() const
