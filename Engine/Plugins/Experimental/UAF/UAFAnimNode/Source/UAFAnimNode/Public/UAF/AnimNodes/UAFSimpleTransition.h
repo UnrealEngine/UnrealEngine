@@ -52,8 +52,8 @@ namespace UE::UAF
 		virtual bool IsComplete() const override;
 
 		// FUAFAnimNode impl
-		virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 	protected:
 		static constexpr int32 SourceChildIndex = 0;
