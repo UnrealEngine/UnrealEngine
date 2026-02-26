@@ -3,6 +3,7 @@
 #include "BlueprintCompilationManager.h"
 
 #include "Async/Async.h"
+#include "Blueprints/BulkNewClassReinstancer.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "BlueprintClassFlagUtils.h"
 #include "BlueprintCompilerExtension.h"
@@ -253,12 +254,21 @@ void ReparentHierarchiesWrapper(const TMap<UClass*, UClass*>& OldToNewMap)
 	FBlueprintCompilationManagerImpl::ReparentHierarchies(OldToNewMap, EReparentClassOptions::ReplaceReferencesToOldClasses);
 }
 
+namespace UE::Private
+{
+	TUniquePtr<IClassReinstancer> CreateBulkNewClassReinstancer(TArray<UClass*>& InOutClasses)
+	{
+		return MakeUnique<FBulkNewClassReinstancer>(InOutClasses);
+	}
+}
+
 FBlueprintCompilationManagerImpl::FBlueprintCompilationManagerImpl()
 {
 	FBlueprintSupport::SetFlushReinstancingQueueFPtr(&FlushReinstancingQueueImplWrapper);
 	FBlueprintSupport::SetFlushCompilationQueueFPtr(&FlushCompilationQueueImplWrapper);
 	FBlueprintSupport::SetClassReparentingFPtr(&ReparentHierarchiesWrapper);
 	bGeneratedClassLayoutReady = true;
+	UE::Private::GCreateClassReinstancerFPtr = &UE::Private::CreateBulkNewClassReinstancer;
 }
 
 FBlueprintCompilationManagerImpl::~FBlueprintCompilationManagerImpl() 
@@ -266,6 +276,8 @@ FBlueprintCompilationManagerImpl::~FBlueprintCompilationManagerImpl()
 	FBlueprintSupport::SetFlushReinstancingQueueFPtr(nullptr);
 	FBlueprintSupport::SetFlushCompilationQueueFPtr(nullptr);
 	FBlueprintSupport::SetClassReparentingFPtr(nullptr);
+	
+	UE::Private::GCreateClassReinstancerFPtr = nullptr;
 }
 
 void FBlueprintCompilationManagerImpl::AddReferencedObjects(FReferenceCollector& Collector)

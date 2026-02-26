@@ -58,6 +58,8 @@ namespace UE::CoreUObject
 
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("STAT_UObjectsStatGroupTester"), STAT_UObjectsStatGroupTester, STATGROUP_UObjects, COREUOBJECT_API);
 
+namespace UE::Private { struct FBulkNewClassReinstancer; }
+
 /** 
  * Low level implementation of UObject, should not be used directly in game code 
  */
@@ -464,6 +466,7 @@ private:
 	ObjectPtr_Private::TNonAccessTrackedObjectPtr<UObject>						OuterPrivate;
 	
 	friend class FBlueprintCompileReinstancer;
+	friend struct UE::Private::FBulkNewClassReinstancer;
 	friend class FContextObjectManager;
 	friend class FDeferredRegistry;
 	friend class FCompiledInObjectRegistry;
