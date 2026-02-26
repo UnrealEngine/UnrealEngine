@@ -46,41 +46,73 @@ struct FAnimNextFactoryParams
 	// Push a trait struct onto the specified stack in the graph builder, initialized to the struct's defaults.
 	// The trait struct forms part of the created instance's 'public interface' if InMapping is 'All'.
 	// If a trait already exists of this type then its values be overriden
-	// Returns self for chaining.
 	template<typename StructType>
-	FAnimNextFactoryParams& AddTraitStruct(UE::UAF::ETraitVariableMapping InMapping, int32 InStackIndex)
+	void AddTraitStruct(UE::UAF::ETraitVariableMapping InMapping, int32 InStackIndex)
 	{
 		TInstancedStruct<FAnimNextTraitSharedData> InstancedStruct;
 		InstancedStruct.InitializeAsScriptStruct(TBaseStructure<StructType>::Get());
 		Builder.AddTraitInstancedStruct(InStackIndex, InMapping, MoveTemp(InstancedStruct));
-		return *this;
+	}
+
+	// Access a trait's struct during initialization (for instance to inject an AnimSequence)
+	template<typename StructType>
+	bool AccessTraitStruct(int32 InStackIndex, TFunctionRef<void(StructType&)> InFunction)
+	{
+		if (!Builder.Stacks.IsValidIndex(InStackIndex))
+		{
+			return false;
+		}
+
+		for (FAnimNextSimpleAnimGraphBuilderTraitDesc& StructData : Builder.Stacks[InStackIndex].TraitDescs)
+		{
+			if (StructData.TraitData.GetScriptStruct() == TBaseStructure<StructType>::Get())
+			{
+				InFunction(StructData.TraitData.GetMutable<StructType>());
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void AddPublicVariablesStructByType(const TObjectPtr<const UScriptStruct>& InStruct)
+	{
+		Builder.AddVariableStruct(InStruct);
+	} 
+
+	// Add a public variables rig VM asset to these params. This will act as part of the public API of the system.
+	// If a asset reference already exists of this type then its values be overriden by virtue of the initializer running later
+	void AddPublicVariablesRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& RigVMAsset)
+	{
+		Builder.AddVariablesRigVMAsset(RigVMAsset);
+	}
+
+	// Add a public shared variables asset to these params. This will act as part of the public API of the system.
+	// If a asset reference already exists of this type then its values be overriden by virtue of the initializer running later
+	void AddPublicVariablesAsset(const TObjectPtr<const UUAFRigVMAsset>& UAFAsset)
+	{
+		Builder.AddVariablesAsset(UAFAsset);
 	}
 
 	// Push a trait struct onto the specified stack in the graph builder, initialized to the supplied value
 	// The trait struct forms part of the created instance's 'public interface' if InMapping is 'All'.
 	// If a trait already exists of this type then its values be overriden
-	// Returns self for chaining.
 	template<typename StructType>
-	FAnimNextFactoryParams& AddTrait(UE::UAF::ETraitVariableMapping InMapping, int32 InStackIndex, const StructType& InValue)
+	void AddTrait(UE::UAF::ETraitVariableMapping InMapping, int32 InStackIndex, const StructType& InValue)
 	{
 		Builder.AddTraitStructView(InStackIndex, InMapping, InValue);
-		return *this;
 	}
 
 	// Add a link between the output of the specified stack and the input stack's child
-	// Returns self for chaining.
-	FAnimNextFactoryParams& AddLink(int32 InOutputStackIndex, int32 InInputStackIndex, int32 InInputTraitIndex, FName InInputChildName)
+	void AddLink(int32 InOutputStackIndex, int32 InInputStackIndex, int32 InInputTraitIndex, FName InInputChildName)
 	{
 		Builder.AddLink(InOutputStackIndex, InInputStackIndex, InInputTraitIndex, InInputChildName);
-		return *this;
 	}
 
 	// Add a variable struct
 	template<typename StructType>
-	FAnimNextFactoryParams& AddVariableStruct()
+	void AddVariableStruct()
 	{
 		Builder.AddVariableStruct(TBaseStructure<StructType>::Get());
-		return *this;
 	}
 
 	// Add a variable mapping between a public variable and a specific trait's latent property
@@ -99,11 +131,10 @@ struct FAnimNextFactoryParams
 
 	// Add a component
 	template<typename ComponentType>
-	FAnimNextFactoryParams& AddComponent()
+	void AddComponent()
 	{
 		static_assert(std::is_base_of_v<FUAFAssetInstanceComponent,  ComponentType>, "Components must derive from FUAFAssetInstanceComponent");
 		Builder.AddComponentStruct(TBaseStructure<ComponentType>::Get());
-		return *this;
 	}
 
 	// Get the builder that these params hold

@@ -32,42 +32,85 @@ struct FUAFSystemFactoryParams
 		return Builder.IsValid();
 	}
 
+	// Access a component struct during initialization
+	template<typename StructType>
+	bool AccessComponentStruct(TFunctionRef<void(StructType&)> InFunction)
+	{
+		for (TInstancedStruct<FUAFAssetInstanceComponent>& StructData : Builder.ComponentStructs)
+		{
+			if (StructData.GetScriptStruct() == TBaseStructure<StructType>::Get())
+			{
+				InFunction(StructData.GetMutable<StructType>());
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Access a variables struct during initialization
+	template<typename StructType>
+	bool AccessVariablesStruct(TFunctionRef<void(StructType&)> InFunction)
+	{
+		for (FInstancedStruct& StructData : Builder.VariablesStructs)
+		{
+			if (StructData.GetScriptStruct() == TBaseStructure<StructType>::Get())
+			{
+				InFunction(StructData.GetMutable<StructType>());
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// Add a public variables struct to these params. This will act as part of the public API of the system.
 	// If a struct already exists of this type then its values be overriden by virtue of the initializer running later
-	// Returns self for chaining.
 	template<typename StructType>
-	FUAFSystemFactoryParams& AddPublicVariablesStruct()
+	void AddPublicVariablesStruct()
 	{
 		FInstancedStruct InstancedStruct(TBaseStructure<StructType>::Get());
 		Builder.AddVariablesInstancedStruct(MoveTemp(InstancedStruct));
-		return *this;
 	}
 
 	// Add a public variables struct to these params. This will act as part of the public API of the system.
 	// If a struct already exists of this type then its values be overriden by virtue of the initializer running later
-	// Returns self for chaining.
 	template<typename StructType>
-	FUAFSystemFactoryParams& AddPublicVariablesStruct(const StructType& InStruct)
+	TStructView<StructType> AddPublicVariablesStruct(const StructType& InStruct)
 	{
-		Builder.AddVariablesStructView(InStruct);
-		return *this;
+		return Builder.AddVariablesStructView(InStruct);
+	}
+
+	void AddPublicVariablesStructByType(const TObjectPtr<const UScriptStruct>& InStruct)
+	{
+		Builder.AddVariablesStruct(InStruct);
+	} 
+
+	// Add a public variables rig VM asset to these params. This will act as part of the public API of the system.
+	// If a asset reference already exists of this type then its values be overriden by virtue of the initializer running later
+	void AddPublicVariablesRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& RigVMAsset)
+	{
+		Builder.AddVariablesRigVMAsset(RigVMAsset);
+	}
+
+	// Add a public shared variables asset to these params. This will act as part of the public API of the system.
+	// If a asset reference already exists of this type then its values be overriden by virtue of the initializer running later
+	void AddPublicVariablesAsset(const TObjectPtr<const UUAFRigVMAsset>& UAFAsset)
+	{
+		Builder.AddVariablesAsset(UAFAsset);
 	}
 
 	template<typename ComponentType>
-	FUAFSystemFactoryParams& AddComponent()
+	void AddComponent()
 	{
 		static_assert(std::is_base_of_v<FUAFAssetInstanceComponent,  ComponentType>, "Components must derive from FUAFAssetInstanceComponent");
 		ComponentType Component;
 		Builder.AddComponentStructView(TConstStructView<FUAFAssetInstanceComponent>(Component));
-		return *this;
 	}
 
 	template<typename ComponentType>
-	FUAFSystemFactoryParams& AddComponent(const ComponentType& InStruct)
+	void AddComponent(const ComponentType& InStruct)
 	{
 		static_assert(std::is_base_of_v<FUAFAssetInstanceComponent,  ComponentType>, "Components must derive from FUAFAssetInstanceComponent");
 		Builder.AddComponentStructView(InStruct);
-		return *this;
 	}
 
 	// Get the builder that these params hold
