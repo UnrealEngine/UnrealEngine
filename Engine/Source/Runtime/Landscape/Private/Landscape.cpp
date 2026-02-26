@@ -3839,6 +3839,12 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Landscape_RenderMergedTextureInternal);
 
+	if (!FApp::CanEverRender())
+	{
+		UE_LOG(LogLandscape, Log, TEXT("RenderMergedTexture : Cannot render anything on landscape (%s) : the app doesn't have a valid rendering device "), *GetFullName());
+		return false;
+	}
+
 	ULandscapeInfo* Info = GetLandscapeInfo();
 	if (Info == nullptr)
 	{

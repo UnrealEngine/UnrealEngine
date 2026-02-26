@@ -83,9 +83,6 @@ public:
 
 private:
 
-	// false if this program instance will never be able to render grass
-	bool CanEverRender() const;
-
 	// false if the world can not currently render the grass (but this may change later, for example if preview modes are modified)
 	bool CanCurrentlyRender() const;
 

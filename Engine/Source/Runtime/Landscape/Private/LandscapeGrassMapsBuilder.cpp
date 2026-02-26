@@ -762,16 +762,10 @@ void FLandscapeGrassMapsBuilder::UnregisterComponent(const ULandscapeComponent* 
 	}
 }
 
-// false if this program instance will never be able to render grass
-bool FLandscapeGrassMapsBuilder::CanEverRender() const
-{
-	return FApp::CanEverRender() && !GUsingNullRHI;
-}
-
 // false if the world can not currently render the grass (but this may change later, for example if preview modes are modified)
 bool FLandscapeGrassMapsBuilder::CanCurrentlyRender() const
 {
-	if (CanEverRender())
+	if (FApp::CanEverRender())
 	{
 		check(World && World->Scene);
 		// GPU scene is required by landscape fixed grid vertex factory
@@ -801,7 +795,7 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 		return;
 	}
 
-	if (!CanEverRender())
+	if (!FApp::CanEverRender())
 	{
 		return; // if we can never ever render, don't bother to do anything here
 	}

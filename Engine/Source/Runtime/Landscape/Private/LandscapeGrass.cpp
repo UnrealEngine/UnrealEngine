@@ -1105,7 +1105,7 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 
 	// Check we can render
 	const UWorld* World = GetWorld();
-	if (GUsingNullRHI || !World || !SceneProxy)
+	if (!CanEverRender() || !World || !SceneProxy)
 	{
 		GRASS_DEBUG_LOG(TEXT("GrassMap No SceneProxy for %s"), *GetName());
 		return false;
