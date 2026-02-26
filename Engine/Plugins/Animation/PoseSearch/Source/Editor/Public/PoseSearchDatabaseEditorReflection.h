@@ -20,15 +20,7 @@ class UPoseSearchDatabaseReflectionBase : public UObject
 	GENERATED_BODY()
 
 public:
-	void SetSourceLink(
-		const TWeakPtr<UE::PoseSearch::FDatabaseAssetTreeNode>& InWeakAssetTreeNode,
-		const TSharedPtr<UE::PoseSearch::SDatabaseAssetTree>& InAssetTreeWidget);
-	
-	virtual bool ApplyChanges() { return false; };
-	
-protected:
-	TWeakPtr<UE::PoseSearch::FDatabaseAssetTreeNode> WeakAssetTreeNode;
-	TSharedPtr<UE::PoseSearch::SDatabaseAssetTree> AssetTreeWidget;
+	int32 SourceAssetIdx = INDEX_NONE;
 };
 
 UCLASS()
@@ -37,10 +29,8 @@ class UPoseSearchDatabaseAnimationAssetReflection : public UPoseSearchDatabaseRe
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Selected Animation Asset")
+	UPROPERTY(Transient, EditAnywhere, Category = "Selected Animation Asset")
 	FPoseSearchDatabaseAnimationAsset DatabaseAnimationAsset;
-	
-	virtual bool ApplyChanges() override;
 };
 
 USTRUCT()

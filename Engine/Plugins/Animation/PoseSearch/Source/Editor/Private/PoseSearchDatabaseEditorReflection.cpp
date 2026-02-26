@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearchDatabaseEditorReflection.h"
-#include "Animation/AnimSequenceBase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearchDatabaseAssetTree.h"
@@ -12,51 +11,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchDatabaseEditorReflection)
 
 #define LOCTEXT_NAMESPACE "UPoseSearchDatabaseReflection"
-
-void UPoseSearchDatabaseReflectionBase::SetSourceLink(
-	const TWeakPtr<UE::PoseSearch::FDatabaseAssetTreeNode>& InWeakAssetTreeNode,
-	const TSharedPtr<UE::PoseSearch::SDatabaseAssetTree>& InAssetTreeWidget)
-{
-	WeakAssetTreeNode = InWeakAssetTreeNode;
-	AssetTreeWidget = InAssetTreeWidget;
-}
-
-bool UPoseSearchDatabaseAnimationAssetReflection::ApplyChanges() 
-{
-	if (UObject* AnimationAsset = DatabaseAnimationAsset.GetAnimationAsset())
-	{
-		if (AnimationAsset->IsA<UAnimSequenceBase>())
-		{
-			const float PlayLength = DatabaseAnimationAsset.GetPlayLength(FVector::ZeroVector);
-			const FFloatInterval ClampedSamplingRange(FMath::Clamp(DatabaseAnimationAsset.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(DatabaseAnimationAsset.SamplingRange.Max, 0.0f, PlayLength));
-			if (ClampedSamplingRange != DatabaseAnimationAsset.SamplingRange)
-			{
-				DatabaseAnimationAsset.SamplingRange = ClampedSamplingRange;
-			}
-		}
-	}
-
-	if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
-	{
-		if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())
-		{
-			UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
-			if (IsValid(Database))
-			{
-				if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAssetPtr = Database->GetDatabaseAnimationAsset(AssetTreeNode->SourceAssetIdx))
-				{
-					if (*DatabaseAnimationAssetPtr != DatabaseAnimationAsset)
-					{
-						Database->SetAnimationAssetAt(DatabaseAnimationAsset, AssetTreeNode->SourceAssetIdx);
-						return true;
-					}
-				}
-			}
-		}
-	}
-
-	return false;
-}
 
 void UPoseSearchDatabaseStatistics::Initialize(const UPoseSearchDatabase* PoseSearchDatabase)
 {
