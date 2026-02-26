@@ -72,7 +72,7 @@ namespace HordeServer
 		/// When multiple machines accidentally connect using the same agent ID (e.g. cloned VMs),
 		/// repeated session mismatches will cause the agent to be automatically disabled.
 		/// </summary>
-		public bool SessionConflictEnabled { get; set; } = true;
+		public bool SessionConflictEnabled { get; set; } = false;
 
 		/// <summary>
 		/// Number of session mismatches within the sliding window required to trigger auto-quarantine

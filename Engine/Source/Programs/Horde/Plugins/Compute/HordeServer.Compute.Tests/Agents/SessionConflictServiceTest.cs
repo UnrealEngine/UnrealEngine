@@ -37,7 +37,7 @@ namespace HordeServer.Tests.Agents
 		[TestMethod]
 		public async Task BelowThreshold_NoQuarantineAsync()
 		{
-			SessionConflictService service = CreateService();
+			SessionConflictService service = CreateService(new ComputeServerConfig { SessionConflictEnabled = true });
 			IAgent agent = await AgentCollection.AddAsync(new CreateAgentOptions(new AgentId("conflict-test-1"), AgentMode.Dedicated, false, ""));
 
 			// Record 2 conflicts (threshold is 3)
@@ -52,7 +52,7 @@ namespace HordeServer.Tests.Agents
 		[TestMethod]
 		public async Task AtThreshold_QuarantinesAgentAsync()
 		{
-			SessionConflictService service = CreateService();
+			SessionConflictService service = CreateService(new ComputeServerConfig { SessionConflictEnabled = true });
 			IAgent agent = await AgentCollection.AddAsync(new CreateAgentOptions(new AgentId("conflict-test-2"), AgentMode.Dedicated, false, ""));
 
 			// Record 3 conflicts (hits threshold)
@@ -72,7 +72,7 @@ namespace HordeServer.Tests.Agents
 		[TestMethod]
 		public async Task WindowExpiry_OldEventsNotCountedAsync()
 		{
-			ComputeServerConfig config = new ComputeServerConfig { SessionConflictWindowSeconds = 300 };
+			ComputeServerConfig config = new ComputeServerConfig { SessionConflictEnabled = true, SessionConflictWindowSeconds = 300 };
 			SessionConflictService service = CreateService(config);
 			IAgent agent = await AgentCollection.AddAsync(new CreateAgentOptions(new AgentId("conflict-test-3"), AgentMode.Dedicated, false, ""));
 
@@ -98,7 +98,7 @@ namespace HordeServer.Tests.Agents
 		[TestMethod]
 		public async Task AlreadyDisabled_IdempotentAsync()
 		{
-			SessionConflictService service = CreateService();
+			SessionConflictService service = CreateService(new ComputeServerConfig { SessionConflictEnabled = true });
 			IAgent agent = await AgentCollection.AddAsync(new CreateAgentOptions(new AgentId("conflict-test-4"), AgentMode.Dedicated, false, ""));
 
 			// Pre-disable the agent with a custom comment

@@ -252,7 +252,9 @@ namespace HordeServer.Tests.Server
 		[TestMethod]
 		public async Task UpdateSession_SessionMismatch_QuarantinesAfterThresholdAsync()
 		{
-			int threshold = ServiceProvider.GetRequiredService<IOptionsSnapshot<ComputeServerConfig>>().Value.SessionConflictThreshold;
+			ComputeServerConfig computeServerConfig = ServiceProvider.GetRequiredService<IOptionsMonitor<ComputeServerConfig>>().CurrentValue;
+			computeServerConfig.SessionConflictEnabled = true;
+			int threshold = computeServerConfig.SessionConflictThreshold;
 			AgentId agentId = new AgentId("conflict-agent");
 			IPAddress callerIp = IPAddress.Parse("10.0.0.1");
 			ServerCallContext adminCtx = ServerCallContextStub.ForAdmin(callerIp);
