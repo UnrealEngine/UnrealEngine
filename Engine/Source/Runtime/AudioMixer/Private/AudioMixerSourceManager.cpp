@@ -1044,7 +1044,7 @@ namespace Audio
 		// Free the mixer source buffer data
 		if (SourceInfo.MixerSourceBuffer.IsValid())
 		{
-			if (AudioMixerCVars::UseRenderScheduler)
+			if (UseRenderScheduler())
 			{
 				RemoveBusPatchDependencies(SourceInfo.MixerSourceBuffer->GetInstanceID());
 			}
@@ -1570,9 +1570,9 @@ namespace Audio
 			SourceInfo.DebugName = InitParams.DebugName;
 #endif 
 
-			if (AudioMixerCVars::UseRenderScheduler)
+			if (UseRenderScheduler())
 			{
-				MixerDevice->GetRenderScheduler().AddStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder), &SourceInfo);
+				GetRenderScheduler().AddStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder), &SourceInfo);
 			}
 
 			AUDIO_MIXER_DEBUG_LOG(SourceId, TEXT("Is initializing"));
@@ -1606,11 +1606,11 @@ namespace Audio
 		{
 			AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
-			if (AudioMixerCVars::UseRenderScheduler)
+			if (UseRenderScheduler())
 			{
 				FSourceInfo& SourceInfo = SourceInfos[SourceId];
 				check(SourceInfo.MixerSourceBuffer.IsValid());
-				MixerDevice->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder));
+				GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder));
 			}
 
 			ReleaseSource(SourceId);
@@ -2870,7 +2870,7 @@ namespace Audio
 			switch (PendingAudioBusConnection->PatchVariant.GetIndex())
 			{
 			case FPendingAudioBusConnection::FPatchVariant::IndexOfType<FPatchInput>():
-				if (AudioMixerCVars::UseRenderScheduler)
+				if (UseRenderScheduler())
 				{
 					const uint32 PlayOrder = PendingAudioBusConnection->WaveInstancePlayOrder;
 					if (PlayOrder != INDEX_NONE)
@@ -2883,7 +2883,7 @@ namespace Audio
 				AudioBusPtr->AddNewPatchInput(PendingAudioBusConnection->PatchVariant.Get<FPatchInput>());
 				break;
 			case FPendingAudioBusConnection::FPatchVariant::IndexOfType<FPatchOutputStrongPtr>():
-				if (AudioMixerCVars::UseRenderScheduler)
+				if (UseRenderScheduler())
 				{
 					const uint32 PlayOrder = PendingAudioBusConnection->WaveInstancePlayOrder;
 					if (PlayOrder != INDEX_NONE)
@@ -2934,7 +2934,7 @@ namespace Audio
 				continue;
 			}
 
-			if (!AudioMixerCVars::UseRenderScheduler)
+			if (!UseRenderScheduler())
 			{
 				AudioBus->Update();
 			}
@@ -2990,7 +2990,7 @@ namespace Audio
 
 	void FMixerSourceManager::AddBusPatchDependency(const uint32 WaveInstancePlayOrder, const FAudioRenderStepId FirstStep, const FAudioRenderStepId SecondStep)
 	{
-		check(AudioMixerCVars::UseRenderScheduler);
+		check(UseRenderScheduler());
 		if (FirstStep.IsValid() && SecondStep.IsValid())
 		{
 			GetRenderScheduler().AddDependency(FirstStep, SecondStep);
@@ -3000,14 +3000,15 @@ namespace Audio
 
 	void FMixerSourceManager::RemoveBusPatchDependencies(const uint32 WaveInstancePlayOrder)
 	{
-		check(AudioMixerCVars::UseRenderScheduler);
+		check(UseRenderScheduler());
 		TArray<TPair<FAudioRenderStepId, FAudioRenderStepId>> Dependencies;
 		BusPatchDependencies.MultiFind(WaveInstancePlayOrder, Dependencies, false);
 		if (!Dependencies.IsEmpty())
 		{
+			FAudioRenderScheduler& Scheduler = GetRenderScheduler();
 			for (TPair<FAudioRenderStepId, FAudioRenderStepId>& Dependency : Dependencies)
 			{
-				GetRenderScheduler().RemoveDependency(Dependency.Get<0>(), Dependency.Get<1>());
+				Scheduler.RemoveDependency(Dependency.Get<0>(), Dependency.Get<1>());
 			}
 			BusPatchDependencies.Remove(WaveInstancePlayOrder);
 		}
@@ -3958,12 +3959,12 @@ namespace Audio
 		// Update pending tasks and release them if they're finished
 		UpdatePendingReleaseData();
 
-		if (AudioMixerCVars::UseRenderScheduler)
+		if (UseRenderScheduler())
 		{
 			ConnectBusPatches();
 
 			RenderThreadPhase = ESourceManagerRenderThreadPhase::RunScheduledRenderSteps;
-			MixerDevice->GetRenderScheduler().RenderBlock(DisableParallelSourceProcessingCvar != 0);
+			GetRenderScheduler().RenderBlock(DisableParallelSourceProcessingCvar != 0);
 		}
 		else
 		{

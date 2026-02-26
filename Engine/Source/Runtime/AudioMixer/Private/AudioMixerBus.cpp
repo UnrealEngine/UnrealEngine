@@ -21,7 +21,7 @@ namespace Audio
 	{
 		SetNumOutputChannels(NumChannels);
 
-		if (AudioMixerCVars::UseRenderScheduler)
+		if (SourceManager->UseRenderScheduler())
 		{
 			SourceManager->GetRenderScheduler().AddStep(FAudioRenderStepId::FromAudioBusKey(BusKey), this);
 		}
@@ -29,7 +29,7 @@ namespace Audio
 
 	FMixerAudioBus::~FMixerAudioBus()
 	{
-		if (AudioMixerCVars::UseRenderScheduler)
+		if (SourceManager->UseRenderScheduler())
 		{
 			SourceManager->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromAudioBusKey(BusKey));
 		}
@@ -49,14 +49,14 @@ namespace Audio
 	void FMixerAudioBus::Update()
 	{
 		// When using the scheduler we flip buffers at the beginning of MixBuffer() instead.
-		check(!AudioMixerCVars::UseRenderScheduler);
+		check(!SourceManager->UseRenderScheduler());
 		CurrentBufferIndex = 1 - CurrentBufferIndex;
 	}
 
 	void FMixerAudioBus::AddInstanceId(const int32 InSourceId, const uint32 WaveInstancePlayOrder, int32 InNumOutputChannels)
 	{
 		InstanceIds.Add(InSourceId);
-		if (AudioMixerCVars::UseRenderScheduler)
+		if (SourceManager->UseRenderScheduler())
 		{
 			// Make sure this bus gets mixed before the source from it gets rendered
 			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromWaveInstancePlayOrder(WaveInstancePlayOrder);
@@ -67,7 +67,7 @@ namespace Audio
 
 	bool FMixerAudioBus::RemoveInstanceId(const int32 InSourceId, const uint32 WaveInstancePlayOrder)
 	{
-		if (InstanceIds.Remove(InSourceId) > 0 && AudioMixerCVars::UseRenderScheduler)
+		if (InstanceIds.Remove(InSourceId) > 0 && SourceManager->UseRenderScheduler())
 		{
 			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromWaveInstancePlayOrder(WaveInstancePlayOrder);
 			const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
@@ -94,7 +94,7 @@ namespace Audio
 		// It's a new source id so just add it
 		AudioBusSends[(int32)BusSendType].Add(InAudioBusSend);
 
-		if (AudioMixerCVars::UseRenderScheduler)
+		if (SourceManager->UseRenderScheduler())
 		{
 			// Make sure the source sending to the bus gets rendered before the bus is mixed
 			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromWaveInstancePlayOrder(InAudioBusSend.WaveInstancePlayOrder);
@@ -112,7 +112,7 @@ namespace Audio
 			// Remove this source id's send
 			if (Sends[i].SourceId == InSourceId)
 			{
-				if (AudioMixerCVars::UseRenderScheduler)
+				if (SourceManager->UseRenderScheduler())
 				{
 					const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromWaveInstancePlayOrder(Sends[i].WaveInstancePlayOrder);
 					const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
@@ -136,7 +136,7 @@ namespace Audio
 		const int32 NumSamples = NumFrames * NumChannels;
 		const int32 NumOutputFrames = SourceManager->GetNumOutputFrames();
 
-		if (AudioMixerCVars::UseRenderScheduler)
+		if (SourceManager->UseRenderScheduler())
 		{
 			CurrentBufferIndex = 1 - CurrentBufferIndex;
 		}
@@ -156,7 +156,7 @@ namespace Audio
 				// If the audio source mixing to this audio bus is itself a source bus, we need to use the previous renderer buffer to avoid infinite recursion.
 				// With the render scheduler we don't need to treat source buses any differently from other sources -- the source bus should already have been
 				//  rendered.
-				if (!AudioMixerCVars::UseRenderScheduler && SourceManager->IsSourceBus(AudioBusSend.SourceId))
+				if (!SourceManager->UseRenderScheduler() && SourceManager->IsSourceBus(AudioBusSend.SourceId))
 				{
 					SourceBufferPtr = SourceManager->GetPreviousSourceBusBuffer(AudioBusSend.SourceId);
 				}

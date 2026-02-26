@@ -366,6 +366,11 @@ namespace Audio
 		// Debug Commands
 		AUDIOMIXER_API void DrawSubmixes(FOutputDevice& InOutput, const TArray<FString>& InArgs) const;
 
+		bool UseRenderScheduler() const
+		{
+			return bUseRenderScheduler;
+		}
+
 		FAudioRenderScheduler& GetRenderScheduler() const
 		{
 			return *RenderScheduler;
@@ -509,6 +514,7 @@ namespace Audio
 
 		/** Scheduler responsible for launching rendering tasks */
 		TUniquePtr<FAudioRenderScheduler> RenderScheduler;
+		bool bUseRenderScheduler = true;
 
 		/** The mixer source manager. Should be cleaned up before the scheduler so dependencies can be removed correctly. */
 		TUniquePtr<FMixerSourceManager> SourceManager;

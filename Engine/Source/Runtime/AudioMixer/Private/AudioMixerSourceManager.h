@@ -328,6 +328,11 @@ namespace Audio
 			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchOutputStrongPtr>(), MoveTemp(PatchOutputStrongPtr)), MoveTemp(AudioBusKey), NumChannels, bIsAutomatic, WaveInstancePlayOrder });
 		}
 
+		bool UseRenderScheduler() const
+		{
+			return MixerDevice->UseRenderScheduler();
+		}
+
 		FAudioRenderScheduler& GetRenderScheduler() const
 		{
 			return MixerDevice->GetRenderScheduler();

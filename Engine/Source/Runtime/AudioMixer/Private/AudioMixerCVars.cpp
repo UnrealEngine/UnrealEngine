@@ -13,7 +13,7 @@ namespace AudioMixerCVars
 	FAutoConsoleVariableRef CVarUseAudioRenderScheduler(
 		TEXT("au.UseRenderScheduler"),
 		UseRenderScheduler,
-		TEXT("Use audio rendering scheduler to handle render dependencies.\n")
+		TEXT("Use audio rendering scheduler to handle render dependencies. Should be set in an ini file or on the command line, as changing this after audio mixer initialization has no effect.\n")
 		TEXT("0: Disabled, 1: Enabled"),
 		ECVF_SaveForNextBoot);
 
@@ -24,10 +24,12 @@ namespace AudioMixerCVars
 		FConsoleCommandDelegate::CreateStatic(
 			[]()
 			{
+				using namespace Audio;
 				FAudioDevice* AudioDevice = GEngine != nullptr ? GEngine->GetMainAudioDeviceRaw() : nullptr;
 				if (AudioDevice != nullptr)
 				{
-					static_cast<Audio::FMixerDevice*>(AudioDevice)->GetRenderScheduler().DumpSteps();
+					FMixerDevice* MixerDevice = static_cast<FMixerDevice*>(AudioDevice);
+					MixerDevice->GetRenderScheduler().DumpSteps();
 				}
 			}
 		)
