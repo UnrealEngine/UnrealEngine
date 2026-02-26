@@ -276,14 +276,29 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 		// Material assignments
 		{
+			// Note that here we only care about finding the materials that are bound for our slot dependencies, and the render context
+			// we provide to this function doesn't affect that all: We'll find the the same bound material prim regardless of which we use.
+			// By passing the universal render context here though, we ensure we *check* for UnrealMaterial prims, but don't actually "resolve"
+			// them to the content path just yet (which is what would happen if we provided the "unreal" render context): We want to just
+			// be pointing at the actual Material prims here, so that our SetSlotMaterialDependencies() correctly points at the material node
+			// we'll produce when handling the prim, depending on the render context schema handlers.
+			//
+			// The only annoyance left is we must provide bForceCheckUnrealMaterialAttribute=true here for backwards compatibility with the
+			// "unrealMaterial" string attribute: There is no Material prim in that case at all (so nothing for the schema handlers to be
+			// invoked on), and if we do not provide the argument we'll fully miss out on these deprecated material bindings.
+			// We can't provide the "unreal" render context for that, because that will cause us to early resolve those bindings to the 
+			// UAsset content paths directly, and as said above we need to be pointing at the prim to let the material schema handlers do that
 			double TimeCode = UsdUtils::GetDefaultTimeCode();
 			const bool bProvideMaterialIndices = false;
+			const pxr::TfToken RenderContext = pxr::UsdShadeTokens->universalRenderContext;
+			const bool bForceCheckUnrealMaterialAttribute = true;
 			UsdUtils::FUsdPrimMaterialAssignmentInfo PrototypeAssignments = UsdUtils::GetPrimMaterialAssignments(
 				MeshPrim,
 				TimeCode,
 				bProvideMaterialIndices,
-				UsdContext.CachedMeshConversionOptions.RenderContext,
-				UsdContext.CachedMeshConversionOptions.MaterialPurpose
+				RenderContext,
+				UsdContext.CachedMeshConversionOptions.MaterialPurpose,
+				bForceCheckUnrealMaterialAttribute
 			);
 
 			if (Info.bInsideLODVariant)
@@ -738,14 +753,19 @@ namespace UE::Interchange::USD
 			if (Prim.IsInstance() || Prim.IsInstanceProxy())
 			{
 				// This is in charge of picking up on collection-based material assignments, as we'll use the instance proxy prim here
+				//
+				// See the large comment on the other call to GetPrimMaterialAssignments, from within FGprimSchemaHandler::OnTranslate()
 				const double TimeCode = UsdUtils::GetDefaultTimeCode();
 				const bool bProvideMaterialIndices = false;
+				const pxr::TfToken RenderContext = pxr::UsdShadeTokens->universalRenderContext;
+				const bool bForceCheckUnrealMaterialAttribute = true;
 				UsdUtils::FUsdPrimMaterialAssignmentInfo InstanceAssignments = UsdUtils::GetPrimMaterialAssignments(
 					Prim,
 					TimeCode,
 					bProvideMaterialIndices,
-					UsdContext.CachedMeshConversionOptions.RenderContext,
-					UsdContext.CachedMeshConversionOptions.MaterialPurpose
+					RenderContext,
+					UsdContext.CachedMeshConversionOptions.MaterialPurpose,
+					bForceCheckUnrealMaterialAttribute
 				);
 
 				SetSlotMaterialDependencies(SceneNode, InstanceAssignments, AccumulatedInfo, UsdContext);

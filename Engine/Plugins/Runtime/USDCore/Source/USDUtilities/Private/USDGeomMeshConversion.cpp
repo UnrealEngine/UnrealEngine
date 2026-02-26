@@ -4212,7 +4212,8 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 	const pxr::UsdTimeCode TimeCode,
 	bool bProvideMaterialIndices,
 	const pxr::TfToken& RenderContext,
-	const pxr::TfToken& MaterialPurpose
+	const pxr::TfToken& MaterialPurpose,
+	bool bForceCheckUnrealMaterialAttribute
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UsdUtils::GetPrimMaterialAssignments);
@@ -4345,9 +4346,12 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 						}
 					}
 				}
+			}
 
-				// Priority 0.1.2: Partitition has an unrealMaterial attribute directly on it
-				if (!bHasAssignment)
+			// Priority 0.1.2: Partitition has an unrealMaterial attribute directly on it
+			if (!bHasAssignment)
+			{
+				if (bForceCheckUnrealMaterialAttribute || RenderContext == UnrealIdentifiers::Unreal)
 				{
 					if (TOptional<FString> UnrealMaterial = FetchFirstUEMaterialFromAttribute(GeomSubsetPrim, TimeCode))
 					{
@@ -4475,9 +4479,12 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 					bHasMainAssignment = true;
 				}
 			}
+		}
 
-			// Priority 1.2: unrealMaterial attribute directly on the prim
-			if (!bHasMainAssignment)
+		// Priority 1.2: unrealMaterial attribute directly on the prim
+		if (!bHasMainAssignment)
+		{
+			if (bForceCheckUnrealMaterialAttribute || RenderContext == UnrealIdentifiers::Unreal)
 			{
 				if (TOptional<FString> UnrealMaterial = FetchFirstUEMaterialFromAttribute(UsdPrim, TimeCode))
 				{

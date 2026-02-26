@@ -413,6 +413,7 @@ namespace UsdUtils
 	 * is false, MaterialIndices on the result Struct will have zero values
 	 * @param RenderContext - Which render context to get the materials for. Defaults to universal.
 	 * @param MaterialPurpose - Which material purpose to use when retrieving material bindings
+	 * @param bForceCheckUnrealMaterialAttribute - Whether to always check the "unrealMaterial" string attribute regardless of render context
 	 * @return Struct containing an array of material assignments, and a corresponding array of material indices for all polygons of the prim,
 	 * matching the ordering of the material assignments.
 	 */
@@ -421,7 +422,8 @@ namespace UsdUtils
 		const pxr::UsdTimeCode TimeCode = pxr::UsdTimeCode::EarliestTime(),
 		bool bProvideMaterialIndices = true,
 		const pxr::TfToken& RenderContext = pxr::UsdShadeTokens->universalRenderContext,
-		const pxr::TfToken& MaterialPurpose = pxr::UsdShadeTokens->allPurpose
+		const pxr::TfToken& MaterialPurpose = pxr::UsdShadeTokens->allPurpose,
+		bool bForceCheckUnrealMaterialAttribute = false
 	);
 
 	/** Returns whether this prim can be interpreted as describing a static mesh with multiple LODs (i.e. if the prim holds the LOD variant set
