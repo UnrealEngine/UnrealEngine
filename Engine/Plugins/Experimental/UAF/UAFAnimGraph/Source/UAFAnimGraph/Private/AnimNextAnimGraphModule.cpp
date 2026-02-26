@@ -153,41 +153,19 @@ void FAnimNextAnimGraphModule::RegisterGraphFactories()
 		Params.AddTraitStruct<FInjectionSiteTraitData>(ETraitVariableMapping::All, 0);
 #if UE_TRACE_ENABLED
 		Params.AddInitializeTask([](const UE::UAF::FInstanceTaskContext& InContext)
-			{
-				InContext.GetAssetInstance().SetDebugName(TEXT("Default Graph Host"));
-			});
+		{
+			InContext.GetAssetInstance().SetDebugName(TEXT("Default Graph Host"));
+		});
 #endif
 		FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_Graph>(
 			MoveTemp(Params),
-			[](const FUAFGraphFactoryAsset_Graph& AssetData, FAnimNextFactoryParams& InOutParams)
+			[](const FUAFGraphFactoryAsset_Graph& AssetData, const FFactoryParamsInitializerContext& InContext)
+			{
+				ensure(InContext.AccessTraitStruct<FInjectionSiteTraitData>(0, [&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 				{
-					ensure(InOutParams.AccessTraitStruct<FInjectionSiteTraitData>(0, [&AssetData, &InOutParams](FInjectionSiteTraitData& InStruct)
-						{
-						InStruct.Graph.Asset = AssetData.AnimationGraph;
-						}));
-
-					if (AssetData.AnimationGraph != nullptr)
-					{
-						InOutParams.AddPublicVariablesAsset(AssetData.AnimationGraph); // Add the graph's own variables
-
-						// Copy all references from the graph to our host so users can set variable on graphs
-						for (const TObjectPtr<const UUAFRigVMAsset>& VariableAsset : AssetData.AnimationGraph->ReferencedVariableAssets)
-						{
-							InOutParams.AddPublicVariablesAsset(VariableAsset);
-						}
-
-						for (const TScriptInterface<const IRigVMRuntimeAssetInterface>& VariableRigVMAsset : AssetData.AnimationGraph->
-						     ReferencedVariableRigVMAssets)
-						{
-							InOutParams.AddPublicVariablesRigVMAsset(VariableRigVMAsset);
-						}
-
-						for (const TObjectPtr<const UScriptStruct>& VariableStruct : AssetData.AnimationGraph->ReferencedVariableStructs)
-						{
-							InOutParams.AddPublicVariablesStructByType(VariableStruct);
-						}
-					}
-				});
+					InStruct.Graph.Asset = AssetData.AnimationGraph;
+				}));
+			});
 	}
 
 	{
@@ -198,9 +176,9 @@ void FAnimNextAnimGraphModule::RegisterGraphFactories()
 
 		FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_Animation>(
 			MoveTemp(Params),
-			[](const FUAFGraphFactoryAsset_Animation& AssetData, FAnimNextFactoryParams& InOutParams)
+			[](const FUAFGraphFactoryAsset_Animation& AssetData, const FFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InOutParams.AccessTraitStruct<FSequencePlayerData>(0, [&AssetData, &InOutParams](FSequencePlayerData& InStruct)
+				ensure(InContext.AccessTraitStruct<FSequencePlayerData>(0, [&AssetData, &InContext](FSequencePlayerData& InStruct)
 				{
 					InStruct.AnimSequence = AssetData.AnimationSequence;
 					InStruct.PlayRate = AssetData.PlayRate;
@@ -217,9 +195,9 @@ void FAnimNextAnimGraphModule::RegisterGraphFactories()
 
 		FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_BlendSpace>(
 			MoveTemp(Params),
-			[](const FUAFGraphFactoryAsset_BlendSpace& AssetData, FAnimNextFactoryParams& InOutParams)
+			[](const FUAFGraphFactoryAsset_BlendSpace& AssetData, const FFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InOutParams.AccessTraitStruct<FBlendSpacePlayerData>(0, [&AssetData, &InOutParams](FBlendSpacePlayerData& InStruct)
+				ensure(InContext.AccessTraitStruct<FBlendSpacePlayerData>(0, [&AssetData, &InContext](FBlendSpacePlayerData& InStruct)
 				{
 					InStruct.BlendSpace = AssetData.BlendSpace;
 					InStruct.XAxisSamplePoint = AssetData.XAxisSamplePoint;
@@ -240,32 +218,12 @@ void FAnimNextAnimGraphModule::RegisterSystemFactories()
 
 		FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_Graph>(
 			MoveTemp(Params),
-			[](const FUAFGraphFactoryAsset_Graph& AssetData, FUAFSystemFactoryParams& Params)
+			[](const FUAFGraphFactoryAsset_Graph& AssetData, const FSystemFactoryParamsInitializerContext& InContext)
 			{
-				ensure(Params.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &Params](FInjectionSiteTraitData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 				{
 					InStruct.Graph.Asset = AssetData.AnimationGraph;
 				}));
-
-					// Add the same variables as the graph has to the system, so public set variable API will function correctly
-					if (AssetData.AnimationGraph != nullptr)
-					{
-						Params.AddPublicVariablesAsset(AssetData.AnimationGraph); // Add the graph's own variables
-						for (const TObjectPtr<const UUAFRigVMAsset>& VariableAsset : AssetData.AnimationGraph->ReferencedVariableAssets)
-						{
-							Params.AddPublicVariablesAsset(VariableAsset);
-						}
-
-						for (const TScriptInterface<const IRigVMRuntimeAssetInterface>& VariableRigVMAsset : AssetData.AnimationGraph->ReferencedVariableRigVMAssets)
-						{
-							Params.AddPublicVariablesRigVMAsset(VariableRigVMAsset);
-						}
-
-						for (const TObjectPtr<const UScriptStruct>& VariableStruct : AssetData.AnimationGraph->ReferencedVariableStructs)
-						{
-							Params.AddPublicVariablesStructByType(VariableStruct);
-						}
-					}
 			});
 	}
 
@@ -278,14 +236,14 @@ void FAnimNextAnimGraphModule::RegisterSystemFactories()
 
 		FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_Animation>(
 			MoveTemp(Params),
-			[](const FUAFGraphFactoryAsset_Animation& AssetData, FUAFSystemFactoryParams& InOutParams)
+			[](const FUAFGraphFactoryAsset_Animation& AssetData, const FSystemFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InOutParams.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InOutParams](FInjectionSiteTraitData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 				{
 					InStruct.Graph.Asset = AssetData.AnimationSequence;
 				}));
 
-				ensure(InOutParams.AccessVariablesStruct<FSequencePlayerData>([&AssetData, &InOutParams](FSequencePlayerData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FSequencePlayerData>([&AssetData, &InContext](FSequencePlayerData& InStruct)
 				{
 					InStruct.AnimSequence = AssetData.AnimationSequence;
 					InStruct.LoopMode = AssetData.LoopMode;
@@ -304,14 +262,14 @@ void FAnimNextAnimGraphModule::RegisterSystemFactories()
 
 		FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_BlendSpace>(
 			MoveTemp(Params),
-			[](const FUAFGraphFactoryAsset_BlendSpace& AssetData, FUAFSystemFactoryParams& InOutParams)
+			[](const FUAFGraphFactoryAsset_BlendSpace& AssetData, const FSystemFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InOutParams.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InOutParams](FInjectionSiteTraitData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 				{
 					InStruct.Graph.Asset = AssetData.BlendSpace;
 				}));
 
-				ensure(InOutParams.AccessVariablesStruct<FBlendSpacePlayerData>([&AssetData, &InOutParams](FBlendSpacePlayerData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FBlendSpacePlayerData>([&AssetData, &InContext](FBlendSpacePlayerData& InStruct)
 				{
 					InStruct.BlendSpace = AssetData.BlendSpace;
 				}));

@@ -2,7 +2,6 @@
 
 #include "Factory/UAFSimpleSystemBuilder.h"
 
-#include "AnimNextRigVMAsset.h"
 #include "Factory/SystemBuilderContext.h"
 #include "UAFAssetInstanceComponent.h"
 #include "Hash/xxhash.h"
@@ -24,9 +23,6 @@ bool FUAFSimpleSystemBuilder::Build(UE::UAF::FSystemBuilderContext& InContext) c
 	{
 		InContext.VariableStructs.Add(VariablesStruct.GetScriptStruct());
 	}
-
-	InContext.ReferencedVariableAssets.Append(ReferencedVariableAssets);
-	InContext.ReferencedVariableRigVMAssets.Append(ReferencedVariableRigVMAssets);
 
 	return true;
 }
@@ -115,40 +111,6 @@ void FUAFSimpleSystemBuilder::AddVariablesStructView(FConstStructView InStructVi
 	InvalidateKey();
 }
 
-void FUAFSimpleSystemBuilder::AddVariablesStruct(const TObjectPtr<const UScriptStruct>& InScriptStruct)
-{
-	using namespace UE::UAF;
-
-	auto FindExistingStruct = [&InScriptStruct](const FInstancedStruct& InExistingStruct)
-		{
-			return InScriptStruct == InExistingStruct.GetScriptStruct();
-		};
-
-	if (FInstancedStruct* ExistingStruct = VariablesStructs.FindByPredicate(FindExistingStruct))
-	{
-		// Already added: nothing to do
-		return;
-	}
-
-	FInstancedStruct DefaultInstance;
-	DefaultInstance.InitializeAs(InScriptStruct);
-	VariablesStructs.Emplace(DefaultInstance);
-	
-	InvalidateKey();
-}
-
-void FUAFSimpleSystemBuilder::AddVariablesRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& RigVMAssetInterface)
-{
-	ReferencedVariableRigVMAssets.Add(RigVMAssetInterface);
-	InvalidateKey();
-}
-
-void FUAFSimpleSystemBuilder::AddVariablesAsset(const TObjectPtr<const UUAFRigVMAsset>& UAFAsset)
-{
-	ReferencedVariableAssets.Add(UAFAsset);
-	InvalidateKey();
-}
-
 uint64 FUAFSimpleSystemBuilder::RecalculateKey() const
 {
 	FXxHash64Builder Hash;
@@ -167,22 +129,6 @@ uint64 FUAFSimpleSystemBuilder::RecalculateKey() const
 	{
 		const UScriptStruct* Struct = VariablesStruct.GetScriptStruct();
 		Hash.Update(&Struct, sizeof(Struct));
-	}
-
-	const int32 NumReferencedVariableAssets = ReferencedVariableAssets.Num();
-	Hash.Update(&NumReferencedVariableAssets, sizeof(NumReferencedVariableAssets));
-	for (TObjectPtr<const UUAFRigVMAsset> ReferencedVariableAsset : ReferencedVariableAssets)
-	{
-		uint64 ObjHash = GetTypeHash(ReferencedVariableAsset);
-		Hash.Update(&ObjHash, sizeof(ObjHash));
-	}
-
-	const int32 NumReferencedVariableRigVMAssets = ReferencedVariableRigVMAssets.Num();
-	Hash.Update(&NumReferencedVariableRigVMAssets, sizeof(NumReferencedVariableRigVMAssets));
-	for (const TScriptInterface<const IRigVMRuntimeAssetInterface>& ReferencedVariableRigVMAsset : ReferencedVariableRigVMAssets)
-	{
-		uint64 ObjHash = GetTypeHash(ReferencedVariableRigVMAsset);
-		Hash.Update(&ObjHash, sizeof(ObjHash));
 	}
 
 	return Hash.Finalize().Hash;

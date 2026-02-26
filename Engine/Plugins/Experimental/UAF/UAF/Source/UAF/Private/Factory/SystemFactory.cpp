@@ -79,7 +79,11 @@ FUAFSystemFactoryParams FSystemFactory::GetDefaultParamsForAsset(TConstStructVie
 	{
 		if (ParamsTask->Value)
 		{
-			ParamsTask->Value(Asset, ParamsCopy);
+			FSystemFactoryParamsInitializerContext Context;
+			Context.AssetData = Asset;
+			Context.ComponentStructs = ParamsCopy.Builder.ComponentStructs;
+			Context.VariablesStructs = ParamsCopy.Builder.VariablesStructs;
+			ParamsTask->Value(Context);
 		}
 	}
 	return ParamsCopy;

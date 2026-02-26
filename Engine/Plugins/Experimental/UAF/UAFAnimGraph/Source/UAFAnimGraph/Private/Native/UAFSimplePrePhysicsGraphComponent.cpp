@@ -10,7 +10,6 @@
 #include "Script/UAFScriptContextData.h"
 #include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "Module/ModuleTaskContext.h"
-#include "Variables/RigUnit_CopyModuleProxyVariables.h"
 
 TConstArrayView<UE::UAF::FScriptEventInfo> FUAFSimplePrePhysicsGraphComponent::GetScriptEvents()
 {
@@ -36,8 +35,6 @@ void FUAFSimplePrePhysicsGraphComponent::PrePhysics(TStructView<FUAFScriptCompon
 
 		FScopedExecuteContextData ScopedExecuteContextData(Context, InContextData);
 		const int32 LOD = -1;
-
-		FRigUnit_CopyModuleProxyVariables::StaticExecute(Context);
 
 		FRigUnit_AnimNextRunAnimationGraph_v2::StaticExecute(
 			Context,

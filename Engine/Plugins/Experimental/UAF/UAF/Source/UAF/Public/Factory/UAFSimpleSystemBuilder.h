@@ -8,8 +8,6 @@
 
 #define UE_API UAF_API
 
-class UUAFRigVMAsset;
-class IRigVMRuntimeAssetInterface;
 struct FUAFSimpleSystemBuilder;
 struct FUAFSystemFactoryParams;
 struct FUAFAssetInstanceComponent;
@@ -28,12 +26,6 @@ struct FUAFSimpleSystemBuilder : public FUAFSystemBuilder
 	UE_API void AddVariablesInstancedStruct(FInstancedStruct&& InInstancedStruct);
 	UE_API void AddVariablesStructView(FConstStructView InStructView);
 
-	// Add a struct by type, initializing to default
-	UE_API void AddVariablesStruct(const TObjectPtr<const UScriptStruct>& InScriptStruct);
-
-	UE_API void AddVariablesRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& RigVMAssetInterface);
-	UE_API void AddVariablesAsset(const TObjectPtr<const UUAFRigVMAsset>& UAFAsset);
-
 	// Add a component struct to this builder
 	UE_API void AddComponentInstancedStruct(TInstancedStruct<FUAFAssetInstanceComponent>&& InInstancedStruct);
 	UE_API void AddComponentStructView(TConstStructView<FUAFAssetInstanceComponent> InStructView);
@@ -49,8 +41,6 @@ struct FUAFSimpleSystemBuilder : public FUAFSystemBuilder
 	{
 		ComponentStructs.Empty();
 		VariablesStructs.Empty();
-		ReferencedVariableRigVMAssets.Empty();
-		ReferencedVariableAssets.Empty();
 	}
 
 private:
@@ -68,14 +58,6 @@ private:
 	// The structs we used to generate the system's variables
 	UPROPERTY()
 	TArray<FInstancedStruct> VariablesStructs;
-
-	// All the IRigVMRuntimeAssetInterface whose variables we will reference/instance at runtime
-	UPROPERTY()
-	TArray<TScriptInterface<const IRigVMRuntimeAssetInterface>> ReferencedVariableRigVMAssets;
-
-	// All the assets whose variables we will reference/instance at runtime
-	UPROPERTY()
-	TArray<TObjectPtr<const UUAFRigVMAsset>> ReferencedVariableAssets;
 };
 
 #undef UE_API

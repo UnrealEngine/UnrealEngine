@@ -42,9 +42,6 @@ const UUAFAnimGraph* FAnimGraphBuilderContext::Build()
 			AnimationGraph->Components.Add(MoveTemp(ComponentInstance));
 		}
 
-		AnimationGraph->ReferencedVariableRigVMAssets = ReferencedVariableRigVMAssets.Array();
-		AnimationGraph->ReferencedVariableAssets = ReferencedVariableAssets.Array();
-
 		// Clear async flag to make the object visible to GC
 		(void)AnimationGraph->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 

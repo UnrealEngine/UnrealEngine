@@ -45,7 +45,6 @@ public:
 	virtual TArray<FRigVMExternalVariable> GetExternalVariables() override { return GetDefaultObject<URigVMHost>()->GetExternalVariables(); }
 	virtual const UStruct* GetVariablesStruct() override { return this; }
 	virtual uint8* GetVariablesMemory() override { return reinterpret_cast<uint8*>(GetDefaultObject()); }
-	virtual const uint8* GetVariablesMemory() const override { return reinterpret_cast<const uint8*>(GetDefaultObject()); }
 	virtual FProperty* FindGeneratedPropertyByName(const FName& InName) override { return FindPropertyByName(InName); }
 	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override { return GetDefaultObject<URigVMHost>()->VMRuntimeSettings;}
 	virtual FRigVMVariant& GetAssetVariant() override { return AssetVariant; }

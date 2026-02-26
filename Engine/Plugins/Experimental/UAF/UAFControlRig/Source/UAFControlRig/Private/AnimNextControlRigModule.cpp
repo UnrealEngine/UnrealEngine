@@ -66,25 +66,21 @@ void FAnimNextControlRigModule::ShutdownModule()
 
 void FAnimNextControlRigModule::RegisterGraphFactories() const
 {
-	FAnimNextFactoryParams Params;
-	Params.AddTraitStruct<FControlRigTraitSharedData>(ETraitVariableMapping::All, 0);
 
-	FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig>(
+	{
+		FAnimNextFactoryParams Params;
+		Params.AddTraitStruct<FControlRigTraitSharedData>(ETraitVariableMapping::All, 0);
+
+		FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig>(
 		MoveTemp(Params),
-		[](const FUAFGraphFactoryAsset_ControlRig& AssetData, FAnimNextFactoryParams& InOutParams)
+		[](TConstStructView<FUAFGraphFactoryAsset_ControlRig> AssetData, const FFactoryParamsInitializerContext& InContext)
+		{
+			ensure(InContext.AccessTraitStruct<FControlRigTraitSharedData>(0, [&AssetData, &InContext](FControlRigTraitSharedData& InStruct)
 			{
-				ensure(
-					InOutParams.AccessTraitStruct<FControlRigTraitSharedData>(0, [&AssetData, &InOutParams](FControlRigTraitSharedData& InStruct)
-						{
-						InStruct.ControlRigClass = AssetData.ControlRigClass;
-						}));
-
-				// Add control rig variables to public api for the graph
-				if (AssetData.ControlRigClass != nullptr)
-				{
-					InOutParams.AddPublicVariablesRigVMAsset(AssetData.ControlRigClass);
-				}
-			});
+				InStruct.ControlRigClass = AssetData.Get().ControlRigClass;
+			}));
+		});
+	}
 }
 
 void FAnimNextControlRigModule::RegisterSystemFactories() const
@@ -98,22 +94,17 @@ void FAnimNextControlRigModule::RegisterSystemFactories() const
 		// Register for cooked asset
 		FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig>(
 			MoveTemp(Params),
-			[](const FUAFGraphFactoryAsset_ControlRig& AssetData, FUAFSystemFactoryParams& Params)
+			[](const FUAFGraphFactoryAsset_ControlRig& AssetData, const FSystemFactoryParamsInitializerContext& InContext)
 				{
-					ensure(Params.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &Params](FInjectionSiteTraitData& InStruct)
+					ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 						{
 							InStruct.Graph.Asset = AssetData.ControlRigClass;
 						}));
 
-					ensure(Params.AccessVariablesStruct<FControlRigTraitSharedData>([&AssetData, &Params](FControlRigTraitSharedData& InStruct)
+					ensure(InContext.AccessVariablesStruct<FControlRigTraitSharedData>([&AssetData, &InContext](FControlRigTraitSharedData& InStruct)
 						{
 							InStruct.ControlRigClass = AssetData.ControlRigClass;
 						}));
-
-					if (AssetData.ControlRigClass != nullptr)
-					{
-						Params.AddPublicVariablesRigVMAsset(AssetData.ControlRigClass);
-					}
 				});
 	}
 }

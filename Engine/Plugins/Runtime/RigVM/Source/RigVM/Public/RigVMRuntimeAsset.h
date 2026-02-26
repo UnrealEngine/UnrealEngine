@@ -67,7 +67,6 @@ public:
 	virtual TArray<FRigVMExternalVariable> GetExternalVariables() = 0;
 	virtual const UStruct* GetVariablesStruct() = 0;
 	virtual uint8* GetVariablesMemory() = 0;
-	virtual const uint8* GetVariablesMemory() const = 0;
 	virtual FProperty* FindGeneratedPropertyByName(const FName& InName) = 0;
 	virtual const FProperty* FindGeneratedPropertyByName(const FName& InName) const { return const_cast<IRigVMRuntimeAssetInterface*>(this)->FindGeneratedPropertyByName(InName); }
 	
@@ -120,7 +119,6 @@ protected:
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariables() override;
 	virtual const UStruct* GetVariablesStruct() override { return Variables.GetPropertyBagStruct(); }
 	virtual uint8* GetVariablesMemory() override { return Variables.GetMutableValue().GetMemory(); }
-	virtual const uint8* GetVariablesMemory() const override { return Variables.GetValue().GetMemory(); }
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const;
 	UE_API virtual FRigVMGraphVariableDescription FindAssetVariable(const FName& InName) const;

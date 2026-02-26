@@ -9,7 +9,6 @@
 
 #define UE_API UAFANIMGRAPH_API
 
-class IRigVMRuntimeAssetInterface;
 struct FAnimNextTraitSharedData;
 struct FAnimNextSimpleAnimGraphBuilder;
 class FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
@@ -19,6 +18,7 @@ struct FUAFAssetDataTests;
 
 namespace UE::UAF
 {
+struct FFactoryParamsInitializerContext;
 struct FAnimGraphFactory;
 };
 
@@ -74,6 +74,7 @@ struct FAnimNextSimpleAnimGraphBuilderTraitDesc
 private:
 	friend UE::UAF::FAnimGraphFactory;
 	friend FAnimNextSimpleAnimGraphBuilder;
+	friend UE::UAF::FFactoryParamsInitializerContext;
 	friend FAnimNextFactoryParams;
 	friend FUAFAssetDataTests;
 	friend FAnimNextGraphInstanceTaskInstanceData;	// For old data upgrade
@@ -136,9 +137,6 @@ struct FAnimNextSimpleAnimGraphBuilder : public FAnimNextAnimGraphBuilder
 	// Add a variable struct
 	UE_API void AddVariableStruct(const UScriptStruct* InStruct);
 
-	UE_API void AddVariablesRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& RigVMAssetInterface);
-	UE_API void AddVariablesAsset(const TObjectPtr<const UUAFRigVMAsset>& UAFAsset);
-
 	// Add a component struct to this builder
 	UE_API void AddComponentStruct(const UScriptStruct* InStruct);
 
@@ -158,10 +156,6 @@ struct FAnimNextSimpleAnimGraphBuilder : public FAnimNextAnimGraphBuilder
 	void Reset()
 	{
 		Stacks.Empty();
-		VariableStructs.Empty();
-		ComponentStructs.Empty();
-		ReferencedVariableRigVMAssets.Empty();
-		ReferencedVariableAssets.Empty();
 	}
 
 private:
@@ -194,14 +188,6 @@ private:
 	// The structs we used to generate the graph's components
 	UPROPERTY()
 	TArray<TObjectPtr<const UScriptStruct>> ComponentStructs;
-
-	// All the IRigVMRuntimeAssetInterface whose variables we will reference/instance at runtime
-	UPROPERTY()
-	TArray<TScriptInterface<const IRigVMRuntimeAssetInterface>> ReferencedVariableRigVMAssets;
-
-	// All the assets whose variables we will reference/instance at runtime
-	UPROPERTY()
-	TArray<TObjectPtr<const UUAFRigVMAsset>> ReferencedVariableAssets;
 };
 
 #undef UE_API

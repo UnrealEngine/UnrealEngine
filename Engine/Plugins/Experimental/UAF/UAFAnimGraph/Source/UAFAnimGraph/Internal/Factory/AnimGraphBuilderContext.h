@@ -6,8 +6,6 @@
 #include "TraitCore/EntryPointHandle.h"
 #include "TraitCore/TraitWriter.h"
 
-class IRigVMRuntimeAssetInterface;
-class UUAFRigVMAsset;
 class UUAFAnimGraph;
 class FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 
@@ -40,12 +38,6 @@ public:
 
 	// Component structs used to communicate with the graph instance
 	TArray<const UScriptStruct*> ComponentStructs;
-
-	// All the IRigVMRuntimeAssetInterface whose variables we will reference/instance at runtime
-	TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>> ReferencedVariableRigVMAssets;
-
-	// All the assets whose variables we will reference/instance at runtime
-	TSet<TObjectPtr<const UUAFRigVMAsset>> ReferencedVariableAssets;
 };
 
 }

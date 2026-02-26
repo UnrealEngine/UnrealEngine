@@ -120,7 +120,10 @@ FAnimNextFactoryParams FAnimGraphFactory::GetDefaultParamsForAsset(FGraphAssetHa
 
 		if (ParamsTask->Value)
 		{
-			ParamsTask->Value(Asset, ParamsCopy);
+			FFactoryParamsInitializerContext Context;
+			Context.TraitDescs = TraitDescs;
+			Context.AssetData = Asset;
+			ParamsTask->Value(Context);
 		}
 	}
 	return ParamsCopy;
@@ -144,7 +147,10 @@ void FAnimGraphFactory::InitializeDefaultParamsForAsset(FGraphAssetHandleConstVi
 		
 		if (ParamsTask->Value)
 		{
-			ParamsTask->Value(Asset, InOutParams);
+			FFactoryParamsInitializerContext Context;
+			Context.TraitDescs = TraitDescs;
+			Context.AssetData = Asset;
+			ParamsTask->Value(Context);
 		}
 	}
 }
