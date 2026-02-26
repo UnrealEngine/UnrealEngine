@@ -583,7 +583,10 @@ void UStateTreeEditorMode::HandleModelBringBindingPathToFocus(const UStateTreeSt
 			for (int32 Idx = InStartIndex; Idx < Indirections.Num(); ++Idx)
 			{
 				const FPropertyBindingPathIndirection& Indirection = Indirections[Idx];
-				OutHighlightPath.AddProperty(FPropertyInfo(const_cast<FProperty*>(Indirection.GetProperty()), Indirection.GetArrayIndex()));
+				if (FProperty* Property = const_cast<FProperty*>(Indirection.GetProperty()))
+				{
+					OutHighlightPath.AddProperty(FPropertyInfo(Property, Indirection.GetArrayIndex()));
+				}
 			}
 		};
 

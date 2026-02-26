@@ -322,6 +322,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			{
 				OutIndirections.Reset();
 			}
+			else
+			{
+				// A binding path Foo.Bar.X becomes invalid when variable X doesn't exist anymore. Add a dummy indirection to indicate the segment index of X.
+				FPropertyBindingPathIndirection& DummyIndirection = OutIndirections.Emplace_GetRef();
+				DummyIndirection.PathSegmentIndex = Segment.GetIndex();
+			}
 
 			return false;
 		}
@@ -403,6 +409,14 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			if (bResetIndirectionsIfFailed)
 			{
 				OutIndirections.Reset();
+			}
+			else
+			{
+				// A binding path Foo.Bar.X becomes invalid when variable X doesn't exist anymore. Add a dummy indirection to indicate the container struct Bar even X is invalid.
+				FPropertyBindingPathIndirection& DummyIndirection = OutIndirections.Emplace_GetRef();
+				DummyIndirection.ContainerStruct = CurrentStruct;
+				DummyIndirection.ContainerAddress = CurrentAddress;
+				DummyIndirection.PathSegmentIndex = Segment.GetIndex();
 			}
 
 			return false;
