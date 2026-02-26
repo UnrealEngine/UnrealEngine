@@ -154,7 +154,7 @@ void UExternalRpcRegistrationComponent::RegisterHttpCallback(FName RouteName, co
 }
 bool UExternalRpcRegistrationComponent::HttpUpdateIpOnListener(FString TargetName, FString NewIP)
 {
-#if WITH_RPC_REGISTRY
+#if WITH_RPC_REGISTRY && !PLATFORM_WINDOWS
 	if (TargetName == TEXT("") || NewIP == TEXT(""))
 	{
 		// We don't have a listener.
