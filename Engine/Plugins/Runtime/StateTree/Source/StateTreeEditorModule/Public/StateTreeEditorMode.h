@@ -93,7 +93,9 @@ protected:
 	friend class FStateTreeEditorModeToolkit;
 
 protected:
+	UE_DEPRECATED(5.8, "UStateTree::IsEditorDataDirty")
 	uint32 EditorDataHash = 0;
+	UE_DEPRECATED(5.8, "UStateTree::CompileStatus")
 	bool bLastCompileSucceeded = true;
 	bool bForceAssetDetailViewToRefresh = false;
 

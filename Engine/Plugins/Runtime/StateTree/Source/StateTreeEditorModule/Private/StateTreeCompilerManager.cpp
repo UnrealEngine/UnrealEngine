@@ -241,7 +241,6 @@ private:
 	int32 CompileWithQueue_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log);
 	int32 CompileWithQueueImpl_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log, TSet<TNotNull<const UStateTree*>>& ProcessedAssets);
 	void CompileStateTree_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log);
-	void ConditionalResetLastCompilationHash(TNotNull<UStateTree*> StateTree) const;
 	bool AllowQueuedCompilation(TNotNull<UStateTree*> StateTree) const;
 
 	void HandleStateTreeCooking(TNotNull<UStateTree*> StateTree);
@@ -316,20 +315,11 @@ bool FCompilerManagerImpl::CompilePublicSynchronously(TNotNull<UStateTree*> Stat
 
 	UStateTreeEditingSubsystem::ValidateStateTree(StateTree);
 
-	StateTree->CompileStatus = UStateTree::ECompileStatus::PublicDirty;
+	StateTree->CompileStatus = UStateTree::ECompileStatus::Public;
 
 	FStateTreeCompilerLog Log;
 	FStateTreeCompiler Compiler(Log);
-	const bool bResult = Compiler.CompilePublic(StateTree);
-	if (bResult)
-	{
-		check(StateTree->CompileStatus == UStateTree::ECompileStatus::InternalDirty);
-
-		// Queue the internal steps
-		UE::TScopeLock _(QueueLock);
-		AddToQueue_AnyThread(StateTree);
-	}
-	return bResult;
+	return Compiler.CompilePublic(StateTree);
 }
 
 bool FCompilerManagerImpl::CompileInternalSynchronously(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log)
@@ -355,17 +345,8 @@ TOptional<bool> FCompilerManagerImpl::CompileIfNeededSynchronously(TNotNull<USta
 {
 	check(IsInGameThread() || IsInAsyncLoadingThread());
 
-	if (StateTree->CompileStatus == UStateTree::ECompileStatus::PublicDirty
-		|| StateTree->CompileStatus == UStateTree::ECompileStatus::InternalDirty)
+	if (StateTree->IsEditorDataDirty())
 	{
-		// The last compilation failed and we are trying to compile again with the same data (nothing changed). Do not compile.
-		//The user should trigger the compilation manually from the editor.
-		const uint32 CurrentHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
-		if (CurrentHash == StateTree->LastCompilationEditorDataHash)
-		{
-			return {};
-		}
-
 		FStateTreeCompilerLog Log;
 		const bool bResult = CompileInternalSynchronously(StateTree, Log);
 		return TOptional<bool>(bResult);
@@ -422,7 +403,15 @@ void FCompilerManagerImpl::QueueForCompilation(TNotNull<UStateTree*> StateTree)
 	//They might be compiled via CompileIfNeededSynchronously on a worker thread.
 	if (bCanQueueCompilation && AllowQueuedCompilation(StateTree))
 	{
-		CompilePublicSynchronously(StateTree);
+		const bool bCompiled = CompilePublicSynchronously(StateTree);
+		if (bCompiled)
+		{
+			check(StateTree->CompileStatus == UStateTree::ECompileStatus::Internal);
+
+			// Queue the internal steps
+			UE::TScopeLock _(QueueLock);
+			AddToQueue_AnyThread(StateTree);
+		}
 	}
 	else
 	{
@@ -449,18 +438,6 @@ void FCompilerManagerImpl::FlushCompilationQueue()
 		CompileWithQueue_AnyThread(StateTree, Log);
 	}
 	bPushedBatchOnGameThread_AnyThread = !DirtyAssets_AnyThread.IsEmpty();
-}
-
-void FCompilerManagerImpl::ConditionalResetLastCompilationHash(TNotNull<UStateTree*> StateTree) const
-{
-	if (StateTree->CompileStatus == UStateTree::ECompileStatus::PublicDirty
-		|| StateTree->CompileStatus == UStateTree::ECompileStatus::InternalDirty)
-	{
-		// The last compilation failed.
-		//In CompileIfNeededSynchronously, it will trigger a compilation only if the hash has also changed.
-		//Reset the LastCompilationEditorDataHash, to trigger a new compilation.
-		StateTree->LastCompilationEditorDataHash = 0;
-	}
 }
 
 bool FCompilerManagerImpl::AllowQueuedCompilation(TNotNull<UStateTree*> StateTree) const
@@ -565,20 +542,23 @@ int32 FCompilerManagerImpl::CompileWithQueueImpl_AnyThread(TNotNull<UStateTree*>
 		const TSet<UStateTree*> Dependencies = GatherStateTreeDependencies_AnyThread(StateTree);
 		for (UStateTree* Dependency : Dependencies)
 		{
-			if (ProcessedAssets.Contains(Dependency))
+			if (Dependency->IsEditorDataDirty())
 			{
-				UE_LOG(LogStateTree, Warning, TEXT("Circular dependency detected while processing %s and %s."), *StateTree->GetFullName(), *Dependency->GetFullName());
-			}
-			else
-			{
-				const int32 DirtyAssetsIndex = DirtyAssets_AnyThread.IndexOfByKey(TObjectKey<UStateTree>(Dependency));
-				if (DirtyAssetsIndex != INDEX_NONE)
+				if (ProcessedAssets.Contains(Dependency))
 				{
-					DirtyAssets_AnyThread.RemoveAtSwap(DirtyAssetsIndex, EAllowShrinking::No);
+					UE_LOG(LogStateTree, Warning, TEXT("Circular dependency detected while processing %s and %s."), *StateTree->GetFullName(), *Dependency->GetFullName());
+				}
+				else
+				{
+					const int32 DirtyAssetsIndex = DirtyAssets_AnyThread.IndexOfByKey(TObjectKey<UStateTree>(Dependency));
+					if (DirtyAssetsIndex != INDEX_NONE)
+					{
+						DirtyAssets_AnyThread.RemoveAtSwap(DirtyAssetsIndex, EAllowShrinking::No);
 
-					FStateTreeCompilerLog NewLog;
-					ProcessedAssets.Add(Dependency);
-					CompiledStateTreeCount += CompileWithQueueImpl_AnyThread(Dependency, NewLog, ProcessedAssets);
+						FStateTreeCompilerLog NewLog;
+						ProcessedAssets.Add(Dependency);
+						CompiledStateTreeCount += CompileWithQueueImpl_AnyThread(Dependency, NewLog, ProcessedAssets);
+					}
 				}
 			}
 		}
@@ -595,7 +575,6 @@ void FCompilerManagerImpl::CompileStateTree_AnyThread(TNotNull<UStateTree*> Stat
 	const bool bCompilationResult = Compiler.Compile(StateTree);
 
 	const uint32 NewHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
-	StateTree->LastCompilationEditorDataHash = NewHash;
 	checkf(StateTree->LastCompiledEditorDataHash == 0, TEXT("The compilation has to reset the statetree data. Including the hash value."));
 
 	if (bCompilationResult)
@@ -706,18 +685,38 @@ void FCompilerManagerImpl::UpdateEditorBindingsIfNeeded(TSet<const UStruct*>& In
 
 void FCompilerManagerImpl::HandleStateTreeCooking(TNotNull<UStateTree*> StateTree)
 {
-	switch (StateTree->CompileStatus)
+	if (StateTree->IsEditorDataDirty())
 	{
-		case UStateTree::ECompileStatus::PublicDirty:
-		case UStateTree::ECompileStatus::InternalDirty:
+		switch (StateTree->CompileStatus)
+		{
+		case UStateTree::ECompileStatus::Public:
+		case UStateTree::ECompileStatus::Internal:
+		case UStateTree::ECompileStatus::Executable:
 		{
 			FStateTreeCompilerLog Log;
 			CompileInternalSynchronously(StateTree, Log);
 			break;
 		}
-		case UStateTree::ECompileStatus::LinkDirty:
+		case UStateTree::ECompileStatus::Link:
 			std::ignore = StateTree->Link();
 			break;
+		}
+	}
+	else
+	{
+		// Data that is not dirty and requests a compilation should not need a new compilation.
+		//The last Link failed.
+		//Since we are cooking, compile again and report the errors for the build machine to report the errors.
+		if (StateTree->CompileStatus == UStateTree::ECompileStatus::Link)
+		{
+
+			std::ignore = StateTree->Link();
+		}
+		else if (StateTree->CompileStatus != UStateTree::ECompileStatus::Executable)
+		{
+			FStateTreeCompilerLog Log;
+			CompileInternalSynchronously(StateTree, Log);
+		}
 	}
 
 	if (StateTree->CompileStatus != UStateTree::ECompileStatus::Executable)
@@ -797,29 +796,8 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 
 		for (UStateTree* StateTree : StateTreeToLink)
 		{
-			ConditionalResetLastCompilationHash(StateTree);
 			if (!StateTree->Link())
 			{
-				//If the task modification make it not linkable, then we need to recompile the asset.
-				bool bModifyPublic = true;
-				const TObjectKey<UStateTree> StateTreeKey = StateTree;
-				if (TSharedPtr<FStateTreeDependencies>* FoundDependencies = StateTreeToDependencies.Find(StateTreeKey))
-				{
-					bModifyPublic = false;
-					for (const FStateTreeDependencies::FItem& Dependency : (*FoundDependencies)->Dependencies)
-					{
-						if (StructsToBeReplacedAsKey.Contains(Dependency.Key))
-						{
-							if (EnumHasAnyFlags(Dependency.Type, FStateTreeDependencies::EDependencyType::DT_Public))
-							{
-								bModifyPublic = true;
-								break;
-							}
-						}
-					}
-				}
-
-				StateTree->MarkAsModified(bModifyPublic);
 				UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
 			}
 		}
@@ -830,6 +808,14 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 		{
 			UStateTree* StateTree = *It;
 			check(!StateTree->HasAnyFlags(RF_ClassDefaultObject));
+
+			// If the asset is not linked yet (or has failed), no need to link.
+			if (StateTree->CompileStatus != UStateTree::ECompileStatus::Executable
+				&& StateTree->CompileStatus != UStateTree::ECompileStatus::Link)
+			{
+				continue;
+			}
+
 			bool bShouldRelink = false;
 
 			// Relink if one of the out of date objects got reinstanced.
@@ -846,12 +832,6 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 						}
 					}
 				}
-			}
-
-			// If the asset is not linked yet (or has failed), no need to link.
-			if (!bShouldRelink && StateTree->CompileStatus != UStateTree::ECompileStatus::Executable)
-			{
-				continue;
 			}
 
 			// Relink only if the reinstantiated object belongs to this asset,
@@ -875,7 +855,6 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 
 			if (bShouldRelink)
 			{
-				ConditionalResetLastCompilationHash(StateTree);
 				if (!StateTree->Link())
 				{
 					UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
@@ -910,7 +889,6 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 
 		for (UStateTree* StateTree : StateTreeToLink)
 		{
-			ConditionalResetLastCompilationHash(StateTree);
 			if (!StateTree->Link())
 			{
 				UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
@@ -924,7 +902,6 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 			UStateTree* StateTree = *It;
 			if (StateTree->PropertyBindings.ContainsAnyStruct(Structs))
 			{
-				ConditionalResetLastCompilationHash(StateTree);
 				if (!StateTree->Link())
 				{
 					UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Struct reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());

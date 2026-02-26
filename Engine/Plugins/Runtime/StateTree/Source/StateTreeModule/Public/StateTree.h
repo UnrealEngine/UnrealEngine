@@ -187,8 +187,11 @@ public:
 	/** @return The global parameters of the state tree. Global parameter values can be overridden at runtime by the execution context. */
 	UE_API FConstStructView GetDefaultGlobalParameters() const;
 
-	/** @return true if the tree asset can be used at runtime. */
-	UE_API bool IsReadyToRun() const;
+	/**
+	 * @return true if the tree asset can be used at runtime.
+	 * @note the asset can be in the compilation queue. This will make sure it is up to date.
+	 */
+	[[nodiscard]] UE_API bool IsReadyToRun() const;
 
 	/** @return schema that was used to compile the StateTree. */
 	const UStateTreeSchema* GetSchema() const
@@ -334,11 +337,17 @@ public:
 	UE_API void ResetCompiled();
 
 	/**
-	 * Mark the StateTree asset dirty.
+	 * Mark the state tree dirty.
 	 * It will require the StateTree to be compiled before it can be used.
 	 * @param bPubliclyModified Whether to also mark the public dependency dirty. It will affect the other asset that references the StateTree asset.
 	 */
 	UE_API void MarkAsModified(bool bPubliclyModified);
+
+	/** @return whether the state tree asset is dirty and needs to be compiled. */
+	[[nodiscard]] UE_API bool IsEditorDataDirty() const;
+
+	/** Compile the state tree if the editor data as changed since the last compilation. */
+	UE_API void CompileIfChanged();
 
 	/** Calculates runtime memory usage for different sections of the tree. */
 	UE_API TArray<FStateTreeMemoryUsage> CalculateEstimatedMemoryUsage() const;
@@ -348,9 +357,6 @@ public:
 	void OnPreBeginPIE(const bool bIsSimulating)
 	{
 	}
-
-	/** Compile the state trees if the editor hash data as changed since the last compilation. */
-	UE_API void CompileIfChanged();
 
 	/** The expected result of GetAssetSavedVersion. If the values do not match, the UI will suggest saving the asset. */
 	UE_API static const int32 LatestCustomAssetSavedVersion;
@@ -570,16 +576,36 @@ private:
 
 	enum class ECompileStatus : uint8
 	{
-		PublicDirty,		// The exported dependencies need to be compiled. 
-		InternalDirty,		// The public compiled and the internal dependencies need to be compiled.
-		LinkDirty,			// Compiled and not yet link.
-		Executable,			// Compiled and ready to use.
+		Public,			// The exported dependencies need to be compiled. 
+		Internal,		// The public compiled and the internal dependencies need to be compiled.
+		Link,			// Compiled and not yet link.
+		Executable,		// Compiled and ready to use.
 	};
-	ECompileStatus CompileStatus = ECompileStatus::LinkDirty;
+	/**
+	 * The current state of the asset.
+	 * The compilation could have failed or is pending (in the compiler queue).
+	 * This is different from EditorDataDirtyStatus.
+	 * The compilation/link could have failed but the data didn't change since the last compilation/link.
+	 */
+	ECompileStatus CompileStatus = ECompileStatus::Link;
 
 #if WITH_EDITORONLY_DATA
-	/** The hash during the last compilation. Valid whether the compilation succeeded or failed. */
-	uint32 LastCompilationEditorDataHash = 0;
+	enum class EDirtyStatus : uint8
+	{
+		Public,			// Publicly produced dependencies changed since the last compilation.
+		Internal,		// Internal/Private nodes/properties changed since the last compilation.
+						//A new task is considered a modification.
+						//A property value changed on a task is considered a modification.
+						//A BP task that added a property is not considered a modification. It wouldn't affect the compilation result.
+		Link,			// Internal/Private dependencies that have a binding changed since the last compilation.
+						//A BP task that removed a property and that property had a binding is not considered a modification.
+		None			// Nothing changed since the last compilation.
+	};
+	/**
+	 * Whether the editor data dirtied since the last compilation.
+	 * After a compilation (success or failure), the dirty status returns to none.
+	 */
+	EDirtyStatus EditorDataDirtyStatus = EDirtyStatus::None;
 #endif
 
 	/** True if any global task is a transition task. */

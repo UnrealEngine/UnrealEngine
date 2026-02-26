@@ -375,7 +375,8 @@ void UStateTree::ResetCompiled()
 	
 	ResetLinked();
 
-	CompileStatus = ECompileStatus::PublicDirty;
+	CompileStatus = ECompileStatus::Public;
+	EditorDataDirtyStatus = EDirtyStatus::Public;
 	LastCompiledEditorDataHash = 0;
 
 	// Remove objects created from last compilation.
@@ -397,9 +398,21 @@ void UStateTree::ResetCompiled()
 	}
 }
 
+bool UStateTree::IsEditorDataDirty() const
+{
+	return EditorDataDirtyStatus != EDirtyStatus::None;
+}
+
 void UStateTree::MarkAsModified(const bool bPubliclyModified)
 {
-	CompileStatus = bPubliclyModified ? ECompileStatus::PublicDirty : ECompileStatus::InternalDirty;
+	if (bPubliclyModified)
+	{
+		EditorDataDirtyStatus = EDirtyStatus::Public;
+	}
+	else if (EditorDataDirtyStatus != EDirtyStatus::Public)
+	{
+		EditorDataDirtyStatus = EDirtyStatus::Internal;
+	}
 }
 
 void UStateTree::PreSave(FObjectPreSaveContext Context)
@@ -553,7 +566,7 @@ void UStateTree::PostLoad()
 	}
 
 	// Request a link
-	CompileStatus = ECompileStatus::LinkDirty;
+	CompileStatus = ECompileStatus::Link;
 
 #if WITH_EDITOR
 	if (EditorData)
@@ -567,11 +580,14 @@ void UStateTree::PostLoad()
 	// Request a compilation (can be async or sync).
 	UE::StateTree::Delegates::Private::OnStateTreeAssetLoaded.ExecuteIfBound(this);
 
-	if (CompileStatus == ECompileStatus::LinkDirty && LastCompiledEditorDataHash != 0)
+	// The OnStateTreeAssetLoaded can trigger a compilation. That would also trigger a Link()
+	// Only Link() if no compilation occurs.
+	// LastCompiledEditorDataHash is only set if a compilation is valid. A valid compilation set CompileStatus to Executable.
+	if (CompileStatus == ECompileStatus::Link && LastCompiledEditorDataHash != 0)
 	{
 		if (!Link())
 		{
-			UE_CLOG(CompileStatus == ECompileStatus::LinkDirty, LogStateTree, Warning, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetPathName());
+			UE_CLOG(CompileStatus == ECompileStatus::Link, LogStateTree, Warning, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetPathName());
 		}
 	}
 }
@@ -623,8 +639,14 @@ void UStateTree::ResetLinked()
 {
 	if (CompileStatus == ECompileStatus::Executable)
 	{
-		CompileStatus = ECompileStatus::LinkDirty;
+		CompileStatus = ECompileStatus::Link;
 	}
+#if WITH_EDITOR
+	if (EditorDataDirtyStatus == EDirtyStatus::None)
+	{
+		EditorDataDirtyStatus = EDirtyStatus::Link;
+	}
+#endif
 
 	ExternalDataDescs.Reset();
 
@@ -783,7 +805,7 @@ bool UStateTree::ValidateInstanceData()
 
 bool UStateTree::Link()
 {
-	if (CompileStatus == ECompileStatus::PublicDirty || CompileStatus == ECompileStatus::InternalDirty)
+	if (CompileStatus == ECompileStatus::Public || CompileStatus == ECompileStatus::Internal)
 	{
 		return false;
 	}
@@ -907,6 +929,12 @@ bool UStateTree::Link()
 
 	// Link succeeded, setup tree to be ready to run
 	CompileStatus = ECompileStatus::Executable;
+#if WITH_EDITOR
+	if (EditorDataDirtyStatus == EDirtyStatus::Link)
+	{
+		EditorDataDirtyStatus = EDirtyStatus::None;
+	}
+#endif
 	
 	return true;
 }
@@ -1570,9 +1598,7 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 
 void UStateTree::CompileIfChanged()
 {
-	// Same check are in the compiler manager. But do it here also as a quick optimization.
-	if (CompileStatus == UStateTree::ECompileStatus::PublicDirty
-		|| CompileStatus == UStateTree::ECompileStatus::InternalDirty)
+	if (IsEditorDataDirty())
 	{
 		UE::StateTree::Delegates::Private::OnCompileIfChanged.ExecuteIfBound(this);
 	}

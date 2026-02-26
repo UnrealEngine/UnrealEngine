@@ -840,21 +840,11 @@ void FStateTreeViewModel::RefreshDebuggerBreakpoints()
 void FStateTreeViewModel::NotifyAssetChangedExternally() const
 {
 	OnAssetChanged.Broadcast();
-
-	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
-	}
 }
 
 void FStateTreeViewModel::NotifyStatesChangedExternally(const TSet<UStateTreeState*>& ChangedStates, const FPropertyChangedEvent& PropertyChangedEvent) const
 {
 	OnStatesChanged.Broadcast(ChangedStates, PropertyChangedEvent);
-
-	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
-	}
 }
 
 TArray<TObjectPtr<UStateTreeState>>* FStateTreeViewModel::GetSubTrees() const
@@ -959,11 +949,21 @@ void FStateTreeViewModel::PostUndo(bool bSuccess)
 {
 	// TODO: see if we can narrow this down.
 	NotifyAssetChangedExternally();
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::PostRedo(bool bSuccess)
 {
 	NotifyAssetChangedExternally();
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::ClearSelection()
@@ -1728,6 +1728,11 @@ void FStateTreeViewModel::RenameState(UStateTreeState* State, FName NewName)
 	FProperty* NameProperty = FindFProperty<FProperty>(UStateTreeState::StaticClass(), GET_MEMBER_NAME_CHECKED(UStateTreeState, Name));
 	FPropertyChangedEvent PropertyChangedEvent(NameProperty, EPropertyChangeType::ValueSet);
 	NotifyStatesChangedExternally(AffectedStates, PropertyChangedEvent);
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::RemoveSelectedStates()
@@ -2045,6 +2050,10 @@ void FStateTreeViewModel::SetSelectedStatesEnabled(const bool bEnable)
 		}
 
 		NotifyAssetChangedExternally();
+		if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+		{
+			UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+		}
 	}
 }
 

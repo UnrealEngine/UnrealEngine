@@ -434,13 +434,13 @@ void UStateTreeEditorMode::Compile()
 	}
 	
 	FStateTreeCompilerLog Log;
-	bLastCompileSucceeded = UStateTreeEditingSubsystem::CompileStateTree(StateTree, Log);
+	const bool bCompileSucceeded = UStateTreeEditingSubsystem::CompileStateTree(StateTree, Log);
 
 	if (TSharedPtr<IMessageLogListing> Listing = GetMessageLogListing())
-	{					
+	{
 		Log.AppendToLog(Listing.Get());
 
-		if (!bLastCompileSucceeded)
+		if (!bCompileSucceeded)
 		{
 			// Show log
 			ShowCompilerTab();
@@ -450,7 +450,7 @@ void UStateTreeEditorMode::Compile()
 
 	const UStateTreeEditorSettings* Settings = GetMutableDefault<UStateTreeEditorSettings>();
 	const bool bShouldSaveOnCompile = ((Settings->SaveOnCompile == EStateTreeSaveOnCompile::Always)
-									|| ((Settings->SaveOnCompile == EStateTreeSaveOnCompile::SuccessOnly) && bLastCompileSucceeded));
+									|| ((Settings->SaveOnCompile == EStateTreeSaveOnCompile::SuccessOnly) && bCompileSucceeded));
 
 	if (bShouldSaveOnCompile)
 	{
@@ -964,7 +964,11 @@ void UStateTreeEditorMode::UpdateAsset()
 	}
 
 	UStateTreeEditingSubsystem::ValidateStateTree(StateTree);
-	EditorDataHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
+	const uint32 CurrentEditorDataHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
+	if (CurrentEditorDataHash != StateTree->LastCompiledEditorDataHash)
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 }
 
 TSharedPtr<IDetailsView> UStateTreeEditorMode::GetDetailsView() const
@@ -1077,6 +1081,7 @@ void UStateTreeEditorMode::OnSelectionFinishedChangingProperties(const FProperty
 			{
 				StateTreeEditingSubsystem->FindOrAddViewModel(GetStateTree())->NotifyStatesChangedExternally(ChangedStates, PropertyChangedEvent);
 				UpdateAsset();
+				UStateTreeEditingSubsystem::MarkAsModified(GetStateTree());
 			}
 		}
 	}

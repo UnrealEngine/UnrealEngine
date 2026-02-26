@@ -219,16 +219,13 @@ FSlateIcon FStateTreeEditorModeToolkit::GetCompileStatusImage() const
 		UStateTree* StateTree = EditorMode->GetStateTree();
 		if (StateTree)
 		{
-			const bool bCompiledDataResetDuringLoad = StateTree->LastCompiledEditorDataHash == EditorMode->EditorDataHash && !StateTree->IsReadyToRun();
-
-			if (!EditorMode->bLastCompileSucceeded || bCompiledDataResetDuringLoad)
-			{
-				return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
-			}
-
-			if (StateTree->LastCompiledEditorDataHash != EditorMode->EditorDataHash)
+			if (StateTree->IsEditorDataDirty())
 			{
 				return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+			}
+			else if (!StateTree->IsReadyToRun())
+			{
+				return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
 			}
 
 			return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusGood);

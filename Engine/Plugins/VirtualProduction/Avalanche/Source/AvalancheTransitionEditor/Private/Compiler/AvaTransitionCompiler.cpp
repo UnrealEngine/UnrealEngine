@@ -140,7 +140,6 @@ FSlateIcon FAvaTransitionCompiler::GetCompileStatusIcon() const
 	static const FName CompileStatusUnknown("Blueprint.CompileStatus.Overlay.Unknown");
 	static const FName CompileStatusError("Blueprint.CompileStatus.Overlay.Error");
 	static const FName CompileStatusGood("Blueprint.CompileStatus.Overlay.Good");
-	static const FName CompileStatusWarning("Blueprint.CompileStatus.Overlay.Warning");
 
 	UAvaTransitionTree* TransitionTree = TransitionTreeWeak.Get();
 	if (!TransitionTree)
@@ -148,16 +147,13 @@ FSlateIcon FAvaTransitionCompiler::GetCompileStatusIcon() const
 		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
 	}
 
-	const bool bCompiledDataResetDuringLoad = TransitionTree->LastCompiledEditorDataHash == EditorDataHash && !TransitionTree->IsReadyToRun();
-
-	if (!bLastCompileSucceeded || bCompiledDataResetDuringLoad)
-	{
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
-	}
-
-	if (TransitionTree->LastCompiledEditorDataHash != EditorDataHash)
+	if (TransitionTree->IsEditorDataDirty())
 	{
 		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+	}
+	else if (!TransitionTree->IsReadyToRun())
+	{
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
 	}
 
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusGood);
