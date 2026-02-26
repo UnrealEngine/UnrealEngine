@@ -4,6 +4,7 @@
 #include "NetPredictionTestWorld.h"
 #include "NetworkPredictionDriver.h"
 #include "NetworkPredictionProxy.h"
+#include "NetworkPredictionSerialization.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -51,6 +52,11 @@ private:
 // This case includes a repro for UE-170936, disabled until it's fixed.
 TEST_CASE("NetworkPrediction interpolation mode, one simulated proxy", "[possession]")
 {
+	// Disabling time dilation for this test since it dynamically affects how far ahead the client gets. Restored at end.
+	const bool bDefaultEnableTimeDilation = NetworkPredictionCVars::EnableTimeDilation->GetBool();
+	NetworkPredictionCVars::EnableTimeDilation->Set(false);
+	ON_SCOPE_EXIT{ NetworkPredictionCVars::EnableTimeDilation->Set(bDefaultEnableTimeDilation); };
+
 	UNetworkPredictionSettingsObject* Settings = NewObject<UNetworkPredictionSettingsObject>();
 	Settings->Settings.SimulatedProxyNetworkLOD = ENetworkLOD::Interpolated;
 
