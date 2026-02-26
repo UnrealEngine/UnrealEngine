@@ -44,8 +44,9 @@ namespace UE::Landscape
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InHeightPatch)
 			SHADER_PARAMETER_SAMPLER(SamplerState, InHeightPatchSampler)
-			SHADER_PARAMETER(FMatrix44f, InHeightmapToPatch)
-			SHADER_PARAMETER(FMatrix44f, InHeightmapTextureTransformToUV)
+			SHADER_PARAMETER(FMatrix44f, InHeightmapToPatchUV)
+			// InHeightmapToPatchUV matrix with the source texture transform (world space or relative) applied
+			SHADER_PARAMETER(FMatrix44f, InHeightmapToPatchUVTransform)
 			// Value in patch that corresponds to the landscape mid value, which is our "0 height".
 			SHADER_PARAMETER(float, InZeroInEncoding)
 			// Scale to apply to source values relative to the value that represents 0 height.
@@ -68,7 +69,8 @@ namespace UE::Landscape
 			SHADER_PARAMETER(uint32, InAlphaMode)
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InHeightPatchAlphaTexture)
 			SHADER_PARAMETER(uint32, InAlphaTextureChannel)
-			SHADER_PARAMETER(FMatrix44f, InAlphaTextureTransformToUV)
+			// InHeightmapToPatchUV matrix with the alpha source texture transform (world space or relative) applied
+			SHADER_PARAMETER(FMatrix44f, InHeightmapAlphaToPatchUVTransform)
 			// Assigned edit layer's heightmap alpha range [-1, 1]
 			SHADER_PARAMETER(float, InEditLayerHeightmapAlpha)
 
@@ -186,8 +188,9 @@ namespace UE::Landscape
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InWeightPatch)
 			SHADER_PARAMETER_SAMPLER(SamplerState, InWeightPatchSampler)
-			SHADER_PARAMETER(FMatrix44f, InWeightmapToPatch)
-			SHADER_PARAMETER(FMatrix44f, InWeightmapTextureTransformToUV)
+			SHADER_PARAMETER(FMatrix44f, InWeightmapToPatchUV)
+			// InWeightmapToPatchUV matrix with the source texture transform (world space or relative) applied
+			SHADER_PARAMETER(FMatrix44f, InWeightmapToPatchUVTransform)
 			// Amount of the patch edge to not apply in UV space. Generally set to 0.5/Dimensions to avoid applying
 			// the edge half-pixels.
 			SHADER_PARAMETER(FVector2f, InEdgeUVDeadBorder)
@@ -204,7 +207,8 @@ namespace UE::Landscape
 			SHADER_PARAMETER(uint32, InAlphaMode)
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InWeightPatchAlphaTexture)
 			SHADER_PARAMETER(uint32, InAlphaTextureChannel)
-			SHADER_PARAMETER(FMatrix44f, InAlphaTextureTransformToUV)
+			// InWeightmapToPatchUV matrix with the alpha source texture transform (world space or relative) applied
+			SHADER_PARAMETER(FMatrix44f, InWeightmapAlphaToPatchUVTransform)
 			// Assigned edit layer's weightmap alpha range [0, 1]
 			SHADER_PARAMETER(float, InEditLayerWeightmapAlpha)
 

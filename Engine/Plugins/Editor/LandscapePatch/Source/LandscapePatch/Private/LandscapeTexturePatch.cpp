@@ -195,20 +195,46 @@ namespace LandscapeTexturePatchLocals
 	}
 }
 
-FMatrix44d FLandscapeTexturePatchTextureTransform::GetTransformToUV(const FTransform& PatchToWorldIn, const FVector2f& PatchWorldDimensionsIn) const
+FMatrix44d FLandscapeTexturePatchTextureTransform::GetTransformAsMatrix(const FTransform& PatchToWorldIn, const FVector2f& PatchWorldDimensionsIn) const
 {
-	// Calculate UV transforms: Scale (relative or world), Offset, and Rotation. Shader applies transformation to patch UV before sampling
-	// Scale is relative to local UV space unless bUseWorldSpaceScale is enabled. PatchWorldDimensions = PatchUnscaledSize * PatchScale
-	FVector UVOffset = FVector(Offset.X, Offset.Y, 0.0);
-	
+	const FVector PatchWorldScale = PatchToWorldIn.GetScale3D();
+	const FVector2f ScaledPatchDimensions = PatchWorldDimensionsIn * FVector2f(PatchWorldScale.X, PatchWorldScale.Y);
+
 	// Clamp scale to avoid divide by zero
 	const double ScaleX = FMath::Abs(Scale.X) < SMALL_NUMBER ? FMath::FloatSelect(Scale.X, 1.0, -1.0) * SMALL_NUMBER : Scale.X;
 	const double ScaleY = FMath::Abs(Scale.Y) < SMALL_NUMBER ? FMath::FloatSelect(Scale.Y, 1.0, -1.0) * SMALL_NUMBER : Scale.Y;
-	FVector UVRelativeScale = FVector(1.0 / ScaleX, 1.0 / ScaleY, 1.0);
-	const FVector PatchWorldScale = PatchToWorldIn.GetScale3D();
-	FVector2f UVWorldScale = (PatchWorldDimensionsIn * FVector2f(PatchWorldScale.X, PatchWorldScale.Y)) / FVector2f(ScaleX, ScaleY);
 
-	return FTransform(FRotator(0.0, Rotation, 0.0), UVOffset, bUseWorldSpaceScale ? FVector(UVWorldScale.X, UVWorldScale.Y, 1.0) : UVRelativeScale).ToMatrixWithScale();
+	// Offset may be in [0, 1] range or in world units
+	FVector UVOffset = FVector(Offset.X, Offset.Y, 0.0);
+
+	// Both world/relative sampling support local and world scaling factors
+	if (bUseWorldPositionSampling)
+	{
+		// Return WorldtoTexture matrix
+		const FVector UVWorldScale = FVector(ScaleX, ScaleY, 1.0);
+		const FVector UVRelativeScale = FVector(ScaledPatchDimensions.X * ScaleX, ScaledPatchDimensions.Y * ScaleY, 1.0);
+
+		// Add half the texture UV tiling scale to center the texture around origin. Scale will be in [0, 1] range or world units
+		UVOffset += FVector(ScaleX / 2, ScaleY / 2, 0);
+
+		// By default the transform is in world units. When using relative scale, multiply by the patch dimensions to get the offset in relative UV space
+		if (!bUseWorldSpaceScale)
+		{
+			UVOffset *= FVector(ScaledPatchDimensions.X, ScaledPatchDimensions.Y, 0);
+		}
+
+		const FTransform TextureUVToWorld = FTransform(FRotator(0, Rotation, 0), UVOffset, bUseWorldSpaceScale ? UVWorldScale : UVRelativeScale);
+		// Return a WorldToTextureUV matrix
+		return TextureUVToWorld.ToInverseMatrixWithScale();
+	}
+	else
+	{
+		// This matrix is used to apply a rotation, offset, scale to the patch's UVs
+		FVector UVRelativeScale = FVector(1.0 / ScaleX, 1.0 / ScaleY, 1.0);
+		FVector2f UVWorldScale = ScaledPatchDimensions / FVector2f(ScaleX, ScaleY);
+
+		return FTransform(FRotator(0.0, Rotation, 0.0), UVOffset, bUseWorldSpaceScale ? FVector(UVWorldScale.X, UVWorldScale.Y, 1.0) : UVRelativeScale).ToMatrixWithScale();
+	}
 }
 
 UTextureRenderTarget2D* FLandscapeTexturePatchAlphaSettings::GetAlphaRenderTarget(UObject* InOuter, bool bAlwaysMarkDirty/*=true*/)
@@ -725,9 +751,10 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 }
 
 void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHeightmapToWorldIn,
-	const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn, const FLandscapeTexturePatchTextureTransform& SourceTextureUVTransformIn,
-	FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchOut, FMatrix44f& SourceTextureTransformToUVOut, FIntRect& DestinationBoundsOut,
-	FVector2f& EdgeUVDeadBorderOut, float& FalloffWorldMarginOut) const
+	const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn,
+	const FLandscapeTexturePatchTextureTransform& SourceTextureTransformIn, const FLandscapeTexturePatchTextureTransform& AlphaTextureTransformIn,
+	FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchUVOut, FMatrix44f& HeightmapToPatchUVTransformOut,
+	FMatrix44f& HeightmapAlphaToPatchUVTransformOut, FIntRect& DestinationBoundsOut, FVector2f& EdgeUVDeadBorderOut, float& FalloffWorldMarginOut) const
 {
 	using namespace LandscapeTexturePatchLocals;
 
@@ -748,10 +775,39 @@ void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHe
 	// In unreal, matrix composition is done by multiplying the subsequent ones on the right, and the result
 	// is transpose of what our shader will expect (because unreal right multiplies vectors by matrices).
 	FMatrix44d LandscapeToPatchUVTransposed = LandscapeToWorld * WorldToPatch * PatchLocalToUVs;
-	HeightmapToPatchOut = static_cast<FMatrix44f>(LandscapeToPatchUVTransposed.GetTransposed());
+	HeightmapToPatchUVOut = static_cast<FMatrix44f>(LandscapeToPatchUVTransposed.GetTransposed());
 
-	SourceTextureTransformToUVOut = static_cast<FMatrix44f>(SourceTextureUVTransformIn.GetTransformToUV(PatchToWorldOut, PatchWorldDimensionsOut));
-	
+	// The shader uses HeightmapToPatchUV matrix to map SVPos (batched merge texture space) to the [0, 1] UV space. This is useful for applying falloff along the patch edges
+	// The transformed matrices apply the source texture's transform (Scale, Offset, Rotation) to use custom texture sampling within the patch bounds (UV tiling)
+	if (SourceTextureTransformIn.bUseWorldPositionSampling)
+	{
+		// World space matrix transform : LandscapeHeightmapToWorldIn * WorldToTexture
+		const FMatrix44d WorldToTextureUV = SourceTextureTransformIn.GetTransformAsMatrix(PatchToWorldOut, PatchWorldDimensionsOut);
+		const FMatrix44d HeightmapToTextureUV = LandscapeToWorld * WorldToTextureUV;
+		HeightmapToPatchUVTransformOut = static_cast<FMatrix44f>(HeightmapToTextureUV.GetTransposed());
+	}
+	else
+	{
+		// Relative space matrix transform : LandscapeToPatchUVTransposed is the default PatchUV space (based on patch's bounds) 
+		const FMatrix44d LandscapeToTransformPatchUV = LandscapeToPatchUVTransposed * SourceTextureTransformIn.GetTransformAsMatrix(PatchToWorldOut, PatchWorldDimensionsOut);
+		HeightmapToPatchUVTransformOut = static_cast<FMatrix44f>(LandscapeToTransformPatchUV.GetTransposed());
+	}
+
+	// Build the alpha texture transformed matrix
+	if (AlphaTextureTransformIn.bUseWorldPositionSampling)
+	{
+		// World space matrix transform : LandscapeHeightmapToWorldIn * WorldToTexture
+		const FMatrix44d WorldToAlphaTextureUV = AlphaTextureTransformIn.GetTransformAsMatrix(PatchToWorldOut, PatchWorldDimensionsOut);
+		const FMatrix44d HeightmapAlphaToTextureUV = LandscapeToWorld * WorldToAlphaTextureUV;
+		HeightmapAlphaToPatchUVTransformOut = static_cast<FMatrix44f>(HeightmapAlphaToTextureUV.GetTransposed());
+	}
+	else
+	{
+		// Relative space matrix transform : LandscapeToPatchUVTransposed is the default PatchUV space (based on patch's bounds) 
+		const FMatrix44d LandscapeToTransformPatchAlphaUV = LandscapeToPatchUVTransposed * AlphaTextureTransformIn.GetTransformAsMatrix(PatchToWorldOut, PatchWorldDimensionsOut);
+		HeightmapAlphaToPatchUVTransformOut = static_cast<FMatrix44f>(LandscapeToTransformPatchAlphaUV.GetTransposed());
+	}
+
 	// Get the output bounds, which are used to limit the amount of landscape pixels we have to process. 
 	// To get them, convert all of the corners into heightmap 2d coordinates and get the bounding box.
 	auto PatchUVToHeightmap2DCoordinates = [&PatchToWorldOut, &FromPatchUVToPatch, &LandscapeHeightmapToWorldIn](const FVector2f& UV)
@@ -792,8 +848,8 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 	using namespace UE::Landscape;
 
 	FTransform PatchToWorld;
-	GetCommonShaderParams(LandscapeHeightmapToWorldIn, SourceResolutionIn, DestinationResolutionIn, HeightTextureUVTransform,
-		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InHeightmapToPatch, ParamsOut.InHeightmapTextureTransformToUV,
+	GetCommonShaderParams(LandscapeHeightmapToWorldIn, SourceResolutionIn, DestinationResolutionIn, HeightTextureUVTransform, HeightAlphaSettings.AlphaTextureUVTransform,
+		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InHeightmapToPatchUV, ParamsOut.InHeightmapToPatchUVTransform, ParamsOut.InHeightmapAlphaToPatchUVTransform, 
 		DestinationBoundsOut, ParamsOut.InEdgeUVDeadBorder, ParamsOut.InFalloffWorldMargin);
 
 	FVector3d ComponentScale = PatchToWorld.GetScale3D();
@@ -853,7 +909,6 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 
 	ParamsOut.InAlphaMode = static_cast<uint8>(HeightAlphaSettings.GetAlphaSourceMode());
 	ParamsOut.InAlphaTextureChannel = static_cast<uint8>(HeightAlphaSettings.AlphaTextureChannel);
-	ParamsOut.InAlphaTextureTransformToUV = static_cast<FMatrix44f>(HeightAlphaSettings.AlphaTextureUVTransform.GetTransformToUV(PatchToWorld, ParamsOut.InPatchWorldDimensions));
 
 	const ULandscapePatchEditLayer* PatchEditLayer = GetBoundEditLayer();
 	check(PatchEditLayer != nullptr);
@@ -869,8 +924,10 @@ void ULandscapeTexturePatch::GetWeightShaderParams(
 	using namespace UE::Landscape;
 
 	FTransform PatchToWorld;
-	GetCommonShaderParams(LandscapeHeightmapToWorldIn, SourceResolutionIn, DestinationResolutionIn, WeightPatchInfo->WeightTextureUVTransform,
-		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InWeightmapToPatch, ParamsOut.InWeightmapTextureTransformToUV,
+	const FLandscapeTexturePatchTextureTransform& AlphaTextureTransform = GetWeightPatchAlphaTextureTransform(WeightPatchInfo->WeightmapLayerName);
+
+	GetCommonShaderParams(LandscapeHeightmapToWorldIn, SourceResolutionIn, DestinationResolutionIn, WeightPatchInfo->WeightTextureUVTransform, AlphaTextureTransform,
+		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InWeightmapToPatchUV, ParamsOut.InWeightmapToPatchUVTransform, ParamsOut.InWeightmapAlphaToPatchUVTransform,
 		DestinationBoundsOut, ParamsOut.InEdgeUVDeadBorder, ParamsOut.InFalloffWorldMargin);
 
 	// Use the override blend mode if present, otherwise fall back to more general blend mode.
@@ -888,7 +945,6 @@ void ULandscapeTexturePatch::GetWeightShaderParams(
 
 	ParamsOut.InAlphaMode = static_cast<uint8>(GetWeightPatchAlphaSourceMode(WeightPatchInfo->WeightmapLayerName));
 	ParamsOut.InAlphaTextureChannel = static_cast<uint8>(GetWeightPatchAlphaTextureChannel(WeightPatchInfo->WeightmapLayerName));
-	ParamsOut.InAlphaTextureTransformToUV = static_cast<FMatrix44f>(GetWeightPatchAlphaTextureTransform(WeightPatchInfo->WeightmapLayerName).GetTransformToUV(PatchToWorld, ParamsOut.InPatchWorldDimensions));
 
 	const ULandscapePatchEditLayer* PatchEditLayer = GetBoundEditLayer();
 	check(PatchEditLayer != nullptr);

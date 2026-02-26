@@ -79,12 +79,6 @@ float GetFalloffAlpha(float FalloffWorldMargin, float2 PatchWorldDimensions, flo
 	return Alpha;
 }
 
-// Applies UV space transform (scale, rotation, offset) to a given UV
-float2 GetTransformedUV(float2 InUV, float4x4 InTransform)
-{
-	return mul(float4(InUV.xy, 0.0, 1.0), InTransform).xy;	
-}
-
 float GetChannelFromSample(uint InTextureChannel, float4 InSampledValue)
 {
 	switch (InTextureChannel)
@@ -125,8 +119,10 @@ float GetAlphaFactor(uint InAlphaMode, uint InAlphaTextureChannel, float4 InPatc
 #if APPLY_HEIGHT_PATCH
 Texture2D<float4> InHeightPatch;
 SamplerState InHeightPatchSampler;
-float4x4 InHeightmapToPatch;
-float4x4 InHeightmapTextureTransformToUV;
+// Heightmap to PatchUV transform. Default patch behavior that samples the texture relative to the patch's bounds
+float4x4 InHeightmapToPatchUV;
+// InHeightmapToPatchUV matrix with the source texture transform (world space or relative) applied
+float4x4 InHeightmapToPatchUVTransform;
 float2 InPatchWorldDimensions;
 float2 InEdgeUVDeadBorder;
 float InFalloffWorldMargin;
@@ -146,7 +142,8 @@ uint InTextureChannel;
 uint InAlphaMode;
 Texture2D<float4> InHeightPatchAlphaTexture;
 uint InAlphaTextureChannel;
-float4x4 InAlphaTextureTransformToUV;
+// InHeightmapToPatchUV matrix with the alpha source texture transform (world space or relative) applied
+float4x4 InHeightmapAlphaToPatchUVTransform;
 // Assigned edit layer's heightmap/weightmap alpha
 float InEditLayerHeightmapAlpha;
 float InEditLayerWeightmapAlpha;
@@ -174,17 +171,16 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	// so that they match to the cpp file
 	bool bRectangularFalloff = InFlags & RECTANGULAR_FALLOFF_FLAG;
 	bool bInputIsPackedHeight = InFlags & INPUT_IS_PACKED_HEIGHT_FLAG;
-	
+
 	// We need only the 2D affine transformation that goes from landscape XY heightmap integer coordinates
-	// to patch UV coordinates.
-	float2x2 HeightmapToPatchRotateScale = (float2x2) InHeightmapToPatch;
-	float2 HeightmapToPatchTranslate = InHeightmapToPatch._m03_m13;
-	
+	// to patch UV coordinates. SVPos is in batched merge texture coordinates here
+	float4 SVPosCoordinates = float4(SVPos.xy, 0.0, 1.0);
 	// Store normalized coordinates that map the patch to a [0, 1] UV space with no tiling (used for patch falloff)
-	float2 PatchUVCoordinates = mul(HeightmapToPatchRotateScale, SVPos.xy) + HeightmapToPatchTranslate;
-	// Apply the scale, offset, rotation UV space transform to convert from normalized UV to tiling space (utilizes AM_Wrap sampler) 
-	float2 PatchUVCoordinatesTransformed = GetTransformedUV(PatchUVCoordinates, InHeightmapTextureTransformToUV);	
-	float2 PatchAlphaUVCoordinatesTransformed = GetTransformedUV(PatchUVCoordinates, InAlphaTextureTransformToUV);	
+	float4 PatchUVCoordinates = float4(mul(InHeightmapToPatchUV, SVPosCoordinates).xy, 0, 1);
+
+	// Apply the HeightmapToPatch matrix with scale, offset, and rotation to convert from normalized UV to tiling space (utilizes AM_Wrap sampler)
+	float2 PatchUVCoordinatesTransformed = mul(InHeightmapToPatchUVTransform, SVPosCoordinates).xy;
+	float2 PatchAlphaUVCoordinatesTransformed = mul(InHeightmapAlphaToPatchUVTransform, SVPosCoordinates).xy;
 
 	float4 PatchSampledValue = InHeightPatch.Sample(InHeightPatchSampler, PatchUVCoordinatesTransformed);
 	// When using an internal texture/native packed height we enforce that the data comes from the RG channels
@@ -193,7 +189,7 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	
 	float PatchSignedHeight = InHeightScale * (PatchStoredHeight - InZeroInEncoding) + InHeightOffset;
 	
-	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates, InEdgeUVDeadBorder, bRectangularFalloff);
+	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates.xy, InEdgeUVDeadBorder, bRectangularFalloff);
 	
 	float4 PatchAlphaSampledValue = InHeightPatchAlphaTexture.Sample(InHeightPatchSampler, PatchAlphaUVCoordinatesTransformed);
 	// Apply the alpha from the source height texture or use the standalone alpha texture
@@ -252,11 +248,12 @@ void ConvertBackFromNativeLandscapePatch(in float4 SVPos : SV_POSITION, out floa
 
 #if APPLY_WEIGHT_PATCH
 Texture2D<float4> InSourceWeightmap;
-uint2 InSourceWeightmapCoordOffset;
 Texture2D<float4> InWeightPatch;
 SamplerState InWeightPatchSampler;
-float4x4 InWeightmapToPatch;
-float4x4 InWeightmapTextureTransformToUV;
+// Weightmap to PatchUV transform. Default patch behavior that samples the texture relative to the patch's bounds
+float4x4 InWeightmapToPatchUV;
+// InWeightmapToPatchUV matrix with the source texture transform (world space or relative) applied
+float4x4 InWeightmapToPatchUVTransform;
 float2 InPatchWorldDimensions;
 float2 InEdgeUVDeadBorder;
 float InFalloffWorldMargin;
@@ -270,7 +267,8 @@ uint InTextureChannel;
 uint InAlphaMode;
 Texture2D<float4> InWeightPatchAlphaTexture;
 uint InAlphaTextureChannel;
-float4x4 InAlphaTextureTransformToUV;
+// InWeightmapToPatchUV matrix with the alpha source texture transform (world space or relative) applied
+float4x4 InWeightmapAlphaToPatchUVTransform;
 // Patch edit layer's weightmap alpha
 float InEditLayerWeightmapAlpha;
 
@@ -298,21 +296,20 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	bool bRectangularFalloff = InFlags & RECTANGULAR_FALLOFF_FLAG;
 
 	// We need only the 2D affine transformation that goes from landscape weightmap integer coordinates
-	// to patch UV coordinates.
-	float2x2 WeightmapToPatchRotateScale = (float2x2) InWeightmapToPatch;
-	float2 WeightmapToPatchTranslate = InWeightmapToPatch._m03_m13;
-	
+	// to patch UV coordinates. SVPos is in batched merge texture coordinates here
+	float4 SVPosCoordinates = float4(SVPos.xy, 0.0, 1.0);
 	// Store normalized coordinates that map the patch to a [0, 1] UV space with no tiling (used for patch falloff)
-	float2 PatchUVCoordinates = mul(WeightmapToPatchRotateScale, SVPos.xy) + WeightmapToPatchTranslate;
-	// Apply the scale, offset, rotation UV space transform to convert from normalized UV to tiling space (utilizes AM_Wrap sampler) 
-	float2 PatchUVCoordinatesTransformed = GetTransformedUV(PatchUVCoordinates, InWeightmapTextureTransformToUV);
-	float2 PatchAlphaUVCoordinatesTransformed = GetTransformedUV(PatchUVCoordinates, InAlphaTextureTransformToUV);
+	float4 PatchUVCoordinates = float4(mul(InWeightmapToPatchUV, SVPosCoordinates).xy, 0, 1);
+
+	// Apply the WeightmapToPatch matrix with scale, offset, and rotation to convert from normalized UV to tiling space (utilizes AM_Wrap sampler)
+	float2 PatchUVCoordinatesTransformed = mul(InWeightmapToPatchUVTransform, SVPosCoordinates).xy;
+	float2 PatchAlphaUVCoordinatesTransformed = mul(InWeightmapAlphaToPatchUVTransform, SVPosCoordinates).xy;
 
 	float4 PatchSampledValue = InWeightPatch.Sample(InWeightPatchSampler, PatchUVCoordinatesTransformed);
 	// Get the selected texture color channel from the sample
 	float PatchWeight = GetChannelFromSample(InTextureChannel, PatchSampledValue);
 
-	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates, InEdgeUVDeadBorder, bRectangularFalloff);
+	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates.xy, InEdgeUVDeadBorder, bRectangularFalloff);
 
 	// Apply the alpha from the source weight texture or use the standalone alpha texture
 	float4 PatchAlphaSampledValue = InWeightPatchAlphaTexture.Sample(InWeightPatchSampler, PatchAlphaUVCoordinatesTransformed);

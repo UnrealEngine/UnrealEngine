@@ -187,12 +187,18 @@ struct FLandscapeTexturePatchTextureTransform
 {
 	GENERATED_BODY()
 public:
-	/** If enabled, texture UVs are scaled using world-space units (1000 = tile texture every 10 meters). If disabled, scaling is applied in local UV space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Transform")
+	/** When enabled, texture UVs are scaled using world-space units (1000 = tile texture every 10 meters). If disabled, scaling is applied in local UV space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Transform", meta = (DisplayName = "Use World Unit Tiling"))
 	bool bUseWorldSpaceScale = false;
 
+	/** By default, texture UVs are centered at the patch's min bounds. Moving the patch does not change texture sampling. 
+	*  When enabled, UVs are anchored in world space at the world origin. Moving the patch's world position changes where the texture is sampled.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Transform")
+	bool bUseWorldPositionSampling = false;
+
 	/** Scale applied to the texture's UV. By default, scaling is applied in local UV space. Relative scale 2.0 = texture is twice as large as original size. 
-	* When World Space Scale is enabled, scale 1000 = tile texture every 10 meters. 
+	*  When World Space Scale is enabled, scale 1000 = tile texture every 10 meters. 
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Transform")
 	FVector2D Scale = FVector2D(1, 1);
@@ -201,15 +207,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Transform", meta = (UIMin = "0", UIMax = "360", ClampMin = "0", ClampMax = "360"))
 	float Rotation = 0;
 
-	/** Relative offset applied to the texture's UV. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Transform", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	/** Offset applied to the sampled texture. By default, offset is in UV space [0, 1]. When bUseWorldPositionSampling is enabled, offset is in world units. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Transform")
 	FVector2D Offset = FVector2D(0, 0);
 
-	FMatrix44d GetTransformToUV(const FTransform& PatchToWorldIn, const FVector2f& PatchWorldDimensionsIn) const;
+	FMatrix44d GetTransformAsMatrix(const FTransform& PatchToWorldIn, const FVector2f& PatchWorldDimensionsIn) const;
 
 	FORCEINLINE bool operator==(const FLandscapeTexturePatchTextureTransform InTransform) const
 	{
-		return bUseWorldSpaceScale == InTransform.bUseWorldSpaceScale && 
+		return bUseWorldSpaceScale == InTransform.bUseWorldSpaceScale &&
+			bUseWorldPositionSampling == InTransform.bUseWorldPositionSampling &&
 			Scale.X == InTransform.Scale.X && Scale.Y == InTransform.Scale.Y && 
 			Offset.X == InTransform.Offset.X && Offset.Y == InTransform.Offset.Y &&
 			Rotation == InTransform.Rotation;
@@ -1035,8 +1042,10 @@ private:
 		const FTransform& LandscapeHeightmapToWorld, bool& bHasRenderedSomething, ERHIAccess OutputAccess = ERHIAccess::None);
 
 	void GetCommonShaderParams(const FTransform& LandscapeHeightmapToWorldIn,
-		const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn, const FLandscapeTexturePatchTextureTransform& SourceTextureUVTransformIn,
-		FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchOut, FMatrix44f& SourceTextureTransformToUVOut,
+		const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn,
+		const FLandscapeTexturePatchTextureTransform& SourceTextureTransformIn, const FLandscapeTexturePatchTextureTransform& AlphaTextureTransformIn,
+		FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchUVOut, FMatrix44f& HeightmapToPatchUVTransformOut,
+		FMatrix44f& HeightmapAlphaToPatchUVTransformOut,
 		FIntRect& DestinationBoundsOut, FVector2f& EdgeUVDeadBorderOut, float& FalloffWorldMarginOut) const;
 	void GetHeightShaderParams(const FTransform& LandscapeHeightmapToWorldIn, 
 		const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn,
