@@ -5132,6 +5132,19 @@ void UInstancedStaticMeshComponent::OnUnregister()
 	Super::OnUnregister();
 }
 
+void UInstancedStaticMeshComponent::OnActorEnableCollisionChanged()
+{
+	Super::OnActorEnableCollisionChanged();
+	
+	for (FBodyInstance* InstanceBody : InstanceBodies)
+	{
+		if (InstanceBody)
+		{
+			InstanceBody->UpdatePhysicsFilterData();
+		}
+	}
+}
+
 #if WITH_EDITOR
 
 bool UInstancedStaticMeshComponent::CanEditChange(const FProperty* InProperty) const
