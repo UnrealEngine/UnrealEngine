@@ -863,6 +863,9 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 	}
 	else if (const UInterchangeBaseLightNode* BaseLightNode = Cast<UInterchangeBaseLightNode>(TranslatedAssetNode))
 	{
+		// Default all lights to stationary as that's also what you get when placing UE lights onto the level manually
+		ActorFactoryNode->SetCustomMobility(EComponentMobility::Stationary);
+
 		if (UInterchangeBaseLightFactoryNode* BaseLightFactoryNode = Cast<UInterchangeBaseLightFactoryNode>(ActorFactoryNode))
 		{
 			if (FLinearColor LightColor; BaseLightNode->GetCustomLightColor(LightColor))

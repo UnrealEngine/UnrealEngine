@@ -195,8 +195,6 @@ void FUsdLuxLightTranslator::UpdateComponents(USceneComponent* SceneComponent)
 			SkyLightComponent->Cubemap = TextuxeCube;
 			SkyLightComponent->SourceType = ESkyLightSourceType::SLS_SpecifiedCubemap;
 		}
-
-		SkyLightComponent->Mobility = EComponentMobility::Movable;	  // We won't bake geometry in the sky light so it needs to be movable
 	}
 
 	if (!LightComponent->IsRegistered())
