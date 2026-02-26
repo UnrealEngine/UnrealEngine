@@ -48,11 +48,11 @@ namespace UE::Mass::Private
 				check(Requirement.StructType);
 				if (Requirement.AccessMode == EMassFragmentAccess::ReadOnly)
 				{
-					Out.Read.Add(*Requirement.StructType);
+					Out.Read.Add(Requirement.StructType);
 				}
 				else if (Requirement.AccessMode == EMassFragmentAccess::ReadWrite)
 				{
-					Out.Write.Add(*Requirement.StructType);
+					Out.Write.Add(Requirement.StructType);
 				}
 			}
 		}
@@ -69,7 +69,7 @@ namespace UE::Mass::Private
 				check(Requirement.StructType);
 				if (ensureMsgf(Requirement.AccessMode == EMassFragmentAccess::ReadOnly, TEXT("ReadOnly is the only supported AccessMode for ConstSharedFragments")))
 				{
-					Out.Read.Add(*Requirement.StructType);
+					Out.Read.Add(Requirement.StructType);
 				}
 			}
 		}

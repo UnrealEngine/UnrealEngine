@@ -61,7 +61,7 @@ namespace UE::Mass
 		/** @return whether anything in the chunk potentially has the element */
 		bool Contains(TNotNull<const UScriptStruct*> ElementType) const
 		{
-			return SparseElementsPresent.Contains(*ElementType);
+			return SparseElementsPresent.Contains(ElementType);
 		}
 
 		bool HasElementsInRange(int32 IndexWithinChunk, int32 Num) const
@@ -438,7 +438,7 @@ public:
 	bool HasFragmentType(const UScriptStruct* FragmentType) const
 	{
 		return UE::Mass::IsA<FMassFragment>(FragmentType) 
-			&& CompositionBitSet.Contains(*FragmentType);
+			&& CompositionBitSet.Contains(FragmentType);
 	}
 
 	/**
@@ -447,22 +447,20 @@ public:
 	bool HasTagType(const UScriptStruct* TagType) const
 	{
 		return UE::Mass::IsA<FMassTag>(TagType)
-			&& CompositionBitSet.Contains(*TagType);
+			&& CompositionBitSet.Contains(TagType);
 	}
 
 	/**
 	 * checks whether a given element type is part of this archetype's entities' composition
-	 * @param IncludeSparseElements whether the function should check if the archetype hosts any entities
-	 *	owning such a fragment, provided FragmentType represents a sparse element type
 	 */
 	bool HasElement(TNotNull<const UScriptStruct*> ElementType) const
 	{
-		return CompositionBitSet.Contains(*ElementType);
+		return CompositionBitSet.Contains(ElementType);
 	}
 
 	bool DoesContainEntitiesWithSparseElement(const UScriptStruct* ElementType) const
 	{
-		return UE::Mass::IsSparse(ElementType) && GetSparseElementsBitSet().Contains(*ElementType);
+		return UE::Mass::IsSparse(ElementType) && GetSparseElementsBitSet().Contains(ElementType);
 	}
 
 	bool IsEquivalent(const FMassElementBitSet& OtherCompositionBitSet, const UE::Mass::FArchetypeGroups& OtherGroups) const;
@@ -932,7 +930,7 @@ inline bool FMassArchetypeData::ContainsAnySparseData() const
 
 inline bool FMassArchetypeData::ContainsSparseElement(TNotNull<const UScriptStruct*> ElementType) const
 {
-	return GetSparseElementsBitSet().Contains(*ElementType);
+	return GetSparseElementsBitSet().Contains(ElementType);
 }
 
 inline const FMassElementBitSet& FMassArchetypeData::GetSparseElementsBitSet() const

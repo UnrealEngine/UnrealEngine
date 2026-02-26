@@ -471,7 +471,7 @@ struct FArchetypeEntityCollection_ZeroLength_BatchMove : FEntityTestBase
 		AITEST_EQUAL("Entity creation generated expected number of entities", EntityCount, FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetNumEntities());
 		check(EntityCount == Entities.Num());
 
-		EntityManager->BatchChangeTagsForEntities(MakeArrayView(&Collection, 1), FMassTagBitSet(*AddedTag), {});
+		EntityManager->BatchChangeTagsForEntities(MakeArrayView(&Collection, 1), FMassTagBitSet(AddedTag), {});
 
 		const FMassArchetypeHandle NewArchetype = EntityManager->GetArchetypeForEntity(Entities[0]);
 		AITEST_NOT_EQUAL("Entities have changed their host archetype", NewArchetype, SourceArchetype);
@@ -502,7 +502,7 @@ struct FArchetypeEntityCollection_ZeroLength_BatchSetFragmentValues : FEntityTes
 
 		FMassArchetypeEntityCollectionWithPayload EntityCollectionWithEmptyPayload{FMassArchetypeEntityCollection(SourceArchetype)};
 
-		const FMassFragmentBitSet AddedFragmentsBitSet(*FTestFragment_Int::StaticStruct());
+		const FMassFragmentBitSet AddedFragmentsBitSet(FTestFragment_Int::StaticStruct());
 		EntityManager->BatchAddFragmentInstancesForEntities(MakeArrayView(&EntityCollectionWithEmptyPayload, 1), AddedFragmentsBitSet);
 
 		const FMassArchetypeHandle NewArchetype = EntityManager->GetArchetypeForEntity(Entities[0]);

@@ -419,7 +419,7 @@ struct FMassArchetypeSharedFragmentValues
 	inline bool ContainsType(const UScriptStruct* FragmentType) const
 	{
 		return (UE::Mass::IsA<FMassSharedFragment>(FragmentType) || UE::Mass::IsA<FMassConstSharedFragment>(FragmentType))
-			&& StoredElementsBitSet.Contains(*FragmentType);
+			&& StoredElementsBitSet.Contains(FragmentType);
 	}
 
 	template<typename T>
@@ -427,7 +427,7 @@ struct FMassArchetypeSharedFragmentValues
 	{
 		if constexpr (UE::Mass::CConstSharedFragment<T> || UE::Mass::CSharedFragment<T>)
 		{
-			return StoredElementsBitSet.Contains(*T::StaticStruct());
+			return StoredElementsBitSet.Contains(T::StaticStruct());
 		}		
 		else
 		{
@@ -991,34 +991,34 @@ auto FMassArchetypeCompositionDescriptor::GetContainer() const
 template<typename T>
 bool FMassArchetypeCompositionDescriptor::Contains() const
 {
-	return ElementsBitSet.Contains(*T::StaticStruct());
+	return ElementsBitSet.Contains(T::StaticStruct());
 }
 
 inline bool FMassArchetypeCompositionDescriptor::Contains(TNotNull<const UScriptStruct*> ElementType) const
 {
-	return ElementsBitSet.Contains(*ElementType);
+	return ElementsBitSet.Contains(ElementType);
 }
 
 template<typename T>
 void FMassArchetypeCompositionDescriptor::Add()
 {
-	return ElementsBitSet.Add(*T::StaticStruct());
+	return ElementsBitSet.Add(T::StaticStruct());
 }
 
 inline void FMassArchetypeCompositionDescriptor::Add(TNotNull<const UScriptStruct*> ElementType)
 {
-	return ElementsBitSet.Add(*ElementType);
+	return ElementsBitSet.Add(ElementType);
 }
 
 template<typename T>
 void FMassArchetypeCompositionDescriptor::Remove()
 {
-	return ElementsBitSet.Remove(*T::StaticStruct());
+	return ElementsBitSet.Remove(T::StaticStruct());
 }
 
 inline void FMassArchetypeCompositionDescriptor::Remove(TNotNull<const UScriptStruct*> ElementType)
 {
-	return ElementsBitSet.Remove(*ElementType);
+	return ElementsBitSet.Remove(ElementType);
 }
 
 inline FMassFragmentBitSet FMassArchetypeCompositionDescriptor::DebugGetFragments() const 

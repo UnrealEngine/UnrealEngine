@@ -405,8 +405,8 @@ public:
 
 	UE_API const UE::Mass::FArchetypeGroups& GetGroupsForArchetype(const FMassArchetypeHandle& ArchetypeHandle) const;
 
-	UE_API void AddFragmentToEntity(FMassEntityHandle EntityHandle, const UScriptStruct* FragmentType);
-	UE_API void AddFragmentToEntity(FMassEntityHandle EntityHandle, const UScriptStruct* FragmentType, const FStructInitializationCallback& Initializer);
+	UE_API void AddFragmentToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> FragmentType);
+	UE_API void AddFragmentToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> FragmentType, const FStructInitializationCallback& Initializer);
 
 	/** 
 	 *  Ensures that only unique fragments are added. 
@@ -519,7 +519,13 @@ public:
 	 * Will do nothing if entity did not have the shared fragment.
 	 * @return True if fragment removed from entity, false otherwise.
 	 */
-	UE_API bool RemoveConstSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, const UScriptStruct& ConstSharedFragmentType);
+	UE_API bool RemoveConstSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ConstSharedFragmentType);
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	bool RemoveConstSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, const UScriptStruct& ConstSharedFragmentType)
+	{
+		return RemoveConstSharedFragmentFromEntity(EntityHandle, &ConstSharedFragmentType);
+	}
 
 	/**
 	 * Adds a new shared fragment to the given entity. Note that it only works if the given entity doesn't have
@@ -536,7 +542,13 @@ public:
 	 * Will do nothing if entity did not have the shared fragment.
 	 * @return True if fragment removed from entity, false otherwise.
 	 */
-	UE_API bool RemoveSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, const UScriptStruct& SharedFragmentType);
+	UE_API bool RemoveSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> SharedFragmentType);
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	bool RemoveSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, const UScriptStruct& ConstSharedFragmentType)
+	{
+		return RemoveSharedFragmentFromEntity(EntityHandle, &ConstSharedFragmentType);
+	}
 
 	/**
 	 * Removes EntityHandle from any-and-all groups of given type - i.e. the entity will be moved to an archetype

@@ -326,7 +326,7 @@ struct FCommands_MoveHandleArrays : FEntityTestBase
 		
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
 		UE::Mass::Utils::CreateEntityCollections(*EntityManager.Get(), Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
-		EntityManager->BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(*FTestTag_A::StaticStruct()), FMassTagBitSet());
+		EntityManager->BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(FTestTag_A::StaticStruct()), FMassTagBitSet());
 
 		// verify that original archetypes no longer host any entities
 		AITEST_TRUE("Original archetypes are empty after adding a tag to all entities"

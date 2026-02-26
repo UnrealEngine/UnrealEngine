@@ -97,15 +97,15 @@ struct FManualBuild : FEntityTestBase
 		TArray<FMassEntityHandle> Entities;
 		EntityManager->BatchReserveEntities(FloatEntitiesToSpawnCount, Entities);
 
-		FStructArrayView PaloadView(Payload);
+		FStructArrayView PayloadView(Payload);
 		TArray<FMassArchetypeEntityCollectionWithPayload> EntityCollections;
 		FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(*EntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates
-			, FMassGenericPayloadView(MakeArrayView(&PaloadView, 1)), EntityCollections);
+			, FMassGenericPayloadView(MakeArrayView(&PayloadView, 1)), EntityCollections);
 
-		checkf(EntityCollections.Num() <= 1, TEXT("We expect TargetEntities to only contain archetype-less entities, ones that need to be built"));
+		checkf(EntityCollections.Num() == 1, TEXT("We expect TargetEntities to only contain archetype-less entities, ones that need to be built"));
 
 		{
-			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchBuildEntities(EntityCollections[0], FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()));
+			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchBuildEntities(EntityCollections[0], FMassFragmentBitSet(FTestFragment_Float::StaticStruct()));
 			AITEST_EQUAL(TEXT("Creating entities should return the original context"), ObtainedContext, CreationContext);
 			++NumDifferentArchetypesUsed;
 		}

@@ -174,7 +174,7 @@ void FSparseElementsStorage::Deinitialize()
 
 FSparseElementsStorage::FTypePool& FSparseElementsStorage::GetOrCreateTypePool(TNotNull<const UScriptStruct*> ElementType, const int32 InTypeIndex)
 {
-	const int32 TypeIndex = InTypeIndex == INDEX_NONE ? FMassElementBitSet::GetTypeIndex(*ElementType) : InTypeIndex;
+	const int32 TypeIndex = InTypeIndex == INDEX_NONE ? FMassElementBitSet::GetTypeIndex(ElementType) : InTypeIndex;
 
 	if (TypePools.IsValidIndex(TypeIndex) == false)
 	{
@@ -186,20 +186,20 @@ FSparseElementsStorage::FTypePool& FSparseElementsStorage::GetOrCreateTypePool(T
 
 const FSparseElementsStorage::FTypePool* FSparseElementsStorage::GetTypePool(TNotNull<const UScriptStruct*> ElementType) const
 {
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 	return TypePools.IsValidIndex(TypeIndex) ? &TypePools[TypeIndex] : nullptr;
 }
 
 FSparseElementsStorage::FTypePool* FSparseElementsStorage::GetTypePool(TNotNull<const UScriptStruct*> ElementType)
 {
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 	return TypePools.IsValidIndex(TypeIndex) ? &TypePools[TypeIndex] : nullptr;
 }
 
 FStructView FSparseElementsStorage::AddElementToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
 {
 	checkSlow(!UE::Mass::IsA<FMassTag>(ElementType));
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
 	return TypePool.Add_GetView(EntityHandle.Index);
 }
@@ -213,7 +213,7 @@ bool FSparseElementsStorage::RemoveElementFromEntity(FMassEntityHandle EntityHan
 template<typename TContainer>
 void FSparseElementsStorage::BatchAddElementToEntities(TContainer InEntityHandles, TNotNull<const UScriptStruct*> ElementType, TArray<FStructView>* OutAddedElements)
 {
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 
 	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
 	// @todo TypePool.Add can be optimized by checking for index continuity and whether the following index is in the same chunk.
@@ -269,7 +269,7 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	checkf(InEntityHandles.Num() == FragmentPayload.Num(), TEXT("%hs: Payload size is expected to match number of entity handles"), __FUNCTION__);
 	const UScriptStruct* ElementType = FragmentPayload.GetScriptStruct();
 	CA_ASSUME(ElementType);
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 
 	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
 	for (int32 Index = 0; Index < InEntityHandles.Num(); ++Index)
@@ -283,7 +283,7 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	check(FragmentInstance.IsValid());
 	const UScriptStruct* ElementType = FragmentInstance.GetScriptStruct();
 	CA_ASSUME(ElementType);
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 
 	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
 	for (int32 Index = 0; Index < InEntityHandles.Num(); ++Index)
@@ -351,7 +351,7 @@ void FSparseElementsStorage::RemoveEntity(FMassEntityHandle EntityHandle, const 
 
 void FSparseElementsStorage::ConfigureType(TNotNull<const UScriptStruct*> ElementType, FTypeConfig& Config)
 {
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 
 	if (ensureMsgf(TypePools.IsValidIndex(TypeIndex) == false || TypePools[TypeIndex].GetNumElements() == 0
 		, TEXT("%hs: Configuring types after elements have been instantiated is not supported."), __FUNCTION__))

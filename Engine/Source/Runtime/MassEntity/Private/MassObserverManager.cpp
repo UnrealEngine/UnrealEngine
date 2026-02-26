@@ -76,7 +76,7 @@ namespace UE::Mass::ObserverManager
 					Pipeline.SortByExecutionPriority();
 					Pipeline.Initialize(Owner, EntityManager.AsShared());
 					
-					InOutObservedBitSet.Add(*StructType);
+					InOutObservedBitSet.Add(StructType);
 				}
 			}
 		};
@@ -493,7 +493,7 @@ void FMassObserverManager::AddObserverInstance(TNotNull<const UScriptStruct*> El
 	{
 		if (!!(OperationFlags & static_cast<EMassObservedOperationFlags>(1 << OperationIndex)))
 		{
-			ObservedElements[OperationIndex].Add(*ElementType);
+			ObservedElements[OperationIndex].Add(ElementType);
 
 			FMassRuntimePipeline& Pipeline = (*ElementObservers[OperationIndex]).FindOrAdd(ElementType);
 			if (Pipeline.AppendUniqueProcessor(*ObserverProcessor) && !bInitializeCalled)
@@ -542,7 +542,7 @@ void FMassObserverManager::RemoveObserverInstance(TNotNull<const UScriptStruct*>
 				if (Pipeline->Num() == 0)
 				{
 					(*ElementObservers[OperationIndex]).Remove(ElementType);
-					ObservedElements[OperationIndex].Remove(*ElementType);
+					ObservedElements[OperationIndex].Remove(ElementType);
 				}
 			}
 		}

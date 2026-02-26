@@ -74,7 +74,7 @@ struct FMassSubsystemAccess
 	T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
 		check(SubsystemClass);
-		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(**SubsystemClass);
+		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(*SubsystemClass);
 		if (ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
 			, TEXT("Undeclared read/write access to subsystem %s"), *GetNameSafe(SubsystemClass)))
 		{
@@ -97,7 +97,7 @@ struct FMassSubsystemAccess
 	const T* GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
 		check(SubsystemClass);
-		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(**SubsystemClass);
+		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(*SubsystemClass);
 		if (ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
 			, TEXT("Undeclared read-only access to subsystem %s"), *GetNameSafe(SubsystemClass)))
 		{

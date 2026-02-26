@@ -1758,7 +1758,7 @@ namespace UE::MassDebugger
 
 		for (const TSharedPtr<FMassDebuggerFragmentData>& TagData : DebuggerModel.CachedTagData)
 		{
-			const UScriptStruct& StructType = *TagData->Fragment.Get();
+			const UScriptStruct* StructType = TagData->Fragment.Get();
 			EMassFragmentPresence Presence = EMassFragmentPresence::All;
 
 			if (AllTags.Contains(StructType))
@@ -1783,7 +1783,7 @@ namespace UE::MassDebugger
 			}
 
 			TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
-			Entry->StructType = &StructType;
+			Entry->StructType = StructType;
 			Entry->Presence = Presence;
 			TagRequirements.Add(Entry);
 		}

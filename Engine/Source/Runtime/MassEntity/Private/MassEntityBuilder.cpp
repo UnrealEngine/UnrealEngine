@@ -95,7 +95,7 @@ namespace UE::Mass
 			{
 				if (Mass::IsA<TElement>(Element.GetScriptStruct()))
 				{
-					if (Bitset.Contains(*Element.GetScriptStruct()) == false)
+					if (Bitset.Contains(Element.GetScriptStruct()) == false)
 					{
 						bIssuesFound = true;
 						UE_VLOG_UELOG(LogOwner, LogMass, Error, TEXT("%hs: input Composition doesn't contain %s"), __FUNCTION__, *GetNameSafe(Element.GetScriptStruct()));
@@ -575,7 +575,7 @@ bool FEntityBuilder::HandleTypeInstance(const UScriptStruct* Type, TArray<FInsta
 	if (UE::Mass::IsA<T>(Type))
 	{
 		auto& BitSet = Composition.GetElementsBitSet();
-		const int32 TypeIndex = BitSet.GetTypeIndex(*Type);
+		const int32 TypeIndex = BitSet.GetTypeIndex(Type);
 		OutTargetContainer = &GetInstancedStructContainerInternal<T>();
 		if (BitSet.IsBitSet(TypeIndex) == false)
 		{
@@ -642,7 +642,7 @@ FEntityBuilder& FEntityBuilder::Add(TNotNull<const UScriptStruct*> ElementType)
 {
 	if (UE::Mass::IsA<FMassElement>(ElementType))
 	{
-		Composition.GetElementsBitSet().Add(*ElementType);
+		Composition.GetElementsBitSet().Add(ElementType);
 		State = EState::ReadyToCommit;
 		CachedArchetypeHandle = FMassArchetypeHandle();
 	}

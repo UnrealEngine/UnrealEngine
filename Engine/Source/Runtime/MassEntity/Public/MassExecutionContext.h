@@ -26,7 +26,7 @@
 		, View ? *GetNameSafe(View->Requirement.StructType) : TEXT("[Not found]"))
 
 #define MASS_CHECK_IF_SPARSE_REQUIREMENT(ElementType) \
-	checkf(RequestedSparseElementsAccess.Contains(*ElementType) \
+	checkf(RequestedSparseElementsAccess.Contains(ElementType) \
 			, TEXT("%hs: %s not requested as requirement by the query"), __FUNCTION__, *ElementType->GetName())
 
 struct FMassEntityQuery;
@@ -406,9 +406,15 @@ public:
 		}
 	}
 
-	bool DoesArchetypeHaveElement(const UScriptStruct& ElementType) const
+	bool DoesArchetypeHaveElement(TNotNull<const UScriptStruct*> ElementType) const
 	{
 		return CurrentArchetypeCompositionBitSet.Contains(ElementType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	bool DoesArchetypeHaveElement(const UScriptStruct& ElementType) const
+	{
+		return DoesArchetypeHaveElement(&ElementType);
 	}
 
 	template<UE::Mass::CElement T>
@@ -417,9 +423,15 @@ public:
 		return CurrentArchetypeCompositionBitSet.Contains<T>();
 	}
 
-	bool DoesArchetypeHaveFragment(const UScriptStruct& FragmentType) const
+	bool DoesArchetypeHaveFragment(TNotNull<const UScriptStruct*> FragmentType) const
 	{
 		return CurrentArchetypeCompositionBitSet.Contains(FragmentType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	bool DoesArchetypeHaveFragment(const UScriptStruct& ElementType) const
+	{
+		return DoesArchetypeHaveFragment(&ElementType);
 	}
 
 	template<UE::Mass::CFragment T>
@@ -428,9 +440,15 @@ public:
 		return CurrentArchetypeCompositionBitSet.Contains<T>();
 	}
 
-	bool DoesArchetypeHaveTag(const UScriptStruct& TagType) const
+	bool DoesArchetypeHaveTag(TNotNull<const UScriptStruct*> TagType) const
 	{
 		return CurrentArchetypeCompositionBitSet.Contains(TagType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	bool DoesArchetypeHaveTag(const UScriptStruct& ElementType) const
+	{
+		return DoesArchetypeHaveTag(&ElementType);
 	}
 
 	template<UE::Mass::CTag T>

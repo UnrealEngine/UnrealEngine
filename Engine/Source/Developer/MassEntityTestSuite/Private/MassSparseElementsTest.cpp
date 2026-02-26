@@ -244,7 +244,7 @@ namespace UE::Mass::Test::SparseElements
 			}
 
 			InitialCollection = FMassArchetypeEntityCollection(FEntityTestBase::IntsArchetype, EntitiesCreated, FMassArchetypeEntityCollection::NoDuplicates);
-			EntityManager->BatchChangeFragmentCompositionForEntities({InitialCollection}, FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()), {});
+			EntityManager->BatchChangeFragmentCompositionForEntities({InitialCollection}, FMassFragmentBitSet(FTestFragment_Float::StaticStruct()), {});
 
 			AITEST_TRUE(TEXT("The original archetype no longer has the element")
 				, TTestOperations::HasSparseElement(OriginalArchetypeHandle, SparseElementType) == false);

@@ -118,7 +118,7 @@ namespace UE::Editor::DataStorage::Private
 	{
 		for (const UScriptStruct* ColumnType : Columns)
 		{
-			Elements.Add(*ColumnType);
+			Elements.Add(ColumnType);
 		}
 	}
 
@@ -137,12 +137,12 @@ namespace UE::Editor::DataStorage::Private
 		{
 			if (UE::Mass::IsA<FMassFragment>(ColumnType))
 			{
-				Fragments.Add(*ColumnType);
+				Fragments.Add(ColumnType);
 				Result.bMustUpdateFragments = true;
 			}
 			else if (UE::Mass::IsA<FMassTag>(ColumnType))
 			{
-				Tags.Add(*ColumnType);
+				Tags.Add(ColumnType);
 				Result.bMustUpdateTags = true;
 			}
 		}
@@ -979,7 +979,7 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 			{
 				if (UE::Mass::IsA<FMassFragment>(*ColumnType) || UE::Mass::IsA<FMassTag>(*ColumnType))
 				{
-					bHasAllColumns = Composition.GetElementsBitSet().Contains(**ColumnType);
+					bHasAllColumns = Composition.GetElementsBitSet().Contains(*ColumnType);
 				}
 				else
 				{
@@ -1015,13 +1015,13 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
 			const TWeakObjectPtr<const UScriptStruct>* ColumnTypesEnd = ColumnTypes.end();
-			for (const TWeakObjectPtr<const UScriptStruct>* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
+			for (const TWeakObjectPtr<const UScriptStruct>* WeakColumnType = ColumnTypes.begin(); WeakColumnType != ColumnTypesEnd && bHasAllColumns; ++WeakColumnType)
 			{
-				if (ColumnType->IsValid())
+				if (const UScriptStruct* ColumnType = WeakColumnType->Get())
 				{
-					if (UE::Mass::IsA<FMassFragment>(ColumnType->Get()) || UE::Mass::IsA<FMassTag>(ColumnType->Get()))
+					if (UE::Mass::IsA<FMassFragment>(ColumnType) || UE::Mass::IsA<FMassTag>(ColumnType))
 					{
-						bHasAllColumns = Composition.GetElementsBitSet().Contains(**ColumnType);
+						bHasAllColumns = Composition.GetElementsBitSet().Contains(ColumnType);
 						continue;
 					}
 				}

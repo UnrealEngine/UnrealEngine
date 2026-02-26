@@ -130,11 +130,11 @@ struct FMassSubsystemRequirements
 		switch (AccessMode)
 		{
 		case EMassFragmentAccess::ReadOnly:
-			RequiredConstSubsystems.Add(**SubsystemClass);
+			RequiredConstSubsystems.Add(*SubsystemClass);
 			bRequiresGameThreadExecution |= bGameThreadOnly;
 			break;
 		case EMassFragmentAccess::ReadWrite:
-			RequiredMutableSubsystems.Add(**SubsystemClass);
+			RequiredMutableSubsystems.Add(*SubsystemClass);
 			bRequiresGameThreadExecution |= bGameThreadOnly;
 			break;
 		default:
@@ -213,16 +213,16 @@ struct FMassFragmentRequirements
 		switch (Presence)
 		{
 		case EMassFragmentPresence::All:
-			RequiredAllFragments.Add(*FragmentType);
+			RequiredAllFragments.Add(FragmentType);
 			break;
 		case EMassFragmentPresence::Any:
-			RequiredAnyFragments.Add(*FragmentType);
+			RequiredAnyFragments.Add(FragmentType);
 			break;
 		case EMassFragmentPresence::Optional:
-			RequiredOptionalFragments.Add(*FragmentType);
+			RequiredOptionalFragments.Add(FragmentType);
 			break;
 		case EMassFragmentPresence::None:
-			RequiredNoneFragments.Add(*FragmentType);
+			RequiredNoneFragments.Add(FragmentType);
 			break;
 		}
 		// force recaching the next time this query is used or the following CacheArchetypes call.
@@ -272,16 +272,16 @@ struct FMassFragmentRequirements
 		switch (Presence)
 		{
 		case EMassFragmentPresence::All:
-			RequiredAllTags.Add(*TagType);
+			RequiredAllTags.Add(TagType);
 			break;
 		case EMassFragmentPresence::Any:
-			RequiredAnyTags.Add(*TagType);
+			RequiredAnyTags.Add(TagType);
 			break;
 		case EMassFragmentPresence::None:
-			RequiredNoneTags.Add(*TagType);
+			RequiredNoneTags.Add(TagType);
 			break;
 		case EMassFragmentPresence::Optional:
-			RequiredOptionalTags.Add(*TagType);
+			RequiredOptionalTags.Add(TagType);
 			break;
 		}
 		IncrementChangeCounter();
@@ -371,16 +371,16 @@ struct FMassFragmentRequirements
 		switch (Presence)
 		{
 		case EMassFragmentPresence::All:
-			RequiredAllSparseElements.Add(*ElementType);
+			RequiredAllSparseElements.Add(ElementType);
 			break;
 		case EMassFragmentPresence::Any:
-			RequiredAnySparseElements.Add(*ElementType);
+			RequiredAnySparseElements.Add(ElementType);
 			break;
 		case EMassFragmentPresence::None:
-			RequiredNoneSparseElements.Add(*ElementType);
+			RequiredNoneSparseElements.Add(ElementType);
 			break;
 		case EMassFragmentPresence::Optional:
-			RequiredOptionalSparseElements.Add(*ElementType);
+			RequiredOptionalSparseElements.Add(ElementType);
 			break;
 		}
 
@@ -425,15 +425,15 @@ struct FMassFragmentRequirements
 		switch (Presence)
 		{
 		case EMassFragmentPresence::All:
-			RequiredAllChunkFragments.Add(*ChunkFragmentType);
+			RequiredAllChunkFragments.Add(ChunkFragmentType);
 			ChunkFragmentRequirements.Emplace(ChunkFragmentType, AccessMode, Presence);
 			break;
 		case EMassFragmentPresence::Optional:
-			RequiredOptionalChunkFragments.Add(*ChunkFragmentType);
+			RequiredOptionalChunkFragments.Add(ChunkFragmentType);
 			ChunkFragmentRequirements.Emplace(ChunkFragmentType, AccessMode, Presence);
 			break;
 		case EMassFragmentPresence::None:
-			RequiredNoneChunkFragments.Add(*ChunkFragmentType);
+			RequiredNoneChunkFragments.Add(ChunkFragmentType);
 			break;
 		}
 		IncrementChangeCounter();
@@ -483,15 +483,15 @@ struct FMassFragmentRequirements
 		switch (Presence)
 		{
 		case EMassFragmentPresence::All:
-			RequiredAllConstSharedFragments.Add(*FragmentType);
+			RequiredAllConstSharedFragments.Add(FragmentType);
 			ConstSharedFragmentRequirements.Emplace(FragmentType, EMassFragmentAccess::ReadOnly, Presence);
 			break;
 		case EMassFragmentPresence::Optional:
-			RequiredOptionalConstSharedFragments.Add(*FragmentType);
+			RequiredOptionalConstSharedFragments.Add(FragmentType);
 			ConstSharedFragmentRequirements.Emplace(FragmentType, EMassFragmentAccess::ReadOnly, Presence);
 			break;
 		case EMassFragmentPresence::None:
-			RequiredNoneConstSharedFragments.Add(*FragmentType);
+			RequiredNoneConstSharedFragments.Add(FragmentType);
 			break;
 		}
 		IncrementChangeCounter();
@@ -544,7 +544,7 @@ struct FMassFragmentRequirements
 		switch (Presence)
 		{
 		case EMassFragmentPresence::All:
-			RequiredAllSharedFragments.Add(*SharedFragmentType);
+			RequiredAllSharedFragments.Add(SharedFragmentType);
 			SharedFragmentRequirements.Emplace(SharedFragmentType, AccessMode, Presence);
 			if (AccessMode == EMassFragmentAccess::ReadWrite)
 			{
@@ -552,7 +552,7 @@ struct FMassFragmentRequirements
 			}
 			break;
 		case EMassFragmentPresence::Optional:
-			RequiredOptionalSharedFragments.Add(*SharedFragmentType);
+			RequiredOptionalSharedFragments.Add(SharedFragmentType);
 			SharedFragmentRequirements.Emplace(SharedFragmentType, AccessMode, Presence);
 			if (AccessMode == EMassFragmentAccess::ReadWrite)
 			{
@@ -560,7 +560,7 @@ struct FMassFragmentRequirements
 			}
 			break;
 		case EMassFragmentPresence::None:
-			RequiredNoneSharedFragments.Add(*SharedFragmentType);
+			RequiredNoneSharedFragments.Add(SharedFragmentType);
 			break;
 		}
 		IncrementChangeCounter();
@@ -604,10 +604,10 @@ struct FMassFragmentRequirements
 		switch (AccessMode)
 		{
 		case EMassFragmentAccess::ReadOnly:
-			IndirectReadOnlyFragments.Add(*FragmentType);
+			IndirectReadOnlyFragments.Add(FragmentType);
 			break;
 		case EMassFragmentAccess::ReadWrite:
-			IndirectReadWriteFragments.Add(*FragmentType);
+			IndirectReadWriteFragments.Add(FragmentType);
 			break;
 		}
 
@@ -656,10 +656,10 @@ struct FMassFragmentRequirements
 		switch (AccessMode)
 		{
 		case EMassFragmentAccess::ReadOnly:
-			IndirectReadOnlyFragments.Add(*FragmentType);
+			IndirectReadOnlyFragments.Add(FragmentType);
 			break;
 		case EMassFragmentAccess::ReadWrite:
-			IndirectReadWriteFragments.Add(*FragmentType);
+			IndirectReadWriteFragments.Add(FragmentType);
 			break;
 		}
 

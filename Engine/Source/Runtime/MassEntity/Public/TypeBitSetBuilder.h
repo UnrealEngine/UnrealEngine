@@ -34,10 +34,8 @@ struct TTypeBitSetBuilder : TTypeBitSetBase<TTypeBitSetBuilder<TBaseStruct, TUSt
 {
 	/** Define the base class for easier reference */
 	using Super = TTypeBitSetBase<TTypeBitSetBuilder, TBaseStruct, TUStructType, TContainer&, bTestInheritanceAtRuntime>;
-	/** Alias for Unreal's struct type */
-	using FUStructType = TUStructType; 
 	/** Alias for the base struct type */
-	using FBaseStruct = TBaseStruct;   
+	using FBaseStruct = TBaseStruct;
 	/** Traits for compile-time checks */
 	using FTraits = TTypeBitSetTraits<TBaseStruct>;
 
@@ -122,14 +120,14 @@ public:
 	 * @param InStructType the struct type to get the index for.
 	 * @return The index of the struct type.
 	 */
-	int32 GetTypeIndex(const TUStructType& InStructType) const
+	int32 GetTypeIndex(TNotNull<const TUStructType*> InStructType) const
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
 			// Ensure the struct type derives from the base struct
-			if (UNLIKELY(!ensureMsgf(InStructType.IsChildOf(GetBaseUStruct())
+			if (UNLIKELY(!ensureMsgf(InStructType->IsChildOf(GetBaseUStruct())
 				, TEXT("Creating index for '%s' while it doesn't derive from the expected struct type %s")
-				, *InStructType.GetPathName(), *GetBaseUStruct()->GetName())))
+				, *InStructType->GetPathName(), *GetBaseUStruct()->GetName())))
 			{
 				return INDEX_NONE;
 			}
@@ -139,20 +137,26 @@ public:
 		return GetStructTracker().FindOrAddStructTypeIndex(InStructType);
 	}
 
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	int32 GetTypeIndex(const TUStructType& InStructType) const
+	{
+		return GetTypeIndex(&InStructType);
+	}
+
 	/**
 	 * Static method to get the type index for a given struct type.
 	 * @param InStructTracker the struct tracker to use.
 	 * @param InStructType the struct type to get the index for.
 	 * @return The index of the struct type.
 	 */
-	static int32 GetTypeIndex(const FStructTracker& InStructTracker, const TUStructType& InStructType)
+	static int32 GetTypeIndex(const FStructTracker& InStructTracker, TNotNull<const TUStructType*> InStructType)
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
 			// Ensure the struct type derives from the base struct
-			if (UNLIKELY(!ensureMsgf(InStructType.IsChildOf(GetBaseUStruct())
+			if (UNLIKELY(!ensureMsgf(InStructType->IsChildOf(GetBaseUStruct())
 				, TEXT("Creating index for '%s' while it doesn't derive from the expected struct type %s")
-				, *InStructType.GetPathName(), *GetBaseUStruct()->GetName())))
+				, *InStructType->GetPathName(), *GetBaseUStruct()->GetName())))
 			{
 				return INDEX_NONE;
 			}
@@ -160,6 +164,12 @@ public:
 
 		// Find or add the struct type index in the tracker
 		return InStructTracker.FindOrAddStructTypeIndex(InStructType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	int32 GetTypeIndex(const FStructTracker& InStructTracker, const TUStructType& InStructType) const
+	{
+		return GetTypeIndex(InStructTracker, &InStructType);
 	}
 
 	/**
@@ -172,7 +182,7 @@ public:
 	static int32 GetTypeIndex(FStructTracker& InStructTracker)
 	{
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
-		static const int32 TypeIndex = GetTypeIndex(InStructTracker, *UE::StructUtils::GetAsUStruct<T>());
+		static const int32 TypeIndex = GetTypeIndex(InStructTracker, UE::StructUtils::GetAsUStruct<T>());
 		return TypeIndex;
 	}
 
@@ -186,7 +196,7 @@ public:
 	int32 GetTypeIndex() const
 	{
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
-		static const int32 TypeIndex = GetTypeIndex(*UE::StructUtils::GetAsUStruct<T>());
+		static const int32 TypeIndex = GetTypeIndex(UE::StructUtils::GetAsUStruct<T>());
 		return TypeIndex;
 	}
 	

@@ -80,21 +80,21 @@ struct FMassEntityTemplateBuildContext
 	template<typename T>
 	T& AddFragment_GetRef()
 	{
-		TypeAdded(*T::StaticStruct());
+		TypeAdded(T::StaticStruct());
 		return TemplateData.AddFragment_GetRef<T>();
 	}
 
 	template<typename T>
 	void AddFragment()
 	{
-		TypeAdded(*T::StaticStruct());
+		TypeAdded(T::StaticStruct());
 		TemplateData.AddFragment<T>();
 	}
 
 	void AddFragment(FConstStructView InFragment)
 	{ 
 		checkf(InFragment.GetScriptStruct(), TEXT("Expecting a valid fragment type"));
-		TypeAdded(*InFragment.GetScriptStruct());
+		TypeAdded(InFragment.GetScriptStruct());
 		TemplateData.AddFragment(InFragment);
 	}
 
@@ -103,34 +103,40 @@ struct FMassEntityTemplateBuildContext
 	{
 		// Tags can be added by multiple traits, so they do not follow the same rules as fragments
 		TemplateData.AddTag<T>();
-		TypeAdded(*T::StaticStruct());
+		TypeAdded(T::StaticStruct());
 	}
 
-	void AddTag(const UScriptStruct& TagType)
+	void AddTag(TNotNull<const UScriptStruct*> TagType)
 	{
 		// Tags can be added by multiple traits, so they do not follow the same rules as fragments
 		TemplateData.AddTag(TagType);
 		TypeAdded(TagType);
 	}
 
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void AddTag(const UScriptStruct& TagType)
+	{
+		AddTag(&TagType);
+	}
+
 	template<typename T>
 	void AddChunkFragment()
 	{
-		TypeAdded(*T::StaticStruct());
+		TypeAdded(T::StaticStruct());
 		TemplateData.AddChunkFragment<T>();
 	}
 
 	void AddConstSharedFragment(const FConstSharedStruct& InSharedFragment)
 	{
 		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valid shared fragment type"));
-		TypeAdded(*InSharedFragment.GetScriptStruct());
+		TypeAdded(InSharedFragment.GetScriptStruct());
 		TemplateData.AddConstSharedFragment(InSharedFragment);
 	}
 
 	void AddSharedFragment(const FSharedStruct& InSharedFragment)
 	{
 		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valid shared fragment type"));
-		TypeAdded(*InSharedFragment.GetScriptStruct());
+		TypeAdded(InSharedFragment.GetScriptStruct());
 		TemplateData.AddSharedFragment(InSharedFragment);
 	}
 
@@ -140,20 +146,26 @@ struct FMassEntityTemplateBuildContext
 	 *		Using this functionality makes most sense for removing tags that specifically mean that entities having it are to be
 	 *		processed by a given processor.
 	 */
-	void RemoveTag(const UScriptStruct& TagType)
+	void RemoveTag(TNotNull<const UScriptStruct*> TagType)
 	{
-		checkf(UE::Mass::IsA<FMassTag>(&TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
-		RemovedTypes.Add({&TagType
+		checkf(UE::Mass::IsA<FMassTag>(TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
+		RemovedTypes.Add({TagType
 #if WITH_EDITORONLY_DATA
 			, TraitsData.Last().Trait
 #endif // WITH_EDITORONLY_DATA
 		});
 	}
 
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void RemoveTag(const UScriptStruct& TagType)
+	{
+		RemoveTag(&TagType);
+	}
+
 	template<typename T>
 	void RemoveTag()
 	{
-		RemoveTag(*T::StaticStruct());
+		RemoveTag(T::StaticStruct());
 	}
 
 	template<typename T>
@@ -169,10 +181,16 @@ struct FMassEntityTemplateBuildContext
 		return TemplateData.HasFragment<T>();
 	}
 	
-	bool HasFragment(const UScriptStruct& ScriptStruct) const
+	bool HasFragment(TNotNull<const UScriptStruct*> ScriptStruct) const
 	{
 		ENSURE_SUPPORTED_TRAIT_OPERATION();
 		return TemplateData.HasFragment(ScriptStruct);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void HasFragment(const UScriptStruct& ScriptStruct)
+	{
+		HasFragment(&ScriptStruct);
 	}
 
 	template<typename T>
@@ -195,10 +213,16 @@ struct FMassEntityTemplateBuildContext
 		return TemplateData.HasSharedFragment<T>();
 	}
 
-	bool HasSharedFragment(const UScriptStruct& ScriptStruct) const
+	bool HasSharedFragment(TNotNull<const UScriptStruct*> ScriptStruct) const
 	{
 		ENSURE_SUPPORTED_TRAIT_OPERATION();
 		return TemplateData.HasSharedFragment(ScriptStruct);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void HasSharedFragment(const UScriptStruct& ScriptStruct)
+	{
+		HasSharedFragment(&ScriptStruct);
 	}
 
 	template<typename T>
@@ -208,10 +232,16 @@ struct FMassEntityTemplateBuildContext
 		return TemplateData.HasConstSharedFragment<T>();
 	}
 
-	bool HasConstSharedFragment(const UScriptStruct& ScriptStruct) const
+	bool HasConstSharedFragment(TNotNull<const UScriptStruct*> ScriptStruct) const
 	{
 		ENSURE_SUPPORTED_TRAIT_OPERATION();
 		return TemplateData.HasConstSharedFragment(ScriptStruct);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void HasConstSharedFragment(const UScriptStruct& ScriptStruct)
+	{
+		HasConstSharedFragment(&ScriptStruct);
 	}
 
 	//----------------------------------------------------------------------//
@@ -220,7 +250,7 @@ struct FMassEntityTemplateBuildContext
 	template<typename T>
 	void AddTranslator()
 	{
-		TypeAdded(*T::StaticClass());
+		TypeAdded(T::StaticClass());
 		TemplateData.GetMutableTags() += GetDefault<T>()->GetRequiredTags();
 	}
 
@@ -307,10 +337,16 @@ protected:
 	 */
 	bool ValidateBuildContext(const UWorld& World);
 
-	void TypeAdded(const UStruct& Type)
+	void TypeAdded(TNotNull<const UStruct*> Type)
 	{
 		checkf(TraitsData.Num(), TEXT("Adding elements to the build context before BuildFromTraits or SetTraitBeingProcessed was called is unsupported"));
-		TraitsData.Last().TypesAdded.Add(&Type);
+		TraitsData.Last().TypesAdded.Add(Type);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void TypeAdded(const UScriptStruct& Type)
+	{
+		TypeAdded(&Type);
 	}
 
 	/** 

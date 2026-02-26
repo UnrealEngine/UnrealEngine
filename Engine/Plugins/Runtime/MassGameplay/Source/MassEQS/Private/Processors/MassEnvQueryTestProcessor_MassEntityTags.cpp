@@ -114,7 +114,7 @@ bool Mass::EQS::Utils::TestChunkForAnyTags(const TArray<FInstancedStruct>& Tags,
 			continue;
 		}
 #endif
-		if (Context.DoesArchetypeHaveTag(*Tag.GetScriptStruct()))
+		if (Context.DoesArchetypeHaveTag(TagScriptStruct))
 		{
 			return true;
 		}
@@ -134,7 +134,7 @@ bool Mass::EQS::Utils::TestChunkForAllTags(const TArray<FInstancedStruct>& Tags,
 			continue;
 		}
 #endif
-		if (!Context.DoesArchetypeHaveTag(*Tag.GetScriptStruct()))
+		if (!Context.DoesArchetypeHaveTag(TagScriptStruct))
 		{
 			return false;
 		}
@@ -154,7 +154,7 @@ bool Mass::EQS::Utils::TestChunkForNoTags(const TArray<FInstancedStruct>& Tags, 
 			continue;
 		}
 #endif
-		if (Context.DoesArchetypeHaveTag(*Tag.GetScriptStruct()))
+		if (Context.DoesArchetypeHaveTag(Tag.GetScriptStruct()))
 		{
 			return false;
 		}

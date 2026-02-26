@@ -924,7 +924,7 @@ struct FQueryTest_ExportHandles : FEntityTestBase
 
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
 		UE::Mass::Utils::CreateEntityCollections(*EntityManager.Get(), Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
-		EntityManager->BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(*FTestTag_A::StaticStruct()), FMassTagBitSet());
+		EntityManager->BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(FTestTag_A::StaticStruct()), FMassTagBitSet());
 
 		FMassEntityQuery Query(EntityManager.ToSharedRef());
 		Query.AddTagRequirement<FTestTag_A>(EMassFragmentPresence::All);

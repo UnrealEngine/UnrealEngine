@@ -28,11 +28,11 @@ namespace UE::Editor::DataStorage::Queries
 			const UScriptStruct* ColumnType = *It;
 			if (UE::Mass::IsA<FMassTag>(ColumnType))
 			{
-				Result = Context.DoesArchetypeHaveTag(*ColumnType);
+				Result = Context.DoesArchetypeHaveTag(ColumnType);
 			}
 			else if (UE::Mass::IsA<FMassFragment>(ColumnType))
 			{
-				Result = Context.DoesArchetypeHaveFragment(*ColumnType);
+				Result = Context.DoesArchetypeHaveFragment(ColumnType);
 			}
 			else
 			{

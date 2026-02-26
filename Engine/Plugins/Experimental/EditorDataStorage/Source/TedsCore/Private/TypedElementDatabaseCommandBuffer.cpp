@@ -352,7 +352,7 @@ namespace UE::Editor::DataStorage::Legacy
 		if (ColumnType.IsChildOf(FTedsSharedColumn::StaticStruct()) && Execute_IsRowAssigned(MassEntityManager, Row))
 		{
 			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-			MassEntityManager.RemoveConstSharedFragmentFromEntity(Entity, ColumnType);
+			MassEntityManager.RemoveConstSharedFragmentFromEntity(Entity, &ColumnType);
 		}
 	}
 

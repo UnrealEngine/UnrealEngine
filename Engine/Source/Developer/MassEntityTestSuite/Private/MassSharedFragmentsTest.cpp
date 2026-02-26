@@ -611,7 +611,7 @@ struct FConstSharedFragment_RemoveFromEntity : FEntityTestBase
 		AITEST_NULL("Initially the entity is not expected to have the shared fragment", EntitySharedFragment);
 
 		AITEST_FALSE("Attempt to remove shared fragment from entity that doesn't have shared fragment should return false and do nothing",
-			EntityManager->RemoveConstSharedFragmentFromEntity(EntityHandle, *FTestConstSharedFragment_Int::StaticStruct()));
+			EntityManager->RemoveConstSharedFragmentFromEntity(EntityHandle, FTestConstSharedFragment_Int::StaticStruct()));
 
 		AITEST_TRUE("Adding shared fragment to entity should succeed",
 			EntityManager->AddConstSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
@@ -622,7 +622,7 @@ struct FConstSharedFragment_RemoveFromEntity : FEntityTestBase
 
 		AITEST_TRUE(
 			"Removing shared fragment from entity that has the shared fragment should succeed",
-			EntityManager->RemoveConstSharedFragmentFromEntity(EntityHandle, *FTestConstSharedFragment_Int::StaticStruct()));
+			EntityManager->RemoveConstSharedFragmentFromEntity(EntityHandle, FTestConstSharedFragment_Int::StaticStruct()));
 
 		EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
 		AITEST_NULL("The entity is not expected to have the shared fragment after the operation", EntitySharedFragment);
@@ -648,7 +648,7 @@ struct FSharedFragment_RemoveFromEntity : FEntityTestBase
 		AITEST_NULL("Initially the entity is not expected to have the shared fragment", EntitySharedFragment);
 
 		AITEST_FALSE("Attempt to remove shared fragment from entity that doesn't have shared fragment should return false and do nothing",
-			EntityManager->RemoveSharedFragmentFromEntity(EntityHandle, *FTestSharedFragment_Int::StaticStruct()));
+			EntityManager->RemoveSharedFragmentFromEntity(EntityHandle, FTestSharedFragment_Int::StaticStruct()));
 
 		AITEST_TRUE("Adding shared fragment to entity should succeed",
 			EntityManager->AddSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
@@ -659,7 +659,7 @@ struct FSharedFragment_RemoveFromEntity : FEntityTestBase
 
 		AITEST_TRUE(
 			"Removing shared fragment from entity that has the shared fragment should succeed",
-			EntityManager->RemoveSharedFragmentFromEntity(EntityHandle, *FTestSharedFragment_Int::StaticStruct()));
+			EntityManager->RemoveSharedFragmentFromEntity(EntityHandle, FTestSharedFragment_Int::StaticStruct()));
 
 		EntitySharedFragment = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(EntityHandle);
 		AITEST_NULL("The entity is not expected to have the shared fragment after the operation", EntitySharedFragment);

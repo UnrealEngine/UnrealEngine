@@ -86,11 +86,11 @@ namespace UE::Editor::DataStorage
 			{
 				if (UE::Mass::IsA<FMassTag>(ColumnType))
 				{
-					return Context.DoesArchetypeHaveTag(*ColumnType);
+					return Context.DoesArchetypeHaveTag(ColumnType);
 				}
 				if (UE::Mass::IsA<FMassFragment>(ColumnType))
 				{
-					return Context.DoesArchetypeHaveFragment(*ColumnType);
+					return Context.DoesArchetypeHaveFragment(ColumnType);
 				}
 				const bool bIsTagOrFragment = false;
 				checkf(bIsTagOrFragment, TEXT("Attempting to check for a column type that is not a column or tag."));
@@ -106,7 +106,7 @@ namespace UE::Editor::DataStorage
 
 				if (UE::Mass::IsA<FMassTag>(ColumnType) || UE::Mass::IsA<FMassFragment>(ColumnType))
 				{
-					return Composition.GetElementsBitSet().Contains(*ColumnType);
+					return Composition.GetElementsBitSet().Contains(ColumnType);
 				}
 				const bool bIsTagOrFragment = false;
 				checkf(bIsTagOrFragment, TEXT("Attempting to check for a column type that is not a column or tag."));
@@ -207,7 +207,7 @@ namespace UE::Editor::DataStorage
 				{
 					if (UE::Mass::IsA<FMassTag>(ColumnType))
 					{
-						if (this->Context.DoesArchetypeHaveTag(*ColumnType))
+						if (this->Context.DoesArchetypeHaveTag(ColumnType))
 						{
 							Descriptor.Add(ColumnType);
 						}
@@ -216,7 +216,7 @@ namespace UE::Editor::DataStorage
 					{
 						checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 							TEXT("Given struct type is not a valid fragment or tag type."));
-						if (this->Context.DoesArchetypeHaveFragment(*ColumnType))
+						if (this->Context.DoesArchetypeHaveFragment(ColumnType))
 						{
 							Descriptor.Add(ColumnType);
 						}
@@ -358,7 +358,7 @@ namespace UE::Editor::DataStorage
 						for (FAddValueColumn* const AddColumn : AddedColumnWithRelocationQueue)
 						{
 							FRowOperations& Operations = RowOperations.FindOrAdd(AddColumn->Entity);
-							Operations.ColumnsChange.AddedFragments.Add(*AddColumn->FragmentType);
+							Operations.ColumnsChange.AddedFragments.Add(AddColumn->FragmentType);
 							Operations.Relocators.Add(FRelocator{
 									.CopyOrMove = AddColumn->Relocator,
 									.FragmentType = AddColumn->FragmentType,
@@ -467,7 +467,7 @@ namespace UE::Editor::DataStorage
 								{
 									for (const FDynamicColumnDescription& DynamicColumnAdded : BatchedModification.Key.AddedDynamicColumns)
 									{
-										BatchedModification.Key.AddedFragments.Add(*PtrToEnvironment->GenerateDynamicColumn(*DynamicColumnAdded.TemplateType, DynamicColumnAdded.Identifier));
+										BatchedModification.Key.AddedFragments.Add(PtrToEnvironment->GenerateDynamicColumn(*DynamicColumnAdded.TemplateType, DynamicColumnAdded.Identifier));
 									}
 
 									const FRowColumnModifications& ColumnModification = BatchedModification.Key;

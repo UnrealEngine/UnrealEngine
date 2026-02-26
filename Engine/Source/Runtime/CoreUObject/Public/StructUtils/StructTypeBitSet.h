@@ -401,21 +401,39 @@ struct FStructTracker
 	/** 
 	 * @return the index for the given type, or INDEX_NONE if it hasn't been registered with this struct tracker
 	 */
-	UE_API int32 FindStructTypeIndex(const UStruct& InStructType) const;
+	UE_API int32 FindStructTypeIndex(TNotNull<const UStruct*> InStructType) const;
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	int32 FindStructTypeIndex(const UStruct& InStructType) const
+	{
+		return FindStructTypeIndex(&InStructType);
+	}
 
 	/**
 	 * Fetches the internal index representing the given UStruct instance. If it hasn't been registered yet, it will be automatically added.
 	 * @return the index for the given type.
 	 */
-	UE_API int32 FindOrAddStructTypeIndex(const UStruct& InStructType);
+	UE_API int32 FindOrAddStructTypeIndex(TNotNull<const UStruct*> InStructType);
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	int32 FindOrAddStructTypeIndex(const UStruct& InStructType)
+	{
+		return FindOrAddStructTypeIndex(&InStructType);
+	}
 
 	/**
 	 * Registers the given UStruct with the struct tracker.
 	 * @return the index for the registered type.
 	 */
-	int32 Register(const UStruct& InStructType)
+	int32 Register(TNotNull<const UStruct*> InStructType)
 	{
 		return RegisterImplementation(InStructType, /*bCheckPrevious=*/true);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	int32 Register(const UStruct& InStructType)
+	{
+		return Register(&InStructType);
 	}
 
 	/**
@@ -481,7 +499,13 @@ protected:
 #endif // WITH_STRUCTUTILS_DEBUG
 
 protected:
-	UE_API int32 RegisterImplementation(const UStruct& InStructType, const bool bCheckPrevious);
+	UE_API int32 RegisterImplementation(TNotNull<const UStruct*> InStructType, const bool bCheckPrevious);
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	int32 RegisterImplementation(const UStruct& InStructType, const bool bCheckPrevious)
+	{
+		return RegisterImplementation(&InStructType, bCheckPrevious);
+	}
 
 	/** Set mapping struct type hashes to their indices */
 	TSet<uint32> StructTypeToIndexSet;
@@ -506,14 +530,13 @@ private:
  *
  * @param TImplementation - The derived type implementing this base class.
  * @param TBaseStruct - The base struct type for type validation.
- * @param TStructType - Unreal's struct type, typically UScriptStruct or UClass.
+ * @param TUStructType - Unreal's struct type, typically UScriptStruct or UClass.
  * @param TBitSetContainer - The container type for storing bitsets.
  * @param bTestInheritanceAtRuntime - Flag to enable runtime inheritance checks.
  */
-template<typename TImplementation, typename TBaseStruct, typename TStructType, typename TBitSetContainer, bool bTestInheritanceAtRuntime=WITH_STRUCTUTILS_DEBUG>
+template<typename TImplementation, typename TBaseStruct, typename TUStructType, typename TBitSetContainer, bool bTestInheritanceAtRuntime=WITH_STRUCTUTILS_DEBUG>
 struct TTypeBitSetBase
 {
-	using FUStructType = TStructType;
 	using FBaseStruct = TBaseStruct;
 	using FContainer = TBitSetContainer;
 	using FBitArrayBase = FStructTypeBitSet::FConstBitSetContainer::FBitArrayBase;
@@ -620,13 +643,13 @@ struct TTypeBitSetBase
 	 * Adds a struct type to the bitset.
 	 * @param InStructType - The struct type to add.
 	 */
-	void Add(const FUStructType& InStructType)
+	void Add(TNotNull<const TUStructType*> InStructType)
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
-			if (UNLIKELY(!ensureMsgf(InStructType.IsChildOf(GetBaseUStruct()),
+			if (UNLIKELY(!ensureMsgf(InStructType->IsChildOf(GetBaseUStruct()),
 				TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
-				*InStructType.GetPathName(), *GetBaseUStruct()->GetName())))
+				*InStructType->GetPathName(), *GetBaseUStruct()->GetName())))
 			{
 				return;
 			}
@@ -634,6 +657,12 @@ struct TTypeBitSetBase
 
 		const int32 StructTypeIndex = GetImplementation().GetStructTracker().FindOrAddStructTypeIndex(InStructType);
 		StructTypesBitArray.AddAtIndex(StructTypeIndex);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void Add(const TUStructType& InStructType)
+	{
+		Add(&InStructType);
 	}
 
 	/** Sets the bit at index StructTypeIndex */
@@ -646,13 +675,13 @@ struct TTypeBitSetBase
 	 * Removes a struct type from the bitset.
 	 * @param InStructType - The struct type to remove.
 	 */
-	void Remove(const FUStructType& InStructType)
+	void Remove(TNotNull<const TUStructType*> InStructType)
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
-			if (UNLIKELY(!ensureMsgf(InStructType.IsChildOf(GetBaseUStruct()),
+			if (UNLIKELY(!ensureMsgf(InStructType->IsChildOf(GetBaseUStruct()),
 				TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
-				*InStructType.GetPathName(), *GetBaseUStruct()->GetName())))
+				*InStructType->GetPathName(), *GetBaseUStruct()->GetName())))
 			{
 				return;
 			}
@@ -660,6 +689,12 @@ struct TTypeBitSetBase
 
 		const int32 StructTypeIndex = GetImplementation().GetStructTracker().FindOrAddStructTypeIndex(InStructType);
 		StructTypesBitArray.RemoveAtIndex(StructTypeIndex);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void Remove(const TUStructType& InStructType)
+	{
+		Remove(&InStructType);
 	}
 
 	/** Clears the bit at index StructTypeIndex */
@@ -681,13 +716,13 @@ struct TTypeBitSetBase
 	 * @param InStructType - The struct type to check for.
 	 * @return True if the struct type is in the bitset; false otherwise.
 	 */
-	bool Contains(const FUStructType& InStructType) const
+	bool Contains(TNotNull<const TUStructType*> InStructType) const
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
-			if (UNLIKELY(!ensureMsgf(InStructType.IsChildOf(GetBaseUStruct()),
+			if (UNLIKELY(!ensureMsgf(InStructType->IsChildOf(GetBaseUStruct()),
 				TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
-				*InStructType.GetPathName(), *GetBaseUStruct()->GetName())))
+				*InStructType->GetPathName(), *GetBaseUStruct()->GetName())))
 			{
 				return false;
 			}
@@ -695,6 +730,12 @@ struct TTypeBitSetBase
 
 		const int32 StructTypeIndex = GetImplementation().GetStructTracker().FindStructTypeIndex(InStructType);
 		return StructTypeIndex != INDEX_NONE && StructTypesBitArray.Contains(StructTypeIndex);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	void Contains(const TUStructType& InStructType)
+	{
+		Contains(&InStructType);
 	}
 
 	/**
@@ -830,11 +871,17 @@ struct TTypeBitSetBase
 	 * @param NewElement - The struct type to add.
 	 * @return A new bitset with the added struct type.
 	 */
-	TImplementation operator+(const FUStructType& NewElement) const
+	TImplementation operator+(TNotNull<const TUStructType*> NewElement) const
 	{
 		TImplementation Result = GetImplementation();
 		Result.Add(NewElement);
 		return MoveTemp(Result);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	TImplementation operator+(const TUStructType& NewElement) const
+	{
+		return operator+(&NewElement);
 	}
 
 	/**
@@ -842,11 +889,17 @@ struct TTypeBitSetBase
 	 * @param NewElement - The struct type to remove.
 	 * @return A new bitset with the struct type removed.
 	 */
-	TImplementation operator-(const FUStructType& NewElement) const
+	TImplementation operator-(TNotNull<const TUStructType*> NewElement) const
 	{
 		TImplementation Result = GetImplementation();
 		Result.Remove(NewElement);
 		return MoveTemp(Result);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	TImplementation operator-(const TUStructType& NewElement) const
+	{
+		return operator-(&NewElement);
 	}
 
 	/**
@@ -980,7 +1033,6 @@ struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStruc
 {
 	using Super = TTypeBitSetBase<TStructTypeBitSet, TBaseStruct, TUStructType, FStructTypeBitSet::FBitSetContainer>;
 	using FStructTrackerWrapper = TStructTrackerWrapper;
-	using FUStructType = TUStructType;
 	using FBaseStruct = TBaseStruct;
 	using FBitSetContainer = FStructTypeBitSet::FBitSetContainer;
 	using FBitArrayBase = FStructTypeBitSet::FConstBitSetContainer::FBitArrayBase;
@@ -1007,22 +1059,29 @@ struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStruc
 	 * Constructor that initializes the bitset with a single struct type.
 	 * @param StructType - The struct type to add.
 	 */
-	explicit TStructTypeBitSet(const FUStructType& StructType)
+	explicit TStructTypeBitSet(TNotNull<const TUStructType*> StructType)
 	{
 		Add(StructType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	explicit TStructTypeBitSet(const TUStructType& StructType)
+		: TStructTypeBitSet(&StructType)
+	{
 	}
 
 	/**
 	 * Constructor that initializes the bitset with an initializer list of struct types.
 	 * @param InitList - The initializer list of struct type pointers.
 	 */
-	explicit TStructTypeBitSet(std::initializer_list<const FUStructType*> InitList)
+	explicit TStructTypeBitSet(std::initializer_list<const TUStructType*> InitList)
+
 	{
-		for (const FUStructType* StructType : InitList)
+		for (const TUStructType* StructType : InitList)
 		{
 			if (StructType)
 			{
-				Add(*StructType);
+				Add(StructType);
 			}
 		}
 	}
@@ -1031,13 +1090,13 @@ struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStruc
 	 * Constructor that initializes the bitset with an array view of struct types.
 	 * @param InitList - The array view of struct type pointers.
 	 */
-	explicit TStructTypeBitSet(TConstArrayView<const FUStructType*> InitList)
+	explicit TStructTypeBitSet(TConstArrayView<const TUStructType*> InitList)
 	{
-		for (const FUStructType* StructType : InitList)
+		for (const TUStructType* StructType : InitList)
 		{
 			if (StructType)
 			{
-				Add(*StructType);
+				Add(StructType);
 			}
 		}
 	}
@@ -1054,7 +1113,7 @@ struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStruc
 		{
 			if (StructInstance.GetScriptStruct())
 			{
-				Add(*StructInstance.GetScriptStruct());
+				Add(StructInstance.GetScriptStruct());
 			}
 		}
 	}
@@ -1104,16 +1163,24 @@ public:
 	 * @param InStructType - The struct type to get the index for.
 	 * @return The index of the struct type.
 	 */
-	static int32 GetTypeIndex(const FUStructType& InStructType)
+	static int32 GetTypeIndex(TNotNull<const TUStructType*> InStructType)
+
 	{
 #if WITH_STRUCTUTILS_DEBUG
-		ensureMsgf(InStructType.IsChildOf(GetBaseUStruct())
+		ensureMsgf(InStructType->IsChildOf(GetBaseUStruct())
 			, TEXT("Creating index for '%s' while it doesn't derive from the expected struct type %s")
-			, *InStructType.GetPathName(), *GetBaseUStruct()->GetName());
+			, *InStructType->GetPathName(), *GetBaseUStruct()->GetName());
 #endif // WITH_STRUCTUTILS_DEBUG
 
 		return TStructTrackerWrapper::StructTracker.FindOrAddStructTypeIndex(InStructType);
 	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	static int32 GetTypeIndex(const TUStructType& InStructType)
+	{
+		return GetTypeIndex(&InStructType);
+	}
+
 
 	/**
 	 * Gets the index of a struct type within the tracker, adding it if not already present.
@@ -1124,7 +1191,7 @@ public:
 	static int32 GetTypeIndex()
 	{
 		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
-		static const int32 TypeIndex = GetTypeIndex(*UE::StructUtils::GetAsUStruct<T>());
+		static const int32 TypeIndex = GetTypeIndex(UE::StructUtils::GetAsUStruct<T>());
 		return TypeIndex;
 	}
 	
@@ -1146,9 +1213,9 @@ public:
 	 * @param Index - The index of the struct type.
 	 * @return Pointer to the struct type if found; nullptr otherwise.
 	 */
-	static const FUStructType* GetTypeAtIndex(const int32 Index)
+	static const TUStructType* GetTypeAtIndex(const int32 Index)
 	{
-		return Cast<const FUStructType>(TStructTrackerWrapper::StructTracker.GetStructType(Index));
+		return Cast<const TUStructType>(TStructTrackerWrapper::StructTracker.GetStructType(Index));
 	}
 
 	/**
@@ -1256,7 +1323,7 @@ public:
 	 * @todo To be improved.
 	 * @param Callback - The callback function to invoke for each type.
 	 */
-	void ExportTypes(TFunctionRef<bool(const FUStructType*)> Callback) const
+	void ExportTypes(TFunctionRef<bool(const TUStructType*)> Callback) const
 	{
 		FBitArrayBase::FConstIterator It(Super::StructTypesBitArray);
 		bool bKeepGoing = true;

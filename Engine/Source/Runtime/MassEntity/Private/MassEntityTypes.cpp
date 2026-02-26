@@ -85,7 +85,7 @@ FMassArchetypeSharedFragmentValues FMassArchetypeSharedFragmentValues::CreateCom
 	auto RemovePredicate = [&NewSharedElementComposition](const FConstSharedStruct& SharedStruct)
 		{
 			return SharedStruct.GetScriptStruct() == nullptr
-				|| NewSharedElementComposition.Contains(*SharedStruct.GetScriptStruct()) == false;
+				|| NewSharedElementComposition.Contains(SharedStruct.GetScriptStruct()) == false;
 		};
 
 	NewSharedValues.SharedFragments.RemoveAllSwap(RemovePredicate);
@@ -110,7 +110,7 @@ FConstSharedStruct FMassArchetypeSharedFragmentValues::Add_GetRef(const FConstSh
 	}
 
 	check(StructType);
-	StoredElementsBitSet.Add(*StructType);
+	StoredElementsBitSet.Add(StructType);
 	FConstSharedStruct& StructInstance = ConstSharedFragments.Add_GetRef(Fragment);
 	DirtyHashCache();
 	return StructInstance;
@@ -130,7 +130,7 @@ FSharedStruct FMassArchetypeSharedFragmentValues::Add_GetRef(const FSharedStruct
 	}
 
 	check(StructType);
-	StoredElementsBitSet.Add(*StructType);
+	StoredElementsBitSet.Add(StructType);
 	FSharedStruct& StructInstance = SharedFragments.Add_GetRef(Fragment);
 	DirtyHashCache();
 	return StructInstance;
@@ -234,7 +234,7 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 	{
 		const UScriptStruct* StructType = SharedStruct.GetScriptStruct();
 		check(StructType);
-		if (StoredElementsBitSet.Contains(*StructType))
+		if (StoredElementsBitSet.Contains(StructType))
 		{
 			const int32 FragmentIndex = SharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
 			checkf(FragmentIndex != INDEX_NONE, TEXT("Mismatch between shared fragment bitset and stored values"));
@@ -252,7 +252,7 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 	{
 		const UScriptStruct* StructType = SharedStruct.GetScriptStruct();
 		check(StructType);
-		if (StoredElementsBitSet.Contains(*StructType))
+		if (StoredElementsBitSet.Contains(StructType))
 		{
 			const int32 FragmentIndex = ConstSharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
 			checkf(FragmentIndex != INDEX_NONE, TEXT("Mismatch between const shared fragment bitset and stored values"));

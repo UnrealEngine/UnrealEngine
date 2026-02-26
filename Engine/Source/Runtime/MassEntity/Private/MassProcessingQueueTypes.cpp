@@ -403,11 +403,11 @@ namespace UE::Mass
 						switch (Description.AccessMode)
 						{
 						case EMassFragmentAccess::ReadWrite:
-							DirectWritesElements.Add(*Description.StructType);
-							DirectReadsElements.Add(*Description.StructType);
+							DirectWritesElements.Add(Description.StructType);
+							DirectReadsElements.Add(Description.StructType);
 							break;
 						case EMassFragmentAccess::ReadOnly:
-							DirectReadsElements.Add(*Description.StructType);
+							DirectReadsElements.Add(Description.StructType);
 							break;
 						default:
 							break;

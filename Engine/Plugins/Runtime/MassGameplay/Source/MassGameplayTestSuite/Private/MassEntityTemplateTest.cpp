@@ -214,7 +214,7 @@ struct FEntityTest_BatchSetMissingFragment : FEntityTemplateBase
 
 		// forcing archetype change for the created entities. 
 		EntityManager->BatchChangeFragmentCompositionForEntities(CreationContext->GetEntityCollections(*EntityManager.Get())
-			, {}, FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()));
+			, {}, FMassFragmentBitSet(FTestFragment_Float::StaticStruct()));
 
 		{
 			AITEST_SCOPED_CHECK("Attempting to set value of fragment of type", 1);

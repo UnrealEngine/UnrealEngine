@@ -244,7 +244,7 @@ struct FCreateWithOutdatedCollections : FEntityCollectionTestBase
 		AITEST_TRUE("Initially the created archetype collection is up to date", InitialCollection.IsUpToDate());
 
 		// we now move the entities to another archetype, to force InitialCollection's invalidation
-		EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&InitialCollection, 1), FMassFragmentBitSet(*FTestFragment_Int::StaticStruct()), {});
+		EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&InitialCollection, 1), FMassFragmentBitSet(FTestFragment_Int::StaticStruct()), {});
 
 		AITEST_FALSE("(NOT) After entities are moved to another archetype the InitialCollection is up to date", InitialCollection.IsUpToDate());
 		{

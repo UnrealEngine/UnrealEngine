@@ -423,7 +423,7 @@ void UMassLookAtSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FMassEntityManager& EntityManager = Collection.InitializeDependency<UMassEntitySubsystem>()->GetMutableEntityManager();
 
 	// Create Mass archetype for entities representing requests
-	const FMassArchetypeCompositionDescriptor RequestComposition{ FMassFragmentBitSet(*FMassLookAtRequestFragment::StaticStruct()) };
+	const FMassArchetypeCompositionDescriptor RequestComposition{ FMassFragmentBitSet(FMassLookAtRequestFragment::StaticStruct()) };
 	RequestArchetype = EntityManager.CreateArchetype(RequestComposition);
 
 	// Create Mass archetype for entities representing targets

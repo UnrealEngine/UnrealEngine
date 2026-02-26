@@ -108,9 +108,9 @@ namespace UE::Mass
 			 * @param Type the UScriptStruct representing the type to register.
 			 * @return The index assigned to the registered type.
 			 */
-			inline int32 RegisterType(const UScriptStruct* Type)
+			inline int32 RegisterType(TNotNull<const UScriptStruct*> Type)
 			{
-				return StructTracker.Register(*Type);
+				return StructTracker.Register(Type);
 			}
 
 			/**

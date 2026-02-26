@@ -30,7 +30,7 @@ void UMassAssortedFragmentsTrait::BuildTemplate(FMassEntityTemplateBuildContext&
 		const UScriptStruct* Type = Tag.GetScriptStruct();
 		if (UE::Mass::IsA<FMassTag>(Type))
 		{
-			BuildContext.AddTag(*Type);
+			BuildContext.AddTag(Type);
 		}
 		else
 		{

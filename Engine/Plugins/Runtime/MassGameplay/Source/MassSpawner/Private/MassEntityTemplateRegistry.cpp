@@ -132,7 +132,7 @@ bool FMassEntityTemplateBuildContext::BuildFromTraits(TConstArrayView<UMassEntit
 	for (FRemovedType& Removed : RemovedTypes)
 	{
 		check(Removed.TypeRemoved);
-		TemplateData.RemoveTag(*CastChecked<UScriptStruct>(Removed.TypeRemoved));
+		TemplateData.RemoveTag(CastChecked<UScriptStruct>(Removed.TypeRemoved));
 	}
 
 	bBuildInProgress = false;

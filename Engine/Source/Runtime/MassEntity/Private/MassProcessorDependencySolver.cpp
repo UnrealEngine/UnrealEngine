@@ -1087,7 +1087,7 @@ void FMassProcessorDependencySolver::GatherSubsystemInformation(const UE::Mass::
 			{
 				const UClass* SubsystemClass = SubsystemTypeIterator->GetClass();
 				check(SubsystemClass);
-				MultiThreadedSystemsBitSet.Add(*SubsystemClass);
+				MultiThreadedSystemsBitSet.Add(SubsystemClass);
 			}
 		}
 	}
