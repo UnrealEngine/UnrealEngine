@@ -57,9 +57,7 @@ namespace SlateFontRendererUtils
 void AppendGlyphFlags(const FFreeTypeFace& InFace, const FFontData& InFontData, uint32& InOutGlyphFlags)
 {
 	// Setup additional glyph flags
-#if WITH_FREETYPE_V210
 	InOutGlyphFlags |= FT_LOAD_COLOR;
-#endif	// WITH_FREETYPE_V210
 	if (FT_IS_SCALABLE(InFace.GetFace()))
 	{
 		InOutGlyphFlags |= FT_LOAD_NO_BITMAP;
@@ -692,15 +690,13 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 
 		FT_Bitmap* Bitmap = nullptr;
 		FT_Bitmap TmpBitmap;
-#if WITH_FREETYPE_V210
+// Available from FreeType2-2.10.0 onwards 
 		if (Slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA)
 		{
 			OutRenderData.ContentType = ESlateFontAtlasContentType::Color;
 			Bitmap = &Slot->bitmap;
 		}
-		else
-#endif	// WITH_FREETYPE_V210
-		if (Slot->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
+		else if (Slot->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
 		{
 			// Convert the bitmap to 8bpp grayscale
 			FT_Bitmap_New(&TmpBitmap);
@@ -711,11 +707,8 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 		{
 			Bitmap = &Slot->bitmap;
 		}
-#if WITH_FREETYPE_V210
+
 		check(Bitmap && ((Bitmap->pixel_mode == FT_PIXEL_MODE_GRAY && OutRenderData.ContentType == ESlateFontAtlasContentType::Alpha) || (Slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA && OutRenderData.ContentType == ESlateFontAtlasContentType::Color)));
-#else	// WITH_FREETYPE_V210
-		check(Bitmap && Bitmap->pixel_mode == FT_PIXEL_MODE_GRAY && OutRenderData.ContentType == ESlateFontAtlasContentType::Alpha);
-#endif	// WITH_FREETYPE_V210
 
 		const uint32 BytesPerPixel = GetSlateFontAtlasContentBytesPerPixel(OutRenderData.ContentType);
 		OutRenderData.RawPixels.Reset();

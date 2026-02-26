@@ -354,13 +354,11 @@ FFreeTypeLibrary::FFreeTypeLibrary()
 		
 	FT_Add_Default_Modules(FTLibrary);
 
-#if WITH_FREETYPE_V210
 	// Set the interpreter version based on the hinting method we'd like
 	{
 		FT_UInt FTInterpreterVersion = GSlateEnableLegacyFontHinting ? TT_INTERPRETER_VERSION_35 : TT_INTERPRETER_VERSION_40;
 		FT_Property_Set(FTLibrary, "truetype", "interpreter-version", &FTInterpreterVersion);
 	}
-#endif	// WITH_FREETYPE_V210
 
 	static bool bLoggedVersion = false;
 

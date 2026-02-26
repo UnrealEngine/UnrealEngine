@@ -22,7 +22,11 @@ FText3DGlyphContourNode FText3DGlyphLoader::GenerateContourList(const UE::Text3D
 {
 	FText3DGlyphContourNode Root(/*Contour*/{}, /*CanHaveIntersections*/false, /*Clockwise*/true);
 
-	for (int16 ContourIndex : InGlyphOutline.Contours)
+	// @TODOFonts: The type for FT_Outline.Contours changed from short* to unsigned short* in FreeType 2.13.3
+	// We need to still support both 2.10.0 and 2.14.1 for now so we used the introduced alias type
+	// Fix after everything has been upgraded to 2.14.1
+	// @see FGlyphOutline
+	for (UE::Text3D::FFTOutlineContoursType ContourIndex : InGlyphOutline.Contours)
 	{
 		const TOptional<FPolygon2f> Contour = CreateContour(InGlyphOutline, ContourIndex);
 		if (Contour.IsSet())
@@ -320,7 +324,10 @@ TOptional<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const UE::Text3
 	FVector2D Next = ToFVector2D(0);
 	FVector2D NextNext = ToFVector2D(1);
 
-	const char* const Tags = InGlyphOutline.Tags.GetData() + StartIndex;
+	// @TODOFonts: There has been a change to the type of FT_Outline.Tags from char* to unsigned char* in FreeType2-2.13.3
+	// We want to support both 2.10.0 and 2.14.1 for now so we use the introduced alias for now.
+	// @see FText3DGlyphOutline
+	const UE::Text3D::FFTOutlineTagsType* const Tags = InGlyphOutline.Tags.GetData() + StartIndex;
 	auto Tag = [Tags](int32 Index)
 	{
 		return FT_CURVE_TAG(Tags[Index]);
