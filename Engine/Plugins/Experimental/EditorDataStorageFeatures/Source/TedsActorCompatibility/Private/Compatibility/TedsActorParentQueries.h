@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"

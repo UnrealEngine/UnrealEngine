@@ -98,6 +98,28 @@ namespace UE::Editor::DataStorage
 			return InProvider->GenerateDynamicColumn(Desc);
 		}();
 		
+		const UScriptStruct* ParentChangedColumn = nullptr;
+		
+		// If the old deprecated ParentChangedColumn arg was provided, keep using it for backwards compatibility
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (RegistrationParams.ParentChangedColumn)
+		{
+			ParentChangedColumn = RegistrationParams.ParentChangedColumn;
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS				
+		else if (RegistrationParams.bEnableParentChangedColumn)
+		{
+			ParentChangedColumn = [InProvider, &RegistrationParams]()
+			{
+				FDynamicColumnDescription Desc
+				{
+					.TemplateType = FEditorDataHierarchyParentChangedTag_Template::StaticStruct(),
+					.Identifier = RegistrationParams.Name
+				};
+				return InProvider->GenerateDynamicColumn(Desc);
+			}();
+		}
+		 
 		TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface = [&]()
 		{
 			FTedsHierarchyAccessInterface::FConstructParams Params
@@ -106,7 +128,7 @@ namespace UE::Editor::DataStorage
 				.ParentTag = ParentTag,
 				.HierarchyData = HierarchyData,
 				.UnresolvedParentColumn = UnresolvedParentColumn,
-				.ParentChangedColumn = RegistrationParams.ParentChangedColumn
+				.ParentChangedColumn = ParentChangedColumn
 			};
 			return MakeUnique<FTedsHierarchyAccessInterface>(Params);
 		}();
@@ -118,7 +140,7 @@ namespace UE::Editor::DataStorage
 			.ParentTag = ParentTag,
 			.HierarchyData = HierarchyData,
 			.UnresolvedParentColumn = UnresolvedParentColumn,
-			.ParentChangedColumn = RegistrationParams.ParentChangedColumn,
+			.ParentChangedColumn = ParentChangedColumn,
 			.AccessInterface = MoveTemp(AccessInterface)
 		};
 

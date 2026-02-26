@@ -43,7 +43,14 @@ void UActorParentDataStorageFactory::PreRegister(UE::Editor::DataStorage::ICoreP
 
 void UActorParentDataStorageFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& InDataStorage)
 {
-	UE::Editor::DataStorage::FHierarchyRegistrationParams ActorHierarchyParams{.Name = UE::Editor::DataStorage::ActorParentQueries::Private::ActorEditorHierarchyName};
+	using namespace UE::Editor::DataStorage;
+	
+	UE::Editor::DataStorage::FHierarchyRegistrationParams ActorHierarchyParams
+		{
+			.Name = ActorParentQueries::Private::ActorEditorHierarchyName, 
+			.bEnableParentChangedColumn = true
+		};
+	
 	EditorActorHierarchyHandle = InDataStorage.RegisterHierarchy(ActorHierarchyParams);
 }
 

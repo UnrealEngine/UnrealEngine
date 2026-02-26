@@ -56,8 +56,11 @@ struct FHierarchyRegistrationParams
 {
 	FName Name;
 
-	// Optional column that is added to a row when the parent changes (useful for change detection).
+	// Optionally add a column to any row participating in the hierarchy if its parent changes (useful for change detection).
 	// This behaves similar to the sync tags and is removed at the end of the frame
+	bool bEnableParentChangedColumn = false;
+	
+	UE_DEPRECATED(5.8, "Providing an explicit column has been deprecated, use the bool argument + ICoreProvider::GetParentChangedColumn()")
 	const UScriptStruct* ParentChangedColumn = nullptr;
 };
 	

@@ -45,10 +45,10 @@ void UTedsActorComponentFactory::RegisterHierarchies(UE::Editor::DataStorage::IC
 	if (bEnableActorComponentCompatibility)
 	{
 		const FHierarchyRegistrationParams HierarchyParams
-					{
-						.Name = TEXT("ObjectComponent"),
-						.ParentChangedColumn = FComponentHierarchySyncTag::StaticStruct()
-					};
+			{
+				.Name = TEXT("ObjectComponent"),
+				.bEnableParentChangedColumn = true
+			};
 
 		DataStorage.RegisterHierarchy(HierarchyParams);
 	}
