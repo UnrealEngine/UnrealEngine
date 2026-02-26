@@ -74,6 +74,7 @@ protected:
 	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
 	void RegisterOnEditorModeChange();
 
+	void OnPostEngineInit();
 	void OnPreExit();
 
 	void ExtendShowFlagsMenu();
@@ -112,4 +113,6 @@ protected:
 	FPermissionModeChanged PermissionModeChangedEvent;
 
 	TUniquePtr<FPCGLoadDataAssetChangeTracker> LoadDataAssetChangeTracker;
+
+	TArray<FName> VisualizersToUnregisterOnShutdown;
 };

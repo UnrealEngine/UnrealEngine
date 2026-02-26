@@ -218,6 +218,9 @@ public:
 	bool bDebug = false;
 
 #if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = bDisplayDebuggingProperties, EditConditionHides, HideEditConditionToggle))
+	bool bViewportEditingEnabled = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (ShowOnlyInnerProperties, PCGNoHash))
 	FPCGDebugVisualizationSettings DebugSettings;
 

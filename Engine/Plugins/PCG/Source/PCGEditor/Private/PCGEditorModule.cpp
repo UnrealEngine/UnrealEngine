@@ -2,7 +2,9 @@
 
 #include "PCGEditorModule.h"
 
+#include "ComponentVisualizers.h"
 #include "PCGComponent.h"
+#include "PCGComponentVisualizer.h"
 #include "PCGEngineSettings.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
@@ -83,9 +85,11 @@
 #include "SLevelViewport.h"
 #include "ToolMenus.h"
 #include "ToolMenuEntry.h"
+#include "UnrealEdGlobals.h"
 #include "Data/DataView/PCGDataViewData.h"
 #include "DataVisualizations/PCGDataViewVisualization.h"
 #include "Details/PCGRaycastFilterRuleCollectionDetails.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Editor/SceneOutliner/Public/ISceneOutliner.h"
 #include "EditorMode/PCGEdMode.h"
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
@@ -154,6 +158,8 @@ void FPCGEditorModule::StartupModule()
 
 	IPCGEditorModule::SetEditorModule(this);
 
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPCGEditorModule::OnPostEngineInit);
+
 	// Register onto the PreExit, because we need the class/struct to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGEditorModule::OnPreExit);
 }
@@ -193,6 +199,15 @@ void FPCGEditorModule::ShutdownModule()
 		GEditor->OnSceneMaterialsModifiedEvent().RemoveAll(this);
 	}
 
+	if (GUnrealEd)
+	{
+		for (const FName& Name : VisualizersToUnregisterOnShutdown)
+		{
+			GUnrealEd->UnregisterComponentVisualizer(Name);
+		}
+		VisualizersToUnregisterOnShutdown.Empty();
+	}
+
 	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))
 	{
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -200,6 +215,8 @@ void FPCGEditorModule::ShutdownModule()
 	}
 
 	FEditorBuildUtils::UnregisterCustomBuildType(PCGEditorModule::PCGBuildType);
+
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 void FPCGEditorModule::ExtendShowFlagsMenu()
@@ -330,6 +347,13 @@ bool FPCGEditorModule::ShouldTreatViewportAsGenerationSourceInternal(const APCGW
 	}
 
 	return false;
+}
+
+void FPCGEditorModule::OnPostEngineInit()
+{
+	FComponentVisualizersModule& VisualisersModule = FModuleManager::LoadModuleChecked<FComponentVisualizersModule>("ComponentVisualizers");
+	VisualisersModule.RegisterComponentVisualizer(UPCGComponent::StaticClass()->GetFName(), MakeShared<FPCGComponentVisualizer>());
+	VisualizersToUnregisterOnShutdown.Add(UPCGComponent::StaticClass()->GetFName());
 }
 
 void FPCGEditorModule::OnPreExit()

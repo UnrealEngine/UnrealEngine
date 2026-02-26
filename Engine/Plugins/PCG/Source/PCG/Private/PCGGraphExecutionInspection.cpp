@@ -137,7 +137,7 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		}
 	}
 
-	if (IsInspecting())
+	if (IsInspecting() || (InNode->GetSettingsInterface() && InNode->GetSettingsInterface()->bViewportEditingEnabled))
 	{
 		InInputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
 		InOutputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);

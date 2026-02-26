@@ -137,8 +137,11 @@ namespace PCG::DataOverride
 			return false;
 		}
 
+		// @todo_pcg: Investigate the need to push the node to the stack
 		// First check if the node has data override deltas.
-		const FXxHash64 NodeKey = Helpers::ComputeDataHash(*Stack);
+		FPCGStack NodeStack = *Stack;
+		NodeStack.PushFrame(Context->Node);
+		const FXxHash64 NodeKey = Helpers::ComputeDataHash(NodeStack);
 		const FPCGSourceDataStorageKey NodeStorageKey(Constants::DefaultOverrideLabel, NodeKey.Hash);
 		return DataContainer->Get<FPCGDeltaCollection>(NodeStorageKey).IsValid();
 	}
@@ -152,7 +155,9 @@ namespace PCG::DataOverride
 			return false;
 		}
 
-		const FXxHash64 NodeKey = Helpers::ComputeDataHash(*Stack);
+		FPCGStack NodeStack = *Stack;
+		NodeStack.PushFrame(Context->Node);
+		const FXxHash64 NodeKey = Helpers::ComputeDataHash(NodeStack);
 		const FXxHash64 PinKey = Helpers::ComputeDataHashWithPin(NodeKey, InTaggedData.Pin);
 		const FPCGSourceDataStorageKey PinStorageKey(Constants::DefaultOverrideLabel, PinKey.Hash);
 		return DataContainer->Get<FPCGDeltaCollection>(PinStorageKey).IsValid();
@@ -191,7 +196,9 @@ namespace PCG::DataOverride
 			return;
 		}
 
-		const FXxHash64 NodeKey = Helpers::ComputeDataHash(*Stack);
+		FPCGStack NodeStack = *Stack;
+		NodeStack.PushFrame(Context->Node);
+		const FXxHash64 NodeKey = Helpers::ComputeDataHash(NodeStack);
 		for (FPCGTaggedData& TaggedData : OutTaggedData)
 		{
 			// @todo_pcg: This should be part of a registry. For now, default to points, but should be element
