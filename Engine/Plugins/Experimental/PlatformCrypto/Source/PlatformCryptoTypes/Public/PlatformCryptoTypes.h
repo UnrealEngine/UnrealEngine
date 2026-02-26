@@ -245,4 +245,10 @@ protected:
 	int32 BlockSize = 0;
 };
 
+/** Structure with public/private key pair. */
+struct FCryptoKeyPair
+{
+	TArray<uint8> PrivateKey;
+	TArray<uint8> PublicKey;
+};
 #undef UE_API

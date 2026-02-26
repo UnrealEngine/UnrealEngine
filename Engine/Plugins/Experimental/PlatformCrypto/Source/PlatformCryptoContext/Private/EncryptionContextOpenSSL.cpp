@@ -8,6 +8,7 @@
 #include "PlatformCryptoUtilsOpenSSL.h"
 
 #include "Containers/StringConv.h"
+#include "Misc/ScopeExit.h"
 
 THIRD_PARTY_INCLUDES_START
 #include <openssl/bn.h>
@@ -80,6 +81,204 @@ EPlatformCryptoResult FSHA256HasherOpenSSL::Finalize(const TArrayView<uint8> Out
 	SHA256_Final(reinterpret_cast<unsigned char*>(OutDataBuffer.GetData()), &Inner->Ctx);
 	Inner->State = FImplDetails::EState::NeedsInit;
 	return EPlatformCryptoResult::Success;
+}
+
+struct FEd25519CheckContextOpenSSL
+{
+	void Shutdown()
+	{
+		if (EvpPkey != nullptr)
+		{
+			EVP_PKEY_free(EvpPkey);
+			EvpPkey = nullptr;
+		}
+		if (EvpMdCtx != nullptr)
+		{
+			EVP_MD_CTX_free(EvpMdCtx);
+			EvpMdCtx = nullptr;
+		}
+
+		State = EState::NeedsInit;
+	}
+
+	bool IsReady() const
+	{
+		return State == EState::Ready;
+	}
+
+	EVP_MD_CTX* EvpMdCtx = nullptr;
+	EVP_PKEY* EvpPkey = nullptr;
+
+	enum class EState { NeedsInit, Ready, InitFailed } State = EState::NeedsInit;
+
+protected:
+	~FEd25519CheckContextOpenSSL()
+	{
+		Shutdown();
+	}
+};
+
+struct FSignerEd25519OpenSSL::FImplDetails : public FEd25519CheckContextOpenSSL
+{
+};
+
+FSignerEd25519OpenSSL::FSignerEd25519OpenSSL() : Inner(MakePimpl<FSignerEd25519OpenSSL::FImplDetails>())
+{
+	check(Inner);
+}
+
+FSignerEd25519OpenSSL::~FSignerEd25519OpenSSL()
+{
+}
+
+bool FSignerEd25519OpenSSL::IsReady() const
+{
+	return Inner->IsReady();
+}
+
+bool FSignerEd25519OpenSSL::SetPrivateKey(const TArrayView<const uint8> Key)
+{
+	Inner->Shutdown();
+
+	Inner->State = FImplDetails::EState::InitFailed;
+
+	Inner->EvpMdCtx = EVP_MD_CTX_new();
+	if (Inner->EvpMdCtx)
+	{
+		Inner->EvpPkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, Key.GetData(), Key.Num());
+		if (Inner->EvpPkey)
+		{
+			if (EVP_DigestSignInit(Inner->EvpMdCtx, NULL, NULL, NULL, Inner->EvpPkey) == 1)
+			{
+				Inner->State = FImplDetails::EState::Ready;
+			}
+		}
+	}
+
+	return Inner->IsReady();
+}
+
+bool FSignerEd25519OpenSSL::Sign(const TArrayView<const uint8> Message, const TArrayView<uint8> Signature)
+{
+	if (!Inner->IsReady() || Signature.Num() != OutputSignatureLength)
+	{
+		return false;
+	}
+
+	size_t SignatureLength = OutputSignatureLength;
+
+	bool Succeeded = EVP_DigestSign(Inner->EvpMdCtx, Signature.GetData(), &SignatureLength, Message.GetData(), Message.Num()) == 1;
+	if (!Succeeded)
+	{
+		Inner->State = FImplDetails::EState::InitFailed;
+	}
+
+	return Succeeded;
+}
+
+struct FVerifierEd25519OpenSSL::FImplDetails : public FEd25519CheckContextOpenSSL
+{
+};
+
+FVerifierEd25519OpenSSL::FVerifierEd25519OpenSSL() : Inner(MakePimpl<FVerifierEd25519OpenSSL::FImplDetails>())
+{
+	check(Inner);
+}
+
+FVerifierEd25519OpenSSL::~FVerifierEd25519OpenSSL()
+{
+}
+
+bool FVerifierEd25519OpenSSL::IsReady() const
+{
+	return Inner->IsReady();
+}
+
+bool FVerifierEd25519OpenSSL::SetPublicKey(const TArrayView<const uint8> Key)
+{
+	Inner->Shutdown();
+
+	Inner->State = FImplDetails::EState::InitFailed;
+
+	Inner->EvpMdCtx = EVP_MD_CTX_new();
+	if (Inner->EvpMdCtx)
+	{
+		Inner->EvpPkey = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, Key.GetData(), Key.Num());
+		if (Inner->EvpPkey)
+		{
+			if (EVP_DigestVerifyInit(Inner->EvpMdCtx, NULL, NULL, NULL, Inner->EvpPkey) == 1)
+			{
+				Inner->State = FImplDetails::EState::Ready;
+			}
+		}
+	}
+
+	return Inner->IsReady();
+}
+
+bool FVerifierEd25519OpenSSL::Verify(const TArrayView<const uint8> Message, const TArrayView<const uint8> Signature)
+{
+	if (!Inner->IsReady())
+	{
+		return false;
+	}
+
+	return EVP_DigestVerify(Inner->EvpMdCtx, Signature.GetData(), Signature.Num(), Message.GetData(), Message.Num()) == 1;
+}
+
+TOptional<FCryptoKeyPair> FCryptoKeyGeneratorOpenSSL::GenerateEd25519() const
+{
+	TOptional<FCryptoKeyPair> Result;
+
+	const FScopedEvpPKeyContext Context(EVP_PKEY_ED25519);
+	if (!Context.Get())
+	{
+		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to allocates public key algorithm context"));
+		return Result;
+	}
+
+	int ErrCode = EVP_PKEY_keygen_init(Context.Get());
+	if (ErrCode != 1)
+	{
+		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to initialize a public key algorithm context. ErrCode=[%d]"), ErrCode);
+		return Result;
+	}
+
+	EVP_PKEY* PvtKey = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (PvtKey != nullptr)
+		{
+			EVP_PKEY_free(PvtKey);
+		}
+	};
+	ErrCode = EVP_PKEY_keygen(Context.Get(), &PvtKey);
+	if (ErrCode != 1)
+	{
+		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to generate keys. ErrCode=[%d]"), ErrCode);
+		return Result;
+	}
+
+	FCryptoKeyPair KeyPair;
+	KeyPair.PrivateKey.SetNumZeroed(32);
+	size_t PrivateKeyLen = KeyPair.PrivateKey.Num();
+	ErrCode = EVP_PKEY_get_raw_private_key(PvtKey, KeyPair.PrivateKey.GetData(), &PrivateKeyLen);
+	if (ErrCode != 1)
+	{
+		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to get private key. ErrCode=[%d] PrivateKeyLen=[%llu]"), ErrCode, static_cast<uint64_t>(PrivateKeyLen));
+		return Result;
+	}
+
+	KeyPair.PublicKey.SetNumZeroed(32);
+	size_t PublicKeyLen = KeyPair.PublicKey.Num();
+	ErrCode = EVP_PKEY_get_raw_public_key(PvtKey, KeyPair.PublicKey.GetData(), &PublicKeyLen);
+	if (ErrCode != 1)
+	{
+		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to get public key. ErrCode=[%d] PublicKeyLen=[%llu]"), ErrCode, static_cast<uint64_t>(PublicKeyLen));
+		return Result;
+	}
+
+	return Result.Emplace(MoveTemp(KeyPair));
 }
 
 TArray<uint8> FEncryptionContextOpenSSL::Encrypt_AES_256_ECB(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, EPlatformCryptoResult& OutResult)
