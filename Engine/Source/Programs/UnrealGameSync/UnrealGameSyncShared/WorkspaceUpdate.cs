@@ -2259,7 +2259,8 @@ namespace UnrealGameSync
 
 			await ConfigUtils.ExecuteConfigInjectionScriptsAsync(
 				perforce, 
-				projectInfo.BranchPath, 
+				projectInfo.BranchPath,
+				projectInfo.ClientFileName,
 				projectInfo.ProjectIdentifier, 
 				projectInfo.CacheFolder, 
 				projectConfig,

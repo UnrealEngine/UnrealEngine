@@ -142,7 +142,7 @@ namespace UnrealGameSync
 			}
 
 			// Execute dynamic config injection scripts
-			await ExecuteConfigInjectionScriptsAsync(perforce, branchClientPath, projectIdentifier, cacheFolder, projectConfig, localConfigFiles, logger, cancellationToken);
+			await ExecuteConfigInjectionScriptsAsync(perforce, branchClientPath, selectedClientFileName, projectIdentifier, cacheFolder, projectConfig, localConfigFiles, logger, cancellationToken);
 
 			return projectConfig;
 		}
@@ -823,6 +823,7 @@ namespace UnrealGameSync
 		public static async Task ExecuteConfigInjectionScriptsAsync(
 			IPerforceConnection perforce,
 			string branchClientPath,
+			string selectedClientFileName,
 			string projectIdentifier,
 			DirectoryReference cacheFolder,
 			ConfigFile configFile,
@@ -857,6 +858,7 @@ namespace UnrealGameSync
 
 					string platform = injectObj.GetValue("Platform", "");
 					string scriptPath = injectObj.GetValue("Script", "");
+					string scriptArgs = injectObj.GetValue("Args", "");
 
 					if (String.IsNullOrWhiteSpace(scriptPath))
 					{
@@ -871,7 +873,7 @@ namespace UnrealGameSync
 						continue;
 					}
 
-					await ExecuteSingleInjectionScriptAsync(perforce, branchClientPath, localRootPath, projectIdentifier, cacheFolder, configFile, localConfigFiles, scriptPath, logger, cancellationToken);
+					await ExecuteSingleInjectionScriptAsync(perforce, branchClientPath, localRootPath, selectedClientFileName, projectIdentifier, cacheFolder, configFile, localConfigFiles, scriptPath, scriptArgs, logger, cancellationToken);
 				}
 				catch (Exception ex)
 				{
@@ -884,11 +886,13 @@ namespace UnrealGameSync
 			IPerforceConnection perforce,
 			string branchClientPath,
 			DirectoryReference localRootPath,
+			string selectedClientFileName,
 			string projectIdentifier,
 			DirectoryReference cacheFolder,
 			ConfigFile configFile,
 			List<KeyValuePair<FileReference, DateTime>> localConfigFiles,
 			string relativePath,
+			string scriptArgs,
 			ILogger logger,
 			CancellationToken cancellationToken)
 		{
@@ -1047,6 +1051,20 @@ namespace UnrealGameSync
 					// Interpreter with args (e.g. pwsh -ExecutionPolicy Bypass -File):
 					// pass interpreter args, then script path, then workspace root.
 					arguments = $"{interpreterArgs} \"{localPath}\" \"{localRootPath.FullName}\"";
+				}
+				
+				ClientRecord clientRecord = await perforce.GetClientAsync(null, cancellationToken);
+
+				string clientName = clientRecord.Name;
+
+				// Append additional script arguments if specified
+				if (!String.IsNullOrEmpty(scriptArgs))
+				{
+					scriptArgs = scriptArgs.Replace("$(ClientName)", clientRecord.Name, StringComparison.OrdinalIgnoreCase);
+					scriptArgs = scriptArgs.Replace("$(ClientRoot)", clientRecord.Root, StringComparison.OrdinalIgnoreCase);
+					scriptArgs = scriptArgs.Replace("$(ProjectClientPath)", selectedClientFileName, StringComparison.OrdinalIgnoreCase);
+
+					arguments = $"{arguments} {scriptArgs}";
 				}
 
 				int exitCode = await Utility.ExecuteProcessAsync(

@@ -75,18 +75,20 @@ namespace UnrealGameSyncCmd
 			context.CloudStorage = cloudStorage;
 			context.UserWorkspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
 			context.PerforceClient = await PerforceConnectionUtils.ConnectAsync(context.UserWorkspaceSettings!, context.LoggerFactory!);
-			context.WorkspaceState = await WorkspaceStateUtils.ReadWorkspaceState(context.PerforceClient, context.UserWorkspaceSettings, context.UserSettings!, context.Logger!);
+			
 
 			// get the local path for the project
-			List<WhereRecord> records = await context.PerforceClient.WhereAsync($"//{context.WorkspaceState.Current.ClientName}{context.WorkspaceState.Current.ProjectPath}", CancellationToken.None).Where(x => !x.Unmap).ToListAsync();
+			List<WhereRecord> records = await context.PerforceClient.WhereAsync($"//{context.UserWorkspaceSettings.ClientName}{context.UserWorkspaceSettings.ProjectPath}", CancellationToken.None).Where(x => !x.Unmap).ToListAsync();
 			if(records.Count == 0)
 			{
-				throw new Exception($"Unable to find a local path for the project. Client: {context.WorkspaceState.Current.ClientName}, ProjectPath: {context.WorkspaceState.Current.ProjectPath}");
+				throw new Exception($"Unable to find a local path for the project. Client: {context.UserWorkspaceSettings.ClientName}, ProjectPath: {context.UserWorkspaceSettings.ProjectPath}");
 			}
 
 			string localProjectPath = records[0].Path;
 
 			context.UserWorkspaceSettings.LocalProjectPath = new FileReference(localProjectPath);
+
+			context.WorkspaceState = await WorkspaceStateUtils.ReadWorkspaceState(context.PerforceClient, context.UserWorkspaceSettings, context.UserSettings!, context.Logger!);
 
 			context.ProjectInfo = new ProjectInfo(
 				context.UserWorkspaceSettings.RootDir,
