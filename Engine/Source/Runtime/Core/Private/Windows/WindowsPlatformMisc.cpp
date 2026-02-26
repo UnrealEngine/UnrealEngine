@@ -885,18 +885,34 @@ void PGO_WriteFile()
 	} while (GetFileAttributesW(*OutputFilePath) != INVALID_FILE_ATTRIBUTES);
 
 	// Launch PGOSweep & wait for it to finish
+#if PLATFORM_WINDOWS_ARM64EC
+	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("arm64ec"), TEXT("pgosweep.exe"));
+#elif PLATFORM_CPU_ARM_FAMILY
+	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("arm64"), TEXT("pgosweep.exe"));
+#else
 	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("pgosweep.exe"));
+#endif
+	
 	FString CommandLine = FString::Printf(TEXT("/pid:%d \"%s\" \"%s\""), ::GetCurrentProcessId(), ExeFilePath, *OutputFilePath);
 
 	const bool bLaunchDetached = true;
 	const bool bLaunchHidden = true;
 	const bool bLaunchReallyHidden = bLaunchHidden;
 	FProcHandle ProcHandle = FPlatformProcess::CreateProc(*PGOSweepPath, *CommandLine, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, nullptr, nullptr);
-	FPlatformProcess::WaitForProc(ProcHandle);
-	int32 ExitCode = 0;
-	if (FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode))
+
+	if (ProcHandle.IsValid())
 	{
-		UE_LOG(LogWindows, Log, TEXT("pgosweep.exe exit code %d"), ExitCode);
+		FPlatformProcess::WaitForProc(ProcHandle);
+		int32 ExitCode = 0;
+		if (FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode))
+		{
+			UE_LOGF(LogWindows, Log, "pgosweep.exe exit code %d", ExitCode);
+		}
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
+	else
+	{
+		UE_LOGF(LogWindows, Error, "Failed to launch pgosweep.exe");
 	}
 }
 #endif //ENABLE_PGO_PROFILE && !__clang__ && !__INTEL_LLVM_COMPILER

@@ -2767,16 +2767,26 @@ namespace UnrealBuildTool
 			// copy PGO support binaries for Windows from $(VC_PGO_RunTime_Dir)
 			if (Target.bPGOProfile && Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && !Target.WindowsPlatform.Compiler.IsClang())
 			{
+				// Both ARM64 and ARM64EC use the same files. This requires the DLLs are all built as ARM64X.
 				string[] PGOFiles = {
 					"pgort140.dll",
 					"pgosweep.exe",
 				};
+
+				// Non-x64 files are placed in sub-directories. A manifest is used to load DLLs from this directory,
+				// and the EXEs just need to not stomp each other when building multiple architectures at once.
+				DirectoryReference DstDir = ExeDir;
+				if (!Target.Architecture.bIsX64)
+				{
+					DstDir = DirectoryReference.Combine(ExeDir, Target.Architecture.ToString());
+				}
+
 				foreach (string PGOFile in PGOFiles)
 				{
 					FileReference SrcFile = EnvVars.Architecture.bIsX64
 						? FileReference.Combine(EnvVars.ToolChainDir, "bin", "Hostx64", "x64", PGOFile)
 						: FileReference.Combine(EnvVars.ToolChainDir, "bin", "arm64", PGOFile);
-					FileReference DstFile = FileReference.Combine(ExeDir, PGOFile);
+					FileReference DstFile = FileReference.Combine(DstDir, PGOFile);
 					TargetFileToSourceFile[DstFile] = SrcFile;
 					RuntimeDependencies.Add(new RuntimeDependency(DstFile, StagedFileType.NonUFS));
 				}
