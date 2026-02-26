@@ -2996,6 +2996,15 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 		Object->Serialize(Writer);
 		SerializedObjects.Emplace(Object, ObjectOffset);
 
+		// After serialization we may have created default sub-objects (DSO) that we don't want to duplicate on subsequent calls.
+		// e.g. Duplicating an ActorComponent that contains a DSO will have appended the ActorComponent to the UnserializedObjects but not accounted for the 
+		// DSO in the annotation map. We do that here now.
+		FDuplicatedObject DupObj = DuplicatedObjectAnnotation.GetAnnotation(Object);
+		if (!DupObj.IsDefault())
+		{
+			GatherDefaultSubobjectsForDuplication(Object, DupObj.DuplicatedObject.GetEvenIfUnreachable(), DuplicatedObjectAnnotation, Writer);
+		}
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		DuplicatedCells.WriteUnserializedCells(Context, Writer);
 #endif
