@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "RigidPhysics/RigidFwd.h"
+
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 #include "LandscapeHeightfieldCollisionComponent.h"
