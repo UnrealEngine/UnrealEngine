@@ -67,23 +67,21 @@ protected:
 	};
 
 public:
+	UE_NONCOPYABLE(FBaseTreeNode);
+
 	/** Initialization constructor for the node. */
 	explicit FBaseTreeNode(bool bInIsGroup)
 		: GroupData(bInIsGroup ? new FGroupNodeData() : &DefaultGroupData)
 	{
 	}
 
-	//////////////////////////////////////////////////
-	// Deprecated constructor
-
 	/** Initialization constructor for the node. */
+	//UE_DEPRECATED(5.8, "Use the constructor without FName")
 	explicit FBaseTreeNode(const FName InName, bool bInIsGroup)
 		: Name(InName)
 		, GroupData(bInIsGroup ? new FGroupNodeData() : &DefaultGroupData)
 	{
 	}
-
-	//////////////////////////////////////////////////
 
 	virtual ~FBaseTreeNode()
 	{
@@ -93,6 +91,7 @@ public:
 	/**
 	 * @returns a name of this node.
 	 */
+	//UE_DEPRECATED(5.8, "Override the GetDisplayName() instead")
 	const FName& GetName() const
 	{
 		return Name;
@@ -503,11 +502,14 @@ public:
 		}
 	}
 
-	uint32 GetDefaultSortOrder() const
+	//////////////////////////////////////////////////
+
+	virtual uint32 GetDefaultSortOrder() const
 	{
 		return DefaultSortOrder;
 	}
 
+	//UE_DEPRECATED(5.8, "Override GetDefaultSortOrder() in a custom node instead")
 	void SetDefaultSortOrder(uint32 Order)
 	{
 		DefaultSortOrder = Order;
@@ -524,10 +526,10 @@ protected:
 
 private:
 	/** The default sort order. Index used to optimize sorting. */
-	int32 DefaultSortOrder = 0;
+	uint32 DefaultSortOrder = 0; // deprecated in UE 5.8
 
 	/** The name of this node. */
-	const FName Name; // deprecated
+	const FName Name; // deprecated in UE 5.8
 
 	/** A weak pointer to the parent group of this node. */
 	FBaseTreeNodeWeak Parent;

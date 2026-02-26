@@ -53,12 +53,13 @@ class FTableTreeNode : public FBaseTreeNode
 	INSIGHTS_DECLARE_RTTI(FTableTreeNode, FBaseTreeNode, UE_API)
 
 public:
+	UE_NONCOPYABLE(FTableTreeNode);
+
 	/** Initialization constructor for a table record node. */
-	explicit FTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex)
-		: FBaseTreeNode(false)
+	explicit FTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, bool IsGroup = false)
+		: FBaseTreeNode(IsGroup)
 		, ParentTable(InParentTable)
 		, RowId(InRowIndex)
-		, AggregatedValues(nullptr)
 	{
 	}
 
@@ -67,16 +68,6 @@ public:
 		: FBaseTreeNode(true)
 		, ParentTable(InParentTable)
 		, RowId(FTableRowId::InvalidRowIndex)
-		, AggregatedValues(nullptr)
-	{
-	}
-
-	/** Initialization constructor for a table record node. */
-	explicit FTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, bool IsGroup)
-		: FBaseTreeNode(IsGroup)
-		, ParentTable(InParentTable)
-		, RowId(InRowIndex)
-		, AggregatedValues(nullptr)
 	{
 	}
 
@@ -84,31 +75,16 @@ public:
 	// Deprecated constructors
 
 	/** Initialization constructor for a table record node. */
-	explicit FTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex)
-		: FBaseTreeNode(InName, false)
-		, ParentTable(InParentTable)
-		, RowId(InRowIndex)
-		, AggregatedValues(nullptr)
-	{
-	}
+	//UE_DEPRECATED(5.8, "Use the constructor without FName.")
+	UE_API explicit FTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex);
 
 	/** Initialization constructor for a group node. */
-	explicit FTableTreeNode(const FName InGroupName, TWeakPtr<FTable> InParentTable)
-		: FBaseTreeNode(InGroupName, true)
-		, ParentTable(InParentTable)
-		, RowId(FTableRowId::InvalidRowIndex)
-		, AggregatedValues(nullptr)
-	{
-	}
+	//UE_DEPRECATED(5.8, "Use the constructor without FName.")
+	UE_API explicit FTableTreeNode(const FName InGroupName, TWeakPtr<FTable> InParentTable);
 
 	/** Initialization constructor for a table record node. */
-	explicit FTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, bool IsGroup)
-		: FBaseTreeNode(InName, IsGroup)
-		, ParentTable(InParentTable)
-		, RowId(InRowIndex)
-		, AggregatedValues(nullptr)
-	{
-	}
+	//UE_DEPRECATED(5.8, "Use the constructor without FName.")
+	UE_API explicit FTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, bool IsGroup);
 
 	//////////////////////////////////////////////////
 
@@ -120,6 +96,8 @@ public:
 	const TWeakPtr<FTable>& GetParentTable() const { return ParentTable; }
 	FTableRowId GetRowId() const { return RowId; }
 	int32 GetRowIndex() const { return RowId.RowIndex; }
+
+	UE_API virtual const FText GetDisplayName() const override;
 
 	//////////////////////////////////////////////////
 	// Aggregation
@@ -166,6 +144,7 @@ public:
 
 	const FTableCellValue& GetAggregatedValue(const FName& ColumnId) const
 	{
+		checkSlow(AggregatedValues != nullptr);
 		return AggregatedValues->FindChecked(ColumnId);
 	}
 
@@ -176,6 +155,11 @@ public:
 	}
 
 	//////////////////////////////////////////////////
+
+	virtual uint32 GetDefaultSortOrder() const override
+	{
+		return uint32(RowId.RowIndex + 1);
+	}
 
 	virtual bool IsFiltered() const { return bIsFiltered; }
 	virtual void SetIsFiltered(bool InValue) { bIsFiltered = InValue; }
@@ -191,12 +175,9 @@ public:
 
 protected:
 	TWeakPtr<FTable> ParentTable;
-	FTableRowId RowId;
-
-	TMap<FName, FTableCellValue>* AggregatedValues;
-
-private:
+	FTableRowId RowId = FTableRowId::InvalidRowIndex;
 	bool bIsFiltered = false;
+	TMap<FName, FTableCellValue>* AggregatedValues = nullptr;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -207,10 +188,21 @@ class FCustomTableTreeNode : public FTableTreeNode
 
 public:
 	/** Initialization constructor for a table record node. */
-	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InColor, bool IsGroup)
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FText& InDisplayName, bool IsGroup)
 		: FTableTreeNode(InParentTable, InRowIndex, IsGroup)
+		, DisplayName(InDisplayName)
+		, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
+		, IconColor(FBaseTreeNode::GetDefaultIconColor(true))
+		, Color(FBaseTreeNode::GetDefaultColor(true))
+	{
+	}
+
+	/** Initialization constructor for a table record node. */
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FText& InDisplayName, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor, bool IsGroup)
+		: FTableTreeNode(InParentTable, InRowIndex, IsGroup)
+		, DisplayName(InDisplayName)
 		, IconBrush(InIconBrush)
-		, IconColor(InColor)
+		, IconColor(InIconColor)
 		, Color(InColor)
 	{
 	}
@@ -218,6 +210,7 @@ public:
 	/** Initialization constructor for a table record node. */
 	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor, bool IsGroup)
 		: FTableTreeNode(InParentTable, InRowIndex, IsGroup)
+		, DisplayName()
 		, IconBrush(InIconBrush)
 		, IconColor(InIconColor)
 		, Color(InColor)
@@ -225,19 +218,21 @@ public:
 	}
 
 	/** Initialization constructor for the group node. */
-	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, FLinearColor InColor)
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, const FText& InDisplayName)
 		: FTableTreeNode(InParentTable)
+		, DisplayName(InDisplayName)
 		, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
-		, IconColor(InColor)
-		, Color(InColor)
+		, IconColor(FBaseTreeNode::GetDefaultIconColor(true))
+		, Color(FBaseTreeNode::GetDefaultColor(true))
 	{
 	}
 
 	/** Initialization constructor for the group node. */
-	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InColor)
+	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, const FText& InDisplayName, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor)
 		: FTableTreeNode(InParentTable)
+		, DisplayName(InDisplayName)
 		, IconBrush(InIconBrush)
-		, IconColor(InColor)
+		, IconColor(InIconColor)
 		, Color(InColor)
 	{
 	}
@@ -245,6 +240,7 @@ public:
 	/** Initialization constructor for the group node. */
 	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor)
 		: FTableTreeNode(InParentTable)
+		, DisplayName()
 		, IconBrush(InIconBrush)
 		, IconColor(InIconColor)
 		, Color(InColor)
@@ -255,54 +251,24 @@ public:
 	// Deprecated constructors
 
 	/** Initialization constructor for a table record node. */
-	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InColor, bool IsGroup)
-		: FTableTreeNode(InName, InParentTable, InRowIndex, IsGroup)
-		, DisplayName(FText::FromName(InName))
-		, IconBrush(InIconBrush)
-		, IconColor(InColor)
-		, Color(InColor)
-	{
-	}
+	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InColor, bool IsGroup);
 
 	/** Initialization constructor for a table record node. */
-	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor, bool IsGroup)
-		: FTableTreeNode(InName, InParentTable, InRowIndex, IsGroup)
-		, DisplayName(FText::FromName(InName))
-		, IconBrush(InIconBrush)
-		, IconColor(InIconColor)
-		, Color(InColor)
-	{
-	}
+	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor, bool IsGroup);
 
 	/** Initialization constructor for the group node. */
-	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, FLinearColor InColor)
-		: FTableTreeNode(InName, InParentTable)
-		, DisplayName(FText::FromName(InName))
-		, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
-		, IconColor(InColor)
-		, Color(InColor)
-	{
-	}
+	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, FLinearColor InColor);
 
 	/** Initialization constructor for the group node. */
-	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InColor)
-		: FTableTreeNode(InName, InParentTable)
-		, DisplayName(FText::FromName(InName))
-		, IconBrush(InIconBrush)
-		, IconColor(InColor)
-		, Color(InColor)
-	{
-	}
+	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InColor);
 
 	/** Initialization constructor for the group node. */
-	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor)
-		: FTableTreeNode(InName, InParentTable)
-		, DisplayName(FText::FromName(InName))
-		, IconBrush(InIconBrush)
-		, IconColor(InIconColor)
-		, Color(InColor)
-	{
-	}
+	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor);
 
 	//////////////////////////////////////////////////
 
