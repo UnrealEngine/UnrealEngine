@@ -36,12 +36,6 @@
 
 namespace DataValidationOptions
 {
-	static bool bLoadExternalObjectsForCookValidation = true;
-	static FAutoConsoleVariableRef CVarLoadExternalObjectsForCookValidation(
-		TEXT("DataValidation.LoadExternalObjectsForCookValidation"),
-		bLoadExternalObjectsForCookValidation,
-		TEXT("True to load any external objects (eg, actors) prior to running cook-time validation on the asset"));
-
 	static bool bReportCookValidationStats = true;
 	static FAutoConsoleVariableRef CVarReportCookValidationStats(
 		TEXT("DataValidation.ReportCookValidationStats"),
@@ -505,7 +499,7 @@ EDataValidationResult FDataValidationModule::OnValidateSourcePackageDuringCook(U
 						->AddToken(FAssetDataToken::Create(AssetData))
 						->AddToken(FTextToken::Create(LOCTEXT("Data.ValidatingAsset", "Validating asset")));
 
-					UE::DataValidation::FScopedLoadExternalObjects ExternalObjectsLoader(Asset, ValidationContext, DataValidationOptions::bLoadExternalObjectsForCookValidation);
+					UE::DataValidation::FScopedLoadExternalObjects ExternalObjectsLoader(Asset, ValidationContext, true);
 
 					UE::DataValidation::FScopedLogMessageGatherer LogGatherer;
 					EDataValidationResult ValidationResult = EditorValidationSubsystem->ValidateObjectInternal(AssetData, Asset, ValidationContext, DataValidationOptions::bReportCookValidationStats ? &CookValidationStats : nullptr);
