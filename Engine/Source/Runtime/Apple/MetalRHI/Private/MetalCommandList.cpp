@@ -163,11 +163,32 @@ static void HandleMetalCommandBufferError(MTL::CommandBuffer* CompletedBuffer)
 	}
 }
 
+static __attribute__ ((optnone)) void HandleAMDMetalCommandBufferError(MTL::CommandBuffer* CompletedBuffer)
+{
+	HandleMetalCommandBufferError(CompletedBuffer);
+}
+
+static __attribute__ ((optnone)) void HandleIntelMetalCommandBufferError(MTL::CommandBuffer* CompletedBuffer)
+{
+	HandleMetalCommandBufferError(CompletedBuffer);
+}
+
 void FMetalCommandQueue::HandleMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer)
 {
 	if (CompletedBuffer->error()->domain()->isEqualToString(NS::String::string("MTLCommandBufferErrorDomain", NS::UTF8StringEncoding)))
 	{
-		HandleMetalCommandBufferError(CompletedBuffer);
+		if (GRHIVendorId && IsRHIDeviceAMD())
+		{
+			HandleAMDMetalCommandBufferError(CompletedBuffer);
+		}
+		else if (GRHIVendorId && IsRHIDeviceIntel())
+		{
+			HandleIntelMetalCommandBufferError(CompletedBuffer);
+		}
+		else
+		{
+			HandleMetalCommandBufferError(CompletedBuffer);
+		}
 	}
 	else
 	{

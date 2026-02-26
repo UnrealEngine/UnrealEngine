@@ -2479,6 +2479,7 @@ void FMetalStateCache::SetRenderPipelineState(FMetalCommandEncoder& CommandEncod
 	
     if ((PipelineBits & EMetalPipelineFlagRasterMask) != 0)
     {
+    	// Some Intel drivers need RenderPipeline state to be set after DepthStencil state to work properly
     	FMetalShaderPipeline* Pipeline = GetPipelineState();
 
 		check(Pipeline);

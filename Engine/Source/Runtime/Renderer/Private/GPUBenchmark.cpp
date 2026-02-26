@@ -469,7 +469,8 @@ void RendererGPUBenchmark(FRHICommandListImmediate& RHICmdList, FSynthBenchmarkR
 			UE_LOGF(LogSynthBenchmark, Warning, "GPU driver does not support timer queries.");
 
 #else
-			// Workaround for Metal not having a timing API
+			// Workaround for Metal not having a timing API and Intel and NVIDIA drivers not properly supporting command-buffer completion handler based implementation...
+			// On AMD GSupportsTimestampRenderQueries is true
 			FTextureMemoryStats MemStats;
 			RHIGetTextureMemoryStats(MemStats);
 			
