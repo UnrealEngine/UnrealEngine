@@ -1179,6 +1179,8 @@ void URigVMEdGraph::RemoveNode(UEdGraphNode* InNode)
 
 	// this also subsequently calls NotifyGraphChanged
 	Super::RemoveNode(InNode);
+
+	PostEditChange();
 }
 
 void URigVMEdGraph::HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext)
