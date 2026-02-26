@@ -523,13 +523,15 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			// * Render local front layer data here
 			bool bValidHistory = false;
 			bool bWillLumenOrMegaLightsRenderFrontLayer = false;
+			bool bAnyViewHasTranslucentSurfaceLighting = false;
 			for (FViewInfo& View : InViews)
 			{
 				bValidHistory = bValidHistory || IsFrontLayerHistoryValid(View);
 				bWillLumenOrMegaLightsRenderFrontLayer = bWillLumenOrMegaLightsRenderFrontLayer || IsLumenFrontLayerTranslucencyEnabled(View) || IsMegaLightsFrontLayerTranslucencyEnabled(View);
+				bAnyViewHasTranslucentSurfaceLighting = bAnyViewHasTranslucentSurfaceLighting || View.bTranslucentSurfaceLighting;
 			}
 
-			if (!bValidHistory && !bWillLumenOrMegaLightsRenderFrontLayer)
+			if (bAnyViewHasTranslucentSurfaceLighting && !bValidHistory && !bWillLumenOrMegaLightsRenderFrontLayer)
 			{
 				bNeedFrontLayerData = 2;
 			}
@@ -552,6 +554,20 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 	if (bNeedFrontLayerData > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FrontLayerTranslucencyGBuffer, "FrontLayerTranslucencyGBuffer");
+
+#if DO_CHECK
+		bool bAnyViewRendersPass = false;
+		for (const FViewInfo& View : InViews)
+		{
+			if (View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr)
+			{
+				bAnyViewRendersPass = true;
+				break;
+			}
+		}
+
+		ensureMsgf(bAnyViewRendersPass, TEXT("FrontLayerTranslucencyGBuffer resources should only be created if any view will render in this pass."));
+#endif // DO_CHECK
 
 		const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(ShaderPlatform);
 
