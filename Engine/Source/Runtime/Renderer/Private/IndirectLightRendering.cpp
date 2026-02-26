@@ -196,6 +196,7 @@ class FDiffuseIndirectCompositePS : public FGlobalShader
 		SHADER_PARAMETER(float, LumenFoliageOcclusionStrength)
 		SHADER_PARAMETER(float, LumenMaxAOMultibounceAlbedo)
 		SHADER_PARAMETER(float, LumenReflectionSpecularScale)
+		SHADER_PARAMETER(float, LumenAmbientOcclusionIntensity)
 		SHADER_PARAMETER(float, LumenReflectionContrast)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, DiffuseIndirect_Lumen_0)
@@ -1398,6 +1399,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			extern float GLumenMaxShortRangeAOMultibounceAlbedo;
 			PSParameters->LumenMaxAOMultibounceAlbedo = GLumenMaxShortRangeAOMultibounceAlbedo;
 			PSParameters->LumenReflectionSpecularScale = GetLumenReflectionSpecularScale();
+			PSParameters->LumenAmbientOcclusionIntensity = FMath::Clamp<float>(View.FinalPostProcessSettings.LumenAmbientOcclusionIntensity, 0.0f, 1.0f);
 			PSParameters->LumenReflectionContrast = GetLumenReflectionContrast();
 
 			PSParameters->bVisualizeDiffuseIndirect = bIsVisualizePass;

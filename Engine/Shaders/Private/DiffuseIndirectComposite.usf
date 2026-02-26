@@ -143,6 +143,7 @@ float LumenFoliageOcclusionStrength;
 float LumenMaxAOMultibounceAlbedo;
 float LumenReflectionContrast;
 float LumenReflectionSpecularScale;
+float LumenAmbientOcclusionIntensity;
 
 #if SSR_TILED_COMPOSITION
 StructuredBuffer<uint> SSRTileMaskBuffer;
@@ -177,7 +178,7 @@ float3 GetShortRangeGI(uint2 PixelPos)
 	return Lighting;
 }
 
-FShadingOcclusion GetShadingOcclusion(uint2 PixelPos, uint2 LumenBufferCoord, uint InBSDFIndex, float3 V, float3 N, float Roughness, float3 DiffuseColor, float InAO)
+FShadingOcclusion GetShadingOcclusion(uint2 PixelPos, uint2 LumenBufferCoord, uint InBSDFIndex, float3 V, float3 N, float Roughness, float3 DiffuseColor, float InAO, bool bIsFoliage)
 {
 	FShadingOcclusion Out = (FShadingOcclusion)0;
 	Out.SpecularOcclusion = 1;
@@ -200,6 +201,13 @@ FShadingOcclusion GetShadingOcclusion(uint2 PixelPos, uint2 LumenBufferCoord, ui
 	Out.SpecularOcclusion = InAO;
 	Out.DiffuseOcclusion = InAO;
   #endif
+
+	Out.DiffuseOcclusion = lerp(1, Out.DiffuseOcclusion, LumenAmbientOcclusionIntensity);
+
+	if (bIsFoliage)
+	{
+		Out.DiffuseOcclusion = lerp(1, Out.DiffuseOcclusion, LumenFoliageOcclusionStrength);
+	}
 
 #else
 	Out.DiffuseOcclusion = 1;
@@ -312,7 +320,7 @@ FSubstrateDeferredLighting SubstrateIndirectLighting(
 		const float3 DiffuseColor = SubstrateGetBSDFDiffuseColor(BSDF);
 		const float  Roughness = SubstrateGetBSDFRoughness(BSDF);
 		const bool bHasBackfaceDiffuse = SubstrateGetBSDFType(BSDF) == SUBSTRATE_BSDF_TYPE_SLAB && BSDF.HasBackScattering();
-		const FShadingOcclusion Occlusion = GetShadingOcclusion(PixelPos, LumenBufferCoord, ClosureIndex, V, SubstrateBSDFContext.N, Roughness, DiffuseColor, InAO);
+		const FShadingOcclusion Occlusion = GetShadingOcclusion(PixelPos, LumenBufferCoord, ClosureIndex, V, SubstrateBSDFContext.N, Roughness, DiffuseColor, InAO, bHasBackfaceDiffuse);
 
 		const float3 InGlossyLighting = MixSpecularAndRoughReflections(Roughness, bHasBackfaceDiffuse, InSpecularLighting, InRoughSpecularLighting * Occlusion.SpecularOcclusion);
 
@@ -556,12 +564,8 @@ void MainPS(
 				RemapClearCoatDiffuseAndSpecularColor(GBuffer, NoV, DiffuseColor, SpecularColor);
 			#endif
 
-			FShadingOcclusion Occlusion = GetShadingOcclusion(PixelPos, LumenBufferCoord, 0 /*BSDFIndex*/, V, N, GBuffer.Roughness, GBuffer.BaseColor, DynamicAmbientOcclusion);
-
-			if (GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE)
-			{
-				Occlusion.DiffuseOcclusion = lerp(1, Occlusion.DiffuseOcclusion, LumenFoliageOcclusionStrength);
-			}
+			bool bIsFoliage = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE;
+			FShadingOcclusion Occlusion = GetShadingOcclusion(PixelPos, LumenBufferCoord, 0 /*BSDFIndex*/, V, N, GBuffer.Roughness, GBuffer.BaseColor, DynamicAmbientOcclusion, bIsFoliage);
 
 			if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
 			{

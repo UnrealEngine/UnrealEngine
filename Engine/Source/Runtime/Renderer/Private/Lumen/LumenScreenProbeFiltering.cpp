@@ -606,7 +606,7 @@ void FilterScreenProbes(
 	FRDGTextureRef ScreenProbeRadianceSHDirectional = nullptr;
 	FRDGTextureRef ScreenProbeIrradianceWithBorder = nullptr;
 
-	const EScreenProbeIrradianceFormat ScreenProbeIrradianceFormat = LumenScreenProbeGather::GetScreenProbeIrradianceFormat(View.Family->EngineShowFlags);
+	const EScreenProbeIrradianceFormat ScreenProbeIrradianceFormat = LumenScreenProbeGather::GetScreenProbeIrradianceFormat(View.Family->EngineShowFlags, View.FinalPostProcessSettings.LumenAmbientOcclusionIntensity);
 	if (ScreenProbeIrradianceFormat == EScreenProbeIrradianceFormat::SH3)
 	{
 		FRDGTextureDesc ScreenProbeRadianceSHAmbientDesc(FRDGTextureDesc::Create2D(ScreenProbeParameters.ScreenProbeAtlasBufferSize, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));

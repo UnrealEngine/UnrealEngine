@@ -932,6 +932,7 @@ float InterpolateScreenProbeExtraAO(FScreenProbeSample ScreenProbeSample, float3
 uint ApplyMaterialAO;
 float MaxAOMultibounceAlbedo;
 float LumenFoliageOcclusionStrength;
+float LumenAmbientOcclusionIntensity;
 uint ShortRangeGI;
 
 // Whether to integrate the SH along the reflection direction for rough specular, which has better view dependence but samples values below the visible horizon
@@ -1258,6 +1259,8 @@ void ScreenProbeIntegrateCS(
 					AO = ShortRangeAOTexture[IntegrateCoord];
 				}
 				#endif
+
+				AO = lerp(1, AO, LumenAmbientOcclusionIntensity);
 
 				if (Material.bHasBackfaceDiffuse)
 				{
