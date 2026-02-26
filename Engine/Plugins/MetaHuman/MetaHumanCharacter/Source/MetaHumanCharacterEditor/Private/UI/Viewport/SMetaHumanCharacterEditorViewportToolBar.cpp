@@ -25,7 +25,12 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "ContentBrowserDelegates.h"
+#include "FileHelpers.h"
+#include "IAssetTools.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "SPositiveActionButton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Logging/MessageLog.h"
 #include "Widgets/Input/SSpinBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorViewportToolBar"
@@ -155,6 +160,73 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 						]
 					]
 					+ SVerticalBox::Slot()
+					.Padding(5.0f, 5.0f, 5.0f, 5.0f)
+					.AutoHeight()
+					[
+						SNew(SPositiveActionButton)
+						.Icon(FAppStyle::GetBrush("Icons.Plus"))
+						.Text(LOCTEXT("CustomLightPresetText", "Custom Light Preset"))
+						.ToolTipText(LOCTEXT("CustomLightPresetToolTipText", "Creates a Custom Light Preset Level from currently selected environment"))
+						.OnClicked_Lambda([WeakMetaHumanCharacterEditorViewport]() -> FReply
+						{
+							if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+							{
+								const UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+								check(MetaHumanCharacter);
+								const FString CurrentStudioEnvName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(
+									static_cast<uint8>(MetaHumanCharacter->ViewportSettings.CharacterEnvironment));
+
+								IAssetTools& AssetTools = IAssetTools::Get();
+								FString OutPackageName;
+								FString OutAssetName;
+								AssetTools.CreateUniqueAssetName(
+									FPackageName::GetLongPackagePath(MetaHumanCharacter->GetPackage()->GetPathName()) / CurrentStudioEnvName,
+									TEXT("_Custom"), OutPackageName, OutAssetName);
+
+								FSaveAssetDialogConfig SaveAssetDialogConfig;
+								SaveAssetDialogConfig.DefaultPath = FPackageName::GetLongPackagePath(OutPackageName);
+								SaveAssetDialogConfig.DefaultAssetName = OutAssetName;
+								SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::Disallow;
+								SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveCustomLightPresetTitle", "Save Custom Light Preset");
+
+								const FString AssetPathAndName = IContentBrowserSingleton::Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+
+								if (!AssetPathAndName.IsEmpty())
+								{
+									const FString SaveAssetName = FPackageName::ObjectPathToPathWithinPackage(AssetPathAndName);
+									const FString SaveAssetDir = FPackageName::GetLongPackagePath(AssetPathAndName);
+
+									const FString CurrentStudioEnvObjectPath = FString::Format(TEXT("/{0}/LightingEnvironments/{1}.{1}"), { UE_PLUGIN_NAME, CurrentStudioEnvName });
+									UObject* SourceAsset = LoadObject<UWorld>(nullptr, *CurrentStudioEnvObjectPath);
+									if (!IsValid(SourceAsset))
+									{
+										FFormatNamedArguments FormatArguments;
+										FormatArguments.Add(TEXT("LevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(CurrentStudioEnvObjectPath)));
+										FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToLoadLevel", "Failed to load level ({LevelPackage}) to duplicate Custom Light Preset from"), FormatArguments));
+										FMessageLog(UE::MetaHuman::MessageLogName).Open();
+										return FReply::Handled();
+									}
+
+									UObject* DuplicatedAsset = AssetTools.DuplicateAsset(SaveAssetName, SaveAssetDir, SourceAsset);
+									if (IsValid(DuplicatedAsset))
+									{
+										GEditor->SyncBrowserToObject(DuplicatedAsset);
+									}
+									else
+									{
+										FFormatNamedArguments FormatArguments;
+										FormatArguments.Add(TEXT("LevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(CurrentStudioEnvObjectPath)));
+										FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToDuplicateLevel", "Failed to duplicate level ({LevelPackage}) to create Custom Light Preset"), FormatArguments));
+										FMessageLog(UE::MetaHuman::MessageLogName).Open();
+										return FReply::Handled();
+									}
+								}
+							}
+
+							return FReply::Handled();
+						})
+					]
+					+ SVerticalBox::Slot()
 					.Padding(5.0f, 5.0f)
 					.AutoHeight()
 					[
@@ -225,42 +297,42 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot()
-						.Padding(0.0f, 5.0f)
+						.Padding(5.0f, 5.0f)
 						.AutoHeight()
 						[
 							SNew(STextBlock)
 							.Text(LOCTEXT("LightRigRotationLabel", "Light Rig Rotation"))
 						]
-							+ SVerticalBox::Slot()
-							.Padding(0.0f, 5.0f)
-							.AutoHeight()
-							[
-								SNew(SSlider)
-								.MinValue(MinValue)
-								.MaxValue(MaxValue)
-								.Value_Lambda([WeakMetaHumanCharacterEditorViewport]
+						+ SVerticalBox::Slot()
+						.Padding(0.0f, 5.0f)
+						.AutoHeight()
+						[
+							SNew(SSlider)
+							.MinValue(MinValue)
+							.MaxValue(MaxValue)
+							.Value_Lambda([WeakMetaHumanCharacterEditorViewport]
+							{
+								float Value = 0.0f;
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									float Value = 0.0f;
-									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									if(UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
 									{
-										if(UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
-										{
-											return MetaHumanCharacter->ViewportSettings.LightRotation;
-										}
+										return MetaHumanCharacter->ViewportSettings.LightRotation;
 									}
-									return Value;
-								})
-								.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport, LightRotationProperty](float NewValue)
+								}
+								return Value;
+							})
+							.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport, LightRotationProperty](float NewValue)
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-									{
-										UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-										check(MetaHumanCharacter);
-										UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
-										MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
-									}
-								})
-							]
+									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+									check(MetaHumanCharacter);
+									UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
+									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+								}
+							})
+						]
 					]
 					+ SVerticalBox::Slot()
 					.Padding(5.0f, 5.0f)
