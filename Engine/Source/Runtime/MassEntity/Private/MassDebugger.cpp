@@ -680,6 +680,12 @@ FMassArchetypeCompositionDescriptor FMassDebugger::GetArchetypeComposition(const
 	return FMassArchetypeCompositionDescriptor(ArchetypeData.GetCompositionBitSet());
 }
 
+FMassElementBitSet FMassDebugger::GetArchetypeSparseElementsBitset(const FMassArchetypeHandle& ArchetypeHandle)
+{
+	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+	return ArchetypeData.GetSparseElementsBitSet();
+}
+
 uint64 FMassDebugger::GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData)
 {
 	return reinterpret_cast<uint64>(&ArchetypeData);

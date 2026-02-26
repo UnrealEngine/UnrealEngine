@@ -143,6 +143,8 @@ struct FMassDebuggerArchetypeData
 
 	FMassArchetypeCompositionDescriptor Composition;
 
+	FMassElementBitSet SparseElementsBitset;
+
 	/** Hash of the Compositions. */
 	uint32 CompositionHash = 0;
 	/** Combined hash of composition and shared fragments. */

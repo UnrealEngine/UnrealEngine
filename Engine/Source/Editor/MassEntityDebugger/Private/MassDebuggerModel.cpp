@@ -254,6 +254,7 @@ FMassDebuggerArchetypeData::FMassDebuggerArchetypeData(const FMassArchetypeHandl
 #if WITH_MASSENTITY_DEBUG
 	Handle = ArchetypeHandle;
 	Composition = FMassDebugger::GetArchetypeComposition(ArchetypeHandle);
+	SparseElementsBitset = FMassDebugger::GetArchetypeSparseElementsBitset(ArchetypeHandle);
 
 	// @todo should ensure we're using same hashing as the EntityManager here
 	CompositionHash = Composition.CalculateHash();
