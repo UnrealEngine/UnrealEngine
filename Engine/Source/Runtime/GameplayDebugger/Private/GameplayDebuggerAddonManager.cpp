@@ -158,7 +158,10 @@ void FGameplayDebuggerAddonManager::CreateCategories(AGameplayDebuggerCategoryRe
 		for (int32 Idx = 0; Idx < SlotMap[SlotIdx].Num(); Idx++)
 		{
 			const int32 CategoryId = SlotMap[SlotIdx][Idx];
-			CategoryObjects.Add(UnsortedCategories[CategoryId]);
+			if (ensureMsgf(UnsortedCategories.IsValidIndex(CategoryId), TEXT("Invalid Category Id from SlotMap - Could not add the Gameplay Debugger Category")))
+			{
+				CategoryObjects.Add(UnsortedCategories[CategoryId]);
+			}
 		}
 	}
 }
