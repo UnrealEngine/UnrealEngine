@@ -19,7 +19,7 @@ namespace UE::Editor::RevisionControl::Private
 {
 	using namespace UE::Editor::DataStorage;
 
-	static bool bAutoSyncPackageInformation = false;
+	static bool bAutoSyncPackageInformation = true;
     FAutoConsoleVariableRef CVarSyncPackageInformation(
     	TEXT("TEDS.RevisionControl.SyncPackageInformation"),
     	bAutoSyncPackageInformation,
