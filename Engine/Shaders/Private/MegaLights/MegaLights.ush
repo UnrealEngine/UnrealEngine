@@ -181,6 +181,11 @@ uint2 UnpackTile(uint PackedTile)
 	return uint2(PackedTile & 0xFFFF, PackedTile >> 16);
 }
 
+void BitFieldSetU32(inout uint Packed, uint V, uint Size, uint Offset)
+{
+	Packed |= (V & BitFieldMaskU32(Size, 0)) << Offset;
+}
+
 struct FLightSample
 {
 	uint LocalLightIndex;
@@ -205,12 +210,12 @@ uint PackLightSample(FLightSample LightSample)
 {
 	uint PackedLightSample = 0;
 
-	PackedLightSample |= LightSample.LocalLightIndex & 0x7FFF;
-	PackedLightSample |= LightSample.bCastVolumetricShadow ? (1u << 16) : 0;
+	BitFieldSetU32(PackedLightSample, LightSample.LocalLightIndex, 15, 0);
+	BitFieldSetU32(PackedLightSample, LightSample.bCastVolumetricShadow ? 1u : 0u, 1, 15);
 
 	PackedLightSample |= (f32tof16(LightSample.Weight) & 0x7FFE) << 16;
-	PackedLightSample |= LightSample.bGuidedAsVisible ? 0x10000 : 0;
-	PackedLightSample |= LightSample.bVisible ? 0x80000000 : 0;
+	BitFieldSetU32(PackedLightSample, LightSample.bGuidedAsVisible ? 1u : 0u, 1, 16);
+	BitFieldSetU32(PackedLightSample, LightSample.bVisible ? 1u : 0u, 1, 31);
 
 	return PackedLightSample;
 }
@@ -219,12 +224,12 @@ FLightSample UnpackLightSample(uint PackedLightSample)
 {
 	FLightSample LightSample = InitLightSample();
 
-	LightSample.LocalLightIndex = PackedLightSample & 0x7FFF;
-	LightSample.bCastVolumetricShadow = PackedLightSample & (1u << 16) ? true : false;
+	LightSample.LocalLightIndex = BitFieldExtractU32(PackedLightSample, 15, 0);
+	LightSample.bCastVolumetricShadow = BitFieldExtractU32(PackedLightSample, 1, 15) ? true : false;
 
 	LightSample.Weight = f16tof32((PackedLightSample >> 16) & 0x7FFE);
-	LightSample.bGuidedAsVisible = PackedLightSample & 0x10000 ? true : false;
-	LightSample.bVisible = PackedLightSample & 0x80000000 ? true : false;
+	LightSample.bGuidedAsVisible = BitFieldExtractU32(PackedLightSample, 1, 16) ? true : false;
+	LightSample.bVisible = BitFieldExtractU32(PackedLightSample, 1, 31) ? true : false;
 
 	return LightSample;
 }
@@ -269,11 +274,6 @@ FLightSampleRay InitLightSampleRay()
 	LightSampleRay.bIsFirstPerson = false;
 	LightSampleRay.bCompleted = true;
 	return LightSampleRay;
-}
-
-void BitFieldSetU32(inout uint Packed, uint V, uint Size, uint Offset)
-{
-	Packed |= (V & BitFieldMaskU32(Size, 0)) << Offset;
 }
 
 uint PackLightSampleRay(FLightSampleRay LightSampleRay)

@@ -47,7 +47,7 @@ void SampleLight(
 	uint LightSceneId,
 	FDeferredLightData LightData,
 	float VolumetricScatteringIntensity,
-	uint PrevForwardLightIndex,
+	int PrevForwardLightIndex,
 	inout FLightSampler LightSampler,
     inout FShaderPrintContext DebugContext)
 {

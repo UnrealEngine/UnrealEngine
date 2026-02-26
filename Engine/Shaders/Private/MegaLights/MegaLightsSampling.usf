@@ -134,7 +134,7 @@ void SampleLight(
 	}
 
 	const uint LightSceneId = ForwardLightData.LightSceneId;
-	const uint PrevForwardLightIndex = ForwardLightData.PrevLocalLightIndex;
+	const int PrevForwardLightIndex = ForwardLightData.PrevLocalLightIndex;
 
 	if (UseLightFunctionAtlas == 0)
 	{
