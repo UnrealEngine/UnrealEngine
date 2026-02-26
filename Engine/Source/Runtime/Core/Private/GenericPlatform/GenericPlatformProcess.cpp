@@ -881,10 +881,6 @@ TSharedPtr<IProcessSentinel> FGenericPlatformProcess::CreateProcessSentinel(cons
 {
 	TSharedPtr<IProcessSentinel> Sentinel = FPlatformProcess::CreateProcessSentinelObject();
 	
-	// if we couldn't create a file, then return null to indicate it's not usable (likely another process already made it)
-	if (Sentinel->CreateSentinelFile(Name, Contents) == false)
-	{
-		return nullptr;
-	}
+	Sentinel->CreateSentinelFile(Name, Contents);
 	return Sentinel;
 }
