@@ -10,8 +10,13 @@
 
 #include "DataflowTerminalNode.generated.h"
 
+#define UE_API DATAFLOWCORE_API
+
 struct FDataflowInput;
 struct FDataflowOutput;
+
+class UObject;
+class UClass;
 
 /**
 * FDataflowTerminalNode
@@ -64,6 +69,11 @@ struct FDataflowTerminalNode : public FDataflowNode
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const { ensure(false); }
 
+protected:
+	DATAFLOWCORE_API static FString GetAssetPath(const FString& InputPath, UObject* BoundAsset);
+
+	DATAFLOWCORE_API UObject* GetOrCreateAsset(UE::Dataflow::FContext& Context, const FString& InAssetPath, const UClass* AssetClass) const;
+
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override
 	{
@@ -71,4 +81,4 @@ private:
 	};
 };
 
-
+#undef UE_API 

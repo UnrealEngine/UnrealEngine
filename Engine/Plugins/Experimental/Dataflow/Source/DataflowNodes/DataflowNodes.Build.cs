@@ -29,7 +29,9 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"GeometryFramework",
-					"ImageCore"
+					"ImageCore",
+					"ModelingComponents",
+					"StaticMeshDescription",
 				}
 			);
 

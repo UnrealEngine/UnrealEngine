@@ -77,6 +77,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MeshModelingToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "SkeletalMeshModelingTools",
 			"Enabled": true,
 			"TargetAllowList": [ "Editor" ]
