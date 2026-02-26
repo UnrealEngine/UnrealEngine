@@ -2043,27 +2043,7 @@ EWindowZone::Type FMacApplication::GetCurrentWindowZone(const TSharedRef<FMacWin
 
 bool FMacApplication::IsEdgeZone(EWindowZone::Type Zone) const
 {
-	switch (Zone)
-	{
-		case EWindowZone::NotInWindow:
-		case EWindowZone::TopLeftBorder:
-		case EWindowZone::TopBorder:
-		case EWindowZone::TopRightBorder:
-		case EWindowZone::LeftBorder:
-		case EWindowZone::RightBorder:
-		case EWindowZone::BottomLeftBorder:
-		case EWindowZone::BottomBorder:
-		case EWindowZone::BottomRightBorder:
-			return true;
-		case EWindowZone::TitleBar:
-		case EWindowZone::ClientArea:
-		case EWindowZone::MinimizeButton:
-		case EWindowZone::MaximizeButton:
-		case EWindowZone::CloseButton:
-		case EWindowZone::SysMenu:
-		default:
-			return false;
-	}
+	return Zone == EWindowZone::NotInWindow || EWindowZone::IsBorder(Zone);
 }
 
 bool FMacApplication::IsPrintableKey(uint32 Character) const

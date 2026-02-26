@@ -80,8 +80,9 @@ enum class EWindowActivation : uint8
 namespace EWindowZone
 {
 	/**
-	 * The Window Zone is the window area we are currently over to send back to the operating system
-	 * for operating system compliance.
+	 * The Window Zone is the window area we are currently over to send back to the operating system for operating system compliance.
+	 * 
+	 * Must remain synchronized with platform enum maps in FWindowsApplication::ProcessMessage and FLinuxWindow::HitTest.
 	 */
 	enum Type
 	{
@@ -103,6 +104,8 @@ namespace EWindowZone
 		MaximizeButton		= 12,
 		CloseButton			= 13,
 		SysMenu				= 14,
+
+		COUNT = 15,
 
 		/** No zone specified */
 		Unspecified	= 0,

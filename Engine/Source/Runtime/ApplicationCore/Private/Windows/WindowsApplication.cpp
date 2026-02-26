@@ -2893,7 +2893,7 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 							Zone = EWindowZone::ClientArea;
 						}
 
-						static const LRESULT Results[] = {HTNOWHERE, HTTOPLEFT, HTTOP, HTTOPRIGHT, HTLEFT, HTCLIENT,
+						static const LRESULT Results[] = {HTNOWHERE, HTCLIENT, HTTOPLEFT, HTTOP, HTTOPRIGHT, HTLEFT,
 							HTRIGHT, HTBOTTOMLEFT, HTBOTTOM, HTBOTTOMRIGHT,
 							HTCAPTION, HTMINBUTTON, HTMAXBUTTON, HTCLOSE, HTSYSMENU};
 

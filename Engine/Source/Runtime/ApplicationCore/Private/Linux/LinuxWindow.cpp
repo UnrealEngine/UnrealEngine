@@ -445,14 +445,14 @@ SDL_HitTestResult FLinuxWindow::HitTest( SDL_Window *SDLwin, const SDL_Point *po
 
 	EWindowZone::Type eventZone = pself->OwningApplication->WindowHitTest( self, point->x, point->y );
 
-	static const SDL_HitTestResult Results[] = 
+	static const SDL_HitTestResult Results[] =
 	{
+		SDL_HITTEST_NORMAL,
 		SDL_HITTEST_NORMAL,
 		SDL_HITTEST_RESIZE_TOPLEFT,
 		SDL_HITTEST_RESIZE_TOP,
 		SDL_HITTEST_RESIZE_TOPRIGHT,
 		SDL_HITTEST_RESIZE_LEFT,
-		SDL_HITTEST_NORMAL,
 		SDL_HITTEST_RESIZE_RIGHT,
 		SDL_HITTEST_RESIZE_BOTTOMLEFT,
 		SDL_HITTEST_RESIZE_BOTTOM,
