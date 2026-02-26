@@ -30,4 +30,12 @@ class UAssetUserData
 	virtual void PostEditChangeOwner() {}
 
 	virtual void PostEditChangeOwner(const FPropertyChangedEvent& PropertyChangedEvent) { PRAGMA_DISABLE_DEPRECATION_WARNINGS PostEditChangeOwner(); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
+	
+	/** Merge this Asset User Data with the given one. Used when merging Skeletal Meshes.
+	* 
+	* @return true if the merge has completed successfully. */
+	virtual bool Merge(const TNotNull<UAssetUserData*> Other)
+	{
+		return false;
+	}
 };
