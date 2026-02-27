@@ -445,7 +445,13 @@ namespace UnrealBuildTool
 
 			if (!UBAConfig.bDisableRemote)
 			{
-				_server.SetClientsConfig(FileReference.Combine(ubaBinariesDir, "UbaAgent.toml").FullName);
+				using IConfig agentConfig = IConfig.LoadConfig(FileReference.Combine(ubaBinariesDir, "UbaAgent.toml").FullName);
+				if (!UBAConfig.UseAgentStore)
+				{
+					agentConfig.AddValue("Session", "UseStorage", "false");
+					agentConfig.AddValue("Storage", "WriteToDisk", "false");
+				}
+				_server.SetClientsConfig(agentConfig);
 
 				_server.StartServer(UBAConfig.Host, UBAConfig.Port, Crypto);
 			}

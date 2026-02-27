@@ -42,8 +42,8 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Set config (.toml) that should be used by all clients.
 		/// </summary>
-		/// <param name="path"></param>
-		public abstract void SetClientsConfig(string path);
+		/// <param name="config"></param>
+		public abstract void SetClientsConfig(IConfig config);
 
 		/// <summary>
 		/// Create a IServer object

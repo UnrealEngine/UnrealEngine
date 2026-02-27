@@ -84,9 +84,8 @@ namespace EpicGames.UBA.Impl
 		public bool AddNamedConnection(string name) => NetworkServer_AddNamedConnection(_handle, name) != 0;
 
 		/// <inheritdoc/>
-		public void SetClientsConfig(string path)
+		public void SetClientsConfig(IConfig config)
 		{
-			using IConfig config = IConfig.LoadConfig(path);
 			NetworkServer_SetClientsConfig(_handle, config.GetHandle());
 		}
 
@@ -107,7 +106,7 @@ namespace EpicGames.UBA.Impl
 		/// <inheritdoc/>
 		public bool AddClient(string ip, int port, string crypto = "") => false;
 		/// <inheritdoc/>
-		public void SetClientsConfig(string path) { }
+		public void SetClientsConfig(IConfig config) { }
 		/// <inheritdoc/>
 		public nint GetHandle() => 0;
 		/// <inheritdoc/>

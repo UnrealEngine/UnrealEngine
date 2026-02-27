@@ -455,5 +455,10 @@ namespace UnrealBuildTool
 		/// Whether UBA can retry actions natively if they fail when detoured locally
 		/// </summary>
 		public bool CanRetryNatively { get; set; } = true;
+
+		/// <summary>
+		/// Disable this to stop UbaAgent instances to use casdb store
+		/// </summary>
+		public bool UseAgentStore { get; set; } = true;
 	}
 }
