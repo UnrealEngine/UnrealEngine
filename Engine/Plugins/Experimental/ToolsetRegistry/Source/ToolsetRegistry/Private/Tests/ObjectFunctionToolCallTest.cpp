@@ -156,7 +156,7 @@ void FObjectFunctionToolCallTest::Define()
 
 			// Execute.
 			AddCommand(
-				FUntilFutureCommand<FJsonValueOrError>::Create(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
 					ToolCallRef->ToolCall->Execute(
 						FObjectFunctionToolCall::FFunctionInputParamsJson(
 							TInPlaceType<FString>(), 
@@ -187,7 +187,7 @@ void FObjectFunctionToolCallTest::Define()
 
 			// Execute.
 			AddCommand(
-				FUntilFutureCommand<FJsonValueOrError>::Create(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
 					ToolCallRef->ToolCall->Execute(),
 					[this, InstanceObject = ToolCallRef->InstanceObject](
 						FJsonValueOrError&& ToolCallResult) -> void
@@ -213,7 +213,7 @@ void FObjectFunctionToolCallTest::Define()
 
 			// Execute.
 			AddCommand(
-				FUntilFutureCommand<FJsonValueOrError>::Create(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
 					ToolCallRef->ToolCall->Execute(
 						FObjectFunctionToolCall::FFunctionInputParamsJson(
 							TInPlaceType<FString>(),
@@ -242,7 +242,7 @@ void FObjectFunctionToolCallTest::Define()
 			static FString ErrorMessage = TEXT("Failed");
 			// Execute.
 			AddCommand(
-				FUntilFutureCommand<FJsonValueOrError>::Create(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
 					ToolCallRef->ToolCall->Execute(
 						FObjectFunctionToolCall::FFunctionInputParamsJson(
 							TInPlaceType<FString>(),
@@ -266,7 +266,7 @@ void FObjectFunctionToolCallTest::Define()
 
 			// Execute.
 			AddCommand(
-				FUntilFutureCommand<FJsonValueOrError>::Create(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
 					ToolCallRef->ToolCall->Execute(),
 					[this, InstanceObject = ToolCallRef->InstanceObject](
 						FJsonValueOrError&& ToolCallResult) -> void

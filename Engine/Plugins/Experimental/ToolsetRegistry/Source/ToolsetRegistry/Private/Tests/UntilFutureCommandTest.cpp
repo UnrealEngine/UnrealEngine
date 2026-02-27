@@ -22,7 +22,7 @@ void FUnitFutureCommandSpec::Define()
 
 	Describe(TEXT("FUntilFutureCommand"), [this]()
 	{
-		It(TEXT("should complete when a future completes"), [this]()
+		It(TEXT("should complete with a value when a future completes"), [this]()
 		{
 			TSharedPtr<FString> ExpectedResult = MakeShared<FString>(TEXT("yo"));
 			auto Promise = MakeShared<TPromise<FString>>();
@@ -35,11 +35,39 @@ void FUnitFutureCommandSpec::Define()
 					},
 					0.1f /* wait 100ms */));
 			AddCommand(
-				FUntilFutureCommand<FString>::Create(
+				FUntilFutureCommand::Create<FString>(
 					Promise->GetFuture(),
 					[this, ExpectedResult](FString&& Result) -> void
 					{
 						TestEqual(TEXT("result"), Result, *ExpectedResult);
+					}));
+		});
+
+		It(TEXT("should complete with no value when a future completes"), [this]()
+		{
+			auto Promise = MakeShared<TPromise<void>>();
+			auto Completed = MakeShared<bool>(false);
+
+			AddCommand(
+				new FDelayedFunctionLatentCommand(
+					[Promise]() -> void
+					{
+						Promise->EmplaceValue();
+					},
+					0.1f /* wait 100ms */));
+			AddCommand(
+				FUntilFutureCommand::Create<void>(
+					Promise->GetFuture(),
+					[this, Completed]() -> void
+					{
+						*Completed = true;
+					}));
+			AddCommand(
+				new FFunctionLatentCommand(
+					[this, Completed]() -> bool
+					{
+						TestTrue(TEXT("Completed"), *Completed);
+						return true;
 					}));
 		});
 	});
