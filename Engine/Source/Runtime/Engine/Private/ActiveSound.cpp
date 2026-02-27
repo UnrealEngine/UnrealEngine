@@ -843,7 +843,7 @@ void FActiveSound::UpdateInterfaceParameters(const TArray<FListener>& InListener
 		return;
 	}
 
-	if (!Sound || IsPreviewSound())
+	if (!Sound)
 	{
 		return;
 	}
@@ -857,12 +857,20 @@ void FActiveSound::UpdateInterfaceParameters(const TArray<FListener>& InListener
 	FParameterInterfacePtr SpatializationInterface = SpatializationInterface::GetInterface();
 	FParameterInterfacePtr SourceOrientationInterface = SourceOrientationInterface::GetInterface();
 	FParameterInterfacePtr ListenerOrientationInterface = ListenerOrientationInterface::GetInterface();
+	FParameterInterfacePtr SourceLocationInterface = SourceLocationInterface::GetInterface();
+	FParameterInterfacePtr ListenerLocationInterface = ListenerLocationInterface::GetInterface();
+	FParameterInterfacePtr SourceOcclusionInterface = SourceOcclusionInterface::GetInterface();
+	FParameterInterfacePtr WorldTimeInterface = WorldTimeInterface::GetInterface();
 
 	bool bImplementsAttenuation = Sound->ImplementsParameterInterface(AttenuationInterface);
 	bool bImplementsSpatialization = Sound->ImplementsParameterInterface(SpatializationInterface);
 	bool bImplementsSourceOrientation = Sound->ImplementsParameterInterface(SourceOrientationInterface);
 	bool bImplementsListenerOrientation = Sound->ImplementsParameterInterface(ListenerOrientationInterface);
-	
+	bool bImplementsSourceLocation = Sound->ImplementsParameterInterface(SourceLocationInterface);
+	bool bImplementsListenerLocation = Sound->ImplementsParameterInterface(ListenerLocationInterface);
+	bool bImplementsSourceOcclusion = Sound->ImplementsParameterInterface(SourceOcclusionInterface);
+	bool bImplementsWorldTime = Sound->ImplementsParameterInterface(WorldTimeInterface);
+
 	for (const TPair<UPTRINT, FWaveInstance*>& InstancePair : WaveInstances)
 	{
 		const FWaveInstance* Instance = InstancePair.Value;
@@ -878,63 +886,126 @@ void FActiveSound::UpdateInterfaceParameters(const TArray<FListener>& InListener
 			bImplementsSpatialization |= SoundInstance->ImplementsParameterInterface(SpatializationInterface);
 			bImplementsSourceOrientation |= SoundInstance->ImplementsParameterInterface(SourceOrientationInterface);
 			bImplementsListenerOrientation |= SoundInstance->ImplementsParameterInterface(ListenerOrientationInterface);
+			bImplementsSourceLocation |= SoundInstance->ImplementsParameterInterface(SourceLocationInterface);
+			bImplementsListenerLocation |= SoundInstance->ImplementsParameterInterface(ListenerLocationInterface);
+			bImplementsSourceOcclusion |= SoundInstance->ImplementsParameterInterface(SourceOcclusionInterface);
+			bImplementsWorldTime |= SoundInstance->ImplementsParameterInterface(WorldTimeInterface);
 		}
 	}
 
-	if (false == (bImplementsAttenuation || bImplementsSpatialization || bImplementsSourceOrientation || bImplementsListenerOrientation))
+	if (false == (bImplementsAttenuation || bImplementsSpatialization || bImplementsSourceOrientation || bImplementsListenerOrientation 
+		|| bImplementsSourceLocation || bImplementsListenerLocation || bImplementsSourceOcclusion || bImplementsWorldTime))
 	{
 		return;
 	}
 
 	TArray<FAudioParameter> ParamsToUpdate;
 
-	const FListener& Listener = InListeners[ClosestListenerIndex];
-	const FVector SourceDirection = Transform.GetLocation() - Listener.Transform.GetLocation();
-	
-	if (bImplementsAttenuation)
+	// World time is available in preview, so we can add params to the update
+	if (bImplementsWorldTime)
 	{
-		const float Distance = SourceDirection.Size();
-		ParamsToUpdate.Add({ AttenuationInterface::Inputs::Distance, Distance });
-	}
-
-	if (bImplementsSpatialization)
-	{
-		const FVector SourceDirectionNormal = Listener.Transform.InverseTransformVectorNoScale(SourceDirection).GetSafeNormal();
-		const FVector2D SourceAzimuthAndElevation = FMath::GetAzimuthAndElevation(SourceDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
-		const float Azimuth = FMath::RadiansToDegrees(SourceAzimuthAndElevation.X);
-		const float Elevation = FMath::RadiansToDegrees(SourceAzimuthAndElevation.Y);
-		ParamsToUpdate.Append(
-		{
-			{ SpatializationInterface::Inputs::Azimuth, Azimuth },
-			{ SpatializationInterface::Inputs::Elevation, Elevation }
-		});
-	}
-
-	if (bImplementsSourceOrientation)
-	{
-		const FVector ListenerDirectionNormal = Transform.InverseTransformVectorNoScale(-SourceDirection).GetSafeNormal();
-		const FVector2D ListenerAzimuthAndElevation = FMath::GetAzimuthAndElevation(ListenerDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
-		const float Azimuth = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.X);
-		const float Elevation = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.Y);
-		ParamsToUpdate.Append(
-		{
-			{ SourceOrientationInterface::Inputs::Azimuth, Azimuth },
-			{ SourceOrientationInterface::Inputs::Elevation, Elevation }
-		});
-	}
-
-	if (bImplementsListenerOrientation)
-	{
-		const FVector ListenerDirectionNormal = Listener.Transform.GetRotation().GetForwardVector();
-		const FVector2D ListenerAzimuthAndElevation = FMath::GetAzimuthAndElevation(ListenerDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
-		const float Azimuth = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.X);
-		const float Elevation = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.Y);
+		const float CurrentWorldTimeSeconds = World.Get() ? World->GetTimeSeconds() : FApp::GetGameTime();
+		const float ElapsedWorldTimeSeconds = PlaybackTimeUnscaled;
+		const float WorldTimeWhenPlayedSeconds = CurrentWorldTimeSeconds - PlaybackTimeUnscaled;
 		
 		ParamsToUpdate.Append(
+			{
+				{ WorldTimeInterface::Inputs::WorldTimeWhenPlayed,  WorldTimeWhenPlayedSeconds},
+				{ WorldTimeInterface::Inputs::CurrentWorldTime,  CurrentWorldTimeSeconds},
+				{ WorldTimeInterface::Inputs::ElapsedWorldTime,  ElapsedWorldTimeSeconds}
+			});
+	}
+
+	// If source is not a Preview Sound, resume adding Audio Params related to the Listener's 3D environment
+	if (!IsPreviewSound())
+	{
+		const FListener& Listener = InListeners[ClosestListenerIndex];
+		const FVector ListenerLocation = Listener.Transform.GetLocation();
+		const FVector SourceLocation = Transform.GetLocation();
+		const FVector SourceDirection = SourceLocation - ListenerLocation;
+		const bool bSourceOccluded = bIsOccluded;
+
+		if (bImplementsAttenuation)
 		{
-			{ ListenerOrientationInterface::Inputs::Azimuth, Azimuth },
-			{ ListenerOrientationInterface::Inputs::Elevation, Elevation }
-		});
+			const float Distance = SourceDirection.Size();
+			ParamsToUpdate.Add({ AttenuationInterface::Inputs::Distance, Distance });
+		}
+
+		if (bImplementsSpatialization)
+		{
+			const FVector SourceDirectionNormal = Listener.Transform.InverseTransformVectorNoScale(SourceDirection).GetSafeNormal();
+			const FVector2D SourceAzimuthAndElevation = FMath::GetAzimuthAndElevation(SourceDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
+			const float Azimuth = FMath::RadiansToDegrees(SourceAzimuthAndElevation.X);
+			const float Elevation = FMath::RadiansToDegrees(SourceAzimuthAndElevation.Y);
+			ParamsToUpdate.Append(
+				{
+					{ SpatializationInterface::Inputs::Azimuth, Azimuth },
+					{ SpatializationInterface::Inputs::Elevation, Elevation }
+				});
+		}
+
+		if (bImplementsSourceOrientation)
+		{
+			const FVector ListenerDirectionNormal = Transform.InverseTransformVectorNoScale(-SourceDirection).GetSafeNormal();
+			const FVector2D ListenerAzimuthAndElevation = FMath::GetAzimuthAndElevation(ListenerDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
+			const float Azimuth = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.X);
+			const float Elevation = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.Y);
+			ParamsToUpdate.Append(
+				{
+					{ SourceOrientationInterface::Inputs::Azimuth, Azimuth },
+					{ SourceOrientationInterface::Inputs::Elevation, Elevation }
+				});
+		}
+
+		if (bImplementsListenerOrientation)
+		{
+			const FVector ListenerDirectionNormal = Listener.Transform.GetRotation().GetForwardVector();
+			const FVector2D ListenerAzimuthAndElevation = FMath::GetAzimuthAndElevation(ListenerDirectionNormal, FVector::ForwardVector, FVector::RightVector, FVector::UpVector);
+			const float Azimuth = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.X);
+			const float Elevation = FMath::RadiansToDegrees(ListenerAzimuthAndElevation.Y);
+
+			ParamsToUpdate.Append(
+				{
+					{ ListenerOrientationInterface::Inputs::Azimuth, Azimuth },
+					{ ListenerOrientationInterface::Inputs::Elevation, Elevation }
+				});
+		}
+
+		if (bImplementsSourceLocation)
+		{
+			const float SourceX = SourceLocation.X;
+			const float SourceY = SourceLocation.Y;
+			const float SourceZ = SourceLocation.Z;
+
+			ParamsToUpdate.Append(
+				{
+					{ SourceLocationInterface::Inputs::X, SourceX },
+					{ SourceLocationInterface::Inputs::Y, SourceY },
+					{ SourceLocationInterface::Inputs::Z, SourceZ }
+				});
+		}
+
+		if (bImplementsListenerLocation)
+		{
+			const float ListenerX = ListenerLocation.X;
+			const float ListenerY = ListenerLocation.Y;
+			const float ListenerZ = ListenerLocation.Z;
+
+			ParamsToUpdate.Append(
+				{
+					{ ListenerLocationInterface::Inputs::X, ListenerX },
+					{ ListenerLocationInterface::Inputs::Y, ListenerY },
+					{ ListenerLocationInterface::Inputs::Z, ListenerZ }
+				});
+		}
+
+		if (bImplementsSourceOcclusion)
+		{
+			ParamsToUpdate.Append(
+				{
+					{ SourceOcclusionInterface::Inputs::IsOccluded, bSourceOccluded }
+				});
+		}
 	}
 
 	InstanceTransmitter->SetParameters(MoveTemp(ParamsToUpdate));

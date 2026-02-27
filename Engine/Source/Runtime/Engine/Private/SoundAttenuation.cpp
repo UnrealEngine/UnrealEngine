@@ -464,5 +464,224 @@ namespace Audio
 		}
 	} // namespace ListenerOrientationInterface
 #undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
+
+#define AUDIO_PARAMETER_INTERFACE_NAMESPACE "UE.Source.Location"
+	namespace SourceLocationInterface
+	{
+		const FName Name = AUDIO_PARAMETER_INTERFACE_NAMESPACE;
+
+		namespace Inputs
+		{
+			const FName X = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("X");
+			const FName Y = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Y");
+			const FName Z = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Z");
+		} // namespace Inputs
+
+		Audio::FParameterInterfacePtr GetInterface()
+		{
+			struct FInterface : public Audio::FParameterInterface
+			{
+				FInterface()
+					: FParameterInterface(SourceLocationInterface::Name, { 1, 0 })
+				{
+					Inputs =
+					{
+						{
+							FText(),
+							NSLOCTEXT("SourceLocation", "XDescription", "X-axis of Source's World Location."),
+							FName(),
+							{ Inputs::X, 0.0f }
+						},
+						{
+							FText(),
+							NSLOCTEXT("SourceLocation", "YDescription", "Y-axis of Source's World Location."),
+							FName(),
+							{ Inputs::Y, 0.0f }
+						},
+						{
+							FText(),
+							NSLOCTEXT("SourceLocation", "ZDescription", "Z-axis of Source's World Location."),
+							FName(),
+							{ Inputs::Z, 0.0f }
+						}
+					};
+#if WITH_EDITOR
+					Description = LOCTEXT("UE.Source.Location.Description",
+						"Provides information on the world location of the Source.");
+#endif
+				}
+			};
+
+			static FParameterInterfacePtr InterfacePtr;
+			if (!InterfacePtr.IsValid())
+			{
+				InterfacePtr = MakeShared<FInterface>();
+			}
+
+			return InterfacePtr;
+		}
+	} // namespace SourceLocationInterface
+#undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
+
+#define AUDIO_PARAMETER_INTERFACE_NAMESPACE "UE.Listener.Location"
+	namespace ListenerLocationInterface
+	{
+		const FName Name = AUDIO_PARAMETER_INTERFACE_NAMESPACE;
+
+		namespace Inputs
+		{
+			const FName X = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("X");
+			const FName Y = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Y");
+			const FName Z = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Z");
+		} // namespace Inputs
+
+		Audio::FParameterInterfacePtr GetInterface()
+		{
+			struct FInterface : public Audio::FParameterInterface
+			{
+				FInterface()
+					: FParameterInterface(ListenerLocationInterface::Name, { 1, 0 })
+				{
+					Inputs =
+					{
+						{
+							FText(),
+							NSLOCTEXT("ListenerLocation", "XDescription", "X-axis of Listener's World Location."),
+							FName(),
+							{ Inputs::X, 0.0f }
+						},
+						{
+							FText(),
+							NSLOCTEXT("ListenerLocation", "YDescription", "Y-axis of Listener's World Location."),
+							FName(),
+							{ Inputs::Y, 0.0f }
+						},
+						{
+							FText(),
+							NSLOCTEXT("ListenerLocation", "ZDescription", "Z-axis of Listener's World Location."),
+							FName(),
+							{ Inputs::Z, 0.0f }
+						}
+					};
+#if WITH_EDITOR
+					Description = LOCTEXT("UE.Listener.Location.Description",
+						"Provides information on the world location of the Listener.");
+#endif
+				}
+			};
+
+			static FParameterInterfacePtr InterfacePtr;
+			if (!InterfacePtr.IsValid())
+			{
+				InterfacePtr = MakeShared<FInterface>();
+			}
+
+			return InterfacePtr;
+		}
+	} // namespace ListenerLocationInterface
+#undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
+
+#define AUDIO_PARAMETER_INTERFACE_NAMESPACE "UE.Source.Occlusion"
+	namespace SourceOcclusionInterface
+	{
+		const FName Name = AUDIO_PARAMETER_INTERFACE_NAMESPACE;
+
+		namespace Inputs
+		{
+			const FName IsOccluded = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("IsOccluded");
+		}
+
+		Audio::FParameterInterfacePtr GetInterface()
+		{
+			struct FInterface : public Audio::FParameterInterface
+			{
+				FInterface()
+					: FParameterInterface(SourceOcclusionInterface::Name, { 1, 0 })
+				{
+					Inputs =
+					{
+						{
+							FText(),
+							NSLOCTEXT("IsOccluded", "IsOccludedDescription", "Whether or not this sound is occluded (configure via AttenuationSettings)."),
+							FName(),
+							{ Inputs::IsOccluded, false }
+						}
+					};
+#if WITH_EDITOR
+					Description = LOCTEXT("UE.Source.Occlusion.Description",
+						"Provides information around Occlusion as configured by this source's Attenuation Settings.");
+#endif
+				}
+			};
+
+			static FParameterInterfacePtr InterfacePtr;
+			if (!InterfacePtr.IsValid())
+			{
+				InterfacePtr = MakeShared<FInterface>();
+			}
+
+			return InterfacePtr;
+		}
+	} // namespace SourceOcclusionInterface
+#undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
+
+#define AUDIO_PARAMETER_INTERFACE_NAMESPACE "UE.World.Time"
+	namespace WorldTimeInterface
+	{
+		const FName Name = AUDIO_PARAMETER_INTERFACE_NAMESPACE;
+
+		namespace Inputs
+		{
+			const FName WorldTimeWhenPlayed = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("WorldTimeWhenPlayed");
+			const FName CurrentWorldTime = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("CurrentWorldTime");
+			const FName ElapsedWorldTime = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("ElapsedWorldTime");
+		}
+
+		Audio::FParameterInterfacePtr GetInterface()
+		{
+			struct FInterface : public Audio::FParameterInterface
+			{
+				FInterface()
+					: FParameterInterface(WorldTimeInterface::Name, { 1, 0 })
+				{
+					Inputs =
+					{
+						{
+							FText(),
+							NSLOCTEXT("WorldTime", "WorldTimeWhenPlayedDescription", "[0, X] World time (in seconds) the moment this sound was played."),
+							FName(),
+							{ Inputs::WorldTimeWhenPlayed, 0.0f }
+						},
+						{
+							FText(),
+							NSLOCTEXT("WorldTime", "CurrentWorldTimeDescription", "[0, X] The current value of GameTimeSeconds from the World this sound belongs to."),
+							FName(),
+							{ Inputs::CurrentWorldTime, 0.0f }
+						},
+						{
+							FText(),
+							NSLOCTEXT("WorldTime", "ElapsedWorldTimeDescription", "[0, X] How long (in seconds) this asset has been playing for."),
+							FName(),
+							{ Inputs::ElapsedWorldTime, 0.0f }
+						}
+					};
+#if WITH_EDITOR
+					Description = LOCTEXT("UE.World.Time.Description",
+						"Provides information related to the game various time measurements, like how long since this asset was last played or the elapsed time of the World this sound belongs to.");
+#endif
+				}
+			};
+
+			static FParameterInterfacePtr InterfacePtr;
+			if (!InterfacePtr.IsValid())
+			{
+				InterfacePtr = MakeShared<FInterface>();
+			}
+
+			return InterfacePtr;
+		}
+	} // WorldTimeInterface
+#undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
+
 } // namespace Audio
 #undef LOCTEXT_NAMESPACE

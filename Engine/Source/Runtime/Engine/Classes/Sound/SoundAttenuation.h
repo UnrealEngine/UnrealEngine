@@ -500,4 +500,58 @@ namespace Audio
 
 		ENGINE_API Audio::FParameterInterfacePtr GetInterface();
 	} // namespace EmitterInterface
+
+	namespace SourceLocationInterface
+	{
+		ENGINE_API const extern FName Name;
+
+		namespace Inputs
+		{
+			ENGINE_API const extern FName X;
+			ENGINE_API const extern FName Y;
+			ENGINE_API const extern FName Z;
+		} // namespace Inputs
+
+		ENGINE_API Audio::FParameterInterfacePtr GetInterface();
+	} // namespace SourceLocationInterface
+
+	namespace ListenerLocationInterface
+	{
+		ENGINE_API const extern FName Name;
+
+		namespace Inputs
+		{
+			ENGINE_API const extern FName X;
+			ENGINE_API const extern FName Y;
+			ENGINE_API const extern FName Z;
+		} // namespace Inputs
+
+		ENGINE_API Audio::FParameterInterfacePtr GetInterface();
+	} // namespace ListenerLocationInterface
+
+	namespace SourceOcclusionInterface
+	{
+		ENGINE_API const extern FName Name;
+
+		namespace Inputs
+		{
+			ENGINE_API const extern FName IsOccluded;
+		} // namespace Inputs
+
+		ENGINE_API Audio::FParameterInterfacePtr GetInterface();
+	} // namespace SourceOcclusionInterface
+
+	namespace WorldTimeInterface
+	{
+		ENGINE_API const extern FName Name;
+
+		namespace Inputs
+		{
+			ENGINE_API const extern FName WorldTimeWhenPlayed;
+			ENGINE_API const extern FName CurrentWorldTime;
+			ENGINE_API const extern FName ElapsedWorldTime;
+		} // namespace Inputs
+
+		ENGINE_API Audio::FParameterInterfacePtr GetInterface();
+	} // namespace WorldTimeInterface
 } // namespace Audio

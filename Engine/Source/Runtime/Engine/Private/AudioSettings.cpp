@@ -289,6 +289,10 @@ void UAudioSettings::RegisterParameterInterfaces()
 		InterfaceRegistry.RegisterInterface(Audio::SpatializationInterface::GetInterface());
 		InterfaceRegistry.RegisterInterface(Audio::SourceOrientationInterface::GetInterface());
 		InterfaceRegistry.RegisterInterface(Audio::ListenerOrientationInterface::GetInterface());
+		InterfaceRegistry.RegisterInterface(Audio::SourceLocationInterface::GetInterface());
+		InterfaceRegistry.RegisterInterface(Audio::ListenerLocationInterface::GetInterface());
+		InterfaceRegistry.RegisterInterface(Audio::SourceOcclusionInterface::GetInterface());
+		InterfaceRegistry.RegisterInterface(Audio::WorldTimeInterface::GetInterface());
 	}
 }
 
