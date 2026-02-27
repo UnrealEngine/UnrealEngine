@@ -118,7 +118,7 @@ inline const FVector2D& FBlendRangesData::GetFirstInBlendRange(const FContiguous
 	
 inline const FVector2D& FBlendRangesData::GetBeforeCurrent(const FContiguousKeys& InKeys, int32 InIndex) const
 {
-	return InIndex > 0 ? AllKeyPositions[InKeys.Indices[InIndex]] : GetBeforeBlendRange(InKeys);
+	return InIndex > 0 ? AllKeyPositions[InKeys.Indices[InIndex - 1]] : GetBeforeBlendRange(InKeys);
 }
 
 inline const FVector2D& FBlendRangesData::GetCurrent(const FContiguousKeys& InKeys, int32 InIndex) const
