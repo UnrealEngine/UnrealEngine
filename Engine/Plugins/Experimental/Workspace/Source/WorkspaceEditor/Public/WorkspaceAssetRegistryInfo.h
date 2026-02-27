@@ -223,7 +223,7 @@ public:
 			for (int32 SegmentIndex = Path.PathSegments.Num() - 1; SegmentIndex >= 0; SegmentIndex--)
 			{
 				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
-				if (ObjectPath.IsValid() && ObjectPath.IsAsset())
+				if (ObjectPath.IsValid())
 				{
 					if (ObjectPath.IsSubobject())
 					{
