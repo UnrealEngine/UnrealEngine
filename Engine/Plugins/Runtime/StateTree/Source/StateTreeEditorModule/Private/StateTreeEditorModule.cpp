@@ -193,7 +193,7 @@ void FStateTreeEditorModule::StartupModule()
 	// class cache isn't needed in non-editor runs
 	if (GIsEditor)
 	{
-		OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 			{
 				NodeClassCache = UE::StateTree::Editor::InitNodeClassCache();
 			});
@@ -276,7 +276,7 @@ void FStateTreeEditorModule::ShutdownModule()
 
 	if (OnPostEngineInitHandle.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
+		FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
 	}
 	NodeClassCache.Reset();
 

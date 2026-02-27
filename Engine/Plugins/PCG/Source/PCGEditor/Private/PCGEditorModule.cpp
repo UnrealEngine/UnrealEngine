@@ -158,7 +158,7 @@ void FPCGEditorModule::StartupModule()
 
 	IPCGEditorModule::SetEditorModule(this);
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPCGEditorModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPCGEditorModule::OnPostEngineInit);
 
 	// Register onto the PreExit, because we need the class/struct to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGEditorModule::OnPreExit);
@@ -216,7 +216,7 @@ void FPCGEditorModule::ShutdownModule()
 
 	FEditorBuildUtils::UnregisterCustomBuildType(PCGEditorModule::PCGBuildType);
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 void FPCGEditorModule::ExtendShowFlagsMenu()

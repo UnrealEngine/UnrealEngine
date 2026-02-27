@@ -32,7 +32,7 @@ void UEditorInteractiveGizmoSubsystem::Initialize(FSubsystemCollectionBase& Coll
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddUObject(this, &UEditorInteractiveGizmoSubsystem::RegisterBuiltinEditorGizmoTypes);
+		FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UEditorInteractiveGizmoSubsystem::RegisterBuiltinEditorGizmoTypes);
 	}
 }
 

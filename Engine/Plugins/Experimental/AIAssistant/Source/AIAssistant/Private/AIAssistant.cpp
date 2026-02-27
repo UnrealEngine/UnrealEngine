@@ -85,8 +85,8 @@ static const FName AIAssistantTabName("AIAssistant");
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAIAssistantModule::RegisterStatusBarPanelDrawerSummon);
-		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAIAssistantModule::RegisterStatusBarPanelDrawerSummon);
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 		{
 			UE::AIAssistant::FFileLockManager::RegisterWithEditor();
 		});

@@ -231,7 +231,7 @@ void UProductionSettings::PostInitProperties()
 		ApplyProjectOverrides();
 	}
 
-	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UProductionSettings::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UProductionSettings::OnPostEngineInit);
 }
 
 void UProductionSettings::OnPostEngineInit()

@@ -268,7 +268,7 @@ void FStageAppRouteHandler::RegisterRoutes(IWebRemoteControlModule& WebRemoteCon
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStageAppRouteHandler::RegisterEngineEvents);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStageAppRouteHandler::RegisterEngineEvents);
 	}
 
 	RegisterRoute(MakeUnique<FRemoteControlWebsocketRoute>(

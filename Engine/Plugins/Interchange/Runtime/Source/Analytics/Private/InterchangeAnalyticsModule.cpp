@@ -59,13 +59,13 @@ class FInterchangeAnalyticsModule : public IInterchangeAnalyticsModule
 		}
 		else
 		{
-			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterAnalyticsClass);
+			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterAnalyticsClass);
 		}
 	}
 
 	virtual void ShutdownModule() override 
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 	}
 
 private:

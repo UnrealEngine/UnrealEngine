@@ -148,7 +148,7 @@ public:
 		, DiscoveryRequestDelegate(OnDiscoveryRequest)
 	{
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FLiveLinkHubConnectionManager::PostLoadMap);
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHubConnectionManager::StartDiscovery);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLiveLinkHubConnectionManager::StartDiscovery);
 
 		bEnableReconnectingToStaleSource = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bEnableReconnectingToStaleSource"), true, GEngineIni);
 	}

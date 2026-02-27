@@ -79,7 +79,7 @@ struct FManagerBootloader
 {
 	FManagerBootloader()
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 			{
 				UMLAdapterManager::RecreateManagerInstance();
 			});

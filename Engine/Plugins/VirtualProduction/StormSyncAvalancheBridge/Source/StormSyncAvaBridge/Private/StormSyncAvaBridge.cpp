@@ -21,7 +21,7 @@ DEFINE_LOG_CATEGORY(LogStormSyncAvaBridge);
 
 void FStormSyncAvaBridgeModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStormSyncAvaBridgeModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStormSyncAvaBridgeModule::OnPostEngineInit);
 	FStormSyncCoreDelegates::OnStormSyncServerStarted.AddRaw(this, &FStormSyncAvaBridgeModule::OnStormSyncServerStarted);
 	FStormSyncCoreDelegates::OnStormSyncServerStopped.AddRaw(this, &FStormSyncAvaBridgeModule::OnStormSyncServerStopped);
 
@@ -33,7 +33,7 @@ void FStormSyncAvaBridgeModule::StartupModule()
 
 void FStormSyncAvaBridgeModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FStormSyncCoreDelegates::OnStormSyncServerStarted.RemoveAll(this);
 	FStormSyncCoreDelegates::OnStormSyncServerStopped.RemoveAll(this);
 

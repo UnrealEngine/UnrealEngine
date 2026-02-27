@@ -938,7 +938,7 @@ void FPythonScriptPlugin::StartupModule()
 #if WITH_PYTHON
 	LLM_SCOPE_BYNAME(TEXT("PythonScriptPlugin"));
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPythonScriptPlugin::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPythonScriptPlugin::OnPostEngineInit);
 #endif	// WITH_PYTHON
 }
 
@@ -1046,7 +1046,7 @@ void FPythonScriptPlugin::ShutdownModule()
 {
 #if WITH_EDITOR
 	FEditorPythonExecuter::OnShutdownModule();
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 #endif
 
 #if WITH_PYTHON

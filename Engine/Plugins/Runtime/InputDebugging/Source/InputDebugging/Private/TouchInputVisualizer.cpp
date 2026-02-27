@@ -22,7 +22,7 @@ FTouchInputVisualizer::FTouchInputVisualizer()
 	if (!IsRunningCommandlet() && !IsRunningDedicatedServer())
 	{
 		// install input hook after the engine is initialized
-		FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 		{
 			FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
 		});

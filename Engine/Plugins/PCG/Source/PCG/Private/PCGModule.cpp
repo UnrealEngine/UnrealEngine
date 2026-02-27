@@ -220,7 +220,7 @@ void FPCGModule::StartupModule()
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPCGModule::OnPostInitEngine);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPCGModule::OnPostInitEngine);
 	}
 
 	TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPCGModule::Tick));
@@ -236,7 +236,7 @@ void FPCGModule::ShutdownModule()
 
 	FTSTicker::RemoveTicker(TickDelegateHandle);
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	PCGModule::PCGModulePtr = nullptr;

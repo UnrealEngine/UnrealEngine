@@ -233,7 +233,7 @@ void UCameraCalibrationSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 
 	SceneViewExtension = FSceneViewExtensions::NewExtension<FLensDistortionSceneViewExtension>();
 
-	PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([&]()
+	PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([&]()
 	{
 		// Find Image Center Algos
 		{
@@ -290,7 +290,7 @@ void UCameraCalibrationSubsystem::Deinitialize()
 
 	if (PostEngineInitHandle.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 	}
 
 	Super::Deinitialize();

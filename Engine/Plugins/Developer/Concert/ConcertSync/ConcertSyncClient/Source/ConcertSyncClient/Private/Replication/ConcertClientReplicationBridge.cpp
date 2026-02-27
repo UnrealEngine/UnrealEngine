@@ -17,7 +17,7 @@ namespace UE::ConcertSyncClient::Replication
 		// The constructor is not supposed "know" when it is called though so handle it here.
 		if (!GEngine)
 		{
-			FCoreDelegates::OnPostEngineInit.AddRaw(this, &FConcertClientReplicationBridge::SetupEngineDelegates);
+			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FConcertClientReplicationBridge::SetupEngineDelegates);
 		}
 		else
 		{

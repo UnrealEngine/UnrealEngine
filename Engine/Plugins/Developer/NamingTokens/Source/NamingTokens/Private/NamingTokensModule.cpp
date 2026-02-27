@@ -12,7 +12,7 @@
 
 void FNamingTokensModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FNamingTokensModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FNamingTokensModule::OnPostEngineInit);
 }
 
 void FNamingTokensModule::ShutdownModule()
@@ -25,7 +25,7 @@ void FNamingTokensModule::ShutdownModule()
 		}
 	}
 	
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 void FNamingTokensModule::OnPostEngineInit()

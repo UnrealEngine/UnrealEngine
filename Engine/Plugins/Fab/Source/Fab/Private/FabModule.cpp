@@ -67,7 +67,7 @@ public:
 			}
 			else
 			{
-				FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+				FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
 			}
 
 			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Fab"));

@@ -40,12 +40,12 @@ class FDatasmithInterchangeModule : public IDatasmithInterchangeModule
 public:
 	virtual void StartupModule() override
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDatasmithInterchangeModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDatasmithInterchangeModule::OnPostEngineInit);
 	}
 
 	virtual void ShutdownModule() override
 	{
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 		UE::DatasmithInterchange::FDatasmithReferenceMaterialManager::Destroy();
 		

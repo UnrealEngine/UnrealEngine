@@ -21,12 +21,12 @@
 
 void FDMXProtocolEditorModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDMXProtocolEditorModule::RegisterDetailsCustomizations);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDMXProtocolEditorModule::RegisterDetailsCustomizations);
 }
 
 void FDMXProtocolEditorModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	UnregisterDetailsCustomizations();
 }

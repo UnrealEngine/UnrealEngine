@@ -16,7 +16,7 @@ public:
     {
         if (FApp::CanEverRender())
         {
-            FCoreDelegates::OnPostEngineInit.AddLambda([]()
+            FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
                 {
 #if PLATFORM_IOS
 					// On iOS, GRHIVendorId is not set so IsRHIDeviceApple returns false

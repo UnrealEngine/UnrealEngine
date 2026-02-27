@@ -954,7 +954,7 @@ void UAssetRegistryImpl::InitializeEvents(UE::AssetRegistry::Impl::FInitializeCo
 	FPackageName::OnMountPointDismounted().AddUObject(this, &UAssetRegistryImpl::OnMountPointDismounted);
 
 	// If we were called before engine has fully initialized, refresh classes on initialize. If not this won't do anything as it already happened
-	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UAssetRegistryImpl::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UAssetRegistryImpl::OnPostEngineInit);
 
 	IPluginManager& PluginManager = IPluginManager::Get();
 	if (!IsEngineStartupModuleLoadingComplete())
@@ -1737,7 +1737,7 @@ void UAssetRegistryImpl::FinishDestroy()
 		// Stop listening for content mount point events
 		FPackageName::OnMountPointMounted().RemoveAll(this);
 		FPackageName::OnMountPointDismounted().RemoveAll(this);
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 		FCoreDelegates::OnPreExit.RemoveAll(this);
 		IPluginManager::Get().OnLoadingPhaseComplete().RemoveAll(this);
 

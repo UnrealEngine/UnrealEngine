@@ -656,7 +656,7 @@ GInitialBulkScan;
 
 // OnPostEngineInit fires in reverse order, register early to get a late callback
 static FDelayedAutoRegisterHelper GInitialBulkScanStopper(EDelayedRegisterRunPhase::StartOfEnginePreInit,
-	[] { FCoreDelegates::OnPostEngineInit.AddLambda([] { GInitialBulkScan.StopOnce(); }); } );
+	[] { FCoreDelegates::GetOnPostEngineInit().AddLambda([] { GInitialBulkScan.StopOnce(); }); } );
 
 namespace UE::AssetManager::Private
 {

@@ -375,7 +375,7 @@ private:
 			}
 			else
 			{
-				FCoreDelegates::OnPostEngineInit.AddLambda(RegisterPlaceActors);
+				FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterPlaceActors);
 			}
 		}
 	}

@@ -31,7 +31,7 @@ FStageDataProviderModule::FStageDataProviderModule()
 void FStageDataProviderModule::StartupModule()
 {
 	//Postpone initialization to make sure modules are loaded. We depend on other settings that could still be unloaded
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStageDataProviderModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStageDataProviderModule::OnPostEngineInit);
 
 	//Delegate used to stop the provider before being completely closed down
 	FCoreDelegates::OnPreExit.AddRaw(this, &FStageDataProviderModule::OnPreExit);
@@ -49,7 +49,7 @@ void FStageDataProviderModule::StartupModule()
 
 void FStageDataProviderModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 	StopDataProvider();
 }

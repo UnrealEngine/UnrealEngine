@@ -4041,7 +4041,10 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			// Call init callbacks
 			{
 				SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnPostEngineInit", CoreDelegatesColor);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FCoreDelegates::OnPostEngineInit.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				FCoreDelegates::GetOnPostEngineInit().Broadcast();
 			}
 
 			// Load all the post-engine init modules
@@ -4816,7 +4819,10 @@ int32 FEngineLoop::Init()
 	// Call init callbacks
 	{
 		SCOPED_BOOT_TIMING("FCoreDelegates::OnPostEngineInit");
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FCoreDelegates::OnPostEngineInit.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FCoreDelegates::GetOnPostEngineInit().Broadcast();
 	}
 
 	SlowTask.EnterProgressFrame(30);

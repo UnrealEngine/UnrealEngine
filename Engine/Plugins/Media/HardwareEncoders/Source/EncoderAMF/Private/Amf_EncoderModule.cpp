@@ -52,7 +52,7 @@ public:
 #endif
 				}
 
-				FCoreDelegates::OnPostEngineInit.AddLambda([]()
+				FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 				{
 					if (IsRHIDeviceAMD())
 					{

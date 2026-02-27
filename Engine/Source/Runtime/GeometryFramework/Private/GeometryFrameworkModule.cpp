@@ -16,7 +16,7 @@
 
 void FGeometryFrameworkModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGeometryFrameworkModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGeometryFrameworkModule::OnPostEngineInit);
 
 #if WITH_EDITOR
 	if (!IsRunningGame() && !IsRunningDedicatedServer())
@@ -42,7 +42,7 @@ void FGeometryFrameworkModule::OnPostEngineInit()
 
 void FGeometryFrameworkModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 #undef LOCTEXT_NAMESPACE

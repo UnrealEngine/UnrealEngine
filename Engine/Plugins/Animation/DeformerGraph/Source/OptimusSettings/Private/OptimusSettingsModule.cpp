@@ -81,7 +81,7 @@ void FOptimusSettingsModule::StartupModule()
 	UOptimusSettings::OnSettingsChange.AddRaw(this, &FOptimusSettingsModule::CacheDefaultMeshDeformers);
 #endif
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FOptimusSettingsModule::CacheDefaultMeshDeformers);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FOptimusSettingsModule::CacheDefaultMeshDeformers);
 }
 
 void FOptimusSettingsModule::ShutdownModule()
