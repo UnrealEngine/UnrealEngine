@@ -11,9 +11,13 @@
 UENUM()
 enum class EChooserEvaluationFrequency
 {
+	// Evaluate the Chooser once the Node starts updating for the first time
 	OnInitialUpdate,
+	// Evaluate the Chooser when the Node starts updating
 	OnBecomeRelevant,
+	// Evaluate the Chooser when the animation it's playing has looped
 	OnLoop,
+	// Evaluate the Chooser every update
 	OnUpdate
 };
 
@@ -100,7 +104,7 @@ struct FChooserPlayerSettings
 	// unless the current "StartTime" is far away "MinDeltaTimeToForceBlendTo" from "PreviousStartTime":
 	// if |PreviousStartTime - StartTime| > MinDeltaTimeToForceBlendTo then bForceBlendTo = true and the chooser player will ask blend stack to blend to the same asset at a different "StartTime"
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending, meta = (FrameTimeEditor))
-	float MinDeltaTimeToForceBlendTo = 0.f;
+	float MinDeltaTimeToForceBlendTo = 0.1f;
 
 	// Experimental, this feature might be removed without warning, not for production use
 	// Currently playing animation

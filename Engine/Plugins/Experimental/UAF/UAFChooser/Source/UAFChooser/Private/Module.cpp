@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <UAF/AnimNodeCore/UAFAnimNodeFactory.h>
+#include <UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h>
 
 #include "CoreMinimal.h"
 #include "Module/AnimNextModule.h"
@@ -64,12 +65,13 @@ public:
 		FUAFAnimNodeFactory::RegisterAsset(UUAFAnimChooserTable::StaticClass(), [](UObject* Object, FUAFAnimGraphUpdateContext& Context)
 			{
 				UUAFAnimChooserTable* Chooser = CastChecked<UUAFAnimChooserTable>(Object);
+				return FUAFChooserPlayerNode::CreateInstance(Context, Chooser);
+			});
 
-				// For now just make a ChooserPlayerNodeData on the stack, configure it to evaluate once immediately, and create an instance from that
-				FUAFChooserPlayerNodeData NodeData;
-				NodeData.Chooser = Chooser;
-				NodeData.EvaluationFrequency = EChooserEvaluationFrequency::OnInitialUpdate;
-				return NodeData.CreateInstance(Context);
+		ChooserStructPath = FUAFGraphFactoryAssetAnimNodeFactory::RegisterStruct(FUAFGraphFactoryAsset_Chooser::StaticStruct(), [](TConstStructView<FUAFGraphFactoryAsset> Struct, FUAFAnimGraphUpdateContext& Context)
+			{
+				FUAFGraphFactoryAsset_Chooser ChooserData = Struct.Get<FUAFGraphFactoryAsset_Chooser>();
+				return FUAFChooserPlayerNode::CreateInstance(Context, ChooserData.ChooserTable, ChooserData.EvaluationFrequency);
 			});
 	}
 
@@ -78,9 +80,11 @@ public:
 		FAssetDataFactory::UnregisterAsset(ChooserTableClassPath);
 		
 		FUAFAnimNodeFactory::UnregisterAsset(ChooserTableClassPath);
+		FUAFGraphFactoryAssetAnimNodeFactory::UnregisterStruct(ChooserStructPath);
 	}
 	
 	FTopLevelAssetPath ChooserTableClassPath;
+	FTopLevelAssetPath ChooserStructPath;
 };
 
 }

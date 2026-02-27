@@ -3,6 +3,7 @@
 #include "AnimNode/UAFChooserPlayerNode.h"
 
 #include <UAF/AnimNodeCore/UAFAnimNodeFactory.h>
+#include <UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h>
 
 #include "Module/AnimNextModuleInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
@@ -17,10 +18,16 @@
 
 namespace UE::UAF::Chooser
 {
-FUAFChooserPlayerNode::FUAFChooserPlayerNode(const UUAFAnimChooserTable* InChooser, EChooserEvaluationFrequency InEvaluationFrequency)
+FUAFChooserPlayerNode::FUAFChooserPlayerNode(const UUAFAnimChooserTable* InChooser, EChooserEvaluationFrequency InEvaluationFrequency, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData)
 {
 	EvaluationFrequency = InEvaluationFrequency;
 	Chooser = InChooser;
+
+	// todo: we should figure out how to not duplicate this data
+	if (TransitionData)
+	{
+		Transition = *TransitionData;
+	}
 
 	if (!Chooser)
 	{
@@ -92,10 +99,10 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 	}));
 
 	// if we have a NodeData to create an instance from, or an Object to call into the Factory to create an instance
-	if (Settings.AnimNodeData || Result)
+	if (Settings.AnimNodeData || Settings.AssetData.IsValid() || Result)
 	{
 		// check if this result is different from the most recently selected one
-		if (Settings.bForceBlendTo || Result != CurrentSelectionObject || Settings.AnimNodeData != CurrentSelectionNodeData ||
+		if (Settings.bForceBlendTo || Result != CurrentSelectionObject || Settings.AnimNodeData != CurrentSelectionNodeData || Settings.AssetData.GetPtr() != CurrentSelectionAssetData || 
 				 CurrentMirror != Settings.bMirror ||
 				 (!FMath::IsNearlyEqual(CurrentStartTime, Settings.StartTime, Settings.MinDeltaTimeToForceBlendTo) && Settings.PlaybackRate == 0.0f) ||
 				 CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
@@ -104,6 +111,10 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 			if (Settings.AnimNodeData)
 			{
 				TargetChild = Settings.AnimNodeData->CreateInstance(Context);
+			}
+			else if (Settings.AssetData.IsValid())
+			{
+				TargetChild = FUAFGraphFactoryAssetAnimNodeFactory::CreateUAFAnimNodeFromObject(Settings.AssetData, Context);
 			}
 			else
 			{
@@ -140,6 +151,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 
 				CurrentSelectionObject = Result;
 				CurrentSelectionNodeData = Settings.AnimNodeData;
+				CurrentSelectionAssetData = Settings.AssetData.GetPtr();
 				CurrentStartTime = Settings.StartTime;
 				CurrentMirror = Settings.bMirror;
 				CurrentStartTime = Settings.StartTime;
@@ -183,7 +195,8 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		if (const IUAFAnimNodeTimeline* Timeline = Child->GetInterface<IUAFAnimNodeTimeline>())
 		{
-			if (Timeline->GetTimeAdvanceResult() == ETypeAdvanceAnim::ETAA_Looped)
+			ETypeAdvanceAnim AdvanceResult = Timeline->GetTimeAdvanceResult();
+			if (AdvanceResult == ETAA_Looped || AdvanceResult ==  ETAA_Finished)
 			{
 				ChooseNewAnimation(GraphContext);
 			}
@@ -204,6 +217,14 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 
 void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id)
 {
+	if (Id == IUAFTransitionNode::InterfaceId)
+	{
+		// temp fix until we add interface "Search Depth" parameter:
+		// because this node may contain Transitions, and we call GetInterface to check for Transitions to prune...
+		// make sure the Transition Interface is never passed back from this node's child
+		return nullptr;
+	}
+	
 	if (const FUAFAnimNodePtr& Child = GetFirstChild())
 	{
 		return Child->GetInterface(Id);
@@ -211,10 +232,13 @@ void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id)
 
 	return nullptr;
 }
-
-FUAFAnimNodePtr FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	
+FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext& Context,
+    		TObjectPtr<const UUAFAnimChooserTable> Chooser,
+    		EChooserEvaluationFrequency EvaluationFrequency,
+    		const TInstancedStruct<FUAFTransitionNodeData>* Transition)
 {
-	if (EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate)
+	if (EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate || EvaluationFrequency == EChooserEvaluationFrequency::OnBecomeRelevant )
 	{
 		// evaluate immediately
 		if (Chooser)
@@ -244,6 +268,10 @@ FUAFAnimNodePtr FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateCon
 			{
 				Instance = Settings.AnimNodeData->CreateInstance(Context);
 			}
+			else if (Settings.AssetData.IsValid())
+			{
+				Instance = FUAFGraphFactoryAssetAnimNodeFactory::CreateUAFAnimNodeFromObject(Settings.AssetData, Context);
+			}
 			else if (Result)
 			{
 				Instance = FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(Result, Context);
@@ -260,7 +288,13 @@ FUAFAnimNodePtr FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateCon
 		}
 	}
 	
-	return MakeShared<FUAFChooserPlayerNode>(this, Context);
+	return MakeShared<FUAFChooserPlayerNode>(Chooser, EvaluationFrequency, Transition);
+}
+
+TSharedPtr<FUAFAnimNode> FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+{
+	return FUAFChooserPlayerNode::CreateInstance(Context, Chooser, EvaluationFrequency, &Transition);
+
 }
 
 void* FUAFChooserPlayerNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
@@ -271,7 +305,6 @@ void* FUAFChooserPlayerNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
 	}
 	return nullptr;
 }
-
 
 UObject* FAnimNodeResult::ChooseObject(FChooserEvaluationContext& Context) const
 {

@@ -2,10 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimSequence.h"
+#include "Asset/UAFAnimGraphAssetData.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "UAF/UAFAssetData.h"
 
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
+#include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
 #include "UAF/AnimNodes/UAFSequencePlayer.h"
 
 namespace UE::UAF::AnimNode
@@ -22,15 +25,24 @@ public:
 					UAnimSequence* Sequence = CastChecked<UAnimSequence>(Object);
 					return MakeShared<FUAFSequencePlayer>(Sequence);
 				});
+		
+		SequenceStructPath = FUAFGraphFactoryAssetAnimNodeFactory::RegisterStruct(FUAFGraphFactoryAsset_Animation::StaticStruct() ,
+			[](TConstStructView<FUAFGraphFactoryAsset> Struct, FUAFAnimGraphUpdateContext& Context)
+				{
+					const FUAFGraphFactoryAsset_Animation& Animation = Struct.Get<FUAFGraphFactoryAsset_Animation>();
+					return MakeShared<FUAFSequencePlayer>(Animation.AnimationSequence, Animation.LoopMode);
+				});
 	}
 
 	virtual void ShutdownModule() override
 	{
 		FUAFAnimNodeFactory::UnregisterAsset(SequencePath);
+		FUAFGraphFactoryAssetAnimNodeFactory::UnregisterStruct(SequenceStructPath);
 	}
 
 private:
 	FTopLevelAssetPath SequencePath;
+	FTopLevelAssetPath SequenceStructPath;
 	
 };
 

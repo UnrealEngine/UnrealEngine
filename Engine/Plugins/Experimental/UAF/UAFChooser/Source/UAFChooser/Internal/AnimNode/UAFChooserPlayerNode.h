@@ -32,17 +32,25 @@ struct FUAFChooserPlayerNodeSettings : public FUAFChooserPlayerSettings
 
 struct FUAFChooserPlayerNode : public FUAFAnimNode
 {
-	UAFCHOOSER_API FUAFChooserPlayerNode(const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant);
+	UAFCHOOSER_API FUAFChooserPlayerNode(const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData = nullptr);
 	UAFCHOOSER_API FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context);
 
 	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+	
+	// helper function for creating an instance from a Chooser.
+	// if EvaluationFrequency is not set to OnLoop or OnUpdate, this functuin will evaluate the chooser immediately, and create an instance for the selected result
+	UAFCHOOSER_API static TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context,
+		TObjectPtr<const UUAFAnimChooserTable> Chooser,
+		EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnInitialUpdate,
+		const TInstancedStruct<FUAFTransitionNodeData>* Transition = nullptr);
 
 private:
 	void ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context);
 
 	// properties for determining if a new selection is actually new
 	const FUAFAnimNodeData* CurrentSelectionNodeData = nullptr;
+	const FUAFGraphFactoryAsset* CurrentSelectionAssetData = nullptr;
 	const UObject* CurrentSelectionObject = nullptr;
 	float CurrentStartTime = 0;
 	bool CurrentMirror = false;
