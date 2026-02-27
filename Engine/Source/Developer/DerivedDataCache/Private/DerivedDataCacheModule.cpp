@@ -87,9 +87,16 @@ public:
 
 	void StartupModule() final
 	{
+		FModuleManager& ModuleManager = FModuleManager::Get();
+
 		// Required to guarantee that SSL shuts down after DDC. Without this, waiting for active
 		// cache requests on shutdown can crash when accessing SSL.
-		FModuleManager::Get().LoadModuleChecked(TEXT("SSL"));
+		ModuleManager.LoadModuleChecked("SSL");
+
+		// Required to guarantee that DesktopPlatform shuts down after DDC. Without this,
+		// waiting for active cache requests on shutdown can fail to reauthenticate.
+		// DesktopPlatform is an *optional* dependency and this load may fail.
+		ModuleManager.LoadModule("DesktopPlatform");
 	}
 
 	void ShutdownModule() final
