@@ -206,35 +206,36 @@ bool FLightSceneInfo::ShouldRenderLight(const FViewInfo& View, bool bOffscreen) 
 	// Only render the light if it is in the view frustum
 	bool bLocalVisible = bVisible && (bOffscreen ? View.VisibleLightInfos[Id].bInDrawRange : View.VisibleLightInfos[Id].bInViewFrustum);
 
-#if !UE_BUILD_SHIPPING
-	switch(Type)
+	if (bLocalVisible)
 	{
-		case LightType_Directional:
-			if(!View.Family->EngineShowFlags.DirectionalLights) 
-			{
-				bLocalVisible = false;
-			}
-			break;
-		case LightType_Point:
-			if(!View.Family->EngineShowFlags.PointLights) 
-			{
-				bLocalVisible = false;
-			}
-			break;
-		case LightType_Spot:
-			if(!View.Family->EngineShowFlags.SpotLights)
-			{
-				bLocalVisible = false;
-			}
-			break;
-		case LightType_Rect:
-			if(!View.Family->EngineShowFlags.RectLights)
-			{
-				bLocalVisible = false;
-			}
-			break;
+		switch(Type)
+		{
+			case LightType_Directional:
+				if (!View.Family->EngineShowFlags.DirectionalLights) 
+				{
+					bLocalVisible = false;
+				}
+				break;
+			case LightType_Point:
+				if (!View.Family->EngineShowFlags.PointLights) 
+				{
+					bLocalVisible = false;
+				}
+				break;
+			case LightType_Spot:
+				if (!View.Family->EngineShowFlags.SpotLights)
+				{
+					bLocalVisible = false;
+				}
+				break;
+			case LightType_Rect:
+				if (!View.Family->EngineShowFlags.RectLights)
+				{
+					bLocalVisible = false;
+				}
+				break;
+		}
 	}
-#endif
 
 	return bLocalVisible
 		// Only render lights with static shadowing for reflection captures, since they are only captured at edit time
