@@ -260,7 +260,7 @@ private:
 	// Copy & Paste
 	void HandleCopyBones() const;
 	bool CanCopyBones() const;
-	void HandlePasteBones();
+	void HandlePasteBones(const bool bUsingGlobalTransforms);
 	bool CanPasteBones() const;
 	void HandleDuplicateBones();
 	bool CanDuplicateBones() const;

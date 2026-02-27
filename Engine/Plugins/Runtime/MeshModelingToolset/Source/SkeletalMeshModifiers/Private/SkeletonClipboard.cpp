@@ -14,14 +14,44 @@ namespace SkeletonClipboard
 
 void CopyToClipboard(const USkeletonModifier& InModifier, const TArray<FName>& InBonesToCopy)
 {
-	FHierarchyClipboardData ClipboardData;
-	ClipboardData.Bones.Reserve(InBonesToCopy.Num());
-
 	const FReferenceSkeleton& RefSkeleton = InModifier.GetReferenceSkeleton();
 
+	// Copy children as well
+	TFunction<void(const int32, TArray<FName>&)> GetChildrenRecursive = 
+		[&](const int32 BoneIndex, TArray<FName>& InOutBoneAndChildren)
+			{
+				if (!ensureMsgf(BoneIndex != INDEX_NONE, TEXT("Unexpected cannot find bone index in skeleton, cannot copy bone")))
+				{
+					return;
+				}					
+					
+				TArray<int32> DirectChildIndices;
+				RefSkeleton.GetDirectChildBones(BoneIndex, DirectChildIndices);
+					
+				for (int32 ChildIndex : DirectChildIndices)
+				{
+					if (ChildIndex != INDEX_NONE)
+					{
+						InOutBoneAndChildren.AddUnique(RefSkeleton.GetBoneName(ChildIndex));
+						GetChildrenRecursive(ChildIndex, InOutBoneAndChildren);
+					}
+				}
+			};
+			
+	TArray<FName> BonesToCopyWithChildren;
+	for (const FName& BoneToCopy : InBonesToCopy)
+	{
+		BonesToCopyWithChildren.AddUnique(BoneToCopy);
+				
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneToCopy);
+		if (BoneIndex != INDEX_NONE)
+		{
+			GetChildrenRecursive(BoneIndex, BonesToCopyWithChildren);
+		}
+	}
+
 	// ensure ordering
-	TArray<FName> BonesToCopy(InBonesToCopy);
-	BonesToCopy.StableSort([&](const FName Bone0, const FName Bone1)
+	BonesToCopyWithChildren.StableSort([&](const FName Bone0, const FName Bone1)
 	{
 		const int32 Index0 = RefSkeleton.FindBoneIndex(Bone0);
 		const int32 Index1 = RefSkeleton.FindBoneIndex(Bone1);
@@ -29,14 +59,30 @@ void CopyToClipboard(const USkeletonModifier& InModifier, const TArray<FName>& I
 	});
 
 	// convert bone names to clipboard data
-	for (const FName& BoneName: BonesToCopy)
+	FHierarchyClipboardData ClipboardData;
+	ClipboardData.Bones.Reserve(InBonesToCopy.Num());
+	
+	for (const FName& BoneName : BonesToCopyWithChildren)
 	{
 		const FName ParentName = InModifier.GetParentName(BoneName);
-
+		
 		FBoneClipboardData BoneData;
+		{
 			BoneData.BoneName = BoneName;
-			BoneData.ParentIndex = ParentName != NAME_None ? BonesToCopy.IndexOfByKey(ParentName) : INDEX_NONE;
-			BoneData.Global = InModifier.GetBoneTransform(BoneName, true);
+			
+			BoneData.ParentBoneName = ParentName;
+			
+			constexpr bool bGlobal = true;
+			BoneData.Global = InModifier.GetBoneTransform(BoneName, bGlobal);
+			
+			constexpr bool bLocal = false;
+			BoneData.Local = InModifier.GetBoneTransform(BoneName, bLocal);
+			
+			// DEPRECATED 5.8
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS 		
+			BoneData.ParentIndex_DEPRECATED = ParentName != NAME_None ? BonesToCopyWithChildren.IndexOfByKey(ParentName) : INDEX_NONE;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 		
 		ClipboardData.Bones.Add(MoveTemp(BoneData));
 	}
@@ -77,6 +123,14 @@ private:
 
 TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& InDefaultParent)
 {
+	// DEPRECATED 5.8
+
+	constexpr bool bUsingGlobalTransforms = true;
+	return PasteFromClipboard(InOutModifier, InDefaultParent, bUsingGlobalTransforms);
+}
+
+TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& InDefaultParent, const bool bUsingGlobalTransforms)
+{
 	// Get the text from the clipboard.
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -91,48 +145,140 @@ TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& 
 	{
 		return {};
 	}
+	
+	TArray<FName> NewBoneNames;
+	NewBoneNames.Reserve(ClipboardData.Bones.Num());
 
-	// get new names
-	TArray<FName> NewBones;
-	NewBones.Reserve(ClipboardData.Bones.Num());
-
-	Algo::Transform(ClipboardData.Bones, NewBones, [&](const FBoneClipboardData& BoneData)
-	{
-		return InOutModifier.GetUniqueName(BoneData.BoneName, NewBones);
-	});
-
-	// get parent names & local transforms
-	TArray<FName> NewParents;
-	NewParents.Reserve(ClipboardData.Bones.Num());
+	TArray<FName> NewParentBoneNames;
+	NewParentBoneNames.Reserve(ClipboardData.Bones.Num());
 
 	TArray<FTransform> LocalTransforms;
 	LocalTransforms.Reserve(ClipboardData.Bones.Num());
-
-	for (const FBoneClipboardData& BoneData: ClipboardData.Bones)
+	
+	// Generate new bone data
 	{
-		const bool bIsParentFromClipboard = NewBones.IsValidIndex(BoneData.ParentIndex);
-		if (bIsParentFromClipboard)
-		{ // compute from clipboard
-			NewParents.Add(NewBones[BoneData.ParentIndex]);
-
-			const FTransform& ParentGlobal = ClipboardData.Bones[BoneData.ParentIndex].Global;
-			LocalTransforms.Add(BoneData.Global.GetRelativeTransform(ParentGlobal));
+		for (const FBoneClipboardData& BoneData : ClipboardData.Bones)
+		{
+			const bool bIsChildFromClipboard = ClipboardData.Bones.ContainsByPredicate(
+				[&BoneData](const FBoneClipboardData& ClipboardData)
+				{
+					return ClipboardData.BoneName == BoneData.ParentBoneName;
+				});
+				
+			if (bIsChildFromClipboard)
+			{ 
+				NewBoneNames.Add(BoneData.BoneName);
+				NewParentBoneNames.Add(BoneData.ParentBoneName);
+				
+				// Children don't need to consider global transform
+				LocalTransforms.Add(BoneData.Local);
+			}
+			else
+			{ 
+				NewBoneNames.Add(BoneData.BoneName);
+				NewParentBoneNames.Add(InDefaultParent);
+				
+				if (bUsingGlobalTransforms)
+				{
+					constexpr bool bGlobal = true;
+					const FTransform& ParentGlobal = InOutModifier.GetBoneTransform(InDefaultParent, bGlobal);
+					LocalTransforms.Add(BoneData.Global.GetRelativeTransform(ParentGlobal));					
+				}
+				else
+				{
+					LocalTransforms.Add(BoneData.Local);
+				}
+			}
 		}
-		else
-		{ // compute from modifier
-			const bool bUseDefaultParent = InDefaultParent != NAME_None && InDefaultParent != BoneData.BoneName;
-			const FName ParentName = bUseDefaultParent ? InDefaultParent : InOutModifier.GetParentName(BoneData.BoneName);
-			NewParents.Add(ParentName);
-
-			const FTransform& ParentGlobal = InOutModifier.GetBoneTransform(ParentName, true);
-			LocalTransforms.Add(BoneData.Global.GetRelativeTransform(ParentGlobal));
+	}
+	
+	// Make sure all new bones use unique names
+	{
+		check(NewBoneNames.Num() == NewParentBoneNames.Num());
+		
+		TArray<FName> ExistingBoneNames = InOutModifier.GetAllBoneNames();
+		
+		for (FName& BoneName : NewBoneNames)
+		{
+			if (ExistingBoneNames.Contains(BoneName))
+			{
+				const FName NewBoneName = InOutModifier.GetUniqueName(BoneName, ExistingBoneNames);
+				for (FName& ParentBoneName : NewParentBoneNames)
+				{
+					const bool bUsesDefaultParent = ParentBoneName == InDefaultParent;
+					if (ParentBoneName == BoneName &&
+						!bUsesDefaultParent)
+					{
+						ParentBoneName = NewBoneName;
+					}
+				}
+				
+				BoneName = NewBoneName;
+				ExistingBoneNames.Add(BoneName);
+			}
 		}
 	}
 
 	// add bones
-	InOutModifier.AddBones(NewBones, NewParents, LocalTransforms);
+	InOutModifier.AddBones(NewBoneNames, NewParentBoneNames, LocalTransforms);
 
-	return NewBones;
+	return NewBoneNames;
+}
+	
+TArray<FName> ClipboardDuplicate(USkeletonModifier& InOutModifier, const TArray<FName>& InBonesToDuplicate)
+{
+	if (InBonesToDuplicate.IsEmpty())
+	{
+		return {}; 
+	}
+
+	SkeletonClipboard::CopyToClipboard(InOutModifier, InBonesToDuplicate);
+
+	if (!SkeletonClipboard::IsClipboardValid())
+	{
+		return {};
+	} 
+
+	const FReferenceSkeleton& RefSkeleton = InOutModifier.GetReferenceSkeleton();
+
+	// Find the common parent of the selection
+	const int32 CommonParentIndex = [&RefSkeleton, &InBonesToDuplicate]() -> int32
+		{
+			const auto GetParentIndies = [&RefSkeleton](const FName& BoneName)
+				{
+					TArray<int32> ParentIndices;
+					int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneName);
+					while (BoneIndex != INDEX_NONE)
+					{
+						BoneIndex = RefSkeleton.GetParentIndex(BoneIndex);
+						ParentIndices.Add(BoneIndex);
+					}
+									
+					return ParentIndices;
+				};
+					
+			TArray<int32> CommonParentIndices = GetParentIndies(InBonesToDuplicate[0]);
+			for (const FName& BoneName : InBonesToDuplicate)
+			{
+				if (BoneName != InBonesToDuplicate[0])
+				{
+					const TArray<int32> ParentIndices = GetParentIndies(BoneName);
+					CommonParentIndices.RemoveAll([ParentIndices](const int32 CommonParentIndex)
+						{
+							return !ParentIndices.Contains(CommonParentIndex);
+						});
+				}
+			}
+					
+			return CommonParentIndices.IsEmpty() ? INDEX_NONE : CommonParentIndices[0];
+		}();
+				
+	const FName CommonParentName = CommonParentIndex == INDEX_NONE ?
+		NAME_None : 
+		RefSkeleton.GetBoneName(CommonParentIndex);
+						
+	constexpr bool bUsingGlobalTransforms = true;
+	return SkeletonClipboard::PasteFromClipboard(InOutModifier, CommonParentName, bUsingGlobalTransforms);
 }
 	
 bool IsClipboardValid()
