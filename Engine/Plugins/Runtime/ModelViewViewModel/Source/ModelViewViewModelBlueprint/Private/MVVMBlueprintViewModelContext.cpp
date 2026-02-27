@@ -44,7 +44,7 @@ TObjectPtr<UMVVMViewModelContextResolver> FMVVMBlueprintViewModelContext::Create
 			{
 				if (DefaultResolverClass->DoesSupportViewModelClass(GetViewModelClass()))
 				{
-					DefaultResolver = NewObject<UMVVMViewModelContextResolver>(Package, DefaultClass);
+					DefaultResolver = NewObject<UMVVMViewModelContextResolver>(Package, DefaultClass, NAME_None, RF_Public);
 				}
 			}
 		}

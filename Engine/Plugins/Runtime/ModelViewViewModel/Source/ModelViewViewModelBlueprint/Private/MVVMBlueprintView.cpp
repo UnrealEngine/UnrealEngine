@@ -12,6 +12,7 @@
 #include "WidgetBlueprint.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "View/MVVMViewModelContextResolver.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMBlueprintView)
 
@@ -671,6 +672,14 @@ void UMVVMBlueprintView::PostLoad()
 			return true;
 		};
 		UE::MVVM::Private::ForEachPropertyPath_Update(this, DeprecateSelfPath, false);
+	}
+
+	for (FMVVMBlueprintViewModelContext& ViewModelContext : AvailableViewModels)
+	{
+		if (ViewModelContext.Resolver && !ViewModelContext.Resolver->HasAnyFlags(RF_Public))
+		{
+			ViewModelContext.Resolver->SetFlags(RF_Public);
+		}
 	}
 }
 
