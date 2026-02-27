@@ -915,6 +915,7 @@ void UNetworkPhysicsComponent::UninitializePhysicsReplication()
 			}
 		}
 	}
+
 	NetworkPhysicsComponent_Internal = nullptr;
 	PhysicsObject = nullptr;
 }
@@ -2229,32 +2230,45 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 			{
 				bCompareInputToTriggerRewind = *AsyncInput->bCompareInputToTriggerRewind;
 			}
-			if (AsyncInput->StateHelper.IsSet())
+
+			const bool bStateHelperNeedsUpdate = AsyncInput->StateHelper.IsSet() && AsyncInput->StateHelper.GetValue().IsValid()
+				&& (!StateHelper || StateHelper->GetTypeId() != AsyncInput->StateHelper.GetValue()->GetTypeId());
+
+			const bool bInputHelperNeedsUpdate = AsyncInput->InputHelper.IsSet() && AsyncInput->InputHelper.GetValue().IsValid()
+				&& (!InputHelper || InputHelper->GetTypeId() != AsyncInput->InputHelper.GetValue()->GetTypeId());
+
+			if (bStateHelperNeedsUpdate || bInputHelperNeedsUpdate)
 			{
-				// Setup rewind data if not already done, and get history size
-				const int32 NumFrames = SetupRewindData();
+				UnregisterDataHistoryFromRewindData();
 
-				StateHelper = (*AsyncInput->StateHelper)->Clone();
+				if (bStateHelperNeedsUpdate)
+				{
+					// Setup rewind data if not already done, and get history size
+					const int32 NumFrames = SetupRewindData();
 
-				// Create state history and local property
-				StateData = StateHelper->CreateUniqueData();
-				StateHistory = MakeShareable(StateHelper->CreateUniqueRewindHistory(NumFrames).Release());
+					StateHelper = (*AsyncInput->StateHelper)->Clone();
+
+					// Create state history and local property
+					StateData = StateHelper->CreateUniqueData();
+					StateHistory = MakeShareable(StateHelper->CreateUniqueRewindHistory(NumFrames).Release());
+					bIsUsingLegacyData = StateHelper->IsUsingLegacyData();
+				}
+
+				if (bInputHelperNeedsUpdate)
+				{
+					// Setup rewind data if not already done, and get history size
+					const int32 NumFrames = SetupRewindData();
+
+					InputHelper = (*AsyncInput->InputHelper)->Clone();
+
+					// Create input history and local data properties
+					InputData = InputHelper->CreateUniqueData();
+					LatestInputReceiveData = InputHelper->CreateUniqueData();
+					InputHistory = MakeShareable(InputHelper->CreateUniqueRewindHistory(NumFrames).Release());
+					bIsUsingLegacyData = InputHelper->IsUsingLegacyData();
+				}
+
 				RegisterDataHistoryInRewindData();
-				bIsUsingLegacyData = StateHelper->IsUsingLegacyData();
-			}
-			if (AsyncInput->InputHelper.IsSet())
-			{
-				// Setup rewind data if not already done, and get history size
-				const int32 NumFrames = SetupRewindData();
-
-				InputHelper = (*AsyncInput->InputHelper)->Clone();
-
-				// Create input history and local data properties
-				InputData = InputHelper->CreateUniqueData();
-				LatestInputReceiveData = InputHelper->CreateUniqueData();
-				InputHistory = MakeShareable(InputHelper->CreateUniqueRewindHistory(NumFrames).Release());
-				RegisterDataHistoryInRewindData();
-				bIsUsingLegacyData = InputHelper->IsUsingLegacyData();
 			}
 		}
 

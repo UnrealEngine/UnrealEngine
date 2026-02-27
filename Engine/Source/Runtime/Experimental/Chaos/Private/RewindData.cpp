@@ -864,31 +864,91 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 bool bForceSkipResim = false;
 FAutoConsoleVariableRef CVarForceSkipResim(TEXT("p.Resim.ForceSkipResim"), bForceSkipResim, TEXT("Don't perform resimulations while this is true"));
 
-bool FRewindData::CanRewindToFrame(int32 RewindFrame) const
+bool bGuardFromPerformanceCollapse = true;
+FAutoConsoleVariableRef CVarResimGuardFromPerformanceCollapse(TEXT("p.Resim.GuardFromPerformanceCollapse"), bGuardFromPerformanceCollapse, TEXT("Don't perform another resimulation before as much realtime has passed as last resim took."));
+
+bool FRewindData::AllowRewindToFrame(int32 RewindFrame) const
 {
-	if (bForceSkipResim)
+	// Don't perform a resimulation if we are currently under cooldown from a previous resimulation
+	if (LatestFrame < ResimCooldownUntilFrame)
 	{
 		return false;
 	}
 
-	//Can't go too far back
+	// Stop resim from causing a performance collapse by taking longer to calculate than physics has moved forward in realtime
+	if (bGuardFromPerformanceCollapse && ResimPerformanceCooldownCycleCounter > FPlatformTime::Cycles64())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FRewindData::CanRewindToFrame(int32 RewindFrame)
+{
+	auto ClearResimHelper = [&]()
+		{
+			// Clear ResimFrame since we will never be able to resim to this frame
+			SetResimFrame(INDEX_NONE);
+			if (Solver && Solver->GetEvolution())
+			{
+				Solver->GetEvolution()->GetIslandManager().ResetParticleResimFrame();
+			}
+		};
+
+	if (bForceSkipResim)
+	{
+		ClearResimHelper();
+		return false;
+	}
+
+	// We can't rewind forward
+	if (RewindFrame > LatestFrame)
+	{
+		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
+		{
+			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | CanRewindToFrame | Failed due to rewind frame being later than latest simulated frame | Rewind Frame: %d | Latest Frame: %d"), RewindFrame, LatestFrame);
+		}
+
+		ClearResimHelper();
+		return false;
+	}
+
+	// We need marshaling manager data for the number of frames back we want to resim
+	const int32 NumResimFrames = LatestFrame - RewindFrame;
+	if (Solver && NumResimFrames > Solver->GetMarshallingManager().GetNumHistory_Internal())
+	{
+		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
+		{
+			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | CanRewindToFrame | Failed due to NumResimFrames is larger than the cached data in marshaling manager | Rewind Frame: %d | Resim Frames: %d | Marshaling History Count:: %d"), RewindFrame, NumResimFrames, Solver->GetMarshallingManager().GetNumHistory_Internal());
+		}
+
+		ClearResimHelper();
+		return false;
+	}
+
+	// We can't rewind outside of the rewind history
 	const int32 EarliestFrame = GetEarliestFrame_Internal();
 	if (RewindFrame < EarliestFrame)
 	{
 		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
 		{
-			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | RewindToFrame | Failed due to rewind frame earlier than available history | Rewind Frame: %d | Earliest Frame: %d"), RewindFrame, EarliestFrame);
+			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | CanRewindToFrame | Failed due to rewind frame earlier than available history | Rewind Frame: %d | Earliest Frame: %d"), RewindFrame, EarliestFrame);
 		}
+
+		ClearResimHelper();
 		return false;
 	}
 
-	//If we need to save and we are right on the edge of the buffer, we can't go back to earliest frame
+	// If we need to save and we are right on the edge of the buffer, we can't go back to earliest frame
 	if (RewindFrame == EarliestFrame && bNeedsSave && FramesSaved == Managers.Capacity())
 	{
 		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
 		{
-			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | RewindToFrame | Failed due to rewinding to last available frame and bNeedsSave is set to true"));
+			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | CanRewindToFrame | Failed due to rewinding to last available frame and bNeedsSave is set to true"));
 		}
+
+		ClearResimHelper();
 		return false;
 	}
 
@@ -911,6 +971,9 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	{
 		return;
 	}
+
+	// Start measuring resim time
+	ResimStartCycleCounter = FPlatformTime::Cycles64();
 
 	QUICK_SCOPE_CYCLE_COUNTER(RewindToFrame);
 
@@ -1153,6 +1216,10 @@ void FRewindData::EndResim()
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	ParticlesModifiedDuringRewind.Empty();
 #endif
+
+	// Measure the resim time and set a cooldown for that amount of time
+	const uint64 CyclesCount = FPlatformTime::Cycles64() - ResimStartCycleCounter;
+	ResimPerformanceCooldownCycleCounter = FPlatformTime::Cycles64() + CyclesCount;
 }
 
 void FRewindData::StepNonResimParticles(const int32 Frame)
@@ -1173,13 +1240,14 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
 		FGeometryParticleHandle* GeometryParticle = DirtyParticleInfo.GetObjectPtr();
-		FKinematicGeometryParticleHandle* KinematicParticle = GeometryParticle->CastToKinematicParticle();
-		FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
 
 		if (GeometryParticle->ResimType() != EResimType::ResimAsFollower)
 		{
 			continue;
 		}
+
+		FKinematicGeometryParticleHandle* KinematicParticle = GeometryParticle->CastToKinematicParticle();
+		FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
 
 		bool bHasChanged = false;
 		const FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory();
@@ -1394,7 +1462,7 @@ void FRewindData::FinishFrame()
 			FinalResimHelper(DirtyJoints);
 		}
 	}
-	
+
 	++CurFrame;
 	LatestFrame = FMath::Max(LatestFrame, CurFrame);
 }
@@ -2747,7 +2815,7 @@ int32 FRewindData::GetLatestReceivedTargetStateFrame(Chaos::FGeometryParticleHan
 
 void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandle* Particle)
 {
-	if (IsResim() || LatestFrame < ResimCooldownUntilFrame)
+	if (IsResim())
 	{
 		return;
 	}

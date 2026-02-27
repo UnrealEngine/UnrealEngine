@@ -1309,7 +1309,7 @@ struct FNetworkPhysicsData : public FNetworkPhysicsPayload
 struct FNetworkPhysicsDataHelper
 {
 	virtual ~FNetworkPhysicsDataHelper() = default;
-	
+	virtual const void* GetTypeId() const = 0;
 	virtual TUniquePtr<FNetworkPhysicsDataHelper> Clone() const = 0;
 	virtual TUniquePtr<FNetworkPhysicsPayload> CreateUniqueData() const = 0;
 	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const = 0;
@@ -1346,6 +1346,13 @@ template<typename DataType, bool bLegacyData = false>
 struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 {
 	~TNetworkPhysicsDataHelper() = default;
+
+	// Implement a static type id, all structs with the same templated types will share the same address to this
+	inline static const int32 StaticTypeId = 0;
+
+	// Get the address to the static type id
+	virtual const void* GetTypeId() const override { return &StaticTypeId; }
+
 	TUniquePtr<FNetworkPhysicsDataHelper> Clone() const override { return MakeUnique<TNetworkPhysicsDataHelper>(*this); }
 	TUniquePtr<FNetworkPhysicsPayload> CreateUniqueData() const override { return MakeUnique<DataType>(); }
 	TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const override { return MakeUnique<TNetRewindHistory<DataType, bLegacyData>>(Size); }

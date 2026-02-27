@@ -2215,8 +2215,11 @@ private:
 		return TObjState(State, Handle, PropertiesPool, { Frame, Phase });
 	}
 
-	/** Returns whether rewinding to RewindFrame is allowed and possible */
-	bool CanRewindToFrame(int32 RewindFrame) const;
+	/** Returns whether rewinding to RewindFrame is possible (if we have history for the frame etc.) */
+	bool CanRewindToFrame(int32 RewindFrame);
+
+	/** Returns whether rewinding to RewindFrame is allowed (if we are currently under cooldown etc.) */
+	bool AllowRewindToFrame(int32 RewindFrame) const;
 
 	/** Apply the cached history state for the given frame cached particles and joints */
 	void RewindToFrame(int32 RewindFrame);
@@ -2261,6 +2264,10 @@ private:
 	int32 LatestTargetFrame;
 	bool AllowResizingFromTickTrate = false;
 	Chaos::FReal InitializedDeltaTime = 0.0f;
+
+	// Used to measure how long a resim takes in realtime and then wait that much before allowing to trigger a new resim
+	uint64 ResimStartCycleCounter = 0;
+	uint64 ResimPerformanceCooldownCycleCounter = 0;
 
 	// Used to block rewinding past a physics change we currently don't handle
 	int32 BlockResimFrame = INDEX_NONE;
