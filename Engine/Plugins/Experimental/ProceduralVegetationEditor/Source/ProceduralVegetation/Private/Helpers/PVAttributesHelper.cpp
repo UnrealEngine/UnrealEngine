@@ -29,7 +29,7 @@ void PV::AttributesHelper::ComputeNjordPixelIndex(const FComputeNjordPixelIndexA
 		1, 
 		[&](int32 BranchIndex, int32& NjordPixelIndex)->EForEachResult
 		{
-			const bool bIsTrunk = GetBranchParentIndex(InAttributes.BranchParentNumber, InAttributes.BranchNumber, BranchIndex) == INDEX_NONE;
+			const bool bIsTrunk = IsTrunk(InAttributes.BranchParentNumber, BranchIndex);
 			const TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
 			for (int32 i = 0; i < BranchPoints.Num(); ++i)
 			{
@@ -451,6 +451,29 @@ void PV::AttributesHelper::ComputeBudLateralMeristem(const FComputeBudLateralMer
 {
 	using namespace PV::PlantTraversalHelper;
 
+	for (int32 i = 0; i < InAttributes.BudLateralMeristem.Num(); ++i)
+	{
+		InAttributes.BudLateralMeristem[i].Davinci = 0;
+	}
+
+	const float EstimatedLateralElongation = Invoke([&]() -> float
+	{
+		// The LateralElongation is a user parameter but it can be fairly accuratly estimated by taking the scale of the
+		// second to last point on the tunk (multiplied by 0.01).
+		// NOTE: This may not be accurate for multiplant growth data as the different plants may have different LateralElongation.
+		for (const int32 TrunkIndex : GetTrunkIndices(InAttributes.BranchParentNumber))
+		{
+			const TArray<int32>& BranchPoints = InAttributes.BranchPoints[TrunkIndex];
+			if (ensure(BranchPoints.Num() > 1))
+			{
+				const int32 SecondToLastPointIndex = BranchPoints[BranchPoints.Num() - 2];
+				return InAttributes.PointScale[SecondToLastPointIndex] * 0.01f;
+			}
+			break;
+		}
+		return 0.033f;
+	});
+
 	RecursiveWalkBranches_Reversed(
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchChildren,
@@ -460,28 +483,33 @@ void PV::AttributesHelper::ComputeBudLateralMeristem(const FComputeBudLateralMer
 			const TArray<int32>& BranchPointIndices = InAttributes.BranchPoints[BranchIndex];
 			check(BranchPointIndices.Num() > 1);
 
-			const FVector3f& FirstBranchPointPos = InAttributes.PointPosition[BranchPointIndices[0]];
-			const FVector3f& SecondBranchPointPos = InAttributes.PointPosition[BranchPointIndices[1]];
-
-			const FVector3f BranchDir = (SecondBranchPointPos - FirstBranchPointPos).GetSafeNormal();
-			const FVector3f FirstPointNormal = InAttributes.BudDirection[BranchPointIndices[0]].Apical;;
-			
-			const float ParentDot = FVector3f::DotProduct(BranchDir, FirstPointNormal);
+			const bool bIsTrunk = IsTrunk(InAttributes.BranchParentNumber, BranchIndex);
 
 			float PreviousPointDavinciValue = 0;
 			for (int32 i = BranchPointIndices.Num() - 1; i>= 0; --i)
 			{
 				const int32 PointIndex = BranchPointIndices[i];
 				const float ExisitingDavinciValue = InAttributes.BudLateralMeristem[PointIndex].Davinci;
-				const float PointScale = InAttributes.PointScale[PointIndex];
-				const float AccumulatedDavinciValue = PreviousPointDavinciValue + ExisitingDavinciValue + PointScale;
+				const float AccumulatedDavinciValue = PreviousPointDavinciValue + ExisitingDavinciValue + EstimatedLateralElongation;
 				PreviousPointDavinciValue = AccumulatedDavinciValue;
 
-				InAttributes.BudLateralMeristem[PointIndex].LateralMeristem = 0.0;
+				InAttributes.BudLateralMeristem[PointIndex].LateralMeristem = InAttributes.PointScale[PointIndex] * 0.01f;
 				InAttributes.BudLateralMeristem[PointIndex].Multiplier = 1;
 				InAttributes.BudLateralMeristem[PointIndex].Inactive = 0.0;
 				InAttributes.BudLateralMeristem[PointIndex].Davinci = AccumulatedDavinciValue;
-				InAttributes.BudLateralMeristem[PointIndex].ParentDot = ParentDot;
+
+				if (!bIsTrunk && i == 1)
+				{
+					InAttributes.BudLateralMeristem[PointIndex].ParentDot = FVector3f::DotProduct(
+						InAttributes.BudDirection[BranchPointIndices[0]].Apical, 
+						InAttributes.BudDirection[BranchPointIndices[1]].Apical
+					);
+				}
+				else
+				{
+					InAttributes.BudLateralMeristem[PointIndex].ParentDot = 0;
+				}
+				
 				InAttributes.BudLateralMeristem[PointIndex].RootDistance = InAttributes.PointLengthFromRoot[PointIndex];
 				InAttributes.BudLateralMeristem[PointIndex].Degredation = 0.0;
 			}

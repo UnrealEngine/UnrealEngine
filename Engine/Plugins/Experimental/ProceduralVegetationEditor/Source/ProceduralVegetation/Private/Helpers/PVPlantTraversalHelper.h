@@ -34,12 +34,17 @@ namespace PV::PlantTraversalHelper
 		return OutBranchIndices;
 	}
 
+	inline bool IsTrunk(FBranchParentNumberAttributeConstView BranchParentNumberAttribute, int32 BranchIndex)
+	{
+		return BranchParentNumberAttribute.IsValidIndex(BranchIndex) && BranchParentNumberAttribute[BranchIndex] == 0;
+	}
+
 	inline TArray<int32> GetTrunkIndices(FBranchParentNumberAttributeConstView BranchParentNumberAttribute)
 	{
 		TArray<int32> TrunkIndicesResult;
 		for (int32 i = 0; i < BranchParentNumberAttribute.Num(); i++)
 		{
-			if (BranchParentNumberAttribute[i] == 0)
+			if (IsTrunk(BranchParentNumberAttribute, i))
 			{
 				TrunkIndicesResult.Add(i);
 			}
@@ -106,10 +111,15 @@ namespace PV::PlantTraversalHelper
 			}
 
 			const TArray<int32>& BranchChildren = BranchChildrenAttribute[BranchIndex];
-			for (int32 BranchChild : BranchChildren)
+			for (int32 ChildBranchNumber : BranchChildren)
 			{
-				const int32 ChildBranchIndex = BranchNumberAttribute.Find(BranchChild);
+				const int32 ChildBranchIndex = BranchNumberAttribute.Find(ChildBranchNumber);
 				check(ChildBranchIndex != INDEX_NONE);
+
+				if (BranchParentNumberAttribute[ChildBranchIndex] != BranchNumberAttribute[BranchIndex])
+				{
+					continue;
+				}
 
 				if (WalkBranches_Recursive(ChildBranchIndex, BranchState) == EForEachResult::Break)
 				{
@@ -189,27 +199,27 @@ namespace PV::PlantTraversalHelper
 		PV::FBranchFoliageIDsAttributeConstView BranchFoliageIDsAttribute,
 		PV::FFoliageLengthFromRootAttributeConstView FoliageLengthFromRootAttribute,
 		int32 BranchIndex,
-		int32 PointIndex)
+		int32 BranchPointIndex)
 	{
-		const TArray<int32> BranchPoints = BranchPointsAttribute[BranchIndex];
-		const int32 PointBranchIndex = BranchPoints.Find(PointIndex);
-		if (PointBranchIndex == INDEX_NONE)
+		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+		if (!BranchPoints.IsValidIndex(BranchPointIndex))
 		{
 			return TArray<int32>();
 		}
 
-		const int32 PreviousPointBranchIndex = PointBranchIndex > 0 ? PointBranchIndex - 1 : INDEX_NONE;
-		if (PreviousPointBranchIndex == INDEX_NONE)
+		const int32 PreviousBranchPointIndex = BranchPointIndex > 0 ? BranchPointIndex - 1 : INDEX_NONE;
+		if (PreviousBranchPointIndex == INDEX_NONE)
 		{
 			return TArray<int32>();
 		}
 
-		const int32 PreviousPointIndex = BranchPoints[PreviousPointBranchIndex];
+		const int32 PointIndex = BranchPoints[BranchPointIndex];
+		const int32 PreviousPointIndex = BranchPoints[PreviousBranchPointIndex];
 
 		const float BranchPointLengthFromRoot = PointLengthFromRootAttribute[PointIndex];
 		const float PreviousBranchPointLengthFromRoot = PointLengthFromRootAttribute[PreviousPointIndex];
 
-		const TArray<int32> FoliageEntryIds = BranchFoliageIDsAttribute[BranchIndex];
+		const TArray<int32>& FoliageEntryIds = BranchFoliageIDsAttribute[BranchIndex];
 
 		TArray<int32> OutFoliageEntryIds;
 		OutFoliageEntryIds.Reserve(FoliageEntryIds.Num());
@@ -744,8 +754,7 @@ namespace PV::PlantTraversalHelper
 		const bool bHasFusedPoints = HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 		for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 		{
-			const bool bSkipFirstPoint = bHasFusedPoints 
-				&& GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex) != INDEX_NONE;
+			const bool bSkipFirstPoint = bHasFusedPoints && !IsTrunk(BranchParentNumberAttribute, BranchIndex);
 
 			const int32 StartBranchPointIndex = bSkipFirstPoint ? 1 : 0;
 			const TArray<int32>& PointIndices = BranchPointsAttribute[BranchIndex];

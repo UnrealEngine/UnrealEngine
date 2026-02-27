@@ -523,12 +523,38 @@ namespace PV::JSON
 
 	void AddGrowthMissingData(FManagedArrayCollection& Collection)
 	{
+		if (!PV::FPointScaleAttribute::HasAttribute(Collection))
+		{
+			auto PointScaleAttributes = PV::FPointScaleAttribute::AddAttribute(Collection, 0);
+			auto BudLateralMeristemAttribute = PV::FBudLateralMeristemAttribute::FindAttribute(Collection);
+			if (BudLateralMeristemAttribute)
+			{
+				for (int32 i = 0; i < BudLateralMeristemAttribute.Num(); ++i)
+				{
+					PointScaleAttributes[i] = BudLateralMeristemAttribute[i].LateralMeristem * 100.f;
+				}
+			}
+		}
+
 		if (!PV::FPointLengthFromRootAttribute::HasAttribute(Collection)
 			|| !PV::FPointLengthFromSeedAttribute::HasAttribute(Collection))
 		{
-			PV::FPointLengthFromRootAttribute::AddAttribute(Collection);
-			PV::FPointLengthFromSeedAttribute::AddAttribute(Collection);
-			PV::AttributesHelper::ComputeLengthFromRoot(Collection);
+			auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::AddAttribute(Collection);
+			auto PointLengthFromSeedAttribute = PV::FPointLengthFromSeedAttribute::AddAttribute(Collection);
+
+			auto BudLateralMeristemAttribute = PV::FBudLateralMeristemAttribute::FindAttribute(Collection);
+			if (BudLateralMeristemAttribute)
+			{
+				for (int32 i = 0; i < BudLateralMeristemAttribute.Num(); ++i)
+				{
+					PointLengthFromRootAttribute[i] = BudLateralMeristemAttribute[i].RootDistance;
+					PointLengthFromSeedAttribute[i] = BudLateralMeristemAttribute[i].RootDistance;
+				}
+			}
+			else
+			{
+				PV::AttributesHelper::ComputeLengthFromRoot(Collection);
+			}
 		}
 
 		if (!PV::FPointGroundGradientAttribute::HasAttribute(Collection))
