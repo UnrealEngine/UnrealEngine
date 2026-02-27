@@ -315,7 +315,8 @@ bool FMassBaseStaticMeshRenderStateHelper::IsDisplayNaniteFallbackMesh() const
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 void FMassBaseStaticMeshRenderStateHelper::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
-	FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
+	// @TODO Implement this
+	//FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
 }
 #endif
 
