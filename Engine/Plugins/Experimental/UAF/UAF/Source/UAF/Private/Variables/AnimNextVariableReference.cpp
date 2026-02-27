@@ -189,7 +189,7 @@ void FAnimNextVariableReference::ValidateVariableNameAndGuid(FName& InOutName, F
 
 bool FAnimNextVariableReference::Identical(const FAnimNextVariableReference* Other, uint32 PortFlags) const
 {
-	return Object != nullptr && (Name == Other->Name && Object == Other->Object);
+	return Other != nullptr && (Name == Other->Name && Object == Other->Object);
 }
 
 bool FAnimNextVariableReference::IsValid() const
