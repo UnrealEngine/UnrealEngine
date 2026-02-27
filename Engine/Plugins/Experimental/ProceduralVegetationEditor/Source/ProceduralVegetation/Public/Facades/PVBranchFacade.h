@@ -108,7 +108,12 @@ namespace PV::Facades
 		void FillParents(const TArray<TArray<int32>>& InputArray);
 		
 		void RecomputeBranchChildren();
-		
+
+		static TArray<int32> ComputeParentsForBranchNumber(const int32 BranchNumber, const TMap<int32, int32>& BranchNumbersToBranchParentNumbers,
+		                                                   TMap<int32, TArray<int32>>& Memo, TSet<int32>& VisitedParents);
+
+		void RecomputeBranchParents();
+
 		void FillChildren(const TArray<TArray<int32>>& InputArray);
 		
 		void FillBranchPoints(const TArray<TArray<int32>>& InputArray);

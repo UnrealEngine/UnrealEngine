@@ -11,7 +11,8 @@
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
- 
+#include "Helpers/PVPhyllotaxyHelper.h"
+
 struct ConditionAttributes
 {
 	TArray<float> UpAlignment;

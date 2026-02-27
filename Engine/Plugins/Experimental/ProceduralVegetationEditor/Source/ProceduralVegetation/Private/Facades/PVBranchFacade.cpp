@@ -21,7 +21,8 @@ namespace PV::Facades
 		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
 		, BranchParentNumbers(InCollection, AttributeNames::BranchParentNumber, GroupNames::BranchGroup)
 		, PlantNumbers(InCollection, AttributeNames::PlantNumber, GroupNames::BranchGroup)
-	{}
+	{
+	}
 
 	FBranchFacade::FBranchFacade(const FManagedArrayCollection& InCollection)
 		: Collection(nullptr)
@@ -38,7 +39,8 @@ namespace PV::Facades
 		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
 		, BranchParentNumbers(InCollection, AttributeNames::BranchParentNumber, GroupNames::BranchGroup)
 		, PlantNumbers(InCollection, AttributeNames::PlantNumber, GroupNames::BranchGroup)
-	{}
+	{
+	}
 
 	bool FBranchFacade::IsValid() const
 	{
@@ -71,7 +73,9 @@ namespace PV::Facades
 	int32 FBranchFacade::GetRootPoint(int32 Index) const
 	{
 		const TArray<int32>& Points = GetPoints(Index);
-		return Points.Num() ? Points[0] : INDEX_NONE;
+		return Points.Num()
+			? Points[0]
+			: INDEX_NONE;
 	}
 
 	void FBranchFacade::SetPoints(int32 Index, TArray<int32> InPoints)
@@ -485,7 +489,7 @@ namespace PV::Facades
 		{
 			Parents.Add();
 		}
-		
+
 		return Parents.AddElements(NumElements);
 	}
 
@@ -506,10 +510,10 @@ namespace PV::Facades
 			const int32 BranchParentNumber = BranchParentNumbers[i];
 
 			if (BranchParentNumber != 0)
-				[[likely]]
-				{
-					BranchNumbersToBranchChildren.FindOrAdd(BranchParentNumber).Add(BranchNumber);
-				}
+			[[likely]]
+			{
+				BranchNumbersToBranchChildren.FindOrAdd(BranchParentNumber).Add(BranchNumber);
+			}
 		}
 
 		for (int32 i = 0; i < NumberOfElements; i++)
@@ -518,6 +522,65 @@ namespace PV::Facades
 			Children.ModifyAt(i, BranchNumbersToBranchChildren.Contains(BranchNumber)
 				? BranchNumbersToBranchChildren[BranchNumber]
 				: TArray<int32>());
+		}
+	}
+
+	TArray<int32> FBranchFacade::ComputeParentsForBranchNumber(const int32 BranchNumber, const TMap<int32, int32>& BranchNumbersToBranchParentNumbers,
+	                                                           TMap<int32, TArray<int32>>& Memo, TSet<int32>& VisitedParents)
+	{
+		if (const TArray<int32>* Cached = Memo.Find(BranchNumber))
+		{
+			return *Cached;
+		}
+		
+		if (VisitedParents.Contains(BranchNumber))
+		{
+			return TArray<int32>({0});
+		}
+		
+		const int32* BranchParentNumberPtr = BranchNumbersToBranchParentNumbers.Find(BranchNumber);
+		if (!BranchParentNumberPtr)
+		{
+			return TArray<int32>();
+		}
+		
+		const int32 BranchParentNumber = *BranchParentNumberPtr;
+		TArray<int32> Parents;
+		if (BranchParentNumber == 0)
+		{
+			Parents = {0};
+		}
+		else
+		{
+			Parents = ComputeParentsForBranchNumber(BranchParentNumber, BranchNumbersToBranchParentNumbers, Memo, VisitedParents);
+			Parents.Add(BranchParentNumber);
+		}
+
+		Memo.Add(BranchNumber, Parents);
+		return Parents;
+	}
+
+	void FBranchFacade::RecomputeBranchParents()
+	{
+		const int32 NumberOfElements = BranchNumbers.Num();
+		TMap<int32, int32> BranchNumbersToBranchParentNumbers;
+		BranchNumbersToBranchParentNumbers.Reserve(NumberOfElements);
+
+		for (int32 i = 0; i < NumberOfElements; i++)
+		{
+			BranchNumbersToBranchParentNumbers.Add(BranchNumbers[i], BranchParentNumbers[i]);
+		}
+
+		TMap<int32, TArray<int32>> Memo;
+		Memo.Reserve(NumberOfElements);
+
+		for (int32 i = 0; i < NumberOfElements; i++)
+		{
+			const int32 BranchNumber = BranchNumbers[i];
+			TSet<int32> VisitedParents;
+			const TArray<int32> ParentsForBranchNumber = ComputeParentsForBranchNumber(BranchNumber, BranchNumbersToBranchParentNumbers, Memo,
+				VisitedParents);
+			Parents.ModifyAt(i, ParentsForBranchNumber);
 		}
 	}
 
@@ -562,7 +625,7 @@ namespace PV::Facades
 		{
 			return BranchParentNumbers[Index] == 0;
 		}
-		
+
 		return false;
 	}
 
@@ -615,6 +678,7 @@ namespace PV::Facades
 	{
 		GetValueFromAccessor<int32>(PlantNumbers, OutValue, Index, -1);
 	}
+
 	void FBranchFacade::SetBranchNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex)
 	{
 		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(BranchNumbers, InputArray, StartIndex);

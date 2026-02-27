@@ -6,30 +6,12 @@
 #include "Misc/EnumRange.h"
  
 #include "GeometryCollection/ManagedArrayCollection.h"
- 
+
 #include "PVFoliage.generated.h"
- 
+
+enum class EPhyllotaxyFormation : uint8;
+enum class EPhyllotaxyType : uint8;
 struct FPVFloatRamp;
- 
-UENUM(BlueprintType)
-enum class EPhyllotaxyType : uint8
-{
-	Alternate UMETA(DisplayName = "Alternate"),
-	Opposite UMETA(DisplayName = "Opposite"),
-	Decussate UMETA(DisplayName = "Decussate"),
-	Whorled UMETA(DisplayName = "Whorled"),
-	Spiral UMETA(DisplayName = "Spiral")
-};
- 
-UENUM(BlueprintType)
-enum class EPhyllotaxyFormation : uint8
-{
-	Distichous UMETA(DisplayName = "Distichous"),
-	Tristichous UMETA(DisplayName = "Tristichous"),
-	Pentastichous UMETA(DisplayName = "Pentastichous"),
-	Octastichous UMETA(DisplayName = "Octastichous"),
-	Parastichous UMETA(DisplayName = "Parastichous")
-};
  
 struct FDistributionSettings
 {
