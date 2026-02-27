@@ -65,6 +65,7 @@ public:
         const std::string& PhysicsBodiesConfigPath = {},
         const std::string& BodyMasksPath = {},
         const std::string& RegionLandmarksPath = {},
+        const std::string& PipelinePresetsPath = {},
         std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> FacePatchBlendModel = nullptr,
         int numThreads = -1);
 
@@ -178,6 +179,9 @@ public:
 	
 	struct ArbitraryFitSolveOptions
 	{
+		bool bReloadSolveConfigurations = false;
+		bool bAlignTargetToCharacter = false;
+		
 		bool solveForPose = true;
 		bool enforceAnatomicalPose = false;
 		
@@ -211,9 +215,11 @@ public:
         int vertexIterations = 2;
         float vertexReg = 1e-4f;
         float vertexEpsilon = 1e-4f;
+
+        Eigen::VectorXf vertexMask;
     };
 	
-    using IterationFunc = std::function<void(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int)>;
+    using IterationFunc = std::function<void(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int, bool bIsFaceIteration)>;
 	
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
@@ -230,11 +236,26 @@ public:
        av::ConstArrayView<float> jointRotations = {},
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
        IterationFunc iterationFunc = {}) const;
+    
+    TITAN_API bool FitFaceToArbitraryTarget(State& state,
+      const ArbitraryFitSolveOptions& options,
+      const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
+      const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices, 
+      const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
+      IterationFunc iterationFunc = {}) const;
 	
     TITAN_API bool RefineVertices(State& state,
         const RefinementSettings& refinementSettings,
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices) const;
+    
+    TITAN_API bool PipelineFitToArbitraryTarget(State& state,
+         const std::string& pipelineName,
+         const ArbitraryFitSolveOptions& options,
+         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
+         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+         const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
+         IterationFunc iterationFunc = {}) const;
 
     //! Calculate measurements on the combined body vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;

@@ -128,6 +128,50 @@ const std::vector<std::string>& SymmetricControls<T>::GetControlNames() const {
 }
 
 template <class T>
+std::vector<int> SymmetricControls<T>::GuiIndicesToSymmetricIndices(const std::vector<int>& guiIndices) const
+{
+    std::vector<int> symIndices;
+    for (int guiIdx : guiIndices)
+    {
+        if (guiIdx >= 0 && guiIdx < (int)m->symmetryMapping.size())
+        {
+            const int symIdx = m->symmetryMapping[guiIdx];
+            if (std::find(symIndices.begin(), symIndices.end(), symIdx) == symIndices.end())
+                symIndices.push_back(symIdx);
+        }
+    }
+    return symIndices;
+}
+
+template <class T>
+std::vector<int> SymmetricControls<T>::GetSymmetricGuiIndices() const
+{
+    std::vector<int> refCount(m->solveCount, 0);
+    for (int i = 0; i < (int)m->symmetryMapping.size(); ++i)
+        refCount[m->symmetryMapping[i]]++;
+
+    std::vector<int> result;
+    for (int i = 0; i < (int)m->symmetryMapping.size(); ++i)
+        if (refCount[m->symmetryMapping[i]] > 1)
+            result.push_back(i);
+    return result;
+}
+
+template <class T>
+std::vector<int> SymmetricControls<T>::GetNonSymmetricGuiIndices() const
+{
+    std::vector<int> refCount(m->solveCount, 0);
+    for (int i = 0; i < (int)m->symmetryMapping.size(); ++i)
+        refCount[m->symmetryMapping[i]]++;
+
+    std::vector<int> result;
+    for (int i = 0; i < (int)m->symmetryMapping.size(); ++i)
+        if (refCount[m->symmetryMapping[i]] == 1)
+            result.push_back(i);
+    return result;
+}
+
+template <class T>
 const Eigen::SparseMatrix<T, Eigen::RowMajor>& SymmetricControls<T>::SymmetricToGuiControlsMatrix() const
 {
     return m->solveToGuiControlMatrix;

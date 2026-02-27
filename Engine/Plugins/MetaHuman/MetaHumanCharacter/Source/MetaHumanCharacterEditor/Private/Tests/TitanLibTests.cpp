@@ -573,19 +573,22 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 
 	if (InParameters == "MetaHumanCharacterBodyIdentity_MH") // potentially extend this to other supported variants of MH going forward
 	{
-		FMetaHumanCharacterBodyIdentity MetaHumanCharacterBodyIdentity;
-		FString BodyPCAModelPath;
-		FString LegacyBodiesPath;
 		FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
 
-		if (!PluginDir.IsEmpty())
+		UDNAAsset* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
+		if (!PluginDir.IsEmpty() && FaceDNAAsset)
 		{
-			BodyPCAModelPath = PluginDir / TEXT("Content/Body/IdentityTemplate");
-			LegacyBodiesPath = PluginDir / TEXT("Content/Optional/Body/FixedCompatibility");
+			FMetaHumanCharacterBodyIdentity MetaHumanCharacterBodyIdentity;
+			FString BodyPCAModelPath = PluginDir / TEXT("Content/Body/IdentityTemplate");
+			FString LegacyBodiesPath = PluginDir / TEXT("Content/Optional/Body/FixedCompatibility");
+			FString FaceMHCDataPath = PluginDir / TEXT("Content/Face/IdentityTemplate/");;
 
-			bool bInitializedAPI = MetaHumanCharacterBodyIdentity.Init(BodyPCAModelPath, LegacyBodiesPath);
+			TSharedPtr<FMetaHumanCharacterIdentity> MetaHumanCharacterIdentity = MakeShared<FMetaHumanCharacterIdentity>();
+			bool bInitializedFaceAPI = MetaHumanCharacterIdentity->Init(FaceMHCDataPath, BodyPCAModelPath, FaceDNAAsset, EMetaHumanCharacterOrientation::Y_UP);
 
-			if (bInitializedAPI)
+			bool bInitializedAPI = MetaHumanCharacterBodyIdentity.Init(BodyPCAModelPath, LegacyBodiesPath, MetaHumanCharacterIdentity);
+
+			if (bInitializedFaceAPI && bInitializedAPI)
 			{ 
 				TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> State = MetaHumanCharacterBodyIdentity.CreateState();
 				const TArray<FVector3f> Gizmos = State->GetRegionGizmos();
@@ -760,6 +763,13 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					bResult = false;
 				}
 
+				const TArray<int32> TriangleIndices = State->GetTrianglesIndices();
+				if (TriangleIndices.Num() != 326460)
+				{
+					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of triangle indices"));
+					bResult = false;
+				}
+
 				// simple test of getting a vertex just to exercise the function
 				const FVector3f Vertex = State->GetVertex(OrigVerticesAndNormals.Vertices, /*InDNAMeshIndex*/ 2, /*InDNAVertexIndex*/ 10);
 				const FVector3f ExpectedVertex = { -20.9420f, 13.3903, 1.4788f };
@@ -784,6 +794,18 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("CopyBindPose returned array of unexpected size"));
 					bResult = false;
 				}
+				
+				// copy the component pose
+				const TArray<FMatrix44f> ComponentPose = State->CopyComponentPose();
+				if (ComponentPose.Num() != NumJoints)
+				{
+					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("CopyComponentPose returned array of unexpected size"));
+					bResult = false;
+				}
+				
+				// test SetEvaluatePose
+				State->SetEvaluatePose(true);
+				State->SetEvaluatePose(false);
 
 				// test GetNeutralJointTransform
 				for (int32 Joint = 0; Joint < NumJoints; ++Joint)
@@ -792,7 +814,12 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					FRotator3f JointRotation;
 					State->GetNeutralJointTransform( Joint, JointTranslation, JointRotation);
 				}
-
+				
+				// test GetNeutralJointTransforms
+				TArray<FVector3f> JointTranslations;
+				TArray<FRotator3f> JointRotations;
+				State->GetNeutralJointTransforms( BindPose, JointTranslations, JointRotations);
+		
 				// test CopyCombinedModelVertexInfluenceWeights
 				TArray<TPair<int32, TArray<FFloatTriplet>>> VertexInfluenceWeights;
 				State->CopyCombinedModelVertexInfluenceWeights(VertexInfluenceWeights);
@@ -870,7 +897,6 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				State->BlendPresets(/*InGizmoIndex*/ INDEX_NONE, BlendStates, EBodyBlendOptions::Skeleton);
 				State->BlendPresets(/*InGizmoIndex*/ INDEX_NONE, BlendStates, EBodyBlendOptions::Shape);
 
-
 				// test get and set the body type
 				EMetaHumanBodyType BodyType = State->GetMetaHumanBodyType();
 
@@ -901,8 +927,6 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 
 				// test various methods to do with wrangling DNA
 				UDNAAsset* BodyDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
-				UDNAAsset* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
-
 
 				if (BodyDNAAsset && FaceDNAAsset)
 				{
@@ -921,14 +945,96 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					}
 					// NB we are not doing any numerical comparisons here, just exercising the functions
 				}
+				
+				if (BodyDNAAsset)
+				{
+					TSharedRef<IDNAReader> BodyDNAReader = BodyDNAAsset->GetDNAReader().ToSharedRef();
+					constexpr int32 MeshId = 0;
+						
+					TArray<FVector3f> Vertices;
+					{
+						const int32 NumVertices = BodyDNAReader->GetVertexPositionCount(MeshId);					
+						Vertices.SetNumUninitialized(NumVertices);
+						for (int32 i = 0; i < NumVertices; ++i)
+						{
+							Vertices[i] = FVector3f(BodyDNAReader->GetVertexPosition(MeshId, i));
+						}
+					}
+					
+					TArray<int32> VertexIndices;
+					{
+						const int32 NumFaces = BodyDNAReader->GetFaceCount(MeshId); 					
+						for (int32 FaceIndex = 0; FaceIndex < NumFaces; ++FaceIndex)
+						{
+							TArrayView<const uint32> LayoutIndices = BodyDNAReader->GetFaceVertexLayoutIndices(MeshId, FaceIndex);
+							for (const uint32 LayoutIndex : LayoutIndices)
+							{
+								int32 PositionIndex = BodyDNAReader->GetVertexLayout(MeshId, LayoutIndex).Position;
+								VertexIndices.Add(PositionIndex);
+							}
+						}
+					}
+					
+					FConformTargetParams TargetParams;
+					TargetParams.BodyVertices = Vertices;
+					TargetParams.BodyVertexIndices = VertexIndices;
+					
+					bool bIterationCalled = false;
+					State->OnMeshConformIteration().AddLambda([&](const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, bool bIsFace)
+					{
+						bIterationCalled = true;
+					});
+					
+					// Run conform
+					if (!State->ConformTarget(TargetParams))
+					{
+						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Conform target failed"));
+						bResult = false;
+					}
+					
+					// Check iteration callback
+					if (!bIterationCalled)
+					{
+						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Conform iteration callback failed"));
+						bResult = false;
+					}
+					
+					FRefinementTargetParams Params;
+					Params.BodyVertices = Vertices;
+					Params.BodyVertexIndices = VertexIndices;
+					if (!State->RefineVerticesToTarget(Params))
+					{
+						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Refine vertices failed"));
+						bResult = false;
+					}
+				}
 
+				// SelectVertex, checking a case where we expect an intersection and one where we don't
+				const FVector3f Origin = { 0, 0, 0 };
+				FVector3f Direction = { 0, 0, 1 };
+				FVector3f BodyVertex;
+				FVector3f Normal;
+
+				int32 VertexID = State->SelectVertex(Origin, Direction, BodyVertex, Normal);
+				if (VertexID == -1)
+				{
+					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected body vertex not of -1"));
+					bResult = false;
+				}
+
+				Direction = { 0, 0, -1 };
+				VertexID = State->SelectVertex(Origin, Direction, BodyVertex, Normal);
+				if (VertexID != -1)
+				{
+					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected body vertex of -1"));
+					bResult = false;
+				}
 			}
 			else
 			{
 				UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to initialize MetaHumanCharacterBodyIdentity"));
 				bResult = false;
 			}
-
 		}
 
 	}

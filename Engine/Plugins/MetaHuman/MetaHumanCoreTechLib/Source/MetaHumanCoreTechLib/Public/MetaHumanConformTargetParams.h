@@ -46,6 +46,9 @@ struct FConformTargetParams
 	TArray<FVector3f> TeethVertices;
 	
 	UPROPERTY()
+	bool bAutoSolve = false;
+	
+	UPROPERTY()
 	FBodyConformSolveSettings BodyConformSolveSettings;
 };
 

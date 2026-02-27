@@ -13,7 +13,7 @@
 
 struct FMetaHumanRigEvaluatedState;
 
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FMeshConformIteration, const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount);
+DECLARE_MULTICAST_DELEGATE_FourParams(FMeshConformIteration, const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, bool bIsFaceIteration);
 
 UENUM(BlueprintType)
 enum class EBodyBlendOptions : uint8

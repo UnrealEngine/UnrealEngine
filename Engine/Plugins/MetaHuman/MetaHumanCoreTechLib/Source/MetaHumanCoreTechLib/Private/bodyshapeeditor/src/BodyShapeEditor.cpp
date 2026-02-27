@@ -15,6 +15,7 @@
 #include <carbon/utils/StringReplace.h>
 #include <carbon/utils/StringUtils.h>
 #include <carbon/utils/Timer.h>
+#include <filesystem>
 #include <optional>
 #include <regex>
 #include <terse/archives/binary/InputArchive.h>
@@ -516,7 +517,7 @@ struct BodyShapeEditor::State::Private
     float SemanticWeight = 10.0f;
     bool FloorOffsetApplied = true;
     std::string ModelVersion;
-    bool EvaluatePose = false;
+    bool EvaluatePose = true;
 
     // tmp
     //! gui controls prior (e.g. from blending or from template2MH)
@@ -874,6 +875,17 @@ void BodyShapeEditor::SetFacePatchBlendModel(std::shared_ptr<PatchBlendModel<flo
 {
     m->facePatchBlendModel = std::move(facePatchModel);
     m->numFaceVertices = m->facePatchBlendModel ? m->facePatchBlendModel->NumVertices() : 0;
+}
+
+Eigen::Vector3f BodyShapeEditor::GetModelMeshExtents() const
+{
+    Eigen::Vector3f ModelMeshExtents(100.f, 170.f, 40.f);
+    if (m->rigGeometry) 
+    {
+        const Eigen::Matrix3Xf& mv = m->rigGeometry->GetMesh(0).Vertices();
+        ModelMeshExtents = mv.rowwise().maxCoeff() - mv.rowwise().minCoeff();
+    }
+    return ModelMeshExtents;
 }
 
 void BodyShapeEditor::Private::CalculateCombinedLods(BodyShapeEditor::State& state) const
@@ -1372,6 +1384,10 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         icpConfig["normalIncompatibilityThreshold"] = options.icpNormalCompatibility;
         icpConfig["minimumDistanceThreshold"] = options.icpSearchTolerance;
         icpConstraints->SetConfiguration(icpConfig);
+        if (options.vertexMask.size() > 0)
+        {
+            icpConstraints->SetCorrespondenceSearchVertexWeights(VertexWeights<float>(options.vertexMask));
+        }
     }
 
     std::unique_ptr<CollisionConstraints<float>> collisionConstraints;
@@ -1506,22 +1522,33 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         constantIndices.insert(constantIndices.end(), lockedControlIndices.begin(), lockedControlIndices.end());
     }
 
+    if (useSymmetry)
+    {
+        const auto& names = poseLogic->GuiControlNames();
+        const auto nonSymIndices = m->symControls->GetNonSymmetricGuiIndices();
+        for (int idx : nonSymIndices)
+        {
+            if (names[idx].starts_with("pose_driver"))
+            {
+                if (std::find(constantIndices.begin(), constantIndices.end(), idx) == constantIndices.end())
+                    constantIndices.push_back(idx);
+            }
+        }
+    }
+
     pose.MakeIndividualIndicesConstant(constantIndices);
+    if (useSymmetry)
+    {
+        const auto symIndices = m->symControls->GuiIndicesToSymmetricIndices(constantIndices);
+        symPose.MakeIndividualIndicesConstant(symIndices);
+    }
 
     auto geometryState = m->StatePoolJacobian.Aquire();
 
     Eigen::VectorXf guiWeight = Eigen::VectorXf::Zero(poseLogic->NumGUIControls());
 
-    std::vector<int> allPoseIndices;
     const auto poseDriverIndices = startsWith({ "pose_driver" }, poseLogic->GuiControlNames());
-    const auto pelvisRotation = startsWith({ "pose_rigid_pelvis.r" }, poseLogic->GuiControlNames());
-    const auto rootRotation = startsWith({ "pose_rigid_root.r" }, poseLogic->GuiControlNames());
-
-    allPoseIndices.insert(allPoseIndices.end(), poseDriverIndices.begin(), poseDriverIndices.end());
-    allPoseIndices.insert(allPoseIndices.end(), pelvisRotation.begin(), pelvisRotation.end());
-    allPoseIndices.insert(allPoseIndices.end(), rootRotation.begin(), rootRotation.end());
-
-    for (const auto& index : allPoseIndices)
+    for (const auto& index : poseDriverIndices)
     {
         guiWeight[index] = options.weights.regularization.pose;
     }
@@ -1648,10 +1675,15 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 Eigen::Matrix<float, 3, -1> keypointTargets(3, numKeypoints);
                 Vector<float> keypointWeights = Vector<float>::Ones(numKeypoints);
 
+                const bool hasMask = options.vertexMask.size() > 0;
                 for (int i = 0; i < numKeypoints; ++i)
                 {
                     keypointIndices[i] = keypointCorrespondences[i].first;
                     keypointTargets.col(i) = keypointCorrespondences[i].second;
+                    if (hasMask && keypointIndices[i] < options.vertexMask.size())
+                    {
+                        keypointWeights[i] = options.vertexMask[keypointIndices[i]];
+                    }
                 }
 
                 cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
@@ -1683,15 +1715,19 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                     {
                         const Eigen::Vector3f jointPos = worldMatrices[jointIndex].translation();
                         const Eigen::Vector3f targetPos = jointCorrespondences[i].second;
-                        jointResiduals.segment<3>(i * 3) = options.weights.joint * (jointPos - targetPos);
+                        float jointWeight = options.weights.joint;
+                        if (options.jointMask.size() > 0 && jointIndex < static_cast<int>(options.jointMask.size()))
+                        {
+                            jointWeight *= options.jointMask[jointIndex];
+                        }
+                        jointResiduals.segment<3>(i * 3) = jointWeight * (jointPos - targetPos);
 
                         if (jointJacobian && worldMatricesJacobian.rows() >= (jointIndex + 1) * 12)
                         {
-                            // Extract translation Jacobian (rows 9, 10, 11 of each joint's 12-row block)
                             const int baseRow = jointIndex * 12;
-                            jointJacobian->row(i * 3 + 0) = options.weights.joint * worldMatricesJacobian.row(baseRow + 9);
-                            jointJacobian->row(i * 3 + 1) = options.weights.joint * worldMatricesJacobian.row(baseRow + 10);
-                            jointJacobian->row(i * 3 + 2) = options.weights.joint * worldMatricesJacobian.row(baseRow + 11);
+                            jointJacobian->row(i * 3 + 0) = jointWeight * worldMatricesJacobian.row(baseRow + 9);
+                            jointJacobian->row(i * 3 + 1) = jointWeight * worldMatricesJacobian.row(baseRow + 10);
+                            jointJacobian->row(i * 3 + 2) = jointWeight * worldMatricesJacobian.row(baseRow + 11);
                         }
                     }
                 }
@@ -1767,7 +1803,11 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                         }
 
                         const Eigen::Vector2f screenPos(clipPos.x() / w, clipPos.y() / w);
-                        const float weight = c.weight * options.weights.constraint2D;
+                        float weight = c.weight * options.weights.constraint2D;
+                        if (options.jointMask.size() > 0 && c.index < static_cast<int>(options.jointMask.size()))
+                        {
+                            weight *= options.jointMask[c.index];
+                        }
                         residuals2D.segment<2>(constraintIdx * 2) = weight * (screenPos - c.screenPosition);
 
                         if (jacobian2D)
@@ -1835,7 +1875,11 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                         }
 
                         const Eigen::Vector2f screenPos(clipPos.x() / w, clipPos.y() / w);
-                        const float weight = c.weight * options.weights.constraint2D;
+                        float weight = c.weight * options.weights.constraint2D;
+                        if (options.vertexMask.size() > 0 && c.index < static_cast<int>(options.vertexMask.size()))
+                        {
+                            weight *= options.vertexMask[c.index];
+                        }
                         residuals2D.segment<2>(constraintIdx * 2) = weight * (screenPos - c.screenPosition);
 
                         // Compute Jacobian via chain rule: d(screen)/d(params) = d(screen)/d(pos3D) * d(pos3D)/d(params)
@@ -2176,6 +2220,24 @@ void BodyShapeEditor::SolveFace(
             }
         }
 
+        // Neck seam constraint
+        if (!m->neckSeamIndices.empty() && !m->neckSeamIndices[0].empty())
+        {
+            const auto& seamIndices = m->neckSeamIndices[0];
+            const int numSeam = static_cast<int>(seamIndices.size());
+            Eigen::VectorXi seamIdx(numSeam);
+            Eigen::Matrix<float, 3, -1> seamTargets(3, numSeam);
+            for (int i = 0; i < numSeam; ++i)
+            {
+                seamIdx[i] = seamIndices[i];
+                seamTargets.col(i) = bodySkinnedVertices.col(seamIndices[i]);
+            }
+            cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
+                         finalVerticesDiff, seamIdx, seamTargets,
+                         Vector<float>::Ones(numSeam), 10.0f),
+                1.0f, "neck_seam");
+        }
+
         cost.Add(std::move(faceCost), 1.0f, true);
         return cost;
     };
@@ -2245,6 +2307,23 @@ bool BodyShapeEditor::SaveSolverConfiguration(const SolveConfiguration& config, 
         faceSettings.Insert("patchSmoothness", JsonElement(config.face.patchSmoothness));
         faceSettings.Insert("iterations", JsonElement(config.face.iterations));
         json.Insert("face", std::move(faceSettings));
+
+        if (config.vertexMask.size() > 0)
+        {
+            JsonElement maskObj(JsonElement::JsonType::Object);
+            maskObj.Insert("size", JsonElement(static_cast<int>(config.vertexMask.size())));
+            VertexWeights<float> vw(config.vertexMask);
+            vw.Save(maskObj, "data");
+            json.Insert("vertexMask", std::move(maskObj));
+        }
+        if (config.jointMask.size() > 0)
+        {
+            JsonElement maskObj(JsonElement::JsonType::Object);
+            maskObj.Insert("size", JsonElement(static_cast<int>(config.jointMask.size())));
+            VertexWeights<float> jw(config.jointMask);
+            jw.Save(maskObj, "data");
+            json.Insert("jointMask", std::move(maskObj));
+        }
 
         TITAN_NAMESPACE::WriteFile(filePath, WriteJson(json, 1));
         return true;
@@ -2322,6 +2401,23 @@ bool BodyShapeEditor::LoadSolverConfiguration(SolveConfiguration& config, const 
             if (face.Contains("iterations")) config.face.iterations = face["iterations"].Get<int>();
         }
 
+        if (json.Contains("vertexMask") && json["vertexMask"].IsObject())
+        {
+            const auto& maskObj = json["vertexMask"];
+            const int size = maskObj["size"].Get<int>();
+            VertexWeights<float> vw;
+            vw.Load(maskObj, "data", size);
+            config.vertexMask = vw.Weights();
+        }
+        if (json.Contains("jointMask") && json["jointMask"].IsObject())
+        {
+            const auto& maskObj = json["jointMask"];
+            const int size = maskObj["size"].Get<int>();
+            VertexWeights<float> jw;
+            jw.Load(maskObj, "data", size);
+            config.jointMask = jw.Weights();
+        }
+
         return true;
     }
     catch (const std::exception& e)
@@ -2345,11 +2441,232 @@ bool BodyShapeEditor::LoadSolverConfiguration(SolveConfiguration& config, const 
     }
 }
 
+
+JsonElement BodyShapeEditor::ConfigPresetsToJson(const std::map<std::string, SolveConfiguration>& presets)
+{
+    JsonElement result(JsonElement::JsonType::Object);
+    const std::string tempPath = (std::filesystem::temp_directory_path() / "tmp_bse_preset.json").string();
+    for (const auto& [name, config] : presets)
+    {
+        SaveSolverConfiguration(config, tempPath);
+        result.Insert(name, ReadJson(TITAN_NAMESPACE::ReadFile(tempPath)));
+    }
+    return result;
+}
+
+bool BodyShapeEditor::ConfigPresetsFromJson(std::map<std::string, SolveConfiguration>& presets, const JsonElement& json)
+{
+    if (!json.IsObject()) return false;
+    for (const auto& [name, configJson] : json.Map())
+    {
+        SolveConfiguration config;
+        if (LoadSolverConfiguration(config, configJson))
+            presets[name] = std::move(config);
+    }
+    return true;
+}
+
+
+JsonElement BodyShapeEditor::ControlGroupsToJson(const std::map<std::string, std::vector<int>>& groups)
+{
+    JsonElement result(JsonElement::JsonType::Object);
+    for (const auto& [name, indices] : groups)
+    {
+        JsonElement arr(JsonElement::JsonType::Array);
+        for (int idx : indices) arr.Append(JsonElement(idx));
+        result.Insert(name, std::move(arr));
+    }
+    return result;
+}
+
+bool BodyShapeEditor::ControlGroupsFromJson(std::map<std::string, std::vector<int>>& groups, const JsonElement& json)
+{
+    if (!json.IsObject()) return false;
+    for (const auto& [name, arr] : json.Map())
+    {
+        if (!arr.IsArray()) continue;
+        std::vector<int> indices;
+        for (const auto& idx : arr.Array())
+            indices.push_back(idx.Get<int>());
+        groups[name] = std::move(indices);
+    }
+    return true;
+}
+
+
+JsonElement BodyShapeEditor::PipelineToJson(const std::vector<SolveStep>& steps)
+{
+    JsonElement arr(JsonElement::JsonType::Array);
+    for (const auto& step : steps)
+    {
+        JsonElement s(JsonElement::JsonType::Object);
+        s.Insert("config", JsonElement(step.configPreset));
+        s.Insert("enabled", JsonElement(step.enabled));
+        s.Insert("runBody", JsonElement(step.runBody));
+        s.Insert("runFace", JsonElement(step.runFace));
+        s.Insert("runRefine", JsonElement(step.runRefine));
+        JsonElement masks(JsonElement::JsonType::Array);
+        for (const auto& m : step.maskNames) masks.Append(JsonElement(m));
+        s.Insert("masks", std::move(masks));
+        JsonElement cgroups(JsonElement::JsonType::Array);
+        for (const auto& c : step.controlGroupNames) cgroups.Append(JsonElement(c));
+        s.Insert("controlGroups", std::move(cgroups));
+        if (!step.initialControls.empty())
+        {
+            JsonElement controls(JsonElement::JsonType::Object);
+            for (const auto& [name, value] : step.initialControls)
+                controls.Insert(name, JsonElement(static_cast<double>(value)));
+            s.Insert("initialControls", std::move(controls));
+        }
+        arr.Append(std::move(s));
+    }
+    return arr;
+}
+
+bool BodyShapeEditor::PipelineFromJson(std::vector<SolveStep>& steps, const JsonElement& json)
+{
+    if (!json.IsArray()) return false;
+    steps.clear();
+    for (const auto& s : json.Array())
+    {
+        SolveStep step;
+        if (s.Contains("config")) step.configPreset = s["config"].String();
+        if (s.Contains("enabled")) step.enabled = s["enabled"].Boolean();
+        if (s.Contains("runBody")) step.runBody = s["runBody"].Boolean();
+        if (s.Contains("runFace")) step.runFace = s["runFace"].Boolean();
+        if (s.Contains("runRefine")) step.runRefine = s["runRefine"].Boolean();
+        if (s.Contains("masks") && s["masks"].IsArray())
+            for (const auto& m : s["masks"].Array()) step.maskNames.push_back(m.String());
+        if (s.Contains("controlGroups") && s["controlGroups"].IsArray())
+            for (const auto& c : s["controlGroups"].Array()) step.controlGroupNames.push_back(c.String());
+        if (s.Contains("initialControls") && s["initialControls"].IsObject())
+            for (const auto& [name, val] : s["initialControls"].Map())
+                step.initialControls[name] = val.Get<float>();
+        steps.push_back(std::move(step));
+    }
+    return true;
+}
+
+JsonElement BodyShapeEditor::PipelinePresetsToJson(const std::map<std::string, std::vector<SolveStep>>& pipelines)
+{
+    JsonElement result(JsonElement::JsonType::Object);
+    for (const auto& [name, steps] : pipelines)
+        result.Insert(name, PipelineToJson(steps));
+    return result;
+}
+
+bool BodyShapeEditor::PipelinePresetsFromJson(std::map<std::string, std::vector<SolveStep>>& pipelines, const JsonElement& json)
+{
+    if (!json.IsObject()) return false;
+    for (const auto& [name, stepsJson] : json.Map())
+    {
+        std::vector<SolveStep> steps;
+        if (PipelineFromJson(steps, stepsJson))
+            pipelines[name] = std::move(steps);
+    }
+    return true;
+}
+
+void BodyShapeEditor::RunPipeline(
+    State& state,
+    const SolveTarget& target,
+    const SolveConfiguration& defaultConfig,
+    const std::vector<SolveStep>& steps,
+    const std::map<std::string, SolveConfiguration>& configPresets,
+    const std::map<std::string, VertexWeights<float>>& maskPresets,
+    const std::map<std::string, std::vector<int>>& controlGroups,
+    IterationFunc iterationFunc,
+    std::function<void(int, int, bool, const std::string&)> progressFunc)
+{
+    const int totalSteps = static_cast<int>(steps.size());
+    const int numControls = m->poseLogic->NumGUIControls();
+
+    for (int stepIdx = 0; stepIdx < totalSteps; ++stepIdx)
+    {
+        const auto& step = steps[stepIdx];
+        if (!step.enabled) continue;
+
+        SolveConfiguration stepConfig = defaultConfig;
+        if (!step.configPreset.empty() && configPresets.count(step.configPreset))
+            stepConfig = configPresets.at(step.configPreset);
+
+        {
+            bool initialized = false;
+            for (const auto& maskName : step.maskNames)
+            {
+                if (maskPresets.count(maskName))
+                {
+                    const auto& w = maskPresets.at(maskName).Weights();
+                    if (!initialized) { stepConfig.vertexMask = w; initialized = true; }
+                    else stepConfig.vertexMask += w;
+                }
+            }
+            if (initialized)
+                stepConfig.vertexMask = stepConfig.vertexMask.cwiseMin(1.0f).cwiseMax(0.0f);
+        }
+
+        std::vector<int> lockedControls;
+        if (!step.controlGroupNames.empty())
+        {
+            std::vector<bool> active(numControls, false);
+            for (const auto& groupName : step.controlGroupNames)
+            {
+                if (controlGroups.count(groupName))
+                    for (int idx : controlGroups.at(groupName))
+                        if (idx >= 0 && idx < numControls) active[idx] = true;
+            }
+            for (int i = 0; i < numControls; ++i)
+                if (!active[i]) lockedControls.push_back(i);
+        }
+
+        if (!lockedControls.empty())
+            state.SetLockedControlIndices(lockedControls);
+        else
+            state.ClearLockedControls();
+
+        if (!step.initialControls.empty())
+        {
+            Eigen::VectorXf controls = state.GetGuiControls();
+            const auto& names = m->poseLogic->GuiControlNames();
+            for (const auto& [name, value] : step.initialControls)
+            {
+                auto it = std::find(names.begin(), names.end(), name);
+                if (it != names.end())
+                    controls[static_cast<int>(std::distance(names.begin(), it))] = value;
+                else
+                    LOG_WARNING("Pipeline step {}: unknown control '{}'", stepIdx + 1, name);
+            }
+            state.SetGuiControls(controls);
+        }
+
+        if (step.runBody)
+        {
+            progressFunc(stepIdx + 1, totalSteps, false, "Body Solve");
+            SolveForArbitraryMeshWithICP(state, target, stepConfig, {}, lockedControls, iterationFunc);
+        }
+        if (step.runFace)
+        {
+            progressFunc(stepIdx + 1, totalSteps, true, "Face Solve");
+            SolveFace(state, target, stepConfig);
+        }
+        if (step.runRefine)
+        {
+            progressFunc(stepIdx + 1, totalSteps, false, "Refine");
+            RefineVertices(state, target, stepConfig);
+        }
+
+        LOG_INFO("Pipeline step {} completed", stepIdx + 1);
+    }
+
+    EvaluateState(state);
+}
+
 void BodyShapeEditor::RefineVertices(
     State& state,
     const SolveTarget& target,
-    const SolveConfiguration::RefinementSettings& refinementSettings)
+    const SolveConfiguration& solveConfig)
 {
+    const auto& refinementSettings = solveConfig.refinement;
     if (!target.HasTargetMesh())
     {
         LOG_WARNING("RefineVertices: No target mesh provided");
@@ -2416,14 +2733,14 @@ void BodyShapeEditor::RefineVertices(
 
     // Apply vertex mask if provided
     Vector<float> fitWeights = Vector<float>::Ones(numVertices);
-    if (refinementSettings.vertexMask.size() == numVertices)
+    if (solveConfig.vertexMask.size() == numVertices)
     {
-        fitWeights = refinementSettings.vertexMask;
+        fitWeights = solveConfig.vertexMask;
     }
-    else if (refinementSettings.vertexMask.size() > 0)
+    else if (solveConfig.vertexMask.size() > 0)
     {
         LOG_WARNING("RefineVertices: vertexMask size ({}) doesn't match vertex count ({}), ignoring mask",
-                    refinementSettings.vertexMask.size(), numVertices);
+                    solveConfig.vertexMask.size(), numVertices);
     }
 
     std::function<Cost<float>(Context<float>*)> vertexCostFunction = [&](Context<float>* ctx)
@@ -3751,7 +4068,6 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
                         // semantic costs
                         const int numLocalControls = static_cast<int>(m->rawLocalIndices.size());
                         auto [value, jacobian] = EvaluateSemantic<float>(rawControls, State.m->Constraints[ConstraintIndex].GetWeights());
-                        // jacobian of raw controls, convert to sym
                         Eigen::RowVectorXf symJacobian = jacobian * symToRawMat.topRows(numLocalControls);
                         float diff = ConstraintWeight - value;
                         AtA.template triangularView<Eigen::Lower>() += State.m->SemanticWeight * (symJacobian.transpose() * symJacobian);

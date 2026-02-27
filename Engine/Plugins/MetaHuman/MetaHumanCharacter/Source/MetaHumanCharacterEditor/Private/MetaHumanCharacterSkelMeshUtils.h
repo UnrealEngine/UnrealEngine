@@ -140,13 +140,6 @@ struct FMetaHumanCharacterSkelMeshUtils
 		FDNAToSkelMeshMap* InDNAToSkelMeshMap, 
 		EMetaHumanCharacterOrientation InCharacterOrientation);
 	
-	/** Updates skel mesh ref pose from component transforms. Transforms array must match number of transforms in skel mesh ref pose. */
-	static void UpdateRefPoseFromComponentTransforms(USkeletalMesh* InSkelMesh, 
-		const TArray<FTransform>& ComponentTransforms);
-	
-	/** Checks for shared joints between source and target meshes and updates target ref pose shared joints from the source transforms */
-	static void UpdateTargetRefPoseFromSharedJoints(TNotNull<USkeletalMesh*> InSourceSkelMesh, const TArray<FTransform>& SourceComponentTransforms, TNotNull<USkeletalMesh*> InTargetSkelMesh);
-
 	/** Checks for shared joints between source and target meshes and updates target ref pose shared joints from the source ref pose */
 	static void UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh,	TNotNull<USkeletalMesh*> InTargetSkelMesh);
 

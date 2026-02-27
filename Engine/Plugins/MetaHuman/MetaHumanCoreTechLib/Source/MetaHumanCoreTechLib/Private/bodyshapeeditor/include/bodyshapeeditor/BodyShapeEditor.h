@@ -157,8 +157,6 @@ public:
             int vertexIterations = 2;
             float vertexReg = 1e-4f;
             float vertexEpsilon = 1e-4f;
-
-            Eigen::VectorXf vertexMask;
         };
 
         RefinementSettings refinement;
@@ -184,10 +182,15 @@ public:
             float patchSmoothness = 0.001f;
             int iterations = 3;
         } face;
+
+        Eigen::VectorXf vertexMask;
+        Eigen::VectorXf jointMask;
     };
 
 
     void SetFacePatchBlendModel(std::shared_ptr<PatchBlendModel<float>> facePatchModel);
+
+    Eigen::Vector3f GetModelMeshExtents() const;
 
     Vector<float> SolveForArbitraryMeshWithICP(
         State& state,
@@ -211,15 +214,50 @@ public:
                                        float,
                                        std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
-    static bool SaveSolverConfiguration(const SolveConfiguration& config, const std::string& filePath);
+    struct SolveStep {
+        std::string configPreset;
+        std::vector<std::string> maskNames;
+        std::vector<std::string> controlGroupNames;
+        std::map<std::string, float> initialControls;
+        bool runBody = true;
+        bool runFace = false;
+        bool runRefine = false;
+        bool enabled = true;
+    };
 
+    static bool SaveSolverConfiguration(const SolveConfiguration& config, const std::string& filePath);
     static bool LoadSolverConfiguration(SolveConfiguration& config, const JsonElement& json);
     static bool LoadSolverConfiguration(SolveConfiguration& config, const std::string& jsonString);
+
+    static JsonElement ConfigPresetsToJson(const std::map<std::string, SolveConfiguration>& presets);
+    static bool ConfigPresetsFromJson(std::map<std::string, SolveConfiguration>& presets, const JsonElement& json);
+
+    static JsonElement ControlGroupsToJson(const std::map<std::string, std::vector<int>>& groups);
+    static bool ControlGroupsFromJson(std::map<std::string, std::vector<int>>& groups, const JsonElement& json);
+
+    static JsonElement PipelineToJson(const std::vector<SolveStep>& steps);
+    static bool PipelineFromJson(std::vector<SolveStep>& steps, const JsonElement& json);
+
+    static JsonElement PipelinePresetsToJson(const std::map<std::string, std::vector<SolveStep>>& pipelines);
+    static bool PipelinePresetsFromJson(std::map<std::string, std::vector<SolveStep>>& pipelines, const JsonElement& json);
+
+    void RunPipeline(
+        State& state,
+        const SolveTarget& target,
+        const SolveConfiguration& defaultConfig,
+        const std::vector<SolveStep>& steps,
+        const std::map<std::string, SolveConfiguration>& configPresets,
+        const std::map<std::string, VertexWeights<float>>& maskPresets,
+        const std::map<std::string, std::vector<int>>& controlGroups,
+        IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
+                                        const Eigen::Matrix<float, 3, -1>&, int, float,
+                                        std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {},
+        std::function<void(int, int, bool, const std::string&)> progressFunc = [](int, int, bool, const std::string&) {});
 
     void RefineVertices(
         State& state,
         const SolveTarget& target,
-        const SolveConfiguration::RefinementSettings& refinementSettings);
+        const SolveConfiguration& solveConfig);
 
     void SetNeutralJointRotations(State& state, av::ConstArrayView<float> inJointRotations);
 

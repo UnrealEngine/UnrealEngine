@@ -258,6 +258,23 @@ namespace UE::MetaHuman
 			FPlatformProcess::Sleep(DeltaTime);
 		}
 	}
+	
+	static void WaitForAsyncTask(TFunction<bool()> InWaitCondition)
+	{
+		while (InWaitCondition())
+		{
+			const float DeltaTime = 0.1f;
+
+			// Update tasks in the task graph for any AsyncTask that defers callbacks onto the game thread
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+			// Update tickers and delegates
+			FTSTicker::GetCoreTicker().Tick(DeltaTime);
+
+			// Waits a little bit to give time for background tasks to finish
+			FPlatformProcess::Sleep(DeltaTime);
+		}
+	}
 
 	static TArray<uint8> GetTextureRawBytes(const UTexture2D* InTexture)
 	{
@@ -4554,10 +4571,10 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 {
 	FMetaHumanCharacterIdentityModels& IdentityModels = CharacterIdentities.FindOrAdd(InTemplateType);
 
+	const FString BodyModelPath = GetBodyIdentityModelPath();
 	const FString ModelPath = GetFaceIdentityTemplateModelPath(InTemplateType);
 	UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
 	check(FaceArchetypeDNA);
-	const FString BodyModelPath = GetBodyIdentityModelPath();
 
 	if (!IdentityModels.Face.IsValid())
 	{
@@ -4829,9 +4846,24 @@ bool UMetaHumanCharacterEditorSubsystem::SetToTargetPosedState(TNotNull<UMetaHum
 {
 	FSharedBuffer PosedBodyStateBuffer = InCharacter->GetBodyTargetPoseStateData(InTargetMeshKey);
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> PosedBodyState = CopyBodyState(InCharacter);
+	
 	if (PosedBodyState->Deserialize(PosedBodyStateBuffer))
 	{
+		// Update face state from body
+		PosedBodyState->SetEvaluatePose(true); // Make sure state is evaluated in pose before getting vertices	
+		const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = PosedBodyState->GetVerticesAndVertexNormals();
+
+		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InCharacter);
+		FFitToTargetOptions Options;
+		Options.AlignmentOptions = EAlignmentOptions::None;
+		FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+
+		ApplyFaceState(InCharacter, FaceState);
 		ApplyBodyState(InCharacter, PosedBodyState, EBodyMeshUpdateMode::Minimal);
+		if (IsCharacterOutfitSelected(InCharacter))
+		{
+			RunCharacterEditorPipelineForPreview(InCharacter);
+		}
 		return true;
 	}
 	
@@ -5775,8 +5807,6 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPer
 	// Set debug bone transforms for visualization during iterating 
 	CharacterData->OverrideDebugBodyBoneTransforms = JointComponentTransforms;
 	
-	FMetaHumanCharacterSkelMeshUtils::UpdateTargetRefPoseFromSharedJoints(CharacterData->BodyMesh, JointComponentTransforms, CharacterData->FaceMesh);
-	
 	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
 		CharacterData->BodyMesh,
 		InBodyVerticesAndNormals,
@@ -5844,19 +5874,19 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess,
 	{
 		FScopedTransaction Transaction(MeshImportTransactionContext, LOCTEXT("CharacterMeshImportSuccessTransaction", "Mesh Import"), InCharacter);
 		InCharacter->Modify();
-		
+
 		// Serialize target pose state to character
 		FSharedBuffer BodyStateData;
 		InBodyState->Serialize(BodyStateData);
-		
+
 		InCharacter->SetBodyTargetPoseStateData(InTargetMeshKey, BodyStateData);
 		InCharacter->MarkPackageDirty();
 
 		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OriginalBodyState = CharacterDataMap[InCharacter]->BodyState;
 		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CharacterDataMap[InCharacter]->FaceState;
 
-		CommitBodyState(InCharacter, InBodyState, EBodyMeshUpdateMode::Minimal);
 		CommitFaceState(InCharacter, InFaceState);
+		CommitBodyState(InCharacter, InBodyState, EBodyMeshUpdateMode::Minimal);
 
 		TUniquePtr<FApplyStateCommandChange> CommandChange = MakeUnique<FApplyStateCommandChange>(
 			OriginalBodyState,
@@ -7100,7 +7130,8 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 
 bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
 	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
-	const FConformTargetParams& InConformTargetParams)
+	const FConformTargetParams& InConformTargetParams,
+	bool bBlocking)
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
@@ -7123,8 +7154,8 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 	MeshImportContext.MeshImportTaskRunner->OnMeshImportIteration().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate, InMetaHumanCharacter);
 	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete, InMetaHumanCharacter);
 
-	MeshImportContext.MeshImportProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("MeshImportProgress", "Mesh-Importing"), 100);
-	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartMeshImportMessage", "Import Mesh"), SNotificationItem::ECompletionState::CS_Pending);
+	MeshImportContext.MeshImportProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("MeshSolveProgress", "Mesh-Solving"), InConformTargetParams.BodyConformSolveSettings.Iterations + InConformTargetParams.BodyConformSolveSettings.FaceIterations);
+	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartMeshImportMessage", "Solving Mesh"), SNotificationItem::ECompletionState::CS_Pending);
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 	
@@ -7137,6 +7168,14 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 		InConformTargetParams);
 	
 	InMetaHumanCharacter->NotifyRiggingStateChanged();
+
+	if (bBlocking)
+	{
+		UE::MetaHuman::WaitForAsyncTask([this, InMetaHumanCharacter]
+											{
+												return IsAsyncConformPending(InMetaHumanCharacter);
+											});
+	}
 
 	return true;
 }

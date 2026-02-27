@@ -28,6 +28,22 @@
 
 namespace UE::MetaHuman
 {
+	static TAutoConsoleVariable<bool> CVarMHCharacterReloadSolvePipelineConfig
+	{
+		TEXT("mh.Character.LoadSolvePipelineConfigFromDisk"),
+		false,
+		TEXT("Set to true to load the solve pipline config from dish each solve"),
+		ECVF_Default
+	};
+	
+	static TAutoConsoleVariable<bool> CVarMHCharacterAlignTargetToCharacter
+	{
+		TEXT("mh.Character.AlignTargetToCharacter"),
+		false,
+		TEXT("Set to true to align the target mesh to the character for solving"),
+		ECVF_Default
+	};
+	
 	TArray<FVector3f> GetVerticesDNASpace(const TArray<FVector3f>& InVertices)
 	{
 		TArray<FVector3f> VerticesDNASpace;
@@ -105,7 +121,8 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	FString SkinningWeightGenerationConfigPath = InModelPath + TEXT("/body_joint_mapping.json");
 	FString LodGenerationDataPath = InModelPath + TEXT("/combined_lod_generation.binary");
 	FString RegionsLandmarksPath = InModelPath + TEXT("/region_landmarks.json");
-	
+	FString SolvePipelinesPath = InModelPath + TEXT("/pipeline_presets.json");
+
 	std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> FacePatchBlendModel = nullptr;
 	if (InFaceIdentity)
 	{
@@ -125,6 +142,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 		TCHAR_TO_UTF8(*PhysicsBodiesConfigPath),
 		TCHAR_TO_UTF8(*PhysicsBodiesMaskPath),
 		TCHAR_TO_UTF8(*RegionsLandmarksPath),
+		TCHAR_TO_UTF8(*SolvePipelinesPath),
 		FacePatchBlendModel,
 		-1);
 
@@ -813,7 +831,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	options.isAPose = bTargetIsInAPose;
 	NewBodyState->SetApplyFloorOffset(false);
 
-	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount)
+	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, bool bIsFaceIteration)
 	{
 		FMetaHumanRigEvaluatedState IterationState;
 
@@ -829,7 +847,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 		BindPoseMatrices.AddUninitialized(InBindPose.size() / 16);
 		FMemory::Memcpy((float*)BindPoseMatrices.GetData(), InBindPose.data(), InBindPose.size()*sizeof(float));
 
-		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount);
+		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount, bIsFaceIteration);
 	};
 	
 	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())}, IterationUpdate))
@@ -846,6 +864,12 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 
 bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTargetParams& ConformTargetParams)
 {
+	if (ConformTargetParams.BodyVertices.IsEmpty() || ConformTargetParams.BodyVertexIndices.IsEmpty())
+	{
+		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Conform failed. Target params must contain vertices and vertex indices"));
+		return false;	
+	}
+	
 	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(ConformTargetParams.BodyVertices);
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
 	const Eigen::Map<const Eigen::Matrix<int, 3, -1>> VertexIndicesEigen((const int*)ConformTargetParams.BodyVertexIndices.GetData(), 3, ConformTargetParams.BodyVertexIndices.Num() / 3);
@@ -881,11 +905,13 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	options.faceIterations = SolveSettings.FaceIterations;
 	options.faceModelRegularization = SolveSettings.ModelRegularization;
 	options.facePatchSmoothness = SolveSettings.PatchSmoothness;
+	options.bReloadSolveConfigurations = UE::MetaHuman::CVarMHCharacterReloadSolvePipelineConfig.GetValueOnAnyThread();
+	options.bAlignTargetToCharacter = UE::MetaHuman::CVarMHCharacterAlignTargetToCharacter.GetValueOnAnyThread();
 	
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	NewBodyState->SetApplyFloorOffset(false);
 
-	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount)
+	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, bool bIsFaceIteration)
 	{
 		FMetaHumanRigEvaluatedState IterationState;
 
@@ -901,7 +927,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		BindPoseMatrices.AddUninitialized(InBindPose.size() / 16);
 		FMemory::Memcpy((float*)BindPoseMatrices.GetData(), InBindPose.data(), InBindPose.size()*sizeof(float));
 
-		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount);
+		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount, bIsFaceIteration);
 	};
 	
 	std::vector<std::pair<int, Eigen::Vector3f>> keyPointCorrespondences;
@@ -912,15 +938,50 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		keyPointCorrespondences.push_back({Index, TargetPos});
 	}
 
-	if (!Impl->MHCBodyAPI->FitToArbitraryTarget(*NewBodyState, 
+	if (ConformTargetParams.bAutoSolve)
+	{
+		std::string pipelineName = TCHAR_TO_UTF8(*SolveSettings.PipelineName);
+		if (!Impl->MHCBodyAPI->PipelineFitToArbitraryTarget(
+			*NewBodyState,
+			pipelineName,
+			options,
+			VerticesEigen,
+			VertexIndicesEigen,
+			keyPointCorrespondences,
+			IterationUpdate))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		if (options.iterations > 0)
+		{
+			if (!Impl->MHCBodyAPI->FitToArbitraryTarget(*NewBodyState, 
 												options, 
 												VerticesEigen,
 												VertexIndicesEigen,
 												{JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())},
 												keyPointCorrespondences,
 												IterationUpdate))
-	{
-		return false;
+			{
+				return false;
+			}
+		}
+
+		if (options.faceIterations > 0)
+		{
+			if (!Impl->MHCBodyAPI->FitFaceToArbitraryTarget(
+												*NewBodyState, 
+												options, 
+												VerticesEigen,
+												VertexIndicesEigen,
+												keyPointCorrespondences,
+												IterationUpdate))
+			{
+				return false;
+			}
+		}
 	}
 
 	if (ConformTargetParams.bEstimateBodyJointsFromMesh)

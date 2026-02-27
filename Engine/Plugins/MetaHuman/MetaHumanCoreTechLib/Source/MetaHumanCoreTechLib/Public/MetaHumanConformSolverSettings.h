@@ -10,6 +10,9 @@ USTRUCT()
 struct FBodyConformSolveSettings
 {
 	GENERATED_BODY();
+	
+	UPROPERTY(EditAnywhere, Category = "Pipeline Solve")
+	FString PipelineName;
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
 	bool bSolvePose = true;
@@ -54,7 +57,7 @@ struct FBodyConformSolveSettings
 	float RegularizationPose = 0.301f;
 	
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	int FaceIterations = 3;
+	int FaceIterations = 1;
 	
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
 	float ModelRegularization = 0.01f;

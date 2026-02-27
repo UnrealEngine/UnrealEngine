@@ -65,6 +65,9 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "bUseCharacterParts==true", EditConditionHides))
 	TSoftObjectPtr<UObject> HeadMesh;
+	
+	UPROPERTY(EditAnywhere, Category = "Visualization")
+	bool bShowKeyPoints = true;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	FVector MeshOffset = {0.0, 0.0, 0.0};
@@ -78,7 +81,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float GlobalDelta = 1.0f;
 	
-	UPROPERTY(EditAnywhere, Category = "Advanced", meta=(ShowInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Advanced")
 	FBodyConformSolveSettings BodySolveSettings;
 	
 	UPROPERTY(EditAnywhere, Category = "Advanced", meta=(ShowInnerProperties))
@@ -95,9 +98,20 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman", meta = (EditCondition = "bUseGrayMaterialOnMesh==true && bUseGrayMaterialOnMetaHuman==true"))
 	EMetaHumanCharacterOverlay Overlay = EMetaHumanCharacterOverlay::NoOverlay;
+	
+	UPROPERTY(EditAnywhere, Category = "Visualization | Debug")
+	bool bShowBodyModelMesh = false;
+	
+	UPROPERTY(EditAnywhere, Category = "Visualization | Debug")
+	bool bShowBodyModelAPose = false;
+	
+	UPROPERTY(EditAnywhere, Category = "Visualization | Debug")
+	bool bShowMetaHumanAPose = false;
 
 public:
-	void StartMeshConform();
+	void StartBodyStepMeshConform();
+	void StartFaceStepMeshConform();
+	void StartAutoMeshConform();
 	bool CanStartMeshConform() const;
 	
 	void RefineVertices();
@@ -110,11 +124,12 @@ public:
 	
 	void TrackFace();
 	bool CanTrackFace() const;
-	void ResetBody();
+	void ResetBodyAndHead();
 	
 private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
 	void DisplayError(const FText& InErrorMessage) const;
+	void StartMeshConform(bool bIsAutoSolve, bool bDisableBodySolve, bool bDisableFaceSolve);
 };
 	
 
@@ -150,9 +165,9 @@ protected:
 private:
 	void OnTargetMeshChange();
 	void UpdateMeshLocationFromOffset() const;
-	void OnCharacterStateChanged();
 	void Initialize3DKeyPoints();
-	void UpdateCharacterKeyPointPositions(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildDynamicMeshes) const;
+	void OnCharacterStateChanged(bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
+	void OnCharacterVerticesChanged(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 
 private:
 	UPROPERTY()

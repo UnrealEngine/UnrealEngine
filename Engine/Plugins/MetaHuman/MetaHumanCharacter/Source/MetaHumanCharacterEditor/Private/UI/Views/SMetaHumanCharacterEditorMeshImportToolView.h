@@ -32,14 +32,32 @@ protected:
 	//~ End of FNotifyHook interface
 
 private:
-	/** True if the Solve button is enabled. */
-	bool IsSolveButtonEnabled() const;
+	/** True if the Body Solve Step button is enabled. */
+	bool IsBodySolveStepButtonEnabled() const;
+
+	/** Called when the Body Solve Step button is clicked. */
+	FReply OnBodySolveStepButtonClicked();
+
+	/** Gets the displayed text of the Body Solve Step button. */
+	FText GetBodySolveStepButtonText() const;
+	
+	/** True if the Face Solve Step button is enabled. */
+	bool IsFaceSolveStepButtonEnabled() const;
+
+	/** Called when the Face Solve Step button is clicked. */
+	FReply OnFaceSolveStepButtonClicked();
+
+	/** Gets the displayed text of the Face Solve Step button. */
+	FText GetFaceSolveStepButtonText() const;
+	
+	/** True if the Auto Solve button is enabled. */
+	bool IsAutoSolveButtonEnabled() const;
 
 	/** Called when the Solve button is clicked. */
-	FReply OnSolveButtonClicked();
+	FReply OnAutoSolveButtonClicked();
 
 	/** Gets the displayed text of the Solve button. */
-	FText GetSolveButtonText() const;
+	FText GetAutoSolveButtonText() const;
 	
 	/** True if the Refine Vertices button is enabled. */
 	bool IsRefineVerticesButtonEnabled() const;

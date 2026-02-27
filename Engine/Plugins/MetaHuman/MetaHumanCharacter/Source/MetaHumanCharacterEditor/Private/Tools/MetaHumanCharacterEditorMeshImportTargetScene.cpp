@@ -145,6 +145,12 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::Initialize(TObjectPtr<UMeta
 		HeadDynamicMeshComponent->SetShadowsEnabled(false);
 		HeadDynamicMeshComponent->SetupAttachment(PreviewMeshActor->GetRootComponent());
 		HeadDynamicMeshComponent->RegisterComponent();
+		
+		DebugBodyModelDynamicMeshComponent = NewObject<UDynamicMeshComponent>(PreviewMeshActor);
+
+		DebugBodyModelDynamicMeshComponent->SetShadowsEnabled(false);
+		DebugBodyModelDynamicMeshComponent->SetupAttachment(PreviewMeshActor->GetRootComponent());
+		DebugBodyModelDynamicMeshComponent->RegisterComponent();
 	}
 	
 	CharacterBodyDynamicMesh = MakeUnique<UE::Geometry::FDynamicMesh3>();
@@ -152,6 +158,7 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::Initialize(TObjectPtr<UMeta
 	
 	ImportMeshFaceMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Head.MI_M2M_Head'"));
 	ImportMeshBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Body.MI_M2M_Body'"));
+	CharacterGuideMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Guides_Body.M_GrayTexture_Guides_Body'"));
 }
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::Shutdown()
@@ -163,7 +170,7 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::Shutdown()
 	}
 }
 
-void UMetaHumanCharacterEditorMeshImportTargetScene::BuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices)
+void UMetaHumanCharacterEditorMeshImportTargetScene::BuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bShowCharacterMesh)
 {
 	{
 		CharacterBodyDynamicMesh->Clear();
@@ -190,9 +197,9 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::BuildCharacterDynamicMeshes
 			CharacterBodyDynamicMesh->EnableAttributes();
 		}
 
-		UE::Geometry::FMeshNormals MeshNormals(CharacterBodyDynamicMesh.Get());
-		MeshNormals.RecomputeOverlayNormals(CharacterBodyDynamicMesh->Attributes()->PrimaryNormals());
-		MeshNormals.CopyToOverlay(CharacterBodyDynamicMesh->Attributes()->PrimaryNormals());
+		UE::Geometry::FDynamicMeshNormalOverlay* NormalOverlay = CharacterBodyDynamicMesh->Attributes()->PrimaryNormals();	
+		UE::Geometry::FMeshNormals::InitializeOverlayToPerVertexNormals(NormalOverlay, /*bUseMeshVertexNormalsIfAvailable=*/false);
+		UE::Geometry::FMeshNormals::QuickRecomputeOverlayNormals(*CharacterBodyDynamicMesh);
 		
 		CharacterBodyAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(CharacterBodyDynamicMesh.Get());
 	}
@@ -229,6 +236,22 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::BuildCharacterDynamicMeshes
 		
 		CharacterHeadAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(CharacterHeadDynamicMesh.Get());
 	}
+	
+	if (DebugBodyModelDynamicMeshComponent)
+	{
+		if (CharacterBodyDynamicMesh->VertexCount() == 0)
+		{
+			DebugBodyModelDynamicMeshComponent->GetDynamicMesh()->Reset();
+		}
+		else if (CharacterGuideMaterial)
+		{
+			UE::Geometry::FDynamicMesh3 DebugBodyModelMesh = *CharacterBodyDynamicMesh; 
+			DebugBodyModelDynamicMeshComponent->SetMesh(MoveTemp(DebugBodyModelMesh));
+			DebugBodyModelDynamicMeshComponent->SetVisibility(bShowCharacterMesh);
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(CharacterGuideMaterial, DebugBodyModelDynamicMeshComponent);
+			DebugBodyModelDynamicMeshComponent->SetMaterial(0, MID);
+		}
+	}
 }
 
 bool UMetaHumanCharacterEditorMeshImportTargetScene::BuildTargetDynamicMeshes(UObject* InCombinedMesh, const FVector& InLocation, bool bSetTranslucentMaterial)
@@ -252,7 +275,7 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::BuildTargetDynamicMeshes(UO
 	}
 	
 	BodyDynamicMeshComponent->SetMesh(MoveTemp(DynamicMesh));
-	BodyDynamicMeshComponent->SetWorldLocation(InLocation);
+	SetMeshLocation(InLocation);
 
 	TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
 		
@@ -523,6 +546,12 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetMeshLocation(const FVect
 	if (HeadDynamicMeshComponent)
 	{
 		HeadDynamicMeshComponent->SetWorldLocation(InLocation);
+	}
+
+	if (DebugBodyModelDynamicMeshComponent)
+	{
+		FVector CharacterLocation(-InLocation[0], InLocation[1], InLocation[2]); 
+		DebugBodyModelDynamicMeshComponent->SetWorldLocation(CharacterLocation);
 	}
 }
 

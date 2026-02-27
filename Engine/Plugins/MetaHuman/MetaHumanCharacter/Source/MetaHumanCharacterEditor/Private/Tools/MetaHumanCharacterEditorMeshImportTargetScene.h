@@ -24,7 +24,7 @@ public:
 	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter, UWorld* InWorld);
 	void Shutdown();
 	
-	void BuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices);
+	void BuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bShowCharacterMesh);
 	bool BuildTargetDynamicMeshes(UObject* InCombinedMesh, const FVector& InLocation, bool bSetTranslucentMaterial);
 	bool BuildTargetDynamicMeshes(UObject* InBodyMesh, UObject* InHeadMesh, const FVector& InLocation, bool bSetTranslucentMaterial);
 	
@@ -43,7 +43,7 @@ public:
 	bool IsUsingCharacterParts() const;	
 	const FTransform& GetBodyComponentTransform() const;
 	const FTransform& GetHeadComponentTransform() const;
-			
+
 	UPROPERTY()
 	TObjectPtr<AInternalToolFrameworkActor> PreviewMeshActor;
 
@@ -57,12 +57,18 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> ImportMeshBodyMaterial;
 	
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> CharacterGuideMaterial;
+	
 private:
 	UPROPERTY()
 	TObjectPtr<UDynamicMeshComponent> BodyDynamicMeshComponent;
 	
 	UPROPERTY()
 	TObjectPtr<UDynamicMeshComponent> HeadDynamicMeshComponent;
+	
+	UPROPERTY()
+	TObjectPtr<UDynamicMeshComponent> DebugBodyModelDynamicMeshComponent;
 	
 	bool bUsingCharacterParts = false;
 	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterBodyDynamicMesh;

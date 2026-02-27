@@ -540,6 +540,17 @@ void UMeshTarget3DKeyPointMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 	}
 }
 
+void UMeshTarget3DKeyPointMechanic::SetManipulatorsVisibility(bool bVisible)
+{
+	bManipulatorsVisible = bVisible;
+	
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
+		ManipulatorComponent->SetVisibility(bVisible);
+	}
+}
+
 bool UMeshTarget3DKeyPointMechanic::HitTest(const FRay& InRay, FHitResult& OutHit)
 {	
 	const FVector StartPoint = InRay.Origin;
@@ -882,6 +893,8 @@ void UMeshTarget3DKeyPointMechanic::CreateManipulator(const FVector& InPosition,
 	ManipulatorComponent->SetupAttachment(ManipulatorsActor->GetRootComponent());
 	ManipulatorComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, ManipulatorMaterial);
 	ManipulatorComponent->RegisterComponent();
+	
+	ManipulatorComponent->SetVisibility(bManipulatorsVisible);
 
 	ManipulatorComponents.Add(ManipulatorComponent);
 }

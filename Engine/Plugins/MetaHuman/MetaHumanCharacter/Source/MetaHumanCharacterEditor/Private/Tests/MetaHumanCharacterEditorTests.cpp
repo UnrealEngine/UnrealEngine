@@ -1222,7 +1222,56 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	MetaHumanCharacterSubsystem->CommitBodyDNA(Character, UpdatedDNAReader.ToSharedRef());
 	UTEST_TRUE("Body DNA committed", Character->HasBodyDNA());
 	
+	// Test conforming to archetype
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	TargetMeshKey.BodyMesh = TSoftObjectPtr<UObject>(BodyArchetypeMesh);
+	FMetaHumanCharacterTargetKeyPoints KeyPoints;
+	MetaHumanCharacterSubsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, KeyPoints);
 	
+	TArray<FVector3f> BodyVertices;
+	TArray<int32> BodyVertexIndices;
+	{
+		constexpr int32 MeshId = 0;
+		const int32 NumVertices = DNAReader->GetVertexPositionCount(MeshId);					
+		BodyVertices.SetNumUninitialized(NumVertices);
+		for (int32 i = 0; i < NumVertices; ++i)
+		{
+			BodyVertices[i] = FVector3f(DNAReader->GetVertexPosition(MeshId, i));
+		}
+		const int32 NumFaces = DNAReader->GetFaceCount(MeshId); 					
+		for (int32 FaceIndex = 0; FaceIndex < NumFaces; ++FaceIndex)
+		{
+			TArrayView<const uint32> LayoutIndices = DNAReader->GetFaceVertexLayoutIndices(MeshId, FaceIndex);
+			for (const uint32 LayoutIndex : LayoutIndices)
+			{
+				int32 PositionIndex = DNAReader->GetVertexLayout(MeshId, LayoutIndex).Position;
+				BodyVertexIndices.Add(PositionIndex);
+			}
+		}
+	}
+		
+	FConformTargetParams TargetParams;
+	TargetParams.BodyVertices = BodyVertices;
+	TargetParams.BodyVertexIndices = BodyVertexIndices;
+	TargetParams.BodyConformSolveSettings.Iterations = 1;
+	TargetParams.BodyConformSolveSettings.FaceIterations = 1;
+	
+	bool bIterationCalled = false;
+	bool bCompleteCalled = false;
+	MetaHumanCharacterSubsystem->OnAsyncMeshConformIteration(Character).AddLambda([&] (const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals)
+	{
+		bIterationCalled = true;
+    });
+
+	MetaHumanCharacterSubsystem->OnAsyncMeshConformCompleted(Character).AddLambda([&] (bool bSuccess)
+	{
+		bCompleteCalled = true;
+	});
+		
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->ConformTargetMeshesAsync(Character, TargetMeshKey, TargetParams, true));
+	UTEST_TRUE("Conform iteration called", bIterationCalled);
+	UTEST_TRUE("Conform completion called", bCompleteCalled);
+
 	return true;
 }
 

@@ -85,7 +85,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				DetailsView.ToSharedRef()
 			]
 
-			// Import button section
+			// Auto Solve Face button section
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
@@ -97,13 +97,61 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 					SNew(SButton)
 					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
 					.ForegroundColor(FLinearColor::White)
-					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsSolveButtonEnabled)
-					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnSolveButtonClicked)
+					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsAutoSolveButtonEnabled)
+					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnAutoSolveButtonClicked)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)
-						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetSolveButtonText)
+						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetAutoSolveButtonText)
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					]
+				]
+			]
+
+			// Solve Body Step button section
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride(50.f)
+				.HAlign(HAlign_Fill)
+				.Padding(10.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+					.ForegroundColor(FLinearColor::White)
+					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsBodySolveStepButtonEnabled)
+					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnBodySolveStepButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetBodySolveStepButtonText)
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					]
+				]
+			]
+
+			// Solve Face Step button section
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride(50.f)
+				.HAlign(HAlign_Fill)
+				.Padding(10.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+					.ForegroundColor(FLinearColor::White)
+					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFaceSolveStepButtonEnabled)
+					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnFaceSolveStepButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetFaceSolveStepButtonText)
 						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 					]
 				]
@@ -185,7 +233,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 }
 
 
-bool SMetaHumanCharacterEditorMeshImportToolView::IsSolveButtonEnabled() const
+bool SMetaHumanCharacterEditorMeshImportToolView::IsBodySolveStepButtonEnabled() const
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
@@ -195,19 +243,71 @@ bool SMetaHumanCharacterEditorMeshImportToolView::IsSolveButtonEnabled() const
 	return false;
 }
 
-FReply SMetaHumanCharacterEditorMeshImportToolView::OnSolveButtonClicked()
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnBodySolveStepButtonClicked()
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
-		MeshImportProperties->StartMeshConform();
+		MeshImportProperties->StartBodyStepMeshConform();
 	}
 
 	return FReply::Handled();
 }
 
-FText SMetaHumanCharacterEditorMeshImportToolView::GetSolveButtonText() const
+FText SMetaHumanCharacterEditorMeshImportToolView::GetBodySolveStepButtonText() const
 {
-	FText SolveButtonText = LOCTEXT("SolveButtonText", "Solve");
+	FText SolveButtonText = LOCTEXT("BodySolveStepButtonText", "Body Solve Step");
+	return SolveButtonText;
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsFaceSolveStepButtonEnabled() const
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->CanStartMeshConform();
+	}
+
+	return false;
+}
+
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnFaceSolveStepButtonClicked()
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		MeshImportProperties->StartFaceStepMeshConform();
+	}
+
+	return FReply::Handled();
+}
+
+FText SMetaHumanCharacterEditorMeshImportToolView::GetFaceSolveStepButtonText() const
+{
+	FText SolveButtonText = LOCTEXT("FaceSolveStepButtonText", "Face Solve Step");
+	return SolveButtonText;
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsAutoSolveButtonEnabled() const
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->CanStartMeshConform();
+	}
+
+	return false;
+}
+
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnAutoSolveButtonClicked()
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		MeshImportProperties->StartAutoMeshConform();
+	}
+
+	return FReply::Handled();
+}
+
+FText SMetaHumanCharacterEditorMeshImportToolView::GetAutoSolveButtonText() const
+{
+	FText SolveButtonText = LOCTEXT("SolveStepButtonText", "Auto Solve");
 	return SolveButtonText;
 }
 
@@ -268,7 +368,7 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnResetButtonClicked()
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
-		MeshImportProperties->ResetBody();
+		MeshImportProperties->ResetBodyAndHead();
 	}
 
 	return FReply::Handled();

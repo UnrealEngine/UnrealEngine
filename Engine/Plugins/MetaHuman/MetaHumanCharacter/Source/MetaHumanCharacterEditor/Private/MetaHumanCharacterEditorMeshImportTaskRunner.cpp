@@ -34,6 +34,9 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 	// Take copy of body and face states
 	BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
 	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
+	
+	// Set body state to evaluate pose
+	BodyState->SetEvaluatePose(true);
 
 	TargetMeshKey = InTargetMeshKey;
 	BodyStateIterationHandle = BodyState->OnMeshConformIteration().AddSP(AsShared(), &FMeshImportTaskRunner::OnIterationUpdate);
@@ -49,11 +52,13 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 
 				if (ThisTaskRunner->bSuccess)
 				{
-					// Update face state from body			
 					const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();			
 					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
 					ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
-					ThisTaskRunner->FaceState->Evaluate();
+					
+					FFitToTargetOptions Options;
+					Options.AlignmentOptions = EAlignmentOptions::None;
+					ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
 				}
 			}
 
@@ -112,6 +117,9 @@ void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanChara
 	BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
 	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
 	
+	// Set body state to evaluate pose
+	BodyState->SetEvaluatePose(true);
+	
 	TargetMeshKey = InTargetMeshKey;
 	
 	// Start refine vertices process in worker thread
@@ -125,11 +133,13 @@ void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanChara
 
 				if (ThisTaskRunner->bSuccess)
 				{
-					// Update face state from body			
-					const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();			
+					// Update face state from body
+					const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();
+					FFitToTargetOptions Options;
+					Options.AlignmentOptions = EAlignmentOptions::None;
 					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
 					ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
-					ThisTaskRunner->FaceState->Evaluate();
+					ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
 				}
 			}
 		}
@@ -153,7 +163,7 @@ void FMeshImportTaskRunner::CancelUpdates()
 	}
 }
 
-void FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals,const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount)
+void FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals,const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, bool bIsFaceIteration)
 {
 	if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = AsWeak().Pin())
 	{
@@ -167,10 +177,25 @@ void FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState&
 		FScopeLock ScopeLock(&UpdateVerticesMutex);
 		IterationBodyVerticesAndNormals = InBodyVerticesAndNormals;
 		BodyState->GetNeutralJointTransforms(InBindPoseMatrices, IterationLocalJointPositions, IterationLocalJointRotations);
-			
-		// Update face state from body to get updated face vertex positions 
-		FaceState->SetBodyJointsAndBodyFaceVertices(InBindPoseMatrices, InBodyVerticesAndNormals.Vertices);
-		FaceState->SetBodyVertexNormals(InBodyVerticesAndNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
+
+		// Update face state from body
+		FFitToTargetOptions Options;
+		Options.AlignmentOptions = EAlignmentOptions::None;
+		FaceState->SetBodyJointsAndBodyFaceVertices(InBindPoseMatrices, IterationBodyVerticesAndNormals.Vertices);
+		FaceState->SetBodyVertexNormals(IterationBodyVerticesAndNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
+
+		bool bFitFace = bIsFaceIteration;
+		if (!bIsFaceIteration)
+		{
+			constexpr int32 bodyIterationFaceFitIterationThreshold = 5; // No need to face fit every iteration when updating body 
+			bFitFace = (InIterationCount > 0) && (InIterationCount % bodyIterationFaceFitIterationThreshold == 0);
+		}
+
+		if (bFitFace)
+		{
+			FaceState->FitFromBodyVertices(IterationBodyVerticesAndNormals.Vertices, Options);
+		}
+
 		IterationFaceVerticesAndNormals = FaceState->Evaluate();
 
 		IterationCount = InIterationCount;
