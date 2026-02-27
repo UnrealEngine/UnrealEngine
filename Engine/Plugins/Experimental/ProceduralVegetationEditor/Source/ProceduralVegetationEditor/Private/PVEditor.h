@@ -73,11 +73,15 @@ private:
 
 	void OnNodeInspected(const FPCGStack& InPCGStack);
 
-	void ChangeNodeInspection(UPCGNode* InNode);
+	void ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode);
 	void OnLockNodeSelection();
 
-	UPCGNode* GetFirstSelectedNode();
-	UPCGEditorGraphNodeBase* GetEditorNodeFromPCGNode(const UPCGNode* Node) const;
+	TObjectPtr<UPCGNode> GetFirstSelectedNode();
+	TObjectPtr<UPCGEditorGraphNodeBase> GetFirstSelectedEdNode();
+	bool IsNodeSelected(TObjectPtr<UPCGNode> InNode);
+	
+	TObjectPtr<UPCGNode> GetNodeBeingInspected();
+	void SetNodeBeingInspected(TObjectPtr<UPCGEditorGraphNodeBase> InNode);
 
 	void UpdateInspectedCollection();
 
@@ -97,8 +101,8 @@ private:
 
 	TSharedPtr<SPVEditorViewport> EditorViewport = nullptr;
 
-	TObjectPtr<UPCGNode> NodeBeingInspected = nullptr;
-	TArray<TObjectPtr<UPCGNode>> SelectedNodes;
+	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
+	TArray<TObjectPtr<UPCGEditorGraphNodeBase>> SelectedNodes;
 
 	TSharedPtr<SCollectionSpreadSheetWidget> CollectionSpreadSheetWidget;
 	TSharedPtr<FManagedArrayCollection> CollectionBeingInspected = nullptr;
