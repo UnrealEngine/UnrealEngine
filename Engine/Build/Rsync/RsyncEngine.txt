@@ -206,13 +206,14 @@ protect /Source/Programs/Shared/EpicGames.*/***
 + /Source/ThirdParty/libSampleRate/**.cpp
 + /Source/ThirdParty/Eigen/**
 + /Source/ThirdParty/GuidelinesSupportLibrary/**
-+ /Source/ThirdParty/mimalloc/src/**
++ /Source/ThirdParty/mimalloc/**
 + /Source/ThirdParty/msdfgen/**.cpp
 + /Source/ThirdParty/nanosvg/**.cpp
 + /Source/ThirdParty/**/IOS/**.framework/**
 + /Source/ThirdParty/**/TVOS/**.framework/**
 + /Source/ThirdParty/**/IOS/**.xcframework/**
 + /Source/ThirdParty/**/TVOS/**.xcframework/**
++ /Source/ThirdParty/MetalCPP/**
 - /Source/ThirdParty/**
 - /Source/**/.vs/**
 
