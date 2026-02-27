@@ -110,7 +110,7 @@ bool FPVGrowthDataLoaderElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (!Settings->GrowthAsset)
 	{
-		PCGLog::LogWarningOnGraph(NSLOCTEXT("PVPresetLoaderSettings", "MissingDataAsset", "Growth asset is not set"), InContext);
+		PCGLog::LogWarningOnGraph(NSLOCTEXT("PVGrowthDataLoaderSettings", "MissingDataAsset", "Growth asset is not set"), InContext);
 		return true;
 	}
 
