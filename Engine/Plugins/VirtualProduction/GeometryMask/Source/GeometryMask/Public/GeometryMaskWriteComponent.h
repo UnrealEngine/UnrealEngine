@@ -105,10 +105,10 @@ protected:
 	TMap<FName, TWeakObjectPtr<UPrimitiveComponent>> CachedComponentsWeak;
 
 	/** Cached primitive component to mesh name, multiple components can use same mesh data */
-	UPROPERTY(DuplicateTransient)
+	UPROPERTY(Transient, DuplicateTransient)
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FName> CachedComponents;
 
 	/** Cached mesh name to data (one entry per unique mesh) */
-	UPROPERTY(DuplicateTransient)
+	UPROPERTY(Transient, DuplicateTransient)
 	TMap<FName, FGeometryMaskBatchElementData> CachedMeshData;
 };
