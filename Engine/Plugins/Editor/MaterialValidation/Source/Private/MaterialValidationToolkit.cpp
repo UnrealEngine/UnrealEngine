@@ -1228,7 +1228,7 @@ static void UpdateMaterialInstanceTable(TSharedPtr<SMaterialInstanceTable> InTab
 	const int32 NumMaterialInstances = AssetInfo.MaterialPaths.Num();
 	for (int32 Index = 0; Index < NumMaterialInstances; ++Index)
 	{
-		Rows.Add(MakeShared<FMaterialInstanceRowData>(AssetInfo.MaterialPaths[Index], AssetInfo.MaterialAssetDatas[Index]));
+		Rows.Add(MakeShared<FMaterialInstanceRowData>(AssetInfo.MaterialPaths[Index].ToString(), AssetInfo.MaterialAssetDatas[Index]));
 	}
 
 	// Build all columns.

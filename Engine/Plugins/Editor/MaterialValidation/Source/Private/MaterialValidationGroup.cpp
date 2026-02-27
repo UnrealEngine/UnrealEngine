@@ -127,6 +127,15 @@ void UMaterialValidationGroup::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	}
 }
 
+void UMaterialValidationGroup::GetMaterialPaths(TArray<FSoftObjectPath>& OutMaterialPaths) const
+{
+	OutMaterialPaths.Empty(Materials.Num());
+	for (TPair<FString, FMaterialValidationDesc> const& It : Materials)
+	{
+		OutMaterialPaths.Add(UMaterialValidationLibrary::ResolveAssetPath(It.Key));
+	}
+}
+
 void UMaterialValidationGroup::UpdateMaterials()
 {
 	UMaterialValidationLibrary::RemoveInvalidMaterialsFromGroup(this);

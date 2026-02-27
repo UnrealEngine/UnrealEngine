@@ -34,7 +34,7 @@ struct FMaterialDatabaseAssetHierarchyInfo
 
 	/** Array of material asset paths. This includes the base UMaterial asset in the first entry, and the child UMaterialInstance assets after that. */
 	UPROPERTY(BlueprintReadOnly, Category = Material)
-	TArray<FString> MaterialPaths;
+	TArray<FSoftObjectPath> MaterialPaths;
 	/** Array of asset data info. This is synced with the MaterialPaths array. */
 	UPROPERTY()
 	TArray<FMaterialValidationAssetData_MaterialInstance> MaterialAssetDatas;
@@ -127,6 +127,15 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	static void UpdateMaterialPermutationsInGroup(UMaterialValidationGroup* InGroup);
 
 	/**
+	 * Resolve a asset path string to a FSoftObjectPath while handling asset redirectors.
+	 *
+	 * @param	InAssetPath		A asset path.
+	 *
+	 * @returns	The FSoftObjectPath of the resolved asset.
+	 */
+	static FSoftObjectPath ResolveAssetPath(FString const& InAssetPath);
+
+	/**
 	 * Get whether a material belongs to a group.
 	 * 
 	 * @param	InGroup				The group to use.
@@ -179,7 +188,7 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	 * @param	OutInfo				Returnsa an object containing all of the material instance data.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
-	static void GetMaterialHierarchyInfo(UMaterialValidationGroup const* InGroup, FString const& InBaseMaterialPath, FMaterialDatabaseAssetHierarchyInfo& OutInfo);
+	static void GetMaterialHierarchyInfo(UMaterialValidationGroup const* InGroup, FSoftObjectPath const& InBaseMaterialPath, FMaterialDatabaseAssetHierarchyInfo& OutInfo);
 
 	/**
 	 * Get all the material properties for a material hierarchy.

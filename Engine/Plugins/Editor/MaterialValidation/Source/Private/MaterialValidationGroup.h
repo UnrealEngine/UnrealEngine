@@ -41,7 +41,7 @@ struct FMaterialValidationDesc
 };
 
 /** Data Asset containing the validation setup for a group of UMaterials. */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, BlueprintType)
 class UMaterialValidationGroup : public UDataAsset
 {
 	GENERATED_BODY()
@@ -66,6 +66,10 @@ public:
 	/** Map of UMaterial asset paths to validation descriptions. Paths are FString to avoid references to the actual assets which would need managing on asset delete etc. */
 	UPROPERTY()
 	TMap<FString, FMaterialValidationDesc> Materials;
+
+	/** Get UMaterial assets resolved to FSoftObjectPaths. */
+	UFUNCTION(BlueprintPure, Category = Material)
+	void GetMaterialPaths(TArray<FSoftObjectPath>& OutMaterialPaths) const;
 
 	/** 
 	 * Add all Material assets found under the material search paths.
