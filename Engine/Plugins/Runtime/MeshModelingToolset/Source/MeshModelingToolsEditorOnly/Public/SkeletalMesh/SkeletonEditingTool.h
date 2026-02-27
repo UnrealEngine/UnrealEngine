@@ -78,12 +78,8 @@ public:
 
 	// Copy & Paste commands
 	TSharedPtr<FUICommandInfo> CopyBones;
-	TSharedPtr<FUICommandInfo> PasteBonesLocal;
-	TSharedPtr<FUICommandInfo> PasteBonesGlobal;
-	TSharedPtr<FUICommandInfo> DuplicateBones;
-	
-	UE_DEPRECATED(5.8, "Instead use PasteBonesLocal")
 	TSharedPtr<FUICommandInfo> PasteBones;
+	TSharedPtr<FUICommandInfo> DuplicateBones;
 };	
 
 /**
@@ -306,13 +302,10 @@ private:
 	UE_API void RegisterUnParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterCopyAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterPasteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	UE_API void RegisterPasteUsingGlobalTransformsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterDuplicateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSelectComponentsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSelectionFilterCyclingAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSnapAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	
-	void PerformPasteAction(const bool bUsingGlobalTransforms);
 
 	UE_API TArray<int32> GetSelectedComponents() const;
 
