@@ -2,6 +2,7 @@
 
 #include "ShaderCompilerCommonInternal.h"
 #include "HlslParserInternal.h"
+#include "ShaderParameterParser.h"
 
 
 namespace UE::ShaderCompilerCommon
@@ -236,6 +237,8 @@ int32 ProcessSpirvSpecializationConstants(
 		"--cfg-cleanup"
 	};
 
+	const bool bIsBindless = Input.IsBindlessEnabled();
+
 	// Map of resource names to hashes of spec const values to exclude the resource from
 	TMap<FString, TArray<uint32>> ExcludedResources;
 	auto DiffResourceArrays = [&](const uint32 SpecHash, const TArray<SpvReflectDescriptorBinding*>& UnspecArray, const TArray<SpvReflectDescriptorBinding*>& SpecArray)
@@ -248,6 +251,28 @@ int32 ProcessSpirvSpecializationConstants(
 				{
 					TArray<uint32>& Hashes = ExcludedResources.FindOrAdd(UnspecBinding->name);
 					Hashes.Add(SpecHash);
+				}
+			}
+		};
+
+	auto DiffBindlessResources = [&](const uint32 SpecHash, const SpvReflectBlockVariable& UnspecGlobals, const SpvReflectBlockVariable& SpecGlobals)
+		{
+			TConstArrayView<SpvReflectBlockVariable> UnspecMembers(UnspecGlobals.members, UnspecGlobals.member_count);
+			TConstArrayView<SpvReflectBlockVariable> SpecMembers(SpecGlobals.members, SpecGlobals.member_count);
+			for (const SpvReflectBlockVariable& UnspecMember : UnspecMembers)
+			{
+				const FString MemberName(UnspecMember.name);
+				FStringView AdjustedMemberName(MemberName);
+				const EShaderParameterType BindlessParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(AdjustedMemberName);
+				if (BindlessParameterType != EShaderParameterType::LooseData)
+				{
+					if (!SpecMembers.FindByPredicate([&UnspecMember](const SpvReflectBlockVariable& SpecMember) {
+						return (FCStringAnsi::Strcmp(UnspecMember.name, SpecMember.name) == 0);
+						}))
+					{
+						TArray<uint32>& Hashes = ExcludedResources.FindOrAdd(FString(AdjustedMemberName));
+						Hashes.Add(SpecHash);
+					}
 				}
 			}
 		};
@@ -292,15 +317,36 @@ int32 ProcessSpirvSpecializationConstants(
 				EvalBindings.GatherDescriptorBindings(EvalReflection);
 
 				const uint32 SpecHash = GetTypeHash(SpecValues);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.UniformBuffers, EvalBindings.UniformBuffers);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.Samplers, EvalBindings.Samplers);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.TextureSRVs, EvalBindings.TextureSRVs);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.TextureUAVs, EvalBindings.TextureUAVs);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.TBufferSRVs, EvalBindings.TBufferSRVs);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.TBufferUAVs, EvalBindings.TBufferUAVs);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.SBufferSRVs, EvalBindings.SBufferSRVs);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.SBufferUAVs, EvalBindings.SBufferUAVs);
-				DiffResourceArrays(SpecHash, UnspecializedBindings.AccelerationStructures, EvalBindings.AccelerationStructures);
+
+				if (bIsBindless)
+				{
+					const SpvReflectDescriptorBinding* const* UnspecializedGlobals = 
+						UnspecializedBindings.UniformBuffers.FindByPredicate([](const SpvReflectDescriptorBinding* Binding) {
+							return FCStringAnsi::Strcmp("$Globals", Binding->name) == 0;
+						});
+
+					SpvReflectDescriptorBinding** SpecializedGlobals =
+						EvalBindings.UniformBuffers.FindByPredicate([](SpvReflectDescriptorBinding* Binding) {
+							return FCStringAnsi::Strcmp("$Globals", Binding->name) == 0;
+						});
+
+					if (UnspecializedGlobals && SpecializedGlobals)
+					{
+						DiffBindlessResources(SpecHash, (*UnspecializedGlobals)->block, (*SpecializedGlobals)->block);
+					}
+				}
+				else
+				{
+					DiffResourceArrays(SpecHash, UnspecializedBindings.UniformBuffers, EvalBindings.UniformBuffers);
+					DiffResourceArrays(SpecHash, UnspecializedBindings.Samplers, EvalBindings.Samplers);
+					DiffResourceArrays(SpecHash, UnspecializedBindings.TextureSRVs, EvalBindings.TextureSRVs);
+					DiffResourceArrays(SpecHash, UnspecializedBindings.TextureUAVs, EvalBindings.TextureUAVs);
+					DiffResourceArrays(SpecHash, UnspecializedBindings.TBufferSRVs, EvalBindings.TBufferSRVs);
+					DiffResourceArrays(SpecHash, UnspecializedBindings.TBufferUAVs, EvalBindings.TBufferUAVs);
+					DiffResourceArrays(SpecHash, UnspecializedBindings.SBufferSRVs, EvalBindings.SBufferSRVs);
+					DiffResourceArrays(SpecHash, UnspecializedBindings.SBufferUAVs, EvalBindings.SBufferUAVs);
+					DiffResourceArrays(SpecHash, UnspecializedBindings.AccelerationStructures, EvalBindings.AccelerationStructures);
+				}
 			}
 		};
 

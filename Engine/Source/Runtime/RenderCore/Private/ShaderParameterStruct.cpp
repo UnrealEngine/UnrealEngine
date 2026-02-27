@@ -628,12 +628,21 @@ FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FSh
 
 		const uint32 SpecializationHash = GetTypeHash(Shader.GetSpecializationConstants());
 		const FShaderParameterBindings& Bindings = Shader->Bindings;
+		// Only one of the two following loops will fill ResourceExclusions (depending on if bindless is enabled)
 		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.ResourceParameters)
 		{
 			// Check if this resource should be excluded from this combination of specialization constants
 			if (RHIShader->IsExcludedFromSpecialization(Parameter.BaseIndex, SpecializationHash))
 			{
 				ResourceExclusions.Add(Parameter.BaseIndex);
+			}
+		}
+		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.BindlessResourceParameters)
+		{
+			// Check if this resource should be excluded from this combination of specialization constants
+			if (RHIShader->IsExcludedFromSpecialization(Parameter.GlobalConstantOffset, SpecializationHash))
+			{
+				ResourceExclusions.Add(Parameter.GlobalConstantOffset);
 			}
 		}
 
@@ -877,10 +886,15 @@ static void ExtractShaderParameterResources(
 	const FShaderParameterReader Reader(ParametersData);
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (int32 NumBindings = Bindings.BindlessResourceParameters.Num())
+	if (Bindings.BindlessResourceParameters.Num())
 	{
 		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.BindlessResourceParameters)
 		{
+			if (ResourceExclusions.Contains(Parameter.GlobalConstantOffset))
+			{
+				continue;
+			}
+
 			const FRHIShaderParameterResource ShaderParameterResource = ExtractShaderParameterResource(Reader, Parameter);
 			BatchedParameters.AddBindlessParameter(ShaderParameterResource);
 		}
