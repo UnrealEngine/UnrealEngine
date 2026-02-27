@@ -230,8 +230,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Status)
 	UE_API int32 GetAverageBuildTime() const;
 
-	UE_API bool IsMutableAnimInfoDebuggingEnabled() const;
-
 #if WITH_EDITOR
 	// Get the maximum size a chunk can have on a specific platform. If unspecified return MUTABLE_STREAMED_DATA_MAXCHUNKSIZE
 	UE_API uint64 GetMaxChunkSizeForPlatform(const ITargetPlatform* InTargetPlatform);

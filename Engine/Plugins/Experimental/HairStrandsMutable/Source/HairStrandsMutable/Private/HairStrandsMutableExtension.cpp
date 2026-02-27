@@ -43,32 +43,9 @@ TArray<FObjectNodeInputPin> UHairStrandsMutableExtension::GetAdditionalObjectNod
 	return Result;
 }
 
-FInstancedStruct UHairStrandsMutableExtension::GenerateExtensionInstanceData(
-	const TArray<FInputPinDataContainer>& InputPinData) const
+void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& InstanceUsage, TArray<const UObject*>& ExtensionData) const
 {
-	FInstancedStruct Result(FGroomInstanceData::StaticStruct());
-	FGroomInstanceData* InstanceData = Result.GetMutablePtr<FGroomInstanceData>();
-
-	for (const FInputPinDataContainer& Container : InputPinData)
-	{
-		if (Container.Pin.PinName == GroomsBaseNodePinName)
-		{
-			const FGroomPinData* Data = Container.Data.GetPtr<FGroomPinData>();
-			if (Data
-				&& Data->GroomAsset != nullptr)
-			{
-				InstanceData->Grooms.Add(*Data);
-			}
-		}
-	}
-
-	return Result;
-}
-
-
-void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& InstanceUsage) const
-{
-	Super::OnCustomizableObjectInstanceUsageUpdated(InstanceUsage);
+	Super::OnCustomizableObjectInstanceUsageUpdated(InstanceUsage, ExtensionData);
 	
 	UCustomizableObjectInstance* Instance = InstanceUsage.GetCustomizableObjectInstance();
 	if (!Instance)
@@ -82,20 +59,19 @@ void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCus
 		return;
 	}
 	
-	const FInstancedStruct UntypedInstanceData = Instance->GetExtensionInstanceData(this);
-	const FGroomInstanceData* InstanceData = UntypedInstanceData.GetPtr<FGroomInstanceData>();
-	if (!InstanceData)
-	{
-		return;
-	}
-
 	USceneComponent* AttachParent = InstanceUsage.GetAttachParent();
 	
 	TArray<UGroomComponent*> UpdateGroomComponents; // Grooms that must be present at the end of this update.
 
-	for (const FGroomPinData& GroomPinData : InstanceData->Grooms)
+	for (const UObject* Extension : ExtensionData)
 	{
-		if (GroomPinData.ComponentName != InstanceUsage.GetComponentName())
+		const UGroomCompiledData* GroomData = Cast<UGroomCompiledData>(Extension);
+		if (!GroomData)
+		{
+			continue;
+		}
+		
+		if (GroomData->ComponentName != InstanceUsage.GetComponentName())
 		{
 			continue;
 		}
@@ -110,12 +86,12 @@ void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCus
 				continue;
 			}
 
-			if (GroomComponent->GroomAsset == GroomPinData.GroomAsset &&
-				GroomComponent->GroomCache == GroomPinData.GroomCache &&
-				GroomComponent->BindingAsset == GroomPinData.BindingAsset &&
-				GroomComponent->PhysicsAsset == GroomPinData.PhysicsAsset &&
-				GroomComponent->AttachmentName == GroomPinData.AttachmentName &&
-				GroomComponent->OverrideMaterials == GroomPinData.OverrideMaterials)
+			if (GroomComponent->GroomAsset == GroomData->GroomAsset &&
+				GroomComponent->GroomCache == GroomData->GroomCache &&
+				GroomComponent->BindingAsset == GroomData->BindingAsset &&
+				GroomComponent->PhysicsAsset == GroomData->PhysicsAsset &&
+				GroomComponent->AttachmentName == GroomData->AttachmentName &&
+				GroomComponent->OverrideMaterials == GroomData->OverrideMaterials)
 			{
 				UpdateGroomComponents.Add(GroomComponent);
 				bAlreadyExists = true;
@@ -128,13 +104,13 @@ void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCus
 			continue;
 		}
 		
-		UGroomComponent* GroomComponent = NewObject<UGroomComponent>(AttachParent, GroomPinData.GroomComponentName);
-		GroomComponent->GroomAsset = GroomPinData.GroomAsset;
-		GroomComponent->GroomCache = GroomPinData.GroomCache;
-		GroomComponent->BindingAsset = GroomPinData.BindingAsset;
-		GroomComponent->PhysicsAsset = GroomPinData.PhysicsAsset;
-		GroomComponent->AttachmentName = GroomPinData.AttachmentName;
-		GroomComponent->OverrideMaterials = GroomPinData.OverrideMaterials;
+		UGroomComponent* GroomComponent = NewObject<UGroomComponent>(AttachParent, GroomData->GroomComponentName);
+		GroomComponent->GroomAsset = GroomData->GroomAsset;
+		GroomComponent->GroomCache = GroomData->GroomCache;
+		GroomComponent->BindingAsset = GroomData->BindingAsset;
+		GroomComponent->PhysicsAsset = GroomData->PhysicsAsset;
+		GroomComponent->AttachmentName = GroomData->AttachmentName;
+		GroomComponent->OverrideMaterials = GroomData->OverrideMaterials;
 		
 		// Work around UE-158069
 		GroomComponent->CreationMethod = EComponentCreationMethod::Instance;

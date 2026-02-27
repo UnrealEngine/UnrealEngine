@@ -46,8 +46,8 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #include "MuCO/LoadUtils.h"
+#include "AssetToolsModule.h"
 #endif
-
 
 #include "ExternalOperationProvider.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
@@ -510,115 +510,6 @@ const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> LoadModel_In
 	FUnrealMutableInputStream Stream(MemoryReader);
 	UE::Mutable::Private::FInputArchive Arch(&Stream);
 	return UE::Mutable::Private::FModel::StaticUnserialise(Arch);
-}
-
-
-void UModelResources::InitCookData(UObject& InCustomizableObject)
-{
-	const FString ObjectName = InCustomizableObject.GetName();
-
-	const int32 NumStreamedResources = StreamedResourceDataEditor.Num();
-	for (int32 Index = 0; Index < NumStreamedResources; ++Index)
-	{
-		FCustomizableObjectResourceData& ResourceData = StreamedResourceDataEditor[Index];
-
-		const FString& ContainerName = ObjectName + FString::Printf(TEXT("_SR_%d"), Index);
-
-		UCustomizableObjectResourceDataContainer* Container = FindObject<UCustomizableObjectResourceDataContainer>(&InCustomizableObject, *ContainerName);
-		if (!Container)
-		{
-			Container = NewObject<UCustomizableObjectResourceDataContainer>(
-				&InCustomizableObject,
-				FName(*ContainerName),
-				RF_Public);
-
-			Container->Data = ResourceData;
-
-			if (FCustomizableObjectAssetUserData* AUDResource = Container->Data.Data.GetMutablePtr<FCustomizableObjectAssetUserData>())
-			{
-				// Find or duplicate the AUD replacing the outer
-				UAssetUserData* SourceAssetUserData = UE::Mutable::Private::LoadObject(AUDResource->AssetUserDataEditor);
-				const FString AssetName = GetNameSafe(SourceAssetUserData);
-				check(SourceAssetUserData != nullptr);
-
-				UAssetUserData* AssetUserData = FindObject<UAssetUserData>(Container, *AssetName);
-				if (!AssetUserData)
-				{
-					// AUD may be private objects within meshes. Duplicate changing the outer to avoid including meshes into the builds.
-					AssetUserData = DuplicateObject<UAssetUserData>(SourceAssetUserData, Container, FName(*AssetName));
-				}
-
-				AUDResource->AssetUserData = AssetUserData;
-			}
-		}
-
-		StreamedResourceData.Emplace(Container);
-	}
-
-	const TArrayView<const UCustomizableObjectExtension* const> AllExtensions = ICustomizableObjectModule::Get().GetRegisteredExtensions();
-
-	const int32 NumStreamedExtensionResources = StreamedExtensionDataEditor.Num();
-	for (int32 Index = 0; Index < NumStreamedExtensionResources; ++Index)
-	{
-		const FString& ContainerName = ObjectName + FString::Printf(TEXT("_SE_%d"), Index);
-		FCustomizableObjectResourceData& ResourceData = StreamedExtensionDataEditor[Index];
-
-		UCustomizableObjectResourceDataContainer* Container = FindObject<UCustomizableObjectResourceDataContainer>(&InCustomizableObject, *ContainerName);
-		if (!Container)
-		{
-			Container = NewObject<UCustomizableObjectResourceDataContainer>(
-				&InCustomizableObject,
-				FName(*ContainerName),
-				RF_Public);
-
-			for (const UCustomizableObjectExtension* Extension : AllExtensions)
-			{
-				Extension->MovePrivateReferencesToContainer(ResourceData.Data, Container);
-			}
-
-			Container->Data = MoveTemp(ResourceData);
-		}
-
-		StreamedExtensionData.Emplace(Container);
-	}
-
-	for (FCustomizableObjectResourceData& ResourceData : AlwaysLoadedExtensionData)
-	{
-		for (const UCustomizableObjectExtension* Extension : AllExtensions)
-		{
-			Extension->MovePrivateReferencesToContainer(ResourceData.Data, &InCustomizableObject);
-		}
-	}
-	
-	for (TMap<uint32, TSoftObjectPtr<UObject>>::TIterator It = PassthroughObjects.CreateIterator(); It; ++It)
-	{
-		TSoftObjectPtr<UObject>& PassthroughObject = It->Value;
-		
-		UObject* Object = UE::Mutable::Private::LoadObject(PassthroughObject);
-		check(Object);
-		
-		const bool bDuplicate = Object->GetOuter() != &InCustomizableObject && !Object->HasAnyFlags(RF_Public);
-		if (bDuplicate)
-		{
-			UObject* DuplicatedObject = DuplicateObject(Object, &InCustomizableObject);
-
-			PassthroughObject = DuplicatedObject;
-			StolenPrivateObjects.Add(DuplicatedObject);
-
-			if (UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(DuplicatedObject))
-			{
-				for (TMap<FName, TObjectPtr<UClothConfigBase>>::TIterator ConfigIt = ClothingAsset->ClothConfigs.CreateIterator(); ConfigIt; ++ConfigIt)
-				{
-					TObjectPtr<UClothConfigBase>& ClothConfig = ConfigIt->Value;
-					
-					UClothConfigBase* DuplicatedClothConfig = DuplicateObject<UClothConfigBase>(ClothConfig, &InCustomizableObject);
-					
-					ClothConfig = DuplicatedClothConfig;
-					StolenPrivateObjects.Add(DuplicatedClothConfig);
-				}
-			}
-		}
-	}
 }
 
 
@@ -1153,14 +1044,6 @@ const TArray<TSoftObjectPtr<UCustomizableObject>>& UCustomizableObjectPrivate::G
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
 	return GetPublic()->WorkingSet;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-
-bool UCustomizableObjectPrivate::IsAssetUserDataMergeEnabled() const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
-	return GetPublic()->bEnableAssetUserDataMerge;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -3303,13 +3186,6 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->ComponentNamesPerObjectComponent;
 				Arch << ModelResources->MinLODs;
 				Arch << ModelResources->MinQualityLevelLODs;
-				
-				ModeleResData += ModelResources->StreamedResourceData.GetAllocatedSize();
-				for (FCustomizableObjectStreamedResourceData& Data : ModelResources->StreamedResourceData)
-				{
-					TSoftObjectPtr<UCustomizableObjectResourceDataContainer> PathCopy = Data.GetPath();
-					Arch << PathCopy;
-				}
 			}
 			ModeleResData += Arch.TotalSize();
 		}
@@ -3500,7 +3376,6 @@ FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data)
 	Ar << Data.SkeletalMeshLODSettings;
 	Ar << Data.Skeleton;
 	Ar << Data.ShadowPhysicsAsset;
-	Ar << Data.AssetUserDataIndices;
 
 	return Ar;
 }

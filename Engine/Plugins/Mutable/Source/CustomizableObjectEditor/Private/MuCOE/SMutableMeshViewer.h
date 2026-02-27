@@ -69,8 +69,6 @@ private:
 	/** Slate whose task is to display the skeleton found on this mesh as a slate tree view */
 	TSharedPtr<SMutableSkeletonViewer> MutableSkeletonViewer;
 
-	/** Widget-side copy of the tags in the mesh.  */
-	TArray<TSharedPtr<FString>> MeshTagList;
 	TSharedRef<ITableRow> GenerateTagRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Data backend for the widget. It represents the mesh that is being "displayed" */

@@ -263,31 +263,6 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> FMutableGraphGene
 }
 
 
-int32 FMutableCompilationContext::AddStreamedResource(UAssetUserData& AssetUserData)
-{
-	const uint32 AssetIdentifier = AssetUserData.GetUniqueID();
-
-	// Return resource index if found.
-	if (int32* ResourceIndex = StreamedResourceIndices.Find(AssetIdentifier))
-	{
-		return *ResourceIndex;
-	}
-
-	FCustomizableObjectAssetUserData ResourceData;
-	ResourceData.AssetUserDataEditor = &AssetUserData;
-
-	const int32 ResourceIndex = StreamedResourceData.Num();
-
-	FCustomizableObjectResourceData& Resource = StreamedResourceData.AddDefaulted_GetRef();
-	Resource.Type = ECOResourceDataType::AssetUserData;
-	Resource.Data.InitializeAs<FCustomizableObjectAssetUserData>(MoveTemp(ResourceData));
-
-	StreamedResourceIndices.Add({ AssetIdentifier, ResourceIndex });
-
-	return ResourceIndex;
-}
-
-
 const FGuid FMutableGraphGenerationContext::GetNodeIdUnique(const UCustomizableObjectNode* Node)
 {
 	FGuid NodeID = GetNodeIdUnchecked(Node);
@@ -1060,7 +1035,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 				{
 					if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> GeneratedNode = ExtensionNode->GenerateMutableNode(GenerationContext.ExtensionDataCompilerInterface))
 					{
-						ObjectNode->AddExtensionDataNode(GeneratedNode, TCHAR_TO_ANSI(*ExtensionInputPin.GlobalPinName.ToString()));
+						ObjectNode->AddExtensionDataNode(GeneratedNode);
 					}
 				}
 			}
@@ -1420,36 +1395,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 }
 
 
-int32 AddTagToMutableMeshUnique(UE::Mutable::Private::FMesh& MutableMesh, const FString& Tag)
-{
-	const int32 TagCount = MutableMesh.GetTagCount();
-
-	for (int32 TagIndex = TagCount - 1; TagIndex >= 0; --TagIndex)
-	{
-		if (FString(MutableMesh.GetTag(TagIndex)) == Tag)
-		{
-			return TagIndex;
-		}
-	}
-
-	MutableMesh.SetTagCount(TagCount + 1);
-	MutableMesh.SetTag(TagCount, Tag);
-
-	return TagCount;
-}
-
-FString GenerateAnimationInstanceTag(const int32 AnimBpIndex, const FName& SlotIndex)
-{
-	return FString("__AnimBP:") + FString::Printf(TEXT("%s_Slot_"), *SlotIndex.ToString()) + FString::FromInt(AnimBpIndex);
-}
-
-
-FString GenerateGameplayTag(const FString& GameplayTag)
-{
-	return FString("__AnimBPTag:") + GameplayTag;
-}
-
-
 void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& GenerationContext)
 {
 	const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
@@ -1568,18 +1513,6 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 		if (UPhysicsAsset* PhysicsAsset = RefSkeletalMesh->GetShadowPhysicsAsset())
 		{
 			Data.ShadowPhysicsAsset = PhysicsAsset;
-		}
-
-		// Asset User Data
-		if (const TArray<UAssetUserData*>* AssetUserDataArray = RefSkeletalMesh->GetAssetUserDataArray())
-		{
-			for (UAssetUserData* AssetUserData : *AssetUserDataArray)
-			{
-				if (AssetUserData)
-				{
-					Data.AssetUserDataIndices.AddUnique(GenerationContext.CompilationContext->AddStreamedResource(*AssetUserData));
-				}
-			}
 		}
 	}
 }
@@ -1766,7 +1699,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> GenerateImageCon
 
 	if (bIsReference)
 	{
-		Id = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*Texture);
+		Id = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*Texture, false);
 	}
 	else if (bIsCompileTime)
 	{

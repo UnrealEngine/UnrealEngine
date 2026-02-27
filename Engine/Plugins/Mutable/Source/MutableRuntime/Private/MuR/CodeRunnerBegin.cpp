@@ -193,24 +193,7 @@ namespace UE::Mutable::Private
 
 		ResultsString.Add(To, Value);
 	}
-
-
-	void CodeRunnerBegin::StoreExtensionData(const FCacheAddressInline& To, const TManagedPtr<const FExtensionData>& Value)
-	{
-		if (!To.At)
-		{
-			return;
-		}
-		
-		Executed.Add(To);
-
-		FStackValue StackValue;
-		StackValue.Set<TManagedPtr<const FExtensionData>>(Value);
-		Stack.Push(StackValue);
-
-		ResultsExtensionData.Add(To, Value);
-	}
-
+	
 
 	void CodeRunnerBegin::StoreNone(const FCacheAddressInline& To)
 	{
@@ -293,18 +276,7 @@ namespace UE::Mutable::Private
 		
 		return Stack.Pop().Get<TManagedPtr<const String>>();
 	}
-
-
-	TManagedPtr<const FExtensionData> CodeRunnerBegin::LoadExtensionData(const FCacheAddressInline& To)
-	{
-		if (!To.At)
-		{
-			return nullptr;	
-		}
-		
-		return Stack.Pop().Get<TManagedPtr<const FExtensionData>>();
-	}
-
+	
 
 	TManagedPtr<const FMaterial> CodeRunnerBegin::LoadMaterial(const FCacheAddressInline& To)
 	{
@@ -414,26 +386,6 @@ namespace UE::Mutable::Private
 						
 						break;
 					}
-								
-				case EDataType::ExtensionData:
-					{
-						if (Item.bEvaluate)
-						{
-							if (TManagedPtr<const FExtensionData>* Result = ResultsExtensionData.Find(Item))
-							{
-								FStackValue Value;
-								Value.Set<TManagedPtr<const FExtensionData>>(*Result);
-					
-								Stack.Push(Value);
-							}
-							else
-							{
-								bExecute = true;
-							}
-						}
-
-						break;
-					}
 
 				case EDataType::Scalar:
 					{
@@ -463,6 +415,7 @@ namespace UE::Mutable::Private
 						break;
 					}
 					
+				case EDataType::ExtensionData:
 				case EDataType::Color:		
 				case EDataType::Projector:	
 				case EDataType::Mesh:		
@@ -567,10 +520,6 @@ namespace UE::Mutable::Private
 									StoreInstance(Item, LoadInstance(Item.CustomState));
 									break;
 
-								case EDataType::ExtensionData:
-									StoreExtensionData(Item, LoadExtensionData(Item.CustomState));
-									break;
-							
 								case EDataType::Scalar:		
 									StoreFloat(Item, LoadFloat(Item.CustomState));
 									break;
@@ -579,6 +528,7 @@ namespace UE::Mutable::Private
 									StoreMaterial(Item, LoadMaterial(Item.CustomState));
 									break;
 
+								case EDataType::ExtensionData:
 								case EDataType::Color:		
 								case EDataType::Projector:	
 								case EDataType::Mesh:		
@@ -663,11 +613,7 @@ namespace UE::Mutable::Private
 									case EDataType::String:
 										StoreString(Item, nullptr);
 										break;
-								
-									case EDataType::ExtensionData:
-										StoreExtensionData(Item, MakeManaged<FExtensionData>());
-										break;
-
+									
 									case EDataType::Scalar:
 										StoreFloat(Item, 0.0f);
 										break;
@@ -676,6 +622,7 @@ namespace UE::Mutable::Private
 										StoreMaterial(Item, MakeManaged<const FMaterial>());
 										break;
 									
+									case EDataType::ExtensionData:
 									case EDataType::Color:			
 									case EDataType::Projector:		
 									case EDataType::Mesh:			
@@ -778,10 +725,6 @@ namespace UE::Mutable::Private
 									StoreString(Item, LoadString(Item.CustomState));
 									break;
 								
-								case EDataType::ExtensionData:
-									StoreExtensionData(Item, LoadExtensionData(Item.CustomState));
-									break;
-
 								case EDataType::Scalar:
 									StoreFloat(Item, LoadFloat(Item.CustomState));
 									break;
@@ -790,6 +733,7 @@ namespace UE::Mutable::Private
 									StoreMaterial(Item, LoadMaterial(Item.CustomState));
 									break;
 
+								case EDataType::ExtensionData:
 								case EDataType::Color:
 								case EDataType::Projector:
 								case EDataType::Mesh:
@@ -1384,15 +1328,6 @@ namespace UE::Mutable::Private
 							{
 								Instance = MakeManaged<FInstance>();
 							}
-							
-							if (TManagedPtr<const FExtensionData> ExtensionData = LoadExtensionData(Args.ExtensionData))
-							{
-								const OP::ADDRESS NameAddress = Args.ExtensionDataName;
-								check(NameAddress < (uint32)Program.ConstantStrings.Num());
-								const FString& NameString = Program.ConstantStrings[NameAddress];
-
-								Instance->SetExtensionData(ExtensionData.ToStrongRef(), FName(NameString));
-							}
 
 							StoreInstance(Item, Instance);
 							break;
@@ -1753,15 +1688,9 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+					OP::ExternalDataConstantArgs Args = Program.GetOpArgs<OP::ExternalDataConstantArgs>(Item.At);
+					PassthroughObjectLoader->Add<UObject>(Args.ExternalObjectId);
 
-					// Assume the ROM has been loaded previously
-					TManagedPtr<const FExtensionData> SourceConst;
-					Program.GetExtensionDataConstant(Args.value, SourceConst);
-
-					check(SourceConst);
-					
-					StoreExtensionData(Item, SourceConst);
 					break;
 				}
 
@@ -1901,7 +1830,7 @@ namespace UE::Mutable::Private
 
 					OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
 					PassthroughObjectLoader->Add<UMaterialInterface>(Args.ClothID);
-
+					
 					StoreNone(Item);
 					break;
 				}
@@ -2225,7 +2154,7 @@ namespace UE::Mutable::Private
 					const OP::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<OP::MeshAddMetadataArgs>(Item.At);
 					PushOp(FScheduledOpInline(OpArgs.Source, Item));
 
-if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
+					if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
 					{
 						PassthroughObjectLoader->Add<USkeleton>(OpArgs.SkeletonId);
 					}
@@ -2236,30 +2165,48 @@ if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
 						PassthroughObjectLoader->Add<UPhysicsAsset>(OpArgs.PhysicsAssetId);
 					}
 
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
-						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.AdditionalPhysicsAssetsIds.ListAddress))
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList))
 					{
-						const TArray<uint32>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AdditionalPhysicsAssetsIds.ListAddress];
+						const TArray<PASSTHROUGH_ID>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AdditionalPhysicsAssetsIds.ListAddress];
 						
 						for (uint32 PassthroughId : ConstantPassthroughIdList)
 						{
-							if (PassthroughId != PASSTHROUGH_ID_INVALID)
-							{
-								PassthroughObjectLoader->Add<UPhysicsAsset>(PassthroughId);
-							}
+							PassthroughObjectLoader->Add<UPhysicsAsset>(PassthroughId);
 						}
 					}
 					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAdditionalPhysicsAsset))
 					{
-						PassthroughObjectLoader->Add<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughID);
+						PassthroughObjectLoader->Add<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId);
 					}
-					else
+
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAssetUserDataList))
 					{
-						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList));
+						const TArray<PASSTHROUGH_ID>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AssetUserDataIds.ListAddress];
+						
+						for (uint32 PassthroughId : ConstantPassthroughIdList)
+						{
+							PassthroughObjectLoader->Add<UAssetUserData>(PassthroughId);
+						}
 					}
-
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAssetUserData))
+					{
+						PassthroughObjectLoader->Add<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId);
+					}
 					
-
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAnimationSlotList))
+					{
+						const TArray<PASSTHROUGH_ID>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AnimInstances.ListAddress];
+						
+						for (uint32 PassthroughId : ConstantPassthroughIdList)
+						{
+							PassthroughObjectLoader->Add<UAnimInstance>(PassthroughId);
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAnimationSlots))
+					{
+						PassthroughObjectLoader->Add<UAnimInstance>(OpArgs.AnimInstances.PassthroughId);
+					}
+					
 					StoreNone(Item);
 					break;
 				}

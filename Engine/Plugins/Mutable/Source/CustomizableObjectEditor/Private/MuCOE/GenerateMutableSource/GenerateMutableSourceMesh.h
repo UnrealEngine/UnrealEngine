@@ -62,24 +62,26 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertStaticMesh
  * @param Source. Mesh data required to generate the mutable mesh
  * @param LODIndexConnected LOD which the pin is connected to.
  * @param SectionIndexConnected Section which the pin is connected to.
- * @param MeshUniqueTags
  * @param GenerationContext
  * @param CurrentNode The node being compiled, can be a skeletal mesh or a table node.
  * @param bOnlyConnectedLOD
  * @return Mutable Mesh. Nullptr if there has been an error. Empty mesh if the Skeletal Mesh does not contain the requested LOD + Section. */
-UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(FMutableSourceMeshData& Source,
-                                int32 LODIndexConnected, int32 SectionIndexConnected,
-                                const FString& MeshUniqueTags, 
-                                FMutableGraphGenerationContext& GenerationContext, 
-								const UCustomizableObjectNode* CurrentNode,
-								const bool bOnlyConnectedLOD);
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(
+	FMutableSourceMeshData& Source,
+	int32 LODIndexConnected,
+	int32 SectionIndexConnected,
+	FMutableGraphGenerationContext & GenerationContext, 
+	const UCustomizableObjectNode* CurrentNode,
+	const bool bOnlyConnectedLOD);
+
 
 /** */
-UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableStaticMesh(TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
-	int32 LODIndex, int32 SectionIndex, const FString& MeshUniqueTags,
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableStaticMesh(
+	TSoftObjectPtr<UStreamableRenderAsset> Mesh,
+	int32 LODIndex, 
+	int32 SectionIndex,
 	FMutableGraphGenerationContext& GenerationContext,
-	const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh,
-	bool bIsPassthrough);
+	const UCustomizableObjectNode* CurrentNode);
 
 
 UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, const FString& MorphTargetName,

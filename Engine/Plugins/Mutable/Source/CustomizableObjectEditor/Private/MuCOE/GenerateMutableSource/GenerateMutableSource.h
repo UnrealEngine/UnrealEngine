@@ -519,10 +519,6 @@ struct FMutableCompilationContext
 
 	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysicsAssetsInfo;
 
-	/** Resource Data constants */
-	TMap<uint32, int32> StreamedResourceIndices;
-	TArray<FCustomizableObjectResourceData> StreamedResourceData;
-
 	/** Data used for SkinWeightProfiles reconstruction. */
 	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
 
@@ -565,11 +561,6 @@ public:
 
 	/** */
 	uint32 GetSkinWeightProfileIdUnique(const FName ProfileName);
-
-	/** Adds a streamed resource of type AssetUserData.
-	 * Returns resource index in the array of streamed resources. */
-	int32 AddStreamedResource(UAssetUserData& AssetUserData);
-
 };
 
 
@@ -727,22 +718,27 @@ struct FMutableGraphGenerationContext
 			/** Flag used to generate this mesh. Bit mask of EMutableMeshConversionFlags */
 			EMutableMeshConversionFlags Flags = EMutableMeshConversionFlags::None;
 
-			/** Tags added at the UE level that go through the Mutable core and are merged in the generated mesh.
-			 *  Only add the tags that make the mesh unique and require it not to be cached together with the 
-			 *  same exact mesh but with different tags.
-			*/
-			FString Tags;
-
 			/**
 			* SkeletalMeshNode is needed to disambiguate realtime morph selection from different nodes.
 			* TODO: Consider using the actual selection.
 			*/
 			const UCustomizableObjectNode* SkeletalMeshNode = nullptr;
 
+			FGameplayTagContainer GameplayTags;
+			FName AnimBPSlotName;
+			TSoftClassPtr<UAnimInstance> AnimInstance;
+
 			bool operator==( const FKey& OtherKey ) const
 			{
-				return Mesh == OtherKey.Mesh && LOD == OtherKey.LOD && CurrentLOD == OtherKey.CurrentLOD && MaterialIndex == OtherKey.MaterialIndex
-					&& Flags == OtherKey.Flags && Tags == OtherKey.Tags && SkeletalMeshNode == OtherKey.SkeletalMeshNode;
+				return Mesh == OtherKey.Mesh &&
+					LOD == OtherKey.LOD && 
+					CurrentLOD == OtherKey.CurrentLOD &&
+					MaterialIndex == OtherKey.MaterialIndex &&
+					Flags == OtherKey.Flags &&
+					GameplayTags == OtherKey.GameplayTags &&
+					AnimBPSlotName == OtherKey.AnimBPSlotName &&
+					AnimInstance == OtherKey.AnimInstance &&
+					SkeletalMeshNode == OtherKey.SkeletalMeshNode;
 			}
 		};
 
@@ -898,14 +894,11 @@ struct FMutableGraphGenerationContext
 	// Current material parameter id to find the corresponding column in a mutable table
 	FString CurrentMaterialParameterId;
 
-
 	// Material to SharedSurfaceId
 	TMap<FSharedSurfaceKey, FGuid> SurfaceGuids;
 
 	/** Extension Data constants are collected here */
 	FExtensionDataCompilerInterface ExtensionDataCompilerInterface;
-	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
-	TArray<FCustomizableObjectResourceData> StreamedExtensionData;
 
 	/** Map to relate a Composite Data Table Row and its original DataTable */
 	TMap<UDataTable*,TMap<FName, TArray<UDataTable*>>> CompositeDataTableRowToOriginalDataTableMap;
@@ -1005,15 +998,6 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, UE::Mutable::Private::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform);
 
-
-/** Adds Tag to MutableMesh uniquely, returns the index were the tag has been inserted or the index where an intance of the tag has been found */
-int32 AddTagToMutableMeshUnique(UE::Mutable::Private::FMesh& MutableMesh, const FString& Tag);
-
-// Generates the tag for an animation instance
-FString GenerateAnimationInstanceTag(const int32 AnimInstanceIndex, const FName& SlotIndex);
-
-
-FString GenerateGameplayTag(const FString& GameplayTag);
 
 uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCONodeSkeletalMeshSectionBase* Material, const UE::Mutable::Private::FParameterKey& ImageKey);
 

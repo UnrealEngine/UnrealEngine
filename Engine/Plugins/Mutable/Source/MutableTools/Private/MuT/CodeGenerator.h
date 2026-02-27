@@ -378,6 +378,7 @@ namespace UE::Mutable::Private
 			UE::FMutex Mutex;
 			TSet<uint32> Map;
 		};
+    	
 		FUniqueMeshIds UniqueMeshIds;
 
 		/** Any task accessing GenerateMeshConstantState should run in this pipe. */
@@ -416,7 +417,6 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOp> Condition;
 			Ptr<ASTOp> ExtensionDataOp;
-			FString ExtensionDataName;
 		};
 
 		TArray<FConditionalExtensionDataOp> ConditionalExtensionDataOps;

@@ -25,15 +25,6 @@ UCustomizableSkeletalComponentPrivate::UCustomizableSkeletalComponentPrivate()
 }
 
 
-void UCustomizableSkeletalComponentPrivate::Callbacks() const
-{
-	if (InstanceUsage)
-	{
-		InstanceUsage->GetPrivate()->Callbacks();
-	}
-}
-
-
 USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetSkeletalMesh() const
 {
 	if (InstanceUsage)

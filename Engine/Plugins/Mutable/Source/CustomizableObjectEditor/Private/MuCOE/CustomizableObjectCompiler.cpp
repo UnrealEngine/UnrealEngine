@@ -1026,9 +1026,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->bCompiledWithHDTextureCompression = CurrentOptions.TextureCompression == ECustomizableObjectTextureCompression::HighQuality;
 
-		ModelResources->AlwaysLoadedExtensionData = MoveTemp(GenerationContext.AlwaysLoadedExtensionData);
-		ModelResources->StreamedExtensionDataEditor = MoveTemp(GenerationContext.StreamedExtensionData);
-
 #if WITH_EDITORONLY_DATA
 		// Cache the tables that are used by more than one param so that CompileOnlySelected can work properly
 		ModelResources->TableToParamNames = MoveTemp(GenerationContext.TableToParamNames);
@@ -1412,11 +1409,6 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 		{
 			PlatformData->ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
 
-			if (CurrentOptions.bIsCooking)
-			{
-				PlatformData->ModelResources->InitCookData(*CurrentObject);
-			}
-
 			FMemoryReaderView ModelStreamablesReader(DDCHeapMemory->ModelStreamablesBytesDDC.GetView());
 			PlatformData->ModelStreamableBulkData = LoadModelStreamableBulk_Internal(ModelStreamablesReader);
 			PlatformData->ModelStreamableBulkData->bIsStoredInDDC = true;
@@ -1670,6 +1662,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		TObjectPtr<UModelResources> ModelResources = PlatformData->ModelResources.Get();
 
 		ModelResources->PassthroughObjects = MoveTemp(CompilationContext->PassthroughObjectFactory.GetAll());
+		ModelResources->DuplicateObjects = MoveTemp(CompilationContext->PassthroughObjectFactory.GetDuplicate());
 
 		ModelResources->ExternalOperations = MoveTemp(CompileTask->ExternalOperations);
 
@@ -1682,8 +1675,6 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(CompilationContext->AnimBpOverridePhysicsAssetsInfo);
 		
 		ModelResources->SkinWeightProfilesInfo = MoveTemp(CompilationContext->SkinWeightProfilesInfo);
-
-		ModelResources->StreamedResourceDataEditor = MoveTemp(CompilationContext->StreamedResourceData);
 
 		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = PlatformData->ModelStreamableBulkData;
 		
@@ -1722,8 +1713,6 @@ void FCustomizableObjectCompiler::FinishSavingDerivedDataTask()
 
 		UE::Mutable::Private::FMutableCachedPlatformData& Data = CurrentObject->GetPrivate()->CachedPlatformsData.Add(PlatformName);
 		Data = MoveTemp(*PlatformData.Get());
-
-		Data.ModelResources->InitCookData(*CurrentObject);
 	}
 
 	// Order matters

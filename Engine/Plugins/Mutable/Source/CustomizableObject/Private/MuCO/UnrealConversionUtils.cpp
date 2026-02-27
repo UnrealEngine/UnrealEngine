@@ -1549,8 +1549,6 @@ namespace UnrealConversionUtils
 					return;
 				}
 					
-				Result->SkeletalMeshes.AddUnique(SkeletalMesh);
-
 				const FSkelMeshRenderSection& Section = Context->OriginalLOD->RenderSections[SectionIndex];
 				
 				const bool bIgnoreSkinning = EnumHasAnyFlags(ConversionFlags, EMutableMeshConversionFlags::IgnoreSkinning);
@@ -1959,6 +1957,12 @@ namespace UnrealConversionUtils
 						Result->ClothSections[0].Data.SetNumUninitialized(NumVertices);
 						FMemory::Memcpy(Result->ClothSections[0].Data.GetData(), &ClothVertexBuffer.MappingData(SectionClothIndexMapping.BaseVertexIndex), NumVertices * sizeof(FMeshToMeshVertData));
 					}	
+				}
+					
+				// Asset User Data
+				for (UAssetUserData* AssetUserData : *SkeletalMesh->GetAssetUserDataArray())
+				{
+					Result->AssetUserData.Add(AssetUserData);
 				}
 			},
 			ConversionTask);

@@ -18,10 +18,7 @@ namespace UE::Mutable::Private
 	class ASTOpConstantExtensionData final : public ASTOp
 	{
 	public:
-
-		TManagedPtr<const FExtensionData> Value;
-
-	public:
+		PASSTHROUGH_ID ExtensionDataId = PASSTHROUGH_ID_INVALID;
 
 		// ASTOp interface
 		EOpType GetOpType() const override { return EOpType::ED_CONSTANT; }

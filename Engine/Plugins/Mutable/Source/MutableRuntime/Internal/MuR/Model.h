@@ -156,36 +156,6 @@ namespace UE::Mutable::Private
 	static_assert(sizeof(FMeshContentRange) == sizeof(uint32)*2);
 	MUTABLE_DEFINE_POD_SERIALISABLE(FMeshContentRange);
 
-	struct FExtensionDataConstant
-	{
-		// This should always be valid, but if the state is Unloaded it won't be usable.
-		//
-		// Avoid storing references to this Data in Memory while the state is Unloaded.
-		TManagedPtr<const FExtensionData> Data;
-
-		enum class ELoadState : uint8
-		{
-			Invalid,
-			Unloaded,
-			FailedToLoad,
-			CurrentlyLoaded,
-			AlwaysLoaded
-		};
-
-		void Serialise(FOutputArchive& Arch) const
-		{
-			Arch << Data;
-		}
-		
-		void Unserialise(FInputArchive& Arch)
-		{
-			Arch >> Data;
-
-			check(Data);
-			check(Data->Origin == FExtensionData::EOrigin::ConstantAlwaysLoaded || Data->Origin == FExtensionData::EOrigin::ConstantStreamed);
-		}
-	};
-
     //!
     struct FProgram
     {
@@ -271,9 +241,6 @@ namespace UE::Mutable::Private
 		*/
 		TArray<TManagedPtr<const FMesh>> ConstantMeshesPermanent;
     	
-		/** Constant FExtensionData */
-		TArray<FExtensionDataConstant> ConstantExtensionData;
-
         /** Constant string data */
 		TArray<FString> ConstantStrings;
 
@@ -380,7 +347,7 @@ namespace UE::Mutable::Private
 
         UE_API uint32 AddConstant(const FMeshSocket& Socket);
 
-        UE_API OP::LIST_UINT32_ADDRESS AddConstant(const TArray<FMeshSocket>& Sockets);
+        UE_API OP::CONSTANT_LIST_UINT32_INDEX AddConstant(const TArray<FMeshSocket>& Sockets);
     	
         UE_API OP::CONSTANT_STRING_INDEX AddConstant(const FString& Str);
     	
@@ -404,9 +371,7 @@ namespace UE::Mutable::Private
     	
         UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
 #endif //WITH_EDITOR
-
-		void GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const;
-
+    	
         UE_API EOpType GetOpType(OP::ADDRESS At) const;
     	
         template<typename ARGS>
@@ -892,9 +857,10 @@ namespace UE::Mutable::Private
 						Result->ClothSections.SetNum(MetaDataMesh->Surfaces.Num());
 					}
 
-					Result->Tags = MetaDataMesh->Tags; 
+					Result->GameplayTags = MetaDataMesh->GameplayTags; 
 					Result->SkeletonObjects = MetaDataMesh->SkeletonObjects;
-					Result->StreamedResources = MetaDataMesh->StreamedResources; 
+					Result->AssetUserData = MetaDataMesh->AssetUserData; 
+					Result->AnimationSlots = MetaDataMesh->AnimationSlots; 
 					Result->Morph = MetaDataMesh->Morph;
 				}
 			}

@@ -28,6 +28,7 @@
 
 #define UE_API MUTABLERUNTIME_API
 
+class UAnimInstance;
 class FString;
 class USkeletalMesh;
 class UPhysicsAsset;
@@ -227,7 +228,7 @@ namespace UE::Mutable::Private
 		WithSkeleton = 1 << 3,
 		WithPhysicsBody = 1 << 4,
 		WithFaceGroups = 1 << 5,
-		WithTags = 1 << 6,
+		WithGameplayTags = 1 << 6,
 		WithVertexBuffers = 1 << 7,
 		WithIndexBuffers = 1 << 8,
 		WithSockets = 1 << 9,
@@ -237,10 +238,11 @@ namespace UE::Mutable::Private
 		WithBoneMap = 1 << 13,
 		WithSkeletonIDs = 1 << 14,
 		WithAdditionalPhysics = 1 << 15,
-		WithStreamedResources = 1 << 16,
+		WithAssetUserData = 1 << 16,
 		WithMorphData = 1 << 17,
 		WithMorphMetaData = 1 << 18,
 		WithClothData = 1 << 19,
+		WithAnimSlots = 1 << 20,
 
 		AllFlags = 0xFFFFFFFF
 	};
@@ -404,30 +406,7 @@ namespace UE::Mutable::Private
 		UE_API int32 AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
 		UE_API TManagedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
 		//int32 GetAdditionalPhysicsBodyExternalId(int32 I) const;
-
-        //! \}
-
-        //! \name Tags
-        //! \{
-
-        //!
-        UE_API void SetTagCount( int32 Count );
-
-        //!
-        UE_API int32 GetTagCount() const;
-
-        //!
-        UE_API const FString& GetTag( int32 TagIndex ) const;
-
-        //!
-        UE_API void SetTag( int32 TagIndex, const FString& Name );
-
-		//!
-		UE_API void AddStreamedResource(uint64 ResourceId);
-
-		//!
-		UE_API const TArray<uint64>& GetStreamedResources() const;
-
+    	
 		//!
 		UE_API int32 FindBonePoseByBoneIndex(int32 Index) const;
 		
@@ -476,9 +455,6 @@ namespace UE::Mutable::Private
 		 * It should be reset after any operation that modifies the format.
 		 */
 		mutable EMeshFlags Flags = EMeshFlags::None;
-
-		/** Skeletal Meshes involved in the generation of the mesh. Meshes from Mesh Parameters.*/
-		TArray<TStrongObjectPtr<USkeletalMesh>> SkeletalMeshes;
 
 		/** Passthrough Id or TStrongObjectPtr. */
 		TPassthroughObjectPtr<USkeletalMesh> PassthroughObject; // TODO GMT It should not be a TPassthroughObject but instead directly UObject.
@@ -533,10 +509,11 @@ namespace UE::Mutable::Private
 		 */
 		TArray<TManagedPtr<const FLayout>> Layouts;		
 
-		TArray<FString> Tags;
+		TArray<FName> GameplayTags;
 
-		/** Opaque handle to external resources. */
-		TArray<uint64> StreamedResources;
+		TArray<TPassthroughObjectPtr<UAssetUserData>> AssetUserData;
+		
+    	TArray<TPair<FName, TPassthroughObjectPtr<UClass>>> AnimationSlots;
 
 		struct FBonePose
 		{
@@ -612,9 +589,10 @@ namespace UE::Mutable::Private
 					bEqual = false;
 				}
 			}
-			if (bEqual) bEqual = (StreamedResources == Other.StreamedResources);
+			if (bEqual) bEqual = (AssetUserData == Other.AssetUserData);
+			if (bEqual) bEqual = (AnimationSlots == Other.AnimationSlots);
 			if (bEqual) bEqual = (Surfaces == Other.Surfaces);
-			if (bEqual) bEqual = (Tags == Other.Tags);
+			if (bEqual) bEqual = (GameplayTags == Other.GameplayTags);
 			if (bEqual) bEqual = (SkeletonObjects == Other.SkeletonObjects);
 
 			for (int32 i = 0; bEqual && i < Layouts.Num(); ++i)

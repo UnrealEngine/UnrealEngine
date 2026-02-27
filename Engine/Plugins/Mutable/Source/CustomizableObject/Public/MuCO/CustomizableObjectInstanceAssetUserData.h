@@ -4,6 +4,7 @@
 
 #include "Engine/AssetUserData.h"
 #include "GameplayTagContainer.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "CustomizableObjectInstanceAssetUserData.generated.h"
 
@@ -15,10 +16,10 @@ struct FCustomizableObjectAnimationSlot
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadWrite, Category = CustomizableObjectInstance)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	FName Name;
 
-	UPROPERTY(BlueprintReadWrite, Category = CustomizableObjectInstance)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	TSoftClassPtr<UAnimInstance> AnimInstance;
 };
 
@@ -32,21 +33,15 @@ class UCustomizableObjectInstanceUserData : public UAssetUserData
 public:
 	/** Return the list of tags for this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	const FGameplayTagContainer& GetAnimationGameplayTags() const
-	{
-		return AnimationGameplayTag;
-	};
+	CUSTOMIZABLEOBJECT_API const FGameplayTagContainer& GetAnimationGameplayTags() const;
 
 	/** Sets the list of tags for this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	void SetAnimationGameplayTags(const FGameplayTagContainer& InstanceTags)
-	{
-		AnimationGameplayTag = InstanceTags;
-	};
+	CUSTOMIZABLEOBJECT_API void SetAnimationGameplayTags(const FGameplayTagContainer& InstanceTags);
 	
-	UPROPERTY(BlueprintReadWrite, Category = CustomizableObjectInstance)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	FGameplayTagContainer AnimationGameplayTag;
 
-	UPROPERTY(BlueprintReadWrite, Category = CustomizableObjectInstance)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = CustomizableObjectInstance)
 	TArray<FCustomizableObjectAnimationSlot> AnimationSlots;
 };

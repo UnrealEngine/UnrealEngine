@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MuCO/CustomizableObjectExtension.h"
+#include "MuR/ExtensionData.h"
 
 #include "HairStrandsMutableExtension.generated.h"
 
@@ -52,14 +53,43 @@ public:
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
-USTRUCT()
-struct HAIRSTRANDSMUTABLE_API FGroomInstanceData
+UCLASS()
+class UGroomCompiledData : public UObject
 {
 	GENERATED_BODY()
-
+	
 public:
-	UPROPERTY()
-	TArray<FGroomPinData> Grooms;
+	/** Name of the mesh component this groom will be attached to */
+	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	FName ComponentName;
+
+	/** The groom asset to use. See UGroomComponent::GroomAsset. */
+	UPROPERTY(EditAnywhere, Category = Groom)
+	TObjectPtr<UGroomAsset> GroomAsset;
+
+	/** See UGroomComponent::GroomCache. */
+	UPROPERTY(EditAnywhere, Category = GroomCache, meta = (EditCondition = "BindingAsset == nullptr"))
+	TObjectPtr<UGroomCache> GroomCache;
+
+	/** See UGroomComponent::BindingAsset. */
+	UPROPERTY(EditAnywhere, Category = Groom, meta = (EditCondition = "GroomCache == nullptr"))
+	TObjectPtr<UGroomBindingAsset> BindingAsset;
+
+	/** See UGroomComponent::PhysicsAsset. */
+	UPROPERTY(EditAnywhere, Category = Simulation)
+	TObjectPtr<UPhysicsAsset> PhysicsAsset;
+
+	/** See UGroomComponent::AttachmentName. */
+	UPROPERTY(EditAnywhere, Category = Groom)
+	FString AttachmentName;
+
+	/** Name of the created groom component */
+	UPROPERTY(EditAnywhere, Category = Groom)
+	FName GroomComponentName;
+
+	/** See UMeshComponent::OverrideMaterials. */
+	UPROPERTY(EditAnywhere, Category = Rendering)
+	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
 /**
@@ -75,8 +105,7 @@ public:
 	/** UCustomizableObjectExtension interface */
 	virtual TArray<FCustomizableObjectPinType> GetPinTypes() const override;
 	virtual TArray<FObjectNodeInputPin> GetAdditionalObjectNodePins() const override;
-	virtual FInstancedStruct GenerateExtensionInstanceData(const TArray<FInputPinDataContainer>& InputPinData) const override;
-	virtual void OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& Usage) const override;
+	virtual void OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& Usage, TArray<const UObject*>& ExtensionData) const override;
 	virtual void OnCustomizableObjectInstanceUsageDiscarded(UCustomizableObjectInstanceUsage& Usage) const override;
 
 	HAIRSTRANDSMUTABLE_API static const FName GroomPinType;

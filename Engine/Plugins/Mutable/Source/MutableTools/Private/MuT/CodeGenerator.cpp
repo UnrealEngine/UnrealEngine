@@ -1488,19 +1488,16 @@ namespace UE::Mutable::Private
 		}
 
 		// Add an ASTOpAddExtensionData for each connected ExtensionData node
-		for (const NodeObjectNew::FNamedExtensionDataNode& NamedNode : InNode->ExtensionDataNodes)
+		for (const Ptr<NodeExtensionData>& Node : InNode->ExtensionDataNodes)
 		{
-			if (!NamedNode.Node.get())
+			if (!Node.get())
 			{
 				// No node connected
 				continue;
 			}
 
-			// Name must be valid
-			check(NamedNode.Name.Len() > 0);
-
 			FExtensionDataGenerationResult ChildResult;
-			GenerateExtensionData(ChildResult, Options, NamedNode.Node);
+			GenerateExtensionData(ChildResult, Options, Node);
 
 			if (!ChildResult.Op.get())
 			{
@@ -1511,7 +1508,6 @@ namespace UE::Mutable::Private
 			FConditionalExtensionDataOp& SavedOp = ConditionalExtensionDataOps.AddDefaulted_GetRef();
 			SavedOp.Condition = Options.CurrentObjectCondition;
 			SavedOp.ExtensionDataOp = ChildResult.Op;
-			SavedOp.ExtensionDataName = NamedNode.Name;
 		}
 
 		Ptr<ASTOp> RootOp = LastCompOp;
@@ -1523,7 +1519,6 @@ namespace UE::Mutable::Private
 				Ptr<ASTOpAddExtensionData> ExtensionPinOp = new ASTOpAddExtensionData();
 				ExtensionPinOp->Instance = ASTChild(ExtensionPinOp, RootOp);
 				ExtensionPinOp->ExtensionData = ASTChild(ExtensionPinOp, SavedOp.ExtensionDataOp);
-				ExtensionPinOp->ExtensionDataName = SavedOp.ExtensionDataName;
 
 				if (SavedOp.Condition.get())
 				{

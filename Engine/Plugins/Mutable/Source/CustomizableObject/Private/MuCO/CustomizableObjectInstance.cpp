@@ -44,8 +44,6 @@
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCO/CustomizableObjectResourceData.h"
-#include "MuCO/CustomizableObjectStreamedResourceData.h"
 #include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCO/LoadUtils.h"
 #include "Serialization/BulkData.h"
@@ -110,43 +108,6 @@ UTexture2D* CreateTexture(const FName& TextureName)
 }
 
 
-void AddComponentAnimBPData(FCustomizableInstanceComponentData& ComponentData, UCustomizableInstancePrivate* InstancePrivate, TArray<FSoftObjectPath>& AssetsToStream, const FCustomizableObjectAnimationSlot& AnimSlot, const TSharedRef<FUpdateContextPrivate>& Context)
-{
-	check(InstancePrivate);
-
-	if (!AnimSlot.AnimInstance.IsNull())
-	{
-		const TSoftClassPtr<UAnimInstance>* FoundAnimBpSlot = ComponentData.AnimSlotToBP.Find(AnimSlot.Name);
-		bool bIsSameAnimBp = FoundAnimBpSlot && AnimSlot.AnimInstance == *FoundAnimBpSlot;
-		if (!FoundAnimBpSlot)
-		{
-			ComponentData.AnimSlotToBP.Add(AnimSlot.Name, AnimSlot.AnimInstance);
-
-			if (AnimSlot.AnimInstance.Get())
-			{
-				InstancePrivate->GatheredAnimBPs.Add(AnimSlot.AnimInstance.Get());
-			}
-			else
-			{
-				AssetsToStream.AddUnique(AnimSlot.AnimInstance.ToSoftObjectPath());
-			}
-		}
-		else if (!bIsSameAnimBp)
-		{
-			// Two submeshes should not have the same animation slot index
-			Context->UpdateResult = EUpdateResult::Warning;
-
-			FString WarningMessage = FString::Printf(TEXT("Two submeshes have the same anim slot index [%s] in a Mutable Instance."), *AnimSlot.Name.ToString());
-			UE_LOG(LogMutable, Warning, TEXT("%s"), *WarningMessage);
-#if WITH_EDITOR
-			FMessageLog MessageLog("Mutable");
-			MessageLog.Notify(FText::FromString(WarningMessage), EMessageSeverity::Warning, true);
-#endif
-		}
-	}
-}
-
-
 void UCustomizableInstancePrivate::InvalidateGeneratedData()
 {
 	SkeletalMeshStatus = ESkeletalMeshStatus::NotGenerated;
@@ -159,19 +120,6 @@ void UCustomizableInstancePrivate::InvalidateGeneratedData()
 	CommittedDescriptorHash = {};
 
 	ComponentsData.Empty();
-}
-
-
-void UCustomizableInstancePrivate::InitCustomizableObjectData(const UCustomizableObject* InCustomizableObject)
-{
-	InvalidateGeneratedData();
-
-	if (!InCustomizableObject || !InCustomizableObject->IsCompiled())
-	{
-		return;
-	}
-	
-	ExtensionInstanceData.Empty();
 }
 
 
@@ -216,7 +164,7 @@ void UCustomizableInstancePrivate::SetDescriptor(const FCustomizableObjectInstan
 
 	if (bCustomizableObjectChanged)
 	{
-		InitCustomizableObjectData(InCustomizableObject);
+		InvalidateGeneratedData();
 	}
 }
 
@@ -249,7 +197,7 @@ void UCustomizableInstancePrivate::PostDuplicate(bool bDuplicateForPIE)
 void UCustomizableInstancePrivate::OnPostCompile()
 {
 	GetDescriptor().ReloadParameters();
-	InitCustomizableObjectData(GetPublic()->GetCustomizableObject());
+	InvalidateGeneratedData();
 }
 
 
@@ -451,7 +399,7 @@ void UCustomizableObjectInstance::PostLoad()
 	// Skip the cost of ReloadParameters in the cook commandlet; it will be reloaded during PreSave. For cooked runtime
 	// and editor UI, reload on load because it will not otherwise reload unless the CustomizableObject recompiles.
 	Descriptor.ReloadParameters();
-	PrivateData->InitCustomizableObjectData(GetCustomizableObject());
+	GetPrivate()->InvalidateGeneratedData();
 }
 
 
@@ -499,7 +447,7 @@ void UCustomizableObjectInstance::SetObject(UCustomizableObject* InObject)
 #endif
 
 	Descriptor.SetCustomizableObject(InObject);
-	PrivateData->InitCustomizableObjectData(InObject);
+	GetPrivate()->InvalidateGeneratedData();
 }
 
 
@@ -1906,122 +1854,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 
-	// Collate the Extension Data on the instance into groups based on the extension that produced
-	// it, so that we only need to call extension functions such as OnSkeletalMeshCreated once for
-	// each extension.
-	TMap<const UCustomizableObjectExtension*, TArray<FInputPinDataContainer>> ExtensionToExtensionData;
-	{
-		const TArrayView<const UCustomizableObjectExtension* const> AllExtensions = ICustomizableObjectModule::Get().GetRegisteredExtensions();
-
-		// Pre-populate ExtensionToExtensionData with empty entries for all extensions.
-		//
-		// This ensures that extension functions such as OnSkeletalMeshCreated are called for each
-		// extension, even if they didn't produce any extension data.
-		Instance->GetPrivate()->ExtensionInstanceData.Empty(AllExtensions.Num());
-		for (const UCustomizableObjectExtension* Extension : AllExtensions)
-		{
-			ExtensionToExtensionData.Add(Extension);
-		}
-
-		const TArrayView<const FRegisteredObjectNodeInputPin> ExtensionPins = ICustomizableObjectModule::Get().GetAdditionalObjectNodePins();
-
-		for (FInstanceUpdateData::FNamedExtensionData& ExtensionOutput : Context->InstanceUpdateData.ExtendedInputPins)
-		{
-			const FRegisteredObjectNodeInputPin* FoundPin =
-				Algo::FindBy(ExtensionPins, ExtensionOutput.Name, &FRegisteredObjectNodeInputPin::GlobalPinName);
-
-			if (!FoundPin)
-			{
-				// Failed to find the corresponding pin for this output
-				// 
-				// This may indicate that a plugin has been removed or renamed since the CO was compiled
-				UE_LOG(LogMutable, Error, TEXT("Failed to find Object node input pin with name %s"), *ExtensionOutput.Name.ToString());
-				continue;
-			}
-
-			const UCustomizableObjectExtension* Extension = FoundPin->Extension.Get();
-			if (!Extension)
-			{
-				// Extension is not loaded or not found
-				UE_LOG(LogMutable, Error, TEXT("Extension for Object node input pin %s is no longer valid"), *ExtensionOutput.Name.ToString());
-				continue;
-			}
-
-			if (ExtensionOutput.Data->Origin == UE::Mutable::Private::FExtensionData::EOrigin::Invalid)
-			{
-				// Null data was produced
-				//
-				// This can happen if a node produces an FExtensionData but doesn't initialize it
-				UE_LOG(LogMutable, Error, TEXT("Invalid data sent to Object node input pin %s"), *ExtensionOutput.Name.ToString());
-				continue;
-			}
-
-			// All registered extensions were added to the map above, so if the extension is still
-			// registered it should be found.
-			TArray<FInputPinDataContainer>* ContainerArray = ExtensionToExtensionData.Find(Extension);
-			if (!ContainerArray)
-			{
-				UE_LOG(LogMutable, Error, TEXT("Object node input pin %s received data for unregistered extension %s"),
-					*ExtensionOutput.Name.ToString(), *Extension->GetPathName());
-				continue;
-			}
-
-			const FCustomizableObjectResourceData* ReferencedExtensionData = nullptr;
-			switch (ExtensionOutput.Data->Origin)
-			{
-				case UE::Mutable::Private::FExtensionData::EOrigin::ConstantAlwaysLoaded:
-				{
-					check(ModelResources.AlwaysLoadedExtensionData.IsValidIndex(ExtensionOutput.Data->Index));
-					ReferencedExtensionData = &ModelResources.AlwaysLoadedExtensionData[ExtensionOutput.Data->Index];
-				}
-				break;
-
-				case UE::Mutable::Private::FExtensionData::EOrigin::ConstantStreamed:
-				{
-#if WITH_EDITOR
-					check(ModelResources.StreamedExtensionDataEditor.IsValidIndex(ExtensionOutput.Data->Index));
-					ReferencedExtensionData = &ModelResources.StreamedExtensionDataEditor[ExtensionOutput.Data->Index];
-#else
-					check(ModelResources.StreamedExtensionData.IsValidIndex(ExtensionOutput.Data->Index));
-					const FCustomizableObjectStreamedResourceData& StreamedData = ModelResources.StreamedExtensionData[ExtensionOutput.Data->Index];
-					if (!StreamedData.IsLoaded())
-					{
-						// The data should have been loaded as part of executing the CO program.
-						//
-						// This could indicate a bug in the streaming logic.
-						UE_LOG(LogMutable, Error, TEXT("Customizable Object produced a streamed extension data that is not loaded: %s"),
-							*StreamedData.GetPath().ToString());
-
-						continue;
-					}
-
-					ReferencedExtensionData = &StreamedData.GetLoadedData();
-#endif
-				}
-				break;
-
-				default:
-					unimplemented();
-			}
-
-			check(ReferencedExtensionData);
-
-			ContainerArray->Emplace(FoundPin->InputPin, ReferencedExtensionData->Data);
-		}
-	}
-
-	// Give each extension the chance to generate Extension Instance Data
-	for (const TPair<const UCustomizableObjectExtension*, TArray<FInputPinDataContainer>>& Pair : ExtensionToExtensionData)
-	{
-		FInstancedStruct NewExtensionInstanceData = Pair.Key->GenerateExtensionInstanceData(Pair.Value);
-		if (NewExtensionInstanceData.IsValid())
-		{
-			FExtensionInstanceData& NewData = Instance->GetPrivate()->ExtensionInstanceData.AddDefaulted_GetRef();
-			NewData.Extension = Pair.Key;
-			NewData.Data = MoveTemp(NewExtensionInstanceData);
-		}
-	}
-
 	// None of the current meshes requires a mesh update. Continue to BuildResources
 	if (!bUpdateMeshes)
 	{
@@ -2150,7 +1982,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[Component->Id];
 
 		// Set up the default information any mesh from this component will have (LODArrayInfos, RenderData, Mesh settings, etc). 
-		InitSkeletalMeshData(Context, SkeletalMesh, RefSkeletalMeshData, *CustomizableObject, Component->Id);
+		InitSkeletalMeshData(Context, SkeletalMesh, RefSkeletalMeshData, *CustomizableObject, Component);
 		
 		// Construct a new skeleton, fix up ActiveBones and Bonemap arrays and recompute the RefInvMatrices
 		const bool bBuildSkeletonDataSuccess = BuildSkeletonData(Context, *SkeletalMesh, ComponentIndex);
@@ -2221,9 +2053,9 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		// Add sockets from the SkeletalMesh of reference and from the MutableMesh
 		BuildMeshSockets(SkeletalMesh, ModelResources, RefSkeletalMeshData, ComponentMesh);
 		
-		for (const TPair<const UCustomizableObjectExtension*, TArray<FInputPinDataContainer>>& Pair : ExtensionToExtensionData)
+		for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
 		{
-			Pair.Key->OnSkeletalMeshCreated(Pair.Value, ComponentName, SkeletalMesh);
+			Extension->OnSkeletalMeshCreated(ComponentName, SkeletalMesh);
 		}
 		
 		BuildOrCopyElementData(Context, SkeletalMesh, ComponentIndex);
@@ -3510,7 +3342,7 @@ FAutoConsoleVariableRef CVarMutableEnableRayTracingFix(
 	TEXT("If 2, Enable fix for all generated meshes. Meshes will have ray tracing disabled.")
 	);
 
-void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, UE::Mutable::Private::FComponentId ComponentId)
+void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, const TSharedPtr<FInstanceUpdateData::FComponent>& Component)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::InitSkeletalMesh);
 
@@ -3519,7 +3351,7 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
 	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 	
-	const FName ComponentName = Context->ComponentNames[ComponentId];
+	const FName ComponentName = Context->ComponentNames[Component->Id];
 
 	SkeletalMesh->NeverStream = !Context->bStreamMeshLODs;
 
@@ -3538,35 +3370,101 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	// Set the default Physics Assets
 	SkeletalMesh->SetPhysicsAsset(RefSkeletalMeshData.PhysicsAsset.Get());
 	SkeletalMesh->SetEnablePerPolyCollision(RefSkeletalMeshData.Settings.bEnablePerPolyCollision);
-
+	
+	const int32 FirstLOD = Context->bStreamMeshLODs ?
+			Context->FirstLODAvailable[ComponentName] :
+			Context->GetFirstRequestedLOD()[ComponentName];
+	
 	// Asset User Data
 	{
-		const FCustomizableInstanceComponentData& ComponentData = InstancePrivate->GetComponentData(ComponentId);
-		for (TObjectPtr<UAssetUserData> AssetUserData : ComponentData.AssetUserDataArray)
+		TMap<const UClass*, TArray<UAssetUserData*>> AssetUserDataByType; 
+		
+		// Hack. Get the asset user data from the first LOD.
+		for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
 		{
-			SkeletalMesh->AddAssetUserData(AssetUserData);
-		}
+			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
-		//Custom Asset User Data
-		if (Context->Instance->GetAnimationGameplayTags().Num() ||
-			ComponentData.AnimSlotToBP.Num())
-		{
-			UCustomizableObjectInstanceUserData* InstanceData = NewObject<UCustomizableObjectInstanceUserData>(SkeletalMesh, NAME_None, RF_Public | RF_Transactional);
-			InstanceData->AnimationGameplayTag = Context->Instance->GetAnimationGameplayTags();
-			
-			for (const TTuple<FName, TSoftClassPtr<UAnimInstance>>& AnimSlot : ComponentData.AnimSlotToBP)
+			if (LOD->Mesh)
 			{
-				FCustomizableObjectAnimationSlot AnimationSlot;
-				AnimationSlot.Name = AnimSlot.Key;
-				AnimationSlot.AnimInstance = AnimSlot.Value;
-				
-				InstanceData->AnimationSlots.Add(AnimationSlot);
+				for (const UE::Mutable::Private::TPassthroughObjectPtr<UAssetUserData>& PassthroughAssetUserData : LOD->Mesh->AssetUserData)
+				{
+					if (UAssetUserData* AssetUserData = PassthroughAssetUserData.Get())
+					{
+						TArray<UAssetUserData*>& Result = AssetUserDataByType.FindOrAdd(AssetUserData->GetClass(), {});
+						Result.AddUnique(AssetUserData);
+					}
+				}
+
+				break;
 			}
-			
-			SkeletalMesh->AddAssetUserData(InstanceData);
+		}
+	
+		for (const TTuple<const UClass*, TArray<UAssetUserData*>>& Pair : AssetUserDataByType)
+		{
+			if (Pair.Value.Num() == 1)
+			{
+				SkeletalMesh->AddAssetUserData(Pair.Value.Top());
+			}
+			else if (Pair.Value.Num() > 1)
+			{
+				UAssetUserData* NewAssetUserData = DuplicateObject(Pair.Value[0], SkeletalMesh);
+
+				bool bSuccess = true;
+				for (int32 Index = 1; Index < Pair.Value.Num(); ++Index)
+				{
+					bSuccess = NewAssetUserData->Merge(Pair.Value[Index]);
+					if (!bSuccess)
+					{
+						UE_LOGF(LogMutable, Error, "Unable to merge Asset User Data %ls", *Pair.Key->GetName());
+						break;
+					}
+				}
+				
+				if (bSuccess)
+				{
+					SkeletalMesh->AddAssetUserData(NewAssetUserData);
+				}
+			}
 		}
 	}
+	
+	// Anim Slots
+	{
+		// Hack. Get the Anim Slot data from the first LOD.
+		for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+		{
+			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
+			if (!LOD->Mesh)
+			{
+				continue;
+			}
+			
+			if (LOD->Mesh->GameplayTags.Num() || LOD->Mesh->AnimationSlots.Num())
+			{
+				UCustomizableObjectInstanceUserData* UserData = NewObject<UCustomizableObjectInstanceUserData>(SkeletalMesh, NAME_None, RF_Public | RF_Transactional);
+					
+				for (const FName& GameplayTag : LOD->Mesh->GameplayTags)
+				{
+					UserData->AnimationGameplayTag.AddTag(FGameplayTag::RequestGameplayTag(GameplayTag, false));
+				}
+
+				for (const TPair<FName, UE::Mutable::Private::TPassthroughObjectPtr<UClass>>& Pair : LOD->Mesh->AnimationSlots)
+				{
+					FCustomizableObjectAnimationSlot Slot;
+					Slot.Name = Pair.Key;
+					Slot.AnimInstance = Pair.Value.Get();
+
+					UserData->AnimationSlots.Add(Slot);
+				}	
+				
+				SkeletalMesh->AddAssetUserData(UserData);
+			}
+
+			break;
+		}
+	}
+	
 	// Allocate resources for rendering and add LOD Info
 	{
 		MUTABLE_CPUPROFILER_SCOPE(InitSkeletalMesh_AddLODData);
@@ -3650,8 +3548,8 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 
 	// Set Min LOD (Override the Reference Skeletal Mesh LOD Settings)
 	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
-	SkeletalMesh->SetMinLod(FMath::Max(ModelResources.MinLODs.FindChecked(ComponentId).GetDefault(), static_cast<int32>(Context->FirstLODAvailable[ComponentName])));
-	SkeletalMesh->SetQualityLevelMinLod(ModelResources.MinQualityLevelLODs.FindChecked(ComponentId));
+	SkeletalMesh->SetMinLod(FMath::Max(ModelResources.MinLODs.FindChecked(Component->Id).GetDefault(), static_cast<int32>(Context->FirstLODAvailable[ComponentName])));
+	SkeletalMesh->SetQualityLevelMinLod(ModelResources.MinQualityLevelLODs.FindChecked(Component->Id));
 
 	// Set up unreal's default material, will be replaced when building materials
 	{
@@ -4440,217 +4338,9 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 
 	TArray<FSoftObjectPath> AssetsToStream;
 
-	
-	InstancePrivate->GatheredAnimBPs.Empty();
-	InstancePrivate->AnimBPGameplayTags.Reset();
 	InstancePrivate->AnimBpPhysicsAssets.Reset();
 
-	bool bHasInvalidMesh = false;
-	const bool bUpdateMeshes = DoComponentsNeedUpdate(Context, bHasInvalidMesh);
-
-	// Load assets coming from SubMeshes of the newly generated Mesh
-	TArray<TSharedRef<FInstanceUpdateData::FComponent>>& Components = Context->InstanceUpdateData.Components;
-	for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ++ComponentIndex)
-	{
-		const TSharedRef<const FInstanceUpdateData::FComponent>& Component = Components[ComponentIndex];
-		FCustomizableInstanceComponentData& ComponentData = InstancePrivate->GetComponentData(Component->Id);
-		
-		if (Component->SkeletalMesh->PassthroughObject)
-		{
-			// Pass-through components don't have a Reference Mesh so don't access it
-			continue;
-		}
-		
-		const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[Component->Id];
-
-		for (int32 AssetUserDataIndex : RefSkeletalMeshData.AssetUserDataIndices)
-		{
-#if !WITH_EDITOR
-			Context->StreamedResourceIndex.AddUnique(AssetUserDataIndex); // Used to hold/release streamed resources in non-editor builds.
-#endif
-			ComponentData.StreamedResourceIndex.AddUnique(AssetUserDataIndex);
-		}
-
-		const FName ComponentName = Context->ComponentNames[Component->Id];
-		
-		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-		{
-			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-			if (!MutableMesh)
-			{
-				continue;
-			}
-			
-			const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
-
-			for (uint64 ResourceId : StreamedResources)
-			{
-				FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
-
-				if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::AssetUserData)
-				{
-					const uint32 ResourceIndex = TypedResourceId.Id;
-#if !WITH_EDITOR
-					Context->StreamedResourceIndex.AddUnique(ResourceIndex); // Used to hold/release streamed resources in non-editor builds.
-#endif
-					ComponentData.StreamedResourceIndex.AddUnique(ResourceIndex);
-				}
-			}
-
-			// Add AssetUserData from Mesh Parameters
-			for (const TStrongObjectPtr<USkeletalMesh>& StrongMesh : MutableMesh->SkeletalMeshes)
-			{
-				USkeletalMesh* SkeletalMesh = StrongMesh.Get();
-
-				if (!SkeletalMesh)
-				{
-					continue;
-				}
-
-				if (const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray())
-				{
-					for (UAssetUserData* AssetUserData : *AssetUserDataArray)
-					{
-						if (!AssetUserData)
-						{
-							continue;
-						}
-
-						if (const UCustomizableObjectInstanceUserData* COIAssetUserData = Cast<UCustomizableObjectInstanceUserData>(AssetUserData))
-						{
-							for (const FCustomizableObjectAnimationSlot& AnimSlot : COIAssetUserData->AnimationSlots)
-							{
-								AddComponentAnimBPData(ComponentData, InstancePrivate, AssetsToStream, AnimSlot, Context);
-							}
-
-							InstancePrivate->AnimBPGameplayTags.AppendTags(COIAssetUserData->AnimationGameplayTag);
-						}
-						else
-						{
-							ComponentData.AssetUserDataArray.Add(AssetUserData);
-						}
-					}
-				}
-			}
-			
-			for (int32 TagIndex = 0; TagIndex < MutableMesh->GetTagCount(); ++TagIndex)
-			{
-				FString Tag = MutableMesh->GetTag(TagIndex);
-
-				if (Tag.RemoveFromStart("__AnimBP:"))
-				{
-					FString SlotIndexString, AnimBpIndexString;
-
-					if (Tag.Split(TEXT("_Slot_"), &SlotIndexString, &AnimBpIndexString))
-					{
-						if (SlotIndexString.IsEmpty() || AnimBpIndexString.IsEmpty())
-						{
-							continue;
-						}
-
-						const int32 AnimBpIndex = FCString::Atoi(*AnimBpIndexString);
-						if (!ModelResources.AnimBPs.IsValidIndex(AnimBpIndex))
-						{
-							continue;
-						}
-
-						AddComponentAnimBPData(ComponentData, InstancePrivate, AssetsToStream, FCustomizableObjectAnimationSlot{ *SlotIndexString, ModelResources.AnimBPs[AnimBpIndex] }, Context);
-					}
-				}
-				else if (Tag.RemoveFromStart("__AnimBPTag:"))
-				{
-					InstancePrivate->AnimBPGameplayTags.AddTag(FGameplayTag::RequestGameplayTag(*Tag));
-				}
-#if WITH_EDITORONLY_DATA
-				else if (Tag.RemoveFromStart("__MeshPath:"))
-				{
-					ComponentData.MeshPartPaths.Add(Tag);
-				}
-#endif
-			}
-		}
-
-
-		for (int32 ResourceIndex : ComponentData.StreamedResourceIndex)
-		{
-#if WITH_EDITOR
-			if (!ModelResources.StreamedResourceDataEditor.IsValidIndex(ResourceIndex))
-			{
-				UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceDataEditor.Num(), ResourceIndex);
-				continue;
-			}
-
-			if (const FCustomizableObjectAssetUserData* AUDResource = ModelResources.StreamedResourceDataEditor[ResourceIndex].Data.GetPtr<FCustomizableObjectAssetUserData>())
-			{
-				AssetsToStream.AddUnique(AUDResource->AssetUserDataEditor.ToSoftObjectPath());
-			}
-#else
-			if (!ModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
-			{
-				UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceData.Num(), ResourceIndex);
-				continue;
-			}
-
-			const FCustomizableObjectStreamedResourceData& StreamedResource = ModelResources.StreamedResourceData[ResourceIndex];
-			if (!StreamedResource.IsLoaded())
-			{
-				AssetsToStream.AddUnique(StreamedResource.GetPath().ToSoftObjectPath());
-			}
-#endif
-		}
-	}
-	
-
 	Context->PassthroughObjectLoader->Load(ModelResources.PassthroughObjects, AssetsToStream);
-	
-	// Copy FExtensionData Object node input from the Instance to the InstanceUpdateData
-	for (int32 ExtensionDataIndex = 0; ExtensionDataIndex < Context->MutableInstance->GetExtensionDataCount(); ExtensionDataIndex++)
-	{
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData> ExtensionData;
-		FName Name;
-		Context->MutableInstance->GetExtensionData(ExtensionDataIndex, ExtensionData, Name);
-
-		check(ExtensionData);
-
-		FInstanceUpdateData::FNamedExtensionData& NewEntry = Context->InstanceUpdateData.ExtendedInputPins.AddDefaulted_GetRef();
-		NewEntry.Data = ExtensionData;
-		NewEntry.Name = Name;
-		check(NewEntry.Name != NAME_None);
-
-#if WITH_EDITOR
-		if (!ModelResources.StreamedExtensionDataEditor.IsValidIndex(ExtensionData->Index))
-		{
-			// The compiled data appears to be out of sync with the CO's properties
-
-			UE_LOG(LogMutable, Error, TEXT("Couldn't find streamed Extension Data with index %d in %s. Compiled data may be stale."),
-				ExtensionData->Index, *CustomizableObject->GetFullName());
-		}
-#else
-		if (!ModelResources.StreamedExtensionData.IsValidIndex(ExtensionData->Index))
-		{
-			// The compiled data appears to be out of sync with the CO's properties
-
-			UE_LOG(LogMutable, Error, TEXT("Couldn't find streamed Extension Data with index %d in %s. Compiled data may be stale."),
-				ExtensionData->Index, *CustomizableObject->GetFullName());
-
-			continue;
-		}
-
-		const FCustomizableObjectStreamedResourceData& StreamedData = ModelResources.StreamedExtensionData[ExtensionData->Index];
-		if (StreamedData.IsLoaded())
-		{
-			continue;
-		}
-
-		// Note that this just checks if the path is non-null, NOT if the object is loaded
-		check(!StreamedData.GetPath().IsNull());
-
-		Context->ExtensionStreamedResourceIndex.Add(ExtensionData->Index);
-		AssetsToStream.Add(StreamedData.GetPath().ToSoftObjectPath());
-#endif
-	}
 
 	TArray<UE::Tasks::FTask, TInlineAllocator<2>> Prerequisites;
 	
@@ -4715,74 +4405,11 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 	check(IsInGameThread())
 
 	Event.Trigger();
-
-	UCustomizableObjectInstance* Instance = Context->Instance.Get();
-	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 	
-	UCustomizableObjectPrivate* CustomizableObjectPrivate = Instance->GetCustomizableObject()->GetPrivate();
-
-	UModelResources& ModelResources = *CustomizableObjectPrivate->GetModelResources();
+	UModelResources& ModelResources = *Context->Object->GetPrivate()->GetModelResources();
 
 	Context->PassthroughObjectLoader->Resolve(ModelResources.PassthroughObjects);
-	
-	for (int32 ResourceIndex : Context->StreamedResourceIndex)
-	{
-		ModelResources.StreamedResourceData[ResourceIndex].Hold();
-	}
-	
-	for (int32 ResourceIndex : Context->ExtensionStreamedResourceIndex)
-	{
-		ModelResources.StreamedExtensionData[ResourceIndex].Hold();
-	}
 
-	for (FCustomizableInstanceComponentData& ComponentData : InstancePrivate->ComponentsData)
-	{
-		for (int32 ResourceIndex : ComponentData.StreamedResourceIndex)
-		{
-#if WITH_EDITOR
-			if (ModelResources.StreamedResourceDataEditor.IsValidIndex(ResourceIndex))
-			{
-				if (const FCustomizableObjectAssetUserData* AUDResource = ModelResources.StreamedResourceDataEditor[ResourceIndex].Data.GetPtr<FCustomizableObjectAssetUserData>())
-				{
-					ComponentData.AssetUserDataArray.Add(UE::Mutable::Private::LoadObject(AUDResource->AssetUserDataEditor)); // Already loaded
-				}
-			}
-#else
-			if (ModelResources.StreamedResourceData.IsValidIndex(ResourceIndex) && ModelResources.StreamedResourceData[ResourceIndex].IsLoaded())
-			{
-				const FCustomizableObjectResourceData& ResourceData = ModelResources.StreamedResourceData[ResourceIndex].GetLoadedData();
-
-				if (const FCustomizableObjectAssetUserData* AUDResource = ResourceData.Data.GetPtr<FCustomizableObjectAssetUserData>())
-				{
-					ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserData);
-				}
-			}
-#endif
-		}
-
-		// Loaded anim BPs
-		for (TPair<FName, TSoftClassPtr<UAnimInstance>>& SlotAnimBP : ComponentData.AnimSlotToBP)
-		{
-			if (TSubclassOf<UAnimInstance> AnimBP = SlotAnimBP.Value.Get())
-			{
-				if (!InstancePrivate->GatheredAnimBPs.Contains(AnimBP))
-				{
-					InstancePrivate->GatheredAnimBPs.Add(AnimBP);
-				}
-			}
-#if WITH_EDITOR
-			else
-			{
-				FString ErrorMsg = FString::Printf(TEXT("Mutable couldn't load the AnimBlueprint [%s]. If it has been deleted or renamed, please recompile all the mutable objects that use it."), *SlotAnimBP.Value.GetAssetName());
-				UE_LOG(LogMutable, Error, TEXT("%s"), *ErrorMsg);
-
-				FMessageLog MessageLog("Mutable");
-				MessageLog.Notify(FText::FromString(ErrorMsg), EMessageSeverity::Error, true);
-			}
-#endif
-		}
-	}
-	
 #if WITH_EDITOR
 	// TODO: Remove with UE-217665 when the underlying bug in the ColorPicker is solved
 	// Reenable the throttling which disabled when launching the Async Load
@@ -5849,30 +5476,45 @@ TArray<FName> UCustomizableObjectInstance::GetComponentNames() const
 
 TSubclassOf<UAnimInstance> UCustomizableObjectInstance::GetAnimBP(FName ComponentName, const FName& SlotName) const
 {
-	FCustomizableInstanceComponentData* ComponentData =	GetPrivate()->GetComponentData(ComponentName);
-	if (!ComponentData)
+	TObjectPtr<USkeletalMesh>* SkeletalMesh = GetPrivate()->SkeletalMeshes.Find(ComponentName);
+	if (!SkeletalMesh)
 	{
-		FString ErrorMsg = FString::Printf(TEXT("Tried to access an invalid component index [%s] in a Mutable Instance."), *ComponentName.ToString());
-		UE_LOG(LogMutable, Error, TEXT("%s"), *ErrorMsg);
-#if WITH_EDITOR
-		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-		MessageLogModule.RegisterLogListing(FName("Mutable"), FText::FromString(FString("Mutable")));
-		FMessageLog MessageLog("Mutable");
-
-		MessageLog.Notify(FText::FromString(ErrorMsg), EMessageSeverity::Error, true);
-#endif
-
 		return nullptr;
 	}
+	
+	UCustomizableObjectInstanceUserData* AssetUserData = Cast<UCustomizableObjectInstanceUserData>((*SkeletalMesh)->GetAssetUserDataOfClass(UCustomizableObjectInstanceUserData::StaticClass()));
+	if (!AssetUserData)
+	{
+		return nullptr;
+	}
+	
+	FCustomizableObjectAnimationSlot* Slot = AssetUserData->AnimationSlots.FindByPredicate([&](const FCustomizableObjectAnimationSlot& Element)
+	{
+		return Element.Name == SlotName;
+	});
 
-	TSoftClassPtr<UAnimInstance>* Result = ComponentData->AnimSlotToBP.Find(SlotName);
-
-	return Result ? Result->Get() : nullptr;
+	if (!Slot)
+	{
+		return nullptr;	
+	}
+	
+	return Slot->AnimInstance.Get();
 }
 
-const FGameplayTagContainer& UCustomizableObjectInstance::GetAnimationGameplayTags() const
+
+FGameplayTagContainer UCustomizableObjectInstance::GetAnimationGameplayTags() const
 {
-	return GetPrivate()->AnimBPGameplayTags;
+	FGameplayTagContainer Container;
+	
+	for (const TTuple<FName, TObjectPtr<USkeletalMesh>>& Pair : GetPrivate()->SkeletalMeshes)
+	{
+		if (UCustomizableObjectInstanceUserData* AssetUserData = Cast<UCustomizableObjectInstanceUserData>(Pair.Value->GetAssetUserDataOfClass(UCustomizableObjectInstanceUserData::StaticClass())))
+		{
+			Container.AppendTags(AssetUserData->AnimationGameplayTag);
+		}
+	}
+	
+	return Container;
 }
 
 namespace UE::Mutable::Private
@@ -5897,46 +5539,39 @@ namespace UE::Mutable::Private
 			bAnyErrors = true;
 		}
 
-		const FCustomizableInstanceComponentData* ComponentData = Private->GetComponentData(ComponentName);
-
-		if (!ComponentData)
-		{
-			FString ErrorMsg = FString::Printf(TEXT("Tried to access an invalid component [%s] in a Mutable Instance."), *ComponentName.ToString());
-			UE_LOG(LogMutable, Error, TEXT("%s"), *ErrorMsg);
-#if WITH_EDITOR
-			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-			MessageLogModule.RegisterLogListing(FName("Mutable"), FText::FromString(FString("Mutable")));
-			FMessageLog MessageLog("Mutable");
-
-			MessageLog.Notify(FText::FromString(ErrorMsg), EMessageSeverity::Error, true);
-#endif
-
-			bAnyErrors = true;
-		}
-
 		if (bAnyErrors)
 		{
 			return;
 		}
-
-		for (const TPair<FName, TSoftClassPtr<UAnimInstance>>& MapElem : ComponentData->AnimSlotToBP)
+		
+		const TObjectPtr<USkeletalMesh>* SkeletalMesh = Private->SkeletalMeshes.Find(ComponentName);
+		if (!SkeletalMesh)
 		{
-			const FName& Index = MapElem.Key;
-			const TSoftClassPtr<UAnimInstance>& AnimBP = MapElem.Value;
+			return;
+		}
+		
+		UCustomizableObjectInstanceUserData* AssetUserData = Cast<UCustomizableObjectInstanceUserData>((*SkeletalMesh)->GetAssetUserDataOfClass(UCustomizableObjectInstanceUserData::StaticClass()));
+		if (!AssetUserData)
+		{
+			return;
+		}
+		
+		for (const FCustomizableObjectAnimationSlot& Slot :  AssetUserData->AnimationSlots)
+		{
+			const TSoftClassPtr<UAnimInstance>& AnimBP = Slot.AnimInstance;
 
 			// if this _can_ resolve to a real AnimBP
 			if (!AnimBP.IsNull())
 			{
 				// force a load right now - we don't know whether we would have loaded already - this could be called in editor
-				const TSubclassOf<UAnimInstance> LiveAnimBP = UE::Mutable::Private::LoadClass(AnimBP);
+				const TSubclassOf<UAnimInstance> LiveAnimBP = Private::LoadClass(AnimBP);
 				if (LiveAnimBP)
 				{
-					Delegate.Execute(Index, LiveAnimBP);
+					Delegate.Execute(Slot.Name, LiveAnimBP);
 				}
 			}
 		}
 	}
-
 }
 
 
@@ -6042,30 +5677,17 @@ const TArray<FAnimInstanceOverridePhysicsAsset>* UCustomizableInstancePrivate::G
 }
 
 
-FInstancedStruct UCustomizableObjectInstance::GetExtensionInstanceData(const UCustomizableObjectExtension* Extension) const
-{
-	const FExtensionInstanceData* FoundData = Algo::FindBy(PrivateData->ExtensionInstanceData, Extension, &FExtensionInstanceData::Extension);
-	if (FoundData)
-	{
-		return FoundData->Data;
-	}
-
-	// Data not found. Return an empty instance.
-	return FInstancedStruct();
-}
-
-
 TSet<UAssetUserData*> UCustomizableObjectInstance::GetMergedAssetUserData(const FName& ComponentName) const
 {
-	FCustomizableInstanceComponentData* ComponentData = GetPrivate()->GetComponentData(ComponentName);
-	if (!ComponentData)
+	TObjectPtr<USkeletalMesh>* SkeletalMesh = GetPrivate()->SkeletalMeshes.Find(ComponentName);
+	if (!SkeletalMesh)
 	{
 		return {};
 	}
 	
 	TSet<UAssetUserData*> Set;
 		
-	for (const TObjectPtr<UAssetUserData>& Elem : ComponentData->AssetUserDataArray)
+	for (UAssetUserData* Elem : *(*SkeletalMesh)->GetAssetUserDataArray())
 	{
 		// Have to convert to UAssetUserData* because BP functions don't support TObjectPtr
 		Set.Add(Elem);

@@ -5,7 +5,6 @@
 #include "MuR/ManagedPointer.h"
 #include "MuR/ResourceID.h"
 #include "HAL/PlatformMath.h"
-#include "MuR/ExtensionData.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -16,6 +15,8 @@
 
 namespace UE::Mutable::Private
 {
+	class FExtensionData;
+
 	struct FInstanceSurface
 	{
 		FName Name;
@@ -71,14 +72,7 @@ namespace UE::Mutable::Private
 
 		TArray<FInstanceLOD, TInlineAllocator<1>> LODs;
 	};
-
 	
-	struct NamedExtensionData
-	{
-		UE::Mutable::Private::TManagedPtr<const FExtensionData> Data;
-		FName Name;
-	};
-
 	
     /** A customised object created from a model and a set of parameter values.
     * It corresponds to an "engine object" but the contents of its data depends on the Model, and
@@ -176,7 +170,6 @@ namespace UE::Mutable::Private
 
 		UE_API FMaterialId GetOverrideMaterialId(int32 ComponentIndex, int32 MaterialIndex) const;
 		
-		
 		UE_API int32 GetOverlayMaterialCount(int32 ComponentIndex) const;
 
 		UE_API FName GetOverlayMaterialSlotSlotName(int32 ComponentIndex, int32 MaterialIndex) const;
@@ -187,12 +180,6 @@ namespace UE::Mutable::Private
 
 		//! Get the number of ExtensionData values in a component
 		UE_API int32 GetExtensionDataCount() const;
-
-		//! Get an ExtensionData value from a component
-		//! \param Index Index of the ExtensionData to fetch
-		//! \param OutExtensionData Receives the ExtensionData
-		//! \param OutName Receives the name associated with the ExtensionData. Guaranteed to be a valid string of non-zero length.
-		UE_API void GetExtensionData(int32 Index, TManagedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const;
 		
 		int32 AddComponent();
 		
@@ -216,12 +203,10 @@ namespace UE::Mutable::Private
 
 		void AddOverlayMaterial(int32 ComponentIndex, const FName& SlotName, const FMaterialId& MaterialId);
 		
-		void SetExtensionData(const TManagedRef<const FExtensionData>& Data, FName Name);
-		
 		TArray<FInstanceComponent, TInlineAllocator<1>> Components;
 
 		// Every entry must have a valid ExtensionData and name
-		TArray<NamedExtensionData> ExtensionData;
+		TArray<TManagedPtr<const FExtensionData>> ExtensionData;
 	};
 
 

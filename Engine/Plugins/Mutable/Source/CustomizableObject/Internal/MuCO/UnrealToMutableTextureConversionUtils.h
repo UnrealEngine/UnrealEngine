@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GameplayTagContainer.h"
 #include "HAL/Platform.h"
 #include "Engine/Texture.h"
 #include "MuR/ComponentId.h"
@@ -118,7 +119,11 @@ struct FMutableSourceMeshData
 	const UObject* MessageContext = nullptr;
 
 	FString OptionalMessageInfo;
+	
+	FName AnimBPSlotName;
 
+	FGameplayTagContainer GameplayTags;
+	
 	bool operator==(const FMutableSourceMeshData&) const = default;
 };
 
@@ -132,6 +137,8 @@ inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.bOnlyConnectedLOD));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.ComponentId));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Flags));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.AnimBPSlotName));
+	//GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.GameplayTags)); // Hash func not implemented, GetGameplayTagArray order is not deterministic.
 	return GuidHash;
 }
 

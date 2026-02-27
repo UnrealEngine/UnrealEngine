@@ -100,7 +100,6 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	PassthroughObject = From.PassthroughObject;
 
 	MeshIDPrefix = From.MeshIDPrefix;
-	SkeletalMeshes = From.SkeletalMeshes;
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSurfaces))
 	{
@@ -118,14 +117,19 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 		PhysicsBody = From.PhysicsBody;
 	}
 
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithTags))
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithGameplayTags))
 	{
-		Tags = From.Tags;
+		GameplayTags = From.GameplayTags;
 	}
 
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithStreamedResources))
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAssetUserData))
 	{
-		StreamedResources = From.StreamedResources;
+		AssetUserData = From.AssetUserData;
+	}
+	
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAnimSlots))
+	{
+		AnimationSlots = From.AnimationSlots;
 	}
 
     // Copy the main buffers
@@ -552,59 +556,6 @@ void FMesh::SetLayout(int32 LayoutIndex, TManagedPtr<const FLayout> InLayout)
     check(Layouts.IsValidIndex(LayoutIndex));
 
     Layouts[LayoutIndex] = InLayout;
-}
-
-
-int32 FMesh::GetTagCount() const
-{
-    return Tags.Num();
-}
-
-
-void FMesh::SetTagCount(int32 Count)
-{
-	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-    Tags.SetNum(Count);
-}
-
-
-const FString& FMesh::GetTag(int32 TagIndex) const
-{
-    check(Tags.IsValidIndex(TagIndex));
-
-    if (Tags.IsValidIndex(TagIndex))
-    {
-        return Tags[TagIndex];
-    }
-    else
-    {
-		static FString NullString;
-        return NullString;
-    }
-}
-
-
-void FMesh::SetTag(int32 TagIndex, const FString& Name)
-{
-    check(Tags.IsValidIndex(TagIndex));
-	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-    if (Tags.IsValidIndex(TagIndex))
-    {
-        Tags[TagIndex] = Name;
-    }
-}
-
-
-void FMesh::AddStreamedResource(uint64 ResourceId)
-{
-	StreamedResources.AddUnique(ResourceId);
-}
-
-
-const TArray<uint64>& FMesh::GetStreamedResources() const
-{
-	return StreamedResources;
 }
 
 
@@ -1105,7 +1056,6 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 	}
 
 	bEqual = bEqual && (Surfaces == Other.Surfaces);
-	bEqual = bEqual && (Tags == Other.Tags);
 
 	bEqual = bEqual && (Morph == Other.Morph);
 	bEqual = bEqual && (MorphDataBuffer == Other.MorphDataBuffer);

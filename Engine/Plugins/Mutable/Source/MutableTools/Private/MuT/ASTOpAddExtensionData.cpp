@@ -32,9 +32,8 @@ bool ASTOpAddExtensionData::IsEqual(const ASTOp& OtherUntyped) const
 	if (OtherUntyped.GetOpType() == GetOpType())
 	{
 		const ASTOpAddExtensionData* Other = static_cast<const ASTOpAddExtensionData*>(&OtherUntyped);
-		return Instance == Other->Instance
-			&& ExtensionData == Other->ExtensionData
-			&& ExtensionDataName == Other->ExtensionDataName;
+		return Instance == Other->Instance &&
+			ExtensionData == Other->ExtensionData;
 	}
 
 	return false;
@@ -56,7 +55,6 @@ UE::Mutable::Private::Ptr<ASTOp> ASTOpAddExtensionData::Clone(MapChildFuncRef Ma
 
 	NewInstance->Instance = MapChild(Instance.child());
 	NewInstance->ExtensionData = MapChild(ExtensionData.child());
-	NewInstance->ExtensionDataName = ExtensionDataName;
 
 	return NewInstance;
 }
@@ -88,9 +86,6 @@ void ASTOpAddExtensionData::Link(FProgram& Program, FLinkerOptions*)
 
 	check(ExtensionData->linkedAddress);
 	Args.ExtensionData = ExtensionData->linkedAddress;
-
-	check(ExtensionDataName.Len() > 0);
-	Args.ExtensionDataName = Program.AddConstant(ExtensionDataName);
 
 	linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 	Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());

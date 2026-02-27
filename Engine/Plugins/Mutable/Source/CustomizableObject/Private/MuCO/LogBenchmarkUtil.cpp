@@ -177,100 +177,6 @@ void FLogBenchmarkUtil::UpdateStats()
 
 	NumAllocatedTextures = LocalNumAllocatedTextures;
 	TextureGPUSize = LocalTextureGPUSize;
-
-#if WITH_EDITORONLY_DATA
-	if (UCustomizableObjectSystem::GetInstance()->IsMutableAnimInfoDebuggingEnabled())
-	{
-		return;
-	}
-
-	if (GEngine)
-	{
-		return;
-	}
-
-	bool bFoundPlayer = false;
-	int32 MsgIndex = 15820; // Arbitrary big value to prevent collisions with other on-screen messages
-
-	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
-	{
-		if (!IsValid(*CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
-		{
-			continue;
-		}
-
-		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-		AActor* ParentActor = Parent ? 
-			Parent->GetAttachmentRootActor()
-			:  nullptr;
-		UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
-
-		APawn* PlayerPawn = nullptr;
-		UWorld* World = Parent ? Parent->GetWorld() : nullptr;
-
-		if (World)
-		{
-			PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
-		}
-
-		if (ParentActor && (ParentActor == PlayerPawn) && Instance)
-		{
-			bFoundPlayer = true;
-
-			FString TagString;
-			const FGameplayTagContainer& Tags = Instance->GetAnimationGameplayTags();
-
-			for (const FGameplayTag& Tag : Tags)
-			{
-				TagString += !TagString.IsEmpty() ? FString(TEXT(", ")) : FString();
-				TagString += Tag.ToString();
-			}
-
-			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Green, TEXT("Animation tags: ") + TagString);
-
-			check(Instance->GetPrivate() != nullptr);
-			FCustomizableInstanceComponentData* ComponentData = Instance->GetPrivate()->GetComponentData(CustomizableObjectInstanceUsage->GetComponentName());
-
-			if (ComponentData)
-			{
-				for (TPair<FName, TSoftClassPtr<UAnimInstance>>& Entry : ComponentData->AnimSlotToBP)
-				{
-					FString AnimBPSlot;
-
-					AnimBPSlot += Entry.Key.ToString() + FString("-") + Entry.Value.GetAssetName();
-					GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Green, AnimBPSlot);
-				}
-			}
-
-			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Green, TEXT("Slots-AnimBP: "));
-
-			if (ComponentData)
-			{
-				if (ComponentData->MeshPartPaths.IsEmpty())
-				{
-					GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Magenta,
-						TEXT("No meshes found. In order to see the meshes compile the pawn's root CustomizableObject after the 'mutable.EnableMutableAnimInfoDebugging 1' command has been run."));
-				}
-
-				for (const FString& MeshPath : ComponentData->MeshPartPaths)
-				{
-					GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Magenta, MeshPath);
-				}
-			}
-
-			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Magenta, TEXT("Meshes: "));
-
-			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Cyan,
-				FString::Printf(TEXT("Player Pawn Mutable Mesh/Animation info for component %s"),
-					*CustomizableObjectInstanceUsage->GetComponentName().ToString()));
-		}
-	}
-
-	if (!bFoundPlayer)
-	{
-		GEngine->AddOnScreenDebugMessage(MsgIndex, .0f, FColor::Yellow, TEXT("Mutable Animation info: N/A"));
-	}
-#endif
 }
 
 
@@ -327,7 +233,6 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 			}
 		}
 	}
-
 	
 	// Identifying data
 	FInstanceUpdateStats UpdateData;

@@ -8,6 +8,11 @@
 
 #include "CustomizableObjectExtension.generated.h"
 
+namespace UE::Mutable::Private
+{
+	class FExtensionData;
+}
+
 class UCustomizableObjectInstance;
 class UCustomizableObjectInstanceUsage;
 class USkeletalMesh;
@@ -63,18 +68,6 @@ struct FObjectNodeInputPin
 	bool bIsArray = false;
 };
 
-/** An Object node input pin and the data that was passed into it by the Customizable Object graph */
-struct FInputPinDataContainer
-{
-	FInputPinDataContainer(const FObjectNodeInputPin& InPin, const FInstancedStruct& InData)
-		: Pin(InPin)
-		, Data(InData)
-	{
-	}
-
-	FObjectNodeInputPin Pin;
-	const FInstancedStruct& Data;
-};
 
 /**
  * An extension that adds functionality to the Customizable Object system
@@ -104,42 +97,12 @@ public:
 	 * 
 	 * @param SkeletalMesh - The Skeletal Mesh that was created.
 	 */
-	virtual void OnSkeletalMeshCreated(const TArray<FInputPinDataContainer>& InputPinData, FName ComponentName, USkeletalMesh* SkeletalMesh) const {}
+	virtual void OnSkeletalMeshCreated(FName ComponentName, USkeletalMesh* SkeletalMesh) const {}
 	
-	/**
-	 * Note that the data registered here is completely independent of any Extension Data used in
-	 * the Customizable Object graph. Even though Extension Data and this Extension Instance Data
-	 * both use FInstancedStruct to box an extension-defined struct, there's no requirement that
-	 * they use the same struct type, so they may be completely unrelated.
-	 * 
-	 * Note that GetExtensionInstanceData returns the struct by value to ensure memory safety, so
-	 * the struct should ideally be small and cheap to copy. If you need to reference large data
-	 * from this struct, consider wrapping it in a UObject or referencing it via a TSharedPtr so
-	 * that the large data itself isn't being copied.
-	 */
-	virtual FInstancedStruct GenerateExtensionInstanceData(const TArray<FInputPinDataContainer>& InputPinData) const { return FInstancedStruct(); }
-
-#if WITH_EDITOR
-	/**
-	 * Non-owned references to private UObjects must be converted to owned references at cook time.
-	 * Duplicate the private UObjects with the container as its new outer object, or the cook will 
-	 * fail to serialize them.
-	 * 
-	 * E.g. Any UObjects that are referenced by the Extension Data that aren't in their own asset
-	 * package should be copied with the Container as their Outer. This ensures that they get cooked
-	 * into the correct package for streaming.
-	 * 
-	 * @param Struct - Instanced struct of unknown type that could hold external private references.
-	 *
-	 * @param Container - Outer UObject for duplicated private references.
-	 */
-	virtual void MovePrivateReferencesToContainer(FInstancedStruct& Struct, UObject* Container) const {};
-#endif
-
 	/** Called when a Customizable Object Instance Usage is being updated.
 	 * 
 	 * @param Usage Customizable Object Instance Usage being updated. */
-	virtual void OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& Usage) const {}
+	virtual void OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& Usage, TArray<const UObject*>& ExtensionData) const {}
 
 	/** Called when a Customizable Object Instance Usage is being discarded.
 	 * 

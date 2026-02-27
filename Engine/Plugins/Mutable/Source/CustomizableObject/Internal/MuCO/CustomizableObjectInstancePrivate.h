@@ -83,23 +83,11 @@ struct FCustomizableInstanceComponentData
 	FName ComponentName;
 	
 	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
-	
-	// AnimBP data gathered for a component from its constituent meshes
-	UPROPERTY(Transient, Category = CustomizableObjectInstance, editfixedsize, VisibleAnywhere)
-	TMap<FName, TSoftClassPtr<UAnimInstance>> AnimSlotToBP;
-
-	// AssetUserData gathered for a component from its constituent meshes
-	UPROPERTY(Transient, Category = CustomizableObjectInstance, editfixedsize, VisibleAnywhere)
-	TSet<TObjectPtr<UAssetUserData>> AssetUserDataArray;
-
-	// Index of the resource in the StreamedResourceData array of the CustomizableObject.
-	TArray<int32> StreamedResourceIndex;
 
 #if WITH_EDITORONLY_DATA
 	// Just used for mutable.EnableMutableAnimInfoDebugging command
 	TArray<FString> MeshPartPaths;
 #endif
-
 	
 	FComponentDescriptor LastComponentDescriptor;
 
@@ -113,6 +101,7 @@ struct FCustomizableInstanceComponentData
 	TArray<TObjectPtr<UMaterialInterface>> OverlayMaterials;
 };
 
+
 USTRUCT()
 struct FAnimInstanceOverridePhysicsAsset
 {
@@ -125,6 +114,7 @@ struct FAnimInstanceOverridePhysicsAsset
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 };
 
+
 USTRUCT()
 struct FAnimBpGeneratedPhysicsAssets
 {
@@ -132,19 +122,6 @@ struct FAnimBpGeneratedPhysicsAssets
 
 	UPROPERTY(Transient)
 	TArray<FAnimInstanceOverridePhysicsAsset> AnimInstancePropertyIndexAndPhysicsAssets;
-};
-
-
-USTRUCT()
-struct FExtensionInstanceData
-{
-	GENERATED_BODY()
- 
-	UPROPERTY()
-	TWeakObjectPtr<const UCustomizableObjectExtension> Extension;
- 
-	UPROPERTY()
-	FInstancedStruct Data;
 };
 
 
@@ -222,10 +199,6 @@ public:
 	UE_API void OnPostCompile();
 	UE_API void OnObjectStatusChanged(FCustomizableObjectStatus::EState Previous, FCustomizableObjectStatus::EState Next);
 #endif
-	
-	/** Invalidates the previously generated data and retrieves information from the CObject after specific actions.
-	 *  It'll be called in the PostLoad, after Compiling the CO, and after changing the CO of the Instance. */
-	UE_API void InitCustomizableObjectData(const UCustomizableObject* InCustomizableObject);
 	
 	ECOInstanceFlags GetCOInstanceFlags() const { return InstanceFlagsPrivate; }
 	void SetCOInstanceFlags(ECOInstanceFlags FlagsToSet) { InstanceFlagsPrivate = (ECOInstanceFlags)(InstanceFlagsPrivate | FlagsToSet); }
@@ -307,19 +280,9 @@ public:
 	
 	UPROPERTY(Transient)
 	TArray<FCustomizableInstanceComponentData> ComponentsData;
-	
-	// To keep loaded AnimBPs referenced and prevent GC
-	UPROPERTY(Transient, Category = Animation, editfixedsize, VisibleAnywhere)
-	TArray<TSubclassOf<UAnimInstance>> GatheredAnimBPs;
-
-	UPROPERTY(Transient, Category = Animation, editfixedsize, VisibleAnywhere)
-	FGameplayTagContainer AnimBPGameplayTags;
 
 	UPROPERTY(Transient, Category = Animation, editfixedsize, VisibleAnywhere)
 	TMap<TSubclassOf<UAnimInstance>, FAnimBpGeneratedPhysicsAssets> AnimBpPhysicsAssets;
-
-	UPROPERTY(Transient)
-	TArray<FExtensionInstanceData> ExtensionInstanceData;
 
 private:
 	ECOInstanceFlags InstanceFlagsPrivate = ECOInstanceFlags::ECONone;
@@ -381,7 +344,7 @@ UE_API UPhysicsAsset* GetOrBuildMainPhysicsAsset(const TSharedRef<FUpdateContext
 
 UE_API USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, bool& bOutCreatedNewSkeleton);
 
-UE_API void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, UE::Mutable::Private::FComponentId ComponentId);
+UE_API void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, const TSharedPtr<FInstanceUpdateData::FComponent>& Component);
 
 UE_API void BuildOrCopyClothingData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const UModelResources& CustomizableObjectInstance, int32 InstanceComponentIndex);
 

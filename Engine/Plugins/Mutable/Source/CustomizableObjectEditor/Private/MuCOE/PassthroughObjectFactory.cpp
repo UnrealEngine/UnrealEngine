@@ -5,7 +5,7 @@
 
 namespace UE::Mutable::Private
 {
-	PASSTHROUGH_ID FPassthroughObjectFactory::Add(UObject& Object)
+	PASSTHROUGH_ID FPassthroughObjectFactory::Add(UObject& Object, bool bDuplicate)
 	{
 		TSoftObjectPtr<UObject> SoftObjectPtr(&Object);
 		
@@ -23,6 +23,11 @@ namespace UE::Mutable::Private
 		}
 	
 		PassthroughObjects.Add(Id, SoftObjectPtr);
+		
+		if (bDuplicate)
+		{
+			DuplicateObjects.Add(Id);
+		}
 
 		return Id;
 	}
@@ -31,5 +36,11 @@ namespace UE::Mutable::Private
 	TMap<PASSTHROUGH_ID, TSoftObjectPtr<UObject>>& FPassthroughObjectFactory::GetAll()
 	{
 		return PassthroughObjects;
+	}
+
+
+	TArray<PASSTHROUGH_ID>& FPassthroughObjectFactory::GetDuplicate()
+	{
+		return DuplicateObjects;
 	}
 }

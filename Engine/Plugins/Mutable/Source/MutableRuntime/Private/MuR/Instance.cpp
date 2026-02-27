@@ -220,16 +220,7 @@ int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 Surf
 	{
 		return ExtensionData.Num();
 	}
-
 	
-	void FInstance::GetExtensionData(int32 Index, TManagedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const
-	{
-		check(ExtensionData.IsValidIndex(Index));
-
-		OutExtensionData = ExtensionData[Index].Data;
-		OutName = ExtensionData[Index].Name;
-	}
-
     
 	int32 FInstance::AddComponent()
 	{
@@ -387,14 +378,6 @@ int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 Surf
     	}
 
     	Components[ComponentIndex].OverlayMaterials.Add({ SlotName, MaterialId });
-	}
-
-
-	void FInstance::SetExtensionData(const TManagedRef<const FExtensionData>& Data, FName Name)
-	{
-		NamedExtensionData& Entry = ExtensionData.AddDefaulted_GetRef();
-		Entry.Data = Data;
-		Entry.Name = Name;
 	}
 }
 

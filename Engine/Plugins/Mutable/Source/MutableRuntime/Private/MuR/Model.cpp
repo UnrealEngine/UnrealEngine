@@ -118,7 +118,6 @@ namespace UE::Mutable::Private
 		Arch << ConstantMeshesPermanent;
 		Arch << ConstantMeshContentIndices;
 		Arch << ConstantMeshes;
-		Arch << ConstantExtensionData;
 		Arch << ConstantStrings;
 		Arch << ConstantUInt32Lists;
 		Arch << ConstantUInt64Lists;
@@ -151,7 +150,6 @@ namespace UE::Mutable::Private
 		Arch >> ConstantMeshesPermanent;
 		Arch >> ConstantMeshContentIndices;
 		Arch >> ConstantMeshes;
-		Arch >> ConstantExtensionData;
 		Arch >> ConstantStrings;
 		Arch >> ConstantUInt32Lists;
 		Arch >> ConstantUInt64Lists;
@@ -226,25 +224,6 @@ namespace UE::Mutable::Private
     }
 	
 #if WITH_EDITOR
-    OP::CONSTANT_EXTENSIONDATA_INDEX FProgram::AddConstant(const TManagedPtr<const FExtensionData>& Data)
-    {
-	    // Ensure unique
-	    for (int32 Index = 0; Index < ConstantExtensionData.Num(); Index++)
-	    {
-		    const FExtensionData* Candidate = ConstantExtensionData[Index].Data.Get();
-		    if (*Candidate == *Data)
-		    {
-			    return Index;
-		    }
-	    }
-
-	    FExtensionDataConstant& NewConstant = ConstantExtensionData.AddDefaulted_GetRef();
-	    NewConstant.Data = Data;
-
-	    return ConstantExtensionData.Num() - 1;
-    }
-
-
     OP::ADDRESS FProgram::AddConstant(const TManagedPtr<const FLayout>& Layout)
     {
 	    // Ensure unique
@@ -351,7 +330,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	OP::LIST_UINT32_ADDRESS FProgram::AddConstant(const TArray<FMeshSocket>& Sockets)
+	OP::CONSTANT_LIST_UINT32_INDEX FProgram::AddConstant(const TArray<FMeshSocket>& Sockets)
 	{
 		TArray<uint32> SocketIds;
 		SocketIds.Reset(Sockets.Num());
@@ -505,16 +484,7 @@ namespace UE::Mutable::Private
 	    return Index;
     }
 #endif // WITH_EDITOR
-
-    void FProgram::GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const
-    {
-	    const FExtensionDataConstant& Constant = ConstantExtensionData[ConstantIndex];
-
-	    check(Constant.Data);
-
-	    Result = Constant.Data;
-    }
-
+	
 
     EOpType FProgram::GetOpType(OP::ADDRESS At) const
     {

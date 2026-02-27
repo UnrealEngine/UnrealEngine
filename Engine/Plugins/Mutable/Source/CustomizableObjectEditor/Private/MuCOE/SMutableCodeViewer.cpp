@@ -1566,19 +1566,21 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 
 		using OpEnumFlags = UE::Mutable::Private::OP::MeshAddMetadataArgs::EnumFlags;
 
-		int32 TagCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasTags) ? 1 : 0;
-		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsTagList) &&
-			InProgram.ConstantUInt32Lists.IsValidIndex(Args.Tags.ListAddress))
+		int32 TagCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasGameplayTags) ? 1 : 0;
+		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsGameplayTagList) &&
+			ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.GameplayTags.ListIndex)))
 		{
-			TagCount = InProgram.ConstantUInt32Lists[Args.Tags.ListAddress].Num();
+			TagCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.GameplayTags.ListIndex) 
+					? InProgram.ConstantUInt32Lists[Args.GameplayTags.ListIndex].Num() 
+					: 0;
 		}
 
-		int32 ResourceCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasResources) ? 1 : 0;
-		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsResourceList) &&
-			ensure(InProgram.ConstantUInt64Lists.IsValidIndex(Args.ResourceIds.ListAddress)))
+		int32 ResourceCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAnimationSlots) ? 1 : 0;
+		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAnimationSlotList) &&
+			ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AnimSlotNames.ListIndex)))
 		{
-			ResourceCount = InProgram.ConstantUInt64Lists.IsValidIndex(Args.ResourceIds.ListAddress) 
-					? InProgram.ConstantUInt64Lists[Args.ResourceIds.ListAddress].Num() 
+			ResourceCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.AnimSlotNames.ListIndex) 
+					? InProgram.ConstantUInt32Lists[Args.AnimSlotNames.ListIndex].Num() 
 					: 0;
 		}
 
@@ -1600,9 +1602,16 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 		{
 			AdditionalPhysicsAssetCount = InProgram.ConstantUInt32Lists[Args.AdditionalPhysicsAssetsIds.ListAddress].Num();
 		}
+			
+		int32 AssetUserDataCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAssetUserData) ? 1 : 0;
+		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAssetUserDataList) &&
+			ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AssetUserDataIds.ListAddress)))
+		{
+			AssetUserDataCount = InProgram.ConstantUInt32Lists[Args.AssetUserDataIds.ListAddress].Num();
+		}
 
-		FString Caption = FString::Printf(TEXT("add %d Tags, %d Resources, %d Skeleton, %d PhysicsAsset, %d RealTimeMorphs and %d Additional PhysicsAssets to "),
-			TagCount, ResourceCount, SkeletonCount, PhysicsAssetCount, RealTimeMorphNamesCount, AdditionalPhysicsAssetCount);
+		FString Caption = FString::Printf(TEXT("add %d Tags, %d Resources, %d Skeleton, %d PhysicsAsset, %d RealTimeMorphs, %d Additional PhysicsAssets, and %d AssetUserData to"),
+			TagCount, ResourceCount, SkeletonCount, PhysicsAssetCount, RealTimeMorphNamesCount, AdditionalPhysicsAssetCount, AssetUserDataCount);
 		AddOpFunc(Args.Source, Caption);
 
 		break;
@@ -2656,34 +2665,6 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 					{
 						bResourceLocated = true;
 						break;
-					}
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDEXTENSIONDATA)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddExtensionDataArgs>(OperationAddress).ExtensionDataName;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::ME_ADDMETADATA)
-				{
-					 const uint8* OpData = InProgram.GetOpArgsPointer(OperationAddress);
-					
-					 UE::Mutable::Private::OP::ADDRESS SourceAddress;
-					 FMemory::Memcpy(&SourceAddress, OpData, sizeof(UE::Mutable::Private::OP::ADDRESS));
-					 OpData += sizeof(UE::Mutable::Private::OP::ADDRESS);
-					
-					 uint16 TagCount;
-					 FMemory::Memcpy(&TagCount, OpData, sizeof(uint16));
-					 OpData += sizeof(uint16);
-					
-					for (int32 TagIndex = 0; TagIndex < TagCount; ++TagIndex)
-					{
-						// Exit once we know that the data is pointing to the index provided
-						if (*OpData == IndexOnConstantsArray)
-						{
-							bResourceLocated = true;
-							continue;
-						}
-						
-						OpData += sizeof(uint16);
 					}
 				}
 

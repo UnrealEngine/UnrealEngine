@@ -895,15 +895,6 @@ FString UCustomizableObjectSystem::GetDesc()
 }
 
 
-int32 UCustomizableObjectSystemPrivate::EnableMutableAnimInfoDebugging = 0;
-
-static FAutoConsoleVariableRef CVarEnableMutableAnimInfoDebugging(
-	TEXT("mutable.EnableMutableAnimInfoDebugging"), UCustomizableObjectSystemPrivate::EnableMutableAnimInfoDebugging,
-	TEXT("If set to 1 or greater print on screen the animation info of the pawn's Customizable Object Instance. Anim BPs, slots and tags will be displayed."
-	"If the root Customizable Object is recompiled after this command is run, the used skeletal meshes will also be displayed."),
-	ECVF_Default);
-
-
 UCustomizableObjectSystem* UCustomizableObjectSystemPrivate::GetPublic() const
 {
 	UCustomizableObjectSystem* Public = StaticCast<UCustomizableObjectSystem*>(GetOuter());
@@ -1047,6 +1038,16 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(FinishUpdateGlobal_Callbacks);
 
+		TArray<const UObject*> ExtensionData;
+		ExtensionData.Reserve(Context->ExtensionData.Num());
+		for (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData>& Data : Context->ExtensionData)
+		{
+			if (UObject* PassthroughObject = Data->PassthroughObject.Get())
+			{
+				ExtensionData.Add(PassthroughObject);
+			}
+		}
+		
 		// Call CustomizableObjectInstanceUsages updated callbacks.
 		if (Context->bOptimizedUpdate)
 		{
@@ -1064,6 +1065,12 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 					continue;
 				}
 #endif
+				
+				for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
+				{
+					Extension->OnCustomizableObjectInstanceUsageUpdated(*InstanceUsage.Get(), ExtensionData);
+				}
+				
 				InstanceUsage->GetPrivate()->Callbacks();
 			}
 		}
@@ -1086,6 +1093,11 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 				if (InstanceUsage->GetCustomizableObjectInstance() == Instance)
 				{
+					for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
+					{
+						Extension->OnCustomizableObjectInstanceUsageUpdated(*InstanceUsage, ExtensionData);
+					}
+					
 					InstanceUsage->GetPrivate()->Callbacks();
 				}
 			}
@@ -1098,19 +1110,6 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	
 	Context->UpdateCallback.ExecuteIfBound(ContextPublic);
 	Context->UpdateNativeCallback.Broadcast(ContextPublic);
-
-	if (ModelResources)
-	{
-		for (const int32 ResourceIndex : Context->StreamedResourceIndex)
-		{
-			ModelResources->StreamedResourceData[ResourceIndex].Release();
-		}
-
-		for (const int32 ResourceIndex : Context->ExtensionStreamedResourceIndex)
-		{
-			ModelResources->StreamedExtensionData[ResourceIndex].Release();
-		}
-	}
 	
 	if (CVarFixLowPriorityTasksOverlap.GetValueOnGameThread())
 	{
@@ -2165,6 +2164,8 @@ namespace impl
 			OperationData->bClearCacheLayer1);
 		
 		OperationData->MutableInstance = Instance;
+
+		OperationData->ExtensionData = Instance->ExtensionData;
 		
 		const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
 
@@ -2537,7 +2538,7 @@ namespace impl
 		}
 		
 		CustomizableObjectInstance->GetPrivate()->RelevantParameters = MoveTemp(Context->RelevantParameters);
-
+		
 		// Actual work
 		// TODO MTBL-391: Review This hotfix
 		UpdateSkeletalMesh(Context);
@@ -2696,15 +2697,6 @@ namespace impl
 		}
 
 		UCustomizableInstancePrivate* ObjectInstancePrivateData = ObjectInstance->GetPrivate();
-		
-		// TODO: If this is the first code that runs after the CO program has finished AND if it's
-		// guaranteed that the next CO program hasn't started yet, we need to call ClearActiveObject
-		// and CancelPendingLoads on SystemPrivate->ExtensionDataStreamer.
-		//
-		// FExtensionDataStreamer->AreAnyLoadsPending should return false if the program succeeded.
-		//
-		// If the program aborted, AreAnyLoadsPending may return true, as the program doesn't cancel
-		// its own loads on exit (maybe it should?)
 		
 		if (OperationData->bUseCaches)
 		{
@@ -3909,18 +3901,7 @@ uint64 UCustomizableObjectSystem::GetMaxChunkSizeForPlatform(const ITargetPlatfo
 
 	return MaxChunkSize;
 }
-
 #endif // WITH_EDITOR
-
-
-bool UCustomizableObjectSystemPrivate::IsMutableAnimInfoDebuggingEnabled() const
-{ 
-#if WITH_EDITORONLY_DATA
-	return EnableMutableAnimInfoDebugging > 0;
-#else
-	return false;
-#endif
-}
 
 
 void UCustomizableObjectSystemPrivate::OnMutableEnabledChanged(IConsoleVariable* MutableEnabled)
@@ -4008,16 +3989,6 @@ bool UCustomizableObjectSystemPrivate::IsUpdating(const UCustomizableObjectInsta
 	}
 	
 	return false;
-}
-
-
-bool UCustomizableObjectSystem::IsMutableAnimInfoDebuggingEnabled() const
-{
-#if WITH_EDITOR
-	return GetPrivate()->IsMutableAnimInfoDebuggingEnabled();
-#else
-	return false;
-#endif
 }
 
 

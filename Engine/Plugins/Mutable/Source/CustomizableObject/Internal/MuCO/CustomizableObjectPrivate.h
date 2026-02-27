@@ -4,7 +4,6 @@
 
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
-#include "MuCO/CustomizableObjectStreamedResourceData.h"
 #include "MuCO/StateMachine.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObjectIdentifier.h"
@@ -83,24 +82,6 @@ struct MutableCompiledDataStreamHeader
 		return Ar;
 	}
 };
-
-struct FCustomizableObjectStreameableResourceId
-{
-	enum class EType : uint8
-	{
-		None                  = 0,
-		AssetUserData         = 1,
-	};
-
-	uint64 Id   : 64 - 8;
-	uint64 Type : 8;
-
-	friend bool operator==(FCustomizableObjectStreameableResourceId A, FCustomizableObjectStreameableResourceId B)
-	{
-		return BitCast<uint64>(A) == BitCast<uint64>(B);
-	}
-};
-static_assert(sizeof(FCustomizableObjectStreameableResourceId) == sizeof(uint64));
 
 
 USTRUCT()
@@ -459,10 +440,6 @@ struct FMutableRefSkeletalMeshData
 	// Shadow PhysicsAsset
 	UPROPERTY()
 	TObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
-
-	// Asset user data
-	UPROPERTY()
-	TArray<int32> AssetUserDataIndices;
 
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data);
@@ -1015,12 +992,11 @@ public:
 	
 	UPROPERTY()
 	TMap<uint32, TSoftObjectPtr<UObject>> PassthroughObjects;
-
-	/** Objects that we can not directly reference since they are private. Pointing the original package is not of our interest since we would be including unnecessary assets. */
-	UPROPERTY()
-	TArray<TObjectPtr<UObject>> StolenPrivateObjects;
 	
 #if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TArray<uint32> DuplicateObjects;
+	
 	/** Runtime referenced textures used by the UE::Mutable::Private::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UTexture2D>> RuntimeReferencedTextures;
@@ -1092,26 +1068,8 @@ public:
 	  * Updated each time the CO is compiled and saved in the Derived Data. */
 	UPROPERTY()
 	TMap<FName, FGuid> ParticipatingObjects;
-
-	UPROPERTY()
-	TArray<FCustomizableObjectResourceData> StreamedResourceDataEditor;
-
-	UPROPERTY()
-	TArray<FCustomizableObjectResourceData> StreamedExtensionDataEditor;
 #endif
-
-	// Constant Resources streamed in on demand when generating meshes
-	UPROPERTY()
-	TArray<FCustomizableObjectStreamedResourceData> StreamedResourceData;
-
-	// UE::Mutable::Private::FExtensionData::Index is an index into this array when UE::Mutable::Private::ExtensionData::Origin is ConstantAlwaysLoaded
-	UPROPERTY()
-	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
-
-	// UE::Mutable::Private::FExtensionData::Index is an index into this array when UE::Mutable::Private::ExtensionData::Origin is ConstantStreamed
-	UPROPERTY()
-	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
-
+	
 	// Key is UE::Mutable::Private::OP::ADDRESS. UPROPERTY does not support typedefs. 
 	UPROPERTY()
 	TMap<uint32, FInstancedStruct> ExternalOperations;
@@ -1171,8 +1129,6 @@ public:
 		* compilation setting than the stored in the COE.*/
 	UPROPERTY()
 	bool bCompiledWithHDTextureCompression = false;
-	
-	CUSTOMIZABLEOBJECT_API void InitCookData(UObject& InCustomizableObject);
 #endif
 };
 
@@ -1491,6 +1447,8 @@ enum class ECustomizableObjectVersions : int32
 
 	RemoveMorphTarget,
 	
+	AssetUserDataPassthroughObject2,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1660,8 +1618,6 @@ public:
 	CUSTOMIZABLEOBJECT_API EMutableCompileMeshType GetMeshCompileType() const;
 	
 	CUSTOMIZABLEOBJECT_API const TArray<TSoftObjectPtr<UCustomizableObject>>& GetWorkingSet() const;
-
-	CUSTOMIZABLEOBJECT_API bool IsAssetUserDataMergeEnabled() const;
 	
 	CUSTOMIZABLEOBJECT_API bool IsTableMaterialsParentCheckDisabled() const;
 

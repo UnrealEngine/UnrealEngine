@@ -713,8 +713,9 @@ namespace UE::Mutable::Private
 			{
 				// Move the metadata out of the switch if all metadatas are the same
 				bool bAllMetadataIsTheSame = true;
-				TArray<FString> Tags;
-				TArray<uint64> ResourceIds;
+				TArray<FName> GameplayTags;
+				TArray<PASSTHROUGH_ID> AssetUserDataIds;
+				TArray<TPair<FName, PASSTHROUGH_ID>> AnimationSlots;
 				PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
 				int16 BonePosePriority = 0;
 				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
@@ -724,8 +725,9 @@ namespace UE::Mutable::Private
 				{
 					check(Default->GetOpType() == EOpType::ME_ADDMETADATA);
 					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Default.child().get());
-					Tags = Typed->Tags;
-					ResourceIds = Typed->ResourceIds;
+					GameplayTags = Typed->GameplayTags;
+					AssetUserDataIds = Typed->AssetUserDataIds;
+					AnimationSlots = Typed->AnimationSlots;
 					SkeletonId = Typed->SkeletonId;
 					BonePosePriority = Typed->BonePosePriority;
 					PhysicsAssetId = Typed->PhysicsAssetId;
@@ -741,18 +743,20 @@ namespace UE::Mutable::Private
 
 					check(Case.Branch->GetOpType() == EOpType::ME_ADDMETADATA);
 					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Case.Branch.child().get());
-					if (Tags.IsEmpty() && ResourceIds.IsEmpty() &&  SkeletonId == PASSTHROUGH_ID_INVALID && PhysicsAssetId == PASSTHROUGH_ID_INVALID && AdditionalPhysicsAssetIds.IsEmpty())
+					if (GameplayTags.IsEmpty() && AssetUserDataIds.IsEmpty() &&  SkeletonId == PASSTHROUGH_ID_INVALID && PhysicsAssetId == PASSTHROUGH_ID_INVALID && AdditionalPhysicsAssetIds.IsEmpty())
 					{
-						Tags = Typed->Tags;
-						ResourceIds = Typed->ResourceIds;
+						GameplayTags = Typed->GameplayTags;
+						AssetUserDataIds = Typed->AssetUserDataIds;
+						AnimationSlots = Typed->AnimationSlots;
 						SkeletonId = Typed->SkeletonId;
 						BonePosePriority = Typed->BonePosePriority;
 						PhysicsAssetId = Typed->PhysicsAssetId;
 						AdditionalPhysicsAssetIds = Typed->AdditionalPhysicsAssetIds;
 					}
 					else if (
-							Typed->Tags != Tags || 
-							Typed->ResourceIds != ResourceIds || 
+							Typed->GameplayTags != GameplayTags || 
+							Typed->AssetUserDataIds != AssetUserDataIds || 
+							Typed->AnimationSlots != AnimationSlots || 
 							Typed->SkeletonId != SkeletonId ||
 							Typed->BonePosePriority != BonePosePriority ||
 							Typed->PhysicsAssetId != PhysicsAssetId ||
@@ -766,8 +770,9 @@ namespace UE::Mutable::Private
 				if (bAllMetadataIsTheSame)
 				{
 					Ptr<ASTOpMeshAddMetadata> New = new ASTOpMeshAddMetadata();
-					New->Tags = Tags;
-					New->ResourceIds = ResourceIds;
+					New->GameplayTags = GameplayTags;
+					New->AssetUserDataIds = AssetUserDataIds;
+					New->AnimationSlots = AnimationSlots;
 					New->SkeletonId = SkeletonId;
 					New->BonePosePriority= BonePosePriority;
 					New->PhysicsAssetId = PhysicsAssetId;

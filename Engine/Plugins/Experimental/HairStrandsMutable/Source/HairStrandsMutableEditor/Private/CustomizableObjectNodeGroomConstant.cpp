@@ -3,11 +3,10 @@
 #include "CustomizableObjectNodeGroomConstant.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/ExtensionDataCompilerInterface.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPins.h"
-#include "MuR/ExtensionData.h"
 #include "MuT/NodeExtensionDataConstant.h"
 #include "HairStrandsMutableExtension.h"
+#include "MuCOE/ExtensionDataCompilerInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeGroomConstant)
 
@@ -29,9 +28,24 @@ FText UCustomizableObjectNodeGroomConstant::GetTooltipText() const
 	return LOCTEXT("Groom_Constant_Tooltip", "Imports a Groom");
 }
 
+void UCustomizableObjectNodeGroomConstant::PostLoad()
+{
+	Super::PostLoad();
+	
+	CompiledData = NewObject<UGroomCompiledData>(this, *FString::Printf(TEXT("UGroomData_%s"), *NodeGuid.ToString()));
+	CopyCompiledData();
+}
+
+void UCustomizableObjectNodeGroomConstant::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	CopyCompiledData();
+}
+
 void UCustomizableObjectNodeGroomConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, UHairStrandsMutableExtension::GroomPinType, UHairStrandsMutableExtension::GroomsBaseNodePinName, UHairStrandsMutableExtension::GroomNodeCategory);
+	CustomCreatePin(EGPD_Output, UHairStrandsMutableExtension::GroomPinType, UHairStrandsMutableExtension::GroomsBaseNodePinName, UHairStrandsMutableExtension::GroomNodeCategory);
 }
 
 bool UCustomizableObjectNodeGroomConstant::ShouldAddToContextMenu(FText& OutCategory) const
@@ -40,31 +54,31 @@ bool UCustomizableObjectNodeGroomConstant::ShouldAddToContextMenu(FText& OutCate
 	return true;
 }
 
-
 bool UCustomizableObjectNodeGroomConstant::IsExperimental() const
 {
 	return true;
 }
 
-
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> UCustomizableObjectNodeGroomConstant::GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const
 {
 	check(IsInGameThread());
 
-	// Create node and extension data container
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionDataConstant> Result = new UE::Mutable::Private::NodeExtensionDataConstant();
-
-	FInstancedStruct Struct;
-	Struct.InitializeAs<FGroomPinData>(GroomData);
-
-	// Grooms are usually quite large, so set it up as a streaming constant to allow it to be
-	// loaded on demand.
-	//
-	// If needed we could expose an editable UPROPERTY to give the user the option of making this
-	// an always-loaded constant.
-	Result->SetValue(CompilerInterface.MakeStreamedExtensionData(MoveTemp(Struct)));
+	Result->ExtensionDataId = CompilerInterface.MakeExtensionData(*CompiledData, true);
 
 	return Result;
+}
+
+void UCustomizableObjectNodeGroomConstant::CopyCompiledData()
+{
+	CompiledData->ComponentName = GroomData.ComponentName;
+	CompiledData->GroomAsset = GroomData.GroomAsset;
+	CompiledData->GroomCache = GroomData.GroomCache;
+	CompiledData->BindingAsset = GroomData.BindingAsset;
+	CompiledData->PhysicsAsset = GroomData.PhysicsAsset;
+	CompiledData->AttachmentName = GroomData.AttachmentName;
+	CompiledData->GroomComponentName = GroomData.GroomComponentName;
+	CompiledData->OverrideMaterials = GroomData.OverrideMaterials;
 }
 
 #undef LOCTEXT_NAMESPACE

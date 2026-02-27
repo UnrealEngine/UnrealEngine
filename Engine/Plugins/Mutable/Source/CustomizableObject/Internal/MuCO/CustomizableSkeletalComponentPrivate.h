@@ -20,9 +20,6 @@ class UCustomizableSkeletalComponentPrivate : public UObject
 public:
 	UE_API UCustomizableSkeletalComponentPrivate();
 	
-	/** Common end point of all updates. Even those which failed. */
-	UE_API void Callbacks() const;
-	
 	UE_API USkeletalMesh* GetSkeletalMesh() const;
 
 	UE_API USkeletalMesh* GetAttachedSkeletalMesh() const;

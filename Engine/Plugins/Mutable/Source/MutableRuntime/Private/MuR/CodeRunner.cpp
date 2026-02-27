@@ -794,11 +794,7 @@ namespace UE::Mutable::Private
 
 					if (TManagedPtr<const FExtensionData> ExtensionData = LoadExtensionData(FCacheAddress(Args.ExtensionData, Item)))
 					{
-						const OP::ADDRESS NameAddress = Args.ExtensionDataName;
-						check(NameAddress < (uint32)Program.ConstantStrings.Num());
-						const FString& NameString = Program.ConstantStrings[NameAddress];
-
-						Instance->SetExtensionData(ExtensionData.ToStrongRef(), FName(NameString));
+						Instance->ExtensionData.Add(ExtensionData);
 					}
 
 					StoreInstance(Item, Instance);
@@ -1086,15 +1082,13 @@ namespace UE::Mutable::Private
 		{
         	MUTABLE_CPUPROFILER_SCOPE(ED_CONSTANT);
         		
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+			OP::ExternalDataConstantArgs Args = Program.GetOpArgs<OP::ExternalDataConstantArgs>(Item.At);
 
 			// Assume the ROM has been loaded previously
-			TManagedPtr<const UE::Mutable::Private::FExtensionData> SourceConst;
-			Program.GetExtensionDataConstant(Args.value, SourceConst);
+			TManagedPtr<UE::Mutable::Private::FExtensionData> ExtensionData = MakeManaged<UE::Mutable::Private::FExtensionData>();
+			ExtensionData->PassthroughObject = FindPassthrough<UObject>(Args.ExternalObjectId);
 
-			check(SourceConst);
-
-            StoreExtensionData(Item, SourceConst);
+            StoreExtensionData(Item, ExtensionData);
             break;
 		}
 
@@ -2790,46 +2784,63 @@ namespace UE::Mutable::Private
 					using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
 
 					// Append Tags
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsTagList) &&
-						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.Tags.ListAddress))
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsGameplayTagList))
 					{
-						const TArray<uint32>& ConstantTagList = Program.ConstantUInt32Lists[OpArgs.Tags.ListAddress];
-						Result->Tags.Reserve(Result->Tags.Num() + ConstantTagList.Num());
+						const TArray<uint32>& ConstantGameplayTagList = Program.ConstantUInt32Lists[OpArgs.GameplayTags.ListIndex];
+						Result->GameplayTags.Reserve(Result->GameplayTags.Num() + ConstantGameplayTagList.Num());
 
-						for (uint32 TagIndex : ConstantTagList)
+						for (uint32 Index : ConstantGameplayTagList)
 						{
-							if (ensure(Program.ConstantStrings.IsValidIndex(TagIndex)))
-							{
-								Result->Tags.Add(Program.ConstantStrings[TagIndex]);
-							}
+							Result->GameplayTags.Add(Program.ConstantNames[Index]);
 						}
 					}
-					else if(EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasTags) &&
-						Program.ConstantStrings.IsValidIndex(OpArgs.Tags.StringAddress))
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasGameplayTags))
 					{
-						Result->Tags.Add(Program.ConstantStrings[OpArgs.Tags.StringAddress]);
-					}
-					else
-					{
-						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasTags | OpEnumFlags::IsTagList));
+						Result->GameplayTags.Add(Program.ConstantNames[OpArgs.GameplayTags.NameIndex]);
 					}
 					
-					// Append Streamed Resources
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsResourceList) &&
-						Program.ConstantUInt64Lists.IsValidIndex(OpArgs.ResourceIds.ListAddress))
+					// Asset User Data
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAssetUserDataList))
 					{
-						Result->StreamedResources.Append(Program.ConstantUInt64Lists[OpArgs.ResourceIds.ListAddress]);
+						for (uint32 PassthroughId : Program.ConstantUInt32Lists[OpArgs.AssetUserDataIds.ListAddress])
+						{
+							check(PassthroughId != PASSTHROUGH_ID_INVALID);
+							Result->AssetUserData.Emplace(FindPassthrough<UAssetUserData>(PassthroughId));
+						}
 					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasResources))
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAssetUserData))
 					{
-						Result->StreamedResources.Add(OpArgs.ResourceIds.ResourceId);
-					}
-					else
-					{
-						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsResourceList));
+						check(OpArgs.AssetUserDataIds.PassthroughId != PASSTHROUGH_ID_INVALID);
+						Result->AssetUserData.Add(FindPassthrough<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId));
 					}
 					
+					// Animation Slots
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAnimationSlotList))
+					{
+						const TArray<uint32>& AnimSlotNames = Program.ConstantUInt32Lists[OpArgs.AnimSlotNames.ListIndex];
+						const TArray<uint32>& AnimInstances = Program.ConstantUInt32Lists[OpArgs.AnimInstances.ListAddress];
+						
+						for (int32 Index = 0; Index < AnimSlotNames.Num(); ++Index)
+						{
+							const FName& AnimationSlotName = Program.ConstantNames[AnimSlotNames[Index]];
+
+							PASSTHROUGH_ID AnimInstanceId = AnimInstances[Index];
+							check(AnimInstanceId != PASSTHROUGH_ID_INVALID);
+							TPassthroughObjectPtr<UClass> AnimInstance = FindPassthrough<UClass>(AnimInstanceId);
+							
+							Result->AnimationSlots.Emplace(AnimationSlotName, AnimInstance);
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAnimationSlots))
+					{
+						check(OpArgs.AnimInstances.PassthroughId != PASSTHROUGH_ID_INVALID);
+
+						const FName& AnimationSlotName = Program.ConstantNames[OpArgs.AnimSlotNames.NameIndex];
+						TPassthroughObjectPtr<UClass> AnimInstance = FindPassthrough<UClass>(OpArgs.AnimInstances.PassthroughId);
+						Result->AnimationSlots.Emplace(AnimationSlotName, AnimInstance);
+					}
 					
+					// Pose Priority
 					if (OpArgs.BonePosePriority != 0)
 					{
 						for (FMesh::FBonePose& BonePose : Result->BonePoses)
@@ -2838,6 +2849,7 @@ namespace UE::Mutable::Private
 						}
 					}
 
+					// Sockets
 					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSocketsList) &&
 						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.Sockets.ListAddress))
 					{
@@ -2852,10 +2864,6 @@ namespace UE::Mutable::Private
 					else if(EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasSockets))
 					{
 						Result->Sockets.Emplace(Program.ConstantSockets.FindChecked(OpArgs.Sockets.SocketId));
-					}
-					else
-					{	
-						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSocketsList));
 					}
 
 					if (OpArgs.SocketPriority != 0)
@@ -2885,12 +2893,8 @@ namespace UE::Mutable::Private
 					}
 					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAdditionalPhysicsAsset))
 					{
-						check(OpArgs.AdditionalPhysicsAssetsIds.PassthroughID != PASSTHROUGH_ID_INVALID);
-						Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughID));
-					}
-					else
-					{
-						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList));
+						check(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId != PASSTHROUGH_ID_INVALID);
+						Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId));
 					}
 
 					check(Result->Morph.Names.Num() == Result->Morph.UsageFlagsPerMorph.Num());
@@ -2927,11 +2931,6 @@ namespace UE::Mutable::Private
 							EnumAddFlags(Result->Morph.UsageFlagsPerMorph[FoundIndex], EMorphUsageFlags::RealTime);
 						}
 					}
-					else
-					{
-						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasRealTimeMorphNames | OpEnumFlags::IsRealTimeMorphNamesList));
-					}
-
 				}
 
 				StoreMesh(Item, Result);

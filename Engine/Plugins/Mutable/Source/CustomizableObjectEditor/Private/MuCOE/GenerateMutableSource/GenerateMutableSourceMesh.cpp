@@ -62,6 +62,7 @@
 #include "PackedNormal.h"
 #include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
 #include "MuCOE/Nodes/CONodeTransformWithBone.h"
+#include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeRemoveMesh.h"
 #include "MuT/NodeMeshClipWithMesh.h"
@@ -1050,35 +1051,31 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 	TSharedPtr<FMutableConvertSkeletalMeshContext> MeshContext = MakeShared<FMutableConvertSkeletalMeshContext>();
-
-	if (UCustomizableObjectSystem::GetInstance()->IsMutableAnimInfoDebuggingEnabled())
+	
+	if (!bIgnoreAUD)
 	{
-		FString MeshTag = FString("__MeshPath:") + Source.Mesh->GetPathName();;
-		AddTagToMutableMeshUnique(*MutableMesh, MeshTag);
-	}
-
-	if (!bIgnoreAUD && Context.Object->GetPrivate()->IsAssetUserDataMergeEnabled())
-	{
-		if (const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray())
+		for (UAssetUserData* AssetUserData : *SkeletalMesh->GetAssetUserDataArray())
 		{
-			for (UAssetUserData* AssetUserData : *AssetUserDataArray)
+			if (AssetUserData)
 			{
-				if (!AssetUserData)
-				{
-					continue;
-				}
-
-				const int32 ResourceIndex = Context.AddStreamedResource(*AssetUserData);
-				if (ResourceIndex >= 0)
-				{
-					FCustomizableObjectStreameableResourceId ResourceId;
-					ResourceId.Id = (uint32)ResourceIndex;
-					ResourceId.Type = static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::AssetUserData);
-
-					MutableMesh->AddStreamedResource(BitCast<uint64>(ResourceId));
-				}
+				MutableMesh->AssetUserData.AddUnique(Context.PassthroughObjectFactory.Add(*AssetUserData, true));
 			}
 		}
+	}
+	
+	const int32 NumGameplayTags = Source.GameplayTags.Num();
+	
+	TArray<FName> GameplayTags;
+	GameplayTags.Reserve(NumGameplayTags);
+	for (int32 Index = 0; Index < NumGameplayTags; ++Index)
+	{
+		GameplayTags.Add(Source.GameplayTags.GetByIndex(Index).GetTagName());
+	}
+	
+	MutableMesh->GameplayTags = GameplayTags;
+	if (UClass* AnimInstance = UE::Mutable::Private::LoadClass(Source.AnimInstance))
+	{
+		MutableMesh->AnimationSlots.Emplace(Source.AnimBPSlotName, Context.PassthroughObjectFactory.Add(*AnimInstance, false));
 	}
 
 	bool bBoneMapModified = false;
@@ -1119,7 +1116,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			}
 
 			// Add the skeleton object
-			MutableMesh->SkeletonObjects.Emplace(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton)));
+			MutableMesh->SkeletonObjects.AddUnique(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton), false));
 		}
 
 		// RefSkeleton check
@@ -1418,7 +1415,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		if (PhysicsBody)
 		{
 			MutableMesh->SetPhysicsBody(PhysicsBody);
-			MutableMesh->PhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(PhysicsAsset));
+			MutableMesh->PhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(PhysicsAsset, false));
 
 			// Set Physics usage flag
 			const int32 NumBodySetups = PhysicsBody->GetBodyCount();
@@ -1460,7 +1457,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			MutableBody->CustomId = PhysicsAssetId;
 
 			MutableMesh->AddAdditionalPhysicsBody(MutableBody);
-			MutableMesh->AdditionalPhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(*PropertyAsset));
+			MutableMesh->AdditionalPhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(*PropertyAsset, false));
 		}
 	}
 	
@@ -1518,7 +1515,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid));
 		if (bHasClothData && ClothingAsset)
 		{
-			MutableMesh->ClothSections[0].ClothingAsset = Context.PassthroughObjectFactory.Add(*ClothingAsset);
+			MutableMesh->ClothSections[0].ClothingAsset = Context.PassthroughObjectFactory.Add(*ClothingAsset, true);
 
 			if (MeshSection.ClothMappingDataLODs.Num() > 1)
 			{
@@ -1553,7 +1550,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMe
 	}
 
 	// Prepare the data that is needed for the core mesh conversion.
-	Source.BaseLODIndex= LODIndex;
+	Source.BaseLODIndex = LODIndex;
 	Source.BaseSectionIndex = SectionIndex;
 	Source.LODOffset = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
 	Source.Flags = GenerationContext.MeshGenerationFlags.Last();
@@ -1770,15 +1767,18 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertStaticMesh
 
 // Convert a Mesh constant to a mutable format. UniqueTags are the tags that make this Mesh unique that cannot be merged in the cache 
 // with the exact same Mesh with other tags
-UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(FMutableSourceMeshData& Source, int32 LODIndexConnected, int32 SectionIndexConnected,
-										const FString& UniqueTags, FMutableGraphGenerationContext & GenerationContext, 
-										const UCustomizableObjectNode* CurrentNode,
-										const bool bOnlyConnectedLOD)
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(
+	FMutableSourceMeshData& Source,
+	int32 LODIndexConnected,
+	int32 SectionIndexConnected,
+	FMutableGraphGenerationContext & GenerationContext, 
+	const UCustomizableObjectNode* CurrentNode,
+	const bool bOnlyConnectedLOD)
 {
 	// Get the mesh generation flags to use
 	EMutableMeshConversionFlags CurrentFlags = GenerationContext.MeshGenerationFlags.Last();
-
-	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndexConnected, GenerationContext.CurrentLOD, SectionIndexConnected, CurrentFlags, UniqueTags, CurrentNode };
+	
+	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndexConnected, GenerationContext.CurrentLOD, SectionIndexConnected, CurrentFlags, CurrentNode, Source.GameplayTags, Source.AnimBPSlotName, Source.AnimInstance};
 	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerationContext.FindGeneratedMesh(Key);
 	if (MutableMesh)
 	{
@@ -1799,14 +1799,17 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableSk
 
 // Convert a Mesh constant to a mutable format. UniqueTags are the tags that make this Mesh unique that cannot be merged in the cache 
 // with the exact same Mesh with other tags
-UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableStaticMesh(TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimInstance,
-	int32 LODIndex, int32 SectionIndex, const FString& UniqueTags, FMutableGraphGenerationContext& GenerationContext,
-	const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh, bool bIsPassthrough)
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableStaticMesh(
+	TSoftObjectPtr<UStreamableRenderAsset> Mesh,
+	int32 LODIndex, 
+	int32 SectionIndex,
+	FMutableGraphGenerationContext& GenerationContext,
+	const UCustomizableObjectNode* CurrentNode)
 {
 	// Get the mesh generation flags to use
 	EMutableMeshConversionFlags CurrentFlags = GenerationContext.MeshGenerationFlags.Last();
 
-	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Mesh, LODIndex, GenerationContext.CurrentLOD, SectionIndex, CurrentFlags, UniqueTags, CurrentNode };
+	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Mesh, LODIndex, GenerationContext.CurrentLOD, SectionIndex, CurrentFlags, CurrentNode };
 	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerationContext.FindGeneratedMesh(Key);
 	if (MutableMesh)
 	{
@@ -1884,7 +1887,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutab
 		// Get the base mesh
 		FMutableSourceMeshData Source;
 		Source.Mesh = SkeletalMesh;
-		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> BaseSourceMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, FString(), GenerationContext, Node, bOnlyConnectedLOD);
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> BaseSourceMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, Node, bOnlyConnectedLOD);
 
 		if (BaseSourceMesh)
 		{
@@ -2614,49 +2617,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			int32 BaseSectionIndex = -1;
 			TypedNodeSkel->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
 
-			// First process the mesh tags that are going to make the mesh unique and affect whether it's repeated in 
-			// the mesh cache or not
-			FString MeshUniqueTags;
-			FString AnimBPAssetTag;
-
-			if (!TypedNodeSkel->AnimInstance.IsNull())
-			{
-				FName SlotIndex = TypedNodeSkel->AnimBlueprintSlotName;
-				const int32 AnimInstanceIndex = GenerationContext.AnimBPAssets.AddUnique(TypedNodeSkel->AnimInstance);
-
-				AnimBPAssetTag = GenerateAnimationInstanceTag(AnimInstanceIndex, SlotIndex);
-				MeshUniqueTags += AnimBPAssetTag;
-			}
-
-			TArray<FString> ArrayAnimBPTags;
-
-			for (const FGameplayTag& GamePlayTag : TypedNodeSkel->AnimationGameplayTags)
-			{
-				const FString AnimBPTag = GenerateGameplayTag(GamePlayTag.ToString());
-				ArrayAnimBPTags.Add(AnimBPTag);
-				MeshUniqueTags += AnimBPTag;
-			}
-
 			FMutableSourceMeshData Source = BaseMeshData;
 			Source.Mesh = TypedNodeSkel->SkeletalMesh;
 			Source.AnimInstance = TypedNodeSkel->AnimInstance;
-			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, MeshUniqueTags, GenerationContext, TypedNodeSkel, bOnlyConnectedLOD);
-
-			if (MutableMesh)
-			{
-				MeshNode->Value = MutableMesh;
-
-				if (!TypedNodeSkel->AnimInstance.IsNull())
-				{
-					AddTagToMutableMeshUnique(*MutableMesh, AnimBPAssetTag);
-				}
-
-				for (const FString& GamePlayTag : ArrayAnimBPTags)
-				{
-					AddTagToMutableMeshUnique(*MutableMesh, GamePlayTag);
-				}
-			}
-
+			Source.GameplayTags = TypedNodeSkel->AnimationGameplayTags;
+			Source.AnimBPSlotName = TypedNodeSkel->AnimBlueprintSlotName;
+			
+			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, TypedNodeSkel, bOnlyConnectedLOD);
+			MeshNode->Value = MutableMesh;
+			
 			// Layouts
 			// 
 			// Generate Layouts when using manual LODs or when processing the base Automatic LOD (the other automatic LODs will use the base layouts).
@@ -2768,8 +2737,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		check(TypedNodeStatic->LODs.IsValidIndex(LODIndex) && SectionIndex < TypedNodeStatic->LODs[LODIndex].Materials.Num());
 
 		constexpr bool bIsPassthrough = false;
-		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableStaticMesh(TypedNodeStatic->StaticMesh, TSoftClassPtr<UAnimInstance>(), LODIndex, SectionIndex,
-													  FString(), GenerationContext, TypedNodeStatic, nullptr, bIsPassthrough);
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableStaticMesh(TypedNodeStatic->StaticMesh,  LODIndex, SectionIndex, GenerationContext, TypedNodeStatic);
 		if (MutableMesh)
 		{
 			MeshNode->Value = MutableMesh;

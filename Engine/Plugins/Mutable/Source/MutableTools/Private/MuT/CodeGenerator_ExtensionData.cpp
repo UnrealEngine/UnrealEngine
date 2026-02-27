@@ -65,19 +65,9 @@ class Node;
 	void CodeGenerator::GenerateExtensionData_Constant(FExtensionDataGenerationResult& OutResult, const FGenericGenerationOptions& Options, const NodeExtensionDataConstant* Constant)
 	{
 		Ptr<ASTOpConstantExtensionData> Op = new ASTOpConstantExtensionData();
+		Op->ExtensionDataId = Constant->ExtensionDataId;
+
 		OutResult.Op = Op;
-
-		TManagedPtr<const FExtensionData> Data = Constant->Value;
-		if (!Data)
-		{
-			// Data can't be null, so make an empty one
-			Data = MakeManaged<FExtensionData>();
-			
-			// Log an error message
-			ErrorLog->Add("Constant extension data not set", ELMT_WARNING, Constant->GetMessageContext());
-		}
-
-		Op->Value = Data;
 	}
 
 	//---------------------------------------------------------------------------------------------

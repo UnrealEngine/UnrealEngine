@@ -445,11 +445,13 @@ namespace UE::Mutable::Private
     {
         typedef ADDRESS_TYPE ADDRESS;
         typedef ADDRESS_TYPE PARAMETER;
-    	typedef ADDRESS_TYPE CONSTANT_SHAPE_INDEX;
+        typedef ADDRESS_TYPE CONSTANT_LIST_PASSTHROUGH_ID;
+        typedef ADDRESS_TYPE CONSTANT_SHAPE_INDEX;
     	typedef ADDRESS_TYPE CONSTANT_MATRIX_INDEX;
     	typedef ADDRESS_TYPE CONSTANT_EXTENSIONDATA_INDEX;
+    	typedef ADDRESS_TYPE CONSTANT_NAME_ID;
     	typedef ADDRESS_TYPE CONSTANT_STRING_INDEX;
-		typedef ADDRESS_TYPE LIST_UINT32_ADDRESS;
+		typedef ADDRESS_TYPE CONSTANT_LIST_UINT32_INDEX;
 
         /** Arguments for every operation type. */
         struct BoolConstantArgs
@@ -479,8 +481,13 @@ namespace UE::Mutable::Private
 
         struct ResourceConstantArgs
         {
-            CONSTANT_EXTENSIONDATA_INDEX value;
+            ADDRESS value;
         };
+    	
+    	struct ExternalDataConstantArgs
+    	{
+    		PASSTHROUGH_ID ExternalObjectId;
+    	};
 
         struct MeshConstantArgs
         {
@@ -510,8 +517,8 @@ namespace UE::Mutable::Private
 		{
 			PARAMETER Variable;
 
-			LIST_UINT32_ADDRESS ImageParameterNames;
-			LIST_UINT32_ADDRESS ImageParameterAddress;
+			CONSTANT_LIST_UINT32_INDEX ImageParameterNames;
+			CONSTANT_LIST_UINT32_INDEX ImageParameterAddress;
 		};
 
     	struct MaterialSkeletalMeshBreakArgs
@@ -1103,22 +1110,30 @@ namespace UE::Mutable::Private
             enum class EnumFlags : uint16
             {
 				None = 0,
-				HasTags = 1 << 0,
-				IsTagList = 1 << 1,
-				HasResources = 1 << 2,
-				IsResourceList = 1 << 3,
-				HasAdditionalPhysicsAsset = 1 << 6,
-				IsAdditionalPhysicsAssetList = 1 << 7,
-				HasRealTimeMorphNames = 1 << 8,
-				IsRealTimeMorphNamesList = 1 << 9,	
-				HasSockets = 1 << 10,	
-				IsSocketsList = 1 << 11,	
+				HasGameplayTags = 1 << 0,
+				IsGameplayTagList = 1 << 1,
+				HasAssetUserData = 1 << 2,
+            	IsAssetUserDataList = 1 << 4,
+            	HasAnimationSlots = 1 << 5,
+            	IsAnimationSlotList = 1 << 6,
+				HasAdditionalPhysicsAsset = 1 << 7,
+				IsAdditionalPhysicsAssetList = 1 << 8,
+				HasRealTimeMorphNames = 1 << 9,
+				IsRealTimeMorphNamesList = 1 << 10,	
+				HasSockets = 1 << 11,	
+				IsSocketsList = 1 << 12,	
             };
 
+        	union NameOrUInt32ListIndex
+        	{
+        		CONSTANT_NAME_ID NameIndex;
+        		CONSTANT_LIST_UINT32_INDEX ListIndex;
+        	};
+        	
             union StringAddressOrUInt32ListAddress
             {
                 ADDRESS StringAddress;
-				LIST_UINT32_ADDRESS ListAddress;
+				CONSTANT_LIST_UINT32_INDEX ListAddress;
             };
 
             union ResourceIdOrUInt64ListAddress
@@ -1129,14 +1144,14 @@ namespace UE::Mutable::Private
 
 			union PassthroughIDOrUInt32ListAddress
 			{
-				PASSTHROUGH_ID PassthroughID;
-				LIST_UINT32_ADDRESS ListAddress;
+				PASSTHROUGH_ID PassthroughId;
+				CONSTANT_LIST_UINT32_INDEX ListAddress;
 			};
 
 			union SocketIdOrUInt32ListAddress
 			{
 				uint32 SocketId;
-				LIST_UINT32_ADDRESS ListAddress;
+				CONSTANT_LIST_UINT32_INDEX ListAddress;
 			};
 
             EnumFlags Flags; 
@@ -1144,14 +1159,16 @@ namespace UE::Mutable::Private
 			int8 SocketPriority;
             ADDRESS Source;
             PASSTHROUGH_ID SkeletonId;
-            StringAddressOrUInt32ListAddress Tags;
-            ResourceIdOrUInt64ListAddress ResourceIds;
+            NameOrUInt32ListIndex GameplayTags;
+            PassthroughIDOrUInt32ListAddress AssetUserDataIds;
+        	NameOrUInt32ListIndex AnimSlotNames;
+        	PassthroughIDOrUInt32ListAddress AnimInstances;
 			PASSTHROUGH_ID PhysicsAssetId; // Main Physics Asset of the mesh
 			PassthroughIDOrUInt32ListAddress AdditionalPhysicsAssetsIds; // Physics Assets used by AnimBPs
             StringAddressOrUInt32ListAddress RealTimeMorphNames;
 			SocketIdOrUInt32ListAddress Sockets;
         };
-        static_assert(sizeof(MeshAddMetadataArgs) == sizeof(uint64)*5, "MeshAddMetadataArgs has an unexpected size.");
+        static_assert(sizeof(MeshAddMetadataArgs) == 44, "MeshAddMetadataArgs has an unexpected size.");
 
 
         struct InstanceAddArgs
@@ -1176,12 +1193,8 @@ namespace UE::Mutable::Private
 			// This is a reference to an op that produces the Instance that the FExtensionData will
 			// be added to.
 			ADDRESS Instance;
-			// An op that produces the FExtensionData to add to the Instance
+			
 			ADDRESS ExtensionData;
-			// The name to associate with the FExtensionData
-			//
-			// This is an index into the string table
-			ADDRESS ExtensionDataName;
 		};
 
 		struct InstanceAddMaterialArgs

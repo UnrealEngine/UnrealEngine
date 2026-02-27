@@ -351,13 +351,6 @@ struct FInstanceUpdateData
 	/** Key is the Component Name. Value is the final Morph Target data to copy into the Skeletal Mesh. */
 	TMap<UE::Mutable::Private::FComponentId, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
 
-	struct FNamedExtensionData
-	{
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData> Data;
-		FName Name;
-	};
-	TArray<FNamedExtensionData> ExtendedInputPins;
-
 	/** */
 	void Clear()
 	{
@@ -369,7 +362,6 @@ struct FInstanceUpdateData
 		Materials.Empty();
 		Images.Empty();
 		RealTimeMorphTargets.Empty();
-		ExtendedInputPins.Empty();
 	}
 };
 
@@ -436,6 +428,8 @@ public:
 	TArray<TStrongObjectPtr<const UTexture>> LoadedPassThroughTexturesPendingSetMaterial;
 	
 	TArray<UE::Mutable::Private::FImageId> CachedTextures;
+
+	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData>> ExtensionData;
 	
 	/** Used to know if the updated instances' meshes are different from the previous ones. 
 	  * The index of the array is the instance component's index.
@@ -445,12 +439,6 @@ public:
 	/** List of component names. Key is the FComponentId. */
 	TArray<FName> ComponentNames;
 
-	/** Index of the resource in the StreamedResourceData array of the Model Resources. */
-	TArray<int32> StreamedResourceIndex;
-
-	/** Index of the resource in the ExtensionStreamedResourceData array of the Model Resources. */
-	TArray<int32> ExtensionStreamedResourceIndex;
-	
 private:
 	TArray<FComponentDescriptor> ComponentDescriptors;
 
@@ -755,8 +743,6 @@ public:
 
 	/** Update the last set amount of internal memory Mutable can use to build objects. */
 	void UpdateMemoryLimit();
-
-	bool IsMutableAnimInfoDebuggingEnabled() const;
 	
 	/** Start the actual work of Update Skeletal Mesh process (Update Skeletal Mesh without the queue). */
 	void StartUpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context);

@@ -2,10 +2,9 @@
 
 #pragma once
 
-#include "MuR/ExtensionData.h"
-#include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
 #include "MuT/NodeExtensionData.h"
+
+#include "MuR/PassthroughObject.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -18,27 +17,14 @@ namespace UE::Mutable::Private
 	class NodeExtensionDataConstant : public NodeExtensionData
 	{
 	public:
-
-		TManagedPtr<const FExtensionData> Value;
-
-	public:
+		PASSTHROUGH_ID ExtensionDataId = PASSTHROUGH_ID_INVALID;
 
 		//-----------------------------------------------------------------------------------------
 		// Node Interface
 		//-----------------------------------------------------------------------------------------
 		virtual const FNodeType* GetType() const override { return GetStaticType(); }
 		static const FNodeType* GetStaticType() { return &StaticType; }
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		/** Deprecated. Access Value attribute directly. */
-		void SetValue(const TSharedPtr<const FExtensionData>& In) 
-		{
-			Value = MakeManaged<FExtensionData>(*In);
-		}
-
+	
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */

@@ -23,7 +23,6 @@ public:
 
 	ASTChild Instance;
 	ASTChild ExtensionData;
-	FString ExtensionDataName;
 
 public:
 

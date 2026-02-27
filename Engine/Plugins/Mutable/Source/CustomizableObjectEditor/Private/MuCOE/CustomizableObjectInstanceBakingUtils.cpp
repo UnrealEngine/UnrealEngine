@@ -1066,29 +1066,6 @@ bool BakeCustomizableObjectInstance(
 				}
 			}
 
-			// Add Instance Info in a custom AssetUserData
-			{
-				const FCustomizableInstanceComponentData& ComponentData = InInstance.GetPrivate()->GetComponentData(ComponentId);
-				
-				if (InInstance.GetAnimationGameplayTags().Num() ||
-					ComponentData.AnimSlotToBP.Num())
-				{
-					UCustomizableObjectInstanceUserData* InstanceData = NewObject<UCustomizableObjectInstanceUserData>(SkeletalMesh, NAME_None, RF_Public | RF_Transactional);
-					InstanceData->AnimationGameplayTag = InInstance.GetAnimationGameplayTags();
-
-					for (const TTuple<FName, TSoftClassPtr<UAnimInstance>>& AnimSlot : ComponentData.AnimSlotToBP)
-					{
-						FCustomizableObjectAnimationSlot AnimationSlot;
-						AnimationSlot.Name = AnimSlot.Key;
-						AnimationSlot.AnimInstance = AnimSlot.Value;
-				
-						InstanceData->AnimationSlots.Add(AnimationSlot);
-					}
-
-					SkeletalMesh->AddAssetUserData(InstanceData);
-				}
-			}
-
 			// Copy LODSettings from the Reference Skeletal Mesh
 			{
 				if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ComponentId))

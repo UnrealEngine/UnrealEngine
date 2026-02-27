@@ -2,8 +2,6 @@
 
 #include "MuCOE/ExtensionDataCompilerInterface.h"
 
-#include "StructUtils/InstancedStruct.h"
-#include "MuCO/CustomizableObjectStreamedResourceData.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuR/ExtensionData.h"
@@ -13,35 +11,6 @@ FExtensionDataCompilerInterface::FExtensionDataCompilerInterface(FMutableGraphGe
 {
 }
 
-TSharedPtr<const UE::Mutable::Private::FExtensionData> FExtensionDataCompilerInterface::MakeStreamedExtensionData(FInstancedStruct&& Data)
-{
-	TSharedPtr<UE::Mutable::Private::FExtensionData> Result = MakeShared<UE::Mutable::Private::FExtensionData>();
-	Result->Origin = UE::Mutable::Private::FExtensionData::EOrigin::ConstantStreamed;
-	Result->Index = GenerationContext.StreamedExtensionData.Num();
-	
-	FCustomizableObjectResourceData* CompileTimeExtensionData = &GenerationContext.StreamedExtensionData.AddDefaulted_GetRef();
-	CompileTimeExtensionData->Data = MoveTemp(Data);
-
-	return Result;
-}
-
-TSharedPtr<const UE::Mutable::Private::FExtensionData> FExtensionDataCompilerInterface::MakeAlwaysLoadedExtensionData(FInstancedStruct&& Data)
-{
-	TSharedPtr<UE::Mutable::Private::FExtensionData> Result = MakeShared<UE::Mutable::Private::FExtensionData>();
-	Result->Origin = UE::Mutable::Private::FExtensionData::EOrigin::ConstantAlwaysLoaded;
-	Result->Index = GenerationContext.AlwaysLoadedExtensionData.Num();
-
-	FCustomizableObjectResourceData* CompileTimeExtensionData = &GenerationContext.AlwaysLoadedExtensionData.AddDefaulted_GetRef();
-	CompileTimeExtensionData->Data = MoveTemp(Data);
-
-	return Result;
-}
-
-const UObject* FExtensionDataCompilerInterface::GetOuterForAlwaysLoadedObjects()
-{
-	check(GenerationContext.CompilationContext->Object);
-	return GenerationContext.CompilationContext->Object.Get();
-}
 
 void FExtensionDataCompilerInterface::AddGeneratedNode(const UCustomizableObjectNode* InNode)
 {
@@ -53,6 +22,13 @@ void FExtensionDataCompilerInterface::AddGeneratedNode(const UCustomizableObject
 	// Decided to do the case here so the use of AddGeneratedNode is as clean as possible
 	GenerationContext.GeneratedNodes.Add(const_cast<UCustomizableObjectNode*>(InNode));
 }
+
+
+UE::Mutable::Private::PASSTHROUGH_ID FExtensionDataCompilerInterface::MakeExtensionData(UObject& ExtensionData, bool bDuplicate)
+{
+	return GenerationContext.CompilationContext->PassthroughObjectFactory.Add(ExtensionData, bDuplicate);
+}
+
 
 void FExtensionDataCompilerInterface::CompilerLog(const FText& InLogText, const UCustomizableObjectNode* InNode)
 {

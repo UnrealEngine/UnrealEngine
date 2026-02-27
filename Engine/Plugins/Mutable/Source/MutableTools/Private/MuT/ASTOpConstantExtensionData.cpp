@@ -16,7 +16,7 @@ bool ASTOpConstantExtensionData::IsEqual(const ASTOp& OtherUntyped) const
 	if (OtherUntyped.GetOpType() == GetOpType())
 	{
 		const ASTOpConstantExtensionData* Other = static_cast<const ASTOpConstantExtensionData*>(&OtherUntyped);
-		return Other->Value == Value;
+		return Other->ExtensionDataId == ExtensionDataId;
 	}
 
 	return false;
@@ -27,8 +27,7 @@ bool ASTOpConstantExtensionData::IsEqual(const ASTOp& OtherUntyped) const
 UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantExtensionData::Clone(MapChildFuncRef MapChild) const
 {
 	Ptr<ASTOpConstantExtensionData> Result = new ASTOpConstantExtensionData();
-
-	Result->Value = Value;
+	Result->ExtensionDataId = ExtensionDataId;
 
 	return Result;
 }
@@ -37,7 +36,11 @@ UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantExtensionData::Clone(MapChildFuncR
 //-------------------------------------------------------------------------------------------------
 uint32 ASTOpConstantExtensionData::Hash() const
 {
-	return Value != nullptr ? Value->Hash() : 0;
+	uint32 Result = GetTypeHash(GetOpType());
+		
+	Result = HashCombineFast(Result, GetTypeHash(ExtensionDataId));
+		
+	return Result;
 }
 
 
@@ -46,14 +49,14 @@ void ASTOpConstantExtensionData::Link(FProgram& Program, FLinkerOptions* Options
 {
 	if (!linkedAddress)
 	{
-		OP::ResourceConstantArgs Args;
+		OP::ExternalDataConstantArgs Args;
 		FMemory::Memzero(Args);
 
-		Args.value = Program.AddConstant(Value);
+		Args.ExternalObjectId = ExtensionDataId;
 
 		linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 		Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-		AppendCode(Program.ByteCode, EOpType::ED_CONSTANT);
+		AppendCode(Program.ByteCode, GetOpType());
 		AppendCode(Program.ByteCode, Args);
 	}
 }

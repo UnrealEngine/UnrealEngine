@@ -32,8 +32,9 @@ namespace UE::Mutable::Private
 			const ASTOpMeshAddMetadata* Other = static_cast<const ASTOpMeshAddMetadata*>(&OtherUntyped);
 			return
 				Source == Other->Source &&
-				Tags == Other->Tags &&
-				ResourceIds == Other->ResourceIds &&
+				GameplayTags == Other->GameplayTags &&
+				AssetUserDataIds == Other->AssetUserDataIds &&
+				AnimationSlots == Other->AnimationSlots &&
 				SkeletonId == Other->SkeletonId &&
 				BonePosePriority == Other->BonePosePriority &&
 				SocketPriority == Other->SocketPriority &&
@@ -52,8 +53,9 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpMeshAddMetadata> NewOp = new ASTOpMeshAddMetadata();
 		NewOp->Source = MapChild(Source.child());
 		NewOp->SkeletonId = SkeletonId;
-		NewOp->Tags = Tags;
-		NewOp->ResourceIds = ResourceIds;
+		NewOp->GameplayTags = GameplayTags;
+		NewOp->AssetUserDataIds = AssetUserDataIds;
+		NewOp->AnimationSlots = AnimationSlots;
 		NewOp->BonePosePriority = BonePosePriority;
 		NewOp->SocketPriority = SocketPriority;
 		NewOp->Sockets = Sockets;
@@ -96,33 +98,60 @@ namespace UE::Mutable::Private
 
 			Args.Flags = OpEnumFlags::None;
 			
-			if (Tags.Num())
+			if (GameplayTags.Num())
 			{
-				EnumAddFlags(Args.Flags, OpEnumFlags::HasTags);
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasGameplayTags);
 
-				if (Tags.Num() > 1)
+				if (GameplayTags.Num() > 1)
 				{
-					EnumAddFlags(Args.Flags, OpEnumFlags::IsTagList);
-					Args.Tags.ListAddress = Program.AddConstant(Tags);
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsGameplayTagList);
+					Args.GameplayTags.ListIndex = Program.AddConstant(GameplayTags);
 				}
 				else
 				{
-					Args.Tags.StringAddress = Program.AddConstant(Tags[0]);
+					Args.GameplayTags.NameIndex = Program.AddConstant(GameplayTags[0]);
 				}
 			}
 
-			if (ResourceIds.Num())
+			if (AssetUserDataIds.Num())
 			{
-				EnumAddFlags(Args.Flags, OpEnumFlags::HasResources);
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasAssetUserData);
 
-				if (ResourceIds.Num() > 1)
+				if (AssetUserDataIds.Num() > 1)
 				{
-					EnumAddFlags(Args.Flags, OpEnumFlags::IsResourceList);
-					Args.ResourceIds.ListAddress = Program.AddConstant(ResourceIds);
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsAssetUserDataList);
+					Args.AssetUserDataIds.ListAddress = Program.AddConstant(AssetUserDataIds);
 				}
 				else
 				{
-					Args.ResourceIds.ResourceId = ResourceIds[0];
+					Args.AssetUserDataIds.PassthroughId = AssetUserDataIds[0];
+				}
+			}
+			
+			if (AnimationSlots.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasAnimationSlots);
+
+				if (AnimationSlots.Num() > 1)
+				{
+					TArray<FName> AnimSlotNames;
+					TArray<PASSTHROUGH_ID> AnimInstances;
+					
+					for (const TPair<FName, PASSTHROUGH_ID>& AnimationSlot : AnimationSlots)
+					{
+						AnimSlotNames.Add(AnimationSlot.Key);
+						AnimInstances.Add(AnimationSlot.Value);
+					}
+					
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsAnimationSlotList);
+					Args.AnimSlotNames.ListIndex = Program.AddConstant(AnimSlotNames);
+					Args.AnimInstances.ListAddress = Program.AddConstant(AnimInstances);
+					
+				}
+				else
+				{
+					Args.AnimSlotNames.NameIndex = Program.AddConstant(AnimationSlots[0].Key);
+					Args.AnimInstances.PassthroughId = AnimationSlots[0].Value;
 				}
 			}
 
@@ -172,7 +201,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					Args.AdditionalPhysicsAssetsIds.PassthroughID = AdditionalPhysicsAssetIds[0];
+					Args.AdditionalPhysicsAssetsIds.PassthroughId = AdditionalPhysicsAssetIds[0];
 				}
 			}
 

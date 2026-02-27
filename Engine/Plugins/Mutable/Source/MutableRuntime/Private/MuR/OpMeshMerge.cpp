@@ -1658,33 +1658,43 @@ namespace OpMeshMergeClothInternal
 
 
 		// Tags
-		Result->Tags = pFirst->Tags;
+		Result->GameplayTags = pFirst->GameplayTags;
 
-		for (const FString& SecondTag : pSecond->Tags)
+		for (const FName& SecondTag : pSecond->GameplayTags)
 		{
-			Result->Tags.AddUnique(SecondTag);
+			Result->GameplayTags.AddUnique(SecondTag);
 		}
-
 
 		// Streamed Resources
-		Result->StreamedResources = pFirst->StreamedResources;
+		Result->AssetUserData = pFirst->AssetUserData;
 
-		const int32 NumStreamedResources = pSecond->StreamedResources.Num();
-		for (int32 Index = 0; Index < NumStreamedResources; ++Index)
+		const int32 NumAsserUserData = pSecond->AssetUserData.Num();
+		for (int32 Index = 0; Index < NumAsserUserData; ++Index)
 		{
-			Result->StreamedResources.AddUnique(pSecond->StreamedResources[Index]);
+			Result->AssetUserData.AddUnique(pSecond->AssetUserData[Index]);
+		}
+	
+		// Animation slots
+		Result->AnimationSlots = pFirst->AnimationSlots;
+	
+		for (const TPair<FName, TPassthroughObjectPtr<UClass>>& Pair : pSecond->AnimationSlots)
+		{
+			const TPair<FName, TPassthroughObjectPtr<UClass>>* FindResult = Result->AnimationSlots.FindByPredicate([&](const TPair<FName, TPassthroughObjectPtr<UClass>>& Element)
+			{
+				return Element.Key == Pair.Key;
+			});
+			
+			if (!FindResult)
+			{
+				Result->AnimationSlots.Add(Pair);
+			}
+			else if (FindResult->Value != Pair.Value)
+			{
+				UE_LOGF(LogMutableCore, Warning, "Unable to merge AnimBP Slots. AnimBP Slot Name [%ls] already exists", *FindResult->Key.ToString());
+			}
 		}
 
-		// Skeletal Meshes
-		Result->SkeletalMeshes = pFirst->SkeletalMeshes;
-
-		const int32 NumSkeletalMeshes = pSecond->SkeletalMeshes.Num();
-		for (int32 Index = 0; Index < NumSkeletalMeshes; ++Index)
-		{
-			Result->SkeletalMeshes.AddUnique(pSecond->SkeletalMeshes[Index]);
-		}
-
-		// Mesh morphs.
+		// Mesh morphs
 		constexpr EMorphUsageFlags MorphUsageFilter = EMorphUsageFlags::Merged;
 		if (pFirst->HasMorphs() && !pSecond->HasMorphs())
 		{
