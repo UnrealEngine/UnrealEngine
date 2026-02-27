@@ -9587,7 +9587,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			}
 			{
 				UE_SCOPED_HIERARCHICAL_COOKTIMER(SaveManifests);
-				if (!Generator.SaveManifests(*SandboxFile))
+				if (!Generator.SaveManifests(*SandboxFile, *this))
 				{
 					UE_LOG(LogCook, Warning, TEXT("Failed to save chunk manifest"));
 				}
@@ -9598,7 +9598,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 					// ExtraFlavor is a legacy term for this override; etymology unknown. Override the chunksize specified by the platform,
 					// and write the manifest files created with that chunksize into a separate subdirectory.
 					const TCHAR* ManifestSubDir = TEXT("ExtraFlavor");
-					if (!Generator.SaveManifests(*SandboxFile, ExtraFlavorChunkSize, ManifestSubDir))
+					if (!Generator.SaveManifests(*SandboxFile, *this, ExtraFlavorChunkSize, ManifestSubDir))
 					{
 						UE_LOG(LogCook, Warning, TEXT("Failed to save chunk manifest"));
 					}
@@ -10652,7 +10652,7 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 				checkf(SandboxFile, TEXT("Cannot begin cooking to a sandbox until after CreateSandboxFile has been called from a StartCook function."));
 				// Clean the Manifest directory even on incremental cooks; it is written from scratch each time
 				// But only do this if we own the output directory
-				PlatformData->RegistryGenerator->CleanManifestDirectories(*SandboxFile);
+				PlatformData->RegistryGenerator->CleanManifestDirectories(*SandboxFile, *this);
 			}
 
 			if (PlatformContext.bPopulateMemoryResultsFromDiskResults)

@@ -419,10 +419,10 @@ static void AssignLayerChunkDelegate(const FAssignLayerChunkMap* ChunkManifest, 
 }
 
 bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideChunkSize, const TCHAR* InManifestSubDir,
-	UE::Cook::FCookSandbox& InSandboxFile)
+	UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS)
 {
 	const FString Platform = TargetPlatform->PlatformName();
-	FString ChunkManifestDir = GetChunkManifestDirectoryForPlatform(Platform, InSandboxFile);
+	FString ChunkManifestDir = GetChunkManifestDirectory(COTFS);
 	if (InManifestSubDir)
 	{
 		ChunkManifestDir /= InManifestSubDir;
@@ -1010,10 +1010,10 @@ void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& 
 	}
 }
 
-bool FAssetRegistryGenerator::CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile)
+bool FAssetRegistryGenerator::CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	FString ChunkManifestDir = GetChunkManifestDirectoryForPlatform(TargetPlatform->PlatformName(), InSandboxFile);
+	FString ChunkManifestDir = GetChunkManifestDirectory(COTFS);
 	if (IFileManager::Get().DirectoryExists(*ChunkManifestDir))
 	{
 		if (!IFileManager::Get().DeleteDirectory(*ChunkManifestDir, false, true))
@@ -1119,8 +1119,8 @@ void FAssetRegistryGenerator::InjectEncryptionData(FAssetRegistryState& TargetSt
 		});
 }
 
-bool FAssetRegistryGenerator::SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, int64 InOverrideChunkSize,
-	const TCHAR* InManifestSubDir)
+bool FAssetRegistryGenerator::SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS,
+	int64 InOverrideChunkSize, const TCHAR* InManifestSubDir)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
 	if (!bGenerateChunks)
@@ -1128,7 +1128,7 @@ bool FAssetRegistryGenerator::SaveManifests(UE::Cook::FCookSandbox& InSandboxFil
 		return true;
 	}
 
-	if (!GenerateStreamingInstallManifest(InOverrideChunkSize, InManifestSubDir, InSandboxFile))
+	if (!GenerateStreamingInstallManifest(InOverrideChunkSize, InManifestSubDir, InSandboxFile, COTFS))
 	{
 		return false;
 	}
@@ -2696,22 +2696,9 @@ void FAssetRegistryGenerator::AddPackageToChunk(FChunkPackageSet& ThisPackageSet
 	ThisPackageSet.Add(InPkgName, InSandboxFile);
 }
 
-FString FAssetRegistryGenerator::GetChunkManifestDirectoryForPlatform(const FString& Platform, UE::Cook::FCookSandbox& InSandboxFile) const
+FString FAssetRegistryGenerator::GetChunkManifestDirectory(UCookOnTheFlyServer& COTFS) const
 {
-	static FString DLCName = []()
-		{
-			FString DLCNameReturn;
-			FParse::Value(FCommandLine::Get(), TEXT("DLCNAME="), DLCNameReturn);
-			return DLCNameReturn;
-		}();
-	if (DLCName.IsEmpty())
-	{
-		return InSandboxFile.GetSandboxDirectory(Platform) / FApp::GetProjectName() / TEXT("Metadata") / TEXT("ChunkManifest");
-	}
-	else
-	{
-		return InSandboxFile.GetSandboxDirectory(Platform) / FApp::GetProjectName() / TEXT("Plugins") / DLCName / TEXT("Metadata") / TEXT("ChunkManifest");
-	}
+	return COTFS.GetCookMetadataOutputFolder(TargetPlatform) / TEXT("ChunkManifest");
 }
 
 void FAssetRegistryGenerator::FixupPackageDependenciesForChunks(UE::Cook::FCookSandbox& InSandboxFile)

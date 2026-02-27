@@ -200,19 +200,18 @@ public:
 	/**
 	 * Deletes temporary manifest directories.
 	 */
-	bool CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile);
+	bool CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS);
 
 	/**
 	 * Saves all generated manifests for each target platform.
 	 * 
-	 * @param InSandboxFile the InSandboxFile used during cook
 	 * @param InOverrideChunkSize the ChunkSize used during chunk division.
 	 *        If greater than 0, this overrides the default chunksize derived from the platform.
 	 * @param InManifestSubDir If non-null, the manifests are written into this subpath
 	 *        of the usual location.
 	 */
-	bool SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, int64 InOverrideChunkSize = 0,
-		const TCHAR* InManifestSubDir = nullptr);
+	bool SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS,
+		int64 InOverrideChunkSize = 0, const TCHAR* InManifestSubDir = nullptr);
 
 	/**
 	* Saves generated asset registry data for each platform.
@@ -399,10 +398,8 @@ private:
 	void AddPackageToChunk(FChunkPackageSet& ThisPackageSet, FName InPkgName,
 		const FString& InSandboxFile, int32 PakchunkIndex, UE::Cook::FCookSandbox& SandboxPlatformFile);
 
-	/**
-	 * Returns the path of the chunk manifest directory for the specified platform.
-	 */
-	FString GetChunkManifestDirectoryForPlatform(const FString& Platform, UE::Cook::FCookSandbox& InSandboxFile) const;
+	/** The output path for this generator's platform where chunk manifests are written for use during staging. */
+	FString GetChunkManifestDirectory(UCookOnTheFlyServer& COTFS) const;
 
 	/** Returns the config-driven max size of a chunk for the given platform, or -1 for no limit. */
 	int64 GetMaxChunkSizePerPlatform( const ITargetPlatform* Platform ) const;
@@ -426,7 +423,7 @@ private:
 
 	/** Generates and saves streaming install chunk manifest */
 	bool GenerateStreamingInstallManifest(int64 InOverrideChunkSize, const TCHAR* InManifestSubDir,
-		UE::Cook::FCookSandbox& InSandboxFile);
+		UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS);
 
 	/** Gather a list of dependencies required by to completely load this package */
 	bool GatherAllPackageDependencies(FName PackageName, TArray<FName>& DependentPackageNames);
