@@ -36,6 +36,11 @@ public:
 		: UpdatePriority(InPriority)
 	{}
 
+	/** Prepare the extensions before a build occurs */
+	virtual void PrepareBuild(EText3DRendererFlags InUpdateFlags)
+	{
+	}
+
 	/** Perform an update of the extension behavior before renderer execute based on condition above */
 	virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 	{

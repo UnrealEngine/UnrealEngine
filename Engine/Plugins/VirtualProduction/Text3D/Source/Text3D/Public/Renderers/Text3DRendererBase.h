@@ -23,7 +23,7 @@ public:
 	void Create();
 
 	/** Update rendering state */
-	void Update(EText3DRendererFlags InFlags);
+	void Update(const UE::Text3D::Renderer::FUpdateParameters& InParameters);
 
 	/** Clears the active rendering state */
 	void Clear();

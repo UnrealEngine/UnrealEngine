@@ -6,8 +6,9 @@
 #include "Text3DTypes.h"
 
 class AStaticMeshActor;
-class UFontFace;
+class IText3DBuildSystemInterface;
 class UFont;
+class UFontFace;
 class UText3DComponent;
 struct FText3DTypeFaceMetrics;
 struct FTypefaceEntry;
@@ -15,6 +16,9 @@ struct FTypefaceEntry;
 /** Utilities to manipulate text font */
 namespace UE::Text3D::Utilities
 {
+	/** Finds the text build system for the given world context object */
+	TEXT3D_API IText3DBuildSystemInterface* FindBuildSystem(UObject* InWorldContextObject);
+
 	namespace Font
 	{
 		/** Get proper font name without invalid chars */

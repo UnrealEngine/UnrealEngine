@@ -1,0 +1,81 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Delegates/IDelegateInstance.h"
+#include "IText3DBuildSystem.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Text3DBuilder.h"
+#include "Text3DBuildSystem.generated.h"
+
+class UText3DComponent;
+enum class EText3DRendererFlags : uint8;
+
+/**
+ * Manages all the text builds for a world 
+ * It's different from UText3DEngineSubsystem to keep these text builders referencing the text components scoped within the same world.
+ */
+UCLASS()
+class UText3DBuildSystem : public UWorldSubsystem, public IText3DBuildSystemInterface
+{
+	GENERATED_BODY()
+
+public:
+	static UText3DBuildSystem* Get(TNotNull<const UText3DComponent*> InComponent);
+
+	/** 
+	 * Adds the text component to the queue of builders 
+	 * @param InComponent the component to request build for
+	 * @param InFlags the renderer flags for the build
+	 * @param bInBlockingBuild whether the build should be blocking (immediate) or incremental (deferred, across multiple frames)
+	 */
+	void RequestTextBuild(TNotNull<UText3DComponent*> InComponent, EText3DRendererFlags InFlags, bool bInBlockingBuild);
+
+	/** Removes the builders that relate to the given component*/
+	void RemoveTextBuild(TNotNull<UText3DComponent*> InComponent);
+
+	/** Called on tick to process builders and call IncrementalBuild on them */
+	void IncrementalTextBuild();
+
+protected:
+	//~ Begin USubsystem
+	virtual void Initialize(FSubsystemCollectionBase& InCollection) override;
+	virtual void Deinitialize() override;
+	//~ End USubsystem
+
+	//~ Begin UWorldSubsystem
+	virtual bool DoesSupportWorldType(const EWorldType::Type InWorldType) const override;
+	//~ End UWorldSubsystem
+
+	//~ Begin IText3DBuildSystemInterface
+	virtual bool IsPendingBuildCompletion() const override;
+	//~ End IText3DBuildSystemInterface
+
+private:
+	/** Registers the build delegates only if they haven't been registered yet */
+	void ConditionallyRegisterDelegates();
+
+	/** Unregisters the build delegates */
+	void UnregisterDelegates();
+
+	/** Builders that are not yet processed */
+	TArray<UE::Text3D::FTextBuilder> QueuedBuilders;
+
+	/** Active builders */
+	TArray<UE::Text3D::FTextBuilder> TextBuilders;
+
+	/** Cycles measured in begin frame */
+	TOptional<uint64> BeginFrameCycles;
+
+	/** Accumulated cycles spent on blocking updates to determine if next tick an update should happen */
+	uint64 BudgetDeficit = 0;
+
+	/** Number of frames the incremental build has starved for */
+	int32 FramesStarved = 0;
+
+	/** Handle to the begin frame call to keep track how long this frame's been going for */
+	FDelegateHandle BeginFrameHandle;
+
+	/** Handle to the end frame call for incremental builds */
+	FDelegateHandle EndFrameHandle;
+};

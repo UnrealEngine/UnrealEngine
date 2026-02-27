@@ -11,8 +11,8 @@
 #include "Extensions/Text3DDefaultMaterialExtension.h"
 #include "Extensions/Text3DDefaultRenderingExtension.h"
 #include "Extensions/Text3DDefaultStyleExtension.h"
-#include "Extensions/Text3DLayoutEffectBase.h"
 #include "Extensions/Text3DDefaultTokenExtension.h"
+#include "Extensions/Text3DLayoutEffectBase.h"
 #include "Fonts/CompositeFont.h"
 #include "Internationalization/Regex.h"
 #include "Logs/Text3DLogs.h"
@@ -23,6 +23,7 @@
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
 #include "Renderers/Text3DRendererBase.h"
 #include "Settings/Text3DProjectSettings.h"
+#include "Subsystems/Text3DBuildSystem.h"
 #include "Text3DComponentVersion.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectGlobals.h"
@@ -36,7 +37,6 @@ UText3DComponent::FOnResolveFontByName UText3DComponent::OnResolveFontByNameDele
 FCustomVersionRegistration GRegisterText3DComponentVersion(FText3DComponentVersion::GUID, static_cast<int32>(FText3DComponentVersion::LatestVersion), TEXT("Text3DComponentVersion"));
 
 UText3DComponent::UText3DComponent()
-	: bIsUpdatingText(false)
 {
 	const UText3DProjectSettings* Settings = UText3DProjectSettings::Get();
 
@@ -66,43 +66,42 @@ UText3DComponent::UText3DComponent()
 void UText3DComponent::OnComponentCreated()
 {
 	Super::OnComponentCreated();
-	RequestUpdate(EText3DRendererFlags::All, /** Immediate */ true);
+	RequestUpdate(EText3DRendererFlags::All);
 }
 
 void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 {
 	Super::OnComponentDestroyed(bInDestroyingHierarchy);
 
-	if (TextRenderer)
+	if (UText3DBuildSystem* BuildSystem = UText3DBuildSystem::Get(this))
 	{
-		TextRenderer->Destroy();
+		BuildSystem->RemoveTextBuild(this);
 	}
 
 	TransformUpdated.RemoveAll(this);
-
-	FTSTicker::RemoveTicker(TextUpdateHandle);
-	TextUpdateHandle.Reset();
 }
 
 void UText3DComponent::PostLoad()
 {
 	Super::PostLoad();
 	RefreshTypeface();
-	const bool bCompiledFromBlueprint = IsCompiledFromBlueprint();
-	RequestUpdate(EText3DRendererFlags::All, /** Immediate */!bCompiledFromBlueprint);
+	RequestUpdate(EText3DRendererFlags::All);
 }
 
 void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate)
 {
 	if (InFlags != EText3DRendererFlags::None && !IsTemplate(RF_ClassDefaultObject))
 	{
-		if (bInImmediate)
+		if (IsRegistered())
 		{
-			Rebuild(InFlags);
+			if (UText3DBuildSystem* const BuildSystem = UText3DBuildSystem::Get(this))
+			{
+				BuildSystem->RequestTextBuild(this, InFlags, bInImmediate);
+			}
 		}
 		else
 		{
-			QueueRebuild(InFlags);
+			EnumAddFlags(PreRegisterFlags, InFlags);
 		}
 	}
 }
@@ -272,20 +271,18 @@ bool UText3DComponent::IsCompiledFromBlueprint() const
 void UText3DComponent::OnRegister()
 {
 	Super::OnRegister();
-	const bool bCompiledFromBlueprint = IsCompiledFromBlueprint();
-	RequestUpdate(UpdateFlags, /** Immediate */!bCompiledFromBlueprint);
+
+	RequestUpdate(PreRegisterFlags);
+	PreRegisterFlags = EText3DRendererFlags::None;
 }
 
 void UText3DComponent::OnUnregister()
 {
 	Super::OnUnregister();
 
-	if (IsBeingDestroyed())
+	if (UText3DBuildSystem* BuildSystem = UText3DBuildSystem::Get(this))
 	{
-		if (TextRenderer)
-		{
-			TextRenderer->Destroy();
-		}
+		BuildSystem->RemoveTextBuild(this);
 	}
 }
 
@@ -373,12 +370,6 @@ void UText3DComponent::PostDuplicate(bool bDuplicateForPIE)
 void UText3DComponent::PostCDOCompiled(const FPostCDOCompiledContext& InContext)
 {
 	Super::PostCDOCompiled(InContext);
-
-	// Cleanup old components
-	if (TextRenderer)
-	{
-		TextRenderer->Destroy();
-	}
 }
 
 void UText3DComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -1007,154 +998,6 @@ void UText3DComponent::SetTextRendererClass(const TSubclassOf<UText3DRendererBas
 	OnTextRendererClassChanged();
 }
 
-void UText3DComponent::QueueRebuild(EText3DRendererFlags InFlags)
-{
-	// Add the given flags to the current queued flags in case a text update is already queued
-	EnumAddFlags(UpdateFlags, InFlags);
-
-	if (!TextUpdateHandle.IsValid())
-	{
-		TextUpdateHandle = FTSTicker::GetCoreTicker().AddTicker(
-			FTickerDelegate::CreateWeakLambda(
-				this,
-				[this](float)->bool
-				{
-					if (UE::IsSavingPackage(this))
-					{
-						// Postpone to next tick
-						return true;
-					}
-
-					// Reset handle so that while building text, new rebuild requests can be issued
-					// New rebuild requests should only happen when, while building text, existing 'built data' becomes outdated.
-					TextUpdateHandle.Reset();
-
-					if (!IsRegistered())
-					{
-						// Handled in OnRegister()
-						return false;
-					}
-
-					const EText3DRendererFlags CurrentUpdateFlags = UpdateFlags;
-					UpdateFlags = EText3DRendererFlags::None;
-
-					Rebuild(CurrentUpdateFlags);
-
-					// Executes only once
-					return false;
-				}
-			)
-		);
-	}
-}
-
-void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
-{
-	if (InUpdateFlags == EText3DRendererFlags::None)
-	{
-		return;
-	}
-
-#if !WITH_FREETYPE
-	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"));
-	return;
-#endif
-
-	if (!TextRenderer || TextRenderer->GetClass() != TextRendererClass)
-	{
-		OnTextRendererClassChanged();
-
-		if (!TextRenderer)
-		{
-			UE_LOG(LogText3D, Warning, TEXT("Text3D renderer is not valid, cannot proceed"));
-			return;
-		}
-	}
-
-	if (!Font)
-	{
-		if (const UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::Get())
-		{
-			Font = Text3DSettings->GetFallbackFont();
-		}
-
-		if (!Font)
-		{
-			UE_LOG(LogText3D, Warning, TEXT("Font object is not valid, Fallback font is not defined in project settings, cannot proceed"));
-			return;
-		}
-	}
-
-	if (!IsRegistered())
-	{
-		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
-		{
-			UE_LOG(LogText3D, Verbose, TEXT("[%s] Rebuild called with update flags (%u) while component is not registered yet. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
-			QueueRebuild(InUpdateFlags);
-		}
-
-		return;
-	}
-
-	if (UE::IsSavingPackage(this))
-	{
-		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
-		{
-			UE_LOG(LogText3D, Verbose, TEXT("[%s] Rebuild called with update flags (%u) while package is being saved. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
-			QueueRebuild(InUpdateFlags);
-		}
-
-		return;
-	}
-
-	if (bIsUpdatingText)
-	{
-		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
-		{
-			UE_LOG(LogText3D, Log, TEXT("[%s] Rebuild called with update flags (%u) while building text. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
-			QueueRebuild(InUpdateFlags);
-		}
-
-		return;
-	}
-
-	EnumRemoveFlags(UpdateFlags, InUpdateFlags);
-
-	bIsUpdatingText = true;
-
-	ON_SCOPE_EXIT
-	{
-		bIsUpdatingText = false;
-	};
-
-	if (!TextRenderer->IsInitialized())
-	{
-		TextRenderer->Create();
-		InUpdateFlags = EText3DRendererFlags::All;
-	}
-
-	TextPreUpdateDelegate.Broadcast(this, InUpdateFlags);
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DComponent::Rebuild);
-
-	TextRenderer->Update(InUpdateFlags);
-
-	if (EnumHasAnyFlags(InUpdateFlags,EText3DRendererFlags::Geometry))
-	{
-		UpdateStatistics();
-
-		TextGeneratedNativeDelegate.Broadcast();
-		TextGeneratedDelegate.Broadcast();
-	}
-
-	if (EnumHasAnyFlags(InUpdateFlags,EText3DRendererFlags::Visibility))
-	{
-		MarkRenderStateDirty();
-	}
-
-	TextPostUpdateDelegate.Broadcast(this, InUpdateFlags);
-}
-
 void UText3DComponent::OnTextRendererClassChanged()
 {
 	if (IsTemplate(RF_ClassDefaultObject))
@@ -1210,14 +1053,13 @@ void UText3DComponent::OnTextRendererClassChanged()
 
 	if (!bIsUpdatingText)
 	{
-		RequestUpdate(EText3DRendererFlags::All, /** Immediate */true);
+		RequestUpdate(EText3DRendererFlags::All);
 	}
 }
 
 void UText3DComponent::OnTextChanged()
 {
-	constexpr bool bImmediate = true;
-	RequestUpdate(EText3DRendererFlags::All, bImmediate);
+	RequestUpdate(EText3DRendererFlags::All);
 }
 
 void UText3DComponent::OnFontPropertiesChanged()
@@ -1258,6 +1100,134 @@ TArray<FName> UText3DComponent::GetTypefaceNames() const
 	}
 
 	return TypefaceNames;
+}
+
+bool UText3DComponent::GatherExtensions(TAdderReserverRef<UText3DExtensionBase*> OutExtensions) const
+{
+	// Let's make sure text extension subobjects are valid and usable !
+	if (!TokenExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Token extension, cannot proceed !"))
+		return false;
+	}
+
+	if (!StyleExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Style extension, cannot proceed !"))
+		return false;
+	}
+
+	if (!CharacterExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Character extension, cannot proceed !"))
+		return false;
+	}
+
+	if (!GeometryExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Geometry extension, cannot proceed !"))
+		return false;
+	}
+
+	if (!LayoutExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Layout extension, cannot proceed !"))
+		return false;
+	}
+
+	if (!MaterialExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Material extension, cannot proceed !"))
+		return false;
+	}
+
+	if (!RenderingExtension)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Rendering extension, cannot proceed !"))
+		return false;
+	}
+
+	OutExtensions.Reserve(7 + LayoutEffects.Num());
+	OutExtensions.Add(TokenExtension);
+	OutExtensions.Add(StyleExtension);
+	OutExtensions.Add(CharacterExtension);
+	OutExtensions.Add(GeometryExtension);
+	OutExtensions.Add(LayoutExtension);
+	OutExtensions.Add(MaterialExtension);
+	OutExtensions.Add(RenderingExtension);
+
+	// Add optional extensions for layout effects
+	for (UText3DLayoutEffectBase* LayoutEffect : LayoutEffects)
+	{
+		if (LayoutEffect)
+		{
+			OutExtensions.Add(LayoutEffect);
+		}
+	}
+
+	return true;
+}
+
+bool UText3DComponent::BeginBuild(TNotNull<EText3DRendererFlags*> InOutFlags)
+{
+	bIsUpdatingText = true;
+	TextPreUpdateDelegate.Broadcast(this, *InOutFlags);
+
+	// If only updating materials, no need to prepare TextRenderer, or Font because the material extension is mostly self contained.
+	// TODO: asking extensions whether TextRenderer/etc is needed when building with specific flags?
+	if (*InOutFlags == EText3DRendererFlags::Material)
+	{
+		return true;
+	}
+
+	if (!TextRenderer || TextRenderer->GetClass() != TextRendererClass)
+	{
+		OnTextRendererClassChanged();
+		if (!TextRenderer)
+		{
+			UE_LOG(LogText3D, Warning, TEXT("Text3D renderer is not valid, cannot proceed"));
+			return false;
+		}
+	}
+
+	if (!Font)
+	{
+		if (const UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::Get())
+		{
+			Font = Text3DSettings->GetFallbackFont();
+		}
+
+		if (!Font)
+		{
+			UE_LOG(LogText3D, Warning, TEXT("Font object is not valid, Fallback font is not defined in project settings, cannot proceed"));
+			return false;
+		}
+	}
+
+	if (!TextRenderer->IsInitialized())
+	{
+		TextRenderer->Create();
+		*InOutFlags = EText3DRendererFlags::All;
+	}
+	return true;
+}
+
+void UText3DComponent::FinishBuild(EText3DRendererFlags InFlags)
+{
+	if (EnumHasAnyFlags(InFlags,EText3DRendererFlags::Geometry))
+	{
+		UpdateStatistics();
+		TextGeneratedNativeDelegate.Broadcast();
+		TextGeneratedDelegate.Broadcast();
+	}
+
+	if (EnumHasAnyFlags(InFlags,EText3DRendererFlags::Visibility))
+	{
+		MarkRenderStateDirty();
+	}
+
+	TextPostUpdateDelegate.Broadcast(this, InFlags);
+	bIsUpdatingText = false;
 }
 
 void UText3DComponent::OnVisibilityChanged()

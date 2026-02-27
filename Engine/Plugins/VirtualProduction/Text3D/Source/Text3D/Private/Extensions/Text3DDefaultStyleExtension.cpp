@@ -94,11 +94,15 @@ UText3DStyleBase* UText3DDefaultStyleExtension::GetStyle(FName InStyleName) cons
 	return nullptr;
 }
 
-EText3DExtensionResult UText3DDefaultStyleExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+void UText3DDefaultStyleExtension::PrepareBuild(EText3DRendererFlags InUpdateFlags)
 {
+	Super::PrepareBuild(InUpdateFlags);
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultStyleExtension::PrepareRebuild);
+
 	if (!DefaultFontStyle.IsValid()
 		|| !TextStyleSet.IsValid()
-		|| EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
+		|| EnumHasAnyFlags(InUpdateFlags, EText3DRendererFlags::Geometry))
 	{
 		const UText3DComponent* Text3DComponent = GetText3DComponent();
 		const UFont* Font = Text3DComponent->GetFont();
@@ -164,6 +168,10 @@ EText3DExtensionResult UText3DDefaultStyleExtension::PreRendererUpdate(const UE:
 			MaterialExtension->UnregisterMaterialOverride(MaterialName);
 		}
 	}
+}
+
+EText3DExtensionResult UText3DDefaultStyleExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+{
 
 	return EText3DExtensionResult::Finished;
 }

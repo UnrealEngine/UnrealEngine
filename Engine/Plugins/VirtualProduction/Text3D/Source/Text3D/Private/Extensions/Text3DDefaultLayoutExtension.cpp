@@ -207,16 +207,17 @@ FVector UText3DDefaultLayoutExtension::GetTextScale() const
 	return TextScale;
 }
 
-EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+void UText3DDefaultLayoutExtension::PrepareBuild(EText3DRendererFlags InUpdateFlags)
 {
-	using namespace UE::Text3D::Layout;
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PreRendererUpdate);
-
-	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry && InParameters.CurrentFlag != EText3DRendererFlags::Layout)
+	// Currently only concerned about geometry / glyph building
+	if (!EnumHasAnyFlags(InUpdateFlags, EText3DRendererFlags::Geometry))
 	{
-		return EText3DExtensionResult::Active;
+		return;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PrepareRebuild);
+
+	using namespace UE::Text3D::Layout;
 
 	const UText3DComponent* Text3DComponent = GetText3DComponent();
 	
@@ -241,6 +242,68 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 
 	const UText3DStyleExtensionBase* FormatStyleExtension = Text3DComponent->GetStyleExtension();
 	FText3DLayoutShaper::Get()->ShapeBidirectionalText(FormatStyleExtension->GetCustomStyles(), *FormatStyleExtension->GetDefaultStyle(), Text3DComponent->GetFormattedText().ToString(), TextLayout, TextLayoutMarshaller, GlyphText->Lines);
+
+#if WITH_FREETYPE
+	UText3DEngineSubsystem* const TextSubsystem = UText3DEngineSubsystem::Get();
+	if (!ensure(TextSubsystem))
+	{
+		return;
+	}
+
+	const UText3DGeometryExtensionBase* const GeometryExtension = Text3DComponent->GetGeometryExtension();
+	if (!ensure(GeometryExtension))
+	{
+		return;
+	}
+
+	const FGlyphMeshParameters& GlyphMeshParameters = *GeometryExtension->GetGlyphMeshParameters();
+	TArray<FText3DBuildGlyphMeshDesc> BuildGlyphMeshDescs;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PrepareCachedMeshes);
+	for (const TConstEnumerateRef<FGlyphLine> GlyphLine : EnumerateRange(GlyphText->Lines))
+	{
+		for (const TConstEnumerateRef<FGlyphEntry> GlyphEntry : EnumerateRange(GlyphLine->Glyphs))
+		{
+			if (!FGlyphText::IsValidGlyph(*GlyphEntry))
+			{
+				continue;
+			}
+			const TSharedPtr<FFreeTypeFace> FontFace = GlyphEntry->Entry.FontFaceData->FontFace.Pin();
+			if (FText3DFontFaceCache* FontFaceCache = TextSubsystem->FindOrAddCachedFontFace(FontFace))
+			{
+				if (TOptional<FText3DBuildGlyphMeshDesc> GlyphOutline = FontFaceCache->PrepareCachedMesh(GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters))
+				{
+					BuildGlyphMeshDescs.Emplace(MoveTemp(*GlyphOutline));
+				}
+			}
+		}
+	}
+
+	TextSubsystem->QueueBuildGlyphMeshes(MoveTemp(BuildGlyphMeshDescs), GlyphMeshParameters);
+	BuildGlyphMeshDescs.Reset();
+#else
+	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"));
+#endif
+}
+
+EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+{
+	using namespace UE::Text3D::Layout;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PreRendererUpdate);
+
+	if (!GlyphText.IsValid())
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Text3DDefaultLayoutExtension::PreRendererUpdate failed. Invalid GlyphText"));
+		return EText3DExtensionResult::Failed;
+	}
+
+	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry && InParameters.CurrentFlag != EText3DRendererFlags::Layout)
+	{
+		return EText3DExtensionResult::Active;
+	}
+
+	const UText3DComponent* Text3DComponent = GetText3DComponent();
 
 	const int32 CharacterCount = Algo::TransformAccumulate(GlyphText->Lines, [](const FGlyphLine& InLine)
 	{
@@ -310,79 +373,12 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 		return EText3DExtensionResult::Failed;
 	}
 
-	const FGlyphMeshParameters& GlyphMeshParameters = *GeometryExtension->GetGlyphMeshParameters();
-
-	CharacterIndex = 0;
-
 	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
 	{
-		struct FBuildGlyphMeshDesc
-		{
-			UE::Text3D::FGlyphOutline GlyphOutline;
-			TSharedPtr<FFreeTypeFace> FontFace;
-			uint32 GlyphIndex = 0;
-		};
-		TArray<FBuildGlyphMeshDesc> BuildGlyphMeshDescs;
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PrepareCachedMeshes);
-			for (const TConstEnumerateRef<FGlyphLine> GlyphLine : EnumerateRange(GlyphText->Lines))
-			{
-				for (const TConstEnumerateRef<FGlyphEntry> GlyphEntry : EnumerateRange(GlyphLine->Glyphs))
-				{
-					if (!FGlyphText::IsValidGlyph(*GlyphEntry))
-					{
-						continue;
-					}
-
-					if (!Text3DComponent->GetCharacter(CharacterIndex))
-					{
-						UE_LOG(LogText3D, Warning, TEXT("Invalid character object returned for index %i after layout calculations, cannot proceed"), CharacterIndex)
-						return EText3DExtensionResult::Failed;
-					}
-
-					const TSharedPtr<FFreeTypeFace>& FontFace = GlyphText->FontFaces[CharacterIndex++];
-					if (FText3DFontFaceCache* FontFaceCache = TextSubsystem->FindOrAddCachedFontFace(FontFace))
-					{
-						if (TOptional<UE::Text3D::FGlyphOutline> GlyphOutline = FontFaceCache->PrepareCachedMesh(GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters))
-						{
-							BuildGlyphMeshDescs.Emplace(MoveTemp(*GlyphOutline), FontFace, GlyphEntry->Entry.GlyphIndex);
-						}
-					}
-					else
-					{
-						UE_LOG(LogText3D, Warning, TEXT("Failed to get cached font data for '%u %i' in Text3D geometry extension"), FText3DFontFaceCache::GetFontFaceHash(FontFace), GlyphEntry->Entry.GlyphIndex);
-						return EText3DExtensionResult::Failed;
-					}
-				}
-			}
-		}
-
-		TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::BuildGlyphMeshes);
-		const FText3DFontFaceCache::FBuildGlyphMeshSharedDesc SharedParams
-			{
-				.TextSubsystem = TextSubsystem,
-				.GlyphMeshParameters = &GlyphMeshParameters,
-				.DefaultMaterial = TextSubsystem->GetDefaultMaterial(),
-			};
-
-		ParallelFor(BuildGlyphMeshDescs.Num(), 
-			[&SharedParams, &BuildGlyphMeshDescs](int32 InTaskInfoIndex)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::BuildGlyphMesh);
-				const FBuildGlyphMeshDesc& BuildGlyphMeshDesc = BuildGlyphMeshDescs[InTaskInfoIndex];
-
-				if (FText3DFontFaceCache* FontFaceCache = SharedParams.TextSubsystem->FindCachedFontFace(BuildGlyphMeshDesc.FontFace))
-				{
-					const FText3DFontFaceCache::FBuildGlyphMeshInstanceDesc InstanceParams
-						{
-							.GlyphOutline = &BuildGlyphMeshDesc.GlyphOutline,
-							.GlyphIndex = BuildGlyphMeshDesc.GlyphIndex,
-						};
-					FontFaceCache->BuildGlyphMesh(SharedParams, InstanceParams);
-				}
-			});
+		TextSubsystem->ProcessBuildGlyphMeshes();	
 	}
+
+	const FGlyphMeshParameters& GlyphMeshParameters = *GeometryExtension->GetGlyphMeshParameters();
 
 	CharacterIndex = 0;
 

@@ -14,6 +14,7 @@
 #include "Misc/FileHelper.h"
 #include "Settings/Text3DProjectSettings.h"
 #include "UDynamicMesh.h"
+#include "Async/ParallelFor.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_FREETYPE
@@ -132,6 +133,12 @@ UMaterial* UText3DEngineSubsystem::GetDefaultMaterial() const
 
 bool UText3DEngineSubsystem::CleanupCache(float)
 {
+	if (bGlyphMeshBuildInProgress)
+	{
+		// Wait until next tick to see if cache can be cleaned up, glyph mesh building in progress
+		return true;
+	}
+
 	// Removing CleanupHandle Ticker while still executing this ticker delegate is by-design valid.
 	// see TickerTests.cpp:112 "a delegate removal from inside the delegate execution (used to be a deadlock)"
 	FTSTicker::RemoveTicker(CacheCleanupDelegate);
@@ -179,6 +186,63 @@ void UText3DEngineSubsystem::ClearCache()
 FText3DFontFaceCache* UText3DEngineSubsystem::FindCachedFontFace(uint32 InFontFaceHash)
 {
 	return CachedFontFaces.Find(InFontFaceHash);
+}
+
+void UText3DEngineSubsystem::QueueBuildGlyphMeshes(TArray<FText3DBuildGlyphMeshDesc>&& InMeshDescs, const FGlyphMeshParameters& InGlyphMeshParameters)
+{
+	if (InMeshDescs.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 GlyphParametersIndex = QueuedGlyphMeshParameters.Add(InGlyphMeshParameters);
+	for (FText3DBuildGlyphMeshDesc& MeshDesc : InMeshDescs)
+	{
+		MeshDesc.GlyphParametersIndex = GlyphParametersIndex;
+	}
+	QueuedMeshDescs.Append(MoveTemp(InMeshDescs));
+}
+
+void UText3DEngineSubsystem::ProcessBuildGlyphMeshes()
+{
+	// If queued mesh desc is empty, the mesh parameters should also be.
+	if (QueuedMeshDescs.IsEmpty() && ensure(QueuedGlyphMeshParameters.IsEmpty()))
+	{
+		return;
+	}
+
+	TGuardValue<bool> BuildScope(bGlyphMeshBuildInProgress, true);
+
+	const TArray<FGlyphMeshParameters> GlyphParameters = MoveTemp(QueuedGlyphMeshParameters);
+	QueuedGlyphMeshParameters.Reset();
+
+	const TArray<FText3DBuildGlyphMeshDesc> MeshDescs = MoveTemp(QueuedMeshDescs);
+	QueuedMeshDescs.Reset();
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DEngineSubsystem::BuildGlyphMeshes);
+	const FText3DFontFaceCache::FBuildGlyphMeshSharedDesc SharedParams
+		{
+			.TextSubsystem = this,
+			.DefaultMaterial = GetDefaultMaterial(),
+		};
+
+	ParallelFor(MeshDescs.Num(), 
+		[&SharedParams, &MeshDescs, &GlyphParameters](int32 InMeshDescIndex)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UText3DEngineSubsystem::BuildGlyphMesh);
+			const FText3DBuildGlyphMeshDesc& MeshDesc = MeshDescs[InMeshDescIndex];
+
+			if (FText3DFontFaceCache* FontFaceCache = SharedParams.TextSubsystem->FindCachedFontFace(MeshDesc.FontFace))
+			{
+				const FText3DFontFaceCache::FBuildGlyphMeshInstanceDesc InstanceParams
+					{
+						.GlyphOutline = &MeshDesc.GlyphOutline,
+						.GlyphMeshParameters = &GlyphParameters[MeshDesc.GlyphParametersIndex],
+						.GlyphIndex = MeshDesc.GlyphIndex,
+					};
+				FontFaceCache->BuildGlyphMesh(SharedParams, InstanceParams);
+			}
+		});
 }
 
 #if WITH_FREETYPE
@@ -248,7 +312,7 @@ void FText3DFontFaceCache::UpdateFontFace(const TSharedPtr<FFreeTypeFace>& InFon
 }
 #endif
 
-TOptional<UE::Text3D::FGlyphOutline> FText3DFontFaceCache::PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
+TOptional<FText3DBuildGlyphMeshDesc> FText3DFontFaceCache::PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
 {
 	const uint32 HashParameters = GetGlyphMeshHash(InGlyphIndex, InParameters);
 	if (FText3DCachedMesh* CachedMesh = GlyphMeshes.Find(HashParameters))
@@ -272,7 +336,12 @@ TOptional<UE::Text3D::FGlyphOutline> FText3DFontFaceCache::PrepareCachedMesh(uin
 	}
 #endif
 
-	return GlyphOutline;
+	FText3DBuildGlyphMeshDesc MeshDesc;
+	MeshDesc.GlyphOutline = MoveTemp(*GlyphOutline);
+	MeshDesc.FontFace = FontFace;
+	MeshDesc.GlyphIndex = InGlyphIndex;
+	MeshDesc.GlyphHandle = UE::Text3D::Geometry::FCachedFontFaceGlyphHandle(*this, InGlyphIndex, InParameters);
+	return MeshDesc;
 }
 
 uint32 FText3DFontFaceCache::GetGlyphMeshHash(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
@@ -293,7 +362,7 @@ void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSha
 		return;
 	}
 
-	const FGlyphMeshParameters& GlyphMeshParameters = *InSharedParams.GlyphMeshParameters;
+	const FGlyphMeshParameters& GlyphMeshParameters = *InInstanceParams.GlyphMeshParameters;
 
 	const uint32 HashParameters = GetGlyphMeshHash(InInstanceParams.GlyphIndex, GlyphMeshParameters);
 	FText3DCachedMesh& CachedMesh = GlyphMeshes.FindChecked(HashParameters);
@@ -335,7 +404,7 @@ void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSha
 	};
 
 	CachedMesh.StaticMesh = NewObject<UStaticMesh>(InSharedParams.TextSubsystem, NAME_None, RF_Transient | RF_Public);
-	if (InSharedParams.GlyphMeshParameters->MeshType == EText3DMeshType::Dynamic)
+	if (GlyphMeshParameters.MeshType == EText3DMeshType::Dynamic)
 	{
 		CachedMesh.DynamicMesh = NewObject<UDynamicMesh>(InSharedParams.TextSubsystem, NAME_None, RF_Transient | RF_Public);
 	}

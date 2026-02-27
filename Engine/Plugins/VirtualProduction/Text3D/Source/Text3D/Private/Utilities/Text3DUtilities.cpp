@@ -2,10 +2,12 @@
 
 #include "Utilities/Text3DUtilities.h"
 
+#include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
 #include "Fonts/CompositeFont.h"
 #include "Misc/Paths.h"
+#include "Subsystems/Text3DBuildSystem.h"
 #include "Text3DComponent.h"
 #include "Text3DModule.h"
 
@@ -32,6 +34,19 @@ THIRD_PARTY_INCLUDES_END
 #endif
 
 #define LOCTEXT_NAMESPACE "Text3DUtilities"
+
+IText3DBuildSystemInterface* UE::Text3D::Utilities::FindBuildSystem(UObject* InWorldContextObject)
+{
+	if (!GEngine)
+	{
+		return nullptr;
+	}
+	if (const UWorld* const World = GEngine->GetWorldFromContextObject(InWorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
+	{
+		return World->GetSubsystem<UText3DBuildSystem>();
+	}
+	return nullptr;
+}
 
 bool UE::Text3D::Utilities::Font::GetSanitizeFontName(const UFont* InFont, FString& OutFontName)
 {

@@ -191,12 +191,14 @@ const FGlyphMeshParameters* UText3DDefaultGeometryExtension::GetGlyphMeshParamet
 	return &GlyphMeshParameters;
 }
 
-EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+void UText3DDefaultGeometryExtension::PrepareBuild(EText3DRendererFlags InUpdateFlags)
 {
-	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry)
+	if (!EnumHasAnyFlags(InUpdateFlags, EText3DRendererFlags::Geometry))
 	{
-		return EText3DExtensionResult::Active;
+		return;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultGeometryExtension::PrepareRebuild);
 
 	const UText3DComponent* TextComponent = GetText3DComponent();
 	const int32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
@@ -205,14 +207,14 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 	{
 		const UFont* Font = TextComponent->GetFont();
 		UE_LOG(LogText3D, Error, TEXT("Invalid typeface index returned for font %s : %i"), Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
-		return EText3DExtensionResult::Failed;
+		return;
 	}
 
 	const float GlyphExtrude = FMath::TruncToFloat(GetExtrude() * 10.f) / 10.f;
 	const float GlyphBevel = FMath::TruncToFloat(GetBevel() * 10.f) / 10.f;
 	const float GlyphOutline = FMath::TruncToFloat(GetOutline() * 10.f) / 10.f;
 
-	const UText3DRendererBase* TextRenderer = TextComponent->GetTextRenderer();
+	const UText3DRendererBase* TextRenderer = TextComponent->GetTextRendererClass().GetDefaultObject();
 	GlyphMeshParameters =
 	{
 		.Extrude = GlyphExtrude,
@@ -225,7 +227,10 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 		.PivotOffset = GetPivotOffset(),
 		.MeshType = TextRenderer ? TextRenderer->GetMeshType() : EText3DMeshType::Unknown,
 	};
+}
 
+EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+{
 	// Keep to clean after
 	return EText3DExtensionResult::Active;
 }

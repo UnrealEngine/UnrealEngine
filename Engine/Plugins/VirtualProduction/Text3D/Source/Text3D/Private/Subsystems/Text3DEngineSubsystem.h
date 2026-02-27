@@ -3,20 +3,30 @@
 #pragma once
 
 #include "Containers/Ticker.h"
-#include "Text3D/Private/GeometryBuilders/Text3DGlyphContourNode.h"
+#include "GeometryBuilders/Text3DGlyphOutline.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Text3DTypes.h"
 #include "Text3DEngineSubsystem.generated.h"
-
-namespace UE::Text3D
-{
-	struct FGlyphOutline;
-}
 
 class FFreeTypeFace;
 class UMaterial;
 class UText3DEngineSubsystem;
 struct FSharedStruct;
+
+/** Struct containing the necessary information to build glyphs */
+struct FText3DBuildGlyphMeshDesc
+{
+	/** Generated outline to build from */
+	UE::Text3D::FGlyphOutline GlyphOutline;
+	/** Shared font face */
+	TSharedPtr<FFreeTypeFace> FontFace;
+	/** Index to the glyph to build */
+	uint32 GlyphIndex = 0;
+	/** Holds ref count of the glyph to prevent destruction */
+	UE::Text3D::Geometry::FCachedFontFaceGlyphHandle GlyphHandle;
+	/** Set when queuing the mesh desc to map to the glyph parameters used */
+	int32 GlyphParametersIndex = 0;
+};
 
 USTRUCT()
 struct FText3DFontFaceCache
@@ -39,19 +49,19 @@ struct FText3DFontFaceCache
 	 * Loads the glyph contours and allocates the cached meshes the BuildGlyphMesh will be using (across multiple threads)
 	 * This happens in the game thread.
 	 */
-	TOptional<UE::Text3D::FGlyphOutline> PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+	TOptional<FText3DBuildGlyphMeshDesc> PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
 
 	/** Data that does not change for a batch build */
 	struct FBuildGlyphMeshSharedDesc
 	{
 		TNotNull<UText3DEngineSubsystem*> TextSubsystem;
-		TNotNull<const FGlyphMeshParameters*> GlyphMeshParameters;
 		UMaterialInterface* DefaultMaterial;
 	};
 	/** Data that changes per build call in a batch */
 	struct FBuildGlyphMeshInstanceDesc
 	{
 		TNotNull<const UE::Text3D::FGlyphOutline*> GlyphOutline;
+		TNotNull<const FGlyphMeshParameters*> GlyphMeshParameters;
 		uint32 GlyphIndex;
 	};
 	/** 
@@ -121,6 +131,12 @@ public:
 
 	FText3DFontFaceCache* FindCachedFontFace(uint32 InFontFaceHash);
 
+	/** Adds the given mesh desc and glyph parameters to the queue */
+	void QueueBuildGlyphMeshes(TArray<FText3DBuildGlyphMeshDesc>&& InMeshDescs, const FGlyphMeshParameters& InGlyphMeshParameters);
+
+	/** Processes the queued mesh descs and glyph parameters across multiple threads */
+	void ProcessBuildGlyphMeshes();
+
 private:
 	// ~Begin UEngineSubsystem
 	virtual void Initialize(FSubsystemCollectionBase& InCollection) override;
@@ -145,9 +161,18 @@ private:
 	UPROPERTY()
 	TMap<uint32, FText3DFontFaceCache> CachedFontFaces;
 
+	/** Queued mesh descs to build next */
+	TArray<FText3DBuildGlyphMeshDesc> QueuedMeshDescs;
+
+	/** Glyph mesh parameters that the queued mesh descs reference */
+	TArray<FGlyphMeshParameters> QueuedGlyphMeshParameters;
+
 	/** the default material to use for text meshes */
 	UPROPERTY()
 	TObjectPtr<UMaterial> CachedDefaultMaterial;
 
 	FTSTicker::FDelegateHandle CacheCleanupDelegate;
+
+	/** Flag to prevent cleaning while building glyph meshes */
+	bool bGlyphMeshBuildInProgress = false;
 };

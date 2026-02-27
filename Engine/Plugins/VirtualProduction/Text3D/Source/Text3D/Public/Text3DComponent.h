@@ -3,22 +3,28 @@
 #pragma once
 
 #include "Components/SceneComponent.h"
-#include "Containers/Ticker.h"
 #include "Text3DTypes.h"
+#include "Containers/AdderRef.h"
 #include "Text3DComponent.generated.h"
+
+namespace UE::Text3D
+{
+	class FTextBuilder;
+}
 
 class UFont;
 class UMaterialInterface;
 class UText3DCharacterBase;
 class UText3DCharacterExtensionBase;
+class UText3DExtensionBase;
 class UText3DGeometryExtensionBase;
 class UText3DLayoutEffectBase;
 class UText3DLayoutExtensionBase;
 class UText3DMaterialExtensionBase;
-class UText3DStyleExtensionBase;
-class UText3DTokenExtensionBase;
 class UText3DRendererBase;
 class UText3DRenderingExtensionBase;
+class UText3DStyleExtensionBase;
+class UText3DTokenExtensionBase;
 struct FTypefaceEntry;
 
 UCLASS(MinimalAPI
@@ -409,6 +415,15 @@ public:
 		});
 	}
 
+	/** Retrieves all the extensions for this component (not sorted) */
+	bool GatherExtensions(TAdderReserverRef<UText3DExtensionBase*> OutExtensions) const;
+
+	/** Prepares the component for a build */
+	bool BeginBuild(TNotNull<EText3DRendererFlags*> InOutFlags);
+
+	/** Called when the text has finished building */
+	void FinishBuild(EText3DRendererFlags InFlags);
+
 protected:
 	//~ Begin USceneComponent
 	/** Intercept and propagate a change on this component to all children. */
@@ -539,26 +554,17 @@ private:
 	/** Called before text is updated */
 	FTextUpdated TextPreUpdateDelegate;
 
+	/** Flags from requests prior to component registration */
+	EText3DRendererFlags PreRegisterFlags = EText3DRendererFlags::None;
+
 	/** Called after text is updated */
 	FTextUpdated TextPostUpdateDelegate;
 
 	/** Flagged as true when text is being updated */
-	std::atomic<bool> bIsUpdatingText;
-
-	/** Used to determine and selectively perform the the type of rebuild requested. */
-	EText3DRendererFlags UpdateFlags = EText3DRendererFlags::None;
+	bool bIsUpdatingText = false;
 
 	/** Text statistics cached since last text generation */
 	FText3DStatistics Statistics;
-
-	/** Planned update requested */
-	FTSTicker::FDelegateHandle TextUpdateHandle;
-
-	/** Queues text rebuild for the next tick */
-	void QueueRebuild(EText3DRendererFlags InFlags);
-
-	/** Partially or fully rebuilds text depending on the given update flags */
-	void Rebuild(EText3DRendererFlags InUpdateFlags);
 
 	bool IsTypefaceAvailable(FName InTypeface) const;
 	TArrayView<const FTypefaceEntry> GetAvailableTypefaces() const;
@@ -661,4 +667,6 @@ private:
 	UPROPERTY()
 	bool bCastShadow_DEPRECATED = true;
 #endif
+
+	friend class UE::Text3D::FTextBuilder;
 };
