@@ -23,8 +23,10 @@ enum class EBuildPhase : uint8
 	RendererUpdate,
 	/** Calls PostRendererUpdate for the Text3D extensions */
 	PostRendererUpdate,
-	/** Build finished */
-	Finished,
+	/** Build finished successfully */
+	Succeeded,
+	/** Build was canceled */
+	Canceled,
 };
 
 /** The build result for incremental builds  */
@@ -71,6 +73,9 @@ public:
 		return Flags;
 	}
 
+	/** Gets a debug string to identify the builder */
+	FString GetDebugString() const;
+
 	/** Returns true if the builder is currently in progress (i.e. between not-started and finished) */
 	bool IsInProgress() const;
 
@@ -82,6 +87,9 @@ public:
 
 	/** Incrementally builds the component every call with a budget end and update phase */
 	EBuildResult IncrementalBuild(TOptional<uint64> InBudgetEnd, TOptional<UE::Text3D::EBuildPhase> InTempMaxUpdatePhase = {});
+
+	/** Cancels the build */
+	void CancelBuild();
 
 	/** Called by the owning text world subsystem when object replacement has taken place */
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap);

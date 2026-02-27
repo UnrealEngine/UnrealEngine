@@ -424,6 +424,9 @@ public:
 	/** Called when the text has finished building */
 	void FinishBuild(EText3DRendererFlags InFlags);
 
+	/** Called when the build is cancelled */
+	void CancelBuild();
+
 protected:
 	//~ Begin USceneComponent
 	/** Intercept and propagate a change on this component to all children. */
@@ -553,9 +556,6 @@ private:
 
 	/** Called before text is updated */
 	FTextUpdated TextPreUpdateDelegate;
-
-	/** Flags from requests prior to component registration */
-	EText3DRendererFlags PreRegisterFlags = EText3DRendererFlags::None;
 
 	/** Called after text is updated */
 	FTextUpdated TextPostUpdateDelegate;

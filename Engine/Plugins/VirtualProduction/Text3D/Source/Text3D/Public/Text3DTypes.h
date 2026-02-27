@@ -391,9 +391,12 @@ namespace UE::Text3D
 		{
 			FCachedFontFaceGlyphHandle() = default;
 			FCachedFontFaceGlyphHandle(const FText3DFontFaceCache& InFontFaceCache, uint32 InGlyphIndex, const FGlyphMeshParameters& InGlyphMeshParameters);
+			FCachedFontFaceGlyphHandle(const FCachedFontFaceGlyphHandle& InOther);
+			FCachedFontFaceGlyphHandle(FCachedFontFaceGlyphHandle&& InOther);
 			~FCachedFontFaceGlyphHandle();
 
 			FCachedFontFaceGlyphHandle& operator=(const FCachedFontFaceGlyphHandle& InOther);
+			FCachedFontFaceGlyphHandle& operator=(FCachedFontFaceGlyphHandle&& InOther);
 
 			void Unset();
 

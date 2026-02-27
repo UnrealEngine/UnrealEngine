@@ -24,15 +24,20 @@ bool FTextBuilder::PrepareFlags(EText3DRendererFlags InFlags)
 	return true;
 }
 
-bool FTextBuilder::IsInProgress() const
+FString FTextBuilder::GetDebugString() const
 {
-	return Phase != EBuildPhase::NotStarted 
-		&& Phase != EBuildPhase::Finished;
+	return FString::Printf(TEXT("Component: %s, Build Flags: %d"), *GetFullNameSafe(Component), static_cast<int32>(Flags));
+}
+
+bool FTextBuilder::	IsInProgress() const
+{
+	return Phase != EBuildPhase::NotStarted && !IsFinished();
 }
 
 bool FTextBuilder::IsFinished() const
 {
-	return Phase == EBuildPhase::Finished;
+	return Phase == EBuildPhase::Succeeded
+		|| Phase == EBuildPhase::Canceled;
 }
 
 void FTextBuilder::BlockingBuild()
@@ -68,6 +73,15 @@ EBuildResult FTextBuilder::IncrementalBuild(TOptional<uint64> InBudgetEnd, TOpti
 		return EBuildResult::PhaseCompleted;
 	}
 	return BuildInternal();
+}
+
+void FTextBuilder::CancelBuild()
+{
+	Component->CancelBuild();
+
+	Extensions.Reset();
+	ExtensionIndex = INDEX_NONE;
+	Phase = EBuildPhase::Canceled;
 }
 
 void FTextBuilder::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap)
@@ -127,9 +141,13 @@ EBuildResult FTextBuilder::BuildInternal()
 		Result = PostRendererUpdate();
 		break;
 
-	default:
-	case EBuildPhase::Finished:
+	case EBuildPhase::Succeeded:
 		Finish();
+		return EBuildResult::BuildCompleted;
+
+	default:
+	case EBuildPhase::Canceled:
+		CancelBuild();
 		return EBuildResult::BuildCompleted;
 	}
 
@@ -352,7 +370,7 @@ void FTextBuilder::Finish()
 
 	Extensions.Reset();
 	ExtensionIndex = INDEX_NONE;
-	Phase = EBuildPhase::Finished;
+	Phase = EBuildPhase::Succeeded;
 }
 
 } // UE::Text3D

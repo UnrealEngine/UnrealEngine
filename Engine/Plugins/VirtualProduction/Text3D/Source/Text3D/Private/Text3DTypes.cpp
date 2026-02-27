@@ -17,6 +17,16 @@ namespace UE::Text3D::Geometry
 		}
 	}
 
+	FCachedFontFaceGlyphHandle::FCachedFontFaceGlyphHandle(const FCachedFontFaceGlyphHandle& InOther)
+	{
+		*this = InOther;
+	}
+
+	FCachedFontFaceGlyphHandle::FCachedFontFaceGlyphHandle(FCachedFontFaceGlyphHandle&& InOther)
+	{
+		*this = MoveTemp(InOther);
+	}
+
 	FCachedFontFaceGlyphHandle::~FCachedFontFaceGlyphHandle()
 	{
 		Unset();
@@ -24,13 +34,31 @@ namespace UE::Text3D::Geometry
 
 	FCachedFontFaceGlyphHandle& FCachedFontFaceGlyphHandle::operator=(const FCachedFontFaceGlyphHandle& InOther)
 	{
-		Unset();
-		FontFaceHash = InOther.FontFaceHash;
-		GlyphIndex = InOther.GlyphIndex;
-		GlyphMeshHash = InOther.GlyphMeshHash;
-		if (FText3DCachedMesh* CachedMesh = Resolve())
+		if (this != &InOther)
 		{
-			CachedMesh->RefCount++;
+			Unset();
+			FontFaceHash = InOther.FontFaceHash;
+			GlyphIndex = InOther.GlyphIndex;
+			GlyphMeshHash = InOther.GlyphMeshHash;
+			if (FText3DCachedMesh* CachedMesh = Resolve())
+			{
+				CachedMesh->RefCount++;
+			}
+		}
+		return *this;
+	}
+
+	FCachedFontFaceGlyphHandle& FCachedFontFaceGlyphHandle::operator=(FCachedFontFaceGlyphHandle&& InOther)
+	{
+		if (this != &InOther)
+		{
+			Unset();
+			FontFaceHash = InOther.FontFaceHash;
+			GlyphIndex = InOther.GlyphIndex;
+			GlyphMeshHash = InOther.GlyphMeshHash;
+			InOther.FontFaceHash = 0;
+			InOther.GlyphIndex = 0;
+			InOther.GlyphMeshHash = 0;
 		}
 		return *this;
 	}
