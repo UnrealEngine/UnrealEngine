@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTracing;
 using OpenTracing.Util;
 using UnrealBuildBase;
 
@@ -181,7 +182,6 @@ namespace UnrealBuildTool
 			FileReference? RunFile = null;
 			DirectoryReference? TempDirectory = null;
 			GlobalSingleInstanceMutex? Mutex = null;
-			JsonTracer? Tracer = null;
 
 			ILogger Logger = Log.Logger;
 
@@ -192,6 +192,11 @@ namespace UnrealBuildTool
 			{
 				Console.CancelKeyPress += CancelKeyPressAsync;
 			}
+
+			JsonTracer? Tracer = JsonTracer.TryRegisterAsGlobalTracer();
+			// Start the UBT OTel scope as the outermost span, as early as possible.
+			// We'll have to manually dispose this as it doesn't fit nicely into the try/catch block below.
+			IScope ubtScope = GlobalTracer.Instance.BuildSpan("UnrealBuildTool").StartActive();
 
 			// If command line contains -Session it is a recursive action and we don't want to report this trace to the default trace channel
 			string? traceChannel = null;
@@ -227,12 +232,13 @@ namespace UnrealBuildTool
 			using TimelineEventScope ubaTimelineEventScope = new((name) => ubaTrace.TaskBegin(name, ""), (id) => ubaTrace.TaskEnd(id));
 
 			bool bShowTimeline = false;
+
 			try
 			{
 				// Start capturing performance info
 				Timeline.Start();
 				using ITimelineEvent MainScope = Timeline.ScopeEvent("Main");
-				Tracer = JsonTracer.TryRegisterAsGlobalTracer();
+
 				ArgumentsArray = ArgumentsArray.Concat(GetExtraArgsFromEnvVar()).ToArray();
 
 				// Parse the command line arguments
@@ -546,6 +552,7 @@ namespace UnrealBuildTool
 				Trace.Close();
 
 				// Write any trace logs
+				ubtScope.Dispose();
 				Tracer?.Flush();
 
 				// Delete the ubt run file
