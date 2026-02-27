@@ -927,14 +927,17 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 	AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		Context.EnterVM([&] {
-			Verse::VNativeConstructorWrapper& Wrapper = Verse::VNativeConstructorWrapper::New(Context, *Class, InObj);
+			// We may be running on an object of some prefab subclass that was never reflected to Verse.
+			// To ensure we have at least *some* shape, call GetShapeForLoadField instead of GetShape.
+			Verse::VShape& ClassShape = UVerseClass::GetShapeForLoadField(Context, InObj->GetClass());
+
+			Verse::VNativeConstructorWrapper& Wrapper = Verse::VNativeConstructorWrapper::New(Context, *Class, ClassShape, InObj);
 
 			// Mark all properties as initialized, including those without default initializers.
 			// TODO(SOL-8957): This is too permissive- some non-default properties may be
 			// initialized via the object's archetype, or by the caller of NewObject, but we should
 			// catch those that are still uninitialized.
 			Verse::VEmergentType* EmergentType = Wrapper.GetEmergentType();
-			Verse::VShape& ClassShape = Shape.Get(Context).StaticCast<Verse::VShape>();
 			for (auto It = ClassShape.CreateFieldsIterator(); It; ++It)
 			{
 				if (It->Value.IsProperty())

@@ -32,8 +32,14 @@ VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Con
 VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Context, VClass& Class, UObject* NativeObject)
 {
 	VShape* Shape = UVerseClass::GetShape(Context, NativeObject->GetClass());
-	int32 NumFields = Shape->GetMaxFieldIndex();
-	return *new (Context.AllocateFastCell(offsetof(VNativeConstructorWrapper, Fields) + sizeof(VRestValue) * NumFields)) VNativeConstructorWrapper(Context, Class, NativeObject, Shape, NumFields);
+	V_DIE_UNLESS(Shape);
+	return VNativeConstructorWrapper::New(Context, Class, *Shape, NativeObject);
+}
+
+VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Context, VClass& Class, VShape& Shape, UObject* NativeObject)
+{
+	int32 NumFields = Shape.GetMaxFieldIndex();
+	return *new (Context.AllocateFastCell(offsetof(VNativeConstructorWrapper, Fields) + sizeof(VRestValue) * NumFields)) VNativeConstructorWrapper(Context, Class, NativeObject, &Shape, NumFields);
 }
 
 VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct, VShape* Shape, int32 NumFields)
@@ -73,15 +79,12 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 		new (&Fields[FieldIndex]) VRestValue(0);
 	}
 
-	if (Shape)
+	for (auto It = Shape->Fields.CreateIterator(); It; ++It)
 	{
-		for (auto It = Shape->Fields.CreateIterator(); It; ++It)
+		if (!It->Value.IsProperty())
 		{
-			if (!It->Value.IsProperty())
-			{
-				int32 FieldIndex = It.GetId().AsInteger();
-				Fields[FieldIndex].SetNonCellNorPlaceholder(VValue());
-			}
+			int32 FieldIndex = It.GetId().AsInteger();
+			Fields[FieldIndex].SetNonCellNorPlaceholder(VValue());
 		}
 	}
 }

@@ -41,6 +41,7 @@ struct VNativeConstructorWrapper : VCell
 
 	AUTORTFM_DISABLE COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct);
 	AUTORTFM_DISABLE COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, UObject* NativeObject);
+	AUTORTFM_DISABLE COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VShape& Shape, UObject* NativeObject);
 
 	AUTORTFM_DISABLE bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
 	AUTORTFM_DISABLE bool CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase = nullptr);
