@@ -130,16 +130,13 @@ public:
 // STableTreeView
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const FName STableTreeView::RootNodeName(TEXT("Root"));
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 STableTreeView::STableTreeView()
-	: Root(MakeShared<FTableTreeNode>(RootNodeName, Table))
+	: Root(MakeShared<FCustomTableTreeNode>(Table, LOCTEXT("GroupName_Root", "Root")))
 	, FilteredNodesPtr(&TableRowNodes)
 	, ColumnBeingSorted(GetDefaultColumnBeingSorted())
 	, ColumnSortMode(GetDefaultColumnSortMode())
 {
+	check(Root->IsGroup());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

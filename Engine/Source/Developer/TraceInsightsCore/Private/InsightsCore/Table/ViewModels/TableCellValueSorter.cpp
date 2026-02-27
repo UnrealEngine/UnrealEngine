@@ -111,7 +111,7 @@ FSorterByName::FSorterByName(TSharedRef<FTableColumn> InColumnRef)
 		INSIGHTS_DEFAULT_PRESORTING_NODES(A, B)
 
 		// Sort by name (ascending).
-		return A->GetName().LexicalLess(B->GetName());
+		return A->GetDisplayName().CompareTo(B->GetDisplayName()) < 0;
 	};
 
 	DescendingCompareDelegate = [this](const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B) -> bool
@@ -119,7 +119,7 @@ FSorterByName::FSorterByName(TSharedRef<FTableColumn> InColumnRef)
 		INSIGHTS_DEFAULT_PRESORTING_NODES(A, B)
 
 		// Sort by name (descending).
-		return B->GetName().LexicalLess(A->GetName());
+		return B->GetDisplayName().CompareTo(A->GetDisplayName()) < 0;
 	};
 }
 

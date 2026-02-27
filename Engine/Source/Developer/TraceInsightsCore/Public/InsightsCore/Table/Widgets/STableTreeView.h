@@ -539,8 +539,6 @@ protected:
 	//////////////////////////////////////////////////
 	// Tree Nodes
 
-	static UE_API const FName RootNodeName;
-
 	/** The root node of the tree. It is invisible; only its children are displayed in the tree view. */
 	FTableTreeNodePtr Root;
 

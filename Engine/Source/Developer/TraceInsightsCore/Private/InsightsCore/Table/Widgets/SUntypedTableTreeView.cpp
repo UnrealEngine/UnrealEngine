@@ -86,13 +86,10 @@ void SUntypedTableTreeView::RebuildTree(bool bResync)
 		if (TotalRowCount != TableRowNodes.Num())
 		{
 			TableRowNodes.Empty(TotalRowCount);
-			FName BaseNodeName(TEXT("row"));
 			for (int32 RowIndex = 0; RowIndex < TotalRowCount; ++RowIndex)
 			{
 				TableReader->SetRowIndex(RowIndex);
-				FName NodeName(BaseNodeName, RowIndex + 1);
-				FTableTreeNodePtr NodePtr = MakeShared<FTableTreeNode>(NodeName, Table, RowIndex);
-				NodePtr->SetDefaultSortOrder(RowIndex + 1);
+				FTableTreeNodePtr NodePtr = MakeShared<FTableTreeNode>(Table, RowIndex);
 				TableRowNodes.Add(NodePtr);
 			}
 			ensure(TableRowNodes.Num() == TotalRowCount);

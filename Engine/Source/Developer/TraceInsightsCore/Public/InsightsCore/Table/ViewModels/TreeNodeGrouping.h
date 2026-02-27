@@ -80,6 +80,7 @@ public:
 	}
 
 	const FName& GetName() const { return Name; }
+	FText GetDisplayName() const { return FText::FromName(Name); }
 
 	bool IsExpanded() const { return bIsExpanded; }
 	bool IsCustom() const { return bIsCustom; }
@@ -166,6 +167,10 @@ public:
 	virtual FName GetColumnId() const override { return ColumnRef->GetId(); }
 	TSharedRef<FTableColumn> GetColumn() const { return ColumnRef; }
 
+protected:
+	TSharedRef<FCustomTableTreeNode> CreateGroupNode(TWeakPtr<FTable> InParentTable, const FText& InGroupName) const;
+	TSharedRef<FCustomTableTreeNode> CreateUnsetGroupNode(TWeakPtr<FTable> InParentTable) const;
+
 private:
 	TSharedRef<FTableColumn> ColumnRef;
 };
@@ -184,27 +189,7 @@ public:
 
 private:
 	static Type GetValue(const FTableCellValue& CellValue);
-	static FName GetGroupName(const FTableColumn& Column, const FTableTreeNode& Node);
 };
-
-template<typename Type>
-FName TTreeNodeGroupingByUniqueValue<Type>::GetGroupName(const FTableColumn& Column, const FTableTreeNode& Node)
-{
-	FText ValueAsText = Column.GetValueAsGroupingText(Node);
-
-	if (ValueAsText.IsEmpty())
-	{
-		static FName EmptyGroupName(TEXT("N/A"));
-		return EmptyGroupName;
-	}
-
-	FStringView StringView(ValueAsText.ToString());
-	if (StringView.Len() >= NAME_SIZE)
-	{
-		StringView = FStringView(StringView.GetData(), NAME_SIZE - 1);
-	}
-	return FName(StringView, 0);
-}
 
 template<typename Type>
 void TTreeNodeGroupingByUniqueValue<Type>::GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const
@@ -238,9 +223,8 @@ void TTreeNodeGroupingByUniqueValue<Type>::GroupNodes(const TArray<FTableTreeNod
 			FTableTreeNodePtr* GroupPtrPtr = GroupMap.Find(Value);
 			if (!GroupPtrPtr)
 			{
-				const FName GroupName = GetGroupName(Column, *NodePtr);
-				GroupPtr = MakeShared<FCustomTableTreeNode>(GroupName, InParentTable, GetColor());
-				GroupPtr->SetExpansion(false);
+				const FText GroupName = Column.GetValueAsGroupingText(*NodePtr);
+				GroupPtr = CreateGroupNode(InParentTable, GroupName);
 				ParentGroup.AddChildAndSetParent(GroupPtr);
 				GroupMap.Add(Value, GroupPtr);
 			}
@@ -253,8 +237,7 @@ void TTreeNodeGroupingByUniqueValue<Type>::GroupNodes(const TArray<FTableTreeNod
 		{
 			if (!UnsetGroupPtr)
 			{
-				UnsetGroupPtr = MakeShared<FTableTreeNode>(FName(TEXT("<unset>")), InParentTable);
-				UnsetGroupPtr->SetExpansion(false);
+				UnsetGroupPtr = CreateUnsetGroupNode(InParentTable);
 				ParentGroup.AddChildAndSetParent(UnsetGroupPtr);
 			}
 			GroupPtr = UnsetGroupPtr;

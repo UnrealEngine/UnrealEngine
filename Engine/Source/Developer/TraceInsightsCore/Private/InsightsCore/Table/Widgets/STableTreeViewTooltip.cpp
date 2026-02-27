@@ -164,12 +164,12 @@ TSharedPtr<SToolTip> STableTreeViewTooltip::GetRowTooltip(const TSharedPtr<FTabl
 						.TextStyle(GetTableTreeViewTooltipNormalTextStyle())
 					]
 
-					// Item Name: [Name]
+					// Name: [Name]
 					+ SGridPanel::Slot(0, 2)
 					.Padding(2.0f)
 					[
 						SNew(STextBlock)
-						.Text(LOCTEXT("TT_Name", "Item Name:"))
+						.Text(LOCTEXT("TT_Name", "Name:"))
 						.TextStyle(GetTableTreeViewTooltipHeaderTextStyle())
 					]
 					+ SGridPanel::Slot(1, 2)
@@ -178,7 +178,7 @@ TSharedPtr<SToolTip> STableTreeViewTooltip::GetRowTooltip(const TSharedPtr<FTabl
 						SNew(STextBlock)
 						.WrapTextAt(512.0f)
 						.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
-						.Text(FText::FromName(TreeNodePtr->GetName()))
+						.Text(TreeNodePtr->GetDisplayName())
 						.TextStyle(GetTableTreeViewTooltipNormalTextStyle())
 					]
 				]
