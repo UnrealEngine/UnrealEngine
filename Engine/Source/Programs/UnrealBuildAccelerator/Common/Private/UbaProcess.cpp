@@ -168,11 +168,10 @@ namespace uba
 		#endif
 	,	m_detourEnabled(detourEnabled)
 	,	m_shared(parent ? parent->m_shared : *new Shared)
+	,	m_messageThreadDone(EventResetType_Manual)
 	{
 		if (!m_comMemory.memory)
 			return;
-
-		m_messageThreadDone.Create(EventResetType_Manual);
 
 		#if !PLATFORM_WINDOWS
 		if (UseSemaphoreForSharedEvents())
