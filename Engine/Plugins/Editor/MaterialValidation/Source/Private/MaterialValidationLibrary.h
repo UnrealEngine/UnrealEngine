@@ -6,9 +6,76 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "MaterialValidationLibrary.generated.h"
 
+struct FMaterialValidationAssetData_MaterialInstance;
 class UMaterial;
 class UMaterialInterface;
 class UMaterialInstanceConstant;
+
+/** Enumeration of material instance property types. */
+UENUM(BlueprintType)
+enum class EMaterialInstanceColumnType : uint8
+{
+	Default,
+	StaticProperty,
+	UsageFlag,
+	StaticSwitch,
+	ComponentMask,
+	Count
+};
+
+/** 
+ * Structure that collects all the resolved asset data for one material hierarchy in the material asset database. 
+ * Typically this is extracted from the compact form stored in a UMaterialValidationGroup and used in UI views or for further analysis.
+ */
+USTRUCT(BlueprintType)
+struct FMaterialDatabaseAssetHierarchyInfo
+{
+	GENERATED_BODY()
+
+	/** Array of material asset paths. This includes the base UMaterial asset in the first entry, and the child UMaterialInstance assets after that. */
+	UPROPERTY(BlueprintReadOnly, Category = Material)
+	TArray<FString> MaterialPaths;
+	/** Array of asset data info. This is synced with the MaterialPaths array. */
+	UPROPERTY()
+	TArray<FMaterialValidationAssetData_MaterialInstance> MaterialAssetDatas;
+	/** Array of all StaticSwitch names. This matches the layout of all StaticSwitchOverrideValues arrays in the MaterialAssetDatas. */
+	UPROPERTY()
+	TArray<FName> StaticSwitchNames;
+	/** Array of all ComponentMask names. This matches the layout of all ComponentMaskOverrideValues arrays in the MaterialAssetDatas. */
+	UPROPERTY()
+	TArray<FName> ComponentMaskNames;
+};
+
+/** Description of a material property in the material asset database. */
+USTRUCT(BlueprintType)
+struct FMaterialDatabaseAssetPropertyDesc
+{
+	GENERATED_BODY()
+
+	/** Id for the property. */
+	UPROPERTY(BlueprintReadOnly, Category = Material)
+	FName Id;
+	/** Readable name for the property. */
+	UPROPERTY(BlueprintReadOnly, Category = Material)
+	FName Name;
+	/** Category for the property. */
+	UPROPERTY(BlueprintReadOnly, Category = Material)
+	EMaterialInstanceColumnType Category = EMaterialInstanceColumnType::Default;
+};
+
+/** Description of a resolved material value in the material asset database. */
+USTRUCT(BlueprintType)
+struct FMaterialDatabaseAssetPropertyValue
+{
+	GENERATED_BODY()
+
+	/** Text value for the property. */
+	UPROPERTY(BlueprintReadOnly, Category = Material)
+	FText Value;
+	/** true if the value for the property is different from the value on its parent material. */
+	UPROPERTY(BlueprintReadOnly, Category = Material)
+	bool bIsModifiedFromParent = false;
+};
 
 /** Material validation functionality exposed as a library of Blueprint functions. */
 UCLASS(MinimalAPI, meta = (ScriptName = "MaterialValidationLibrary"))
@@ -104,12 +171,32 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, Category = Material)
 	static int32 GetModifiedShaderCount(UMaterialValidationGroup const* InGroup, UMaterial* InMaterial, TArray<UMaterialInterface*>& InModifiedObjects);
 
-	/** Get all of the material instance data for a single material. */
-	static void GetMaterialInstanceAssetDatas(
-		UMaterialValidationGroup const* InGroup,
-		FString const& MaterialPath,
-		TArray<FString>& OutMaterialInstancePaths,
-		TArray<struct FMaterialValidationAssetData_MaterialInstance>& OutMaterialInstanceAssetDatas,
-		TArray<FName>& OutStaticSwitchNames,
-		TArray<FName>& OutComponentMaskNames);
+	/** 
+	 * Get all of the material instance data for a single material hierarchy. 
+	 *
+	 * @param	InGroup				The group to use.
+	 * @param	InBaseMaterialPath	The path of the base material to evaluate.
+	 * @param	OutInfo				Returnsa an object containing all of the material instance data.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Material)
+	static void GetMaterialHierarchyInfo(UMaterialValidationGroup const* InGroup, FString const& InBaseMaterialPath, FMaterialDatabaseAssetHierarchyInfo& OutInfo);
+
+	/**
+	 * Get all the material properties for a material hierarchy.
+	 *
+	 * @param	InInfo			The full hierarchy info. This is typically resolved by first calling GetMaterialHierarchyInfo().
+	 * @param	OutProperties	Returns an array of property descriptions.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Material)
+	static void GetMaterialProperties(FMaterialDatabaseAssetHierarchyInfo const& InInfo, TArray<FMaterialDatabaseAssetPropertyDesc>& OutProperties);
+	
+	/**
+	 * Get all the material property values for a material instance in a material hierarchy
+	 *
+	 * @param	InInfo			The full hierarchy info. This is typically resolved by first calling GetMaterialHierarchyInfo().
+	 * @param	InMaterialIndex	The index of the material instance in the hierarchy. The instances are in the order defined by FMaterialDatabaseAssetHierarchyInfo::MaterialPaths.
+	 * @param	OutValues		Returns an array of property values, one for each of the material properties as returned by GetProperties().
+	 */
+	UFUNCTION(BlueprintCallable, Category = Material)
+	static void GetMaterialPropertyValues(FMaterialDatabaseAssetHierarchyInfo const& InInfo, int32 InMaterialIndex, TArray<FMaterialDatabaseAssetPropertyValue>& OutValues);
 };

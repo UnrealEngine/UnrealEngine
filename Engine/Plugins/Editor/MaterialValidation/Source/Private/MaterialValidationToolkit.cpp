@@ -1219,25 +1219,16 @@ static TSharedPtr<SMaterialInstanceTable> CreateMaterialInstanceTable()
 /** Update the table for all material instances in a material. */
 static void UpdateMaterialInstanceTable(TSharedPtr<SMaterialInstanceTable> InTable, UMaterialValidationGroup const* InGroup, FString const& InMaterialPath)
 {
-	TArray<FString> MaterialInstancePaths;
-	TArray<FMaterialValidationAssetData_MaterialInstance> MaterialInstanceAssetDatas;
-	TSharedPtr<FMaterialInstanceParameterNames> ParameterNames = MakeShared<FMaterialInstanceParameterNames>();
-	
 	// Get all the information from the material validation database.
-	UMaterialValidationLibrary::GetMaterialInstanceAssetDatas(
-		InGroup, 
-		InMaterialPath, 
-		MaterialInstancePaths, 
-		MaterialInstanceAssetDatas, 
-		ParameterNames->StaticSwitches, 
-		ParameterNames->ComponentMasks);
+	FMaterialDatabaseAssetHierarchyInfo AssetInfo;
+	UMaterialValidationLibrary::GetMaterialHierarchyInfo(InGroup, InMaterialPath, AssetInfo);
 
 	// Build all rows.
 	TArray<TSharedPtr<FMaterialInstanceRowData>> Rows;
-	const int32 NumMaterialInstances = MaterialInstancePaths.Num();
+	const int32 NumMaterialInstances = AssetInfo.MaterialPaths.Num();
 	for (int32 Index = 0; Index < NumMaterialInstances; ++Index)
 	{
-		Rows.Add(MakeShared<FMaterialInstanceRowData>(MaterialInstancePaths[Index], MaterialInstanceAssetDatas[Index]));
+		Rows.Add(MakeShared<FMaterialInstanceRowData>(AssetInfo.MaterialPaths[Index], AssetInfo.MaterialAssetDatas[Index]));
 	}
 
 	// Build all columns.
@@ -1265,17 +1256,22 @@ static void UpdateMaterialInstanceTable(TSharedPtr<SMaterialInstanceTable> InTab
 		{
 			Columns.Add(MakeShared<FMaterialInstanceColumnData>(UsageColumnIds[UsageIndex], FText::FromString(UMaterialInterface::GetUsageName((EMaterialUsage)UsageIndex)), EMaterialInstanceColumnType::UsageFlag));
 		}
-		for (FName& Name : ParameterNames->StaticSwitches)
+		for (FName& Name : AssetInfo.StaticSwitchNames)
 		{
 			Columns.Add(MakeShared<FMaterialInstanceColumnData>(Name, FText::FromName(Name), EMaterialInstanceColumnType::StaticSwitch));
 		}
-		for (FName& Name : ParameterNames->ComponentMasks)
+		for (FName& Name : AssetInfo.ComponentMaskNames)
 		{
 			Columns.Add(MakeShared<FMaterialInstanceColumnData>(Name, FText::FromName(Name), EMaterialInstanceColumnType::ComponentMask));
 		}
 	}
 	
-	// Build FMaterialInstanceParameterNames lookups.
+	// Move parameter names and build FMaterialInstanceParameterNames lookups.
+	TSharedPtr<FMaterialInstanceParameterNames> ParameterNames = MakeShared<FMaterialInstanceParameterNames>();
+
+	ParameterNames->StaticSwitches = MoveTemp(AssetInfo.StaticSwitchNames);
+	ParameterNames->ComponentMasks = MoveTemp(AssetInfo.ComponentMaskNames);
+
 	for (int32 Index = 0; Index < ParameterNames->StaticSwitches.Num(); ++Index)
 	{
 		ParameterNames->StaticSwitchNameToIndex.Add(ParameterNames->StaticSwitches[Index], Index);

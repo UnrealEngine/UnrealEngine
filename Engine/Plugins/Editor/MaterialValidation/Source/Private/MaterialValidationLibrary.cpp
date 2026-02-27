@@ -1216,26 +1216,25 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
  * Note there is quite a bit of duplication with GetModifiedShaderCount() in this function. 
  * It might be good to consolidate on a single material instance visitor that can do arbitrary work?
  */
-void UMaterialValidationLibrary::GetMaterialInstanceAssetDatas(
-	UMaterialValidationGroup const* InGroup, 
-	FString const& MaterialPath,
-	TArray<FString>& OutMaterialInstancePaths, 
-	TArray<FMaterialValidationAssetData_MaterialInstance>& OutMaterialInstanceAssetDatas,
-	TArray<FName>& OutStaticSwitchNames,
-	TArray<FName>& OutComponentMaskNames)
+void UMaterialValidationLibrary::GetMaterialHierarchyInfo(UMaterialValidationGroup const* InGroup, FString const& InBaseMaterialPath, FMaterialDatabaseAssetHierarchyInfo& OutInfo)
 {
+	OutInfo.MaterialPaths.Reset();
+	OutInfo.MaterialAssetDatas.Reset();
+	OutInfo.StaticSwitchNames.Reset();
+	OutInfo.ComponentMaskNames.Reset();
+
 	if (InGroup == nullptr)
 	{
 		return;
 	}
 
-	FMaterialValidationDesc const* MaterialDesc = InGroup->Materials.Find(MaterialPath);
+	FMaterialValidationDesc const* MaterialDesc = InGroup->Materials.Find(InBaseMaterialPath);
 	if (MaterialDesc == nullptr)
 	{
 		return;
 	}
 
-	TSoftObjectPtr<UMaterial> MaterialSoftPtr(MaterialValidationLibrary::ConvertStringPathToSoftObjectPath(MaterialPath));
+	TSoftObjectPtr<UMaterial> MaterialSoftPtr(MaterialValidationLibrary::ConvertStringPathToSoftObjectPath(InBaseMaterialPath));
 	UMaterial const* Material = MaterialSoftPtr.LoadSynchronous();
 	if (Material == nullptr)
 	{
@@ -1249,13 +1248,16 @@ void UMaterialValidationLibrary::GetMaterialInstanceAssetDatas(
 	MaterialValidationLibrary::FMaterialPermutationData PermutationData;
 	BuildPermutationData(*Material, PermutationData);
 
+	OutInfo.StaticSwitchNames.Reserve(PermutationData.StaticSwitchParameterInfo.Num());
 	for (FMaterialParameterInfo const& Info : PermutationData.StaticSwitchParameterInfo)
 	{
-		OutStaticSwitchNames.Add(Info.Name);
+		OutInfo.StaticSwitchNames.Add(Info.Name);
 	}
+	
+	OutInfo.ComponentMaskNames.Reserve(PermutationData.ComponentMaskParameterInfo.Num());
 	for (FMaterialParameterInfo const& Info : PermutationData.ComponentMaskParameterInfo)
 	{
-		OutComponentMaskNames.Add(Info.Name);
+		OutInfo.ComponentMaskNames.Add(Info.Name);
 	}
 
 	FMaterialValidationAssetData_Material MaterialAssetData = MaterialDesc->AssetData;
@@ -1277,9 +1279,12 @@ void UMaterialValidationLibrary::GetMaterialInstanceAssetDatas(
 		Root.MaterialLayerHash = MaterialAssetData.MaterialLayerHash;
 		Root.PermutationHash = MaterialAssetData.PermutationHash;
 
-		OutMaterialInstancePaths.Add(MaterialPath);
-		OutMaterialInstanceAssetDatas.Add(Root);
+		OutInfo.MaterialPaths.Add(InBaseMaterialPath);
+		OutInfo.MaterialAssetDatas.Add(Root);
 	}
+
+	OutInfo.MaterialPaths.Reserve(PackageNames.Num() + 1);
+	OutInfo.MaterialAssetDatas.Reserve(PackageNames.Num() + 1);
 
 	// Walk the material instance hierarchy.
 	for (int32 Index = 1; Index < PackageNames.Num(); ++Index)
@@ -1332,8 +1337,238 @@ void UMaterialValidationLibrary::GetMaterialInstanceAssetDatas(
 		Child.MaterialLayerHash = AssetData.MaterialLayerHash;
 		Child.PermutationHash = MaterialValidationLibrary::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
 
-		OutMaterialInstancePaths.Add(PackagePath);
-		OutMaterialInstanceAssetDatas.Add(Child);
+		OutInfo.MaterialPaths.Add(PackagePath);
+		OutInfo.MaterialAssetDatas.Add(Child);
+	}
+}
+
+namespace MaterialValidationLibrary {
+
+/**
+ * Enumeration of all of the UMaterialInstance base properties.
+ * Aside from PermutationHash (kept in same enum for simplicity) these are the property overrides that trigger static permutations.
+ */
+enum class EMaterialInstanceStaticProperties : int32
+{
+	PermutationHash,
+	TwoSided,
+	bIsThinSurface,
+	DitheredLODTransition,
+	bCastDynamicShadowAsMasked,
+	bOutputTranslucentVelocity,
+	bHasPixelAnimation,
+	bEnableTessellation,
+	BlendMode,
+	ShadingModel,
+	OpacityMaskClipValue,
+	Count
+};
+
+/** Helper getter functions for each of the EMaterialInstanceStaticProperties. */
+struct FMaterialInstanceStaticPropertyGetters
+{
+	static uint32 GetPermutationHash(FMaterialValidationAssetData_MaterialInstance const& P) { return P.PermutationHash; }
+	static uint8 GetTwoSided(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.TwoSided; }
+	static uint8 GetIsThinSurface(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.bIsThinSurface; }
+	static uint8 GetDitheredLODTransition(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.DitheredLODTransition; }
+	static uint8 GetCastDynamicShadowAsMasked(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.bCastDynamicShadowAsMasked; }
+	static uint8 GetOutputTranslucentVelocity(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.bOutputTranslucentVelocity; }
+	static uint8 GetHasPixelAnimation(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.bHasPixelAnimation; }
+	static uint8 GetEnableTessellation(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.bEnableTessellation; }
+	static TEnumAsByte<EBlendMode> GetBlendMode(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.BlendMode; }
+	static TEnumAsByte<EMaterialShadingModel> GetShadingModel(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.ShadingModel; }
+	static float GetOpacityMaskClipValue(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticProperties.OpacityMaskClipValue; }
+};
+
+struct FMaterialInstanceStaticPropertyModifiedGetters
+{
+	static bool GetPermutationHashModified(FMaterialValidationAssetData_MaterialInstance const& P) { return false; }
+	static bool GetTwoSidedModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_TwoSided; }
+	static bool GetIsThinSurfaceModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_bIsThinSurface; }
+	static bool GetDitheredLODTransitionModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_DitheredLODTransition; }
+	static bool GetCastDynamicShadowAsMaskedModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_CastDynamicShadowAsMasked; }
+	static bool GetOutputTranslucentVelocityModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_OutputTranslucentVelocity; }
+	static bool GetHasPixelAnimationModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_bHasPixelAnimation; }
+	static bool GetEnableTessellationModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_bEnableTessellation; }
+	static bool GetBlendModeModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_BlendMode; }
+	static bool GetShadingModelModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_ShadingModel; }
+	static bool GetOpacityMaskClipModified(FMaterialValidationAssetData_MaterialInstance const& P) { return P.StaticPropertyOverrideFlags.bOverride_OpacityMaskClipValue; }
+};
+
+template <auto GetterPtr>
+static FText GenerateTextForStaticProperty(FMaterialValidationAssetData_MaterialInstance const& AssetData)
+{
+	using ReturnType = TInvokeResult_T<decltype(GetterPtr), FMaterialValidationAssetData_MaterialInstance const&>;
+
+	if constexpr (std::is_same<std::remove_cv_t<std::remove_reference_t<ReturnType>>, FString>::value)
+	{
+		return FText::FromString((*GetterPtr)(AssetData));
+	}
+	else if constexpr (TIsFloatingPoint<ReturnType>::Value)
+	{
+		static const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions().SetMaximumFractionalDigits(6);
+		return FText::AsNumber((*GetterPtr)(AssetData), &FormatOptions);
+	}
+	else
+	{
+		static const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions().SetUseGrouping(false);
+		return FText::AsNumber((*GetterPtr)(AssetData), &FormatOptions);
+	}
+}
+
+using FnGetPropertyValueText = FText(*)(FMaterialValidationAssetData_MaterialInstance const&);
+using FnIsPropertyModified = bool(*)(FMaterialValidationAssetData_MaterialInstance const&);
+
+/** Struct containing information needed to generate table entries for EMaterialInstanceStaticProperties. */
+struct FMaterialInstanceStaticPropertyInfo
+{
+	FName PropertyId;
+	FName PropertyName;
+	EMaterialInstanceColumnType Category;
+	FnGetPropertyValueText GetPropertyValueTextFunction;
+	FnIsPropertyModified GetIsPropertyModifiedFunction;
+};
+
+/** Array for table generation data for EMaterialInstanceStaticProperties. */
+static const FMaterialInstanceStaticPropertyInfo StaticPropertyInfos[(int32)EMaterialInstanceStaticProperties::Count] = {
+	{"PID_PermutationHash", "Permutation Hash", EMaterialInstanceColumnType::Default, &GenerateTextForStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetPermutationHash>, &FMaterialInstanceStaticPropertyModifiedGetters::GetPermutationHashModified },
+	{"PID_TwoSided", "Two Sided", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetTwoSided>, &FMaterialInstanceStaticPropertyModifiedGetters::GetTwoSidedModified },
+	{"PID_IsThinSurface", "Thin Surface", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetIsThinSurface>, &FMaterialInstanceStaticPropertyModifiedGetters::GetIsThinSurfaceModified },
+	{"PID_DitheredLODTransition", "Dithered LOD Transition", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetDitheredLODTransition>, &FMaterialInstanceStaticPropertyModifiedGetters::GetDitheredLODTransitionModified },
+	{"PID_CastDynamicShadowAsMasked", "Dynamic Shadow As Masked", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetCastDynamicShadowAsMasked>, &FMaterialInstanceStaticPropertyModifiedGetters::GetCastDynamicShadowAsMaskedModified },
+	{"PID_OutputTranslucentVelocity", "Output Translucent Velocity", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetOutputTranslucentVelocity>, &FMaterialInstanceStaticPropertyModifiedGetters::GetOutputTranslucentVelocityModified },
+	{"PID_HasPixelAnimation", "Has Pixel Animation", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetHasPixelAnimation>, &FMaterialInstanceStaticPropertyModifiedGetters::GetHasPixelAnimationModified },
+	{"PID_EnableTessellation", "Tessellation", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetEnableTessellation>, &FMaterialInstanceStaticPropertyModifiedGetters::GetEnableTessellationModified },
+	{"PID_BlendMode", "Blend Mode", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetBlendMode>, &FMaterialInstanceStaticPropertyModifiedGetters::GetBlendModeModified },
+	{"PID_ShadingModel", "Shading Model", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetShadingModel>, &FMaterialInstanceStaticPropertyModifiedGetters::GetShadingModelModified },
+	{"PID_OpacityMaskClipValue", "Opacity Mask Clip Value", EMaterialInstanceColumnType::StaticProperty, &GenerateTextForStaticProperty <&FMaterialInstanceStaticPropertyGetters::GetOpacityMaskClipValue>, &FMaterialInstanceStaticPropertyModifiedGetters::GetOpacityMaskClipModified },
+};
+
+/** Static array of column FNames for all material usages. */
+static const FName UsageFlagPropertyIds[MATUSAGE_MAX] = {
+	"PID_UsageSkeletalMesh",
+	"PID_UsageParticleSprites",
+	"PID_UsageBeamTrails",
+	"PID_UsageMeshParticles",
+	"PID_UsageStaticLighting",
+	"PID_UsageMorphTargets",
+	"PID_UsageSplineMesh",
+	"PID_UsageInstancedStaticMeshes",
+	"PID_UsageGeometryCollections",
+	"PID_UsageClothing",
+	"PID_UsageNiagaraSprites",
+	"PID_UsageNiagaraRibbons",
+	"PID_UsageNiagaraMeshParticles",
+	"PID_UsageGeometryCache",
+	"PID_UsageWater",
+	"PID_UsageHairStrands",
+	"PID_UsageLidarPointCloud",
+	"PID_UsageVirtualHeightfieldMesh",
+	"PID_UsageNanite",
+	"PID_UsageVoxels",
+	"PID_UsageVolumetricCloud",
+	"PID_UsageHeterogeneousVolumes",
+	"PID_UsageStaticMesh",
+	"PID_UsageEditorCompositing",
+	"PID_UsageNeuralNetworks",
+	"PID_UsageMeshDeformer",
+};
+
+static int32 GetPropertyCount(FMaterialDatabaseAssetHierarchyInfo const& InInfo)
+{
+	return UE_ARRAY_COUNT(MaterialValidationLibrary::StaticPropertyInfos) + MATUSAGE_MAX + InInfo.StaticSwitchNames.Num() + InInfo.ComponentMaskNames.Num();
+}
+
+} // MaterialValidationLibrary
+
+void UMaterialValidationLibrary::GetMaterialProperties(FMaterialDatabaseAssetHierarchyInfo const& InInfo, TArray<FMaterialDatabaseAssetPropertyDesc>& OutProperties)
+{
+	const int32 PropertyCount = MaterialValidationLibrary::GetPropertyCount(InInfo);
+	OutProperties.Reset(PropertyCount);
+
+	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : MaterialValidationLibrary::StaticPropertyInfos)
+	{
+		OutProperties.Add({ .Id = StaticPropertyInfo.PropertyId, .Name = StaticPropertyInfo.PropertyName, .Category = StaticPropertyInfo.Category });
+	}
+	for (int32 Index = 0; Index < MATUSAGE_MAX; ++Index)
+	{
+		OutProperties.Add({ .Id = MaterialValidationLibrary::UsageFlagPropertyIds[Index], .Name = FName(*UMaterialInterface::GetUsageName((EMaterialUsage)Index)), .Category = EMaterialInstanceColumnType::UsageFlag});
+	}
+	for (const FName Name : InInfo.StaticSwitchNames)
+	{
+		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialInstanceColumnType::StaticSwitch});
+	}
+	for (const FName Name : InInfo.ComponentMaskNames)
+	{
+		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialInstanceColumnType::ComponentMask });
+	}
+}
+	
+void UMaterialValidationLibrary::GetMaterialPropertyValues(FMaterialDatabaseAssetHierarchyInfo const& InInfo, int32 InMaterialIndex, TArray<FMaterialDatabaseAssetPropertyValue>& OutValues)
+{
+	const int32 PropertyCount = MaterialValidationLibrary::GetPropertyCount(InInfo);
+	OutValues.Reset(PropertyCount);
+
+	if (!ensure(InInfo.MaterialAssetDatas.IsValidIndex(InMaterialIndex)))
+	{
+		return;
+	}
+
+	FMaterialValidationAssetData_MaterialInstance const& AssetData = InInfo.MaterialAssetDatas[InMaterialIndex];
+
+	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : MaterialValidationLibrary::StaticPropertyInfos)
+	{
+		OutValues.Add({
+			.Value = StaticPropertyInfo.GetPropertyValueTextFunction(AssetData), 
+			.bIsModifiedFromParent = StaticPropertyInfo.GetIsPropertyModifiedFunction(AssetData) });
+	}
+	
+	for (int32 Index = 0; Index < MATUSAGE_MAX; ++Index)
+	{
+		const bool bValue = (AssetData.StaticProperties.UsageFlags & (1u << Index)) != 0;
+		const bool bModified = (AssetData.StaticPropertyOverrideFlags.Override_UsageFlags & (1u << Index)) != 0;
+		OutValues.Add({	.Value = FText::AsNumber(bValue ? 1 : 0), .bIsModifiedFromParent = bModified });
+	}
+
+	for (int32 Index = 0; Index < InInfo.StaticSwitchNames.Num(); ++Index)
+	{
+		const uint32 BitArrayIndex = (uint32)Index / 32;
+		const uint32 BitIndex = (uint32)Index % 32;
+		
+		if (ensure(AssetData.StaticSwitchOverrideValues.IsValidIndex(BitArrayIndex) && AssetData.StaticSwitchOverrideMask.IsValidIndex(BitArrayIndex)))
+		{
+			const bool bValue = (AssetData.StaticSwitchOverrideValues[BitArrayIndex] & (1u << BitIndex)) != 0;
+			const bool bModified = (AssetData.StaticSwitchOverrideMask[BitArrayIndex] & (1u << BitIndex)) != 0;
+			OutValues.Add({ .Value = FText::AsNumber(bValue ? 1 : 0), .bIsModifiedFromParent = bModified });
+		}
+		else
+		{
+			// Mismatch possibly caused by add/removal of parameters since database build.
+			OutValues.Add({ .Value = FText::FromString("?"), .bIsModifiedFromParent = false });
+		}
+	}
+
+	for (int32 Index = 0; Index < InInfo.ComponentMaskNames.Num(); ++Index)
+	{
+		const uint32 BitArrayIndex = Index / 8;
+		const uint32 BitIndex = (Index * 4) % 32;
+
+		if (ensure(AssetData.ComponentMaskOverrideValues.IsValidIndex(BitArrayIndex) && AssetData.ComponentMaskOverrideMask.IsValidIndex(BitArrayIndex)))
+		{
+			const uint32 Value = (AssetData.ComponentMaskOverrideValues[BitArrayIndex] >> BitIndex) & 0xf;
+			const bool bModified = ((AssetData.ComponentMaskOverrideMask[BitArrayIndex] >> BitIndex) & 0xf) != 0;
+			TStringBuilder<8> RGBA;
+			RGBA.AppendChar(Value & 1 ? 'R' : '_');
+			RGBA.AppendChar(Value & 2 ? 'G' : '_');
+			RGBA.AppendChar(Value & 4 ? 'B' : '_');
+			RGBA.AppendChar(Value & 8 ? 'A' : '_');
+			OutValues.Add({ .Value = FText::FromString(*RGBA), .bIsModifiedFromParent = bModified });
+		}
+		else
+		{
+			// Mismatch possibly caused by add/removal of parameters since database build.
+			OutValues.Add({ .Value = FText::FromString("?"), .bIsModifiedFromParent = false });
+		}
 	}
 }
 
