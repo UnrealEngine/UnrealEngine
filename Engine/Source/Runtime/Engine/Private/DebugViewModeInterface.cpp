@@ -79,6 +79,7 @@ void FDebugViewModeInterface::SetDrawRenderState(EDebugViewShaderMode DebugViewM
 	}
 	else if (DebugViewMode == DVSM_OutputMaterialTextureScales)
 	{
+		DrawRenderState.BlendState = TStaticBlendState<>::GetRHI();
 		DrawRenderState.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 	}
 	else if (DebugViewMode == DVSM_ShadowCasters)
