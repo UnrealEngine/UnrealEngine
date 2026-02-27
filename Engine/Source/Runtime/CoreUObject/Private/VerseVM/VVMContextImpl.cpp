@@ -869,7 +869,7 @@ void FContextImpl::StartComputationWatchdog()
 					return;
 				}
 
-				if (bVerseIsRunning && VerseHangDetection::IsComputationLimitExceeded(StartTime))
+				if (bVerseIsRunning && !HasDebugger() && VerseHangDetection::IsComputationLimitExceeded(StartTime))
 				{
 					RequestRuntimeError();
 					UE_LOG(LogVerseVM, Log, TEXT("Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation."));

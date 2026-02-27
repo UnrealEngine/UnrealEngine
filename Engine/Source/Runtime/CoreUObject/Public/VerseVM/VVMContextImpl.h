@@ -221,6 +221,10 @@ struct FContextImpl
 	{
 		return State.load(std::memory_order_relaxed) & StopRequestedBit;
 	}
+	bool HasDebugger() const
+	{
+		return State.load(std::memory_order_relaxed) & HasDebuggerBit;
+	}
 	bool IsRuntimeErrorRequested()
 	{
 		return State.load(std::memory_order_relaxed) & RuntimeErrorRequestedBit;
