@@ -39,7 +39,7 @@ void FDataflowStaticMeshTerminalNode::Evaluate(UE::Dataflow::FContext& Context) 
 	// Asset is created and stored by the SetAssetValue
 	// Evaluate returns this created asset
 	const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>();
-	UObject* BoundAsset = EngineContext ? EngineContext->Owner : nullptr;
+	TObjectPtr<UObject> BoundAsset = EngineContext ? EngineContext->Owner : nullptr;
 
 	const FString InAssetPath = GetAssetPath(GetValue(Context, &AssetPath), BoundAsset);
 	TObjectPtr<UStaticMesh> OutStaticMesh = ::LoadObject<UStaticMesh>(nullptr, InAssetPath);
