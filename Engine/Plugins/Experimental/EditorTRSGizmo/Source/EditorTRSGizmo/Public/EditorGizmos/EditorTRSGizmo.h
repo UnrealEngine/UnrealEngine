@@ -1026,6 +1026,8 @@ protected:
 	FVector CachedViewLocation;
 
 private:
+	TWeakObjectPtr<USingleClickAndDragBehavior> ClickAndDragBehaviorWeak = nullptr;
+
 	TSharedPtr<UE::Editor::InteractiveToolsFramework::FTransformGizmoProfiler> Profiler;
 	
 	/** Defines various interaction state behavior. */

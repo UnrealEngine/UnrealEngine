@@ -97,6 +97,7 @@ public:
 	 */
 	TFunction<bool(const FInputDeviceState&)> ModifierCheckFunc = nullptr;
 
+	virtual FInputCapturePriority GetPriority() override;
 	virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& InInputState) override;
 	virtual FInputCaptureUpdate BeginCapture(const FInputDeviceState& InInputState, EInputCaptureSide InCaptureSide) override;
 	virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& InInputState, const FInputCaptureData& InCaptureData) override;
@@ -106,6 +107,8 @@ public:
 
 	UE_API bool UsesUnboundedCursor() const;
 	UE_API void SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor);
+	
+	UE_API void SetPendingDragPriority(TOptional<FInputCapturePriority> InPriority);
 
 public:
 	/**
@@ -120,7 +123,7 @@ public:
 
 	/** If the device moves more than this distance in 2D (pixel?) units, the interaction switches from click to drag */
 	UPROPERTY()
-	float ClickDistanceThreshold = 5.0;
+	float DragDistanceThreshold = 2.0;
 
 protected:
 	/**
@@ -144,14 +147,22 @@ protected:
 	virtual void OnClickReleaseInternal(const FInputDeviceState& InInput, const FInputCaptureData& InData);
 
 private:
+	void UpdateDragDistance(const FInputDeviceState& InInputState);
+
 	/** Click and Drag Target object. */
 	ISingleClickAndDragBehaviorTarget* Target;
 
 	/** The initial mouse down position. */
-	FInputDeviceRay InitialMouseDownRay;
+	TOptional<FInputDeviceRay> InitialMouseDownRay;
+	
+	/** When set, the drag priority used when mouse motion has not yet moved byond the minimum drag distance. */	
+	TOptional<FInputCapturePriority> PendingDragPriority;
 
 	/** Device capture */
 	EInputCaptureSide CaptureSide;
+	
+	/** Updated to mark whether mouse movement has moved beyond drag distance */
+	bool bIsBeyondDragDistance = false;
 
 	/** set to true if we are in an active drag capture, eg after rejecting possible click */
 	bool bIsDragging = false;

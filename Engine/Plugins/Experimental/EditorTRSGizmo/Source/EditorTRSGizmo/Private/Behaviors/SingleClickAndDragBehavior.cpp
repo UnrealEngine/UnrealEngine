@@ -9,18 +9,51 @@ void USingleClickAndDragBehavior::Initialize(ISingleClickAndDragBehaviorTarget* 
 	Target = InTarget;
 }
 
+FInputCapturePriority USingleClickAndDragBehavior::GetPriority()
+{
+	if (!bIsBeyondDragDistance && PendingDragPriority.IsSet())
+	{
+		return PendingDragPriority.GetValue();
+	}
+	return Super::GetPriority();
+}
+
 FInputCaptureRequest USingleClickAndDragBehavior::WantsCapture(const FInputDeviceState& InInputState)
 {
 	if (IsPressed(InInputState) && (ModifierCheckFunc == nullptr || ModifierCheckFunc(InInputState)))
 	{
-		FInputRayHit HitResult = Target->CanBeginSingleClickAndDragSequence(GetDeviceRay(InInputState));
+		const FInputDeviceRay DeviceRay = GetDeviceRay(InInputState);
+		const FInputRayHit HitResult = Target->CanBeginSingleClickAndDragSequence(DeviceRay);
 
 		if (HitResult.bHit)
 		{
+			if (!InitialMouseDownRay.IsSet())
+			{
+				InitialMouseDownRay = DeviceRay;
+				bIsBeyondDragDistance = false;
+			}
+			else
+			{
+				UpdateDragDistance(InInputState);
+			}
 			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, HitResult.HitDepth);
 		}
 	}
-
+	else if (InitialMouseDownRay.IsSet() && IsDown(InInputState) && (ModifierCheckFunc == nullptr || ModifierCheckFunc(InInputState)))
+	{
+		const FInputRayHit HitResult = Target->CanBeginSingleClickAndDragSequence(GetDeviceRay(InInputState));
+		if (HitResult.bHit)
+		{
+			UpdateDragDistance(InInputState);
+			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, HitResult.HitDepth);
+		}
+	}
+	
+	if (InitialMouseDownRay.IsSet())
+	{
+		InitialMouseDownRay.Reset();
+	}
+	
 	return FInputCaptureRequest::Ignore();
 }
 
@@ -33,7 +66,10 @@ FInputCaptureUpdate USingleClickAndDragBehavior::BeginCapture(const FInputDevice
 
 	OnClickPressInternal(InInputState, InCaptureSide);
 	bIsDragging = false;
-	InitialMouseDownRay = GetDeviceRay(InInputState);
+	if (!InitialMouseDownRay.IsSet())
+	{	
+		InitialMouseDownRay = GetDeviceRay(InInputState);
+	}
 
 	return FInputCaptureUpdate::Begin(this, EInputCaptureSide::Any);
 }
@@ -49,10 +85,9 @@ FInputCaptureUpdate USingleClickAndDragBehavior::UpdateCapture(const FInputDevic
 
 	if (!bIsDragging)
 	{
-		const float DistanceSquared = (InInputState.Mouse.Position2D - InitialMouseDownRay.ScreenPosition).SizeSquared();
-		const bool bBeyondClickDistance = DistanceSquared >= (ClickDistanceThreshold * ClickDistanceThreshold);
-
-		if (bBeyondClickDistance)
+		UpdateDragDistance(InInputState);
+		
+		if (bIsBeyondDragDistance)
 		{
 			bIsDragging = true;
 			OnDragStartedInternal(InInputState, InData);
@@ -60,8 +95,9 @@ FInputCaptureUpdate USingleClickAndDragBehavior::UpdateCapture(const FInputDevic
 		}
 		else if (IsReleased(InInputState))
 		{
-			if (bBeyondClickDistance)
+			if (bIsBeyondDragDistance)
 			{
+				InitialMouseDownRay.Reset();
 				return FInputCaptureUpdate::End();
 			}
 
@@ -71,12 +107,6 @@ FInputCaptureUpdate USingleClickAndDragBehavior::UpdateCapture(const FInputDevic
 
 		return FInputCaptureUpdate::Continue();
 	}
-
-	// @todo: ????
-	// if (bUpdateModifiersDuringDrag)
-	// {
-	// 	Modifiers.UpdateModifiers(InInputState, Target);
-	// }
 
 	if (IsReleased(InInputState))
 	{
@@ -92,9 +122,24 @@ FInputCaptureUpdate USingleClickAndDragBehavior::UpdateCapture(const FInputDevic
 
 void USingleClickAndDragBehavior::ForceEndCapture(const FInputCaptureData& InData)
 {
+	InitialMouseDownRay.Reset();
+
 	if (Target)
 	{
 		Target->OnTerminateSingleClickAndDragSequence();
+	}
+}
+
+void USingleClickAndDragBehavior::UpdateDragDistance(const FInputDeviceState& InInputState)
+{
+	if (InitialMouseDownRay.IsSet())
+	{
+		const float DistanceSquared = (InInputState.Mouse.Position2D - InitialMouseDownRay.GetValue().ScreenPosition).SizeSquared();
+		bIsBeyondDragDistance = DistanceSquared >= (DragDistanceThreshold * DragDistanceThreshold);
+	}
+	else
+	{
+		bIsBeyondDragDistance = false;
 	}
 }
 
@@ -118,6 +163,11 @@ bool USingleClickAndDragBehavior::UsesUnboundedCursor() const
 void USingleClickAndDragBehavior::SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor)
 {
 	UseUnboundedCursor = InUsesUnboundedCursor;
+}
+
+void USingleClickAndDragBehavior::SetPendingDragPriority(TOptional<FInputCapturePriority> InPriority)
+{
+	PendingDragPriority = InPriority;
 }
 
 void USingleClickAndDragBehavior::OnClickPressInternal(const FInputDeviceState& InInput, EInputCaptureSide InSide)
@@ -150,6 +200,8 @@ void USingleClickAndDragBehavior::OnClickReleaseInternal(const FInputDeviceState
 	{
 		Target->OnClickRelease(GetDeviceRay(InInput), bIsDragging);
 	}
+	
+	InitialMouseDownRay.Reset();
 }
 
 void ULocalSingleClickAndDragBehavior::Initialize(ISingleClickAndDragBehaviorTarget* InTarget)

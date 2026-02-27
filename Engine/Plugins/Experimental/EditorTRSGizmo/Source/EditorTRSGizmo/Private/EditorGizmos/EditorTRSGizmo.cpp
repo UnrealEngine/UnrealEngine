@@ -1390,6 +1390,7 @@ void UEditorTRSGizmo::SetupBehaviors()
 		return true;
 	};
 	AddInputBehavior(MouseBehavior);
+	ClickAndDragBehaviorWeak = MouseBehavior;
 
 	// Listen to selection changes, so we can interrupt interaction if nothing is selected
 	if (const UInteractiveGizmoManager* const GizmoManager = GetGizmoManager())
@@ -4721,8 +4722,21 @@ void UEditorTRSGizmo::OnClickDrag(const FInputDeviceRay& DragPos)
 FInputRayHit UEditorTRSGizmo::CanBeginSingleClickAndDragSequence(const FInputDeviceRay& InPressPos)
 {
 	FInputRayHit RayHit;
-	GetHitPartInternal(InPressPos, RayHit);
-
+	ETransformGizmoPartIdentifier HitPart = GetHitPartInternal(InPressPos, RayHit);
+	
+	if (USingleClickAndDragBehavior* ClickAndDragBehavior = ClickAndDragBehaviorWeak.Get())
+	{
+		if (HitPart == ETransformGizmoPartIdentifier::RotateArcball)
+		{
+			using namespace UE::Editor::ViewportInteractions;
+			ClickAndDragBehavior->SetPendingDragPriority(FInputCapturePriority(DRAG_PRIORITY - BINDING_COMPLEXITY_PRIORITY_STEP));
+		}
+		else
+		{
+			ClickAndDragBehavior->SetPendingDragPriority(TOptional<FInputCapturePriority>());
+		}
+	}
+	
 	return RayHit;
 }
 
