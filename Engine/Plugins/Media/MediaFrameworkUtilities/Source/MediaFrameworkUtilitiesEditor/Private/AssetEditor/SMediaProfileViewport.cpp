@@ -186,7 +186,6 @@ bool SMediaProfileViewport::IsPanelLocked(int32 InPanelIndex) const
 bool SMediaProfileViewport::CanMaximizePanel(int32 InPanelIndex) const
 {
 	return MaximizedPanelIndex == INDEX_NONE &&
-		ImmersivePanelIndex == INDEX_NONE &&
 		PanelContents.Num() > 1 &&
 		PanelContents.IsValidIndex(InPanelIndex);
 }
@@ -224,11 +223,6 @@ bool SMediaProfileViewport::CanRestorePreviousLayout() const
 
 void SMediaProfileViewport::RestorePreviousLayout()
 {
-	if (ImmersivePanelIndex != INDEX_NONE)
-	{
-		ClearImmersivePanel();
-	}
-
 	const int32 PreviousMaximizedPanelIndex = MaximizedPanelIndex;
 	MaximizedPanelIndex = INDEX_NONE;
 	CurrentLayout = SavedLayout;
@@ -245,31 +239,29 @@ void SMediaProfileViewport::RestorePreviousLayout()
 	}
 }
 
-void SMediaProfileViewport::SetImmersivePanel(int32 InPanelIndex)
+void SMediaProfileViewport::SetImmersivePanel()
 {
 	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
 	if (!ParentWindow.IsValid())
 	{
 		return;
 	}
-
-	if (!PanelContents.IsValidIndex(InPanelIndex))
+	
+	bImmersive = true;
+	ParentWindow->SetFullWindowOverlayContent(LayoutContainer);
+	
+	if (!PanelContents.IsEmpty())
 	{
-		return;
+		// Reset keyboard focus back the panel widget after it has been repositioned in the panel layout
+		// so that keyboard shortcuts still work for that panel without the user having to click on it again
+		FSlateApplication::Get().ClearKeyboardFocus();
+		FSlateApplication::Get().SetKeyboardFocus(PanelContents[0].Widget);
 	}
-	
-	ImmersivePanelIndex = InPanelIndex;
-	ParentWindow->SetFullWindowOverlayContent(PanelContents[InPanelIndex].Widget);
-	
-	// Set keyboard focus on the panel widget after it has been expanded
-	// so that keyboard shortcuts still work for that panel without the user having to click on it again
-	FSlateApplication::Get().ClearKeyboardFocus();
-	FSlateApplication::Get().SetKeyboardFocus(PanelContents[InPanelIndex].Widget);
 }
 
-bool SMediaProfileViewport::IsPanelImmersive(int32 InPanelIndex) const
+bool SMediaProfileViewport::IsPanelImmersive() const
 {
-	return ImmersivePanelIndex != INDEX_NONE && ImmersivePanelIndex == InPanelIndex;
+	return bImmersive;
 }
 
 void SMediaProfileViewport::ClearImmersivePanel()
@@ -280,17 +272,15 @@ void SMediaProfileViewport::ClearImmersivePanel()
 		return;
 	}
 
-	const int32 PreviousImmersivePanel = ImmersivePanelIndex;
-	
-	ImmersivePanelIndex = INDEX_NONE;
+	bImmersive = false;
 	ParentWindow->SetFullWindowOverlayContent(nullptr);
 
-	if (PanelContents.IsValidIndex(PreviousImmersivePanel))
+	if (!PanelContents.IsEmpty())
 	{
 		// Reset keyboard focus back the panel widget after it has been repositioned in the panel layout
 		// so that keyboard shortcuts still work for that panel without the user having to click on it again
 		FSlateApplication::Get().ClearKeyboardFocus();
-		FSlateApplication::Get().SetKeyboardFocus(PanelContents[PreviousImmersivePanel].Widget);
+		FSlateApplication::Get().SetKeyboardFocus(PanelContents[0].Widget);
 	}
 }
 
@@ -588,16 +578,13 @@ TSharedRef<SWidget> SMediaProfileViewport::ConstructViewportLayout()
 
 void SMediaProfileViewport::SetViewportLayout(EViewportLayout InViewportLayout, EViewportOrientation InViewportOrientation)
 {
-	if (ImmersivePanelIndex != INDEX_NONE)
-	{
-		ClearImmersivePanel();
-	}
-	
 	CurrentLayout = InViewportLayout;
 	CurrentOrientation = InViewportOrientation;
 	MaximizedPanelIndex = INDEX_NONE;
 	
 	UpdateDisplays();
+
+	FSlateApplication::Get().DismissAllMenus();
 }
 
 bool SMediaProfileViewport::IsViewportLayoutSet(EViewportLayout InViewportLayout, EViewportOrientation InViewportOrientation) const

@@ -187,7 +187,7 @@ protected:
 						
 					if (!IsImmersive())
 					{
-						PinnedOwningViewport->SetImmersivePanel(PanelIndex);
+						PinnedOwningViewport->SetImmersivePanel();
 					}
 					else
 					{
@@ -900,7 +900,7 @@ protected:
 			return false;
 		}
 
-		return PinnedOwningViewport->IsPanelImmersive(PanelIndex);
+		return PinnedOwningViewport->IsPanelImmersive();
 	}
 
 	/** Changes the panel's contents, recreating the display widgets */
