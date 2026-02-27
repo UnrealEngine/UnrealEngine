@@ -209,5 +209,66 @@ Paths:
         share ...
 EOF
 
-# Stop server running in background
-pkill p4d
+# Configure Perforce edge server
+EDGE_PORT=1667
+
+# Use test.user for edge setup commands (needs super access)
+export P4USER=test.user
+
+echo "Configuring edge server..."
+
+# Set the commit server's identity
+p4 serverid commit
+
+# Create a service user for the edge server
+p4 user -f -i << EOF
+User:	svc-edge
+Type:	service
+Email:	svc-edge@localhost
+FullName:	Edge Service User
+AuthMethod:	perforce
+EOF
+
+# Grant the service user super access needed for replication
+p4 protect -i << EOF
+Protections:
+	write user * * //...
+	super user test.user * //...
+	super user svc-edge * //...
+EOF
+
+# Create the edge server spec on the commit server
+p4 server -i << EOF
+ServerID:	edge
+Type:	server
+Name:	edge
+Address:	localhost:$EDGE_PORT
+Services:	edge-server
+User:	svc-edge
+Description:
+	Edge server for testing
+EOF
+
+# Configure replication settings for the edge (stored on the commit server)
+p4 configure set "edge#P4TARGET=localhost:$PORT"
+p4 configure set "edge#db.replication=readonly"
+p4 configure set "edge#lbr.replication=readonly"
+p4 configure set "edge#serviceUser=svc-edge"
+p4 configure set "edge#startup.1=pull -i 1"
+p4 configure set "edge#startup.2=pull -u -i 1"
+p4 configure set "edge#db.peeking=2"
+p4 configure set "edge#client.readonly.dir=/app/edge-part-db-have"
+
+# Stop the commit server cleanly
+p4 admin stop
+wait || true
+
+# Create a journal dump of the commit server database
+p4d -r /app/data -jd /tmp/commit.ckp
+
+# Seed the edge server database from the commit server checkpoint
+mkdir -p /app/edge-data
+p4d -r /app/edge-data -jr /tmp/commit.ckp
+
+# Write the edge server identity file (overrides the commit server ID from the checkpoint)
+echo edge > /app/edge-data/server.id

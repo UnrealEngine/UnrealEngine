@@ -18,8 +18,10 @@ namespace EpicGames.Perforce.Fixture;
 public abstract class BasePerforceFixtureTest : IDisposable
 {
 	internal const string EnvVar = "EPICGAMES_P4_FIXTURE_SERVER_URL";
+	internal const string EdgeEnvVar = "EPICGAMES_P4_FIXTURE_EDGE_SERVER_URL";
 	private const string UseDefaultMarker = "default";
 	private const string DefaultUrl = "p4://test.user@localhost:1666";
+	private const string DefaultEdgeUrl = "p4://test.user@localhost:1667";
 
 	/// <summary>
 	/// Console-based logger factory
