@@ -14,6 +14,7 @@ class UUAFLayerStack;
 #define UE_API UAFLAYERINGUNCOOKEDONLY_API
 
 DECLARE_MULTICAST_DELEGATE(FLayerLayoutChangedDelegate);
+DECLARE_MULTICAST_DELEGATE_OneParam(FLayerSelectionChangedDelegate, const TWeakObjectPtr<UUAFLayer>);
 
 UCLASS()
 class UUAFLayerStack_EditorData : public UUAFAnimGraph_EditorData, public FEditorUndoClient
@@ -41,6 +42,9 @@ public:
 	void DeleteLayer(UUAFLayer* LayerToDelete);
 	void SetLayerState(UUAFLayer* Layer, EUAFLayerState LayerState);
 	
+	UE_API void SelectLayer(UUAFLayer* Layer) const;
+	UE_API void ClearSelectedLayer() const;
+	
 	UUAFLayer* CreateDefaultAssetBasedLayer(const FAssetData& InAsset);
 	
 	void BroadcastLayerStackChanged(EAnimNextEditorDataNotifType InType, bool bRefreshUI = false);
@@ -63,6 +67,7 @@ public:
 	TWeakObjectPtr<URigVMGraph> CreatedGraph = nullptr;
 	
 	FLayerLayoutChangedDelegate OnLayerLayoutChanged;
+	FLayerSelectionChangedDelegate OnLayerSelectionChanged;
 
 private:
 	UPROPERTY(Instanced, VisibleAnywhere, Category = "LayerStack")

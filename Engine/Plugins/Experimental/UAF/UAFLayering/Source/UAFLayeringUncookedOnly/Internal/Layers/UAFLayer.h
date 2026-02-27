@@ -60,6 +60,7 @@ public:
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const;
 #endif
 	
 protected:

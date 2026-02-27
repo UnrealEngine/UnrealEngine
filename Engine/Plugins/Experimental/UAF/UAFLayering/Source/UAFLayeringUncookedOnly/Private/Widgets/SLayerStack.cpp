@@ -32,6 +32,8 @@ void SLayerStack::Construct(const FArguments& InArgs)
 
 	UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
 	EditorData->OnLayerLayoutChanged.AddSP(this, &SLayerStack::OnLayerLayoutChanged);
+	EditorData->OnLayerSelectionChanged.AddSP(this, &SLayerStack::OnLayerSelectionChanged);
+	
 	CacheLayersForList();
 
 	// make commands for context menu
@@ -412,7 +414,19 @@ void SLayerStack::OnLayerLayoutChanged()
 	CacheLayersForList();
 	LayerListView->RebuildList();
 }
-	
+
+void SLayerStack::OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> SelectedLayer) const
+{
+	if (SelectedLayer.IsValid())
+	{
+		LayerListView->SetSelection(SelectedLayer);
+	}
+	else
+	{
+		LayerListView->ClearSelection();
+	}
+}
+
 void SLayerStack::CacheLayersForList()
 {
 	if (!LayerStack.IsValid())

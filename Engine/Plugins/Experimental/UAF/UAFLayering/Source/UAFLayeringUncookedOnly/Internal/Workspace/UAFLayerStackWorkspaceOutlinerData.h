@@ -13,3 +13,14 @@ struct FUAFLayerStackWorkspaceOutlinerData : public FAnimNextRigVMAssetOutlinerD
 	
 	FUAFLayerStackWorkspaceOutlinerData() = default;
 };
+
+USTRUCT()
+struct FUAFLayerStackLayerOutlinerData : public FWorkspaceOutlinerItemData
+{
+	GENERATED_BODY()
+	
+	FUAFLayerStackLayerOutlinerData() = default;
+
+	UPROPERTY()
+	FName LayerName = NAME_None;
+};

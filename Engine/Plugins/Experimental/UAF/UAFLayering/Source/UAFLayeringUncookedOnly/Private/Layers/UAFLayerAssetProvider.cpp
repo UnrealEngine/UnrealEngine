@@ -66,35 +66,6 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 	return BlendTraitStackResult;
 }
 
-void FUAFLayerAssetProvider::SetLayerAsset(const UObject* InNewAsset)
-{
-	const FScopedTransaction Transaction(LOCTEXT("OnLayerAssetSelectionChangedAction", "Set Layer Asset"));
-	if (OuterLayer.IsValid())
-	{
-		OuterLayer->Modify();
-	}
-
-	if (InNewAsset)
-	{
-		AssetData = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(InNewAsset);
-	}
-	else
-	{
-		AssetData.Reset();
-	}
-	
-	if (OuterLayer.IsValid())
-	{
-		OuterLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
-	}
-}
-
-void FUAFLayerAssetProvider::OnLayerAssetSelectionChanged(const FAssetData& InAssetData)
-{
-	UObject* Obj = Cast<UObject>(InAssetData.GetAsset());
-	SetLayerAsset(Obj);
-}
-
 TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* InLayer)
 {
 	OuterLayer = InLayer;
@@ -128,6 +99,45 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 				
 		];
 }
+
+void FUAFLayerAssetProvider::SetLayerAsset(const UObject* InNewAsset)
+{
+	const FScopedTransaction Transaction(LOCTEXT("OnLayerAssetSelectionChangedAction", "Set Layer Asset"));
+	if (OuterLayer.IsValid())
+	{
+		OuterLayer->Modify();
+	}
+
+	if (InNewAsset)
+	{
+		AssetData = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(InNewAsset);
+	}
+	else
+	{
+		AssetData.Reset();
+	}
+	
+	if (OuterLayer.IsValid())
+	{
+		OuterLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
+	}
+}
+
+void FUAFLayerAssetProvider::OnLayerAssetSelectionChanged(const FAssetData& InAssetData)
+{
+	UObject* Obj = Cast<UObject>(InAssetData.GetAsset());
+	SetLayerAsset(Obj);
+}
+
+#if WITH_EDITOR
+void FUAFLayerAssetProvider::GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const
+{
+	if (AssetData.IsValid())
+	{
+		AssetData.GetPtr()->GetObjectReferences(OutReferencedObjects);
+	}
+}
+#endif
 
 #if WITH_EDITORONLY_DATA
 void FUAFLayerAssetProvider::PostSerialize(const FArchive& Ar)

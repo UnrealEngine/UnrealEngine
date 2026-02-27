@@ -226,6 +226,16 @@ void UUAFLayerStack_EditorData::SetLayerState(UUAFLayer* Layer, EUAFLayerState L
 	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
 }
 
+void UUAFLayerStack_EditorData::SelectLayer(UUAFLayer* Layer) const
+{
+	OnLayerSelectionChanged.Broadcast(Layer);
+}
+
+void UUAFLayerStack_EditorData::ClearSelectedLayer() const
+{
+	OnLayerSelectionChanged.Broadcast(nullptr);
+}
+
 int32 UUAFLayerStack_EditorData::GetIndexForLayer(UUAFLayer* Layer) const 
 {
 	return GetAllLayers().Find(Layer);

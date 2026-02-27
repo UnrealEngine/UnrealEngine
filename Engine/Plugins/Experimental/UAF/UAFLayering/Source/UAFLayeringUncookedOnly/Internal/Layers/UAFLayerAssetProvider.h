@@ -35,6 +35,10 @@ public:
 
 	void SetLayerAsset(const UObject* InNewAsset);
 	
+#if WITH_EDITOR
+	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const override;
+#endif
+	
 #if WITH_EDITORONLY_DATA
 	void PostSerialize(const FArchive& Ar);
 #endif

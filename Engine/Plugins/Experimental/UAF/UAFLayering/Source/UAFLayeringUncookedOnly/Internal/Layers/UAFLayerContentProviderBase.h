@@ -21,9 +21,14 @@ public:
 
 	// Responsible for creating the traits to play the content of this layer 
 	// @return The output pin of this layers content trait stack which can be linked to the blend trait stack of this layer 
-	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)  {return nullptr;} ;
+	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)  { return nullptr; };
 	
 	// Responsible for creating the widget to represent this layers content in the layer stack editor 
-	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) {return SNullWidget::NullWidget;} ;  
+	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) { return SNullWidget::NullWidget; };  
+	
+#if WITH_EDITOR
+	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const {};
+#endif
+	
 };
 

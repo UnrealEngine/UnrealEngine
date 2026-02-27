@@ -36,6 +36,11 @@ public:
 	
 	void SetAlwaysUpdateChildren(bool bInAlwaysUpdate) { bAlwaysUpdateChildren = bInAlwaysUpdate; };
 	bool GetAlwaysUpdateChildren() const { return bAlwaysUpdateChildren; };
+	
+#if WITH_EDITOR
+	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const {};
+#endif
+	
 private:
 	bool bAlwaysUpdateChildren = false;	
 };

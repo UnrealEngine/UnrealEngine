@@ -116,6 +116,19 @@ void UUAFLayer::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 		BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, bUpdateLayerLayout);
 	}
 }
+
+void UUAFLayer::GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const
+{
+	if (IsLayerBlendProviderValid())
+	{
+		LayerBlendProvider.GetPtr()->GetObjectReferences(OutReferencedObjects);
+	}
+
+	if (IsLayerContentProviderValid())
+	{
+		LayerContentProvider.GetPtr()->GetObjectReferences(OutReferencedObjects);
+	}
+}
 #endif
 
 void UUAFLayer::RenameLayer(const FName NewName)

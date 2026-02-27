@@ -35,6 +35,7 @@ private:
 	void OnListSelectionChanged(TWeakObjectPtr<UUAFLayer> SelectedItem, ESelectInfo::Type SelectInfo) const;
 	TSharedPtr<SWidget> OnConstructContextMenu() const;
 	void OnLayerLayoutChanged();
+	void OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> SelectedLayer) const;
 	void CacheLayersForList();
 private:
 	TSharedPtr<SListView<TWeakObjectPtr<UUAFLayer>>> LayerListView = nullptr;
