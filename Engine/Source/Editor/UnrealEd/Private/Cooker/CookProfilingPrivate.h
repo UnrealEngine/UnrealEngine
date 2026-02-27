@@ -139,6 +139,7 @@ extern FString CookLabel;
 extern FString TargetPlatforms;
 extern bool IsCookAll;
 extern bool IsCookOnTheFly;
+extern bool IsIncrementalCook;
 extern bool IsIterativeCook;
 extern bool IsFastCook;
 extern bool IsUnversioned;

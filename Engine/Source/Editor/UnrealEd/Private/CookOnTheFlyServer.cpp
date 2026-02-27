@@ -10605,6 +10605,8 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		PlatformData->bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
 		PlatformData->bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
 
+		COOK_STAT(DetailedCookStats::IsIncrementalCook = IsIncremental());
+		
 		if (PlatformData->bFullBuild && !bFullBuildAllowed)
 		{
 			UE_LOG(LogCook, Fatal,

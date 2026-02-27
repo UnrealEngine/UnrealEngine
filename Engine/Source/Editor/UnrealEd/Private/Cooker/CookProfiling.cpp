@@ -223,6 +223,7 @@ namespace DetailedCookStats
 	FString TargetPlatforms;
 	bool IsCookAll = false;
 	bool IsCookOnTheFly = false;
+	bool IsIncrementalCook = false;
 	bool IsIterativeCook = false;
 	bool IsFastCook = false;
 	bool IsUnversioned = false;
@@ -275,6 +276,7 @@ namespace DetailedCookStats
 					COOK_PROFILE_STAT_TEXT(TargetPlatforms),
 					COOK_PROFILE_STAT_TEXT(IsCookAll),
 					COOK_PROFILE_STAT_TEXT(IsCookOnTheFly),
+					COOK_PROFILE_STAT_TEXT(IsIncrementalCook),
 					COOK_PROFILE_STAT_TEXT(IsIterativeCook),
 					COOK_PROFILE_STAT_TEXT(IsFastCook),
 					COOK_PROFILE_STAT_TEXT(IsUnversioned)
