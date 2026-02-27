@@ -1318,8 +1318,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 								const FSoftObjectPath GraphSoftPath = EditorObject;
 								if (GraphSoftPath.IsValid() && GraphSoftPath.IsSubobject())
 								{
-									const FWorkspaceOutlinerItemExport ParentExport = InContext.Document.Export;
-									FWorkspaceOutlinerItemExport Export = FWorkspaceOutlinerItemExport(*GraphSoftPath.GetSubPathUtf8String(), ParentExport);
+									FWorkspaceOutlinerItemExport Export = FWorkspaceOutlinerItemExport(*GraphSoftPath.GetSubPathUtf8String(), GraphSoftPath.GetWithoutSubPath());
 									WorkspaceEditor->OpenExports({ Export });
 								}
 							}
