@@ -1070,6 +1070,12 @@ namespace uba
 			if (!HandleSendError(connection, logger, hint))
 				return;
 		}
+
+		SCOPED_CRITICAL_SECTION(connection.shutdownLock, lock2);
+		SCOPED_FUTEX(connection.sendLock, lock);
+		Socket s = connection.socket;
+		if (s != InvalidSocket)
+			ShutdownSocket(logger, s, TC("ThreadSend"));
 	}
 
 	bool NetworkBackendTcp::HandleSendError(Connection& connection, Logger& logger, const tchar* hint)
