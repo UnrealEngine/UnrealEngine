@@ -126,7 +126,7 @@
 		</summaryTable>
 
 		<summaryTable name="keystats" rowSort="buildversion,Platform">
-			<filter>Platform,MVP*,Hitches/Min,HitchTimePercent,GamethreadTime*,DynamicResolution*,Renderthreadtime*,GPUTime*,PhysicalUsedMB Max</filter>
+			<filter>Platform,MVP*,Hitches/Min,HitchTimePercent,FrameTime*,GamethreadTime*,DynamicResolution*,Renderthreadtime*,GPUTime*,PhysicalUsedMB Max</filter>
 		</summaryTable>
 
 		<summaryTable name="staticcamera" rowSort="buildversion,Platform,mapname,cameraname,deviceprofile,scalabilitylevel,TargetFPS">
