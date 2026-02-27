@@ -131,7 +131,7 @@ void FLayeredMoveGroup::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move)
 	if (ensure(Move.IsValid()))
 	{
 		QueuedLayeredMoves.Add(Move);
-		UE_LOG(LogMover, VeryVerbose, TEXT("LayeredMove queued move (%s)"), *Move->ToSimpleString());
+		UE_LOGF(LogMover, VeryVerbose, "LayeredMove queued move (%ls)", *Move->ToSimpleString());
 	}
 }
 
@@ -223,7 +223,7 @@ static void CopyLayeredMoveArray(TArray<TSharedPtr<FLayeredMoveBase>>& Dest, con
 			}
 			else
 			{
-				UE_LOG(LogMover, Warning, TEXT("CopyLayeredMoveArray trying to copy invalid Other Layered Move"));
+				UE_LOGF(LogMover, Warning, "CopyLayeredMoveArray trying to copy invalid Other Layered Move");
 			}
 		}
 	}
@@ -474,7 +474,7 @@ void FLayeredMoveGroup::GatherResidualVelocitySettings(const TSharedPtr<FLayered
 		{
 			if (bResidualVelocityOverridden)
 			{
-				UE_LOG(LogMover, Log, TEXT("Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect."));
+				UE_LOGF(LogMover, Log, "Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect.");
 			}
 
 			bResidualVelocityOverridden = true;
@@ -488,7 +488,7 @@ void FLayeredMoveGroup::GatherResidualVelocitySettings(const TSharedPtr<FLayered
 		{
 			if (bResidualVelocityOverridden)
 			{
-				UE_LOG(LogMover, Log, TEXT("Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect."));
+				UE_LOGF(LogMover, Log, "Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect.");
 			}
 
 			bResidualVelocityOverridden = true;
@@ -506,7 +506,7 @@ void FLayeredMoveGroup::GatherResidualVelocitySettings(const TSharedPtr<FLayered
 		{
 			if (bClampVelocityOverridden)
 			{
-				UE_LOG(LogMover, Log, TEXT("Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect."));
+				UE_LOGF(LogMover, Log, "Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect.");
 			}
 
 			bClampVelocityOverridden = true;
@@ -528,7 +528,7 @@ void FLayeredMoveGroup::GatherResidualVelocitySettings(const TSharedPtr<FLayered
 		{
 			if (bClampVelocityOverridden)
 			{
-				UE_LOG(LogMover, Log, TEXT("Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect."));
+				UE_LOGF(LogMover, Log, "Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect.");
 			}
 
 			bClampVelocityOverridden = true;
@@ -622,14 +622,14 @@ struct FLayeredMoveDeleter
 			}
 			else
 			{
-				UE_LOG(LogMover, Error, TEXT("FLayeredMoveGroup::NetSerialize: ScriptStruct not derived from FLayeredMoveBase attempted to serialize."));
+				UE_LOGF(LogMover, Error, "FLayeredMoveGroup::NetSerialize: ScriptStruct not derived from FLayeredMoveBase attempted to serialize.");
 				Ar.SetError();
 				break;
 			}
 		}
 		else if (ScriptStruct.IsError())
 		{
-			UE_LOG(LogMover, Error, TEXT("FLayeredMoveGroup::NetSerialize: Invalid ScriptStruct serialized."));
+			UE_LOGF(LogMover, Error, "FLayeredMoveGroup::NetSerialize: Invalid ScriptStruct serialized.");
 			Ar.SetError();
 			break;
 		}

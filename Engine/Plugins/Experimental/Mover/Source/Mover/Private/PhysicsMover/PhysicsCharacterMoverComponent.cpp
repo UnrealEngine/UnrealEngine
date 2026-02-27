@@ -31,7 +31,7 @@ void UPhysicsCharacterMoverComponent::BeginPlay()
 
 	if (bHandleJump)
 	{
-		UE_LOG(LogMover, Warning, TEXT("Handle Jump flag is ignored for Physics Character Mover Component; jumps are handled via the Physics Jump Check Transition."));
+		UE_LOGF(LogMover, Warning, "Handle Jump flag is ignored for Physics Character Mover Component; jumps are handled via the Physics Jump Check Transition.");
 	}
 }
 

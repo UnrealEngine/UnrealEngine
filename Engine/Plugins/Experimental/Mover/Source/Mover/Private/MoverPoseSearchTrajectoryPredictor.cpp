@@ -12,7 +12,7 @@ void UMoverTrajectoryPredictor::Predict(FTransformTrajectory& InOutTrajectory,
 {
 	if (!MoverComponent)
 	{
-		UE_LOG(LogMover, Log, TEXT("Calling Predict without a Mover Component. This is invalid and the trajectory will not be modified."));
+		UE_LOGF(LogMover, Log, "Calling Predict without a Mover Component. This is invalid and the trajectory will not be modified.");
 		return;
 	}
 
@@ -37,7 +37,7 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 
 	if (InOutTrajectory.Samples.Num() < (NumHistorySamples + NumPredictionSamples))
 	{
-		UE_LOG(LogMover, Warning, TEXT("InOutTrajectory Samples array does not have enough space for %i predicted samples"), MoverPredictionSamples.Num());
+		UE_LOGF(LogMover, Warning, "InOutTrajectory Samples array does not have enough space for %i predicted samples", MoverPredictionSamples.Num());
 	}
 	else
 	{
@@ -86,7 +86,7 @@ void UMoverTrajectoryPredictor::GetGravity(FVector& OutGravityAccel)
 {
 	if (!MoverComponent)
 	{
-		UE_LOG(LogMover, Log, TEXT("Calling GetGravity without a Mover Component. Return value will be defaulted."));
+		UE_LOGF(LogMover, Log, "Calling GetGravity without a Mover Component. Return value will be defaulted.");
 		OutGravityAccel = FVector::ZeroVector;
 		return;
 	}
@@ -99,7 +99,7 @@ void UMoverTrajectoryPredictor::GetCurrentState(FVector& OutPosition, FQuat& Out
 {
 	if (!MoverComponent)
 	{
-		UE_LOG(LogMover, Log, TEXT("Calling GetCurrentState without a Mover Component. Return values will be defaulted."));
+		UE_LOGF(LogMover, Log, "Calling GetCurrentState without a Mover Component. Return values will be defaulted.");
 		OutPosition = OutVelocity = FVector::ZeroVector;
 		OutFacing = FQuat::Identity;
 		return;
@@ -148,7 +148,7 @@ void UMoverTrajectoryPredictor::GetVelocity(FVector& OutVelocity)
 {
 	if (!MoverComponent)
 	{
-		UE_LOG(LogMover, Log, TEXT("Calling GetVelocity without a Mover Component. Return value will be defaulted."));
+		UE_LOGF(LogMover, Log, "Calling GetVelocity without a Mover Component. Return value will be defaulted.");
 		OutVelocity = FVector::ZeroVector;
 		return;
 	}

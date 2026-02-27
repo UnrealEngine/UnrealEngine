@@ -149,7 +149,7 @@ void UPathedPhysicsMovementMode::OnPreSimulate_Internal(const FSimulationTickPar
 	if (CVarEnablePathedPhysicsMovementDebug->GetBool())
 	{
 		const Chaos::FRigidTransform3 TargetWorldTransform = Chaos::FRigidTransform3::MultiplyNoScale(TargetRelativeTransform, OutputMoveState.MutableProps.PathOrigin);
-		UE_LOG(LogMover, VeryVerbose, TEXT("Pathed mover [%s (%s)]: Setting target:\n\tRelative [%s]\n\tWorld [%s]"),
+		UE_LOGF(LogMover, VeryVerbose, "Pathed mover [%ls (%ls)]: Setting target:\n\tRelative [%ls]\n\tWorld [%ls]",
 			*GetPathedMoverComp().GetOwner()->GetName(),
 			GetPathedMoverComp().GetOwner()->GetNetMode() == NM_DedicatedServer ? TEXT("Server") : TEXT("Client"),
 			*TargetRelativeTransform.ToString(),

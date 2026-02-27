@@ -278,7 +278,7 @@ void UMoverDebugComponent::DrawCorrections()
 {
 	if (ClientLocations.Num() != CorrectedLocations.Num())
 	{
-		UE_LOG(LogMover, Warning, TEXT("Correction arrays differed in size!"));
+		UE_LOGF(LogMover, Warning, "Correction arrays differed in size!");
 		CorrectedLocations.Empty();
 		ClientLocations.Empty();
 		return;

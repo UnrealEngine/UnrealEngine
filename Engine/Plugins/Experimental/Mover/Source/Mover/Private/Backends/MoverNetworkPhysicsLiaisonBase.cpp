@@ -411,13 +411,13 @@ bool UMoverNetworkPhysicsLiaisonComponentBase::CanCreatePhysics() const
 	const UMoverComponent& MoverComp = GetMoverComponent();
 	if (!IsValid(MoverComp.UpdatedComponent))
 	{
-		UE_LOG(LogMover, Warning, TEXT("Can't create physics %s (%s). UpdatedComponent is not set."), *ActorName, *GetPathName());
+		UE_LOGF(LogMover, Warning, "Can't create physics %ls (%ls). UpdatedComponent is not set.", *ActorName, *GetPathName());
 		return false;
 	}
 
 	if (!IsValid(MoverComp.UpdatedCompAsPrimitive))
 	{
-		UE_LOG(LogMover, Warning, TEXT("Can't create physics %s (%s). UpdatedComponent is not a PrimitiveComponent."), *ActorName, *GetPathName());
+		UE_LOGF(LogMover, Warning, "Can't create physics %ls (%ls). UpdatedComponent is not a PrimitiveComponent.", *ActorName, *GetPathName());
 		return false;
 	}
 

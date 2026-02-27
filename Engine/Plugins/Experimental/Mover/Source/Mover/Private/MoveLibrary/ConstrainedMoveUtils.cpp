@@ -18,7 +18,7 @@ void UPlanarConstraintUtils::SetPlanarConstraintNormal(UPARAM(ref) FPlanarConstr
 
 	if (PlaneNormal.IsNearlyZero())
 	{
-		UE_LOG(LogMover, Warning, TEXT("Can't use SetPlanarConstraintNormal with a zero-length normal. Leaving normal as %s"), *Constraint.PlaneConstraintNormal.ToCompactString());
+		UE_LOGF(LogMover, Warning, "Can't use SetPlanarConstraintNormal with a zero-length normal. Leaving normal as %ls", *Constraint.PlaneConstraintNormal.ToCompactString());
 	}
 	else
 	{

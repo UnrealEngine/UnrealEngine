@@ -123,7 +123,7 @@ void UMoverComponent::InitializeComponent()
 		}
 		else
 		{
-			UE_LOG(LogMover, Error, TEXT("No backend class set on %s. Mover actor will not function."), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogMover, Error, "No backend class set on %ls. Mover actor will not function.", *GetNameSafe(GetOwner()));
 		}
 
 
@@ -139,7 +139,7 @@ void UMoverComponent::InitializeComponent()
 		{
 			if (Element.Value.Get() == nullptr)
 			{
-				UE_LOG(LogMover, Warning, TEXT("Invalid Movement Mode type '%s' detected on %s. Mover actor will not function correctly."),
+				UE_LOGF(LogMover, Warning, "Invalid Movement Mode type '%ls' detected on %ls. Mover actor will not function correctly.",
 					*Element.Key.ToString(), *GetNameSafe(GetOwner()));
 				continue;
 			}
@@ -646,7 +646,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 			if (UpdatedComponent->GetComponentLocation().Equals(OutputSyncState->GetLocation_WorldSpace()) == false ||
 				UpdatedComponent->GetComponentQuat().Equals(OutputSyncState->GetOrientation_WorldSpace().Quaternion(), UE_KINDA_SMALL_NUMBER) == false)
 			{
-				UE_LOG(LogMover, Warning, TEXT("Detected pos/rot difference between Mover actor (%s) sync state and scene component after sim ticking. This indicates a movement mode may not be authoring the final state correctly."), *GetNameSafe(UpdatedComponent->GetOwner()));
+				UE_LOGF(LogMover, Warning, "Detected pos/rot difference between Mover actor (%ls) sync state and scene component after sim ticking. This indicates a movement mode may not be authoring the final state correctly.", *GetNameSafe(UpdatedComponent->GetOwner()));
 			}
 		}
 	}
@@ -655,7 +655,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 
 	if (!SimOutput.MoveRecord.GetTotalMoveDelta().IsZero())
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("KinematicSimTick: %s (role %i) frame %d: %s"),
+		UE_LOGF(LogMover, VeryVerbose, "KinematicSimTick: %ls (role %i) frame %d: %ls",
 			*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), MoverTimeStep.ServerFrame, *SimOutput.MoveRecord.ToString());
 	}
 
@@ -1456,7 +1456,7 @@ void UMoverComponent::RefreshSharedSettings()
 			{
 				if (SharedSettingsType.Get() == nullptr)
 				{
-					UE_LOG(LogMover, Warning, TEXT("Invalid shared setting class detected on Movement Mode %s."), *Mode->GetName());
+					UE_LOGF(LogMover, Warning, "Invalid shared setting class detected on Movement Mode %ls.", *Mode->GetName());
 					continue;
 				}
 
@@ -1489,7 +1489,7 @@ void UMoverComponent::RefreshSharedSettings()
 				{
 					if (SharedSettingsType.Get() == nullptr)
 					{
-						UE_LOG(LogMover, Warning, TEXT("Invalid shared setting class detected on Transition on Movement Mode %s."), *Mode->GetName());
+						UE_LOGF(LogMover, Warning, "Invalid shared setting class detected on Transition on Movement Mode %ls.", *Mode->GetName());
 						continue;
 					}
 
@@ -1525,7 +1525,7 @@ void UMoverComponent::RefreshSharedSettings()
 		{
 			if (SharedSettingsType.Get() == nullptr)
 			{
-				UE_LOG(LogMover, Warning, TEXT("Invalid shared setting class detected on Transition."));
+				UE_LOGF(LogMover, Warning, "Invalid shared setting class detected on Transition.");
 				continue;
 			}
 
@@ -1857,7 +1857,7 @@ void UMoverComponent::QueueInstantMovementEffect(const FScheduledInstantMovement
 
 #if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 	ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-	UE_LOG(LogMover, Verbose, TEXT("(%s) UMoverComponent::QueueInstantMovementEffect: Game Thread queueing an instant movement effect scheduled for frame %d: %s."),
+	UE_LOGF(LogMover, Verbose, "(%ls) UMoverComponent::QueueInstantMovementEffect: Game Thread queueing an instant movement effect scheduled for frame %d: %ls.",
 		*ToString(NetMode), InstantMovementEffect.ExecutionServerFrame, InstantMovementEffect.Effect.IsValid() ? *InstantMovementEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 #endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 }
@@ -1966,12 +1966,12 @@ UBaseMovementMode* UMoverComponent::AddMovementModeFromClass(FName ModeName, TSu
 {
 	if (!MovementMode)
 	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to add a movement mode that wasn't valid. AddMovementModeFromClass will not add anything. (%s)"), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "Attempted to add a movement mode that wasn't valid. AddMovementModeFromClass will not add anything. (%ls)", *GetNameSafe(GetOwner()));
 		return nullptr;
 	}
 	if (MovementMode->HasAnyClassFlags(CLASS_Abstract))
 	{
-		UE_LOG(LogMover, Warning, TEXT("The Movement Mode class (%s) is abstract and is not a valid class to instantiate. AddMovementModeFromClass will not do anything. (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "The Movement Mode class (%ls) is abstract and is not a valid class to instantiate. AddMovementModeFromClass will not do anything. (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(GetOwner()));
 		return nullptr;
 	}
 
@@ -1983,7 +1983,7 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 {
 	if (!ModeFSM)
 	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to add %s movement mode before Movement Mode State Machine created %s. AddMovementModeFromObject did nothing. Check if mover component is initialized? (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "Attempted to add %ls movement mode before Movement Mode State Machine created %ls. AddMovementModeFromObject did nothing. Check if mover component is initialized? (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
 		return false;
 	}
 
@@ -1991,7 +1991,7 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 	{
 		if (MovementMode->GetClass()->HasAnyClassFlags(CLASS_Abstract))
 		{
-			UE_LOG(LogMover, Warning, TEXT("The Movement Mode class (%s) is abstract and is not a valid class to instantiate. AddMovementModeFromObject will not do anything. (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogMover, Warning, "The Movement Mode class (%ls) is abstract and is not a valid class to instantiate. AddMovementModeFromObject will not do anything. (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(GetOwner()));
 			return false;
 		}
 		
@@ -1999,7 +1999,7 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 		{
 			if (FoundMovementMode->Get()->GetClass() == MovementMode->GetClass())
 			{
-				UE_LOG(LogMover, Warning, TEXT("Added the same movement mode (%s) for a movement mode name (%s). AddMovementModeFromObject will add the mode but is likely unwanted/unnecessary behavior. (%s)"), *GetNameSafe(MovementMode), *ModeName.ToString(), *GetNameSafe(GetOwner()));
+				UE_LOGF(LogMover, Warning, "Added the same movement mode (%ls) for a movement mode name (%ls). AddMovementModeFromObject will add the mode but is likely unwanted/unnecessary behavior. (%ls)", *GetNameSafe(MovementMode), *ModeName.ToString(), *GetNameSafe(GetOwner()));
 			}
 
 			RemoveMovementMode(ModeName);
@@ -2007,7 +2007,7 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 		
 		if (MovementMode->GetOuter() != this)
 		{
-			UE_LOG(LogMover, Verbose, TEXT("Movement modes are expected to be parented to the MoverComponent. The %s movement mode was reparented to %s! (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogMover, Verbose, "Movement modes are expected to be parented to the MoverComponent. The %ls movement mode was reparented to %ls! (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
 			MovementMode->Rename(nullptr, this, REN_DoNotDirty | REN_NonTransactional);
 		}
 		
@@ -2016,7 +2016,7 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 	}
 	else
 	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to add %s movement mode that wasn't valid to %s. AddMovementModeFromObject did not add anything. (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "Attempted to add %ls movement mode that wasn't valid to %ls. AddMovementModeFromObject did not add anything. (%ls)", *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
 		return false;
 	}
 
@@ -2027,13 +2027,13 @@ bool UMoverComponent::RemoveMovementMode(FName ModeName)
 {
 	if (!ModeFSM)
 	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to remove %s movement mode before Movement Mode State Machine created %s. RemoveMovementMode did nothing. Check if mover component is initialized? (%s)"), *ModeName.ToString(), *GetNameSafe(this), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "Attempted to remove %ls movement mode before Movement Mode State Machine created %ls. RemoveMovementMode did nothing. Check if mover component is initialized? (%ls)", *ModeName.ToString(), *GetNameSafe(this), *GetNameSafe(GetOwner()));
 		return false;
 	}
 
 	if (ModeFSM->GetCurrentModeName() == ModeName)
 	{
-		UE_LOG(LogMover, Warning, TEXT("The mode being removed (%s Movement Mode) is the mode this actor (%s) is currently in. It was removed but may cause issues. Consider waiting to remove the mode or queueing a different valid mode to avoid issues."), *ModeName.ToString(), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "The mode being removed (%ls Movement Mode) is the mode this actor (%ls) is currently in. It was removed but may cause issues. Consider waiting to remove the mode or queueing a different valid mode to avoid issues.", *ModeName.ToString(), *GetNameSafe(GetOwner()));
 	}
 	
 	TObjectPtr<UBaseMovementMode>* ModeToRemove = MovementModes.Find(ModeName);
@@ -2266,7 +2266,7 @@ void UMoverComponent::SetUpDirectionOverride(bool bOverrideUpDirection, FVector 
 	{
 		if (UpDirection.IsNearlyZero())
 		{
-			UE_LOG(LogMover, Warning, TEXT("Ignoring the provided UpDirection (%s) override because it is a zero vector. (%s)"), *UpDirection.ToString(), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogMover, Warning, "Ignoring the provided UpDirection (%ls) override because it is a zero vector. (%ls)", *UpDirection.ToString(), *GetNameSafe(GetOwner()));
 			bHasGravityOverride = false;
 			return;
 		}
@@ -2447,7 +2447,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 		}
 	}
 
-	UE_LOG(LogMover, Warning, TEXT("Cannot predict trajectory on a MoverComponent that is not initialized. Returning defaulted samples. Actor: %s  Initialized? %i BegunPlay? %i BeingDestroyed? %i"), *GetNameSafe(GetOwner()), HasBeenInitialized(), HasBegunPlay(), IsBeingDestroyed());
+	UE_LOGF(LogMover, Warning, "Cannot predict trajectory on a MoverComponent that is not initialized. Returning defaulted samples. Actor: %ls  Initialized? %i BegunPlay? %i BeingDestroyed? %i", *GetNameSafe(GetOwner()), HasBeenInitialized(), HasBegunPlay(), IsBeingDestroyed());
 
 	TArray<FTrajectorySampleInfo> BlankDefaultSamples;
 	BlankDefaultSamples.AddDefaulted(PredictionParams.NumPredictionSamples);
@@ -2656,7 +2656,7 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 		}
 		else
 		{
-			UE_LOG(LogMover, Warning, TEXT("%s activation was queued on %s but the move was NOT queued since it did not have valid data. InstancedDataStructType on Move Logic needs to be a FLayeredMoveInstancedData or child struct of."),
+			UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls but the move was NOT queued since it did not have valid data. InstancedDataStructType on Move Logic needs to be a FLayeredMoveInstancedData or child struct of.",
 				*MoveLogicClass->GetName(),
 				*GetOwner()->GetName());
 			
@@ -2665,7 +2665,7 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 	}
 	else
 	{
-		UE_LOG(LogMover, Warning, TEXT("%s activation was queued on %s and the move was not registered. Any move activated on a MoverComponent Needs to be Registered with the MoverCompoent. The layered move will not be queued for activation."),
+		UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls and the move was not registered. Any move activated on a MoverComponent Needs to be Registered with the MoverCompoent. The layered move will not be queued for activation.",
 			*MoveLogicClass->GetName(),
 			*GetOwner()->GetName());
 			
@@ -2786,7 +2786,7 @@ void UMoverComponent::CheckForExternalMovement(const FMoverTickStartData& SimSta
 		{
 			if (bWarnOnExternalMovement)
 			{
-				UE_LOG(LogMover, Warning, TEXT("%s %s: Simulation start location (%s) disagrees with actual mover component location (%s). This indicates movement of the component out-of-band with the simulation, and may cause poor quality motion."),
+				UE_LOGF(LogMover, Warning, "%ls %ls: Simulation start location (%ls) disagrees with actual mover component location (%ls). This indicates movement of the component out-of-band with the simulation, and may cause poor quality motion.",
 					*GetNameSafe(GetOwner()),
 					*StaticEnum<ENetRole>()->GetValueAsString(GetOwnerRole()),
 					*StartingSyncState->GetLocation_WorldSpace().ToCompactString(),

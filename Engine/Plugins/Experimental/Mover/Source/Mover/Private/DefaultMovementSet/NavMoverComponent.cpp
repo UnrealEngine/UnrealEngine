@@ -28,7 +28,7 @@ void UNavMoverComponent::InitializeComponent()
 	
 	if (!MoverComponent.IsValid())
 	{
-		UE_LOG(LogMover, Warning, TEXT("NavMoverComponent on %s could not find a valid MoverComponent and will not function properly."), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Warning, "NavMoverComponent on %ls could not find a valid MoverComponent and will not function properly.", *GetNameSafe(GetOwner()));
 	}
 }
 
@@ -90,8 +90,8 @@ bool UNavMoverComponent::ConsumeNavMovementData(FVector& OutMoveInputIntent, FVe
 		OutMoveInputVelocity = CachedNavMoveInputVelocity;
 		bHasNavMovement = true;
 		
-		UE_LOG(LogMover, VeryVerbose, TEXT("Applying %s as NavMoveInputIntent."), *CachedNavMoveInputIntent.ToString());
-		UE_LOG(LogMover, VeryVerbose, TEXT("Applying %s as NavMoveInputVelocity."), *CachedNavMoveInputVelocity.ToString());
+		UE_LOGF(LogMover, VeryVerbose, "Applying %ls as NavMoveInputIntent.", *CachedNavMoveInputIntent.ToString());
+		UE_LOGF(LogMover, VeryVerbose, "Applying %ls as NavMoveInputVelocity.", *CachedNavMoveInputVelocity.ToString());
 	}
 
 	GameFrameNavMovementConsumed = GFrameCounter;

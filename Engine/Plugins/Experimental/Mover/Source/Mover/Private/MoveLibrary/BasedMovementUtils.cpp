@@ -130,7 +130,7 @@ bool UBasedMovementUtils::GetMovementBaseTransform(const UPrimitiveComponent* Mo
 			}
 
 			bBoneNameIsInvalid = true;
-			UE_LOG(LogMover, Warning, TEXT("GetMovementBaseTransform(): Invalid bone or socket '%s' for PrimitiveComponent base %s. Using component's root transform instead."), *BoneName.ToString(), *GetPathNameSafe(MovementBase));
+			UE_LOGF(LogMover, Warning, "GetMovementBaseTransform(): Invalid bone or socket '%ls' for PrimitiveComponent base %ls. Using component's root transform instead.", *BoneName.ToString(), *GetPathNameSafe(MovementBase));
 		}
 
 		OutLocation = MovementBase->GetComponentLocation();
@@ -292,7 +292,7 @@ void UBasedMovementUtils::AddTickDependency(FTickFunction& BasedObjectTick, UPri
 	}
 	else
 	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to AddTickDependency on an invalid or non-dynamic base: %s"), *GetNameSafe(NewBase));
+		UE_LOGF(LogMover, Warning, "Attempted to AddTickDependency on an invalid or non-dynamic base: %ls", *GetNameSafe(NewBase));
 	}
 }
 

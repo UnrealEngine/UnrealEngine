@@ -37,7 +37,7 @@ void UBaseMovementMode::OnRegistered(const FName ModeName)
 		}
 		else
 		{
-			UE_LOG(LogMover, Error, TEXT("Invalid or missing transition object on mode of type %s of component %s for actor %s"), *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
+			UE_LOGF(LogMover, Error, "Invalid or missing transition object on mode of type %ls of component %ls for actor %ls", *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
 		}
 	}
 	
@@ -54,7 +54,7 @@ void UBaseMovementMode::OnUnregistered()
 		}
 		else
 		{
-			UE_LOG(LogMover, Error, TEXT("Invalid or missing transition object on mode of type %s of component %s for actor %s"), *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
+			UE_LOGF(LogMover, Error, "Invalid or missing transition object on mode of type %ls of component %ls for actor %ls", *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
 		}
 	}
 

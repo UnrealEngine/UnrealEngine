@@ -169,7 +169,7 @@ protected:
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
 		if (!ensure(InstancedDataStructType))
         {
-			UE_LOG(LogMover, Error, TEXT("Move Logic needs an active data struct type. If no data is needed consider using the default move data type."))
+			UE_LOGF(LogMover, Error, "Move Logic needs an active data struct type. If no data is needed consider using the default move data type.")
         	static MoveDataT GarbageData;
         	return GarbageData;
         }

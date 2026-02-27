@@ -56,7 +56,7 @@ void FLayeredMoveInstanceGroup::QueueLayeredMove(const TSharedPtr<FLayeredMoveIn
 	{
 		QueuedMoves.Add(Move);
 		// TODO NS: Add simple string support and re add this log
-		//UE_LOG(LogMover, VeryVerbose, TEXT("LayeredMove queued move (%s)"), *Move->ToSimpleString());
+		//UE_LOGF(LogMover, VeryVerbose, "LayeredMove queued move (%ls)", *Move->ToSimpleString());
 	}
 }
 bool FLayeredMoveInstanceGroup::HasSameContents(const FLayeredMoveInstanceGroup& Other) const
@@ -335,7 +335,7 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 			else
 			{
 				// We should've populated missing logic before this so let's just clear this and warn about it
-				UE_LOG(LogMover, Warning, TEXT("Queued Active Move (%s) logic was not present. Move will not be activated."), *QueuedMove->GetDataStructType()->GetName());
+				UE_LOGF(LogMover, Warning, "Queued Active Move (%ls) logic was not present. Move will not be activated.", *QueuedMove->GetDataStructType()->GetName());
 			}
 		}
 	}

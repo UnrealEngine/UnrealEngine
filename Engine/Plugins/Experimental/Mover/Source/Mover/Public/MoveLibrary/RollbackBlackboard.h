@@ -342,7 +342,7 @@ public:
 	{
 		if (EntryMap.Contains(EntryName))
 		{
-			UE_LOG(LogMover, Warning, TEXT("Skipping attempt to create a new blackboard entry named %s since it already exists. Policy settings from the first entry will be retained."), *EntryName.ToString());
+			UE_LOGF(LogMover, Warning, "Skipping attempt to create a new blackboard entry named %ls since it already exists. Policy settings from the first entry will be retained.", *EntryName.ToString());
 			return false;
 		}
 

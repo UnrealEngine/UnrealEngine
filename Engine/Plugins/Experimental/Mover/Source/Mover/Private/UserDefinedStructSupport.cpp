@@ -114,7 +114,7 @@ bool FMoverUserDefinedDataStruct::NetSerializeUserDefinedStruct(FInstancedStruct
 		if (!UDSStructInstance.IsValid())
 		{
 			NonConstScriptStruct = nullptr;
-			UE_LOG(LogMover, Error, TEXT("FMoverUserDefinedDataStruct::NetSerializeUserDefinedStruct: Bad script struct serialized when loading, cannot recover."));
+			UE_LOGF(LogMover, Error, "FMoverUserDefinedDataStruct::NetSerializeUserDefinedStruct: Bad script struct serialized when loading, cannot recover.");
 			Ar.SetError();
 		}
 	}

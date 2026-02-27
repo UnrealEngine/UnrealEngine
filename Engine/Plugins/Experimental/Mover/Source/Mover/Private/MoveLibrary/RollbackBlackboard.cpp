@@ -170,7 +170,7 @@ void URollbackBlackboard::BeginRollback(const FMoverTimeStep& NewBaseTimeStep)
 	InRollbackThreadId = FPlatformTLS::GetCurrentThreadId();
 	bIsRollbackInProgress = true;
 
-	UE_LOG(LogMover, Verbose, TEXT("Blackboard begin rollback. From Sim F %i / T %.3f -> F %i / T %.3f"), 
+	UE_LOGF(LogMover, Verbose, "Blackboard begin rollback. From Sim F %i / T %.3f -> F %i / T %.3f", 
 		CurrentSimTimeStamp.Frame, CurrentSimTimeStamp.TimeMs, NewBaseTimeStep.ServerFrame, NewBaseTimeStep.BaseSimTimeMs);
 
 	// TODO: Need locking mechanism

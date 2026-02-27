@@ -331,7 +331,7 @@ void FMoverDefaultSyncState::SetTransforms_WorldSpace(FVector WorldLocation, FRo
 	{
 		if (Base)
 		{
-			UE_LOG(LogMover, Warning, TEXT("Failed to set base as %s. Falling back to world space movement"), *GetNameSafe(Base->GetOwner()));
+			UE_LOGF(LogMover, Warning, "Failed to set base as %ls. Falling back to world space movement", *GetNameSafe(Base->GetOwner()));
 		}
 
 		Location = WorldLocation;

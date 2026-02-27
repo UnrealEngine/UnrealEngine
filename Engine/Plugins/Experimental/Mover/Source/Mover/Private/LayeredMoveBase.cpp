@@ -366,14 +366,14 @@ void FLayeredMoveInstance::NetSerialize(FArchive& Ar)
 		}
 		else
 		{
-			UE_LOG(LogMover, Error, TEXT("FLayeredMoveInstanceGroup::NetSerialize: ScriptStruct [%s] not derived from FLayeredMoveInstancedData attempted to serialize."),
+			UE_LOGF(LogMover, Error, "FLayeredMoveInstanceGroup::NetSerialize: ScriptStruct [%ls] not derived from FLayeredMoveInstancedData attempted to serialize.",
 				*DataStructType->GetName());
 			Ar.SetError();
 		}
 	}
 	else if (DataStructType.IsError())
 	{
-		UE_LOG(LogMover, Error, TEXT("FLayeredMoveInstanceGroup::NetSerialize: Invalid ScriptStruct serialized."));
+		UE_LOGF(LogMover, Error, "FLayeredMoveInstanceGroup::NetSerialize: Invalid ScriptStruct serialized.");
 		Ar.SetError();
 	}
 }
@@ -404,12 +404,12 @@ bool FLayeredMoveInstance::PopulateMissingActiveMoveLogic(const TArray<TObjectPt
 
 			if (!bFoundMissingLogic)
 			{
-				UE_LOG(LogMover, Warning, TEXT("Active Layered Move couldn't find it's serialized MoveLogicClass (%s) among registered MoveLogic"), *MoveLogicClassType->GetName());
+				UE_LOGF(LogMover, Warning, "Active Layered Move couldn't find it's serialized MoveLogicClass (%ls) among registered MoveLogic", *MoveLogicClassType->GetName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogMover, Warning, TEXT("Active Layered Move didn't have a valid logic class or class type to search for"));
+			UE_LOGF(LogMover, Warning, "Active Layered Move didn't have a valid logic class or class type to search for");
 		}
 
 		return bFoundMissingLogic;

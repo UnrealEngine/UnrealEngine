@@ -52,7 +52,7 @@ bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& Movin
 
 		CurrentLocation = ResolvedStartLocation + ((TargetLocation-ResolvedStartLocation) * OutHit.Time);
 
-		UE_LOG(LogMover, VeryVerbose, TEXT("TestDepenetratingMove: %s (role %i) Delta=%s DidMove=%i"),
+		UE_LOGF(LogMover, VeryVerbose, "TestDepenetratingMove: %ls (role %i) Delta=%ls DidMove=%i",
 			*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *(TargetLocation- ResolvedStartLocation).ToCompactString(), bDidMove);
 	}
 
@@ -70,7 +70,7 @@ bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& Movin
 			// Retry original move
 			bDidMove |= TestMoveComponent_Internal(MovingComps, ResolvedStartLocation, TargetLocation, StartRotation, TargetRotation, bShouldSweep, CollisionParams, OutHit);
 
-			UE_LOG(LogMover, VeryVerbose, TEXT("TestDepenetratingMove retry: %s (role %i) Delta=%s DidMove=%i"),
+			UE_LOGF(LogMover, VeryVerbose, "TestDepenetratingMove retry: %ls (role %i) Delta=%ls DidMove=%i",
 				*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *(TargetLocation - ResolvedStartLocation).ToCompactString(), bDidMove);
 
 			if (bDidMove)
@@ -199,7 +199,7 @@ bool UAsyncMovementUtils::FindMoveToResolveInitialPenetration_Internal(const FMo
 
 			bool bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, StartLocation + ProposedAdjustment, StartRotation, StartRotation, /* bShouldSweep */ true, CollisionParams, SweepOutHit);
 
-			UE_LOG(LogMover, VeryVerbose, TEXT("FindMoveToResolveInitialPenetration_Internal: %s (role %i) Adjustment=%s DidMove=%i"),
+			UE_LOGF(LogMover, VeryVerbose, "FindMoveToResolveInitialPenetration_Internal: %ls (role %i) Adjustment=%ls DidMove=%i",
 				*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *ProposedAdjustment.ToCompactString(), bMoved);
 
 			// Still stuck in penetration?
@@ -213,7 +213,7 @@ bool UAsyncMovementUtils::FindMoveToResolveInitialPenetration_Internal(const FMo
 				{
 					bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, StartLocation+CombinedMTD, StartRotation, StartRotation, /*bShouldSweep*/ true, CollisionParams, SweepOutHit);
 
-					UE_LOG(LogMover, VeryVerbose, TEXT("FindMoveToResolveInitialPenetration_Internal combined: %s (role %i) CombinedAdjustment=%s DidMove=%i"),
+					UE_LOGF(LogMover, VeryVerbose, "FindMoveToResolveInitialPenetration_Internal combined: %ls (role %i) CombinedAdjustment=%ls DidMove=%i",
 						*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *CombinedMTD.ToCompactString(), bMoved);
 				}
 
@@ -231,7 +231,7 @@ bool UAsyncMovementUtils::FindMoveToResolveInitialPenetration_Internal(const FMo
 					const FVector TargetLocationWithAdjustment = StartLocation + ProposedAdjustment + FullMoveDelta;
 					bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, TargetLocationWithAdjustment, StartRotation, StartRotation, /*bShouldSweep*/ true, CollisionParams, SweepOutHit);
 
-					UE_LOG(LogMover, VeryVerbose, TEXT("FindMoveToResolveInitialPenetration_Internal multiple: %s (role %i) TargetLocationWithAdjustment=%s DidMove=%i"),
+					UE_LOGF(LogMover, VeryVerbose, "FindMoveToResolveInitialPenetration_Internal multiple: %ls (role %i) TargetLocationWithAdjustment=%ls DidMove=%i",
 						*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *TargetLocationWithAdjustment.ToCompactString(), bMoved);
 				}
 			}

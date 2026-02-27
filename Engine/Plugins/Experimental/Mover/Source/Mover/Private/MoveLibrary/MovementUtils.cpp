@@ -391,7 +391,7 @@ bool UMovementUtils::TrySafeMoveUpdatedComponent(const FMovingComponentSet& Movi
 
 		if (UpdatedComponent)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("TrySafeMove: %s (role %i) Delta=%s DidMove=%i"), 
+			UE_LOGF(LogMover, VeryVerbose, "TrySafeMove: %ls (role %i) Delta=%ls DidMove=%i", 
 				*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *Delta.ToCompactString(), bMoveResult);
 		}
 	}
@@ -407,7 +407,7 @@ bool UMovementUtils::TrySafeMoveUpdatedComponent(const FMovingComponentSet& Movi
 			// Retry original move
 			bMoveResult = TryMoveUpdatedComponent_Internal(MovingComps, Delta, NewRotation, bSweep, MoveComponentFlags, &OutHit, Teleport);
 
-			UE_LOG(LogMover, VeryVerbose, TEXT("TrySafeMove retry: %s (role %i) Delta=%s DidMove=%i"),
+			UE_LOGF(LogMover, VeryVerbose, "TrySafeMove retry: %ls (role %i) Delta=%ls DidMove=%i",
 				*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *Delta.ToCompactString(), bMoveResult);
 		}
 	}
@@ -475,7 +475,7 @@ bool UMovementUtils::TryMoveToResolvePenetration(const FMovingComponentSet& Movi
 			// Move without sweeping.
 			const bool bDidMove = TryMoveUpdatedComponent_Internal(UpdatedComponent, Adjustment, NewRotationQuat, false, MoveComponentFlags, nullptr, ETeleportType::TeleportPhysics);
 
-			UE_LOG(LogMover, VeryVerbose, TEXT("TryMoveToResolvePenetration unencroached: %s (role %i) Adjustment=%s DidMove=%i"),
+			UE_LOGF(LogMover, VeryVerbose, "TryMoveToResolvePenetration unencroached: %ls (role %i) Adjustment=%ls DidMove=%i",
 				*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *Adjustment.ToCompactString(), bDidMove);
 
 			MoveRecord.Append( FMovementSubstep(PenetrationResolutionSubstepName, UpdatedComponent->GetComponentLocation()-OriginalCompPos, false) );
@@ -490,7 +490,7 @@ bool UMovementUtils::TryMoveToResolvePenetration(const FMovingComponentSet& Movi
 			FHitResult SweepOutHit(1.f);
 			bool bMoved = TryMoveUpdatedComponent_Internal(MovingComps, Adjustment, NewRotationQuat, true, MoveComponentFlags, &SweepOutHit, ETeleportType::TeleportPhysics);
 
-			UE_LOG(LogMover, VeryVerbose, TEXT("TryMoveToResolvePenetration: %s (role %i) Adjustment=%s DidMove=%i"),
+			UE_LOGF(LogMover, VeryVerbose, "TryMoveToResolvePenetration: %ls (role %i) Adjustment=%ls DidMove=%i",
 				*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *Adjustment.ToCompactString(), bMoved);
 
 			// Still stuck?
@@ -503,7 +503,7 @@ bool UMovementUtils::TryMoveToResolvePenetration(const FMovingComponentSet& Movi
 				{
 					bMoved = TryMoveUpdatedComponent_Internal(MovingComps, CombinedMTD, NewRotationQuat, true, MoveComponentFlags, nullptr, ETeleportType::TeleportPhysics);
 
-					UE_LOG(LogMover, VeryVerbose, TEXT("TryMoveToResolvePenetration combined: %s (role %i) CombinedAdjustment=%s DidMove=%i"),
+					UE_LOGF(LogMover, VeryVerbose, "TryMoveToResolvePenetration combined: %ls (role %i) CombinedAdjustment=%ls DidMove=%i",
 						*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *CombinedMTD.ToCompactString(), bMoved);
 				}
 			}
@@ -518,7 +518,7 @@ bool UMovementUtils::TryMoveToResolvePenetration(const FMovingComponentSet& Movi
 					const FVector AdjustAndMoveDelta = Adjustment + MoveDelta;
 					bMoved = TryMoveUpdatedComponent_Internal(MovingComps, AdjustAndMoveDelta, NewRotationQuat, true, MoveComponentFlags, nullptr, ETeleportType::TeleportPhysics);
 
-					UE_LOG(LogMover, VeryVerbose, TEXT("TryMoveToResolvePenetration multiple: %s (role %i) AdjustAndMoveDelta=%s DidMove=%i"),
+					UE_LOGF(LogMover, VeryVerbose, "TryMoveToResolvePenetration multiple: %ls (role %i) AdjustAndMoveDelta=%ls DidMove=%i",
 						*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *AdjustAndMoveDelta.ToCompactString(), bMoved);
 				}
 			}
@@ -899,7 +899,7 @@ bool UMovementUtils::TestEncroachment_Internal(const UWorld* World, const AActor
 			}
 			else
 			{
-				UE_LOG(LogMover, Log, TEXT("Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %s TestActor: %s"), *PrimComp->GetName(), *TestActor->GetName());
+				UE_LOGF(LogMover, Log, "Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %ls TestActor: %ls", *PrimComp->GetName(), *TestActor->GetName());
 				return false;
 			}
 		}
@@ -952,7 +952,7 @@ bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World
 			}
 			else
 			{
-				UE_LOG(LogMover, Log, TEXT("Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %s TestActor: %s"), *PrimComp->GetName(), *TestActor->GetName());
+				UE_LOGF(LogMover, Log, "Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %ls TestActor: %ls", *PrimComp->GetName(), *TestActor->GetName());
 			}
 		}
 		else
@@ -987,7 +987,7 @@ bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World
 					}
 					else
 					{
-						UE_LOG(LogMover, Log, TEXT("OverlapTest says we are overlapping, yet MTD says we're not. Something is wrong"));
+						UE_LOGF(LogMover, Log, "OverlapTest says we are overlapping, yet MTD says we're not. Something is wrong");
 						// It's not safe to use a partial result, that could push us out to an invalid location (like the other side of a wall).
 						OutProposedAdjustment = FVector::ZeroVector;
 						return true;
@@ -1007,7 +1007,7 @@ bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World
 						else
 						{
 							// Ignore this overlap.
-							UE_LOG(LogMover, Log, TEXT("OverlapTest says we are overlapping, yet MTD says we're not (with smaller shape). Ignoring this overlap."));
+							UE_LOGF(LogMover, Log, "OverlapTest says we are overlapping, yet MTD says we're not (with smaller shape). Ignoring this overlap.");
 							NumBlockingHits--;
 							continue;
 						}

@@ -117,7 +117,7 @@ bool UMoverStandaloneLiaisonComponent::WritePendingSyncState(const FMoverSyncSta
 {
 	if (bIsInApplySimulationState)
 	{
-		UE_LOG(LogMover, Log, TEXT("Attempted to WritePendingSyncState during ApplySimulationState. Skipping. (%s)"), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogMover, Log, "Attempted to WritePendingSyncState during ApplySimulationState. Skipping. (%ls)", *GetNameSafe(GetOwner()));
 		return false;	// can't write to the sync state while it's being applied. Any changes from this will be overwritten anyway.
 	}
 

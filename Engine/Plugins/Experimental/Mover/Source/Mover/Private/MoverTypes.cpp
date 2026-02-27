@@ -219,7 +219,7 @@ FMoverDataCollection& FMoverDataCollection::operator=(const FMoverDataCollection
 				}
 				else
 				{
-					UE_LOG(LogMover, Warning, TEXT("FMoverDataCollection::operator= trying to copy invalid Other DataArray element"));
+					UE_LOGF(LogMover, Warning, "FMoverDataCollection::operator= trying to copy invalid Other DataArray element");
 				}
 			}
 		}
@@ -581,21 +581,21 @@ void FMoverDataCollection::NetSerializeDataArray(FArchive& Ar, UPackageMap* Map,
 
 				if (!bArrayElementSuccess)
 				{
-					UE_LOG(LogMover, Error, TEXT("FMoverDataCollection::NetSerialize: Failed to serialize ScriptStruct %s"), *ScriptStruct->GetName());
+					UE_LOGF(LogMover, Error, "FMoverDataCollection::NetSerialize: Failed to serialize ScriptStruct %ls", *ScriptStruct->GetName());
 					Ar.SetError();
 					break;
 				}
 			}
 			else
 			{
-				UE_LOG(LogMover, Error, TEXT("FMoverDataCollection::NetSerialize: ScriptStruct not derived from FMoverDataStructBase attempted to serialize."));
+				UE_LOGF(LogMover, Error, "FMoverDataCollection::NetSerialize: ScriptStruct not derived from FMoverDataStructBase attempted to serialize.");
 				Ar.SetError();
 				break;
 			}
 		}
 		else if (ScriptStruct.IsError())
 		{
-			UE_LOG(LogMover, Error, TEXT("FMoverDataCollection::NetSerialize: Invalid ScriptStruct serialized."));
+			UE_LOGF(LogMover, Error, "FMoverDataCollection::NetSerialize: Invalid ScriptStruct serialized.");
 			Ar.SetError();
 			break;
 		}
@@ -655,7 +655,7 @@ DEFINE_FUNCTION(UMoverDataCollectionLibrary::execK2_AddDataToCollection)
 			}
 			else
 			{
-				UE_LOG(LogMover, Warning, TEXT("AddDataToCollection: invalid struct type submitted: %s"), *SourceStructProp->Struct->GetName());
+				UE_LOGF(LogMover, Warning, "AddDataToCollection: invalid struct type submitted: %ls", *SourceStructProp->Struct->GetName());
 			}
 		}
 
