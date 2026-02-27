@@ -1647,7 +1647,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 		}
 
 		FPaths::MakePathRelativeTo(PathRelativeToWorkingDir, *(FileActionString / TEXT("")));
-		FString FullPathInProjectDirectory = FPaths::ProjectDir() / PathRelativeToWorkingDir;
+		FString FullPathInProjectDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / PathRelativeToWorkingDir);
 
 		FName FileAction(FileActionString);
 		if (FileAction == FileAction_Add)
@@ -1893,7 +1893,7 @@ EHLODRebuildPolicyDecision UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditi
 		FScopedLogSuppression VerbosityScope(TEXT("LogLinker"));
 
 		FScopedDurationTimer TimerLoad(EvaluationStats.TimeLoadParent);
-		
+
 		const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(LocalFilePathParent);
 		const FPackagePath AssetPath = FPackagePath::FromLocalPath(LocalFilePathCurrent);
 		if (UPackage* TempPackage = DiffUtils::LoadPackageForDiff(TempPackagePath, AssetPath))
