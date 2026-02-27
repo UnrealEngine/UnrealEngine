@@ -542,7 +542,7 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 				// If we are overriding the DeviceProfile, append the DP name to the RHIName.
 				if(FParse::Value(FCommandLine::Get(), TEXT("dp.Override="), DeviceProfileName))
 				{
-					FriendlyDeviceProfilePreviewName += TEXT(" DeviceProfile:") + DeviceProfileName;
+					FriendlyDeviceProfilePreviewName += TEXT(" DeviceProfile: ") + DeviceProfileName;
 				}
 				RHIName = FText::FromName(FName(FriendlyDeviceProfilePreviewName));
 			}
