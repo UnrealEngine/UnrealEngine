@@ -94,6 +94,9 @@ namespace UE::Interchange::USD
 	// Attribute used to store the different properties of a material (Translucent, TwoSided, VT)
 	inline const FString UsdReferenceMaterialProperties = TEXT("UsdReferenceMaterialProperties");
 
+	// Attribute to avoid overwriting parent materials by the UsdPreviewSurface
+	inline const FString UsdMaterialInstanceFromShaderGraph = TEXT("UsdMaterialInstanceFromShaderGraph");
+
 	// Custom attribute keys used to describe SVT info extracted from the USD custom schemas.
 	// We add these to the Volume nodes that the USD translator emits.
 	namespace SparseVolumeTexture

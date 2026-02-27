@@ -1404,11 +1404,26 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 
 	Super::ExecutePipeline(NodeContainer, InSourceDatas, ContentBasePath);
 
+	if (!NodeContainer)
+	{
+		UE_LOG(LogInterchangeUSDPipeline, Warning, TEXT("UInterchangeUSDPipeline: Cannot execute pre-import pipeline because NodeContrainer is null"));
+		return;
+	}
+
 	if (IInterchangeImportModule::Get().IsSubstrateEnabled())
 	{
 		NodeContainer->IterateNodesOfType<UInterchangeMaterialInstanceNode>(
 			[NodeContainer](const FString& NodeUID, UInterchangeMaterialInstanceNode* MaterialInstanceNode)
 			{
+				// We can have a parent material that comes from a ShaderGraphNode (for example a TwoSided instance created based on the ShaderGraph),
+				// in that case it's not a UsdPreviewSurface
+				bool bShaderGaphParent = false;
+				MaterialInstanceNode->GetBooleanAttribute(UE::Interchange::USD::UsdMaterialInstanceFromShaderGraph, bShaderGaphParent);
+				if (bShaderGaphParent)
+				{
+					return;
+				}
+
 				FString ParentPath;
 				MaterialInstanceNode->GetCustomParent(ParentPath);
 				// Let's keep Vertex Color parent material for the moment (maybe we could instead set UseVertexColor in the parent material for Substrate?)

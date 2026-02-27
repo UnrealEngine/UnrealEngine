@@ -1034,6 +1034,35 @@ namespace UE::UsdShadeConversion::Private
 		return true;
 	}
 
+	// No recursion for token value
+	bool GetTokenAsFloatParameterValue(
+		pxr::UsdShadeConnectableAPI& Connectable,
+		const pxr::TfToken& InputName,
+		const char* DefaultValue,
+		const TMap<FString, float>& Values,
+		UsdToUnreal::FParameterValue& OutValue
+	)
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::UsdShadeInput Input = Connectable.GetInput(InputName);
+		if (!Input)
+		{
+			return false;
+		}
+
+		pxr::TfToken TokenInputValue{ DefaultValue };
+		Input.Get<pxr::TfToken>(&TokenInputValue);
+		float InputValue = 0;
+		if (const float* FoundValue = Values.Find(UsdToUnreal::ConvertToken(TokenInputValue)))
+		{
+			InputValue = *FoundValue;
+		}
+		OutValue.Set<float>(InputValue);
+
+		return true;
+	}
+
 #if WITH_EDITOR
 	/**
 	 * Intended to be used with Visit(), this will create a UMaterialExpression in InMaterial, set it with the
@@ -2308,7 +2337,8 @@ bool UsdToUnreal::ConvertMaterial(
 	}
 
 	// Opacity Mode
-	if (GetIntParameterValue(Connectable, UnrealIdentifiers::OpacityMode, 0, ParameterValue))
+	static TMap<FString, float> OpacityModeMap{ {"transparent", 0.f}, {"presence", 1.f} };
+	if (GetTokenAsFloatParameterValue(Connectable, UnrealIdentifiers::OpacityMode, "transparent", OpacityModeMap, ParameterValue))
 	{
 		OutMaterialData.Parameters.Add(TEXT("OpacityMode"), ParameterValue);
 	}

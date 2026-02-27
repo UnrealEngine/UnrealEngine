@@ -1114,6 +1114,7 @@ namespace UE::Interchange::USD
 		UInterchangeMaterialInstanceNode* TwoSidedNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
 		NodeContainer.SetupNode(TwoSidedNode, TwoSidedUid, TwoSidedNodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		TwoSidedNode->SetCustomParent(MaterialNode->GetUniqueID());
+		TwoSidedNode->AddBooleanAttribute(UsdMaterialInstanceFromShaderGraph, true);
 		TwoSidedNode->SetCustomTwoSided(true);
 		return TwoSidedNode;
 	}
