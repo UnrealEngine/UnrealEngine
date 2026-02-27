@@ -48,8 +48,18 @@ class FRegisterComponentContext
 public:
 	using FPrimitiveBatch = TArray<UPrimitiveComponent*, FConcurrentLinearArrayAllocator>;
 
-	FRegisterComponentContext(UWorld* InWorld);
-	~FRegisterComponentContext();
+	ENGINE_API FRegisterComponentContext(UWorld* InWorld);
+	ENGINE_API ~FRegisterComponentContext();
+
+	bool IsInitialized() const
+	{
+		return World != nullptr;
+	}
+	void Initialize(UWorld* InWorld)
+	{
+		checkf(!IsInitialized(), TEXT("Context is already initialized"));
+		World = InWorld;
+	}
 
 	FRegisterComponentContext& SetIncrementalUpdateTimeout(const UE::FTimeout& InTimeout);
 	FRegisterComponentContext& SetIncrementalUpdateAddPrimitiveBatchSize(int32 Value);
@@ -68,12 +78,12 @@ public:
 	UE_DEPRECATED(5.5, "This function is not used anymore")
 	int32 Count() const { return AddPrimitiveBatches.Num(); }
 
-	void Process();
+	ENGINE_API void Process();
 
 private:
 	bool OnIncrementalRegisterComponentsDone();
 
-	UWorld* World;
+	UWorld* World = nullptr;
 	UE::FTimeout Timeout;
 	int32	IncrementalUpdateAddPrimitiveBatchSize;
 	int32	IncrementalUpdateNumComponentsToUpdate;

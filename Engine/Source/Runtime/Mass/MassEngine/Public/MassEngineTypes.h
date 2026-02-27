@@ -11,4 +11,17 @@ namespace UE::Mass::Signals
 {
 	const FName TransformChanged = FName(TEXT("TransformChanged"));
 	const FName MeshChanged = FName(TEXT("MeshChanged"));
+	const FName MeshVisualPropertyChanged = FName(TEXT("MeshVisualPropertyChanged"));
+	const FName RenderStateDirty = FName(TEXT("RenderStateDirty"));
+	
+#if WITH_EDITOR
+	const FName SelectionChanged = FName(TEXT("SelectionChanged"));
+	const FName LevelEditingStateChanged = FName(TEXT("LevelEditingStateChanged"));
+#endif // WITH_EDITOR
+}
+
+namespace UE::Mass::ProcessorGroupNames
+{
+	const FName SetupRenderState = FName(TEXT("SetupRenderState"));
+	const FName CreateRenderState = FName(TEXT("CreateRenderState"));
 }

@@ -19,8 +19,19 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"MassEntity",
 					"MassSignals",
+					"RenderCore",
+					"RHI",
 				}
 			);
+
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new [] {
+						"UnrealEd",
+					}
+				);
+			}
 		}
 	}
 }

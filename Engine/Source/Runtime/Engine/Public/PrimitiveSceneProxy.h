@@ -346,12 +346,12 @@ public:
 	/**
 	 * Force the proxy to render as though it is selected. Shows outlines and overlays.
 	 */
-	void SetSelectionOverride_GameThread(bool bForceSelection);
+	ENGINE_API void SetSelectionOverride_GameThread(bool bForceSelection);
 	
 	/**
 	 * Enqueue updated selection outline color for the render thread to use.
 	 */
-	void SetSelectionOutlineColorIndex_GameThread(uint8 ColorIndex);
+	ENGINE_API void SetSelectionOutlineColorIndex_GameThread(uint8 ColorIndex);
 
 	/**
 	 * Enqueue updated overlay color for the render thread to use.
