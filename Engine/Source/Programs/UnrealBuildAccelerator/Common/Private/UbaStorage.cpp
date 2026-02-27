@@ -39,6 +39,7 @@ namespace uba
 			return;
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsString(rootDir, TC("RootDir"));
+		table.GetValueAsBool(writeToDisk, TC("WriteToDisk"));
 		table.GetValueAsBool(asyncUnmapViewOfFile, TC("AsyncUnmapViewOfFile"));
 		table.GetValueAsU64(casCapacityBytes, TC("CasCapacityBytes"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
@@ -1076,12 +1077,12 @@ namespace uba
 
 		m_rootDir.Append(TCV("cas")).EnsureEndsWithSlash();
 
-		m_casDataBuffer.Init(TC("CasData"), 32ull*1024*1024*1024, 1ull*1024*1024);
-
 		m_casCompressor = info.casCompressor;
 		m_casCompressionLevel = info.casCompressionLevel;
 
 		m_sharedMemory.Init(info.sharedMemoryCapacity, info.sharedMemoryCommitSize, info.sharedMemoryTempFile, info.sharedMemoryTempFileSparse);
+
+		m_casDataBuffer.Init(TC("CasData"), 32ull*1024*1024*1024, 1ull*1024*1024);
 	}
 
 	StorageImpl::~StorageImpl()
@@ -1734,7 +1735,7 @@ namespace uba
 		return res;
 	}
 
-	bool StorageImpl::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
+	bool StorageImpl::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, bool createIndependentMapping, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
 	{
 		UBA_ASSERT(false);
 		return false;

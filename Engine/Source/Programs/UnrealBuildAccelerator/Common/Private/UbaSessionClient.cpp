@@ -269,7 +269,7 @@ namespace uba
 		//	storeUncompressed = !IsCompressed(casKey);
 
 		Storage::RetrieveResult result;
-		bool res = m_storage.RetrieveCasFile(result, tempKey, keyHint, hint, nullptr, 1, allowProxy);
+		bool res = m_storage.RetrieveCasFile(result, tempKey, keyHint, hint, nullptr, false, 1, allowProxy);
 		outNewKey = result.casKey;
 		outSize = result.size;
 		return res;
@@ -669,10 +669,13 @@ namespace uba
 					SCOPED_FUTEX(entry.lock, entryCs);
 					ts.Leave();
 
+					bool canBeFreed = true; // For now this code path is really only used for one thing (stage compression on console target)
+
 					if (entry.handled)
 					{
 						if (!entry.success)
 							return false;
+						UBA_ASSERT(canBeFreed == entry.canBeFreed);
 					}
 					else
 					{
@@ -681,12 +684,21 @@ namespace uba
 						entry.handled = true;
 						Storage::RetrieveResult result;
 						bool allowProxy = rules.AllowStorageProxy(fileName);
-						if (!m_storage.RetrieveCasFile(result, casKey, fileNameKey, fileName.data, &m_fileMappingBuffer, memoryMapAlignment, allowProxy))
+						if (!m_storage.RetrieveCasFile(result, casKey, fileNameKey, fileName.data, &m_fileMappingBuffer, canBeFreed, memoryMapAlignment, allowProxy))
 							return m_logger.Error(TC("Error retrieving cas entry %s (%s) (2)"), CasKeyString(casKey).str, fileName.data);
 						entry.success = true;
 						entry.contentSize = result.size;
 						entry.memoryHandle = result.view.handle;
 						entry.memoryOffset = result.view.offset;
+						entry.canBeFreed = canBeFreed;
+					}
+
+					if (canBeFreed)
+					{
+						ProcessImpl::UsedFileMapping usedFileMapping { true };
+						SCOPED_FUTEX(process.m_usedFileMappingsLock, lock);
+						if (process.m_usedFileMappings.insert({fileNameKey, usedFileMapping}).second)
+							++entry.refCount;
 					}
 
 					fileSize = entry.contentSize;
@@ -1574,6 +1586,10 @@ namespace uba
 				CasKey knownInputKey = reader.ReadCasKey();
 				u32 mappingAlignment = reader.ReadU32();
 				bool allowProxy = reader.ReadBool();
+
+				if (!m_useStorage) // If storage is not used these will just be downloaded and forgotten since there is no tracking
+					continue;
+
 				bool storeUncompressed = !m_allowMemoryMaps || mappingAlignment == 0;
 				if (storeUncompressed)
 					knownInputKey = AsCompressed(knownInputKey, false);
@@ -1582,7 +1598,7 @@ namespace uba
 					{
 						TrackWorkScope tws(m_client, StringBuffer<>().Appendf(TC("KnownInput")), ColorWork);
 						Storage::RetrieveResult result;
-						bool res = m_storage.RetrieveCasFile(result, knownInputKey, knownFile, TC("KnownInput"), nullptr, 1, allowProxy);
+						bool res = m_storage.RetrieveCasFile(result, knownInputKey, knownFile, TC("KnownInput"), nullptr, false, 1, allowProxy);
 						(void)res;
 					}, 1, TC("KnownInput"));
 			}
@@ -2002,6 +2018,12 @@ namespace uba
 				rec.isKilled = true;
 				SendReturnProcess(rec.handle.GetId(), reason);
 				++m_stats.killCount;
+
+				// We must always wait for cancelled processes to really finish since we might get new processes from host
+				// which depend on this process and then outputs might collide.
+				lock.Leave();
+				if (!rec.handle.WaitForExit(60*1000))
+					m_logger.Warning(TC("Timed out waiting for killed process to exit"));
 				return true;
 			};
 
@@ -2108,11 +2130,6 @@ namespace uba
 						if (rec.handle.GetId() != cancelled)
 							continue;
 						TryKill(rec, TC("Killed by server"));
-
-						// We must always wait for cancelled processes to really finish since we might get new processes from host
-						// which depend on this process and then outputs might collide.
-						if (!rec.handle.WaitForExit(60*1000))
-							m_logger.Error(TC("Failed to wait for killed process to exit"));
 					}
 				}
 
@@ -3107,7 +3124,10 @@ namespace uba
 		// send and recv are swapped on purpose because that is how visualizer is visualizing 
 		m_trace.SessionUpdate(0, 0, send, recv, m_lastPing, m_memAvail, m_memTotal, m_cpuUsage);
 
-		//m_sharedMemory.TraceStats(m_trace, 30);
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		m_sharedMemory.TraceStats(m_trace, 30);
+		#endif
+
 		//m_fileMappingBuffer.TraceStatus(m_trace, 20, TC("Session"), 1);
 		//m_storage.TraceUpdate(m_trace, 300);
 	}

@@ -213,7 +213,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageClient::RetrieveCasFile(RetrieveResult& out, const CasKey& casKeyTmp, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
+	bool StorageClient::RetrieveCasFile(RetrieveResult& out, const CasKey& casKeyTmp, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, bool createIndependentMapping, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
 	{
 		CasKey casKey = casKeyTmp;
 
@@ -578,7 +578,7 @@ namespace uba
 						UBA_ASSERT(!writeMem || mappedView.size == sizeOnDisk);
 						if (!writeMem)
 						{
-							mappedView = mappingBuffer->AllocAndMapView(sizeOnDisk, memoryMapAlignment, hint);
+							mappedView = mappingBuffer->AllocAndMapView(sizeOnDisk, memoryMapAlignment, hint, createIndependentMapping);
 							writeMem = mappedView.memory;
 							if (!writeMem)
 								return false;

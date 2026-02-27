@@ -857,6 +857,8 @@ namespace uba
 				continue;
 			if (p.m_parentProcess) // Only get root processes
 				continue;
+			if (p.IsCancelled()) // Already cancelled
+				continue;
 			if (p.WaitForExit(0)) // Process already exited, let it finish its work
 				continue;
 
@@ -1533,7 +1535,7 @@ namespace uba
 		CasKey casKey = reader.ReadCasKey();
 
 		Storage::RetrieveResult res;
-		bool success = m_storage.RetrieveCasFile(res, casKey, file.destinationKey, file.destination.c_str(), nullptr, 1, true, clientId);
+		bool success = m_storage.RetrieveCasFile(res, casKey, file.destinationKey, file.destination.c_str(), nullptr, false, 1, true, clientId);
 		auto writeResponse = MakeGuard([&]() { writer.WriteBool(success); });
 
 		if (!success)
