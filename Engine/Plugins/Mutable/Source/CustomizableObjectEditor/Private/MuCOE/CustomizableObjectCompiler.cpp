@@ -1040,19 +1040,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		}
 
 		ModelResources->NumLODs = GenerationContext.NumLODs;
-
-		if (GenerationContext.bEnableLODStreaming)
-		{
-			ModelResources->NumStreamingLODs = GenerationContext.NumMaxLODsToStream;
-		}
-		else
-		{
-			for (TTuple<UE::Mutable::Private::FComponentId, uint8>& Pair : ModelResources->NumStreamingLODs)
-			{
-				Pair.Value = 0;
-			}
-		}
-
+		ModelResources->NumStreamingLODs = GenerationContext.NumMaxLODsToStream;
 		ModelResources->FirstLODs = GenerationContext.FirstLODAvailable;
 		
 		ModelResources->ParticipatingObjects = MoveTemp(ParticipatingObjects);

@@ -3415,7 +3415,7 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 					bSuccess = NewAssetUserData->Merge(Pair.Value[Index]);
 					if (!bSuccess)
 					{
-						UE_LOGF(LogMutable, Error, "Unable to merge Asset User Data %ls", *Pair.Key->GetName());
+						//UE_LOGF(LogMutable, Error, "Unable to merge Asset User Data %ls", *Pair.Key->GetName());
 						break;
 					}
 				}

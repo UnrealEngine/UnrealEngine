@@ -454,25 +454,21 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 
 	FirstLODAvailable = FMath::Clamp(FirstLODAvailable, 0, NumLODs - 1);
 
-	uint8 NumMaxLODsToStream = MAX_MESH_LOD_COUNT;
+	uint8 NumMaxLODsToStream = 0;
 
 	// Find the streaming settings for the target platform
 	if (LODSettings.bOverrideLODStreamingSettings)
 	{
-		GenerationContext.bEnableLODStreaming = LODSettings.bEnableLODStreaming.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName());
-		NumMaxLODsToStream = LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName());
-	}
-	else
-	{
-		for (int32 MeshIndex = 0; MeshIndex < GenerationContext.CompilationContext->ComponentInfos.Num(); ++MeshIndex)
+		if (LODSettings.bEnableLODStreaming.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName()))
 		{
-			RefSkeletalMesh = GenerationContext.CompilationContext->ComponentInfos[MeshIndex].RefSkeletalMesh.Get();
-			check(RefSkeletalMesh);
-
-			GenerationContext.bEnableLODStreaming = GenerationContext.bEnableLODStreaming &&
-				RefSkeletalMesh->GetEnableLODStreaming(GenerationContext.CompilationContext->Options.TargetPlatform);
-
-			NumMaxLODsToStream = FMath::Min(NumMaxLODsToStream, static_cast<uint8>(RefSkeletalMesh->GetMaxNumStreamedLODs(GenerationContext.CompilationContext->Options.TargetPlatform)));
+			NumMaxLODsToStream = LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName());
+		}
+	}
+	else if(Node.ReferenceSkeletalMesh)
+	{
+		if (RefSkeletalMesh->GetEnableLODStreaming(GenerationContext.CompilationContext->Options.TargetPlatform))
+		{
+			NumMaxLODsToStream = static_cast<uint8>(RefSkeletalMesh->GetMaxNumStreamedLODs(GenerationContext.CompilationContext->Options.TargetPlatform));
 		}
 	}
 

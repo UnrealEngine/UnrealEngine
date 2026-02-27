@@ -4236,7 +4236,7 @@ bool IsStreamingEnabled(const UCustomizableObject& Object, const int32 State)
 
 	const bool bStateAllowsStreaming = StateData ? !StateData->bDisableMeshStreaming : true;
 
-	return ((Object.bEnableMeshStreaming && bStateAllowsStreaming) || bForceStreamMeshLODs) &&
+	return (bStateAllowsStreaming || bForceStreamMeshLODs) &&
 		bStreamMeshLODs &&
 		IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh);
 }

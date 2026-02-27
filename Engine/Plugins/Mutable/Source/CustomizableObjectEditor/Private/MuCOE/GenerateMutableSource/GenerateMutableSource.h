@@ -844,8 +844,6 @@ struct FMutableGraphGenerationContext
 	
 	TMap<UE::Mutable::Private::FComponentId, uint8> NumMaxLODsToStream;
 
-	bool bEnableLODStreaming = true;
-
 	bool bPartialCompilation = false;
 	
 	// Based on the last object visited.
