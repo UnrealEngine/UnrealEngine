@@ -621,15 +621,27 @@ namespace UE
 				const bool bIsRootNode = Node == SDKScene->GetRootNode();
 
 				UInterchangeSceneNode* UnrealNode;
-				bool bIsNodeContainJointAttribute = false;
-				const int32 AttributeCount = Node->GetNodeAttributeCount();
 
 				bool bIsJoint = false;
+				bool bIsNodeContainJointAttribute = false;
+				
+				const FString NodeName = Parser.GetFbxHelper()->GetFbxObjectName(Node);
+				const FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
+				const FString ParentNodeUid = UnrealParentNode ? UnrealParentNode->GetUniqueID() : TEXT("");
+
+				const bool bNodeUnderCommonRootJoint = IsNodeUnderCommonJointRootNode(Node, CommonJointRootNodes);
+
+				const int32 AttributeCount = Node->GetNodeAttributeCount();
 
 				// We need to know in advance if we have to create a UInterchangeSceneNode or UInterchangeJointNode.
 				for (int32 AttributeIndex = 0; AttributeIndex < AttributeCount; ++AttributeIndex)
 				{
 					FbxNodeAttribute* NodeAttribute = Node->GetNodeAttributeByIndex(AttributeIndex);
+
+					if (!NodeAttribute)
+					{
+						continue;
+					}
 
 					if (NodeAttribute->GetAttributeType() == FbxNodeAttribute::eSkeleton)
 					{
@@ -639,19 +651,11 @@ namespace UE
 					}
 					else
 					{
-						const bool bNodeUnderCommonRootJoint = IsNodeUnderCommonJointRootNode(Node, CommonJointRootNodes);
-
 						if (NodeAttribute->GetAttributeType() == FbxNodeAttribute::eNull && bNodeUnderCommonRootJoint)
 						{
 							// Any eNull under an eSkeleton or equivalent is considered an eSkeleton too
 							bIsJoint = true;
 							bIsNodeContainJointAttribute = true;
-						}
-						else if (ForceJointNodes.Contains(Node) || (!bIsRootNode && bNodeUnderCommonRootJoint))
-						{
-							// Finally, any node that is forced as a bone or that is under an eSkeleton or equivalent (except the RootNode) is considered non-native bones.
-							bIsJoint = true;
-							bIsNodeContainJointAttribute = false;
 						}
 					}
 
@@ -661,9 +665,15 @@ namespace UE
 					}
 				}
 
-				const FString NodeName = Parser.GetFbxHelper()->GetFbxObjectName(Node);
-				const FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
-				const FString ParentNodeUid = UnrealParentNode ? UnrealParentNode->GetUniqueID() : TEXT("");
+				if (!bIsJoint) //Can happen when AttributeCount is 0.
+				{
+					if (ForceJointNodes.Contains(Node) || (!bIsRootNode && bNodeUnderCommonRootJoint))
+					{
+						// Finally, any node that is forced as a bone or that is under an eSkeleton or equivalent (except the RootNode) is considered non-native bones.
+						bIsJoint = true;
+						bIsNodeContainJointAttribute = false;
+					}
+				}
 
 				if (bIsJoint)
 				{

@@ -199,6 +199,11 @@ bool FUfbxParser::LoadFbxFile(const FString& Filename, UInterchangeBaseNodeConta
 		SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey(), ApplicationVersion);
 	}
 
+	// Fbx legacy has a special way to bake the skeletal mesh that do not fit the interchange standard
+	// The interchange skeletal mesh factory will read this to use the proper bake transform so it match legacy behavior.
+	// This fix the issue with blender armature bone skip
+	SourceNode->SetCustomAlignSkeletalMeshInScene(true);
+
 	//Fbx legacy does not allow Scene Root Nodes to be part of the skeletons (to be joints).
 	SourceNode->SetCustomAllowSceneRootAsJoint(false);
 

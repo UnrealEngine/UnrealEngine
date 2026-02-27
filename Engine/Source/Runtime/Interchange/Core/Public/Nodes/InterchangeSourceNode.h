@@ -206,6 +206,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
 	INTERCHANGECORE_API bool SetCustomAllowSceneRootAsJoint(const bool& bAllowSceneRootAsJoint);
 
+
+	/** 
+	* Gets, SkeletalMeshes requires the Scene Transforms to be aligned with the Skeleton. 
+	*	If false then Skeleton and SkeletalMesh should be aligned on Asset level already.
+	*	(prior to the Scene Composition)
+	* For example:
+	*		true:=FBX
+	*		false:=glTF
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool GetCustomAlignSkeletalMeshInScene(bool& AlignSkeletalMeshInScene) const;
+
+	/** Sets, if SkeletalMeshes requires the Scene Transforms to be aligned with the Skeleton. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool SetCustomAlignSkeletalMeshInScene(const bool& AlignSkeletalMeshInScene);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateNumerator);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateDenominator);
@@ -221,6 +237,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SkeletalMeshFrontAxis);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(NaniteTriangleThreshold);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AllowSceneRootAsJoint);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AlignSkeletalMeshInScene);
 
 	// Extra InformationTo show in the Config Panel.
 	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation;

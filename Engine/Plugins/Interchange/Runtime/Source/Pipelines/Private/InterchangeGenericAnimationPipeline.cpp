@@ -33,7 +33,7 @@ namespace UE::Interchange::Private
 {
 	const FString ConvertedFromRigidAnimationPrefixIdentifier = TEXT("\\SkeletalAnimation\\ConvertedFromRigidAnimation\\");
 
-	bool IsTranslatedDataContainOnlyJointAnimation(const UInterchangeBaseNodeContainer* InBaseNodeContainer, bool bConvertStaticsWithMorphTargetsToSkeletals)
+	bool IsTranslatedDataContainOnlyJointAnimation(const UInterchangeBaseNodeContainer* InBaseNodeContainer, bool bConvertStaticsWithMorphTargetsToSkeletals, bool bImportMeshesInBoneHierarchy)
 	{
 		//Its valid to call GetMeshesInformationFromTranslatedData with a null container
 		if (!InBaseNodeContainer)
@@ -49,13 +49,12 @@ namespace UE::Interchange::Private
 			});
 		if (bContainJointAnimation)
 		{
-			//if we have bone animation and no skinned mesh, we want to import animation only.
 			bool bContainSkinnedMeshNode = false;
-			InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeMeshNode>([&bContainSkinnedMeshNode, &bConvertStaticsWithMorphTargetsToSkeletals](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+			InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeMeshNode>([&bContainSkinnedMeshNode, &bConvertStaticsWithMorphTargetsToSkeletals, &bImportMeshesInBoneHierarchy](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
 				{
 					if (!MeshNode->IsMorphTarget())
 					{
-						if (MeshNode->IsSkinnedMesh())
+						if (MeshNode->IsSkinnedMesh() || bImportMeshesInBoneHierarchy)
 						{
 							bContainSkinnedMeshNode = true;
 						}
@@ -212,7 +211,10 @@ void UInterchangeGenericAnimationPipeline::AdjustSettingsForContext(const FInter
 	TArray<FString> HideCategories;
 	if(ContextParams.ContextType == EInterchangePipelineContext::AssetImport)
 	{
-		if(UE::Interchange::Private::IsTranslatedDataContainOnlyJointAnimation(ContextParams.BaseNodeContainer, CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals))
+		if(UE::Interchange::Private::IsTranslatedDataContainOnlyJointAnimation(
+			ContextParams.BaseNodeContainer, 
+			CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals,
+			CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy))
 		{
 			bImportAnimations = true;
 			CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = true;

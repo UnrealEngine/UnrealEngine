@@ -18,6 +18,7 @@
 #include "InterchangeSkeletonHelper.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
 
@@ -231,7 +232,13 @@ FInterchangeMeshLODDataParser<TMeshFactoryType>::FInterchangeMeshLODDataParser(U
 		CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
 	}
 
-	RootJointParentGlobalInverseMatrix.SetIdentity();
+	bAlignSkeletalMeshInScene = false;
+	if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(&BaseNodeContainer))
+	{
+		SourceNode->GetCustomAlignSkeletalMeshInScene(bAlignSkeletalMeshInScene);
+	}
+
+	RootJointParentUidAndGlobalInverseMatrix.Reset();
 	if (InRootJointNodeUid.Len())
 	{
 		if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(BaseNodeContainer.GetNode(InRootJointNodeUid)))
@@ -241,7 +248,7 @@ FInterchangeMeshLODDataParser<TMeshFactoryType>::FInterchangeMeshLODDataParser(U
 				FTransform RootJointParentGlobalTransform;
 				RootJointParentNode->GetCustomGlobalTransform(&BaseNodeContainer, GlobalOffsetTransform, RootJointParentGlobalTransform);
 
-				RootJointParentGlobalInverseMatrix = RootJointParentGlobalTransform.ToMatrixWithScale().Inverse();
+				RootJointParentUidAndGlobalInverseMatrix = TPair<FString, FMatrix>(RootJointNode->GetParentUid(), RootJointParentGlobalTransform.ToMatrixWithScale().Inverse());
 			}
 		}
 		else
@@ -353,7 +360,8 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessCollision(const FSt
         {
             FTransform RenderLocalToGlobal = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(&BaseNodeContainer, RenderSceneNode,
                 true, true, //Collisions are always baking global transforms
-                GlobalOffsetTransform, bUseTimeZeroAsBindPose, RootJointParentGlobalInverseMatrix);
+                GlobalOffsetTransform, bUseTimeZeroAsBindPose, 
+				RootJointParentUidAndGlobalInverseMatrix, bCreatingSkeletalMesh, bAlignSkeletalMeshInScene);
 
             // We want to ultimately produce "TransformToBake = CompleteTransform * RenderLocalToGlobal.Inverse();"
             TransformToBake = CompleteTransform * RenderLocalToGlobal.Inverse();
@@ -416,9 +424,8 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessCollision(const FSt
 //	- UInterchangeGeometryCacheNode(which inherits from UInterchangeMeshNode, so can be handled in the same branch as UInterchangeMeshNode)
 //	- UInterchangeInstancedStaticMeshComponentNode
 //  - UInterchangeMeshBundleNode
-//CompleteTransform includes Pivot, Geometric, and GloblaTransforms and if it comes from a LODContainerNode/MeshBundle it includes MeshTransform.
 template <class TMeshFactoryType>
-void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterchangeBaseNode* BaseNode, const FTransform& CompleteTransform, const FTransform& GeometricTransform, const FString& SceneNodeName, const int32 LODIndex, bool bProcessAsSubMesh, bool bProcessAsCollision)
+void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterchangeBaseNode* BaseNode, const FTransform& MeshTransform, const UInterchangeSceneNode* CurrentTransformNode, const int32 LODIndex, bool bProcessAsSubMesh, bool bProcessAsCollision)
 {
 	if (!BaseNode)
 	{
@@ -436,6 +443,20 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 		const FString MeshNodeUid = MeshNode->GetUniqueID();
 
 		MeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
+
+		FTransform CompleteTransformOfCurrentTransformNode = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(&BaseNodeContainer, CurrentTransformNode,
+			bBakeMeshes || bProcessAsCollision, bBakePivotMeshes || bProcessAsCollision, //Collisions are always baking global transforms
+			GlobalOffsetTransform, bUseTimeZeroAsBindPose, 
+			RootJointParentUidAndGlobalInverseMatrix, bCreatingSkeletalMesh, bAlignSkeletalMeshInScene);
+		FTransform CompleteTransform = MeshTransform * CompleteTransformOfCurrentTransformNode;
+
+		FString SceneNodeName = TEXT("");
+		FTransform GeometricTransform = FTransform::Identity;
+		if (CurrentTransformNode)
+		{
+			CurrentTransformNode->GetCustomGeometricTransform(GeometricTransform);
+			SceneNodeName = CurrentTransformNode->GetDisplayLabel();
+		}
 
 		auto AddLODMeshData = [this, &CompleteTransform, &GeometricTransform, &LODIndex, &SceneNodeName, &MeshNodeUid]()
 			{
@@ -521,14 +542,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 		FString AssetInstanceUid;
 		if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
 		{
-			FTransform OverrideSceneNodeCompleteTransform = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(&BaseNodeContainer, SceneNode, 
-                bBakeMeshes || bProcessAsCollision, bBakePivotMeshes || bProcessAsCollision, //Collisions are always baking global transforms
-                GlobalOffsetTransform, bUseTimeZeroAsBindPose, RootJointParentGlobalInverseMatrix);
-
-			FTransform GeometricTransformFromSceneNode;
-			SceneNode->GetCustomGeometricTransform(GeometricTransformFromSceneNode);
-
-			ProcessNode(BaseNodeContainer.GetNode(AssetInstanceUid), OverrideSceneNodeCompleteTransform, GeometricTransformFromSceneNode, SceneNode->GetDisplayLabel(), LODIndex, bProcessAsSubMesh, bProcessAsCollision);
+			ProcessNode(BaseNodeContainer.GetNode(AssetInstanceUid), FTransform::Identity, SceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 		}
 
 		//#interchange_LODRefactor_Note: Technically based on old implementation we should be calling GetSlotMaterialDependencies on the SceneNode if the AssetInstanceUid does not pan out.
@@ -555,7 +569,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 		{
 			for (const FInterchangeLODMeshData& NodeUidTransformsPair : LODMeshesPerLODIndex.Value)
 			{
-				ProcessNode(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid), NodeUidTransformsPair.Transform * CompleteTransform, GeometricTransform, SceneNodeName, LODMeshesPerLODIndex.Key, true, bProcessAsCollision);
+				ProcessNode(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid), NodeUidTransformsPair.Transform, CurrentTransformNode, LODMeshesPerLODIndex.Key, true, bProcessAsCollision);
 			}
 		}
 
@@ -573,13 +587,6 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			{
 				if (const UInterchangeBaseNode* AssetBaseNode = BaseNodeContainer.GetNode(AssetInstanceUid))
 				{
-					FTransform OverrideSceneNodeCompleteTransform = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(&BaseNodeContainer, ISMSceneNode, 
-                        bBakeMeshes || bProcessAsCollision, bBakePivotMeshes || bProcessAsCollision, //Collisions are always baking global transforms
-                        GlobalOffsetTransform, bUseTimeZeroAsBindPose, RootJointParentGlobalInverseMatrix);
-
-					FTransform GeometricTransformFromSceneNode;
-					ISMSceneNode->GetCustomGeometricTransform(GeometricTransformFromSceneNode);
-
 					if (bBakeMeshes)
 					{
 						//In this case we want to add all instances to the LODDataNode
@@ -588,14 +595,14 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 
 						for (const FTransform& InstanceTransform : InstanceTransforms)
 						{
-							ProcessNode(AssetBaseNode, InstanceTransform * OverrideSceneNodeCompleteTransform, GeometricTransformFromSceneNode, SceneNodeName, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
+							ProcessNode(AssetBaseNode, InstanceTransform, ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 						}
 					}
 					else
 					{
 						//bBakeMeshes := false, we don't bake the instances, we only use the single occurance
 						// => Primary use case is Level import, in which case the instances will be appled to the Instanced Static Mesh Component.
-						ProcessNode(AssetBaseNode, OverrideSceneNodeCompleteTransform, GeometricTransformFromSceneNode, SceneNodeName, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
+						ProcessNode(AssetBaseNode, FTransform::Identity, ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 					}
 				}
 			}
@@ -619,7 +626,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			{
 				for (const FTransform& Transform : Pair.Value)
 				{
-					ProcessNode(MeshBaseNode, Transform * CompleteTransform, GeometricTransform, SceneNodeName, LODIndex, true, bProcessAsCollision);
+					ProcessNode(MeshBaseNode, Transform, CurrentTransformNode, LODIndex, true, bProcessAsCollision);
 				}
 			}
 			
@@ -751,8 +758,8 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 	for (const FString& NodeUid : RenderNodeUids)
 	{
 		ProcessNode(BaseNodeContainer.GetNode(NodeUid), 
-            FTransform::Identity/*CompleteMeshTransform*/, FTransform::Identity/*GeometricTransform*/, 
-            TEXT("") /*SceneNodeName*/, InitialLODIndex,
+            FTransform::Identity/*MeshTransform*/, nullptr /*CurrentNodeTransform*/,
+			InitialLODIndex,
             false /*bProcessAsSubmesh*/, false/*bProcessAsCollision*/);
 	}
 
@@ -761,8 +768,8 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 		for (const FString& NodeUid : CollisionMeshUidsToProcess)
 		{
 			ProcessNode(BaseNodeContainer.GetNode(NodeUid),
-				FTransform::Identity /*CompleteMeshTransform*/, FTransform::Identity /*GeometricTransform*/,
-				TEXT("") /*SceneNodeName*/, InitialLODIndex,
+				FTransform::Identity /*MeshTransform*/, nullptr /*CurrentNodeTransform*/,
+				InitialLODIndex,
 				false /*bProcessAsSubmesh*/, true/*bProcessAsCollision*/);
 		}
 	}
@@ -781,8 +788,8 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 			}
 
 			ProcessNode(BaseNodeContainer.GetNode(NodeUid),
-				FTransform::Identity /*CompleteMeshTransform*/, FTransform::Identity /*GeometricTransform*/,
-				TEXT("") /*SceneNodeName*/, InitialLODIndex,
+				FTransform::Identity /*MeshTransform*/, nullptr /*CurrentNodeTransform*/,
+				InitialLODIndex,
 				false /*bProcessAsSubmesh*/, false/*bProcessAsCollision*/);
 		}
 	}

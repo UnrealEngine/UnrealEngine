@@ -79,6 +79,7 @@ struct FInterchangeMeshGeometry
 
 	FInterchangeMeshGeometry()
 		: BaseNode(nullptr)
+		, bIsReferencedBySkeleton(false)
 		, bIsMorphTarget(false)
 		, bIsSkinnedMesh(false)
 		, bHasMorphTargetDependencies(false)
@@ -107,6 +108,11 @@ struct FInterchangeMeshGeometry
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
 	TArray<FString> AttachedSocketUids;
 
+	/*
+	* Indicates that at least 1 of the Instancing Node Uids is a Joint (aka part of a skeleton) or not.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
+	bool bIsReferencedBySkeleton;
 
 	void SetupMeshGeometry(const UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeBaseNode* InBaseNode);
 

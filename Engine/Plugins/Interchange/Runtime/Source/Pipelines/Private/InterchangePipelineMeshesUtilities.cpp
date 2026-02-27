@@ -153,69 +153,6 @@ namespace UE::Private::InterchangeMeshPipeline
 			}
 		}
 	}
-
-	void CollectAllChildren(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString SceneNodeUids, TArray<FString>& AllChildrenUids)
-	{
-		AllChildrenUids.Add(SceneNodeUids);
-		TArray<FString> ChildrenUids = BaseNodeContainer->GetNodeChildrenUids(SceneNodeUids);
-		for (const FString& ChildUid : ChildrenUids)
-		{
-			CollectAllChildren(BaseNodeContainer, ChildUid, AllChildrenUids);
-		}
-	}
-
-	bool IsSceneNodeNestedInSkeleton(UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode)
-	{
-		auto IsJointHookToDeformer = [&BaseNodeContainer](const FString JointNodeUid)->bool
-		{
-			TArray<FString> AllChildrenUids;
-			CollectAllChildren(BaseNodeContainer, JointNodeUid, AllChildrenUids);
-			bool bResult = false;
-			BaseNodeContainer->BreakableIterateNodesOfType<UInterchangeMeshNode>([&AllChildrenUids, &bResult](const FString& MeshUid, UInterchangeMeshNode* MeshNode)
-			{
-				if (MeshNode->IsSkinnedMesh())
-				{
-					TArray<FString> SkeletonDependencies;
-					MeshNode->GetSkeletonDependencies(SkeletonDependencies);
-					for (const FString& MeshJointUid : SkeletonDependencies)
-					{
-						if (AllChildrenUids.Contains(MeshJointUid))
-						{
-							bResult = true;
-							return true;
-						}
-					}
-				}
-				return false;
-			});
-
-			return bResult;
-		};
-
-		if (SceneNode->IsA(UInterchangeJointNode::StaticClass()))
-		{
-			if(IsJointHookToDeformer(SceneNode->GetUniqueID()))
-			{
-				return true;
-			}
-		}
-		FString ParentUid = SceneNode->GetParentUid();
-		const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid));
-		while (ParentNode)
-		{
-			if (ParentNode->IsA(UInterchangeJointNode::StaticClass()))
-			{
-				if (IsJointHookToDeformer(ParentNode->GetUniqueID()))
-				{
-					return true;
-				}
-			}
-			ParentUid = ParentNode->GetParentUid();
-			ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid));
-		}
-		return false;
-	}
-
 }
 
 static bool IsSceneNodeASocket(const UInterchangeSceneNode* SceneNode)
@@ -436,13 +373,11 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshInstance(const FI
 	}
 	else if (bImportMeshesInBoneHierarchy)
 	{
-		if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(MeshInstance.InstancingNode))
+		if (const UInterchangeJointNode* SceneNode = Cast<const UInterchangeJointNode>(MeshInstance.InstancingNode))
 		{
-			if (UE::Private::InterchangeMeshPipeline::IsSceneNodeNestedInSkeleton(BaseNodeContainer, SceneNode))
-			{
-				bOutIsStaticMeshNestedInSkeleton = true;
-				return true;
-			}
+			//If current Instancing Node is a JointNode then it is part of a Skeleton.
+			bOutIsStaticMeshNestedInSkeleton = true;
+			return true;
 		}
 	}
 	return false;
@@ -471,7 +406,23 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshGeometry(const FInt
 	{
 		return false;
 	}
-	return !MeshGeometry.BaseNode->IsA<UInterchangeGeometryCacheNode>() && !IsSkeletalMeshGeometry(MeshGeometry);
+
+	if (MeshGeometry.BaseNode->IsA<UInterchangeGeometryCacheNode>())
+	{
+		return false;
+	}
+
+	if (bConvertSkeletalMeshToStaticMesh)
+	{
+		return true;
+	}
+
+	if (bImportMeshesInBoneHierarchy && MeshGeometry.bIsReferencedBySkeleton)
+	{
+		return false;
+	}
+
+	return !IsSkeletalMeshGeometry(MeshGeometry);
 }
 
 bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry)
@@ -566,9 +517,17 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 				SceneNode->GetCustomActorVisibility(bIsVisible);
 			}
 
+			bool bIsNestedIntoSkeleton = false;
+			if (const UInterchangeJointNode* JointNode = Cast<const UInterchangeJointNode>(BaseNode))
+			{
+				bIsNestedIntoSkeleton = true;
+			}
+
 			if (AssetNode && (AssetNode->IsA<UInterchangeMeshNode>() || AssetNode->IsA<UInterchangeMeshLODContainerNode>()))
 			{
 				FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->MeshGeometriesPerMeshUid.FindChecked(AssetUid);
+				MeshGeometry.UidsOfInstancingNodes.Add(NodeUid);
+				MeshGeometry.bIsReferencedBySkeleton |= bIsNestedIntoSkeleton;
 
 				const UInterchangeBaseNode* BaseParentNode = BaseNodeContainer->GetNode(BaseNode->GetParentUid());
 
@@ -576,7 +535,6 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 				{
 					FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->MeshInstancesPerMeshInstanceUid.FindOrAdd(NodeUid);
 					MeshInstance.InstancingNode = BaseNode;
-					MeshGeometry.UidsOfInstancingNodes.Add(NodeUid);
 					MeshInstance.ReferencingMeshGeometryUids.Add(AssetUid);
 					MeshInstance.bReferenceSkinnedMesh = false;
 					MeshInstance.bReferenceMorphTarget = false;
@@ -588,7 +546,6 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 				{
 					FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->MeshInstancesPerMeshInstanceUid.FindOrAdd(NodeUid);
 					MeshInstance.InstancingNode = BaseNode;
-					MeshGeometry.UidsOfInstancingNodes.Add(NodeUid);
 					MeshInstance.ReferencingMeshGeometryUids.Add(AssetUid);
 					MeshInstance.bReferenceSkinnedMesh |= MeshGeometry.IsSkinnedMesh();
 					MeshInstance.bReferenceMorphTarget |= MeshGeometry.IsMorphTarget();
@@ -616,6 +573,7 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 				{
 					FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->MeshGeometriesPerMeshUid.FindChecked(ReferenceMeshNodeUid);
 					MeshGeometry.UidsOfInstancingNodes.Add(NodeUid);
+					MeshGeometry.bIsReferencedBySkeleton |= bIsNestedIntoSkeleton;
 				}
 
 				MeshInstance.ReferencingMeshGeometryUids.Add(AssetUid);

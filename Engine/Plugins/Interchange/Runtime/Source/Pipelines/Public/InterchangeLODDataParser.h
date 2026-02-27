@@ -9,6 +9,7 @@ class UInterchangeBaseNode;
 class UInterchangeBaseNodeContainer;
 class UInterchangeGenericMeshPipeline;
 class UInterchangePipelineMeshesUtilities;
+class UInterchangeSceneNode;
 class UInterchangeStaticMeshFactoryNode;
 class UInterchangeStaticMeshLodDataNode;
 class UInterchangeSkeletalMeshLodDataNode;
@@ -57,9 +58,20 @@ private:
 	TSet<FString> UniqueMeshUids; /*All MeshUids processed (including all LODs).*/
 	TMap<int32, int32> OriginalToCompactLODIndexMap;
 
-	FMatrix RootJointParentGlobalInverseMatrix; //Used for calculating skeletalMesh(JointNode instantiating a mesh)'s relative transform to RootJoineNode's parent (aka Skeleton Transform).
-												//This is needed, because GetTimeZeroGlobalTransform/GetBindPoseGlobalTransform on SceneNodes fallback onto LocalTransforms if BindPose/T0 is not present.
-												//Inherently this means that we get the Transforms relative to the Root SceneNode, regardless if they are Joint or not.
+	/**
+	* Used for calculating skeletalMesh's relative transform to RootJoineNode's parent (aka Skeleton Transform).
+	* This is needed, because GetTimeZeroGlobalTransform/GetBindPoseGlobalTransform on SceneNodes fallback onto LocalTransforms, if BindPose/T0 is not present.
+	* Inherently this means that we get the Transform's relative to the Root SceneNode, regardless if they are Joint or not,
+	*	To fix for this behavior we apply the RootJoint's Parent's Global Transform inverse when BakeMesh==false, to acquire 'SkeletonTransform'.
+	*	   (See @UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform)
+	*	If it is not set, the CalculateCompleteScenNodeTransform will try to identify the RootJoint's ParentNode and acquire described transform for application in there.
+	*	   (Based on Parent hierarchy and UInterchangeJointNode classification)
+	* The FString is the RootJointParent's UID, this is used for identifying, if the the instancing Node is part of the child tree/hierarchy of the RootJointParent.
+	*	(See @UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform)
+	*/
+	TOptional<TPair<FString, FMatrix>> RootJointParentUidAndGlobalInverseMatrix;
+	bool bCreatingSkeletalMesh = !std::is_same_v<TMeshFactoryType, UInterchangeStaticMeshFactoryNode>;
+	bool bAlignSkeletalMeshInScene;
 
 	TArray<FString> AllNodeUids; //Used for collission processing, combination of NodeUids and CollisionNodeUids
 
@@ -96,9 +108,8 @@ private:
 	/*
 	* bProcessAsSubMesh:= such as Mesh of a MeshLODContainerNode/MeshBundle/ISMComponentNode
 	*						we track these, as the ones flagged as sub mesh do not need to be configured via TargetNodes and the AssemblyParts do not need to be set either.
-	* GeometricTransform:= tracked for re-skinning to T0 calculations.
 	*/
-	void ProcessNode(const UInterchangeBaseNode* BaseNode, const FTransform& CompleteTransform, const FTransform& GeometricTransform, const FString& SceneNodeName, const int32 LODIndex, bool bProcessAsSubMesh, bool bProcessAsCollision);
+	void ProcessNode(const UInterchangeBaseNode* BaseNode, const FTransform& MeshTransform, const UInterchangeSceneNode* CurrentTransformNode, const int32 LODIndex, bool bProcessAsSubMesh, bool bProcessAsCollision);
 
 	//Parses All nodes to identify used LODIndices, sets up OriginalToCompactLODIndexMap, and creates all MeshLodDataNodes.
 	void PreProcess(const TArray<FString>& NodeUids);
