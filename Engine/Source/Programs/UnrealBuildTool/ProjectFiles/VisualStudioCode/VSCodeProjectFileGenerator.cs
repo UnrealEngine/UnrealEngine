@@ -1427,23 +1427,33 @@ namespace UnrealBuildTool
 					if (Target.TargetRules is not null)
 					{ 
 						Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = GenerateSourceMap(Target.TargetRules, BuildProduct.UProjectFile);
-						if (SourceFileMap.Any())
+						if (SourceFileMap.Count != 0)
 						{
-							OutFile.BeginObject("sourceFileMap");
-							{
-								foreach (KeyValuePair<DirectoryReference, DirectoryReference> entry in SourceFileMap)
-								{
-									OutFile.AddField(
-										MakeUnquotedPathString(entry.Key, EPathType.Absolute),
-										MakeUnquotedPathString(entry.Value, EPathType.Absolute));
-								}
-							}
-							OutFile.EndObject();
+							// https://github.com/llvm/vscode-lldb/blob/3c2eb665730175c3dacf624d760c22e8837f1d7b/README.md?plain=1#L236
+							// https://code.visualstudio.com/docs/cpp/launch-json-reference#_sourcefilemap
+							// The documentation disagrees on whether this should be `sourceMap` or `sourceFileMap`.
+							// From testing, lldb uses `sourceMap`, gdb uses 'sourceFileMap', so write both.
+							WriteSourceMap(OutFile, SourceFileMap, "sourceFileMap");
+							WriteSourceMap(OutFile, SourceFileMap, "sourceMap");
 						}
 					}
 				}
 				OutFile.EndObject();
 			}
+		}
+
+		private void WriteSourceMap(JsonFile OutFile, Dictionary<DirectoryReference, DirectoryReference> SourceFileMap, string FieldName)
+		{
+			OutFile.BeginObject(FieldName);
+
+			foreach (KeyValuePair<DirectoryReference, DirectoryReference> entry in SourceFileMap)
+			{
+				OutFile.AddField(
+					MakeUnquotedPathString(entry.Key, EPathType.Absolute),
+					MakeUnquotedPathString(entry.Value, EPathType.Absolute));
+			}
+
+			OutFile.EndObject();
 		}
 
 		private void WriteNativeLaunchConfig(ProjectData.Project InProject, JsonFile OutFile)
