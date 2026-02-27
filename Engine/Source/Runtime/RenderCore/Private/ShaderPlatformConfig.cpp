@@ -138,7 +138,6 @@ void FShaderPlatformConfig::Initialize()
 #if WITH_EDITOR
 				const ERHIFeatureLevel::Type PreviewFeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform);
 				const EShaderPlatform RuntimePlatform = FDataDrivenShaderPlatformInfo::GetPreviewRuntimePlatform(ShaderPlatform);
-				check(RuntimePlatform != SP_NumPlatforms);
 
 				if (RuntimePlatform < SP_NumPlatforms && PlatformConfigs[RuntimePlatform].IsValid())
 				{
