@@ -16,8 +16,9 @@ private:
 	UPROPERTY(Category = ISMPoolActor, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<class UISMPoolComponent> ISMPoolComp;
 
-	UPROPERTY(Category = ISMPoolActor, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
+#if UE_ENABLE_DEBUG_DRAWING
 	TObjectPtr<class UISMPoolDebugDrawComponent> ISMPoolDebugDrawComp;
+#endif
 
 public:
 	/** Returns ISMPoolComp subobject **/
