@@ -5,6 +5,7 @@
 #include "DetailsViewArgs.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorTRSSettings.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "IPropertyChangeListener.h"
 #include "IStructureDetailsView.h"
@@ -103,13 +104,16 @@ private:
 
 	void UnregisterTabs()
 	{
-		const TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+		if (FSlateApplication::IsInitialized())
+		{
+			const TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
 
-		GlobalTabManager->UnregisterNomadTabSpawner(GizmoSettingsTabId);
-		GlobalTabManager->UnregisterNomadTabSpawner(GizmoTreeTabId);
+			GlobalTabManager->UnregisterNomadTabSpawner(GizmoSettingsTabId);
+			GlobalTabManager->UnregisterNomadTabSpawner(GizmoTreeTabId);
 
-		WeakGizmoSettingsTab.Reset();
-		WeakGizmoTreeTab.Reset();
+			WeakGizmoSettingsTab.Reset();
+			WeakGizmoTreeTab.Reset();
+		}
 	}
 
 	void RegisterCustomizations()
@@ -188,6 +192,8 @@ private:
 			{
 				const FName TransformGizmoEditorSettingsClassName = UTransformGizmoEditorSettings::StaticClass()->GetFName();
 				PropertyEditorModule->UnregisterCustomClassLayout(TransformGizmoEditorSettingsClassName);
+
+				PropertyEditorModule->NotifyCustomizationModuleChanged();
 			}
 		}
 	}
