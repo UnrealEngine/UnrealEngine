@@ -274,6 +274,8 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 			MipMapInfo = StaticCastSharedPtr<FImgMediaMipMapInfo, IMediaOptions::FDataContainer, ESPMode::ThreadSafe>(DataContainer);
 			if (MipMapInfo.IsValid())
 			{
+				MipMapInfo->PruneStaleObjects();
+
 				if (ViewTexture)
 				{
 					MediaTextureWeakPtr = ViewTexture;

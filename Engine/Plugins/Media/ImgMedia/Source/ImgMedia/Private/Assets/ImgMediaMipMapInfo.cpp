@@ -1028,6 +1028,20 @@ void FImgMediaMipMapInfo::ClearAllObjects()
 	UnsubscribeEndFrame();
 }
 
+void FImgMediaMipMapInfo::PruneStaleObjects()
+{
+	FScopeLock Lock(&ObjectsCriticalSection);
+
+	for (TArray<FImgMediaMipMapObjectInfo*>::TIterator It(Objects); It; ++It)
+	{
+		FImgMediaMipMapObjectInfo* Info = (*It);
+		if (Info && Info->IsStale())
+		{
+			delete Info;
+			It.RemoveCurrent();
+		}
+	}
+}
 
 void FImgMediaMipMapInfo::SetTextureInfo(FName InSequenceName, int32 InNumMipMaps, const FIntPoint& InSequenceDim,
 	const FMediaTextureTilingDescription& InTilingDescription)

@@ -217,6 +217,12 @@ public:
 	/** Get the target view resolution. */
 	EMediaTextureTargetViewResolution GetTargetViewResolutionMask() const;
 
+	/** Returns true if this object is stale. */
+	bool IsStale() const
+	{
+		return MeshComponent.IsStale() || !Tracker.IsValid();
+	}
+	
 protected:
 
 	/** Mesh component onto which the media is displayed. */
@@ -267,6 +273,11 @@ public:
 	 * Remove all objects from consideration.
 	 */
 	void ClearAllObjects();
+
+	/**
+	 * Remove all objects with stale owners.
+	 */
+	void PruneStaleObjects();
 
 	/**
 	 * Provide information on the texture needed for our image sequence.
