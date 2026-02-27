@@ -100,7 +100,6 @@ private:
 	uint32 DecoderPollIntervalMs = RtspMedia::Default::DecoderPollIntervalMs;
 
 	// Decoding State
-	uint32 CurrentFrameTimestamp = 0;
 	TArray<uint8> FrameBuffer;
 	TUniquePtr<FSdpSession> SdpSession;
 	uint32 VideoClockRate = 90000;
