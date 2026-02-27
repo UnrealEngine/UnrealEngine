@@ -2267,7 +2267,7 @@ void UMoverComponent::SetUpDirectionOverride(bool bOverrideUpDirection, FVector 
 		if (UpDirection.IsNearlyZero())
 		{
 			UE_LOGF(LogMover, Warning, "Ignoring the provided UpDirection (%ls) override because it is a zero vector. (%ls)", *UpDirection.ToString(), *GetNameSafe(GetOwner()));
-			bHasGravityOverride = false;
+			bHasUpDirectionOverride = false;
 			return;
 		}
 		UpDirectionOverride = UpDirection.GetSafeNormal();
