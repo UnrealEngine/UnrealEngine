@@ -2227,7 +2227,7 @@ namespace UE::Mutable::Private
 				ParameterInfo.Index = (int32)Args.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
-				UTexture* Texture;
+				UTexture* Texture = nullptr;
 				bool bParameterFound = Material->GetTextureParameterValue(ParameterInfo, Texture);
 
 				if (bParameterFound && Texture)

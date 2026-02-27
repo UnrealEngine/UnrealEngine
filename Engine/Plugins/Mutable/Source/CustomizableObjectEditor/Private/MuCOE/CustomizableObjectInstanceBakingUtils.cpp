@@ -620,7 +620,7 @@ bool BakeCustomizableObjectInstance(
 					
 					for (int32 ParameterInfoIndex = 0; ParameterInfoIndex < ParameterInfoObjects.Num(); ParameterInfoIndex++)
 					{
-						UTexture* Texture;
+						UTexture* Texture = nullptr;
 						const FName& ParameterName = ParameterInfoObjects[ParameterInfoIndex].Name;
 						if (MaterialInstance->GetTextureParameterValue(ParameterName, Texture))
 						{

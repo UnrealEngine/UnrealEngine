@@ -1011,7 +1011,7 @@ UTexture2D* UCONodeSkeletalMeshSection::GetImageValue(const int32 ImageIndex) co
 	TextureInfo.Index = LayerIndex;
 	TextureInfo.Association = LayerIndex == INDEX_NONE ? GlobalParameter : LayerParameter; // TODO: Blend Parameters
 
-	UTexture* Texture;
+	UTexture* Texture = nullptr;
 	Material->GetTextureParameterValue(TextureInfo, Texture);
 
 	return Cast<UTexture2D>(Texture);

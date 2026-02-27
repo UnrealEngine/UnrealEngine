@@ -1013,7 +1013,7 @@ UTexture2D* UCustomizableObjectNodeTable::FindReferenceTextureParameter(const UE
 
 	if (Material)
 	{
-		UTexture* OutTexture;
+		UTexture* OutTexture = nullptr;
 		bool bFound = Material->GetTextureParameterValue(FName(*ParameterImageName), OutTexture);
 
 		if (bFound)

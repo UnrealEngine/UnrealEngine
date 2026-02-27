@@ -6647,7 +6647,7 @@ namespace UE::Mutable::Private
 					ImageParameterInfo.Association = ImageParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 					// Find Texture using the parameter info
-					UTexture* Texture;
+					UTexture* Texture = nullptr;
 					bool bParameterFound = MaterialInterface->GetTextureParameterValue(ImageParameterInfo, Texture);
 
 					// Store Texture into the FMaterial
