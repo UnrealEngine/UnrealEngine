@@ -39,6 +39,7 @@
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMAccessor.h"
+#include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMNativeRef.h"
@@ -1601,6 +1602,18 @@ Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObje
 		default:
 			VERSE_UNREACHABLE();
 	}
+}
+
+void UVerseClass::VisitMembers(Verse::FAllocationContext Context, UObject* Object, Verse::FDebuggerVisitor& Visitor)
+{
+	using namespace Verse;
+	Visitor.VisitObject([Context, Object, &Visitor] {
+		VShape& Shape = UVerseClass::GetShapeForLoadField(Context, Object->GetClass());
+		for (auto It = Shape.CreateFieldsIterator(); It; ++It)
+		{
+			Visitor.Visit(UVerseClass::LoadField(Context, Object, &It->Value), It->Key->AsStringView());
+		}
+	});
 }
 
 void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
