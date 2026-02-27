@@ -17,7 +17,7 @@
 extern int32 GMetalShaderValidationType;
 extern FString GMetalShaderValidationShaderName;
 
-FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary)
+FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary)
 	: TMetalBaseShader<FRHIComputeShader, SF_Compute>(Device)
 	, NumThreadsX(0)
 	, NumThreadsY(0)
@@ -25,7 +25,7 @@ FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, TArrayView<const 
 {
 	Pipeline = nullptr;
 	FMetalCodeHeader Header;
-	Init(InCode, Header, InLibrary);
+	Init(CreateShaderDesc, Header, InLibrary);
 
 #if METAL_RHI_RAYTRACING
 	RayTracingBindings = Header.RayTracing;

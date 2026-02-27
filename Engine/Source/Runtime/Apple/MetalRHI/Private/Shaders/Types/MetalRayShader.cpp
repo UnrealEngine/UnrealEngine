@@ -10,7 +10,7 @@
 
 #if METAL_RHI_RAYTRACING
 
-FMetalRayShader::FMetalRayShader(FMetalDevice& Device, TArrayView<const uint8> InCode, EShaderFrequency InFrequency, MTLLibraryPtr InLibrary)
+FMetalRayShader::FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency InFrequency, MTLLibraryPtr InLibrary)
 	: FRHIRayTracingShader(InFrequency)
 	, Frequency(InFrequency)
 {
@@ -18,12 +18,12 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, TArrayView<const uint8> I
 	FMetalCodeHeader Header;
 	FShaderResourceTable SRT;
 	
-	FShaderCodeReader ShaderCodeReader(InCode);
+	FShaderCodeReader ShaderCodeReader(CreateShaderDesc.Code);
 	
 	uint8 OfflineCompiledFlag = 0;
 	IRShaderStage DefaultBytecodeType, ExtendedBytecodeType;
 	{ 
-		FMemoryReaderView Ar(InCode, true);
+		FMemoryReaderView Ar(CreateShaderDesc.Code, true);
 		Ar.SetLimitSize(ShaderCodeReader.GetActualShaderCodeSize());
 		Ar << OfflineCompiledFlag;
 		check(OfflineCompiledFlag);
@@ -54,21 +54,21 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, TArrayView<const uint8> I
 		{
 			check(DefaultBytecodeType == IRShaderStageRayGeneration);
 			// This shouldn't need anything special?
-			RayGen = new FMetalRayGenShader(Device, InCode, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary);
+			RayGen = new FMetalRayGenShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary);
 			break;
 		}
 		case SF_RayMiss:
 		{
 			check(DefaultBytecodeType == IRShaderStageMiss);
 			// This also doesn't need anything special
-			Miss = new FMetalRayMissShader(Device, InCode, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary);
+			Miss = new FMetalRayMissShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary);
 			break;
 		}
 		case SF_RayCallable:
 		{
 			check(DefaultBytecodeType == IRShaderStageCallable);
 			// This also doesn't need anything special
-			Callable = new FMetalRayCallableShader(Device, InCode, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary);
+			Callable = new FMetalRayCallableShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary);
 			break;
 		}
 		case SF_RayHitGroup:
@@ -77,17 +77,17 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, TArrayView<const uint8> I
 			{
 				case IRShaderStageClosestHit:
 				{
-					ClosestHit = new FMetalHitGroupShader(Device, InCode, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary, false);
+					ClosestHit = new FMetalHitGroupShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary, false);
 					break;
 				}
 				case IRShaderStageAnyHit:
 				{
-					AnyHitAndIntersection = new FMetalHitGroupShader(Device, InCode, InLibrary, DefaultBytecodeType, AnyHitEntryPoint, bCompileRayTracingShadersAsBinary, false);
+					AnyHitAndIntersection = new FMetalHitGroupShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, AnyHitEntryPoint, bCompileRayTracingShadersAsBinary, false);
 					break;
 				}
 				case IRShaderStageIntersection:
 				{
-					AnyHitAndIntersection = new FMetalHitGroupShader(Device, InCode, InLibrary, DefaultBytecodeType, IntersectionEntryPoint, bCompileRayTracingShadersAsBinary, false);
+					AnyHitAndIntersection = new FMetalHitGroupShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, IntersectionEntryPoint, bCompileRayTracingShadersAsBinary, false);
 					break;
 				}
 				default:
@@ -100,13 +100,13 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, TArrayView<const uint8> I
 				case IRShaderStageAnyHit:
 				{
 					check(!AnyHitAndIntersection);
-					AnyHitAndIntersection = new FMetalHitGroupShader(Device, InCode, InLibrary, ExtendedBytecodeType, AnyHitEntryPoint, bCompileRayTracingShadersAsBinary, true);
+					AnyHitAndIntersection = new FMetalHitGroupShader(Device, CreateShaderDesc, InLibrary, ExtendedBytecodeType, AnyHitEntryPoint, bCompileRayTracingShadersAsBinary, true);
 					break;
 				}
 				case IRShaderStageIntersection:
 				{
 					check(!AnyHitAndIntersection);
-					AnyHitAndIntersection = new FMetalHitGroupShader(Device, InCode, InLibrary, ExtendedBytecodeType, IntersectionEntryPoint, bCompileRayTracingShadersAsBinary, true);
+					AnyHitAndIntersection = new FMetalHitGroupShader(Device, CreateShaderDesc, InLibrary, ExtendedBytecodeType, IntersectionEntryPoint, bCompileRayTracingShadersAsBinary, true);
 					break;
 				}
 				case IRShaderStageInvalid:

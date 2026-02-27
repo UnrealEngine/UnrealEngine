@@ -119,12 +119,12 @@ static void ResetVendorExtensions(ID3D11Device* Direct3DDevice)
 #endif
 }
 
-FVertexShaderRHIRef FD3D11DynamicRHI::RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FVertexShaderRHIRef FD3D11DynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	FShaderCodeReader ShaderCode(Code);
+	FShaderCodeReader ShaderCode(CreateShaderDesc.Code);
 	FD3D11VertexShader* Shader = new FD3D11VertexShader;
 
-	FMemoryReaderView Ar( Code, true );
+	FMemoryReaderView Ar( CreateShaderDesc.Code, true );
 	Shader->SerializeShaderResourceTable(Ar);
 	int32 Offset = Ar.Tell();
 
@@ -144,18 +144,18 @@ FVertexShaderRHIRef FD3D11DynamicRHI::RHICreateVertexShader(TArrayView<const uin
 	}
 	
 	// TEMP
-	Shader->Code = Code;
+	Shader->Code = CreateShaderDesc.Code;
 	Shader->Offset = Offset;
 
 	return Shader;
 }
 
-FGeometryShaderRHIRef FD3D11DynamicRHI::RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FGeometryShaderRHIRef FD3D11DynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 { 
-	FShaderCodeReader ShaderCode(Code);
+	FShaderCodeReader ShaderCode(CreateShaderDesc.Code);
 	FD3D11GeometryShader* Shader = new FD3D11GeometryShader;
 
-	FMemoryReaderView Ar( Code, true );
+	FMemoryReaderView Ar( CreateShaderDesc.Code, true );
 	Shader->SerializeShaderResourceTable(Ar);
 	int32 Offset = Ar.Tell();
 
@@ -177,12 +177,12 @@ FGeometryShaderRHIRef FD3D11DynamicRHI::RHICreateGeometryShader(TArrayView<const
 	return Shader;
 }
 
-FPixelShaderRHIRef FD3D11DynamicRHI::RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FPixelShaderRHIRef FD3D11DynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	FShaderCodeReader ShaderCode(Code);
+	FShaderCodeReader ShaderCode(CreateShaderDesc.Code);
 	FD3D11PixelShader* Shader = new FD3D11PixelShader;
 
-	FMemoryReaderView Ar( Code, true );
+	FMemoryReaderView Ar( CreateShaderDesc.Code, true );
 	Shader->SerializeShaderResourceTable(Ar);
 	int32 Offset = Ar.Tell();
 
@@ -204,12 +204,12 @@ FPixelShaderRHIRef FD3D11DynamicRHI::RHICreatePixelShader(TArrayView<const uint8
 	return Shader;
 }
 
-FComputeShaderRHIRef FD3D11DynamicRHI::RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FComputeShaderRHIRef FD3D11DynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 { 
-	FShaderCodeReader ShaderCode(Code);
+	FShaderCodeReader ShaderCode(CreateShaderDesc.Code);
 	FD3D11ComputeShader* Shader = new FD3D11ComputeShader;
 
-	FMemoryReaderView Ar( Code, true );
+	FMemoryReaderView Ar( CreateShaderDesc.Code, true );
 	Shader->SerializeShaderResourceTable(Ar);
 	int32 Offset = Ar.Tell();
 

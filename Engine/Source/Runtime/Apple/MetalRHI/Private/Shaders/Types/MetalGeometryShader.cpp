@@ -11,18 +11,18 @@
 #pragma mark - Metal RHI Geometry Shader Class
 
 #if METAL_USE_METAL_SHADER_CONVERTER
-FMetalGeometryShader::FMetalGeometryShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode) :
+FMetalGeometryShader::FMetalGeometryShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc) :
 	TMetalBaseShader<FRHIGeometryShader, SF_Geometry>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, MTLLibraryPtr());
+	Init(CreateShaderDesc, Header, MTLLibraryPtr());
 }
 
-FMetalGeometryShader::FMetalGeometryShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary) :
+FMetalGeometryShader::FMetalGeometryShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary) :
 	TMetalBaseShader<FRHIGeometryShader, SF_Geometry>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, InLibrary);
+	Init(CreateShaderDesc, Header, InLibrary);
 }
 
 MTLFunctionPtr FMetalGeometryShader::GetFunction()

@@ -11,18 +11,18 @@
 #pragma mark - Metal RHI Vertex Shader Class
 
 
-FMetalVertexShader::FMetalVertexShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode)
+FMetalVertexShader::FMetalVertexShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc)
 	: TMetalBaseShader<FRHIVertexShader, SF_Vertex>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, MTLLibraryPtr());
+	Init(CreateShaderDesc, Header, MTLLibraryPtr());
 }
 
-FMetalVertexShader::FMetalVertexShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary)
+FMetalVertexShader::FMetalVertexShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary)
 	: TMetalBaseShader<FRHIVertexShader, SF_Vertex>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, InLibrary);
+	Init(CreateShaderDesc, Header, InLibrary);
 }
 
 MTLFunctionPtr FMetalVertexShader::GetFunction()

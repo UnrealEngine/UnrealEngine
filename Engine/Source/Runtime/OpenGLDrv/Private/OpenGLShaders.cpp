@@ -981,7 +981,7 @@ void OPENGLDRV_API GLSLToDeviceCompatibleGLSL(FAnsiCharArray& GlslCodeOriginal, 
 	}
 }
 
-FOpenGLShader::FOpenGLShader(TArrayView<const uint8> Code, const FSHAHash& Hash, GLenum TypeEnum, FShaderResourceTable& SRT, FRHIShader* RHIShader)
+FOpenGLShader::FOpenGLShader(TArrayView<const uint8> Code, GLenum TypeEnum, FShaderResourceTable& SRT, FRHIShader* RHIShader)
 {
 	FMemory::Memzero(&Bindings, sizeof(Bindings));
 
@@ -1079,8 +1079,8 @@ FOpenGLShader::FOpenGLShader(TArrayView<const uint8> Code, const FSHAHash& Hash,
 	// The shader is compiled when we link program
 }
 
-FOpenGLVertexShader::FOpenGLVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
-	: FOpenGLShader(Code, Hash, GL_VERTEX_SHADER, ShaderResourceTable, this)
+FOpenGLVertexShader::FOpenGLVertexShader(TArrayView<const uint8> Code)
+	: FOpenGLShader(Code, GL_VERTEX_SHADER, ShaderResourceTable, this)
 {}
 
 void FOpenGLVertexShader::ConditionalyCompile()
@@ -1091,8 +1091,8 @@ void FOpenGLVertexShader::ConditionalyCompile()
 	}
 }
 
-FOpenGLPixelShader::FOpenGLPixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
-	: FOpenGLShader(Code, Hash, GL_FRAGMENT_SHADER, ShaderResourceTable, this)
+FOpenGLPixelShader::FOpenGLPixelShader(TArrayView<const uint8> Code)
+	: FOpenGLShader(Code, GL_FRAGMENT_SHADER, ShaderResourceTable, this)
 {}
 
 void FOpenGLPixelShader::ConditionalyCompile()
@@ -1103,8 +1103,8 @@ void FOpenGLPixelShader::ConditionalyCompile()
 	}
 }
 
-FOpenGLGeometryShader::FOpenGLGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
-	: FOpenGLShader(Code, Hash, GL_GEOMETRY_SHADER, ShaderResourceTable, this)
+FOpenGLGeometryShader::FOpenGLGeometryShader(TArrayView<const uint8> Code)
+	: FOpenGLShader(Code, GL_GEOMETRY_SHADER, ShaderResourceTable, this)
 {}
 
 void FOpenGLGeometryShader::ConditionalyCompile()
@@ -1115,8 +1115,8 @@ void FOpenGLGeometryShader::ConditionalyCompile()
 	}
 }
 
-FOpenGLComputeShader::FOpenGLComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
-	: FOpenGLShader(Code, Hash, GL_COMPUTE_SHADER, ShaderResourceTable, this)
+FOpenGLComputeShader::FOpenGLComputeShader(TArrayView<const uint8> Code)
+	: FOpenGLShader(Code, GL_COMPUTE_SHADER, ShaderResourceTable, this)
 {}
 
 void FOpenGLComputeShader::ConditionalyCompile()
@@ -1127,19 +1127,19 @@ void FOpenGLComputeShader::ConditionalyCompile()
 	}
 }
 
-FVertexShaderRHIRef FOpenGLDynamicRHI::RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FVertexShaderRHIRef FOpenGLDynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return new FOpenGLVertexShader(Code, Hash);
+	return new FOpenGLVertexShader(CreateShaderDesc.Code);
 }
 
-FPixelShaderRHIRef FOpenGLDynamicRHI::RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FPixelShaderRHIRef FOpenGLDynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return new FOpenGLPixelShader(Code, Hash);
+	return new FOpenGLPixelShader(CreateShaderDesc.Code);
 }
 
-FGeometryShaderRHIRef FOpenGLDynamicRHI::RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FGeometryShaderRHIRef FOpenGLDynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return new FOpenGLGeometryShader(Code, Hash);
+	return new FOpenGLGeometryShader(CreateShaderDesc.Code);
 }
 
 static void MarkShaderParameterCachesDirty(FOpenGLShaderParameterCache* ShaderParameters, bool UpdateCompute)
@@ -2615,9 +2615,9 @@ void FOpenGLDynamicRHI::LinkComputeProgram(FRHIComputeShader* ComputeShaderRHI)
 	}
 }
 
-FComputeShaderRHIRef FOpenGLDynamicRHI::RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FComputeShaderRHIRef FOpenGLDynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return new FOpenGLComputeShader(Code, Hash);
+	return new FOpenGLComputeShader(CreateShaderDesc.Code);
 }
 
 template<class TOpenGLStage>

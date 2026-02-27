@@ -21,8 +21,6 @@ class FMetalContext;
 class FMetalShaderPipeline;
 class FMetalCommandBuffer;
 
-extern NS::String* DecodeMetalSourceCode(uint32 CodeSize, TArray<uint8> const& CompressedSource);
-
 struct FMetalRenderPipelineHash
 {
 	friend uint32 GetTypeHash(FMetalRenderPipelineHash const& Hash)

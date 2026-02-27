@@ -244,22 +244,22 @@ public:
 	virtual FVertexDeclarationRHIRef RHICreateVertexDeclaration(const FVertexDeclarationElementList& Elements) = 0;
 
 	// FlushType: Wait RHI Thread
-	virtual FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash) = 0;
+	virtual FPixelShaderRHIRef RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc) = 0;
 
 	// FlushType: Wait RHI Thread
-	virtual FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash) = 0;
+	virtual FVertexShaderRHIRef RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc) = 0;
 
 	// FlushType: Wait RHI Thread
-	virtual FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash) = 0;
+	virtual FGeometryShaderRHIRef RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc) = 0;
 
 	// FlushType: Wait RHI Thread
-	virtual FMeshShaderRHIRef RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+	virtual FMeshShaderRHIRef RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 	{
 		return FMeshShaderRHIRef();
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 	{
 		return FAmplificationShaderRHIRef();
 	}
@@ -268,10 +268,10 @@ public:
 	virtual void FlushPendingLogs() {}
 
 	// FlushType: Wait RHI Thread
-	virtual FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash) = 0;
+	virtual FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc) = 0;
 
 	// FlushType: Wait RHI Thread
-	virtual FWorkGraphShaderRHIRef RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+	virtual FWorkGraphShaderRHIRef RHICreateWorkGraphShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
 	{
 		return FWorkGraphShaderRHIRef();
 	}
@@ -962,7 +962,7 @@ public:
 		return nullptr;
 	}
 
-	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
 	{
 		checkNoEntry();
 		return nullptr;
@@ -1038,46 +1038,46 @@ inline TRHI* GetDynamicRHI()
 	return CastDynamicRHI<TRHI>(GDynamicRHI);
 }
 
-inline FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FPixelShaderRHIRef RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreatePixelShader(Code, Hash);
+	return GDynamicRHI->RHICreatePixelShader(CreateShaderDesc);
 }
 
-inline FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FVertexShaderRHIRef RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreateVertexShader(Code, Hash);
+	return GDynamicRHI->RHICreateVertexShader(CreateShaderDesc);
 }
 
-inline FMeshShaderRHIRef RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FMeshShaderRHIRef RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreateMeshShader(Code, Hash);
+	return GDynamicRHI->RHICreateMeshShader(CreateShaderDesc);
 }
 
-inline FAmplificationShaderRHIRef RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FAmplificationShaderRHIRef RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreateAmplificationShader(Code, Hash);
+	return GDynamicRHI->RHICreateAmplificationShader(CreateShaderDesc);
 }
 
-inline FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FGeometryShaderRHIRef RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreateGeometryShader(Code, Hash);
+	return GDynamicRHI->RHICreateGeometryShader(CreateShaderDesc);
 }
 
-inline FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreateComputeShader(Code, Hash);
+	return GDynamicRHI->RHICreateComputeShader(CreateShaderDesc);
 }
 
-inline FWorkGraphShaderRHIRef RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+inline FWorkGraphShaderRHIRef RHICreateWorkGraphShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreateWorkGraphShader(Code, Hash, ShaderFrequency);
+	return GDynamicRHI->RHICreateWorkGraphShader(CreateShaderDesc, ShaderFrequency);
 }
 
 inline FGPUFenceRHIRef RHICreateGPUFence(const FName& Name)
@@ -1370,9 +1370,49 @@ inline FRayTracingSceneRHIRef RHICreateRayTracingScene(FRayTracingSceneInitializ
 	return GDynamicRHI->RHICreateRayTracingScene(MoveTemp(Initializer));
 }
 
+inline FRayTracingShaderRHIRef RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
+{
+	return GDynamicRHI->RHICreateRayTracingShader(CreateShaderDesc, ShaderFrequency);
+}
+
+inline FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+{
+	return RHICreatePixelShader(FRHICreateShaderDesc(Code));
+}
+
+inline FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+{
+	return RHICreateVertexShader(FRHICreateShaderDesc(Code));
+}
+
+inline FMeshShaderRHIRef RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+{
+	return RHICreateMeshShader(FRHICreateShaderDesc(Code));
+}
+
+inline FAmplificationShaderRHIRef RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+{
+	return RHICreateAmplificationShader(FRHICreateShaderDesc(Code));
+}
+
+inline FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+{
+	return RHICreateGeometryShader(FRHICreateShaderDesc(Code));
+}
+
+inline FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+{
+	return RHICreateComputeShader(FRHICreateShaderDesc(Code));
+}
+
+inline FWorkGraphShaderRHIRef RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+{
+	return RHICreateWorkGraphShader(FRHICreateShaderDesc(Code), ShaderFrequency);
+}
+
 inline FRayTracingShaderRHIRef RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
 {
-	return GDynamicRHI->RHICreateRayTracingShader(Code, Hash, ShaderFrequency);
+	return RHICreateRayTracingShader(FRHICreateShaderDesc(Code), ShaderFrequency);
 }
 
 inline FShaderBundleRHIRef RHICreateShaderBundle(const FShaderBundleCreateInfo& CreateInfo)

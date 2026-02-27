@@ -194,36 +194,36 @@ public:
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override final
+	virtual FPixelShaderRHIRef RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc) override final
 	{
-		return RHI->RHICreatePixelShader(Code, Hash);
+		return RHI->RHICreatePixelShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override final
+	virtual FVertexShaderRHIRef RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc) override final
 	{
-		return RHI->RHICreateVertexShader(Code, Hash);
+		return RHI->RHICreateVertexShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override final
+	virtual FGeometryShaderRHIRef RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc) override final
 	{
 		check(RHISupportsGeometryShaders(GMaxRHIShaderPlatform));
-		return RHI->RHICreateGeometryShader(Code, Hash);
+		return RHI->RHICreateGeometryShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FMeshShaderRHIRef RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+	virtual FMeshShaderRHIRef RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 	{
 		check(RHISupportsMeshShadersTier0(GMaxRHIShaderPlatform));
-		return RHI->RHICreateMeshShader(Code, Hash);
+		return RHI->RHICreateMeshShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 	{
 		check(RHISupportsMeshShadersTier0(GMaxRHIShaderPlatform));
-		return RHI->RHICreateAmplificationShader(Code, Hash);
+		return RHI->RHICreateAmplificationShader(CreateShaderDesc);
 	}
 
 	// Some RHIs can have pending messages/logs for error tracking, or debug modes
@@ -233,9 +233,9 @@ public:
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override final
+	virtual FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc) override final
 	{
-		return RHI->RHICreateComputeShader(Code, Hash);
+		return RHI->RHICreateComputeShader(CreateShaderDesc);
 	}
 
 	/**
@@ -975,9 +975,9 @@ public:
 		return Result;
 	}
 
-	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency) override final
+	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency) override final
 	{
-		return RHI->RHICreateRayTracingShader(Code, Hash, ShaderFrequency);
+		return RHI->RHICreateRayTracingShader(CreateShaderDesc, ShaderFrequency);
 	}
 
 	virtual FRayTracingPipelineStateRHIRef RHICreateRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer) override final

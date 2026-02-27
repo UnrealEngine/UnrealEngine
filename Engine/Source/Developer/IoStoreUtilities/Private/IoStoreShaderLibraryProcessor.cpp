@@ -17,7 +17,6 @@
 #include "ShaderCodeArchive.h"
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
 
-
 #define IOSTORE_CPU_SCOPE(NAME) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
 #define IOSTORE_CPU_SCOPE_DATA(NAME, DATA) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
 
@@ -83,6 +82,22 @@ static bool IsChunkOverrideEnabled()
 static bool IsChunkOverrideDebugEnabled()
 {
 	return CVarShaderLibraryPakChunkOverrideDumpDebugInfo.GetValueOnAnyThread();
+}
+
+static bool ShouldCompressShaderGroups()
+{
+	FString PlatformIniName;
+	if (FParse::Value(FCommandLine::Get(), TEXT("platform="), PlatformIniName, false))
+	{
+		FConfigFile PlatformIniFile;
+		FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *PlatformIniName);
+		bool bDisallowShaderGroupCompression = false;
+		if (PlatformIniFile.GetBool(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("bDisallowShaderGroupCompression"), bDisallowShaderGroupCompression))
+		{
+			return !bDisallowShaderGroupCompression;
+		}
+	}
+	return true;
 }
 
 // Loads an *.assetinfo.json text file either from local file system or Zen store.
@@ -529,19 +544,26 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	// This also updates group's compressed size, the only value left to calculate.
 	const int32 GroupCount = IoStoreLibraryHeader.ShaderGroupEntries.Num();
 	CodeIoChunks.SetNum(GroupCount);
+	
+	const bool bCompressShaderGroup = ShouldCompressShaderGroups();
 
 	ParallelFor(CodeIoChunks.Num(),
-		[this, &IoStoreLibraryHeader, &SerializedShaders](int32 GroupIndex)
+		[this, &IoStoreLibraryHeader, &SerializedShaders, bCompressShaderGroup](int32 GroupIndex)
 		{
 			FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[GroupIndex];
 
 			// Decompress all individual shaders of the current group
 			int32 SmallestShaderInGroupByOrdinal = MAX_int32;
 			const TArray<uint8> UncompressedGroupMemory = DecompressGroupedShaders(IoStoreLibraryHeader, Group, SerializedShaders, SmallestShaderInGroupByOrdinal);
-
-			// Now compress the whole group
-			const TArray<uint8> CompressedGroupMemory = CompressShaderGroup(UncompressedGroupMemory.GetData(), Group, this->ShaderOodleCompressor, this->ShaderOodleLevel);
-			const uint32 CompressedGroupMemorySize = static_cast<uint32>(CompressedGroupMemory.Num());
+		
+			TArray<uint8> CompressedGroupMemory;
+			uint32 CompressedGroupMemorySize = 0;
+			if (bCompressShaderGroup)
+			{
+				// Now compress the whole group
+				CompressedGroupMemory = CompressShaderGroup(UncompressedGroupMemory.GetData(), Group, this->ShaderOodleCompressor, this->ShaderOodleLevel);
+				CompressedGroupMemorySize = static_cast<uint32>(CompressedGroupMemory.Num());
+			}
 
 			// Write out IoChunk for current shader group
 			{
@@ -554,8 +576,9 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 					SmallestShaderInGroupByOrdinal, IoStoreLibraryHeader.ShaderEntries.Num());
 				OutCodeIoChunk.LoadOrderFactor = static_cast<uint32>(SmallestShaderInGroupByOrdinal);
 
+
 				// Copy shader group payload into IoBuffer
-				if (CompressedGroupMemorySize < Group.UncompressedSize)
+				if (bCompressShaderGroup && CompressedGroupMemorySize < Group.UncompressedSize)
 				{
 					OutCodeIoChunk.CodeIoBuffer = FIoBuffer(CompressedGroupMemorySize);
 					FMemory::Memcpy(OutCodeIoChunk.CodeIoBuffer.GetData(), CompressedGroupMemory.GetData(), CompressedGroupMemorySize);

@@ -18,61 +18,61 @@
 #pragma mark - Metal Dynamic RHI Shader Methods
 
 
-FVertexShaderRHIRef FMetalDynamicRHI::RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FVertexShaderRHIRef FMetalDynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
     
-	FMetalVertexShader* Shader = new FMetalVertexShader(*Device, Code);
+	FMetalVertexShader* Shader = new FMetalVertexShader(*Device, CreateShaderDesc);
 	return Shader;
 }
 
-FPixelShaderRHIRef FMetalDynamicRHI::RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FPixelShaderRHIRef FMetalDynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
     
-	FMetalPixelShader* Shader = new FMetalPixelShader(*Device, Code);
+	FMetalPixelShader* Shader = new FMetalPixelShader(*Device, CreateShaderDesc);
 	return Shader;
 }
 
-FGeometryShaderRHIRef FMetalDynamicRHI::RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FGeometryShaderRHIRef FMetalDynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-    FMetalGeometryShader* Shader = new FMetalGeometryShader(*Device, Code);
+    FMetalGeometryShader* Shader = new FMetalGeometryShader(*Device, CreateShaderDesc);
     return Shader;
 #else
 	return nullptr;
 #endif
 }
 
-FComputeShaderRHIRef FMetalDynamicRHI::RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FComputeShaderRHIRef FMetalDynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-    return new FMetalComputeShader(*Device, Code, MTLLibraryPtr());
+    return new FMetalComputeShader(*Device, CreateShaderDesc, MTLLibraryPtr());
 }
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-FMeshShaderRHIRef FMetalDynamicRHI::RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FMeshShaderRHIRef FMetalDynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 
-    return new FMetalMeshShader(*Device, Code);
+    return new FMetalMeshShader(*Device, CreateShaderDesc);
 }
 
-FAmplificationShaderRHIRef FMetalDynamicRHI::RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FAmplificationShaderRHIRef FMetalDynamicRHI::RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 
-    return new FMetalAmplificationShader(*Device, Code);
+    return new FMetalAmplificationShader(*Device, CreateShaderDesc);
 }
 #endif
 
 #if METAL_RHI_RAYTRACING
-FRayTracingShaderRHIRef FMetalDynamicRHI::RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+FRayTracingShaderRHIRef FMetalDynamicRHI::RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
 	
-	return new FMetalRayShader(*Device, Code, ShaderFrequency);
+	return new FMetalRayShader(*Device, CreateShaderDesc, ShaderFrequency);
 }
 #endif // METAL_RHI_RAYTRACING
 

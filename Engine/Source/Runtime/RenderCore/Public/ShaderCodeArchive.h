@@ -33,11 +33,6 @@ class FCbFieldView;
 class FCbWriter;
 #endif
 
-#ifndef USE_MMAPPED_SHADERARCHIVE
-    // If enabled FSerializedShaderArchive will use a mmapping of the on-disk shader archive instead of normal serialization. The on-disk format must match the expected in memory layout.
-   #define USE_MMAPPED_SHADERARCHIVE 0
-#endif
-
 // enable visualization in the desktop Development builds only as it has a memory hit and writes files
 #define UE_SCA_VISUALIZE_SHADER_USAGE			(!WITH_EDITOR && !IS_PROGRAM && UE_BUILD_DEVELOPMENT && PLATFORM_DESKTOP)
 
@@ -915,6 +910,9 @@ private:
 	{
 		FGraphEventRef PreloadEvent;
 		FIoRequest IoRequest;
+#if USE_MMAPPED_SHADERARCHIVE
+		TIoStatusOr<FIoMappedRegion> MappedRegionStatus;
+#endif
 		uint32 FramePreloadStarted = ~0u;
 		uint32 NumRefs : 31;
 		uint32 bNeverToBePreloaded : 1;

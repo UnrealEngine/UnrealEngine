@@ -87,6 +87,7 @@
 #include "Modules/ModuleManager.h"
 #include "Containers/MpscQueue.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PathViews.h"
 #include "UObject/LinkerLoad.h"
 #include "IO/IoPriorityQueue.h"
@@ -7588,10 +7589,25 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 		TRACE_CPUPROFILER_EVENT_SCOPE(StartShaderMapRequests);
 		auto ReadShaderMapFunc = [this, &IoBatch](const FIoChunkId& ChunkId, FGraphEventRef GraphEvent)
 			{
+#if USE_MMAPPED_SHADERARCHIVE
+				FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
+				TIoStatusOr<FIoMappedRegion> MappedRegionStatus = IoDispatcher.OpenMapped(ChunkId, FIoReadOptions());
+				if (MappedRegionStatus.IsOk())
+				{
+					GraphEvent->DispatchSubsequents();
+					GraphEvent.SafeRelease();
+					return FCoreDelegates::FShaderReadRequestResult(FIoRequest(), MoveTemp(MappedRegionStatus));
+				}
+#endif
 				GetPackageNode(Package_ExportsSerialized).AddBarrier();
 				int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.fetch_add(1) + 1;
 				TRACE_COUNTER_SET(AsyncLoadingPendingIoRequests, LocalPendingIoRequestsCounter);
-				return IoBatch.ReadWithCallback(ChunkId, FIoReadOptions(), Desc.Priority,
+#if USE_MMAPPED_SHADERARCHIVE
+				return FCoreDelegates::FShaderReadRequestResult(
+#else
+				return (// Avoid calling FIoRequest(FIoRequest...
+#endif
+				IoBatch.ReadWithCallback(ChunkId, FIoReadOptions(), Desc.Priority,
 					[this, GraphEvent](TIoStatusOr<FIoBuffer> Result)
 					{
 						GraphEvent->DispatchSubsequents();
@@ -7603,7 +7619,11 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 						{
 							LocalAsyncLoadingThread.AltZenaphore.NotifyOne();
 						}
-					});
+					})
+#if USE_MMAPPED_SHADERARCHIVE
+					, MoveTemp(MappedRegionStatus)
+#endif
+				);
 			};
 		FCoreDelegates::PreloadPackageShaderMaps.ExecuteIfBound(Data.ShaderMapHashes, ReadShaderMapFunc);
 	}

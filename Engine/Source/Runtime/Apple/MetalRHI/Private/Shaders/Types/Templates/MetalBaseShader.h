@@ -70,13 +70,7 @@ struct FMetalShaderData
     MTLLibraryPtr Library;
 
     /** The debuggable text source */
-    NS::String* GlslCodeNSString = nullptr;
-
-    /** The compressed text source */
-    TArray<uint8> CompressedSource;
-
-    /** The uncompressed text source size */
-    uint32 CodeSize = 0;
+    NS::String* MetalCodeNSString = nullptr;
 
     /** Index of the function (in the library) pointing to the function requested by the user (when GetCompiledFunction() is called with an explicit index). */
     uint32 LibraryFunctionIndex = -1;
@@ -101,7 +95,7 @@ public:
 		this->Destroy();
 	}
 
-	void Init(TArrayView<const uint8> InCode, FMetalCodeHeader& Header, MTLLibraryPtr InLibrary, bool bBinaryCompiled = false, bool bUseExtendedCodeSection = false);
+	void Init(const FRHICreateShaderDesc& CreateShaderDesc, FMetalCodeHeader& Header, MTLLibraryPtr InLibrary, bool bBinaryCompiled = false, bool bUseExtendedCodeSection = false);
 	void Destroy();
 
 	virtual FString GetFunctionName()
@@ -110,9 +104,7 @@ public:
 	}
 	
 	/**
-	 * Gets the Metal source code as an NSString if available or nullptr if not.  Note
-	 * that this will dynamically decompress from compressed data on first
-	 * invocation.
+	 * Gets the Metal source code as an NSString if available or build a string with the hash & function name inside instead.
 	 */
 	NS::String* GetSourceCode();
 
@@ -130,11 +122,11 @@ protected:
 
 
 template<typename BaseResourceType, int32 ShaderType>
-void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8> InShaderCode, FMetalCodeHeader& Header, MTLLibraryPtr InLibrary, bool bBinaryCompiled, bool bUseExtendedCodeSection)
+void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShaderDesc& CreateShaderDesc, FMetalCodeHeader& Header, MTLLibraryPtr InLibrary, bool bBinaryCompiled, bool bUseExtendedCodeSection)
 {
-	FShaderCodeReader ShaderCode(InShaderCode);
+	FShaderCodeReader ShaderCode(CreateShaderDesc.Code);
 
-	FMemoryReaderView Ar(InShaderCode, true);
+	FMemoryReaderView Ar(CreateShaderDesc.Code, true);
 
 	Ar.SetLimitSize(ShaderCode.GetActualShaderCodeSize());
 
@@ -157,7 +149,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 	// remember where the header ended and code (precompiled or source) begins
 	int32 CodeOffset = Ar.Tell();
 	uint32 BufferSize = ShaderCode.GetActualShaderCodeSize() - CodeOffset;
-	const ANSICHAR* SourceCode = (ANSICHAR*)InShaderCode.GetData() + CodeOffset;
+	const ANSICHAR* SourceCode = (ANSICHAR*)CreateShaderDesc.Code.GetData() + CodeOffset;
 
 	if (bUseExtendedCodeSection)
 	{
@@ -168,7 +160,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 		if (ExtendedCodeDataOffset != -1 && ExtendedCodeDataSize != -1)
 		{
 			int32 ExtendedCodeStartOffset = CodeOffset + ExtendedCodeDataOffset;
-			SourceCodeExtended = (ANSICHAR*)InShaderCode.GetData() + ExtendedCodeStartOffset;	
+			SourceCodeExtended = (ANSICHAR*)CreateShaderDesc.Code.GetData() + ExtendedCodeStartOffset;	
 		}
 		else
 		{
@@ -192,55 +184,41 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 		UE_LOG(LogMetal, Display, TEXT("Loaded a text shader (will be slower to load)"));
 	}
 
-	bool bOfflineCompile = (OfflineCompiledFlag > 0);
-
-	bool bUseMetalShaderConverter = EnumHasAnyFlags(Header.Bindings.Flags, EMetalBindingsFlags::UseMetalShaderConverter); 
+	const bool bOfflineCompile = (OfflineCompiledFlag > 0);
+	const bool bUseMetalShaderConverter = EnumHasAnyFlags(Header.Bindings.Flags, EMetalBindingsFlags::UseMetalShaderConverter); 
 	
 	const ANSICHAR* ShaderSource = ShaderCode.FindOptionalData(EShaderOptionalDataKey::SourceCode);
 	bool bHasShaderSource = false;
 	static bool bForceTextShaders = false;
 	
-	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Symbols"));
-	
 	if(!bUseMetalShaderConverter)
 	{
-		bForceTextShaders = CVar->GetInt() == 1 || FParse::Param(FCommandLine::Get(),TEXT("metalshaderdebug"));
+		bForceTextShaders = FParse::Param(FCommandLine::Get(),TEXT("metalshaderdebug"));
 		bHasShaderSource = (ShaderSource && FCStringAnsi::Strlen(ShaderSource) > 0);
 	}
 	
 	if (!bHasShaderSource)
 	{
-		int32 LZMASourceSize = 0;
-		int32 SourceSize = 0;
-		const uint8* LZMASource = ShaderCode.FindOptionalDataAndSize(EShaderOptionalDataKey::CompressedDebugCode, LZMASourceSize);
-		const uint8* UnSourceLen = ShaderCode.FindOptionalDataAndSize(EShaderOptionalDataKey::UncompressedSize, SourceSize);
-		if (LZMASource && LZMASourceSize > 0 && UnSourceLen && SourceSize == sizeof(uint32))
-		{
-			CompressedSource.Append(LZMASource, LZMASourceSize);
-			memcpy(&CodeSize, UnSourceLen, sizeof(uint32));
-			bHasShaderSource = false;
-		}
 #if !UE_BUILD_SHIPPING
-		else if(bForceTextShaders)
+		if(bForceTextShaders)
 		{
-            GlslCodeNSString = FMetalShaderDebugCache::Get().GetShaderCode(SourceLen, SourceCRC);
-			if(GlslCodeNSString)
+			MetalCodeNSString = FMetalShaderDebugCache::Get().GetShaderCode(SourceLen, SourceCRC);
+			if(MetalCodeNSString)
 			{
-				GlslCodeNSString->retain();
+				MetalCodeNSString->retain();
+			}
+			else
+			{
+				UE_LOG(LogMetal, Warning, TEXT("-metalshaderdebug was used but shader source are unavailable, please use r.Shaders.ExtraData=1 or enable AllowsRuntimeShaderCompiling for the platform and add CFLAG_Debug to this shader before cooking."));
 			}
 		}
 #endif
-		if (bForceTextShaders && CodeSize && CompressedSource.Num())
-		{
-			bHasShaderSource = (GetSourceCode() != nullptr);
-		}
 	}
 	else if (bOfflineCompile && bHasShaderSource)
 	{
-		GlslCodeNSString = NS::String::string(ShaderSource, NS::UTF8StringEncoding);
-		check(GlslCodeNSString);
-        
-		GlslCodeNSString->retain();
+		MetalCodeNSString = NS::String::string(ShaderSource, NS::UTF8StringEncoding);
+		check(MetalCodeNSString);
+		MetalCodeNSString->retain();
 	}
 
 	Library = InLibrary;
@@ -272,15 +250,23 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 			{
 				// Archived shaders should never get in here.
 				check(!(Header.CompileFlags & (1 << CFLAG_Archive)) || BufferSize > 0);
-
-				// allow GCD to copy the data into its own buffer
-				//		dispatch_data_t GCDBuffer = dispatch_data_create(InShaderCode.GetTypedData() + CodeOffset, ShaderCode.GetActualShaderCodeSize() - CodeOffset, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-				NS::Error* AError;
-				void* Buffer = FMemory::Malloc( BufferSize );
-				FMemory::Memcpy( Buffer, SourceCode, BufferSize );
-				dispatch_data_t GCDBuffer = dispatch_data_create(Buffer, BufferSize, dispatch_get_main_queue(), ^(void) { FMemory::Free(Buffer); } );
+				dispatch_data_t GCDBuffer;
+				if (CreateShaderDesc.Owner.IsValid())
+				{
+					// Hold a reference until the MTLLibrary is done using it
+					__block auto OwnerCopy = CreateShaderDesc.Owner;
+					GCDBuffer = dispatch_data_create(SourceCode, BufferSize, nil, ^{
+						OwnerCopy.Reset();
+					});
+				}
+				else
+				{
+					// Create a copy of the memory
+					GCDBuffer = dispatch_data_create(SourceCode, BufferSize, nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+				}
 
 				// load up the already compiled shader
+				NS::Error* AError;
 				Library = NS::TransferPtr(Device.GetDevice()->newLibrary(GCDBuffer, &AError));
 				dispatch_release(GCDBuffer);
 
@@ -294,7 +280,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 		{
 			MTL_SCOPED_AUTORELEASE_POOL;
 
-			NS::String* ShaderString = ((OfflineCompiledFlag == 0) ? NS::String::string(SourceCode, NS::UTF8StringEncoding) : GlslCodeNSString);
+			NS::String* ShaderString = ((OfflineCompiledFlag == 0) ? NS::String::string(SourceCode, NS::UTF8StringEncoding) : MetalCodeNSString);
 
             FString FinalShaderString;
 			const FString ShaderName = ShaderCode.FindOptionalData(FShaderCodeName::Key);
@@ -398,8 +384,8 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 				UE_LOG(LogRHI, Warning, TEXT("Created shader with warnings: %s"), *NSStringToFString(Error->description()));
 			}
 
-			GlslCodeNSString = NewShaderString;
-			GlslCodeNSString->retain();
+			MetalCodeNSString = NewShaderString;
+			MetalCodeNSString->retain();
 		}
 
 		GetCompiledFunction(true, -1, bBinaryCompiled);
@@ -416,10 +402,10 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 template<typename BaseResourceType, int32 ShaderType>
 void TMetalBaseShader<BaseResourceType, ShaderType>::Destroy()
 {
-    if(GlslCodeNSString)
+    if(MetalCodeNSString)
     {
-        GlslCodeNSString->release();
-        GlslCodeNSString = nullptr;
+        MetalCodeNSString->release();
+        MetalCodeNSString = nullptr;
     }
 }
 
@@ -428,17 +414,13 @@ inline NS::String* TMetalBaseShader<BaseResourceType, ShaderType>::GetSourceCode
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
 	
-	if (!GlslCodeNSString && CodeSize && CompressedSource.Num())
-	{
-		GlslCodeNSString = DecodeMetalSourceCode(CodeSize, CompressedSource);
-	}
-	if (!GlslCodeNSString)
+	if (!MetalCodeNSString)
 	{
         FString ShaderString = FString::Printf(TEXT("Hash: %s, Name: %s"), *BaseResourceType::GetHash().ToString(), *GetFunctionName());
-        GlslCodeNSString = FStringToNSString(ShaderString);
-        GlslCodeNSString->retain();
+        MetalCodeNSString = FStringToNSString(ShaderString);
+        MetalCodeNSString->retain();
 	}
-	return GlslCodeNSString;
+	return MetalCodeNSString;
 }
 
 template<typename BaseResourceType, int32 ShaderType>

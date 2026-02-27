@@ -783,51 +783,51 @@ void FVulkanShader::PurgeShaderModules()
 	ShaderModules.Empty(0);
 }
 
-FVertexShaderRHIRef FVulkanDynamicRHI::RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FVertexShaderRHIRef FVulkanDynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return Device->GetShaderFactory().CreateShader<FVulkanVertexShader>(Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanVertexShader>(CreateShaderDesc.Code, Device);
 }
 
-FPixelShaderRHIRef FVulkanDynamicRHI::RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FPixelShaderRHIRef FVulkanDynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return Device->GetShaderFactory().CreateShader<FVulkanPixelShader>(Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanPixelShader>(CreateShaderDesc.Code, Device);
 }
 
-FMeshShaderRHIRef FVulkanDynamicRHI::RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FMeshShaderRHIRef FVulkanDynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return Device->GetShaderFactory().CreateShader<FVulkanMeshShader>(Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanMeshShader>(CreateShaderDesc.Code, Device);
 }
 
-FAmplificationShaderRHIRef FVulkanDynamicRHI::RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FAmplificationShaderRHIRef FVulkanDynamicRHI::RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return Device->GetShaderFactory().CreateShader<FVulkanTaskShader>(Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanTaskShader>(CreateShaderDesc.Code, Device);
 }
 
-FGeometryShaderRHIRef FVulkanDynamicRHI::RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FGeometryShaderRHIRef FVulkanDynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 { 
-	return Device->GetShaderFactory().CreateShader<FVulkanGeometryShader>(Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanGeometryShader>(CreateShaderDesc.Code, Device);
 }
 
-FComputeShaderRHIRef FVulkanDynamicRHI::RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FComputeShaderRHIRef FVulkanDynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 { 
-	return Device->GetShaderFactory().CreateShader<FVulkanComputeShader>(Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanComputeShader>(CreateShaderDesc.Code, Device);
 }
 
-FRayTracingShaderRHIRef FVulkanDynamicRHI::RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+FRayTracingShaderRHIRef FVulkanDynamicRHI::RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
 {
 	switch (ShaderFrequency)
 	{
 	case EShaderFrequency::SF_RayGen:
-		 return Device->GetShaderFactory().CreateRayTracingShader<SF_RayGen>(Code, Device);
+		 return Device->GetShaderFactory().CreateRayTracingShader<SF_RayGen>(CreateShaderDesc.Code, Device);
 
 	case EShaderFrequency::SF_RayMiss:
-		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayMiss>(Code, Device);
+		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayMiss>(CreateShaderDesc.Code, Device);
 
 	case EShaderFrequency::SF_RayCallable:
-		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayCallable>(Code, Device);
+		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayCallable>(CreateShaderDesc.Code, Device);
 
 	case EShaderFrequency::SF_RayHitGroup:
-		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayHitGroup>(Code, Device);
+		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayHitGroup>(CreateShaderDesc.Code, Device);
 
 	default:
 		check(false);

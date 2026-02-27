@@ -688,25 +688,25 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 		ShaderCodeView = MakeArrayView(reinterpret_cast<const uint8*>(UncompressedCode), UncompressedSize);
 	}
 
-	const FSHAHash& ShaderHash = Code->ShaderHashes[ShaderIndex];
+	FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(ShaderCodeView);
 	const EShaderFrequency Frequency = ShaderCodeResource.GetFrequency();
 
 	TRefCountPtr<FRHIShader> RHIShader;
 	switch (Frequency)
 	{
-	case SF_Vertex: RHIShader = RHICreateVertexShader(ShaderCodeView, ShaderHash); break;
-	case SF_Mesh: RHIShader = RHICreateMeshShader(ShaderCodeView, ShaderHash); break;
-	case SF_Amplification: RHIShader = RHICreateAmplificationShader(ShaderCodeView, ShaderHash); break;
-	case SF_Pixel: RHIShader = RHICreatePixelShader(ShaderCodeView, ShaderHash); break;
-	case SF_Geometry: RHIShader = RHICreateGeometryShader(ShaderCodeView, ShaderHash); break;
-	case SF_Compute: RHIShader = RHICreateComputeShader(ShaderCodeView, ShaderHash); break;
-	case SF_WorkGraphRoot: RHIShader = RHICreateWorkGraphShader(ShaderCodeView, ShaderHash, SF_WorkGraphRoot); break;
-	case SF_WorkGraphComputeNode: RHIShader = RHICreateWorkGraphShader(ShaderCodeView, ShaderHash, SF_WorkGraphComputeNode); break;
+	case SF_Vertex: RHIShader = RHICreateVertexShader(CreateShaderDesc); break;
+	case SF_Mesh: RHIShader = RHICreateMeshShader(CreateShaderDesc); break;
+	case SF_Amplification: RHIShader = RHICreateAmplificationShader(CreateShaderDesc); break;
+	case SF_Pixel: RHIShader = RHICreatePixelShader(CreateShaderDesc); break;
+	case SF_Geometry: RHIShader = RHICreateGeometryShader(CreateShaderDesc); break;
+	case SF_Compute: RHIShader = RHICreateComputeShader(CreateShaderDesc); break;
+	case SF_WorkGraphRoot: RHIShader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); break;
+	case SF_WorkGraphComputeNode: RHIShader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); break;
 	case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
 #if RHI_RAYTRACING
 		if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)
 		{
-			RHIShader = RHICreateRayTracingShader(ShaderCodeView, ShaderHash, Frequency);
+			RHIShader = RHICreateRayTracingShader(CreateShaderDesc, Frequency);
 		}
 #endif // RHI_RAYTRACING
 		break;
@@ -714,6 +714,7 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 		checkNoEntry();
 		break;
 	}
+	const FSHAHash& ShaderHash = Code->ShaderHashes[ShaderIndex];
 	if (UNLIKELY(RHIShader == nullptr))
 	{
 		if (bRequired)

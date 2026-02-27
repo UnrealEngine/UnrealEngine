@@ -214,7 +214,7 @@ public:
 	const ANSICHAR*  GlslCodeString; // make it easier in VS to see shader code in debug mode; points to begin of GlslCode
 #endif
 
-	FOpenGLShader(TArrayView<const uint8> Code, const FSHAHash& Hash, GLenum TypeEnum, FShaderResourceTable& SRT, FRHIShader* RHIShader);
+	FOpenGLShader(TArrayView<const uint8> Code, GLenum TypeEnum, FShaderResourceTable& SRT, FRHIShader* RHIShader);
 
 	~FOpenGLShader() = default;
 
@@ -227,7 +227,7 @@ class FOpenGLVertexShader : public FRHIVertexShader, public FOpenGLShader
 public:
 	static constexpr EShaderFrequency Frequency = SF_Vertex;
 
-	FOpenGLVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash);
+	FOpenGLVertexShader(TArrayView<const uint8> Code);
 
 	void ConditionalyCompile();
 };
@@ -237,7 +237,7 @@ class FOpenGLPixelShader : public FRHIPixelShader, public FOpenGLShader
 public:
 	static constexpr EShaderFrequency Frequency = SF_Pixel;
 
-	FOpenGLPixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash);
+	FOpenGLPixelShader(TArrayView<const uint8> Code);
 
 	void ConditionalyCompile();
 };
@@ -247,7 +247,7 @@ class FOpenGLGeometryShader : public FRHIGeometryShader, public FOpenGLShader
 public:
 	static constexpr EShaderFrequency Frequency = SF_Geometry;
 
-	FOpenGLGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash);
+	FOpenGLGeometryShader(TArrayView<const uint8> Code);
 
 	void ConditionalyCompile();
 };
@@ -257,7 +257,7 @@ class FOpenGLComputeShader : public FRHIComputeShader, public FOpenGLShader
 public:
 	static constexpr EShaderFrequency Frequency = SF_Compute;
 
-	FOpenGLComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash);
+	FOpenGLComputeShader(TArrayView<const uint8> Code);
 
 	void ConditionalyCompile();
 

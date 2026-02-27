@@ -201,34 +201,34 @@ TShaderType* InitStandardShader(TShaderType* InShader, TArrayView<const uint8> I
 	return InitStandardShaderWithCustomSerialization<TShaderType>(InShader, InCode, CustomSerialization);
 }
 
-FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12VertexShader(), Code);
+	return InitStandardShader(new FD3D12VertexShader(), CreateShaderDesc.Code);
 }
 
-FMeshShaderRHIRef FD3D12DynamicRHI::RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FMeshShaderRHIRef FD3D12DynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12MeshShader(), Code);
+	return InitStandardShader(new FD3D12MeshShader(), CreateShaderDesc.Code);
 }
 
-FAmplificationShaderRHIRef FD3D12DynamicRHI::RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FAmplificationShaderRHIRef FD3D12DynamicRHI::RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12AmplificationShader(), Code);
+	return InitStandardShader(new FD3D12AmplificationShader(), CreateShaderDesc.Code);
 }
 
-FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12PixelShader(), Code);
+	return InitStandardShader(new FD3D12PixelShader(), CreateShaderDesc.Code);
 }
 
-FGeometryShaderRHIRef FD3D12DynamicRHI::RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FGeometryShaderRHIRef FD3D12DynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12GeometryShader(), Code);
+	return InitStandardShader(new FD3D12GeometryShader(), CreateShaderDesc.Code);
 }
 
-FComputeShaderRHIRef FD3D12DynamicRHI::RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FComputeShaderRHIRef FD3D12DynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	FD3D12ComputeShader* Shader = InitStandardShader(new FD3D12ComputeShader(), Code);
+	FD3D12ComputeShader* Shader = InitStandardShader(new FD3D12ComputeShader(), CreateShaderDesc.Code);
 	if (Shader)
 	{
 		Shader->RootSignature = GetAdapter().GetRootSignature(Shader);
@@ -238,9 +238,9 @@ FComputeShaderRHIRef FD3D12DynamicRHI::RHICreateComputeShader(TArrayView<const u
 	return Shader;
 }
 
-FWorkGraphShaderRHIRef FD3D12DynamicRHI::RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+FWorkGraphShaderRHIRef FD3D12DynamicRHI::RHICreateWorkGraphShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
 {
-	FD3D12WorkGraphShader* Shader = InitStandardShader(new FD3D12WorkGraphShader(ShaderFrequency), Code);
+	FD3D12WorkGraphShader* Shader = InitStandardShader(new FD3D12WorkGraphShader(ShaderFrequency), CreateShaderDesc.Code);
 	if (Shader)
 	{
 		Shader->RootSignature = GetAdapter().GetRootSignature(Shader);
@@ -252,7 +252,7 @@ FWorkGraphShaderRHIRef FD3D12DynamicRHI::RHICreateWorkGraphShader(TArrayView<con
 
 #if D3D12_RHI_RAYTRACING
 
-FRayTracingShaderRHIRef FD3D12DynamicRHI::RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+FRayTracingShaderRHIRef FD3D12DynamicRHI::RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
 {
 	checkf(GRHISupportsRayTracing && GRHISupportsRayTracingShaders, TEXT("Tried to create RayTracing shader but RHI doesn't support it!"));
 
@@ -281,7 +281,7 @@ FRayTracingShaderRHIRef FD3D12DynamicRHI::RHICreateRayTracingShader(TArrayView<c
 		}
 	};
 
-	FD3D12RayTracingShader* Shader = InitStandardShaderWithCustomSerialization(new FD3D12RayTracingShader(ShaderFrequency), Code, CustomSerialization);
+	FD3D12RayTracingShader* Shader = InitStandardShaderWithCustomSerialization(new FD3D12RayTracingShader(ShaderFrequency), CreateShaderDesc.Code, CustomSerialization);
 
 	// Setup local root signature (RayGen only has global root signature)
 	if (Shader && ShaderFrequency != SF_RayGen)

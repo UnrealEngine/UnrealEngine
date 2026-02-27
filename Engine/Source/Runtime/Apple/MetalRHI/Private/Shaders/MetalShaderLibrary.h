@@ -8,6 +8,7 @@
 
 #include "MetalRHIPrivate.h"
 #include "MetalShaderResources.h"
+#include "Misc/CoreDelegates.h"
 #include "RHIShaderLibrary.h"
 #include "ShaderCodeArchive.h"
 #include "Async/MappedFileHandle.h"

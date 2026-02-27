@@ -3,6 +3,9 @@
 #include "ShaderCodeArchive.h"
 
 #include "Async/ParallelFor.h"
+#if USE_MMAPPED_SHADERARCHIVE
+#include "Async/MappedFileHandle.h"
+#endif
 #include "Compression/OodleDataCompression.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/Compression.h"
@@ -1616,23 +1619,23 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	// detect the breach of contract early
 	ensureAlwaysMsgf(IsInRenderingThread() || GRHISupportsMultithreadedShaderCreation, TEXT("More than one thread is creating shaders, but GRHISupportsMultithreadedShaderCreation is false."));
 
-	const auto ShaderCodeView = MakeArrayView(ShaderCode, ShaderEntry.GetUncompressedSize());
-	const FSHAHash& ShaderHash = SerializedShaders.GetShaderHashes()[Index];
+	FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderEntry.GetUncompressedSize()));
+
 	switch (ShaderEntry.GetFrequency())
 	{
-	case SF_Vertex: Shader = RHICreateVertexShader(ShaderCodeView, ShaderHash); CheckShaderCreation(Shader, Index); break;
-	case SF_Mesh: Shader = RHICreateMeshShader(ShaderCodeView, ShaderHash); CheckShaderCreation(Shader, Index); break;
-	case SF_Amplification: Shader = RHICreateAmplificationShader(ShaderCodeView, ShaderHash); CheckShaderCreation(Shader, Index); break;
-	case SF_Pixel: Shader = RHICreatePixelShader(ShaderCodeView, ShaderHash); CheckShaderCreation(Shader, Index); break;
-	case SF_Geometry: Shader = RHICreateGeometryShader(ShaderCodeView, ShaderHash); CheckShaderCreation(Shader, Index); break;
-	case SF_Compute: Shader = RHICreateComputeShader(ShaderCodeView, ShaderHash); CheckShaderCreation(Shader, Index); break;
-	case SF_WorkGraphRoot: Shader = RHICreateWorkGraphShader(ShaderCodeView, ShaderHash, SF_WorkGraphRoot); CheckShaderCreation(Shader, Index); break;
-	case SF_WorkGraphComputeNode: Shader = RHICreateWorkGraphShader(ShaderCodeView, ShaderHash, SF_WorkGraphComputeNode); CheckShaderCreation(Shader, Index); break;
+	case SF_Vertex: Shader = RHICreateVertexShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
+	case SF_Mesh: Shader = RHICreateMeshShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
+	case SF_Amplification: Shader = RHICreateAmplificationShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
+	case SF_Pixel: Shader = RHICreatePixelShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
+	case SF_Geometry: Shader = RHICreateGeometryShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
+	case SF_Compute: Shader = RHICreateComputeShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
+	case SF_WorkGraphRoot: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); CheckShaderCreation(Shader, Index); break;
+	case SF_WorkGraphComputeNode: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); CheckShaderCreation(Shader, Index); break;
 	case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
 #if RHI_RAYTRACING
 		if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)
 		{
-			Shader = RHICreateRayTracingShader(ShaderCodeView, ShaderHash, ShaderEntry.GetFrequency());
+			Shader = RHICreateRayTracingShader(CreateShaderDesc, ShaderEntry.GetFrequency());
 			CheckShaderCreation(Shader, Index);
 		}
 #endif // RHI_RAYTRACING
@@ -1652,8 +1655,7 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 		TCsvPersistentCustomStat<int>* CsvStatNumShadersCreated = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("NumShadersCreated"), CSV_CATEGORY_INDEX(Shaders));
 		CsvStatNumShadersCreated->Add(1);
 #endif
-
-		Shader->SetHash(ShaderHash);
+		Shader->SetHash(SerializedShaders.GetShaderHashes()[Index]);
 	}
 
 	return Shader;
@@ -2521,17 +2523,38 @@ bool FIoStoreShaderCodeArchive::PreloadShaderGroup(int32 ShaderGroupIndex, FGrap
 			// only global shaders and retries of asset shaders are going to hit this path, regular asset shaders will be preloaded with the package
 			if (UNLIKELY(AttachShaderReadRequestFuncPtr == nullptr))
 			{
-				FIoBatch IoBatch = IoDispatcher.NewBatch();
-				PreloadEntry.IoRequest = IoBatch.Read(Header.ShaderGroupIoHashes[ShaderGroupIndex], FIoReadOptions(), GetShaderCodeArchivePriority());
-				IoBatch.IssueAndDispatchSubsequents(PreloadEntry.PreloadEvent);
+#if USE_MMAPPED_SHADERARCHIVE
+				PreloadEntry.MappedRegionStatus = IoDispatcher.OpenMapped(Header.ShaderGroupIoHashes[ShaderGroupIndex], FIoReadOptions());
+				if (PreloadEntry.MappedRegionStatus.IsOk())
+				{
+					PreloadEntry.PreloadEvent->DispatchSubsequents();
+					PreloadEntry.PreloadEvent.SafeRelease();
+				}
+				else
+#endif
+				{
+					FIoBatch IoBatch = IoDispatcher.NewBatch();
+					PreloadEntry.IoRequest = IoBatch.Read(Header.ShaderGroupIoHashes[ShaderGroupIndex], FIoReadOptions(), GetShaderCodeArchivePriority());
+					IoBatch.IssueAndDispatchSubsequents(PreloadEntry.PreloadEvent);
+				}
 			}
 			else
 			{
-				PreloadEntry.IoRequest = (*AttachShaderReadRequestFuncPtr)(Header.ShaderGroupIoHashes[ShaderGroupIndex], PreloadEntry.PreloadEvent);
+				FCoreDelegates::FShaderReadRequestResult Result = (*AttachShaderReadRequestFuncPtr)(Header.ShaderGroupIoHashes[ShaderGroupIndex], PreloadEntry.PreloadEvent);
+#if USE_MMAPPED_SHADERARCHIVE
+				PreloadEntry.IoRequest = Result.Key;
+				PreloadEntry.MappedRegionStatus = Result.Value;
+#else
+				PreloadEntry.IoRequest = Result;
+#endif
 			}
 		};
 
-	if (PreloadEntry.IoRequest.Status() == FIoStatus::Invalid)
+	if (PreloadEntry.IoRequest.Status() == FIoStatus::Invalid
+#if USE_MMAPPED_SHADERARCHIVE
+		&& !PreloadEntry.MappedRegionStatus.IsOk()
+#endif
+		)
 	{
 		KickOffIoRequest();
 
@@ -2543,7 +2566,11 @@ bool FIoStoreShaderCodeArchive::PreloadShaderGroup(int32 ShaderGroupIndex, FGrap
 		CsvStatPreloadedShaderMB->Add((float)ShaderGroupSize / (1024.0f * 1024.0f));
 #endif
 	}
-	else if (PreloadEntry.PreloadEvent.IsValid() && PreloadEntry.PreloadEvent->IsCompleted() && PreloadEntry.IoRequest.GetResult() == nullptr)
+	else if (PreloadEntry.PreloadEvent.IsValid() && PreloadEntry.PreloadEvent->IsCompleted() && PreloadEntry.IoRequest.GetResult() == nullptr
+#if USE_MMAPPED_SHADERARCHIVE
+		&& !PreloadEntry.MappedRegionStatus.IsOk()
+#endif
+			 )
 	{
 		// failed request, re-kick in-place, without changing stats
 		PreloadEntry.IoRequest.Cancel();
@@ -2603,7 +2630,11 @@ void FIoStoreShaderCodeArchive::AddRefPreloadedShaderGroup(int32 ShaderGroupInde
 
 void FIoStoreShaderCodeArchive::ReleasePreloadedShaderGroup(int32 ShaderGroupIndex)
 {
-	ReleasePreloadEntry(ShaderGroupIndex);
+	ReleasePreloadEntry(ShaderGroupIndex
+#if UE_SCA_DEBUG_PRELOADING
+		, FString::Printf(TEXT("ReleasePreloadedShaderGroup %d"), ShaderGroupIndex)
+#endif
+						);
 }
 
 bool FIoStoreShaderCodeArchive::IsPreloading(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents)
@@ -2780,6 +2811,14 @@ void FIoStoreShaderCodeArchive::ReleasePreloadEntry(int32 ShaderGroupIndex
 			{
 				PreloadEntry->IoRequest.Cancel();
 				PreloadEntry->IoRequest = FIoRequest();
+#if USE_MMAPPED_SHADERARCHIVE
+				if (PreloadEntry->MappedRegionStatus.IsOk())
+				{
+					FIoMappedRegion MappedRegion = PreloadEntry->MappedRegionStatus.ConsumeValueOrDie();
+					delete MappedRegion.MappedFileRegion;
+					delete MappedRegion.MappedFileHandle;
+				}
+#endif
 				PreloadEntry->PreloadEvent.SafeRelease();
 				const FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[ShaderGroupIndex];
 				ShaderGroupLoadBytes = GroupEntry.CompressedSize + sizeof(FShaderGroupPreloadEntry);
@@ -2898,74 +2937,93 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		FReadScopeLock Lock(PreloadedShaderGroupsLock);
 		PreloadEntryPtr = FindExistingPreloadEntry(GroupIndex);
 	}
-
-	// raise the prio if still ongoing
-	if (!PreloadEntryPtr->IoRequest.Status().IsCompleted())
-	{
-		PreloadEntryPtr->IoRequest.UpdatePriority(IoDispatcherPriority_Max);
-	}
-	FGraphEventRef Event = PreloadEntryPtr->PreloadEvent;
-
-	bool bMissedPreLoaded = false;
-	const bool bNeededToWait = Event.IsValid() && !Event->IsComplete();
-	if (bNeededToWait)
-	{
-		if (!bRequired)
-		{
-			PreloadEntryPtr = nullptr;
-			ReleasePreloadEntry(GroupIndex
-#if UE_SCA_DEBUG_PRELOADING
-				, Callsite
+#if USE_MMAPPED_SHADERARCHIVE
+	if (!PreloadEntryPtr->MappedRegionStatus.IsOk())
 #endif
-			);
-			return Shader;
-		}
-
-		bMissedPreLoaded = true;
-		TRACE_CPUPROFILER_EVENT_SCOPE(BlockingShaderLoad);
-
-		const double TimeStarted = FPlatformTime::Seconds();
-		FTaskGraphInterface::Get().WaitUntilTaskCompletes(Event);
-		const double WaitDuration = FPlatformTime::Seconds() - TimeStarted;
-
-		// only complain if we spent more than 1ms waiting
-		if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime)
-		{
-			UE_LOG(LogShaderLibrary, Warning, TEXT("Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d"), WaitDuration * 1000.0, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
-		}
-		CSV_CUSTOM_STAT(Shaders, PreloadShaderMiss, 1, ECsvCustomStatOp::Accumulate);
-		CSV_CUSTOM_STAT(Shaders, PreloadShaderWaitTime, WaitDuration * 1000.0f, ECsvCustomStatOp::Accumulate);
-	}
-
-	// we should not have this situation, but if we do, log a little more info about it before dying
-	if (UNLIKELY(PreloadEntryPtr->IoRequest.GetResult() == nullptr))
 	{
-		UE_LOG(LogShaderLibrary, Warning, TEXT("IoRequest backing buffer is not there when we need it, about to crash. Library '%s', shader hash '%s' (freq=%d), group %d IoChunkId '%s', started preloading at frame %d, current frame is %d, preloading %s"),
-			*GetName(),
-			*Header.ShaderHashes[ShaderIndex].ToString(),
-			ShaderEntry.Frequency,
-			GroupIndex,
-			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]),
-			PreloadEntryPtr->FramePreloadStarted,
-			GFrameNumber,
-			PreloadEntryPtr->PreloadEvent.IsValid() ? (PreloadEntryPtr->PreloadEvent->IsComplete() ? TEXT("is complete") : TEXT("is NOT complete!")) : TEXT("event is NOT VALID!")
-		);
+		// raise the prio if still ongoing
+		if (!PreloadEntryPtr->IoRequest.Status().IsCompleted())
+		{
+			PreloadEntryPtr->IoRequest.UpdatePriority(IoDispatcherPriority_Max);
+		}
+		FGraphEventRef Event = PreloadEntryPtr->PreloadEvent;
+		
+		bool bMissedPreLoaded = false;
+		const bool bNeededToWait = Event.IsValid() && !Event->IsComplete();
+		if (bNeededToWait)
+		{
+			if (!bRequired)
+			{
+				PreloadEntryPtr = nullptr;
+				ReleasePreloadEntry(GroupIndex
+#if UE_SCA_DEBUG_PRELOADING
+					, Callsite
+#endif
+				);
+				return Shader;
+			}
+			
+			bMissedPreLoaded = true;
+			TRACE_CPUPROFILER_EVENT_SCOPE(BlockingShaderLoad);
+			
+			const double TimeStarted = FPlatformTime::Seconds();
+			FTaskGraphInterface::Get().WaitUntilTaskCompletes(Event);
+			const double WaitDuration = FPlatformTime::Seconds() - TimeStarted;
+			
+			// only complain if we spent more than 1ms waiting
+			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime)
+			{
+				UE_LOG(LogShaderLibrary, Warning, TEXT("Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d"), WaitDuration * 1000.0, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
+			}
+			CSV_CUSTOM_STAT(Shaders, PreloadShaderMiss, 1, ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(Shaders, PreloadShaderWaitTime, WaitDuration * 1000.0f, ECsvCustomStatOp::Accumulate);
+		}
+		
+		// we should not have this situation, but if we do, log a little more info about it before dying
+		if (UNLIKELY(PreloadEntryPtr->IoRequest.GetResult() == nullptr))
+		{
+			UE_LOG(LogShaderLibrary, Warning, TEXT("IoRequest backing buffer is not there when we need it, about to crash. Library '%s', shader hash '%s' (freq=%d), group %d IoChunkId '%s', started preloading at frame %d, current frame is %d, preloading %s"),
+				*GetName(),
+				*Header.ShaderHashes[ShaderIndex].ToString(),
+				ShaderEntry.Frequency,
+				GroupIndex,
+				*LexToString(Header.ShaderGroupIoHashes[GroupIndex]),
+				PreloadEntryPtr->FramePreloadStarted,
+				GFrameNumber,
+				PreloadEntryPtr->PreloadEvent.IsValid() ? (PreloadEntryPtr->PreloadEvent->IsComplete() ? TEXT("is complete") : TEXT("is NOT complete!")) : TEXT("event is NOT VALID!")
+				);
+		}
 	}
-
-	const uint8* ShaderCode = PreloadEntryPtr->IoRequest.GetResultOrDie().Data();
-
-	// Verbose logging from what IoDispatcher backend this shader chunk was loaded. If this is null, GetResultOrDie() will have already crashed.
-	UE_LOG(LogShaderLibrary, VeryVerbose, TEXT("Received shader chunk '%s' in library '%s' from '%s'"),
-		*LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName(), GetIoRequestBackendName(PreloadEntryPtr->IoRequest));
-
+	
+	const uint8* ShaderCode = nullptr;
+	uint32 DataSize = 0;
+#if USE_MMAPPED_SHADERARCHIVE
+	if (PreloadEntryPtr->MappedRegionStatus.IsOk())
+	{
+		IMappedFileRegion* MappedFileRegion = PreloadEntryPtr->MappedRegionStatus.ValueOrDie().MappedFileRegion;
+		ShaderCode = MappedFileRegion->GetMappedPtr();
+		DataSize = MappedFileRegion->GetMappedSize();
+	}
+	else
+#endif
+	{
+		const FIoBuffer& IoBuffer = PreloadEntryPtr->IoRequest.GetResultOrDie();
+		ShaderCode = IoBuffer.Data();
+		DataSize = IoBuffer.DataSize();
+		
+		// Verbose logging from what IoDispatcher backend this shader chunk was loaded. If this is null, GetResultOrDie() will have already crashed.
+		UE_LOG(LogShaderLibrary, VeryVerbose, TEXT("Received shader chunk '%s' in library '%s' from '%s'"),
+			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName(), GetIoRequestBackendName(PreloadEntryPtr->IoRequest));
+	}
+	
 	FMemStackBase& MemStack = FMemStack::Get();
 	FMemMark Mark(MemStack);
 	FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[GroupIndex];
-	uint32 CompressedSize = PreloadEntryPtr->IoRequest.GetResultOrDie().DataSize();
-	if (GroupEntry.IsGroupCompressed())
+	const bool IsGroupCompressed = GroupEntry.IsGroupCompressed();
+	if (IsGroupCompressed)
 	{
 		uint8* UncompressedCode = reinterpret_cast<uint8*>(MemStack.Alloc(GroupEntry.UncompressedSize, 16));
-		DecompressShadergroupWithOodleAndExtraLogging(GroupIndex, Header.ShaderGroupIoHashes[GroupIndex], GroupEntry, ShaderIndex, ShaderEntry.ShaderGroupIndex, Header.ShaderHashes[ShaderIndex], UncompressedCode, GroupEntry.UncompressedSize, ShaderCode, CompressedSize);
+		DecompressShadergroupWithOodleAndExtraLogging(GroupIndex, Header.ShaderGroupIoHashes[GroupIndex], GroupEntry, ShaderIndex, ShaderEntry.ShaderGroupIndex, Header.ShaderHashes[ShaderIndex], UncompressedCode, GroupEntry.UncompressedSize, ShaderCode, DataSize);
 		ShaderCode = reinterpret_cast<uint8*>(UncompressedCode) + ShaderEntry.UncompressedOffsetInGroup;
 
 #if UE_SCA_VISUALIZE_SHADER_USAGE
@@ -2979,24 +3037,36 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	{
 		ShaderCode += ShaderEntry.UncompressedOffsetInGroup;
 	}
-
-	const auto ShaderCodeView = MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex));
-	const FSHAHash& ShaderHash = Header.ShaderHashes[ShaderIndex];
+	FRHICreateShaderDesc CreateShaderDesc = IsGroupCompressed ? FRHICreateShaderDesc(MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex))) 
+															  : FRHICreateShaderDesc(MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex)),
+															  [this, GroupIndex
+#if UE_SCA_DEBUG_PRELOADING
+															  , Callsite
+#endif
+															  ](void*)
+															  {
+															  	ReleasePreloadEntry(GroupIndex
+#if UE_SCA_DEBUG_PRELOADING
+																					, Callsite
+#endif
+																					);
+	});
+	
 	switch (ShaderEntry.Frequency)
 	{
-	case SF_Vertex: Shader = RHICreateVertexShader(ShaderCodeView, ShaderHash); break;
-	case SF_Mesh: Shader = RHICreateMeshShader(ShaderCodeView, ShaderHash); break;
-	case SF_Amplification: Shader = RHICreateAmplificationShader(ShaderCodeView, ShaderHash); break;
-	case SF_Pixel: Shader = RHICreatePixelShader(ShaderCodeView, ShaderHash); break;
-	case SF_Geometry: Shader = RHICreateGeometryShader(ShaderCodeView, ShaderHash); break;
-	case SF_Compute: Shader = RHICreateComputeShader(ShaderCodeView, ShaderHash); break;
-	case SF_WorkGraphRoot: Shader = RHICreateWorkGraphShader(ShaderCodeView, ShaderHash, SF_WorkGraphRoot); break;
-	case SF_WorkGraphComputeNode: Shader = RHICreateWorkGraphShader(ShaderCodeView, ShaderHash, SF_WorkGraphComputeNode); break;
+	case SF_Vertex: Shader = RHICreateVertexShader(CreateShaderDesc); break;
+	case SF_Mesh: Shader = RHICreateMeshShader(CreateShaderDesc); break;
+	case SF_Amplification: Shader = RHICreateAmplificationShader(CreateShaderDesc); break;
+	case SF_Pixel: Shader = RHICreatePixelShader(CreateShaderDesc); break;
+	case SF_Geometry: Shader = RHICreateGeometryShader(CreateShaderDesc); break;
+	case SF_Compute: Shader = RHICreateComputeShader(CreateShaderDesc); break;
+	case SF_WorkGraphRoot: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); break;
+	case SF_WorkGraphComputeNode: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); break;
 	case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
 #if RHI_RAYTRACING
 		if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)
 		{
-			Shader = RHICreateRayTracingShader(ShaderCodeView, ShaderHash, ShaderEntry.GetFrequency());
+			Shader = RHICreateRayTracingShader(CreateShaderDesc, ShaderEntry.GetFrequency());
 		}
 #endif // RHI_RAYTRACING
 		break;
@@ -3004,13 +3074,16 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	}
 	DebugVisualizer.MarkCreatedForVisualization(ShaderIndex);
 
-	PreloadEntryPtr = nullptr;
-	ReleasePreloadEntry(GroupIndex
+	PreloadEntryPtr = nullptr;	
+	if (IsGroupCompressed)
+	{
+		ReleasePreloadEntry(GroupIndex
 #if UE_SCA_DEBUG_PRELOADING
-		, Callsite
+							, Callsite
 #endif
-	);
-
+							);
+	}
+	
 	if (Shader)
 	{
 		INC_DWORD_STAT(STAT_Shaders_NumShadersCreated);
@@ -3020,7 +3093,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		CsvStatNumShadersCreated->Add(1);
 #endif
 
-		Shader->SetHash(ShaderHash);
+		Shader->SetHash(Header.ShaderHashes[ShaderIndex]);
 	}
 
 	return Shader;

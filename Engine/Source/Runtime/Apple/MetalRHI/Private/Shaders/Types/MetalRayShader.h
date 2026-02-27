@@ -18,14 +18,14 @@ template<typename BaseResourceType, int32 ShaderType>
 class FMetalBaseRayShader : public TMetalBaseShader<BaseResourceType, ShaderType>
 {
 public:
-	FMetalBaseRayShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary, IRShaderStage InShaderStage, FString& InEntryPoint, bool bInCompileAsBinary, bool bUseExtendedCodeSection = false)
+	FMetalBaseRayShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary, IRShaderStage InShaderStage, FString& InEntryPoint, bool bInCompileAsBinary, bool bUseExtendedCodeSection = false)
 				: TMetalBaseShader<BaseResourceType, ShaderType>(MetalDevice),
 				bCompileAsBinary(bInCompileAsBinary),
 				ShaderStage(InShaderStage),
 				EntryPoint(InEntryPoint)
 	{
 		FMetalCodeHeader Header;
-		TMetalBaseShader<BaseResourceType, ShaderType>::Init(InCode, Header, InLibrary, bCompileAsBinary, bUseExtendedCodeSection);
+		TMetalBaseShader<BaseResourceType, ShaderType>::Init(CreateShaderDesc, Header, InLibrary, bCompileAsBinary, bUseExtendedCodeSection);
 	}
 	
 	IRShaderStage GetShaderStage()
@@ -53,7 +53,7 @@ class FMetalRayShader : public FRHIRayTracingShader
 public:
 	UE_NONCOPYABLE(FMetalRayShader)
 
-	FMetalRayShader(FMetalDevice& Device, TArrayView<const uint8> InCode, EShaderFrequency InFrequency, MTLLibraryPtr InLibrary = nullptr);
+	FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency InFrequency, MTLLibraryPtr InLibrary = nullptr);
 	virtual ~FMetalRayShader();
 
 	inline IRRootSignature *GetGlobalRootSignature() const { return GlobalRootSignature; }

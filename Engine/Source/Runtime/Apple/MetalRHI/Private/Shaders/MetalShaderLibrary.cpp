@@ -34,9 +34,9 @@ static void ReleaseLibraryMemory(FMetalShaderLibrary::FShaderLibDataOwner* Libra
 
 
 template<typename ShaderType>
-static TRefCountPtr<FRHIShader> CreateMetalShader(FMetalDevice& Device, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary)
+static TRefCountPtr<FRHIShader> CreateMetalShader(FMetalDevice& Device, TConstArrayView<uint8> InView,  MTLLibraryPtr InLibrary)
 {
-	ShaderType* Shader = new ShaderType(Device, InCode, InLibrary);
+	ShaderType* Shader = new ShaderType(Device, FRHICreateShaderDesc(InView), InLibrary);
 	if (!Shader->GetFunction())
 	{
 		delete Shader;
@@ -243,7 +243,7 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 		case SF_RayHitGroup:
 		case SF_RayCallable:
 		{
-			FMetalRayShader* RayShader = new FMetalRayShader(Device, Code, (EShaderFrequency)ShaderEntry.GetFrequency(), LazyLibraries[LibraryIndex]->Library);
+			FMetalRayShader* RayShader = new FMetalRayShader(Device, FRHICreateShaderDesc(Code), (EShaderFrequency)ShaderEntry.GetFrequency(), LazyLibraries[LibraryIndex]->Library);
 			Shader = TRefCountPtr<FRHIShader>(RayShader);
 			break;
 		}
@@ -253,11 +253,6 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 			Shader = nullptr;
 			checkNoEntry();
 			break;
-	}
-
-	if (Shader)
-	{
-		Shader->SetHash(SerializedShaders.GetShaderHashes()[Index]);
 	}
 
 	return Shader;

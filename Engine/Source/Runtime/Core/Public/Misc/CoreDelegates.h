@@ -24,6 +24,12 @@
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
+#ifndef USE_MMAPPED_SHADERARCHIVE
+	// If enabled FSerializedShaderArchive, FIoStoreShaderCodeArchive and FMetalShaderLibrary will use a mmapping of the on-disk shader archive instead of normal serialization.
+	// The on-disk format must match the expected in memory layout.
+	#define USE_MMAPPED_SHADERARCHIVE 0
+#endif
+
 class AActor;
 class Error;
 class FConfigFile;
@@ -603,7 +609,12 @@ public:
 
 	static CORE_API TTSMulticastDelegate<void(FExtraBinaryConfigData&)>& TSAccessExtraBinaryConfigData();
 
-	using FAttachShaderReadRequestFunc = TFunctionRef<class FIoRequest(const class FIoChunkId&, FGraphEventRef)>;
+#if USE_MMAPPED_SHADERARCHIVE
+	using FShaderReadRequestResult = TPair<class FIoRequest, TIoStatusOr<struct FIoMappedRegion>>;
+#else
+	using FShaderReadRequestResult = class FIoRequest;
+#endif
+	using FAttachShaderReadRequestFunc = TFunctionRef<FShaderReadRequestResult(const class FIoChunkId&, FGraphEventRef)>;
 	static CORE_API TDelegate<void(TArrayView<const FSHAHash>, FAttachShaderReadRequestFunc)> PreloadPackageShaderMaps;
 	static CORE_API TDelegate<void(TArrayView<const FSHAHash>)> ReleasePreloadedPackageShaderMaps;
 	/** Called when the verbosity of a log category is changed */

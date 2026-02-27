@@ -785,6 +785,28 @@ namespace UE
 	}
 }
 
+struct FRHICreateShaderDesc
+{
+	TConstArrayView<uint8> Code;
+	// Optional Owner of the memory backing the View
+	TSharedPtr<void> Owner;
+	
+	FRHICreateShaderDesc(TConstArrayView<uint8> InCode)
+	: Code(InCode)
+	{
+	}
+	
+	template<typename DeleterType>
+	FRHICreateShaderDesc(TConstArrayView<uint8> InCode, DeleterType&& InDeleter)
+	 : Code(InCode)
+	// Giving the view data here serve two purposes:
+	// - Hints on the intent that this ownership correspond to the data behind the View
+	// - Make the Owner valid to differentiate between data that stay valid as long as we keep a reference to it versus temporary data
+	 , Owner(MakeShareable((void*)InCode.GetData(), Forward<DeleterType>(InDeleter)))
+	{
+	}
+};
+
 class FRHIShaderData
 {
 public:
