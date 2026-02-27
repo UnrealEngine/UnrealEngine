@@ -121,6 +121,11 @@ void SPackageTableTreeView::RebuildTree(bool bResync)
 		return;
 	}
 
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 	if (!Session->IsAnalysisComplete())
@@ -150,10 +155,9 @@ void SPackageTableTreeView::RebuildTree(bool bResync)
 		{
 			Packages.Emplace(Package);
 			uint32 Index = static_cast<uint32>(Packages.Num() - 1);
-			FName NodeName(Package.Name);
-			FPackageNodePtr NodePtr = MakeShared<FPackageNode>(NodeName, PackageTable, Index);
+			FPackageNodePtr NodePtr = MakeShared<FPackageNode>(PackageTable, Index, Package.Name);
 			Nodes->Add(NodePtr);
-		};
+		}
 	}
 
 	bDataLoaded = true;
