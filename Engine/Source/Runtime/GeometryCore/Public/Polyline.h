@@ -138,10 +138,24 @@ public:
 	}
 
 
-	/** Discard all vertices of polyline */
-	void Clear()
+	/** 
+	* Discard all vertices of polyline 
+	* 
+	* @param NewSize The expected number of vertices to be appended after calling this function.
+	*/
+	void Clear(int32 NewSize = 0)
 	{
-		Vertices.Reset();
+		Vertices.Reset(NewSize);
+	}
+
+	/** 
+	* Reserves memory for the given number of vertices 
+	* 
+	* @param The number of vertices the polyline should be able to contain after allocation.
+	*/
+	void Reserve(int32 NewSize)
+	{
+		Vertices.Reserve(NewSize);
 	}
 
 	/**
@@ -512,66 +526,94 @@ public:
 	 */
 	void Simplify(T ClusterTolerance, T LineDeviationTolerance)
 	{
+		TArray<int32> NewVertexIndices;
+		Simplify(ClusterTolerance, LineDeviationTolerance, NewVertexIndices);
+	}
+
+	/**
+	 * Simplify the Polyline to reduce the vertex count
+	 * @param ClusterTolerance Vertices closer than this distance will be merged into a single vertex
+	 * @param LineDeviationTolerance Vertices are allowed to deviate this much from the polylines
+	 * @param OutNewVertexIndices Output array containing the indices of Vertices that remain after simplification.
+	 *        The indices reference the Vertices array before simplification and are ordered along the polyline.
+	 */
+	void Simplify(T ClusterTolerance, T LineDeviationTolerance, TArray<int32>& OutNewVertexIndices)
+	{
 		const int32 VertexCount = Vertices.Num();
 		if (VertexCount < 3)
 		{
+			OutNewVertexIndices.SetNumUninitialized(VertexCount);
+			for (int32 i = 0; i < VertexCount; ++i)
+			{
+				OutNewVertexIndices[i] = i;
+			}
 			// we need at least 3 vertices to be able to simplify a line
 			return;
 		}
 
-		TArray<VectorType> NewVertices;
-		NewVertices.Reserve(VertexCount);
+		OutNewVertexIndices.Reset(VertexCount);
 
 		// STAGE 1.  Vertex Reduction within tolerance of prior vertex cluster
 		if (ClusterTolerance > 0)
 		{
 			T ClusterToleranceSquared = ClusterTolerance * ClusterTolerance;
-			NewVertices.Add(Vertices[0]);				// keep the first vertex
+			OutNewVertexIndices.Add(0);				// keep the first vertex
 			for (int32 Index = 1; Index < VertexCount-1; Index++) 
 			{
-				if (Geometry::DistanceSquared(Vertices[Index], NewVertices.Last()) < ClusterToleranceSquared)
+				if (Geometry::DistanceSquared(Vertices[Index], Vertices[OutNewVertexIndices.Last()]) < ClusterToleranceSquared)
 				{
 					continue;
 				}
-				NewVertices.Add(Vertices[Index]);
+				OutNewVertexIndices.Add(Index);
 			}
-			NewVertices.Add(Vertices.Last());		// keep the last vertex
+			OutNewVertexIndices.Add(VertexCount - 1);		// keep the last vertex
 		}
 		else
 		{
-			NewVertices = Vertices;
+			OutNewVertexIndices.SetNumUninitialized(VertexCount);
+			for (int32 i = 0; i < VertexCount; ++i)
+			{
+				OutNewVertexIndices[i] = i;
+			}
 		}
 
 		// STAGE 2.  Douglas-Peucker polyline simplification
 		TArray<bool> Marked;
-		if (LineDeviationTolerance > 0 && NewVertices.Num() >= 3)
+		if (LineDeviationTolerance > 0 && OutNewVertexIndices.Num() >= 3)
 		{
-			Marked.SetNumZeroed(NewVertices.Num());
+			Marked.SetNumZeroed(OutNewVertexIndices.Num());
 
 			// mark the first and last vertices to make sure we keep them
 			Marked[0] = true;
 			Marked.Last() = true;
-			SimplifyDouglasPeucker(LineDeviationTolerance, NewVertices, 0, NewVertices.Num()-1, Marked);
+			SimplifyDouglasPeucker(LineDeviationTolerance, Vertices, OutNewVertexIndices, 0, OutNewVertexIndices.Num()-1, Marked);
 		}
 
-		// STAGE 3. Copy back values in Vertices
-		if (Marked.IsEmpty())
-		{
-			// we have not run Douglas-Pecker so we can just copy the list
-			Vertices = MoveTemp(NewVertices);
-		}
-		else
+		// STAGE 3. Copy back values in OutNewVertexIndices
+		if (!Marked.IsEmpty()) // If we have not run Douglas-Pecker, OutNewVertexIndices contains our final result
 		{
 			// only keep the marked ones
-			Vertices.Reset();
+			int32 OutNumNewVertexIndices = 0;
 			const int32 MarkedCount = Marked.Num();
-			for (int32 Index=0; Index<MarkedCount; ++Index)
+			for (int32 Index = 0; Index < MarkedCount; ++Index)
 			{
 				if (Marked[Index])
 				{
-					Vertices.Add(NewVertices[Index]);
+					OutNewVertexIndices[OutNumNewVertexIndices++] = OutNewVertexIndices[Index];
 				}
 			}
+			OutNewVertexIndices.SetNum(OutNumNewVertexIndices);
+		}
+
+		if (OutNewVertexIndices.Num() != Vertices.Num())
+		{
+			check(OutNewVertexIndices.Num() < Vertices.Num());
+			for (int32 i = 0; i < OutNewVertexIndices.Num(); ++i)
+			{
+				Vertices[i] = Vertices[OutNewVertexIndices[i]]; // This only works since OutNewVertexIndices is sorted from lowest to higest vertex index
+			}
+
+			Vertices.SetNum(OutNewVertexIndices.Num());
 		}
 	}
 
@@ -586,9 +628,9 @@ private:
 	//            v[] = polyline array of vertex points
 	//            j,k = indices for the subchain v[j] to v[k]
 	//    Output: mk[] = array of markers matching vertex array v[]
-	static void SimplifyDouglasPeucker(T Tolerance, const TArray<VectorType>& Vertices, int32 j, int32 k, TArray<bool>& Marked)
+	static void SimplifyDouglasPeucker(T Tolerance, const TArray<VectorType>& Vertices, const TArray<int32>& VertexIndices, int32 j, int32 k, TArray<bool>& Marked)
 	{
-		Marked.SetNum(Vertices.Num());
+		check(Marked.Num() == VertexIndices.Num());
 		if (k <= j + 1) // there is nothing to simplify
 			return;
 
@@ -596,13 +638,13 @@ private:
 		int maxi = j;          // index of vertex farthest from S
 		T maxd2 = 0;         // distance squared of farthest vertex
 		T tol2 = Tolerance * Tolerance;  // tolerance squared
-		SegmentType S = SegmentType(Vertices[j], Vertices[k]);    // segment from v[j] to v[k]
+		SegmentType S = SegmentType(Vertices[VertexIndices[j]], Vertices[VertexIndices[k]]);    // segment from v[j] to v[k]
 
 		// test each vertex v[i] for max distance from S
 		// Note: this works in any dimension (2D, 3D, ...)
 		for (int i = j + 1; i < k; i++)
 		{
-			T dv2 = S.DistanceSquared(Vertices[i]);
+			T dv2 = S.DistanceSquared(Vertices[VertexIndices[i]]);
 			if (dv2 <= maxd2)
 				continue;
 			// v[i] is a max vertex
@@ -614,8 +656,8 @@ private:
 			// split the polyline at the farthest vertex from S
 			Marked[maxi] = true;      // mark v[maxi] for the simplified polyline
 			// recursively simplify the two subpolylines at v[maxi]
-			SimplifyDouglasPeucker(Tolerance, Vertices, j, maxi, Marked);  // polyline v[j] to v[maxi]
-			SimplifyDouglasPeucker(Tolerance, Vertices, maxi, k, Marked);  // polyline v[maxi] to v[k]
+			SimplifyDouglasPeucker(Tolerance, Vertices, VertexIndices, j, maxi, Marked);  // polyline v[j] to v[maxi]
+			SimplifyDouglasPeucker(Tolerance, Vertices, VertexIndices, maxi, k, Marked);  // polyline v[maxi] to v[k]
 		}
 		// else the approximation is OK, so ignore intermediate Vertices
 		return;
