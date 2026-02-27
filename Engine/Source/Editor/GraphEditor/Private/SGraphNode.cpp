@@ -105,8 +105,12 @@ void SNodeTitle::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 	// Checks to see if the cached string is valid, and if not, updates it.
 	if (NodeTitleCache.IsOutOfDate(GraphNode.Get()))
 	{
-		NodeTitleCache.SetCachedText(TitleText.Get(), GraphNode.Get());
-		RebuildWidget();
+		// Do not rebuild if the text was empty and is still empty
+		if (!(NodeTitleCache.GetCachedText().IsEmpty() && TitleText.Get().IsEmpty()))
+		{
+			NodeTitleCache.SetCachedText(TitleText.Get(), GraphNode.Get());
+			RebuildWidget();
+		}
 	}
 }
 
@@ -586,6 +590,7 @@ void SGraphNode::MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, boo
 			NodeFilter.Add( SharedThis( this ) );
 			GraphNode->Modify(bMarkDirty);
 			GraphNode->SetPosition(NewPosition);
+			Invalidate(EInvalidateWidgetReason::Layout);
 		}
 	}
 }
@@ -960,10 +965,7 @@ void SGraphNode::UpdateGraphNode()
 	FGraphNodeMetaData TagMeta(TEXT("Graphnode"));
 	PopulateMetaTag(&TagMeta);
 	
-	TSharedPtr<SVerticalBox> InnerVerticalBox;
-
-
-	InnerVerticalBox = SNew(SVerticalBox)
+	TSharedPtr<SVerticalBox> InnerVerticalBox = SNew(SVerticalBox)
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		.HAlign(HAlign_Fill)

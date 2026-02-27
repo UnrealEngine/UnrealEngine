@@ -469,7 +469,7 @@ namespace Metasound
 				return;
 			}
 
-			const FDrawConnectionData ConnectionData(Start, End, *EditorPtr, FGraphConnectionDrawingPolicy::ComputeSplineTangent(Start, End), Params, *Settings, LocalMousePosition);
+			const FDrawConnectionData ConnectionData(Start, End, *EditorPtr, FGraphConnectionDrawingPolicy::ComputeSplineTangent(Start, End), Params, *Settings, AbsoluteMousePosition);
 			if (Settings->bTreatSplinesLikePins)
 			{
 #if METASOUND_EDITOR_DEBUG_CONNECTIONS

@@ -981,7 +981,7 @@ void SDisplayClusterConfiguratorGraphEditor::ResetNodeTransform()
 void SDisplayClusterConfiguratorGraphEditor::SortNodes()
 {
 	// Sort the nodes via their depth to ensure that overlapping nodes are properly rendered on top of each order and mouse interactions are properly handled
-	TSlotlessChildren<SNodePanel::SNode>* VisibleChildren = static_cast<TSlotlessChildren<SNodePanel::SNode>*>(GetGraphPanel()->GetChildren());
+	TSlotlessChildren<SNodePanel::SNode>* VisibleChildren = static_cast<TSlotlessChildren<SNodePanel::SNode>*>(GetGraphPanel()->GetVisibleChildren());
 
 	struct SNodeLessThanSort
 	{

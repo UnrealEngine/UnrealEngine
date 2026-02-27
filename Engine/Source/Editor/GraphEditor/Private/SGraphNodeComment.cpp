@@ -292,6 +292,7 @@ FReply SGraphNodeComment::OnMouseButtonUp( const FGeometry& MyGeometry, const FP
 		UserSize.Y = FMath::RoundToFloat(UserSize.Y);
 
 		GetNodeObj()->ResizeNode(UserSize);
+		Invalidate(EInvalidateWidgetReason::Prepass);
 
 		// End resize transaction
 		ResizeTransactionPtr.Reset();
@@ -323,7 +324,7 @@ void SGraphNodeComment::HandleSelection(bool bSelected, bool bUpdateNodesUnderCo
 			if (CommentNode)
 			{
 				TSharedPtr<SGraphPanel> Panel = Comment->GetOwnerPanel();
-				FChildren* PanelChildren = Panel->GetAllChildren();
+				FChildren* PanelChildren = Panel->GetManagedChildren();
 				int32 NumChildren = PanelChildren->Num();
 				CommentNode->ClearNodesUnderComment();
 
@@ -420,7 +421,7 @@ void SGraphNodeComment::EndUserInteraction() const
 		const FSlateRect CommentRect( NodePosition.X, NodePosition.Y, NodePosition.X + NodeSize.X, NodePosition.Y + NodeSize.Y );
 
 		TSharedPtr<SGraphPanel> Panel = GetOwnerPanel();
-		FChildren* PanelChildren = Panel->GetAllChildren();
+		FChildren* PanelChildren = Panel->GetManagedChildren();
 		int32 NumChildren = PanelChildren->Num();
 		static FString SGraphNodeCommentType = "SGraphNodeComment";
 

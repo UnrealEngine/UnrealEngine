@@ -230,15 +230,38 @@ namespace NodePanelDefs
 };
 
 
+SLATE_IMPLEMENT_WIDGET(SNodePanel)
+void SNodePanel::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, IsEditableAttribute, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ViewOffsetAttribute, EInvalidateWidgetReason::Layout);
+}
+
+
+// equivalent of SLATE_IMPLEMENT_WIDGET(SNodePanel::SNode)
+FSlateWidgetClassRegistration ClassRegistration__SNodePanel_SNode = SNodePanel::SNode::StaticWidgetClass();
+
+void SNodePanel::SNode::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	FSlateWidgetSlotAttributeInitializer Initializer = SLATE_ADD_PANELCHILDREN_DEFINITION(AttributeInitializer, Children);
+	FNodeSlot::RegisterAttributes(Initializer);
+
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, DesiredSizeScaleAttribute, EInvalidateWidgetReason::Prepass);
+}
+
+void SNodePanel::SNode::FNodeSlot::RegisterAttributes(FSlateWidgetSlotAttributeInitializer& AttributeInitializer)
+{
+	TBasicLayoutWidgetSlot::RegisterAttributes(AttributeInitializer);
+
+	SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION_WITH_NAME(FNodeSlot, AttributeInitializer, "Slot.AllowScale", AllowScale, EInvalidateWidgetReason::Prepass | EInvalidateWidgetReason::Paint);
+	SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION_WITH_NAME(FNodeSlot, AttributeInitializer, "Slot.Size", Size, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION_WITH_NAME(FNodeSlot, AttributeInitializer, "Slot.Offset", Offset, EInvalidateWidgetReason::Layout)
+		.UpdatePrerequisite("Slot.Size");
+}
+
 void SNodePanel::SNode::FNodeSlot::Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
 {
-	TSlotBase<FNodeSlot>::Construct(SlotOwner, MoveTemp(InArgs));
-	TAlignmentWidgetSlotMixin<FNodeSlot>::ConstructMixin(SlotOwner, MoveTemp(InArgs));
-
-	if (InArgs._Padding.IsSet())
-	{
-		SlotPadding = MoveTemp(InArgs._Padding);
-	}
+	TBasicLayoutWidgetSlot<FNodeSlot>::Construct(SlotOwner, MoveTemp(InArgs));
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (InArgs._SlotOffset.IsSet())
@@ -249,7 +272,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (InArgs._SlotOffset2f.IsSet())
 	{
-		Offset = MoveTemp(InArgs._SlotOffset2f);
+		Offset.Assign(*this, MoveTemp(InArgs._SlotOffset2f));
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -261,11 +284,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (InArgs._SlotSize2f.IsSet())
 	{
-		Size = MoveTemp(InArgs._SlotSize2f);
+		SetSlotSize(MoveTemp(InArgs._SlotSize2f));
 	}
 	if (InArgs._AllowScaling.IsSet())
 	{
-		AllowScale = MoveTemp(InArgs._AllowScaling);
+		AllowScale.Assign(*this, MoveTemp(InArgs._AllowScaling));
 	}
 }
 
@@ -300,9 +323,12 @@ TArray<SNodePanel::SNode::DiffHighlightInfo> SNodePanel::SNode::GetDiffHighlight
 }
 
 SNodePanel::SNodePanel()
-	: Children(this)
+	: ZoomLevel(0)
+	, Children(this)
 	, VisibleChildren(this)
 	, NodeSnappingManager(nullptr)
+	, IsEditableAttribute(*this, true)
+	, ViewOffsetAttribute(*this, FVector2f::ZeroVector)
 {
 	bHasRelativeLayoutScale = true;
 }
@@ -314,27 +340,28 @@ void SNodePanel::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedC
 
 void SNodePanel::ArrangeChildNodes(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
 {
-	const TSlotlessChildren<SNode>& ChildrenToArrange = ArrangedChildren.Accepts(EVisibility::Hidden) ? Children : VisibleChildren;
+	FChildren* ChildrenToArrange = ArrangedChildren.Accepts(EVisibility::Hidden) ? (FChildren*)&Children : (FChildren*)&VisibleChildren;
+
 	// First pass nodes
-	for (int32 ChildIndex = 0; ChildIndex < ChildrenToArrange.Num(); ++ChildIndex)
+	ChildrenToArrange->ForEachWidget([&, this](SWidget& ChildWidget)
 	{
-		const TSharedRef<SNode>& SomeChild = ChildrenToArrange[ChildIndex];
-		if (!SomeChild->RequiresSecondPassLayout())
+		SNode& SomeChild = static_cast<SNode&>(ChildWidget);
+		if (!SomeChild.RequiresSecondPassLayout())
 		{
-			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition2f() - ViewOffset, SomeChild->GetDesiredSize(), GetZoomAmount()));
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild.AsShared(), SomeChild.GetPosition2f() - GetViewOffset(), SomeChild.GetDesiredSize(), GetZoomAmount()));
 		}
-	}
+	});
 
 	// Second pass nodes
-	for (int32 ChildIndex = 0; ChildIndex < ChildrenToArrange.Num(); ++ChildIndex)
+	ChildrenToArrange->ForEachWidget([&, this](SWidget& ChildWidget)
 	{
-		const TSharedRef<SNode>& SomeChild = ChildrenToArrange[ChildIndex];
-		if (SomeChild->RequiresSecondPassLayout())
+		SNode& SomeChild = static_cast<SNode&>(ChildWidget);
+		if (SomeChild.RequiresSecondPassLayout())
 		{
-			SomeChild->PerformSecondPassLayout(NodeToWidgetLookup);
-			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition2f() - ViewOffset, SomeChild->GetDesiredSize(), GetZoomAmount()));
+			SomeChild.PerformSecondPassLayout(NodeToWidgetLookup);
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild.AsShared(), SomeChild.GetPosition2f() - GetViewOffset(), SomeChild.GetDesiredSize(), GetZoomAmount()));
 		}
-	}
+	});
 }
 
 FVector2D SNodePanel::ComputeDesiredSize( float ) const
@@ -350,6 +377,16 @@ FChildren* SNodePanel::GetChildren()
 }
 
 FChildren* SNodePanel::GetAllChildren()
+{
+	return &VisibleChildren;
+}
+
+FChildren* SNodePanel::GetVisibleChildren()
+{
+	return &VisibleChildren;
+}
+
+FChildren* SNodePanel::GetManagedChildren()
 {
 	return &Children;
 }
@@ -378,7 +415,7 @@ FSlateColor SNodePanel::GetZoomTextColorAndOpacity() const
 
 UE::Slate::FDeprecateVector2DResult SNodePanel::GetViewOffset() const
 {
-	return ViewOffset;
+	return ViewOffsetAttribute.Get();
 }
 
 bool SNodePanel::GetZoomTargetRect(FVector2D& TopLeft, FVector2D& BottomRight) const
@@ -409,7 +446,7 @@ void SNodePanel::Construct()
 	PreviousZoomLevel = ZoomLevels->GetDefaultZoomLevel();
 	PostChangedZoom();
 
-	ViewOffset = FVector2f::ZeroVector;
+	SetViewOffset(FVector2f::ZeroVector);
 	TotalMouseDelta = 0;
 	TotalMouseDeltaXY = 0;
 	bDeferredZoomToSelection = false;
@@ -429,7 +466,7 @@ void SNodePanel::Construct()
 
 	bIsPanning = false;
 	bIsZoomingWithTrackpad = false;
-	IsEditable.Set(true);
+	SetIsEditable(true);
 
 	ZoomLevelFade = FCurveSequence( 0.0f, 1.0f );
 	ZoomLevelFade.Play( this->AsShared() );
@@ -442,7 +479,7 @@ void SNodePanel::Construct()
 	DeferredPanPosition = FVector2f::ZeroVector;
 	bRequestDeferredPan = false;
 
-	OldViewOffset = ViewOffset;
+	OldViewOffset = GetViewOffset();
 	OldZoomAmount = GetZoomAmount();
 	ZoomStartOffset = FVector2f::ZeroVector;
 	TotalGestureMagnify = 0.0f;
@@ -450,6 +487,8 @@ void SNodePanel::Construct()
 	ScopedTransactionPtr.Reset();
 
 	bVisualUpdatePending = false;
+
+	SelectionManager.OnSelectionChanged.BindRaw(this, &SNodePanel::OnSelectionChanged);
 }
 
 FVector2f SNodePanel::ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2f& TargetPosition)
@@ -497,7 +536,7 @@ void SNodePanel::UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& 
 		return;
 	}
 	const FVector2f PanAmount = ComputeEdgePanAmount( MyGeometry, TargetPosition ) / GetZoomAmount();
-	ViewOffset += PanAmount;
+	SetViewOffset(GetViewOffset() + PanAmount);
 }
 
 void SNodePanel::RequestDeferredPan(const UE::Slate::FDeprecateVector2DParameter& UpdatePosition)
@@ -569,7 +608,7 @@ EActiveTimerReturnType SNodePanel::HandleZoomToFit(double InCurrentTime, float I
 	if (bDoneZooming && bDoneScrolling)
 	{
 		// One final push to make sure we centered in the end
-		ViewOffset = DesiredViewCenter - ( 0.5f * CachedGeometry.GetLocalSize() / GetZoomAmount() );
+		SetViewOffset(DesiredViewCenter - ( 0.5f * CachedGeometry.GetLocalSize() / GetZoomAmount() ));
 		
 		// Reset ZoomPadding
 		ZoomPadding = NodePanelDefs::DefaultZoomPadding;
@@ -652,15 +691,20 @@ void SNodePanel::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 
 	// Reset the current bookmark if the location and/or zoom level has been changed.
 	const float CurZoomAmount = GetZoomAmount();
-	if (CurrentBookmarkGuid.IsValid() && (OldViewOffset != ViewOffset || OldZoomAmount != CurZoomAmount))
+	if (CurrentBookmarkGuid.IsValid() && (OldViewOffset != GetViewOffset() || OldZoomAmount != CurZoomAmount))
 	{
 		CurrentBookmarkGuid.Invalidate();
 	}
 
 	OldZoomAmount = CurZoomAmount;
-	OldViewOffset = ViewOffset;
+	OldViewOffset = GetViewOffset();
 
 	SPanel::Tick( AllottedGeometry, InCurrentTime, InDeltaTime );
+
+	if (!bCanMoveToTargetObjectThisFrame)
+	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
 }
 
 // The system calls this method to notify the widget that a mouse button was pressed within it. This event is bubbled.
@@ -701,6 +745,7 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 		}
 		CancelZoomToFit();
 
+		Invalidate(EInvalidateWidgetReason::Paint);
 		return ReplyState;
 	};
 
@@ -756,6 +801,7 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 			}
 		}
 
+		Invalidate(EInvalidateWidgetReason::Paint);
 		return ReplyState;
 	}
 	else if (bIsRightMouseButtonEffecting && ( GetDefault<UGraphEditorSettings>()->PanningMouseButton == EGraphPanningMouseButton::Right || GetDefault<UGraphEditorSettings>()->PanningMouseButton == EGraphPanningMouseButton::Both ) )
@@ -773,6 +819,7 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 		{
 			if(SnapManager->BeginDragWithSnap(MyGeometry, MouseEvent))
 			{
+				Invalidate(EInvalidateWidgetReason::Paint);
 				return FReply::Handled().CaptureMouse( SharedThis(this) );
 			}
 		}
@@ -795,6 +842,7 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 				{
 					// Track the node that we're dragging; we will move it in OnMouseMove.
 					this->OnBeginNodeInteraction(NodeWidgetUnderMouse, MousePositionInNode);
+					Invalidate(EInvalidateWidgetReason::Paint);
 					return FReply::Handled().CaptureMouse( SharedThis(this) );
 				}
 			}
@@ -807,6 +855,7 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 		// If we're marquee selecting, then we're not clicking on a node!
 		NodeUnderMousePtr.Reset();
 
+		Invalidate(EInvalidateWidgetReason::Paint);
 		return FReply::Handled().CaptureMouse( SharedThis(this) );
 	}
 	else
@@ -827,6 +876,8 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 
 	if ( this->HasMouseCapture() )
 	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+
 		const FVector2f CursorDelta = MouseEvent.GetCursorDelta();
 		// Track how much the mouse moved since the mouse down.
 		TotalMouseDelta += CursorDelta.Size();
@@ -875,7 +926,7 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 			PastePosition = PanelCoordToGraphCoord( 0.5f * MyGeometry.GetLocalSize() );
 
 			this->bIsPanning = true;
-			ViewOffset -= CursorDelta / GetZoomAmount();
+			SetViewOffset(GetViewOffset() - CursorDelta / GetZoomAmount());
 
 			// Stop the zoom-to-fit in favor of user control
 			CancelZoomToFit();
@@ -895,7 +946,7 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 			PastePosition = PanelCoordToGraphCoord(0.5f * MyGeometry.Size);
 
 			this->bIsPanning = true;
-			ViewOffset -= CursorDelta / GetZoomAmount();
+			SetViewOffset(GetViewOffset() - CursorDelta / GetZoomAmount());
 
 			return ReplyState;
 		}
@@ -903,7 +954,7 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 		{
 			TSharedPtr<SNode> NodeBeingDragged = NodeUnderMousePtr.Pin();
 
-			if ( IsEditable.Get() )
+			if ( GetIsEditable() )
 			{
 				// Update the amount to pan panel
 				UpdateViewOffset(MyGeometry, MouseEvent.GetScreenSpacePosition());
@@ -933,7 +984,7 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 							// Perform movement in 3 passes:
 							
 							// 1. Gather all selected nodes positions and calculate new positions
-							struct FDefferedNodePosition 
+							struct FDefferedNodePosition
 							{ 
 								SNode*		Node; 
 								FVector2f	NewPosition; 
@@ -1145,6 +1196,8 @@ void SNodePanel::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 		FinalizeNodeMovements();
 	}
 
+	Invalidate(EInvalidateWidgetReason::Paint);
+
 	SPanel::OnMouseCaptureLost(CaptureLostEvent);
 }
 
@@ -1170,7 +1223,7 @@ FCursorReply SNodePanel::OnCursorQuery( const FGeometry& MyGeometry, const FPoin
 
 FReply SNodePanel::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
-	if( IsEditable.Get() )
+	if( GetIsEditable())
 	{
 		LastKeyChordDetected = FInputChord(InKeyEvent.GetKey(), EModifierKey::FromBools(InKeyEvent.IsControlDown(), InKeyEvent.IsAltDown(), InKeyEvent.IsShiftDown(), InKeyEvent.IsCommandDown()));
 	}
@@ -1220,7 +1273,7 @@ FReply SNodePanel::OnTouchGesture( const FGeometry& MyGeometry, const FPointerEv
 		const bool bUseDirectionInvertedFromDevice = DirectionSetting == EScrollGestureDirection::Natural || (DirectionSetting == EScrollGestureDirection::UseSystemSetting && GestureEvent.IsDirectionInvertedFromDevice());
 
 		this->bIsPanning = true;
-		ViewOffset -= (bUseDirectionInvertedFromDevice == GestureEvent.IsDirectionInvertedFromDevice() ? GestureDelta : -GestureDelta) / GetZoomAmount();
+		SetViewOffset(GetViewOffset() - (bUseDirectionInvertedFromDevice == GestureEvent.IsDirectionInvertedFromDevice() ? GestureDelta : -GestureDelta) / GetZoomAmount());
 		
 		// Stop the zoom-to-fit in favor of user control
 		CancelZoomToFit();
@@ -1391,7 +1444,7 @@ bool SNodePanel::Contains(UObject* Node) const
 
 void SNodePanel::RestoreViewSettings(const UE::Slate::FDeprecateVector2DParameter& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid)
 {
-	ViewOffset = InViewOffset;
+	SetViewOffset(InViewOffset);
 
 	if (InZoomAmount <= 0.0f)
 	{
@@ -1411,7 +1464,7 @@ void SNodePanel::RestoreViewSettings(const UE::Slate::FDeprecateVector2DParamete
 
 	// If we have been forced to a specific position, set the old values equal to the new ones.
 	// This is so our locked window isn't forced to update according to this movement.
-	OldViewOffset = ViewOffset;
+	OldViewOffset = GetViewOffset();
 	OldZoomAmount = GetZoomAmount();
 
 	// Update the current bookmark ID.
@@ -1452,8 +1505,8 @@ void SNodePanel::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, cons
 	
 	const float GridCellSize = NominalGridSize * ZoomFactor * Inflation;
 
-	const float GraphSpaceGridX0 = FancyMod(ViewOffset.X, Inflation * NominalGridSize * static_cast<float>(RulePeriod));
-	const float GraphSpaceGridY0 = FancyMod(ViewOffset.Y, Inflation * NominalGridSize * static_cast<float>(RulePeriod));
+	const float GraphSpaceGridX0 = FancyMod(GetViewOffset().X, Inflation * NominalGridSize * static_cast<float>(RulePeriod));
+	const float GraphSpaceGridY0 = FancyMod(GetViewOffset().Y, Inflation * NominalGridSize * static_cast<float>(RulePeriod));
 
 	float ImageOffsetX = GraphSpaceGridX0 * -ZoomFactor;
 	float ImageOffsetY = GraphSpaceGridY0 * -ZoomFactor;
@@ -1764,10 +1817,10 @@ bool SNodePanel::GetBoundsForNodes(bool bSelectionSetOnly, FVector2f& MinCorner,
 bool SNodePanel::ScrollToLocation(const FGeometry& MyGeometry, FVector2f DesiredCenterPosition, const float InDeltaTime)
 {
 	const FVector2f HalfOFScreenInGraphSpace = 0.5f * MyGeometry.GetLocalSize() / GetZoomAmount();
-	FVector2f CurrentPosition = ViewOffset + HalfOFScreenInGraphSpace;
+	FVector2f CurrentPosition = GetViewOffset() + HalfOFScreenInGraphSpace;
 
 	FVector2f NewPosition = FMath::Vector2DInterpTo(CurrentPosition, DesiredCenterPosition, InDeltaTime, 10.f);
-	ViewOffset = NewPosition - HalfOFScreenInGraphSpace;
+	SetViewOffset(NewPosition - HalfOFScreenInGraphSpace);
 
 	// If within 1 pixel of target, stop interpolating
 	return ((NewPosition - DesiredCenterPosition).SizeSquared() < 1.f);
@@ -1909,7 +1962,7 @@ void SNodePanel::ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2f& WidgetSp
 	ZoomLevelFade.Play( this->AsShared() );
 
 	// Re-center the screen so that it feels like zooming around the cursor.
-	this->ViewOffset = PointToMaintainGraphSpace - WidgetSpaceZoomOrigin / GetZoomAmount();
+	this->SetViewOffset(PointToMaintainGraphSpace - WidgetSpaceZoomOrigin / GetZoomAmount());
 }
 
 void SNodePanel::SetZoomLevel(int32 InZoomLevel)
@@ -2016,6 +2069,7 @@ void SNodePanel::PostChangedZoom()
 
 	// Invalidate the current bookmark.
 	CurrentBookmarkGuid.Invalidate();
+	Invalidate(EInvalidateWidgetReason::Prepass);
 }
 
 void SNodePanel::RequestZoomToFit()
@@ -2038,7 +2092,12 @@ void SNodePanel::CancelZoomToFit()
 	}
 }
 
+void SNodePanel::OnSelectionChanged(const TSet<UObject*>& Objects)
+{
+	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
 bool SNodePanel::HasMoved() const
 {
-	return (!FMath::IsNearlyEqual(GetZoomAmount(), OldZoomAmount) || !ViewOffset.Equals(OldViewOffset, SMALL_NUMBER));
+	return (!FMath::IsNearlyEqual(GetZoomAmount(), OldZoomAmount) || !GetViewOffset().Equals(OldViewOffset, SMALL_NUMBER));
 }

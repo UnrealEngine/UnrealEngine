@@ -536,7 +536,7 @@ void SDataprepGraphTrackNode::OnActionsOrderChanged()
 
 bool SDataprepGraphTrackNode::RefreshLayout()
 {
-	if(OwnerGraphPanelPtr.IsValid() && OwnerGraphPanelPtr.Pin()->GetAllChildren()->Num() > 0)
+	if(OwnerGraphPanelPtr.IsValid() && OwnerGraphPanelPtr.Pin()->GetManagedChildren()->Num() > 0)
 	{
 		ensure(TrackWidgetPtr.IsValid());
 

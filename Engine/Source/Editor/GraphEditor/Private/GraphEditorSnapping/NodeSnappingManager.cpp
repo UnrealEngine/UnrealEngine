@@ -929,7 +929,7 @@ TSharedPtr<SGraphNode> FNodeSnappingManager::FindNodeForSnap(TSharedPtr<SGraphNo
 
 		FArrangedWidget ArrangedWidget = MyGeometry.MakeChild(
 			SomeChild, 
-			SomeChild->GetPosition2f() - OwningPanelPinned->ViewOffset, 
+			SomeChild->GetPosition2f() - OwningPanelPinned->GetViewOffset(),
 			SomeChild->GetDesiredSize(), 
 			OwningPanelPinned->GetZoomAmount()
 		);

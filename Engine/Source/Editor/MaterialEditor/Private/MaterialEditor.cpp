@@ -7826,7 +7826,7 @@ TSharedRef<SGraphEditor> FMaterialEditor::CreateGraphEditorWidget(TSharedRef<cla
 		.MaterialInfoList(&MaterialInfoList);
 
 	return SNew(SGraphEditor)
-		.GraphSupportsInvalidation(false)
+		.GraphSupportsInvalidation(true)
 		.AdditionalCommands(GraphEditorCommands)
 		.IsEditable(true)
 		.TitleBar(TitleBarWidget)

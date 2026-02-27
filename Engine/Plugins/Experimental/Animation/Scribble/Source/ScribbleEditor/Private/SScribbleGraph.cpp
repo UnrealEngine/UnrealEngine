@@ -397,7 +397,7 @@ void SScribbleGraphPanel::Tick(const FGeometry& AllottedGeometry, const double I
 		{
 			if (IsScribbleEnabled())
 			{
-				PanelToSync->SetViewOffset(ViewOffset);
+				PanelToSync->SetViewOffset(GetViewOffset());
 				PanelToSync->SetZoomLevel(ZoomLevel);
 			}
 			else
@@ -457,7 +457,7 @@ int32 SScribbleGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 	if (ScribbleEnabled.Get(false))
 	{
 		// draw a dark overlay below our content to indicate that we are in scribble mode
-		if (!ShouldDrawBackground.Get(false))
+		if (!GetShouldDrawBackground())
 		{
 			static const FSlateBrush* DefaultBackground = FAppStyle::GetBrush(TEXT("Graph.Panel.SolidBackground"));
 			static constexpr FLinearColor DarkenColor = FLinearColor(1,1,1, 0.6);
@@ -506,7 +506,7 @@ int32 SScribbleGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 					FVector2f ScribbleNodeCorner = ScribbleNodePositionWithOffset;
 
 					// draw a rounded box around the anchored content
-					const FVector2f ScribbleNodePositionInView = (ScribbleNodePositionWithOffset - ViewOffset) * GetZoomAmount();
+					const FVector2f ScribbleNodePositionInView = (ScribbleNodePositionWithOffset - GetViewOffset()) * GetZoomAmount();
              		const FVector2f ScribbleNodeSizeInView = ScribbleNodeSizeWithOffset * GetZoomAmount();
                     const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry(ScribbleNodeSizeInView, FSlateLayoutTransform(ScribbleNodePositionInView));
                     FSlateDrawElement::MakeBox(OutDrawElements, ++LastLayerId, PaintGeometry, RoundedFrameBrush.Get(), ESlateDrawEffect::None, FillColor);
@@ -542,8 +542,8 @@ int32 SScribbleGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 
 					// draw a connecting line to the box 
 					const TArray<FVector2f> AnchorVertices = {
-						(AnchorPosition.GetValue() - ViewOffset) * GetZoomAmount(),
-						(ScribbleNodeCorner - ViewOffset) * GetZoomAmount()
+						(AnchorPosition.GetValue() - GetViewOffset()) * GetZoomAmount(),
+						(ScribbleNodeCorner - GetViewOffset()) * GetZoomAmount()
 					};
 					FSlateDrawElement::MakeLines(OutDrawElements, LastLayerId, AllottedGeometry.ToPaintGeometry(), AnchorVertices, ESlateDrawEffect::None, LineColor, false, RoundedFrameBrush->OutlineSettings.Width);
 				}

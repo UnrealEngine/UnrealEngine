@@ -22,8 +22,6 @@ class FWidgetPath;
 class SDockingTabWell;
 class SBorder;
 
-template<typename ChildType> class TSlotlessChildren;
-
 struct FDockingStackOptionalContent
 {
 	FDockingStackOptionalContent()

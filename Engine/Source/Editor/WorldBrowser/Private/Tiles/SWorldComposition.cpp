@@ -200,7 +200,7 @@ public:
 		if (bHasScrollByRequest)
 		{
 			bHasScrollByRequest = false;
-			ViewOffset += RequestedScrollByValue;
+			SetViewOffset(GetViewOffset() + RequestedScrollByValue);
 		}
 	}
 	
@@ -395,7 +395,7 @@ public:
 				PastePosition = PanelCoordToGraphCoord( 0.5f * MyGeometry.GetLocalSize() );
 
 				this->bIsPanning = true;
-				ViewOffset -= CursorDelta / GetZoomAmount();
+				SetViewOffset(GetViewOffset() - CursorDelta / GetZoomAmount());
 
 				return ReplyState;
 			}
@@ -403,7 +403,7 @@ public:
 			{
 				TSharedPtr<SNode> NodeBeingDragged = NodeUnderMousePtr.Pin();
 
-				if ( IsEditable.Get() )
+				if ( GetIsEditable() )
 				{
 					// Update the amount to pan panel
 					UpdateViewOffset(MyGeometry, MouseEvent.GetScreenSpacePosition());

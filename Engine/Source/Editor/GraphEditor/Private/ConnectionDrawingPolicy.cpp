@@ -118,7 +118,10 @@ FConnectionDrawingPolicy::FConnectionDrawingPolicy(int32 InBackLayerID, int32 In
 	, ZoomFactor(InZoomFactor)
 	, ClippingRect(InClippingRect)
 	, DrawElementsList(InDrawElements)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, LocalMousePosition(0.0f, 0.0f)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	, AbsoluteMousePosition(0.0f, 0.0f)
 {
 	ArrowImage = FAppStyle::GetBrush( TEXT("Graph.Arrow") );
 	ArrowRadius = ArrowImage->ImageSize * ZoomFactor * 0.5f;
@@ -165,14 +168,21 @@ void FConnectionDrawingPolicy::DrawSplineWithArrow_DeprecationHelper(const UE::S
 	}
 }
 
-void FConnectionDrawingPolicy::DrawSplineWithArrow(const FGeometry& StartGeom, const FGeometry& EndGeom, const FConnectionParams& Params)
+void GetSplineEndPoints(const FGeometry& StartGeom, const FGeometry& EndGeom, const FVector2f& InArrowRadius, FVector2f& OutStartPoint, FVector2f& OutEndPoint)
 {
 	//@TODO: These values should be pushed into the Slate style, they are compensating for a bit of
 	// empty space inside of the pin brush images.
 	const float StartFudgeX = 4.0f;
 	const float EndFudgeX = 4.0f;
-	const FVector2f StartPoint = FGeometryHelper::VerticalMiddleRightOf(StartGeom) - FVector2f(StartFudgeX, 0.0f);
-	const FVector2f EndPoint = FGeometryHelper::VerticalMiddleLeftOf(EndGeom) - FVector2f(ArrowRadius.X - EndFudgeX, 0);
+	OutStartPoint = FGeometryHelper::VerticalMiddleRightOf(StartGeom) - FVector2f(StartFudgeX, 0.0f);
+	OutEndPoint = FGeometryHelper::VerticalMiddleLeftOf(EndGeom) - FVector2f(InArrowRadius.X - EndFudgeX, 0);
+}
+
+void FConnectionDrawingPolicy::DrawSplineWithArrow(const FGeometry& StartGeom, const FGeometry& EndGeom, const FConnectionParams& Params)
+{
+	FVector2f StartPoint;
+	FVector2f EndPoint;
+	GetSplineEndPoints(StartGeom, EndGeom, ArrowRadius, StartPoint, EndPoint);
 
 	DrawSplineWithArrow(StartPoint, EndPoint, Params);
 }
@@ -218,7 +228,15 @@ void FConnectionDrawingPolicy::SetHoveredPins(const TSet< FEdGraphPinReference >
 
 void FConnectionDrawingPolicy::SetMousePosition(const UE::Slate::FDeprecateVector2DParameter& InMousePos)
 {
-	LocalMousePosition = InMousePos;
+	SetAbsoluteMousePosition(InMousePos);
+}
+
+void FConnectionDrawingPolicy::SetAbsoluteMousePosition(FVector2f InAbsoluteMousePos)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	LocalMousePosition = InAbsoluteMousePos;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	AbsoluteMousePosition = MoveTemp(InAbsoluteMousePos);
 }
 
 void FConnectionDrawingPolicy::SetSliceLine(const FMarqueeRect& InLine)
@@ -315,127 +333,14 @@ void FConnectionDrawingPolicy::DrawConnection_DeprecationHelper(int32 LayerId, c
 	const FVector2f P1Tangent = (Params.EndTangent.IsNearlyZero()) ? ((Params.EndDirection == EGPD_Input) ? SplineTangent : -SplineTangent) : Params.EndTangent;
 
 	bool bSliceLineIntersectsSpline = false;
-
-	if (Settings->bTreatSplinesLikePins)
-	{
-		// Distance to consider as an overlap
-		const float QueryDistanceTriggerThresholdSquared = FMath::Square(Settings->SplineHoverTolerance + Params.WireThickness * 0.5f);
-
-		// Distance to pass the bounding box cull test. This is used for the bCloseToSpline output that can be used as a
-		// dead zone to avoid mistakes caused by missing a double-click on a connection.
-		const float QueryDistanceForCloseSquared = FMath::Square(FMath::Sqrt(QueryDistanceTriggerThresholdSquared) + Settings->SplineCloseTolerance);
-
-		bool bSliceLineIntersectsSplineBounds = false;
-		bool bCloseToSpline = false;
-		{
-			// The curve will include the endpoints but can extend out of a tight bounds because of the tangents
-			// P0Tangent coefficient maximizes to 4/27 at a=1/3, and P1Tangent minimizes to -4/27 at a=2/3.
-			constexpr float MaximumTangentContribution = 4.0f / 27.0f;
-			FBox2f Bounds(ForceInit);
-
-			Bounds += FVector2f(P0);
-			Bounds += FVector2f(P0 + MaximumTangentContribution * P0Tangent);
-			Bounds += FVector2f(P1);
-			Bounds += FVector2f(P1 - MaximumTangentContribution * P1Tangent);
-
-			bCloseToSpline = Bounds.ComputeSquaredDistanceToPoint(LocalMousePosition) < QueryDistanceForCloseSquared;
-
-			// Re-use the bounds we just constructed to check if the slice line intersects the spline
-			if (SliceLine.IsValid())
-			{
-				bSliceLineIntersectsSplineBounds = FMath::LineBoxIntersection2D(Bounds, SliceLine.StartPoint, SliceLine.EndPoint);
-			}
-
-			// Draw the bounding box for debugging
-#if 0
-#define DrawSpaceLine(Point1, Point2, DebugWireColor) {const FVector2f FakeTangent = (Point2 - Point1).GetSafeNormal(); FSlateDrawElement::MakeDrawSpaceSpline(DrawElementsList, LayerId, Point1, FakeTangent, Point2, FakeTangent, ClippingRect, 1.0f, ESlateDrawEffect::None, DebugWireColor); }
-
-			if (bCloseToSpline)
-			{
-				const FLinearColor BoundsWireColor = bCloseToSpline ? FLinearColor::Green : FLinearColor::White;
-
-				FVector2f TL = Bounds.Min;
-				FVector2f BR = Bounds.Max;
-				FVector2f TR = FVector2f(Bounds.Max.X, Bounds.Min.Y);
-				FVector2f BL = FVector2f(Bounds.Min.X, Bounds.Max.Y);
-
-				DrawSpaceLine(TL, TR, BoundsWireColor);
-				DrawSpaceLine(TR, BR, BoundsWireColor);
-				DrawSpaceLine(BR, BL, BoundsWireColor);
-				DrawSpaceLine(BL, TL, BoundsWireColor);
-			}
-#endif
-		}
-		
-		constexpr int32 NumStepsToTest = 16;
-		constexpr float TestStepInterval = 1.0f / NumStepsToTest;
-		
-		// Only bother checking for precise spline intersection if we intersected the bounding box
-		if (bSliceLineIntersectsSplineBounds)
-		{
-			// Find the intersecting point on the spline
-			FVector2f OutIntersectionPoint;
-			FVector2f Point1 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, 0.0f);
-			for (float TestAlpha = 0.0f; TestAlpha < 1.0f; TestAlpha += TestStepInterval)
-			{
-				const FVector2f Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + TestStepInterval);
-				
-				if (IntersectionHelpers::SegmentIntersection2D(SliceLine.StartPoint, SliceLine.EndPoint, Point1, Point2, OutIntersectionPoint))
-				{
-					bSliceLineIntersectsSpline = true;
-					ConnectionsIntersectingSliceLine.Emplace(Params.AssociatedPin1, Params.AssociatedPin2);
-					break;
-				}
-
-				Point1 = Point2;
-			}
-		}
-
-		if (bCloseToSpline)
-		{
-			// Find the closest approach to the spline
-			FVector2f ClosestPoint(ForceInit);
-			float ClosestDistanceSquared = FLT_MAX;
-			FVector2f Point1 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, 0.0f);
-			for (float TestAlpha = 0.0f; TestAlpha < 1.0f; TestAlpha += TestStepInterval)
-			{
-				const FVector2f Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + TestStepInterval);
-
-				const FVector2f ClosestPointToSegment = FMath::ClosestPointOnSegment2D(LocalMousePosition, Point1, Point2);
-				const float DistanceSquared = (LocalMousePosition - ClosestPointToSegment).SizeSquared();
-
-				if (DistanceSquared < ClosestDistanceSquared)
-				{
-					ClosestDistanceSquared = DistanceSquared;
-					ClosestPoint = ClosestPointToSegment;
-				}
-
-				Point1 = Point2;
-			}
-
-			// Record the overlap
-			if (ClosestDistanceSquared < QueryDistanceTriggerThresholdSquared)
-			{
-				if (ClosestDistanceSquared < SplineOverlapResult.GetDistanceSquared())
-				{
-					const float SquaredDistToPin1 = (Params.AssociatedPin1 != nullptr) ? (P0 - ClosestPoint).SizeSquared() : FLT_MAX;
-					const float SquaredDistToPin2 = (Params.AssociatedPin2 != nullptr) ? (P1 - ClosestPoint).SizeSquared() : FLT_MAX;
-
-					SplineOverlapResult = FGraphSplineOverlapResult(Params.AssociatedPin1, Params.AssociatedPin2, ClosestDistanceSquared, SquaredDistToPin1, SquaredDistToPin2, true);
-				}
-			}
-			else if (ClosestDistanceSquared < QueryDistanceForCloseSquared)
-			{
-				SplineOverlapResult.SetCloseToSpline(true);
-			}
-		}
-	}
+	CheckSplineConnectionOverlapWithCursor(AbsoluteMousePosition, Start, End, Params, /*out*/ SplineOverlapResult, /*out*/ &bSliceLineIntersectsSpline);
 
 	// Apply an opacity fade to wires intersected by the slice line
 	FLinearColor WireColor = Params.WireColor;
 	if (bSliceLineIntersectsSpline)
 	{
 		WireColor.A *= SliceDeemphasisAlphaMultiplier;
+		ConnectionsIntersectingSliceLine.Emplace(Params.AssociatedPin1, Params.AssociatedPin2);
 	}
 
 	// Draw the spline itself
@@ -608,6 +513,61 @@ void FConnectionDrawingPolicy::Draw(TMap<TSharedRef<SWidget>, FArrangedWidget>& 
 	DrawPinGeometries(InPinGeometries, ArrangedNodes);
 }
 
+bool FConnectionDrawingPolicy::HaveConnectionsGraphicallyChanged(const SGraphPanel& InGraphPanel, const FVector2f& AbsoluteCursorPosition) const
+{
+	FGraphSplineOverlapResult OverlapResult;
+
+	for (const FSimpleConnectionData& Connection : LastConnections)
+	{
+		FConnectionParams Params;
+		Params.AssociatedPin1 = Connection.EndPin->GetPinObj();
+		Params.AssociatedPin2 = Connection.StartPin ? Connection.StartPin->GetPinObj() : nullptr;
+		CheckSplineConnectionOverlapWithCursor(AbsoluteCursorPosition, Connection.StartPoint, Connection.EndPoint, Params, /*out*/ OverlapResult);
+	}
+
+	TSharedPtr<SGraphPin> NewPin1Widget;
+	TSharedPtr<SGraphPin> NewPin2Widget;
+	OverlapResult.GetPinWidgets(InGraphPanel, NewPin1Widget, NewPin2Widget);
+
+	TSet<FEdGraphPinReference> NewlyHoveredPins;
+	if (NewPin1Widget && NewPin1Widget->GetPinObj())
+	{
+		NewlyHoveredPins.Add(NewPin1Widget->GetPinObj());
+	}
+	if (NewPin2Widget && NewPin2Widget->GetPinObj())
+	{
+		NewlyHoveredPins.Add(NewPin2Widget->GetPinObj());
+	}
+
+	return HaveConnectionsGraphicallyChanged(NewlyHoveredPins);
+}
+
+bool FConnectionDrawingPolicy::HaveConnectionsGraphicallyChanged(const TSet<FEdGraphPinReference>& InNewlyHoveredPins) const
+{
+	if ( HoveredPins.Num() != InNewlyHoveredPins.Num() || !HoveredPins.Difference(InNewlyHoveredPins).IsEmpty() )
+	{
+		return true; // If the Hovered Pins are different, we do not check further
+	}
+
+	// Now we know that TempHoveredPins and HoveredPins are equivalent, so DetermineWiringStyle to give us the right information
+	// (as DetermineWiringStyle often checks the content of HoveredPins to decide how to draw them)
+	for (const FSimpleConnectionData& Connection : LastConnections)
+	{
+		FConnectionParams Params;
+		const_cast<FConnectionDrawingPolicy*>(this)->DetermineWiringStyle(Connection.EndPin->GetPinObj(), Connection.StartPin ? Connection.StartPin->GetPinObj() : nullptr, /*inout*/ Params);
+		if (Connection.StartPin && Connection.StartPin->AreConnectionsFaded() && Connection.EndPin->AreConnectionsFaded() )
+		{
+			Params.WireColor.A = 0.2f;
+		}
+
+		if (Params.WireThickness != Connection.Params.WireThickness || Params.WireColor != Connection.Params.WireColor)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FConnectionDrawingPolicy::BuildPinToPinWidgetMap(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries)
 {
 	PinToPinWidgetMap.Empty();
@@ -651,9 +611,148 @@ void FConnectionDrawingPolicy::DrawPinGeometries(TMap<TSharedRef<SWidget>, FArra
 							Params.WireColor.A = 0.2f;
 						}
 					}
+
 					DrawSplineWithArrow(LinkStartWidgetGeometry->Geometry, LinkEndWidgetGeometry->Geometry, Params);
+
+					FVector2f StartPoint;
+					FVector2f EndPoint;
+					GetSplineEndPoints(LinkStartWidgetGeometry->Geometry, LinkEndWidgetGeometry->Geometry, ArrowRadius, StartPoint, EndPoint);
+					LastConnections.Add(FSimpleConnectionData{ConnectedPinWidget ? *ConnectedPinWidget : nullptr, StaticCastSharedRef<SGraphPin>(SomePinWidget), StartPoint, EndPoint, Params});
 				}
 			}
+		}
+	}
+}
+
+void FConnectionDrawingPolicy::CheckSplineConnectionOverlapWithCursor(const FVector2f& AbsoluteCursorPosition, const FVector2f& Start, const FVector2f& End, const FConnectionParams& Params, FGraphSplineOverlapResult& InOutOverlapResults, bool* bOutSliceLineIntersectsSpline) const
+{
+	const FVector2f& P0 = Start;
+	const FVector2f& P1 = End;
+
+	const FVector2f SplineTangent = ComputeSplineTangent(P0, P1);
+
+	const FVector2f P0Tangent = (Params.StartTangent.IsNearlyZero()) ? ((Params.StartDirection == EGPD_Output) ? SplineTangent : -SplineTangent) : Params.StartTangent;
+	const FVector2f P1Tangent = (Params.EndTangent.IsNearlyZero()) ? ((Params.EndDirection == EGPD_Input) ? SplineTangent : -SplineTangent) : Params.EndTangent;
+
+	if (bOutSliceLineIntersectsSpline)
+	{
+		*bOutSliceLineIntersectsSpline = false;
+	}
+
+	if (!Settings->bTreatSplinesLikePins)
+	{
+		return;
+	}
+
+	// Distance to consider as an overlap
+	const float QueryDistanceTriggerThresholdSquared = FMath::Square(Settings->SplineHoverTolerance + Params.WireThickness * 0.5f);
+
+	// Distance to pass the bounding box cull test. This is used for the bCloseToSpline output that can be used as a
+	// dead zone to avoid mistakes caused by missing a double-click on a connection.
+	const float QueryDistanceForCloseSquared = FMath::Square(FMath::Sqrt(QueryDistanceTriggerThresholdSquared) + Settings->SplineCloseTolerance);
+
+	bool bSliceLineIntersectsSplineBounds = false;
+	bool bCloseToSpline = false;
+	{
+		// The curve will include the endpoints but can extend out of a tight bounds because of the tangents
+		// P0Tangent coefficient maximizes to 4/27 at a=1/3, and P1Tangent minimizes to -4/27 at a=2/3.
+		constexpr float MaximumTangentContribution = 4.0f / 27.0f;
+		FBox2f Bounds(ForceInit);
+
+		Bounds += FVector2f(P0);
+		Bounds += FVector2f(P0 + MaximumTangentContribution * P0Tangent);
+		Bounds += FVector2f(P1);
+		Bounds += FVector2f(P1 - MaximumTangentContribution * P1Tangent);
+
+		bCloseToSpline = Bounds.ComputeSquaredDistanceToPoint(AbsoluteCursorPosition) < QueryDistanceForCloseSquared;
+
+		// Re-use the bounds we just constructed to check if the slice line intersects the spline
+		if (SliceLine.IsValid() && bOutSliceLineIntersectsSpline)
+		{
+			bSliceLineIntersectsSplineBounds = FMath::LineBoxIntersection2D(Bounds, SliceLine.StartPoint, SliceLine.EndPoint);
+		}
+
+		// Draw the bounding box for debugging
+#if 0
+#define DrawSpaceLine(Point1, Point2, DebugWireColor) {const FVector2f FakeTangent = (Point2 - Point1).GetSafeNormal(); FSlateDrawElement::MakeDrawSpaceSpline(DrawElementsList, LayerId, Point1, FakeTangent, Point2, FakeTangent, ClippingRect, 1.0f, ESlateDrawEffect::None, DebugWireColor); }
+
+		if (bCloseToSpline)
+		{
+			const FLinearColor BoundsWireColor = bCloseToSpline ? FLinearColor::Green : FLinearColor::White;
+
+			FVector2f TL = Bounds.Min;
+			FVector2f BR = Bounds.Max;
+			FVector2f TR = FVector2f(Bounds.Max.X, Bounds.Min.Y);
+			FVector2f BL = FVector2f(Bounds.Min.X, Bounds.Max.Y);
+
+			DrawSpaceLine(TL, TR, BoundsWireColor);
+			DrawSpaceLine(TR, BR, BoundsWireColor);
+			DrawSpaceLine(BR, BL, BoundsWireColor);
+			DrawSpaceLine(BL, TL, BoundsWireColor);
+		}
+#endif
+	}
+
+	constexpr int32 NumStepsToTest = 16;
+	constexpr float TestStepInterval = 1.0f / NumStepsToTest;
+
+	// Only bother checking for precise spline intersection if we intersected the bounding box
+	if (bSliceLineIntersectsSplineBounds)
+	{
+		// Find the intersecting point on the spline
+		FVector2f OutIntersectionPoint;
+		FVector2f Point1 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, 0.0f);
+		for (float TestAlpha = 0.0f; TestAlpha < 1.0f; TestAlpha += TestStepInterval)
+		{
+			const FVector2f Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + TestStepInterval);
+
+			if (IntersectionHelpers::SegmentIntersection2D(SliceLine.StartPoint, SliceLine.EndPoint, Point1, Point2, OutIntersectionPoint))
+			{
+				check(bOutSliceLineIntersectsSpline);
+				*bOutSliceLineIntersectsSpline = true;
+				break;
+			}
+
+			Point1 = Point2;
+		}
+	}
+
+	if (bCloseToSpline)
+	{
+		// Find the closest approach to the spline
+		FVector2f ClosestPoint(ForceInit);
+		float ClosestDistanceSquared = FLT_MAX;
+		FVector2f Point1 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, 0.0f);
+		for (float TestAlpha = 0.0f; TestAlpha < 1.0f; TestAlpha += TestStepInterval)
+		{
+			const FVector2f Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + TestStepInterval);
+
+			const FVector2f ClosestPointToSegment = FMath::ClosestPointOnSegment2D(AbsoluteCursorPosition, Point1, Point2);
+			const float DistanceSquared = (AbsoluteCursorPosition - ClosestPointToSegment).SizeSquared();
+
+			if (DistanceSquared < ClosestDistanceSquared)
+			{
+				ClosestDistanceSquared = DistanceSquared;
+				ClosestPoint = ClosestPointToSegment;
+			}
+
+			Point1 = Point2;
+		}
+
+		// Record the overlap
+		if (ClosestDistanceSquared < QueryDistanceTriggerThresholdSquared)
+		{
+			if (ClosestDistanceSquared < InOutOverlapResults.GetDistanceSquared())
+			{
+				const float SquaredDistToPin1 = (Params.AssociatedPin1 != nullptr) ? (P0 - ClosestPoint).SizeSquared() : FLT_MAX;
+				const float SquaredDistToPin2 = (Params.AssociatedPin2 != nullptr) ? (P1 - ClosestPoint).SizeSquared() : FLT_MAX;
+
+				InOutOverlapResults = FGraphSplineOverlapResult(Params.AssociatedPin1, Params.AssociatedPin2, ClosestDistanceSquared, SquaredDistToPin1, SquaredDistToPin2, true);
+			}
+		}
+		else if (ClosestDistanceSquared < QueryDistanceForCloseSquared)
+		{
+			InOutOverlapResults.SetCloseToSpline(true);
 		}
 	}
 }

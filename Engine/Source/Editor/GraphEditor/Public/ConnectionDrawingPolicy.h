@@ -129,13 +129,15 @@ protected:
 	float ZoomFactor; 
 	float HoverDeemphasisDarkFraction;
 	float SliceDeemphasisAlphaMultiplier;
-	const FSlateRect& ClippingRect;
+	const FSlateRect ClippingRect;
 	FSlateWindowElementList& DrawElementsList;
 	TMap< UEdGraphPin*, TSharedPtr<SGraphPin> > PinToPinWidgetMap;
 	TSet< FEdGraphPinReference > HoveredPins;
 	TMap<TSharedRef<SWidget>, FArrangedWidget>* PinGeometries;
 	double LastHoverTimeEvent;
+	UE_DEPRECATED(5.8, "Use AbsoluteMousePosition instead, no other change of code needed. The name of this variable was wrong as SetMousePosition was passed the result of 'AllottedGeometry.LocalToAbsolute'.")
 	FDeprecateSlateVector2D LocalMousePosition;
+	FVector2f AbsoluteMousePosition;
 
 	/** List of currently relinked connections. */
 	TArray<FRelinkConnection> RelinkConnections;
@@ -152,7 +154,9 @@ public:
 	// Update the drawing policy with the set of hovered pins (which can be empty)
 	UE_API void SetHoveredPins(const TSet< FEdGraphPinReference >& InHoveredPins, const TArray< TSharedPtr<SGraphPin> >& OverridePins, double HoverTime);
 
+	UE_DEPRECATED(5.8, "Use SetAbsoluteMousePosition instead, no other change of code needed.")
 	UE_API void SetMousePosition(const UE::Slate::FDeprecateVector2DParameter& InMousePos);
+	UE_API void SetAbsoluteMousePosition(FVector2f InAbsoluteMousePos);
 
 	// If a (valid) slice line has been set, we'll intersect any drawn splines via DrawConnection() with that line,
 	// and add any intersecting pin pairs to the public ConnectionsIntersectingSliceLine array. 
@@ -217,7 +221,19 @@ public:
 	UE_API virtual bool IsConnectionCulled( const FArrangedWidget& StartLink, const FArrangedWidget& EndLink ) const;
 
 	UE_API virtual TSharedPtr<IToolTip> GetConnectionToolTip(const SGraphPanel& GraphPanel, const FGraphSplineOverlapResult& OverlapData) const;
-	
+
+	/**
+	 * Used in MouseMove to check if the connections have graphically changed and need the GraphPanel to invalidate.
+	 * The default implementation checks for a difference in HoveredPins, or in difference in connection WireColor or WireThickness.
+	 */
+	UE_API virtual bool HaveConnectionsGraphicallyChanged(const SGraphPanel& InGraphPanel, const FVector2f& AbsoluteCursorPosition) const;
+
+	/**
+	 * Used in MouseMove to check if the connections have graphically changed and need the GraphPanel to invalidate.
+	 * The default implementation checks for a difference in HoveredPins, or in difference in connection WireColor or WireThickness.
+	 */
+	UE_API virtual bool HaveConnectionsGraphicallyChanged(const TSet<FEdGraphPinReference>& InNewlyHoveredPins) const;
+
 protected:
 	// Helper function used by Draw(). Called before DrawPinGeometries to populate PinToPinWidgetMap
 	UE_API virtual void BuildPinToPinWidgetMap(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries);
@@ -225,6 +241,34 @@ protected:
 	// Helper function used by Draw(). Iterates over the pin geometries, drawing connections between them
 	UE_API virtual void DrawPinGeometries(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries, FArrangedChildren& ArrangedNodes);
 
+	/**
+	 * Checks if the given spline overlaps with the Cursor.
+	 * @param AbsoluteCursorPosition Absolute position of the cursor
+	 * @param Start Start point of the Spline
+	 * @param End End point of the Spline
+	 * @param Params Parameters of the Spline
+	 * @param InOutOverlapResults Will hold the overlap result. Pass in previous results used to find the closest spline to the cursor
+	 * @param bOutSliceLineIntersectsSpline If not null, will return true if the SliceLine intersects this spline
+	 */
+	UE_API void CheckSplineConnectionOverlapWithCursor(
+		const FVector2f& AbsoluteCursorPosition,
+		const FVector2f& Start,
+		const FVector2f& End,
+		const FConnectionParams& Params,
+		/*out*/ FGraphSplineOverlapResult& InOutOverlapResults,
+		/*out*/ bool* bOutSliceLineIntersectsSpline = nullptr
+		) const;
+
+	struct FSimpleConnectionData
+	{
+		TSharedPtr<SGraphPin> StartPin;
+		TSharedRef<SGraphPin> EndPin;
+		FVector2f StartPoint;
+		FVector2f EndPoint;
+		FConnectionParams Params;
+	};
+	/** Keeps track of the last connections drawn to check if they would have changed on MouseMove */
+	TArray<FSimpleConnectionData> LastConnections;
 private:
 	// Note - these helpers are temporary, to be replaced entirely by the public API's 2f/float functions once the 2D/double deprecated functions can be removed
 	UE_API void DrawSplineWithArrow_DeprecationHelper(const UE::Slate::FDeprecateVector2DParameter& StartPoint, const UE::Slate::FDeprecateVector2DParameter& EndPoint, const FConnectionParams& Params);
