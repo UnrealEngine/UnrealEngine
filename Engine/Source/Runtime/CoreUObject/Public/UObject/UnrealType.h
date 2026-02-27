@@ -1367,21 +1367,6 @@ public:
 	COREUOBJECT_API virtual void EmitIntrusiveOptionalReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath);
 };
 
-namespace UE::CoreUObject {
-/**
- * A convenience function which calls `FProperty::ConvertFromType` and handles its return
- * 
- * @param	Property		The property to call `ConvertFromType` on
- * @param	Slot			The archive slot to use when serializing
- * @param	Data			A pointer to the container to write the loaded data to
- * @param	DefaultsStruct 
- * @param	Defaults		if available, a pointer to the container containing the default value for this property, or null
- * @param	ArrayIndex		Index into the static array to load the value from. If the property is not a static array it should be 0
- * 
- * @return True if the property was successfully converted or serialized.
- */
-	COREUOBJECT_API bool SerializeItemWithConversion(const FProperty* Property, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct = nullptr, const uint8* Defaults = nullptr, int32 ArrayIndex = 0);
-} // UE::CoreUObject
 
 class FPropertyHelpers
 {

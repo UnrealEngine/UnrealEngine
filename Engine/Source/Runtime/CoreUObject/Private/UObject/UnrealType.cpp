@@ -2,7 +2,6 @@
 
 #include "UObject/UnrealType.h"
 #include "UObject/PropertyOptional.h"
-#include "UObject/VerseValueProperty.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -11,41 +10,6 @@ DEFINE_LOG_CATEGORY(LogType);
 ENUM_CLASS_FLAGS(FPropertyValueIterator::EPropertyValueFlags)
 
 #define EPropertyValueFlags_ContainerMask (EPropertyValueFlags::IsOptional | EPropertyValueFlags::IsArray | EPropertyValueFlags::IsMap | EPropertyValueFlags::IsSet | EPropertyValueFlags::IsStruct)
-
-namespace UE::CoreUObject {
-
-bool SerializeItemWithConversion(const FProperty* Property, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, int32 ArrayIndex)
-{
-	FProperty* PropertyForTag = const_cast<FProperty*>(Property);
-#if WITH_VERSE_VM
-	if(Slot.GetUnderlyingArchive().IsLoading() && !Slot.GetUnderlyingArchive().IsLoadingFromCookedPackage())
-	{
-		if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(PropertyForTag))
-		{
-			Verse::FRunningContext Context = Verse::FRunningContextPromise();
-			PropertyForTag = ValueProperty->GetOrCreateLegacyProperty(Context);
-		}
-	}
-#endif
-
-	// SOL-9013: Update `FPropertyTag` to take a const FProperty* (this will also allow `ConvertFromType` to become const)
-	FPropertyTag SourceTag(PropertyForTag, ArrayIndex, Data);
-	switch (const_cast<FProperty*>(Property)->ConvertFromType(SourceTag, Slot, Data, DefaultsStruct, Defaults))
-	{
-	case EConvertFromTypeResult::Converted:
-	case EConvertFromTypeResult::Serialized:
-		break;
-	case EConvertFromTypeResult::UseSerializeItem:
-		Property->SerializeItem(Slot, Data);
-		break;
-	case EConvertFromTypeResult::CannotConvert:
-	default:
-		ensureMsgf(false, TEXT("SerializeItemWithConversion: Could not convert property `%s` on object `%s`!"), *Property->GetFName().ToString(), *Property->GetOwnerUObject()->GetPathName());
-		return false;
-	}
-	return true;
-}
-} // UE::CoreUObject
 
 FPropertyValueIterator::FPropertyValueIterator(
 	FFieldClass* InPropertyClass,

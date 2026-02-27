@@ -375,7 +375,7 @@ void FConcertSyncObjectWriter::SerializeProperty(const FProperty* InProp, const 
 {
 	for (int32 Idx = 0; Idx < InProp->ArrayDim; ++Idx)
 	{
-		UE::CoreUObject::SerializeItemWithConversion(InProp, FStructuredArchiveFromArchive(*this).GetSlot(), InProp->ContainerPtrToValuePtr<uint8>(const_cast<UObject*>(InObject), Idx), InProp->GetOwnerStruct(), nullptr, Idx);
+		InProp->SerializeItem(FStructuredArchiveFromArchive(*this).GetSlot(), InProp->ContainerPtrToValuePtr<void>(const_cast<UObject*>(InObject), Idx));
 	}
 }
 
@@ -557,7 +557,7 @@ void FConcertSyncObjectReader::SerializeProperty(const FProperty* InProp, UObjec
 {
 	for (int32 Idx = 0; Idx < InProp->ArrayDim; ++Idx)
 	{
-		UE::CoreUObject::SerializeItemWithConversion(InProp, FStructuredArchiveFromArchive(*this).GetSlot(), InProp->ContainerPtrToValuePtr<uint8>(InObject, Idx), InProp->GetOwnerStruct(), nullptr, Idx);
+		InProp->SerializeItem(FStructuredArchiveFromArchive(*this).GetSlot(), InProp->ContainerPtrToValuePtr<void>(InObject, Idx));
 	}
 }
 
@@ -717,7 +717,7 @@ void FConcertSyncObjectRewriter::RewriteProperty(const FProperty* InProp)
 
 	for (int32 Idx = 0; Idx < InProp->ArrayDim; ++Idx)
 	{
-		UE::CoreUObject::SerializeItemWithConversion(InProp, FStructuredArchiveFromArchive(*this).GetSlot(), (uint8*)TmpPropData + (InProp->GetElementSize() * Idx), InProp->GetOwnerStruct(), nullptr, Idx);
+		InProp->SerializeItem(FStructuredArchiveFromArchive(*this).GetSlot(), (uint8*)TmpPropData + (InProp->GetElementSize() * Idx));
 	}
 
 	InProp->DestroyValue(TmpPropData);
