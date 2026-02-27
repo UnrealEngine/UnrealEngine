@@ -502,8 +502,13 @@ void SReferenceSkeletonTree::BindCommands()
 			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleCopyBones),
 			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanCopyBones));
 		
-		CommandList->MapAction(Commands.PasteBones,
-			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandlePasteBones),
+		constexpr bool bPasteUsingGlobalTransforms = true;
+		CommandList->MapAction(Commands.PasteBonesLocal,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandlePasteBones, !bPasteUsingGlobalTransforms),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanPasteBones));
+		
+		CommandList->MapAction(Commands.PasteBonesGlobal,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandlePasteBones, bPasteUsingGlobalTransforms),
 			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanPasteBones));
 		
 		CommandList->MapAction(Commands.DuplicateBones,
@@ -645,15 +650,15 @@ void SReferenceSkeletonTree::HandleCopyBones() const
 		return;
 	}
 
-	TArray<FName> BoneNames;
-	GetSelectedBoneNames(BoneNames);
+	TArray<FName> SelectedBones;
+	GetSelectedBoneNames(SelectedBones);
 
-	if (BoneNames.IsEmpty())
+	if (SelectedBones.IsEmpty())
 	{
 		return;
 	}
 
-	SkeletonClipboard::CopyToClipboard(*Modifier.Get(), BoneNames);
+	SkeletonClipboard::CopyToClipboard(*Modifier.Get(), SelectedBones);
 }
 
 bool SReferenceSkeletonTree::CanCopyBones() const
@@ -666,8 +671,13 @@ bool SReferenceSkeletonTree::CanCopyBones() const
 	return Modifier.IsValid() && HasSelectedItems();
 }
 
-void SReferenceSkeletonTree::HandlePasteBones()
+void SReferenceSkeletonTree::HandlePasteBones(const bool bUsingGlobalTransforms)
 {
+	if (!ensure(Modifier.IsValid()))
+	{
+		return;
+	}
+
 	TArray<FName> BoneNames;
 	GetSelectedBoneNames(BoneNames);
 
@@ -675,7 +685,7 @@ void SReferenceSkeletonTree::HandlePasteBones()
 
 	BeginChange();
 	
-	const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), DefaultParent);
+	const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), DefaultParent, bUsingGlobalTransforms);
 	if (NewBones.IsEmpty())
 	{
 		CancelChange();
@@ -708,16 +718,18 @@ bool SReferenceSkeletonTree::CanPasteBones() const
 
 void SReferenceSkeletonTree::HandleDuplicateBones()
 {
-	HandleCopyBones();
-
-	if (!SkeletonClipboard::IsClipboardValid())
+	if (!ensure(Modifier.IsValid()))
 	{
 		return;
-	}  
+	}
 
 	BeginChange();
+
+	TArray<FName> SelectedBones;
+	GetSelectedBoneNames(SelectedBones);
 	
-	const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), NAME_None);
+	constexpr bool bUsingGlobalTransforms = false;
+	const TArray<FName> NewBones = SkeletonClipboard::ClipboardDuplicate(*Modifier.Get(), SelectedBones);
 	if (NewBones.IsEmpty())
 	{
 		CancelChange();
@@ -1158,7 +1170,9 @@ TSharedPtr<SWidget> SReferenceSkeletonTree::CreateContextMenu()
 
 			MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
 
-			MenuBuilder.AddMenuEntry(Commands.PasteBones);
+			MenuBuilder.AddMenuEntry(Commands.CopyBones);
+			MenuBuilder.AddMenuEntry(Commands.PasteBonesLocal);
+			MenuBuilder.AddMenuEntry(Commands.PasteBonesGlobal);
 
 			MenuBuilder.EndSection();
 		}
@@ -1184,7 +1198,8 @@ TSharedPtr<SWidget> SReferenceSkeletonTree::CreateContextMenu()
 			MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
 			{
 				MenuBuilder.AddMenuEntry(Commands.CopyBones);
-				MenuBuilder.AddMenuEntry(Commands.PasteBones);
+				MenuBuilder.AddMenuEntry(Commands.PasteBonesLocal);
+				MenuBuilder.AddMenuEntry(Commands.PasteBonesGlobal);
 				MenuBuilder.AddMenuEntry(Commands.DuplicateBones);
 			}
 			MenuBuilder.EndSection();

@@ -92,8 +92,15 @@ void FSkeletonEditingToolCommands::RegisterCommands()
 	UI_COMMAND(AddSuffix, "Add Suffix", "Add a suffix to the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
 	
 	UI_COMMAND(CopyBones, "Copy Bone(s)", "Copy selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
-	UI_COMMAND(PasteBones, "Paste Bone(s)", "Paste selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
 	UI_COMMAND(DuplicateBones, "Duplicate Bone(s)", "Duplicate selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::D, EModifierKey::Control));
+
+	UI_COMMAND(PasteBonesLocal, "Paste Bone(s) Local", "Paste selected bone(s) using the local transform of the copied bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
+	UI_COMMAND(PasteBonesGlobal, "Paste Bone(s) Global", "Paste selected bone(s) using the global transform of the copied bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Shift));
+
+	// DEPRECATED 5.8
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UI_COMMAND(PasteBones, "Paste Bone(s) DEPRECATED", "Paste selected bone(s) DEPRECATED, instead use PasteBonesLocal.", EUserInterfaceActionType::Button, FInputChord());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 
@@ -521,6 +528,7 @@ void USkeletonEditingTool::RegisterActions(FInteractiveToolActionSet& InOutActio
 	RegisterUnParentAction(InOutActionSet, GetActionId());
 	RegisterCopyAction(InOutActionSet, GetActionId());
 	RegisterPasteAction(InOutActionSet, GetActionId());
+	RegisterPasteUsingGlobalTransformsAction(InOutActionSet, GetActionId());
 	RegisterDuplicateAction(InOutActionSet, GetActionId());
 	RegisterSelectComponentsAction(InOutActionSet, GetActionId());
 	RegisterSelectionFilterCyclingAction(InOutActionSet, GetActionId());
@@ -605,47 +613,38 @@ void USkeletonEditingTool::RegisterCopyAction(FInteractiveToolActionSet& InOutAc
 		EModifierKey::Control, EKeys::C,
 		[this]()
 		{
-			if (Selection.IsEmpty())
+			if (!Modifier)
 			{
 				return;
 			}
+			
 			SkeletonClipboard::CopyToClipboard(*Modifier.Get(), Selection);
 		});
 }
 
 void USkeletonEditingTool::RegisterPasteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("PasteBones"),
-		LOCTEXT("PasteBones", "Paste Bone(s)"),
-		LOCTEXT("PasteBonesDesc", "Paste Bone(s)"),
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("PasteBonesLocal"),
+		LOCTEXT("PasteBonesLocal", "Paste Bone(s) Local"),
+		LOCTEXT("PasteBonesDesc", "Paste selected bone(s) using the local transform of the copied bones."),
 		EModifierKey::Control, EKeys::V,
 		[this]()
 		{
-			if (!SkeletonClipboard::IsClipboardValid())
-			{
-				return;
-			}
-			
-			const FName DefaultParent = Selection.IsEmpty() ? NAME_None : Selection[0];
+			constexpr bool bUsingGlobalTransforms = false;
+			PerformPasteAction(bUsingGlobalTransforms);
+		});
+}
 
-			TGuardValue OperationGuard(Operation, EEditingOperation::Create);
-			BeginChange();
-				
-			const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), DefaultParent);
-			if (!NewBones.IsEmpty())
-			{
-				Selection = NewBones;
-
-				if (NeedsNotification())
-				{
-					GetNotifier()->Notify(NewBones, ESkeletalMeshNotifyType::HierarchyChanged);
-					GetNotifier()->Notify(NewBones, ESkeletalMeshNotifyType::BonesSelected);
-				}
-
-				EndChange();
-			}
-			
-			CancelChange();
+void USkeletonEditingTool::RegisterPasteUsingGlobalTransformsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("PasteBonesGlobal"),
+		LOCTEXT("PasteBonesUsingGlobalTransforms", "Paste Bone(s) Global"),
+		LOCTEXT("PasteBonesUsingGlobalTransformsDesc", "Paste selected bone(s) at the global transform of the copied bones"),
+		EModifierKey::Control | EModifierKey::Shift, EKeys::V, 
+		[this]()
+		{
+			constexpr bool bUsingGlobalTransforms = true;
+			PerformPasteAction(bUsingGlobalTransforms);
 		});
 }
 
@@ -661,18 +660,11 @@ void USkeletonEditingTool::RegisterDuplicateAction(FInteractiveToolActionSet& In
 			{
 				return;
 			}
-			
-			SkeletonClipboard::CopyToClipboard(*Modifier.Get(), Selection);
-
-			if (!SkeletonClipboard::IsClipboardValid())
-			{
-				return;
-			} 
 
 			TGuardValue OperationGuard(Operation, EEditingOperation::Create);
 			BeginChange();
 				
-			const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), NAME_None);
+			const TArray<FName> NewBones = SkeletonClipboard::ClipboardDuplicate(*Modifier.Get(), Selection);
 			if (!NewBones.IsEmpty())
 			{
 				Selection = NewBones;
@@ -763,6 +755,36 @@ void USkeletonEditingTool::RegisterSnapAction(FInteractiveToolActionSet& InOutAc
 				UpdateGizmo();
 			}
 		});
+}
+
+void USkeletonEditingTool::PerformPasteAction(const bool bUsingGlobalTransforms)
+{
+	if (!Modifier ||
+		!SkeletonClipboard::IsClipboardValid())
+	{
+		return;
+	}
+	
+	const FName DefaultParent = Selection.IsEmpty() ? NAME_None : Selection[0];
+
+	TGuardValue OperationGuard(Operation, EEditingOperation::Create);
+	BeginChange();
+			
+	const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), DefaultParent, bUsingGlobalTransforms);
+	if (!NewBones.IsEmpty())
+	{
+		Selection = NewBones;
+
+		if (NeedsNotification())
+		{
+			GetNotifier()->Notify(NewBones, ESkeletalMeshNotifyType::HierarchyChanged);
+			GetNotifier()->Notify(NewBones, ESkeletalMeshNotifyType::BonesSelected);
+		}
+
+		EndChange();
+	}
+			
+	CancelChange();
 }
 
 TArray<int32> USkeletonEditingTool::GetSelectedComponents() const
