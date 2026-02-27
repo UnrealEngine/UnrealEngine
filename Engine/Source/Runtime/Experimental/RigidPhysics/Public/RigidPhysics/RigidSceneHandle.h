@@ -19,6 +19,7 @@ namespace UE::Physics
 	public:
 		FRigidSceneHandle() = default;
 		UE_INTERNAL RIGIDPHYSICS_API FRigidSceneHandle(FRigidScene* InScene);
+		UE_INTERNAL RIGIDPHYSICS_API FRigidSceneHandle(const FRigidSceneId& InSceneId);
 
 		friend bool operator==(const FRigidSceneHandle&, const FRigidSceneHandle&) = default;
 		friend bool operator!=(const FRigidSceneHandle&, const FRigidSceneHandle&) = default;
@@ -34,8 +35,9 @@ namespace UE::Physics
 	private:
 		void DoSafetyCheck() const;
 
+		FRigidSceneId SceneId;
 		// NOTE: Always the GT Scene, but never accessed on PT
-		FRigidScene* SceneRaw = nullptr;
+		IRigidScene* SceneRaw = nullptr;
 #if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
 		FRigidSceneWeakPtr SceneWeak;
 #endif

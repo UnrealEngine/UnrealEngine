@@ -162,7 +162,7 @@ namespace Chaos::Rigids::Async
 	{
 		using namespace UE::Physics;
 
-		return FRigidBodyContainerHandle(Scene->GetHandle(), BodyContainerId);
+		return FRigidBodyContainerHandle(Scene->GetId(), BodyContainerId);
 	}
 
 	int32 FRigidGeometryCollectionAsyncGT::GetNumBodies() const
@@ -215,7 +215,7 @@ namespace Chaos::Rigids::Async
 	{
 		using namespace UE::Physics;
 
-		return FRigidBodyContainerHandle(Scene->GetHandle(), BodyContainerId);
+		return FRigidBodyContainerHandle(Scene->GetId(), BodyContainerId);
 	}
 
 	void FRigidGeometryCollectionAsyncPT::SetId(const UE::Physics::FRigidObjectId& InBodyContainerId)

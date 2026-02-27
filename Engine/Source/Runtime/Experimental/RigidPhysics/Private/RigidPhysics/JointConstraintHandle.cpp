@@ -8,15 +8,15 @@
 
 namespace UE::Physics
 {
-	FJointConstraintHandle::FJointConstraintHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InConstraintId)
-		: SceneHandle(InSceneHandle)
+	FJointConstraintHandle::FJointConstraintHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InConstraintId)
+		: SceneId(InSceneId)
 		, ConstraintId(InConstraintId)
 	{
 	}
 
 	FRigidSceneHandle FJointConstraintHandle::GetSceneHandle() const
 	{
-		return SceneHandle;
+		return FRigidSceneHandle(SceneId);
 	}
 
 	const FRigidObjectId& FJointConstraintHandle::GetId() const
@@ -26,7 +26,7 @@ namespace UE::Physics
 
 	void FJointConstraintHandle::Reset()
 	{
-		SceneHandle.Reset();
+		SceneId.Reset();
 		ConstraintId.Reset();
 	}
 

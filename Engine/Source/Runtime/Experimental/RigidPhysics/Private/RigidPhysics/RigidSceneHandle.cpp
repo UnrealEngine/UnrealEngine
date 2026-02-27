@@ -10,11 +10,26 @@
 namespace UE::Physics
 {
 	FRigidSceneHandle::FRigidSceneHandle(FRigidScene* InScene)
-		: SceneRaw(InScene)
+		: SceneId(InScene->GetId())
+		, SceneRaw(InScene)
 #if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
 		, SceneWeak(InScene)
 #endif
 	{
+	}
+
+	FRigidSceneHandle::FRigidSceneHandle(const FRigidSceneId& InSceneId)
+		: SceneId(InSceneId)
+	{
+		IRigidScene* BaseScene = InSceneId.Get();
+		UE_RIGIDPHYSICS_CHECK(BaseScene);
+		if (BaseScene)
+		{
+			SceneRaw = BaseScene->AsAChecked<FRigidScene>();
+#if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
+			SceneWeak = SceneRaw;
+#endif // UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
+		}
 	}
 
 	FRigidContextGameRO FRigidSceneHandle::LockRO() const
@@ -31,6 +46,7 @@ namespace UE::Physics
 
 	void FRigidSceneHandle::Reset()
 	{
+		SceneId.Reset();
 		SceneRaw = nullptr;
 #if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
 		SceneWeak.Reset();
@@ -39,12 +55,12 @@ namespace UE::Physics
 
 	FRigidSceneId FRigidSceneHandle::GetId() const
 	{
-		return GetScene()->GetId();
+		return SceneId;
 	}
 
 	IRigidScene* FRigidSceneHandle::GetScene() const
 	{
-		return SceneRaw;
+		return SceneId.Get();
 	}
 
 	void FRigidSceneHandle::DoSafetyCheck() const

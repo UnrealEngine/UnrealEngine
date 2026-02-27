@@ -66,7 +66,7 @@ namespace UE::Physics
 			if (GeometryCollectionRaw != nullptr)
 			{
 				FRigidBodyContainerHandle BodyContainerHandle = GeometryCollectionRaw->GetHandle();
-				return FRigidGeometryCollectionHandle(BodyContainerHandle.GetSceneHandle(), BodyContainerHandle.GetId());
+				return FRigidGeometryCollectionHandle(BodyContainerHandle.GetSceneId(), BodyContainerHandle.GetId());
 			}
 			return FRigidGeometryCollectionHandle();
 		}

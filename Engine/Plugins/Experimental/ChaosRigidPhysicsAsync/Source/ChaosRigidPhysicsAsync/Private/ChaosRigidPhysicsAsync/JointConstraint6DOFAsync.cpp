@@ -50,7 +50,7 @@ namespace Chaos::Rigids::Async
 
 	FJointConstraintHandle FJointConstraint6DOFAsyncGT::GetHandle() const
 	{
-		return FJointConstraintHandle(Scene->GetHandle(), ConstraintId);
+		return FJointConstraintHandle(Scene->GetId(), ConstraintId);
 	}
 
 	void FJointConstraint6DOFAsyncGT::Activate()

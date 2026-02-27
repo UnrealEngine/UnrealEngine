@@ -7,16 +7,16 @@
 
 namespace UE::Physics
 {
-	FRigidBodyContainerHandle::FRigidBodyContainerHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyContainerId)
+	FRigidBodyContainerHandle::FRigidBodyContainerHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InBodyContainerId)
 		: BodyContainerId(InBodyContainerId)
-		, SceneHandle(InSceneHandle)
+		, SceneId(InSceneId)
 	{
 	}
 
 	void FRigidBodyContainerHandle::Reset()
 	{
 		BodyContainerId.Reset();
-		SceneHandle.Reset();
+		SceneId.Reset();
 	}
 
 	const FRigidObjectId& FRigidBodyContainerHandle::GetId() const
@@ -24,9 +24,14 @@ namespace UE::Physics
 		return BodyContainerId;
 	}
 
+	const FRigidSceneId FRigidBodyContainerHandle::GetSceneId() const
+	{
+		return SceneId;
+	}
+
 	const FRigidSceneHandle FRigidBodyContainerHandle::GetSceneHandle() const
 	{
-		return SceneHandle;
+		return FRigidSceneHandle(SceneId);
 	}
 
 	IRigidBodyContainer* FRigidBodyContainerHandle::PinInternal(const IRigidScene* InScene) const

@@ -77,7 +77,7 @@ namespace Chaos::Rigids::Async
 	{
 		using namespace UE::Physics;
 
-		return FRigidBodyHandle(GetScene()->GetHandle(), BodyId);
+		return FRigidBodyHandle(GetScene()->GetId(), BodyId);
 	}
 
 	void FRigidBodyAsyncGT::SetId(const UE::Physics::FRigidObjectId& InId)

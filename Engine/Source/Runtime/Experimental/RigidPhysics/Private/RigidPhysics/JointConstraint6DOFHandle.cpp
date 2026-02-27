@@ -7,8 +7,8 @@
 
 namespace UE::Physics
 {
-	FJointConstraint6DOFHandle::FJointConstraint6DOFHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InConstraintId)
-		: FJointConstraintHandle(InSceneHandle, InConstraintId)
+	FJointConstraint6DOFHandle::FJointConstraint6DOFHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InConstraintId)
+		: FJointConstraintHandle(InSceneId, InConstraintId)
 	{
 	}
 

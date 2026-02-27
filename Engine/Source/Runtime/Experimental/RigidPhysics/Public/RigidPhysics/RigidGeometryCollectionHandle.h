@@ -35,7 +35,7 @@ namespace UE::Physics
 	{
 	public:
 		FRigidGeometryCollectionHandle() = default;
-		UE_INTERNAL RIGIDPHYSICS_API FRigidGeometryCollectionHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyContainerId);
+		UE_INTERNAL RIGIDPHYSICS_API FRigidGeometryCollectionHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InBodyContainerId);
 
 		friend bool operator==(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;
 		friend bool operator!=(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;

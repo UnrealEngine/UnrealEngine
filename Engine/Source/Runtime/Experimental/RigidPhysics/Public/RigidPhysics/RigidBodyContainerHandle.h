@@ -18,7 +18,7 @@ namespace UE::Physics
 	{
 	public:
 		FRigidBodyContainerHandle() = default;
-		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyContainerHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyContainerId);
+		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyContainerHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InBodyContainerId);
 
 		friend bool operator==(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;
 		friend bool operator!=(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;
@@ -27,11 +27,8 @@ namespace UE::Physics
 		template <typename ContextType>
 		TRigidBodyContainerPtr<ContextType> Pin(const ContextType& InContext) const
 		{
-			// NOTE: we don't use our copy of SceneHandle here (or anywhere!)
-			// TODO @ JoshD: This seems wrong. We need some safety checking here...
-			if (InContext.IsValid())
+			if (const IRigidScene* Scene = InContext.GetRawSceneChecked(SceneId))
 			{
-				const IRigidScene* Scene = InContext.GetScene().Get();
 				return PinInternal(Scene);
 			}
 			return nullptr;
@@ -39,17 +36,14 @@ namespace UE::Physics
 
 		UE_INTERNAL RIGIDPHYSICS_API void Reset();
 		UE_INTERNAL RIGIDPHYSICS_API const FRigidObjectId& GetId() const;
-
-		// NOTE: We don't really need the scene handle because it is provided by the Context
-		// in Pin(). It is only needed for the debugger visualizers (see RigidPhysics.natvis).
-		// TODO_CHAOSAPI: Consider making SceneHandle shipping only
+		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneId GetSceneId() const;
 		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneHandle GetSceneHandle() const;
 
 	private:
 		RIGIDPHYSICS_API IRigidBodyContainer* PinInternal(const IRigidScene* InScene) const;
 
 		FRigidObjectId BodyContainerId;
-		FRigidSceneHandle SceneHandle;
+		FRigidSceneId SceneId;
 	};
 } // namespace UE::Physics
 

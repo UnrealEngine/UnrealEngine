@@ -21,7 +21,7 @@ namespace UE::Physics
 	public:
 		FJointConstraintHandle() = default;
 		FJointConstraintHandle(const FJointConstraintHandle&) = default;
-		UE_INTERNAL RIGIDPHYSICS_API FJointConstraintHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InConstraintId);
+		UE_INTERNAL RIGIDPHYSICS_API FJointConstraintHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InConstraintId);
 
 		friend bool operator==(const FJointConstraintHandle&, const FJointConstraintHandle&) = default;
 		friend bool operator!=(const FJointConstraintHandle&, const FJointConstraintHandle&) = default;
@@ -31,9 +31,8 @@ namespace UE::Physics
 		template <typename ContextType>
 		TJointConstraintPtr<ContextType> Pin(const ContextType& InContext) const
 		{
-			if (InContext.IsValid())
+			if (const IRigidScene* Scene = InContext.GetRawSceneChecked(SceneId))
 			{
-				const IRigidScene* Scene = InContext.GetScene().Get();
 				return TJointConstraintPtr<ContextType>(PinInternal(Scene));
 			}
 			return TJointConstraintPtr<ContextType>();
@@ -45,7 +44,7 @@ namespace UE::Physics
 	private:
 		RIGIDPHYSICS_API IJointConstraint* PinInternal(const IRigidScene* Scene) const;
 
-		FRigidSceneHandle SceneHandle;
+		FRigidSceneId SceneId;
 		FRigidObjectId ConstraintId;
 	};
 } // namespace UE::Physics

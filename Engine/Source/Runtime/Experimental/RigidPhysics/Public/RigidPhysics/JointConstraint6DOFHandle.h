@@ -19,7 +19,7 @@ namespace UE::Physics
 	public:
 		FJointConstraint6DOFHandle() = default;
 		FJointConstraint6DOFHandle(const FJointConstraint6DOFHandle&) = default;
-		UE_INTERNAL RIGIDPHYSICS_API FJointConstraint6DOFHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InConstraintId);
+		UE_INTERNAL RIGIDPHYSICS_API FJointConstraint6DOFHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InConstraintId);
 
 		friend bool operator==(const FJointConstraint6DOFHandle&, const FJointConstraint6DOFHandle&) = default;
 		friend bool operator!=(const FJointConstraint6DOFHandle&, const FJointConstraint6DOFHandle&) = default;

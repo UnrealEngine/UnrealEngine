@@ -27,6 +27,7 @@ namespace UE::Physics
 		{
 			if (InScene != nullptr)
 			{
+				SceneId = InScene->GetHandle().GetId();
 				InScene->Lock(LockType);
 				ScenePtr.Init(InScene);
 			}
@@ -66,8 +67,14 @@ namespace UE::Physics
 			return ScenePtr;
 		}
 
+		UE_INTERNAL const IRigidScene* GetRawSceneChecked(const FRigidSceneId InSceneId) const
+		{
+			return (IsValid() && InSceneId == SceneId) ? ScenePtr->Get() : nullptr;
+		}
+
 	private:
 		TRigidScenePtr<FContext> ScenePtr;
+		FRigidSceneId SceneId;
 	};
 }
 

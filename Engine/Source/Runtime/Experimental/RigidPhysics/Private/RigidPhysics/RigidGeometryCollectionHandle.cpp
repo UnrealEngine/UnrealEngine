@@ -8,8 +8,8 @@
 
 namespace UE::Physics
 {
-	FRigidGeometryCollectionHandle::FRigidGeometryCollectionHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyContainerId)
-		: BodyContainerHandle(InSceneHandle, InBodyContainerId)
+	FRigidGeometryCollectionHandle::FRigidGeometryCollectionHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InBodyContainerId)
+		: BodyContainerHandle(InSceneId, InBodyContainerId)
 	{
 	}
 

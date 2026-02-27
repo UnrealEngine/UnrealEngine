@@ -7,9 +7,9 @@
 
 namespace UE::Physics
 {
-	FRigidBodyHandle::FRigidBodyHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyId)
+	FRigidBodyHandle::FRigidBodyHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InBodyId)
 		: BodyId(InBodyId)
-		, SceneHandle(InSceneHandle)
+		, SceneId(InSceneId)
 	{
 	}
 
@@ -20,7 +20,7 @@ namespace UE::Physics
 
 	void FRigidBodyHandle::Reset()
 	{
-		SceneHandle.Reset();
+		SceneId.Reset();
 		BodyId.Reset();
 	}
 

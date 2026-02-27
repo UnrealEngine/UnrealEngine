@@ -23,7 +23,7 @@ namespace UE::Physics
 		FRigidBodyHandle() = default;
 		FRigidBodyHandle(const FRigidBodyHandle&) = default;
 
-		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyId);
+		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InBodyId);
 
 		friend bool operator==(const FRigidBodyHandle&, const FRigidBodyHandle&) = default;
 		friend bool operator!=(const FRigidBodyHandle&, const FRigidBodyHandle&) = default;
@@ -32,9 +32,8 @@ namespace UE::Physics
 		template <typename ContextType>
 		TRigidBodyPtr<ContextType> Pin(const ContextType& InContext) const
 		{
-			if (InContext.IsValid())
+			if (const IRigidScene* Scene = InContext.GetRawSceneChecked(SceneId))
 			{
-				const IRigidScene* Scene = InContext.GetScene().Get();
 				return PinInternal(Scene);
 			}
 			return TRigidBodyPtr<ContextType>();
@@ -47,7 +46,7 @@ namespace UE::Physics
 		RIGIDPHYSICS_API IRigidBody* PinInternal(const IRigidScene* Scene) const;
 
 		FRigidObjectId BodyId;
-		FRigidSceneHandle SceneHandle;
+		FRigidSceneId SceneId;
 	};
 } // namespace UE::Physics
 
