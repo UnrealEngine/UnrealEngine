@@ -33,7 +33,7 @@ struct FCinePrestreamingNaniteData
 	TArray<uint32> RequestData;
 };
 
-UCLASS()
+UCLASS(BlueprintType)
 class CINEMATICPRESTREAMING_API UCinePrestreamingData : public UObject
 {
 	GENERATED_BODY()
