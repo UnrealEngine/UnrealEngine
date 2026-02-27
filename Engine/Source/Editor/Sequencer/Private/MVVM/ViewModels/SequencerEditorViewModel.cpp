@@ -65,9 +65,6 @@ TViewModelPtr<FSequenceModel> FSequencerEditorViewModel::GetRootSequenceModel() 
 
 void FSequencerEditorViewModel::InitializeEditorImpl()
 {
-	PinnedTrackArea = CreateTrackAreaImpl();
-	PinnedTrackArea->GetOnHotspotChangedDelegate().AddSP(SharedThis(this), &FSequencerEditorViewModel::OnTrackAreaHotspotChanged);
-	GetEditorPanels().AddChild(PinnedTrackArea);
 }
 
 TSharedPtr<FSequencerCoreSelection> FSequencerEditorViewModel::CreateSelectionImpl()
@@ -79,7 +76,7 @@ TSharedPtr<FSequencerCoreSelection> FSequencerEditorViewModel::CreateSelectionIm
 
 TSharedPtr<FTrackAreaViewModel> FSequencerEditorViewModel::GetPinnedTrackArea() const
 {
-	return PinnedTrackArea;
+	return GetTrackArea();
 }
 
 TSharedPtr<ISequencer> FSequencerEditorViewModel::GetSequencer() const

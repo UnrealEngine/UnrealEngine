@@ -62,7 +62,7 @@ public:
 			TSharedPtr<FExtensibilityManager> ExtensibilityManager, const TArray<UObject*>& ContextObjects,
 			TFunctionRef<const FOnGetSequencerMenuExtender&(const FSequencerCustomizationInfo&)> Endpoint, FViewModelPtr InViewModel) const;
 
-	/** Gets the pinned track area view-model. */
+	UE_DEPRECATED(5.8, "GetPinnedTrackArea() is deprecated. Use GetTrackArea() as there's no need for a separate pinned track area.")
 	UE_API TSharedPtr<FTrackAreaViewModel> GetPinnedTrackArea() const;
 
 	/** Gets the current hotspots across any of our track areas */
@@ -88,9 +88,6 @@ protected:
 	/** Owning sequencer */
 	TWeakPtr<ISequencer> WeakSequencer;
 	
-	/** Pinned track area (the main track area is owned by the base class) */
-	TSharedPtr<FTrackAreaViewModel> PinnedTrackArea;
-
 	/** Whether we have a curve editor extension */
 	bool bSupportsCurveEditor;
 	
