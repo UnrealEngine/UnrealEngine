@@ -48,11 +48,12 @@ namespace UE::Physics
 
 		// Downcasting. Will fail to compile for attempts to cast to non-derived types.
 		// Will generate "invalid" pointer in the runtime when InPtr is not an instance of right type.
+		// Note: Also make sure we don't allow conversion to different context types.
 		template<
 			typename OtherPointerImplType
-			UE_REQUIRES(std::is_base_of_v<typename OtherPointerImplType::FInterface, FInterface>)
+			UE_REQUIRES(std::is_base_of_v<typename OtherPointerImplType::FInterface, FInterface>&& std::is_same_v<typename OtherPointerImplType::FContext, FContext>)
 			>
-		UE_INTERNAL TRigidObjectPtr(const TRigidObjectPtr<OtherPointerImplType>& InPtr) 
+		UE_INTERNAL TRigidObjectPtr(const TRigidObjectPtr<OtherPointerImplType>& InPtr)
 			: Impl(InPtr.Get())
 		{
 		}
@@ -94,14 +95,14 @@ namespace UE::Physics
 			return ToHandle();
 		}
 
-		// Const pointer sematics
+		// Const pointer semantics
 		const FPointerImpl* operator->() const
 		{
 			CheckIsValid();
 			return &Impl;
 		}
 
-		// Non-const pointer sematics
+		// Non-const pointer semantics
 		FPointerImpl* operator->() const requires (FContext::bWriteEnabled)
 		{
 			CheckIsValid();

@@ -106,7 +106,7 @@ class PrimitiveRigidComponentInterface
 
 		if (UE::Physics::FRigidContextGameRO Context = SceneHandle.LockRO())
 		{
-			if (UE::Physics::TRigidBodyPtr<UE::Physics::FRigidContextGameRW> BodyPtr = BodyHandle.Pin(Context))
+			if (UE::Physics::TRigidBodyPtr<UE::Physics::FRigidContextGameRO> BodyPtr = BodyHandle.Pin(Context))
 			{
 				if (!BodyPtr->IsStatic())
 				{

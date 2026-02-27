@@ -17,9 +17,9 @@ namespace UE::Physics
 	class TRigidContext
 	{
 	public:
-		static const ERigidContextType ContextType = ContextTypeParam;
-		static const ERigidLockType LockType = LockTypeParam;
-		static const bool bWriteEnabled = (LockType == ERigidLockType::ReadWrite);
+		static constexpr ERigidContextType ContextType = ContextTypeParam;
+		static constexpr ERigidLockType LockType = LockTypeParam;
+		static constexpr bool bWriteEnabled = (LockType == ERigidLockType::ReadWrite);
 
 		using FContext = TRigidContext<ContextType, LockType>;
 
