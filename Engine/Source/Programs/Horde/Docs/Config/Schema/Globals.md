@@ -55,15 +55,21 @@ Name | Description
 
 Name | Description
 ---- | -----------
-`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `analytics` | [AnalyticsConfig](#analyticsconfig)<br>Configuration for the analytics plugin
+`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
-`exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
-`symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
-`tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
+`exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
 `secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
+`symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
+`tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
+
+## AnalyticsConfig
+
+Name | Description
+---- | -----------
+`stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>
 
 ## ComputeConfig
 
@@ -265,12 +271,6 @@ Name | Description
 `description` | `string`<br>
 `computeId` | `string`<br>
 
-## AnalyticsConfig
-
-Name | Description
----- | -----------
-`stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>
-
 ## BuildConfig
 
 Name | Description
@@ -387,56 +387,17 @@ Name | Description
 `keepDays` | `integer`<br>
 `namespaceId` | `string`<br>
 
-## ExamplePluginConfig
-
-Name | Description
----- | -----------
-`greetingMessage` | `string`<br>
-
 ## ExperimentalConfig
 
 Name | Description
 ---- | -----------
 `notifications` | [NotificationConfig](Notification.md)`[]`<br>
 
-## SymbolsConfig
+## ExamplePluginConfig
 
 Name | Description
 ---- | -----------
-`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>
-
-## SymbolStoreConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`namespaceId` | `string`<br>
-`public` | `boolean`<br>
-`acl` | [AclConfig](#aclconfig)<br>
-
-## ToolsConfig
-
-Name | Description
----- | -----------
-`tools` | [ToolConfig](#toolconfig)`[]`<br>
-
-## ToolConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`name` | `string`<br>
-`description` | `string`<br>
-`category` | `string`<br>
-`group` | `string`<br>
-`platforms` | `string[]`<br>
-`public` | `boolean`<br>
-`showInUgs` | `boolean`<br>
-`showInDashboard` | `boolean`<br>
-`showInToolbox` | `boolean`<br>
-`metadata` | `string` `->` `string`<br>
-`namespaceId` | `string`<br>
-`acl` | [AclConfig](#aclconfig)<br>
+`greetingMessage` | `string`<br>
 
 ## SecretsConfig
 
@@ -564,4 +525,43 @@ Name | Description
 `gcFrequencyHrs` | `number`<br>
 `gcDelayHrs` | `number`<br>
 `enableAliases` | `boolean`<br>
+`acl` | [AclConfig](#aclconfig)<br>
+
+## SymbolsConfig
+
+Name | Description
+---- | -----------
+`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>
+
+## SymbolStoreConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`namespaceId` | `string`<br>
+`public` | `boolean`<br>
+`acl` | [AclConfig](#aclconfig)<br>
+
+## ToolsConfig
+
+Name | Description
+---- | -----------
+`tools` | [ToolConfig](#toolconfig)`[]`<br>
+
+## ToolConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`name` | `string`<br>
+`description` | `string`<br>
+`category` | `string`<br>
+`group` | `string`<br>
+`platforms` | `string[]`<br>
+`public` | `boolean`<br>
+`showInUgs` | `boolean`<br>
+`showInDashboard` | `boolean`<br>
+`showInToolbox` | `boolean`<br>
+`metadata` | `string` `->` `string`<br>
+`namespaceId` | `string`<br>
 `acl` | [AclConfig](#aclconfig)<br>

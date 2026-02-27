@@ -125,15 +125,44 @@ Name | Description
 
 Name | Description
 ---- | -----------
-`compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
+`compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
-`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
-`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
-`tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
+`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
+`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
+`tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
+
+## AnalyticsServerConfig
+
+Name | Description
+---- | -----------
+`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>
+`enabled` | `boolean`<br>
+
+## TelemetrySinkConfig
+
+Name | Description
+---- | -----------
+`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>
+`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>
+
+## EpicTelemetryConfig
+
+Name | Description
+---- | -----------
+`url` | `string`<br>
+`appId` | `string`<br>
+`enabled` | `boolean`<br>
+
+## MongoTelemetryConfig
+
+Name | Description
+---- | -----------
+`retainDays` | `number`<br>
+`enabled` | `boolean`<br>
 
 ## ComputeServerConfig
 
@@ -176,35 +205,6 @@ Name | Description
 `NoOp` | 
 `ComputeQueueAwsMetric` | 
 `LeaseUtilizationAwsMetric` | 
-
-## AnalyticsServerConfig
-
-Name | Description
----- | -----------
-`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>
-`enabled` | `boolean`<br>
-
-## TelemetrySinkConfig
-
-Name | Description
----- | -----------
-`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>
-`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>
-
-## EpicTelemetryConfig
-
-Name | Description
----- | -----------
-`url` | `string`<br>
-`appId` | `string`<br>
-`enabled` | `boolean`<br>
-
-## MongoTelemetryConfig
-
-Name | Description
----- | -----------
-`retainDays` | `number`<br>
-`enabled` | `boolean`<br>
 
 ## BuildServerConfig
 
@@ -342,17 +342,75 @@ Name | Description
 `maxChildCount` | `integer`<br>Maximum number of children in each node
 `sliceThreshold` | `integer`<br>Threshold hash value for splitting interior nodes
 
+## ExperimentalServerConfig
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>
+
 ## ExamplePluginServerConfig
 
 Name | Description
 ---- | -----------
 `enabled` | `boolean`<br>
 
-## ExperimentalServerConfig
+## SecretsServerConfig
 
 Name | Description
 ---- | -----------
+`withAws` | `boolean`<br>
 `enabled` | `boolean`<br>
+
+## StorageServerConfig
+
+Name | Description
+---- | -----------
+`bundleCacheDir` | `string`<br>
+`bundleCacheSize` | `string`<br>
+`bundleCacheSizeBytes` | `integer`<br>
+`backends` | [BackendConfig](#backendconfig)`[]`<br>
+`enabled` | `boolean`<br>
+
+## BackendConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`base` | `string`<br>
+`secondary` | `string`<br>
+`type` | [StorageBackendType](#storagebackendtype-enum)<br>
+`baseDir` | `string`<br>
+`awsBucketName` | `string`<br>
+`awsBucketPath` | `string`<br>
+`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>
+`awsRole` | `string`<br>
+`awsProfile` | `string`<br>
+`awsRegion` | `string`<br>
+`azureConnectionString` | `string`<br>
+`azureContainerName` | `string`<br>
+`relayServer` | `string`<br>
+`relayToken` | `string`<br>
+`gcsBucketName` | `string`<br>
+`gcsBucketPath` | `string`<br>
+
+## StorageBackendType (Enum)
+
+Name | Description
+---- | -----------
+`FileSystem` | 
+`Aws` | 
+`Azure` | 
+`Gcs` | 
+`Memory` | 
+
+## AwsCredentialsType (Enum)
+
+Name | Description
+---- | -----------
+`Default` | 
+`Profile` | 
+`AssumeRole` | 
+`AssumeRoleWebIdentity` | 
 
 ## PluginServerConfig
 
@@ -420,61 +478,3 @@ Name | Description
 `actions` | `string[]`<br>
 `excludeActions` | `string[]`<br>
 `extends` | `string[]`<br>
-
-## SecretsServerConfig
-
-Name | Description
----- | -----------
-`withAws` | `boolean`<br>
-`enabled` | `boolean`<br>
-
-## StorageServerConfig
-
-Name | Description
----- | -----------
-`bundleCacheDir` | `string`<br>
-`bundleCacheSize` | `string`<br>
-`bundleCacheSizeBytes` | `integer`<br>
-`backends` | [BackendConfig](#backendconfig)`[]`<br>
-`enabled` | `boolean`<br>
-
-## BackendConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`base` | `string`<br>
-`secondary` | `string`<br>
-`type` | [StorageBackendType](#storagebackendtype-enum)<br>
-`baseDir` | `string`<br>
-`awsBucketName` | `string`<br>
-`awsBucketPath` | `string`<br>
-`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>
-`awsRole` | `string`<br>
-`awsProfile` | `string`<br>
-`awsRegion` | `string`<br>
-`azureConnectionString` | `string`<br>
-`azureContainerName` | `string`<br>
-`relayServer` | `string`<br>
-`relayToken` | `string`<br>
-`gcsBucketName` | `string`<br>
-`gcsBucketPath` | `string`<br>
-
-## StorageBackendType (Enum)
-
-Name | Description
----- | -----------
-`FileSystem` | 
-`Aws` | 
-`Azure` | 
-`Gcs` | 
-`Memory` | 
-
-## AwsCredentialsType (Enum)
-
-Name | Description
----- | -----------
-`Default` | 
-`Profile` | 
-`AssumeRole` | 
-`AssumeRoleWebIdentity` | 
