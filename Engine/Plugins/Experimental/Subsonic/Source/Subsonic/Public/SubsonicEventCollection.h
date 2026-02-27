@@ -13,6 +13,9 @@
 
 #include "SubsonicEventCollection.generated.h"
 
+// Forward Declarations
+class FProperty;
+
 #define UE_API SUBSONIC_API
 
 namespace UE::Subsonic
@@ -20,8 +23,18 @@ namespace UE::Subsonic
 	// Forward Declarations
 	struct FActionHandle;
 
-	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicEventCorePlay)
-	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicEventCoreStop)
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore)
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Play)
+	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Stop)
+
+	USTRUCT()
+	struct FSubsonicEventActionBoundProperties
+	{
+		GENERATED_BODY()
+
+		UPROPERTY()
+		TArray<FName> Properties;
+	};
 
 	USTRUCT(MinimalAPI, BlueprintType, meta = (Abstract, Hidden))
 	struct FSubsonicEventActionBase
@@ -30,10 +43,44 @@ namespace UE::Subsonic
 
 		virtual ~FSubsonicEventActionBase() = default;
 
+#if WITH_EDITOR
+		// Returns display info that is custom to the given action instance to be shown
+		// adjacent to the action, for example, in the Subsonic Event Editor action tree.
+		UE_API virtual FText GetDisplayInfo() const { return FText(); }
+#endif // WITH_EDITOR
+
 	protected:
+#if WITH_EDITOR
+		virtual void BindParameter(const FInstancedPropertyBag& InBag, FName Name) { }
+#endif // WITH_EDITOR
+
 		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle) const { }
 
+#if WITH_EDITORONLY_DATA
+		UPROPERTY()
+		TMap<FName, FSubsonicEventActionBoundProperties> Bindings;
+#endif // WITH_EDITORONLY_DATA
+
 		friend struct FSubsonicEvent;
+	};
+
+	// Action definition iteratively executed per Subsonic event.
+	USTRUCT(MinimalAPI, BlueprintType)
+	struct FSubsonicEventActionDefinition
+	{
+		GENERATED_BODY()
+
+		UE_API const TInstancedStruct<FSubsonicEventActionBase>& GetAction() const;
+
+#if WITH_EDITOR
+		UE_API void SetAction(TInstancedStruct<FSubsonicEventActionBase> NewAction);
+#endif // WITH_EDITOR
+ 
+	private:
+		friend struct FSubsonicEvent;
+
+		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions", meta = (AllowPrivateAccess))
+		TInstancedStruct<FSubsonicEventActionBase> Action;
 	};
 
 	USTRUCT(MinimalAPI, BlueprintType)
@@ -43,16 +90,50 @@ namespace UE::Subsonic
 
 		virtual ~FSubsonicEvent() = default;
 
+#if WITH_EDITOR
+		UE_API UE_INTERNAL static FName GetActionCollectionPropertyName();
+#endif // WITH_EDITOR
+
+		UE_API const TArray<FSubsonicEventActionDefinition>& GetActionCollection() const;
+
+#if WITH_EDITOR
+		UE_API bool GetAutoAudition() const;
+#endif // WITH_EDITOR
+
+		UE_API bool GetIsPublic() const;
+
+#if WITH_EDITOR
+		UE_API UE_INTERNAL TArray<FSubsonicEventActionDefinition>& GetMutableActionCollection();
+		UE_API UE_INTERNAL void SetIsPublic(bool bInIsPublic);
+#endif // WITH_EDITOR
+
 	private:
+		friend struct FSubsonicEventCollectionDefinition;
 		friend struct FSubsonicExecutor;
 
+#if WITH_EDITOR
+		UE_INTERNAL void BindParameter(const FInstancedPropertyBag& InSourceParameters, FName Name);
+#endif // WITH_EDITOR
+
+	private:
 		// Called by executor, iterates through all actions on the given event definition.
 		// Asserts if the provided executor and handle have mismatched collection contexts.
 		UE_INTERNAL void Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) const;
 
-	public:
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		TArray<TInstancedStruct<FSubsonicEventActionBase>> Actions;
+		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Event", meta = (AllowPrivateAccess))
+		bool bIsPublic = true;
+
+#if WITH_EDITORONLY_DATA
+		// If true, execute this event as soon as an audition executor is created
+		UPROPERTY(EditAnywhere, Category = "Event", meta = (EditCondition = bIsPublic))
+		bool bAutoAudition = false;
+
+		UPROPERTY(EditAnywhere, Category = "Event")
+		FInstancedPropertyBag Parameters;
+#endif // WITH_EDITORONLY_DATA
+
+		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions", meta = (AllowPrivateAccess))
+		TArray<FSubsonicEventActionDefinition> ActionCollection;
 	};
 
 
@@ -79,8 +160,42 @@ namespace UE::Subsonic
 		// outside of UObject reflection.
 		static FSubsonicEventCollectionDefinition Create(FName Name, TMap<FGameplayTag, FSubsonicEvent> InEvents);
 
-		UE_API bool IsValid() const;
+#if WITH_EDITOR
+		// Adds action to event with handle if it exists. If insert index set to less than 0 (default), adds to end of collection array.
+		UE_API UE_INTERNAL FSubsonicEventActionDefinition* AddAction(const FEventHandle& InHandle, int32 InsertIndex = INDEX_NONE);
+
+		// Adds event with given tag if does not yet exists. Returns pointer to new event if added, null if none added.
+		UE_API UE_INTERNAL FSubsonicEvent* AddEvent(const FGameplayTag& InTag = { }, FSubsonicEvent NewEvent = {});
+
+		// Clears all actions under the given event
+		UE_API UE_INTERNAL bool ClearActions(const FEventHandle& InHandle);
+
+		// Removes all events in the given collection.
+		UE_API UE_INTERNAL void ClearEvents();
+#endif // WITH_EDITOR
+
+		UE_API bool ContainsEvent(FName Name) const;
+		UE_API bool ContainsEvent(const FGameplayTag& EventTag) const;
+		UE_API bool ContainsEvent(const FEventHandle& InHandle) const;
+
+		// Returns pointer to action at handle if it exists
+		UE_API const FSubsonicEventActionDefinition* FindAction(const FActionHandle& InHandle) const;
+
+		// Returns event with the given name.
+		UE_API const FSubsonicEvent* FindEvent(FName Name) const;
+		UE_API const FSubsonicEvent* FindEvent(const FGameplayTag& EventTag) const;
+		UE_API const FSubsonicEvent* FindEvent(const FEventHandle& InHandle) const;
+
+#if WITH_EDITOR
+		// Returns pointer to action at handle if it exists
+		UE_API UE_INTERNAL FSubsonicEventActionDefinition* FindMutableAction(const FActionHandle& InHandle);
+
+		// Returns mutable pointer to event at handle if it exists
+		UE_API UE_INTERNAL FSubsonicEvent* FindMutableEvent(const FEventHandle& InHandle);
+#endif // WITH_EDITOR
+
 		UE_API uint32 GetCollectionId() const;
+
 		UE_API const TMap<FGameplayTag, FSubsonicEvent>& GetEvents() const;
 
 		// Returns Id of invalid (default constructed or unregistered/reset collection).
@@ -91,7 +206,27 @@ namespace UE::Subsonic
 		UE_API static FName GetParametersPropertyName();
 #endif // WITH_EDITOR
 
+		UE_API bool IsValid() const;
+
+#if WITH_EDITOR
+		// Removes action at given handle and returns if successful.
+		UE_API UE_INTERNAL bool RemoveAction(const FActionHandle& InHandle);
+
+		// Removes event at given handle and returns if successful.
+		UE_API UE_INTERNAL bool RemoveEvent(const FEventHandle& InHandle);
+#endif // WITH_EDITOR
+
 	private:
+#if WITH_EDITOR
+		template <typename ValueType>
+		bool GetParameterValue(FName ParamName, ValueType& OutValue) const
+		{
+			return Parameters.GetValue(ParamName, OutValue);
+		}
+
+		UE_INTERNAL void BindParameter(FName Parameter);
+#endif // WITH_EDITOR
+
 		// Register's the given collection with the Subsonic Subsystem.
 		UE_INTERNAL void Register(const FCollectionHandle& InHandle);
 
@@ -114,9 +249,6 @@ namespace UE::Subsonic
 		FInstancedPropertyBag Parameters;
 #endif // WITH_EDITORONLY_DATA
 
-// 		UPROPERTY(VisibleAnywhere, Category = "Subsonic", AdvancedDisplay)
-// 		FSubsonicParameterBindingCollection Bindings;
-
 		void AssignId();
 
 		friend class USubsonicEventCollection;
@@ -135,6 +267,11 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 		UE_API FCollectionHandle GetHandle() const;
+
+#if WITH_EDITOR
+		UE_API UE_INTERNAL FSubsonicEventCollectionDefinition& GetMutableDefinition();
+#endif // WITH_EDITOR
+
 		UE_API void SetDefinition(FSubsonicEventCollectionDefinition&& Definition);
 
 	private:
@@ -153,12 +290,27 @@ namespace UE::Subsonic
 		GENERATED_BODY()
 
 	public:
-		const USubsonicEventCollection* GetCollection() const;
-		const USubsonicEventCollection& GetCollectionChecked() const;
-		const FSubsonicExecutor& GetExecutor() const;
-		bool IsValid() const;
-
 		virtual void BeginDestroy() override;
+
+		// Creates a transient executor that is bound to the given collection.
+		UE_API static USubsonicEventCollectionExecutor* Create(UObject& Parent, FName Name, const USubsonicEventCollection& InCollection, Audio::FDeviceId DeviceId);
+
+		// Returns collection executor is bound to.
+		UE_API const USubsonicEventCollection* GetCollection() const;
+
+		// Returns collection executor is bound to and asserts if no collection is set.
+		UE_API const USubsonicEventCollection& GetCollectionChecked() const;
+
+		// Returns underlying executor UObject wraps.
+		UE_API const FSubsonicExecutor& GetExecutor() const;
+
+		// Returns whether this executor is valid (has a valid ID and is bound to an event collection)
+		UE_API bool IsValid() const;
+
+		// Unregisters the underlying executor implementation, clearing
+		// any state pertaining to the given executor managed by subscribers
+		// and releasing association with the provided collection when created.
+		UE_API void Unregister();
 
 	private:
 		UPROPERTY(Transient, BlueprintReadOnly, Category = "Subsonic", meta = (AllowPrivateAccess))

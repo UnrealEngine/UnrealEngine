@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicHandles.h"
+#include "SubsonicLog.h"
 #include "SubsonicSubsystem.h"
 
 
@@ -25,12 +26,12 @@ namespace UE::Subsonic
 	{
 		Unregister();
 
-		CollectionHandle = InOther.CollectionHandle;
-		DeviceId = InOther.DeviceId;
-		ExecutorId = InOther.ExecutorId;
+		CollectionAccessor = MoveTemp(InOther.CollectionAccessor);
 
-		InOther.CollectionHandle = { };
+		DeviceId = InOther.DeviceId;
 		InOther.DeviceId = ExecutorPrivate::InvalidDeviceId;
+
+		ExecutorId = InOther.ExecutorId;
 		InOther.ExecutorId = ExecutorPrivate::InvalidId;
 	}
 
@@ -43,22 +44,22 @@ namespace UE::Subsonic
 	{
 		Unregister();
 
-		CollectionHandle = InOther.CollectionHandle;
-		DeviceId = InOther.DeviceId;
-		ExecutorId = InOther.ExecutorId;
+		CollectionAccessor = MoveTemp(InOther.CollectionAccessor);
 
-		InOther.CollectionHandle = { };
+		DeviceId = InOther.DeviceId;
 		InOther.DeviceId = ExecutorPrivate::InvalidDeviceId;
+
+		ExecutorId = InOther.ExecutorId;
 		InOther.ExecutorId = ExecutorPrivate::InvalidId;
 
 		return *this;
 	}
 
-	FSubsonicExecutor FSubsonicExecutor::Create(Audio::FDeviceId InDeviceId, FCollectionHandle CollectionHandle)
+	FSubsonicExecutor FSubsonicExecutor::Create(Audio::FDeviceId InDeviceId, FSubsonicExecutor::FCollectionAccessorPtr&& CollectionPtr)
 	{
 		static uint32 MaxExecutorId = ExecutorPrivate::InvalidId;
 		FSubsonicExecutor NewHandle;
-		NewHandle.CollectionHandle = MoveTemp(CollectionHandle);
+		NewHandle.CollectionAccessor = MoveTemp(CollectionPtr);
 		NewHandle.ExecutorId = ++MaxExecutorId;
 		NewHandle.DeviceId = InDeviceId;
 		NewHandle.Register();
@@ -67,7 +68,12 @@ namespace UE::Subsonic
 
 	FCollectionHandle FSubsonicExecutor::GetCollectionHandle() const
 	{
-		return CollectionHandle;
+		if (CollectionAccessor.IsValid())
+		{
+			return CollectionAccessor->GetHandle();
+		}
+
+		return FCollectionHandle();
 	}
 
 	Audio::FDeviceId FSubsonicExecutor::GetDeviceId() const
@@ -80,29 +86,43 @@ namespace UE::Subsonic
 		return ExecutorId;
 	}
 
-	void FSubsonicExecutor::ExecuteEvent(const FCollectionHandle& InCollection, FName EventName, const FSubsonicEvent& InEvent) const
+	void FSubsonicExecutor::ExecuteEvent(FName EventName) const
 	{
-		const FEventHandle EventHandle
+		if (CollectionAccessor.IsValid())
 		{
-			.Collection = InCollection,
-			.EventName = EventName
-		};
-
-		if (GEngine)
-		{
-			if (USubsonicSubsystem* Subsystem = GEngine->GetEngineSubsystem<USubsonicSubsystem>())
+			if (const FSubsonicEventCollectionDefinition* Definition = CollectionAccessor->GetDefinition())
 			{
-				Subsystem->OnEventPreExecute(*this, EventHandle);
-			}
-		}
+				USubsonicSubsystem* Subsystem = GEngine->GetEngineSubsystem<USubsonicSubsystem>();
+				if (!ensureAlwaysMsgf(Subsystem, TEXT("Attempting to execute an event with no initialized SubsonicSubsystem")))
+				{
+					return;
+				}
 
-		InEvent.Execute(*this, EventHandle);
+				const FSubsonicEvent* Event = Definition->FindEvent(EventName);
+				if (!Event)
+				{
+#if !NO_LOGGING
+					const FString CollectionString =
+#if WITH_EDITORONLY_DATA
+						FString::Printf(TEXT(" in collection '%s'"), *CollectionAccessor->GetHandle().CollectionName.ToString());
+#else // !WITH_EDITORONLY_DATA
+						TEXT("");
+#endif // !WITH_EDITORONLY_DATA
 
-		if (GEngine)
-		{
-			if (USubsonicSubsystem* Subsystem = GEngine->GetEngineSubsystem<USubsonicSubsystem>())
-			{
-				Subsystem->OnEventPostExecute(*this, EventHandle);
+					UE_LOG(LogSubsonic, Warning, TEXT("Failed to execute event '%s'%s: Event not found."), *EventName.ToString(), *CollectionString);
+#endif // !NO_LOGGING
+
+					return;
+				}
+
+				if (Event->GetIsPublic())
+				{
+					const FCollectionHandle& CollectionHandle = CollectionAccessor->GetHandle();
+					const FEventHandle EventHandle{ .Collection = CollectionHandle, .EventName = EventName };
+					Subsystem->OnEventPreExecute(*this, EventHandle);
+					Event->Execute(*this, EventHandle);
+					Subsystem->OnEventPostExecute(*this, EventHandle);
+				}
 			}
 		}
 	}
@@ -143,6 +163,7 @@ namespace UE::Subsonic
 			}
 		}
 
+		CollectionAccessor.Reset();
 		ExecutorId = ExecutorPrivate::InvalidId;
 	}
 

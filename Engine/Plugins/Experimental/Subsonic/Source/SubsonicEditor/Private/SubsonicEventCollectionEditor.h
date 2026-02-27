@@ -7,11 +7,17 @@
 #include "Framework/Docking/TabManager.h"
 #include "IDetailsView.h"
 #include "Misc/NotifyHook.h"
+#include "Misc/TVariant.h"
+#include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
+#include "SubsonicHandles.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/IToolkitHost.h"
 #include "UObject/StrongObjectPtrTemplates.h"
+#include "Widgets/Views/SListView.h"
+
 
 namespace UE::Subsonic
 {
@@ -35,7 +41,7 @@ namespace UE::Subsonic
 
 			USubsonicEventCollection* GetEventCollection() const;
 
-			/** IToolkit interface */
+			/** IToolkit Interface */
 			virtual FName GetToolkitFName() const override;
 			virtual FText GetBaseToolkitName() const override;
 			virtual FString GetWorldCentricTabPrefix() const override;
@@ -43,7 +49,7 @@ namespace UE::Subsonic
 			virtual const FSlateBrush* GetDefaultTabIcon() const override;
 			virtual FLinearColor GetDefaultTabColor() const override;
 
-			/** IAssetEditorInstance interface */
+			/** IAssetEditorInstance Interface */
 			virtual FName GetEditorName() const override;
 
 			/** FEditorUndoClient Interface */
@@ -51,13 +57,86 @@ namespace UE::Subsonic
 			virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
 		private:
-			TSharedPtr<IDetailsView> EventsDetailsView;
-			TSharedPtr<FTabManager::FStack> EventsStack;
-			TStrongObjectPtr<USubsonicEventsView> EventsView;
+			void TransactEvent(const FEventHandle EventHandle, FText Description, TFunctionRef<void(FSubsonicEvent&)> TransactionFunc) const;
+			void TransactEventCollection(FText Description, TFunctionRef<void(FSubsonicEventCollectionDefinition&)> TransactionFunc) const;
+
+			TSharedRef<SWidget> InitEventTreeView();
+
+			class FHandleVariant
+			{
+				TVariant<FEventHandle, FActionHandle> Handle;
+
+			public:
+				const FActionHandle& GetAction() const
+				{
+					checkf(IsAction(), TEXT("Must check that handle is action first"));
+					return Handle.Get<FActionHandle>();
+				}
+
+				const FEventHandle& GetEvent() const
+				{
+					return Handle.IsType<FActionHandle>()
+						? Handle.Get<FActionHandle>().Event
+						: Handle.Get<FEventHandle>();
+				}
+
+				bool IsAction() const
+				{
+					return Handle.IsType<FActionHandle>();
+				}
+
+				bool IsEvent() const
+				{
+					return Handle.IsType<FEventHandle>();
+				}
+
+				template <typename HandleType>
+				void Set(HandleType NewHandle)
+				{
+					Handle.Set<HandleType>(MoveTemp(NewHandle));
+				}
+			};
+
+			// Inserts action. If the handle variant points at an event, adds to end of event array.
+			// If it points to an action, inserts before the given action.
+			FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
+
+			void BuildTransport();
+
+			void ExecutePreviewEvent(const FEventHandle& EventHandle);
+
+			TSharedRef<ITableRow> OnEventTree_GenerateRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
+			void OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo);
+
+			void RebuildEventTree(bool bRebuildListView = false);
+
+			void RestartAudition(bool bAutoEventsEnabled = true);
+			void StartAudition();
+			void StopAudition();
+			void ToggleAudition();
+
+			TStrongObjectPtr<USubsonicEventCollectionExecutor> PreviewExecutor;
+
+			TSharedPtr<IDetailsView> EventTreeInspectorView;
+			TSharedPtr<FTabManager::FStack> DetailsStack;
+			TStrongObjectPtr<USubsonicEventTreeDetailsView> TreeDetailsView;
+
+			TSharedPtr<FTabManager::FStack> EventTreeStack;
 
 			TSharedPtr<IDetailsView> ParametersDetailsView;
 			TSharedPtr<FTabManager::FStack> ParametersStack;
-			TStrongObjectPtr<USubsonicParametersView> ParametersView;
+			TStrongObjectPtr<USubsonicCollectionParametersView> ParametersView;
+
+			TArray<TSharedPtr<FHandleVariant>> EventTreeHandles;
+			TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> EventTreeView;
+			FString EventViewFilter;
+
+			// Value names of selectable actions in event tree view
+			TArray<TSharedPtr<FString>> ActionComboValues;
+
+			// Single property view of collection for use to capture bespoke property handles
+			// for visualization in contexts outside of a contextual details layout/panel
+			TSharedPtr<ISinglePropertyView> CollectionView;
 		};
 	} // namespace Editor
 } // namespace UE::Subsonic

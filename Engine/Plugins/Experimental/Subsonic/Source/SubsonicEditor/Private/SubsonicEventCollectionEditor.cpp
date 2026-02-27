@@ -2,14 +2,28 @@
 
 #include "SubsonicEventCollectionEditor.h"
 
+#include "AudioDeviceHandle.h"
+#include "AudioDeviceManager.h"
+#include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
-#include "PropertyEditorModule.h"
+#include "GameplayTagContainer.h"
+#include "ISinglePropertyView.h"
 #include "Modules/ModuleManager.h"
-#include "Widgets/Docking/SDockTab.h"
+#include "PropertyBindingExtension.h"
+#include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
+#include "SGameplayTagCombo.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "SubsonicEditorSubsystem.h"
 #include "SubsonicEventCollection.h"
-#include "SubsonicEventCollectionViews.h"
+#include "SubsonicEventCollectionEditorCommands.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SSearchableComboBox.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "SubsonicEditor"
 
@@ -18,39 +32,569 @@ namespace UE::Subsonic::Editor
 {
 	namespace EventCollectionEditorPrivate
 	{
-		const FName TabName_Events = "SubsonicEventCollectionEditor_Events";
+		const FName TabName_EventTree = "SubsonicEventCollectionEditor_EventTree";
+		const FName TabName_Inspector = "SubsonicEventCollectionEditor_Inspector";
 		const FName TabName_Parameters = "SubsonicEventCollectionEditor_Parameters";
+
+		Audio::FDeviceId GetPreviewDeviceId()
+		{
+			if (FAudioDeviceManager* DeviceManager = GEngine->GetAudioDeviceManager())
+			{
+				if (FAudioDeviceHandle ActiveDevice = DeviceManager->GetActiveAudioDevice(); ActiveDevice.IsValid())
+				{
+					return ActiveDevice->DeviceID;
+				}
+			}
+
+			return INDEX_NONE;
+		}
+
+		const FSlateBrush& GetSlateBrushSafe(FName InName)
+		{
+			const ISlateStyle* MetaSoundStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+			if (ensureMsgf(MetaSoundStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+			{
+				const FSlateBrush* Brush = MetaSoundStyle->GetBrush(InName);
+				if (ensureMsgf(Brush, TEXT("Missing brush '%s'"), *InName.ToString()))
+				{
+					return *Brush;
+				}
+			}
+
+			if (const FSlateBrush* NoBrush = FAppStyle::GetBrush("NoBrush"))
+			{
+				return *NoBrush;
+			}
+
+			static const FSlateBrush NullBrush;
+			return NullBrush;
+		}
+
+		TSharedPtr<IPropertyHandle> GetEventTagPropertyHandle(TSharedRef<ISinglePropertyView> CollectionView, FName EventName)
+		{
+			TSharedPtr<IPropertyHandle> CollectionProperty = CollectionView->GetPropertyHandle();
+			if (!CollectionProperty)
+			{
+				return { };
+			}
+
+			TSharedPtr<IPropertyHandle> EventsHandle = CollectionProperty->GetChildHandle(FSubsonicEventCollectionDefinition::GetEventsPropertyName());
+			if (!EventsHandle)
+			{
+				return { };
+			}
+
+			TSharedPtr<IPropertyHandleMap> EventMapHandle = EventsHandle->AsMap();
+			if (!EventMapHandle)
+			{
+				return { };
+			}
+
+			uint32 NumEvents = 0;
+			if (EventMapHandle->GetNumElements(NumEvents) != FPropertyAccess::Success || NumEvents <= 0)
+			{
+				return { };
+			}
+
+			for (uint32 EventIndex = 0; EventIndex < NumEvents; ++EventIndex)
+			{
+				TSharedRef<IPropertyHandle> EventEntryHandle = EventMapHandle->GetElement(EventIndex);
+				if (TSharedPtr<IPropertyHandle> EventKeyHandle = EventEntryHandle->GetKeyHandle(); EventKeyHandle.IsValid())
+				{
+					FName Name;
+					TSharedPtr<IPropertyHandle> TagNameHandle = EventKeyHandle->GetChildHandle("TagName");
+					if (TagNameHandle.IsValid()
+						&& TagNameHandle->GetValue(Name) == FPropertyAccess::Success
+						&& EventName == Name)
+					{
+						return EventKeyHandle;
+					}
+				}
+			}
+
+			return { };
+		}
 	} // namespace EventCollectionEditorPrivate
 
 	const FName FEventCollectionEditor::EditorName = "SubsonicEventCollectionEditor";
+
+	TSharedRef<ITableRow> FEventCollectionEditor::OnEventTree_GenerateRow(TSharedPtr<FEventCollectionEditor::FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView)
+	{
+		using STableRowPtr = TSharedPtr<STableRow<TSharedPtr<FHandleVariant>>>;
+		STableRowPtr NewRow = SNew(STableRow<TSharedPtr<FHandleVariant>>, TableView);
+
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!HandleVariant.IsValid() || !Collection)
+		{
+			return NewRow.ToSharedRef();
+		}
+
+		constexpr float IndentMult = 4.f;
+		FText RowDisplayName = FText::FromName("None"); // Valid display name for actions with no struct type set
+		float RowIndent = 5.f;
+		if (HandleVariant->IsAction())
+		{
+			if (const FSubsonicEventActionDefinition* Action = Collection->GetDefinition().FindAction(HandleVariant->GetAction()))
+			{
+				RowIndent *= IndentMult;
+				if (const UScriptStruct* ActionStruct = Action->GetAction().GetScriptStruct())
+				{
+					RowDisplayName = ActionStruct->GetDisplayNameText();
+				}
+			}
+		}
+		else if (HandleVariant->IsEvent())
+		{
+			RowDisplayName = FText::FromName(HandleVariant->GetEvent().EventName);
+		}
+		else
+		{
+			checkNoEntry();
+		}
+
+		TSharedPtr<SWidget> NameWidget = SNullWidget::NullWidget;
+		if (HandleVariant->IsEvent())
+		{
+			if (CollectionView.IsValid())
+			{
+				TSharedPtr<IPropertyHandle> EventNameProperty = EventCollectionEditorPrivate::GetEventTagPropertyHandle(CollectionView.ToSharedRef(), HandleVariant->GetEvent().EventName);
+				if (EventNameProperty.IsValid())
+				{
+					NameWidget = SNew(SGameplayTagCombo)
+					.Filter(TAG_SubsonicCore.GetTag().GetTagName().ToString())
+					.PropertyHandle(EventNameProperty)
+					.OnTagChanged_Lambda([this, HandleRef = HandleVariant.ToSharedRef()](const FGameplayTag NewTag)
+					{
+						if (NewTag.GetTagName() != HandleRef->GetEvent().EventName)
+						{
+							FEventHandle NewEvent = HandleRef->GetEvent();
+							NewEvent.EventName = NewTag.GetTagName();
+							HandleRef->Set(MoveTemp(NewEvent));
+							RebuildEventTree(true /* bRebuildListView */);
+						}
+					});
+				}
+			}
+		}
+		else if (const FSubsonicEventActionDefinition* Action = Collection->GetDefinition().FindAction(HandleVariant->GetAction()))
+		{
+			FText ActionDisplayName = FText::FromName("None");
+			if (const UScriptStruct* ActionStruct = Action->GetAction().GetScriptStruct())
+			{
+				ActionDisplayName = ActionStruct->GetDisplayNameText();
+			}
+
+			TSharedPtr<SSearchableComboBox> ComboBox = SNew(SSearchableComboBox)
+			.OptionsSource(&ActionComboValues)
+			.OnGenerateWidget_Lambda([this](TSharedPtr<FString> InItem) -> TSharedRef<SWidget>
+			{
+				TSharedRef<SWidget> EntryWidget = SNullWidget::NullWidget;
+				if (InItem.IsValid())
+				{
+					const FString& ItemStr = *InItem.Get();
+					if (USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>())
+					{
+						EditorSubsystem->ForEachActionStruct([this, &EntryWidget, &ItemStr](const UScriptStruct& ActionStruct)
+						{
+							if (ActionStruct.GetFName() == ItemStr)
+							{
+								EntryWidget = SNew(STextBlock).Text(ActionStruct.GetDisplayNameText());
+							}
+						});
+					}
+				}
+
+				return EntryWidget;
+			})
+			.OnSelectionChanged_Lambda([this, HandleRef = HandleVariant.ToSharedRef()](TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
+			{
+				if (SelectInfo != ESelectInfo::OnNavigation && NewSelection.IsValid())
+				{
+					TransactEventCollection(FText::Format(LOCTEXT("SetActionDescription", "Set action type to '{0}'"), FText::FromString(*NewSelection)), [&](FSubsonicEventCollectionDefinition& Definition)
+					{
+						if (FSubsonicEventActionDefinition* Action = Definition.FindMutableAction(HandleRef->GetAction()))
+						{
+							const FName NewSelectionName = FName(*NewSelection);
+							if (USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>())
+							{
+								EditorSubsystem->ForEachActionStruct([this, &Action, NewSelectionName](const UScriptStruct& ActionStruct)
+								{
+									if (ActionStruct.GetFName() == NewSelectionName)
+									{
+										TInstancedStruct<FSubsonicEventActionBase> NewConfig;
+										NewConfig.InitializeAsScriptStruct(&ActionStruct);
+										Action->SetAction(MoveTemp(NewConfig));
+										RebuildEventTree(true /* bRebuildListView */);
+									}
+								});
+							}
+						}
+					});
+				}
+			})
+			.Content()
+			[
+				SNew(STextBlock).Text(ActionDisplayName)
+			];
+
+			SAssignNew(NameWidget, SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+				.AutoWidth()
+			.Padding(0.f, 0.f, 5.0f, 0.f)
+			[
+				ComboBox.ToSharedRef()
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(0.f, 0.f, 5.0f, 0.f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+				.Text_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+				{
+					if (const USubsonicEventCollection* Collection = GetEventCollection())
+					{
+						if (const FSubsonicEventActionDefinition* Action = Collection->GetDefinition().FindAction(HandleRef->GetAction()))
+						{
+							if (const FSubsonicEventActionBase* ActionBase = Action->GetAction().GetPtr())
+							{
+								return ActionBase->GetDisplayInfo();
+							}
+						}
+					}
+					return FText();
+				})
+			];
+		}
+
+		TSharedPtr<SHorizontalBox> RowBox;
+		TSharedRef<SHorizontalBox> NameBox = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.FillWidth(1.0f)
+			.Padding(0.f, 0.f, 5.0f, 0.f)
+		[
+			NameWidget.ToSharedRef()
+		];
+
+		auto VisibleOnRowHover = [RowPtr = NewRow.ToWeakPtr()]()
+		{
+			if (RowPtr.IsValid() && RowPtr.Pin()->IsHovered())
+			{
+				return EVisibility::Visible;
+			}
+			return EVisibility::Hidden;
+		};
+		TSharedRef<FHandleVariant> HandleRef = HandleVariant.ToSharedRef();
+
+		if (HandleVariant->IsEvent())
+		{
+			NameBox->AddSlot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([this, HandleRef]()
+				{
+					TransactEvent(HandleRef->GetEvent(), LOCTEXT("ToggleEventAccessor", "Toggle event {0} accessor"), [](FSubsonicEvent& Event)
+					{
+						const bool bWasPublic = Event.GetIsPublic();
+						Event.SetIsPublic(!bWasPublic);
+					});
+					return FReply::Handled();
+				})
+				.ToolTipText_Lambda([this, HandleRef]()
+				{
+					if (const USubsonicEventCollection* Collection = GetEventCollection())
+					{
+						if (const FSubsonicEvent* Event = Collection->GetDefinition().FindEvent(HandleRef->GetEvent()))
+						{
+							if (Event->GetIsPublic())
+							{
+								return LOCTEXT("IsEventPublic_Tooltip", "Event can be executed from outside of internal actions.");
+							}
+						}
+					}
+					return LOCTEXT("IsEventPrivate_Tooltip", "Event can only be executed from actions contained in this event collection (not from external scripts or other collections).");
+				})
+				.ForegroundColor(FSlateColor::UseForeground())
+				.ContentPadding(0)
+				.IsFocusable(false)
+				[
+					SNew(SImage)
+					.Image_Lambda([this, HandleRef]()
+					{
+						if (const USubsonicEventCollection* Collection = GetEventCollection())
+						{
+							if (const FSubsonicEvent* Event = Collection->GetDefinition().FindEvent(HandleRef->GetEvent()); Event && Event->GetIsPublic())
+							{
+								return FAppStyle::GetBrush("Kismet.VariableList.ExposeForInstance");
+							}
+						}
+
+						return FAppStyle::GetBrush("Kismet.VariableList.HideForInstance");
+					})
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.DesiredSizeOverride(FVector2D(16.f, 16.f))
+				]
+			];
+			NameBox->AddSlot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([this, HandleRef]()
+				{
+					ExecutePreviewEvent(HandleRef->GetEvent());
+					return FReply::Handled();
+				})
+				.ToolTipText(LOCTEXT("Test Execute", "Execute the given event using the editor world as a test."))
+				.ForegroundColor(FSlateColor::UseForeground())
+				.ContentPadding(0)
+				.IsFocusable(false)
+				[
+					SNew(SImage)
+					.Image(&EventCollectionEditorPrivate::GetSlateBrushSafe("SubsonicEditor.Play.Small"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.DesiredSizeOverride(FVector2D(16.f, 16.f))
+					.Visibility_Lambda(VisibleOnRowHover)
+				]
+			];
+		}
+
+		NewRow->SetContent(
+			SNew(SBox)
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Padding(RowIndent, 5.0f, 5.0f, 5.0f)
+			[
+				SAssignNew(RowBox, SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Fill)
+				[ NameBox ]
+			]
+		);
+
+		RowBox->AddSlot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([this, HandleRef]()
+				{
+					InsertAction(*HandleRef);
+					RebuildEventTree(true /* bRebuildListView */);
+					return FReply::Handled();
+				})
+				.ToolTipText_Lambda([this, HandleRef]()
+				{
+					return FText::Format(
+						HandleRef->IsEvent()
+							? LOCTEXT("AddActionToEndofEventToolTip_Format", "Add action to end of event '{0}' array")
+							: LOCTEXT("InsertActionInEventToolTip_Format", "Insert new action in event '{0}' array"),
+						FText::FromName(HandleRef->GetEvent().EventName));
+				})
+				.ForegroundColor(FSlateColor::UseForeground())
+				.ContentPadding(0)
+				.IsFocusable(false)
+				.Visibility_Lambda(VisibleOnRowHover)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.AddCircle"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+			+ SHorizontalBox::Slot()
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([this, HandleRef]()
+				{
+					const FString HandleDesc = HandleRef->IsAction() ? HandleRef->GetAction().ToString() : HandleRef->GetEvent().ToString();
+					FText TransactionDesc = FText::Format(LOCTEXT("RemoveHandleDescription", "Remove {0} from Subsonic Event Collection"), FText::FromString(HandleDesc));
+					TransactEventCollection(TransactionDesc, [&](FSubsonicEventCollectionDefinition& Definition)
+					{
+						const FEventHandle& EventHandle = HandleRef->GetEvent();
+						bool bAddedHandleItem = HandleRef->IsEvent()
+							? Definition.RemoveEvent(EventHandle)
+							: Definition.RemoveAction(HandleRef->GetAction());
+						if (bAddedHandleItem)
+						{
+							RebuildEventTree(true /* bRebuildListView */);
+						}
+					});
+					return FReply::Handled();
+				})
+				.ToolTipText(HandleRef->IsEvent()
+					? FText::Format(LOCTEXT("DeleteEventToolTip_Format", "Delete event '{0}' from Subsonic Event Collection"), FText::FromName(HandleRef->GetEvent().EventName))
+					: LOCTEXT("DeleteActionToolTip_Format", "Delete action from event"))
+				.ForegroundColor(FSlateColor::UseForeground())
+				.ContentPadding(0)
+				.Visibility_Lambda(VisibleOnRowHover)
+				.IsFocusable(false)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+		];
+
+		return NewRow.ToSharedRef();
+	}
+
+	void FEventCollectionEditor::OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo)
+	{
+		if (TreeDetailsView.IsValid() && HandleVariant.IsValid())
+		{
+			if (HandleVariant->IsAction())
+			{
+				const FActionHandle ActionHandle = HandleVariant->GetAction();
+				TreeDetailsView->Event = ActionHandle.Event.EventName;
+				TreeDetailsView->ActionIndex = ActionHandle.Index;
+			}
+			else
+			{
+				TreeDetailsView->Event = HandleVariant->GetEvent().EventName;
+				TreeDetailsView->ActionIndex = INDEX_NONE;
+			}
+		}
+
+		if (EventTreeInspectorView.IsValid())
+		{
+			EventTreeInspectorView->ForceRefresh();
+		}
+	}
+
+	void FEventCollectionEditor::RebuildEventTree(bool bRebuildListView)
+	{
+		ActionComboValues.Reset();
+		EventTreeHandles.Reset();
+
+		if (!GEditor)
+		{
+			return;
+		}
+
+		USubsonicEventCollection* EventCollection = GetEventCollection();
+		if (!EventCollection)
+		{
+			return;
+		}
+
+		FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		CollectionView = PropertyEditor.CreateSingleProperty(EventCollection, USubsonicEventCollection::GetDefinitionPropertyName(), { });
+
+		if (USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>())
+		{
+			EditorSubsystem->ForEachActionStruct([this](const UScriptStruct& ActionStruct)
+			{
+				if (!ActionStruct.HasMetaData("Hidden"))
+				{
+					ActionComboValues.Add(MakeShared<FString>(ActionStruct.GetFName().ToString()));
+				}
+			});
+		}
+
+		using FTagEventPair = TPair<FGameplayTag, FSubsonicEvent>;
+		using FTagEventPtrPair = TPair<FGameplayTag, const FSubsonicEvent*>;
+		TArray<FTagEventPtrPair> SortedEvents;
+		Algo::TransformIf(EventCollection->GetDefinition().GetEvents(), SortedEvents,
+		[this](const FTagEventPair& Pair)
+		{
+			if (EventViewFilter.IsEmpty())
+			{
+				return true;
+			}
+			if (Pair.Key.GetTagName().ToString().Contains(EventViewFilter))
+			{
+				return true;
+			}
+			return Pair.Value.GetActionCollection().ContainsByPredicate([this](const FSubsonicEventActionDefinition& Action)
+			{
+				const UScriptStruct* Struct = Action.GetAction().GetScriptStruct();
+				return Struct && Struct->GetDisplayNameText().ToString().Contains(EventViewFilter);
+			});
+		},
+		[this](const FTagEventPair& Pair)
+		{
+			return FTagEventPtrPair(Pair.Key, &Pair.Value);
+		});
+
+		SortedEvents.Sort([](const FTagEventPtrPair& A, const FTagEventPtrPair& B)
+		{
+			return A.Key.GetTagName().LexicalLess(B.Key.GetTagName());
+		});
+		for (const FTagEventPtrPair& Pair : SortedEvents)
+		{
+			FHandleVariant EventVariant;
+			const FEventHandle EventHandle = { .Collection = EventCollection->GetHandle(), .EventName = Pair.Key.GetTagName() };
+			EventVariant.Set(EventHandle);
+			EventTreeHandles.Add(MakeShared<FHandleVariant>(MoveTemp(EventVariant)));
+
+			int32 ActionIndex = 0;
+			for (const FSubsonicEventActionDefinition& ActionDefinition : Pair.Value->GetActionCollection())
+			{
+				FHandleVariant ActionVariant;
+				const FActionHandle ActionHandle = { .Event = EventHandle, .Index = ActionIndex++ };
+				ActionVariant.Set(ActionHandle);
+				EventTreeHandles.Add(MakeShared<FHandleVariant>(MoveTemp(ActionVariant)));
+			}
+		}
+
+		if (bRebuildListView && EventTreeView.IsValid())
+		{
+			EventTreeView->RebuildList();
+		}
+	}
 
 	void FEventCollectionEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 	{
 		WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_SubsonicEventCollectionEditor", "Subsonic EventCollection Editor"));
 
-		FDetailsViewArgs Args;
-		Args.bHideSelectionTip = true;
-		Args.NotifyHook = this;
+		FDetailsViewArgs DetailViewArgs;
+		DetailViewArgs.bHideSelectionTip = true;
+		DetailViewArgs.NotifyHook = this;
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-		EventsDetailsView = PropertyModule.CreateDetailView(Args);
-		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Events, FOnSpawnTab::CreateLambda([ViewRef = EventsDetailsView.ToSharedRef()](const FSpawnTabArgs& Args)
-			{
-				return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionEventsTitle", "Events"))[ ViewRef ];
-			}))
-			.SetDisplayName(LOCTEXT("EventsTab", "Events"))
-			.SetGroup(WorkspaceMenuCategory.ToSharedRef())
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+		ParametersDetailsView = PropertyModule.CreateDetailView(DetailViewArgs);
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Parameters, FOnSpawnTab::CreateLambda([ViewRef = ParametersDetailsView.ToSharedRef()](const FSpawnTabArgs&)
+		{
+			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionParametersTitle", "Parameters")) [ ViewRef ];
+		}))
+		.SetDisplayName(LOCTEXT("ParametersTab", "Parameters"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 
-		ParametersDetailsView = PropertyModule.CreateDetailView(Args);
-		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Parameters, FOnSpawnTab::CreateLambda([ViewRef = ParametersDetailsView.ToSharedRef()](const FSpawnTabArgs& Args)
-			{
-				return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionParametersTitle", "Parameters"))[ ViewRef ];
-			}))
-			.SetDisplayName(LOCTEXT("ParametersTab", "Parameters"))
-			.SetGroup(WorkspaceMenuCategory.ToSharedRef())
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_EventTree, FOnSpawnTab::CreateLambda([ViewRef = InitEventTreeView()](const FSpawnTabArgs& Args)
+		{
+			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionEventsTreeTitle", "Event Tree")) [ ViewRef ];
+		}))
+		.SetDisplayName(LOCTEXT("EventTreeTab", "Event Tree"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
+
+
+		DetailViewArgs.bAllowSearch = false;
+		EventTreeInspectorView = PropertyModule.CreateDetailView(DetailViewArgs);
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Inspector, FOnSpawnTab::CreateLambda([ViewRef = EventTreeInspectorView.ToSharedRef()](const FSpawnTabArgs&)
+		{
+			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionInspectorTitle", "Inspector")) [ ViewRef ];
+		}))
+		.SetDisplayName(LOCTEXT("InspectorTab", "Inspector"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Properties"));
+		EventTreeInspectorView->SetExtensionHandler(MakeShared<FPropertyBindingExtension>());
 
 		FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	}
@@ -59,12 +603,15 @@ namespace UE::Subsonic::Editor
 	{
 		FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 
-		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Events);
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_EventTree);
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Inspector);
 		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Parameters);
 	}
 
 	FEventCollectionEditor::~FEventCollectionEditor()
 	{
+		StopAudition();
+
 		if (GEditor)
 		{
 			GEditor->UnregisterForUndo(this);
@@ -86,12 +633,17 @@ namespace UE::Subsonic::Editor
 			->SetHideTabWell(true)
 			->AddTab(EventCollectionEditorPrivate::TabName_Parameters, ETabState::OpenedTab);
 
-		EventsStack = FTabManager::NewStack()
-			->SetSizeCoefficient(0.67f)
+		EventTreeStack = FTabManager::NewStack()
+			->SetSizeCoefficient(0.33f)
 			->SetHideTabWell(true)
-			->AddTab(EventCollectionEditorPrivate::TabName_Events, ETabState::OpenedTab);
+			->AddTab(EventCollectionEditorPrivate::TabName_EventTree, ETabState::OpenedTab);
 
-		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v2")
+		DetailsStack = FTabManager::NewStack()
+			->SetSizeCoefficient(0.34f)
+			->SetHideTabWell(true)
+			->AddTab(EventCollectionEditorPrivate::TabName_Inspector, ETabState::OpenedTab);
+
+		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v7")
 			->AddArea
 			(
 				FTabManager::NewPrimaryArea()
@@ -102,9 +654,16 @@ namespace UE::Subsonic::Editor
 				)
 				->Split
 				(
-					EventsStack.ToSharedRef()
+					EventTreeStack.ToSharedRef()
+				)
+				->Split
+				(
+					DetailsStack.ToSharedRef()
 				)
 			);
+
+		FEventCollectionEditorCommands::Register();
+		BuildTransport();
 
 		{
 			constexpr bool bCreateDefaultStandaloneMenu = true;
@@ -124,22 +683,174 @@ namespace UE::Subsonic::Editor
 				bUseSmallToolbarIcons);
 		}
 
-		USubsonicEventCollection* EventCollection = CastChecked<USubsonicEventCollection>(GetEditingObject());
-		if (EventsDetailsView.IsValid())
-		{
-			EventsView.Reset(NewObject<USubsonicEventsView>());
-			EventsView->SetCollection(EventCollection);
-			EventsDetailsView->SetObject(EventsView.Get());
-		}
+		USubsonicEventCollection* EventCollection = GetEventCollection();
+		check(EventCollection);
+
+		RebuildEventTree();
 
 		if (ParametersDetailsView.IsValid())
 		{
-			ParametersView.Reset(NewObject<USubsonicParametersView>());
+			ParametersView.Reset(NewObject<USubsonicCollectionParametersView>());
 			ParametersView->SetCollection(EventCollection);
 			ParametersDetailsView->SetObject(ParametersView.Get());
 		}
 
+		if (EventTreeInspectorView.IsValid())
+		{
+			TreeDetailsView.Reset(NewObject<USubsonicEventTreeDetailsView>());
+			TreeDetailsView->SetCollection(EventCollection);
+			EventTreeInspectorView->SetObject(TreeDetailsView.Get());
+		}
+
 		RegenerateMenusAndToolbars();
+		const FEventCollectionEditorCommands& Commands = FEventCollectionEditorCommands::Get();
+		ToolkitCommands->MapAction(
+			Commands.StartAudition,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::StartAudition));
+
+		ToolkitCommands->MapAction(
+			Commands.StopAudition,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::StopAudition));
+
+		ToolkitCommands->MapAction(
+			Commands.ToggleAudition,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::ToggleAudition));
+	}
+
+	TSharedRef<SWidget> FEventCollectionEditor::InitEventTreeView()
+	{
+		TSharedRef<SHeaderRow> EventTreeHeader = SNew(SHeaderRow);
+		EventTreeHeader->AddColumn(
+			SHeaderRow::FColumn::FArguments()
+			.ColumnId("Events")
+			.DefaultTooltip(LOCTEXT("EventsColumn_Tooltip", "Events that can be executed at runtime by code or script."))
+			.VAlignHeader(VAlign_Center)
+			.VAlignCell(VAlign_Center)
+			.HAlignHeader(HAlign_Left)
+			.HAlignCell(HAlign_Fill)
+			.HeaderContentPadding(FMargin(10.0f, 5.0f))
+			.HeaderContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				.FillWidth(1.0f)
+				[
+					SNew(STextBlock)
+					.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+					.Text(LOCTEXT("EventsColumn_DisplayName", "Events"))
+				]
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.OnClicked_Lambda([this]()
+					{
+						TransactEventCollection(LOCTEXT("AddEventDescription", "Add new Subsonic event to collection"), [&](FSubsonicEventCollectionDefinition& Definition)
+						{
+							if (FSubsonicEvent* NewEvent = Definition.AddEvent())
+							{
+								RebuildEventTree(true /* bRebuildListView */);
+							}
+						});
+						return FReply::Handled();
+					})
+					.ToolTipText(LOCTEXT("AddEventToolTip", "Add event to collection"))
+					.ForegroundColor(FSlateColor::UseForeground())
+					.ContentPadding(0)
+					.IsFocusable(false)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.AddCircle"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.OnClicked_Lambda([this]()
+					{
+						TransactEventCollection(LOCTEXT("ClearAllEventsDescription", "Clear all Subsonic Collection Events"), [&](FSubsonicEventCollectionDefinition& Definition)
+						{
+							Definition.ClearEvents();
+							RebuildEventTree(true /* bRebuildListView */);
+						});
+						return FReply::Handled();
+					})
+					.ToolTipText(LOCTEXT("DeleteAllEventsToolTip", "Delete all events in collection"))
+					.ForegroundColor(FSlateColor::UseForeground())
+					.ContentPadding(0)
+					.IsFocusable(false)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+			]
+		);
+
+		auto SetFilterString = [this](const FText& InFilterText)
+		{
+			EventViewFilter = InFilterText.ToString();
+			RebuildEventTree(true /* bRebuildListView */);
+		};
+		return SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(6.f)
+			.FillWidth(1.0f)
+			[
+				SNew(SSearchBox)
+				.HintText(LOCTEXT("SearchDetailsHint", "Search"))
+				.OnTextChanged_Lambda(SetFilterString)
+// 				.OnTextCommitted_Lambda(SetFilterString)
+				.AddMetaData<FTagMetaData>(TEXT("Details.Search"))
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SAssignNew(EventTreeView, SListView<TSharedPtr<FHandleVariant>>)
+			.HeaderRow(EventTreeHeader)
+			.ListItemsSource(&EventTreeHandles)
+			.OnGenerateRow(this, &FEventCollectionEditor::OnEventTree_GenerateRow)
+			.OnSelectionChanged(this, &FEventCollectionEditor::OnEventTree_RowSelected)
+		];
+	}
+
+	void FEventCollectionEditor::TransactEvent(const FEventHandle EventHandle, FText Description, TFunctionRef<void(FSubsonicEvent&)> TransactionFunc) const
+	{
+		if (USubsonicEventCollection* Collection = GetEventCollection())
+		{
+			if (FSubsonicEvent* Event = Collection->GetMutableDefinition().FindMutableEvent(EventHandle))
+			{
+				FScopedTransaction Transaction(Description);
+				Collection->Modify();
+				TransactionFunc(*Event);
+			}
+		}
+	}
+
+	void FEventCollectionEditor::TransactEventCollection(FText Description, TFunctionRef<void(FSubsonicEventCollectionDefinition&)> TransactionFunc) const
+	{
+		if (USubsonicEventCollection* Collection = GetEventCollection())
+		{
+			FScopedTransaction Transaction(Description);
+			Collection->Modify();
+			TransactionFunc(Collection->GetMutableDefinition());
+		}
 	}
 
 	USubsonicEventCollection* FEventCollectionEditor::GetEventCollection() const
@@ -176,7 +887,7 @@ namespace UE::Subsonic::Editor
 	{
 		if (const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle"))
 		{
-			if (const FSlateBrush* Brush = Style->GetBrush("SubsonicEventCollectionEditor_Icon"))
+			if (const FSlateBrush* Brush = Style->GetBrush("SubsonicEditor.SubsonicEventCollection.Icon"))
 			{
 				return Brush;
 			}
@@ -201,6 +912,95 @@ namespace UE::Subsonic::Editor
 		return FAssetEditorToolkit::GetDefaultTabColor();
 	}
 
+	FSubsonicEventActionDefinition* FEventCollectionEditor::InsertAction(const FEventCollectionEditor::FHandleVariant& InHandleVariant)
+	{
+		FSubsonicEventActionDefinition* NewAction= nullptr;
+
+		const FText TransactionDesc = FText::Format(
+			InHandleVariant.IsEvent()
+			? LOCTEXT("AddActionToEndofEventToolTip_Format", "Add action to end of event '{0}' array")
+			: LOCTEXT("InsertActionInEventToolTip_Format", "Insert new action in event '{0}' array"),
+			FText::FromName(InHandleVariant.GetEvent().EventName));
+
+		TransactEventCollection(TransactionDesc, [&](FSubsonicEventCollectionDefinition& Definition)
+		{
+			const FEventHandle& EventHandle = InHandleVariant.GetEvent();
+			int32 InsertIndex = InHandleVariant.IsEvent() ? INDEX_NONE : InHandleVariant.GetAction().Index;
+			NewAction = Definition.AddAction(EventHandle, InsertIndex);
+		});
+
+		return NewAction;
+	}
+
+	void FEventCollectionEditor::BuildTransport()
+	{
+		TSharedRef<FExtender> ToolbarExtender = MakeShared<FExtender>();
+		ToolbarExtender->AddToolBarExtension(
+			"Asset",
+			EExtensionHook::After,
+			GetToolkitCommands(),
+			FToolBarExtensionDelegate::CreateLambda([this](FToolBarBuilder& ToolbarBuilder)
+			{
+				const FEventCollectionEditorCommands& Commands = FEventCollectionEditorCommands::Get();
+
+				ToolbarBuilder.BeginSection("Transport");
+				{
+					ToolbarBuilder.BeginStyleOverride("Toolbar.BackplateLeft");
+					{
+						ToolbarBuilder.AddToolBarButton(Commands.StartAudition, NAME_None, { }, { },
+							TAttribute<FSlateIcon>::Create([this]()
+							{
+								if (!PreviewExecutor.IsValid())
+								{
+									static const FSlateIcon IconInactive = FSlateIcon("SubsonicStyle", "SubsonicEditor.Play.Inactive.Valid");
+									return IconInactive;
+								}
+
+								static const FSlateIcon IconActive = FSlateIcon("SubsonicStyle", "SubsonicEditor.Play.Active.Valid");
+								return IconActive;
+							})
+						);
+					}
+					ToolbarBuilder.EndStyleOverride();
+
+					ToolbarBuilder.BeginStyleOverride("Toolbar.BackplateRight");
+					{
+						ToolbarBuilder.AddToolBarButton(Commands.StopAudition, NAME_None, { }, { },
+							TAttribute<FSlateIcon>::Create([this]()
+							{
+								if (PreviewExecutor.IsValid())
+								{
+									static const FSlateIcon IconActive = FSlateIcon("SubsonicStyle", "SubsonicEditor.Stop.Active");
+									return IconActive;
+								}
+
+								static const FSlateIcon IconInactive = FSlateIcon("SubsonicStyle", "SubsonicEditor.Stop.Inactive");
+								return IconInactive;
+							})
+						);
+					}
+					ToolbarBuilder.EndStyleOverride();
+				}
+				ToolbarBuilder.EndSection();
+			})
+		);
+
+		AddToolbarExtender(ToolbarExtender);
+	}
+
+	void FEventCollectionEditor::ExecutePreviewEvent(const FEventHandle& EventHandle)
+	{
+		if (!PreviewExecutor.IsValid())
+		{
+			RestartAudition(false /* bAutoEventsEnabled */);
+		}
+
+		if (PreviewExecutor.IsValid())
+		{
+			PreviewExecutor->GetExecutor().ExecuteEvent(EventHandle.EventName);
+		}
+	}
+
 	FName FEventCollectionEditor::GetEditorName() const
 	{
 		return FEventCollectionEditor::EditorName;
@@ -209,7 +1009,71 @@ namespace UE::Subsonic::Editor
 	void FEventCollectionEditor::PostUndo(bool bSuccess)
 	{
 		FSlateApplication::Get().DismissAllMenus();
+		RebuildEventTree(true /* bRebuildListView */);
 		FEditorUndoClient::PostUndo(bSuccess);
+	}
+
+	void FEventCollectionEditor::RestartAudition(bool bAutoEventsEnabled)
+	{
+		if (const USubsonicEventCollection* EventCollection = GetEventCollection())
+		{
+			if (FAudioDeviceManager* DeviceManager = GEngine->GetAudioDeviceManager())
+			{
+				if (FAudioDeviceHandle ActiveDevice = DeviceManager->GetActiveAudioDevice(); ActiveDevice.IsValid())
+				{
+					if (PreviewExecutor.IsValid())
+					{
+						PreviewExecutor->Unregister();
+					}
+
+					UObject* TransientObject = GetTransientPackageAsObject();
+					check(TransientObject);
+					PreviewExecutor.Reset(USubsonicEventCollectionExecutor::Create(*TransientObject, "PreviewExecutor", *EventCollection, ActiveDevice.GetDeviceID()));
+
+					if (bAutoEventsEnabled)
+					{
+						const FSubsonicEventCollectionDefinition& CollectionDefinition = EventCollection->GetDefinition();
+						for (const TPair<FGameplayTag, FSubsonicEvent>& Pair : CollectionDefinition.GetEvents())
+						{
+							if (Pair.Value.GetAutoAudition())
+							{
+								PreviewExecutor->GetExecutor().ExecuteEvent(Pair.Key.GetTagName());
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	void FEventCollectionEditor::StartAudition()
+	{
+		if (!PreviewExecutor.IsValid())
+		{
+			RestartAudition();
+		}
+	}
+
+	void FEventCollectionEditor::StopAudition()
+	{
+		if (PreviewExecutor.IsValid())
+		{
+			PreviewExecutor->Unregister();
+			PreviewExecutor.Reset();
+		}
+	}
+
+	void FEventCollectionEditor::ToggleAudition()
+	{
+		if (PreviewExecutor.IsValid())
+		{
+			PreviewExecutor->Unregister();
+			PreviewExecutor.Reset();
+		}
+		else
+		{
+			RestartAudition();
+		}
 	}
 } // namespace UE::Subsonic::Editor
 #undef LOCTEXT_NAMESPACE // SubsonicEditor

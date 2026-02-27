@@ -7,6 +7,7 @@
 #include "Misc/CoreDefines.h"
 #include "SubsonicHandles.h"
 #include "Templates/TypeHash.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 #include "SubsonicExecutor.generated.h"
@@ -31,6 +32,9 @@ enum class ESubsonicExecutionScope : uint8
 
 namespace UE::Subsonic
 {
+	// Forward Declarations
+	class USubsonicSubsystem;
+
 	// Execution object that tracks explicit execution context for any caller of events related to a given collection.
 	// RAII design that automatically registers and unregisters with the Subsonic Subsystem, and by extension,
 	// any implemented and active subscribers.  This enables subscribers to track and manage data related to
@@ -44,19 +48,32 @@ namespace UE::Subsonic
 	public:
 		FSubsonicExecutor(FSubsonicExecutor&&);
 		FSubsonicExecutor& operator=(const FSubsonicExecutor& InOther) = delete;
-		~FSubsonicExecutor();
+		UE_API ~FSubsonicExecutor();
 
 		UE_API FSubsonicExecutor& operator=(FSubsonicExecutor&& InOther);
 
-		UE_API static FSubsonicExecutor Create(Audio::FDeviceId InDeviceId, FCollectionHandle CollectionHandle);
+		// Interface for providing a collection definition. Abstracted to enable
+		// supporting either UObject reflection ownership or as a generic native implementation
+		// of Executor.
+		struct ICollectionAccessor
+		{
+			virtual ~ICollectionAccessor() = default;
+
+			virtual const FSubsonicEventCollectionDefinition* GetDefinition() const = 0;
+			virtual FCollectionHandle GetHandle() const = 0;
+		};
+		using FCollectionAccessorPtr = TUniquePtr<ICollectionAccessor>;
+
+		UE_API static FSubsonicExecutor Create(Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr);
+
+		UE_API void ExecuteEvent(FName EventName) const;
+
 		UE_API static uint32 GetInvalidId();
 		UE_API static FSubsonicExecutor GetInvalid();
 
-		FCollectionHandle GetCollectionHandle() const;
-		Audio::FDeviceId GetDeviceId() const;
-		uint32 GetId() const;
-
-		void ExecuteEvent(const FCollectionHandle& InCollection, FName EventName, const FSubsonicEvent& InEvent) const;
+		UE_API FCollectionHandle GetCollectionHandle() const;
+		UE_API Audio::FDeviceId GetDeviceId() const;
+		UE_API uint32 GetId() const;
 
 		UE_API bool IsValid() const;
 
@@ -71,7 +88,8 @@ namespace UE::Subsonic
 		// Registers Executor with the SubsonicSubsystem (and by extension all subscribers).
 		void Register();
 
-		FCollectionHandle CollectionHandle;
+		// Pointer to associated collection accessor.
+		FCollectionAccessorPtr CollectionAccessor;
 
 		// DeviceId corresponding to which audio device to execute event on.
 		Audio::FDeviceId DeviceId;

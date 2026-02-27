@@ -27,38 +27,50 @@ namespace UE::Subsonic::Editor
 	};
 
 	UCLASS(MinimalAPI)
-	class USubsonicParametersView : public USubsonicEventCollectionViewBase
+	class USubsonicCollectionParametersView : public USubsonicEventCollectionViewBase
 	{
 		GENERATED_BODY()
 	};
 
 	UCLASS(MinimalAPI)
-	class USubsonicEventsView : public USubsonicEventCollectionViewBase
+	class USubsonicEventTreeDetailsView : public USubsonicEventCollectionViewBase
 	{
 		GENERATED_BODY()
+
+	public:
+		FName Event;
+		int32 ActionIndex = INDEX_NONE;
 	};
 
 	class FCollectionPropertyCustomizationBase : public IDetailCustomization
 	{
 	protected:
-		FName PropertyName;
 		FText HeaderName;
 
-	public:
-		// IDetailCustomization interface
-		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
-		// End of IDetailCustomization interface
+	protected:
+		static TSharedPtr<IPropertyHandle> CacheCollectionPropertyHandle(
+			IDetailLayoutBuilder& LayoutBuilder,
+			USubsonicEventCollectionViewBase& View,
+			FName ChildPropertyName);
+
+		static USubsonicEventCollectionViewBase* GetViewFromBuilder(IDetailLayoutBuilder& LayoutBuilder);
 	};
 
 	class FCollectionParametersDetailCustomization : public FCollectionPropertyCustomizationBase
 	{
 	public:
 		FCollectionParametersDetailCustomization();
+
+		// IDetailCustomization interface
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+		// End of IDetailCustomization interface
 	};
 
-	class FCollectionEventsDetailCustomization : public FCollectionPropertyCustomizationBase
+	class FEventTreeSelectionDetailCustomization : public FCollectionPropertyCustomizationBase
 	{
 	public:
-		FCollectionEventsDetailCustomization();
+		FEventTreeSelectionDetailCustomization();
+
+		virtual void CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder) override;
 	};
 } // namespace UE::Subsonic::Editor

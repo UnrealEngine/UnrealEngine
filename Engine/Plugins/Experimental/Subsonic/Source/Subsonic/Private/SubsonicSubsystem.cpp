@@ -19,17 +19,31 @@ namespace UE::Subsonic
 {
 	namespace SubsystemPrivate
 	{
-		Audio::FDeviceId GetDeviceIdFromWorldObject(const UObject* WorldContextObject)
+		bool TryGetDeviceIdFromWorldObject(const UObject* WorldContextObject, Audio::FDeviceId& OutDeviceId)
 		{
-			if (GEngine)
+			OutDeviceId = INDEX_NONE;
+			if (WorldContextObject)
 			{
-				if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
+				if (GEngine)
 				{
-					return World->GetAudioDevice().GetDeviceID();
+					if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
+					{
+						OutDeviceId = World->GetAudioDevice().GetDeviceID();
+						return true;
+					}
+				}
+			}
+			else
+			{
+				if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+				{
+					OutDeviceId = DeviceManager->GetActiveAudioDevice().GetDeviceID();
+					return true;
 				}
 			}
 
-			return INDEX_NONE;
+			// Either engine isn't loaded, or context object has no parent world
+			return false;
 		};
 
 		TOptional<Audio::FDeviceId> GetDeviceIdFromSubscriber(const TScriptInterface<ISubsonicEventSubscriberInterface>& Subscriber)
@@ -45,8 +59,13 @@ namespace UE::Subsonic
 				return Subsystem->GetAudioDeviceId();
 			}
 
-			return GetDeviceIdFromWorldObject(Subscriber.GetObject());
+			Audio::FDeviceId DeviceId = INDEX_NONE;
+			if (TryGetDeviceIdFromWorldObject(Subscriber.GetObject(), DeviceId))
+			{
+				return DeviceId;
+			}
 
+			return { };
 		}
 
 		class FSubsonicSubsystemImpl : public FGCObject
@@ -166,20 +185,15 @@ namespace UE::Subsonic
 		Super::Deinitialize();
 	}
 
-	USubsonicEventCollectionExecutor* USubsonicSubsystem::CreateExecutorBP(UObject* WorldContextObject, const USubsonicEventCollection* Collection)
+	USubsonicEventCollectionExecutor* USubsonicSubsystem::CreateExecutorBP(UObject* WorldContextObject, FName Name, const USubsonicEventCollection* InCollection)
 	{
-		USubsonicEventCollectionExecutor* NewExecutor = NewObject<USubsonicEventCollectionExecutor>(WorldContextObject);
-
-		if (GEngine && NewExecutor && Collection)
+		if (InCollection && WorldContextObject)
 		{
-			const Audio::FDeviceId DeviceId = SubsystemPrivate::GetDeviceIdFromWorldObject(WorldContextObject);
-
-			NewExecutor->Collection = Collection;
-
-			FCollectionHandle CollectionHandle = Collection->GetHandle();
-			NewExecutor->Executor = FSubsonicExecutor::Create(DeviceId, MoveTemp(CollectionHandle));
-
-			return NewExecutor;
+			Audio::FDeviceId DeviceId = INDEX_NONE;
+			if (SubsystemPrivate::TryGetDeviceIdFromWorldObject(WorldContextObject, DeviceId))
+			{
+				return USubsonicEventCollectionExecutor::Create(*WorldContextObject, Name, *InCollection, DeviceId);
+			}
 		}
 
 		return nullptr;
@@ -193,8 +207,7 @@ namespace UE::Subsonic
 			const FSubsonicEventCollectionDefinition& Definition = EventCollection.GetDefinition();
 			if (const FSubsonicEvent* Event = Definition.GetEvents().Find(EventTag))
 			{
-				const FCollectionHandle CollectionHandle = EventCollection.GetHandle();
-				Executor->GetExecutor().ExecuteEvent(CollectionHandle, EventTag.GetTagName(), *Event);
+				Executor->GetExecutor().ExecuteEvent(EventTag.GetTagName());
 			}
 		}
 	}

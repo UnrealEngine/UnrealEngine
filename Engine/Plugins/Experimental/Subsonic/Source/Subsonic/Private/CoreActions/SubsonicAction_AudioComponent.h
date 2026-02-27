@@ -46,9 +46,13 @@ namespace UE::Subsonic
 
 		virtual void Execute(const FSubsonicExecutor& InExecutor, const UE::Subsonic::FActionHandle& InHandle) const override;
 
+#if WITH_EDITOR
+		virtual FText GetDisplayInfo() const override;
+#endif // WITH_EDITOR
+
 		// Addressable name of audio component instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FName Name = "Sound01";
+		FName Name = "Component01";
 
 		// Scope of component accessor.  If set to event, provided name is used
 		// to address the same component within the event, collection the same component
@@ -70,15 +74,19 @@ namespace UE::Subsonic
 
 		virtual ~FSubsonicEventAction_AudioComponentPlay() = default;
 
+#if WITH_EDITOR
+		virtual FText GetDisplayInfo() const override;
+#endif // WITH_EDITOR
+
 		virtual void Execute(const FSubsonicExecutor& InExecutor, const UE::Subsonic::FActionHandle& InHandle) const override;
 
 	public:
 		// Addressable name of audio component instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FName Name = "Sound01";
+		FName Name = "Component01";
 
 		// Sound to play.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (IsBindable))
 		TObjectPtr<USoundBase> Sound;
 
 		// Scope of component accessor.  If set to event, provided name is used
@@ -100,10 +108,13 @@ namespace UE::Subsonic
 
 		virtual void Execute(const FSubsonicExecutor& InExecutor, const UE::Subsonic::FActionHandle& InHandle) const override;
 
-	public:
+#if WITH_EDITOR
+		virtual FText GetDisplayInfo() const override;
+#endif // WITH_EDITOR
+
 		// Addressable name of component/sound instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FName Name = "Sound01";
+		FName Name = "Component01";
 
 		// Scope of component to play.  If set to event, provided name is used
 		// to address the existing component within the event, collection the existing component

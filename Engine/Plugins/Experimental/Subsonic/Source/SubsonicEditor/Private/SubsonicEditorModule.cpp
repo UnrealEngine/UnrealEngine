@@ -51,8 +51,8 @@ namespace UE::Subsonic::Editor
 			// Register Custom Collection Class Views
 			{
 				FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-				CollectionViewEntries.Add(FCollectionViewEntry<USubsonicEventsView, FCollectionEventsDetailCustomization>::Register(PropertyModule));
-				CollectionViewEntries.Add(FCollectionViewEntry<USubsonicParametersView, FCollectionParametersDetailCustomization>::Register(PropertyModule));
+				CollectionViewEntries.Add(FCollectionViewEntry<USubsonicEventTreeDetailsView, FEventTreeSelectionDetailCustomization>::Register(PropertyModule));
+				CollectionViewEntries.Add(FCollectionViewEntry<USubsonicCollectionParametersView, FCollectionParametersDetailCustomization>::Register(PropertyModule));
 			}
 
 			StyleSet = MakeShared<FSlateStyle>();

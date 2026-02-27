@@ -13,6 +13,37 @@
 
 namespace UE::Subsonic
 {
+	namespace AssetDefinitionsPrivate
+	{
+		const FSlateBrush& GetSlateBrushSafe(FName InName)
+		{
+			const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+			if (ensureMsgf(Style, TEXT("Missing slate style 'SubsonicStyle'")))
+			{
+				const FSlateBrush* Brush = Style->GetBrush(InName);
+				if (ensureMsgf(Brush, TEXT("Missing brush '%s'"), *InName.ToString()))
+				{
+					return *Brush;
+				}
+			}
+
+			if (const FSlateBrush* NoBrush = FAppStyle::GetBrush("NoBrush"))
+			{
+				return *NoBrush;
+			}
+
+			static const FSlateBrush NullBrush;
+			return NullBrush;
+		}
+
+		const FSlateBrush* GetClassBrush(const FAssetData& InAssetData, FName InClassName, bool bIsThumbnail = false)
+		{
+			FString BrushName = FString::Printf(TEXT("SubsonicEditor.%s"), *InClassName.ToString());
+			BrushName += bIsThumbnail ? TEXT(".Thumbnail") : TEXT(".Icon");
+			return &GetSlateBrushSafe(*BrushName);
+		}
+	} // namespace AssetDefinitionsPrivate
+
 	FLinearColor UAssetDefinition_SubsonicEventCollection::GetAssetColor() const
 	{
  		if (const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle"))
@@ -52,11 +83,21 @@ namespace UE::Subsonic
 
 	const FSlateBrush* UAssetDefinition_SubsonicEventCollection::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
 	{
+		if (const FSlateBrush* ClassBrush = AssetDefinitionsPrivate::GetClassBrush(InAssetData, InClassName, true /* bIsThumbnail */))
+		{
+			return ClassBrush;
+		}
+
 		return Super::GetThumbnailBrush(InAssetData, InClassName);
 	}
 
 	const FSlateBrush* UAssetDefinition_SubsonicEventCollection::GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const
 	{
+		if (const FSlateBrush* ClassBrush = AssetDefinitionsPrivate::GetClassBrush(InAssetData, InClassName))
+		{
+			return ClassBrush;
+		}
+
 		return Super::GetIconBrush(InAssetData, InClassName);
 	}
 

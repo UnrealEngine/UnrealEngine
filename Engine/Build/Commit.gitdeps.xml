@@ -106531,6 +106531,26 @@
     <File Name="Engine/Plugins/Experimental/Shotgrid/Resources/W18_SG_QAT_40x40.png" Hash="c0cd7ee9a8acfbfde8c4215cc9d3dbdc2f5281ce" />
     <File Name="Engine/Plugins/Experimental/Shotgrid/Resources/W20_SG_QAT_24x24.png" Hash="068d90bc19491ff36356ab0e6dceb72da0d64ed6" />
     <File Name="Engine/Plugins/Experimental/StudioTelemetry/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play.svg" Hash="3eb537562eacdbc03bb6c4a711e5477fd1c8ce5c" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_40x.png" Hash="5dedda4d5f2b0f3b53672fca84554c468000ac1e" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_active_valid.svg" Hash="828238015a960717e764110f97c05dd3674923b8" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_active_warning.svg" Hash="20fbc2bebcef13418d7793707f90fe37fca3b4ce" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_error.svg" Hash="4707fa4840e39b68270c868dafb78ee9d3a5d62d" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_inactive_valid.svg" Hash="06d2275d1b3bdddfae710f40cffa346b4780de71" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_inactive_warning.svg" Hash="9af69bfb68a61797e210d5baf435165eca8a2769" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_thumbnail.svg" Hash="f7097e0a947658d4783bd19f7d73962aebc6e9b2" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_thumbnail_hover.svg" Hash="5669c0a4f2d36fe338daa36c01ee0679483eca4e" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_valid.svg" Hash="b6596ba2ee8d1431cd37256a35a8c2c06fa7b9a0" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_warning.svg" Hash="88c2c90f73538ecb549a488c327ba51b8c0cf777" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop.svg" Hash="0325c3cd3dc496ad5a69f851fc88f15f0ad93c6e" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop_40x.png" Hash="1f3a87d6994d3681ce69a0cacc47f4b16b42df93" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop_active.svg" Hash="d5a0eb9563ba9ef61958d356ce128079afd260b6" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop_disabled.svg" Hash="60cbcfa9bd9c5c9d15e5e5b5c6600ee8f96b40ed" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop_inactive.svg" Hash="91dc6a87fb09620b89ad954be7a487ebb3e88dde" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop_thumbnail.svg" Hash="8fa996beed9784022c1818f44b60695436c58b52" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop_thumbnail_hover.svg" Hash="4435ae4b72f520d35c0e48ec4a01eed9e31708d3" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/subsoniceventcollection_icon.svg" Hash="dbee9d0725b637490ebac42eccb298c935f0256b" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/subsoniceventcollection_thumbnail.svg" Hash="dbee9d0725b637490ebac42eccb298c935f0256b" />
     <File Name="Engine/Plugins/Experimental/SubtitlesAndClosedCaptions/Content/EditorUtilities/SubtitleAssetAction.uasset" Hash="48b02d7277504f6b18c3768cc9db83cb5df8a581" />
     <File Name="Engine/Plugins/Experimental/SubtitlesAndClosedCaptions/Content/EditorUtilities/SubtitleMigrationAction.uasset" Hash="75d836115c5fada607d5a67919505430976cb237" />
     <File Name="Engine/Plugins/Experimental/SubtitlesAndClosedCaptions/Content/Widgets/DefaultSubtitleWidget.uasset" Hash="410ca0c6df094ed7e7077e541e129d7fd422b0f2" />
@@ -227230,6 +227250,7 @@
     <Blob Hash="dbedc38599f1af3bea6e686544d9ec862c7e30f4" Size="15979" PackHash="ac9943b391aa1f509f05a925859bb23584578bfd" PackOffset="1555992" />
     <Blob Hash="dbedfad40d601e6ddac0f796642e9703cd10e725" Size="110864" PackHash="3e61b82553049c9ca744e7407bba2309f2d85f2f" PackOffset="142048" />
     <Blob Hash="dbee2acd30f7a668d223b377a0fac27842992ad9" Size="23040" PackHash="f4708d047b2ce1493e413b80f09afeebf53ace45" PackOffset="745864" />
+    <Blob Hash="dbee9d0725b637490ebac42eccb298c935f0256b" Size="16849" PackHash="d2ca0b77e6697befe8f3af32ecc20a2306fc6245" PackOffset="8" />
     <Blob Hash="dbefc91ba811292d447b22c95acbbd101bca181b" Size="9726" PackHash="781e93728fd8eec66f02e6d5e59379f6aaeee2d0" PackOffset="357448" />
     <Blob Hash="dbf085d03cbdbdf6765c3ac3cffcff5e0ca6a63c" Size="11349354" PackHash="9e2331d244c3a2dde09be9ae1fea5a0181322989" PackOffset="8" />
     <Blob Hash="dbf2f2916b6387136bdbbe52d4ac36370176aec0" Size="78896" PackHash="6ae8e8a16cbd02124cb7da366d4c86e179987040" PackOffset="1459137" />
@@ -250212,6 +250233,7 @@
     <Pack Hash="d2bb0a1dd7de9d26c451a559dc84c1c5e2237da9" Size="13760013" CompressedSize="6912537" RemotePath="UnrealEngine-41913663" />
     <Pack Hash="d2c04c8482cfffe1521431c5d7f73899c38e2023" Size="1870506" CompressedSize="1870339" RemotePath="UnrealEngine-40643096" />
     <Pack Hash="d2c6d503f75b41b4cce98d7466525b24fe0361c0" Size="67572" CompressedSize="16474" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="d2ca0b77e6697befe8f3af32ecc20a2306fc6245" Size="16857" CompressedSize="6028" RemotePath="UnrealEngine-51313900" />
     <Pack Hash="d2ca75d18fddb08f58ea5b6c540aab23666cdb00" Size="40957" CompressedSize="9767" RemotePath="UnrealEngine-32867938" />
     <Pack Hash="d2ccc2965c4c715bdafab8aa2cd06d97162cb289" Size="405914" CompressedSize="68044" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="d2d500e0cdeedaa2e1dac0af1e2bf48ef99b358d" Size="1724986" CompressedSize="536906" RemotePath="UnrealEngine-25328963" />

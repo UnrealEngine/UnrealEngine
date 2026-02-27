@@ -7,7 +7,7 @@ public class SubsonicEditor : ModuleRules
 	public SubsonicEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -23,10 +23,18 @@ public class SubsonicEditor : ModuleRules
 				"AudioEditor",
 				"AudioWidgets",
 				"ContentBrowser",
+				"EditorSubsystem",
+				"Engine",
+				"GameplayTags",
+				"GameplayTagsEditor",
+				"InputCore",
+				"PropertyBindingUtils",
+				"PropertyBindingUtilsEditor",
 				"PropertyEditor",
 				"Slate",
 				"SlateCore",
 				"Subsonic",
+				"ToolWidgets",
 				"UnrealEd"
 			}
 		);
