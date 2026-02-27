@@ -4,9 +4,12 @@
 
 #include "CoreTypes.h"
 #include "Containers/Set.h"
+#include "UObject/ScriptInterface.h"
 
 #define UE_API UAF_API
 
+class UUAFRigVMAsset;
+class IRigVMRuntimeAssetInterface;
 class UUAFSystem;
 
 namespace UE::UAF
@@ -31,6 +34,12 @@ public:
 
 	// Variable structs used to communicate with the system
 	TSet<const UScriptStruct*> VariableStructs;
+
+	// All the IRigVMRuntimeAssetInterface whose variables we will reference/instance at runtime
+	TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>> ReferencedVariableRigVMAssets;
+
+	// All the assets whose variables we will reference/instance at runtime
+	TSet<TObjectPtr<const UUAFRigVMAsset>> ReferencedVariableAssets;
 };
 
 }

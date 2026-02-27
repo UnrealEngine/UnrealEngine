@@ -100,10 +100,7 @@ namespace UE::UAF
 
 		if (!InArgs.FactoryParams.IsValid())
 		{
-			RequestArgs.FactoryParams =
-				FAnimNextFactoryParams()
-				.AddTraitStruct<FSequencePlayerData>(ETraitVariableMapping::All, 0);
-
+			RequestArgs.FactoryParams.AddTraitStruct<FSequencePlayerData>(ETraitVariableMapping::All, 0);
 			RequestArgs.FactoryParams.AddInitializeTask([InAnimSequence, PlayRate = InArgs.PlayRate, StartPosition = InArgs.StartPosition, LoopMode = InArgs.LoopMode](const FInstanceTaskContext& InInstance)
 			{
 				InInstance.AccessVariablesStruct<FSequencePlayerData>([InAnimSequence, PlayRate, StartPosition, LoopMode](FSequencePlayerData& AnimSequencePlayer)

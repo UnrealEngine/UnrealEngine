@@ -26,41 +26,6 @@ namespace UE::UAF
 namespace UE::UAF
 {
 
-struct FFactoryParamsInitializerContext
-{
-	// Get the asset used to initialize the params (e.g. AnimSequence for a player)
-	TConstStructView<FUAFGraphFactoryAsset> GetAssetData() const
-	{
-		return AssetData;
-	}
-
-	// Access a trait's struct during initialization (for instance to inject an AnimSequence)
-	template<typename StructType>
-	bool AccessTraitStruct(int32 InStackIndex, TFunctionRef<void(StructType&)> InFunction) const
-	{
-		if (!TraitDescs.IsValidIndex(InStackIndex))
-		{
-			return false;
-		}
-
-		for (FAnimNextSimpleAnimGraphBuilderTraitDesc& StructData : TraitDescs[InStackIndex])
-		{
-			if (StructData.TraitData.GetScriptStruct() == TBaseStructure<StructType>::Get())
-			{
-				InFunction(StructData.TraitData.GetMutable<StructType>());
-				return true;
-			}
-		}
-		return false;
-	}
-
-private:
-	friend FAnimGraphFactory;
-
-	TArrayView<TArrayView<FAnimNextSimpleAnimGraphBuilderTraitDesc>> TraitDescs;
-	TConstStructView<FUAFGraphFactoryAsset> AssetData;
-};
-
 // Creates or recycles programmatically-generated graphs
 // Uses the hash of the recipe to determine if the graph has been created already.
 // If the hash matches one that has already been created but graph has already been GCed it will be re-created as needed.
@@ -81,20 +46,28 @@ struct FAnimGraphFactory
 	UAFANIMGRAPH_API static void InitializeDefaultParamsForAsset(FGraphAssetHandleConstView Asset, FAnimNextFactoryParams& InOutParams);
 
 	template<typename TAssetData>
-	using TParamsInitializer = TFunction<void(const TAssetData&, const FFactoryParamsInitializerContext&)>;
+	using TParamsInitializer = TFunction<void(const TAssetData&, FAnimNextFactoryParams&)>;
 
 	template<typename TAssetData>
 	static void RegisterAsset(FAnimNextFactoryParams&& InParams, TParamsInitializer<TAssetData>&& InInitializer = nullptr)
 	{
 		static_assert(std::is_base_of_v<FUAFGraphFactoryAsset, TAssetData> == true); // TAssetData must derive from FUAFGraphAssetData
-		
-		RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [InInitializer](const FFactoryParamsInitializerContext& InContext)
+
+		if (InInitializer != nullptr)
+		{
+			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [InInitializer](const TConstStructView<FUAFGraphFactoryAsset>& AssetData, FAnimNextFactoryParams& OutParams)
 			{
 				if (InInitializer.IsSet())
 				{
-					InInitializer(*InContext.GetAssetData().GetPtr<TAssetData>(), InContext);
+					InInitializer(*AssetData.GetPtr<TAssetData>(), OutParams);
 				}
 			});
+		}
+		else
+		{
+			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), nullptr);
+		}
+
 	}
 
 	static TConstArrayView<TSoftObjectPtr<UScriptStruct>> GetSupportedAssetDataTypes() { return AllFactoryStructs; };
@@ -110,7 +83,7 @@ private:
 	static void OnPreExit();
 
 	// Function used to initialize the object for the factory-generated graph
-	using FParamsInitializer = TFunction<void(const FFactoryParamsInitializerContext&)>;
+	using FParamsInitializer = TFunction<void(const TConstStructView<FUAFGraphFactoryAsset>&, FAnimNextFactoryParams&)>;
 	
 	// Register default params used to build & initialize a graph according to the supplied asset class
 	UAFANIMGRAPH_API static void RegisterAsset(const TSubScriptStructOf<FUAFGraphFactoryAsset>& AssetStructType, FAnimNextFactoryParams&& InParams, FParamsInitializer&& InInitializer);

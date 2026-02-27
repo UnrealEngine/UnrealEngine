@@ -43,9 +43,9 @@ public:
 
 			FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_Chooser>(
 				MoveTemp(Params),
-				[](const FUAFGraphFactoryAsset_Chooser& AssetData, const FFactoryParamsInitializerContext& InContext)
+				[](const FUAFGraphFactoryAsset_Chooser& AssetData, FAnimNextFactoryParams& InOutParams)
 				{
-					ensure(InContext.AccessTraitStruct<FChooserPlayerData>(0, [&AssetData, &InContext](FChooserPlayerData& InStruct)
+					ensure(InOutParams.AccessTraitStruct<FChooserPlayerData>(0, [&AssetData, &InOutParams](FChooserPlayerData& InStruct)
 					{
 						InStruct.SetChooser(AssetData.ChooserTable);
 						InStruct.SetEvaluationFrequency(AssetData.EvaluationFrequency);

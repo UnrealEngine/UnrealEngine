@@ -24,52 +24,6 @@ namespace UE::UAF
 namespace UE::UAF
 {
 
-struct FSystemFactoryParamsInitializerContext
-{
-	// Get the object used to initialize the params (e.g. AnimSequence for a player)
-	TConstStructView<FUAFSystemFactoryAsset> GetAssetData() const
-	{
-		return AssetData;
-	}
-
-	// Access a component struct during initialization
-	template<typename StructType>
-	bool AccessComponentStruct(TFunctionRef<void(StructType&)> InFunction) const
-	{
-		for (TInstancedStruct<FUAFAssetInstanceComponent>& StructData : ComponentStructs)
-		{
-			if (StructData.GetScriptStruct() == TBaseStructure<StructType>::Get())
-			{
-				InFunction(StructData.GetMutable<StructType>());
-				return true;
-			}
-		}
-		return false;
-	}
-
-	// Access a variables struct during initialization
-	template<typename StructType>
-	bool AccessVariablesStruct(TFunctionRef<void(StructType&)> InFunction) const
-	{
-		for (FInstancedStruct& StructData : VariablesStructs)
-		{
-			if (StructData.GetScriptStruct() == TBaseStructure<StructType>::Get())
-			{
-				InFunction(StructData.GetMutable<StructType>());
-				return true;
-			}
-		}
-		return false;
-	}
-
-private:
-	friend FSystemFactory;
-
-	TArrayView<TInstancedStruct<FUAFAssetInstanceComponent>> ComponentStructs;
-	TArrayView<FInstancedStruct> VariablesStructs;
-	TConstStructView<FUAFSystemFactoryAsset> AssetData;
-};
-
 // Creates or recycles programmatically-generated systems
 // Uses the hash of the recipe to determine if the system has been created already.
 // If the hash matches one that has already been created but the system has already been GCed it will be re-created as needed.
@@ -83,10 +37,10 @@ struct FSystemFactory
 	UE_API static FUAFSystemFactoryParams GetDefaultParamsForAsset(TConstStructView<FUAFSystemFactoryAsset> Asset);
 
 	// Function used to initialize the object for the factory-generated system
-	using FParamsInitializer = TFunction<void(const FSystemFactoryParamsInitializerContext&)>;
+	using FParamsInitializer = TFunction<void(const TConstStructView<FUAFSystemFactoryAsset>&, FUAFSystemFactoryParams&)>;
 
 	template<typename TAssetData>
-	using TParamsInitializer = TFunction<void(const TAssetData&, const FSystemFactoryParamsInitializerContext&)>;
+	using TParamsInitializer = TFunction<void(const TAssetData&, FUAFSystemFactoryParams&)>;
 
 	UE_API static void RegisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAsset>& AssetStructType, FUAFSystemFactoryParams&& InParams, FParamsInitializer&& InInitializer);
 
@@ -95,9 +49,9 @@ struct FSystemFactory
 	{
 		if (InInitializer)
 		{
-			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [Initializer = MoveTemp(InInitializer)](const FSystemFactoryParamsInitializerContext& InContext)
+			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [Initializer = MoveTemp(InInitializer)](const TConstStructView<FUAFSystemFactoryAsset>& AssetData, FUAFSystemFactoryParams& InOutParams)
 			{
-				Initializer(*InContext.GetAssetData().GetPtr<TAssetData>(), InContext);
+				Initializer(*AssetData.GetPtr<TAssetData>(), InOutParams);
 			});
 		}
 		else

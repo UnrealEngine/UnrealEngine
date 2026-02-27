@@ -24,6 +24,9 @@ const UUAFSystem* FSystemBuilderContext::Build()
 		}
 	}
 
+	System->ReferencedVariableAssets = ReferencedVariableAssets.Array();
+	System->ReferencedVariableRigVMAssets = ReferencedVariableRigVMAssets.Array();
+
 	// Clear async flag to make the object visible to GC
 	(void)System->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 	return System;

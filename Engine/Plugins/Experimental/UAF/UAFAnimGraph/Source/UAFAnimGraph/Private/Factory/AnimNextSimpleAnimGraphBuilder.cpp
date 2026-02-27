@@ -25,6 +25,8 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& I
 
 	InContext.ComponentStructs = ComponentStructs;
 	InContext.VariableStructs = VariableStructs;
+	InContext.ReferencedVariableAssets.Append(ReferencedVariableAssets);
+	InContext.ReferencedVariableRigVMAssets.Append(ReferencedVariableRigVMAssets);
 
 	// Index variables for mapping lookup
 	TMap<FAnimNextVariableReference, int32, TInlineSetAllocator<128>> VariableIndexMap;
@@ -526,6 +528,19 @@ void FAnimNextSimpleAnimGraphBuilder::AddVariableMappingToAll(FAnimNextVariableR
 void FAnimNextSimpleAnimGraphBuilder::AddVariableStruct(const UScriptStruct* InStruct)
 {
 	VariableStructs.Add(InStruct);
+	InvalidateKey();
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AddVariablesRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& RigVMAssetInterface)
+{
+	ReferencedVariableRigVMAssets.Add(RigVMAssetInterface);
+	InvalidateKey();
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AddVariablesAsset(const TObjectPtr<const UUAFRigVMAsset>& UAFAsset)
+{
+	ReferencedVariableAssets.Add(UAFAsset);
+	InvalidateKey();
 }
 
 void FAnimNextSimpleAnimGraphBuilder::AddComponentStruct(const UScriptStruct* InStruct)
@@ -588,6 +603,22 @@ uint64 FAnimNextSimpleAnimGraphBuilder::RecalculateKey() const
 	for (const UScriptStruct* ComponentStruct: ComponentStructs)
 	{
 		Hash.Update(&ComponentStruct, sizeof(ComponentStruct));
+	}
+
+	const int32 NumReferencedVariableAssets = ReferencedVariableAssets.Num();
+	Hash.Update(&NumReferencedVariableAssets, sizeof(NumReferencedVariableAssets));
+	for (auto ReferencedVariableAsset : ReferencedVariableAssets)
+	{
+		uint64 ObjHash = GetTypeHash(ReferencedVariableAsset);
+		Hash.Update(&ObjHash, sizeof(ObjHash));
+	}
+
+	const int32 NumReferencedVariableRigVMAssets = ReferencedVariableRigVMAssets.Num();
+	Hash.Update(&NumReferencedVariableRigVMAssets, sizeof(NumReferencedVariableRigVMAssets));
+	for (auto ReferencedVariableRigVMAsset : ReferencedVariableRigVMAssets)
+	{
+		uint64 ObjHash = GetTypeHash(ReferencedVariableRigVMAsset);
+		Hash.Update(&ObjHash, sizeof(ObjHash));
 	}
 
 	return Hash.Finalize().Hash;

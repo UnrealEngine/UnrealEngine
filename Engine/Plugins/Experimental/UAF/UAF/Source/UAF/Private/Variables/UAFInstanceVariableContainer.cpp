@@ -444,7 +444,7 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 		DefaultProperties.AddProperty(Variable.GetName(), Variable.GetProperty());
 
 		// Copy in the default value
-		DefaultProperties.SetValue(Variable.GetName(), Variable.GetProperty(), Variable.GetMemory());
+		DefaultProperties.SetValue(Variable.GetName(), Variable.GetProperty(), InAsset->GetVariablesMemory());
 	}
 	
 	NumVariables = DefaultProperties.GetNumPropertiesInBag();
