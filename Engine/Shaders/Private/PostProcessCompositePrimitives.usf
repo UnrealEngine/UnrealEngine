@@ -259,6 +259,10 @@ void MainTemporalUpsampleDepthPS(
 	OutDeviceZ = -min(-FinalHistoryDeviceZ, 0.0);
 }
 
+#ifdef MainPopulateSceneDepthPS
+
+float4 OutputViewRectMinAndInvSize;
+
 void MainPopulateSceneDepthPS(
 	#if USE_MSAA && !COMPILER_HLSLCC
 		sample noperspective float4 SvPosition : SV_POSITION,
@@ -268,7 +272,7 @@ void MainPopulateSceneDepthPS(
 	out float4 OutColor : SV_Target0,
 	out float OutDepth : SV_DEPTH)
 {
-	float2 ViewportUV = (SvPosition.xy - View.ViewRectMin.xy) * View.ViewSizeAndInvSize.zw;
+	float2 ViewportUV = (SvPosition.xy - OutputViewRectMinAndInvSize.xy) * OutputViewRectMinAndInvSize.zw;
 	
 	float2 DepthUV = clamp(
 		(Depth_ViewportMin + ViewportUV * Depth_ViewportSize - DepthTextureJitter) * Depth_ExtentInverse,
@@ -295,6 +299,8 @@ void MainPopulateSceneDepthPS(
 
 	OutDepth = Texture2DSampleLevel(DepthTexture, DepthSampler, DepthUV, 0).r;
 }
+
+#endif
 
 float ComputeDepthMask(float SceneDeviceZ, float EditorDeviceZ)
 {

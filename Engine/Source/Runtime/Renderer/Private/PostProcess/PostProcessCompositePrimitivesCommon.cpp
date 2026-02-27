@@ -96,6 +96,7 @@ public:
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Color)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Depth)
+		SHADER_PARAMETER(FVector4f, OutputViewRectMinAndInvSize)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ColorSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
@@ -254,6 +255,7 @@ void PopulateDepthPass(FRDGBuilder& GraphBuilder,
 	const FScreenPassTexture& InSceneDepth,
 	FRDGTextureRef OutPopColor,
 	FRDGTextureRef OutPopDepth,
+	const FIntRect& OutputViewRect,
 	const FVector2f& SceneDepthJitter,
 	uint32 NumMSAASamples,
 	bool bForceDrawColor,
@@ -272,6 +274,9 @@ void PopulateDepthPass(FRDGBuilder& GraphBuilder,
 
 	PassParameters->Color = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(InSceneColor));
 	PassParameters->Depth = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(InSceneDepth));
+
+	FIntPoint ViewRectSize = OutputViewRect.Size();
+	PassParameters->OutputViewRectMinAndInvSize = FVector4f(OutputViewRect.Min.X, OutputViewRect.Min.Y, 1.0f / ViewRectSize.X, 1.0f / ViewRectSize.Y);
 
 	PassParameters->DepthTexture = InSceneDepth.Texture;
 	PassParameters->DepthSampler = PointClampSampler;
@@ -293,12 +298,12 @@ void PopulateDepthPass(FRDGBuilder& GraphBuilder,
 		GraphBuilder,
 		View.ShaderMap,
 		RDG_EVENT_NAME("PopulateDepth %dx%d%s",
-			View.ViewRect.Width(),
-			View.ViewRect.Height(),
+			OutputViewRect.Width(),
+			OutputViewRect.Height(),
 			NumMSAASamples > 1 ? TEXT(" MSAA") : TEXT("")),
 		PixelShader,
 		PassParameters,
-		View.ViewRect,
+		OutputViewRect,
 		/* BlendState = */ nullptr,
 		/* RasterizerState = */ nullptr,
 		TStaticDepthStencilState<true, CF_Always>::GetRHI());

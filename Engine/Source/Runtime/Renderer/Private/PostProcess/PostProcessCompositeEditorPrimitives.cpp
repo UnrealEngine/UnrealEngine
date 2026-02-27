@@ -281,6 +281,7 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 							  UpsampledDepth,
 							  EditorPrimitiveColor,
 							  EditorPrimitiveDepth,
+							  EditorView->ViewRect,
 							  SceneDepthJitter,
 							  NumMSAASamples);
 		}	
