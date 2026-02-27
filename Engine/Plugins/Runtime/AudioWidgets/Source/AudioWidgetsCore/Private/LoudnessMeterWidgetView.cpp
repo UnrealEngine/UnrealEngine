@@ -9,6 +9,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "LoudnessMeterSettings.h"
 #include "Permutations.h"
 #include "SAudioMeterWidget.h"
 #include "SDragReorderableTileView.h"
@@ -36,6 +37,13 @@ namespace AudioWidgetsCore
 			.SetMaximumFractionalDigits(1);
 
 		const FText NegativeInfinityText = LOCTEXT("NegativeInfinity", "-∞");
+
+		bool SupportsMaxValueDisplay(const FName& InLoudnessMeterName)
+		{
+			return InLoudnessMeterName == GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, ShortTermLoudness) ||
+				   InLoudnessMeterName == GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, MomentaryLoudness) ||
+			       InLoudnessMeterName == GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, TruePeak);
+		}
 
 		/**
 		 * Derived meter widget type adds bindable attributes for scale DisplayRange and Offset.
@@ -158,10 +166,37 @@ namespace AudioWidgetsCore
 			TAttribute<int32> Target;
 		};
 
+		/** 
+		 * Creates a widget that displays a max value checkbox.
+		 */
+		TSharedRef<SWidget> CreateMaxValueCheckboxWidget(FLoudnessMetricRef InItem, TAttribute<bool> bInHoldMax, const FSimpleDelegate& InOnToggleRequested)
+		{
+			return SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("MaxValueCheckboxWidget_Tooltip", "Enable to hold the max value for this loudness metric"))
+				.Style(&FAppStyle::GetWidgetStyle<FCheckBoxStyle>("RadioButton"))
+				.IsChecked_Lambda([InItem, bInHoldMax]()
+				{
+					return bInHoldMax.Get() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([InOnToggleRequested](ECheckBoxState NewState)
+				{
+					InOnToggleRequested.ExecuteIfBound();
+				})
+				[
+					SNew(STextBlock)
+					.ColorAndOpacity_Lambda([InItem, bInHoldMax]()
+					{
+						return bInHoldMax.Get() ? FColor::Yellow : FColor::Silver;
+					})
+					.Font(FStyleDefaults::GetFontInfo(7))
+					.Text(LOCTEXT("HoldMax", "Max"))
+				];
+		}
+
 		/**
 		 * Creates a widget that displays the numeric value of the given loudness metric, with units.
 		 */
-		TSharedRef<SWidget> MakeValueReadoutWidget(FLoudnessMetricRef InItem, const FLoudnessScaleParams& LoudnessScaleParams)
+		TSharedRef<SWidget> MakeValueReadoutWidget(FLoudnessMetricRef InItem, const FLoudnessScaleParams& LoudnessScaleParams, TAttribute<bool> bInHoldMax)
 		{
 			const FLoudnessValueConverter LoudnessValueConverter(LoudnessScaleParams);
 
@@ -176,13 +211,13 @@ namespace AudioWidgetsCore
 				+ SOverlay::Slot()
 				[
 					SNew(STextBlock)
-						.Text_Lambda([InItem, LoudnessValueConverter]()
+						.Text_Lambda([InItem, LoudnessValueConverter, bInHoldMax]()
 							{
 								switch (InItem->MeterMetric.Get())
 								{
 									case EAudioMeterMetric::Decibels:
 									{
-										const TOptional<float> ValueOpt = InItem->Value.Get();
+										const TOptional<float>& ValueOpt = bInHoldMax.Get() ? InItem->MaxValue.Get() : InItem->Value.Get();
 										if (!ValueOpt.IsSet())
 										{
 											return FText::GetEmpty();
@@ -199,7 +234,7 @@ namespace AudioWidgetsCore
 									{
 										return InItem->IsRanged()
 											? LoudnessValueConverter.FormatRangeText(InItem->Range.Get())
-											: LoudnessValueConverter.FormatNumericValueText(InItem->Value.Get());
+											: LoudnessValueConverter.FormatNumericValueText(bInHoldMax.Get() ? InItem->MaxValue.Get() : InItem->Value.Get());
 									}
 
 									default:
@@ -255,7 +290,7 @@ namespace AudioWidgetsCore
 				.AutoHeight()
 				.HAlign(EHorizontalAlignment::HAlign_Center)
 				[
-					MakeValueReadoutWidget(InItem, LoudnessScaleParams)
+					MakeValueReadoutWidget(InItem, LoudnessScaleParams, InItem->bHoldMaxForValue)
 				]
 				+ SVerticalBox::Slot()
 				.MinHeight(24)
@@ -268,6 +303,13 @@ namespace AudioWidgetsCore
 						.Font(FStyleDefaults::GetFontInfo(8))
 						.AutoWrapText(true)
 						.Justification(ETextJustify::Center)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(EHorizontalAlignment::HAlign_Right)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				[
+					SupportsMaxValueDisplay(InItem->Name) ? CreateMaxValueCheckboxWidget(InItem, InItem->bHoldMaxForValue, InItem->OnHoldMaxForValueToggleRequested) : SNullWidget::NullWidget
 				];
 		}
 
@@ -283,7 +325,7 @@ namespace AudioWidgetsCore
 				.AutoHeight()
 				.HAlign(EHorizontalAlignment::HAlign_Center)
 				[
-					MakeValueReadoutWidget(InItem, LoudnessScaleParams)
+					MakeValueReadoutWidget(InItem, LoudnessScaleParams, InItem->bHoldMaxForMeter)
 				]
 				+ SVerticalBox::Slot()
 				.HAlign(EHorizontalAlignment::HAlign_Center)
@@ -316,11 +358,12 @@ namespace AudioWidgetsCore
 
 								if (InItem->MeterMetric.Get() == EAudioMeterMetric::Decibels)
 								{
+									const TOptional<float>& ValueOpt = InItem->bHoldMaxForMeter.Get() ? InItem->MaxValue.Get() : InItem->Value.Get();
 									return
 									{
 										{
-											.MeterValue = InItem->Value.Get().Get(DefaultInvalidValue),
-											.PeakValue = DefaultInvalidValue
+											.MeterValue = ValueOpt.Get(DefaultInvalidValue),
+											.PeakValue  = DefaultInvalidValue
 										}
 									};
 								}
@@ -341,11 +384,13 @@ namespace AudioWidgetsCore
 								}
 
 								// Display standard loudness meter bar:
-								const TOptional<float> ConvertedValue = LoudnessValueConverter.ConvertValue(InItem->Value.Get());
+								const TOptional<float> ValueOpt = InItem->bHoldMaxForMeter.Get() ? InItem->MaxValue.Get() : InItem->Value.Get();
+								const TOptional<float> ConvertedValueOpt = LoudnessValueConverter.ConvertValue(ValueOpt);
+								
 								return
 								{
 									{
-										.MeterValue = ConvertedValue.Get(DefaultInvalidValue),
+										.MeterValue = ConvertedValueOpt.Get(DefaultInvalidValue),
 										.PeakValue  = bRelativeScale.Get() ? 0.0f : static_cast<float>(Target.Get())
 									}
 								};
@@ -368,10 +413,18 @@ namespace AudioWidgetsCore
 				.VAlign(EVerticalAlignment::VAlign_Center)
 				[
 					SNew(STextBlock)
-						.Text_Lambda([InItem]() { return InItem->DisplayName; })
+						.Text(InItem->DisplayName)
 						.Font(FStyleDefaults::GetFontInfo(8))
 						.AutoWrapText(true)
 						.Justification(ETextJustify::Center)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.MinHeight(20)
+				.HAlign(EHorizontalAlignment::HAlign_Right)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				[
+					SupportsMaxValueDisplay(InItem->Name) ? CreateMaxValueCheckboxWidget(InItem, InItem->bHoldMaxForMeter, InItem->OnHoldMaxForMeterToggleRequested) : SNullWidget::NullWidget
 				];
 		}
 
@@ -442,7 +495,7 @@ namespace AudioWidgetsCore
 		{
 			if (LoudnessMetric->bShowValue.Get() != bShowValue)
 			{
-				LoudnessMetric->OnShowValueToggleRequested.ExecuteIfBound();
+				LoudnessMetric->OnShowValueToggleFromDragDropRequested.ExecuteIfBound();
 			}
 		}
 
@@ -453,7 +506,7 @@ namespace AudioWidgetsCore
 		{
 			if (LoudnessMetric->bShowMeter.Get() != bShowMeter)
 			{
-				LoudnessMetric->OnShowMeterToggleRequested.ExecuteIfBound();
+				LoudnessMetric->OnShowMeterToggleFromDragDropRequested.ExecuteIfBound();
 			}
 		}
 
@@ -568,7 +621,8 @@ namespace AudioWidgetsCore
 				+ SOverlay::Slot()
 				[
 					SNew(SColorBlock)
-						.Color(TileWidget, &SLoudnessMetricTile::GetOverlayColor)
+					.Visibility(EVisibility::HitTestInvisible)
+					.Color(TileWidget, &SLoudnessMetricTile::GetOverlayColor)
 				]);
 
 			return TileWidget;
@@ -614,7 +668,8 @@ namespace AudioWidgetsCore
 				+ SOverlay::Slot()
 				[
 					SNew(SColorBlock)
-						.Color(TileWidget, &SLoudnessMetricTile::GetOverlayColor)
+					.Visibility(EVisibility::HitTestInvisible)
+					.Color(TileWidget, &SLoudnessMetricTile::GetOverlayColor)
 				]);
 
 			return TileWidget;
@@ -902,7 +957,10 @@ namespace AudioWidgetsCore
 			.ScrollbarVisibility(EVisibility::Collapsed)
 			.OnMouseButtonClick_Lambda([](FLoudnessMetricRef InItem)
 			{
-				InItem->OnClicked.ExecuteIfBound();
+				if (InItem->bHoldMaxForMeter.Get())
+				{
+					InItem->OnClicked.ExecuteIfBound();
+				}
 			});
 
 		MeterTileView->SetItemHeight(TAttribute<float>::CreateLambda([&TileView = *MeterTileView]()
@@ -1006,13 +1064,16 @@ namespace AudioWidgetsCore
 							.Visibility(GetNumericValuesPanelVisibility)
 							.OnGenerateTile_Static(&MakeNumericValueTileWidget)
 							.ListItemsSource(ValuesCollectionView->GetVisibleItems())
-							.ItemHeight(60.0f)
-							.ItemWidth(60.0f)
+							.ItemHeight(82.0f)
+							.ItemWidth(68.0f)
 							.ItemAlignment(EListItemAlignment::CenterAligned)
 							.SelectionMode(ESelectionMode::Single)
 							.OnMouseButtonClick_Lambda([](FLoudnessMetricRef InItem)
 							{
-								InItem->OnClicked.ExecuteIfBound();
+								if (InItem->bHoldMaxForValue.Get())
+								{
+									InItem->OnClicked.ExecuteIfBound();
+								}
 							})
 					]
 					+ SVerticalBox::Slot()

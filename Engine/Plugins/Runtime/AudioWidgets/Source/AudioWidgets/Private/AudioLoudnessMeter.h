@@ -37,6 +37,13 @@ namespace AudioWidgets
 		// End IAudioAnalyzerRackUnit overrides.
 
 	private:
+		struct FLoudnessMeterMaxResults
+		{
+			float ShortTermLoudness = MIN_VOLUME_DECIBELS;
+			float MomentaryLoudness = MIN_VOLUME_DECIBELS;
+			float TruePeakDb        = MIN_VOLUME_DECIBELS;
+		};
+
 		static TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params);
 
 		void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus);
@@ -84,6 +91,9 @@ namespace AudioWidgets
 
 		/** Most recent results from the true peak analyzer. */
 		TOptional<FMeterResults> LatestTruePeakResults;
+
+		/** Loudness meter max results (only for short term loudness, momentary loudness and true peak). */
+		FLoudnessMeterMaxResults LoudnessMeterMaxResults;
 
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 

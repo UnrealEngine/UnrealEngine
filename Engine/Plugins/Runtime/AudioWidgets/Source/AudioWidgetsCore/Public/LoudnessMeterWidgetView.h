@@ -32,11 +32,18 @@ namespace AudioWidgetsCore
 			FText DisplayName;
 			TAttribute<EAudioMeterMetric> MeterMetric;
 			TAttribute<TOptional<float>> Value;
+			TAttribute<TOptional<float>> MaxValue;
 			TAttribute<TOptional<FFloatInterval>> Range;
 			TAttribute<bool> bShowValue = false;
 			TAttribute<bool> bShowMeter = false;
+			TAttribute<bool> bHoldMaxForValue = false;
+			TAttribute<bool> bHoldMaxForMeter = false;
 			FSimpleDelegate OnShowValueToggleRequested;
 			FSimpleDelegate OnShowMeterToggleRequested;
+			FSimpleDelegate OnShowValueToggleFromDragDropRequested;
+			FSimpleDelegate OnShowMeterToggleFromDragDropRequested;
+			FSimpleDelegate OnHoldMaxForValueToggleRequested;
+			FSimpleDelegate OnHoldMaxForMeterToggleRequested;
 			TAttribute<FLinearColor> Color = GetDefaultMeterColor();
 			FOnLinearColorValueChanged OnColorChanged;
 			FOnWindowClosed OnColorPickerWindowClosed;

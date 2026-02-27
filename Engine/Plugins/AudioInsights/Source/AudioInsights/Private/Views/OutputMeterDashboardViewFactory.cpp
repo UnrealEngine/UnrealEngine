@@ -122,7 +122,7 @@ namespace UE::Audio::Insights
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, LongTermLoudness),
 				.DisplayName = LOCTEXT("LongTermLoudnessDisplayName", "Long Term"),
 				.MeterMetric = EAudioMeterMetric::Loudness,
-				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LongTermLoudness; }),
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LoudnessMeterResults.LongTermLoudness; }),
 				.bShowValue = true,
 				.bShowMeter = false,
 			},
@@ -130,23 +130,31 @@ namespace UE::Audio::Insights
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, ShortTermLoudness),
 				.DisplayName = LOCTEXT("ShortTermLoudnessDisplayName", "Short Term"),
 				.MeterMetric = EAudioMeterMetric::Loudness,
-				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return ShortTermLoudness; }),
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LoudnessMeterResults.ShortTermLoudness; }),
+				.MaxValue = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LoudnessMeterMaxResults.ShortTermLoudness; }),
 				.bShowValue = false,
 				.bShowMeter = true,
+				.bHoldMaxForValue = false,
+				.bHoldMaxForMeter = false,
+				.OnClicked = FSimpleDelegate::CreateSPLambda(this, [this]() { LoudnessMeterMaxResults.ShortTermLoudness = MIN_VOLUME_DECIBELS; }),
 			},
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, MomentaryLoudness),
 				.DisplayName = LOCTEXT("MomentaryLoudnessDisplayName", "Momentary"),
 				.MeterMetric = EAudioMeterMetric::Loudness,
-				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return MomentaryLoudness; }),
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LoudnessMeterResults.MomentaryLoudness; }),
+				.MaxValue = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LoudnessMeterMaxResults.MomentaryLoudness; }),
 				.bShowValue = false,
 				.bShowMeter = true,
+				.bHoldMaxForValue = false,
+				.bHoldMaxForMeter = false,
+				.OnClicked = FSimpleDelegate::CreateSPLambda(this, [this]() { LoudnessMeterMaxResults.MomentaryLoudness = MIN_VOLUME_DECIBELS; }),
 			},
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, LoudnessRange),
 				.DisplayName = LOCTEXT("LoudnessRangeDisplayName", "Range"),
 				.MeterMetric = EAudioMeterMetric::Loudness,
-				.Range = TAttribute<TOptional<FFloatInterval>>::CreateSPLambda(this, [this]() { return FFloatInterval{ LoudnessRangeLowerBound, LoudnessRangeUpperBound }; }),
+				.Range = TAttribute<TOptional<FFloatInterval>>::CreateSPLambda(this, [this]() { return FFloatInterval{ LoudnessMeterResults.LoudnessRangeLowerBound, LoudnessMeterResults.LoudnessRangeUpperBound }; }),
 				.bShowValue = true,
 				.bShowMeter = false,
 			},
@@ -154,11 +162,13 @@ namespace UE::Audio::Insights
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, TruePeak),
 				.DisplayName = LOCTEXT("TruePeakDisplayName", "True Peak"),
 				.MeterMetric = EAudioMeterMetric::Decibels,
-				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]()
-				{
-					return TruePeakMaxValueDb;
-				}),
-				.OnClicked = FSimpleDelegate::CreateSPLambda(this, [this]() { TruePeakMaxValueDb = MIN_VOLUME_DECIBELS; })
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LoudnessMeterResults.TruePeakDb; }),
+				.MaxValue = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return LoudnessMeterMaxResults.TruePeakDb; }),
+				.bShowValue = true,
+				.bShowMeter = false,
+				.bHoldMaxForValue = true,
+				.bHoldMaxForMeter = true,
+				.OnClicked = FSimpleDelegate::CreateSPLambda(this, [this]() { LoudnessMeterMaxResults.TruePeakDb = MIN_VOLUME_DECIBELS; })
 			}
 		};
 
@@ -176,7 +186,22 @@ namespace UE::Audio::Insights
 				LoudnessMetric.OnShowValueToggleRequested.BindLambda([this, DisplayOptionsProperty]()
 				{
 					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
-					DisplayOptions->bShowValue = (!DisplayOptions->bShowValue) ? true : false;
+					DisplayOptions->bShowValue = !DisplayOptions->bShowValue;
+
+					LoudnessMeterWidgetView.RefreshVisibleLoudnessMetrics();
+				});
+
+				LoudnessMetric.OnShowValueToggleFromDragDropRequested.BindLambda([this, DisplayOptionsProperty]()
+				{
+					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					DisplayOptions->bShowValue = !DisplayOptions->bShowValue;
+
+					if (DisplayOptions->bShowValue)
+					{
+						DisplayOptions->bHoldMaxForValue = DisplayOptions->bHoldMaxForMeter;
+					}
+
+					LoudnessMeterWidgetView.RefreshVisibleLoudnessMetrics();
 				});
 
 				// Show Meter
@@ -189,7 +214,48 @@ namespace UE::Audio::Insights
 				LoudnessMetric.OnShowMeterToggleRequested.BindLambda([this, DisplayOptionsProperty]()
 				{
 					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
-					DisplayOptions->bShowMeter = (!DisplayOptions->bShowMeter) ? true : false;
+					DisplayOptions->bShowMeter = !DisplayOptions->bShowMeter;
+
+					LoudnessMeterWidgetView.RefreshVisibleLoudnessMetrics();
+				});
+
+				LoudnessMetric.OnShowMeterToggleFromDragDropRequested.BindLambda([this, DisplayOptionsProperty]()
+				{
+					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					DisplayOptions->bShowMeter = !DisplayOptions->bShowMeter;
+
+					if (DisplayOptions->bShowMeter)
+					{
+						DisplayOptions->bHoldMaxForMeter = DisplayOptions->bHoldMaxForValue;
+					}
+
+					LoudnessMeterWidgetView.RefreshVisibleLoudnessMetrics();
+				});
+
+				// Hold Max for Value
+				LoudnessMetric.bHoldMaxForValue.BindLambda([this, DisplayOptionsProperty]()
+				{
+					const FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					return DisplayOptions->bHoldMaxForValue;
+				});
+
+				LoudnessMetric.OnHoldMaxForValueToggleRequested.BindLambda([this, DisplayOptionsProperty, LoudnessMetricName = LoudnessMetric.Name]()
+				{
+					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					DisplayOptions->bHoldMaxForValue = !DisplayOptions->bHoldMaxForValue;
+				});
+
+				// Hold Max for Meter
+				LoudnessMetric.bHoldMaxForMeter.BindLambda([this, DisplayOptionsProperty]()
+				{
+					const FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					return DisplayOptions->bHoldMaxForMeter;
+				});
+
+				LoudnessMetric.OnHoldMaxForMeterToggleRequested.BindLambda([this, DisplayOptionsProperty, LoudnessMetricName = LoudnessMetric.Name]()
+				{
+					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					DisplayOptions->bHoldMaxForMeter = !DisplayOptions->bHoldMaxForMeter;
 				});
 
 				// Color
@@ -332,12 +398,16 @@ namespace UE::Audio::Insights
 		if (!DataViewEntries.IsEmpty())
 		{
 			const FOutputMeterDashboardEntry& OutputMeterEntry = FOutputMeterDashboardViewFactoryPrivate::CastEntry(*DataViewEntries[0].Get());
-			TruePeakMaxValueDb = FMath::Max<float>(TruePeakMaxValueDb, OutputMeterEntry.TruePeakMaxValueDb);
-			LongTermLoudness  = OutputMeterEntry.LongTermLoudness;
-			ShortTermLoudness = OutputMeterEntry.ShortTermLoudness;
-			MomentaryLoudness = OutputMeterEntry.MomentaryLoudness;
-			LoudnessRangeLowerBound = OutputMeterEntry.LoudnessRangeLowerBound;
-			LoudnessRangeUpperBound = OutputMeterEntry.LoudnessRangeUpperBound;
+			LoudnessMeterResults.LongTermLoudness  = OutputMeterEntry.LongTermLoudness;
+			LoudnessMeterResults.ShortTermLoudness = OutputMeterEntry.ShortTermLoudness;
+			LoudnessMeterResults.MomentaryLoudness = OutputMeterEntry.MomentaryLoudness;
+			LoudnessMeterResults.LoudnessRangeLowerBound = OutputMeterEntry.LoudnessRangeLowerBound;
+			LoudnessMeterResults.LoudnessRangeUpperBound = OutputMeterEntry.LoudnessRangeUpperBound;
+			LoudnessMeterResults.TruePeakDb = OutputMeterEntry.TruePeakMaxValueDb;
+
+			LoudnessMeterMaxResults.ShortTermLoudness = FMath::Max<float>(LoudnessMeterMaxResults.ShortTermLoudness, LoudnessMeterResults.ShortTermLoudness);
+			LoudnessMeterMaxResults.MomentaryLoudness = FMath::Max<float>(LoudnessMeterMaxResults.MomentaryLoudness, LoudnessMeterResults.MomentaryLoudness);
+			LoudnessMeterMaxResults.TruePeakDb        = FMath::Max<float>(LoudnessMeterMaxResults.TruePeakDb, LoudnessMeterResults.TruePeakDb);
 		}
 	}
 

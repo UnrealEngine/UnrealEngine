@@ -17,6 +17,12 @@ struct FLoudnessMeterDisplayOptions
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	bool bShowMeter = false;
 
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter) 
+	bool bHoldMaxForValue = false;
+
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
+	bool bHoldMaxForMeter = false;
+
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	FLinearColor Color = FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.5f);
 };
@@ -57,7 +63,7 @@ struct FLoudnessMeterSettings
 	FLoudnessMeterDisplayOptions LoudnessRange = { .bShowValue = true, .bShowMeter = false };
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
-	FLoudnessMeterDisplayOptions TruePeak = { .bShowValue = true, .bShowMeter = false };
+	FLoudnessMeterDisplayOptions TruePeak = { .bShowValue = true, .bShowMeter = false, .bHoldMaxForValue = true, .bHoldMaxForMeter = true };
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "0", ClampMax = "119", UIMin = "0", UIMax = "119"))
 	uint64 ValuesOrderingPermutation = 0; // Max == 5! - 1

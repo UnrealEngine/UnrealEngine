@@ -23,6 +23,25 @@ namespace UE::Audio::Insights
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	private:
+		struct FLoudnessMeterResults
+		{
+			float LongTermLoudness  = MIN_VOLUME_DECIBELS;
+			float ShortTermLoudness = MIN_VOLUME_DECIBELS;
+			float MomentaryLoudness = MIN_VOLUME_DECIBELS;
+			float LoudnessRangeLowerBound = 0.0f;
+			float LoudnessRangeUpperBound = 0.0f;
+
+			float TruePeakDb = MIN_VOLUME_DECIBELS;
+		};
+
+		struct FLoudnessMeterMaxResults
+		{
+			float ShortTermLoudness = MIN_VOLUME_DECIBELS;
+			float MomentaryLoudness = MIN_VOLUME_DECIBELS;
+
+			float TruePeakDb = MIN_VOLUME_DECIBELS;
+		};
+
 		void InitLoudnessMeterWidgetView();
 
 		void UpdateDataViewEntries();
@@ -46,12 +65,8 @@ namespace UE::Audio::Insights
 		AudioWidgetsCore::FLoudnessMeterWidgetView LoudnessMeterWidgetView;
 		bool bIsLoudnessMeterInitialized = false;
 
-		float TruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
-		float LongTermLoudness  = MIN_VOLUME_DECIBELS;
-		float ShortTermLoudness = MIN_VOLUME_DECIBELS;
-		float MomentaryLoudness = MIN_VOLUME_DECIBELS;
-		float LoudnessRangeLowerBound = 0.0f;
-		float LoudnessRangeUpperBound = 0.0f;
+		FLoudnessMeterResults LoudnessMeterResults;
+		FLoudnessMeterMaxResults LoudnessMeterMaxResults;
 	};
 } // namespace UE::Audio::Insights
 
