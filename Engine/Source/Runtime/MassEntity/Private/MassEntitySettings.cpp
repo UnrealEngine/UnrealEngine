@@ -28,7 +28,7 @@ UMassEntitySettings::UMassEntitySettings(const FObjectInitializer& ObjectInitial
 		ProcessingPhasesConfig[i].PhaseName = *UEnum::GetDisplayValueAsText(EMassProcessingPhase(i)).ToString();
 	}
 
-	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UMassEntitySettings::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UMassEntitySettings::OnPostEngineInit);
 
 	// we need to get notified about modules being unloaded (like Game Feature Plugins) so that we can remove
 	// stored CDOs originating from the modules being removed.
@@ -43,7 +43,7 @@ void UMassEntitySettings::PostInitProperties()
 
 void UMassEntitySettings::BeginDestroy()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.RemoveAll(this);
 	Super::BeginDestroy();
 }

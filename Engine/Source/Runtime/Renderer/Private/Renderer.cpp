@@ -165,7 +165,7 @@ void FRendererModule::StartupModule()
 #if RHI_RAYTRACING && WITH_EDITOR
 	if (FApp::CanEverRender() && !FApp::IsUnattended())
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda([]() {
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([]() {
 			// We add this step via the PostEngineInit delegate so that it can run after PostInitRHI has run,
 			// and the rendering thread has been started so that we are able to create RTPSOs.
 			// For now, we only attempt to create the PathTracer RTPSO as it is the most expensive to compile by far.
@@ -177,7 +177,7 @@ void FRendererModule::StartupModule()
 
 	if (FApp::CanEverRender() && !FApp::IsUnattended())
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 		{
 			InitMeshEdgesViewExtension();
 			InitSkinnedMeshDebugViewExtension();

@@ -43,7 +43,7 @@ void FSandboxEditingModule::StartupModule()
 	FBrowserCommands::Register();
 	FFileStateCommands::Register();
 	
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]
 	{
 		if (FSlateApplication::IsInitialized() && GIsEditor)
 		{

@@ -485,8 +485,8 @@ public:
 			}
 			else
 			{
-				FCoreDelegates::OnPostEngineInit.AddStatic(&FSequencerCommands::Register);
-				FCoreDelegates::OnPostEngineInit.AddRaw(this, &FSequencerModule::RegisterMenus);
+				FCoreDelegates::GetOnPostEngineInit().AddStatic(&FSequencerCommands::Register);
+				FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSequencerModule::RegisterMenus);
 			}
 			UE::SequencerModule::Private::InitStatCommands();
 

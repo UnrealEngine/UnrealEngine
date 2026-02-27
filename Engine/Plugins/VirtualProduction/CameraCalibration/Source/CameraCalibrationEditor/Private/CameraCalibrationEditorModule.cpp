@@ -162,7 +162,7 @@ void FCameraCalibrationEditorModule::RegisterPlacementModeItems()
 		}
 		else
 		{
-			PostEngineInitHandle_PlacementMode = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterPlaceActors);
+			PostEngineInitHandle_PlacementMode = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterPlaceActors);
 		}
 	}
 }
@@ -200,7 +200,7 @@ void FCameraCalibrationEditorModule::RegisterCharucoBoardTextureGenerator()
 		}
 		else
 		{
-			PostEngineInitHandle_CharucoGenerator = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterGenerator);
+			PostEngineInitHandle_CharucoGenerator = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterGenerator);
 		}
 	}
 }
@@ -234,7 +234,7 @@ void FCameraCalibrationEditorModule::RegisterOverlayMaterials()
 		}
 		else
 		{
-			PostEngineInitHandle_OverlayMaterials = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterOverlays);
+			PostEngineInitHandle_OverlayMaterials = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterOverlays);
 		}
 	}
 }
@@ -270,22 +270,22 @@ void FCameraCalibrationEditorModule::ShutdownModule()
 
 	if (PostEngineInitHandle.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 	}
 	
 	if (PostEngineInitHandle_PlacementMode.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle_PlacementMode);
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle_PlacementMode);
 	}
 	
 	if (PostEngineInitHandle_OverlayMaterials.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle_OverlayMaterials);
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle_OverlayMaterials);
 	}
 	
 	if (PostEngineInitHandle_CharucoGenerator.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle_CharucoGenerator);
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle_CharucoGenerator);
 	}
 
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>("CurveEditor"))

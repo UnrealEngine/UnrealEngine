@@ -200,7 +200,7 @@ void FAnimNextEditorModule::StartupModule()
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
 	// Temp register asset previews while we still use the UUAFAssetPreviewFactorySubsystem
-	FCoreDelegates::OnPostEngineInit.AddLambda([]()
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 	{
 		if (GEditor)
 		{

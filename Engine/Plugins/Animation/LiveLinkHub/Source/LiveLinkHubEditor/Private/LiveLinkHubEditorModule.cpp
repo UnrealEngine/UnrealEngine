@@ -29,14 +29,14 @@ DECLARE_LOG_CATEGORY_CLASS(LogLiveLinkHubEditor, Log, Log)
 
 void FLiveLinkHubEditorModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHubEditorModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLiveLinkHubEditorModule::OnPostEngineInit);
 }
 
 void FLiveLinkHubEditorModule::ShutdownModule()
 {
 	UToolMenus::UnregisterOwner(this);
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	if (!IsRunningCommandlet() && CVarLiveLinkHubEnableStatusBar.GetValueOnAnyThread()) 
 	{	
 		UnregisterLiveLinkHubStatusBar();

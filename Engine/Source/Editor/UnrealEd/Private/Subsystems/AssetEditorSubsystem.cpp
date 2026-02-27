@@ -81,7 +81,7 @@ void UAssetEditorSubsystem::Deinitialize()
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
 	GEditor->OnEditorClose().RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	SMInstanceElementDataUtil::OnSMInstanceElementsEnabledChanged().RemoveAll(this);
 
 	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))

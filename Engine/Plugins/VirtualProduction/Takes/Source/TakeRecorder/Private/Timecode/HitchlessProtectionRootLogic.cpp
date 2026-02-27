@@ -18,13 +18,13 @@ FHitchlessProtectionRootLogic::FHitchlessProtectionRootLogic()
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FHitchlessProtectionRootLogic::SetupTakeRecorderDelegates);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FHitchlessProtectionRootLogic::SetupTakeRecorderDelegates);
 	}
 }
 
 FHitchlessProtectionRootLogic::~FHitchlessProtectionRootLogic()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine ? GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>() : nullptr)
 	{

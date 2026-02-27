@@ -160,7 +160,7 @@ void FAvaMediaModule::StartupModule()
 				ECVF_Default
 				));
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvaMediaModule::PostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvaMediaModule::PostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FAvaMediaModule::EnginePreExit);
 #if WITH_EDITOR
 	FEditorDelegates::PrePIEEnded.AddRaw(this, &FAvaMediaModule::PrePIEEnded);
@@ -195,7 +195,7 @@ void FAvaMediaModule::ShutdownModule()
 {
 	StopAllServices();
 	
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 #if WITH_EDITOR
 	FEditorDelegates::PrePIEEnded.RemoveAll(this);

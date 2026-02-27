@@ -68,7 +68,7 @@ FDiscoveryResponder::FDiscoveryResponder()
 
 	MessageEndpoint->Subscribe<FDiscoveryRequest>();
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDiscoveryResponder::StartDiscoveryResponder);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDiscoveryResponder::StartDiscoveryResponder);
 }
 
 FDiscoveryResponder::~FDiscoveryResponder()

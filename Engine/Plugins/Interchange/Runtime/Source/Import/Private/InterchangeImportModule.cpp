@@ -169,7 +169,7 @@ void FInterchangeImportModule::StartupModule()
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
 	}
 
 	UInterchangeManager::SetInterchangeImportEnabled(true);

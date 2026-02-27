@@ -12,7 +12,7 @@ void FGizmoEdModeModule::OnPostEngineInit()
 
 void FGizmoEdModeModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGizmoEdModeModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGizmoEdModeModule::OnPostEngineInit);
 }
 
 void FGizmoEdModeModule::ShutdownModule()

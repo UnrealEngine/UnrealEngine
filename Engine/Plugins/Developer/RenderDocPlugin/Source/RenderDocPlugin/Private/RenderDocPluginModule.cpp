@@ -327,7 +327,7 @@ void FRenderDocPluginModule::StartupModule()
 	);
 #endif // WITH_EDITOR
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FRenderDocPluginModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FRenderDocPluginModule::OnPostEngineInit);
 
 	UE_LOG(RenderDocPlugin, Log, TEXT("RenderDoc plugin is ready!"));
 #endif // !UE_BUILD_SHIPPING

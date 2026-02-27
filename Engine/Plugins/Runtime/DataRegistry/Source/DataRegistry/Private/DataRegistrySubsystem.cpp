@@ -996,7 +996,7 @@ void UDataRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 
 	// This should always happen before PostEngineInit
-	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UDataRegistrySubsystem::PostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UDataRegistrySubsystem::PostEngineInit);
 
 #if WITH_EDITOR
 	if (GIsEditor)

@@ -18,14 +18,14 @@
 
 void FAvalancheEffectorsEditorModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvalancheEffectorsEditorModule::PostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvalancheEffectorsEditorModule::PostEngineInit);
 
 	RegisterOutlinerItems();
 }
 
 void FAvalancheEffectorsEditorModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	FAvaEffectorsEditorCommands::Unregister();
 

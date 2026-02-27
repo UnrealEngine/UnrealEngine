@@ -18,7 +18,7 @@ void FUVEditorToolsEditorOnlyModule::StartupModule()
 {
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FUVEditorToolsEditorOnlyModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FUVEditorToolsEditorOnlyModule::OnPostEngineInit);
 
 }
 
@@ -28,7 +28,7 @@ void FUVEditorToolsEditorOnlyModule::ShutdownModule()
 	// we call this function before unloading the module.
 
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	// Unregister customizations
 	FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");

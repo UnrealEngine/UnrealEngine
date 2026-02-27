@@ -14,7 +14,7 @@ namespace UE::ConcertInsightsClient
 {
 	void FConcertInsightsClientModule::StartupModule()
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FConcertInsightsClientModule::PostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FConcertInsightsClientModule::PostEngineInit);
 	}
 
 	void FConcertInsightsClientModule::ShutdownModule()

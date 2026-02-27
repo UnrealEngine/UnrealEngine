@@ -141,7 +141,7 @@ public:
 			UMediaSource::RegisterSpawnFromFileExtension(Ext, SpawnDelegate);
 		}
 
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FImgMediaModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FImgMediaModule::OnPostEngineInit);
 		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FImgMediaModule::OnEnginePreExit);
 
 		ConsoleCmds.Add(IConsoleManager::Get().RegisterConsoleCommand(
@@ -170,7 +170,7 @@ public:
 		GlobalCache.Reset();
 
 		FCoreDelegates::OnEnginePreExit.RemoveAll(this);
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 #if USE_IMGMEDIA_DEALLOC_POOL
 		ImgMediaThreadPool.Reset();

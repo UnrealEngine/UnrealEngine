@@ -21,7 +21,7 @@ public:
 	{
 		if (FApp::CanEverRender())
 		{
-			FCoreDelegates::OnPostEngineInit.AddLambda([]()
+			FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 				{
 					const ERHIInterfaceType RHIType = GDynamicRHI ? RHIGetInterfaceType() : ERHIInterfaceType::Hidden;
 					if (RHIType == ERHIInterfaceType::D3D12 || RHIType == ERHIInterfaceType::D3D11)

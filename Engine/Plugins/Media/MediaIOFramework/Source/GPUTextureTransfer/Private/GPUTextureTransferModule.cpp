@@ -84,7 +84,7 @@ void FGPUTextureTransferModule::StartupModule()
 	}
 
 	// Defer the following since the module is loaded too early for this call to succeed.
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]() 
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]() 
 	{
 		// Cache this information since GetGPUDriverInfo has to be called on game thread because of a call to GetValueOnGameThread.
 		CachedDriverInfo = FPlatformMisc::GetGPUDriverInfo(GRHIAdapterName);

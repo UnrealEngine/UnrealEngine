@@ -266,7 +266,7 @@ namespace UE
 				}
 				else
 				{
-					FCoreDelegates::OnPostEngineInit.AddLambda([this] { this->Init(); });
+					FCoreDelegates::GetOnPostEngineInit().AddLambda([this] { this->Init(); });
 				}
 			}
 

@@ -27,7 +27,7 @@ void FInterchangeOpenUSDEditorModule::StartupModule()
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
 	}
 }
 void FInterchangeOpenUSDEditorModule::ShutdownModule()

@@ -130,7 +130,7 @@ void FCameraCalibrationCoreEditorModule::RegisterPlacementModeItems()
 		}
 		else
 		{
-			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterPlaceActors);
+			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterPlaceActors);
 		}
 	}
 }

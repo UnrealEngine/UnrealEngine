@@ -1573,7 +1573,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UMetaSoundAssetSubsystem::Initialize(FSubsystemCollectionBase& InCollection)
 {
-	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UMetaSoundAssetSubsystem::PostEngineInitInternal);
+	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UMetaSoundAssetSubsystem::PostEngineInitInternal);
 }
 
 void UMetaSoundAssetSubsystem::PostEngineInitInternal()

@@ -174,7 +174,7 @@ void FPixWinPluginModule::StartupModule()
 			TEXT("Captures the rendering commands of the next frame."),
 			FConsoleCommandDelegate::CreateRaw(this, &FPixWinPluginModule::CaptureFrame));
 
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPixWinPluginModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPixWinPluginModule::OnPostEngineInit);
 
 		UE_LOG(PixWinPlugin, Log, TEXT("PIX capture plugin is ready!"));
 	}

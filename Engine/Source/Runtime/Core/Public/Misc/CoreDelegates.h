@@ -234,6 +234,10 @@ public:
 	static CORE_API FSimpleMulticastDelegate OnOutputDevicesInit;
 
 	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
+	static CORE_API FSimpleMulticastDelegate& GetOnPostEngineInit();
+
+	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
+	UE_DEPRECATED(5.8, "OnPostEngineInit has been deprecated. Please use GetOnPostEngineInit() instead.")
 	static CORE_API FSimpleMulticastDelegate OnPostEngineInit;
 
 	// Called after all modules have been loaded for all phases

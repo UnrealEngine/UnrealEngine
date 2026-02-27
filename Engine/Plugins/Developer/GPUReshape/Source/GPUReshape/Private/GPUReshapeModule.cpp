@@ -63,7 +63,7 @@ void FGPUReshapeModule::StartupModule()
 	);
 
 	// Post extension install
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGPUReshapeModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGPUReshapeModule::OnPostEngineInit);
 
 	bBackendInitialized = true;
 	UE_LOG(LogGPUReshape, Log, TEXT("Initialized"));

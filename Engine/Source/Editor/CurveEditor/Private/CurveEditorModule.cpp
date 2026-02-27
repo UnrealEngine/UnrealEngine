@@ -33,7 +33,7 @@ public:
 			}
 			else
 			{
-				FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCurveEditorModule::RegisterCommands);
+				FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCurveEditorModule::RegisterCommands);
 			}
 		}
 

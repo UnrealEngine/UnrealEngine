@@ -10,7 +10,7 @@
 
 void FModelingComponentsModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FModelingComponentsModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FModelingComponentsModule::OnPostEngineInit);
 
 	// Ensure that the GeometryFramework module is loaded so that UBaseDynamicMeshComponent materials are configured
 	FModuleManager::Get().LoadModule(TEXT("GeometryFramework"));
@@ -33,7 +33,7 @@ void FModelingComponentsModule::OnPostEngineInit()
 
 void FModelingComponentsModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 #undef LOCTEXT_NAMESPACE

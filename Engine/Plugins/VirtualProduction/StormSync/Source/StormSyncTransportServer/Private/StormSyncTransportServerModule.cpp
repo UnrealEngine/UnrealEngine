@@ -31,7 +31,7 @@ void FStormSyncTransportServerModule::StartupModule()
 	RegisterConsoleCommands();
 
 	// Register for engine initialization completed so we can broadcast presence over the network and start heartbeats
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStormSyncTransportServerModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStormSyncTransportServerModule::OnPostEngineInit);
 
 	IStormSyncTransportCoreModule::Get().OnGetCurrentTcpServerEndpointAddress().BindRaw(this, &FStormSyncTransportServerModule::GetCurrentTcpServerEndpointAddress);
 	IStormSyncTransportCoreModule::Get().OnGetServerEndpointMessageAddress().BindRaw(this, &FStormSyncTransportServerModule::GetServerEndpointMessageAddressId);
@@ -45,7 +45,7 @@ void FStormSyncTransportServerModule::ShutdownModule()
 		IStormSyncTransportCoreModule::Get().OnGetServerEndpointMessageAddress().Unbind();
 	}
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	if (ServerEndpoint.IsValid())
 	{

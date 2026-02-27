@@ -61,7 +61,7 @@ void FMediaPlateEditorModule::StartupModule()
 		OutExtensions.Add(SNew(SMediaPlateEditorMaterial, InMaterialItemView, InCurrentComponent));
 	});
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMediaPlateEditorModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMediaPlateEditorModule::OnPostEngineInit);
 }
 
 void FMediaPlateEditorModule::ShutdownModule()
@@ -228,7 +228,7 @@ void FMediaPlateEditorModule::RegisterPlacementModeItems()
 		}
 		else
 		{
-			FCoreDelegates::OnPostEngineInit.AddLambda(RegisterPlaceActors);
+			FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterPlaceActors);
 		}
 	}
 }

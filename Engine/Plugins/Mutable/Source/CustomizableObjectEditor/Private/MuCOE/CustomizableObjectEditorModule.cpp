@@ -297,7 +297,7 @@ void FCustomizableObjectEditorModule::StartupModule()
 	PropertyModule.NotifyCustomizationModuleChanged();
 
 	// Register factory
-	FCoreDelegates::OnPostEngineInit.AddRaw(this,&FCustomizableObjectEditorModule::RegisterFactory);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this,&FCustomizableObjectEditorModule::RegisterFactory);
 
 	// Additional UI style
 	FCustomizableObjectEditorStyle::Initialize();
@@ -346,7 +346,7 @@ void FCustomizableObjectEditorModule::ShutdownModule()
 	CustomizableObjectEditor_ToolBarExtensibilityManager.Reset();
 	CustomizableObjectEditor_MenuExtensibilityManager.Reset();
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	FCustomizableObjectEditorStyle::Shutdown();
 }

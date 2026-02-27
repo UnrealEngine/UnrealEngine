@@ -32,13 +32,13 @@ namespace UE::AvaEditor::Private
 FAvaViewportCameraHistory::FAvaViewportCameraHistory()
 {
 	FEditorDelegates::OnMapOpened.AddRaw(this, &FAvaViewportCameraHistory::MapOpened);
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvaViewportCameraHistory::PostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvaViewportCameraHistory::PostEngineInit);
 }
 
 FAvaViewportCameraHistory::~FAvaViewportCameraHistory()
 {
 	FEditorDelegates::OnMapOpened.RemoveAll(this);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	
 	UnbindCommands();
 }
