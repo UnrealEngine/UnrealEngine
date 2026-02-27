@@ -39,20 +39,32 @@ class FMemTagTableTreeNode : public FTableTreeNode
 
 public:
 	/** Initialization constructor for a table record node. */
-	explicit FMemTagTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const TCHAR* InTagFullName, bool IsGroup)
-		: FTableTreeNode(InName, InParentTable, InRowIndex, IsGroup)
+	explicit FMemTagTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const TCHAR* InTagFullName, const TCHAR* InName, bool IsGroup)
+		: FTableTreeNode(InParentTable, InRowIndex, IsGroup)
+		, DisplayName(FText::FromString(InName))
 		, TagFullName(InTagFullName)
 	{
 	}
 
 	/** Initialization constructor for the group node. */
-	explicit FMemTagTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const TCHAR* InTagFullName)
-		: FTableTreeNode(InName, InParentTable)
+	explicit FMemTagTableTreeNode(TWeakPtr<FTable> InParentTable, const TCHAR* InTagFullName, const TCHAR* InName)
+		: FTableTreeNode(InParentTable)
+		, DisplayName(FText::FromString(InName))
 		, TagFullName(InTagFullName)
 	{
 	}
 
 	virtual ~FMemTagTableTreeNode() = default;
+
+	virtual const FText GetDisplayName() const override
+	{
+		return DisplayName;
+	}
+
+	virtual const FText GetTooltipText() const
+	{
+		return FText::FromString(TagFullName);
+	}
 
 	virtual FLinearColor GetIconColor() const override
 	{
@@ -77,6 +89,7 @@ private:
 	void UpdateLLMSize() const;
 
 private:
+	FText DisplayName;
 	const TCHAR* TagFullName = nullptr;
 	mutable int64 LLMSize = INT64_MAX;
 };
