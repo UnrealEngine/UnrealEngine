@@ -106,7 +106,7 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("Material purpose")))
+			.Text(FText::FromString(TEXT("Material Purpose")))
 			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 			.ToolTipText(MaterialPurposeProperty->GetToolTipText())
 		]
