@@ -115,7 +115,7 @@ void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 						+ SSegmentedControl<EPVExportType>::Slot(EPVExportType::Batch)
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
-						.ToolTip(LOCTEXT("PVExportTypeAllLabel", "Batch export all output nodes"))
+						.ToolTip(LOCTEXT("PVExportTypeBatchLabel", "Batch export all output nodes"))
 						[
 							SNew(STextBlock)
 							.Text(LOCTEXT("PVBatchExportLabel", "Batch"))
@@ -123,10 +123,10 @@ void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 						+ SSegmentedControl<EPVExportType>::Slot(EPVExportType::Selected)
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
-						.ToolTip(LOCTEXT("PVExportTypeAllLabel", "Export only selected output nodes in the graph"))
+						.ToolTip(LOCTEXT("PVExportTypeSelectedLabel", "Export only selected output nodes in the graph"))
 						[
 							SNew(STextBlock)
-							.Text(LOCTEXT("PVSelectionExportLabel", "Selected"))
+							.Text(LOCTEXT("PVSelectedExportLabel", "Selected"))
 						]
 					]
 					+ SVerticalBox::Slot()
