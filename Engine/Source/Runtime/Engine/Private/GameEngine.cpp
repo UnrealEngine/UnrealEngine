@@ -525,7 +525,31 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	FFormatNamedArguments Args;
 	Args.Add( TEXT("GameName"), FText::FromString( FApp::GetProjectName() ) );
 	Args.Add( TEXT("PlatformArchitecture"), PlatformBits );
-	Args.Add( TEXT("RHIName"), FText::FromName( LegacyShaderPlatformToShaderFormat( GMaxRHIShaderPlatform ) ) );
+
+	FText RHIName = FText::FromName(LegacyShaderPlatformToShaderFormat( GMaxRHIShaderPlatform ));
+#if WITH_EDITOR
+	FString ShaderPlatformName;
+	// If we are overriding the ShaderPlatform, update the RHIName
+	if (FParse::Value(FCommandLine::Get(), TEXT("OverrideSP="), ShaderPlatformName) && !ShaderPlatformName.IsEmpty())
+	{
+		EShaderPlatform OverrideShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(*ShaderPlatformName);
+		if (OverrideShaderPlatform != SP_NumPlatforms)
+		{
+			if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(OverrideShaderPlatform))
+			{
+				FString DeviceProfileName;
+				FString FriendlyDeviceProfilePreviewName = FDataDrivenShaderPlatformInfo::GetFriendlyName(OverrideShaderPlatform).ToString();
+				// If we are overriding the DeviceProfile, append the DP name to the RHIName.
+				if(FParse::Value(FCommandLine::Get(), TEXT("dp.Override="), DeviceProfileName))
+				{
+					FriendlyDeviceProfilePreviewName += TEXT(" DeviceProfile:") + DeviceProfileName;
+				}
+				RHIName = FText::FromName(FName(FriendlyDeviceProfilePreviewName));
+			}
+		}
+	}
+#endif
+	Args.Add( TEXT("RHIName"), RHIName);
 	Args.Add( TEXT("BuildConfiguration"), FText::FromString(LexToString(FApp::GetBuildConfiguration()) ) );
 
 	/************************************************************************/
