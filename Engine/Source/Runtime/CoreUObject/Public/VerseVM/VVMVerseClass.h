@@ -345,7 +345,16 @@ public:
 
 	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 
+	static Verse::VClass* GetVerseClass(Verse::FAllocationContext Context, UClass* Class);
+
+	// Locate a shape for Class, which may be a UVerseClass or some other kind of imported UClass.
+	static Verse::VShape* GetShape(Verse::FAllocationContext Context, UClass* Class);
+	// Locate a shape for Class or a superclass. Useful when loading from prefabs that were not reflected to Verse.
+	static Verse::VShape& GetShapeForLoadField(Verse::FAllocationContext Context, UClass* Class);
+
 	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VValue Self = Verse::VValue());
+	AUTORTFM_DISABLE COREUOBJECT_API static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self = Verse::VValue());
+
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #endif
 

@@ -8,11 +8,11 @@
 #include "AutoRTFM.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
-#include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMVerseClass.h"
 
 namespace Verse
 {

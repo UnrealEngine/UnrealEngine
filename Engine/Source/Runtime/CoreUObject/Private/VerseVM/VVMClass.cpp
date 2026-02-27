@@ -356,15 +356,7 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 			FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::None);
 
 			// Exclude properties that will be initialized by the caller.
-			VShape* Shape;
-			if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
-			{
-				Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
-			}
-			else
-			{
-				Shape = GlobalProgram->LookupShape(Context, Class);
-			}
+			VShape* Shape = UVerseClass::GetShape(Context, Class);
 			for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 			{
 				VShape::VEntry& Field = Shape->Fields[InArchetype.Entries[Index].Name];
@@ -626,6 +618,11 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 	{
 		Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
 	}
+	else
+	{
+		Shape = GlobalProgram->LookupShape(Context, Struct);
+	}
+	V_DIE_UNLESS(Shape);
 
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
 
@@ -647,20 +644,25 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeConstructorWrapper(FAlloc
 	UStruct* Struct = GetUETypeChecked<UStruct>();
 
 	VShape* Shape = nullptr;
-	if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+	if (IsStruct())
 	{
-		Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
+		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
+		{
+			Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
+		}
+		else
+		{
+			Shape = GlobalProgram->LookupShape(Context, Struct);
+		}
 	}
-	else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
+	else
 	{
-		Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
+		Shape = UVerseClass::GetShape(Context, CastChecked<UClass>(Struct));
 	}
+	V_DIE_UNLESS(Shape);
 
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, VTrivialType::Singleton.Get(), &VNativeConstructorWrapper::StaticCppClassInfo);
-	if (Shape)
-	{
-		NewEmergentType->CreatedFields.Init(Context, Shape->GetMaxFieldIndex());
-	}
+	NewEmergentType->CreatedFields.Init(Context, Shape->GetMaxFieldIndex());
 
 	NativeConstructorEmergentType.Set(Context, NewEmergentType);
 	return *NewEmergentType;
@@ -675,9 +677,9 @@ VShape* VClass::CreateShapeForUStruct(
 	UVerseClass* VerseClass = Cast<UVerseClass>(Struct);
 
 	VShape* SuperShape = nullptr;
-	if (UVerseClass* SuperClass = Cast<UVerseClass>(Struct->GetSuperStruct()))
+	if (UClass* SuperClass = Cast<UClass>(Struct->GetSuperStruct()))
 	{
-		SuperShape = &SuperClass->Shape.Get(Context).StaticCast<VShape>();
+		SuperShape = UVerseClass::GetShape(Context, SuperClass);
 	}
 
 	TMap<FUtf8StringView, VValue> FunctionsByName;
@@ -1573,13 +1575,12 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 	const VFields& Fields,
 	EValueJSONFormat Format)
 {
-	UVerseClass* VerseClass = CastChecked<UVerseClass>(Object->GetClass());
-	VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
+	VShape* Shape = UVerseClass::GetShape(Context, Object->GetClass());
 	for (auto&& [FieldName, FieldValue, FieldValueDomain, bIsVar] : Fields)
 	{
 		bool bFieldCreated = Wrapper.CreateField(Context, *FieldName);
 		V_DIE_UNLESS(bFieldCreated);
-		const VShape::VEntry* Field = Shape.GetField(*FieldName);
+		const VShape::VEntry* Field = Shape->GetField(*FieldName);
 		V_DIE_UNLESS(Field);
 		// TODO: share this var creation code with the interpreter using uverseclass
 		switch (Field->Type)
@@ -1623,7 +1624,7 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 				return false;
 		}
 	}
-	if (!Construct(Context, Class, Wrapper, &Shape, Format))
+	if (!Construct(Context, Class, Wrapper, Shape, Format))
 	{
 		return false;
 	}

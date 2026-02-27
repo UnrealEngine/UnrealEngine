@@ -4,6 +4,7 @@
 #include "VerseVM/VVMAttribute.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMCustomAttributeHandler.h"
@@ -20,7 +21,7 @@ namespace
 {
 // TODO: Ideally, ICustomAttributeHandler would work with native attribute class objects, rather than CAttributeValue.
 // This would eliminate the need for this conversion, and make custom handlers more strongly typed.
-TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VValue AttributeValue)
+AUTORTFM_DISABLE TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VValue AttributeValue)
 {
 	if (AttributeValue.IsLogic())
 	{
@@ -62,16 +63,15 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 	else if (AttributeValue.IsUObject())
 	{
 		UObject* AttributeUObject = AttributeValue.AsUObject();
-		UVerseClass* AttributeUVerseClass = CastChecked<UVerseClass>(AttributeUObject->GetClass());
-		VClass* Class = AttributeUVerseClass->Class.Get();
-		VShape& Shape = AttributeUVerseClass->Shape.Get(Context).StaticCast<VShape>();
+		VClass* Class = UVerseClass::GetVerseClass(Context, AttributeUObject->GetClass());
+		VShape* Shape = UVerseClass::GetShape(Context, AttributeUObject->GetClass());
 
 		TSharedPtr<CAttributeClassValue> ClassPayload = MakeShared<CAttributeClassValue>();
 		ClassPayload->ClassType = StaticCastSharedPtr<CAttributeTypeValue>(AttributeFromVValue(Context, *Class));
-		for (VShape::FieldsMap::TIterator I = Shape.CreateFieldsIterator(); I; ++I)
+		for (VShape::FieldsMap::TIterator I = Shape->CreateFieldsIterator(); I; ++I)
 		{
 			VUniqueString& Name = *I->Key;
-			FOpResult Result = UVerseClass::LoadField(Context, AttributeUObject, Name);
+			FOpResult Result = UVerseClass::LoadField(Context, AttributeUObject, &I->Value);
 			if (!Result.IsReturn())
 			{
 				continue;
@@ -109,6 +109,8 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 template <typename VerseDefinitionType>
 void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, TArray<FString>& OutErrors, VerseDefinitionType&& VerseDefinition)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	TSharedPtr<CAttributeValue> Payload = AttributeFromVValue(Context, AttributeValue);
 	if (!Payload)
 	{

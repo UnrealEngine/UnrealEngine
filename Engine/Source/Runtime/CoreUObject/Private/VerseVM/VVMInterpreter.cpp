@@ -2804,8 +2804,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else if (UObject* UEObject = Self.ExtractUObject())
 		{
-			UVerseClass* Class = CastChecked<UVerseClass>(UEObject->GetClass());
-			VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
+			VShape& Shape = UVerseClass::GetShapeForLoadField(Context, UEObject->GetClass());
 			const VShape::VEntry* Field = Shape.GetField(FieldName);
 			V_DIE_UNLESS(Field && Field->Type == EFieldType::Constant);
 			Callee = Field->Value.Get();
@@ -3754,14 +3753,14 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			if (Wrapper)
 			{
-				if (UVerseClass* VerseClass = Cast<UVerseClass>(NativeObject->GetClass()))
+				// No need to use GetShapeForLoadField here, because having a Wrapper means
+				// we've constructed the instance from Verse.
+				VShape* Shape = UVerseClass::GetShape(Context, NativeObject->GetClass());
+				int32 FieldIndex = Shape->GetFieldIndex(FieldName);
+				if (VValue Placeholder = Wrapper->LoadField(Context, FieldIndex))
 				{
-					int32 FieldIndex = VerseClass->Shape.Get(Context).StaticCast<VShape>().GetFieldIndex(FieldName);
-					if (VValue Placeholder = Wrapper->LoadField(Context, FieldIndex))
-					{
-						DEF(Op.Dest, Placeholder);
-						return {FOpResult::Return};
-					}
+					DEF(Op.Dest, Placeholder);
+					return {FOpResult::Return};
 				}
 			}
 

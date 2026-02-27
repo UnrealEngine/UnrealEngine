@@ -31,12 +31,8 @@ VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Con
 
 VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Context, VClass& Class, UObject* NativeObject)
 {
-	VShape* Shape = nullptr;
-	if (UVerseClass* VerseClass = Cast<UVerseClass>(NativeObject->GetClass()))
-	{
-		Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
-	}
-	int32 NumFields = Shape ? Shape->GetMaxFieldIndex() : 0;
+	VShape* Shape = UVerseClass::GetShape(Context, NativeObject->GetClass());
+	int32 NumFields = Shape->GetMaxFieldIndex();
 	return *new (Context.AllocateFastCell(offsetof(VNativeConstructorWrapper, Fields) + sizeof(VRestValue) * NumFields)) VNativeConstructorWrapper(Context, Class, NativeObject, Shape, NumFields);
 }
 

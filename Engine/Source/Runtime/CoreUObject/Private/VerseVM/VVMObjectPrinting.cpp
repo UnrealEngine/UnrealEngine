@@ -9,6 +9,7 @@
 #include "UObject/Object.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
+#include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMJson.h"
@@ -236,11 +237,8 @@ void VNativeConstructorWrapper::AppendToStringImpl(FAllocationContext Context, F
 	else if (UObject* Object = NativeObject.Get().ExtractUObject())
 	{
 		Builder << GetFullNameSafe(Object);
-		if (UVerseClass* Class = Cast<UVerseClass>(Object->GetClass()))
-		{
-			Shape = &Class->Shape.Get(Context).StaticCast<Verse::VShape>();
-			Data = Object;
-		}
+		Shape = &UVerseClass::GetShapeForLoadField(Context, Object->GetClass());
+		Data = Object;
 	}
 	Builder << UTF8TEXT("{");
 

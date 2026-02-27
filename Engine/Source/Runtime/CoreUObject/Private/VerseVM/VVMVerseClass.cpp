@@ -37,7 +37,11 @@
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
+#include "VerseVM/Inline/VVMVerseClassInline.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeRef.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -1541,6 +1545,62 @@ void UVerseClass::SetShape(Verse::FAllocationContext Context, Verse::VShape* InS
 		InShape->AddRef(Context);
 	}
 	Shape.Set(Context, *InShape);
+}
+
+Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self)
+{
+	using namespace Verse;
+
+	switch (Field->Type)
+	{
+		case EFieldType::FProperty:
+			return VNativeRef::Get(Context, Object, Field->UProperty);
+		case EFieldType::FPropertyVar:
+			V_RETURN(VNativeRef::New(Context, Object, Field->UProperty));
+		case EFieldType::FVerseProperty:
+		{
+			VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object);
+
+			if (LIKELY(Slot.CanDefQuickly()) && GUObjectArray.IsDisregardForGC(Object))
+			{
+				VValue Placeholder = Slot.Get(Context);
+				Placeholder.AsPlaceholder().AddRef(Context);
+				V_RETURN(Placeholder);
+			}
+
+			V_RETURN(Slot.Get(Context));
+		}
+		case EFieldType::Constant:
+		{
+			VValue FieldValue = Field->Value.Get();
+
+			// Self is passed in as a separate parameter because it may be a placeholder for a partially-constructed
+			// native object.
+			if (Self.IsUninitialized())
+			{
+				Self = Object;
+			}
+
+			// Bind methods and accessors to Self- they are stored without it to enable more shape sharing.
+			// Ignore function which are already bound, which are just fields of function type.
+			if (VFunction* Function = FieldValue.DynamicCast<VFunction>(); Function && !Function->HasSelf())
+			{
+				V_RETURN(Function->Bind(Context, Self));
+			}
+			else if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
+			{
+				V_RETURN(NativeFunction->Bind(Context, Self));
+			}
+			else if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
+			{
+				V_RETURN(VAccessorRef::New(Context, Self, *Accessor));
+			}
+			V_RETURN(FieldValue);
+		}
+		case EFieldType::Offset:
+		default:
+			VERSE_UNREACHABLE();
+	}
 }
 
 void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
