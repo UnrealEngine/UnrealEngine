@@ -202,6 +202,7 @@ void UShallowWaterRiverComponent::PostLoad()
 {
 	Super::PostLoad();	
 
+
 	// ensure all baked textures are virtual for backwards compatibility
 	ConvertToVirtualTextures();
 
@@ -945,7 +946,15 @@ void UShallowWaterRiverComponent::Bake()
 	}
 
 	BakedSim = NewObject<UBakedShallowWaterSimulationComponent>(this, NAME_None, RF_Public);
-	BakedSim->SimulationData = FShallowWaterSimulationGrid(ShallowWaterSimArrayValues, BakedWaterSurfaceTexture, FIntVector2(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY), SystemPos, WorldGridSize);
+	
+	BakedSim->BakedSimulationData = NewObject<UShallowWaterSimulationData>(BakedSim, NAME_None, RF_Public);	
+	BakedSim->BakedSimulationData->ArrayValues = ShallowWaterSimArrayValues;
+	BakedSim->BakedSimulationData->NumCells = FIntVector2(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY);
+	BakedSim->BakedSimulationData->Position = SystemPos;
+	BakedSim->BakedSimulationData->Size = WorldGridSize;
+	BakedSim->BakedSimulationData->BakedTexture = BakedWaterSurfaceTexture;
+
+
 	BakedSim->WaterBodies = AllWaterBodies;	
 		
 	// compute the maximum water height for each convex in each water body simulated by this river
@@ -953,11 +962,11 @@ void UShallowWaterRiverComponent::Bake()
 	TMap<FKConvexElem*, float> ConvexToMaxHeight;
 	for (int32 y = 0; y < BakedWaterSurfaceRT->SizeY; ++y) {
 	for (int32 x = 0; x < BakedWaterSurfaceRT->SizeX; ++x) {
-		FVector WorldPos = BakedSim->SimulationData.IndexToWorld(FIntVector2(x, y));
+		FVector WorldPos = BakedSim->BakedSimulationData->IndexToWorld(FIntVector2(x, y));
 
 		FVector Vel;
 		float Height, Depth;
-		BakedSim->SimulationData.QueryShallowWaterSimulationAtIndex(FIntVector2(x, y), Vel, Height, Depth);
+		BakedSim->BakedSimulationData->QueryShallowWaterSimulationAtIndex(FIntVector2(x, y), Vel, Height, Depth);
 		WorldPos.Z = Height;
 				
 		if (Depth > 1e-5)
@@ -969,29 +978,36 @@ void UShallowWaterRiverComponent::Bake()
 				TArray<UPrimitiveComponent*> CollisionComponents = CurrWaterBodyComponent->GetCollisionComponents();
 				for (UPrimitiveComponent* CurrCollisionComponent : CollisionComponents)
 				{
-					USplineMeshComponent* CurrSplineComponent = StaticCast<USplineMeshComponent*>(CurrCollisionComponent);
-					TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup;
+					USplineMeshComponent* CurrSplineComponent = Cast<USplineMeshComponent>(CurrCollisionComponent);
+					
+					if (CurrSplineComponent)
+					{
+						TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup;
 
-					const FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
+						if (CurrBodySetup)
+						{
+							const FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
 
-					// make sure the collision convex hull vertices are clamped to the min/max water height
-					for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
-					{					
-						const TArray<FVector>& VertexData = ConvexElem.VertexData;		
+							// make sure the collision convex hull vertices are clamped to the min/max water height
+							for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
+							{					
+								const TArray<FVector>& VertexData = ConvexElem.VertexData;		
 
-						// see if the current point is inside the convex projected to the xy plane
-						const FBox CurrBox = ConvexElem.CalcAABB(CurrMeshTransform, FVector(1, 1, 1));										
+								// see if the current point is inside the convex projected to the xy plane
+								const FBox CurrBox = ConvexElem.CalcAABB(CurrMeshTransform, FVector(1, 1, 1));										
 
-						if (CurrBox.IsInsideXY(FBox(WorldPos, WorldPos)))
-						{						
-							float* TmpMaxHeight = ConvexToMaxHeight.Find(&ConvexElem);
-							if (TmpMaxHeight == nullptr)
-							{							
-								ConvexToMaxHeight.Emplace(&ConvexElem, WorldPos.Z);
-							}
-							else
-							{
-								*TmpMaxHeight = FMath::Max(*TmpMaxHeight, WorldPos.Z);
+								if (CurrBox.IsInsideXY(FBox(WorldPos, WorldPos)))
+								{						
+									float* TmpMaxHeight = ConvexToMaxHeight.Find(&ConvexElem);
+									if (TmpMaxHeight == nullptr)
+									{							
+										ConvexToMaxHeight.Emplace(&ConvexElem, WorldPos.Z);
+									}
+									else
+									{
+										*TmpMaxHeight = FMath::Max(*TmpMaxHeight, WorldPos.Z);
+									}
+								}
 							}
 						}
 					}
@@ -1014,79 +1030,85 @@ void UShallowWaterRiverComponent::Bake()
 		// we will miss collisions.
 		for (UPrimitiveComponent* CurrCollisionComponent : CollisionComponents)
 		{
-			USplineMeshComponent* CurrSplineComponent = StaticCast<USplineMeshComponent*>(CurrCollisionComponent);
+			USplineMeshComponent* CurrSplineComponent = Cast<USplineMeshComponent>(CurrCollisionComponent);
 			
-			TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup;
-
-			FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
-
-			// make sure the collision convex hull vertices are clamped to the min/max water height
-			for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
+			if (CurrSplineComponent)
 			{
-				TArray<FVector>& VertexData = ConvexElem.VertexData;
+				TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup;
 
-				if (const float* WorldMaxZForConvex = ConvexToMaxHeight.Find(&ConvexElem))
+				if (CurrBodySetup)
 				{
-					// for each vertex in the convex hull, set the Z to the maximum baked water sim Z height for the convex
-					int32 Idx = 0;
-					for (FVector& Vertex : VertexData)
+					FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
+
+					// make sure the collision convex hull vertices are clamped to the min/max water height
+					for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
 					{
-						// only top vertices are 4,5,6,7
-						if (Idx >= 4)
+						TArray<FVector>& VertexData = ConvexElem.VertexData;
+
+						if (const float* WorldMaxZForConvex = ConvexToMaxHeight.Find(&ConvexElem))
 						{
-							FVector VWorld = CurrMeshTransform.TransformPosition(Vertex);
-
-							VWorld.Z = FMath::Max(VWorld.Z, *WorldMaxZForConvex);
-
-							const FVector VLocal = CurrMeshTransform.InverseTransformPosition(VWorld);
-							Vertex.X = VLocal.X;
-							Vertex.Y = VLocal.Y;
-							Vertex.Z = VLocal.Z;
-						}
-
-
-						#if ENABLE_DRAW_DEBUG
-						if (bShallowWaterRiverDebugVisualize)
-						{		
-							FVector VWorld = CurrMeshTransform.TransformPosition(Vertex);
-
-							switch (Idx)
+							// for each vertex in the convex hull, set the Z to the maximum baked water sim Z height for the convex
+							int32 Idx = 0;
+							for (FVector& Vertex : VertexData)
 							{
-								case 0:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 2, FColor::Red, true);		
-								break;
-								case 1:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 3, FColor::Green, true);		
-								break;
-								case 2:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 4, FColor::Blue, true);		
-								break;
-								case 3:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 5, FColor::Black, true);		
-								break;
-								case 4:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 6, FColor::White, true);	//	
-								break;
-								case 5:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 7, FColor::Magenta, true); //		
-								break;
-								case 6:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 8, FColor::Orange, true);	//	
-								break;
-								case 7:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 9, FColor::Purple, true);	//	
-								break;								
-							}
-							
-						}
-						#endif
-												
-						Idx++;
-					}
-				}
-			}			
+								// only top vertices are 4,5,6,7
+								if (Idx >= 4)
+								{
+									FVector VWorld = CurrMeshTransform.TransformPosition(Vertex);
 
-			CurrSplineComponent->PostEditChange();
+									VWorld.Z = FMath::Max(VWorld.Z, *WorldMaxZForConvex);
+
+									const FVector VLocal = CurrMeshTransform.InverseTransformPosition(VWorld);
+									Vertex.X = VLocal.X;
+									Vertex.Y = VLocal.Y;
+									Vertex.Z = VLocal.Z;
+								}
+
+
+								#if ENABLE_DRAW_DEBUG
+								if (bShallowWaterRiverDebugVisualize)
+								{		
+									FVector VWorld = CurrMeshTransform.TransformPosition(Vertex);
+
+									switch (Idx)
+									{
+										case 0:
+										DrawDebugSphere(GetWorld() , VWorld, 10., 2, FColor::Red, true);		
+										break;
+										case 1:
+										DrawDebugSphere(GetWorld() , VWorld, 10., 3, FColor::Green, true);		
+										break;
+										case 2:
+										DrawDebugSphere(GetWorld() , VWorld, 10., 4, FColor::Blue, true);		
+										break;
+										case 3:
+										DrawDebugSphere(GetWorld() , VWorld, 10., 5, FColor::Black, true);		
+										break;
+										case 4:
+										DrawDebugSphere(GetWorld() , VWorld, 10., 6, FColor::White, true);	//	
+										break;
+										case 5:
+										DrawDebugSphere(GetWorld() , VWorld, 10., 7, FColor::Magenta, true); //		
+										break;
+										case 6:
+										DrawDebugSphere(GetWorld() , VWorld, 10., 8, FColor::Orange, true);	//	
+										break;
+										case 7:
+										DrawDebugSphere(GetWorld() , VWorld, 10., 9, FColor::Purple, true);	//	
+										break;								
+									}
+							
+								}
+								#endif
+												
+								Idx++;
+							}
+						}
+					}			
+			
+					CurrSplineComponent->PostEditChange();
+				}
+			}
 		}
 
 		CurrWaterBodyComponent->PostEditChange();

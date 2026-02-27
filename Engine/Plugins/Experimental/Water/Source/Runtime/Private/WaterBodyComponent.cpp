@@ -667,7 +667,7 @@ FWaterBodyQueryResult UWaterBodyComponent::QueryWaterInfoClosestToWorldLocation(
 
 	if (bUseShallowWaterValues)
 	{		
-		BakedShallowWaterSim->SimulationData.SampleShallowWaterSimulationAtPosition(InWorldLocation,
+		BakedShallowWaterSim->BakedSimulationData->SampleShallowWaterSimulationAtPosition(InWorldLocation,
 			ShallowWaterVelocity, ShallowWaterHeight, ShallowWaterDepth);
 	}
 
@@ -719,7 +719,7 @@ FWaterBodyQueryResult UWaterBodyComponent::QueryWaterInfoClosestToWorldLocation(
 		{
 			if (bUseShallowWaterValues)
 			{
-				WaterPlaneNormal = BakedShallowWaterSim->SimulationData.ComputeShallowWaterSimulationNormalAtPosition(InWorldLocation);
+				WaterPlaneNormal = BakedShallowWaterSim->BakedSimulationData->ComputeShallowWaterSimulationNormalAtPosition(InWorldLocation);
 			}
 			else
 			{

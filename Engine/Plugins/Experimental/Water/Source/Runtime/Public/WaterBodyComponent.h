@@ -444,7 +444,7 @@ public:
 	void SetUseBakedSimulationForQueriesAndPhysics(bool bUseBakedSimulation) { bUseBakedSimForQueriesAndPhysics = bUseBakedSimulation;  }
 	
 	/** Query for if the baked simulations is valid for use */
-	bool UseBakedSimulationForQueriesAndPhysics() const { return bUseBakedSimForQueriesAndPhysics && BakedShallowWaterSim.IsValid() && BakedShallowWaterSim->SimulationData.IsValid(); }
+	bool UseBakedSimulationForQueriesAndPhysics() const { return bUseBakedSimForQueriesAndPhysics && BakedShallowWaterSim.IsValid() && BakedShallowWaterSim->BakedSimulationData != nullptr && BakedShallowWaterSim->BakedSimulationData->HasValidData(); }
 
 	/** 
 	 * Marks the owning water zone for rebuild. 
@@ -677,8 +677,7 @@ protected:
 	UPROPERTY(Transient)
 	mutable TWeakObjectPtr<ALandscapeProxy> Landscape;
 
-	/** Internal - Automatically points to the detected owning water zone. Should not be edited manually. */
-	UPROPERTY(Category = Water, EditAnywhere, AdvancedDisplay, TextExportTransient)
+	UPROPERTY(Category = Water, VisibleInstanceOnly, AdvancedDisplay, TextExportTransient)
 	TSoftObjectPtr<AWaterZone> OwningWaterZone;
 
 	UPROPERTY(Category = Water, EditAnywhere, BlueprintReadOnly, AdvancedDisplay)

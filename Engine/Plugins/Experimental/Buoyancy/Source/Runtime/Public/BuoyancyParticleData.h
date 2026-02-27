@@ -53,7 +53,7 @@ protected:
 class FBuoyancyShallowWaterSampler : public FBuoyancyWaterSampler
 {
 public:
-	FBuoyancyShallowWaterSampler(const FShallowWaterSimulationGrid& InWaterSampler, const FVector& InClosestWaterPointToParticle, const FVector &InAverageVelocity) :
+	FBuoyancyShallowWaterSampler(const TWeakObjectPtr<UShallowWaterSimulationData> InWaterSampler, const FVector& InClosestWaterPointToParticle, const FVector &InAverageVelocity) :
 		WaterSampler(InWaterSampler)
 	{
 		SamplerType = EWaterSamplerType::ShallowWater;
@@ -64,25 +64,45 @@ public:
 
 	virtual void SampleWaterAtPosition(const FVector& WorldPosition, FVector& OutVelocity, float& OutHeight, float& OutDepth) const override
 	{
-		WaterSampler.SampleShallowWaterSimulationAtPosition(WorldPosition, OutVelocity, OutHeight, OutDepth);
+		if (WaterSampler.IsValid() && WaterSampler->HasValidData())
+		{
+			WaterSampler->SampleShallowWaterSimulationAtPosition(WorldPosition, OutVelocity, OutHeight, OutDepth);
+		}
+		else
+		{
+			OutVelocity = {0.f,0.f,0.f};
+			OutHeight = 0.f;
+			OutDepth = 0.f;
+		}
 	}
 
 	virtual FVector SampleVelocityAtPosition(const FVector& WorldPosition) const override
 	{
-		FVector WaterVelocity;
-		float TmpWaterVal;
-		WaterSampler.SampleShallowWaterSimulationAtPosition(WorldPosition, WaterVelocity, TmpWaterVal, TmpWaterVal);
+		FVector WaterVelocity = {0,0,0};
+
+		if (WaterSampler.IsValid() && WaterSampler->HasValidData())
+		{
+			float TmpWaterVal;
+			WaterSampler->SampleShallowWaterSimulationAtPosition(WorldPosition, WaterVelocity, TmpWaterVal, TmpWaterVal);
+		}
 
 		return WaterVelocity;
 	}
 
 	virtual FVector SampleNormalAtPosition(const FVector& WorldPosition) const override
 	{
-		return WaterSampler.ComputeShallowWaterSimulationNormalAtPosition(WorldPosition);
+		if (WaterSampler.IsValid() && WaterSampler->HasValidData())
+		{
+			return WaterSampler->ComputeShallowWaterSimulationNormalAtPosition(WorldPosition);
+		}
+		else
+		{
+			return FVector(0,0,1);
+		}
 	}
 
 private:
-	const FShallowWaterSimulationGrid& WaterSampler;
+	const TWeakObjectPtr<UShallowWaterSimulationData> WaterSampler;
 };
 
 // sampler for spline rivers, but we are only doing 1 spline sample per interaction to 

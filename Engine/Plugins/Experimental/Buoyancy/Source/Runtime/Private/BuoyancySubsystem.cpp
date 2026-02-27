@@ -553,15 +553,14 @@ void UBuoyancySubsystem::UpdateSplineData()
 				// Copy out water spline data into a shared ptr, to be associated with all
 				// child particles and marshaled to PT.
 				const Chaos::FRigidTransform3 WaterTransform = WaterBodyComponent->GetComponentTransform();
-				const TOptional<FInterpCurveFloat> EmptyOptionalFloat;
-				const TOptional<FShallowWaterSimulationGrid> EmptyOptionalSimGrid;
+				const TOptional<FInterpCurveFloat> EmptyOptionalFloat;				
 				TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = MakeShared<FBuoyancyWaterSplineData>(
 					WaterTransform,
 					SplineComponent->GetSplinePointsPosition(),
 					WaterBodyComponent->GetWaterBodyType(),
 					SplineMetadata ? SplineMetadata->RiverWidth : EmptyOptionalFloat,
 					SplineMetadata ? SplineMetadata->WaterVelocityScalar : EmptyOptionalFloat,
-					bUseShallowWaterSimulation && WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics() ? BakedSim->SimulationData : EmptyOptionalSimGrid
+					bUseShallowWaterSimulation && WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics() ? BakedSim->BakedSimulationData : nullptr
 				);
 
 				// Go over each physics object in each primitive component which was generated
@@ -1125,9 +1124,8 @@ void FBuoyancySubsystemSimCallback::TrackInteraction(
 
 		FVector ClosestWaterPointToParticle = ParticlePos;
 		ClosestWaterPointToParticle.Z = WaterHeight;
-
-		FShallowWaterSimulationGrid DefaultShallowWaterSimulationGrid;
-		const FShallowWaterSimulationGrid& ShallowWaterSimData = WaterSpline.ShallowWaterSimData.Get(DefaultShallowWaterSimulationGrid);
+		
+		const TWeakObjectPtr<UShallowWaterSimulationData> ShallowWaterSimData = WaterSpline.ShallowWaterSimData;
 
 		WaterSampler = TSharedPtr<FBuoyancyWaterSampler>(new FBuoyancyShallowWaterSampler(ShallowWaterSimData, ClosestWaterPointToParticle, WaterVelocity));
 	}

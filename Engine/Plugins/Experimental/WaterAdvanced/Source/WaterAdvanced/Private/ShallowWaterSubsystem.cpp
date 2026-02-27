@@ -466,6 +466,12 @@ APawn* UShallowWaterSubsystem::GetTheMostRelevantPlayerPawn() const
 
 void UShallowWaterSubsystem::CreateRTs()
 {
+	if (Settings == nullptr)
+	{
+		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: Null settings."))
+		return;
+	}
+
 	int32 Resolution = Settings->ShallowWaterSimParameters.ResolutionMaxAxis;
 
 	if (Resolution <= 0)
@@ -476,21 +482,45 @@ void UShallowWaterSubsystem::CreateRTs()
 
 	NormalRT = NewObject<UTextureRenderTarget2D>(this);
 	check(NormalRT);
-	NormalRT->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGB10A2;
+	NormalRT->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA16f;
 	NormalRT->ClearColor = FLinearColor(0.f,0.f,0.f,0.f);
 	NormalRT->bAutoGenerateMips = false;
 	NormalRT->bCanCreateUAV = true;    // Niagara RT DI requires UAV. Do we need to create it here?
 	NormalRT->InitAutoFormat(Resolution, Resolution);	
 	NormalRT->UpdateResourceImmediate(true);	
+
+	if (Settings->OutputVelocity)
+	{
+		VelocityRT = NewObject<UTextureRenderTarget2D>(this);
+		check(VelocityRT);
+		VelocityRT->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RG16f;
+		VelocityRT->ClearColor = FLinearColor(0.f,0.f,0.f,0.f);
+		VelocityRT->bAutoGenerateMips = false;
+		VelocityRT->bCanCreateUAV = true;    // Niagara RT DI requires UAV. Do we need to create it here?
+		VelocityRT->InitAutoFormat(Resolution, Resolution);	
+		VelocityRT->UpdateResourceImmediate(true);
+	}
+	else
+	{
+		VelocityRT = nullptr;
+	}
 }
 
 void UShallowWaterSubsystem::InitializeParameters()
 {
+	if (Settings == nullptr)
+	{
+		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: Null settings."))
+		return;
+	}
+
 	if (ShallowWaterNiagaraSimulation)
 	{
 		ShallowWaterNiagaraSimulation->SetVariableVec2(FName("WorldGridSize"), FVector2D(GetGridSize()));
 		ShallowWaterNiagaraSimulation->SetVariableInt(FName("ResolutionMaxAxis"), GetGridResolution());
-		ShallowWaterNiagaraSimulation->SetVariableTextureRenderTarget(FName("NormalRT"), NormalRT);		
+		ShallowWaterNiagaraSimulation->SetVariableTextureRenderTarget(Settings->NormalRTNiagaraName, NormalRT);
+
+		ShallowWaterNiagaraSimulation->SetVariableTextureRenderTarget(Settings->VelocityRTNiagaraName, VelocityRT);
 
 		ShallowWaterNiagaraSimulation->SetVariableBool(FName("UseBakedSim"), false);
 	}
@@ -591,14 +621,14 @@ void UShallowWaterSubsystem::UpdateGridMovement()
 			if (WaterBodyComp->UseBakedSimulationForQueriesAndPhysics())
 			{
 				UBakedShallowWaterSimulationComponent* BakedSim = WaterBodyComp->GetBakedShallowWaterSimulation();				
-				UTexture* BakedSimTex = Cast<UTexture>(BakedSim->SimulationData.BakedTexture.Get());
+				UTexture* BakedSimTex = Cast<UTexture>(BakedSim->BakedSimulationData->BakedTexture.Get());
 
 				if (BakedSimTex != nullptr)
 				{
-					ShallowWaterNiagaraSimulation->SetVariableVec3(FName("BakedWaterSimLocation"), BakedSim->SimulationData.Position);
-					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("BakedWaterSimSize"), BakedSim->SimulationData.Size);
+					ShallowWaterNiagaraSimulation->SetVariableVec3(FName("BakedWaterSimLocation"), BakedSim->BakedSimulationData->Position);
+					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("BakedWaterSimSize"), BakedSim->BakedSimulationData->Size);
 					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("BakedWaterSimRes"), 
-						FVector2D(BakedSim->SimulationData.NumCells.X, BakedSim->SimulationData.NumCells.Y));
+						FVector2D(BakedSim->BakedSimulationData->NumCells.X, BakedSim->BakedSimulationData->NumCells.Y));
 					ShallowWaterNiagaraSimulation->SetVariableTexture(FName("BakedWaterSimTexture"), BakedSimTex);
 
 					UseBakedSim = true;				
@@ -725,16 +755,19 @@ void UShallowWaterSubsystem::TryUpdateWaterBodyMIDParameters(UWaterBodyComponent
 	if (UMaterialInstanceDynamic* WaterMID = WaterBodyComponent->GetWaterMaterialInstance(); WaterMID)
 	{
 		WaterMID->SetTextureParameterValue(Settings->NormalRTMaterialName, NormalRT);
+		WaterMID->SetTextureParameterValue(Settings->VelocityRTMaterialName, VelocityRT);
 		WaterMID->SetScalarParameterValue(FName(TEXT("DEV_UseNewShallowWaterSubsystem")), 1.f);   // Temp before replacing OG system
 	}
 	if (UMaterialInstanceDynamic* WaterMID = WaterBodyComponent->GetRiverToOceanTransitionMaterialInstance(); WaterMID)
 	{
 		WaterMID->SetTextureParameterValue(Settings->NormalRTMaterialName, NormalRT);
+		WaterMID->SetTextureParameterValue(Settings->VelocityRTMaterialName, VelocityRT);
 		WaterMID->SetScalarParameterValue(FName(TEXT("DEV_UseNewShallowWaterSubsystem")), 1.f);   // Temp before replacing OG system
 	}
 	if (UMaterialInstanceDynamic* WaterMID = WaterBodyComponent->GetRiverToLakeTransitionMaterialInstance(); WaterMID)
 	{
 		WaterMID->SetTextureParameterValue(Settings->NormalRTMaterialName, NormalRT);
+		WaterMID->SetTextureParameterValue(Settings->VelocityRTMaterialName, VelocityRT);
 		WaterMID->SetScalarParameterValue(FName(TEXT("DEV_UseNewShallowWaterSubsystem")), 1.f);   // Temp before replacing OG system
 	}
 }

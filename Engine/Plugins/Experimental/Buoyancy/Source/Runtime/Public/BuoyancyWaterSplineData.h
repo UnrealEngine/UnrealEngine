@@ -6,14 +6,14 @@
 
 struct FBuoyancyWaterSplineData
 {
-	FBuoyancyWaterSplineData() { }
+	FBuoyancyWaterSplineData() {}
 	FBuoyancyWaterSplineData(
 		const Chaos::FRigidTransform3& InTransform,
 		const FInterpCurveVector& InPosition,
 		const EWaterBodyType InBodyType,
 		const TOptional<FInterpCurveFloat>& InWidth,
 		const TOptional<FInterpCurveFloat>& InVelocity,
-		const TOptional<FShallowWaterSimulationGrid>& InShallowWaterSimData
+		const TWeakObjectPtr<UShallowWaterSimulationData> InShallowWaterSimData
 	)
 		: Transform(InTransform)
 		, Position(InPosition)
@@ -26,7 +26,7 @@ struct FBuoyancyWaterSplineData
 
 	bool ShouldSampleFromShallowWaterSimulation() const
 	{
-		return ShallowWaterSimData.IsSet() && ShallowWaterSimData->IsValid();
+		return ShallowWaterSimData.IsValid() && ShallowWaterSimData->HasValidData();
 	}
 
 	// Parameters that all water bodies have
@@ -40,5 +40,5 @@ struct FBuoyancyWaterSplineData
 
 	// Only some water bodies can have a baked shallow water sim representation, which
 	// overrides the splines for water height/depth/velocity/normal
-	TOptional<FShallowWaterSimulationGrid> ShallowWaterSimData;
+	const TWeakObjectPtr<UShallowWaterSimulationData> ShallowWaterSimData;
 };

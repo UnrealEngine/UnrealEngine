@@ -1,17 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "BakedShallowWaterSimulationComponent.h"
 #include "WaterBodyActor.h"
+#include "WaterModule.h"
+#include "WaterVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BakedShallowWaterSimulationComponent)
 
-void FShallowWaterSimulationGrid::SampleShallowWaterSimulationAtIndex(const FVector2D &QueryFloatIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
+UBakedShallowWaterSimulationComponent::UBakedShallowWaterSimulationComponent(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{}
+
+void UShallowWaterSimulationData::SampleShallowWaterSimulationAtIndex(const FVector2D& QueryFloatIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
 {
 	OutWaterHeight = 0;
 	OutWaterDepth = 0;
 	OutWaterVelocity = FVector(0, 0, 0);
-
+	
 	if (QueryFloatIndex.X > 0 && QueryFloatIndex.X < NumCells.X - 1 && QueryFloatIndex.Y > 0 && QueryFloatIndex.Y < NumCells.Y - 1)
 	{
+		check(ArrayValues.Num() == NumCells.X * NumCells.Y);
+
 		const FIntVector2 BaseIndex = FIntVector2(QueryFloatIndex.X, QueryFloatIndex.Y);
 		const FVector2D LerpValue = QueryFloatIndex - FVector2D(BaseIndex.X, BaseIndex.Y);
 
@@ -31,7 +39,7 @@ void FShallowWaterSimulationGrid::SampleShallowWaterSimulationAtIndex(const FVec
 	}
 }
 
-void FShallowWaterSimulationGrid::QueryShallowWaterSimulationAtIndex(const FIntVector2 &QueryIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
+void UShallowWaterSimulationData::QueryShallowWaterSimulationAtIndex(const FIntVector2& QueryIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
 {
 	OutWaterHeight = 0;
 	OutWaterDepth = 0;
@@ -39,6 +47,8 @@ void FShallowWaterSimulationGrid::QueryShallowWaterSimulationAtIndex(const FIntV
 
 	if (QueryIndex.X >= 0 && QueryIndex.X < NumCells.X && QueryIndex.Y >= 0 && QueryIndex.Y < NumCells.Y)
 	{
+		check(ArrayValues.Num() == NumCells.X * NumCells.Y);
+
 		const FVector4 Sample = ArrayValues[QueryIndex.X + QueryIndex.Y * NumCells.X];
 
 		OutWaterHeight = Sample.X + Position.Z;
@@ -47,7 +57,7 @@ void FShallowWaterSimulationGrid::QueryShallowWaterSimulationAtIndex(const FIntV
 	}
 }
 
-FVector FShallowWaterSimulationGrid::ComputeShallowWaterSimulationNormalAtPosition(const FVector &QueryPos) const
+FVector UShallowWaterSimulationData::ComputeShallowWaterSimulationNormalAtPosition(const FVector& QueryPos) const
 {
 	const FVector2D FloatIndexPos = WorldToFloatIndex(QueryPos);
 
@@ -87,6 +97,27 @@ FVector FShallowWaterSimulationGrid::ComputeShallowWaterSimulationNormalAtPositi
 	return Normal;
 }
 
-UBakedShallowWaterSimulationComponent::UBakedShallowWaterSimulationComponent(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{}
+void UBakedShallowWaterSimulationComponent::PostLoad()
+{
+	Super::PostLoad();
+
+  #if WITH_EDITORONLY_DATA
+	if (GetLinkerCustomVersion(FWaterCustomVersion::GUID) <
+		FWaterCustomVersion::MigrateShallowWaterSimulationToUObject)
+	{
+		if (BakedSimulationData == nullptr && SimulationData_DEPRECATED.IsValid())
+		{
+			BakedSimulationData = NewObject<UShallowWaterSimulationData>(this);
+			BakedSimulationData->ArrayValues = MoveTemp(SimulationData_DEPRECATED.ArrayValues);
+			BakedSimulationData->NumCells = SimulationData_DEPRECATED.NumCells;
+			BakedSimulationData->Position = SimulationData_DEPRECATED.Position;
+			BakedSimulationData->Size = SimulationData_DEPRECATED.Size;
+			BakedSimulationData->BakedTexture = SimulationData_DEPRECATED.BakedTexture;
+
+			SimulationData_DEPRECATED = FShallowWaterSimulationGrid_DEPRECATED();
+
+			UE_LOG(LogWater, Warning, TEXT("Water simulation data was stored in deprecated format.  Converted to new format.  Recommended resave."));
+		}
+	}
+#endif
+}
