@@ -85,6 +85,12 @@ public:
 	// Unregister a node double click notifications handler
 	// @param InDelegateHandle Handle of the delegate to remove
 	virtual void UnregisterNodeDblClickHandler(const FDelegateHandle& InDelegateHandle) = 0;
+
+	// Adds the UAF asset wizard to the content browser asset menu
+	virtual void EnableAssetWizard() = 0;
+
+	// Removes the UAF asset wizard from the content browser asset menu
+	virtual void DisableAssetWizard() = 0;
 };
 
 }

@@ -46,6 +46,8 @@ private:
 	virtual void UnregisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath) override;
 	virtual FDelegateHandle RegisterNodeDblClickHandler(const FNodeDblClickNotificationDelegate& InNodeDblClickNotificationDelegate) override;
 	virtual void UnregisterNodeDblClickHandler(const FDelegateHandle& InDelegateHandle) override;
+	virtual void EnableAssetWizard() override;
+	virtual void DisableAssetWizard() override;
 
 private:
 	void CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContextMenuBuilder, const FActionMenuContextData& InActionMenuContextData);

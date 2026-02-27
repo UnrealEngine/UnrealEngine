@@ -157,17 +157,7 @@ void FAnimNextEditorModule::StartupModule()
 		GetMutableDefault<UAnimNextConfig>()
 	);
 	
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-	ContentBrowserModule.RegisterWizard({
-		"UAFAssetWizard",
-		LOCTEXT("UAFAssetWizard_DisplayName","UAF Asset Wizard"),
-		LOCTEXT("UAFAssetWizard_Description", "Wizard for creating UAF assets from templates"),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Animation_16x"),
-		FAdvancedAssetCategory(EAssetTypeCategories::Animation, LOCTEXT("UAFSubMenu", "Animation Framework")),
-		FSimpleDelegate::CreateLambda([]()
-		{
-			UAF::Editor::FAssetWizard::Launch();
-		})});
+	EnableAssetWizard();
 
 #if UAF_TRACE_ENABLED
 	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerUAF);
@@ -658,11 +648,7 @@ void FAnimNextEditorModule::ShutdownModule()
 
 	FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 
-	if(FModuleManager::Get().IsModuleLoaded("ContentBrowser"))
-	{
-		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-		ContentBrowserModule.UnregisterWizard("UAFAssetWizard");
-	}
+	DisableAssetWizard();
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)
@@ -1816,6 +1802,30 @@ const FAssetCompilationHandlerFactoryDelegate* FAnimNextEditorModule::FindAssetC
 	}
 
 	return nullptr;
+}
+
+void FAnimNextEditorModule::EnableAssetWizard()
+{
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	ContentBrowserModule.RegisterWizard({
+		"UAFAssetWizard",
+		LOCTEXT("UAFAssetWizard_DisplayName","UAF Asset Wizard"),
+		LOCTEXT("UAFAssetWizard_Description", "Wizard for creating UAF assets from templates"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Animation_16x"),
+		FAdvancedAssetCategory(EAssetTypeCategories::Animation, LOCTEXT("UAFSubMenu", "Animation Framework")),
+		FSimpleDelegate::CreateLambda([]()
+		{
+			UAF::Editor::FAssetWizard::Launch();
+		})});
+}
+
+void FAnimNextEditorModule::DisableAssetWizard()
+{
+	if (FModuleManager::Get().IsModuleLoaded("ContentBrowser"))
+	{
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+		ContentBrowserModule.UnregisterWizard("UAFAssetWizard");
+	}
 }
 
 }
