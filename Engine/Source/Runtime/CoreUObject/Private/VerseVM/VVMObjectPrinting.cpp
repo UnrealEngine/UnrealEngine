@@ -198,7 +198,7 @@ TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFo
 	for (auto I = EmergentType->Shape->CreateFieldsIterator(); I; ++I)
 	{
 		FOpResult FieldValue = {FOpResult::Error};
-		AutoRTFM::Open([&] { FieldValue = LoadField(Context, *EmergentType, &I->Value); });
+		AutoRTFM::Open([&] AUTORTFM_DISABLE { FieldValue = LoadField(Context, *EmergentType, &I->Value); });
 
 		if (!FieldValue.IsReturn())
 		{

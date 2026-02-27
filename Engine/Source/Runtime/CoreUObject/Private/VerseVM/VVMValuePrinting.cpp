@@ -225,7 +225,7 @@ void VCell::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBas
 FUtf8String VValue::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
 {
 	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
-	return AutoRTFM::Open([&] {
+	return AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		TUtf8StringBuilder<64> Builder;
 		TSet<const void*> VisitedObjects;
 		AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
@@ -241,7 +241,7 @@ FUtf8String VRestValue::ToString(FAllocationContext Context, EValueStringFormat 
 FUtf8String VCell::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
-	return AutoRTFM::Open([&] {
+	return AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		TUtf8StringBuilder<64> Builder;
 		TSet<const void*> VisitedObjects;
 		AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
@@ -252,7 +252,7 @@ FUtf8String VCell::ToString(FAllocationContext Context, EValueStringFormat Forma
 FUtf8String ToString(VCell* Cell, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
-	return AutoRTFM::Open([&] {
+	return AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		TUtf8StringBuilder<64> Builder;
 		TSet<const void*> VisitedObjects;
 		Cell->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
@@ -263,7 +263,7 @@ FUtf8String ToString(VCell* Cell, FAllocationContext Context, EValueStringFormat
 FUtf8String ToString(VValue Value, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
-	return AutoRTFM::Open([&] {
+	return AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		TUtf8StringBuilder<64> Builder;
 		TSet<const void*> VisitedObjects;
 		Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);

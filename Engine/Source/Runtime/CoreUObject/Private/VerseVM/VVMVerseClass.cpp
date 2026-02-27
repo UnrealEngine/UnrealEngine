@@ -919,7 +919,7 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FOpResult OpResult{Verse::FOpResult::Error};
-	AutoRTFM::Open([&] {
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		Context.EnterVM([&] {
 			Verse::VNativeConstructorWrapper& Wrapper = Verse::VNativeConstructorWrapper::New(Context, *Class, InObj);
@@ -1187,7 +1187,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 	else if (FVRestValueProperty* ValueProp = CastField<FVRestValueProperty>(RefProperty))
 	{
 		const bool bTransactional = AutoRTFM::IsClosed();
-		AutoRTFM::Open([&] {
+		AutoRTFM::Open([&] AUTORTFM_DISABLE {
 			Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 
 			for (int32 Index = 0; Index < ValueProp->ArrayDim; ++Index)

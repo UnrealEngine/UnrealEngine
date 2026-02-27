@@ -126,7 +126,7 @@ struct PreviousSavedStateAndWasSetPair final
 
 FFloatStateSaveRestoreGuard::FFloatStateSaveRestoreGuard()
 {
-	const PreviousSavedStateAndWasSetPair PreviousSavedStateAndWasSet = AutoRTFM::Open([&] {
+	const PreviousSavedStateAndWasSetPair PreviousSavedStateAndWasSet = AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		SavedState = Helpers::ReadFloatingPointState();
 
 		const uint32 DesiredState = Helpers::DesiredFloatingPointState();
@@ -153,7 +153,7 @@ FFloatStateSaveRestoreGuard::~FFloatStateSaveRestoreGuard()
 {
 	if (bWasSet)
 	{
-		AutoRTFM::Open([&] {
+		AutoRTFM::Open([&] AUTORTFM_DISABLE {
 			// Check that the floating point state remained as we set it. If this fails
 			// it is likely that someone trashed the control registers and did not set
 			// them back correctly (and thus all operations in the VM would have computed

@@ -87,7 +87,7 @@ FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationCont
 {
 	if (LegacyProperty == nullptr)
 	{
-		AutoRTFM::Open([&] {
+		AutoRTFM::Open([&] AUTORTFM_DISABLE {
 			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 			LegacyProperty = Environment->CreateLegacyProperty(Context, this);
 
@@ -260,7 +260,7 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 void FVRestValueProperty::VisitProperties(const FPropertyVisitorContext& VisitorContext, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const
 {
 	const bool bTransactional = AutoRTFM::IsClosed();
-	AutoRTFM::Open([&] {
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 
 		Verse::VRestValue& Slot = TTypeFundamentals::GetPropertyValuePtr(VisitorContext.Data.PropertyData)[0];
@@ -448,7 +448,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 Count) const
 {
 	const bool bTransactional = AutoRTFM::IsClosed();
-	AutoRTFM::Open([&] {
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		for (int32 Index = 0; Index < Count; Index++)
 		{
@@ -697,7 +697,7 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
 	const bool bTransactional = AutoRTFM::IsClosed();
-	AutoRTFM::Open([&] {
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		for (int32 Index = 0; Index < ArrayDim; Index++)
 		{

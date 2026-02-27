@@ -1035,7 +1035,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			}
 
 			// As the State was constructed in the open, it must be released in the open.
-			AutoRTFM::Open([&] { State = nullptr; });
+			AutoRTFM::Open([&] AUTORTFM_DISABLE { State = nullptr; });
 		}
 
 		void ReadLock()

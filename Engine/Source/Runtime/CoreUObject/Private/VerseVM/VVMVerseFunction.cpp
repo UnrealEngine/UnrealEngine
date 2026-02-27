@@ -33,7 +33,7 @@ DEFINE_FUNCTION(InvokeCalleeThunk)
 {
 	Verse::FOpResult OpResult{Verse::FOpResult::Error};
 
-	AutoRTFM::Open([&] {
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		// TODO: Marshal arguments
 		Verse::VFunction::Args ArgValues;
 		P_FINISH;

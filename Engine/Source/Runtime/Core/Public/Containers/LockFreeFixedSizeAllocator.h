@@ -297,7 +297,7 @@ public:
 	 */
 	typename TTrackingCounter::IntegerType GetNumUsed() const
 	{
-		return AutoRTFM::Open([&] { return NumUsed.GetValue(); });
+		return AutoRTFM::Open([&] AUTORTFM_DISABLE { return NumUsed.GetValue(); });
 	}
 
 	/**
@@ -308,7 +308,7 @@ public:
 	 */
 	typename TTrackingCounter::IntegerType GetNumFree() const
 	{
-		return AutoRTFM::Open([&] { return NumFree.GetValue(); });
+		return AutoRTFM::Open([&] AUTORTFM_DISABLE { return NumFree.GetValue(); });
 	}
 
 private:
