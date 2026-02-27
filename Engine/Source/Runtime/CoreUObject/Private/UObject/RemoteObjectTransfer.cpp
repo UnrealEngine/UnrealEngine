@@ -1063,26 +1063,39 @@ void DeserializeObjectsFromMigratedData(FTransactionalMigrationData& InOutMigrat
 		}
 
 		// Let's make sure we received data for all of the objects
-		const UObject* RootObject = ReceivedObjects[0];
+		UObject* RootObject = ReceivedObjects[0];
 		TArray<UObject*> AllSubObjects;
 		constexpr bool bIncludeNestedObjects = true;
 		constexpr EObjectFlags ExclusionFlags = EObjectFlags::RF_MirroredGarbage;
 		GetObjectsWithOuter(RootObject, AllSubObjects, bIncludeNestedObjects, ExclusionFlags);
 
-		const bool bSameNumberOfObjects = (1 + AllSubObjects.Num() == ReceivedObjects.Num());
+		// Apply the same filter to ReceivedObjects as when calling GetObjectsWithOuter()
+		TArray<UObject*> FilteredReceivedObjects;
+		FilteredReceivedObjects.Reserve(ReceivedObjects.Num());
+		for (UObject* Obj : ReceivedObjects)
+		{
+			if (!Obj->HasAnyFlags(ExclusionFlags))
+			{
+				FilteredReceivedObjects.Add(Obj);
+			}
+		}
+		const bool bSameNumberOfObjects = (1 + AllSubObjects.Num() == FilteredReceivedObjects.Num());
 		if (!bSameNumberOfObjects)
 		{
 			UE_LOG(LogRemoteObject, Warning, TEXT("While migrating '%s' [%s -> %s] we received %d Objects whereas %d Objects got instantiated after deserialization.  Differences:"), *GetNameSafe(RootObject), *MigrationContext.RemoteServerId.ToString(), *LocalServerId.ToString(), ReceivedObjects.Num(), 1 + AllSubObjects.Num());
 			TArray<UObject*> ReceivedButNotInstanced;
-			for (UObject* Obj : ReceivedObjects)
+			for (UObject* Obj : FilteredReceivedObjects)
 			{
 				if (AllSubObjects.Remove(Obj) < 1)
 				{
 					ReceivedButNotInstanced.Add(Obj);
 				}
+			}			
+			if (!ReceivedButNotInstanced.IsEmpty())
+			{
+				// We'll always have the root object in this list due to AllSubObjects not containing the root object
+				ReceivedButNotInstanced.Remove(RootObject);
 			}
-			// We'll always have the root object in this list due to AllSubObjects not containing the root object
-			ReceivedButNotInstanced.RemoveAtSwap(0);
 
 			auto WrappedGetNameSafe = [](const UObject* O) { return FString::Printf(TEXT("%s (%s)"), *GetNameSafe(O), *(FObjectPtr{ const_cast<UObject*>(O) }.GetRemoteId().ToString())); };
 			UE_CLOG(!ReceivedButNotInstanced.IsEmpty(), LogRemoteObject, Warning, TEXT(" Received objects but they weren't instanced: %s"), *FString::JoinBy(ReceivedButNotInstanced, TEXT(", "), WrappedGetNameSafe));

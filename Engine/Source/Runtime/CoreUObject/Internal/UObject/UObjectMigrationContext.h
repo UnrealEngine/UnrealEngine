@@ -62,7 +62,7 @@ struct FUObjectMigrationContext final
 {
 	struct FMigratedObjectStatus
 	{
-		bool bIsOwned = false;
+		FRemoteServerId OwningServerId;
 		EResidence Residence = EResidence::Local;
 	};
 
@@ -92,12 +92,21 @@ struct FUObjectMigrationContext final
 
 	inline bool IsOwned(FRemoteObjectId InObjectId) const
 	{
-		return CachedObjectStatus.FindChecked(InObjectId).bIsOwned;
+		return CachedObjectStatus.FindChecked(InObjectId).OwningServerId.IsLocal();
 	}
 
 	inline EResidence GetResidence(FRemoteObjectId InObjectId) const
 	{
 		return CachedObjectStatus.FindChecked(InObjectId).Residence;
+	}
+
+	inline FRemoteServerId TryGetOwningServerId(FRemoteObjectId InObjectId) const
+	{
+		if (FMigratedObjectStatus* Status = CachedObjectStatus.Find(InObjectId))
+		{
+			return Status->OwningServerId;
+		}
+		return FRemoteServerId();
 	}
 
 	/**

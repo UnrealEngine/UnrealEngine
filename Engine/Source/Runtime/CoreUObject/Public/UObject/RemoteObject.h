@@ -213,6 +213,11 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API FRemoteServerId GetOwnerServerId(const UObject* Object);
 
 	/**
+	* Get the owner server id for the specified object id (may not report the correct owner if the object is not local)
+	*/
+	COREUOBJECT_API FRemoteServerId GetOwnerServerId(FRemoteObjectId ObjectId);
+
+	/**
 	* Sets the owner server id for a locally resident object
 	*/
 	COREUOBJECT_API void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId);

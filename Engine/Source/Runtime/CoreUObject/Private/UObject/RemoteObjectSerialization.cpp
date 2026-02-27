@@ -30,6 +30,12 @@ static FAutoConsoleVariableRef CVarRemoteObjectsMigrateFullHierarchy(
 	GRemoteObjectsMigrateFullHierarchy,
 	TEXT("Whether remote objects that are default subobjects should be always migrated with their parent objects"));
 
+int32 GRemoteObjectsMigrateAllSubobjects = 1;
+static FAutoConsoleVariableRef CVarRemoteObjectsMigrateAllSubobjects(
+	TEXT("ro.MigrateAllSubobjects"),
+	GRemoteObjectsMigrateAllSubobjects,
+	TEXT("Whether to collect all objects with the canonical root as outer for serialization (and not only the subobjects that are actually referenced by their root)"));
+
 int32 GResetBorrowedObjects = 1;
 static FAutoConsoleVariableRef CVarResetBorrowedObjects(
 	TEXT("ro.ResetBorrowedObjects"),
@@ -529,7 +535,7 @@ public:
 		using namespace UE::CoreUObject::Private;
 
 		OutHeader.Name = AddNameToNameMap(Object->GetFName());
-		OutHeader.RemoteId = AddRemoteIdToIdMap(FObjectHandleUtils::GetRemoteId(Object));
+		OutHeader.RemoteId = AddRemoteIdToIdMap(FRemoteObjectId(Object));
 		OutHeader.Class = Object->GetClass();
 		UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
 		OutHeader.Outer = Outer;
@@ -1386,6 +1392,10 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	{
 		FArchiveRemoteObjectWriter Ar(Object, ObjectData, MigrationContext, nullptr, &OutReferencedObjects);
 		Ar.SetMigratingRemoteObjects(true);
+		if (GRemoteObjectsMigrateAllSubobjects)
+		{
+			GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(),  /*bIncludeNestedObjects =*/ true);
+		}
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, InFlags);
 	}
 	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *RequestedObjectId.ToString());
@@ -1564,19 +1574,37 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 			return RequestedObjectIndex;
 		}
 
-		// If we're already resetting a borrowed object we don't want to change the ownership until the object is deserialized using remote server data
+		// If we're already resetting a borrowed object we don't want to change the ownership (see below for an exception) until the object is deserialized using remote server data
 		// and we also don't want to recursively reset the object
-		if (!bResetting)
+		if (!bResetting && RootObject)
 		{
+			TArray<UObject*> CreatedObjects;
+			CreatedObjects.Reserve(OutObjects.Num());
+			CreatedObjects.Add(RootObject);
+			GetObjectsWithOuter(RootObject, CreatedObjects, /*bIncludeNestedObjects =*/ true);
+
 			// ensure remote object stubs are created (ownership will be assigned after PostMigrate)
-			for (int32 ObjectIndex = 0; ObjectIndex < OutObjects.Num(); ++ObjectIndex)
+			for (UObject* Object : CreatedObjects)
 			{
-				if (UObject* Object = OutObjects[ObjectIndex])
+				FRemoteObjectId ObjectId(Object);
+				// Call FindOrAddRemoteObjectStub instead of RegisterRemoteObjectId to always update the resident server id
+				if (FRemoteObjectStub* Stub = FindOrAddRemoteObjectStub(ObjectId, LocalServerId))
 				{
-					// Call FindOrAddRemoteObjectStub instead of RegisterRemoteObjectId to always update the resident server id
-					UE::RemoteObject::Private::FindOrAddRemoteObjectStub(FRemoteObjectId(Object), LocalServerId);
+					// It's possible we created more objects than we received (maybe one of the subobjects has already been GC'd on the other side)
+					// In this case make sure to assign the new object ownership to the server that owns the root object
+					if (MigrationContext && !MigrationContext->TryGetOwningServerId(ObjectId).IsValid())
+					{
+						Stub->OwningServerId = MigrationContext->TryGetOwningServerId(OutObjectRemoteIds[0]);
+					}
 				}
 			}
+
+#if DO_CHECK
+			for (UObject* DeserializedObject : OutObjects)
+			{
+				checkf(!DeserializedObject || CreatedObjects.Contains(DeserializedObject), TEXT("Deserialized an object (%s) that's outside of the root object hierarchy"), *GetPathNameSafe(DeserializedObject));
+			}
+#endif
 
 			if (bReturningBorrowedObject)
 			{

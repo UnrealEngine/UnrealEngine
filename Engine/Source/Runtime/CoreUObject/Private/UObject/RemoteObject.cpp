@@ -719,25 +719,27 @@ bool IsValid(FRemoteObjectId ObjectId)
 	return false;
 }
 
-FRemoteServerId GetOwnerServerId(const UObject* Object)
+FRemoteServerId GetOwnerServerId(FRemoteObjectId ObjectId)
 {
 	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Private;
 
 	FRemoteServerId Result;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
-	if (RemoteStub)
+	if (FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(ObjectId))
 	{
 		Result = RemoteStub->OwningServerId;
 	}
 	else
 	{
-		// if the object wasn't received or ever migrated, we own it locally
-		Result = FRemoteServerId::GetLocalServerId();
+		// if the object wasn't received or ever migrated, use the encoded server id. This may not reflect the actual state of the object since we don't track ownership across servers if we don't own the object
+		Result = ObjectId.GetServerId();
 	}
-#endif
 	return Result;
+}
+
+FRemoteServerId GetOwnerServerId(const UObject* Object)
+{
+	return GetOwnerServerId(FRemoteObjectId(Object));
 }
 
 void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId)
