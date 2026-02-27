@@ -215,6 +215,12 @@ EBuildResult FTextBuilder::PrepareComponent()
 		DiscoveredExtensions.Reset();
 
 		Component->GatherExtensions(DiscoveredExtensions);
+		if (DiscoveredExtensions.IsEmpty())
+		{
+			return EBuildResult::BuildCompleted;
+		}
+
+		Extensions.Reserve(DiscoveredExtensions.Num());
 		for (UText3DExtensionBase* Extension : DiscoveredExtensions)
 		{
 			FExtensionElement& ExtensionElement = Extensions.AddDefaulted_GetRef();
