@@ -54,7 +54,7 @@ bool FPVSimplifyPlantSkeletonElement::ExecuteInternal(FPCGContext* InContext) co
 
 			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
-			if (Settings->SimplificationAmount > 0)
+			if (Settings->SimplificationAmount > 0.f)
 			{
 				PV::SimplifyPlantSkeleton(OutCollection, Settings->SimplificationAmount);
 			}
