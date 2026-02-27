@@ -1299,7 +1299,6 @@ namespace uba
 				});
 
 			SessionClientCreateInfo info(*storageClient, *client, logWriter);
-			info.Apply(config);
 			info.maxProcessCount = maxProcessCount;
 			info.dedicated = poll;
 			info.maxIdleSeconds = maxIdleSeconds;
@@ -1319,6 +1318,7 @@ namespace uba
 			info.memKillLoadPercent = u8(memKillLoadPercent);
 			info.useDependencyCrawler = useCrawler;
 			info.osVersion = osVersion;
+			info.Apply(config);
 
 			if (!quiet)
 				info.processFinished = processFinished;
