@@ -22,13 +22,14 @@ class FCallstackFrameGroupNode : public FTableTreeNode
 
 public:
 	/** Initialization constructor for the group node. */
-	explicit FCallstackFrameGroupNode(const FName InName, TWeakPtr<FTable> InParentTable, const TraceServices::FStackFrame* InStackFrame)
-		: FTableTreeNode(InName, InParentTable)
-		, StackFrame(InStackFrame)
-	{
-	}
+	explicit FCallstackFrameGroupNode(TWeakPtr<FTable> InParentTable, const TraceServices::FStackFrame* InStackFrame);
 
 	virtual ~FCallstackFrameGroupNode() = default;
+
+	virtual const FText GetDisplayName() const override
+	{
+		return DisplayName;
+	}
 
 	virtual const FText GetTooltipText() const override;
 	virtual const FSlateBrush* GetIcon() const override;
@@ -44,6 +45,7 @@ public:
 	}
 
 private:
+	FText DisplayName;
 	const TraceServices::FStackFrame* StackFrame = nullptr;
 };
 
@@ -57,11 +59,10 @@ private:
 	struct FCallstackGroup
 	{
 		FCallstackGroup* Parent = nullptr;
-		FName Name;
+		uint64 NameId = 0;
 		FTableTreeNode* Node = nullptr;
 		const TraceServices::FStackFrame* Frame = nullptr;
-		TMap<uint64, FCallstackGroup*> GroupMap; // Callstack Frame Address -> FCallstackGroup*
-		TMap<FName, FCallstackGroup*> GroupMapByName; // Group Name --> FCallstackGroup*
+		TMap<uint64, FCallstackGroup*> GroupMap; // Callstack Frame Address or Group Name Id -> FCallstackGroup*
 	};
 
 public:
@@ -78,13 +79,17 @@ public:
 
 	bool ShouldSkipFilteredFrames() const { return bShouldSkipFilteredFrames; }
 	void SetSkipFilteredFrames(bool bOnOff) { bShouldSkipFilteredFrames = bOnOff; }
+
+	static FText GetDisplayName(const TraceServices::FStackFrame* Frame);
+
 protected:
 	FMemAllocGroupingByCallstack(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon, bool bInIsAllocCallstack, bool bInIsInverted, bool bInIsGroupingByFunction);
 	void GroupNodesInternal(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress, TUniqueFunction<FTableTreeNodePtr(FTableTreeNodePtr&)> ProcessNode) const;
-private:
-	FName GetGroupName(const TraceServices::FStackFrame* Frame) const;
 
-	FCallstackGroup* CreateGroup(TArray<FCallstackGroup*>& InOutAllCallstackGroup, FCallstackGroup* InParentGroup, const FName InGroupName, TWeakPtr<FTable> InParentTable, const TraceServices::FStackFrame* InFrame) const;
+private:
+	uint64 GetGroupNameId(const TraceServices::FStackFrame* Frame) const;
+
+	FCallstackGroup* CreateGroup(TArray<FCallstackGroup*>& InOutAllCallstackGroup, FCallstackGroup* InParentGroup, uint64 InGroupNameId, TWeakPtr<FTable> InParentTable, const TraceServices::FStackFrame* InFrame) const;
 
 	FTableTreeNode* CreateUnsetGroup(TWeakPtr<FTable> ParentTable, FTableTreeNode& Parent) const;
 	FTableTreeNode* CreateNoCallstackGroup(TWeakPtr<FTable> ParentTable, FTableTreeNode& Parent) const;
