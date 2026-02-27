@@ -495,7 +495,7 @@ namespace HordeServer.Jobs
 							newBatchIdToQueueItem[(newJob.Id, batch.Id)] = newQueueItem;
 
 							IPoolConfig? newJobPool = pools.FirstOrDefault(p => p.Id == agentType.Pool);
-							if (newJobPool != null)
+							if (newJobPool != null && !_batchIdToQueueItem.ContainsKey((newJob.Id, batch.Id)))
 							{
 								OnJobScheduled?.Invoke(newJobPool, poolStatus[agentType.Pool].HasOnlineAgents, newJob, graph, batch.Id);
 							}

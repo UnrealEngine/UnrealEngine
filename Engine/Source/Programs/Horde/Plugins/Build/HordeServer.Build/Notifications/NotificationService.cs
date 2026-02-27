@@ -189,7 +189,7 @@ namespace HordeServer.Notifications
 			_issueService.OnIssueUpdated -= NotifyIssueUpdated;
 			_jobService.OnJobAborted -= NotifyJobAborted;
 			_jobService.OnJobStepComplete -= NotifyJobStepComplete;
-			_jobService.OnJobScheduled += NotifyJobScheduled;
+			_jobService.OnJobScheduled -= NotifyJobScheduled;
 			_jobService.OnLabelUpdate -= NotifyLabelUpdate;
 
 			await _ticker.DisposeAsync();
