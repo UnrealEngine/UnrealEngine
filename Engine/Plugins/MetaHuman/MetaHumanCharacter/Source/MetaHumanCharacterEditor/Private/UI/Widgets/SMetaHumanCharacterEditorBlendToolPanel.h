@@ -167,6 +167,9 @@ private:
 
 	/** Called when the Project Settings selected directory paths have been changed. */
 	void OnPresetsDirectoriesChanged();
+	
+	/** Called when the user presses the camera button to focus either face or body */
+	FReply OnCameraFocusButtonPressed(bool bShouldFocusFace);
 
 	/** The array of available thumbnails in this panel. */
 	TArray<TSharedPtr<SMetaHumanCharacterEditorBlendToolThumbnail>> BlendToolThumbnails;

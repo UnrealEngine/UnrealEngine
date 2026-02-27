@@ -268,6 +268,8 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	// Blend
 	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Circle"), new IMAGE_BRUSH("UI/Common/BlendTool_Circle", Icon512));
+	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Human"), new IMAGE_BRUSH_SVG("UI/Common/BlendTool_Human", FVector2D(197.f, 310.f)));
+	Set(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera"), new IMAGE_BRUSH_SVG("UI/Common/Camera", Icon24));
 
 	SetSkinAccentRegionStyle(FSkinAccentRegionStyleParams
 	{

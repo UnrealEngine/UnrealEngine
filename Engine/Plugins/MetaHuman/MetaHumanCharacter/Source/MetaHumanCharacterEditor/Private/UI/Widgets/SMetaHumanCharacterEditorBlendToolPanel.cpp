@@ -296,64 +296,130 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 			SNew(SVerticalBox)
 
 			// Blend Tool Thumbnails section
-			+SVerticalBox::Slot()
+			+ SVerticalBox::Slot()
 			.Padding(20.f)
 			.AutoHeight()
 			[
-				SNew(SOverlay)
+				SNew(SHorizontalBox)
 
-				// Background image section
-				+SOverlay::Slot()
+				// Left side - Overlay with background and buttons
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SImage)
-					.DesiredSizeOverride(FVector2D(250.f, 250.f))
-					.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Circle")))
+					SNew(SOverlay)
+
+					// Background image section
+					+ SOverlay::Slot()
+					[
+						SNew(SImage)
+						.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Human")))
+					]
+
+					// Buttons section
+					+ SOverlay::Slot()
+					[
+						SNew(SVerticalBox)
+
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.Padding(0,7,0,0)
+						[
+							SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+							.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed, true)
+							[
+								SNew(SImage)
+								.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera")))
+							]
+						]
+
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.Padding(0,40,0,0)
+						[
+							SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+							.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed, false)
+							[
+								SNew(SImage)
+								.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera")))
+							]
+						]
+					]
 				]
 
-				// Thumbnails section
-				+ SOverlay::Slot()
-				.Padding(4.f)
+				// Right side - Thumbnails section
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(20,10,0,10)
 				[
-					SNew(SConstraintCanvas)
+					SNew(SVerticalBox)
 
-					+SConstraintCanvas::Slot()
-					.Anchors(FAnchors(0.5f))
-					.Offset(FMargin(0.f, -80.f))
-					.AutoSize(true)
+					// Head thumbnails and circle
+					+ SVerticalBox::Slot()
 					[
-						SNew(SBox)
-						.WidthOverride(100.f)
-						.HeightOverride(130.f)
+						SNew(SOverlay)
+
+						// Background image section
+						+ SOverlay::Slot()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
 						[
-							CreateBlendToolThumbnail(0)
+							SNew(SImage)
+							.DesiredSizeOverride(FVector2D(250.f, 250.f))
+							.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Circle")))
 						]
-					]
 
-					+ SConstraintCanvas::Slot()
-					.Anchors(FAnchors(0.5f))
-					.Offset(FMargin(-90.f, 70.f))
-					.AutoSize(true)
-					[
-						SNew(SBox)
-						.WidthOverride(100.f)
-						.HeightOverride(130.f)
+						// Thumbnails section
+						+ SOverlay::Slot()
+						.Padding(4.f)
 						[
-							CreateBlendToolThumbnail(1)
-						]
-					]
+							SNew(SConstraintCanvas)
 
-					+ SConstraintCanvas::Slot()
-					.Anchors(FAnchors(0.5f))
-					.Offset(FMargin(90.f, 70.f))
-					.AutoSize(true)
-					[
-						SNew(SBox)
-						.WidthOverride(100.f)
-						.HeightOverride(130.f)
-						[
-							CreateBlendToolThumbnail(2)
+							+ SConstraintCanvas::Slot()
+							.Anchors(FAnchors(0.5f))
+							.Offset(FMargin(0.f, -80.f))
+							.AutoSize(true)
+							[
+								SNew(SBox)
+								.WidthOverride(100.f)
+								.HeightOverride(130.f)
+								[
+									CreateBlendToolThumbnail(0)
+								]
+							]
+
+							+ SConstraintCanvas::Slot()
+							.Anchors(FAnchors(0.5f))
+							.Offset(FMargin(-90.f, 70.f))
+							.AutoSize(true)
+							[
+								SNew(SBox)
+								.WidthOverride(100.f)
+								.HeightOverride(130.f)
+								[
+									CreateBlendToolThumbnail(1)
+								]
+							]
+
+							+ SConstraintCanvas::Slot()
+							.Anchors(FAnchors(0.5f))
+							.Offset(FMargin(90.f, 70.f))
+							.AutoSize(true)
+							[
+								SNew(SBox)
+								.WidthOverride(100.f)
+								.HeightOverride(130.f)
+								[
+									CreateBlendToolThumbnail(2)
+								]
+							]
 						]
 					]
 				]
@@ -380,7 +446,6 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorBlendToolPanel::OnHandleBlendVirtualItem)
 				.OnItemActivated(OnItemActivatedDelegate)
 				.OnOverrideThumbnail(OnOverrideItemThumbnailDelegate)
-
 			]
 		];
 }
@@ -680,6 +745,12 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsDirectoriesChanged()
 	{
 		AssetViewsPanel->RequestRefresh();
 	}
+}
+
+FReply SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed(bool bShouldFocusFace)
+{
+	//Implement focus on face or body here!
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE
