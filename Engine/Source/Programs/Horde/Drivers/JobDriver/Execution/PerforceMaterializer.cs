@@ -286,7 +286,6 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			|| state.Status == TransactionStatus.Dirty
 			|| state.Identifier != Identifier
 			|| state.Stream != _options.AgentWorkspace.Stream
-			|| state.Client != _perforceSettings!.ClientName
 			|| state.Changelist == -1;
 		
 		_logger.LogInformation("Status: {Status}\nVersion: {PrevVersion} -> {Version}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nDirty: {Dirty}",
