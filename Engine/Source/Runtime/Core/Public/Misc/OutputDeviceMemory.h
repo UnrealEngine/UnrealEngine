@@ -28,6 +28,8 @@ public:
 
 	/** Dumps the contents of the buffer to an archive */
 	CORE_API virtual void Dump(FArchive& Ar) override;
+	/** Deserialize the contents to a buffer */
+	CORE_API bool DeserializeToBuffer(TArrayView<ANSICHAR> OutBuffer, int32 InOffsetInBytes = 0) const;
 
 	//~ Begin FOutputDevice Interface.
 	/**
