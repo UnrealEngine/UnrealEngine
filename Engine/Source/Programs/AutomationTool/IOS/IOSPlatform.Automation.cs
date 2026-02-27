@@ -981,6 +981,37 @@ public class IOSPlatform : ApplePlatform
 		File.Delete(Directory.GetCurrentDirectory() + "\\CommandsToPush.txt");
 	}
 
+	private static bool IsDeviceLockedError(string Output)
+	{
+		if (string.IsNullOrEmpty(Output))
+		{
+			return false;
+		}
+		return Output.Contains("for reason: Locked", StringComparison.OrdinalIgnoreCase) ||
+		       Output.Contains("could not be, unlocked", StringComparison.OrdinalIgnoreCase) ||
+		       Output.Contains("Password protected", StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static bool WaitForDeviceUnlockRetry(Stopwatch Timer, int MaxWaitSeconds)
+	{
+		const int RetryIntervalSeconds = 3;
+		const int RetryIntervalMs = RetryIntervalSeconds * 1000;
+		
+		if (Timer.Elapsed.TotalSeconds >= MaxWaitSeconds)
+		{
+			Logger.LogError("[iOS] Timed out after {MaxWaitSeconds}s waiting for device unlock.", MaxWaitSeconds);
+			return false;
+		}
+
+		Logger.LogInformation("[iOS] Device is locked. Please unlock your device to continue | Retrying in {RetryTimeSeconds}s ...", RetryIntervalSeconds);
+		
+		Thread.Sleep(RetryIntervalMs);
+
+		Logger.LogInformation("[iOS] Retrying...");
+		
+		return true;
+	}
+
 	public override void Deploy(ProjectParams Params, DeploymentContext SC)
 	{
 		if (Params.Devices.Count != 1)
@@ -1089,7 +1120,35 @@ public class IOSPlatform : ApplePlatform
 		Directory.SetCurrentDirectory(CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/IOS/"));
 		if (!Params.IterativeDeploy || bCreatedIPA || bNeedsIPA)
 		{
-			RunAndLog(CmdEnv, DeviceInstaller, LibimobileDeviceArguments);
+			if (Params.DeviceLockedTimeout > 0)
+			{
+				Stopwatch Timer = Stopwatch.StartNew();
+				int ExitCode;
+				string Output;
+				do
+				{
+					Output = RunAndLog(CmdEnv, DeviceInstaller, LibimobileDeviceArguments, out ExitCode);
+					if (ExitCode == 0)
+					{
+						break;
+					}
+					string OutputText = Output ?? string.Empty;
+					if (!IsDeviceLockedError(OutputText))
+					{
+						break;
+					}
+				}
+				while (WaitForDeviceUnlockRetry(Timer, Params.DeviceLockedTimeout));
+
+				if (ExitCode != 0)
+				{
+					throw new AutomationException("Failed to deploy to iOS device: {0}", Output);
+				}
+			}
+			else
+			{
+				RunAndLog(CmdEnv, DeviceInstaller, LibimobileDeviceArguments);
+			}
 		}
 
 		// deploy the assets
@@ -1258,8 +1317,39 @@ public class IOSPlatform : ApplePlatform
 				Arguments += " " + ClientCmdLine;
 			}
 			
-			IProcessResult ClientProcess = Run(Program, Arguments, null, ClientRunFlags);
-			
+			IProcessResult ClientProcess;
+			if (Params.DeviceLockedTimeout > 0 && !Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID) && !Params.bMakeMacNative)
+			{
+				Stopwatch Timer = Stopwatch.StartNew();
+				do
+				{
+					ClientProcess = Run(Program, Arguments, null, ClientRunFlags);
+					ClientProcess.WaitForExit();
+
+					if (ClientProcess.ExitCode == 0)
+					{
+						break;
+					}
+
+					string Output = ClientProcess.Output ?? string.Empty;
+					if (!IsDeviceLockedError(Output))
+					{
+						break;
+					}
+				}
+				while (WaitForDeviceUnlockRetry(Timer, Params.DeviceLockedTimeout));
+
+				if (ClientProcess.ExitCode != 0)
+				{
+					string FinalOutput = ClientProcess.Output ?? string.Empty;
+					throw new AutomationException("Failed to launch app on device: {0}", FinalOutput);
+				}
+			}
+			else
+			{
+				ClientProcess = Run(Program, Arguments, null, ClientRunFlags);
+			}
+
 			// This failure mode is now valid only for use of libimobiledevice on Windows.
 			if (OperatingSystem.IsWindows() && ClientProcess.ExitCode == -1)
 			{

@@ -468,6 +468,7 @@ namespace AutomationTool
 			this.GenerateOnDemandPakForNonChunkedBuild = InParams.GenerateOnDemandPakForNonChunkedBuild;
 			this.XcodeBuildOptions = InParams.XcodeBuildOptions;
 			this.bMakeMacNative = InParams.bMakeMacNative;
+			this.DeviceLockedTimeout = InParams.DeviceLockedTimeout;
 		}
 
 		/// <summary>
@@ -1331,6 +1332,10 @@ namespace AutomationTool
 			else if (Command != null)
 			{
 				this.NumClients = Command.ParseParamInt("numclients");
+			}
+			if (Command != null)
+			{
+				this.DeviceLockedTimeout = Command.ParseParamInt("DeviceLockedTimeout", 120);
 			}
             if (CrashIndex.HasValue)
             {
@@ -2349,6 +2354,9 @@ namespace AutomationTool
 		/// </summary>
 		[Help("numclients=n", "Start extra clients, n should be 2 or more")]
 		public int NumClients;
+
+		[Help("DeviceLockedTimeout=n", "Seconds to wait for a locked iOS device before failing deploy (default 120, 0 to disable)")]
+		public int DeviceLockedTimeout = 120;
 
 		/// <summary>
 		/// Run: Additional command line arguments to pass to the program
