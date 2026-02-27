@@ -675,7 +675,6 @@ namespace uba
 		lock.Leave();
 
 		UpdateQueueCounter(1);
-		UpdateActiveProcessCounter(false, -1);
 		m_updateThreadWakeup.Set();
 	}
 
@@ -1649,7 +1648,7 @@ namespace uba
 		if (!m_memWaitThreshold)
 			return true;
 
-		if (m_memEstimatedUsage < m_memWaitThreshold)
+		if (m_memEstimatedUsage < m_memWaitThreshold && !m_lastKillTime)
 		{
 			if (m_memDelaySpawning)
 			{
@@ -2020,7 +2019,7 @@ namespace uba
 					}
 				}
 				estimatedMemoryUsage = memBaseLine + untrackedMemory + estimatedProcessMemoryUsage;
-				m_memEstimatedUsage = estimatedMemoryUsage < memUsed ? memUsed : estimatedMemoryUsage;
+				m_memEstimatedUsage = Max(memUsed, estimatedMemoryUsage);
 			}
 
 			if (m_memTracingLevel >= 1)
@@ -2037,11 +2036,19 @@ namespace uba
 
 			if (memKillThreshold)
 			{
+				if (m_lastKillTime && m_lastKillTime + MsToTime(3000) < GetTime())
+				{
+					m_lastKillTime = 0;
+					m_updateThreadWakeup.Set();
+				}
+
 				while (memUsed > memKillThreshold)
 				{
-					str.Clear().Appendf(TC("Low on memory (%s/%s). Kill threshold is %s"), BytesToText(memUsed).str, BytesToText(memTotal).str, BytesToText(memKillThreshold).str);
+					if (m_activeLocalProcesses <= 1)
+						break;
+					m_lastKillTime = GetTime();
 
-					// kill racing processes first
+					str.Clear().Appendf(TC("Low on memory (%s/%s). Kill threshold is %s"), BytesToText(memUsed).str, BytesToText(memTotal).str, BytesToText(memKillThreshold).str);
 
 					KillNewestLocalProcess(str);
 					if (!GetMemoryInfo(logger, memAvail, memTotal, &maxPageFile))

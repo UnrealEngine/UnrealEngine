@@ -232,6 +232,7 @@ namespace uba
 		bool m_memDelaySpawning = false;
 		Atomic<u64> m_memEstimatedUsage = 0;
 		Atomic<u64> m_memWaitThreshold = 0;
+		Atomic<u64> m_lastKillTime = 0;
 		u8 m_memStartWaitPercent = 0;
 		u8 m_memStartKillPercent = 0;
 		u8 m_memTracingLevel = 0;
