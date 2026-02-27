@@ -1061,8 +1061,8 @@ namespace EpicGames.Perforce.Managed
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(UnshelveAsync)}");
 
-			// Need to mark those files as dirty - update the workspace with those files 
-			// Delete is fine, but need to flag anything added
+			// Need to mark those files as dirty - update the workspace with those files
+			// Both written and deleted files must be flagged so the next sync re-syncs them
 
 			Stopwatch timer = Stopwatch.StartNew();
 			_logger.LogInformation("Unshelving changelist {Change}...", unshelveChangelist);
@@ -1118,13 +1118,14 @@ namespace EpicGames.Perforce.Managed
 				throw new Exception($"Unknown client {perforce.Settings.ClientName}");
 			}
 
-			// Add all the files to be written to the workspace with invalid metadata. This will ensure they're removed on next clean.
-			if (writeFiles.Count > 0)
+			// Add all modified and deleted files to the workspace with invalid metadata. This will ensure they're re-synced next time.
+			List<WhereRecord> invalidateFiles = [..writeFiles, ..deleteFiles];
+			if (invalidateFiles.Count > 0)
 			{
-				_logger.LogInformation("Removing {NumFiles} files from tracked workspace", writeFiles.Count);
-				foreach (WhereRecord writeFile in writeFiles)
+				_logger.LogInformation("Invalidating {NumFiles} files in tracked workspace", invalidateFiles.Count);
+				foreach (WhereRecord file in invalidateFiles)
 				{
-					string path = Regex.Replace(writeFile.ClientFile, "^//[^/]+/", "");
+					string path = Regex.Replace(file.ClientFile, "^//[^/]+/", "");
 					_workspace.AddFile(new Utf8String(path), 0, 0, false, new FileContentId(Md5Hash.Zero, default));
 				}
 				await SaveAsync(TransactionState.Clean, CancellationToken.None);

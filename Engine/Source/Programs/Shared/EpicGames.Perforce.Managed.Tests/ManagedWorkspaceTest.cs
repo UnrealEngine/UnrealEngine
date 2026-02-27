@@ -255,6 +255,27 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	[TestMethod]
 	[DataRow(true, DisplayName = "With have-table")]
 	[DataRow(false, DisplayName = "Without have-table")]
+	public async Task Unshelve_WithDeletedFiles_NextSync_RestoresDeletedFilesAsync(bool useHaveTable)
+	{
+		ManagedWorkspace mw = await CreateManagedWorkspaceAsync(useHaveTable);
+
+		// Sync CL 7 (has main.cpp)
+		await SyncAsync(mw, 7);
+		Stream.GetChangelist(7).AssertDepotFiles(SyncDir);
+
+		// Unshelve CL 8 (deletes main.cpp)
+		await mw.UnshelveAsync(PerforceConnection, 8, CancellationToken.None);
+		Stream.GetChangelist(8).AssertDepotFiles(SyncDir);
+
+		// Sync CL 7 again - main.cpp should be restored
+		await SyncAsync(mw, 7);
+		Stream.GetChangelist(7).AssertDepotFiles(SyncDir);
+		await Stream.GetChangelist(7).AssertHaveTableAsync(PerforceConnection, useHaveTable);
+	}
+
+	[TestMethod]
+	[DataRow(true, DisplayName = "With have-table")]
+	[DataRow(false, DisplayName = "Without have-table")]
 	public async Task Caching_SyncingNewChangelist_UnusedFilesMovedToCacheAsync(bool useHaveTable)
 	{
 		// Arrange
