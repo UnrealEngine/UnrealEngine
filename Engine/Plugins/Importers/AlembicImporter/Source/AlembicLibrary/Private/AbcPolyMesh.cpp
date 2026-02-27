@@ -46,13 +46,27 @@ bool FAbcPolyMesh::ReadFirstFrame(const float InTime, const int32 FrameIndex)
 {
 	checkf(FirstSample == nullptr, TEXT("Reading First Frame Twice"));
 
+	// Only try to read velocities when importing a geometry cache with ImportAbcVelocitiesAsMotionVectors
+	const bool bReadVelocities = File->GetImportSettings()->ImportType == EAlembicImportType::GeometryCache &&
+		File->GetImportSettings()->GeometryCacheSettings.MotionVectors == EAbcGeometryCacheMotionVectorsImport::ImportAbcVelocitiesAsMotionVectors;
+
+	if (!bReadVelocities)
+	{
+		EnumRemoveFlags(SampleReadFlags, ESampleReadFlags::Velocities);
+	}
+
 	const float Time = InTime < MinTime ? MinTime : (InTime > MinTime ? MinTime : InTime);
 	Alembic::Abc::ISampleSelector SampleSelector = AbcImporterUtilities::GenerateAlembicSampleSelector<double>(Time);
 	const bool bFirstFrame = true;
 	FirstSample = AbcImporterUtilities::GenerateAbcMeshSampleForFrame(Schema, SampleSelector, SampleReadFlags, bFirstFrame);
 	bFirstFrameVisibility = AbcImporterUtilities::IsObjectVisible(PolyMesh, SampleSelector);
 	SampleReadFlags = AbcImporterUtilities::GenerateAbcMeshSampleReadFlags(Schema);
-	
+	// Remove the velocities flag again since GenerateAbcMeshSampleReadFlags generates a new SampleReadFlags from scratch
+	if (!bReadVelocities)
+	{
+		EnumRemoveFlags(SampleReadFlags, ESampleReadFlags::Velocities);
+	}
+
 	if (FirstSample)
 	{
 		if (FirstSample->Normals.Num() == 0)
