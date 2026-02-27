@@ -246,7 +246,7 @@ void FLandscapeModule::StartupModule()
 		&WorldDuplicateEventFunction
 	);
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLandscapeModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLandscapeModule::OnPostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLandscapeModule::OnEnginePreExit);
 
 	// Bind material events
@@ -299,7 +299,7 @@ void FLandscapeModule::ShutdownModule()
 #endif // ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
 
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 #if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY

@@ -267,7 +267,7 @@ void FInterchangeEditorModule::StartupModule()
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+		FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
 	}
 
 	FInterchangeResetContextMenuExtender::SetupLevelEditorContextMenuExtender();

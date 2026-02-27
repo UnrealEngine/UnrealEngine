@@ -2535,7 +2535,7 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 	if (!FParse::Param(CmdLine, TEXT("DetectHitchesWithLLM")))
 	{
 		// Schedule disabling when it's safe to init HitchHeartBeat
-		FCoreDelegates::GetOnPostEngineInit().AddLambda([]{
+		FCoreDelegates::OnPostEngineInit.AddLambda([]{
 			// Calling Get() will instantiate FGameThreadHitchHeartBeat if it is not already.
 			FGameThreadHitchHeartBeat::Get().Stop();
 		});

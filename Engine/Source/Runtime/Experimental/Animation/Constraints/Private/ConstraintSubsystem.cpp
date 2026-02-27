@@ -29,7 +29,7 @@ void UConstraintSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UConstraintSubsystem::InitializeInternal);
+		FCoreDelegates::OnPostEngineInit.AddUObject(this, &UConstraintSubsystem::InitializeInternal);
 	}
 	
 	SetFlags(RF_Transactional);
@@ -47,7 +47,7 @@ void UConstraintSubsystem::InitializeInternal()
 	OnWorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddStatic(&UConstraintSubsystem::OnWorldCleanup);
 	OnPostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&UConstraintSubsystem::OnPostGarbageCollect);
 	
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 UTickableConstraint* UConstraintSubsystem::GetConfig(const UClass* InConstraintClass) 

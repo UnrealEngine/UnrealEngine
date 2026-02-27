@@ -53,7 +53,7 @@ void FAppleARKitModule::StartupModule()
 	FCoreDelegates::OnPreExit.AddRaw(this, &FAppleARKitModule::PreExit);
 
 #if WITH_EDITOR
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAppleARKitModule::PostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAppleARKitModule::PostEngineInit);
 #endif
 	
 	FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("AppleARKit"))->GetBaseDir(), TEXT("Shaders"));

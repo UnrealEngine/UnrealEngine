@@ -39,7 +39,7 @@ void FCUDAModule::StartupModule()
 	{
 		if (!GEngine || !GEngine->IsInitialized())
 		{
-			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCUDAModule::InitCuda);
+			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCUDAModule::InitCuda);
 
 			UE_LOG(LogCUDA, Display, TEXT("CUDA module ready pending PostEngineInit."));
 		}
@@ -57,7 +57,7 @@ void FCUDAModule::ShutdownModule()
 
 	if (PostEngineInitHandle.IsValid())
 	{
-		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 		PostEngineInitHandle.Reset();
 	}
 }
@@ -256,7 +256,7 @@ void FCUDAModule::InitCuda()
 	// Remove the binding
 	if (PostEngineInitHandle.IsValid())
 	{
-		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 		PostEngineInitHandle.Reset();
 	}
 

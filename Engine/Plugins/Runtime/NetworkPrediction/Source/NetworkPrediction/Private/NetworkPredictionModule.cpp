@@ -53,7 +53,7 @@ void FNetworkPredictionModule::StartupModule()
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+		FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 		{
 			this->FinalizeNetworkPredictionTypes();
 		});

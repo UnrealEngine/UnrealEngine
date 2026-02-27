@@ -94,7 +94,7 @@ void FBlueprintEditorModule::StartupModule()
 	RegisterDefaultEvents();
 	RegisterDetailCustomizations();
 
-	PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&Private::RegisterGraphCustomization);
+	PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddStatic(&Private::RegisterGraphCustomization);
 }
 
 void FBlueprintEditorModule::ShutdownModule()
@@ -104,7 +104,7 @@ void FBlueprintEditorModule::ShutdownModule()
 	UnregisterDetailCustomizations();
 	Private::UnregisterGraphCustomization();
 
-	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 	PostEngineInitHandle.Reset();
 }
 

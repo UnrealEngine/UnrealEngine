@@ -315,7 +315,7 @@ void FWebSocketMessageHandler::RegisterRoutes(FWebRemoteControlModule* WebRemote
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FWebSocketMessageHandler::RegisterEngineEvents);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FWebSocketMessageHandler::RegisterEngineEvents);
 	}
 	
 	// WebSocket routes

@@ -10,7 +10,7 @@ void FLiveLinkHubWorkerManagerModule::StartupModule()
 {
 	Manager = MakeShared<FLiveLinkHubWorkerManager>();
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLiveLinkHubWorkerManagerModule::PostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHubWorkerManagerModule::PostEngineInit);
 
 	static constexpr float DisconnectAfterDelaySeconds = 1.0f;
 	FTSTicker::GetCoreTicker()

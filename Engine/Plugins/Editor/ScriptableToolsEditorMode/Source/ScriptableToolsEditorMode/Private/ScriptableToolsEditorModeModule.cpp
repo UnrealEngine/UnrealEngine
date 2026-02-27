@@ -19,7 +19,7 @@ void FScriptableToolsEditorModeModule::StartupModule()
 {
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FScriptableToolsEditorModeModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FScriptableToolsEditorModeModule::OnPostEngineInit);
 
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(PropertyEditorModuleName);
@@ -28,7 +28,7 @@ void FScriptableToolsEditorModeModule::StartupModule()
 
 void FScriptableToolsEditorModeModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 	// we call this function before unloading the module.

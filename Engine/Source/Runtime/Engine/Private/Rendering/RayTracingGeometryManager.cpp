@@ -194,7 +194,7 @@ FRayTracingGeometryManager::FRayTracingGeometryManager()
 
 #if CSV_PROFILER_STATS
 	// Need to defer until RHI is initialized.
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([]
+	FCoreDelegates::OnPostEngineInit.AddLambda([]
 	{
 		CSV_METADATA(TEXT("RayTracing"), IsRayTracingEnabled() ? TEXT("1") : TEXT("0"));
 	});

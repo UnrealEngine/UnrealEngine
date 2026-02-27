@@ -66,7 +66,7 @@ void FAnimationModifiersModule::StartupModule()
 	FWorkflowCentricApplication::GetModeExtenderList().Add(Extender);
 	
 	// Register delegates during PostEngineInit as this module is part of preload phase and GEditor is not valid yet
-	DelegateHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+	DelegateHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 	{
 		if (GEditor)
 		{
@@ -98,7 +98,7 @@ void FAnimationModifiersModule::ShutdownModule()
 	}
 	
 	UToolMenus::UnregisterOwner(this);
-	FCoreDelegates::GetOnPostEngineInit().Remove(DelegateHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(DelegateHandle);
 
 	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.Remove(OnGetExtraObjectTagsHandle);
 	

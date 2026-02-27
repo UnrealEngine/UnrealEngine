@@ -18,7 +18,7 @@ void FLightMixerModule::StartupModule()
 {
 	FLightMixerStyle::Initialize();
 	
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLightMixerModule::Initialize);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLightMixerModule::Initialize);
 }
 
 void FLightMixerModule::ShutdownModule()

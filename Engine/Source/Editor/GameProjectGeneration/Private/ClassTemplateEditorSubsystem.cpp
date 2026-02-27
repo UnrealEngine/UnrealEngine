@@ -136,13 +136,13 @@ FString UPluginClassTemplate::GetDirectory() const
 UClassTemplateEditorSubsystem::UClassTemplateEditorSubsystem()
 	: UEditorSubsystem()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UClassTemplateEditorSubsystem::RegisterTemplates);
+	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UClassTemplateEditorSubsystem::RegisterTemplates);
 }
 
 void UClassTemplateEditorSubsystem::Deinitialize()
 {
 	TemplateRegistry.Reset();
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 void UClassTemplateEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)

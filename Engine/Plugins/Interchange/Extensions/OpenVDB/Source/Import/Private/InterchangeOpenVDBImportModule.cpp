@@ -114,13 +114,13 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 	}
 	else
 	{
-		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+		PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
 	}
 }
 
 void FInterchangeOpenVDBImportModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 }
 
 IMPLEMENT_MODULE(FInterchangeOpenVDBImportModule, InterchangeOpenVDBImport)

@@ -129,7 +129,7 @@ void FGauntletModuleImpl::StartupModule()
 	if (IsRunningGame() || IsRunningDedicatedServer())
 	{
 		UE_LOG(LogGauntlet, Display, TEXT("Gauntlet Initialized"));
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGauntletModuleImpl::PerformInitialization);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGauntletModuleImpl::PerformInitialization);
 	}
 #if WITH_EDITOR
 	else
@@ -167,7 +167,7 @@ void FGauntletModuleImpl::PerformInitialization()
 
 void FGauntletModuleImpl::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FCoreUObjectDelegates::PreLoadMap.RemoveAll(this);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 

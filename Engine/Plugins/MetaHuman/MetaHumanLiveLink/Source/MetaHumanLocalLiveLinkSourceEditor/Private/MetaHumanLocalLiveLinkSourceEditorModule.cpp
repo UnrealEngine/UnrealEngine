@@ -35,7 +35,7 @@ public:
 
 void FMetaHumanLocalLiveLinkSourceEditorModule::StartupModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMetaHumanLocalLiveLinkSourceEditorModule::PostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMetaHumanLocalLiveLinkSourceEditorModule::PostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FMetaHumanLocalLiveLinkSourceEditorModule::EnginePreExit);
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");

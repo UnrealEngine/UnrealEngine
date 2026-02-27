@@ -112,7 +112,7 @@ public:
 			}
 			else
 			{
-				FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FEditorTRSGizmoModule::OnPostEngineInit);
+				FCoreDelegates::OnPostEngineInit.AddRaw(this, &FEditorTRSGizmoModule::OnPostEngineInit);
 			}
 		}
 	}
@@ -121,7 +121,7 @@ public:
 	{
 		if (GEngine && !IsRunningCommandlet())
 		{
-			FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+			FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 			FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 			LevelEditorModule.OnLevelEditorCreated().RemoveAll(this);

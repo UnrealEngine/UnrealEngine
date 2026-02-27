@@ -51,7 +51,7 @@ void FSequenceValidatorModule::StartupModule()
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSequenceValidatorModule::OnPostEngineInit);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FSequenceValidatorModule::OnPostEngineInit);
 	}
 
 	FSequenceValidatorCommands::Register();
@@ -67,7 +67,7 @@ void FSequenceValidatorModule::ShutdownModule()
 
 	UnregisterBuiltInRules();
 
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 void FSequenceValidatorModule::OnPostEngineInit()

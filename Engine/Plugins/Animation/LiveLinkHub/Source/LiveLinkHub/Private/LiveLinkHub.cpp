@@ -151,7 +151,7 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 	ILiveLinkHubMessagingModule* MessagingModule = static_cast<ILiveLinkHubMessagingModule*>(FModuleManager::Get().LoadModule("LiveLinkHubMessaging"));
 	MessagingModule->SetHostTopologyMode(GetTopologyMode());
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLiveLinkHub::InitializePostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHub::InitializePostEngineInit);
 	FCoreDelegates::OnPreExit.AddRaw(this, &FLiveLinkHub::OnEnginePreExit);
 }
 

@@ -85,7 +85,7 @@ public:
 		FModuleManager::LoadModuleChecked<IUMGModule>("UMG");
 
 		// Any attempt to use GEditor right now will fail as it hasn't been initialized yet. Waiting for post engine init resolves that.
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FUMGEditorModule::OnPostEngineInit);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FUMGEditorModule::OnPostEngineInit);
 		FEditorDelegates::StartPIE.AddRaw(this, &FUMGEditorModule::OnStartPIE);
 		FEditorDelegates::EndPIE.AddRaw(this, &FUMGEditorModule::OnEndPIE);
 
@@ -164,7 +164,7 @@ public:
 	/** Called before the module is unloaded, right before the module object is destroyed. */
 	virtual void ShutdownModule() override
 	{
-		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 		FEditorDelegates::StartPIE.RemoveAll(this);
 		FEditorDelegates::EndPIE.RemoveAll(this);
 

@@ -60,7 +60,7 @@ public:
 
 			if (!GEngine || !GEngine->IsInitialized())
 			{
-				PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&FAVCodecsCoreRHI::PostEngineInit);
+				PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddStatic(&FAVCodecsCoreRHI::PostEngineInit);
 			}
 			else
 			{
@@ -83,7 +83,7 @@ public:
 		// Remove the binding
 		if (PostEngineInitHandle.IsValid())
 		{
-			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+			FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 			PostEngineInitHandle.Reset();
 		}
 	}
@@ -93,7 +93,7 @@ public:
 		// Remove the binding
 		if (PostEngineInitHandle.IsValid())
 		{
-			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+			FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 			PostEngineInitHandle.Reset();
 		}
 

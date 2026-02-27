@@ -110,7 +110,7 @@ private:
 public:
 	virtual void StartupModule() override
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPaper2DEditor::OnPostEngineInit);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPaper2DEditor::OnPostEngineInit);
 	}
 
 	void OnPostEngineInit()
@@ -210,7 +210,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 		SpriteEditor_MenuExtensibilityManager.Reset();
 		SpriteEditor_ToolBarExtensibilityManager.Reset();

@@ -922,7 +922,7 @@ void FRemoteControlModule::StartupModule()
 	}
 
 #if WITH_EDITOR
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FRemoteControlModule::HandleEnginePostInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FRemoteControlModule::HandleEnginePostInit);
 	FCoreUObjectDelegates::PreLoadMap.AddRaw(this, &FRemoteControlModule::HandleMapPreLoad);
 #endif // WITH_EDITOR
 	
@@ -970,7 +970,7 @@ void FRemoteControlModule::ShutdownModule()
 #if WITH_EDITOR
 	FCoreUObjectDelegates::PreLoadMap.RemoveAll(this);
 	UnregisterEditorDelegates();
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 #endif
 	if (FModuleManager::Get().IsModuleLoaded(AssetRegistryConstants::ModuleName))
 	{

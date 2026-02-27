@@ -52,7 +52,7 @@ UCameraCalibrationSettings::UCameraCalibrationSettings()
 		}
 	};
 
-	PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(InitOverlayOverrides);
+	PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(InitOverlayOverrides);
 #endif
 }
 

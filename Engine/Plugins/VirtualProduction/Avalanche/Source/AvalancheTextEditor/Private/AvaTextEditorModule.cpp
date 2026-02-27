@@ -101,7 +101,7 @@ namespace UE::AvalancheTextEditor::Private
 
 void FAvaTextEditorModule::StartupModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvaTextEditorModule::RegisterComponentVisualizers);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvaTextEditorModule::RegisterComponentVisualizers);
 
 	FAvaTextEditorCommands::Register();
 
@@ -112,7 +112,7 @@ void FAvaTextEditorModule::StartupModule()
 
 void FAvaTextEditorModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	FAvaTextEditorCommands::Unregister();
 }

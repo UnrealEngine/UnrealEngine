@@ -41,7 +41,7 @@ void FNavigationSystemModule::StartupModule()
 	// mz@todo bind to all the delegates in FNavigationSystem
 #if WITH_EDITOR 
 	OnPreWorldInitializationHandle = FWorldDelegates::OnPreWorldInitialization.AddStatic(&INavLinkCustomInterface::OnPreWorldInitialization);
-	OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&ANavMeshBoundsVolume::OnPostEngineInit);
+	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddStatic(&ANavMeshBoundsVolume::OnPostEngineInit);
 #endif
 }
 
@@ -50,7 +50,7 @@ void FNavigationSystemModule::ShutdownModule()
 	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 	// we call this function before unloading the module.
 #if WITH_EDITOR
-	FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
 	FWorldDelegates::OnPreWorldInitialization.Remove(OnPreWorldInitializationHandle);
 #endif
 }

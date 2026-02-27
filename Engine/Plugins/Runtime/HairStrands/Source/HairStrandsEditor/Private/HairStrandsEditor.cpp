@@ -83,7 +83,7 @@ void FGroomEditor::StartupModule()
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FGroomEditor::RegisterMenus));
 	
 	// Any attempt to use GEditor right now will fail as it hasn't been initialized yet. Waiting for post engine init resolves that.
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGroomEditor::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGroomEditor::OnPostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FGroomEditor::OnPreExit);
 
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
@@ -166,7 +166,7 @@ void FGroomEditor::ShutdownModule()
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(UE_MODULE_NAME);
 
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 
 	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");

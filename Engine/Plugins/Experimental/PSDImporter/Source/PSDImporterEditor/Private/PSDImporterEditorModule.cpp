@@ -43,7 +43,7 @@ public:
 
 		if (!PostInitHandle.IsValid())
 		{
-			PostInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(
+			PostInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(
 				[]()
 				{
 					if (IConsoleVariable* InterchangePSDCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.PSD")))
@@ -94,7 +94,7 @@ public:
 
 		if (PostInitHandle.IsValid())
 		{
-			FCoreDelegates::GetOnPostEngineInit().Remove(PostInitHandle);
+			FCoreDelegates::OnPostEngineInit.Remove(PostInitHandle);
 			PostInitHandle.Reset();
 		}
 

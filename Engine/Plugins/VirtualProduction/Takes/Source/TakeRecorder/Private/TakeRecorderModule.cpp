@@ -354,7 +354,7 @@ void FTakeRecorderModule::StartupModule()
 		}
 		else
 		{
-			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FTakeRecorderModule::RegisterMenus);
+			FCoreDelegates::OnPostEngineInit.AddRaw(this, &FTakeRecorderModule::RegisterMenus);
 		}
 		UE::TakeRecorder::Private::InitStatCommands();
 	}
@@ -375,7 +375,7 @@ void FTakeRecorderModule::ShutdownModule()
 		GEditor->OnEditorClose().RemoveAll(this);
 	}
 
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 #endif
 
 	FTakeRecorderCommands::Unregister();

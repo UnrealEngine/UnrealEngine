@@ -2265,7 +2265,7 @@ void JNICALL UE::Jni::Asis::FAsisGameActivity::nativeMain(JNIEnv* jenv, jclass c
 
 	// register some delegates we want to pass back
 	FCoreDelegates::OnInit.AddStatic(InitEvent);
-	FCoreDelegates::GetOnPostEngineInit().AddStatic(PostEngineInitEvent);
+	FCoreDelegates::OnPostEngineInit.AddStatic(PostEngineInitEvent);
 	FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(EngineLoopInitCompleteEvent);
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddStatic(AppSuspended);
 	FCoreDelegates::OnBeginFrame.AddStatic(BeginFrameEvent);

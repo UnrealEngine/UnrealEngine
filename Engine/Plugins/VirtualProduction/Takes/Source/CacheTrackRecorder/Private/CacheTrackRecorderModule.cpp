@@ -49,7 +49,7 @@ void FCacheTrackRecorderModule::ShutdownModule()
 		GEditor->OnEditorClose().RemoveAll(this);
 	}
 
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 #endif
 }
 

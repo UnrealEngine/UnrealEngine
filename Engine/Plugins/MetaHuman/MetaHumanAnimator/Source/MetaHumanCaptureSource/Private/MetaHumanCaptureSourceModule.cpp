@@ -46,7 +46,7 @@ public:
 	virtual void StartupModule() override
 	{
 		checkf(VerifyCaptureSourcesProperties(), TEXT("There is a mismatch between MetaHumanCaptureSource and MetaHumanCaptureSourceSync properties"));
-		PostEngineInitDelegateHandle = FCoreDelegates::GetOnPostEngineInit().Add(FSimpleDelegate::CreateStatic(&FMetaHumanCaptureSourceModule::PostEngineInit));
+		PostEngineInitDelegateHandle = FCoreDelegates::OnPostEngineInit.Add(FSimpleDelegate::CreateStatic(&FMetaHumanCaptureSourceModule::PostEngineInit));
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout("DeviceAddress", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FIpAddressDetailsCustomization::MakeInstance));
@@ -65,7 +65,7 @@ public:
 			PropertyModule.NotifyCustomizationModuleChanged();
 		}
 
-		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitDelegateHandle);
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitDelegateHandle);
 	}
 	//~End IModuleInterface interface
 

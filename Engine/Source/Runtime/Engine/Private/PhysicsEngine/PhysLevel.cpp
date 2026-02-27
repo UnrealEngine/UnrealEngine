@@ -322,7 +322,7 @@ bool InitGamePhys()
 
 	// We need to defer initializing the module as it will attempt to read from the settings provider. If the settings
 	// provider is backed by a UObject in any way access to it will fail because we're too early in the init process.
-	GPostInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+	GPostInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([]()
 	{
 		PostEngineInitialize();
 	});
@@ -348,7 +348,7 @@ void TermGamePhys()
 {
 	if (GPostInitHandle.IsValid())
 	{
-		FCoreDelegates::GetOnPostEngineInit().Remove(GPostInitHandle);
+		FCoreDelegates::OnPostEngineInit.Remove(GPostInitHandle);
 		GPostInitHandle.Reset();
 	}
 

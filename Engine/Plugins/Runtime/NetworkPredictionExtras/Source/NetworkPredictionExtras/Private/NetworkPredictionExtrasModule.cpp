@@ -23,7 +23,7 @@ class FNetworkPredictionExtrasModule : public INetworkPredictionExtrasModule
 
 void FNetworkPredictionExtrasModule::StartupModule()
 {
-	PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+	PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([]()
 	{
 		UMockRootMotionSourceClassMap::InitSingleton();
 	});
@@ -40,7 +40,7 @@ void FNetworkPredictionExtrasModule::StartupModule()
 
 void FNetworkPredictionExtrasModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 	PostEngineInitHandle.Reset();
 
 #if WITH_EDITOR

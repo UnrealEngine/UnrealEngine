@@ -76,7 +76,7 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+		FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
 	}
 
 	ClassesToUnregisterOnShutdown.Reset();

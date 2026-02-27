@@ -49,7 +49,7 @@ void FDMXPixelMappingEditorModule::ShutdownModule()
 		UThumbnailManager::Get().UnregisterCustomRenderer(UDMXPixelMapping::StaticClass());
 	}
 
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 const FDMXPixelMappingEditorCommands& FDMXPixelMappingEditorModule::GetCommands() const

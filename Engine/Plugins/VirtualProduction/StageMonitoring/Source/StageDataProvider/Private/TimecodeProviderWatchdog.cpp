@@ -9,7 +9,7 @@
 
 FTimecodeProviderWatchdog::FTimecodeProviderWatchdog()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FTimecodeProviderWatchdog::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FTimecodeProviderWatchdog::OnPostEngineInit);
 	FCoreDelegates::OnEndFrame.AddRaw(this, &FTimecodeProviderWatchdog::OnEndFrame);
 }
 
@@ -22,7 +22,7 @@ FTimecodeProviderWatchdog::~FTimecodeProviderWatchdog()
 		GEngine->OnTimecodeProviderChanged().RemoveAll(this);
 	}
 
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 void FTimecodeProviderWatchdog::OnEndFrame()

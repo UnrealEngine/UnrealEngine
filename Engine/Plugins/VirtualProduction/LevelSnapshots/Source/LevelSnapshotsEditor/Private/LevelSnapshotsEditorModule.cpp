@@ -46,7 +46,7 @@ void FLevelSnapshotsEditorModule::StartupModule()
 	FLevelSnapshotsEditorStyle::Initialize();
 	FLevelSnapshotsEditorCommands::Register();
 
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 	{
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_LevelSnapshot>());
@@ -68,7 +68,7 @@ void FLevelSnapshotsEditorModule::StartupModule()
 void FLevelSnapshotsEditorModule::ShutdownModule()
 {
 	UToolMenus::UnregisterOwner(this);
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	FLevelSnapshotsEditorStyle::Shutdown();
 

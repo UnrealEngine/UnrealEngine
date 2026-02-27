@@ -16,7 +16,7 @@
 
 void FMetaHumanDepthGeneratorModule::StartupModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().Add(FSimpleDelegate::CreateRaw(this, &FMetaHumanDepthGeneratorModule::PostEngineInit));
+	FCoreDelegates::OnPostEngineInit.Add(FSimpleDelegate::CreateRaw(this, &FMetaHumanDepthGeneratorModule::PostEngineInit));
 
 	UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UFootageCaptureData::StaticClass());
 	FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
@@ -48,7 +48,7 @@ void FMetaHumanDepthGeneratorModule::StartupModule()
 
 void FMetaHumanDepthGeneratorModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 void FMetaHumanDepthGeneratorModule::PostEngineInit()

@@ -57,12 +57,12 @@ namespace UE::Private::VPRolesEditor
 void FVPRolesEditorModule::StartupModule()
 {
 	FVPRolesEditorStyle::Initialize();
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FVPRolesEditorModule::ExtendLevelEditorToolbar);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FVPRolesEditorModule::ExtendLevelEditorToolbar);
 }
 
 void FVPRolesEditorModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FVPRolesEditorStyle::Shutdown();
 }
 

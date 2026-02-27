@@ -26,7 +26,7 @@ void FStormSyncTransportClientModule::StartupModule()
 	RegisterConsoleCommands();
 	
 	// Register for engine initialization completed so we can broadcast presence over the network from this client to other clients
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStormSyncTransportClientModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStormSyncTransportClientModule::OnPostEngineInit);
 
 	FStormSyncCoreDelegates::OnServiceDiscoveryReceivedWakeup.AddRaw(this, &FStormSyncTransportClientModule::OnWakeup);
 	
@@ -35,7 +35,7 @@ void FStormSyncTransportClientModule::StartupModule()
 
 void FStormSyncTransportClientModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FStormSyncCoreDelegates::OnServiceDiscoveryReceivedWakeup.RemoveAll(this);
 
 	if (IStormSyncTransportCoreModule::IsAvailable())

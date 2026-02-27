@@ -453,7 +453,7 @@ public:
 			StartThread();
 
 			// once the engine has initialized, switch to a more lightweight gamethread ticker
-			FCoreDelegates::GetOnPostEngineInit().AddLambda([this]
+			FCoreDelegates::OnPostEngineInit.AddLambda([this]
 			{
 				StopThread();
 				StartTick();

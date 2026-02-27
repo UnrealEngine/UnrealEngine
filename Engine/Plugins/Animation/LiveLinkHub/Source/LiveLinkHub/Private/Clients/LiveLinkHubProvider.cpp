@@ -91,7 +91,7 @@ FLiveLinkHubProvider::FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionM
 
 	CreateMessageEndpoint(EndpointBuilder);
 
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 	{
 		const double ValidateConnectionsRate = GetDefault<ULiveLinkSettings>()->MessageBusPingRequestFrequency;
 		if (GEditor)

@@ -78,7 +78,7 @@ void FCustomizableObjectModule::StartupModule()
 		TEXT("Looks for a Customizable Object Instance within the player pawn and opens a UI to modify its parameters, or closes it if it's open. Specify slot ID to control which component is modified."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FCustomizableObjectModule::ToggleDGGUI));
 
-	FCoreDelegates::GetOnPostEngineInit().AddStatic(&FCustomizableObjectModule::InitializeSystem);
+	FCoreDelegates::OnPostEngineInit.AddStatic(&FCustomizableObjectModule::InitializeSystem);
 }
 
 

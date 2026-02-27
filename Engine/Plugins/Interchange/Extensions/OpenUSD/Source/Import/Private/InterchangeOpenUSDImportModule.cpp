@@ -198,7 +198,7 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 	}
 	else
 	{
-		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+		PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
 	}
 #endif	  // USE_USD_SDK
 }
@@ -213,7 +213,7 @@ void FInterchangeOpenUSDImportModule::ShutdownModule()
 		FSchemaHandlerRegistry::Unregister(Name);
 	}
 
-	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 #endif	  // USE_USD_SDK
 }
 

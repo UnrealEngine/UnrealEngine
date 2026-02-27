@@ -13,7 +13,7 @@
 
 void FLiveLinkFaceSourceEditorModule::StartupModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLiveLinkFaceSourceEditorModule::PostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkFaceSourceEditorModule::PostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLiveLinkFaceSourceEditorModule::EnginePreExit);
 
 	const FName& SettingsName = ULiveLinkFaceSourceSettings::StaticClass()->GetFName();

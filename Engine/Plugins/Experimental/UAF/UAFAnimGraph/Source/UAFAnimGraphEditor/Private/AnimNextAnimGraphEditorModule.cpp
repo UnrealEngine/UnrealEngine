@@ -106,7 +106,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GSequenceInfoTrackCreator);
 
 		// Temp register asset previews while we still use the UUAFAssetPreviewFactorySubsystem
-		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+		FCoreDelegates::OnPostEngineInit.AddLambda([]()
 		{
 			if (GEditor)
 			{

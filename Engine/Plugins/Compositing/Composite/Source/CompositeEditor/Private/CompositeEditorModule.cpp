@@ -40,7 +40,7 @@ DEFINE_LOG_CATEGORY(LogCompositeEditor);
 
 void FCompositeEditorModule::StartupModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
 
 	UHoldoutCompositeComponent::OnComponentCreatedDelegate.AddRaw(this, &FCompositeEditorModule::TriggerHoldoutCompositeWarning);
 
@@ -80,7 +80,7 @@ void FCompositeEditorModule::ShutdownModule()
 
 	UHoldoutCompositeComponent::OnComponentCreatedDelegate.RemoveAll(this);
 	
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 void FCompositeEditorModule::OnPostEngineInit()

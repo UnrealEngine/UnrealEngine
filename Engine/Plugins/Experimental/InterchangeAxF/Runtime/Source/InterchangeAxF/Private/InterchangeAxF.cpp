@@ -72,7 +72,7 @@ void FInterchangeAxFModule::StartupModule()
     }
     else
     {
-        FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+        FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
     }
 }
 

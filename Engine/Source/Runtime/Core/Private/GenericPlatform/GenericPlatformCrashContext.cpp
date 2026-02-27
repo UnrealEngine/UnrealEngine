@@ -488,7 +488,7 @@ void FGenericCrashContext::Initialize()
 		SerializeTempCrashContextToFile();
 	});
 
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([] 
+	FCoreDelegates::OnPostEngineInit.AddLambda([] 
 	{
 		// IsEditor global have been properly initialized here.
 		NCached::Set(NCached::Session.EngineMode, FGenericPlatformMisc::GetEngineMode());

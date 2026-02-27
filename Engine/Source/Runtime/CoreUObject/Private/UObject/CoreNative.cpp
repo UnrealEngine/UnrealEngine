@@ -58,7 +58,7 @@ public:
 		GetLoaderType = &GetLoaderTypeInternal;
 
 #if WITH_EDITORONLY_DATA
-		FCoreDelegates::GetOnPostEngineInit().AddStatic(&RegisterCustomLocalizationDataGathering);
+		FCoreDelegates::OnPostEngineInit.AddStatic(&RegisterCustomLocalizationDataGathering);
 #endif
 
 		// Register the script callstack callback to the runtime error logging

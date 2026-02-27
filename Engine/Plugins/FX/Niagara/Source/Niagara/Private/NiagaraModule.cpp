@@ -522,7 +522,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RegisterInternalAssetTagDefinitions();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &INiagaraModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &INiagaraModule::OnPostEngineInit);
 	FCoreDelegates::OnPreExit.AddRaw(this, &INiagaraModule::OnPreExit);
 	FWorldDelegates::OnWorldBeginTearDown.AddRaw(this, &INiagaraModule::OnWorldBeginTearDown);
 	FWorldDelegates::OnWorldTickStart.AddRaw(this, &INiagaraModule::OnWorldTickStart);

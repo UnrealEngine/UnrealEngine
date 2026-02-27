@@ -19,12 +19,12 @@
 
 FStormSyncAvaRundownExtender::FStormSyncAvaRundownExtender()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStormSyncAvaRundownExtender::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStormSyncAvaRundownExtender::OnPostEngineInit);
 }
 
 FStormSyncAvaRundownExtender::~FStormSyncAvaRundownExtender()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	if (IAvaMediaEditorModule::IsLoaded())
 	{

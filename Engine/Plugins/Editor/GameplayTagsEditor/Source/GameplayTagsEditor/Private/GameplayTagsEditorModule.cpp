@@ -71,7 +71,7 @@ public:
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.UserDefinedStruct"));
 
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGameplayTagsEditorModule::OnPostEngineInit);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGameplayTagsEditorModule::OnPostEngineInit);
 		FGameplayTagStyle::Initialize();
 	}
 	
@@ -133,7 +133,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 		// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 		// we call this function before unloading the module.

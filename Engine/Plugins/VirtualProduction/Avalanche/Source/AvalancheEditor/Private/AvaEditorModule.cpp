@@ -96,7 +96,7 @@ void FAvaEditorModule::StartupModule()
 	FAvaEditorCommands::Register();
 
 	// Add the menu subsection
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvaEditorModule::PostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvaEditorModule::PostEngineInit);
 	FCoreDelegates::OnPreExit.AddRaw(this, &FAvaEditorModule::PreExit);
 
 	RegisterAssetTools();
@@ -123,7 +123,7 @@ void FAvaEditorModule::ShutdownModule()
 {
 	FAvaEditorCommands::Unregister();
 
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())

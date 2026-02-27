@@ -579,7 +579,7 @@ class FExternalGPUStatisticsModuleInit
 public:
 	FExternalGPUStatisticsModuleInit()
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddStatic(&InitExternalGPUStatisticsModule);
+		FCoreDelegates::OnPostEngineInit.AddStatic(&InitExternalGPUStatisticsModule);
 	}
 };
 

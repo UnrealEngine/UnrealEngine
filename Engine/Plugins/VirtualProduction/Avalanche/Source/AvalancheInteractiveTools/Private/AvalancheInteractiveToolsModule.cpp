@@ -28,14 +28,14 @@ void FAvalancheInteractiveToolsModule::StartupModule()
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvalancheInteractiveToolsModule::OnPostEngineInit);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvalancheInteractiveToolsModule::OnPostEngineInit);
 	}
 }
 
 void FAvalancheInteractiveToolsModule::ShutdownModule()
 {
 	FAvaInteractiveToolsCommands::Unregister();
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
 void FAvalancheInteractiveToolsModule::RegisterCategory(FName InCategoryName, TSharedPtr<FUICommandInfo> InCategoryCommand,

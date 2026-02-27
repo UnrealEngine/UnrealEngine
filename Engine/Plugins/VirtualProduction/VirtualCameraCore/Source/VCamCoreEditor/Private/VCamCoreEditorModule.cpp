@@ -71,7 +71,7 @@ namespace UE::VCamCoreEditor
 		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
 		KismetCompilerModule.OverrideBPTypeForClass(UEditorOnlyVCamModifier::StaticClass(), UEditorOnlyVCamModifierBlueprint::StaticClass());
 		
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FVCamCoreEditorModule::RegisterMultiUserFilters);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FVCamCoreEditorModule::RegisterMultiUserFilters);
 	}
 	
 	void FVCamCoreEditorModule::ShutdownModule()

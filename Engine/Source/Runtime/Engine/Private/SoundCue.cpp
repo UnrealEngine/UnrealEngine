@@ -215,7 +215,7 @@ void USoundCue::PostLoad()
 	}
 	else
 	{
-		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &USoundCue::OnPostEngineInit);
+		OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddUObject(this, &USoundCue::OnPostEngineInit);
 	}
 
 	CacheAggregateValues();
@@ -264,7 +264,7 @@ bool USoundCue::CanBeInCluster() const
 
 void USoundCue::OnPostEngineInit()
 {
-	FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
 	OnPostEngineInitHandle.Reset();
 
 	EvaluateNodes(true);

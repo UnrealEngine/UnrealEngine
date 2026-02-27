@@ -31,7 +31,7 @@ void FStormSyncDrivesModule::StartupModule()
 	LogListing = MessageLogModule.GetLogListing(LogName);
 #endif
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStormSyncDrivesModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStormSyncDrivesModule::OnPostEngineInit);
 
 #if WITH_EDITOR
 	GetMutableDefault<UStormSyncDrivesSettings>()->OnSettingChanged().AddRaw(this, &FStormSyncDrivesModule::OnSettingsChanged);
@@ -49,7 +49,7 @@ void FStormSyncDrivesModule::ShutdownModule()
 	}
 #endif
 
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	UnregisterMountedDrives();
 	

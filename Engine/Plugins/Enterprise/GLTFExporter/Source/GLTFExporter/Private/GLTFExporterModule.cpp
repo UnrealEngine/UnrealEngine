@@ -22,8 +22,8 @@ public:
 
 #if WITH_EDITOR
 		// TODO: UI and editor-only functions should be moved (as much as possible) into their own module
-		FCoreDelegates::GetOnPostEngineInit().AddStatic(&FGLTFMaterialBakeSizeCustomization::Register);
-		FCoreDelegates::GetOnPostEngineInit().AddStatic(&FGLTFProxyAssetActions::AddMenuEntry);
+		FCoreDelegates::OnPostEngineInit.AddStatic(&FGLTFMaterialBakeSizeCustomization::Register);
+		FCoreDelegates::OnPostEngineInit.AddStatic(&FGLTFProxyAssetActions::AddMenuEntry);
 #endif
 	}
 

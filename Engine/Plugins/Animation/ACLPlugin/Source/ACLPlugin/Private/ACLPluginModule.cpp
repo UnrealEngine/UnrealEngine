@@ -383,14 +383,14 @@ void FACLPlugin::StartupModule()
 #endif
 
 #if WITH_EDITORONLY_DATA
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FACLPlugin::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FACLPlugin::OnPostEngineInit);
 #endif
 }
 
 void FACLPlugin::ShutdownModule()
 {
 #if WITH_EDITORONLY_DATA
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	EditorDatabaseMonitor::UnregisterMonitor();
 #endif

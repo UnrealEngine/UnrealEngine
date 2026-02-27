@@ -68,7 +68,7 @@ void UE::LevelSnapshots::Private::FLevelSnapshotsModule::StartupModule()
 	
 	// Add support for engine features that require specialized case handling.
 	// Since we may depend on dynamic class look-ups (e.g. FPCGRestoration), this is done in OnPostEngineInit.
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 	{
 		EngineTypesRestorationFence::RegisterSpecialEngineTypeSupport(*this);
 	});

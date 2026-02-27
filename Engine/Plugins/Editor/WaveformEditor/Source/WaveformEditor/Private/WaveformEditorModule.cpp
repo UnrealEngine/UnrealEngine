@@ -61,7 +61,7 @@ void FWaveformEditorModule::StartupModule()
 	RegisterContentBrowserExtensions(WaveformEditorInstantiator.Get());
 	WaveformEditorInstantiator->RegisterAsSoundwaveEditor();
 
-	OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 		{
 			if (GEditor)
 			{
@@ -117,7 +117,7 @@ void FWaveformEditorModule::ShutdownModule()
 {
 	FWaveformEditorCommands::Unregister();
 
-	FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
 
 	if (GEditor)
 	{

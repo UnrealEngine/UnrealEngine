@@ -13,7 +13,7 @@
 
 void FCaptureManagerSettingsModule::StartupModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCaptureManagerSettingsModule::PostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCaptureManagerSettingsModule::PostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FCaptureManagerSettingsModule::EnginePreExit);
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -22,7 +22,7 @@ void FCaptureManagerSettingsModule::StartupModule()
 
 void FCaptureManagerSettingsModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 }
 

@@ -566,7 +566,7 @@ void FLevelEditorModule::StartupModule()
 	OutlinerSettings->Initialize();
 	OutlinerSettings->SetupBuiltInCategories();
 	
-	FCoreDelegates::GetOnPostEngineInit().AddStatic(&UE::Editor::LevelEditor::Private::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddStatic(&UE::Editor::LevelEditor::Private::OnPostEngineInit);
 }
 
 /**

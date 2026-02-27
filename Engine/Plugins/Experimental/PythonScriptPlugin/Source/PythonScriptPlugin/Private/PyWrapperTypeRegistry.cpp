@@ -868,7 +868,7 @@ FPyWrapperTypeRegistry::FPyWrapperTypeRegistry()
 	: bCanRegisterInlineStructFactories(true)
 {
 	// When everything is loaded, warn the user if there are still unresolved Make/Break functions.
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 	{
 		UnresolvedMakeFuncs.ForEach([](const TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& UnresolvedMakePair)
 		{

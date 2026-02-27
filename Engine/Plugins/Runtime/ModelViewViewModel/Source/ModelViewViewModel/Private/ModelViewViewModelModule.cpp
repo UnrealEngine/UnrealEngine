@@ -27,7 +27,7 @@ void FModelViewViewModelModule::StartupModule()
 	RegisterImplicitConverter(NumericConverter.ToSharedRef());
 
 #if WITH_EDITOR
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FModelViewViewModelModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FModelViewViewModelModule::OnPostEngineInit);
 #endif
 }
 
@@ -74,7 +74,7 @@ void FModelViewViewModelModule::ShutdownModule()
 	}
 
 #if WITH_EDITOR
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	if (GEditor != nullptr)
 	{
 		if (OnBlueprintCompiledHandle.IsValid())

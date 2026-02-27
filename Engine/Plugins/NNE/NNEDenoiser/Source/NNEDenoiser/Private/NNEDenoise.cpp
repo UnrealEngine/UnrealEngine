@@ -16,7 +16,7 @@ void FNNEDenoiserModule::StartupModule()
 		return;
 	}
 
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([this] ()
+	FCoreDelegates::OnPostEngineInit.AddLambda([this] ()
 	{
 		// Only register View Extension if Ray Tracing is available.
 		if (IsRayTracingAllowed())

@@ -46,7 +46,7 @@ void FCameraCalibrationCoreModule::ShutdownModule()
 
 	if (PostEngineInitHandle.IsValid())
 	{
-		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
 	}
 }
 
@@ -110,7 +110,7 @@ void FCameraCalibrationCoreModule::ApplyStartupLensFile()
 		}
 		else
 		{
-			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(ApplyLensFile);
+			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(ApplyLensFile);
 		}
 	}
 }
@@ -135,7 +135,7 @@ void FCameraCalibrationCoreModule::RegisterDistortionModels()
 		}
 		else
 		{
-			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterModels);
+			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterModels);
 		}
 	}
 }

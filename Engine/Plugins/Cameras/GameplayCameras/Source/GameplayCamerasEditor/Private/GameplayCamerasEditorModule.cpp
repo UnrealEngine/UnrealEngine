@@ -99,7 +99,7 @@ public:
 		}
 		else
 		{
-			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGameplayCamerasEditorModule::OnPostEngineInit);
+			FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGameplayCamerasEditorModule::OnPostEngineInit);
 		}
 
 		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FGameplayCamerasEditorModule::OnPreExit);
@@ -144,7 +144,7 @@ public:
 
 		TeardownLiveEditManager();
 
-		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 		FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 
 		FEditorDelegates::OnPreForceDeleteObjects.RemoveAll(this);

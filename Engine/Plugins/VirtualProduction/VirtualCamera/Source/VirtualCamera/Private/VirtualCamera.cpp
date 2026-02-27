@@ -21,7 +21,7 @@ namespace UE::VirtualCamera
 		// Loads widgets (ex. RadialSlider) that are potentially referenced by assets
 		FModuleManager::Get().LoadModuleChecked<FAdvancedWidgetsModule>("AdvancedWidgets");
 
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FVirtualCameraModuleImpl::OnPostInitEngine);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FVirtualCameraModuleImpl::OnPostInitEngine);
 	}
 
 	void FVirtualCameraModuleImpl::ShutdownModule()

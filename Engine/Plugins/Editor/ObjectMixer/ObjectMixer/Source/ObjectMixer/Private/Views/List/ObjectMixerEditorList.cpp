@@ -728,7 +728,7 @@ void FObjectMixerEditorList::UnbindRefreshDelegates()
 
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::PostUndoRedo.RemoveAll(this);
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 
 	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))

@@ -3561,7 +3561,7 @@ FDelegateHandle UToolMenus::RegisterStartupCallback(const FSimpleMulticastDelega
 
 		if (!InternalStartupCallbackHandle.IsSet())
 		{
-			InternalStartupCallbackHandle = FCoreDelegates::GetOnPostEngineInit().Add(FSimpleMulticastDelegate::FDelegate::CreateStatic(&UToolMenus::PrivateStartupCallback));
+			InternalStartupCallbackHandle = FCoreDelegates::OnPostEngineInit.Add(FSimpleMulticastDelegate::FDelegate::CreateStatic(&UToolMenus::PrivateStartupCallback));
 		}
 
 		return Result;
@@ -3598,7 +3598,7 @@ void UToolMenus::UnregisterPrivateStartupCallback()
 		FDelegateHandle& Handle = InternalStartupCallbackHandle.GetValue();
 		if (Handle.IsValid())
 		{
-			FCoreDelegates::GetOnPostEngineInit().Remove(Handle);
+			FCoreDelegates::OnPostEngineInit.Remove(Handle);
 			Handle.Reset();
 		}
 	}

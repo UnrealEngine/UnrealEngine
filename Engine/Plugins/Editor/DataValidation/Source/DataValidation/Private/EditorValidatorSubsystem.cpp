@@ -104,7 +104,7 @@ bool UEditorValidatorSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UEditorValidatorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	// C++ registration
-	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UEditorValidatorSubsystem::RegisterNativeValidators);
+	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UEditorValidatorSubsystem::RegisterNativeValidators);
 
 	// Blueprint registration
 	if (IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();

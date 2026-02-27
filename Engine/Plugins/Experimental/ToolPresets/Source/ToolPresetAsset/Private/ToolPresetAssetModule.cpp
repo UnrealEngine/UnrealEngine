@@ -35,7 +35,7 @@ protected:
 // This function will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 void FToolPresetAssetModule::StartupModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FToolPresetAssetModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FToolPresetAssetModule::OnPostEngineInit);
 }
 
 // This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,

@@ -84,7 +84,7 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 
 	RegisterMenus();
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCineAssemblyToolsEditorModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCineAssemblyToolsEditorModule::OnPostEngineInit);
 
 	OnSequenceSetHandle = UMoviePipelineExecutorJob::OnSequenceSetEvent().AddRaw(this, &FCineAssemblyToolsEditorModule::OnSequenceSet);
 
@@ -192,7 +192,7 @@ void FCineAssemblyToolsEditorModule::OnPostEngineInit()
 
 void FCineAssemblyToolsEditorModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	TakeRecorderIntegration.Reset();
 
 	if (UObjectInitialized() && FSlateApplication::IsInitialized())

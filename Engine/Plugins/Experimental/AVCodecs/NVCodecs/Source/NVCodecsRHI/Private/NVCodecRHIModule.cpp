@@ -17,7 +17,7 @@ public:
 	{
 		if (FApp::CanEverRender())
 		{
-			FCoreDelegates::GetOnPostEngineInit().AddLambda([]() {
+			FCoreDelegates::OnPostEngineInit.AddLambda([]() {
 				bool bExceedsMinimumDriverVersion = false;
 				if (IsRHIDeviceNVIDIA())
 				{

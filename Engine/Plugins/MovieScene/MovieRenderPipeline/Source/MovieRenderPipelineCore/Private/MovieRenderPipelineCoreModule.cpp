@@ -72,7 +72,7 @@ void FMovieRenderPipelineCoreModule::StartupModule()
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FMovieRenderPipelineCoreModule::OnMapLoadFinished);
 	}
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMovieRenderPipelineCoreModule::BindToNamingTokenEvents);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMovieRenderPipelineCoreModule::BindToNamingTokenEvents);
 }
 
 void FMovieRenderPipelineCoreModule::OnMapLoadFinished(UWorld* InWorld)
@@ -96,7 +96,7 @@ void FMovieRenderPipelineCoreModule::QueueInitialize(UWorld* InWorld)
 
 void FMovieRenderPipelineCoreModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	if (const TStrongObjectPtr<UNamingTokens> NamingTokensPin = NamingTokens.Pin())
 	{

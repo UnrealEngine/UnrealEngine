@@ -161,7 +161,7 @@ FEditorDomain::FEditorDomain(EEditorDomainEnabled EnableLevel)
 		ELoadingPhase::Type CurrentPhase = IPluginManager::Get().GetLastCompletedLoadingPhase();
 		if (CurrentPhase == ELoadingPhase::None || CurrentPhase < ELoadingPhase::PostEngineInit)
 		{
-			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FEditorDomain::OnPostEngineInit);
+			FCoreDelegates::OnPostEngineInit.AddRaw(this, &FEditorDomain::OnPostEngineInit);
 		}
 		else
 		{
@@ -200,7 +200,7 @@ FEditorDomain::~FEditorDomain()
 	// AssetRegistry->OnAssetUpdatedOnDisk().RemoveAll(this);
 	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	if (AssetRegistry)
 	{
 		AssetRegistry->OnFilesLoaded().RemoveAll(this);

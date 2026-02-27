@@ -9,12 +9,12 @@ DEFINE_LOG_CATEGORY(LogAvaTransition);
 
 void FAvaTransitionModule::StartupModule()
 {
-	OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvaTransitionModule::PostEngineInit);
+	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvaTransitionModule::PostEngineInit);
 }
 
 void FAvaTransitionModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+	FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
 	OnPostEngineInitHandle.Reset();
 
 	TransitionSceneViewExtension.Reset();

@@ -31,7 +31,7 @@ public:
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ToolPreset.TabIcon"))
 			.SetAutoGenerateMenuEntry(false);
 
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FToolPresetEditorModule::OnPostEngineInit);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FToolPresetEditorModule::OnPostEngineInit);
 	}
 	
 	virtual void ShutdownModule() override

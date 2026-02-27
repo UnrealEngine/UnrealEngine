@@ -28,12 +28,12 @@ IMPLEMENT_MODULE(FACLPluginEditor, ACLPluginEditor)
 
 void FACLPluginEditor::StartupModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FACLPluginEditor::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FACLPluginEditor::OnPostEngineInit);
 }
 
 void FACLPluginEditor::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	// Unregister our asset types
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))

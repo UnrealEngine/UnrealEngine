@@ -130,7 +130,7 @@ void UImportSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddLambda(AttachDelegates);
+		FCoreDelegates::OnPostEngineInit.AddLambda(AttachDelegates);
 	}
 
 	//Unregister before the Interchange manager get destroy

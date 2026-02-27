@@ -66,7 +66,7 @@ public:
 				.SetTooltipText( LOCTEXT( "CodeEditorTooltipText", "Open the Code Editor tab." ) )
 				.SetIcon(FSlateIcon(FCodeEditorStyle::Get().GetStyleSetName(), "CodeEditor.TabIcon"));
 
-		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCodeEditor::OnPostEngineInit);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCodeEditor::OnPostEngineInit);
 	}
 
 	virtual void ShutdownModule() override
@@ -74,7 +74,7 @@ public:
 		// Unregister the tab spawner
 		FGlobalTabmanager::Get()->UnregisterTabSpawner( CodeEditorTabName );
 
-		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 		UToolMenus::UnregisterOwner(this);
 
 		FCodeEditorStyle::Shutdown();

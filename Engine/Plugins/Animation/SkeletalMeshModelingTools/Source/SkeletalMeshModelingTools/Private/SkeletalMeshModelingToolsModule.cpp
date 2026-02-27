@@ -56,7 +56,7 @@ void FSkeletalMeshModelingToolsModule::StartupModule()
 	PostInitDelegates.Add(ISkeletalMeshEditorModule::FOnSkeletalMeshEditorInitialized::CreateRaw(this, &FSkeletalMeshModelingToolsModule::CheckEnableEditingToolModeOnOpen));
 	SkelMeshEditorPostInitHandle = PostInitDelegates.Last().GetHandle();
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSkeletalMeshModelingToolsModule::OnPostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FSkeletalMeshModelingToolsModule::OnPostEngineInit);
 
 	RegisterPropertyCustomizations();
 }
@@ -82,7 +82,7 @@ void FSkeletalMeshModelingToolsModule::ShutdownModule()
 	FSkeletalMeshModelingToolsStyle::Unregister();
 	FModelingToolsManagerCommands::Unregister();
 	
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FSkeletalMeshModelingToolsActionCommands::UnregisterAllToolActions();
 }
 

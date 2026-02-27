@@ -31,7 +31,7 @@ void FObjectMixerEditorModule::StartupModule()
 	// In the future, Object Mixer and Light Mixer tabs may go into an Object Mixer group
 	//RegisterMenuGroup();
 	
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FObjectMixerEditorModule::Initialize);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FObjectMixerEditorModule::Initialize);
 }
 
 void FObjectMixerEditorModule::ShutdownModule()

@@ -78,7 +78,7 @@ void FRemoteControlWebInterfaceModule::StartupModule()
 #if WITH_EDITOR
 	GetMutableDefault<URemoteControlSettings>()->OnSettingChanged().AddRaw(this, &FRemoteControlWebInterfaceModule::OnSettingsModified);
 
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 		{
 			Customizations = MakePimpl<FRCWebInterfaceCustomizations>(WebApp);
 		});
@@ -98,7 +98,7 @@ void FRemoteControlWebInterfaceModule::ShutdownModule()
 	FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
 
 #if WITH_EDITOR
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 #endif
 	
 	if (IWebRemoteControlModule* WebRemoteControlModule = FModuleManager::GetModulePtr<IWebRemoteControlModule>("WebRemoteControl"))
