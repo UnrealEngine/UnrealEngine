@@ -508,8 +508,7 @@ TSharedRef<SWidget> FObjectBindingModel::GetAddTrackMenuContent()
 	TSharedPtr<FSequencer> Sequencer = OwnerModel->GetSequencerImpl();
 	check(Sequencer);
 
-	UObject* BoundObject = Sequencer->FindSpawnedObjectOrTemplate(ObjectBindingID);
-
+	UObject* BoundObject = GetFirstBoundObject();
 	const UClass* MainSelectionObjectClass = FindObjectClass();
 
 	TArray<FGuid> ObjectBindings;
@@ -791,8 +790,7 @@ void FObjectBindingModel::HandleAddTrackSubMenuNew(FMenuBuilder& AddTrackMenuBui
 void FObjectBindingModel::HandlePropertyMenuItemExecute(FPropertyPath PropertyPath)
 {
 	TSharedPtr<FSequencer> Sequencer = OwnerModel->GetSequencerImpl();
-	UObject* BoundObject = Sequencer->FindSpawnedObjectOrTemplate(ObjectBindingID);
-
+	UObject *BoundObject = GetFirstBoundObject();
 	TArray<UObject*> KeyableBoundObjects;
 	if (BoundObject != nullptr)
 	{
@@ -837,8 +835,7 @@ void FObjectBindingModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
 	FSequencer* Sequencer = EditorViewModel->GetSequencerImpl().Get();
 	ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>("Sequencer");
-
-	UObject* BoundObject = Sequencer->FindSpawnedObjectOrTemplate(ObjectBindingID);
+	UObject* BoundObject = GetFirstBoundObject();
 	const UClass* ObjectClass = FindObjectClass();
 	
 	TSharedPtr<FExtender> Extender = EditorViewModel->GetSequencerMenuExtender(
@@ -894,8 +891,7 @@ void FObjectBindingModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
 	} 
 
 	ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>(TEXT("Sequencer"));
-
-	UObject* const BoundObject = Sequencer->FindSpawnedObjectOrTemplate(ObjectBindingID);
+	UObject* BoundObject = GetFirstBoundObject();
 
 	const TSharedPtr<FExtender> Extender = EditorViewModel->GetSequencerMenuExtender(SequencerModule.GetSidebarExtensibilityManager()
 		, TArrayBuilder<UObject*>().Add(BoundObject), &FSequencerCustomizationInfo::OnBuildSidebarMenu, SharedThis(this));
@@ -1222,6 +1218,26 @@ void FObjectBindingModel::SetIsSoloed(bool bIsSoloed)
 			}
 		}
 	}
+}
+
+UObject* FObjectBindingModel::GetFirstBoundObject()
+{
+	TSharedPtr<ISequencer> Sequencer = OwnerModel->GetSequencer();
+	if (!Sequencer)
+	{
+		return nullptr;
+	}
+
+	for (TWeakObjectPtr<UObject> RuntimeObject : Sequencer->FindObjectsInCurrentSequence(ObjectBindingID))
+	{
+		UObject* BoundObject = RuntimeObject.Get();
+		if (BoundObject)
+		{
+			return BoundObject;
+		}
+	}
+
+	return nullptr;
 }
 
 } // namespace UE::Sequencer

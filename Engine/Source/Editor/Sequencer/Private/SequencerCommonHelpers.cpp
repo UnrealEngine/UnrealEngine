@@ -833,8 +833,16 @@ void SequencerHelpers::BuildObjectBindingMenu(const TWeakPtr<FSequencer>& InWeak
 	}
 
 	ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>(TEXT("Sequencer"));
-
-	TArray<UObject*> ContextObjects = { Sequencer->FindSpawnedObjectOrTemplate(InObjectBindingModel->GetObjectGuid()) };
+	
+	TArray<UObject*> ContextObjects;
+	for (TWeakObjectPtr<UObject> RuntimeObject : Sequencer->FindObjectsInCurrentSequence(InObjectBindingModel->GetObjectGuid()))
+	{
+		UObject* BoundObject = RuntimeObject.Get();
+		if (BoundObject)
+		{
+			ContextObjects.Add(BoundObject);
+		}
+	}
 
 	const TSharedPtr<FExtender> Extender = EditorViewModel->GetSequencerMenuExtender(
 		SequencerModule.GetSidebarExtensibilityManager(), 
