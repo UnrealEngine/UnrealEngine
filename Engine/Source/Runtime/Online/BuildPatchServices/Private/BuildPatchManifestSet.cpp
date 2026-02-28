@@ -2,10 +2,12 @@
 
 #include "IBuildManifestSet.h"
 #include "Algo/Accumulate.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Transform.h"
 
 #include "BuildPatchSettings.h"
 
+#include "Common/FileSystem.h"
 #include "Data/ManifestData.h"
 #include "Installer/OptimisedDelta.h"
 #include "BuildPatchUtil.h"
@@ -40,56 +42,65 @@ namespace BuildPatchServices
 		FBuildPatchManifestSet(TArray<FBuildPatchInstallerAction>&& InInstallerActions)
 			: InstallerActions(MoveTemp(InInstallerActions))
 		{
-			// We need to perform our own lookups to avoid looping in some scenarios.
-			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
+			// We need to perform our own lookups to avoid looping in some scenarios, and also allow other systems to not have to understand subdirectories.
+			// All publically used API includes subdirectory in filenames.
+			// Reverse iterate provided actions, making sure there is only one unique reference to each file in the entire action set.
+			// Though an undesirable request, the expected behaviour for multiple actions producing the same file would be clobbering by later actions.
+			for (int32 Idx = InstallerActions.Num() - 1; Idx >= 0; --Idx)
 			{
+				FBuildPatchInstallerAction& InstallerAction = InstallerActions[Idx];
+				// We can add every DataLookup from all manifests, since any file could reference any data piece.
+				// Duplicates are not an issue because any single ChunkGuid, will resolve to a reachable Chunk file.
 				for (const FBuildPatchAppManifest& Manifest : InstallerAction)
 				{
 					for (const TPair<FGuid, const BuildPatchServices::FChunkInfo*>& ChunkInfoPair : Manifest.ChunkInfoLookup)
 					{
-						// Order is crucial here. The ManifestIterator above starts with the current manifest and then does the install manifest,
-						// so the data lookup prefers the new chunks over the deployed chunks.
 						DataLookup.Add(ChunkInfoPair.Key, FDataReference{ ChunkInfoPair.Value, &Manifest, &InstallerAction });
 					}
 				}
-				if (!InstallerAction.IsInstall())
+
+				// Get all the CurrentFiles, if there are any.
+				const FBuildPatchAppManifest* CurrentManifest = InstallerAction.TryGetCurrentManifest();
+				if (CurrentManifest != nullptr)
 				{
-					for (const TPair<FStringView, const BuildPatchServices::FFileManifest*>& FileManifestPair : InstallerAction.GetCurrentManifest().FileManifestLookup)
+					for (const FFileManifest* CurrFileManifest : CurrentManifest->GetTaggedFileManifests(InstallerAction.GetInstallTags()))
 					{
-						CurrentFileLookup.Add(InstallerAction.GetInstallSubdirectory() / FString(FileManifestPair.Key), FFileReference{ FileManifestPair.Value, InstallerAction.TryGetCurrentManifest(), &InstallerAction });
-					}
-				}
-			}
-			// Reverse iterate provided actions, making sure there is only one unique reference to each file.
-			// Though an undesirable request, the expected behaviour for multiple actions producing the same file would be clobbering by later actions.
-			TSet<FString> VisitedFiles;
-			for (int32 Idx = InstallerActions.Num() - 1; Idx >= 0; --Idx)
-			{
-				FBuildPatchInstallerAction& InstallerAction = InstallerActions[Idx];
-				const bool bIsUninstall = InstallerAction.IsUninstall();
-				TSet<FString> FilesToFilter;
-				// Ensure that all tagged files, have their new file manifest in the lookup, and current equiv in the lookup in case of multiple file references.
-				for (const FString& TaggedFile : InstallerAction.GetTaggedFiles())
-				{
-					FString FullFilename = InstallerAction.GetInstallSubdirectory() / TaggedFile;
-					if (!bIsUninstall)
-					{
-						bool bDuplicateFilename = false;
-						VisitedFiles.Add(FullFilename, &bDuplicateFilename);
-						if (bDuplicateFilename)
+						FString FullFilename = InstallerAction.GetInstallSubdirectory() / CurrFileManifest->Filename;
+						// Do not allow clobbering.
+						if (!CurrentFileLookup.Contains(FullFilename))
 						{
-							FilesToFilter.Add(TaggedFile);
+							CurrentFileLookup.Add(MoveTemp(FullFilename), FFileReference{CurrFileManifest, CurrentManifest, &InstallerAction});
 						}
 					}
-					if (!InstallerAction.IsInstall() && InstallerAction.GetCurrentManifest().FileManifestLookup.Contains(TaggedFile))
-					{
-						CurrentFileLookup.Add(FullFilename, FFileReference{ InstallerAction.GetCurrentManifest().FileManifestLookup[TaggedFile], InstallerAction.TryGetCurrentManifest(), &InstallerAction });
-					}
-					NewFileLookup.Add(MoveTemp(FullFilename), FFileReference{ InstallerAction.GetInstallManifest().FileManifestLookup[TaggedFile], InstallerAction.TryGetInstallManifest(), &InstallerAction });
 				}
-				if (FilesToFilter.Num() > 0)
+
+				// Get all the NewFiles, if there are any.
+				const FBuildPatchAppManifest* InstallManifest = InstallerAction.TryGetInstallManifest();
+				if (InstallManifest != nullptr)
 				{
-					InstallerAction.SetTaggedFiles(InstallerAction.GetTaggedFiles().Difference(FilesToFilter));
+					// Track files that were actually placed into the lookups, so we can override the action's tagged file list.
+					// This will help other functionality guarentee it cannot return the incorrect resolved file manifest, sice each file will only be referenced
+					// by one action after this logic.
+					// We are also going to iterate files in order of the manifest, rather than just the generic public functions to get tagged files, as this will allow us to preserve the desired manifest
+					// installation order much easier, since we can treat the tagged file list as sorted because it is construct once.
+					// REMEMBER: TaggedFiles refer to the manifest's filenames, so not including subdirectory. If two actions share a filename, but with different subdirectories, they both get installed.
+					//           This is important because the tagged file list is used to iterate file manifest in the build manifest.
+					TSet<FString> ResultingTaggedFiles;
+					for (auto It = InstallManifest->GetFileManifestIterator(); It; ++It)
+					{
+						const bool bFileIsTagged = It->InstallTags.Num() == 0 || Algo::AnyOf(It->InstallTags, [&](const FString& Tag) { return InstallerAction.GetInstallTags().Contains(Tag); });
+						if (bFileIsTagged)
+						{
+							FString FullFilename = InstallerAction.GetInstallSubdirectory() / It->Filename;
+							// Do not allow clobbering.
+							if (!NewFileLookup.Contains(FullFilename))
+							{
+								NewFileLookup.Add(MoveTemp(FullFilename), FFileReference{ &(*It), InstallManifest, &InstallerAction });
+								ResultingTaggedFiles.Add(It->Filename);
+							}
+						}
+					}
+					InstallerAction.SetTaggedFiles(MoveTemp(ResultingTaggedFiles));
 				}
 			}
 		}
@@ -145,21 +156,18 @@ namespace BuildPatchServices
 
 		virtual void GetReferencedChunks(TArray<FGuid>& DataGuids) const override
 		{
-			// For an array instead of set, we would expect to provide duplicates
+			// For an array instead of set, we would expect to provide ordered duplicates.
 			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
 			{
-				if (!InstallerAction.IsUninstall())
+				// InstallerAction.GetTaggedFiles() has already been de-duped across actions in this class's constructor.
+				for (const FString& TaggedFile : InstallerAction.GetTaggedFiles())
 				{
-					for (const FString& TaggedFile : InstallerAction.GetTaggedFiles())
+					FFileManifest const * const TaggedFileManifest = GetNewFileManifest(InstallerAction.GetInstallSubdirectory() / TaggedFile);
+					if (TaggedFileManifest)
 					{
-						FFileReference const* const LookupResult = NewFileLookup.Find(TaggedFile);
-						if (LookupResult)
+						for (const FChunkPart& ChunkPart : TaggedFileManifest->ChunkParts)
 						{
-							FFileManifest const* const TaggedFileManifest = LookupResult->Get<0>();
-							for (const FChunkPart& ChunkPart : TaggedFileManifest->ChunkParts)
-							{
-								DataGuids.Add(ChunkPart.Guid);
-							}
+							DataGuids.Add(ChunkPart.Guid);
 						}
 					}
 				}
@@ -201,16 +209,6 @@ namespace BuildPatchServices
 			return false;
 		}
 
-		virtual FString GetDataFilename(const FGuid& DataGuid) const override
-		{
-			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
-			if (LookupResult)
-			{
-				return LookupResult->Get<2>()->GetCloudSubdirectory() / FBuildPatchUtils::GetDataFilename(*LookupResult->Get<1>(), DataGuid);
-			}
-			return FString();
-		}
-
 		virtual FGuid GetDataSecretId(const FGuid& DataGuid) const override
 		{
 			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
@@ -237,6 +235,16 @@ namespace BuildPatchServices
 			if (LookupResult)
 			{
 				return FBuildPatchUtils::GetDataFilename(*LookupResult->Get<1>(), DataGuid);
+			}
+			return FString();
+		}
+
+		virtual FString GetChunkFilenameWithCloudSubdirectory(const FGuid& DataGuid) const override
+		{
+			FDataReference const* const LookupResult = DataLookupFind(DataGuid);
+			if (LookupResult)
+			{
+				return LookupResult->Get<2>()->GetCloudSubdirectory() / FBuildPatchUtils::GetDataFilename(*LookupResult->Get<1>(), DataGuid);
 			}
 			return FString();
 		}
@@ -277,14 +285,57 @@ namespace BuildPatchServices
 
 		virtual void GetOutdatedFiles(const FString& InstallDirectory, TSet<FString>& OutdatedFiles) const override
 		{
-			TSet<FString> TempFileSet;
+			// For outdated files, we must consider the difference by comparing the file manifests
+			// according to CurrentFileLookup and NewFileLookup, since these have already been properly flattened
+			// using the correct action resolution logic.
+
+			// For this reason, we cannot use the GetOutdatedFiles function on the actual build manifest,
+			// since it is not subdirectory aware, or multi-action aware.
+
+			const bool bCheckFileSizeOnDisk = InstallDirectory.IsEmpty() == false;
+			TSet<FString> FileSizesToCheck;
 			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
 			{
-				if (!InstallerAction.IsUninstall())
+				// InstallerAction.GetTaggedFiles() has already been de-duped across actions in this class's constructor.
+				for (const FString& ManifestFilename : InstallerAction.GetTaggedFiles())
 				{
-					TempFileSet.Reset();
-					InstallerAction.GetInstallManifest().GetOutdatedFiles(InstallerAction.TryGetCurrentManifest(), InstallDirectory / InstallerAction.GetInstallSubdirectory(), InstallerAction.GetTaggedFiles(), TempFileSet);
-					Algo::Transform(TempFileSet, OutdatedFiles, [&](const FString& Filename) { return InstallerAction.GetInstallSubdirectory() / Filename; });
+					FString FullFilename = InstallerAction.GetInstallSubdirectory() / ManifestFilename;
+					const FFileManifest* CurrentFileManifest = GetCurrentFileManifest(FullFilename);
+					const FFileManifest* NewFileManifest = GetNewFileManifest(FullFilename);
+
+					// Automatically considered outdated, if we have a new manifest without current manfiest.
+					if (CurrentFileManifest == nullptr && NewFileManifest != nullptr)
+					{
+						OutdatedFiles.Add(MoveTemp(FullFilename));
+					}
+					// If we have both, check if the hash changed.
+					else if (CurrentFileManifest != nullptr && NewFileManifest != nullptr
+					     && (CurrentFileManifest->SHA1Hash != NewFileManifest->SHA1Hash))
+					{
+						OutdatedFiles.Add(MoveTemp(FullFilename));
+					}
+					// If we are checking disk sizes, add this 'not outdated' file for the check.
+					else if (bCheckFileSizeOnDisk)
+					{
+						FileSizesToCheck.Add(MoveTemp(FullFilename));
+					}
+				}
+			}
+			// Run the disk size check for any files that need it.
+			if (bCheckFileSizeOnDisk && FileSizesToCheck.Num() > 0)
+			{
+				TMap<FString, int64> FileSizes = ParallelGetFileSizes(FileSizesToCheck, InstallDirectory);
+				for (FString& FullFilename : FileSizesToCheck)
+				{
+					const FFileManifest* NewFileManifest = GetNewFileManifest(FullFilename);
+					if (NewFileManifest != nullptr)
+					{
+						const int64 ActualFileSize = FileSizes.FindRef(FullFilename, INDEX_NONE);
+						if (NewFileManifest->FileSize != ActualFileSize)
+						{
+							OutdatedFiles.Add(MoveTemp(FullFilename));
+						}
+					}
 				}
 			}
 		}

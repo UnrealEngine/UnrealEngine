@@ -22,6 +22,7 @@
 #include "Serialization/ArrayWriter.h"
 #include "Misc/Compression.h"
 #include "Compression/OodleDataCompressionUtil.h"
+#include "Misc/Paths.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -105,7 +106,7 @@ namespace BuildPatchServices
 			return Lock;
 		}
 
-		void Retire(IFileSystem* FileSystemIfDeleting, bool bDelete)
+		void Retire(IFileSystem* FileSystem, bool bDelete)
 		{
 			bIsRetired = true;
 			
@@ -113,11 +114,15 @@ namespace BuildPatchServices
 				Archive.Reset();
 				FileHandler = nullptr;
 			}
-			if (bDelete && FileSystemIfDeleting)
+			if (bDelete && FileSystem)
 			{
-				if (!FileSystemIfDeleting->DeleteFile(*ChunkDbFileName))
+				if (FileSystem->DeleteFile(*ChunkDbFileName))
 				{
-					GLog->Logf(TEXT("Failed to delete chunkdb upon retirement: %s"), *ChunkDbFileName);
+					UE_LOG(LogChunkDbChunkSource, Display, TEXT("Chunkdb deleted upon retirement: %s"), *FPaths::GetCleanFilename(ChunkDbFileName));
+				}
+				else
+				{
+					UE_LOG(LogChunkDbChunkSource, Error, TEXT("Failed to delete chunkdb upon retirement: %s"), *ChunkDbFileName);
 				}
 			}
 		}
@@ -176,31 +181,33 @@ namespace BuildPatchServices
 			//
 			for (FChunkDbDataAccess& ChunkDbDataAccess : ChunkDbDataAccesses)
 			{
-				if (ChunkDbDataAccess.ChunkRetiresAt.Num() > 0)
+				if (ChunkDbDataAccess.ChunkRetiresAt.Num() == 0)
 				{
-					const int32 CurrentLastChunk = ChunkDbDataAccess.ChunkRetiresAt.Num() - 1;
-					int32 LastChunkRequired = CurrentLastChunk;
-					for (; LastChunkRequired >= 0; LastChunkRequired--)
-					{
-						if (ChunkDbDataAccess.ChunkRetiresAt[LastChunkRequired] <= RemainingChunkCount)
-						{
-							break;
-						}
-					}
-					if (LastChunkRequired != CurrentLastChunk)
-					{
-						ChunkDbDataAccess.ChunkRetiresAt.SetNum(LastChunkRequired + 1, EAllowShrinking::No);
-						int64 RequiredChunkDbFileSize = 0;
-						if (LastChunkRequired >= 0)
-						{
-							const FChunkLocation& LastChunkLocation = ChunkDbDataAccess.Header.Contents[LastChunkRequired];
-							RequiredChunkDbFileSize = LastChunkLocation.ByteStart + LastChunkLocation.ByteSize;
-						}
-						ChunkDbDataAccess.TruncateIfNecessary(FileSystem, RequiredChunkDbFileSize);
-					}
+					continue;
 				}
+				
+				const int32 LastChunkPartRequired = ChunkDbDataAccess.ChunkRetiresAt.FindLastByPredicate([RemainingChunkCount](int32 Value) { return Value <= RemainingChunkCount; });
+				if (LastChunkPartRequired == (ChunkDbDataAccess.ChunkRetiresAt.Num() - 1))
+				{
+					continue;
+				}
+
+				ChunkDbDataAccess.ChunkRetiresAt.SetNum(LastChunkPartRequired + 1, EAllowShrinking::No);
+				int64 RequiredChunkDbFileSize = 0;
+				if (LastChunkPartRequired != INDEX_NONE)
+				{
+					const FChunkLocation& LastChunkLocation = ChunkDbDataAccess.Header.Contents[LastChunkPartRequired];
+					RequiredChunkDbFileSize = LastChunkLocation.ByteStart + LastChunkLocation.ByteSize;
+					UE_LOG(LogChunkDbChunkSource, Log, TEXT("Truncating file %s up to chunk part %d (tracker index: %d), file size: %lld. Remaining chunk parts in tracker: %d"), *ChunkDbDataAccess.ChunkDbFileName, LastChunkPartRequired, ChunkDbDataAccess.ChunkRetiresAt[LastChunkPartRequired], RequiredChunkDbFileSize, RemainingChunkCount);
+				}
+				else
+				{
+					UE_LOG(LogChunkDbChunkSource, Log, TEXT("Truncating file %s up to chunk part %d (tracker index: <unknown>), file size: %lld. Remaining chunk parts in tracker: %d"), *ChunkDbDataAccess.ChunkDbFileName, LastChunkPartRequired, RequiredChunkDbFileSize, RemainingChunkCount);
+				}
+				ChunkDbDataAccess.TruncateIfNecessary(FileSystem, RequiredChunkDbFileSize);
 			}
 		}
+
 		virtual int32 GetChunkUnavailableAt(const FGuid& DataId) const override
 		{
 			// While technically the chunks retire as a result of delete-during-install, we only do this
@@ -319,8 +326,7 @@ namespace BuildPatchServices
 
 		TMap<FString, int32> FileLastSeenAt;
 
-		int32 GuidIndex = 0;
-		for (; GuidIndex < ChunkAccessOrderedList.Num(); GuidIndex++)
+		for (int32 GuidIndex = 0; GuidIndex < ChunkAccessOrderedList.Num(); GuidIndex++)
 		{
 			const FGuid& Guid = ChunkAccessOrderedList[GuidIndex];
 
@@ -335,9 +341,9 @@ namespace BuildPatchServices
 			if (bTruncateChunkDbs)
 			{
 				const TArray<FChunkLocation>& ChunkDBContents = SourceForGuid->DbFile->Header.Contents;
-				const int32 IndexOfChunk = SourceForGuid->Location - &ChunkDBContents[0];
-				check(ChunkDBContents.IsValidIndex(IndexOfChunk)); // programmer error if this fires
-				SourceForGuid->DbFile->ChunkRetiresAt[IndexOfChunk] = ChunkAccessOrderedList.Num() - (GuidIndex + 1);
+				const int32 IndexOfChunkPart = SourceForGuid->Location - ChunkDBContents.GetData();
+				check(ChunkDBContents.IsValidIndex(IndexOfChunkPart)); // programmer error if this fires
+				SourceForGuid->DbFile->ChunkRetiresAt[IndexOfChunkPart] = ChunkAccessOrderedList.Num() - (GuidIndex + 1);
 			}
 		}
 

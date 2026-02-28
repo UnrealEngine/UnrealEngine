@@ -84,6 +84,7 @@ namespace BuildPatchServices
 		virtual const IOptimisedDelta::FResultValueOrError& GetResult() const override;
 		virtual int32 GetMetaDownloadSize() const override;
 		virtual bool IsReady() const override;
+		int32 GetDownloadResponseCode() const override;
 		// IOptimisedDelta interface end.
 
 		void Initialize();
@@ -115,6 +116,7 @@ namespace BuildPatchServices
 		TFuture<TSharedPtr<FResultValueOrError, ESPMode::ThreadSafe>> ChunkDeltaFuture{ ChunkDeltaPromise.GetFuture() };
 		FThreadSafeCounter DownloadedBytes = 0;
 		const TCHAR* ErrorCode = nullptr;
+		int32 DownloadResponseCode = 0;
 	};
 
 	FOptimisedDelta::FOptimisedDelta(const FOptimisedDeltaConfiguration& InConfiguration, FOptimisedDeltaDependencies InDependencies)
@@ -194,6 +196,7 @@ namespace BuildPatchServices
 
 	void FOptimisedDelta::OnDownloadComplete(int32 RequestId, const FDownloadRef& Download)
 	{
+		DownloadResponseCode = Download->GetResponseCode();		// Store for analytics.
 		if (Download->ResponseSuccessful())
 		{
 			// Perform a merge with current manifest so that the delta can support missing out unnecessary information.
@@ -349,6 +352,11 @@ namespace BuildPatchServices
 				Dependencies.OnComplete(*Result);
 			}
 		}
+	}
+
+	int32 FOptimisedDelta::GetDownloadResponseCode() const
+	{
+		return DownloadResponseCode;
 	}
 
 	FOptimisedDeltaConfiguration::FOptimisedDeltaConfiguration(FBuildPatchAppManifestRef InDestinationManifest)

@@ -39,6 +39,11 @@ namespace BuildPatchServices
 		 */
 		virtual bool IsReady() const = 0;
 
+		/**
+		 * Gets the response code from the download of the optimised delta file.
+		 * @return the response code, or 0 if no download was attempted.
+		 */
+		virtual int32 GetDownloadResponseCode() const = 0;
 	};
 
 	/**

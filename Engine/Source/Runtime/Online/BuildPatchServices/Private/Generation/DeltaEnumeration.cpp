@@ -38,7 +38,7 @@ namespace BuildPatchServices
 		: public IDeltaChunkEnumeration
 	{
 	public:
-		FDeltaChunkEnumeration(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize, const TMap<FString, FString>& InAliasedTags);
+		FDeltaChunkEnumeration(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize, const TMap<FString, FString>& InAliasedTags, const TSet<FString>& InIgnoredTags);
 		~FDeltaChunkEnumeration();
 
 		// FDeltaChunkEnumeration interface begin.
@@ -80,9 +80,10 @@ namespace BuildPatchServices
 		TMap<FDeltaChunkId, FChunkBuildReference> ChunkBuildReferences;
 		TMap<FShaId, TSet<FDeltaChunkId>> IdenticalChunks;
 		TMap<FString, FString> AliasedTags;
+		TSet<FString> IgnoredTags;
 	};
 
-	FDeltaChunkEnumeration::FDeltaChunkEnumeration(IManifestBuildStreamer* InStreamer, FStatsCollector* InStatsCollector, const FBuildPatchAppManifest& InManifest, const uint32 InWindowSize, const TMap<FString, FString>& InAliasedTags)
+	FDeltaChunkEnumeration::FDeltaChunkEnumeration(IManifestBuildStreamer* InStreamer, FStatsCollector* InStatsCollector, const FBuildPatchAppManifest& InManifest, const uint32 InWindowSize, const TMap<FString, FString>& InAliasedTags, const TSet<FString>& InIgnoredTags)
 		: Streamer(InStreamer)
 		, StatsCollector(InStatsCollector)
 		, ChunkSearcher(InManifest)
@@ -92,6 +93,7 @@ namespace BuildPatchServices
 		, bHasRan(false)
 		, bIsSuccess(true)
 		, AliasedTags(InAliasedTags)
+		, IgnoredTags(InIgnoredTags)
 	{
 		// Make sure we enumerate special chunk SHAs.
 		FDeltaChunkId PaddingChunkId = PaddingChunk::MakePaddingGuid(0);
@@ -316,10 +318,14 @@ namespace BuildPatchServices
 				FChunkBuildReferenceSourceFile& SourceFile = ChunkBuildReference.FileReferences.AddDefaulted_GetRef();
 				SourceFile.Filename = MakeFilenameId(FileNode.Manifest->Filename);
 				SourceFile.Location = (ChunkNode.BuildRange.GetFirst() - FileNode.BuildRange.GetFirst()) + ChunkLeftChop;
-				// If we have any tag aliases, swap out the tags so that they all match the same.
+				// If we have any tag aliases, swap out the tags so that they all match the same, and remove any tags that shouldn't be matched against in the matcher.
 				SourceFile.Tagset.Reserve(FileNode.Manifest->InstallTags.Num());
 				for (const FString& InstallTag : FileNode.Manifest->InstallTags)
 				{
+					if (IgnoredTags.Contains(InstallTag))
+					{
+						continue;
+					}
 					const FString* AliasedTag = AliasedTags.Find(InstallTag);
 					SourceFile.Tagset.Add(AliasedTag ? *AliasedTag : InstallTag);
 				}
@@ -336,8 +342,8 @@ namespace BuildPatchServices
 		return SHAHash;
 	}
 
-	IDeltaChunkEnumeration* FDeltaChunkEnumerationFactory::Create(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize, const TMap<FString, FString>& AliasedTags)
+	IDeltaChunkEnumeration* FDeltaChunkEnumerationFactory::Create(IManifestBuildStreamer* Streamer, FStatsCollector* StatsCollector, const FBuildPatchAppManifest& Manifest, const uint32 WindowSize, const TMap<FString, FString>& AliasedTags, const TSet<FString>& IgnoredTags)
 	{
-		return new FDeltaChunkEnumeration(Streamer, StatsCollector, Manifest, WindowSize, AliasedTags);
+		return new FDeltaChunkEnumeration(Streamer, StatsCollector, Manifest, WindowSize, AliasedTags, IgnoredTags);
 	}
 }

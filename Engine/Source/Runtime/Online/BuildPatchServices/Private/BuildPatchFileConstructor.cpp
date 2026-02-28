@@ -9,10 +9,12 @@
 #include "HAL/RunnableThread.h"
 #include "Hash/xxhash.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ConfigCacheIni.h"
 #include "BuildPatchServicesPrivate.h"
 #include "Interfaces/IBuildInstaller.h"
 #include "Data/ChunkData.h"
@@ -84,25 +86,16 @@ namespace FileConstructorHelpers
 		}
 	}
 
-	bool CheckRemainingDiskSpace(const FString& InstallDirectory, uint64 RemainingBytesRequired, uint64& OutAvailableDiskSpace)
+	TOptional<FDiskSpaceInfo> GetRemainingDiskSpace(const FString& InstallDirectory, uint64 RemainingBytesRequired)
 	{
 		bool bContinueConstruction = true;
 		uint64 TotalSize = 0;
-		OutAvailableDiskSpace = 0;
-		if (FPlatformMisc::GetDiskTotalAndFreeSpace(InstallDirectory, TotalSize, OutAvailableDiskSpace))
+		uint64 AvailableDiskSpace = 0;
+		if (!FPlatformMisc::GetDiskTotalAndFreeSpace(InstallDirectory, TotalSize, AvailableDiskSpace))
 		{
-			if (OutAvailableDiskSpace < RemainingBytesRequired)
-			{
-				bContinueConstruction = false;
-			}
+			return TOptional<FDiskSpaceInfo>{};
 		}
-		else
-		{
-			// If we can't get the disk space free then the most likely reason is the drive is no longer around...
-			bContinueConstruction = false;
-		}
-
-		return bContinueConstruction;
+		return TOptional<FDiskSpaceInfo>{FDiskSpaceInfo{ AvailableDiskSpace, AvailableDiskSpace >= RemainingBytesRequired }};
 	}
 
 	uint64 CalculateRequiredDiskSpace(const FBuildPatchAppManifestPtr& CurrentManifest, const FBuildPatchAppManifestRef& BuildManifest, const EInstallMode& InstallMode, const TSet<FString>& InInstallTags)
@@ -1871,6 +1864,7 @@ bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& In
 	{
 		FRWScopeLock ChunkLock(ChunkLocationsLock, SLT_ReadOnly);
 
+		
 		int32 CurrentUsageIndex = ChunkReferenceTracker->GetCurrentUsageIndex();
 		for (const FGuid& FileChunk : FileChunks)
 		{
@@ -2091,15 +2085,18 @@ void FBuildPatchFileConstructor::Run()
 		ResumeData.InitResume();
 
 		// Check the stage of resumed files and remove any incompatible files.
-		if (ResumeData.bHasResumeData && !Configuration.bUseSHA1StageFilenames)
+		if (ResumeData.bHasResumeData)
 		{
-			for (const FString& FileToConstruct : Configuration.ConstructList)
+			if (!Configuration.bUseSHA1StageFilenames)
 			{
-				const bool bFileIncompatible = ResumeData.CheckFile(FileToConstruct);
-				if (bFileIncompatible)
+				for (const FString& FileToConstruct : Configuration.ConstructList)
 				{
-					UE_LOG(LogBuildPatchFileConstructor, Log, TEXT("Deleting incompatible stage file %s"), *FileToConstruct);
-					FileSystem->DeleteFile(*(Configuration.StagingDirectory / FileToConstruct));
+					const bool bFileIncompatible = ResumeData.CheckFile(FileToConstruct);
+					if (bFileIncompatible)
+					{
+						UE_LOG(LogBuildPatchFileConstructor, Log, TEXT("Deleting incompatible stage file %s"), *FileToConstruct);
+						FileSystem->DeleteFile(*(Configuration.StagingDirectory / FileToConstruct));
+					}
 				}
 			}
 
@@ -2108,14 +2105,14 @@ void FBuildPatchFileConstructor::Run()
 				UE_LOG(LogBuildPatchServices, Log, TEXT("Removing incomplete entries from resume data: construct in memory"));
 				ResumeData.FilesStage = ResumeData.FilesStage.FilterByPredicate([](const TPair<FString, EFileStage>& Entry) { return Entry.Value != EFileStage::Incomplete; });
 			}
-		}
 
-		// Uninstall should not have any files to construct
-		const bool bIsUninstall = Configuration.ConstructList.IsEmpty();
-		if (ResumeData.bHasResumeData && !bIsUninstall)
-		{
-			// For uninstall, we will remove staged files at an upper level
-			RemoveUnnecessaryStagedFiles(Configuration.StagingDirectory);
+			// Uninstall should not have any files to construct
+			const bool bIsUninstall = Configuration.ConstructList.IsEmpty();
+			if (!bIsUninstall)
+			{
+				// For uninstall, we will remove staged files at an upper level
+				RemoveUnnecessaryStagedFiles(Configuration.StagingDirectory);
+			}
 		}
 
 		// Save for started versions
@@ -2368,6 +2365,9 @@ struct FBatchState
 
 	// Set by the completing threads when the batch is done.
 	std::atomic<bool> bIsFinished = true;
+
+	// Number of chunk parts remaining in the tracker at the moment of batch read completion.
+	std::atomic<int32> RemainingChunkCount = TNumericLimits<int32>::Max();
 	
 	FBatchState()
 	{
@@ -2462,7 +2462,7 @@ void FBuildPatchFileConstructor::RequestCompletedFn(const FGuid& Guid, bool bAbo
 			Request->File->Progress += TotalToDestinationBuffer;
 			Request->File->ProgressLock.Unlock();
 		}
-		
+		Request->Batch->RemainingChunkCount.store(RemainingChunkCount, std::memory_order_relaxed);
 		if (Request->Batch->PendingRequestCount.fetch_add(-1, std::memory_order_relaxed) == 1)
 		{
 			Request->Batch->bIsFinished.store(true, std::memory_order_release);
@@ -2812,6 +2812,44 @@ void FBuildPatchFileConstructor::StartReadBatch(FFileConstructionState& CurrentF
 	CurrentFile.NextChunkPartToRead = EndChunkIdx;
 }
 
+
+void FBuildPatchFileConstructor::StartTruncateChunkDbForCompletedBatch(const FBatchState& Batch)
+{
+	UE_LOG(LogBuildPatchServices, Verbose, TEXT("Starting async truncating request"));
+	checkf(Batch.bIsWriting && Batch.bIsFinished || Batch.bIsEmptyFileSentinel, TEXT("Batch must be finished or be an empty file sentinel before truncating chunkdb"));
+	for (const TPair<FGuid, FRequestInfo>& RequestPair : Batch.Requests)
+	{
+		const FRequestInfo& Request = RequestPair.Value;
+		if (Request.bSourceIsMemoryStore)
+		{
+			// Doesn't make sense to continue for data cached in memory.
+			continue;
+		}
+
+		const EConstructorChunkLocation* ChunkLocationPtr = ChunkLocations.Find(Request.Guid);
+		if (ChunkLocationPtr == nullptr)
+		{
+			continue;
+		}
+
+		EConstructorChunkLocation ChunkLocation = *ChunkLocationPtr;
+		if (*ChunkLocationPtr != EConstructorChunkLocation::ChunkDb)
+		{
+			continue; // Only chunk db sources can be truncated.
+		}
+
+
+		IConstructorChunkSource::FRequestProcessFn TruncateTask = [this, BatchRemainingChunkCount = Batch.RemainingChunkCount.load(std::memory_order_acquire)](bool bIsAborted) {
+			if (!bIsAborted)
+			{
+				ChunkDbSource->TryTruncateFiles(BatchRemainingChunkCount);
+			}
+		};
+		// Execute the truncating on the same thread that reads chunks from chunkdb to make archive access lock-free.
+		QueueGenericThreadTask(ThreadAssignments[ChunkLocation], MoveTemp(TruncateTask));
+	}
+}
+
 void FBuildPatchFileConstructor::WakeUpDispatch()
 {
 	WakeUpDispatchThreadEvent->Trigger();
@@ -2931,6 +2969,12 @@ bool FBuildPatchFileConstructor::HandleInitialDiskSizeCheck(const FFileManifest&
 	{
 		bInitialDiskSizeCheck = true;
 
+		if (Configuration.bInstallToMemory || Configuration.bSkipInitialDiskSizeCheck)
+		{
+			UE_LOG(LogBuildPatchServices, Log, TEXT("Initial Disk Size check skipped due to the flags: bInstallToMemory: %s, bSkipInitialDiskSizeCheck: %s"), *LexToString(Configuration.bInstallToMemory), *LexToString(Configuration.bSkipInitialDiskSizeCheck));
+			return true;
+		}
+
 		// Normal operation can just use the classic calculation
 		uint64 LocalDiskSpaceRequired = 0;
 
@@ -2946,27 +2990,18 @@ bool FBuildPatchFileConstructor::HandleInitialDiskSizeCheck(const FFileManifest&
 			LocalDiskSpaceRequired = CalculateInProgressDiskSpaceRequired(FileManifest, StartPosition);
 		}
 
-		bool bHaveSufficientFreeSpace = false;
-		bool bGotValidFreeSpace = false;
-		uint64 LocalDiskSpaceAvailable = 0;
+		const TOptional<FileConstructorHelpers::FDiskSpaceInfo> DiskSpaceInfo = FileConstructorHelpers::GetRemainingDiskSpace(Configuration.InstallDirectory, LocalDiskSpaceRequired);
+		if (DiskSpaceInfo.IsSet())
 		{
-			uint64 TotalSize = 0;
-			uint64 AvailableSpace = 0;
-			bGotValidFreeSpace = FPlatformMisc::GetDiskTotalAndFreeSpace(Configuration.InstallDirectory, TotalSize, AvailableSpace);
-			if (bGotValidFreeSpace)
-			{
-				bHaveSufficientFreeSpace = AvailableSpace > LocalDiskSpaceRequired;
-				LocalDiskSpaceAvailable = AvailableSpace;
-				BackingStore->SetDynamicDiskSpaceHeadroom(LocalDiskSpaceRequired);
-			}
+			BackingStore->SetDynamicDiskSpaceHeadroom(LocalDiskSpaceRequired);
 		}
+		UE_LOG(LogBuildPatchServices, Display, TEXT("Initial Disk Sizes: Required: %s Available: %s"), *FormatNumber(LocalDiskSpaceRequired), DiskSpaceInfo.IsSet() ? *FormatNumber(DiskSpaceInfo->AvailableDiskSpace) : TEXT("<failed>"));
 
-		UE_LOG(LogBuildPatchServices, Display, TEXT("Initial Disk Sizes: Required: %s Available: %s"), *FormatNumber(LocalDiskSpaceRequired), bGotValidFreeSpace ? *FormatNumber(LocalDiskSpaceAvailable) : TEXT("<failed>"));
-
+		const uint64 LocalDiskSpaceAvailable = DiskSpaceInfo.IsSet() ? DiskSpaceInfo->AvailableDiskSpace : 0;
 		AvailableDiskSpace.store(LocalDiskSpaceAvailable, std::memory_order_release);
 		RequiredDiskSpace.store(LocalDiskSpaceRequired, std::memory_order_release);	
 
-		if (!bGotValidFreeSpace || !bHaveSufficientFreeSpace)
+		if (!DiskSpaceInfo.IsSet() || !DiskSpaceInfo->bHaveSufficientFreeSpace)
 		{
 			UE_LOG(LogBuildPatchServices, Error, TEXT("Insufficient disk space on initial check."));
 			InstallerError->SetError(
@@ -3277,9 +3312,10 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 		CurrentFile.SetAttributes();
 	}
 
-	if (CurrentFile.bSuccess)
+	RemainingChunkCount = ChunkReferenceTracker->GetRemainingChunkCount();
+	if (CurrentFile.bSuccess && ChunkDbSource)
 	{
-		ChunkDbSource->ReportFileCompletion(ChunkReferenceTracker->GetRemainingChunkCount());
+		ChunkDbSource->ReportFileCompletion(RemainingChunkCount);
 	}
 
 	FileConstructorStat->OnFileCompleted(CurrentFile.BuildFilename, CurrentFile.bSuccess);
@@ -3304,11 +3340,9 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 				// tell them we failed, and to verify disk space. It's not useful to share the actual value we
 				// get back from the operating system since we are either in a write media failure mode, or so
 				// close to the edge of free space that values can look like we have enough, but don't.
-				uint64 TotalSize, AvailableSpace;
-				bool bGotFreeSpace = FPlatformMisc::GetDiskTotalAndFreeSpace(Configuration.InstallDirectory, TotalSize, AvailableSpace);
 
 				uint64 LocalDiskSpaceRequired;
-				if (Configuration.bDeleteChunkDBFilesAfterUse)
+				if (Configuration.bDeleteChunkDBFilesAfterUse && ChunkDbSource)
 				{
 					LocalDiskSpaceRequired = CalculateDiskSpaceRequirementsWithDeleteDuringInstall(CurrentFile.Progress);
 				}
@@ -3317,7 +3351,8 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 					LocalDiskSpaceRequired = CalculateInProgressDiskSpaceRequired(*CurrentFile.FileManifest, CurrentFile.Progress);
 				}
 
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Write failure during installation. FreeSpace: Valid=%s, Available=%llu"), bGotFreeSpace ? TEXT("true") : TEXT("false"), AvailableSpace);
+				const TOptional<FileConstructorHelpers::FDiskSpaceInfo> DiskSpaceInfo = FileConstructorHelpers::GetRemainingDiskSpace(Configuration.InstallDirectory, LocalDiskSpaceRequired);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Write failure during installation. Required: %s Available: %s"), *FormatNumber(LocalDiskSpaceRequired), DiskSpaceInfo.IsSet() ? *FormatNumber(DiskSpaceInfo->AvailableDiskSpace) : TEXT("<failed>"));
 
 				const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions()
 					.SetMinimumFractionalDigits(2)
@@ -3686,6 +3721,10 @@ void FBuildPatchFileConstructor::ConstructFiles(FResumeData& ResumeData)
 						// it's unreliable to ask the file system what is available and check if it's low and use that for the 
 						// conversion.
 						File->ConstructionError = EConstructionError::FailedWrite;
+					}
+					else
+					{
+						StartTruncateChunkDbForCompletedBatch(*Batches[0]);
 					}
 				}
 

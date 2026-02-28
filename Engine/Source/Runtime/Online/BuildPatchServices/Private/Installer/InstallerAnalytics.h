@@ -34,6 +34,20 @@ namespace BuildPatchServices
 		virtual void RecordChunkDownloadError(const FString& ChunkUrl, int32 ResponseCode, const FString& ErrorString) = 0;
 
 		/**
+		 * @EventName Patcher.Error.Delta
+		 *
+		 * @Trigger Fires for delta files that return 403/404 http response codes
+		 *
+		 * @Type Client
+		 *
+		 * @EventParam DeltaUrl		(string) The url used to request the delta file
+		 * @EventParam BaseVersion	(string) The base (installed) version of the app
+		 * @EventParam PatchVersion	(string) The version of the app that is being upgraded to
+		 * @Owner Portal Team
+		 */
+		virtual void RecordMissingDelta(const FString& DeltaUrl, const FString& BaseVersion, const FString& PatchVersion) = 0;
+
+		/**
 		 * @EventName Patcher.Warning.ChunkAborted
 		 *
 		 * @Trigger Fires for chunks that were aborted as deemed failing. This is a prediction that the chunk is suffering from 0-byte TCP window issue. Deprecated: Not recommended for use.

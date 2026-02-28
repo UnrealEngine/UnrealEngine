@@ -46,6 +46,7 @@ namespace BuildPatchServices
 	class ICloudChunkSourceStatistics;
 	class IInstallChunkSourceStatistics;
 	class IFileConstructorStatistics;
+	class IInstallActionStatistics;
 	class IVerifierStatistics;
 	class IInstallerAnalytics;
 	class IDownloadService;
@@ -186,11 +187,12 @@ namespace BuildPatchServices
 		TSharedPtr<IInstallerAnalytics> InstallerAnalytics;
 
 		// Installer statistics tracking.
+		TUniquePtr<IInstallActionStatistics> InstallActionStatistics;
 		TUniquePtr<IFileOperationTracker> FileOperationTracker;
-		TUniquePtr<ISpeedRecorder> DownloadSpeedRecorder;
-		TUniquePtr<ISpeedRecorder> DiskReadSpeedRecorder;
-		TUniquePtr<ISpeedRecorder> DiskWriteSpeedRecorder;
-		TUniquePtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
+		TSharedPtr<ISpeedRecorder> DownloadSpeedRecorder;
+		TSharedPtr<ISpeedRecorder> DiskReadSpeedRecorder;
+		TSharedPtr<ISpeedRecorder> DiskWriteSpeedRecorder;
+		TSharedPtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
 		TSharedPtr<IDownloadServiceStatistics> DownloadServiceStatistics;
 		TUniquePtr<IChunkDbChunkSourceStatistics> ChunkDbChunkSourceStatistics;
 		TUniquePtr<IInstallChunkSourceStatistics> InstallChunkSourceStatistics;

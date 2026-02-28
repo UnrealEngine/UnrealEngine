@@ -61,7 +61,9 @@ enum class EBuildPatchInstallError
 	CustomUninstallActionError = 12,
 
 	// Used to help verify logic
-	NumInstallErrors
+	InvalidOrMax,
+	// Deprecated value. Use InvalidOrMax instad of NumInstallErrors
+	NumInstallErrors = InvalidOrMax,
 };
 
 /**
@@ -118,6 +120,19 @@ struct FCloudDirectoryStats
 
 	// Total number of errors encountered from this cloud directory.
 	uint32 ErrorCount = 0;
+};
+
+/**
+ * A struct to hold stats for a single install action.
+ */
+struct FInstallActionStats
+{
+public:
+	bool UsedOptimizedDelta = false;
+	uint64 OptimizedDeltaHTTPResponseCode = 0;
+	uint64 NumLocalChunksExpected = 0;
+	uint64 NumLocalChunksAvailable = 0;
+	uint64 NumChunksRecycleFailures = 0;
 };
 
 /**
@@ -185,6 +200,7 @@ struct FBuildInstallStats
 		, ProcessRequiredDiskSpace(0)
 		, ProcessAvailableDiskSpace(0)
 		, CloudDirectoryStats()
+		, ActionsStats()
 	{}
 
 	// The total number of files in the build.
@@ -324,6 +340,8 @@ struct FBuildInstallStats
 	uint64 ProcessAvailableDiskSpace;
 	// Stats tracked per cloud directory.
 	TArray<FCloudDirectoryStats> CloudDirectoryStats;
+	// Stats tracked per action. Array order matches actions order in configuration.
+	TArray<FInstallActionStats> ActionsStats;
 };
 
 namespace BuildPatchServices
@@ -545,7 +563,7 @@ public:
 	virtual void SetPerFileSubdirectories(TMap<FString, FString>&& InOldPerFileSubdirectories, TMap<FString, FString>&& InNewPerFileSubdirectories) = 0;
 };
 
-static_assert((uint32)EBuildPatchInstallError::NumInstallErrors == 13, "Please add support for the extra values to the Lex functions below.");
+static_assert((uint32)EBuildPatchInstallError::InvalidOrMax == 13, "Please add support for the extra values to the Lex functions below.");
 
 inline const TCHAR* LexToString(EBuildPatchInstallError Error)
 {
@@ -593,7 +611,7 @@ inline void LexFromString(EBuildPatchInstallError& Error, const TCHAR* Buffer)
 	RETURN_IF_EQUAL(OutOfDiskSpace);
 	RETURN_IF_EQUAL(CustomUninstallActionError);
 	// Did not match
-	Error = EBuildPatchInstallError::NumInstallErrors;
+	Error = EBuildPatchInstallError::InvalidOrMax;
 	return;
 #undef RETURN_IF_EQUAL
 }

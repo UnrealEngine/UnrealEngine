@@ -205,6 +205,8 @@ private:
 		UE_LOG(LogBuildPatchTool, Log, TEXT("   InstallTagsA: %s"), *FString::Join(InstallTagsA.Array(), TEXT(",")));
 		UE_LOG(LogBuildPatchTool, Log, TEXT("   InstallTagsB: %s"), *FString::Join(InstallTagsB.Array(), TEXT(",")));
 		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputFile: %s"), *OutputFile);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputPatchDescriptorPath: %s"), *PatchDescriptorPath);
+		UE_LOG(LogBuildPatchTool, Log, TEXT("   OnlyPatchDescriptors: %s"), *LexToString(bOnlyPatchDescriptors));
 		UE_LOG(LogBuildPatchTool, Log, TEXT("   RequireOptimizedDelta: %s"), *LexToString(bRequireOptimizedDelta));
 		UE_LOG(LogBuildPatchTool, Log, TEXT("   SimulateInstallTimes: %s"), *LexToString(bSimulateInstallTimes));
 		if (DeltaFilenameTrailer.Len())

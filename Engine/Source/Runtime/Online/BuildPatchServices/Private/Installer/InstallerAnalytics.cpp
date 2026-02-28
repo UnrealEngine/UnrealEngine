@@ -40,6 +40,7 @@ namespace BuildPatchServices
 	public:
 		// IInstallerAnalytics interface begin.
 		virtual void RecordChunkDownloadError(const FString& ChunkUrl, int32 ResponseCode, const FString& ErrorString) override {}
+		virtual void RecordMissingDelta(const FString& DeltaUrl, const FString& BaseVersion, const FString& PatchVersion) override {}
 		virtual void RecordChunkDownloadAborted(const FString& ChunkUrl, double ChunkTime, double ChunkMean, double ChunkStd, double BreakingPoint) override {}
 		virtual void RecordChunkCacheError(const FGuid& ChunkGuid, const FString& Filename, int32 LastError, const FString& SystemName, const FString& ErrorString) override {}
 		virtual void RecordConstructionError(const FString& Filename, int32 LastError, const FString& ErrorString) override {}
@@ -58,6 +59,7 @@ namespace BuildPatchServices
 
 		// IInstallerAnalytics interface begin.
 		virtual void RecordChunkDownloadError(const FString& ChunkUrl, int32 ResponseCode, const FString& ErrorString) override;
+		virtual void RecordMissingDelta(const FString& DeltaUrl, const FString& BaseVersion, const FString& PatchVersion) override;
 		virtual void RecordChunkDownloadAborted(const FString& ChunkUrl, double ChunkTime, double ChunkMean, double ChunkStd, double BreakingPoint) override;
 		virtual void RecordChunkCacheError(const FGuid& ChunkGuid, const FString& Filename, int32 LastError, const FString& SystemName, const FString& ErrorString) override;
 		virtual void RecordConstructionError(const FString& Filename, int32 LastError, const FString& ErrorString) override;
@@ -108,6 +110,15 @@ namespace BuildPatchServices
 			Attributes.Add(FAnalyticsEventAttribute(TEXT("ErrorString"), ErrorString));
 			QueueAnalyticsEvent(TEXT("Patcher.Error.Download"), MoveTemp(Attributes));
 		}
+	}
+
+	void FInstallerAnalytics::RecordMissingDelta(const FString& DeltaUrl, const FString& BaseVersion, const FString& PatchVersion)
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("DeltaUrl"), DeltaUrl));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("BaseVersion"), BaseVersion));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("PatchVersion"), PatchVersion));
+		QueueAnalyticsEvent(TEXT("Patcher.Error.Delta"), MoveTemp(Attributes));
 	}
 
 	void FInstallerAnalytics::RecordChunkDownloadAborted(const FString& ChunkUrl, double ChunkTime, double ChunkMean, double ChunkStd, double BreakingPoint)

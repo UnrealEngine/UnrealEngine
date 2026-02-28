@@ -38,10 +38,11 @@ namespace BuildPatchServices
 		 *
 		 * @param CloudDirectory The cloud root directory.
 		 * @param ManifestAgeThreshold The threshold age for manifest files; files older than this will be ignored.
+		 * @param Predicate A callable that takes a const reference to an IBuildManifest and returns true to include the manifest, or false to ignore it.
 		 * @param OutputFeatureLevel The desired feature level for enumerated output.
 		 * @param StatsCollector A pointer to the statistics collector for recording related data.
 		 */
-		FCloudEnumeration(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const EFeatureLevel& InOutputFeatureLevel, FStatsCollector* StatsCollector);
+		FCloudEnumeration(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const TFunction<bool(const IBuildManifest&)>& InPredicate, const EFeatureLevel& InOutputFeatureLevel, FStatsCollector* StatsCollector);
 		virtual ~FCloudEnumeration();
 
 		virtual bool IsComplete() const override;
@@ -68,6 +69,7 @@ namespace BuildPatchServices
 	private:
 		const FString CloudDirectory;
 		const FDateTime ManifestAgeThreshold;
+		const TFunction<bool(const IBuildManifest&)> Predicate;
 		const TCHAR* FeatureLevelChunkSubdir;
 		FEvent* ManifestLoadedEvent;
 		TMap<uint64, TSet<FGuid>> ChunkInventory;
@@ -95,9 +97,10 @@ namespace BuildPatchServices
 		volatile FStatsCollector::FAtomicValue* StatUniqueWindowSizes;
 	};
 
-	FCloudEnumeration::FCloudEnumeration(const FString& InCloudDirectory, const FDateTime& InManifestAgeThreshold, const EFeatureLevel& InOutputFeatureLevel, FStatsCollector* InStatsCollector)
+	FCloudEnumeration::FCloudEnumeration(const FString& InCloudDirectory, const FDateTime& InManifestAgeThreshold, const TFunction<bool(const IBuildManifest&)>& InPredicate, const EFeatureLevel& InOutputFeatureLevel, FStatsCollector* InStatsCollector)
 		: CloudDirectory(InCloudDirectory)
 		, ManifestAgeThreshold(InManifestAgeThreshold)
+		, Predicate(InPredicate)
 		, FeatureLevelChunkSubdir(ManifestVersionHelpers::GetChunkSubdir(InOutputFeatureLevel))
 		, ManifestLoadedEvent(FPlatformProcess::GetSynchEventFromPool())
 		, StatsCollector(InStatsCollector)
@@ -294,6 +297,14 @@ namespace BuildPatchServices
 				const uint64 DeserializeEnd = FStatsCollector::GetCycles();
 				UE_LOG(LogCloudEnumeration, Log, TEXT("Deserialized manifest %s (%s in %.2f sec)"), *ManifestFilename, *FText::AsMemory(FileData.Num(), EMemoryUnitStandard::SI).ToString(), FStatsCollector::CyclesToSeconds(DeserializeEnd - DeserializeStart));
 				UE_LOG(LogCloudEnumeration, Log, TEXT("Manifest %s details: BuildVersion: %s, FeatureLevel: %s"), *ManifestFilename, *BuildManifest->GetVersionString(), LexToString(BuildManifest->GetFeatureLevel()));
+				// if predicate specified and returns false
+				if (Predicate && !Predicate(*BuildManifest))
+				{
+					FStatsCollector::Accumulate(StatManifestsRejected, 1);
+					UE_LOG(LogCloudEnumeration, Warning, TEXT("Manifest '%s' rejected by custom predicate."), *ManifestFilename);
+					return nullptr;
+				}
+
 				FStatsCollector::Accumulate(StatManifestsLoaded, 1);
 				return BuildManifest;
 			}
@@ -439,8 +450,8 @@ namespace BuildPatchServices
 		return DiscoveredDetails;
 	}
 
-	ICloudEnumeration* FCloudEnumerationFactory::Create(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const EFeatureLevel& OutputFeatureLevel, FStatsCollector* StatsCollector)
+	ICloudEnumeration* FCloudEnumerationFactory::Create(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const TFunction<bool(const IBuildManifest&)>& Predicate, const EFeatureLevel& OutputFeatureLevel, FStatsCollector* StatsCollector)
 	{
-		return new FCloudEnumeration(CloudDirectory, ManifestAgeThreshold, OutputFeatureLevel, StatsCollector);
+		return new FCloudEnumeration(CloudDirectory, ManifestAgeThreshold, Predicate ? Predicate : [](const IBuildManifest&) {return true; }, OutputFeatureLevel, StatsCollector);
 	}
 }

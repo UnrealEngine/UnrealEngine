@@ -61,8 +61,12 @@ namespace BuildPatchServices
 			Delegates.Remove(Handle);
 		}
 
-		virtual void Reset() override
+		virtual void ResetError(bool bPreserveCancelled) override
 		{
+			if (bPreserveCancelled && bCanRetry)
+			{
+				return;
+			}
 			bHasError = false;
 			bIsCancelled = false;
 			bCanRetry = true;

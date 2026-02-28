@@ -918,6 +918,15 @@ namespace BuildPatchServices
 		{
 			return false;
 		}
+
+		// if we are trying to save a format we don't recognize, return with error
+		if (Ar.IsSaving() && OriginalFormat > EFeatureLevel::Latest)
+		{
+			UE_LOG(LogManifestData, Error, TEXT("FManifestData::Serialize: Trying to save an unrecognized format, Latest format %d, Original format %d"),
+				static_cast<uint32>(EFeatureLevel::Latest), static_cast<uint32>(OriginalFormat));
+			Ar.SetError();
+			return false;
+		}
 		bool bSuccess = true;
 		// If we are saving an old format, defer to the old code!
 		if (Ar.IsSaving() && SaveFormat < EFeatureLevel::StoredAsBinaryData)

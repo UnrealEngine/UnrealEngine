@@ -90,7 +90,7 @@ namespace BuildPatchServices
 
 		IBuildInstallerSharedContext* SharedContext = nullptr;
 
-		// See comments in installer config
+		// See comments in installer config (FBuildInstallerConfiguration)
 		bool bInstallToMemory = false;
 		bool bConstructInMemory = false;
 		bool bSkipInitialDiskSizeCheck = false;
@@ -379,6 +379,9 @@ namespace BuildPatchServices
 		void OpenFileToConstruct(FFileConstructionState& CurrentFile);
 		bool HandleInitialDiskSizeCheck(const FFileManifest& CurrentFileManifest, int64 BytesInToCurrentFile);
 		bool HarvestChunksForCompletedFile(const FString& InstallationDirectory, const FString& FilenameInManifest);
+		// Starts an asynchronous truncation task in the chunk reading thread, which guarantees single-threaded access to chunkdb.
+		void StartTruncateChunkDbForCompletedBatch(const FBatchState& Batch);
+
 		void CompleteConstructedFile(FFileConstructionState& CurrentFile, FResumeData& ResumeData);
 
 		// Determine and return the file stage based on its existence and file size.
@@ -518,5 +521,10 @@ namespace BuildPatchServices
 namespace FileConstructorHelpers
 {
 	uint64 CalculateRequiredDiskSpace(const FBuildPatchAppManifestPtr& CurrentManifest, const FBuildPatchAppManifestRef& BuildManifest, const BuildPatchServices::EInstallMode& InstallMode, const TSet<FString>& InstallTags);
-	bool CheckRemainingDiskSpace(const FString& InstallDirectory, uint64 RemainingBytesRequired, uint64& OutAvailableDiskSpace);
+	struct FDiskSpaceInfo
+	{ 
+		uint64 AvailableDiskSpace = 0;
+		bool bHaveSufficientFreeSpace = false;
+	};
+	TOptional<FDiskSpaceInfo> GetRemainingDiskSpace(const FString& InstallDirectory, uint64 RemainingBytesRequired);
 }

@@ -63,6 +63,7 @@
 #include "Installer/Statistics/InstallChunkSourceStatistics.h"
 #include "Installer/Statistics/MemoryChunkStoreStatistics.h"
 #include "Installer/Statistics/VerifierStatistics.h"
+#include "Installer/Statistics/InstallActionStatistics.h"
 #include "Installer/UriProvider.h"
 #include "Installer/Verifier.h"
 
@@ -326,10 +327,13 @@ namespace InstallerHelpers
 		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: InstallMode: %s"), LexToString(InstallerConfiguration.InstallMode));
 		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: VerifyMode: %s"), LexToString(InstallerConfiguration.VerifyMode));
 		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: DeltaPolicy: %s"), LexToString(InstallerConfiguration.DeltaPolicy));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bRunRequiredPrereqs: %s"), (InstallerConfiguration.bRunRequiredPrereqs) ? TEXT("true") : TEXT("false"));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bAllowConcurrentExecution: %s"), (InstallerConfiguration.bAllowConcurrentExecution) ? TEXT("true") : TEXT("false"));
+		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bRunRequiredPrereqs: %s"), *LexToString(InstallerConfiguration.bRunRequiredPrereqs));
+		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bAllowConcurrentExecution: %s"), *LexToString(InstallerConfiguration.bAllowConcurrentExecution));
 		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: DownloadRateLimitBps: %llu"), InstallerConfiguration.DownloadRateLimitBps);
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bRejectSymlinks: %s"), (InstallerConfiguration.bRejectSymlinks) ? TEXT("true") : TEXT("false"));
+		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bRejectSymlinks: %s"), *LexToString(InstallerConfiguration.bRejectSymlinks));
+		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bConstructFilesInMemory: %s"), *LexToString(InstallerConfiguration.bConstructFilesInMemory));
+		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bInstallToMemory: %s"), *LexToString(InstallerConfiguration.bInstallToMemory));
+		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bSkipInitialDiskSizeCheck: %s"), *LexToString(InstallerConfiguration.bSkipInitialDiskSizeCheck));
 	}
 
 	TSet<FGuid> GetMultipleReferencedChunks(IBuildManifestSet* ManifestSet)
@@ -458,6 +462,8 @@ namespace BuildPatchServices
 	};
 
 	static uint64 DetermineInstallMaxDiskSizeIfDeletingChunkDbs(const TArray<FString>& ChunkDbFiles, IBuildManifestSet* ManifestSet, IFileSystem* FileSystem, const FString& InstallDirectory, const TArray<FString>& CorruptFiles, EInstallMode InstallMode);
+
+	static FString FormatNumber(uint64 Value) { return FText::AsNumber(Value).ToString(); }
 
 	namespace ConstructionHelpers
 	{
@@ -615,14 +621,15 @@ namespace BuildPatchServices
 		, InstallerError(FInstallerErrorFactory::Create())
 		, Analytics(MoveTemp(InAnalytics))
 		, InstallerAnalytics(FInstallerAnalyticsFactory::Create(Analytics.Get()))
+		, InstallActionStatistics(FInstallActionStatisticsFactory::Create(InstallerActions))
 		, FileOperationTracker(Configuration.bTrackFileOperations ? FFileOperationTrackerFactory::Create(FTSTicker::GetCoreTicker()) : FFileOperationTrackerFactory::CreateNull())
 		, DownloadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, DiskReadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, DiskWriteSpeedRecorder(FSpeedRecorderFactory::Create())
 		, ChunkDataSizeProvider(FChunkDataSizeProviderFactory::Create(ConstructionHelpers::ToManifestArray(InstallerActions)))
-		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder.Get(), ChunkDataSizeProvider.Get(), InstallerAnalytics.Get()))
+		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder, ChunkDataSizeProvider, InstallerAnalytics))
 		, ChunkDbChunkSourceStatistics(FChunkDbChunkSourceStatisticsFactory::Create(DiskReadSpeedRecorder.Get(), FileOperationTracker.Get()))
-		, InstallChunkSourceStatistics(FInstallChunkSourceStatisticsFactory::Create(DiskReadSpeedRecorder.Get(), InstallerAnalytics.Get(), FileOperationTracker.Get()))
+		, InstallChunkSourceStatistics(FInstallChunkSourceStatisticsFactory::Create(DiskReadSpeedRecorder.Get(), InstallerAnalytics.Get(), InstallActionStatistics.Get(), FileOperationTracker.Get()))
 		, CloudChunkSourceStatistics(FCloudChunkSourceStatisticsFactory::Create(InstallerAnalytics.Get(), &BuildProgress, FileOperationTracker.Get()))
 		, FileConstructorStatistics(FFileConstructorStatisticsFactory::Create(DiskReadSpeedRecorder.Get(), DiskWriteSpeedRecorder.Get(), &BuildProgress, FileOperationTracker.Get()))
 		, VerifierStatistics(FVerifierStatisticsFactory::Create(DiskReadSpeedRecorder.Get(), &BuildProgress, FileOperationTracker.Get()))
@@ -676,21 +683,25 @@ namespace BuildPatchServices
 
 	const ISpeedRecorder* FBuildPatchInstaller::GetDownloadSpeedRecorder() const
 	{
+		check(DownloadSpeedRecorder.IsValid());
 		return DownloadSpeedRecorder.Get();
 	}
 
 	const ISpeedRecorder* FBuildPatchInstaller::GetDiskReadSpeedRecorder() const
 	{
+		check(DiskReadSpeedRecorder.IsValid());
 		return DiskReadSpeedRecorder.Get();
 	}
 
 	const ISpeedRecorder* FBuildPatchInstaller::GetDiskWriteSpeedRecorder() const
 	{
+		check(DiskWriteSpeedRecorder.IsValid());
 		return DiskWriteSpeedRecorder.Get();
 	}
 
 	const IDownloadServiceStatistics* FBuildPatchInstaller::GetDownloadServiceStatistics() const
 	{
+		check(DownloadServiceStatistics.IsValid());
 		return DownloadServiceStatistics.Get();
 	}
 
@@ -1022,6 +1033,8 @@ namespace BuildPatchServices
 				{
 					InstallerAction.SetDeltaManifest(OptimisedDeltaResult.GetValue().ToSharedRef());
 				}
+				// Report delta manifest use and response code to analytics.
+				InstallActionStatistics->OnUsedOptimizedDelta(InstallerAction, true, OptimisedDelta->GetDownloadResponseCode());
 			}
 			else
 			{
@@ -1303,6 +1316,7 @@ namespace BuildPatchServices
 			BuildStats.FailureReasonText = InstallerError->GetErrorText();
 			BuildStats.FailureType = InstallerError->GetErrorType();
 			BuildStats.MaxDiskSpaceNeededWhenDeletingChunkDbsIfRequested = MaxDiskSpaceNeededWhenDeletingChunkDbsIfRequested;
+			BuildStats.ActionsStats = InstallActionStatistics->GetAllStats();
 		}
 
 		// Mark that we are done
@@ -1651,17 +1665,10 @@ namespace BuildPatchServices
 		return MaxDiskSize;
 	}
 
-
 	bool FBuildPatchInstaller::RunInstallation(TArray<FString>& CorruptFiles)
 	{
-		// We want to reset errors because we are retrying, however we ONLY want to do this if the error was caused by us!
-		// This is a bit delicate because this pointer gets hit by any thread, but we know that installer errors are latching.
-		// (except for retry).
-		if (!InstallerError->IsCancelled())
-		{
-			InstallerError->Reset();
-			InstallerError->RegisterForErrors([this]() { CancelInstall(); });
-		}
+		// Reset all errors except for canceled errors to preserve the canceled state between install retries.
+		InstallerError->ResetError(true /*bPreserveCancelled*/);
 
 		// Installation is not ran for VerifyOnly actions. This mode is read-only.
 		if (ManifestSet->IsExclusivelyVerifying())
@@ -1870,6 +1877,9 @@ namespace BuildPatchServices
 			{
 				InstallChunkSource.Reset();
 			}
+
+			// Gather statistics on expected and available chunks for each action.
+			InstallActionStatistics->CalculateChunkStatistics(InstallChunks);
 
 			// Set up our chunk location tracking.
 			int32 DownloadChunkCount = CloudChunks.Num();
@@ -2099,10 +2109,10 @@ namespace BuildPatchServices
 
 	bool FBuildPatchInstaller::RunPreload()
 	{
-		// Reset our error and build progress
-		InstallerError.Reset(FInstallerErrorFactory::Create());
-		InstallerError->RegisterForErrors([this]() { CancelInstall(); });
+		// Reset all errors except for canceled errors to preserve the canceled state between install retries.
+		InstallerError->ResetError(true /*bPreserveCancelled*/);
 
+		// Reset build progress
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Starting Preload"));
 
 		// Set weights for preload only
@@ -2227,15 +2237,15 @@ namespace BuildPatchServices
 				}
 
 				// Check we have enough disk space to proceed
-				uint64 AvailableDiskSpace = 0;
-				if (!FileConstructorHelpers::CheckRemainingDiskSpace(Configuration.InstallDirectory, RequiredDiskSpace, AvailableDiskSpace))
+				const TOptional<FileConstructorHelpers::FDiskSpaceInfo> DiskSpaceInfo = FileConstructorHelpers::GetRemainingDiskSpace(Configuration.InstallDirectory, RequiredDiskSpace);
+				if (!DiskSpaceInfo.IsSet() || !DiskSpaceInfo->bHaveSufficientFreeSpace)
 				{
-					UE_LOG(LogBuildPatchServices, Error, TEXT("Preload: Out of HDD space. Needs %llu bytes, Free %llu bytes"), RequiredDiskSpace, AvailableDiskSpace);
+					UE_LOG(LogBuildPatchServices, Display, TEXT("Preload: Initial Disk Sizes: Required: %s Available: %s"), *FormatNumber(RequiredDiskSpace), DiskSpaceInfo.IsSet() ? *FormatNumber(DiskSpaceInfo->AvailableDiskSpace) : TEXT("<failed>"));
 					InstallerError->SetError(
 						EBuildPatchInstallError::OutOfDiskSpace,
 						PreExistingChunkDbs.Num() > 0 ? DiskSpaceErrorCodes::DuringInstallation : DiskSpaceErrorCodes::InitialSpaceCheck,
 						0,
-						BuildPatchServices::GetDiskSpaceMessage(Configuration.InstallDirectory, RequiredDiskSpace, AvailableDiskSpace));
+						BuildPatchServices::GetDiskSpaceMessage(Configuration.InstallDirectory, RequiredDiskSpace, DiskSpaceInfo.IsSet() ? DiskSpaceInfo->AvailableDiskSpace : 0));
 					bChunkDbSuccess = false;
 				}
 				else
@@ -2323,7 +2333,7 @@ namespace BuildPatchServices
 					FScopeLock Lock(&ThreadLock);
 					BuildStats.NumFilesConstructed = FileConstructorStatistics->GetFilesConstructed();
 					BuildStats.ProcessRequiredDiskSpace = RequiredDiskSpace;
-					BuildStats.ProcessAvailableDiskSpace = AvailableDiskSpace;
+					BuildStats.ProcessAvailableDiskSpace = DiskSpaceInfo.IsSet() ? DiskSpaceInfo->AvailableDiskSpace : 0;
 				}
 
 				// Process some final stats.

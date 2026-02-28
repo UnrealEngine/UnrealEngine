@@ -299,15 +299,15 @@ namespace BuildPatchServices
 		bool AsyncRun();
 		void HandleDownloadComplete(int32 RequestId, const FDownloadRef& Download);
 
-		void ExportPatchDescriptorFiles(const TSet<FString>& InstallTags, FBuildPatchAppManifestPtr OldManifest, FBuildPatchAppManifestPtr NewManifest);
+		void ExportPatchDescriptorFiles(const TSet<FString>& InstallTags, const FBuildPatchAppManifestPtr &OldManifest, const FBuildPatchAppManifestPtr &NewManifest);
 	private:
 		const FDiffManifestsConfiguration Configuration;
 		FDownloadCompleteDelegate DownloadCompleteDelegate;
 		FDownloadProgressDelegate DownloadProgressDelegate;
 		TSharedPtr<IFileSystem> FileSystem;
 		TSharedPtr<IHttpManager> HttpManager;
-		TUniquePtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
-		TUniquePtr<ISpeedRecorder> DownloadSpeedRecorder;
+		TSharedPtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
+		TSharedPtr<ISpeedRecorder> DownloadSpeedRecorder;
 		TSharedPtr<IInstallerAnalytics> InstallerAnalytics;
 		TSharedPtr<IDownloadServiceStatistics> DownloadServiceStatistics;
 		TUniquePtr<IDownloadService> DownloadService;
@@ -336,7 +336,7 @@ namespace BuildPatchServices
 		, ChunkDataSizeProvider(FChunkDataSizeProviderFactory::Create({}))
 		, DownloadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, InstallerAnalytics(FInstallerAnalyticsFactory::Create(nullptr))
-		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder.Get(), ChunkDataSizeProvider.Get(), InstallerAnalytics.Get()))
+		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder, ChunkDataSizeProvider, InstallerAnalytics))
 		, DownloadService(FDownloadServiceFactory::Create(HttpManager, FileSystem, DownloadServiceStatistics, InstallerAnalytics))
 		, StatsCollector(FStatsCollectorFactory::Create())
 		, bShouldRun(true)
@@ -420,7 +420,24 @@ namespace BuildPatchServices
 		return Thread.Get();
 	}
 
-	void FDiffManifests::ExportPatchDescriptorFiles(const TSet<FString>& InstallTags, FBuildPatchAppManifestPtr OldManifest, FBuildPatchAppManifestPtr NewManifest)
+	static void WriteStringsToFile(const TUtf8StringBuilder<1024> &Listing, const FString &FileName)
+	{
+		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*FileName, 0));
+		if (!Ar)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Unable to open output file: %s"), *FileName);
+		}
+		else
+		{
+			FUtf8StringView OutputView = MakeStringView(Listing);
+			UTF8CHAR UTF8BOM[] = { (UTF8CHAR)0xEF, (UTF8CHAR)0xBB, (UTF8CHAR)0xBF };
+			Ar->Serialize(&UTF8BOM, sizeof(UTF8BOM));
+			Ar->Serialize((void*)OutputView.GetData(), OutputView.Len() * sizeof(UTF8CHAR));
+			Ar->Close();
+		}
+	}
+
+	void FDiffManifests::ExportPatchDescriptorFiles(const TSet<FString>& InstallTags, const FBuildPatchAppManifestPtr &OldManifest, const FBuildPatchAppManifestPtr &NewManifest)
 	{
 		UE_LOG(LogDiffManifests, Display, TEXT("Generating PatchDescription Files for %d tags and writing to %s"), InstallTags.Num(), *Configuration.OutputPatchDescriptorPath);
 
@@ -443,7 +460,6 @@ namespace BuildPatchServices
 			TSet<FString> FilesToPatch;
 			for (const FString& NewFile : NewFiles)
 			{
-				const FFileManifest* FileManifest = NewManifest->GetFileManifest(NewFile);
 				if (!OldFiles.Contains(NewFile))
 				{
 					FilesToPatch.Add(NewFile);
@@ -478,11 +494,11 @@ namespace BuildPatchServices
 			OldManifest->GetChunksRequiredForFiles(OldFiles, ChunksForOldFiles);
 			OldManifest->EnumerateProducibleChunks(CurrentInstallTag, ChunksForOldFiles, ChunksOnDisk);
 
-			TSet<FGuid> ChunksToDownload = ChunksForNewFiles.Difference(ChunksOnDisk);
+			const TSet<FGuid> ChunksToDownload = ChunksForNewFiles.Difference(ChunksOnDisk);
 			uint64 TotalNewChunkBytes = 0;
 			uint64 TotalNewChunkDownloadBytes = 0;
 
-			for (FGuid& Guid : ChunksToDownload)
+			for (const FGuid& Guid : ChunksToDownload)
 			{
 				const BuildPatchServices::FChunkInfo* ChunkInfo = NewManifest->GetChunkInfo(Guid);
 				TotalNewChunkBytes += ChunkInfo->DataSizeUncompressed;
@@ -560,22 +576,9 @@ namespace BuildPatchServices
 					}
 				}
 
-				FString FileName = (Configuration.OutputPatchDescriptorPath / PatchFile) + ".patch";
+				const FString FileName = (Configuration.OutputPatchDescriptorPath / PatchFile) + ".patch";
 
-				TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*FileName, 0));
-				if (!Ar)
-				{
-					UE_LOG(LogTemp, Warning, TEXT("Unable to open output file: %s"), *FileName);
-				}
-				else
-				{
-					FUtf8StringView OutputView = MakeStringView(Listing);
-					UTF8CHAR UTF8BOM[] = { (UTF8CHAR)0xEF, (UTF8CHAR)0xBB, (UTF8CHAR)0xBF };
-					Ar->Serialize(&UTF8BOM, sizeof(UTF8BOM));
-					Ar->Serialize((void*)OutputView.GetData(), OutputView.Len() * sizeof(UTF8CHAR));
-					Ar->Close();
-				}
-						
+				WriteStringsToFile(Listing, FileName);
 			} // end each file
 
 			// This can be more than the uncompressed download size if chunks are reused, or smaller if we didn't need

@@ -19,7 +19,7 @@ namespace BuildPatchServices
 		: public IDownloadServiceStatistics
 	{
 	public:
-		FDownloadServiceStatistics(ISpeedRecorder* SpeedRecorder, IDataSizeProvider* DataSizeProvider, IInstallerAnalytics* InstallerAnalytics);
+		FDownloadServiceStatistics(const TSharedPtr<ISpeedRecorder>& SpeedRecorder, const TSharedPtr<IDataSizeProvider>& DataSizeProvider, const TSharedPtr<IInstallerAnalytics>& InstallerAnalytics);
 
 		// IDownloadServiceStat interface begin.
 		virtual void OnDownloadStarted(int32 RequestId, const FString& Uri) override;
@@ -38,9 +38,9 @@ namespace BuildPatchServices
 		// IDownloadServiceStatistics interface end.
 
 	private:
-		ISpeedRecorder* SpeedRecorder; // AddRecord is safe, but SpeedRecorder is ticked
-		IDataSizeProvider* DataSizeProvider;
-		IInstallerAnalytics* InstallerAnalytics;
+		TWeakPtr<ISpeedRecorder> SpeedRecorder; // AddRecord is safe, but SpeedRecorder is ticked
+		TWeakPtr<IDataSizeProvider> DataSizeProvider;
+		TWeakPtr<IInstallerAnalytics> InstallerAnalytics;
 		
 		std::atomic<uint64> TotalBytesReceived;
 		std::atomic<int32> NumSuccessfulDownloads;
@@ -55,7 +55,7 @@ namespace BuildPatchServices
 		mutable FCriticalSection AverageSpeedCriticalSection;
 	};
 
-	FDownloadServiceStatistics::FDownloadServiceStatistics(ISpeedRecorder* InSpeedRecorder, IDataSizeProvider* InDataSizeProvider, IInstallerAnalytics* InInstallerAnalytics)
+	FDownloadServiceStatistics::FDownloadServiceStatistics(const TSharedPtr<ISpeedRecorder>& InSpeedRecorder, const TSharedPtr<IDataSizeProvider>& InDataSizeProvider, const TSharedPtr<IInstallerAnalytics>& InInstallerAnalytics)
 		: SpeedRecorder(InSpeedRecorder)
 		, DataSizeProvider(InDataSizeProvider)
 		, InstallerAnalytics(InInstallerAnalytics)
@@ -93,7 +93,10 @@ namespace BuildPatchServices
 		{
 			TotalBytesReceived += DownloadRecord.SpeedRecord.Size;
 			NumSuccessfulDownloads++;
-			SpeedRecorder->AddRecord(DownloadRecord.SpeedRecord);
+			if (const TSharedPtr<ISpeedRecorder> SpeedRecorderPtr = SpeedRecorder.Pin())
+			{
+				SpeedRecorderPtr->AddRecord(DownloadRecord.SpeedRecord);
+			}
 
 			// update average speed
 			const uint64 Cycles = DownloadRecord.SpeedRecord.CyclesEnd - DownloadRecord.SpeedRecord.CyclesStart;
@@ -104,8 +107,26 @@ namespace BuildPatchServices
 		}
 		else if (DownloadRecord.FailureReason != EHttpFailureReason::Cancelled)
 		{
+			// Ignore deltas as they might not exist. OptimisedDelta enforces the DeltaPolicy and handles errors if deltas are required
+			FString UriFileExtension = FPaths::GetExtension(DownloadRecord.Uri);
+			if (UriFileExtension.Equals(TEXT("delta"), ESearchCase::IgnoreCase) && (DownloadRecord.ResponseCode == EHttpResponseCodes::Forbidden || DownloadRecord.ResponseCode == EHttpResponseCodes::NotFound))
+			{
+				// Parse installed/installing version strings for analytics
+				FString PatchVersion = FPaths::GetBaseFilename(DownloadRecord.Uri);
+				FString BaseVersion = FPaths::GetCleanFilename(FPaths::GetPath(DownloadRecord.Uri));
+
+				if (const TSharedPtr<IInstallerAnalytics> InstallerAnalyticsPtr = InstallerAnalytics.Pin())
+				{
+					InstallerAnalyticsPtr->RecordMissingDelta(DownloadRecord.Uri, BaseVersion, PatchVersion);
+				}
+				return;
+			}
+
 			NumFailedDownloads++;
-			InstallerAnalytics->RecordChunkDownloadError(DownloadRecord.Uri, DownloadRecord.ResponseCode, TEXT("DownloadFail"));
+			if (const TSharedPtr<IInstallerAnalytics> InstallerAnalyticsPtr = InstallerAnalytics.Pin())
+			{
+				InstallerAnalyticsPtr->RecordChunkDownloadError(DownloadRecord.Uri, DownloadRecord.ResponseCode, TEXT("DownloadFail"));
+			}
 		}
 	}
 
@@ -150,8 +171,11 @@ namespace BuildPatchServices
 			}
 		}
 
-		DataSizeProvider->GetDownloadSize(DownloadData, DownloadSizes);
-		check(DownloadSizes.Num() == Result.Num());
+		if (const TSharedPtr<IDataSizeProvider> DataSizeProviderPtr = DataSizeProvider.Pin())
+		{
+			DataSizeProviderPtr->GetDownloadSize(DownloadData, DownloadSizes);
+			check(DownloadSizes.Num() == Result.Num());
+		}
 
 		for (int32 Index = 0; FDownload& Element : Result)
 		{
@@ -198,7 +222,7 @@ namespace BuildPatchServices
 		}
 	}
 
-	IDownloadServiceStatistics* FDownloadServiceStatisticsFactory::Create(ISpeedRecorder* SpeedRecorder, IDataSizeProvider* DataSizeProvider, IInstallerAnalytics* InstallerAnalytics)
+	IDownloadServiceStatistics* FDownloadServiceStatisticsFactory::Create(const TSharedPtr<ISpeedRecorder>& SpeedRecorder, const TSharedPtr<IDataSizeProvider>& DataSizeProvider, const TSharedPtr<IInstallerAnalytics>& InstallerAnalytics)
 	{
 		check(SpeedRecorder != nullptr);
 		check(DataSizeProvider != nullptr);

@@ -9,8 +9,10 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManagerGeneric.h"
-#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/FileHelper.h"
+#include "Misc/OutputDeviceRedirector.h"
+
+#include "Core/AsyncHelpers.h"
 
 #if PLATFORM_MAC
 #include <sys/stat.h>
@@ -192,6 +194,32 @@ static_assert((uint32)BuildPatchServices::EReadFlags::AllowWrite == (uint32)::EF
 
 namespace BuildPatchServices
 {
+	TMap<FString, int64> ParallelGetFileSizes(const TSet<FString>& FilesToCheck, const FString& RootDirectory)
+	{
+		TArray<TTuple<FString, int64>> TargetFiles;
+		TargetFiles.Reserve(FilesToCheck.Num());
+		for (const FString& File : FilesToCheck)
+		{
+			TargetFiles.Add(TTuple<FString, int64>(File, INDEX_NONE));
+		}
+		auto GetFileSizesTasks = CreateTaskSchedulerLimitedByCoresNumber<int64>(EAsyncExecution::TaskGraph);
+		for (TTuple<FString, int64>& FileInfo : TargetFiles)
+		{
+			GetFileSizesTasks.ScheduleTask(
+				[&RootDirectory, &FileInfo]() { return IFileManager::Get().FileSize(*(RootDirectory / FileInfo.Get<0>())); },
+				[&FileInfo](int64 FileSize) { FileInfo.Get<1>() = FileSize; }
+			);
+		}
+		GetFileSizesTasks.WaitAll();
+		TMap<FString, int64> Results;
+		for (TTuple<FString, int64>& FileInfo : TargetFiles)
+		{
+			Results.Add(FileInfo.Get<0>(), FileInfo.Get<1>());
+		}
+		return Results;
+	}
+
+
 	class FDirectoryEnumeratorBase : public IPlatformFile::FDirectoryVisitor
 	{
 	protected:

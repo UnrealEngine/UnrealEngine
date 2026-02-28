@@ -419,8 +419,12 @@ namespace BuildPatchServices
 		FString UninstallActionArgs;
 		// The maximum age (in days) of existing data files which can be reused in this build.
 		float DataAgeThreshold = TNumericLimits<float>::Max();
-		// Indicates whether data age threshold should be honored. If false, ALL data files can be reused.
+		// Indicates whether data age threshold should be honored. If false, ALL data files can be reused taking into
+		// account the ReuseManifestPredicate.
 		bool bShouldHonorReuseThreshold = false;
+		// A callable that takes a const reference to an IBuildManifest and returns true to reuse the manifest
+		// and its chunks, or false to fully ignore it.
+		TFunction<bool(const IBuildManifest&)> ReuseManifestPredicate = [](const IBuildManifest&) { return true; };
 		// The chunk window size to be used when saving out new data.
 		uint32 OutputChunkWindowSize = 1024 * 1024;
 		// Indicates whether any window size chunks should be matched, rather than just out output window size.
@@ -528,6 +532,8 @@ namespace BuildPatchServices
 		// the patcher to select matches from all of the aliased tags.
 		TMap<FString, FString> ManifestATagAliases;
 		TMap<FString, FString> ManifestBTagAliases;
+		TSet<FString> ManifestAIgnoreTags;
+		TSet<FString> ManifestBIgnoreTags;
 		
 		// The custom optimized delta filename to use for generating this optimized delta. If used, all BPS modes
 		// that request an optimized delta will need the same trailer passed in.

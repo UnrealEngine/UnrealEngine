@@ -65,6 +65,8 @@ public:
 		Configuration.SourceDetailsLogFilename = SourceDetailsLogFilename;
 		Configuration.ManifestBTagAliases = MoveTemp(ManifestBTagAliases);
 		Configuration.ManifestATagAliases = MoveTemp(ManifestATagAliases);
+		Configuration.ManifestAIgnoreTags = MoveTemp(ManifestAIgnoreTags);
+		Configuration.ManifestBIgnoreTags = MoveTemp(ManifestBIgnoreTags);
 
 		// Run the build generation.
 		IChunkDeltaOptimiserRef ChunkDeltaOptimiser = BpsInterface.CreateChunkDeltaOptimiser(Configuration);
@@ -98,6 +100,7 @@ private:
 					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a comma separated list of 'from' tags (%s)"), SwitchName, *ManyToOneString);
 					return false;
 				}
+				To.TrimStartAndEndInline();
 				if (To.Len() == 0)
 				{
 					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a 'to' tag after a ';' (%s)"), SwitchName, *ManyToOneString);
@@ -106,7 +109,45 @@ private:
 
 				for (const FString& FromEntry : FromArray)
 				{
-					OutMap.Add(FromEntry, To);
+					FString Trimmed = FromEntry.TrimStartAndEnd();
+					if (Trimmed.Len() == 0)
+					{
+						UE_LOG(LogBuildPatchTool, Error, TEXT("%s contained an empty entry in the 'from' list (%s)"), SwitchName, *ManyToOneString);
+						return false;
+					}
+					OutMap.Add(MoveTemp(Trimmed), To);
+				}
+			}
+		}
+		return true;
+	}
+
+	bool ParseCommaSetSwitch(const TCHAR* SwitchName, const TArray<FString>& Switches, TSet<FString>& OutValues)
+	{
+		TArray<FString> RawStrings;
+		FString SwitchNameWithEq = FString(SwitchName) + TEXT("=");
+		if (ParseSwitches(*SwitchNameWithEq, RawStrings, Switches))
+		{
+			for (const FString& ListString : RawStrings)
+			{
+				TArray<FString> Entries;
+				ListString.ParseIntoArray(Entries, TEXT(","));
+				if (Entries.Num() == 0)
+				{
+					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a comma separated list tags (%s)"), SwitchName, *ListString);
+					return false;
+				}
+
+				for (const FString& Entry : Entries)
+				{
+					FString Trimmed = Entry.TrimStartAndEnd();
+					if (Trimmed.Len() == 0)
+					{
+						UE_LOG(LogBuildPatchTool, Error, TEXT("%s contained an empty entry (%s)"), SwitchName, *ListString);
+						return false;
+					}
+
+					OutValues.Emplace(MoveTemp(Trimmed));
 				}
 			}
 		}
@@ -227,6 +268,22 @@ private:
 			return false; // already logged.
 		}
 
+		// Parse tags that should not affect whether a file is allowed to produce matches or not. For example,
+		// without this:
+		// filename_1.txt tag:one tag:two
+		// filename_2.txt tag:one
+		// The files will not be able to provide matches during patching to each other as their tagsets do not match.
+		// However if you pass "two" as an ignore tag, it will be removed from consideration and the matcher will only
+		// se tag:one for filename_1.txt. You can specify different ignore tags for the two manifests used for optimization.
+		if (!ParseCommaSetSwitch(TEXT("ManifestAIgnoreTags"), Switches, ManifestAIgnoreTags))
+		{
+			return false; // already logged.
+		}
+		if (!ParseCommaSetSwitch(TEXT("ManifestBIgnoreTags"), Switches, ManifestBIgnoreTags))
+		{
+			return false; // already logged.
+		}
+
 		return true;
 #undef SENTENCE_END
 #undef PARSE_UNEXPECTED_SWITCH
@@ -287,6 +344,14 @@ private:
 		{
 			UE_LOG(LogBuildPatchTool, Log, TEXT("   SourceDetailsLogFilename: %s"), *SourceDetailsLogFilename);
 		}
+		if (ManifestAIgnoreTags.Num())
+		{
+			UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestAIgnoreTags: %s"), *FString::Join(ManifestAIgnoreTags, TEXT(",")));
+		}
+		if (ManifestBIgnoreTags.Num())
+		{
+			UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestBIgnoreTags: %s"), *FString::Join(ManifestBIgnoreTags, TEXT(",")));
+		}
 	}
 
 private:
@@ -304,6 +369,8 @@ private:
 	TOptional<BuildPatchServices::FDiffAbortThreshold> DiffAbortThreshold;
 	TMap<FString, FString> ManifestBTagAliases;
 	TMap<FString, FString> ManifestATagAliases;
+	TSet<FString> ManifestAIgnoreTags;
+	TSet<FString> ManifestBIgnoreTags;
 	FString DeltaFilenameTrailer;
 	FString SourceDetailsLogFilename;
 	TMap<FGuid, TArray<uint8>> EncryptionSecrets;

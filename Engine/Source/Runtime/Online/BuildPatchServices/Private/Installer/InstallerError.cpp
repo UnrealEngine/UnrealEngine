@@ -79,7 +79,7 @@ namespace BuildPatchServices
 		virtual void SetError(EBuildPatchInstallError InErrorType, const TCHAR* InErrorSubType, uint32 InErrorCode, FText InErrorText) override;
 		virtual int32 RegisterForErrors(FOnErrorDelegate Delegate) override;
 		virtual void UnregisterForErrors(int32 Handle) override;
-		virtual void Reset() override;
+		virtual void ResetError(bool bPreserveCancelled) override;
 		// IInstallerError interface end.
 
 	private:
@@ -186,9 +186,13 @@ namespace BuildPatchServices
 		RegisteredDelegates.Remove(Handle);
 	}
 
-	void FInstallerError::Reset()
+	void FInstallerError::ResetError(bool bPreserveCancelled)
 	{
 		FScopeLock ScopeLock(&ThreadLockCs);
+		if (bPreserveCancelled && IsCancelled())
+		{
+			return;
+		}
 		ErrorType = EBuildPatchInstallError::NoError;
 		ErrorCode = InstallErrorPrefixes::ErrorTypeStrings[static_cast<int32>(ErrorType)];
 		ErrorText = GetStandardErrorText(ErrorType);

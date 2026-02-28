@@ -181,7 +181,7 @@ namespace DeltaOptimiseHelpers
 		});
 	}
 
-	void MakeScannerLocalList(const TMap<FString, FString>& AliasedTags, FChunkSearcher& ChunkSearcher, IDeltaChunkEnumeration* Enumeration, const FBlockStructure& BuildStructure, FScannerFilesList& Result)
+	void MakeScannerLocalList(const TMap<FString, FString>& AliasedTags, const TSet<FString>& IgnoredTags, FChunkSearcher& ChunkSearcher, IDeltaChunkEnumeration* Enumeration, const FBlockStructure& BuildStructure, FScannerFilesList& Result)
 	{
 		uint64 FirstByte = 0;
 		ChunkSearcher.ForEachOverlap(BuildStructure, [&](const FBlockRange& OverlapRange, FChunkSearcher::FFileDListNode* File, FChunkSearcher::FChunkDListNode* Chunk)
@@ -195,6 +195,11 @@ namespace DeltaOptimiseHelpers
 			FileTagset.Reserve(File->GetValue().Manifest->InstallTags.Num());
 			for (const FString& InstallTag : File->GetValue().Manifest->InstallTags)
 			{
+				if (IgnoredTags.Contains(InstallTag))
+				{
+					continue;
+				}
+
 				const FString* AliasedTag = AliasedTags.Find(InstallTag);
 				FileTagset.Add(AliasedTag ? *AliasedTag : InstallTag);
 			}
@@ -660,8 +665,8 @@ namespace BuildPatchServices
 		TSharedPtr<IFileSystem> FileSystem;
 		TUniquePtr<ICrypto> Crypto;
 		TSharedPtr<IHttpManager> HttpManager;
-		TUniquePtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
-		TUniquePtr<ISpeedRecorder> DownloadSpeedRecorder;
+		TSharedPtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
+		TSharedPtr<ISpeedRecorder> DownloadSpeedRecorder;
 		TSharedPtr<IInstallerAnalytics> InstallerAnalytics;
 		TSharedPtr<IDownloadServiceStatistics> DownloadServiceStatistics;
 		TUniquePtr<IDownloadService> DownloadService;
@@ -686,7 +691,7 @@ namespace BuildPatchServices
 		, ChunkDataSizeProvider(FChunkDataSizeProviderFactory::Create({}))
 		, DownloadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, InstallerAnalytics(FInstallerAnalyticsFactory::Create(nullptr))
-		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder.Get(), ChunkDataSizeProvider.Get(), InstallerAnalytics.Get()))
+		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder, ChunkDataSizeProvider, InstallerAnalytics))
 		, DownloadService(FDownloadServiceFactory::Create(HttpManager, FileSystem, DownloadServiceStatistics, InstallerAnalytics))
 		, MessagePumpA(FMessagePumpFactory::Create())
 		, MessagePumpB(FMessagePumpFactory::Create())
@@ -997,7 +1002,7 @@ namespace BuildPatchServices
 				TUniquePtr<IManifestBuildStreamer> ManifestAStream(FBuildStreamerFactory::Create(MoveTemp(ManifestAStreamConfig), MoveTemp(ManifestAStreamDependencies)));
 
 				// First we re-chunk prev unknown build parts into the scanner window size.
-				TUniquePtr<IDeltaChunkEnumeration> DeltaChunkEnumeration(FDeltaChunkEnumerationFactory::Create(ManifestAStream.Get(), StatsCollector.Get(), *ManifestA.Get(), Configuration.ScanWindowSize, Configuration.ManifestATagAliases));
+				TUniquePtr<IDeltaChunkEnumeration> DeltaChunkEnumeration(FDeltaChunkEnumerationFactory::Create(ManifestAStream.Get(), StatsCollector.Get(), *ManifestA.Get(), Configuration.ScanWindowSize, Configuration.ManifestATagAliases, Configuration.ManifestAIgnoreTags));
 				ChunkingTimer.Start();
 				DeltaChunkEnumeration->Run();
 				ChunkingTimer.Stop();
@@ -1114,7 +1119,7 @@ namespace BuildPatchServices
 
 						FBlockStructure ScannerBuildStructure;
 						ManifestBDesiredBytes.SelectSerialBytes(NewScanner->Offset, SizeToScan, ScannerBuildStructure);
-						DeltaOptimiseHelpers::MakeScannerLocalList(Configuration.ManifestBTagAliases, FileListSearcher, DeltaChunkEnumeration.Get(), ScannerBuildStructure, NewScanner->FilesList);
+						DeltaOptimiseHelpers::MakeScannerLocalList(Configuration.ManifestBTagAliases, Configuration.ManifestBIgnoreTags, FileListSearcher, DeltaChunkEnumeration.Get(), ScannerBuildStructure, NewScanner->FilesList);
 
 						NewScanner->Scanner.Reset(FDeltaScannerFactory::Create(Configuration.ScanWindowSize, NewScanner->Data, NewScanner->FilesList, DeltaChunkEnumeration.Get(), StatsCollector.Get()));
 						ConsumedBufferData += SizeToScan;
@@ -1152,7 +1157,7 @@ namespace BuildPatchServices
 
 								FBlockStructure ScannerBuildStructure;
 								ManifestBDesiredBytes.SelectSerialBytes(NewScanner->Offset, RightFork.GetSize(), ScannerBuildStructure);
-								DeltaOptimiseHelpers::MakeScannerLocalList(Configuration.ManifestBTagAliases, FileListSearcher, DeltaChunkEnumeration.Get(), ScannerBuildStructure, NewScanner->FilesList);
+								DeltaOptimiseHelpers::MakeScannerLocalList(Configuration.ManifestBTagAliases, Configuration.ManifestBIgnoreTags, FileListSearcher, DeltaChunkEnumeration.Get(), ScannerBuildStructure, NewScanner->FilesList);
 
 								NewScanner->Scanner.Reset(FDeltaScannerFactory::Create(Configuration.ScanWindowSize, NewScanner->Data, NewScanner->FilesList, DeltaChunkEnumeration.Get(), StatsCollector.Get()));
 								NewScanner->bIsFinalScanner = DataScannerEntry.bIsFinalScanner;
@@ -1167,7 +1172,7 @@ namespace BuildPatchServices
 
 								ScannerBuildStructure.Empty();
 								ManifestBDesiredBytes.SelectSerialBytes(NewScanner->Offset, LeftFork.GetSize(), ScannerBuildStructure);
-								DeltaOptimiseHelpers::MakeScannerLocalList(Configuration.ManifestBTagAliases, FileListSearcher, DeltaChunkEnumeration.Get(), ScannerBuildStructure, NewScanner->FilesList);
+								DeltaOptimiseHelpers::MakeScannerLocalList(Configuration.ManifestBTagAliases, Configuration.ManifestBIgnoreTags, FileListSearcher, DeltaChunkEnumeration.Get(), ScannerBuildStructure, NewScanner->FilesList);
 
 								NewScanner->Scanner.Reset(FDeltaScannerFactory::Create(Configuration.ScanWindowSize, NewScanner->Data, NewScanner->FilesList, DeltaChunkEnumeration.Get(), StatsCollector.Get()));
 								NewScanner->bIsFinalScanner = false;

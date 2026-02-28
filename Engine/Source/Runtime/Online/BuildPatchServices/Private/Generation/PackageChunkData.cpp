@@ -201,10 +201,10 @@ namespace BuildPatchServices
 		TUniquePtr<ICrypto> Crypto;
 		TUniquePtr<IMessagePump> MessagePump;
 		TUniquePtr<IInstallerError> InstallerError;
-		TUniquePtr<ISpeedRecorder> DownloadSpeedRecorder;
+		TSharedPtr<ISpeedRecorder> DownloadSpeedRecorder;
 		TUniquePtr<ISpeedRecorder> DiskReadSpeedRecorder;
 		TUniquePtr<ISpeedRecorder> DiskWriteSpeedRecorder;
-		TUniquePtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
+		TSharedPtr<IChunkDataSizeProvider> ChunkDataSizeProvider;
 		TSharedPtr<IInstallerAnalytics> InstallerAnalytics;
 		TSharedPtr<IDownloadServiceStatistics> DownloadServiceStatistics;
 		TUniquePtr<IDownloadService> DownloadService;
@@ -250,7 +250,7 @@ namespace BuildPatchServices
 		, DiskWriteSpeedRecorder(FSpeedRecorderFactory::Create())
 		, ChunkDataSizeProvider(FChunkDataSizeProviderFactory::Create({}))
 		, InstallerAnalytics(FInstallerAnalyticsFactory::Create(nullptr))
-		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder.Get(), ChunkDataSizeProvider.Get(), InstallerAnalytics.Get()))
+		, DownloadServiceStatistics(FDownloadServiceStatisticsFactory::Create(DownloadSpeedRecorder, ChunkDataSizeProvider, InstallerAnalytics))
 		, DownloadService(FDownloadServiceFactory::Create(HttpManager, FileSystem, DownloadServiceStatistics, InstallerAnalytics))
 		, FileOperationTracker(FFileOperationTrackerFactory::Create(CoreTicker))
 	{

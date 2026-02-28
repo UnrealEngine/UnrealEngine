@@ -44,6 +44,14 @@ namespace BuildPatchServices
 	ENUM_CLASS_FLAGS(EReadFlags);
 
 	/**
+	 * A static helper function to parallelise retrieving file sizes for performance on large sets of files.
+	 * @param FilesToCheck    The set of files to lookup the filesize for
+	 * @param RootDirectory   The root directory of the files. Empty string can be passed if FilesToCheck has full file paths.
+	 * @return a map of string from FilesToCheck to size on disk. INDEX_NONE if the file does not exist.
+	 */
+	TMap<FString, int64> ParallelGetFileSizes(const TSet<FString>& FilesToCheck, const FString& RootDirectory);
+
+	/**
 	 * The File System class is used for classes which require file access. It wraps Core IFileManager, and IPlatformFile. Also provides additional
 	 * functionality missing from these classes at the time of writing.
 	 * Using this wrapper allows dependants to be easily testable.

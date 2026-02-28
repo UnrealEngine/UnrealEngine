@@ -12,8 +12,8 @@
 #include "Common/StatsCollector.h"
 #include "BuildPatchHash.h"
 #include "BuildPatchManifest.h"
-#include "Installer/CloudChunkSource.h"
 #include "BuildPatchServicesPrivate.h"
+#include "Installer/CloudChunkSource.h"
 
 // The chunk header magic codeword, for quick checking that the opened file is a chunk file.
 #define CHUNK_HEADER_MAGIC      0xB1FE3AA2
@@ -678,10 +678,29 @@ namespace BuildPatchServices
 				// Encrypted but not compressed, copy before checking hashes
 				FMemory::Memcpy(UseDestinationBuffer.GetData(), UseCompressedBuffer.GetData(), FMath::Min(UseDestinationBuffer.GetSize(), UseCompressedBuffer.GetSize()));
 			}
+			
+			// Uncompressed - where ValidateAndRead put the data depends on whether the destination buffer
+			// was big enough for the full chunk.
+			FMemoryView HashCheckBuffer;
+			if ((InHeader.StoredAs == EChunkStorageFlags::RawData) &&
+			    (InHeader.DataSizeUncompressed != InDestinationBuffer.GetSize()))
+			{
+				HashCheckBuffer = InCompressedBuffer.GetView();
+			}
+			else
+			{
+				HashCheckBuffer = UseDestinationBuffer;
+			}
 
-			bool bHashMatches = CheckChunkHash(InHeader, UseDestinationBuffer.GetData(), UseDestinationBuffer.GetSize());
+			bool bHashMatches = CheckChunkHash(InHeader, HashCheckBuffer.GetData(), HashCheckBuffer.GetSize());
 			if (bHashMatches && InHeader.DataSizeUncompressed != InDestinationBuffer.GetSize())
 			{
+				// Destination buffer should always be <= the chunk size.
+				if (InDestinationBuffer.GetSize() > TempDestinationBuffer.GetSize())
+				{
+					UE_LOG(LogChunkData, Error, TEXT("Invalid destination buffer size for chunk %s"), *WriteToString<64>(InHeader.Guid));
+					return false;
+				}
 				// We routed through a temp buffer, copy out as necessary.
 				FMemory::Memcpy(InDestinationBuffer.GetData(), TempDestinationBuffer.GetData(), InDestinationBuffer.GetSize());
 			}

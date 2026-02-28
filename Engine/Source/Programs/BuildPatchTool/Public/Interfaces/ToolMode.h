@@ -5,6 +5,7 @@
 #include "Interfaces/IBuildPatchServicesModule.h"
 #include "Algo/AllOf.h"
 #include "HAL/FileManager.h"
+#include "Misc/Optional.h"
 #include "BuildPatchTool.h"
 
 #define IMPLEMENT_BPT_MODE(ModeName, ModeClass) \
@@ -71,6 +72,14 @@ namespace BuildPatchTool
 	public:
 		TCHAR const * const EqualsStr = TEXT("=");
 		TCHAR const * const QuoteStr = TEXT("\"");
+
+		struct FInstallActionArgs
+		{
+		public:
+			TOptional<FString> PrevManifestUri;
+			TOptional<FString> NewManifestUri;
+			TOptional<TSet<FString>> InstallTags;
+		};
 
 	public:
 		virtual ~IToolMode() { }
@@ -273,6 +282,118 @@ namespace BuildPatchTool
 		bool ParsePairs(const TCHAR* InFirstSwitch, const TCHAR* InSecondSwitch, const TArray<FString>& Switches, TArray<TPair<FString, FString>>& OutPairs, FString& ErrorMessage)
 		{
 			return BuildPatchTool::IToolMode::ParsePairs<FString, FString, TArray<TPair<FString, FString>>>(InFirstSwitch, InSecondSwitch, Switches, OutPairs, ErrorMessage);
+		}
+
+		bool ParseInstallActions(const TCHAR* InPrevManifestSwitch, const TCHAR* InNewManifestSwitch, const TCHAR* InTagsSwitch, const TArray<FString>& Switches, TArray<FInstallActionArgs>& OutActions, FString& ErrorMessage)
+		{
+			TOptional<FString> PrevManifest;
+			TOptional<FString> NewManifest;
+			TOptional<FString> InstallTags;
+			// Using some lambda functions to reduce copy-paste code noise.
+			auto HasEmptyValue = [](const TOptional<FString>& Val) -> bool
+				{
+					return Val.IsSet() && Val.GetValue().IsEmpty();
+				};
+			auto HasNonEmptyValue = [](const TOptional<FString>& Val) -> bool
+				{
+					return Val.IsSet() && !Val.GetValue().IsEmpty();
+				};
+			auto PushAction = [&]()
+				{
+					// Each action requires at least one manifest path, if we enter this function having only parsed empty strings or install tags alone
+					// then the commandline is not valid.
+					if (!HasNonEmptyValue(PrevManifest) && !HasNonEmptyValue(NewManifest))
+					{
+						ErrorMessage = FString::Printf(TEXT("Invalid format for install action arguments. Check the %s, %s, and %s inputs are correct and properly ordered."),
+							InPrevManifestSwitch,
+							InNewManifestSwitch,
+							InTagsSwitch);
+					}
+					// If provided, URIs should not be epty strings.
+					else if (HasEmptyValue(PrevManifest))
+					{
+						ErrorMessage = FString::Printf(TEXT("%s should not be provided empty."),
+							InPrevManifestSwitch);
+					}
+					else if (HasEmptyValue(NewManifest))
+					{
+						ErrorMessage = FString::Printf(TEXT("%s should not be provided empty."),
+							InNewManifestSwitch);
+					}
+					else
+					{
+						TSet<FString> TagSet;
+						// If tags were not provided, this is interpreted as empty set (resulting in all files).
+						// An empty string for tags on commandline interprets as a set with just an empty string in it (resulting in untagged files only).
+						if (InstallTags.IsSet())
+						{
+							ParseValue(InstallTags.GetValue(), TagSet); // Always returns true
+							InstallTags.Reset();
+						}
+						OutActions.Add({ MoveTemp(PrevManifest), MoveTemp(NewManifest), MoveTemp(TagSet) });
+						// MoveTemp above does not reset a TOptional<FString> state, it just leaves it set as empty string.
+						PrevManifest.Reset();
+						NewManifest.Reset();
+						// InstallTags is reset above.
+					}
+				};
+			auto TakeComponent = [&PushAction, this](const FString& InputString, TOptional<FString>& OutVal)
+				{
+					// If we already had a this switch, this is the start of a new action, so push the previous one.
+					if (OutVal.IsSet())
+					{
+						PushAction();
+					}
+					OutVal = InputString;
+				};
+			// Loop through all of the switches to find each action triplet. Not all args are requred per action.
+			// PushAction(...) handles making sure we got at least one manifest.
+			for (int32 SwitchIndex = 0; SwitchIndex < Switches.Num() && ErrorMessage.IsEmpty(); SwitchIndex++)
+			{
+				// Grab and trim the switch value
+				const FString& InputSwitch = Switches[SwitchIndex];
+				FString ValStr;
+				InputSwitch.Split(IToolMode::EqualsStr, nullptr, &ValStr);
+				ValStr = ValStr.TrimQuotes();
+
+				// Check for PrevManifest
+				if (InputSwitch.StartsWith(InPrevManifestSwitch))
+				{
+					NormalizeUriFile(ValStr);
+					TakeComponent(ValStr, PrevManifest);
+				}
+				// Check for NewManifest
+				else if (InputSwitch.StartsWith(InNewManifestSwitch))
+				{
+					NormalizeUriFile(ValStr);
+					TakeComponent(ValStr, NewManifest);
+				}
+				// Check for InstallTags
+				else if (InputSwitch.StartsWith(InTagsSwitch))
+				{
+					TakeComponent(ValStr, InstallTags);
+				}
+			}
+			// Check for the last action that was not pushed during the loop.
+			if (PrevManifest.IsSet() || NewManifest.IsSet() || InstallTags.IsSet())
+			{
+				PushAction();
+			}
+			// At lease one action is required to be successful.
+			if (ErrorMessage.IsEmpty() && OutActions.Num() == 0)
+			{
+				ErrorMessage = FString::Printf(TEXT("At least one install action is required. Check you have provided the %s, %s, and %s arguments necessary."),
+					InPrevManifestSwitch,
+					InNewManifestSwitch,
+					InTagsSwitch);
+			}
+			return ErrorMessage.IsEmpty();
+		}
+
+		// Helper to run ParseInstallActions with default argument names.
+		bool ParseInstallActions(const TArray<FString>& Switches, TArray<FInstallActionArgs>& OutActions, FString& ErrorMessage)
+		{
+			return ParseInstallActions(TEXT("PrevManifest="), TEXT("Manifest="), TEXT("InstallTags="), Switches, OutActions, ErrorMessage);
 		}
 
 		bool ParseValue(const FString& ValueIn, FString& ValueOut)

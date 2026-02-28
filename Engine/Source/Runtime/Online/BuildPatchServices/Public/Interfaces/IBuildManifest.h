@@ -120,6 +120,13 @@ public:
 	virtual bool IsManifestEncrypted() const = 0;
 
 	/**
+	 * Returns whether the manifest and all it chunks were originally encrypted when first loaded.
+	 * This returns true even if the manifest has since been decrypted in memory.
+	 * @return    true if the manifest was originally encrypted
+	 */
+	virtual bool IsOriginallyFullyEncrypted() const = 0;
+
+	/**
 	 * Get all necessary secret key IDs.
 	 * @return		full set of necessary secret ids
 	 */

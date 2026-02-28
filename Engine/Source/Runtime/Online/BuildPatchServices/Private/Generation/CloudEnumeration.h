@@ -8,6 +8,8 @@
 #include "Common/StatsCollector.h"
 #include "BuildPatchFeatureLevel.h"
 
+class IBuildManifest;
+
 namespace BuildPatchServices
 {
 	class ICloudEnumeration
@@ -36,14 +38,15 @@ namespace BuildPatchServices
 	public:
 		/**
 		 * Creates an instance of ICloudEnumeration for managing cloud uploaded chunks.
-		 *
+		 * The predicate allows to filter manifests based on custom logic.
 		 * @param CloudDirectory The cloud root directory.
 		 * @param ManifestAgeThreshold The threshold age for manifest files; files older than this will be ignored.
+		 * @param Predicate A callable that takes a const reference to an IBuildManifest and returns true to include the manifest, or false to ignore it.
 		 * @param OutputFeatureLevel The desired feature level for enumerated output.
 		 * @param StatsCollector A pointer to the statistics collector for recording related data.
 		 *
 		 * @return A pointer to the created ICloudEnumeration instance.
 		 */
-		static ICloudEnumeration* Create(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const EFeatureLevel& OutputFeatureLevel, FStatsCollector* StatsCollector);
+		static ICloudEnumeration* Create(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const TFunction<bool(const IBuildManifest&)>& Predicate, const EFeatureLevel& OutputFeatureLevel, FStatsCollector* StatsCollector);
 	};
 }

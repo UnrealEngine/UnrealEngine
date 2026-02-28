@@ -73,6 +73,6 @@ namespace BuildPatchServices
 		 * @param InstallerAnalytics    The analytics implementation for reporting the download service events.
 		 * @return the new IDownloadServiceStatistics instance created.
 		 */
-		static IDownloadServiceStatistics* Create(ISpeedRecorder* SpeedRecorder, IDataSizeProvider* DataSizeProvider, IInstallerAnalytics* InstallerAnalytics);
+		static IDownloadServiceStatistics* Create(const TSharedPtr<ISpeedRecorder>& SpeedRecorder, const TSharedPtr<IDataSizeProvider>& DataSizeProvider, const TSharedPtr<IInstallerAnalytics>& InstallerAnalytics);
 	};
 }

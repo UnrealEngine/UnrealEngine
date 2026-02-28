@@ -207,6 +207,12 @@ namespace BuildPatchServices
 		virtual void SetError(EBuildPatchInstallError ErrorType, const TCHAR* ErrorSubType, uint32 ErrorCode = 0, FText ErrorText = FText::GetEmpty()) = 0;
 
 		/**
+		 * Resets the current error state without unregistering delegates added by RegisterForErrors.
+		 * @param bPreserveCancelled	If true the canceled error state is preserved instead of being reset.
+		 */
+		virtual void ResetError(bool bPreserveCancelled) = 0;
+
+		/**
 		 * Register a delegate to be called upon an error occurring.
 		 * @param Delegate      The delegate to be executed on error.
 		 * @return a handle for this registration, used to unregister.
@@ -218,11 +224,6 @@ namespace BuildPatchServices
 		 * @param Handle        The value that was returned RegisterForErrors for the delegate to be removed.
 		 */
 		virtual void UnregisterForErrors(int32 Handle) = 0;
-
-		/**
-		 * Reset internal state to be ready for a new process.
-		 */
-		virtual void Reset() = 0;
 	};
 
 	/**

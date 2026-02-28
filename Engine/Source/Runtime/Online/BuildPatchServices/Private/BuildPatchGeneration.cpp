@@ -535,7 +535,7 @@ namespace BuildPatchServices
 
 		// Enumerate Chunks.
 		const FDateTime Cutoff = Configuration.bShouldHonorReuseThreshold ? FDateTime::UtcNow() - FTimespan::FromDays(Configuration.DataAgeThreshold) : FDateTime::MinValue();
-		TUniquePtr<ICloudEnumeration> CloudEnumeration(FCloudEnumerationFactory::Create(Configuration.CloudDirectory, Cutoff, Configuration.FeatureLevel, StatsCollector.Get()));
+		TUniquePtr<ICloudEnumeration> CloudEnumeration(FCloudEnumerationFactory::Create(Configuration.CloudDirectory, Cutoff, Configuration.ReuseManifestPredicate, Configuration.FeatureLevel, StatsCollector.Get()));
 
 		// Sort the files accordingly.
 		static_assert((int32)EFileSortOrder::InvalidOrMax == 2, "Please implement additional file sort orders.");

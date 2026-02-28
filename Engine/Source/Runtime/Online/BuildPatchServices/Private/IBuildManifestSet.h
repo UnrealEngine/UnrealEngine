@@ -49,9 +49,9 @@ namespace BuildPatchServices
 			// Always require the empty tag.
 			InstallTags.Add(TEXT(""));
 			// Cache tagged files.
-			if (!IsUninstall())
+			if (InstallManifest.IsValid())
 			{
-				GetInstallManifest().GetTaggedFileList(InstallTags, TaggedFiles);
+				InstallManifest->GetTaggedFileList(InstallTags, TaggedFiles);
 			}
 		}
 
@@ -61,7 +61,6 @@ namespace BuildPatchServices
 		bool IsVerifyOnly() const { return InstallerAction.IsVerifyOnly(); }
 		bool IsUninstall() const { return InstallerAction.IsUninstall(); }
 		const TSet<FString>& GetInstallTags() const { return InstallTags; }
-		const TSet<FString>& GetTaggedFiles() const { return TaggedFiles; }
 		const FString& GetInstallSubdirectory() const { return InstallerAction.GetInstallSubdirectory(); }
 		const FString& GetCloudSubdirectory() const { return InstallerAction.GetCloudSubdirectory(); }
 		FString GetUniqueBuildId() const { return InstallManifest.IsValid() ? InstallManifest->GetUniqueBuildId() : FString(); }
@@ -79,6 +78,12 @@ namespace BuildPatchServices
 		const FBuildPatchAppManifestRef GetSharedInstallOrCurrentManifest() const { return (InstallManifest.IsValid() ? InstallManifest : CurrentManifest).ToSharedRef(); }
 
 		void SetDeltaManifest(const FBuildPatchAppManifestRef& DeltaManifest) { if (IsUpdate()) { InstallManifest = DeltaManifest; } }
+
+	private:
+		// Hide tagged file accessors, they are only expected to be used by the manifest set, to prevent other systems from confusing
+		// flat manifest filenames, and filenames including the action subdirectory.
+		friend class FBuildPatchManifestSet;
+		const TSet<FString>& GetTaggedFiles() const { return TaggedFiles; }
 		void SetTaggedFiles(TSet<FString> OverrideTaggedFiles) { TaggedFiles = MoveTemp(OverrideTaggedFiles); }
 
 	private:
@@ -105,10 +110,10 @@ namespace BuildPatchServices
 		virtual uint64 GetDownloadSize(const TSet<FGuid>& DataGuids) const = 0;
 		virtual FChunkInfo const* GetChunkInfo(const FGuid& DataGuid) const = 0;
 		virtual bool GetChunkShaHash(const FGuid& ChunkGuid, FSHAHash& OutHash) const = 0;
-		virtual FString GetDataFilename(const FGuid& DataGuid) const = 0;
 		virtual FGuid GetDataSecretId(const FGuid& DataGuid) const = 0;
 		virtual FString GetChunkCloudSubdirectory(const FGuid& DataGuid) const = 0;
 		virtual FString GetChunkFilename(const FGuid& DataGuid) const = 0;
+		virtual FString GetChunkFilenameWithCloudSubdirectory(const FGuid& DataGuid) const = 0;
 		virtual FString GetChunkUniqueBuildId(const FGuid& DataGuid) const = 0;
 		virtual bool GetChunkFromDeltaStatus(const FGuid& DataGuid) const = 0;
 
@@ -123,7 +128,6 @@ namespace BuildPatchServices
 		virtual const FFileManifest* GetNewFileManifest(const FString& BuildFile) const = 0;
 		virtual uint64 GetTotalNewFileSize(const TArray<FString>& Filenames) const = 0;
 		virtual uint64 GetTotalNewFileSize(const TSet<FString>& Filenames) const = 0;
-		virtual void GetPreReqInfo(TArray<FPreReqInfo>& PreReqInfo) const = 0;
 		virtual void GetFilesTaggedForRepair(TSet<FString>& Filenames) const = 0;
 		virtual bool IsFileRepairAction(const FString& Filename) const = 0;
 
@@ -133,7 +137,8 @@ namespace BuildPatchServices
 		virtual bool HasFileAttributes() const = 0;
 		virtual bool IsExclusivelyVerifying() const = 0;
 
-		// Custom Uninstall Action support
+		// Custom install support
+		virtual void GetPreReqInfo(TArray<FPreReqInfo>& PreReqInfo) const = 0;
 		virtual void GetUninstallActionInfo(TArray<FUninstallActionInfo>& UninstallActionsInfo) const = 0;
 	};
 

@@ -13,9 +13,11 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Algo/Sort.h"
+#include "Algo/AllOf.h"
 #include "Algo/Accumulate.h"
 #include "Algo/Transform.h"
 #include "Algo/RemoveIf.h"
+#include "Common/FileSystem.h"
 #include "Core/BlockStructure.h"
 #include "Core/AsyncHelpers.h"
 #include "Data/ChunkData.h"
@@ -103,33 +105,6 @@ FString GetFilename(const FString& Filename, const FString& /*RootDirectory*/, b
 	check(bIsStaged == false);
 	return Filename;
 }
-
-template<typename Cont>
-TMap<FString, int64> GetFileSizes(const Cont& FilesData, const FString& RootDirectory, bool bIsStaged = false)
-{
-	TArray<TTuple<FString, FString, int64>> TargetFiles;
-	TargetFiles.Reserve(FilesData.Num());
-	for (const auto& File : FilesData)
-	{
-		TargetFiles.Add(TTuple<FString, FString, int64>(GetFilename(File, RootDirectory, false), GetFilename(File, RootDirectory, bIsStaged), 0));
-	}
-	auto GetFileSizesTasks = CreateTaskSchedulerLimitedByCoresNumber<int64>(EAsyncExecution::TaskGraph);
-	for (auto& FileInfo : TargetFiles)
-	{
-		GetFileSizesTasks.ScheduleTask(
-			[&RootDirectory, &FileInfo]() { return IFileManager::Get().FileSize(*(RootDirectory / FileInfo.Get<1>())); },
-			[&FileInfo](int64 FileSize) { FileInfo.Get<2>() = FileSize; }
-		);
-	}
-	GetFileSizesTasks.WaitAll();
-	TMap<FString, int64> Results;
-	for (auto& FileInfo : TargetFiles)
-	{
-		Results.FindOrAdd(FileInfo.Get<0>(), FileInfo.Get<2>());
-	}
-	return Results;
-}
-
 
 /* FBuildPatchCustomField implementation
 *****************************************************************************/
@@ -1219,6 +1194,11 @@ const FFileManifest* FBuildPatchAppManifest::GetFileManifest(const FString& File
 	return (FileManifest != nullptr) ? (*FileManifest) : nullptr;
 }
 
+TArray<FFileManifest>::TConstIterator FBuildPatchAppManifest::GetFileManifestIterator() const
+{
+	return FileManifestList.FileList.CreateConstIterator();
+}
+
 bool FBuildPatchAppManifest::IsFileDataManifest() const
 {
 	return ManifestMeta.bIsFileData;
@@ -1334,6 +1314,12 @@ const FGuid& FBuildPatchAppManifest::GetEncryptionSecretId(bool* bOutIsManifestE
 bool FBuildPatchAppManifest::IsManifestEncrypted() const
 {
 	return bIsManifestEncrypted;
+}
+
+bool FBuildPatchAppManifest::IsOriginallyFullyEncrypted() const
+{
+	return EncryptionSecretId.IsValid() 
+		&& Algo::AllOf(ChunkDataList.ChunkList, [](const FChunkInfo& Info) { return Info.EncryptionSecretId.IsValid(); });
 }
 
 TSet<FGuid> FBuildPatchAppManifest::GetNecessaryEncryptionSecretIds() const
@@ -1761,7 +1747,7 @@ void FBuildPatchAppManifest::GetOutdatedFiles(const FBuildPatchAppManifest* OldM
 	{
 		// Enumerate files in the this file list, that do not exist, or have different hashes in the OldManifest
 		// to be files no longer required by the build
-		TMap<FString, int64> OutdatedFileSizes = bCheckExistingFile ? GetFileSizes(FilesToCheck, InstallDirectory) : TMap<FString, int64>{};
+		TMap<FString, int64> OutdatedFileSizes = bCheckExistingFile ? ParallelGetFileSizes(FilesToCheck, InstallDirectory) : TMap<FString, int64>{};
 		for (const FString& FileToCheck : FilesToCheck)
 		{
 			const FFileManifest* NewFile = GetFileManifest(FileToCheck);
@@ -1797,7 +1783,7 @@ void FBuildPatchAppManifest::GetMissedFiles(const FString& InstallDirectory, con
 	TSet<FString> Filenames;
 	GetFileList(Filenames);
 	// Enumerate files in the this file list, that do not exist on disk or missed in manifest
-	const TMap<FString, int64> OutdatedFileSizes = GetFileSizes(FilesToCheck.Intersect(Filenames), InstallDirectory);
+	const TMap<FString, int64> OutdatedFileSizes = ParallelGetFileSizes(FilesToCheck.Intersect(Filenames), InstallDirectory);
 	
 	for (const TPair<FString, int64>& Item : OutdatedFileSizes)
 	{

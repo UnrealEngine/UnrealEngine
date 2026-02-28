@@ -11,6 +11,7 @@
 #include "Interfaces/ToolMode.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Optional.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
 #include "ToolModes/ToolModesHelp.h"
@@ -24,8 +25,8 @@ public:
 private:
 	void RequestManifestFile(const FString& ManifestUri);
 	void AppManifestHttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded, FString ManifestUri);
-	void FilterInstallation(const IBuildManifestRef& BuildManifest);
-	void StartInstallation(const IBuildManifestRef& BuildManifest);
+	void FilterInstallation();
+	void StartInstallation();
 	void OnInstallComplete(const IBuildInstallerRef& Installer);
 	void ExitTool(BuildPatchTool::EReturnCode InReturnCode);
 	bool ProcessCommandline();
@@ -37,14 +38,12 @@ private:
 	const TCHAR* CommandLine;
 	BuildPatchTool::EReturnCode ReturnCode;
 	bool bHelp;
-	FString Manifest;
-	FString PrevManifest;
+	TArray<FInstallActionArgs> InstallActions;
 	FString OutputDir;
 	TSet<FString> FileList;
 	TArray<FString> CloudDirs;
 	TMap<FGuid, TArray<uint8>> EncryptionSecrets;
-	IBuildManifestPtr InstallManifest;
-	IBuildManifestPtr CurrentManifest;
+	TMap<FString, IBuildManifestPtr> ActionManifests;
 	IBuildInstallerPtr BuildInstaller;
 	bool bRejectSymlinks = false;
 };
@@ -90,12 +89,24 @@ BuildPatchTool::EReturnCode FInstallManifestToolMode::Execute()
 	const float MainsFramerate = 100.0f;
 	const float MainsFrameTime = 1.0f / MainsFramerate;
 
-	// Kick off the first stage then run the tick loop.
-	if (!PrevManifest.IsEmpty())
+	// Setup and kick off all relevant manifest loads.
+	for (const FInstallActionArgs& InstallAction : InstallActions)
 	{
-		RequestManifestFile(PrevManifest);
+		if (InstallAction.PrevManifestUri.IsSet())
+		{
+			ActionManifests.Add(InstallAction.PrevManifestUri.GetValue(), IBuildManifestPtr());
+		}
+		if (InstallAction.NewManifestUri.IsSet())
+		{
+			ActionManifests.Add(InstallAction.NewManifestUri.GetValue(), IBuildManifestPtr());
+		}
 	}
-	RequestManifestFile(Manifest);
+	for (TPair<FString, IBuildManifestPtr>& ActionManifest : ActionManifests)
+	{
+		RequestManifestFile(ActionManifest.Key);
+	}
+
+	// Run the tick loop.
 	while (!IsEngineExitRequested())
 	{
 		// Increment global frame counter once for each app tick.
@@ -139,26 +150,24 @@ void FInstallManifestToolMode::RequestManifestFile(const FString& ManifestUri)
 	else
 	{
 		// Read direct from file.
-		IBuildManifestPtr LoadedManifest = BpsInterface.LoadManifestFromFile(ManifestUri);
-		if (!LoadedManifest.IsValid())
+		IBuildManifestPtr* ManifestToLoad = ActionManifests.Find(ManifestUri);
+		if (ManifestToLoad == nullptr)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Unable to read manifest from %s"), *ManifestUri);
-			ExitTool(BuildPatchTool::EReturnCode::InvalidData);
-		}
-		else if(ManifestUri == Manifest)
-		{
-			InstallManifest = LoadedManifest;
+			UE_LOG(LogBuildPatchTool, Error, TEXT("Missing ActionManifest request %s"), *ManifestUri);
+			ExitTool(BuildPatchTool::EReturnCode::ToolFailure);
 		}
 		else
 		{
-			CurrentManifest = LoadedManifest;
-		}
-
-		// Are we done loading?
-		const bool bLoadComplete = (PrevManifest.IsEmpty() || CurrentManifest.IsValid()) && InstallManifest.IsValid();
-		if (bLoadComplete)
-		{
-			FilterInstallation(InstallManifest.ToSharedRef());
+			*ManifestToLoad = BpsInterface.LoadManifestFromFile(ManifestUri);
+			if (!ManifestToLoad->IsValid())
+			{
+				UE_LOG(LogBuildPatchTool, Error, TEXT("Unable to read manifest from %s"), *ManifestUri);
+				ExitTool(BuildPatchTool::EReturnCode::InvalidData);
+			}
+			else
+			{
+				FilterInstallation();
+			}
 		}
 	}
 }
@@ -167,26 +176,24 @@ void FInstallManifestToolMode::AppManifestHttpRequestComplete(FHttpRequestPtr Ht
 {
 	if (bSucceeded && HttpResponse.IsValid())
 	{
-		IBuildManifestPtr LoadedManifest = BpsInterface.MakeManifestFromData(HttpResponse->GetContent());
-		if (!LoadedManifest.IsValid())
+		IBuildManifestPtr* ManifestToLoad = ActionManifests.Find(ManifestUri);
+		if (ManifestToLoad == nullptr)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Unable to serialise manifest from %s"), *HttpRequest->GetURL());
-			ExitTool(BuildPatchTool::EReturnCode::InvalidData);
-		}
-		else if(ManifestUri == Manifest)
-		{
-			InstallManifest = LoadedManifest;
+			UE_LOG(LogBuildPatchTool, Error, TEXT("Missing ActionManifest request %s"), *ManifestUri);
+			ExitTool(BuildPatchTool::EReturnCode::ToolFailure);
 		}
 		else
 		{
-			CurrentManifest = LoadedManifest;
-		}
-
-		// Are we done loading?
-		const bool bLoadComplete = (PrevManifest.IsEmpty() || CurrentManifest.IsValid()) && InstallManifest.IsValid();
-		if (bLoadComplete)
-		{
-			FilterInstallation(InstallManifest.ToSharedRef());
+			*ManifestToLoad = BpsInterface.MakeManifestFromData(HttpResponse->GetContent());
+			if (!ManifestToLoad->IsValid())
+			{
+				UE_LOG(LogBuildPatchTool, Error, TEXT("Unable to serialise manifest from %s"), *HttpRequest->GetURL());
+				ExitTool(BuildPatchTool::EReturnCode::InvalidData);
+			}
+			else
+			{
+				FilterInstallation();
+			}
 		}
 	}
 	else
@@ -196,37 +203,94 @@ void FInstallManifestToolMode::AppManifestHttpRequestComplete(FHttpRequestPtr Ht
 	}
 }
 
-void FInstallManifestToolMode::FilterInstallation(const IBuildManifestRef& BuildManifest)
+void FInstallManifestToolMode::FilterInstallation()
 {
+	// Ignore until we have loaded all manifest.
+	const bool bLoadComplete = Algo::AllOf(ActionManifests, [](const TPair<FString, IBuildManifestPtr>& Elem) { return Elem.Value.IsValid(); });
+	if (!bLoadComplete)
+	{
+		return;
+	}
+
+	// Filter all manifests by provided file list.
 	if (FileList.Num() > 0)
 	{
-		IBuildManifestPtr FilteredManifest = BpsInterface.MergeManifests(BuildManifest, BuildManifest, BuildManifest->GetVersionString(), TSet<FString>(), FileList);
-		if (FilteredManifest.IsValid())
+		TSet<FString> ResultingFileList;
+		for (TPair<FString, IBuildManifestPtr>& ActionManifest : ActionManifests)
 		{
-			StartInstallation(FilteredManifest.ToSharedRef());
+			IBuildManifestPtr& FilteredManifest = ActionManifest.Value;
+			TSet<FString> FilteredFileList = FileList.Intersect(TSet<FString>(FilteredManifest->GetBuildFileList()));
+			ResultingFileList.Append(FilteredFileList);
+			FilteredManifest = BpsInterface.MergeManifests(FilteredManifest.ToSharedRef(), FilteredManifest.ToSharedRef(), FilteredManifest->GetVersionString(), TSet<FString>(), FilteredFileList);
+			if (!FilteredManifest.IsValid())
+			{
+				UE_LOG(LogBuildPatchTool, Error, TEXT("Manifest filtering failed, check file list and encryption secrets."));
+				ExitTool(BuildPatchTool::EReturnCode::ArgumentProcessingError);
+				return;
+			}
 		}
-		else
+		// Check that all files in FileList were indeed found in one of the actions
+		// MergeManifests will not fail because we are filtering the FileList input by action  manifest in order
+		// to support both multiple actions and a FileList together
+		bool bAllFilesFound = true;
+		for (const FString& File : FileList)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Manifest filtering failed, check file list."));
+			if (!ResultingFileList.Contains(File))
+			{
+				UE_LOG(LogBuildPatchTool, Error, TEXT("Could not find file in FileList: %s"), *File);
+				bAllFilesFound = false;
+			}
+		}
+		if (!bAllFilesFound)
+		{
+			// Error is logged above.
 			ExitTool(BuildPatchTool::EReturnCode::ArgumentProcessingError);
+			return;
 		}
 	}
-	else
-	{
-		StartInstallation(BuildManifest);
-	}
+
+	StartInstallation();
 }
 
-void FInstallManifestToolMode::StartInstallation(const IBuildManifestRef& BuildManifest)
+void FInstallManifestToolMode::StartInstallation()
 {
 	using namespace BuildPatchServices;
 
+	// Enumerate secrets.
 	TSet<FGuid> AvailableSecrets;
+	TSet<FGuid> NecessaryEncryptionSecrets;
 	Algo::Transform(EncryptionSecrets, AvailableSecrets, &TPair<FGuid, TArray<uint8>>::Key);
-	TSet<FGuid> NecessaryEncryptionSecrets = BuildManifest->GetNecessaryEncryptionSecretIds();
+	for (TPair<FString, IBuildManifestPtr>& ActionManifest : ActionManifests)
+	{
+		NecessaryEncryptionSecrets.Append(ActionManifest.Value->GetNecessaryEncryptionSecretIds());
+	}
+
+	// Configure the installer actions.
+	TArray<FInstallerAction> InstallerActions;
+	for (const FInstallActionArgs& InstallAction : InstallActions)
+	{
+		// ActionManifests has been previously validated and the tool exits if we are missing entries that are required,
+		// or if any uris failed to serialise into a valid manifest.
+
+		// Uninstall if NewManifestUri was not provided.
+		if (!InstallAction.NewManifestUri.IsSet())
+		{
+			InstallerActions.Add(FInstallerAction::MakeUninstall(ActionManifests.FindRef(InstallAction.PrevManifestUri.GetValue()).ToSharedRef()));
+		}
+		// Install if PrevManifestUri was not prvidedo.
+		else if (!InstallAction.PrevManifestUri.IsSet())
+		{
+			InstallerActions.Add(FInstallerAction::MakeInstall(ActionManifests.FindRef(InstallAction.NewManifestUri.GetValue()).ToSharedRef(), InstallAction.InstallTags.GetValue()));
+		}
+		// Otherwise, it's an update.
+		else
+		{
+			InstallerActions.Add(FInstallerAction::MakeUpdate(ActionManifests.FindRef(InstallAction.PrevManifestUri.GetValue()).ToSharedRef(), ActionManifests.FindRef(InstallAction.NewManifestUri.GetValue()).ToSharedRef(), InstallAction.InstallTags.GetValue()));
+		}
+	}
 
 	// Configure the installer.
-	FBuildInstallerConfiguration Configuration({ FInstallerAction::MakeInstallOrUpdate(CurrentManifest, BuildManifest) });
+	FBuildInstallerConfiguration Configuration(MoveTemp(InstallerActions));
 	Configuration.InstallDirectory = OutputDir;
 	Configuration.StagingDirectory = FPaths::Combine(OutputDir, TEXT(".bptstage"));
 	Configuration.CloudDirectories = CloudDirs;
@@ -236,6 +300,8 @@ void FInstallManifestToolMode::StartInstallation(const IBuildManifestRef& BuildM
 	{
 		Configuration.InstallMode = EInstallMode::Preload;
 	}
+	// Minimal verification
+	Configuration.VerifyMode = EVerifyMode::FileSizeCheckTouchedFiles;
 
 	// Start the installer.
 	FBuildPatchInstallerDelegate InstallerCompleteDelegate = FBuildPatchInstallerDelegate::CreateRaw(this, &FInstallManifestToolMode::OnInstallComplete);
@@ -275,6 +341,7 @@ bool FInstallManifestToolMode::ProcessCommandline()
 
 	TArray<FString> Tokens, Switches;
 	FCommandLine::Parse(CommandLine, Tokens, Switches);
+	FString ParseErrorMessage;
 
 	bHelp = ParseOption(TEXT("help"), Switches);
 	if (bHelp)
@@ -282,16 +349,19 @@ bool FInstallManifestToolMode::ProcessCommandline()
 		return true;
 	}
 
-	PARSE_SWITCH(Manifest);
-	PARSE_SWITCH(PrevManifest);
+	// Parse required install actions
+	if (!ParseInstallActions(Switches, InstallActions, ParseErrorMessage))
+	{
+		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+		return false;
+	}
+
 	PARSE_SWITCH(OutputDir);
 	PARSE_SWITCH(FileList);
 	PARSE_SWITCH(CloudDirs);
 
 	bRejectSymlinks = ParseOption(TEXT("RejectSymlinks"), Switches);
 
-	NormalizeUriFile(Manifest);
-	NormalizeUriFile(PrevManifest);
 	NormalizeUriPath(OutputDir);
 	for (FString& File : FileList)
 	{
@@ -301,13 +371,24 @@ bool FInstallManifestToolMode::ProcessCommandline()
 	{
 		NormalizeUriFile(CloudDir);
 	}
+
+	// If specific cloud dirs were not provided, we take the paths of the manifests in the actions we found.
 	if (CloudDirs.Num() == 0)
 	{
-		CloudDirs.Add(FPaths::GetPath(Manifest));
+		for (const FInstallActionArgs& InstallAction : InstallActions)
+		{
+			if (InstallAction.PrevManifestUri.IsSet())
+			{
+				CloudDirs.AddUnique(FPaths::GetPath(InstallAction.PrevManifestUri.GetValue()));
+			}
+			if (InstallAction.NewManifestUri.IsSet())
+			{
+				CloudDirs.AddUnique(FPaths::GetPath(InstallAction.NewManifestUri.GetValue()));
+			}
+		}
 	}
 
 	// Parse all the secret key and ID pairs.
-	FString ParseErrorMessage;
 	if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 	{
 		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
@@ -321,8 +402,25 @@ bool FInstallManifestToolMode::ProcessCommandline()
 void FInstallManifestToolMode::LogConfig() const
 {
 	UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for InstallManifest------"));
-	UE_LOG(LogBuildPatchTool, Log, TEXT("  PrevManifest:   %s"), *PrevManifest);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("  Manifest:       %s"), *Manifest);
+	for (const FInstallActionArgs& InstallAction : InstallActions)
+	{
+		if (InstallAction.PrevManifestUri.IsSet())
+		{
+			UE_LOG(LogBuildPatchTool, Log, TEXT("  PrevManifest:   %s"), *InstallAction.PrevManifestUri.GetValue());
+		}
+		if (InstallAction.NewManifestUri.IsSet())
+		{
+			UE_LOG(LogBuildPatchTool, Log, TEXT("  NewManifest:    %s"), *InstallAction.NewManifestUri.GetValue());
+		}
+		if (InstallAction.InstallTags.IsSet())
+		{
+			for (const FString& Tag : InstallAction.InstallTags.GetValue())
+			{
+				UE_LOG(LogBuildPatchTool, Log, TEXT("  InstallTag:     %s"), *Tag);
+			}
+		}
+	}
+
 	UE_LOG(LogBuildPatchTool, Log, TEXT("  RejectSymlinks: %s"), bRejectSymlinks ? TEXT("true") : TEXT("false"));
 	UE_LOG(LogBuildPatchTool, Log, TEXT("  OutputDir:      %s"), *OutputDir);
 	bool bFirst = true;

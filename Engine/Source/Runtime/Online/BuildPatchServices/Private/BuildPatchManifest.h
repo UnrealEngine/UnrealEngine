@@ -105,6 +105,7 @@ public:
 	virtual const FString& GetUniqueBuildId() const override;
 	virtual const FGuid& GetEncryptionSecretId(bool* bOutIsManifestEncrypted = nullptr) const override;
 	virtual bool IsManifestEncrypted() const override;
+	virtual bool IsOriginallyFullyEncrypted() const override;
 	virtual TSet<FGuid> GetNecessaryEncryptionSecretIds() const override;
 	virtual const FString& GetLaunchExe() const override;
 	virtual const FString& GetLaunchCommand() const override;
@@ -257,6 +258,12 @@ public:
 	 * @return	The file manifest, or invalid ptr
 	 */
 	virtual const BuildPatchServices::FFileManifest* GetFileManifest(const FString& Filename) const;
+
+	/**
+	 *  @return a const iterator for the containing file manifests.
+	 *
+	 */
+	virtual TArray<BuildPatchServices::FFileManifest>::TConstIterator GetFileManifestIterator() const;
 
 	/**
 	 * Gets whether this manifest is made up of file data instead of chunk data

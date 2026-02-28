@@ -472,7 +472,7 @@ namespace BuildPatchServices
 					TUniquePtr<FOpenedFile>* OpenedFilePtr = OpenedFileHandles.Find(DiskFileName);
 					if (OpenedFilePtr == nullptr)
 					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(Install_OpenSource);					
+						TRACE_CPUPROFILER_EVENT_SCOPE(Install_OpenSource);
 						TUniquePtr<FArchive> NewReader = FileSystem->CreateFileReader(*DiskFileName);
 						if (NewReader.IsValid())
 						{

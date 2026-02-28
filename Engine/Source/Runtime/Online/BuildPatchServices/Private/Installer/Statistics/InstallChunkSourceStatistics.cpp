@@ -6,6 +6,7 @@
 #include "Common/SpeedRecorder.h"
 #include "Common/StatsCollector.h"
 #include "Installer/InstallerAnalytics.h"
+#include "InstallActionStatistics.h"
 #include "Installer/Statistics/FileOperationTracker.h"
 
 namespace BuildPatchServices
@@ -14,7 +15,7 @@ namespace BuildPatchServices
 		: public IInstallChunkSourceStatistics
 	{
 	public:
-		FInstallChunkSourceStatistics(ISpeedRecorder* SpeedRecorder, IInstallerAnalytics* InstallerAnalytics, IFileOperationTracker* FileOperationTracker);
+		FInstallChunkSourceStatistics(ISpeedRecorder* SpeedRecorder, IInstallerAnalytics* InstallerAnalytics, IInstallActionStatistics* InInstallerActionStatistics, IFileOperationTracker* FileOperationTracker);
 		~FInstallChunkSourceStatistics();
 
 		// IInstallChunkSourceStat interface begin.
@@ -32,6 +33,7 @@ namespace BuildPatchServices
 	private:
 		ISpeedRecorder* SpeedRecorder;
 		IInstallerAnalytics* InstallerAnalytics;
+		IInstallActionStatistics* InstallerActionStatistics;
 		IFileOperationTracker* FileOperationTracker;
 		FThreadSafeInt32 NumSuccessfulLoads;
 		FThreadSafeInt32 NumFailedLoads;
@@ -40,9 +42,10 @@ namespace BuildPatchServices
 		FThreadSafeInt64 LastReadCycles;
 	};
 
-	FInstallChunkSourceStatistics::FInstallChunkSourceStatistics(ISpeedRecorder* InSpeedRecorder, IInstallerAnalytics* InInstallerAnalytics, IFileOperationTracker* InFileOperationTracker)
+	FInstallChunkSourceStatistics::FInstallChunkSourceStatistics(ISpeedRecorder* InSpeedRecorder, IInstallerAnalytics* InInstallerAnalytics, IInstallActionStatistics* InInstallerActionStatistics, IFileOperationTracker* InFileOperationTracker)
 		: SpeedRecorder(InSpeedRecorder)
 		, InstallerAnalytics(InInstallerAnalytics)
+		, InstallerActionStatistics(InInstallerActionStatistics)
 		, FileOperationTracker(InFileOperationTracker)
 		, NumSuccessfulLoads(0)
 		, NumFailedLoads(0)
@@ -72,6 +75,7 @@ namespace BuildPatchServices
 		{
 			FileOperationTracker->OnDataStateUpdate(ChunkId, EFileOperationState::PendingRemoteCloudData);
 			InstallerAnalytics->RecordChunkCacheError(ChunkId, TEXT(""), FPlatformMisc::GetLastError(), TEXT("InstallChunkSourceLoad"), ToString(Result));
+			InstallerActionStatistics->OnChunkRecycleFailure(ChunkId);
 			NumFailedLoads.Increment();
 		}
 		SpeedRecorder->AddRecord(Record);
@@ -101,11 +105,11 @@ namespace BuildPatchServices
 		return bIsReading || FStatsCollector::CyclesToSeconds(CyclesSinceRead) < 0.05;
 	}
 
-	IInstallChunkSourceStatistics* FInstallChunkSourceStatisticsFactory::Create(ISpeedRecorder* SpeedRecorder, IInstallerAnalytics* InstallerAnalytics, IFileOperationTracker* FileOperationTracker)
+	IInstallChunkSourceStatistics* FInstallChunkSourceStatisticsFactory::Create(ISpeedRecorder* SpeedRecorder, IInstallerAnalytics* InstallerAnalytics, IInstallActionStatistics* InInstallerActionStatistics, IFileOperationTracker* FileOperationTracker)
 	{
 		check(SpeedRecorder != nullptr);
 		check(InstallerAnalytics != nullptr);
 		check(FileOperationTracker != nullptr);
-		return new FInstallChunkSourceStatistics(SpeedRecorder, InstallerAnalytics, FileOperationTracker);
+		return new FInstallChunkSourceStatistics(SpeedRecorder, InstallerAnalytics, InInstallerActionStatistics, FileOperationTracker);
 	}
 };

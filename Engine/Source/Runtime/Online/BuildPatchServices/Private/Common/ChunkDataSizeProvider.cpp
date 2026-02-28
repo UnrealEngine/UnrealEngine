@@ -45,7 +45,6 @@ namespace BuildPatchServices
 				}
 				ChunkGUIDs.Emplace(ChunkGUID);
 			}
-
 			OutSizes.Reserve(OutSizes.Num() + Identifiers.Num());
 
 			FScopeLock Lock(&ManifestsCS);
@@ -90,7 +89,6 @@ namespace BuildPatchServices
 		uint64 GetDownloadSizeUnsafe(const FGuid& ChunkGUID) const
 		{
 			checkSlow(ChunkGUID.IsValid());
-
 			uint64 DownloadSize = INDEX_NONE;
 			for (int32 i = Manifests.Num() - 1; i >= 0; --i)
 			{

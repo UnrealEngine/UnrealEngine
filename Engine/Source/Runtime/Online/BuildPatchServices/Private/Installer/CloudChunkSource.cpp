@@ -1549,7 +1549,8 @@ namespace BuildPatchServices
 
 					if (!Result)
 					{
-						// The header or chunk data was bad.				
+						// The header or chunk data was bad.
+						UE_LOG(LogCloudChunkSource, Error, TEXT("Failed to ValidateAndRead chunk %s, download size %d"), *WriteToString<64>(Read->DataId), DownloadedData.Num());
 						bDownloadSuccess = false;
 					}
 					else

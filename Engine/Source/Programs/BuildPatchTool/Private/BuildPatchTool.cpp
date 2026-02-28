@@ -353,14 +353,6 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 		UE_LOG(LogBuildPatchTool, Error, TEXT("Tool exited with %s (%d)"), LexToString(ReturnCode), (int32)ReturnCode);
 		UE_LOG(LogBuildPatchTool, Error, TEXT("For more details, see log file at %s"), *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
 	}
-
-	// Shutdown
-	RequestEngineExit(TEXT("BuildPatchToolMain Exiting"));
-
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
-
 	return ReturnCode;
 }
 
