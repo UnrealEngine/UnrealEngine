@@ -5361,26 +5361,29 @@ namespace UnrealGameSync
 
 		private void UpdateSelectedArchivesLabel()
 		{
-			string text = "PCB: Compile locally";
+			string text = ProjectInfo.IsUEFNProject ? "PCB: Do not sync PCBs" : "PCB: Compile locally";
 
-			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
+			if (!ProjectInfo.IsUEFNProject || _workspaceSettings.SyncBaseContent)
+			{
+				IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
 
-			foreach (IArchiveChannel selectedArchive in GetSelectedArchiveChannels(channels))
-			{
-				text = $"PCB: {selectedArchive.Name}";
-				break;
-			}
-
-			if (_projectSettings.ArchivesDeactivated)
-			{
-				text = "PCB: Do not sync PCBs (project)";
-			}
-			else
-			{
-				foreach (IArchiveChannel selectedArchive in GetSelectedProjectOverrideArchiveChannels(channels))
+				foreach (IArchiveChannel selectedArchive in GetSelectedArchiveChannels(channels))
 				{
-					text = $"PCB: {selectedArchive.Name} (project)";
+					text = $"PCB: {selectedArchive.Name}";
 					break;
+				}
+
+				if (_projectSettings.ArchivesDeactivated)
+				{
+					text = "PCB: Do not sync PCBs (project)";
+				}
+				else
+				{
+					foreach (IArchiveChannel selectedArchive in GetSelectedProjectOverrideArchiveChannels(channels))
+					{
+						text = $"PCB: {selectedArchive.Name} (project)";
+						break;
+					}
 				}
 			}
 
@@ -5398,17 +5401,8 @@ namespace UnrealGameSync
 			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
 
 			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
-			if (channels.Count == 0)
-			{
-				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
-				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = $@"Precompiled binaries are not available for {SelectedProjectIdentifier}";
-				OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
 
-				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
-				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = $@"Precompiled binaries are not available for {SelectedProjectIdentifier}";
-				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
-			}
-			else if (ProjectInfo.IsUEFNProject && _workspaceSettings.SyncBaseContent == false)
+			if (ProjectInfo.IsUEFNProject && _workspaceSettings.SyncBaseContent == false)
 			{
 				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
 				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = "Go to Sync Filter... and tick the 'Sync Base Content' checkbox to unlock precompiled binaries";
@@ -5416,6 +5410,16 @@ namespace UnrealGameSync
 
 				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
 				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = "Go to Sync Filter... and tick the 'Sync Base Content' checkbox to unlock precompiled binaries";
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
+			}
+			else if (channels.Count == 0)
+			{
+				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
+				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = $@"Precompiled binaries are not available for {SelectedProjectIdentifier}";
+				OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
+
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = $@"Precompiled binaries are not available for {SelectedProjectIdentifier}";
 				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
 			}
 			else
