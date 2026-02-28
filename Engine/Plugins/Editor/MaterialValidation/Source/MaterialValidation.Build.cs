@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 				"DeveloperSettings",
 				"Engine",
 				"Projects",
+				"PropertyEditor",
 				"InputCore",
 				"MaterialEditor",
 				"RHI",
