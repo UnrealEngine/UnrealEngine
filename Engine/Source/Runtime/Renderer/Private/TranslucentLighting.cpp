@@ -2956,7 +2956,11 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyVolumeVisualization(
 	const FMinimalSceneTextures& SceneTextures,
 	const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures)
 {
-	if (!GUseTranslucencyLightingVolumes || !GTranslucencyLightingVolumeVisualize || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
+	if (!GUseTranslucencyLightingVolumes
+		|| !GTranslucencyLightingVolumeVisualize
+		|| !ViewFamily.EngineShowFlags.DirectLighting
+		|| !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform())
+		|| !TranslucencyLightingVolumeTextures.IsValid())
 	{
 		return;
 	}
