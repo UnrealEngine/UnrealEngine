@@ -5405,11 +5405,11 @@ namespace UnrealGameSync
 			if (ProjectInfo.IsUEFNProject && _workspaceSettings.SyncBaseContent == false)
 			{
 				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
-				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = "Go to Sync Filter... and tick the 'Sync Base Content' checkbox to unlock precompiled binaries";
+				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = "Go to Sync Filter... and tick 'Sync Base Content' to unlock";
 				OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
 
 				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
-				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = "Go to Sync Filter... and tick the 'Sync Base Content' checkbox to unlock precompiled binaries";
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = "Go to Sync Filter... and tick 'Sync Base Content' to unlock";
 				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
 			}
 			else if (channels.Count == 0)
