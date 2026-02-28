@@ -3,7 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -12,6 +15,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 
 namespace UnsyncUI
 {
@@ -20,10 +25,156 @@ namespace UnsyncUI
 	/// </summary>
 	public partial class JobControl : UserControl
     {
+		private static readonly ConsoleColorConverter _colorConverter = new ConsoleColorConverter();
+
+		private ScrollViewer _scrollViewer;
+		private bool _autoScroll = true;
+		private bool _isProgrammaticScroll = false;
+
+		private FlowDocument _logDocument;
+		private LogModel _currentLogModel;
+		private Run _currentRun;
+
         public JobControl()
         {
             InitializeComponent();
+
+			_logDocument = LogRichTextBox.Document;
+			LogRichTextBox.Loaded += OnLogRichTextBoxLoaded;
+			DataContextChanged += OnDataContextChanged;
         }
+
+		private void OnLogRichTextBoxLoaded(object sender, RoutedEventArgs e)
+		{
+			if (_scrollViewer != null)
+				_scrollViewer.ScrollChanged -= OnScrollChanged;
+
+			_scrollViewer = FindScrollViewer(LogRichTextBox);
+			if (_scrollViewer != null)
+				_scrollViewer.ScrollChanged += OnScrollChanged;
+		}
+
+		private static ScrollViewer FindScrollViewer(DependencyObject obj)
+		{
+			for (int i = 0; i < VisualTreeHelper.GetChildrenCount(obj); i++)
+			{
+				var child = VisualTreeHelper.GetChild(obj, i);
+				if (child is ScrollViewer sv)
+					return sv;
+				var result = FindScrollViewer(child);
+				if (result != null)
+					return result;
+			}
+			return null;
+		}
+
+		private static Brush GetBrush(ConsoleColor color)
+			=> (Brush)_colorConverter.Convert(color, typeof(Brush), null, CultureInfo.InvariantCulture);
+
+		private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+		{
+			if (e.OldValue is JobModel oldModel)
+			{
+				oldModel.LogLines.CollectionChanged -= OnLogLinesChanged;
+				if (_currentLogModel != null)
+					_currentLogModel.PropertyChanged -= OnCurrentLogModelChanged;
+			}
+
+			_logDocument.Blocks.Clear();
+			_currentLogModel = null;
+			_currentRun = null;
+
+			if (e.NewValue is JobModel newModel)
+			{
+				// Populate existing lines (e.g. when DataContext switches to a completed job)
+				foreach (var model in newModel.LogLines)
+					AppendLogLine(model);
+
+				newModel.LogLines.CollectionChanged += OnLogLinesChanged;
+				_autoScroll = true;
+				UpdateFollowLink();
+			}
+		}
+
+		private void AppendLogLine(LogModel model)
+		{
+			if (_currentLogModel != null)
+				_currentLogModel.PropertyChanged -= OnCurrentLogModelChanged;
+
+			var run = new Run(model.Text ?? "");
+			run.Foreground = GetBrush(model.Color);
+			var para = new Paragraph(run) { Margin = new Thickness(0) };
+			_logDocument.Blocks.Add(para);
+
+			_currentRun = run;
+			_currentLogModel = model;
+			_currentLogModel.PropertyChanged += OnCurrentLogModelChanged;
+		}
+
+		private void OnCurrentLogModelChanged(object sender, PropertyChangedEventArgs e)
+		{
+			var model = (LogModel)sender;
+			if (_currentRun == null)
+				return;
+
+			if (e.PropertyName == nameof(LogModel.Text))
+				_currentRun.Text = model.Text ?? "";
+			else if (e.PropertyName == nameof(LogModel.Color))
+				_currentRun.Foreground = GetBrush(model.Color);
+		}
+
+		private void OnLogLinesChanged(object sender, NotifyCollectionChangedEventArgs e)
+		{
+			if (e.Action == NotifyCollectionChangedAction.Add)
+			{
+				foreach (LogModel model in e.NewItems)
+					AppendLogLine(model);
+			}
+
+			if (_autoScroll)
+			{
+				_isProgrammaticScroll = true;
+				LogRichTextBox.ScrollToEnd();
+				_isProgrammaticScroll = false;
+			}
+		}
+
+		private void OnScrollChanged(object sender, ScrollChangedEventArgs e)
+		{
+			if (_isProgrammaticScroll)
+				return;
+
+			// ExtentHeightChange != 0 means content grew, not a user scroll
+			if (e.ExtentHeightChange != 0)
+				return;
+
+			_autoScroll = IsAtBottom();
+			UpdateFollowLink();
+		}
+
+		private bool IsAtBottom()
+		{
+			if (_scrollViewer == null)
+				return true;
+
+			return _scrollViewer.VerticalOffset >= _scrollViewer.ScrollableHeight - 2.0;
+		}
+
+		private void UpdateFollowLink()
+		{
+			FollowLink.Visibility = _autoScroll
+				? Visibility.Collapsed
+				: Visibility.Visible;
+		}
+
+		private void FollowLink_Click(object sender, RoutedEventArgs e)
+		{
+			_autoScroll = true;
+			UpdateFollowLink();
+			_isProgrammaticScroll = true;
+			LogRichTextBox.ScrollToEnd();
+			_isProgrammaticScroll = false;
+		}
     }
 
     public sealed class LogModel : BaseModel
