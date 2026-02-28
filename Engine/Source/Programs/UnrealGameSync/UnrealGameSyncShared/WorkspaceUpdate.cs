@@ -1382,83 +1382,86 @@ namespace UnrealGameSync
 			// Extract an archive from the depot path
 			if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncArchives))
 			{
-				using (TelemetryStopwatch stopwatch = new TelemetryStopwatch("Workspace_SyncArchives", project.TelemetryProjectIdentifier))
+				if (!project.IsUEFNProject || Context.Options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
 				{
-					stopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
+					using (TelemetryStopwatch stopwatch = new TelemetryStopwatch("Workspace_SyncArchives", project.TelemetryProjectIdentifier))
+					{
+						stopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
 
-					// Create the directory for extracted archive manifests
-					DirectoryReference manifestDirectoryName;
-					if (project.LocalFileName.HasExtension(".uproject") || project.LocalFileName.HasExtension(".uefnproject"))
-					{
-						manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Saved", "UnrealGameSync");
-					}
-					else
-					{
-						manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Engine", "Saved", "UnrealGameSync");
-					}
-					DirectoryReference.CreateDirectory(manifestDirectoryName);
-
-					// Sync and extract (or just remove) the given archives
-					foreach ((string archiveType, IArchive? archive) in Context.ArchiveTypeToArchive)
-					{
-						// the archive type does not require cleaning we skip this
-						bool removeOldBinaries = true;
-						if (archive != null && archive.RemoveOldBinaries.HasValue)
+						// Create the directory for extracted archive manifests
+						DirectoryReference manifestDirectoryName;
+						if (project.LocalFileName.HasExtension(".uproject") || project.LocalFileName.HasExtension(".uefnproject"))
 						{
-							removeOldBinaries = archive.RemoveOldBinaries.Value;
+							manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Saved", "UnrealGameSync");
 						}
-						// Remove any existing binaries
-						FileReference manifestFileName = FileReference.Combine(manifestDirectoryName, String.Format("{0}.zipmanifest", archiveType));
-						if (removeOldBinaries && FileReference.Exists(manifestFileName))
+						else
 						{
-							bool isNotLastSyncedEditorArchive = archiveType != IArchiveChannel.EditorArchiveType || (archive != null && archive.Key != state.LastSyncEditorArchive);
-							if (isNotLastSyncedEditorArchive)
+							manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Engine", "Saved", "UnrealGameSync");
+						}
+						DirectoryReference.CreateDirectory(manifestDirectoryName);
+
+						// Sync and extract (or just remove) the given archives
+						foreach ((string archiveType, IArchive? archive) in Context.ArchiveTypeToArchive)
+						{
+							// the archive type does not require cleaning we skip this
+							bool removeOldBinaries = true;
+							if (archive != null && archive.RemoveOldBinaries.HasValue)
 							{
-								logger.LogInformation("Removing {ArchiveType} binaries...", archiveType);
-								Progress.Set(String.Format("Removing {0} binaries...", archiveType), 0.0f);
-								ArchiveUtils.RemoveExtractedFiles(project.LocalRootPath, manifestFileName, Progress, logger);
-								FileReference.Delete(manifestFileName);
-								logger.LogInformation("");
+								removeOldBinaries = archive.RemoveOldBinaries.Value;
 							}
-						}
-
-						// If we have a new depot path, sync it down and extract it
-						if (archive != null)
-						{
-							string archiveKey = archive.Key;
-							if (archiveType != IArchiveChannel.EditorArchiveType || archiveKey != state.LastSyncEditorArchive)
+							// Remove any existing binaries
+							FileReference manifestFileName = FileReference.Combine(manifestDirectoryName, String.Format("{0}.zipmanifest", archiveType));
+							if (removeOldBinaries && FileReference.Exists(manifestFileName))
 							{
-								logger.LogInformation("Syncing {ArchiveType} binaries...", archiveType);
-								Progress.Set(String.Format("Syncing {0} binaries...", archiveType), 0.0f);
-								if (!await archive.DownloadAsync(perforce, project.LocalRootPath, manifestFileName, logger, Progress, CancellationToken.None))
+								bool isNotLastSyncedEditorArchive = archiveType != IArchiveChannel.EditorArchiveType || (archive != null && archive.Key != state.LastSyncEditorArchive);
+								if (isNotLastSyncedEditorArchive)
 								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Couldn't read {archiveKey}");
+									logger.LogInformation("Removing {ArchiveType} binaries...", archiveType);
+									Progress.Set(String.Format("Removing {0} binaries...", archiveType), 0.0f);
+									ArchiveUtils.RemoveExtractedFiles(project.LocalRootPath, manifestFileName, Progress, logger);
+									FileReference.Delete(manifestFileName);
+									logger.LogInformation("");
 								}
-								// Update last synced editor archive
-								if (archiveType == IArchiveChannel.EditorArchiveType)
+							}
+
+							// If we have a new depot path, sync it down and extract it
+							if (archive != null)
+							{
+								string archiveKey = archive.Key;
+								if (archiveType != IArchiveChannel.EditorArchiveType || archiveKey != state.LastSyncEditorArchive)
 								{
-									state = stateMgr.Modify(x =>
+									logger.LogInformation("Syncing {ArchiveType} binaries...", archiveType);
+									Progress.Set(String.Format("Syncing {0} binaries...", archiveType), 0.0f);
+									if (!await archive.DownloadAsync(perforce, project.LocalRootPath, manifestFileName, logger, Progress, CancellationToken.None))
 									{
-										x.LastSyncEditorArchive = archiveKey;
-									});
+										return (WorkspaceUpdateResult.FailedToSync, $"Couldn't read {archiveKey}");
+									}
+									// Update last synced editor archive
+									if (archiveType == IArchiveChannel.EditorArchiveType)
+									{
+										state = stateMgr.Modify(x =>
+										{
+											x.LastSyncEditorArchive = archiveKey;
+										});
+									}
+								}
+								else
+								{
+									logger.LogInformation("Skipping {ArchiveType} binaries download, already downloaded", IArchiveChannel.EditorArchiveType);
 								}
 							}
-							else
-							{
-								logger.LogInformation("Skipping {ArchiveType} binaries download, already downloaded", IArchiveChannel.EditorArchiveType);
-							}
 						}
+
+						// Update the state
+						state = stateMgr.Modify(x =>
+						{
+							x.ExpandedArchiveTypes.Clear();
+							x.ExpandedArchiveTypes.UnionWith(Context.ArchiveTypeToArchive.Where(x => x.Value != null).Select(x => x.Key));
+						});
+
+						// Add the finish time
+						times.Add(new Tuple<string, TimeSpan>("Archive", stopwatch.Stop("Success")));
 					}
-
-					// Update the state
-					state = stateMgr.Modify(x =>
-					{
-						x.ExpandedArchiveTypes.Clear();
-						x.ExpandedArchiveTypes.UnionWith(Context.ArchiveTypeToArchive.Where(x => x.Value != null).Select(x => x.Key));
-					});
-
-					// Add the finish time
-					times.Add(new Tuple<string, TimeSpan>("Archive", stopwatch.Stop("Success")));
 				}
 			}
 

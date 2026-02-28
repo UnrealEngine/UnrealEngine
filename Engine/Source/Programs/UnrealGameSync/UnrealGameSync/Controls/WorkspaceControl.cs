@@ -1158,64 +1158,67 @@ namespace UnrealGameSync
 
 				if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !_projectSettings.ArchivesDeactivated)
 				{
-					IReadOnlyList<IArchiveChannel> archives = GetArchiveChannels();
-					foreach (IArchiveChannel archive in archives)
+					if (!ProjectInfo.IsUEFNProject || options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
 					{
-						context.ArchiveTypeToArchive[archive.Type] = null;
-					}
-
-					List<IArchiveChannel> selectedArchiveChannels = GetSelectedArchiveChannels(archives);
-
-					// check if there is any project override and take precedence on the global archive
-					List<IArchiveChannel> selectedProjectOverrideArchiveChannels = GetSelectedProjectOverrideArchiveChannels(archives);
-					if (selectedProjectOverrideArchiveChannels.Any())
-					{
-						selectedArchiveChannels = selectedProjectOverrideArchiveChannels;
-					}
-
-					int archivesChangeNumber = changeNumber;
-
-					ConfigSection? projectSection = _perforceMonitor.LatestProjectConfigFile.FindSection(SelectedProjectIdentifier);
-					if (projectSection != null)
-					{
-						string changeListOverride = projectSection.GetValue("ArchivesChangeListOverride", String.Empty);
-						if (!String.IsNullOrWhiteSpace(changeListOverride))
+						IReadOnlyList<IArchiveChannel> archives = GetArchiveChannels();
+						foreach (IArchiveChannel archive in archives)
 						{
-							archivesChangeNumber = await ArchiveOverrideFactory.Create(changeListOverride, _perforceSettings, _logger).GetChangelistAsync(changeNumber);
-							skipKnownChangeLists = true;
-							SyncLog.AppendLine($"Using CL override '{changeNumber}' -> '{archivesChangeNumber}' for '{SelectedProjectIdentifier}'");
-						}
-					}
-
-					foreach (IArchiveChannel archiveChannel in selectedArchiveChannels)
-					{
-						IArchive? archivePath = GetArchiveForChangeNumber(archiveChannel, archivesChangeNumber, skipKnownChangeLists);
-						if (archivePath == null)
-						{
-							MessageBox.Show(String.Format("There are no compiled \"{0}\" binaries for this change. To sync it, you must disable syncing of precompiled editor binaries.", archiveChannel.Name));
-							return;
+							context.ArchiveTypeToArchive[archive.Type] = null;
 						}
 
-						if (archiveChannel.Type == IArchiveChannel.EditorArchiveType)
+						List<IArchiveChannel> selectedArchiveChannels = GetSelectedArchiveChannels(archives);
+
+						// check if there is any project override and take precedence on the global archive
+						List<IArchiveChannel> selectedProjectOverrideArchiveChannels = GetSelectedProjectOverrideArchiveChannels(archives);
+						if (selectedProjectOverrideArchiveChannels.Any())
 						{
-							context.Options &= ~(WorkspaceUpdateOptions.Build | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.OpenSolutionAfterSync);
+							selectedArchiveChannels = selectedProjectOverrideArchiveChannels;
 						}
 
-						string[]? zippedBinariesSyncFilter;
-						if (TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "ZippedBinariesSyncFilter", out zippedBinariesSyncFilter) && zippedBinariesSyncFilter.Length > 0)
+						int archivesChangeNumber = changeNumber;
+
+						ConfigSection? projectSection = _perforceMonitor.LatestProjectConfigFile.FindSection(SelectedProjectIdentifier);
+						if (projectSection != null)
 						{
-							context.SyncFilter.AddRange(zippedBinariesSyncFilter);
+							string changeListOverride = projectSection.GetValue("ArchivesChangeListOverride", String.Empty);
+							if (!String.IsNullOrWhiteSpace(changeListOverride))
+							{
+								archivesChangeNumber = await ArchiveOverrideFactory.Create(changeListOverride, _perforceSettings, _logger).GetChangelistAsync(changeNumber);
+								skipKnownChangeLists = true;
+								SyncLog.AppendLine($"Using CL override '{changeNumber}' -> '{archivesChangeNumber}' for '{SelectedProjectIdentifier}'");
+							}
 						}
 
-						context.ArchiveTypeToArchive[archiveChannel.Type] = archivePath;
-					}
-
-					if ((selectedArchiveChannels.Count == 1) && (!selectedArchiveChannels[0].IgnoreRequiredBadges) && (_projectSettings.RequiredBadges.Count > 0))
-					{
-						if (!CanSyncChange(changeNumber, skipKnownChangeLists))
+						foreach (IArchiveChannel archiveChannel in selectedArchiveChannels)
 						{
-							MessageBox.Show(String.Format("This change has not passed the required tests \"{0}\". To sync it, you must disable syncing of precompiled editor binaries.", String.Join(", ", _projectSettings.RequiredBadges)));
-							return;
+							IArchive? archivePath = GetArchiveForChangeNumber(archiveChannel, archivesChangeNumber, skipKnownChangeLists);
+							if (archivePath == null)
+							{
+								MessageBox.Show(String.Format("There are no compiled \"{0}\" binaries for this change. To sync it, you must disable syncing of precompiled editor binaries.", archiveChannel.Name));
+								return;
+							}
+
+							if (archiveChannel.Type == IArchiveChannel.EditorArchiveType)
+							{
+								context.Options &= ~(WorkspaceUpdateOptions.Build | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.OpenSolutionAfterSync);
+							}
+
+							string[]? zippedBinariesSyncFilter;
+							if (TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "ZippedBinariesSyncFilter", out zippedBinariesSyncFilter) && zippedBinariesSyncFilter.Length > 0)
+							{
+								context.SyncFilter.AddRange(zippedBinariesSyncFilter);
+							}
+
+							context.ArchiveTypeToArchive[archiveChannel.Type] = archivePath;
+						}
+
+						if ((selectedArchiveChannels.Count == 1) && (!selectedArchiveChannels[0].IgnoreRequiredBadges) && (_projectSettings.RequiredBadges.Count > 0))
+						{
+							if (!CanSyncChange(changeNumber, skipKnownChangeLists))
+							{
+								MessageBox.Show(String.Format("This change has not passed the required tests \"{0}\". To sync it, you must disable syncing of precompiled editor binaries.", String.Join(", ", _projectSettings.RequiredBadges)));
+								return;
+							}
 						}
 					}
 				}
@@ -2484,6 +2487,11 @@ namespace UnrealGameSync
 			if (_perforceMonitor == null)
 			{
 				return false;
+			}
+
+			if (ProjectInfo.IsUEFNProject && !_workspaceSettings.SyncBaseContent)
+			{
+				return true;
 			}
 
 			// if the PCBS are deactivated for this project we can sync any changelist
@@ -5389,84 +5397,94 @@ namespace UnrealGameSync
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
 			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
 
-				IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
+			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
 			if (channels.Count == 0)
-				{
-					OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
+			{
+				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
 				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = $@"Precompiled binaries are not available for {SelectedProjectIdentifier}";
-					OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
+				OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
 
-					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
 				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = $@"Precompiled binaries are not available for {SelectedProjectIdentifier}";
-					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
-				}
-				else
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
+			}
+			else if (ProjectInfo.IsUEFNProject && _workspaceSettings.SyncBaseContent == false)
+			{
+				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
+				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = "Go to Sync Filter... and tick the 'Sync Base Content' checkbox to unlock precompiled binaries";
+				OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
+
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = "Go to Sync Filter... and tick the 'Sync Base Content' checkbox to unlock precompiled binaries";
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
+			}
+			else
+			{
+				// setup global archives channels
 				{
-					// setup global archives channels
-					{
 					IReadOnlyList<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(channels);
 
-						OptionsContextMenu_SyncPrecompiledBinaries.Enabled = true;
-						OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = null;
-						OptionsContextMenu_SyncPrecompiledBinaries.Checked = selectedArchives.Count > 0;
+					OptionsContextMenu_SyncPrecompiledBinaries.Enabled = true;
+					OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = null;
+					OptionsContextMenu_SyncPrecompiledBinaries.Checked = selectedArchives.Count > 0;
 
-						if (channels.Count > 1 || channels[0].Type != IArchiveChannel.EditorArchiveType)
-						{
-							ToolStripMenuItem disableItem = new ToolStripMenuItem("Disable (compile locally)");
-							disableItem.Checked = (selectedArchives.Count == 0);
-							disableItem.Click += (sender, args) => ClearSelectedArchives();
-							OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(disableItem);
-
-							ToolStripSeparator separator = new ToolStripSeparator();
-							OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(separator);
-
-							foreach (IArchiveChannel channel in channels)
-							{
-								ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
-								item.Enabled = channel.HasAny();
-								item.ToolTipText = channel.ToolTip;
-								item.Checked = selectedArchives.Contains(channel);
-								item.Click += (sender, args) => SetSelectedArchive(channel, !item.Checked);
-								OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(item);
-							}
-						}
-					}
-
-					// setup project archives channels
+					if (channels.Count > 1 || channels[0].Type != IArchiveChannel.EditorArchiveType)
 					{
-					IReadOnlyList<IArchiveChannel> selectedArchives = GetSelectedProjectOverrideArchiveChannels(channels);
+						ToolStripMenuItem disableItem = new ToolStripMenuItem("Disable (compile locally)");
+						disableItem.Checked = (selectedArchives.Count == 0);
+						disableItem.Click += (sender, args) => ClearSelectedArchives();
+						OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(disableItem);
 
-						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = true;
-						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = null;
-						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = selectedArchives.Count > 0;
+						ToolStripSeparator separator = new ToolStripSeparator();
+						OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(separator);
 
-						if (channels.Any())
+						foreach (IArchiveChannel channel in channels)
 						{
-							ToolStripMenuItem disableItem = new ToolStripMenuItem("Unset (no override)");
-							disableItem.Checked = (selectedArchives.Count == 0) && (_projectSettings.ArchivesDeactivated == false);
-							disableItem.Click += (sender, args) => ClearSelectedProjectOverrideArchives();
-							OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(disableItem);
-
-							ToolStripMenuItem deactivateItem = new ToolStripMenuItem("Do not sync PCBs");
-							deactivateItem.Checked = _projectSettings.ArchivesDeactivated;
-							deactivateItem.Click += (sender, args) => DeactivateSelectedProjectOverrideArchives();
-							OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(deactivateItem);
-
-							ToolStripSeparator separator = new ToolStripSeparator();
-							OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(separator);
-
-							foreach (IArchiveChannel channel in channels)
-							{
-								ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
-								item.Enabled = channel.HasAny();
-								item.ToolTipText = channel.ToolTip;
-								item.Checked = selectedArchives.Contains(channel);
-								item.Click += (sender, args) => SetSelectedArchiveProjectOverride(channel, !item.Checked);
-								OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(item);
-							}
+							ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
+							item.Enabled = channel.HasAny();
+							item.ToolTipText = channel.ToolTip;
+							item.Checked = selectedArchives.Contains(channel);
+							item.Click += (sender, args) => SetSelectedArchive(channel, !item.Checked);
+							OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(item);
 						}
 					}
 				}
+
+				// setup project archives channels
+				{
+					IReadOnlyList<IArchiveChannel> selectedArchives = GetSelectedProjectOverrideArchiveChannels(channels);
+
+					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = true;
+					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = null;
+					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = selectedArchives.Count > 0;
+
+					if (channels.Any())
+					{
+						ToolStripMenuItem disableItem = new ToolStripMenuItem("Unset (no override)");
+						disableItem.Checked = (selectedArchives.Count == 0) && (_projectSettings.ArchivesDeactivated == false);
+						disableItem.Click += (sender, args) => ClearSelectedProjectOverrideArchives();
+						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(disableItem);
+
+						ToolStripMenuItem deactivateItem = new ToolStripMenuItem("Do not sync PCBs");
+						deactivateItem.Checked = _projectSettings.ArchivesDeactivated;
+						deactivateItem.Click += (sender, args) => DeactivateSelectedProjectOverrideArchives();
+						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(deactivateItem);
+
+						ToolStripSeparator separator = new ToolStripSeparator();
+						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(separator);
+
+						foreach (IArchiveChannel channel in channels)
+						{
+							ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
+							item.Enabled = channel.HasAny();
+							item.ToolTipText = channel.ToolTip;
+							item.Checked = selectedArchives.Contains(channel);
+							item.Click += (sender, args) => SetSelectedArchiveProjectOverride(channel, !item.Checked);
+							OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(item);
+						}
+					}
+				}
+			}
 
 			OptionsContextMenu_EditorBuildConfiguration.Enabled = !ShouldSyncPrecompiledEditor;
 			UpdateCheckedBuildConfig();
@@ -6857,6 +6875,11 @@ namespace UnrealGameSync
 
 		private bool ShouldSyncPrecompiledEditor_Impl()
 		{
+			if (ProjectInfo.IsUEFNProject && _workspaceSettings.SyncBaseContent == false)
+			{
+				return false;
+			}
+
 			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
 			if (channels.Any(x => x.Type == "Editor"))
 			{
