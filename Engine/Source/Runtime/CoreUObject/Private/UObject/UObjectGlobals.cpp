@@ -6516,8 +6516,9 @@ namespace UECodeGen_Private
 		NewPackage->SetPersistentGuid(DeterministicGuid);
 		// Set the initial saved hash to a value based on the CRCs; this is needed for script packages.
 		FIoHash SavedHash;
+		constexpr size_t SavedHashSize = sizeof(SavedHash.GetBytes()); // -V568
 		FMemory::Memcpy(&SavedHash.GetBytes(), &DeterministicGuid,
-			FMath::Min(sizeof(SavedHash.GetBytes()), sizeof(DeterministicGuid)));
+			FMath::Min(SavedHashSize, sizeof(DeterministicGuid)));
 		NewPackage->SetSavedHash(SavedHash);
 #endif
 
