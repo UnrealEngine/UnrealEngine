@@ -6517,7 +6517,7 @@ namespace UECodeGen_Private
 		// Set the initial saved hash to a value based on the CRCs; this is needed for script packages.
 		FIoHash SavedHash;
 		FMemory::Memcpy(&SavedHash.GetBytes(), &DeterministicGuid,
-			FMath::Min(sizeof(&SavedHash.GetBytes()), sizeof(DeterministicGuid)));
+			FMath::Min(sizeof(SavedHash.GetBytes()), sizeof(DeterministicGuid)));
 		NewPackage->SetSavedHash(SavedHash);
 #endif
 
