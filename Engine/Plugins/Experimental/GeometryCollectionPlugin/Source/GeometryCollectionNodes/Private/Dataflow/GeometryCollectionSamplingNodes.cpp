@@ -384,7 +384,6 @@ FMeshMedialSkeletonSamplingDataflowNode::FMeshMedialSkeletonSamplingDataflowNode
 {
 	RegisterInputConnection(&TargetMesh);
 	RegisterInputConnection(&MaxSpheres).SetCanHidePin(true);
-	RegisterInputConnection(&MinErrorDelta).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MinClusterErrorToSplit).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MinClusterSizeToKeep).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bSplitClustersIfEdgesIntersectSurface).SetCanHidePin(true).SetPinIsHidden(true);
@@ -413,7 +412,6 @@ void FMeshMedialSkeletonSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& C
 				UE::Geometry::TFastWindingTree<FDynamicMesh3> FWTree(&Spatial);
 				UE::Geometry::MedialAxis::FSkeletonViaSampling SkelSample;
 				SkelSample.MaxSpheres = GetValue(Context, &MaxSpheres);
-				SkelSample.MinErrorDelta = GetValue(Context, &MinErrorDelta);
 				SkelSample.MinClusterErrorToSplit = GetValue(Context, &MinClusterErrorToSplit);
 				SkelSample.MinClusterSizeToKeep = GetValue(Context, &MinClusterSizeToKeep);
 				SkelSample.bSplitClustersIfEdgesIntersectSurface = GetValue(Context, &bSplitClustersIfEdgesIntersectSurface);

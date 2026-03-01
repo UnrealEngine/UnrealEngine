@@ -384,8 +384,6 @@ namespace MedialAxis
 
 		// Stop at this sphere count
 		int32 MaxSpheres = 10;
-		// Stop when the average squared error at vertices decreases by less than this w/ an added sphere addition
-		double MinErrorDelta = .1;
 		// Do not split a cluster if its max error is below this threshold
 		double MinClusterErrorToSplit = .1;
 		// Weight for the position error term. Relative to plane error term, which has weight 1.

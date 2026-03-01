@@ -373,10 +373,6 @@ private:
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = .1, ClampMin = 0.))
 	float MinClusterErrorToSplit = 10.f;
 
-	// Stop when the average squared error at vertices decreases by less than this w/ an added sphere addition
-	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = .1, ClampMin = 0.))
-	float MinErrorDelta = 1.f;
-
 	// Clusters with fewer vertices than this will be discarded
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1, UIMax = 10))
 	int32 MinClusterSizeToKeep = 4;

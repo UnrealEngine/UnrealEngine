@@ -719,25 +719,6 @@ namespace UE::Geometry::MedialAxis
 				break;
 			}
 
-			// Stop adding spheres if error stops decreasing
-			if (MinErrorDelta > 0)
-			{
-				double AvgError = 0;
-				for (int32 VID = 0; VID < Mesh.MaxVertexID(); ++VID)
-				{
-					if (Result.VIDtoClusterIndex[VID] != INDEX_NONE)
-					{
-						double AreaWt = (double)VtxAreas[VID];
-						AvgError += AreaWt * GetVertexAvgSquaredError(VID, Result.Spheres[Result.VIDtoClusterIndex[VID]]);
-					}
-				}
-				AvgError /= TotalArea;
-				if (!bHasSurfaceIntersections && LastAvgError - AvgError < MinErrorDelta * MinErrorDelta)
-				{
-					break;
-				}
-				LastAvgError = AvgError;
-			}
 
 		}
 
