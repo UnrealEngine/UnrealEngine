@@ -9,7 +9,8 @@
 
 #define UE_API COMMONUI_API
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FSimpleButtonBaseGroupDelegate, UCommonButtonBase*, AssociatedButton, int32, ButtonIndex);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FSimpleButtonBaseGroupDelegate, UCommonButtonBase*, AssociatedButton, int32, ButtonIndex );
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FButtonLostSelectionDelegate, UCommonButtonBase*, PreviouslySelectedButton);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE( FOnSelectionCleared );
 
 /** 
@@ -88,6 +89,9 @@ public:
 	UE_API void ForEach(TFunctionRef<void(UCommonButtonBase&, int32)> Functor);
 
 	DECLARE_EVENT_TwoParams(UCommonButtonGroupBase, FNativeSimpleButtonBaseGroupDelegate, UCommonButtonBase*, int32);
+
+	UPROPERTY(BlueprintAssignable)
+	FButtonLostSelectionDelegate OnSelectedButtonLostSelection;
 
 	UPROPERTY(BlueprintAssignable)
 	FSimpleButtonBaseGroupDelegate OnSelectedButtonBaseChanged;
