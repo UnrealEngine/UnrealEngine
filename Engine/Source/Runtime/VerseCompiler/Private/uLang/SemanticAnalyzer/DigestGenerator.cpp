@@ -3,6 +3,7 @@
 #include "uLang/SemanticAnalyzer/DigestGenerator.h"
 
 #include "uLang/Common/Algo/Cases.h"
+#include "uLang/Common/Algo/Sort.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Semantics/Attributable.h"
 #include "uLang/Semantics/AccessibilityScope.h"
@@ -87,6 +88,10 @@ public:
         {
             OutDigestPackageDependencies.Add(DependencyPackage);
         }
+        uLang::Algo::Sort(OutDigestPackageDependencies, [](const CAstPackage* A, const CAstPackage* B)
+            {
+                return A->_Name < B->_Name;
+            });
 
         return !_Diagnostics->HasErrors();
     }
