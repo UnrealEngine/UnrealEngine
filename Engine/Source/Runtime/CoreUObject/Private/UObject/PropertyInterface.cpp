@@ -28,7 +28,7 @@ FInterfaceProperty::FInterfaceProperty(FFieldVariant InOwner, const UECodeGen_Pr
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
 {
 	this->PropertyFlags &= (~CPF_InterfaceClearMask);
-	this->InterfaceClass = Prop.InterfaceClassFunc ? Prop.InterfaceClassFunc() : nullptr;
+	this->InterfaceClass = Prop.InterfaceClassFunc ? Prop.InterfaceClassFunc(ETypeConstructPhase::Inner) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA

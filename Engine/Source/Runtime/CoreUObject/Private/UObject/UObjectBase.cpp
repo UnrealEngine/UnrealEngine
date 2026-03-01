@@ -706,32 +706,32 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 
 // UScriptStruct deferred registration
 
-void RegisterCompiledInInfo(class UScriptStruct* (*InOuterRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FStructRegistrationInfo& InInfo, const FStructReloadVersionInfo& InVersionInfo)
+void RegisterCompiledInInfo(class UScriptStruct* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FStructRegistrationInfo& InInfo, const FStructReloadVersionInfo& InVersionInfo)
 {
 	check(InOuterRegister);
-	FStructDeferredRegistry::Get().AddRegistration(InOuterRegister, nullptr, InPackageName, InName, InInfo, InVersionInfo);
-	NotifyRegistrationEvent(InPackageName, InName, ENotifyRegistrationType::NRT_Struct, ENotifyRegistrationPhase::NRP_Added, (UObject * (*)())(InOuterRegister), false);
+	FStructDeferredRegistry::Get().AddRegistration(InOuterRegister, InPackageName, InName, InInfo, InVersionInfo);
+	NotifyRegistrationEvent(InPackageName, InName, ENotifyRegistrationType::NRT_Struct, ENotifyRegistrationPhase::NRP_Added, (FTypeConstructFunc*)InOuterRegister, false);
 }
 
-class UScriptStruct *GetStaticStruct(class UScriptStruct *(*InRegister)(), UObject* StructOuter, const TCHAR* StructName)
+class UScriptStruct *GetStaticStruct(class UScriptStruct *(*InRegister)(ETypeConstructPhase), UObject* StructOuter, const TCHAR* StructName)
 {
-	UScriptStruct *Result = (*InRegister)();
+	UScriptStruct *Result = (*InRegister)(ETypeConstructPhase::Inner);
 	NotifyRegistrationEvent(*StructOuter->GetOutermost()->GetName(), StructName, ENotifyRegistrationType::NRT_Struct, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, Result);
 	return Result;
 }
 
 // UEnum deferred registration
 
-void RegisterCompiledInInfo(class UEnum* (*InOuterRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FEnumRegistrationInfo& InInfo, const FEnumReloadVersionInfo& InVersionInfo)
+void RegisterCompiledInInfo(class UEnum* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FEnumRegistrationInfo& InInfo, const FEnumReloadVersionInfo& InVersionInfo)
 {
 	check(InOuterRegister);
-	FEnumDeferredRegistry::Get().AddRegistration(InOuterRegister, nullptr, InPackageName, InName, InInfo, InVersionInfo);
-	NotifyRegistrationEvent(InPackageName, InName, ENotifyRegistrationType::NRT_Enum, ENotifyRegistrationPhase::NRP_Added, (UObject * (*)())(InOuterRegister), false);
+	FEnumDeferredRegistry::Get().AddRegistration(InOuterRegister, InPackageName, InName, InInfo, InVersionInfo);
+	NotifyRegistrationEvent(InPackageName, InName, ENotifyRegistrationType::NRT_Enum, ENotifyRegistrationPhase::NRP_Added, (FTypeConstructFunc*)InOuterRegister, false);
 }
 
-class UEnum *GetStaticEnum(class UEnum *(*InRegister)(), UObject* EnumOuter, const TCHAR* EnumName)
+class UEnum *GetStaticEnum(class UEnum *(*InRegister)(ETypeConstructPhase), UObject* EnumOuter, const TCHAR* EnumName)
 {
-	UEnum *Result = (*InRegister)();
+	UEnum *Result = (*InRegister)(ETypeConstructPhase::Inner);
 	NotifyRegistrationEvent(*EnumOuter->GetOutermost()->GetName(), EnumName, ENotifyRegistrationType::NRT_Enum, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, Result);
 	return Result;
 }
@@ -756,11 +756,10 @@ FString UObjectBase::RemoveClassPrefix(const TCHAR* ClassName)
 }
 
 #if !UE_WITH_CONSTINIT_UOBJECT
-void RegisterCompiledInInfo(class UClass* (*InOuterRegister)(), class UClass* (*InInnerRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FClassRegistrationInfo& InInfo, const FClassReloadVersionInfo& InVersionInfo)
+void RegisterCompiledInInfo(class UClass* (*InRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FClassRegistrationInfo& InInfo, const FClassReloadVersionInfo& InVersionInfo)
 {
-	check(InOuterRegister);
-	check(InInnerRegister);
-	FClassDeferredRegistry::AddResult result = FClassDeferredRegistry::Get().AddRegistration(InOuterRegister, InInnerRegister, InPackageName, InName, InInfo, InVersionInfo);
+	check(InRegister);
+	FClassDeferredRegistry::AddResult result = FClassDeferredRegistry::Get().AddRegistration(InRegister, InPackageName, InName, InInfo, InVersionInfo);
 #if WITH_RELOAD
 	if (result == FClassDeferredRegistry::AddResult::ExistingChanged && !IsReloadActive())
 	{
@@ -769,17 +768,17 @@ void RegisterCompiledInInfo(class UClass* (*InOuterRegister)(), class UClass* (*
 	}
 #endif
 	FString NoPrefix(UObjectBase::RemoveClassPrefix(InName));
-	NotifyRegistrationEvent(InPackageName, *NoPrefix, ENotifyRegistrationType::NRT_Class, ENotifyRegistrationPhase::NRP_Added, (UObject * (*)())(InOuterRegister), false);
-	NotifyRegistrationEvent(InPackageName, *(FString(DEFAULT_OBJECT_PREFIX) + NoPrefix), ENotifyRegistrationType::NRT_ClassCDO, ENotifyRegistrationPhase::NRP_Added, (UObject * (*)())(InOuterRegister), false);
+	NotifyRegistrationEvent(InPackageName, *NoPrefix, ENotifyRegistrationType::NRT_Class, ENotifyRegistrationPhase::NRP_Added, (FTypeConstructFunc*)InRegister, false);
+	NotifyRegistrationEvent(InPackageName, *(FString(DEFAULT_OBJECT_PREFIX) + NoPrefix), ENotifyRegistrationType::NRT_ClassCDO, ENotifyRegistrationPhase::NRP_Added, (FTypeConstructFunc*)InRegister, false);
 }
 
 // UPackage registration
 
-void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(), const TCHAR* InPackageName, FPackageRegistrationInfo& InInfo, const FPackageReloadVersionInfo& InVersionInfo)
+void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, FPackageRegistrationInfo& InInfo, const FPackageReloadVersionInfo& InVersionInfo)
 {
 #if WITH_RELOAD
 	check(InOuterRegister);
-	FPackageDeferredRegistry::Get().AddRegistration(reinterpret_cast<class UPackage* (*)()>(InOuterRegister), nullptr, TEXT(""), InPackageName, InInfo, InVersionInfo);
+	FPackageDeferredRegistry::Get().AddRegistration(InOuterRegister, TEXT(""), InPackageName, InInfo, InVersionInfo);
 #endif
 }
 
@@ -792,7 +791,7 @@ void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompil
 	for (size_t Index = 0; Index < NumClassInfo; ++Index)
 	{
 		const FClassRegisterCompiledInInfo& Info = ClassInfo[Index];
-		RegisterCompiledInInfo(Info.OuterRegister, Info.InnerRegister, PackageName, Info.Name, *Info.Info, Info.VersionInfo);
+		RegisterCompiledInInfo(Info.Register, PackageName, Info.Name, *Info.Info, Info.VersionInfo);
 	}
 
 	for (size_t Index = 0; Index < NumStructInfo; ++Index)

@@ -230,7 +230,7 @@ FEnumProperty::FEnumProperty(FFieldVariant InOwner, const FName& InName, EObject
 FEnumProperty::FEnumProperty(FFieldVariant InOwner, const UECodeGen_Private::FEnumPropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop, CPF_HasGetValueTypeHash)
 {
-	Enum = Prop.EnumFunc ? Prop.EnumFunc() : nullptr;
+	Enum = Prop.EnumFunc ? Prop.EnumFunc(ETypeConstructPhase::Inner) : nullptr;
 
 	// This is expected to be set post-construction by AddCppProperty
 	UnderlyingProp = nullptr;

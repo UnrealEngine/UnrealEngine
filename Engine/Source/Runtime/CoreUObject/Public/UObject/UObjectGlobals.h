@@ -3751,7 +3751,7 @@ namespace UECodeGen_Private
 	struct FBytePropertyParams // : FPropertyParamsBaseWithOffset
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UEnum*					(*EnumFunc)();
+		UEnum*					(*EnumFunc)(ETypeConstructPhase);
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
@@ -3767,23 +3767,23 @@ namespace UECodeGen_Private
 	struct FObjectPropertyParams // : FPropertyParamsBaseWithOffset
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UClass*					(*ClassFunc)();
+		UClass*					(*ClassFunc)(ETypeConstructPhase);
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FClassPropertyParams // : FObjectPropertyParams
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UClass*					(*ClassFunc)();
-		UClass*					(*MetaClassFunc)();		
+		UClass*					(*ClassFunc)(ETypeConstructPhase);
+		UClass*					(*MetaClassFunc)(ETypeConstructPhase);		
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FVerseClassPropertyParams // : FClassPropertyParams
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UClass*					(*ClassFunc)();
-		UClass*					(*MetaClassFunc)();
+		UClass*					(*ClassFunc)(ETypeConstructPhase);
+		UClass*					(*MetaClassFunc)(ETypeConstructPhase);
 		bool					bRequiresConcrete;
 		bool					bRequiresCastable;
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
@@ -3792,42 +3792,42 @@ namespace UECodeGen_Private
 	struct FSoftClassPropertyParams // : FObjectPropertyParamsWithoutClass
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UClass*					(*MetaClassFunc)();
+		UClass*					(*MetaClassFunc)(ETypeConstructPhase);
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FInterfacePropertyParams // : FPropertyParamsBaseWithOffset
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UClass*					(*InterfaceClassFunc)();
+		UClass*					(*InterfaceClassFunc)(ETypeConstructPhase);
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FStructPropertyParams // : FPropertyParamsBaseWithOffset
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UScriptStruct*			(*ScriptStructFunc)();
+		UScriptStruct*			(*ScriptStructFunc)(ETypeConstructPhase);
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FDelegatePropertyParams // : FPropertyParamsBaseWithOffset
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UFunction*				(*SignatureFunctionFunc)();
+		UFunction*				(*SignatureFunctionFunc)(ETypeConstructPhase);
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FMulticastDelegatePropertyParams // : FPropertyParamsBaseWithOffset
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UFunction*				(*SignatureFunctionFunc)();
+		UFunction*				(*SignatureFunctionFunc)(ETypeConstructPhase);
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FEnumPropertyParams // : FPropertyParamsBaseWithOffset
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		UEnum*					(*EnumFunc)();
+		UEnum*					(*EnumFunc)(ETypeConstructPhase);
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
@@ -3886,8 +3886,8 @@ namespace UECodeGen_Private
 
 	struct FFunctionBaseParams
 	{
-		UObject*                          (*OuterFunc)();
-		UFunction*                        (*SuperFunc)();
+		FTypeConstructFunc*					OuterFunc;
+		UFunction*                        (*SuperFunc)(ETypeConstructPhase);
 		const char*                         NameUTF8;
 		const FPropertyParamsBase* const*   PropertyArray;
 		uint16                              NumProperties;
@@ -3923,7 +3923,7 @@ namespace UECodeGen_Private
 
 	struct FEnumParams
 	{
-		UObject*                  (*OuterFunc)();
+		FTypeConstructFunc*			OuterFunc;
 		FText                     (*DisplayNameFunc)(int32);
 		const char*                 NameUTF8;
 		const char*                 CppTypeUTF8;
@@ -3947,8 +3947,8 @@ namespace UECodeGen_Private
 
 	struct FStructParams
 	{
-		UObject*                          (*OuterFunc)();
-		UScriptStruct*                    (*SuperFunc)();
+		FTypeConstructFunc*					OuterFunc;
+		UScriptStruct*                    (*SuperFunc)(ETypeConstructPhase);
 		void*                             (*StructOpsFunc)(); // really returns UScriptStruct::ICppStructOps*
 		const char*                         NameUTF8;
 		const FPropertyParamsBase* const*   PropertyArray;
@@ -3972,7 +3972,7 @@ namespace UECodeGen_Private
 	struct FPackageParams
 	{
 		const char*                        NameUTF8;
-		UObject*                  (*const *SingletonFuncArray)();
+		FTypeConstructFunc* const*		   SingletonFuncArray;
 		int32                              NumSingletons;
 		uint32                             PackageFlags; // EPackageFlags
 		uint32                             BodyCRC;
@@ -3985,7 +3985,7 @@ namespace UECodeGen_Private
 
 	struct FImplementedInterfaceParams
 	{
-		UClass* (*ClassFunc)();
+		UClass* (*ClassFunc)(ETypeConstructPhase);
 		int32     Offset;
 		bool      bImplementedByK2;
 		bool      bDirectInterface = false; // Used by verse
@@ -3993,10 +3993,10 @@ namespace UECodeGen_Private
 
 	struct FClassParams
 	{
-		UClass*                                   (*ClassNoRegisterFunc)();
+		UClass*                                   (*ClassNoRegisterFunc)(ETypeConstructPhase);
 		const char*                                 ClassConfigNameUTF8;
 		const FCppClassTypeInfoStatic*              CppClassInfo;
-		UObject*                           (*const *DependencySingletonFuncArray)();
+		FTypeConstructFunc* const*					DependencySingletonFuncArray;
 		const FClassFunctionLinkInfo*               FunctionLinkArray;
 		const FPropertyParamsBase* const*           PropertyArray;
 		const FImplementedInterfaceParams*          ImplementedInterfaceArray;

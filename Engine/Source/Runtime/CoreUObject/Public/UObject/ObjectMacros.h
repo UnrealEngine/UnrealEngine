@@ -1885,12 +1885,22 @@ namespace UM
 #define CONSTRUCT_RELOAD_VERSION_INFO(VersionInfo, ...) VersionInfo()
 #endif
 
+/**
+* Two-phase construction for types. This is used to handle circular dependencies between types.
+*/
+enum class ETypeConstructPhase : uint8
+{
+	Inner,
+	Outer,
+};
+using FTypeConstructFunc = UObject*(ETypeConstructPhase);
+
 /*-----------------------------------------------------------------------------
 	Class declaration macros.
 -----------------------------------------------------------------------------*/
 
 #define DECLARE_CLASS( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TRequiredAPI ) \
-	TRequiredAPI static UClass* GetPrivateStaticClass(); \
+	TRequiredAPI static UClass* GetPrivateStaticClass(ETypeConstructPhase); \
 	DECLARE_CLASS2(TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, GetPrivateStaticClass )
 
 #define DECLARE_CLASS2( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TPrivateAccessor ) \
@@ -1907,7 +1917,7 @@ public: \
 	/** Returns a UClass object representing this class at runtime */ \
 	UE_REWRITE static UClass* StaticClass() \
 	{ \
-		return TPrivateAccessor(); \
+		return TPrivateAccessor(ETypeConstructPhase::Inner); \
 	} \
 	/** Returns the package this class belongs in */ \
 	UE_REWRITE static const TCHAR* StaticPackage() \
@@ -2288,16 +2298,16 @@ private:
 #if !UE_WITH_CONSTINIT_UOBJECT
 #define IMPLEMENT_CLASS_NO_AUTO_REGISTRATION(TClass) \
 	FClassRegistrationInfo Z_Registration_Info_UClass_##TClass; \
-	UClass* TClass::GetPrivateStaticClass() \
+	UClass* Z_Construct_UClass##TClass##_Inner() \
 	{ \
 		if (!Z_Registration_Info_UClass_##TClass.InnerSingleton) \
 		{ \
 			/* this could be handled with templates, but we want it external to avoid code bloat */ \
 			GetPrivateStaticClassBody( \
-				StaticPackage(), \
-				(TCHAR*)TEXT(#TClass) + 1 + ((StaticClassFlags & CLASS_Deprecated) ? 11 : 0), \
+				TClass::StaticPackage(), \
+				(TCHAR*)TEXT(#TClass) + 1 + ((TClass::StaticClassFlags & CLASS_Deprecated) ? 11 : 0), \
 				Z_Registration_Info_UClass_##TClass.InnerSingleton, \
-				StaticRegisterNatives##TClass, \
+				TClass::StaticRegisterNatives##TClass, \
 				sizeof(TClass), \
 				alignof(TClass), \
 				TClass::StaticClassFlags, \
@@ -2311,6 +2321,10 @@ private:
 			); \
 		} \
 		return Z_Registration_Info_UClass_##TClass.InnerSingleton; \
+	} \
+	UClass* TClass::GetPrivateStaticClass(ETypeConstructPhase) \
+	{ \
+		return Z_Construct_UClass##TClass##_Inner(); \
 	}
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
@@ -2319,7 +2333,7 @@ private:
 #define IMPLEMENT_CLASS(TClass, TClassCrc) \
 	IMPLEMENT_CLASS_NO_AUTO_REGISTRATION(TClass) \
 	/* Do not change the AutoInitialize_ without changing LC_SymbolPatterns */ \
-	static FRegisterCompiledInInfo AutoInitialize_##TClass(&Z_Construct_UClass_##TClass, TClass::StaticClass, TClass::StaticPackage(), TEXT(#TClass), Z_Registration_Info_UClass_##TClass, CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof(TClass), TClassCrc));
+	static FRegisterCompiledInInfo AutoInitialize_##TClass(&Z_Construct_UClass_##TClass, TClass::StaticPackage(), TEXT(#TClass), Z_Registration_Info_UClass_##TClass, CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof(TClass), TClassCrc));
 #endif // !UE_WITH_CONSTINIT_UCLASS
 
 #if UE_WITH_CONSTINIT_UOBJECT
@@ -2328,14 +2342,14 @@ private:
 // Used for intrinsics, this sets up the boiler plate, plus an initialization singleton, which can create properties and GC tokens
 #else
 #define IMPLEMENT_INTRINSIC_CLASS(TClass, TRequiredAPI, TSuperClass, TSuperRequiredAPI, TPackage, InitCode) \
-	TRequiredAPI UClass* Z_Construct_UClass_##TClass(); \
+	TRequiredAPI UClass* Z_Construct_UClass_##TClass(ETypeConstructPhase); \
 	extern FClassRegistrationInfo Z_Registration_Info_UClass_##TClass; \
 	struct Z_Construct_UClass_##TClass##_Statics \
 	{ \
 		static UClass* Construct() \
 		{ \
-			extern TSuperRequiredAPI UClass* Z_Construct_UClass_##TSuperClass(); \
-			UClass* SuperClass = Z_Construct_UClass_##TSuperClass(); \
+			extern TSuperRequiredAPI UClass* Z_Construct_UClass_##TSuperClass(ETypeConstructPhase); \
+			UClass* SuperClass = Z_Construct_UClass_##TSuperClass(ETypeConstructPhase::Outer); \
 			UClass* Class = TClass::StaticClass(); \
 			UObjectForceRegistration(Class); \
 			check(Class->GetSuperClass() == SuperClass); \
@@ -2348,8 +2362,13 @@ private:
 	{ \
 		InitCode \
 	} \
-	UClass* Z_Construct_UClass_##TClass() \
+	UClass* Z_Construct_UClass##TClass##_Inner(); \
+	UClass* Z_Construct_UClass_##TClass(ETypeConstructPhase Phase) \
 	{ \
+		if (Phase == ETypeConstructPhase::Inner) \
+		{ \
+			return Z_Construct_UClass##TClass##_Inner(); \
+		} \
 		if (!Z_Registration_Info_UClass_##TClass.OuterSingleton) \
 		{ \
 			Z_Registration_Info_UClass_##TClass.OuterSingleton = Z_Construct_UClass_##TClass##_Statics::Construct();\
@@ -2405,7 +2424,7 @@ private:
 		} \
 	}; \
 	static FRegisterIntrinsicClass Z_Register_UClass_##TClass{ &Z_ConstInit_UClass_##TClass, &Z_Construct_UClass_##TClass##_Statics::Construct }; \
-	UClass* TClass::GetPrivateStaticClass() \
+	UClass* TClass::GetPrivateStaticClass(ETypeConstructPhase) \
 	{ \
 		return &Z_ConstInit_UClass_##TClass; \
 	}

@@ -24,9 +24,9 @@ static UAndroidDeviceProfileMatchingRules* GetAndroidDeviceProfileMatchingRules(
 {
 #if !UE_WITH_CONSTINIT_UOBJECT
 	// We need to initialize the class early as device profiles need to be evaluated before ProcessNewlyLoadedUObjects can be called.
-	extern UClass* Z_Construct_UClass_UAndroidDeviceProfileMatchingRules();
+	extern UClass* Z_Construct_UClass_UAndroidDeviceProfileMatchingRules(ETypeConstructPhase);
 	CreatePackage(UAndroidDeviceProfileMatchingRules::StaticPackage());
-	Z_Construct_UClass_UAndroidDeviceProfileMatchingRules();
+	Z_Construct_UClass_UAndroidDeviceProfileMatchingRules(ETypeConstructPhase::Outer);
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
 	// Get the default object which will has the values from DeviceProfiles.ini

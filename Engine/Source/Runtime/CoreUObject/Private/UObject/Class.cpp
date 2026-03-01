@@ -6994,7 +6994,7 @@ void UClass::CreateLinkAndAddChildFunctionsToMap(const FClassFunctionLinkInfo* F
 	for (; NumFunctions; --NumFunctions, ++Functions)
 	{
 		const char* FuncNameUTF8 = Functions->FuncNameUTF8;
-		UFunction*  Func         = Functions->CreateFuncPtr();
+		UFunction*  Func         = Functions->CreateFuncPtr(ETypeConstructPhase::Outer);
 
 		Func->Next = Children;
 		Children = Func;

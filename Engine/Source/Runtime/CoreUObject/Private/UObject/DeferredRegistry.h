@@ -64,8 +64,7 @@ public:
 	*/
 	struct FRegistrant
 	{
-		TType* (*OuterRegisterFn)();
-		TType* (*InnerRegisterFn)();
+		TType* (*RegisterFn)(ETypeConstructPhase);
 		const TCHAR* PackageName;
 		const TCHAR* Name;
 		TInfo* Info;
@@ -83,13 +82,12 @@ public:
 	/// <summary>
 	/// Adds the given registration information for the given object.  Objects are either classes, structs, or enumerations.
 	/// </summary>
-	/// <param name="InOuterRegister">Returns a fully initialize instance of the object</param>
-	/// <param name="InInnerRegister">Returns an allocated but uninitialized instance of the object.  This is used only by UClass.</param>
+	/// <param name="InRegister">Function that can either returns a fully initialize instance of the object (outer) or an allocated but uninitialized instance of the object (This is used only by UClass)</param>
 	/// <param name="InPackageName">Name of the package</param>
 	/// <param name="InName">Name of the object</param>
 	/// <param name="InInfo">Persistent information about the object</param>
 	/// <param name="InVersion">Version information for this incarnation of the object</param>
-	AddResult AddRegistration(TType* (*InOuterRegister)(), TType* (*InInnerRegister)(), const TCHAR* InPackageName, const TCHAR* InName, TInfo& InInfo, const TVersion& InVersion)
+	AddResult AddRegistration(TType* (*InRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, TInfo& InInfo, const TVersion& InVersion)
 	{
 #if WITH_RELOAD
 		const FPackageAndNameKey Key = FPackageAndNameKey{ InPackageName, InName };
@@ -123,11 +121,11 @@ public:
 		}
 		if (bAdd)
 		{
-			Registrations.Add(FRegistrant{ InOuterRegister, InInnerRegister, InPackageName, InName, &InInfo, OldSingleton, bHasChanged });
+			Registrations.Add(FRegistrant{ InRegister, InPackageName, InName, &InInfo, OldSingleton, bHasChanged });
 		}
 		return ExistingInfo == nullptr ? AddResult::New : (bHasChanged ? AddResult::ExistingChanged : AddResult::ExistingNoChange);
 #else
-		Registrations.Add(FRegistrant{ InOuterRegister, InInnerRegister, InPackageName, InName, &InInfo });
+		Registrations.Add(FRegistrant{ InRegister, InPackageName, InName, &InInfo });
 		return AddResult::New;
 #endif
 	}
@@ -236,7 +234,7 @@ public:
 	*/
 	static TType* InnerRegister(const FRegistrant& Registrant)
 	{
-		return Registrant.InnerRegisterFn();
+		return Registrant.RegisterFn(ETypeConstructPhase::Inner);
 	}
 
 	/**
@@ -244,7 +242,7 @@ public:
 	*/
 	static TType* OuterRegister(const FRegistrant& Registrant)
 	{
-		return Registrant.OuterRegisterFn();
+		return Registrant.RegisterFn(ETypeConstructPhase::Outer);
 	}
 
 	/**
@@ -273,7 +271,7 @@ public:
 					// If requested, invoke the registration function to make sure it has been recreated
 					if (InvokeOuterRegisterFunction)
 					{
-						Registrant.OuterRegisterFn();
+						Registrant.RegisterFn(ETypeConstructPhase::Outer);
 					}
 				}
 			}
@@ -343,7 +341,7 @@ inline typename TDeferredRegistry<FClassRegistrationInfo>::TType* TDeferredRegis
 	LLM_DEFINE_STATIC_TAG(UObject_TDeferredRegistry);
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_TDeferredRegistry);
-	return Registrant.InnerRegisterFn();
+	return Registrant.RegisterFn(ETypeConstructPhase::Inner);
 }
 
 // Specialization for class to not copy the existing singletons when reloading a class that hasn't changed.

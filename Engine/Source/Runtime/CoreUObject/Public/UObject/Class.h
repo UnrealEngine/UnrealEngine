@@ -3814,7 +3814,7 @@ namespace EIncludeSuperFlag
 
 struct FClassFunctionLinkInfo
 {
-	UFunction* (*CreateFuncPtr)();
+	UFunction* (*CreateFuncPtr)(ETypeConstructPhase);
 	const char* FuncNameUTF8;
 };
 

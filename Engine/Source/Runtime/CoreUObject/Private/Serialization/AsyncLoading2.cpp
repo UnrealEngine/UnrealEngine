@@ -4958,7 +4958,7 @@ public:
 
 	virtual void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects) override;
 
-	virtual void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject) override;
+	virtual void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* InRegister, bool InbDynamic, UObject* FinishedObject) override;
 
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) override;
 
@@ -11874,7 +11874,7 @@ void FAsyncLoadingThread2::NotifyRegistrationEvent(
 	FName Name,
 	ENotifyRegistrationType NotifyRegistrationType,
 	ENotifyRegistrationPhase NotifyRegistrationPhase,
-	UObject* (*InRegister)(),
+	FTypeConstructFunc* InRegister,
 	bool InbDynamic,
 	UObject* FinishedObject)
 {

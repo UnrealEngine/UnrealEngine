@@ -500,7 +500,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendScriptStruct(StringBuilder builder, UhtScriptStruct scriptStruct)
 		{
+			string singleton = GetSingletonName(scriptStruct, UhtSingletonType.Registered);
 			builder.Append("struct Z_Construct_UScriptStruct_").Append(scriptStruct.SourceName).Append("_Statics;\r\n");
+			builder.Append(Module.Api).Append("UScriptStruct* ").Append(singleton).Append("(ETypeConstructPhase);\r\n");
+			builder.Append("\r\n");
 
 			AppendRigVmStructInfoDefine(builder, scriptStruct);
 
@@ -511,12 +514,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tfriend struct ::Z_Construct_UScriptStruct_").Append(scriptStruct.SourceName).Append("_Statics; \\\r\n");
 					builder.Append('\t');
 					builder.Append("UE_NODEBUG ");
-					if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI) &&
-						(Module.Module.AlwaysExportStructs || scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.MinimalAPI)))
-					{
-						builder.Append(Module.Api);
-					}
-					builder.Append("static class UScriptStruct* StaticStruct(); \\\r\n");
+					builder.Append("static UScriptStruct* StaticStruct() { return ").Append(singleton).Append("(ETypeConstructPhase::Inner); } \\\r\n");
 
 					AppendRigVmStructInfoMethods(builder, scriptStruct);
 
@@ -883,7 +881,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 			// Declaration of global function fetching UClass of type
-			builder.Append(classObj.Module.Api).Append("UClass* ").Append(ObjectInfos[classObj.ObjectTypeIndex].UnregisteredSingletonName).Append("();\r\n\r\n");
+			builder.Append(classObj.Module.Api).Append("UClass* ").Append(ObjectInfos[classObj.ObjectTypeIndex].RegisteredSingletonName).Append("(ETypeConstructPhase);\r\n\r\n");
 
 			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 			{
@@ -1632,7 +1630,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 
 			builder.Append('\t').Append("static UClass* GetPrivateStaticClass(); \\\r\n");
-			builder.Append("\tfriend ").Append(classObj.Module.Api).Append("UClass* ::").Append(info.UnregisteredSingletonName).Append("(); \\\r\n");
+			builder.Append("\tfriend ").Append(classObj.Module.Api).Append("UClass* ::").Append(info.RegisteredSingletonName).Append("(ETypeConstructPhase); \\\r\n");
 
 			builder.Append("public: \\\r\n");
 
@@ -1659,7 +1657,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("CASTCLASS_None");
 			}
-			builder.Append(", TEXT(\"").Append(classObj.Package.SourceName).Append("\"), ").Append(info.UnregisteredSingletonName).Append(") \\\r\n");
+			builder.Append(", TEXT(\"").Append(classObj.Package.SourceName).Append("\"), ").Append(info.RegisteredSingletonName).Append(") \\\r\n");
 
 			if (classObj != Session.UObject)
 			{

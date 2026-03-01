@@ -1827,7 +1827,7 @@ private:
 	}
 
 	// Here for UHT to be happy
-	friend COREUOBJECT_API UClass* Z_Construct_UClass_UObject_NoRegister();
+	friend COREUOBJECT_API UClass* Z_Construct_UClass_UObject(ETypeConstructPhase);
 
 public:
 

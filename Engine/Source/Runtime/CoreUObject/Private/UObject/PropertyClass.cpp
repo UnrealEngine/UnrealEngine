@@ -28,7 +28,7 @@ FClassProperty::FClassProperty(FFieldVariant InOwner, const UECodeGen_Private::F
 	{
 		PropertyClass = UClass::StaticClass();
 	}
-	MetaClass = Prop.MetaClassFunc ? Prop.MetaClassFunc() : nullptr;
+	MetaClass = Prop.MetaClassFunc ? Prop.MetaClassFunc(ETypeConstructPhase::Inner) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA

@@ -109,9 +109,9 @@ IMPLEMENT_MODULE( FCoreUObjectModule, CoreUObject );
 
 // if we are not using compiled in natives, we still need this as a base class for intrinsics
 #if !USE_COMPILED_IN_NATIVES
-COREUOBJECT_API UClass* Z_Construct_UClass_UObject();
+COREUOBJECT_API UClass* Z_Construct_UClass_UObject(ETypeConstructPhase);
 extern FClassRegistrationInfo Z_Registration_Info_UClass_UObject;
-UClass* Z_Construct_UClass_UObject()
+UClass* Z_Construct_UClass_UObject(ETypeConstructPhase)
 {
 	if (!Z_Registration_Info_UClass_UObject.OuterSingleton)
 	{

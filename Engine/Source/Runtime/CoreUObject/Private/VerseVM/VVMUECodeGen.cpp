@@ -94,8 +94,8 @@ void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FVerseClas
 			{
 				if (ImplementedInterface->bDirectInterface)
 				{
-					UClass* (*ClassFunc)() = ImplementedInterface->ClassFunc;
-					UClass* InterfaceClass = ClassFunc ? ClassFunc() : nullptr;
+					UClass* (*ClassFunc)(ETypeConstructPhase) = ImplementedInterface->ClassFunc;
+					UClass* InterfaceClass = ClassFunc ? ClassFunc(ETypeConstructPhase::Outer) : nullptr;
 					if (InterfaceClass != nullptr)
 					{
 						VerseClass->DirectInterfaces.Add(CastChecked<UVerseClass>(InterfaceClass));

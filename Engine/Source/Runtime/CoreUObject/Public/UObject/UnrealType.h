@@ -3033,7 +3033,7 @@ public:
 	TFObjectPropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParams& Prop)
 		: Super(InOwner, Prop)
 	{
-		this->PropertyClass = Prop.ClassFunc ? Prop.ClassFunc() : nullptr;
+		this->PropertyClass = Prop.ClassFunc ? Prop.ClassFunc(ETypeConstructPhase::Inner) : nullptr;
 	}
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -6599,7 +6599,7 @@ public:
 	TProperty_MulticastDelegate(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop)
 		: Super(InOwner, Prop)
 	{
-		this->SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc() : nullptr;
+		this->SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc(ETypeConstructPhase::Inner) : nullptr;
 	}
 
 #if UE_WITH_CONSTINIT_UOBJECT

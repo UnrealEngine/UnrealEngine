@@ -238,14 +238,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append("\tstatic FPackageRegistrationInfo Z_Registration_Info_UPackage_").Append(strippedName).Append(";\r\n")
-							.Append($"\tFORCENOINLINE UPackage* {singletonName}()\r\n")
+							.Append($"\tFORCENOINLINE UPackage* {singletonName}(ETypeConstructPhase)\r\n")
 							.Append("\t{\r\n")
 							.Append($"\t\tif (!Z_Registration_Info_UPackage_{strippedName}.OuterSingleton)\r\n")
 							.Append("\t\t{\r\n");
 
 						builder.AppendInstances(packageSingletons, 
-							builder => builder.Append("\t\tstatic UObject* (*const SingletonFuncArray[])() = {\r\n"),
-							(builder, fieldObj) => builder.Append($"\t\t\t(UObject* (*)())").Append(ObjectInfos[fieldObj.ObjectTypeIndex].RegisteredSingletonName).Append(",\r\n"),
+							builder => builder.Append("\t\tstatic FTypeConstructFunc* SingletonFuncArray[] = {\r\n"),
+							(builder, fieldObj) => builder.Append($"\t\t\t(FTypeConstructFunc*)").Append(ObjectInfos[fieldObj.ObjectTypeIndex].RegisteredSingletonName).Append(",\r\n"),
 							builder => builder.Append("\t\t};\r\n"));
 
 						builder.Append("\t\tstatic const UECodeGen_Private::FPackageParams PackageParams = {\r\n");

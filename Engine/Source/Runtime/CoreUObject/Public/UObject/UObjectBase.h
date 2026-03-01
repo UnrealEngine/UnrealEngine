@@ -543,8 +543,7 @@ using FClassRegistrationInfo = TRegistrationInfo<UClass, FClassReloadVersionInfo
  */
 struct FClassRegisterCompiledInInfo
 {
-	class UClass* (*OuterRegister)();
-	class UClass* (*InnerRegister)();
+	class UClass* (*Register)(ETypeConstructPhase);
 	const TCHAR* Name;
 	FClassRegistrationInfo* Info;
 	FClassReloadVersionInfo VersionInfo;
@@ -553,7 +552,7 @@ struct FClassRegisterCompiledInInfo
 /**
  * Adds a class registration and version information. The InInfo parameter must be static.
  */
-COREUOBJECT_API void RegisterCompiledInInfo(class UClass* (*InOuterRegister)(), class UClass* (*InInnerRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FClassRegistrationInfo& InInfo, const FClassReloadVersionInfo& InVersionInfo);
+COREUOBJECT_API void RegisterCompiledInInfo(class UClass* (*InRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FClassRegistrationInfo& InInfo, const FClassReloadVersionInfo& InVersionInfo);
 
 /**
  * Reload version information for structures
@@ -576,7 +575,7 @@ using FStructRegistrationInfo = TRegistrationInfo<UScriptStruct, FStructReloadVe
  */
 struct FStructRegisterCompiledInInfo
 {
-	class UScriptStruct* (*OuterRegister)();
+	class UScriptStruct* (*OuterRegister)(ETypeConstructPhase);
 	void* (*CreateCppStructOps)();
 	const TCHAR* Name;
 	FStructRegistrationInfo* Info;
@@ -586,12 +585,12 @@ struct FStructRegisterCompiledInInfo
 /**
  * Adds a struct registration and version information. The InInfo parameter must be static.
  */
-COREUOBJECT_API void RegisterCompiledInInfo(class UScriptStruct* (*InOuterRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FStructRegistrationInfo& InInfo, const FStructReloadVersionInfo& InVersionInfo);
+COREUOBJECT_API void RegisterCompiledInInfo(class UScriptStruct* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FStructRegistrationInfo& InInfo, const FStructReloadVersionInfo& InVersionInfo);
 
 /**
  * Invoke the registration method wrapped in notifications.
  */
-COREUOBJECT_API class UScriptStruct* GetStaticStruct(class UScriptStruct* (*InRegister)(), UObject* StructOuter, const TCHAR* StructName);
+COREUOBJECT_API class UScriptStruct* GetStaticStruct(class UScriptStruct* (*InRegister)(ETypeConstructPhase), UObject* StructOuter, const TCHAR* StructName);
 
 /**
  * Reload version information for enumerations
@@ -613,7 +612,7 @@ using FEnumRegistrationInfo = TRegistrationInfo<UEnum, FEnumReloadVersionInfo>;
  */
 struct FEnumRegisterCompiledInInfo
 {
-	class UEnum* (*OuterRegister)();
+	class UEnum* (*OuterRegister)(ETypeConstructPhase);
 	const TCHAR* Name;
 	FEnumRegistrationInfo* Info;
 	FEnumReloadVersionInfo VersionInfo;
@@ -622,12 +621,12 @@ struct FEnumRegisterCompiledInInfo
 /**
  * Adds a static enum registration and version information. The InInfo parameter must be static.
  */
-COREUOBJECT_API void RegisterCompiledInInfo(class UEnum* (*InOuterRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FEnumRegistrationInfo& InInfo, const FEnumReloadVersionInfo& InVersionInfo);
+COREUOBJECT_API void RegisterCompiledInInfo(class UEnum* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FEnumRegistrationInfo& InInfo, const FEnumReloadVersionInfo& InVersionInfo);
 
 /**
  * Invoke the registration method wrapped in notifications.
  */
-COREUOBJECT_API class UEnum* GetStaticEnum(class UEnum* (*InRegister)(), UObject* EnumOuter, const TCHAR* EnumName);
+COREUOBJECT_API class UEnum* GetStaticEnum(class UEnum* (*InRegister)(ETypeConstructPhase), UObject* EnumOuter, const TCHAR* EnumName);
 
 /**
  * Reload version information for packages 
@@ -648,7 +647,7 @@ using FPackageRegistrationInfo = TRegistrationInfo<UPackage, FPackageReloadVersi
 /**
  * Adds a static package registration and version information. The InInfo parameter must be static.
  */
-COREUOBJECT_API void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(), const TCHAR* InPackageName, FPackageRegistrationInfo& InInfo, const FPackageReloadVersionInfo& InVersionInfo);
+COREUOBJECT_API void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, FPackageRegistrationInfo& InInfo, const FPackageReloadVersionInfo& InVersionInfo);
 
 /**
  * Register compiled in information for multiple classes, structures, and enumerations

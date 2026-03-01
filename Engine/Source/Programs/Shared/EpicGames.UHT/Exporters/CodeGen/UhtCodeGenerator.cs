@@ -148,12 +148,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			// e.g. Z_Construct_UClass_UObject
 			public string RegisteredSingletonName { get; set; }
-			// e.g. Z_Construct_UClass_UObject_NoRegister
-			public string UnregisteredSingletonName { get; set; }
-			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject();
+			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject(ETypeConstructPhase);
 			public string RegisteredExternalDecl { get; set; }
-			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject_NoRegister();
-			public string UnregisteredExternalDecl { get; set; }
 			// Fully qualified name of variable containing const-initialized object 
 			// e.g. Z_ConstInit_UClass_UObject
 			public string ConstInitSingletonName { get; set; }
@@ -307,9 +303,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				case UhtSingletonType.Statics:
 					return ObjectInfos[obj.ObjectTypeIndex].StaticsName;
 				case UhtSingletonType.Registered:
-					return ObjectInfos[obj.ObjectTypeIndex].RegisteredSingletonName;
 				case UhtSingletonType.Unregistered:
-					return ObjectInfos[obj.ObjectTypeIndex].UnregisteredSingletonName;
+					return ObjectInfos[obj.ObjectTypeIndex].RegisteredSingletonName;
 				case UhtSingletonType.ConstInit:
 					return ObjectInfos[obj.ObjectTypeIndex].ConstInitSingletonName;
 			}
@@ -338,9 +333,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			switch (type)
 			{
 				case UhtSingletonType.Registered:
-					return ObjectInfos[objectIndex].RegisteredExternalDecl;
 				case UhtSingletonType.Unregistered:
-					return ObjectInfos[objectIndex].UnregisteredExternalDecl;
+					return ObjectInfos[objectIndex].RegisteredExternalDecl;
 				case UhtSingletonType.ConstInit:
 					return ObjectInfos[objectIndex].ConstInitExternalDecl;
 				case UhtSingletonType.Statics:
@@ -375,9 +369,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Clear();
 			builder.Append("Z_Construct_UPackage_");
 			builder.Append(packageInfo.StrippedName);
-			objectInfo.UnregisteredSingletonName = objectInfo.RegisteredSingletonName = builder.ToString();
+			objectInfo.RegisteredSingletonName = builder.ToString();
 			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
-			objectInfo.UnregisteredExternalDecl = objectInfo.RegisteredExternalDecl = $"\tUPackage* {objectInfo.RegisteredSingletonName}();\r\n";
+			objectInfo.RegisteredExternalDecl = $"\tUPackage* {objectInfo.RegisteredSingletonName}(ETypeConstructPhase);\r\n";
 			objectInfo.ConstInitSingletonName = $"Z_ConstInit_UPackage_{packageInfo.StrippedName}";
 			objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL UPackage {objectInfo.ConstInitSingletonName};\r\n";
 		}
@@ -451,16 +445,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Clear();
 
 			// Construct the names used commonly during export
-			bool isNonIntrinsicClass = false;
 			builder.Append("Z_Construct_U").Append(obj.EngineClassName).AppendOuterNames(obj);
 
 			string api = obj.Module.Api;
 			if (obj is UhtClass classObj)
 			{
-				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
-				{
-					isNonIntrinsicClass = true;
-				}
 				if (classObj.ClassExportFlags.HasExactFlags(UhtClassExportFlags.HasReplciatedProperties, UhtClassExportFlags.SelfHasReplicatedProperties))
 				{
 					headerInfo.NeedsPushModelHeaders = true;
@@ -518,19 +507,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 
-			if (isNonIntrinsicClass)
-			{
-				objectInfo.RegisteredSingletonName = builder.ToString();
-				builder.Append("_NoRegister");
-				objectInfo.UnregisteredSingletonName = builder.ToString();
-			}
-			else
-			{
-				objectInfo.UnregisteredSingletonName = objectInfo.RegisteredSingletonName = builder.ToString();
-			}
+			objectInfo.RegisteredSingletonName = builder.ToString();
 			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
-			objectInfo.UnregisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.UnregisteredSingletonName}();\r\n";
-			objectInfo.RegisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.RegisteredSingletonName}();\r\n";
+			objectInfo.RegisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.RegisteredSingletonName}(ETypeConstructPhase);\r\n";
 			objectInfo.ConstInitSingletonName = objectInfo.RegisteredSingletonName.Replace("Z_Construct_", "Z_ConstInit_", StringComparison.InvariantCultureIgnoreCase);
 			objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{obj.EngineClassName}> {objectInfo.ConstInitSingletonName};\r\n";
 

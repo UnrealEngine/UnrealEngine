@@ -136,9 +136,9 @@ template<typename UEnumClass, typename EnumParams, typename PostNewFn>
 UE_DISABLE_UBSAN
 void ConstructUEnumHelper(UEnum*& OutEnum, const EnumParams& Params, PostNewFn&& InPostNewFn)
 {
-	UObject* (*OuterFunc)() = Params.OuterFunc;
+	FTypeConstructFunc* OuterFunc = Params.OuterFunc;
 
-	UObject* Outer = OuterFunc ? OuterFunc() : nullptr;
+	UObject* Outer = OuterFunc ? OuterFunc(ETypeConstructPhase::Outer) : nullptr;
 
 	if (OutEnum)
 	{
@@ -176,12 +176,12 @@ template<typename UScriptStructClass, typename StructParams, typename PostNewFn>
 UE_DISABLE_UBSAN
 void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const StructParams& Params, PostNewFn&& InPostNewFn)
 {
-	UObject* (*OuterFunc)() = Params.OuterFunc;
-	UScriptStruct* (*SuperFunc)() = Params.SuperFunc;
+	FTypeConstructFunc* OuterFunc = Params.OuterFunc;
+	UScriptStruct* (*SuperFunc)(ETypeConstructPhase) = Params.SuperFunc;
 	UScriptStruct::ICppStructOps* (*StructOpsFunc)() = (UScriptStruct::ICppStructOps * (*)())Params.StructOpsFunc;
 
-	UObject* Outer = OuterFunc ? OuterFunc() : nullptr;
-	UScriptStruct* Super = SuperFunc ? SuperFunc() : nullptr;
+	UObject* Outer = OuterFunc ? OuterFunc(ETypeConstructPhase::Outer) : nullptr;
+	UScriptStruct* Super = SuperFunc ? SuperFunc(ETypeConstructPhase::Outer) : nullptr;
 	UScriptStruct::ICppStructOps* StructOps = StructOpsFunc ? StructOpsFunc() : nullptr;
 
 	if (OutStruct)
@@ -211,12 +211,12 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 		return;
 	}
 
-	for (UObject* (* const* SingletonFunc)() = Params.DependencySingletonFuncArray, *(* const* SingletonFuncEnd)() = SingletonFunc + Params.NumDependencySingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
+	for (FTypeConstructFunc* const* SingletonFunc = Params.DependencySingletonFuncArray, *const* SingletonFuncEnd = SingletonFunc + Params.NumDependencySingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
 	{
-		(*SingletonFunc)();
+		(*SingletonFunc)(ETypeConstructPhase::Outer);
 	}
 
-	UClass* NewClass = Params.ClassNoRegisterFunc();
+	UClass* NewClass = Params.ClassNoRegisterFunc(ETypeConstructPhase::Inner);
 	OutClass = NewClass;
 
 	if (NewClass->ClassFlags & CLASS_Constructed)
@@ -258,8 +258,8 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 		NewClass->Interfaces.Reserve(NumImplementedInterfaces);
 		for (const FImplementedInterfaceParams* ImplementedInterface = Params.ImplementedInterfaceArray, *ImplementedInterfaceEnd = ImplementedInterface + NumImplementedInterfaces; ImplementedInterface != ImplementedInterfaceEnd; ++ImplementedInterface)
 		{
-			UClass* (*ClassFunc)() = ImplementedInterface->ClassFunc;
-			UClass* InterfaceClass = ClassFunc ? ClassFunc() : nullptr;
+			UClass* (*ClassFunc)(ETypeConstructPhase) = ImplementedInterface->ClassFunc;
+			UClass* InterfaceClass = ClassFunc ? ClassFunc(ETypeConstructPhase::Outer) : nullptr;
 
 			NewClass->Interfaces.Emplace(InterfaceClass, ImplementedInterface->Offset, ImplementedInterface->bImplementedByK2);
 		}
@@ -280,11 +280,11 @@ template<typename UFunctionClass, typename FunctionParams, typename NewFn>
 UE_DISABLE_UBSAN
 void ConstructUFunctionHelper(UFunction*& InOutFunction, const FunctionParams& Params, UFunction** InSingletonPtr, NewFn&& InNewFn)
 {
-	UObject* (*OuterFunc)() = Params.OuterFunc;
-	UFunction* (*SuperFunc)() = Params.SuperFunc;
+	FTypeConstructFunc* OuterFunc = Params.OuterFunc;
+	UFunction* (*SuperFunc)(ETypeConstructPhase) = Params.SuperFunc;
 
-	UObject* Outer = OuterFunc ? OuterFunc() : nullptr;
-	UFunction* Super = SuperFunc ? SuperFunc() : nullptr;
+	UObject* Outer = OuterFunc ? OuterFunc(ETypeConstructPhase::Outer) : nullptr;
+	UFunction* Super = SuperFunc ? SuperFunc(ETypeConstructPhase::Outer) : nullptr;
 
 	if (InOutFunction)
 	{

@@ -30,7 +30,7 @@ FByteProperty::FByteProperty(FFieldVariant InOwner, const FName& InName, EObject
 FByteProperty::FByteProperty(FFieldVariant InOwner, const UECodeGen_Private::FBytePropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
 {
-	this->Enum = Prop.EnumFunc ? Prop.EnumFunc() : nullptr;
+	this->Enum = Prop.EnumFunc ? Prop.EnumFunc(ETypeConstructPhase::Outer) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA

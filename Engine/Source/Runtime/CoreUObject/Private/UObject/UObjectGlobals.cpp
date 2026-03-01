@@ -6525,9 +6525,9 @@ namespace UECodeGen_Private
 		TArray<UFunction*> Delegates;
 		Delegates.Reserve(Params.NumSingletons);
 #endif
-		for (UObject* (*const *SingletonFunc)() = Params.SingletonFuncArray, *(*const *SingletonFuncEnd)() = SingletonFunc + Params.NumSingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
+		for (FTypeConstructFunc*const* SingletonFunc = Params.SingletonFuncArray, *const* SingletonFuncEnd = SingletonFunc + Params.NumSingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
 		{
-			UObject* Object = (*SingletonFunc)();
+			UObject* Object = (*SingletonFunc)(ETypeConstructPhase::Outer);
 #if WITH_RELOAD
 			if (UFunction* Function = Cast<UFunction>(Object))
 			{

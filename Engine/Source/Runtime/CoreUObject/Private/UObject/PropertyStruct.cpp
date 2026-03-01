@@ -54,7 +54,7 @@ FStructProperty::FStructProperty(FFieldVariant InOwner, const FName& InName, EOb
 static EPropertyFlags GetStructComputedPropertyFlags(const UECodeGen_Private::FStructPropertyParams& Prop)
 {
 	EPropertyFlags ComputedPropertyFlags = CPF_None;
-	UScriptStruct* Struct = Prop.ScriptStructFunc ? Prop.ScriptStructFunc() : nullptr;
+	UScriptStruct* Struct = Prop.ScriptStructFunc ? Prop.ScriptStructFunc(ETypeConstructPhase::Outer) : nullptr;
 	if (Struct && Struct->GetCppStructOps())
 	{
 		ComputedPropertyFlags = Struct->GetCppStructOps()->GetComputedPropertyFlags();
@@ -65,7 +65,7 @@ static EPropertyFlags GetStructComputedPropertyFlags(const UECodeGen_Private::FS
 FStructProperty::FStructProperty(FFieldVariant InOwner, const UECodeGen_Private::FStructPropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop, GetStructComputedPropertyFlags(Prop))
 {
-	Struct = Prop.ScriptStructFunc ? Prop.ScriptStructFunc() : nullptr;
+	Struct = Prop.ScriptStructFunc ? Prop.ScriptStructFunc(ETypeConstructPhase::Outer) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
