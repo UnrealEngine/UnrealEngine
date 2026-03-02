@@ -844,6 +844,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Optimization)
 	uint8 bSkipBoundsUpdateWhenInterpolating:1;
 
+	/** Prevent notify events from being dispatched for this mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SkeletalMesh)
+	uint8 bSuppressNotifyEventDispatch : 1;
+
 protected:
 
 	/** Whether the clothing simulation is suspended (not the same as disabled, we no longer run the sim but keep the last valid sim data around) */
@@ -1048,7 +1052,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const TArray<UAnimInstance*>& GetLinkedAnimInstances() const { return LinkedInstances; }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** If true, next time that ConditionallyDispatchQueuedAnimEvents() is called it will trigger any queued anim notifies available. */
+	/** 
+	 * If true, next time that ConditionallyDispatchQueuedAnimEvents() is called it will trigger any 
+	 * queued anim notifies available. Only to be used when not performing a regular anim instance update.
+	 */
 	ENGINE_API void AllowQueuedAnimEventsNextDispatch();
 	
 private:

@@ -643,6 +643,10 @@ FAnimationSequenceThumbnailScene::FAnimationSequenceThumbnailScene()
 	PreviewActor = GetWorld()->SpawnActor<AAnimationThumbnailSkeletalMeshActor>(SpawnInfo);
 
 	PreviewActor->SetActorEnableCollision(false);
+	if (USkeletalMeshComponent* SkelMeshComp = PreviewActor->GetSkeletalMeshComponent())
+	{
+		SkelMeshComp->bSuppressNotifyEventDispatch = true;
+	}
 }
 
 bool FAnimationSequenceThumbnailScene::SetAnimation(UAnimSequenceBase* InAnimation)
@@ -774,6 +778,10 @@ FBlendSpaceThumbnailScene::FBlendSpaceThumbnailScene()
 	PreviewActor = GetWorld()->SpawnActor<AAnimationThumbnailSkeletalMeshActor>(SpawnInfo);
 
 	PreviewActor->SetActorEnableCollision(false);
+	if (USkeletalMeshComponent* SkelMeshComp = PreviewActor->GetSkeletalMeshComponent())
+	{
+		SkelMeshComp->bSuppressNotifyEventDispatch = true;
+	}
 }
 
 bool FBlendSpaceThumbnailScene::SetBlendSpace(class UBlendSpace* InBlendSpace)
@@ -908,6 +916,10 @@ FAnimBlueprintThumbnailScene::FAnimBlueprintThumbnailScene()
 	PreviewActor = GetWorld()->SpawnActor<ASkeletalMeshActor>(SpawnInfo);
 
 	PreviewActor->SetActorEnableCollision(false);
+	if (USkeletalMeshComponent* SkelMeshComp = PreviewActor->GetSkeletalMeshComponent())
+	{
+		SkelMeshComp->bSuppressNotifyEventDispatch = true;
+	}
 }
 
 bool FAnimBlueprintThumbnailScene::SetAnimBlueprint(class UAnimBlueprint* InBlueprint)

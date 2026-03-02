@@ -485,6 +485,8 @@ USkeletalMeshComponent::USkeletalMeshComponent(const FObjectInitializer& ObjectI
 	bEnableUpdateRateOptimizations = false;
 	RagdollAggregateThreshold = UPhysicsSettings::Get()->RagdollAggregateThreshold;
 
+	bSuppressNotifyEventDispatch = false;
+
 	bUpdateMeshWhenKinematic = false;
 	bEnableAnimation = true;
 
@@ -1677,7 +1679,7 @@ void USkeletalMeshComponent::TickAnimation(float DeltaTime, bool bNeedsValidRoot
 	if (GetSkeletalMeshAsset() != nullptr && !bIsCompiling)
 	{
 		// We're about to UpdateAnimation, this will potentially queue events that we'll need to dispatch.
-		bNeedsQueuedAnimEventsDispatched = true;
+		bNeedsQueuedAnimEventsDispatched = !bSuppressNotifyEventDispatch;
 
 		// Tick all of our anim instances
 		TickAnimInstances(DeltaTime, bNeedsValidRootMotion);
@@ -3742,7 +3744,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void USkeletalMeshComponent::AllowQueuedAnimEventsNextDispatch()
 {
-	bNeedsQueuedAnimEventsDispatched = true;
+	if (!bSuppressNotifyEventDispatch)
+	{
+		bNeedsQueuedAnimEventsDispatched = true;
+	}
+	else
+	{
+		UE_LOG(LogSkeletalMesh, Warning, TEXT("AllowQueuedAnimEventsNextDispatch called when notify dispatch is disabled on mesh %s. Re-enable dispatch to allow this."), *GetName());
+	}	
 }
 
 UAnimInstance* USkeletalMeshComponent::GetLinkedAnimGraphInstanceByTag(FName InName) const
