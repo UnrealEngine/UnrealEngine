@@ -1354,9 +1354,9 @@ FString FMacPlatformProcess::ReadPipe( void* ReadPipe )
 
 	// We don't want to use FUtf8StringBuilderBase here because the Buffer boundary could split a UTF-8 character
 	// and we don't want .Append to attempt to interpert the incoming data.  We will convert the whole string in one go at the end.
-	FAnsiStringBuilderBase StringBuilder;
+	TAnsiStringBuilder<0> StringBuilder;
 
-	if(ReadPipe)
+	if (ReadPipe)
 	{
 		do
 		{
@@ -1369,7 +1369,7 @@ FString FMacPlatformProcess::ReadPipe( void* ReadPipe )
 		} while (BytesRead > 0);
 	}
 	
-	return FString(UTF8_TO_TCHAR(StringBuilder.ToString()));
+	return FString((const UTF8CHAR*)*StringBuilder);
 }
 
 bool FMacPlatformProcess::ReadPipeToArray(void* ReadPipe, TArray<uint8>& Output)

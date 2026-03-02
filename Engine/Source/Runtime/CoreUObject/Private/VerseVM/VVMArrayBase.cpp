@@ -183,7 +183,7 @@ TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSO
 		case EArrayType::VValue:
 		{
 			bool bAllChar = Num() != 0;
-			FUtf8StringBuilderBase Builder;
+			TUtf8StringBuilder<256> Builder;
 			for (auto I = GetData<VValue>(), Last = I + Num(); I != Last; ++I)
 			{
 				if (I->IsChar())
@@ -206,7 +206,7 @@ TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSO
 			}
 			if (bAllChar)
 			{
-				return MakeShared<FJsonValueString>(Builder.ToString());
+				return MakeShared<FJsonValueString>(FString(Builder));
 			}
 			break;
 		}

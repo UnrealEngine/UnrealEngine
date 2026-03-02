@@ -131,22 +131,22 @@ void FShaderUniformBufferParameter::Bind(const FShaderParameterMap& ParameterMap
 struct FUniformBufferDecl
 {
 	/** Members to place in the constant buffer. */
-	FStringBuilderBase ConstantBufferMembers;
+	TStringBuilder<0> ConstantBufferMembers;
 
 	/** Declarations of resource types. Used for all bindless scenarios. */
-	FStringBuilderBase ResourceDecls;
+	TStringBuilder<0> ResourceDecls;
 
 	/** Members to place in the resource table. */
-	FStringBuilderBase ResourceMembers;
+	TStringBuilder<0> ResourceMembers;
 
 	/** Remappings to apply in the UniformBuffer { } block */
-	FStringBuilderBase Remappings;
+	TStringBuilder<0> Remappings;
 
 	/** Getter functions for bindless member resource access. */
-	FStringBuilderBase BindlessResourceGetters;
+	TStringBuilder<0> BindlessResourceGetters;
 
 	/** Remappings to apply in the UniformBuffer { } block for when bindless UB access is enabled. */
-	FStringBuilderBase BindlessRemappings;
+	TStringBuilder<0> BindlessRemappings;
 };
 
 inline EShaderParameterType GetShaderParameterTypeFromMemberResourceType(EUniformBufferBaseType InMemberType)

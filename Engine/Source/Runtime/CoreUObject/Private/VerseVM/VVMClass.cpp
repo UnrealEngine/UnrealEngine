@@ -1190,12 +1190,12 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			}
 		}
 
-		FStringBuilderBase ErrorMessages;
+		TStringBuilder<0> ErrorMessages;
 		for (const FString& Error : Errors)
 		{
 			ErrorMessages.Append(Error);
 		}
-		V_DIE_UNLESS_MSG(Errors.IsEmpty(), "%s", ErrorMessages.ToString());
+		V_DIE_UNLESS_MSG(Errors.IsEmpty(), "%s", *ErrorMessages);
 
 		// If a property has attributes, it might have changed replication settings.
 		if (UClass* NativeClass = Cast<UClass>(NativeStruct))

@@ -15,10 +15,10 @@
 
 static UShaderPlatformConfigSettings* GetOrCreateShaderPlatformConfigSettings(EShaderPlatform InShaderPlatform)
 {
-	FStringBuilderBase ConfigSection;
+	TStringBuilder<64> ConfigSection;
 	UE::RHIShaderPlatformConfig::GetConfigSectionNameForShaderPlatform(ConfigSection, InShaderPlatform);
 
-	FString SettingsName(ConfigSection.ToString());
+	FString SettingsName(ConfigSection);
 	SettingsName.ReplaceInline(TEXT(" "), TEXT("_"));
 
 	UClass* SettingsClass = UShaderPlatformConfigSettings::StaticClass();

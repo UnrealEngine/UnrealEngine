@@ -111,9 +111,9 @@ TSharedPtr<FJsonValue> VInt::ToJSON(FAllocationContext Context, EValueJSONFormat
 		return nullptr;
 	}
 
-	FUtf8StringBuilderBase Builder;
+	TUtf8StringBuilder<256> Builder;
 	AppendDecimalToString(Builder, Context);
-	return MakeShared<FJsonValueNumberString>(Builder.ToString());
+	return MakeShared<FJsonValueNumberString>(FString(Builder));
 }
 
 TSharedPtr<FJsonValue> VCell::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)

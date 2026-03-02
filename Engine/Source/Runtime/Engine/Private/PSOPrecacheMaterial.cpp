@@ -734,7 +734,7 @@ public:
 						continue;
 					}
 
-					FStringBuilderBase StringBuilder;
+					TStringBuilder<0> StringBuilder;
 					StringBuilder.Appendf(TEXT("VertexDeclaration: %x\n"), VertexDeclaration->GetPrecachePSOHash());
 			
 					FVertexDeclarationElementList Elements;

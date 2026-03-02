@@ -85,7 +85,11 @@ public:
 	/** The string view type that this builder is compatible with. */
 	using ViewType = TStringView<ElementType>;
 
-				TStringBuilderBase() = default;
+	UE_DEPRECATED(5.8, "Use TStringBuilder<N> or T[CharType]StringBuilder<N> or TExternalStringBuilder<CharType>.")
+	TStringBuilderBase()
+	{
+	}
+
 	CORE_API	~TStringBuilderBase();
 
 				TStringBuilderBase(const TStringBuilderBase&) = delete;

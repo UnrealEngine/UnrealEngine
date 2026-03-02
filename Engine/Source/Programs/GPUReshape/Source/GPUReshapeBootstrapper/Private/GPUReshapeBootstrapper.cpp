@@ -86,7 +86,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 	
 	// Start in headless mode
-	FStringBuilderBase GRSCommandLine;
+	TStringBuilder<1024> GRSCommandLine;
 	GRSCommandLine << "launch ";
 	GRSCommandLine << "-report " << "\"" << ReportPath << "\" ";
 	GRSCommandLine << "-workspace \"" << WorkspacePath << "\" ";
@@ -110,7 +110,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Launch the editor bootstrapped through reshape
 	FProcHandle Handle = FPlatformProcess::CreateProc(
 		*GPUReshapePath,
-		GRSCommandLine.GetData(),
+		*GRSCommandLine,
 		true,
 		false,
 		false,

@@ -1006,7 +1006,7 @@ static bool LoadTempCrashContextFromFile(FSharedCrashContext& CrashContext, uint
 	const TCHAR* CR_PAIR_DELIM = TEXT("\x01");
 	const TCHAR* CR_PAIR_EQ = TEXT("\x02");
 
-	FStringBuilderBase DynamicDataBuilder;
+	TStringBuilder<0> DynamicDataBuilder;
 	DynamicDataBuilder.Reserve(CR_MAX_DYNAMIC_BUFFER_CHARS);
 
 	// Enabled Plugins

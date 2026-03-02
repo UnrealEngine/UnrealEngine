@@ -904,9 +904,9 @@ private:
 		TRefCountPtr<FScanDir> ScanDir;
 		FScanDir::FInherited ParentData;
 		// This type is used in a TArray, and TArray assumes elements can be memmoved. 
-		// TStringBuilder<N> cannot be memmoved, so use FStringBuilderBase without a buffer.
-		FStringBuilderBase DirLocalAbsPath;
-		FStringBuilderBase DirLongPackageName;
+		// TStringBuilder<N> cannot be memmoved, so use TStringBuilder<0> without a buffer.
+		TStringBuilder<0> DirLocalAbsPath;
+		TStringBuilder<0> DirLongPackageName;
 		TArray<FDiscoveredPathData> IteratedSubDirs;
 		TArray<FDiscoveredPathData> IteratedFiles;
 		int32 NumIteratedDirs = 0;

@@ -226,9 +226,9 @@ TSharedPtr<FJsonValue> VHeapInt::ToJSONImpl(FRunningContext Context, EValueJSONF
 	{
 		return Int64ToJson(AsInt32());
 	}
-	FUtf8StringBuilderBase Builder;
+	TUtf8StringBuilder<256> Builder;
 	AppendDecimalToString(Builder, Context);
-	return MakeShared<FJsonValueNumberString>(Builder.ToString());
+	return MakeShared<FJsonValueNumberString>(FString(Builder));
 }
 
 bool VHeapInt::IsInt32() const
