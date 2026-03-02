@@ -324,43 +324,28 @@ void FTedsOutlinerImpl::CreateFilterQueries()
 					// Create the filter
 					TSharedRef<FTedsOutlinerFilter> TedsFilter = MakeShared<FTedsOutlinerFilter>(Struct->GetFName(), Struct->GetDisplayNameText(), 
 						Struct->GetDisplayNameText(), FName(), Struct->IsChildOf(TedsColumn) ? TedsColumnFilterCategory : TedsTagFilterCategory, 
-						FilterQuery, true);
-					TedsFilter->SetSceneOutlinerImpl(AsShared());
+						AsShared(), FilterQuery);
 					SceneOutliner->AddFilterToFilterBar(TedsFilter);
 				}
 			}
 		});
 	}
 
-	const TSharedRef<FFilterCategory> CustomClassFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("CustomTypeFilters", "Custom Type Filters"), LOCTEXT("CustomTypeFiltersTooltip", "Filter by custom class types"));
-	const TSharedRef<FFilterCategory> CustomFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("TedsFilters", "TEDS Custom Filters"), LOCTEXT("TedsFiltersTooltip", "Filter by custom TEDS queries"));
-		
-	for(TSharedPtr<FTedsOutlinerFilter>& Filter : CreationParams.Filters)
+	TSharedRef<FFilterCategory> CustomClassFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("CustomTypeFilters", "Custom Type Filters"), LOCTEXT("CustomTypeFiltersTooltip", "Filter by custom class types"));
+	for(UClass* Class : CreationParams.ClassFilters)
 	{
-		if (Filter)
+		SceneOutliner->AddFilterToFilterBar(MakeShared<FTedsOutlinerFilter>(Class, CustomClassFiltersCategory, AsShared()));
+	}
+	
+	TSharedRef<FFilterCategory> CustomFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("TedsFilters", "TEDS Custom Filters"), LOCTEXT("TedsFiltersTooltip", "Filter by custom TEDS queries"));
+		
+	for(FTedsFilterData& Filter : CreationParams.Filters)
+	{
+		if (!Filter.FilterCategory)
 		{
-			if (!Filter->GetCategory())
-			{
-				if(Filter->IsClassFilter())
-				{
-					Filter->SetCategory(CustomClassFiltersCategory);
-				}
-				else
-				{
-					Filter->SetCategory(CustomFiltersCategory);
-				}
-			}
-
-			Filter->SetSceneOutlinerImpl(AsShared());
-			if (Filter->IsInteractiveFilter())
-			{
-				SceneOutliner->AddFilterToFilterBar(Filter.ToSharedRef());
-			}
-			else
-			{
-				Filter->ActiveStateChanged(true);
-			}
+			Filter.FilterCategory = CustomFiltersCategory;
 		}
+		SceneOutliner->AddFilterToFilterBar(MakeShared<FTedsOutlinerFilter>(Filter, AsShared()));
 	}
 }
 
@@ -379,13 +364,6 @@ void FTedsOutlinerImpl::Init()
 		RegenerateColumns(CreationParams.ColumnDescription);
 		return false;
 	}));
-}
-
-void FTedsOutlinerImpl::FullRefresh() const
-{
-	FSceneOutlinerHierarchyChangedData EventData;
-	EventData.Type = FSceneOutlinerHierarchyChangedData::FullRefresh;
-	HierarchyChangedEvent.Broadcast(EventData);
 }
 
 void FTedsOutlinerImpl::OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows)
