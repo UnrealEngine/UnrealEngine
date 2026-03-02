@@ -457,6 +457,8 @@ void FCompilerManagerImpl::AddToQueue_AnyThread(TNotNull<UStateTree*> StateTree)
 	TObjectKey<UStateTree> StateTreeKey = StateTree;
 	DirtyAssets_AnyThread.AddUnique(StateTreeKey);
 
+	StateTree->bCompilationPending = true;
+
 	SendToBatchCompilationQueue_AnyThread();
 }
 
@@ -576,6 +578,8 @@ void FCompilerManagerImpl::CompileStateTree_AnyThread(TNotNull<UStateTree*> Stat
 
 	const uint32 NewHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
 	checkf(StateTree->LastCompiledEditorDataHash == 0, TEXT("The compilation has to reset the statetree data. Including the hash value."));
+
+	StateTree->bCompilationPending = false;
 
 	if (bCompilationResult)
 	{

@@ -606,6 +606,9 @@ private:
 	 * After a compilation (success or failure), the dirty status returns to none.
 	 */
 	EDirtyStatus EditorDataDirtyStatus = EDirtyStatus::None;
+
+	/** The asset compilation was requested. The asset is in the pending queue. */
+	bool bCompilationPending = false;
 #endif
 
 	/** True if any global task is a transition task. */

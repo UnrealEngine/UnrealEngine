@@ -57,8 +57,11 @@ FConstStructView UStateTree::GetDefaultGlobalParameters() const
 bool UStateTree::IsReadyToRun() const
 {
 #if WITH_EDITOR
-	// The asset can be in the compiler queue. Compile the asset sync.
-	const_cast<UStateTree*>(this)->CompileIfChanged();
+	if (bCompilationPending)
+	{
+		// The asset can be in the compiler queue. Compile the asset sync.
+		const_cast<UStateTree*>(this)->CompileIfChanged();
+	}
 #endif
 
 	// Valid tree must have at least one state and valid instance data.
