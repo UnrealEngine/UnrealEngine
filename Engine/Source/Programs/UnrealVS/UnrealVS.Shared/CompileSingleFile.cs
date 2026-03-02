@@ -159,7 +159,6 @@ namespace UnrealVS
 			string FileToCompile = DTE.ActiveDocument.FullName;
 			string FileToCompileExt = Path.GetExtension(FileToCompile);
 
-			string CompilingText;
 			List<string> ExtraArguments = new List<string>();
 
 			if (bPreProcessOnly)
@@ -181,8 +180,7 @@ namespace UnrealVS
 					return true;
 				}
 
-				CompilingText = FileToCompile;
-				ExtraArguments.Add($"-SingleFile=\"{FileToCompile}\"");
+				return ProjectBuilder.BuildSingleFile(StartupProject, FileToCompile, ExtraArguments, bProfile);
 			}
 			else
 			{
@@ -192,11 +190,8 @@ namespace UnrealVS
 					MessageBox.Show($"Can't find module for for {FileToCompile} to compile.", "Invalid Module", MessageBoxButtons.OK);
 					return true;
 				}
-				CompilingText = ModuleName;
-				ExtraArguments.Add($"-Module=\"{ModuleName}\"");
+				return ProjectBuilder.BuildModule(StartupProject, ModuleName, ExtraArguments, bProfile);
 			}
-
-			return ProjectBuilder.BuildProject(StartupProject, CompilingText, ExtraArguments, bProfile);
 		}
 	}
 }

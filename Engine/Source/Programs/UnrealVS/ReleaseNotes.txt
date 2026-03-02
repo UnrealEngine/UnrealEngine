@@ -1,3 +1,6 @@
+1.84.9.4
+* Adding UnrealVS.UBT options to build Modules from Solution Explorer folders.
+
 1.84.9.3
 * Addressing situations where "Compile and Profile Single File" didn't work correctly with Compile Score.
 * Disabling "Compile and Profile Single File" when Compile Score is not installed.

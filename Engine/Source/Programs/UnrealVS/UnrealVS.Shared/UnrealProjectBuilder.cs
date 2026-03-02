@@ -8,6 +8,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace UnrealVS
@@ -26,7 +28,38 @@ namespace UnrealVS
 			KillChildProcess();
 		}
 
-		public bool BuildProject(Project TargetProject, string SpecificTarget, List<string> ExtraArguments, bool bRunningCompileScore)
+		/// <summary>
+		/// Removes any -Target="..." arguments after the first one from the provided string.
+		/// </summary>
+		/// <param name="BuildCommandLine">Set of arguments to reduce</param>
+		/// <returns>New, reduced command line</returns>
+		private static string RemoveExtraTargets(string BuildCommandLine)
+		{
+			if (string.IsNullOrEmpty(BuildCommandLine))
+			{
+				return BuildCommandLine;
+			}
+
+			// Match: -Target="..."
+			MatchCollection TargetMatches = Regex.Matches(BuildCommandLine, @"\s*-Target=""[^""]*""", RegexOptions.IgnoreCase);
+			if (TargetMatches.Count <= 1)
+			{
+				// No multi-target, return as-is
+				return BuildCommandLine;
+			}
+
+			string NewCommandLine = BuildCommandLine;
+
+			// Remove every -Target="" after the first one. Iterate in reverse order to preserve the match indices.
+			foreach (Match TargetMatch in TargetMatches.Cast<Match>().Skip(1).Reverse())
+			{
+				NewCommandLine = NewCommandLine.Remove(TargetMatch.Index, TargetMatch.Length);
+			}
+
+			return NewCommandLine;
+		}
+
+		public bool BuildProject(Project TargetProject, string SpecificTarget, List<string> ExtraArguments, bool bProfiling, bool bSingleTarget = false)
 		{
 			ThreadHelper.ThrowIfNotOnUIThread();
 			DTE DTE = UnrealVSPackage.Instance.DTE;
@@ -131,7 +164,7 @@ namespace UnrealVS
 				}
 			}
 
-			if (bRunningCompileScore && !CompileScoreHelper.StartTrace())
+			if (bProfiling && !CompileScoreHelper.StartTrace())
 			{
 				return false;
 			}
@@ -142,9 +175,15 @@ namespace UnrealVS
 				BuildOutputPane.OutputStringThreadSafe($"1>  Compiling {SpecificTarget}{Environment.NewLine}");
 			}
 
+			string NMakeBuildCommandLine = ActiveNMakeTool.BuildCommandLine;
+			if (bSingleTarget)
+			{
+				NMakeBuildCommandLine = RemoveExtraTargets(NMakeBuildCommandLine);
+			}
+
 			string SolutionDir = Path.GetDirectoryName(UnrealVSPackage.Instance.SolutionFilepath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 			// Get the build command line and escape any environment variables that we use
-			string BuildCommandLine = ActiveVCConfiguration.Evaluate(ActiveNMakeTool.BuildCommandLine);
+			string BuildCommandLine = ActiveVCConfiguration.Evaluate(NMakeBuildCommandLine);
 			string UBTArgument = ActiveVCConfiguration.Evaluate(string.Join(" ", UBTArguments));
 			string WorkingDirectory = ActiveVCConfiguration.Evaluate("$(MSBuildProjectDirectory)");
 
@@ -163,7 +202,7 @@ namespace UnrealVS
 				// add an event handler to respond to the exit of the request
 				// and open the generated file if it exists.
 				ChildProcess.EnableRaisingEvents = true;
-				ChildProcess.Exited += new EventHandler((s, e) => UbtProcessExitHandler(PreprocessedFiles, AssemblyFiles, bRunningCompileScore));
+				ChildProcess.Exited += new EventHandler((s, e) => UbtProcessExitHandler(PreprocessedFiles, AssemblyFiles, bProfiling));
 			}
 
 			ChildProcess.Start();
@@ -171,6 +210,36 @@ namespace UnrealVS
 			ChildProcess.BeginErrorReadLine();
 
 			return true;
+		}
+
+		public bool BuildSingleFile(Project TargetProject, string FileToCompile, List<string> InExtraArguments, bool bProfiling)
+		{
+			ThreadHelper.ThrowIfNotOnUIThread();
+
+			List<string> ExtraArguments = new List<string>()
+			{
+				$"-SingleFile=\"{FileToCompile}\""
+			};
+			if (InExtraArguments != null && InExtraArguments.Count > 0)
+			{
+				ExtraArguments.AddRange(InExtraArguments);
+			}
+			return BuildProject(TargetProject, FileToCompile, ExtraArguments, bProfiling: bProfiling);
+		}
+
+		public bool BuildModule(Project TargetProject, string ModuleName, List<string> InExtraArguments, bool bProfiling)
+		{
+			ThreadHelper.ThrowIfNotOnUIThread();
+
+			List<string> ExtraArguments = new List<string>()
+			{
+				$"-Module=\"{ModuleName}\""
+			};
+			if (InExtraArguments != null && InExtraArguments.Count > 0)
+			{
+				ExtraArguments.AddRange(InExtraArguments);
+			}
+			return BuildProject(TargetProject, ModuleName, ExtraArguments, bProfiling: bProfiling, bSingleTarget: true);
 		}
 
 		void KillChildProcess()
@@ -187,9 +256,9 @@ namespace UnrealVS
 			}
 		}
 
-		private void UbtProcessExitHandler(IEnumerable<string> PreprocessedFiles, IEnumerable<string> AssemblyFiles, bool bRunningCompileScore)
+		private void UbtProcessExitHandler(IEnumerable<string> PreprocessedFiles, IEnumerable<string> AssemblyFiles, bool bProfiling)
 		{
-			if (bRunningCompileScore)
+			if (bProfiling)
 			{
 				ThreadHelper.JoinableTaskFactory.Run(async () =>
 				{

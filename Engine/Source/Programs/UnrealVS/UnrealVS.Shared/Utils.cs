@@ -13,7 +13,6 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Xml;
 
 namespace UnrealVS
@@ -78,19 +77,106 @@ namespace UnrealVS
 
 			try
 			{
-				UnrealVSPackage.Instance.SelectionManager.GetCurrentSelection(out HierarchyPtr, out uint ProjectItemId, out IVsMultiItemSelect MultiItemSelect, out SelectionContainerPtr);
-
+				UnrealVSPackage.Instance.SelectionManager.GetCurrentSelection(out HierarchyPtr, out uint ProjectItemId, out _, out SelectionContainerPtr);
 				if (HierarchyPtr == IntPtr.Zero)
 				{
 					return null;
 				}
 
-				if (!(Marshal.GetTypedObjectForIUnknown(HierarchyPtr, typeof(IVsHierarchy)) is IVsHierarchy SelectedHierarchy))
+				object SelectedHierarchyObj = Marshal.GetObjectForIUnknown(HierarchyPtr);
+				if (!(SelectedHierarchyObj is IVsHierarchy SelectedHierarchy))
 				{
 					return null;
 				}
 
 				return HierarchyObjectToProject(SelectedHierarchy);
+			}
+			finally
+			{
+				if (HierarchyPtr != IntPtr.Zero)
+				{
+					Marshal.Release(HierarchyPtr);
+				}
+				if (SelectionContainerPtr != IntPtr.Zero)
+				{
+					Marshal.Release(SelectionContainerPtr);
+				}
+			}
+		}
+
+		private static readonly string BuildModuleSuffix = ".Build.cs";
+
+		public static bool GetSelectedModule(out Project ModuleProject, out string ModuleName)
+		{
+			ThreadHelper.ThrowIfNotOnUIThread();
+
+			ModuleProject = null;
+			ModuleName = null;
+
+			IntPtr HierarchyPtr = IntPtr.Zero;
+			IntPtr SelectionContainerPtr = IntPtr.Zero;
+
+			try
+			{
+				UnrealVSPackage.Instance.SelectionManager.GetCurrentSelection(out HierarchyPtr, out uint ProjectItemId, out _, out SelectionContainerPtr);
+				if (HierarchyPtr == IntPtr.Zero)
+				{
+					return false;
+				}
+
+				object SelectedHierarchyObj = Marshal.GetObjectForIUnknown(HierarchyPtr);
+				if (!(SelectedHierarchyObj is IVsHierarchy SelectedHierarchy))
+				{
+					return false;
+				}
+
+				// Walk over the children and look for a .Build.cs file. If one exists, then this is a Module folder.
+				SelectedHierarchy.GetProperty(ProjectItemId, (int)__VSHPROPID.VSHPROPID_FirstChild, out object FirstChildIdObj);
+
+				uint GetItemID(object IdObject)
+				{
+					if (IdObject is null)
+					{
+						return VSConstants.VSITEMID_NIL;
+					}
+					if (IdObject is int IntId)
+					{
+						return (uint)IntId;
+					}
+					if (IdObject is uint UintId)
+					{
+						return UintId;
+					}
+					return VSConstants.VSITEMID_NIL;
+				}
+
+				if (FirstChildIdObj != null)
+				{
+					uint ChildObjectID = GetItemID(FirstChildIdObj);
+
+					while (ChildObjectID != VSConstants.VSITEMID_NIL)
+					{
+						SelectedHierarchy.GetProperty(ChildObjectID, (int)__VSHPROPID.VSHPROPID_Name, out object ObjectNameObj);
+
+						if (ObjectNameObj is string ObjectName && ObjectName.EndsWith(BuildModuleSuffix, StringComparison.InvariantCultureIgnoreCase))
+						{
+							SelectedHierarchy.GetProperty(ProjectItemId, (int)__VSHPROPID.VSHPROPID_ExtObject, out object ProjectObject);
+
+							if (ProjectObject is ProjectItem SelectedItem)
+							{
+								ModuleName = ObjectName.Substring(0, ObjectName.Length - BuildModuleSuffix.Length);
+								ModuleProject = SelectedItem.ContainingProject;
+								return true;
+							}
+						}
+
+						SelectedHierarchy.GetProperty(ChildObjectID, (int)__VSHPROPID.VSHPROPID_NextSibling, out object SiblingIdObj);
+
+						ChildObjectID = GetItemID(SiblingIdObj);
+					}
+				}
+
+				return false;
 			}
 			finally
 			{
