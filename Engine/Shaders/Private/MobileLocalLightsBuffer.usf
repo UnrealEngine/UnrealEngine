@@ -113,7 +113,7 @@ void Main(float4 SvPosition : SV_POSITION
 	float3 MergedLightL = float3(0,0,0);
 	float MergedSpecularScale = 0.f;
 	float MergedTotalWeight = 0;
-	MergeLocalLights(CulledLightsGridHeader, TranslatedWorldPosition, EyeIndex, true, MergedLightColor, MergedLightL, MergedSpecularScale, MergedTotalWeight);
+	MergeLocalLights(CulledLightsGridHeader, TranslatedWorldPosition, EyeIndex, true, MergedLightColor, MergedLightL, MergedSpecularScale, MergedTotalWeight, LIGHTING_CHANNEL_MASK);
 
 	if (MergedTotalWeight > 0)
 	{

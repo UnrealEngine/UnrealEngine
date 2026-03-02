@@ -331,7 +331,13 @@ float3 SubstrateMobileForwardLighting(
 					float3 MergedLightL = float3(0,0,0);
 					float MergedSpecularScale = 0.f;
 					float MergedTotalWeight = 0;
-					MergeLocalLights(CulledLightsGridHeader, MaterialParameters.WorldPosition_CamRelative, EyeIndex, false/*bSupportLightFunctions*/, MergedLightColor, MergedLightL, MergedSpecularScale, MergedTotalWeight, SubstrateBSDFContext.N);
+
+					uint LightingChannelMask = 0;
+					#if !MOBILE_DEFERRED_LIGHTING
+						LightingChannelMask = GetPrimitive_LightingChannelMask(MaterialParameters.PrimitiveId);
+					#endif
+
+					MergeLocalLights(CulledLightsGridHeader, MaterialParameters.WorldPosition_CamRelative, EyeIndex, false/*bSupportLightFunctions*/, MergedLightColor, MergedLightL, MergedSpecularScale, MergedTotalWeight, SubstrateBSDFContext.N, LightingChannelMask);
 
 					if (MergedTotalWeight > 0.f)
 					{

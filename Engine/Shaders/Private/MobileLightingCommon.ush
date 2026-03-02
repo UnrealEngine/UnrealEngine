@@ -687,6 +687,7 @@ void MergeLocalLights(const FCulledLightsGridHeader InLightGridHeader
 #if ENABLE_NDOTL_INTEGRATION
 	, inout float3 N
 #endif
+	, uint LightingChannelMask
 )
 {
 	MergedLightColor = uint3(0.f, 0.f , 0.f);
@@ -700,6 +701,14 @@ void MergeLocalLights(const FCulledLightsGridHeader InLightGridHeader
 	for (uint GridLightListIndex = 0; GridLightListIndex < NumLightsInGridCell; GridLightListIndex++)
 	{
 		const FLocalLightData LocalLight = GetLocalLightDataFromGrid(InLightGridHeader.DataStartIndex + GridLightListIndex, EyeIndex);
+
+#if !MOBILE_DEFERRED_LIGHTING
+		// Check lighting channels for mobile forward
+		if ((UnpackLightingChannelMask(LocalLight) & LightingChannelMask) == 0)
+		{
+			continue;
+		}
+#endif
 
 		// extra-early out since we know light grid is sloppy and all lights in list are radial (have a range)
 		// appears useless
