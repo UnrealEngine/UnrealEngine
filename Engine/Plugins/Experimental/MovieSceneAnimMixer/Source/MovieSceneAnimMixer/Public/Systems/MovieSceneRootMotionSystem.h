@@ -10,8 +10,10 @@
 #include "MovieSceneRootMotionSystem.generated.h"
 
 enum class EMovieSceneRootMotionDestination : uint8;
+enum class EMovieSceneRootMotionGapBehavior : uint8;
 
 class UMovieSceneAnimMixerSystem;
+class UMovieSceneRootMotionSection;
 class UMovieSceneRootMotionSystem;
 
 // Enum describing what space that root motion should be applied in.
@@ -29,9 +31,19 @@ enum class EMovieSceneRootMotionSpace : uint8
 UENUM()
 enum class EMovieSceneRootMotionTransformMode : uint8
 {
+	// Uses root motion exclusively from the asset as is
 	Asset,
+	// Adds on the offset field onto the root motion from the asset
 	Offset,
+	// Uses the offset field as the entire root motion, ignoring root motion from the asset
 	Override,
+	// Uses the accumulated offset from previous KeepState sections as a starting position.
+	// The section's own root motion plays on top of this accumulated transform.
+	AccumulatedOffset,
+	// Uses a bone-match-derived offset to position the section so a specific bone
+	// aligns with the underlying pose at the match time. Set automatically by the
+	// bone match dialog. Manual offsets are additive on top.
+	BoneMatch,
 };
 
 USTRUCT()
@@ -108,6 +120,11 @@ public:
 
 	bool bComponentSpaceRoot = false;
 	bool bActorTransformSet = false;
+
+	// Gap behavior fields
+	EMovieSceneRootMotionGapBehavior GapBehavior{};
+	FTransform CachedGapTransform = FTransform::Identity;
+	TWeakObjectPtr<UMovieSceneRootMotionSection> WeakRootMotionSection;
 };
 
 // Task that converts the root motion attribute on the top pose of the pose stack to world space by adding on the actor transformation, root base transform, and/or transform origin.
@@ -134,6 +151,10 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 		RootTransformOffset = 1 << 4,
 		/** Completely override the root transform with RootTransform */
 		RootTransformOverride = 1 << 5,
+		/** Pre-apply accumulated offset as starting position */
+		AccumulatedOffset = 1 << 6,
+		/** Apply bone-match-derived offset to align a specific bone with the underlying pose */
+		BoneMatchOffset = 1 << 7,
 	};
 
 	FAnimNextConvertRootMotionToWorldSpaceTask() = default;
@@ -151,8 +172,18 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 	FTransform TransformOrigin;
 	/** Origin around which to apply RootTransform when space conversion is RootTransformOffset. */
 	FVector RootOffsetOrigin;
+	/** Pre-transform for AccumulatedOffset mode - shifts animation origin to accumulated position */
+	FTransform AccumulatedTransform;
+	/** Initial root transform of this section evaluated in isolation at its start time.
+	 *  Used with AccumulatedOffset to compute the delta: Delta = Inv(InitialAnimRootTransform) * N_t */
+	FTransform InitialAnimRootTransform;
+	/** Bone-match-derived root offset. Applied as post-multiply in animation space
+	 *  so the matched bone aligns with the underlying pose at the match time. */
+	FTransform BoneMatchTransform;
 	/** Bitmask specifying the conversions to perform */
 	ESpaceConversions Conversions;
+	/** When set (bake only), the pre-conversion animation-space root is written here */
+	TSharedPtr<FTransform> CaptureAnimSpaceRoot;
 };
 ENUM_CLASS_FLAGS(FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions);
 
@@ -178,6 +209,29 @@ struct FAnimNextStoreRootTransformTask : public FAnimNextEvaluationTask
 	bool bRootComponentHasKeyedTransform = false;
 };
 
+
+// Task that sets the RootTransformAttribute on the top keyframe, creating it
+// if it doesn't exist. Used for gap behavior (PersistPreviousTransform) where
+// we need to inject a cached world-space transform into an empty or
+// non-root-motion pose. Unlike FAnimNextConvertRootMotionToWorldSpaceTask,
+// this doesn't require an existing attribute and performs no space conversion
+// (the gap transform is already in the correct post-conversion space from the
+// trajectory cache).
+USTRUCT()
+struct FAnimNextSetRootTransformAttributeTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextSetRootTransformAttributeTask)
+
+	FAnimNextSetRootTransformAttributeTask() = default;
+
+	static FAnimNextSetRootTransformAttributeTask Make(const FTransform& InTransform);
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	FTransform Transform;
+};
 
 // Takes in evaluation tasks on mixers.
 // Mixes just the root motion attributes.

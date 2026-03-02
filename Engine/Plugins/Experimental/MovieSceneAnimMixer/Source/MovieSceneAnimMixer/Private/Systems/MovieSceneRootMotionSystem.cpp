@@ -4,6 +4,7 @@
 
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/IMovieSceneTaskScheduler.h"
+#include "EntitySystem/MovieSceneBoundObjectInstantiator.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "MovieSceneRootMotionSection.h"
 
@@ -33,6 +34,7 @@
 #include "PreAnimatedState/MovieScenePreAnimatedComponentTransformStorage.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogatedPropertyInstantiator.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
+#include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "Misc/ScopeRWLock.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -48,16 +50,31 @@ namespace UE::MovieScene
 {
 	struct FGatherRootDestinations
 	{
-		static void ForEachEntity(
+		UMovieSceneAnimMixerSystem* AnimMixer;
+
+		FGatherRootDestinations(UMovieSceneAnimMixerSystem* InAnimMixer)
+			: AnimMixer(InAnimMixer)
+		{}
+
+		void ForEachEntity(
+			FObjectKey BoundObjectKey,
 			uint8 ByteResult,
 			EMovieSceneRootMotionDestination& OutRootDestination,
-			TSharedPtr<FMovieSceneMixerRootMotionComponentData>& RootMotion
-			)
+			TSharedPtr<FMovieSceneMixerRootMotionComponentData>& OutRootMotion
+			) const
 		{
 			OutRootDestination = (EMovieSceneRootMotionDestination)(ByteResult);
-			if (ensure(RootMotion))
+
+			// Fall back to the mixer system's root motion map if the entity's
+			// component is null (can happen with default-constructed child entities).
+			if (!OutRootMotion)
 			{
-				RootMotion->RootDestination = OutRootDestination;
+				OutRootMotion = AnimMixer->FindRootMotion(BoundObjectKey);
+			}
+
+			if (OutRootMotion)
+			{
+				OutRootMotion->RootDestination = OutRootDestination;
 			}
 		}
 	};
@@ -299,41 +316,62 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 		? RootTransform
 		: RootMotionAttribute->Value;
 
-	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
-	if (RootMotionData)
+	if (CaptureAnimSpaceRoot)
 	{
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::ComponentToActorRotation))
+		*CaptureAnimSpaceRoot = RelativeTransform;
+	}
+
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
+
+	// AccumulatedOffset: compute the animation-space delta from the section's
+	// initial root transform and re-base it onto the accumulated position.
+	// Runs first while RelativeTransform is still in raw animation space.
+	if (EnumHasAnyFlags(Conversions, ESpaceConversions::AccumulatedOffset))
+	{
+		FTransform Delta = InitialAnimRootTransform.Inverse() * RelativeTransform;
+		RelativeTransform = Delta * AccumulatedTransform;
+	}
+	else
+	{
+		if (RootMotionData)
 		{
-			TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
-			if (InverseMeshToActorRotation.IsSet())
+			if (EnumHasAnyFlags(Conversions, ESpaceConversions::ComponentToActorRotation))
 			{
-				RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
+				TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
+				if (InverseMeshToActorRotation.IsSet())
+				{
+					RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
+				}
 			}
 		}
-	}
 
-	// Apply root transform offsets if necessary
-	if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
-	{
-		// Multiply by the inverse of the root origin to get the root motion relative to the origin
-		RelativeTransform *= FTransform(-RootOffsetOrigin);
-		RelativeTransform = RelativeTransform * RootTransform;
-		// Put the transform back in component space
-		RelativeTransform *= FTransform(RootOffsetOrigin);
-	}
+		// Apply bone match offset in animation space before world conversion.
+		// Shifts the root motion so the matched bone aligns with the underlying pose.
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
+		{
+			RelativeTransform = RelativeTransform * BoneMatchTransform;
+		}
 
-	if (RootMotionData)
-	{
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
+		{
+			// Pivot the offset around the bone-matched root position when active,
+			// otherwise around the configured RootOffsetOrigin.
+			FVector Pivot = EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset)
+				? RelativeTransform.GetTranslation()
+				: RootOffsetOrigin;
+			RelativeTransform *= FTransform(-Pivot);
+			RelativeTransform = RelativeTransform * RootTransform;
+			RelativeTransform *= FTransform(Pivot);
+		}
+
+		if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
 		{
 			RelativeTransform *= RootMotionData->ActorTransform;
 		}
-	}
-
-	// Doesn't really make sense to mix both AnimationToWorld & TransformOriginToWorld
-	if (EnumHasAnyFlags(Conversions, ESpaceConversions::TransformOriginToWorld))
-	{
-		RelativeTransform *= TransformOrigin;
+		else if (EnumHasAnyFlags(Conversions, ESpaceConversions::TransformOriginToWorld))
+		{
+			RelativeTransform *= TransformOrigin;
+		}
 	}
 
 	if (EnumHasAnyFlags(Conversions, ESpaceConversions::WorldSpaceComponentTransformCompensation) && RootMotionData)
@@ -507,6 +545,37 @@ void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	}
 }
 
+FAnimNextSetRootTransformAttributeTask FAnimNextSetRootTransformAttributeTask::Make(const FTransform& InTransform)
+{
+	FAnimNextSetRootTransformAttributeTask Task;
+	Task.Transform = InTransform;
+	return Task;
+}
+
+void FAnimNextSetRootTransformAttributeTask::Execute(UE::UAF::FEvaluationVM& VM) const
+{
+	using namespace UE::UAF;
+	using namespace UE::MovieScene;
+
+	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
+	{
+		return;
+	}
+
+	TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValueMutable<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0);
+	if (!Keyframe || !Keyframe->IsValid())
+	{
+		return;
+	}
+
+	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+
+	// FindOrAdd creates the attribute if it doesn't already exist on the pose
+	FTransformAnimationAttribute* RootMotionAttribute =
+		(*Keyframe)->Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+	RootMotionAttribute->Value = Transform;
+}
+
 UMovieSceneRootMotionSystem::UMovieSceneRootMotionSystem(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
 {
@@ -523,6 +592,10 @@ UMovieSceneRootMotionSystem::UMovieSceneRootMotionSystem(const FObjectInitialize
 	{
 		// This must be run before the anim mixer to ensure that the anim mixer sets up its program correctly with root motion
 		DefineImplicitPrerequisite(GetClass(), UMovieSceneAnimMixerSystem::StaticClass());
+
+		// Must run after bound object instantiation so that bound child entities
+		// (which carry RootDestination + MixerRootMotion) exist when we process them
+		DefineImplicitPrerequisite(UMovieSceneGenericBoundObjectInstantiator::StaticClass(), GetClass());
 
 		DefineImplicitPrerequisite(UByteChannelEvaluatorSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UDoubleChannelEvaluatorSystem::StaticClass(), GetClass());
@@ -579,6 +652,8 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 		.Read(BuiltInComponents->RootInstanceHandle)
 		.Read(BuiltInComponents->BoundObjectKey)
 		.Read(BuiltInComponents->BoundObject)
+		.ReadOptional(AnimMixerComponents->GapBehavior)
+		.ReadOptional(AnimMixerComponents->EntityOwner)
 		.Write(AnimMixerComponents->Target)
 		.Write(AnimMixerComponents->MixerRootMotion)
 		.FilterAll({ AnimMixerComponents->RootDestination, BuiltInComponents->Tags.NeedsLink })
@@ -589,6 +664,8 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 				TRead<FRootInstanceHandle> RootInstanceHandles,
 				TRead<FObjectKey> BoundObjectKeys,
 				TRead<UObject*> BoundObjects,
+				TReadOptional<EMovieSceneRootMotionGapBehavior> GapBehaviors,
+				TReadOptional<FObjectKey> EntityOwners,
 				TWrite<TInstancedStruct<FMovieSceneMixedAnimationTarget>> OutTargets,
 				TWrite<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> OutRootMotions)
 			{
@@ -663,6 +740,17 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 
 					USceneComponent* Target = Cast<USceneComponent>(BoundObjectKey.ResolveObjectPtr());
 					OutRootMotion->OriginalBoundObject = Target;
+
+					// Store gap behavior data from the root motion section entity
+					if (GapBehaviors.IsValid())
+					{
+						OutRootMotion->GapBehavior = GapBehaviors[Index];
+					}
+					if (EntityOwners.IsValid())
+					{
+						UMovieSceneRootMotionSection* Section = Cast<UMovieSceneRootMotionSection>(EntityOwners[Index].ResolveObjectPtr());
+						OutRootMotion->WeakRootMotionSection = Section;
+					}
 				}
 			}
 		);
@@ -710,11 +798,12 @@ void UMovieSceneRootMotionSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnt
 
 	// Gather root destination results
 	FTaskID GatherRootDestinationTask = FEntityTaskBuilder()
+	.Read(BuiltInComponents->BoundObjectKey)
 	.Read(BuiltInComponents->ByteResult)
 	.Write(AnimMixerComponents->RootDestination)
 	.Write(AnimMixerComponents->MixerRootMotion)
 	.FilterNone({ BuiltInComponents->Tags.Ignored })
-	.Schedule_PerEntity<FGatherRootDestinations>(&Linker->EntityManager, TaskScheduler);
+	.Schedule_PerEntity<FGatherRootDestinations>(&Linker->EntityManager, TaskScheduler, AnimMixer);
 
 	// Reset root motion data and gather current component/actor transforms
 	FTaskParams InitialzeParams(TEXT("Initialize Root Motion"));

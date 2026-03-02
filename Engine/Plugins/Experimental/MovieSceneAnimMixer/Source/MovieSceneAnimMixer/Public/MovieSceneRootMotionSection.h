@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Channels/MovieSceneByteChannel.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
+#include "EntitySystem/MovieSceneEntityIDs.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionSection.generated.h"
@@ -34,7 +35,11 @@ enum class EMovieSceneRootMotionGapBehavior : uint8
 	PersistPreviousTransform
 };
 
-/** Cached accumulated offset from sections with KeepState enabled */
+/** Cached accumulated offset from sections with KeepState enabled.
+ *  For non-AccumulatedOffset sections, AccumulatedOffset holds world-space
+ *  and AnimSpaceAccumulatedOffset holds animation-space. For AccumulatedOffset
+ *  sections, both fields hold animation-space values because the world
+ *  conversion is applied at runtime by the conversion task. */
 USTRUCT()
 struct FRootMotionAccumulatedOffset
 {
@@ -44,9 +49,13 @@ struct FRootMotionAccumulatedOffset
 	UPROPERTY()
 	FFrameNumber StartFrame;
 
-	/** The accumulated transform offset at this point */
+	/** The accumulated transform offset at this point (world space) */
 	UPROPERTY()
 	FTransform AccumulatedOffset = FTransform::Identity;
+
+	/** The accumulated transform offset in animation space (pre-world conversion) */
+	UPROPERTY()
+	FTransform AnimSpaceAccumulatedOffset = FTransform::Identity;
 
 	/** Weight of this offset for blending */
 	UPROPERTY()
@@ -81,11 +90,20 @@ public:
 	virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 	virtual bool PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder) override;
 
-	/** Get the accumulated offset at a given time*/
+	/** Get the accumulated offset at a given time (world space) */
 	MOVIESCENEANIMMIXER_API FTransform GetAccumulatedOffsetAt(FFrameTime Time) const;
 
-	/** Rebuild the accumulated offset cache when sections change. */
-	MOVIESCENEANIMMIXER_API void RebuildAccumulatedOffsetCache() const;
+	/** Get the accumulated offset at a given time in animation space (pre-world conversion) */
+	MOVIESCENEANIMMIXER_API FTransform GetAnimSpaceAccumulatedOffsetAt(FFrameTime Time) const;
+
+	/** Rebuild the accumulated offset cache using isolated bake evaluations.*/
+	MOVIESCENEANIMMIXER_API void RebuildAccumulatedOffsetCache(
+		class UMovieSceneEntitySystemLinker* Linker,
+		UE::MovieScene::FInstanceHandle InstanceHandle,
+		class UMovieSceneAnimationMixerTrack* MixerTrack);
+
+	void InvalidateAccumulatedOffsetCache() { bAccumulatedOffsetCacheDirty = true; }
+	bool IsAccumulatedOffsetCacheDirty() const { return bAccumulatedOffsetCacheDirty; }
 
 public:
 
@@ -93,9 +111,12 @@ public:
 	UPROPERTY(EditAnywhere, Category="Root Motion")
 	EMovieSceneRootMotionGapBehavior GapBehavior = EMovieSceneRootMotionGapBehavior::ResetToOrigin;
 
-	/** Cached accumulated offsets from sections with KeepState enabled. Mutable for lazy rebuilding. */
-	UPROPERTY(Transient)
-	mutable TArray<FRootMotionAccumulatedOffset> AccumulatedOffsetCache;
+	/** Cached accumulated offsets from sections with KeepState enabled. Serialized so
+	 *  the correct values are available at runtime without needing to rebuild. */
+	UPROPERTY()
+	TArray<FRootMotionAccumulatedOffset> AccumulatedOffsetCache;
+
+	bool bAccumulatedOffsetCacheDirty = false;
 
 private:
 

@@ -8,6 +8,7 @@
 #include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Decorations/IMovieSceneSectionDecoration.h"
 #include "EntitySystem/IMovieSceneEntityDecorator.h"
+#include "EntitySystem/MovieSceneEntityIDs.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneAnimationMixerItemInterface.h"
@@ -15,11 +16,19 @@
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "MovieSceneTrack.h"
+#include "MovieSceneBoneMatchChannel.h"
 #include "MovieSceneAnimationMixerTrack.generated.h"
 
 class UMovieSceneAnimationMixerLayer;
 class UMovieSceneAnimTransitionSectionBase;
 class UMovieSceneAnimCrossfadeTransitionSection;
+
+UENUM()
+enum class EMovieSceneRootMotionKeepState : uint8
+{
+	DontKeep,
+	KeepState
+};
 
 USTRUCT()
 struct FMovieSceneByteChannelDefaultOnly : public FMovieSceneByteChannel
@@ -115,51 +124,48 @@ public:
 	UPROPERTY()
 	FMovieSceneByteChannelDefaultOnly TransformMode;
 
-	// Bone Matching Configuration
+	// Bone Matching
 
-	/** Name of the bone to match transforms to */
-	UPROPERTY(EditAnywhere, Category="Bone Matching")
-	FName MatchBoneName;
+	UPROPERTY()
+	FMovieSceneBoneMatchChannel BoneMatchChannel;
 
-	/** Whether to match with the previous section's end transform */
-	UPROPERTY(EditAnywhere, Category="Bone Matching")
-	bool bMatchWithPrevious = true;
+	// Read the first key from the channel, or return a default (invalid) match
+	FMovieSceneBoneMatchData GetBoneMatchData() const
+	{
+		TMovieSceneChannelData<const FMovieSceneBoneMatchData> Data = BoneMatchChannel.GetData();
+		TArrayView<const FMovieSceneBoneMatchData> Values = Data.GetValues();
+		return Values.Num() > 0 ? Values[0] : FMovieSceneBoneMatchData();
+	}
 
-	/** Whether to match translation */
-	UPROPERTY(EditAnywhere, Category="Bone Matching")
-	bool bMatchTranslation = true;
-
-	/** Whether to include Z height when matching translation */
-	UPROPERTY(EditAnywhere, Category="Bone Matching", meta=(EditCondition="bMatchTranslation"))
-	bool bMatchIncludeZHeight = false;
-
-	/** Whether to match rotation yaw */
-	UPROPERTY(EditAnywhere, Category="Bone Matching")
-	bool bMatchRotationYaw = true;
-
-	/** Whether to match rotation pitch */
-	UPROPERTY(EditAnywhere, Category="Bone Matching")
-	bool bMatchRotationPitch = false;
-
-	/** Whether to match rotation roll */
-	UPROPERTY(EditAnywhere, Category="Bone Matching")
-	bool bMatchRotationRoll = false;
-
-	/** Computed location offset from bone matching (read-only) */
-	UPROPERTY(VisibleAnywhere, Category="Bone Matching")
-	FVector MatchedLocationOffset = FVector::ZeroVector;
-
-	/** Computed rotation offset from bone matching (read-only) */
-	UPROPERTY(VisibleAnywhere, Category="Bone Matching")
-	FRotator MatchedRotationOffset = FRotator::ZeroRotator;
+	bool HasBoneMatch() const
+	{
+		return BoneMatchChannel.GetNumKeys() > 0;
+	}
 
 	// Keep State
 
-	/** If true, the transform offset persists after this section ends (for use with gap behavior) */
-	UPROPERTY(EditAnywhere, Category="Root Motion")
-	bool bKeepStateAfterSectionEnds = false;
+	UPROPERTY()
+	FMovieSceneByteChannelDefaultOnly KeepStateChannel;
+
+	bool GetKeepStateAfterSectionEnds() const
+	{
+		return KeepStateChannel.GetDefault().Get((uint8)EMovieSceneRootMotionKeepState::DontKeep)
+			== (uint8)EMovieSceneRootMotionKeepState::KeepState;
+	}
+
+	// Cached initial root transform at the section's start time, computed via
+	// isolated bake evaluation. Used by AccumulatedOffset mode to compute the
+	// delta from the animation's starting position.
+	UPROPERTY()
+	FTransform InitialRootTransform = FTransform::Identity;
+
+	UPROPERTY()
+	bool bInitialRootTransformValid = false;
 };
 
+// Returns true if setting TargetSection to reference CandidateSection
+// would create a bone match dependency cycle
+MOVIESCENEANIMMIXER_API bool WouldCreateBoneMatchCycle(UMovieSceneSection* CandidateSection, UMovieSceneSection* TargetSection);
 
 /**
  *
@@ -191,10 +197,24 @@ public:
 	MOVIESCENEANIMMIXER_API virtual void AddSectionWithAutoRow(UMovieSceneSection* Section) override;
 	MOVIESCENEANIMMIXER_API virtual int32 ComputeNextAvailableRowIndex() const override;
 
+	// Invalidate the accumulated offset cache on the root motion section.
+	// Call whenever sections change (add/remove/move) to mark the cache for rebuild.
+	MOVIESCENEANIMMIXER_API void InvalidateAccumulatedOffsetCache();
+
+	MOVIESCENEANIMMIXER_API bool HasDirtyAccumulatedOffsetCache() const;
+
+	// Rebuild the accumulated offset cache on the root motion section if dirty.
+	// Must be called from outside the ECS evaluation pipeline — the rebuild uses
+	// isolated bake evaluations that re-enter the ECS.
+	MOVIESCENEANIMMIXER_API void RebuildDirtyAccumulatedOffsetCache(
+		class UMovieSceneEntitySystemLinker* Linker,
+		UE::MovieScene::FInstanceHandle InstanceHandle);
+
 #if WITH_EDITORONLY_DATA
 	virtual FText GetTrackRowDisplayName(int32 RowIndex) const override;
 	virtual FText GetDefaultDisplayName() const override;
 	virtual bool CanRename() const override;
+
 #endif
 
 	MOVIESCENEANIMMIXER_API virtual UMovieSceneTrack* AddChildTrack(FGuid ObjectBinding, TSubclassOf<UMovieSceneTrack> TrackClass, int32 RowIndex) override;

@@ -1,0 +1,105 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ISequencerDecorationEditor.h"
+#include "ISequencerSection.h"
+#include "Channels/MovieSceneChannel.h"
+#include "UObject/WeakObjectPtr.h"
+
+class UMovieSceneRootMotionSettingsDecoration;
+struct FMovieSceneBoneMatchData;
+
+namespace UE::Sequencer
+{
+
+// Decoration editor for UMovieSceneRootMotionSettingsDecoration.
+// Provides the "Root Transform" right-click context menu with transform mode
+// selection, re-center, and bone matching.
+class FRootMotionSettingsDecorationEditor : public ISequencerDecorationEditor
+{
+public:
+	virtual UClass* GetDecorationClass() const override;
+
+	virtual void OnSectionInterfaceCreated(
+		UMovieSceneSection& Section,
+		UObject& Decoration,
+		TWeakPtr<ISequencer> Sequencer) override;
+
+	virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
+		UMovieSceneSection& Section,
+		UObject& Decoration,
+		const FGuid& ObjectBinding,
+		TWeakPtr<ISequencer> Sequencer) override;
+
+	virtual TSharedPtr<SWidget> CreateKeyEditor(
+		UObject& Decoration,
+		UMovieSceneSection& Section,
+		FMovieSceneChannelHandle ChannelHandle,
+		TWeakPtr<ISequencer> Sequencer,
+		const FGuid& ObjectBindingID) override;
+
+	virtual TSharedPtr<SWidget> CreateKeyFrameWidget(
+		UObject& Decoration,
+		UMovieSceneSection& Section,
+		FMovieSceneChannelHandle ChannelHandle,
+		TWeakPtr<ISequencer> Sequencer,
+		const FGuid& ObjectBindingID,
+		TSharedPtr<UE::Sequencer::FViewModel> ChannelGroupModel) override;
+
+	// Unsubscribe from all tracked bone match channel events. Call during module shutdown.
+	void UnsubscribeAll();
+
+private:
+	void PopulateRootTransformMenu(
+		FMenuBuilder& MenuBuilder,
+		TWeakObjectPtr<UMovieSceneSection> Section,
+		TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration> Settings,
+		FGuid ObjectBinding,
+		TWeakPtr<ISequencer> Sequencer);
+
+	void RecenterRootTransform(
+		UMovieSceneSection* Section,
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		TWeakPtr<ISequencer> Sequencer);
+
+	void OpenBoneMatchDialog(
+		UMovieSceneSection* Section,
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		FGuid ObjectBinding,
+		TWeakPtr<ISequencer> Sequencer);
+
+	void OnBoneMatchAccepted(
+		const FMovieSceneBoneMatchData& MatchSettings,
+		UMovieSceneSection* Section,
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		TWeakPtr<ISequencer> Sequencer);
+
+	void RematchBone(
+		UMovieSceneSection* Section,
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		TWeakPtr<ISequencer> Sequencer);
+
+	void ClearBoneMatch(
+		UMovieSceneSection* Section,
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		TWeakPtr<ISequencer> Sequencer);
+
+	// Bone match channel event handlers
+	void HandleBoneMatchKeyMoved(FMovieSceneChannel* Channel, const TArray<FKeyMoveEventItem>& Items);
+	void HandleBoneMatchKeyDeleted(FMovieSceneChannel* Channel, const TArray<FKeyAddOrDeleteEventItem>& Items);
+
+	struct FTrackedSectionInfo
+	{
+		TWeakObjectPtr<UMovieSceneSection> Section;
+		TWeakPtr<ISequencer> Sequencer;
+	};
+
+	// Find the tracked entry whose decoration's BoneMatchChannel matches the
+	// event channel. Returns the info and sets OutDecoration to the live decoration.
+	FTrackedSectionInfo* FindTrackedInfoForChannel(FMovieSceneChannel* Channel, UMovieSceneRootMotionSettingsDecoration*& OutDecoration);
+
+	TMap<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>, FTrackedSectionInfo> TrackedDecorations;
+};
+
+} // namespace UE::Sequencer

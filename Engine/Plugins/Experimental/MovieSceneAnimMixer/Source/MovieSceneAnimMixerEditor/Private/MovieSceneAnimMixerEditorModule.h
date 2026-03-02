@@ -14,6 +14,7 @@ class FAnimNextInjectionTargetMenuProvider;
 namespace UE::Sequencer
 {
 	class FRootMotionTargetDecorationEditor;
+	class FRootMotionSettingsDecorationEditor;
 }
 
 namespace UE::MovieScene
@@ -40,6 +41,7 @@ namespace UE::MovieScene
 
 		// Decoration editors
 		TUniquePtr<UE::Sequencer::FRootMotionTargetDecorationEditor> RootMotionTargetDecorationEditor;
+		TUniquePtr<UE::Sequencer::FRootMotionSettingsDecorationEditor> RootMotionSettingsDecorationEditor;
 	};
 }
 

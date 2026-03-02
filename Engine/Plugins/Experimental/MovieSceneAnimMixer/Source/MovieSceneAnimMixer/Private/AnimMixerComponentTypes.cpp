@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimMixerComponentTypes.h"
+#include "MovieSceneAnimationMixerTrack.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneComponentRegistry.h"
 #include "EntitySystem/MovieSceneEntityFactoryTemplates.h"
@@ -49,6 +50,8 @@ namespace UE::MovieScene
 		ComponentRegistry->NewComponentType(&RootDestination, TEXT("Root Destination"));
 		ComponentRegistry->NewComponentType(&MixerLayer, TEXT("Mixer Layer"));
 		ComponentRegistry->NewComponentType(&MirrorTable, TEXT("Mirror Table"));
+		ComponentRegistry->NewComponentType(&BoneMatchTransform, TEXT("Bone Match Transform"));
+		ComponentRegistry->NewComponentType(&GapBehavior, TEXT("Gap Behavior"));
 		ComponentRegistry->NewComponentType(&EntityOwner, TEXT("Entity Owner"));
 
 
@@ -65,7 +68,9 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerRootMotion);
 		ComponentRegistry->Factories.DuplicateChildComponent(RootDestination);
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerLayer);
+		ComponentRegistry->Factories.DuplicateChildComponent(GapBehavior);
 		ComponentRegistry->Factories.DuplicateChildComponent(EntityOwner);
+		ComponentRegistry->Factories.DuplicateChildComponent(BoneMatchTransform);
 
 		ComponentRegistry->Factories.DuplicateChildComponent(MirrorTable);
 		

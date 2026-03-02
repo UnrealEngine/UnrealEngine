@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IKeyArea.h"
+#include "ISequencerDecorationEditor.h"
 #include "ISequencerModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/SNullWidget.h"
@@ -298,9 +299,22 @@ TSharedRef<SWidget> IKeyArea::CreateKeyEditor(TWeakPtr<ISequencer> Sequencer, co
 	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 	if (EditorInterface && OwningSection && MetaData)
 	{
+		// Let decoration editors customize key editors for their channels
+		UObject* OwningObject = MetaData->WeakOwningObject.Get();
+		if (OwningObject && OwningObject != OwningSection)
+		{
+			if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(OwningObject->GetClass()))
+			{
+				if (TSharedPtr<SWidget> CustomEditor = DecorationEditor->CreateKeyEditor(*OwningObject, *OwningSection, ChannelHandle, Sequencer, ObjectBindingID))
+				{
+					return CustomEditor.ToSharedRef();
+				}
+			}
+		}
+
 		FCreateKeyEditorParams Params{
 			OwningSection,
-			MetaData->WeakOwningObject.Get(),
+			OwningObject,
 			Sequencer.Pin().ToSharedRef(),
 			ObjectBindingID,
 			PropertyBindingsPtr

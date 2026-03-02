@@ -520,6 +520,11 @@ void FMovieSceneEntitySystemRunner::FlushOutstanding(double BudgetMs, UE::MovieS
 		return;
 	}
 
+	// Fire PreFlush before any phases run, allowing systems to perform
+	// work that must happen outside the ECS pipeline (e.g. rebuilding
+	// caches that require re-entrant evaluation).
+	Linker->Events.PreFlush.Broadcast(Linker);
+
 	SCOPE_CYCLE_COUNTER(MovieSceneEval_RunnerFlush);
 
 	// We need to run the system from the game thread so we know we can fire events and callbacks from here.

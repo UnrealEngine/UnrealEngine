@@ -3,27 +3,31 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Channels/MovieSceneChannelHandle.h"
 #include "Features/IModularFeatures.h"
 
+class FMenuBuilder;
+class ISequencer;
 class ISequencerSection;
+class SWidget;
 class UMovieSceneSection;
 class UMovieSceneTrack;
 
+namespace UE::Sequencer { class FViewModel; }
+
 /**
- * Interface for decoration editors that can create section interfaces for decorations
- * that provide their own sections (via IMovieSceneSectionProviderDecoration).
+ * Editor-side counterpart for section decorations, registered via modular features.
  *
- * Decorations are generic and can be added to any track type, so the parent track's
- * track editor cannot know how to create section interfaces for decoration-provided sections.
- * Instead, each decoration that provides sections should have a corresponding decoration editor
- * registered via modular features.
+ * Decoration editors can create section interfaces for decorations that provide their own
+ * sections (via IMovieSceneSectionProviderDecoration), add entries to section context menus,
+ * and provide custom key editor and keyframe widgets for decoration channels.
  *
  * Example registration in an editor module's StartupModule():
  *
  * class FMyDecorationEditor : public ISequencerDecorationEditor
  * {
  *     virtual UClass* GetDecorationClass() const override { return UMyDecoration::StaticClass(); }
- *     virtual TSharedRef<ISequencerSection> MakeSectionInterface(...) override { return MakeShared<FMySectionInterface>(...); }
+ *     virtual TSharedPtr<ISequencerSection> MakeSectionInterface(...) override { return MakeShared<FMySectionInterface>(...); }
  * };
  *
  * IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), MyDecorationEditorPtr);
@@ -43,10 +47,56 @@ public:
 	 * Create a section interface for a section provided by this decoration.
 	 * The section interface is used for displaying/editing the section in Sequencer.
 	 */
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface(
+	virtual TSharedPtr<ISequencerSection> MakeSectionInterface(
 		UMovieSceneSection& Section,
 		UMovieSceneTrack& OwningTrack,
-		FGuid ObjectBinding) = 0;
+		FGuid ObjectBinding) { return nullptr; }
+
+	/**
+	 * Add entries to the section's right-click context menu on behalf of this decoration.
+	 * Called for each decoration on the section that has a registered editor.
+	 */
+	virtual void BuildSectionContextMenu(
+		FMenuBuilder& MenuBuilder,
+		UMovieSceneSection& Section,
+		UObject& Decoration,
+		const FGuid& ObjectBinding,
+		TWeakPtr<ISequencer> Sequencer) {}
+
+	/**
+	 * Optionally create a custom key editor widget for one of this decoration's channels.
+	 * Return nullptr to use the standard channel editor.
+	 */
+	virtual TSharedPtr<SWidget> CreateKeyEditor(
+		UObject& Decoration,
+		UMovieSceneSection& Section,
+		FMovieSceneChannelHandle ChannelHandle,
+		TWeakPtr<ISequencer> Sequencer,
+		const FGuid& ObjectBindingID) { return nullptr; }
+
+	/**
+	 * Called when a section model is first created for a section that has this decoration.
+	 * Override to set up per-section subscriptions (e.g., channel key events).
+	 */
+	virtual void OnSectionInterfaceCreated(
+		UMovieSceneSection& Section,
+		UObject& Decoration,
+		TWeakPtr<ISequencer> Sequencer) {}
+
+	/**
+	 * Optionally create a custom widget for the KeyFrame outliner column
+	 * (the "add key" button) for one of this decoration's channels.
+	 * The ChannelGroupModel is the outliner view model for the channel group -
+	 * pass it to SKeyNavigationButtons to get correct row hover behavior.
+	 * Return nullptr to use the standard add-key button.
+	 */
+	virtual TSharedPtr<SWidget> CreateKeyFrameWidget(
+		UObject& Decoration,
+		UMovieSceneSection& Section,
+		FMovieSceneChannelHandle ChannelHandle,
+		TWeakPtr<ISequencer> Sequencer,
+		const FGuid& ObjectBindingID,
+		TSharedPtr<UE::Sequencer::FViewModel> ChannelGroupModel) { return nullptr; }
 
 	/**
 	 * Get the modular feature name for decoration editors.

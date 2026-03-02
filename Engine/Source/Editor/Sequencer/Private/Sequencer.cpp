@@ -2524,6 +2524,15 @@ void FSequencer::TransformSelection(FFrameTime InDeltaTime, float InScale)
 		Pair.Key->SetRange(Pair.Value);
 	}
 
+	// Notify tracks that sections moved so they can update dependent state
+	for (TTuple<UMovieSceneSection*, TRange<FFrameNumber>>& Pair : SectionToNewBounds)
+	{
+		if (UMovieSceneTrack* Track = Pair.Key->GetTypedOuter<UMovieSceneTrack>())
+		{
+			Track->OnSectionMoved(*Pair.Key, FMovieSceneSectionMovedParams(EPropertyChangeType::ValueSet));
+		}
+	}
+
 	if (bAnythingChanged)
 	{
 		NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::TrackValueChanged );

@@ -1023,6 +1023,11 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 			);
 	};
 
+	if (!ShouldShowLegacyBoneMatching())
+	{
+		return;
+	}
+
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("MotionBlendingOptions", "Motion Blending Options"));
 	{
 		MenuBuilder.AddSubMenu(

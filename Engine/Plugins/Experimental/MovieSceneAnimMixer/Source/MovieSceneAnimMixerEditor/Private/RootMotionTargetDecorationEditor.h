@@ -42,7 +42,7 @@ class FRootMotionTargetDecorationEditor : public ISequencerDecorationEditor
 {
 public:
 	virtual UClass* GetDecorationClass() const override;
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface(
+	virtual TSharedPtr<ISequencerSection> MakeSectionInterface(
 		UMovieSceneSection& Section,
 		UMovieSceneTrack& OwningTrack,
 		FGuid ObjectBinding) override;

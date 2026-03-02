@@ -13,6 +13,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "MovieSceneAnimMixerSystem.generated.h"
 
+class UMovieSceneAnimationMixerTrack;
 struct FMovieSceneSkeletalAnimationComponentData;
 struct FAnimNextEvaluationTask;
 
@@ -46,6 +47,8 @@ struct FMovieSceneAnimMixerEntry
 	/** True if this entry is from a transition section */
 	bool bIsTransition = false;
 
+	/** Bone match transform for this entry (set only when a valid match exists) */
+	TOptional<FTransform> BoneMatchTransform;
 
 	inline bool operator<(const FMovieSceneAnimMixerEntry& RHS) const
 	{
@@ -91,6 +94,7 @@ struct FMovieSceneAnimMixer
 	TSharedPtr<UE::UAF::FEvaluationProgram> EvaluationProgram;
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion;
 
+	TWeakObjectPtr<UMovieSceneAnimationMixerTrack> OwnerTrack;
 	bool bNeedsResort = false;
 
 	/**
@@ -191,11 +195,16 @@ private:
 	TMultiMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>> ActorToRootMotion;
 
 	virtual void OnLink() override;
+	virtual void OnUnlink() override;
 	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const override;
 	virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
 	virtual void OnCleanTaggedGarbage() override;
 
+	void HandlePreFlush(UMovieSceneEntitySystemLinker* InLinker);
+
 	UPROPERTY()
 	TObjectPtr<UMovieSceneRootMotionSystem> RootMotionSystem;
+
+	FDelegateHandle PreFlushHandle;
 };

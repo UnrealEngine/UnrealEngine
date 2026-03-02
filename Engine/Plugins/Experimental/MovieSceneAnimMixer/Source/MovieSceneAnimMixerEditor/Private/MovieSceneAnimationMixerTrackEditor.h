@@ -4,6 +4,7 @@
 
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
+#include "Containers/Ticker.h"
 #include "MovieSceneTrackEditor.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "StructUtils/InstancedStruct.h"

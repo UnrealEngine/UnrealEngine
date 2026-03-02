@@ -17,6 +17,7 @@
 enum class EMovieSceneRootMotionDestination : uint8;
 
 struct FMovieSceneAnimMixerEntry;
+
 class UMovieSceneAnimationMixerLayer;
 
 namespace UE::MovieScene
@@ -44,6 +45,9 @@ namespace UE::MovieScene
 		TComponentTypeID<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> MixerRootMotion;
 		TComponentTypeID<TObjectPtr<UMovieSceneAnimationMixerLayer>> MixerLayer;
 		TComponentTypeID<TObjectPtr<UMirrorDataTable>> MirrorTable;
+
+		TComponentTypeID<FTransform> BoneMatchTransform;
+		TComponentTypeID<EMovieSceneRootMotionGapBehavior> GapBehavior;
 
 		// The object (section or track) that owns/created this entity
 		TComponentTypeID<FObjectKey> EntityOwner;

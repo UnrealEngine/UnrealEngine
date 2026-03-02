@@ -23,6 +23,8 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"BlueprintGraph",
 					"Engine",
+					"InputCore",
+					"Persona",
 					"MovieScene",
 					"MovieSceneAnimMixer",
 					"MovieSceneTracks",

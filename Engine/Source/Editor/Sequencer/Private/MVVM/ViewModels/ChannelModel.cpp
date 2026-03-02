@@ -35,6 +35,7 @@
 #include "MovieSceneTrack.h"
 #include "MVVM/Views/SChannelView.h"
 #include "PropertyEditorModule.h"
+#include "ISequencerDecorationEditor.h"
 #include "SKeyAreaEditorSwitcher.h"
 #include "SequencerCoreFwd.h"
 #include "SequencerSectionPainter.h"
@@ -1037,8 +1038,52 @@ TSharedPtr<SWidget> FChannelGroupOutlinerModel::CreateOutlinerViewForColumn(cons
 		return false;
 	};
 
+	// Check if any channel's decoration editor provides a custom keyframe widget
+	// (e.g., bone match channel replaces "add key" with a dialog launcher).
+	// Used by both KeyFrame and Nav columns since the add-key button can appear in either.
+	auto TryCreateDecorationKeyFrameWidget = [this, &Editor]() -> TSharedPtr<SWidget>
+	{
+		for (const TWeakViewModelPtr<FChannelModel>& WeakChannel : GetChannels())
+		{
+			if (TSharedPtr<FChannelModel> Channel = WeakChannel.Pin())
+			{
+				if (TSharedPtr<IKeyArea> KeyArea = Channel->GetKeyArea())
+				{
+					const FMovieSceneChannelMetaData* MetaData = KeyArea->GetChannel().GetMetaData();
+					UObject* OwningObject = MetaData ? MetaData->WeakOwningObject.Get() : nullptr;
+					UMovieSceneSection* Section = KeyArea->GetOwningSection();
+
+					if (OwningObject && Section && OwningObject != Section)
+					{
+						if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(OwningObject->GetClass()))
+						{
+							FGuid ObjectBindingID;
+							if (TViewModelPtr<IObjectBindingExtension> ObjectBinding = FindAncestorOfType<IObjectBindingExtension>())
+							{
+								ObjectBindingID = ObjectBinding->GetObjectGuid();
+							}
+
+							if (TSharedPtr<SWidget> CustomWidget = DecorationEditor->CreateKeyFrameWidget(
+								*OwningObject, *Section, KeyArea->GetChannel(), Editor->GetSequencer(), ObjectBindingID,
+								SharedThis(this)))
+							{
+								return CustomWidget;
+							}
+						}
+					}
+				}
+			}
+		}
+		return nullptr;
+	};
+
 	if (InColumnName == FCommonOutlinerNames::KeyFrame)
 	{
+		if (TSharedPtr<SWidget> CustomWidget = TryCreateDecorationKeyFrameWidget())
+		{
+			return CustomWidget;
+		}
+
 		if (!CanAnyChannelBeKeyed())
 		{
 			return nullptr;
@@ -1051,6 +1096,11 @@ TSharedPtr<SWidget> FChannelGroupOutlinerModel::CreateOutlinerViewForColumn(cons
 
 	if (InColumnName == FCommonOutlinerNames::Nav)
 	{
+		if (TSharedPtr<SWidget> CustomWidget = TryCreateDecorationKeyFrameWidget())
+		{
+			return CustomWidget;
+		}
+
 		if (!CanAnyChannelBeKeyed())
 		{
 			return nullptr;

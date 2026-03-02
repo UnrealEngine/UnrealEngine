@@ -34,10 +34,14 @@ public:
 
 	UE_API TSharedPtr<FSectionModel> FindModelForSection(const UMovieSceneSection* InSection) const;
 
+	UE_API virtual void OnCreated(TSharedRef<FViewModel> InOwner) override;
 	UE_API virtual void OnReinitialize() override;
 
 private:
 
+	void NotifyDecorationEditors(UMovieSceneSection* InSection);
+
+	TWeakPtr<FViewModel> WeakOwner;
 	TMap<FObjectKey, TWeakPtr<FSectionModel>> SectionToModel;
 };
 

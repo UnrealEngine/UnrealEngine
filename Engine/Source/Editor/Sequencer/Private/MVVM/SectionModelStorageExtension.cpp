@@ -2,7 +2,10 @@
 
 #include "MVVM/SectionModelStorageExtension.h"
 
+#include "ISequencer.h"
+#include "ISequencerDecorationEditor.h"
 #include "MVVM/ViewModels/SectionModel.h"
+#include "MVVM/ViewModels/SequenceModel.h"
 #include "MovieSceneSection.h"
 #include "ISequencerCoreModule.h"
 #include "Modules/ModuleManager.h"
@@ -23,6 +26,11 @@ namespace SectionModelStorage
 
 FSectionModelStorageExtension::FSectionModelStorageExtension()
 {
+}
+
+void FSectionModelStorageExtension::OnCreated(TSharedRef<FViewModel> InOwner)
+{
+	WeakOwner = InOwner;
 }
 
 void FSectionModelStorageExtension::OnReinitialize()
@@ -63,6 +71,8 @@ TSharedPtr<FSectionModel> FSectionModelStorageExtension::CreateModelForSection(U
 
 	SectionToModel.Add(SectionAsKey, SectionModel);
 
+	NotifyDecorationEditors(InSection);
+
 	return SectionModel;
 }
 
@@ -70,6 +80,39 @@ TSharedPtr<FSectionModel> FSectionModelStorageExtension::FindModelForSection(con
 {
 	FObjectKey SectionAsKey(InSection);
 	return SectionToModel.FindRef(SectionAsKey).Pin();
+}
+
+void FSectionModelStorageExtension::NotifyDecorationEditors(UMovieSceneSection* InSection)
+{
+	if (!InSection)
+	{
+		return;
+	}
+
+	TSharedPtr<FViewModel> Owner = WeakOwner.Pin();
+	if (!Owner)
+	{
+		return;
+	}
+
+	FSequenceModel* SequenceModel = Owner->CastThis<FSequenceModel>();
+	if (!SequenceModel)
+	{
+		return;
+	}
+
+	TWeakPtr<ISequencer> Sequencer = SequenceModel->GetSequencer();
+
+	for (TObjectPtr<UObject> Decoration : InSection->GetDecorations())
+	{
+		if (Decoration)
+		{
+			if (ISequencerDecorationEditor* Editor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass()))
+			{
+				Editor->OnSectionInterfaceCreated(*InSection, *Decoration, Sequencer);
+			}
+		}
+	}
 }
 
 } // namespace UE::Sequencer

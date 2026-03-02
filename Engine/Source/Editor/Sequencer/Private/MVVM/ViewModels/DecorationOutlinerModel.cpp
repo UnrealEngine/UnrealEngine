@@ -61,6 +61,18 @@ bool FDecorationOutlinerModel::NeedsReconstruct() const
 			return true;
 		}
 	}
+
+	// Check if any channel decoration flagged its proxy as dirty
+	for (const TObjectPtr<UObject>& Decoration : CurrentDecorations)
+	{
+		if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration.Get()))
+		{
+			if (ChannelDecoration->ConsumeDecorationChannelProxyDirty())
+			{
+				return true;
+			}
+		}
+	}
 	return false;
 }
 
@@ -144,8 +156,12 @@ void FDecorationOutlinerModel::OnConstruct()
 				{
 					continue;
 				}
-				const TSharedRef<ISequencerSection> SectionInterface = DecorationEditor->MakeSectionInterface(*Section, *WeakParentTrack.Get(), WeakParentTrack.Get()->FindObjectBindingGuid());
-				const TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->CreateModelForSection(Section, SectionInterface);
+				const TSharedPtr<ISequencerSection> SectionInterface = DecorationEditor->MakeSectionInterface(*Section, *WeakParentTrack.Get(), WeakParentTrack.Get()->FindObjectBindingGuid());
+				if (!SectionInterface)
+				{
+					continue;
+				}
+				const TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->CreateModelForSection(Section, SectionInterface.ToSharedRef());
 
 				TSharedPtr<FSectionOutlinerModel> SectionOutlinerModel;
 				// Search in RecycledChildren (where we moved existing models) rather than OutlinerChildren (which is now empty)

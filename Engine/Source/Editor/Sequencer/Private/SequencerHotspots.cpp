@@ -22,12 +22,41 @@
 #include "MovieSceneTimeHelpers.h"
 #include "SequencerCommonHelpers.h"
 #include "ISequencerSection.h"
+#include "ISequencerDecorationEditor.h"
 #include "MovieSceneSignedObject.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/VirtualTrackArea.h"
 
 #define LOCTEXT_NAMESPACE "SequencerHotspots"
+
+// Iterate section decorations and let registered decoration editors
+// contribute to the context menu.
+static void BuildDecorationContextMenu(
+	FMenuBuilder& MenuBuilder,
+	UMovieSceneSection* Section,
+	const FGuid& ObjectBinding,
+	TWeakPtr<ISequencer> Sequencer)
+{
+	if (!Section)
+	{
+		return;
+	}
+
+	for (TObjectPtr<UObject> DecorationObject : Section->GetDecorations())
+	{
+		if (!DecorationObject)
+		{
+			continue;
+		}
+
+		if (ISequencerDecorationEditor* Editor = ISequencerDecorationEditor::FindDecorationEditor(DecorationObject->GetClass()))
+		{
+			Editor->BuildSectionContextMenu(MenuBuilder, *Section, *DecorationObject, ObjectBinding, Sequencer);
+		}
+	}
+}
 
 namespace UE
 {
@@ -311,7 +340,9 @@ bool FKeyBarHotspot::PopulateContextMenu(FMenuBuilder& MenuBuilder, TSharedPtr<F
 	FSectionContextMenu::BuildMenu(MenuBuilder, MenuExtender, WeakSequencer, MouseDownTime);
 
 	TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
-	SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid());
+	FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
+	SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+	BuildDecorationContextMenu(MenuBuilder, SectionModel->GetSection(), ObjectBindingGuid, Sequencer);
 
 	return true;
 }
@@ -563,7 +594,9 @@ bool FSectionHotspotBase::PopulateContextMenu(FMenuBuilder& MenuBuilder, TShared
 		FSectionContextMenu::BuildMenu(MenuBuilder, MenuExtender, WeakSequencer, MouseDownTime);
 
 		TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
-		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid());
+		FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
+		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+		BuildDecorationContextMenu(MenuBuilder, ThisSection, ObjectBindingGuid, WeakSequencer.Pin());
 	}
 
 	return true;
@@ -678,7 +711,9 @@ bool FSectionEasingAreaHotspot::PopulateContextMenu(FMenuBuilder& MenuBuilder, T
 	if (ThisSection)
 	{
 		TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
-		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid());
+		FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
+		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+		BuildDecorationContextMenu(MenuBuilder, ThisSection, ObjectBindingGuid, Sequencer);
 	}
 
 	return true;

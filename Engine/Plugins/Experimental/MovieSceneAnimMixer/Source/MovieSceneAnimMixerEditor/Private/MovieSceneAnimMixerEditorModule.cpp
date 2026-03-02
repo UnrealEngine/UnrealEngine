@@ -9,6 +9,7 @@
 #include "IMovieSceneAnimMixerTargetMenuProvider.h"
 #include "ISequencerDecorationEditor.h"
 #include "ISequencerModule.h"
+#include "MVVM/Views/KeyDrawParams.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneAnimationMixerTrack.h"
@@ -16,6 +17,7 @@
 #include "MovieSceneAnimCrossfadeTransitionSection.h"
 #include "MovieSceneAnimInertialDeadBlendTransitionSection.h"
 #include "RootMotionTargetDecorationEditor.h"
+#include "RootMotionSettingsDecorationEditor.h"
 #include "Channels/BuiltInChannelEditors.h"
 #include "MVVM/AnimationMixerTrackModel.h"
 
@@ -80,7 +82,74 @@ namespace Sequencer
 	{
 		return true;
 	}
+	// FMovieSceneBoneMatchChannel overloads — discrete, non-keyable channel for bone match data.
+	// These no-op implementations prevent the default template from trying to call Evaluate().
+
+	FKeyHandle EvaluateAndAddKey(FMovieSceneBoneMatchChannel* InChannel, const TMovieSceneChannelData<FMovieSceneBoneMatchData>& InChannelData, FFrameNumber InTime, ISequencer& InSequencer, FMovieSceneBoneMatchData InDefaultValue = FMovieSceneBoneMatchData())
+	{
+		return FKeyHandle::Invalid();
+	}
+
+	FKeyHandle AddOrUpdateKey(
+		FMovieSceneBoneMatchChannel* InChannel,
+		UMovieSceneSection*          InSectionToKey,
+		FFrameNumber                 InTime,
+		ISequencer&                  InSequencer,
+		const FGuid&                 InObjectBindingID,
+		FTrackInstancePropertyBindings* InPropertyBindings)
+	{
+		return FKeyHandle::Invalid();
+	}
+
+	void CopyKeys(FMovieSceneBoneMatchChannel* InChannel, const UMovieSceneSection* InSection, FName KeyAreaName, FMovieSceneClipboardBuilder& ClipboardBuilder, TArrayView<const FKeyHandle> InHandles)
+	{
+	}
+
+	void PasteKeys(FMovieSceneBoneMatchChannel* InChannel, UMovieSceneSection* Section, const FMovieSceneClipboardKeyTrack& KeyTrack, const FMovieSceneClipboardEnvironment& SrcEnvironment, const FSequencerPasteEnvironment& DstEnvironment, TArray<FKeyHandle>& OutPastedKeys)
+	{
+	}
+
+	bool SupportsCurveEditorModels(const TMovieSceneChannelHandle<FMovieSceneBoneMatchChannel>& ChannelHandle)
+	{
+		return false;
+	}
+
+	bool CanCreateKeyEditor(const FMovieSceneBoneMatchChannel* Channel)
+	{
+		return false;
+	}
+
+	void DrawKeys(FMovieSceneBoneMatchChannel* Channel, TArrayView<const FKeyHandle> InKeyHandles, const UMovieSceneSection* InOwner, TArrayView<FKeyDrawParams> OutKeyDrawParams)
+	{
+		FKeyDrawParams ValidParams, InvalidParams;
+		ValidParams.FillBrush = ValidParams.BorderBrush = FAppStyle::Get().GetBrush("Sequencer.KeyDiamond");
+		ValidParams.FillTint = FLinearColor(0.2f, 0.8f, 0.2f, 1.0f); // green
+
+		InvalidParams.FillBrush = InvalidParams.BorderBrush = FAppStyle::Get().GetBrush("Sequencer.KeyDiamond");
+		InvalidParams.FillTint = FLinearColor(1.0f, 0.2f, 0.2f, 1.0f); // red
+
+		TMovieSceneChannelData<FMovieSceneBoneMatchData> ChannelData = Channel->GetData();
+		TArrayView<FMovieSceneBoneMatchData> Values = ChannelData.GetValues();
+
+		for (int32 Index = 0; Index < InKeyHandles.Num(); ++Index)
+		{
+			int32 KeyIndex = ChannelData.GetIndex(InKeyHandles[Index]);
+			if (KeyIndex != INDEX_NONE && Values[KeyIndex].bIsValid)
+			{
+				OutKeyDrawParams[Index] = ValidParams;
+			}
+			else
+			{
+				OutKeyDrawParams[Index] = InvalidParams;
+			}
+		}
+	}
 } // namespace Sequencer
+
+inline bool EvaluateChannel(const FMovieSceneBoneMatchChannel* InChannel, FFrameTime InTime, FMovieSceneBoneMatchData& OutValue)
+{
+	return false;
+}
 
 
 // Include order matters here since this header needs to be included after the above overloads in order for ADL to see them correctly
@@ -111,6 +180,7 @@ namespace UE::MovieScene
 		));
 
 		SequencerModule.RegisterChannelInterface<FMovieSceneByteChannelDefaultOnly>();
+		SequencerModule.RegisterChannelInterface<FMovieSceneBoneMatchChannel>();
 
 		// Register custom section interface for transition sections
 		UE::Sequencer::FAnimationMixerTrackEditor::RegisterCustomMixerAnimSection(
@@ -141,11 +211,19 @@ namespace UE::MovieScene
 		// Register decoration editors
 		RootMotionTargetDecorationEditor = MakeUnique<UE::Sequencer::FRootMotionTargetDecorationEditor>();
 		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionTargetDecorationEditor.Get());
+
+		RootMotionSettingsDecorationEditor = MakeUnique<UE::Sequencer::FRootMotionSettingsDecorationEditor>();
+		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionSettingsDecorationEditor.Get());
 	}
 
 	void FMovieSceneAnimMixerEditorModule::ShutdownModule()
 	{
 		// Unregister decoration editors
+		if (RootMotionSettingsDecorationEditor)
+		{
+			RootMotionSettingsDecorationEditor->UnsubscribeAll();
+			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionSettingsDecorationEditor.Get());
+		}
 		if (RootMotionTargetDecorationEditor)
 		{
 			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionTargetDecorationEditor.Get());

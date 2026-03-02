@@ -3,6 +3,7 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "MovieSceneAnimCrossfadeTransitionSection.h"
+#include "MovieSceneRootMotionTargetDecoration.h"
 #include "MovieSceneSection.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Channels/MovieSceneChannelProxy.h"
@@ -16,6 +17,8 @@
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
+#include "AnimMixerBakeEvaluation.h"
+#include "MovieSceneRootMotionSection.h"
 
 #define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrack"
 
@@ -46,6 +49,20 @@ UMovieSceneRootMotionSettingsDecoration::UMovieSceneRootMotionSettingsDecoration
 
 	TransformMode.SetEnum(StaticEnum<EMovieSceneRootMotionTransformMode>());
 	TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Offset);
+
+	KeepStateChannel.SetEnum(StaticEnum<EMovieSceneRootMotionKeepState>());
+	KeepStateChannel.SetDefault((uint8)EMovieSceneRootMotionKeepState::DontKeep);
+
+	// Invalidate root motion caches whenever this decoration is modified.
+	// This covers channel default edits (which only call Modify(), not
+	// PostEditChangeProperty) as well as property edits and undo.
+	OnSignatureChanged().AddWeakLambda(this, [this]()
+	{
+		if (UMovieSceneAnimationMixerTrack* MixerTrack = GetTypedOuter<UMovieSceneAnimationMixerTrack>())
+		{
+			MixerTrack->InvalidateAccumulatedOffsetCache();
+		}
+	});
 }
 
 EMovieSceneRootMotionTransformMode UMovieSceneRootMotionSettingsDecoration::GetRootTransformMode() const
@@ -59,19 +76,27 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 
 #if WITH_EDITOR
 	FText Group = LOCTEXT("RootMotionSettings", "Root Motion Settings");
+	int32 SortOrder = 0;
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
 		ChannelMetaData.SetIdentifiers("Space", LOCTEXT("Space", "Space"), Group);
 		ChannelMetaData.WeakOwningObject = this;
-		ChannelMetaData.SortOrder = 0;
+		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(RootMotionSpace, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
 		ChannelMetaData.SetIdentifiers("Root Mode", LOCTEXT("Mode", "Mode"), Group);
 		ChannelMetaData.WeakOwningObject = this;
-		ChannelMetaData.SortOrder = 1;
+		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(TransformMode, ChannelMetaData, TMovieSceneExternalValue<uint8>());
+	}
+	{
+		FMovieSceneChannelMetaData ChannelMetaData;
+		ChannelMetaData.SetIdentifiers("KeepState", LOCTEXT("KeepState", "Keep State"), Group);
+		ChannelMetaData.WeakOwningObject = this;
+		ChannelMetaData.SortOrder = SortOrder++;
+		OutProxyData.Add(KeepStateChannel, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
 
 	if (CurrentTransformMode != EMovieSceneRootMotionTransformMode::Asset)
@@ -83,7 +108,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 			ChannelMetaData.SetIdentifiers("RootBaseLocation.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), Group);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 			ChannelMetaData.WeakOwningObject = this;
-			ChannelMetaData.SortOrder = 2;
+			ChannelMetaData.SortOrder = SortOrder++;
 			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
 			OutProxyData.Add(Location[0], ChannelMetaData, TMovieSceneExternalValue<double>());
 		}
@@ -92,7 +117,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 			ChannelMetaData.SetIdentifiers("RootBaseLocation.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), Group);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 			ChannelMetaData.WeakOwningObject = this;
-			ChannelMetaData.SortOrder = 3;
+			ChannelMetaData.SortOrder = SortOrder++;
 			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
 			OutProxyData.Add(Location[1], ChannelMetaData, TMovieSceneExternalValue<double>());
 		}
@@ -101,7 +126,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 			ChannelMetaData.SetIdentifiers("RootBaseLocation.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), Group);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 			ChannelMetaData.WeakOwningObject = this;
-			ChannelMetaData.SortOrder = 4;
+			ChannelMetaData.SortOrder = SortOrder++;
 			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
 			OutProxyData.Add(Location[2], ChannelMetaData, TMovieSceneExternalValue<double>());
 		}
@@ -110,7 +135,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 			ChannelMetaData.SetIdentifiers("RootBaseRotation.X", LOCTEXT("RotationX", "Roll"), Group);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 			ChannelMetaData.WeakOwningObject = this;
-			ChannelMetaData.SortOrder = 5;
+			ChannelMetaData.SortOrder = SortOrder++;
 			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
 			OutProxyData.Add(Rotation[0], ChannelMetaData, TMovieSceneExternalValue<double>());
 		}
@@ -119,7 +144,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 			ChannelMetaData.SetIdentifiers("RootBaseRotation.Y", LOCTEXT("RotationY", "Pitch"), Group);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 			ChannelMetaData.WeakOwningObject = this;
-			ChannelMetaData.SortOrder = 6;
+			ChannelMetaData.SortOrder = SortOrder++;
 			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
 			OutProxyData.Add(Rotation[1], ChannelMetaData, TMovieSceneExternalValue<double>());
 		}
@@ -128,11 +153,27 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 			ChannelMetaData.SetIdentifiers("RootBaseRotation.Z", LOCTEXT("RotationZ", "Yaw"), Group);
 			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 			ChannelMetaData.WeakOwningObject = this;
-			ChannelMetaData.SortOrder = 7;
+			ChannelMetaData.SortOrder = SortOrder++;
 			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
 			OutProxyData.Add(Rotation[2], ChannelMetaData, TMovieSceneExternalValue<double>());
 		}
 	}
+
+#if WITH_EDITOR
+	if (CurrentTransformMode == EMovieSceneRootMotionTransformMode::BoneMatch && BoneMatchChannel.GetNumKeys() > 0)
+	{
+		const bool bMatchValid = GetBoneMatchData().bIsValid;
+		FMovieSceneChannelMetaData ChannelMetaData;
+		ChannelMetaData.SetIdentifiers("BoneMatch",
+			bMatchValid
+				? LOCTEXT("BoneMatch", "Bone Match")
+				: LOCTEXT("BoneMatchInvalid", "Bone Match (invalid)"),
+			Group);
+		ChannelMetaData.WeakOwningObject = this;
+		ChannelMetaData.SortOrder = SortOrder++;
+		OutProxyData.Add(BoneMatchChannel, ChannelMetaData);
+	}
+#endif
 
 #else
 
@@ -142,6 +183,8 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 		OutProxyData.Add(TransformMode);
 	}
 
+	OutProxyData.Add(KeepStateChannel);
+
 	OutProxyData.Add(Location[0]);
 	OutProxyData.Add(Location[1]);
 	OutProxyData.Add(Location[2]);
@@ -149,6 +192,8 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 	OutProxyData.Add(Rotation[0]);
 	OutProxyData.Add(Rotation[1]);
 	OutProxyData.Add(Rotation[2]);
+
+	OutProxyData.Add(BoneMatchChannel);
 
 #endif
 
@@ -185,6 +230,7 @@ void UMovieSceneRootMotionSettingsDecoration::ExtendEntityImpl(UMovieSceneEntity
 		.AddConditional(BuiltInComponents->DoubleChannel[4], &Rotation[1], bAddTransform)
 		.AddConditional(BuiltInComponents->DoubleChannel[5], &Rotation[2], bAddTransform)
 		.Add(AnimMixerComponents->RootMotionSettings, RootMotionSettings)
+		.AddConditional(AnimMixerComponents->BoneMatchTransform, GetBoneMatchData().MatchTransform, HasBoneMatch() && GetBoneMatchData().bIsValid)
 	);
 }
 
@@ -215,6 +261,32 @@ void UMovieSceneAnimationSectionDecoration::ExtendEntityImpl(UMovieSceneEntitySy
 		.Add(AnimMixerComponents->EntityOwner, FObjectKey(Section))
 		.AddMutualComponents()
 	);
+}
+
+bool WouldCreateBoneMatchCycle(UMovieSceneSection* CandidateSection, UMovieSceneSection* TargetSection)
+{
+	TSet<UMovieSceneSection*> Visited;
+	UMovieSceneSection* Current = CandidateSection;
+	while (Current)
+	{
+		if (Current == TargetSection)
+		{
+			return true;
+		}
+		if (Visited.Contains(Current))
+		{
+			break;
+		}
+		Visited.Add(Current);
+
+		UMovieSceneRootMotionSettingsDecoration* Decoration = Current->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+		if (!Decoration || !Decoration->HasBoneMatch())
+		{
+			break;
+		}
+		Current = Decoration->GetBoneMatchData().ReferenceSection.Get();
+	}
+	return false;
 }
 
 UMovieSceneAnimationMixerTrack::UMovieSceneAnimationMixerTrack(const FObjectInitializer& ObjInit)
@@ -296,8 +368,7 @@ void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Sect
 			UpdateTransitionsForRow(RowIndex);
 		}
 
-		// Mark root motions as dirty so accumulated offset cache will be rebuilt
-		SetRootMotionsDirty();
+		InvalidateAccumulatedOffsetCache();
 	}
 }
 
@@ -319,8 +390,33 @@ void UMovieSceneAnimationMixerTrack::OnSectionRemovedImpl(UMovieSceneSection* Se
 			RemoveSection(*Transition);
 		}
 
-		// Mark root motions as dirty so accumulated offset cache will be rebuilt
-		SetRootMotionsDirty();
+		// Mark bone matches that referenced the removed section as invalid
+		for (UMovieSceneSection* OtherSection : GetAllSections())
+		{
+			if (!OtherSection || OtherSection == Section || OtherSection->IsA<UMovieSceneAnimTransitionSectionBase>())
+			{
+				continue;
+			}
+
+			UMovieSceneRootMotionSettingsDecoration* OtherDecoration = OtherSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+			if (!OtherDecoration || !OtherDecoration->HasBoneMatch())
+			{
+				continue;
+			}
+
+			TMovieSceneChannelData<FMovieSceneBoneMatchData> Data = OtherDecoration->BoneMatchChannel.GetData();
+			TArrayView<FMovieSceneBoneMatchData> Values = Data.GetValues();
+			for (FMovieSceneBoneMatchData& Value : Values)
+			{
+				if (Value.ReferenceSection.Get() == Section)
+				{
+					Value.bIsValid = false;
+					Value.bIsDirty = true;
+				}
+			}
+		}
+
+		InvalidateAccumulatedOffsetCache();
 	}
 }
 
@@ -737,8 +833,82 @@ EMovieSceneSectionMovedResult UMovieSceneAnimationMixerTrack::OnSectionMoved(UMo
 
 	const bool bSectionsChanged = UpdateTransitionsForRow(Section.GetRowIndex());
 
-	// Mark root motions as dirty so accumulated offset cache will be rebuilt
-	SetRootMotionsDirty();
+	// Reference section tracking: when a section moves, find bone matches
+	// on other sections that reference it. Update their key times so the
+	// bone match key follows the reference section's anchor point.
+	// This runs on every move tick (including interactive drag) so the
+	// key stays in sync during the drag.
+	for (UMovieSceneSection* OtherSection : GetAllSections())
+	{
+		if (!OtherSection || OtherSection == &Section || OtherSection->IsA<UMovieSceneAnimTransitionSectionBase>())
+		{
+			continue;
+		}
+
+		UMovieSceneRootMotionSettingsDecoration* OtherDecoration = OtherSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+		if (!OtherDecoration || !OtherDecoration->HasBoneMatch())
+		{
+			continue;
+		}
+
+		FMovieSceneBoneMatchData MatchData = OtherDecoration->GetBoneMatchData();
+		if (MatchData.ReferenceSection.Get() != &Section)
+		{
+			continue;
+		}
+
+		// Resolve the new key time based on the reference section's new position
+		FFrameNumber NewTime;
+		switch (MatchData.MatchTimeMode)
+		{
+		case EBoneMatchTimeMode::AtStartOfReferenceSection:
+			NewTime = Section.HasStartFrame() ? Section.GetInclusiveStartFrame() : FFrameNumber(0);
+			break;
+
+		case EBoneMatchTimeMode::AtEndOfReferenceSection:
+			NewTime = Section.HasEndFrame() ? (Section.GetExclusiveEndFrame() - 1) : FFrameNumber(0);
+			break;
+
+		case EBoneMatchTimeMode::InBetween:
+		{
+			FFrameNumber TargetStart = OtherSection->HasStartFrame()
+				? OtherSection->GetInclusiveStartFrame() : FFrameNumber(0);
+			FFrameNumber RefEnd = Section.HasEndFrame()
+				? Section.GetExclusiveEndFrame() : TargetStart;
+			NewTime = FFrameNumber((TargetStart.Value + RefEnd.Value) / 2);
+			break;
+		}
+
+		default:
+			continue;
+		}
+
+		const bool bWasValid = MatchData.bIsValid;
+		OtherDecoration->BoneMatchChannel.NotifyReferenceChanged(NewTime);
+
+		// Dirty the decoration proxy when validity flips so the channel
+		// display name updates.
+		FMovieSceneBoneMatchData UpdatedData = OtherDecoration->GetBoneMatchData();
+		if (UpdatedData.bIsValid != bWasValid)
+		{
+			OtherDecoration->InvalidateDecorationChannelProxy();
+		}
+	}
+
+	InvalidateAccumulatedOffsetCache();
+
+	if (Params.MoveType == EPropertyChangeType::ValueSet)
+	{
+		// Dirty the moved section's decoration proxy so any bone match
+		// validity change is reflected in the channel display.
+		if (UMovieSceneRootMotionSettingsDecoration* Decoration = Section.FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
+		{
+			if (Decoration->HasBoneMatch())
+			{
+				Decoration->InvalidateDecorationChannelProxy();
+			}
+		}
+	}
 
 	return bSectionsChanged ? EMovieSceneSectionMovedResult::SectionsChanged : EMovieSceneSectionMovedResult::None;
 }
@@ -1058,6 +1228,84 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::InsertLayer(int3
 	}
 
 	return NewLayer;
+}
+
+void UMovieSceneAnimationMixerTrack::InvalidateAccumulatedOffsetCache()
+{
+	SetRootMotionsDirty();
+
+	if (UMovieSceneRootMotionTargetDecoration* Decoration = FindDecoration<UMovieSceneRootMotionTargetDecoration>())
+	{
+		if (UMovieSceneRootMotionSection* RootMotionSection = Decoration->GetRootMotionSection())
+		{
+			RootMotionSection->InvalidateAccumulatedOffsetCache();
+		}
+	}
+}
+
+bool UMovieSceneAnimationMixerTrack::HasDirtyAccumulatedOffsetCache() const
+{
+	if (UMovieSceneRootMotionTargetDecoration* Decoration = FindDecoration<UMovieSceneRootMotionTargetDecoration>())
+	{
+		if (const UMovieSceneRootMotionSection* RootMotionSection = Decoration->GetRootMotionSection())
+		{
+			return RootMotionSection->bAccumulatedOffsetCacheDirty;
+		}
+	}
+	return false;
+}
+
+void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
+	UMovieSceneEntitySystemLinker* Linker,
+	UE::MovieScene::FInstanceHandle InstanceHandle)
+{
+	if (UMovieSceneRootMotionTargetDecoration* Decoration = FindDecoration<UMovieSceneRootMotionTargetDecoration>())
+	{
+		if (UMovieSceneRootMotionSection* RootMotionSection = Decoration->GetRootMotionSection())
+		{
+			if (!RootMotionSection->bAccumulatedOffsetCacheDirty)
+			{
+				return;
+			}
+
+			RootMotionSection->bAccumulatedOffsetCacheDirty = false;
+
+			// Compute initial root transforms for AccumulatedOffset sections.
+			// Each section is baked in isolation at its start time with
+			// bSkipRootMotionConversion to get the raw animation-space root
+			// transform. At runtime, the delta is re-based onto the accumulated position.
+			for (UMovieSceneSection* Section : GetAllSections())
+			{
+				if (!Section)
+				{
+					continue;
+				}
+
+				auto* Settings = Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+				if (!Settings
+					|| Settings->GetRootTransformMode() != EMovieSceneRootMotionTransformMode::AccumulatedOffset
+					|| !Section->HasStartFrame())
+				{
+					continue;
+				}
+
+				FFrameTime SectionStart(Section->GetInclusiveStartFrame());
+
+				using namespace UE::MovieScene::AnimMixerBakeEvaluation;
+				FBakeFilter Filter;
+				Filter.IncludeOnlySections.Add(FObjectKey(Section));
+				Filter.bSkipRootMotionConversion = true;
+
+				FBakeResult Result = EvaluateAtTime(
+					Linker, InstanceHandle, this, SectionStart, Filter);
+
+				Settings->InitialRootTransform = Result.RootMotionTransform;
+				Settings->bInitialRootTransformValid = true;
+			}
+
+			RootMotionSection->RebuildAccumulatedOffsetCache(Linker, InstanceHandle, this);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

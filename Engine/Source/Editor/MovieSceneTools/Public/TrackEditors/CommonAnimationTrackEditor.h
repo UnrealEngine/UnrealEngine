@@ -177,6 +177,9 @@ public:
 	UE_API virtual bool RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePath) override;
 	UE_API virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& InObjectBinding) override;
 
+	// Whether to show the legacy bone matching UI from MovieSceneCommonAnimationTrack.
+	// Override to return false when using a different bone matching system (e.g. AnimMixer).
+	virtual bool ShouldShowLegacyBoneMatching() const { return true; }
 
 protected:
 	UE_API void FindBestBlendSection(FGuid InObjectBinding);

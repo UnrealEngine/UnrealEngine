@@ -53,7 +53,7 @@ UClass* FRootMotionTargetDecorationEditor::GetDecorationClass() const
 	return UMovieSceneRootMotionTargetDecoration::StaticClass();
 }
 
-TSharedRef<ISequencerSection> FRootMotionTargetDecorationEditor::MakeSectionInterface(
+TSharedPtr<ISequencerSection> FRootMotionTargetDecorationEditor::MakeSectionInterface(
 	UMovieSceneSection& Section,
 	UMovieSceneTrack& OwningTrack,
 	FGuid ObjectBinding)

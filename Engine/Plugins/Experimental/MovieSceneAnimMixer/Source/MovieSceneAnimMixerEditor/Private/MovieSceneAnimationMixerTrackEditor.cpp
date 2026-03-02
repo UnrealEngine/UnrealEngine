@@ -2,7 +2,9 @@
 
 #include "MovieSceneAnimationMixerTrackEditor.h"
 
+#include "MovieScene.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "UObject/UObjectIterator.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ClassIconFinder.h"
@@ -198,7 +200,10 @@ public:
 
 	FAnimMixerAnimationSection(UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer)
 		: FCommonAnimationSection(InSection, InSequencer)
-	{}
+	{
+	}
+
+	virtual bool ShouldShowLegacyBoneMatching() const override { return false; }
 
 	virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override
 	{
@@ -263,7 +268,7 @@ private:
 					// Add padding with a small margin
 					return TransitionPixels + 4.0f;
 				}
-				break;  // Only need to handle one transition at the start
+				break;
 			}
 		}
 
@@ -279,18 +284,8 @@ public:
 	{
 		FCommonAnimationSection::BuildSectionContextMenu(MenuBuilder, ObjectBinding);
 
-		UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		if (AnimSection)
-		{
-			MenuBuilder.AddSubMenu(
-				LOCTEXT("RootTransform_Label", "Root Transform"),
-				LOCTEXT("RootTransform_Tooltip", "Options for root transform behavior from this anim clip"),
-				FNewMenuDelegate::CreateSP(this, &FAnimMixerAnimationSection::PopulateRootTransformMenu)
-			);
-		}
-
 		// Add "Create Transition To..." submenu for overlapping sections
-		UMovieSceneSection* Section = WeakSection.Get();
+		UMovieSceneSection* Section = GetSectionObject();
 		if (Section)
 		{
 			UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Section->GetTypedOuter<UMovieSceneTrack>());
@@ -309,167 +304,9 @@ public:
 		}
 	}
 
-	UMovieSceneRootMotionSettingsDecoration* FindRootDecoration() const
-	{
-		UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		return AnimSection ? AnimSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>() : nullptr;
-	}
-
-	UMovieSceneRootMotionSettingsDecoration* FindOrCreateRootDecoration() const
-	{
-		UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		if (AnimSection)
-		{
-			UMovieSceneRootMotionSettingsDecoration* Decoration = AnimSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
-			if (!Decoration)
-			{
-				AnimSection->Modify();
-				Decoration = AnimSection->GetOrCreateDecoration<UMovieSceneRootMotionSettingsDecoration>();
-			}
-			return Decoration;
-		}
-		return nullptr;
-	}
-
-	void PopulateRootTransformMenu(FMenuBuilder& MenuBuilder)
-	{
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("RootTransformModeSection_Label", "Root Transform Mode"));
-		{
-			FCanExecuteAction AlwaysExecute = FCanExecuteAction::CreateLambda([] { return true; });
-
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("RootTransformMode_None", "From Animation"),
-				LOCTEXT("RootTransformMode_None_Tip", "Use the root motion transform directly from the animation asset"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAnimMixerAnimationSection::SetRootTransformNone),
-					AlwaysExecute,
-					FIsActionChecked::CreateSP(this, &FAnimMixerAnimationSection::IsTransformMode, EMovieSceneRootMotionTransformMode::Asset)
-				),
-				NAME_None,
-				EUserInterfaceActionType::RadioButton
-			);
-
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("RootTransformMode_Offset", "Offset From Animation"),
-				LOCTEXT("RootTransformMode_Offset_Toolitp", "Offset the root motion transform using keyframed values"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAnimMixerAnimationSection::SetRootTransformOffset),
-					AlwaysExecute,
-					FIsActionChecked::CreateSP(this, &FAnimMixerAnimationSection::IsTransformMode, EMovieSceneRootMotionTransformMode::Offset)
-				),
-				NAME_None,
-				EUserInterfaceActionType::RadioButton
-			);
-
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("RootTransformMode_Override", "Manual Override"),
-				LOCTEXT("RootTransformMode_Override_Toolitp", "Completely override the root motion transform using keyframed values"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAnimMixerAnimationSection::SetRootTransformOverride),
-					AlwaysExecute,
-					FIsActionChecked::CreateSP(this, &FAnimMixerAnimationSection::IsTransformMode, EMovieSceneRootMotionTransformMode::Override)
-				),
-				NAME_None,
-				EUserInterfaceActionType::RadioButton
-			);
-		}
-		MenuBuilder.EndSection();
-
-		UMovieSceneRootMotionSettingsDecoration* Decoration = FindRootDecoration();
-		if (Decoration && Decoration->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::Offset)
-		{
-			MenuBuilder.BeginSection(NAME_None, LOCTEXT("RootTransformOffset_Label", "Offset"));
-			{
-				MenuBuilder.AddMenuEntry(
-					LOCTEXT("RecenterRootTransform", "Re-center Root Transform"),
-					LOCTEXT("RecenterRootTransform_Tooltip", "Center the root transform for this animation around its current position"),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateSP(this, &FAnimMixerAnimationSection::RecenterRootTransform)
-					)
-				);
-			}
-		}
-	}
-
-	bool IsTransformMode(EMovieSceneRootMotionTransformMode Mode) const
-	{
-		if (UMovieSceneRootMotionSettingsDecoration* Decoration = FindRootDecoration())
-		{
-			return Decoration->GetRootTransformMode() == Mode;
-		}
-		return Mode == EMovieSceneRootMotionTransformMode::Asset;
-	}
-
-	void SetRootTransformNone()
-	{
-		FScopedTransaction Transaction(LOCTEXT("SetRootTransformNone", "Use Root Transform from Asset"));
-
-		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		UMovieSceneRootMotionSettingsDecoration* Decoration  = FindOrCreateRootDecoration();
-		if (Decoration && AnimSection)
-		{
-			Decoration->Modify();
-			Decoration->TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Asset);
-			AnimSection->InvalidateChannelProxy();
-		}
-	}
-	void SetRootTransformOffset()
-	{
-		FScopedTransaction Transaction(LOCTEXT("SetRootTransformOffset", "Offset Root Transform from Asset"));
-
-		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		UMovieSceneRootMotionSettingsDecoration* Decoration  = FindOrCreateRootDecoration();
-		if (Decoration && AnimSection)
-		{
-			Decoration->Modify();
-			Decoration->TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Offset);
-			AnimSection->InvalidateChannelProxy();
-		}
-	}
-	void SetRootTransformOverride()
-	{
-		FScopedTransaction Transaction(LOCTEXT("SetRootTransformOverride", "Override Root Transform"));
-
-		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		UMovieSceneRootMotionSettingsDecoration* Decoration  = FindOrCreateRootDecoration();
-		if (Decoration && AnimSection)
-		{
-			Decoration->Modify();
-			Decoration->TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Override);
-			AnimSection->InvalidateChannelProxy();
-		}
-	}
-	void RecenterRootTransform()
-	{
-		FScopedTransaction Transaction(LOCTEXT("RecenterRootTransform", "Re-center Root Transform"));
-
-		TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
-
-		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		UMovieSceneRootMotionSettingsDecoration* Decoration  = FindRootDecoration();
-		UAnimSequenceBase*                           Animation   = AnimSection ? AnimSection->GetAnimation() : nullptr;
-
-		if (SequencerPtr && Decoration && Animation)
-		{
-			Decoration->Modify();
-
-			FQualifiedFrameTime Time = SequencerPtr->GetLocalTime();
-			double AnimTime = AnimSection->MapTimeToAnimation(Time.Time, Time.Rate);
-
-			FAnimExtractContext CurrentExtractContext(AnimTime);
-			FTransform CurrentTransform  = Animation->ExtractRootTrackTransform(CurrentExtractContext, nullptr);
-
-			Decoration->RootOriginLocation = CurrentTransform.GetTranslation();
-		}
-	}
-
 	void PopulateCreateTransitionMenu(FMenuBuilder& MenuBuilder)
 	{
-		UMovieSceneSection* Section = WeakSection.Get();
+		UMovieSceneSection* Section = GetSectionObject();
 		if (!Section)
 		{
 			return;
@@ -547,7 +384,7 @@ public:
 
 	void PopulateTransitionTypeMenu(FMenuBuilder& MenuBuilder, UMovieSceneSection* OtherSection, TArray<UClass*> TransitionClasses)
 	{
-		UMovieSceneSection* Section = WeakSection.Get();
+		UMovieSceneSection* Section = GetSectionObject();
 		if (!Section || !OtherSection)
 		{
 			return;
