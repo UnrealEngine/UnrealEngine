@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger } from 'common/logger';
-import { AlreadyIntegrated, Blockage, Branch, BranchArg, branchesMatch } from './branch-interfaces';
+import { AlreadyIntegrated, Blockage, Branch, BranchArg, branchesMatch, ExclusiveLockInfo } from './branch-interfaces';
 import { ChangeInfo, ForcedCl, resolveBranchArg } from './branch-interfaces';
 import { ConflictStatusFields } from './status-types';
 import { PersistentConflict, PersistentConflictToString, Resolution } from './conflict-interfaces';
@@ -26,6 +26,27 @@ function conflictMatchesByChangeCl(conflict: PersistentConflict, changeCl: numbe
 }
 
 
+const MAX_SNAPSHOT_ENTRIES = 500
+
+function buildDetailsSnapshot(blockage: Blockage): { snapshot: string[], truncated: boolean } {
+	let entries: string[]
+	if (blockage.failure.kind === 'Merge conflict' && blockage.failure.details) {
+		entries = blockage.failure.details.split('\n').map(s => s.trim()).filter(Boolean).sort()
+	}
+	else if (blockage.failure.kind === 'Exclusive check-out') {
+		const lockInfo = blockage.failure.additionalInfo as ExclusiveLockInfo | undefined
+		entries = (lockInfo?.exclusiveFiles ?? [])
+			.map(f => `${f.user.toLowerCase()}:${f.depotPath}`)
+			.sort()
+	}
+	else {
+		// Syntax error and all other kinds: snapshot the description text for change detection
+		entries = blockage.failure.description ? [blockage.failure.description] : []
+	}
+	const truncated = entries.length > MAX_SNAPSHOT_ENTRIES
+	return { snapshot: entries.slice(0, MAX_SNAPSHOT_ENTRIES), truncated }
+}
+
 function makePersistentConflict(blockage: Blockage): PersistentConflict {
 	const sourceChange = blockage.change
 	const result: PersistentConflict = {
@@ -46,6 +67,14 @@ function makePersistentConflict(blockage: Blockage): PersistentConflict {
 
 		if (blockage.action.branch.stream) {
 			result.targetStream = blockage.action.branch.stream
+		}
+	}
+
+	const { snapshot, truncated } = buildDetailsSnapshot(blockage)
+	if (snapshot.length > 0) {
+		result.detailsSnapshot = snapshot
+		if (truncated) {
+			result.detailsSnapshotTruncated = true
 		}
 	}
 
@@ -189,6 +218,15 @@ export class Conflicts {
 			const conflict = this.conflicts[index]
 			if (conflictMatches(conflict, replacement.sourceCl, replacement.targetBranchName)) {
 
+				// Detect if failure circumstances changed before replacing
+				const oldConflict = conflict
+				const kindChanged = oldConflict.kind !== replacement.kind
+				// Only compare when both snapshots are present — avoids false positives after
+				// a service restart or BSON-shrink that cleared the persisted snapshot
+				const snapshotChanged = oldConflict.detailsSnapshot && replacement.detailsSnapshot
+					? JSON.stringify(oldConflict.detailsSnapshot) !== JSON.stringify(replacement.detailsSnapshot)
+					: false
+
 				// maintain certain fields case-by-case
 				const acknowledger = conflict.acknowledger
 				if (acknowledger) {
@@ -203,6 +241,10 @@ export class Conflicts {
 				this.persist()
 
 				this.eventTriggers.reportBlockage(blockage, false)
+
+				if (kindChanged || snapshotChanged) {
+					this.eventTriggers.reportBlockageStatusChanged({ previousConflict: oldConflict, newBlockage: blockage })
+				}
 				return
 			}
 		}

@@ -248,13 +248,13 @@ export class Settings {
 		if (this.enableSave) {
 			if (RoboArgs.useMongo) {
 				if (opts?.name) {
-					const saveToDB = () => {
+					const saveToDB = (saveObject: any) => {
 						this.savingState.set(opts.name!, 'Saving')
-						this.object[opts.name!].version = this.object.version
-						BotModel.collection.updateOne({botname:this.botname,nodename:opts.name},{$set:{botname:this.botname,nodename:opts.name,details:this.object[opts.name!]}},{upsert:true})
+						saveObject.version = this.object.version
+						BotModel.collection.updateOne({botname:this.botname,nodename:opts.name},{$set:{botname:this.botname,nodename:opts.name,details:saveObject}},{upsert:true})
 						.then(() => {
 							if (this.savingState.get(opts.name!) == 'NeedsSave') {
-								saveToDB()
+								saveToDB(this.object[opts.name!])
 							}
 							else {
 								this.savingState.delete(opts.name!)
@@ -263,15 +263,19 @@ export class Settings {
 						.catch(() => {
 							if (this.savingState.get(opts.name!) === 'NeedsSave') {
 								this.settingsLogger.warn(`Unable to save ${this.botname}:${opts.name}. Attempting resave before applying mitigation as settings have changed.`)
-								saveToDB()
-							} 
+								saveToDB(this.object[opts.name!])
+							}
 							else {
-								const size = Buffer.byteLength(JSON.stringify(this.object[opts.name!]));
-								this._shrinkNode(opts.name!)
-								const shrunkSize = Buffer.byteLength(JSON.stringify(this.object[opts.name!]));
+								// Deep-clone the live node data so _shrinkNodeObject does NOT
+								// modify the in-memory state — only the persisted copy is trimmed.
+								// Compare against saveObject size: if shrinking produces the same size as what we just tried, there is no point retrying.
+								const shrunkCopy = JSON.parse(JSON.stringify(this.object[opts.name!]))
+								const size = Buffer.byteLength(JSON.stringify(saveObject))
+								this._shrinkNodeObject(shrunkCopy)
+								const shrunkSize = Buffer.byteLength(JSON.stringify(shrunkCopy))
 								if (shrunkSize < size) {
 									this.settingsLogger.warn(`Unable to save ${this.botname}:${opts.name}. Size: ${size}. Attempting resave with shrunk size ${shrunkSize}.`)
-									saveToDB()
+									saveToDB(shrunkCopy)
 								}
 								else {
 									const errorMsg = `Unable to save ${this.botname}:${opts.name}. Size: ${size}.`
@@ -283,7 +287,7 @@ export class Settings {
 						})
 					}
 					if (!this.savingState.has(opts.name)) {
-						saveToDB()
+						saveToDB(this.object[opts.name!])
 					}
 					else {
 						this.savingState.set(opts.name, 'NeedsSave')
@@ -348,10 +352,14 @@ export class Settings {
 			})
 	}
 
-	_shrinkNode(nodeName: string, trim?: boolean) {
-		const edges = this.object[nodeName]?.edges || {}
+	/** Shrink a node object in place. Used for migration and as the implementation
+	 *  base for the deep-clone save path. Operates on any plain object — callers
+	 *  are responsible for passing either the live node or a disposable clone. */
+	_shrinkNodeObject(nodeObj: any, trim?: boolean) {
+		// Clear describeResult from edge pause states (large file list)
+		const edges = nodeObj?.edges || {}
 		for (const key of Object.keys(edges)) {
-			const edge = this.object[nodeName].edges[key]
+			const edge = edges[key]
 			const additionalInfo: MergeConflictAdditionalInformation = edge.pause?.blockage?.additionalInfo
 			if (isA_MergeConflictAdditionalInformation(additionalInfo)) {
 				if (additionalInfo?.describeResult) {
@@ -362,6 +370,19 @@ export class Settings {
 				}
 			}
 		}
+		// Clear detailsSnapshot from persisted conflicts (can be large for big CLs)
+		for (const conflict of (nodeObj?.conflicts ?? [])) {
+			delete conflict.detailsSnapshot
+			delete conflict.detailsSnapshotTruncated
+		}
+	}
+
+	/** Shrink the live in-memory node object. Used for migration paths that
+	 *  intentionally want to permanently discard large fields. The MongoDB
+	 *  error-recovery path should use the deep-clone approach instead to
+	 *  preserve in-memory data. */
+	_shrinkNode(nodeName: string, trim?: boolean) {
+		this._shrinkNodeObject(this.object[nodeName], trim)
 	}
 }
 

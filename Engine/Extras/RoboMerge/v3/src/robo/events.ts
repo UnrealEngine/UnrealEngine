@@ -20,6 +20,12 @@ type OnConflictStatus = (arg: boolean) => void
 type OnBeginIntegratingToGate = (arg: BeginIntegratingToGateEvent) => void
 type OnEndIntegratingToGate = (arg: EndIntegratingToGateEvent) => void
 
+export interface BlockageStatusChangedEvent {
+	previousConflict: PersistentConflict
+	newBlockage: Blockage
+}
+type OnBlockageStatusChanged = (arg: BlockageStatusChangedEvent) => void
+
 export interface BotEventHandler {
 	onChangeParsed?: OnChangeParsed
 	onBlockage?: OnBlockage
@@ -35,6 +41,7 @@ export interface BotEventHandler {
 
 	onBeginIntegratingToGate?: OnBeginIntegratingToGate
 	onEndIntegratingToGate?: OnEndIntegratingToGate
+	onBlockageStatusChanged?: OnBlockageStatusChanged
 }
 
 /** Bindings for bot events */
@@ -107,6 +114,10 @@ export class BotEvents {
 		this.endIntegratingToGateListeners.push(listener)
 	}
 
+	onBlockageStatusChanged(listener: OnBlockageStatusChanged) {
+		this.blockageStatusChangedListeners.push(listener)
+	}
+
 	// register an object to handle some or all of the above
 	registerHandler(handler: BotEventHandler) {
 		const proto = handler.constructor.prototype
@@ -127,6 +138,7 @@ export class BotEvents {
 				case 'onConflictStatus': this.conflictStatusListeners.push(arg => prop.call(handler, arg)); break
 				case 'onBeginIntegratingToGate': this.beginIntegratingToGateListeners.push(arg => prop.call(handler, arg)); break
 				case 'onEndIntegratingToGate': this.endIntegratingToGateListeners.push(arg => prop.call(handler, arg)); break
+			case 'onBlockageStatusChanged': this.blockageStatusChangedListeners.push(arg => prop.call(handler, arg)); break
 			}
 		}
 	}
@@ -145,6 +157,7 @@ export class BotEvents {
 	protected readonly conflictStatusListeners: OnConflictStatus[] = []
 	protected readonly beginIntegratingToGateListeners: OnBeginIntegratingToGate[] = []
 	protected readonly endIntegratingToGateListeners: OnEndIntegratingToGate[] = []
+	protected readonly blockageStatusChangedListeners: OnBlockageStatusChanged[] = []
 }
 
 /** API for firing bot events */
@@ -229,6 +242,12 @@ export class BotEventTriggers extends BotEvents {
 
 	reportEndIntegratingToGate(arg: EndIntegratingToGateEvent) {
 		for (const listener of this.endIntegratingToGateListeners) {
+			listener(arg)
+		}
+	}
+
+	reportBlockageStatusChanged(arg: BlockageStatusChangedEvent) {
+		for (const listener of this.blockageStatusChangedListeners) {
 			listener(arg)
 		}
 	}

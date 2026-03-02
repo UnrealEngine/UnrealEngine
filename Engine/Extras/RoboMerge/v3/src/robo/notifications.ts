@@ -8,7 +8,7 @@ import { ContextualLogger } from '../common/logger';
 import { ExclusiveFileDetails } from '../common/perforce';
 import { Blockage, Branch, BranchArg, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, resolveBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
-import { BotEventHandler, BotEvents } from './events';
+import { BlockageStatusChangedEvent, BotEventHandler, BotEvents } from './events';
 import { NodeBot } from './nodebot';
 import { PersistedSlackMessage, PersistedSlackMessages } from './persistedmessages';
 import { RoboArgs } from './roboargs';
@@ -582,50 +582,6 @@ export class BotNotifications implements BotEventHandler {
 
 		if (targetBranch) {
 			messagesToPost.push({ message })
-
-			if (isNew && blockage.failure.details) {
-				let file: SlackFile = {
-					content: blockage.failure.details,
-					channels: message.channel,
-					filename: "conflictdetails.txt"
-				}
-				messagesToPost.push({file})
-			}
-
-			if (isNew && blockage.failure.kind === 'Exclusive check-out') {
-				const exclusiveLockInfo = blockage.failure.additionalInfo as ExclusiveLockInfo
-
-				let authorDict = new Map<string, ExclusiveFileDetails[]>()
-				for (const file of exclusiveLockInfo.exclusiveFiles) {
-					setDefault(authorDict, file.user.toLowerCase(), []).push(file)
-				}
-
-				for (const exclusiveLockUser of exclusiveLockInfo.exclusiveLockUsers) {
-					let file: SlackFile = { 
-						content: authorDict.get(exclusiveLockUser.user)!.map(ef => ef.depotPath).join("\n"),
-						channels: message.channel,
-						filename: "exclusivelockedfiles.txt"
-					}
-					if (exclusiveLockUser.user.length > 0) {
-						let exclusiveLockSlackUser
-						const exclusiveLockUserEmail = await exclusiveLockUser.userEmail
-						if (exclusiveLockUserEmail) {
-							exclusiveLockSlackUser = await this.slackMessages.getSlackUser(exclusiveLockUserEmail)
-							if (exclusiveLockSlackUser) {
-								exclusiveLockSlackUser = `<@${exclusiveLockSlackUser}> `
-							}
-							usersToInvite.add(exclusiveLockUserEmail)
-						}
-						if (!exclusiveLockSlackUser) {
-							exclusiveLockSlackUser = `@${exclusiveLockUser.user} `
-						}
-						file.initial_comment = `${exclusiveLockSlackUser} please unlock the files blocking robomerge or work with ${blockage.owner} to resolve the conflict. Hit retry on the blocked stream once the files are unlocked.`
-					} else {
-						file.initial_comment = "The following locked files did not have their owner determined and as such those owners may not have been notified"
-					}
-					messagesToPost.push({file})
-				}
-			}
 		}
 		else {
 			messagesToPost.push({ message })
@@ -647,16 +603,18 @@ export class BotNotifications implements BotEventHandler {
 				this.slackMessages.addUserToChannel(user, channel)
 			}
 			for (const messageToPost of messagesToPost) {
-				if (messageToPost.file) {
-					await this.slackMessages.postFile(changeInfo.cl, branchArg, { ...messageToPost.file, channels: channel})
-				}
-				else if (messageToPost.reply) {
+				if (messageToPost.reply) {
 					await this.slackMessages.postReply(changeInfo.cl, branchArg, { ...messageToPost.message, channel })
 				}
 				else {
 					threadLinks.push(await this.slackMessages.postOrUpdate(changeInfo.cl, branchArg, { ...messageToPost.message, channel }))
 				}
 			}
+		}
+
+		// For first-time blockages, post supplementary details (conflict files, locked file pings)
+		if (isNew) {
+			await this._postBlockageDetails(blockage, changeInfo.cl, branchArg, channelsToPostTo)
 		}
 
 		// Post message to owner in DM
@@ -689,6 +647,111 @@ export class BotNotifications implements BotEventHandler {
 
 			this.slackMessages.postDM(userEmail, changeInfo.cl, targetBranch, dm)
 		}
+	}
+
+	/** Post supplementary details for a blockage: conflict file list and/or lock holder pings.
+	 *  Called for new blockages (isNew=true) and when circumstances change (onBlockageStatusChanged). */
+	private async _postBlockageDetails(
+		blockage: Blockage,
+		cl: number,
+		branchArg: string,
+		channels: string[]
+	) {
+		if (!this.slackMessages) return
+
+		// Upload conflict details for merge conflicts
+		if (blockage.failure.details) {
+			const file: SlackFile = {
+				content: blockage.failure.details,
+				channels: '',
+				filename: 'conflictdetails.txt'
+			}
+			for (const channel of channels) {
+				await this.slackMessages.postFile(cl, branchArg, { ...file, channels: channel })
+			}
+		}
+
+		// Upload locked files per holder for exclusive check-outs
+		if (blockage.failure.kind === 'Exclusive check-out') {
+			const exclusiveLockInfo = blockage.failure.additionalInfo as ExclusiveLockInfo
+			const authorDict = new Map<string, ExclusiveFileDetails[]>()
+			for (const f of exclusiveLockInfo.exclusiveFiles) {
+				setDefault(authorDict, f.user.toLowerCase(), []).push(f)
+			}
+			for (const exclusiveLockUser of exclusiveLockInfo.exclusiveLockUsers) {
+				let file: SlackFile = {
+					content: authorDict.get(exclusiveLockUser.user)!.map(ef => ef.depotPath).join('\n'),
+					channels: '',
+					filename: 'exclusivelockedfiles.txt'
+				}
+				let exclusiveLockSlackUser: string | undefined
+				if (exclusiveLockUser.user.length > 0) {
+					const exclusiveLockUserEmail = await exclusiveLockUser.userEmail
+					if (exclusiveLockUserEmail) {
+						const slackId = await this.slackMessages.getSlackUser(exclusiveLockUserEmail)
+						if (slackId) {
+							exclusiveLockSlackUser = `<@${slackId}> `
+						}
+						for (const channel of channels) {
+							this.slackMessages.addUserToChannel(exclusiveLockUserEmail, channel)
+						}
+					}
+					if (!exclusiveLockSlackUser) {
+						exclusiveLockSlackUser = `@${exclusiveLockUser.user} `
+					}
+					file.initial_comment = `${exclusiveLockSlackUser} please unlock the files blocking robomerge or work with ${blockage.owner} to resolve the conflict. Hit retry on the blocked stream once the files are unlocked.`
+				} else {
+					file.initial_comment = 'The following locked files did not have their owner determined and as such those owners may not have been notified'
+				}
+				for (const channel of channels) {
+					await this.slackMessages.postFile(cl, branchArg, { ...file, channels: channel })
+				}
+			}
+		}
+	}
+
+	/** Fired when the failure kind or file set changes on a retry of the same blocked CL.
+	 *  Posts a thread reply noting the transition, then re-posts the full details for the
+	 *  new failure kind as if it were first occurrence. */
+	async onBlockageStatusChanged(evt: BlockageStatusChangedEvent) {
+		if (!this.slackMessages) return
+		const { previousConflict, newBlockage } = evt
+		const changeInfo = newBlockage.change
+		if (changeInfo.userRequest) return
+
+		const sourceBranch = changeInfo.branch
+		const targetBranch = newBlockage.action?.branch
+		const branchArg = targetBranch ? targetBranch.name : newBlockage.failure.kind
+		const channels = this.getChannelsToPostTo(sourceBranch, targetBranch?.upperName)
+		const cl = changeInfo.cl
+
+		// Build context line for the thread reply
+		const kindChanged = previousConflict.kind !== newBlockage.failure.kind
+		let contextLine: string
+		if (kindChanged) {
+			contextLine = `*Status update:* blockage type changed from *${previousConflict.kind}* to *${newBlockage.failure.kind}*`
+		} else {
+			contextLine = `*Status update:* ${newBlockage.failure.kind} circumstances have changed`
+		}
+
+		// For non-target-branch failures (syntax errors etc.), append the description to the reply
+		if (!targetBranch && newBlockage.failure.description) {
+			contextLine += `\n\n${newBlockage.failure.description}`
+		}
+
+		// Post a brief thread reply noting the change
+		const replyMessage: SlackMessage = {
+			text: contextLine,
+			style: SlackMessageStyles.WARNING,
+			channel: '',
+			mrkdwn: true
+		}
+		for (const channel of channels) {
+			await this.slackMessages.postReply(cl, branchArg, { ...replyMessage, channel })
+		}
+
+		// Post the full supplementary details for the new failure kind
+		await this._postBlockageDetails(newBlockage, cl, branchArg, channels)
 	}
 
 	onBlockageAcknowledged(info: PersistentConflict) {

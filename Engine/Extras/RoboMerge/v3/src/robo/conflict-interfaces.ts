@@ -38,6 +38,12 @@ export interface PersistentConflict {
 	// Set when the Acknowledge button is clicked
 	acknowledger?: string
 	acknowledgedAt?: Date
+
+	// Compact fingerprint of failure details for circumstance-change detection on retry.
+	// Content varies by kind — see buildDetailsSnapshot() in conflicts.ts.
+	// May be absent after a service restart if the persisted copy was shrunk for BSON limits.
+	detailsSnapshot?: string[]
+	detailsSnapshotTruncated?: boolean   // true if list exceeded MAX_SNAPSHOT_ENTRIES
 }
 
 export function PersistentConflictToString(conflict: PersistentConflict) {
