@@ -18,6 +18,10 @@ namespace SceneOutliner
 		UE_DEPRECATED(5.5, "FSceneOutlinerHelpers::GetExternalPackage has been deprecated implement/use ISceneOutlinerTreeItem::GetPackageName instead")
 		static UE_API UPackage* GetExternalPackage(const ISceneOutlinerTreeItem& TreeItem);
 		
+		static UE_API void ChooseRepresentingWorld(TWeakObjectPtr<UWorld>& OutWorld,
+			const TWeakObjectPtr<UWorld>& InSpecifiedWorldToDisplay = nullptr,
+			const TWeakObjectPtr<UWorld>& InUserChosenWorld = nullptr);
+		
 		static UE_API TSharedPtr<SWidget> GetClassHyperlink(UObject* InObject);
 		
 		static UE_API void PopulateExtraSearchStrings(const ISceneOutlinerTreeItem& TreeItem, TArray< FString >& OutSearchStrings);

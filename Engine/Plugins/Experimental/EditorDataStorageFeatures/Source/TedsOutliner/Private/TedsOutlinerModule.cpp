@@ -2,9 +2,13 @@
 
 #include "TedsOutlinerModule.h"
 
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "LevelEditor.h"
+#include "SceneOutlinerHelpers.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "TedsOutlinerMode.h"
+#include "TedsOutlinerFilter.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -132,14 +136,14 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 	using namespace UE::Editor::DataStorage::Columns;
 		
 	TArray<TWeakObjectPtr<const UScriptStruct>> OutColumns({
-		FTypedElementClassTypeInfoColumn::StaticStruct(),
-		FAlertColumn::StaticStruct(),
-		FChildAlertColumn::StaticStruct(),
-		FUObjectIdNameColumn::StaticStruct(),
-		FTedsActorMobilityColumn::StaticStruct(),
-		FLevelColumn::StaticStruct(),
 		FVisibleInEditorColumn::StaticStruct(),
-		FTedsPrimaryPackageObjectTag::StaticStruct()});
+		FTedsPrimaryPackageObjectTag::StaticStruct(),
+		FTypedElementClassTypeInfoColumn::StaticStruct(),
+		FLevelColumn::StaticStruct(), // PackageShortName
+		FTedsActorMobilityColumn::StaticStruct(),
+		FUObjectIdNameColumn::StaticStruct(),
+		FAlertColumn::StaticStruct(),
+		FChildAlertColumn::StaticStruct()});
 
 	if (CVarUseFavoritesWidgets->GetBool())
 	{
@@ -185,7 +189,8 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	Params.QueryDescription = OutlinerQueryDescription;
 	Params.ColumnDescription = GetLevelEditorTedsOutlinerColumnDescription();
 	
-	Params.ClassFilters.Add(AActor::StaticClass());
+	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>(AActor::StaticClass()));
+	Params.Filters.Add(MakeShared<FTedsSceneOutlinerWorldFilter>(TEXT("WorldFilter")));
 	
 	/** Example ways to create filters using query descriptions and functions
 	 * Note QueryDescriptions should always be used over QueryFunctions when possible as they are more performant
@@ -224,7 +229,7 @@ void FTedsOutlinerModule::AddFavoriteFilters(FTedsOutlinerParams& Params) const
 	const TSharedRef<FFilterCategory> FavoriteFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("FavoriteFilters", "Favorites"), LOCTEXT("FavoriteFiltersTooltip", "Filter by Favorite state"));
 
 	// Create the filter
-	Params.Filters.Emplace(
+	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>(
 		"FilterByFavorites",
 		LOCTEXT("FavoriteFilterDisplayName", "Favorite"),
 		LOCTEXT("FavoriteFilterDisplayNameToolTip", "Filter by Favorites"),
@@ -235,7 +240,7 @@ void FTedsOutlinerModule::AddFavoriteFilters(FTedsOutlinerParams& Params) const
 			.Where()
 			.All<FFavoriteTag>()
 			.Compile())
-		);
+		));
 }
 
 TSharedRef<SDockTab> FTedsOutlinerModule::OpenLevelEditorTedsOutliner(const FSpawnTabArgs& SpawnTabArgs)
@@ -277,6 +282,76 @@ void FTedsOutlinerModule::UnregisterLevelEditorTedsOutlinerTab()
 FName FTedsOutlinerModule::GetTedsOutlinerTabName()
 {
 	return TedsOutlinerTabName;
+}
+
+FTedsSceneOutlinerWorldFilter::FTedsSceneOutlinerWorldFilter(const FName& InFilterName, const TWeakObjectPtr<UWorld>& InSpecifiedWorldToDisplay)
+		: FTedsOutlinerFilter(
+          	InFilterName,
+          	FText(), 
+          	Queries::BuildQueryFunction<bool>([this](TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
+			  {
+				  QueryFunction(Context, Result, WorldColumns);
+			  }),
+          	false)
+		, SpecifiedWorldToDisplay(InSpecifiedWorldToDisplay)
+{
+	BuildWorldFilter();
+	if (GEditor)
+	{
+		GEditor->OnLevelActorListChanged().AddRaw(this, &FTedsSceneOutlinerWorldFilter::BuildWorldFilter);
+	}
+}
+
+FTedsSceneOutlinerWorldFilter::~FTedsSceneOutlinerWorldFilter()
+{
+	if (GEditor)
+	{
+		GEditor->OnLevelActorListChanged().RemoveAll(this);
+	}
+}
+
+void FTedsSceneOutlinerWorldFilter::BuildWorldFilter()
+{
+	if (TedsOutlinerImpl.IsValid())
+	{
+		// Store a temporary World Ptr so we can check if the newly chosen world is the same as
+		// the previous, if so, we don't have to regenerate anything since nothing changed
+		TWeakObjectPtr<UWorld> TempWorld;
+		// This function can eventually accept a manually selected UserChosenWorld as well when this is added to options
+		SceneOutliner::FSceneOutlinerHelpers::ChooseRepresentingWorld(TempWorld, SpecifiedWorldToDisplay);
+		if (TempWorld.IsValid() && TempWorld != RepresentingWorld)
+		{
+			RepresentingWorld = TempWorld;
+
+			if (const TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+			{
+				// Perform a FullRefresh here since the Outliner does this when Filters change but we have to do it manually 
+				// since this filter isn't managed by the FilterBar.
+				TedsOutlinerImplPin->FullRefresh();
+			}
+		}
+	}
+}
+
+void FTedsSceneOutlinerWorldFilter::QueryFunction(TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
+{
+	// We always want this to be valid, so if not, find a new world to filter for
+	if (!RepresentingWorld.IsValid())
+	{
+		BuildWorldFilter();
+	}
+	
+	Context.ForEachRow([this, &Result](const FTypedElementWorldColumn& WorldColumn)
+		  {
+			  if (WorldColumn.World.IsValid() && RepresentingWorld.IsValid())
+			  {
+				  Result.Add(WorldColumn.World.Get() == RepresentingWorld.Get());
+			  }
+			  else
+			  {
+				  Result.Add(false);
+			  }
+		  }, WorldColumns);
 }
 } // namespace UE::Editor::Outliner
 
