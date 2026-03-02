@@ -154,23 +154,6 @@ COREUOBJECT_API void InitializePrivateStaticClass(
 		TClass_PrivateStaticClass->Register(TClass_StaticClassFn, PackageName, Name);
 	}
 }
-
-COREUOBJECT_API void InitializePrivateStaticClass(
-	class UClass* TClass_Super_StaticClass,
-	class UClass* TClass_PrivateStaticClass,
-	class UClass* TClass_WithinClass_StaticClass,
-	const TCHAR* PackageName,
-	const TCHAR* Name
-)
-{
-	InitializePrivateStaticClass(
-		UClass::StaticClass,
-		TClass_Super_StaticClass,
-		TClass_PrivateStaticClass,
-		TClass_WithinClass_StaticClass,
-		PackageName,
-		Name);
-}
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
 void FNativeFunctionRegistrar::RegisterFunction(class UClass* Class, const ANSICHAR* InName, FNativeFuncPtr InPointer)

@@ -1849,18 +1849,6 @@ public:
 			return GetCapabilities().HasStructuredSerializer;
 		}
 
-		UE_DEPRECATED(5.6, "Use the overload of Serialize with defaults.")
-		bool Serialize(FArchive& Ar, void* Data)
-		{
-			return Serialize(Ar, Data, nullptr, nullptr);
-		}
-
-		UE_DEPRECATED(5.6, "Use the overload of Serialize with defaults.")
-		bool Serialize(FStructuredArchive::FSlot Slot, void* Data)
-		{
-			return Serialize(Slot, Data, nullptr, nullptr);
-		}
-
 		/**
 		 * Serialize this structure.
 		 * @return true if serialization was handled, false to fall back to standard script struct serialization.
@@ -4967,15 +4955,6 @@ COREUOBJECT_API void InitializePrivateStaticClass(
 	const TCHAR* PackageName,
 	const TCHAR* Name
 );
-
-UE_DEPRECATED(5.6, "Use the new method above and specify UClass::StaticClass as the first argument")
-COREUOBJECT_API void InitializePrivateStaticClass(
-	class UClass* TClass_Super_StaticClass,
-	class UClass* TClass_PrivateStaticClass,
-	class UClass* TClass_WithinClass_StaticClass,
-	const TCHAR* PackageName,
-	const TCHAR* Name
-	);
 
 /**
  * Helper template allocate and construct a UClass
