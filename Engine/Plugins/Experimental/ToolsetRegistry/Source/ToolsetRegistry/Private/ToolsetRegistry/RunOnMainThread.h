@@ -18,15 +18,15 @@ namespace UE::ToolsetRegistry::Internal
 	{
 		if (IsInGameThread())
 		{
-			if constexpr (std::is_void_v<decltype(Forward<CallableT>(Callable)())>)
+			using ReturnT = decltype(Forward<CallableT>(Callable)());
+			if constexpr (std::is_void_v<ReturnT>)
 			{
 				Callable();
 				return MakeFulfilledPromise<void>().GetFuture();
 			}
 			else
 			{
-				return MakeFulfilledPromise<
-					decltype(Forward<CallableT>(Callable)())>(Callable()).GetFuture();
+				return MakeFulfilledPromise<ReturnT>(Callable()).GetFuture();
 			}
 		}
 		else
