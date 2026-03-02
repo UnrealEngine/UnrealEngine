@@ -47,9 +47,11 @@ namespace UE::UAF
 		UE_API FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption);
 
 		// ITransitionInstance impl
-		virtual FUAFAnimNodePtr GetSource() const override;
-		virtual FUAFAnimNodePtr GetTarget() const override;
-		virtual bool IsComplete() const override;
+		UE_API virtual const FUAFAnimNodePtr& GetSource() const override;
+		UE_API virtual const FUAFAnimNodePtr& GetTarget() const override;
+		UE_API virtual FUAFAnimNodePtr ReleaseSource() override;
+		UE_API virtual FUAFAnimNodePtr ReleaseTarget() override;
+		UE_API virtual bool IsComplete() const override;
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
@@ -71,12 +73,12 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline FUAFAnimNodePtr FUAFSimpleTransition::GetSource() const
+	inline const FUAFAnimNodePtr& FUAFSimpleTransition::GetSource() const
 	{
 		return GetChildAt(SourceChildIndex);
 	}
 
-	inline FUAFAnimNodePtr FUAFSimpleTransition::GetTarget() const
+	inline const FUAFAnimNodePtr& FUAFSimpleTransition::GetTarget() const
 	{
 		return GetChildAt(TargetChildIndex);
 	}

@@ -118,6 +118,10 @@ namespace UE::UAF
 		void SetPostAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp);
 
 	private:
+		// A pointer to this node's parent
+		// This pointer is valid if the node is attached to a parent
+		FUAFAnimNode* Parent = nullptr;
+
 		// An array of children owned by this node
 		// Note that children can be nullptr
 		TArray<FUAFAnimNodePtr, TInlineAllocator<2>> Children;

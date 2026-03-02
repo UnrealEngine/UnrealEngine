@@ -88,10 +88,10 @@ namespace UE::UAF
 				if (bHasNestedTransition)
 				{
 					// If we have a nested transition as our source, prune it when it completes
-					const IUAFTransitionNode* NestedTransition = GetChildAt(SourceChildIndex)->GetInterface<IUAFTransitionNode>();
+					IUAFTransitionNode* NestedTransition = GetChildAt(SourceChildIndex)->GetInterface<IUAFTransitionNode>();
 					if (NestedTransition->IsComplete())
 					{
-						FUAFAnimNodePtr NewSource = NestedTransition->GetTarget();
+						FUAFAnimNodePtr NewSource = NestedTransition->ReleaseTarget();
 						SetChildAt(NewSource, SourceChildIndex);
 
 						bHasNestedTransition = NewSource->GetInterface<IUAFTransitionNode>() != nullptr;
@@ -122,5 +122,25 @@ namespace UE::UAF
 		}
 
 		return nullptr;
+	}
+
+	FUAFAnimNodePtr FUAFSimpleTransition::ReleaseSource()
+	{
+		checkf(IsComplete(), TEXT("Attempting to release ownership of the transition source before it has completed."));
+
+		FUAFAnimNodePtr Source = GetChildAt(SourceChildIndex);
+		SetChildAt(nullptr, SourceChildIndex);
+
+		return Source;
+	}
+
+	FUAFAnimNodePtr FUAFSimpleTransition::ReleaseTarget()
+	{
+		checkf(IsComplete(), TEXT("Attempting to release ownership of the transition target before it has completed."));
+
+		FUAFAnimNodePtr Target = GetChildAt(TargetChildIndex);
+		SetChildAt(nullptr, TargetChildIndex);
+
+		return Target;
 	}
 }

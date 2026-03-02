@@ -27,10 +27,8 @@ namespace UE::UAF
 			// The node represented by this entry
 			FUAFAnimNode* Node = nullptr;
 
-			// The parent node
-			FUAFAnimNode* ParentNode = nullptr;
-
 			// Which update step we desire next
+			// TODO: We could pack 1 bit in the LSB of our Node pointer for this and avoid the padding
 			EUAFUpdateStep DesiredStep = EUAFUpdateStep::PreUpdate;
 
 			// These pointers are mutually exclusive
@@ -44,17 +42,17 @@ namespace UE::UAF
 				FUAFUpdateNodeEntry* PrevStackEntry;
 			};
 
-			FUAFUpdateNodeEntry(FUAFAnimNode* InNode, FUAFAnimNode* InParentNode, EUAFUpdateStep InDesiredStep, FUAFUpdateNodeEntry* InPrevStackEntry = nullptr);
+			FUAFUpdateNodeEntry(FUAFAnimNode* InNode, EUAFUpdateStep InDesiredStep, FUAFUpdateNodeEntry* InPrevStackEntry = nullptr);
 		};
 
-		FUAFUpdateNodeEntry::FUAFUpdateNodeEntry(FUAFAnimNode* InNode, FUAFAnimNode* InParentNode, EUAFUpdateStep InDesiredStep, FUAFUpdateNodeEntry* InPrevStackEntry)
+		FUAFUpdateNodeEntry::FUAFUpdateNodeEntry(FUAFAnimNode* InNode, EUAFUpdateStep InDesiredStep, FUAFUpdateNodeEntry* InPrevStackEntry)
 			: Node(InNode)
-			, ParentNode(InParentNode)
 			, DesiredStep(InDesiredStep)
 			, PrevStackEntry(InPrevStackEntry)
 		{
 		}
 
+		// A thread local pointer to the latest update context
 		static thread_local FUAFAnimGraphUpdateContext* GCurrentUpdateContext = nullptr;
 	}
 
@@ -93,7 +91,7 @@ namespace UE::UAF
 		RootNode.SetTotalWeight(1.0f);
 
 		// Add the graph root to kick start the evaluation process
-		FUAFUpdateNodeEntry RootEntry(&RootNode, nullptr, EUAFUpdateStep::PreUpdate);
+		FUAFUpdateNodeEntry RootEntry(&RootNode, EUAFUpdateStep::PreUpdate);
 		FUAFUpdateNodeEntry* NodesPendingUpdateStackTop = &RootEntry;
 
 		// List of free entries we can recycle
@@ -145,14 +143,13 @@ namespace UE::UAF
 						FreeEntryList = ChildEntry->NextFreeEntry;
 
 						ChildEntry->Node = Child.Get();
-						ChildEntry->ParentNode = CurrentNode;
 						ChildEntry->DesiredStep = EUAFUpdateStep::PreUpdate;
 						ChildEntry->PrevStackEntry = NodesPendingUpdateStackTop;
 					}
 					else
 					{
 						// Allocate a new entry
-						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.Get(), CurrentNode, EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
+						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.Get(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
 					}
 
 					// Most nodes have a single child

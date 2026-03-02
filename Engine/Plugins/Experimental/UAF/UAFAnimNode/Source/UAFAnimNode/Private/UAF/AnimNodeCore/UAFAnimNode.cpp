@@ -13,7 +13,7 @@ namespace UE::UAF
 		if (bHasAddReferencedObjects)
 		{
 			FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
-			checkf(UpdateContext != nullptr, TEXT("Attempting to destroy an anim node without a live update context is not allowed"));
+			checkf(UpdateContext != nullptr, TEXT("Attempting to destroy an anim node without a live update context is not allowed."));
 
 			UpdateContext->GetGCReferences().UnregisterWithGC(this);
 		}
@@ -21,13 +21,27 @@ namespace UE::UAF
 
 	int32 FUAFAnimNode::AddChild(FUAFAnimNodePtr&& Child)
 	{
-		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry"));
+		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry."));
+
+		if (Child)
+		{
+			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
+			Child->Parent = this;
+		}
+
 		return Children.Add(MoveTemp(Child));
 	}
 
 	int32 FUAFAnimNode::AddChild(const FUAFAnimNodePtr& Child)
 	{
-		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry"));
+		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry."));
+
+		if (Child)
+		{
+			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
+			Child->Parent = this;
+		}
+
 		return Children.Add(Child);
 	}
 
@@ -39,25 +53,45 @@ namespace UE::UAF
 			return false;
 		}
 
-		const int32 ChildIndex = Children.IndexOfByKey(Child);
-		if (ChildIndex != INDEX_NONE)
+		if (Child->Parent != this)
 		{
-			Children.RemoveAt(ChildIndex, EAllowShrinking::No);
-			return true;
+			// Attempting to remove an unknown child
+			return false;
 		}
 
-		// Attempting to remove an unknown child
-		return false;
+		const int32 ChildIndex = Children.IndexOfByKey(Child);
+		check(ChildIndex != INDEX_NONE);
+
+		Child->Parent = nullptr;
+		Children.RemoveAt(ChildIndex, EAllowShrinking::No);
+		return true;
 	}
 
 	void FUAFAnimNode::RemoveChildAt(int32 ChildIndex)
 	{
+		if (FUAFAnimNodePtr& Child = Children[ChildIndex])
+		{
+			Child->Parent = nullptr;
+		}
+
 		Children.RemoveAt(ChildIndex, EAllowShrinking::No);
 	}
 
 	void FUAFAnimNode::SetChildAt(const FUAFAnimNodePtr& Child, int32 ChildIndex)
 	{
-		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry"));
+		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry."));
+
+		if (FUAFAnimNodePtr& PrevChild = Children[ChildIndex])
+		{
+			PrevChild->Parent = nullptr;
+		}
+
+		if (Child)
+		{
+			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
+			Child->Parent = this;
+		}
+
 		Children[ChildIndex] = Child;
 	}
 

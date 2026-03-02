@@ -135,9 +135,12 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 					Timeline->SetCurrentTime(Settings.StartTime);
 				}
 
-				if (const FUAFAnimNodePtr& SourceChild = GetFirstChild())
+				if (const FUAFAnimNodePtr SourceChild = GetFirstChild())
 				{
 					// We already had a child, transition to our new target
+					// Remove our source since we'll re-parent it
+					SetChildAt(nullptr, 0);
+
 					FUAFAnimNodePtr TransitionChild;
 					if (Transition.IsValid())
 					{
@@ -176,16 +179,16 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 		return;
 	}
 
-	const FUAFAnimNode* Child = GetFirstChild().Get();
+	FUAFAnimNode* Child = GetFirstChild().Get();
 
 	if (Child != nullptr)
 	{
-		if (const IUAFTransitionNode* TransitionInstance = Child->GetInterface<IUAFTransitionNode>())
+		if (IUAFTransitionNode* TransitionInstance = Child->GetInterface<IUAFTransitionNode>())
 		{
 			if (TransitionInstance->IsComplete())
 			{
 				// Our transition is complete, prune it
-				FUAFAnimNodePtr Target = TransitionInstance->GetTarget();
+				FUAFAnimNodePtr Target = TransitionInstance->ReleaseTarget();
 				SetChildAt(Target, 0);
 
 				Child = Target.Get();
