@@ -5,15 +5,15 @@
 #include "CoreMinimal.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
 #define UE_API UAFANIMNODE_API
 
 struct FAnimNextEvaluationTask;
+class FReferenceCollector;
 
 namespace UE::UAF
 {
-	class FUAFAnimGraphUpdateContext;
-
 	// Smart pointer to an instance of FUAFAnimNode
 	// TODO: Can we use a custom deleter to avoid recursion during destruction?
 	// TODO: Does this need to be thread safe? We shouldn't be manipulating graphs from concurrent threads
@@ -27,7 +27,12 @@ namespace UE::UAF
 	class FUAFAnimNode
 	{
 	public:
-		virtual ~FUAFAnimNode() = default;
+		UE_NONCOPYABLE(FUAFAnimNode);	// We disallow copy/move semantics
+
+		// We prohibit creating an anim node without an update context
+		FUAFAnimNode() = delete;
+		FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext);
+		UE_API virtual ~FUAFAnimNode();
 
 		// Returns the child at the specified index
 		const FUAFAnimNodePtr& GetChildAt(int32 ChildIndex) const;
@@ -73,16 +78,24 @@ namespace UE::UAF
 		template<typename InterfaceType> const InterfaceType* GetInterface() const;
 		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id);
 
+		// Called when garbage collection requests hard/strong object references
+		// @see UObject::AddReferencedObjects
+		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
 	protected:
+		// Initialization function should be called within the constructor of derived types
+		template<class AnimNodeType>
+		void InitializeAs(FUAFAnimGraphUpdateContext& UpdateContext);
+
 		// Main update entry point for node instances
 		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
 		// Called during the update pass before children have been queued and traversed
-		virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext);
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext);
 
 		// Main update entry point for node instances
 		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
 		// Called during the update pass after children have been queued and traversed
-		virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext);
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext);
 
 		// Adds a new child to this node and returns its index
 		UE_API int32 AddChild(FUAFAnimNodePtr&& Child);
@@ -119,11 +132,22 @@ namespace UE::UAF
 
 		// Whether or not we are blending out
 		// Nodes with a single child will automatically propagate this value
-		bool bIsBlendingOut = false;
+		bool bIsBlendingOut : 1 = false;
 
 		// Whether or not we are newly relevant
 		// Nodes with a single child will automatically propagate this value
-		bool bIsNewlyRelevant = true;
+		bool bIsNewlyRelevant : 1 = true;
+
+		// Whether or not this node implements AddReferencedObjects(..)
+		bool bHasAddReferencedObjects : 1 = false;
+
+#if DO_CHECK
+		// Whether or not InitializeAs<T>(..) has been called
+		bool bIsInitialized : 1 = false;
+
+		// Whether or not we are within PostUpdate(..)
+		bool bIsInPostUpdate : 1 = false;
+#endif
 
 		friend UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 	};
@@ -131,11 +155,26 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline void FUAFAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	inline FUAFAnimNode::FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext)
 	{
 	}
 
-	inline void FUAFAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	template<class AnimNodeType>
+	inline void FUAFAnimNode::InitializeAs(FUAFAnimGraphUpdateContext& UpdateContext)
+	{
+		bHasAddReferencedObjects = !std::is_same_v<decltype(&AnimNodeType::AddReferencedObjects), decltype(&FUAFAnimNode::AddReferencedObjects)>;
+
+#if DO_CHECK
+		bIsInitialized = true;
+#endif
+
+		if (bHasAddReferencedObjects)
+		{
+			UpdateContext.GetGCReferences().RegisterWithGC(this, &AnimNodeType::AddReferencedObjects);
+		}
+	}
+
+	inline void FUAFAnimNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 	{
 	}
 
@@ -201,6 +240,10 @@ namespace UE::UAF
 
 	inline void FUAFAnimNode::SetPreAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp)
 	{
+#if DO_CHECK
+		checkf(!bIsInPostUpdate, TEXT("SetPreAnimOp cannot be called during PostUpdate because its op has already been queued"));
+#endif
+
 		PreAnimOp = AnimOp;
 	}
 

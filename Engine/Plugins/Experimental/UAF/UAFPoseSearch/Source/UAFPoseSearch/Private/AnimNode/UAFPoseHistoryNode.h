@@ -17,8 +17,7 @@ struct FUAFPoseHistoryNodeData;
 	
 struct FUAFPoseHistoryNode : public FUAFAnimNode
 {
-	FUAFPoseHistoryNode() = default;
-	FUAFPoseHistoryNode(const FUAFPoseHistoryNodeData* InData, FUAFAnimGraphUpdateContext& Context);
+	FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData* InData);
 
 	// FUAFAnimNode impl
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;

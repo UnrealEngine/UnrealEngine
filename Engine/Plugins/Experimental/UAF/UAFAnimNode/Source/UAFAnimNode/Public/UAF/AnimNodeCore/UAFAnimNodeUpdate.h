@@ -5,12 +5,13 @@
 #include "CoreMinimal.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "LODPose.h"
-#include "UAFAssetInstance.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 
 #define UE_API UAFANIMNODE_API
 
 struct FAnimNextGraphLODPose;
 struct FRigUnit_RunAnimNode;
+struct FUAFAssetInstance;
 class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF
@@ -30,7 +31,13 @@ namespace UE::UAF
 	class FUAFAnimGraphUpdateContext
 	{
 	public:
-		UE_API FUAFAnimGraphUpdateContext(UObject* HostObject, FUAFAssetInstance* VariablesOwner, float DeltaTime);
+		UE_NONCOPYABLE(FUAFAnimGraphUpdateContext);	// We disallow copy/move semantics
+
+		UE_API FUAFAnimGraphUpdateContext(UObject* HostObject, FUAFAssetInstance* VariablesOwner, FUAFAnimNodeReferenceCollector& GCReferences, float DeltaTime);
+		UE_API ~FUAFAnimGraphUpdateContext();
+
+		// Returns the current update context in use on this thread or nullptr if none are within our current scope
+		UE_API static FUAFAnimGraphUpdateContext* GetCurrentFromTLS();
 	
 		// Returns the UAF asset that owns the shared variables
 		FUAFAssetInstance* GetVariablesOwner();
@@ -38,12 +45,19 @@ namespace UE::UAF
 		// Returns the object that hosts the current graph
 		UObject* GetHostObject();
 
+		// Returns a reference collector for anim nodes that need exposure to GC
+		FUAFAnimNodeReferenceCollector& GetGCReferences();
+
 		// Returns how much time should the update pass advance by
 		float GetDeltaTime() const;
 	
 	private:
+		FUAFAnimGraphUpdateContext* PreviousContext = nullptr;
+
 		UObject* HostObject = nullptr;
 		FUAFAssetInstance* VariablesOwner = nullptr;
+
+		FUAFAnimNodeReferenceCollector& GCReferences;
 
 		float DeltaTime = 0.0f;
 
@@ -75,6 +89,8 @@ namespace UE::UAF
 	class FUAFEvaluateValuesArgs
 	{
 	public:
+		UE_NONCOPYABLE(FUAFEvaluateValuesArgs);	// We disallow copy/move semantics
+
 		UE_API FUAFEvaluateValuesArgs(const FReferencePose& ReferencePose, int32 LOD, const FEvaluationProgram& EvaluationProgram);
 
 		const FEvaluationProgram& GetEvaluationProgram() const { return EvaluationProgram; }
@@ -117,6 +133,11 @@ namespace UE::UAF
 	inline UObject* FUAFAnimGraphUpdateContext::GetHostObject()
 	{
 		return HostObject;
+	}
+
+	inline FUAFAnimNodeReferenceCollector& FUAFAnimGraphUpdateContext::GetGCReferences()
+	{
+		return GCReferences;
 	}
 
 	inline float FUAFAnimGraphUpdateContext::GetDeltaTime() const

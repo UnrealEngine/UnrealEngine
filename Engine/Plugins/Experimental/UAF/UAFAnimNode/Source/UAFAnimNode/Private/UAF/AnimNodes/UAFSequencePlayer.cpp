@@ -30,8 +30,11 @@ namespace UE::UAF
 		}
 	}
 	
-	FUAFSequencePlayer::FUAFSequencePlayer(const FUAFSequencePlayerData* InData)
+	FUAFSequencePlayer::FUAFSequencePlayer(FUAFAnimGraphUpdateContext& Context, const FUAFSequencePlayerData* InData)
+		: FUAFAnimNode(Context)
 	{
+		InitializeAs<FUAFSequencePlayer>(Context);
+
 		Sequence = InData->Sequence;
 		bIsLooping = ShouldLoopSequence(Sequence, InData->LoopMode);
 
@@ -46,8 +49,11 @@ namespace UE::UAF
 		}
 	}
 
-	FUAFSequencePlayer::FUAFSequencePlayer(const UAnimSequence* InSequence, EAnimAssetLoopMode InLoopMode)
+	FUAFSequencePlayer::FUAFSequencePlayer(FUAFAnimGraphUpdateContext& Context, const UAnimSequence* InSequence, EAnimAssetLoopMode InLoopMode)
+		: FUAFAnimNode(Context)
 	{
+		InitializeAs<FUAFSequencePlayer>(Context);
+
 		Sequence = InSequence;
 		bIsLooping = ShouldLoopSequence(InSequence, InLoopMode);
 
@@ -93,6 +99,12 @@ namespace UE::UAF
 		return nullptr;
 	}
 
+	void FUAFSequencePlayer::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+	{
+		FUAFSequencePlayer* That = static_cast<FUAFSequencePlayer*>(This);
+		Collector.AddReferencedObject(That->Sequence);
+	}
+
 	void FUAFSequencePlayer::SetCurrentTime(float InCurrentTime)
 	{
 		CurrentTime = InCurrentTime;
@@ -120,7 +132,7 @@ namespace UE::UAF
 
 	FUAFAnimNodePtr FUAFSequencePlayerData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
-		return MakeShared<FUAFSequencePlayer>(this);
+		return MakeShared<FUAFSequencePlayer>(Context, this);
 	}
 
 	void* FUAFSequencePlayerData::GetInterface(FUAFAnimNodeDataInterfaceId Id)

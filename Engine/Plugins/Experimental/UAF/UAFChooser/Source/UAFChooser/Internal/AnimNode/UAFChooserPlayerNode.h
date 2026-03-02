@@ -32,12 +32,13 @@ struct FUAFChooserPlayerNodeSettings : public FUAFChooserPlayerSettings
 
 struct FUAFChooserPlayerNode : public FUAFAnimNode
 {
-	UAFCHOOSER_API FUAFChooserPlayerNode(const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData = nullptr);
-	UAFCHOOSER_API FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context);
+	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData = nullptr);
+	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeData* InData);
 
 	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
-	
+	UAFCHOOSER_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
 	// helper function for creating an instance from a Chooser.
 	// if EvaluationFrequency is not set to OnLoop or OnUpdate, this functuin will evaluate the chooser immediately, and create an instance for the selected result
 	UAFCHOOSER_API static TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context,
@@ -57,7 +58,7 @@ private:
 	uint32 CurrentCurveOverridesHash = 0;
 
 	float CachedCurrentTime = 0;
-	const UUAFAnimChooserTable* Chooser = nullptr;
+	TObjectPtr<const UUAFAnimChooserTable> Chooser;
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
 	TInstancedStruct<FUAFTransitionNodeData> Transition;
 };

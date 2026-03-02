@@ -18,8 +18,11 @@
 
 namespace UE::UAF::Chooser
 {
-FUAFChooserPlayerNode::FUAFChooserPlayerNode(const UUAFAnimChooserTable* InChooser, EChooserEvaluationFrequency InEvaluationFrequency, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData)
+FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* InChooser, EChooserEvaluationFrequency InEvaluationFrequency, const TInstancedStruct<FUAFTransitionNodeData>* TransitionData)
+	: FUAFAnimNode(Context)
 {
+	InitializeAs<FUAFChooserPlayerNode>(Context);
+
 	EvaluationFrequency = InEvaluationFrequency;
 	Chooser = InChooser;
 
@@ -39,8 +42,11 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(const UUAFAnimChooserTable* InChoos
 	AddChild(nullptr);
 }
 
-FUAFChooserPlayerNode::FUAFChooserPlayerNode(const FUAFChooserPlayerNodeData* InData, FUAFAnimGraphUpdateContext& Context)
+FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeData* InData)
+	: FUAFAnimNode(Context)
 {
+	InitializeAs<FUAFChooserPlayerNode>(Context);
+
 	EvaluationFrequency = InData->EvaluationFrequency;
 	Chooser = InData->Chooser;
 	Transition = InData->Transition;
@@ -139,7 +145,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 					}
 					else
 					{
-						TransitionChild = MakeShared<FUAFSimpleTransition>(SourceChild, TargetChild, 0.1f, EAlphaBlendOption::Linear);
+						TransitionChild = MakeShared<FUAFSimpleTransition>(Context, SourceChild, TargetChild, 0.1f, EAlphaBlendOption::Linear);
 					}
 
 					SetChildAt(TransitionChild, 0);
@@ -232,6 +238,13 @@ void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id)
 
 	return nullptr;
 }
+
+void FUAFChooserPlayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+{
+	FUAFChooserPlayerNode* That = static_cast<FUAFChooserPlayerNode*>(This);
+	Collector.AddReferencedObject(That->Chooser);
+}
+
 	
 FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext& Context,
     		TObjectPtr<const UUAFAnimChooserTable> Chooser,
@@ -288,7 +301,7 @@ FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext
 		}
 	}
 	
-	return MakeShared<FUAFChooserPlayerNode>(Chooser, EvaluationFrequency, Transition);
+	return MakeShared<FUAFChooserPlayerNode>(Context, Chooser, EvaluationFrequency, Transition);
 }
 
 TSharedPtr<FUAFAnimNode> FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const

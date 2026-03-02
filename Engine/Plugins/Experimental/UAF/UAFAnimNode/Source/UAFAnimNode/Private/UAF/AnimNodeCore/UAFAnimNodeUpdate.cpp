@@ -54,13 +54,28 @@ namespace UE::UAF
 			, PrevStackEntry(InPrevStackEntry)
 		{
 		}
+
+		static thread_local FUAFAnimGraphUpdateContext* GCurrentUpdateContext = nullptr;
 	}
 
-	FUAFAnimGraphUpdateContext::FUAFAnimGraphUpdateContext(UObject* InHostObject, FUAFAssetInstance* InVariablesOwner, float InDeltaTime)
-		: HostObject(InHostObject)
+	FUAFAnimGraphUpdateContext::FUAFAnimGraphUpdateContext(UObject* InHostObject, FUAFAssetInstance* InVariablesOwner, FUAFAnimNodeReferenceCollector& InGCReferences, float InDeltaTime)
+		: PreviousContext(Private::GCurrentUpdateContext)
+		, HostObject(InHostObject)
 		, VariablesOwner(InVariablesOwner)
+		, GCReferences(InGCReferences)
 		, DeltaTime(InDeltaTime)
 	{
+		Private::GCurrentUpdateContext = this;
+	}
+
+	FUAFAnimGraphUpdateContext::~FUAFAnimGraphUpdateContext()
+	{
+		Private::GCurrentUpdateContext = PreviousContext;
+	}
+
+	FUAFAnimGraphUpdateContext* FUAFAnimGraphUpdateContext::GetCurrentFromTLS()
+	{
+		return Private::GCurrentUpdateContext;
 	}
 
 	FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode)
@@ -89,8 +104,6 @@ namespace UE::UAF
 		{
 			// Grab the top most entry
 			FUAFUpdateNodeEntry* Entry = NodesPendingUpdateStackTop;
-			bool bIsEntryUsed = true;
-
 			FUAFAnimNode* CurrentNode = Entry->Node;
 
 			if (Entry->DesiredStep == EUAFUpdateStep::PreUpdate)
@@ -99,7 +112,8 @@ namespace UE::UAF
 				CurrentNode->PreUpdate(UpdateContext);
 
 				// Append the AnimOps that need to execute before those of our children
-				if (const TSharedPtr<FAnimNextEvaluationTask>& AnimOp = CurrentNode->GetPreAnimOp())
+				// PreAnimOps are uncommon
+				if (const TSharedPtr<FAnimNextEvaluationTask>& AnimOp = CurrentNode->GetPreAnimOp()) [[unlikely]]
 				{
 					EvaluationProgram.AppendTaskPtr(AnimOp);
 				}
@@ -107,11 +121,6 @@ namespace UE::UAF
 				// Leave our entry on top of the stack, we'll need to call PostUpdate once the children
 				// we'll push on top finish
 				Entry->DesiredStep = EUAFUpdateStep::PostUpdate;
-
-				// TODO: Can we detect and track if a node implements PostUpdate?
-				// This node doesn't implement PostUpdate or GetPostAnimOps, we can pop it from the stack
-				//NodesPendingUpdateStackTop = Entry->PrevStackEntry;
-				//bIsEntryUsed = false;
 
 				// Append our children in reverse order so that they are visited in the same order they were added
 				const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& Children = CurrentNode->GetChildren();
@@ -127,9 +136,9 @@ namespace UE::UAF
 					}
 
 					// Insert our new child on top of the stack
-
+					// Re-use an old entry if we can
 					FUAFUpdateNodeEntry* ChildEntry;
-					if (FreeEntryList != nullptr)
+					if (FreeEntryList != nullptr) [[likely]]
 					{
 						// Grab an entry from the free list
 						ChildEntry = FreeEntryList;
@@ -146,7 +155,8 @@ namespace UE::UAF
 						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.Get(), CurrentNode, EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
 					}
 
-					if (NumChildren == 1)
+					// Most nodes have a single child
+					if (NumChildren == 1) [[likely]]
 					{
 						// If we had a single child, it inherits our blend weight
 						Child->SetTotalWeight(CurrentNode->GetTotalWeight());
@@ -164,11 +174,19 @@ namespace UE::UAF
 			}
 			else
 			{
+#if DO_CHECK
+				CurrentNode->bIsInPostUpdate = true;
+#endif
 				// We've already visited this node once, time to post-update
 				CurrentNode->PostUpdate(UpdateContext);
 
+#if DO_CHECK
+				CurrentNode->bIsInPostUpdate = false;
+#endif
+
 				// Append the AnimOps that need to execute after those of our children
-				if (const TSharedPtr<FAnimNextEvaluationTask>& AnimOp = CurrentNode->GetPostAnimOp())
+				// PostAnimOps are common
+				if (const TSharedPtr<FAnimNextEvaluationTask>& AnimOp = CurrentNode->GetPostAnimOp()) [[likely]]
 				{
 					EvaluationProgram.AppendTaskPtr(AnimOp);
 				}
@@ -178,17 +196,13 @@ namespace UE::UAF
 
 				// Now that we are done processing this entry, we can pop it
 				NodesPendingUpdateStackTop = Entry->PrevStackEntry;
-				bIsEntryUsed = false;
 
-				// Break and continue to the next top-most entry
-				// It is either a sibling ready for its post-update or our parent entry ready for its post-update
-			}
-
-			if (!bIsEntryUsed)
-			{
 				// This entry is no longer used, add it to the free list
 				Entry->NextFreeEntry = FreeEntryList;
 				FreeEntryList = Entry;
+
+				// Break and continue to the next top-most entry
+				// It is either a sibling ready for its post-update or our parent entry ready for its post-update
 			}
 		}
 

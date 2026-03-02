@@ -10,9 +10,12 @@
 namespace UE::UAF
 {
 	
-FUAFPoseHistoryNode::FUAFPoseHistoryNode(const FUAFPoseHistoryNodeData* InData, UE::UAF::FUAFAnimGraphUpdateContext& Context)
-	: Data(InData)
+FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeData* InData)
+	: FUAFAnimNode(Context)
+	, Data(InData)
 {
+	InitializeAs<FUAFPoseHistoryNode>(Context);
+
 	if (ensure(InData))
 	{
 		if (InData->ChildNode.IsValid())
@@ -57,7 +60,7 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 {
 	SCOPED_NAMED_EVENT(AnimNode_Update_PoseHistory, FColor::Blue);
 
-	if (Data == nullptr)
+	if (!HasChildren())
 	{
 		// this should never happen...
 		return;
@@ -97,7 +100,7 @@ void* FUAFPoseHistoryNode::GetInterface(UE::UAF::FUAFAnimNodeInterfaceId Id)
 
 FUAFAnimNodePtr FUAFPoseHistoryNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	return MakeShared<FUAFPoseHistoryNode>(this, Context);
+	return MakeShared<FUAFPoseHistoryNode>(Context, this);
 }
 
 void* FUAFPoseHistoryNodeData::GetInterface(FUAFAnimNodeInterfaceId Id)

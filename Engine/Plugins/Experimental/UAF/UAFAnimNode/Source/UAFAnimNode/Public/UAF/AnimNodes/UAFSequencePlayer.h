@@ -44,12 +44,13 @@ namespace UE::UAF
 	// Anim node instance for playing an AnimSequence 
 	struct FUAFSequencePlayer : public FUAFAnimNode, public IUAFAnimNodeTimeline
 	{
-		UE_API explicit FUAFSequencePlayer(const FUAFSequencePlayerData* InData);
-		UE_API explicit FUAFSequencePlayer(const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto);
+		UE_API explicit FUAFSequencePlayer(FUAFAnimGraphUpdateContext& Context, const FUAFSequencePlayerData* InData);
+		UE_API explicit FUAFSequencePlayer(FUAFAnimGraphUpdateContext& Context, const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 		// IUAFAnimNodeTimeline
 		UE_API virtual float GetCurrentTime() const override;
@@ -63,7 +64,7 @@ namespace UE::UAF
 		FDeltaTimeRecord DeltaTimeRecord;
 		float CurrentTime = 0.0f;
 
-		const UAnimSequence* Sequence = nullptr;
+		TObjectPtr<const UAnimSequence> Sequence;
 		ETypeAdvanceAnim TimeAdvanceResult = ETAA_Default;
 		bool bIsLooping;
 

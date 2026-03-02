@@ -10,6 +10,7 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 
 #include "RigUnit_RunAnimNode.generated.h"
 
@@ -28,7 +29,11 @@ struct FRunAnimNodeWorkData
 {
 	GENERATED_BODY()
 
+	UE_API ~FRunAnimNodeWorkData();
+
 	TSharedPtr<UE::UAF::FUAFAnimNode> AnimNodeInstance;
+
+	TSharedPtr<UE::UAF::FUAFAnimNodeReferenceCollector> GCReferences;
 };
 
 /** Runs an AnimNode */

@@ -4,6 +4,21 @@
 
 namespace UE::UAF
 {
+	FUAFAnimNode::~FUAFAnimNode()
+	{
+#if DO_CHECK
+		checkf(bIsInitialized, TEXT("Attempting to destroy an anim node that was not initialized. Did you forget to call InitializeAs?"));
+#endif
+
+		if (bHasAddReferencedObjects)
+		{
+			FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+			checkf(UpdateContext != nullptr, TEXT("Attempting to destroy an anim node without a live update context is not allowed"));
+
+			UpdateContext->GetGCReferences().UnregisterWithGC(this);
+		}
+	}
+
 	int32 FUAFAnimNode::AddChild(FUAFAnimNodePtr&& Child)
 	{
 		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry"));
@@ -44,5 +59,15 @@ namespace UE::UAF
 	{
 		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry"));
 		Children[ChildIndex] = Child;
+	}
+
+	void FUAFAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	{
+		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
+	}
+
+	void FUAFAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	{
+		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
 	}
 }

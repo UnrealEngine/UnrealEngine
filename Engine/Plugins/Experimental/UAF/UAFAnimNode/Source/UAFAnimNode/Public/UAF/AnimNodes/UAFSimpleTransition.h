@@ -44,7 +44,7 @@ namespace UE::UAF
 	class FUAFSimpleTransition : public FUAFAnimNode, public IUAFTransitionNode
 	{
 	public:
-		UE_API FUAFSimpleTransition(FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption);
+		UE_API FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption);
 
 		// ITransitionInstance impl
 		virtual FUAFAnimNodePtr GetSource() const override;

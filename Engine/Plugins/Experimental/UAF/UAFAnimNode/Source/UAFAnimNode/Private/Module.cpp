@@ -23,14 +23,14 @@ public:
 			[](UObject* Object, FUAFAnimGraphUpdateContext& Context)
 				{
 					UAnimSequence* Sequence = CastChecked<UAnimSequence>(Object);
-					return MakeShared<FUAFSequencePlayer>(Sequence);
+					return MakeShared<FUAFSequencePlayer>(Context, Sequence);
 				});
 		
 		SequenceStructPath = FUAFGraphFactoryAssetAnimNodeFactory::RegisterStruct(FUAFGraphFactoryAsset_Animation::StaticStruct() ,
 			[](TConstStructView<FUAFGraphFactoryAsset> Struct, FUAFAnimGraphUpdateContext& Context)
 				{
 					const FUAFGraphFactoryAsset_Animation& Animation = Struct.Get<FUAFGraphFactoryAsset_Animation>();
-					return MakeShared<FUAFSequencePlayer>(Animation.AnimationSequence, Animation.LoopMode);
+					return MakeShared<FUAFSequencePlayer>(Context, Animation.AnimationSequence, Animation.LoopMode);
 				});
 	}
 

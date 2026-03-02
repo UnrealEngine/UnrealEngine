@@ -16,15 +16,17 @@ namespace UE::UAF
 			return Target;
 		}
 
-		return MakeShared<FUAFSimpleTransition>(Source, Target, Duration, BlendOption);
+		return MakeShared<FUAFSimpleTransition>(Context, Source, Target, Duration, BlendOption);
 	}
 
-	FUAFSimpleTransition::FUAFSimpleTransition(FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption)
-		: Duration(InDuration)
+	FUAFSimpleTransition::FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption)
+		: FUAFAnimNode(Context)
+		, Duration(InDuration)
 		, BlendOption(InBlendOption)
 		, TimeRemaining(InDuration)
 	{
 		checkf(InSource || InTarget, TEXT("Must have a source and/or target to generate a transition"));
+		InitializeAs<FUAFSimpleTransition>(Context);
 
 		if (InSource && InTarget && InDuration > 0.0f)
 		{

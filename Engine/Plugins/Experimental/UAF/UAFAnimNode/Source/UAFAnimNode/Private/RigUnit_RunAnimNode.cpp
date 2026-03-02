@@ -14,6 +14,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode)
 
+FRunAnimNodeWorkData::~FRunAnimNodeWorkData()
+{
+	// Clear our instance before we destroy the reference collector
+	if (AnimNodeInstance)
+	{
+		UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, nullptr, *GCReferences, 0.0f);
+		AnimNodeInstance = nullptr;
+	}
+
+	GCReferences = nullptr;
+}
+
 FRigUnit_RunAnimNode_Execute()
 {
 	SCOPED_NAMED_EVENT(UAF_Run_AnimNode, FColor::Orange);
@@ -59,7 +71,12 @@ FRigUnit_RunAnimNode_Execute()
 	// This reduces churn internally by avoiding a chunk to be repeatedly allocated and freed as we push/pop marks
 	MemStack.Alloc(size_t(FPageAllocator::SmallPageSize) + 1, 16);
 
-	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, ExecuteContext.GetDeltaTime());
+	if (WorkData.GCReferences == nullptr)
+	{
+		WorkData.GCReferences = MakeShared<FUAFAnimNodeReferenceCollector>();
+	}
+
+	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, *WorkData.GCReferences, ExecuteContext.GetDeltaTime());
 
 	if (WorkData.AnimNodeInstance == nullptr)
 	{
