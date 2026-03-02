@@ -162,11 +162,30 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 			for (const auto& [ObjectKey, StackSet] : NodeStacks)
 			{
 				const UPCGNode* Node = ObjectKey.ResolveObjectPtr();
-				if (Node && Node->GetSettingsInterface() && Node->GetSettingsInterface()->bViewportEditingEnabled && Node->GetOutputPins().Num() > 0)
+				if (!Node || !Node->GetSettingsInterface() || !Node->GetSettingsInterface()->bViewportEditingEnabled)
+				{
+					continue;
+				}
+
+				FPCGElementPtr Element = Node->GetSettings() ? Node->GetSettings()->GetElement() : nullptr;
+				if (!Element)
+				{
+					continue;
+				}
+
+				// Only override pre or post execute.
+				EPCGDataOverridePhase Phase = Element->GetDataOverridePhase();
+				if (Phase != EPCGDataOverridePhase::PrepareData && Phase != EPCGDataOverridePhase::PostExecute)
+				{
+					continue;
+				}
+
+				const TArray<TObjectPtr<UPCGPin>>& Pins = (Phase == EPCGDataOverridePhase::PrepareData) ? Node->GetInputPins() : Node->GetOutputPins();
+				if (Pins.Num() > 0)
 				{
 					for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& Stack : StackSet)
 					{
-						const UPCGPin* PinUsed = Node->GetOutputPins()[0];
+						const UPCGPin* PinUsed = Pins[0];
 
 						FPCGStack PinStack = Stack.Stack;
 						PinStack.PushFrame(Node);
@@ -362,8 +381,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 						Collection->Settings.SpatialTolerance,
 						FPCGPointEditDelta::GetDeltaNameStatic());
 
-					// @todo_pcg: This temporarily bypasses static analysis warning in PVS Studio. API to be revisited.
-					(void)Collection->Add(DeltaKey, TInstancedStruct<FPCGPointEditDelta>::Make(EditDelta));
+					Collection->Add(DeltaKey, TInstancedStruct<FPCGPointEditDelta>::Make(EditDelta));
 				}
 
 				//Now that the point is part of the delta, set up the current selection

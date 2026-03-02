@@ -203,6 +203,9 @@ public:
 	/** Performs some input conversions if element doesn't support it. Called in PrepareData but available for proxy nodes */
 	UE_API bool ConvertInputsIfNeeded(FPCGContext* Context) const;
 
+	/** Which phase to apply the data overrides to the internal data. */
+	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
+
 protected:
 	/** This function is called at the beginning of an execution. Will be called until it returns true. */
 	UE_API bool PreExecute(FPCGContext* Context) const;
@@ -247,9 +250,6 @@ protected:
 #if WITH_EDITOR
 	virtual bool ShouldLog() const { return true; }
 #endif
-
-	/** Which phase to apply the data overrides to the internal data. */
-	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
 
 private:
 	UE_API void CleanupAndValidateOutput(FPCGContext* Context) const;

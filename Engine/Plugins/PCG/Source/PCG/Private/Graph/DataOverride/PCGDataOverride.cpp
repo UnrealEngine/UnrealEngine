@@ -38,7 +38,12 @@ bool FPCGDeltaCollection::Contains(const FPCGDeltaKey& InKey) const
 }
 
 #if WITH_EDITOR
-TInstancedStruct<FPCGDeltaBase>& FPCGDeltaCollection::Add(const FPCGDeltaKey& InKey, TInstancedStruct<FPCGDeltaBase>&& InDelta)
+void FPCGDeltaCollection::Add(const FPCGDeltaKey& InKey, TInstancedStruct<FPCGDeltaBase>&& InDelta)
+{
+	(void)Add_GetRef(InKey, MoveTemp(InDelta));
+}
+
+TInstancedStruct<FPCGDeltaBase>& FPCGDeltaCollection::Add_GetRef(const FPCGDeltaKey& InKey, TInstancedStruct<FPCGDeltaBase>&& InDelta)
 {
 	TInstancedStruct<FPCGDeltaBase>& Struct = Deltas.Add(InKey, MoveTemp(InDelta));
 	if (FPCGDeltaBase* Delta = Struct.GetMutablePtr<FPCGDeltaBase>())
