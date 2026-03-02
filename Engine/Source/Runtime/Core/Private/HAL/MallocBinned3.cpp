@@ -32,8 +32,6 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 	TAtomic<int64> Binned3Decommits;
 
 	int64 Binned3FreeBitsMemory = 0;
-	TAtomic<int64> Binned3TotalPoolSearches;
-	TAtomic<int64> Binned3TotalPointerTests;
 #endif
 
 #define UE_MB3_TIME_LARGE_BLOCKS (0)
@@ -47,15 +45,7 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 #endif
 
 uint16 FMallocBinned3::SmallBinSizesShifted[UE_MB3_SMALL_POOL_COUNT + 1] = { 0 };
-
-#if !BINNED3_USE_SEPARATE_VM_PER_POOL
-	uint8* FMallocBinned3::Binned3BaseVMPtr = nullptr;
-#else
-	uint64 FMallocBinned3::PoolSearchDiv = 0;
-	uint8* FMallocBinned3::HighestPoolBaseVMPtr = nullptr;
-	uint8* FMallocBinned3::PoolBaseVMPtr[UE_MB3_SMALL_POOL_COUNT] = { nullptr };
-#endif
-
+uint8* FMallocBinned3::Binned3BaseVMPtr = nullptr;
 FMallocBinned3* FMallocBinned3::MallocBinned3 = nullptr;
 // Mapping of sizes to small table indices
 uint8 FMallocBinned3::MemSizeToPoolIndex[SIZE_TO_POOL_INDEX_NUM] = { 0 };
@@ -449,80 +439,17 @@ FMallocBinned3::FMallocBinned3(const FPlatformMemory::FPlatformVirtualMemoryBloc
 
 	// First thing we try to allocate address space for bins as it might help us to move forward Constants.AddressStart and reduce the amount of available address space for the Large OS Allocs
 	// Available address space is used to reserve hash map that can address all of that range, so less addressable space means less memory is allocated for book keeping
-#if !BINNED3_USE_SEPARATE_VM_PER_POOL
 	Binned3BaseVMBlock = ExternalMemoryBlock ? *ExternalMemoryBlock : FPlatformMemory::FPlatformVirtualMemoryBlock::AllocateVirtual(UE_MB3_SMALL_POOL_COUNT * UE_MB3_MAX_MEMORY_PER_POOL_SIZE, OsAllocationGranularity);
 	check(Binned3BaseVMBlock.GetActualSize() >= UE_MB3_SMALL_POOL_COUNT * UE_MB3_MAX_MEMORY_PER_POOL_SIZE);
 	Binned3BaseVMPtr = (uint8*)Binned3BaseVMBlock.GetVirtualPointer();
 	check(IsAligned(Binned3BaseVMPtr, OsAllocationGranularity));
 	verify(Binned3BaseVMPtr);
-#else
-
-	for (uint32 Index = 0; Index < UE_MB3_SMALL_POOL_COUNT; ++Index)
-	{
-		FPlatformMemory::FPlatformVirtualMemoryBlock NewBLock = FPlatformMemory::FPlatformVirtualMemoryBlock::AllocateVirtual(UE_MB3_MAX_MEMORY_PER_POOL_SIZE, OsAllocationGranularity);
-
-		uint8* NewVM = (uint8*)NewBLock.GetVirtualPointer();
-		check(IsAligned(NewVM, OsAllocationGranularity));
-		// insertion sort
-		if (Index && NewVM < PoolBaseVMPtr[Index - 1])
-		{
-			uint32 InsertIndex = 0;
-			for (; InsertIndex < Index; ++InsertIndex)
-			{
-				if (NewVM < PoolBaseVMPtr[InsertIndex])
-				{
-					break;
-				}
-			}
-			check(InsertIndex < Index);
-			for (uint32 MoveIndex = Index; MoveIndex > InsertIndex; --MoveIndex)
-			{
-				PoolBaseVMPtr[MoveIndex] = PoolBaseVMPtr[MoveIndex - 1];
-				PoolBaseVMBlock[MoveIndex] = PoolBaseVMBlock[MoveIndex - 1];
-			}
-			PoolBaseVMPtr[InsertIndex] = NewVM;
-			PoolBaseVMBlock[InsertIndex] = NewBLock;
-		}
-		else
-		{
-			PoolBaseVMPtr[Index] = NewVM;
-			PoolBaseVMBlock[Index] = NewBLock;
-		}
-	}
-	HighestPoolBaseVMPtr = PoolBaseVMPtr[UE_MB3_SMALL_POOL_COUNT - 1];
-	uint64 TotalGaps = 0;
-	for (uint32 Index = 0; Index < UE_MB3_SMALL_POOL_COUNT - 1; ++Index)
-	{
-		check(PoolBaseVMPtr[Index + 1] > PoolBaseVMPtr[Index]); // we sorted it
-		check(PoolBaseVMPtr[Index + 1] >= PoolBaseVMPtr[Index] + UE_MB3_MAX_MEMORY_PER_POOL_SIZE); // and pools are non-overlapping
-		TotalGaps += PoolBaseVMPtr[Index + 1] - (PoolBaseVMPtr[Index] + UE_MB3_MAX_MEMORY_PER_POOL_SIZE);
-	}
-	if (TotalGaps == 0)
-	{
-		PoolSearchDiv = 0;
-	}
-	else if (TotalGaps < UE_MB3_MAX_MEMORY_PER_POOL_SIZE)
-	{
-		PoolSearchDiv = UE_MB3_MAX_MEMORY_PER_POOL_SIZE; // the gaps are not significant, ignoring them should give accurate searches
-	}
-	else
-	{
-		PoolSearchDiv = UE_MB3_MAX_MEMORY_PER_POOL_SIZE + ((TotalGaps + UE_MB3_SMALL_POOL_COUNT - 2) / (UE_MB3_SMALL_POOL_COUNT - 1));
-	}
-#endif
 
 	FGenericPlatformMemoryConstants Constants = FPlatformMemory::GetConstants();
-#if !BINNED3_USE_SEPARATE_VM_PER_POOL
 	if (Constants.AddressStart == (uint64)Binned3BaseVMPtr)
 	{
 		Constants.AddressStart += Align(UE_MB3_SMALL_POOL_COUNT * UE_MB3_MAX_MEMORY_PER_POOL_SIZE, OsAllocationGranularity);
 	}
-#else
-	if (!TotalGaps && Constants.AddressStart == (uint64)PoolBaseVMPtr[0])
-	{
-		Constants.AddressStart += Align(UE_MB3_SMALL_POOL_COUNT * UE_MB3_MAX_MEMORY_PER_POOL_SIZE, OsAllocationGranularity);
-	}
-#endif
 
 	// large slab sizes are possible OsAllocationGranularity = 65536;
 	NumPoolsPerPage = OsAllocationGranularity / sizeof(FPoolInfo);
@@ -616,13 +543,7 @@ FMallocBinned3::~FMallocBinned3()
 void FMallocBinned3::Commit(uint32 InPoolIndex, void *Ptr, SIZE_T Size)
 {
 	UE_MBC_UPDATE_STATS(Binned3Commits++);
-
-#if !BINNED3_USE_SEPARATE_VM_PER_POOL
 	Binned3BaseVMBlock.CommitByPtr(Ptr, Size);
-#else
-	PoolBaseVMBlock[InPoolIndex].CommitByPtr(Ptr, Size);
-#endif
-
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
 }
 
@@ -630,12 +551,7 @@ void FMallocBinned3::Decommit(uint32 InPoolIndex, void *Ptr, SIZE_T Size)
 {
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
 	UE_MBC_UPDATE_STATS(Binned3Decommits++);
-
-#if !BINNED3_USE_SEPARATE_VM_PER_POOL
 	Binned3BaseVMBlock.DecommitByPtr(Ptr, Size);
-#else
-	PoolBaseVMBlock[InPoolIndex].DecommitByPtr(Ptr, Size);
-#endif
 }
 
 void* FMallocBinned3::AllocateMetaDataMemory(SIZE_T Size)
@@ -1023,14 +939,6 @@ void FMallocBinned3::FlushCurrentThreadCacheInternal(bool bNewEpochOnly)
 	FMallocBinnedCommonUtils::FlushCurrentThreadCache(*this, bNewEpochOnly);
 }
 
-#if UE_MB3_ALLOCATOR_STATS && BINNED3_USE_SEPARATE_VM_PER_POOL
-void FMallocBinned3::RecordPoolSearch(uint32 Tests) const
-{
-	Binned3TotalPoolSearches++;
-	Binned3TotalPointerTests += Tests;
-}
-#endif
-
 void FMallocBinned3::DumpAllocatorStats(class FOutputDevice& Ar)
 {
 #if UE_MB3_ALLOCATOR_STATS
@@ -1050,18 +958,6 @@ void FMallocBinned3::DumpAllocatorStats(class FOutputDevice& Ar)
 	Ar.Logf(TEXT("TLS: %fmb"), ((double)TLSMemory.load(std::memory_order_relaxed)) / (1024.0f * 1024.0f));
 	Ar.Logf(TEXT("Slab Commits: %llu"), Binned3Commits.Load());
 	Ar.Logf(TEXT("Slab Decommits: %llu"), Binned3Decommits.Load());
-#if BINNED3_USE_SEPARATE_VM_PER_POOL
-	Ar.Logf(TEXT("BINNED3_USE_SEPARATE_VM_PER_POOL is true - VM is Contiguous = %d"), PoolSearchDiv == 0);
-	if (PoolSearchDiv)
-	{
-		Ar.Logf(TEXT("%llu Pointer Searches   %llu Pointer Compares    %llu Compares/Search"), Binned3TotalPoolSearches.Load(), Binned3TotalPointerTests.Load(), Binned3TotalPointerTests.Load() / Binned3TotalPoolSearches.Load());
-		const uint64 TotalMem = PoolBaseVMPtr[UE_MB3_SMALL_POOL_COUNT - 1] + UE_MB3_MAX_MEMORY_PER_POOL_SIZE - PoolBaseVMPtr[0];
-		const uint64 MinimumMem = uint64(UE_MB3_SMALL_POOL_COUNT) * UE_MB3_MAX_MEMORY_PER_POOL_SIZE;
-		Ar.Logf(TEXT("Percent of gaps in the address range %6.4f  (hopefully < 1, or the searches above will suffer)"), 100.0f * (1.0f - float(MinimumMem) / float(TotalMem)));
-	}
-#else
-	Ar.Logf(TEXT("BINNED3_USE_SEPARATE_VM_PER_POOL is false"));
-#endif
 	Ar.Logf(TEXT("Total allocated from OS: %fmb"), 
 		((double)
 			AllocatedOSSmallPoolMemory.load(std::memory_order_relaxed) + AllocatedLargePoolMemoryWAlignment.load(std::memory_order_relaxed) + PoolInfoMemory + HashMemory + Binned3FreeBitsMemory + TLSMemory.load(std::memory_order_relaxed)

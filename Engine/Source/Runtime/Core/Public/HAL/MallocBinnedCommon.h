@@ -32,14 +32,6 @@
 #	define UE_MBC_NUM_LISTED_SMALL_POOLS				52
 #endif
 
-#if !defined(BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL)
-#	if PLATFORM_WINDOWS
-#		define BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL	1
-#	else
-#		define BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL	0
-#	endif
-#endif
-
 #define UE_MBC_MIN_SMALL_POOL_ALIGNMENT					8	// Minimum alignment of bins. Added to support 8 bytes bin. If you need to mask lower bits - use this!
 #define UE_MBC_MAX_SMALL_POOL_ALIGNMENT					256
 #define UE_MBC_STANDARD_ALIGNMENT						16	// Standard alignment for all allocations, except 8 bytes that is aligned by 8 bytes

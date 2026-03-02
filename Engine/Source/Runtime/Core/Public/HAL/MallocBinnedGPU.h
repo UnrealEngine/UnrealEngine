@@ -55,7 +55,7 @@ struct FArenaParams
 	uint8 MaxGlobalBundles = 32;
 	uint8 MinimumAlignmentShift = 4;
 	uint8 PoolCount;
-	bool bUseSeparateVMPerPool = !!(BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL);
+	bool bUseSeparateVMPerPool = false;
 	bool bPerThreadCaches = true;
 	bool bUseStandardSmallPoolSizes = true;
 	bool bAttemptToAlignSmallBocks = true;

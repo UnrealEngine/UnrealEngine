@@ -49,15 +49,6 @@
 
 #define UE_MB3_MAX_MEMORY_PER_POOL_SIZE				(1ull << UE_MB3_MAX_MEMORY_PER_POOL_SIZE_SHIFT) 
 
-// This choice depends on how efficient the OS is with sparse commits in large VM blocks
-#if !defined(BINNED3_USE_SEPARATE_VM_PER_POOL)
-#	if PLATFORM_WINDOWS
-#		define BINNED3_USE_SEPARATE_VM_PER_POOL		(1)
-#	else
-#		define BINNED3_USE_SEPARATE_VM_PER_POOL		(0)
-#	endif
-#endif
-
 #define UE_MB3_ALLOCATOR_STATS						UE_MBC_ALLOCATOR_STATS
 
 #if UE_MB3_ALLOCATOR_STATS
@@ -74,7 +65,6 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 // 
 // MallocBinned3 supports two types of allocations - large and small pool allocation:
 // 1. For small pool allocation MallocBinned3 reserves contiguous range of virtual memory (a Pool) for each allocation size (a Bin).
-//    These Pools can be adjacent to each other in memory if BINNED3_USE_SEPARATE_VM_PER_POOL is set to 0.
 //    By default each Pool reserves 1 GB of address space, unless USE_512MB_MAX_MEMORY_PER_BLOCK_SIZE is defined to 1.
 //    Each Pool commits and decommits reserved memory in Blocks. Each Block is equal to at least one memory page in it's size.
 //    A Block contains N Bins in a way to minimize the tail memory waste. For example 16 bytes bins fit inside 4KB memory page without any waste;
@@ -189,76 +179,15 @@ private:
 	UE::FPlatformRecursiveMutex Mutex;
 #endif
 
-#if !BINNED3_USE_SEPARATE_VM_PER_POOL
 	FORCEINLINE uint64 PoolIndexFromPtr(const void* Ptr) const		// returns a uint64 for it can also be used to check if it is an OS allocation
 	{
 		return (UPTRINT(Ptr) - UPTRINT(Binned3BaseVMPtr)) >> UE_MB3_MAX_MEMORY_PER_POOL_SIZE_SHIFT;
 	}
+
 	FORCEINLINE uint8* PoolBasePtr(uint32 InPoolIndex) const
 	{
 		return Binned3BaseVMPtr + InPoolIndex * UE_MB3_MAX_MEMORY_PER_POOL_SIZE;
 	}
-#else
-#	if UE_MB3_ALLOCATOR_STATS
-		void RecordPoolSearch(uint32 Tests) const;
-#	else
-		FORCEINLINE void RecordPoolSearch(uint32 Tests) const
-		{
-
-		}
-#	endif
-
-	inline uint64 PoolIndexFromPtr(const void* Ptr) const		// returns a uint64 for it can also be used to check if it is an OS allocation
-	{
-		if (PoolSearchDiv == 0)
-		{
-			return (UPTRINT(Ptr) - UPTRINT(PoolBaseVMPtr[0])) >> UE_MB3_MAX_MEMORY_PER_POOL_SIZE_SHIFT;
-		}
-		uint64 PoolIndex = UE_MB3_SMALL_POOL_COUNT;
-		if (((uint8*)Ptr >= PoolBaseVMPtr[0]) & ((uint8*)Ptr < HighestPoolBaseVMPtr + UE_MB3_MAX_MEMORY_PER_POOL_SIZE))
-		{
-			PoolIndex = uint64((uint8*)Ptr - PoolBaseVMPtr[0]) / PoolSearchDiv;
-			if (PoolIndex >= UE_MB3_SMALL_POOL_COUNT)
-			{
-				PoolIndex = UE_MB3_SMALL_POOL_COUNT - 1;
-			}
-			uint32 Tests = 1; // we are counting potential cache misses here, not actual comparisons
-			if ((uint8*)Ptr < PoolBaseVMPtr[PoolIndex])
-			{
-				do
-				{
-					Tests++;
-					PoolIndex--;
-					check(PoolIndex < UE_MB3_SMALL_POOL_COUNT);
-				} while ((uint8*)Ptr < PoolBaseVMPtr[PoolIndex]);
-				if ((uint8*)Ptr >= PoolBaseVMPtr[PoolIndex] + UE_MB3_MAX_MEMORY_PER_POOL_SIZE)
-				{
-					PoolIndex = UE_MB3_SMALL_POOL_COUNT; // was in the gap
-				}
-			}
-			else if ((uint8*)Ptr >= PoolBaseVMPtr[PoolIndex] + UE_MB3_MAX_MEMORY_PER_POOL_SIZE)
-			{
-				do
-				{
-					Tests++;
-					PoolIndex++;
-					check(PoolIndex < UE_MB3_SMALL_POOL_COUNT);
-				} while ((uint8*)Ptr >= PoolBaseVMPtr[PoolIndex] + UE_MB3_MAX_MEMORY_PER_POOL_SIZE);
-				if ((uint8*)Ptr < PoolBaseVMPtr[PoolIndex])
-				{
-					PoolIndex = UE_MB3_SMALL_POOL_COUNT; // was in the gap
-				}
-			}
-			RecordPoolSearch(Tests);
-		}
-		return PoolIndex;
-	}
-
-	FORCEINLINE uint8* PoolBasePtr(uint32 InPoolIndex) const
-	{
-		return PoolBaseVMPtr[InPoolIndex];
-	}
-#endif //~!BINNED3_USE_SEPARATE_VM_PER_POOL
 
 	inline uint32 PoolIndexFromPtrChecked(const void* Ptr) const
 	{
@@ -358,15 +287,9 @@ public:
 	static uint16 SmallBinSizesShifted[UE_MB3_SMALL_POOL_COUNT + 1];
 	static FMallocBinned3* MallocBinned3;
 
-#if !BINNED3_USE_SEPARATE_VM_PER_POOL
 	static uint8* Binned3BaseVMPtr;
 	FPlatformMemory::FPlatformVirtualMemoryBlock Binned3BaseVMBlock;
-#else
-	static uint64 PoolSearchDiv; // if this is zero, the VM turned out to be contiguous anyway so we use a simple subtract and shift
-	static uint8* HighestPoolBaseVMPtr; // this is a duplicate of PoolBaseVMPtr[UE_MB3_SMALL_POOL_COUNT - 1]
-	static uint8* PoolBaseVMPtr[UE_MB3_SMALL_POOL_COUNT];
-	FPlatformMemory::FPlatformVirtualMemoryBlock PoolBaseVMBlock[UE_MB3_SMALL_POOL_COUNT];
-#endif
+
 	// Mapping of sizes to small table indices
 	static uint8 MemSizeToPoolIndex[SIZE_TO_POOL_INDEX_NUM];
 
