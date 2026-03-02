@@ -411,19 +411,6 @@ private:
 						AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
 							FCachePreAnimatedValueParams(), AudioComponent,
 							[](FObjectKey InKey) { return EPreAnimatedAudioStateType::AudioComponentLifespan; });
-
-						if (AudioSection->GetOnQueueSubtitles().IsBound())
-						{
-							AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
-						}
-						if (AudioSection->GetOnAudioFinished().IsBound())
-						{
-							AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
-						}
-						if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
-						{
-							AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
-						}
 					}
 				}
 			}
@@ -441,6 +428,33 @@ private:
 					else if (!AttachComponent && (AudioComponent->GetAttachParent() != AttachComponent || AudioComponent->GetAttachSocketName() != AttachKey.SocketName))
 					{
 						AudioComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+					}
+
+					if (AudioSection->GetOnQueueSubtitles().IsBound())
+					{
+						AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
+					}
+					else
+					{
+						AudioComponent->OnQueueSubtitles.Clear();
+					}
+
+					if (AudioSection->GetOnAudioFinished().IsBound())
+					{
+						AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
+					}
+					else
+					{
+						AudioComponent->OnAudioFinished.Clear();
+					}
+
+					if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
+					{
+						AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
+					}
+					else
+					{
+						AudioComponent->OnAudioPlaybackPercent.Clear();
 					}
 				}
 
@@ -467,24 +481,43 @@ private:
 					AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
 						FCachePreAnimatedValueParams(), AudioComponent,
 						[](FObjectKey InKey) { return EPreAnimatedAudioStateType::AudioComponentLifespan; });
-
-					if (AudioSection->GetOnQueueSubtitles().IsBound())
-					{
-						AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
-					}
-					if (AudioSection->GetOnAudioFinished().IsBound())
-					{
-						AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
-					}
-					if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
-					{
-						AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
-					}
 				}
 			}
 
 			if (EvaluationData)
 			{
+				UAudioComponent* AudioComponent = EvaluationData->AudioComponent.Get();
+
+				if (AudioComponent)
+				{
+					if (AudioSection->GetOnQueueSubtitles().IsBound())
+					{
+						AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
+					}
+					else
+					{
+						AudioComponent->OnQueueSubtitles.Clear();
+					}
+
+					if (AudioSection->GetOnAudioFinished().IsBound())
+					{
+						AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
+					}
+					else
+					{
+						AudioComponent->OnAudioFinished.Clear();
+					}
+
+					if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
+					{
+						AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
+					}
+					else
+					{
+						AudioComponent->OnAudioPlaybackPercent.Clear();
+					}
+				}
+
 				EvaluationData->VolumeMultiplier = VolumeMultiplier;
 				EvaluationData->PitchMultiplier = PitchMultiplier;
 
@@ -1255,6 +1288,19 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		ExistingData->AudioComponent = NewComponent;
 		ExistingData->bAudioComponentHasBeenPlayed = false;
 
+		if (Section->GetOnQueueSubtitles().IsBound())
+		{
+			NewComponent->OnQueueSubtitles = Section->GetOnQueueSubtitles();
+		}
+		if (Section->GetOnAudioFinished().IsBound())
+		{
+			NewComponent->OnAudioFinished = Section->GetOnAudioFinished();
+		}
+		if (Section->GetOnAudioPlaybackPercent().IsBound())
+		{
+			NewComponent->OnAudioPlaybackPercent = Section->GetOnAudioPlaybackPercent();
+		}
+
 #if WITH_EDITOR
 		static int32 ScrubSoundCounter = 0;
 		UScrubbedSound* ScrubbedSound = NewObject<UScrubbedSound>(Actor, FName(*FString::Printf(TEXT("ScrubbedSound_Bound_%i"), ScrubSoundCounter++)));
@@ -1306,6 +1352,19 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		ExistingData = &RootAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
 		ExistingData->bAudioComponentHasBeenPlayed = false;
+
+		if (Section->GetOnQueueSubtitles().IsBound())
+		{
+			NewComponent->OnQueueSubtitles = Section->GetOnQueueSubtitles();
+		}
+		if (Section->GetOnAudioFinished().IsBound())
+		{
+			NewComponent->OnAudioFinished = Section->GetOnAudioFinished();
+		}
+		if (Section->GetOnAudioPlaybackPercent().IsBound())
+		{
+			NewComponent->OnAudioPlaybackPercent = Section->GetOnAudioPlaybackPercent();
+		}
 
 #if WITH_EDITOR
 		static int32 ScrubSoundCounter = 0;
