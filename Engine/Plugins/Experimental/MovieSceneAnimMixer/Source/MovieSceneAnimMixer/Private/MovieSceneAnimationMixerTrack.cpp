@@ -305,7 +305,12 @@ UMovieSceneAnimationMixerTrack::UMovieSceneAnimationMixerTrack(const FObjectInit
 
 bool UMovieSceneAnimationMixerTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
 {
-	return SectionClass.Get()->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass());
+	if (SectionClass.Get()->IsChildOf(UMovieSceneAnimTransitionSectionBase::StaticClass()))
+	{
+		return false;
+	}
+	return Super::SupportsType(SectionClass)
+		|| SectionClass.Get()->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass());
 }
 
 bool UMovieSceneAnimationMixerTrack::FixRowIndices()
@@ -330,20 +335,29 @@ void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Sect
 {
 	if (Section)
 	{
-		UMovieSceneAnimationSectionDecoration* NewDecoration = NewObject<UMovieSceneAnimationSectionDecoration>(Section, UMovieSceneAnimationSectionDecoration::StaticClass(), NAME_None, RF_Transactional);
-		NewDecoration->MixerTrack = this;
-		Section->AddDecoration(NewDecoration);
+		UMovieSceneAnimationSectionDecoration* ExistingDecoration = Section->FindDecoration<UMovieSceneAnimationSectionDecoration>();
+		if (!ExistingDecoration)
+		{
+			UMovieSceneAnimationSectionDecoration* NewDecoration = NewObject<UMovieSceneAnimationSectionDecoration>(Section, UMovieSceneAnimationSectionDecoration::StaticClass(), NAME_None, RF_Transactional);
+			NewDecoration->MixerTrack = this;
+			Section->AddDecoration(NewDecoration);
+		}
+		else
+		{
+			ExistingDecoration->MixerTrack = this;
+		}
 
-		// Auto-add Root Motion Settings decoration only for skeletal animation sections
-		// whose animations have root motion enabled
 		if (UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section))
 		{
-			if (UAnimSequenceBase* Animation = AnimSection->Params.Animation)
+			if (!AnimSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
 			{
-				if (Animation->HasRootMotion())
+				if (UAnimSequenceBase* Animation = AnimSection->Params.Animation)
 				{
-					UMovieSceneRootMotionSettingsDecoration* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(AnimSection, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
-					AnimSection->AddDecoration(RootMotionSettings);
+					if (Animation->HasRootMotion())
+					{
+						UMovieSceneRootMotionSettingsDecoration* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(AnimSection, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
+						AnimSection->AddDecoration(RootMotionSettings);
+					}
 				}
 			}
 		}

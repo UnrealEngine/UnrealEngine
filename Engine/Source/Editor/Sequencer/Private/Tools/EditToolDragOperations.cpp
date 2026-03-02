@@ -930,11 +930,12 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	// Get a list of the unique tracks in this selection and update their easing so previews draw interactively as you drag.
 	TSet<UMovieSceneTrack*> Tracks;
 	FMovieSceneSectionMovedParams SectionMovedParams(EPropertyChangeType::Interactive);
+	EMovieSceneSectionMovedResult SectionMovedResult = EMovieSceneSectionMovedResult::None;
 	for (UMovieSceneSection* Section : Sections)
 	{
 		if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
 		{
-			Track->OnSectionMoved(*Section, SectionMovedParams);
+			SectionMovedResult |= Track->OnSectionMoved(*Section, SectionMovedParams);
 			Tracks.Add(Track);
 		}
 	}
@@ -945,6 +946,10 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	}
 
 	// If we changed the layout by rearranging sections we need to tell the Sequencer to rebuild things, otherwise just re-evaluate existing tracks.
+	if (EnumHasAnyFlags(SectionMovedResult, EMovieSceneSectionMovedResult::SectionsChanged))
+	{
+		bSectionMovementModifiedStructure = true;
+	}
 	if (bSectionMovementModifiedStructure)
 	{
 		Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);

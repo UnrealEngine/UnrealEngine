@@ -207,4 +207,5 @@ private:
 	TObjectPtr<UMovieSceneRootMotionSystem> RootMotionSystem;
 
 	FDelegateHandle PreFlushHandle;
+	bool bInsidePreFlush = false;
 };

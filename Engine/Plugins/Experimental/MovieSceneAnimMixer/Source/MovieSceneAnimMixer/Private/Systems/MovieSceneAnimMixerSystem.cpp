@@ -1091,25 +1091,51 @@ void UMovieSceneAnimMixerSystem::OnUnlink()
 
 void UMovieSceneAnimMixerSystem::HandlePreFlush(UMovieSceneEntitySystemLinker* InLinker)
 {
+	using namespace UE::MovieScene;
+
+	if (bInsidePreFlush)
+	{
+		return;
+	}
+	TGuardValue<bool> ReentrancyGuard(bInsidePreFlush, true);
+
+	// Collect dirty tracks before rebuilding. The rebuild triggers re-entrant
+	// flushes (via bake evaluation) which can add/remove Mixers map entries,
+	// so we must not iterate the map during the rebuild.
+	TArray<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>> DirtyTracks;
+	TArray<FInstanceHandle> DirtyHandles;
+
 	for (TPair<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>& Pair : Mixers)
 	{
+		if (!Pair.Value)
+		{
+			continue;
+		}
 		UMovieSceneAnimationMixerTrack* Track = Pair.Value->OwnerTrack.Get();
 		if (!Track || !Track->HasDirtyAccumulatedOffsetCache())
 		{
 			continue;
 		}
 
-		// Find a valid instance handle from any live entry in this mixer
 		for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Pair.Value->WeakEntries)
 		{
 			if (TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin())
 			{
 				if (Entry->InstanceHandle.IsValid())
 				{
-					Track->RebuildDirtyAccumulatedOffsetCache(InLinker, Entry->InstanceHandle);
+					DirtyTracks.Add(Track);
+					DirtyHandles.Add(Entry->InstanceHandle);
 					break;
 				}
 			}
+		}
+	}
+
+	for (int32 Index = 0; Index < DirtyTracks.Num(); ++Index)
+	{
+		if (UMovieSceneAnimationMixerTrack* Track = DirtyTracks[Index].Get())
+		{
+			Track->RebuildDirtyAccumulatedOffsetCache(InLinker, DirtyHandles[Index]);
 		}
 	}
 }

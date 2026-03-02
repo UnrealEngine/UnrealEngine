@@ -2366,7 +2366,13 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 			if (Section->HasStartFrame())
 			{
 				FFrameNumber NewStartFrame = PasteSectionsParams.Time.FrameNumber + (Section->GetInclusiveStartFrame() - FirstFrame.GetValue());
-				Section->MoveSection(NewStartFrame - Section->GetInclusiveStartFrame());
+				FFrameNumber Delta = NewStartFrame - Section->GetInclusiveStartFrame();
+				if (Delta != 0)
+				{
+					Section->MoveSection(Delta);
+					FMovieSceneSectionMovedParams MovedParams(EPropertyChangeType::ValueSet);
+					Track->OnSectionMoved(*Section, MovedParams);
+				}
 			}
 
 			if (!bAllowOverlap)
@@ -2384,33 +2390,7 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 		}
 
 		// Fix up rows after sections are in place
-		if (Track->SupportsMultipleRows())
-		{
-			// If any newly created section overlaps the previous sections, put all the sections on the max available row
-			// Find the  this section overlaps any previous sections, 
-			int32 MaxAvailableRowIndex = -1;
-			for (UMovieSceneSection* Section : OutSections)
-			{
-				if (!Track->SupportsType(Section->GetClass()))
-				{
-					continue;
-				}
-
-				if (MovieSceneToolHelpers::OverlapsSection(Track, Section, OutSections))
-				{
-					int32 AvailableRowIndex = MovieSceneToolHelpers::FindAvailableRowIndex(Track, Section, OutSections);
-					MaxAvailableRowIndex = FMath::Max(AvailableRowIndex, MaxAvailableRowIndex);
-				}
-			}
-
-			if (MaxAvailableRowIndex != -1)
-			{
-				for (UMovieSceneSection* Section : OutSections)
-				{
-					Section->SetRowIndex(MaxAvailableRowIndex);
-				}
-			}
-		}
+		Track->FixRowIndices();
 
 		// Remove sections that were pasted so that they aren't pasted again to another track
 		for (UMovieSceneSection* OutSection : OutSections)
