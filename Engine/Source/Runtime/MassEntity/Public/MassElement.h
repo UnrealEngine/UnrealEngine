@@ -59,6 +59,7 @@ namespace UE::Mass
 		
 		bool ContainsOnlyTagsAndFragments() const;
 		FElementBitSet GetFragmentsAndTags() const;
+		FElementBitSet GetSparseElements() const;
 		FElementBitSet GetSharedFragments() const;
 	
 		static EElementType DetermineElementType(const TNotNull<const UStruct*> ElementType)
@@ -163,6 +164,11 @@ namespace UE::Mass
 	inline FElementBitSet FElementBitSet::GetFragmentsAndTags() const
 	{
 		return (*this) & GetAllFragmentsAndTags();
+	}
+
+	inline FElementBitSet FElementBitSet::GetSparseElements() const
+	{
+		return (*this) & GetAllSparseElements();
 	}
 
 	inline FElementBitSet FElementBitSet::GetSharedFragments() const
