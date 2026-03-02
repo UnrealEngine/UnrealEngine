@@ -35,9 +35,9 @@ void UGameFeatureAction_AddWorldPartitionContent::OnGameFeatureUnregistering()
 	Super::OnGameFeatureUnregistering();
 }
 
-void UGameFeatureAction_AddWorldPartitionContent::OnGameFeatureActivating()
+void UGameFeatureAction_AddWorldPartitionContent::OnGameFeatureActivating(FGameFeatureActivatingContext& Context)
 {
-	Super::OnGameFeatureActivating();
+	Super::OnGameFeatureActivating(Context);
 	if (ExternalDataLayerAsset)
 	{
 		check(IsValid(ExternalDataLayerAsset));
