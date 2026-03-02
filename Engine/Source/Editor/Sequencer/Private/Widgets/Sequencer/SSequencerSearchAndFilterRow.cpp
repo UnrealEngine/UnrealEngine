@@ -146,15 +146,17 @@ TSharedRef<SWidget> SSequencerSearchAndFilterRow::MakeFilterContent(const FArgum
 			];
 	};
 	
+	LinkedFilterWidgets = MakeWidget(LinkedFilterViewModel->GetLinkedFilterBarImpl());
+	InstancedFilterWidgets = MakeWidget(LinkedFilterViewModel->GetInstancedFilterBarImpl());
 	return SNew(SFilterLinkStateSwitcher)
 		.LinkedFilterViewModel(InArgs._FilterViewModel)
 		.LinkedContent() 
 		[
-			MakeWidget(LinkedFilterViewModel->GetLinkedFilterBarImpl())
+			LinkedFilterWidgets.ToSharedRef()
 		]
 		.InstancedContent() 
 		[
-			MakeWidget(LinkedFilterViewModel->GetInstancedFilterBarImpl())
+			InstancedFilterWidgets.ToSharedRef()
 		];
 }
 
