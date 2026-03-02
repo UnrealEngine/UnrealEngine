@@ -451,13 +451,13 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 				continue;
 			}
 
-			if (process.HasExited)
-			{
-				continue;
-			}
-
 			try
 			{
+				if (process.HasExited)
+				{
+					continue;
+				}
+
 				FileReference ProcessFile = new FileReference(process.MainModule.FileName);
 				string ProcessFileName = ProcessFile.GetFileName();
 				if (EditorRegex.Match(ProcessFileName).Success)
