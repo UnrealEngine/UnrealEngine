@@ -188,7 +188,15 @@ void FBlueprintCompilerContext::MergeUbergraphPagesIn(UEdGraph* InUbergraph)
 
 	UpdateTaskIndices();
 	SetCompiledIndices();
-	CompileBindings();
+}
+
+void FBlueprintCompilerContext::FinishCompilingClass(UClass* InClass)
+{
+	FKismetCompilerContext::FinishCompilingClass(InClass);
+	if (NewGeneratedClass->IsFullClass())
+	{
+		CompileBindings();
+	}
 }
 
 void FBlueprintCompilerContext::OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& InContext)

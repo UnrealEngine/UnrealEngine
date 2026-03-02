@@ -28,6 +28,7 @@ private:
 	virtual void EnsureProperGeneratedClass(UClass*& InOutTargetClass) override;
 	virtual void SaveSubObjectsFromCleanAndSanitizeClass(FSubobjectCollection& OutSubObjectsToSave, UBlueprintGeneratedClass* InClassToClean) override;
 	virtual void MergeUbergraphPagesIn(UEdGraph* InUbergraph) override;
+	virtual void FinishCompilingClass(UClass* InClass) override;
 	virtual void OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& InContext) override;
 	//~ End FKismetCompilerContext
 

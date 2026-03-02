@@ -49,9 +49,10 @@ public:
 
 private:
 	/** Called to resolve the template data bindings */
-	UE_API void ResolveBindings();
+	UE_INTERNAL UE_API void ResolveBindings();
 
-	bool IsFullClass() const;
+	/** Returns true if this class is a 'full' class (i.e. not a SKEL_ or REINST_ class) */
+	UE_INTERNAL UE_API bool IsFullClass() const;
 
 #if WITH_EDITOR
 	void OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReplacementMap);
