@@ -2373,6 +2373,20 @@ bool UsdToUnreal::ConvertMaterial(
 		OutMaterialData.Parameters.Add(TEXT("Displacement"), ParameterValue);
 	}
 
+	// UseWorldSpaceNormal
+	// This is not part of the UsdPreviewSurface schema, but it's something we export for landscape materials.
+	// Unlike the other attributes this is written directly to the Material prim, and not on the surface shader.
+	if (pxr::UsdAttribute Attr = UsdShadeMaterialPrim.GetAttribute(UnrealIdentifiers::WorldSpaceNormals))
+	{
+		bool bValue = false;
+		if (Attr.Get<bool>(&bValue) && bValue)
+		{
+			// Use an int parameter here as actual bool parameters are used for static switches it seems
+			UsdToUnreal::FParameterValue IntParameterValue{TInPlaceType<int32>(), static_cast<int32>(bValue)};
+			OutMaterialData.Parameters.Add(TEXT("UseWorldSpaceNormals"), IntParameterValue);
+		}
+	}
+
 	TMap<FString, FString> ParameterToPrimvar;
 	TMap<FString, int32> PrimvarToUVIndex;
 
@@ -2430,17 +2444,6 @@ bool UsdToUnreal::ConvertMaterial(
 	for (const TPair<FString, UsdToUnreal::FParameterValue>& Parameter : MaterialData.Parameters)
 	{
 		UsdShadeConversionImpl::SetParameterValue(Material, *Parameter.Key, Parameter.Value, bForUsdPreviewSurface, MaterialData.PrimvarToUVIndex);
-	}
-
-	// Handle world space normals
-	pxr::UsdPrim UsdPrim = UsdShadeMaterial.GetPrim();
-	if (pxr::UsdAttribute Attr = UsdPrim.GetAttribute(UnrealIdentifiers::WorldSpaceNormals))
-	{
-		bool bValue = false;
-		if (Attr.Get<bool>(&bValue) && bValue)
-		{
-			UsdUtils::SetScalarParameterValue(Material, TEXT("UseWorldSpaceNormals"), 1.0f);
-		}
 	}
 
 	// Record which primvars we used on each UV index. This is important as we'll match this with the analogous member
