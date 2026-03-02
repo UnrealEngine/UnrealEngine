@@ -36,7 +36,8 @@ private:
 	TArray<TTuple<uint32, uint32, uint32>> Faces;
 	Eigen::Matrix<float, -1, -1> JointReg;
 	Eigen::Matrix<float, -1, -1> Weights;
-	Eigen::Matrix<float, -1, -1> BlendShapes;
+	Eigen::Matrix<float, -1, -1> ShapeBlendShapes;
+	Eigen::Matrix<float, -1, -1> PoseBlendShapes;
 
 	Eigen::Matrix<float, -1, 1> Shape;
 	Eigen::Matrix<float, -1, 1> Pose;
@@ -62,7 +63,7 @@ bool FMetaHumanSMPLXImpl::Init(UMetaHumanSMPLXData* InData)
 		InData->Faces.Num() == NumFaces * 3 &&
 		InData->JointReg.Num() == NumJoints * NumVerts &&
 		InData->Weights.Num() == NumVerts * NumJoints &&
-		InData->BlendShapes.Num() == NumVerts * 3 * NumShapes)
+		InData->BlendShapes.Num() == NumVerts * 3 * (NumShapes + 9 * (NumJoints - 1)))
 	{
 		Verts.resize(NumVerts, 3);
 		FMemory::Memcpy(Verts.data(), InData->Verts.GetData(), Verts.size() * sizeof(float));
@@ -83,8 +84,12 @@ bool FMetaHumanSMPLXImpl::Init(UMetaHumanSMPLXData* InData)
 		Weights.resize(NumVerts, NumJoints);
 		FMemory::Memcpy(Weights.data(), InData->Weights.GetData(), Weights.size() * sizeof(float));
 
-		BlendShapes.resize(NumVerts * 3, NumShapes);
+		Eigen::Matrix<float, -1, -1> BlendShapes;
+		BlendShapes.resize(NumVerts * 3, NumShapes + 9 * (NumJoints - 1));
 		FMemory::Memcpy(BlendShapes.data(), InData->BlendShapes.GetData(), BlendShapes.size() * sizeof(float));
+
+		ShapeBlendShapes = BlendShapes.block(0, 0, BlendShapes.rows(), NumShapes);
+		PoseBlendShapes = BlendShapes.block(0, NumShapes, BlendShapes.rows(), 9 * (NumJoints - 1));
 
 		Shape.resize(NumShapes, 1);
 		Shape.setZero();
@@ -116,6 +121,7 @@ bool FMetaHumanSMPLXImpl::SetShape(const TArray<float>& InShapeData)
 		return false;
 	}
 
+	Shape.setZero();
 	for (int32 Index = 0; Index < InShapeData.Num(); ++Index)
 	{
 		Shape(Index, 0) = InShapeData[Index];
@@ -138,6 +144,7 @@ bool FMetaHumanSMPLXImpl::SetPose(const TArray<float>& InPoseData)
 		return false;
 	}
 
+	Pose.setZero();
 	for (int32 Index = 0; Index < InPoseData.Num(); ++Index)
 	{
 		Pose(Index, 0) = InPoseData[Index];
@@ -155,9 +162,9 @@ TArray<FVector> FMetaHumanSMPLXImpl::GetSkinnedVertices()
 	}
 
 	// Shaped vertices
-	Eigen::Matrix<float, -1, -1> VertDeltas = BlendShapes * Shape; // ((NumVerts * 3) x 1) col vector 
+	Eigen::Matrix<float, -1, -1> VertDeltas = ShapeBlendShapes * Shape; // ((NumVerts * 3) x 1) col vector 
 	const Eigen::Map<Eigen::Matrix<float, -1, 3, Eigen::RowMajor>> VertDeltasReshaped(VertDeltas.data(), Verts.rows(), Verts.cols()); // (NumVerts x 3)
-	const Eigen::Matrix<float, -1, -1> ShapedVerts = Verts + VertDeltasReshaped;
+	Eigen::Matrix<float, -1, -1> ShapedVerts = Verts + VertDeltasReshaped;
 
 	// Joint regression
 	const Eigen::Matrix<float, -1, -1> Joints = JointReg * ShapedVerts;
@@ -167,6 +174,10 @@ TArray<FVector> FMetaHumanSMPLXImpl::GetSkinnedVertices()
 	// - Local Transforms
 	TArray<Eigen::Matrix<float, 4, 4>> LocalTransforms;
 	LocalTransforms.SetNumUninitialized(NumJoints);
+
+	Eigen::Matrix<float, -1, 1> PoseBasisWeights;
+	PoseBasisWeights.resize(9 * (NumJoints - 1), 1);
+	int32 PoseBasisWeightsRow = 0;
 
 	for (int32 Joint = 0; Joint < NumJoints; ++Joint)
 	{
@@ -186,6 +197,19 @@ TArray<FVector> FMetaHumanSMPLXImpl::GetSkinnedVertices()
 		else
 		{
 			R.setIdentity();
+		}
+
+		if (Joint > 0)
+		{
+			Eigen::Matrix<float, 3, 3> RMinusI = R - Eigen::Matrix<float, 3, 3>::Identity();
+
+			for (int32 Row = 0; Row < 3; ++Row)
+			{
+				for (int32 Col = 0; Col < 3; ++Col)
+				{
+					PoseBasisWeights(PoseBasisWeightsRow++, 0) = RMinusI(Row, Col);
+				}
+			}
 		}
 
 		Eigen::Matrix<float, 4, 4> T;
@@ -232,7 +256,7 @@ TArray<FVector> FMetaHumanSMPLXImpl::GetSkinnedVertices()
 	TArray<Eigen::Matrix<float, 4, 4>> SkinningMatrix;
 	SkinningMatrix.SetNumUninitialized(NumJoints);
 
-	const Eigen::Matrix<float, -1, -1> RestJoints = JointReg * Verts;
+	const Eigen::Matrix<float, -1, -1> RestJoints = JointReg * ShapedVerts;
 
 	for (int32 Joint = 0; Joint < NumJoints; ++Joint)
 	{
@@ -246,6 +270,10 @@ TArray<FVector> FMetaHumanSMPLXImpl::GetSkinnedVertices()
 		SkinningMatrix[Joint] = WorldTransforms[Joint] * RestTransformInv;
 	}
 
+	Eigen::Matrix<float, -1, -1> PoseDeltas = PoseBlendShapes * PoseBasisWeights;
+	const Eigen::Map<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> PoseDeltasReshaped(PoseDeltas.data(), NumVerts, 3);
+	ShapedVerts += PoseDeltasReshaped;
+
 	// Skinned verts
 	TArray<FVector> SkinnedVerts;
 	SkinnedVerts.SetNumUninitialized(NumVerts);
@@ -257,7 +285,7 @@ TArray<FVector> FMetaHumanSMPLXImpl::GetSkinnedVertices()
 
 		for (int32 Joint = 0; Joint < NumJoints; ++Joint)
 		{
-			float Weight = Weights(Vert, Joint);
+			const float Weight = Weights(Vert, Joint);
 			if (Weight > 0)
 			{
 				FinalVertPos += Weight * (SkinningMatrix[Joint] * InitialVertPos);
