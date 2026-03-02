@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowEngine.h"
+#include "Dataflow/DataflowSkeleton.h"
 #include "Dataflow/GeometryCollectionSamplingNodes.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
@@ -31,12 +32,95 @@ enum class EDataflowMedialSkeletonConversionMergeDisconnectedMethod : uint8
 	AddTopLevelRoot
 };
 
+UENUM()
+enum class EDataflowBindSkeletonMethod : uint8
+{
+	// Computes the binding strength by computing the Euclidean distance to the closest set of bones,
+	// where the strength of binding is proportional to the inverse distance. May cause bones to affects
+	// parts of geometry that, although close in space, may be topologically distant.
+	DirectDistance = 0,
+
+	// Computes the binding by computing the geodesic distance from each set of bones. This is slower than the
+	// direct distance.
+	GeodesicVoxel = 1,
+};
+
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FConvertMedialSkeletonToAnimationSkeletonDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FConvertMedialSkeletonToAnimationSkeletonDataflowNode, "MedialToAnimSkeleton", "SkeletonUtil", "Skeletal Conversion")
+
+private:
+
+	/** Medial skeleton of input mesh */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FDataflowMedialSkeleton MedialSkeleton;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowSkeleton Skeleton;
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	EDataflowMedialSkeletonConversionEdgeWeightMethod EdgeWeightMethod = EDataflowMedialSkeletonConversionEdgeWeightMethod::ArrayOrder;
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	EDataflowMedialSkeletonConversionMergeDisconnectedMethod MergeDisconnectedMethod = EDataflowMedialSkeletonConversionMergeDisconnectedMethod::ConnectClosestBones;
+
+	/** If non-negative, the index of the medial axis cluster (sphere) to use as the root of the Skeleton */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
+	int32 RootClusterIndex = INDEX_NONE;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+
+public:
+	FConvertMedialSkeletonToAnimationSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FBindSkeletonToMeshDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBindSkeletonToMeshDataflowNode, "BindSkeletonToMesh", "SkeletonUtil", "Skeletal Conversion")
+
+private:
+
+	/** Mesh to add an animation skeleton to */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowIntrinsic, DataflowPassthrough = "Mesh"))
+	TObjectPtr<UDynamicMesh> Mesh;
+
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FDataflowSkeleton Skeleton;
+
+	/** Binding method to use */
+	UPROPERTY(EditAnywhere, Category = "Options")
+	EDataflowBindSkeletonMethod BindMethod = EDataflowBindSkeletonMethod::DirectDistance;
+
+	/** Stiffness of binding. Lower values allow more distant bones to contribute more */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, ClampMin=0, ClampMax=1))
+	float Stiffness = 0.2f;
+
+	/** Maximum bones that will influence each vertex */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, ClampMin = 1, UIMax = 10))
+	int32 MaxInfluences = 5;
+
+	/** The resolution of the voxel grid if doing geodesic voxel binding */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, ClampMin =1, UIMin = 8, ClampMax = 1024))
+	int32 VoxelResolution = 256;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+
+public:
+	FBindSkeletonToMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 
 USTRUCT(meta = (DataflowGeometryCollection))
 struct FSkinMeshViaMedialSkeleton : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FSkinMeshViaMedialSkeleton, "SkinMeshViaMedialSkeleton", "MedialSkeletonSampling", "Skeletal Mesh Conversion")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSkinMeshViaMedialSkeleton, "SkinMeshViaMedialSkeleton", "SkeletonUtil", "Skeletal Mesh Conversion")
 
 private:
 	/** Mesh to add an animation skeleton to */

@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicBoneAttribute.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
+#include "Operations/SkinWeightBinding.h"
 #include "UDynamicMesh.h"
 
 #include "SkeletalMeshAttributes.h" // for FSkeletalMeshAttributes::DefaultSkinWeightProfileName
@@ -12,11 +13,15 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshMedialSkeletonConversionNodes)
 
+#define LOCTEXT_NAMESPACE "ChaosClothAssetWeightMapNode"
+
 namespace UE::Dataflow
 {
 
 	void RegisterMeshMedialSkeletonConversionNodes()
 	{
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertMedialSkeletonToAnimationSkeletonDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBindSkeletonToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSkinMeshViaMedialSkeleton);
 	}
 
@@ -53,11 +58,141 @@ namespace MeshMedialSkeletonConversionLocals
 		case EDataflowMedialSkeletonConversionMergeDisconnectedMethod::ConnectClosestBones:
 			OutOptions.MergeDisconnectedMethod = FMedialSkeletonToTreeSkeletonOptions::EMergeDisconnectedMethod::ConnectClosestBones;
 			break;
+		}	
+	}
+
+	void SetSkinBindSettings(UE::Geometry::SkinBinding::FBindSettings& OutSettings, EDataflowBindSkeletonMethod BindMethod, float Stiffness, int32 MaxInfluences, int32 VoxelRes)
+	{
+		using namespace UE::Geometry;
+		switch (BindMethod)
+		{
+		case EDataflowBindSkeletonMethod::DirectDistance:
+			OutSettings.BindType = ESkinBindingType::DirectDistance;
+			break;
+		case EDataflowBindSkeletonMethod::GeodesicVoxel:
+			OutSettings.BindType = ESkinBindingType::GeodesicVoxel;
+			break;
 		}
-		
+		OutSettings.MaxInfluences = MaxInfluences;
+		OutSettings.Stiffness = Stiffness;
+		OutSettings.VoxelResolution = VoxelRes;
+	}
+
+	TArray<UE::Geometry::SkinBinding::FBonePoseInfo> GetBindingBoneInfoFromReferenceSkeleton(const FReferenceSkeleton& InRefSkeleton)
+	{
+		// Only use non-virtual bones, since virtual bones cannot be bound to the skin.
+		const TArray<FMeshBoneInfo>& BoneInfo = InRefSkeleton.GetRawRefBoneInfo();
+		const TArray<FTransform>& BonePose = InRefSkeleton.GetRawRefBonePose();
+
+		TArray<UE::Geometry::SkinBinding::FBonePoseInfo> Bones;
+		Bones.Reserve(BoneInfo.Num());
+
+		for (int32 Index = 0; Index < BoneInfo.Num(); Index++)
+		{
+			UE::Geometry::SkinBinding::FBonePoseInfo Info{ .LocalTransform = BonePose[Index], .Name = BoneInfo[Index].Name, .ParentIndex = BoneInfo[Index].ParentIndex };
+			Bones.Add(Info);
+		}
+		return Bones;
+	}
+
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+ 
+FConvertMedialSkeletonToAnimationSkeletonDataflowNode::FConvertMedialSkeletonToAnimationSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&MedialSkeleton);
+	RegisterInputConnection(&RootClusterIndex).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&Skeleton);
+}
+
+void FConvertMedialSkeletonToAnimationSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Skeleton))
+	{
+		const FDataflowMedialSkeleton& InMedialSkeleton = GetValue(Context, &MedialSkeleton);
+		FDataflowSkeleton OutSkeleton;
+
+		TArray<int32> Parents;
+		TArray<FTransform> Poses;
+
+		UE::Geometry::MedialAxis::FMedialSkeletonToTreeSkeletonOptions Options;
+		MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod);
+		const int32 UseRootIndex = GetValue(Context, &RootClusterIndex);
+		Options.ToHierarchy(InMedialSkeleton.Skeleton, Parents, Poses, Options, UseRootIndex);
+
+		const int32 NumBones = Parents.Num();
+		if (NumBones > 0)
+		{
+			FReferenceSkeletonModifier Modifier = OutSkeleton.ModifySkeleton();
+			for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+			{
+				FName BoneName("Bone", BoneIdx);
+				Modifier.Add(FMeshBoneInfo(BoneName, BoneName.ToString(), Parents[BoneIdx]), Poses[BoneIdx], true);
+			}
+		}
+
+		SetValue(Context, MoveTemp(OutSkeleton), &Skeleton);
 	}
 }
 
+
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+ 
+FBindSkeletonToMeshDataflowNode::FBindSkeletonToMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterInputConnection(&Skeleton);
+	RegisterInputConnection(&Stiffness).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxInfluences).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&VoxelResolution).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&Mesh, &Mesh);
+}
+
+void FBindSkeletonToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+	using namespace MeshMedialSkeletonConversionLocals;
+
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDynamicMesh> InMesh = GetValue(Context, &Mesh);
+		const FDataflowSkeleton& InSkeleton = GetValue(Context, &Skeleton);
+		TObjectPtr<UDynamicMesh> OutMesh = NewObject<UDynamicMesh>();
+
+		if (InMesh)
+		{
+			// Create a new mesh copy and bind skeleton
+			OutMesh->SetMesh(InMesh->GetMeshRef());
+			FDynamicMesh3& DynMesh = OutMesh->GetMeshRef();
+
+			SkinBinding::FBindSettings Settings;
+			SetSkinBindSettings(Settings, BindMethod,
+				GetValue(Context, &Stiffness),
+				GetValue(Context, &MaxInfluences),
+				GetValue(Context, &VoxelResolution));
+
+			TArray<SkinBinding::FBonePoseInfo> Bones = GetBindingBoneInfoFromReferenceSkeleton(InSkeleton.GetRefSkeleton());
+			SkinBinding::CreateSkinWeights(DynMesh, Bones, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Settings);
+		}
+		else
+		{
+			Context.Error(LOCTEXT("BindSkeletonNullMeshError", "BindSkeletonToMesh: Cannot bind skeleton to null input mesh"), this);
+		}
+		SetValue(Context, OutMesh, &Mesh);
+	}
+}
+
+
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
 
 FSkinMeshViaMedialSkeleton::FSkinMeshViaMedialSkeleton(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -91,7 +226,12 @@ void FSkinMeshViaMedialSkeleton::Evaluate(UE::Dataflow::FContext& Context, const
 			Options.ToDynamicMeshSkeleton(InMedialSkeleton.Skeleton, DynMesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Options, UseRootIndex);
 	
 		}
+		else
+		{
+			Context.Error(LOCTEXT("SkinMeshViaMedialSkeletonNullMeshError", "SkinMeshViaMedialSkeleton: Cannot bind skeleton to null input mesh"), this);
+		}
 		SetValue(Context, OutMesh, &Mesh);
 	}
 }
 
+#undef LOCTEXT_NAMESPACE
