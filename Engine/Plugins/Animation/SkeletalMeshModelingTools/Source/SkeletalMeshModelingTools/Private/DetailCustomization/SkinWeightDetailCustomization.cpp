@@ -13,6 +13,7 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
+#include "SkeletalMeshModelingToolsStyle.h"
 
 #define LOCTEXT_NAMESPACE "SkinWeightToolSettingsEditor"
 
@@ -445,7 +446,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 				.VAlign(VAlign_Center)
 				[
 					SNew(SCheckBox)
-					.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+					.Style(FSkeletalMeshModelingToolsStyle::Get(), "SkeletalMeshModelingTools.ToggleButtonCheckbox")
 					.HAlign(HAlign_Center)
 					.ToolTipText(LOCTEXT("IsolateSelectedTooltip",
 							"Shows only the selected faces in the viewport.\n"
