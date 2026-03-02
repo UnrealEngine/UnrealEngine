@@ -1021,8 +1021,17 @@ namespace UnrealBuildTool
 							string ProductId = Instance.GetProduct().GetId();
 							bool bCommunity = ProductId.Equals("Microsoft.VisualStudio.Product.Community", StringComparison.Ordinal);
 
+							Dictionary<string, VisualStudioPackage> Packages = [];
+							foreach (ISetupPackageReference Package in Instance.GetPackages())
+							{
+								if (System.Version.TryParse(Package.GetVersion(), out Version? version))
+								{
+									Packages[Package.GetId()] = new(Package.GetId(), version, Package.GetIsExtension());
+								}
+							}
+
 							DirectoryReference BaseDir = new DirectoryReference(Instance.GetInstallationPath());
-							Installations.Add(new VisualStudioInstallation(Compiler, Version, BaseDir, bCommunity, ReleaseChannel));
+							Installations.Add(new VisualStudioInstallation(Compiler, Version, BaseDir, bCommunity, ReleaseChannel, Packages));
 
 							Logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", Compiler, BaseDir, ProductId, Version);
 						}
