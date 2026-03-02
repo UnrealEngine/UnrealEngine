@@ -814,4 +814,35 @@ TEST_CASE("UPackage.AsyncLoading")
 			REQUIRE(bHit);
 		});
 	}
+
+	SECTION("Packaged Load Fails First Time In Transaction, Second Try in Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+
+		AutoRTFM::Transact([&]
+		{
+			bool bHit = false;
+
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::FailedMissing); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			bool bHit = false;
+
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
 }

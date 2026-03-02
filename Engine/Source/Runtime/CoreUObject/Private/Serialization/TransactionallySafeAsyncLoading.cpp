@@ -220,27 +220,31 @@ public:
 
 						if (bFirst)
 						{
-							AutoRTFM::OnComplete([this]
+							AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 							{
-								UE::TScopeLock _(Mutex);
-
-								for (const FString& PackagePathAsString : TransactionallyLoadedPackagesThatDidNotSucceed)
+								AutoRTFM::OnComplete([this]
 								{
-									FMapPayload MapPayload;
+									UE::TScopeLock _(Mutex);
 
-									// This can return false if we've issued multiple async loads to the same failing
-									// package within a transaction. The first would remove the element from the cache
-									// then all subsequent wouldn't find a map payload.
-									if (PackageCache.RemoveAndCopyValue(PackagePathAsString, MapPayload))
+									for (const FString& PackagePathAsString : TransactionallyLoadedPackagesThatDidNotSucceed)
 									{
-										// We'll remove this later - but do an additional check that we definitely only
-										// removed a package that did not succeed (as we intended).
-										ensure(MapPayload.Result != EAsyncLoadingResult::Succeeded);
-									}
-								}
+										FMapPayload MapPayload;
 
-								TransactionallyLoadedPackagesThatDidNotSucceed.Empty();
+										// This can return false if we've issued multiple async loads to the same failing
+										// package within a transaction. The first would remove the element from the cache
+										// then all subsequent wouldn't find a map payload.
+										if (PackageCache.RemoveAndCopyValue(PackagePathAsString, MapPayload))
+										{
+											// We'll remove this later - but do an additional check that we definitely only
+											// removed a package that did not succeed (as we intended).
+											ensure(MapPayload.Result != EAsyncLoadingResult::Succeeded);
+										}
+									}
+
+									TransactionallyLoadedPackagesThatDidNotSucceed.Empty();
+								});
 							});
+							ensure(Status == AutoRTFM::ETransactionStatus::Executing);
 						}
 					}
 
