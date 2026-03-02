@@ -414,6 +414,8 @@ namespace UsdUtils
 	 * @param RenderContext - Which render context to get the materials for. Defaults to universal.
 	 * @param MaterialPurpose - Which material purpose to use when retrieving material bindings
 	 * @param bForceCheckUnrealMaterialAttribute - Whether to always check the "unrealMaterial" string attribute regardless of render context
+	 * @param bRequireMaterialsHaveProvidedRenderContext - If this is enabled, we'll only consider a material binding if it has a surface output
+	 * for the provided render context. If this is false, we'll use the bound material regardless
 	 * @return Struct containing an array of material assignments, and a corresponding array of material indices for all polygons of the prim,
 	 * matching the ordering of the material assignments.
 	 */
@@ -423,7 +425,8 @@ namespace UsdUtils
 		bool bProvideMaterialIndices = true,
 		const pxr::TfToken& RenderContext = pxr::UsdShadeTokens->universalRenderContext,
 		const pxr::TfToken& MaterialPurpose = pxr::UsdShadeTokens->allPurpose,
-		bool bForceCheckUnrealMaterialAttribute = false
+		bool bForceCheckUnrealMaterialAttribute = false,
+		bool bRequireMaterialsHaveProvidedRenderContext = true
 	);
 
 	/** Returns whether this prim can be interpreted as describing a static mesh with multiple LODs (i.e. if the prim holds the LOD variant set

@@ -285,20 +285,22 @@ namespace UE::GeomGprimSchemaHandler::Private
 			//
 			// The only annoyance left is we must provide bForceCheckUnrealMaterialAttribute=true here for backwards compatibility with the
 			// "unrealMaterial" string attribute: There is no Material prim in that case at all (so nothing for the schema handlers to be
-			// invoked on), and if we do not provide the argument we'll fully miss out on these deprecated material bindings.
-			// We can't provide the "unreal" render context for that, because that will cause us to early resolve those bindings to the 
+			// invoked on), and if we do not provide the argument we'll fully miss out on these deprecated material bindings
+			// We can't provide the "unreal" render context for that, because that will cause us to early resolve those bindings to the
 			// UAsset content paths directly, and as said above we need to be pointing at the prim to let the material schema handlers do that
 			double TimeCode = UsdUtils::GetDefaultTimeCode();
 			const bool bProvideMaterialIndices = false;
 			const pxr::TfToken RenderContext = pxr::UsdShadeTokens->universalRenderContext;
 			const bool bForceCheckUnrealMaterialAttribute = true;
+			const bool bRequireMaterialsHaveProvidedRenderContext = false;
 			UsdUtils::FUsdPrimMaterialAssignmentInfo PrototypeAssignments = UsdUtils::GetPrimMaterialAssignments(
 				MeshPrim,
 				TimeCode,
 				bProvideMaterialIndices,
 				RenderContext,
 				UsdContext.CachedMeshConversionOptions.MaterialPurpose,
-				bForceCheckUnrealMaterialAttribute
+				bForceCheckUnrealMaterialAttribute,
+				bRequireMaterialsHaveProvidedRenderContext
 			);
 
 			if (Info.bInsideLODVariant)
@@ -759,13 +761,15 @@ namespace UE::Interchange::USD
 				const bool bProvideMaterialIndices = false;
 				const pxr::TfToken RenderContext = pxr::UsdShadeTokens->universalRenderContext;
 				const bool bForceCheckUnrealMaterialAttribute = true;
+				const bool bRequireMaterialsHaveProvidedRenderContext = false;
 				UsdUtils::FUsdPrimMaterialAssignmentInfo InstanceAssignments = UsdUtils::GetPrimMaterialAssignments(
 					Prim,
 					TimeCode,
 					bProvideMaterialIndices,
 					RenderContext,
 					UsdContext.CachedMeshConversionOptions.MaterialPurpose,
-					bForceCheckUnrealMaterialAttribute
+					bForceCheckUnrealMaterialAttribute,
+					bRequireMaterialsHaveProvidedRenderContext
 				);
 
 				SetSlotMaterialDependencies(SceneNode, InstanceAssignments, AccumulatedInfo, UsdContext);

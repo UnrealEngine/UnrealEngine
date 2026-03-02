@@ -4213,7 +4213,8 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 	bool bProvideMaterialIndices,
 	const pxr::TfToken& RenderContext,
 	const pxr::TfToken& MaterialPurpose,
-	bool bForceCheckUnrealMaterialAttribute
+	bool bForceCheckUnrealMaterialAttribute,
+	bool bRequireMaterialsHaveProvidedRenderContext
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UsdUtils::GetPrimMaterialAssignments);
@@ -4262,27 +4263,38 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 		return {};
 	};
 
-	auto FetchMaterialByComputingBoundMaterial = [&MaterialPurpose](const pxr::UsdPrim& UsdPrim) -> TOptional<FString>
-	{
-		pxr::UsdShadeMaterialBindingAPI BindingAPI(UsdPrim);
-		pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurpose);
-		if (!ShadeMaterial)
+	auto FetchMaterialByComputingBoundMaterial =
+		[&MaterialPurpose, &RenderContext, bRequireMaterialsHaveProvidedRenderContext]
+		(const pxr::UsdPrim& UsdPrim) -> TOptional<FString>
 		{
-			return {};
-		}
-
-		pxr::UsdPrim ShadeMaterialPrim = ShadeMaterial.GetPrim();
-		if (ShadeMaterialPrim)
-		{
-			const std::string ShadingEngineName = ShadeMaterialPrim.GetPrimPath().GetString();
-			if (!ShadingEngineName.empty())
+			pxr::UsdShadeMaterialBindingAPI BindingAPI(UsdPrim);
+			pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurpose);
+			if (!ShadeMaterial)
 			{
-				return UsdToUnreal::ConvertString(ShadingEngineName);
+				return {};
 			}
-		}
 
-		return {};
-	};
+			if (bRequireMaterialsHaveProvidedRenderContext)
+			{
+				pxr::UsdShadeShader SurfaceShader = ShadeMaterial.ComputeSurfaceSource(RenderContext);
+				if (!SurfaceShader)
+				{
+					return {};
+				}
+			}
+
+			pxr::UsdPrim ShadeMaterialPrim = ShadeMaterial.GetPrim();
+			if (ShadeMaterialPrim)
+			{
+				const std::string ShadingEngineName = ShadeMaterialPrim.GetPrimPath().GetString();
+				if (!ShadingEngineName.empty())
+				{
+					return UsdToUnreal::ConvertString(ShadingEngineName);
+				}
+			}
+
+			return {};
+		};
 
 	FUsdPrimMaterialAssignmentInfo Result;
 
