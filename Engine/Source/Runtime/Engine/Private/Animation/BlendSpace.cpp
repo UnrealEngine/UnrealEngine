@@ -2044,7 +2044,8 @@ void UBlendSpace::TickFollowerSamples(TArray<FBlendSampleData>& SampleDataList, 
 	{
 		FBlendSampleData& SampleDataItem = SampleDataList[SampleIndex];
 		const FBlendSample& Sample = SampleData[SampleDataItem.SampleDataIndex];
-		if (HighestWeightIndex != SampleIndex)
+
+		if (HighestWeightIndex != SampleIndex && Sample.Animation != nullptr)
 		{
 			if (bResetMarkerDataOnFollowers)
 			{
