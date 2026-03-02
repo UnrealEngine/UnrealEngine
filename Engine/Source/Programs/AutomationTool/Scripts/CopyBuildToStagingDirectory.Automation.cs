@@ -833,7 +833,7 @@ namespace AutomationScripts
 						if (bUFS)
 						{
 							List<FileReference> Files = SC.FindFilesToStage(InputDir, StageFilesSearch.AllDirectories);
-							Files.RemoveAll(x => x.HasExtension(".uasset") || x.HasExtension(".umap") || (SC.DedicatedServer && x.HasExtension(".mp4")));
+							Files.RemoveAll(x => x.HasExtension(".uasset") || x.HasExtension(".umap") || x.HasExtension(".po") || x.HasExtension(".archive") || (SC.DedicatedServer && x.HasExtension(".mp4")));
 							SC.StageFiles(StagedFileType.UFS, InputDir, Files, OutputDir);
 						}
 						else
