@@ -53,7 +53,7 @@ protected:
 class FBuoyancyShallowWaterSampler : public FBuoyancyWaterSampler
 {
 public:
-	FBuoyancyShallowWaterSampler(const TWeakObjectPtr<UShallowWaterSimulationData> InWaterSampler, const FVector& InClosestWaterPointToParticle, const FVector &InAverageVelocity) :
+	FBuoyancyShallowWaterSampler(const TWeakObjectPtr<UShallowWaterSimulationDataBase> InWaterSampler, const FVector& InClosestWaterPointToParticle, const FVector &InAverageVelocity) :
 		WaterSampler(InWaterSampler)
 	{
 		SamplerType = EWaterSamplerType::ShallowWater;
@@ -102,7 +102,7 @@ public:
 	}
 
 private:
-	const TWeakObjectPtr<UShallowWaterSimulationData> WaterSampler;
+	const TWeakObjectPtr<UShallowWaterSimulationDataBase> WaterSampler;
 };
 
 // sampler for spline rivers, but we are only doing 1 spline sample per interaction to 

@@ -886,27 +886,6 @@ void UShallowWaterRiverComponent::Bake()
 	TArray<FFloat16Color> TmpShallowWaterSimArrayValues;
 	BakedWaterSurfaceRT->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(TmpShallowWaterSimArrayValues);
 
-	TArray<FVector4> ShallowWaterSimArrayValues;
-	ShallowWaterSimArrayValues.Empty();
-	ShallowWaterSimArrayValues.AddZeroed(TmpShallowWaterSimArrayValues.Num());
-
-	// cast all values to floats
-	int Index = 0;
-	for (FFloat16Color Val : TmpShallowWaterSimArrayValues)
-	{
-		const float WaterHeight = Val.R;
-		const float WaterDepth = Val.G;
-		const FVector2D WaterVelocity(Val.B, Val.A);
-
-		FVector4 FloatVal;
-		FloatVal.X = WaterHeight;
-		FloatVal.Y = WaterDepth;
-		FloatVal.Z = WaterVelocity.X;
-		FloatVal.W = WaterVelocity.Y;
-
-		ShallowWaterSimArrayValues[Index++] = FloatVal;
-	}	
-
 	// bake foam and other data to texture
 	BakedFoamTexture = BakedFoamRT->ConstructTexture2D(this, "BakedFoamTexture", TextureObjectFlags);
 	
@@ -947,12 +926,17 @@ void UShallowWaterRiverComponent::Bake()
 
 	BakedSim = NewObject<UBakedShallowWaterSimulationComponent>(this, NAME_None, RF_Public);
 	
-	BakedSim->BakedSimulationData = NewObject<UShallowWaterSimulationData>(BakedSim, NAME_None, RF_Public);	
-	BakedSim->BakedSimulationData->ArrayValues = ShallowWaterSimArrayValues;
-	BakedSim->BakedSimulationData->NumCells = FIntVector2(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY);
-	BakedSim->BakedSimulationData->Position = SystemPos;
-	BakedSim->BakedSimulationData->Size = WorldGridSize;
-	BakedSim->BakedSimulationData->BakedTexture = BakedWaterSurfaceTexture;
+	TObjectPtr<UShallowWaterSimulationData16> BakedSimulationData = NewObject<UShallowWaterSimulationData16>(BakedSim, NAME_None, RF_Public);	
+	BakedSim->BakedSimulationData = BakedSimulationData;
+
+	BakedSimulationData->ArrayValues.SetNum(TmpShallowWaterSimArrayValues.Num() * 4);
+	FMemory::Memcpy(BakedSimulationData->ArrayValues.GetData(), 
+					TmpShallowWaterSimArrayValues.GetData(), TmpShallowWaterSimArrayValues.Num() * sizeof(FFloat16Color));
+
+	BakedSimulationData->NumCells = FIntVector2(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY);
+	BakedSimulationData->Position = SystemPos;
+	BakedSimulationData->Size = WorldGridSize;
+	BakedSimulationData->BakedTexture = BakedWaterSurfaceTexture;
 
 
 	BakedSim->WaterBodies = AllWaterBodies;	

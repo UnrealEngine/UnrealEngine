@@ -10,7 +10,7 @@ UBakedShallowWaterSimulationComponent::UBakedShallowWaterSimulationComponent(con
 	: Super(ObjectInitializer)
 {}
 
-void UShallowWaterSimulationData::SampleShallowWaterSimulationAtIndex(const FVector2D& QueryFloatIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
+void UShallowWaterSimulationDataBase::SampleShallowWaterSimulationAtIndex(const FVector2D& QueryFloatIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
 {
 	OutWaterHeight = 0;
 	OutWaterDepth = 0;
@@ -18,15 +18,15 @@ void UShallowWaterSimulationData::SampleShallowWaterSimulationAtIndex(const FVec
 	
 	if (QueryFloatIndex.X > 0 && QueryFloatIndex.X < NumCells.X - 1 && QueryFloatIndex.Y > 0 && QueryFloatIndex.Y < NumCells.Y - 1)
 	{
-		check(ArrayValues.Num() == NumCells.X * NumCells.Y);
+		check(GetNumAllocatedCells() == NumCells.X * NumCells.Y);
 
 		const FIntVector2 BaseIndex = FIntVector2(QueryFloatIndex.X, QueryFloatIndex.Y);
 		const FVector2D LerpValue = QueryFloatIndex - FVector2D(BaseIndex.X, BaseIndex.Y);
 
-		const FVector4 Sample00 = ArrayValues[(BaseIndex.X + 0) + (BaseIndex.Y + 0) * NumCells.X];
-		const FVector4 Sample10 = ArrayValues[(BaseIndex.X + 1) + (BaseIndex.Y + 0) * NumCells.X];
-		const FVector4 Sample01 = ArrayValues[(BaseIndex.X + 0) + (BaseIndex.Y + 1) * NumCells.X];
-		const FVector4 Sample11 = ArrayValues[(BaseIndex.X + 1) + (BaseIndex.Y + 1) * NumCells.X];
+		const FVector4 Sample00 = QueryLowLevelGridAtIndex(BaseIndex);
+		const FVector4 Sample10 = QueryLowLevelGridAtIndex(BaseIndex + FIntVector2(1, 0));
+		const FVector4 Sample01 = QueryLowLevelGridAtIndex(BaseIndex + FIntVector2(0, 1));
+		const FVector4 Sample11 = QueryLowLevelGridAtIndex(BaseIndex + FIntVector2(1, 1));
 		
 		const FVector4 Sample0 = Sample00 * (1. - LerpValue.X) + Sample10 * (LerpValue.X);
 		const FVector4 Sample1 = Sample01 * (1. - LerpValue.X) + Sample11 * (LerpValue.X);
@@ -39,7 +39,7 @@ void UShallowWaterSimulationData::SampleShallowWaterSimulationAtIndex(const FVec
 	}
 }
 
-void UShallowWaterSimulationData::QueryShallowWaterSimulationAtIndex(const FIntVector2& QueryIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
+void UShallowWaterSimulationDataBase::QueryShallowWaterSimulationAtIndex(const FIntVector2& QueryIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
 {
 	OutWaterHeight = 0;
 	OutWaterDepth = 0;
@@ -47,9 +47,9 @@ void UShallowWaterSimulationData::QueryShallowWaterSimulationAtIndex(const FIntV
 
 	if (QueryIndex.X >= 0 && QueryIndex.X < NumCells.X && QueryIndex.Y >= 0 && QueryIndex.Y < NumCells.Y)
 	{
-		check(ArrayValues.Num() == NumCells.X * NumCells.Y);
+		check(GetNumAllocatedCells() == NumCells.X * NumCells.Y);
 
-		const FVector4 Sample = ArrayValues[QueryIndex.X + QueryIndex.Y * NumCells.X];
+		const FVector4 Sample = QueryLowLevelGridAtIndex(QueryIndex);
 
 		OutWaterHeight = Sample.X + Position.Z;
 		OutWaterDepth = Sample.Y;
@@ -57,7 +57,7 @@ void UShallowWaterSimulationData::QueryShallowWaterSimulationAtIndex(const FIntV
 	}
 }
 
-FVector UShallowWaterSimulationData::ComputeShallowWaterSimulationNormalAtPosition(const FVector& QueryPos) const
+FVector UShallowWaterSimulationDataBase::ComputeShallowWaterSimulationNormalAtPosition(const FVector& QueryPos) const
 {
 	const FVector2D FloatIndexPos = WorldToFloatIndex(QueryPos);
 
@@ -108,11 +108,14 @@ void UBakedShallowWaterSimulationComponent::PostLoad()
 		if (BakedSimulationData == nullptr && SimulationData_DEPRECATED.IsValid())
 		{
 			BakedSimulationData = NewObject<UShallowWaterSimulationData>(this);
-			BakedSimulationData->ArrayValues = MoveTemp(SimulationData_DEPRECATED.ArrayValues);
-			BakedSimulationData->NumCells = SimulationData_DEPRECATED.NumCells;
-			BakedSimulationData->Position = SimulationData_DEPRECATED.Position;
-			BakedSimulationData->Size = SimulationData_DEPRECATED.Size;
-			BakedSimulationData->BakedTexture = SimulationData_DEPRECATED.BakedTexture;
+
+			UShallowWaterSimulationData *BakedSimulationDataDerived = Cast<UShallowWaterSimulationData>(BakedSimulationData);
+
+			BakedSimulationDataDerived->ArrayValues = MoveTemp(SimulationData_DEPRECATED.ArrayValues);
+			BakedSimulationDataDerived->NumCells = SimulationData_DEPRECATED.NumCells;
+			BakedSimulationDataDerived->Position = SimulationData_DEPRECATED.Position;
+			BakedSimulationDataDerived->Size = SimulationData_DEPRECATED.Size;
+			BakedSimulationDataDerived->BakedTexture = SimulationData_DEPRECATED.BakedTexture;
 
 			SimulationData_DEPRECATED = FShallowWaterSimulationGrid_DEPRECATED();
 

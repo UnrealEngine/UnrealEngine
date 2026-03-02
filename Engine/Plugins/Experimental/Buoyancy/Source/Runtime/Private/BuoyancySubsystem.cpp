@@ -1125,7 +1125,7 @@ void FBuoyancySubsystemSimCallback::TrackInteraction(
 		FVector ClosestWaterPointToParticle = ParticlePos;
 		ClosestWaterPointToParticle.Z = WaterHeight;
 		
-		const TWeakObjectPtr<UShallowWaterSimulationData> ShallowWaterSimData = WaterSpline.ShallowWaterSimData;
+		const TWeakObjectPtr<UShallowWaterSimulationDataBase> ShallowWaterSimData = WaterSpline.ShallowWaterSimData;
 
 		WaterSampler = TSharedPtr<FBuoyancyWaterSampler>(new FBuoyancyShallowWaterSampler(ShallowWaterSimData, ClosestWaterPointToParticle, WaterVelocity));
 	}

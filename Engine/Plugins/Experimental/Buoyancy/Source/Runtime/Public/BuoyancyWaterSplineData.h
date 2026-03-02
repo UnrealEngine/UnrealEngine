@@ -13,7 +13,7 @@ struct FBuoyancyWaterSplineData
 		const EWaterBodyType InBodyType,
 		const TOptional<FInterpCurveFloat>& InWidth,
 		const TOptional<FInterpCurveFloat>& InVelocity,
-		const TWeakObjectPtr<UShallowWaterSimulationData> InShallowWaterSimData
+		const TWeakObjectPtr<UShallowWaterSimulationDataBase> InShallowWaterSimData
 	)
 		: Transform(InTransform)
 		, Position(InPosition)
@@ -40,5 +40,5 @@ struct FBuoyancyWaterSplineData
 
 	// Only some water bodies can have a baked shallow water sim representation, which
 	// overrides the splines for water height/depth/velocity/normal
-	const TWeakObjectPtr<UShallowWaterSimulationData> ShallowWaterSimData;
+	const TWeakObjectPtr<UShallowWaterSimulationDataBase> ShallowWaterSimData;
 };

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Math/Float16Color.h"
+#include "Math/Float16.h"
 #include "Components/PrimitiveComponent.h"
 #include "BakedShallowWaterSimulationComponent.generated.h"
 
@@ -12,13 +12,10 @@
 class AWaterBody;
 
 UCLASS(MinimalAPI)
-class UShallowWaterSimulationData : public UObject 
+class UShallowWaterSimulationDataBase : public UObject 
 {
 	GENERATED_BODY()
 public:
-	/** Raw grid data */
-	UPROPERTY()
-	TArray<FVector4> ArrayValues;
 	
 	/** Number of cells */
 	UPROPERTY()
@@ -39,7 +36,7 @@ public:
 	/** Check for a valid sim domain */
 	bool HasValidData() const
 	{
-		return NumCells.X > 0 && NumCells.Y > 0 && ArrayValues.Num() == NumCells.X * NumCells.Y && Size.X > SMALL_NUMBER && Size.Y > SMALL_NUMBER;
+		return NumCells.X > 0 && NumCells.Y > 0 && GetNumAllocatedCells() == NumCells.X * NumCells.Y && Size.X > SMALL_NUMBER && Size.Y > SMALL_NUMBER;
 	}
 
 	/** Linear interpolate sim data at an index */
@@ -50,6 +47,10 @@ public:
 
 	/** Compute normal at a world position */
 	WATER_API FVector ComputeShallowWaterSimulationNormalAtPosition(const FVector &QueryPos) const;
+	
+	virtual int GetNumAllocatedCells() const { return 0; };
+	
+	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const { return FVector4(0,0,0,0); }
 	
 	/** Query shallow water grid cell values at a world position */
 	void QueryShallowWaterSimulationAtPosition(const FVector &QueryPos, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
@@ -115,6 +116,50 @@ public:
 	}
 };
 
+UCLASS(MinimalAPI)
+class UShallowWaterSimulationData : public UShallowWaterSimulationDataBase
+{	
+	GENERATED_BODY()
+
+public:
+	/** Raw grid data */
+	UPROPERTY()
+	TArray<FVector4> ArrayValues;
+
+	virtual int GetNumAllocatedCells() const
+	{
+		return ArrayValues.Num();
+	}
+
+	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const
+	{
+		return ArrayValues[Index.X + Index.Y * NumCells.X];
+	}
+};
+
+UCLASS(MinimalAPI)
+class UShallowWaterSimulationData16 : public UShallowWaterSimulationDataBase
+{	
+	GENERATED_BODY()
+
+public:
+		
+	/** Raw grid data */
+	UPROPERTY()
+	TArray<uint16> ArrayValues;
+
+	virtual int GetNumAllocatedCells() const
+	{
+		return ArrayValues.Num() / 4;
+	}
+
+	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const
+	{
+		const FFloat16Color* CurrVal = reinterpret_cast<const FFloat16Color*>(&ArrayValues[(Index.X + Index.Y * NumCells.X) * 4]);
+		return FVector4(CurrVal->R, CurrVal->G, CurrVal->B, CurrVal->A);
+	}
+};
+
 USTRUCT(BlueprintType)
 struct FShallowWaterSimulationGrid_DEPRECATED
 {
@@ -169,7 +214,7 @@ public:
 #endif
 
 	UPROPERTY()
-	TObjectPtr<UShallowWaterSimulationData> BakedSimulationData;
+	TObjectPtr<UShallowWaterSimulationDataBase> BakedSimulationData;
 
 	UPROPERTY()
 	TSet<TSoftObjectPtr<AWaterBody>> WaterBodies;
