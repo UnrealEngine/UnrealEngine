@@ -44,6 +44,17 @@ void SCurveEditorSearchAndFilterRow::Construct(const FArguments& InArgs)
 	];
 }
 
+TSharedPtr<SSequencerSearchBox> SCurveEditorSearchAndFilterRow::GetActiveSearchBox() const
+{
+	static_assert(static_cast<int32>(ELinkedFilterMode::Count) == 2, "Update this switch");
+	switch (FilterModel->GetFilterMode())
+	{
+	case ELinkedFilterMode::Linked: return LinkedFilterWidgets->GetSearchBox();
+	case ELinkedFilterMode::Instanced: return InstancedFilterWidgets->GetSearchBox();
+	default: checkNoEntry(); return nullptr;
+	}
+}
+
 TSharedRef<SWidget> SCurveEditorSearchAndFilterRow::MakeFilterContent(const FArguments& InArgs)
 {
 	const auto MakeWidget = [this, &InArgs](const TSharedRef<FSequencerFilterBar>& InFilterBar)
@@ -70,10 +81,18 @@ TSharedRef<SWidget> SCurveEditorSearchAndFilterRow::MakeFilterContent(const FArg
 	};
 	
 	const TSharedPtr<FLinkedFilterViewModel> LinkedFilterViewModel = InArgs._FilterViewModel;
+	LinkedFilterWidgets = MakeWidget(LinkedFilterViewModel->GetLinkedFilterBarImpl());
+	InstancedFilterWidgets = MakeWidget(LinkedFilterViewModel->GetInstancedFilterBarImpl());
 	return SNew(SFilterLinkStateSwitcher)
 		.LinkedFilterViewModel(InArgs._FilterViewModel)
-		.LinkedContent() [ MakeWidget(LinkedFilterViewModel->GetLinkedFilterBarImpl()) ]
-		.InstancedContent() [ MakeWidget(LinkedFilterViewModel->GetInstancedFilterBarImpl()) ];
+		.LinkedContent() 
+		[
+			LinkedFilterWidgets.ToSharedRef()
+		]
+		.InstancedContent() 
+		[
+			InstancedFilterWidgets.ToSharedRef()
+		];
 }
 
 void SCurveEditorSearchAndFilterRow::OnSearchTextChanged(const FText& InNewText, TSharedPtr<ISequencerTrackFilters> InFilter)

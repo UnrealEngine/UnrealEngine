@@ -6,6 +6,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SSequencerSearchBox;
 class ISequencerTrackFilters;
 class FSequencer;
 
@@ -37,6 +38,9 @@ public:
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs);
+	
+	/** @return The search box that is currently being displayed. */
+	TSharedPtr<SSequencerSearchBox> GetActiveSearchBox() const;
 
 private:
 	
@@ -46,8 +50,10 @@ private:
 	/** Filter model for the Curve Editor. */
 	TSharedPtr<ILinkedFilterViewModel> FilterModel;
 	
-	/** The widget displaying the search bar, and other filter widgets. */
-	TSharedPtr<SSearchAndFilterWidget> FilterRow;
+	/** Content displayed when ELinkedFilterMode::Linked */
+	TSharedPtr<SSearchAndFilterWidget> LinkedFilterWidgets;
+	/** Content displayed when ELinkedFilterMode::Instanced */
+	TSharedPtr<SSearchAndFilterWidget> InstancedFilterWidgets;
 
 	/** @return The filtering widget. */
 	TSharedRef<SWidget> MakeFilterContent(const FArguments& InArgs);

@@ -16,6 +16,7 @@ namespace UE::Sequencer
 {
 class FCurveModelSyncer;
 class FLinkedFilterViewModel;
+class SCurveEditorSearchAndFilterRow;
 
 /** Displays Curve Editor in Sequencer with linked filtering. */
 class SCurveTreeContent : public SCompoundWidget
@@ -62,6 +63,8 @@ private:
 	/** Used to translate between IOutlinerExtension and FCurveEditorTreeItemID. */
 	TAttribute<const FCurveModelSyncer*> CurveModelSyncerAttr;
 	
+	/** The filter row content displayed above the tree. */
+	TSharedPtr<SCurveEditorSearchAndFilterRow> FilterRow;
 	/** Curve editor tree widget */
 	TSharedPtr<SCurveEditorTree> CurveEditorTreeView;
 	/** The current playback time display. */

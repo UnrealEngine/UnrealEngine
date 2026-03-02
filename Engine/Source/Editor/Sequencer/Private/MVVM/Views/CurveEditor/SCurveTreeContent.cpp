@@ -2,17 +2,16 @@
 
 #include "SCurveTreeContent.h"
 
-#include "CurveEditor.h"
-#include "SCurveEditorSearchAndFilterRow.h"
-#include "SelectionSyncUtils.h"
 #include "Components/VerticalBox.h"
+#include "CurveEditor.h"
+#include "CurveEditor/Integration/CurveModelSyncer.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Misc/TransportControlsHelper.h"
+#include "SCurveEditorSearchAndFilterRow.h"
 #include "SPopoutTabInlineContent.h"
 #include "STemporarilyFocusedSpinBox.h"
+#include "SelectionSyncUtils.h"
 #include "Sequencer.h"
-#include "CurveEditor/Integration/CurveModelSyncer.h"
-#include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
-#include "MVVM/CurveEditorIntegrationExtension.h"
 #include "Styling/AppStyle.h"
 #include "Tree/SCurveEditorTree.h"
 #include "Widgets/Layout/SBorder.h"
@@ -54,8 +53,7 @@ void SCurveTreeContent::Construct(const FArguments& InArgs)
 
 void SCurveTreeContent::FocusSearchBox()
 {
-	// TODO DP
-	//FSlateApplication::Get().SetKeyboardFocus(CurveEditorSearchBox, EFocusCause::SetDirectly);
+	FSlateApplication::Get().SetKeyboardFocus(FilterRow->GetActiveSearchBox(), EFocusCause::SetDirectly);
 }
 
 void SCurveTreeContent::FocusPlayTimeDisplay()
@@ -85,7 +83,7 @@ TSharedRef<SWidget> SCurveTreeContent::MakeFilterArea(const FArguments& InArgs)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 			.Clipping(EWidgetClipping::ClipToBounds)
 			[
-				SNew(SCurveEditorSearchAndFilterRow)
+				SAssignNew(FilterRow, SCurveEditorSearchAndFilterRow)
 				.Sequencer(InArgs._Sequencer)
 				.FilterViewModel(InArgs._FilterViewModel)
 				.ScrollItemIntoView(this, &SCurveTreeContent::ScrollIntoView)
