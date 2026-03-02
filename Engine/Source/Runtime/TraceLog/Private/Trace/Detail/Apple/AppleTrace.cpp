@@ -2,7 +2,6 @@
 
 #include "Trace/Config.h"
 #include "Trace/Platform.h"
-#include <netinet/in.h>
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED && PLATFORM_APPLE
 
@@ -13,6 +12,7 @@
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <netdb.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <sys/types.h>
 #include <sys/mman.h>
