@@ -531,13 +531,6 @@ public:
 				InModel->AddDynamicExtension(FTrackRowModelStorageExtension::ID);
 				InModel->AddDynamicExtension(FSectionModelStorageExtension::ID);
 				InModel->AddDynamicExtension(FDecorationModelStorageExtension::ID);
-
-				// If the editor supports a curve editor, add an integration extension to
-				// sync view-model hierarchies between the outliner and curve editor.
-				if (InEditor->CastDynamic<FCurveEditorExtension>())
-				{
-					InModel->AddDynamicExtension(FCurveEditorIntegrationExtension::ID);
-				}
 			}
 		);
 

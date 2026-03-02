@@ -10,6 +10,7 @@
 #include "SPopoutTabInlineContent.h"
 #include "STemporarilyFocusedSpinBox.h"
 #include "Sequencer.h"
+#include "CurveEditor/Integration/CurveModelSyncer.h"
 #include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
 #include "MVVM/CurveEditorIntegrationExtension.h"
 #include "Styling/AppStyle.h"
@@ -19,14 +20,14 @@
 
 namespace UE::Sequencer
 {
-class FCurveEditorIntegrationExtension;
-
 void SCurveTreeContent::Construct(const FArguments& InArgs)
 {
-	check(InArgs._Sequencer && InArgs._CurveEditor && InArgs._FilterViewModel);
+	const bool bHasCurveModelSyncer = InArgs._CurveModelSyncer.IsBound() || InArgs._CurveModelSyncer.IsSet();
+	check(InArgs._Sequencer && InArgs._CurveEditor && InArgs._FilterViewModel && bHasCurveModelSyncer);
 	
 	WeakSequencer = InArgs._Sequencer;
 	CurveEditor = InArgs._CurveEditor;
+	CurveModelSyncerAttr = InArgs._CurveModelSyncer;
 	
 	ChildSlot
 	[
@@ -159,16 +160,13 @@ TSharedRef<SWidget> SCurveTreeContent::MakeFooter(const FArguments& InArgs)
 
 void SCurveTreeContent::ScrollIntoView(const TWeakViewModelPtr<IOutlinerExtension>& WeakViewModel)
 {
-	// TODO UE-364009: Change this to use the new class that FCurveEditorIntegrationExtension is extracted to (and inject it to SCurveTreeContent)
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	FCurveEditorIntegrationExtension* CurveEditorIntegration = Sequencer 
-		? Sequencer->GetViewModel()->GetRootModel()->CastDynamic<FCurveEditorIntegrationExtension>() : nullptr;
-	if (!CurveEditorIntegration)
+	const FCurveModelSyncer* CurveModelSyncer = CurveModelSyncerAttr.Get();
+	if (!CurveModelSyncer)
 	{
 		return;
 	}
 	
-	const FCurveEditorTreeItemID Id = CurveEditorIntegration->FindIdByViewModel(WeakViewModel);
+	const FCurveEditorTreeItemID Id = CurveModelSyncer->FindIdByViewModel(WeakViewModel);
 	if (Id.IsValid())
 	{
 		CurveEditorTreeView->RequestScrollIntoView(Id);
@@ -177,11 +175,8 @@ void SCurveTreeContent::ScrollIntoView(const TWeakViewModelPtr<IOutlinerExtensio
 
 TSet<TWeakViewModelPtr<IOutlinerExtension>> SCurveTreeContent::GetAllItems() const
 {
-	// TODO UE-364009: Change this to use the new class that FCurveEditorIntegrationExtension is extracted to (and inject it to SCurveTreeContent)
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	FCurveEditorIntegrationExtension* CurveEditorIntegration = Sequencer 
-		? Sequencer->GetViewModel()->GetRootModel()->CastDynamic<FCurveEditorIntegrationExtension>() : nullptr;
-	if (!CurveEditorIntegration)
+	const FCurveModelSyncer* CurveModelSyncer = CurveModelSyncerAttr.Get();
+	if (!CurveModelSyncer)
 	{
 		return {};
 	}
@@ -189,7 +184,7 @@ TSet<TWeakViewModelPtr<IOutlinerExtension>> SCurveTreeContent::GetAllItems() con
 	TSet<TWeakViewModelPtr<IOutlinerExtension>> AllItems;
 	for (const TPair<FCurveEditorTreeItemID, FCurveEditorTreeItem>& Item : CurveEditor->GetTree()->GetAllItems())
 	{
-		const TSharedPtr<FViewModel> ViewModel = CurveEditorIntegration->FindViewModelById(Item.Key).Pin();
+		const TSharedPtr<FViewModel> ViewModel = CurveModelSyncer->FindViewModelById(Item.Key).Pin();
 		const TViewModelPtr<IOutlinerExtension> OutlinerNode = ViewModel ? CastViewModel<IOutlinerExtension>(ViewModel.ToSharedRef()) : nullptr;
 		if (OutlinerNode)
 		{
@@ -201,11 +196,8 @@ TSet<TWeakViewModelPtr<IOutlinerExtension>> SCurveTreeContent::GetAllItems() con
 
 TSet<TWeakViewModelPtr<IOutlinerExtension>> SCurveTreeContent::GetSelectedItems() const
 {
-	// TODO UE-364009: Change this to use the new class that FCurveEditorIntegrationExtension is extracted to (and inject it to SCurveTreeContent)
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	FCurveEditorIntegrationExtension* CurveEditorIntegration = Sequencer 
-		? Sequencer->GetViewModel()->GetRootModel()->CastDynamic<FCurveEditorIntegrationExtension>() : nullptr;
-	if (!CurveEditorIntegration)
+	const FCurveModelSyncer* CurveModelSyncer = CurveModelSyncerAttr.Get();
+	if (!CurveModelSyncer)
 	{
 		return {};
 	}
@@ -213,7 +205,7 @@ TSet<TWeakViewModelPtr<IOutlinerExtension>> SCurveTreeContent::GetSelectedItems(
 	TSet<TWeakViewModelPtr<IOutlinerExtension>> Selected;
 	for (const FCurveEditorTreeItemID& Item : CurveEditorTreeView->GetSelectedItems())
 	{
-		const TSharedPtr<FViewModel> ViewModel = CurveEditorIntegration->FindViewModelById(Item).Pin();
+		const TSharedPtr<FViewModel> ViewModel = CurveModelSyncer->FindViewModelById(Item).Pin();
 		const TViewModelPtr<IOutlinerExtension> OutlinerNode = ViewModel ? CastViewModel<IOutlinerExtension>(ViewModel.ToSharedRef()) : nullptr;
 		if (OutlinerNode)
 		{

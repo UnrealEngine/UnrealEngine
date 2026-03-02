@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CurveEditorWidgets.h"
+#include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 
 class FCurveEditor;
@@ -17,6 +18,7 @@ struct FTimeSliderArgs;
 
 namespace UE::Sequencer
 {
+class FCurveModelSyncer;
 class FLinkedFilterViewModel;
 
 /** @return Whether the linked filtering UI is enabled. */
@@ -38,7 +40,8 @@ public:
 		const TSharedRef<FSequencer>& InSequencer, 
 		const TSharedRef<FCurveEditor>& InCurveEditor,
 		const TSharedRef<ITimeSliderController>& InTimeSliderController,
-		const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel
+		const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel,
+		const FCurveModelSyncer& InCurveModelSyncer UE_LIFETIMEBOUND
 		);
 	~FCurveEditorWidgetOwner();
 	

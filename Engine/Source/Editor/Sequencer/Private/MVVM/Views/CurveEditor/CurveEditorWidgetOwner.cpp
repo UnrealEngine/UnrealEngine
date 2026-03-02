@@ -37,6 +37,7 @@ static FCurveEditorWidgets MakePresenterWidgets(
 	const TSharedRef<FCurveEditor>& InCurveEditor, 
 	const TSharedRef<ITimeSliderController>& InTimeSliderController,
 	const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel,
+	const FCurveModelSyncer& InCurveModelSyncer UE_LIFETIMEBOUND,
 	const TSharedPtr<FTabManager> InTabManager
 	)
 {
@@ -47,6 +48,7 @@ static FCurveEditorWidgets MakePresenterWidgets(
 		.Sequencer(InSequencer)
 		.CurveEditor(InCurveEditor)
 		.FilterViewModel(InFilteringViewModel)
+		.CurveModelSyncer(&InCurveModelSyncer)
 		.FilterPills()
 		[
 			SNew(SFilterBarSwitcher)
@@ -86,11 +88,14 @@ FCurveEditorWidgetOwner::FCurveEditorWidgetOwner(
 	const TSharedRef<FSequencer>& InSequencer,
 	const TSharedRef<FCurveEditor>& InCurveEditor,
 	const TSharedRef<ITimeSliderController>& InTimeSliderController,
-	const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel
+	const TSharedRef<FLinkedFilterViewModel>& InFilteringViewModel,
+	const FCurveModelSyncer& InCurveModelSyncer
 	)
 	: WeakSequencer(InSequencer)
 	, CurveEditor(InCurveEditor)
-	, Widgets(PresenterDetail::MakePresenterWidgets(InSequencer, InCurveEditor, InTimeSliderController, InFilteringViewModel, GetTabManager()))
+	, Widgets(PresenterDetail::MakePresenterWidgets(
+		InSequencer, InCurveEditor, InTimeSliderController, InFilteringViewModel, InCurveModelSyncer, GetTabManager()
+		))
 {
 	BindCommands();
 	InitFrameNumberPropertyLayout(InSequencer);

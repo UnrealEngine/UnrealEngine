@@ -189,6 +189,7 @@
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "Bindings/MovieSceneReplaceableActorBinding.h"
+#include "CurveEditor/SequencerCurveEditorApp.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
@@ -2894,17 +2895,13 @@ void FSequencer::RecreateCurveEditor()
 {
 	using namespace UE::Sequencer;
 
-	FCurveEditorIntegrationExtension* CurveEditorIntegration= ViewModel->GetRootModel()->CastDynamic<FCurveEditorIntegrationExtension>();
+	FSequencerCurveEditorApp* CurveEditorIntegration = FSequencerCurveEditorApp::Get(*this);
 	if (ensure(CurveEditorIntegration))
 	{
 		CurveEditorIntegration->ResetCurveEditor();
 		if (GetSequencerSettings()->ShouldSyncCurveEditorSelection())
 		{
-			FCurveEditorExtension* CurveEditorExtension = ViewModel->CastDynamic<FCurveEditorExtension>();
-			if (ensure(CurveEditorExtension))
-			{
-				return CurveEditorExtension->RequestSyncSelection();
-			}
+			CurveEditorIntegration->RequestSyncSelection();
 		}
 	}
 }

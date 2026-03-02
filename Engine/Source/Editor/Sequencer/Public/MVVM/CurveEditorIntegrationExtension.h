@@ -30,14 +30,16 @@ class FCurveEditorExtension;
  * - Outliner items implementing ICurveEditorTreeItemExtension (or its default shim) if they 
  *   want to show up in the curve editor.
  */
-class FCurveEditorIntegrationExtension : public IDynamicExtension
+class UE_DEPRECATED(5.8, "This class has been removed.") FCurveEditorIntegrationExtension : public IDynamicExtension
 {
 public:
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FCurveEditorIntegrationExtension)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	UE_DEPRECATED(5.8, "This class has been removed.")
 	UE_API FCurveEditorIntegrationExtension();
-	UE_API virtual ~FCurveEditorIntegrationExtension() override;
 
 	UE_API virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
 
@@ -45,41 +47,28 @@ public:
 	 * Keeps the curve editor items up-to-date with the sequencer outliner by adding/removing 
 	 * entries as needed.
 	 */
+	UE_DEPRECATED(5.8, "This function has been removed.")
 	UE_API void UpdateCurveEditor();
 
 	/**
 	 * Clears the curve editor of all contents.
 	 */
+	UE_DEPRECATED(5.8, "This function has been removed.")
 	UE_API void ResetCurveEditor();
-	
-	/** @return The view model associated with the tree item. */
-	TWeakPtr<FViewModel> FindViewModelById(const FCurveEditorTreeItemID& InTreeId) const;
-	/** @return The tree item associated with the view model. */
-	FCurveEditorTreeItemID FindIdByViewModel(TWeakPtr<FViewModel>) const;
 
 private:
 
 	/** Update curve editor items when sequencer outliner items change */
 	UE_API void OnHierarchyChanged();
 
-	/** Adds the given view-model to the curve editor */
-	UE_API FCurveEditorTreeItemID AddToCurveEditor(TViewModelPtr<ICurveEditorTreeItemExtension> InViewModel, TSharedPtr<FCurveEditor> InCurveEditor);
-
+	class FSequencerCurveEditorApp* GetCurveEditorIntegration() const;
+	
 	/** Finds the curve editor extension on the top-level sequencer editor view-model */
 	UE_API FCurveEditorExtension* GetCurveEditorExtension();
 
 private:
 
 	TWeakPtr<FSequenceModel> WeakOwnerModel;
-	TMap<TWeakPtr<FViewModel>, FCurveEditorTreeItemID> ViewModelToTreeItemIDMap;
-	TMap<FCurveEditorTreeItemID, TWeakPtr<FViewModel>> TreeItemIDToViewModelMap;
-	
-	/** Ensures BindFilterBarDependencies is called at some point. */
-	void SetupFilterBarDependencies();
-	/** Binds to the linked filtering system to cause refreshing of curve editor content when the filtering state changes. */
-	void BindFilterBarDependencies();
-	/** Cleans up any callbacks to the linked filtering system. */
-	void UnbindFilterBarDependencies();
 };
 
 } // namespace Sequencer

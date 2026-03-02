@@ -14,6 +14,7 @@ template<typename T> struct STemporarilyFocusedSpinBox;
 
 namespace UE::Sequencer
 {
+class FCurveModelSyncer;
 class FLinkedFilterViewModel;
 
 /** Displays Curve Editor in Sequencer with linked filtering. */
@@ -31,6 +32,9 @@ public:
 		
 		/** Explicit tab manager to use, otherwise uses the global tab manager */
 		SLATE_ARGUMENT(TSharedPtr<FTabManager>, TabManager)
+
+		/** Used to translate between IOutlinerExtension and FCurveEditorTreeItemID. */
+		SLATE_ATTRIBUTE(const FCurveModelSyncer*, CurveModelSyncer)
 
 		/** Shows the filter pills. */
 		SLATE_NAMED_SLOT(FArguments, FilterPills)
@@ -54,6 +58,9 @@ private:
 	TWeakPtr<FSequencer> WeakSequencer;
 	/** The curve editor being displayed. */
 	TSharedPtr<FCurveEditor> CurveEditor;
+	
+	/** Used to translate between IOutlinerExtension and FCurveEditorTreeItemID. */
+	TAttribute<const FCurveModelSyncer*> CurveModelSyncerAttr;
 	
 	/** Curve editor tree widget */
 	TSharedPtr<SCurveEditorTree> CurveEditorTreeView;

@@ -110,13 +110,7 @@ void FSequencerNodeTree::Update()
 		IGeometryExtension::UpdateVirtualGeometry(0.f, RootNode);
 	}
 
-	// Update curve editor tree based on new filtered hierarchy
-	auto CurveEditorIntegration = SequenceModel->CastDynamic<FCurveEditorIntegrationExtension>();
-	if (CurveEditorIntegration)
-	{
-		CurveEditorIntegration->UpdateCurveEditor();
-	}
-
+	// This will cause relevant systems to update. E.g. curve editor, if enabled, will updated based on the new filtered hierarchy.
 	OnUpdatedDelegate.Broadcast();
 }
 
