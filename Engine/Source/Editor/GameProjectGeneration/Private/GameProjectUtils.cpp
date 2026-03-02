@@ -258,6 +258,24 @@ namespace
 				TEXT("TriggerClick"),
 				true /* ShouldReplaceExistingValue */);
 		}
+
+		ConfigValues.Emplace(TEXT("DefaultGame.ini"),
+							 TEXT("ConsoleVariables"),
+							 TEXT("CommonUI.CheckKeyboardFocusAndParentage"),
+							 TEXT("1"),
+							 true /* ShouldReplaceExistingValue */);
+
+		ConfigValues.Emplace(TEXT("DefaultGame.ini"),
+							 TEXT("ConsoleVariables"),
+							 TEXT("CommonUI.DisallowUserFocusedWidgetForPendingFocusRecipient"),
+							 TEXT("1"),
+							 true /* ShouldReplaceExistingValue */);
+
+		ConfigValues.Emplace(TEXT("DefaultGame.ini"),
+							 TEXT("ConsoleVariables"),
+							 TEXT("CommonUI.FallbackToDesiredOnAutoRestoreFailure"),
+							 TEXT("1"),
+							 true /* ShouldReplaceExistingValue */);
 	}
 } // namespace <>
 
@@ -1000,7 +1018,7 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 				}
 			}; 
 
-			// If the user has specified to supress this pop up, then just early out and exit	
+			// If the user has specified to suppress this pop up, then just early out and exit	
 			if (FSuppressDialogOptions::ShouldSuppressModal())
 			{
 				return;

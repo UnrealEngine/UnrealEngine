@@ -34,6 +34,20 @@ static const TAutoConsoleVariable<bool> CVarSyncCursorToFocusedWidgetOnInputMeth
 	TEXT("Whether or not to move the cursor to the currently focused widget when input method changes to gamepad (fix for losing focus when switching between touch and gamepad inputs)."),
 	ECVF_Default);
 
+static const TAutoConsoleVariable<bool> CVarCheckKeyboardFocusAndParentage(
+	TEXT("CommonUI.CheckKeyboardFocusAndParentage"),
+	false,
+	TEXT("If enabled, we will check for keyboard focus and parentage before setting focus"));
+
+static const TAutoConsoleVariable<bool> CVarFallbackToDesiredOnAutoRestoreFailure(
+	TEXT("CommonUI.FallbackToDesiredOnAutoRestoreFailure"),
+	false,
+	TEXT("If enabled, we set focus to Desired Widget if Auto Restore Focus Fails"));
+
+static const TAutoConsoleVariable<bool> CVarDisallowUserFocusedWidgetForPendingFocusRecipient(
+	TEXT("CommonUI.DisallowUserFocusedWidgetForPendingFocusRecipient"),
+	false,
+	TEXT("If enabled, we only check the currently focused widget when there is no pending focus recipient"));
 
 const TCHAR* InputEventToString(EInputEvent InputEvent)
 {
@@ -1726,29 +1740,78 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 	}
 #endif
 
-	bool bShouldCancelDelayedFocusOperation = false;
+	TSharedPtr<SWidget> AutoRestoreTarget = LeafWidget->AutoRestoresFocus() ? PinnedLeafmostNode->GetFocusFallbackTarget() : nullptr;
+	UWidget* DesiredTarget = LeafWidget->GetDesiredFocusTarget();
 
-	if (TSharedPtr<SWidget> AutoRestoreTarget = LeafWidget->AutoRestoresFocus() ? PinnedLeafmostNode->GetFocusFallbackTarget() : nullptr)
+	const bool bCheckForKeyboardAndParentage = CVarCheckKeyboardFocusAndParentage.GetValueOnAnyThread();
+	if (bCheckForKeyboardAndParentage)
 	{
-		UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Focused AutoRestoreTarget %s"), OwnerSlateId, *FReflectionMetaData::GetWidgetDebugInfo(AutoRestoreTarget.Get()));
-		
-		bShouldCancelDelayedFocusOperation = FSlateApplication::Get().SetUserFocus(OwnerSlateId, AutoRestoreTarget);
+		if (AutoRestoreTarget.IsValid())
+		{
+			const bool bSupportsKeyboard = AutoRestoreTarget->SupportsKeyboardFocus();
+			const bool bParentOfLeaf = PinnedLeafmostNode->IsExclusiveParentOfWidget(AutoRestoreTarget);
+			if (!bSupportsKeyboard || !bParentOfLeaf)
+			{
+				AutoRestoreTarget.Reset();
+			}
+		}
+
+		if (DesiredTarget)
+		{
+			const bool bSupportsKeyboard = DesiredTarget->SupportsKeyboardFocus();
+			const bool bParentOfLeaf = PinnedLeafmostNode->IsExclusiveParentOfWidget(DesiredTarget->GetCachedWidget());
+			if (!bSupportsKeyboard || !bParentOfLeaf)
+			{
+				DesiredTarget = nullptr;
+			}
+		}
 	}
-	else if (UWidget* DesiredTarget = LeafWidget->GetDesiredFocusTarget())
+
+	const bool bSuccessfullyAutoRestoreTarget = AutoRestoreTarget.IsValid() && FSlateApplication::Get().SetUserFocus(OwnerSlateId, AutoRestoreTarget);
+	bool bShouldCancelDelayedFocusOperation = bSuccessfullyAutoRestoreTarget;
+	if (bSuccessfullyAutoRestoreTarget)
+	{
+		UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Focused AutoRestoreTarget %s"), OwnerSlateId, *FReflectionMetaData::GetWidgetDebugInfo(AutoRestoreTarget.Get()));	
+	}
+	
+	const bool bFallbackToDesiredOnAutoRestoreFailure = CVarFallbackToDesiredOnAutoRestoreFailure.GetValueOnAnyThread();
+	const bool bAttemptToFocusDesiredTarget = DesiredTarget && (
+			(!bFallbackToDesiredOnAutoRestoreFailure && !AutoRestoreTarget.IsValid()) || // Legacy Behavior
+			(bFallbackToDesiredOnAutoRestoreFailure && !bSuccessfullyAutoRestoreTarget) // New Behavior
+			);
+
+	if (bAttemptToFocusDesiredTarget)
 	{
 		UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Focused desired target %s"), OwnerSlateId, *DesiredTarget->GetName());
 		DesiredTarget->SetFocus();
 	}
-	else
+	
+	if (!bSuccessfullyAutoRestoreTarget && !bAttemptToFocusDesiredTarget)
 	{
+		UE_LOG(LogUIActionRouter, Error, TEXT("[User %d] Failed to Auto Restore or Focus Desired Target for %s"), GetActionRouter().GetLocalPlayerIndex(), *LeafWidget->GetName());
+
 		// Temporary support for existing stuff that manually sets focus in Activate. If they just requested it this frame, 
 		// we won't actually be updating the focus until the LocalPlayer's FReply is processed. So if we've got a new focus target already set,
 		//	evaluate that. Otherwise evaluate the currently focused widget. Going forward, all widgets should be built to rely fully on GetDesiredFocusTarget().
 		TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetUserFocusedWidget(OwnerSlateId);
 		TSharedPtr<SWidget> PendingFocusRecipient = GetActionRouter().GetLocalPlayerChecked()->GetSlateOperations().GetUserFocusRecepient();
-		if ((PendingFocusRecipient && PinnedLeafmostNode->IsExclusiveParentOfWidget(PendingFocusRecipient)) || PinnedLeafmostNode->IsExclusiveParentOfWidget(FocusedWidget))
+
+		const bool bIgnoreFocusedWidget = CVarDisallowUserFocusedWidgetForPendingFocusRecipient.GetValueOnAnyThread();
+		const bool bCheckParentOfFocusedWidget = !PendingFocusRecipient.IsValid() || !bIgnoreFocusedWidget;
+
+		const bool bIsParentOfPendingFocusRecipient = PinnedLeafmostNode->IsExclusiveParentOfWidget(PendingFocusRecipient);
+		const bool bIsParentOfFocusedWidget = PinnedLeafmostNode->IsExclusiveParentOfWidget(FocusedWidget);
+
+		if (bIsParentOfPendingFocusRecipient || (bCheckParentOfFocusedWidget && bIsParentOfFocusedWidget))
 		{
-			UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Leaf-most node [%s] did not set focus through desired methods, but the currently focused widget is acceptable. Doing nothing, but this widget should be updated."), GetActionRouter().GetLocalPlayerIndex(),  *LeafWidget->GetName());
+			if (bIgnoreFocusedWidget)
+			{
+				UE_LOG(LogUIActionRouter, Warning, TEXT("[User %d] Leaf-most node [%s] did not set focus through `GetDesiredFocusTarget`. Doing nothing. this widget should be updated."), GetActionRouter().GetLocalPlayerIndex(),  *LeafWidget->GetName());
+			}
+			else
+			{
+				UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Leaf-most node [%s] did not set focus through desired methods, but the currently focused widget is acceptable. Doing nothing, but this widget should be updated."), GetActionRouter().GetLocalPlayerIndex(),  *LeafWidget->GetName());
+			}
 		}
 		else
 		{

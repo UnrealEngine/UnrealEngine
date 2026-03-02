@@ -608,45 +608,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 bool UWidget::IsHovered() const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
-	if (SafeWidget.IsValid())
-	{
-		return SafeWidget->IsHovered();
-	}
-
-	return false;
+	return SafeWidget.IsValid() && SafeWidget->IsHovered();
 }
 
 bool UWidget::HasKeyboardFocus() const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
-	if (SafeWidget.IsValid())
-	{
-		return SafeWidget->HasKeyboardFocus();
-	}
+	return SafeWidget.IsValid() && SafeWidget->HasKeyboardFocus();
+}
 
-	return false;
+bool UWidget::SupportsKeyboardFocus() const
+{
+	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
+	return SafeWidget.IsValid() && SafeWidget->SupportsKeyboardFocus();
 }
 
 bool UWidget::HasMouseCapture() const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
-	if (SafeWidget.IsValid())
-	{
-		return SafeWidget->HasMouseCapture();
-	}
-
-	return false;
+	return SafeWidget.IsValid() && SafeWidget->HasMouseCapture();
 }
 
 bool UWidget::HasMouseCaptureByUser(int32 UserIndex, int32 PointerIndex) const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
-	if (SafeWidget.IsValid())
-	{
-		return SafeWidget->HasMouseCaptureByUser(UserIndex, PointerIndex >= 0 ? PointerIndex : TOptional<int32>());
-	}
-
-	return false;
+	return SafeWidget.IsValid() && SafeWidget->HasMouseCaptureByUser(UserIndex, PointerIndex >= 0 ? PointerIndex : TOptional<int32>());
 }
 
 void UWidget::SetKeyboardFocus()
