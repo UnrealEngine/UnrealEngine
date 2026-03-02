@@ -71,6 +71,17 @@ void SStateCentricToolbar::Construct( const FArguments& InArgs, TSharedRef<FStat
 		}
 	};
 	
+	auto HandleOnHideParentTransitionsClicked = [WeakViewModel]()
+	{
+		if (TSharedPtr<FStateTreeViewModel> ViewModelPinned = WeakViewModel.Pin())
+		{
+			UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModelPinned->GetStateTreeEditorData());
+			UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetOrCreateExtension<UStateCentricViewEditorDataExtension>();
+
+			StateCentricEditorData->PerStateTreeUserSettings.SetHideParentTransitions(!StateCentricEditorData->PerStateTreeUserSettings.GetHideParentTransitions().Get(false));
+		}
+	};
+	
 	auto HandleOnClearPerStateExpansions = [WeakViewModel]()
 	{
 		if (TSharedPtr<FStateTreeViewModel> ViewModelPinned = WeakViewModel.Pin())
@@ -104,6 +115,13 @@ void SStateCentricToolbar::Construct( const FArguments& InArgs, TSharedRef<FStat
 		NAME_None,
 		LOCTEXT("ExpandParents", "Expand Parents"),
 		LOCTEXT("ExpandParentsTip", "Clears all per-state expansions, then expands parents."),
+		FSlateIcon());
+
+	ToolbarBuilder.AddToolBarButton(
+		FUIAction(FExecuteAction::CreateLambda(HandleOnHideParentTransitionsClicked)),
+		NAME_None,
+		LOCTEXT("HideParentTransitions", "Hide Parent Transitions"),
+		LOCTEXT("HideParentTransitionsTip", "Hides parents from transitions."),
 		FSlateIcon());
 
 	ToolbarBuilder.AddToolBarButton(

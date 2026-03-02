@@ -13,7 +13,8 @@ UStateCentricViewPerUserSettings::UStateCentricViewPerUserSettings()
 	DefaultPerUserSettings.InTransitionViewLOD = EExtendableNodeLOD::Minimal;
 	DefaultPerUserSettings.OutTransitionLOD = EExtendableNodeLOD::Full;
 	// @TODO: Feedback here was 2 in passing, but that seems super low.
-	DefaultPerUserSettings.NumParentsShown = 4; 
+	DefaultPerUserSettings.NumParentsShown = 2;
+	DefaultPerUserSettings.bHideParentTransitions = false;
 	PerSchemaSettings.Emplace(UStateTreeSchema::StaticClass(), DefaultPerUserSettings);
 }
 

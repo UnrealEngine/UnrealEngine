@@ -13,6 +13,7 @@
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateCentricViewLOD_Changed, TOptional<EExtendableNodeLOD> /*InLOD*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateCentricViewIntValue_Changed, TOptional<uint32> /*InValue*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateCentricViewBoolValue_Changed, TOptional<bool> /*InValue*/);
 
 /**
  * Experimental. Settings per user. This exists locally per user per schema. But also per state tree.
@@ -46,6 +47,10 @@ private:
 	UPROPERTY(EditAnywhere, Category="Layout", Config)
 	TOptional<uint32> NumParentsShown = {};
 
+	/** True if we should hide parents in transition view. */
+	UPROPERTY(EditAnywhere, Category = "Layout", Config)
+	TOptional<bool> bHideParentTransitions = {};
+
 public:
 
 	UE_API TOptional<EExtendableNodeLOD> GetParentHireachyLOD() const
@@ -66,6 +71,11 @@ public:
 	UE_API TOptional<uint32> GetNumParentsShown() const
 	{
 		return NumParentsShown;
+	}
+
+	UE_API TOptional<bool> GetHideParentTransitions() const
+	{
+		return bHideParentTransitions;
 	}
 
 	UE_API void SetParentHireachyLOD(TOptional<EExtendableNodeLOD> InLOD)
@@ -110,6 +120,15 @@ public:
 		}
 	}
 
+	UE_API void SetHideParentTransitions(TOptional<bool> bInHideParentTransitions)
+	{
+		if (bHideParentTransitions != bInHideParentTransitions)
+		{
+			bHideParentTransitions = bInHideParentTransitions;
+			OnHideParentTransitionsChanged.Broadcast(bHideParentTransitions);
+		}
+	}
+
 public:
 
 	/** Callback whenever default parent hierarchy LOD changed. */
@@ -123,6 +142,9 @@ public:
 
 	/** Callback whenever num parents shown has changed. */
 	FOnStateCentricViewIntValue_Changed OnNumParentsShownChanged;
+
+	/** Callback whenever hide parent transitions has changed. */
+	FOnStateCentricViewBoolValue_Changed OnHideParentTransitionsChanged;
 };
 
 

@@ -47,8 +47,14 @@ protected:
 
 protected:
 
+	/** Method to refresh this node delayed */
+	void RefreshNodeDelayed();
+
 	/** Callback for transtion modified */
 	void HandleOnTransitionModified(const UStateTreeState* OwningState, const FGuid& InTransitionID);
+
+	/** Callback for hide parents modified */
+	void HandleOnHideParentTransitionsChanged(TOptional<bool> /* Unused */);
 
 	/** Callback for delete transition button */
 	FReply HandleOnDeleteTransitionClicked();

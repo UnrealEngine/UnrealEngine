@@ -5,6 +5,7 @@
 #include "Customizations/StateTreeBindingExtension.h"
 #include "StateCentricView/StateCentricViewSettings.h"
 #include "StateCentricView/View/StateCentricViewUtils.h"
+#include "StateCentricView/ViewModel/StateCentricViewEditorDataExtension.h"
 #include "StateTreeEditorStyle.h"
 
 #include "Containers/Ticker.h"
@@ -39,6 +40,14 @@ STransitionNode::~STransitionNode()
 	if (ViewModel)
 	{
 		ViewModel->GetTransitionViewModel().GetOnTransitionModified().RemoveAll(this);
+
+		if (UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData()))
+		{
+			if (UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetExtension<UStateCentricViewEditorDataExtension>())
+			{
+				StateCentricEditorData->PerStateTreeUserSettings.OnHideParentTransitionsChanged.RemoveAll(this);
+			}
+		}
 	}
 }
 
@@ -55,7 +64,22 @@ void STransitionNode::Construct(const SExtendableNode::FArguments& InArgs
 
 void STransitionNode::Construct_InitializeNodePersistentPreLOD()
 {
-	ViewModel->GetTransitionViewModel().GetOnTransitionModified().AddSP(this, &STransitionNode::HandleOnTransitionModified);
+	if (ViewState.IsValid())
+	{
+		UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData());
+		UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetOrCreateExtension<UStateCentricViewEditorDataExtension>();
+
+		// Remove any prior bindings in case of issues with lifetime
+		{
+			ViewModel->GetTransitionViewModel().GetOnTransitionModified().RemoveAll(this);
+
+			StateCentricEditorData->PerStateTreeUserSettings.OnHideParentTransitionsChanged.RemoveAll(this);
+		}
+
+		ViewModel->GetTransitionViewModel().GetOnTransitionModified().AddSP(this, &STransitionNode::HandleOnTransitionModified);
+
+		StateCentricEditorData->PerStateTreeUserSettings.OnHideParentTransitionsChanged.AddSP(this, &STransitionNode::HandleOnHideParentTransitionsChanged);
+	}
 }
 
 void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeLOD InLOD)
@@ -66,11 +90,16 @@ void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeL
 	FStateTreeTransition* Transition = ViewModel->GetMutableTransitionByID(TransitionID);
 	if (Transition && ViewState.IsValid())
 	{
+		UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData());
+		UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetOrCreateExtension<UStateCentricViewEditorDataExtension>();
+
 		// Parent state name as top extension
-		if (const UStateTreeState* ParentState = TransitionDirection == EStateTransitionDirection::In 
-			? ViewModel->GetSourceParentStateFromTransition(Transition)
-			: ViewModel->GetTargetParentStateFromTransition(Transition))
+		if (!StateCentricEditorData->PerStateTreeUserSettings.GetHideParentTransitions().Get(false))
 		{
+			const UStateTreeState* ParentState = TransitionDirection == EStateTransitionDirection::In
+				? ViewModel->GetSourceParentStateFromTransition(Transition)
+				: ViewModel->GetTargetParentStateFromTransition(Transition);
+
 			TransitionParentStateBrush = FStateCentricViewUtils::MakeStateSubnodeBackgroundOutlined(ViewModel.ToSharedRef(), ParentState);
 
 			FScopedMainNodeLayoutInfo ScopedMainLayoutInfo = SetScopedMainNodeLayoutInfo()
@@ -438,26 +467,36 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeBody(const EExtendabl
 	return SNullWidget::NullWidget;
 }
 
+void STransitionNode::RefreshNodeDelayed()
+{
+	TWeakPtr<STransitionNode> ThisWeak = StaticCastSharedRef<STransitionNode>(AsShared());
+	auto RefreshTransitionNode = [ThisWeak](float)
+	{
+		if (TSharedPtr<STransitionNode> ThisPinned = ThisWeak.Pin())
+		{
+			ThisPinned->RegenerateWidgetForLOD(ThisPinned->CurrentLOD);
+		}
+
+		// Run just once
+		return false;
+	};
+
+	// Refresh on a delay. We might have been modified from our own details panel
+	// If we instantly refresh we can kill that details mid-update which can remove property handles & cause update issues
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(RefreshTransitionNode));
+}
+
 void STransitionNode::HandleOnTransitionModified(const UStateTreeState* OwningState, const FGuid& InTransitionID)
 {
 	if (TransitionID == InTransitionID)
 	{
-		TWeakPtr<STransitionNode> ThisWeak = StaticCastSharedRef<STransitionNode>(AsShared());
-		auto RefreshTransitionNode = [ThisWeak](float)
-		{
-			if (TSharedPtr<STransitionNode> ThisPinned = ThisWeak.Pin())
-			{
-				ThisPinned->RegenerateWidgetForLOD(ThisPinned->CurrentLOD);
-			}
-
-			// Run just once
-			return false;
-		};
-
-		// Refresh on a delay. We might have been modified from our own details panel
-		// If we instantly refresh we can kill that details mid-update which can remove property handles & cause update issues
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(RefreshTransitionNode));
+		RefreshNodeDelayed();
 	}
+}
+
+void STransitionNode::HandleOnHideParentTransitionsChanged(TOptional<bool> /* Unused */)
+{
+	RefreshNodeDelayed();
 }
 
 FReply STransitionNode::HandleOnDeleteTransitionClicked()
