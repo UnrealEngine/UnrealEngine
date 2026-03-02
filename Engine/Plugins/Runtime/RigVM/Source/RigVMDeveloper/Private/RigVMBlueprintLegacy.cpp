@@ -875,6 +875,7 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 	for (const FBPVariableDescription& BPVariable : NewVariables)
 	{
 		FRigVMGraphVariableDescription NewVariable;
+		NewVariable.Guid = BPVariable.VarGuid;
 		NewVariable.Name = BPVariable.VarName;
 		NewVariable.DefaultValue = BPVariable.DefaultValue;
 		if (NewVariable.DefaultValue.IsEmpty() && GeneratedClass)
