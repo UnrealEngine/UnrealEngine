@@ -1073,8 +1073,12 @@ public:
 			bUseZenStore = Object.GetBoolField(TEXT("UseZenStore"));
 			bImportingZenSnapshot = Object.GetBoolField(TEXT("ImportingZenSnapshot"));
 			bUseZenPakStreaming = Object.GetBoolField(TEXT("UseZenPakStreaming"));
-			bUseZenStreaming = Object.GetBoolField(TEXT("UseZenStreaming"));
 			ZenPakStreamingPath = Object.GetStringField(TEXT("ZenPakStreamingPath"));
+		}
+
+		if (ProfileVersion >= LAUNCHERSERVICES_ADDZENSTREAMINGOPTIONS)
+		{
+			bUseZenStreaming = Object.GetBoolField(TEXT("UseZenStreaming"));
 		}
 
 		if (ProfileVersion >= LAUNCHERSERVICES_ADDBUILDARCHITECTURE)
