@@ -2240,6 +2240,10 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 		if (&Info != &OwnerInfo)
 		{
 			UPackage* Package = Info.PackageData->GetPackage();
+			if (!Package)
+			{
+				Package = FindObject<UPackage>(nullptr, *Info.PackageData->GetPackageName().ToString());
+			}
 			if (Package)
 			{
 				GCKeepPackages.Add(Package);
@@ -2252,6 +2256,10 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 	{
 		bCurrentGCHasKeptGeneratorPackage = true;
 		UPackage* Package = OwnerInfo.PackageData->GetPackage();
+		if (!Package)
+		{
+			Package = FindObject<UPackage>(nullptr, *OwnerInfo.PackageData->GetPackageName().ToString());
+		}
 		if (Package)
 		{
 			GCKeepPackages.Add(Package);
