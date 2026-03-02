@@ -198,6 +198,8 @@ void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeL
 		}
 
 		// Small arrow used to indicate transition on left / right depending on direction
+		const float TransitionNodeBridgeWidth = UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(ViewModel.Get()).TransitionNodeBridgeWidth;
+		const float TransitionNodeBridgeHalfWidth = TransitionNodeBridgeWidth / 2.0f;
 		{
 			FScopedMainNodeLayoutInfo ScopedMainLayoutInfo = SetScopedMainNodeLayoutInfo()
 				.SetFillSize(1.0f)
@@ -207,7 +209,7 @@ void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeL
 				SNew(SButton)
 				.NormalPaddingOverride(FMargin(2.0, 4.0))
 				.PressedPaddingOverride(FMargin(2.0, 4.0))
-				.ContentPadding(FMargin(0.0f))
+				.ContentPadding(FMargin(TransitionNodeBridgeHalfWidth - 6.0f, 0.0f, TransitionNodeBridgeHalfWidth - 6.0f, 0))
 				[
 					SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
@@ -248,8 +250,8 @@ void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeL
 				.SetPadding(FMargin(4.0));
 
 			FMargin TransitionArrowPadding = TransitionDirection == EStateTransitionDirection::In
-				? FMargin(0.0, 0.0, 16.0, 0.0)
-				: FMargin(16.0, 0.0, 0.0, 0.0);
+				? FMargin(0.0, 0.0, 4.0 + TransitionNodeBridgeWidth, 0.0)
+				: FMargin(4.0 + TransitionNodeBridgeWidth, 0.0, 0.0, 0.0);
 
 			const FSlateBrush* SubNodeBackgroundBrush = FStateCentricViewUtils::GetSubNodeBackground();
 

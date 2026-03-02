@@ -61,6 +61,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Layout")
 	bool bEnableFillOnTransitionNodes = true;
 
+	/** Width for bridge connecting transitions nodes to center nodes*/
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	float TransitionNodeBridgeWidth = 48.0f;
+
 	/** 
 	 * Max number of parents we allow users to show. At the moment we do not encourage changing this as showing too many parents 
 	 * can detract from the intended workflow of focusing on the central state and jumping around if needed.
