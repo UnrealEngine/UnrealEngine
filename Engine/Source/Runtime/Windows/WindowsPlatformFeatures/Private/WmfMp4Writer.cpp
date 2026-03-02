@@ -126,6 +126,10 @@ bool FWmfMp4Writer::Write(const AVEncoder::FMediaPacket& InSample, DWORD StreamI
 	Sample.GetSample()->AddBuffer(WmfBuffer);
 	Sample.SetTime(InSample.Timestamp);
 	Sample.SetDuration(InSample.Duration);
+	if(InSample.IsVideoKeyFrame() || InSample.Type == AVEncoder::EPacketType::Audio)
+	{
+		Sample.SetIsKeyFrame();
+	}
 
 	CHECK_HR(Writer->WriteSample(StreamIndex, const_cast<IMFSample*>(Sample.GetSample())));
 

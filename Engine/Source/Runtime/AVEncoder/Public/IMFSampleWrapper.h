@@ -46,6 +46,8 @@ public:
 
 	AVENCODER_API void SetDuration(FTimespan Duration);
 
+	AVENCODER_API void SetIsKeyFrame();
+
 	AVENCODER_API bool IsVideoKeyFrame() const;
 
 	AVENCODER_API int GetBufferCount() const;
