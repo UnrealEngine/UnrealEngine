@@ -126,14 +126,14 @@ Name | Description
 Name | Description
 ---- | -----------
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
+`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
-`experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
-`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
-`secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
-`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
+`experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
+`secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
+`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
 
 ## AnalyticsServerConfig
 
@@ -162,6 +162,12 @@ Name | Description
 Name | Description
 ---- | -----------
 `retainDays` | `number`<br>
+`enabled` | `boolean`<br>
+
+## ExamplePluginServerConfig
+
+Name | Description
+---- | -----------
 `enabled` | `boolean`<br>
 
 ## ComputeServerConfig
@@ -342,25 +348,6 @@ Name | Description
 `maxChildCount` | `integer`<br>Maximum number of children in each node
 `sliceThreshold` | `integer`<br>Threshold hash value for splitting interior nodes
 
-## ExperimentalServerConfig
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>
-
-## ExamplePluginServerConfig
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>
-
-## SecretsServerConfig
-
-Name | Description
----- | -----------
-`withAws` | `boolean`<br>
-`enabled` | `boolean`<br>
-
 ## StorageServerConfig
 
 Name | Description
@@ -411,12 +398,6 @@ Name | Description
 `Profile` | 
 `AssumeRole` | 
 `AssumeRoleWebIdentity` | 
-
-## PluginServerConfig
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>
 
 ## ToolsServerConfig
 
@@ -478,3 +459,22 @@ Name | Description
 `actions` | `string[]`<br>
 `excludeActions` | `string[]`<br>
 `extends` | `string[]`<br>
+
+## ExperimentalServerConfig
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>
+
+## SecretsServerConfig
+
+Name | Description
+---- | -----------
+`withAws` | `boolean`<br>
+`enabled` | `boolean`<br>
+
+## PluginServerConfig
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>

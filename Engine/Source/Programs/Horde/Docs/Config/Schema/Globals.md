@@ -56,20 +56,26 @@ Name | Description
 Name | Description
 ---- | -----------
 `analytics` | [AnalyticsConfig](#analyticsconfig)<br>Configuration for the analytics plugin
+`exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
 `compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
-`experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
-`exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
-`secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
-`symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
+`experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
+`secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
+`symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 
 ## AnalyticsConfig
 
 Name | Description
 ---- | -----------
 `stores` | [TelemetryStoreConfig](Telemetry.md)`[]`<br>
+
+## ExamplePluginConfig
+
+Name | Description
+---- | -----------
+`greetingMessage` | `string`<br>
 
 ## ComputeConfig
 
@@ -387,17 +393,97 @@ Name | Description
 `keepDays` | `integer`<br>
 `namespaceId` | `string`<br>
 
+## StorageConfig
+
+Name | Description
+---- | -----------
+`enableGc` | `boolean`<br>
+`enableGcVerification` | `boolean`<br>
+`backends` | [BackendConfig](#backendconfig)`[]`<br>
+`namespaces` | [NamespaceConfig](#namespaceconfig)`[]`<br>
+
+## BackendConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`base` | `string`<br>
+`secondary` | `string`<br>
+`type` | [StorageBackendType](#storagebackendtype-enum)<br>
+`baseDir` | `string`<br>
+`awsBucketName` | `string`<br>
+`awsBucketPath` | `string`<br>
+`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>
+`awsRole` | `string`<br>
+`awsProfile` | `string`<br>
+`awsRegion` | `string`<br>
+`azureConnectionString` | `string`<br>
+`azureContainerName` | `string`<br>
+`relayServer` | `string`<br>
+`relayToken` | `string`<br>
+`gcsBucketName` | `string`<br>
+`gcsBucketPath` | `string`<br>
+
+## StorageBackendType (Enum)
+
+Name | Description
+---- | -----------
+`FileSystem` | 
+`Aws` | 
+`Azure` | 
+`Gcs` | 
+`Memory` | 
+
+## AwsCredentialsType (Enum)
+
+Name | Description
+---- | -----------
+`Default` | 
+`Profile` | 
+`AssumeRole` | 
+`AssumeRoleWebIdentity` | 
+
+## NamespaceConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`backend` | `string`<br>
+`prefix` | `string`<br>
+`gcFrequencyHrs` | `number`<br>
+`gcDelayHrs` | `number`<br>
+`enableAliases` | `boolean`<br>
+`acl` | [AclConfig](#aclconfig)<br>
+
+## ToolsConfig
+
+Name | Description
+---- | -----------
+`tools` | [ToolConfig](#toolconfig)`[]`<br>
+
+## ToolConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`name` | `string`<br>
+`description` | `string`<br>
+`category` | `string`<br>
+`group` | `string`<br>
+`platforms` | `string[]`<br>
+`public` | `boolean`<br>
+`showInUgs` | `boolean`<br>
+`showInDashboard` | `boolean`<br>
+`showInToolbox` | `boolean`<br>
+`metadata` | `string` `->` `string`<br>
+`namespaceId` | `string`<br>
+`acl` | [AclConfig](#aclconfig)<br>
+
 ## ExperimentalConfig
 
 Name | Description
 ---- | -----------
 `notifications` | [NotificationConfig](Notification.md)`[]`<br>
-
-## ExamplePluginConfig
-
-Name | Description
----- | -----------
-`greetingMessage` | `string`<br>
 
 ## SecretsConfig
 
@@ -465,68 +551,6 @@ Name | Description
 ---- | -----------
 `vaultUri` | `string`<br>
 
-## StorageConfig
-
-Name | Description
----- | -----------
-`enableGc` | `boolean`<br>
-`enableGcVerification` | `boolean`<br>
-`backends` | [BackendConfig](#backendconfig)`[]`<br>
-`namespaces` | [NamespaceConfig](#namespaceconfig)`[]`<br>
-
-## BackendConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`base` | `string`<br>
-`secondary` | `string`<br>
-`type` | [StorageBackendType](#storagebackendtype-enum)<br>
-`baseDir` | `string`<br>
-`awsBucketName` | `string`<br>
-`awsBucketPath` | `string`<br>
-`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>
-`awsRole` | `string`<br>
-`awsProfile` | `string`<br>
-`awsRegion` | `string`<br>
-`azureConnectionString` | `string`<br>
-`azureContainerName` | `string`<br>
-`relayServer` | `string`<br>
-`relayToken` | `string`<br>
-`gcsBucketName` | `string`<br>
-`gcsBucketPath` | `string`<br>
-
-## StorageBackendType (Enum)
-
-Name | Description
----- | -----------
-`FileSystem` | 
-`Aws` | 
-`Azure` | 
-`Gcs` | 
-`Memory` | 
-
-## AwsCredentialsType (Enum)
-
-Name | Description
----- | -----------
-`Default` | 
-`Profile` | 
-`AssumeRole` | 
-`AssumeRoleWebIdentity` | 
-
-## NamespaceConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`backend` | `string`<br>
-`prefix` | `string`<br>
-`gcFrequencyHrs` | `number`<br>
-`gcDelayHrs` | `number`<br>
-`enableAliases` | `boolean`<br>
-`acl` | [AclConfig](#aclconfig)<br>
-
 ## SymbolsConfig
 
 Name | Description
@@ -540,28 +564,4 @@ Name | Description
 `id` | `string`<br>
 `namespaceId` | `string`<br>
 `public` | `boolean`<br>
-`acl` | [AclConfig](#aclconfig)<br>
-
-## ToolsConfig
-
-Name | Description
----- | -----------
-`tools` | [ToolConfig](#toolconfig)`[]`<br>
-
-## ToolConfig
-
-Name | Description
----- | -----------
-`id` | `string`<br>
-`name` | `string`<br>
-`description` | `string`<br>
-`category` | `string`<br>
-`group` | `string`<br>
-`platforms` | `string[]`<br>
-`public` | `boolean`<br>
-`showInUgs` | `boolean`<br>
-`showInDashboard` | `boolean`<br>
-`showInToolbox` | `boolean`<br>
-`metadata` | `string` `->` `string`<br>
-`namespaceId` | `string`<br>
 `acl` | [AclConfig](#aclconfig)<br>
