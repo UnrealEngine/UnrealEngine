@@ -253,7 +253,7 @@ private:
 	EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
 
 	FText TableRow_GetHighlightText() const;
-	
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Filtering
 

@@ -63,7 +63,8 @@ FName MakeSafeFName(const TCHAR* InName)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FTimerNode::FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InType, bool bInIsGroup)
-	: FBaseTreeNode(MakeSafeFName(InName), bInIsGroup)
+	: FBaseTreeNode(bInIsGroup)
+	, DisplayName(FText::FromString(InName))
 	, TimerId(InTimerId)
 	, MetaGroupName(InType == ETimerNodeType::GpuScope ? GetGpuScopeGroup() :
 					InType == ETimerNodeType::VerseSampling ? GetVerseSamplingGroup() :
@@ -76,16 +77,16 @@ FTimerNode::FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InT
 	Color.R = ((Color32 >> 16) & 0xFF) / 255.0f;
 	Color.G = ((Color32 >>  8) & 0xFF) / 255.0f;
 	Color.B = ((Color32      ) & 0xFF) / 255.0f;
-	Color.A = 1.0;
+	Color.A = 1.0f;
 
 	ResetAggregatedStats();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-/** Initialization constructor for the group node. */
-FTimerNode::FTimerNode(const FName InGroupName)
-	: FBaseTreeNode(InGroupName, true)
+FTimerNode::FTimerNode(const FText& InDisplayName)
+	: FBaseTreeNode(true)
+	, DisplayName(InDisplayName)
 	, TimerId(InvalidTimerId)
 	, Type(ETimerNodeType::Group)
 	, Color(0.0f, 0.0f, 0.0f, 1.0f)
@@ -97,13 +98,6 @@ FTimerNode::FTimerNode(const FName InGroupName)
 
 FTimerNode::~FTimerNode()
 {
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTimerNode::SetColor(const FLinearColor& InColor)
-{
-	Color = InColor;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

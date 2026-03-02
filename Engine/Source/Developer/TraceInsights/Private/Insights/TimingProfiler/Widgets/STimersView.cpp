@@ -631,7 +631,7 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 	else if (NumSelectedNodes == 1)
 	{
 		check(SingleSelectedNode.IsValid());
-		FString ItemName = SingleSelectedNode->GetName().ToString();
+		FString ItemName = SingleSelectedNode->GetDisplayName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
 		{
@@ -1730,7 +1730,7 @@ void STimersView::ApplyFiltering()
 
 void STimersView::HandleItemToStringArray(const FTimerNodePtr& FTimerNodePtr, TArray<FString>& OutSearchStrings) const
 {
-	OutSearchStrings.Add(FTimerNodePtr->GetName().GetPlainNameString());
+	OutSearchStrings.Add(FTimerNodePtr->GetDisplayName().ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2024,8 +2024,7 @@ void STimersView::CreateGroups()
 	{
 		GroupNodes.Reset();
 
-		const FName GroupName(TEXT("All"));
-		FTimerNodePtr GroupPtr = MakeShared<FTimerNode>(GroupName);
+		FTimerNodePtr GroupPtr = MakeShared<FTimerNode>(LOCTEXT("GroupName_All", "All"));
 		GroupNodes.Add(GroupPtr);
 
 		for (const FTimerNodePtr& NodePtr : TimerNodes)
@@ -2044,7 +2043,8 @@ void STimersView::CreateGroups()
 			FTimerNodePtr GroupPtr = GroupNodeSet.FindRef(GroupName);
 			if (!GroupPtr)
 			{
-				GroupPtr = GroupNodeSet.Add(GroupName, MakeShared<FTimerNode>(GroupName));
+				const FText DisplayName = FText::FromName(GroupName);
+				GroupPtr = GroupNodeSet.Add(GroupName, MakeShared<FTimerNode>(DisplayName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
 			TreeView->SetItemExpansion(GroupPtr, true);
@@ -2062,7 +2062,7 @@ void STimersView::CreateGroups()
 			FTimerNodePtr GroupPtr = GroupNodeSet.FindRef(NodeType);
 			if (!GroupPtr)
 			{
-				const FName GroupName = *TimerNodeTypeHelper::ToText(NodeType).ToString();
+				const FText GroupName = TimerNodeTypeHelper::ToText(NodeType);
 				GroupPtr = GroupNodeSet.Add(NodeType, MakeShared<FTimerNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -2077,12 +2077,12 @@ void STimersView::CreateGroups()
 		TMap<TCHAR, FTimerNodePtr> GroupNodeSet;
 		for (const FTimerNodePtr& NodePtr : TimerNodes)
 		{
-			FString FirstLetterStr(NodePtr->GetName().GetPlainNameString().Left(1).ToUpper());
-			const TCHAR FirstLetter = FirstLetterStr[0];
+			FString FirstLetterStr(NodePtr->GetDisplayName().ToString().Left(1).ToUpper());
+			const TCHAR FirstLetter = FirstLetterStr.Len() > 0 ? FirstLetterStr[0] : TEXT('\0');
 			FTimerNodePtr GroupPtr = GroupNodeSet.FindRef(FirstLetter);
 			if (!GroupPtr)
 			{
-				const FName GroupName(FirstLetterStr);
+				const FText GroupName = FText::FromString(FirstLetterStr);
 				GroupPtr = GroupNodeSet.Add(FirstLetter, MakeShared<FTimerNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -2115,26 +2115,18 @@ void STimersView::CreateGroups()
 			FTimerNodePtr GroupPtr = GroupNodeSet.FindRef(Order);
 			if (!GroupPtr)
 			{
-				const FName GroupName =
-				    (Order == 0) ?          FName(TEXT("Count == 0")) :
-				    (Order < MaxOrder) ?    FName(FString::Printf(TEXT("Count: [%s .. %s)"), Orders[Order - 1], Orders[Order])) :
-				                            FName(FString::Printf(TEXT("Count >= %s"), Orders[MaxOrder - 1]));
+				const FText GroupName =
+					(Order == 0) ?
+						LOCTEXT("GroupName_ZeroCount", "Count == 0") :
+					(Order < MaxOrder) ?
+						FText::Format(LOCTEXT("GroupName_CountFmt1", "Count: [{0} .. {1})"), FText::FromString(Orders[Order - 1]), FText::FromString(Orders[Order])) :
+						FText::Format(LOCTEXT("GroupName_CountFmt2", "Count >= {0}"), FText::FromString(Orders[MaxOrder - 1]));
 				GroupPtr = GroupNodeSet.Add(Order, MakeShared<FTimerNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
 		}
 		GroupNodeSet.KeySort([](const uint32& A, const uint32& B) { return A > B; }); // sort groups by order
 		GroupNodeSet.GenerateValueArray(GroupNodes);
-	}
-	// Creates one group for each logarithmic range ie. 0.001 - 0.01, 0.01 - 0.1, 0.1 - 1.0, 1.0 - 10.0, etc.
-	else if (GroupingMode == ETimerGroupingMode::ByTotalInclusiveTime)
-	{
-		unimplemented();
-	}
-	// Creates one group for each logarithmic range ie. 0.001 - 0.01, 0.01 - 0.1, 0.1 - 1.0, 1.0 - 10.0, etc.
-	else if (GroupingMode == ETimerGroupingMode::ByTotalExclusiveTime)
-	{
-		unimplemented();
 	}
 	else
 	{
@@ -2871,7 +2863,6 @@ void STimersView::RebuildTree(bool bResync)
 					}
 
 					TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, *StringBuilder, Type, false);
-					TimerNodePtr->SetDefaultSortOrder(TimerIndex + 1);
 
 					const bool bIsTimerAddedToGraphs =
 						(FrameTrack.IsValid() && FrameTrack->HasAnySeriesForTimer(Timer.Id)) ||
@@ -3106,7 +3097,7 @@ void STimersView::ToggleGraphInstanceSeries(TSharedRef<FTimingGraphTrack> GraphT
 	{
 		GraphTrack->Show();
 		Series = GraphTrack->AddTimerSeries(TimerId, NodePtr->GetColor());
-		Series->SetName(FText::FromName(NodePtr->GetName()));
+		Series->SetName(NodePtr->GetDisplayName());
 		GraphTrack->SetDirtyFlag();
 	}
 
@@ -3162,7 +3153,7 @@ void STimersView::ToggleGraphFrameStatsSeries(TSharedRef<FTimingGraphTrack> Grap
 		GraphTrack->Show();
 		Series = GraphTrack->AddFrameStatsTimerSeries(TimerId, FrameType, NodePtr->GetColor());
 		FText SeriesName = FText::Format(LOCTEXT("FrameStatsTimerSeriesName_Fmt", "{0} ({1})"),
-			FText::FromName(NodePtr->GetName()),
+			NodePtr->GetDisplayName(),
 			FFrameTrackDrawHelper::FrameTypeToText(FrameType));
 		Series->SetName(SeriesName);
 		GraphTrack->SetDirtyFlag();

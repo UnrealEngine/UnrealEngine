@@ -260,16 +260,16 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetRowTooltip(const TSharedPtr<FTimerNo
 						SNew(STextBlock)
 						.WrapTextAt(1024.0f)
 						.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
-						.Text(FText::FromName(TimerNodePtr->GetName()))
+						.Text(TimerNodePtr->GetDisplayName())
 						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
 					]
 
-					// Timer Type: [Type]
+					// Item Type: [Type]
 					+ SGridPanel::Slot(0, 2)
 					.Padding(2.0f)
 					[
 						SNew(STextBlock)
-						.Text(LOCTEXT("TT_Type", "Type:"))
+						.Text(LOCTEXT("TT_Type", "Item Type:"))
 						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.TooltipBold"))
 					]
 					+ SGridPanel::Slot(1, 2)

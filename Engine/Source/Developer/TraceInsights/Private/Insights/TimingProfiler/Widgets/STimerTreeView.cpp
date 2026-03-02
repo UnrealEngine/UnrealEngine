@@ -293,7 +293,7 @@ TSharedPtr<SWidget> STimerTreeView::TreeView_GetMenuContent()
 	else if (NumSelectedNodes == 1)
 	{
 		check(SingleSelectedNode.IsValid());
-		FString ItemName = SingleSelectedNode->GetName().ToString();
+		FString ItemName = SingleSelectedNode->GetDisplayName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
 		{
@@ -1712,7 +1712,7 @@ void STimerTreeView::ToggleGraphInstanceSeries(TSharedRef<FTimingGraphTrack> Gra
 	{
 		GraphTrack->Show();
 		Series = GraphTrack->AddTimerSeries(TimerId, NodePtr->GetColor());
-		Series->SetName(FText::FromName(NodePtr->GetName()));
+		Series->SetName(NodePtr->GetDisplayName());
 		GraphTrack->SetDirtyFlag();
 	}
 
@@ -1768,7 +1768,7 @@ void STimerTreeView::ToggleGraphFrameStatsSeries(TSharedRef<FTimingGraphTrack> G
 		GraphTrack->Show();
 		Series = GraphTrack->AddFrameStatsTimerSeries(TimerId, FrameType, NodePtr->GetColor());
 		FText SeriesName = FText::Format(LOCTEXT("FrameStatsTimerSeriesName_Fmt", "{0} ({1})"),
-			FText::FromName(NodePtr->GetName()),
+			NodePtr->GetDisplayName(),
 			FFrameTrackDrawHelper::FrameTypeToText(FrameType));
 		Series->SetName(SeriesName);
 		GraphTrack->SetDirtyFlag();
