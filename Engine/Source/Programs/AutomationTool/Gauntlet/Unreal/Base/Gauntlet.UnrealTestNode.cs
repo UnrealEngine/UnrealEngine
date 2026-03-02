@@ -963,6 +963,11 @@ namespace Gauntlet
 			TestInstance = UnrealApp.LaunchSession();
 			if (TestInstance == null)
 			{
+				if (InNumPasses > 1 && DevicePool.DeviceReservationBlock)
+				{
+					// We throw here because we don't want different devices used for a multi-iteration test when using a reservation block
+					throw new AutomationException("Failed to start test iteration {0} when using a device reservation block. Terminating the test.", Pass);
+				}
 				return false;
 			}
 
