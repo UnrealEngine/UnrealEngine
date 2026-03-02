@@ -1098,6 +1098,8 @@ TSharedRef<SWidget> SSequencer::ConstructTransportControls(const TSharedRef<ISeq
 		.ScrollBarAlwaysVisible(false)
 		.ScrollBarVisibility(EVisibility::Collapsed)
 		+ SScrollBox::Slot()
+		.HAlign(HAlign_Fill)
+		.FillContentSize(1.f)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -4212,6 +4214,8 @@ void SSequencer::RebuildSearchAndFilterRow()
 			.ScrollBarAlwaysVisible(false)
 			.ScrollBarVisibility(EVisibility::Collapsed)
 			+ SScrollBox::Slot()
+			.HAlign(HAlign_Fill)
+			.FillContentSize(1.f)
 			[
 				FilterRow.ToSharedRef()
 			]
