@@ -8,7 +8,7 @@
 /**
  * UAF Editor Settings that are unique per user.
  */
-UCLASS(MinimalAPI, Config = EditorPerProjectUserSettings)
+UCLASS(MinimalAPI, Config = EditorPerProjectUserSettings, meta = (DisplayName = "UAF Editor User Settings"))
 class UUAFEditorUserSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -20,4 +20,8 @@ public:
 	/** True if the UAF Browser hotkey opens the sidebar (Right), false will open status bar (Bottom) */
 	UPROPERTY(EditAnywhere, Category="UAF", Config)
 	bool bSummonUAFBrowserHotkeyOpensSidebar = true;
+	
+	/** If true, functions in UAF workspaces will open in a separate tab per default */
+	UPROPERTY(EditAnywhere, Category="UAF", Config)
+	bool bAutoOpenFunctionsInSeparateTabs = true;
 };

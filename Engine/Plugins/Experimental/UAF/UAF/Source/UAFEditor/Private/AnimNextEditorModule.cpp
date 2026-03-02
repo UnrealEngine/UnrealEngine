@@ -1304,8 +1304,17 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 								const FSoftObjectPath GraphSoftPath = EditorObject;
 								if (GraphSoftPath.IsValid() && GraphSoftPath.IsSubobject())
 								{
+									FDocumentTracker::EOpenDocumentCause OpenCause = FDocumentTracker::NavigatingCurrentDocument;
+									if (const UUAFEditorUserSettings* UAFEditorUserSettings = GetMutableDefault<UUAFEditorUserSettings>())
+									{
+										if (UAFEditorUserSettings->bAutoOpenFunctionsInSeparateTabs)
+										{
+											OpenCause = FDocumentTracker::OpenNewDocument;
+										}
+									}
+									
 									FWorkspaceOutlinerItemExport Export = FWorkspaceOutlinerItemExport(*GraphSoftPath.GetSubPathUtf8String(), GraphSoftPath.GetWithoutSubPath());
-									WorkspaceEditor->OpenExports({ Export });
+									WorkspaceEditor->OpenExports({ Export }, OpenCause);
 								}
 							}
 						}

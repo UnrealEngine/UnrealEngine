@@ -22,6 +22,7 @@
 #include "Common/Outliner/OutlinerItemMenuContexts.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Common/Outliner/SCommonOutliner.h"
+#include "Settings/UAFEditorUserSettings.h"
 
 #define LOCTEXT_NAMESPACE "FFunctionsOutlinerMode"
 
@@ -505,7 +506,16 @@ void FFunctionsOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutC
 
 void FFunctionsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 {
-	if (OpenFunctionItem(Item))
+	FDocumentTracker::EOpenDocumentCause OpenCause = FDocumentTracker::NavigatingCurrentDocument;
+	if (const UUAFEditorUserSettings* UAFEditorUserSettings = GetMutableDefault<UUAFEditorUserSettings>())
+	{
+		if (UAFEditorUserSettings->bAutoOpenFunctionsInSeparateTabs)
+		{
+			OpenCause = FDocumentTracker::OpenNewDocument;
+		}
+	}
+	
+	if (OpenFunctionItem(Item, OpenCause))
 	{
 		return;
 	}
