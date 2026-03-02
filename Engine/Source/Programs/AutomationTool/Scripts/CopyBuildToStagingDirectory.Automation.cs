@@ -6406,6 +6406,42 @@ namespace AutomationScripts
 							continue;
 						}
 
+						// we need to synthesize the receipt if we are using an externally-created staged build
+						if (Params.PreStaged)
+						{
+							SingleTargetProperties TargetProperties = Params.ProjectTargets.FirstOrDefault( T => T.TargetName == Target );
+							if (TargetProperties == null)
+							{
+								throw new AutomationException("Cannot find pre-staged target properties for {0}", Target);
+							}
+
+							FileReference DefaultReceiptPath = TargetReceipt.GetDefaultPath(Params.RawProjectPath.Directory, Target, ReceiptPlatform, Config, Architecture);
+							FileReference DefaultExeName = DefaultReceiptPath.ChangeExtension( Platform.GetExeExtension(ReceiptPlatform) );
+							TargetReceipt MockReceipt = new(
+								Params.RawProjectPath,
+								Target,
+								TargetProperties.Rules.Type,
+								ReceiptPlatform,
+								Config,
+								new BuildVersion(),
+								Architecture,
+								false,
+								BuildSettingsVersion.Latest,
+								TargetBuildEnvironment.UniqueIfNeeded);
+
+							MockReceipt.Launch = DefaultExeName;
+							MockReceipt.LaunchCmd = DefaultExeName;
+							MockReceipt.AddBuildProduct(DefaultExeName, BuildProductType.Executable);
+
+							if (!string.IsNullOrEmpty(TargetProperties.Rules.CustomConfig))
+							{
+								MockReceipt.AdditionalProperties.Add(new ReceiptProperty("CustomConfig", TargetProperties.Rules.CustomConfig));
+							}
+
+							TargetsToStage.Add(new StageTarget { Receipt = MockReceipt, RequireFilesExist = true });
+							continue;
+						}
+
 						FileReference ReceiptFileName = TargetReceipt.GetDefaultPath(ReceiptBaseDir, Target, ReceiptPlatform, Config, Architecture);
 						if (!FileReference.Exists(ReceiptFileName))
 						{
@@ -6511,7 +6547,7 @@ namespace AutomationScripts
 
 		public static void CopyBuildToStagingDirectory(ProjectParams Params)
 		{
-			if (ShouldCreatePak(Params) || (Params.Stage && !Params.SkipStage))
+			if ((ShouldCreatePak(Params) || (Params.Stage && !Params.SkipStage)) && !Params.PreStaged)
 			{
 				Params.ValidateAndLog();
 

@@ -381,6 +381,7 @@ namespace AutomationTool
 			this.LogWindow = InParams.LogWindow;
 			this.Stage = InParams.Stage;
 			this.SkipStage = InParams.SkipStage;
+			this.PreStaged = InParams.PreStaged;
             this.StageDirectoryParam = InParams.StageDirectoryParam;
 			this.Manifests = InParams.Manifests;
             this.CreateChunkInstall = InParams.CreateChunkInstall;
@@ -608,6 +609,7 @@ namespace AutomationTool
             bool? PrePak = null,
             bool? SkipStage = null,
 			bool? Stage = null,
+			bool? PreStaged = null,
 			bool? Manifests = null,
             bool? CreateChunkInstall = null,
 			bool? SkipEncryption = null,
@@ -908,6 +910,16 @@ namespace AutomationTool
 			{
 				this.Stage = true;
 			}
+			this.PreStaged = GetParamValueIfNotSpecified(Command, PreStaged, this.PreStaged, "prestaged");
+			if (this.PreStaged)
+			{
+				this.Build = false;
+				this.Cook = true;
+				this.SkipCook = true;
+				this.Stage = true;
+				this.SkipStage = true;
+			}
+
 			this.StageDirectoryParam = ParseParamValueIfNotSpecified(Command, StageDirectoryParam, "stagingdirectory", String.Empty, true);
 			this.OptionalFileStagingDirectory = ParseParamValueIfNotSpecified(Command, OptionalFileStagingDirectory, "optionalfilestagingdirectory", String.Empty, true);
 			this.OptionalFileInputDirectory = ParseParamValueIfNotSpecified(Command, OptionalFileInputDirectory, "optionalfileinputdirectory", String.Empty, true);
@@ -1619,6 +1631,12 @@ namespace AutomationTool
 		public bool SkipStage { private set; get; }
 
 		/// <summary>
+		/// Shared: true if the staged build contains a build that may not have been created locally, command line: -prestaged (experimental)
+		/// </summary>
+		[Help("prestaged", "the staged directory contains a build that wasn't necessarily created locally, implies -skipbuild -skipcook -skipstage (experimental)")]
+		public bool PreStaged { private set; get; }
+
+		/// <summary>
 		/// Shared: true if this build is using streaming install manifests, command line: -manifests
 		/// </summary>
 		[Help("manifests", "generate streaming install manifests when cooking data")]
@@ -2177,7 +2195,7 @@ namespace AutomationTool
 		/// true if the staging directory is to be cleaned: -cleanstage (also true if -clean is specified)
 		/// </summary>
 		[Help("nocleanstage", "skip cleaning the stage directory")]
-		public bool NoCleanStage { set { bNoCleanStage = value; } get { return SkipStage || bNoCleanStage; } }
+		public bool NoCleanStage { set { bNoCleanStage = value; } get { return SkipStage || PreStaged || bNoCleanStage; } }
 		private bool bNoCleanStage;
 
 		/// <summary>
@@ -2661,22 +2679,22 @@ namespace AutomationTool
 				bool bHasGameTarget = false;
 				foreach (SingleTargetProperties Target in Targets)
 				{
-					if (Target.Rules.Type == TargetType.Game)
+					if (Target.Rules.Type == TargetType.Game && !ClientCookedTargetsList.Contains(Target.TargetName))
 					{
 						ClientCookedTargetsList.Add(Target.TargetName);
 						bHasGameTarget = true;
 					}
-					else if (Target.Rules.Type == TargetType.Client)
+					else if (Target.Rules.Type == TargetType.Client && !ClientCookedTargetsList.Contains(Target.TargetName))
 					{
 						ClientCookedTargetsList.Add(Target.TargetName);
 						Client = true;
 					}
-					else if (Target.Rules.Type == TargetType.Server)
+					else if (Target.Rules.Type == TargetType.Server && !ServerCookedTargetsList.Contains(Target.TargetName))
 					{
 						ServerCookedTargetsList.Add(Target.TargetName);
 						DedicatedServer = true;
 					}
-					else
+					else if (!ProgramTargetsList.Contains(Target.TargetName))
 					{
 						ProgramTargetsList.Add(Target.TargetName);
 						ProjectType = TargetType.Program;
