@@ -45,10 +45,10 @@ namespace AutomationUtils.GDK
 			// Exclude bootstrap executables that are associated with other configurations
 			if (!Params.NoBootstrapExe && !Params.HasDLCName && OnlyConfig != null && SrcFile.HasExtension(".exe") && SrcFile.Directory == SC.StageDirectory)
 			{
-				Dictionary<UnrealTargetConfiguration, string> ExecutablePairs = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, GDKAutomationUtils.GameConfigPurpose.ForBootstrapping, IniSection_TargetSettings);
-				bool bExcluded = ExecutablePairs.Any(X =>
+				Dictionary<UnrealTargetConfiguration, List<string>> BootstrapExecutables = GDKAutomationUtils.GetPerConfigBootstrapExecutables(Params, SC);
+				bool bExcluded = BootstrapExecutables.Any( X => 
 					X.Key != OnlyConfig &&
-					SrcFile.GetFileName().Equals(X.Value, StringComparison.InvariantCultureIgnoreCase)
+					X.Value.Any( F => SrcFile.GetFileName().Equals(F, StringComparison.InvariantCultureIgnoreCase))
 				);
 				if (bExcluded)
 				{
