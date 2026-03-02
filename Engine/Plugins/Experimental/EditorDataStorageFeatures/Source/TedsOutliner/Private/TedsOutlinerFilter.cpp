@@ -3,6 +3,7 @@
 #include "TedsOutlinerFilter.h"
 
 #include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Styling/SlateIconFinder.h"
@@ -13,98 +14,53 @@
 
 namespace UE::Editor::Outliner
 {
-FTedsFilterData::FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-	const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery)
-	: FilterName(InFilterName)
-	, FilterDisplayName(InFilterDisplayName)
-	, FilterToolTip(InFilterToolTip)
-	, FilterIconName(InFilterIconName)
-	, FilterCategory(InCategory)
-{
-	FilterQuery.Set<QueryHandle>(Helpers::CheckValidFilterQueryHandle(InFilterQuery) ? InFilterQuery : InvalidQueryHandle);
-}
-
-FTedsFilterData::FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery)
-	: FTedsFilterData(
-		InFilterName, 
-		InFilterDisplayName, 
-		FText::FromString(InFilterName.ToString()), 
-		FName(), 
-		nullptr, 
-		InFilterQuery)
-{}
-
-FTedsFilterData::FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-	const TSharedPtr<FFilterCategory>& InCategory, const TQueryFunction<bool>& InFilterQuery)
-	: FilterName(InFilterName)
-	, FilterDisplayName(InFilterDisplayName)
-	, FilterToolTip(InFilterToolTip)
-	, FilterIconName(InFilterIconName)
-	, FilterCategory(InCategory)
-{
-	FilterQuery.Set<TQueryFunction<bool>>(InFilterQuery);
-}
-
-FTedsFilterData::FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const TQueryFunction<bool>& InFilterQuery)
-	: FTedsFilterData(
-		InFilterName, 
-		InFilterDisplayName, 
-		FText::FromString(InFilterName.ToString()), 
-		FName(), 
-		nullptr, 
-		InFilterQuery)
-{}
-
-FTedsFilterData::FTedsFilterData(const FTedsFilterData&) = default;
-FTedsFilterData::~FTedsFilterData() = default;
-	
-FTedsOutlinerFilter::FTedsOutlinerFilter(const FTedsFilterData& InTedsFilterData, const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl)
-	: FFilterBase(InTedsFilterData.FilterCategory)
-	, FilterName(InTedsFilterData.FilterName)
-	, FilterDisplayName(InTedsFilterData.FilterDisplayName)
-	, FilterToolTip(InTedsFilterData.FilterToolTip)
-	, FilterIconName(InTedsFilterData.FilterIconName)
-	, bIsClassFilter(false)
-	, TedsOutlinerImpl(InTedsOutlinerImpl)
-	, FilterQuery(InTedsFilterData.FilterQuery)
-{}
-
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName, 
-	const TSharedPtr<FFilterCategory>& InCategory, const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl, 
-	const QueryHandle& InFilterQuery)
+	const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bInteractiveFilter)
 	: FFilterBase(InCategory)
 	, FilterName(InFilterName)
 	, FilterDisplayName(InFilterDisplayName)
 	, FilterToolTip(InFilterToolTip)
 	, FilterIconName(InFilterIconName)
 	, bIsClassFilter(false)
-	, TedsOutlinerImpl(InTedsOutlinerImpl)
+	, bInteractiveFilter(bInteractiveFilter)
 {
 	FilterQuery.Set<QueryHandle>(Helpers::CheckValidFilterQueryHandle(InFilterQuery) ? InFilterQuery : InvalidQueryHandle);
 }
+
+FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery,
+	const bool bInteractiveFilter)
+	: FTedsOutlinerFilter(InFilterName, InFilterDisplayName, FText::FromString(InFilterName.ToString()), FName(), 
+		nullptr, InFilterQuery, bInteractiveFilter)
+{}
 
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, 
-	const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl,
-	const TQueryFunction<bool>& InFilterQuery)
+	const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const TQueryFunction<bool>& InFilterQuery,
+	const bool bInteractiveFilter)
 	: FFilterBase(InCategory)
 	, FilterName(InFilterName)
 	, FilterDisplayName(InFilterDisplayName)
 	, FilterToolTip(InFilterToolTip)
 	, FilterIconName(InFilterIconName)
 	, bIsClassFilter(false)
-	, TedsOutlinerImpl(InTedsOutlinerImpl)
+	, bInteractiveFilter(bInteractiveFilter)
 {
 	FilterQuery.Set<TQueryFunction<bool>>(InFilterQuery);
 }
 
-FTedsOutlinerFilter::FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory, const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl)
+FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TQueryFunction<bool>& InFilterQuery,
+	const bool bInteractiveFilter)
+	: FTedsOutlinerFilter(InFilterName, InFilterDisplayName, FText::FromString(InFilterName.ToString()), FName(), 
+		nullptr, InFilterQuery, bInteractiveFilter)
+{}
+
+FTedsOutlinerFilter::FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory, const bool bInteractiveFilter)
 	: FFilterBase(InCategory)
 	, FilterName(InClass->GetFName())
 	, FilterDisplayName(InClass->GetDisplayNameText())
 	, FilterToolTip(FText::Format(LOCTEXT("FilterClassTooltip", "Filter by {0}"), InClass->GetDisplayNameText()))
 	, FilterIconName(FSlateIconFinder::FindIconForClass(InClass).GetStyleName())
 	, bIsClassFilter(true)
-	, TedsOutlinerImpl(InTedsOutlinerImpl)
+	, bInteractiveFilter(bInteractiveFilter)
 {
 	FilterQuery.Set<TQueryFunction<bool>>(
 		Queries::BuildQueryFunction<bool>([InClass](TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementClassTypeInfoColumn> TypeInfoColumns)
@@ -114,6 +70,16 @@ FTedsOutlinerFilter::FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr
 				Result.Add(TypeInfoColumn.TypeInfo->IsChildOf(InClass));
 			}, TypeInfoColumns);
 		}));
+}
+
+void FTedsOutlinerFilter::SetSceneOutlinerImpl(const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl)
+{
+	TedsOutlinerImpl = InTedsOutlinerImpl;
+}
+
+void FTedsOutlinerFilter::SetCategory(const TSharedPtr<FFilterCategory>& InCategory)
+{
+	FilterCategory = InCategory;
 }
 	
 FString FTedsOutlinerFilter::GetName() const

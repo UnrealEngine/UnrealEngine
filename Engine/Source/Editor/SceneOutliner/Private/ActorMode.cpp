@@ -36,12 +36,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogActorMode, Log, All);
 
-static int32 GSceneOutlinerAutoRepresentingWorldNetMode = NM_Client;
-static FAutoConsoleVariableRef CVarAutoRepresentingWorldNetMode(
-	TEXT("SceneOutliner.AutoRepresentingWorldNetMode"),
-	GSceneOutlinerAutoRepresentingWorldNetMode,
-	TEXT("The preferred NetMode of the world shown in the scene outliner when the 'Auto' option is chosen: 0=Standalone, 1=DedicatedServer, 2=ListenServer, 3=Client"));
-
 #define LOCTEXT_NAMESPACE "SceneOutliner_ActorMode"
 
 using FActorFilter = TSceneOutlinerPredicateFilter<FActorTreeItem>;
@@ -196,64 +190,7 @@ void FActorMode::Rebuild()
 
 void FActorMode::ChooseRepresentingWorld()
 {
-	// Select a world to represent
-
-	RepresentingWorld = nullptr;
-
-	// If a specified world was provided, represent it
-	if (SpecifiedWorldToDisplay.IsValid())
-	{
-		RepresentingWorld = SpecifiedWorldToDisplay.Get();
-	}
-
-	// check if the user-chosen world is valid and in the editor contexts
-
-	if (!RepresentingWorld.IsValid() && UserChosenWorld.IsValid())
-	{
-		for (const FWorldContext& Context : GEngine->GetWorldContexts())
-		{
-			if (UserChosenWorld.Get() == Context.World())
-			{
-				RepresentingWorld = UserChosenWorld.Get();
-				break;
-			}
-		}
-	}
-
-	// If the user did not manually select a world, try to pick the most suitable world context
-	if (!RepresentingWorld.IsValid())
-	{
-		// Ideally we want a PIE world that is standalone or the first client, unless the preferred NetMode is overridden by CVar
-		int32 LowestPIEInstanceSeen = MAX_int32;
-		for (const FWorldContext& Context : GEngine->GetWorldContexts())
-		{
-			UWorld* World = Context.World();
-			if (World && Context.WorldType == EWorldType::PIE)
-			{
-				if (World->GetNetMode() == NM_Standalone)
-				{
-					RepresentingWorld = World;
-					break;
-				}
-				else if ((World->GetNetMode() == ENetMode(GSceneOutlinerAutoRepresentingWorldNetMode)) && (Context.PIEInstance < LowestPIEInstanceSeen))
-				{
-					RepresentingWorld = World;
-					LowestPIEInstanceSeen = Context.PIEInstance;
-				}
-			}
-		}
-	}
-
-	if (RepresentingWorld == nullptr)
-	{
-		// If there is still no world, we query the Level Editor, which prefers the PIE world over the Editor world
-		TWeakPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor")).GetLevelEditorInstance();
-
-		if (TSharedPtr<ILevelEditor> LevelEditorPin = LevelEditor.Pin())
-		{
-			RepresentingWorld = LevelEditorPin->GetEditorModeManager().GetWorld();
-		}
-	}
+	SceneOutliner::FSceneOutlinerHelpers::ChooseRepresentingWorld(RepresentingWorld, SpecifiedWorldToDisplay, UserChosenWorld);
 }
 
 void FActorMode::BuildWorldPickerMenu(FMenuBuilder& MenuBuilder)
