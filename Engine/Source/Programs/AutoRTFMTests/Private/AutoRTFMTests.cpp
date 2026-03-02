@@ -160,7 +160,11 @@ AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 	});
 #endif // AUTORTFM_ENABLE_TEST_UTILS
 
-	int Result = RunTests(ArgC, ArgV);
+	const int Result = RunTests(ArgC, ArgV);
+	if (Result != 0)
+	{
+		FAIL("AutoRTFM tests failed with code: " << Result);
+	}
 
 #if AUTORTFM_ENABLE_TEST_UTILS
 	if (size_t NumAllocated = AutoRTFMTrackingAllocator.TotalBytesAllocated(); NumAllocated != 0)
@@ -172,5 +176,5 @@ AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 	}
 #endif // AUTORTFM_ENABLE_TEST_UTILS
 
-	return 0 == FDebug::GetNumEnsureFailures() ? 0 : -1;
+	return Result == 0 && FDebug::GetNumEnsureFailures() == 0 ? 0 : Result;
 }
