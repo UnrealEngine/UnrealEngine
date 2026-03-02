@@ -19,67 +19,26 @@ namespace UE::Physics
 		IJointConstraint6DOF() = default;
 		virtual ~IJointConstraint6DOF() = default;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual FJointConstraintHandle GetHandle() const = 0;
+		UE_INTERNAL virtual FJointConstraintHandle GetHandle() const = 0;
 		UE_INTERNAL RIGIDPHYSICS_API FJointConstraint6DOFHandle GetTypedHandle() const;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual void Activate()
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual void Activate();
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual void SetBodies(IRigidBody* Body0, IRigidBody* Body1)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetBodies(IRigidBody* Body0, IRigidBody* Body1);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual void SetJointTransforms(const FTransform3d& InTransform0, const FTransform3d& InTransform1)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetJointTransforms(const FTransform3d& InTransform0, const FTransform3d& InTransform1);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual double GetLinearLimit() const
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return 0;
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual double GetLinearLimit() const;
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetLinearLimit(const double InLinearLimit);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual void SetLinearLimit(const double InLinearLimit)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual EJointMotionType GetLinearMotionTypesX() const;
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetLinearMotionTypesX(EJointMotionType InMotionType);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual EJointMotionType GetLinearMotionTypesX() const
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return EJointMotionType::Free;
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual EJointMotionType GetLinearMotionTypesY() const;
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetLinearMotionTypesY(EJointMotionType InMotionType);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual void SetLinearMotionTypesX(EJointMotionType InMotionType)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual EJointMotionType GetLinearMotionTypesY() const
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return EJointMotionType::Free;
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual void SetLinearMotionTypesY(EJointMotionType InMotionType)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual EJointMotionType GetLinearMotionTypesZ() const
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return EJointMotionType::Free;
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual void SetLinearMotionTypesZ(EJointMotionType InMotionType)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual EJointMotionType GetLinearMotionTypesZ() const;
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetLinearMotionTypesZ(EJointMotionType InMotionType);
 	};
 } // namespace UE::Physics
 

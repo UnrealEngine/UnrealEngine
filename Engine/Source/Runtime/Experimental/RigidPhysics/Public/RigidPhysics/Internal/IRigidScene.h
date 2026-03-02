@@ -23,76 +23,33 @@ namespace UE::Physics
 		IRigidScene() = default;
 		virtual ~IRigidScene() = default;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual FRigidSceneId GetId() const = 0;
-		UE_INTERNAL RIGIDPHYSICS_API virtual FRigidSceneHandle GetHandle() const = 0;
+		UE_INTERNAL virtual FRigidSceneId GetId() const = 0;
+		UE_INTERNAL virtual FRigidSceneHandle GetHandle() const = 0;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const = 0;
+		UE_INTERNAL virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const = 0;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBodyContainer* GetBodyContainer(const FRigidObjectId& InBodyContainerId) const = 0;
+		UE_INTERNAL virtual IRigidBodyContainer* GetBodyContainer(const FRigidObjectId& InBodyContainerId) const = 0;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const = 0;
+		UE_INTERNAL virtual IRigidGeometryCollection* GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const = 0;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual bool Query(const FRigidQueryDesc& InQueryDesc, TArray<FRigidQueryHit>& OutHits)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return false;
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual bool Query(const FRigidQueryDesc& InQueryDesc, TArray<FRigidQueryHit>& OutHits);
 
 		// Advance the simulation by Dt. If the implementation is asynchronous, this will return immediately
-		UE_INTERNAL RIGIDPHYSICS_API virtual void Tick(float InDt)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual void Tick(float InDt);
 
 		// GT Only API - Move this somehow
-		UE_INTERNAL RIGIDPHYSICS_API virtual void RegisterModifier(IRigidSceneModifier* InModifier)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual void RegisterModifier(IRigidSceneModifier* InModifier);
+		UE_INTERNAL RIGIDPHYSICS_API virtual void UnregisterModifier(IRigidSceneModifier* InModifier);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual void UnregisterModifier(IRigidSceneModifier* InModifier)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType);
+		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyBody(IRigidBody* InBody);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return nullptr;
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters);
+		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyGeometryCollection(IRigidGeometryCollection* InGC);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyBody(IRigidBody* InBody)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return nullptr;
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyGeometryCollection(IRigidGeometryCollection* InGC)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
-		
-		UE_INTERNAL RIGIDPHYSICS_API virtual IJointConstraint6DOF* CreateJointConstraint6DOF()
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return nullptr;
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyJointConstraint(IJointConstraint* InConstraint)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
-		
-		UE_INTERNAL RIGIDPHYSICS_API virtual IJointConstraint* GetJointConstraint(const FRigidObjectId& InConstraintId) const
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return nullptr;
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual IJointConstraint6DOF* CreateJointConstraint6DOF();
+		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyJointConstraint(IJointConstraint* InConstraint);
+		UE_INTERNAL RIGIDPHYSICS_API virtual IJointConstraint* GetJointConstraint(const FRigidObjectId& InConstraintId) const;
 	};
 
 	//

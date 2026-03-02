@@ -13,17 +13,12 @@ namespace UE::Physics
 	public:
 		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(RIGIDPHYSICS_API, IRigidLockable);
 
-		UE_INTERNAL IRigidLockable()
-		{
-		}
+		UE_INTERNAL IRigidLockable() = default;
+		UE_INTERNAL virtual ~IRigidLockable() = default;
 
-		UE_INTERNAL virtual ~IRigidLockable()
-		{
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual void Lock(ERigidLockType InLockType) const = 0;
-		UE_INTERNAL RIGIDPHYSICS_API virtual void Unlock(ERigidLockType InLockType) const = 0;
+		UE_INTERNAL virtual void Lock(ERigidLockType InLockType) const = 0;
+		UE_INTERNAL virtual void Unlock(ERigidLockType InLockType) const = 0;
 	};
-}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

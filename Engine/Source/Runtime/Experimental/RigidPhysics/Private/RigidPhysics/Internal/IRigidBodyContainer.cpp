@@ -7,6 +7,22 @@ namespace UE::Physics
 {
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidBodyContainer, IRigidTyped);
 
+	void IRigidBodyContainer::SetId(const FRigidObjectId& InBodyId)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	IRigidBody* IRigidBodyContainer::CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+		return nullptr;
+	}
+
+	void IRigidBodyContainer::DestroyBody(IRigidBody* InBody)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
 	FRigidBodyContainer::FRigidBodyContainer()
 	{
 		// TODO_CHAOSAPI: Make slack a parameter

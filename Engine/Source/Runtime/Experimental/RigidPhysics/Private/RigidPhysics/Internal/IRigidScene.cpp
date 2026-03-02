@@ -11,6 +11,66 @@ namespace UE::Physics
 {
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidScene, IRigidLockable);
 
+	bool IRigidScene::Query(const FRigidQueryDesc& InQueryDesc, TArray<FRigidQueryHit>& OutHits)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+		return false;
+	}
+
+	void IRigidScene::Tick(float InDt)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	void IRigidScene::RegisterModifier(IRigidSceneModifier* InModifier)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	void IRigidScene::UnregisterModifier(IRigidSceneModifier* InModifier)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	IRigidBody* IRigidScene::CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+		return nullptr;
+	}
+
+	void IRigidScene::DestroyBody(IRigidBody* InBody)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	IRigidGeometryCollection* IRigidScene::CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+		return nullptr;
+	}
+
+	void IRigidScene::DestroyGeometryCollection(IRigidGeometryCollection* InGC)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	IJointConstraint6DOF* IRigidScene::CreateJointConstraint6DOF()
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+		return nullptr;
+	}
+
+	void IRigidScene::DestroyJointConstraint(IJointConstraint* InConstraint)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	IJointConstraint* IRigidScene::GetJointConstraint(const FRigidObjectId& InConstraintId) const
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+		return nullptr;
+	}
+
 	FRigidScene::FRigidScene()
 	{
 		// TODO_CHAOSAPI: registry slack should be a parameter

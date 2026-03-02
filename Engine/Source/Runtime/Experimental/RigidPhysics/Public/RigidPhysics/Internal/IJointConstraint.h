@@ -17,8 +17,8 @@ namespace UE::Physics
 
 		IJointConstraint() = default;
 		virtual ~IJointConstraint() = default;
-		
-		UE_INTERNAL RIGIDPHYSICS_API virtual FJointConstraintHandle GetHandle() const = 0;
+
+		UE_INTERNAL virtual FJointConstraintHandle GetHandle() const = 0;
 	};
 } // namespace UE::Physics
 

@@ -23,31 +23,20 @@ namespace UE::Physics
 		IRigidBodyContainer() = default;
 		virtual ~IRigidBodyContainer() = default;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual FRigidBodyContainerHandle GetHandle() const = 0;
+		UE_INTERNAL virtual FRigidBodyContainerHandle GetHandle() const = 0;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual int32 GetNumBodies() const = 0;
+		UE_INTERNAL virtual int32 GetNumBodies() const = 0;
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const = 0;
+		UE_INTERNAL virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const = 0;
 
 		//
 		// Below here is GT only. See if we can separate the Game and SimCallback APIs
 		//
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual void SetId(const FRigidObjectId& InBodyId)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetId(const FRigidObjectId& InBodyId);
 
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-			return nullptr;
-		}
-
-		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyBody(IRigidBody* InBody)
-		{
-			RIGIDPHYSICS_API_UNSUPPORTED();
-		}
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType);
+		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyBody(IRigidBody* InBody);
 	};
 
 	class UE_INTERNAL FRigidBodyContainer : public IRigidBodyContainer

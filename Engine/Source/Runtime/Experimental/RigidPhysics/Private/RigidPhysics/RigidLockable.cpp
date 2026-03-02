@@ -6,6 +6,6 @@
 namespace UE::Physics
 {
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidLockable, IRigidTyped);
-}
+} //namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED
