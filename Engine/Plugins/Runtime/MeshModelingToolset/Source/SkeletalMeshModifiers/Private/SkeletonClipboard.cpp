@@ -4,6 +4,7 @@
 #include "SkeletonClipboard.h"
 
 #include "SkeletonModifier.h"
+#include "Algo/AllOf.h"
 
 #include "HAL/PlatformApplicationMisc.h"
 
@@ -13,6 +14,11 @@ namespace SkeletonClipboard
 {
 
 void CopyToClipboard(const USkeletonModifier& InModifier, const TArray<FName>& InBonesToCopy)
+{
+	CopyBonesToClipboard(InModifier, InBonesToCopy);
+}
+
+void CopyBonesToClipboard(const USkeletonModifier& InModifier, const TArray<FName>& InBonesToCopy)
 {
 	const FReferenceSkeleton& RefSkeleton = InModifier.GetReferenceSkeleton();
 
@@ -60,6 +66,7 @@ void CopyToClipboard(const USkeletonModifier& InModifier, const TArray<FName>& I
 
 	// convert bone names to clipboard data
 	FHierarchyClipboardData ClipboardData;
+	ClipboardData.Type = EBoneClipboardDataType::Bones;
 	ClipboardData.Bones.Reserve(InBonesToCopy.Num());
 	
 	for (const FName& BoneName : BonesToCopyWithChildren)
@@ -126,10 +133,10 @@ TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& 
 	// DEPRECATED 5.8
 
 	constexpr bool bUsingGlobalTransforms = true;
-	return PasteFromClipboard(InOutModifier, InDefaultParent, bUsingGlobalTransforms);
+	return PasteBonesFromClipboard(InOutModifier, InDefaultParent, bUsingGlobalTransforms);
 }
 
-TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& InDefaultParent, const bool bUsingGlobalTransforms)
+TArray<FName> PasteBonesFromClipboard(USkeletonModifier& InOutModifier, const FName& InDefaultParent, const bool bUsingGlobalTransforms)
 {
 	// Get the text from the clipboard.
 	FString ClipboardText;
@@ -145,7 +152,7 @@ TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& 
 	{
 		return {};
 	}
-	
+
 	TArray<FName> NewBoneNames;
 	NewBoneNames.Reserve(ClipboardData.Bones.Num());
 
@@ -181,8 +188,8 @@ TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& 
 				if (bUsingGlobalTransforms)
 				{
 					constexpr bool bGlobal = true;
-					const FTransform& ParentGlobal = InOutModifier.GetBoneTransform(InDefaultParent, bGlobal);
-					LocalTransforms.Add(BoneData.Global.GetRelativeTransform(ParentGlobal));					
+					const FTransform& ParentTransformGlobal = InOutModifier.GetBoneTransform(InDefaultParent, bGlobal);
+					LocalTransforms.Add(BoneData.Global.GetRelativeTransform(ParentTransformGlobal));					
 				}
 				else
 				{
@@ -224,17 +231,17 @@ TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& 
 
 	return NewBoneNames;
 }
-	
-TArray<FName> ClipboardDuplicate(USkeletonModifier& InOutModifier, const TArray<FName>& InBonesToDuplicate)
+
+TArray<FName> ClipboardDuplicateBones(USkeletonModifier& InOutModifier, const TArray<FName>& InBonesToDuplicate)
 {
 	if (InBonesToDuplicate.IsEmpty())
 	{
 		return {}; 
 	}
 
-	SkeletonClipboard::CopyToClipboard(InOutModifier, InBonesToDuplicate);
+	SkeletonClipboard::CopyBonesToClipboard(InOutModifier, InBonesToDuplicate);
 
-	if (!SkeletonClipboard::IsClipboardValid())
+	if (!SkeletonClipboard::IsBoneClipboardValid())
 	{
 		return {};
 	} 
@@ -278,11 +285,166 @@ TArray<FName> ClipboardDuplicate(USkeletonModifier& InOutModifier, const TArray<
 		RefSkeleton.GetBoneName(CommonParentIndex);
 						
 	constexpr bool bUsingGlobalTransforms = true;
-	return SkeletonClipboard::PasteFromClipboard(InOutModifier, CommonParentName, bUsingGlobalTransforms);
+	return SkeletonClipboard::PasteBonesFromClipboard(InOutModifier, CommonParentName, bUsingGlobalTransforms);
 }
+	
+void CopyBoneTransformsToClipboard(const USkeletonModifier& InModifier, TArray<FName> InBonesToCopy)
+{
+	const FReferenceSkeleton& RefSkeleton = InModifier.GetReferenceSkeleton();
+	
+	// ensure ordering
+	InBonesToCopy.StableSort([&](const FName Bone0, const FName Bone1)
+	{
+		const int32 Index0 = RefSkeleton.FindBoneIndex(Bone0);
+		const int32 Index1 = RefSkeleton.FindBoneIndex(Bone1);
+		return Index0 < Index1;
+	});
+
+	// convert bone names to clipboard data
+	FHierarchyClipboardData ClipboardData;
+	ClipboardData.Type = EBoneClipboardDataType::BoneTransforms;
+	ClipboardData.Bones.Reserve(InBonesToCopy.Num());
+	
+	for (const FName& BoneName : InBonesToCopy)
+	{
+		const FName ParentName = InModifier.GetParentName(BoneName);
+		
+		FBoneClipboardData BoneData;
+		{
+			BoneData.BoneName = BoneName;
+			
+			BoneData.ParentBoneName = ParentName;
+			
+			constexpr bool bGlobal = true;
+			BoneData.Global = InModifier.GetBoneTransform(BoneName, bGlobal);
+			
+			constexpr bool bLocal = false;
+			BoneData.Local = InModifier.GetBoneTransform(BoneName, bLocal);
+		}
+		
+		ClipboardData.Bones.Add(BoneData);
+	}
+	
+	// convert data to text
+	FString ClipboardText;
+	static const FHierarchyClipboardData DefaultData;
+	FHierarchyClipboardData::StaticStruct()->ExportText(ClipboardText, &ClipboardData, &DefaultData, nullptr, PPF_None, nullptr);
+
+	// copy to clipboard
+	FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
+}
+
+TArray<FName> PasteBoneTransformsFromClipboard(
+	USkeletonModifier& InOutModifier,
+	TArray<FName> InCandidateBoneNames,
+	const EPasteBoneTransformsFromClipboardFlags Flags)
+{
+	// Get the text from the clipboard.
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+	FHierarchyClipboardData ClipboardData;
+	FHierarchyImportErrorContext ErrorPipe(true);
+	
+	UScriptStruct* DataStruct = FHierarchyClipboardData::StaticStruct();
+	DataStruct->ImportText(*ClipboardText, &ClipboardData, nullptr, PPF_None, &ErrorPipe, DataStruct->GetName(), true);
+
+	if (ErrorPipe.NumErrors > 0 || ClipboardData.Bones.IsEmpty())
+	{
+		return {};
+	}
+	
+	TArray<FName> TargetBoneNames;
+	TargetBoneNames.Reserve(ClipboardData.Bones.Num());
+
+	TArray<FTransform> LocalTransforms;
+	LocalTransforms.Reserve(ClipboardData.Bones.Num());
+	
+	const bool bTargetMatchesSource = Algo::AllOf(ClipboardData.Bones,
+		[&InCandidateBoneNames](const FBoneClipboardData& BoneData)
+		{
+			return InCandidateBoneNames.Contains(BoneData.BoneName);
+		});
+		
+	const auto GetTargetTransformLambda(
+		[&InOutModifier, Flags](const FBoneClipboardData& BoneData, const FName& TargetBoneName)
+		{			
+			const FName ParentBoneName = InOutModifier.GetParentName(TargetBoneName);
+
+			if (ParentBoneName == NAME_None)
+			{
+				return BoneData.Global;				
+			}
+			else if (EnumHasAnyFlags(Flags, EPasteBoneTransformsFromClipboardFlags::UsingGlobalTransforms))
+			{
+				constexpr bool bGlobal = true;
+				const FTransform& ParentTransformGlobal = InOutModifier.GetBoneTransform(ParentBoneName, bGlobal);
+				return BoneData.Global.GetRelativeTransform(ParentTransformGlobal);					
+			}
+			else
+			{
+				return BoneData.Local;
+			}
+		});
+	
+	if (bTargetMatchesSource)
+	{
+		// the clipboard data matches bone names exactly, paste transforms by name
+		for (const FBoneClipboardData& BoneData : ClipboardData.Bones)
+		{
+			const FName* TargetBoneNamePtr = InCandidateBoneNames.FindByKey(BoneData.BoneName);
+			check(TargetBoneNamePtr);
+			
+			TargetBoneNames.Add(*TargetBoneNamePtr);
+			LocalTransforms.Add(GetTargetTransformLambda(BoneData, *TargetBoneNamePtr));
+		}
+	}
+	else
+	{
+		// tagets don't match the clipboard data exactly, paste by bone index
+		const FReferenceSkeleton& RefSkeleton = InOutModifier.GetReferenceSkeleton();
+	
+		for (int32 BoneIndex = 0; BoneIndex < ClipboardData.Bones.Num(); BoneIndex++)
+		{
+			if (InCandidateBoneNames.IsValidIndex(BoneIndex))
+			{
+				const FBoneClipboardData& BoneData = ClipboardData.Bones[BoneIndex];
+				const FName& TargetBoneName = InCandidateBoneNames[BoneIndex];
+				
+				TargetBoneNames.Add(TargetBoneName);
+				LocalTransforms.Add(GetTargetTransformLambda(BoneData, TargetBoneName));
+			}
+			else
+			{
+				break;
+			}
+		}
+				
+		// ensure ordering of targets (source was already ordered when copying)
+		TargetBoneNames.StableSort([&](const FName Bone0, const FName Bone1)
+		{
+			const int32 Index0 = RefSkeleton.FindBoneIndex(Bone0);
+			const int32 Index1 = RefSkeleton.FindBoneIndex(Bone1);
+			return Index0 < Index1;
+		});
+	}
+	
+	// set transforms
+	const bool bMoveChildren = EnumHasAnyFlags(Flags, EPasteBoneTransformsFromClipboardFlags::UpdateChildren);
+	InOutModifier.SetBonesTransforms(TargetBoneNames, LocalTransforms, bMoveChildren);
+	
+	return TargetBoneNames;
+}	
 	
 bool IsClipboardValid()
 {
+	// DEPRECATED 5.8
+	return IsBoneClipboardValid();
+}
+
+bool IsBoneClipboardValid()
+{
+	// DEPRECATED 5.8
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
 
@@ -292,7 +454,28 @@ bool IsClipboardValid()
 	UScriptStruct* DataStruct = FHierarchyClipboardData::StaticStruct();
 	DataStruct->ImportText(*ClipboardText, &ClipboardData, nullptr, PPF_None, &ErrorPipe, DataStruct->GetName(), true);
 
-	return ErrorPipe.NumErrors == 0 && !ClipboardData.Bones.IsEmpty();
+	return 
+		ErrorPipe.NumErrors == 0 && 
+		ClipboardData.Type == EBoneClipboardDataType::Bones &&
+		!ClipboardData.Bones.IsEmpty();
 }
+
+bool IsBoneTransformClipboardValid()
+{
+	// DEPRECATED 5.8
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+	FHierarchyClipboardData ClipboardData;
+	FHierarchyImportErrorContext ErrorPipe(false);
 	
+	UScriptStruct* DataStruct = FHierarchyClipboardData::StaticStruct();
+	DataStruct->ImportText(*ClipboardText, &ClipboardData, nullptr, PPF_None, &ErrorPipe, DataStruct->GetName(), true);
+
+	return 
+		ErrorPipe.NumErrors == 0 && 
+		ClipboardData.Type == EBoneClipboardDataType::BoneTransforms &&
+		!ClipboardData.Bones.IsEmpty();
+}
+
 }

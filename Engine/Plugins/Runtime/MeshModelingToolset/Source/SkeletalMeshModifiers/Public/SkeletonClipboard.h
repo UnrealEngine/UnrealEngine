@@ -17,35 +17,97 @@ class USkeletonModifier;
 
 namespace SkeletonClipboard
 {
-	/**
-	 * Copies InBonesToCopy data (name, parent, transform) into the clipboard. Also copies children of these bones.
-	 * Hierarchy info & transforms are retrieved via the InModifier.
-	 */
-	SKELETALMESHMODIFIERS_API void CopyToClipboard(const USkeletonModifier& InModifier, const TArray<FName>& InBonesToCopy);
+	/** DEPRECATED 5.8, instead use CopyBonesToClipboard */
+	UE_DEPRECATED(5.8, "Instead use CopyBonesToClipboard to avoid ambiguity with CopyBoneTransformsToClipboard")
+	SKELETALMESHMODIFIERS_API void CopyToClipboard(
+		const USkeletonModifier& InModifier, 
+		const TArray<FName>& InBonesToCopy);
 
 	/**
-	 * Paste new bones from the clipboard InBonesToCopy data (name, parent, transform) into the InOutModifier.
-	 * InDefaultParent is used as the default parent if a proper parent can't be retrieved from the clipboard data. 
+	 * Copies InBonesToCopy data (name, parent, transform) into the clipboard. Also copies children of these bones.
+	 *
+	 * @param InModifier				The skeleton modifier that provides the skeleton and the bones to copy.
+	 * @param InBonesToCopy				The bones from which transforms are copied
 	 */
-	UE_DEPRECATED(5.8, "Instead use the overload that offers the bUsingGlobalTransforms argument")
-	SKELETALMESHMODIFIERS_API TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& InDefaultParent);
+	SKELETALMESHMODIFIERS_API void CopyBonesToClipboard(
+		const USkeletonModifier& InModifier, 
+		const TArray<FName>& InBonesToCopy);
+
+	/** DEPRECATED 5.8, instead use PasteBonesFromClipboard	 */
+	UE_DEPRECATED(5.8, "Instead use the PasteBonesFromClipboard that offers the bUsingGlobalTransforms argument")
+	SKELETALMESHMODIFIERS_API TArray<FName> PasteFromClipboard(
+		USkeletonModifier& InOutModifier, 
+		const FName& InDefaultParent);
 	
 	/**
 	 * Paste new bones from the clipboard InBonesToCopy data (name, parent, transform) into the InOutModifier.
-	 * InDefaultParent is used as the default parent if a proper parent can't be retrieved from the clipboard data. 
+	 * 
+	 * @param InOutModifier				The skeleton modifier that provides the skeleton to which the bones are pasted
+	 * @param InDefaultParent			The parent to which bones are pasted
+	 * @param bUsingGlobalTransforms	If true, pastes global transforms
 	 */
-   SKELETALMESHMODIFIERS_API TArray<FName> PasteFromClipboard(USkeletonModifier& InOutModifier, const FName& InDefaultParent, const bool bUsingGlobalTransforms);
+	 SKELETALMESHMODIFIERS_API TArray<FName> PasteBonesFromClipboard(
+		USkeletonModifier& InOutModifier, 
+		const FName& InDefaultParent, 
+		const bool bUsingGlobalTransforms);
 	
 	/**
 	 * Duplicates InBonesToCopy data (name, parent, transform) using the clipboard. Also duplicates children of these bones.
-	 * Hierarchy info & transforms are retrieved via the InModifier.
+	 * 
+	 * @param InOutModifier				The skeleton modifier that provides the skeleton and the bones to duplicate.
+	 * @param InBonesToDuplicate		The bones that are being duplicated
 	 */
-	SKELETALMESHMODIFIERS_API TArray<FName> ClipboardDuplicate(USkeletonModifier& InOutModifier, const TArray<FName>& InBonesToDuplicate);
+	SKELETALMESHMODIFIERS_API TArray<FName> ClipboardDuplicateBones(
+		USkeletonModifier& InOutModifier, 
+		const TArray<FName>& InBonesToDuplicate);
 	
 	/**
-	 * Checks whether the clipboard data is valid. 
+	 * Copies transforms of InBonesToCopy datainto the clipboard. 
+	 * Hierarchy info & transforms are retrieved via the InModifier.
+	 * 
+	 * @param InModifier				The skeleton modifier that provides the skeleton and the bones from which transforms are copied.
+	 * @param InBonesToCopy				The bones from which transforms are copied
 	 */
+	SKELETALMESHMODIFIERS_API void CopyBoneTransformsToClipboard(
+		const USkeletonModifier& InModifier, 
+		TArray<FName> InBonesToCopy);
+
+	/** Flags for PasteBoneTransformsFromClipboard */
+	enum class EPasteBoneTransformsFromClipboardFlags
+	{
+		None					= 0,
+		UpdateChildren			= 1 << 0,
+		UsingGlobalTransforms	= 1 << 1,
+	};
+	ENUM_CLASS_FLAGS(EPasteBoneTransformsFromClipboardFlags);
+
+	/**
+	 * Paste transforms from the clipboard InBonesToCopy data into the InOutModifier.
+	 * 
+	 * @param InOutModifier				The skeleton modifier that provides the skeleton and the bones to which transforms are pasted.
+	 * @param InCandidateBoneNames		Bones where the transforms should be pasted, not necessarily considered
+	 * @param Flags						Flags to define how bone transforms should be pasted
+	 * @return							The bones that were affected by the paste action
+	 */
+	SKELETALMESHMODIFIERS_API TArray<FName> PasteBoneTransformsFromClipboard(
+		USkeletonModifier& InOutModifier,
+		TArray<FName> InCandidateBoneNames,
+		const EPasteBoneTransformsFromClipboardFlags Flags);
+		
+	/** DEPRECATED 5.8, instead use IsBoneClipboardValid and IsBoneTransformClipboardValid */
+	UE_DEPRECATED(5.8, "Instead use IsBoneClipboardValid and IsBoneTransformClipboardValid")
 	SKELETALMESHMODIFIERS_API bool IsClipboardValid();
+	
+	/**
+	 * Checks whether bone clipboard data is valid. 
+	 */
+	SKELETALMESHMODIFIERS_API bool IsBoneClipboardValid();
+
+	/**
+	 * Checks whether bone transform clipboard data is valid. 
+	 */
+	SKELETALMESHMODIFIERS_API bool IsBoneTransformClipboardValid();
+
 }
 
 USTRUCT()
@@ -80,6 +142,14 @@ struct FBoneClipboardData
 	FTransform Local = FTransform::Identity;
 };
 
+UENUM()
+enum class EBoneClipboardDataType : uint8
+{
+	Invalid,
+	Bones,
+	BoneTransforms
+};
+
 USTRUCT()
 struct FHierarchyClipboardData
 {
@@ -87,5 +157,7 @@ struct FHierarchyClipboardData
 	
 	UPROPERTY()
 	TArray<FBoneClipboardData> Bones;
+	
+	UPROPERTY()
+	EBoneClipboardDataType Type = EBoneClipboardDataType::Invalid;
 };
-
