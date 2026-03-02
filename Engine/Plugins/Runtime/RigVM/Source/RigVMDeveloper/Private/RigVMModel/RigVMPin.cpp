@@ -565,6 +565,22 @@ FRigVMGraphVariableDescription URigVMPin::GetInputVariableDescription() const
 	FRigVMGraphVariableDescription Description;
 	if (IsDefinedAsInputVariable())
 	{
+		const URigVMPin* PinToQueryGuid = this;
+		const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(GetNode());
+		if (!CollapseNode)
+		{
+			if (URigVMFunctionInterfaceNode* InterfaceNode = Cast<URigVMFunctionInterfaceNode>(GetNode()))
+			{
+				CollapseNode = InterfaceNode->FindReferencedNode();
+				PinToQueryGuid = InterfaceNode->FindReferencedPin(this);
+			}
+		}
+		
+		if (CollapseNode && PinToQueryGuid)
+		{
+			Description.Guid = CollapseNode->FindPinGuid(PinToQueryGuid);
+		}
+		
 		Description.Name = GetFName();
 		Description.CPPType = GetCPPType();
 		Description.CPPTypeObject = GetCPPTypeObject();
@@ -1912,7 +1928,7 @@ FRigVMExternalVariable URigVMPin::ToExternalVariable() const
 		VariableName = VariableName.Replace(TEXT("."), TEXT("_"));
 	}
 
-	ExternalVariable = RigVMTypeUtils::ExternalVariableFromCPPType(*VariableName, CPPType, GetCPPTypeObject(), false, false);
+	ExternalVariable = RigVMTypeUtils::ExternalVariableFromCPPType(FGuid(), *VariableName, CPPType, GetCPPTypeObject(), false, false);
 	
 	return ExternalVariable;
 }

@@ -75,7 +75,7 @@ struct FRigVMObjectVersion
 		// The VM stores a relative seek offset to be able to skip the registry during load
 		LocalizedRegistryWithRelativeSeekOffset,
 
-		// Function arguments can now represent an input variable (an external variable passed into a funciton)
+		// Function arguments can now represent an input variable (an external variable passed into a function)
 		FunctionArgumentCanRepresentInputVariable,
 
 		// Object archive is now storing the version container
@@ -86,6 +86,9 @@ struct FRigVMObjectVersion
 
 		// Introduction of callables to the rigvm bytecode
 		RigVMCallables,
+		
+		// Referencing variables through Guids
+		GuidForVariables,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

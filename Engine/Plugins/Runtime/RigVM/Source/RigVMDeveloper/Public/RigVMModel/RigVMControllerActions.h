@@ -811,11 +811,14 @@ struct FRigVMRenameVariableAction : public FRigVMBaseAction
 public:
 
 	FRigVMRenameVariableAction();
-	FRigVMRenameVariableAction(URigVMController* InController, const FName& InOldVariableName, const FName& InNewVariableName);
+	FRigVMRenameVariableAction(URigVMController* InController, const FGuid& InVariableGuid, const FName& InOldVariableName, const FName& InNewVariableName);
 	virtual ~FRigVMRenameVariableAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRenameVariableAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
+	
+	UPROPERTY()
+	FGuid VariableGuid;
 
 	UPROPERTY()
 	FString OldVariableName;

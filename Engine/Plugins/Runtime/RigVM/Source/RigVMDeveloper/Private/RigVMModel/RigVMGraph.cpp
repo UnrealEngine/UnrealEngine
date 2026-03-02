@@ -418,6 +418,13 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputArguments() const
 				continue;
 			}
 			FRigVMGraphVariableDescription Description;
+			if (const URigVMPin* ReferencedPin = EntryNode->FindReferencedPin(Pin))
+			{
+				if (const URigVMCollapseNode* CollapseNode = EntryNode->FindReferencedNode())
+				{
+					Description.Guid = CollapseNode->FindPinGuid(ReferencedPin);
+				}
+			}
 			Description.Name = Pin->GetFName();
 			Description.CPPType = Pin->GetCPPType();
 			Description.CPPTypeObject = Pin->GetCPPTypeObject();

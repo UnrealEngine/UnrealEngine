@@ -399,6 +399,7 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 		}
 
 		FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(
+			FGuid::NewGuid(),
 			FromPin->GetFName(),
 			ModelPin->GetCPPType(),
 			ModelPin->GetCPPTypeObject(),
@@ -2087,7 +2088,7 @@ UEdGraphPin* URigVMEdGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, cons
 				{
 					ensure(!Model->IsTopLevelGraph());
 
-					const FRigVMExternalVariable ExternalVar = RigVMTypeUtils::ExternalVariableFromPinType(InSourcePinName, InSourcePinType);
+					const FRigVMExternalVariable ExternalVar = RigVMTypeUtils::ExternalVariableFromPinType(FGuid(), InSourcePinName, InSourcePinType);
 					if (ExternalVar.IsValid(true /* allow null memory */))
 					{
 						if (URigVMController* Controller = RigBlueprint->GetController(Model))
@@ -2413,7 +2414,7 @@ bool URigVMEdGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode*
 
 bool URigVMEdGraphSchema::CanVariableBeDropped(UEdGraph* InGraph, FProperty* InVariableToDrop) const
 {
-	const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(InVariableToDrop, nullptr);
+	const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(FGuid(), InVariableToDrop, nullptr);
 	return ExternalVariable.IsValid(true /* allow nullptr */);
 }
 
@@ -2477,7 +2478,9 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, FProperty*
 		{
 			if (const URigVMPin* ModelPin = Graph->GetModel()->FindPin(InPin->GetName()))
 			{
-				const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(InVariableToDrop, nullptr);
+				URigVMController* Controller = Graph->GetController();
+				const FRigVMExternalVariable ExternalVariable = Controller->GetVariableByName(InVariableToDrop->GetFName());
+				ensure(ExternalVariable.GetProperty() == InVariableToDrop);
 				return RequestVariableDropOnPin(InGraph, ExternalVariable, InPin, FDeprecateSlateVector2D(InDropPosition), FDeprecateSlateVector2D(InScreenPosition));
 			}
 		}

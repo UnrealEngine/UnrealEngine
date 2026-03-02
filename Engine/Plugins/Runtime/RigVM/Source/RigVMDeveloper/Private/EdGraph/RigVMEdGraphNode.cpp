@@ -628,6 +628,7 @@ void URigVMEdGraphNode::SynchronizeGraphPinNameWithModelPin(const URigVMPin* InM
 				
 				GraphPin->PinName = *NewPinName;
 				GraphPin->PinFriendlyName = DisplayName;
+				GraphPin->bOrphanedPin = InModelPin->IsOrphanPin() ? 1 : 0;
 
 				PinPathToModelPin.Add(NewPinName, (URigVMPin*)InModelPin);
 				return true;

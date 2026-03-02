@@ -255,6 +255,7 @@ public:
 	UE_API URigVMGraph* GetModel(const FString& InNodePathOrName) const;
 	UE_API URigVMGraph* GetModel(const UObject* InEditorSideObject) const;
 	UE_API void RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostLoadHashing, bool& bIsCompiling);
+	UE_API void RefreshVariableNodes(const TArray<FRigVMExternalVariable> InPublicVariables);
 	UE_API const TArray<TObjectPtr<URigVMGraph>>& GetModels() const;
 	UE_API TArray<URigVMGraph*> GetAllModels(bool bIncludeFunctionLibrary, bool bRecursive) const;
 	UE_API TArray<URigVMGraph*> GetAllModelsLeavesFirst(bool bIncludeFunctionLibrary) const;

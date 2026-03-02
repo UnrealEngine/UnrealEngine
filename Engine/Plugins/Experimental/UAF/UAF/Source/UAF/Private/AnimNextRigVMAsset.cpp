@@ -142,7 +142,7 @@ TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFa
 			for(const FPropertyBagPropertyDesc& Desc : VariableDescs)
 			{
 				const FProperty* Property = Desc.CachedProperty;
-				FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Property, Container);
+				FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Desc.ID, Property, Container);
 				if(!ExternalVariable.IsValid())
 				{
 					UE_LOG(LogRigVM, Error, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetName(), *Property->GetName(), *Property->GetCPPType());

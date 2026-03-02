@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMCore/RigVMExternalVariable.h"
+
+#include "RigVMObjectVersion.h"
 #include "RigVMCore/RigVMRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMExternalVariable)
@@ -10,9 +12,10 @@
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 
-FRigVMExternalVariable FRigVMExternalVariable::Make(const FName& InName, const FEdGraphPinType& InPinType, bool bInPublic, bool bInReadonly)
+FRigVMExternalVariable FRigVMExternalVariable::Make(const FGuid InGuid, const FName& InName, const FEdGraphPinType& InPinType, bool bInPublic, bool bInReadonly)
 {
 	FRigVMExternalVariable ExternalVariable;
+	ExternalVariable.Guid = InGuid;
 	ExternalVariable.Name = InName;
 	ExternalVariable.bIsPublic = bInPublic;
 	ExternalVariable.bIsReadOnly = bInReadonly;
@@ -103,7 +106,7 @@ FRigVMExternalVariable FRigVMExternalVariable::Make(const FName& InName, const F
 
 #endif
 
-FRigVMExternalVariable FRigVMExternalVariable::Make(const FName& InName, const FString& InCPPTypePath, bool bInPublic, bool bInReadonly)
+FRigVMExternalVariable FRigVMExternalVariable::Make(const FGuid InGuid, const FName& InName, const FString& InCPPTypePath, bool bInPublic, bool bInReadonly)
 {
 	FString BaseCPPTypePath = InCPPTypePath;
 	if (RigVMTypeUtils::IsArrayType(InCPPTypePath))
@@ -112,10 +115,10 @@ FRigVMExternalVariable FRigVMExternalVariable::Make(const FName& InName, const F
 	}
 
 	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(BaseCPPTypePath);
-	return Make(InName, InCPPTypePath, CPPTypeObject, bInPublic, bInReadonly);
+	return Make(InGuid, InName, InCPPTypePath, CPPTypeObject, bInPublic, bInReadonly);
 }
 
-FRigVMExternalVariable FRigVMExternalVariable::Make(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, bool bInPublic, bool bInReadonly)
+FRigVMExternalVariable FRigVMExternalVariable::Make(const FGuid InGuid, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, bool bInPublic, bool bInReadonly)
 {
 	FRigVMExternalVariable Variable;
 	if (InCPPType.StartsWith(TEXT("TMap<")))
@@ -123,6 +126,7 @@ FRigVMExternalVariable FRigVMExternalVariable::Make(const FName& InName, const F
 		return Variable;
 	}
 	
+	Variable.Guid = InGuid;
 	Variable.Name = InName;
 	Variable.bIsPublic = bInPublic;
 	Variable.bIsReadOnly = bInReadonly;
@@ -153,7 +157,8 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromBPVariableDescription
 {
 	const bool bIsPublic = !((InVariableDescription.PropertyFlags & CPF_DisableEditOnInstance) == CPF_DisableEditOnInstance);
 	const bool bIsReadOnly = ((InVariableDescription.PropertyFlags & CPF_BlueprintReadOnly) == CPF_BlueprintReadOnly);
-	return ExternalVariableFromPinType(InVariableDescription.VarName, InVariableDescription.VarType, bIsPublic, bIsReadOnly);
+	FRigVMExternalVariable Variable =  ExternalVariableFromPinType(InVariableDescription.VarGuid, InVariableDescription.VarName, InVariableDescription.VarType, bIsPublic, bIsReadOnly);
+	return Variable;
 }
 
 FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromBPVariableDescription(const FBPVariableDescription& InVariableDescription, const UStruct* VariablesStruct, void* Container)
@@ -161,7 +166,7 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromBPVariableDescription
 	const bool bIsPublic = !((InVariableDescription.PropertyFlags & CPF_DisableEditOnInstance) == CPF_DisableEditOnInstance);
 	const bool bIsReadOnly = ((InVariableDescription.PropertyFlags & CPF_BlueprintReadOnly) == CPF_BlueprintReadOnly);
 	
-	FRigVMExternalVariable ExternalVariable = ExternalVariableFromPinType(InVariableDescription.VarName, InVariableDescription.VarType, bIsPublic, bIsReadOnly);
+	FRigVMExternalVariable ExternalVariable = ExternalVariableFromPinType(InVariableDescription.VarGuid, InVariableDescription.VarName, InVariableDescription.VarType, bIsPublic, bIsReadOnly);
 	
 	if (VariablesStruct)
 	{
@@ -179,19 +184,20 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromBPVariableDescription
 	return ExternalVariable;
 }
 
-FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromPinType(const FName& InName, const FEdGraphPinType& InPinType, bool bInPublic, bool bInReadonly)
+FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromPinType(const FGuid InGuid, const FName& InName, const FEdGraphPinType& InPinType, bool bInPublic, bool bInReadonly)
 {
-	return FRigVMExternalVariable::Make(InName, InPinType, bInPublic, bInReadonly);
+	return FRigVMExternalVariable::Make(InGuid, InName, InPinType, bInPublic, bInReadonly);
 }
 
-FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromCPPTypePath(const FName& InName, const FString& InCPPTypePath, bool bInPublic, bool bInReadonly)
+FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromCPPTypePath(const FGuid InGuid, const FName& InName, const FString& InCPPTypePath, bool bInPublic, bool bInReadonly)
 {
-	return FRigVMExternalVariable::Make(InName, InCPPTypePath, bInPublic, bInReadonly);
+	return FRigVMExternalVariable::Make(InGuid, InName, InCPPTypePath, bInPublic, bInReadonly);
 }
 
-FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromCPPType(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, bool bInPublic, bool bInReadonly)
+FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromCPPType(const FGuid InGuid, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, bool bInPublic, bool
+                                                                   bInReadonly)
 {
-	return FRigVMExternalVariable::Make(InName, InCPPType, InCPPTypeObject, bInPublic, bInReadonly);
+	return FRigVMExternalVariable::Make(InGuid, InName, InCPPType, InCPPTypeObject, bInPublic, bInReadonly);
 }
 
 #endif // WITH_EDITOR
@@ -219,6 +225,16 @@ RIGVM_API TArray<FRigVMExternalVariableDef> RigVMTypeUtils::GetExternalVariableD
 
 FArchive& operator<<(FArchive& Ar, FRigVMExternalVariableDef& Variable)
 {
+	Ar.UsingCustomVersion(FRigVMObjectVersion::GUID);
+	if (Ar.IsLoading() && Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::GuidForVariables)
+	{
+		Variable.Guid.Invalidate();
+	}
+	else
+	{
+		Ar << Variable.Guid;
+	}
+	
 	Ar << Variable.Name;
 	Ar << Variable.BaseCPPType;
 

@@ -180,6 +180,7 @@ struct FRigVMPinInfo
 	UE_API void CorrectExecuteTypeIndex();
 
 	int32 ParentIndex;
+	FGuid Guid;
 	FName Name;
 	ERigVMPinDirection Direction;
 	TRigVMTypeIndex TypeIndex;
@@ -407,18 +408,26 @@ public:
 	UE_API URigVMVariableNode* AddVariableNodeFromObjectPath(const FName& InVariableName, const FString& InCPPType, const FString& InCPPTypeObjectPath, bool bIsGetter, const FString& InDefaultValue, const FVector2D& InPosition = FVector2D::ZeroVector, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
 	// Refreshes the variable node with the new data
-	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	UFUNCTION(BlueprintCallable, Category = RigVMController, meta = (DeprecatedFunction, DeprecationMessage = "Use RefreshVariableNode that takes a FGuid"))
 	UE_API void RefreshVariableNode(const FName& InNodeName, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bSetupUndoRedo, bool bSetupOrphanPins = true);
+	
+	// Refreshes the variable node with the new data
+	UE_API void RefreshVariableNode(const FName& InNodeName, const FGuid& InVariableGuid, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bSetupUndoRedo, bool bSetupOrphanPins = true);
 
 	// Removes all nodes related to a given variable
-	UE_API void OnExternalVariableRemoved(const FName& InVarName, bool bSetupUndoRedo);
+	UE_API void OnExternalVariableRemoved(const FGuid& InVarGuid, bool bSetupUndoRedo);
 
 	// Renames the variable name in all relevant nodes
-	UE_API bool OnExternalVariableRenamed(const FName& InOldVarName, const FName& InNewVarName, bool bSetupUndoRedo);
+	UE_API bool OnExternalVariableRenamed(const FGuid& InVarGuid, const FName& InNewVarName, bool bSetupUndoRedo);
 
 	// Changes the data type of all nodes matching a given variable name
+	UE_DEPRECATED(5.8, "Use OnExternalVariableTypeChanged that receives the variable Guid")
 	UE_API void OnExternalVariableTypeChanged(const FName& InVarName, const FString& InCPPType, UObject* InCPPTypeObject, bool bSetupUndoRedo);
+	UE_API void OnExternalVariableTypeChanged(const FGuid& InVarGuid, const FString& InCPPType, UObject* InCPPTypeObject, bool bSetupUndoRedo);
+	UE_DEPRECATED(5.8, "Use OnExternalVariableTypeChangedFromObjectPath that receives the variable Guid")
 	UE_API void OnExternalVariableTypeChangedFromObjectPath(const FName& InVarName, const FString& InCPPType, const FString& InCPPTypeObjectPath, bool bSetupUndoRedo);
+	UE_API void OnExternalVariableTypeChangedFromObjectPath(const FGuid& InVarGuid, const FString& InCPPType, const FString& InCPPTypeObjectPath, bool bSetupUndoRedo);
+	
 
 	// Refreshes the variable node with the new data
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
@@ -826,6 +835,7 @@ public:
 	// This causes a VariableRenamed modified event.
 	UFUNCTION(BlueprintCallable, Category = RigVMController, meta=(DeprecatedFunction))
 	UE_API bool RenameVariable(const FName& InOldName, const FName& InNewName, bool bSetupUndoRedo = true);
+	UE_API bool RenameVariable(const FGuid& InGuid, const FName& InNewName, bool bSetupUndoRedo = true);
 
 	// Renames a parameter in the graph.
 	// This causes a ParameterRenamed modified event.
@@ -1450,6 +1460,7 @@ private:
 	UE_API bool ChangePinType(URigVMPin* InPin, const FString& InCPPType,UObject* InCPPTypeObject, bool bSetupUndoRedo, bool bSetupOrphanPins = true, bool bBreakLinks = true, bool bRemoveSubPins = true, bool bInitializeDefaultValue = true);
 	UE_API bool ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeIndex, bool bSetupUndoRedo, bool bSetupOrphanPins = true, bool bBreakLinks = true, bool bRemoveSubPins = true, bool bInitializeDefaultValue = true);
 
+	UE_API bool MarkPackageDirty(const UObject* InObjectToDirty) const;
 	UE_API bool RenameObject(UObject* InObjectToRename, const TCHAR* InNewName, UObject* InNewOuter = nullptr, ERenameFlags InFlags = REN_None) const;
 	UE_API void DestroyObject(UObject* InObjectToDestroy) const ;
 	static UE_API URigVMPin* MakeExecutePin(URigVMNode* InNode, const FName& InName);
@@ -1464,13 +1475,15 @@ private:
 	// they can get out of sync when the variable references a user defined struct
 	UE_API bool EnsureLocalVariableValidity();
 	
-	UE_API FRigVMExternalVariable GetVariableByName(const FName& InExternalVariableName, const bool bIncludeInputArguments = false) const;
 	UE_API TArray<FRigVMExternalVariable> GetAllVariables(const bool bIncludeInputArguments = false) const;
 
 	UE_API void RefreshFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, bool bSetupUndoRedo, bool bLoadIfNecessary);
 	UE_API void PropagateNotificationToFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, ERigVMGraphNotifType InNotifType, UObject* InSubject, bool bLoadIfNecessary);
 
 public:
+	
+	UE_API FRigVMExternalVariable GetVariableByName(const FName& InExternalVariableName, const bool bIncludeInputArguments = false) const;
+	UE_API FRigVMExternalVariable GetVariableByGuid(const FGuid& InExternalVariableGuid, const bool bIncludeInputArguments = false) const;
 
 	struct FLinkedPath
 	{
@@ -1574,6 +1587,7 @@ protected:
 	UE_API FRigVMClientPatchResult PatchPinDefaultValues();
 	UE_API FRigVMClientPatchResult PatchUserDefinedStructPinNames();
 	UE_API FRigVMClientPatchResult PatchLocalVariableTypes();
+	UE_API FRigVMClientPatchResult PatchPinGuidInCollapseNodes();
 	UE_API FRigVMClientPatchResult PatchExternalVariablesToArguments(bool bInSetupUndoRedo=false);
 
 	UE_API ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const;
@@ -1647,6 +1661,7 @@ private:
 	mutable FDelegateHandle ActionStackHandle;
 
 	bool bSuspendNotifications;
+	bool bSuspendMarkingPackageDirty;
 	bool bSuspendRefreshingFunctionReferences;
 	bool bReportWarningsAndErrors;
 	bool bIgnoreRerouteCompactnessChanges;

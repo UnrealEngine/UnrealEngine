@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "Misc/Guid.h"
 
 #include "RigVMVariableDescription.generated.h"
 
@@ -23,8 +24,16 @@ public:
 	// comparison operator
 	bool operator ==(const FRigVMGraphVariableDescription& Other) const
 	{
+		if (Guid.IsValid() && Other.Guid.IsValid())
+		{
+			return Guid == Other.Guid;
+		}
 		return Name == Other.Name;
 	}
+	
+	// The guid of the variable
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = RigVMGraphVariableDescription)
+	FGuid Guid;
 
 	// The name of the variable
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = RigVMGraphVariableDescription)

@@ -157,7 +157,7 @@ FLinearColor SRigVMUserDataPath::GetUserDataColor(const UNameSpacedUserData::FUs
 {
 	if (InUserData)
 	{
-		const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(InUserData->GetProperty(), nullptr);
+		const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(FGuid(), InUserData->GetProperty(), nullptr);
 		if(ExternalVariable.IsValid(true))
 		{
 			const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
@@ -199,7 +199,7 @@ void SRigVMUserDataPath::FillUserDataPathMenu(FMenuBuilder& InMenuBuilder, FStri
 
 		for(const UNameSpacedUserData::FUserData* UserData : UserDataArray)
 		{
-			const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(UserData->GetProperty(),nullptr);
+			const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(FGuid(), UserData->GetProperty(),nullptr);
 
 			FEdGraphPinType PinType;
 
@@ -296,7 +296,7 @@ void SRigVMUserDataPath::HandleSetUserDataPath(FString InUserDataPath)
 
 		if(const UNameSpacedUserData::FUserData* UserData = GetUserData())
 		{
-			const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(UserData->GetProperty(), nullptr);
+			const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(FGuid(), UserData->GetProperty(), nullptr);
 			if(ExternalVariable.IsValid(true))
 			{
 				const TRigVMTypeIndex ExpectedTypeIndex = FRigVMRegistry::Get().GetTypeIndexFromCPPType(ExternalVariable.GetExtendedCPPType().ToString()); 

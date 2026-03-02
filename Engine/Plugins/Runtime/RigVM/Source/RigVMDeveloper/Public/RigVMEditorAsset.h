@@ -198,6 +198,7 @@ public:
 
 	virtual void GetAllEdGraphs(TArray<UEdGraph*>& Graphs) const = 0;
 	virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const = 0;
+	UE_API virtual FRigVMGraphVariableDescription FindAssetVariableByGuid(const FGuid& InGuid) const;
 	virtual bool IsRegeneratingOnLoad() const = 0;
 
 	virtual FOnRigVMPreVariablesChanged& OnPreVariablesChanged() = 0;
@@ -657,9 +658,9 @@ protected:
 	FOnRigVMExternalVariablesChanged& OnExternalVariablesChanged() { return ExternalVariablesChangedEvent; }
 
 	UE_API virtual void OnVariableAdded(const FName& InVarName);
-	UE_API virtual void OnVariableRemoved(const FName& InVarName);
-	UE_API virtual void OnVariableRenamed(const FName& InOldVarName, const FName& InNewVarName);
-	UE_API virtual void OnVariableTypeChanged(const FName& InVarName, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType);
+	UE_API virtual void OnVariableRemoved(const FGuid& InVarGuid);
+	UE_API virtual void OnVariableRenamed(const FGuid& InVarGuid, const FName& InNewVarName);
+	UE_API virtual void OnVariableTypeChanged(const FGuid& InVarGuid, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType);
 
 	UE_API FName AddAssetVariableFromPinType(const FName& InName, const FEdGraphPinType& InType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = FString());
 	

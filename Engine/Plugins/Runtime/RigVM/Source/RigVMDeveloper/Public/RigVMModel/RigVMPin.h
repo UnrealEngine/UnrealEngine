@@ -675,6 +675,8 @@ private:
 	friend class URigVMLibraryNode;
 	friend class URigVMEdGraphNode;
 	friend struct FRigVMClient;
+	friend class SRigVMGraphNode;
+	friend struct FRigVMPinInfoArray;
 };
 
 class FRigVMPinDefaultValueImportErrorContext : public FOutputDevice

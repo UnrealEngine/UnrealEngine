@@ -357,6 +357,15 @@ void FRigVMClient::RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostL
 					TemplateNode->InvalidateCache();
 					TemplateNode->PostLoad();
 				}
+				
+				if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ModelNode))
+				{
+					if (!VariableNode->GetVariableGuid().IsValid())
+					{
+						FName VarName = VariableNode->GetVariableName();
+						Controller->RefreshVariableNode(VariableNode->GetFName(), VarName, VariableNode->GetCPPType(), VariableNode->GetCPPTypeObject(), false, false);
+					}
+				}
 			}
 		}
 
@@ -421,6 +430,30 @@ void FRigVMClient::RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostL
 		}
 #endif
 
+	}
+}
+
+void FRigVMClient::RefreshVariableNodes(const TArray<FRigVMExternalVariable> InPublicVariables)
+{
+	TArray<URigVMGraph*> AllModels = GetModels();
+	for(URigVMGraph* Model : AllModels)
+	{
+		URigVMController* Controller = GetOrCreateController(Model);
+		TGuardValue<bool> DirtyGuard(Controller->bSuspendMarkingPackageDirty, true);
+		for (URigVMNode* ModelNode : Model->GetNodes())
+		{
+			if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ModelNode))
+			{
+				for (const FRigVMExternalVariable& PublicVariable : InPublicVariables)
+				{
+					if (VariableNode->GetVariableGuid() == PublicVariable.GetGuid())
+					{
+						FRigVMTemplateArgumentType Type = FRigVMRegistry::Get().GetType(PublicVariable.GetTypeIndex());
+						Controller->RefreshVariableNode(VariableNode->GetFName(), PublicVariable.GetName(), Type.CPPType.ToString(), Type.CPPTypeObject, false, true);
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -1333,6 +1366,7 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 		TGuardValue<bool> GuardIsTransacting(Controller->bIsTransacting, true);
 		{
 			FRigVMDefaultValueTypeGuard DefaultValueTypeGuard(Controller, ERigVMPinDefaultValueType::KeepValueType);
+			Result.Merge(Controller->PatchPinGuidInCollapseNodes());
 			Result.Merge(Controller->PatchLocalVariableTypes());
 			Result.Merge(Controller->PatchRerouteNodesOnLoad());
 			Result.Merge(Controller->PatchUnitNodesOnLoad());

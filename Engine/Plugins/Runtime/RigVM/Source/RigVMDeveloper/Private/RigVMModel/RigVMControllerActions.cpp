@@ -1079,8 +1079,9 @@ FRigVMRenameVariableAction::FRigVMRenameVariableAction()
 {
 }
 
-FRigVMRenameVariableAction::FRigVMRenameVariableAction(URigVMController* InController, const FName& InOldVariableName, const FName& InNewVariableName)
+FRigVMRenameVariableAction::FRigVMRenameVariableAction(URigVMController* InController, const FGuid& InVariableGuid, const FName& InOldVariableName, const FName& InNewVariableName)
 : FRigVMBaseAction(InController)
+, VariableGuid(InVariableGuid)
 , OldVariableName(InOldVariableName.ToString())
 , NewVariableName(InNewVariableName.ToString())
 {
@@ -1092,7 +1093,7 @@ bool FRigVMRenameVariableAction::Undo()
 	{
 		return false;
 	}
-	return GetController()->OnExternalVariableRenamed(*NewVariableName, *OldVariableName, false);
+	return GetController()->OnExternalVariableRenamed(VariableGuid, *OldVariableName, false);
 }
 
 bool FRigVMRenameVariableAction::Redo()
@@ -1101,7 +1102,7 @@ bool FRigVMRenameVariableAction::Redo()
 	{
 		return false;
 	}
-	if(!GetController()->OnExternalVariableRenamed(*OldVariableName, *NewVariableName, false))
+	if(!GetController()->OnExternalVariableRenamed(VariableGuid, *NewVariableName, false))
 	{
 		return false;
 	}

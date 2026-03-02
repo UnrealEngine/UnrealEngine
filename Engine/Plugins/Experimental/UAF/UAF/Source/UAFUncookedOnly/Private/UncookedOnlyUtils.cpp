@@ -515,7 +515,8 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 		for (TFieldIterator<FProperty> It(ReferencedVariableStruct); It; ++It)
 		{
 			const FProperty* Property = *It;
-			const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Property, nullptr);
+			const FGuid Guid = IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Property->GetFName(), ReferencedVariableStruct);
+			const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Guid, Property, nullptr);
 			if (!Variable.IsValid(true))
 			{
 				UE_LOG(LogRigVM, Error, TEXT("%s: Property '%s' of type '%s' is not valid."), *ReferencedVariableStruct->GetName(), *Property->GetName(), *Property->GetCPPType());
@@ -551,7 +552,7 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 	TArray<FRigVMExternalVariable> AssetVariables;
 	EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([AssetName = EditorData->GetAssetName(), &AssetVariables, &VariableInfo](const UAnimNextVariableEntry* Entry)
 	{
-		const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Entry->GetVariableName(), Entry->GetType().ToString(), const_cast<UObject*>(Entry->GetType().GetValueTypeObject()), Entry->Access == EAnimNextExportAccessSpecifier::Public, false);
+		const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(FGuid(), Entry->GetVariableName(), Entry->GetType().ToString(), const_cast<UObject*>(Entry->GetType().GetValueTypeObject()), Entry->Access == EAnimNextExportAccessSpecifier::Public, false);
 		if (!Variable.IsValid(true))
 		{
 			UE_LOG(LogRigVM, Error, TEXT("%s: Property '%s' of type '%s' is not valid."), *AssetName, *Entry->GetName(), *Variable.GetExtendedCPPType().ToString());
@@ -572,7 +573,7 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 		for (const FAnimNextProgrammaticVariable& ProgrammaticVariable : GetVariableCompileContext.GetProgrammaticVariables())
 		{
 			VariableInfo.Add({ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType()});
-			AssetVariables.Add(FRigVMExternalVariable::Make(ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType().ToString(), const_cast<UObject*>(ProgrammaticVariable.GetType().GetValueTypeObject()), false, false));
+			AssetVariables.Add(FRigVMExternalVariable::Make(FGuid(), ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType().ToString(), const_cast<UObject*>(ProgrammaticVariable.GetType().GetValueTypeObject()), false, false));
 		}
 	}
 
@@ -2086,6 +2087,7 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 	const UUAFRigVMAsset* FindOuterAsset = Cast<UUAFRigVMAsset>(ReferenceToFind.GetObject());
 	const FAnimNextVariableReference ReferenceToReplaceWith(SoftReferenceToReplaceWith);
 	const UUAFRigVMAsset* ReplaceOuterAsset = Cast<UUAFRigVMAsset>(ReferenceToReplaceWith.GetObject());
+	const FGuid ReferenceGuid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(ReferenceToFind.GetName(), FindOuterAsset);
 
 	const bool bReplacingWithNone = ReferenceToReplaceWith.IsNone();
 
@@ -2183,19 +2185,19 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 		{
 			if (bReplacingWithNone)
 			{
-				Controller->OnExternalVariableRemoved(ReferenceToFind.GetName(), bSetupUndoRedo);
+				Controller->OnExternalVariableRemoved(ReferenceGuid, bSetupUndoRedo);
 			}
 			else
 			{
 				if (bVariableTypeChanged)
 				{
 					const FRigVMTemplateArgumentType NewRigVMType = ReplaceReferenceType.ToRigVMTemplateArgument();
-					Controller->OnExternalVariableTypeChanged(ReferenceToFind.GetName(), NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo);
+					Controller->OnExternalVariableTypeChanged(ReferenceGuid, NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo);
 				}
 
 				if (bVariableNameChanged)
 				{
-					Controller->OnExternalVariableRenamed(ReferenceToFind.GetName(), ReferenceToReplaceWith.GetName(), bSetupUndoRedo);
+					Controller->OnExternalVariableRenamed(ReferenceGuid, ReferenceToReplaceWith.GetName(), bSetupUndoRedo);
 				}
 			}
 		}
@@ -2274,12 +2276,12 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 								if (bVariableTypeChanged)
 								{
 									const FRigVMTemplateArgumentType NewRigVMType = ReplaceReferenceType.ToRigVMTemplateArgument();
-									Controller->OnExternalVariableTypeChanged(ReferenceToFind.GetName(), NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo);
+									Controller->OnExternalVariableTypeChanged(ReferenceGuid, NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo);
 								}
 
 								if (bVariableNameChanged)
 								{
-									Controller->OnExternalVariableRenamed(ReferenceToFind.GetName(), ReferenceToReplaceWith.GetName(), bSetupUndoRedo);
+									Controller->OnExternalVariableRenamed(ReferenceGuid, ReferenceToReplaceWith.GetName(), bSetupUndoRedo);
 								}
 							}
 						}

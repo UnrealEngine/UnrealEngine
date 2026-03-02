@@ -114,6 +114,11 @@ bool URigVMFunctionInterfaceNode::IsInterfacePinUsed(const FName& InInterfacePin
 	return false;
 }
 
+const URigVMCollapseNode* URigVMFunctionInterfaceNode::FindReferencedNode() const
+{
+	return Cast<URigVMCollapseNode>(GetGraph()->GetOuter());
+}
+
 const URigVMPin* URigVMFunctionInterfaceNode::FindReferencedPin(const URigVMPin* InPin) const
 {
 	return FindReferencedPin(InPin->GetSegmentPath(true));
@@ -121,7 +126,7 @@ const URigVMPin* URigVMFunctionInterfaceNode::FindReferencedPin(const URigVMPin*
 
 const URigVMPin* URigVMFunctionInterfaceNode::FindReferencedPin(const FString& InPinPath) const
 {
-	if(const URigVMCollapseNode* OuterNode = Cast<URigVMCollapseNode>(GetGraph()->GetOuter()))
+	if(const URigVMCollapseNode* OuterNode = FindReferencedNode())
 	{
 		return OuterNode->FindPin(InPinPath);
 	}

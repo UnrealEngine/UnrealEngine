@@ -80,8 +80,14 @@ public:
 
 	// Get the subtitle of the node
 	virtual FString GetNodeSubTitle() const override;
+	
+	// Get variable Guid
+	FGuid GetVariableGuid() const { return VariableGuid; }
 
 private:
+	
+	UPROPERTY()
+	FGuid VariableGuid;
 
 	static const inline TCHAR* VariableName = TEXT("Variable");
 	static const inline TCHAR* ValueName = TEXT("Value");

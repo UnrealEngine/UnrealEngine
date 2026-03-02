@@ -29,7 +29,8 @@ public:
 
 	bool operator == (const FRigVMExternalVariableDef& Other) const
 	{
-		return Name == Other.Name
+		return Guid == Other.Guid
+			&& Name == Other.Name
 			&& Property == Other.Property
 			&& BaseCPPType == Other.BaseCPPType
 			&& CPPTypeObject == Other.CPPTypeObject
@@ -45,6 +46,16 @@ public:
 			BaseCPPType.IsValid() &&
 			!BaseCPPType.IsNone();
 	}
+	
+	const FGuid& GetGuid() const
+	{
+		return Guid;
+	}
+	
+	// void SetGuid(const FGuid& InGuid)
+	// {
+	// 	Guid = InGuid;
+	// }
 
 	const FName& GetName() const
 	{
@@ -132,6 +143,7 @@ protected:
 
 	RIGVM_API void CheckCPPTypeIntegrity() const;
 	
+	FGuid Guid = FGuid();
 	FName Name = NAME_None;
 	const FProperty* Property =  nullptr;
 	FName BaseCPPType = NAME_None;
@@ -208,13 +220,14 @@ public:
 		return ((FRigVMExternalVariableDef)*this) == ((FRigVMExternalVariableDef)Other);  
 	}
 
-	static FRigVMExternalVariable Make(const FProperty* InProperty, void* InContainer, const FName& InOptionalName = NAME_None)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FProperty* InProperty, void* InContainer, const FName& InOptionalName = NAME_None)
 	{
 		check(InProperty);
 
 		const FProperty* Property = InProperty;
 
 		FRigVMExternalVariable ExternalVariable;
+		ExternalVariable.Guid = InGuid;
 		ExternalVariable.Name = InOptionalName.IsNone() ? InProperty->GetFName() : InOptionalName;
 		ExternalVariable.Property = Property;
 		ExternalVariable.bIsPublic = !InProperty->HasAllPropertyFlags(CPF_DisableEditOnInstance);
@@ -237,9 +250,10 @@ public:
 		return ExternalVariable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, bool& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, bool& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("bool");
 		Variable.CPPTypeObject = nullptr;
@@ -249,9 +263,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, TArray<bool>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<bool>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("bool");
 		Variable.CPPTypeObject = nullptr;
@@ -261,9 +276,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, int32& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, int32& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("int32");
 		Variable.CPPTypeObject = nullptr;
@@ -273,9 +289,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, TArray<int32>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<int32>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("int32");
 		Variable.CPPTypeObject = nullptr;
@@ -285,9 +302,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, uint8& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, uint8& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("uint8");
 		Variable.CPPTypeObject = nullptr;
@@ -297,9 +315,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, TArray<uint8>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<uint8>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("uint8");
 		Variable.CPPTypeObject = nullptr;
@@ -309,9 +328,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, float& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, float& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("float");
 		Variable.CPPTypeObject = nullptr;
@@ -321,9 +341,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, TArray<float>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<float>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("float");
 		Variable.CPPTypeObject = nullptr;
@@ -333,9 +354,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, double& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, double& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("double");
 		Variable.CPPTypeObject = nullptr;
@@ -345,9 +367,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, TArray<double>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<double>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("double");
 		Variable.CPPTypeObject = nullptr;
@@ -357,9 +380,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, FString& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, FString& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("FString");
 		Variable.CPPTypeObject = nullptr;
@@ -369,9 +393,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, TArray<FString>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<FString>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("FString");
 		Variable.CPPTypeObject = nullptr;
@@ -381,9 +406,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, FName& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, FName& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("FName");
 		Variable.CPPTypeObject = nullptr;
@@ -393,9 +419,10 @@ public:
 		return Variable;
 	}
 
-	static FRigVMExternalVariable Make(const FName& InName, TArray<FName>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<FName>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = TEXT("FName");
 		Variable.CPPTypeObject = nullptr;
@@ -409,9 +436,10 @@ public:
 		typename T,
 		typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
 	>
-	static FRigVMExternalVariable Make(const FName& InName, T& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, T& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = StaticEnum<T>()->GetFName();
 		Variable.CPPTypeObject = StaticEnum<T>();
@@ -425,9 +453,10 @@ public:
 		typename T,
 		typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
 	>
-	static FRigVMExternalVariable Make(const FName& InName, TArray<T>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<T>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = StaticEnum<T>()->GetFName();
 		Variable.CPPTypeObject = StaticEnum<T>();
@@ -441,9 +470,10 @@ public:
 		typename T,
 		typename TEnableIf<TRigVMIsBaseStructure<T>::Value, T>::Type* = nullptr
 	>
-	static FRigVMExternalVariable Make(const FName& InName, T& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, T& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = *RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<T>::Get());
 		Variable.CPPTypeObject = TBaseStructure<T>::Get();
@@ -457,9 +487,10 @@ public:
 		typename T,
 		typename TEnableIf<TRigVMIsBaseStructure<T>::Value, T>::Type* = nullptr
 	>
-	static FRigVMExternalVariable Make(const FName& InName, TArray<T>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<T>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = *RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<T>::Get());
 		Variable.CPPTypeObject = TBaseStructure<T>::Get();
@@ -473,9 +504,10 @@ public:
 		typename T,
 		typename TEnableIf<TModels_V<CRigVMUStruct, T>>::Type * = nullptr
 	>
-	static FRigVMExternalVariable Make(const FName& InName, T& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, T& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = *RigVMTypeUtils::GetUniqueStructTypeName(T::StaticStruct());
 		Variable.CPPTypeObject = T::StaticStruct();
@@ -489,9 +521,10 @@ public:
 		typename T,
 		typename TEnableIf<TModels_V<CRigVMUStruct, T>>::Type * = nullptr
 	>
-	static FRigVMExternalVariable Make(const FName& InName, TArray<T>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<T>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = *RigVMTypeUtils::GetUniqueStructTypeName(T::StaticStruct());
 		Variable.CPPTypeObject = T::StaticStruct();
@@ -505,9 +538,10 @@ public:
 		typename T,
 		typename TEnableIf<TModels_V<CRigVMUClass, T>>::Type * = nullptr
 	>
-	static FRigVMExternalVariable Make(const FName& InName, T& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, T& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = *T::StaticClass()->GetStructCPPName();
 		Variable.CPPTypeObject = T::StaticClass();
@@ -521,9 +555,10 @@ public:
 		typename T,
 		typename TEnableIf<TModels_V<CRigVMUClass, T>>::Type * = nullptr
 	>
-	static FRigVMExternalVariable Make(const FName& InName, TArray<T>& InValue)
+	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<T>& InValue)
 	{
 		FRigVMExternalVariable Variable;
+		Variable.Guid = InGuid;
 		Variable.Name = InName;
 		Variable.BaseCPPType = *T::StaticClass()->GetStructCPPName();
 		Variable.CPPTypeObject = T::StaticClass();
@@ -613,13 +648,13 @@ public:
 
 #if WITH_EDITOR
 
-	RIGVM_API static FRigVMExternalVariable Make(const FName& InName, const FEdGraphPinType& InPinType, bool bInPublic = false, bool bInReadonly = false);
+	RIGVM_API static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, const FEdGraphPinType& InPinType, bool bInPublic = false, bool bInReadonly = false);
 
 #endif
 	
-	RIGVM_API static FRigVMExternalVariable Make(const FName& InName, const FString& InCPPTypePath, bool bInPublic = false, bool bInReadonly = false);
+	RIGVM_API static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, const FString& InCPPTypePath, bool bInPublic = false, bool bInReadonly = false);
 
-	RIGVM_API static FRigVMExternalVariable Make(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, bool bInPublic = false, bool bInReadonly = false);
+	RIGVM_API static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, bool bInPublic = false, bool bInReadonly = false);
 
 private:
 	
@@ -635,11 +670,11 @@ namespace RigVMTypeUtils
 
 	RIGVM_API FRigVMExternalVariable ExternalVariableFromBPVariableDescription(const FBPVariableDescription& InVariableDescription, const UStruct* VariablesStruct, void* Container);
 
-	RIGVM_API FRigVMExternalVariable ExternalVariableFromPinType(const FName& InName, const FEdGraphPinType& InPinType, bool bInPublic = false, bool bInReadonly = false);
+	RIGVM_API FRigVMExternalVariable ExternalVariableFromPinType(const FGuid InGuid, const FName& InName, const FEdGraphPinType& InPinType, bool bInPublic = false, bool bInReadonly = false);
 
-	RIGVM_API FRigVMExternalVariable ExternalVariableFromCPPTypePath(const FName& InName, const FString& InCPPTypePath, bool bInPublic = false, bool bInReadonly = false);
+	RIGVM_API FRigVMExternalVariable ExternalVariableFromCPPTypePath(const FGuid InGuid, const FName& InName, const FString& InCPPTypePath, bool bInPublic = false, bool bInReadonly = false);
 
-	RIGVM_API FRigVMExternalVariable ExternalVariableFromCPPType(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, bool bInPublic = false, bool bInReadonly = false);
+	RIGVM_API FRigVMExternalVariable ExternalVariableFromCPPType(const FGuid InGuid, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, bool bInPublic = false, bool bInReadonly = false);
 #endif // WITH_EDITOR
 
 	RIGVM_API TArray<FRigVMExternalVariableDef> GetExternalVariableDefs(const TArray<FRigVMExternalVariable>& ExternalVariables);

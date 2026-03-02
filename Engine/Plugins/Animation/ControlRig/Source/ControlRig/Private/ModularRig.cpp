@@ -1098,9 +1098,10 @@ bool UModularRig::SetModuleVariableBindings(const FName& InModuleName, const TMa
 			FRigVMExternalVariable SourceVariable;
 			if (SourceModuleName.IsEmpty())
 			{
-				if (const FProperty* Property = GetClass()->FindPropertyByName(*SourceVariableName))
+				const FRigVMExternalVariable Variable = GetVariableByName(*SourceVariableName);
+				if (const FProperty* Property = Variable.GetProperty())
 				{
-					SourceVariable = FRigVMExternalVariable::Make(Property, (UObject*)this);
+					SourceVariable = FRigVMExternalVariable::Make(Variable.GetGuid(), Property, (UObject*)this);
 				}
 			}
 			else if(const FRigModuleInstance* SourceModule = FindModule(*SourceModuleName))

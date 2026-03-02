@@ -61,7 +61,7 @@ public:
 	// Returns nullptr external variable matching this description
 	FRigVMExternalVariable ToExternalVariable() const
 	{
-		return FRigVMExternalVariable::Make(Name, CPPType, CPPTypeObject, false, false);
+		return FRigVMExternalVariable::Make(FGuid(), Name, CPPType, CPPTypeObject, false, false);
 	}
 };
 

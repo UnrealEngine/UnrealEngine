@@ -271,12 +271,6 @@ FRigVMPropertyBag::FRigVMPropertyBag()
 {
 }
 
-FRigVMPropertyBag::FRigVMPropertyBag(const TArray<FRigVMPropertyDescription>& InPropertyDescriptions)
-	: FInstancedPropertyBag()
-{
-	AddProperties(InPropertyDescriptions);
-}
-
 bool FRigVMPropertyBag::Serialize(FArchive& Ar)
 {
 	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, TEXT("FRigVMPropertyBag"));
@@ -398,7 +392,7 @@ void FRigVMPropertyBag::AddProperties(const TArray<FRigVMPropertyDescription>& I
 			UE_LOG(LogRigVM, Error, TEXT("Detected duplicated name in the generated properties : [%s]"), *RigVMDescriptor.Name.ToString());
 		}
 
-		const FPropertyBagPropertyDesc& PropertyBagDescriptor = GetPropertyBagDescriptor(RigVMDescriptor);
+		const FPropertyBagPropertyDesc& PropertyBagDescriptor = GeneratePropertyBagDescriptor(RigVMDescriptor, !RigVMDescriptor.Guid.IsValid());
 		if (PropertyBagDescriptor.ValueType != EPropertyBagPropertyType::None)
 		{
 			BagDescriptors.Add(PropertyBagDescriptor);
@@ -734,12 +728,6 @@ void FRigVMPropertyBag::SetDefaultValuesOnTailProperties(const TArray<FRigVMProp
 }
 //****************************************************************************
 
-FPropertyBagPropertyDesc FRigVMPropertyBag::GetPropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor)
-{
-	FPropertyBagPropertyDesc Result = GeneratePropertyBagDescriptor(RigVMDescriptor);
-	return Result;
-}
-
 /*static*/ FPropertyBagPropertyDesc FRigVMPropertyBag::GeneratePropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor, bool bComputeID)
 {
 	FPropertyBagPropertyDesc Result;
@@ -788,6 +776,10 @@ FPropertyBagPropertyDesc FRigVMPropertyBag::GetPropertyBagDescriptor(const FRigV
 		
 			FBlake3Hash Hash = Builder.Finalize();
 			Result.ID = FGuid::NewGuidFromHash(Hash);
+		}
+		else
+		{
+			Result.ID = RigVMDescriptor.Guid;
 		}
 	}
 

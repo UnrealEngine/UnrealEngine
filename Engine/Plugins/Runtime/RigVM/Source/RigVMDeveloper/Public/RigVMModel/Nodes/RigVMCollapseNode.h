@@ -35,6 +35,7 @@ public:
 
 	UE_API FString GetEditorSubGraphName() const;
 
+	UE_API FGuid FindPinGuid(const URigVMPin* InPin) const;
 private:
 
 	UPROPERTY()
@@ -48,6 +49,9 @@ private:
 
 	UPROPERTY()
 	FString NodeDescription;
+	
+	UPROPERTY()
+	TMap<FName, FGuid> PinNameToGuid;
 
 	friend class URigVMController;
 	friend class FRigVMMinimalEnvironment;

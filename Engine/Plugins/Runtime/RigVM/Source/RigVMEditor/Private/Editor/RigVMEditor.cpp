@@ -3822,7 +3822,8 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 	URigVMController* Controller = GetFocusedController();
 	check(Controller);
 
-	FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(InVariableToDrop, nullptr);
+	FRigVMExternalVariable ExternalVariable = Controller->GetVariableByName(InVariableToDrop->GetFName());
+	ensure(ExternalVariable.GetProperty() == InVariableToDrop);
 	if (!ExternalVariable.IsValid(true /* allow null ptr */))
 	{
 		return;

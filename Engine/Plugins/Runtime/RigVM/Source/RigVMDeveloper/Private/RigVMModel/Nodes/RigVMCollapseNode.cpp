@@ -51,3 +51,12 @@ FString URigVMCollapseNode::GetEditorSubGraphName() const
 {
 	return FString::Printf(TEXT("%s_SubGraph"), *GetName());
 }
+
+FGuid URigVMCollapseNode::FindPinGuid(const URigVMPin* InPin) const
+{
+	if (const FGuid* Guid = PinNameToGuid.Find(InPin->GetFName()))
+	{
+		return *Guid;
+	}
+	return FGuid();
+}

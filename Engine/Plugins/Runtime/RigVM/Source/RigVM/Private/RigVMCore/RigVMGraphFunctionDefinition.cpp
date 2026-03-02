@@ -250,7 +250,7 @@ FRigVMExternalVariable FRigVMGraphFunctionArgument::ToExternalVariable() const
 	{
 		TypeObject = CPPTypeObject.Get();
 	}
-	return FRigVMExternalVariable::Make(Name, CPPType.ToString(), TypeObject, true, false);
+	return FRigVMExternalVariable::Make(FGuid(), Name, CPPType.ToString(), TypeObject, true, false);
 }
 
 FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)

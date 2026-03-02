@@ -458,11 +458,20 @@ uint8* URigVMHost::GetVariablesMemory()
 	return (uint8*) this;
 }
 
+FRigVMExternalVariable URigVMHost::GetVariableByName(const FName& InVariableName) const
+{
+	if (const FProperty* Property = GetVariableProperty(InVariableName))
+	{
+		return FRigVMExternalVariable::Make(GetVariableGuid(InVariableName), Property, const_cast<URigVMHost*>(this)->GetVariablesMemory());
+	}
+	return FRigVMExternalVariable();
+}
+
 FRigVMExternalVariable URigVMHost::GetPublicVariableByName(const FName& InVariableName) const
 {
 	if (const FProperty* Property = GetPublicVariableProperty(InVariableName))
 	{
-		return FRigVMExternalVariable::Make(Property, const_cast<URigVMHost*>(this)->GetVariablesMemory());
+		return FRigVMExternalVariable::Make(GetVariableGuid(InVariableName), Property, const_cast<URigVMHost*>(this)->GetVariablesMemory());
 	}
 	return FRigVMExternalVariable();
 }
@@ -1383,7 +1392,8 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 				continue;
 			}
 
-			FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Property, (UObject*)this);
+			const FGuid Guid = Cast<UBlueprintGeneratedClass>(GetClass())->FindBlueprintPropertyGuidFromName(Property->GetFName());
+			FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Guid, Property, (UObject*)this);
 			if(!ExternalVariable.IsValid())
 			{
 				UE_LOG(LogRigVM, Warning, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetClass()->GetName(), *Property->GetName(), *Property->GetCPPType());

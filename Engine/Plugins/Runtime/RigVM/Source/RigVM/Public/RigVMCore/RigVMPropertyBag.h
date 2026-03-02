@@ -30,6 +30,9 @@ struct FRigVMPropertyDescription
 	
 public:
 	
+	// The guid of the property to create
+	FGuid Guid;
+	
 	// The name of the property to create
 	FName Name;
 
@@ -109,7 +112,6 @@ struct FRigVMPropertyBag : public FInstancedPropertyBag
 	GENERATED_BODY()
 
 	UE_API FRigVMPropertyBag();
-	UE_API FRigVMPropertyBag(const TArray<FRigVMPropertyDescription>& InPropertyDescriptions);
 
 	UE_API bool Serialize(FArchive& Ar);
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
@@ -347,7 +349,6 @@ struct FRigVMPropertyBag : public FInstancedPropertyBag
 
 
 	// Helper function to generate a property bag desc from a FRigVMPropertyDescription
-	UE_API FPropertyBagPropertyDesc GetPropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor);
 	static UE_API FPropertyBagPropertyDesc GeneratePropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor, bool bComputeId = true);
 
 protected:

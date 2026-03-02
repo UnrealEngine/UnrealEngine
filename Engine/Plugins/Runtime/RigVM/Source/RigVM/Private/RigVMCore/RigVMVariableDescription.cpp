@@ -34,14 +34,16 @@ FRigVMExternalVariable RigVMVariableUtils::ExternalVariableFromRigVMVariableDesc
 		{
 			CPPTypeName = RigVMTypeUtils::ArrayTypeFromBaseType(CPPTypeName);
 		}
-	}	
-	
-	return FRigVMExternalVariable::Make(
+	}
+
+	FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(
+		InVariableDescription.Guid,
 		InVariableDescription.Name,
 		CPPTypeName,
 		InVariableDescription.CPPTypeObject,
 		InVariableDescription.bPublic,
 		false);
+	return Variable;
 }
 
 FRigVMGraphVariableDescription RigVMVariableUtils::VariableDescriptionFromPropertyDesc(const FPropertyBagPropertyDesc& InPropertyDesc)
@@ -126,6 +128,7 @@ FRigVMGraphVariableDescription RigVMVariableUtils::VariableDescriptionFromProper
 	{
 		Variable.bPublic = true;
 	}
+	Variable.Guid = InPropertyDesc.ID;
 	return Variable;
 }
 
@@ -153,9 +156,10 @@ FRigVMPropertyDescription RigVMVariableUtils::PropertyDescriptionFromVariableDes
 	{
 		MetaData.Add(FBlueprintMetadata::MD_Private, TEXT("true"));
 	}
-	return FRigVMPropertyDescription(InVariable.Name, InVariable.CPPType, InVariable.CPPTypeObject, InVariable.DefaultValue, PropertyFlags, MetaData, bAllowSpacesInName);
+	FRigVMPropertyDescription Result(InVariable.Name, InVariable.CPPType, InVariable.CPPTypeObject, InVariable.DefaultValue, PropertyFlags, MetaData, bAllowSpacesInName);
 #else
-	return FRigVMPropertyDescription(InVariable.Name, InVariable.CPPType, InVariable.CPPTypeObject, InVariable.DefaultValue, PropertyFlags, bAllowSpacesInName);
+	FRigVMPropertyDescription Result(InVariable.Name, InVariable.CPPType, InVariable.CPPTypeObject, InVariable.DefaultValue, PropertyFlags, bAllowSpacesInName);
 #endif
-	
+	Result.Guid = InVariable.Guid;
+	return Result;
 }

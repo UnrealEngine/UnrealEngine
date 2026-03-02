@@ -188,7 +188,7 @@ bool SRigVMGraphVariableBinding::OnCanBindProperty(FProperty* InProperty) const
 
 	if (InProperty)
 	{
-		const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(InProperty, nullptr);
+		const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(FGuid(), InProperty, nullptr);
 		if(ModelPins.Num() > 0)
 		{
 			return ModelPins[0]->CanBeBoundToVariable(ExternalVariable);

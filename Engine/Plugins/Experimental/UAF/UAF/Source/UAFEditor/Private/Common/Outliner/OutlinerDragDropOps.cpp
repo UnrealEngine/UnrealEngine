@@ -77,7 +77,7 @@ FReply FVariableDragDropOp::DroppedOnPin(const FVector2f& ScreenPosition, const 
     						uint8* Container = const_cast<uint8*>(Variable->GetPropertyBag().GetValue().GetMemory());
     						for(const FPropertyBagPropertyDesc& Desc : VariableDescs)
     						{
-    							FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Desc.CachedProperty, Container);
+    							FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Desc.ID, Desc.CachedProperty, Container);
     							if(!ExternalVariable.IsValid())
     							{
     								continue;
@@ -91,7 +91,7 @@ FReply FVariableDragDropOp::DroppedOnPin(const FVector2f& ScreenPosition, const 
     			}
     			else if (const FProperty* Property = VariablesItem->PropertyPath.Get())
     			{
-    				CreatedExternalVariable = FRigVMExternalVariable::Make(Property, nullptr);
+    				CreatedExternalVariable = FRigVMExternalVariable::Make(FGuid(), Property, nullptr);
     			}
     		}
     		

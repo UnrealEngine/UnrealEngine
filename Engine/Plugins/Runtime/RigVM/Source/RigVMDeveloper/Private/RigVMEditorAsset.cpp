@@ -246,6 +246,19 @@ void IRigVMEditorAssetInterface::RequestClientHostRigVMInit()
 	}
 }
 
+FRigVMGraphVariableDescription IRigVMEditorAssetInterface::FindAssetVariableByGuid(const FGuid& InGuid) const
+{
+	const TArray<FRigVMGraphVariableDescription> Variables = GetAssetVariables();
+	for (const FRigVMGraphVariableDescription& Variable : Variables)
+	{
+		if (Variable.Guid == InGuid)
+		{
+			return Variable;
+		}
+	}
+	return FRigVMGraphVariableDescription();
+}
+
 void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMClient* InClient) const
 {
 	check(InClient);
@@ -4001,7 +4014,7 @@ void IRigVMEditorAssetInterface::OnVariableAdded(const FName& InVarName)
 	BroadcastExternalVariablesChangedEvent();
 }
 
-void IRigVMEditorAssetInterface::OnVariableRemoved(const FName& InVarName)
+void IRigVMEditorAssetInterface::OnVariableRemoved(const FGuid& InVarGuid)
 {
 	TArray<URigVMGraph*> AllGraphs = GetAllModels();
 	for (URigVMGraph* Graph : AllGraphs)
@@ -4013,18 +4026,20 @@ void IRigVMEditorAssetInterface::OnVariableRemoved(const FName& InVarName)
 #else
 			const bool bSetupUndoRedo = false;
 #endif
-			Controller->OnExternalVariableRemoved(InVarName, bSetupUndoRedo);
+			Controller->OnExternalVariableRemoved(InVarGuid, bSetupUndoRedo);
 		}
 	}
+	
+	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
 
 	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
 		FString::Printf(TEXT("asset.remove_member_variable('%s')"),
-			*InVarName.ToString()));
+			*Variable.Name.ToString()));
 	
 	BroadcastExternalVariablesChangedEvent();
 }
 
-void IRigVMEditorAssetInterface::OnVariableRenamed(const FName& InOldVarName, const FName& InNewVarName)
+void IRigVMEditorAssetInterface::OnVariableRenamed(const FGuid& InVarGuid, const FName& InNewVarName)
 {
 	TArray<URigVMGraph*> AllGraphs = GetAllModels();
 	for (URigVMGraph* Graph : AllGraphs)
@@ -4036,19 +4051,20 @@ void IRigVMEditorAssetInterface::OnVariableRenamed(const FName& InOldVarName, co
 #else
 			const bool bSetupUndoRedo = false;
 #endif
-			Controller->OnExternalVariableRenamed(InOldVarName, InNewVarName, bSetupUndoRedo);
+			Controller->OnExternalVariableRenamed(InVarGuid, InNewVarName, bSetupUndoRedo);
 		}
 	}
 
+	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
 	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
 		FString::Printf(TEXT("asset.rename_member_variable('%s', '%s')"),
-			*InOldVarName.ToString(),
+			*Variable.Name.ToString(),
 			*InNewVarName.ToString()));
 	
 	BroadcastExternalVariablesChangedEvent();
 }
 
-void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FName& InVarName, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType)
+void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FGuid& InVarGuid, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType)
 {
 	FString CPPType;
 	UObject* CPPTypeObject = nullptr;
@@ -4067,11 +4083,11 @@ void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FName& InVarName, F
 
 			if (!CPPType.IsEmpty())
 			{
-				Controller->OnExternalVariableTypeChanged(InVarName, CPPType, CPPTypeObject, bSetupUndoRedo);
+				Controller->OnExternalVariableTypeChanged(InVarGuid, CPPType, CPPTypeObject, bSetupUndoRedo);
 			}
 			else
 			{
-				Controller->OnExternalVariableRemoved(InVarName, bSetupUndoRedo);
+				Controller->OnExternalVariableRemoved(InVarGuid, bSetupUndoRedo);
 			}
 		}
 	}
@@ -4080,7 +4096,7 @@ void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FName& InVarName, F
 	{
 		for (auto Var : GetAssetVariables())
 		{
-			if (Var.Name == InVarName)
+			if (Var.Guid == InVarGuid)
 			{
 				CPPType = ScriptStruct->GetName();
 			}
@@ -4090,7 +4106,7 @@ void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FName& InVarName, F
 	{
 		for (auto Var : GetAssetVariables())
 		{
-			if (Var.Name == InVarName)
+			if (Var.Guid == InVarGuid)
 			{
 				CPPType = Enum->GetName();
 			}
@@ -4099,10 +4115,12 @@ void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FName& InVarName, F
 
 	// register the type in the registry
 	FRigVMRegistry::Get().FindOrAddType(FRigVMTemplateArgumentType(*CPPType, CPPTypeObject));
+	
+	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
 
 	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
 		FString::Printf(TEXT("asset.change_member_variable_type('%s', '%s')"),
-		*InVarName.ToString(),
+		*Variable.Name.ToString(),
 		*CPPType));
 
 	BroadcastExternalVariablesChangedEvent();
@@ -4615,7 +4633,7 @@ FName URigVMEditorAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariabl
 
 FName URigVMEditorAsset::AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
-	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(InName, InCPPType, bIsPublic, bIsReadOnly);
+	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(FGuid::NewGuid(), InName, InCPPType, bIsPublic, bIsReadOnly);
 	FName Result = AddHostMemberVariableFromExternal(Variable, InDefaultValue);
 	return Result;
 }
@@ -4624,9 +4642,10 @@ bool URigVMEditorAsset::RemoveMemberVariable(const FName& InName)
 {
 	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
 	{
+		const FRigVMGraphVariableDescription Variable = RuntimeAsset->FindAssetVariable(InName);
 		if (RuntimeAsset->RemoveMemberVariable(InName))
 		{
-			OnVariableRemoved(InName);
+			OnVariableRemoved(Variable.Guid);
 			return true;
 		}
 	}
@@ -4637,11 +4656,17 @@ bool URigVMEditorAsset::BulkRemoveMemberVariables(const TArray<FName>& InNames)
 {
 	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
 	{
+		TMap<FName, FGuid> NameToGuid;
+		for (const FName& Name : InNames)
+		{
+			const FRigVMGraphVariableDescription Variable = RuntimeAsset->FindAssetVariable(Name);
+			NameToGuid.Add(Name, Variable.Guid);
+		}
 		if (RuntimeAsset->BulkRemoveMemberVariables(InNames))
 		{
 			for (const FName& Name : InNames)
 			{
-				OnVariableRemoved(Name);
+				OnVariableRemoved(NameToGuid.FindChecked(Name));
 			}
 			return true;
 		}
@@ -4655,7 +4680,8 @@ bool URigVMEditorAsset::RenameMemberVariable(const FName& InOldName, const FName
 	{
 		if (RuntimeAsset->RenameMemberVariable(InOldName, InNewName))
 		{
-			OnVariableRenamed(InOldName, InNewName);
+			const FRigVMGraphVariableDescription Variable = RuntimeAsset->FindAssetVariable(InNewName);
+			OnVariableRenamed(Variable.Guid, InNewName);
 			return true;
 		}
 	}
@@ -4685,7 +4711,7 @@ bool URigVMEditorAsset::ChangeMemberVariableType(const FName& InName, const FStr
 		{
 			FRigVMGraphVariableDescription NewVariable = RuntimeAsset->FindAssetVariable(InName);
 			FEdGraphPinType NewPinType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(NewVariable);
-			OnVariableTypeChanged(InName, OldPinType, NewPinType);
+			OnVariableTypeChanged(OldVariable.Guid, OldPinType, NewPinType);
 			return true;
 		}
 	}

@@ -151,6 +151,9 @@ public:
 	/** The memory where the variables are stored (for the BP-based host, the memory is this, for the BP-independent, it would be the raw ptr of the property bag) */
 	UE_API uint8* GetVariablesMemory();
 
+	/** Returns a variable given its name */
+	UE_API FRigVMExternalVariable GetVariableByName(const FName& InVariableName) const;
+	
 	/** Returns a public variable given its name */
 	UE_API FRigVMExternalVariable GetPublicVariableByName(const FName& InVariableName) const;
 
@@ -500,6 +503,20 @@ protected:
 			}
 		}
 		return nullptr;
+	}
+	
+	FGuid GetVariableGuid(const FName& InVariableName) const
+	{
+		const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
+		const FRigVMExternalVariable* Found = ExternalVariables.FindByPredicate([InVariableName](const FRigVMExternalVariable& Variable)
+			{
+				return InVariableName == Variable.GetName();
+			});
+		if (Found)
+		{
+			return Found->GetGuid();
+		}
+		return FGuid();
 	}
 	
 public:

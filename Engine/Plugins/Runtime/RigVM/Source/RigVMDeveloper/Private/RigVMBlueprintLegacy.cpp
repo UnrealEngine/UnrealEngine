@@ -55,7 +55,7 @@ FEdGraphPinType FRigVMOldPublicFunctionArg::GetPinType() const
 	{
 		CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(CPPTypeObjectPath.ToString());
 	}
-	FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Name, CPPType.ToString(), CPPTypeObject, false, false);
+	FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(FGuid(), Name, CPPType.ToString(), CPPTypeObject, false, false);
 	return RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 }
 
@@ -1136,7 +1136,7 @@ TArray<FString> URigVMBlueprint::GeneratePythonContextCommands(const FString InN
 
 FName URigVMBlueprint::AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
-	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(InName, InCPPType, bIsPublic, bIsReadOnly);
+	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(FGuid::NewGuid(), InName, InCPPType, bIsPublic, bIsReadOnly);
 	FName Result = AddHostMemberVariableFromExternal(Variable, InDefaultValue);
 	if (!Result.IsNone())
 	{
@@ -1212,7 +1212,7 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FStrin
 	}
 
 	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(BaseCPPType);
-	const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(InName, InCPPType, CPPTypeObject, bIsPublic, bIsReadOnly);
+	const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(FGuid(), InName, InCPPType, CPPTypeObject, bIsPublic, bIsReadOnly);
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 	if (!PinType.PinCategory.IsValid())
 	{
@@ -1267,12 +1267,12 @@ FName URigVMBlueprint::FindHostMemberVariableUniqueName(TSharedPtr<FKismetNameVa
 	return *KismetName;
 }
 
-int32 URigVMBlueprint::AddHostMemberVariable(URigVMBlueprint* InBlueprint, const FName& InVarName, FEdGraphPinType InVarType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
+int32 URigVMBlueprint::AddHostMemberVariable(URigVMBlueprint* InBlueprint, const FGuid InVarGuid, const FName& InVarName, FEdGraphPinType InVarType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
 	FBPVariableDescription NewVar;
 
 	NewVar.VarName = InVarName;
-	NewVar.VarGuid = FGuid::NewGuid();
+	NewVar.VarGuid = InVarGuid;
 	NewVar.FriendlyName = FName::NameToDisplayString(InVarName.ToString(), (InVarType.PinCategory == UEdGraphSchema_K2::PC_Boolean) ? true : false);
 	NewVar.VarType = InVarType;
 
@@ -1317,7 +1317,7 @@ FName URigVMBlueprint::AddHostMemberVariableFromExternal(FRigVMExternalVariable 
 
 	TSharedPtr<FKismetNameValidator> NameValidator = MakeShareable(new FKismetNameValidator(this, NAME_None, nullptr));
 	FName VarName = FindHostMemberVariableUniqueName(NameValidator, InVariableToCreate.GetName().ToString());
-	int32 VariableIndex = AddHostMemberVariable(this, VarName, PinType, InVariableToCreate.IsPublic(), InVariableToCreate.IsReadOnly(), InDefaultValue);
+	int32 VariableIndex = AddHostMemberVariable(this, InVariableToCreate.GetGuid(), VarName, PinType, InVariableToCreate.IsPublic(), InVariableToCreate.IsReadOnly(), InDefaultValue);
 	if (VariableIndex != INDEX_NONE)
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(this);
@@ -1369,7 +1369,7 @@ void URigVMBlueprint::HandlePostVariableChange(UBlueprint* InBlueprint)
 	{
 		if (!NewVariablesByGuid.Contains(OldVariable.VarGuid))
 		{
-			OnVariableRemoved(OldVariable.VarName);
+			OnVariableRemoved(OldVariable.VarGuid);
 			continue;
 		}
 	}
@@ -1386,12 +1386,12 @@ void URigVMBlueprint::HandlePostVariableChange(UBlueprint* InBlueprint)
 		const FBPVariableDescription& OldVariable = LocalLastNewVariables[OldVarIndex];
 		if (OldVariable.VarName != NewVariable.VarName)
 		{
-			OnVariableRenamed(OldVariable.VarName, NewVariable.VarName);
+			OnVariableRenamed(OldVariable.VarGuid, NewVariable.VarName);
 		}
 
 		if (OldVariable.VarType != NewVariable.VarType)
 		{
-			OnVariableTypeChanged(NewVariable.VarName, OldVariable.VarType, NewVariable.VarType);
+			OnVariableTypeChanged(NewVariable.VarGuid, OldVariable.VarType, NewVariable.VarType);
 		}
 	}
 
