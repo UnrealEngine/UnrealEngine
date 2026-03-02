@@ -427,6 +427,7 @@ bool UExternalRpcRegistry::HttpListOpenRoutes(const FHttpServerRequest& Request,
 	JsonWriter->WriteArrayEnd();
 	JsonWriter->Close();
 	auto Response = FHttpServerResponse::Create(ResponseStr, TEXT("application/json"));
+	Response->Headers.Add(TEXT("Access-Control-Allow-Origin"), { TEXT("*") });
 	OnComplete(MoveTemp(Response));
 #endif
 	return true;
@@ -469,6 +470,7 @@ bool UExternalRpcRegistry::HttpPrintRequestLedger(const FHttpServerRequest& Requ
 	JsonWriter->WriteArrayEnd();
 	JsonWriter->Close();
 	auto Response = FHttpServerResponse::Create(ResponseStr, TEXT("application/json"));
+	Response->Headers.Add(TEXT("Access-Control-Allow-Origin"), { TEXT("*") });
 	OnComplete(MoveTemp(Response));
 #endif
 	return true;
@@ -520,6 +522,7 @@ bool UExternalRpcRegistry::HttpSwaggerUI(const FHttpServerRequest& Request, cons
 	FStringFormatOrderedArguments Args{ Address, PortsToUse[0]};
 	FString ListFormat = FString::Format(*ResponseStr, Args);
 	auto Response = FHttpServerResponse::Create(ListFormat, TEXT("text/html"));
+	Response->Headers.Add(TEXT("Access-Control-Allow-Origin"), { TEXT("*") });
 	OnComplete(MoveTemp(Response));
 #endif
 	return true;
@@ -659,6 +662,7 @@ bool UExternalRpcRegistry::HttpListOASv3JSONRoutes(const FHttpServerRequest& Req
 	JsonWriter->WriteObjectEnd();
 	JsonWriter->Close();
 	auto Response = FHttpServerResponse::Create(ResponseStr, TEXT("application/json"));
+	Response->Headers.Add(TEXT("Access-Control-Allow-Origin"), { TEXT("*") });
 	OnComplete(MoveTemp(Response));
 #endif
 	return true;
