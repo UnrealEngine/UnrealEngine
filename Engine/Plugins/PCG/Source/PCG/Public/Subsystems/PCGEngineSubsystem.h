@@ -45,7 +45,27 @@ public:
 	PCG_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	PCG_API virtual void Deinitialize() override;
 
-	PCG_API UPCGDefaultExecutionSource* CreateExecutionSource(const FPCGDefaultExecutionSourceParams& InParams);
+	/** Creates an execution source from the params and optionally tracks its lifetime and generation. Note this call is NOT THREADSAFE and as such this should be called only from the game thread. */
+	template<typename SourceType = UPCGDefaultExecutionSource, typename ParamsType = FPCGDefaultExecutionSourceParams> 
+		requires std::is_base_of_v<IPCGGraphExecutionSource, SourceType> && std::is_base_of_v<FPCGDefaultExecutionSourceParams, ParamsType>
+	SourceType* CreateExecutionSource(const ParamsType& InParams)
+	{
+		if (!InParams.GraphInterface)
+		{
+			return nullptr;
+		}
+
+		SourceType* NewSource = NewObject<SourceType>(this);
+		NewSource->Initialize(InParams);
+
+		if (InParams.bFireAndForgetExecution)
+		{
+			GraphExecutions.Emplace(NewSource, InParams.GenerationCallback);
+			NewSource->Generate();
+		}
+
+		return NewSource;
+	}
 
 	PCG_API void GenerateGraph(const FPCGGenerateGraphParams& InParams);
 
@@ -66,7 +86,7 @@ protected:
 	struct FGraphExecution
 	{
 		TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
-		FPCGGenerateGraphParams GenerationParams;
+		FPCGOnEditorGenerationDone GenerationCallback;
 	};
 
 	TArray<FGraphExecution> GraphExecutions;

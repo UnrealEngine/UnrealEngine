@@ -51,18 +51,6 @@ void UPCGEngineSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-UPCGDefaultExecutionSource* UPCGEngineSubsystem::CreateExecutionSource(const FPCGDefaultExecutionSourceParams& InParams)
-{
-	if (!InParams.GraphInterface)
-	{
-		return nullptr;
-	}
-
-	UPCGDefaultExecutionSource* NewSource = NewObject<UPCGDefaultExecutionSource>(this);
-	NewSource->Initialize(InParams);
-	return NewSource;
-}
-
 void UPCGEngineSubsystem::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType)
 {
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
@@ -88,7 +76,7 @@ void UPCGEngineSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* In
 	if (Index != INDEX_NONE)
 	{
 		FGraphExecution& GraphExecution = GraphExecutions[Index];
-		GraphExecution.GenerationParams.GenerationCallback.ExecuteIfBound(ExecutionSource, InStatus);
+		GraphExecution.GenerationCallback.ExecuteIfBound(ExecutionSource, InStatus);
 		GraphExecutions.RemoveAtSwap(Index);
 
 		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
@@ -118,12 +106,7 @@ void UPCGEngineSubsystem::GenerateGraph(const FPCGGenerateGraphParams& InParams)
 		return;
 	}
 
-	UPCGDefaultExecutionSource* ExecutionSource = CreateExecutionSource({ InParams.Graph, InParams.Seed });
-	if (ExecutionSource)
-	{
-		GraphExecutions.Add({ ExecutionSource, InParams });
-		ExecutionSource->Generate();
-	}
+	CreateExecutionSource({ InParams.Graph, InParams.Seed, /*bFireAndForget=*/true, InParams.GenerationCallback });
 }
 
 #endif // WITH_EDITOR

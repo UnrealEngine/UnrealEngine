@@ -4,6 +4,7 @@
 
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
+#include "Subsystems/PCGEngineSubsystem.h"
 
 #include "PCGDefaultExecutionSource.generated.h"
 
@@ -48,6 +49,9 @@ public:
 	virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override { return FPCGDynamicTrackingPriority(); }
 #endif // WITH_EDITOR
 
+protected:
+	UPCGDefaultExecutionSource* GetSource() const { return Source; }
+
 private:
 	UPCGDefaultExecutionSource* Source = nullptr;
 };
@@ -56,6 +60,10 @@ struct FPCGDefaultExecutionSourceParams
 {
 	UPCGGraphInterface* GraphInterface = nullptr;
 	int32 Seed = 42;
+	bool bFireAndForgetExecution = false;
+
+	/** Optional callback when generation completes. */
+	FPCGOnEditorGenerationDone GenerationCallback;
 };
 
 UCLASS(MinimalAPI)
@@ -73,8 +81,8 @@ public:
 
 	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	
-	virtual IPCGGraphExecutionState& GetExecutionState() override { return State; }
-	virtual const IPCGGraphExecutionState& GetExecutionState() const override { return State; }
+	virtual IPCGGraphExecutionState& GetExecutionState() override { return *State; }
+	virtual const IPCGGraphExecutionState& GetExecutionState() const override { return *State; }
 
 	PCG_API void SetGraphInterface(UPCGGraphInterface* InGraphInterface);
 
@@ -92,13 +100,13 @@ public:
 
 	PCG_API void Sunset();
 
-private:
+protected:
 	FPCGTaskId CurrentGenerationTask = InvalidPCGTaskId;
 	
 	UPROPERTY()
 	TObjectPtr<UPCGGraphInterface> GraphInterface;
 	
-	FPCGDefaultExecutionState State;
+	TUniquePtr<FPCGDefaultExecutionState> State;
 	int32 Seed = 42;
 
 #if WITH_EDITOR

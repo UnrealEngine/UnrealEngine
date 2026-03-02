@@ -183,7 +183,7 @@ void UPCGDefaultExecutionSource::Generate()
 		return;
 	}
 
-	if (IPCGBaseSubsystem* Subsystem = State.GetSubsystem())
+	if (IPCGBaseSubsystem* Subsystem = State->GetSubsystem())
 	{
 		FPCGScheduleGraphParams GraphParams{
 			/*InGraph=*/ GetGraph(),
@@ -246,8 +246,8 @@ void UPCGDefaultExecutionSource::Sunset()
 }
 
 UPCGDefaultExecutionSource::UPCGDefaultExecutionSource()
-	: State(this)
 {
+	State = MakeUnique<FPCGDefaultExecutionState>(this);
 }
 
 UPCGDefaultExecutionSource::~UPCGDefaultExecutionSource()
