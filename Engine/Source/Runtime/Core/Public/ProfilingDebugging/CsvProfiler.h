@@ -397,6 +397,17 @@ protected:
 	std::atomic<int> Value;
 };
 
+/**
+* Processing stats
+*/
+struct FCsvProcessThreadDataStats
+{
+	uint32 TimestampCount = 0;
+	uint32 CustomStatCount = 0;
+	uint32 EventCount = 0;
+
+	uint64 GetEstimatedMemoryUse() const;
+};
 
 /**
 * FCsvProfiler class. This manages recording and reporting all for CSV stats
@@ -595,7 +606,7 @@ private:
 
 	void FinalizeCsvFile();
 
-	float ProcessStatData(uint32* OutNumStatEntriesProcessed = nullptr);
+	float ProcessStatData(FCsvProcessThreadDataStats* OutNumStatEntriesProcessed = nullptr);
 
 	void BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand);
 
