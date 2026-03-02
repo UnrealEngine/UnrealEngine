@@ -998,6 +998,11 @@ class AUTORTFM_DISABLE FInterpreter
 		return Def(Trail, State.Frame->Registers[ResultSlot.Index], Value);
 	}
 
+	V_FORCEINLINE ECompares DefTrailed(FTrail& Trail, FRegisterIndex ResultSlot, VValue Value)
+	{
+		return DefTrailed(Trail, State.Frame->Registers[ResultSlot.Index], Value);
+	}
+
 	// Never used as an actual instruction operand- just for CallSetter to ignore a return value.
 	V_FORCEINLINE ECompares Def(FTrail& Trail, VRestValue* ResultSlot, VValue Value)
 	{
@@ -1011,13 +1016,13 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	static ECompares Def(FRunningContext Context, FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	static ECompares DefTrailed(FRunningContext Context, FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		if (ReturnSlot.Kind == VReturnSlot::EReturnKind::RestValue)
 		{
 			if (ReturnSlot.RestValue)
 			{
-				return Def(Context, Trail, *ReturnSlot.RestValue, Value, SuspensionsToFire);
+				return DefTrailed(Context, Trail, *ReturnSlot.RestValue, Value, SuspensionsToFire);
 			}
 			else
 			{
@@ -1031,9 +1036,9 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	ECompares Def(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
+	ECompares DefTrailed(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
 	{
-		return Def(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
+		return DefTrailed(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
 	}
 
 	// ValueForOp returns a reference for the value of the given operand.
@@ -1427,19 +1432,22 @@ class AUTORTFM_DISABLE FInterpreter
 		ENQUEUE_SUSPENSION(Value);       \
 	}
 
-#define DEF(Result, Value)                       \
-	switch (Def(GetTrailFor(Op), Result, Value)) \
-	{                                            \
-		case ECompares::Eq:                      \
-			break;                               \
-		case ECompares::Neq:                     \
-			FAIL();                              \
-		case ECompares::Undecidable:             \
-			V_DIE("Undecidable unification");    \
-		case ECompares::RuntimeError:            \
-			RUNTIME_ERROR();                     \
-		default:                                 \
-			VERSE_UNREACHABLE();                 \
+#define DEF(Result, Value) \
+	DEF_RESULT_HELPER(Def(GetTrailFor(Op), Result, Value))
+
+#define DEF_RESULT_HELPER(Result)             \
+	switch (Result)                           \
+	{                                         \
+		case ECompares::Eq:                   \
+			break;                            \
+		case ECompares::Neq:                  \
+			FAIL();                           \
+		case ECompares::Undecidable:          \
+			V_DIE("Undecidable unification"); \
+		case ECompares::RuntimeError:         \
+			RUNTIME_ERROR();                  \
+		default:                              \
+			VERSE_UNREACHABLE();              \
 	}
 
 #define OP_RESULT_HELPER(Result)                  \
@@ -5511,6 +5519,15 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 	END_OP_CASE(Move)
 
+	BEGIN_OP_CASE(MoveTrailed)
+	{
+		// TODO SOL-4459: This doesn't work with leniency and failure. For example,
+		// if both Dest/Source are placeholders of split depth not of the current
+		// context, a suspension should be enqueued on both `Dest` and `Source`.
+		DEF_RESULT_HELPER(DefTrailed(GetTrailFor(Op), Op.Dest, GetOperand(Op.Source)));
+	}
+	END_OP_CASE(MoveTrailed)
+
 	BEGIN_OP_CASE(MoveNonComparable)
 	{
 		// TODO SOL-4459: This doesn't work with leniency and failure. For example,
@@ -5872,7 +5889,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			ResumeAwaiter(Awaiter);
 			Task->ExecNativeDefer(Context);
-			if (Def(GetTrailFor(Op), Task->ResumeSlot, Result) != ECompares::Eq)
+			if (DefTrailed(GetTrailFor(Op), Task->ResumeSlot, Result) != ECompares::Eq)
 			{
 				V_DIE("Failed unifying the result of `Await` or `Cancel`");
 			}
@@ -6092,7 +6109,7 @@ class AUTORTFM_DISABLE FInterpreter
 		// token, so no effects could happen. But that's inefficient.
 
 		VValue IncomingEffectToken = EffectToken.Get(Context);
-		DEF(State.Frame->ReturnSlot.EffectToken, IncomingEffectToken); // This can't fail.
+		DEF_RESULT_HELPER(DefTrailed(GetTrailFor(Op), State.Frame->ReturnSlot.EffectToken, IncomingEffectToken)); // This can't fail.
 
 		VValue Value = GetOperand(Op.Value);
 		VFrame* Frame = State.Frame;
@@ -6107,7 +6124,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		// TODO: Add a test where this unification fails at the top level with no return continuation.
-		DEF(Frame->ReturnSlot, Value);
+		DEF_RESULT_HELPER(DefTrailed(GetTrailFor(Op), Frame->ReturnSlot, Value));
 	}
 	END_OP_CASE(Return)
 
@@ -6572,6 +6589,10 @@ public:
 	{
 		VRestValue ReturnSlot(0);
 
+		// The Return instruction trails its write to ReturnSlot. If we backtrack after returning from InvokeWithSelf,
+		// this will corrupt the stack. Calling Get materializes a VPlaceholder, which can be trailed safely.
+		ReturnSlot.Get(Context);
+
 		VFunction::Args Arguments = MoveTemp(IncomingArguments);
 
 		FOp* CallerPC = &StopInterpreterSentry;
@@ -6755,7 +6776,7 @@ public:
 		Task.ExecNativeDefer(Context);
 
 		bool bExecute = true;
-		switch (FInterpreter::Def(Context, Interpreter.FailureContext()->Trail, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
+		switch (FInterpreter::DefTrailed(Context, Interpreter.FailureContext()->Trail, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
 		{
 			case ECompares::Eq:
 				break;

@@ -886,6 +886,9 @@ namespace UnrealBuildTool
 			Inst("Move")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Source", Role.Use);
+			Inst("MoveTrailed")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Source", Role.Use);
 
 			Inst("MoveNonComparable")
 				.Arg("Dest", Role.UnifyDef)
