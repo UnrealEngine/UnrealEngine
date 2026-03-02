@@ -1733,6 +1733,10 @@ extern void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer,
 
 void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderOther);
+
+	SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_Render, FColor::Emerald);
+
 	{
 		FRayTracingVisualizationData& RayTracingVisualizationData = GetRayTracingVisualizationData();
 
@@ -1976,10 +1980,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			bVisualizeNanite = NaniteVisualization.IsActive() && ViewFamily.EngineShowFlags.VisualizeNanite;
 		}
 	}
-
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderOther);
-
-	SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_Render, FColor::Emerald);
 
 #if WITH_MGPU
 	ComputeGPUMasks(&GraphBuilder.RHICmdList);
