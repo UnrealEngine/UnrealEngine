@@ -558,8 +558,7 @@ bool FFunctionsOutlinerMode::OpenFunctionItem(const FSceneOutlinerTreeItemPtr It
 				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
 				if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
 				{
-					const FWorkspaceOutlinerItemExport FunctionsGroupExport("FunctionsGroup", AssetExport);
-					WorkspaceEditor->OpenExports({UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, FunctionsGroupExport)}, OpenDocumentCause);
+					WorkspaceEditor->OpenExports({UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, AssetExport)}, OpenDocumentCause);
 					return true;
 				}
 
