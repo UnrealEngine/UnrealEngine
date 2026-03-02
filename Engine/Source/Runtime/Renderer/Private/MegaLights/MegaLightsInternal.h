@@ -327,14 +327,12 @@ namespace MegaLightsVolume
 {
 	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform);
 	FIntVector GetNumSamplesPerVoxel3d();
-	bool UsesLightFunction();
 };
 
 namespace MegaLightsTranslucencyVolume
 {
 	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume);
 	FIntVector GetNumSamplesPerVoxel3d(bool bUnifiedVolume);
-	bool UsesLightFunction();
 };
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsVolumeData, )

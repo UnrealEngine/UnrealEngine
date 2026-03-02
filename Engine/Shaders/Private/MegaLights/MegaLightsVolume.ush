@@ -125,6 +125,8 @@ float3 ComputeTranslatedWorldPointCellCoord(float3 TranslatedWorldPosition)
 #endif // !TRANSLUCENCY_LIGHTING_VOLUME
 
 float VolumePhaseG;
+uint UseLightFunctionAtlas;
+uint UseIESProfiles;
 
 float3 GetMegaLightsVolumeLighting(
 	float3 TranslatedWorldPosition,
@@ -196,9 +198,10 @@ float3 GetMegaLightsVolumeLighting(
 		}
 
 		FLightFunctionColor LightFunctionColor = 1.0f;
-#if USE_LIGHT_FUNCTION_ATLAS
-		LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
-#endif
+		if (UseLightFunctionAtlas)
+		{
+			LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
+		}
 
 		const float CombinedAttenuation = Attenuation * LightMask;
 
@@ -218,6 +221,11 @@ float3 GetMegaLightsVolumeLighting(
 #else
 			LightingScale = FogLightingScale;
 #endif
+		}
+
+		if (UseIESProfiles)
+		{
+			LightingScale *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 		}
 
 		Lighting += LightData.Color * LightFunctionColor * CombinedAttenuation * LightingScale;

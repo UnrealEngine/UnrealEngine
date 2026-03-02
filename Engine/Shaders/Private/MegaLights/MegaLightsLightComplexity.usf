@@ -1502,8 +1502,6 @@ void MegaLightsDisplayLightsCS(
 
 RWTexture2D<float> RWLightSamplingCostEstimate;
 
-int UseLightFunctionAtlas;
-int UseIESProfiles;
 int bUseHairComplexTransmittance;
 
 float GetLightSamplingCostEstimate(

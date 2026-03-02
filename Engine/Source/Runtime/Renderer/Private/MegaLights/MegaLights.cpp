@@ -313,13 +313,6 @@ static TAutoConsoleVariable<float> CVarMegaLightsVolumeMinSampleWeight(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsVolumeLightFunctions(
-	TEXT("r.MegaLights.Volume.LightFunctions"),
-	1,
-	TEXT("Whether to support light functions inside the mega light translucency volume."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGuideByHistory(
 	TEXT("r.MegaLights.Volume.GuideByHistory"),
 	1,
@@ -353,13 +346,6 @@ static TAutoConsoleVariable<float> CVarMegaLightsTranslucencyVolumeMinSampleWeig
 	TEXT("r.MegaLights.TranslucencyVolume.MinSampleWeight"),
 	0.1f,
 	TEXT("Determines minimal sample influence on lighting cached in a volume. Used to skip samples which would have minimal impact to the final image even if light is fully visible."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolumeLightFunctions(
-	TEXT("r.MegaLights.TranslucencyVolume.LightFunctions"),
-	1,
-	TEXT("Whether to support light functions inside the mega light translucency volume."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -1030,11 +1016,6 @@ namespace MegaLightsVolume
 	{
 		return MegaLights::GetNumSamplesPerVoxel3d(CVarMegaLightsVolumeNumSamplesPerVoxel.GetValueOnAnyThread());
 	}
-
-	bool UsesLightFunction()
-	{
-		return CVarMegaLightsVolumeLightFunctions.GetValueOnRenderThread() != 0;
-	}
 }
 
 namespace MegaLightsTranslucencyVolume
@@ -1065,11 +1046,6 @@ namespace MegaLightsTranslucencyVolume
 		}
 
 		return MegaLights::GetNumSamplesPerVoxel3d(CVarMegaLightsTranslucencyVolumeNumSamplesPerVoxel.GetValueOnAnyThread());
-	}
-
-	bool UsesLightFunction()
-	{
-		return CVarMegaLightsTranslucencyVolumeLightFunctions.GetValueOnRenderThread() != 0;
 	}
 }
 
