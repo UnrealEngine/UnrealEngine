@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Concepts/BaseStructureProvider.h"
+#include "Containers/StringFwd.h"
 #include "Math/MathFwd.h"
 #include "Templates/SharedPointerFwd.h"
 #include "UObject/Interface.h"
