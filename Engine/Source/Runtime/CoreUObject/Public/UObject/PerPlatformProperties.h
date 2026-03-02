@@ -61,9 +61,9 @@ namespace PerPlatformProperty::Private
 #if WITH_PREVIEW_PPX_DATA
 struct PPXPreviewOverrides
 {
-	static FName PerPlatformOverride;
-	static FName PerPlatformGroupOverride;
-	static void SetPPXPreviewOverrides(FName& InPerPlatformOverride, FName& InPerPlatformGroupOverride);
+	static COREUOBJECT_API FName PerPlatformOverride;
+	static COREUOBJECT_API FName PerPlatformGroupOverride;
+	static COREUOBJECT_API void SetPPXPreviewOverrides(FName& InPerPlatformOverride, FName& InPerPlatformGroupOverride);
 };
 #endif
 
