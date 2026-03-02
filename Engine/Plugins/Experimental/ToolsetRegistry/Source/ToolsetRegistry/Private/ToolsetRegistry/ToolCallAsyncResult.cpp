@@ -2,10 +2,8 @@
 
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 
-#include "Async/Async.h"
 #include "Async/UniqueLock.h"
 #include "Containers/UnrealString.h"
-#include "CoreGlobals.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
@@ -13,6 +11,7 @@
 
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/RunOnMainThread.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 
@@ -78,7 +77,8 @@ bool UToolCallAsyncResult::BroadcastOnCompletedIfComplete()
 	if (bAlreadyComplete)
 	{
 		TStrongObjectPtr<UToolCallAsyncResult> Result(this);
-		RunOnMainThread([Result = MoveTemp(Result)]() { Result->BroadcastOnCompleted(); });
+		UE::ToolsetRegistry::Internal::RunOnMainThread(
+			[Result = MoveTemp(Result)]() -> void { Result->BroadcastOnCompleted(); });
 	}
 	return bAlreadyComplete;
 }
@@ -94,8 +94,8 @@ bool UToolCallAsyncResult::MaybeBroadcastCompletion(
 		return false;
 	}
 	TStrongObjectPtr<UToolCallAsyncResult> Result(this);
-	RunOnMainThread(
-		[Result = MoveTemp(Result), SetFinalState = MoveTemp(SetFinalState)]()
+	UE::ToolsetRegistry::Internal::RunOnMainThread(
+		[Result = MoveTemp(Result), SetFinalState = MoveTemp(SetFinalState)]() -> void
 		{
 			SetFinalState();
 			Result->BroadcastOnCompleted();
@@ -121,18 +121,6 @@ void UToolCallAsyncResult::BroadcastOnCompleted()
 	SetIsComplete();
 	OnCompleted.Broadcast(this);
 	OnCompleted.Clear();
-}
-
-void UToolCallAsyncResult::RunOnMainThread(TUniqueFunction<void()>&& Function)
-{
-	if (IsInGameThread())
-	{
-		Function();
-	}
-	else
-	{
-		AsyncTask(ENamedThreads::GameThread, MoveTemp(Function));
-	}
 }
 
 TSharedRef<FJsonObject> UToolCallAsyncResult::GetValueJsonSchema(

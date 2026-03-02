@@ -152,10 +152,6 @@ public:
 	static UClass* MatchesProperty(TNotNull<const FProperty*> Property);
 
 private:
-	// Run a function on the main thread as soon as possible.
-	static void RunOnMainThread(TUniqueFunction<void()>&& Function);
-
-private:
 	static FString ValuePropertyName;
 };
 
