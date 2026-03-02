@@ -356,7 +356,6 @@ FGeneratedKey::FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, 
 		{
 			Flags = GenerationContext.MeshGenerationFlags.Last();
 			LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
-			MeshMorphStack = GenerationContext.MeshMorphStack;
 			bOnlyConnectedLOD = InbOnlyConnectedLOD;
 		}
 	}

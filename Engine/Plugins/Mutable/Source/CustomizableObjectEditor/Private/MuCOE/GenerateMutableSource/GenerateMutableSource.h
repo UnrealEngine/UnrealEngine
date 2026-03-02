@@ -130,7 +130,7 @@ struct FMorphNodeData
 	// Pin to the node that generates the factor of the morph
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode;
 
-	// Pin of the mesh where the morphs will ble apllied
+	// Pin of the mesh where the morphs will ble applied
 	const UEdGraphPin* MeshPin;
 
 	bool operator==(const FMorphNodeData& Other) const
@@ -173,9 +173,6 @@ public:
 
 	/** Flag used to generate this mesh. Bit mask of EMutableMeshConversionFlags */
 	EMutableMeshConversionFlags Flags = EMutableMeshConversionFlags::None;
-
-	/** Active morphs at the time of mesh generation. */
-	TArray<FMorphNodeData> MeshMorphStack;
 
 	/** UV Layout modes */
 	FLayoutGenerationFlags LayoutFlags;
@@ -879,9 +876,6 @@ struct FMutableGraphGenerationContext
 
 	TArray<const UEdGraphNode*> LimitedParameters;
 	int32 ParameterLimitationCount = 0;
-
-	// Stores all morphs to apply them directly to a skeletal mesh node
-	TArray<FMorphNodeData> MeshMorphStack;
 
 	// Current material parameter name to find the corresponding column in a mutable table
 	FString CurrentMaterialTableParameter;

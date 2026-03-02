@@ -944,6 +944,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc( NodeMeshTransformWithBone->MatrixNode.get(), TEXT("TRANSFORM"));
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMeshTransform::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMeshTransform* NodeMeshTransform = StaticCast<UE::Mutable::Private::NodeMeshTransform*>(ParentNode);
+		AddChildFunc(NodeMeshTransform->Source.get(), TEXT("SOURCE"));
+	}
+	
 	else
 	{
 		UE_LOG(LogMutable,Error,TEXT("The node of type %d has not been implemented, so its children won't be added to the tree."), int32(ParentNodeType->Type));

@@ -2407,19 +2407,22 @@ bool GetAndValidateReshapePhysicsToDeform(
 UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	TArray<FMorphNodeData> TypedNodeMorphs,
 	int32 MorphIndex,
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> SourceNode,
+	const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh>& SourceNode,
 	FMutableGraphGenerationContext & GenerationContext,
 	const bool bOnlyConnectedLOD,
 	const FString& TableColumnName = "")
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateMorphMesh);
 	
+	check(Pin);
+	
 	// SkeletalMesh node
 	const UEdGraphNode * MeshNode = Pin->GetOwningNode();
 	check(MeshNode);
 	
 	// Current morph node
-	const UCustomizableObjectNode* MorphNode = TypedNodeMorphs[MorphIndex].OwningNode;
+	check(TypedNodeMorphs.IsValidIndex(MorphIndex));
+	UCustomizableObjectNode* MorphNode = TypedNodeMorphs[MorphIndex].OwningNode;
 	check(MorphNode);
 	
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshMorph> Result = new UE::Mutable::Private::NodeMeshMorph();
@@ -2440,7 +2443,7 @@ UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 		Result->Base = NextMorph;
 	}
 
-	if (UCustomizableObjectNodeMeshMorph* TypedMorphNode = Cast<UCustomizableObjectNodeMeshMorph>(TypedNodeMorphs[MorphIndex].OwningNode))
+	if (UCustomizableObjectNodeMeshMorph* TypedMorphNode = Cast<UCustomizableObjectNodeMeshMorph>(MorphNode))
 	{
 		Result->bReshapeSkeleton = TypedMorphNode->bReshapeSkeleton;
 		Result->bReshapePhysicsVolumes = TypedMorphNode->bReshapePhysicsVolumes;
@@ -2596,14 +2599,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 	}
 
 	// Bool that determines if a node can be added to the cache of nodes.
-	// Most nodes need to be added to the cache but there are some that don't. For exampel, MacroInstanceNodes
+	// Most nodes need to be added to the cache but there are some that don't. For example, MacroInstanceNodes
 	bool bCacheNode = true;
 
 	//SkeletalMesh Result
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> Result;
-
-	//SkeletalMesh + Morphs Result
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> MorphResult;
 	
 	if (const UCustomizableObjectNodeSkeletalMesh* TypedNodeSkel = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
 	{
@@ -2680,12 +2680,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			const FString MeshName = TypedNodeSkel->SkeletalMesh.GetLongPackageName().ToLower();
 			MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
 			MeshNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
-
-			// Applying Mesh Morph Nodes
-			if (GenerationContext.MeshMorphStack.Num())
-			{
-				MorphResult = GenerateMorphMesh(Pin, GenerationContext.MeshMorphStack, 0, Result, GenerationContext, bOnlyConnectedLOD);
-			}
 		}
 		else
 		{
@@ -2796,15 +2790,24 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 					}
 				}
 			}
-
-			// Factor
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode = GenerateMorphFactor(Node, *TypedNodeMorph->FactorPin(), GenerationContext);
-
-			// Mesh Morph Stack Management
-			FMorphNodeData NewMorphData = { TypedNodeMorph, MorphTargetName, FactorNode, TypedNodeMorph->MeshPin() };
-			GenerationContext.MeshMorphStack.Push(NewMorphData);
-			Result = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
-			GenerationContext.MeshMorphStack.Pop(EAllowShrinking::Yes);
+			
+			// Base Mesh
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> BaseMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData,
+				false, bOnlyConnectedLOD);
+			
+			if (BaseMesh)
+			{
+				// Factor
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode = GenerateMorphFactor(Node, *TypedNodeMorph->FactorPin(), GenerationContext);
+				
+				if (FactorNode)
+				{
+					FMorphNodeData NewMorphData = { TypedNodeMorph, MorphTargetName, FactorNode, TypedNodeMorph->MeshPin() };
+					
+					// Apply the morphs to the mesh
+					Result = GenerateMorphMesh(ConnectedPin, {NewMorphData}, 0, BaseMesh, GenerationContext, bOnlyConnectedLOD);
+				}
+			}
 		}
 		else
 		{
@@ -2821,29 +2824,30 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMeshMorphStackApp->GetStackPin()))
 		{
-			const TArray<FString> MorphTargetNames = TypedNodeMeshMorphStackApp->GetMorphList();
-			TArray<FMorphNodeData> MorphDataArray = GenerateMeshMorphStackDefinition(ConnectedPin, TypedNodeMeshMorphStackApp->GetMeshPin(), MorphTargetNames, GenerationContext);
-			int32 AddedMorphs = 0;
-
-			for (const FMorphNodeData& MorphData : MorphDataArray)
-			{
-				GenerationContext.MeshMorphStack.Push(MorphData);
-				AddedMorphs++;
-			}
-
 			if (const UEdGraphPin* MeshConnectedPin = FollowInputPin(*TypedNodeMeshMorphStackApp->GetMeshPin()))
 			{
-				Result = GenerateMutableSourceMesh(MeshConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
+				UE::Mutable::Private::NodeMeshPtr BaseMesh = GenerateMutableSourceMesh(MeshConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
+				
+				const TArray<FString> MorphTargetNames = TypedNodeMeshMorphStackApp->GetMorphList();
+				TArray<FMorphNodeData> MorphDataArray = GenerateMeshMorphStackDefinition(ConnectedPin, TypedNodeMeshMorphStackApp->GetMeshPin(), MorphTargetNames, GenerationContext);
+				
+				if (MorphDataArray.Num())
+				{
+					Result = GenerateMorphMesh(ConnectedPin, MorphDataArray, 0, BaseMesh, GenerationContext, bOnlyConnectedLOD);
+				}
+				else
+				{
+					GenerationContext.Log(LOCTEXT("MorphStackMorphsNotSet", "No morphs could be found to be used."), Node, EMessageSeverity::Error);
+				}
 			}
-
-			for (int32 MorphIndex = 0; MorphIndex < AddedMorphs; ++MorphIndex)
+			else
 			{
-				GenerationContext.MeshMorphStack.Pop(EAllowShrinking::No);
+				GenerationContext.Log(LOCTEXT("MorphStackBaseMeshConnectionFailed", "Base Mesh connection not found."), Node, EMessageSeverity::Error);
 			}
 		}
 		else
 		{
-			GenerationContext.Log(LOCTEXT("MorphStackConnectionFailed", "Stack definition connection not found."), Node);
+			GenerationContext.Log(LOCTEXT("MorphStackStackConnectionFailed", "Stack definition connection not found."), Node, EMessageSeverity::Error);
 		}
 	}
 
@@ -3402,7 +3406,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 							if (bGenerateLayouts)
 							{
-
 								TArray<UCustomizableObjectLayout*> Layouts = TypedNodeTable->GetLayouts(Pin);
 								const int32 NumLayouts = Layouts.Num();
 
@@ -3440,12 +3443,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 								FMutableSourceMeshData Source;
 								Source.TableReferenceSkeletalMesh = DefaultSkeletalMesh;
 								MeshTableNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, bEnableRealTimeMorphTargets, {});
-							}
-
-							// Applying Mesh Morph Nodes
-							if (DefaultSkeletalMesh && GenerationContext.MeshMorphStack.Num())
-							{
-								MorphResult = GenerateMorphMesh(Pin, GenerationContext.MeshMorphStack, 0, Result, GenerationContext, bOnlyConnectedLOD, MutableColumnName);
 							}
 						}
 					}
@@ -3517,7 +3514,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				const UCustomizableObjectLayout* Layout = Layouts.IsValidIndex(LayoutIndex) ? Layouts[LayoutIndex] : nullptr;
 				if (ensure(Layout))
 				{
-					
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(Layout, bLinkedToExtendMaterial);
 					LayoutNode->SetMessageContext(Node);
 
@@ -3552,12 +3548,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		// gameplay tags?
 
 		Result = BreakNode;
-
-		// Applying Mesh Morph Node
-		if (GenerationContext.MeshMorphStack.Num())
-		{
-			Result = GenerateMorphMesh(Pin, GenerationContext.MeshMorphStack, 0, Result, GenerationContext, bOnlyConnectedLOD);
-		}
 	}
 
 	else if (Cast<UCONodeExternalOperation>(Node))
@@ -3636,12 +3626,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 	{
 		GenerationContext.Generated.Add(Key, FGeneratedData(Node, Result));
 		GenerationContext.GeneratedNodes.Add(Node);
-	}
-
-	// We return the mesh modified by morphs if there is any
-	if (MorphResult)
-	{
-		Result = MorphResult;
 	}
 
 	if (Result)
