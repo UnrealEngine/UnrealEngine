@@ -5264,6 +5264,7 @@ void UMaterialInterface::AnalyzeMaterialCompilationInCallback(TFunctionRef<void 
 		MaterialTranslator.bUsesAOMaterialMask ||
 		MaterialTranslator.bUsesLightmapUVs ||
 		MaterialTranslator.bUsesVertexPosition;
+	OutResult.bRequiresWorldPosition = MaterialTranslator.bNeedsWorldPositionExcludingShaderOffsets;
 	OutResult.EstimatedNumTextureSamplesVS = TempOutput.EstimatedNumTextureSamplesVS;
 	OutResult.EstimatedNumTextureSamplesPS = TempOutput.EstimatedNumTextureSamplesPS;
 #endif

@@ -547,27 +547,39 @@ void FMeshMergeUtilities::BakeMaterialsForMesh(UStaticMesh* StaticMesh) const
 }
 
 
-static bool DetermineMaterialVertexDataUsage(UMaterialInterface* Material, const UMaterialOptions* MaterialOptions)
+struct FMaterialDataUsage
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(DetermineMaterialVertexDataUsage);
+	bool bUsesVertexData = false;
+	bool bUsesWorldPosition = false;
+};
+
+static FMaterialDataUsage DetermineMaterialDataUsage(UMaterialInterface* Material, const UMaterialOptions* MaterialOptions)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(DetermineMaterialDataUsage);
+
+	FMaterialDataUsage Usage;
 
 	for (const FPropertyEntry& Entry : MaterialOptions->Properties)
 	{
 		// Don't have to check a property if the result is going to be constant anyway
 		if (!Entry.bUseConstantValue && Entry.Property != MP_MAX)
 		{
-			int32 NumTextureCoordinates;
-			bool bUsesVertexData;
-			Material->AnalyzeMaterialProperty(Entry.Property, NumTextureCoordinates, bUsesVertexData);
+			FMaterialAnalysisResult Result;
+			Material->AnalyzeMaterialPropertyEx(Entry.Property, Result);
 
-			if (bUsesVertexData || NumTextureCoordinates > 1)
+			int32 NumTextureCoordinates = Result.TextureCoordinates.FindLast(true) + 1;
+
+			Usage.bUsesVertexData |= Result.bRequiresVertexData || NumTextureCoordinates > 1;
+			Usage.bUsesWorldPosition |= Result.bRequiresWorldPosition;
+
+			if (Usage.bUsesVertexData && Usage.bUsesWorldPosition)
 			{
-				return true;
+				break;
 			}
 		}
 	}
 
-	return false;
+	return Usage;
 }
 
 void FMeshMergeUtilities::ConvertOutputToFlatMaterials(const TArray<FBakeOutput>& BakeOutputs, const TArray<FMaterialData>& MaterialData, TArray<FFlattenMaterial> &FlattenedMaterials) const
@@ -2793,19 +2805,29 @@ void FMeshMergeUtilities::CreateMergedMaterial(FMeshMergeDataTracker& InDataTrac
 	UMaterialOptions* MaterialOptions = PopulateMaterialOptions(MaterialProxySettings);
 	TGCObjectScopeGuard<UMaterialOptions> MaterialOptionsGCScopeGuard(MaterialOptions);
 
-	// Check each material to see if the shader actually uses vertex data and collect flags
-	TArray<TOptional<bool>> bMaterialUsesVertexData;
-	bMaterialUsesVertexData.SetNum(InUniqueMaterials.Num());
+	// Check each material to see if the shader actually uses vertex data / world position.
+	// Deferred and cached per material, as AnalyzeMaterialPropertyEx() is a costly call.
+	TArray<TOptional<FMaterialDataUsage>> CachedMaterialDataUsage;
+	CachedMaterialDataUsage.SetNum(InUniqueMaterials.Num());
 
-	// Deferred call, as this may not be required by all code paths and is pretty costly to compute
-	auto DoesMaterialUsesVertexData = [&](const int32 InMaterialIndex)
+	auto GetMaterialDataUsage = [&](const int32 InMaterialIndex)
 	{
-		if (!bMaterialUsesVertexData[InMaterialIndex].IsSet())
+		if (!CachedMaterialDataUsage[InMaterialIndex].IsSet())
 		{
-			bMaterialUsesVertexData[InMaterialIndex] = DetermineMaterialVertexDataUsage(InUniqueMaterials[InMaterialIndex], MaterialOptions);
+			CachedMaterialDataUsage[InMaterialIndex] = DetermineMaterialDataUsage(InUniqueMaterials[InMaterialIndex], MaterialOptions);
 		}
 
-		return bMaterialUsesVertexData[InMaterialIndex].GetValue();
+		return CachedMaterialDataUsage[InMaterialIndex].GetValue();
+	};
+
+	auto DoesMaterialUsesVertexData = [&](const int32 InMaterialIndex)
+	{
+		return GetMaterialDataUsage(InMaterialIndex).bUsesVertexData;
+	};
+
+	auto DoesMaterialUseWorldPosition = [&](const int32 InMaterialIndex)
+	{
+		return GetMaterialDataUsage(InMaterialIndex).bUsesWorldPosition;
 	};
 
 	// For each unique material calculate how 'important' they are
@@ -2902,9 +2924,12 @@ void FMeshMergeUtilities::CreateMergedMaterial(FMeshMergeDataTracker& InDataTrac
 				return (!LHS && !RHS) ? true : (!LHS || !RHS) ? false : CompareCustomPrimitiveData(LHS->CustomPrimitiveData, RHS->CustomPrimitiveData);
 			};
 
-			auto CompareMeshData = [&ComparePrimitiveData](const FMeshData& LHS, const FMeshData& RHS)
+			// When the material reads world position, instances of the same mesh at different world positions must not share a bake entry, as they produce different results.
+			const bool bMaterialNeedsUniqueInstances = DoesMaterialUseWorldPosition(MaterialIndex);
+
+			auto CompareMeshData = [&ComparePrimitiveData, bMaterialNeedsUniqueInstances](const FMeshData& LHS, const FMeshData& RHS)
 			{
-				return (LHS.Mesh == RHS.Mesh) && (LHS.MaterialIndices == RHS.MaterialIndices) && (LHS.bMirrored == RHS.bMirrored) && (LHS.VertexColorHash == RHS.VertexColorHash) && ComparePrimitiveData(LHS.PrimitiveData, RHS.PrimitiveData);
+				return (LHS.Mesh == RHS.Mesh) && (!bMaterialNeedsUniqueInstances || LHS.MeshDescription == RHS.MeshDescription) && (LHS.MaterialIndices == RHS.MaterialIndices) && (LHS.bMirrored == RHS.bMirrored) && (LHS.VertexColorHash == RHS.VertexColorHash) && ComparePrimitiveData(LHS.PrimitiveData, RHS.PrimitiveData);
 			};
 
 			// Find material & mesh pair
@@ -3021,9 +3046,22 @@ void FMeshMergeUtilities::CreateMergedMaterial(FMeshMergeDataTracker& InDataTrac
 		CreateMergedRawMeshes(InDataTracker, RemapUVMergeSettings, InStaticMeshComponentsToMerge, InUniqueMaterials, InCollapsedMaterialMap, InOutputMaterialsMap, false, false, InMergedAssetPivot, MergedRawMeshes);
 
 		// Create texture coords for the merged mesh
+		// Only merge identical triangles if no material reads world position,
+		// as instances of the same mesh at different world positions would otherwise share
+		// UV space in the atlas and produce identical baked results.
+		bool bAnyMaterialUsesWorldPosition = false;
+		for (int32 MaterialIndex = 0; MaterialIndex < InUniqueMaterials.Num(); ++MaterialIndex)
+		{
+			if (DoesMaterialUseWorldPosition(MaterialIndex))
+			{
+				bAnyMaterialUsesWorldPosition = true;
+				break;
+			}
+		}
+
 		FStaticMeshOperations::FGenerateUVOptions GenerateUVOptions;
 		GenerateUVOptions.TextureResolution = MaterialOptions->TextureSize.GetMax();
-		GenerateUVOptions.bMergeTrianglesWithIdenticalAttributes = true;
+		GenerateUVOptions.bMergeTrianglesWithIdenticalAttributes = !bAnyMaterialUsesWorldPosition;
 		GenerateUVOptions.UVMethod = GetUVGenerationMethodToUse();
 
 		TArray<FVector2D> GlobalTextureCoordinates;

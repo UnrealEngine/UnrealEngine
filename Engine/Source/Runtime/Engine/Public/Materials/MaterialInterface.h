@@ -263,6 +263,9 @@ struct FMaterialAnalysisResult
 	/** Whether any vertex data is used */
 	bool bRequiresVertexData = false;
 
+	/** Whether the world position (excluding shader offsets) is used */
+	bool bRequiresWorldPosition = false;
+
 	/** If material translation was success, valid in AnalyzeMaterialTranslationOutput */
 	bool bTranslationSuccess = false;
 
