@@ -59,7 +59,7 @@ function promptForAsync(map, helpText, modalSize = '', okLabel = 'OK') {
 		$modal.modal('show');
 
 		$modal.on('shown.bs.modal', function() {
-			$input.focus();
+			$input.focus().select();
 		});
 
 		$('#' + modalId + '_ok').on('click', function() {
