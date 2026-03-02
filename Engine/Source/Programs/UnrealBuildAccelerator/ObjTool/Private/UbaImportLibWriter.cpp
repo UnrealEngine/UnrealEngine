@@ -556,7 +556,7 @@ namespace uba
 
 	public:
 
-		ImportLib() : m_memory(128*1024*1024) // 512mb should be more than enough reserved memory for the biggest import libs
+		ImportLib() : m_memory(TC("ImportLib"), 128*1024*1024) // 512mb should be more than enough reserved memory for the biggest import libs
 		{
 		}
 
