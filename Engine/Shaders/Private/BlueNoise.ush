@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "BlueNoiseCommon.ush"
+
 /**
  * Spatiotemporal Blue Noise lookup texture with scalar output.  
  * Returns a uniformly distributed random variable in [0, 1] that is blue (no low frequencies) in both xy (screen space) and in z (frame index), which is designed to work with temporal accumulation.
@@ -10,9 +12,7 @@
  */
 float BlueNoiseScalar(uint2 ScreenCoord, uint FrameIndex)
 {
-	uint3 WrappedCoordinate = uint3(ScreenCoord, FrameIndex) & BlueNoise.ModuloMasks;
-	uint3 TextureCoordinate = uint3(WrappedCoordinate.x, WrappedCoordinate.z * BlueNoise.Dimensions.y + WrappedCoordinate.y, 0);
-	return BlueNoise.ScalarTexture.Load(TextureCoordinate, 0).x;
+	return GetBlueNoiseScalar(BlueNoise.ScalarTexture, BlueNoise.Dimensions, BlueNoise.ModuloMasks, ScreenCoord, FrameIndex);
 }
 
 /**
@@ -22,7 +22,5 @@ float BlueNoiseScalar(uint2 ScreenCoord, uint FrameIndex)
  */
 float2 BlueNoiseVec2(uint2 ScreenCoord, uint FrameIndex)
 {
-	uint3 WrappedCoordinate = uint3(ScreenCoord, FrameIndex) & BlueNoise.ModuloMasks;
-	uint3 TextureCoordinate = uint3(WrappedCoordinate.x, WrappedCoordinate.z * BlueNoise.Dimensions.y + WrappedCoordinate.y, 0);
-	return BlueNoise.Vec2Texture.Load(TextureCoordinate, 0).xy;
+	return GetBlueNoiseVec2(BlueNoise.Vec2Texture, BlueNoise.Dimensions, BlueNoise.ModuloMasks, ScreenCoord, FrameIndex);
 }

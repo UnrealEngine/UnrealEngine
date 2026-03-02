@@ -42,6 +42,7 @@
 #include "/Engine/Private/ColorSpace.ush"
 #include "/Engine/Private/VirtualTextureMaterial.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheMaterialCommon.ush"
+#include "/Engine/Private/BlueNoiseCommon.ush"
 
 #if MATERIAL_SKY_ATMOSPHERE && PROJECT_SUPPORT_SKY_ATMOSPHERE
 #include "/Engine/Private/Quantization.ush"
@@ -2042,11 +2043,14 @@ float3 RotateAboutAxis(float4 NormalizedRotationAxisAndAngle, FWSVector3 Positio
 	return R - UAxis;
 }
 
-float ViewScalarBlueNoise(uint2 ScreenCoord, uint FrameIndex)
+float ViewScalarBlueNoise(uint2 InScreenCoord, uint InFrameIndex)
 {
-	uint3 WrappedCoordinate = uint3(ScreenCoord, FrameIndex) & View.BlueNoiseModuloMasks;
-	uint3 TextureCoordinate = uint3(WrappedCoordinate.x, WrappedCoordinate.z * View.BlueNoiseDimensions.y + WrappedCoordinate.y, 0);
-	return View.BlueNoiseScalarTexture.Load(TextureCoordinate, 0).x;
+	return GetBlueNoiseScalar(View.BlueNoiseScalarTexture, View.BlueNoiseDimensions, View.BlueNoiseModuloMasks, InScreenCoord, InFrameIndex);
+}
+
+float GetDitheredCoverage(uint2 InScreenCoord, uint InFrameIndex, float InCoverage)
+{
+	return GetBlueNoiseDitheredCoverage(View.BlueNoiseScalarTexture, View.BlueNoiseDimensions, View.BlueNoiseModuloMasks, InScreenCoord, InFrameIndex, InCoverage);
 }
 
 // Material Expression function
@@ -4535,12 +4539,7 @@ float DitheredOpacityMaskToOpacity(float Mask)
 float GetDitheredMaterialMask(FPixelMaterialInputs PixelMaterialInputs, uint2 SvPosition, uint FrameIndex)
 {
 	#if MATERIAL_DITHER_OPACITY_MASK
-		// New dithering based on Blue noise
-		float Noise2  = ViewScalarBlueNoise(SvPosition.xy, FrameIndex);
-		const float LegacyAdjustement = 0.83f; // This is required to get the same look and empty areas as the legacy one.
-		float Dither = LegacyAdjustement * Noise2;
-
-		return GetMaterialMask(PixelMaterialInputs) + Dither - 0.5f;
+		return GetDitheredCoverage(SvPosition.xy, FrameIndex, GetMaterialMask(PixelMaterialInputs));
 	#else
 		return GetMaterialMask(PixelMaterialInputs);
 	#endif
