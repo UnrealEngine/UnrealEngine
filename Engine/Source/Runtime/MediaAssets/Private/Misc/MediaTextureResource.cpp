@@ -51,11 +51,26 @@ static const FMatrix44f SplatMtx = { {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f
 
 namespace UE::MediaTexture::Private
 {
+	/** Calculate the maximum number of mips for the given texture dimension in pixels. */
+	static int32 CalcMaxNumMips(const FIntPoint& InDim)
+	{
+		const int32 MaxDimension = FMath::Max(InDim.X, InDim.Y);
+
+		// FloorLog2NonZero requires a positive non-zero value.
+		if (MaxDimension <= 0)
+		{
+			return 1;
+		}
+
+		const uint32 NumMips = 1u + FMath::FloorLog2NonZero(static_cast<uint32>(MaxDimension));
+		return static_cast<int32>(NumMips);
+	}
+
 	uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim)
 	{
 		if (InNumMips > 1u)
 		{
-			const uint8 MaxNumMips = static_cast<uint8>(FMath::Min(GMaxTextureMipCount, FGenericPlatformMath::FloorToInt(FGenericPlatformMath::Log2(static_cast<float>(FGenericPlatformMath::Min(InDim.X, InDim.Y))))));
+			const uint8 MaxNumMips = static_cast<uint8>(FMath::Min(GMaxTextureMipCount, CalcMaxNumMips(InDim)));
 			InNumMips = FMath::Min(InNumMips, MaxNumMips);
 		}
 
