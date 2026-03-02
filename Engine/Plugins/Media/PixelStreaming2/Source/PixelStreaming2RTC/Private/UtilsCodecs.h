@@ -181,7 +181,7 @@ namespace UE::PixelStreaming2
 					return TOptional<FString>();
 			}
 
-			ProfileString = FString::Printf(TEXT("%s%02x"), *ProfileIdcIopString, Level);
+			ProfileString = FString::Printf(TEXT("%s%02x"), *ProfileIdcIopString, static_cast<uint32>(Level));
 		}
 
 		return ProfileString;
