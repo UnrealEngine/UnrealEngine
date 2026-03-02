@@ -2,7 +2,7 @@
 
 import { ContextualLogger } from '../common/logger';
 import { DescribeResult, isExecP4Error, PerforceContext } from '../common/perforce';
-import { Node } from './graph';
+import { Graph, Node } from './graph';
 import { NodeBotInterface } from './bot-interfaces';
 import { RoboMerge } from './robo';
 import { Status } from './status';
@@ -45,6 +45,43 @@ interface GatherOptions {
     lastCL?: TrackedCL,
     initialSubmit?: boolean
     inSourceChain?: boolean
+}
+
+function isBotVisibleToUser(botName: string, graph: Graph, userTags: Set<string>, logger: ContextualLogger) {
+    const bg = graph.branchGraphAliases.get(botName.toUpperCase())
+    return bg ? Status.includeBranch(bg.config.visibility, userTags, logger) : false
+}
+
+function buildReconsiderInfo(node: Node, graph: Graph, userTags: Set<string>, botFilter: string[], logger: ContextualLogger) {
+    const byBot = new Map<string, {node: string, targets: {edgeName: string, stream: string}[]}>()
+    for (const edge of graph.getEdgesBySource(node)) {
+        const nodeBot = edge.sourceAnnotation as NodeBotInterface
+        const botName = edge.bot as string
+        if (botFilter.length > 0 && !botFilter.includes(botName)) continue
+
+        // Use the authoritative branchGraphAliases registry to check source bot visibility
+        if (!isBotVisibleToUser(botName, graph, userTags, logger)) continue
+
+        // Also check the target stream is visible: it must appear as a source in at least
+        // one visible bot. If the target has no outgoing edges (leaf node) we allow it
+        // through since the source bot visibility check above is sufficient.
+        const targetOutEdges = [...graph.getEdgesBySource(edge.target)]
+        if (targetOutEdges.length > 0) {
+            const targetVisible = targetOutEdges.some(te =>
+                isBotVisibleToUser(te.bot as string, graph, userTags, logger))
+            if (!targetVisible) continue
+        }
+
+        if (!byBot.has(botName)) {
+            byBot.set(botName, {node: nodeBot.branch.name, targets: []})
+        }
+        byBot.get(botName)!.targets.push({
+            edgeName: edge.targetName,
+            stream: edge.target.stream as string
+        })
+    }
+    if (byBot.size === 0) return undefined
+    return [...byBot.entries()].map(([bot, info]) => ({bot, node: info.node, targets: info.targets}))
 }
 
 export async function trackChange(robo: RoboMerge, logger: ContextualLogger, initialCL: TrackedCL, userTags: Set<string>, filters: TrackFilters) {
@@ -390,7 +427,8 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
 
         if (includeInResults) {
             const swarmLink = p4.swarmURL ? `${p4.swarmURL}/changes/${clToConsider.cl}` : undefined
-            data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl}
+            const reconsiderInfo = changeToConsider.node ? buildReconsiderInfo(changeToConsider.node, graph, userTags, botFilter, logger) : undefined
+            data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl, ...(reconsiderInfo && {reconsiderInfo})}
         }
     }
 

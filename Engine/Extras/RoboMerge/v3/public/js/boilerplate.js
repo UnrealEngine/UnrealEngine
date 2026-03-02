@@ -59,102 +59,6 @@ function createErrorMessage(xhr, error) {
 		return `HTTP ${xhr.status}: ${error}`;
 }
 
-function promptForAsync(map, helpText, modalSize = '') {
-	return new Promise((resolve, reject) => {
-		const keys = Object.keys(map);
-		if (keys.length !== 1) {
-			reject(new Error('promptForAsync only supports single-field prompts'));
-			return;
-		}
-
-		const key = keys[0];
-		const p = map[key];
-		let promptText = key;
-		let defaultValue = "";
-
-		if (typeof(p) === "object") {
-			defaultValue = p.default || "";
-			promptText = p.prompt || key;
-		} else {
-			promptText = p;
-		}
-
-		// Create modal HTML
-		const modalId = 'promptModal' + Date.now();
-		const modalSizeClass = modalSize; // e.g., 'modal-lg' for large, '' for default
-		const modalHtml = `
-			<div class="modal fade" id="${modalId}" tabindex="-1" role="dialog" data-backdrop="static" data-keyboard="false">
-				<div class="modal-dialog ${modalSizeClass}" role="document">
-					<div class="modal-content">
-						<div class="modal-header">
-							<h5 class="modal-title">${promptText}</h5>
-							<button type="button" class="close" data-dismiss="modal" aria-label="Close">
-								<span aria-hidden="true">&times;</span>
-							</button>
-						</div>
-						<div class="modal-body">
-							<input type="text" class="form-control" id="${modalId}_input" value="${defaultValue}">
-							${helpText ? `<small class="form-text text-muted" style="white-space: pre-line; margin-top: 10px; font-family: monospace;">${helpText}</small>` : ''}
-						</div>
-						<div class="modal-footer">
-							<button type="button" class="btn btn-secondary" id="${modalId}_cancel">Cancel</button>
-							<button type="button" class="btn btn-primary" id="${modalId}_ok">OK</button>
-						</div>
-					</div>
-				</div>
-			</div>
-		`;
-
-		// Append modal to body
-		$('body').append(modalHtml);
-		const $modal = $('#' + modalId);
-		const $input = $('#' + modalId + '_input');
-
-		// Show modal
-		$modal.modal('show');
-
-		// Focus input after modal is shown
-		$modal.on('shown.bs.modal', function() {
-			$input.focus();
-		});
-
-		// Handle OK button
-		$('#' + modalId + '_ok').on('click', function() {
-			const value = $input.val();
-			const result = {};
-			result[key] = value;
-			$modal.modal('hide');
-			resolve(result);
-		});
-
-		// Handle Cancel button
-		$('#' + modalId + '_cancel').on('click', function() {
-			$modal.modal('hide');
-			resolve(null);
-		});
-
-		// Handle Enter key in input
-		$input.on('keypress', function(e) {
-			if (e.which === 13) { // Enter key
-				e.preventDefault();
-				$('#' + modalId + '_ok').click();
-			}
-		});
-
-		// Handle Escape key
-		$modal.on('keydown', function(e) {
-			if (e.which === 27) { // Escape key
-				$('#' + modalId + '_cancel').click();
-			}
-		});
-
-		// Clean up modal after it's hidden
-		$modal.on('hidden.bs.modal', function() {
-			$modal.remove();
-		});
-	});
-}
-
 // Add way to prompt the user on leave/reload before the perform an action
 function addOnBeforeUnload(message) {
 	$( window ).on("beforeunload", function() {
@@ -542,47 +446,6 @@ function handleUserPermissions(user) {
 		$('#p4TasksButton').show();
 		$('#branchesButton').show();
 	}
-}
-
-// Adds a message along with bootstrap alert styles
-// https://www.w3schools.com/bootstrap/bootstrap_ref_js_alert.asp
-function displayMessage(message, alertStyle, closable = true) {
-	// Focus user attention
-	window.scrollTo(0, 0);
-
-	let messageDiv = $(`<div class="alert ${alertStyle} fade in show" role="alert">`)
-
-	// Add closable button
-	if (closable) {
-		messageDiv.addClass("alert-dismissible")
-
-		// Display 'X' button
-		let button = $('<button type="button" class="close" data-dismiss="alert" aria-label="Close">')
-		button.html('&times;')
-		messageDiv.append(button)
-
-		// Fade out after 10 seconds
-		setTimeout(function() {
-			messageDiv.slideUp().alert('close')
-		}, 10000)
-	}
-
-	messageDiv.append(message)
-
-	$('#status_message').append(messageDiv)
-}
-// Helper functions wrapping displayMessage()
-function displaySuccessfulMessage(message, closable = true) {
-	displayMessage(`<strong>Success!</strong> ${message}`, "alert-success", closable)
-}
-function displayInfoMessage(message, closable = true) {
-	displayMessage(`${message}`, "alert-info", closable)
-}
-function displayWarningMessage(message, closable = true) {
-	displayMessage(`<strong>Warning:</strong> ${message}`, "alert-warning", closable)
-}
-function displayErrorMessage(message, closable = true) {
-	displayMessage(`<strong>Error:</strong> ${message}`, "alert-danger", closable)
 }
 
 // This function takes string arrays of key names (requiredKeys, optionalKeys) and attempts to get them from the query parameters.
@@ -1772,15 +1635,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 	if (optEdgeName || window.allowNodeReconsiders) {
 		// Add Reconsider action
 		const reconsiderOption = createActionOption(`Reconsider...`, function() {
-			const helpText = "Usage: &lt;cl&gt; [#robomerge &lt;stream&gt; | #robomerge[&lt;bot&gt;] &lt;stream&gt; | ...]<br>"
-							 + "Examples:<br>"
-							 + "&nbsp;&nbsp;12345678<br>"
-							 + "&nbsp;&nbsp;12345678 #robomerge targetStream<br>"
-							 + "&nbsp;&nbsp;12345678 #robomerge[botName] targetStream | #robomerge[additionalBotName] additionalTargetStream";
-
-			promptForAsync({
-				cl: `Enter the CL to reconsider (should be a CL from ${dataDisplayName}):`
-			}, helpText, 'modal-lg').then(data => {
+			showReconsiderDialog(`Enter the CL to reconsider (should be a CL from ${dataDisplayName}):`, '').then(data => {
 				// Ensure they entered a CL
 				if (isNaN(parseInt(data.cl))) {
 					displayErrorMessage("Please provide a valid changelist number to reconsider.")

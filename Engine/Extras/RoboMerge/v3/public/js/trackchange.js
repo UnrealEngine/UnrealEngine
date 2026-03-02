@@ -1,6 +1,49 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 "use strict"
 
+// displayMessage, displaySuccessfulMessage, displayErrorMessage, promptForAsync
+// and showReconsiderDialog are provided by ui-helpers.js, loaded before this script.
+
+function doReconsider(bot, node, cl, edgeName, targetLabel) {
+	const title = targetLabel ? `Reconsider CL#${cl} \u2192 ${targetLabel}` : `Reconsider CL#${cl}`
+	showReconsiderDialog(title, String(cl))
+		.then(data => {
+			if (!data) return
+			const base = `/api/op/bot/${encodeURIComponent(bot)}/node/${encodeURIComponent(node)}`
+			const opPath = edgeName
+				? `${base}/edge/${encodeURIComponent(edgeName)}/op/reconsider`
+				: `${base}/op/reconsider`
+			$.post(`${opPath}?${new URLSearchParams({cl: data.cl}).toString()}`)
+				.then(() => displaySuccessfulMessage(`Reconsider of CL#${cl} queued successfully`))
+				.catch(err => displayErrorMessage(`Error reconsidering CL#${cl}: ${err.responseText || err.message}`))
+		})
+}
+
+function formatReconsiderButton(cl, reconsiderInfo) {
+	if (!reconsiderInfo || reconsiderInfo.length === 0) {
+		return '<td></td>'
+	}
+	let html = '<td><div class="btn-group">'
+	html += `<button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-toggle="dropdown">Reconsider</button>`
+	html += `<div class="dropdown-menu">`
+	for (let i = 0; i < reconsiderInfo.length; i++) {
+		const entry = reconsiderInfo[i]
+		if (i > 0) {
+			html += `<div class="dropdown-divider"></div>`
+		}
+		html += `<h6 class="dropdown-header">${entry.bot}</h6>`
+		for (const target of entry.targets) {
+			const edgeLower = target.edgeName.toLowerCase()
+			const label = edgeLower === 'main' || edgeLower.endsWith('-main')
+				? getStreamGraphName(target.stream)
+				: target.edgeName
+			html += `<a class="dropdown-item" href="#" onclick="doReconsider('${entry.bot}','${entry.node}',${cl},'${target.edgeName}','${label.replace(/'/g, "\\'")}');return false;">${label}</a>`
+		}
+	}
+	html += `</div></div></td>`
+	return html
+}
+
 function getMergeMethodStyle(mergeMethod) {
 	switch(mergeMethod) {
 		case "automerge":
@@ -103,6 +146,7 @@ async function generateChangeList(dataObj) {
 			html += `<td>CL#${cl}</td>`
 		}
 		html += `${formatGitHubCommit(gitHubCommits.get(clKey))}`
+		html += formatReconsiderButton(cl, changeDetails.reconsiderInfo)
 		html += '</tr>'
 	}
 	html += "</tbody></table></div>"
