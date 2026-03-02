@@ -552,6 +552,9 @@ private:
 	UPROPERTY(BlueprintAssignable, Category=Events, meta=(AllowPrivateAccess="true", DisplayName="On Text Generated"))
 	FTextGenerated TextGeneratedDelegate;
 
+	/** Accumulated update flags to trigger on OnRegister() */
+	EText3DRendererFlags PreRegisterUpdateFlags = EText3DRendererFlags::None;
+
 	FTextGeneratedNative TextGeneratedNativeDelegate;
 
 	/** Called before text is updated */

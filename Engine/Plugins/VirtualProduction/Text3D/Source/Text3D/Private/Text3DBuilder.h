@@ -23,7 +23,7 @@ enum class EBuildPhase : uint8
 	RendererUpdate,
 	/** Calls PostRendererUpdate for the Text3D extensions */
 	PostRendererUpdate,
-	/** Build finished successfully */
+	/** Build completed successfully */
 	Succeeded,
 	/** Build was canceled */
 	Canceled,
@@ -73,14 +73,19 @@ public:
 		return Flags;
 	}
 
+	EBuildPhase GetPhase() const
+	{
+		return Phase;
+	}
+
 	/** Gets a debug string to identify the builder */
 	FString GetDebugString() const;
 
-	/** Returns true if the builder is currently in progress (i.e. between not-started and finished) */
+	/** Returns true if the builder is currently in progress (i.e. between not-started and completed) */
 	bool IsInProgress() const;
 
-	/** Returns true if the builder has finished building the component */
-	bool IsFinished() const;
+	/** Returns true if the builder has completed building the component */
+	bool IsComplete() const;
 
 	/** Fully starts / resumes and finishes the build */
 	void BlockingBuild();

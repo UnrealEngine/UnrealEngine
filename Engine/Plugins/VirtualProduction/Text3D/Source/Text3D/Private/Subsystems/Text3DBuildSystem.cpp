@@ -1,17 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Text3DBuildSystem.h"
+#include "Algo/Contains.h"
+#include "Algo/ForEach.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
 #include "Logs/Text3DLogs.h"
 #include "Misc/CoreDelegates.h"
+#include "Renderers/Text3DRendererBase.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "Text3DComponent.h"
+#include "Text3DSceneViewExtension.h"
 
 namespace UE::Text3D::Private
 {
+TAutoConsoleVariable<int32> CVarFrameTimeBudgetMode(TEXT("Text3D.Build.FrameTimeBudgetMode")
+	, 1
+	, TEXT("The frame time budget mode to build Text3D components.\n")
+	  TEXT("0: Frame time budget disabled\n")
+	  TEXT("1: Frame time budget enabled only in playing worlds\n")
+	  TEXT("2: Frame time budget enabled in both playing worlds and editor worlds.\n")
+	);
+
 TAutoConsoleVariable<float> CVarFrameTimeBudget(TEXT("Text3D.Build.FrameTimeBudget")
 	, 0.016f
-	, TEXT("The frame time budget to build Text3D components.\n")
-	  TEXT("If the frame is already past this, the build will be skipped unless it has starved for a while.\n")
+	, TEXT("The frame time cap to build Text3D components.\n")
+	  TEXT("Only relevant if Text3DBuild.FrameTimeBudgetMode is non-zero.\n")
+	  TEXT("If the current frame duration prior to the incremental build is past this limit, the build will be skipped (unless it has starved for more than the starve limit).\n")
 	  TEXT("See Text3D.Build.StarveFrameLimit")
 	);
 
@@ -21,11 +37,51 @@ TAutoConsoleVariable<int32> CVarStarveFrameLimit(TEXT("Text3D.Build.StarveFrameL
 
 TAutoConsoleVariable<bool> CVarEnableBuildTimeBudget(TEXT("Text3D.Build.EnableBuildTimeBudget")
 	, true
-	, TEXT("Whether to have time budget to build Text3D components."));
+	, TEXT("Whether to have a time budget when building Text3D components.\n"));
 
 TAutoConsoleVariable<float> CVarBuildTimeBudget(TEXT("Text3D.Build.BuildTimeBudget")
 	, 0.002f
-	, TEXT("The time budget to build Text3D components."));
+	, TEXT("The time budget allocated for building Text3D components.\n")
+	  TEXT("Requires Text3D.Build.EnableBuildTimeBudget to be true."));
+
+/** Returns true if time budget is enabled for the given world */
+bool IsFrameTimeBudgetEnabled(const UWorld* InWorld)
+{
+	if (!InWorld)
+	{
+		return false;
+	}
+
+	// Mode 0: Disabled
+	// Mode 1: Only playing worlds
+	// Mode 2: Any world
+	const int32 Mode = CVarFrameTimeBudgetMode.GetValueOnGameThread();
+	if (Mode <= 0 || Mode > 2)
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	constexpr EWorldType::Type PlayingWorldTypes[] = { EWorldType::Game, EWorldType::GamePreview, EWorldType::PIE };
+	const bool bOnlyPlayingWorlds = Mode == 1;
+	return !bOnlyPlayingWorlds || Algo::Contains(PlayingWorldTypes, InWorld->WorldType);
+#else
+	return true;
+#endif
+}
+
+/** Returns the scene view extension to use for this build system */
+TSharedRef<FText3DSceneViewExtension> GetSceneViewExtension()
+{
+	static TWeakPtr<FText3DSceneViewExtension> SceneViewExtensionWeak;
+	TSharedPtr<FText3DSceneViewExtension> SceneViewExtension = SceneViewExtensionWeak.Pin();
+	if (!SceneViewExtension.IsValid())
+	{
+		SceneViewExtension = FSceneViewExtensions::NewExtension<FText3DSceneViewExtension>();
+		SceneViewExtensionWeak = SceneViewExtension;
+	}
+	return SceneViewExtension.ToSharedRef();
+}
 
 } // UE::Text3D::Private
 
@@ -45,11 +101,11 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 		return;
 	}
 
-	UE_LOG(LogText3D, Verbose, TEXT("[%llu] Requesting text build for component '%s'. Flags: %d. Blocking? %d")
+	UE_LOG(LogText3D, Verbose, TEXT("[%llu] Requesting %s text build for component '%s'. Flags: %d")
 		, GFrameCounter
+		, bInBlockingBuild ? TEXT("BLOCKING") : TEXT("incremental")
 		, *InComponent->GetFullName()
-		, static_cast<int32>(InFlags)
-		, bInBlockingBuild);
+		, static_cast<int32>(InFlags));
 
 	// allow if build is incremental. If blocking ensure the flags are exactly equal. If there's another flag, it can't be used.
 	auto IsBuilderFlagsCompatible = 
@@ -119,22 +175,20 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 	}
 }
 
-void UText3DBuildSystem::RemoveTextBuild(TNotNull<UText3DComponent*> InComponent)
+int32 UText3DBuildSystem::RemoveTextBuild(TNotNull<UText3DComponent*> InComponent)
 {
-	for (int32 Index = QueuedBuilders.Num() - 1; Index >= 0; --Index)
-	{
-		if (QueuedBuilders[Index].GetComponent() == InComponent)
+	auto IsMatchingComponent = 
+		[InComponent](const UE::Text3D::FTextBuilder& InTextBuilder)
 		{
-			QueuedBuilders.RemoveAt(Index);
-		}
-	}
-	for (int32 Index = TextBuilders.Num() - 1; Index >= 0; --Index)
-	{
-		if (TextBuilders[Index].GetComponent() == InComponent)
-		{
-			TextBuilders.RemoveAt(Index);
-		}
-	}
+			return InTextBuilder.GetComponent() == InComponent;
+		};
+
+	int32 RemovedCount = 0;
+	RemovedCount += QueuedBuilders.RemoveAll(IsMatchingComponent);
+	RemovedCount += TextBuilders.RemoveAll(IsMatchingComponent);
+
+	UE_CLOG(RemovedCount > 0, LogText3D, Verbose, TEXT("Removed '%s' from %d builders"), *InComponent->GetFullName(), RemovedCount);
+	return RemovedCount;
 }
 
 void UText3DBuildSystem::IncrementalTextBuild()
@@ -153,21 +207,19 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	{
 		// Invalidate the gotten frame cycles
 		BeginFrameCycles.Reset();
-		UE_LOG(LogText3D, Verbose, TEXT("------------------------------------------------------------------"));
 	};
 
-	UE_LOG(LogText3D, Verbose, TEXT("[%llu] Starting incremental Text3D build requirements..."), GFrameCounter);
+	UE_LOG(LogText3D, Verbose, TEXT("[%llu] Performing incremental Text3D build..."), GFrameCounter);
 
 	TextBuilders.Append(MoveTemp(QueuedBuilders));
 	QueuedBuilders.Reset();
 
 	// Remove all finished builders
-	UE_LOG(LogText3D, Verbose, TEXT("\tCleaning up finished/canceled Text3D builders..."));
-	TextBuilders.RemoveAll(
+	const int32 RemovedCount = TextBuilders.RemoveAll(
 		[](const UE::Text3D::FTextBuilder& InBuilder)
 		{
-			UE_CLOG(InBuilder.IsFinished(), LogText3D, Verbose, TEXT("\t\tRemoving finished/canceled Text3D builder '%s'"), *InBuilder.GetDebugString());
-			return InBuilder.IsFinished();
+			UE_CLOG(InBuilder.IsComplete(), LogText3D, Verbose, TEXT("\tRemoving finished Text3D builders '%s'"), *InBuilder.GetDebugString());
+			return InBuilder.IsComplete();
 		});
 
 	if (TextBuilders.IsEmpty())
@@ -180,11 +232,9 @@ void UText3DBuildSystem::IncrementalTextBuild()
 
 	const uint64 CurrentCycles = FPlatformTime::Cycles64();
 
-	UE_LOG(LogText3D, Verbose, TEXT("\tChecking Text3D incremental build budget..."));
-
 	// If the incremental build has starved for too long, force it to happen
 	const bool bForceBuild = FramesStarved >= Private::CVarStarveFrameLimit.GetValueOnGameThread();
-	UE_CLOG(bForceBuild, LogText3D, Verbose, TEXT("\t\tIncremental Text3D build starved for more than %d frames. Forcing incremental build..."), Private::CVarStarveFrameLimit.GetValueOnGameThread());
+	UE_CLOG(bForceBuild, LogText3D, Verbose, TEXT("\tIncremental Text3D build starved for more than %d frames. Forcing incremental build..."), Private::CVarStarveFrameLimit.GetValueOnGameThread());
 
 	TOptional<uint64> BudgetEnd;
 	if (UE::Text3D::Private::CVarEnableBuildTimeBudget.GetValueOnGameThread())
@@ -197,7 +247,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 			{
 				++FramesStarved;
 				BudgetDeficit = 0;
-				UE_LOG(LogText3D, Verbose, TEXT("\t\tIncremental Text3D build ran out of build time budget due to blocking builds."));
+				UE_LOG(LogText3D, Verbose, TEXT("\tIncremental Text3D build ran out of build time budget due to blocking builds."));
 				return;
 			}
 			*BudgetEnd -= BudgetDeficit;
@@ -206,15 +256,14 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	BudgetDeficit = 0;
 
 	// Skip if the frame duration has already gone for too long
-	if (!bForceBuild && (CurrentCycles - *BeginFrameCycles) >= FPlatformTime::SecondsToCycles64(Private::CVarFrameTimeBudget.GetValueOnGameThread()))
+	if (!bForceBuild && Private::IsFrameTimeBudgetEnabled(GetWorld()) && (CurrentCycles - *BeginFrameCycles) >= FPlatformTime::SecondsToCycles64(Private::CVarFrameTimeBudget.GetValueOnGameThread()))
 	{
 		++FramesStarved;
-		UE_LOG(LogText3D, Verbose, TEXT("\t\tIncremental Text3D build ran out of frame time budget."));
+		UE_LOG(LogText3D, Verbose, TEXT("\tIncremental Text3D build ran out of frame time budget."));
 		return;
 	}
 	FramesStarved = 0;
 
-	UE_LOG(LogText3D, Verbose, TEXT("\tPerforming incremental Text3D build..."));
 	// Update all the builders with no phase limit
 	for (UE::Text3D::FTextBuilder& Builder : TextBuilders)
 	{
@@ -231,18 +280,18 @@ void UText3DBuildSystem::Initialize(FSubsystemCollectionBase& InCollection)
 {
 	Super::Initialize(InCollection);
 
+	SceneViewExtension = UE::Text3D::Private::GetSceneViewExtension();
+
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReplaced.AddWeakLambda(this, 
 		[this](const TMap<UObject*, UObject*>& InReplacementMap)
 		{
-			for (UE::Text3D::FTextBuilder& TextBuilder : QueuedBuilders)
-			{
-				TextBuilder.OnObjectsReplaced(InReplacementMap);	
-			}
-			for (UE::Text3D::FTextBuilder& TextBuilder : TextBuilders)
-			{
-				TextBuilder.OnObjectsReplaced(InReplacementMap);	
-			}
+			auto ReplaceObjects = [&InReplacementMap](UE::Text3D::FTextBuilder& InBuilder)
+				{
+					InBuilder.OnObjectsReplaced(InReplacementMap);
+				};
+			Algo::ForEach(QueuedBuilders, ReplaceObjects);
+			Algo::ForEach(TextBuilders, ReplaceObjects);
 		});
 #endif
 }
@@ -254,14 +303,12 @@ void UText3DBuildSystem::Deinitialize()
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 #endif
 	UnregisterDelegates();
+	SceneViewExtension.Reset();
 }
 
 bool UText3DBuildSystem::DoesSupportWorldType(const EWorldType::Type InWorldType) const
 {
-	return InWorldType == EWorldType::Game
-		|| InWorldType == EWorldType::Editor
-		|| InWorldType == EWorldType::PIE
-		|| InWorldType == EWorldType::GamePreview;
+	return InWorldType != EWorldType::None;
 }
 
 bool UText3DBuildSystem::IsPendingBuildCompletion() const
@@ -270,8 +317,37 @@ bool UText3DBuildSystem::IsPendingBuildCompletion() const
 	return !QueuedBuilders.IsEmpty() || TextBuilders.ContainsByPredicate(
 		[](const UE::Text3D::FTextBuilder& InTextBuilder)
 		{
-			return !InTextBuilder.IsFinished();
+			return !InTextBuilder.IsComplete();
 		});
+}
+
+void UText3DBuildSystem::HidePrimitivesBeingBuilt(FSceneView& InSceneView) const
+{
+	auto AddPendingBuildItem = 
+		[&InSceneView](const UE::Text3D::FTextBuilder& InBuilder)
+		{
+			// Only consider builders that are building geometry and during or past the renderer update stage.
+			const bool bBuildingGeometryInProgress = EnumHasAnyFlags(InBuilder.GetFlags(), EText3DRendererFlags::Geometry)
+				&& InBuilder.GetPhase() >= UE::Text3D::EBuildPhase::RendererUpdate;
+
+			if (!bBuildingGeometryInProgress)
+			{
+				return;
+			}
+			if (const UText3DComponent* const Component = InBuilder.GetComponent())
+			{
+				if (const UText3DRendererBase* const TextRenderer = Component->GetTextRenderer())
+				{
+					TextRenderer->IterateManagedPrimitives(
+						[&InSceneView](TNotNull<const UPrimitiveComponent*> InComponent)
+						{
+							InSceneView.HiddenPrimitives.Add(InComponent->GetPrimitiveSceneId());
+						});
+				}
+			}
+		};
+	Algo::ForEach(QueuedBuilders, AddPendingBuildItem);
+	Algo::ForEach(TextBuilders, AddPendingBuildItem);
 }
 
 void UText3DBuildSystem::ConditionallyRegisterDelegates()

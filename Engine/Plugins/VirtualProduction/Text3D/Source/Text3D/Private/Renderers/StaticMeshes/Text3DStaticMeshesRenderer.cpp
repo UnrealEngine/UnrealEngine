@@ -14,6 +14,7 @@
 #include "SceneInterface.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
+#include "UObject/Package.h"
 #include "Utilities/Text3DUtilities.h"
 
 #if WITH_EDITOR
@@ -44,6 +45,7 @@ void UText3DStaticMeshesRenderer::OnCreate()
 	if (!TextRoot)
 	{
 		TextRoot = NewObject<USceneComponent>(this, TEXT("TextRoot"));
+		TextRoot->CreationMethod = EComponentCreationMethod::Instance;
 		TextRoot->RegisterComponent();
 		Owner->AddOwnedComponent(TextRoot);
 		TextRoot->AttachToComponent(TextComponent, AttachRule);
@@ -55,9 +57,13 @@ void UText3DStaticMeshesRenderer::OnCreate()
 		TextRoot->DetachFromComponent(DetachRule);
 		TextRoot->AttachToComponent(TextComponent, AttachRule);
 
-		if (TextRoot->GetOuter() != this)
+		if (TextRoot->GetOwner() != Owner)
 		{
-			TextRoot->Rename(nullptr, this, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			// Temporarily move the root to the transient package to retrigger UActorComponent::PostRename which updates
+			// OwnerPrivate only when the outers have changed.
+			constexpr ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+			TextRoot->Rename(nullptr, GetTransientPackage(), RenameFlags);
+			TextRoot->Rename(nullptr, this, RenameFlags);
 		}
 	}
 
@@ -315,6 +321,17 @@ FBox UText3DStaticMeshesRenderer::OnCalculateBounds() const
 	}
 
 	return Box;
+}
+
+void UText3DStaticMeshesRenderer::OnIterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const
+{
+	for (const UStaticMeshComponent* CharacterMesh : CharacterMeshes)
+	{
+		if (CharacterMesh)
+		{
+			InFunc(CharacterMesh);
+		}
+	}
 }
 
 void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)

@@ -228,6 +228,14 @@ FBox UText3DDynamicMeshRenderer::OnCalculateBounds() const
 	return Box;
 }
 
+void UText3DDynamicMeshRenderer::OnIterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const
+{
+	if (DynamicMeshComponent)
+	{
+		InFunc(DynamicMeshComponent);
+	}
+}
+
 #if WITH_EDITOR
 void UText3DDynamicMeshRenderer::OnDebugModeEnabled()
 {

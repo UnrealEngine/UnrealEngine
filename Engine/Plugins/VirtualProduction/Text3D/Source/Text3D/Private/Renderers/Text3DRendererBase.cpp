@@ -155,3 +155,8 @@ FBox UText3DRendererBase::GetBounds() const
 
 	return CachedBounds.GetValue();
 }
+
+void UText3DRendererBase::IterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const
+{
+	OnIterateManagedPrimitives(InFunc);
+}

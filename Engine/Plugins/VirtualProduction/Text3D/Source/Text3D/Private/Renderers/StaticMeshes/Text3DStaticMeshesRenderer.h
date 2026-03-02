@@ -53,6 +53,7 @@ protected:
 	virtual EText3DMeshType GetMeshType() const override;
 	virtual FName GetFriendlyName() const override;
 	virtual FBox OnCalculateBounds() const override;
+	virtual void OnIterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const override;
 #if WITH_EDITOR
 	virtual void OnDebugModeEnabled() override;
 	virtual void OnDebugModeDisabled() override;

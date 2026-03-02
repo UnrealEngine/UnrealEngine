@@ -8,6 +8,7 @@
 #include "Text3DRendererBase.generated.h"
 
 class UText3DComponent;
+class UPrimitiveComponent;
 
 /**
  * Base class for a rendering implementation of Text3D
@@ -33,6 +34,9 @@ public:
 
 	/** Get cached bounds from last update */
 	FBox GetBounds() const;
+
+	/** Calls the given functor for every primitive the renderer implementation manages */
+	void IterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const;
 
 	/** Get the mesh type that this renderer uses */
 	virtual EText3DMeshType GetMeshType() const PURE_VIRTUAL(UText3DRendererBase::GetMeshType, return EText3DMeshType::Unknown; );
@@ -61,6 +65,11 @@ protected:
 
 	/** Calculate the bounds of the rendered text */
 	virtual FBox OnCalculateBounds() const PURE_VIRTUAL(UText3DRendererBase::OnCalculateBounds, return FBox(ForceInitToZero); );
+
+	/** Calls the given functor for every primitive the renderer implementation manages */
+	virtual void OnIterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const
+	{
+	}
 
 #if WITH_EDITOR
 	void BindDebugDelegate();

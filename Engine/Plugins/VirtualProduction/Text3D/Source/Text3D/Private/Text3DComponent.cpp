@@ -90,11 +90,18 @@ void UText3DComponent::PostLoad()
 
 void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate)
 {
-	if (InFlags != EText3DRendererFlags::None && !IsTemplate(RF_ClassDefaultObject) && IsRegistered())
+	if (InFlags != EText3DRendererFlags::None && !IsTemplate(RF_ClassDefaultObject))
 	{
-		if (UText3DBuildSystem* const BuildSystem = UText3DBuildSystem::Get(this))
+		if (IsRegistered())
 		{
-			BuildSystem->RequestTextBuild(this, InFlags, bInImmediate);
+			if (UText3DBuildSystem* const BuildSystem = UText3DBuildSystem::Get(this))
+			{
+				BuildSystem->RequestTextBuild(this, InFlags, bInImmediate);
+			}
+		}
+		else
+		{
+			EnumAddFlags(PreRegisterUpdateFlags, InFlags);
 		}
 	}
 }
@@ -264,17 +271,12 @@ bool UText3DComponent::IsCompiledFromBlueprint() const
 void UText3DComponent::OnRegister()
 {
 	Super::OnRegister();
-	RequestUpdate(EText3DRendererFlags::All);
+	RequestUpdate(PreRegisterUpdateFlags);
 }
 
 void UText3DComponent::OnUnregister()
 {
 	Super::OnUnregister();
-
-	if (UText3DBuildSystem* BuildSystem = UText3DBuildSystem::Get(this))
-	{
-		BuildSystem->RemoveTextBuild(this);
-	}
 }
 
 void UText3DComponent::PostApplyToComponent()
@@ -1217,6 +1219,7 @@ void UText3DComponent::FinishBuild(EText3DRendererFlags InFlags)
 		MarkRenderStateDirty();
 	}
 
+	EnumRemoveFlags(PreRegisterUpdateFlags, InFlags);
 	TextPostUpdateDelegate.Broadcast(this, InFlags);
 	bIsUpdatingText = false;
 }

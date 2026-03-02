@@ -8,6 +8,11 @@
 #include "Text3DBuilder.h"
 #include "Text3DBuildSystem.generated.h"
 
+namespace UE::Text3D
+{
+	class FText3DSceneViewExtension;
+}
+
 class UText3DComponent;
 enum class EText3DRendererFlags : uint8;
 
@@ -32,7 +37,7 @@ public:
 	void RequestTextBuild(TNotNull<UText3DComponent*> InComponent, EText3DRendererFlags InFlags, bool bInBlockingBuild);
 
 	/** Removes the builders that relate to the given component*/
-	void RemoveTextBuild(TNotNull<UText3DComponent*> InComponent);
+	int32 RemoveTextBuild(TNotNull<UText3DComponent*> InComponent);
 
 	/** Called on tick to process builders and call IncrementalBuild on them */
 	void IncrementalTextBuild();
@@ -49,6 +54,7 @@ protected:
 
 	//~ Begin IText3DBuildSystemInterface
 	virtual bool IsPendingBuildCompletion() const override;
+	virtual void HidePrimitivesBeingBuilt(FSceneView& InSceneView) const override;
 	//~ End IText3DBuildSystemInterface
 
 private:
@@ -63,6 +69,9 @@ private:
 
 	/** Active builders */
 	TArray<UE::Text3D::FTextBuilder> TextBuilders;
+
+	/** Scene view extension to hide any primitive from text actors that are pending build */
+	TSharedPtr<UE::Text3D::FText3DSceneViewExtension> SceneViewExtension;
 
 	/** Cycles measured in begin frame */
 	TOptional<uint64> BeginFrameCycles;

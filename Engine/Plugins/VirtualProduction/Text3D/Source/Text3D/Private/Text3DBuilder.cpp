@@ -9,6 +9,27 @@
 namespace UE::Text3D
 {
 
+namespace Private
+{
+
+const TCHAR* GetPhaseString(EBuildPhase InPhase)
+{
+	switch (InPhase)
+	{
+	case EBuildPhase::NotStarted:         return TEXT("NotStarted");
+	case EBuildPhase::PrepareExtensions:  return TEXT("PrepareExtensions");
+	case EBuildPhase::PreRendererUpdate:  return TEXT("PreRendererUpdate");
+	case EBuildPhase::RendererUpdate:     return TEXT("RendererUpdate");
+	case EBuildPhase::PostRendererUpdate: return TEXT("PrepareExtensions");
+	case EBuildPhase::Succeeded:          return TEXT("Succeeded");
+	case EBuildPhase::Canceled:           return TEXT("Canceled");
+	}
+	checkNoEntry();
+	return nullptr;
+}
+
+} // UE::Text3D::Private
+
 FTextBuilder::FTextBuilder(UText3DComponent* InComponent)
 	: Component(InComponent)
 {
@@ -26,15 +47,18 @@ bool FTextBuilder::PrepareFlags(EText3DRendererFlags InFlags)
 
 FString FTextBuilder::GetDebugString() const
 {
-	return FString::Printf(TEXT("Component: %s, Build Flags: %d"), *GetFullNameSafe(Component), static_cast<int32>(Flags));
+	return FString::Printf(TEXT("Build Flags %0.2d | Phase %s | Component %s")
+		, static_cast<int32>(Flags)
+		, Private::GetPhaseString(Phase)
+		, *GetFullNameSafe(Component));
 }
 
 bool FTextBuilder::	IsInProgress() const
 {
-	return Phase != EBuildPhase::NotStarted && !IsFinished();
+	return Phase != EBuildPhase::NotStarted && !IsComplete();
 }
 
-bool FTextBuilder::IsFinished() const
+bool FTextBuilder::IsComplete() const
 {
 	return Phase == EBuildPhase::Succeeded
 		|| Phase == EBuildPhase::Canceled;
@@ -51,7 +75,7 @@ void FTextBuilder::BlockingBuild()
 
 EBuildResult FTextBuilder::IncrementalBuild(TOptional<uint64> InBudgetEnd, TOptional<EBuildPhase> InTempMaxUpdatePhase)
 {
-	if (IsFinished())
+	if (IsComplete())
 	{
 		return EBuildResult::BuildCompleted;
 	}
