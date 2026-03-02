@@ -24,6 +24,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
+#include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMAttribute.h"
 #include "VerseVM/VVMCVars.h"
