@@ -395,7 +395,7 @@ namespace uba
 	bool TestMemoryBlock(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		{
-			MemoryBlock block(1024 * 1024);
+			MemoryBlock block(TC("TestMemoryBlock"), 1024 * 1024);
 			u64* mem = (u64*)block.Allocate(8, 1, TC("Foo"));
 			*mem = 0x1234;
 			block.Free(mem);
@@ -403,7 +403,7 @@ namespace uba
 
 		if (GetHugePageCount())
 		{
-			MemoryBlock block;
+			MemoryBlock block(TC("TestHugePage"));
 			if (!block.Init(1024 * 1024, nullptr, true))
 				return logger.Error(TC("Failed to allocate huge pages even though system says they exists"));
 			u64* mem = (u64*)block.Allocate(8, 1, TC("Foo"));

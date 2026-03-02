@@ -356,6 +356,8 @@ namespace uba
 		SCOPED_CRITICAL_SECTION(conn.shutdownLock, lock);
 		if (conn.socket == InvalidSocket)
 			return;
+		if (conn.shutdownCalled)
+			return;
 		ShutdownSocket(conn.logger, conn.socket, TC("Shutdown"));
 		conn.shutdownCalled = true;
 	}
@@ -773,7 +775,9 @@ namespace uba
 
 		if (s == InvalidSocket)
 			return;
-		ShutdownSocket(logger, s, TC("ThreadRecv"));
+		if (!connection.shutdownCalled)
+			ShutdownSocket(logger, s, TC("ThreadRecv"));
+		connection.shutdownCalled = true;
 		CloseSocket(logger, s, TC("ThreadRecv"));
 	}
 
@@ -1074,8 +1078,12 @@ namespace uba
 		SCOPED_CRITICAL_SECTION(connection.shutdownLock, lock2);
 		SCOPED_FUTEX(connection.sendLock, lock);
 		Socket s = connection.socket;
-		if (s != InvalidSocket)
-			ShutdownSocket(logger, s, TC("ThreadSend"));
+		if (s == InvalidSocket)
+			return;
+		if (connection.shutdownCalled)
+			return;
+		ShutdownSocket(logger, s, TC("ThreadSend"));
+		connection.shutdownCalled = true;
 	}
 
 	bool NetworkBackendTcp::HandleSendError(Connection& connection, Logger& logger, const tchar* hint)

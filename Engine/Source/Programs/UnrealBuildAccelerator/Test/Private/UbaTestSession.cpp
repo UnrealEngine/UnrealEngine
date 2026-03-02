@@ -657,7 +657,7 @@ namespace uba
 				return exitCode == 255 ? INVALID_FILE_ATTRIBUTES : exitCode;
 			};
 
-		MemoryBlock temp;
+		MemoryBlock temp(TC("CheckAttributes"));
 		DirectoryTable dirTable(temp);
 		dirTable.Init(session.GetDirectoryTableMemory(), 0, 0);
 

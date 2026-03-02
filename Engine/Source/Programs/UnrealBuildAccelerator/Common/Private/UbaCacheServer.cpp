@@ -769,7 +769,7 @@ namespace uba
 
 		struct CasFileInfo { CasFileInfo(u32 s = 0) : size(s) {} u32 size; Atomic<bool> isUsed = false; }; // These are compressed cas, should never be over 4gb
 
-		MemoryBlock existingCasMemoryBlock;
+		MemoryBlock existingCasMemoryBlock(TC("ExistingCasMemoryBlock"));
 		HashMap<CasKey, CasFileInfo> existingCas;
 
 
@@ -882,7 +882,7 @@ namespace uba
 				Bucket& bucket = **it;
 				auto context = bucket.m_maintenanceContext;
 				if (!context)
-					context = bucket.m_maintenanceContext = new Bucket::MaintenanceContext;
+					context = bucket.m_maintenanceContext = new Bucket::MaintenanceContext(TC("MaintenanceContext"));
 
 				// Traverse all deleted cas files and create a bit table which has the bit of caskeytable offset set to true if deleted
 				// This is created to make fast lookup further down
@@ -2496,7 +2496,7 @@ namespace uba
 		else if (command.Equals(TCV("updateentries")))
 		{
 			HashMap2<u32, u32> oldToNewCasKeyOffset;
-			MemoryBlock memory(64*1024);
+			MemoryBlock memory(TC("UpdateEntries"), 64*1024);
 			oldToNewCasKeyOffset.Init(memory, 1);
 			Vector<u32> temp;
 			Vector<u8> temp2;

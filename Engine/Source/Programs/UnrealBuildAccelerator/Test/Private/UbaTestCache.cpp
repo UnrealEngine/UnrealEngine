@@ -93,7 +93,7 @@ namespace uba
 	void UpdateCacheEntries(LoggerWithWriter& logger, CacheEntries& entries, u32 multiplier)
 	{
 		HashMap2<u32, u32> oldToNewCasKeyOffset;
-		MemoryBlock memory(64*1024);
+		MemoryBlock memory(TC("UpdateCacheEntries"), 64*1024);
 		oldToNewCasKeyOffset.Init(memory, 100);
 		if (multiplier)
 			for (u32 i=0; i!=200; ++i)
@@ -405,7 +405,7 @@ namespace uba
 	bool TestHashTable(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		{
-			MemoryBlock memoryBlock(1024*1024);
+			MemoryBlock memoryBlock(TC("TestHashTable"), 1024*1024);
 			HashMap<u32, u32> casMap;
 			casMap.Init(memoryBlock, 3);
 			if (casMap.Find(1))

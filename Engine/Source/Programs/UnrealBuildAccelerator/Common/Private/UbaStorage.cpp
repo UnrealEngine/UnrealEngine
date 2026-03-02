@@ -2591,7 +2591,7 @@ namespace uba
 					if (!decompressToMemory(slot))
 						return false;
 
-					MemoryBlock block(5*1024*1024);
+					MemoryBlock block(TC("Formatting"), 5*1024*1024);
 
 					if (!formattingFunc(block, slot, decompressedSize, destination))
 						return false;

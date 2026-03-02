@@ -92,8 +92,8 @@ namespace uba
 
 	struct MemoryBlock
 	{
-		MemoryBlock(u64 reserveSize_, void* baseAddress_ = nullptr);
-		MemoryBlock(u8* baseAddress_ = nullptr);
+		MemoryBlock(const tchar* name_, u64 reserveSize_, void* baseAddress_ = nullptr);
+		MemoryBlock(const tchar* name_, u8* baseAddress_ = nullptr);
 		~MemoryBlock();
 		bool Init(u64 reserveSize_, void* baseAddress_ = nullptr, bool useHugePages = false);
 		void Deinit();
@@ -105,12 +105,12 @@ namespace uba
 		tchar* Strdup(const tchar* str);
 		void Swap(MemoryBlock& other);
 		
-
 		Futex lock;
 		u8* memory;
 		u64 reserveSize = 0;
 		u64 writtenSize = 0;
 		u64 committedSize = 0;
+		const tchar* name;
 	};
 
 

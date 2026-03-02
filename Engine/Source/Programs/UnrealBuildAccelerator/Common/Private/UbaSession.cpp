@@ -325,7 +325,7 @@ namespace uba
 					if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
 						return false;
 
-					MemoryBlock block(5*1024*1024);
+					MemoryBlock block(TC("WriteFileToDiskDevirtualize"), 5*1024*1024);
 					if (!DevirtualizeDepsFile(rootsHandle, block, mem, fileSize, escapeSpaces, file.name.c_str()))
 						return false;
 
@@ -1788,8 +1788,10 @@ namespace uba
 	,	m_logger(info.logWriter, logPrefix)
 	,	m_workManager(workManager)
 	,	m_ownsTrace(info.trace == nullptr)
+	,	m_directoryTableMemory(TC("SessionDirectoryTable"))
 	,	m_directoryTable(m_directoryTableMemory)
 	,	m_fileMappingBuffer(m_logger, m_sharedMemory)
+	,	m_nameToHashTableMem(TC("SessionNameToHashTable"))
 	,	m_processCommunicationAllocator(m_logger, TC("CommunicationAllocator"))
 	,	m_processMessageThreads(*new WorkManagerImpl(~0u, TC("UbaProcMsg")))
 	,	m_trace(info.trace ? *info.trace : *new Trace(info.logWriter))
@@ -3365,7 +3367,7 @@ namespace uba
 						return false;
 					void* mem = readFile.GetData();
 					fileSize = readFile.GetSize();
-					MemoryBlock block(5*1024*1024);
+					MemoryBlock block(TC("DevirtualizeDepsFile"), 5*1024*1024);
 					RootsHandle rootsHandle = startInfo.rootsHandle;
 					if (!DevirtualizeDepsFile(rootsHandle, block, mem, fileSize, escapeSpaces, name.data))
 						return false;
@@ -4099,7 +4101,7 @@ namespace uba
 		#if UBA_DEBUG
 		verbose = true;
 		#endif
-		MemoryBlock memoryBlock(64*1024*1024); // Seen files that are over 32mb when verbose = true
+		MemoryBlock memoryBlock(TC("ExtractSymbols"), 64*1024*1024); // Seen files that are over 32mb when verbose = true
 		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock, verbose))
 			return false;
 

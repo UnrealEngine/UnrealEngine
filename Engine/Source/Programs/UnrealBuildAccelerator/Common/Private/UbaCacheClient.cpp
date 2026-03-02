@@ -1045,12 +1045,12 @@ namespace uba
 		{
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientNormalizedDownload"));
 			// Fetch into memory, file is in special format without absolute paths
-			MemoryBlock normalizedBlock(4*1024*1024);
+			MemoryBlock normalizedBlock(TC("FetchFileNormalized"), 4*1024*1024);
 			bool destinationIsCompressed = false;
 			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, destinationIsCompressed, &normalizedBlock))
 				return logger.Debug(TC("Failed to download cache output for %s"), info.GetDescription()).ToFalse();
 
-			MemoryBlock localBlock(4*1024*1024);
+			MemoryBlock localBlock(TC("FetchFileDenormalize"), 4*1024*1024);
 
 			u32 rootOffsets = *(u32*)(normalizedBlock.memory);
 			char* fileStart = (char*)(normalizedBlock.memory + sizeof(u32));
@@ -1200,7 +1200,7 @@ namespace uba
 		}
 		else
 		{
-			MemoryBlock block(512*1024*1024);
+			MemoryBlock block(TC("ExecuteCommand"), 512*1024*1024);
 			if (!fetcher.RetrieveFile(m_logger, m_client, statusFileCasKey, TC("CommandString"), destinationIsCompressed, &block))
 				return false;
 			BinaryReader reader(block.memory, 3, block.writtenSize); // Skipping bom
@@ -1426,7 +1426,7 @@ namespace uba
 				FileAccessor file(m_logger, path.data);
 				if (!file.OpenMemoryRead())
 					return false;
-				MemoryBlock block(AlignUp(file.GetSize() + 16, PageSize));
+				MemoryBlock block(TC("SendNormalizedFile"), AlignUp(file.GetSize() + 16, PageSize));
 				u32& rootOffsetsStart = *(u32*)block.Allocate(sizeof(u32), 1, TC(""));
 				rootOffsetsStart = 0;
 				Vector<u32> rootOffsets;

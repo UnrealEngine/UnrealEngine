@@ -137,7 +137,7 @@ constexpr u64 DetouredHandleStart = 600000; // Let's hope noone uses the handles
 constexpr u64 DetouredHandleEnd = DetouredHandleStart + DetouredHandleMaxCount;
 constexpr u64 DetouredHandlesMemReserve = AlignUp(DetouredHandleMaxCount*sizeof(DetouredHandle), 64*1024);
 constexpr u64 DetouredHandlesMemStart = 0;
-MemoryBlock& g_detouredHandleMemoryBlock = *new MemoryBlock(DetouredHandlesMemReserve, (void*)DetouredHandlesMemStart);
+MemoryBlock& g_detouredHandleMemoryBlock = *new MemoryBlock(TC("DetouredHandles"), DetouredHandlesMemReserve, (void*)DetouredHandlesMemStart);
 u64 g_detouredHandlesStart = u64(g_detouredHandleMemoryBlock.memory);
 u64 g_detouredHandlesEnd = g_detouredHandlesStart + g_detouredHandleMemoryBlock.reserveSize;
 BlockAllocator<DetouredHandle> g_detouredHandleAllocator(g_detouredHandleMemoryBlock);
@@ -181,7 +181,7 @@ struct ListDirectoryHandle
 };
 
 constexpr u64 ListDirHandlesRange = 4*1024*1024;
-MemoryBlock& g_listDirHandleMemoryBlock = *new MemoryBlock(ListDirHandlesRange);
+MemoryBlock& g_listDirHandleMemoryBlock = *new MemoryBlock(TC("DetouredDirHandles"), ListDirHandlesRange);
 constexpr u64 ListDirHandlesStart = DetouredHandleEnd;
 constexpr u64 ListDirHandlesEnd = ListDirHandlesStart + ListDirHandlesRange/sizeof(ListDirectoryHandle);
 BlockAllocator<ListDirectoryHandle>& g_listDirectoryHandleAllocator = *new BlockAllocator<ListDirectoryHandle>(g_listDirHandleMemoryBlock);

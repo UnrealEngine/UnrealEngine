@@ -252,7 +252,7 @@ namespace uba
 		ObjectFileCoff objectFileCoff;
 		ObjectFileElf objectFileElf;
 		
-		MemoryBlock memoryBlock(64*1024*1024);
+		MemoryBlock memoryBlock(TC("CreateExtraFile"), 64*1024*1024);
 
 		bool res;
 		if (extraObjFilename.EndsWith(TCV(".obj")))

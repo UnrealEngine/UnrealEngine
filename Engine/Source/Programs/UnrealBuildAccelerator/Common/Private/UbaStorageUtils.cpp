@@ -390,7 +390,7 @@ namespace uba
 		u64 messageHeader = client.GetMessageHeaderSize();
 		u64 messageHeaderMaxSize = messageHeader + firstMessageOverHead;
 
-		MemoryBlock memoryBlock(sourceSize + messageHeaderMaxSize + 1024);
+		MemoryBlock memoryBlock(TC("FileSender"), sourceSize + messageHeaderMaxSize + 1024);
 		{
 			const u8* uncompressedData = sourceMem;
 			u8* compressBufferStart = memoryBlock.memory + messageHeaderMaxSize;

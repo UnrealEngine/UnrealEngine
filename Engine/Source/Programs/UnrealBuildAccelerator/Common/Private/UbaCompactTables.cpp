@@ -11,7 +11,8 @@ namespace uba
 
 
 	CompactPathTable::CompactPathTable(bool caseInsensitive, u64 reservePathCount, u64 reserveSegmentCount, u32 version)
-	:	m_version(version)
+	:	m_pathTableMem(TC("CompactPathTable"))
+	,	m_version(version)
 	,	m_caseInsensitive(caseInsensitive)
 	{
 		m_offsets.Init(reservePathCount);
@@ -23,7 +24,7 @@ namespace uba
 		if (!m_pathTableMem.memory)
 			m_pathTableMem.Init(PathTableMaxSize);
 		if (!m_pathTableMem.writtenSize)
-			m_pathTableMem.AllocateNoLock(1, 1, TC("CompactPathTable"));
+			m_pathTableMem.AllocateNoLock(1, 1, TC("Init"));
 	}
 
 	u32 CompactPathTable::Add(const tchar* str, u64 strLen)
@@ -257,7 +258,7 @@ namespace uba
 					const tchar* seg = *it;
 					u32 segLen = TStrlen(seg);
 					u64 writtenSize = m_pathTableMem.writtenSize;
-					BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(segLen+1, 1, TC("CompactPathTable")), 0, segLen+1);
+					BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(segLen+1, 1, TC("AddSegments")), 0, segLen+1);
 					StringKey segmentKey = ToStringKeyNoCheck(seg, segLen);
 					u32& strOffset = m_segmentOffsets.Insert(segmentKey);
 					strOffset = u32(writtenSize);
@@ -355,7 +356,7 @@ namespace uba
 			// Put string directly after current element and set segment offset to 0
 			u64 bytesForString = GetStringWriteSize(seg, segLen);
 			u64 memSize = bytesForParent + 1 + bytesForString;
-			u8* mem = (u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("CompactPathTable"));
+			u8* mem = (u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("Add1"));
 			BinaryWriter writer(mem, 0, memSize);
 			writer.Write7BitEncoded(parentOffset);
 			writer.Write7BitEncoded(0);
@@ -373,7 +374,7 @@ namespace uba
 		#endif
 
 		u64 memSize = bytesForParent + Get7BitEncodedCount(strOffset);
-		u8* mem = (u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("CompactPathTable"));
+		u8* mem = (u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("Add2"));
 		BinaryWriter writer(mem, 0, memSize);
 		writer.Write7BitEncoded(parentOffset);
 		writer.Write7BitEncoded(strOffset);
@@ -390,7 +391,7 @@ namespace uba
 		u8 bytesForParent = Get7BitEncodedCount(parentRelativeOffset);
 		u64 memSize = bytesForParent + 1 + bytesForString;
 	
-		BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("CompactPathTable")), 0, memSize);
+		BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("Add3")), 0, memSize);
 		writer.Write7BitEncoded(parentRelativeOffset);
 		writer.Write7BitEncoded(0);
 		writer.WriteString(segment);
@@ -403,7 +404,7 @@ namespace uba
 
 		u8 bytesForParent = Get7BitEncodedCount(parentRelativeOffset);
 		u64 memSize = bytesForParent + Get7BitEncodedCount(segmentOffset);
-		BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("CompactPathTable")), 0, memSize);
+		BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC("Add4")), 0, memSize);
 		writer.Write7BitEncoded(parentRelativeOffset);
 		writer.Write7BitEncoded(segmentOffset);
 	}
@@ -563,7 +564,7 @@ namespace uba
 
 		u64 writtenSize = m_pathTableMem.writtenSize;
 		u64 left = reader.GetLeft();
-		void* mem = m_pathTableMem.AllocateNoLock(left, 1, TC("CompactPathTable"));
+		void* mem = m_pathTableMem.AllocateNoLock(left, 1, TC("ReadMem"));
 		reader.ReadBytes(mem, left);
 
 		if (!populateLookup)
@@ -599,12 +600,12 @@ namespace uba
 	{
 		if (!m_pathTableMem.memory)
 			m_pathTableMem.Init(PathTableMaxSize);
-		return (u8*)m_pathTableMem.CommitNoLock(size, TC("CompactPathTable::BeginCommit"));
+		return (u8*)m_pathTableMem.CommitNoLock(size, TC("BeginCommit"));
 	}
 
 	void CompactPathTable::EndCommit(u8* data, u64 written)
 	{
-		m_pathTableMem.AllocateNoLock(written, 1, TC("CompactPathTable::EndCommit"));
+		m_pathTableMem.AllocateNoLock(written, 1, TC("EndCommit"));
 	}
 
 	void CompactPathTable::Swap(CompactPathTable& other)
@@ -618,6 +619,7 @@ namespace uba
 	}
 
 	CompactCasKeyTable::CompactCasKeyTable(u64 reserveOffsetsCount)
+	:	m_casKeyTableMem(TC("CompactCasKeyTable"))
 	{
 		if (reserveOffsetsCount)
 			m_offsets.Init(reserveOffsetsCount);
@@ -652,7 +654,7 @@ namespace uba
 		if (added)
 		{
 			u8 bytesForStringOffset = Get7BitEncodedCount(stringOffset);
-			u8* mem = (u8*)m_casKeyTableMem.AllocateNoLock(bytesForStringOffset + sizeof(CasKey), 1, TC("CompactCasKeyTable"));
+			u8* mem = (u8*)m_casKeyTableMem.AllocateNoLock(bytesForStringOffset + sizeof(CasKey), 1, TC("Add"));
 			BinaryWriter writer(mem, 0, 1000);
 			writer.Write7BitEncoded(stringOffset);
 			writer.WriteCasKey(casKey);
@@ -680,7 +682,7 @@ namespace uba
 		if (added)
 		{
 			u8 bytesForStringOffset = Get7BitEncodedCount(stringOffset);
-			u8* mem = (u8*)m_casKeyTableMem.AllocateNoLock(bytesForStringOffset + sizeof(CasKey), 1, TC("CompactCasKeyTable"));
+			u8* mem = (u8*)m_casKeyTableMem.AllocateNoLock(bytesForStringOffset + sizeof(CasKey), 1, TC("AddNoLock"));
 			BinaryWriter writer(mem, 0, 1000);
 			writer.Write7BitEncoded(stringOffset);
 			writer.WriteCasKey(casKey);
