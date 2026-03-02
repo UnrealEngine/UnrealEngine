@@ -1476,7 +1476,14 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.conflicts.onAlreadyIntegrated(event)
 
 		if (event.change.userRequest && this.slackMessages) {
-			const message = `Change ${event.change.cl} was not necessary in ${event.action.branch.name}`
+			let message: string
+			const swarmLink = `<${this.p4.swarmURL}/changes/${event.change.cl}|Change ${event.change.cl}>`
+			if (event.reason === 'no_files') {
+				message = `${swarmLink} contains no files in ${event.change.branch.name} that map to ${event.action.branch.name}. Verify the changelist is from the correct stream.`
+			}
+			else {
+				message = `${swarmLink} was not necessary in ${event.action.branch.name}`
+			}
 			let dm: SlackMessage = {
 				text: message,
 				style: SlackMessageStyles.WARNING,
@@ -2278,7 +2285,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (pending.change.userRequest) {
 			this.nodeBotLogger.info(shortMessage + ` (reconsider triggered by ${pending.change.owner}):\n${failure.description}.`)
 
-			let message = `While reconsidering CL#${pending.change.cl}`
+			const clLink = `<${this.p4.swarmURL}/changes/${pending.change.cl}|Change ${pending.change.cl}>`
+			let message = `While reconsidering ${clLink}`
 
 			if (!failure.details) {
 				message += '\n' + failure.description

@@ -229,6 +229,7 @@ export type ConflictKind = 'merge' | 'branch' | 'delete' | 'unknown'
 export interface AlreadyIntegrated {
 	change: ChangeInfo
 	action: MergeAction
+	reason?: 'already_integrated' | 'no_files'
 }
 
 export class ResolveResultAdditionalInfo {

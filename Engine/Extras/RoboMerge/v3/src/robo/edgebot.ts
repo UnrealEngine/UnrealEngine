@@ -560,8 +560,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return workspaceName
 	}
 
-	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string) {
-		const event: AlreadyIntegrated = {change: pending.change, action: pending.action}
+	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string, reason?: AlreadyIntegrated['reason']) {
+		const event: AlreadyIntegrated = {change: pending.change, action: pending.action, reason}
 		this.sourceNode.onAlreadyIntegrated(event)
 
 		// integration not necessary
@@ -619,13 +619,19 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				return await this._resolveChangelist(pending)
 
 			case 'already_integrated':
-			case 'no_files': {
 				return await this.SkipIntegration(
 					pending,
 					edgeServerAddress,
-					`Change ${to_integrate} was not necessary in ${this.targetBranch.name}`
+					`Change ${to_integrate} was not necessary in ${this.targetBranch.name}`,
+					'already_integrated'
 				)
-			}
+			case 'no_files':
+				return await this.SkipIntegration(
+					pending,
+					edgeServerAddress,
+					`Change ${to_integrate} has no files in ${this.sourceBranch.name} that map to ${this.targetBranch.name}`,
+					'no_files'
+				)
 		}
 
 		const errors = results as string[]
