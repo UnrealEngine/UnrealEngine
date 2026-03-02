@@ -175,10 +175,6 @@ public:
 private:
 	uint32 SmallPoolInfosPerPlatformPage;
 
-#if	UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
-	UE::FPlatformRecursiveMutex Mutex;
-#endif
-
 	FORCEINLINE uint64 PoolIndexFromPtr(const void* Ptr) const		// returns a uint64 for it can also be used to check if it is an OS allocation
 	{
 		return (UPTRINT(Ptr) - UPTRINT(Binned3BaseVMPtr)) >> UE_MB3_MAX_MEMORY_PER_POOL_SIZE_SHIFT;
