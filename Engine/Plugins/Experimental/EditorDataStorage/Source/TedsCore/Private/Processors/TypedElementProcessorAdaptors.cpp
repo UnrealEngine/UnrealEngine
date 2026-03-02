@@ -102,10 +102,15 @@ namespace UE::Editor::DataStorage
 				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 				FMassEntityManager& Manager = Context.GetEntityManagerChecked();
 				FMassArchetypeHandle Archetype = Manager.GetArchetypeForEntity(Entity);
-				const FMassArchetypeCompositionDescriptor& Composition = Manager.GetArchetypeComposition(Archetype);
-
+				// Entity was invalid (either never was or was destroyed).  Invalid entities have no columns
+				if (!Archetype.IsValid())
+				{
+					return false;
+				}
+				
 				if (UE::Mass::IsA<FMassTag>(ColumnType) || UE::Mass::IsA<FMassFragment>(ColumnType))
 				{
+					const FMassArchetypeCompositionDescriptor& Composition = Manager.GetArchetypeComposition(Archetype);
 					return Composition.GetElementsBitSet().Contains(ColumnType);
 				}
 				const bool bIsTagOrFragment = false;
