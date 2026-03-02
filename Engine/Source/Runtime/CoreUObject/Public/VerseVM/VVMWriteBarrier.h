@@ -247,7 +247,7 @@ private:
 		{
 			if constexpr (bIsAux)
 			{
-				if (!FHeap::IsMarked(Value.GetPtr()))
+				if (Value.GetPtr() && !FHeap::IsMarked(Value.GetPtr()))
 				{
 					FAccessContext(Context).RunAuxWriteBarrierNonNullDuringMarking(Value.GetPtr());
 				}
