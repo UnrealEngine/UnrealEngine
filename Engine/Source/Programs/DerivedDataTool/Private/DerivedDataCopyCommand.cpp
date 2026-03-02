@@ -76,8 +76,9 @@ FCommand MakeCopyCommand()
 		//.AddSwitch("Key=<Bucket>/<Hash>", "Key to copy from source to target(s). Supports multiple keys.")
 		.AddSwitch("Replay=<Path>", "Replay to copy from source to target(s). Supports multiple replays.")
 		.AddSwitch("Filter=<Bucket>[@<Rate>][+...]", "Filter cache keys to copy. Rate is 0-100 percent.")
-		.AddSwitch("FilterRate=<Rate>", "Filter rate (0-100) to apply to keys not matched by a bucket filter.")
+		.AddSwitch("FilterRate=<Rate>", "Filter rate (0-100) to apply to keys not matched by a bucket or key filter.")
 		.AddSwitch("FilterSalt=<Salt>", "Filter salt when filtering cache keys with fractional match rates.")
+		.AddSwitch("FilterKeys=<Key>[+...]", "Filter cache keys to copy. Always matches these keys.")
 		.AddSwitch("ValueMemoryMB=<Limit>", "Limit memory used to cache values to this amount. Default is 16,384 MiB.")
 		.AddSwitch("Preview", "Preview the copy without modifying the target(s).")
 		.AddSwitch("Overwrite", "Overwrite data in the target(s) that differs from the replays.")
@@ -534,16 +535,13 @@ struct FCopyParams
 		}
 	}
 
-	const bool bDefaultMatch = !FParse::Value(Options, TEXT("-Filter="), Value);
+	const bool bDefaultMatch = !FParse::Value(Options, TEXT("-Filter="), Value) && !FParse::Value(Options, TEXT("-FilterKeys="), Value);
 	float FilterRate = bDefaultMatch ? 100.0f : 0.0f;
 	uint32 FilterSalt = 0;
 	FParse::Value(Options, TEXT("-FilterRate="), FilterRate);
 	FParse::Value(Options, TEXT("-FilterSalt="), FilterSalt);
-	OutParams.Filter = FCacheKeyFilter::Parse(Options, TEXT("-Filter="), FilterRate);
-	if (FilterSalt)
-	{
-		OutParams.Filter.SetSalt(FilterSalt);
-	}
+	OutParams.Filter = FCacheKeyFilter::Parse(Options, TEXT("-Filter="), TEXT("-FilterKeys="), FilterRate);
+	OutParams.Filter.SetSalt(FilterSalt);
 	UE_CLOGFMT(OutParams.Filter.RequiresSalt(), LogDerivedDataTool, Display,
 		"Using salt -FilterSalt={FilterSalt} to filter cache keys.", OutParams.Filter.GetSalt());
 

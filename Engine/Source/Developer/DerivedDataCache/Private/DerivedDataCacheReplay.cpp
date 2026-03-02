@@ -1099,31 +1099,30 @@ static FCacheMethodFilter ParseReplayMethodFilter(const TCHAR* const CommandLine
 
 static FCacheKeyFilter ParseReplayKeyFilter(const TCHAR* const CommandLine)
 {
-	const bool bDefaultMatch = String::FindFirst(CommandLine, TEXT("-DDC-ReplayTypes="), ESearchCase::IgnoreCase) == INDEX_NONE;
+	const bool bDefaultMatch =
+		String::FindFirst(CommandLine, TEXT("-DDC-ReplayTypes="), ESearchCase::IgnoreCase) == INDEX_NONE &&
+		String::FindFirst(CommandLine, TEXT("-DDC-ReplayKeys="), ESearchCase::IgnoreCase) == INDEX_NONE;
 	float DefaultRate = bDefaultMatch ? 100.0f : 0.0f;
 	FParse::Value(CommandLine, TEXT("-DDC-ReplayRate="), DefaultRate);
 
-	FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-ReplayTypes="), DefaultRate);
+	FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-ReplayTypes="), TEXT("-DDC-ReplayKeys="), DefaultRate);
 
-	if (KeyFilter)
+	uint32 Salt;
+	if (FParse::Value(CommandLine, TEXT("-DDC-ReplaySalt="), Salt))
 	{
-		uint32 Salt;
-		if (FParse::Value(CommandLine, TEXT("-DDC-ReplaySalt="), Salt))
+		if (Salt == 0)
 		{
-			if (Salt == 0)
-			{
-				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("Replay: Ignoring salt of 0. The salt must be a positive integer."));
-			}
-			else
-			{
-				KeyFilter.SetSalt(Salt);
-			}
+			UE_LOGF(LogDerivedDataCache, Warning,
+				"Replay: Ignoring salt of 0. The salt must be a positive integer.");
 		}
-
-		UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
-			"Replay: Using salt -DDC-ReplaySalt=%u to filter cache keys to replay.", KeyFilter.GetSalt());
+		else
+		{
+			KeyFilter.SetSalt(Salt);
+		}
 	}
+
+	UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
+		"Replay: Using salt -DDC-ReplaySalt=%u to filter cache keys to replay.", KeyFilter.GetSalt());
 
 	return KeyFilter;
 }

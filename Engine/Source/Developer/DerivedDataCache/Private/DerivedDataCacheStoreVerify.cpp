@@ -40,35 +40,33 @@ public:
 		const TCHAR* const CommandLine = FCommandLine::Get();
 
 		const bool bDefaultMatch = FParse::Param(CommandLine, TEXT("DDC-Verify")) ||
-			String::FindFirst(CommandLine, TEXT("-DDC-Verify="), ESearchCase::IgnoreCase) == INDEX_NONE;
+			(String::FindFirst(CommandLine, TEXT("-DDC-Verify="), ESearchCase::IgnoreCase) == INDEX_NONE &&
+			 String::FindFirst(CommandLine, TEXT("-DDC-VerifyKeys="), ESearchCase::IgnoreCase) == INDEX_NONE);
 		float DefaultRate = bDefaultMatch ? 100.0f : 0.0f;
 		FParse::Value(CommandLine, TEXT("-DDC-VerifyRate="), DefaultRate);
 
-		Filter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-Verify="), DefaultRate);
+		KeyFilter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-Verify="), TEXT("-DDC-VerifyKeys="), DefaultRate);
 
 		uint32 Salt;
 		if (FParse::Value(CommandLine, TEXT("-DDC-VerifySalt="), Salt))
 		{
 			if (Salt == 0)
 			{
-				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("Verify: Ignoring salt of 0. The salt must be a positive integer."));
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"Verify: Ignoring salt of 0. The salt must be a positive integer.");
 			}
 			else
 			{
-				Filter.SetSalt(Salt);
+				KeyFilter.SetSalt(Salt);
 			}
 		}
 
-		if (Filter)
-		{
-			UE_CLOGF(Filter.RequiresSalt(), LogDerivedDataCache, Display,
-				"Verify: Using salt -DDC-VerifySalt=%u to filter cache keys to verify.", Filter.GetSalt());
-		}
+		UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
+			"Verify: Using salt -DDC-VerifySalt=%u to filter cache keys to verify.", KeyFilter.GetSalt());
 
 		bPutOnError = bPutOnError || FParse::Param(CommandLine, TEXT("DDC-VerifyFix"));
-		UE_CLOG(bPutOnError, LogDerivedDataCache, Display,
-			TEXT("Verify: Any record or value that differs will be overwritten."));
+		UE_CLOGF(bPutOnError, LogDerivedDataCache, Display,
+			"Verify: Any record or value that differs will be overwritten.");
 	}
 
 	~FCacheStoreVerify()
@@ -180,7 +178,7 @@ private:
 	ILegacyCacheStore* InnerCache;
 	FCriticalSection AlreadyTestedLock;
 	TSet<FCacheKey> AlreadyTested;
-	FCacheKeyFilter Filter;
+	FCacheKeyFilter KeyFilter;
 	bool bPutOnError;
 };
 
@@ -207,7 +205,7 @@ void FCacheStoreVerify::Put(
 		for (const FCachePutRequest& Request : Requests)
 		{
 			const FCacheKey& Key = Request.Record.GetKey();
-			bool bForward = EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::NonDeterministic) || !Filter.IsMatch(Key);
+			bool bForward = EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::NonDeterministic) || !KeyFilter.IsMatch(Key);
 			if (!bForward)
 			{
 				AlreadyTested.Add(Key, &bForward);
@@ -375,7 +373,7 @@ void FCacheStoreVerify::Get(
 		for (const FCacheGetRequest& Request : Requests)
 		{
 			const bool bForward = EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::NonDeterministic) ||
-				!Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
+				!KeyFilter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
 			(bForward ? ForwardRequests : VerifyRequests).Add(Request);
 		}
 	}
@@ -399,7 +397,7 @@ void FCacheStoreVerify::PutValue(
 		FScopeLock Lock(&AlreadyTestedLock);
 		for (const FCachePutValueRequest& Request : Requests)
 		{
-			bool bForward = EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic) || !Filter.IsMatch(Request.Key);
+			bool bForward = EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic) || !KeyFilter.IsMatch(Request.Key);
 			if (!bForward)
 			{
 				AlreadyTested.Add(Request.Key, &bForward);
@@ -572,7 +570,7 @@ void FCacheStoreVerify::GetValue(
 		for (const FCacheGetValueRequest& Request : Requests)
 		{
 			const bool bForward = EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic) ||
-				!Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
+				!KeyFilter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
 			(bForward ? ForwardRequests : VerifyRequests).Add(Request);
 		}
 	}
@@ -599,7 +597,7 @@ void FCacheStoreVerify::GetChunks(
 		for (const FCacheGetChunkRequest& Request : Requests)
 		{
 			const bool bForward = EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic) ||
-				!Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
+				!KeyFilter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
 			(bForward ? ForwardRequests : VerifyRequests).Add(Request);
 		}
 	}

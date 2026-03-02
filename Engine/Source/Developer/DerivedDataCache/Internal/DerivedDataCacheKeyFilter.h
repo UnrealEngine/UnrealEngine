@@ -22,16 +22,24 @@ public:
 	 *
 	 * Example:
 	 * - Config = "-DDC-Verify=Texture@2.5+StaticMesh -Unused -DDC-Verify=Audio@75"
-	 * - Prefix = "-DDC-Verify"
+	 * - BucketPrefix = "-DDC-Verify="
 	 * - DefaultRate = 50.0f
 	 * - Filter matches Texture at a rate of 2.5%, StaticMesh at a rate of 100%,
 	 *   Audio at a rate of 75%, and everything else at a rate of 50%.
 	 *
-	 * @param Config        The configuration in the form of command line parameters.
-	 * @param Prefix        The prefix of the parameter to parse the filter from.
-	 * @param DefaultRate   The default rate at which to apply the filter. [0, 100]
+	 * - Config = "-DDC-All-MissTypes=StaticMesh@50 -DDC-All-MissKeys=Texture/0123456789abcdef0123456789abcdef01234567"
+	 * - BucketPrefix = "-DDC-All-MissTypes="
+	 * - KeyPrefix = "-DDC-All-MissKeys="
+	 * - Filter matches StaticMesh at 50%, the single Texture key specified, and everything else at a rate of 0%.
+	 *
+	 * Multiple buckets or keys in one argument are delimited by '+' or ','.
+	 *
+	 * @param Config         The configuration in the form of command line parameters.
+	 * @param BucketPrefix   The prefix of the parameter to parse the bucket filter from. Disabled if null.
+	 * @param KeyPrefix      The prefix of the parameter to parse the key filter from. Disabled if null.
+	 * @param DefaultRate    The default rate at which to apply the filter. [0, 100]
 	 */
-	UE_API static FCacheKeyFilter Parse(const TCHAR* Config, const TCHAR* Prefix, float DefaultRate = 0.0f);
+	UE_API static FCacheKeyFilter Parse(const TCHAR* Config, const TCHAR* BucketPrefix, const TCHAR* KeyPrefix, float DefaultRate = 0.0f);
 
 	/**
 	 * Accesses the salt that is combined with the cache key for filtering.

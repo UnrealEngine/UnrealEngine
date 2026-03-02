@@ -146,10 +146,11 @@ protected:
 		// Async must exist in the graph.
 		RootCache = CreateCacheStoreAsync(Hierarchy, RootCache, MemoryCache, /*bDeleteInnerCache*/ true);
 
-		// Create a Verify node when using -DDC-Verify[=Type1[@Rate2][+Type2[@Rate2]...]].
+		// Create a Verify node when using -DDC-Verify[=Type1[@Rate2][+Type2[@Rate2]...]] or -DDC-VerifyKeys=Key1[+Key2...].
 		if (FString VerifyArg;
+			FParse::Param(FCommandLine::Get(), TEXT("DDC-Verify")) ||
 			FParse::Value(FCommandLine::Get(), TEXT("-DDC-Verify="), VerifyArg) ||
-			FParse::Param(FCommandLine::Get(), TEXT("DDC-Verify")))
+			FParse::Value(FCommandLine::Get(), TEXT("-DDC-VerifyKeys="), VerifyArg))
 		{
 			if (!UE::GetMultiprocessId())
 			{
@@ -998,27 +999,24 @@ private:
 		float DefaultRate = bDefaultMatch ? 100.0f : 0.0f;
 		FParse::Value(*JoinedArgs, TEXT("Rate="), DefaultRate);
 
-		FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(*JoinedArgs, TEXT("Types="), DefaultRate);
+		FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(*JoinedArgs, TEXT("Types="), nullptr, DefaultRate);
 
-		if (KeyFilter)
+		uint32 Salt;
+		if (FParse::Value(*JoinedArgs, TEXT("Salt="), Salt))
 		{
-			uint32 Salt;
-			if (FParse::Value(*JoinedArgs, TEXT("Salt="), Salt))
+			if (Salt == 0)
 			{
-				if (Salt == 0)
-				{
-					UE_LOG(LogDerivedDataCache, Warning,
-						TEXT("Replay: Ignoring salt of 0. The salt must be a positive integer."));
-				}
-				else
-				{
-					KeyFilter.SetSalt(Salt);
-				}
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"Replay: Ignoring salt of 0. The salt must be a positive integer.");
 			}
-
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("Replay: Using salt %u to filter cache keys to replay."), KeyFilter.GetSalt());
+			else
+			{
+				KeyFilter.SetSalt(Salt);
+			}
 		}
+
+		UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
+			"Replay: Using salt %u to filter cache keys to replay.", KeyFilter.GetSalt());
 
 		Replay.SetKeyFilter(MoveTemp(KeyFilter));
 
@@ -1108,40 +1106,32 @@ FBackendDebugOptions::FBackendDebugOptions()
 bool FBackendDebugOptions::ParseFromTokens(FBackendDebugOptions& OutOptions, const TCHAR* InNodeName, const TCHAR* InInputTokens)
 {
 	// Check if the input stream has any DDC options for this node.
-	TStringBuilder<64> Prefix;
-	Prefix.Append(TEXTVIEW("-DDC-")).Append(InNodeName).Append(TEXTVIEW("-"));
+	TStringBuilder<64> Prefix(InPlace, TEXTVIEW("-DDC-"), InNodeName, '-');
 	if (UE::String::FindFirst(InInputTokens, Prefix, ESearchCase::IgnoreCase) == INDEX_NONE)
 	{
 		return false;
 	}
 
-	const int32 PrefixLen = Prefix.Len();
-
 	// Look for -DDC-Local-MissRate=, -DDC-Shared-MissRate=, etc.
 	float MissRate = 0.0f;
-	Prefix.Append(TEXTVIEW("MissRate="));
-	FParse::Value(InInputTokens, *Prefix, MissRate);
-	Prefix.RemoveAt(PrefixLen, Prefix.Len() - PrefixLen);
+	FParse::Value(InInputTokens, *WriteToString<64>(Prefix, TEXTVIEW("MissRate=")), MissRate);
 
-	// Look for -DDC-Local-MissTypes=AnimSeq+Audio, -DDC-Shared-MissType=AnimSeq+Audio, etc.
-	Prefix.Append(TEXTVIEW("MissTypes="));
-	OutOptions.SimulateMissFilter = FCacheKeyFilter::Parse(InInputTokens, *Prefix, MissRate);
-	Prefix.RemoveAt(PrefixLen, Prefix.Len() - PrefixLen);
+	// Look for -DDC-Local-MissTypes=AnimSeq+Audio, -DDC-Shared-MissTypes=AnimSeq+Audio, etc.
+	// Look for -DDC-Local-MissKeys=StaticMesh/<Hash>+Texture/<Hash>, -DDC-Shared-MissKeys=StaticMesh/<Hash>+Texture/<Hash>, etc.
+	OutOptions.SimulateMissFilter = FCacheKeyFilter::Parse(InInputTokens,
+		*WriteToString<64>(Prefix, TEXTVIEW("MissTypes=")),
+		*WriteToString<64>(Prefix, TEXTVIEW("MissKeys=")), MissRate);
 
 	// Look for -DDC-Local-MissSalt=, -DDC-Shared-MissSalt=, etc.
 	uint32 Salt = 0;
-	Prefix.Append(TEXTVIEW("MissSalt="));
-	if (FParse::Value(InInputTokens, *Prefix, Salt))
+	if (FParse::Value(InInputTokens, *WriteToString<64>(Prefix, TEXTVIEW("MissSalt=")), Salt))
 	{
 		OutOptions.SimulateMissFilter.SetSalt(Salt);
 	}
-	if (OutOptions.SimulateMissFilter)
-	{
-		UE_CLOGF(OutOptions.SimulateMissFilter.RequiresSalt(), LogDerivedDataCache, Display,
-			"%ls: Using salt %ls%u to filter cache keys to simulate misses on.",
-			InNodeName, *Prefix, OutOptions.SimulateMissFilter.GetSalt());
-	}
-	Prefix.RemoveAt(PrefixLen, Prefix.Len() - PrefixLen);
+
+	UE_CLOGF(OutOptions.SimulateMissFilter.RequiresSalt(), LogDerivedDataCache, Display,
+		"%ls: Using salt %lsMissSalt=%u to filter cache keys to simulate misses on.",
+		InNodeName, *Prefix, OutOptions.SimulateMissFilter.GetSalt());
 
 	return true;
 }

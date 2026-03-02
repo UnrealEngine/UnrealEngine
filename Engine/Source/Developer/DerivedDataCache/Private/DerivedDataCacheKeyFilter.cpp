@@ -3,8 +3,8 @@
 #include "DerivedDataCacheKeyFilter.h"
 
 #include "Algo/AnyOf.h"
+#include "Algo/BinarySearch.h"
 #include "Algo/Find.h"
-#include "Containers/SharedString.h"
 #include "DerivedDataCacheKey.h"
 #include "Hash/xxhash.h"
 #include "Math/UnrealMathUtility.h"
@@ -22,11 +22,13 @@ struct Private::FCacheKeyFilterState
 {
 	struct FTypeRate
 	{
-		FUtf8SharedString Type;
+		FCacheBucket Type;
+		FCacheBucket LegacyType;
 		uint32 Rate = 0;
 	};
 
-	TArray<FTypeRate, TInlineAllocator<2>> Types;
+	TArray<FTypeRate> Types;
+	TArray<FCacheKey> Keys;
 	uint32 DefaultRate = 0;
 	uint32 Salt = 0;
 
@@ -55,38 +57,65 @@ bool Private::FCacheKeyFilterState::TryParseTypeRate(const FStringView TypeConfi
 
 	double Rate;
 	LexFromString(Rate, RateView);
-	if (TypeView.IsEmpty() || Rate < 0.0 || Rate > 100.0)
+	if (!FCacheBucket::IsValidName(TypeView) || Rate < 0.0 || Rate > 100.0)
 	{
 		return false;
 	}
 
-	OutTypeRate.Type = WriteToUtf8String<64>(TypeView);
+	OutTypeRate.Type = FCacheBucket(WriteToAnsiString<64>(TypeView));
+	OutTypeRate.LegacyType = FCacheBucket(WriteToAnsiString<64>(ANSITEXTVIEW("Legacy"), TypeView));
 	OutTypeRate.Rate = ConvertMatchRate(Rate);
 	return true;
 }
 
-FCacheKeyFilter FCacheKeyFilter::Parse(const TCHAR* const Config, const TCHAR* const Prefix, const float DefaultRate)
+FCacheKeyFilter FCacheKeyFilter::Parse(
+	const TCHAR* const Config,
+	const TCHAR* const BucketPrefix,
+	const TCHAR* const KeyPrefix,
+	const float DefaultRate)
 {
 	using namespace UE::DerivedData::Private;
 
-	TArray<FCacheKeyFilterState::FTypeRate, TInlineAllocator<2>> Types;
-
-	FString TypeConfigArray;
-	for (FStringView ConfigView(Config), PrefixView(Prefix); FParse::Value(ConfigView.GetData(), Prefix, TypeConfigArray);)
+	TArray<FCacheKeyFilterState::FTypeRate> Types;
+	if (BucketPrefix)
 	{
-		const int32 PrefixIndex = String::FindFirst(ConfigView, PrefixView, ESearchCase::IgnoreCase);
-		ConfigView.RightChopInline(PrefixIndex + PrefixView.Len() + TypeConfigArray.Len());
-		String::ParseTokensMultiple(TypeConfigArray, {TEXT('+'), TEXT(',')}, [&Types](const FStringView TypeConfig)
+		FString TypeConfigArray;
+		for (FStringView ConfigView(Config), PrefixView(BucketPrefix); FParse::Value(ConfigView.GetData(), BucketPrefix, TypeConfigArray);)
 		{
-			FCacheKeyFilterState::FTypeRate TypeRate;
-			if (FCacheKeyFilterState::TryParseTypeRate(TypeConfig, TypeRate))
+			const int32 PrefixIndex = String::FindFirst(ConfigView, PrefixView, ESearchCase::IgnoreCase);
+			ConfigView.RightChopInline(PrefixIndex + PrefixView.Len() + TypeConfigArray.Len());
+			String::ParseTokensMultiple(TypeConfigArray, {TEXT('+'), TEXT(',')}, [&Types](const FStringView TypeConfig)
 			{
-				Types.Emplace(TypeRate);
-			}
-		}, String::EParseTokensOptions::SkipEmpty | String::EParseTokensOptions::Trim);
+				FCacheKeyFilterState::FTypeRate TypeRate;
+				if (FCacheKeyFilterState::TryParseTypeRate(TypeConfig, TypeRate))
+				{
+					Types.Emplace(TypeRate);
+				}
+			}, String::EParseTokensOptions::SkipEmpty | String::EParseTokensOptions::Trim);
+		}
 	}
 
-	if (Types.IsEmpty() && DefaultRate == 0.0f)
+	TArray<FCacheKey> Keys;
+	if (KeyPrefix)
+	{
+		FString KeyArray;
+		for (FStringView ConfigView(Config), PrefixView(KeyPrefix); FParse::Value(ConfigView.GetData(), KeyPrefix, KeyArray);)
+		{
+			const int32 PrefixIndex = String::FindFirst(ConfigView, PrefixView, ESearchCase::IgnoreCase);
+			ConfigView.RightChopInline(PrefixIndex + PrefixView.Len() + KeyArray.Len());
+			String::ParseTokensMultiple(KeyArray, {TEXT('+'), TEXT(',')}, [&Keys](const FStringView KeyConfig)
+			{
+				FCacheKey Key;
+				if (TryLexFromString(Key, KeyConfig))
+				{
+					Keys.Emplace(Key);
+				}
+			}, String::EParseTokensOptions::SkipEmpty | String::EParseTokensOptions::Trim);
+		}
+		Keys.Sort();
+	}
+
+	if (Types.IsEmpty() && Keys.IsEmpty() && DefaultRate == 0.0f)
 	{
 		return {};
 	}
@@ -94,6 +123,7 @@ FCacheKeyFilter FCacheKeyFilter::Parse(const TCHAR* const Config, const TCHAR* c
 	FCacheKeyFilter Filter;
 	Filter.State = MakePimpl<FCacheKeyFilterState, EPimplPtrMode::DeepCopy>();
 	Filter.State->Types = MoveTemp(Types);
+	Filter.State->Keys = MoveTemp(Keys);
 	Filter.State->DefaultRate = FCacheKeyFilterState::ConvertMatchRate(FMath::Clamp(DefaultRate, 0.0f, 100.0f));
 	Filter.SetSalt(0);
 	return Filter;
@@ -140,19 +170,21 @@ bool FCacheKeyFilter::IsMatch(const FCacheKey& Key) const
 		return false;
 	}
 
+	if (!State->Keys.IsEmpty() && Algo::BinarySearch(State->Keys, Key) != INDEX_NONE)
+	{
+		return true;
+	}
+
 	uint32 TargetRate = State->DefaultRate;
 
 	if (!State->Types.IsEmpty())
 	{
-		TUtf8StringBuilder<256> Bucket;
-		Bucket << Key.Bucket;
-		if (Bucket.ToView().StartsWith(UTF8TEXTVIEW("Legacy")))
-		{
-			Bucket.RemoveAt(0, UTF8TEXTVIEW("Legacy").Len());
-		}
-
 		using FTypeRate = FCacheKeyFilterState::FTypeRate;
-		if (const FTypeRate* TypeRate = Algo::FindBy(State->Types, Bucket.ToView(), &FTypeRate::Type))
+		const auto MatchType = [Bucket = Key.Bucket](const FTypeRate& TypeRate)
+		{
+			return TypeRate.Type == Bucket || TypeRate.LegacyType == Bucket;
+		};
+		if (const FTypeRate* TypeRate = Algo::FindByPredicate(State->Types, MatchType))
 		{
 			TargetRate = TypeRate->Rate;
 		}
