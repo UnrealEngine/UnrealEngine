@@ -44,6 +44,17 @@ public:
 	}
 
 public:
+	/**
+	 * @returns the path name of a Property Bag Schema class used by the state tree schema.
+	 * It is used by the Global Parameters and the State Parameters.
+	 * The format is "/Script/MyModule.MySchema".
+	 */
+	virtual TOptional<FString> GetParametersSchemaClass() const
+	{
+		return TOptional<FString>();
+	}
+
+public:
 	/*
 	 * Validates and applies the schema restrictions on the StateTree.
 	 * This is before the engine validation. The EditorData will be correctly set.

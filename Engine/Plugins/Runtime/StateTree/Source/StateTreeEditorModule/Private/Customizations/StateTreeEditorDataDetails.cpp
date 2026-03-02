@@ -15,6 +15,7 @@
 #include "StateTreeEditorUserSettings.h"
 #include "StateTreeGraphSchema.h"
 #include "StateTreeSchema.h"
+#include "StructUtilsMetadata.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
@@ -160,9 +161,17 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		ParametersCategory.SetColor(UE::StateTree::Colors::Blue);
 		{
 			// Show parameters as a category.
-			TSharedPtr<IPropertyHandle> PropertyBagParametersProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag)); // FInstancedPropertyBag
+			TSharedPtr<IPropertyHandle> PropertyBagParametersProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag));
 			PropertyBagParametersProperty->MarkHiddenByCustomization();
-			check(PropertyBagParametersProperty);
+
+			if (EditorSchema)
+			{
+				TOptional<FString> SchemaMetaData = EditorSchema->GetParametersSchemaClass();
+				if (SchemaMetaData.IsSet())
+				{
+					PropertyBagParametersProperty->SetInstanceMetaData(UE::StructUtils::Metadata::PropertyBagSchemaClassName, SchemaMetaData.GetValue());
+				}
+			}
 
 			const TSharedRef<SHorizontalBox> HeaderContentWidget = SNew(SHorizontalBox)
 				.IsEnabled(PropUtils, &IPropertyUtilities::IsPropertyEditingEnabled)

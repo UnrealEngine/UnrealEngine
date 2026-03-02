@@ -11,12 +11,14 @@
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorNodeUtils.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeEditorDataExtension.h"
 #include "StateTreeEditorUserSettings.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeSchema.h"
 #include "StateTreeStateParametersDetails.h"
+#include "StructUtilsMetadata.h"
 #include "Debugger/StateTreeDebuggerUIExtensions.h"
 #include "SWarningOrErrorBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -76,6 +78,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	WeakState = State;
 
 	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema.Get() : nullptr;
+	const UStateTreeEditorSchema* EditorSchema = EditorData ? EditorData->EditorSchema.Get() : nullptr;
 	const FString SchemaPath = Schema ? Schema->GetClass()->GetPathName() : FString();
 	WeakEditorData = EditorData;
 
@@ -318,6 +321,16 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 		if (!bFixedLayout)
 		{
+			if (EditorSchema)
+			{
+				TOptional<FString> SchemaMetaData = EditorSchema->GetParametersSchemaClass();
+				if (SchemaMetaData.IsSet())
+				{
+					using namespace UE::StructUtils::Metadata;
+					ParametersProperty->SetInstanceMetaData(PropertyBagSchemaClassName, SchemaMetaData.GetValue());
+				}
+			}
+
 			HeaderContentWidget->AddSlot()
 				.FillWidth(1.f)
 				.HAlign(HAlign_Right)
