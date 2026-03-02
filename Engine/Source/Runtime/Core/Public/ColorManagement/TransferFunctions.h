@@ -51,31 +51,40 @@ inline float DecodeSRGB(float Value)
 }
 
 /**
-* Encode value to SMPTE ST 2084:2014.
-*
-* @return float encoded value.
-*/
-inline float EncodeST2084(float Value)
+ * Encode normalized luminance to SMPTE ST 2084:2014.
+ *
+ * @return float encoded value.
+ */
+inline float EncodeNormalizedToST2084(float ZeroToOne)
 {
-	constexpr float Lp = 10000.0f;
 	constexpr float m1 = 2610 / 4096.0f * (1.0f / 4.0f);
 	constexpr float m2 = 2523 / 4096.0f * 128.0f;
 	constexpr float c1 = 3424 / 4096.0f;
 	constexpr float c2 = 2413 / 4096.0f * 32.f;
 	constexpr float c3 = 2392 / 4096.0f * 32.f;
 
-	Value = FGenericPlatformMath::Pow(Value / Lp, m1);
+	float Value = FGenericPlatformMath::Pow(ZeroToOne, m1);
 	return FGenericPlatformMath::Pow((c1 + c2 * Value) / (c3 * Value + 1), m2);
 }
 
 /**
-* Decode value with a SMPTE ST 2084:2014 encoding.
-*
-* @return float decoded value.
-*/
-inline float DecodeST2084(float Value)
+ * Encode nits to SMPTE ST 2084:2014.
+ *
+ * @return float encoded value.
+ */
+inline float EncodeST2084(float Nits)
 {
-	constexpr float Lp = 10000.0f;
+	constexpr float Lp = 10000.f;
+	return EncodeNormalizedToST2084(Nits / Lp);
+}
+
+/**
+ * Decode value with a SMPTE ST 2084:2014 encoding.
+ *
+ * @return float decoded normalized luminance.
+ */
+inline float DecodeNormalizedFromST2084(float Value)
+{
 	constexpr float m1 = 2610 / 4096.0f * (1.0f / 4.0f);
 	constexpr float m2 = 2523 / 4096.0f * 128.0f;
 	constexpr float c1 = 3424 / 4096.0f;
@@ -84,7 +93,18 @@ inline float DecodeST2084(float Value)
 
 	const float Vp = FGenericPlatformMath::Pow(Value, 1.0f / m2);
 	Value = FGenericPlatformMath::Max(0.0f, Vp - c1);
-	return FGenericPlatformMath::Pow((Value / (c2 - c3 * Vp)), 1.0f / m1) * Lp;
+	return FGenericPlatformMath::Pow((Value / (c2 - c3 * Vp)), 1.0f / m1);
+}
+
+/**
+ * Decode value with a SMPTE ST 2084:2014 encoding.
+ *
+ * @return float decoded nits.
+ */
+inline float DecodeST2084(float Value)
+{
+	constexpr float Lp = 10000.f;
+	return DecodeNormalizedFromST2084(Value) * Lp;
 }
 
 /**

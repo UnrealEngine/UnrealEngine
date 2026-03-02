@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CustomSettings/LyraSettingAction_HDRCalibrationEditor.h"
 #include "CustomSettings/LyraSettingAction_SafeZoneEditor.h"
 #include "CustomSettings/LyraSettingValueDiscrete_Display.h"
 #include "CustomSettings/LyraSettingValueDiscrete_MobileFPSType.h"
@@ -12,6 +13,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameSettingCollection.h"
 #include "GameSettingValueDiscreteDynamic.h"
+#include "HDRHelper.h"
 #include "LyraGameSettingRegistry.h"
 #include "LyraSettingsLocal.h"
 #include "LyraSettingsShared.h"
@@ -32,6 +34,7 @@
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(GameSettings_Action_EditSafeZone, "GameSettings.Action.EditSafeZone");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(GameSettings_Action_EditBrightness, "GameSettings.Action.EditBrightness");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(GameSettings_Action_CalibrateHDR, "GameSettings.Action.CalibrateHDR");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_SupportsWindowedMode, "Platform.Trait.SupportsWindowedMode");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_NeedsBrightnessAdjustment, "Platform.Trait.NeedsBrightnessAdjustment");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_SupportsCustomDynamicResolution, "Platform.Trait.SupportsCustomDynamicResolution");
@@ -146,6 +149,9 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 	ULyraSettingValueDiscrete_Display* DisplaySetting = nullptr;
 #endif
 	ULyraSettingValueDiscrete_Resolution* ResolutionSetting = nullptr;
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+	UGameSettingValueDiscreteDynamic_Bool* AllowHDRSetting = nullptr;
+#endif
 	UGameSetting* MobileFPSType = nullptr;
 
 	// Display
@@ -338,6 +344,87 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 
 			Graphics->AddSetting(Setting);
 		}
+		//----------------------------------------------------------------------------------
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+		{
+			UGameSettingValueDiscreteDynamic_Bool* Setting = NewObject<UGameSettingValueDiscreteDynamic_Bool>();
+			Setting->SetDevName(TEXT("AllowHDR"));
+			Setting->SetDisplayName(LOCTEXT("AllowHDR_Name", "Allow HDR"));
+			Setting->SetDescriptionRichText(LOCTEXT("AllowHDR_Description", "Allow HDR if the display is capable of HDR output."));
+
+			Setting->SetDynamicGetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(IsHDREnabled));
+			Setting->SetDynamicSetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(SetHDREnabled));
+			Setting->SetDefaultValue(false);
+
+			Setting->AddEditCondition(FWhenPlayingAsPrimaryPlayer::Get());
+
+			AllowHDRSetting = Setting;
+
+			Graphics->AddSetting(Setting);
+		}
+#endif
+		//----------------------------------------------------------------------------------
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+		{
+			UGameSettingValueDiscreteDynamic_Bool* Setting = NewObject<UGameSettingValueDiscreteDynamic_Bool>();
+			Setting->SetDevName(TEXT("HDRUseCalibration"));
+			Setting->SetDisplayName(LOCTEXT("HDRUseCalibration_Name", "HDR Use Calibration"));
+			Setting->SetDescriptionRichText(LOCTEXT("HDRUseCalibration_Description", "Use calibration for HDR, which can be more accurate than OS information."));
+
+			Setting->SetDynamicGetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(IsHDRCalibrationUsed));
+			Setting->SetDynamicSetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(SetHDRCalibrationUsed));
+			Setting->SetDefaultValue(false);
+
+			Setting->AddEditCondition(FWhenPlayingAsPrimaryPlayer::Get());
+
+			Graphics->AddSetting(Setting);
+		}
+#endif
+		//----------------------------------------------------------------------------------
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+		{
+			ULyraSettingAction_HDRCalibrationEditor* Setting = NewObject<ULyraSettingAction_HDRCalibrationEditor>();
+			Setting->SetDevName(TEXT("HDRCalibrationEditor"));
+			Setting->SetDisplayName(LOCTEXT("HDRCalibrationEditor_Name", "HDR Calibration"));
+			Setting->SetDescriptionRichText(LOCTEXT("HDRCalibrationEditor_Description", "Calibrate HDR for the display."));
+			Setting->SetActionText(LOCTEXT("HDRCalibration_Action", "Calibrate HDR Display"));
+			Setting->SetNamedAction(GameSettings_Action_CalibrateHDR);
+
+			Setting->AddEditDependency(AllowHDRSetting);
+
+			Setting->AddEditCondition(FWhenPlayingAsPrimaryPlayer::Get());
+			Setting->AddEditCondition(MakeShared<FWhenCondition>(
+				[](const ULocalPlayer*, FGameSettingEditableState& InOutEditState)
+				{
+					// TODO: Query HDR status of the game viewport and call RefreshEditableState on this setting as necessary.
+					if (!IsHDREnabled())
+					{
+						InOutEditState.Disable(LOCTEXT("HDRNeededForCalibration", "Calibration needs HDR display output to be enabled and active."));
+					}
+				}));
+
+			Graphics->AddSetting(Setting);
+		}
+#endif
+		//----------------------------------------------------------------------------------
+#if !PLATFORM_PROVIDES_HDR_PAPER_WHITE && (PLATFORM_USES_FIXED_HDR_SETTING || PLATFORM_USES_DYNAMIC_HDR_SETTING)
+		{
+			UGameSettingValueScalarDynamic* Setting = NewObject<UGameSettingValueScalarDynamic>();
+			Setting->SetDevName(TEXT("HDRPaperWhite"));
+			Setting->SetDisplayName(LOCTEXT("HDRPaperWhite_Name", "HDR Paper White"));
+			Setting->SetDescriptionRichText(LOCTEXT("HDRPaperWhite_Description", "Adjusts the HDR paper white value. 203 nits is ideal for dim environments. You may want to increase if your environment is brightly lit."));
+
+			Setting->SetDynamicGetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(GetHDRPaperWhiteNits));
+			Setting->SetDynamicSetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(SetHDRPaperWhiteNits));
+			Setting->SetDefaultValue(203.);
+			Setting->SetDisplayFormat(UGameSettingValueScalarDynamic::Raw);
+			Setting->SetSourceRangeAndStep(TRange<double>(80., 480.), 1.);
+
+			Setting->AddEditCondition(FWhenPlayingAsPrimaryPlayer::Get());
+
+			Graphics->AddSetting(Setting);
+		}
+#endif
 		//----------------------------------------------------------------------------------
 		{
 			ULyraSettingAction_SafeZoneEditor* Setting = NewObject<ULyraSettingAction_SafeZoneEditor>();

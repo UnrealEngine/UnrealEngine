@@ -377,11 +377,7 @@ static TAutoConsoleVariable<int32> CVarHDRDisplayMaxLuminance(
 
 static TAutoConsoleVariable<bool> CVarHDRDisplayOverrideOSMaxLuminance(
 	TEXT("r.HDR.Display.OverrideOSMaxLuminance"),
-#if PLATFORM_USES_FIXED_HDR_SETTING
 	false,
-#else
-	true,
-#endif
 	TEXT("Whether to override the maximum display luminance provided by the OS."),
 	ECVF_RenderThreadSafe);
 

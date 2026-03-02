@@ -329,6 +329,9 @@ void UGameUserSettings::SetToDefaults()
 	bUseDynamicResolution = false;
 	bUseHDRDisplayOutput = FPlatformMisc::UseHDRByDefault();
 	HDRDisplayOutputNits = 1000;
+	HDRPaperWhiteNits = 203.f; // HDR Reference White in BT.2408
+	HDRUILuminanceNits = 203.f; // Graphics White in BT.2408
+	bIsHDRUILuminanceSeparate = false;
 }
 
 bool UGameUserSettings::IsVersionValid()
@@ -485,7 +488,6 @@ void UGameUserSettings::ValidateSettings()
 	LastUserConfirmedDesiredScreenWidth = DesiredScreenWidth;
 	LastUserConfirmedDesiredScreenHeight = DesiredScreenHeight;
 
-
 	// We do not modify the user setting on console if HDR is not supported
 	if (!FPlatformMisc::UseHDRByDefault())
 	{
@@ -556,7 +558,6 @@ void UGameUserSettings::ApplyNonResolutionSettings()
 	bool bEnableHDR = (IsHDRAllowed() && bUseHDRDisplayOutput);
 
 	EnableHDRDisplayOutputInternal(bEnableHDR, HDRDisplayOutputNits, true);
-
 }
 
 void UGameUserSettings::ApplyResolutionSettings(bool bCheckForCommandLineOverrides)
@@ -1147,7 +1148,11 @@ void UGameUserSettings::ApplyHardwareBenchmarkResults()
 
 bool UGameUserSettings::SupportsHDRDisplayOutput() const
 {
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+	return true;
+#else
 	return GRHISupportsHDROutput;
+#endif
 }
 
 void UGameUserSettings::EnableHDRDisplayOutput(bool bEnable, int32 DisplayNits /*= 1000*/)
@@ -1161,14 +1166,11 @@ void UGameUserSettings::EnableHDRDisplayOutputInternal(bool bEnable, int32 Displ
 
 	if (CVarHDROutputEnabled)
 	{
-		if (bEnable && !(GRHISupportsHDROutput && IsHDRAllowed()))
+		if (bEnable && (!SupportsHDRDisplayOutput() || !IsHDRAllowed()))
 		{
 			UE_LOG(LogGameUserSettings, Display, TEXT("Tried to enable HDR display output but unsupported or disallowed, forcing off."));
 			bEnable = false;
 		}
-
-		// Only support 1000 and 2000 nit curves so push to closest
-		int32 DisplayNitLevel = DisplayNits;
 
 		// Apply device-specific output encoding
 		if (bEnable)
@@ -1187,13 +1189,68 @@ void UGameUserSettings::EnableHDRDisplayOutputInternal(bool bEnable, int32 Displ
 		// Do not override the user setting on console (we rely on the OS setting)
 		bUseHDRDisplayOutput = bEnable;
 #endif
-		HDRDisplayOutputNits = DisplayNitLevel;
+		HDRDisplayOutputNits = DisplayNits;
 	}
 }
 
 int32 UGameUserSettings::GetCurrentHDRDisplayNits() const
 {
 	return bUseHDRDisplayOutput ? HDRDisplayOutputNits : 0;
+}
+
+void UGameUserSettings::SetMaximumHDRDisplayNits(int32 DisplayNits)
+{
+	HDRDisplayOutputNits = DisplayNits;
+}
+
+int32 UGameUserSettings::GetMaximumHDRDisplayNits() const
+{
+	return HDRDisplayOutputNits;
+}
+
+void UGameUserSettings::SetHDRCalibrationUsed(bool bUseCalibration)
+{
+	bUseHDRDisplayCalibration = bUseCalibration;
+}
+
+bool UGameUserSettings::IsHDRCalibrationUsed() const
+{
+	return bUseHDRDisplayCalibration;
+}
+
+void UGameUserSettings::SetHDRPaperWhiteNits(float Nits)
+{
+	HDRPaperWhiteNits = Nits;
+}
+
+float UGameUserSettings::GetHDRPaperWhiteNits() const
+{
+	return HDRPaperWhiteNits;
+}
+
+void UGameUserSettings::SetHDRUILuminanceNits(float Nits)
+{
+	HDRUILuminanceNits = Nits;
+}
+
+float UGameUserSettings::GetHDRUILuminanceNits() const
+{
+	return HDRUILuminanceNits;
+}
+
+void UGameUserSettings::SetHDRUILuminanceSeparate(bool bIndependent)
+{
+	bIsHDRUILuminanceSeparate = bIndependent;
+}
+
+bool UGameUserSettings::IsHDRUILuminanceSeparate() const
+{
+	return bIsHDRUILuminanceSeparate;
+}
+
+void UGameUserSettings::SetHDREnabled(bool bEnableHDR)
+{
+	EnableHDRDisplayOutputInternal(bEnableHDR, HDRDisplayOutputNits, true);
 }
 
 bool UGameUserSettings::IsHDREnabled() const

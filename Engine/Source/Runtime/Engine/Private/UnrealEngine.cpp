@@ -1066,12 +1066,30 @@ void ENGINE_API HDRSettingChangedSinkCallback()
 	static int32 GDisplayNitLevel = 1000;
 
 	bool bIsHDREnabled = IsHDREnabled();
-	int32 DisplayNitLevel = (GEngine && GEngine->GetGameUserSettings()) ? GEngine->GetGameUserSettings()->GetCurrentHDRDisplayNits() : 0;
+	const UGameUserSettings* const GameUserSettings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	int32 DisplayNitLevel = GameUserSettings ? GameUserSettings->GetCurrentHDRDisplayNits() : 0;
 
 	// We'll naively fall back to 1000 if DisplayNits is 0. This can happen also if HDR is disabled from GameUserSettings
 	if (DisplayNitLevel == 0)
 	{
 		DisplayNitLevel = 1000;
+	}
+
+	if (GameUserSettings)
+	{
+		static IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+		CVarHDRDisplayOverrideOSMaxLuminance->Set(GameUserSettings->IsHDRCalibrationUsed());
+
+		static IConsoleVariable* const CVarHDRPaperWhite = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.PaperWhite"));
+		CVarHDRPaperWhite->Set(GameUserSettings->GetHDRPaperWhiteNits());
+
+		static IConsoleVariable* const CVarHDRUILuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance"));
+		static IConsoleVariable* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance.Mode"));
+		if (CVarHDRUILuminance && CVarHDRUILuminanceMode)
+		{
+			CVarHDRUILuminance->Set(GameUserSettings->GetHDRUILuminanceNits());
+			CVarHDRUILuminanceMode->Set(static_cast<int32>(GameUserSettings->IsHDRUILuminanceSeparate()));
+		}
 	}
 
 	if(bIsHDREnabled != GRHIIsHDREnabled || !FMath::IsNearlyEqual(GHDRMinLuminnanceLog10, CVarHDRMinLuminanceLog10->GetValueOnAnyThread())

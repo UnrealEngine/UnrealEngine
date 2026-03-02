@@ -394,6 +394,50 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Get Current HDR Display Nits"))
 	ENGINE_API int32 GetCurrentHDRDisplayNits() const;
 
+	/** Sets the maximum luminance that we want to display. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetMaximumHDRDisplayNits(int32 DisplayNits);
+
+	/** Gets the maximum luminance that we want to display. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API int32 GetMaximumHDRDisplayNits() const;
+
+	/** Sets if HDR calibration is used (only used for platforms without system HDR calibration) */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetHDRCalibrationUsed(bool bUseCalibration);
+
+	/** Gets if HDR calibration is used (only used for platforms without system HDR calibration) */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API bool IsHDRCalibrationUsed() const;
+
+	/** Sets HDR paper white to control scene brightness, also UI unless bIsHDRUILuminanceSeparate is true */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetHDRPaperWhiteNits(float Nits);
+
+	/** Gets HDR paper white to control scene brightness, also UI unless bIsHDRUILuminanceSeparate is true */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API float GetHDRPaperWhiteNits() const;
+
+	/** Sets the HDR UI luminance value that is used if luminance is separate*/
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetHDRUILuminanceNits(float Nits);
+
+	/** Gets the HDR UI luminance value that is used if luminance is separate  */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API float GetHDRUILuminanceNits() const;
+
+	/** Sets whether HDR UI should use its own value or use paper white */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetHDRUILuminanceSeparate(bool bIndependent);
+
+	/** Gets whether HDR UI should use its own value or use paper white */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API bool IsHDRUILuminanceSeparate() const;
+
+	/** Sets if HDR is enabled (ignored if support is unavailable) */
+	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Set HDR Enabled"))
+	ENGINE_API void SetHDREnabled(bool bEnableHDR);
+
 	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Is HDR Enabled"))
 	ENGINE_API bool IsHDREnabled() const;
 
@@ -551,13 +595,29 @@ protected:
 	UPROPERTY(config)
 	float LastGPUBenchmarkMultiplier;
 
-	/** HDR */
+	/** Whether to display output in HDR if support is available */
 	UPROPERTY(config)
 	bool bUseHDRDisplayOutput;
 
-	/** HDR */
+	/** Whether to override platform HDR display information */
+	UPROPERTY(config)
+	bool bUseHDRDisplayCalibration;
+
+	/** The maximum nits of which the HDR display is capable (application should offer calibration flow) */
 	UPROPERTY(config)
 	int32 HDRDisplayOutputNits;
+
+	/** Paper white luminance to control scene brightness in HDR, also UI brightness if bIsHDRUILuminanceSeparate is false */
+	UPROPERTY(config)
+	float HDRPaperWhiteNits;
+
+	/** Paper white luminance to control UI brightness in HDR if bIsHDRUILuminanceSeparate is true */
+	UPROPERTY(config)
+	float HDRUILuminanceNits;
+
+	/** Whether to override HDRPaperWhiteNits with HDRUILuminanceNits for UI brightness */
+	UPROPERTY(config)
+	bool bIsHDRUILuminanceSeparate;
 
 	/** When set to false, scalability settings (ScalabilityQuality) are not considered user settings
 	  * i.e. they are not saved and applied.

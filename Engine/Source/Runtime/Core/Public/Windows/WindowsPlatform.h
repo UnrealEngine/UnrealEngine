@@ -93,12 +93,13 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 #define PLATFORM_SUPPORTS_MIMALLOC							1
 #define PLATFORM_SUPPORTS_NAMED_PIPES						1
 #define PLATFORM_COMPILER_HAS_TCHAR_WMAIN					1
-#define PLATFORM_SUPPORTS_EARLY_MOVIE_PLAYBACK				(!WITH_EDITOR) // movies will start before engine is initalized
+#define PLATFORM_SUPPORTS_EARLY_MOVIE_PLAYBACK				(!WITH_EDITOR) // movies will start before engine is initialized
 #define PLATFORM_USE_GENERIC_STRING_IMPLEMENTATION			0 // Can set this to 1 if you need to debug FGenericWidePlatformString::GetVarArgs on Windows
 #define PLATFORM_SUPPORTS_VARIABLE_RATE_SHADING				1
 #define PLATFORM_SUPPORTS_MESH_SHADERS						1
 #define PLATFORM_SUPPORTS_WORKGRAPH_SHADERS					1
 #define PLATFORM_SUPPORTS_BINDLESS_RENDERING				1
+#define PLATFORM_USES_DYNAMIC_HDR_SETTING					1
 #define PLATFORM_USES__ALIGNED_MALLOC						1
 
 #if WITH_EDITOR
