@@ -15,6 +15,8 @@ using Microsoft.Extensions.Logging;
 using static AutomationTool.CommandUtils;
 using System.Text.Json;
 
+// @note this code will soon be merged into MSGameStoreCustomStagingHandler
+
 [CustomDeploymentHandlerAttribute("MSGameStore")]
 public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 {
@@ -24,8 +26,8 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 
 	protected static string GDKBinariesDir => Path.Combine(GDKExports.GetGSDKRoot(), "bin");
 
-	public MSGameStoreCustomDeploymentHandler(Platform AutomationPlatform)
-		: base(AutomationPlatform)
+	public MSGameStoreCustomDeploymentHandler(Platform AutomationPlatform, ProjectParams Params, DeploymentContext SC)
+		: base(AutomationPlatform, Params, SC)
 	{
 		if (GDKEdition == 0 || !Directory.Exists(GDKBinariesDir))
 		{

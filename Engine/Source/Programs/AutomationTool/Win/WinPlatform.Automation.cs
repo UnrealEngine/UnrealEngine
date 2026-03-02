@@ -456,7 +456,7 @@ public class Win64Platform : Platform
 
 		if (!string.IsNullOrEmpty(CustomDeploymentName))
 		{
-			return CustomDeploymentHandler.Create(CustomDeploymentName, this);
+			return CustomDeploymentHandler.Create(CustomDeploymentName, this, Params, SC);
 		}
 
 		return base.GetCustomDeploymentHandler(Params, SC);
