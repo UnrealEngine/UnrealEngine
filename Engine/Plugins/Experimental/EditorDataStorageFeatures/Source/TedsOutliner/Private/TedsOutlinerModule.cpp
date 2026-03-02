@@ -138,7 +138,8 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		FUObjectIdNameColumn::StaticStruct(),
 		FTedsActorMobilityColumn::StaticStruct(),
 		FLevelColumn::StaticStruct(),
-		FVisibleInEditorColumn::StaticStruct()});
+		FVisibleInEditorColumn::StaticStruct(),
+		FTedsPrimaryPackageObjectTag::StaticStruct()});
 
 	if (CVarUseFavoritesWidgets->GetBool())
 	{

@@ -53,6 +53,12 @@ TSharedPtr<SWidget> FOutlinerUnsavedHeaderConstructor::CreateWidget(UE::Editor::
 		.ToolTipText(LOCTEXT("SceneOutlinerUnsavedHeaderTooltip", "Unsaved"));
 }
 
+FText FOutlinerUnsavedHeaderConstructor::CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle Row) const
+{
+	return LOCTEXT("OutlinerUnsavedHeaderDisplayName", "Unsaved");
+}
+
 TSharedPtr<SWidget> FOutlinerUnsavedWidgetConstructor::CreateWidget(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
@@ -70,7 +76,7 @@ TSharedPtr<SWidget> FOutlinerUnsavedWidgetConstructor::CreateWidget(
 	FAttributeBinder Binder(TargetRow, DataStorage);
 
 	return SNew(SBox)
-			.HAlign(HAlign_Center)
+			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			[
 				SNew(SImage)
