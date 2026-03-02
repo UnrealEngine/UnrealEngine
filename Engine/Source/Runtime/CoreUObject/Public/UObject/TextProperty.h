@@ -26,7 +26,9 @@ public:
 	typedef Super::TTypeFundamentals TTypeFundamentals;
 	typedef TTypeFundamentals::TCppType TCppType;
 
-	COREUOBJECT_API FTextProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FTextProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FTextProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FTextProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FTextProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties

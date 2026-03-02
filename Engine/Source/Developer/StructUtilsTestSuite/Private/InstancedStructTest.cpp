@@ -129,11 +129,11 @@ namespace FInstancedStructTest
 			TWeakObjectPtr<UScriptStruct> CustomStruct = NewObject<UScriptStruct>();
 			check(CustomStruct.IsValid());
 
-			FIntProperty* IntProp = new FIntProperty(CustomStruct.Get(), FName("Int"), RF_Public);
+			FIntProperty* IntProp = new FIntProperty(CustomStruct.Get(), FName("Int"));
 			check(IntProp);
 			CustomStruct->AddCppProperty(IntProp);
 
-			FStrProperty* StrProp = new FStrProperty(CustomStruct.Get(), FName("String"), RF_Public);
+			FStrProperty* StrProp = new FStrProperty(CustomStruct.Get(), FName("String"));
 			check(StrProp);
 			CustomStruct->AddCppProperty(StrProp);
 

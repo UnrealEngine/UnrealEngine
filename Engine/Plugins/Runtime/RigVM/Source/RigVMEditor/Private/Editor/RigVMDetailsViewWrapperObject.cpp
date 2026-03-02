@@ -443,7 +443,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 			BaseCPPType = RigVMTypeUtils::BaseTypeFromArrayType(CPPType);
 			
 			// create an array property as a container for the tail
-			FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+			FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Pin->GetFName());
 			Property = ArrayProperty;
 			ElementProperty = &ArrayProperty->Inner;
 			PropertyOwner = ArrayProperty;
@@ -454,7 +454,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 				BaseCPPType = RigVMTypeUtils::BaseTypeFromArrayType(BaseCPPType);
 				
 				// create an array property as a container for the tail
-				FArrayProperty* InnerArrayProperty = new FArrayProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+				FArrayProperty* InnerArrayProperty = new FArrayProperty(PropertyOwner, Pin->GetFName());
 				(*ElementProperty) = InnerArrayProperty;
 				ElementProperty = &InnerArrayProperty->Inner;
 				PropertyOwner = InnerArrayProperty;
@@ -463,34 +463,34 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 
 		if(BaseCPPType.Equals(RigVMTypeUtils::BoolType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FBoolProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FBoolProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::Int32Type, ESearchCase::IgnoreCase) ||
 			BaseCPPType.Equals(RigVMTypeUtils::IntType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FIntProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FIntProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::FloatType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FFloatProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FFloatProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::DoubleType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FDoubleProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FDoubleProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::FStringType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FStrProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FStrProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::FNameType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FNameProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FNameProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(Pin->GetCPPTypeObject())
 		{
 			if(UEnum* Enum = Cast<UEnum>(Pin->GetCPPTypeObject()))
 			{
-				FByteProperty* ByteProperty = new FByteProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+				FByteProperty* ByteProperty = new FByteProperty(PropertyOwner, Pin->GetFName());
 				ByteProperty->Enum = Enum;
 				(*ElementProperty) = ByteProperty;
 			}
@@ -499,20 +499,20 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 				const bool bIsClass = RigVMTypeUtils::IsUClassType(Pin->GetCPPType());
 				if(bIsClass)
 				{
-					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, Pin->GetFName());
 					ClassProperty->MetaClass = Class; 
 					(*ElementProperty) = ClassProperty;
 				}
 				else
 				{
-					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, Pin->GetFName());
 					ObjectProperty->PropertyClass = Class; 
 					(*ElementProperty) = ObjectProperty;
 				}
 			}
 			else if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject()))
 			{
-				FStructProperty* StructProperty = new FStructProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+				FStructProperty* StructProperty = new FStructProperty(PropertyOwner, Pin->GetFName());
 				StructProperty->Struct = ScriptStruct;
 				(*ElementProperty) = StructProperty;
 			}

@@ -44,8 +44,8 @@ static inline void PreloadInnerStructMembers(FStructProperty* StructProperty)
 
 IMPLEMENT_FIELD(FStructProperty)
 
-FStructProperty::FStructProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FStructProperty::FStructProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, Struct(nullptr)
 {
 	SetElementSize(0);

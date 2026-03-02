@@ -30,7 +30,9 @@ public:
 	typedef Super::TTypeFundamentals TTypeFundamentals;
 	typedef TTypeFundamentals::TCppType TCppType;
 
-	COREUOBJECT_API FFieldPathProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FFieldPathProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FFieldPathProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FFieldPathProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FFieldPathProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties

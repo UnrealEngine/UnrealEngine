@@ -15,8 +15,8 @@
 
 IMPLEMENT_FIELD(FVerseClassProperty)
 
-FVerseClassProperty::FVerseClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FVerseClassProperty::FVerseClassProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

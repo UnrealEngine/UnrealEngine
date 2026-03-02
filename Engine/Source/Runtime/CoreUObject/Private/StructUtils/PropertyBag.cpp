@@ -358,28 +358,28 @@ namespace UE::StructUtils::Private
 		switch (ValueType)
 		{
 		case EPropertyBagPropertyType::Int8:
-			Prop = new FInt8Property(PropertyScope, PropertyName, RF_Public);
+			Prop = new FInt8Property(PropertyScope, PropertyName);
 			break;
 		case EPropertyBagPropertyType::Byte:
-			Prop = new FByteProperty(PropertyScope, PropertyName, RF_Public);
+			Prop = new FByteProperty(PropertyScope, PropertyName);
 			break;
 		case EPropertyBagPropertyType::Int16:
-			Prop = new FInt16Property(PropertyScope, PropertyName, RF_Public);
+			Prop = new FInt16Property(PropertyScope, PropertyName);
 			break;
 		case EPropertyBagPropertyType::UInt16:
-			Prop = new FUInt16Property(PropertyScope, PropertyName, RF_Public);
+			Prop = new FUInt16Property(PropertyScope, PropertyName);
 			break;
 		case EPropertyBagPropertyType::Int32:
-			Prop = new FIntProperty(PropertyScope, PropertyName, RF_Public);
+			Prop = new FIntProperty(PropertyScope, PropertyName);
 			break;
 		case EPropertyBagPropertyType::UInt32:
-			Prop = new FUInt32Property(PropertyScope, PropertyName, RF_Public);
+			Prop = new FUInt32Property(PropertyScope, PropertyName);
 			break;
 		case EPropertyBagPropertyType::Int64:
-			Prop = new FInt64Property(PropertyScope, PropertyName, RF_Public);
+			Prop = new FInt64Property(PropertyScope, PropertyName);
 			break;
 		case EPropertyBagPropertyType::UInt64:
-			Prop = new FUInt64Property(PropertyScope, PropertyName, RF_Public);
+			Prop = new FUInt64Property(PropertyScope, PropertyName);
 			break;
 		}
 
@@ -409,7 +409,7 @@ namespace UE::StructUtils::Private
 				case EPropertyBagContainerType::Array:
 					{
 						// create an array property as a container for the tail
-						FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Desc.Name, RF_Public);
+						FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Desc.Name);
 						*ValuePropertyPtr = ArrayProperty;
 						ValuePropertyPtr = &ArrayProperty->Inner;
 						PropertyOwner = ArrayProperty;
@@ -418,7 +418,7 @@ namespace UE::StructUtils::Private
 				case EPropertyBagContainerType::Set:
 					{
 						// create a set property as a container for the tail
-						FSetProperty* SetProperty = new FSetProperty(PropertyOwner, Desc.Name, RF_Public);
+						FSetProperty* SetProperty = new FSetProperty(PropertyOwner, Desc.Name);
 						*ValuePropertyPtr = SetProperty;
 						ValuePropertyPtr = &SetProperty->ElementProp;
 						PropertyOwner = SetProperty;
@@ -427,7 +427,7 @@ namespace UE::StructUtils::Private
 				case EPropertyBagContainerType::Map:
 					{
 						// create a map property as a container for the tail
-						FMapProperty* MapProperty = new FMapProperty(PropertyOwner, Desc.Name, RF_Public);
+						FMapProperty* MapProperty = new FMapProperty(PropertyOwner, Desc.Name);
 						*ValuePropertyPtr = MapProperty;
 						ValuePropertyPtr = &MapProperty->ValueProp;
 						PropertyOwner = MapProperty;
@@ -458,7 +458,7 @@ namespace UE::StructUtils::Private
 		{
 		case EPropertyBagPropertyType::Bool:
 			{
-				FBoolProperty* Prop = new FBoolProperty(PropertyScope, Desc.Name, RF_Public);
+				FBoolProperty* Prop = new FBoolProperty(PropertyScope, Desc.Name);
 				Prop->SetBoolSize(sizeof(bool), true); // Enable native access (init the whole byte, rather than just first bit)
 				return Prop;
 		}
@@ -473,31 +473,31 @@ namespace UE::StructUtils::Private
 			return CreateIntegerPropertyFromDesc(Desc.ValueType, PropertyScope, Desc.Name);
 		case EPropertyBagPropertyType::Float:
 			{
-				FFloatProperty* Prop = new FFloatProperty(PropertyScope, Desc.Name, RF_Public);
+				FFloatProperty* Prop = new FFloatProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::Double:
 			{
-				FDoubleProperty* Prop = new FDoubleProperty(PropertyScope, Desc.Name, RF_Public);
+				FDoubleProperty* Prop = new FDoubleProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::Name:
 			{
-				FNameProperty* Prop = new FNameProperty(PropertyScope, Desc.Name, RF_Public);
+				FNameProperty* Prop = new FNameProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::String:
 			{
-				FStrProperty* Prop = new FStrProperty(PropertyScope, Desc.Name, RF_Public);
+				FStrProperty* Prop = new FStrProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::Text:
 			{
-				FTextProperty* Prop = new FTextProperty(PropertyScope, Desc.Name, RF_Public);
+				FTextProperty* Prop = new FTextProperty(PropertyScope, Desc.Name);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::Enum:
@@ -509,7 +509,7 @@ namespace UE::StructUtils::Private
 					const EPropertyBagPropertyType UnderlyingType = EnumUnderlyingTypeToPropertyBagPropertyType(Enum->GetUnderlyingType());
 					if (IsNumericIntegralType(UnderlyingType))
 					{
-						FEnumProperty* Prop = new FEnumProperty(PropertyScope, Desc.Name, RF_Public);
+						FEnumProperty* Prop = new FEnumProperty(PropertyScope, Desc.Name);
 						Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 						Prop->SetEnum(const_cast<UEnum*>(Enum));
 						static FName NAME_UnderlyingType = "UnderlyingType";
@@ -521,7 +521,7 @@ namespace UE::StructUtils::Private
 				}
 				else
 				{
-					FByteProperty* Prop = new FByteProperty(PropertyScope, Desc.Name, RF_Public);
+					FByteProperty* Prop = new FByteProperty(PropertyScope, Desc.Name);
 					Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 					Prop->Enum = const_cast<UEnum*>(Enum);
 					return Prop;
@@ -531,7 +531,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::Struct:
 			if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Desc.ValueTypeObject))
 			{
-				FStructProperty* Prop = new FStructProperty(PropertyScope, Desc.Name, RF_Public);
+				FStructProperty* Prop = new FStructProperty(PropertyScope, Desc.Name);
 				Prop->Struct = const_cast<UScriptStruct*>(ScriptStruct);
 
 				if (ScriptStruct->GetCppStructOps() && ScriptStruct->GetCppStructOps()->HasGetTypeHash())
@@ -550,7 +550,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::Class:
 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 			{
-				FClassProperty* Prop = new FClassProperty(PropertyScope, Desc.Name, RF_Public);
+				FClassProperty* Prop = new FClassProperty(PropertyScope, Desc.Name);
 #if WITH_EDITORONLY_DATA
 				Prop->SetMetaClass(Desc.MetaClass ? Desc.MetaClass.Get() : const_cast<UClass*>(Class));
 #else
@@ -564,7 +564,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::SoftClass:
 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 			{
-				FSoftClassProperty* Prop = new FSoftClassProperty(PropertyScope, Desc.Name, RF_Public);
+				FSoftClassProperty* Prop = new FSoftClassProperty(PropertyScope, Desc.Name);
 #if WITH_EDITORONLY_DATA
 				Prop->SetMetaClass(Desc.MetaClass ? Desc.MetaClass.Get() : const_cast<UClass*>(Class));
 #else
@@ -578,7 +578,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::Object:
 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 			{
-				FObjectProperty* Prop = new FObjectProperty(PropertyScope, Desc.Name, RF_Public);
+				FObjectProperty* Prop = new FObjectProperty(PropertyScope, Desc.Name);
 				if (Class->HasAnyClassFlags(CLASS_DefaultToInstanced))
 				{
 					Prop->SetPropertyFlags(CPF_InstancedReference);
@@ -591,7 +591,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::SoftObject:
 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 			{
-				FSoftObjectProperty* Prop = new FSoftObjectProperty(PropertyScope, Desc.Name, RF_Public);
+				FSoftObjectProperty* Prop = new FSoftObjectProperty(PropertyScope, Desc.Name);
 				if (Class->HasAnyClassFlags(CLASS_DefaultToInstanced))
 				{
 					Prop->SetPropertyFlags(CPF_InstancedReference);

@@ -472,7 +472,7 @@ int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const PyUtil::FPropertyDef& InKey
 		return -1;
 	}
 
-	PyUtil::FMapPropOnScope MapProp = PyUtil::FMapPropOnScope::OwnedReference(new FMapProperty(FFieldVariant(), PyUtil::DefaultPythonPropertyName, RF_NoFlags));
+	PyUtil::FMapPropOnScope MapProp = PyUtil::FMapPropOnScope::OwnedReference(new FMapProperty(FFieldVariant(), PyUtil::DefaultPythonPropertyName));
 	MapProp->KeyProp = MapKeyProp.Release();
 	MapProp->ValueProp = MapValueProp.Release();
 
@@ -527,7 +527,7 @@ int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const FPyWrapperOwnerContext& InO
 				return -1;
 			}
 
-			PyUtil::FMapPropOnScope MapProp = PyUtil::FMapPropOnScope::OwnedReference(new FMapProperty(FFieldVariant(), PyUtil::DefaultPythonPropertyName, RF_NoFlags));
+			PyUtil::FMapPropOnScope MapProp = PyUtil::FMapPropOnScope::OwnedReference(new FMapProperty(FFieldVariant(), PyUtil::DefaultPythonPropertyName));
 			MapProp->KeyProp = MapKeyProp.Release();
 			MapProp->ValueProp = MapValueProp.Release();
 

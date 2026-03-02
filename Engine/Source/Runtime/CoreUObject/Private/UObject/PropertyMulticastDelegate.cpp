@@ -11,8 +11,8 @@
 
 FMulticastScriptDelegate FMulticastDelegateProperty::EmptyDelegate;
 
-FMulticastDelegateProperty::FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FMulticastDelegateProperty::FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, SignatureFunction(nullptr)
 {
 }

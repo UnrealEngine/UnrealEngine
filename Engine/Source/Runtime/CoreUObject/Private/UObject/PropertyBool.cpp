@@ -12,8 +12,8 @@
 
 IMPLEMENT_FIELD(FBoolProperty)
 
-FBoolProperty::FBoolProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FBoolProperty::FBoolProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, FieldSize(0)
 	, ByteOffset(0)
 	, ByteMask(1)

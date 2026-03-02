@@ -16,8 +16,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FDelegateProperty)
 
-FDelegateProperty::FDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FDelegateProperty::FDelegateProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, SignatureFunction(nullptr)
 {
 }

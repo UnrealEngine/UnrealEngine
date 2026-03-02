@@ -252,7 +252,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("Bool")),
 	    FShaderValueType::Get(EShaderFundamentalType::Bool),
 		[](FFieldVariant InScope, FName InName) {
-		    FBoolProperty* Property = new FBoolProperty(InScope, InName, RF_Public);
+		    FBoolProperty* Property = new FBoolProperty(InScope, InName);
 		    Property->SetBoolSize(sizeof(bool), true);
 			return Property;
 		},
@@ -266,7 +266,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("Int")),
 	    FShaderValueType::Get(EShaderFundamentalType::Int),
 	    [](FFieldVariant InScope, FName InName) {
-		    FIntProperty* Property = new FIntProperty(InScope, InName, RF_Public);
+		    FIntProperty* Property = new FIntProperty(InScope, InName);
 			Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		    return Property;
 	    },
@@ -306,7 +306,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("UInt")),
 		FShaderValueType::Get(EShaderFundamentalType::Uint),
 		[](FFieldVariant InScope, FName InName) {
-			FUInt32Property* Property = new FUInt32Property(InScope, InName, RF_Public);
+			FUInt32Property* Property = new FUInt32Property(InScope, InName);
 			Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 			return Property;
 		},
@@ -348,7 +348,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("Float")),
 	    FShaderValueType::Get(EShaderFundamentalType::Float),
 	    [](FFieldVariant InScope, FName InName) {
-		    FFloatProperty* Property = new FFloatProperty(InScope, InName, RF_Public);
+		    FFloatProperty* Property = new FFloatProperty(InScope, InName);
 		    Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 #if WITH_EDITOR
 	    	Property->SetMetaData(TEXT("UIMin"), TEXT("0.0"));
@@ -368,7 +368,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 	    FText::FromString(TEXT("Float")),
 	    FShaderValueType::Get(EShaderFundamentalType::Float),
 	    [](FFieldVariant InScope, FName InName) {
-		    FDoubleProperty* Property = new FDoubleProperty(InScope, InName, RF_Public);
+		    FDoubleProperty* Property = new FDoubleProperty(InScope, InName);
 		    Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 #if WITH_EDITOR
 	    	Property->SetMetaData(TEXT("UIMin"), TEXT("0.0"));
@@ -482,7 +482,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 		FText::FromString(TEXT("Name")),
 		FShaderValueTypeHandle(),
 		[](FFieldVariant InScope, FName InName) {
-			FNameProperty* Property = new FNameProperty(InScope, InName, RF_Public);
+			FNameProperty* Property = new FNameProperty(InScope, InName);
 			return Property;
 		},
 		{},
@@ -607,7 +607,7 @@ bool FOptimusDataTypeRegistry::RegisterStructType(UScriptStruct* InStructType)
 	PropertyCreateFuncT PropertyCreateFunc;
 	PropertyCreateFunc = [bIsHashable, InStructType](FFieldVariant InScope, FName InName) -> FProperty *
 	{
-		auto Property = new FStructProperty(InScope, InName, RF_Public);
+		auto Property = new FStructProperty(InScope, InName);
 		Property->Struct = InStructType;
 		Property->SetElementSize(InStructType->GetStructureSize());
 		if (bIsHashable)
@@ -916,7 +916,7 @@ bool FOptimusDataTypeRegistry::RegisterArrayTypeIfApplicable(FOptimusDataTypeHan
 	PropertyCreateFuncT ElementPropertyCreateFunc = FindPropertyCreateFunc(InElementDataType->TypeName);
 	PropertyCreateFuncT	ArrayPropertyCreateFunc = [ElementPropertyCreateFunc](FFieldVariant InScope, FName InName) -> FProperty*
 	{
-		FArrayProperty* ArrayProperty = new FArrayProperty(InScope, InName, RF_NoFlags);
+		FArrayProperty* ArrayProperty = new FArrayProperty(InScope, InName);
 		ArrayProperty->Inner = ElementPropertyCreateFunc(ArrayProperty, TEXT("Inner"));
 		
 		return ArrayProperty;
@@ -1110,7 +1110,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 
 			PropertyCreateFunc = [bIsHashable, InStructType](FFieldVariant InScope, FName InName) -> FProperty *
 			{
-				auto Property = new FStructProperty(InScope, InName, RF_Public);
+				auto Property = new FStructProperty(InScope, InName);
 				Property->Struct = InStructType;
 				Property->SetElementSize(InStructType->GetStructureSize());
 				if (bIsHashable)
@@ -1270,7 +1270,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 
 			PropertyCreateFunc = [bIsHashable, InStructType](FFieldVariant InScope, FName InName) -> FProperty *
 			{
-				FStructProperty* Property = new FStructProperty(InScope, InName, RF_Public);
+				FStructProperty* Property = new FStructProperty(InScope, InName);
 				Property->Struct = InStructType;
 				Property->SetElementSize(InStructType->GetStructureSize());
 				if (bIsHashable)
@@ -1325,7 +1325,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 			const bool bIsHashable = IsStructHashable(InStructType);
 			
 			PropertyCreateFunc = [bIsHashable, InStructType](FFieldVariant InScope, FName InName) -> FProperty* {
-				FStructProperty* Property = new FStructProperty(InScope, InName, RF_Public);
+				FStructProperty* Property = new FStructProperty(InScope, InName);
 				Property->Struct = InStructType;
 				Property->SetElementSize(InStructType->GetStructureSize());
 				if (bIsHashable)
@@ -1372,7 +1372,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 		if (EnumHasAnyFlags(InUsageFlags, EOptimusDataTypeUsageFlags::Variable))
 		{
 			PropertyCreateFunc = [InClassType](FFieldVariant InScope, FName InName) -> FProperty* {
-				FObjectProperty* Property = new FObjectProperty(InScope, InName, RF_Public);
+				FObjectProperty* Property = new FObjectProperty(InScope, InName);
 				Property->SetPropertyClass(InClassType);
 				Property->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Property;

@@ -149,8 +149,8 @@ namespace UEMapProperty_Private
 
 IMPLEMENT_FIELD(FMapProperty)
 
-FMapProperty::FMapProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EMapPropertyFlags InMapFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FMapProperty::FMapProperty(FFieldVariant InOwner, const FName& InName, EMapPropertyFlags InMapFlags)
+	: Super(InOwner, InName)
 {
 	// These are expected to be set post-construction by AddCppProperty
 	KeyProp = nullptr;
@@ -1842,8 +1842,8 @@ bool FMapProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag* 
 
 	const UE::FPropertyTypeName KeyType = Type.GetParameter(0);
 	const UE::FPropertyTypeName ValueType = Type.GetParameter(1);
-	FField* KeyField = FField::TryConstruct(KeyType.GetName(), this, GetFName(), RF_NoFlags);
-	FField* ValueField = FField::TryConstruct(ValueType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* KeyField = FField::TryConstruct(KeyType.GetName(), this, GetFName());
+	FField* ValueField = FField::TryConstruct(ValueType.GetName(), this, GetFName());
 	FProperty* KeyProperty = CastField<FProperty>(KeyField);
 	FProperty* ValueProperty = CastField<FProperty>(ValueField);
 	if (KeyProperty && ValueProperty && KeyProperty->LoadTypeName(KeyType, Tag) && ValueProperty->LoadTypeName(ValueType, Tag))

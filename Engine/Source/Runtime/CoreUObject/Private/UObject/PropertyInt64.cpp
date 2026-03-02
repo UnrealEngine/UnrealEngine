@@ -8,8 +8,8 @@
 	FInt64Property.
 -----------------------------------------------------------------------------*/
 
-FInt64Property::FInt64Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FInt64Property::FInt64Property(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

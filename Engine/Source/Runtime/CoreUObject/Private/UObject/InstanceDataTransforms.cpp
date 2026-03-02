@@ -419,7 +419,7 @@ namespace UE::Private
 			ReadTag.ArrayIndex = DstPath.GetSegment(DstPath.GetSegmentCount() - 1).Index;
 			ReadTag.Name = DstType.GetName();
 
-			TUniquePtr<FField> DstField(FField::TryConstruct(DstType.GetName(), nullptr, ReadTag.Name, RF_NoFlags));
+			TUniquePtr<FField> DstField(FField::TryConstruct(DstType.GetName(), nullptr, ReadTag.Name));
 			FProperty* DstProperty = CastField<FProperty>(DstField.Get());
 			if (!(DstProperty && DstProperty->LoadTypeName(DstType, &ReadTag)))
 			{

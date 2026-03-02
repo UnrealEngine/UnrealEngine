@@ -219,8 +219,8 @@ bool TryLoadEnumValueByName(FStructuredArchive::FSlot Slot, FArchive& Underlying
 
 IMPLEMENT_FIELD(FEnumProperty)
 
-FEnumProperty::FEnumProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)	
+FEnumProperty::FEnumProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)	
 	, UnderlyingProp(nullptr)
 	, Enum(nullptr)
 {
@@ -668,7 +668,7 @@ bool FEnumProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag*
 	}
 
 	const UE::FPropertyTypeName UnderlyingType = Type.GetParameter(1);
-	FField* Field = FField::TryConstruct(UnderlyingType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* Field = FField::TryConstruct(UnderlyingType.GetName(), this, GetFName());
 	if (FNumericProperty* Property = CastField<FNumericProperty>(Field); Property && Property->LoadTypeName(UnderlyingType, Tag))
 	{
 		Enum = LocalEnum;

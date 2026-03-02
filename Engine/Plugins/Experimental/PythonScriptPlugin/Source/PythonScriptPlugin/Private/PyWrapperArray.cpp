@@ -151,7 +151,7 @@ int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const PyUtil::FPropertyDef& I
 		return -1;
 	}
 
-	PyUtil::FArrayPropOnScope ArrayProp = PyUtil::FArrayPropOnScope::OwnedReference(new FArrayProperty(FFieldVariant(), PyUtil::DefaultPythonPropertyName, RF_NoFlags));
+	PyUtil::FArrayPropOnScope ArrayProp = PyUtil::FArrayPropOnScope::OwnedReference(new FArrayProperty(FFieldVariant(), PyUtil::DefaultPythonPropertyName));
 	ArrayProp->Inner = ArrayElementProp.Release();
 
 	// Need to manually call Link to fix-up some data (such as the C++ property flags) that are only set during Link
@@ -198,7 +198,7 @@ int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const FPyWrapperOwnerContext&
 				return -1;
 			}
 
-			PyUtil::FArrayPropOnScope ArrayProp = PyUtil::FArrayPropOnScope::OwnedReference(new FArrayProperty(FFieldVariant(), PyUtil::DefaultPythonPropertyName, RF_NoFlags));
+			PyUtil::FArrayPropOnScope ArrayProp = PyUtil::FArrayPropOnScope::OwnedReference(new FArrayProperty(FFieldVariant(), PyUtil::DefaultPythonPropertyName));
 			ArrayProp->Inner = ArrayElementProp.Release();
 
 			// Need to manually call Link to fix-up some data (such as the C++ property flags) that are only set during Link

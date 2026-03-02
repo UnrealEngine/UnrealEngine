@@ -195,7 +195,7 @@ namespace UE::MetaHuman::Private
 		MetaHumanComponentUEFNClass->PropertyLink = MetaHumanComponentBaseClass->PropertyLink;
 
 		// Add an extra property for the BodyLODThreshold that is specific to the MetaHuman Component for UEFN
-		FIntProperty* BodyLODThresholdProperty = new FIntProperty(MetaHumanComponentUEFNClass, TEXT("BodyLODThreshold"), EObjectFlags::RF_NoFlags);
+		FIntProperty* BodyLODThresholdProperty = new FIntProperty(MetaHumanComponentUEFNClass, TEXT("BodyLODThreshold"));
 		MetaHumanComponentUEFNClass->AddCppProperty(BodyLODThresholdProperty);
 		MetaHumanComponentUEFNClass->SetPropertiesSize(MetaHumanComponentBaseClass->PropertiesSize + sizeof(int32));
 

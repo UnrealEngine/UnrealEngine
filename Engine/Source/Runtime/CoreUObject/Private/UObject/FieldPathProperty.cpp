@@ -12,8 +12,8 @@
 
 IMPLEMENT_FIELD(FFieldPathProperty)
 
-FFieldPathProperty::FFieldPathProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FFieldPathProperty::FFieldPathProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, PropertyClass(nullptr)
 {
 }

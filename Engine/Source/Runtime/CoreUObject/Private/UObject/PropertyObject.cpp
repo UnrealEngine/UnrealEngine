@@ -20,8 +20,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FObjectProperty)
 
-FObjectProperty::FObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FObjectProperty::FObjectProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

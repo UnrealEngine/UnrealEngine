@@ -206,52 +206,52 @@ namespace SubobjectInstancingTest::Private
 		}
 
 		// Non-native object property to store a non-native reference to self - TObjectPtr<UObject>
-		FObjectProperty* NonNativeSelfReferenceProperty = new FObjectProperty(TestClass, NonNativeSelfReferencePropertyName, RF_Public | RF_Transient);
+		FObjectProperty* NonNativeSelfReferenceProperty = new FObjectProperty(TestClass, NonNativeSelfReferencePropertyName);
 		NonNativeSelfReferenceProperty->SetPropertyFlags(NonNativeSelfReferencePropertyFlags);
 		NonNativeSelfReferenceProperty->SetPropertyClass(UObject::StaticClass());
 		PropertyListBuilder.AppendNoTerminate(*NonNativeSelfReferenceProperty);
 
 		// Non-native object reference property to store a non-native instantiation by ctor - TObjectPtr<USubobjectInstancingTestObject>
-		FObjectProperty* NonNativeInnerObjectProperty = new FObjectProperty(TestClass, NonNativeInnerObjectPropertyName, RF_Public | RF_Transient);
+		FObjectProperty* NonNativeInnerObjectProperty = new FObjectProperty(TestClass, NonNativeInnerObjectPropertyName);
 		NonNativeInnerObjectProperty->SetPropertyFlags(NonNativeObjectPropertyFlags);
 		NonNativeInnerObjectProperty->SetPropertyClass(USubobjectInstancingTestObject::StaticClass());
 		PropertyListBuilder.AppendNoTerminate(*NonNativeInnerObjectProperty);
 
 		// Non-native object property to store a non-native reference to an outer object - TObjectPtr<UObject>
-		FObjectProperty* NonNativeOuterObjectProperty = new FObjectProperty(TestClass, NonNativeOuterObjectPropertyName, RF_Public | RF_Transient);
+		FObjectProperty* NonNativeOuterObjectProperty = new FObjectProperty(TestClass, NonNativeOuterObjectPropertyName);
 		NonNativeOuterObjectProperty->SetPropertyFlags(NonNativeObjectPropertyFlags);
 		NonNativeOuterObjectProperty->SetPropertyClass(UObject::StaticClass());
 		PropertyListBuilder.AppendNoTerminate(*NonNativeOuterObjectProperty);
 
 		// Non-native object reference property to simulate deferred edit-time instantiation - TObjectPtr<USubobjectInstancingTestObject>
-		FObjectProperty* NonNativeEditTimeInnerObjectProperty = new FObjectProperty(TestClass, NonNativeEditTimeInnerObjectPropertyName, RF_Public | RF_Transient);
+		FObjectProperty* NonNativeEditTimeInnerObjectProperty = new FObjectProperty(TestClass, NonNativeEditTimeInnerObjectPropertyName);
 		NonNativeEditTimeInnerObjectProperty->SetPropertyFlags(NonNativeObjectPropertyFlags);
 		NonNativeEditTimeInnerObjectProperty->SetPropertyClass(USubobjectInstancingTestObject::StaticClass());
 		PropertyListBuilder.AppendNoTerminate(*NonNativeEditTimeInnerObjectProperty);
 
 		// Non-native object reference property to store a transient reference to a non-native instantiation - TObjectPtr<USubobjectInstancingTestObject>
-		FObjectProperty* NonNativeTransientInnerObjectProperty = new FObjectProperty(TestClass, NonNativeTransientInnerObjectPropertyName, RF_Public | RF_Transient);
+		FObjectProperty* NonNativeTransientInnerObjectProperty = new FObjectProperty(TestClass, NonNativeTransientInnerObjectPropertyName);
 		NonNativeTransientInnerObjectProperty->SetPropertyFlags(NonNativeObjectPropertyFlags | CPF_Transient);
 		NonNativeTransientInnerObjectProperty->SetPropertyClass(USubobjectInstancingTestObject::StaticClass());
 		PropertyListBuilder.AppendNoTerminate(*NonNativeTransientInnerObjectProperty);
 
 		// Non-nullable object reference property to store a non-native instantiation by ctor - TNonNullPtr<USubobjectInstancingTestObject>
 		EPropertyFlags NonNullableObjectPropertyFlags = (NonNativeObjectPropertyFlags & ~CPF_TObjectPtrWrapper) | CPF_NonNullable;
-		FObjectProperty* NonNullableInnerObjectProperty = new FObjectProperty(TestClass, NonNullableInnerObjectPropertyName, RF_Public | RF_Transient);
+		FObjectProperty* NonNullableInnerObjectProperty = new FObjectProperty(TestClass, NonNullableInnerObjectPropertyName);
 		NonNullableInnerObjectProperty->SetPropertyFlags(NonNullableObjectPropertyFlags);
 		NonNullableInnerObjectProperty->SetPropertyClass(USubobjectInstancingTestObject::StaticClass());
 		PropertyListBuilder.AppendNoTerminate(*NonNullableInnerObjectProperty);
 
 		// Non-nullable transient reference property to store a non-native instantiation by ctor - TNonNullPtr<USubobjectInstancingTestObject>
-		FObjectProperty* NonNullableTransientInnerObjectProperty = new FObjectProperty(TestClass, NonNullableTransientInnerObjectPropertyName, RF_Public | RF_Transient);
+		FObjectProperty* NonNullableTransientInnerObjectProperty = new FObjectProperty(TestClass, NonNullableTransientInnerObjectPropertyName);
 		NonNullableTransientInnerObjectProperty->SetPropertyFlags(NonNullableObjectPropertyFlags | CPF_Transient);
 		NonNullableTransientInnerObjectProperty->SetPropertyClass(USubobjectInstancingTestObject::StaticClass());
 		PropertyListBuilder.AppendNoTerminate(*NonNullableTransientInnerObjectProperty);
 
 		// Non-nullable optional object reference property to store an optional non-null instantiation by ctor - TOptional<TNonNullPtr<USubobjectinstancingTestObject>>
 		// Note: TOptional<TNonNullPtr<T>> is not currently supported as a native property, so this is being used to validate intrusive state for non-nullable references.
-		FOptionalProperty* NonNullableOptionalInnerObjectProperty = new FOptionalProperty(TestClass, NonNullableOptionalInnerObjectPropertyName, RF_Public | RF_Transient);
-		FObjectProperty* NonNullableOptionalInnerObjectValueProperty = new FObjectProperty(NonNullableOptionalInnerObjectProperty, NonNullableOptionalInnerObjectPropertyName, RF_Public | RF_Transient);
+		FOptionalProperty* NonNullableOptionalInnerObjectProperty = new FOptionalProperty(TestClass, NonNullableOptionalInnerObjectPropertyName);
+		FObjectProperty* NonNullableOptionalInnerObjectValueProperty = new FObjectProperty(NonNullableOptionalInnerObjectProperty, NonNullableOptionalInnerObjectPropertyName);
 		NonNullableOptionalInnerObjectProperty->SetPropertyFlags(CPF_ContainsInstancedReference);
 		NonNullableOptionalInnerObjectValueProperty->SetPropertyFlags(NonNullableObjectPropertyFlags);
 		NonNullableOptionalInnerObjectValueProperty->SetPropertyClass(USubobjectInstancingTestObject::StaticClass());

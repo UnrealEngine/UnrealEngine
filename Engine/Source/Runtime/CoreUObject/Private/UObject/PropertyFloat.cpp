@@ -9,8 +9,8 @@
 	FFloatProperty.
 -----------------------------------------------------------------------------*/
 
-FFloatProperty::FFloatProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FFloatProperty::FFloatProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 	PropertyFlags |= CPF_HasGetValueTypeHash;
 }

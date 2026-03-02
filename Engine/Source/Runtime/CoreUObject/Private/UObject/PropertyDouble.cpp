@@ -9,8 +9,8 @@
 	FDoubleProperty.
 -----------------------------------------------------------------------------*/
 
-FDoubleProperty::FDoubleProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FDoubleProperty::FDoubleProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 	PropertyFlags |= CPF_HasGetValueTypeHash;
 }

@@ -1396,7 +1396,7 @@ namespace UE
 				if (!SuperPropertyPathsFromTree.Contains(Path))
 				{
 					// Construct a property from the type and try to use it to serialize the value.
-					FField* Field = FField::TryConstruct(Type.GetName(), Result, Name, RF_NoFlags);
+					FField* Field = FField::TryConstruct(Type.GetName(), Result, Name);
 					if (FProperty* Property = CastField<FProperty>(Field); Property && Property->LoadTypeName(Type, It.GetNode().GetTag()))
 					{
 						if (ExcludedLoosePropertyTypes.Contains(Property->GetClass()->GetName()))
@@ -1424,8 +1424,8 @@ namespace UE
 		}
 
 		// Add hidden byte array properties to record whether its sibling properties were initialized or set by serialization.
-		FByteProperty* InitializedValuesProperty = CastFieldChecked<FByteProperty>(FByteProperty::Construct(Result, NAME_InitializedValues, RF_Transient | RF_MarkAsNative));
-		FByteProperty* SerializedValuesProperty = CastFieldChecked<FByteProperty>(FByteProperty::Construct(Result, NAME_SerializedValues, RF_Transient | RF_MarkAsNative));
+		FByteProperty* InitializedValuesProperty = CastFieldChecked<FByteProperty>(FByteProperty::Construct(Result, NAME_InitializedValues));
+		FByteProperty* SerializedValuesProperty = CastFieldChecked<FByteProperty>(FByteProperty::Construct(Result, NAME_SerializedValues));
 		{
 			InitializedValuesProperty->SetPropertyFlags(CPF_Transient | CPF_EditorOnly | CPF_SkipSerialization | CPF_NativeAccessSpecifierPrivate);
 			SerializedValuesProperty->SetPropertyFlags(CPF_Transient | CPF_EditorOnly | CPF_SkipSerialization | CPF_NativeAccessSpecifierPrivate);

@@ -18,8 +18,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FInterfaceProperty)
 
-FInterfaceProperty::FInterfaceProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FInterfaceProperty::FInterfaceProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, InterfaceClass(nullptr)
 {
 }

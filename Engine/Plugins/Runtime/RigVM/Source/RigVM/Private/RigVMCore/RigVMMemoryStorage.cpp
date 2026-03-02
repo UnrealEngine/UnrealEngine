@@ -484,7 +484,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 				case EPinContainerType::Array:
 				{
 					// create an array property as a container for the tail
-					FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, InProperty.Name, RF_Public);
+					FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, InProperty.Name);
 					*ValuePropertyPtr = ArrayProperty;
 					ValuePropertyPtr = &ArrayProperty->Inner;
 					PropertyOwner = ArrayProperty;
@@ -494,7 +494,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 				{
 					// create a map property as a container for the tail
 					checkNoEntry(); // this is not implemented yet
-					FMapProperty* MapProperty = new FMapProperty(PropertyOwner, InProperty.Name, RF_Public);
+					FMapProperty* MapProperty = new FMapProperty(PropertyOwner, InProperty.Name);
 					*ValuePropertyPtr = MapProperty;
 					ValuePropertyPtr = &MapProperty->ValueProp;
 					PropertyOwner = MapProperty;
@@ -518,13 +518,13 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 		{
 			if(UEnum* Enum = Cast<UEnum>(InProperty.CPPTypeObject))
 			{
-				FByteProperty* EnumProperty = new FByteProperty(PropertyOwner, InProperty.Name, RF_Public);
+				FByteProperty* EnumProperty = new FByteProperty(PropertyOwner, InProperty.Name);
 				EnumProperty->Enum = Enum;
 				(*ValuePropertyPtr) = EnumProperty;
 			}
 			else if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InProperty.CPPTypeObject))
 			{
-				FStructProperty* StructProperty = new FStructProperty(PropertyOwner, InProperty.Name, RF_Public);
+				FStructProperty* StructProperty = new FStructProperty(PropertyOwner, InProperty.Name);
 				StructProperty->Struct = ScriptStruct;
 				(*ValuePropertyPtr) = StructProperty;
 			}
@@ -535,13 +535,13 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 				const bool bIsClass = RigVMTypeUtils::IsUClassType(InProperty.CPPType);
 				if(bIsClass)
 				{
-					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, InProperty.Name, RF_Public);
+					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, InProperty.Name);
 					ClassProperty->SetMetaClass(PropertyClass);
 					(*ValuePropertyPtr) = ClassProperty;
 				}
 				else
 				{
-					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, InProperty.Name, RF_Public);
+					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, InProperty.Name);
 					ObjectProperty->SetPropertyClass(PropertyClass);
 					(*ValuePropertyPtr) = ObjectProperty;
 				}
@@ -558,34 +558,34 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 			const FString BaseCPPType = InProperty.GetTailCPPType();
 			if(BaseCPPType.Equals(RigVMTypeUtils::BoolType, ESearchCase::IgnoreCase))
 			{
-				FBoolProperty* BoolProperty = new FBoolProperty(PropertyOwner, InProperty.Name, RF_Public); 
+				FBoolProperty* BoolProperty = new FBoolProperty(PropertyOwner, InProperty.Name); 
 				BoolProperty->SetBoolSize(sizeof(bool), true);
 				(*ValuePropertyPtr) = BoolProperty;
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::Int32Type, ESearchCase::IgnoreCase) ||
 				BaseCPPType.Equals(IntString, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FIntProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FIntProperty(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::UInt32Type, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FUInt32Property(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FUInt32Property(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::FloatType, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FFloatProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FFloatProperty(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::DoubleType, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FDoubleProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FDoubleProperty(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::FStringType, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FStrProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FStrProperty(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::FNameType, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FNameProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FNameProperty(PropertyOwner, InProperty.Name);
 			}
 			else
 			{
@@ -605,7 +605,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 				{
 					if(RigVMTypeUtils::GetUniqueStructTypeName(BaseStructure) == BaseCPPType)
 					{
-						FStructProperty* StructProperty = new FStructProperty(PropertyOwner, InProperty.Name, RF_Public);
+						FStructProperty* StructProperty = new FStructProperty(PropertyOwner, InProperty.Name);
 						StructProperty->Struct = BaseStructure;
 						(*ValuePropertyPtr) = StructProperty;
 						break;

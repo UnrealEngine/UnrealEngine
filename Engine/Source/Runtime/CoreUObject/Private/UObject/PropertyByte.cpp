@@ -21,8 +21,8 @@ bool TryLoadEnumValueByName(FStructuredArchive::FSlot Slot, FArchive& Underlying
 
 IMPLEMENT_FIELD(FByteProperty)
 
-FByteProperty::FByteProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FByteProperty::FByteProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, Enum(nullptr)
 {
 }

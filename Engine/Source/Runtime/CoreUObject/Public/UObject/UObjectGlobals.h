@@ -3705,7 +3705,6 @@ namespace UECodeGen_Private
 	const char*					RepNotifyFuncUTF8; \
 	EPropertyFlags				PropertyFlags; \
 	EPropertyGenFlags			Flags; \
-	EObjectFlags				ObjectFlags; \
 	SetterFuncPtr				SetterFunc; \
 	GetterFuncPtr				GetterFunc; \
 	uint16						ArrayDim;
@@ -4216,7 +4215,6 @@ namespace UE::CodeGen::ConstInit
 		const UTF8CHAR* NameUTF8;
 		const UTF8CHAR* RepNotifyFuncUTF8;
 		EPropertyFlags 		PropertyFlags;
-		EObjectFlags   		ObjectFlags;
 		uint16         		ArrayDim;
 		uint16         		Offset;
 		int32				ElementSize;

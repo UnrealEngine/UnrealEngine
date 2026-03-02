@@ -72,8 +72,8 @@ public:
 	{
 	}
 
-	TFVersePropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: Super(InOwner, InName, InObjectFlags)
+	TFVersePropertyBase(FFieldVariant InOwner, const FName& InName)
+		: Super(InOwner, InName)
 	{
 	}
 
@@ -120,7 +120,7 @@ class FVCellProperty : public TFVersePropertyBase<Verse::TWriteBarrier<Verse::VC
 	DECLARE_FIELD_API(FVCellProperty, TFVersePropertyBase<Verse::TWriteBarrier<Verse::VCell>>, CASTCLASS_FVCellProperty, COREUOBJECT_API)
 
 public:
-	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -145,7 +145,7 @@ class FVValueProperty : public TFVersePropertyBase<Verse::TWriteBarrier<Verse::V
 	DECLARE_FIELD_API(FVValueProperty, TFVersePropertyBase<Verse::TWriteBarrier<Verse::VValue>>, CASTCLASS_FVValueProperty, COREUOBJECT_API)
 
 public:
-	COREUOBJECT_API FVValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FVValueProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -178,7 +178,7 @@ public:
 	bool bNativeRepresentation = true;
 #endif
 
-	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
 	 * Constructor used for constructing compiled in properties

@@ -21,8 +21,8 @@ public:
 
 	FProperty* Inner = nullptr;
 
-	FVerseStringProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: Super(InOwner, InName, InObjectFlags)
+	FVerseStringProperty(FFieldVariant InOwner, const FName& InName)
+		: Super(InOwner, InName)
 	{
 	}
 

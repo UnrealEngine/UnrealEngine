@@ -11,8 +11,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FLazyObjectProperty)
 
-FLazyObjectProperty::FLazyObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: TFObjectPropertyBase(InOwner, InName, InObjectFlags)
+FLazyObjectProperty::FLazyObjectProperty(FFieldVariant InOwner, const FName& InName)
+	: TFObjectPropertyBase(InOwner, InName)
 {
 }
 

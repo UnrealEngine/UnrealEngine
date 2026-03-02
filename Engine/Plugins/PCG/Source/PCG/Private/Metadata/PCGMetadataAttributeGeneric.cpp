@@ -42,7 +42,7 @@ namespace PCG::Private
 				case EPCGMetadataAttributeContainerTypes::Array:
 					{
 						// create an array property as a container for the tail
-						FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Desc.Name, RF_Public);
+						FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Desc.Name);
 						*ValuePropertyPtr = ArrayProperty;
 						ValuePropertyPtr = &ArrayProperty->Inner;
 						PropertyOwner = ArrayProperty;
@@ -51,7 +51,7 @@ namespace PCG::Private
 				case EPCGMetadataAttributeContainerTypes::Set:
 					{
 						// create a set property as a container for the tail
-						FSetProperty* SetProperty = new FSetProperty(PropertyOwner, Desc.Name, RF_Public);
+						FSetProperty* SetProperty = new FSetProperty(PropertyOwner, Desc.Name);
 						*ValuePropertyPtr = SetProperty;
 						ValuePropertyPtr = &SetProperty->ElementProp;
 						PropertyOwner = SetProperty;
@@ -60,7 +60,7 @@ namespace PCG::Private
 				case EPCGMetadataAttributeContainerTypes::Map:
 					{
 						// create a map property as a container for the tail
-						FMapProperty* MapProperty = new FMapProperty(PropertyOwner, Desc.Name, RF_Public);
+						FMapProperty* MapProperty = new FMapProperty(PropertyOwner, Desc.Name);
 						*ValuePropertyPtr = MapProperty;
 						ValuePropertyPtr = &MapProperty->ValueProp;
 						PropertyOwner = MapProperty;
@@ -108,64 +108,64 @@ namespace PCG::Private
 		{
 		case EPCGMetadataTypes::Boolean:
 			{
-				FBoolProperty* Prop = new FBoolProperty(PropertyScope, Desc.Name, RF_Public);
+				FBoolProperty* Prop = new FBoolProperty(PropertyScope, Desc.Name);
 				Prop->SetBoolSize(sizeof(bool), true); // Enable native access (init the whole byte, rather than just first bit)
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPCGMetadataTypes::Byte:
 			{
-				FByteProperty* Prop = new FByteProperty(PropertyScope, Desc.Name, RF_Public);
+				FByteProperty* Prop = new FByteProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPCGMetadataTypes::Integer32:
 			{
-				FIntProperty* Prop = new FIntProperty(PropertyScope, Desc.Name, RF_Public);
+				FIntProperty* Prop = new FIntProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPCGMetadataTypes::Integer64:
 			{
-				FInt64Property* Prop = new FInt64Property(PropertyScope, Desc.Name, RF_Public);
+				FInt64Property* Prop = new FInt64Property(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPCGMetadataTypes::Float:
 			{
-				FFloatProperty* Prop = new FFloatProperty(PropertyScope, Desc.Name, RF_Public);
+				FFloatProperty* Prop = new FFloatProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPCGMetadataTypes::Double:
 			{
-				FDoubleProperty* Prop = new FDoubleProperty(PropertyScope, Desc.Name, RF_Public);
+				FDoubleProperty* Prop = new FDoubleProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPCGMetadataTypes::Name:
 			{
-				FNameProperty* Prop = new FNameProperty(PropertyScope, Desc.Name, RF_Public);
+				FNameProperty* Prop = new FNameProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPCGMetadataTypes::String:
 			{
-				FStrProperty* Prop = new FStrProperty(PropertyScope, Desc.Name, RF_Public);
+				FStrProperty* Prop = new FStrProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPCGMetadataTypes::Text:
 			{
-				FTextProperty* Prop = new FTextProperty(PropertyScope, Desc.Name, RF_Public);
+				FTextProperty* Prop = new FTextProperty(PropertyScope, Desc.Name);
 				return Prop;
 			}
 		case EPCGMetadataTypes::Enum:
 			if (const UEnum* Enum = Cast<UEnum>(Desc.ValueTypeObject))
 			{
-				FEnumProperty* Prop = new FEnumProperty(PropertyScope, Desc.Name, RF_Public);
+				FEnumProperty* Prop = new FEnumProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				FNumericProperty* UnderlyingProp = new FByteProperty(Prop, "UnderlyingType", RF_Public); // HACK: Hardwire to byte property for now for BP compatibility
+				FNumericProperty* UnderlyingProp = new FByteProperty(Prop, "UnderlyingType"); // HACK: Hardwire to byte property for now for BP compatibility
 				UnderlyingProp->SetPropertyFlags(CPF_HasGetValueTypeHash | CPF_IsPlainOldData);
 				Prop->SetEnum(const_cast<UEnum*>(Enum));
 				Prop->AddCppProperty(UnderlyingProp);
@@ -204,7 +204,7 @@ namespace PCG::Private
 // 		case EPCGMetadataTypes::Class:
 // 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 // 			{
-// 				FClassProperty* Prop = new FClassProperty(PropertyScope, Desc.Name, RF_Public);
+// 				FClassProperty* Prop = new FClassProperty(PropertyScope, Desc.Name);
 // #if WITH_EDITORONLY_DATA
 // 				Prop->SetMetaClass(const_cast<UClass*>(Desc.ValueTypeObject ? Cast<UClass>(Desc.ValueTypeObject) : Class));
 // #else
@@ -218,7 +218,7 @@ namespace PCG::Private
 // 		case EPCGMetadataTypes::SoftClass:
 // 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 // 			{
-// 				FSoftClassProperty* Prop = new FSoftClassProperty(PropertyScope, Desc.Name, RF_Public);
+// 				FSoftClassProperty* Prop = new FSoftClassProperty(PropertyScope, Desc.Name);
 // #if WITH_EDITORONLY_DATA
 // 				Prop->SetMetaClass(const_cast<UClass*>(Desc.ValueTypeObject ? Cast<UClass>(Desc.ValueTypeObject) : Class));
 // #else
@@ -232,7 +232,7 @@ namespace PCG::Private
 // 		case EPCGMetadataTypes::Object:
 // 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 // 			{
-// 				FObjectProperty* Prop = new FObjectProperty(PropertyScope, Desc.Name, RF_Public);
+// 				FObjectProperty* Prop = new FObjectProperty(PropertyScope, Desc.Name);
 // 				if (Class->HasAnyClassFlags(CLASS_DefaultToInstanced))
 // 				{
 // 					Prop->SetPropertyFlags(CPF_InstancedReference);
@@ -245,7 +245,7 @@ namespace PCG::Private
 // 		case EPCGMetadataTypes::SoftObject:
 // 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 // 			{
-// 				FSoftObjectProperty* Prop = new FSoftObjectProperty(PropertyScope, Desc.Name, RF_Public);
+// 				FSoftObjectProperty* Prop = new FSoftObjectProperty(PropertyScope, Desc.Name);
 // 				if (Class->HasAnyClassFlags(CLASS_DefaultToInstanced))
 // 				{
 // 					Prop->SetPropertyFlags(CPF_InstancedReference);
@@ -261,7 +261,7 @@ namespace PCG::Private
 		
 		if (ScriptStruct)
 		{
-			FStructProperty* Prop = new FStructProperty(PropertyScope, Desc.Name, RF_Public);
+			FStructProperty* Prop = new FStructProperty(PropertyScope, Desc.Name);
 			Prop->Struct = const_cast<UScriptStruct*>(ScriptStruct);
 
 			if (ScriptStruct->GetCppStructOps() && ScriptStruct->GetCppStructOps()->HasGetTypeHash())
@@ -356,7 +356,7 @@ FPCGAttributeProperty::FPCGAttributeProperty(const FPCGMetadataAttributeDesc& In
 	// that matches with the Descriptor.
 	// Note: CreatePropertyFromDesc will allocate a raw pointer, and Property will become its owner. When Property
 	// is destroyed, all allocated properties will also be deleted. It's all done internally.
-	Property = MakeUnique<FArrayProperty>(FFieldVariant{nullptr}, NAME_None, RF_Public);
+	Property = MakeUnique<FArrayProperty>(FFieldVariant{nullptr}, NAME_None);
 	FProperty* NewProperty = PCG::Private::CreatePropertyFromDesc(InAttributeDesc, Property.Get());
 
 	if (!NewProperty)

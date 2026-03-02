@@ -1004,11 +1004,6 @@ namespace EpicGames.UHT.Types
 		private static readonly HashSet<string> s_invalidParamNames = new(StringComparer.OrdinalIgnoreCase) { "self" };
 
 		/// <summary>
-		/// Standard object flags for properties
-		/// </summary>
-		protected const string ObjectFlags = "RF_Public|RF_Transient|RF_MarkAsNative";
-
-		/// <summary>
 		/// Prefix used when declaring P_GET_ parameters
 		/// </summary>
 		protected const string FunctionParameterThunkPrefix = "Z_Param_";
@@ -1650,8 +1645,7 @@ namespace EpicGames.UHT.Types
 				.AppendUTF8LiteralString(property.EngineName).Append(", ")
 				.AppendNotifyFunc(property).Append(", ")
 				.AppendFlags(property.PropertyFlags).Append(", ")
-				.Append(paramsGenFlags).Append(", ")
-				.Append(ObjectFlags).Append(", ");
+				.Append(paramsGenFlags).Append(", ");
 
 			if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 			{
@@ -1922,7 +1916,6 @@ namespace EpicGames.UHT.Types
 				builder.Append(".RepNotifyFuncUTF8 = UTF8TEXT(").AppendUTF8LiteralString(property.RepNotifyName).Append("), ");
 			}
 			builder.Append(".PropertyFlags = ").AppendFlags(property.PropertyFlags).Append(", ");
-			builder.Append(".ObjectFlags = ").Append(ObjectFlags).Append(", ");
 
 			builder.Append(".ArrayDim = ").AppendArrayDim(property, context).Append(", ");
 

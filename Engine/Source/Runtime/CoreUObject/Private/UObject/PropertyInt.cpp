@@ -8,8 +8,8 @@
 	FIntProperty.
 -----------------------------------------------------------------------------*/
 
-FIntProperty::FIntProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FIntProperty::FIntProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

@@ -8,8 +8,8 @@
 	FUInt32Property.
 -----------------------------------------------------------------------------*/
 
-FUInt32Property::FUInt32Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FUInt32Property::FUInt32Property(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

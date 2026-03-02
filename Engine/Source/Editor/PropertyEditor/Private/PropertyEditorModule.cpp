@@ -446,7 +446,7 @@ FStructProperty* FPropertyEditorModule::RegisterStructProperty(const UStruct* St
 			StructOnScopePropertyOwner->AddToRoot();
 		}
 		UScriptStruct* InnerStruct = CastChecked<UScriptStruct>(const_cast<UStruct*>(StructClass));
-		StructProperty = new FStructProperty(StructOnScopePropertyOwner, *MakeUniqueObjectName(StructOnScopePropertyOwner, UField::StaticClass(), InnerStruct->GetFName()).ToString(), RF_Transient);
+		StructProperty = new FStructProperty(StructOnScopePropertyOwner, *MakeUniqueObjectName(StructOnScopePropertyOwner, UField::StaticClass(), InnerStruct->GetFName()).ToString());
 		StructProperty->Struct = InnerStruct;
 		StructProperty->SetElementSize(StructClass->GetStructureSize());
 		StructOnScopePropertyOwner->AddCppProperty(StructProperty);

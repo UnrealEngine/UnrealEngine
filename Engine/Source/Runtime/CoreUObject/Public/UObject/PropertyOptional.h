@@ -187,7 +187,9 @@ class FOptionalProperty : public FProperty, public FOptionalPropertyLayout
 
 public:
 
-	UE_API FOptionalProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FOptionalProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FOptionalProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FOptionalProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FOptionalProperty(InOwner, InName) {}
 	UE_API FOptionalProperty(FFieldVariant InOwner, const UECodeGen_Private::FGenericPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT

@@ -39,8 +39,8 @@ struct FLegacyFOptionPropertyCustomVersion
 static FLegacyFOptionPropertyCustomVersion LegacyFOptionPropertyCustomVersion;
 static const FString InitString = "__INIT__";
 
-FOptionalProperty::FOptionalProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FOptionalProperty::FOptionalProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
@@ -658,7 +658,7 @@ bool FOptionalProperty::LoadTypeName(UE::FPropertyTypeName Type, const FProperty
 	}
 
 	const UE::FPropertyTypeName ValueType = Type.GetParameter(0);
-	FField* Field = FField::TryConstruct(ValueType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* Field = FField::TryConstruct(ValueType.GetName(), this, GetFName());
 	if (FProperty* Property = CastField<FProperty>(Field); Property && Property->LoadTypeName(ValueType, Tag))
 	{
 		ValueProperty = Property;

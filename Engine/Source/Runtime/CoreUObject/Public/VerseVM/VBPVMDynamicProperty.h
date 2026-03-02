@@ -14,7 +14,7 @@ class FVerseDynamicProperty : public TProperty<UE::FDynamicallyTypedValue, FProp
 	DECLARE_FIELD_API(FVerseDynamicProperty, TProperty, CASTCLASS_None, COREUOBJECT_API)
 
 public:
-	COREUOBJECT_API FVerseDynamicProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FVerseDynamicProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
 	 * Constructor used for constructing compiled in properties

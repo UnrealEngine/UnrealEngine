@@ -859,7 +859,7 @@ UMovieSceneKeyStructType* InstanceGeneratedStruct(FMovieSceneByteChannel* Channe
 		return nullptr;
 	}
 
-	FByteProperty* NewValueProperty = new FByteProperty(NewStruct, "Value", RF_NoFlags);
+	FByteProperty* NewValueProperty = new FByteProperty(NewStruct, "Value");
 	NewValueProperty->SetPropertyFlags(CPF_Edit);
 	NewValueProperty->SetMetaData("Category", TEXT("Key"));
 	NewValueProperty->ArrayDim = 1;
@@ -890,7 +890,7 @@ UMovieSceneKeyStructType* InstanceGeneratedStruct(FMovieSceneTimeWarpChannel* Ch
 		return nullptr;
 	}
 
-	FStructProperty* NewValueProperty = new FStructProperty(NewStruct, "Value", RF_NoFlags);
+	FStructProperty* NewValueProperty = new FStructProperty(NewStruct, "Value");
 	NewValueProperty->SetPropertyFlags(CPF_Edit);
 	NewValueProperty->SetMetaData("Category", TEXT("Key"));
 	NewValueProperty->Struct = TBaseStructure<FFrameNumber>::Get();
@@ -942,7 +942,7 @@ UMovieSceneKeyStructType* InstanceGeneratedStruct(FMovieSceneTextChannel* Channe
 	NewStruct->SourceTimesProperty  = SourceTimes;
 	NewStruct->SourceValuesProperty = SourceValues;
 
-	FTextProperty* NewValueProperty = new FTextProperty(NewStruct, "Value", RF_NoFlags);
+	FTextProperty* NewValueProperty = new FTextProperty(NewStruct, "Value");
 	NewValueProperty->SetPropertyFlags(CPF_Edit);
 	NewValueProperty->SetMetaData("Category", TEXT("Key"));
 	NewValueProperty->ArrayDim = 1;
@@ -1024,7 +1024,7 @@ UMovieSceneKeyStructType* InstanceGeneratedStruct(FMovieSceneObjectPathChannel* 
 		return nullptr;
 	}
 
-	FObjectProperty* NewValueProperty = new FObjectProperty(NewStruct, "Value", RF_NoFlags);
+	FObjectProperty* NewValueProperty = new FObjectProperty(NewStruct, "Value");
 	NewValueProperty->SetPropertyFlags(CPF_Edit | CPF_TObjectPtrWrapper);
 	NewValueProperty->SetMetaData("Category", TEXT("Key"));
 	NewValueProperty->PropertyClass = PropertyClass;

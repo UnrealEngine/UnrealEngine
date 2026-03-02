@@ -56,13 +56,13 @@ FRegisterFieldClass::FRegisterFieldClass(FFieldClass* InFieldClass, const TCHAR*
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
-FFieldClass::FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FField* (*ConstructFnPtr)(const FFieldVariant&, const FName&, EObjectFlags))
+FFieldClass::FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FConstructFunction InConstructFn)
 	: ClassFlags(CLASS_None)
 	, Id(InId)
 	, CastFlags(InCastFlags)
 	, SuperClass(InSuperClass)
 	, DefaultObject(nullptr)
-	, ConstructFn(ConstructFnPtr)
+	, ConstructFn(InConstructFn)
 {
 	check(InCPPName);
 	// Skip the 'F' prefix for the name
@@ -92,7 +92,7 @@ TMap<FName, FFieldClass*>& FFieldClass::GetNameToFieldClassMap()
 
 FField* FFieldClass::ConstructDefaultObject()
 {
-	FField* NewDefault = Construct(UClass::StaticClass()->GetOutermost(), *FString::Printf(TEXT("Default__%s"), *GetName()), RF_Transient | RF_ClassDefaultObject);
+	FField* NewDefault = Construct(UClass::StaticClass()->GetOutermost(), *FString::Printf(TEXT("Default__%s"), *GetName()));
 	return NewDefault;
 }
 
@@ -277,7 +277,7 @@ bool FFieldVariant::HasMetaData(const FName& Key) const
 FField implementation.
 -----------------------------------------------------------------------------*/
 
-FField* FField::Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags)
+FField* FField::Construct(const FFieldVariant& InOwner, const FName& InName)
 {
 	// Can't construct an abstract type
 	return nullptr;
@@ -301,7 +301,6 @@ FField::FField(EInternal InInernal, FFieldClass* InClass)
 	: ClassPrivate(InClass)
 	, Owner(nullptr)
 	, Next(nullptr)
-	, FlagsPrivate(RF_NoFlags)
 #if WITH_METADATA
 	, MetaDataMap(nullptr)
 #endif // WITH_METADATA
@@ -309,16 +308,14 @@ FField::FField(EInternal InInernal, FFieldClass* InClass)
 	checkSlow(ClassPrivate);
 }
 
-FField::FField(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
+FField::FField(FFieldVariant InOwner, const FName& InName)
 	: Owner(InOwner)
 	, Next(nullptr)
 	, NamePrivate(InName)
-	, FlagsPrivate(InObjectFlags)
 #if WITH_METADATA
 	, MetaDataMap(nullptr)
 #endif // WITH_METADATA
 {
-
 }
 
 FField::~FField()
@@ -336,14 +333,10 @@ FField::~FField()
 FField::FField(UField* InField)
 	: Next(nullptr)
 	, NamePrivate(InField->GetFName())
-	, FlagsPrivate(RF_NoFlags)
 	, MetaDataMap(nullptr)
 {
 	check(InField);
 	InField->ConditionalPreload();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FlagsPrivate = InField->GetFlags();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Associate this FField with the UField we're constructing from so that next time something tries to convert it,
 	// it can already grab the cached new FField
 	InField->SetAssociatedFField(this);
@@ -433,7 +426,12 @@ void FField::PostLoad()
 void FField::Serialize(FArchive& Ar)
 {
 	Ar << NamePrivate;
-	Ar << (uint32&)FlagsPrivate;
+
+	if (!Ar.IsFilterEditorOnly())
+	{
+		uint32 FlagsPrivateDummy = 0;
+		Ar << FlagsPrivateDummy;
+	}
 
 #if WITH_METADATA	
 	if (!Ar.IsCooking())
@@ -846,29 +844,27 @@ void FField::PostDuplicate(const FField& InField)
 
 }
 
-FField* FField::Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName, EObjectFlags FlagMask, EInternalObjectFlags InternalFlagsMask)
+FField* FField::Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName)
 {
 	check(InField);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FField* NewField = InField->GetClass()->Construct(DestOwner, (DestName == NAME_None) ? InField->GetFName() : DestName, InField->GetFlags() & FlagMask);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FField* NewField = InField->GetClass()->Construct(DestOwner, (DestName == NAME_None) ? InField->GetFName() : DestName);
 	NewField->PostDuplicate(*InField);
 	return NewField;
 }
 
-FField* FField::Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags)
+FField* FField::Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName)
 {
 	FFieldClass** FieldClassPtr = FFieldClass::GetNameToFieldClassMap().Find(FieldTypeName);
 	checkf(FieldClassPtr, TEXT("Field type %s does not exist"), *FieldTypeName.ToString());
-	FField* Instance = (*FieldClassPtr)->Construct(InOwner, InName, InFlags);
+	FField* Instance = (*FieldClassPtr)->Construct(InOwner, InName);
 	return Instance;
 }
 
-FField* FField::TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags)
+FField* FField::TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName)
 {
 	if (FFieldClass* FieldClassPtr = FFieldClass::GetNameToFieldClassMap().FindRef(FieldTypeName))
 	{
-		return FieldClassPtr->Construct(InOwner, InName, InFlags);
+		return FieldClassPtr->Construct(InOwner, InName);
 	}
 	return nullptr;
 }

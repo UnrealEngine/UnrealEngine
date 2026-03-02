@@ -477,7 +477,7 @@ bool IsOptionalPropertyDef(PyObject* InPyObj, PyObject** OutPyValueObj)
 FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArrayDim, FFieldVariant InOuter, const FName InName)
 {
 	check(InArrayDim > 0);
-	FProperty* Prop = CastFieldChecked<FProperty>(InPropertyDef.PropertyClass->Construct(InOuter, InName, RF_NoFlags));
+	FProperty* Prop = CastFieldChecked<FProperty>(InPropertyDef.PropertyClass->Construct(InOuter, InName));
 	if (Prop)
 	{
 		Prop->ArrayDim = InArrayDim;
@@ -512,7 +512,7 @@ FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArray
 		{
 			UEnum* EnumType = CastChecked<UEnum>(InPropertyDef.PropertySubType);
 			EnumProp->SetEnum(EnumType);
-			EnumProp->AddCppProperty(new FByteProperty(EnumProp, TEXT("UnderlyingType"), RF_NoFlags));
+			EnumProp->AddCppProperty(new FByteProperty(EnumProp, TEXT("UnderlyingType")));
 		}
 
 		if (FDelegateProperty* DelegateProp = CastField<FDelegateProperty>(Prop))

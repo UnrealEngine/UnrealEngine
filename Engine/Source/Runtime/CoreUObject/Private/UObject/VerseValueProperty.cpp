@@ -24,8 +24,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-FVCellProperty::FVCellProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FVCellProperty::FVCellProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
@@ -34,8 +34,8 @@ FVCellProperty::FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::F
 {
 }
 
-FVValueProperty::FVValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FVValueProperty::FVValueProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
@@ -44,8 +44,8 @@ FVValueProperty::FVValueProperty(FFieldVariant InOwner, const UECodeGen_Private:
 {
 }
 
-FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

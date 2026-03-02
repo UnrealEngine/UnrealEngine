@@ -21,8 +21,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FArrayProperty)
 
-FArrayProperty::FArrayProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EArrayPropertyFlags InArrayPropertyFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FArrayProperty::FArrayProperty(FFieldVariant InOwner, const FName& InName, EArrayPropertyFlags InArrayPropertyFlags)
+	: Super(InOwner, InName)
 	, Inner(nullptr)
 {
 	ArrayFlags = InArrayPropertyFlags;
@@ -1461,7 +1461,7 @@ EConvertFromTypeResult FArrayProperty::ConvertFromType(const FPropertyTag& Tag, 
 	{
 		// ConvertFromType expects a bool value to be stored on the property tag.
 		// Call SerializeItem to populate BoolVal before calling ConvertFromType.
-		InnerBool.Emplace(this, GetFName(), RF_NoFlags);
+		InnerBool.Emplace(this, GetFName());
 	}
 
 	FStructuredArchive::FSlot FirstElementSlot = ValueStream.EnterElement();
@@ -1544,7 +1544,7 @@ bool FArrayProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag
 	}
 
 	const UE::FPropertyTypeName InnerType = Type.GetParameter(0);
-	FField* Field = FField::TryConstruct(InnerType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* Field = FField::TryConstruct(InnerType.GetName(), this, GetFName());
 	if (FProperty* Property = CastField<FProperty>(Field); Property && Property->LoadTypeName(InnerType, Tag))
 	{
 		Inner = Property;

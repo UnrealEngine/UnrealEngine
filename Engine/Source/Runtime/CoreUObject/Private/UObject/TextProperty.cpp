@@ -12,8 +12,8 @@
 
 IMPLEMENT_FIELD(FTextProperty)
 
-FTextProperty::FTextProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FTextProperty::FTextProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

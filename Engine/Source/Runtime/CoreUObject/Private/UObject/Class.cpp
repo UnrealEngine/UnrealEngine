@@ -1908,7 +1908,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 						// Try to construct a field from the property tag for serialization and overrides.
 						if (bSerializeValue || bRestoreOverrideOperation)
 						{
-							TUniquePtr<FField> TempField(FField::TryConstruct(Tag.Type, {}, Tag.Name, RF_NoFlags));
+							TUniquePtr<FField> TempField(FField::TryConstruct(Tag.Type, {}, Tag.Name));
 							if (FProperty* TempProperty = CastField<FProperty>(TempField.Get()); TempProperty && TempProperty->LoadTypeName(Tag.GetType(), &Tag))
 							{
 								TempProperty->Link(UnderlyingArchive);
@@ -2263,7 +2263,7 @@ void UStruct::SerializeProperties(FArchive& Ar)
 		{
 			FName PropertyTypeName;
 			Ar << PropertyTypeName;
-			FField* Prop = FField::Construct(PropertyTypeName, this, NAME_None, RF_NoFlags);
+			FField* Prop = FField::Construct(PropertyTypeName, this, NAME_None);
 			check(Prop);
 			Prop->Serialize(Ar);
 			LoadedProperties.Add(Prop);

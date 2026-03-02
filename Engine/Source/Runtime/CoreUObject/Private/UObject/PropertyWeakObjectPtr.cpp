@@ -13,8 +13,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FWeakObjectProperty)
 
-FWeakObjectProperty::FWeakObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FWeakObjectProperty::FWeakObjectProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

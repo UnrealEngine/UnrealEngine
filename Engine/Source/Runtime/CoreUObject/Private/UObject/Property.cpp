@@ -728,8 +728,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 //
 // Constructors.
 //
-FProperty::FProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FProperty::FProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, ArrayDim(1)
 	, ElementSize(0)
 	, PropertyFlags(CPF_None)
@@ -744,7 +744,7 @@ FProperty::FProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags In
 }
 
 FProperty::FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithOffset& Prop, EPropertyFlags AdditionalPropertyFlags /*= CPF_None*/)
-	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8), Prop.ObjectFlags)
+	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8))
 	, ArrayDim(1)
 	, ElementSize(0)
 	, PropertyFlags(Prop.PropertyFlags | AdditionalPropertyFlags)
@@ -762,7 +762,7 @@ FProperty::FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyPa
 }
 
 FProperty::FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithoutOffset& Prop, EPropertyFlags AdditionalPropertyFlags /*= CPF_None*/)
-	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8), Prop.ObjectFlags)
+	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8))
 	, ArrayDim(1)
 	, ElementSize(0)
 	, PropertyFlags(Prop.PropertyFlags | AdditionalPropertyFlags)

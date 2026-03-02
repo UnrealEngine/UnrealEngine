@@ -12,8 +12,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FSoftClassProperty)
 
-FSoftClassProperty::FSoftClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FSoftClassProperty::FSoftClassProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, MetaClass(nullptr)
 {
 }

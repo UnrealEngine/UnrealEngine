@@ -126,7 +126,7 @@ bool FVerseStringProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPrope
 		return false;
 	}
 
-	Inner = new FByteProperty(this, GetFName(), RF_NoFlags);
+	Inner = new FByteProperty(this, GetFName());
 	return true;
 }
 

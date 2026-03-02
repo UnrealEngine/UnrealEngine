@@ -23,15 +23,15 @@ UScriptStruct* UWebRCStructRegistry::GenerateStructInternal(FName StructureName,
 
 	for (FName ParamName : Args.StringProperties)
 	{
-		NewStruct->AddCppProperty(new FStrProperty(NewStruct, *ParamName.ToString(), RF_NoFlags));
+		NewStruct->AddCppProperty(new FStrProperty(NewStruct, *ParamName.ToString()));
 	}
 
 	for (const TPair<FName, UScriptStruct*>& Pair : Args.ArrayProperties)
 	{
-		FArrayProperty* NewArrayProperty = new FArrayProperty(NewStruct, Pair.Key, RF_NoFlags);
+		FArrayProperty* NewArrayProperty = new FArrayProperty(NewStruct, Pair.Key);
 
 		FName InnerPathPropName(Pair.Key.ToString() + TEXT("_Inner"));
-		FStructProperty* NewInnerProp = new FStructProperty(NewArrayProperty, InnerPathPropName, RF_NoFlags);
+		FStructProperty* NewInnerProp = new FStructProperty(NewArrayProperty, InnerPathPropName);
 		NewInnerProp->Struct = Pair.Value;
 		NewArrayProperty->Inner = NewInnerProp;
 
@@ -48,7 +48,7 @@ UScriptStruct* UWebRCStructRegistry::GenerateStructInternal(FName StructureName,
 	for (const TPair<FName, UScriptStruct*>& Pair : Args.StructProperties)
 	{
 		check(Pair.Value);
-		FStructProperty* StructProperty = new FStructProperty(NewStruct, Pair.Key, RF_NoFlags);
+		FStructProperty* StructProperty = new FStructProperty(NewStruct, Pair.Key);
 		StructProperty->Struct = Pair.Value;
 		NewStruct->AddCppProperty(StructProperty);
 	}

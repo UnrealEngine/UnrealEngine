@@ -11,8 +11,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FNameProperty)
 
-FNameProperty::FNameProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FNameProperty::FNameProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

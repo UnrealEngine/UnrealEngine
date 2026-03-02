@@ -129,8 +129,8 @@ namespace UESetProperty_Private
 
 IMPLEMENT_FIELD(FSetProperty)
 
-FSetProperty::FSetProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FSetProperty::FSetProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 	// This is expected to be set post-construction by AddCppProperty
 	ElementProp = nullptr;
@@ -1104,7 +1104,7 @@ bool FSetProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag* 
 	}
 
 	const UE::FPropertyTypeName ElementType = Type.GetParameter(0);
-	FField* Field = FField::TryConstruct(ElementType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* Field = FField::TryConstruct(ElementType.GetName(), this, GetFName());
 	if (FProperty* Property = CastField<FProperty>(Field); Property && Property->LoadTypeName(ElementType, Tag))
 	{
 		ElementProp = Property;

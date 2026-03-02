@@ -44,8 +44,8 @@ namespace UE::CoreUObject::Private
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FObjectPropertyBase)
 
-FObjectPropertyBase::FObjectPropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FObjectPropertyBase::FObjectPropertyBase(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, PropertyClass(nullptr)
 {
 }

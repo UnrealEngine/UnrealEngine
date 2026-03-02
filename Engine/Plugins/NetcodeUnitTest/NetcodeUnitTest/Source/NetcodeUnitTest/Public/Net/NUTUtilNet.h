@@ -373,8 +373,8 @@ private:
 
 public:
 
-	FNetPropertyHook(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: FProperty(InOwner, InName, InObjectFlags)
+	FNetPropertyHook(FFieldVariant InOwner, const FName& InName)
+		: FProperty(InOwner, InName)
 	{}
 
 	FOnNetSerializeItem SerializeHook;

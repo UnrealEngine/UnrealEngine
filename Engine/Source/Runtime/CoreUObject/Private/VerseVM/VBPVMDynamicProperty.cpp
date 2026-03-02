@@ -6,8 +6,8 @@
 
 IMPLEMENT_FIELD(FVerseDynamicProperty)
 
-FVerseDynamicProperty::FVerseDynamicProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: TProperty(InOwner, InName, InObjectFlags)
+FVerseDynamicProperty::FVerseDynamicProperty(FFieldVariant InOwner, const FName& InName)
+	: TProperty(InOwner, InName)
 {
 }
 

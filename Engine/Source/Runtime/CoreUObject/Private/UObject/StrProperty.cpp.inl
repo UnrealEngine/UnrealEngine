@@ -26,8 +26,8 @@
 
 IMPLEMENT_FIELD(UE_STRPROPERTY_CLASS)
 
-UE_STRPROPERTY_CLASS::UE_STRPROPERTY_CLASS(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+UE_STRPROPERTY_CLASS::UE_STRPROPERTY_CLASS(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 

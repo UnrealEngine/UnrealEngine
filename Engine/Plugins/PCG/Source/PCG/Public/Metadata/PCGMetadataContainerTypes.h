@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -22,7 +22,7 @@ public:
 	// HACK: We need to use a dummy property so the helper can be default constructed.
 	// We always verify that the helper is valid before using it, so in theory this is safe.
 	// We also don't care for unicity across dlls, since validity is not checking the dummy property, so static inline is fine.
-	static inline FSetProperty Dummy{nullptr, NAME_None, RF_NoFlags};
+	static inline FSetProperty Dummy{nullptr, NAME_None};
 	
 	TScriptSetWrapper()
 		: Helper(&Dummy, nullptr, FScriptSet::GetScriptLayout(0, 1))
@@ -110,7 +110,7 @@ public:
 	// HACK: We need to use dummy properties so the helper can be default constructed.
 	// We always verify that the helper is valid before using it, so in theory this is safe.
 	// We also don't care for unicity across dlls, since validity is not checking the dummy property, so static inline is fine.
-	static inline FBoolProperty Dummy{nullptr, NAME_None, RF_NoFlags};
+	static inline FBoolProperty Dummy{nullptr, NAME_None};
 	
 	TScriptMapWrapper()
 		: Helper(&Dummy, &Dummy, nullptr, FScriptMap::GetScriptLayout(0, 1, 0, 1), EMapPropertyFlags::None)

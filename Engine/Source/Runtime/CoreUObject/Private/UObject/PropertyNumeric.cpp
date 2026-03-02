@@ -13,8 +13,8 @@ IMPLEMENT_FIELD(FUInt64Property)
 IMPLEMENT_FIELD(FFloatProperty)
 IMPLEMENT_FIELD(FDoubleProperty)
 
-FNumericProperty::FNumericProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: FProperty(InOwner, InName, InObjectFlags)
+FNumericProperty::FNumericProperty(FFieldVariant InOwner, const FName& InName)
+	: FProperty(InOwner, InName)
 {
 }
 

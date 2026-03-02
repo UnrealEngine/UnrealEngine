@@ -1253,8 +1253,6 @@ void FKismetCompilerUtilities::CreateObjectAssignmentStatement(FKismetFunctionCo
 
 FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant PropertyScope, const FName& ValidatedPropertyName, const FName& PinCategory, const FName& PinSubCategory, UObject* PinSubCategoryObject, UClass* SelfClass, bool bIsWeakPointer, const class UEdGraphSchema_K2* Schema, FCompilerResultsLog& MessageLog)
 {
-	const EObjectFlags ObjectFlags = RF_Public;
-
 	FProperty* NewProperty = nullptr;
 	if ((PinCategory == UEdGraphSchema_K2::PC_Object) || (PinCategory == UEdGraphSchema_K2::PC_Interface) || (PinCategory == UEdGraphSchema_K2::PC_SoftObject))
 	{
@@ -1273,7 +1271,7 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 
 			if (bIsInterface)
 			{
-				FInterfaceProperty* NewPropertyObj = new FInterfaceProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+				FInterfaceProperty* NewPropertyObj = new FInterfaceProperty(PropertyScope, ValidatedPropertyName);
 				// we want to use this setter function instead of setting the 
 				// InterfaceClass member directly, because it properly handles  
 				// placeholder classes (classes that are stubbed in during load)
@@ -1286,15 +1284,15 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 
 				if (PinCategory == UEdGraphSchema_K2::PC_SoftObject)
 				{
-					NewPropertyObj = new FSoftObjectProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+					NewPropertyObj = new FSoftObjectProperty(PropertyScope, ValidatedPropertyName);
 				}
 				else if (bIsWeakPointer)
 				{
-					NewPropertyObj = new FWeakObjectProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+					NewPropertyObj = new FWeakObjectProperty(PropertyScope, ValidatedPropertyName);
 				}
 				else
 				{
-					NewPropertyObj = new FObjectProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+					NewPropertyObj = new FObjectProperty(PropertyScope, ValidatedPropertyName);
 					// If lazy load is enabled make the object property a TObjectPtr property
 					// to allow for unresolved UObjects
 					if (FLinkerLoad::IsImportLazyLoadEnabled())
@@ -1335,7 +1333,7 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 			FString StructureError;
 			if (FStructureEditorUtils::EStructureError::Ok == FStructureEditorUtils::IsStructureValid(SubType, nullptr, &StructureError))
 			{
-				FStructProperty* NewPropertyStruct = new FStructProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+				FStructProperty* NewPropertyStruct = new FStructProperty(PropertyScope, ValidatedPropertyName);
 				NewPropertyStruct->Struct = SubType;
 				NewProperty = NewPropertyStruct;
 
@@ -1384,7 +1382,7 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 		{
 			if (PinCategory == UEdGraphSchema_K2::PC_SoftClass)
 			{
-				FSoftClassProperty* SoftClassProperty = new FSoftClassProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+				FSoftClassProperty* SoftClassProperty = new FSoftClassProperty(PropertyScope, ValidatedPropertyName);
 				// we want to use this setter function instead of setting the 
 				// MetaClass member directly, because it properly handles  
 				// placeholder classes (classes that are stubbed in during load)
@@ -1395,7 +1393,7 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 			}
 			else
 			{
-				FClassProperty* NewPropertyClass = new FClassProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+				FClassProperty* NewPropertyClass = new FClassProperty(PropertyScope, ValidatedPropertyName);
 				// we want to use this setter function instead of setting the 
 				// MetaClass member directly, because it properly handles  
 				// placeholder classes (classes that are stubbed in during load)
@@ -1408,24 +1406,24 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_Int)
 	{
-		NewProperty = new FIntProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		NewProperty = new FIntProperty(PropertyScope, ValidatedPropertyName);
 		NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_Int64)
 	{
-		NewProperty = new FInt64Property(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		NewProperty = new FInt64Property(PropertyScope, ValidatedPropertyName);
 		NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_Real)
 	{
 		if (PinSubCategory == UEdGraphSchema_K2::PC_Float)
 		{
-			NewProperty = new FFloatProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+			NewProperty = new FFloatProperty(PropertyScope, ValidatedPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if (PinSubCategory == UEdGraphSchema_K2::PC_Double)
 		{
-			NewProperty = new FDoubleProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+			NewProperty = new FDoubleProperty(PropertyScope, ValidatedPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else
@@ -1435,18 +1433,18 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_Boolean)
 	{
-		FBoolProperty* BoolProperty = new FBoolProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		FBoolProperty* BoolProperty = new FBoolProperty(PropertyScope, ValidatedPropertyName);
 		BoolProperty->SetBoolSize(sizeof(bool), true);
 		NewProperty = BoolProperty;
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_String)
 	{
-		NewProperty = new FStrProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		NewProperty = new FStrProperty(PropertyScope, ValidatedPropertyName);
 		NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_Text)
 	{
-		NewProperty = new FTextProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		NewProperty = new FTextProperty(PropertyScope, ValidatedPropertyName);
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_Byte)
 	{
@@ -1454,8 +1452,8 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 
 		if (Enum && Enum->GetCppForm() == UEnum::ECppForm::EnumClass)
 		{
-			FEnumProperty* EnumProp = new FEnumProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
-			FNumericProperty* UnderlyingProp = new FByteProperty(EnumProp, TEXT("UnderlyingType"), ObjectFlags);
+			FEnumProperty* EnumProp = new FEnumProperty(PropertyScope, ValidatedPropertyName);
+			FNumericProperty* UnderlyingProp = new FByteProperty(EnumProp, TEXT("UnderlyingType"));
 
 			EnumProp->SetEnum(Enum);
 			EnumProp->AddCppProperty(UnderlyingProp);
@@ -1464,7 +1462,7 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 		}
 		else
 		{
-			FByteProperty* ByteProp = new FByteProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+			FByteProperty* ByteProp = new FByteProperty(PropertyScope, ValidatedPropertyName);
 			ByteProp->Enum = Cast<UEnum>(PinSubCategoryObject);
 
 			NewProperty = ByteProp;
@@ -1474,12 +1472,12 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_Name)
 	{
-		NewProperty = new FNameProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		NewProperty = new FNameProperty(PropertyScope, ValidatedPropertyName);
 		NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 	}
 	else if (PinCategory == UEdGraphSchema_K2::PC_FieldPath)
 	{
-		FFieldPathProperty* NewFieldPathProperty = new FFieldPathProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		FFieldPathProperty* NewFieldPathProperty = new FFieldPathProperty(PropertyScope, ValidatedPropertyName);
 		NewFieldPathProperty->PropertyClass = FProperty::StaticClass();
 		NewFieldPathProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		NewProperty = NewFieldPathProperty;
@@ -1487,7 +1485,7 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 	else
 	{
 		// Failed to resolve the type-subtype, create a generic property to survive VM bytecode emission
-		NewProperty = new FIntProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		NewProperty = new FIntProperty(PropertyScope, ValidatedPropertyName);
 		NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 	}
 
@@ -1500,8 +1498,6 @@ FProperty* FKismetCompilerUtilities::CreatePropertyOnScope(UStruct* Scope, const
 	// When creating properties that depend on other properties (e.g. FDelegateProperty/FMulticastDelegateProperty::SignatureFunction)
 	// you may need to update fixup logic in the compilation manager.
 		
-	const EObjectFlags ObjectFlags = RF_Public;
-
 	FName ValidatedPropertyName = PropertyName;
 
 	// Check to see if there's already a object on this scope with the same name, and throw an internal compiler error if so
@@ -1541,19 +1537,19 @@ FProperty* FKismetCompilerUtilities::CreatePropertyOnScope(UStruct* Scope, const
 	FProperty* NewContainerProperty = nullptr;
 	if (bIsMapProperty)
 	{
-		NewMapProperty = new FMapProperty(Scope, ValidatedPropertyName, ObjectFlags);
+		NewMapProperty = new FMapProperty(Scope, ValidatedPropertyName);
 		PropertyScope = NewMapProperty;
 		NewContainerProperty = NewMapProperty;
 	}
 	else if (bIsSetProperty)
 	{
-		NewSetProperty = new FSetProperty(Scope, ValidatedPropertyName, ObjectFlags);
+		NewSetProperty = new FSetProperty(Scope, ValidatedPropertyName);
 		PropertyScope = NewSetProperty;
 		NewContainerProperty = NewSetProperty;
 	}
 	else if( bIsArrayProperty )
 	{
-		NewArrayProperty = new FArrayProperty(Scope, ValidatedPropertyName, ObjectFlags);
+		NewArrayProperty = new FArrayProperty(Scope, ValidatedPropertyName);
 		PropertyScope = NewArrayProperty;
 		NewContainerProperty = NewArrayProperty;
 	}
@@ -1566,7 +1562,7 @@ FProperty* FKismetCompilerUtilities::CreatePropertyOnScope(UStruct* Scope, const
 	{
 		if (UFunction* SignatureFunction = FMemberReference::ResolveSimpleMemberReference<UFunction>(Type.PinSubCategoryMemberReference))
 		{
-			FDelegateProperty* NewPropertyDelegate = new FDelegateProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+			FDelegateProperty* NewPropertyDelegate = new FDelegateProperty(PropertyScope, ValidatedPropertyName);
 			NewPropertyDelegate->SignatureFunction = SignatureFunction;
 			NewProperty = NewPropertyDelegate;
 		}
@@ -1574,7 +1570,7 @@ FProperty* FKismetCompilerUtilities::CreatePropertyOnScope(UStruct* Scope, const
 	else if (Type.PinCategory == UEdGraphSchema_K2::PC_MCDelegate)
 	{
 		UFunction* const SignatureFunction = FMemberReference::ResolveSimpleMemberReference<UFunction>(Type.PinSubCategoryMemberReference);
-		FMulticastDelegateProperty* NewPropertyDelegate = new FMulticastInlineDelegateProperty(PropertyScope, ValidatedPropertyName, ObjectFlags);
+		FMulticastDelegateProperty* NewPropertyDelegate = new FMulticastInlineDelegateProperty(PropertyScope, ValidatedPropertyName);
 		NewPropertyDelegate->SignatureFunction = SignatureFunction;
 		NewProperty = NewPropertyDelegate;
 	}
