@@ -223,12 +223,12 @@ struct FMaterialCachedExpressionData
 	void Validate(const UMaterialInterface& Material);
 
 	/** Adds a parameter. If this returns false, a parameter with identical name has already been added but it was set to a different value. */
-	bool AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath ,UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, FText& OutErrorMessage);
+	void AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath ,UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, UMaterialExpression* InExpression);
 
-	bool AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath, UObject*& OutReferencedTexture, FText& OutErrorMessage)
+	void AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath, UObject*& OutReferencedTexture, UMaterialExpression* InExpression)
 	{
 		UTextureCollection* UnusedReferencedTextureCollection = nullptr;
-		return AddParameter(ParameterInfo, ParameterMeta, InAssetPath, OutReferencedTexture, UnusedReferencedTextureCollection, OutErrorMessage);
+		return AddParameter(ParameterInfo, ParameterMeta, InAssetPath, OutReferencedTexture, UnusedReferencedTextureCollection, InExpression);
 	}
 #endif // WITH_EDITOR
 
@@ -300,6 +300,13 @@ struct FMaterialCachedExpressionData
 
 	bool Serialize(FArchive& Ar);
 	void PostSerialize(const FArchive& Ar);
+
+private:
+	bool CheckDuplicateParameterValuesEqual(const int32 InExistingParamIdx, const FMaterialParameterMetadata& DuplicateParameterMeta);
+	FString GetParameterValueAsText(const FMaterialParameterMetadata& ParameterMeta);
+	void InsertParameterValue(const FMaterialParameterMetadata& ParameterMeta, const int32 Index, UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection);
+
+public:
 
 #if WITH_EDITORONLY_DATA
 	TSharedPtr<FMaterialCachedExpressionEditorOnlyData> EditorOnlyData;
@@ -445,8 +452,13 @@ struct FMaterialCachedExpressionData
 	uint64 PropertyConnectedMask = 0;
 
 #if WITH_EDITOR
-	/** Array of errors reporting a parameter being set multiple times to distinct values. */
-	TArray<TPair<TObjectPtr<class UMaterialExpression>, FString>> DuplicateParameterErrors;
+	struct FParamExpressionsValues
+	{
+		TArray<TPair<TObjectPtr<class UMaterialExpression>, FString>> ExpressionsValues;
+		bool bHasDuplicatesWithDifferentValues = false;
+	};
+	/** Stores Parameters to expresions and string values. Can be used for error logging duplicates.*/
+	TMap<FName, FParamExpressionsValues> ParameterExpressionsAndValues;
 #endif
 };
 

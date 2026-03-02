@@ -7297,16 +7297,25 @@ bool UMaterial::CheckInValidStateForCompilation(class FMaterialCompiler* Compile
 	bool bSuccess = true;
 	
 	// Check and report errors due to duplicate parameters set to distinct values.
-	if (!CachedExpressionData->DuplicateParameterErrors.IsEmpty())
+	for (const auto& Param : CachedExpressionData->ParameterExpressionsAndValues)
 	{
-		for (const TPair<TObjectPtr<UMaterialExpression>, FString>& Error : CachedExpressionData->DuplicateParameterErrors)
+		const FString ParamName = Param.Key.ToString();
+		const FMaterialCachedExpressionData::FParamExpressionsValues& ParameterExpressionsValues = Param.Value;
+		if (ParameterExpressionsValues.bHasDuplicatesWithDifferentValues)
 		{
-			Compiler->AppendExpressionError(Error.Get<0>(), *Error.Get<1>());
+			bSuccess = false;
+			for (const auto& ExpressionsValues : ParameterExpressionsValues.ExpressionsValues)
+			{
+				UMaterialExpression* Expression = ExpressionsValues.Get<0>();
+				const FString& ParamValue = ExpressionsValues.Get<1>();
+
+				FString ErrorMessage = FString::Printf(TEXT("Parameter %s with default value %s from asset %s has duplicates with different default values."),
+					*ParamName, *ParamValue, *Expression->GetAssetPathName());
+
+				Compiler->AppendExpressionError(Expression,  *ErrorMessage);
+			}
 		}
-
-		bSuccess = false;
 	}
-
 	return bSuccess;
 }
 
