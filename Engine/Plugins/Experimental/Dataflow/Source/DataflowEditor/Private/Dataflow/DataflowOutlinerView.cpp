@@ -4,7 +4,6 @@
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowOutlinerMode.h"
 #include "TedsOutlinerImpl.h"
-#include "TedsOutlinerFilter.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Dataflow/DataflowContent.h"
 #include "DataStorage/Features.h"
@@ -56,30 +55,30 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 	Params.ColumnDescription = ColumnDescription;
 	
 	// Add outliner filter queries
-	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>("Dataflow Construction",
+	Params.Filters.Emplace("Dataflow Construction",
 		LOCTEXT("FilterDataflowConstructionDisplayName", "Dataflow Construction"),
 		Storage->RegisterQuery(
 			Select()
 			.Where(TColumn<FDataflowConstructionObjectTag>())
-			.Compile())));
-	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>("Dataflow Simulation",
+			.Compile()));
+	Params.Filters.Emplace("Dataflow Simulation",
 		LOCTEXT("FilterDataflowSimulationDisplayName", "Dataflow Simulation"),
 		Storage->RegisterQuery(
 			Select()
 			.Where(TColumn<FDataflowSimulationObjectTag>())
-			.Compile())));
-	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>("Dataflow Elements",
+			.Compile()));
+	Params.Filters.Emplace("Dataflow Elements",
 		LOCTEXT("FilterDataflowElementsDisplayName", "Dataflow Elements"),
 		Storage->RegisterQuery(
 			Select()
 			.Where(TColumn<FDataflowSceneStructTag>(GetEditorContent()->GetDataflowOwner().GetFName()))
-			.Compile())));
-	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>("Dataflow Components",
+			.Compile()));
+	Params.Filters.Emplace("Dataflow Components",
 		LOCTEXT("FilterDataflowComponentsDisplayName", "Dataflow Components"),
 		Storage->RegisterQuery(
 			Select()
 			.Where(TColumn<FDataflowSceneObjectTag>(GetEditorContent()->GetDataflowOwner().GetFName()))
-			.Compile())));
+			.Compile()));
 
 	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, &Params](SSceneOutliner* Outliner)
 	{

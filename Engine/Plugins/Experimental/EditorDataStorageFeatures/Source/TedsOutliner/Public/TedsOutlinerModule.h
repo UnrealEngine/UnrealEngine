@@ -7,10 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "Delegates/IDelegateInstance.h"
 #include "DataStorage/Queries/Description.h"
-#include "TedsOutlinerFilter.h"
-#include "Elements/Framework/TypedElementQueryContext.h"
 
-struct FTypedElementWorldColumn;
 class ISceneOutliner;
 struct FSceneOutlinerInitializationOptions;
 class SDockTab;
@@ -65,24 +62,5 @@ private:
 	FName TedsOutlinerTabName;
 	FDelegateHandle LevelEditorTabManagerChangedHandle;
 	DataStorage::ICoreProvider* Storage = nullptr;
-};
-
-class FTedsSceneOutlinerWorldFilter : public FTedsOutlinerFilter
-{
-public:
-	FTedsSceneOutlinerWorldFilter(const FName& InFilterName, const TWeakObjectPtr<UWorld>& InSpecifiedWorldToDisplay = nullptr);
-
-	~FTedsSceneOutlinerWorldFilter();
-	
-	void BuildWorldFilter();
-	
-	void QueryFunction(TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns);
-	
-protected:
-	/** The world which we are currently filtering for */
-	TWeakObjectPtr<UWorld> RepresentingWorld;
-
-	/** If this mode was created to display a specific world, don't allow it to be reassigned */
-	const TWeakObjectPtr<UWorld> SpecifiedWorldToDisplay;
 };
 } // namespace UE::Editor::Outliner
