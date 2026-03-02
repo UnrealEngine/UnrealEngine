@@ -200,9 +200,9 @@ UUserDefinedStruct* UE::DataLinkJsonEditor::FStructGenerator::GetOrCreateStruct(
 		return nullptr;
 	}
 
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonEntry : InJsonObject->Values)
+	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonEntry : InJsonObject->Values)
 	{
-		AddVariable(Struct, JsonEntry.Key, JsonEntry.Value);
+		AddVariable(Struct, FString(JsonEntry.Key), JsonEntry.Value);
 	}
 
 	FStructureEditorUtils::CompileStructure(Struct);

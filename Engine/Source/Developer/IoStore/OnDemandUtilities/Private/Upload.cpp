@@ -628,10 +628,10 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 
 
 
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : PackageSetsObject->Values)
+		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PackageSetsObject->Values)
 		{
 			TArray<FString> Packages;
-			if (!PackageSetsObject->TryGetStringArrayField(Pair.Key, Packages))
+			if (!PackageSetsObject->TryGetStringArrayField(*Pair.Key, Packages))
 			{
 				UE_LOG(LogIas, Error, TEXT("Bad settings file '%s'"), *UploadParams.TagSetFile);
 				return FIoStatus(EIoErrorCode::ReadError, FString::Printf(TEXT("Bad settings file '%s'"), *UploadParams.TagSetFile));
