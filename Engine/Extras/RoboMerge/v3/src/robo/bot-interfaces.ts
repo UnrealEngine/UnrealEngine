@@ -84,7 +84,7 @@ export interface NodeBotInterface extends NodeBotIPC {
 // slightly sneaky that since NodeBot.reconsider's additional args are optional, it fulfils both of these, i.e.
 // implements the base bot reconsider function, and it also the 'queue change' function.
 
-// ReconsiderArgs are the additional args used by stomp etc. I'm adding commandOverride to them, even thoguh that's a
+// ReconsiderArgs are the additional args used by stomp etc. I'm adding commandOverride to them, even though that's a
 // slightly different pattern (unless it breaks something)
 
 export type ReconsiderArgs = {

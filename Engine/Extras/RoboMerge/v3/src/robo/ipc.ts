@@ -3,7 +3,7 @@
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelCompare, NpmLogLevelValues } from '../common/logger';
 import { getRunningPerforceCommands, PerforceContext } from '../common/perforce';
 import { Trace } from './graph';
-import { IPCControls, EdgeBotInterface, NodeBotInterface } from './bot-interfaces';
+import { IPCControls, EdgeBotInterface, NodeBotInterface, ReconsiderArgs } from './bot-interfaces';
 import { OperationResult } from './branch-interfaces';
 import { GraphBot } from './graphbot';
 import { RoboMerge } from './robo';
@@ -468,15 +468,43 @@ export class IPC {
 			return OPERATION_SUCCESS
 
 		case 'reconsider':
-			const argMatch = query.cl.match(/(\d+)\s*(.*)/)
+			const argMatch = query.cl.match(/^\s*(\d+)\s*(.*)/)
 			if (argMatch) {
 				cl = parseInt(argMatch[1])
 			}
 			if (isNaN(cl)) {
 				return {statusCode: 400, message: 'Invalid CL parameter: ' + query.cl}
 			}
+
+			// Parse #stomp from the command text. This flag is only valid in the reconsider
+			// box — it is not in FLAGMAP so it cannot appear in a CL description, and it
+			// is stripped here before the text reaches the description parser, so it is
+			// never propagated to child CLs.
+			const segments = (argMatch![2] || '').split('|')
+			const reconsiderArgs: Partial<ReconsiderArgs> = {}
+			const commandSegments: string[] = []
+			for (const segment of segments) {
+				const segTokens = segment.trim().split(/\s+/).filter(Boolean)
+				const stompIdx = segTokens.findIndex(t => t.toLowerCase() === '#stomp')
+				if (stompIdx !== -1) {
+					if (stompIdx > 0 && /^#robomerge/i.test(segTokens[stompIdx - 1])) {
+						return {statusCode: 400, message: '#stomp must not appear as an argument to a #robomerge command'}
+					}
+					segTokens.splice(stompIdx, 1)
+					reconsiderArgs.additionalFlags = ['stomp']
+				}
+				const remaining = segTokens.join(' ')
+				if (remaining) {
+					commandSegments.push(remaining)
+				}
+			}
+			const commandText = commandSegments.join(' | ')
+			if (commandText) {
+				reconsiderArgs.commandOverride = commandText
+			}
+
 			try {
-				generalOpTarget.reconsider(query.who, cl, {commandOverride: argMatch![2]})
+				generalOpTarget.reconsider(query.who, cl, reconsiderArgs)
 			}
 			catch (err) {
 				throw err

@@ -100,11 +100,14 @@ function promptForAsync(map, helpText, modalSize = '', okLabel = 'OK') {
 // okLabel:    optional label for the confirm button (default 'Reconsider')
 // Returns a Promise resolving to the entered CL string, or null on cancel.
 const RECONSIDER_HELP_TEXT =
-	'Usage: &lt;cl&gt; [#robomerge &lt;stream&gt; | #robomerge[&lt;bot&gt;] &lt;stream&gt; | ...]<br>'
+	'<div style="display:flex">Usage:&nbsp;<span>&lt;cl&gt; [#stomp] [#robomerge &lt;stream&gt; | #robomerge[&lt;bot&gt;] &lt;stream&gt; | ...]<span></div><br>'
 	+ 'Examples:<br>'
-	+ '&nbsp;&nbsp;12345678<br>'
-	+ '&nbsp;&nbsp;12345678 #robomerge targetStream<br>'
-	+ '&nbsp;&nbsp;12345678 #robomerge[botName] targetStream | #robomerge[additionalBotName] additionalTargetStream'
+	+ '<div style="padding-left:2ch">12345678</div>'
+	+ '<div style="padding-left:2ch">12345678 #robomerge targetStream</div>'
+	+ '<div style="display:flex">&nbsp;&nbsp;12345678&nbsp;<span>#robomerge[botName] targetStream | #robomerge[additionalBotName] additionalTargetStream</span></div>'
+	+ '<br>'
+	+ 'Flags:<br>'
+	+ '<div style="display:flex">&nbsp;&nbsp;#stomp&nbsp;&mdash;&nbsp;<span>If a merge conflict occurs, stomp binary file conflicts instead of creating a shelf for manual resolution. Stomp applies only to the initial merge and is not propagated to subsequent merges in the flow.</span></div>'
 
 function showReconsiderDialog(promptText, defaultCL, okLabel = 'Reconsider') {
 	return promptForAsync({cl: {prompt: promptText, default: defaultCL}}, RECONSIDER_HELP_TEXT, 'modal-lg', okLabel)
