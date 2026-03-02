@@ -69,20 +69,6 @@ void FGPUTextureTransferModule::StartupModule()
 
 	CVarMediaIOEnableGPUDirect.AsVariable()->OnChangedDelegate().AddRaw(this, &FGPUTextureTransferModule::OnEnableGPUDirectCVarChange);
 
-	if (FApp::CanEverRender())
-	{
-		// Always provide the necessary Vulkan extensions (it will just get ignored if a different RHI is used)
-#if DVP_SUPPORTED_PLATFORM
-		const TArray<const ANSICHAR*> ExtentionsToAdd{ VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME, VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME };
-#elif PLATFORM_LINUX
-		const TArray<const ANSICHAR*> ExtentionsToAdd{ VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME, VK_KHR_SURFACE_EXTENSION_NAME };
-#endif
-
-#if VULKAN_PLATFORM
-		IVulkanDynamicRHI::AddEnabledDeviceExtensionsAndLayers(ExtentionsToAdd, TArray<const ANSICHAR*>());
-#endif
-	}
-
 	// Defer the following since the module is loaded too early for this call to succeed.
 	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]() 
 	{

@@ -38,26 +38,6 @@ public:
 	{
 		if (FApp::CanEverRender())
 		{
-#if AVCODECS_USE_VULKAN
-            
-#if PLATFORM_WINDOWS
-			TCHAR const* DynamicRHIModuleName = GetSelectedDynamicRHIModuleName(false);
-#elif PLATFORM_LINUX
-			TCHAR const* DynamicRHIModuleName = TEXT("VulkanRHI");
-#endif
-
-			if (FString("VulkanRHI") == FString(DynamicRHIModuleName))
-			{
-#if PLATFORM_WINDOWS
-				TArray<ANSICHAR const*> const ExtensionsToAdd { VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME };
-#elif PLATFORM_LINUX
-				TArray<ANSICHAR const*> const ExtensionsToAdd { VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME };
-#endif
-
-				IVulkanDynamicRHI::AddEnabledDeviceExtensionsAndLayers(ExtensionsToAdd, TArray<ANSICHAR const*>());
-			}
-#endif // AVCODECS_USE_VULKAN
-
 			if (!GEngine || !GEngine->IsInitialized())
 			{
 				PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&FAVCodecsCoreRHI::PostEngineInit);
