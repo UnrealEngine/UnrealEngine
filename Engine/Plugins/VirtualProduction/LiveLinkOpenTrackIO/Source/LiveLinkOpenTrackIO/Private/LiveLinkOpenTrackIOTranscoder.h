@@ -16,19 +16,19 @@ struct FLiveLinkOpenTrackIOCache
 
 	/** List of transform subject names known. */
 	TSet<FName> TransformSubjectNames;
-	
+
 	/** Live Link Static Data, used to detect changes */
 	FLiveLinkStaticDataStruct StaticData;
 
 	/** OpenTrackIO static camera data (make, model, etc.) */
-	TOptional<FLiveLinkOpenTrackIOStaticCamera> StaticCamera;
+	FLiveLinkOpenTrackIOStaticCamera StaticCamera;
 
 	/** OpenTrackIO static lens data */
 	TOptional<FLiveLinkOpenTrackIOStaticLens> StaticLens;
 
 	/** Cached state of exposing the transforms as subjects. */
 	bool bSendTransformsAsSubjects = false;
-	
+
 	/**
 	 * Check the given sequence number and return true if it is the expected number. Sequence numbers should be incrementing
 	 * modulo UINT16_MAX.  This also accounts for delays in transmission based on sample rate provided by the first inbound packets.
@@ -47,13 +47,13 @@ struct FLiveLinkOpenTrackIOCache
 		}
 		LastDataReceiveTimeInSeconds = FPlatformTime::Seconds();
 	}
-	
+
 	/** Constructs a subject name from the given data. */
 	FName GetSubjectNameFromData(const FString& Prefix, const FLiveLinkOpenTrackIOData& Data);
 
 	/** Constructs a subject name from the given data. */
 	FName GetTransformName(const FLiveLinkOpenTrackIOTransform& InTransform);
-		
+
 	/** Create Live Link static data from the OpenTrackIO data */
 	FLiveLinkStaticDataStruct MakeStaticData(const FLiveLinkOpenTrackIOData& StaticData, const bool bApplyXform);
 
