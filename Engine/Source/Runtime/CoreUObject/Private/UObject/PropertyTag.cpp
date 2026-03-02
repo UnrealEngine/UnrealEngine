@@ -84,9 +84,7 @@ FPropertyTag::FPropertyTag(FProperty* Property, int32 InIndex, uint8* Value)
 
 void FPropertyTag::SetProperty(FProperty* Property)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Prop = Property;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FPropertyTag::SetPropertyGuid(const FGuid& InPropertyGuid)
@@ -99,38 +97,6 @@ void FPropertyTag::SetType(UE::FPropertyTypeName InFullType)
 {
 	TypeName = InFullType;
 	Type = TypeName.GetName();
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (const EName* TagType = Type.ToEName(); TagType && Type.GetNumber() == NAME_NO_NUMBER_INTERNAL)
-	{
-		switch (*TagType)
-		{
-		case NAME_StructProperty:
-			StructName = TypeName.GetParameterName(0);
-			if (FName StructGuidName = TypeName.GetParameterName(1);
-				StructGuidName.IsNone() || !FGuid::Parse(StructGuidName.ToString(), StructGuid))
-			{
-				StructGuid.Invalidate();
-			}
-			break;
-		case NAME_ByteProperty:
-		case NAME_EnumProperty:
-			EnumName = TypeName.GetParameterName(0);
-			break;
-		case NAME_ArrayProperty:
-		case NAME_OptionalProperty:
-		case NAME_SetProperty:
-			InnerType = TypeName.GetParameterName(0);
-			break;
-		case NAME_MapProperty:
-			InnerType = TypeName.GetParameterName(0);
-			ValueType = TypeName.GetParameterName(1);
-			break;
-		default:
-			break;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 static EPropertyTagExtension CalculatePropertyExtensionFlags(FArchive& UnderlyingArchive, FPropertyTag& Tag)
@@ -294,10 +260,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 				}
 			}
 			TypeBuilder.EndParameters();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.StructName = StructName;
-			Tag.StructGuid = StructGuid;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		// only need to serialize this for bools
 		else if (TagType == NAME_BoolProperty && !UnderlyingArchive.IsTextFormat())
@@ -330,9 +292,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 				AddEnumPath(TypeBuilder, EnumName);
 				TypeBuilder.EndParameters();
 			}
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.EnumName = EnumName;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (TagType == NAME_EnumProperty)
 		{
@@ -342,9 +301,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 			AddEnumPath(TypeBuilder, EnumName);
 			TypeBuilder.AddName(NAME_ByteProperty);
 			TypeBuilder.EndParameters();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.EnumName = EnumName;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		// need to serialize the InnerType for arrays
 		else if (TagType == NAME_ArrayProperty)
@@ -357,9 +313,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 			TypeBuilder.BeginParameters();
 			TypeBuilder.AddName(InnerType);
 			TypeBuilder.EndParameters();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.InnerType = InnerType;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		// need to serialize the InnerType for optionals.
 		else if (TagType == NAME_OptionalProperty)
@@ -369,9 +322,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 			TypeBuilder.BeginParameters();
 			TypeBuilder.AddName(InnerType);
 			TypeBuilder.EndParameters();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Tag.InnerType = InnerType;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (Version >= VER_UE4_PROPERTY_TAG_SET_MAP_SUPPORT)
 		{
@@ -382,9 +332,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 				TypeBuilder.BeginParameters();
 				TypeBuilder.AddName(InnerType);
 				TypeBuilder.EndParameters();
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Tag.InnerType = InnerType;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else if (TagType == NAME_MapProperty)
 			{
@@ -396,10 +343,6 @@ FORCENOINLINE void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPr
 				TypeBuilder.AddName(InnerType);
 				TypeBuilder.AddName(ValueType);
 				TypeBuilder.EndParameters();
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Tag.InnerType = InnerType;
-				Tag.ValueType = ValueType;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
