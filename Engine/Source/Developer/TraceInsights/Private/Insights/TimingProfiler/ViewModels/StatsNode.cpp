@@ -18,9 +18,42 @@ INSIGHTS_IMPLEMENT_RTTI(FStatsNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FStatsNode::SetColor(const FLinearColor& InColor)
+FStatsNode::FStatsNode(uint32 InCounterId, const FText& InDisplayName, const FName InMetaGroupName, EStatsNodeType InType, EStatsNodeDataType InDataType)
+	: FBaseTreeNode(InType == EStatsNodeType::Group)
+	, DisplayName(InDisplayName)
+	, CounterId(InCounterId)
+	, MetaGroupName(InMetaGroupName)
+	, Type(InType)
+	, DataType(InDataType)
+	, bIsAddedToGraph(false)
 {
-	Color = InColor;
+	const uint32 HashColor = GetCounterId() * 0x2c2c57ed;
+	Color.R = ((HashColor >> 16) & 0xFF) / 255.0f;
+	Color.G = ((HashColor >>  8) & 0xFF) / 255.0f;
+	Color.B = ((HashColor      ) & 0xFF) / 255.0f;
+	Color.A = 1.0f;
+
+	ResetAggregatedStats();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FStatsNode::FStatsNode(const FText& InDisplayName)
+	: FBaseTreeNode(true)
+	, DisplayName(InDisplayName)
+	, CounterId(InvalidCounterId)
+	, Type(EStatsNodeType::Group)
+	, DataType(EStatsNodeDataType::InvalidOrMax)
+	, Color(0.0f, 0.0f, 0.0f, 1.0f)
+	, bIsAddedToGraph(false)
+{
+	ResetAggregatedStats();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FStatsNode::~FStatsNode()
+{
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

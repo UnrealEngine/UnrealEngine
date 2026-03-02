@@ -434,7 +434,7 @@ TSharedPtr<SWidget> SStatsView::TreeView_GetMenuContent()
 	else if (NumSelectedNodes == 1)
 	{
 		check(SingleSelectedNode.IsValid());
-		FString ItemName = SingleSelectedNode->GetName().ToString();
+		FString ItemName = SingleSelectedNode->GetDisplayName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
 		{
@@ -1079,7 +1079,7 @@ void SStatsView::ApplyFiltering()
 
 void SStatsView::HandleItemToStringArray(const FStatsNodePtr& FStatsNodePtr, TArray<FString>& OutSearchStrings) const
 {
-	OutSearchStrings.Add(FStatsNodePtr->GetName().GetPlainNameString());
+	OutSearchStrings.Add(FStatsNodePtr->GetDisplayName().ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1358,8 +1358,7 @@ void SStatsView::CreateGroups()
 	{
 		GroupNodes.Reset();
 
-		const FName GroupName(TEXT("All"));
-		FStatsNodePtr GroupPtr = MakeShared<FStatsNode>(GroupName);
+		FStatsNodePtr GroupPtr = MakeShared<FStatsNode>(LOCTEXT("GroupName_All", "All"));
 		GroupNodes.Add(GroupPtr);
 
 		for (const FStatsNodePtr& NodePtr : StatsNodes)
@@ -1378,7 +1377,8 @@ void SStatsView::CreateGroups()
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(GroupName);
 			if (!GroupPtr)
 			{
-				GroupPtr = GroupNodeSet.Add(GroupName, MakeShared<FStatsNode>(GroupName));
+				const FText DisplayName = FText::FromName(GroupName);
+				GroupPtr = GroupNodeSet.Add(GroupName, MakeShared<FStatsNode>(DisplayName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
 			TreeView->SetItemExpansion(GroupPtr, true);
@@ -1396,7 +1396,7 @@ void SStatsView::CreateGroups()
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(NodeType);
 			if (!GroupPtr)
 			{
-				const FName GroupName = *StatsNodeTypeHelper::ToText(NodeType).ToString();
+				const FText GroupName = StatsNodeTypeHelper::ToText(NodeType);
 				GroupPtr = GroupNodeSet.Add(NodeType, MakeShared<FStatsNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -1415,7 +1415,7 @@ void SStatsView::CreateGroups()
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(DataType);
 			if (!GroupPtr)
 			{
-				const FName GroupName = *StatsNodeDataTypeHelper::ToText(DataType).ToString();
+				const FText GroupName = StatsNodeDataTypeHelper::ToText(DataType);
 				GroupPtr = GroupNodeSet.Add(DataType, MakeShared<FStatsNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -1430,12 +1430,12 @@ void SStatsView::CreateGroups()
 		TMap<TCHAR, FStatsNodePtr> GroupNodeSet;
 		for (const FStatsNodePtr& NodePtr : StatsNodes)
 		{
-			FString FirstLetterStr(NodePtr->GetName().GetPlainNameString().Left(1).ToUpper());
-			const TCHAR FirstLetter = FirstLetterStr[0];
+			FString FirstLetterStr(NodePtr->GetDisplayName().ToString().Left(1).ToUpper());
+			const TCHAR FirstLetter = FirstLetterStr.Len() > 0 ? FirstLetterStr[0] : TEXT('\0');
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(FirstLetter);
 			if (!GroupPtr)
 			{
-				const FName GroupName(FirstLetterStr);
+				const FText GroupName = FText::FromString(FirstLetterStr);
 				GroupPtr = GroupNodeSet.Add(FirstLetter, MakeShared<FStatsNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -1468,10 +1468,12 @@ void SStatsView::CreateGroups()
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(Order);
 			if (!GroupPtr)
 			{
-				const FName GroupName =
-				    (Order == 0) ?          FName(TEXT("Count == 0")) :
-				    (Order < MaxOrder) ?    FName(FString::Printf(TEXT("Count: [%s .. %s)"), Orders[Order - 1], Orders[Order])) :
-				                            FName(FString::Printf(TEXT("Count >= %s"), Orders[MaxOrder - 1]));
+				const FText GroupName =
+					(Order == 0) ?
+						LOCTEXT("GroupName_ZeroCount", "Count == 0") :
+					(Order < MaxOrder) ?
+						FText::Format(LOCTEXT("GroupName_CountFmt1", "Count: [{0} .. {1})"), FText::FromString(Orders[Order - 1]), FText::FromString(Orders[Order])) :
+						FText::Format(LOCTEXT("GroupName_CountFmt2", "Count >= {0}"), FText::FromString(Orders[MaxOrder - 1]));
 				GroupPtr = GroupNodeSet.Add(Order, MakeShared<FStatsNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -2072,12 +2074,12 @@ void SStatsView::RebuildTree(bool bResync)
 					FStatsNodePtr NodePtr = StatsNodesIdMap.FindRef(CounterId);
 					if (!NodePtr)
 					{
-						FName Name(Counter.GetName());
+						++CounterIndex;
+						const FText DisplayName = FText::FromName(Counter.GetName());
 						const FName Group = Counter.GetGroup() ? Counter.GetGroup() : DeduceGroup(Counter);
 						const EStatsNodeType Type = EStatsNodeType::Counter;
 						const EStatsNodeDataType DataType = Counter.IsFloatingPoint() ? EStatsNodeDataType::Double : EStatsNodeDataType::Int64;
-						NodePtr = MakeShared<FStatsNode>(CounterId, Name, Group, Type, DataType);
-						NodePtr->SetDefaultSortOrder(++CounterIndex);
+						NodePtr = MakeShared<FStatsNode>(CounterId, DisplayName, Group, Type, DataType);
 						UpdateNode(NodePtr);
 						StatsNodes.Add(NodePtr);
 						StatsNodesIdMap.Add(CounterId, NodePtr);
@@ -2454,7 +2456,7 @@ void SStatsView::ContextMenu_ExportValues_Execute() const
 	}
 
 	const uint32 CounterId = SelectedNode->GetCounterId();
-	FString CounterName = SelectedNode->GetName().ToString();
+	FString CounterName = SelectedNode->GetDisplayName().ToString();
 
 	const FString DialogTitle = LOCTEXT("ExportValues_Title", "Export Counter Values").ToString();
 
@@ -2523,7 +2525,7 @@ void SStatsView::ContextMenu_ExportOps_Execute() const
 	}
 
 	const uint32 CounterId = SelectedNode->GetCounterId();
-	FString CounterName = SelectedNode->GetName().ToString();
+	FString CounterName = SelectedNode->GetDisplayName().ToString();
 
 	const FString DialogTitle = LOCTEXT("ExportOps_Title", "Export Counter Ops").ToString();
 
