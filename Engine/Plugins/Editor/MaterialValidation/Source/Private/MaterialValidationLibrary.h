@@ -69,9 +69,9 @@ struct FMaterialDatabaseAssetPropertyValue
 {
 	GENERATED_BODY()
 
-	/** Text value for the property. */
+	/** String value for the property. */
 	UPROPERTY(BlueprintReadOnly, Category = Material)
-	FText Value;
+	FString Value;
 	/** true if the value for the property is different from the value on its parent material. */
 	UPROPERTY(BlueprintReadOnly, Category = Material)
 	bool bIsModifiedFromParent = false;
