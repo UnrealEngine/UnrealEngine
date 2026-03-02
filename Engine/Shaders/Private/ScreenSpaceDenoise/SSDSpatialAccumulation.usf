@@ -33,7 +33,7 @@
 #define CONFIG_SIGNAL_PROCESSING DIM_SIGNAL_PROCESSING
 #define CONFIG_UPSCALE           DIM_UPSCALE
 #define CONFIG_SIGNAL_BATCH_SIZE DIM_SIGNAL_BATCH_SIZE
-
+#define CONFIG_DENOISE_TRANSMISSION DIM_DENOISE_TRANSMISSION
 
 // Configures all the pass for each individual signals.
 #if CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_SHADOW_VISIBILITY_MASK
@@ -607,6 +607,24 @@ FSSDTexture2D SignalInputUint_Textures_3;
 #define SignalInputUint_Textures_3 SignalInputUint_Textures_0
 #endif
 
+#if DIM_STAGE == STAGE_FINAL_OUTPUT && \
+    CONFIG_SIGNAL_PROCESS == SIGNAL_PROCESSING_SHADOW_VISIBILITY_MASK && \
+    !CONFIG_DENOISE_TRANSMISSION
+
+Texture2D OriginalInput_Textures_0;
+
+#if CONFIG_INPUT_TEXTURE_COUNT > 1
+Texture2D OriginalInput_Textures_1;
+#endif
+
+#if CONFIG_INPUT_TEXTURE_COUNT > 2
+Texture2D OriginalInput_Textures_2;
+#endif
+
+#if CONFIG_INPUT_TEXTURE_COUNT > 3
+Texture2D OriginalInput_Textures_3;
+#endif
+#endif
 
 #if !defined(CONFIG_OUTPUT_TEXTURE_COUNT)
 	#error Missing CONFIG_OUTPUT_TEXTURE_COUNT
@@ -1262,8 +1280,32 @@ void MainCS(
 				float Shadow = GetSamplePenumbraSafe(OutputSamples.Array[MultiplexId]);
 
 				const float ShadowFadeFraction = 1;
-				float SSSTransmission = (OutputSamples.Array[MultiplexId].SampleCount > 0 ? OutputSamples.Array[MultiplexId].TransmissionDistance / OutputSamples.Array[MultiplexId].SampleCount : OutputSamples.Array[MultiplexId].TransmissionDistance);
+				float SSSTransmission = 0;
 
+				#if (CONFIG_SIGNAL_PROCESSING == SIGNAL_PROCESSING_SHADOW_VISIBILITY_MASK && !CONFIG_DENOISE_TRANSMISSION)
+				{
+					
+					if (MultiplexId == 0)
+						SSSTransmission = OriginalInput_Textures_0[OutputPixelPostion].a;
+					#if CONFIG_SIGNAL_BATCH_SIZE > 1
+					else if (MultiplexId == 1)
+						SSSTransmission = OriginalInput_Textures_1[OutputPixelPostion].a;
+					#endif
+					#if CONFIG_SIGNAL_BATCH_SIZE > 2
+					else if (MultiplexId == 2)
+						SSSTransmission = OriginalInput_Textures_2[OutputPixelPostion].a;
+					#endif
+					#if CONFIG_SIGNAL_BATCH_SIZE > 3
+					else if (MultiplexId == 3)
+						SSSTransmission = OriginalInput_Textures_3[OutputPixelPostion].a;
+					#endif
+						
+				}
+				#else
+				{
+					SSSTransmission = (OutputSamples.Array[MultiplexId].SampleCount > 0 ? OutputSamples.Array[MultiplexId].TransmissionDistance / OutputSamples.Array[MultiplexId].SampleCount : OutputSamples.Array[MultiplexId].TransmissionDistance);
+				}
+				#endif
 				// 0 is shadowed, 1 is unshadowed
 				// RETURN_COLOR not needed unless writing to SceneColor;
 				float FadedShadow = lerp(1.0f, Shadow, ShadowFadeFraction);

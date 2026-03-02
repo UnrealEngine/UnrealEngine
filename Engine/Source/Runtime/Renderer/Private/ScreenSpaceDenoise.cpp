@@ -43,6 +43,13 @@ static TAutoConsoleVariable<int32> CVarShadowHistoryConvolutionSampleCount(
 	TEXT("Number of samples to use to convolve the history over time."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarShadowDenoiserTransmission(
+	TEXT("r.Shadow.Denoiser.Transmission"), 1,
+	TEXT("Whether to denoise the transmission component for ray traced shadow.\n")
+	TEXT(" 0: Use the raw transmission from the ray traced shadow pass.\n")
+	TEXT(" 1: Denoise the transmission, might have transmission bleeding (default)."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarUseReflectionDenoiser(
 	TEXT("r.Reflections.Denoiser"),
 	2,
@@ -1023,8 +1030,8 @@ class FSSDSpatialAccumulationCS : public FGlobalShader
 
 	class FStageDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_STAGE", EStage);
 	class FUpscaleDim : SHADER_PERMUTATION_BOOL("DIM_UPSCALE");
-
-	using FPermutationDomain = TShaderPermutationDomain<FSignalProcessingDim, FStageDim, FUpscaleDim, FSignalBatchSizeDim, FMultiSPPDim>;
+	class FDenoiseTransmissionDim : SHADER_PERMUTATION_BOOL("DIM_DENOISE_TRANSMISSION");
+	using FPermutationDomain = TShaderPermutationDomain<FSignalProcessingDim, FStageDim, FUpscaleDim, FSignalBatchSizeDim, FMultiSPPDim, FDenoiseTransmissionDim>;
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1093,6 +1100,14 @@ class FSSDSpatialAccumulationCS : public FGlobalShader
 			return false;
 		}
 
+		// transmission denoising permutation is only required to change for ShadowVisibilitymask 
+		// FinalOutput.
+		if (!(SignalProcessing == ESignalProcessing::ShadowVisibilityMask &&
+			PermutationVector.Get<FStageDim>() == EStage::FinalOutput))
+		{
+			PermutationVector.Set<FDenoiseTransmissionDim>(false);
+		}
+
 		// Compile out the shader if this permutation gets remapped.
 		if (RemapPermutationVector(PermutationVector) != PermutationVector)
 		{
@@ -1141,6 +1156,7 @@ class FSSDSpatialAccumulationCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSSDConvolutionMetaData, ConvolutionMetaData)
 
 		SHADER_PARAMETER_STRUCT(FSSDSignalTextures, SignalInput)
+		SHADER_PARAMETER_STRUCT(FSSDSignalTextures, OriginalInput)
 		SHADER_PARAMETER_STRUCT(FSSDSignalSRVs, SignalInputUint)
 		SHADER_PARAMETER_STRUCT(FSSDSignalUAVs, SignalOutput)
 
@@ -2298,6 +2314,7 @@ static void DenoiseSignalAtConstantPixelDensity(
 			PassParameters->CommonParameters = CommonParameters;
 			PassParameters->ConvolutionMetaData = ConvolutionMetaData;
 			PassParameters->SignalInput = SignalHistory;
+			PassParameters->OriginalInput = InputSignal;
 			PassParameters->SignalOutput = CreateMultiplexedUAVs(GraphBuilder, *OutputSignal);
 
 			FSSDSpatialAccumulationCS::FPermutationDomain PermutationVector;
@@ -2305,6 +2322,7 @@ static void DenoiseSignalAtConstantPixelDensity(
 			PermutationVector.Set<FSignalBatchSizeDim>(Settings.SignalBatchSize);
 			PermutationVector.Set<FSSDSpatialAccumulationCS::FStageDim>(FSSDSpatialAccumulationCS::EStage::FinalOutput);
 			PermutationVector.Set<FMultiSPPDim>(true);
+			PermutationVector.Set<FSSDSpatialAccumulationCS::FDenoiseTransmissionDim>(CVarShadowDenoiserTransmission.GetValueOnRenderThread()!= 0);
 
 			TShaderMapRef<FSSDSpatialAccumulationCS> ComputeShader(View.ShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(
