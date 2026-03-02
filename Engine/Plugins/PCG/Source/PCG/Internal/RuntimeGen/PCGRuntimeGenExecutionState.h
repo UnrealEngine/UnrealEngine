@@ -36,6 +36,7 @@ public:
 	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const override;
 	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override;
 	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;
+	virtual void ExecutePreGraph(FPCGContext* InContext) override;
 
 #if WITH_EDITOR
 	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;

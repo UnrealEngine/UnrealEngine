@@ -62,6 +62,7 @@ public:
 	const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const;
 	FPCGManagedResourceContainer* GetManagedResourceContainer();
 	FTransactionallySafeCriticalSection* GetManagedResourceContainerLock();
+	void ExecutePreGraph(FPCGContext* InContext);
 
 #if WITH_EDITOR
 	const PCGUtils::FExtraCapture& GetExtraCapture() const;
@@ -108,6 +109,10 @@ private:
 	void ClearPerPinGeneratedOutput();
 
 	void CreateSelfData();
+	FBox GetBoundsInternal() const;
+	FBox GetOriginalBoundsInternal() const;
+	FBox GetLocalSpaceBoundsInternal() const;
+	FBox GetOriginalLocalSpaceBoundsInternal() const;
 
 #if WITH_EDITOR
 	bool UpdateTrackingCache(TArray<FPCGSelectionKey>* InOptionalChangedKeys = nullptr);

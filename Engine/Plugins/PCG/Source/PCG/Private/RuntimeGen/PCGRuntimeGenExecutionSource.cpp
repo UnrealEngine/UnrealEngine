@@ -62,8 +62,6 @@ void UPCGRuntimeGenExecutionSource::SetOwningSource(IPCGGraphExecutionSource* In
 
 	OwningSource = InOwningSource;
 
-	CreateSelfData();
-
 #if WITH_EDITOR
 	UpdateTrackingCache();
 #endif
@@ -76,7 +74,6 @@ void UPCGRuntimeGenExecutionSource::SetOwningSource(IPCGGraphExecutionSource* In
 		}
 
 		LocalSource->OwningSource = OwningSource;
-		LocalSource->CreateSelfData();
 	}
 }
 
@@ -152,7 +149,7 @@ FTransform UPCGRuntimeGenExecutionSource::GetOriginalTransform() const
 	return OwningSource->GetExecutionState().GetOriginalTransform();
 }
 
-FBox UPCGRuntimeGenExecutionSource::GetBounds() const
+FBox UPCGRuntimeGenExecutionSource::GetBoundsInternal() const
 {
 	if (IsLocalSource())
 	{
@@ -167,29 +164,133 @@ FBox UPCGRuntimeGenExecutionSource::GetBounds() const
 			Extent.Z = HALF_WORLD_MAX1;
 		}
 
-		return FBox(Center - Extent, Center + Extent).Overlap(GetOriginalBounds());
+		return FBox(Center - Extent, Center + Extent).Overlap(GetOriginalBoundsInternal());
 	}
 	else
 	{
-		return GetOriginalBounds();
+		return GetOriginalBoundsInternal();
 	}
 }
 
-FBox UPCGRuntimeGenExecutionSource::GetOriginalBounds() const
+FBox UPCGRuntimeGenExecutionSource::GetBounds() const
+{
+	if (GenerationTaskId != InvalidPCGTaskId)
+	{
+		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
+		check(PCGSubsystem);
+
+		TOptional<FBox> GridBounds = PCGSubsystem->GetBounds(GenerationTaskId);
+
+		if (!GridBounds.IsSet())
+		{
+			GridBounds = GetBoundsInternal();
+			PCGSubsystem->SetBounds(GenerationTaskId, GridBounds.GetValue());
+		}
+
+		check(GridBounds.IsSet());
+		return GridBounds.GetValue();
+	}
+	else
+	{
+		return GetBoundsInternal();
+	}
+}
+
+FBox UPCGRuntimeGenExecutionSource::GetOriginalBoundsInternal() const
 {
 	check(OwningSource);
 	return OwningSource->GetExecutionState().GetOriginalBounds();
 }
 
+FBox UPCGRuntimeGenExecutionSource::GetOriginalBounds() const
+{
+	if (GenerationTaskId != InvalidPCGTaskId)
+	{
+		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
+		check(PCGSubsystem);
+
+		TOptional<FBox> GridBounds = PCGSubsystem->GetOriginalBounds(GenerationTaskId);
+
+		if (!GridBounds.IsSet())
+		{
+			GridBounds = GetOriginalBoundsInternal();
+			PCGSubsystem->SetOriginalBounds(GenerationTaskId, GridBounds.GetValue());
+		}
+
+		check(GridBounds.IsSet());
+		return GridBounds.GetValue();
+	}
+	else
+	{
+		return GetOriginalBoundsInternal();
+	}
+}
+
+FBox UPCGRuntimeGenExecutionSource::GetLocalSpaceBoundsInternal() const
+{
+	if (IsLocalSource())
+	{
+		const FBox Bounds = GetBounds();
+		return Bounds.MoveTo(FVector::ZeroVector);
+	}
+	else
+	{
+		return GetOriginalLocalSpaceBoundsInternal();
+	}
+}
+
 FBox UPCGRuntimeGenExecutionSource::GetLocalSpaceBounds() const
 {
-	return GetBounds();
+	if (GenerationTaskId != InvalidPCGTaskId)
+	{
+		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
+		check(PCGSubsystem);
+
+		TOptional<FBox> GridBounds = PCGSubsystem->GetLocalSpaceBounds(GenerationTaskId);
+
+		if (!GridBounds.IsSet())
+		{
+			GridBounds = GetLocalSpaceBoundsInternal();
+			PCGSubsystem->SetLocalSpaceBounds(GenerationTaskId, GridBounds.GetValue());
+		}
+
+		check(GridBounds.IsSet());
+		return GridBounds.GetValue();
+	}
+	else
+	{
+		return GetLocalSpaceBoundsInternal();
+	}
+}
+
+FBox UPCGRuntimeGenExecutionSource::GetOriginalLocalSpaceBoundsInternal() const
+{
+	check(OwningSource);
+	return OwningSource->GetExecutionState().GetOriginalLocalSpaceBounds();
 }
 
 FBox UPCGRuntimeGenExecutionSource::GetOriginalLocalSpaceBounds() const
 {
-	check(OwningSource);
-	return OwningSource->GetExecutionState().GetOriginalLocalSpaceBounds();
+	if (GenerationTaskId != InvalidPCGTaskId)
+	{
+		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
+		check(PCGSubsystem);
+
+		TOptional<FBox> GridBounds = PCGSubsystem->GetOriginalLocalSpaceBounds(GenerationTaskId);
+
+		if (!GridBounds.IsSet())
+		{
+			GridBounds = GetOriginalLocalSpaceBoundsInternal();
+			PCGSubsystem->SetOriginalLocalSpaceBounds(GenerationTaskId, GridBounds.GetValue());
+		}
+
+		check(GridBounds.IsSet());
+		return GridBounds.GetValue();
+	}
+	else
+	{
+		return GetOriginalLocalSpaceBoundsInternal();
+	}
 }
 
 UPCGGraph* UPCGRuntimeGenExecutionSource::GetGraph() const
@@ -371,6 +472,15 @@ FTransactionallySafeCriticalSection* UPCGRuntimeGenExecutionSource::GetManagedRe
 	return &ManagedResourcesLock;
 }
 
+void UPCGRuntimeGenExecutionSource::ExecutePreGraph(FPCGContext* InContext)
+{
+	CreateSelfData();
+	GetBounds();
+	GetOriginalBounds();
+	GetLocalSpaceBounds();
+	GetOriginalLocalSpaceBounds();
+}
+
 #if WITH_EDITOR
 const PCGUtils::FExtraCapture& UPCGRuntimeGenExecutionSource::GetExtraCapture() const
 {
@@ -538,7 +648,6 @@ UPCGRuntimeGenExecutionSource* UPCGRuntimeGenExecutionSource::CreateLocalSource(
 	LocalSource->OriginalSource = this;
 	LocalSource->GridSize = InGridSize;
 	LocalSource->GridCoords = InGridCoords;
-	LocalSource->CreateSelfData();
 
 	LocalSources.Add(LocalSource);
 

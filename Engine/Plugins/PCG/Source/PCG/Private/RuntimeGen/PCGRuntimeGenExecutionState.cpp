@@ -160,6 +160,12 @@ FTransactionallySafeCriticalSection* FPCGRuntimeGenExecutionState::GetManagedRes
 	return Source->GetManagedResourceContainerLock();
 }
 
+void FPCGRuntimeGenExecutionState::ExecutePreGraph(FPCGContext* InContext)
+{
+	check(Source);
+	Source->ExecutePreGraph(InContext);
+}
+
 #if WITH_EDITOR
 const PCGUtils::FExtraCapture& FPCGRuntimeGenExecutionState::GetExtraCapture() const
 {
