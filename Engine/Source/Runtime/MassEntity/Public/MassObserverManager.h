@@ -82,6 +82,11 @@ struct FMassObserverManager
 		return (InQueriedBitSet.IsEmpty() == false) && ObservedElements[static_cast<uint8>(Operation)].HasAny(InQueriedBitSet);
 	}
 
+	bool HasObserversForComposition(const FMassElementBitSet& InQueriedBitSet, const EMassObservedOperation Operation) const
+	{
+		return HasObserversForBitSet(InQueriedBitSet, Operation);
+	}
+
 	bool HasObserversForComposition(const FMassArchetypeCompositionDescriptor& Composition, const EMassObservedOperation Operation) const
 	{
 		return HasObserversForBitSet(Composition.GetElementsBitSet(), Operation);
@@ -91,7 +96,12 @@ struct FMassObserverManager
 	MASSENTITY_API bool OnPostEntitiesCreated(const FMassArchetypeEntityCollection& EntityCollection);
 
 	/** @return whether there are observers watching affected elements */
-	MASSENTITY_API bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition);
+	MASSENTITY_API bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassElementBitSet& ElementsBitSet);
+
+	bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition)
+	{
+		return OnPostEntityCreated(Entity, Composition.GetElementsBitSet());
+	}
 
 	/** @return whether there are observers watching affected elements */
 	MASSENTITY_API bool OnPreEntitiesDestroyed(const FMassArchetypeEntityCollection& EntityCollection);
@@ -100,17 +110,35 @@ struct FMassObserverManager
 	MASSENTITY_API bool OnPreEntitiesDestroyed(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection);
 
 	/** @return whether there are observers watching affected elements */
-	MASSENTITY_API bool OnPreEntityDestroyed(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassEntityHandle Entity);
+	MASSENTITY_API bool OnPreEntityDestroyed(const FMassEntityHandle Entity, const FMassElementBitSet& ElementsBitSet);
+
+	bool OnPreEntityDestroyed(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassEntityHandle Entity)
+	{
+		return OnPreEntityDestroyed(Entity, ArchetypeComposition.GetElementsBitSet());
+	}
+
+	/** @return whether there are observers watching affected elements */
+	bool OnPostCompositionAdded(const FMassEntityHandle Entity, const FMassElementBitSet& CompositionBitSet)
+	{
+		return OnCompositionChanged(Entity, CompositionBitSet, EMassObservedOperation::AddElement);
+	}
+
+	/** @return whether there are observers watching affected elements */
+	bool OnPreCompositionRemoved(const FMassEntityHandle Entity, const FMassElementBitSet& CompositionBitSet)
+	{
+		return OnCompositionChanged(Entity, CompositionBitSet, EMassObservedOperation::RemoveElement);
+	}
 
 	/** @return whether there are observers watching affected elements */
 	bool OnPostCompositionAdded(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition)
 	{
-		return OnCompositionChanged(Entity, Composition, EMassObservedOperation::AddElement);
+		return OnPostCompositionAdded(Entity, Composition.GetElementsBitSet());
 	}
+
 	/** @return whether there are observers watching affected elements */
 	bool OnPreCompositionRemoved(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition)
 	{
-		return OnCompositionChanged(Entity, Composition, EMassObservedOperation::RemoveElement);
+		return OnPreCompositionRemoved(Entity, Composition.GetElementsBitSet()); 
 	}
 
 protected:
