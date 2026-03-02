@@ -31,4 +31,9 @@ public:
 	{
 		bHitOnComponentPhysicsStateChanged = true;
 	}
+    
+    void SetValueTo100()
+    {
+        Value = 100;
+    }
 };

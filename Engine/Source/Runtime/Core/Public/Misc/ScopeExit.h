@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
+
 namespace ScopeExitSupport
 {
 	/**
@@ -10,7 +12,7 @@ namespace ScopeExitSupport
 	 * RAII class that calls a lambda when it is destroyed.
 	 */
 	template <typename FuncType>
-	class TScopeGuard
+	class AUTORTFM_INFER TScopeGuard
 	{
 		TScopeGuard(TScopeGuard&&) = delete;
 		TScopeGuard(const TScopeGuard&) = delete;

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "UObject/Object.h"
@@ -66,7 +67,8 @@ enum class ETimerStatus : uint8
 	Active,
 	Paused,
 	Executing,
-	ActivePendingRemoval
+	ActivePendingRemoval,
+	ReservedForTransaction,
 };
 
 struct FTimerData
@@ -128,6 +130,9 @@ struct FTimerManagerTimerParameters
 
 /** 
  * Class to globally manage timers.
+ *
+ * FTimerManager supports transactional usage from both the open and closed.
+ * Open modifications may be clobbered with transactional changes on abort.
  */
 class FTimerManager : public FNoncopyable
 {
@@ -325,6 +330,16 @@ public:
 	 */
 	inline bool IsTimerActive(FTimerHandle InHandle) const
 	{
+#if UE_AUTORTFM
+		if (AutoRTFM::IsClosed())
+		{
+			if (const FTransactionalTimer* Timer = TransactionalTimers.Find(InHandle))
+			{
+				return Timer->Status == FTransactionalTimer::Pending;
+			}
+		}
+#endif  // UE_AUTORTFM
+		
 		FTimerData const* const TimerData = FindTimer( InHandle );
 		return TimerData && TimerData->Status != ETimerStatus::Paused;
 	}
@@ -337,6 +352,16 @@ public:
 	*/
 	inline bool IsTimerPaused(FTimerHandle InHandle) const
 	{
+#if UE_AUTORTFM
+		if (AutoRTFM::IsClosed())
+		{
+			if (const FTransactionalTimer* Timer = TransactionalTimers.Find(InHandle))
+			{
+				return Timer->Status == FTransactionalTimer::Paused;
+			}
+		}
+#endif  // UE_AUTORTFM
+		
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return TimerData && TimerData->Status == ETimerStatus::Paused;
 	}
@@ -349,6 +374,16 @@ public:
 	*/
 	inline bool IsTimerPending(FTimerHandle InHandle) const
 	{
+#if UE_AUTORTFM
+		if (AutoRTFM::IsClosed())
+		{
+			if (const FTransactionalTimer* Timer = TransactionalTimers.Find(InHandle))
+			{
+				return Timer->Status == FTransactionalTimer::Pending;
+			}
+		}
+#endif  // UE_AUTORTFM
+
 		FTimerData const* const TimerData = FindTimer(InHandle);
 		return TimerData && TimerData->Status == ETimerStatus::Pending;
 	}
@@ -361,6 +396,16 @@ public:
 	*/
 	inline bool TimerExists(FTimerHandle InHandle) const
 	{
+#if UE_AUTORTFM
+		if (AutoRTFM::IsClosed())
+		{
+			if (const FTransactionalTimer* Timer = TransactionalTimers.Find(InHandle))
+			{
+				return Timer->Status != FTransactionalTimer::Canceled;
+			}
+		}
+#endif  // UE_AUTORTFM
+
 		return FindTimer(InHandle) != nullptr;
 	}
 
@@ -412,7 +457,7 @@ private:
 // This should be private, but needs to be public for testing.
 public:
 	/** Generates a handle for a timer at a given index */
-	ENGINE_API FTimerHandle GenerateHandle(int32 Index);
+	AUTORTFM_DISABLE ENGINE_API FTimerHandle GenerateHandle(int32 Index);
 
 // These should be private, but need to be protected so IMPLEMENT_GET_PROTECTED_FUNC works for testing.
 protected:
@@ -441,10 +486,24 @@ private:
 	ENGINE_API FTimerData& GetTimer(FTimerHandle const& InHandle);
 
 	/** Adds a timer from the Timers list, also updating the TimerIndicesByObject map.  Returns the insertion index. */
-	ENGINE_API FTimerHandle AddTimer(FTimerData&& TimerData);
+	AUTORTFM_DISABLE ENGINE_API FTimerHandle AddTimer(FTimerData&& TimerData);
+	/** Adds TimerHandle to the handle set of ObjectToTimers with the key TimerIndicesByObjectKey */
+	AUTORTFM_DISABLE ENGINE_API void AddObjectToTimers(FTimerHandle TimerHandle, const void* TimerIndicesByObjectKey);
+	
 	/** Removes a timer from the Timers list at the given index, also cleaning up the TimerIndicesByObject map */
-	ENGINE_API void RemoveTimer(FTimerHandle Handle);
+	AUTORTFM_DISABLE ENGINE_API void RemoveTimer(FTimerHandle Handle);
 	ENGINE_API bool WillRemoveTimerAssert(FTimerHandle Handle) const;
+
+#if UE_AUTORTFM
+	/**
+	 * Registers an on-commit and on-abort handler to transactionally commit or
+	 * revert the transactional timers in TransactionalTimers, if these handlers
+	 * have not already been registered.
+	 */
+	ENGINE_API void MaybeRegisterTransactionalCallbacks();
+	/** Adds a new FTimerData with the ReservedForTransaction status, returning its unique handle */
+	AUTORTFM_OPEN ENGINE_API FTimerHandle GenerateReservedHandleForTransaction();
+#endif  // UE_AUTORTFM
 
 	/** The array of timers - all other arrays will index into this */
 	TSparseArray<FTimerData> Timers;
@@ -456,6 +515,43 @@ private:
 	TSet<FTimerHandle> PendingTimerSet;
 	/** A map of object pointers to timers with delegates bound to those objects, for quick lookup */
 	TMap<const void*, TSet<FTimerHandle>> ObjectToTimers;
+
+#if UE_AUTORTFM
+	/** FTransactionalTimer holds the state of a timer modified in the closed of a transaction */
+	struct FTransactionalTimer
+	{
+		// The transactional timer state.
+		enum EStatus
+		{
+			// On commit of the transaction, the timer will be put into either
+			// the Pending or Active state (depending on the value of 
+			// HasBeenTickedThisFrame() when the transaction commits).
+			Pending,
+			// On commit of the transaction, the timer will be put into the
+			// Paused state.
+			Paused,
+			// On commit of the transaction, the timer will be removed.
+			Canceled,
+		};
+		// Timer data, if the timer was transactionally created.
+		// Note that FTransactionalTimer::Status is used instead of
+		// FTimerData::Status, and NewData->Status is ignored.
+		TOptional<FTimerData> NewData;
+		// The current status of the transactional timer.
+		EStatus Status = Pending;
+	};
+
+	/**
+	 * A map of timer handle to transactional timers, which will be merged into
+	 * Timers on transaction commit, or discarded on transaction abort.
+	 * The timer handle key indexes to a slot in Timers which must be preserved
+	 * for the duration of the transaction.
+	 */
+	TMap<FTimerHandle, FTransactionalTimer> TransactionalTimers;
+
+	/** True if on-commit and on-abort handlers have been registered for this transaction nest. */
+	bool bRegisteredTransactionalCallbacks = false; 
+#endif  // UE_AUTORTFM
 
 	/** An internally consistent clock, independent of World.  Advances during ticking. */
 	double InternalTime;
