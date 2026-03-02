@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -241,6 +242,25 @@ namespace UnrealBuildTool
 		{
 			// Disable when building on Linux
 			return BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Linux;
+		}
+
+		/// <inheritdoc/>
+		public override VCProjectFileFormat GetRequiredVisualStudioVersion()
+		{
+			IEnumerable<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger);
+
+			bool vsiInstalled = Installations
+				.Where(x => x.Compiler == WindowsCompiler.VisualStudio2022)
+				.SelectMany(x => x.Packages.Where(x => x.Key.StartsWith("Component.GoogleAndroid", StringComparison.Ordinal)).Select(x => x.Value.Version))
+				.Any();
+
+			if (vsiInstalled)
+			{
+				// Currently unknown when 2026 will be supported and at which version
+				return VCProjectFileFormat.VisualStudio2022;
+			}
+
+			return VCProjectFileFormat.Default;
 		}
 
 		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
