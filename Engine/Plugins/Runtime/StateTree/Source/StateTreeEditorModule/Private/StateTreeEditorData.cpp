@@ -42,7 +42,7 @@ namespace UE::StateTree::Editor
 
 	FAutoConsoleVariable CVarAutoRemoveSourcePathInvalidPropertyBindings(
 		TEXT("StateTree.Editor.AutoRemoveSourcePathInvalidEditorBindings"),
-		true,
+		false,
 		TEXT("If set to true, EditorBindings whose source path does not resolve anymore,")
 		TEXT("will be automatically removed when the asset is loaded, when the users authors in the editor,")
 		TEXT("when state tree gets compiled.\n")
