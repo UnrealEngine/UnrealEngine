@@ -150,9 +150,6 @@ struct FAnimNextFactoryParams
 		return *this;
 	}
 
-	// Apply these params to the supplied instance.
-	UAFANIMGRAPH_API void InitializeInstance(FUAFAssetInstance& InInstance) const;
-
 	// Clear these parameters back to empty
 	UAFANIMGRAPH_API void Reset();
 
@@ -160,6 +157,11 @@ private:
 	friend UE::UAF::FAnimGraphFactory;
 	friend UE::UAF::Editor::FAnimNextFactoryParamsDetails;
 	friend FAnimNextGraphInstanceTaskInstanceData;	// For old data upgrade
+	friend UUAFAnimGraph;
+	friend FAnimNextGraphInstance;
+
+	// Apply these params to the supplied instance.
+	UAFANIMGRAPH_API void InitializeInstance(FUAFAssetInstance& InInstance) const;
 
 	// Method used to create a graph
 	UPROPERTY(EditAnywhere, Category = Parameters)

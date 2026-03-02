@@ -14,7 +14,7 @@ TWeakPtr<FAnimNextGraphInstance> FAnimNextModuleAnimGraphComponent::AllocateInst
 
 	TSharedPtr<FAnimNextGraphInstance> NewInstance = InAnimationGraph->AllocateInstance(
 		{
-			.ModuleInstance = &GetModuleInstance(),
+			.SystemReference = GetModuleInstance().GetReference(),
 			.Overrides = InOverrides
 		});
 	if(!NewInstance.IsValid())

@@ -11,7 +11,7 @@ struct FUAFAssetInstanceComponent;
 struct FAnimNextModuleInstance;
 struct FInstancedPropertyBag;
 struct FAnimNextModuleInjectionComponent;
-struct FUAFOutputPoseComponent;
+struct FUAFSystemOutputComponent;
 
 namespace UE::UAF
 {
@@ -38,10 +38,26 @@ public:
 	// Access a module instance component of the specified type. If the component exists, then InFunction will be called
 	UAF_API void TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FUAFAssetInstanceComponent&)> InFunction) const;
 
+	// Access a module instance component of the specified type. 
+	// If the component does not exist, it will be created.
+	UAF_API void AccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FUAFAssetInstanceComponent&)> InFunction) const;
+
+	// Access a module instance component of the specified type. If the component exists, then InFunction will be called
 	template<typename ComponentType>
 	void TryAccessComponent(TFunctionRef<void(ComponentType&)> InFunction) const
 	{
 		TryAccessComponent(TBaseStructure<ComponentType>::Get(), [&InFunction](FUAFAssetInstanceComponent& InComponent)
+		{
+			InFunction(static_cast<ComponentType&>(InComponent));
+		});
+	}
+	
+	// Access a module instance component of the specified type. 
+	// If the component does not exist, it will be created.
+	template<typename ComponentType>
+	void AccessComponent(TFunctionRef<void(ComponentType&)> InFunction) const
+	{
+		AccessComponent(TBaseStructure<ComponentType>::Get(), [&InFunction](FUAFAssetInstanceComponent& InComponent)
 		{
 			InFunction(static_cast<ComponentType&>(InComponent));
 		});
@@ -57,7 +73,9 @@ private:
 
 	friend UE::UAF::FModuleEventTickFunction;
 	friend ::FAnimNextModuleInjectionComponent;
-	friend ::FUAFOutputPoseComponent;
+	friend ::FUAFSystemOutputComponent;
 };
+
+using FUniqueSystemTask = TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>;
 
 }

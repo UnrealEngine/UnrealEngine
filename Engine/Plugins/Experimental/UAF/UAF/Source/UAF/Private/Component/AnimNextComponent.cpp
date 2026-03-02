@@ -4,6 +4,8 @@
 
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Engine/World.h"
+#include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
+#include "Graph/UAFSystemOutputComponent.h"
 #include "Module/ModuleTaskContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Variables/AnimNextVariableReference.h"
@@ -12,6 +14,8 @@
 #include "Module/UAFSystemAssetData.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "UAF/UAFAssetFactory.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/ValueBundleImpl_SystemOutput.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
 
@@ -23,9 +27,9 @@ void UUAFComponent::OnRegister()
 
 	if (AssetData.IsValid() && AssetData.Get().Validate())
 	{
-		check(!SystemReference.IsValid());
+		AllocateSystem();
 
-		SystemReference = FSystemReference(AssetData, this, InitMethod);
+		SetupInputOutput();
 
 #if WITH_EDITOR
 		SystemReference.RunInitialTickInEditor();
@@ -34,6 +38,16 @@ void UUAFComponent::OnRegister()
 #if UE_ENABLE_DEBUG_DRAWING
 		SystemReference.ShowDebugDrawing(bShowDebugDrawing);
 #endif
+	}
+}
+
+void UUAFComponent::AllocateSystem()
+{
+	using namespace UE::UAF;
+
+	if(AssetData.IsValid() && AssetData.Get().Validate() && !SystemReference.IsValid())
+	{
+		SystemReference = FSystemReference(AssetData, this, InitMethod);
 	}
 }
 
@@ -94,6 +108,28 @@ void UUAFComponent::Serialize(FArchive& Ar)
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
+}
+
+UE::UAF::ISystemOutputAdapter::FInputData UUAFComponent::GetInputData() const
+{
+	return UE::UAF::ISystemOutputAdapter::FInputData(CachedSkeletalMeshComponent.Get());
+}
+
+void UUAFComponent::SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext)
+{
+	if (SkeletalMeshComponentOutputMode == EUAFSkeletalMeshComponentOutputMode::WriteToSkeletalMeshComponentPose)
+	{
+		InContext.AccessComponent<FUAFSystemOutputComponent>([this](FUAFSystemOutputComponent& InOutputPoseComponent)
+		{
+			InOutputPoseComponent.GenerateRenderData(SerialNumber, [this](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
+			{
+				SerialNumber = InSerialNumber;
+
+				// TODO: for now, hook the legacy output pose path. this needs a refactor of skel mesh component to work better
+				FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(CachedSkeletalMeshComponent.Get(), InPose);
+			});
+		});
+	}
 }
 
 void UUAFComponent::BlueprintSetVariable(FName Name, int32 Value)
@@ -518,3 +554,104 @@ bool UUAFComponent::IsModuleValid()
 	return SystemReference.IsValid();
 }
 
+void UUAFComponent::SetupInputOutput()
+{
+	check(IsInGameThread());
+
+	CachedSkeletalMeshComponent = DetermineSkeletalMeshComponent();
+	const bool bValidOutputComponent = (CachedSkeletalMeshComponent != nullptr);
+	if (!bValidOutputComponent)
+	{
+		UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Could not find a valid mesh component to use for system output");
+	}
+
+	struct FInputBinding
+	{
+		FAnimNextVariableReference Variable;
+		TWeakObjectPtr<UUAFComponent> Component;
+	};
+
+	AActor* Owner = GetOwner();
+	check(Owner);
+	TArray<FInputBinding> InputBindings;
+	InputBindings.Reserve(Inputs.Num());
+	for (const FUAFComponentInputDesc& InputDesc : Inputs)
+	{
+		if (InputDesc.Input.IsValid())
+		{
+			if (UUAFComponent* InputComponent = Cast<UUAFComponent>(InputDesc.Component.GetComponent(Owner)))
+			{
+				if (InputComponent == this)
+				{
+					UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot apply self as input pose");
+					continue;
+				}
+
+				InputBindings.Add({ .Variable = InputDesc.Input, .Component = InputComponent });
+			}
+			else
+			{
+				UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Invalid input pose component specified");
+			}
+		}
+		else
+		{
+			UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Invalid input pose variable specified");
+		}
+	}
+
+	// Set up tick dependencies for valid inputs
+	// By default we link [Input Last Event] -> [Our First Event].
+	// TODO: Allow user-specified dependencies here
+	for (const FInputBinding& InputBinding : InputBindings)
+	{
+		// Allocate the prerequisite system in case it has not been registered yet
+		InputBinding.Component->AllocateSystem();
+
+		UE::UAF::FSystemReference& InputSystem = InputBinding.Component->SystemReference;
+		SystemReference.AddSystemEventDependency(SystemReference.GetFirstUserEventName(), FUAFWeakSystemReference(InputSystem), InputSystem.GetLastUserEventName(), UE::UAF::ESystemDependency::Prerequisite);
+	}
+
+	SystemReference.QueueTask([WeakThis = TWeakObjectPtr<UUAFComponent>(this), bValidOutputComponent, InputBindings = MoveTemp(InputBindings)](const UE::UAF::FModuleTaskContext& InContext)
+	{
+		if (UUAFComponent* This = WeakThis.Get())
+		{
+			if (bValidOutputComponent)
+			{
+				InContext.AccessComponent<FUAFSystemOutputComponent>([This](FUAFSystemOutputComponent& UAFSystemOutputComponent)
+				{
+					UAFSystemOutputComponent.BindSystemOutputAdapter(*This);
+				});
+			}
+
+			for (const FInputBinding& InputBinding : InputBindings)
+			{
+				if (UUAFComponent* Component = InputBinding.Component.Get())
+				{
+					if (!InContext.AccessVariable<FUAFValueBundle>(InputBinding.Variable, [Component](FUAFValueBundle& InValueBundle)
+					{
+						InValueBundle.SetAs<UE::UAF::FValueBundleImpl_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
+					}))
+					{
+						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input pose variable: '{0}'", InputBinding.Variable.GetName());
+					}
+				}
+			}
+		}
+	});
+}
+
+USkeletalMeshComponent* UUAFComponent::DetermineSkeletalMeshComponent() const
+{
+	AActor* Owner = GetOwner();
+	if (Owner == nullptr)
+	{
+		return nullptr;
+	}
+	
+	if (USkeletalMeshComponent* UserSpecifiedComponent = Cast<USkeletalMeshComponent>(OutputComponent.GetComponent(Owner)))
+	{
+		return UserSpecifiedComponent;
+	}
+	return Owner->FindComponentByClass<USkeletalMeshComponent>();
+}

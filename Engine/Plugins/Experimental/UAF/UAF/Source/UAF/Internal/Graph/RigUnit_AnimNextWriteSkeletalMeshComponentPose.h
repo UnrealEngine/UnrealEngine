@@ -19,6 +19,8 @@ struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNex
 	RIGVM_METHOD()
 	UE_API void Execute();
 
+	static void WritePose(USkeletalMeshComponent* InOutputComponent, const FAnimNextGraphLODPose& InPose);
+
 	virtual FString GetUnitSubTitle() const { return TEXT("Skeletal Mesh Component"); };
 
 	// Pose to write

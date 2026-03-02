@@ -36,9 +36,9 @@ public:
 	template<typename ValueType>
 	bool AccessVariable(const FAnimNextVariableReference& InVariable, TFunctionRef<void(ValueType&)> InFunction) const
 	{
-		return AccessVariableInternal(InVariable, [&InFunction](TArrayView<uint8> InArrayView)
+		return AccessVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), [&InFunction](TArrayView<uint8> InArrayView)
 		{
-			InFunction(*reinterpret_cast<ValueType>(InArrayView.GetData()));
+			InFunction(*reinterpret_cast<ValueType*>(InArrayView.GetData()));
 		});
 	}
 

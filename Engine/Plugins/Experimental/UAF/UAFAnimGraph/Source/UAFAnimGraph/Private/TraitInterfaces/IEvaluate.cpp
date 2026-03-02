@@ -11,6 +11,8 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/UAFAnimGraphTrace.h"
+#include "Graph/UAFSystemOutputComponent.h"
+#include "Module/AnimNextModuleInstance.h"
 
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
@@ -59,6 +61,16 @@ namespace UE::UAF
 		{
 			SuperBinding.PostEvaluate(Context);
 		}
+	}
+
+	TWeakObjectPtr<const USkeletalMeshComponent> FEvaluateGraphContext::GetBindingObject() const
+	{
+		// Pull the component from the system's output component
+		if (FAnimNextModuleInstance* SystemInstance = GraphInstance.GetModuleInstance())
+		{
+			return SystemInstance->GetComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
+		}
+		return TWeakObjectPtr<const USkeletalMeshComponent>();
 	}
 
 	enum class EEvaluateStep
@@ -123,7 +135,6 @@ namespace UE::UAF
 		FChildrenArray Children;
 
 		FEvaluateTraversalContext TraversalContext(EvaluationProgram);
-		TraversalContext.SetBindingObject(EvaluateGraphContext.GetBindingObject());
 		TraversalContext.BindTo(GraphRootPtr);
 
 		// Add the graph root to kick start the evaluation process

@@ -14,6 +14,7 @@
 struct FAnimNextGraphLODPose;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
+struct FRigUnit_UAFRunAsset;
 struct FAnimNode_AnimNextGraph;
 class UAbstractSkeletonSetBinding;
 
@@ -44,8 +45,7 @@ namespace UE::UAF
 		FName GetSkeletonSetName() const { return SkeletonSetName; }
 
 	protected:
-		const TWeakObjectPtr<const USkeletalMeshComponent>& GetBindingObject() const { return BindingObject; }
-		void SetBindingObject(const TWeakObjectPtr<const USkeletalMeshComponent>& InBindingObject) { BindingObject = InBindingObject; }
+		UE_API TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const;
 
 		void SetSkeletonSet(UAbstractSkeletonSetBinding* InSkeletonSetBinding, FName InSkeletonSetName)
 		{
@@ -62,11 +62,10 @@ namespace UE::UAF
 
 		int32 GraphLODLevel = 0;
 
-		TWeakObjectPtr<const USkeletalMeshComponent> BindingObject = nullptr;
-
 		friend UE_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
 		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v1;
 		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v2;
+		friend struct ::FRigUnit_UAFRunAsset;
 		friend struct ::FAnimNode_AnimNextGraph;
 	};
 

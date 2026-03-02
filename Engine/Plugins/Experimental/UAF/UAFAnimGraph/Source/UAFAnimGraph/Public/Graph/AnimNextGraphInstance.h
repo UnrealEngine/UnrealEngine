@@ -3,7 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimGraphTaskContext.h"
+#include "InstanceTask.h"
 #include "UAFAssetInstance.h"
+#include "Containers/TransactionallySafeMpscQueue.h"
 #include "HAL/CriticalSection.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitEventList.h"
@@ -28,10 +31,11 @@ struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
 struct FAnimNextStateTreeRigVMConditionBase;
 struct FAnimNextStateTreeRigVMTaskBase;
+struct FAnimNextFactoryParams;
 
 namespace UE::UAF
 {
-	class IDataInterfaceHost;
+	struct FTraitBinding;
 	struct FExecutionContext;
 	struct FGraphInstanceComponent;
 	struct FLatentPropertyHandle;
@@ -44,6 +48,8 @@ namespace UE::UAF
 	struct FCachedBindingInfo;
 	struct FInjectionUtils;
 	struct FBlendSpacePlayerTrait;
+	struct FAnimGraphReference;
+	struct FWeakAnimGraphReference;
 }
 
 // Represents an instance of an AnimNext graph
@@ -51,6 +57,9 @@ namespace UE::UAF
 // alive while we own a reference to it. It is not intended to be serialized on disk with a live instance.
 USTRUCT()
 struct FAnimNextGraphInstance : public FUAFAssetInstance
+#if CPP
+	, public TSharedFromThis<FAnimNextGraphInstance>
+#endif
 {
 	GENERATED_BODY()
 
@@ -114,6 +123,12 @@ private:
 	// When frozen, latent handles that can freeze are skipped, all others will execute
 	void CopyVariablesToLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant);
 
+	// Performs allocation of internal variable data structures
+	void AllocateVariablesInternal(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, TWeakPtr<FAnimNextGraphInstance> InParentGraphInstance);
+
+	// Performs allocation of graph root ptr
+	void AllocateGraphInternal();
+
 #if WITH_EDITORONLY_DATA
 	// During graph compilation, if we have existing graph instances, we freeze them by releasing their memory before thawing them
 	// Freezing is a partial release of resources that retains the necessary information to re-create things safely
@@ -129,6 +144,9 @@ private:
 	
 	// Unregisters the provided trait from the GC system
 	void UnregisterWithGC(const UE::UAF::FWeakTraitPtr& InTraitPtr);
+
+	// Runs a task or queues it until AllocateVariablesInternal
+	void RunOrQueueTask(UE::UAF::FUniqueAnimGraphTask&& InTaskFunction);
 
 private:
 	// GC handler. This is nested to avoid having to bubble the polymorphism it introduces up to super-structs
@@ -149,11 +167,26 @@ private:
 	UE::UAF::FTraitPtr GraphInstancePtr;
 
 	// The module instance that owns the root, us and the components
-	FAnimNextModuleInstance* ModuleInstance = nullptr;
+	TWeakPtr<FAnimNextModuleInstance> ModuleInstance;
 
 	// The root graph instance that owns us and the components
 	FAnimNextGraphInstance* RootGraphInstance = nullptr;
-	
+
+	enum EAllocationState
+	{
+		// Default-initialized graph instance
+		Empty,
+
+		// Has a reference to its graph, but has no internal other structures allocated
+		PreAllocated,
+
+		// Has internal variables & components allocated
+		VariablesAllocated,
+
+		// Has all internal structures allocated
+		Allocated,
+	} AllocationState = EAllocationState::Empty;
+
 	// Whether or not this graph has updated once
 	bool bHasUpdatedOnce : 1 = false;
 
@@ -173,6 +206,8 @@ private:
 	friend FAnimNextStateTreeRigVMConditionBase;	// Temp - remove: Needs to access mutable variables to copy-in data for function shim
 	friend FAnimNextStateTreeRigVMTaskBase;	// Temp - remove: Needs to access mutable variables to copy-in data for function shim
 	friend UE::UAF::FBlendSpacePlayerTrait;
+	friend UE::UAF::FAnimGraphReference;
+	friend UE::UAF::FWeakAnimGraphReference;
 };
 
 template<>

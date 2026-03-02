@@ -37,6 +37,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Module/UAFSystemAssetData.h"
 #include "UAF/UAFAssetFactory.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/Attributes/EngineAttributes.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextModule"
@@ -86,6 +87,7 @@ namespace UE::UAF
 			FUAFWeakSystemReference::StaticStruct(),
 			FAnimNextGraphLODPose::StaticStruct(),
 			FAnimNextGraphReferencePose::StaticStruct(),
+			FUAFValueBundle::StaticStruct(),
 		};
 
 		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);

@@ -6,6 +6,8 @@
 #include "Graph/UAFGraphInstanceComponent.h"
 #include "AnimNextAnimGraphStats.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "Graph/UAFSystemOutputComponent.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "TraitCore/TraitEventRaising.h"
 
 namespace UE::UAF
@@ -218,6 +220,16 @@ namespace UE::UAF
 		// Nothing to do
 		// This function is called for each trait on the stack, one by one
 		// No need to forward to our super
+	}
+
+	TWeakObjectPtr<const USkeletalMeshComponent> FUpdateGraphContext::GetBindingObject() const
+	{
+		// Pull the component from the system's output component
+		if (FAnimNextModuleInstance* SystemInstance = GraphInstance.GetModuleInstance())
+		{
+			return SystemInstance->GetComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
+		}
+		return TWeakObjectPtr<const USkeletalMeshComponent>();
 	}
 
 	//////////////////////////////////////////////////////////////////////////
@@ -495,7 +507,6 @@ namespace UE::UAF
 		FUpdateTraversalContext TraversalContext;
 		TraversalContext.InputEventList = &InputEventList;
 		TraversalContext.OutputEventList = &OutputEventList;
-		TraversalContext.SetBindingObject(UpdateGraphContext.GetBindingObject());
 
 		FMemStack& MemStack = TraversalContext.GetMemStack();
 		FMemMark Mark(MemStack);

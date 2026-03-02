@@ -1,14 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Graph/RigUnit_UAFWriteOutputPose.h"
+#include "Graph/RigUnit_UAFWriteSystemOutput.h"
 
 #include "AnimNextStats.h"
-#include "Graph/UAFOutputPoseComponent.h"
+#include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_UAFWriteOutputPose)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_UAFWriteSystemOutput)
 
-FRigUnit_UAFWriteOutputPose_Execute()
+FRigUnit_UAFWriteSystemOutput_Execute()
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Write_Pose);
 
@@ -16,6 +16,6 @@ FRigUnit_UAFWriteOutputPose_Execute()
 
 	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
-	FUAFOutputPoseComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFOutputPoseComponent>();
-	OutputPoseComponent.WritePose(Pose);
+	FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
+	OutputPoseComponent.WriteOutput(Value);
 }

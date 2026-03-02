@@ -16,6 +16,8 @@
 #include "Factory/AnimGraphFactory.h"
 #include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"
+#include "Graph/RigUnit_UAFRunAsset.h"
+#include "Graph/UAFSystemOutputComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v2)
 
@@ -28,14 +30,23 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
 
-	if (!ReferencePose.ReferencePose.IsValid())
+	FDataHandle RefPoseDataHandle = ReferencePose.ReferencePose;
+
+	// Fall back to output pose ref pose
+	if (!RefPoseDataHandle.IsValid())
+	{
+		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
+		RefPoseDataHandle = OutputPoseComponent.GetRefPose().ReferencePose;
+	}
+
+	if (!RefPoseDataHandle.IsValid())
 	{
 		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Ref Pose is invalid. [Asset: %s] [HostGraph: %s]"), 
 			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 
-	const UE::UAF::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
+	const UE::UAF::FReferencePose& RefPose = RefPoseDataHandle.GetRef<UE::UAF::FReferencePose>();
 
 	int32 DesiredLOD = LOD;
 	if (DesiredLOD == -1)
@@ -104,7 +115,6 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	// Every graph in a schedule will see the same input events (if they were queued before the schedule started)
 	FUpdateGraphContext UpdateGraphContext(HostInstance, ExecuteContext.GetDeltaTime());
-	UpdateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 
 	FTraitEventList& InputEventList = UpdateGraphContext.GetInputEventList();
 
@@ -128,7 +138,6 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	UpdateGraph(UpdateGraphContext);
 
 	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, DesiredLOD);
-	EvaluateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 
 	if (UseAbstractSkeletonRuntime())
 	{
@@ -165,4 +174,15 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		// Append our output events
 		ModuleInstance.OutputEventList.Append(UpdateGraphContext.GetOutputEventList());
 	}
+}
+
+FRigVMStructUpgradeInfo FRigUnit_AnimNextRunAnimationGraph_v2::GetUpgradeInfo() const
+{
+	FRigUnit_UAFRunAsset NewNode;
+	NewNode.Graph = Graph;
+	NewNode.Overrides = Overrides;
+	NewNode.AttributeSet = AttributeSet;
+
+	FRigVMStructUpgradeInfo Info(*this, NewNode);
+	return Info;
 }

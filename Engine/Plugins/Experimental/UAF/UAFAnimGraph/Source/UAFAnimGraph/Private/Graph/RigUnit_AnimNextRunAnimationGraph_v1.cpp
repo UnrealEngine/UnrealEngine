@@ -76,7 +76,6 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 
 	// Every graph in a schedule will see the same input events (if they were queued before the schedule started)
 	FUpdateGraphContext UpdateGraphContext(InstanceRef.Get(), ExecuteContext.GetDeltaTime());
-	UpdateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 	FTraitEventList& InputEventList = UpdateGraphContext.GetInputEventList();
 
 	// A schedule can contain multiple graphs, we copy the input event list since it might be appended to during our update
@@ -99,7 +98,6 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 	UpdateGraph(UpdateGraphContext);
 	
 	FEvaluateGraphContext EvaluateGraphContext(InstanceRef.Get(), RefPose, DesiredLOD);
-	EvaluateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 
 	if (UseAbstractSkeletonRuntime())
 	{

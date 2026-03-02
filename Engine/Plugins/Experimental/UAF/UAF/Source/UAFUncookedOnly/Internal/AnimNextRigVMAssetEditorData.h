@@ -86,6 +86,7 @@ namespace UE::UAF::Tests
 	class FVariables;
 	class FVariables_UOLBindings;
 	class FDataInterfaceCompile;
+	struct FUAFSystemTests;
 }
 
 enum class EAnimNextEditorDataNotifType : uint8
@@ -247,7 +248,8 @@ protected:
 	friend class UE::UAF::Editor::FFunctionsOutlinerHierarchy;	
 	friend class UE::UAF::Editor::FOutlinerHierarchy;
 	friend class UE::UAF::Editor::SVariablesOutlinerValue;
-	friend class UE::UAF::Editor::FFunctionsOutlinerMode;	
+	friend class UE::UAF::Editor::FFunctionsOutlinerMode;
+	friend UE::UAF::Tests::FUAFSystemTests;
 	friend class UAnimNextModuleWorkspaceAssetUserData;
 	friend class UE::UAF::Editor::SAddVariablesDialog;
 	friend class UE::UAF::Editor::FVariableProxyCustomization;
@@ -275,6 +277,7 @@ protected:
 	friend UE::UAF::Editor::SVariablesView;
 	friend UUAFSharedVariableNode;
 	friend class UE::UAF::UncookedOnly::FModule;
+	
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;

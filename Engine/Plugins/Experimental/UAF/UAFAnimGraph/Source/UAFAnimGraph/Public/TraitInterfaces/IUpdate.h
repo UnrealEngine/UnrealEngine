@@ -58,14 +58,12 @@ namespace UE::UAF
 		float GetDeltaTime() const { return DeltaTime; }
 
 	protected:
-		const TWeakObjectPtr<const USkeletalMeshComponent>& GetBindingObject() const { return BindingObject; }
-		void SetBindingObject(const TWeakObjectPtr<const USkeletalMeshComponent>& InBindingObject) { BindingObject = InBindingObject; }
+		TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const;
 
 		FAnimNextGraphInstance& GraphInstance;
 		FTraitEventList InputEventList;
 		FTraitEventList OutputEventList;
 		float DeltaTime = 0.f;
-		TWeakObjectPtr<const USkeletalMeshComponent> BindingObject = nullptr;
 
 		friend UAFANIMGRAPH_API void UpdateGraph(FUpdateGraphContext& UpdateGraphContext);
 		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v1;

@@ -632,7 +632,17 @@ UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindFirstUserTickFun
 	return FoundTickFunction;
 }
 
-void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
+UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindLastUserTickFunction()
+{
+	const int32 LastUserIndex = TickFunctions.FindLastByPredicate([](const UE::UAF::FModuleEventTickFunction& InTickFunction)
+	{
+		return InTickFunction.bUserEvent;
+	});
+
+	return LastUserIndex != INDEX_NONE ? &TickFunctions[LastUserIndex] : nullptr;
+}
+
+void FAnimNextModuleInstance::QueueTask(FName InEventName, UE::UAF::FUniqueSystemTask&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
 {
 	using namespace UE::UAF;
 

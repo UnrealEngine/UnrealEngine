@@ -304,6 +304,32 @@ const FTickFunction* FSystemReference::FindTickFunction(FName InEventName) const
 	return nullptr;
 }
 
+FName FSystemReference::GetFirstUserEventName() const
+{
+	check(IsInGameThread());
+	if (!IsValid())
+	{
+		UE_LOGFMT(LogAnimation, Warning, "GetFirstUserEventName: Invalid system handle");
+		return FName();
+	}
+
+	const FModuleEventTickFunction* TickFunction = Ptr->FindFirstUserTickFunction();
+	return TickFunction != nullptr ? TickFunction->Event.GetEventName() : FName();
+}
+
+FName FSystemReference::GetLastUserEventName() const
+{
+	check(IsInGameThread());
+	if (!IsValid())
+	{
+		UE_LOGFMT(LogAnimation, Warning, "GetLastUserEventName: Invalid system handle");
+		return FName();
+	}
+
+	const FModuleEventTickFunction* TickFunction = Ptr->FindLastUserTickFunction();
+	return TickFunction != nullptr ? TickFunction->Event.GetEventName() : FName();
+}
+
 void FSystemReference::AddDependency(UObject* InObject, FTickFunction& InTickFunction, FName InEventName, UE::UAF::ESystemDependency InDependency) const
 {
 	using namespace UE::UAF;

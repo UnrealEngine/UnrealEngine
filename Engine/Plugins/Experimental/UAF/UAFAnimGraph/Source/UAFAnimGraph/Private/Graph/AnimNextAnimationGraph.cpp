@@ -19,6 +19,8 @@
 #include "DataRegistryTypes.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 #include "RigVMBlueprintGeneratedClass.h"
+#include "UAFAnimGraphInitializerComponent.h"
+#include "Factory/AnimNextFactoryParams.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -43,7 +45,7 @@ UUAFAnimGraph::UUAFAnimGraph(const FObjectInitializer& ObjectInitializer)
 #endif
 }
 
-TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams) const
+TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::PreAllocateInstance(const UE::UAF::FGraphAllocationParams& InParams, FAnimNextFactoryParams&& InFactoryParams) const
 {
 	LLM_SCOPE_BYNAME(TEXT("UAF/AnimGraph"))
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_AllocateInstance);
@@ -54,10 +56,10 @@ TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::AllocateInstance(const UE::UAF
 	const FAnimNextTraitHandle ResolvedRootTraitHandle = ResolvedRootTraitHandles.FindRef(EntryPoint);
 	if (!ResolvedRootTraitHandle.IsValid())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("UUAFAnimGraph::AllocateInstance: Could not allocate graph instance - Root trait handle has not been resolved sucessfully."));
+		UE_LOG(LogAnimation, Error, TEXT("UUAFAnimGraph::AllocateInstance: Could not allocate graph instance - Root trait handle has not been resolved successfully."));
 		return nullptr;
 	}
-	
+
 #if WITH_EDITOR
 	if (CompilationState == EAnimNextRigVMAssetState::CompiledWithErrors)
 	{
@@ -67,41 +69,29 @@ TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::AllocateInstance(const UE::UAF
 
 	TSharedPtr<FAnimNextGraphInstance> InstanceImpl = MakeShared<FAnimNextGraphInstance>();
 	InstanceImpl->Asset = this;
-	InstanceImpl->ModuleInstance = InParams.ModuleInstance;
-	InstanceImpl->HostInstance = InParams.ParentGraphInstance != nullptr ? static_cast<FUAFAssetInstance*>(InParams.ParentGraphInstance) : static_cast<FUAFAssetInstance*>(InParams.ModuleInstance);
+	InstanceImpl->ModuleInstance = InParams.SystemReference.WeakPtr;
 	InstanceImpl->EntryPoint = EntryPoint;
-
-	// If we have a parent graph, use its root since we share the same root, otherwise if we have no parent, we are the root
-	InstanceImpl->RootGraphInstance = InParams.ParentGraphInstance != nullptr ? InParams.ParentGraphInstance->GetRootGraphInstance() : InstanceImpl.Get();
-
-	// Copy any built-in components from the asset
-	InstanceImpl->CopyDefaultComponents();
-
-	// Set up variable's data
-	InstanceImpl->InitializeVariables(InParams.Overrides);
-
-	// Bind components now variables are set up
-	InstanceImpl->BindDefaultComponents();
-
+	if (InFactoryParams.IsValid())
 	{
-		UE::UAF::FExecutionContext Context(*InstanceImpl.Get());
-
-		if (InParams.ParentContext != nullptr)
-		{
-			Context.SetBindingObject(InParams.ParentContext->GetBindingObject());
-		}
-		else if (InParams.ModuleInstance != nullptr)
-		{
-			const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = InParams.ModuleInstance->GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
-
-			if (USkeletalMeshComponent* Component = ComponentReference.GetComponent())
-			{
-				Context.SetBindingObject(Component);
-			}
-		}
-
-		InstanceImpl->GraphInstancePtr = Context.AllocateNodeInstance(*InstanceImpl, ResolvedRootTraitHandle);
+		InstanceImpl->Components.Add(TInstancedStruct<FUAFAnimGraphInitializerComponent>::Make(MoveTemp(InFactoryParams)));
 	}
+	InstanceImpl->AllocationState = FAnimNextGraphInstance::EAllocationState::PreAllocated;
+	return InstanceImpl;
+}
+
+TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams, FAnimNextFactoryParams&& InFactoryParams) const
+{
+	LLM_SCOPE_BYNAME(TEXT("UAF/AnimGraph"))
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_AllocateInstance);
+
+	TSharedPtr<FAnimNextGraphInstance> InstanceImpl = PreAllocateInstance(InParams, MoveTemp(InFactoryParams));
+	if (!InstanceImpl.IsValid())
+	{
+		return InstanceImpl;
+	}
+
+	InstanceImpl->AllocateVariablesInternal(InParams.Overrides, InParams.ParentGraphInstance);
+	InstanceImpl->AllocateGraphInternal();
 
 	if (!InstanceImpl->IsValid())
 	{

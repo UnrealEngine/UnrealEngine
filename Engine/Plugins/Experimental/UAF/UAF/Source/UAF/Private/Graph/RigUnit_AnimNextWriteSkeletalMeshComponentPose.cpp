@@ -20,11 +20,6 @@ DEFINE_STAT(STAT_AnimNext_Write_Pose);
 
 FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Write_Pose);
-
-	using namespace UE::UAF;
-	FTaskTagScope TaskTag(ETaskTag::EParallelGameThread);
-
 	USkeletalMeshComponent* OutputComponent = SkeletalMeshComponent;
 
 	// Defer to module component if no component is supplied
@@ -36,78 +31,88 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 		OutputComponent = ComponentReference.GetComponent();
 	}
 
-	if(OutputComponent == nullptr)
+	WritePose(OutputComponent, Pose);
+}
+
+void FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(USkeletalMeshComponent* InOutputComponent, const FAnimNextGraphLODPose& InPose)
+{
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Write_Pose);
+
+	using namespace UE::UAF;
+	FTaskTagScope TaskTag(ETaskTag::EParallelGameThread);
+
+	if(InOutputComponent == nullptr)
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - No valid skeletal mesh component found."));
+		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - No valid skeletal mesh component found."));
 		return;
 	}
 
-	if(!Pose.LODPose.IsValid())
+	if(!InPose.LODPose.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - LOD Pose is not valid."));
+		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - LOD Pose is not valid."));
 		return;
 	}
-
-	USkeletalMesh* SkeletalMesh = OutputComponent->GetSkeletalMeshAsset();
+	
+	USkeletalMesh* SkeletalMesh = InOutputComponent->GetSkeletalMeshAsset();
 	if(SkeletalMesh == nullptr)
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - No valid SkeletalMesh on [SK: %s][Owner: %s]"),
-			*OutputComponent->GetName(), *GetNameSafe(OutputComponent->GetOuter()));
+		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - No valid SkeletalMesh on [SK: %s][Owner: %s]"),
+			*InOutputComponent->GetName(), *GetNameSafe(InOutputComponent->GetOuter()));
 		return;
 	}
 
 	// We cannot write to the skeletal mesh component if it is using anim BP
-	if(OutputComponent->bEnableAnimation)
+	if(InOutputComponent->bEnableAnimation)
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - bEnableAnimation is true[SK: %s][Owner: %s]"),
-			*OutputComponent->GetName(), *GetNameSafe(OutputComponent->GetOuter()));
+		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - bEnableAnimation is true[SK: %s][Owner: %s]"),
+			*InOutputComponent->GetName(), *GetNameSafe(InOutputComponent->GetOuter()));
 		return;
 	}
 
-	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(OutputComponent);
+	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(InOutputComponent);
 	const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
 
 	// We cannot use two different reference poses because we want to avoid an expensive remap operation
 	// You should remap the pose explicitly if this is what you need
-	if (&RefPose != &Pose.LODPose.GetRefPose())
+	if (&RefPose != &InPose.LODPose.GetRefPose())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - The input pose and the skeletal mesh component use different reference poses [SK: %s][Owner: %s]"),
-			*SkeletalMesh->GetName(), *GetNameSafe(OutputComponent->GetOuter()));
+		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - The input pose and the skeletal mesh component use different reference poses [SK: %s][Owner: %s]"),
+			*SkeletalMesh->GetName(), *GetNameSafe(InOutputComponent->GetOuter()));
 
 		return;
 	}
 
 	FMemMark MemMark(FMemStack::Get());
-	USkinnedMeshComponent::FRenderStateLockScope LockScope(OutputComponent);
+	USkinnedMeshComponent::FRenderStateLockScope LockScope(InOutputComponent);
 
 	FBlendedHeapCurve PrevCurves;
 
 	// Clear our curves and attributes or we'll have leftovers from our last write.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Swap(PrevCurves, OutputComponent->AnimCurves);
+	Swap(PrevCurves, InOutputComponent->AnimCurves);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	OutputComponent->GetEditableCustomAttributes().Empty();
+	InOutputComponent->GetEditableCustomAttributes().Empty();
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OutputComponent->AnimCurves.CopyFrom(Pose.Curves);
+	InOutputComponent->AnimCurves.CopyFrom(InPose.Curves);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OutputComponent->GetEditableAnimationCurves().CopyFrom(Pose.Curves);
+	InOutputComponent->GetEditableAnimationCurves().CopyFrom(InPose.Curves);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	TUniqueFunction<void(USkinnedMeshComponent*)> GameThreadCallback;
 
 	// Extract our material parameters and morph target curves
-	if (Pose.Curves.Num() != 0 && RefPose.CurveFlags.Num() != 0)
+	if (InPose.Curves.Num() != 0 && RefPose.CurveFlags.Num() != 0)
 	{
 		FBlendedCurve ExpiredCurves;
 		ExpiredCurves.Reserve(64);			// Expired curves are uncommon
 
 		// Reset any material curves we produced in the last update but not in this update
-		UE::Anim::FNamedValueArrayUtils::Subtraction(PrevCurves, Pose.Curves,
+		UE::Anim::FNamedValueArrayUtils::Subtraction(PrevCurves, InPose.Curves,
 			[&ExpiredCurves](const UE::Anim::FCurveElement& InCurveElement)
 			{
 				ExpiredCurves.Add(InCurveElement);
@@ -131,7 +136,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 				}
 			});
 
-		UE::Anim::FNamedValueArrayUtils::Intersection(Pose.Curves, RefPose.CurveFlags,
+		UE::Anim::FNamedValueArrayUtils::Intersection(InPose.Curves, RefPose.CurveFlags,
 			[&MaterialCurves, &MorphTargetCurves](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementFlags& InCurveFlagsElement)
 			{
 				if (EnumHasAnyFlags(InCurveFlagsElement.Flags | InCurveElement.Flags, UE::Anim::ECurveElementFlags::MorphTarget))
@@ -198,11 +203,11 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	}
 
 	// Attributes require remapping since the indices are LOD indices and we want mesh indices
-	FGenerationTools::RemapAttributes(Pose.LODPose, Pose.Attributes, OutputComponent->GetEditableCustomAttributes());
+	FGenerationTools::RemapAttributes(InPose.LODPose, InPose.Attributes, InOutputComponent->GetEditableCustomAttributes());
 
 	// Convert and dispatch to renderer
 	UE::Anim::FSkinnedMeshComponentExtensions::CompleteAndDispatch(
-		OutputComponent,
-		Pose.LODPose,
+		InOutputComponent,
+		InPose.LODPose,
 		MoveTemp(GameThreadCallback));
 }

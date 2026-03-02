@@ -111,6 +111,14 @@ private:
 	UE_API void ShowDebugDrawing(bool bInShowDebugDrawing) const;
 #endif
 
+	// Queue a task to run before the first user event
+	// Can be called on any thread.
+	// @param	InTaskFunction		The function to run
+	void QueueTask(TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction) const
+	{
+		QueueTask(FName(), MoveTemp(InTaskFunction), UE::UAF::ETaskRunLocation::Before);
+	}
+	
 	// Queue a task to run at a particular point in a system's execution
 	// Can be called on any thread.
 	// @param	InSystemEventName	The name of the event in the system to run the supplied task relative to. If this is NAME_None, then the first user event will be used.
@@ -127,6 +135,14 @@ private:
 	// Should be called only from the game thread
 	// @param	InEventName			The event associated to the wanted tick function
 	UE_API const FTickFunction* FindTickFunction(FName InEventName) const;
+
+	// Get the event name of the first user event
+	// Should be called only from the game thread
+	UE_API FName GetFirstUserEventName() const;
+
+	// Get the event name of the last user event
+	// Should be called only from the game thread
+	UE_API FName GetLastUserEventName() const;
 
 	// Run a specific Event in-place.
 	// @TODO: Should only be called on unregistered tick functions.
@@ -184,6 +200,7 @@ private:
 	UE_API EPropertyBagResult WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
 
 	// Access the supplied system component for reading.
+	// Can be called on any thread.
 	// @param	InFunction			Function that will be called to access the struct
 	// @return true if the struct was available, otherwise false
 	template<typename ComponentType>

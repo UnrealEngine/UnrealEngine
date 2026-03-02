@@ -13,7 +13,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Components/SceneComponent.h"
-#include "Graph/UAFOutputPoseComponent.h"
+#include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Logging/StructuredLog.h"
 
@@ -601,6 +601,20 @@ namespace UE::UAF
 		}
 
 		return nullptr;
+	}
+
+	TWeakObjectPtr<const USkeletalMeshComponent> FExecutionContext::GetBindingObject() const
+	{
+		// Pull the component from the system's output component
+		if (IsBound())
+		{
+			if (FAnimNextModuleInstance* SystemInstance = RootGraphInstance->GetModuleInstance())
+			{
+				return SystemInstance->GetComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
+			}
+		}
+		
+		return TWeakObjectPtr<const USkeletalMeshComponent>();
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING

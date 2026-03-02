@@ -15,6 +15,7 @@
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/TaskRunLocation.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Module/ModuleTaskContext.h"
 #include "AnimNextModuleInstance.generated.h"
 
 #define UE_API UAF_API
@@ -22,6 +23,7 @@
 struct FAnimNextModuleInstance;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
+struct FRigUnit_UAFRunAsset;
 class UUAFEngineSubsystem;
 struct FRigUnit_AnimNextInitializeEvent;
 struct FRigUnit_CopyModuleProxyVariables;
@@ -116,6 +118,9 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	// Find the first 'user' tick function
 	UE_API UE::UAF::FModuleEventTickFunction* FindFirstUserTickFunction();
 
+	// Find the last 'user' tick function
+	UE_API UE::UAF::FModuleEventTickFunction* FindLastUserTickFunction();
+
 	// Run the specified script event using a module context
 	UE_API void RunScriptEvent(const UE::UAF::FScriptEvent& InEvent, float InDeltaTime);
 
@@ -131,12 +136,19 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	// Get a weak, non-owning reference to this instance
 	UE_API FUAFWeakSystemReference GetReference() const;
 
+	// Queue a task to run before the first user event
+	// @param	InTaskFunction		The function to run
+	void QueueTask(UE::UAF::FUniqueSystemTask&& InTaskFunction)
+	{
+		QueueTask(FName(), MoveTemp(InTaskFunction), UE::UAF::ETaskRunLocation::Before);
+	}
+
 	// Queue a task to run at a particular system event
 	// @param	InEventName			The event in the system to run the supplied task relative to. If this is NAME_None or not found then the first 'user' event will be used.
 	// @param	InTaskFunction		The function to run
 	// @param	InLocation			Where to run the task, before or after
-	UE_API void QueueTask(FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
-	
+	UE_API void QueueTask(FName InEventName, UE::UAF::FUniqueSystemTask&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
+
 	#if UAF_TRACE_ENABLED
     	// trace this module if it hasn't already been traced this frame
     	UE_API void Trace();
@@ -200,6 +212,7 @@ private:
 	friend UE::UAF::FModuleEndTickFunction;
 	friend FRigUnit_AnimNextRunAnimationGraph_v1;
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;
+	friend FRigUnit_UAFRunAsset;
 	friend UUAFEngineSubsystem;
 	friend FRigUnit_AnimNextInitializeEvent;
 	friend FRigUnit_CopyModuleProxyVariables;

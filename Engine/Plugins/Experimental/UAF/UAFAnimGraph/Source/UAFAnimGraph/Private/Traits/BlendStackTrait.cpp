@@ -13,6 +13,7 @@
 #include "TraitInterfaces/IInertializerBlend.h"
 #include "HierarchyTableBlendProfile.h"
 #include "Factory/AnimGraphFactory.h"
+#include "Module/AnimNextModuleInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlendStackTrait)
 
@@ -216,16 +217,14 @@ namespace UE::UAF
 					FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 					Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(
 						{
-							.ModuleInstance = Owner.GetModuleInstance(),
-							.ParentContext = &Context,
-							.ParentGraphInstance = &Owner,
-						});
+							.SystemReference = Owner.GetModuleInstance()->GetReference(),
+							.ParentGraphInstance = Owner.AsShared(),
+						},
+						MoveTemp(Graph.Request.FactoryParams));
 					if (Graph.Request.FactoryObject)
 					{
 						Graph.Instance->SetDebugName(Graph.Request.FactoryObject->GetFName());
 					}
-					Graph.Request.FactoryParams.InitializeInstance(*Graph.Instance.Get());
-
 					break;
 				}
 			case EGraphRequestType::Child:

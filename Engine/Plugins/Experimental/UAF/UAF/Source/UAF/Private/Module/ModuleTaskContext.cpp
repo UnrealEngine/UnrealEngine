@@ -34,6 +34,12 @@ void FModuleTaskContext::TryAccessComponent(UScriptStruct* InComponentType, TFun
 	InFunction(*Component);
 }
 
+void FModuleTaskContext::AccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FUAFAssetInstanceComponent&)> InFunction) const
+{
+	FUAFAssetInstanceComponent& Component = ModuleInstance.GetComponent(InComponentType);
+	InFunction(Component);
+}
+
 FAnimNextModuleInstance* const FModuleTaskContext::GetModuleInstance() const
 {
 	return &ModuleInstance;

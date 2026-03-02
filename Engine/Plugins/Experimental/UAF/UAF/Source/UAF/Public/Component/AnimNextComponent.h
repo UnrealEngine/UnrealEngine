@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ISystemOutputAdapter.h"
 #include "Components/ActorComponent.h"
 #include "Module/SystemReference.h"
 #include "Param/ParamType.h"
@@ -39,8 +40,41 @@ namespace UE::UAF::Editor
 	class SUAFGraphAssetPreview;
 }
 
+namespace UE::UAF::Tests
+{
+	struct FUAFSystemTests;
+}
+
+// Description of a UAF component input
+USTRUCT(meta=(Hidden))
+struct FUAFComponentInputDesc
+{
+	GENERATED_BODY()
+
+	// The component that this input uses for its input pose
+	UPROPERTY(EditAnywhere, Category="Input", meta = (UseComponentPicker, AllowedClasses = "/Script/UAF.UAFComponent"))
+	FComponentReference Component;
+
+	// The input pose variable that this input maps to
+	UPROPERTY(EditAnywhere, Category="Input", meta = (AllowedType = "FUAFValueBundle"))
+	FAnimNextVariableReference Input;
+};
+
+// The operation to perform when outputting values with respect to a skeletal mesh component
+UENUM()
+enum class EUAFSkeletalMeshComponentOutputMode : uint8
+{
+	// Write the pose to the skeletal mesh component (i.e. animate it directly)
+	WriteToSkeletalMeshComponentPose,
+
+	// Do not write the pose to the skeletal mesh component. 
+	// This can be useful to avoid unnecessary work if the skeletal mesh component's output is not rendered, or if this component is generating an 
+	// intermediate output
+	SkipWriteToSkeletalMeshComponentPose,
+};
+
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
-class UUAFComponent : public UActorComponent
+class UUAFComponent : public UActorComponent, public UE::UAF::ISystemOutputAdapter
 {
 	GENERATED_BODY()
 
@@ -55,6 +89,10 @@ class UUAFComponent : public UActorComponent
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
 
+	// ISystemOutputAdapter interface
+	virtual FInputData GetInputData() const override;
+	virtual void SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext) override;
+	
 public:
 	// Sets a module variable's value.
 	// @param    Name     The name of the variable to set
@@ -215,6 +253,15 @@ private:
 	// Accesses value of the specified variable for writing
 	UAF_API EPropertyBagResult WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
+	// Determine what skeletal mesh component to write to
+	USkeletalMeshComponent* DetermineSkeletalMeshComponent() const;
+
+	// Called on registration, sets up IO
+	void SetupInputOutput();
+
+	// Called on registration, or lazily on dependent registration, as component registration order is not guaranteed 
+	void AllocateSystem();
+
 private:
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend struct FAssetBlueprintTests;
@@ -224,6 +271,7 @@ private:
 	friend class UE::UAF::Editor::FSystemViewportController;
 	friend class UE::UAF::Editor::FAnimGraphViewportController;
 	friend class UE::UAF::Editor::SUAFGraphAssetPreview;
+	friend UE::UAF::Tests::FUAFSystemTests;
 
 	// The asset that this component will run
 #if WITH_EDITORONLY_DATA
@@ -232,7 +280,7 @@ private:
 	TObjectPtr<UObject> Asset_DEPRECATED = nullptr;
 #endif // WITH_EDITORONLY_DATA
 
-	UPROPERTY(EditAnywhere, Category="Asset", meta=(ExcludeBaseStruct))
+	UPROPERTY(EditAnywhere, Category="Animation", meta=(ExcludeBaseStruct))
 	TInstancedStruct<FUAFSystemFactoryAsset> AssetData;
 
 #if WITH_EDITORONLY_DATA
@@ -240,14 +288,38 @@ private:
 	TObjectPtr<UUAFSystem> Module_DEPRECATED = nullptr;
 #endif
 
+	// The inputs to this UAF system. These map the outputs of other UAF components to the specified input values of this component's current system.
+	// ~ Note that these are EditDefaultsOnly to work around limitations with array editing for component instances. If we want to make these
+	// ~ per-instance-editable, then we may need a custom handler for component instance data to support that.
+	UPROPERTY(EditDefaultsOnly, Category="Input")
+	TArray<FUAFComponentInputDesc> Inputs;
+
+	// The skeletal mesh component that this UAF system will animate against.
+	// If this is not set, then the first component that is found on the actor will be used.
+	// Note that setting this does not necessarily mean that the mesh's pose will be written by the UAF system, only that the output value will match
+	// the skeletal mesh component's 'shape'.
+	// ~ Note that this is EditDefaultsOnly to complement Inputs.
+	UPROPERTY(EditDefaultsOnly, Category="Output", meta = (UseComponentPicker, AllowedClasses = "/Script/Engine.SkeletalMeshComponent"))
+	FComponentReference OutputComponent;
+
+	// The operation to perform when outputting values with respect to a skeletal mesh component
+	UPROPERTY(EditDefaultsOnly, Category="Output")
+	EUAFSkeletalMeshComponentOutputMode SkeletalMeshComponentOutputMode = EUAFSkeletalMeshComponentOutputMode::WriteToSkeletalMeshComponentPose;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMeshComponent> CachedSkeletalMeshComponent;
+
 	// Owning reference to the registered system
 	UE::UAF::FSystemReference SystemReference;
 
+	// Serial number, updated on worker threads when output is written
+	uint32 SerialNumber = 0;
+
 	// How to initialize the system
-	UPROPERTY(EditAnywhere, Category="System")
+	UPROPERTY(EditAnywhere, Category="Animation")
 	EAnimNextModuleInitMethod InitMethod = EAnimNextModuleInitMethod::InitializeAndPauseInEditor;
 
 	/** When checked, the system's debug drawing instructions are drawn in the viewport */
-	UPROPERTY(EditAnywhere, Category = "Rendering")
+	UPROPERTY(EditAnywhere, Category = "Animation")
 	uint8 bShowDebugDrawing : 1 = false;
 };

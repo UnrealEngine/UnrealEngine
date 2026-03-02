@@ -4,7 +4,9 @@
 
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"
+#include "Graph/RigUnit_UAFRunAsset.h"
 #include "Script/UAFScriptComponent.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAFSimplePrePhysicsGraphComponent.generated.h"
 
 #define UE_API UAFANIMGRAPH_API
@@ -29,21 +31,13 @@ private:
 	// FUAFAssetInstanceComponent interface
 	UE_API virtual void OnBindToInstance() override;
 
-	// The mesh we output to
+	// Output value
 	UPROPERTY(Transient)
-	TWeakObjectPtr<USkeletalMeshComponent> WeakMesh;
+	FUAFValueBundle Output;
 
-	// Refpose generated from the mesh
+	// Work data for the 'run asset node'
 	UPROPERTY(Transient)
-	FAnimNextGraphReferencePose RefPose;
-
-	// Output pose
-	UPROPERTY(Transient)
-	FAnimNextGraphLODPose Pose;
-
-	// Work data for the 'rungraph node'
-	UPROPERTY(Transient)
-	FAnimNextRunGraphWorkData_v2 WorkData;
+	FUAFRunAssetWorkData WorkData;
 
 	// Reference to injected graph data in variables
 	FAnimNextAnimGraph* Graph = nullptr;

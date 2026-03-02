@@ -8,6 +8,7 @@
 #include "Param/ParamType.h"
 #include "StructUtils/PropertyBag.h"
 #include "RewindDebugger/UAFTrace.h"
+#include "Templates/SubScriptStructOf.h"
 #include "Variables/UAFInstanceVariableData.h"
 
 #include "UAFAssetInstance.generated.h"
@@ -28,7 +29,7 @@ namespace UE::UAF
 	struct FUAFTrace;
 	struct FInstanceTaskContext;
 	struct FVariableOverridesCollection;
-	struct FEntitySkeletalAnimationStackTrait;
+	struct FLayerStackTrait;
 }
 
 // Base struct for instances of UAF assets
@@ -168,6 +169,25 @@ struct FUAFAssetInstance
 		return NewComponent;
 	}
 
+	// Returns an instance component of the requested type, creating it lazily the first time it is queried.
+	// When querying for structs of a base type, existing derived types will be returned, rather than a new base struct created.
+	[[nodiscard]] FUAFAssetInstanceComponent& GetComponent(TSubScriptStructOf<FUAFAssetInstanceComponent> InScriptStruct)
+	{
+		check(InScriptStruct.Get() != nullptr);
+		if (FUAFAssetInstanceComponent* ExistingComponent = TryGetComponent(InScriptStruct))
+		{
+			return *ExistingComponent;
+		}
+
+		TInstancedStruct<FUAFAssetInstanceComponent> NewInstancedStruct;
+		NewInstancedStruct.InitializeAsScriptStruct(InScriptStruct);
+		TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct = Components.Add_GetRef(MoveTemp(NewInstancedStruct));
+		FUAFAssetInstanceComponent& NewComponent = InstancedStruct.GetMutable<FUAFAssetInstanceComponent>();
+		NewComponent.Instance = this;
+		NewComponent.OnBindToInstance();
+		return NewComponent;
+	}
+
 	// Returns a typed instance component pointer if found or nullptr otherwise.
 	// When querying for structs of a base type, existing derived types will be returned.
 	template<typename ComponentType>
@@ -211,7 +231,7 @@ struct FUAFAssetInstance
 	// Get the instance (graph, module etc.) that owns/hosts us
 	FUAFAssetInstance* GetHost() const
 	{
-		return HostInstance;
+		return HostInstance.Pin().Get();
 	}
 
 	// Get the root module instance that owns us. Can be nullptr in some cases, such as automated tests.
@@ -329,7 +349,7 @@ protected:
 	TObjectPtr<const UScriptStruct> ScriptStruct;
 
 	// The instance (graph, module etc.) that owns/hosts us
-	FUAFAssetInstance* HostInstance = nullptr;
+	TWeakPtr<FUAFAssetInstance> HostInstance;
 
 	friend UE::UAF::FInjectionInfo;
 	friend FAnimNextModuleInjectionComponent;
@@ -338,7 +358,7 @@ protected:
 	friend UE::UAF::FUAFTrace;
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
-	friend UE::UAF::FEntitySkeletalAnimationStackTrait;
+	friend UE::UAF::FLayerStackTrait;
 
 	FName GetDebugName() const
 	{

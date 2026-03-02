@@ -6,6 +6,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Containers/SpscQueue.h"
 #include "TaskSyncManager.h"
+#include "Module/ModuleTaskContext.h"
 #include "Script/UAFScriptComponent.h"
 #if UE_AUTORTFM
 #include "Containers/TransactionallySafeSpscQueue.h"
@@ -61,9 +62,9 @@ struct FModuleEventTickFunction : public FTickFunction
 
 	// Tasks queued to execute once per event
 #if UE_AUTORTFM
-	using FTaskQueueType = TTransactionallySafeSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>;
+	using FTaskQueueType = TTransactionallySafeSpscQueue<UE::UAF::FUniqueSystemTask>;
 #else
-	using FTaskQueueType = TMpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>;
+	using FTaskQueueType = TMpscQueue<UE::UAF::FUniqueSystemTask>;
 #endif
 
 	FTaskQueueType PreExecuteTasks;

@@ -16,6 +16,12 @@
 
 namespace UE::UAF
 {
+	struct FInputValueTrait;
+	class IVirtualValueBundle;
+};
+
+namespace UE::UAF
+{
 	/*
 	 * Value Bundle
 	 *
@@ -121,21 +127,55 @@ namespace UE::UAF
 }
 
 /*
- * Attribute Collection
+ * Value Bundle
  *
+ * 
  * This struct holds attributes produced by UAF. They come in two flavors: static (set map) and dynamic (map).
  * Static attributes are fast and defined up front in the skeleton set binding asset.
  * Dynamic attributes are slower but produced on demand during evaluation.
+ * This struct can also represent a 'virtual value', for instance an inlined, or owned graph instance 
  */
 USTRUCT(BlueprintType, meta = (DisplayName = "Value Bundle"))
 struct FUAFValueBundle
-#if CPP
-	: public UE::UAF::FValueBundleHeap
-#endif
 {
 	GENERATED_BODY()
 
-	// Equivalent to FAnimNextGraphLODPose
+	// Set as a reference pose (the assumed value of an empty value bundle)
+	void SetAsRefPose()
+	{
+		Impl.Reset();
+	}
+
+	// Get whether this is a reference pose
+	bool IsRefPose() const
+	{
+		return !Impl.IsValid();
+	}
+
+	// Set as an implementation - @see UE::UAF::IVirtualValueBundle
+	template<typename ImplType, typename... ArgsType>
+	void SetAs(ArgsType&&... InArgs)
+	{
+		static_assert(std::is_base_of_v<UE::UAF::IVirtualValueBundle, ImplType>, "Value Bundle Implementation must be a child of UE::UAF::IVirtualValueBundle");
+		Impl = MakeShared<ImplType>(Forward<ArgsType>(InArgs)...);
+	}
+
+	// Access the implementation
+	const UE::UAF::IVirtualValueBundle* GetImpl() const
+	{
+		return Impl.Get();
+	}
+
+	// Access the implementation, asserting if it is invalid/refpose
+	UE::UAF::IVirtualValueBundle& GetImplChecked() const
+	{
+		check(Impl.IsValid());
+		return *Impl.Get();
+	}
+
+private:
+	// Implementation
+	TSharedPtr<UE::UAF::IVirtualValueBundle> Impl;
 };
 
 //////////////////////////////////////////////////////////////////////////

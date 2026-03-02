@@ -3,6 +3,7 @@
 #include "Traits/InputPoseTrait.h"
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/PushPose.h"
+#include "Traits/InputValueTrait.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputPoseTrait)
 
@@ -26,5 +27,10 @@ namespace UE::UAF
 		{
 			Context.AppendTask(FAnimNextPushPoseTask::Make(&InputPose));
 		}
+	}
+
+	FRigVMStructUpgradeInfo FInputPoseTrait::GetUpgradeInfo() const
+	{
+		return FRigVMStructUpgradeInfo(FAnimNextInputPoseTraitSharedData(), FUAFInputValueTraitSharedData());
 	}
 }

@@ -16,6 +16,7 @@ struct FAnimNextGraphInstance;
 struct FRigUnit_AnimNextGraphEvaluator;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
+struct FRigUnit_UAFRunAsset;
 class UUAFAnimGraph;
 class FRigVMTraitScope;
 struct FRigVMExtendedExecuteContext;
@@ -24,14 +25,12 @@ struct FAnimNextModuleAnimGraphComponent;
 struct FStructView;
 struct FAnimNextModuleInjectionComponent;
 struct FRigUnit_GetPostProcessAnimation;
-struct FEntitySkeletalAnimationStackComponent;
 
 namespace UE::UAF
 {
 	struct IEvaluationModifier;
 	struct FExecutionContext;
 	struct FGraphInstanceComponent;
-	class IDataInterfaceHost;
 	struct FBlendStackCoreTrait;
 	struct FInjectionSiteTrait;
 	struct FInjectionInfo;
@@ -99,6 +98,7 @@ private:
 
 	friend FRigUnit_AnimNextRunAnimationGraph_v1;	// We evaluate the instance
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;	// We evaluate the instance
+	friend FRigUnit_UAFRunAsset;					// We evaluate the instance
 	friend UE::UAF::FBlendStackCoreTrait;		// Requires access to take a reference to external graphs
 	friend UE::UAF::FInjectionSiteTrait;		// Requires access to take a reference to external graphs
 	friend UE::UAF::FInjectionInfo;
@@ -106,7 +106,6 @@ private:
 	friend UE::UAF::Editor::FAnimNextGraphDetails;
 	friend FRigUnit_GetPostProcessAnimation;
 	friend UE::UAF::AnimGraph::FAnimNextAnimGraphModule;
-	friend FEntitySkeletalAnimationStackComponent;
 };
 
 #undef UE_API

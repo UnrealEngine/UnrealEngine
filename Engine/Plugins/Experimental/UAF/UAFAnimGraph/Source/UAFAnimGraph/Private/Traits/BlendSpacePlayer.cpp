@@ -143,13 +143,15 @@ namespace UE::UAF
 						FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 						TargetGraphState.Instance = AnimationGraph->AllocateInstance(
 							{
-								.ModuleInstance = Owner.GetModuleInstance(),
-								.ParentContext = &Context,
-								.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
-								.EntryPoint = EntryPoint
-							});
-						TargetGraphState.ChildPtr = TargetGraphState.Instance->GetGraphRootPtr();
-						FactoryParams.InitializeInstance(*TargetGraphState.Instance.Get());
+								.SystemReference = Owner.GetModuleInstance()->GetReference(),
+								.ParentGraphInstance = Owner.AsShared(),
+								.EntryPoint = EntryPoint,
+							},
+							MoveTemp(FactoryParams));
+						if (TargetGraphState.Instance.IsValid())
+						{
+							TargetGraphState.ChildPtr = TargetGraphState.Instance->GetGraphRootPtr();
+						}
 					}
 				}
 			}

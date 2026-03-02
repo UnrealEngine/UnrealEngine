@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/AnimNextGraphInstance.h"
+#include "Graph/AnimNextGraphInstance.h"
 
 #include "AnimNextAnimGraphStats.h"
 #include "ObjectTrace.h"
+#include "UAFAnimGraphInitializerComponent.h"
+#include "Factory/AnimNextFactoryParams.h"
+#include "Graph/AnimGraphTaskContext.h"
 #include "Script/UAFRigVMComponent.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphContextData.h"
@@ -14,6 +18,7 @@
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 #include "TraitInterfaces/IGarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextGraphInstance)
@@ -27,7 +32,7 @@ FAnimNextGraphInstance::FAnimNextGraphInstance()
 
 FAnimNextGraphInstance::~FAnimNextGraphInstance()
 {
-	TRACE_INSTANCE_LIFETIME_END(ModuleInstance ? ModuleInstance->GetObject() : nullptr, GetUniqueId());
+	TRACE_INSTANCE_LIFETIME_END(ModuleInstance.IsValid() ? ModuleInstance.Pin()->GetObject() : nullptr, GetUniqueId());
 	Release();
 }
 
@@ -47,7 +52,7 @@ void FAnimNextGraphInstance::Release()
 	}
 
 	GraphInstancePtr.Reset();
-	ModuleInstance = nullptr;
+	ModuleInstance.Reset();
 	RootGraphInstance = nullptr;
 	GCHandler.TraitsWithReferences.Reset();
 	ReleaseComponents();
@@ -76,7 +81,7 @@ UE::UAF::FWeakTraitPtr FAnimNextGraphInstance::GetGraphRootPtr() const
 
 FAnimNextModuleInstance* FAnimNextGraphInstance::GetModuleInstance() const
 {
-	return ModuleInstance;
+	return ModuleInstance.Pin().Get();
 }
 
 FAnimNextGraphInstance* FAnimNextGraphInstance::GetParentGraphInstance() const
@@ -87,7 +92,7 @@ FAnimNextGraphInstance* FAnimNextGraphInstance::GetParentGraphInstance() const
 	}
 	else
 	{
-		return static_cast<FAnimNextGraphInstance*>(HostInstance);
+		return static_cast<FAnimNextGraphInstance*>(HostInstance.Pin().Get());
 	}
 }
 
@@ -186,6 +191,88 @@ void FAnimNextGraphInstance::CopyVariablesToLatentPins(const TConstArrayView<UE:
 	}
 }
 
+void FAnimNextGraphInstance::AllocateVariablesInternal(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, TWeakPtr<FAnimNextGraphInstance> InParentGraphInstance)
+{
+	using namespace UE::UAF;
+	
+	check(AllocationState >= EAllocationState::PreAllocated);
+
+	if (AllocationState >= EAllocationState::VariablesAllocated)
+	{
+		// Nothing to do, already allocated variables
+		return;
+	}
+
+	if (InParentGraphInstance.IsValid())
+	{
+		HostInstance = InParentGraphInstance;
+		RootGraphInstance = InParentGraphInstance.Pin()->GetRootGraphInstance();
+	}
+	else
+	{
+		HostInstance = ModuleInstance;
+		RootGraphInstance = this;
+	}
+
+	auto FindInitializerComponent = [](const TInstancedStruct<FUAFAssetInstanceComponent>& InComponent)
+	{
+		return InComponent.GetScriptStruct() == FUAFAnimGraphInitializerComponent::StaticStruct();
+	};
+
+	TInstancedStruct<FUAFAssetInstanceComponent> InitializerStruct;
+	int32 InitializerComponentIndex = Components.IndexOfByPredicate(FindInitializerComponent);
+	if (InitializerComponentIndex != INDEX_NONE)
+	{
+		InitializerStruct = MoveTemp(Components[InitializerComponentIndex]);
+		Components.RemoveAt(InitializerComponentIndex, EAllowShrinking::No);
+	}
+
+	// Copy any built-in components from the asset
+	CopyDefaultComponents();
+
+	// Set up variable's data
+	InitializeVariables(InOverrides);
+
+	// Bind components now variables are set up
+	BindDefaultComponents();
+
+	// Flush any initialization tasks we have
+	if (InitializerStruct.IsValid())
+	{
+		const FUAFAnimGraphInitializerComponent& InitializerComponent = InitializerStruct.Get<FUAFAnimGraphInitializerComponent>();
+		InitializerComponent.FactoryParams.InitializeInstance(*this);
+		for (const FUniqueAnimGraphTask& Task : InitializerComponent.TaskQueue)
+		{
+			Task(FAnimGraphTaskContext(*this));
+		}
+	}
+
+	AllocationState = EAllocationState::VariablesAllocated;
+}
+
+void FAnimNextGraphInstance::AllocateGraphInternal()
+{
+	check(AllocationState >= EAllocationState::VariablesAllocated);
+
+	if (AllocationState == EAllocationState::Allocated)
+	{
+		// Nothing to do, already allocated
+		return;
+	}
+
+	// Verify the resolved entry point
+	const FAnimNextTraitHandle ResolvedRootTraitHandle = GetAnimationGraph()->ResolvedRootTraitHandles.FindRef(EntryPoint);
+	if (!ensure(ResolvedRootTraitHandle.IsValid()))
+	{
+		return;
+	}
+
+	UE::UAF::FExecutionContext Context(*this);
+	GraphInstancePtr = Context.AllocateNodeInstance(*this, ResolvedRootTraitHandle);
+
+	AllocationState = EAllocationState::Allocated;
+}
+
 #if WITH_EDITORONLY_DATA
 void FAnimNextGraphInstance::Freeze()
 {
@@ -249,6 +336,21 @@ void FAnimNextGraphInstance::UnregisterWithGC(const UE::UAF::FWeakTraitPtr& InTr
 	if (ensure(EntryIndex != INDEX_NONE))
 	{
 		GCHandler.TraitsWithReferences.RemoveAtSwap(EntryIndex);
+	}
+}
+
+void FAnimNextGraphInstance::RunOrQueueTask(UE::UAF::FUniqueAnimGraphTask&& InTaskFunction)
+{
+	using namespace UE::UAF;
+
+	if (AllocationState == EAllocationState::PreAllocated)
+	{
+		FUAFAnimGraphInitializerComponent& InitializerComponent = GetComponent<FUAFAnimGraphInitializerComponent>();
+		InitializerComponent.TaskQueue.Add(MoveTemp(InTaskFunction));
+	}
+	else
+	{
+		InTaskFunction(UE::UAF::FAnimGraphTaskContext(*this));
 	}
 }
 

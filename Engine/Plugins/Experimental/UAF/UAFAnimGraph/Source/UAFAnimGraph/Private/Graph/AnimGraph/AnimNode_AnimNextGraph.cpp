@@ -63,7 +63,6 @@ void FAnimNode_AnimNextGraph::Update_AnyThread(const FAnimationUpdateContext& Co
 		PropagateInputProperties(Context.AnimInstanceProxy->GetAnimInstanceObject());
 
 		FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), Context.GetDeltaTime());
-		UpdateGraphContext.SetBindingObject(Context.AnimInstanceProxy->GetSkelMeshComponent());
 		UE::UAF::UpdateGraph(UpdateGraphContext);
 	}
 
@@ -126,7 +125,6 @@ void FAnimNode_AnimNextGraph::Evaluate_AnyThread(FPoseContext& Output)
 
 		{
 			UE::UAF::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), RefPose, LODLevel);
-			EvaluateGraphContext.SetBindingObject(SkeletalMeshComponent);
 
 			if (UE::UAF::UseAbstractSkeletonRuntime())
 			{

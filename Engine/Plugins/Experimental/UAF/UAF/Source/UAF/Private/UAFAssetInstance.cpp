@@ -123,9 +123,9 @@ FUAFAssetInstanceComponent* FUAFAssetInstance::TryGetComponent(const UScriptStru
 
 FAnimNextModuleInstance* FUAFAssetInstance::GetRootInstance()
 {
-	for (FUAFAssetInstance* CurrentHost = this; CurrentHost != nullptr; CurrentHost = CurrentHost->HostInstance)
+	for (FUAFAssetInstance* CurrentHost = this; CurrentHost != nullptr; CurrentHost = CurrentHost->HostInstance.Pin().Get())
 	{
-		if (CurrentHost->HostInstance == nullptr)
+		if (!CurrentHost->HostInstance.IsValid())
 		{
 			return CurrentHost->AsPtr<FAnimNextModuleInstance>();
 		}

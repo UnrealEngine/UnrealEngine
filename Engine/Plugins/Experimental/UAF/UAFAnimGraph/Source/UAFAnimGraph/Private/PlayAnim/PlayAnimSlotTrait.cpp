@@ -9,6 +9,7 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/StructuredLog.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "TraitInterfaces/IGraphFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayAnimSlotTrait)
@@ -383,9 +384,8 @@ namespace UE::UAF
 				FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 				SlotRequest.GraphInstance = SlotRequest.AnimationGraph->AllocateInstance(
 					{
-						.ModuleInstance = Owner.GetModuleInstance(),
-						.ParentContext = &Context,
-						.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
+						.SystemReference = Owner.GetModuleInstance()->GetReference(),
+						.ParentGraphInstance = Owner.AsShared(),
 						.EntryPoint = EntryPoint
 					});
 

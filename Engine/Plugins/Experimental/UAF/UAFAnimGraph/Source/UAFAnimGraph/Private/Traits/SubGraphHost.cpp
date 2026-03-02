@@ -5,6 +5,7 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "Module/AnimNextModuleInstance.h"
 
 namespace UE::UAF
 {
@@ -215,9 +216,8 @@ namespace UE::UAF
 				FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 				SubGraphEntry.GraphInstance = SubGraphEntry.AnimationGraph->AllocateInstance(
 					{
-						.ModuleInstance = Owner.GetModuleInstance(),
-						.ParentContext = &Context,
-						.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
+						.SystemReference = Owner.GetModuleInstance()->GetReference(),
+						.ParentGraphInstance = Owner.AsShared(),
 						.EntryPoint = SubGraphEntry.EntryPoint
 					});
 			}

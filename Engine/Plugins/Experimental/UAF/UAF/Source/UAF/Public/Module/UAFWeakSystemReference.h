@@ -5,11 +5,13 @@
 #include "AnimNextPoolHandle.h"
 #include "ModuleTaskContext.h"
 #include "TaskRunLocation.h"
+#include "UAFModuleInstanceComponent.h"
 #include "UAFWeakSystemReference.generated.h"
 
 #define UE_API UAF_API
 
 class UUAFSystem;
+class UUAFAnimGraph;
 struct FAnimNextModuleInstance;
 
 namespace UE::UAF
@@ -41,6 +43,14 @@ struct FUAFWeakSystemReference
 	bool IsValid() const
 	{
 		return WeakPtr.IsValid();
+	}
+
+	// Queue a task to run before the first user event
+	// Can be called on any thread.
+	// @param	InTaskFunction		The function to run
+	void QueueTask(TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction) const
+	{
+		QueueTask(FName(), MoveTemp(InTaskFunction), UE::UAF::ETaskRunLocation::Before);
 	}
 
 	// Queue a task to run at a particular point in a system's execution
@@ -79,11 +89,26 @@ struct FUAFWeakSystemReference
 	// This performs non-recursive locks on the system instance to ensure that concurrent access is respected, so care must be taken calling this from
 	// animation worker tasks as deadlocks can occur.
 	// Type must match strictly, no conversions are performed.
+	// Can be called on any thread.
 	// @param	InVariable			The variable to get the value of
 	// @param	InType				The type of the variable
 	// @param	InFunction			Function that will be called if no errors occur
 	// @return see EPropertyBagResult
 	UE_API EPropertyBagResult ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
+
+	// Access the supplied system component for reading.
+	// Can be called on any thread.
+	// @param	InFunction			Function that will be called to access the struct
+	// @return true if the struct was available, otherwise false
+	template<typename ComponentType>
+	bool ReadComponent(TFunctionRef<void(TConstStructView<ComponentType> InComponentStruct)> InFunction) const
+	{
+		static_assert(std::is_base_of_v<FUAFModuleInstanceComponent, ComponentType>, "Component struct must be a child of FUAFModuleInstanceComponent");
+		return ReadComponent(ComponentType::StaticStruct(), [&InFunction](FConstStructView InStructView)
+		{
+			InFunction(TConstStructView<ComponentType>(InStructView.Get<ComponentType>()));
+		});
+	}
 
 	UE_API const UUAFSystem* GetSystem() const;
 
@@ -92,6 +117,9 @@ private:
 	friend FAnimNextModuleInstance;
 	friend UE::UAF::FModuleEventTickFunction;
 	friend UE::UAF::FInjectionRequest;
+	friend UUAFAnimGraph;
+
+	UE_API bool ReadComponent(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction) const;
 
 	// Ptr to the instance
 	TWeakPtr<FAnimNextModuleInstance> WeakPtr;

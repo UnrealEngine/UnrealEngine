@@ -2,15 +2,14 @@
 
 #include "Native/UAFSimplePrePhysicsGraphComponent.h"
 
-#include "Components/SkeletalMeshComponent.h"
-#include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"
+#include "Graph/RigUnit_UAFRunAsset.h"
 #include "Injection/InjectionSiteTrait.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Script/UAFScriptContextData.h"
-#include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "Module/ModuleTaskContext.h"
 #include "Variables/RigUnit_CopyModuleProxyVariables.h"
+#include "Graph/RigUnit_UAFWriteSystemOutput.h"
 
 TConstArrayView<UE::UAF::FScriptEventInfo> FUAFSimplePrePhysicsGraphComponent::GetScriptEvents()
 {
@@ -27,33 +26,29 @@ void FUAFSimplePrePhysicsGraphComponent::PrePhysics(TStructView<FUAFScriptCompon
 	using namespace UE::UAF;
 	
 	FUAFSimplePrePhysicsGraphComponent& This = InScriptComponent.Get<FUAFSimplePrePhysicsGraphComponent>();
-	if (USkeletalMeshComponent* Mesh = This.WeakMesh.Get())
-	{
-		const FAnimNextModuleContextData& ModuleContextData = InContextData.Get<FAnimNextModuleContextData>();
-		FAnimNextExecuteContext Context;
-		Context.SetDeltaTime(ModuleContextData.GetDeltaTime());
-		Context.SetOwningObject(ModuleContextData.GetModuleInstance().GetObject());
+	
+	const FAnimNextModuleContextData& ModuleContextData = InContextData.Get<FAnimNextModuleContextData>();
+	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
 
-		FScopedExecuteContextData ScopedExecuteContextData(Context, InContextData);
-		const int32 LOD = -1;
+	FAnimNextExecuteContext Context;
+	Context.SetDeltaTime(ModuleContextData.GetDeltaTime());
+	Context.SetOwningObject(ModuleInstance.GetObject());
 
-		FRigUnit_CopyModuleProxyVariables::StaticExecute(Context);
+	FScopedExecuteContextData ScopedExecuteContextData(Context, InContextData);
 
-		FRigUnit_AnimNextRunAnimationGraph_v2::StaticExecute(
-			Context,
-			*This.Graph,
-			LOD,
-			This.RefPose,
-			FAnimNextVariableOverridesCollection(),
-			NAME_None,
-			This.Pose,
-			This.WorkData);
+	FRigUnit_CopyModuleProxyVariables::StaticExecute(Context);
 
-		FRigUnit_AnimNextWriteSkeletalMeshComponentPose::StaticExecute(
-			Context,
-			This.Pose,
-			Mesh);
-	}
+	FRigUnit_UAFRunAsset::StaticExecute(
+		Context,
+		*This.Graph,
+		FAnimNextVariableOverridesCollection(),
+		NAME_None,
+		This.Output,
+		This.WorkData);
+
+	FRigUnit_UAFWriteSystemOutput::StaticExecute(
+		Context,
+		This.Output);
 }
 
 void FUAFSimplePrePhysicsGraphComponent::CallEventByName(TConstStructView<FUAFScriptContextData> InContextData)
@@ -71,40 +66,11 @@ void FUAFSimplePrePhysicsGraphComponent::OnBindToInstance()
 	// This interacts with actors/components at present, so needs to be called from the GT
 	check(IsInGameThread());
 
-	// TODO: Once we have I/O reworked, we can remove this hack to get the mesh component reference to use
 	FAnimNextModuleInstance& SystemInstance = GetAssetInstance().As<FAnimNextModuleInstance>();
-	UActorComponent* HostComponent = Cast<UActorComponent>(SystemInstance.GetObject());
-	if (!ensure(HostComponent))
+	SystemInstance.AccessVariablesStruct<FInjectionSiteTraitData>([this](FInjectionSiteTraitData& InjectionSiteTraitData)
 	{
-		return;
-	}
+		Graph = &InjectionSiteTraitData.Graph;
+	});
 
-	AActor* Owner = HostComponent->GetOwner();
-	if (!ensure(Owner))
-	{
-		return;
-	}
-
-	// Just try to bind to the first mesh component on the actor for this simple case for now
-	USkeletalMeshComponent* Mesh = Owner->FindComponentByClass<USkeletalMeshComponent>();
-	if (Mesh == nullptr)
-	{
-		return;
-	}
-
-	SystemInstance.QueueTask(
-		FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName,
-		[WeakSkeletalMesh = TWeakObjectPtr<USkeletalMeshComponent>(Mesh)](const FModuleTaskContext& InContext)
-		{
-			FUAFSimplePrePhysicsGraphComponent& ThisComponent = InContext.GetModuleInstance()->GetComponent<FUAFSimplePrePhysicsGraphComponent>();
-			ThisComponent.WeakMesh = WeakSkeletalMesh;
-			ThisComponent.RefPose.ReferencePose = UE::UAF::FDataRegistry::Get()->GetOrGenerateReferencePose(WeakSkeletalMesh.Get());
-
-			InContext.GetModuleInstance()->AccessVariablesStruct<FInjectionSiteTraitData>([&ThisComponent](FInjectionSiteTraitData& InjectionSiteTraitData)
-			{
-				ThisComponent.Graph = &InjectionSiteTraitData.Graph;
-			});
-
-			check(ThisComponent.Graph);
-		});
+	check(Graph);
 }

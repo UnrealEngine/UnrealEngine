@@ -202,9 +202,8 @@ namespace UE::UAF
 		// Returns the bound root graph instance
 		FAnimNextGraphInstance& GetRootGraphInstance() const { return *RootGraphInstance; }
 
-		// Returns the skeletal mesh component associated to the graph execution
-		void SetBindingObject(const TWeakObjectPtr<const USkeletalMeshComponent>& InBindingObject) { BindingObject = InBindingObject; }
-		const TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const { return BindingObject; }
+		// Returns the skeletal mesh component associated to the graph execution, if any
+		UE_API TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const;
 
 		// Returns the local thread memstack
 		FMemStack& GetMemStack() const { return MemStack; }
@@ -232,9 +231,6 @@ namespace UE::UAF
 		UE_API const FTrait* GetTrait(const FTraitTemplate& TraitDesc) const;
 
 	protected:
-		// The skeletal mesh component associated to the graph execution
-		TWeakObjectPtr<const USkeletalMeshComponent> BindingObject = nullptr;
-
 		// The memstack of the local thread
 		FMemStack& MemStack;
 
