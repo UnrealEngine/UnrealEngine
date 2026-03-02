@@ -933,7 +933,12 @@ bool FBuilderModule::Build(
 		Resources.NumInputVertices		= Intermediate.NumInputVertices;
 		Resources.ResourceFlags			= Intermediate.ResourceFlags;
 
-		Encode(Resources, Intermediate.ClusterDAG, Settings, InputMeshData.TriangleCounts.Num(), &TotalGPUSize);
+		const bool bSuccess = Encode(Resources, Intermediate.ClusterDAG, Settings, InputMeshData.TriangleCounts.Num(), &TotalGPUSize);
+		if (!bSuccess)
+		{
+			UE_LOG(LogStaticMesh, Warning, TEXT("Failed to build Nanite mesh. An internal limitation was exceeded while encoding."));
+			return false;
+		}
 	}
 
 #if NANITE_IMPOSTERS_SUPPORTED

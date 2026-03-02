@@ -13,7 +13,7 @@ struct FPage;
 struct FClusterGroupPart;
 struct FPageRangeKey;
 
-void AssignClustersToPages(
+bool AssignClustersToPages(
 	FClusterDAG& ClusterDAG,
 	TArray<FPageRangeKey>& PageRangeLookup,
 	const TArray<FEncodingInfo>& EncodingInfos,

@@ -1154,7 +1154,7 @@ static void EncodeAssemblyData(const FClusterDAG& ClusterDAG, FResources& Resour
 	}
 }
 
-void Encode(
+bool Encode(
 	FResources& Resources,
 	FClusterDAG& ClusterDAG,
 	const FMeshNaniteSettings& Settings,
@@ -1252,7 +1252,10 @@ void Encode(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::AssignClustersToPages);
 		const uint32 MaxRootPages = CalculateMaxRootPages(Settings.TargetMinimumResidencyInKB);
-		AssignClustersToPages(ClusterDAG, Resources.PageRangeLookup, EncodingInfos, Pages, GroupParts, MaxRootPages);
+		if (!AssignClustersToPages(ClusterDAG, Resources.PageRangeLookup, EncodingInfos, Pages, GroupParts, MaxRootPages))
+		{
+			return false;
+		}
 		Resources.NumRootPages = FMath::Min((uint32)Pages.Num(), MaxRootPages);
 	}
 
@@ -1280,6 +1283,8 @@ void Encode(
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::WritePages);
 		WritePages(Resources, Pages, ClusterDAG, GroupParts, EncodingInfos, PageFixups, ClusterDAG.bHasSkinning, OutTotalGPUSize);
 	}
+
+	return true;
 }
 
 } // namespace Nanite
