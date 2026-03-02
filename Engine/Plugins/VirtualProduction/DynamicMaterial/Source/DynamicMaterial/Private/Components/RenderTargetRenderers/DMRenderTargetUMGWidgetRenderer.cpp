@@ -3,6 +3,7 @@
 #include "Components/RenderTargetRenderers/DMRenderTargetUMGWidgetRenderer.h"
 #include "Components/MaterialValues/DMMaterialValueRenderTarget.h"
 #include "Components/Widget.h"
+#include "Containers/SharedString.h"
 #include "Dom/JsonValue.h"
 #include "Engine/Engine.h"
 
