@@ -238,7 +238,7 @@ void UVerseStruct::AssembleReferenceTokenStream(bool bForce /*= false*/)
 
 	UE::GC::FSchemaBuilder Schema(GetStructureSize());
 	UE::GC::FPropertyStack DebugPath;
-	FStructProperty DummyStructProperty(nullptr, NAME_None, RF_Public);
+	FStructProperty DummyStructProperty(nullptr, NAME_None);
 	DummyStructProperty.Struct = this;
 	TArray<const FStructProperty*> EncounteredStructProps;
 	// By going through FStructProperty::EmitReferenceInfo, we get proper handling of native ARO (ICppStructOps::AddStructReferencedObjects)
