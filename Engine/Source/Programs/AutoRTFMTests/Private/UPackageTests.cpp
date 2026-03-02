@@ -758,6 +758,8 @@ TEST_CASE("UPackage.AsyncLoading")
 
 	SECTION("Packaged Load Fails First Time")
 	{
+		AutoRTFMTestUtils::FScopedRetry DisableRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
 		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
 
 		{
@@ -787,6 +789,8 @@ TEST_CASE("UPackage.AsyncLoading")
 
 	SECTION("Packaged Load Fails First Time, Second Try in Transaction")
 	{
+		AutoRTFMTestUtils::FScopedRetry DisableRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
 		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
 
 		{
