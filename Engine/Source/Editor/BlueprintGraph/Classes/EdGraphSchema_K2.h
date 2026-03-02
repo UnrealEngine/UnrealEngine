@@ -480,7 +480,7 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 	// FPinTypeInfo
-	/** Class used for creating type tree selection info, which aggregates the various PC_* and PinSubtypes in the schema into a heirarchy */
+	/** Class used for creating type tree selection info, which aggregates the various PC_* and PinSubtypes in the schema into a hierarchy */
 	class FPinTypeTreeInfo
 	{
 	private:
@@ -1080,7 +1080,7 @@ public:
 	 * @param	TypeTree		The array that will contain the type tree hierarchy for this schema upon returning
 	 * @param	TypeTreeFilter	ETypeTreeFilter flags that determine how the TypeTree is populated.
 	 */
-	UE_API void GetVariableTypeTree(TArray< TSharedPtr<FPinTypeTreeInfo> >& TypeTree, ETypeTreeFilter TypeTreeFilter = ETypeTreeFilter::None) const;
+	UE_API virtual void GetVariableTypeTree(TArray< TSharedPtr<FPinTypeTreeInfo> >& TypeTree, ETypeTreeFilter TypeTreeFilter = ETypeTreeFilter::None) const;
 
 	/**
 	 * Returns whether or not the specified type has valid subtypes available
