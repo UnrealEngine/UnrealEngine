@@ -5028,6 +5028,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		HLODTextureSizePolicy = ELandscapeHLODTextureSizePolicy::AutomaticSize;
 		HLODMeshSourceLODPolicy = ELandscapeHLODMeshSourceLODPolicy::AutomaticLOD;
 	}
+
+	// Silently add a visibility layer to each proxy. The cost is minimal, since components do not store weightmap info until data is written to the layer
+	// Target layers are no longer auto generated during material compilation so this guarantees the visibility layer is always found
+	const FName VisibilityLayerName = (ALandscapeProxy::VisibilityLayer != nullptr) ? ALandscapeProxy::VisibilityLayer->GetLayerName() : FName();
+	if (!IsTemplate() && !VisibilityLayerName.IsNone() && !HasTargetLayer(VisibilityLayerName))
+	{
+		AddTargetLayer(VisibilityLayerName, FLandscapeTargetLayerSettings(), /*bPostEditChange =*/false);
+	}
 #endif // WITH_EDITOR
 }
 
@@ -5639,14 +5647,6 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 		}
 		bUpdated |= true;
 		SynchronizedProperties.Add(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, TargetLayers));
-	}
-
-	// Silently add a visibility layer to each proxy. The cost is minimal, since components do not store weightmap info until data is written to the layer
-	// Target layers are no longer auto generated during material compilation so this guarantees the visibility layer is always found
-	const FName VisibilityLayerName = (ALandscapeProxy::VisibilityLayer != nullptr) ? ALandscapeProxy::VisibilityLayer->GetLayerName() : FName();
-	if (!VisibilityLayerName.IsNone() && !HasTargetLayer(VisibilityLayerName))
-	{
-		AddTargetLayer(VisibilityLayerName, FLandscapeTargetLayerSettings(), /*bPostEditChange =*/false);
 	}
 
 	if (bUpdated)
