@@ -1904,6 +1904,18 @@ private:
 	/* Event receiver for when a menu in the menu stack is destroyed */
 	SLATE_API void OnMenuDestroyed(const TSharedRef<IMenu>& Menu);
 
+public:	
+	struct FNavigationResult
+	{
+		TSharedPtr<SWidget> DestinationWidget;
+		bool bAlwaysHandleNavigationAttempt = false;
+#if WITH_SLATE_DEBUGGING
+		ESlateDebuggingNavigationMethod NavigationMethod = ESlateDebuggingNavigationMethod::Unknown;
+#endif
+	};
+
+	SLATE_API FNavigationResult CalculateDestinationWidget(const FWidgetPath& NavigationSource, const FNavigationReply& NavigationReply, EUINavigation NavigationType, uint32 UserIndex, const FArrangedWidget& BoundaryWidget) const;
+
 private:
 	SLATE_API FSlateApplication();
 	SLATE_API void SetLastUserInteractionTime(const double InCurrentTime);	

@@ -3347,7 +3347,7 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 	uint32 PointerIndex = InMouseEvent != nullptr ? InMouseEvent->GetPointerIndex() : CursorPointerIndex;
 
 	TSharedRef<FSlateUser> SlateUser = GetOrCreateUser(UserIndex);
-	if (SlateUser->HasCapture(PointerIndex) && (TheReply.ShouldReleaseMouse() || bStartingDragDrop))
+ 	if (SlateUser->HasCapture(PointerIndex) && (TheReply.ShouldReleaseMouse() || bStartingDragDrop))
 	{
 		SlateUser->ReleaseCapture(PointerIndex);
 	}
@@ -6410,31 +6410,25 @@ EUINavigation FSlateApplication::NavigateFromWidget(const uint32 InUserIndex, TS
 	return EUINavigation::Invalid;
 }
 
-bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, const FNavigationEvent& NavigationEvent, const FNavigationReply& NavigationReply, const FArrangedWidget& BoundaryWidget)
+FSlateApplication::FNavigationResult FSlateApplication::CalculateDestinationWidget(const FWidgetPath& NavigationSource, const FNavigationReply& NavigationReply, EUINavigation NavigationType, uint32 UserIndex, const FArrangedWidget& BoundaryWidget) const
 {
-	if ( !NavigationSource.IsValid() )
+	if (!NavigationSource.IsValid())
 	{
-		return false;
+		return FNavigationResult();
 	}
 
-	TSharedPtr<SWidget> DestinationWidget = TSharedPtr<SWidget>();
-	bool bAlwaysHandleNavigationAttempt = false;
+	FNavigationResult Result;
 
-#if WITH_SLATE_DEBUGGING
-	ESlateDebuggingNavigationMethod NavigationMethod = ESlateDebuggingNavigationMethod::Unknown;
-#endif
-
-	EUINavigation NavigationType = NavigationEvent.GetNavigationType();
 	if ( NavigationReply.GetBoundaryRule() == EUINavigationRule::Explicit )
 	{
 		const SWidget* FocusRecipient = NavigationReply.GetFocusRecipient().Get();
 		if ( FocusRecipient && FocusRecipient->IsEnabled() && FocusRecipient->SupportsKeyboardFocus() )
 		{
-			DestinationWidget = NavigationReply.GetFocusRecipient();
-			bAlwaysHandleNavigationAttempt = true;
+			Result.DestinationWidget = NavigationReply.GetFocusRecipient();
+			Result.bAlwaysHandleNavigationAttempt = true;
 
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::Explicit;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::Explicit;
 #endif
 		}
 #if WITH_SLATE_DEBUGGING
@@ -6467,17 +6461,17 @@ bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, c
 			// Switch worlds for widgets in the current path 
 			FScopedSwitchWorldHack SwitchWorld(NavigationSource);
 
-			DestinationWidget = FocusDelegate.Execute(NavigationType);
-			bAlwaysHandleNavigationAttempt = true;
+			Result.DestinationWidget = FocusDelegate.Execute(NavigationType);
+			Result.bAlwaysHandleNavigationAttempt = true;
 
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::CustomDelegateBound;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::CustomDelegateBound;
 #endif
 		}
 		else
 		{
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::CustomDelegateUnbound;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::CustomDelegateUnbound;
 #endif
 		}
 	}
@@ -6490,12 +6484,14 @@ bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, c
 			FWeakWidgetPath WeakNavigationSource(NavigationSource);
 			FWidgetPath NewFocusedWidgetPath = WeakNavigationSource.ToNextFocusedPath(NavigationType, NavigationReply, BoundaryWidget);
 
+			checkf(NewFocusedWidgetPath.IsValid(), TEXT("This was assuming the `NewFocusedWidgetPath` is valid already"));
+
 			// Resolve the Widget Path
 			FArrangedWidget& NewFocusedArrangedWidget = NewFocusedWidgetPath.Widgets.Last();
-			DestinationWidget = NewFocusedArrangedWidget.Widget;
+			Result.DestinationWidget = NewFocusedArrangedWidget.Widget;
 
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::NextOrPrevious;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::NextOrPrevious;
 #endif
 		}
 		else
@@ -6506,21 +6502,35 @@ bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, c
 			// Switch worlds for widgets in the current path 
 			FScopedSwitchWorldHack SwitchWorld(NavigationSource);
 
-			DestinationWidget = NavigationSource.GetDeepestWindow()->GetHittestGrid().FindNextFocusableWidget(FocusedArrangedWidget, NavigationType, NavigationReply, BoundaryWidget, NavigationEvent.GetUserIndex());
+			Result.DestinationWidget = NavigationSource.GetDeepestWindow()->GetHittestGrid().FindNextFocusableWidget(FocusedArrangedWidget, NavigationType, NavigationReply, BoundaryWidget, UserIndex);
 
 #if WITH_SLATE_DEBUGGING
-			NavigationMethod = ESlateDebuggingNavigationMethod::HitTestGrid;
+			Result.NavigationMethod = ESlateDebuggingNavigationMethod::HitTestGrid;
 #endif
 		}
 	}
 
+	return Result;
+}
+
+bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, const FNavigationEvent& NavigationEvent, const FNavigationReply& NavigationReply, const FArrangedWidget& BoundaryWidget)
+{
+	if ( !NavigationSource.IsValid() )
+	{
+		return false;
+	}
+
+	const EUINavigation NavigationType = NavigationEvent.GetNavigationType();
+	const uint32 UserIndex = NavigationEvent.GetUserIndex();
+	const FNavigationResult DestinationResult = CalculateDestinationWidget(NavigationSource, NavigationReply, NavigationType, UserIndex, BoundaryWidget);
+
 #if WITH_SLATE_DEBUGGING
-	FSlateDebugging::BroadcastAttemptNavigation(NavigationEvent, NavigationReply, NavigationSource, DestinationWidget, NavigationMethod);
+	FSlateDebugging::BroadcastAttemptNavigation(NavigationEvent, NavigationReply, NavigationSource, DestinationResult.DestinationWidget, DestinationResult.NavigationMethod);
 #endif
 
-	FScopedNavigationTransition ScopedNavigationTransition(NavigationType, GetUser(NavigationEvent.GetUserIndex()));
+	FScopedNavigationTransition ScopedNavigationTransition(NavigationType, GetUser(UserIndex));
 
-	return ExecuteNavigation(NavigationSource, DestinationWidget, NavigationEvent.GetUserIndex(), bAlwaysHandleNavigationAttempt);
+	return ExecuteNavigation(NavigationSource, DestinationResult.DestinationWidget, NavigationEvent.GetUserIndex(), DestinationResult.bAlwaysHandleNavigationAttempt);
 }
 
 bool FSlateApplication::ExecuteNavigation(const FWidgetPath& NavigationSource, TSharedPtr<SWidget> DestinationWidget, const uint32 UserIndex, bool bAlwaysHandleNavigationAttempt)

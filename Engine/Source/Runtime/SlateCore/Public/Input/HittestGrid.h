@@ -14,6 +14,20 @@
 class FArrangedChildren;
 struct FNavigationMethod;
 
+#if WITH_SLATE_DEBUGGING
+namespace HittestGridDebuggingText
+{
+	extern SLATECORE_API const FText Valid;
+	extern SLATECORE_API const FText PreviousWidgetIsBetter;
+	extern SLATECORE_API const FText NotCompatibleWithUserIndex;
+	extern SLATECORE_API const FText DoesNotIntersect;
+	extern SLATECORE_API const FText NotADescendant;
+	extern SLATECORE_API const FText Disabled;
+	extern SLATECORE_API const FText ParentDisabled;
+	extern SLATECORE_API const FText DoesNotSuportKeyboardFocus;
+};
+#endif // WITH_SLATE_DEBUGGING
+
 class ICustomHitTestPath
 {
 public:

@@ -21,6 +21,10 @@
 #include "Types/InvisibleToWidgetReflectorMetaData.h"
 #include "Framework/Application/SlateApplication.h"
 
+#if WITH_SLATE_DEBUGGING
+#include "Navigation/SlateNavigationDebugger.h"
+#endif //WITH_SLATE_DEBUGGING
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SGameLayerManager)
 
 #ifndef UE_SLATE_WITH_GAMELAYER_CANVAS_VISIBILITY_COMMANDS
@@ -433,7 +437,12 @@ int32 SGameLayerManager::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 #endif
 
 	OutDrawElements.SetIsInGameLayer(true);
-	const int32 ResultLayer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	int32 ResultLayer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+#if WITH_SLATE_DEBUGGING
+	ResultLayer = FSlateNavigationDebugger::Get().Paint(OutDrawElements, ResultLayer);
+#endif
+
 	OutDrawElements.SetIsInGameLayer(false);
 	return ResultLayer;
 }
