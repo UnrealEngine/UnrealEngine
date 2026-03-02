@@ -164,7 +164,7 @@ struct FToonProfileStruct
  * Toon profile asset, can be specified at a material. 
  * Don't change at runtime. All properties in here are per material.
  */
-UCLASS(autoexpandcategories = ToonProfile, MinimalAPI)
+UCLASS(autoexpandcategories = ToonProfile, MinimalAPI, meta = (DevelopmentStatus = "Experimental"))
 class UToonProfile : public UObject
 {
 	GENERATED_UCLASS_BODY()

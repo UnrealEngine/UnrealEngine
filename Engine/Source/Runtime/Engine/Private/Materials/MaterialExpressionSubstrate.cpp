@@ -2531,7 +2531,7 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 
 void UMaterialExpressionSubstrateToonBSDF::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(TEXT("Substrate Toon BSDF"));
+	OutCaptions.Add(TEXT("Substrate Toon BSDF - EXPERIMENTAL"));
 }
 
 EMaterialValueType UMaterialExpressionSubstrateToonBSDF::GetOutputValueType(int32 OutputIndex)
