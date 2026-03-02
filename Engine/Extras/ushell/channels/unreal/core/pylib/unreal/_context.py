@@ -217,6 +217,10 @@ class _Target(object):
     def get_type(self) -> TargetType:
         return self._type
 
+    def exists(self) -> bool:
+        path = self._ufs_mount.get_dir() / "Source" / (self.get_name() + ".Target.cs")
+        return path.is_file()
+
     def is_project_target(self) -> bool:
         return isinstance(self._ufs_mount.get_node(), _Project)
 

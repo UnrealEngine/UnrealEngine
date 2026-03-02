@@ -393,6 +393,11 @@ def _build_channel(channel_name:str, channel_dir:Path, cleaner:"_Cleaner") -> di
                 _log.print(" ...failed");
         _log.unindent()
 
+    # Channel override name
+    if channel._name:
+        channel_name = channel._name
+        _log.print("Name override:", channel_name)
+
     # Tools
     tools_manifest = {}
     tools = [x for x in read_items_by_type(flow.describe.Tool)]
@@ -640,10 +645,51 @@ class _Sources(object):
 
 
 #-------------------------------------------------------------------------------
+def _get_sources_inline(add_func) -> None:
+    for item in Path(__file__).parents:
+        if item.name == "channels":
+            add_func(item)
+            break
+
+#-------------------------------------------------------------------------------
+def _get_sources_platform(add_func) -> None:
+    # !! todo !!
+
+    # for item in Path(__file__).parents:
+    #     if item.name == "Engine":
+    #         break
+    # else:
+    #     return
+
+    # platforms_dir = item / "Platforms"
+    # if not platforms_dir.is_dir():
+    #     return
+
+    # for item in (x for x in platforms_dir.iterdir() if x.is_dir()):
+    #     candidate = item / "Extras/ushell/channel"
+    #     if candidate.is_dir():
+    #         name = item.name.lower()
+    #         add_func(candidate.parent, f"$platform.{name}.")
+    pass
+
+#-------------------------------------------------------------------------------
+def _get_sources_user(add_func) -> None:
+    from_home = Path.home() / ".ushell/channels"
+    if from_home.is_dir():
+        add_func(from_home, "$home.")
+
+    if from_env := os.getenv("FLOW_CHANNELS_DIR"):
+        import shlex
+        for item in shlex.split(from_env):
+            item = Path(item).resolve()
+            if item.is_dir():
+                add_func(item, "$env.")
+
+#-------------------------------------------------------------------------------
 def _get_sources() -> _Sources:
     sources = _Sources()
 
-    def _add_source(source_dir:Path, group_name:str="") -> int:
+    def add_source(source_dir:Path, group_name:str="") -> int:
         count = 0
         for item in source_dir.glob("*"):
             if not item.is_dir():
@@ -654,25 +700,13 @@ def _get_sources() -> _Sources:
                 sources.add_source(group_name + item.name, candidate)
                 count += 1
             elif not group_name:
-                count += _add_source(item, item.name + ".")
+                count += add_source(item, item.name + ".")
 
         return count
 
-    for item in Path(__file__).parents:
-        if item.name == "channels":
-            _add_source(item)
-            break
-
-    from_home = Path.home() / ".ushell/channels"
-    if from_home.is_dir():
-        _add_source(from_home, "$home.")
-
-    if from_env := os.getenv("FLOW_CHANNELS_DIR"):
-        import shlex
-        for item in shlex.split(from_env):
-            item = Path(item).resolve()
-            if item.is_dir():
-                _add_source(item, "$env.")
+    _get_sources_inline(add_source)
+    _get_sources_platform(add_source)
+    _get_sources_user(add_source)
 
     return sources
 

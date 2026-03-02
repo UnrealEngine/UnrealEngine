@@ -26,19 +26,20 @@ def run_cmd(cmd, dryrun = False):
 class GetBuild(unrealcmd.Cmd):
     """ Download a build/artifact from UE Cloud Storage
 
-Unless otherwise specified it is downloaded to <projectdir>/Staged/<platform>.
+    Unless otherwise specified it is downloaded to <projectdir>/Staged/<platform>.
 
-If your search only matches one build that build is downloaded for you, to add filtering you can use --match as follows:
-    * --match 8v93f39cvn3           - If you know the build id:
-    * --match 1337                  - To search for the build closest to a changelist
-    * --match job=v99f3;step=39f983 - For advanced searching you can specify key values
+    If your search only matches one build that build is downloaded for you, to
+    add filtering you can use --match as follows:
 
-If you find multiple builds that match you will be given the option to pick one, were the * indicates the build closest to your current commit."""
+        * --match 8v93f39cvn3        - A known build id.
+        * --match 1337               - Searches for the build closest to a changelist
+        * --match job=v99f;step=39f9 - Advanced searching by specify key values
 
-    buildtype           = unrealcmd.Arg(str, "The type of build to download. Usually packaged or staged builds.")
-    platforms           = unrealcmd.Arg([str], "The platform(s) you want to download from a build")
+    If you find multiple builds that match you will be given the option to pick
+    one, were the * indicates the build closest to your current commit."""
+
+    actions             = unrealcmd.Arg([str], "The platforms and build types to download data for")
     runargs             = unrealcmd.Arg([str], "Additional arguments to pass to the process being launched")
-
     project             = unrealcmd.Opt("", "The project you want to download a build for. Defaults to the current project in ushell.")
     branch              = unrealcmd.Opt("", "Branch/Stream to fetch data for, defaults to current p4 stream. Accepts a p4 depot path like //UE5/Main or its converted form ue5-main")
     namespace           = unrealcmd.Opt("", "The namespace to use overriding what is defined in engine ini")
@@ -46,17 +47,36 @@ If you find multiple builds that match you will be given the option to pick one,
     clean               = unrealcmd.Opt(False, "Ignore any previously downloaded data and fetch it all again")
     verbose             = unrealcmd.Opt(False, "Enable verbose logging output")
     preflight           = unrealcmd.Opt(False, "If set, shows preflights")
-    wildcard            = unrealcmd.Opt("", "Windows style wildcard (using * and ?) to match file paths to include")
+    wildcard            = unrealcmd.Opt("", "Windows style wildcard (using * and ?) to match file paths to include (';' separated)")
     sync                = unrealcmd.Opt(False, "Use P4 to sync to the specified changelist.")
     buildgroup          = unrealcmd.Opt("", "The build group to filter, this is frequently globally unique and thus allows you to uniquely specify a build without any other options")
     config              = unrealcmd.Opt("", "The Configuration to filter")
-
+    nobins              = unrealcmd.Opt(False, "Add an exclusion for executable files (exe/dll/pdb/etc...)")
     dest                = unrealcmd.Opt("", "The directory to download the build to. Local contents will be overwritten. Defaults to `<projectdir>/Saved/<StagedBuilds/PackagedBuilds>/<platform>`")
     match               = unrealcmd.Opt("", "Either a build id (hexadecimal string), a changelist (number) or a key value separate list of key=values you want to find a build for. e.g. changelist=1337;job=foo")
+
+    _build_types = ("staged", "packaged")
+
+    def complete_actions(self, prefix):
+        for platform in unrealcmd.Cmd.complete_platform(self, prefix):
+            yield platform
+            if self.is_server_platform(platform):
+                yield platform + "-server"
+        yield from self._build_types
+        yield from self.complete_config
+
+    def complete_dest(self, prefix):
+        prefix = prefix or "."
+        for item in os.scandir(prefix):
+            if item.is_dir():
+                yield item.name + "/"
+
+    complete_config = ("development", "test", "shipping")
 
     def __init__(self):
         setattr(type(self), "exclude-wildcard", unrealcmd.Opt("", "Windows style wildcard (using * and ?) to match file paths to exclude. Applied after --wildcard include filter"))
         super().__init__()
+        self._query = {}
 
     def lookup_service_name(self):
         config = self.get_unreal_context().get_config()
@@ -114,24 +134,9 @@ If you find multiple builds that match you will be given the option to pick one,
 
         return str(bin_path)
 
-    def complete_buildtype(self, prefix):
-        return ["packaged", "staged"]
-
     def is_server_platform(self, platform):
         server_platforms = ("win64", "windows", "linux", "mac")
         return platform in server_platforms
-
-    def complete_platforms(self, prefix):
-        for platform in unrealcmd.Cmd.complete_platform(self, prefix):
-            yield platform
-            if self.is_server_platform(platform):
-                yield platform + "-server"
-
-    def complete_dest(self, prefix):
-        prefix = prefix or "."
-        for item in os.scandir(prefix):
-            if item.is_dir():
-                yield item.name + "/"
 
     def convert_platform(self, platform):
         # strip suffix to map platform name separately
@@ -195,6 +200,15 @@ If you find multiple builds that match you will be given the option to pick one,
             return build_id_arg
         return None
 
+    def add_query_eq(self, key, value):
+        self._query[key] = {"$eq": value}
+
+    def add_query_neq(self, key, value):
+        self._query[key] = {"$neq": value}
+
+    def add_query_in(self, key, value):
+        self._query[key] = {"$in": value}
+
     def build_query(self, search_request, build_type, branch, platforms, preflight, buildgroup, config):
         search_changelist = None
         if search_request.isnumeric():
@@ -206,38 +220,32 @@ If you find multiple builds that match you will be given the option to pick one,
         if build_id:
             search_request = "" # special case handling the build_id filtering
 
-        query = {}
-
+        # Parse match string into query filters
         for statement in search_request.split(";"):
             if statement.find("!=") != -1:
-                k, v = statement.split("!=")
-                query[k] = {"$neq": v}
+                k, v = statement.split("!=", 1)
+                self.add_query_neq(k, v)
+            elif statement.find("~=") != -1:
+                k, v = statement.split("~=", 1)
+                self.add_query_in(k, v.split(","))
             elif statement.find("=") != -1:
-                k, v = statement.split("=")
-                query[k] = {"$eq": v}
+                k, v = statement.split("=", 1)
+                self.add_query_eq(k, v)
 
-        if search_changelist:
-            query["commit"] = {"$eq": int(search_changelist)}
+        if search_changelist:   self.add_query_eq("commit", int(search_changelist))
+        if build_id:            self.add_query_eq("buildid", str(build_id))
+        if build_type:          self.add_query_eq("type", str(build_type))
+        if buildgroup:          self.add_query_eq("buildgroup", str(buildgroup))
+        if config:              self.add_query_eq("configuration", str(config))
 
-        if build_id:
-            query["buildId"] = {"$eq": str(build_id)}
-
-        if build_type:
-            query["type"] = {"$eq": str(build_type)}
-
-        if buildgroup:
-            query["buildgroup"] = {"$eq": str(buildgroup)}
-
-        if config:
-            query["Configuration"] = {"$eq": str(config)}
-
-        # ignore the defaulted branch filtering when specifying build group as that uniquely identifies the branch anyway
-        # this allows us to download a build from any branch if you know its build group
+        # ignore the defaulted branch filtering when specifying build group as
+        # that uniquely identifies the branch anyway this allows us to download
+        # a build from any branch if you know its build group
         if branch and not buildgroup:
-            query["branch"] = {"$eq": str(branch.lower())}
+            self.add_query_eq("branch", str(branch.lower()))
 
         if not preflight:
-            query["ispreflight"] = {"$eq": "false"}
+            self.add_query_eq("ispreflight", "false")
 
         if platforms:
             platform_filters = []
@@ -252,9 +260,7 @@ If you find multiple builds that match you will be given the option to pick one,
                 if not p.endswith("-server") and self.is_server_platform(p):
                     platform_filters.append(f"{p}-server")
 
-            query["platform"] =  {"$in": platform_filters}
-
-        return query
+            self.add_query_in("platform", platform_filters)
 
     def search_build(self, host, override_host, namespace, request):
         # Run a search against the api to find builds that matches the request
@@ -288,7 +294,7 @@ If you find multiple builds that match you will be given the option to pick one,
             "buildgroup" : r["metadata"].get("buildgroup", ""),
             "commit": r["metadata"].get("commit", ""),
             "hordetemplate" : r["metadata"].get("hordetemplateid", ""),
-            "config": r["metadata"].get("Configuration", "")
+            "config": r["metadata"].get("Configuration", "All")
         } for r in results]
 
     def _show_select_build_prompt(self, branch_cl, builds):
@@ -373,13 +379,24 @@ If you find multiple builds that match you will be given the option to pick one,
 
         return result
 
+    def preprocess_actions(self):
+        self.args.buildtype = next((x for x in self.args.actions if x in self._build_types), "staged")
+        self.args.platforms = [x for x in self.args.actions if x not in self._build_types]
+        if not self.args.config:
+            self.args.config = next((x for x in self.args.actions if x in self.complete_config), "")
+
+    @unrealcmd.Cmd.summarise
     def main(self):
+        self.preprocess_actions()
+
         ue_context = self.get_unreal_context()
         project = self.args.project
         project_path = None
         if not project:
-            project = ue_context.get_project().get_name()
-            project_path = os.path.dirname(ue_context.get_project().get_path())
+            if not (project := ue_context.get_project()):
+                raise EnvironmentError("There is no active project set")
+            project_path = project.get_dir()
+            project = project.get_name()
 
         if len(self.args.platforms) == 0:
             self.print_error("You need to select at least one platform")
@@ -400,6 +417,18 @@ If you find multiple builds that match you will be given the option to pick one,
         else:
             namespace = self.lookup_namespace()
 
+        self.args.excludes = getattr(self.args, "exclude-wildcard", "")
+
+        for name in ("wildcard", "excludes"):
+            if "," in getattr(self.args, name):
+                parts = getattr(self.args, name).split(",")
+                setattr(self.args, name, ";".join(parts))
+
+        if self.args.nobins:
+            parts = self.args.excludes.split(";")
+            parts = (*parts, "*.exe", "*.dll", "*.self", "*.nss", "*.pdb", "*.map")
+            self.args.excludes = ";".join(parts)
+
         host = None
         override_host = None
         if self.args.host:
@@ -418,11 +447,11 @@ If you find multiple builds that match you will be given the option to pick one,
         builds_to_download = []
         found_builds = {}
 
-        query = self.build_query(self.args.match, build_type, branch, platforms_to_download, self.args.preflight, self.args.buildgroup, self.args.config)
+        self.build_query(self.args.match, build_type, branch, platforms_to_download, self.args.preflight, self.args.buildgroup, self.args.config)
         bucket_regex = f"{project}.{build_type}.*".lower()
         request = {
             "bucketRegex": bucket_regex,
-            "query": query
+            "query": self._query
         }
 
         builds = self.search_build(host, override_host, namespace, request)
@@ -490,7 +519,7 @@ If you find multiple builds that match you will be given the option to pick one,
                 "--local-path=" + build_dest,
                 "--build-id=" + build_id,
                 f"--wildcard={self.args.wildcard}" if self.args.wildcard else "",
-                "--exclude-wildcard=" + getattr(self.args, "exclude-wildcard", "")
+                "--exclude-wildcard=" + self.args.excludes
             )
 
             result |= self.run_zen(args)

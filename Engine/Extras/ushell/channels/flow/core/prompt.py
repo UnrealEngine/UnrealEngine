@@ -2,6 +2,7 @@
 
 import os
 import flow.cmd
+from pathlib import Path
 
 #-------------------------------------------------------------------------------
 class Prompt(flow.cmd.Cmd):
@@ -29,6 +30,15 @@ class Prompt(flow.cmd.Cmd):
             print(key, "=", value)
 
     def prompt(self, context):
-        cwd = os.getcwd()
+        try:
+            home = str(Path.home() if os.name != "nt" else "*")
+        except RuntimeError:
+            home = ""
+
+        cwd = Path(".").absolute()
+        cwd = str(cwd)
+        if cwd.startswith(home):
+            cwd = cwd.replace(home, "~");
+
         context.FLOW_CWD = cwd
         context.CWD = cwd

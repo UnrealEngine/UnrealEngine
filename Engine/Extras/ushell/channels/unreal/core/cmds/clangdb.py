@@ -40,6 +40,7 @@ class ClangDb(unrealcmd.Cmd):
     keepgenfiles        = unrealcmd.Opt(False, "Add compile commands for UHT generated files (cache build time will increase)")
     keepplatformcode    = unrealcmd.Opt(False, "Add compile commands for Platforms files (cache build time will increase)")
     keepthirdpartycode  = unrealcmd.Opt(False, "Add compile commands for ThirdParty files (cache build time will increase)")
+    noallmodules = unrealcmd.Opt(False, "Do not add the -AllModules argument when running UnrealBuildTool")
 
     @unrealcmd.Cmd.summarise
     def _run_ubt(self, target, platform, ubt_args):
@@ -100,7 +101,6 @@ class ClangDb(unrealcmd.Cmd):
             excluded.append(".../ThirdParty/")
 
         ubt_args = (
-            "-allmodules",
             "-Mode=GenerateClangDatabase",
             f"-Exclude={";".join(excluded)}" if excluded else "",
             *self.args.ubtargs,
@@ -111,6 +111,9 @@ class ClangDb(unrealcmd.Cmd):
             if project := ue_context.get_project():
                 db_dir = project.get_dir()
                 ubt_args = ("-OutputDir=" + str(db_dir), *ubt_args)
+
+        if not self.args.noallmodules:
+            ubt_args = (*ubt_args, "-allmodules")
 
         if target.is_project_target() or self.args.projected:
             if project := ue_context.get_project():

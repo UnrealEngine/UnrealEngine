@@ -242,6 +242,8 @@ class Cmd(object):
             else:
                 # "Not" because only bool-type ops can have no parameter, and an
                 # _Opt(False, "desc") has a default of False but is True if parsed
+                if value is not None:
+                    raise SyntaxError(opt_name)
                 value = not opt.get_default()
 
             result[opt_name] = (opt.cast_value(value), False)
@@ -403,6 +405,9 @@ class Cmd(object):
         except ValueError as e:
             arg = " ".join(e.args[0])
             on_error(f"Unknown argument(s) '{arg}'")
+        except SyntaxError as e:
+            arg, = e.args
+            on_error(f"No value expectect for option '{e.args}'")
         except TypeError as e:
             argopt, value = e.args
             out_type = argopt.get_type().__name__

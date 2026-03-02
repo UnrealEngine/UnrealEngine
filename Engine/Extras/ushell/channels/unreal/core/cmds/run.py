@@ -258,6 +258,15 @@ class _Runtime(_RunCmd, _Attachable):
         cook_form = platform.get_cook_form(target_type.name.lower())
         stage_dir = project.get_dir() / f"Saved/StagedBuilds/{cook_form}"
 
+        # Detect the user doing -basedir= things themselves.
+        user_basedir = (x for x in self.args.runargs if x.startswith("-basedir="))
+        user_basedir = next(user_basedir, None)
+        if user_basedir:
+            if self.args.datadir:
+                self.print_warning("Ignoring --datadir as it conflicts with -basedir=")
+                self.args.datadir = ""
+            stage_dir = Path(user_basedir[9:]).absolute().parent.parent.parent
+
         # Allow the user to override the data directory used.
         if self.args.datadir:
             if self.args.cooked:
@@ -272,12 +281,11 @@ class _Runtime(_RunCmd, _Attachable):
             if not (stage_dir / "Engine").is_dir():
                 self.print_warning(f"An Engine/ directory is expected in '{stage_dir}'")
 
-
+        # Find the file in a manner that maintains case.
+        #
         # I probably shouldn't do this, but some platforms need this file to be
         # able to run with data served from the host PC. But I want to be explicit
         # and clear what command line arguments are given
-
-        # Find the file in a manner that maintains case.
         cmdline_txt = None
         maybe_names = (
             "UECommandLine.txt",
@@ -316,6 +324,11 @@ class _Runtime(_RunCmd, _Attachable):
             if platform.get_name() != unreal.Platform.get_host():
                 raise ValueError(f"The '--cooked' option may only be used when launching on {unreal.Platform.get_host()}")
 
+        # Stick with directories the user asked for.
+        if user_basedir:
+            print(stage_dir)
+            stage_dir = None
+
         # Validate data directories
         if stage_dir:
             if not stage_dir.is_dir():
@@ -324,7 +337,7 @@ class _Runtime(_RunCmd, _Attachable):
 
             if not stage_dir.is_dir():
                 raise EnvironmentError(f"No staged data found for '{cook_form}'")
-        else:
+        elif not user_basedir:
             cook_dir = project.get_dir() / f"Saved/Cooked/{cook_form}/"
             if not cook_dir.is_dir():
                 sandboxed = next((x for x in self.args.runargs if "-sandbox=" in x), None)
@@ -356,7 +369,7 @@ class _Runtime(_RunCmd, _Attachable):
         )
 
         if not self.args.cooked:
-            projectstore_marker = stage_dir / "ue.projectstore"
+            projectstore_marker = (stage_dir / "ue.projectstore") if stage_dir else Path()
             if not projectstore_marker.is_file():
                 args = (*args, "-pak")
 

@@ -11,6 +11,19 @@
 #include <dte.h>
 #include <dte80.h>
 
+#include <winternl.h>
+
+//------------------------------------------------------------------------------
+struct Handle
+{
+            Handle(HANDLE handle)   { _handle = handle; }
+            ~Handle()               { if (_handle != nullptr || _handle != INVALID_HANDLE_VALUE) CloseHandle(_handle); }
+            operator HANDLE () const{ return _handle; }
+    HANDLE  _handle = nullptr;
+};
+
+
+
 //------------------------------------------------------------------------------
 template <typename T>
 class ComPtr
@@ -671,6 +684,45 @@ static PyObject* run_to_int3(PyObject* self, PyObject** args, Py_ssize_t nargs)
     Py_RETURN_TRUE;
 }
 
+//------------------------------------------------------------------------------
+static PyObject* get_proc_cwd(PyObject* self, PyObject** args, Py_ssize_t nargs)
+{
+    if (nargs != 1 || !PyLong_Check(args[0]))
+        Py_RETURN_NONE;
+
+    unsigned int pid = PyLong_AsLong(args[0]);
+    Handle proc = OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_VM_READ, FALSE, pid);
+
+    PROCESS_BASIC_INFORMATION pbi;
+    NtQueryInformationProcess(proc, ProcessBasicInformation, &pbi, sizeof(pbi), nullptr);
+
+    auto read_mem = [&] (auto addr, auto* out, int length=-1)
+    {
+        length = (length < 0) ? sizeof(*out) : length;
+        return (ReadProcessMemory(proc, (void*)addr, out, length, nullptr) != FALSE);
+    };
+
+    uintptr_t upp_address;
+    read_mem(uintptr_t(pbi.PebBaseAddress) + 0x20, &upp_address);
+
+    UNICODE_STRING cwd_str;
+    if (!read_mem(upp_address + 0x38, &cwd_str))
+        Py_RETURN_NONE;
+
+    enum { MaxSize = 512 };
+    char buf[MaxSize];
+    int length = cwd_str.Length;
+    if (length > MaxSize)
+        length = MaxSize;
+    if (!read_mem(cwd_str.Buffer, buf, length))
+        Py_RETURN_NONE;
+
+    auto* cwd = (wchar_t*)buf;
+    length = length / sizeof(wchar_t);
+    length -= (cwd[length - 1] == '\\');
+    return PyUnicode_FromWideChar(cwd, length);
+}
+
 
 
 //------------------------------------------------------------------------------
@@ -678,6 +730,7 @@ static PyMethodDef dte_module_methods[] = {
     { "suspend_process", PyCFunction(suspend_process), METH_FASTCALL, "Suspend a process by PID"},
     { "resume_process",  PyCFunction(resume_process),  METH_FASTCALL, "Resume a process by PID"},
     { "run_to_int3",     PyCFunction(run_to_int3),     METH_FASTCALL, "Run until NT's implicit int3s then suspends"},
+    { "get_proc_cwd",    PyCFunction(get_proc_cwd),    METH_FASTCALL, "Returns CWD of a process by ID"},
     {},
 };
 

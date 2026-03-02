@@ -30,11 +30,11 @@ if not "%2"=="debug" (
     set _link=/debug
 )
 
-set _cl="/I%vssdk%." "/I%pysdk%/include" /nologo /Zl /Zi /EHs-c- /GS- /c %_cl%
+set _cl="/I%vssdk%." "/I%pysdk%/include" /nologo /Zl /Zi /EHs-c- /FC /GS- /c %_cl%
 set _link=%_link% /nologo /dll /machine:x64^
     /nodefaultlib /align:16^
     /incremental:no /opt:ref,icf^
-    "/libpath:%pysdk%/libs" python3.lib ole32.lib oleaut32.lib kernel32.lib user32.lib
+    "/libpath:%pysdk%/libs" python3.lib ole32.lib oleaut32.lib kernel32.lib user32.lib ntdll.lib
 
 mkdir 1>nul 2>nul _build
 cd _build
