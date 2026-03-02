@@ -64,7 +64,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	PlaybackRangeEndColor = FLinearColor(0.5f, 0.01f, 0.01f, 1.0f);
 	MarkedFrameColor = FLinearColor(0.f, 1.f, 1.f, 0.4f);
 	SectionColorAlpha = 1.0f;
-	bDrawHorizontalTrackSeparatorLines = true;
+	bDrawHorizontalTrackSeparatorLines = false;
 	bCleanPlaybackMode = true;
 	bActivateRealtimeViewports = true;
 	bEvaluateSubSequencesInIsolation = false;
