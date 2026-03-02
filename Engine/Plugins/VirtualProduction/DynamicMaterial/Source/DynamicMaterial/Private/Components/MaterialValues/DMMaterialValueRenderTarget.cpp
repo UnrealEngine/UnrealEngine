@@ -200,16 +200,16 @@ FText UDMMaterialValueRenderTarget::GetComponentDescription() const
 TSharedPtr<FJsonValue> UDMMaterialValueRenderTarget::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize({
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, TextureSize), FDMJsonUtils::Serialize(TextureSize)},
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, TextureFormat), FDMJsonUtils::Serialize<ETextureRenderTargetFormat>(TextureFormat)},
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, ClearColor), FDMJsonUtils::Serialize(ClearColor)},
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Renderer), FDMJsonUtils::Serialize(Renderer.Get())}
+		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, TextureSize)), FDMJsonUtils::Serialize(TextureSize)},
+		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, TextureFormat)), FDMJsonUtils::Serialize<ETextureRenderTargetFormat>(TextureFormat)},
+		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, ClearColor)), FDMJsonUtils::Serialize(ClearColor)},
+		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Renderer)), FDMJsonUtils::Serialize(Renderer.Get())}
 	});
 }
 
 bool UDMMaterialValueRenderTarget::JsonDeserialize(const TSharedPtr<FJsonValue>& InJsonValue)
 {
-	TMap<FString, TSharedPtr<FJsonValue>> Data;
+	TMap<UE::FSharedString, TSharedPtr<FJsonValue>> Data;
 
 	if (!FDMJsonUtils::Deserialize(InJsonValue, Data))
 	{
@@ -218,7 +218,7 @@ bool UDMMaterialValueRenderTarget::JsonDeserialize(const TSharedPtr<FJsonValue>&
 
 	bool bSuccess = false;
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, TextureSize)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, TextureSize))))
 	{
 		FIntPoint TextureSizeJson = FIntPoint::ZeroValue;
 
@@ -230,7 +230,7 @@ bool UDMMaterialValueRenderTarget::JsonDeserialize(const TSharedPtr<FJsonValue>&
 		}
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, TextureFormat)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, TextureFormat))))
 	{
 		ETextureRenderTargetFormat TextureFormatJson = RTF_RGBA16f;
 
@@ -242,7 +242,7 @@ bool UDMMaterialValueRenderTarget::JsonDeserialize(const TSharedPtr<FJsonValue>&
 		}
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonClearColor = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, ClearColor)))
+	if (const TSharedPtr<FJsonValue>* JsonClearColor = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, ClearColor))))
 	{
 		FLinearColor ClearColorJson = FLinearColor::Black;
 
@@ -254,7 +254,7 @@ bool UDMMaterialValueRenderTarget::JsonDeserialize(const TSharedPtr<FJsonValue>&
 		}
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonRenderer = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Renderer)))
+	if (const TSharedPtr<FJsonValue>* JsonRenderer = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Renderer))))
 	{
 		UDMRenderTargetRenderer* RendererJson;
 

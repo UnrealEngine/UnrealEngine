@@ -512,7 +512,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 			MountArgs.GetValue().HostGroup = HostGroup.ConsumeValueOrDie(); 
 			MountArgs.GetValue().TocRelativeUrl = Config.TocPath;
 
-			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(FStringView(TEXT("AllContent")));
+			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(UE::FSharedString(TEXT("AllContent")));
 			InstallArgs.Emplace();
 			InstallArgs->MountId = MountArgs.GetValue().MountId;
 			InstallArgs->ContentHandle = ContentHandle;

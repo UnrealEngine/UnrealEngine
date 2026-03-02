@@ -62,7 +62,7 @@ void FInteractiveToolPresetDefinition::LoadStoredPropertyData(TArray<UObject*>& 
 				{
 					FString FieldName;
 					Prop->GetName(FieldName);
-					TSharedPtr<FJsonValue>* JsonField = PropertyJsonObject->Values.Find(FieldName);
+					TSharedPtr<FJsonValue>* JsonField = PropertyJsonObject->Values.Find(UE::FSharedString(FieldName));
 					if (JsonField)
 					{
 						if (FJsonObjectConverter::JsonValueToUProperty(*JsonField, Prop, Prop->ContainerPtrToValuePtr<void>(PropertySet)))

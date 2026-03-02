@@ -144,15 +144,15 @@ void FAuthTokenGoogle::AddAuthAttributes(const TSharedPtr<FJsonObject>& JsonUser
 		{
 			if (It.Value()->Type == EJson::String)
 			{
-				AuthData.Add(It.Key(), It.Value()->AsString());
+				AuthData.Add(FString(It.Key()), It.Value()->AsString());
 			}
 			else if (It.Value()->Type == EJson::Boolean)
 			{
-				AuthData.Add(It.Key(), It.Value()->AsBool() ? TEXT("true") : TEXT("false"));
+				AuthData.Add(FString(It.Key()), It.Value()->AsBool() ? TEXT("true") : TEXT("false"));
 			}
 			else if (It.Value()->Type == EJson::Number)
 			{
-				AuthData.Add(It.Key(), FString::Printf(TEXT("%f"), (double)It.Value()->AsNumber()));
+				AuthData.Add(FString(It.Key()), FString::Printf(TEXT("%f"), (double)It.Value()->AsNumber()));
 			}
 		}
 	}

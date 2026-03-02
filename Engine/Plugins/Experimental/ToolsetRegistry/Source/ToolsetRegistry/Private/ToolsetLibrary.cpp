@@ -69,7 +69,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	{
 		AllPropertiesSet = true;
 		const UClass* ObjectClass = Object->GetClass();
-		TSet<FString> Keys;
+		TSet<UE::FSharedString> Keys;
 		PropertyData->Values.GetKeys(Keys);
 		for (const auto& Key : Keys)
 		{

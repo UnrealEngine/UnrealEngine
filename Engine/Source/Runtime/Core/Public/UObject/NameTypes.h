@@ -336,6 +336,9 @@ public:
 	/** Copy name to a dynamically allocated FString. */
 	CORE_API FString GetPlainNameString() const;
 
+	/** Get name without number part as a dynamically allocated shared string */
+	[[nodiscard]] CORE_API UE::FSharedString GetPlainNameSharedString() const;
+
 	/** Copy name to a dynamically allocated FString. */
 	CORE_API FUtf8String GetPlainNameUtf8String() const;
 
@@ -661,6 +664,9 @@ public:
 
 	/** Convert name without number part into TCHAR buffer and returns string length. Doesn't allocate. */
 	CORE_API uint32 GetPlainNameString(TCHAR(&OutName)[NAME_SIZE]) const;
+
+	/** Get name without number part as a dynamically allocated shared string */
+	[[nodiscard]] CORE_API UE::FSharedString GetPlainNameSharedString() const;
 
 	/** Copy ANSI name without number part. Must *only* be used for ANSI FNames. Doesn't allocate. */
 	CORE_API void GetPlainANSIString(ANSICHAR(&AnsiName)[NAME_SIZE]) const;

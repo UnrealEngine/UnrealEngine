@@ -16,21 +16,22 @@
 
 #define LOCTEXT_NAMESPACE "DataLinkJsonEditorUtils"
 
-UE::DataLinkJsonEditor::FStructKey::FStructKey(FStructGenerator& InStructGenerator, const TMap<FString, TSharedPtr<FJsonValue>>& InJsonEntries)
+UE::DataLinkJsonEditor::FStructKey::FStructKey(FStructGenerator& InStructGenerator, const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& InJsonEntries)
 {
 	Hash = 0;
 	JsonTypeMap.Reserve(InJsonEntries.Num());
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonEntry : InJsonEntries)
+	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonEntry : InJsonEntries)
 	{
 		FEdGraphPinType Type;
-		if (InStructGenerator.FromJsonValue(JsonEntry.Value, Type, JsonEntry.Key))
+		FString Key(JsonEntry.Key);
+		if (InStructGenerator.FromJsonValue(JsonEntry.Value, Type, Key))
 		{
-			Hash = HashCombine(Hash, GetTypeHash(JsonEntry.Key));
+			Hash = HashCombine(Hash, GetTypeHash(Key));
 			Hash = HashCombine(Hash, GetTypeHash(Type.PinCategory));
 			Hash = HashCombine(Hash, GetTypeHash(Type.PinSubCategoryObject));
 			Hash = HashCombine(Hash, GetTypeHash(Type.ContainerType));
 
-			JsonTypeMap.Add(JsonEntry.Key, Type);
+			JsonTypeMap.Add(Key, Type);
 		}
 	}
 }

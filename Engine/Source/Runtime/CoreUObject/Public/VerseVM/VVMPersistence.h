@@ -13,7 +13,7 @@ class FJsonObject;
 
 namespace Verse
 {
-COREUOBJECT_API TOptional<TMap<FString, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject);
+COREUOBJECT_API TOptional<TMap<UE::FSharedString, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject);
 
 template <typename TShortName>
 FString ShortNameToFieldName(TShortName&& ShortName)

@@ -344,7 +344,7 @@ private:
 void FIoStoreDDCGetRequestDispatcher::EnqueueGetRequest(FIoStoreWriteQueueEntry* Entry)
 {
 	UE::DerivedData::FCacheGetValueRequest& Request = RequestQueue.EnqueueRequest(Entry->Request->GetSourceBufferSizeEstimate());
-	Request.Name = *Entry->Options.FileName;
+	Request.Name = Entry->Options.FileName;
 	Request.Key = Entry->DDCKey;
 	Request.Policy = IoStoreDDCPolicy;
 	Request.UserData = reinterpret_cast<uint64>(Entry);
@@ -396,7 +396,7 @@ void FIoStoreDDCPutRequestDispatcher::EnqueuePutRequest(FIoStoreWriteQueueEntry*
 		ECompressedBufferCompressionLevel::None);
 
 	UE::DerivedData::FCachePutValueRequest& Request = RequestQueue.EnqueueRequest(Entry->CompressedSize);
-	Request.Name = *Entry->Options.FileName;
+	Request.Name = Entry->Options.FileName;
 	Request.Key = Entry->DDCKey;
 	Request.Policy = IoStoreDDCPolicy;
 	Request.Value = UE::DerivedData::FValue(MoveTemp(CompressedBuffer));

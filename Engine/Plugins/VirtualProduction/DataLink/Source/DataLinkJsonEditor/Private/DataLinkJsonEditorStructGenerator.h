@@ -19,7 +19,7 @@ class FStructGenerator;
 /** Identifies a map of Name to Json Value to identify a struct that can be re-used */
 struct FStructKey
 {
-	explicit FStructKey(FStructGenerator& InStructGenerator, const TMap<FString, TSharedPtr<FJsonValue>>& InJsonEntries);
+	explicit FStructKey(FStructGenerator& InStructGenerator, const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& InJsonEntries);
 
 	bool operator==(const FStructKey& InOther) const
 	{

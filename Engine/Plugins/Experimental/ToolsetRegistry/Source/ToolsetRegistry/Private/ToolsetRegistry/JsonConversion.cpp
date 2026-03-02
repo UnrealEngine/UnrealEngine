@@ -39,7 +39,7 @@ namespace UE::ToolsetRegistry::Internal
 		TSharedPtr<FJsonValue> ReturnJsonValue;
 		if (!JsonString.IsEmpty())
 		{
-			static const FString Key = TEXT("__key");
+			static const UE::FSharedString Key = TEXT("__key");
 			TSharedPtr<FJsonObject> JsonObject =
 				JsonStringToJsonObject(
 					FString::Printf(TEXT(R"json({"%s": %s})json"), *Key, *JsonString));

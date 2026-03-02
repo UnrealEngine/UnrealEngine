@@ -199,7 +199,7 @@ namespace UE::Json
 		if(InJsonValue->TryGetObject(JsonObject))
 		{
 			OutValues.Reserve(JsonObject->Get()->Values.Num());
-			for(TPair<FString, TSharedPtr<FJsonValue, ESPMode::ThreadSafe>>& FieldValuePair : JsonObject->Get()->Values)
+			for(TPair<UE::FSharedString, TSharedPtr<FJsonValue, ESPMode::ThreadSafe>>& FieldValuePair : JsonObject->Get()->Values)
 			{
 				ValueType& ItemValue = OutValues.Emplace(MoveTemp(FieldValuePair.Key));
 				TryGet(FieldValuePair.Value, ItemValue);

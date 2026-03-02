@@ -321,7 +321,7 @@ TSharedPtr<FJsonObject> FReviewComment::ToJsonObject() const
 	SET_JSON_FIELD(Result, *this, Body);
 	SET_JSON_FIELD(Result, *this, Context);
 	// don't include context if it doesn't have any fields
-	const TMap<FString, TSharedPtr<FJsonValue>>& ContextValues = Result->GetObjectField(TEXT("Context"))->Values;
+	const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& ContextValues = Result->GetObjectField(TEXT("Context"))->Values;
 	if (ContextValues.IsEmpty())
 	{
 		Result->RemoveField(TEXT("Context"));

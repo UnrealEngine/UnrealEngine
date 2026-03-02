@@ -36,9 +36,9 @@ void FJsonWebToken::DumpJsonObject(const FJsonObject& InJsonObject)
 
 	UE_LOG(LogJwt, VeryVerbose, TEXT("size=%d, fields:"), InJsonObject.Values.Num());
 
-	for (const TMap<FString, TSharedPtr<FJsonValue>>::ElementType& Pair : InJsonObject.Values)
+	for (const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>::ElementType& Pair : InJsonObject.Values)
 	{
-		const FString& Name = Pair.Key;
+		const UE::FSharedString& Name = Pair.Key;
 		const TSharedPtr<FJsonValue>& Value = Pair.Value;
 
 		if (!Value)

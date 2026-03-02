@@ -221,9 +221,9 @@ bool UJsonBlueprintFunctionLibrary::HasField(const FJsonObjectWrapper& JsonObjec
 bool UJsonBlueprintFunctionLibrary::GetFieldNames(const FJsonObjectWrapper& JsonObject, TArray<FString>& FieldNames)
 {
 	FieldNames.Reserve(JsonObject.JsonObject->Values.Num());
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : JsonObject.JsonObject->Values)
+	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Field : JsonObject.JsonObject->Values)
 	{
-		FieldNames.Add(Field.Key);
+		FieldNames.Add(FString(Field.Key));
 	}
 
 	return true;

@@ -160,7 +160,7 @@ static void ApplyABTestDiffs(const FString& ResourceDiffPayload)
 				continue;
 			}
 			TSharedPtr<FJsonObject> TestDiff = TestObj->GetObjectField(TEXT("diff"));
-			for (TMap<FString, TSharedPtr<FJsonValue> >::TConstIterator ResIt(TestDiff->Values); ResIt; ++ResIt)
+			for (TMap<UE::FSharedString, TSharedPtr<FJsonValue> >::TConstIterator ResIt(TestDiff->Values); ResIt; ++ResIt)
 			{
 				FString NewValue = TestDiff->GetObjectField(ResIt.Key())->GetStringField(TEXT("new"));
 				UE_LOG(LogAnalytics, VeryVerbose, TEXT("Got an ABTtest resource for Engine[%s]%s=%s"), *IniTokens[1], *ResIt.Key(), *NewValue);

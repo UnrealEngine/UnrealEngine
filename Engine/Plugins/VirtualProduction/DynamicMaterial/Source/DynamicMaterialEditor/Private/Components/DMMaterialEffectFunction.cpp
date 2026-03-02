@@ -110,15 +110,15 @@ TSharedPtr<FJsonValue> UDMMaterialEffectFunction::JsonSerialize() const
 	}
 
 	return FDMJsonUtils::Serialize({
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, bEnabled), FDMJsonUtils::Serialize(bEnabled)},
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, MaterialFunctionPtr), FDMJsonUtils::Serialize(MaterialFunctionPtr)},
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, InputValues), MakeShared<FJsonValueArray>(ValueArray)},
+		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, bEnabled)), FDMJsonUtils::Serialize(bEnabled)},
+		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, MaterialFunctionPtr)), FDMJsonUtils::Serialize(MaterialFunctionPtr)},
+		{UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, InputValues)), MakeShared<FJsonValueArray>(ValueArray)},
 	});
 }
 
 bool UDMMaterialEffectFunction::JsonDeserialize(const TSharedPtr<FJsonValue>& InJsonValue)
 {
-	TMap<FString, TSharedPtr<FJsonValue>> Data;
+	TMap<UE::FSharedString, TSharedPtr<FJsonValue>> Data;
 
 	if (!FDMJsonUtils::Deserialize(InJsonValue, Data))
 	{
@@ -127,7 +127,7 @@ bool UDMMaterialEffectFunction::JsonDeserialize(const TSharedPtr<FJsonValue>& In
 
 	bool bSuccess = false;
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, bEnabled)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, bEnabled))))
 	{
 		bool bEnabledJson = false;
 
@@ -139,7 +139,7 @@ bool UDMMaterialEffectFunction::JsonDeserialize(const TSharedPtr<FJsonValue>& In
 		}
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, MaterialFunctionPtr)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, MaterialFunctionPtr))))
 	{
 		UMaterialFunctionInterface* MaterialFunctionJson = nullptr;
 
@@ -154,7 +154,7 @@ bool UDMMaterialEffectFunction::JsonDeserialize(const TSharedPtr<FJsonValue>& In
 	// If there's no effect function, there's no input values
 	if (MaterialFunctionPtr)
 	{
-		if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, InputValues)))
+		if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(UE::FSharedString(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, InputValues))))
 		{
 			const TArray<TSharedPtr<FJsonValue>>* InputValuesJson = nullptr;
 

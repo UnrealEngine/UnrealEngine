@@ -237,7 +237,7 @@ namespace PV::JSON
 			if (const TSharedPtr<FJsonObject>& AttributeObject = Attribute->AsObject();
 				AttributeObject
 				&& AttributeObject->HasTypedField<EJson::Array>(TEXT("value"))
-				&& Key.StartsWith(TEXT("plantProfile_")))
+				&& Key.ToView().StartsWith(TEXT("plantProfile_")))
 			{
 				const TArray<TSharedPtr<FJsonValue>>& Values = AttributeObject->GetArrayField(TEXT("value"));
 				TArray<float> Points;

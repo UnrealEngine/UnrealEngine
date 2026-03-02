@@ -614,12 +614,12 @@ void UCineAssembly::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	Context.AddTag(FAssetRegistryTag(AssetRegistryTag_AssemblyType, AssemblyType, FAssetRegistryTag::ETagType::TT_Alphabetical, FAssetRegistryTag::TD_None));
 
 	// Add tags associated with the assembly metadata
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
+	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
 	{
 		if (!Pair.Key.IsEmpty())
 		{
 			FString ValueString;
-			if (MetadataJsonObject->TryGetStringField(Pair.Key, ValueString))
+			if (MetadataJsonObject->TryGetStringField(TStringView<TCHAR>(Pair.Key), ValueString))
 			{
 				Context.AddTag(FAssetRegistryTag(*Pair.Key, ValueString, FAssetRegistryTag::ETagType::TT_Alphabetical, FAssetRegistryTag::TD_None));
 			}
@@ -673,9 +673,9 @@ void UCineAssembly::Serialize(FArchive& Ar)
 		FJsonSerializer::Deserialize(JsonReader, MetadataJsonObject);
 
 		// After the JsonObject has been loaded, add a naming token for each of its keys
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
+		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
 		{
-			AddMetadataNamingToken(Pair.Key);
+			AddMetadataNamingToken(FString(Pair.Key));
 		}
 	}
 }
@@ -793,9 +793,16 @@ FString UCineAssembly::GetFullMetadataString() const
 
 TArray<FString> UCineAssembly::GetMetadataKeys() const
 {
-	TArray<FString> Keys;
+	TArray<UE::FSharedString> Keys;
 	MetadataJsonObject->Values.GetKeys(Keys);
-	return Keys;
+
+	TArray<FString> Result;
+	Result.Reserve(Keys.Num());
+	for (const UE::FSharedString& Key : Keys)
+	{
+		Result.Emplace(FString(Key));
+	}
+	return Result;
 }
 
 void UCineAssembly::SetMetadataAsString(FString InKey, FString InValue)
