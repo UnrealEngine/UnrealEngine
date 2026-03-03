@@ -238,7 +238,7 @@ void FVolumetricRenderTargetViewStateData::Initialise(
 	bValid = TextureResolutionInCopy.X > 0 && TextureResolutionInCopy.Y > 0;
 	if (!bValid)
 	{
-		UE_LOG(LogRenderer, Warning, TEXT("Warning: A viewport of resolution 0x0 was specified - VolumetricCloud not rendered."));
+		UE_LOGF(LogRenderer, Warning, "Warning: A viewport of resolution 0x0 was specified - VolumetricCloud not rendered.");
 		return;
 	}
 

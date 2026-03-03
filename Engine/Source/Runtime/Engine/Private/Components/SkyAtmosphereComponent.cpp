@@ -264,7 +264,7 @@ void USkyAtmosphereComponent::SendRenderTransform_Concurrent()
 	{
 		if (GSkyAtmosphereRaceConditionFatalLog)
 		{
-			UE_LOG(LogSkyAtmosphereComponent, Fatal, TEXT("SendRenderTransform_Concurrent attempted while DestroyRenderState_Concurrent is being executed"));
+			UE_LOGF(LogSkyAtmosphereComponent, Fatal, "SendRenderTransform_Concurrent attempted while DestroyRenderState_Concurrent is being executed");
 		}
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		ensureMsgf(0, TEXT("SendRenderTransform_Concurrent attempted while DestroyRenderState_Concurrent is being executed"));
@@ -284,7 +284,7 @@ void USkyAtmosphereComponent::DestroyRenderState_Concurrent()
 	{
 		if (GSkyAtmosphereRaceConditionFatalLog)
 		{
-			UE_LOG(LogSkyAtmosphereComponent, Fatal, TEXT("DestroyRenderState_Concurrent called multiple times"));
+			UE_LOGF(LogSkyAtmosphereComponent, Fatal, "DestroyRenderState_Concurrent called multiple times");
 		}
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		ensureMsgf(0, TEXT("DestroyRenderState_Concurrent called multiple times"));

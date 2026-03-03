@@ -152,8 +152,8 @@ void FSceneRenderer::RenderLightFunctionForVolumetricFog(
 		if (LiFuncResXU32 > MaxTextureResU32 || LiFuncResYU32 > MaxTextureResU32)
 		{
 #if !(UE_BUILD_SHIPPING)
-			UE_LOG(LogRenderer, Error,
-				TEXT("Invalid LightFunctionResolution %dx%d, View={ %s}, LightDirection={ %s }"),
+			UE_LOGF(LogRenderer, Error,
+				"Invalid LightFunctionResolution %dx%d, View={ %ls}, LightDirection={ %ls }",
 				LightFunctionResolution.X,
 				LightFunctionResolution.Y,
 				*View.ViewMatrices.GetOverriddenTranslatedViewMatrix().ToString(),

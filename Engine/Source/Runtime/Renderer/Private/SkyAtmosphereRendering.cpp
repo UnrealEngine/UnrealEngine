@@ -675,7 +675,7 @@ void FScene::RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereScenePro
 			{
 				if (GSkyAtmosphereStompFatalLog)
 				{
-					UE_LOG(LogSkyAtmosphereRendering, Fatal, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo was previously deleted. Use after free detected!"));
+					UE_LOGF(LogSkyAtmosphereRendering, Fatal, "SkyAtmosphereSceneProxy's RenderSceneInfo was previously deleted. Use after free detected!");
 				}
 				ensureMsgf(0, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo was previously deleted. Use after free detected!"));
 				return;
@@ -684,7 +684,7 @@ void FScene::RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereScenePro
 			{
 				if (GSkyAtmosphereStompFatalLog)
 				{
-					UE_LOG(LogSkyAtmosphereRendering, Fatal, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo memory stomp detected!"));
+					UE_LOGF(LogSkyAtmosphereRendering, Fatal, "SkyAtmosphereSceneProxy's RenderSceneInfo memory stomp detected!");
 				}
 				ensureMsgf(0, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo memory stomp detected!"));
 				return;
