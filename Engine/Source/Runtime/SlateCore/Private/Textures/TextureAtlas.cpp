@@ -15,6 +15,23 @@ DEFINE_STAT(STAT_SlateTextureDataMemory);
 DECLARE_MEMORY_STAT(TEXT("Texture Atlas Memory (CPU)"), STAT_SlateTextureAtlasMemory, STATGROUP_SlateMemory);
 
 
+const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId)
+{
+	switch (ThreadId)
+	{
+		case ESlateTextureAtlasThreadId::Unknown: 
+			return TEXT("Unknown");
+		case ESlateTextureAtlasThreadId::Game: 
+			return TEXT("Game");
+		case ESlateTextureAtlasThreadId::Render: 
+			return TEXT("Render");
+		default:
+			checkNoEntry();
+			break;
+	}
+	return TEXT("Unsupported thread ID");
+}
+
 ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId()
 {
 	// Note: For Game thread ownership, there is a point at which multiple worker threads operate on text simultaneously while the game thread is blocked
@@ -30,6 +47,11 @@ ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId()
 	}
 
 	return ESlateTextureAtlasThreadId::Unknown;
+}
+
+const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString()
+{
+	return LexToString(GetCurrentSlateTextureAtlasThreadId());
 }
 
 uint32 GetSlateFontAtlasContentBytesPerPixel(ESlateFontAtlasContentType InContentType)

@@ -39,6 +39,7 @@ enum ESlateTextureAtlasPaddingStyle
 
 /** 
  * The type of thread that owns a texture atlas - this is the only thread that can safely update it 
+ * If you need to update this enum, keep it in sync with the LexToString overload below.
  */
 enum class ESlateTextureAtlasThreadId
 {
@@ -50,10 +51,17 @@ enum class ESlateTextureAtlasThreadId
 	Render = 1,
 };
 
+SLATECORE_API const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId);
+
 /** 
  * Get the correct atlas thread ID based on the thread we're currently in 
  */
 SLATECORE_API ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId();
+
+/**
+ * Convenience function to get the correct atlas thread ID based on the thread we're currently in as a string.
+ */
+SLATECORE_API const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString();
 
 /**
  * Returns the byte size of a single pixel of a font atlas with the specified content type
