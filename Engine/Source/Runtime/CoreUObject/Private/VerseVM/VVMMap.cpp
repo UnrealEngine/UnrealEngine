@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMMap.h"
+#include "Async/Async.h"
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
@@ -430,7 +431,12 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 		uint8 ScratchExternalAccess;
 		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
 		ExternalAccess = static_cast<EPersistenceExternalAccess>(ScratchExternalAccess);
-		RegisterWithSaveService();
+		// This object is partially unconstructed and so it's potentially unsafe to register it immediately.
+		// (For instance, VClass::FromJSONImpl assumes that the class archetype is already set up.)
+		// Enqueue a task to register it with the save service.
+		AsyncTask(ENamedThreads::GameThread, [this] {
+			RegisterWithSaveService();
+		});
 	}
 	else
 	{
