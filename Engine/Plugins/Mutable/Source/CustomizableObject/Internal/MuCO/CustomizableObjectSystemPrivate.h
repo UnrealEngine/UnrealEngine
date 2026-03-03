@@ -8,8 +8,8 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectExtension.h"
-#include "MuCO/CustomizableInstanceLODManagement.h"
 #include "Containers/Ticker.h"
+#include "Containers/Deque.h"
 
 #include "MuCO/CustomizableObjectInstanceDescriptor.h"
 #include "MuR/Mesh.h"
@@ -31,6 +31,7 @@
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
+class AActor;
 class FMutableUpdateImageContext;
 class FUnrealMutableResourceProvider;
 class FMutableStreamRequest;
@@ -70,147 +71,6 @@ void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::F
 #endif
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
-
-
-class FMutableUpdateCandidate
-{
-public:
-	// The Instance to possibly update
-	UCustomizableObjectInstance* CustomizableObjectInstance;
-	EQueuePriorityType Priority = EQueuePriorityType::Med;
-
-	// These are the LODs that would be applied if this candidate is chosen
-	TMap<FName, uint8> MinLOD;
-
-	// These are the LODs that would be copied to the descriptor to trigger mesh updates on quality setting changes.
-	TMap<FName, uint8> QualitySettingMinLODs;
-
-	TMap<FName, uint8> FirstRequestedLOD;
-
-	FMutableUpdateCandidate(UCustomizableObjectInstance* InCustomizableObjectInstance);
-	
-	FMutableUpdateCandidate(const UCustomizableObjectInstance* InCustomizableObjectInstance, const TMap<FName, uint8>& InMinLOD,
-		const TMap<FName, uint8>& InFirstRequestedLOD) :
-		CustomizableObjectInstance(const_cast<UCustomizableObjectInstance*>(InCustomizableObjectInstance)),
-		MinLOD(InMinLOD),
-		FirstRequestedLOD(InFirstRequestedLOD) {}
-
-	bool HasBeenIssued() const;
-
-	void Issue();
-
-	void ApplyLODUpdateParamsToInstance(FUpdateContextPrivate& Context);
-
-private:
-	/** If true it means that EnqueueUpdateSkeletalMesh has decided this update should be performed, if false it should be ignored. Just used for consistency checks */
-	bool bHasBeenIssued = false;
-};
-
-
-struct FMutablePendingInstanceUpdate
-{
-	TSharedRef<FUpdateContextPrivate> Context;
-
-	FMutablePendingInstanceUpdate(const TSharedRef<FUpdateContextPrivate>& InContext);
-
-	bool operator==(const FMutablePendingInstanceUpdate& Other) const;
-
-	bool operator<(const FMutablePendingInstanceUpdate& Other) const;
-};
-
-
-inline uint32 GetTypeHash(const FMutablePendingInstanceUpdate& Update);
-
-
-struct FPendingInstanceUpdateKeyFuncs : BaseKeyFuncs<FMutablePendingInstanceUpdate, TWeakObjectPtr<const UCustomizableObjectInstance>>
-{
-	FORCEINLINE static TWeakObjectPtr<const UCustomizableObjectInstance> GetSetKey(const FMutablePendingInstanceUpdate& PendingUpdate);
-
-	FORCEINLINE static bool Matches(const TWeakObjectPtr<const UCustomizableObjectInstance>& A, const TWeakObjectPtr<const UCustomizableObjectInstance>& B);
-
-	FORCEINLINE static uint32 GetKeyHash(const TWeakObjectPtr<const UCustomizableObjectInstance>& Identifier);
-};
-
-
-struct FMutablePendingInstanceDiscard
-{
-	TWeakObjectPtr<UCustomizableObjectInstance> CustomizableObjectInstance;
-
-	FMutablePendingInstanceDiscard(UCustomizableObjectInstance* InCustomizableObjectInstance)
-	{
-		CustomizableObjectInstance = InCustomizableObjectInstance;
-	}
-
-	friend bool operator ==(const FMutablePendingInstanceDiscard& A, const FMutablePendingInstanceDiscard& B)
-	{
-		return A.CustomizableObjectInstance.HasSameIndexAndSerialNumber(B.CustomizableObjectInstance);
-	}
-};
-
-
-inline uint32 GetTypeHash(const FMutablePendingInstanceDiscard& Discard)
-{
-	return GetTypeHash(Discard.CustomizableObjectInstance.GetWeakPtrTypeHash());
-}
-
-
-struct FPendingInstanceDiscardKeyFuncs : BaseKeyFuncs<FMutablePendingInstanceUpdate, TWeakObjectPtr<UCustomizableObjectInstance>>
-{
-	FORCEINLINE static const TWeakObjectPtr<UCustomizableObjectInstance>& GetSetKey(const FMutablePendingInstanceDiscard& PendingDiscard)
-	{
-		return PendingDiscard.CustomizableObjectInstance;
-	}
-
-	FORCEINLINE static bool Matches(const TWeakObjectPtr<UCustomizableObjectInstance>& A, const TWeakObjectPtr<UCustomizableObjectInstance>& B)
-	{
-		return A.HasSameIndexAndSerialNumber(B);
-	}
-
-	FORCEINLINE static uint32 GetKeyHash(const TWeakObjectPtr<UCustomizableObjectInstance>& Identifier)
-	{
-		return GetTypeHash(Identifier.GetWeakPtrTypeHash());
-	}
-};
-
-
-/** Instance updates queue.
- *
- * The queues will only contain a single operation per UCustomizableObjectInstance.
- * If there is already an operation it will be replaced. */
-class FMutablePendingInstanceWork
-{
-	TSet<FMutablePendingInstanceUpdate, FPendingInstanceUpdateKeyFuncs> PendingInstanceUpdates;
-
-	TSet<FMutablePendingInstanceDiscard, FPendingInstanceDiscardKeyFuncs> PendingInstanceDiscards;
-
-public:
-	// Returns the number of pending instance updates, LOD Updates and discards.
-	int32 Num() const;
-	
-	// Adds a new instance update
-	void AddUpdate(const FMutablePendingInstanceUpdate& UpdateToAdd);
-
-	// Removes an instance update
-	void RemoveUpdate(const TWeakObjectPtr<UCustomizableObjectInstance>& Instance);
-
-#if WITH_EDITOR
-	void RemoveUpdatesForObject(const UCustomizableObject* InObject);
-#endif
-
-	const FMutablePendingInstanceUpdate* GetUpdate(const TWeakObjectPtr<const UCustomizableObjectInstance>& Instance) const;
-
-	TSet<FMutablePendingInstanceUpdate, FPendingInstanceUpdateKeyFuncs>::TIterator GetUpdateIterator()
-	{
-		return PendingInstanceUpdates.CreateIterator();
-	}
-
-	TSet<FMutablePendingInstanceDiscard, FPendingInstanceDiscardKeyFuncs>::TIterator GetDiscardIterator()
-	{
-		return PendingInstanceDiscards.CreateIterator();
-	}
-
-	void AddDiscard(const FMutablePendingInstanceDiscard& TaskToEnqueue);
-};
 
 
 /** Final data per component. */
@@ -384,15 +244,6 @@ public:
 	CUSTOMIZABLEOBJECT_API FUpdateContextPrivate(UCustomizableObjectInstance& InInstance);
 	
 	bool IsContextValid() const;
-	
-	void SetMinLOD(const TMap<FName, uint8>& MinLOD);
-
-	/** Return an array of LODs per object component. */
-	const TMap<FName, uint8>& GetFirstRequestedLOD() const;
-	
-	void SetFirstRequestedLOD(const TMap<FName, uint8>& RequestedLODs);
-
-	void SetQualitySettingMinLODs(const TMap<FName, uint8>& FirstLODs);
 
 	const FCustomizableObjectInstanceDescriptor& GetCapturedDescriptor() const;
 
@@ -511,18 +362,10 @@ public:
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
 	
-	EQueuePriorityType PriorityType = EQueuePriorityType::Low;
-
 	EUpdateResult UpdateResult = EUpdateResult::Success;
 	
 	/** This option comes from the operation request */
 	uint8 bNeverStreamMips : 1 = false;
-	
-	uint8 bOnlyUpdateIfNotGenerated : 1 = false;
-
-	uint8 bIgnoreCloseDist : 1 = false;
-	
-	uint8 bForceHighPriority : 1 = false;
 	
 	/** When this option is enabled it will reuse the Mutable core instance and its temp data between updates.  */
 	uint8 bLiveUpdateMode : 1 = false;
@@ -539,6 +382,9 @@ public:
 	/** true if the Update has blocked Low Priority Tasks from launching. */
 	uint8 bLowPriorityTasksBlocked : 1 = false;
 
+	/** Add to the high priority queue or not */
+	uint8 bIsHighPriority : 1 = false;
+
 	/** The Context has been successfully created. */
 	uint8 bValid : 1 = false;
 
@@ -550,9 +396,6 @@ public:
 
 	/** User config. */
 	uint8 bProgressiveMipStreamingEnabled : 1 = false;
-	
-	/** User config. */
-	uint8 bIsOnlyGenerateRequestedLODsEnabled : 1 = false;
 	
 	uint8 bIsUpdateAborted : 1 = false;
 		
@@ -572,18 +415,7 @@ public:
 };
 
 
-USTRUCT()
-struct FPendingReleaseSkeletalMeshInfo
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY()
-	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
-
-	UPROPERTY()
-	double TimeStamp = 0.0f;
-};
-
+typedef TSharedPtr<FUpdateContextPrivate> FMutableInstanceUpdate;
 
 #if WITH_EDITORONLY_DATA
 
@@ -626,37 +458,16 @@ struct FEditorCompileSettings
  *               ^                    ^
  *               |                    |
  *               FirstLODAvailable    FirstResidentLOD
- *                                    FirstRequestedLOD (LODs generated by Core)
  * 
  * [- NumLODsToStream ----------------] = 5 (Compiled constant, ModelResources)
  *
- *
- * HACKY MUTABLE STREAMING:
- * 
- * [- NumLODsAvailable -----------------------------] = 8
- * [- Stripped --[- Packaged -----------------------]
- * 0      1      2      3      4      5      6      7    
- * |------|------|------|------|------|------|------|
- *               [- Residents ----------------------]
- *               [------] Data copied from FirstRequestedLODs. Hacky Mutable LOD Streaming.
- *               ^      ^         
- *               |      |
- *               |      FirstRequestedLOD (LODs generated by Core)
- *               |      
- *               FirstLODAvailable (Compilation constant)
- *               FirstResidentLOD
- *               MinLOD
- * 
  * NumLODsToStream = 0
  *
  *
  * DEFINITIONS:
  * 
- * QualitySettingMinLODs =	MinLOD based on the active quality settings.													COI Descriptor.
- * MinLOD =					From user. Artificial limit.											                     	Skeletal Mesh Component.
  * FirstLODAvailable =	    First available lod per platform.																Skeletal Mesh Component.
  * FirstResidentLOD =       First LOD generated with geometry.																Skeletal Mesh Component.
- * FirstRequestedLOD =		From user. Usually from USkeletalMeshComponent::GetPredictedLODLevel							Skeletal Mesh Component. 
  */
 UCLASS()
 class UCustomizableObjectSystemPrivate : public UObject, public IStreamingManager
@@ -675,17 +486,18 @@ public:
 
 	// This object is responsible for streaming data to the MutableSystem.
 	TSharedPtr<class FUnrealMutableModelBulkReader> Streamer;
-	
-	// The pending instance updates, discards or releases
-	FMutablePendingInstanceWork MutablePendingInstanceWork;
-	
+
+	TDeque<FMutableInstanceUpdate> HighPriorityInstanceUpdates;
+	TDeque<FMutableInstanceUpdate> LowPriorityInstanceUpdates;
+	int32 PendingInstanceUpdates = 0;
+
 	static int32 EnableMutableProgressiveMipStreaming;
 	static int32 EnableMutableLiveUpdate;
 	static int32 EnableMutableAnimInfoDebugging;
 	static int32 EnableSkipGenerateResidentMips;
-	static int32 EnableOnlyGenerateRequestedLODs;
+	static int32 MutableMeshesLODBias;
 	static int32 MaxTextureSizeToGenerate;
-	static int32 SkeletalMeshMinLodQualityLevel;
+	static bool bGenerateInstancesWithinRange;
 
 #if WITH_EDITOR
 	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc ImageFormatOverrideFunc;
@@ -708,24 +520,12 @@ public:
 	UE_API int32 GetRemainingWork() const;
 	
 	UCustomizableObjectSystem* GetPublic() const;
-	
-	EUpdateRequired IsUpdateRequired(const UCustomizableObjectInstance& Instance, bool bOnlyUpdateIfNotGenerated, bool bOnlyUpdateIfLOD, bool bIgnoreCloseDist) const;
-
-	EQueuePriorityType GetUpdatePriority(const UCustomizableObjectInstance& Instance, bool bForceHighPriority) const;
 
 	CUSTOMIZABLEOBJECT_API void EnqueueUpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context);
-		
-	// Init an async and safe release of the UE and Mutable resources used by the instance without actually destroying the instance, for example if it's very far away
-	void InitDiscardResourcesSkeletalMesh(UCustomizableObjectInstance* InCustomizableObjectInstance);
-
-	bool IsReplaceDiscardedWithReferenceMeshEnabled() const;
-	void SetReplaceDiscardedWithReferenceMeshEnabled(bool bIsEnabled);
 
 	/** Updated at the beginning of each tick. */
 	int32 GetNumSkeletalMeshes() const;
 
-	bool bReplaceDiscardedWithReferenceMesh = false;
-	
 	bool bSupport16BitBoneIndex = false;
 	
 	UPROPERTY(Transient)
@@ -743,8 +543,11 @@ public:
 	/** Update the last set amount of internal memory Mutable can use to build objects. */
 	void UpdateMemoryLimit();
 	
+	bool TryStartUpdate(const TSharedRef<FUpdateContextPrivate>& Context);
+	bool TryStartAutomaticUpdateForInstance(UCustomizableObjectInstance& Instance);
+
 	/** Start the actual work of Update Skeletal Mesh process (Update Skeletal Mesh without the queue). */
-	void StartUpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context);
+	void StartUpdate(const TSharedRef<FUpdateContextPrivate>& Context);
 
 	/** See UCustomizableObjectInstance::IsUpdating. */
 	bool IsUpdating(const UCustomizableObjectInstance& Instance) const;
@@ -759,16 +562,15 @@ public:
 	
 	bool bAutoCompileCommandletEnabled = false;
 
-	bool bPendingLODUpdate = false;
+	// mutable.GenerateInstancesWithinRange = true
+	void UpdateInstanceDistances();
+	bool IsDiscardedByDistance(const UCustomizableInstancePrivate* Instance) const;
 
-	UPROPERTY()
-	TArray<FPendingReleaseSkeletalMeshInfo> PendingReleaseSkeletalMesh;
-	
-	UPROPERTY(Transient)
-	TObjectPtr<UCustomizableInstanceLODManagementBase> DefaultInstanceLODManagement = nullptr;
+	// The list of actors that define a view radius (GenerationRange) around them.
+	TSet<TWeakObjectPtr<const AActor>> ViewCenters;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UCustomizableInstanceLODManagementBase> CurrentInstanceLODManagement = nullptr;
+	// Instance generation range when mutable.GenerateInstancesWithinRange is true
+	float GenerationRangeSquare = 2000.f * 2000.f;
 	
 	TSharedRef<FMutableStreamableManager> StreamableManager = MakeShared<FMutableStreamableManager>();
 
@@ -783,12 +585,7 @@ public:
 
 	/** Weak pointer to the Uncompiled Customizable Objects notification */
 	TWeakPtr<SNotificationItem> UncompiledCustomizableObjectsNotificationPtr;
-
-	/** Map used to cache per platform MaxChunkSize. If MaxChunkSize > 0, streamed data will be split in multiple files */
-	TMap<FString, int64> PlatformMaxChunkSize;
 #endif
-
-	int32 NumLODUpdatesLastTick = 0;
 
 	/** Time when the "Started Update Skeletal Mesh Async" log will be unmuted (in seconds). */
 	float LogStartedUpdateUnmute = 0.0;
@@ -797,19 +594,19 @@ public:
 	float LogStartedUpdateLast = 0;
 
 public:
-	static const TSet<UCustomizableObjectInstanceUsage*>& GetCustomizableObjectInstanceUsages()
+	CUSTOMIZABLEOBJECT_API static const TArray<UCustomizableObjectInstanceUsage*>& GetCustomizableObjectInstanceUsages()
 	{
 		return CustomizableObjectInstanceUsages;
 	}
-	static void RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage* Obj);
-	static void UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage* Obj);
+	static void RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj);
+	static void UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj);
 
-	static const TSet<UCustomizableObjectInstance*>& GetCustomizableObjectInstances()
+	static const TArray<UCustomizableObjectInstance*>& GetCustomizableObjectInstances()
 	{
 		return CustomizableObjectInstances;
 	}
-	static void RegisterCustomizableObjectInstance(UCustomizableObjectInstance* Obj);
-	static void UnregisterCustomizableObjectInstance(UCustomizableObjectInstance* Obj);
+	static void RegisterCustomizableObjectInstance(UCustomizableObjectInstance& Obj);
+	static void UnregisterCustomizableObjectInstance(UCustomizableObjectInstance& Obj);
 
 	/**
 	 * Get to know if the settings used by the mutable syustem are optimzed for benchmarking operations or not
@@ -830,8 +627,8 @@ private:
 	inline static bool bUseBenchmarkingSettings = false;
 
 	// Added to in PostInitProperties, removed from in BeginDestroy. No CDOs
-	static TSet<UCustomizableObjectInstanceUsage*> CustomizableObjectInstanceUsages;
-	static TSet<UCustomizableObjectInstance*> CustomizableObjectInstances;
+	static TArray<UCustomizableObjectInstanceUsage*> CustomizableObjectInstanceUsages;
+	static TArray<UCustomizableObjectInstance*> CustomizableObjectInstances;
 };
 
 

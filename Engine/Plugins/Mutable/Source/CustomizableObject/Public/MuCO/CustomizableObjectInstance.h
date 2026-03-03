@@ -220,9 +220,6 @@ struct FBakingConfiguration
 };
 
 
-// Priority for the mutable update queue, Low is the normal distance-based priority, High is normally used for discards and Mid for LOD downgrades
-enum class EQueuePriorityType : uint8 { High, Med, Med_Low, Low };
-
 /** Result of all the checks just before beginning an update. */
 enum class EUpdateRequired : uint8
 {
@@ -243,7 +240,9 @@ enum class EUpdateResult : uint8
 	ErrorOptimized, // The update was skipped since its result would have been the same as the current customization.
 	ErrorReplaced, // The update was replaced by a newer update request.
 	ErrorDiscarded, // The update was not finished since due to the LOD management discarding the data.
-	Error16BitBoneIndex // The update finish unsuccessfully due to Instance not supporting 16 Bit Bone Indexing required by the Engine.
+	Error16BitBoneIndex, // The update finish unsuccessfully due to Instance not supporting 16 Bit Bone Indexing required by the Engine.
+
+	ErrorUncompiled // The update failed due to the CO being uncompiled
 };
 
 
@@ -776,15 +775,6 @@ public:
 	/** If true, Mutable will keep the ownership of the generated resources. This means that Mutable may decide to modify or reuse them for performance considerations. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetKeepOwnershipOfGeneratedResources(bool bEnabled);
-	
-	// The following methods should only be used in an LOD management class
-	CUSTOMIZABLEOBJECT_API void SetIsBeingUsedByComponentInPlay(bool bIsUsedByComponent);
-	CUSTOMIZABLEOBJECT_API bool GetIsBeingUsedByComponentInPlay() const;
-	CUSTOMIZABLEOBJECT_API void SetIsDiscardedBecauseOfTooManyInstances(bool bIsDiscarded);
-	CUSTOMIZABLEOBJECT_API bool GetIsDiscardedBecauseOfTooManyInstances() const;
-	CUSTOMIZABLEOBJECT_API void SetIsPlayerOrNearIt(bool NewValue);
-	CUSTOMIZABLEOBJECT_API float GetMinSquareDistToPlayer() const;
-	CUSTOMIZABLEOBJECT_API void SetMinSquareDistToPlayer(float NewValue);
 
 	/** Return the total number of components that can be generated with the CustomizableObject (unrelated to this instance parameters). 
 	* DEPRECATED: Get the CO with GetCustomizableObect and get the components there with GetComponentCount.
@@ -793,13 +783,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API int32 GetNumComponents() const;
 	
-	/** Sets an array of LODs to generate per component. Mutable will generate those plus the currently generated LODs (if any).
-	  * Requires mutable.EnableOnlyGenerateRequestedLODs and CurrentInstanceLODManagement->IsOnlyGenerateRequestedLODLevelsEnabled() to be true.
-	  * @param InMinLODs - MinLOD to generate per Component.
-	  * @param InFirstRequestedLOD - Requested LODs per component to generate. Key is the Component name. Value represents the first LOD to generate. Zero means all LODs.
-	  * @param InOutRequestedUpdates - Map from Instance to Update data that stores a request for the Instance to be updated, which will be either processed or discarded by priority (to be rerequested the next tick) */
-	CUSTOMIZABLEOBJECT_API void SetRequestedLODs(const TMap<FName, uint8>& InMinLODs, const TMap<FName, uint8>& InFirstRequestedLOD, FMutableInstanceUpdateMap& InOutRequestedUpdates);
-
 #if WITH_EDITOR
 	/**
 	 * Performs the baking of the instance resources in an async fashion. Bind yourself to the callback present in InBakingConfiguration to get notified in case it fails

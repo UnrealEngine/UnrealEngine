@@ -50,18 +50,12 @@ UCustomizableObjectInstanceUsage::UCustomizableObjectInstanceUsage()
 void UCustomizableObjectInstanceUsage::PostInitProperties()
 {
 	Super::PostInitProperties();
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
-	{
-		UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstanceUsage(this);
-	}
+	UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstanceUsage(*this);
 }
 
 void UCustomizableObjectInstanceUsage::BeginDestroy()
 {
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
-	{
-		UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstanceUsage(this);
-	}
+	UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstanceUsage(*this);
 	Super::BeginDestroy();
 }
 
@@ -87,19 +81,6 @@ UCustomizableObjectInstance* UCustomizableObjectInstanceUsage::GetCustomizableOb
 	else
 	{
 		return UsedCustomizableObjectInstance;
-	}
-}
-
-
-int32 UCustomizableObjectInstanceUsage::GetComponentIndex() const
-{
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->ComponentIndex;
-	}
-	else
-	{
-		return UsedComponentIndex;
 	}
 }
 
@@ -224,15 +205,17 @@ void UCustomizableObjectInstanceUsage::AttachTo(USkeletalMeshComponent* Skeletal
 	if (IsValid(SkeletalMeshComponent))
 	{
 		UsedSkeletalMeshComponent = SkeletalMeshComponent;
+		GetPrivate()->bIsNetModeDedicatedServer = SkeletalMeshComponent->IsNetMode(NM_DedicatedServer);
 	}
 	else
 	{
 		UsedSkeletalMeshComponent = nullptr;
+		GetPrivate()->bIsNetModeDedicatedServer = false;
 	}
 
 	if (!GetSkipSetSkeletalMeshOnAttach())
 	{
-		GetPrivate()->bPendingSetSkeletalMesh = true;
+		GetPrivate()->bPendingSetReferenceSkeletalMesh = true;
 	}
 }
 
@@ -295,35 +278,6 @@ void UCustomizableObjectInstanceUsage::UpdateSkeletalMeshAsyncResult(FInstanceUp
 }
 
 
-#if WITH_EDITOR
-void UCustomizableObjectInstanceUsagePrivate::UpdateDistFromComponentToLevelEditorCamera(const FVector& CameraPosition)
-{
-	// We want instances in the editor to be generated
-	if (!GetWorld() || GetWorld()->WorldType != EWorldType::Editor)
-	{
-		return;
-	}
-
-	UCustomizableObjectInstance* CustomizableObjectInstance = GetPublic()->GetCustomizableObjectInstance();
-
-	if (CustomizableObjectInstance)
-	{
-		USkeletalMeshComponent* SkeletalMeshComponent = GetPublic()->GetAttachParent();
-		AActor* ParentActor = SkeletalMeshComponent ? SkeletalMeshComponent->GetAttachmentRootActor() : nullptr;
-		if (ParentActor && ParentActor->IsValidLowLevel())
-		{
-			// update distance to camera and set the instance as being used by a component
-			CustomizableObjectInstance->GetPrivate()->SetCOInstanceFlags(UsedByComponent);
-
-			float SquareDist = FVector::DistSquared(CameraPosition, ParentActor->GetActorLocation());
-			CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer = 
-				FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-		}
-	}
-}
-#endif
-
-
 UCustomizableObjectInstanceUsagePrivate* UCustomizableObjectInstanceUsage::GetPrivate()
 {
 	return Private;
@@ -334,76 +288,3 @@ const UCustomizableObjectInstanceUsagePrivate* UCustomizableObjectInstanceUsage:
 {
 	return Private;
 }
-
-
-void UCustomizableObjectInstanceUsagePrivate::UpdateDistFromComponentToPlayer(const AActor* ViewCenter, const bool bForceEvenIfNotBegunPlay)
-{
-	UCustomizableObjectInstance* CustomizableObjectInstance = GetPublic()->GetCustomizableObjectInstance();
-
-	if (CustomizableObjectInstance)
-	{
-		USkeletalMeshComponent* SkeletalMeshComponent = GetPublic()->GetAttachParent();
-		AActor* ParentActor = SkeletalMeshComponent ? SkeletalMeshComponent->GetAttachmentRootActor() : nullptr;
-		
-		CustomizableObjectInstance->SetIsPlayerOrNearIt(false);
-
-		if (ParentActor && ParentActor->IsValidLowLevel())
-		{
-			if (ParentActor->HasActorBegunPlay() || bForceEvenIfNotBegunPlay)
-			{
-				float SquareDist = FLT_MAX;
-
-				if (ViewCenter && ViewCenter->IsValidLowLevel())
-				{
-					APawn* Pawn = Cast<APawn>(ParentActor);
-					bool bIsPlayer = Pawn ? Pawn->IsPlayerControlled() : false;
-					CustomizableObjectInstance->SetIsPlayerOrNearIt(bIsPlayer);
-
-					if (bIsPlayer)
-					{
-						SquareDist = -0.01f; // Negative value to give the player character more priority than any other character
-					}
-					else
-					{
-						SquareDist = FVector::DistSquared(ViewCenter->GetActorLocation(), ParentActor->GetActorLocation());
-					}
-				}
-				else if (bForceEvenIfNotBegunPlay)
-				{
-					SquareDist = -0.01f; // This is a manual update before begin play and the creation of the pawn, so it should probably be high priority
-					CustomizableObjectInstance->GetPrivate()->LastMinSquareDistFromComponentToPlayer = FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-				}
-				else
-				{
-					SquareDist = 0.f; // This a mutable tick before begin play and the creation of the pawn, so it should have a definite and high priority but less than a manual update
-					CustomizableObjectInstance->GetPrivate()->LastMinSquareDistFromComponentToPlayer = FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-				}
-
-				CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer = FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-				CustomizableObjectInstance->SetIsBeingUsedByComponentInPlay(true);
-
-				if (CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer == SquareDist)
-				{
-					CustomizableObjectInstance->GetPrivate()->NearestToActor = GetPublic();
-					CustomizableObjectInstance->GetPrivate()->NearestToViewCenter = ViewCenter;
-				}
-			}
-		}
-	}
-}
-
-
-bool UCustomizableObjectInstanceUsagePrivate::IsNetMode(ENetMode InNetMode) const
-{
-	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())
-	{
-		return CustomizableSkeletalComponent->IsNetMode(InNetMode);
-	}
-	else if (GetPublic()->UsedSkeletalMeshComponent.IsValid())
-	{
-		return GetPublic()->UsedSkeletalMeshComponent->IsNetMode(InNetMode);
-	}
-
-	return false;
-}
-

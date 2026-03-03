@@ -28,11 +28,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	MeshIDs.Init({}, MAX_MESH_LOD_COUNT);
 	SurfaceIDs.SetNum(MAX_MESH_LOD_COUNT);
 
-	const int32 FirstLOD = InOperationData->bStreamMeshLODs ?
-		InOperationData->FirstLODAvailable[ComponentName] :
-		InOperationData->GetFirstRequestedLOD()[ComponentName];
-
-	for (int32 LODIndex = FirstLOD; LODIndex < LODCount; ++LODIndex)
+	for (int32 LODIndex = InOperationData->FirstLODAvailable[ComponentName]; LODIndex < LODCount; ++LODIndex)
 	{
 		const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = InOperationData->InstanceUpdateData.LODs[InstanceUpdateFirstLOD + LODIndex];
 		MeshIDs[LODIndex] = LOD->MeshId;

@@ -2479,22 +2479,12 @@ FReply FCustomizableInstanceDetails::OnPasteAllParameters()
 	FCustomizableObjectInstanceDescriptor& Descriptor = CustomInstance->GetPrivate()->GetDescriptor();
 	const UScriptStruct* Struct = Descriptor.StaticStruct();
 
-	UCustomizableObject* CustomizableObject = Descriptor.GetCustomizableObject();
-	
-	const TMap<FName, uint8> MinLOD = Descriptor.MinLOD;
-	const TMap<FName, uint8> FirstRequestedLOD = Descriptor.GetFirstRequestedLOD();
-	
 	FScopedTransaction LocalTransaction(LOCTEXT("OnPasteAllParameters", "Paste All Parameters"));
 	CustomInstance->Modify();
 
 	if (Struct->ImportText(*ClipText, &Descriptor, nullptr, 0, GLog, GetPathNameSafe(Struct)))
 	{
-		Descriptor.SetCustomizableObject(CustomizableObject);
-		
-		// Keep current LOD
-		Descriptor.MinLOD = MinLOD;
-		Descriptor.SetFirstRequestedLOD(FirstRequestedLOD);
-		
+		Descriptor.SetCustomizableObject(Descriptor.GetCustomizableObject());
 		UpdateInstance();
 	}
 	

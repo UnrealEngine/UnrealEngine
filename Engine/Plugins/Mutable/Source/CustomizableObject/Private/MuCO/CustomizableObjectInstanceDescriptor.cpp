@@ -952,8 +952,6 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
  
 	SetState(FMath::Clamp(GetState(), 0, CustomizableObject->GetStateCount() - 1));
  
-	FirstRequestedLOD.Empty();
- 
 	TArray<FCustomizableObjectBoolParameterValue> OldBoolParameters = BoolParameters;
 	TArray<FCustomizableObjectIntParameterValue> OldIntParameters = IntParameters;
 	TArray<FCustomizableObjectFloatParameterValue> OldFloatParameters = FloatParameters;
@@ -1554,18 +1552,6 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 }
  
  
-void FCustomizableObjectInstanceDescriptor::SetFirstRequestedLOD(const TMap<FName, uint8>& InFirstRequestedLOD)
-{
-	FirstRequestedLOD = InFirstRequestedLOD;
-}
- 
- 
-const TMap<FName, uint8>& FCustomizableObjectInstanceDescriptor::GetFirstRequestedLOD() const
-{
-	return FirstRequestedLOD;
-}
- 
- 
 bool FCustomizableObjectInstanceDescriptor::HasAnyParameters() const
 {
 	return !BoolParameters.IsEmpty() ||
@@ -2108,7 +2094,7 @@ void FCustomizableObjectInstanceDescriptor::SetExternalTypeParameterSelectedOpti
 		{
 			const int32 InsertionIndex = ExternalTypeParameters[ParameterIndexInInstance].ParameterRangeValues.Num();
 			const int32 NumInsertedElements = RangeIndex + 1 - ExternalTypeParameters[ParameterIndexInInstance].ParameterRangeValues.Num();
-			FloatParameters[ParameterIndexInInstance].ParameterRangeValues.InsertDefaulted(InsertionIndex, NumInsertedElements);
+			ExternalTypeParameters[ParameterIndexInInstance].ParameterRangeValues.InsertDefaulted(InsertionIndex, NumInsertedElements);
 		}
  
 		check(ExternalTypeParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex));

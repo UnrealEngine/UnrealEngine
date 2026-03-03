@@ -66,104 +66,10 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.State));
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.GetBuildParameterRelevancy()));
-	
-	bStreamingEnabled = Descriptor.bStreamingEnabled;
-	MinLODs = Descriptor.MinLOD;
-	QualitySettingMinLODs = Descriptor.QualitySettingMinLODs;
-	FirstRequestedLOD = Descriptor.FirstRequestedLOD;
-}
-
-
-bool FDescriptorHash::IsSubset(const FDescriptorHash& Other) const
-{
-	if (Hash != Other.Hash)
-	{
-		return false;
-	}
-
-	if (bStreamingEnabled && Other.bStreamingEnabled)
-	{
-		return true;
-	}
-
-	for (const TTuple<FName, uint8>& Pair : MinLODs)
-	{
-		const uint8* Result = Other.MinLODs.Find(Pair.Key);
-		if (!Result)
-		{
-			return false;
-		}
-
-		if (Pair.Value < *Result)
-		{
-			return false;
-		}
-	}
-	
-	// Scalability quality change : Do not care if it is a subset, always update
-	for (const TTuple<FName, uint8>& Pair : QualitySettingMinLODs)
-	{
-		const uint8* Result = Other.QualitySettingMinLODs.Find(Pair.Key);
-		if (!Result)
-		{
-			return false;
-		}
-
-		if (Pair.Value != *Result)
-		{
-			return false;
-		}
-	}
-
-	if (FirstRequestedLOD.Num() != Other.FirstRequestedLOD.Num())
-	{
-		return false;
-	}
-	
-	for (const TTuple<FName, uint8>& Pair : FirstRequestedLOD)
-	{
-		const uint8* PairOther = Other.FirstRequestedLOD.Find(Pair.Key);
-		if (!PairOther)
-		{
-			return false;
-		}
-
-		if (Pair.Value < *PairOther)
-		{
-			return false;
-		}
-	}
-
-	return true;
 }
 
 
 FString FDescriptorHash::ToString() const
 {
-	TStringBuilder<150> Builder;
-
-	Builder.Appendf(TEXT("(Hash=%u,"), Hash);
-	
-	Builder.Appendf(TEXT("MinLODs=["));
-	for (const TTuple<FName, uint8>& MinLOD : MinLODs)
-	{
-		Builder.Appendf(TEXT("(%s, %i),"), *MinLOD.Key.ToString(), MinLOD.Value);
-	}
-	Builder.Appendf(TEXT("])"));
-
-	Builder.Appendf(TEXT("FirstLODAvailable=["));
-	for (const TTuple<FName, uint8>& QualitySetting : QualitySettingMinLODs)
-	{
-		Builder.Appendf(TEXT("(%s, %i),"), *QualitySetting.Key.ToString(), QualitySetting.Value);
-	}
-	Builder.Appendf(TEXT("])"));
-
-	Builder.Appendf(TEXT("FirstRequestedLOD=["));
-	for (const TTuple<FName, uint8>& RequestedLODs : FirstRequestedLOD)
-	{
-		Builder.Appendf(TEXT("(%s, %i),"), *RequestedLODs.Key.ToString(), RequestedLODs.Value);
-	}
-	Builder.Appendf(TEXT("])"));
-
-	return Builder.ToString();
+	return FString::Printf(TEXT("(Hash=%u,"), Hash);
 }

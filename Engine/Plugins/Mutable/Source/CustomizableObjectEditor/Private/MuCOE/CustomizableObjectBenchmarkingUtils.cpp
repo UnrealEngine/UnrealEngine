@@ -36,15 +36,7 @@ bool CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(UC
 	for (uint32 CustomizableObjectInstanceIndex = 0; CustomizableObjectInstanceIndex < InstancesPerState; CustomizableObjectInstanceIndex++)
 	{
 		if (UCustomizableObjectInstance* GeneratedInstance = TargetCustomizableObject.CreateInstance())
-		{
-			// Force generation of all LODS
-			TMap<FName, uint8> FirstRequestedLOD;
-			for (const FName ComponentName : ModelResources->ComponentNamesPerObjectComponent)
-			{
-				FirstRequestedLOD.Add(ComponentName, 0);
-			}
-			GeneratedInstance->GetPrivate()->GetDescriptor().SetFirstRequestedLOD(FirstRequestedLOD);
-				
+		{				
 			// Randomize instance values
 			GeneratedInstance->SetRandomValuesFromStream(RandomizationStream);
 				

@@ -6,7 +6,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkeletalMeshLODSettings.h"
-#include "MuCO/CustomizableInstanceLODManagement.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
@@ -30,6 +29,8 @@
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
 #include "MuR/PassthroughObject.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -38,7 +39,6 @@
 #include "Engine/World.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MuT/UnrealPixelFormatOverride.h"
-#include "MuR/Parameters.h"
 #include "IMessageLogListing.h"
 #else
 #include "Engine/Engine.h"
@@ -150,11 +150,6 @@ TAutoConsoleVariable<bool> CVarMutableLogObjectMemoryOnUpdate(
 	ECVF_Scalability);
 #endif
 
-TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources(
-	TEXT("mutable.EnableReleaseMeshResources"),
-	true,
-	TEXT("Allow releasing resources when discarding instances."));
-
 TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap(
 	TEXT("mutable.rollback.FixLowPriorityTasksOverlap"),
 	true,
@@ -171,26 +166,6 @@ TAutoConsoleVariable<bool> CVarReuseLiveInstanceCacheBetweenUpdates (
 	TEXT("If set to true, the program cache will be kept untouched between calls to the BeginUpdate_mutableThread. If set to false, then the LiveInstance program cache will be fully cleared between calls to the mentioned method."),	
 	ECVF_Default
 );
-
-int32 UCustomizableObjectSystemPrivate::SkeletalMeshMinLodQualityLevel = -1;
-
-
-static void CVarMutableSinkFunction()
-{
-	if (UCustomizableObjectSystem::IsCreated())
-	{
-		UCustomizableObjectSystemPrivate* PrivateSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-
-		// Store the quality level set in the scalability settings so we can later determine what the MinLOD should be used by mutable.
-		// Does not seem to be triggered when changing the visibility quality directly.
-		static const IConsoleVariable* CVarSkeletalMeshMinLodQualityLevelCVarName = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMesh.MinLodQualityLevel"));
-		PrivateSystem->SkeletalMeshMinLodQualityLevel = CVarSkeletalMeshMinLodQualityLevelCVarName ? CVarSkeletalMeshMinLodQualityLevelCVarName->GetInt() : INDEX_NONE;
-	}
-}
-
-
-static FAutoConsoleVariableSink CVarMutableSink(FConsoleCommandDelegate::CreateStatic(&CVarMutableSinkFunction));
-
 
 /** How often update the on screen warnings (seconds). */
 constexpr float OnScreenWarningsTickerTime = 5.0f;
@@ -258,8 +233,6 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 
 	if (const UModelResources* ModelResources = InObject->GetPrivate()->GetModelResources())
 	{
-		CapturedDescriptor.bStreamingEnabled = IsStreamingEnabled(*InObject, Descriptor.State);
-
 		ComponentNames = ModelResources->ComponentNamesPerObjectComponent;
 
 		for (TTuple<int32, uint8> Pair : ModelResources->FirstLODs)
@@ -284,7 +257,7 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 	check(MutableSystem);
 	
 	bProgressiveMipStreamingEnabled = System->IsProgressiveMipStreamingEnabled();
-	bIsOnlyGenerateRequestedLODsEnabled = System->IsOnlyGenerateRequestedLODsEnabled();
+
 #if WITH_EDITOR
 	PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
 #endif
@@ -415,13 +388,8 @@ bool TickWarnings(float DeltaTime)
 	
 	TSet<const UCustomizableObject*> Objects;
 	
-	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
+	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
 	{
-		if (!IsValid(*CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->IsTemplate())
-		{
-			continue;
-		}
-		
 		const UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
 		if (!Instance)
 		{
@@ -537,33 +505,6 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 }
 
 
-void FUpdateContextPrivate::SetMinLOD(const TMap<FName, uint8>& MinLOD)
-{
-	CapturedDescriptor.MinLOD = MinLOD;
-	CapturedDescriptorHash.MinLODs = MinLOD;
-}
-
-
-void FUpdateContextPrivate::SetQualitySettingMinLODs(const TMap<FName, uint8>& QualitySettingsMinLODs)
-{
-	CapturedDescriptor.QualitySettingMinLODs = QualitySettingsMinLODs;
-	CapturedDescriptorHash.QualitySettingMinLODs = QualitySettingsMinLODs;
-}
-
-
-const TMap<FName, uint8>& FUpdateContextPrivate::GetFirstRequestedLOD() const
-{
-	return CapturedDescriptor.GetFirstRequestedLOD();
-}
-
-
-void FUpdateContextPrivate::SetFirstRequestedLOD(const TMap<FName, uint8>& FirstRequestedLOD)
-{
-	CapturedDescriptor.SetFirstRequestedLOD(FirstRequestedLOD);
-	CapturedDescriptorHash.FirstRequestedLOD = FirstRequestedLOD;
-}
-
-
 const FCustomizableObjectInstanceDescriptor& FUpdateContextPrivate::GetCapturedDescriptor() const
 {
 	return CapturedDescriptor;
@@ -600,138 +541,6 @@ FComponentDescriptor* FUpdateContextPrivate::GetComponentDescriptor(UE::Mutable:
 }
 
 
-FMutablePendingInstanceUpdate::FMutablePendingInstanceUpdate(const TSharedRef<FUpdateContextPrivate>& InContext) :
-	Context(InContext)
-{
-}
-
-
-bool FMutablePendingInstanceUpdate::operator==(const FMutablePendingInstanceUpdate& Other) const
-{
-	return Context->Instance.HasSameIndexAndSerialNumber(Other.Context->Instance);
-}
-
-
-bool FMutablePendingInstanceUpdate::operator<(const FMutablePendingInstanceUpdate& Other) const
-{
-	if (Context->PriorityType < Other.Context->PriorityType)
-	{
-		return true;
-	}
-	else if (Context->PriorityType > Other.Context->PriorityType)
-	{
-		return false;
-	}
-	else
-	{
-		return Context->StartQueueTime < Other.Context->StartQueueTime;
-	}
-}
-
-
-uint32 GetTypeHash(const FMutablePendingInstanceUpdate& Update)
-{
-	return GetTypeHash(Update.Context->Instance.GetWeakPtrTypeHash());
-}
-
-
-TWeakObjectPtr<const UCustomizableObjectInstance> FPendingInstanceUpdateKeyFuncs::GetSetKey(const FMutablePendingInstanceUpdate& PendingUpdate)
-{
-	return PendingUpdate.Context->Instance;
-}
-
-
-bool FPendingInstanceUpdateKeyFuncs::Matches(const TWeakObjectPtr<const UCustomizableObjectInstance>& A, const TWeakObjectPtr<const UCustomizableObjectInstance>& B)
-{
-	return A.HasSameIndexAndSerialNumber(B);
-}
-
-
-uint32 FPendingInstanceUpdateKeyFuncs::GetKeyHash(const TWeakObjectPtr<const UCustomizableObjectInstance>& Identifier)
-{
-	return GetTypeHash(Identifier.GetWeakPtrTypeHash());
-}
-
-
-int32 FMutablePendingInstanceWork::Num() const
-{
-	return PendingInstanceUpdates.Num() + PendingInstanceDiscards.Num();
-}
-
-
-void FMutablePendingInstanceWork::AddUpdate(const FMutablePendingInstanceUpdate& UpdateToAdd)
-{
-	UpdateToAdd.Context->StartQueueTime = FPlatformTime::Seconds();
-	
-	if (const FMutablePendingInstanceUpdate* ExistingUpdate = PendingInstanceUpdates.Find(UpdateToAdd.Context->Instance))
-	{
-		ExistingUpdate->Context->UpdateResult = EUpdateResult::ErrorReplaced;
-		FinishUpdateGlobal(ExistingUpdate->Context);
-
-		const FMutablePendingInstanceUpdate TaskToEnqueue = UpdateToAdd;
-		TaskToEnqueue.Context->PriorityType = FMath::Min(ExistingUpdate->Context->PriorityType, UpdateToAdd.Context->PriorityType);
-		TaskToEnqueue.Context->StartQueueTime = FMath::Min(ExistingUpdate->Context->StartQueueTime, UpdateToAdd.Context->StartQueueTime);
-		
-		RemoveUpdate(ExistingUpdate->Context->Instance);
-		PendingInstanceUpdates.Add(TaskToEnqueue);
-	}
-	else
-	{
-		PendingInstanceUpdates.Add(UpdateToAdd);
-	}
-
-	if (const FMutablePendingInstanceDiscard* ExistingDiscard = PendingInstanceDiscards.Find(UpdateToAdd.Context->Instance))
-	{
-		UpdateToAdd.Context->UpdateResult = EUpdateResult::ErrorReplaced;
-		FinishUpdateGlobal(UpdateToAdd.Context);
-
-		PendingInstanceDiscards.Remove(ExistingDiscard->CustomizableObjectInstance);
-	}
-}
-
-
-void FMutablePendingInstanceWork::RemoveUpdate(const TWeakObjectPtr<UCustomizableObjectInstance>& Instance)
-{
-	if (const FMutablePendingInstanceUpdate* Update = PendingInstanceUpdates.Find(Instance))
-	{
-		Update->Context->QueueTime = FPlatformTime::Seconds() - Update->Context->StartQueueTime;
-		PendingInstanceUpdates.Remove(Instance);
-	}	
-}
-
-#if WITH_EDITOR
-void FMutablePendingInstanceWork::RemoveUpdatesForObject(const UCustomizableObject* InObject)
-{
-	check(InObject);
-	for (auto Iterator = PendingInstanceUpdates.CreateIterator(); Iterator; ++Iterator)
-	{
-		if (Iterator->Context->Instance.IsValid() && Iterator->Context->Instance->GetCustomizableObject() == InObject)
-		{
-			Iterator.RemoveCurrent();
-		}
-	}
-}
-#endif
-
-const FMutablePendingInstanceUpdate* FMutablePendingInstanceWork::GetUpdate(const TWeakObjectPtr<const UCustomizableObjectInstance>& Instance) const
-{
-	return PendingInstanceUpdates.Find(Instance);
-}
-
-
-void FMutablePendingInstanceWork::AddDiscard(const FMutablePendingInstanceDiscard& TaskToEnqueue)
-{
-	if (const FMutablePendingInstanceUpdate* ExistingUpdate = PendingInstanceUpdates.Find(TaskToEnqueue.CustomizableObjectInstance.Get()))
-	{
-		ExistingUpdate->Context->UpdateResult = EUpdateResult::ErrorDiscarded;
-		FinishUpdateGlobal(ExistingUpdate->Context);
-		RemoveUpdate(ExistingUpdate->Context->Instance);
-	}
-
-	PendingInstanceDiscards.Add(TaskToEnqueue);
-}
-
-
 UCustomizableObjectSystem* UCustomizableObjectSystem::GetInstance()
 {
 	if (!UCustomizableObjectSystemPrivate::SSystem)
@@ -764,18 +573,6 @@ UCustomizableObjectSystem* UCustomizableObjectSystem::GetInstanceChecked()
 bool UCustomizableObjectSystem::IsUpdateResultValid(const EUpdateResult UpdateResult)
 {
 	return UpdateResult == EUpdateResult::Success || UpdateResult == EUpdateResult::Warning;
-}
-
-
-UCustomizableInstanceLODManagementBase* UCustomizableObjectSystem::GetInstanceLODManagement() const
-{
-	return GetPrivate()->CurrentInstanceLODManagement.Get();
-}
-
-
-void UCustomizableObjectSystem::SetInstanceLODManagement(UCustomizableInstanceLODManagementBase* NewInstanceLODManagement)
-{
-	GetPrivate()->CurrentInstanceLODManagement = NewInstanceLODManagement ? NewInstanceLODManagement : ToRawPtr(GetPrivate()->DefaultInstanceLODManagement);
 }
 
 
@@ -817,8 +614,6 @@ void UCustomizableObjectSystem::InitSystem()
 	Private = NewObject<UCustomizableObjectSystemPrivate>(this, FName("Private"));
 	check(Private != nullptr);
 
-	Private->bReplaceDiscardedWithReferenceMesh = false;
-
 	Private->CurrentMutableOperation = nullptr;
 	Private->CurrentInstanceBeingUpdated = nullptr;
 
@@ -834,16 +629,9 @@ void UCustomizableObjectSystem::InitSystem()
 	check(Private->Streamer != nullptr);
 	Private->MutableSystem->SetStreamingInterface(Private->Streamer);
 
-	GetPrivate()->DefaultInstanceLODManagement = NewObject<UCustomizableInstanceLODManagement>();
-	check(GetPrivate()->DefaultInstanceLODManagement != nullptr);
-	GetPrivate()->CurrentInstanceLODManagement = GetPrivate()->DefaultInstanceLODManagement;
-
 	// This CVar is constant for the lifespan of the program. Read its value once. 
 	const IConsoleVariable* CVarSupport16BitBoneIndex = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GPUSkin.Support16BitBoneIndex"));
 	Private->bSupport16BitBoneIndex = CVarSupport16BitBoneIndex ? CVarSupport16BitBoneIndex->GetBool() : false;
-
-	// Read non-constant CVars and do work if required.
-	CVarMutableSinkFunction();
 
 	Private->OnMutableEnabledChanged();
 }
@@ -867,7 +655,7 @@ void UCustomizableObjectSystem::BeginDestroy()
 		FTSTicker::RemoveTicker(Private->TickWarningsDelegateHandle);
 #endif // !UE_SERVER
 		
-		// Complete pending taskgraph tasks
+		// Complete pending task graph tasks
 		Private->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(false, false);
 		check(Private->Streamer);
 		Private->MutableTaskGraph.AddMutableThreadTask(TEXT("EndStream"), [Streamer = Private->Streamer]()
@@ -912,7 +700,6 @@ static FAutoConsoleVariableRef CVarMutableForceStreamMeshLODs(
 	TEXT("Experimental - true/false - If true, and bStreamMeshLODs is enabled, all COs will stream mesh LODs. "),
 	ECVF_Default);
 
-
 bool bStreamMeshLODs = true;
 
 static FAutoConsoleVariableRef CVarMutableStreamMeshLODsEnabled(
@@ -944,12 +731,25 @@ static TAutoConsoleVariable<bool> CVarEnableMutableReuseInstanceTextures(
 	TEXT("If set to true set in the corresponding setting in the current Mutable state, Mutable can reuse instance UTextures (only uncompressed and not streaming, so set the options in the state) and their resources between updates when they are modified. If geometry or state is changed they cannot be reused."),
 	ECVF_Default);
 
+bool UCustomizableObjectSystemPrivate::bGenerateInstancesWithinRange = false;
 
-int32 UCustomizableObjectSystemPrivate::EnableOnlyGenerateRequestedLODs = 1;
+static FAutoConsoleVariableRef CVarGenerateInstancesWithinRange(
+	TEXT("mutable.GenerateInstancesWithinRange"),
+	UCustomizableObjectSystemPrivate::bGenerateInstancesWithinRange,
+	TEXT("If true, only instances within a predefined distance to the view centers will be generated"),
+	ECVF_Default);
 
-static FAutoConsoleVariableRef CVarEnableOnlyGenerateRequestedLODs(
-	TEXT("mutable.EnableOnlyGenerateRequestedLODs"), UCustomizableObjectSystemPrivate::EnableOnlyGenerateRequestedLODs,
-	TEXT("If 1 or greater, Only the RequestedLOD will be generated. If 0, all LODs will be build."),
+TAutoConsoleVariable<int32> CVarMaxNumInstancesToDiscardPerTick(
+	TEXT("mutable.MaxNumInstancesToDiscardPerTick"),
+	30,
+	TEXT("The maximum number of stale instances that will be discarded per tick by Mutable."),
+	ECVF_Scalability);
+
+int32 UCustomizableObjectSystemPrivate::MutableMeshesLODBias = 0;
+
+static FAutoConsoleVariableRef CVarMutableMeshesLODBias(
+	TEXT("mutable.MeshLODBias"), UCustomizableObjectSystemPrivate::MutableMeshesLODBias,
+	TEXT("LOD Bias applied to Mutable-generated meshes when Mesh LOD streaming is turned off."),
 	ECVF_Default);
 
 int32 UCustomizableObjectSystemPrivate::MaxTextureSizeToGenerate = 0;
@@ -974,7 +774,6 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
 	UCustomizableObject* Object = IsValid(Instance) ? Instance->GetCustomizableObject() : nullptr;
-	UModelResources* ModelResources = IsValid(Object) ? Object->GetPrivate()->GetModelResources() : nullptr;
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	UCustomizableObjectSystemPrivate* SystemPrivate = System ? System->GetPrivate() : nullptr;
@@ -998,8 +797,6 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 			
 			PrivateInstance->CommittedDescriptor = Context->MoveCommittedDescriptor();
 			PrivateInstance->CommittedDescriptorHash = Context->GetCapturedDescriptorHash();
-
-			PrivateInstance->bAutomaticUpdateRequired = false;
 			
 			// Delegates must be called only after updating the Instance flags.
 			Instance->UpdatedDelegate.Broadcast(Instance);
@@ -1011,6 +808,9 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 			
 		case EUpdateResult::ErrorDiscarded:
 			break; // Status will be updated once the discard is performed.
+
+		case EUpdateResult::ErrorUncompiled:
+			break; // Object not compiled.
 
 		case EUpdateResult::Error: 
 		case EUpdateResult::Error16BitBoneIndex:
@@ -1060,7 +860,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 				}
 
 #if WITH_EDITOR
-				if (InstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+				if (InstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 				{
 					continue;
 				}
@@ -1076,16 +876,10 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		}
 		else
 		{
-			for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It) // Since iterating objects is expensive, for now CustomizableObjectInstanceUsage does not have a FinishUpdate function.
+			for (UCustomizableObjectInstanceUsage* InstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
 			{
-				UCustomizableObjectInstanceUsage* InstanceUsage = *It;
-				if (!IsValid(InstanceUsage))
-				{
-					continue;
-				}
-
 #if WITH_EDITOR
-				if (It->GetPrivate()->IsNetMode(NM_DedicatedServer))
+				if (InstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 				{
 					continue;
 				}
@@ -1131,11 +925,11 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		Context->UpdateTime = FPlatformTime::Seconds() - Context->StartUpdateTime;
 	}
 	
-	const FName ObjectName = GetFNameSafe(Object);
-	const FName InstanceName = GetFNameSafe(Instance);
-
 	if (SystemPrivate)
 	{
+		const FName ObjectName = GetFNameSafe(Object);
+		const FName InstanceName = GetFNameSafe(Instance);
+
 		FString Message = FString::Printf(TEXT("Finished Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d  QueueTime=%f, UpdateTime=%f"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber, Context->QueueTime, Context->UpdateTime);
 		SystemPrivate->LogUpdateMessage(Message, ELogVerbosity::Verbose, Instance);
 	}
@@ -1280,17 +1074,11 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 	
 	UCustomizableInstancePrivate* CustomizableObjectInstancePrivateData = CustomizableObjectInstance->GetPrivate();
 	check(CustomizableObjectInstancePrivateData != nullptr);
-	for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
-	{
-		UCustomizableObjectInstanceUsage* Usage = *It;
 
-		if (!IsValid(Usage))
-		{
-			continue;
-		}
-		
+	for (UCustomizableObjectInstanceUsage* Usage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
+	{
 #if WITH_EDITOR
-		if (Usage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+		if (Usage->GetPrivate()->bIsNetModeDedicatedServer)
 		{
 			continue;
 		}
@@ -1311,7 +1099,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 		bool bAttachedParentUpdated = false;
 
-		Usage->GetPrivate()->bPendingSetSkeletalMesh = false;
+		Usage->GetPrivate()->bPendingSetReferenceSkeletalMesh = false;
 
 		USkeletalMesh* SkeletalMesh = CustomizableObjectInstance->GetComponentMeshSkeletalMesh(Usage->GetComponentName());
 		if (SkeletalMesh != Parent->GetSkeletalMeshAsset())
@@ -1402,100 +1190,9 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 }
 
 
-bool UCustomizableObjectSystemPrivate::IsReplaceDiscardedWithReferenceMeshEnabled() const
+bool UCustomizableObjectSystemPrivate::IsDiscardedByDistance(const UCustomizableInstancePrivate* InstancePrivate) const
 {
-	return bReplaceDiscardedWithReferenceMesh;
-}
-
-
-void UCustomizableObjectSystemPrivate::SetReplaceDiscardedWithReferenceMeshEnabled(bool bIsEnabled)
-{
-	bReplaceDiscardedWithReferenceMesh = bIsEnabled;
-}
-
-
-EUpdateRequired UCustomizableObjectSystemPrivate::IsUpdateRequired(const UCustomizableObjectInstance& Instance, bool bOnlyUpdateIfNotGenerated, bool bOnlyUpdateIfLODs, bool bIgnoreCloseDist) const
-{
-	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-	const UCustomizableInstancePrivate* const Private = Instance.GetPrivate();
-	
-	if (!Instance.GetPrivate()->CanUpdateInstance())
-	{
-		return EUpdateRequired::NoUpdate;
-	}
-
-	const bool bIsGenerated = Private->SkeletalMeshStatus != ESkeletalMeshStatus::NotGenerated;
-
-	const bool bDiscardByDistance = Private->LastMinSquareDistFromComponentToPlayer > FMath::Square(System->GetInstanceLODManagement()->GetOnlyUpdateCloseCustomizableObjectsDist());
-	const bool bLODManagementDiscard = System->GetInstanceLODManagement()->IsOnlyUpdateCloseCustomizableObjectsEnabled() &&
-			bDiscardByDistance &&
-			!bIgnoreCloseDist;
-	
-	if (Private->HasCOInstanceFlags(DiscardedByNumInstancesLimit) ||
-		bLODManagementDiscard)
-	{
-		if (bIsGenerated)
-		{
-			return EUpdateRequired::Discard;		
-		}
-		else
-		{
-			return EUpdateRequired::NoUpdate;
-		}
-	}
-
-	const bool bShouldUpdateLODs = Private->HasCOInstanceFlags(PendingLODsUpdate);
-
-	const bool bNoUpdateLODs = bOnlyUpdateIfLODs && !bShouldUpdateLODs;
-	const bool bNoInitialUpdate = bOnlyUpdateIfNotGenerated && bIsGenerated;
-
-	if (bNoUpdateLODs &&
-		bNoInitialUpdate &&
-		!Private->bAutomaticUpdateRequired)
-	{
-		return EUpdateRequired::NoUpdate;
-	}
-
-	return EUpdateRequired::Update;
-}
-
-
-EQueuePriorityType UCustomizableObjectSystemPrivate::GetUpdatePriority(const UCustomizableObjectInstance& Instance,	bool bForceHighPriority) const
-{
-	const UCustomizableInstancePrivate* InstancePrivate = Instance.GetPrivate();
-		
-	const bool bNotGenerated = InstancePrivate->SkeletalMeshStatus == ESkeletalMeshStatus::NotGenerated;
-	const bool bShouldUpdateLODs = InstancePrivate->HasCOInstanceFlags(PendingLODsUpdate);
-	const bool bIsDowngradeLODUpdate = InstancePrivate->HasCOInstanceFlags(PendingLODsDowngrade);
-	const bool bIsPlayerOrNearIt = InstancePrivate->HasCOInstanceFlags(UsedByPlayerOrNearIt);
-
-	EQueuePriorityType Priority = EQueuePriorityType::Low;
-	if (bForceHighPriority)
-	{
-		Priority = EQueuePriorityType::High;
-	}
-	else if (bNotGenerated || !Instance.HasAnySkeletalMesh())
-	{
-		Priority = EQueuePriorityType::Med;
-	}
-	else if (bShouldUpdateLODs && bIsDowngradeLODUpdate)
-	{
-		Priority = EQueuePriorityType::Med_Low;
-	}
-	else if (bIsPlayerOrNearIt && bShouldUpdateLODs && !bIsDowngradeLODUpdate)
-	{
-		Priority = EQueuePriorityType::High;
-	}
-	else if (bShouldUpdateLODs && !bIsDowngradeLODUpdate)
-	{
-		Priority = EQueuePriorityType::Med;
-	}
-	else if (bIsPlayerOrNearIt)
-	{
-		Priority = EQueuePriorityType::High;
-	}
-
-	return Priority;
+	return bGenerateInstancesWithinRange && InstancePrivate->MinSquareDistFromComponentToPlayer > GenerationRangeSquare;
 }
 
 
@@ -1520,146 +1217,175 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 
 	check(Object);
 	check(Instance);
+	
+	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 		
 	if (!bIsMutableEnabled)
 	{
 		// Mutable is disabled. Set the reference SkeletalMesh and finish the update with success to avoid breaking too many things.
 		Context->UpdateResult = EUpdateResult::Success;
-		Instance->GetPrivate()->ForceSetReferenceSkeletalMesh();
+		InstancePrivate->ForceSetReferenceSkeletalMesh();
 		FinishUpdateGlobal(Context);
 		return;
 	}
+
+#if WITH_EDITOR
+	if (!Object->IsCompiled() &&
+		Object->GetPrivate()->CompilationResult != ECompilationResultPrivate::Errors) // Avoid constantly retry failed compilations.
+	{
+		if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
+		{
+			FCompileParams CompileParams;
+			CompileParams.bSkipIfCompiled = true;
+
+			EditorModule->CompileCustomizableObject(*Object, &CompileParams, true, false);
+		}
+
+		Context->UpdateResult = EUpdateResult::ErrorUncompiled;
+		FinishUpdateGlobal(Context);
+		return;
+	}
+#endif
 	
-	if (!Instance->GetPrivate()->CanUpdateInstance())
+	if (!InstancePrivate->CanUpdateInstance())
 	{
 		Context->UpdateResult = EUpdateResult::Error;
 		FinishUpdateGlobal(Context);
 		return;
 	}
 	
-	const EUpdateRequired UpdateRequired = IsUpdateRequired(*Instance, Context->bOnlyUpdateIfNotGenerated, false, Context->bIgnoreCloseDist);
-	switch (UpdateRequired)
+	if (IsDiscardedByDistance(InstancePrivate))
 	{
-	case EUpdateRequired::NoUpdate:
-	{	
-		Context->UpdateResult = EUpdateResult::Error;
-		FinishUpdateGlobal(Context);
-		break;
-	}		
-	case EUpdateRequired::Update:
-	{
-		if (!Context->bForce)
-		{
-			if (const FMutablePendingInstanceUpdate* QueueElem = MutablePendingInstanceWork.GetUpdate(Instance))
-			{
-				if (Context->GetCapturedDescriptorHash().IsSubset(QueueElem->Context->GetCapturedDescriptorHash()))
-				{
-					Context->bOptimizedUpdate = true;
-					Context->UpdateResult = EUpdateResult::ErrorOptimized;
-					FinishUpdateGlobal(Context);			
-					return; // The requested update is equal to the last enqueued update.
-				}
-			}	
-
-			if (CurrentMutableOperation &&
-				Instance == CurrentMutableOperation->Instance &&
-				Context->GetCapturedDescriptorHash().IsSubset(CurrentMutableOperation->GetCapturedDescriptorHash()))
-			{
-				Context->bOptimizedUpdate = true;
-				Context->UpdateResult = EUpdateResult::ErrorOptimized;
-				FinishUpdateGlobal(Context);
-				return; // The requested update is equal to the running update.
-			}
-		
-			if (Context->GetCapturedDescriptorHash().IsSubset(Instance->GetPrivate()->CommittedDescriptorHash) &&
-				!(CurrentMutableOperation &&
-				Instance == CurrentMutableOperation->Instance)) // This condition is necessary because even if the descriptor is a subset, it will be replaced by the CurrentMutableOperation
-			{
-				if (CVarEnableUpdateOptimization.GetValueOnGameThread()) // TODO Remove hotfix: UE-218957 
-				{
-					Context->bOptimizedUpdate = true;
-
-					// The user may have changed the AttachParent and we need to re-customize it.
-					// In case nothing need to be re-customized, the update will be considered ErrorOptimized.
-					UpdateSkeletalMesh(Context);
-					Context->UpdateResult = Context->AttachedParentUpdated.IsEmpty() ? EUpdateResult::ErrorOptimized : EUpdateResult::Success;
-
-					FinishUpdateGlobal(Context);
-				}
-				else 
-				{
-					Context->bOptimizedUpdate = false;
-
-					// The user may have changed the AttachParent and we need to re-customize it.
-					// In case nothing need to be re-customized, the update will be considered ErrorOptimized.
-					UpdateSkeletalMesh(Context);
-					Context->UpdateResult = EUpdateResult::Success;
-
-					FinishUpdateGlobal(Context);
-				}
-			}
-		}
-
-		if (CVarDescriptorDebugPrint->GetBool())
-		{
-			FString String = TEXT("DESCRIPTOR DEBUG PRINT\n");
-			String += "================================\n";				
-			String += FString::Printf(TEXT("=== DESCRIPTOR HASH ===\n%s\n"), *Context->GetCapturedDescriptorHash().ToString());
-			String += FString::Printf(TEXT("=== DESCRIPTOR ===\n%s"), *Instance->GetPrivate()->GetDescriptor().ToString());
-			String += "================================";
-			
-			UE_LOG(LogMutable, Log, TEXT("%s"), *String);
-		}
-
-		const FMutablePendingInstanceUpdate InstanceUpdate(Context);
-		MutablePendingInstanceWork.AddUpdate(InstanceUpdate);
-
-		break;
-	}
-
-	case EUpdateRequired::Discard:
-	{
-		InitDiscardResourcesSkeletalMesh(Instance);
-
 		Context->UpdateResult = EUpdateResult::ErrorDiscarded;
 		FinishUpdateGlobal(Context);
-		break;
+		return;
 	}
 
-	default:
-		unimplemented();
-	}
-}
-
-
-void UCustomizableObjectSystemPrivate::InitDiscardResourcesSkeletalMesh(UCustomizableObjectInstance* InCustomizableObjectInstance)
-{
-	check(IsInGameThread());
-
-	if (InCustomizableObjectInstance && InCustomizableObjectInstance->IsValidLowLevel())
+	if (!Context->bForce)
 	{
-		check(InCustomizableObjectInstance->GetPrivate() != nullptr);
-		MutablePendingInstanceWork.AddDiscard(FMutablePendingInstanceDiscard(InCustomizableObjectInstance));
+		if (CurrentMutableOperation &&
+			Instance == CurrentMutableOperation->Instance &&
+			Context->GetCapturedDescriptorHash() == CurrentMutableOperation->GetCapturedDescriptorHash())
+		{
+			Context->bOptimizedUpdate = true;
+			Context->UpdateResult = EUpdateResult::ErrorOptimized;
+			FinishUpdateGlobal(Context);
+			return; // The requested update is equal to the running update.
+		}
+
+		if (Context->GetCapturedDescriptorHash() == InstancePrivate->CommittedDescriptorHash &&
+			!(CurrentMutableOperation &&
+				Instance == CurrentMutableOperation->Instance)) // This condition is necessary because even if the descriptor is a subset, it will be replaced by the CurrentMutableOperation
+		{
+			if (CVarEnableUpdateOptimization.GetValueOnGameThread()) // TODO Remove hotfix: UE-218957 
+			{
+				Context->bOptimizedUpdate = true;
+
+				// The user may have changed the AttachParent and we need to re-customize it.
+				// In case nothing need to be re-customized, the update will be considered ErrorOptimized.
+				UpdateSkeletalMesh(Context);
+				Context->UpdateResult = Context->AttachedParentUpdated.IsEmpty() ? EUpdateResult::ErrorOptimized : EUpdateResult::Success;
+
+				FinishUpdateGlobal(Context);
+				return;
+			}
+			else
+			{
+				Context->bOptimizedUpdate = false;
+
+				// The user may have changed the AttachParent and we need to re-customize it.
+				// In case nothing need to be re-customized, the update will be considered ErrorOptimized.
+				UpdateSkeletalMesh(Context);
+				Context->UpdateResult = EUpdateResult::Success;
+
+				FinishUpdateGlobal(Context);
+				return;
+			}
+		}
 	}
-}
 
-
-bool UCustomizableObjectSystem::IsReplaceDiscardedWithReferenceMeshEnabled() const
-{
-	if (Private)
+	if (CVarDescriptorDebugPrint->GetBool())
 	{
-		return Private->IsReplaceDiscardedWithReferenceMeshEnabled();
+		FString String = TEXT("DESCRIPTOR DEBUG PRINT\n");
+		String += "================================\n";
+		String += FString::Printf(TEXT("=== DESCRIPTOR HASH ===\n%s\n"), *Context->GetCapturedDescriptorHash().ToString());
+		String += FString::Printf(TEXT("=== DESCRIPTOR ===\n%s"), *Instance->GetPrivate()->GetDescriptor().ToString());
+		String += "================================";
+
+		UE_LOG(LogMutable, Log, TEXT("%s"), *String);
 	}
 
-	return false;
-}
+	Context->StartQueueTime = FPlatformTime::Seconds();
 
+	auto EnqueueUpdate = [&]()
+		{
+			InstancePrivate->ClearCOInstanceFlags(ECOInstanceFlags::HasPendingHighPriorityUpdate | ECOInstanceFlags::HasPendingLowPriorityUpdate);
 
-void UCustomizableObjectSystem::SetReplaceDiscardedWithReferenceMeshEnabled(bool bIsEnabled)
-{
-	if (Private)
+			if (Context->bIsHighPriority)
+			{
+				HighPriorityInstanceUpdates.PushLast(Context);
+				InstancePrivate->SetCOInstanceFlags(ECOInstanceFlags::HasPendingHighPriorityUpdate);
+			}
+			else
+			{
+				LowPriorityInstanceUpdates.PushLast(Context);
+				InstancePrivate->SetCOInstanceFlags(ECOInstanceFlags::HasPendingLowPriorityUpdate);
+			}
+
+			++PendingInstanceUpdates;
+		};
+
+	if (InstancePrivate->HasCOInstanceFlags(ECOInstanceFlags::HasPendingHighPriorityUpdate))
 	{
-		Private->SetReplaceDiscardedWithReferenceMeshEnabled(bIsEnabled);
+		for (FMutableInstanceUpdate& HighPriorityUpdate : HighPriorityInstanceUpdates)
+		{
+			if (HighPriorityUpdate && HighPriorityUpdate->Instance == Context->Instance)
+			{
+				HighPriorityUpdate->bOptimizedUpdate = true;
+				HighPriorityUpdate->UpdateResult = EUpdateResult::ErrorOptimized;
+				FinishUpdateGlobal(HighPriorityUpdate.ToSharedRef());
+
+				if (Context->bIsHighPriority)
+				{
+					HighPriorityUpdate = Context;
+				}
+				else
+				{
+					HighPriorityUpdate.Reset();
+					EnqueueUpdate();
+				}
+
+				break;
+			}
+		}
+	}
+	else if (InstancePrivate->HasCOInstanceFlags(ECOInstanceFlags::HasPendingLowPriorityUpdate))
+	{
+		for (FMutableInstanceUpdate& LowPriorityUpdate : LowPriorityInstanceUpdates)
+		{
+			if (LowPriorityUpdate && LowPriorityUpdate->Instance == Context->Instance)
+			{
+				LowPriorityUpdate->bOptimizedUpdate = true;
+				LowPriorityUpdate->UpdateResult = EUpdateResult::ErrorOptimized;
+				FinishUpdateGlobal(LowPriorityUpdate.ToSharedRef());
+
+				if (!Context->bIsHighPriority)
+				{
+					LowPriorityUpdate = Context;
+				}
+				else
+				{
+					LowPriorityUpdate.Reset();
+					EnqueueUpdate();
+				}
+
+				break;
+			}
+		}
+	}
+	else
+	{
+		EnqueueUpdate();
 	}
 }
 
@@ -1731,8 +1457,6 @@ bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 			Task.Wait();
 		}
 
-		Private->MutablePendingInstanceWork.RemoveUpdatesForObject(InObject);
-		
 		check(InObject->GetPrivate()->bLocked);
 
 		return true;
@@ -1859,38 +1583,31 @@ namespace impl
 	
 	void FixLODs(const TSharedRef<FUpdateContextPrivate>& Operation)
 	{
-		TMap<FName, uint8> MinLODs = Operation->GetCapturedDescriptor().MinLOD;
-		TMap<FName, uint8> RequestedLODs = Operation->GetFirstRequestedLOD();
-		
 		for (int32 ComponentIndex = 0; ComponentIndex < Operation->MutableInstance->GetComponentCount(); ++ComponentIndex)
 		{
 			const UE::Mutable::Private::FComponentId ComponentId = Operation->MutableInstance->GetComponentId(ComponentIndex);
 			const FName& ComponentName = Operation->ComponentNames[ComponentId];
 
-			uint8& MinLOD = MinLODs.FindOrAdd(ComponentName, 0);
-			uint8& RequestedLOD = RequestedLODs.FindOrAdd(ComponentName, 0);
 			uint8& NumLODsAvailable = Operation->NumLODsAvailable.FindOrAdd(ComponentName, 0);
 			uint8& FirstResidentLOD = Operation->FirstResidentLOD.FindOrAdd(ComponentName, 0);
-			const uint8& FirstLODAvailable = Operation->FirstLODAvailable.FindOrAdd(ComponentName, 0);
+			uint8& FirstLODAvailable = Operation->FirstLODAvailable.FindOrAdd(ComponentName, 0);
 
 			NumLODsAvailable = Operation->MutableInstance->GetLODCount(ComponentIndex);
 			
 			if (Operation->bStreamMeshLODs)
 			{
 				FirstResidentLOD = FMath::Clamp(FirstResidentLOD, FirstLODAvailable, NumLODsAvailable - 1);
-				MinLOD = 0;
-				RequestedLOD = FirstResidentLOD;
 			}
 			else
 			{
+				if (!Operation->bBake)
+				{
+					FirstLODAvailable = FMath::Clamp(FirstLODAvailable, UCustomizableObjectSystemPrivate::MutableMeshesLODBias, NumLODsAvailable - 1);
+				}
+				
 				FirstResidentLOD = FirstLODAvailable;
-				MinLOD = FMath::Clamp(MinLOD, FirstLODAvailable, NumLODsAvailable - 1);
-				RequestedLOD = FMath::Clamp(RequestedLOD, MinLOD, static_cast<uint8>(NumLODsAvailable - 1));
 			}
 		}
-		
-		Operation->SetMinLOD(MinLODs);
-		Operation->SetFirstRequestedLOD(RequestedLODs);
 	}
 	
 
@@ -1970,7 +1687,7 @@ namespace impl
 			// Allocate Morph data for used morphs.
 			const int32 NumLODsAvailable = OperationData->NumLODsAvailable[ComponentName];
 	
-			for (int32 LODIndex = OperationData->GetFirstRequestedLOD()[ComponentName]; LODIndex < NumLODsAvailable; ++LODIndex)
+			for (int32 LODIndex = OperationData->FirstResidentLOD[ComponentName]; LODIndex < NumLODsAvailable; ++LODIndex)
 			{
 				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = UpdateData.LODs[Component->FirstLOD + LODIndex];
 
@@ -2252,12 +1969,8 @@ namespace impl
 			{
 				OperationData->InstanceUpdateData.LODs.Add(MakeShared<FInstanceUpdateData::FLOD>());
 			}
-
-			const int32 FirstLOD = OperationData->bStreamMeshLODs ?
-				OperationData->FirstLODAvailable[ComponentName] :
-				OperationData->GetFirstRequestedLOD()[ComponentName];
 			
-			for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 			{
 				MUTABLE_CPUPROFILER_SCOPE(GetMesh);
 
@@ -2836,33 +2549,6 @@ namespace impl
 		}
 		
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Object->GetName()); // So that we know what we are currently updating.
-
-		UCustomizableObjectInstance* Instance = Operation->Instance.Get();
-		if (!IsValid(Instance)) // Only start if it hasn't been already destroyed (i.e. GC after finish PIE)
-		{
-			Operation->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(Operation);
-			return;
-		}
-		
-		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-		check(InstancePrivate); // Already checked in GetPrivate. Make static analyzer happy.
-		
-		if (InstancePrivate->HasCOInstanceFlags(PendingLODsUpdate))
-		{
-			InstancePrivate->ClearCOInstanceFlags(PendingLODsUpdate);
-			// TODO: Is anything needed for this now?
-			//Operation->CustomizableObjectInstance->ReleaseMutableInstanceId(); // To make mutable regenerate the LODs even if the instance parameters have not changed
-		}
-
-		// Skip update, the requested update is equal to the running update.
-		if (Operation->GetCapturedDescriptorHash().IsSubset(InstancePrivate->CommittedDescriptorHash))
-		{
-			Operation->UpdateResult = EUpdateResult::Success;
-			UpdateSkeletalMesh(Operation);
-			FinishUpdateGlobal(Operation);
-			return;
-		}
 		
 		UCustomizableObjectPrivate* ObjectPrivate = Object->GetPrivate();
 		
@@ -2874,21 +2560,8 @@ namespace impl
 			return;
 		}
 
-		// Only update resources if the instance is in range (it could have got far from the player since the task was queued)
-		check(SystemPrivate->CurrentInstanceLODManagement != nullptr);
-		if (SystemPrivate->CurrentInstanceLODManagement->IsOnlyUpdateCloseCustomizableObjectsEnabled()
-			&& InstancePrivate
-			&& InstancePrivate->LastMinSquareDistFromComponentToPlayer > FMath::Square(SystemPrivate->CurrentInstanceLODManagement->GetOnlyUpdateCloseCustomizableObjectsDist())
-			&& InstancePrivate->LastMinSquareDistFromComponentToPlayer != FLT_MAX // This means it is the first frame so it has to be updated
-		   )
-		{
-			Operation->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(Operation);
-			return;
-		}
-
-		Operation->Parameters = Operation->GetCapturedDescriptor().GetParameters();
-		if (!Operation->Parameters)
+		UCustomizableObjectInstance* Instance = Operation->Instance.Get();
+		if (!IsValid(Instance)) // Only start if it hasn't been already destroyed (i.e. GC after finish PIE)
 		{
 			Operation->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(Operation);
@@ -2905,6 +2578,9 @@ namespace impl
 		SystemPrivate->CurrentInstanceBeingUpdated = Instance;
 
 		const UModelResources& ModelResources = Instance->GetCustomizableObject()->GetPrivate()->GetModelResourcesChecked();
+
+		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
+		check(InstancePrivate); // Already checked in GetPrivate. Make static analyzer happy.
 
 		const int32 State = InstancePrivate->GetState();
 		const FString& StateName = ObjectPrivate->GetStateName(State);
@@ -2983,55 +2659,6 @@ namespace impl
 #if WITH_EDITOR
 		Operation->PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
 #endif
-		
-		bool bRequestAllLODs = !Operation->bIsOnlyGenerateRequestedLODsEnabled ||
-			!SystemPrivate->CurrentInstanceLODManagement->IsOnlyGenerateRequestedLODLevelsEnabled();
-
-#if WITH_EDITOR
-		// In the editor LOD Management is disabled by default. Overwrite requested LODs when disabled.
-		bRequestAllLODs |= !bEnableLODManagmentInEditor;
-
-		for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage && !bRequestAllLODs; ++CustomizableObjectInstanceUsage)
-		{
-			if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
-			{
-				continue;
-			}
-
-			if (IsValid(*CustomizableObjectInstanceUsage) &&
-				CustomizableObjectInstanceUsage->GetCustomizableObjectInstance() == Instance)
-			{
-				EWorldType::Type WorldType = EWorldType::Type::None;
-
-				USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-
-				if (Parent && Parent->GetWorld())
-				{
-					WorldType = Parent->GetWorld()->WorldType;
-				}
-
-				switch (WorldType)
-				{
-					// Editor preview instances
-				case EWorldType::EditorPreview:
-				case EWorldType::None:
-					bRequestAllLODs = true;
-				default:;
-				}
-			}
-		}
-#endif // WITH_EDITOR
-
-		if (bRequestAllLODs)
-		{
-			TMap<FName, uint8> RequestedLODs = Operation->GetFirstRequestedLOD();
-			for (const FName& ComponentName : ModelResources.ComponentNamesPerObjectComponent)
-			{
-				RequestedLODs.Add(ComponentName, 0);
-			}
-
-			Operation->SetFirstRequestedLOD(RequestedLODs);
-		}
 		
 		// CreateMutableInstance
 		{
@@ -3128,11 +2755,7 @@ namespace impl
 
 			const FName& ComponentName = Operation->ComponentNames[ComponentId];
 
-			const int32 FirstLOD = Operation->bStreamMeshLODs ?
-				Operation->FirstLODAvailable[ComponentName] :
-				Operation->GetFirstRequestedLOD()[ComponentName];
-
-			for (int32 LODIndex = FirstLOD; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
+			for (int32 LODIndex = Operation->FirstLODAvailable[ComponentName]; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
 			{
 				ComponentDescriptor->MeshDescriptors[LODIndex] = Operation->MutableInstance->GetMeshId(ComponentIndex, LODIndex);
 			}
@@ -3258,59 +2881,76 @@ namespace impl
 
 void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 {
-	FMutableUpdateCandidate* LODUpdateCandidateFound = nullptr;
-
-	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
 	{
-		if (!IsValid(CustomizableObjectInstanceUsage))
-		{
-			continue;
-		}
+		MUTABLE_CPUPROFILER_SCOPE(UpdateTick_Usage);
 
-		UCustomizableObjectInstanceUsagePrivate* UsagePrivate = CustomizableObjectInstanceUsage->GetPrivate();
-		
-		if (!UsagePrivate->bPendingSetSkeletalMesh)
+		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
 		{
-			continue;
-		}
-
-		UsagePrivate->bPendingSetSkeletalMesh = false;
-
-		UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
-		if (!Instance)
-		{
-			continue;
-		}
-		
-		Instance->GetPrivate()->SetCOInstanceFlags(UsedByComponent);
-
-		UCustomizableObject* Object = Instance->GetCustomizableObject();
-		if (!Object)
-		{
-			continue;
-		}
-
-		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-		if (!Parent)
-		{
-			continue;
-		}
-		
-		if (!CustomizableObjectInstanceUsage->GetSkipSetReferenceSkeletalMesh() &&
-			 Object->bEnableUseRefSkeletalMeshAsPlaceholder)
-		{
-			const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
-			
-			if (USkeletalMesh* ReferenceSkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName))
+			UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
+			if (!Instance)
 			{
+				continue;
+			}
+
+			UCustomizableObject* Object = Instance->GetCustomizableObject();
+			if (!Object)
+			{
+				continue;
+			}
+
+			USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
+			if (!Parent)
+			{
+				continue;
+			}
+
+			Instance->GetPrivate()->bAllowAutomaticUpdate = true;
+
+			UCustomizableObjectInstanceUsagePrivate* UsagePrivate = CustomizableObjectInstanceUsage->GetPrivate();
+
+			if (Instance->GetPrivate()->HasCOInstanceFlags(ECOInstanceFlags::Discarded))
+			{
+				Instance->GetPrivate()->InvalidateGeneratedData();
+
 				Parent->EmptyOverrideMaterials();
-				Parent->SetSkeletalMesh(ReferenceSkeletalMesh);
+
+				USkeletalMesh* SkeletalMesh = nullptr;
+
+				if (!CustomizableObjectInstanceUsage->GetSkipSetReferenceSkeletalMesh() &&
+					Object->bEnableUseRefSkeletalMeshAsPlaceholder)
+				{
+					const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
+					SkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName);
+				}
+
+				Parent->SetSkeletalMesh(SkeletalMesh);
+
+				for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
+				{
+					Extension->OnCustomizableObjectInstanceUsageDiscarded(*CustomizableObjectInstanceUsage);
+				}
+
+				UsagePrivate->bPendingSetReferenceSkeletalMesh = false;
+			}
+
+			else if (UsagePrivate->bPendingSetReferenceSkeletalMesh)
+			{
+				if (!CustomizableObjectInstanceUsage->GetSkipSetReferenceSkeletalMesh() &&
+					Object->bEnableUseRefSkeletalMeshAsPlaceholder)
+				{
+					const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
+
+					if (USkeletalMesh* ReferenceSkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName))
+					{
+						Parent->EmptyOverrideMaterials();
+						Parent->SetSkeletalMesh(ReferenceSkeletalMesh);
+					}
+				}
+
+				UsagePrivate->bPendingSetReferenceSkeletalMesh = false;
 			}
 		}
-		
-		Instance->GetPrivate()->bAutomaticUpdateRequired = true;
 	}
-	
 	
 	bool bPendingCompilation = false;
 #if WITH_EDITOR
@@ -3321,174 +2961,82 @@ void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 	// Get a new operation if we aren't working on one
 	if (!CurrentMutableOperation && bIsMutableEnabled && !bPendingCompilation)
 	{
-		// Reset the instance relevancy
-		// The RequestedUpdates only refer to LOD changes. User Customization and discards are handled separately
-		FMutableInstanceUpdateMap RequestedLODUpdates;
-		
-		CurrentInstanceLODManagement->UpdateInstanceDistsAndLODs(RequestedLODUpdates);
-
-		for (UCustomizableObjectInstance* CustomizableObjectInstance : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstances())
+		if (bGenerateInstancesWithinRange)
 		{
-			if (IsValid(CustomizableObjectInstance) && CustomizableObjectInstance->GetPrivate())
-			{
-				UCustomizableInstancePrivate* ObjectInstancePrivateData = CustomizableObjectInstance->GetPrivate();
+			UpdateInstanceDistances();
 
-				if (ObjectInstancePrivateData->HasCOInstanceFlags(UsedByComponentInPlay))
-				{
-					ObjectInstancePrivateData->TickUpdateCloseCustomizableObjects(*CustomizableObjectInstance, RequestedLODUpdates);
-				}
-				else if (ObjectInstancePrivateData->HasCOInstanceFlags(UsedByComponent))
-				{
-					ensure(!RequestedLODUpdates.Contains(CustomizableObjectInstance));
-					ObjectInstancePrivateData->UpdateInstanceIfNotGenerated(*CustomizableObjectInstance, RequestedLODUpdates);
-				}
-				else
-				{
-					ensure(!RequestedLODUpdates.Contains(CustomizableObjectInstance));
-				}
-
-				ObjectInstancePrivateData->ClearCOInstanceFlags((ECOInstanceFlags)(UsedByComponent | UsedByComponentInPlay | PendingLODsUpdate)); // TODO MTBL-391: Makes no sense to clear it here, what if an update is requested before we set it back to true
-			}
-			else
+			if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
 			{
-				ensure(!RequestedLODUpdates.Contains(CustomizableObjectInstance));
+				Module->UpdateInstanceDistanceToLevelEditorCamera();
 			}
 		}
 
+		bool bUpdatingInstance = false;
 		{
-			// Look for the highest priority update between the pending updates and the LOD Requested Updates
-			EQueuePriorityType MaxPriorityFound = EQueuePriorityType::Low;
-			double MaxSquareDistanceFound = TNumericLimits<double>::Max();
-			double MinTimeFound = TNumericLimits<double>::Max();
-			const FMutablePendingInstanceUpdate* PendingInstanceUpdateFound = nullptr;
+			MUTABLE_CPUPROFILER_SCOPE(UpdateTick_Queue);
 
-			// Look for the highest priority Pending Update
-			for (auto Iterator = MutablePendingInstanceWork.GetUpdateIterator(); Iterator; ++Iterator)
+			while (!bUpdatingInstance)
 			{
-				FMutablePendingInstanceUpdate& PendingUpdate = *Iterator;
+				FMutableInstanceUpdate InstanceUpdate;
+				if (!HighPriorityInstanceUpdates.TryPopFirst(InstanceUpdate))
+				{
+					break;
+				}
 
-				if (PendingUpdate.Context->Instance.IsValid() && PendingUpdate.Context->Instance->GetCustomizableObject())
+				if (InstanceUpdate)
 				{
-					const EQueuePriorityType PriorityType = GetUpdatePriority(*PendingUpdate.Context->Instance, false);
-					
-					if (PendingUpdate.Context->PriorityType <= MaxPriorityFound)
-					{
-						const double MinSquareDistFromComponentToPlayer = PendingUpdate.Context->Instance->GetPrivate()->MinSquareDistFromComponentToPlayer;
-						
-						if (MinSquareDistFromComponentToPlayer < MaxSquareDistanceFound ||
-							(MinSquareDistFromComponentToPlayer == MaxSquareDistanceFound && PendingUpdate.Context->StartQueueTime < MinTimeFound))
-						{
-							MaxPriorityFound = PriorityType;
-							MaxSquareDistanceFound = MinSquareDistFromComponentToPlayer;
-							MinTimeFound = PendingUpdate.Context->StartQueueTime;
-							PendingInstanceUpdateFound = &PendingUpdate;
-							LODUpdateCandidateFound = nullptr;
-						}
-					}
+					bUpdatingInstance = TryStartUpdate(InstanceUpdate.ToSharedRef());
 				}
-				else
-				{
-					Iterator.RemoveCurrent();
-				}
+				--PendingInstanceUpdates;
 			}
 
-			// Look for a higher priority LOD update
-			for (TPair<const UCustomizableObjectInstance*, FMutableUpdateCandidate>& LODUpdateTuple : RequestedLODUpdates)
+			while (!bUpdatingInstance)
 			{
-				if (const UCustomizableObjectInstance* Instance = LODUpdateTuple.Key)
+				FMutableInstanceUpdate InstanceUpdate;
+				if (!LowPriorityInstanceUpdates.TryPopFirst(InstanceUpdate))
 				{
-					if (UCustomizableObject* Object = Instance->GetCustomizableObject())
-					{
-						FMutableUpdateCandidate& LODUpdateCandidate = LODUpdateTuple.Value;
-						ensure(LODUpdateCandidate.HasBeenIssued());
-
-						if (LODUpdateCandidate.Priority <= MaxPriorityFound)
-						{
-							UCustomizableInstancePrivate* CustomizableInstancePrivate = LODUpdateCandidate.CustomizableObjectInstance->GetPrivate();
-
-							FDescriptorHash LODUpdateDescriptorHash = CustomizableInstancePrivate->CommittedDescriptorHash;
-							LODUpdateDescriptorHash.MinLODs = LODUpdateCandidate.MinLOD;
-							LODUpdateDescriptorHash.QualitySettingMinLODs = LODUpdateCandidate.QualitySettingMinLODs;
-							LODUpdateDescriptorHash.FirstRequestedLOD = LODUpdateCandidate.FirstRequestedLOD;
-
-							if (CustomizableInstancePrivate->MinSquareDistFromComponentToPlayer < MaxSquareDistanceFound &&
-								(IsStreamingEnabled(*Object, CustomizableInstancePrivate->GetState()) || !LODUpdateDescriptorHash.IsSubset(CustomizableInstancePrivate->CommittedDescriptorHash) || CustomizableInstancePrivate->bAutomaticUpdateRequired))
-							{
-								MaxPriorityFound = LODUpdateCandidate.Priority;
-								MaxSquareDistanceFound = CustomizableInstancePrivate->MinSquareDistFromComponentToPlayer;
-								PendingInstanceUpdateFound = nullptr;
-								LODUpdateCandidateFound = &LODUpdateCandidate;
-							}
-						}
-					}
-				}
-			}
-
-			NumLODUpdatesLastTick = RequestedLODUpdates.Num();
-
-			// If the chosen LODUpdate has the same instance as a PendingUpdate, choose the PendingUpdate to apply both the LOD update
-			// and customization change
-			if (LODUpdateCandidateFound)
-			{
-				if (const FMutablePendingInstanceUpdate *PendingUpdateWithSameInstance = MutablePendingInstanceWork.GetUpdate(LODUpdateCandidateFound->CustomizableObjectInstance))
-				{
-					PendingInstanceUpdateFound = PendingUpdateWithSameInstance;
-					LODUpdateCandidateFound = nullptr;
-
-					// In the processing of the PendingUpdate just below, it will add the LODUpdate's LOD params
-				}
-			}
-
-			if (PendingInstanceUpdateFound)
-			{
-				check(!LODUpdateCandidateFound);
-
-				UCustomizableObjectInstance* PendingInstance = PendingInstanceUpdateFound->Context->Instance.Get();
-				check(PendingInstance);
-				
-				// Maybe there's a LODUpdate that has the same instance, merge both updates as an optimization
-				if (FMutableUpdateCandidate* LODUpdateWithSameInstance = RequestedLODUpdates.Find(PendingInstance))
-				{
-					LODUpdateWithSameInstance->ApplyLODUpdateParamsToInstance(PendingInstanceUpdateFound->Context.Get());
+					break;
 				}
 
-				StartUpdateSkeletalMesh(PendingInstanceUpdateFound->Context);
-				MutablePendingInstanceWork.RemoveUpdate(PendingInstanceUpdateFound->Context->Instance);
-			}
-			else if (LODUpdateCandidateFound)
-			{
-				UCustomizableObjectInstance* Instance = LODUpdateCandidateFound->CustomizableObjectInstance;
-				const bool bGenerated = Instance->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success;
-				const FCustomizableObjectInstanceDescriptor& Descriptor = bGenerated ? Instance->GetPrivate()->CommittedDescriptor : Instance->GetPrivate()->GetDescriptor();
-
-				const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*Instance, Descriptor);
-				
-				// Commit the LOD changes
-				LODUpdateCandidateFound->ApplyLODUpdateParamsToInstance(*Context);
-
-				StartUpdateSkeletalMesh(Context);
+				if (InstanceUpdate)
+				{
+					bUpdatingInstance = TryStartUpdate(InstanceUpdate.ToSharedRef());
+				}
+				--PendingInstanceUpdates;
 			}
 		}
 
+		int32 MaxNumInstancesToDiscard = CVarMaxNumInstancesToDiscardPerTick.GetValueOnGameThread();
+
 		{
-			for (UCustomizableObjectInstance* CustomizableObjectInstance : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstances())
+			MUTABLE_CPUPROFILER_SCOPE(UpdateTick_AutomaticUpdates);
+			for (UCustomizableObjectInstance* CustomizableObjectInstance : CustomizableObjectInstances)
 			{
-				if (IsValid(CustomizableObjectInstance))
+				UCustomizableInstancePrivate* CustomizableObjectInstancePrivate = CustomizableObjectInstance->GetPrivate();
+				CustomizableObjectInstancePrivate->ClearCOInstanceFlags(ECOInstanceFlags::Discarded);
+
+				if (IsDiscardedByDistance(CustomizableObjectInstancePrivate))
 				{
-					if (UCustomizableInstancePrivate* InstancePrivate = CustomizableObjectInstance->GetPrivate())
+					if (MaxNumInstancesToDiscard > 0 &&
+						CustomizableObjectInstancePrivate->SkeletalMeshStatus == ESkeletalMeshStatus::Success)
 					{
-						InstancePrivate->LastMinSquareDistFromComponentToPlayer = InstancePrivate->MinSquareDistFromComponentToPlayer;
-						InstancePrivate->MinSquareDistFromComponentToPlayer = FLT_MAX;
+						CustomizableObjectInstancePrivate->SetCOInstanceFlags(ECOInstanceFlags::Discarded);
+						--MaxNumInstancesToDiscard;
 					}
 				}
+				else if (!bUpdatingInstance &&
+					(CustomizableObjectInstancePrivate->bAllowAutomaticUpdate && CustomizableObjectInstancePrivate->SkeletalMeshStatus == ESkeletalMeshStatus::NotGenerated))
+				{
+					bUpdatingInstance = TryStartAutomaticUpdateForInstance(*CustomizableObjectInstance);
+				}
+
+				CustomizableObjectInstancePrivate->MinSquareDistFromComponentToPlayer = FLT_MAX;
+				CustomizableObjectInstancePrivate->bAllowAutomaticUpdate = false;
 			}
 		}
 
 		// Update the streaming limit if it has changed. It is safe to do this now.
 		UpdateMemoryLimit();
-
-		// Free memory before starting the new update
-		GetPublic()->DiscardInstances();
 	}
 	
 	LogBenchmarkUtil.UpdateStats(); // Must be the last thing to perform
@@ -3497,8 +3045,6 @@ void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 	{
 		FStreamingManagerCollection::Get().RemoveStreamingManager(this);
 	}
-	
-	bPendingLODUpdate = LODUpdateCandidateFound != nullptr; // Still a pending LOD update. We can not use the size of RequestedLODUpdates since not all requests valid in future ticks.
 }
 
 
@@ -3567,12 +3113,10 @@ int32 UCustomizableObjectSystemPrivate::GetRemainingWork() const
 	// Do not tick if the CookCommandlet is running.
 	if (!IsRunningCookCommandlet())
 	{
-		RemainingWork += CurrentMutableOperation.IsValid() + 
-			   MutablePendingInstanceWork.Num() +
-			   bPendingLODUpdate;
+		RemainingWork += CurrentMutableOperation.IsValid() + PendingInstanceUpdates;
 	}
 	
-	RemainingWork = MutableTaskGraph.GetRemainingWork();
+	RemainingWork += MutableTaskGraph.GetRemainingWork();
 
 	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
 	{
@@ -3586,86 +3130,6 @@ int32 UCustomizableObjectSystemPrivate::GetRemainingWork() const
 }
 
 
-TAutoConsoleVariable<int32> CVarMaxNumInstancesToDiscardPerTick(
-	TEXT("mutable.MaxNumInstancesToDiscardPerTick"),
-	30,
-	TEXT("The maximum number of stale instances that will be discarded per tick by Mutable."),
-	ECVF_Scalability);
-
-
-void UCustomizableObjectSystem::DiscardInstances()
-{
-	MUTABLE_CPUPROFILER_SCOPE(DiscardInstances);
-
-	check(IsInGameThread());
-
-	// Handle instance discards
-	int32 NumInstancesDiscarded = 0;
-	const int32 DiscardLimitPerTick = CVarMaxNumInstancesToDiscardPerTick.GetValueOnGameThread();
-
-	for (TSet<FMutablePendingInstanceDiscard, FPendingInstanceDiscardKeyFuncs>::TIterator Iterator = Private->MutablePendingInstanceWork.GetDiscardIterator();
-		Iterator && NumInstancesDiscarded < DiscardLimitPerTick;
-		++Iterator)
-	{
-		UCustomizableObjectInstance* COI = Iterator->CustomizableObjectInstance.Get();
-
-		const bool bUpdating = Private->CurrentMutableOperation && Private->CurrentMutableOperation->Instance == Iterator->CustomizableObjectInstance;
-		if (COI && COI->GetPrivate() && !bUpdating)
-		{
-			UCustomizableInstancePrivate* COIPrivateData = COI ? COI->GetPrivate() : nullptr;
-
-			// Only discard resources if the instance is still out range (it could have got closer to the player since the task was queued)
-			if (!GetPrivate()->CurrentInstanceLODManagement->IsOnlyUpdateCloseCustomizableObjectsEnabled() ||
-				COIPrivateData->LastMinSquareDistFromComponentToPlayer > FMath::Square(GetPrivate()->CurrentInstanceLODManagement->GetOnlyUpdateCloseCustomizableObjectsDist()))
-			{
-				COIPrivateData->DiscardResources();
-
-				if (UCustomizableObject* CustomizableObject = COI->GetCustomizableObject())
-				{
-					if (const UModelResources* ModelResources = CustomizableObject->GetPrivate()->GetModelResources())
-					{
-						for (UCustomizableObjectInstanceUsage* InstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
-						{
-							if (!IsValid(InstanceUsage) || InstanceUsage->GetCustomizableObjectInstance() != COI)
-							{
-								continue;
-							}
-
-#if WITH_EDITOR
-							if (InstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
-							{
-								continue;
-							}
-#endif
-
-							if (USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(InstanceUsage->GetAttachParent()))
-							{
-								Parent->EmptyOverrideMaterials();
-
-								if (IsReplaceDiscardedWithReferenceMeshEnabled())
-								{
-									const FName& ComponentName = InstanceUsage->GetComponentName();
-									USkeletalMesh* SkeletalMesh = CustomizableObject->GetSkeletalMeshComponentReferenceSkeletalMesh(ComponentName);
-									Parent->SetSkeletalMesh(SkeletalMesh);
-								}
-							}
-
-							for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
-							{
-								Extension->OnCustomizableObjectInstanceUsageDiscarded(*InstanceUsage);
-							}
-						}
-					}
-				}
-
-				Iterator.RemoveCurrent();
-				NumInstancesDiscarded++;
-			}
-		}
-	}
-}
-
-
 bool UCustomizableObjectSystem::IsUpdating(const UCustomizableObjectInstance* Instance) const
 {
 	if (!Instance)
@@ -3676,27 +3140,41 @@ bool UCustomizableObjectSystem::IsUpdating(const UCustomizableObjectInstance* In
 	return GetPrivate()->IsUpdating(*Instance);
 }
 
-TSet<UCustomizableObjectInstanceUsage*> UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages;
-TSet<UCustomizableObjectInstance*> UCustomizableObjectSystemPrivate::CustomizableObjectInstances;
+TArray<UCustomizableObjectInstanceUsage*> UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages;
+TArray<UCustomizableObjectInstance*> UCustomizableObjectSystemPrivate::CustomizableObjectInstances;
 
-void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage* Obj)
+void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj)
 {
-	UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages.Add(Obj);
+	if (!Obj.IsTemplate())
+	{
+		check(!UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages.Contains(&Obj));
+		UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages.Add(&Obj);
+	}
 }
 
-void UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage* Obj)
+void UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj)
 {
-	UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages.Remove(Obj);
+	if (!Obj.IsTemplate())
+	{
+		UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages.Remove(&Obj);
+	}
 }
 
-void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(UCustomizableObjectInstance* Obj)
+void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(UCustomizableObjectInstance& Obj)
 {
-	UCustomizableObjectSystemPrivate::CustomizableObjectInstances.Add(Obj);
+	if (!Obj.IsTemplate())
+	{
+		check(!UCustomizableObjectSystemPrivate::CustomizableObjectInstances.Contains(&Obj));
+		UCustomizableObjectSystemPrivate::CustomizableObjectInstances.Add(&Obj);
+	}
 }
 
-void UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstance(UCustomizableObjectInstance* Obj)
+void UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstance(UCustomizableObjectInstance& Obj)
 {
-	UCustomizableObjectSystemPrivate::CustomizableObjectInstances.Remove(Obj);
+	if (!Obj.IsTemplate())
+	{
+		UCustomizableObjectSystemPrivate::CustomizableObjectInstances.Remove(&Obj);
+	}
 }
 
 bool UCustomizableObjectSystemPrivate::IsUsingBenchmarkingSettings()
@@ -3725,25 +3203,13 @@ int32 UCustomizableObjectSystem::GetNumInstances() const
 
 int32 UCustomizableObjectSystem::GetNumPendingInstances() const
 {
-	return GetPrivate()->MutablePendingInstanceWork.Num() + GetPrivate()->NumLODUpdatesLastTick;
+	return GetPrivate()->PendingInstanceUpdates;
 }
 
 
 int32 UCustomizableObjectSystem::GetTotalInstances() const
 {
-	int32 NumInstances = 0;
-	
-	for (TObjectIterator<UCustomizableObjectInstance> Instance; Instance; ++Instance)
-	{
-		if (!IsValid(*Instance) ||
-			Instance->HasAnyFlags(RF_ClassDefaultObject))
-		{
-			continue;
-		}
-				
-		++NumInstances;
-	}
-	return NumInstances;
+	return UCustomizableObjectSystemPrivate::GetCustomizableObjectInstances().Num();
 }
 
 int64 UCustomizableObjectSystem::GetTextureMemoryUsed() const
@@ -3754,12 +3220,6 @@ int64 UCustomizableObjectSystem::GetTextureMemoryUsed() const
 int32 UCustomizableObjectSystem::GetAverageBuildTime() const
 {
 	return GetPrivate()->LogBenchmarkUtil.InstanceBuildTimeAvrg.GetValue() * 1000;
-}
-
-
-int32 UCustomizableObjectSystem::GetSkeletalMeshMinLODQualityLevel() const
-{
-	return GetPrivate()->SkeletalMeshMinLodQualityLevel;
 }
 
 
@@ -3781,15 +3241,133 @@ void UCustomizableObjectSystem::SetProgressiveMipStreamingEnabled(bool bIsEnable
 }
 
 
-bool UCustomizableObjectSystem::IsOnlyGenerateRequestedLODsEnabled() const
+void UCustomizableObjectSystem::SetGenerateInstancesWithinRange(bool bActive)
 {
-	return GetPrivate()->EnableOnlyGenerateRequestedLODs != 0;
+	GetPrivate()->bGenerateInstancesWithinRange = bActive;
 }
 
 
-void UCustomizableObjectSystem::SetOnlyGenerateRequestedLODsEnabled(bool bIsEnabled)
+void UCustomizableObjectSystem::SetInstanceGenerationRange(float GenerationRange)
 {
-	GetPrivate()->EnableOnlyGenerateRequestedLODs = bIsEnabled ? 1 : 0;
+	GetPrivate()->GenerationRangeSquare = GenerationRange * GenerationRange;
+}
+
+
+void UCustomizableObjectSystem::AddViewCenter(const AActor* const InViewCenter)
+{
+	if (IsValid(InViewCenter))
+	{
+		GetPrivate()->ViewCenters.Add(InViewCenter);
+	}
+}
+
+
+void UCustomizableObjectSystem::RemoveViewCenter(const AActor* const InViewCenter)
+{
+	if (IsValid(InViewCenter))
+	{
+		GetPrivate()->ViewCenters.Remove(InViewCenter);
+	}
+}
+
+
+void UCustomizableObjectSystem::ClearViewCenters()
+{
+	GetPrivate()->ViewCenters.Empty();
+}
+
+
+void UCustomizableObjectSystemPrivate::UpdateInstanceDistances()
+{
+	MUTABLE_CPUPROFILER_SCOPE(UpdateInstanceDistances);
+
+	if (CustomizableObjectInstanceUsages.IsEmpty())
+	{
+		return;
+	}
+
+	UCustomizableObjectSystem* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance();
+
+	TArray<const FVector> ViewLocations;
+	ViewLocations.Reset(ViewCenters.Num());
+
+	const int32 NumViewCenters = ViewCenters.Num();
+	for (const TWeakObjectPtr<const AActor> ViewCenter : ViewCenters)
+	{
+		if (ViewCenter.IsValid())
+		{
+			ViewLocations.Add(ViewCenter->GetActorLocation());
+		}
+	}
+
+	if (ViewLocations.IsEmpty())
+	{
+		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
+		{
+			USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
+			if (!Parent || !Parent->GetWorld())
+			{
+				continue;
+			}
+
+			APlayerController* FirstLocalPlayerController = Parent->GetWorld()->GetFirstPlayerController();
+			if (FirstLocalPlayerController && FirstLocalPlayerController->GetPawn())
+			{
+				ViewLocations.Add(FirstLocalPlayerController->GetPawn()->GetActorLocation());
+				break;
+			}
+		}
+	}
+
+	if (ViewLocations.Num())
+	{
+		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
+		{
+#if WITH_EDITOR
+			if (CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
+			{
+				continue;
+			}
+
+#endif // WITH_EDITOR
+
+			UCustomizableObjectInstance* CustomizableObjectInstance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
+			if (!CustomizableObjectInstance)
+			{
+				continue;
+			}
+
+			const USkeletalMeshComponent* SkeletalMeshComponent = CustomizableObjectInstanceUsage->GetAttachParent();
+			if (!SkeletalMeshComponent)
+			{
+				continue;
+			}
+
+			const AActor* ParentActor = SkeletalMeshComponent->GetAttachmentRootActor();
+			if (!IsValid(ParentActor))
+			{
+				continue;
+			}
+
+			UCustomizableInstancePrivate* InstancePrivate = CustomizableObjectInstance->GetPrivate();
+
+			const APawn* Pawn = Cast<const APawn>(ParentActor);
+			if (Pawn && Pawn->IsPlayerControlled())
+			{
+				InstancePrivate->SetCOInstanceFlags(ECOInstanceFlags::UsedByPlayerOrNearIt);
+				InstancePrivate->MinSquareDistFromComponentToPlayer = -1.0;
+				continue;
+			}
+
+			InstancePrivate->ClearCOInstanceFlags(ECOInstanceFlags::UsedByPlayerOrNearIt);
+
+			const FVector ActorLocation = ParentActor->GetActorLocation();
+			for (const FVector& ViewLocation : ViewLocations)
+			{
+				InstancePrivate->MinSquareDistFromComponentToPlayer = FMath::Min(FVector::DistSquared(ViewLocation, ActorLocation), InstancePrivate->MinSquareDistFromComponentToPlayer);
+			}
+		}
+	}
 }
 
 
@@ -3870,48 +3448,6 @@ int32 UCustomizableObjectSystem::GetWorkingMemory() const
 }
 
 
-#if WITH_EDITOR
-
-uint64 UCustomizableObjectSystem::GetMaxChunkSizeForPlatform(const ITargetPlatform* TargetPlatform)
-{
-	if (!TargetPlatform || !TargetPlatform->RequiresCookedData())
-	{
-		return MAX_uint64;
-	}
-
-	const FString& PlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : FPlatformProperties::IniPlatformName();
-
-	if (const int64* CachedMaxChunkSize = GetPrivate()->PlatformMaxChunkSize.Find(PlatformName))
-	{
-		return *CachedMaxChunkSize;
-	}
-
-	int64 MaxChunkSize = -1;
-
-	if (!FParse::Value(FCommandLine::Get(), TEXT("ExtraFlavorChunkSize="), MaxChunkSize) || MaxChunkSize < 0)
-	{
-		FConfigFile PlatformIniFile;
-		FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *PlatformName);
-		FString ConfigString;
-		if (PlatformIniFile.GetString(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("MaxChunkSize"), ConfigString))
-		{
-			MaxChunkSize = FCString::Atoi64(*ConfigString);
-		}
-	}
-
-	// If no limit is specified default it to MUTABLE_STREAMED_DATA_MAXCHUNKSIZE 
-	if (MaxChunkSize <= 0)
-	{
-		MaxChunkSize = MUTABLE_STREAMED_DATA_MAXCHUNKSIZE;
-	}
-
-	GetPrivate()->PlatformMaxChunkSize.Add(PlatformName, MaxChunkSize);
-
-	return MaxChunkSize;
-}
-#endif // WITH_EDITOR
-
-
 void UCustomizableObjectSystemPrivate::OnMutableEnabledChanged(IConsoleVariable* MutableEnabled)
 {
 	if (!UCustomizableObjectSystem::IsCreated())
@@ -3937,40 +3473,127 @@ void UCustomizableObjectSystemPrivate::OnMutableEnabledChanged(IConsoleVariable*
 }
 
 
-void UCustomizableObjectSystemPrivate::StartUpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
+bool UCustomizableObjectSystemPrivate::TryStartUpdate(const TSharedRef<FUpdateContextPrivate>& Context)
 {
+	MUTABLE_CPUPROFILER_SCOPE(TryStartUpdate);
+
 	check(!CurrentMutableOperation); // Can not start an update if there is already another in progress
 	check(Context->bValid);
-	check(Context->Instance.IsValid()) // The COI has to be alive to start the update
 	check(Context->Object.IsValid()) // The CO has to be alive to start the update
+	check(Context->Object->IsCompiled()) // The CO has to be compiled to start the update
 
+	const UCustomizableObjectInstance* Instance = Context->Instance.Get();
 	const UCustomizableObject* Object = Context->Object.Get();
 
+	if (!IsValid(Instance))
+	{
+		Context->UpdateResult = EUpdateResult::Error;
+		FinishUpdateGlobal(Context);
+		return false;
+	}
+
+	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
+	InstancePrivate->ClearCOInstanceFlags(ECOInstanceFlags::HasPendingHighPriorityUpdate | ECOInstanceFlags::HasPendingLowPriorityUpdate);
+
+	// Only update resources if the instance is in range (it could have got far from the player since the task was queued)
+	if (IsDiscardedByDistance(InstancePrivate))
+	{
+		Context->UpdateResult = EUpdateResult::ErrorDiscarded;
+		FinishUpdateGlobal(Context);
+		return false;
+	}
+
+	// Skip update, the requested update is equal to the running update.
+	if (Context->GetCapturedDescriptorHash() == InstancePrivate->CommittedDescriptorHash)
+	{
+		Context->UpdateResult = EUpdateResult::Success;
+		UpdateSkeletalMesh(Context);
+		FinishUpdateGlobal(Context);
+		return false;
+	}
+
+	Context->Parameters = Context->GetCapturedDescriptor().GetParameters();
+
+	StartUpdate(Context);
+
+	return true;
+}
+
+
+bool UCustomizableObjectSystemPrivate::TryStartAutomaticUpdateForInstance(UCustomizableObjectInstance& Instance)
+{
+	MUTABLE_CPUPROFILER_SCOPE(TryStartAutomaticUpdateForInstance);
+
+	check(!CurrentMutableOperation); // Can not start an update if there is already another in progress
+
+	UCustomizableObject* Object = Instance.GetCustomizableObject();
+	if (!IsValid(Object))
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	if (!Object->IsCompiled() &&
+		Object->GetPrivate()->CompilationResult != ECompilationResultPrivate::Errors) // Avoid constantly retry failed compilations.
+	{
+		if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
+		{
+			FCompileParams CompileParams;
+			CompileParams.bSkipIfCompiled = true;
+
+			EditorModule->CompileCustomizableObject(*Object, &CompileParams, true, false);
+		}
+	}
+#endif
+
+	UCustomizableInstancePrivate* InstancePrivate = Instance.GetPrivate();
+	if (!InstancePrivate->CanUpdateInstance())
+	{
+		return false;
+	}
+
+	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(Instance, InstancePrivate->GetDescriptor());
+	if (!Context->IsContextValid())
+	{
+		return false;
+	}
+
+	Context->Parameters = Context->GetCapturedDescriptor().GetParameters();
+
+	StartUpdate(Context);
+
+	return true;
+}
+
+
+void UCustomizableObjectSystemPrivate::StartUpdate(const TSharedRef<FUpdateContextPrivate>& Context)
+{
 	if (FPlatformTime::Seconds() > LogStartedUpdateUnmute)
 	{
-		const FName ObjectName = Object ? Object->GetFName() : NAME_None;
-		const FName InstanceName = Context->Instance->GetFName();
-		FString Message = FString::Printf(TEXT("Started Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber);
-		LogUpdateMessage(Message, ELogVerbosity::Log, Context->Instance.Get());
+		MUTABLE_CPUPROFILER_SCOPE(LogStartedUpdate);
+
+		UCustomizableObjectInstance* Instance = Context->Instance.Get();
+		const UCustomizableObject* Object = Context->Object.Get();
+		const FName AssetName = !Instance->HasAnyFlags(RF_Transient) ? Instance->GetFName() : Object->GetFName();
+
+		FString Message = FString::Printf(TEXT("Started Update Skeletal Mesh Async. CO/COI = %s"), *AssetName.ToString());
+		LogUpdateMessage(Message, ELogVerbosity::Log, Instance);
 
 		const float CurrentTime = FPlatformTime::Seconds();
-
 		constexpr float LogInterval = 1.0 / 2.0; // Allow maximum 2 logs per second.
 		const bool bMute = CurrentTime - LogStartedUpdateLast < LogInterval;
 		LogStartedUpdateLast = CurrentTime;
-			
+
 		if (bMute)
 		{
-			constexpr float MuteTime = 5.0;
-			UE_LOG(LogMutable, Log, TEXT("Disabling \"Started Update Skeletal Mesh Async\" log during %f seconds due to spam"), MuteTime);
-			LogStartedUpdateUnmute = CurrentTime + MuteTime;
+			UE_LOGF(LogMutable, Log, "Disabling \"Started Update Skeletal Mesh Async\" log during 5 seconds due to spam");
+			LogStartedUpdateUnmute = CurrentTime + 5.0;
 		}
 	}
 
 	// It is safe to do this now.
 	UpdateMemoryLimit();
-	
-	check(!CurrentMutableOperation);
+
 	CurrentMutableOperation = Context;
 
 	MutableTaskGraph.AddGameThreadTask(
@@ -3987,11 +3610,6 @@ void UCustomizableObjectSystemPrivate::StartUpdateSkeletalMesh(const TSharedRef<
 bool UCustomizableObjectSystemPrivate::IsUpdating(const UCustomizableObjectInstance& Instance) const
 {
 	if (CurrentMutableOperation && CurrentMutableOperation->Instance.Get() == &Instance)
-	{
-		return true;
-	}
-
-	if (MutablePendingInstanceWork.GetUpdate(TWeakObjectPtr<const UCustomizableObjectInstance>(&Instance)))
 	{
 		return true;
 	}
@@ -4043,20 +3661,20 @@ void UCustomizableObjectSystemPrivate::LogUpdateMessage(const FString& Message, 
 	switch (Verbosity)
 	{
 	case ELogVerbosity::Error:
-		UE_LOG(LogMutable, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogMutable, Error, "%ls", *Message);
 		break;
 	case ELogVerbosity::Warning:
-		UE_LOG(LogMutable, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogMutable, Warning, "%ls", *Message);
 		break;
 	case ELogVerbosity::Verbose:
-		UE_LOG(LogMutable, Verbose, TEXT("%s"), *Message);
+		UE_LOGF(LogMutable, Verbose, "%ls", *Message);
 		break;
 	case ELogVerbosity::Display:
-		UE_LOG(LogMutable, Verbose, TEXT("%s"), *Message);
+		UE_LOGF(LogMutable, Verbose, "%ls", *Message);
 		break;
 	case ELogVerbosity::Log:
 	default:
-		UE_LOG(LogMutable, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogMutable, Log, "%ls", *Message);
 		break;
 	}
 
@@ -4123,7 +3741,7 @@ void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::F
 
 			if (MorphNumBatches > 0)
 			{
-				// Get the Offset value for the morph traget first batch.
+				// Get the Offset value for the morph target first batch.
 				MorphDeltaDataBeginInDwords = Mesh.MorphDataBuffer[BatchStartOffset * NumBatchHeaderDwords] / sizeof(uint32);
 
 				for (uint32 BatchHeaderIndex = 0; BatchHeaderIndex < MorphNumBatches; ++BatchHeaderIndex)

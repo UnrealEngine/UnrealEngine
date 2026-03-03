@@ -272,11 +272,10 @@ bool UCustomizableObjectInstance::IsEditorOnly() const
 void UCustomizableObjectInstance::PostInitProperties()
 {
 	Super::PostInitProperties();
+	UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(*this);
 
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
 	{
-		UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(this);
-
 		if (!PrivateData)
 		{
 			PrivateData = NewObject<UCustomizableInstancePrivate>(this, FName("Private"));
@@ -299,11 +298,7 @@ void UCustomizableObjectInstance::BeginDestroy()
 #endif
 	}
 
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
-	{
-		UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstance(this);
-	}
-	
+	UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstance(*this);
 	Super::BeginDestroy();
 }
 
@@ -775,153 +770,38 @@ bool UCustomizableInstancePrivate::CanUpdateInstance() const
 }
 
 
-void UCustomizableObjectInstance::UpdateSkeletalMeshAsync(bool bIgnoreCloseDist, bool bForceHighPriority)
+void UCustomizableObjectInstance::UpdateSkeletalMeshAsync(bool, bool bForceHighPriority)
 {
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 
 	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*this);
-	Context->bIgnoreCloseDist = bIgnoreCloseDist;
-	Context->bForceHighPriority = bForceHighPriority;
+	Context->bIsHighPriority = bForceHighPriority;
 	
 	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
 }
 
 
-void UCustomizableObjectInstance::UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist, bool bForceHighPriority)
+void UCustomizableObjectInstance::UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool, bool bForceHighPriority)
 {
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 
 	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*this);
-	Context->bIgnoreCloseDist = bIgnoreCloseDist;
-	Context->bForceHighPriority = bForceHighPriority;
+	Context->bIsHighPriority = bForceHighPriority;
 	Context->UpdateCallback = Callback;
 	
 	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
 }
 
 
-void UCustomizableObjectInstance::UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist, bool bForceHighPriority)
+void UCustomizableObjectInstance::UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool, bool bForceHighPriority)
 {
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 
 	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*this);
-	Context->bIgnoreCloseDist = bIgnoreCloseDist;
-	Context->bForceHighPriority = bForceHighPriority;
+	Context->bIsHighPriority = bForceHighPriority;
 	Context->UpdateNativeCallback = Callback;
 	
 	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
-}
-
-
-void UCustomizableInstancePrivate::TickUpdateCloseCustomizableObjects(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates)
-{
-	UCustomizableObject* Object = Public.GetCustomizableObject();
-	if (!Object)
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	if (!Object->IsCompiled() &&
-		Object->GetPrivate()->CompilationResult != ECompilationResultPrivate::Errors) // Avoid constantly retry failed compilations.
-	{
-		if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
-		{
-			FCompileParams CompileParams;
-			CompileParams.bSkipIfCompiled = true;
-			
-			EditorModule->CompileCustomizableObject(*Object, &CompileParams, true, false);
-		}
-	}
-#endif
-		
-	if (!CanUpdateInstance())
-	{
-		return;
-	}
-
-	if (SkeletalMeshStatus == ESkeletalMeshStatus::Error)
-	{
-		return;
-	}
-
-	const UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();	
-
-	const EUpdateRequired UpdateRequired = SystemPrivate->IsUpdateRequired(Public, true, true, false);
-	if (UpdateRequired != EUpdateRequired::NoUpdate) // Since this is done in the tick, avoid starting an update that we know for sure that would not be performed. Once started it has some performance implications that we want to avoid.
-	{
-		if (UpdateRequired == EUpdateRequired::Discard)
-		{
-			UCustomizableObjectSystem::GetInstance()->GetPrivate()->InitDiscardResourcesSkeletalMesh(&Public);
-			InOutRequestedUpdates.Remove(&Public);
-		}
-		else if (UpdateRequired == EUpdateRequired::Update)
-		{
-			const EQueuePriorityType Priority = SystemPrivate->GetUpdatePriority(Public, false);
-
-			if (FMutableUpdateCandidate* UpdateCandidate = InOutRequestedUpdates.Find(&Public))
-			{
-				ensure(HasCOInstanceFlags(PendingLODsUpdate | PendingLODsDowngrade));
-
-				UpdateCandidate->Priority = Priority;
-				UpdateCandidate->Issue();
-			}
-			else
-			{
-				FMutableUpdateCandidate Candidate(&Public);
-				Candidate.Priority = Priority;
-				Candidate.Issue();
-				InOutRequestedUpdates.Add(&Public, Candidate);
-			}
-		}
-		else
-		{
-			check(false);
-		}
-	}
-	else
-	{
-		InOutRequestedUpdates.Remove(&Public);
-	}
-
-	ClearCOInstanceFlags(PendingLODsUpdate | PendingLODsDowngrade);
-}
-
-
-void UCustomizableInstancePrivate::UpdateInstanceIfNotGenerated(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates)
-{
-	if (SkeletalMeshStatus != ESkeletalMeshStatus::NotGenerated)
-	{
-		return;
-	}
-
-	if (!CanUpdateInstance())
-	{
-		return;
-	}
-
-	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-
-	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(Public);
-	Context->bOnlyUpdateIfNotGenerated = true;
-	
-	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
-
-	EQueuePriorityType Priority = SystemPrivate->GetUpdatePriority(Public, false);
-	FMutableUpdateCandidate* UpdateCandidate = InOutRequestedUpdates.Find(&Public);
-
-	if (UpdateCandidate)
-	{
-		UpdateCandidate->Priority = Priority;
-		UpdateCandidate->Issue();
-	}
-	else
-	{
-		FMutableUpdateCandidate Candidate(&Public);
-		Candidate.Priority = Priority;
-		Candidate.Issue();
-		InOutRequestedUpdates.Add(&Public, Candidate);
-	}
 }
 
 
@@ -1448,12 +1328,8 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 	const FName ComponentName = Context->ComponentNames[Component->Id];
 	
 	TArray<TObjectPtr<UPhysicsAsset>> ValidAssets;
-
-	const int32 FirstLOD = Context->bStreamMeshLODs ?
-		Context->FirstLODAvailable[ComponentName] :
-		Context->GetFirstRequestedLOD()[ComponentName];
-	
-	for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+		
+	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 	{
 		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 		check(LOD->Mesh);
@@ -1768,10 +1644,6 @@ bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bo
 		
 		bool bComponentWithMesh = false;
 
-		const int32 FirstLOD = Context->bStreamMeshLODs ?
-			Context->FirstLODAvailable[ComponentName] :
-			Context->GetFirstRequestedLOD()[ComponentName];
-
 		bool bMeshChanged = true;
 		
 		if (Component->SkeletalMesh->PassthroughObject)
@@ -1781,7 +1653,7 @@ bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bo
 		else
 		{
 			// Look for invalid meshes
-			for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+			for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 			{
 				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
@@ -1895,10 +1767,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			}
 		}
 
-		const int32 FirstLOD = Context->bStreamMeshLODs ?
-			Context->FirstLODAvailable[ComponentName] :
-			Context->GetFirstRequestedLOD()[ComponentName];
-		
 		if (Context->bUseMeshCache)
 		{
 			if (USkeletalMesh* CachedMesh = CustomizableObject->GetPrivate()->MeshCache.Get(ComponentDescriptor->MeshDescriptors))
@@ -1937,7 +1805,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		USkeletalMesh* SkeletalMesh = nullptr;
 		{
 			uint32 MeshHash = INDEX_NONE;
-			for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount && LODIndex < MAX_MESH_LOD_COUNT; ++LODIndex)
+			for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount && LODIndex < MAX_MESH_LOD_COUNT; ++LODIndex)
 			{
 				const UE::Mutable::Private::FMeshId& MeshId = ComponentDescriptor->MeshDescriptors[LODIndex];
 				const uint32 MeshIDHash = UE::Mutable::Private::GetTypeHashPersistent(MeshId);
@@ -2796,39 +2664,6 @@ bool UCustomizableInstancePrivate::IsSelectedParameterProfileDirty() const
 }
 
 
-void UCustomizableInstancePrivate::DiscardResources()
-{
-	check(IsInGameThread());
-
-	UCustomizableObjectInstance* Instance = Cast<UCustomizableObjectInstance>(GetOuter());
-	if (!Instance)
-	{
-		return;
-	}
-
-	if (SkeletalMeshStatus == ESkeletalMeshStatus::Success)
-	{
-		if (CVarEnableReleaseMeshResources.GetValueOnGameThread())
-		{
-			for (const TTuple<FName, TObjectPtr<USkeletalMesh>>& Tuple : SkeletalMeshes)
-			{
-				USkeletalMesh* SkeletalMesh = Tuple.Get<1>();
-			
-				if (SkeletalMesh->IsValidLowLevel() && !SkeletalMesh->HasPendingInitOrStreaming())
-				{
-					SkeletalMesh->ReleaseResources();
-				}
-			}
-		}
-		
-		SkeletalMeshes.Empty();
-	}
-	
-	InvalidateGeneratedData();
-	
-}
-
-
 void UCustomizableInstancePrivate::ForceSetReferenceSkeletalMesh() const
 {
 	UCustomizableObjectInstance* Instance = Cast<UCustomizableObjectInstance>(GetOuter());
@@ -2849,16 +2684,15 @@ void UCustomizableInstancePrivate::ForceSetReferenceSkeletalMesh() const
 		return;
 	}
 	
-	for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
+	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
 	{
-		UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage = *It;
 		if (!IsValid(CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->GetCustomizableObjectInstance() != Instance)
 		{
 			continue;
 		}
 
 #if WITH_EDITOR
-		if (CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+		if (CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 		{
 			continue;
 		}
@@ -2938,39 +2772,6 @@ UCustomizableInstancePrivate* UCustomizableObjectInstance::GetPrivate() const
 { 
 	check(PrivateData); // Currently this is initialized in the constructor so we expect it always to exist.
 	return PrivateData; 
-}
-
-
-FMutableUpdateCandidate::FMutableUpdateCandidate(UCustomizableObjectInstance* InCustomizableObjectInstance): CustomizableObjectInstance(InCustomizableObjectInstance)
-{
-	const FCustomizableObjectInstanceDescriptor& Descriptor = InCustomizableObjectInstance->GetPrivate()->GetDescriptor();
-	MinLOD = Descriptor.MinLOD;
-	QualitySettingMinLODs = Descriptor.QualitySettingMinLODs;
-	FirstRequestedLOD = Descriptor.GetFirstRequestedLOD();
-}
-
-
-bool FMutableUpdateCandidate::HasBeenIssued() const
-{
-	return bHasBeenIssued;
-}
-
-
-void FMutableUpdateCandidate::Issue()
-{
-	bHasBeenIssued = true;
-}
-
-
-void FMutableUpdateCandidate::ApplyLODUpdateParamsToInstance(FUpdateContextPrivate& Context)
-{
-	CustomizableObjectInstance->Descriptor.MinLOD = MinLOD;
-	CustomizableObjectInstance->Descriptor.QualitySettingMinLODs = QualitySettingMinLODs;
-	CustomizableObjectInstance->Descriptor.FirstRequestedLOD = FirstRequestedLOD;
-
-	Context.SetMinLOD(MinLOD);
-	Context.SetQualitySettingMinLODs(QualitySettingMinLODs);
-	Context.SetFirstRequestedLOD(FirstRequestedLOD);
 }
 
 
@@ -3353,13 +3154,13 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	
 	const FName ComponentName = Context->ComponentNames[Component->Id];
 
-	SkeletalMesh->NeverStream = !Context->bStreamMeshLODs;
+	SkeletalMesh->NeverStream = Context->FirstLODAvailable[ComponentName] == Context->FirstResidentLOD[ComponentName];
 
 	SkeletalMesh->SetImportedBounds(RefSkeletalMeshData.Bounds);
 	SkeletalMesh->SetPostProcessAnimBlueprint(RefSkeletalMeshData.PostProcessAnimInst.Get());
 	SkeletalMesh->SetShadowPhysicsAsset(RefSkeletalMeshData.ShadowPhysicsAsset.Get());
 	
-	const bool bEnableRayTracingFix = EnableRayTracingFix == 2 || (EnableRayTracingFix == 1 && Context->bStreamMeshLODs);
+	const bool bEnableRayTracingFix = EnableRayTracingFix == 2 || (EnableRayTracingFix == 1 && !SkeletalMesh->NeverStream);
 	if (bEnableRayTracingFix)
 	{
 		SkeletalMesh->SetSupportRayTracing(false);
@@ -3371,16 +3172,12 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	SkeletalMesh->SetPhysicsAsset(RefSkeletalMeshData.PhysicsAsset.Get());
 	SkeletalMesh->SetEnablePerPolyCollision(RefSkeletalMeshData.Settings.bEnablePerPolyCollision);
 	
-	const int32 FirstLOD = Context->bStreamMeshLODs ?
-			Context->FirstLODAvailable[ComponentName] :
-			Context->GetFirstRequestedLOD()[ComponentName];
-	
 	// Asset User Data
 	{
 		TMap<const UClass*, TArray<UAssetUserData*>> AssetUserDataByType; 
 		
 		// Hack. Get the asset user data from the first LOD.
-		for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{
 			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
@@ -3431,7 +3228,7 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	// Anim Slots
 	{
 		// Hack. Get the Anim Slot data from the first LOD.
-		for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{
 			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
@@ -3549,7 +3346,17 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	// Set Min LOD (Override the Reference Skeletal Mesh LOD Settings)
 	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
 	SkeletalMesh->SetMinLod(FMath::Max(ModelResources.MinLODs.FindChecked(Component->Id).GetDefault(), static_cast<int32>(Context->FirstLODAvailable[ComponentName])));
-	SkeletalMesh->SetQualityLevelMinLod(ModelResources.MinQualityLevelLODs.FindChecked(Component->Id));
+	
+	// Clamp QualityLevelLODs to mutable.MeshLODBias.
+	const int32 FirstLODAvailable = Context->FirstLODAvailable[ComponentName];
+	FPerQualityLevelInt MinQualityLevelLODs = ModelResources.MinQualityLevelLODs.FindChecked(Component->Id);
+	MinQualityLevelLODs.Default = FMath::Max(MinQualityLevelLODs.Default, FirstLODAvailable);
+	for (auto& Pair : MinQualityLevelLODs.PerQuality)
+	{
+		Pair.Value = FMath::Max(Pair.Value, FirstLODAvailable);
+	}
+
+	SkeletalMesh->SetQualityLevelMinLod(MinQualityLevelLODs);
 
 	// Set up unreal's default material, will be replaced when building materials
 	{
@@ -3583,18 +3390,13 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 
 	const FName ComponentName = Context->ComponentNames[Component->Id];
 
-	// Other data
-	const int32 FirstLOD = Context->bStreamMeshLODs ?
-		Context->FirstLODAvailable[ComponentName] :
-		Context->GetFirstRequestedLOD()[ComponentName];
-
 	TArray<TObjectPtr<USkeleton>> SkeletonsToMerge;
 
 	// Add Reference Skeleton to the list of SkeletonsToMerge. TODO: Make this optional
 	const FMutableRefSkeletalMeshData& RefSkeletalMeshData = CustomizableObject->GetPrivate()->GetModelResourcesChecked().ReferenceSkeletalMeshesData[Component->Id];
 	SkeletonsToMerge.Add(RefSkeletalMeshData.Skeleton);
 
-	for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 	{
 		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 		check(LOD->Mesh)
@@ -3854,7 +3656,7 @@ void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Contex
 
 		TArray<FMorphTargetLODModel>& MorphLODModels = NewMorphTarget->GetMorphLODModels();
 
-		if (Context->bStreamMeshLODs)
+		if (!SkeletalMesh->NeverStream)
 		{
 			const int32 FirstResidentLOD = Context->FirstResidentLOD[ComponentName];
 			MorphLODModels.SetNum(ComponentMorphTargets->RealTimeMorphsLODData[MorphTargetIndex].Num());
@@ -3873,7 +3675,7 @@ void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Contex
 			}
 			
 			// Residents LODs
-			for (int32 LODIndex = Context->GetFirstRequestedLOD()[ComponentName]; LODIndex < Context->NumLODsAvailable[ComponentName]; ++LODIndex)
+			for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Context->NumLODsAvailable[ComponentName]; ++LODIndex)
 			{
 				MorphLODModels[LODIndex] = ComponentMorphTargets->RealTimeMorphsLODData[MorphTargetIndex][LODIndex];
 			}
@@ -3886,23 +3688,7 @@ void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Contex
 		MorphTargets.Add(NewMorphTarget);
 	}
 
-	// Mutable hacky LOD Streaming
-	if (!Context->bStreamMeshLODs)
-	{
-		// Copy MorphTargets from the FirstGeneratedLOD to the LODs below
-		const int32 FirstRequestedLOD = Context->GetFirstRequestedLOD()[ComponentName];
-		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < FirstRequestedLOD; ++LODIndex)
-		{
-			MUTABLE_CPUPROFILER_SCOPE(CopyMorphTargetsData);
-
-			for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargets.Num(); ++MorphTargetIndex)
-			{
-				MorphTargets[MorphTargetIndex]->GetMorphLODModels()[LODIndex] = MorphTargets[MorphTargetIndex]->GetMorphLODModels()[FirstRequestedLOD];
-			}
-		}
-	}
-
-	const bool bInKeepEmptyMorphTargets = Context->bStreamMeshLODs;
+	const bool bInKeepEmptyMorphTargets = !SkeletalMesh->NeverStream;
 	SkeletalMesh->InitMorphTargets(bInKeepEmptyMorphTargets); // True to avoid removing streamed Morph Targets.
 }
 
@@ -3970,7 +3756,7 @@ void BuildOrCopyClothingData(
 	}
 	
 	// Residents
-	for (int32 LODIndex = Context->GetFirstRequestedLOD()[ComponentName]; LODIndex < Context->NumLODsAvailable[ComponentName]; ++LODIndex)
+	for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Context->NumLODsAvailable[ComponentName]; ++LODIndex)
 	{
 		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
@@ -3983,12 +3769,8 @@ void BuildOrCopyClothingData(
 		UnrealConversionUtils::ClothVertexBuffers(RenderLOD, *LOD->Mesh);
 	}
 	
-	// Other data
-	const int32 FirstLOD = Context->bStreamMeshLODs ?
-		Context->FirstLODAvailable[ComponentName] :
-		Context->GetFirstRequestedLOD()[ComponentName];
-
-	for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+	// Other Data
+	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 	{
 		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 		
@@ -4084,11 +3866,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 	const FName ComponentName = ModelResources.ComponentNamesPerObjectComponent[Component->Id];
 
-	const int32 FirstLOD = Context->bStreamMeshLODs ?
-		Context->FirstLODAvailable[ComponentName] :
-		Context->GetFirstRequestedLOD()[ComponentName];
-	
-	for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildRenderData);
 		
@@ -4294,30 +4072,6 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		}
 	}
 	
-
-	// Mutable hacky LOD Streaming
-	if (!Context->bStreamMeshLODs)
-	{
-		// Copy LODRenderData from the FirstRequestedLOD to the LODs below
-		const int32 FirstRequestedLOD = Context->GetFirstRequestedLOD()[ComponentName];
-		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < FirstRequestedLOD; ++LODIndex)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("CopyRenderData: From LOD %d to LOD %d"), FirstRequestedLOD, LODIndex));
-
-			// Render Data will be reused from the previously generated component
-			FSkeletalMeshLODRenderData& SourceLODResource = RenderData->LODRenderData[FirstRequestedLOD];
-			FSkeletalMeshLODRenderData& LODResource = RenderData->LODRenderData[LODIndex];
-
-			UnrealConversionUtils::CopySkeletalMeshLODRenderData(
-				LODResource,
-				SourceLODResource,
-				*SkeletalMesh,
-				LODIndex,
-				SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess
-			);
-		}
-	}
-
 	return true;
 }
 
@@ -4987,11 +4741,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 		MUTABLE_CPUPROFILER_SCOPE(BuildResources_LODLoop);
 
-		const int32 FirstLOD = Context->bStreamMeshLODs ?
-			Context->FirstLODAvailable[ComponentName] :
-			Context->GetFirstRequestedLOD()[ComponentName];
-
-		for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; LODIndex++)
+		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; LODIndex++)
 		{
 			const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 			
@@ -5107,30 +4857,6 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 		if (!bUseOverrideMaterialsOnly)
 		{
-			// Mutable hacky LOD Streaming
-			if (!Context->bStreamMeshLODs)
-			{
-				// Copy data from the FirstLODAvailable into the LODs below.
-				for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < FirstLOD; ++LODIndex)
-				{
-					SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap = SkeletalMesh->GetLODInfo(FirstLOD)->LODMaterialMap;
-
-					TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderData = SkeletalMesh->GetResourceForRendering()->LODRenderData;
-
-					const int32 NumRenderSections = LODRenderData[LODIndex].RenderSections.Num();
-					check(NumRenderSections == LODRenderData[FirstLOD].RenderSections.Num());
-
-					if (NumRenderSections == LODRenderData[FirstLOD].RenderSections.Num())
-					{
-						for (int32 RenderSectionIndex = 0; RenderSectionIndex < NumRenderSections; ++RenderSectionIndex)
-						{
-							const int32 MaterialIndex = LODRenderData[FirstLOD].RenderSections[RenderSectionIndex].MaterialIndex;
-							LODRenderData[LODIndex].RenderSections[RenderSectionIndex].MaterialIndex = MaterialIndex;
-						}
-					}
-				}
-			}
-
 			// Force recreate render state after replacing the materials to avoid a crash in the render pipeline if the old materials are GCed while in use.
 			RecreateRenderStateOnInstanceComponent[ComponentIndex] |= SkeletalMesh->GetResourceForRendering()->IsInitialized() && SkeletalMesh->GetMaterials() != SkeletalMaterials;
 
@@ -5155,17 +4881,15 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildResources_RecreateRenderState);
 
-		for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
+		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
 		{
-			UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage = *It;
-
 			if (!IsValid(CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->GetCustomizableObjectInstance() != Public)
 			{
 				continue;
 			}
 
 #if WITH_EDITOR
-			if (CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+			if (CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 			{
 				continue;
 			}
@@ -5235,175 +4959,9 @@ void UCustomizableObjectInstance::SetKeepOwnershipOfGeneratedResources(bool bEna
 }
 
 
-void UCustomizableObjectInstance::SetIsBeingUsedByComponentInPlay(bool bIsUsedByComponentInPlay)
-{
-	bIsUsedByComponentInPlay ? GetPrivate()->SetCOInstanceFlags(UsedByComponentInPlay) : GetPrivate()->ClearCOInstanceFlags(UsedByComponentInPlay);
-}
-
-
-bool UCustomizableObjectInstance::GetIsBeingUsedByComponentInPlay() const
-{
-	return GetPrivate()->HasCOInstanceFlags(UsedByComponentInPlay);
-}
-
-
-void UCustomizableObjectInstance::SetIsDiscardedBecauseOfTooManyInstances(bool bIsDiscarded)
-{
-	bIsDiscarded ? GetPrivate()->SetCOInstanceFlags(DiscardedByNumInstancesLimit) : GetPrivate()->ClearCOInstanceFlags(DiscardedByNumInstancesLimit);
-}
-
-
-bool UCustomizableObjectInstance::GetIsDiscardedBecauseOfTooManyInstances() const
-{
-	return GetPrivate()->HasCOInstanceFlags(DiscardedByNumInstancesLimit);
-}
-
-
-void UCustomizableObjectInstance::SetIsPlayerOrNearIt(bool bIsPlayerorNearIt)
-{
-	bIsPlayerorNearIt ? GetPrivate()->SetCOInstanceFlags(UsedByPlayerOrNearIt) : GetPrivate()->ClearCOInstanceFlags(UsedByPlayerOrNearIt);
-}
-
-
-float UCustomizableObjectInstance::GetMinSquareDistToPlayer() const
-{
-	return GetPrivate()->MinSquareDistFromComponentToPlayer;
-}
-
-void UCustomizableObjectInstance::SetMinSquareDistToPlayer(float NewValue)
-{
-	GetPrivate()->MinSquareDistFromComponentToPlayer = NewValue;
-}
-
-
 int32 UCustomizableObjectInstance::GetNumComponents() const
 {
 	return GetCustomizableObject() ? GetCustomizableObject()->GetComponentCount() : 0;
-}
-
-
-void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InMinLODs, const TMap<FName, uint8>& InFirstRequestedLOD, FMutableInstanceUpdateMap& InOutRequestedUpdates)
-{
-	check(PrivateData);
-	
-	if (!GetPrivate()->CanUpdateInstance())
-	{
-		return;
-	}
-
-	if (GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Error)
-	{
-		return;
-	}
-
-	UCustomizableObject* CustomizableObject = GetCustomizableObject();
-
-	if (!CustomizableObject)
-	{
-		return;
-	}
-
-	if (IsStreamingEnabled(*CustomizableObject, Descriptor.State))
-	{
-		return;
-	}
-
-	if (CVarPreserveUserLODsOnFirstGeneration.GetValueOnGameThread() &&
-		CustomizableObject->bPreserveUserLODsOnFirstGeneration &&
-		GetPrivate()->SkeletalMeshStatus != ESkeletalMeshStatus::Success)
-	{
-		return;
-	}
-	
-	FMutableUpdateCandidate MutableUpdateCandidate(this);
-
-	// Clamp Min LOD
-	const UModelResources* ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
-	if (!ModelResources)
-	{
-		return;
-	}
-
-	bool bMinLODChanged = false;
-	
-	// Save the new LODs
-	MutableUpdateCandidate.MinLOD = InMinLODs;
-	MutableUpdateCandidate.FirstRequestedLOD = Descriptor.GetFirstRequestedLOD();
-	
-	const TMap<FName, uint8>& FirstRequestedLOD = GetPrivate()->CommittedDescriptorHash.FirstRequestedLOD;
-	
-	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < ModelResources->ComponentNamesPerObjectComponent.Num(); ++ComponentId)
-	{	
-		const FName& ComponentName = ModelResources->ComponentNamesPerObjectComponent[ComponentId];
-		
-		uint8& InMinLOD = MutableUpdateCandidate.MinLOD.FindOrAdd(ComponentName);
-		if (const uint8* Result = InMinLODs.Find(ComponentName))
-		{
-			InMinLOD = *Result;
-		}
-
-		const uint8 MinLODIdx = CustomizableObject->GetPrivate()->GetMinLODIndex(ComponentId);
-		MutableUpdateCandidate.QualitySettingMinLODs.Add(ComponentName, MinLODIdx);
-
-		int32 MaxLODIdx = 0;
-		if (const uint8* Found = ModelResources->NumLODs.Find(ComponentId))
-		{
-			MaxLODIdx = *Found - 1;
-		}
-
-		InMinLOD = FMath::Clamp(InMinLOD, MinLODIdx, MaxLODIdx);
-
-		uint8 DescriptorMinLOD = 0;
-		if (const uint8* Result = Descriptor.MinLOD.Find(ComponentName))
-		{
-			DescriptorMinLOD = *Result;
-		}
-
-		bMinLODChanged |= DescriptorMinLOD != InMinLOD;
-
-		if (UCustomizableObjectSystem::GetInstance()->IsOnlyGenerateRequestedLODsEnabled())
-		{
-			uint8 CurrentMinLOD = 0;
-			if (const uint8* Result = GetPrivate()->CommittedDescriptor.MinLOD.Find(ComponentName))
-			{
-				CurrentMinLOD = *Result;
-			}
-
-			PrivateData->SetCOInstanceFlags(InMinLOD > CurrentMinLOD ? PendingLODsDowngrade : ECONone);
-
-			uint8 FirstNonStreamedLODIndex = 0;
-			if (const uint8* Found = ModelResources->NumStreamingLODs.Find(ComponentId))
-			{
-				FirstNonStreamedLODIndex = *Found;
-			}
-
-			MutableUpdateCandidate.FirstRequestedLOD.Add(ComponentName, FirstNonStreamedLODIndex);
-
-			uint8 PredictedLOD = FirstNonStreamedLODIndex;
-			if (const uint8* Result = InFirstRequestedLOD.Find(ComponentName))
-			{
-				PredictedLOD = FMath::Min(*Result, PredictedLOD);
-			}
-
-			if (const uint8* Result = FirstRequestedLOD.Find(ComponentName))
-			{
-				PredictedLOD = FMath::Min(*Result, PredictedLOD);
-			}
-
-			PredictedLOD = FMath::Clamp(PredictedLOD, MinLODIdx, MaxLODIdx);
-
-			// Save new RequestedLODs
-			MutableUpdateCandidate.FirstRequestedLOD[ComponentName] = PredictedLOD;
-		}
-	}
-	
-	if (bMinLODChanged || !FirstRequestedLOD.OrderIndependentCompareEqual(MutableUpdateCandidate.FirstRequestedLOD))
-	{
-		// TODO: Remove this flag as it will become redundant with the new InOutRequestedUpdates system
-		PrivateData->SetCOInstanceFlags(PendingLODsUpdate);
-
-		InOutRequestedUpdates.Add(this, MutableUpdateCandidate);
-	}
 }
 
 
@@ -5724,7 +5282,7 @@ void CalculateBonesToRemove(const FSkeletalMeshLODRenderData& LODResource, const
 
 void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUpdateContextPrivate>& OperationData)
 {
-	MUTABLE_CPUPROFILER_SCOPE(RegenerateEditorImportedModels);
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(RegenerateEditorImportedModels);
 
 	struct FMeshDataConvertJob
 	{

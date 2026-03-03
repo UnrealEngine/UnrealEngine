@@ -14,7 +14,6 @@
 #define UE_API CUSTOMIZABLEOBJECT_API
 
 class IConsoleVariable;
-class UCustomizableInstanceLODManagementBase;
 class ITargetPlatform;
 class UCustomizableObject;
 class USkeletalMesh;
@@ -151,9 +150,6 @@ public:
 	UE_API virtual FString GetDesc() override;
 	// End UObject interface.
 
-	UE_API bool IsReplaceDiscardedWithReferenceMeshEnabled() const;
-	UE_API void SetReplaceDiscardedWithReferenceMeshEnabled(bool bIsEnabled);
-
 #if WITH_EDITOR
 	// Lock a CustomizableObjects, preventing the generation or update of any of its instances
 	// Will return true if successful, false if it fails to lock because an update is already underway
@@ -181,17 +177,11 @@ public:
 	// If true, uncompiled Customizable Objects will be compiled synchronously
 	UE_API bool IsAutoCompilationSync() const;
 #endif
-	
-	// Return the current MinLodQualityLevel for skeletal meshes.
-	UE_API int32 GetSkeletalMeshMinLODQualityLevel() const;
 
 	UE_API bool IsSupport16BitBoneIndexEnabled() const;
 
 	UE_API bool IsProgressiveMipStreamingEnabled() const;
 	UE_API void SetProgressiveMipStreamingEnabled(bool bIsEnabled);
-
-	UE_API bool IsOnlyGenerateRequestedLODsEnabled() const;
-	UE_API void SetOnlyGenerateRequestedLODsEnabled(bool bIsEnabled);
 	
 	// Show a warning on-screen and via a notification (if in Editor) and log an error when a CustomizableObject is
 	// being used and it's not compiled.  Callers can add additional information to the error log.
@@ -200,11 +190,6 @@ public:
 	// Give access to the internal object data.
 	UE_API UCustomizableObjectSystemPrivate* GetPrivate();
 	UE_API const UCustomizableObjectSystemPrivate* GetPrivate() const;
-
-	UE_API UCustomizableInstanceLODManagementBase* GetInstanceLODManagement() const;
-
-	// Pass a null ptr to reset to the default InstanceLODManagement
-	UE_API void SetInstanceLODManagement(UCustomizableInstanceLODManagementBase* NewInstanceLODManagement);
 
 	// Find out the version of the plugin
 	UFUNCTION(BlueprintCallable, Category = Status)
@@ -230,15 +215,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Status)
 	UE_API int32 GetAverageBuildTime() const;
 
-#if WITH_EDITOR
-	// Get the maximum size a chunk can have on a specific platform. If unspecified return MUTABLE_STREAMED_DATA_MAXCHUNKSIZE
-	UE_API uint64 GetMaxChunkSizeForPlatform(const ITargetPlatform* InTargetPlatform);
-#endif
-
-private:
-	UE_API void DiscardInstances();
-
-public:
 	/** Return true if the instance is being updated. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = CustomizableObjectSystem)
 	UE_API bool IsUpdating(const UCustomizableObjectInstance* Instance) const;
@@ -259,6 +235,27 @@ public:
 	 * @return True if the clearing of memory will be performed, false otherwise.
 	 */
 	static UE_API bool ShouldClearWorkingMemoryOnUpdateEnd();
+
+	// Instances within the generation range to the ViewCenters will be generated, 
+	// When an instance falls outside the generation range the generated resources (meshes, textured, etc) will be dereferenced, and meshes on the components cleared.
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectSystem)
+	UE_API void SetGenerateInstancesWithinRange(bool bActive);
+
+	// Instance generation range around view centers when mutable.GenerateInstancesWithinRange is true
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectSystem)
+	UE_API void SetInstanceGenerationRange(float Distance);
+
+	// Add ViewCenters. Used to generate instances around when generating instances within a range.
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectSystem)
+	UE_API void AddViewCenter(const AActor* const InCentralActor);
+
+	// Remove ViewCenters. Used to generate instances around when generating instances within a range.
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectSystem)
+	UE_API void RemoveViewCenter(const AActor* const InCentralActor);
+	
+	// Clear ViewCenters. Used to generate instances around when generating instances within a range.
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectSystem)
+	UE_API void ClearViewCenters();
 
 private:
 	UPROPERTY(Transient)

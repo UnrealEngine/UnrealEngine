@@ -865,15 +865,15 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 {
 	// Try to get the data from the CO graph.
 #if WITH_EDITORONLY_DATA
-	if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+	if (!IsCompiled() || GetPrivate()->IsLocked())
 	{
-		return Module->GetReferenceSkeletalMesh(*this, ComponentName);
+		if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+		{
+			return Module->GetReferenceSkeletalMesh(*this, ComponentName);
+		}
 	}
 #endif
 
-	// If WITH_EDITORONLY_DATA is false Look instead for the ReferenceSkeletalMesh in the compiled resources
-	// TODO UE-282479  Make this a separated option so we can access the compiled data even in the editor execution as
-	// currently the graph search will be always performed if the editor only data is accessible.
 	if (const UModelResources* ModelResources = Private->GetModelResources())
 	{
 		// TODO Due to the adding support of multiple components with the same name this is no longer correct. A single name may point to multiple FComponentId.
@@ -1813,54 +1813,6 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 			BoolParameter.ParameterValue = Result->ToBool();
 		}
 	}
-}
-
-
-uint8 UCustomizableObjectPrivate::GetMinLODIndex(const UE::Mutable::Private::FComponentId ComponentId) const
-{
-	uint8 MinLODIdx = 0;
-
-	const UModelResources* LocalModelResources = GetModelResources();
-	if (LocalModelResources)
-	{
-		// Use the Scalability quality settings to determine what the MinLOD will be used
-		if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
-		{
-			if (UCustomizableObjectSystem::GetInstance() != nullptr)
-			{
-				// Get the quality level for the skeletal meshes for the current scalability setting. The bigger the better.
-				// Value extracted from the Scalability.ini of the current platform (if found).
-				const int32 QualityLevel = UCustomizableObjectSystem::GetInstance()->GetSkeletalMeshMinLODQualityLevel();
-
-				const FPerQualityLevelInt* QualityLevelInt = LocalModelResources->MinQualityLevelLODs.Find(ComponentId);
-				if (QualityLevelInt)
-				{
-					MinLODIdx = QualityLevelInt->GetValue(QualityLevel);
-				}
-			}
-		}
-		else
-		{
-			const FPerPlatformInt* PlatformInt = LocalModelResources->MinLODs.Find(ComponentId);
-			if (PlatformInt)
-			{
-				MinLODIdx = PlatformInt->GetValue();
-			}
-		}
-	}
-	
-	// Get the first lod the current platform can get generated. It represents the Min LOD mutable can generate for the current platform.
-	uint8 FirstLODAvailable = 0;
-
-	if (LocalModelResources)
-	{
-		if (const uint8* Result = LocalModelResources->FirstLODs.Find(ComponentId))
-		{
-			FirstLODAvailable = *Result;
-		}
-	}
-
-	return FMath::Max(MinLODIdx, FirstLODAvailable);
 }
 
 

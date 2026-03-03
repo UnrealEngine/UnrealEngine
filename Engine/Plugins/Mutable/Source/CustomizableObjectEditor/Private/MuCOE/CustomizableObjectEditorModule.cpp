@@ -12,8 +12,10 @@
 #include "Misc/DateTime.h"
 #include "Misc/Timespan.h"
 #include "HAL/FileManager.h"
+#include "LevelEditorViewport.h"
 #include "MuCO/CustomizableObjectSystem.h"		// For defines related to memory function replacements.
 #include "MuCO/CustomizableObjectInstanceUsage.h"
+#include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 #include "MuCO/ICustomizableObjectModule.h"		// For instance editor command utility function
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCOE/CustomizableInstanceDetails.h"
@@ -104,7 +106,7 @@
 #include "Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "Nodes/ExternalTypeCustomization.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-
+#include "Components/SkeletalMeshComponent.h"
 
 class AActor;
 class FString;
@@ -619,7 +621,7 @@ struct FCompilationOutOfDateContext
 /** Async because work is split in between ticks. */
 void IsCompilationOutOfDate_Async(const TSharedRef<FCompilationOutOfDateContext>& Context)
 {
-	MUTABLE_CPUPROFILER_SCOPE(IsCompilationOutOfDate_Async)
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(IsCompilationOutOfDate_Async)
 
 	check(IsInGameThread());
 	
@@ -678,7 +680,7 @@ void IsCompilationOutOfDate_Async(const TSharedRef<FCompilationOutOfDateContext>
 
 void FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizableObject& Object, bool bSkipIndirectReferences, float MaxTime, const IsCompilationOutOfDateCallback& Callback) const
 {
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::IsCompilationOutOfDate)
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::IsCompilationOutOfDate)
 
 	check(IsInGameThread());
 	
@@ -892,7 +894,7 @@ USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const U
 
 TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(const UCustomizableObject* Object, const FCompilationOptions* InOptions) const
 {
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjects);
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjects);
 
 	FCompilationOptions Options = InOptions ? *InOptions : Object->GetPrivate()->GetCompileOptions();
 	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, nullptr, Options);
@@ -1213,6 +1215,53 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 }
 
 
+void FCustomizableObjectEditorModule::UpdateInstanceDistanceToLevelEditorCamera()
+{
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(UpdateInstanceDistanceToLevelEditorCamera);
+
+	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
+	{
+		if (CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
+		{
+			continue;
+		}
+
+		UCustomizableObjectInstance* CustomizableObjectInstance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
+		if (!CustomizableObjectInstance)
+		{
+			continue;
+		}
+
+		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
+		if (!Parent)
+		{
+			continue;
+		}
+		
+		UWorld* LocalWorld = Parent->GetWorld();
+		if (!LocalWorld || LocalWorld->WorldType != EWorldType::Editor)
+		{
+			continue;
+		}
+
+		AActor* ParentActor = Parent->GetAttachmentRootActor();
+		if (ParentActor)
+		{
+			for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+			{
+				if (LevelVC && LevelVC->IsPerspective() && LevelVC->GetWorld() == LocalWorld)
+				{
+					double SquareDist = FVector::DistSquared(LevelVC->GetViewLocation(), ParentActor->GetActorLocation());
+					CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer =
+						FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
+					break;
+				}
+			}
+		}
+	}
+}
+
+
 void FCustomizableObjectEditorModule::Tick(bool bBlocking)
 {
 	if (TSet<TStrongObjectPtr<UCustomizableObject>>::TIterator It = ObjectsPendingLoad.CreateIterator())
@@ -1434,7 +1483,7 @@ TStatId FCustomizableObjectEditorModule::GetStatId() const
 
 void FCustomizableObjectEditorModule::TickCook(float DeltaTime, bool bCookCompete)
 {
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::TickCook);
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::TickCook);
 	UCustomizableObjectSystem::GetInstance()->GetPrivate()->MainTick(false);
 }
 

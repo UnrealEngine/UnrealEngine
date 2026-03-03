@@ -74,10 +74,6 @@ struct FCustomizableObjectInstanceDescriptor
 	
 	/** Update all parameters to be up to date with the Mutable Core parameters. */
 	UE_API void ReloadParameters();
-	
-	UE_API void SetFirstRequestedLOD(const TMap<FName, uint8>& FirstRequestedLOD);
-
-	UE_API const TMap<FName, uint8>& GetFirstRequestedLOD() const;
 
 	// ------------------------------------------------------------
 	// FParameters
@@ -265,18 +261,6 @@ struct FCustomizableObjectInstanceDescriptor
 	/** If this is set to true, when updating the instance an additional step will be performed to calculate the list of instance parameters that are relevant for the current parameter values. */
 	bool bBuildParameterRelevancy = false;
 
-	bool bStreamingEnabled = false;
-
-	/** These are the LODs Mutable can generate based on user input and quality settings, they MUST NOT be used in an update (Mutable thread). */
-	TMap<FName, uint8> MinLOD;
-
-	/** These are the MinLODs based on the active quality setting */
-	TMap<FName, uint8> QualitySettingMinLODs;
-
-	/** RequestedLODs per component to generate.
-	 * Key is the Component name. Value represents the first LOD to generate. Zero means all LODs. */
-	TMap<FName, uint8> FirstRequestedLOD;
-	
 	// Friends
 	friend FDescriptorHash;
 	friend UCustomizableObjectInstance;
