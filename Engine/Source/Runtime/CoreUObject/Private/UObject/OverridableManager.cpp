@@ -166,8 +166,9 @@ void FOverridableManager::RestoreOverrideState(TNotNull<const UObject*> OldObjec
 }
 
 EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Object, 
-	TFunction<bool(TNotNull<const FProperty*>)> ConsiderPropertyForOverriddenState /*= TFunction<bool(TNotNull<const FProperty*>)>*/, 
-	const FPropertyVisitorPath& Path /*= FPropertyVisitorPath()*/, bool* bOutInheritedState /*= nullptr*/)
+	const TFunction<bool(TNotNull<const FProperty*>)>& ConsiderPropertyForOverriddenState /*= TFunction<bool(TNotNull<const FProperty*>)>*/, 
+	const FPropertyVisitorPath& Path /*= FPropertyVisitorPath()*/, bool* bOutInheritedState /*= nullptr*/, bool bSkipAddedState /*= false*/,
+	const TFunction<bool(TNotNull<const UObject*>)>& ConsiderSubObjectForOverriddenState /*= {}*/)
 {
 #if WITH_EDITORONLY_DATA
 	if (const FOverriddenPropertySet* OverriddenProperties = GetOverriddenProperties(Object))
@@ -182,7 +183,7 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 
 			// Looking if the Archetype of the object was a CDO is not working in the case of a delete and readd.
 			// So now we explicitly use the bWasAdded to remember if an object was added.
-			if (OverriddenProperties->WasAdded())
+			if (!bSkipAddedState && OverriddenProperties->WasAdded())
 			{
 				return EOverriddenState::Added;
 			}
@@ -190,7 +191,7 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 
 		bool bAllOverridden = true;
 		bool bHasOverrides = false;
-		Object->GetClass()->Visit(Object, [this, Object, OverriddenProperties, Path, &bAllOverridden, &bHasOverrides, ConsiderPropertyForOverriddenState, &bOutInheritedState](const FPropertyVisitorContext& Context)
+		Object->GetClass()->Visit(Object, [this, Object, OverriddenProperties, Path, &bAllOverridden, &bHasOverrides, &ConsiderPropertyForOverriddenState, &bOutInheritedState, &ConsiderSubObjectForOverriddenState](const FPropertyVisitorContext& Context)
 		{
 			const EOverriddenPropertyOperation Operation = OverriddenProperties->GetOverriddenPropertyOperation(Context.Path.GetRootIterator());
 			bool bIsEqual = false;
@@ -215,6 +216,7 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 
 				if (Operation == EOverriddenPropertyOperation::Replace)
 				{
+					bHasOverrides = true;
 					if (bOutInheritedState)
 					{
 						*bOutInheritedState = !bIsEqual;
@@ -240,6 +242,24 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 				return EPropertyVisitorControlFlow::StepOver;
 			}
 
+			// Check if the SubObject should be considered for the overridden state evaluation 
+			UObject* SubObject = nullptr;
+			if (ObjectProperty)
+			{
+				SubObject = ObjectProperty->GetObjectPropertyValue(Context.Data.PropertyData);
+				if (SubObject)
+				{
+					if (!SubObject->IsIn(Object))
+					{
+						SubObject = nullptr;
+					}					
+					else if (ConsiderSubObjectForOverriddenState && !ConsiderSubObjectForOverriddenState(SubObject))
+					{
+						return EPropertyVisitorControlFlow::StepOver;
+					}
+				}
+			}
+				
 			// No need to dig deeper if this is a replace or an add
 			if (Operation == EOverriddenPropertyOperation::Replace || 
 				Operation == EOverriddenPropertyOperation::Add)
@@ -251,34 +271,38 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 			// Recurse if the property contains inner ones
 			if (Context.Path.Top().bContainsInnerProperties)
 			{
-				if (Operation != EOverriddenPropertyOperation::None)
+				if (Operation == EOverriddenPropertyOperation::Modified)
 				{
-					bHasOverrides = true;
+					// We will walk through all sub-properties below, except for removed elements, so we test for those here.
+					FOverriddenPropertyNodeID NodeID(Property);
+					if (const FOverriddenPropertyNode* Node = OverriddenProperties->GetOverriddenPropertyNode(NodeID))
+					{
+						bHasOverrides |= Node->GetSubPropertyNodes().ContainsByPredicate([](const FOverriddenPropertyNode& SubNode)
+							{
+								return SubNode.GetOperation() == EOverriddenPropertyOperation::Remove;
+							});
+					}
 				}
 
 				// Only recurse on instanced subobjects
-				if (ObjectProperty)
+				if (SubObject)
 				{
-					if (UObject* InstancedSubObject = ObjectProperty->GetObjectPropertyValue(Context.Data.PropertyData))
+					switch(GetOverriddenState(SubObject, ConsiderPropertyForOverriddenState, {}, nullptr, false, ConsiderSubObjectForOverriddenState))
 					{
-						if (InstancedSubObject->IsIn(Object))
-						{
-							switch(GetOverriddenState(InstancedSubObject, ConsiderPropertyForOverriddenState))
-							{
-								case EOverriddenState::NoOverrides:
-									bAllOverridden = false;
-									break;
-								case EOverriddenState::HasOverrides:
-									bAllOverridden = false;
-									bHasOverrides = true;
-									break;
-								case EOverriddenState::AllOverridden:
-									bHasOverrides = true;
-									break;
-							}
-							return EPropertyVisitorControlFlow::StepOver;
-						}
+						case EOverriddenState::NoOverrides:
+							bAllOverridden = false;
+							break;
+						case EOverriddenState::HasOverrides:
+							bAllOverridden = false;
+							bHasOverrides = true;
+							break;
+						case EOverriddenState::AllOverridden:
+							bHasOverrides = true;
+							break;
+						default:
+							break;
 					}
+					return EPropertyVisitorControlFlow::StepOver;
 				}
 				else
 				{
@@ -296,7 +320,10 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 			return EPropertyVisitorControlFlow::Stop;
 		});
 
-		return bAllOverridden ? EOverriddenState::AllOverridden : (bHasOverrides ? EOverriddenState::HasOverrides : EOverriddenState::NoOverrides);
+		if (bHasOverrides)
+		{
+			return bAllOverridden ? EOverriddenState::AllOverridden : EOverriddenState::HasOverrides;
+		}
 	}
 #endif // WITH_EDITORONLY_DATA
 	return EOverriddenState::NoOverrides;

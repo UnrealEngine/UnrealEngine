@@ -159,10 +159,13 @@ public:
 	 * @param ConsiderPropertyForOverriddenState optional parameter to consider or not properties in the overridden state evaluation
 	 * @param Path to the property to know its overridden state, empty will return the object overridden state
 	 * @param bOutInheritedState optional parameter to know if the operation returned was inherited from a parent property
+	 * @param bSkipAddedState Set to True if the actual state should be determined instead of just returning "Added", if this object is added.
+	 * @param ConsiderSubObjectForOverriddenState Predicate to decide whether a given SubObject should be included in the state determination.
 	 * @return the overridden state if the object has overridable serialization enabled */
 	COREUOBJECT_API EOverriddenState GetOverriddenState(TNotNull<UObject*> Object, 
-		TFunction<bool(TNotNull<const FProperty*>)> ConsiderPropertyForOverriddenState = TFunction<bool(TNotNull<const FProperty*>)>(),
-		const FPropertyVisitorPath& Path = FPropertyVisitorPath(), bool* bOutInheritedState = nullptr);
+		const TFunction<bool(TNotNull<const FProperty*>)>& ConsiderPropertyForOverriddenState = TFunction<bool(TNotNull<const FProperty*>)>(),
+		const FPropertyVisitorPath& Path = FPropertyVisitorPath(), bool* bOutInheritedState = nullptr,
+		bool bSkipAddedState = false, const TFunction<bool(TNotNull<const UObject*>)>& ConsiderSubObjectForOverriddenState = {});
 
 	/**
 	 * Override the entire object properties and all its instanced subobjects
