@@ -187,6 +187,7 @@ namespace UE::UAF
 #if DO_CHECK
 				CurrentNode->bIsInPostUpdate = true;
 #endif
+
 				// We've already visited this node once, time to post-update
 				CurrentNode->PostUpdate(UpdateContext);
 
@@ -200,6 +201,12 @@ namespace UE::UAF
 				{
 					EvaluationProgram.AppendTaskPtr(AnimOp);
 				}
+#if DO_CHECK
+				else
+				{
+					checkf(Entry->Node->GetNumChildren() != 0, TEXT("Leaf nodes without children must have a PostAnimOp to produce an output."));
+				}
+#endif
 
 				// Now that we have been visited, we are no longer newly relevant
 				CurrentNode->SetIsNewlyRelevant(false);

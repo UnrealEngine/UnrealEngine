@@ -91,11 +91,14 @@ namespace UE::UAF
 		// Main update entry point for node instances
 		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
 		// Called during the update pass before children have been queued and traversed
+		// When choosing whether to use PreUpdate or PostUpdate, favor the former when possible
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext);
 
 		// Main update entry point for node instances
 		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
 		// Called during the update pass after children have been queued and traversed
+		// Note that it is not possible to change the PreAnimOp while in PostUpdate as it has already been queued
+		// When choosing whether to use PreUpdate or PostUpdate, favor the former when possible
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext);
 
 		// Adds a new child to this node and returns its index
@@ -113,9 +116,12 @@ namespace UE::UAF
 		UE_API void SetChildAt(const FUAFAnimNodePtr& Child, int32 ChildIndex);
 
 		// Sets the AnimOp to perform before our children evaluate theirs
+		// When choosing whether to use PreAnimOp or PostAnimOp, favor the latter when possible
 		void SetPreAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp);
 
 		// Sets the AnimOp to perform after our children evaluate theirs
+		// When choosing whether to use PreAnimOp or PostAnimOp, favor the latter when possible
+		// Must be used by leaf nodes to produce an output
 		void SetPostAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp);
 
 	private:
