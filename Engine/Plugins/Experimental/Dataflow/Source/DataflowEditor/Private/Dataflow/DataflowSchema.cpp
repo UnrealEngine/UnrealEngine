@@ -138,6 +138,7 @@ void UDataflowSchema::GetContextMenuActions(class UToolMenu* Menu, class UGraphN
 												{
 													MutableEdNode->UpdatePinsFromDataflowNode();
 												}
+												Node->Invalidate();
 											}
 										}),
 									// Fine to capture raw pointers because the lifetime of teh menu is shorter than the connection and node lifetime
