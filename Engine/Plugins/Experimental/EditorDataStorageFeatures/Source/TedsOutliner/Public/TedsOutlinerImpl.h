@@ -131,7 +131,7 @@ struct FTedsOutlinerParams
 {
 	TEDSOUTLINER_API FTedsOutlinerParams(SSceneOutliner* InSceneOutliner);
 
-	SSceneOutliner* SceneOutliner;
+	SSceneOutliner* SceneOutliner = nullptr;
 
 	// The query description that will be used to populate rows in the TEDS Outliner
 	DataStorage::FQueryDescription QueryDescription;
@@ -140,15 +140,12 @@ struct FTedsOutlinerParams
 	FTedsOutlinerColumnDescription ColumnDescription;
 	
 	// TEDS Filters that utilize QueryDescriptions or QueryFunctions in this TEDS Outliner
-	TArray<FTedsFilterData> Filters;
-
-	// Class types to create filters for in this TEDS Outliner
-	TArray<UClass*> ClassFilters;
+	TArray<TSharedPtr<FTedsOutlinerFilter>> Filters;
 
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;
 
-	// If true, parent nodes will be remain visible if a child passes all filters even if the parent fails a filter
+	// If true, parent nodes will remain visible if a child passes all filters even if the parent fails a filter
 	bool bForceShowParents;
 
 	// If true, the Teds Outliner will create observers to track addition/removal of rows and update the Outliner
@@ -193,6 +190,7 @@ public:
 	UE_API virtual ~FTedsOutlinerImpl();
 
 	UE_API void Init();
+	UE_API void FullRefresh() const;
 	UE_API void OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows);
 	UE_API void OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows);
 
@@ -412,6 +410,6 @@ protected:
 	// Whether this is a hybrid outliner, i.e it is displaying TEDS rows and some non-TEDS items
 	bool bHybridMode;
 };
-} // namsepace UE::Editor::Outliner
+} // namespace UE::Editor::Outliner
 
 #undef UE_API
