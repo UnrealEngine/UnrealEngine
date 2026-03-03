@@ -3715,7 +3715,9 @@ public:
 	}
 
 #if RHI_RAYTRACING
-	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) override;
+	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState) override;
+	using FSceneInterface::UpdateCachedRayTracingState;
+
 	FRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager()
 	{
 		return RayTracingDynamicGeometryUpdateManager;

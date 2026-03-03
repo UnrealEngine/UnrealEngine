@@ -376,7 +376,6 @@ namespace Nanite
 				if (FPrimitiveSceneProxy* SceneProxy = Component->GetSceneProxy())
 				{
 					SceneProxy->GetScene().UpdateCachedRayTracingState(SceneProxy);
-					//SceneProxy->GetPrimitiveSceneInfo()->bCachedRaytracingDataDirty = true;
 				}
 			}
 		}

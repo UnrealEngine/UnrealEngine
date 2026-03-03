@@ -99,6 +99,17 @@ enum class EUpdateAllPrimitiveSceneInfosAsyncOps
 };
 ENUM_CLASS_FLAGS(EUpdateAllPrimitiveSceneInfosAsyncOps);
 
+enum class EPrimitiveDirtyRayTracingState
+{
+	None = 0,
+	MeshCommandsAndInstances = 1 << 0,
+	DrawInGame = 1 << 1,
+
+	Default = MeshCommandsAndInstances,
+	All = MeshCommandsAndInstances | DrawInGame
+};
+ENUM_CLASS_FLAGS(EPrimitiveDirtyRayTracingState);
+
 /**
  * An interface to the private scene manager implementation of a scene.  Use GetRendererModule().AllocateScene to create.
  * The scene
@@ -751,7 +762,12 @@ public:
 	virtual uint32 GetFrameNumber() const { return 0; }
 	virtual void IncrementFrameNumber() {}
 
-	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) {}
+	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState) {}
+
+	void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy)
+	{
+		UpdateCachedRayTracingState(SceneProxy, EPrimitiveDirtyRayTracingState::Default);
+	}
 
 	virtual bool RequestGPUSceneUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo, EPrimitiveDirtyState PrimitiveDirtyState) { return false; }
 	virtual bool RequestUniformBufferUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo) { return false; }

@@ -1884,10 +1884,7 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 #if RHI_RAYTRACING
 			if (bPrimitiveIndexValid)
 			{
-				FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PrimitiveIndex];
-				PrimitiveRayTracingData.bDrawInGame = bInIsDrawn;
-
-				UpdateCachedRayTracingState(PrimitiveSceneProxy);
+				UpdateCachedRayTracingState(PrimitiveSceneProxy, EPrimitiveDirtyRayTracingState::Default | EPrimitiveDirtyRayTracingState::DrawInGame);
 			}
 #endif
 		}
@@ -4220,18 +4217,29 @@ void FScene::UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy)
 
 #if RHI_RAYTRACING
 
-void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
+void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState)
 {
 	check(IsInRenderingThread());
 
-	if (SceneProxy->GetPrimitiveSceneInfo())
+	if (FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneProxy->GetPrimitiveSceneInfo())
 	{
-		SceneProxy->GetPrimitiveSceneInfo()->RemoveCachedRayTracingPrimitives();
+		if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::MeshCommandsAndInstances))
+		{
+			PrimitiveSceneInfo->RemoveCachedRayTracingPrimitives();
+		}
 
-		const int32 PrimitiveIndex = SceneProxy->GetPrimitiveSceneInfo()->GetIndex();
+		const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
 		if (PrimitiveIndex != INDEX_NONE)
 		{
-			PrimitiveRayTracingDatas[PrimitiveIndex].bCachedRaytracingDataDirty = true;
+			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::DrawInGame))
+			{
+				PrimitiveRayTracingDatas[PrimitiveIndex].bDrawInGame = SceneProxy->IsDrawnInGame();
+			}
+
+			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::MeshCommandsAndInstances))
+			{
+				PrimitiveRayTracingDatas[PrimitiveIndex].bCachedRaytracingDataDirty = true;
+			}
 		}
 	}
 }
