@@ -249,6 +249,16 @@ bool FLiveWidgetReflectorNode::GetWidgetEnabled() const
 	return FWidgetReflectorNodeUtils::GetWidgetEnabled(Widget.Pin());
 }
 
+UObject* FLiveWidgetReflectorNode::GetWidgetSourceObject() const
+{
+	if (Widget.IsValid())
+	{
+		return FReflectionMetaData::GetWidgetSourceObject(*Widget.Pin());
+	}
+
+	return nullptr;
+}
+
 
 /**
  * -----------------------------------------------------------------------------
@@ -447,6 +457,11 @@ FWidgetReflectorNodeBase::TPointerAsInt FSnapshotWidgetReflectorNode::GetWidgetA
 bool FSnapshotWidgetReflectorNode::GetWidgetEnabled() const
 {
 	return bCachedWidgetEnabled;
+}
+
+UObject* FSnapshotWidgetReflectorNode::GetWidgetSourceObject() const
+{
+	return nullptr;
 }
 
 TSharedRef<FJsonValue> FSnapshotWidgetReflectorNode::ToJson(const TSharedRef<FSnapshotWidgetReflectorNode>& RootSnapshotNode)

@@ -14,6 +14,9 @@ DECLARE_DELEGATE_RetVal_ThreeParams(bool, FAccessSourceCode, const FString& /*Fi
 /** A Delegate for an asset object to access */
 DECLARE_DELEGATE_RetVal_OneParam(bool, FAccessAsset, UObject* /*InAsset*/);
 
+/** A Delegate for an debug object to access */
+DECLARE_DELEGATE_RetVal_OneParam(bool, FAccessDebugObject, UObject* /*InObject*/);
+
 
 /**
  * Interface for widget reflectors.
@@ -82,6 +85,11 @@ public:
 	* @param InDelegate A delegate to access assets with.
 	*/
 	virtual void SetAssetAccessDelegate(FAccessAsset InDelegate) = 0;
+
+	/**
+	* @param InDelegate A delegate to access debug objects with.
+	*/
+	virtual void SetDebugObjectAccessDelegate(FAccessDebugObject InDelegate) = 0;
 	
 	/**
 	 * @param ThisWindow    Do we want to draw something for this window?

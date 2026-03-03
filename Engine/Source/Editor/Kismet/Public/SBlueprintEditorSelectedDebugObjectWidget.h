@@ -32,6 +32,7 @@ class UBlueprint;
 class UObject;
 class UWorld;
 struct FGeometry;
+struct FSlateBrush;
 
 struct FBlueprintDebugObjectInstance
 {
@@ -47,9 +48,12 @@ struct FBlueprintDebugObjectInstance
 	/** Object path to object in the editor, will only be set for static objects */
 	FString EditorObjectPath;
 
+	bool bPinned;
+
 	FBlueprintDebugObjectInstance(TWeakObjectPtr<UObject> InPtr, const FString& InLabel)
 		: ObjectPtr(InPtr)
 		, ObjectLabel(InLabel)
+		, bPinned(false)
 	{
 	}
 
@@ -77,6 +81,8 @@ class SBlueprintEditorSelectedDebugObjectWidget : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SBlueprintEditorSelectedDebugObjectWidget){}
 	SLATE_END_ARGS()
+
+	UE_API virtual ~SBlueprintEditorSelectedDebugObjectWidget();
 
 	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FBlueprintEditor> InBlueprintEditor);
 
@@ -119,7 +125,7 @@ private:
 	UE_API EVisibility IsDebugWorldComboVisible() const;
 
 	/* Returns the string to indicate no debug object is selected */
-	UE_API const FString& GetNoDebugString() const;
+	UE_API static const FString& GetNoDebugString();
 
 	UE_API const FString& GetDebugAllWorldsString() const;
 
@@ -137,9 +143,26 @@ private:
 	/** Returns the combo button label to use for the currently-selected debug object item */
 	UE_API FText GetSelectedDebugObjectTextLabel() const;
 
+	/** Handle selection of debug object through debug object access. */
+	UE_API void HandleOnDebugObjectAccess(UObject* InDebugObject);
+
+	/** Sorts the debug objects based on pinned status. */
+	UE_API void SortDebugObjects();
+
+	/** Returns either a pinned or unpinned image based on object pin status. */
+	const FSlateBrush* GetDebugObjectItemWidgetPinBrush(TWeakPtr<FBlueprintDebugObjectInstance> InInstanceWeak) const;
+
+	/** Returns Visible if the item is pinned or hovered. */
+	EVisibility GetDebugObjectItemWidgetPinVisibility(TWeakPtr<FBlueprintDebugObjectInstance> InInstanceWeak, TWeakPtr<SWidget> InRowWidgetWeak) const;
+
+	/** Pins or unpins the debug object. */
+	FReply OnDebugObjectItemWidgetPinMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, TWeakPtr<FBlueprintDebugObjectInstance> InInstanceWeak);
+
 private:
 	/** Pointer back to the blueprint editor tool that owns us */
 	TWeakPtr<FBlueprintEditor> BlueprintEditor;
+
+	static TSharedRef<FBlueprintDebugObjectInstance> NoDebugInstance;
 
 	/** Lists of actors of a given blueprint type and their names */
 	TArray<TSharedPtr<FBlueprintDebugObjectInstance>> DebugObjects;

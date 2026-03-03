@@ -774,6 +774,36 @@ bool UAssetEditorSubsystem::OpenEditorForAssets_Advanced(const TArray <UObject*>
 	return NumNullAssets == 0;
 }
 
+bool UAssetEditorSubsystem::OpenDebugObjectInEditor(UObject* DebugObject)
+{
+	if (DebugObject)
+	{
+		DebugObjectDelegate.Broadcast(DebugObject);
+
+		for (UClass* DebugClass = DebugObject->GetClass(); !!DebugClass; DebugClass = DebugClass->GetSuperClass())
+		{
+			if (const FAssetEditorOpenDebugObject* Delegate = DebugObjectDelegates.Find(DebugClass->GetFName()))
+			{
+				Delegate->Broadcast(DebugObject);
+			}
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+FAssetEditorOpenDebugObject* UAssetEditorSubsystem::GetDebugObjectDelegateForClass(UClass* InClass)
+{
+	if (InClass)
+	{
+		return &DebugObjectDelegates.FindOrAdd(InClass->GetFName());
+	}
+
+	return nullptr;
+}
+
 bool UAssetEditorSubsystem::OpenEditorForAssets(const TArray<UObject*>& Assets, const EAssetTypeActivationOpenedMethod OpenedMethod)
 {
 	return OpenEditorForAssets_Advanced(Assets, EToolkitMode::Standalone, TSharedPtr<IToolkitHost>(), OpenedMethod);

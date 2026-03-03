@@ -871,6 +871,12 @@ public:
 		AssetAccessDelegate = AccessDelegate;
 	}
 
+	/** @param AccessDelegate The delegate to pass along to the widget reflector */
+	void SetWidgetReflectorDebugAccessDelegate(FAccessDebugObject AccessDelegate)
+	{
+		DebugObjectAccessDelegate = AccessDelegate;
+	}
+
 	/** @param Scale  Sets the ratio SlateUnit / ScreenPixel */
 	void SetApplicationScale( float InScale ){ Scale = InScale; }
 
@@ -2063,6 +2069,9 @@ private:
 
 	/** Delegate for accessing assets, to pass to any widget inspectors. */
 	FAccessAsset AssetAccessDelegate;
+
+	/** Delegate for accessing debug objects, to pass to any widget inspectors. */
+	FAccessDebugObject DebugObjectAccessDelegate;
 
 	/** Allows us to track the number of non-slate modal windows active. */
 	int32 NumExternalModalWindowsActive;

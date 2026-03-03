@@ -1037,6 +1037,9 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 	{
 		// Setup a delegate to handle requests for opening assets
 		FSlateApplication::Get().SetWidgetReflectorAssetAccessDelegate(FAccessAsset::CreateUObject(this, &UEditorEngine::HandleOpenAsset));
+
+		// Setup a delegate to handle requests for opening debug objects
+		FSlateApplication::Get().SetWidgetReflectorDebugAccessDelegate(FAccessAsset::CreateUObject(this, &UEditorEngine::HandleOpenDebugObject));
 	}
 
 	IHotReloadModule& HotReloadModule = IHotReloadModule::Get();
@@ -1208,6 +1211,11 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 bool UEditorEngine::HandleOpenAsset(UObject* Asset)
 {
 	return GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset);
+}
+
+bool UEditorEngine::HandleOpenDebugObject(UObject* Object)
+{
+	return GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenDebugObjectInEditor(Object);
 }
 
 void UEditorEngine::HandleSettingChanged( FName Name )

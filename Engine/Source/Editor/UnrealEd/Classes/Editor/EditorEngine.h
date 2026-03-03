@@ -3174,6 +3174,9 @@ protected:
 	// Handle requests from slate application to open assets.
 	UNREALED_API bool HandleOpenAsset(UObject* Asset);
 
+	// Handle requests from slate application to open debug objects.
+	UNREALED_API bool HandleOpenDebugObject(UObject* DebugObject);
+
 private:
 	/** Handler for when any asset is loaded in the editor */
 	UNREALED_API void OnAssetLoaded( UObject* Asset );

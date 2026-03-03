@@ -26,7 +26,8 @@ public class SlateReflector : ModuleRules
 				"ToolWidgets",
 				"DesktopPlatform",
 				"ImageCore",
-				"ImageWrapper"
+				"ImageWrapper",
+				"UMG"
             }
 		);
 

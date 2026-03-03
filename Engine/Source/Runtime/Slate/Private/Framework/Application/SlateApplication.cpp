@@ -7587,6 +7587,11 @@ void FSlateApplication::SetWidgetReflector(const TSharedRef<IWidgetReflector>& W
 		WidgetReflector->SetAssetAccessDelegate(AssetAccessDelegate);
 	}
 
+	if ( DebugObjectAccessDelegate.IsBound() )
+	{
+		WidgetReflector->SetDebugObjectAccessDelegate(DebugObjectAccessDelegate);
+	}
+
 	WidgetReflectorPtr = WidgetReflector;
 }
 

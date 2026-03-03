@@ -157,6 +157,14 @@ FWidgetBlueprintEditor::~FWidgetBlueprintEditor()
 	{
 		return SequencerAddTrackExtenderHandle == Extender.GetHandle();
 	});
+
+	if (Blueprint)
+	{
+		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			AssetEditorSubsystem->GetDebugObjectDelegateForClass(Blueprint->GeneratedClass)->RemoveAll(this);
+		}
+	}
 }
 
 void FWidgetBlueprintEditor::InitWidgetBlueprintEditor(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, const TArray<UBlueprint*>& InBlueprints, bool bShouldOpenInDefaultsMode)
@@ -243,6 +251,12 @@ void FWidgetBlueprintEditor::InitWidgetBlueprintEditor(const EToolkitMode::Type 
 	TSharedPtr<class IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
 	check(PinnedToolkitHost.IsValid());
 	ModeUILayer = MakeShared<FWidgetEditorModeUILayer>(PinnedToolkitHost.Get());
+
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		AssetEditorSubsystem->GetDebugObjectDelegateForClass(Blueprint->GeneratedClass)
+			->AddSP(this, &FWidgetBlueprintEditor::OnDebugObjectAccess);
+	}
 }
 
 void FWidgetBlueprintEditor::InitalizeExtenders()
@@ -2657,6 +2671,21 @@ void FWidgetBlueprintEditor::OnFinishedChangingDynamicBindingProperties(const FP
 	if (FMovieSceneEvaluationState* EvaluationState = ActiveSequencer->GetSharedPlaybackState()->FindCapability<FMovieSceneEvaluationState>())
 	{
 		EvaluationState->Invalidate(ObjectId, ActiveSequencer->GetFocusedTemplateID());
+	}
+}
+
+void FWidgetBlueprintEditor::OnDebugObjectAccess(UObject* DebugObject)
+{
+	if (DebugObject)
+	{
+		if (UWidgetBlueprint* WidgetBlueprint = GetWidgetBlueprintObj())
+		{
+			if (WidgetBlueprint->GetObjectBeingDebugged() != DebugObject)
+			{
+				WidgetBlueprint->SetObjectBeingDebugged(DebugObject);
+				RefreshMyBlueprint();
+			}
+		}
 	}
 }
 

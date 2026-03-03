@@ -13,6 +13,7 @@
 class FJsonValue;
 class FWidgetPath;
 class SWidget;
+class UObject;
 
 /**
  * Enum used as crude RTTI for the widget reflector node types
@@ -195,6 +196,11 @@ public:
 	virtual bool IsWidgetLive() const = 0;
 
 	/**
+	 * @return The source object obtained from the widget's meta data.
+	 */
+	virtual UObject* GetWidgetSourceObject() const = 0;
+
+	/**
 	 * @return The geometry of the widget.
 	 */
 	const FGeometry& GetGeometry() const;
@@ -319,6 +325,7 @@ public:
 	virtual TPointerAsInt GetWidgetAddress() const override;
 	virtual bool GetWidgetEnabled() const override;
 	virtual bool IsWidgetLive() const override { return true; }
+	virtual UObject* GetWidgetSourceObject() const override;
 
 private:
 	/**
@@ -383,6 +390,7 @@ public:
 	virtual TPointerAsInt GetWidgetAddress() const override;
 	virtual bool GetWidgetEnabled() const override;
 	virtual bool IsWidgetLive() const override { return false; }
+	virtual UObject* GetWidgetSourceObject() const override;
 
 	/** Save this node data as a JSON object */
 	static TSharedRef<FJsonValue> ToJson(const TSharedRef<FSnapshotWidgetReflectorNode>& RootSnapshotNode);

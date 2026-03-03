@@ -41,6 +41,7 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<FWidgetReflectorNodeBase>, WidgetInfoToVisualize)
 		SLATE_ARGUMENT(FAccessSourceCode, SourceCodeAccessor)
 		SLATE_ARGUMENT(FAccessAsset, AssetAccessor)
+		SLATE_ARGUMENT(FAccessDebugObject, DebugObjectAccessor)
 
 	SLATE_END_ARGS()
 
@@ -75,4 +76,5 @@ private:
 
 	FAccessSourceCode OnAccessSourceCode;
 	FAccessAsset OnAccessAsset;
+	FAccessDebugObject OnAccessDebugObject;
 };

@@ -253,7 +253,12 @@ public:
 
 	virtual void SetAssetAccessDelegate(FAccessAsset InDelegate) override
 	{
-		AsseetAccessDelegate = InDelegate;
+		AssetAccessDelegate = InDelegate;
+	}
+	
+	virtual void SetDebugObjectAccessDelegate(FAccessDebugObject InDelegate)override
+	{
+		DebugObjectAccessDelegate = InDelegate;
 	}
 
 	virtual void SetWidgetsToVisualize( const FWidgetPath& InWidgetsToVisualize ) override;
@@ -472,7 +477,8 @@ private:
 	FGuid RemoteSnapshotRequestId;
 
 	FAccessSourceCode SourceAccessDelegate;
-	FAccessAsset AsseetAccessDelegate;
+	FAccessAsset AssetAccessDelegate;
+	FAccessDebugObject DebugObjectAccessDelegate;
 
 	EWidgetReflectorUIMode CurrentUIMode;
 	EWidgetPickingMode PickingMode;
@@ -1099,7 +1105,7 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetList(const FSpawnTabArgs& Args
 		[
 			SNew(SWidgetList)
 			.OnAccessSource(SourceAccessDelegate)
-			.OnAccessAsset(AsseetAccessDelegate)
+			.OnAccessAsset(AssetAccessDelegate)
 		];
 }
 
@@ -2029,7 +2035,8 @@ TSharedRef<ITableRow> SWidgetReflector::HandleReflectorTreeGenerateRow( TSharedR
 		.WidgetInfoToVisualize(InReflectorNode)
 		.ToolTip(GenerateToolTipForReflectorNode(InReflectorNode))
 		.SourceCodeAccessor(SourceAccessDelegate)
-		.AssetAccessor(AsseetAccessDelegate);
+		.AssetAccessor(AssetAccessDelegate)
+		.DebugObjectAccessor(DebugObjectAccessDelegate);
 }
 
 void SWidgetReflector::HandleReflectorTreeGetChildren(TSharedRef<FWidgetReflectorNodeBase> InReflectorNode, TArray<TSharedRef<FWidgetReflectorNodeBase>>& OutChildren)

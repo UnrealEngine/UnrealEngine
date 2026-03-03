@@ -102,6 +102,9 @@ struct FRegisteredModeInfo
 };
 using RegisteredModeInfoMap = TMap<FEditorModeID, FRegisteredModeInfo>;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FAssetEditorOpenDebugObject, UObject* /* DebugObject */);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FAssetEditorOpenDebugObjectDynamic, UObject*, DebugObject);
+
 /**
  * UAssetEditorSubsystem
  */
@@ -226,6 +229,18 @@ public:
 
 	UNREALED_API void RegisterUAssetEditor(UAssetEditor* NewAssetEditor);
 	UNREALED_API void UnregisterUAssetEditor(UAssetEditor* RemovedAssetEditor);
+
+	/**
+	 * Attempts to open a debug object in an already-open asset editor. Will not open the asset editor responsible for this
+	 * type of object, only cause the editor to debug the specified object.
+	 * Returns true if an asset editor accepted the debug object.
+	 */
+	UNREALED_API bool OpenDebugObjectInEditor(UObject* DebugObject);
+
+	/**
+	 * Returns the debug object delegate for a specific class.
+	 */
+	UNREALED_API FAssetEditorOpenDebugObject* GetDebugObjectDelegateForClass(UClass* InClass);
 	
 	/**
 	 * Creates a scriptable editor mode based on ID name, which will be owned by the given Owner, if that name exists in the map of editor modes found at system startup.
@@ -519,4 +534,11 @@ private:
 
 	/** External filters that are run to check if an asset is openable in read only mode */
 	TMap<FName, FReadOnlyAssetFilter> ReadOnlyAssetFilters;
+
+	/** Callbacks to open specific debug objects based on their type. */
+	TMap<FName, FAssetEditorOpenDebugObject> DebugObjectDelegates;
+
+	/** Callbacks to open specific debug objects exposed to blueprint. */
+	UPROPERTY(BlueprintAssignable, meta = (AllowPrivateAccess = "true", Category = "Debug"))
+	FAssetEditorOpenDebugObjectDynamic DebugObjectDelegate;
 };

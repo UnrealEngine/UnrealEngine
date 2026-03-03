@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SWidgetReflectorTreeWidgetItem.h"
+#include "Blueprint/UserWidget.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -31,6 +32,7 @@ void SReflectorTreeWidgetItem::Construct(const FArguments& InArgs, const TShared
 	this->WidgetInfo = InArgs._WidgetInfoToVisualize;
 	this->OnAccessSourceCode = InArgs._SourceCodeAccessor;
 	this->OnAccessAsset = InArgs._AssetAccessor;
+	this->OnAccessDebugObject = InArgs._DebugObjectAccessor;
 	this->SetPadding(0.f);
 
 	check(WidgetInfo.IsValid());
@@ -312,20 +314,52 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SReflectorTreeWidgetItem::HandleHyperlinkNavigate()
 {
-	FAssetData CachedAssetData = WidgetInfo->GetWidgetAssetData();
-	if (CachedAssetData.IsValid())
+#if WITH_EDITOR
+	bool bHasOpenedAsset = false;
+
+	if (UUserWidget* SourceObject = Cast<UUserWidget>(WidgetInfo->GetWidgetSourceObject()))
 	{
-		if (OnAccessAsset.IsBound())
+		UClass* SourceClass = SourceObject->GetClass();
+
+		if (SourceClass->ClassGeneratedBy)
 		{
-			CachedAssetData.GetPackage();
-			OnAccessAsset.Execute(CachedAssetData.GetAsset());
-			return;
+			OnAccessAsset.Execute(SourceClass->ClassGeneratedBy);
+			bHasOpenedAsset = true;
+
+			if (OnAccessDebugObject.IsBound())
+			{
+				OnAccessDebugObject.Execute(SourceObject);
+			}
 		}
 	}
 
+	if (!bHasOpenedAsset)
+	{
+#endif
+		FAssetData CachedAssetData = WidgetInfo->GetWidgetAssetData();
+
+		if (CachedAssetData.IsValid())
+		{
+			if (OnAccessAsset.IsBound())
+			{
+				CachedAssetData.GetPackage();
+				OnAccessAsset.Execute(CachedAssetData.GetAsset());
+			}
+		}
+#if WITH_EDITOR
+	}
+#endif
+
 	if (OnAccessSourceCode.IsBound())
 	{
-		OnAccessSourceCode.Execute(WidgetInfo->GetWidgetFile(), WidgetInfo->GetWidgetLineNumber(), 0);
+		const FString WidgetFile = WidgetInfo->GetWidgetFile();
+		const FString WidgetFilePath = TEXT("\\Engine\\Source\\Runtime\\UMG\\Private\\Components\\Widget.cpp");
+		const FString UserWidgetFilePath = TEXT("\\Engine\\Source\\Runtime\\UMG\\Private\\Components\\UserWidget.cpp");
+
+		if (!WidgetFile.EndsWith(WidgetFilePath) && !WidgetFile.EndsWith(UserWidgetFilePath))
+		{
+			OnAccessSourceCode.Execute(WidgetInfo->GetWidgetFile(), WidgetInfo->GetWidgetLineNumber(), 0);
+		}
 	}
 }
 

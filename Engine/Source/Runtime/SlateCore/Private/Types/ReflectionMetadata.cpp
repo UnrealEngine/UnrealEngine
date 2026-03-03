@@ -91,6 +91,28 @@ FString FReflectionMetaData::GetWidgetDebugInfo(const SWidget& InWidget)
 	return InWidget.ToString();
 }
 
+UObject* FReflectionMetaData::GetWidgetSourceObject(const SWidget* InWidget)
+{
+	if (!InWidget)
+	{
+		return nullptr;
+	}
+
+	return GetWidgetSourceObject(*InWidget);
+}
+
+UObject* FReflectionMetaData::GetWidgetSourceObject(const SWidget& InWidget)
+{
+	// UMG widgets have meta-data to help track them
+	TSharedPtr<FReflectionMetaData> MetaData = InWidget.GetMetaData<FReflectionMetaData>();
+	if (MetaData.IsValid())
+	{
+		return MetaData->SourceObject.Get();
+	}
+
+	return nullptr;
+}
+
 TSharedPtr<FReflectionMetaData> FReflectionMetaData::GetWidgetOrParentMetaData(const SWidget* InWidget)
 {
 	const SWidget* CurrentWidget = InWidget;
