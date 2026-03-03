@@ -297,7 +297,10 @@ FCompilerManagerImpl::FCompilerManagerImpl()
 	EndPIEHandle = FEditorDelegates::EndPIE.AddRaw(this, &FCompilerManagerImpl::HandleEndPIE);
 
 	// When running in standalone
-	bCanQueueCompilation = !IsRunningGame();
+	if (IsRunningGame())
+	{
+		bCanQueueCompilation = !Private::bEnableCompileSynchronouslyInPIESession;
+	}
 }
 
 FCompilerManagerImpl::~FCompilerManagerImpl()

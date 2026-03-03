@@ -453,6 +453,11 @@ TValueOrError<void, FString> UStateTreeComponent::HasValidStateTreeReference() c
 		return MakeError(TEXT("The State Tree asset is not set."));
 	}
 
+	if (!StateTreeRef.GetStateTree()->IsReadyToRun())
+	{
+		return MakeError(TEXT("The State Tree schema is not ready to run."));
+	}
+
 	if (StateTreeRef.GetStateTree()->GetSchema() == nullptr
 		|| !StateTreeRef.GetStateTree()->GetSchema()->GetClass()->IsChildOf(UStateTreeComponentSchema::StaticClass()))
 	{
