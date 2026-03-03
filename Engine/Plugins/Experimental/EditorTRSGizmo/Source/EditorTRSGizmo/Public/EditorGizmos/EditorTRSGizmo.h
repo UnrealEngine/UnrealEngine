@@ -311,6 +311,7 @@ public:
 
 	//~ Begin IKeyInputBehaviorTarget interface
 	UE_API virtual void OnKeyPressed(const FKey& KeyID) override;
+	UE_API virtual void OnKeyReleased(const FKey& KeyID) override;
 	UE_API virtual void OnForceEndCapture() override;
 	//~ End IKeyInputBehaviorTarget interface
 
@@ -429,6 +430,14 @@ public:
 	/** Initial sign of the interaction, if applicable. */
 	UPROPERTY()
 	double InteractionStartSign = 1.0;
+
+	enum ENudgeDirection
+	{
+		None,
+		Horizontal,
+		Vertical,
+		Secondary // A modifier can be used to enter a secondary nudging mode
+	};
 
 protected:
 
@@ -900,6 +909,12 @@ private:
 
 #pragma endregion Scale
 
+	void NudgeSelection(const FKey& InCurrentNudgeKey);
+	FVector GetNudgeTranslationDelta() const;
+	FQuat GetNudgeRotationDelta() const;
+	FVector GetNudgeScaleDelta() const;
+	ENudgeDirection GetNudgeDirection(const FKey& InCurrentNudgeKey) const;
+
 protected:
 
 	// @todo: re-add this deprecation message in UTransformGizmo when ready
@@ -1013,6 +1028,8 @@ protected:
 	bool bDetectedNonStandardScaling = false;
 	
 	bool bCameraFollowsMovement = false;
+
+	bool bCtrlKeyDown = false;
 
 	bool bResetDragTranslate = false;
 
@@ -1136,6 +1153,36 @@ private:
 			return LastDeviceRay.WorldRay.PointAt(LastRayHit.HitDepth);
 		}
 	} DebugData;
+
+
+	struct FGizmoNudgeData
+	{
+		/** List of currently pressed nudge keys */
+		TArray<FKey> PressedKeys;
+
+		/** Elapsed time since last nudge */
+		float TimeSinceLastNudge = 0.0f;
+
+		FKey GetCurrentKey() const
+		{
+			if (PressedKeys.IsEmpty())
+			{
+				return EKeys::AnyKey;
+			}
+
+			return PressedKeys.Top();
+		}
+
+		void Reset()
+		{
+			PressedKeys.Empty();
+			TimeSinceLastNudge = 0.0f;
+		}
+	};
+
+	FGizmoNudgeData NudgeData;
+
+	TWeakObjectPtr<const UTypedElementSelectionSet> SelectionSetWeak;
 };
 
 #undef UE_API

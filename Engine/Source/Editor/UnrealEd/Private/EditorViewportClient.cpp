@@ -60,6 +60,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "UnrealEngine.h"
 #include "BufferVisualizationData.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "NaniteVisualizationData.h"
 #include "LumenVisualizationData.h"
 #include "MegaLightsVisualizationData.h"
@@ -90,6 +91,7 @@
 #include "ViewportInteractions/ViewportInteraction.h"
 #include "WorldPartition/WorldPartition.h"
 #include "RenderViewportFeedback.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportClient"
 
@@ -3657,7 +3659,9 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	
 	bool bHandled = false;
 
-	if ((IsOrtho() || InputState.IsAltButtonPressed()) && (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Up || Key == EKeys::Down))
+	const bool bEnableGizmos = UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(ModeTools.Get());
+
+	if ((IsOrtho() || InputState.IsAltButtonPressed()) && (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Up || Key == EKeys::Down) && !bEnableGizmos)
 	{
 		NudgeSelectedObjects(InputState);
 

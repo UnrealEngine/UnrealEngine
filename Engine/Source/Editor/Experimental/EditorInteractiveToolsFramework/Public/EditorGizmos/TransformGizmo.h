@@ -197,6 +197,14 @@ struct FGizmosParameters
 	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
 	bool bDragDuplicateOnRotation = false;
 
+	/** 
+	 * When enabled, translate and scale nudging will be done based on camera view angle (nudge to the right will try to match what's "right" on the screen). 
+	 * When option is disabled, controls will be axis-based: Left/Right will control X, Up/Down will control Y, secondary Up/Down will control Z.
+	 * Rotation nudging always does axis-based controls.
+	 */
+	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
+	bool bScreenSpaceNudge = true;
+
 	UPROPERTY(EditAnywhere, Category = "Transform Gizmo|Development", meta=(ShowOnlyInnerProperties))
 	FGizmoDevParameters DevParameters;
 };

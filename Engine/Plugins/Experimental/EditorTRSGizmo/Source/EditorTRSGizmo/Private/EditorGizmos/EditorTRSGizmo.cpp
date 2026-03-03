@@ -19,6 +19,7 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "ContextObjectStore.h"
+#include "DrawDebugHelpers.h"
 #include "Debug/GizmoDebugProvider.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -60,6 +61,7 @@
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Toolkits/IToolkitHost.h"
 #include "ViewportInteractions/ViewportInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #define LOCTEXT_NAMESPACE "UEditorTRSGizmo"
 
@@ -865,6 +867,98 @@ namespace UE::Editor::InteractiveToolsFramework
 	private:
 		TMap<FName, TSharedPtr<FTimer>> Timers;
 	};
+
+
+	static constexpr float NudgeInitialRepeatDelay = 0.2f;
+	static constexpr float NudgeRepeatInterval = 0.1f;
+
+	// Retrieve world space interaction axis for the specified transform mode and nudge direction
+	FVector GetInteractionWorldDirection(const UGizmoViewContext* InGizmoViewContext, const FKey& InDirection, EGizmoTransformMode InTransformMode)
+	{
+		if (!InGizmoViewContext)
+		{
+			return FVector::ZeroVector;
+		}
+
+		float VerticalComponent = InDirection == EKeys::Up ? -1.0f : InDirection == EKeys::Down ? 1.0f : 0.0f;
+		float HorizontalComponent = InDirection == EKeys::Left ? -1.0f : InDirection == EKeys::Right ? 1.0f : 0.0f;
+
+		// Specific case to get proper rotation
+		if (InTransformMode == EGizmoTransformMode::Rotate)
+		{
+			Swap(VerticalComponent, HorizontalComponent);
+			HorizontalComponent *= -1.0f;
+		}
+
+		// Pixel to Screen
+		const FVector4 ScreenTransformedEnd = InGizmoViewContext->PixelToScreen(FVector2D(HorizontalComponent, VerticalComponent), false);
+		const FVector4 ScreenTransformedStart = InGizmoViewContext->PixelToScreen(FVector2D::ZeroVector);
+
+		// Screen to World
+		const FVector TransformedEnd = InGizmoViewContext->ViewMatrices.GetInvViewProjectionMatrix().TransformFVector4(ScreenTransformedEnd);
+		const FVector TransformedStart = InGizmoViewContext->ViewMatrices.GetInvViewProjectionMatrix().TransformFVector4(ScreenTransformedStart);
+
+		return (TransformedEnd - TransformedStart).GetSafeNormal();
+	}
+
+	FVector GetScreenSpaceNudgeTransformAxis(const UGizmoViewContext* InGizmoViewContext, const FTransform& InTargetTransform, UEditorTRSGizmo::ENudgeDirection InNudgeDirection, const FKey& InNudgeKey)
+	{
+		FVector WorldDirection = FVector::ZeroVector;
+		if (InNudgeDirection == UEditorTRSGizmo::ENudgeDirection::Secondary)
+		{
+			// Secondary interaction uses camera view direction
+			WorldDirection = InGizmoViewContext->GetViewDirection();
+
+			if (InNudgeKey == EKeys::Down)
+			{
+				WorldDirection *= -1.0f;
+			}
+		}
+		else
+		{
+			WorldDirection = GetInteractionWorldDirection(InGizmoViewContext, InNudgeKey, EGizmoTransformMode::Translate);
+		}
+
+		const FVector XAxis = InTargetTransform.GetUnitAxis(EAxis::X);
+		const FVector YAxis = InTargetTransform.GetUnitAxis(EAxis::Y);
+		const FVector ZAxis = InTargetTransform.GetUnitAxis(EAxis::Z);
+
+		FVector DotProducts;
+		DotProducts.X = FVector::DotProduct(XAxis, WorldDirection);
+		DotProducts.Y = FVector::DotProduct(YAxis, WorldDirection);
+		DotProducts.Z = FVector::DotProduct(ZAxis, WorldDirection);
+
+		// Max3 will tell us which axis better matches the current vertical interaction
+		const int32 MaxIndex = FMath::Max3Index(FMath::Abs(DotProducts.X), FMath::Abs(DotProducts.Y), FMath::Abs(DotProducts.Z));
+
+		FVector TransformAxis = FVector::ZeroVector;
+		TransformAxis[MaxIndex] = DotProducts[MaxIndex] > 0.0f ? 1.0f : -1.0f;
+
+		return TransformAxis;
+	}
+
+	FVector GetAbsoluteNudgeTransformAxis(UEditorTRSGizmo::ENudgeDirection InNudgeDirection, const FKey& InNudgeKey)
+	{
+		FVector TransformAxis = FVector::ZeroVector;
+		if (InNudgeDirection == UEditorTRSGizmo::Horizontal)
+		{
+			TransformAxis.X = InNudgeKey == EKeys::Right ? 1.0f : InNudgeKey == EKeys::Left ? -1.0f : 0.0f;
+		}
+		else
+		{
+			const float Direction = InNudgeKey == EKeys::Up ? 1.0f : InNudgeKey == EKeys::Down ? -1.0f : 0.0f;
+			if (InNudgeDirection == UEditorTRSGizmo::Vertical)
+			{
+				TransformAxis.Y = Direction;
+			}
+			else if (InNudgeDirection == UEditorTRSGizmo::Secondary)
+			{
+				TransformAxis.Z = Direction;
+			}
+		}
+		
+		return TransformAxis;
+	}
 }
 
 FTransformGizmoStyle::FTransformGizmoStyle()
@@ -1442,15 +1536,45 @@ void UEditorTRSGizmo::SetupBehaviors()
 	AltMiddleMouseBehavior->SetDefaultPriority(FInputCapturePriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY).MakeHigher());
 	AltMiddleMouseBehavior->Initialize(this);
 	AddInputBehavior(AltMiddleMouseBehavior);
-	
+
+	// Keys used for nudging. Press Alt + Arrow key to translate/rotate/scale selection
+	// Ctrl can be used to switch to the current transform secondary axis
+	// Pressing Shift during nudge-translation will have the camera follow the movement
+	const TArray<FKey> NudgeKeys = {EKeys::Up, EKeys::Down, EKeys::Right, EKeys::Left};
+
+	TArray<FKey> KeyInputBehaviorKeys;
+	KeyInputBehaviorKeys.Append(NudgeKeys);
+	KeyInputBehaviorKeys.Add(EKeys::Escape); // Escape key is used to cancel the current update
+
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
-	KeyInputBehavior->Initialize(this, EKeys::Escape);
-	
-	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
+	KeyInputBehavior->Initialize(this, KeyInputBehaviorKeys);
+	KeyInputBehavior->bRequireAllKeys = false;
+	KeyInputBehavior->Modifiers.RegisterModifier(UE::Editor::ViewportInteractions::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown);
+	KeyInputBehavior->Modifiers.RegisterModifier(UE::Editor::ViewportInteractions::AltKeyMod, FInputDeviceState::IsAltKeyDown);
+	KeyInputBehavior->Modifiers.RegisterModifier(UE::Editor::ViewportInteractions::CtrlKeyMod, FInputDeviceState::IsCtrlKeyDown);
+	KeyInputBehavior->bAlwaysUpdateModifiers = true;
+	KeyInputBehavior->ModifierCheckFunc = [this, NudgeKeys](const FInputDeviceState& InputDeviceState)
 	{
-		return bInInteraction;
+		const FKey& ActiveButton = InputDeviceState.Keyboard.ActiveKey.Button;
+		if (bInInteraction)
+		{
+			return ActiveButton == EKeys::Escape;
+		}
+
+		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
+		{
+			for (const FKey& Key : NudgeKeys)
+			{
+				if (Key == ActiveButton)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
 	};
-	
+
 	AddInputBehavior(KeyInputBehavior);
 }
 
@@ -1700,16 +1824,6 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		}
 	};
 	AddInputBehavior(IndirectClickDragBehavior);
-
-	// Shift + Drag camera movement
-	{
-		UKeyAsModifierInputBehavior* KeyAsModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
-
-		// Cast required to avoid inheritance ambiguity
-		KeyAsModifierInputBehavior->Initialize(static_cast<IKeyInputBehaviorTarget*>(this), UE::Editor::ViewportInteractions::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown);
-		KeyAsModifierInputBehavior->Initialize(static_cast<IKeyInputBehaviorTarget*>(this), UE::Editor::ViewportInteractions::AltKeyMod, FInputDeviceState::IsAltKeyDown);
-		AddInputBehavior(KeyAsModifierInputBehavior);
-	}
 }
 
 void UEditorTRSGizmo::SetupMaterials()
@@ -2587,6 +2701,20 @@ void UEditorTRSGizmo::Tick(float DeltaTime)
 	if (ActiveTarget)
 	{
 		CurrentTransform = GetActiveTransform();
+	}
+
+	if (!bInInteraction && NudgeData.GetCurrentKey() != EKeys::AnyKey)
+	{
+		using namespace UE::Editor::InteractiveToolsFramework;
+
+		NudgeData.TimeSinceLastNudge += DeltaTime;
+		if (NudgeData.TimeSinceLastNudge > NudgeInitialRepeatDelay)
+		{
+			if (FMath::Fmod(NudgeData.TimeSinceLastNudge - NudgeInitialRepeatDelay, NudgeRepeatInterval) < DeltaTime)
+			{
+				NudgeSelection(NudgeData.GetCurrentKey());
+			}
+		}
 	}
 }
 
@@ -3837,7 +3965,7 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 		return;
 	}
 
-		StateTarget->EndUpdate();
+	StateTarget->EndUpdate();
 
 	// Setting up a dedicated transaction - see UEditorGizmoStateTarget::BeginUpdate()
 	if (bDroppingDuplicate)
@@ -4830,6 +4958,43 @@ void UEditorTRSGizmo::OnKeyPressed(const FKey& KeyID)
 			OnTerminateSingleClickAndDragSequence();
 		}
 	}
+	else if (!bInInteraction && ( KeyID == EKeys::Up || KeyID == EKeys::Down || KeyID == EKeys::Right || KeyID == EKeys::Left))
+	{
+		// Setup transform edit sequence
+		if (NudgeData.PressedKeys.IsEmpty())
+		{
+			BeginTransformEditSequence();
+
+			if (TStrongObjectPtr<const UTypedElementSelectionSet> SelectionSet = SelectionSetWeak.Pin())
+			{
+				TArray<AActor*> SelectedActors = SelectionSet->GetSelectedObjects<AActor>();
+				for (AActor* const Actor : SelectedActors)
+				{
+					// Modify is only called for mouse interactions, so we need to handle it directly
+					Actor->Modify();
+				}
+			}
+		}
+
+		NudgeData.PressedKeys.AddUnique(KeyID);
+		NudgeData.TimeSinceLastNudge = 0.0f;
+
+		NudgeSelection(NudgeData.GetCurrentKey());
+	}
+}
+
+void UEditorTRSGizmo::OnKeyReleased(const FKey& KeyID)
+{
+	if (KeyID == EKeys::Up || KeyID == EKeys::Down || KeyID == EKeys::Right || KeyID == EKeys::Left)
+	{
+		NudgeData.PressedKeys.Remove(KeyID);
+
+		if (NudgeData.PressedKeys.IsEmpty())
+		{
+			EndTransformEditSequence();
+			NudgeData.TimeSinceLastNudge = 0.0f;
+		}
+	}
 }
 
 void UEditorTRSGizmo::OnForceEndCapture()
@@ -4839,6 +5004,8 @@ void UEditorTRSGizmo::OnForceEndCapture()
 	bCameraFollowsMovement = false;
 	bResetDragTranslate = false;
 	bAltKeyDown = false;
+	bCtrlKeyDown = false;
+	NudgeData.Reset();
 }
 
 void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
@@ -4884,6 +5051,10 @@ void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
 				DuplicateSelection(bDroppingDuplicate);
 			}
 		}
+	}
+	else if (ModifierID == UE::Editor::ViewportInteractions::CtrlKeyMod)
+	{
+		bCtrlKeyDown = bIsOn;
 	}
 }
 
@@ -4939,7 +5110,7 @@ void UEditorTRSGizmo::BeginTransformEditSequence()
 	}
 
 	// Handle Drag Duplicate interaction
-	if (bAltKeyDown && AllowsDragDuplicate())
+	if (bAltKeyDown && bInInteraction && AllowsDragDuplicate())
 	{
 		DuplicateSelection();
 	}
@@ -5255,6 +5426,8 @@ void UEditorTRSGizmo::OnSelectionChanged(const UTypedElementSelectionSet* InElem
 {
 	if (InElementSelectionSet)
 	{
+		SelectionSetWeak = InElementSelectionSet;
+
 		// Empty selection, terminate interaction
 		if (InElementSelectionSet->GetNumSelectedElements() == 0)
 		{
@@ -6330,6 +6503,169 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 
 	InOutScaleDelta *= AdjustedScaleMultiplier;
 	InOutScaleDelta *= ScaleSignModifier;
+}
+
+void UEditorTRSGizmo::NudgeSelection(const FKey& InCurrentNudgeKey)
+{
+	if (InCurrentNudgeKey == EKeys::AnyKey)
+	{
+		return;
+	}
+
+	if (FEditorViewportClient* const ViewportClient = GetEditorViewportClient())
+	{
+		if (CurrentMode == EGizmoTransformMode::Translate)
+		{
+			SetInteractionAxisList(EAxisList::All);
+			const FVector TranslationDelta = GetNudgeTranslationDelta();
+			ApplyTranslateDelta(TranslationDelta);
+
+			// Shift Drag, to move camera while nudging
+			if (CurrentMode == EGizmoTransformMode::Translate && bCameraFollowsMovement)
+			{
+				ViewportClient->TranslateViewportCamera(TranslationDelta);
+			}
+		}
+		else if (CurrentMode == EGizmoTransformMode::Rotate)
+		{
+			SetInteractionAxisList(EAxisList::All);
+			ApplyRotateDelta(GetNudgeRotationDelta());
+		}
+		else if (CurrentMode == EGizmoTransformMode::Scale)
+		{
+			const FVector ScaleDelta = GetNudgeScaleDelta();
+			static const TArray<EAxisList::Type> AxisList = { EAxisList::X, EAxisList::Y, EAxisList::Z };
+			EAxisList::Type VirtualAxis = AxisList[FMath::Max3Index(FMath::Abs(ScaleDelta.X), FMath::Abs(ScaleDelta.Y), FMath::Abs(ScaleDelta.Z))];
+			SetInteractionAxisList(VirtualAxis);
+			ApplyScaleDelta(ScaleDelta);
+		}
+
+		SetInteractionAxisList(EAxisList::None);
+		CurrentTransform = GetActiveTransform();
+		ViewportClient->Invalidate();
+	}
+}
+
+FVector UEditorTRSGizmo::GetNudgeTranslationDelta() const
+{
+	if (!ActiveTarget)
+	{
+		return FVector::ZeroVector;
+	}
+
+	const FTransform TargetTransform = ActiveTarget->GetTransform();
+
+	const FKey& CurrentNudgeKey = NudgeData.GetCurrentKey();
+
+	FVector TranslateAxis;
+	if (GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bScreenSpaceNudge)
+	{
+		TranslateAxis = UE::Editor::InteractiveToolsFramework::GetScreenSpaceNudgeTransformAxis(GizmoViewContext, TargetTransform, GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
+	}
+	else
+	{
+		TranslateAxis = UE::Editor::InteractiveToolsFramework::GetAbsoluteNudgeTransformAxis(GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
+	}
+
+	TranslateAxis = TargetTransform.GetRotation().RotateVector(TranslateAxis);
+
+	// TODO: Could be better to provide snapping/grid values through a Context Object (e.g. see SnapRotateAngleDelta using USceneSnappingManager)
+	return TranslateAxis * GEditor->GetGridSize();
+}
+
+FQuat UEditorTRSGizmo::GetNudgeRotationDelta() const
+{
+	FVector RotationAxis = FVector::ZeroVector;
+	const FKey CurrentNudgeKey = NudgeData.GetCurrentKey();
+	const ENudgeDirection NudgeDirection = GetNudgeDirection(CurrentNudgeKey);
+	const FTransform ActiveTransform = GetActiveTransform();
+	const EToolContextCoordinateSystem CoordinateSystem = GetCoordinateSystem();
+
+	// Retrieve current rotation snapping value
+	// TODO: Could be better to provide snapping/grid values through a Context Object (e.g. see SnapRotateAngleDelta using USceneSnappingManager)
+	const TArray<float>& RotGridSizes = GEditor->GetCurrentRotationGridArray();
+	const int32 CurrentRotGridSize = GetDefault<ULevelEditorViewportSettings>()->CurrentRotGridSize;
+	float RotationAmount = 0.0001f;
+	if (RotGridSizes.IsValidIndex(CurrentRotGridSize))
+	{
+		RotationAmount = RotGridSizes[CurrentRotGridSize];
+	}
+
+	if (GetRotationContext().bUseExplicitRotator)
+	{
+		// Explicit assigns deltas directly to Roll, Pitch or Yaw
+		FRotator ExplicitRotator = FRotator::ZeroRotator;
+		const float VerticalAxisMultiplier = CurrentNudgeKey == EKeys::Down ? -1.0f : CurrentNudgeKey == EKeys::Up ? 1.0f : 0.0f;
+
+		if (NudgeDirection == Vertical)
+		{
+			ExplicitRotator.Pitch = RotationAmount * VerticalAxisMultiplier;
+		}
+		else if (NudgeDirection == Secondary)
+		{
+			ExplicitRotator.Yaw = RotationAmount * VerticalAxisMultiplier;
+		}
+		else if (NudgeDirection == Horizontal)
+		{
+			const float HorizontalAxisMultiplier = CurrentNudgeKey == EKeys::Right ? 1.0f : CurrentNudgeKey == EKeys::Left ? -1.0f : 0.0f;
+			ExplicitRotator.Roll = RotationAmount * HorizontalAxisMultiplier;
+		}
+
+		return ExplicitRotator.Quaternion();
+	}
+	// World and Local
+	else if (CoordinateSystem < EToolContextCoordinateSystem::Screen)
+	{
+		RotationAxis = -UE::Editor::InteractiveToolsFramework::GetAbsoluteNudgeTransformAxis(NudgeDirection, CurrentNudgeKey);
+		RotationAxis.Z *= -1.0f;
+
+		if (CoordinateSystem == EToolContextCoordinateSystem::Local)
+		{
+			RotationAxis = ActiveTransform.GetRotation().RotateVector(RotationAxis);
+		}
+	}
+
+	return FQuat(RotationAxis, FMath::DegreesToRadians(RotationAmount));
+}
+
+FVector UEditorTRSGizmo::GetNudgeScaleDelta() const
+{
+	if (!ActiveTarget)
+	{
+		return FVector::ZeroVector;
+	}
+
+	FVector ScaleAxis;
+
+	const FKey& CurrentNudgeKey = NudgeData.GetCurrentKey();
+	
+	if (GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bScreenSpaceNudge)
+	{
+		ScaleAxis = UE::Editor::InteractiveToolsFramework::GetScreenSpaceNudgeTransformAxis(GizmoViewContext, ActiveTarget->GetTransform(), GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
+	}
+	else
+	{
+		ScaleAxis = UE::Editor::InteractiveToolsFramework::GetAbsoluteNudgeTransformAxis(GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
+	}
+
+	// TODO: Could be better to provide snapping/grid values through a Context Object (e.g. see SnapRotateAngleDelta using USceneSnappingManager)
+	const float ScaleAmount = GEditor->GetScaleGridSize();
+
+	return ScaleAxis * ScaleAmount;
+}
+
+UEditorTRSGizmo::ENudgeDirection UEditorTRSGizmo::GetNudgeDirection(const FKey& InCurrentNudgeKey) const
+{
+	if (InCurrentNudgeKey == EKeys::Left || InCurrentNudgeKey == EKeys::Right)
+	{
+		return ENudgeDirection::Horizontal;
+	}
+	else if (InCurrentNudgeKey == EKeys::Up || InCurrentNudgeKey == EKeys::Down)
+	{
+		return bCtrlKeyDown ? ENudgeDirection::Secondary : ENudgeDirection::Vertical;
+	}
+
+	return ENudgeDirection::None;
 }
 
 void UEditorTRSGizmo::ApplyScaleDelta(const FVector& InScaleDelta)

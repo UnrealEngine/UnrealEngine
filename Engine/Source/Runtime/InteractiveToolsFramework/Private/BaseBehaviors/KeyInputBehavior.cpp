@@ -30,6 +30,11 @@ void UKeyInputBehavior::Initialize(IKeyInputBehaviorTarget* TargetIn, const TArr
 
 FInputCaptureRequest UKeyInputBehavior::WantsCapture(const FInputDeviceState& Input)
 {
+	if (bAlwaysUpdateModifiers)
+	{
+		Modifiers.UpdateModifiers(Input, Target);
+	}
+
 	InitializeKeyActivations();
 	
 	if (IsTargetedKey(Input) && (ModifierCheckFunc == nullptr || ModifierCheckFunc(Input)))

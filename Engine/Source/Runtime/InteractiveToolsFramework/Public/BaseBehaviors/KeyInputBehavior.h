@@ -94,6 +94,11 @@ public:
 	*/
 	bool bRequireAllKeys = true;
 
+	/**
+	* If true, behavior will update modifiers also when not capturing. If false, modifiers will be updated only while capturing.
+	*/
+	bool bAlwaysUpdateModifiers = false;
+
 protected:
 	/** Modifier Target object */
 	IKeyInputBehaviorTarget* Target;
