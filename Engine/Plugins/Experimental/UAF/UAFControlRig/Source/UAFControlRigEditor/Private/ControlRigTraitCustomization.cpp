@@ -53,7 +53,11 @@ void FControlRigTraitSharedDataCustomization::CustomizeHeader(TSharedRef<IProper
 	StructPropertyHandle = InPropertyHandle;
 	ScopedControlRigTraitSharedData = GetControlRigSharedData(StructPropertyHandle);
 
-	FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory();
+	FControlRigTraitSharedDataBase* ControlRigTraitSharedData = (FControlRigTraitSharedDataBase*)ScopedControlRigTraitSharedData->GetStructMemory();
+	if (!ControlRigTraitSharedData)
+	{
+		return;
+	}
 
 	CustomPinProperties.Reset(ControlRigTraitSharedData->ExposedPropertyVariableNames.Num() + ControlRigTraitSharedData->ExposedPropertyControlNames.Num());
 	for (const FName& PropertyName : ControlRigTraitSharedData->ExposedPropertyVariableNames)
@@ -107,7 +111,7 @@ void FControlRigTraitSharedDataCustomization::CustomizeChildren(TSharedRef<IProp
 
 void FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged(ECheckBoxState NewState, FName PropertyName)
 {
-	if (FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory())
+	if (FControlRigTraitSharedDataBase* ControlRigTraitSharedData = (FControlRigTraitSharedDataBase*)ScopedControlRigTraitSharedData->GetStructMemory())
 	{
 		const bool bInput = ControlRigIOMapping->IsInputProperty(PropertyName);
 		ControlRigIOMapping->SetIOMapping(bInput, PropertyName, NAME_None);
@@ -122,10 +126,10 @@ void FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged(EC
 
 					if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(SelectedNodeWeak->GetGraph()))
 					{
-						static FName ExposedPropertyVariablesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedData, ExposedPropertyVariableNames);
-						static FName ExposedPropertyControlsName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedData, ExposedPropertyControlNames);
-						static FName ExposedPropertyControlTypesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedData, ExposedPropertyControlTypes);
-						static FName ExposedPropertyControlDefaultValuesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedData, ExposedPropertyControlDefaultValues);
+						static FName ExposedPropertyVariablesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedDataBase, ExposedPropertyVariableNames);
+						static FName ExposedPropertyControlsName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedDataBase, ExposedPropertyControlNames);
+						static FName ExposedPropertyControlTypesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedDataBase, ExposedPropertyControlTypes);
+						static FName ExposedPropertyControlDefaultValuesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedDataBase, ExposedPropertyControlDefaultValues);
 						
 						const FString ControlRigTraitName = FindControlRigTraitPinName(ModelNode);
 						ensureAlwaysMsgf(!ControlRigTraitName.IsEmpty(), TEXT("Can not Find a Control Rig Trait pin by name at node : [%s]."), *ModelNode->GetFName().ToString());
@@ -166,7 +170,18 @@ void FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged(EC
 							{
 								if (OptionalPin.bShowPin)
 								{
-									if (IsVariableProperty(ControlRigTraitSharedData, OptionalPin.PropertyName))
+									bool bIsVariableProperty = false;
+									if (ScopedControlRigTraitSharedData->GetStruct() == FControlRigTraitSharedData::StaticStruct())
+									{
+										FControlRigTraitSharedData* SharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory();
+										bIsVariableProperty = IsVariableProperty(SharedData, OptionalPin.PropertyName);
+									}
+									else if (ScopedControlRigTraitSharedData->GetStruct() == FControlRigTraitSharedData_v2::StaticStruct())
+									{
+										FControlRigTraitSharedData_v2* SharedData = (FControlRigTraitSharedData_v2*)ScopedControlRigTraitSharedData->GetStructMemory();
+										bIsVariableProperty = IsVariableProperty(SharedData, OptionalPin.PropertyName);
+									}
+									if (bIsVariableProperty)
 									{
 										ControlRigTraitSharedData->ExposedPropertyVariableNames.Add(OptionalPin.PropertyName);
 									}
@@ -183,7 +198,7 @@ void FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged(EC
 								}
 							}
 
-							static constexpr const auto SetPinArrayDefaultValue = ([](URigVMController* Controller, URigVMPin* Pin, FControlRigTraitSharedData* ControlRigTraitSharedData, const FName& PropertyName, void* ArrayData) -> bool
+							static constexpr const auto SetPinArrayDefaultValue = ([](URigVMController* Controller, URigVMPin* Pin, FControlRigTraitSharedDataBase* ControlRigTraitSharedData, const FName& PropertyName, void* ArrayData) -> bool
 								{
 									if (const FProperty* Property = ControlRigTraitSharedData->StaticStruct()->FindPropertyByName(PropertyName))
 									{
@@ -271,18 +286,31 @@ TSharedPtr<FStructOnScope> FControlRigTraitSharedDataCustomization::GetControlRi
 
 FControlRigAssetStrongReference FControlRigTraitSharedDataCustomization::GetTargetAssetReference() const
 {
-	FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory();
-	FControlRigAssetStrongReference AssetReference;
-	AssetReference.Set(ControlRigTraitSharedData->ControlRigClass);
-	return AssetReference;
+	if (ScopedControlRigTraitSharedData->GetStruct() == FControlRigTraitSharedData::StaticStruct())
+	{
+		FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory();
+		return ControlRigTraitSharedData->GetControlRigAssetReference();
+	}
+	else if (ScopedControlRigTraitSharedData->GetStruct() == FControlRigTraitSharedData_v2::StaticStruct())
+	{
+		FControlRigTraitSharedData_v2* ControlRigTraitSharedData = (FControlRigTraitSharedData_v2*)ScopedControlRigTraitSharedData->GetStructMemory();
+		return ControlRigTraitSharedData->GetControlRigAssetReference();
+	}
+	return FControlRigAssetStrongReference();
 }
 
 USkeleton* FControlRigTraitSharedDataCustomization::GetTargetSkeleton() const
 {
 	USkeleton* TargetSkeleton = nullptr;
 
-	if (const FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory())
+	if (ScopedControlRigTraitSharedData->GetStruct() == FControlRigTraitSharedData::StaticStruct())
 	{
+		FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory();
+		TargetSkeleton = ControlRigTraitSharedData->GetPreviewSkeleton();
+	}
+	else if (ScopedControlRigTraitSharedData->GetStruct() == FControlRigTraitSharedData_v2::StaticStruct())
+	{
+		FControlRigTraitSharedData_v2* ControlRigTraitSharedData = (FControlRigTraitSharedData_v2*)ScopedControlRigTraitSharedData->GetStructMemory();
 		TargetSkeleton = ControlRigTraitSharedData->GetPreviewSkeleton();
 	}
 
@@ -299,15 +327,15 @@ const FControlRigIOMapping::FControlsInfo* FControlRigTraitSharedDataCustomizati
 	return ControlInfo;
 }
 
-bool FControlRigTraitSharedDataCustomization::IsVariableProperty(FControlRigTraitSharedData* ControlRigTraitSharedData, const FName& PropertyName )
+template<typename TSharedData>
+bool FControlRigTraitSharedDataCustomization::IsVariableProperty(TSharedData* ControlRigTraitSharedData, const FName& PropertyName )
 {
 	if (ControlRigTraitSharedData != nullptr)
 	{
-		UClass* ControlRigClass = ControlRigTraitSharedData->ControlRigClass;
-
-		if (const UControlRig* CDO = ControlRigClass->GetDefaultObject<UControlRig>())
+		FControlRigAssetStrongReference ControlRigClass = ControlRigTraitSharedData->GetControlRigAssetReference();
+		if (ControlRigClass.IsValid())
 		{
-			const TArray<FRigVMExternalVariable> PublicVariables = CDO->GetPublicVariables();
+			const TArray<FRigVMExternalVariable> PublicVariables = ControlRigClass.GetExternalVariables();
 
 			const FRigVMExternalVariable* PublicVar = PublicVariables.FindByPredicate([&PropertyName](const FRigVMExternalVariable& In)
 				{
@@ -330,86 +358,94 @@ void FControlRigTraitSharedDataCustomization::OnObjectsReinstanced(const TMap<UO
 			UObject* NewObject = Pair.Value;
 			if ((NewObject != nullptr) && NewObject->IsA<UControlRig>())
 			{
-				if (FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory())
+				FControlRigAssetStrongReference ControlRigClass;
+				if (ScopedControlRigTraitSharedData->GetStruct() == FControlRigTraitSharedData::StaticStruct())
 				{
-					if (UClass* ControlRigClass = ControlRigTraitSharedData->ControlRigClass)
+					FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory();
+					ControlRigClass = ControlRigTraitSharedData->GetControlRigAssetReference();
+				}
+				else if (ScopedControlRigTraitSharedData->GetStruct() == FControlRigTraitSharedData_v2::StaticStruct())
+				{
+					FControlRigTraitSharedData_v2* ControlRigTraitSharedData = (FControlRigTraitSharedData_v2*)ScopedControlRigTraitSharedData->GetStructMemory();
+					ControlRigClass = ControlRigTraitSharedData->GetControlRigAssetReference();
+				}
+				if (FControlRigTraitSharedDataBase* ControlRigTraitSharedData = (FControlRigTraitSharedDataBase*)ScopedControlRigTraitSharedData->GetStructMemory())
+				{
+					if (ControlRigClass.IsValid())
 					{
-						if (const UControlRig* CDO = ControlRigClass->GetDefaultObject<UControlRig>())
+						if (URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(SelectedNodeWeak.Get()))
 						{
-							if (URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(SelectedNodeWeak.Get()))
+							bool bRequiresPinRefresh = false;
+
+							const TArray<FRigVMExternalVariable> PublicVariables = ControlRigClass.GetExternalVariables();
+
+							// Check if the currently exposed properties still exist
+							for (const FOptionalPinFromProperty& PinProperty : CustomPinProperties)
 							{
-								bool bRequiresPinRefresh = false;
-
-								const TArray<FRigVMExternalVariable> PublicVariables = CDO->GetPublicVariables();
-
-								// Check if the currently exposed properties still exist
-								for (const FOptionalPinFromProperty& PinProperty : CustomPinProperties)
+								if (!PinProperty.bShowPin) // if not exposed, no need to test
 								{
-									if (!PinProperty.bShowPin) // if not exposed, no need to test
-									{
-										continue;
-									}
+									continue;
+								}
 
-									const FName& PropertyName = PinProperty.PropertyName;
-									const FRigVMExternalVariable* PublicVar = PublicVariables.FindByPredicate([&PropertyName](const FRigVMExternalVariable& In)
-										{
-											return In.GetName() == PropertyName;
-										});
-							
-									if (PublicVar != nullptr) // found a public var with the same name of the exposed pin
+								const FName& PropertyName = PinProperty.PropertyName;
+								const FRigVMExternalVariable* PublicVar = PublicVariables.FindByPredicate([&PropertyName](const FRigVMExternalVariable& In)
 									{
-										const TArray<URigVMPin*>& RootPins = EdGraphNode->GetInputPins();
-										for (const URigVMPin* RootPîn : RootPins)
+										return In.GetName() == PropertyName;
+									});
+						
+								if (PublicVar != nullptr) // found a public var with the same name of the exposed pin
+								{
+									const TArray<URigVMPin*>& RootPins = EdGraphNode->GetInputPins();
+									for (const URigVMPin* RootPîn : RootPins)
+									{
+										// Try to find a node pin with the same name
+										if (const URigVMPin*const* PinPtr = RootPîn->GetSubPins().FindByPredicate([&PropertyName](const URigVMPin* In)
+											{
+												return In->GetFName() == PropertyName;
+											}))
 										{
-											// Try to find a node pin with the same name
-											if (const URigVMPin*const* PinPtr = RootPîn->GetSubPins().FindByPredicate([&PropertyName](const URigVMPin* In)
-												{
-													return In->GetFName() == PropertyName;
-												}))
+											const URigVMPin* Pin = (*PinPtr);
+											if (Pin->GetCPPType() != PublicVar->GetExtendedCPPType())
 											{
-												const URigVMPin* Pin = (*PinPtr);
-												if (Pin->GetCPPType() != PublicVar->GetExtendedCPPType())
-												{
-													bRequiresPinRefresh = true;
-													break;
-												}
-											}
-											else
-											{
-												// No pin found but if it is exposed, refresh
-												if (ControlRigTraitSharedData->ExposedPropertyVariableNames.Contains(PropertyName) 
-													|| ControlRigTraitSharedData->ExposedPropertyControlNames.Contains(PropertyName))
-												{
-													bRequiresPinRefresh = true;
-													break;
-												}
-												// else all ok, no pin, but it is not exposed
+												bRequiresPinRefresh = true;
+												break;
 											}
 										}
-									}
-									else
-									{
-										// No public var found, maybe a control ?
-										const TArray<FControlRigIOMapping::FControlsInfo>& Controls = ControlRigIOMapping->GetControls();
-										if(Controls.FindByPredicate([&PropertyName](const FControlRigIOMapping::FControlsInfo& In)
-											{
-												return In.Name == PropertyName;
-											}) == nullptr)
+										else
 										{
-											// No control found, request a rebuild
-											bRequiresPinRefresh = true;
-											break;
+											// No pin found but if it is exposed, refresh
+											if (ControlRigTraitSharedData->ExposedPropertyVariableNames.Contains(PropertyName) 
+												|| ControlRigTraitSharedData->ExposedPropertyControlNames.Contains(PropertyName))
+											{
+												bRequiresPinRefresh = true;
+												break;
+											}
+											// else all ok, no pin, but it is not exposed
 										}
 									}
 								}
-
-								if (bRequiresPinRefresh)
+								else
 								{
-									if (URigVMController* Controller = EdGraphNode->GetController())
+									// No public var found, maybe a control ?
+									const TArray<FControlRigIOMapping::FControlsInfo>& Controls = ControlRigIOMapping->GetControls();
+									if(Controls.FindByPredicate([&PropertyName](const FControlRigIOMapping::FControlsInfo& In)
+										{
+											return In.Name == PropertyName;
+										}) == nullptr)
 									{
-										FRigVMControllerCompileBracketScope CompileScope(Controller); // avoid multiple recompilations and force a details refresh after recompile
-										Controller->RepopulatePinsOnNode(EdGraphNode->GetModelNode(), true, false, true); // Force pin refresh on node
+										// No control found, request a rebuild
+										bRequiresPinRefresh = true;
+										break;
 									}
+								}
+							}
+
+							if (bRequiresPinRefresh)
+							{
+								if (URigVMController* Controller = EdGraphNode->GetController())
+								{
+									FRigVMControllerCompileBracketScope CompileScope(Controller); // avoid multiple recompilations and force a details refresh after recompile
+									Controller->RepopulatePinsOnNode(EdGraphNode->GetModelNode(), true, false, true); // Force pin refresh on node
 								}
 							}
 						}

@@ -25,7 +25,7 @@
 #include "UAFControlRigAssetData.h"
 #include "UAF/UAFAssetFactory.h"
 
-struct FControlRigTraitSharedData;
+struct FControlRigTraitSharedData_v2;
 
 namespace UE::UAF::ControlRig
 {
@@ -48,6 +48,21 @@ void FAnimNextControlRigModule::StartupModule()
 
 	VariableProvider = MakeShared<FAnimNextControlRigVariableProvider>();
 #endif
+	
+	FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
+	
+	static UScriptStruct* const AllowedStructTypes[] =
+	{
+		FControlRigAssetStrongReference::StaticStruct()
+	};
+	
+	static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
+	{
+	{ UControlRigRuntimeAsset::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+	};
+
+	RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
+	RigVMRegistry.RegisterObjectTypes(AllowedObjectTypes);
 
 	RegisterGraphFactories();
 	RegisterSystemFactories();
@@ -67,22 +82,22 @@ void FAnimNextControlRigModule::ShutdownModule()
 void FAnimNextControlRigModule::RegisterGraphFactories() const
 {
 	FAnimNextFactoryParams Params;
-	Params.AddTraitStruct<FControlRigTraitSharedData>(ETraitVariableMapping::All, 0);
+	Params.AddTraitStruct<FControlRigTraitSharedData_v2>(ETraitVariableMapping::All, 0);
 
 	FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig>(
 		MoveTemp(Params),
 		[](const FUAFGraphFactoryAsset_ControlRig& AssetData, FAnimNextFactoryParams& InOutParams)
 			{
 				ensure(
-					InOutParams.AccessTraitStruct<FControlRigTraitSharedData>(0, [&AssetData, &InOutParams](FControlRigTraitSharedData& InStruct)
+					InOutParams.AccessTraitStruct<FControlRigTraitSharedData_v2>(0, [&AssetData, &InOutParams](FControlRigTraitSharedData_v2& InStruct)
 						{
-						InStruct.ControlRigClass = AssetData.ControlRigClass;
+						InStruct.ControlRigAssetReference = AssetData.ControlRigAssetReference;
 						}));
 
 				// Add control rig variables to public api for the graph
-				if (AssetData.ControlRigClass != nullptr)
+				if (AssetData.ControlRigAssetReference.IsValid())
 				{
-					InOutParams.AddPublicVariablesRigVMAsset(AssetData.ControlRigClass);
+					InOutParams.AddPublicVariablesRigVMAsset(AssetData.ControlRigAssetReference.Get());
 				}
 			});
 }
@@ -92,7 +107,7 @@ void FAnimNextControlRigModule::RegisterSystemFactories() const
 	{
 		FUAFSystemFactoryParams Params;
 		Params.AddComponent<FUAFSimplePrePhysicsGraphComponent>();
-		Params.AddPublicVariablesStruct<FControlRigTraitSharedData>(); // Q: do I need this? or is it handled by the graph factory?
+		Params.AddPublicVariablesStruct<FControlRigTraitSharedData_v2>(); // Q: do I need this? or is it handled by the graph factory?
 		Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
 
 		// Register for cooked asset
@@ -102,17 +117,17 @@ void FAnimNextControlRigModule::RegisterSystemFactories() const
 				{
 					ensure(Params.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &Params](FInjectionSiteTraitData& InStruct)
 						{
-							InStruct.Graph.Asset = AssetData.ControlRigClass;
+							InStruct.Graph.Asset = AssetData.ControlRigAssetReference.Get();
 						}));
 
-					ensure(Params.AccessVariablesStruct<FControlRigTraitSharedData>([&AssetData, &Params](FControlRigTraitSharedData& InStruct)
+					ensure(Params.AccessVariablesStruct<FControlRigTraitSharedData_v2>([&AssetData, &Params](FControlRigTraitSharedData_v2& InStruct)
 						{
-							InStruct.ControlRigClass = AssetData.ControlRigClass;
+							InStruct.ControlRigAssetReference = AssetData.ControlRigAssetReference;
 						}));
 
-					if (AssetData.ControlRigClass != nullptr)
+					if (AssetData.ControlRigAssetReference.IsValid())
 					{
-						Params.AddPublicVariablesRigVMAsset(AssetData.ControlRigClass);
+						Params.AddPublicVariablesRigVMAsset(AssetData.ControlRigAssetReference.Get());
 					}
 				});
 	}

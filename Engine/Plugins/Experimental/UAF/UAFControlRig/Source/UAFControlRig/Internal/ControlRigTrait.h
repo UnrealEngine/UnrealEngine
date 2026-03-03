@@ -22,6 +22,7 @@
 #include "ControlRigTrait.generated.h"
 
 class USkeletalMeshComponent;
+class IControlRigEditorAssetInterface;
 struct FRigVMExternalVariable;
 struct FAnimNextControlRigTask;
 
@@ -43,17 +44,14 @@ struct FControlRigExposedProperty
 	bool bIsVaraible = false;
 };
 
-USTRUCT(meta = (DisplayName = "Control Rig"))
-struct FControlRigTraitSharedData : public FAnimNextTraitSharedData
+USTRUCT()
+struct FControlRigTraitSharedDataBase : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
-
+	
 	/** Input to be processed. */
 	UPROPERTY()
 	FAnimNextTraitHandle Input;
-
-	UPROPERTY(EditAnywhere, Category = ControlRig, meta = (Hidden, DisallowCreateNew))
-	TSubclassOf<UControlRig> ControlRigClass;
 
 	// Skeleton to use as source to extract the Rig Controls. If null, the system will use the preview skeleton that was used to create the rig.
 	UPROPERTY(EditAnywhere, Category = ControlRig, meta = (Hidden))
@@ -138,41 +136,80 @@ struct FControlRigTraitSharedData : public FAnimNextTraitSharedData
 	TArray<FString> ExposedPropertyControlDefaultValues;
 
 	// This is the array of latent input properties
-	// This is computed at load time based on the selected ControlRig class
+	// This is computed at load time based on the selected ControlRig asset
 	UPROPERTY(Transient, meta = (Hidden))
 	TArray<FName> LatentProperties;
 
 	// This is the array that maps a latent property to its memory layout in the trait instance data
-	// This is computed at load time based on the selected ControlRig class
+	// This is computed at load time based on the selected ControlRig asset
 	UPROPERTY(Transient, meta = (Hidden))
 	TArray<uint32> LatentPropertyMemoryLayouts;
 
+	// Manual handling of latent properties
+	static void InitializeLatentProperties(const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings);
+
+	static void DestructLatentPropertiesValues(const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings);
+
+	static void InitializeControlLatentPinDefaultValue(ERigControlType InControlType, uint8* InTargetLatentPinMemory);
+	
+};
+
+USTRUCT(meta = (Hidden, DisplayName = "Control Rig (Legacy)"))
+struct FControlRigTraitSharedData : public FControlRigTraitSharedDataBase
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = ControlRig, meta = (Hidden, DisallowCreateNew))
+	TSubclassOf<UControlRig> ControlRigClass;
+	
+	FControlRigAssetStrongReference GetControlRigAssetReference() const { return FControlRigAssetStrongReference(ControlRigClass); }
+	bool HasValidControlRigReference() const { return ControlRigClass != nullptr; }
+	
 	// Manual handling of latent properties
 	static void ConstructLatentProperties(const UE::UAF::FTraitBinding& Binding);
 
 	static void DestructLatentProperties(const UE::UAF::FTraitBinding& Binding);
 
-	static void InitializeControlLatentPinDefaultValue(ERigControlType InControlType, uint8* InTargetLatentPinMemory);
-
+	
 #if WITH_EDITOR
 	UAFCONTROLRIG_API USkeleton* GetPreviewSkeleton() const;
+	TScriptInterface<const IControlRigEditorAssetInterface> GetControlRigEditorAsset() const;
+#endif // WITH_EDITOR
+};
+
+USTRUCT(meta = (DisplayName = "Control Rig"))
+struct FControlRigTraitSharedData_v2 : public FControlRigTraitSharedDataBase
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = ControlRig, meta = (Hidden, DisallowCreateNew))
+	FControlRigAssetStrongReference ControlRigAssetReference;
+	
+	FControlRigAssetStrongReference GetControlRigAssetReference() const { return ControlRigAssetReference; }
+	bool HasValidControlRigReference() const { return ControlRigAssetReference.IsValid(); }
+	
+	// Manual handling of latent properties
+	static void ConstructLatentProperties(const UE::UAF::FTraitBinding& Binding);
+
+	static void DestructLatentProperties(const UE::UAF::FTraitBinding& Binding);
+
+	
+#if WITH_EDITOR
+	UAFCONTROLRIG_API USkeleton* GetPreviewSkeleton() const;
+	TScriptInterface<const IControlRigEditorAssetInterface> GetControlRigEditorAsset() const;
 #endif // WITH_EDITOR
 };
 
 namespace UE::UAF
 {
 
-struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCollection
+template<typename TSharedData>
+struct TControlRigTraitBase : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCollection
 {
 	typedef FBaseTrait Super;
 
-	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(FControlRigTrait, FBaseTrait)
-	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INSTANCING_SUPPORT()
-	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INTERFACE_SUPPORT()
-	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_EVENT_SUPPORT()
-
-	using FSharedData = FControlRigTraitSharedData;
-		
+	using FSharedData = TSharedData;
+	
 	struct FInstanceData : FTrait::FInstanceData
 	{
 		FTraitPtr Input;
@@ -194,16 +231,16 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 
 		static UObject* GetAnimContext(const FExecutionContext& Context);
 		static const USkeletalMeshComponent* GetBindableObject(const FExecutionContext& Context);
-		static UClass* GetTargetClass(const FSharedData* SharedData);
+		static FControlRigAssetStrongReference GetTargetAssetReference(const TSharedData* SharedData);
 
 		// Returns the property, variable name and the memory of the variable (as target) and the memory of the latent property (as source)
-		static int32 GetExposedVariablesData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
-		static int32 GetExposedControlsData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
-		static void MapUAFVariablesToControlRig(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
+		static int32 GetExposedVariablesData(const UE::UAF::FTraitBinding& Binding, const TSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
+		static int32 GetExposedControlsData(const UE::UAF::FTraitBinding& Binding, const TSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
+		static void MapUAFVariablesToControlRig(const UE::UAF::FTraitBinding& Binding, const TSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
 
 		void HandleOnInitialized_AnyThread(URigVMHost*, const FName&);
 
-		void InitializeCustomProperties(const FTraitBinding& Binding, const FSharedData* SharedData);
+		void InitializeCustomProperties(const FTraitBinding& Binding, const TSharedData* SharedData);
 
 #if WITH_EDITOR
 		void OnObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
@@ -235,10 +272,10 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 protected:
 	static UControlRig* GetControlRig(FInstanceData* InstanceData);
 
-	static bool CreateControlRig(UObject* InAnimContext, UObject* InBindableObject, UClass* InControlRigClass, FInstanceData* InstanceData);
+	static bool CreateControlRig(UObject* InAnimContext, UObject* InBindableObject, FControlRigAssetStrongReference InControlRigAssetReference, FInstanceData* InstanceData);
 	static bool SetBindableObject(UControlRig* ControlRig, UObject* InAnimContext, UObject* InBindableObject);
 
-	static UClass* GetTargetClass(const FSharedData* SharedData, const TTraitBinding<IUpdate>& Binding);
+	static FControlRigAssetStrongReference GetTargetAssetReference(const FSharedData* SharedData, const TTraitBinding<IUpdate>& Binding);
 
 #if WITH_EDITOR
 	virtual void GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData,
@@ -261,6 +298,26 @@ protected:
 
 	static bool GetVariableSizeAndAlignment(const FRigVMExternalVariable& Variable, uint32& PropertySize, uint32& PropertyAlignment);
 	static bool GetControlSizeAndAlignment(ERigControlType ControlType, uint32& PropertySize, uint32& PropertyAlignment);
+};
+	
+struct FControlRigTrait : TControlRigTraitBase<FControlRigTraitSharedData>
+{
+	using Super = TControlRigTraitBase<FControlRigTraitSharedData>;
+	
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(FControlRigTrait, FBaseTrait)
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INSTANCING_SUPPORT()
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INTERFACE_SUPPORT()
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_EVENT_SUPPORT()
+};
+	
+struct FControlRigTrait_v2 : TControlRigTraitBase<FControlRigTraitSharedData_v2>
+{
+	using Super = TControlRigTraitBase<FControlRigTraitSharedData_v2>;
+
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(FControlRigTrait_v2, FBaseTrait)
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INSTANCING_SUPPORT()
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INTERFACE_SUPPORT()
+	ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_EVENT_SUPPORT()
 };
 
 } // namespace UE::UAF
