@@ -640,6 +640,7 @@ void UModularRig::ExecuteQueue()
 				RigUnitContext = PublicContext.UnitContext;
 
 				// forward important context info to each module
+				RigPublicContext.SetEventName(ExecutionElement.EventName);
 				RigPublicContext.SetDrawInterface(PublicContext.GetDrawInterface());
 				RigPublicContext.SetDrawContainer(PublicContext.GetDrawContainer());
 				RigPublicContext.RigModuleInstance = ExecutionElement.ModuleInstance;
