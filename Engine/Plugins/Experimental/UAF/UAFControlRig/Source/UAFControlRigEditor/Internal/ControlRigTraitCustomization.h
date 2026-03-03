@@ -12,7 +12,7 @@ class IDetailCategoryBuilder;
 class UEdGraphNode;
 class URigVMNode;
 struct FRigVMVariableMappingInfo;
-struct FControlRigTraitSharedData;
+struct FControlRigTraitSharedDataBase;
 
 namespace UE::Workspace
 {
@@ -42,7 +42,8 @@ private:
 	USkeleton* GetTargetSkeleton() const;
 
 	static const FControlRigIOMapping::FControlsInfo* GetControlInfo(const TArray<FControlRigIOMapping::FControlsInfo>& Controls, const FName& ControlName);
-	static bool IsVariableProperty(FControlRigTraitSharedData* ControlRigTraitSharedData, const FName& PropertyName);
+	template<typename TSharedData>
+	static bool IsVariableProperty(TSharedData* ControlRigTraitSharedData, const FName& PropertyName);
 
 	void OnObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
 
