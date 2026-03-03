@@ -104,4 +104,13 @@ namespace UE::UAF
 	{
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
 	}
+
+	void FUAFAnimNode::QueueForDestruction()
+	{
+		FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+		checkf(UpdateContext != nullptr, TEXT("Attempting to destroy an anim node without a live update context is not allowed."));
+
+		// We queue ourself for destruction to avoid recursive tear down
+		UpdateContext->QueueForDestruction(this);
+	}
 }

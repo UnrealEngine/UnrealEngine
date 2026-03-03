@@ -52,6 +52,8 @@ namespace UE::UAF
 		float GetDeltaTime() const;
 	
 	private:
+		void QueueForDestruction(FUAFAnimNode* AnimNode);
+
 		FUAFAnimGraphUpdateContext* PreviousContext = nullptr;
 
 		UObject* HostObject = nullptr;
@@ -59,9 +61,12 @@ namespace UE::UAF
 
 		FUAFAnimNodeReferenceCollector& GCReferences;
 
+		TArray<FUAFAnimNode*> NodesPendingDestruction;
+
 		float DeltaTime = 0.0f;
 
 		friend UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend FUAFAnimNode;
 	};
 
 	// Updates the specified animation graph and advances time forward

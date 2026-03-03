@@ -34,7 +34,7 @@ FTopLevelAssetPath FUAFGraphFactoryAssetAnimNodeFactory::RegisterStruct(TSubScri
 	return StructPathName;
 }
 
-TSharedPtr<FUAFAnimNode> FUAFGraphFactoryAssetAnimNodeFactory::CreateUAFAnimNodeFromObject(TConstStructView<FUAFGraphFactoryAsset> Value, FUAFAnimGraphUpdateContext& Context)
+FUAFAnimNodePtr FUAFGraphFactoryAssetAnimNodeFactory::CreateUAFAnimNodeFromObject(TConstStructView<FUAFGraphFactoryAsset> Value, FUAFAnimGraphUpdateContext& Context)
 {
 	check(Value.IsValid());
 	

@@ -132,7 +132,7 @@ namespace UE::UAF
 
 	FUAFAnimNodePtr FUAFSequencePlayerData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
-		return MakeShared<FUAFSequencePlayer>(Context, this);
+		return MakeAnimNode<FUAFSequencePlayer>(Context, this);
 	}
 
 	void* FUAFSequencePlayerData::GetInterface(FUAFAnimNodeDataInterfaceId Id)

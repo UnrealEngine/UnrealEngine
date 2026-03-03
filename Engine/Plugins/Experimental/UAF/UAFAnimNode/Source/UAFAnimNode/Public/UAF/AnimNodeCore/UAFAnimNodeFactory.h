@@ -20,13 +20,13 @@ struct FUAFAnimNodeFactory
 public:
 
 	// Create a UAFAnimNode instance from the supplied Object
-	static UAFANIMNODE_API TSharedPtr<FUAFAnimNode> CreateUAFAnimNodeFromObject(UObject* Object, FUAFAnimGraphUpdateContext& Context);
+	static UAFANIMNODE_API FUAFAnimNodePtr CreateUAFAnimNodeFromObject(UObject* Object, FUAFAnimGraphUpdateContext& Context);
 
 	// Asset initializer
-	using FAssetInitializer = TFunction<TSharedPtr<FUAFAnimNode>(UObject*, FUAFAnimGraphUpdateContext& Context)>;
+	using FAssetInitializer = TFunction<FUAFAnimNodePtr(UObject*, FUAFAnimGraphUpdateContext& Context)>;
 
 	// Register a UAF asset with the factory
-	// provides a function which will return a TSharedPtr<FUAFAnimNode> from a UObject
+	// provides a function which will return a FUAFAnimNodePtr from a UObject
 	// @return a FTopLevelAssetPath that can be used to unregister the asset type via UnregisterAsset
 	static UAFANIMNODE_API FTopLevelAssetPath RegisterAsset(UClass* ObjectClass, FAssetInitializer&& Initializer);
 

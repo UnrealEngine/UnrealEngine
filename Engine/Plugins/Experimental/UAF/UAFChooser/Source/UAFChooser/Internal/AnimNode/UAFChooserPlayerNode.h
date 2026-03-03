@@ -41,7 +41,7 @@ struct FUAFChooserPlayerNode : public FUAFAnimNode
 
 	// helper function for creating an instance from a Chooser.
 	// if EvaluationFrequency is not set to OnLoop or OnUpdate, this functuin will evaluate the chooser immediately, and create an instance for the selected result
-	UAFCHOOSER_API static TSharedPtr<FUAFAnimNode> CreateInstance(FUAFAnimGraphUpdateContext& Context,
+	UAFCHOOSER_API static FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context,
 		TObjectPtr<const UUAFAnimChooserTable> Chooser,
 		EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnInitialUpdate,
 		const TInstancedStruct<FUAFTransitionNodeData>* Transition = nullptr);

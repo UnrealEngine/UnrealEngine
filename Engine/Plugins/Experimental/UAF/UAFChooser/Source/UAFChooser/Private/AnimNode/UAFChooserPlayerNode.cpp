@@ -148,7 +148,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 					}
 					else
 					{
-						TransitionChild = MakeShared<FUAFSimpleTransition>(Context, SourceChild, TargetChild, 0.1f, EAlphaBlendOption::Linear);
+						TransitionChild = MakeAnimNode<FUAFSimpleTransition>(Context, SourceChild, TargetChild, 0.1f, EAlphaBlendOption::Linear);
 					}
 
 					SetChildAt(TransitionChild, 0);
@@ -179,7 +179,7 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 		return;
 	}
 
-	FUAFAnimNode* Child = GetFirstChild().Get();
+	FUAFAnimNode* Child = GetFirstChild().GetReference();
 
 	if (Child != nullptr)
 	{
@@ -191,7 +191,7 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 				FUAFAnimNodePtr Target = TransitionInstance->ReleaseTarget();
 				SetChildAt(Target, 0);
 
-				Child = Target.Get();
+				Child = Target.GetReference();
 			}
 		}
 	}
@@ -279,7 +279,7 @@ FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext
 				return FObjectChooserBase::EIteratorStatus::Failed;
 			}));
 
-			TSharedPtr<FUAFAnimNode> Instance;
+			FUAFAnimNodePtr Instance;
 			if (Settings.AnimNodeData)
 			{
 				Instance = Settings.AnimNodeData->CreateInstance(Context);
@@ -304,10 +304,10 @@ FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext
 		}
 	}
 	
-	return MakeShared<FUAFChooserPlayerNode>(Context, Chooser, EvaluationFrequency, Transition);
+	return MakeAnimNode<FUAFChooserPlayerNode>(Context, Chooser, EvaluationFrequency, Transition);
 }
 
-TSharedPtr<FUAFAnimNode> FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFChooserPlayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return FUAFChooserPlayerNode::CreateInstance(Context, Chooser, EvaluationFrequency, &Transition);
 

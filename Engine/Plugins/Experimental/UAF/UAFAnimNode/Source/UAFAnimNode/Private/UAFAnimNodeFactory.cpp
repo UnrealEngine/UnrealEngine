@@ -34,7 +34,7 @@ FTopLevelAssetPath FUAFAnimNodeFactory::RegisterAsset(UClass* ObjectClass, FAsse
 	return ClassPathName;
 }
 
-TSharedPtr<FUAFAnimNode> FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(UObject* Object, FUAFAnimGraphUpdateContext& Context)
+FUAFAnimNodePtr FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(UObject* Object, FUAFAnimGraphUpdateContext& Context)
 {
 	check(Object != nullptr);
 	

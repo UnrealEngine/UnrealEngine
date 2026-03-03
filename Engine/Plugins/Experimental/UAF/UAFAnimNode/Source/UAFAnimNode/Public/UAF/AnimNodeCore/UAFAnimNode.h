@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "EvaluationVM/EvaluationProgram.h"
+#include "Templates/RefCounting.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
@@ -15,9 +16,7 @@ class FReferenceCollector;
 namespace UE::UAF
 {
 	// Smart pointer to an instance of FUAFAnimNode
-	// TODO: Can we use a custom deleter to avoid recursion during destruction?
-	// TODO: Does this need to be thread safe? We shouldn't be manipulating graphs from concurrent threads
-	using FUAFAnimNodePtr = TSharedPtr<class FUAFAnimNode>;
+	using FUAFAnimNodePtr = TRefCountPtr<class FUAFAnimNode>;
 
 	/**
 	 * FUAFAnimNode
@@ -32,7 +31,6 @@ namespace UE::UAF
 		// We prohibit creating an anim node without an update context
 		FUAFAnimNode() = delete;
 		FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext);
-		UE_API virtual ~FUAFAnimNode();
 
 		// Returns the child at the specified index
 		const FUAFAnimNodePtr& GetChildAt(int32 ChildIndex) const;
@@ -83,6 +81,9 @@ namespace UE::UAF
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 	protected:
+		// Only a friend or derived type can call the destructor to ensure FUAFAnimNodePtr is used for lifetime management
+		UE_API virtual ~FUAFAnimNode();
+
 		// Initialization function should be called within the constructor of derived types
 		template<class AnimNodeType>
 		void InitializeAs(FUAFAnimGraphUpdateContext& UpdateContext);
@@ -118,6 +119,18 @@ namespace UE::UAF
 		void SetPostAnimOp(TSharedPtr<FAnimNextEvaluationTask> AnimOp);
 
 	private:
+		// Increments the reference count
+		// TRefCountPtr API
+		void AddRef() const;
+
+		// Decreases the reference count and queues this node for destruction when the count reaches zero
+		// TRefCountPtr API
+		void Release() const;
+
+		// Queues this node for destruction within the current update context
+		// Don't inline to avoid code bloat
+		UE_API FORCENOINLINE void QueueForDestruction();
+
 		// A pointer to this node's parent
 		// This pointer is valid if the node is attached to a parent
 		FUAFAnimNode* Parent = nullptr;
@@ -153,8 +166,19 @@ namespace UE::UAF
 		bool bIsInPostUpdate : 1 = false;
 #endif
 
+		// The number of references currently held on this node
+		// We only use 8-bits because we don't expect shared ownership semantics over a high number of nodes
+		// We are always created with one reference
+		mutable uint8 ReferenceCount = 1;
+
 		friend UE_API FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend FUAFAnimGraphUpdateContext;
+		friend FUAFAnimNodePtr;
 	};
+
+	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it
+	template<class AnimNodeType, typename... ArgTypes>
+	FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes... Args);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
@@ -276,6 +300,29 @@ namespace UE::UAF
 	inline void* FUAFAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id)
 	{
 		return nullptr;
+	}
+
+	inline void FUAFAnimNode::AddRef() const
+	{
+		checkf(ReferenceCount != MAX_uint8, TEXT("Attempting to increment the reference count past 255, this will overflow and lead to failure."));
+		ReferenceCount++;
+	}
+
+	inline void FUAFAnimNode::Release() const
+	{
+		if (ReferenceCount-- == 1)
+		{
+			// The last reference was removed, handle destruction
+			const_cast<FUAFAnimNode*>(this)->QueueForDestruction();
+		}
+	}
+
+	template<class AnimNodeType, typename... ArgTypes>
+	inline FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes... Args)
+	{
+		// No need to increment the reference, it initializes to 1 already for us
+		constexpr bool bAddRef = false;
+		return FUAFAnimNodePtr(new AnimNodeType(UpdateContext, Forward<ArgTypes>(Args)...), bAddRef);
 	}
 }
 

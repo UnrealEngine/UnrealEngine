@@ -16,7 +16,7 @@ namespace UE::UAF
 			return Target;
 		}
 
-		return MakeShared<FUAFSimpleTransition>(Context, Source, Target, Duration, BlendOption);
+		return MakeAnimNode<FUAFSimpleTransition>(Context, Source, Target, Duration, BlendOption);
 	}
 
 	FUAFSimpleTransition::FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption)

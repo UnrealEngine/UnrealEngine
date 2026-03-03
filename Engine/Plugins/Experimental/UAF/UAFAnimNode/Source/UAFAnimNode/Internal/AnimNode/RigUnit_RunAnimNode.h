@@ -9,6 +9,7 @@
 #include "Factory/AnimAssetParams.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 
@@ -31,7 +32,7 @@ struct FRunAnimNodeWorkData
 
 	UE_API ~FRunAnimNodeWorkData();
 
-	TSharedPtr<UE::UAF::FUAFAnimNode> AnimNodeInstance;
+	UE::UAF::FUAFAnimNodePtr AnimNodeInstance;
 
 	TSharedPtr<UE::UAF::FUAFAnimNodeReferenceCollector> GCReferences;
 };

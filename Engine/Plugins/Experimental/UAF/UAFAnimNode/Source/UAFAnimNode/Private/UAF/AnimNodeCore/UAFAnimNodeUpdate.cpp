@@ -68,12 +68,25 @@ namespace UE::UAF
 
 	FUAFAnimGraphUpdateContext::~FUAFAnimGraphUpdateContext()
 	{
+		// Destroy any nodes that are pending destruction
+		// Note that this may queue up more nodes for destruction to avoid recursion
+		while (!NodesPendingDestruction.IsEmpty())
+		{
+			FUAFAnimNode* Node = NodesPendingDestruction.Pop(EAllowShrinking::No);
+			delete Node;
+		}
+
 		Private::GCurrentUpdateContext = PreviousContext;
 	}
 
 	FUAFAnimGraphUpdateContext* FUAFAnimGraphUpdateContext::GetCurrentFromTLS()
 	{
 		return Private::GCurrentUpdateContext;
+	}
+
+	void FUAFAnimGraphUpdateContext::QueueForDestruction(FUAFAnimNode* AnimNode)
+	{
+		NodesPendingDestruction.Push(AnimNode);
 	}
 
 	FEvaluationProgram UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode)
@@ -142,14 +155,14 @@ namespace UE::UAF
 						ChildEntry = FreeEntryList;
 						FreeEntryList = ChildEntry->NextFreeEntry;
 
-						ChildEntry->Node = Child.Get();
+						ChildEntry->Node = Child.GetReference();
 						ChildEntry->DesiredStep = EUAFUpdateStep::PreUpdate;
 						ChildEntry->PrevStackEntry = NodesPendingUpdateStackTop;
 					}
 					else
 					{
 						// Allocate a new entry
-						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.Get(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
+						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.GetReference(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
 					}
 
 					// Most nodes have a single child

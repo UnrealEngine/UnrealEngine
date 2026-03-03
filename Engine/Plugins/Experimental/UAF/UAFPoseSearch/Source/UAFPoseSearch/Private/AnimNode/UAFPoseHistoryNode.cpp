@@ -100,7 +100,7 @@ void* FUAFPoseHistoryNode::GetInterface(UE::UAF::FUAFAnimNodeInterfaceId Id)
 
 FUAFAnimNodePtr FUAFPoseHistoryNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	return MakeShared<FUAFPoseHistoryNode>(Context, this);
+	return MakeAnimNode<FUAFPoseHistoryNode>(Context, this);
 }
 
 void* FUAFPoseHistoryNodeData::GetInterface(FUAFAnimNodeInterfaceId Id)
