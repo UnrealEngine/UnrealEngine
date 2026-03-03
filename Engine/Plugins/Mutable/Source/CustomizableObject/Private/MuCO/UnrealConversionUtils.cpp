@@ -1491,13 +1491,15 @@ namespace UnrealConversionUtils
 					UE::Tasks::FTaskEvent LoadedEvent(TEXT("MutableMeshParamLoadCompleted"));
 					UE::Tasks::AddNested(LoadedEvent);
 
-					FBulkDataIORequestCallBack RequestCallback = [LoadedEvent, SkeletalMesh, Context, LODIndex](bool bWasCancelled, IBulkDataIORequest* IORequest) mutable
+					FBulkDataIORequestCallBack RequestCallback = [LoadedEvent, SkeletalMesh, WeakContext = Context.ToWeakPtr(), LODIndex](bool bWasCancelled, IBulkDataIORequest* IORequest) mutable
 						{
 							if (!bWasCancelled)
 							{
 								uint8* BulkData = IORequest->GetReadResults();
 								check(BulkData != nullptr);	
 
+								TSharedPtr<FMeshConversionContext> Context = WeakContext.Pin();
+								if (Context)
 								{
 									MUTABLE_CPUPROFILER_SCOPE(MeshStreamingSerialization);
 
@@ -1511,6 +1513,10 @@ namespace UnrealConversionUtils
 									Context->StreamedLOD.SerializeStreamedData(Ar, const_cast<USkeletalMesh*>(SkeletalMesh.Get()), LODIndex, DummyStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
 
 									Context->DataLOD = &Context->StreamedLOD;
+								}
+								else
+								{
+									check(false); // Context is owned by the conversion task. It should be always valid.
 								}
 							}
 							else
