@@ -382,7 +382,7 @@ static void DoPostProcessSettingsSanityCheck()
 		RenameMap.Add(TEXT("FilmGrainShadowsMax"), TEXT(""));
 		RenameMap.Add(TEXT("FilmGrainHighlightsMin"), TEXT(""));
 		RenameMap.Add(TEXT("FilmGrainHighlightsMax"), TEXT(""));
-		RenameMap.Add(TEXT("FilmGrainTexelSize"), TEXT(""));
+		RenameMap.Add(TEXT("FilmGrainScale"), TEXT(""));
 		RenameMap.Add(TEXT("FilmGrainTexture"), TEXT(""));
 		VerifyPostProcessingProperties(TEXT("Film"),
 			TArray<const UStruct*>({FFilmStockSettings::StaticStruct()}),
@@ -556,7 +556,12 @@ FPostProcessSettings::FPostProcessSettings()
 	FilmGrainShadowsMax = 0.09f;
 	FilmGrainHighlightsMin = 0.5f;
 	FilmGrainHighlightsMax = 1.0f;
-	FilmGrainTexelSize = 1.0f;
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FilmGrainTexelSize_DEPRECATED = 1.0f;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+	FilmGrainScale = FVector2f{1.0f, 1.0f};
 
 	// next value might get overwritten by r.DefaultFeature.AmbientOcclusion
 	AmbientOcclusionIntensity = .5f;
@@ -602,6 +607,7 @@ FPostProcessSettings::FPostProcessSettings()
 	DepthOfFieldFstop = 4.0f; 
 	DepthOfFieldMinFstop = 1.2f;
 	DepthOfFieldBladeCount = FPostProcessSettings::kDefaultDepthOfFieldBladeCount;
+	DepthOfFieldEnabled = true;
 	DepthOfFieldSensorWidth = 24.576f;			// APS-C
 	DepthOfFieldSqueezeFactor = 1.0f;
 	DepthOfFieldDepthBlurAmount = 1.0f;

@@ -1701,7 +1701,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(FilmGrainShadowsMax);
 		LERP_PP(FilmGrainHighlightsMin);
 		LERP_PP(FilmGrainHighlightsMax);
-		LERP_PP(FilmGrainTexelSize);
+		LERP_PP(FilmGrainScale);
 		LERP_PP(AmbientOcclusionIntensity);
 		LERP_PP(AmbientOcclusionStaticFraction);
 		LERP_PP(AmbientOcclusionRadius);
@@ -1731,6 +1731,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		}
 		LERP_PP(DepthOfFieldFstop);
 		LERP_PP(DepthOfFieldMinFstop);
+		SET_PP(DepthOfFieldEnabled)
 		LERP_PP(DepthOfFieldSensorWidth);
 		LERP_PP(DepthOfFieldSqueezeFactor);
 		LERP_PP(DepthOfFieldDepthBlurRadius);

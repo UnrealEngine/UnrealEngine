@@ -1062,8 +1062,13 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_FilmGrainHighlightsMax : 1;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	uint8 bOverride_FilmGrainTexelSize_DEPRECATED:1;
+#endif
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
-	uint8 bOverride_FilmGrainTexelSize:1;
+	uint8 bOverride_FilmGrainScale:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_FilmGrainTexture : 1;
@@ -1178,6 +1183,9 @@ struct FPostProcessSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_ColorGradingLUT:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_DepthOfFieldEnabled:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_DepthOfFieldFocalDistance:1;
@@ -2187,9 +2195,16 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Film Grain", meta = (UIMin = "1.0", UIMax = "10.0", editcondition = "bOverride_FilmGrainHighlightsMax"))
 	float FilmGrainHighlightsMax;
 
+#if WITH_EDITORONLY_DATA
 	/** Controls the size of the film grain. Size of texel of FilmGrainTexture on screen. */
-	UPROPERTY(interp, BlueprintReadWrite, Category = "Film Grain", meta = (UIMin = "0.0", UIMax = "4.0", editcondition = "bOverride_FilmGrainTexelSize"))
-	float FilmGrainTexelSize;
+	UE_DEPRECATED(5.8, "Use FilmGrainScale instead")
+	UPROPERTY()
+	float FilmGrainTexelSize_DEPRECATED;
+#endif
+
+	/** Controls the size of the film grain. Size of texel of FilmGrainTexture on screen. */
+	UPROPERTY(interp, BlueprintReadWrite, Category = "Film Grain", meta = (UIMin = "0.0", UIMax = "4.0", editcondition = "bOverride_FilmGrainScale"))
+	FVector2f FilmGrainScale;
 
 	/** Defines film grain texture to use. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Film Grain", meta = (editcondition = "bOverride_FilmGrainTexture"))
@@ -2274,6 +2289,10 @@ struct FPostProcessSettings
 	/** Look up table texture to use or none of not used*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Color Grading|Misc", meta=(editcondition = "bOverride_ColorGradingLUT", DisplayName = "Color Grading LUT"))
 	TObjectPtr<class UTexture> ColorGradingLUT;
+
+	/** When false, post-process depth of field will not be used. When true, DoF may be used depending on lens and scalability settings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lens|Depth of Field", meta=(editcondition = "bOverride_DepthOfFieldEnabled", DisplayName = "Enabled"))
+	bool DepthOfFieldEnabled;
 
 	/** Width of the camera sensor to assume, in mm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lens|Depth of Field", meta=(ForceUnits=mm, ClampMin = "0.1", UIMin="0.1", UIMax= "1000.0", editcondition = "bOverride_DepthOfFieldSensorWidth", DisplayName = "Sensor Width (mm)"))
@@ -2561,6 +2580,7 @@ struct FPostProcessSettings
 	// for backwards compatibility
 	void OnAfterLoad()
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for(int32 i = 0, count = Blendables_DEPRECATED.Num(); i < count; ++i)
 		{
 			if(Blendables_DEPRECATED[i])
@@ -2594,6 +2614,13 @@ struct FPostProcessSettings
 			LocalExposureHighlightContrastScale = LocalExposureContrastScale_DEPRECATED;
 			LocalExposureShadowContrastScale = LocalExposureContrastScale_DEPRECATED;
 		}
+
+		if (bOverride_FilmGrainTexelSize_DEPRECATED)
+		{
+			bOverride_FilmGrainScale = true;
+			FilmGrainScale = FVector2f(FilmGrainTexelSize_DEPRECATED, FilmGrainTexelSize_DEPRECATED);
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 

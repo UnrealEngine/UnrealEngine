@@ -249,7 +249,7 @@ enum class EInterchangePropertyTracks : int32
 	CameraPostProcessSettingsFilmGrainIntensityMidtones,
 	CameraPostProcessSettingsFilmGrainIntensityShadows,
 	CameraPostProcessSettingsFilmGrainShadowsMax,
-	CameraPostProcessSettingsFilmGrainTexelSize,
+	CameraPostProcessSettingsFilmGrainScale,
 	CameraPostProcessSettingsFilmShoulder,
 	CameraPostProcessSettingsFilmSlope,
 	CameraPostProcessSettingsFilmToe,
