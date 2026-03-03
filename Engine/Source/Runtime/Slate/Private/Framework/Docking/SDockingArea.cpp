@@ -20,8 +20,9 @@ namespace UE::Slate::Private
 	{
 		bool bIsWindowMaximized = InWindow.IsWindowMaximized();
 		FSlateRect WindowRect;
-		if (bIsWindowMaximized)
+		if (bIsWindowMaximized || InWindow.IsWindowMinimized() || !InWindow.IsVisible())
 		{
+			// Confusing name but does use the restore size when there is one before the actual size of the window.
 			WindowRect = InWindow.GetNonMaximizedRectInScreen();
 		}
 		else
