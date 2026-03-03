@@ -14,15 +14,15 @@ public class FreeType2 : ModuleRules
 			{
 				return "FreeType2-2.14.1";
 			}
-			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) ||
+				Target.Platform == UnrealTargetPlatform.Mac ||
+				Target.Platform == UnrealTargetPlatform.TVOS
+			)
 			{
 				return "FreeType2-2.14.1";
 			}
-			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) ||
-				Target.Platform == UnrealTargetPlatform.Mac ||
-				Target.Platform == UnrealTargetPlatform.TVOS ||
-				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix)
-			)
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
 				return "FreeType2-2.10.0";
 			}
