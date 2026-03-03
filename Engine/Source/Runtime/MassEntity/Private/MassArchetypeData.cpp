@@ -412,6 +412,26 @@ void FMassArchetypeData::RemoveSparseElementFromEntity(FMassEntityHandle EntityH
 	}
 }
 
+void FMassArchetypeData::RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, const FMassElementBitSet& SparseElementsBitSet)
+{
+	FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(EntityHandle.Index);
+	UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElementsUnsafe();
+
+	if (SparseElements.IsEmpty() == false)
+	{
+		for (FMassElementBitSet::FIndexIterator It = SparseElementsBitSet.GetIndexIterator(); It; ++It)
+		{
+			const UScriptStruct* ElementType = FMassElementBitSet::GetTypeAtIndex(*It);
+			if (UE::Mass::IsA<FMassTag>(ElementType) == false)
+			{
+				CA_ASSUME(SparseElementsStorage);
+				SparseElementsStorage->RemoveElementFromEntity(EntityHandle, ElementType);
+			}
+			bSparseElementsBitSetDirty |= SparseElements.Remove(EntityInChunkHandle, ElementType);
+		}
+	}
+}
+
 FStructView FMassArchetypeData::GetMutableSparseElementDataForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const
 {
 	check(UE::Mass::IsA<FMassTag>(ElementType) == false);
@@ -634,27 +654,43 @@ bool FMassArchetypeData::HasSparseElementForEntity(TNotNull<const UScriptStruct*
 		&& Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElementsUnsafe().Contains(EntityInChunkHandle, ElementType);
 }
 
-void* FMassArchetypeData::GetFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, int32 EntityIndex) const
+void* FMassArchetypeData::GetMutableFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle)
 {
-	void* ReturnPtr = GetFragmentDataForEntity(FragmentType, EntityIndex);
-	checkf(ReturnPtr, TEXT("Entity %d has neither a regular nor a transient fragment of type %s"), EntityIndex, *FragmentType->GetName())
+	void* ReturnPtr = GetMutableFragmentDataForEntity(FragmentType, EntityHandle);
+	checkf(ReturnPtr, TEXT("Entity %s has neither a regular nor a sparse fragment of type %s"), *EntityHandle.DebugGetDescription(), *FragmentType->GetName())
 	return ReturnPtr;
 }
 
-void* FMassArchetypeData::GetFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, int32 EntityIndex) const
+const void* FMassArchetypeData::GetFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle) const
+{
+	// ugly but internal, so :shrug:
+	return const_cast<FMassArchetypeData*>(this)->GetMutableFragmentDataForEntityChecked(FragmentType, EntityHandle);
+}
+
+void* FMassArchetypeData::GetMutableFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle)
 {
 	checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT("%s is not a fragment type"), *FragmentType->GetName());
 
-	if (const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType))
+	if (UE::Mass::IsSparse(FragmentType) == false)
 	{
-		FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(EntityIndex);
-		// failing the below Find means given entity's archetype is missing given FragmentType
-		return GetFragmentData(*FragmentIndex, InternalIndex);
+		if (const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType))
+		{
+			FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(EntityHandle.Index);
+			// failing the below Find means given entity's archetype is missing given FragmentType
+			return GetFragmentData(*FragmentIndex, InternalIndex);
+		}
 	}
+	
+	// Might be sparse element
+	// Note that it's fine to return the pointer from the resulting view, since worst-case-scenario
+	// it returns an invalid FStructView, which will result in this function returning nullptr.
+	return GetMutableSparseElementDataForEntity(FragmentType, EntityHandle).GetMemory();
+}
 
-	ensureMsgf(UE::Mass::IsSparse(FragmentType) == false
-		, TEXT("Trying to fetch sparse fragment data (%s) from the archetype. Use FSparseElementsStorage instead."), *FragmentType->GetName());
-	return nullptr;
+const void* FMassArchetypeData::GetFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle) const
+{
+	// ugly but internal, so :shrug:
+	return const_cast<FMassArchetypeData*>(this)->GetMutableFragmentDataForEntity(FragmentType, EntityHandle);
 }
 
 bool FMassArchetypeData::DoesEntityMatchSparseComposition(const FMassEntityInChunkDataHandle& EntityInChunkHandle
@@ -1350,7 +1386,7 @@ void FMassArchetypeData::DebugPrintEntity(FMassEntityHandle Entity, FOutputDevic
 {
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 	{
-		void* Data = GetFragmentDataForEntityChecked(FragmentConfig.FragmentType, Entity.Index);
+		const void* Data = GetFragmentDataForEntityChecked(FragmentConfig.FragmentType, Entity);
 		
 		FString FragmentName = FragmentConfig.FragmentType->GetName();
 		FragmentName.RemoveFromStart(InPrefix);

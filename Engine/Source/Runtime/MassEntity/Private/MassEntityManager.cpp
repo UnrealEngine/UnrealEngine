@@ -1088,9 +1088,9 @@ void FMassEntityManager::AddFragmentToEntity(FMassEntityHandle Entity, TNotNull<
 
 	CheckIfEntityIsActive(Entity);
 
-	const FMassArchetypeCompositionDescriptor Descriptor(InternalAddFragmentListToEntityChecked(Entity, FMassFragmentBitSet(FragmentType)));
+	FMassFragmentBitSet AddedBits = InternalAddFragmentListToEntityChecked(Entity, FMassFragmentBitSet(FragmentType));
 
-	ObserverManager.OnPostCompositionAdded(Entity, Descriptor);
+	ObserverManager.OnPostCompositionAdded(Entity, AddedBits);
 }
 
 void FMassEntityManager::AddFragmentToEntity(FMassEntityHandle Entity, TNotNull<const UScriptStruct*> FragmentType, const FStructInitializationCallback& Initializer)
@@ -1102,10 +1102,10 @@ void FMassEntityManager::AddFragmentToEntity(FMassEntityHandle Entity, TNotNull<
 	FMassFragmentBitSet Fragments = InternalAddFragmentListToEntityChecked(Entity, FMassFragmentBitSet(FragmentType));
 	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
 	check(CurrentArchetype);
-	void* FragmentData = CurrentArchetype->GetFragmentDataForEntity(FragmentType, Entity.Index);
+	void* FragmentData = CurrentArchetype->GetMutableFragmentDataForEntity(FragmentType, Entity);
 	Initializer(FragmentData, *FragmentType);
 
-	ObserverManager.OnPostCompositionAdded(Entity, FMassElementBitSet(MoveTemp(Fragments)));
+	ObserverManager.OnPostCompositionAdded(Entity, Fragments);
 }
 
 void FMassEntityManager::AddFragmentListToEntity(FMassEntityHandle Entity, TConstArrayView<const UScriptStruct*> FragmentList)
@@ -1114,9 +1114,9 @@ void FMassEntityManager::AddFragmentListToEntity(FMassEntityHandle Entity, TCons
 
 	CheckIfEntityIsActive(Entity);
 
-	const FMassArchetypeCompositionDescriptor Descriptor(InternalAddFragmentListToEntityChecked(Entity, FMassFragmentBitSet(FragmentList)));
+	const FMassElementBitSet AddedElements(InternalAddFragmentListToEntityChecked(Entity, FMassElementBitSet(FragmentList)));
 	
-	ObserverManager.OnPostCompositionAdded(Entity, Descriptor);
+	ObserverManager.OnPostCompositionAdded(Entity, AddedElements);
 }
 
 void FMassEntityManager::AddCompositionToEntity_GetDelta(FMassEntityHandle Entity, FMassArchetypeCompositionDescriptor& InOutDescriptor, const FMassArchetypeSharedFragmentValues* AddedSharedFragmentValues)
@@ -1234,32 +1234,36 @@ void FMassEntityManager::InternalReleaseEntity(FMassEntityHandle Entity)
 	GetEntityStorageInterface().ForceReleaseOne(Entity);
 }
 
-FMassFragmentBitSet FMassEntityManager::InternalAddFragmentListToEntityChecked(FMassEntityHandle Entity, const FMassFragmentBitSet& InFragments)
+FMassElementBitSet FMassEntityManager::InternalAddFragmentListToEntityChecked(FMassEntityHandle Entity, const FMassElementBitSet& FragmentList)
 {
 	TSharedPtr<FMassArchetypeData>& OldArchetype = GetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
 	check(OldArchetype);
 
-	UE_CLOG(OldArchetype->GetCompositionBitSet().HasAny(InFragments), LogMass, Log
-		, TEXT("Trying to add a new fragment type to an entity, but it already has some of them. (%s)")
-		, *InFragments.GetOverlap(OldArchetype->GetCompositionBitSet()).DebugGetStringDesc());
+	FMassElementBitSet SparseElements = FMassElementBitSet::GetAllSparseElements() & FragmentList;
+	FMassElementBitSet RegularElements = FragmentList - SparseElements;
 
-	FMassFragmentBitSet NewFragments = InFragments - OldArchetype->GetCompositionBitSet();
+	FMassFragmentBitSet NewFragments = RegularElements - OldArchetype->GetCompositionBitSet();
 	if (NewFragments.IsEmpty() == false)
 	{
 		InternalAddFragmentListToEntity(Entity, NewFragments);
 	}
-	return MoveTemp(NewFragments);
+	if (SparseElements.IsEmpty() == false)
+	{
+		AddSparseElementsToEntity(Entity, SparseElements);
+	}
+
+	return NewFragments + SparseElements;
 }
 
-void FMassEntityManager::InternalAddFragmentListToEntity(FMassEntityHandle Entity, const FMassFragmentBitSet& InFragments)
+void FMassEntityManager::InternalAddFragmentListToEntity(FMassEntityHandle Entity, const FMassElementBitSet& FragmentList)
 {
-	checkf(InFragments.IsEmpty() == false, TEXT("%hs is intended for internal calls with non empty NewFragments parameter"), __FUNCTION__);
+	checkf(FragmentList.IsEmpty() == false, TEXT("%hs is intended for internal calls with non empty NewFragments parameter"), __FUNCTION__);
 	check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
 	TSharedPtr<FMassArchetypeData>& OldArchetype = GetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
 	check(OldArchetype.IsValid());
 
 	// fetch or create the new archetype
-	const FMassArchetypeHandle NewArchetypeHandle = CreateArchetype(OldArchetype, InFragments);
+	const FMassArchetypeHandle NewArchetypeHandle = CreateArchetype(OldArchetype, FragmentList);
 	checkf(NewArchetypeHandle.DataPtr != OldArchetype, TEXT("%hs is intended for internal calls with non overlapping fragment list."), __FUNCTION__);
 
 	// Move the entity over
@@ -1291,32 +1295,45 @@ void FMassEntityManager::RemoveFragmentFromEntity(FMassEntityHandle Entity, cons
 	RemoveFragmentListFromEntity(Entity, MakeArrayView(&FragmentType, 1));
 }
 
-void FMassEntityManager::RemoveFragmentListFromEntity(FMassEntityHandle Entity, TConstArrayView<const UScriptStruct*> FragmentList)
+void FMassEntityManager::RemoveFragmentListFromEntity(FMassEntityHandle EntityHandle, TConstArrayView<const UScriptStruct*> FragmentList)
 {
 	CHECK_SYNC_API();
 
-	CheckIfEntityIsActive(Entity);
+	CheckIfEntityIsActive(EntityHandle);
 
-	FMassArchetypeData* OldArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
+	FMassArchetypeData* OldArchetype = GetEntityStorageInterface().GetArchetype(EntityHandle.Index);
 	check(OldArchetype);
 
-	const FMassFragmentBitSet FragmentsToRemove(FragmentList);
+	const FMassElementBitSet FragmentsToRemove(FragmentList);
+	const FMassElementBitSet SparseElements = FragmentsToRemove.GetSparseElements();
+	const bool bRegularFragmentsChange = OldArchetype->GetCompositionBitSet().HasAny(FragmentsToRemove);
 
-	if (OldArchetype->GetCompositionBitSet().HasAny(FragmentsToRemove))
+	if (bRegularFragmentsChange)
 	{
 		// If all the fragments got removed this will result in fetching of the empty archetype
 		const FMassArchetypeCompositionDescriptor NewComposition(OldArchetype->GetCompositionBitSet() - FragmentsToRemove);
 		const FMassArchetypeHandle NewArchetypeHandle = CreateArchetype(NewComposition, FMassArchetypeCreationParams(*OldArchetype));
 
 		// Find overlap.  It isn't guaranteed that the old archetype has all the fragments being removed.
-		ObserverManager.OnPreCompositionRemoved(Entity, FMassElementBitSet(OldArchetype->GetCompositionBitSet().GetOverlap(FragmentsToRemove)));
+		ObserverManager.OnPreCompositionRemoved(EntityHandle, OldArchetype->GetCompositionBitSet().GetOverlap(FragmentsToRemove));
 
 		// Move the entity over
 		FMassArchetypeData& NewArchetype = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(NewArchetypeHandle);
 		NewArchetype.CopyDebugNamesFrom(*OldArchetype);
-		OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype);
+		OldArchetype->MoveEntityToAnotherArchetype(EntityHandle, NewArchetype);
 
-		GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
+		GetEntityStorageInterface().SetArchetypeFromShared(EntityHandle.Index, NewArchetypeHandle.DataPtr);
+	}
+	if (SparseElements.IsEmpty() == false)
+	{
+		// if there were regular fragments removed then the entity's archetype has changed.
+		FMassArchetypeData* CurrentArchetype = bRegularFragmentsChange
+			? GetEntityStorageInterface().GetArchetype(EntityHandle.Index)
+			: OldArchetype;
+
+		check(CurrentArchetype);
+
+		CurrentArchetype->RemoveSparseElementFromEntity(EntityHandle, SparseElements);
 	}
 }
 
@@ -2095,18 +2112,18 @@ void* FMassEntityManager::InternalGetFragmentDataChecked(FMassEntityHandle Entit
 	// note that FragmentType is guaranteed to be of valid type - it's either statically checked by the template versions
 	// or `checkf`ed by the non-template one
 	CheckIfEntityIsActive(Entity);
-	const FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
+	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
 	check(CurrentArchetype);
-	return CurrentArchetype->GetFragmentDataForEntityChecked(FragmentType, Entity.Index);
+	return CurrentArchetype->GetMutableFragmentDataForEntityChecked(FragmentType, Entity);
 }
 
 void* FMassEntityManager::InternalGetFragmentDataPtr(FMassEntityHandle Entity, const UScriptStruct* FragmentType) const
 {
 	// note that FragmentType is guaranteed to be of valid type - it's either statically checked by the template versions
 	// or `checkf`ed by the non-template one
-	const FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
+	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
 	check(CurrentArchetype);
-	return CurrentArchetype->GetFragmentDataForEntity(FragmentType, Entity.Index);
+	return CurrentArchetype->GetMutableFragmentDataForEntity(FragmentType, Entity);
 }
 
 const FConstSharedStruct* FMassEntityManager::InternalGetConstSharedFragmentPtr(FMassEntityHandle Entity, const UScriptStruct* ConstSharedFragmentType) const

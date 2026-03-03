@@ -114,13 +114,13 @@ void* FMassEntityView::GetSharedFragmentPtrChecked(const UScriptStruct& Fragment
 bool FMassEntityView::HasTag(TNotNull<const UScriptStruct*> TagType) const
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
-	return Archetype && Archetype->HasTagType(TagType);
+	return Archetype && (UE::Mass::IsSparse(TagType) ? Archetype->HasSparseElementForEntity(TagType, EntityDataHandle) : Archetype->HasTagType(TagType));
 }
 
 bool FMassEntityView::HasFragment(TNotNull<const UScriptStruct*> FragmentType) const
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
-	return Archetype && Archetype->HasFragmentType(FragmentType);
+	return Archetype && (UE::Mass::IsSparse(FragmentType) ? Archetype->HasSparseElementForEntity(FragmentType, EntityDataHandle) : Archetype->HasFragmentType(FragmentType));
 }
 
 bool FMassEntityView::HasElement(TNotNull<const UScriptStruct*> ElementType, const UE::Mass::EIncludeSparseElements IncludeSparseElements) const

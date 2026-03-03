@@ -1527,7 +1527,7 @@ bool FMassDebugger::GetFragmentData(const FMassEntityManager& EntityManager, con
 	TSharedPtr<FMassArchetypeData> Archetype = EntityManager.DebugGetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
 	if (Archetype.IsValid())
 	{
-		void* FragmentData = Archetype->GetFragmentDataForEntity(FragmentType, Entity.Index);
+		const void* FragmentData = Archetype->GetFragmentDataForEntity(FragmentType, Entity);
 		if (FragmentData)
 		{
 			const UStruct* AsUStruct = FragmentType;
