@@ -298,6 +298,13 @@ FAutoConsoleVariableRef CVarCsvThreadPriority(
 	TEXT("This is switchable at runtime"),
 	ECVF_Default);
 
+TAutoConsoleVariable<int32> CVarCsvTrackMemoryUse(
+	TEXT("csv.TrackMemoryUse"),
+	0,
+	TEXT("if 1, tracks memory use via the CsvProfiler/MemUsedLastUpdateMB stat. This can take 0.5ms on the processing thread so is disabled by default"),
+	ECVF_Default
+);
+
 
 static bool GCsvUseProcessingThread = true;
 static int32 GCsvRepeatCount = 0;
@@ -2345,13 +2352,6 @@ struct FCsvAggregateStatSeries : public FCsvStatSeries
 	TMap<int64, FCsvStatSeriesValue> RowValues;
 };
 
-
-uint64 FCsvProcessThreadDataStats::GetEstimatedMemoryUse() const
-{
-	// Note: this doesn't include memory for event strings
-	return sizeof(FCsvTimingMarker)*TimestampCount + sizeof(FCsvCustomStat)*CustomStatCount + sizeof(FCsvEvent)*EventCount;
-}
-
 class FCsvThreadGroupStatProcessor;
 
 class FCsvStreamWriter
@@ -3179,6 +3179,13 @@ void FCsvStreamWriter::Process(FCsvProcessThreadDataStats& OutStats)
 			}
 		}
 	}
+	// Read the peak mem use, if configured
+	OutStats.MemoryUseBytes = 0;
+	if (CVarCsvTrackMemoryUse.GetValueOnAnyThread(true))
+	{
+		CSV_SCOPED_TIMING_STAT(CsvProfiler, GetMemoryUse);
+		OutStats.MemoryUseBytes = GetAllocatedSize();
+	}	
 
 	int32 MinFrameNumberProcessed = MAX_int32;
 	{
@@ -4107,11 +4114,13 @@ void FCsvProfiler::EndFrame()
 		if (ProcessingThread)
 		{
 			FProcessingThreadStats ProcessingThreadStats = ProcessingThread->GetStats();
-
 			double ElapsedSinceLastUpdate = FPlatformTime::Seconds()-ProcessingThreadStats.LastUpdateStartTime;
 
-			CSV_CUSTOM_STAT(CsvProfiler, LastUpdateMemUsedMB, (float)ProcessingThreadStats.ProcessingStats.GetEstimatedMemoryUse() / 1024.0f / 1024.0f, ECsvCustomStatOp::Set);
-			CSV_CUSTOM_STAT(CsvProfiler, TimeSinceLastUpdateMs, (float)ElapsedSinceLastUpdate*1000.0f, ECsvCustomStatOp::Set);
+			if (ProcessingThreadStats.ProcessingStats.MemoryUseBytes>0)
+			{
+				CSV_CUSTOM_STAT(CsvProfiler, MemUsedLastUpdateMB, (float)ProcessingThreadStats.ProcessingStats.MemoryUseBytes / 1024.0f / 1024.0f, ECsvCustomStatOp::Set);
+			}
+			CSV_CUSTOM_STAT(CsvProfiler, UpdateLatencyMs, (float)ElapsedSinceLastUpdate*1000.0f, ECsvCustomStatOp::Set);
 
 			// Stall the GT if needed
 			if ( ProcessingThread->StallGameThreadIfNeeded() )

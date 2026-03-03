@@ -405,8 +405,7 @@ struct FCsvProcessThreadDataStats
 	uint32 TimestampCount = 0;
 	uint32 CustomStatCount = 0;
 	uint32 EventCount = 0;
-
-	uint64 GetEstimatedMemoryUse() const;
+	uint64 MemoryUseBytes = 0;
 };
 
 /**
