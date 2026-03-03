@@ -38,10 +38,10 @@ namespace NDIArrayDistributionIntPrivate
 		const int32 Offset = Index * EntrySize;
 		check(TableData.Num() >= Offset + EntrySize);
 		uint8* Data = TableData.GetData() + Offset;
-		reinterpret_cast<float*>(Data)[0] = Prob;
-		reinterpret_cast<int32*>(Data)[1] = Alias;
-		reinterpret_cast<int32*>(Data)[2] = Value;
-		reinterpret_cast<float*>(Data)[3] = Weight;
+		FMemory::Memcpy(Data +  0, &Prob, sizeof(float));
+		FMemory::Memcpy(Data +  4, &Alias, sizeof(int32));
+		FMemory::Memcpy(Data +  8, &Value, sizeof(int32));
+		FMemory::Memcpy(Data + 12, &Weight, sizeof(float));
 	}
 
 	void DecodeTableDirect(const TArray<uint8>& TableData, int32 Index, int32& OutValue, float& OutWeight)
@@ -50,8 +50,8 @@ namespace NDIArrayDistributionIntPrivate
 		const int32 Offset = Index * EntrySize;
 		check(TableData.Num() >= Offset + EntrySize);
 		const uint8* Data = TableData.GetData() + Offset;
-		OutValue = reinterpret_cast<const int32*>(Data)[2];
-		OutWeight = reinterpret_cast<const float*>(Data)[3];
+		FMemory::Memcpy(&OutValue, Data + 8, sizeof(int32));
+		FMemory::Memcpy(&OutWeight, Data + 12, sizeof(float));
 	}
 
 	void DecodeTableProbAlias(const TArray<uint8>& TableData, int32 Index, float& OutProb, int32& OutAlias)
@@ -60,8 +60,8 @@ namespace NDIArrayDistributionIntPrivate
 		const int32 Offset = Index * EntrySize;
 		check(TableData.Num() >= Offset + EntrySize);
 		const uint8* Data = TableData.GetData() + Offset;
-		OutProb = reinterpret_cast<const float*>(Data)[0];
-		OutAlias = reinterpret_cast<const int32*>(Data)[1];
+		FMemory::Memcpy(&OutProb, Data + 0, sizeof(float));
+		FMemory::Memcpy(&OutAlias, Data + 4, sizeof(int32));
 	}
 
 	void DecodeTableIndirect(const TArray<uint8>& TableData, int32 Index, float Probability, int32& OutValue, float& OutWeight)
@@ -71,8 +71,10 @@ namespace NDIArrayDistributionIntPrivate
 		check(TableData.Num() >= Offset + EntrySize);
 		const uint8* Data = TableData.GetData() + Offset;
 
-		const float EntryProb	= reinterpret_cast<const float*>(Data)[0];
-		const float EntryAlias	= reinterpret_cast<const int32*>(Data)[1];
+		float EntryProb;
+		int32 EntryAlias;
+		FMemory::Memcpy(&EntryProb, Data + 0, sizeof(float));
+		FMemory::Memcpy(&EntryAlias, Data + 4, sizeof(int32));
 		Index = Probability > EntryProb ? EntryAlias : Index;
 
 		DecodeTableDirect(TableData, Index, OutValue, OutWeight);

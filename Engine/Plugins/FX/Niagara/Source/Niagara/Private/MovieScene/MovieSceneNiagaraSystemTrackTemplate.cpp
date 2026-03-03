@@ -129,7 +129,7 @@ struct FNiagaraSystemUpdateDesiredAgeExecutionToken : IMovieSceneExecutionToken
 			UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(Object);
 			if (!NiagaraComponent)
 			{
-				return;
+				continue;
 			}
 
 			{

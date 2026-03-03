@@ -23,8 +23,8 @@ void FMovieSceneNiagaraVectorParameterSectionTemplate::GetAnimatedParameterValue
 {
 	if (ChannelsUsed == 2)
 	{
-		FVector2f const* CurrentValue = (FVector2f const*)InCurrentValueData.GetData();
-		FVector2f AnimatedValue = *CurrentValue;
+		FVector2f AnimatedValue;
+		FMemory::Memcpy(&AnimatedValue, InCurrentValueData.GetData(), sizeof(FVector2f));
 
 		VectorChannels[0].Evaluate(InTime, AnimatedValue.X);
 		VectorChannels[1].Evaluate(InTime, AnimatedValue.Y);
@@ -34,8 +34,8 @@ void FMovieSceneNiagaraVectorParameterSectionTemplate::GetAnimatedParameterValue
 	}
 	else if (ChannelsUsed == 3)
 	{
-		FVector3f const* CurrentValue = (FVector3f const*)InCurrentValueData.GetData();
-		FVector3f AnimatedValue = *CurrentValue;
+		FVector3f AnimatedValue;
+		FMemory::Memcpy(&AnimatedValue, InCurrentValueData.GetData(), sizeof(FVector3f));
 
 		VectorChannels[0].Evaluate(InTime, AnimatedValue.X);
 		VectorChannels[1].Evaluate(InTime, AnimatedValue.Y);
@@ -57,8 +57,8 @@ void FMovieSceneNiagaraVectorParameterSectionTemplate::GetAnimatedParameterValue
 	}
 	else if (ChannelsUsed == 4)
 	{
-		FVector4f const* CurrentValue = (FVector4f const*)InCurrentValueData.GetData();
-		FVector4f AnimatedValue = *CurrentValue;
+		FVector4f AnimatedValue;
+		FMemory::Memcpy(&AnimatedValue, InCurrentValueData.GetData(), sizeof(FVector4f));
 
 		VectorChannels[0].Evaluate(InTime, AnimatedValue.X);
 		VectorChannels[1].Evaluate(InTime, AnimatedValue.Y);

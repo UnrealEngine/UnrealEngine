@@ -25,7 +25,8 @@ void UMovieSceneNiagaraBoolParameterTrack::SetSectionChannelDefaults(UMovieScene
 	if (ensureMsgf(BoolSection != nullptr, TEXT("Section must be a bool section.")) && ensureMsgf(DefaultValueData.Num() == sizeof(FNiagaraBool), TEXT("DefaultValueData must be a FNiagaraBool.")))
 	{
 		FMovieSceneChannelProxy& BoolChannelProxy = BoolSection->GetChannelProxy();
-		FNiagaraBool DefaultValue = *((FNiagaraBool*)DefaultValueData.GetData());
+		FNiagaraBool DefaultValue;
+		FMemory::Memcpy(&DefaultValue, DefaultValueData.GetData(), sizeof(FNiagaraBool));
 		SetChannelDefault(BoolChannelProxy, BoolSection->GetChannel(), DefaultValue.GetValue());
 	}
 }

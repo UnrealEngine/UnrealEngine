@@ -21,7 +21,7 @@
 namespace NDCIslands_Local
 {
 	int32 AllowAsyncLoad = 1;
-	static FAutoConsoleVariableRef CVarAllowAsyncLoad(TEXT("fx.Niagara.DataChannels.AllowAsyncLoad"), AllowAsyncLoad, TEXT("True if we should attempt to load systems etc asynchronosly."), ECVF_Default);
+	static FAutoConsoleVariableRef CVarAllowAsyncLoad(TEXT("fx.Niagara.DataChannels.AllowAsyncLoad"), AllowAsyncLoad, TEXT("True if we should attempt to load systems etc asynchronously."), ECVF_Default);
 
 	int32 BlockAsyncLoadOnUse = 1;
 	static FAutoConsoleVariableRef CVarBlockAsyncLoadOnUse(TEXT("fx.Niagara.DataChannels.BlockAsyncLoadOnUse"), BlockAsyncLoadOnUse, TEXT("True if we should block on any pending async loads when those assets are used."), ECVF_Default);
@@ -220,10 +220,6 @@ FNDCIsland* UNiagaraDataChannelHandler_Islands::FindOrCreateIsland(const FNiagar
 		}
 	}
 
-	UWorld* World = GetWorld();
-	check(World);
-	double WorldTime = World->GetTimeSeconds();
-
 	//Find the first island that could contain this point.
 	//For now we do a linear search of active islands.
 	//Assuming that overall active island count will be low.
@@ -256,7 +252,7 @@ FNDCIsland* UNiagaraDataChannelHandler_Islands::FindOrCreateIsland(const FNiagar
 		}
 	}
 
-	//Failing that, get a init a new island from the pool.
+	//Failing that, get and init a new island from the pool.
 	FNDCIsland* IslandToUse = nullptr;
 	int32 NewIslandIndex = ActivateNewIsland(Location);
 	if (ensure(NewIslandIndex != INDEX_NONE))
@@ -363,7 +359,7 @@ void FNDCIsland::OnAcquired(FVector Location)
 		if(Sys)
 		{
 			FFXSystemSpawnParameters SpawnParams;
-			SpawnParams.bAutoActivate = false;//We must activate AFTER adding this component to our handle system array.
+			SpawnParams.bAutoActivate = false;//We must activate AFTER adding this component to our handler system array.
 			SpawnParams.bAutoDestroy = false;
 			SpawnParams.Location = Bounds.Origin;
 			SpawnParams.PoolingMethod = EPSCPoolMethod::ManualRelease;
@@ -390,29 +386,43 @@ void FNDCIsland::OnReleased()
 	Data = nullptr;
 	for (UNiagaraComponent* Comp : SpawnedComponents)
 	{
-		Comp->ReleaseToPool();
+		if (::IsValid(Comp))
+		{
+			Comp->ReleaseToPool();
+		}
 	}
 	SpawnedComponents.Reset();
 }
 
 void FNDCIsland::BeginFrame()
 {
-	Data->BeginFrame(Owner);
+	if (Data)
+	{
+		Data->BeginFrame(Owner);
+	}
 }
 
 void FNDCIsland::EndFrame()
 {
-	Data->EndFrame(Owner);
+	if (Data)
+	{
+		Data->EndFrame(Owner);
+	}
 }
 
 void FNDCIsland::Tick(const ETickingGroup& TickGroup)
 {
+	if (Data == nullptr)
+	{
+		return;
+	}
+
 	int32 AddedData = Data->ConsumePublishRequests(Owner, TickGroup);
 	if (AddedData > 0)
 	{
 		for (UNiagaraComponent* Comp : SpawnedComponents)
 		{
-			if (Comp->IsComplete())
+			if (::IsValid(Comp) && Comp->IsComplete())
 			{
 				Comp->Activate();
 			}
@@ -447,9 +457,8 @@ bool FNDCIsland::IsHandlerSystem(USceneComponent* Component)
 
 bool FNDCIsland::IsBeingUsed()const
 {
-	bool bSystemsComplete = SpawnedComponents.ContainsByPredicate([](const TObjectPtr<UNiagaraComponent>& Comp) { return !IsValid(Comp) || Comp->IsComplete(); });
-
-	return Data.IsValid() && (!Data.IsUnique() || !bSystemsComplete);
+	const bool bSystemsIncomplete = SpawnedComponents.ContainsByPredicate([](const TObjectPtr<UNiagaraComponent>& Comp) { return IsValid(Comp) && !Comp->IsComplete(); });
+	return Data.IsValid() && (!Data.IsUnique() || bSystemsIncomplete);
 }
 
 bool FNDCIsland::TryGrow(FVector Point, FVector PerElementExtents, FVector MaxIslandExtents)
@@ -481,7 +490,7 @@ bool FNDCIsland::TryGrow(FVector Point, FVector PerElementExtents, FVector MaxIs
 	Bounds = LocalBounds;
 	Bounds.Origin += OldOrigin;
 
-	//If new bounds are valid, grow our bounds and update the 
+	//If new bounds are valid, grow our bounds and update the system bounds
 	FBox HandlerSystemBounds(-Bounds.BoxExtent, Bounds.BoxExtent);
 	for (auto It = SpawnedComponents.CreateIterator(); It; ++It)
 	{
@@ -502,5 +511,8 @@ bool FNDCIsland::TryGrow(FVector Point, FVector PerElementExtents, FVector MaxIs
 
 void FNDCIsland::DebugDrawBounds()
 {
-	DrawDebugBox(Owner->GetWorld(), Bounds.Origin, Bounds.BoxExtent, FQuat::Identity, FColor::Red);
+	if (Owner && Owner->GetWorld())
+	{
+		DrawDebugBox(Owner->GetWorld(), Bounds.Origin, Bounds.BoxExtent, FQuat::Identity, FColor::Red);
+	}
 }

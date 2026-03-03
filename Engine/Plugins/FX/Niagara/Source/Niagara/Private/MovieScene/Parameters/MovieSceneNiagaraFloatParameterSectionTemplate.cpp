@@ -17,8 +17,8 @@ FMovieSceneNiagaraFloatParameterSectionTemplate::FMovieSceneNiagaraFloatParamete
 
 void FMovieSceneNiagaraFloatParameterSectionTemplate::GetAnimatedParameterValue(FFrameTime InTime, const FNiagaraVariableBase& InTargetParameter, const TArray<uint8>& InCurrentValueData, TArray<uint8>& OutAnimatedValueData) const
 {
-	FNiagaraFloat const* CurrentValue = (FNiagaraFloat const*)InCurrentValueData.GetData();
-	FNiagaraFloat AnimatedValue = *CurrentValue;
+	FNiagaraFloat AnimatedValue;
+	FMemory::Memcpy(&AnimatedValue, InCurrentValueData.GetData(), sizeof(FNiagaraFloat));
 
 	FloatChannel.Evaluate(InTime, AnimatedValue.Value);
 

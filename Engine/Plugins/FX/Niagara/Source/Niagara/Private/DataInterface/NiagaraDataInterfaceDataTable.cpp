@@ -441,7 +441,7 @@ namespace NDIDataTableLocal
 			OutIsValid.SetAndAdvance(bValidRowIndex);
 			for (int32 iOutput = 0; iOutput < VariadicReadOffsets.Num(); ++iOutput)
 			{
-				const int32 VariableReadOffset = VariadicReadOffsets[iOutput] == INDEX_NONE ? InvalidRowReadOffset : RowReadOffset + VariadicReadOffsets[iOutput];
+				const uint32 VariableReadOffset = VariadicReadOffsets[iOutput] == INDEX_NONE ? InvalidRowReadOffset : RowReadOffset + VariadicReadOffsets[iOutput];
 				const int32* Value = reinterpret_cast<const int32*>(RawTableData + VariableReadOffset);
 				OutVariadics[iOutput].SetAndAdvance(*Value);
 			}
@@ -473,7 +473,7 @@ namespace NDIDataTableLocal
 			OutIsValid.SetAndAdvance(bValidRowIndex);
 			for (int32 iOutput = 0; iOutput < VariadicReadOffsets.Num(); ++iOutput)
 			{
-				const int32 VariableReadOffset = VariadicReadOffsets[iOutput] == INDEX_NONE ? InvalidRowReadOffset : RowReadOffset + VariadicReadOffsets[iOutput];
+				const uint32 VariableReadOffset = VariadicReadOffsets[iOutput] == INDEX_NONE ? InvalidRowReadOffset : RowReadOffset + VariadicReadOffsets[iOutput];
 				const int32* Value = reinterpret_cast<const int32*>(RawTableData + VariableReadOffset);
 				OutVariadics[iOutput].SetAndAdvance(*Value);
 			}

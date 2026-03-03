@@ -1775,7 +1775,7 @@ void UNiagaraDataInterfaceDataChannelRead::Consume(FVectorVMExternalFunctionCont
 
 		if (OutIndex.IsValid())
 		{
-			FMemory::Memset(OutIndex.Data.GetDest(), 0xFF, sizeof(int32) * Context.GetNumInstances());
+			FMemory::Memset(OutIndex.Data.GetDest(), -1, sizeof(int32) * Context.GetNumInstances());
 		}
 	}
 }

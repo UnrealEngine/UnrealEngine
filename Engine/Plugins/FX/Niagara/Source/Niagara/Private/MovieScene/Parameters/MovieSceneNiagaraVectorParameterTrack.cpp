@@ -29,20 +29,26 @@ void UMovieSceneNiagaraVectorParameterTrack::SetSectionChannelDefaults(UMovieSce
 
 		if (VectorSection->GetChannelsUsed() == 2 && ensureMsgf(DefaultValueData.Num() == sizeof(FVector2f), TEXT("DefaultValueData must be a FVector2f when channels used is 2")))
 		{
-			FVector2f DefaultValue = *((FVector2f*)DefaultValueData.GetData());
+			FVector2f DefaultValue;
+			FMemory::Memcpy(&DefaultValue, DefaultValueData.GetData(), sizeof(FVector2f));
+
 			SetChannelDefault(VectorChannelProxy, VectorSection->GetChannel(0), DefaultValue.X);
 			SetChannelDefault(VectorChannelProxy, VectorSection->GetChannel(1), DefaultValue.Y);
 		}
 		else if (VectorSection->GetChannelsUsed() == 3 && ensureMsgf(DefaultValueData.Num() == sizeof(FVector3f), TEXT("DefaultValueData must be a FVector3f when channels used is 3")))
 		{
-			FVector3f DefaultValue = *((FVector3f*)DefaultValueData.GetData());
+			FVector3f DefaultValue;
+			FMemory::Memcpy(&DefaultValue, DefaultValueData.GetData(), sizeof(FVector3f));
+
 			SetChannelDefault(VectorChannelProxy, VectorSection->GetChannel(0), DefaultValue.X);
 			SetChannelDefault(VectorChannelProxy, VectorSection->GetChannel(1), DefaultValue.Y);
 			SetChannelDefault(VectorChannelProxy, VectorSection->GetChannel(2), DefaultValue.Z);
 		}
 		else if (VectorSection->GetChannelsUsed() == 4 && ensureMsgf(DefaultValueData.Num() == sizeof(FVector4f), TEXT("DefaultValueData must be a FVector4f when channels used is 4")))
 		{
-			FVector4f DefaultValue = *((FVector4f*)DefaultValueData.GetData());
+			FVector4f DefaultValue;
+			FMemory::Memcpy(&DefaultValue, DefaultValueData.GetData(), sizeof(FVector4f));
+
 			SetChannelDefault(VectorChannelProxy, VectorSection->GetChannel(0), DefaultValue.X);
 			SetChannelDefault(VectorChannelProxy, VectorSection->GetChannel(1), DefaultValue.Y);
 			SetChannelDefault(VectorChannelProxy, VectorSection->GetChannel(2), DefaultValue.Z);

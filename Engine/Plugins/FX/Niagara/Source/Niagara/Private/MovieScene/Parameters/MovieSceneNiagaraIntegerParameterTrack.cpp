@@ -24,7 +24,9 @@ void UMovieSceneNiagaraIntegerParameterTrack::SetSectionChannelDefaults(UMovieSc
 	if (ensureMsgf(IntegerSection != nullptr, TEXT("Section must be an integer section.")) && ensureMsgf(DefaultValueData.Num() == sizeof(int32), TEXT("DefaultValueData must be an int32.")))
 	{
 		FMovieSceneChannelProxy& IntegerChannelProxy = IntegerSection->GetChannelProxy();
-		int32 DefaultValue = *((int32*)DefaultValueData.GetData());
+		int32 DefaultValue;
+		FMemory::Memcpy(&DefaultValue, DefaultValueData.GetData(), sizeof(int32));
+
 		SetChannelDefault(IntegerChannelProxy, IntegerSection->GetChannel(), DefaultValue);
 	}
 }

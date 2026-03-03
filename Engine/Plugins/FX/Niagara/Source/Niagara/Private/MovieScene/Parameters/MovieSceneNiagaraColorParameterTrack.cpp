@@ -23,7 +23,9 @@ void UMovieSceneNiagaraColorParameterTrack::SetSectionChannelDefaults(UMovieScen
 	UMovieSceneColorSection* ColorSection = Cast<UMovieSceneColorSection>(Section);
 	if (ensureMsgf(ColorSection != nullptr, TEXT("Section must be a color section.")) && ensureMsgf(DefaultValueData.Num() == sizeof(FLinearColor), TEXT("DefaultValueData must be a FLinearColor.")))
 	{
-		FLinearColor DefaultValue = *((FLinearColor*)DefaultValueData.GetData());
+		FLinearColor DefaultValue;
+		FMemory::Memcpy(&DefaultValue, DefaultValueData.GetData(), sizeof(FLinearColor));
+
 		FMovieSceneChannelProxy& ColorChannelProxy = ColorSection->GetChannelProxy();
 		SetChannelDefault(ColorChannelProxy, ColorSection->GetRedChannel(), DefaultValue.R);
 		SetChannelDefault(ColorChannelProxy, ColorSection->GetGreenChannel(), DefaultValue.G);

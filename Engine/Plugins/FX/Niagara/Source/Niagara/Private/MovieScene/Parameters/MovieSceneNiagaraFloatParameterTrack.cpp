@@ -25,7 +25,9 @@ void UMovieSceneNiagaraFloatParameterTrack::SetSectionChannelDefaults(UMovieScen
 	if (ensureMsgf(FloatSection != nullptr, TEXT("Section must be a float section.")) && ensureMsgf(DefaultValueData.Num() == sizeof(float), TEXT("DefaultValueData must be a float.")))
 	{
 		FMovieSceneChannelProxy& FloatChannelProxy = FloatSection->GetChannelProxy();
-		float DefaultValue = *((float*)DefaultValueData.GetData());
+		float DefaultValue;
+		FMemory::Memcpy(&DefaultValue, DefaultValueData.GetData(), sizeof(float));
+
 		SetChannelDefault(FloatChannelProxy, FloatSection->GetChannel(), DefaultValue);
 	}
 }

@@ -6,7 +6,6 @@
 #include "NiagaraDataChannelCommon.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
-#include "NiagaraDataChannelCommon.h"
 #include "NiagaraDataChannelData.h"
 #include "NiagaraFunctionLibrary.h"
 
@@ -75,7 +74,7 @@ void UNiagaraDataChannelHandler_MapBase::BeginFrame(float DeltaTime)
  		{
  			//This entry is done with so reset it and return to the free entries.
  
- 			//Fist clear our it's spawned components.
+ 			// First clear our it's spawned components.
  			for(TObjectPtr<UNiagaraComponent> SpawnedSystem : Entry.Get().SpawnedComponents)
  			{
  				if(SpawnedSystem)
@@ -222,7 +221,7 @@ FNDCMapEntry& UNiagaraDataChannelHandler_MapBase::FindOrAddEntry(FNDCAccessConte
 		{					
 			Ret = &EntryPool[*ActiveEntry];
 		}
-		else if (!TypedContext.bIsAutoLinkingSystem)//Don't create new entries for auto linking niagra systems.
+		else if (!TypedContext.bIsAutoLinkingSystem)//Don't create new entries for auto linking Niagara systems.
 		{
 			int32 NewEntryIdx = INDEX_NONE;
 			if (FreeEntries.Num() > 0)
@@ -318,6 +317,7 @@ void FNDCMapEntryBase::Cleanup()
 
 bool FNDCMapEntryBase::BeginFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld, const FNDCMapKey& Key)
 {
+	check(OwningWorld && OwningWorld->GetWorld());
 	LastUsedTime = OwningWorld->GetWorld()->GetRealTimeSeconds();
 	bool bInUse = false;
 	if (Data)
@@ -359,7 +359,7 @@ void FNDCMapEntryBase::Tick(float DeltaTime, ETickingGroup TickGroup, FNiagaraWo
 	}
 }
 
-UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& AccessContext, UObject* System, USceneComponent* AttacheParent, FVector Location, FVector BoundExtents, bool bActivate)
+UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& AccessContext, UObject* System, USceneComponent* AttachParent, FVector Location, FVector BoundExtents, bool bActivate)
 {
 	UNiagaraComponent* NewComp = nullptr;
 	auto SpawnSys = [&](UNiagaraSystem* Sys)
@@ -374,9 +374,9 @@ UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& Acce
 			SpawnParams.SystemTemplate = Sys;
 			SpawnParams.WorldContextObject = Owner->GetWorld();
 
-			if (AttacheParent)
+			if (AttachParent)
 			{
-				SpawnParams.AttachToComponent = AttacheParent;
+				SpawnParams.AttachToComponent = AttachParent;
 				SpawnParams.LocationType = EAttachLocation::SnapToTarget;
 				NewComp = UNiagaraFunctionLibrary::SpawnSystemAttachedWithParams(SpawnParams);
 			}
@@ -407,9 +407,9 @@ UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& Acce
 	{
 		SpawnSys(NiagaraSystem);
 	}
-	else if(UNiagaraSystemCollection* SystemCollecton = Cast<UNiagaraSystemCollection>(System))
+	else if(UNiagaraSystemCollection* SystemCollection = Cast<UNiagaraSystemCollection>(System))
 	{
-		for(UNiagaraSystem* Sys : SystemCollecton->GetSystems())
+		for(UNiagaraSystem* Sys : SystemCollection->GetSystems())
 		{
 			SpawnSys(Sys);
 		}
