@@ -551,8 +551,8 @@ namespace AutomationUtils.GDK
 			FilesToInclude = FilesToInclude.Except(ManifestFiles);
 
 			// generate a GDK manifest that just contains the selected configurations
-			Dictionary<UnrealTargetConfiguration, string> ExecutablePairs = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, GDKAutomationUtils.GameConfigPurpose.ForPackaging, IniSection_TargetSettings, OnlyConfig);
-			GDKGameConfigGenerator.Create(PlatformType, Logger, IntermediatePath, SC.ShortProjectName, Params.RawProjectPath, ExecutablePairs, bDeleteIntermediates: true, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig, NoBootstrapExe: Params.NoBootstrapExe);
+			List<AppXManifestExecutable> Executables = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, GDKAutomationUtils.GameConfigPurpose.ForPackaging, IniSection_TargetSettings, OnlyConfig);
+			GDKGameConfigGenerator.Create(PlatformType, Logger, IntermediatePath, SC.ShortProjectName, Params.RawProjectPath, Executables, bDeleteIntermediates: true, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig, NoBootstrapExe: Params.NoBootstrapExe);
 			IEnumerable<StagedFileReference> GeneratedFilesToInclude =  GetGDKManifestFilesInDirectory(IntermediatePath)
 				.Select( File => StagedFileReference.Combine(File.MakeRelativeTo(IntermediatePath)));
 
@@ -1449,8 +1449,8 @@ namespace AutomationUtils.GDK
 				FilesToInclude = FilesToInclude.Except(ExistingStagedManifestFiles);
 
 				// generate the manifest and gather the files
-				Dictionary<UnrealTargetConfiguration, string> ExecutablePairs = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, Purpose: GDKAutomationUtils.GameConfigPurpose.ForStaging, IniSection_TargetSettings, OnlyConfig);
-				GDKGameConfigGenerator.Create(PlatformType, Logger, PackageMetadataDir, SC.ShortProjectName, Params.RawProjectPath, ExecutablePairs, bDeleteIntermediates: true, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig);
+				List<AppXManifestExecutable> Executables = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, Purpose: GDKAutomationUtils.GameConfigPurpose.ForStaging, IniSection_TargetSettings, OnlyConfig);
+				GDKGameConfigGenerator.Create(PlatformType, Logger, PackageMetadataDir, SC.ShortProjectName, Params.RawProjectPath, Executables, bDeleteIntermediates: true, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig);
 				GeneratedFilesToInclude = GeneratedFilesToInclude.Union( GetGDKManifestFilesInDirectory(PackageMetadataDir)
 					.Select(File => StagedFileReference.Combine(File.MakeRelativeTo(PackageMetadataDir)))
 				);

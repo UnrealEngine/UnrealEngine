@@ -60,6 +60,12 @@ public class MSGamingRuntimeCustomStagingHandler : CustomStagingHandler
 			return false;
 		}
 
+		// sanity check (unlikely to get this far because GRDK will throw an exception during the build, but keeping it here in case logic changes elsewhere)
+		if (GDKEdition < 251000 && Params.NoBootstrapExe && SC.StageTargets.Any(X => !X.Receipt.Architectures.SingleArchitecture.bIsX64))
+		{
+			throw new AutomationException("October 2025 GDK or higher is required to use the GDK with ARM64 unless you use the bootstrapper (omit -NoBootstrapExe)");
+		}
+
 		return true;
 	}
 
