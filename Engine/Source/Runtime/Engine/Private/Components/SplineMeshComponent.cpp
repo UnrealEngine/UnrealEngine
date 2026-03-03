@@ -138,7 +138,7 @@ void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 	const EShaderPlatform ShaderPlatform = Scene ?
 		Scene->GetShaderPlatform() :
 		(View ? View->GetShaderPlatform() : GetFeatureLevelShaderPlatform(FeatureLevel));
-	const bool bUseGPUScene = UseGPUScene(ShaderPlatform, FeatureLevel);
+	const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
 	const auto* LocalVertexFactory = static_cast<const FLocalVertexFactory*>(VertexFactory);
 	
 	if (BatchElement.bUserDataIsColorVertexBuffer)

@@ -132,7 +132,7 @@ FPrimitiveSceneProxy* UNiagaraStaticMeshComponent::CreateStaticMeshSceneProxy(Na
 		return nullptr;
 	}
 	
-	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform(), GetWorld()->Scene->GetFeatureLevel()))
+	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform()))
 	{
 		return nullptr;
 	}

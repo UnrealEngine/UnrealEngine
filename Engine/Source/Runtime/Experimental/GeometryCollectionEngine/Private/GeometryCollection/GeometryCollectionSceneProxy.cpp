@@ -1290,7 +1290,7 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 	LLM_SCOPE_BYTAG(Nanite);
 
 	// Nanite requires GPUScene
-	checkSlow(UseGPUScene(GMaxRHIShaderPlatform, GetScene().GetFeatureLevel()));
+	checkSlow(UseGPUScene(GetScene().GetShaderPlatform()));
 	checkSlow(DoesPlatformSupportNanite(GMaxRHIShaderPlatform));
 	checkSlow(GeometryCollection->HasNaniteData());
 

@@ -732,7 +732,7 @@ void FInstancedStaticMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVerte
 	// Fallback to local vertex factory because manual vertex fetch is supported
 	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(VertexInputStreamType, Elements);
 	
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel);
+	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform);
 	const bool bMobileUsesGPUScene = MobileSupportsGPUScene();
 	
 	if (GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1 || !bMobileUsesGPUScene)
@@ -779,7 +779,7 @@ void FInstancedStaticMeshVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	check(HasValidFeatureLevel());
 
 	const ERHIFeatureLevel::Type ThisFeatureLevel = GetFeatureLevel();
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, ThisFeatureLevel);
+	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[ThisFeatureLevel]);
 	const bool bUseManualVertexFetch = GetType()->SupportsManualVertexFetch(ThisFeatureLevel);
 
 	FVertexDeclarationElementList Elements;
@@ -813,7 +813,7 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 	FVertexStreamList VertexStreams;
 	GetVertexElements(FeatureLevel, InputStreamType, bSupportsManualVertexFetch, Data, InstanceData, Elements, VertexStreams);
 
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) 
+	if (UseGPUScene(GMaxRHIShaderPlatform) 
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
@@ -891,7 +891,7 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 		}
 	}
 
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
+	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	const bool bMobileUsesGPUScene = MobileSupportsGPUScene();
 	
 	if (FeatureLevel > ERHIFeatureLevel::ES3_1 || !bMobileUsesGPUScene)
@@ -1539,7 +1539,7 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 	// Only used by HISM, and thus set in the descendant ctor
 	UserData_AllInstances.AverageInstancesScale = FVector::Zero();
 
-	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform(), GetScene().GetFeatureLevel());
+	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform());
 	
 	const bool bEnableGpuLodSelection = CVarGpuLodSelection.GetValueOnAnyThread() != 0;
 	bUseGpuLodSelection = InProxyDesc.bUseGpuLodSelection && bUseGPUScene && bEnableGpuLodSelection;

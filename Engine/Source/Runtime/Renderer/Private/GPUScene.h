@@ -222,7 +222,7 @@ public:
 
 	using FUpdateFromComputeCommands = FScenePrimitiveUpdates::TPayloadRangeView<FUpdateInstanceFromComputeCommand>;
 
-	void SetEnabled(ERHIFeatureLevel::Type InFeatureLevel);
+	void SetEnabled(EShaderPlatform InShaderPlatform);
 	bool IsEnabled() const { return bIsEnabled; }
 	/**
 	 * Call at start of rendering (but after scene primitives are updated) to let GPU-Scene record scene primitive count 
@@ -233,8 +233,7 @@ public:
 	inline bool IsRendering() const { return bInBeginEndBlock; }
 	void EndRender();
 
-	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
-	EShaderPlatform GetShaderPlatform() const { return GShaderPlatformForFeatureLevel[FeatureLevel]; }
+	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
 
 	/**
 	 * Allocates a range of space in the instance scene data buffer for the required number of instances, 
@@ -468,7 +467,7 @@ private:
 	bool bInBeginEndBlock = false;
 	FGPUSceneDynamicContext* CurrentDynamicContext = nullptr;
 
-	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 
 	FRegisteredBuffers UpdateBufferAllocations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB);
 

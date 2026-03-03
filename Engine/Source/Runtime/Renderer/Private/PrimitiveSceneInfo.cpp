@@ -1854,7 +1854,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 			if (bAllowStaticLighting)
 			{
 				SceneInfo->NumLightmapDataEntries = SceneInfo->UpdateStaticLightingBuffer();
-				if (SceneInfo->NumLightmapDataEntries > 0 && UseGPUScene(GMaxRHIShaderPlatform, Scene->GetFeatureLevel()))
+				if (SceneInfo->NumLightmapDataEntries > 0 && UseGPUScene(Scene->GetShaderPlatform()))
 				{
 					SceneInfo->LightmapDataOffset = Scene->GPUScene.LightmapDataAllocator.Allocate(SceneInfo->NumLightmapDataEntries);
 				}
@@ -2014,7 +2014,7 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 
 	OctreeId = FOctreeElementId2();
 
-	if (LightmapDataOffset != INDEX_NONE && UseGPUScene(GMaxRHIShaderPlatform, Scene->GetFeatureLevel()))
+	if (LightmapDataOffset != INDEX_NONE && UseGPUScene(Scene->GetShaderPlatform()))
 	{
 		Scene->GPUScene.LightmapDataAllocator.Free(LightmapDataOffset, NumLightmapDataEntries);
 	}

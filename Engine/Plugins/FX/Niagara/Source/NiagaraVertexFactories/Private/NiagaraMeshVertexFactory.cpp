@@ -79,7 +79,7 @@ bool FNiagaraMeshVertexFactory::IsGPUSceneEnabled(const FStaticShaderPlatform Pl
 	{
 		return false;
 	}
-	return UseGPUScene(Platform, FeatureLevel);
+	return UseGPUScene(Platform);
 #else
 	return false;
 #endif
@@ -218,7 +218,7 @@ void FNiagaraMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputSt
 	
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
 	// Primitive ID stream
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
+	if (UseGPUScene(GMaxRHIShaderPlatform)
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 13, 0, true));

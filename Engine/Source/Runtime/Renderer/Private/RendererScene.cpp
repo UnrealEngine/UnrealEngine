@@ -1191,7 +1191,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 		NaniteShadingPipelines[NanitePass].Init(UseNaniteBindlessShading(ShaderPlatform) && bBasePass);
 	}
 
-	GPUScene.SetEnabled(FeatureLevel);
+	GPUScene.SetEnabled(ShaderPlatform);
 
 	if (GPUScene.IsEnabled())
 	{

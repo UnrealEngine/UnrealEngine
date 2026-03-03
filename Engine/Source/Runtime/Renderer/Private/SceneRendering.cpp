@@ -192,7 +192,7 @@ FAutoConsoleVariableRef CVarEnableSceneCaptureLogging(
 bool IsDynamicInstancingEnabled(ERHIFeatureLevel::Type FeatureLevel)
 {
 	return CVarMeshDrawCommandsDynamicInstancing.GetValueOnRenderThread() > 0
-		&& UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
+		&& UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]);
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

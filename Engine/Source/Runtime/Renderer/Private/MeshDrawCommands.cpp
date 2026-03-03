@@ -1235,7 +1235,7 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 	const FGPUScenePrimitiveCollector* DynamicPrimitiveCollector)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = SceneView.GetFeatureLevel();
-	const bool bUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
+	const bool bUseGPUScene = UseGPUScene(SceneView.GetShaderPlatform());
 
 	const int32 NumDrawCommands = VisibleMeshDrawCommands.Num();
 	if (NumDrawCommands > 0)
@@ -1390,7 +1390,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.ShadingPath = GetFeatureLevelShadingPath(View.GetFeatureLevel());
 	TaskContext.ShaderPlatform = Scene->GetShaderPlatform();
 	TaskContext.PassType = PassType;
-	TaskContext.bUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, View.GetFeatureLevel());
+	TaskContext.bUseGPUScene = UseGPUScene(View.GetShaderPlatform());
 	TaskContext.bDynamicInstancing = IsDynamicInstancingEnabled(View.GetFeatureLevel());
 	TaskContext.bReverseCulling = View.bReverseCulling;
 	TaskContext.bRenderSceneTwoSided = View.bRenderSceneTwoSided;

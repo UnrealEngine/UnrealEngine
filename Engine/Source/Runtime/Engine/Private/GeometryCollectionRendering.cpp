@@ -61,7 +61,7 @@ void FGeometryCollectionVertexFactory::ModifyCompilationEnvironment(const FVerte
 {
 	const FStaticFeatureLevel MaxSupportedFeatureLevel = GetMaxSupportedFeatureLevel(Parameters.Platform);
 	// TODO: support GPUScene on mobile
-	const bool bUseGPUScene = UseGPUScene(Parameters.Platform, MaxSupportedFeatureLevel);
+	const bool bUseGPUScene = UseGPUScene(Parameters.Platform);
 	const bool bSupportsPrimitiveIdStream = Parameters.VertexFactoryType->SupportsPrimitiveIdStream();
 
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
@@ -84,7 +84,7 @@ void FGeometryCollectionVertexFactory::ModifyCompilationEnvironment(const FVerte
 void FGeometryCollectionVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
 	if (Type->SupportsPrimitiveIdStream()
-		&& UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform))
+		&& UseGPUScene(Platform)
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
 		OutErrors.AddUnique(*FString::Printf(TEXT("Shader attempted to bind the Primitive uniform buffer even though Vertex Factory %s computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(Parameters).Member instead of Primitive.Member."), Type->GetName()));
@@ -103,7 +103,7 @@ void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertex
 	}
 
 	// Primitive ID stream
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
+	if (UseGPUScene(GMaxRHIShaderPlatform)
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		if (VertexInputStreamType == EVertexInputStreamType::Default)
@@ -143,7 +143,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	// VertexFactory needs to be able to support max possible shader platform and feature level
 	// in case if we switch feature level at runtime.
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GetFeatureLevel());
+	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 	const bool bUseManualVertexFetch = SupportsManualVertexFetch(GetFeatureLevel());
 
 	// If the vertex buffer containing position is not the same vertex buffer containing the rest of the data,
@@ -309,7 +309,7 @@ void FGeometryCollectionVertexFactoryShaderParameters::GetElementShaderBindings(
 
 	FRHIUniformBuffer* VertexFactoryUniformBuffer = TypedVertexFactory->GetUniformBuffer();
 
-	if (bUseShaderBoneTransform || UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
+	if (bUseShaderBoneTransform || UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		check(VertexFactoryUniformBuffer != nullptr);
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGeometryCollectionVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer);

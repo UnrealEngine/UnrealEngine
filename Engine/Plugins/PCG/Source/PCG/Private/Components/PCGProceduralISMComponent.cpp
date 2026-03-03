@@ -229,7 +229,7 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 		return nullptr;
 	}
 	
-	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform(), GetWorld()->Scene->GetFeatureLevel()))
+	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform()))
 	{
 		UE_LOG(LogPCG, Warning, TEXT("PCGProceduralISMComponent depends on GPUScene functionality which is not available on this platform, component will not render."));
 		return nullptr;

@@ -1318,9 +1318,9 @@ bool FPrimitiveSceneProxy::DrawInRuntimeVirtualTextureOnly(bool bEditor) const
 
 void FPrimitiveSceneProxy::EnableGPUSceneSupportFlags()
 {
-	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
-	const bool bUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
-	const bool bMobilePath = (FeatureLevel == ERHIFeatureLevel::ES3_1);
+	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+	const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
+	const bool bMobilePath = IsMobilePlatform(ShaderPlatform);
 
 	// Skip primitive uniform buffer if we will be using local vertex factory which gets it's data from GPUScene.
 	bVFRequiresPrimitiveUniformBuffer = !bUseGPUScene;

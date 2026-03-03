@@ -4476,7 +4476,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			    HZBShaderParameters,
 			    *this,
 			    SceneUniformBuffer,
-			    GPUScene.GetFeatureLevel()
+				FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(GPUScene.GetShaderPlatform())
 		    );
 		}
 
@@ -4609,7 +4609,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 				HZBShaderParameters,
 				*this,
 				SceneUniformBuffer,
-				GPUScene.GetFeatureLevel()
+				FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(GPUScene.GetShaderPlatform())
 			);
 
 			TRDGUniformBufferRef<FShadowDepthPassUniformParameters> ShadowDepthPassUniformBuffer = CreateShadowDepthPassUniformBuffer(ProjectedShadowInfo->ShouldClampToNearPlane());

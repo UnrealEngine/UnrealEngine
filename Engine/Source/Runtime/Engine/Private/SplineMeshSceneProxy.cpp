@@ -129,7 +129,7 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	// If we're using GPU Scene, we place the spline mesh parameters in the instance data buffer, with the
 	// exception of mobile platforms that are unable to pull this data from the structured buffer in the VS
 	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
-	if (FeatureLevel > ERHIFeatureLevel::ES3_1 && UseGPUScene(GetScene().GetShaderPlatform(), FeatureLevel))
+	if (FeatureLevel > ERHIFeatureLevel::ES3_1 && UseGPUScene(GetScene().GetShaderPlatform()))
 	{
 		SplineMeshInstanceData.Setup(SplineParams);
 		SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);

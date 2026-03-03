@@ -1771,25 +1771,24 @@ int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform)
 	return MaterialShadingPathNodeOverride.Get(Platform);
 }
 
+// This is a deprecated version of the function in 5.8 and should not be used.
 bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel)
 {
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
 	{
 		return MobileSupportsGPUScene();
 	}
-
-	// GPU Scene management uses compute shaders
-	return FeatureLevel >= ERHIFeatureLevel::SM5
-		//@todo - support GPU Scene management compute shaders on these platforms to get dynamic instancing speedups on the Rendering Thread and RHI Thread
-		&& !IsOpenGLPlatform(Platform)
-		&& !IsMetalMobileSM5Platform(Platform)
-		// we only check DDSPI for platforms that have been read in - IsValid() can go away once ALL platforms are converted over to this system
-		&& (!FDataDrivenShaderPlatformInfo::IsValid(Platform) || FDataDrivenShaderPlatformInfo::GetSupportsGPUScene(Platform));
+	return UseGPUScene(Platform);
 }
 
 bool UseGPUScene(const FStaticShaderPlatform Platform)
 {
-	return UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform));
+	if (IsMobilePlatform(Platform))
+	{
+		return MobileSupportsGPUScene();
+	}
+
+	return FDataDrivenShaderPlatformInfo::GetSupportsGPUScene(Platform);
 }
 
 bool ForceSimpleSkyDiffuse(const FStaticShaderPlatform Platform)

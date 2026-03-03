@@ -1740,7 +1740,7 @@ void DrawDynamicMeshPassPrivate(
 		const bool bDynamicInstancing = false;
 		const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
 		const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
-		const bool bUseGPUScene = UseGPUScene(ShaderPlatform, FeatureLevel);
+		const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
 		
 		ApplyViewOverridesToMeshDrawCommands(View, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, GraphicsMinimalPipelineStateSet, InNeedsShaderInitialisation);
 
@@ -1840,7 +1840,7 @@ FMeshDrawCommandPrimitiveIdInfo FMeshPassProcessor::GetDrawCommandPrimitiveId(
 {
 	FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo = FMeshDrawCommandPrimitiveIdInfo(0, FPersistentPrimitiveIndex { 0 }, -1);
 
-	if (UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
+	if (UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		if (BatchElement.PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo)
 		{
@@ -1919,7 +1919,7 @@ bool FMeshPassProcessor::HardwareVariableRateShadingSupportedByScene() const
 
 FCachedPassMeshDrawListContext::FCachedPassMeshDrawListContext(FScene& InScene)
 	: Scene(InScene)
-	, bUseGPUScene(UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel))
+	, bUseGPUScene(UseGPUScene(GMaxRHIShaderPlatform))
 {
 }
 

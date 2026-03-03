@@ -344,7 +344,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	}
 
 	EnableGPUSceneSupportFlags();
-	bMobileGPUScene = UseGPUScene(GetScene().GetShaderPlatform(), FeatureLevel) && PlatformGPUSceneUsesUniformBufferView(GetScene().GetShaderPlatform());
+	bMobileGPUScene = UseGPUScene(GetScene().GetShaderPlatform()) && PlatformGPUSceneUsesUniformBufferView(GetScene().GetShaderPlatform());
 	bVFRequiresPrimitiveUniformBuffer |= bMobileGPUScene;
 
 	if (IsAllowingApproximateOcclusionQueries())

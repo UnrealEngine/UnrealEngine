@@ -212,7 +212,7 @@ void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ModifyCompilationEnv
 #if VF_STRANDS_SUPPORT_GPU_SCENE
 	bUseGPUSceneAndPrimitiveIdStream = 
 		Parameters.VertexFactoryType->SupportsPrimitiveIdStream() 
-		&& UseGPUScene(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform))
+		&& UseGPUScene(Parameters.Platform)
 		// TODO: support GPUScene on mobile
 		&& !IsMobilePlatform(Parameters.Platform);
 #endif
@@ -243,7 +243,7 @@ void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ValidateCompiledResu
 {
 #if VF_STRANDS_SUPPORT_GPU_SCENE
 	if (Type->SupportsPrimitiveIdStream()
-		&& UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform)) 
+		&& UseGPUScene(Platform) 
 		&& !IsMobilePlatform(Platform) // On mobile VS may use PrimtiveUB while GPUScene is enabled
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{

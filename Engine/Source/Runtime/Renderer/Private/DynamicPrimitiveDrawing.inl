@@ -221,9 +221,9 @@ inline int32 FViewElementPDI::DrawMesh(const FMeshBatch& Mesh)
 
 		{
 			ERHIFeatureLevel::Type FeatureLevel = ViewInfo->GetFeatureLevel();
-
+			EShaderPlatform ShaderPlatform = ViewInfo->GetShaderPlatform();
 			ENQUEUE_RENDER_COMMAND(FCopyDynamicPrimitiveShaderData)(
-				[NewMesh, DynamicPrimitiveCollectorForRT = DynamicPrimitiveCollector, FeatureLevel](FRHICommandListImmediate& RHICmdList)
+				[NewMesh, DynamicPrimitiveCollectorForRT = DynamicPrimitiveCollector, FeatureLevel, ShaderPlatform](FRHICommandListImmediate& RHICmdList)
 				{
 					const bool bPrimitiveShaderDataComesFromSceneBuffer = NewMesh->VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::Default) >= 0;
 
@@ -242,7 +242,7 @@ inline int32 FViewElementPDI::DrawMesh(const FMeshBatch& Mesh)
 					}
 
 					// If we are maintaining primitive scene data on the GPU, copy the primitive uniform buffer data to a unified array so it can be uploaded later
-					if (UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel) && bPrimitiveShaderDataComesFromSceneBuffer)
+					if (UseGPUScene(ShaderPlatform) && bPrimitiveShaderDataComesFromSceneBuffer)
 					{
 						for (int32 Index = 0; Index < NewMesh->Elements.Num(); ++Index)
 						{

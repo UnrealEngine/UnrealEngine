@@ -310,7 +310,7 @@ void FDataflowEngineSceneProxy::CreateInstancedVertexRenderThreadResources(FRHIC
 	const FDataflowSelectionState& State = DataflowComponent->GetSelectionState();
 	if (State.Mode == FDataflowSelectionState::EMode::DSS_Dataflow_Vertex)
 	{
-		const bool bCanUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform(), GetScene().GetFeatureLevel());
+		const bool bCanUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform());
 		if (bCanUseGPUScene)
 		{
 			GeometryCollection::Facades::FRenderingFacade Facade(*ConstantData);

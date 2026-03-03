@@ -532,10 +532,10 @@ struct FUploadDataSourceAdapterScenePrimitives
 	TArray<EPrimitiveDirtyState> PrimitiveDirtyState;
 };
 
-void FGPUScene::SetEnabled(ERHIFeatureLevel::Type InFeatureLevel)
+void FGPUScene::SetEnabled(EShaderPlatform InShaderPlatform)
 {
-	FeatureLevel = InFeatureLevel;
-	bIsEnabled = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
+	ShaderPlatform = InShaderPlatform;
+	bIsEnabled = UseGPUScene(ShaderPlatform);
 }
 
 FGPUScene::FGPUScene(FScene &InScene)
@@ -667,7 +667,7 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 		{
 			SCOPED_NAMED_EVENT(UpdateGPUScene_Lights, FColor::Green);
 			const bool bAllowStaticLighting = IsStaticLightingAllowed();
-			const uint32 Flags = RenderRectLightsAsSpotLights(FeatureLevel) ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
+			const uint32 Flags = RenderRectLightsAsSpotLights(FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform)) ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
 
 			ChangeSet.SceneLightInfoUpdates.ForEachCommand(ESceneUpdateCommandFilter::AddedUpdated, [&](const FUpdateLightCommand& UpdateLightCommand)
 				{
@@ -768,7 +768,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& S
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	check(bIsEnabled == UseGPUScene(GMaxRHIShaderPlatform, Scene.GetFeatureLevel()));
+	check(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
 	
 	check(DynamicPrimitivesOffset >= Scene.Primitives.Num());
 
@@ -929,7 +929,7 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	check(bIsEnabled == UseGPUScene(GMaxRHIShaderPlatform, Scene.GetFeatureLevel()));
+	check(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
@@ -1164,7 +1164,7 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	ensure(bIsEnabled == UseGPUScene(GMaxRHIShaderPlatform, Scene.GetFeatureLevel()));
+	ensure(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
 
 	const int32 NumPrimitiveDataUploads = UploadDataSourceAdapter.NumPrimitivesToUpload();
 
@@ -1236,7 +1236,7 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 
 	const bool bExecuteInParallel = ParallelExecuteThreshold > 0 && (TaskContext.NumInstancePayloadDataUploads > ParallelExecuteThreshold || TaskContext.NumPrimitiveDataUploads > ParallelExecuteThreshold);
 
-	GraphBuilder.AddCommandListSetupTask([&TaskContext, &UploadDataSourceAdapter, bExecuteInParallel, FeatureLevel = FeatureLevel](FRHICommandListBase& RHICmdList)
+	GraphBuilder.AddCommandListSetupTask([&TaskContext, &UploadDataSourceAdapter, bExecuteInParallel, FeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform)](FRHICommandListBase& RHICmdList)
 	{
 		SCOPED_NAMED_EVENT(UpdateGPUScene_Primitives, FColor::Green);
 
@@ -2291,7 +2291,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return UseGPUScene(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform));
+		return UseGPUScene(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -2321,7 +2321,7 @@ void FGPUScene::AddUpdatePrimitiveIdsPass(FRDGBuilder& GraphBuilder, FInstanceGP
 #else
 		PassParameters->GPUSceneWriterUB = GetWriteParameters(GraphBuilder, nullptr, false);
 #endif
-		auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FGPUSceneSetInstancePrimitiveIdCS>();
+		auto ComputeShader = GetGlobalShaderMap(ShaderPlatform)->GetShader<FGPUSceneSetInstancePrimitiveIdCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

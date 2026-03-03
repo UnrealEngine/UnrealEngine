@@ -22,7 +22,7 @@ FISMCInstanceDataSceneProxy::FISMCInstanceDataSceneProxy(FStaticShaderPlatform I
 	: ShaderPlatform(InShaderPlatform)
 	, FeatureLevel(InFeatureLevel) 
 {
-	bUseLegacyRenderingPath = !UseGPUScene(ShaderPlatform, FeatureLevel);
+	bUseLegacyRenderingPath = !UseGPUScene(ShaderPlatform);
 }
 
 struct FReorderTableIndexRemap

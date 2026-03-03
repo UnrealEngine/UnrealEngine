@@ -57,7 +57,7 @@ void FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Compon
 			return;
 		}
 
-		const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel);
+		const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform);
 		FStaticMeshInstanceBuffer* InstanceBuffer = bCanUseGPUScene ? nullptr : &FInstancedStaticMeshComponentHelper::DummyStaticMeshInstanceBuffer;
 		int32 LightMapCoordinateIndex = Component.GetStaticMesh()->GetLightMapCoordinateIndex();
 

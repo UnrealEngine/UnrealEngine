@@ -2671,7 +2671,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 	}
 	{
-		if(UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform)))
+		if(UseGPUScene(Platform))
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("gs1"));

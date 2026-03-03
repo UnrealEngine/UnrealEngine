@@ -614,7 +614,7 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 		});
 		
 		// DrawDynamicMeshPass may change global InstanceCulling binding, so we need to restore it
-		if (UseGPUScene(View.GetShaderPlatform(), FeatureLevel))
+		if (UseGPUScene(View.GetShaderPlatform()))
 		{
 			FRHIUniformBuffer* InstanceCullingBufferRHI = nullptr;
 			if (PlatformGPUSceneUsesUniformBufferView(View.GetShaderPlatform()) && InstanceCullingDrawParams->BatchedPrimitive.GetUniformBuffer())
