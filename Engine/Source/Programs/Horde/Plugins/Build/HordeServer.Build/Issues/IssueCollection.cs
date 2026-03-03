@@ -492,6 +492,10 @@ namespace HordeServer.Issues
 			bool IIssueSpan.PromoteByDefault => PromoteByDefault ?? NotifySuspectsDeprecated;
 
 			public List<IssueSpanSuspectDocument> Suspects { get; set; }
+
+			[BsonIgnoreIfNull]
+			public int? MaxSuspectRank { get; set; }
+
 			public int IssueId { get; set; }
 			public int UpdateIndex { get; set; }
 
@@ -500,6 +504,7 @@ namespace HordeServer.Issues
 			IIssueStep IIssueSpan.LastFailure => LastFailure;
 			IIssueStep? IIssueSpan.NextSuccess => NextSuccess;
 			IReadOnlyList<IIssueSpanSuspect> IIssueSpan.Suspects => Suspects;
+			int? IIssueSpan.MaxSuspectRank => MaxSuspectRank;
 			IIssueFingerprint IIssueSpan.Fingerprint => Fingerprint;
 
 			private IssueSpanDocument()
@@ -534,6 +539,7 @@ namespace HordeServer.Issues
 				}
 				PromoteByDefault = newSpan.FirstFailure.PromoteByDefault;
 				Suspects = newSpan.Suspects.ConvertAll(x => new IssueSpanSuspectDocument(x));
+				MaxSuspectRank = newSpan.MaxSuspectRank;
 				IssueId = issueId;
 			}
 		}
@@ -1761,7 +1767,7 @@ namespace HordeServer.Issues
 		}
 
 		/// <inheritdoc/>
-		public async Task<IIssueSpan?> TryUpdateSpanAsync(IIssueSpan span, NewIssueStepData? newLastSuccess = null, NewIssueStepData? newFailure = null, NewIssueStepData? newNextSuccess = null, List<NewIssueSpanSuspectData>? newSuspects = null, int? newIssueId = null, CancellationToken cancellationToken = default)
+		public async Task<IIssueSpan?> TryUpdateSpanAsync(IIssueSpan span, NewIssueStepData? newLastSuccess = null, NewIssueStepData? newFailure = null, NewIssueStepData? newNextSuccess = null, List<NewIssueSpanSuspectData>? newSuspects = null, int? newMaxSuspectRank = null, int? newIssueId = null, CancellationToken cancellationToken = default)
 		{
 			List<UpdateDefinition<IssueSpanDocument>> updates = new List<UpdateDefinition<IssueSpanDocument>>();
 			if (newLastSuccess != null)
@@ -1792,6 +1798,10 @@ namespace HordeServer.Issues
 			if (newSuspects != null)
 			{
 				updates.Add(Builders<IssueSpanDocument>.Update.Set(x => x.Suspects, newSuspects.ConvertAll(x => new IssueSpanSuspectDocument(x))));
+			}
+			if (newMaxSuspectRank != null)
+			{
+				updates.Add(Builders<IssueSpanDocument>.Update.Set(x => x.MaxSuspectRank, newMaxSuspectRank.Value));
 			}
 			if (newIssueId != null)
 			{

@@ -135,10 +135,11 @@ namespace HordeServer.Issues
 		/// <param name="newFailure">New failed step</param>
 		/// <param name="newNextSuccess">New next successful step</param>
 		/// <param name="newSuspects">New suspects for the span</param>
+		/// <param name="newMaxSuspectRank">New maximum suspect rank for the span</param>
 		/// <param name="newIssueId">The new issue id for this span</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The updated span, or null on failure</returns>
-		Task<IIssueSpan?> TryUpdateSpanAsync(IIssueSpan span, NewIssueStepData? newLastSuccess = null, NewIssueStepData? newFailure = null, NewIssueStepData? newNextSuccess = null, List<NewIssueSpanSuspectData>? newSuspects = null, int? newIssueId = null, CancellationToken cancellationToken = default);
+		Task<IIssueSpan?> TryUpdateSpanAsync(IIssueSpan span, NewIssueStepData? newLastSuccess = null, NewIssueStepData? newFailure = null, NewIssueStepData? newNextSuccess = null, List<NewIssueSpanSuspectData>? newSuspects = null, int? newMaxSuspectRank = null, int? newIssueId = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Gets all the spans for a particular issue
@@ -574,6 +575,9 @@ namespace HordeServer.Issues
 
 		/// <inheritdoc cref="IIssueSpan.Suspects"/>
 		public List<NewIssueSpanSuspectData> Suspects { get; set; } = new List<NewIssueSpanSuspectData>();
+
+		/// <inheritdoc cref="IIssueSpan.MaxSuspectRank"/>
+		public int? MaxSuspectRank { get; set; }
 
 		/// <summary>
 		/// Constructor

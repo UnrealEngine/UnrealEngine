@@ -195,6 +195,14 @@ namespace HordeServer
 		/// </summary>
 		public bool EnableExpandedIgnorePatterns { get; set; } = true;
 
+		/// <summary>
+		/// Fingerprint type prefixes considered "low context" for suspect mention suppression.
+		/// When an issue's fingerprint type starts with any of these prefixes AND all suspects are tied
+		/// at rank 0, @ mentions are suppressed in Slack. Suspects are still listed without mentions.
+		/// Set to an empty array to disable suppression entirely.
+		/// </summary>
+		public List<string> LowContextFingerprintTypes { get; set; } = new List<string> { "Hashed", "Gauntlet" };
+
 		private readonly Dictionary<ProjectId, ProjectConfig> _projectLookup = new Dictionary<ProjectId, ProjectConfig>();
 		private readonly Dictionary<StreamId, StreamConfig> _streamLookup = new Dictionary<StreamId, StreamConfig>();
 

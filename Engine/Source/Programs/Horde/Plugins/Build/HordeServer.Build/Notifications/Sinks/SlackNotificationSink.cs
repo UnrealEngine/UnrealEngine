@@ -1249,8 +1249,52 @@ namespace HordeServer.Notifications.Sinks
 					else
 					{
 						IGrouping<UserId, IIssueSuspect>[] suspectGroups = suspects.GroupBy(x => x.AuthorId).ToArray();
-						if (suspectGroups.Length > 0 && suspectGroups.Length <= workflow.MaxMentions)
+
+						List<string> lowContextTypes = _buildConfig.CurrentValue.LowContextFingerprintTypes;
+						bool isLowContextType = lowContextTypes.Any(prefix => span.Fingerprint.Type.StartsWith(prefix, StringComparison.Ordinal));
+
+						if (suspectGroups.Length > 0
+							&& suspectGroups.Length <= workflow.MaxMentions
+							&& isLowContextType
+							&& span.MaxSuspectRank != null
+							&& span.MaxSuspectRank.Value == 0)
 						{
+							// PATH 0: Low-context type with all suspects tied at rank 0.
+							// List suspects without @ mentions; post explanatory note.
+							_issueService.Collection.GetLogger(issue.Id).LogInformation(
+								"Suppressing @ mentions for issue with MaxSuspectRank={MaxSuspectRank} ({SuspectCount} suspects, fingerprint type: {FingerprintType})",
+								span.MaxSuspectRank, suspectGroups.Length, span.Fingerprint.Type);
+
+							List<string> suspectList = new List<string>();
+							foreach (IGrouping<UserId, IIssueSuspect> suspectGroup in suspectGroups)
+							{
+								string name = await FormatNameAsync(suspectGroup.Key, cancellationToken);
+								string changes = String.Join(", ", suspectGroup.Select(x => FormatChange(x.CommitId)));
+								suspectList.Add($"{name} ({changes})");
+							}
+
+							string suspectMessage = $"Possibly {StringUtils.FormatList(suspectList, "or")}.";
+
+							Uri? swarmLink = GetSwarmLinkForSpan(span);
+							if (swarmLink != null)
+							{
+								suspectMessage += $" (<{swarmLink}|View changes>)";
+							}
+
+							Uri? robomergeTrackChangesLink = GetRobomergeTrackChangesUrlForSpan(span);
+							if (robomergeTrackChangesLink != null)
+							{
+								suspectMessage += $" (<{robomergeTrackChangesLink}|Track changes>)";
+							}
+
+							await _slackClient.PostMessageToThreadAsync(threadId, suspectMessage, cancellationToken: cancellationToken);
+							await _slackClient.PostMessageToThreadAsync(threadId,
+								$"_This issue does not have enough context (files, symbols) to identify a specific suspect. Mentions suppressed._",
+								cancellationToken: cancellationToken);
+						}
+						else if (suspectGroups.Length > 0 && suspectGroups.Length <= workflow.MaxMentions)
+						{
+							// PATH 1: @ mentions via FormatMentionAsync
 							List<string> suspectList = new List<string>();
 							foreach (IGrouping<UserId, IIssueSuspect> suspectGroup in suspectGroups)
 							{
@@ -1278,6 +1322,7 @@ namespace HordeServer.Notifications.Sinks
 						}
 						else
 						{
+							// PATH 2: Swarm/Commits links only, notifyTriageAlias = true
 							string suspectMessage = String.Empty;
 
 							Uri? swarmLink = GetSwarmLinkForSpan(span);
