@@ -296,9 +296,12 @@ public:
 	ENGINE_API FPrimitiveSceneProxy(const UPrimitiveComponent* InComponent, FName ResourceName = NAME_None);
 	ENGINE_API FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InDesc, FName ResourceName = NAME_None);
 
-	/** Copy constructor. */
+	/** Remaining constructors, and assignment operators. */
+	ENGINE_API FPrimitiveSceneProxy();
 	ENGINE_API FPrimitiveSceneProxy(FPrimitiveSceneProxy const&);
-
+	ENGINE_API FPrimitiveSceneProxy(FPrimitiveSceneProxy&&);
+	ENGINE_API FPrimitiveSceneProxy& operator=(const FPrimitiveSceneProxy&);
+	ENGINE_API FPrimitiveSceneProxy& operator=(FPrimitiveSceneProxy&&);
 	/** Virtual destructor. */
 	ENGINE_API virtual ~FPrimitiveSceneProxy();
 

@@ -277,11 +277,14 @@ FPrimitiveSceneProxyDesc::FPrimitiveSceneProxyDesc(const UPrimitiveComponent* In
 	InitializeFromPrimitiveComponent(InComponent);
 }
 
+// NOTE: required because of: bCanSkipRedundantTransformUpdates, remove when cleaned up
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-// NOTE: because of: bCanSkipRedundantTransformUpdates, remove when cleaned up
+FPrimitiveSceneProxy::FPrimitiveSceneProxy() = default;
 FPrimitiveSceneProxy::FPrimitiveSceneProxy(FPrimitiveSceneProxy const&) = default;
+FPrimitiveSceneProxy::FPrimitiveSceneProxy(FPrimitiveSceneProxy&&) = default;
+FPrimitiveSceneProxy& FPrimitiveSceneProxy::operator=(const FPrimitiveSceneProxy&) = default;
+FPrimitiveSceneProxy& FPrimitiveSceneProxy::operator=(FPrimitiveSceneProxy&&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 
 FPrimitiveSceneProxy::FPrimitiveSceneProxy(const UPrimitiveComponent* InComponent, FName InResourceName)
 	: FPrimitiveSceneProxy(FPrimitiveSceneProxyDesc(InComponent), InResourceName)
