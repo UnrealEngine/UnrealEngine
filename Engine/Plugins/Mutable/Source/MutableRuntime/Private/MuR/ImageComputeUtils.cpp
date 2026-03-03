@@ -362,7 +362,7 @@ namespace ImageComputeUtils
 		}
 	}
 
-	void Vec4SwizzleWZYXAndConvertToVec1_U8(uint8* Dest, const uint8* Src, int32 NumElems)
+	void Vec4SwizzleWWWWAndConvertToVec1_U8(uint8* Dest, const uint8* Src, int32 NumElems)
 	{
 		int32 ElemIndex = 0;
 
@@ -388,6 +388,36 @@ namespace ImageComputeUtils
 			Dest[ElemIndex] = Src[ElemIndex*4 + 3];
 		}
 	}
+
+	void Vec4SwizzleWWWWAndConvertToVec3_U8(uint8* Dest, const uint8* Src, int32 NumElems)
+	{
+		int32 ElemIndex = 0;
+
+#if UE_MUTABLE_IMAGE_COMPUTE_UTILS_USE_VECTOR_IMPL
+		FConvertDescriptor ConvDesc
+		{
+			.SrcBytesPerIter = 16,	
+			.DstBytesPerIter = 12,
+
+			.Shuffle = MakeShuffle_Int8x16(3,3,3, 7,7,7, 11,11,11, 15,15,15),
+		};
+
+		constexpr int32 ElemsPerIter = 4;
+
+		int32 NumIters = FMath::Max<int32>(0, NumElems/ElemsPerIter - 1); 
+		VecConvertImpl(Dest, Src, NumIters, ConvDesc);
+
+		ElemIndex = NumIters*ElemsPerIter;
+#endif
+
+		for (; ElemIndex < NumElems; ++ElemIndex)
+		{
+			Dest[ElemIndex*3 + 0] = Src[ElemIndex*4 + 3];
+			Dest[ElemIndex*3 + 1] = Src[ElemIndex*4 + 3];
+			Dest[ElemIndex*3 + 2] = Src[ElemIndex*4 + 3];
+		}
+	}
+
 
 	void Vec4SwizzleXXXX_U8(uint8* Dest, const uint8* Src, int32 NumElems)
 	{
@@ -473,15 +503,10 @@ namespace ImageComputeUtils
 
 		for (; ElemIndex < NumElems; ++ElemIndex)
 		{
-			Dest[ElemIndex*4 + 0] = A[ElemIndex*4 + 0] & Mask.X;
-			Dest[ElemIndex*4 + 1] = A[ElemIndex*4 + 1] & Mask.Y;
-			Dest[ElemIndex*4 + 2] = A[ElemIndex*4 + 2] & Mask.Z;
-			Dest[ElemIndex*4 + 3] = A[ElemIndex*4 + 3] & Mask.W;
-			
-			Dest[ElemIndex*4 + 0] |= B[ElemIndex*4 + 0] & ~Mask.X;
-			Dest[ElemIndex*4 + 1] |= B[ElemIndex*4 + 1] & ~Mask.Y;
-			Dest[ElemIndex*4 + 2] |= B[ElemIndex*4 + 2] & ~Mask.Z;
-			Dest[ElemIndex*4 + 3] |= B[ElemIndex*4 + 3] & ~Mask.W;
+			Dest[ElemIndex*4 + 0] = (A[ElemIndex*4 + 0] & Mask.X) | (B[ElemIndex*4 + 0] & ~Mask.X);
+			Dest[ElemIndex*4 + 1] = (A[ElemIndex*4 + 1] & Mask.Y) | (B[ElemIndex*4 + 1] & ~Mask.Y);
+			Dest[ElemIndex*4 + 2] = (A[ElemIndex*4 + 2] & Mask.Z) | (B[ElemIndex*4 + 2] & ~Mask.Z);
+			Dest[ElemIndex*4 + 3] = (A[ElemIndex*4 + 3] & Mask.W) | (B[ElemIndex*4 + 3] & ~Mask.W);
 		}
 	}
 

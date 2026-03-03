@@ -39,13 +39,21 @@ void ImageLayerBlend(
 		FImage* Dest, const FImage* Base, const FImage* Blend, const FImage* Mask, 
 		FBlendFuncType* ColorBlendFunc, FBlendFuncType* AlphaBlendFunc,
 		int32 LODBegin, int32 LODEnd, 
-		bool bApplyColorBlendToAlpha, bool bUseMaskFromBlendAlpha, bool bUseBlendSourceFromBlendAlpha, uint8 BlendAlphaSourceChannel);
+		bool bApplyColorBlendToAlpha, 
+		bool bUseMaskFromBlendAlpha, 
+		bool bUseBaseSourceFromBaseAlpha, 
+		bool bUseBlendSourceFromBlendAlpha, 
+		uint8 BlendAlphaSourceChannel);
 
 void ImageLayerBlendConstant(
 		FImage* Dest, const FImage* Base, const FImage* Mask, const FVector4f& Constant, 
 		FBlendFuncType* ColorBlendFunc, FBlendFuncType* AlphaBlendFunc,
 		int32 LODBegin, int32 LODEnd, 
-		bool bApplyColorBlendToAlpha, bool bUseMaskFromBlendAlpha, bool bUseBlendSourceFromBlendAlpha, uint8 BlendAlphaSourceChannel);
+		bool bApplyColorBlendToAlpha, 
+		bool bUseMaskFromBlendAlpha, 
+		bool bUseBaseSourceFromBaseAlpha, 
+		bool bUseBlendSourceFromBlendAlpha, 
+		uint8 BlendAlphaSourceChannel);
 
 void ImageLayerCombine(
 		FImage* Dest, const FImage* Base, const FImage* Blend, const FImage* Mask,

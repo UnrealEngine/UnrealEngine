@@ -22,10 +22,11 @@ namespace ImageComputeUtils
 	void Vec4SelectZ_U8(uint8* Dest, const uint8* A, const uint8* B, int32 NumElems);
 	void Vec4SelectW_U8(uint8* Dest, const uint8* A, const uint8* B, int32 NumElems);
 	
-	void Vec4SwizzleWZYXAndConvertToVec1_U8(uint8* Dest, const uint8* Src, int32 NumElems);
-	void Vec4SwizzleZYXW_U8(uint8* Dest, const uint8* Src, int32 NumElems);
+	void Vec4SwizzleWWWWAndConvertToVec1_U8(uint8* Dest, const uint8* Src, int32 NumElems);
+	void Vec4SwizzleWWWWAndConvertToVec3_U8(uint8* Dest, const uint8* Src, int32 NumElems);
 	void Vec4SwizzleXXXX_U8(uint8* Dest, const uint8* Src, int32 NumElems);
 	void Vec4SwizzleWWWW_U8(uint8* Dest, const uint8* Src, int32 NumElems);
+	void Vec4SwizzleZYXW_U8(uint8* Dest, const uint8* Src, int32 NumElems);
 
 	void Vec4Fill_U8(uint8* Dest, FColor Value, int32 NumElems);
 	void Vec3Fill_U8(uint8* Dest, FColor Value, int32 NumElems);	

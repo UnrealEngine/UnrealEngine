@@ -3503,7 +3503,8 @@ namespace UE::Mutable::Private
 						const int32 LODBegin = 0;
 						const int32 LODEnd   = bBlendOnlyOneMip ? 1 : Base->GetLODCount();
 
-						bool bUseBlendSourceFromBlendAlpha = false; // (Args.flags& OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
+						bool bUseBaseSourceFromBaseAlpha = false;   //(Args.flags & OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA) != 0;
+						bool bUseBlendSourceFromBlendAlpha = false; //(Args.flags & OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
 					
 						if (EBlendType(Args.blendType) != EBlendType::BT_NORMAL_COMBINE)
 						{
@@ -3523,7 +3524,11 @@ namespace UE::Mutable::Private
 									Base.Get(), Base.Get(), Blended.Get(), Mask.Get(), 
 									ColorBlendFunc, AlphaBlendFunc, 
 									LODBegin, LODEnd, 
-									bApplyColorBlendToAlpha, bUseMaskFromBlendAlpha, bUseBlendSourceFromBlendAlpha, BlendAlphaSourceChannel);
+									bApplyColorBlendToAlpha, 
+									bUseMaskFromBlendAlpha, 
+									bUseBaseSourceFromBaseAlpha,
+									bUseBlendSourceFromBlendAlpha, 
+									BlendAlphaSourceChannel);
 						}
 						else
 						{

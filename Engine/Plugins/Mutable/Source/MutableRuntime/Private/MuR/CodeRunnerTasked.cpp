@@ -634,6 +634,7 @@ namespace UE::Mutable::Private
 		if (EBlendType(Args.blendType) != EBlendType::BT_NORMAL_COMBINE)
 		{
 			bool bApplyColorBlendToAlpha       = (Args.flags & OP::ImageLayerArgs::F_APPLY_TO_ALPHA        ) != 0;
+			bool bUseBaseSourceFromBaseAlpha   = (Args.flags & OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA   ) != 0;
 			bool bUseBlendSourceFromBlendAlpha = (Args.flags & OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
 			bool bUseMaskFromBlendAlpha        = (Args.flags & OP::ImageLayerArgs::F_USE_MASK_FROM_BLENDED ) != 0;
 
@@ -649,7 +650,11 @@ namespace UE::Mutable::Private
 					Result.Get(), Result.Get(), Blended.Get(), Mask.Get(), 
 					ColorBlendFunc, AlphaBlendFunc, 
 					LODBegin, LODEnd, 
-					bApplyColorBlendToAlpha, bUseMaskFromBlendAlpha, bUseBlendSourceFromBlendAlpha, Args.BlendAlphaSourceChannel);
+					bApplyColorBlendToAlpha, 
+					bUseMaskFromBlendAlpha,
+					bUseBaseSourceFromBaseAlpha,
+					bUseBlendSourceFromBlendAlpha, 
+					Args.BlendAlphaSourceChannel);
 		}
 		else
 		{
@@ -822,7 +827,10 @@ namespace UE::Mutable::Private
 			FBlendFuncType* ColorBlendFunc = SelectBlendFunc(EBlendType(Args.blendType));
 			FBlendFuncType* AlphaBlendFunc = ColorBlendFunc;
 			
-			bool bApplyColorBlendToAlpha = (Args.flags & OP::ImageLayerArgs::F_APPLY_TO_ALPHA) != 0;
+			bool bApplyColorBlendToAlpha       = (Args.flags & OP::ImageLayerArgs::F_APPLY_TO_ALPHA        ) != 0;
+			bool bUseBaseSourceFromBaseAlpha   = (Args.flags & OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA   ) != 0;
+			bool bUseBlendSourceFromBlendAlpha = (Args.flags & OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
+			bool bUseMaskFromBlendAlpha = false; 
 
 			if (!bApplyColorBlendToAlpha)
 			{
@@ -833,7 +841,11 @@ namespace UE::Mutable::Private
 					Result.Get(), Result.Get(), Mask.Get(), Color, 
 					ColorBlendFunc, AlphaBlendFunc, 
 					LODBegin, LODEnd, 
-					bApplyColorBlendToAlpha, false, false, Args.BlendAlphaSourceChannel);
+					bApplyColorBlendToAlpha, 
+					bUseMaskFromBlendAlpha, 
+					bUseBaseSourceFromBaseAlpha, 
+					bUseBlendSourceFromBlendAlpha,
+					Args.BlendAlphaSourceChannel);
 		}
 		else
 		{
