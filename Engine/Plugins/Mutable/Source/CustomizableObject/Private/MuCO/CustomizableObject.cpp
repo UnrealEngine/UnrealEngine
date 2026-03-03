@@ -1924,8 +1924,11 @@ void FSkeletonCache::Clear()
 	MergedSkeletons.Empty();
 }
 
+
 UTexture2D* FTextureCache::Get(const FId& Key)
 {
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+	
 	const TWeakObjectPtr<UTexture2D>* Result = GeneratedTextures.Find(Key);
 	return Result ? Result->Get() : nullptr;
 }
@@ -1938,14 +1941,18 @@ void FTextureCache::Add(const FId& Key, UTexture2D* Value)
 		return;
 	}
 
-	GeneratedTextures.Add(Key, Value);
-
-	// Remove invalid SkeletalMeshes from the cache.
-	for (auto SkeletonIterator = GeneratedTextures.CreateIterator(); SkeletonIterator; ++SkeletonIterator)
 	{
-		if (SkeletonIterator.Value().IsStale())
+		UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+		
+		GeneratedTextures.Add(Key, Value);
+
+		// Remove invalid SkeletalMeshes from the cache.
+		for (auto SkeletonIterator = GeneratedTextures.CreateIterator(); SkeletonIterator; ++SkeletonIterator)
 		{
-			SkeletonIterator.RemoveCurrent();
+			if (SkeletonIterator.Value().IsStale())
+			{
+				SkeletonIterator.RemoveCurrent();
+			}
 		}
 	}
 }
@@ -1953,6 +1960,8 @@ void FTextureCache::Add(const FId& Key, UTexture2D* Value)
 
 void FTextureCache::Remove(const UTexture2D& Value)
 {
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+	
 	for (auto It = GeneratedTextures.CreateIterator(); It; ++It)
 	{
 		if (It->Value.Get() == &Value)
@@ -1966,6 +1975,8 @@ void FTextureCache::Remove(const UTexture2D& Value)
 
 void FTextureCache::Clear()
 {
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+	
 	GeneratedTextures.Empty();
 }
 

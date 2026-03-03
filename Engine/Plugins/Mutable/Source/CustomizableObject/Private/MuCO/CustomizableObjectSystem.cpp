@@ -2375,12 +2375,35 @@ namespace impl
 			}
 			else
 			{
-				const bool bCached = RequestedGetImages->Contains(Image->ImageID) || // See if it is cached from this same instance (can happen with LODs)
-					OperationData->CachedTextures.Contains(Image->ImageID); // See if it is cached from another instance
-			
-				if (bCached)
+				// Access the CO TextureCache and try to grab the texture from there if found.
+				if (OperationData->bUseCaches)
 				{
-					UE_LOG(LogMutable, VeryVerbose, TEXT("Texture resource with id [%s] is cached."), *Image->ImageID.ToString());
+					TStrongObjectPtr<const UTexture> StrongCachedTexture = nullptr;
+					
+					FTextureCache& TextureCache = OperationData->Object->GetPrivate()->TextureCache;
+					const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->MipsToSkip, OperationData->bBake);
+					if (const UTexture2D* CachedTexture = TextureCache.Get(TextureCacheKey))
+					{
+						FGCScopeTryGuard Guard;
+						if (Guard.LockSucceeded())
+						{
+							StrongCachedTexture = TStrongObjectPtr(CachedTexture);
+						}
+					}
+					
+					if (StrongCachedTexture)
+					{
+						UE_LOG(LogMutable, VeryVerbose, TEXT("Texture resource with id [%s] is cached."), *Image->ImageID.ToString());
+						
+						OperationData->Objects.Add(StrongCachedTexture);
+						
+						continue;
+					}
+				}
+				
+				// Check if we have already found this ImageID during the runtime of this method
+				if (RequestedGetImages->Contains(Image->ImageID))
+				{
 					continue;
 				}
 
@@ -2697,21 +2720,6 @@ namespace impl
 		}
 
 		UCustomizableInstancePrivate* ObjectInstancePrivateData = ObjectInstance->GetPrivate();
-		
-		if (OperationData->bUseCaches)
-		{
-			FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
-		
-			for (const TSharedRef<FInstanceUpdateData::FImage>& Image : OperationData->InstanceUpdateData.Images)
-			{
-				const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->MipsToSkip, OperationData->bBake);
-				if (const UTexture2D* Texture = TextureCache.Get(TextureCacheKey))
-				{
-					OperationData->Objects.Add(TStrongObjectPtr(Texture));
-					OperationData->CachedTextures.Add(Image->ImageID);
-				}
-			}
-		}
 
 		// Any external texture that may be needed for this update will be requested from Mutable Core's GetImage
 		// which will safely access the GlobalExternalImages map, and then just get the cached image or issue a disk read

@@ -169,6 +169,8 @@ public:
 		friend uint32 GetTypeHash(const FId& Key);
 	};
 
+	UE::FMutex Lock;
+	
 	UTexture2D* Get(const FId& Key);
 	
 	void Add(const FId& Key, UTexture2D* Value);

@@ -427,7 +427,6 @@ public:
 	// between AdditionalAssetsAsyncLoaded() and their setting into the generated materials in BuildResources()
 	TArray<TStrongObjectPtr<const UTexture>> LoadedPassThroughTexturesPendingSetMaterial;
 	
-	TArray<UE::Mutable::Private::FImageId> CachedTextures;
 
 	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData>> ExtensionData;
 	
