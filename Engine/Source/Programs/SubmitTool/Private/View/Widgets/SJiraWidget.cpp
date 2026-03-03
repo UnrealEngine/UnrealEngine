@@ -87,7 +87,7 @@ void SJiraWidget::Open(const FTag* InTargetTag)
 			.MinWidth(850)
 			.MinHeight(400);
 
-		ParentWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([this](const TSharedRef<SWindow>& Window) { if(ModelInterface != nullptr) { ModelInterface->ValidateCLDescription(); } Window->HideWindow(); }));
+		ParentWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([this](const TSharedRef<SWindow>& Window) { Window->HideWindow(); }));
 		FSlateApplication::Get().AddWindowAsNativeChild(ParentWindow.ToSharedRef(), MainWindow.ToSharedRef(), false);
 
 		FDeprecateSlateVector2D NewPosition = MainWindow->GetPositionInScreen();
@@ -503,6 +503,7 @@ void SJiraWidget::ProcessIssueSelected(TSharedPtr<FJiraIssue> InIssue)
 		}
 
 		ModelInterface->SetTagValues(*TargetTag, CurrentValues);
+		ModelInterface->ValidateCLDescription();
 	}
 }
 

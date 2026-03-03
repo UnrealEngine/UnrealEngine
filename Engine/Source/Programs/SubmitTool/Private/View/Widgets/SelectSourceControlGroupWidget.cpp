@@ -96,7 +96,7 @@ FReply SSelectSourceControlGroupWidget::OpenDialog()
 				]
 		];
 
-	DialogWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([this](const TSharedRef<SWindow>& Window) { if(ModelInterface != nullptr) { ModelInterface->ValidateCLDescription(); } Window->HideWindow(); }));
+	DialogWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([this](const TSharedRef<SWindow>& Window) { Window->HideWindow(); }));
 
 	TSharedRef<SHorizontalBox> SearchBox = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -364,6 +364,7 @@ void SSelectSourceControlGroupWidget::ProcessGroupSelected(TSharedPtr<FString> I
 	}
 
 	ModelInterface->SetTagValues(*TargetTag, CurrentValues);
+	ModelInterface->ValidateCLDescription();
 
 	ModelInterface->AddRecentGroup(InGroup);
 
