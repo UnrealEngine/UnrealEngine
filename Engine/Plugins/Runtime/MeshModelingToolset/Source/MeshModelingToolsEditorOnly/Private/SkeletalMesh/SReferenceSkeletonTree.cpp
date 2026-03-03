@@ -315,6 +315,7 @@ SReferenceSkeletonTree::~SReferenceSkeletonTree()
 
 void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 {
+	checkf(InArgs._Modifier.IsValid(), TEXT("Modifier is a required argument for SReferenceSkeletonTree"));
 	Modifier = InArgs._Modifier;
 	bIsReadOnly = Modifier->IsReadOnly();
 
@@ -653,12 +654,10 @@ void SReferenceSkeletonTree::HandleCopyBones() const
 	TArray<FName> SelectedBones;
 	GetSelectedBoneNames(SelectedBones);
 
-	if (SelectedBones.IsEmpty())
+	if (!SelectedBones.IsEmpty())
 	{
-		return;
+		SkeletonClipboard::CopyBonesToClipboard(*Modifier.Get(), SelectedBones);
 	}
-
-	SkeletonClipboard::CopyToClipboard(*Modifier.Get(), SelectedBones);
 }
 
 bool SReferenceSkeletonTree::CanCopyBones() const
@@ -685,7 +684,7 @@ void SReferenceSkeletonTree::HandlePasteBones(const bool bUsingGlobalTransforms)
 
 	BeginChange();
 	
-	const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), DefaultParent, bUsingGlobalTransforms);
+	const TArray<FName> NewBones = SkeletonClipboard::PasteBonesFromClipboard(*Modifier.Get(), DefaultParent, bUsingGlobalTransforms);
 	if (NewBones.IsEmpty())
 	{
 		CancelChange();
@@ -713,7 +712,7 @@ bool SReferenceSkeletonTree::CanPasteBones() const
 		return false;
 	}
 	
-	return Modifier.IsValid() && SkeletonClipboard::IsClipboardValid();
+	return Modifier.IsValid() && SkeletonClipboard::IsBoneClipboardValid();
 }
 
 void SReferenceSkeletonTree::HandleDuplicateBones()
@@ -729,7 +728,7 @@ void SReferenceSkeletonTree::HandleDuplicateBones()
 	GetSelectedBoneNames(SelectedBones);
 	
 	constexpr bool bUsingGlobalTransforms = false;
-	const TArray<FName> NewBones = SkeletonClipboard::ClipboardDuplicate(*Modifier.Get(), SelectedBones);
+	const TArray<FName> NewBones = SkeletonClipboard::ClipboardDuplicateBones(*Modifier.Get(), SelectedBones);
 	if (NewBones.IsEmpty())
 	{
 		CancelChange();

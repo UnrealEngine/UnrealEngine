@@ -216,7 +216,7 @@ public:
 		{}
 		SLATE_ARGUMENT(TWeakObjectPtr<USkeletonModifier>, Modifier)
 		SLATE_ARGUMENT(FRefSkeletonTreeDelegates, Delegates)
-		SLATE_ARGUMENT(bool, bIsReadOnly)
+		SLATE_ARGUMENT_DEPRECATED(bool, bIsReadOnly, 5.8, "This argument did not provide functionality and is now deprecated")
 	SLATE_END_ARGS()
 
 	UE_API SReferenceSkeletonTree();
