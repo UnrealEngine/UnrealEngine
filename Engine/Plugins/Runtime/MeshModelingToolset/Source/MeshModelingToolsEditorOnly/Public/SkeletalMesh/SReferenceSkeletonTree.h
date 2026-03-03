@@ -22,6 +22,7 @@ class SInlineEditableTextBlock;
 
 namespace ReferenceSkeletonTreeLocals
 {
+class SReferenceSkeletonTreeView;
 
 class FSkeletonModifierChange : public FCommandChange
 {
@@ -194,8 +195,6 @@ private:
 	bool bIsReadOnly = false;
 };
 
-typedef STreeView< TSharedPtr<FBoneElement> > SRefSkeletonTreeView;
-
 class SReferenceSkeletonTree;
 
 class FReferenceSkeletonWidgetNotifier: public ISkeletalMeshNotifier
@@ -210,6 +209,8 @@ private:
 
 class SReferenceSkeletonTree : public SCompoundWidget, public FEditorUndoClient
 {
+	using SReferenceSkeletonTreeView = ReferenceSkeletonTreeLocals::SReferenceSkeletonTreeView;
+	
 public:
 	SLATE_BEGIN_ARGS(SReferenceSkeletonTree)
 		: _bIsReadOnly(false)
@@ -304,7 +305,7 @@ private:
 	TSharedPtr<FUICommandList> CommandList;
 	
 	// Tree view
-	TSharedPtr<SRefSkeletonTreeView> TreeView;
+	TSharedPtr<SReferenceSkeletonTreeView> TreeView;
 	TArray<TSharedPtr<FBoneElement>> RootElements;
 	TArray<TSharedPtr<FBoneElement>> AllElements;
 

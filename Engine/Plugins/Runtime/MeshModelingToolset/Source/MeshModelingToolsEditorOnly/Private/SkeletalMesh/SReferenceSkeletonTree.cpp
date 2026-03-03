@@ -14,6 +14,7 @@
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Editor.h"
+#include "Algo/RemoveIf.h"
 
 #include "Misc/ITransaction.h"
 
@@ -48,6 +49,42 @@ void FSkeletonModifierChange::Revert(UObject* Object)
 	Modifier->ExternalUpdate(PreChangeSkeleton, PreBoneTracker);
 }
 
+/** The actual tree view for this widget */
+class SReferenceSkeletonTreeView 
+	: public STreeView<TSharedPtr<FBoneElement>>
+{
+public:
+	/** Stores sparse item infos */
+	void StoreSparseItemInfos()
+	{
+		LastSparseItemInfos = STreeView<TSharedPtr<FBoneElement>>::SparseItemInfos;
+	}
+	
+	/** Restores sparse item infos from last known infos */
+	void RestoreSparseItemInfos(const TArray<TSharedPtr<FBoneElement>> TreeItems)
+	{
+		for (const auto& [TreeItem, SparseInfo] : LastSparseItemInfos)
+		{
+			const TSharedPtr<FBoneElement>* TreeItemPtr = TreeItems.FindByPredicate(
+				[&TreeItem](const TSharedPtr<FBoneElement>& OtherTreeItem)
+				{
+					return TreeItem->BoneName == OtherTreeItem->BoneName;
+				});
+		}
+		
+		for (auto It = LastSparseItemInfos.CreateIterator(); It; ++It)
+		{
+			if (!TreeItems.Contains(It->Key))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	
+private:
+	/** Holds the last known sparse item infos */
+	STreeView<TSharedPtr<FBoneElement>>::TSparseItemMap LastSparseItemInfos;
+};
 }
 
 FBoneElement::FBoneElement(const FName& InBoneName, TWeakObjectPtr<USkeletonModifier> InModifier)
@@ -375,7 +412,7 @@ void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 				.Padding(2.0f)
 				.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
 				[
-					SAssignNew(TreeView, SRefSkeletonTreeView)
+					SAssignNew(TreeView, SReferenceSkeletonTreeView)
 					.TreeItemsSource(&RootElements)
 					.SelectionMode(ESelectionMode::Multi)
 					.AllowInvisibleItemSelection(true)
@@ -974,6 +1011,8 @@ void SReferenceSkeletonTree::RefreshTreeView(bool IsInitialSetup /*=false*/)
 		return;
 	}
 	
+	TreeView->StoreSparseItemInfos();
+	
 	const FReferenceSkeleton& RefSkeleton = Modifier->GetReferenceSkeleton();
 	const TArray<FMeshBoneInfo>& BoneInfos = RefSkeleton.GetRawRefBoneInfo();
 	
@@ -1092,6 +1131,8 @@ void SReferenceSkeletonTree::RefreshTreeView(bool IsInitialSetup /*=false*/)
 	}
 	
 	TreeView->RequestTreeRefresh();
+	
+	TreeView->RestoreSparseItemInfos(AllElements);
 }
 
 void SReferenceSkeletonTree::HandleGetChildrenForTree(

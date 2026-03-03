@@ -84,6 +84,7 @@ template <typename ItemType>
 class SSkeletonTreeView : public STreeView<ItemType>
 {
 public:
+
 	bool Private_CanItemBeSelected(ItemType InItem) const
 	{
 		return !(InItem->GetFilterResult() == ESkeletonTreeFilterResult::ShownDescendant && GetMutableDefault<UPersonaOptions>()->bHideParentsWhenFiltering);
@@ -114,7 +115,7 @@ public:
 			Swap( RangeStartIndex, RangeEndIndex );
 		}
 
-		for( int32 ItemIndex = RangeStartIndex; ItemIndex <= RangeEndIndex; ++ItemIndex )
+		for( int32 ItemIndex = RangeStartIndex; ItemIndex < RangeEndIndex; ++ItemIndex )
 		{
 			// check if this item can actually be selected
 			if(Private_CanItemBeSelected(ItemsSourceRef[ItemIndex]))
@@ -149,6 +150,36 @@ public:
 			}
 		}
 	}
+
+	/** Stores sparse item infos */
+	void StoreSparseItemInfos()
+	{
+		CachedSparseItemInfos = STreeView<ItemType>::SparseItemInfos;
+	}
+	
+	/** Restores sparse item infos from last known infos */
+	void RestoreSparseItemInfos(const TArray<TSharedPtr<ISkeletonTreeItem>> TreeItems)
+	{
+		STreeView<ItemType>::SparseItemInfos.Reset();
+		
+		for (const auto& [TreeItem, SparseItemInfo] : CachedSparseItemInfos)
+		{
+			const TSharedPtr<ISkeletonTreeItem>* TreeItemPtr = TreeItems.FindByPredicate(
+				[&TreeItem](const TSharedPtr<ISkeletonTreeItem>& OtherTreeItem)
+				{
+					return TreeItem->GetRowItemName() == OtherTreeItem->GetRowItemName();
+				});
+				
+			if (TreeItemPtr)
+			{
+				STreeView<ItemType>::SparseItemInfos.Add(*TreeItemPtr, SparseItemInfo);
+			}
+		}
+	}
+	
+private:
+	/** Holds the last known sparse item infos */
+	STreeView<ItemType>::TSparseItemMap CachedSparseItemInfos;
 };
 
 void SSkeletonTree::Construct(const FArguments& InArgs, const TSharedRef<FEditableSkeleton>& InEditableSkeleton, const FSkeletonTreeArgs& InSkeletonTreeArgs)
@@ -701,6 +732,8 @@ void SSkeletonTree::CreateTreeColumns()
 
 void SSkeletonTree::CreateFromSkeleton()
 {	
+	SkeletonTreeView->StoreSparseItemInfos();
+
 	// save selected items
 	FScopedSavedSelection ScopedSelection(SharedThis(this));
 
@@ -711,6 +744,8 @@ void SSkeletonTree::CreateFromSkeleton()
 	FSkeletonTreeBuilderOutput Output(Items, LinearItems);
 	Builder->Build(Output);
 	ApplyFilter();
+	
+	SkeletonTreeView->RestoreSparseItemInfos(LinearItems);
 }
 
 void SSkeletonTree::ApplyFilter()
@@ -1942,6 +1977,11 @@ void SSkeletonTree::DeselectAll()
 		TGuardValue<bool> RecursionGuard(bSelecting, true);
 		SkeletonTreeView->ClearSelection();
 	}
+}
+
+TArray<TSharedPtr<ISkeletonTreeItem>> SSkeletonTree::GetSelectedItems() const 
+{ 
+	return SkeletonTreeView->GetSelectedItems(); 
 }
 
 void SSkeletonTree::NotifyUser( FNotificationInfo& NotificationInfo )
