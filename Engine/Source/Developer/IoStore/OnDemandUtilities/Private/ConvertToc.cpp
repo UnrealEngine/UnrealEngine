@@ -161,7 +161,8 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 	using namespace UE::IoStore::Serialization::V1;
 	using FChunkEntry = UE::IoStore::Serialization::V1::FOnDemandChunkEntry;
 
-	GPrintLogCategory = GPrintLogVerbosity = false;
+	GPrintLogCategory = false;
+	GPrintLogVerbosity = false;
 	GPrintLogTimes = ELogTimes::None;
 
 	FString FilePath = FString(Context.Get<FStringView>(TEXT("-Path")));

@@ -14,7 +14,8 @@ namespace UE::IoStore::Tool
 ////////////////////////////////////////////////////////////////////////////////
 static int32 ResaveTocEntry(const FContext& Context)
 {
-	GPrintLogCategory = GPrintLogVerbosity = false;
+	GPrintLogCategory = false;
+	GPrintLogVerbosity = false;
 	GPrintLogTimes = ELogTimes::None;
 
 	IFileManager& Ifm = IFileManager::Get();

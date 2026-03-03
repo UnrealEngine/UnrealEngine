@@ -907,7 +907,8 @@ static TArray<FString> GlobContainers(const FContext& Context)
 ////////////////////////////////////////////////////////////////////////////////
 static int32 BuildGraphCommandEntry(const FContext& Context)
 {
-	GPrintLogCategory = GPrintLogVerbosity = false;
+	GPrintLogCategory = false;
+	GPrintLogVerbosity = false;
 	GPrintLogTimes = ELogTimes::None;
 
 	TArray<FString> Containers	= GraphTool::GlobContainers(Context);
@@ -943,7 +944,8 @@ static int32 BuildGraphCommandEntry(const FContext& Context)
 ////////////////////////////////////////////////////////////////////////////////
 static int32 QueryGraphCommandEntry(const FContext& Context)
 {
-	GPrintLogCategory = GPrintLogVerbosity = false;
+	GPrintLogCategory = false;
+	GPrintLogVerbosity = false;
 	GPrintLogTimes = ELogTimes::None;
 
 	FString			GraphFilename = FString(Context.Get<FStringView>(TEXT("Graph")));
