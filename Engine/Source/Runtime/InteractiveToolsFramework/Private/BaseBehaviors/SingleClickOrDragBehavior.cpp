@@ -2,6 +2,8 @@
 
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 
+#include "InputBehaviorBindingComplexity.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SingleClickOrDragBehavior)
 
 
@@ -20,6 +22,17 @@ void USingleClickOrDragInputBehavior::SetDragTarget(IClickDragBehaviorTarget* Dr
 	}
 }
 
+FInputCapturePriority USingleClickOrDragInputBehavior::GetPriority()
+{
+	const FInputCapturePriority BasePriority = Super::GetPriority();
+	
+	if (UE::ITF::Private::UseInputBindingComplexity())
+	{
+		return BasePriority.ApplyBindingComplexity(Modifiers.GetActiveModifierCount());
+	}
+	
+	return BasePriority;
+}
 
 FInputCaptureRequest USingleClickOrDragInputBehavior::WantsCapture(const FInputDeviceState& Input)
 {
@@ -29,6 +42,7 @@ FInputCaptureRequest USingleClickOrDragInputBehavior::WantsCapture(const FInputD
 		FInputRayHit ClickHitResult = (ClickTarget) ? ClickTarget->IsHitByClick(GetDeviceRay(Input)) : FInputRayHit();
 		if (ClickHitResult.bHit)
 		{
+			Modifiers.CacheModifierState(Input);
 			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, ClickHitResult.HitDepth);
 		}
 		else if (bBeginDragIfClickTargetNotHit)
@@ -36,6 +50,7 @@ FInputCaptureRequest USingleClickOrDragInputBehavior::WantsCapture(const FInputD
 			FInputRayHit DragHitResult = DragTarget->CanBeginClickDragSequence(GetDeviceRay(Input));
 			if (DragHitResult.bHit)
 			{
+				Modifiers.CacheModifierState(Input);
 				bImmediatelyBeginDragInBeginCapture = true;
 				return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, DragHitResult.HitDepth);
 			}
@@ -43,7 +58,6 @@ FInputCaptureRequest USingleClickOrDragInputBehavior::WantsCapture(const FInputD
 	}
 	return FInputCaptureRequest::Ignore();
 }
-
 
 FInputCaptureUpdate USingleClickOrDragInputBehavior::BeginCapture(const FInputDeviceState& Input, EInputCaptureSide eSide)
 {

@@ -40,21 +40,21 @@ static constexpr int VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY = FInputCapturePrior
  *		- An unmodified drag loses to a click until it is confirmed.
  *		- A modified, unconfirmed drag can beat an unmodified click.
  *
+ * Offsetting clicks by 1/3rd and unconfirmed drags by another 1/3rd from that allows this:
+ *
  *     |--   Tool
  *      |--  Click
  *   |--|--  Modified Click
  *       |-- Drag (unconfirmed)
  *    |--|-- Drag confirmed (or modified unconfirmed drag)
  * |--|--|-- Modified drag confirmed
- *
- * BINDING_COMPLEXITY_PRIORITY_STEP can be increased to give more wiggle room.
- * Making it cleanly divisible by 3 gives wiggle room within configurations.  
  */
-static constexpr int BINDING_COMPLEXITY_PRIORITY_THIRD_STEP = 3;
-static constexpr int BINDING_COMPLEXITY_PRIORITY_STEP = BINDING_COMPLEXITY_PRIORITY_THIRD_STEP * 3;
-static constexpr int CLICK_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + BINDING_COMPLEXITY_PRIORITY_STEP + BINDING_COMPLEXITY_PRIORITY_THIRD_STEP;
-static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + BINDING_COMPLEXITY_PRIORITY_STEP + BINDING_COMPLEXITY_PRIORITY_THIRD_STEP * 2;
-static constexpr int DRAG_CONFIRMED_PRIORITY = DRAG_PRIORITY - BINDING_COMPLEXITY_PRIORITY_STEP;
+static constexpr int VIEWPORT_INTERACTION_PARTIAL_STEP = static_cast<int>(FInputCapturePriority::BINDING_COMPLEXITY_PRIORITY_STEP * (1.f/3.f));
+static_assert(VIEWPORT_INTERACTION_PARTIAL_STEP >= 1);
+
+static constexpr int CLICK_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + FInputCapturePriority::BINDING_COMPLEXITY_PRIORITY_STEP + VIEWPORT_INTERACTION_PARTIAL_STEP;
+static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + FInputCapturePriority::BINDING_COMPLEXITY_PRIORITY_STEP + VIEWPORT_INTERACTION_PARTIAL_STEP * 2;
+static constexpr int DRAG_CONFIRMED_PRIORITY = DRAG_PRIORITY - FInputCapturePriority::BINDING_COMPLEXITY_PRIORITY_STEP;
 
 /**
  * Possible types of Viewport Interactions.

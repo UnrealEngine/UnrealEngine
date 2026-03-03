@@ -262,5 +262,5 @@ TOptional<FInputCapturePriority> UViewportClickDragBehavior::GetCapturePriority(
 		return TOptional<FInputCapturePriority>();
 	}
 	
-	return BasePriority.MakeHigher(Complexity * UE::Editor::ViewportInteractions::BINDING_COMPLEXITY_PRIORITY_STEP);
+	return BasePriority.MakeHigher(Complexity * FInputCapturePriority::BINDING_COMPLEXITY_PRIORITY_STEP);
 }

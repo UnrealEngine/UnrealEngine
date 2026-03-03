@@ -68,7 +68,8 @@ public:
 
 
 	// UInputBehavior implementation
-
+	
+	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCapturePriority GetPriority() override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& Input) override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate BeginCapture(const FInputDeviceState& Input, EInputCaptureSide eSide) override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& Input, const FInputCaptureData& Data) override;

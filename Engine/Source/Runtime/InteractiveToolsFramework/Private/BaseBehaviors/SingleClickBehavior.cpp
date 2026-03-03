@@ -2,6 +2,8 @@
 
 #include "BaseBehaviors/SingleClickBehavior.h"
 
+#include "InputBehaviorBindingComplexity.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SingleClickBehavior)
 
 
@@ -18,6 +20,19 @@ void USingleClickInputBehavior::Initialize(IClickBehaviorTarget* TargetIn)
 }
 
 
+FInputCapturePriority USingleClickInputBehavior::GetPriority()
+{
+	const FInputCapturePriority BasePriority = Super::GetPriority();
+	
+	if (UE::ITF::Private::UseInputBindingComplexity())
+	{
+		return BasePriority.ApplyBindingComplexity(Modifiers.GetActiveModifierCount());
+	}
+	
+	return BasePriority;
+}
+
+
 FInputCaptureRequest USingleClickInputBehavior::WantsCapture(const FInputDeviceState& Input)
 {
 	if (IsPressed(Input) && (ModifierCheckFunc == nullptr || ModifierCheckFunc(Input)) )
@@ -25,6 +40,7 @@ FInputCaptureRequest USingleClickInputBehavior::WantsCapture(const FInputDeviceS
 		FInputRayHit HitResult = Target->IsHitByClick(GetDeviceRay(Input));
 		if (HitResult.bHit)
 		{
+			Modifiers.CacheModifierState(Input);
 			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, HitResult.HitDepth);
 		}
 	}

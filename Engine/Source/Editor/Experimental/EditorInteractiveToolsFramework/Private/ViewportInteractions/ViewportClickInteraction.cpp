@@ -17,7 +17,8 @@ void UViewportClickInteraction::Initialize(UViewportInteractionsBehaviorSource* 
 
 void UViewportClickInteraction::BuildBehaviors()
 {
-	UViewportClickBehavior* ClickBehavior = NewObject<UViewportClickBehavior>();
+	const FName UniqueName = MakeUniqueObjectName(GetTransientPackageAsObject(), UViewportClickBehavior::StaticClass(), *FString::Printf(TEXT("%s_Behavior"), *GetClass()->GetName()));
+	UViewportClickBehavior* ClickBehavior = NewObject<UViewportClickBehavior>(GetTransientPackageAsObject(), UniqueName);
 	ClickBehavior->Initialize(this);
 	
 	ClickBehavior->SetAllowsCaptureStealing(true);

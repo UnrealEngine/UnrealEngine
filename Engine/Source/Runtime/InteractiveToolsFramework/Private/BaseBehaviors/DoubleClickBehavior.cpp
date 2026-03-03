@@ -18,6 +18,7 @@ FInputCaptureRequest UDoubleClickInputBehavior::WantsCapture(const FInputDeviceS
 		FInputRayHit HitResult = Target->IsHitByClick(GetDeviceRay(Input));
 		if (HitResult.bHit)
 		{
+			Modifiers.CacheModifierState(Input);
 			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, HitResult.HitDepth);
 		}
 	}

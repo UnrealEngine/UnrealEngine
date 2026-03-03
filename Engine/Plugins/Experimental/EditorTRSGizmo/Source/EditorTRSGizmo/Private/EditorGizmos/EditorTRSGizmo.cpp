@@ -4729,7 +4729,7 @@ FInputRayHit UEditorTRSGizmo::CanBeginSingleClickAndDragSequence(const FInputDev
 		if (HitPart == ETransformGizmoPartIdentifier::RotateArcball)
 		{
 			using namespace UE::Editor::ViewportInteractions;
-			ClickAndDragBehavior->SetPendingDragPriority(FInputCapturePriority(DRAG_PRIORITY - BINDING_COMPLEXITY_PRIORITY_STEP));
+			ClickAndDragBehavior->SetPendingDragPriority(FInputCapturePriority(DRAG_PRIORITY - FInputCapturePriority::BINDING_COMPLEXITY_PRIORITY_STEP));
 		}
 		else
 		{

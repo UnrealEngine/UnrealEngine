@@ -25,6 +25,8 @@ protected:
 	TArray<int> ModifierIDs;
 	/** The modifier test function for each ID */
 	TMap<int, FModifierTestFunction> ModifierTests;
+	/** The modifier states for each ID */
+	TMap<int, bool> ModifierStates;
 
 public:
 	
@@ -38,6 +40,7 @@ public:
 		check(ModifierIDs.Contains(ModifierID) == false);
 		ModifierIDs.Add(ModifierID);
 		ModifierTests.Add(ModifierID, ModifierTest);
+		ModifierStates.Add(ModifierID, false);
 	}
 
 
@@ -49,18 +52,47 @@ public:
 		return (ModifierIDs.Num() > 0);
 	}
 
+	/**
+	 * @return The count of active modifiers 
+	 */
+	int32 GetActiveModifierCount() const
+	{
+		int32 Result = 0;
+		for (const TPair<int, bool>& Pair : ModifierStates)
+		{
+			if (Pair.Value)
+			{
+				Result += 1;
+			}
+		}
+		return Result;
+	}
 
 	/**
 	 * Look up the current state of each registered modifier and pass to the target
 	 * @param Input the current input device state
 	 * @param ModifiersTarget the target that is interested in the modifier values
 	 */
-	void UpdateModifiers(const FInputDeviceState& Input, IModifierToggleBehaviorTarget* ModifiersTarget) const
+	void UpdateModifiers(const FInputDeviceState& Input, IModifierToggleBehaviorTarget* ModifiersTarget)
 	{
 		for (int ModifierID : ModifierIDs)
 		{
-			bool bIsOn = ModifierTests[ModifierID](Input);
+			const bool bIsOn = ModifierTests[ModifierID](Input);
+			ModifierStates[ModifierID] = bIsOn; 
 			ModifiersTarget->OnUpdateModifierState(ModifierID, bIsOn);
+		}
+	}
+	
+	/**
+	 * Look up the current state of each registered modifier and cache their values.
+	 * @param Input the current input device state
+	 */
+	void CacheModifierState(const FInputDeviceState& Input)
+	{
+		for (int ModifierID : ModifierIDs)
+		{
+			const bool bIsOn = ModifierTests[ModifierID](Input);
+			ModifierStates[ModifierID] = bIsOn;
 		}
 	}
 };
