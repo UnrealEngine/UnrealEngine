@@ -71,7 +71,7 @@ namespace UE::Dataflow::Private
 		{
 			const FDataflowSelection DefaultValue;
 			const FDataflowSelection& Value = Output.ReadValue(Context, DefaultValue);
-			OutString += FString::Printf(TEXT("%s : %d/%d\n"), *Output.GetName().ToString(), Value.NumSelected(), Value.Num());
+			OutString += FString::Printf(TEXT("%s : (%s) %d/%d\n"), *Output.GetName().ToString(), *Value.GetGroupName().ToString(), Value.NumSelected(), Value.Num());
 		}
 		else if (FDataflowStringConvertibleTypePolicy::SupportsTypeStatic(Output.GetType()))
 		{
