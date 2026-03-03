@@ -239,7 +239,7 @@ private:
 	FPositionVertexBuffer SkinnedPositionVertexBuffer;
 
 	int32 CurrentTransformBufferIndex = 0;
-	TArray<FGeometryCollectionTransformBuffer, TInlineAllocator<3>> TransformBuffers;
+	TArray<FGeometryCollectionTransformBuffer, TInlineAllocator<4>> TransformBuffers;
 
 	const bool bHasRayTracingRepresentation = false;
 

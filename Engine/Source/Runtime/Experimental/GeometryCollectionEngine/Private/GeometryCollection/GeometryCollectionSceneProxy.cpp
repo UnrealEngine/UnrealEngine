@@ -340,8 +340,8 @@ void FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(FRHICommandL
 
 			if (bLocalGeometryCollectionTripleBufferUploads && TransformBuffers.Num() == 1)
 			{
-				TransformBuffers.AddDefaulted(2);
-				check(TransformBuffers.Num() == 3);
+				TransformBuffers.AddDefaulted(3);
+				check(TransformBuffers.Num() == 4);
 
 				for (int32 i = 1; i < TransformBuffers.Num(); i++)
 				{
