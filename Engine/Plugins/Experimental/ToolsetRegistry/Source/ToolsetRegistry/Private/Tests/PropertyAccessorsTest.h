@@ -30,7 +30,7 @@ public:
 	TObjectPtr<UAssetManager> TestAssetManager;
 
 	UPROPERTY()
-	int TestInt;
+	int TestInt = 0;
 
 public:
 	static FProperty* FindPropertyByName(

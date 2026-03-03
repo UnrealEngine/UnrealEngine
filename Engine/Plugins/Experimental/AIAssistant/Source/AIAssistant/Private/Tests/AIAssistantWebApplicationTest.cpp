@@ -24,13 +24,13 @@
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebApplication.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
+#include "Tests/AIAssistantFakeToolset.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
 #include "Tests/AIAssistantFakeWebApi.h"
 #include "Tests/AIAssistantTestObject.h"
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantUefnModeConsoleVar.h"
-#include "ToolsetRegistry/Tests/FakeToolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1238,20 +1238,18 @@ namespace UE::AIAssistant
 			MakeTuple(1, 1));
 
 		// Set up dummy toolset.
-		auto SandwichToolset = MakeShared<UE::ToolsetRegistry::FFakeToolset>("Sandwich");
+		auto SandwichToolset = MakeShared<FFakeToolset>("Sandwich");
 		auto PeanutButterToolCall = SandwichToolset->AddFakeToolCall(TEXT("SpreadPeanutButter"));
 		Registry->RegisterToolset(SandwichToolset);
 		WebApplication->bCallBaseAddUserMessageToConversation = false;
 
 		// Process tool call and fulfill the promise successfully.
 		WebApplication->ProcessToolCallContent(PeanutButter, TEXT("test_conversation"));
-		PeanutButterToolCall->SetValue(
-			MakeValue(UE::ToolsetRegistry::FFakeToolset::SUCCESSFUL_RESULT));
+		PeanutButterToolCall->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 
 		// Expected response.
 		FString ToolCallId = MakeToolCallId(1, 1);
-		TValueOrError<FString, FString> ToolResult =
-			MakeValue(UE::ToolsetRegistry::FFakeToolset::SUCCESSFUL_RESULT);
+		TValueOrError<FString, FString> ToolResult = MakeValue(FFakeToolset::SUCCESSFUL_RESULT);
 		auto ExpectedResponse = CreateToolResponseMessage(
 			PeanutButter.Name, ToolCallId, ToolResult);
 
@@ -1289,7 +1287,7 @@ namespace UE::AIAssistant
 			MakeTuple(1, 1));
 
 		// Set up dummy toolset.
-		auto SandwichToolset = MakeShared<UE::ToolsetRegistry::FFakeToolset>("Sandwich");
+		auto SandwichToolset = MakeShared<FFakeToolset>("Sandwich");
 		auto PeanutButterToolCallPromise =
 			SandwichToolset->AddFakeToolCall(TEXT("SpreadPeanutButter"));
 		Registry->RegisterToolset(SandwichToolset);
@@ -1639,7 +1637,7 @@ namespace UE::AIAssistant
 
 			// Set up dummy toolset with an unfulfilled promise.
 			auto SandwichToolset =
-				MakeShared<UE::ToolsetRegistry::FFakeToolset>("Sandwich");
+				MakeShared<FFakeToolset>("Sandwich");
 			auto PeanutButterToolCall =
 				SandwichToolset->AddFakeToolCall(TEXT("SpreadPeanutButter"));
 			Setup.Registry->RegisterToolset(SandwichToolset);
@@ -1663,8 +1661,7 @@ namespace UE::AIAssistant
 				TransactionBuffer != nullptr);
 
 			// Fulfill the tool call.
-			PeanutButterToolCall->SetValue(
-				MakeValue(UE::ToolsetRegistry::FFakeToolset::SUCCESSFUL_RESULT));
+			PeanutButterToolCall->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 
 			// Verify override has been restored after tool completion.
 			(void)TestFalse(TEXT("OverrideRestoredAfterToolComplete"),

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry/Tests/FakeConverter.h"
+#include "FakeConverter.h"
 
 #include "Templates/UnrealTemplate.h"
 

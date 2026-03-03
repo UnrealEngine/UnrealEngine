@@ -11,7 +11,7 @@ struct FFakeConverterTest
 	GENERATED_BODY()
 public:
 	UPROPERTY(BlueprintReadWrite, Category = "FakeConverter")
-	float TestFloat;
+	float TestFloat = 0.f;
 
 	UPROPERTY(BlueprintReadWrite, Category = "FakeConverter")
 	FString TestString;

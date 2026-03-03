@@ -8,8 +8,8 @@
 #include "ToolsetRegistryDelegateHandle.h"
 #include "ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/Toolset.h"
-#include "ToolsetRegistry/Tests/FakeToolset.h"
-#include "ToolsetRegistry/Tests/FakeConverter.h"
+#include "FakeToolset.h"
+#include "FakeConverter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
