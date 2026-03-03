@@ -10,6 +10,7 @@ struct FVulkanRHIAllocationInfo
 	VkDeviceMemory Handle{};
 	uint64 Offset{};
 	uint64 Size{};
+	VkMemoryPropertyFlags Flags{};
 };
 
 struct FVulkanRHIImageViewInfo

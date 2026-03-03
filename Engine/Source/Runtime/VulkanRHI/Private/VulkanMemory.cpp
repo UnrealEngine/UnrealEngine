@@ -3964,6 +3964,13 @@ namespace VulkanRHI
 		}
 		return 0;
 	}
+	VkMemoryPropertyFlags FVulkanAllocation::GetMemoryPropertyFlags(FVulkanDevice* Device) const
+	{
+		const VkPhysicalDeviceMemoryProperties& MemoryProperties = Device->GetDeviceMemoryManager().GetMemoryProperties();
+		const uint32 MemoryTypeIndex = GetSubresourceAllocator(Device)->GetMemoryTypeIndex();
+		check(MemoryTypeIndex < MemoryProperties.memoryTypeCount);
+		return MemoryProperties.memoryTypes[MemoryTypeIndex].propertyFlags;
+	}
 
 	void FVulkanSubresourceAllocator::FreeInternalData(int32 Index)
 	{

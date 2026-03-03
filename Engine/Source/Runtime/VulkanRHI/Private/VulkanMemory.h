@@ -457,6 +457,7 @@ namespace VulkanRHI
 		uint32 GetBufferAlignment(FVulkanDevice* Device) const;
 		VkDeviceMemory GetDeviceMemoryHandle(FVulkanDevice* Device) const;
 		FVulkanSubresourceAllocator* GetSubresourceAllocator(FVulkanDevice* Device) const;
+		VkMemoryPropertyFlags GetMemoryPropertyFlags(FVulkanDevice* Device) const;
 		void BindBuffer(FVulkanDevice* Device, VkBuffer Buffer);
 		void BindImage(FVulkanDevice* Device, VkImage Image);
 	};

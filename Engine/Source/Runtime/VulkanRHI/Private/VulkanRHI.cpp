@@ -1580,6 +1580,7 @@ FVulkanRHIAllocationInfo FVulkanDynamicRHI::RHIGetAllocationInfo(FRHITexture* In
 	NewInfo.Handle = VulkanTexture->GetAllocationHandle();
 	NewInfo.Offset = VulkanTexture->GetAllocationOffset();
 	NewInfo.Size = VulkanTexture->GetMemorySize();
+	NewInfo.Flags = VulkanTexture->MemProps;
 
 	return NewInfo;
 }
@@ -1619,6 +1620,7 @@ FVulkanRHIAllocationInfo FVulkanDynamicRHI::RHIGetAllocationInfo(FRHIBuffer* InB
 	NewInfo.Handle = Allocation.GetDeviceMemoryHandle(GetDevice());
 	NewInfo.Offset = Allocation.Offset;
 	NewInfo.Size = Allocation.Size;
+	NewInfo.Flags = Allocation.GetMemoryPropertyFlags(GetDevice());
 
 	return NewInfo;
 }
