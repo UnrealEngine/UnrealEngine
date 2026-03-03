@@ -169,6 +169,8 @@ private:
 		}
 	};
 
+	void DoesRayTracingGeometryRequireStreaming(const FRegisteredGeometry& RegisteredGeometry, bool& bOutStreamBVH, bool& bOutStreamBuffers);
+
 	void CancelStreamingRequest(FRegisteredGeometry& RegisteredGeometry);
 
 	// Helper function to stream out geometry
