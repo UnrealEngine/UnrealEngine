@@ -4948,8 +4948,8 @@ bool IsControlSelectedAndTransformable(const URigHierarchy* InHierarchy, const F
     	return false;
     }
     
-    // can a control non selectable in the viewport be movable?  
-    return ControlElement->Settings.IsSelectable();
+	constexpr bool bRespectVisibility = false;
+    return ControlElement->Settings.IsSelectable(bRespectVisibility);
 }
 	
 }
