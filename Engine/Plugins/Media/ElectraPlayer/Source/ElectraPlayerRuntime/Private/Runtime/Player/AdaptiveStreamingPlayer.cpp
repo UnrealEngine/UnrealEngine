@@ -3751,6 +3751,7 @@ void FAdaptiveStreamingPlayer::InternalHandleSegmentTrackChanges(const FTimeValu
 						{
 							StreamRcvBuf->SelectTrackWhenAvailable(CurrentPlaybackSequenceID[StreamTypeToArrayIndex(InType)], BufferSourceInfo);
 						}
+						UpdatePeriodStreamBufferSourceInfo(InCurrentPeriod, InType, BufferSourceInfo);
 						OutSelectionAttributes = *InPendingSelection;
 						bChangeMade = true;
 					}
