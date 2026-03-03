@@ -479,7 +479,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
 	KeyPointsMechanic3D->Setup(this);
 	KeyPointsMechanic3D->SetManipulatorsVisibility(MeshImportProperties->bShowKeyPoints);
-	
+	KeyPointsMechanic3D->SetManipulatorsScale(MeshImportProperties->KeyPointsScale);
+
 	ContourMechanic = NewObject<UMeshTargetContourMechanic>(this);
 	ContourMechanic->Setup(this);
 		
@@ -776,6 +777,10 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMetaHumanAPose))
 	{
 		UMetaHumanCharacterEditorSubsystem::Get()->SetEvaluateBodyPose(MetaHumanCharacter, !MeshImportProperties->bShowMetaHumanAPose);
+	}
+	else if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, KeyPointsScale))
+	{
+		KeyPointsMechanic3D->SetManipulatorsScale(MeshImportProperties->KeyPointsScale);
 	}
 
 	UpdateMeshLocationFromOffset();

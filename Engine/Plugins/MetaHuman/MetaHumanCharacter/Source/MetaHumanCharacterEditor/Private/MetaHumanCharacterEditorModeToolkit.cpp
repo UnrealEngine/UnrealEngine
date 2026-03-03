@@ -17,13 +17,12 @@
 #include "SPrimaryButton.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
+#include "Tools/MetaHumanCharacterEditorImportTools.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorMeshImportTool.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
@@ -33,8 +32,7 @@
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorBodyModelToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorBodyConformToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorImportToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorCostumeToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorFaceToolView.h"
@@ -59,17 +57,6 @@
 #include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
-
-namespace UE::MetaHuman
-{
-	static TAutoConsoleVariable<bool> CVarMHCharacterLoadMesh2MHTool
-	{
-		TEXT("mh.Character.LoadMesh2MHTool"),
-		false,
-		TEXT("Set to true to load the experimental mesh to MH tool"),
-		ECVF_Default
-	};
-}
 
 FMetaHumanCharacterEditorModeToolkit::FMetaHumanCharacterEditorModeToolkit()
 {
@@ -278,7 +265,7 @@ FText FMetaHumanCharacterEditorModeToolkit::GetCustomWarning() const
 	return CustomWarning;
 }
 
-TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool) const
+TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool, bool bUseLabel) const
 {
 	const UMetaHumanCharacterEditorToolWithSubTools* ToolWithSubTools = Cast<UMetaHumanCharacterEditorToolWithSubTools>(Tool);
 	const UMetaHumanCharacterEditorSubToolsProperties* SubTools = IsValid(ToolWithSubTools) ? ToolWithSubTools->GetSubTools() : nullptr;
@@ -336,6 +323,7 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
+			.Visibility(bUseLabel ? EVisibility::Visible : EVisibility::Collapsed)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
 			.Padding(16.f, 4.f)
@@ -360,9 +348,21 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorPresetsToolView, PresetsTool);
 	}
-	if (UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool))
+	else if (UMetaHumanCharacterEditorImportFromDNATool* ImportFromDNATool = Cast<UMetaHumanCharacterEditorImportFromDNATool>(Tool))
 	{
-		return SNew(SMetaHumanCharacterEditorMeshImportToolView, MeshImportTool);
+		return SNew(SMetaHumanCharacterEditorImportFromDNAToolView, ImportFromDNATool);
+	}
+	else if (UMetaHumanCharacterEditorImportFromIdentityTool* ImportFromIdentityTool = Cast<UMetaHumanCharacterEditorImportFromIdentityTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorImportFromIdentityToolView, ImportFromIdentityTool);
+	}
+	else if (UMetaHumanCharacterEditorImportFromTemplateTool* ImportFromTemplateTool = Cast<UMetaHumanCharacterEditorImportFromTemplateTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorImportFromTemplateToolView, ImportFromTemplateTool);
+	}
+	else if (UMetaHumanCharacterEditorMeshImportTool* ImportFromCustomMeshTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorMeshImportToolView, ImportFromCustomMeshTool);
 	}
 	else if (UMetaHumanCharacterEditorFaceBlendTool* FaceBlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
 	{
@@ -379,14 +379,6 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	else if (UMetaHumanCharacterEditorBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorBodyBlendTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorBodyBlendToolView, BodyBlendTool);
-	}
-	else if (UMetaHumanCharacterEditorConformTool* ConformTool = Cast<UMetaHumanCharacterEditorConformTool>(Tool))
-	{
-		return SNew(SMetaHumanCharacterEditorConformToolView, ConformTool);
-	}
-	else if (UMetaHumanCharacterEditorBodyConformTool* BodyConformTool = Cast<UMetaHumanCharacterEditorBodyConformTool>(Tool))
-	{
-		return SNew(SMetaHumanCharacterEditorBodyConformToolView, BodyConformTool);
 	}
 	else if (UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool))
 	{
@@ -511,19 +503,18 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPresetsTools, PresetsCommands));
 
-	if (UE::MetaHuman::CVarMHCharacterLoadMesh2MHTool.GetValueOnAnyThread())
+	const TArray<TSharedPtr<FUICommandInfo>> MeshImportCommands =
 	{
-		const TArray<TSharedPtr<FUICommandInfo>> MeshImportCommands =
-		{
-			Commands.BeginMeshImportTool
-		};
-		ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMeshImportTools, MeshImportCommands));
-	}
+		Commands.BeginImportFromDNATool,
+		Commands.BeginImportFromTemplateTool,
+		Commands.BeginImportFromIdentityTool,
+		Commands.BeginImportFromCustomMeshTool
+	};
+	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMeshImportTools, MeshImportCommands));
 	
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{
 		Commands.BeginBodyBlendTool,
-		Commands.BeginBodyConformTools,
 		Commands.BeginBodyModelTool
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadBodyTools, BodyCommands));
@@ -531,7 +522,6 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	const TArray<TSharedPtr<FUICommandInfo>> HeadToolsCommand =
 	{
 		Commands.BeginFaceBlendTool,
-		Commands.BeginConformTools,
 		Commands.BeginFaceMoveTool,
 		Commands.BeginFaceSculptTool,
 		Commands.BeginHeadModelTools
@@ -629,8 +619,9 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateSubToolsToolbar()
 
 	if (bIsToolInActivePalette)
 	{
+		const bool bUseLabel = ActivePalette->PaletteActions.Num() > 1;
 		UInteractiveTool* ActiveTool = ToolManager->GetActiveTool(EToolSide::Mouse);
-		const TSharedRef<SWidget> SubToolsToolbar = CreateSubToolsToolbar(ActiveTool);
+		const TSharedRef<SWidget> SubToolsToolbar = CreateSubToolsToolbar(ActiveTool, bUseLabel);
 		SubToolsToolbarBox->AddSlot()
 			.AutoHeight()
 			[

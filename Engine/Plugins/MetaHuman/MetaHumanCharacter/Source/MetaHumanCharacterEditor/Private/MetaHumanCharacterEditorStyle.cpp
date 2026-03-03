@@ -90,15 +90,16 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPresetsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Library", Icon16));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadMeshImportTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Conform", Icon16)); // todo - need icon
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadMeshImportTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Import", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromDNA", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromIdentityTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromIdentity", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromTemplate", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromCustomMeshTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromCustomMesh", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromImageTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromImage", Icon6));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginAddRemoveLandmarkTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Face", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Conform", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportIdentityTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));

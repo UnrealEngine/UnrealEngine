@@ -551,6 +551,16 @@ void UMeshTarget3DKeyPointMechanic::SetManipulatorsVisibility(bool bVisible)
 	}
 }
 
+void UMeshTarget3DKeyPointMechanic::SetManipulatorsScale(float Scale)
+{
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		const float GizmoScale = GetManipulatorScale();
+		UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
+		ManipulatorComponent->SetWorldScale3D(FVector{ GizmoScale * Scale });
+	}
+}
+
 bool UMeshTarget3DKeyPointMechanic::HitTest(const FRay& InRay, FHitResult& OutHit)
 {	
 	const FVector StartPoint = InRay.Origin;

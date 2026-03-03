@@ -21,20 +21,16 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanWardrobeItemThumbnailRenderer.h"
-#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
+#include "Tools/MetaHumanCharacterEditorImportTools.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
-#include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorCostumeItemDetailCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorPipelineToolPropertiesCustomization.h"
-#include "Tools/Customizations/MetaHumanCharacterImportBodyDNAPropertiesCustomization.h"
-#include "Tools/Customizations/MetaHumanCharacterImportBodyTemplatePropertiesCustomization.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportToolBar.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "HAL/FileManager.h"
@@ -160,15 +156,6 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportTemplatePropertiesCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportBodyDNAProperties::StaticClass()->GetFName(),
-			FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportBodyDNAPropertiesCustomization::MakeInstance));
-	
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportBodyTemplateProperties::StaticClass()->GetFName(),
-			FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::MakeInstance));
-	
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorPipelineToolProperties::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::MakeInstance));
 
@@ -206,7 +193,6 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorMakeupToolProperties::StaticClass()->GetFName());
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSubToolsProperties::StaticClass()->GetFName());
-			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName());
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorPreviewSceneDescription::StaticClass()->GetFName());
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeItem::StaticClass()->GetFName());
 		}

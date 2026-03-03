@@ -6,9 +6,12 @@
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h" 
 #include "InteractiveTool.h"
+#include "ISinglePropertyView.h"
 #include "Logging/StructuredLog.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorLog.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
@@ -500,7 +503,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPick
 		return SNullWidget::NullWidget;
 	}
 
-	return SNew(SVerticalBox)
+	return 
+		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
@@ -547,6 +551,62 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPick
 			]		
 		]
 		
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SSeparator)
+			.Thickness(1.f)
+		];
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyDefaultWidget(const FText& LabelText, FProperty* Property, UObject* PropertyContainerObject, FNotifyHook* NotifyHook)
+{
+	if (!Property || !PropertyContainerObject)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FSinglePropertyParams PropertyParams;
+	PropertyParams.NamePlacement = EPropertyNamePlacement::Hidden;
+	PropertyParams.NotifyHook = NotifyHook;
+
+	const TSharedPtr<ISinglePropertyView> PropertyView = PropertyEditorModule.CreateSingleProperty(PropertyContainerObject, Property->NamePrivate, PropertyParams);
+	if (!PropertyView.IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	return 
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+
+			// Label section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.FillWidth(.3f)
+			.Padding(10.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LabelText)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			]
+
+			// Single Property view section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
+			.FillWidth(.7f)
+			.Padding(4.f, 2.f, 40.f, 2.f)
+			[
+				PropertyView.ToSharedRef()
+			]
+		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[

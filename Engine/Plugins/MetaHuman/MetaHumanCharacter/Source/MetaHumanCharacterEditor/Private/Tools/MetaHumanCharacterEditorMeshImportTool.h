@@ -29,6 +29,15 @@ enum class EMetaHumanCharacterOverlay : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterOverlay, EMetaHumanCharacterOverlay::Count);
 
+UENUM()
+enum class EMetaHumanMeshImportMode : uint8
+{
+	Single,
+	MeshParts,
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanMeshImportMode, EMetaHumanMeshImportMode::Count);
+
 UCLASS()
 class UMetaHumanCharacterEditorMeshImportToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
@@ -57,13 +66,13 @@ public:
 	bool bUseCharacterParts = false;
 	
 	// Static/skeletal mesh used as target for mesh/skeleton.
-	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "bUseCharacterParts==false", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> CombinedMesh;
 	
-	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "bUseCharacterParts==true", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> BodyMesh;
 	
-	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "bUseCharacterParts==true", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> HeadMesh;
 	
 	UPROPERTY(EditAnywhere, Category = "Visualization")
@@ -72,12 +81,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	FVector MeshOffset = {0.0, 0.0, 0.0};
 
-	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
+	UPROPERTY(EditAnywhere, DisplayName = "Use Gray Material", Category = "Visualization | Custom Mesh")
 	bool bUseGrayMaterialOnMesh = false;
-	
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
+	bool bShowFacialTracking = false;
+
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMesh==true", EditConditionHides))
 	float MeshTranslucency = 0.6f;
 	
+	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (EditCondition = "bUseGrayMaterialOnMesh==true"))
+	FLinearColor MeshColor = FLinearColor(0.045, 0.045,0.045, 1);
+
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float GlobalDelta = 1.0f;
 	
@@ -87,13 +102,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Advanced", meta=(ShowInnerProperties))
 	FRefinementSettings RefinementSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (EditCondition = "bUseGrayMaterialOnMesh==true"))
-	FLinearColor MeshColor = FLinearColor(0.045, 0.045,0.045, 1);
-
-	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman")
+	UPROPERTY(EditAnywhere, DisplayName = "Use Gray Material", Category = "Visualization | MetaHuman")
 	bool bUseGrayMaterialOnMetaHuman = false;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMetaHuman==true"))
+	UPROPERTY(EditAnywhere, DisplayName = "Translucency", Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMetaHuman==true"))
 	float MetaHumanTranslucency = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman", meta = (EditCondition = "bUseGrayMaterialOnMesh==true && bUseGrayMaterialOnMetaHuman==true"))
@@ -107,6 +119,30 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "Visualization | Debug")
 	bool bShowMetaHumanAPose = false;
+
+	UPROPERTY(EditAnywhere, Category = "Key Points")
+	bool bShowPresetKeyPoints = true;
+
+	UPROPERTY(EditAnywhere, Category = "Key Points")
+	bool bShowCustomKeyPoints = true;
+
+	UPROPERTY(EditAnywhere, DisplayName = "Show MH Key Points", Category = "Key Points")
+	bool bShowMHKeyPoints = true;
+
+	UPROPERTY(EditAnywhere, Category = "Key Points")
+	FLinearColor CustomKeyPointsColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, DisplayName = "MH Key Points Color", Category = "Key Points")
+	FLinearColor MHKeyPointsColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Key Points", meta = (UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0", ClampMax = "5.0"))
+	float KeyPointsScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Key Points")
+	bool bShowConnectionLines = false;
+
+	UPROPERTY()
+	EMetaHumanMeshImportMode Mode = EMetaHumanMeshImportMode::Single;
 
 public:
 	void StartBodyStepMeshConform();

@@ -12,9 +12,11 @@
 #include "Widgets/Text/STextBlock.h"
 
 enum class ECheckBoxState : uint8;
+class FNotifyHook;
 class FProperty;
 class FReply;
 class FScopedTransaction;
+class ISinglePropertyView;
 class SScrollBox;
 class SVerticalBox;
 class UInteractiveTool;
@@ -149,6 +151,10 @@ protected:
 														  TNotNull<UTexture2D*> InColorPickerTexture,
 														  const FText& InULabelOverride = FText::GetEmpty(),
 														  const FText& InVLabelOverride = FText::GetEmpty());
+
+	
+	/** Creates the default widget for the given Property, if valid. */
+	TSharedRef<SWidget> CreatePropertyDefaultWidget(const FText& LabelText, FProperty* Property, UObject* PropertyContainerObject, FNotifyHook* NotifyHook = nullptr);
 
 	/** Gets the check box state according to the given Bool Property, if valid. */
 	ECheckBoxState IsPropertyCheckBoxChecked(FProperty* Property, void* PropertyContainerPtr) const;

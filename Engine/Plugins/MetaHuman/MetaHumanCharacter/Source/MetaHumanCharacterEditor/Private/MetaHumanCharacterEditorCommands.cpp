@@ -2,13 +2,12 @@
 
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorStyle.h"
-#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
+#include "Tools/MetaHumanCharacterEditorImportTools.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
@@ -89,22 +88,19 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(ApplyPreset, "Apply Preset", "Apply the Preset", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadMeshImportTools, "Import", "Mesh Import tools to import mesh to the character", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginMeshImportTool, "Import Mesh", "Mesh Import Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginImportFromDNATool, "From DNA", "Import a MetaHuman DNA File to alter the head’s geometry and, optionally, the joint positions of the skeleton and morph targets", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginImportFromIdentityTool, "From Identity", "Import from Identity, conform the head’s geometry to an Identity asset", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginImportFromTemplateTool, "From Template", "Import from Template, conform the head’s geometry to a Static or Skeletal Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginImportFromCustomMeshTool, "From Custom Mesh", "Import from Custom Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadBodyTools, "Body", "Body Geometry Editing, Tools to import, match, or parametrically edit the shape of the Character’s body", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginBodyConformTools, "Conform", "Conform, Match the body’s geometry and skeleton to in-project assets, or import external MetaHuman DNA files", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginBodyConformImportBodyDNATool, "Import DNA", "Import a MetaHuman DNA File to alter the body geometry and, optionally, the joint positions of the skeleton", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginBodyConformImportBodyTemplateTool, "From Template", "Conform the body’s geometry to a Static Mesh, or the geometry and Skeleton to a Skeletal Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyModelTool, "Model", "Model, Define Body proportions by setting semantic and measurement based values", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyModelParametricTool, "Parametric", "Parametric Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyFixedCompatibilityTool, "Fixed (Compatibility)", "Fixed Compatibility Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyBlendTool, "Blend", "Blend, Select and Blend regions or the entire body between presets from your library", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadHeadTools, "Head", "Head Geometry Editing, Tools to import, match, or move and sculpt the shape of the Character’s head, Teeth, and Eyes", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginConformTools, "Conform", "Conform, Match the head’s geometry and skeleton to in-project assets, or import external MetaHuman DNA files", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginConformImportDNATool, "Import DNA", "Import a MetaHuman DNA File to alter the head’s geometry and, optionally, the joint positions of the skeleton and morph targets", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginConformImportIdentityTool, "From Identity", "Conform from Identity, conform the head’s geometry to an Identity asset", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginConformImportTemplateTool, "From Template", "Conform from Template, conform the head’s geometry to a Static or Skeletal Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
 	UI_COMMAND(BeginHeadModelTools, "Teeth & Eyelashes", "Teeth and Eyelashes, select and configure the geometric details of teeth and eyelashes", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelEyelashesTool, "Eyelashes", "Eyelashes, selection of eyelash presets with corresponding grooms", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelTeethTool, "Teeth", "Teeth, parametrically adjust the teeth geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -136,11 +132,12 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& OutToolCDOs)
 {
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorPresetsTool>());
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyModelTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyBlendTool>());
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorImportFromDNATool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorImportFromIdentityTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorImportFromTemplateTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceMoveTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceSculptTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceBlendTool>());

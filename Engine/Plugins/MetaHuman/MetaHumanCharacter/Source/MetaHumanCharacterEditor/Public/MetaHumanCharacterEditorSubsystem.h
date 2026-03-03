@@ -440,6 +440,10 @@ struct FImportFromDNAParams
 {
 	GENERATED_BODY()
 
+	// True to import the custom neck joint
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options")
+	bool bAdoptCustomNeck = false;
+
 	// Set to true to import the DNA and create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editable mesh
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options")
 	bool bImportWholeRig = true;

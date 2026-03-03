@@ -46,7 +46,7 @@ private:
 	FText GetCustomWarning() const;
 
 	/** Creates the toolbar widget used to display the subtools of the given tool. */
-	TSharedRef<SWidget> CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool) const;
+	TSharedRef<SWidget> CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool, bool bUseLabel = true) const;
 
 	/** Creates the view used to display the current active tool. */
 	TSharedRef<SWidget> CreateToolView(UInteractiveTool* Tool);
