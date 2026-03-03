@@ -205,7 +205,19 @@ public:
 	bool IsSubmissionBlocked() const { return bIsControlledLock; }
 	void RequestIntegration();
 	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return IntegrationService->GetIntegrationOptions(); }
-	bool ValidateIntegrationOptions(bool bSilent) const	{ return IntegrationService->ValidateIntegrationOptions(bSilent); }
+	bool ValidateIntegrationOptions(bool bSilent) const	
+	{
+		if (IntegrationService->ValidateIntegrationOptions(bSilent))
+		{
+			if (!HasSubmitToolTag())
+			{
+				ValidateCLDescription();
+			}
+
+			return true;
+		}
+		return false;
+	}
 
 
 	static FOnStateChanged OnStateChanged;

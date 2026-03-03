@@ -135,7 +135,10 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 
 	OnValidationFinishedHandle = ValidationService->OnTasksQueueFinished.Add(FOnTaskFinished::FDelegate::CreateLambda([this](bool bIsValid)
 		{
-			MainTab.Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
+			if (!MainTab.Pin()->GetParentWindow()->HasAnyUserFocusOrFocusedDescendants())
+			{
+				MainTab.Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
+			}
 
 			if (bIsValid)
 			{
