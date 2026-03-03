@@ -4060,7 +4060,7 @@ void UAnimInstance::PerformLinkedLayerOverlayOperation(TSubclassOf<UAnimInstance
 			}
 		}
 
-#if DO_CHECK
+#if DO_CHECK && !UE_WITH_REMOTE_OBJECT_HANDLE
 		// Verify required bones are consistent now we may have spawned a new instance.
 		// If required bones arrays for linked instances are not built to the same LOD, then when running the anim graph
 		// we can get problems/asserts trying to blend curves/poses of differing sizes (see FORT-354970, for example).
