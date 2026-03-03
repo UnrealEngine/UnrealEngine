@@ -20,6 +20,7 @@ FLinkedFilterFactoryViewModel::FLinkedFilterFactoryViewModel(
 TSharedRef<FLinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModelImpl(const FMakeLinkedFilterViewModelArgs& InArgs) const
 {
 	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = MakeShared<FSequencerFilterBar>(Sequencer, InArgs.ConfigSubIdentifier);
+	InstancedFilterBar->BindCommands();
 	return MakeShared<FLinkedFilterViewModel>(SharedFilterBar, InstancedFilterBar, FilterEvaluator);
 }
 

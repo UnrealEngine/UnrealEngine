@@ -1139,7 +1139,7 @@ TSharedRef<SWidget> SSequencer::ConstructTransportControls(const TSharedRef<ISeq
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
-void SSequencer::BindCommands(TSharedRef<FUICommandList> SequencerCommandBindings, TSharedRef<FUICommandList> CurveEditorSharedBindings)
+void SSequencer::BindCommands(TSharedRef<FUICommandList> SequencerCommandBindings)
 {
 	auto CanPasteFromHistory = [this]{
 		if (!HasFocusedDescendants() && !HasKeyboardFocus())

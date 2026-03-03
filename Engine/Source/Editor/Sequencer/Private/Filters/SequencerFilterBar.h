@@ -258,6 +258,8 @@ public:
 	virtual void GetCommonFilterValueSuggestions(const FString& InKey, TArray<FSequencerFilterSuggestion>& OutSuggestions) const override;
 
 	virtual bool IsCommonFilterName(const FString& InFilterName) const override;
+	
+	TArray<TSharedRef<FSequencerTrackFilter>> GetFilterList(const bool bInIncludeCustomTextFilters = false) const;
 
 protected:
 	virtual void GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const override;
@@ -271,8 +273,6 @@ protected:
 
 	/** Calls the event before nodes are filtered to give filters a chance to pre-process */
 	void PreFilter() const;
-
-	TArray<TSharedRef<FSequencerTrackFilter>> GetFilterList(const bool bInIncludeCustomTextFilters = false) const;
 
 	/** The Sequencer this filter bar is interacting with */
 	FSequencer& Sequencer;

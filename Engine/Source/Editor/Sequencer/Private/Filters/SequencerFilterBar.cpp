@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/SequencerFilterBar.h"
-#include "CurveEditor.h"
+
 #include "Filters/Filters/SequencerTrackFilter_Keyed.h"
 #include "Filters/Filters/SequencerTrackFilter_Condition.h"
 #include "Filters/Filters/SequencerTrackFilter_CustomText.h"
@@ -24,7 +24,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
 #include "MovieScene.h"
-#include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
@@ -205,13 +204,11 @@ void FSequencerFilterBar::CreateDefaultFilters()
 void FSequencerFilterBar::BindCommands()
 {
 	const FSequencerTrackFilterCommands& TrackFilterCommands = FSequencerTrackFilterCommands::Get();
-
-	const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(GetSequencer().GetSequencerWidget());
-
+	
 	CommandList->MapAction(TrackFilterCommands.ToggleFilterBarVisibility,
-		FExecuteAction::CreateSP(SequencerWidget, &SSequencer::ToggleFilterBarVisibility),
+		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ToggleFilterBarVisibility),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(SequencerWidget, &SSequencer::IsFilterBarVisible));
+		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarVisible));
 
 	CommandList->MapAction(TrackFilterCommands.SetToVerticalLayout,
 		FExecuteAction::CreateSP(this, &FSequencerFilterBar::SetToVerticalLayout),
@@ -260,44 +257,6 @@ void FSequencerFilterBar::BindCommands()
 	for (const TSharedRef<FSequencerTrackFilter>& Filter : AllFilters)
 	{
 		Filter->BindCommands();
-	}
-
-	// Add bindings for curve editor if supported
-	FCurveEditorExtension* const CurveEditorExtension = Sequencer.GetViewModel()->CastDynamic<FCurveEditorExtension>();
-	if (CurveEditorExtension)
-	{
-		const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorExtension->GetCurveEditor();
-		if (ensure(CurveEditor.IsValid()))
-		{
-			const TSharedPtr<FUICommandList> CurveEditorCommands = CurveEditor->GetCommands();
-			if (ensure(CurveEditorCommands.IsValid()))
-			{
-				const TSharedPtr<FUICommandList> CurveEditorSharedBindings = Sequencer.GetCommandBindings(ESequencerCommandBindings::CurveEditor);
-
-				// Add the general track filter commands
-				for (const TSharedPtr<FUICommandInfo>& Command : TrackFilterCommands.GetAllCommands())
-				{
-					if (Command.IsValid() && CommandList->IsActionMapped(Command))
-					{
-						CurveEditorSharedBindings->MapAction(Command, *CommandList->GetActionForCommand(Command));
-					}
-				}
-
-				// Add the specific track filter toggle commands
-				for (const TSharedRef<FSequencerTrackFilter>& Filter : AllFilters)
-				{
-					const TSharedPtr<FUICommandList>& FilterCommandList = Filter->GetFilterInterface().GetCommandList();
-					const TSharedPtr<FUICommandInfo>& FilterCommand = Filter->GetToggleCommand();
-
-					if (FilterCommand.IsValid() && FilterCommandList->IsActionMapped(FilterCommand))
-					{
-						CurveEditorSharedBindings->MapAction(FilterCommand, *FilterCommandList->GetActionForCommand(FilterCommand));
-					}
-				}
-
-				CurveEditorCommands->Append(CurveEditorSharedBindings.ToSharedRef());
-			}
-		}
 	}
 }
 

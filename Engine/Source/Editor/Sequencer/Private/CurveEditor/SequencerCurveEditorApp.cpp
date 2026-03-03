@@ -90,6 +90,7 @@ static TSharedRef<FLinkedFilterViewModel> MakeFilteringModel(
 FSequencerCurveEditorApp::FSequencerCurveEditorApp(const TSharedRef<FSequencer>& InSequencer, const FTimeSliderArgs& InTimeSliderArgs)
 	: CurveEditor(CurveEditorDetail::MakeCurveEditor(InSequencer, InTimeSliderArgs))
 	, LinkedFilteringViewModel(CurveEditorDetail::MakeFilteringModel(InSequencer, InTimeSliderArgs, CurveEditor))
+	, CommandBinder(InSequencer, CurveEditor, LinkedFilteringViewModel)
 	, SelectionSyncer(InSequencer, CurveEditor, LinkedFilteringViewModel)
 	, WidgetOwner(
 		InSequencer, CurveEditor, 
@@ -107,7 +108,7 @@ FSequencerCurveEditorApp::FSequencerCurveEditorApp(const TSharedRef<FSequencer>&
 
 FSequencerCurveEditorApp* FSequencerCurveEditorApp::Get(const ISequencer& InSequencer)
 {
-	FCurveEditorExtension* CurveEditorExtension = InSequencer.GetViewModel()->GetRootModel()->CastDynamic<FCurveEditorExtension>();
+	const FCurveEditorExtension* CurveEditorExtension = InSequencer.GetViewModel()->CastDynamic<FCurveEditorExtension>();
 	return CurveEditorExtension ? CurveEditorExtension->CurveEditorApp.Get() : nullptr;
 }
 } // namespace UE::Sequencer

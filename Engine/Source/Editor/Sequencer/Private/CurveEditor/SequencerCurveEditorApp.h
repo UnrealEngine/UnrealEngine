@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Integration/CurveEditorCommandBinder.h"
 #include "Integration/CurveModelSyncer.h"
 #include "MVVM/Views/CurveEditor/CurveEditorWidgetOwner.h"
 #include "Templates/SharedPointer.h"
@@ -39,6 +40,9 @@ public:
 	 */
 	static FSequencerCurveEditorApp* Get(const ISequencer& InSequencer);
 	
+	/** Called when FSequencer::BindCommands() initializes its commands. */
+	void BindCommands() { CommandBinder.InitSequencerCommandBindings(); }
+	
 	/** Gets the curve editor view-model */
 	TSharedPtr<FCurveEditor> GetCurveEditor() const { return CurveEditor; }
 
@@ -61,11 +65,17 @@ public:
 	
 private:
 	
+	// @note Member order matters. C++ destruction order is reverse declaration order, so the dependencies must points upwards:
+	// Lower members can only depend on members declared after. Higher members cannot depend on members declared after.
+	
 	/** The Curve Editor instance that Sequencer uses. */
 	TSharedRef<FCurveEditor> CurveEditor;
 	
 	/** Representation of Curve Editor's linked filters. */
 	TSharedRef<FLinkedFilterViewModel> LinkedFilteringViewModel;
+	
+	/** Allows users to use issue some Sequencer commands when the Curve Editor is UI is focused. */
+	FCurveCommandBinder CommandBinder;
 	
 	/** Handles that Curve Editor has the same selection as that of Sequencer. */
 	FCurveModelSyncer SelectionSyncer;
