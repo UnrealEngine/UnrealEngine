@@ -1287,12 +1287,14 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 			Ar << bUsingNewHLSLGenerator;
 			Ar << PreferredShaderCodeFormat;
 			Ar << ExternalCodeReferencesHash;
+			Ar << BaseMaterialPathHash;
 		}
 		else
 		{
 			bUsingNewHLSLGenerator = false;
 			PreferredShaderCodeFormat = NAME_None;
 			ExternalCodeReferencesHash = FSHAHash();
+			BaseMaterialPathHash = FSHAHash();
 		}
 
 		// SUBSTRATE_TODO We do not need to serialize FSubstrateCompilationConfig for now since this is only used when debugging in the editor.
@@ -1561,7 +1563,12 @@ bool FMaterialShaderMapId::Equals(const FMaterialShaderMapId& ReferenceSet, bool
 			return false;
 		}
 
-		if( BasePropertyOverridesHash != ReferenceSet.BasePropertyOverridesHash )
+		if (BasePropertyOverridesHash != ReferenceSet.BasePropertyOverridesHash)
+		{
+			return false;
+		}
+
+		if (BaseMaterialPathHash != ReferenceSet.BaseMaterialPathHash)
 		{
 			return false;
 		}
@@ -1697,6 +1704,7 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 	}
 
 	Context.RecordAndEmit("LayoutParams", LayoutParams);
+	Context.RecordAndEmit("BaseMaterialPathHash", BaseMaterialPathHash);
 
 	// Recording of some fields necessary for IncludeUObjectData is not yet implemented; we only support emitting them
 	check(!Context.HasAllFlags(EMaterialKeyInclude::UObjectData) || !Context.IsRecording());

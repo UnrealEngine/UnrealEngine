@@ -1318,8 +1318,11 @@ public:
 	/** A hash of the base property overrides for this material instance. */
 	FSHAHash BasePropertyOverridesHash;
 
-	/** A hash of all external code delcarations referenced in the shader map. */
+	/** A hash of all external code declarations referenced in the shader map. */
 	FSHAHash ExternalCodeReferencesHash;
+
+	/** A hash of the base material's full path */
+	FSHAHash BaseMaterialPathHash;
 
 	/** Is the material using the new HLSL generator? */
 	bool bUsingNewHLSLGenerator;
@@ -2317,6 +2320,7 @@ public:
 		EShaderPlatform Platform = EShaderPlatform::SP_NumPlatforms;
 		const ITargetPlatform* TargetPlatform = nullptr;
 		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All;
+		FString BaseMaterialPath;
 	};
 
 	UE_DEPRECATED(5.7, "Call BuildShaderMapId instead")
@@ -2338,7 +2342,7 @@ public:
 		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All) const
 	{
 		BuildShaderMapIdOverride({
-			.OutId = &OutId, .Platform = GetShaderPlatform(), .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags }
+			.OutId = &OutId, .Platform = GetShaderPlatform(), .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags, .BaseMaterialPath = GetBaseMaterialPathName()}
 			);
 	}
 
@@ -2911,8 +2915,9 @@ protected:
 	/** Used to translate code for custom output attributes such as ClearCoatBottomNormal  */
 	virtual int32 CompileCustomAttribute(const FGuid& AttributeID, class FMaterialCompiler* Compiler) const {return INDEX_NONE;}
 
-	/** Useful for debugging. */
+	/** Retrieves the full path of the base UMaterial associated with this FMaterial */
 	virtual FString GetBaseMaterialPathName() const { return TEXT(""); }
+	/** Get a debug name useful for debugging, just the base material path by default */
 	virtual FString GetDebugName() const { return GetBaseMaterialPathName(); }
 
 	UE_DEPRECATED(5.7, "Please use SetQualityLevelProperties with EShaderPlatform argument and not ERHIFeatureLevel::Type")
