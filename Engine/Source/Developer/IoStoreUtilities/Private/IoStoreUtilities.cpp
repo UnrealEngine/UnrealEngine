@@ -2302,6 +2302,7 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 		uint64 PatchInPlaceSizeBeforeLayout = 0;
 		uint64 PatchInPlacePinnedSizeBeforeDefrag = 0;
 		uint64 PatchInPlacePinnedSizeAfterDefrag = 0;
+		int64 PatchInPlaceLocalityChange = 0;
 	};
 
 	// Container name length can vary wildly, so find the longest one so that we can correctly align the output grids
@@ -2320,11 +2321,11 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 	FString PatchInPlaceHeader = TEXT("");
 	if (GeneralIoWriterSettings.bUsePatchInPlaceLayout)
 	{
-		PatchInPlaceHeader = FString::Printf(TEXT(" %20s %20s %20s"), TEXT("PIP Pinned (MiB)"), TEXT("PIP Defrag (MiB)"), TEXT("PIP Overhead (MiB)"));
+		PatchInPlaceHeader = FString::Printf(TEXT(" %20s %20s %20s %20s"), TEXT("PIP Pinned (MiB)"), TEXT("PIP Defrag (MiB)"), TEXT("PIP Locality (MiB)"), TEXT("PIP Overhead (MiB)"));
 	}
 	UE_LOG(LogIoStore, Display, TEXT("%-*s %10s %15s %15s %20s %20s%s"), ColumnWidth, TEXT("Container"), TEXT("Flags"), TEXT("Chunk(s) #"), TEXT("TOC (KiB)"), TEXT("Raw Size (MiB)"), TEXT("Size (MiB)"), *PatchInPlaceHeader);
 
-	const int32 SummaryBorderLength = ColumnWidth + 5 + 10 + 15 + 15 + 20 + 20 + (GeneralIoWriterSettings.bUsePatchInPlaceLayout ? 3 + 20 + 20 + 20 : 0); // +5 to account for spaces between columns
+	const int32 SummaryBorderLength = ColumnWidth + 5 + 10 + 15 + 15 + 20 + 20 + (GeneralIoWriterSettings.bUsePatchInPlaceLayout ? 4 + 20 + 20 + 20 + 20 : 0); // +5 to account for spaces between columns
 	UE_LOG(LogIoStore, Display, TEXT("%s"), *FString::ChrN(SummaryBorderLength, '-'));
 	
 	FContainerStats TotalStats;
@@ -2347,9 +2348,10 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 			const int64 Overhead = (int64)Result.CompressedContainerSize - Result.PatchInPlaceSizeBeforeLayout;
 			const int64 DefragUnpinned = (int64)Result.PatchInPlacePinnedSizeAfterDefrag - Result.PatchInPlacePinnedSizeBeforeDefrag;
 
-			PatchInPlaceInfo = FString::Printf(TEXT(" %20.2lf %20.2lf %20.2lf"),
+			PatchInPlaceInfo = FString::Printf(TEXT(" %20.2lf %20.2lf %20.2lf %20.2lf"),
 				(double)Result.PatchInPlacePinnedSizeAfterDefrag / 1024.0 / 1024.0,
 				(double)DefragUnpinned / 1024.0 / 1024.0,
+				(double)Result.PatchInPlaceLocalityChange / 1024.0 / 1024.0,
 				(double)Overhead / 1024.0 / 1024.0
 			);
 		}
@@ -2387,6 +2389,7 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 		TotalStats.PatchInPlaceSizeBeforeLayout += Result.PatchInPlaceSizeBeforeLayout;
 		TotalStats.PatchInPlacePinnedSizeBeforeDefrag += Result.PatchInPlacePinnedSizeBeforeDefrag;
 		TotalStats.PatchInPlacePinnedSizeAfterDefrag += Result.PatchInPlacePinnedSizeAfterDefrag;
+		TotalStats.PatchInPlaceLocalityChange += Result.PatchInPlaceLocalityChange;
 	}
 
 	UE_LOG(LogIoStore, Display, TEXT("%s"), *FString::ChrN(SummaryBorderLength, '-'));
@@ -2408,9 +2411,10 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 		const int64 TotalOverhead = (int64)TotalStats.CompressedContainerSize - TotalStats.PatchInPlaceSizeBeforeLayout;
 		const int64 DefragUnpinned = (int64)TotalStats.PatchInPlacePinnedSizeAfterDefrag - TotalStats.PatchInPlacePinnedSizeBeforeDefrag;
 
-		PatchInPlaceTotal = FString::Printf(TEXT(" %20.2lf %20.2lf %20.2lf"),
+		PatchInPlaceTotal = FString::Printf(TEXT(" %20.2lf %20.2lf %20.2lf %20.2lf"),
 			(double)TotalStats.PatchInPlacePinnedSizeAfterDefrag / 1024.0 / 1024.0,
 			(double)DefragUnpinned / 1024.0 / 1024.0,
+			(double)TotalStats.PatchInPlaceLocalityChange / 1024.0 / 1024.0,
 			(double)TotalOverhead / 1024.0 / 1024.0
 		);
 	}
@@ -9130,10 +9134,16 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		WriterSettings.PatchInPlaceParetoFrontCoarseSamples = 50;
 		WriterSettings.PatchInPlaceParetoFrontFineSamples = 1500;
 
+		// typical read granularity for QLC NAND is 16kb, TLC is 8KB
+		WriterSettings.PatchInPlaceReadGranularity = 16 * 1024;
+
 		ParseSizeArgument(FCommandLine::Get(), TEXT("-patchInPlaceMaximumTotalGrowth="), WriterSettings.PatchInPlaceMaximumTotalGrowth, 0);
 		ParseSizeArgument(FCommandLine::Get(), TEXT("-patchInPlaceMaximumPerContainerGrowth="), WriterSettings.PatchInPlaceMaximumPerContainerGrowth, 0);
 		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceParetoFrontCoarseSamples="), WriterSettings.PatchInPlaceParetoFrontCoarseSamples);
 		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceParetoFrontFineSamples="), WriterSettings.PatchInPlaceParetoFrontFineSamples);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReadGranularity="), WriterSettings.PatchInPlaceReadGranularity);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceMaxChainSize="), WriterSettings.PatchInPlaceMaxChainSize);
+		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceMaxChainLength="), WriterSettings.PatchInPlaceMaxChainLength);
 		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceParetoFrontHeuristic="), WriterSettings.PatchInPlaceParetoFrontHeuristic);
 	}
 

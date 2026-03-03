@@ -26,6 +26,9 @@ struct FIoStoreWriterSettings
 	uint64 PatchInPlaceMaximumPerContainerGrowth = 0; // defragment container if it's overhead goes above this value by moving some entries, 0 to ignore
 	uint64 PatchInPlaceParetoFrontCoarseSamples = 0;  // amount of coarse samples to use for pareto front probing during defrag
 	uint64 PatchInPlaceParetoFrontFineSamples = 0;    // amount of fine samples to fine tune pareto front during defrag
+	uint64 PatchInPlaceReadGranularity = 0;           // group inserted entries with-in read granularity bins based on offsets from file open order, 0 to ignore
+	uint64 PatchInPlaceMaxChainSize = 0;              // largest possible insertion chain size, 0 to ignore
+	int32 PatchInPlaceMaxChainLength = 0;             // largest possible insertion chain length, 0 to ignore
 	uint8 PatchInPlaceParetoFrontHeuristic = 0;       // heuristic to choose for pareto front, see FPatchInPlaceLayout::BuildUnpinCandidates
 	TMap<FString, uint64> MaxPartitionSizeOverride;
 	bool bEnableFileRegions = false;
@@ -51,6 +54,7 @@ struct FIoStoreWriterResult
 	uint64 PatchInPlaceSizeBeforeLayout = 0;
 	uint64 PatchInPlacePinnedSizeBeforeDefrag = 0;
 	uint64 PatchInPlacePinnedSizeAfterDefrag = 0;
+	int64 PatchInPlaceLocalityChange = 0;
 	uint64 AddedChunksCount = 0;
 	uint64 AddedChunksSize = 0;
 	uint64 ModifiedChunksCount = 0;
