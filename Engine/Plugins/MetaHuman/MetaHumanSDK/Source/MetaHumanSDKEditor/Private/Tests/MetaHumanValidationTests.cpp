@@ -43,8 +43,9 @@
 #include "Serialization/JsonSerializer.h"
 
 // RigLogicModule
-#include "DNAAsset.h"
+#include "DNA.h"
 #include "DNAReader.h"
+#include "SkelMeshDNAUtils.h"
 
 // ControlRig
 #include "ControlRig.h"
@@ -1349,7 +1350,7 @@ bool FValidateMetaHumanCommand::Update()
 
 			// Basic DNA Asset tests
 
-			UDNAAsset* DNAAsset = Cast<UDNAAsset>(FaceSkelMesh->GetAssetUserData<UDNAAsset>());
+			UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(FaceSkelMesh);
 			TEST_NOT_NULL(GetTestName(TEXT("DNA Asset")), DNAAsset);
 			TEST_NULL(GetTestName(TEXT("DNA Asset Asset Import Data")), DNAAsset->AssetImportData.Get());
 			TEST_FALSE(GetTestName(TEXT("DNA Asset bKeepDNAAfterInitialization")), DNAAsset->bKeepDNAAfterInitialization);

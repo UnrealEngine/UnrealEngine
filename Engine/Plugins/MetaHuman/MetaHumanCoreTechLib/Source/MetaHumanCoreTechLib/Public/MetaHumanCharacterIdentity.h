@@ -75,7 +75,11 @@ public:
 	UE_API FMetaHumanCharacterIdentity();
 	UE_API ~FMetaHumanCharacterIdentity();
 
+	UE_DEPRECATED(5.8, "This function is deprecated, use Init function that accepts DNAReader instead.")
 	UE_API bool Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, class UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient);
+
+
+	UE_API bool Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient);
 
 	class FState;
 
@@ -316,7 +320,9 @@ public:
 	UE_API void Serialize(FSharedBuffer& OutArchive) const;
 	UE_API bool Deserialize(const FSharedBuffer& InArchive);
 
-	UE_API TSharedRef<class IDNAReader> StateToDna(dna::Reader* InDnaReader) const;
+	UE_API TSharedRef<class IDNAReader> StateToDna(TNotNull<dna::Reader*> InDnaReader) const;
+
+	UE_DEPRECATED(5.8, "Use StateToDna with reader as argument instead because old DNAAsset stored as asset user data is deprecated")
 	UE_API TSharedRef<class IDNAReader> StateToDna(class UDNAAsset* InFaceDNA) const;
 
 	friend class FMetaHumanCharacterIdentity;

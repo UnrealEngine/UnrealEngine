@@ -203,9 +203,9 @@ namespace UE::MetaHuman
 		{
 			// Cast away const-ness for GetAssetUserData. The mesh will not be modified.
 			USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
-			if (UDNAAsset* BodyDNA = BodySkeletalMesh->GetAssetUserData<UDNAAsset>())
+			if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
 			{
-				TSharedRef<IDNAReader> BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(InMetaHumanCharacter)->StateToDna(BodyDNA);
+				TSharedRef<IDNAReader> BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(InMetaHumanCharacter)->StateToDna(DNAReader->Unwrap());
 				TArray<uint8> BodyDnaBuffer = ReadStreamFromDNA(&BodyDnaReader.Get(), EDNADataLayer::All);
 				if (ArchiveWriter)
 				{

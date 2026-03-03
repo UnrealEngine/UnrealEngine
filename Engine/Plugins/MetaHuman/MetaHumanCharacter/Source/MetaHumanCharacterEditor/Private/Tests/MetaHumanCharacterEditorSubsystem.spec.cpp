@@ -14,6 +14,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ImageCore.h"
 #include "UObject/GCObjectScopeGuard.h"
+#include "DNA.h"
 
 
 #if WITH_AUTOMATION_TESTS
@@ -39,7 +40,7 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, TEXT("MetaHumanCreator
 			TestNotNull(TEXT("Face SKM Post Process ABP"), FaceMesh->GetPostProcessAnimBlueprint().Get());
 			TestNotNull(TEXT("Face SKM Physics Asset"), FaceMesh->GetPhysicsAsset());
 
-			UDNAAsset* DNAUserData = USkelMeshDNAUtils::GetMeshDNA(FaceMesh);
+			UDNA* DNAUserData = USkelMeshDNAUtils::GetMeshDNAAsset(FaceMesh);
 			TestNotNull(TEXT("Face SKM DNA"), DNAUserData);
 			TestTrue(TEXT("Face SKM DNA Behavior Reader"), DNAUserData->GetDNAReader().IsValid());
 
@@ -52,7 +53,7 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, TEXT("MetaHumanCreator
 		TestNotNull(TEXT("Body Mesh"), InGeneratedAssets.BodyMesh.Get());
 		TestNotNull(TEXT("Body Physics Asset"), InGeneratedAssets.PhysicsAsset.Get());
 
-		UDNAAsset* DNAUserData = USkelMeshDNAUtils::GetMeshDNA(InGeneratedAssets.BodyMesh);
+		UDNA* DNAUserData = USkelMeshDNAUtils::GetMeshDNAAsset(InGeneratedAssets.BodyMesh);
 		TestNotNull(TEXT("Body SKM DNA"), DNAUserData);
 		TestTrue(TEXT("Body SKM DNA Behavior Reader"), DNAUserData->GetDNAReader().IsValid());
 

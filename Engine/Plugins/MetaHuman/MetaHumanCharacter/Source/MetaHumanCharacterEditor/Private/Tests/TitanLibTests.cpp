@@ -16,6 +16,7 @@
 #include "Misc/Paths.h"
 #include "HAL/PlatformFileManager.h"
 #include "MetaHumanCommonDataUtils.h"
+#include "DNA.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -86,12 +87,12 @@ bool CheckValues(const TArray<FVector3f> & InNewPositions, const TArray<FVector3
 	return bResult;
 }
 
-TArray<FVector3f> GetHeadMeshVertices(UDNAAsset* InDNAAsset)
+TArray<FVector3f> GetHeadMeshVertices(TSharedPtr<IDNAReader> InDNAReader)
 {
 
 #if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
 	TArray<FVector3f> HeadMeshVertices;
-	TSharedPtr<IDNAReader> GeometryReader = InDNAAsset->GetDNAReader();
+	TSharedPtr<IDNAReader> GeometryReader = InDNAReader;
 	HeadMeshVertices.SetNum(GeometryReader->GetVertexPositionCount(0));
 	for (int32 I = 0; I < static_cast<int32>(GeometryReader->GetVertexPositionCount(0)); ++I)
 	{
@@ -133,420 +134,413 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 		else
 		{
 			// extract the DNA
-			UAssetUserData* UserData = ExampleSkelMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-			if (UserData)
+			if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(ExampleSkelMesh))
 			{
-				UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
+				const auto HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
+				FMetaHumanCharacterIdentity MetaHumanCharacterIdentity;
+				FString MHCDataPath;
+				FString MHCBodyDataPath;
+				FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
 
-				if (!DNAAsset)
+				if (!PluginDir.IsEmpty())
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to extract UDNAAsset data from SkeletalMesh asset from path: %s"), *ExampleSkelMeshPath);
-					bResult = false;
-				}
-				else
-				{
-					const auto HeadOrientation = EMetaHumanCharacterOrientation::Y_UP; 
-					FMetaHumanCharacterIdentity MetaHumanCharacterIdentity;
-					FString MHCDataPath;
-					FString MHCBodyDataPath;
-					FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());				
+					MHCDataPath = PluginDir + MHCDataRelativePath;
+					MHCBodyDataPath = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
+					TArray<FVector3f> OrigHeadMeshVertices = GetHeadMeshVertices(DNAReader);
 
-					if (!PluginDir.IsEmpty())
+					bool bInitializedAPI = MetaHumanCharacterIdentity.Init(MHCDataPath, MHCBodyDataPath, DNAReader->Unwrap(), HeadOrientation);
+
+					if (bInitializedAPI)
 					{
-						MHCDataPath = PluginDir + MHCDataRelativePath;
-						MHCBodyDataPath = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
-						TArray<FVector3f> OrigHeadMeshVertices = GetHeadMeshVertices(DNAAsset);
-
-						bool bInitializedAPI = MetaHumanCharacterIdentity.Init(MHCDataPath, MHCBodyDataPath, DNAAsset, HeadOrientation);
-
-						if (bInitializedAPI)
+						TArray<FString> PresetNames = MetaHumanCharacterIdentity.GetPresetNames();
+						if (PresetNames.Num() != ExpectedNumberOfPresets)
 						{
-							TArray<FString> PresetNames = MetaHumanCharacterIdentity.GetPresetNames();
-							if (PresetNames.Num() != ExpectedNumberOfPresets)
-							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Incorrect number of presets. Found %d, expected %d"), PresetNames.Num(), ExpectedNumberOfPresets);
-								bResult = false;
-							}
+							UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Incorrect number of presets. Found %d, expected %d"), PresetNames.Num(), ExpectedNumberOfPresets);
+							bResult = false;
+						}
 
-							TSharedPtr<FMetaHumanCharacterIdentity::FState> State = MetaHumanCharacterIdentity.CreateState();
+						TSharedPtr<FMetaHumanCharacterIdentity::FState> State = MetaHumanCharacterIdentity.CreateState();
 
-							if (!State)
-							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to create FMetaHumaneCharacterIdentity state"));
-								bResult = false;
-							}
-							else
-							{
-
-								// test / exercise the API
-								TArray<FVector3f> OrigVertices = State->Evaluate().Vertices;
-
-								TArray<FVector3f> NewLandmarks, NewVertices;
-								if (OrigVertices.Num() != ExpectedNumVertices)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of vertices in FState::Evaluate. Expected %d, got %d."), ExpectedNumVertices, OrigVertices.Num());
-									bResult = false;
-								}
-
-								TArray<FVector3f> OrigGizmoPositions = State->EvaluateGizmos(OrigVertices);
-								if (OrigGizmoPositions.Num() != ExpectedNumGizmos)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of gizmo positions in FState::EvaluateGizmos. Expected %d, got %d."), ExpectedNumGizmos, OrigGizmoPositions.Num());
-									bResult = false;
-								}
-
-								TArray<FVector3f> OrigLandmarks = State->EvaluateLandmarks(OrigVertices);
-								if (OrigLandmarks.Num() != ExpectedNumLandmarks)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks, OrigLandmarks.Num());
-									bResult = false;
-								}
-
-								check(!State->HasLandmark(2)); // check there is not a landmark there already
-								State->AddLandmark(2);
-								NewLandmarks = State->EvaluateLandmarks(OrigVertices);
-								if (NewLandmarks.Num() != ExpectedNumLandmarks + 2) // note that 2 landmarks are added due to use of symmetry
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
-									bResult = false;
-								}
-
-								// add another landmark and then take it away
-								check(!State->HasLandmark(1));
-								State->AddLandmark(1);
-								State->RemoveLandmark(State->NumLandmarks() - 1); // remove the last one we added; note that RemoveLandmark uses landmark indices and not vertex indices
-								check(!State->HasLandmark(1));
-								NewLandmarks = State->EvaluateLandmarks(OrigVertices);
-								if (NewLandmarks.Num() != ExpectedNumLandmarks + 2)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
-									bResult = false;
-								}
-
-								State->Reset();
-								NewVertices = State->Evaluate().Vertices;
-								bResult &= CheckValues(NewVertices, OrigVertices, FString(TEXT("vertices")), 0.000001f, 0.000001f);
-
-								TArray<FVector3f> NewGizmoPositions = State->EvaluateGizmos(NewVertices);
-								bResult &= CheckValues(NewGizmoPositions, OrigGizmoPositions, FString(TEXT("gizmos")), 0.000001f, 0.000001f);
-
-								// at the moment we don't expect landmarks to be reset in terms of number, so should still be the same number as before the reset
-								NewLandmarks = State->EvaluateLandmarks(OrigVertices);
-								if (NewLandmarks.Num() != ExpectedNumLandmarks + 2)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
-									bResult = false;
-								}
-
-								State->Randomize(/*magnitude*/ 0.5f);
-								bResult &= CheckNumVertices(State, ExpectedNumVertices);
-
-								FVector3f GizmoPosition;
-								State->GetGizmoPosition(1, GizmoPosition);
-								GizmoPosition += FVector3f{ 1.0f, 1.0f, 11.0f };
-								State->SetGizmoPosition(1 /*gizmo index*/, GizmoPosition, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta translation
-								bResult &= CheckNumVertices(State, ExpectedNumVertices);
-
-								FVector3f GizmoRotation;
-								State->GetGizmoRotation(2, GizmoRotation);
-								GizmoRotation += FVector3f{ 5.0f, -10.0f, 0.0f };
-								State->SetGizmoRotation(2 /*gizmo index*/, GizmoRotation, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta eulers
-								bResult &= CheckNumVertices(State, ExpectedNumVertices);
-
-								State->TranslateLandmark(10 /*landmark index*/, { 0.5f, -0.1f, 1.0f }, /*bInSymmetric*/ true); // delta translation
-								bResult &= CheckNumVertices(State, ExpectedNumVertices);
-
-								// reset the neck exclusion mask so fitting to target should give the same result for the head mesh vertices
-								State->ResetNeckExclusionMask();
-
-								// test FitToTarget to the original vertices to check that this is still giving correct results
-								FFitToTargetOptions FitToTargetOptions;
-								FitToTargetOptions.AlignmentOptions = EAlignmentOptions::None;
-								FitToTargetOptions.bDisableHighFrequencyDelta = true;
-								State->FitToTarget(TMap<int, TArray<FVector3f>>{ { 0, OrigHeadMeshVertices } }, FitToTargetOptions);
-								NewVertices = State->Evaluate().Vertices;
-
-								// use GetVertex to extract the head mesh vertices from the state and check that they are the same as originally
-								TArray<FVector3f> NewHeadMeshVertices = OrigHeadMeshVertices; // just take a copy of the correct size
-								for (int32 I = 0; I < NewHeadMeshVertices.Num(); ++I)
-								{
-									NewHeadMeshVertices[I] = State->GetVertex(NewVertices, /*DNAMeshIndex*/ 0, /*DNAVertexIndex*/ I);
-								}
-
-								bResult &= CheckValues(NewHeadMeshVertices, OrigHeadMeshVertices, FString(TEXT("head mesh vertices extracted from state after FitToTarget")), 0.001f, 0.001f);
-
-								// test FitToTarget from DNA
-								UDNAAsset* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
-								check(FaceDNAAsset);
-								TSharedRef<IDNAReader> FaceDNAReader = FaceDNAAsset->GetDNAReader().ToSharedRef();
-
-								bResult &= State->FitToFaceDna(FaceDNAReader, FitToTargetOptions);
-
-								// again compare against the original vertices
-								for (int32 I = 0; I < NewHeadMeshVertices.Num(); ++I)
-								{
-									NewHeadMeshVertices[I] = State->GetVertex(NewVertices, /*DNAMeshIndex*/ 0, /*DNAVertexIndex*/ I);
-								}
-								bResult &= CheckValues(NewHeadMeshVertices, OrigHeadMeshVertices, FString(TEXT("head mesh vertices extracted from state after FitToTarget from DNA")), 0.001f, 0.001f);
-
-
-								// test serialization and deserialization
-								// IMPORTANT: variants, expressions, HF variant, face scale and global scale are not currently serialized
-								// we may address this in future. For now, we test before we have changed any of these things
-								FSharedBuffer Buffer;
-								State->Serialize(Buffer);
-								TSharedPtr<FMetaHumanCharacterIdentity::FState> State2 = MetaHumanCharacterIdentity.CreateState();
-								bool bDeserialized = State2->Deserialize(Buffer);
-								if (bDeserialized)
-								{
-									// compare the results of evaluating the state
-									OrigVertices = State->Evaluate().Vertices;
-									TArray<FVector3f> NewVertices2 = State2->Evaluate().Vertices;
-									bool bCompare = CheckValues(OrigVertices, NewVertices2, FString(TEXT("state vertices")), 0.001f, 0.001f);
-									bResult &= bCompare;
-									if (!bCompare)
-									{
-										UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Deserialized face state vertices does not match original face state"));
-									}
-
-									TArray<FVector3f> OrigVertexNormals = State->Evaluate().VertexNormals;
-									TArray<FVector3f> NewVertexNormals2 = State2->Evaluate().VertexNormals;
-									bCompare = CheckValues(OrigVertexNormals, NewVertexNormals2, FString(TEXT("state vertex normals")), 0.001f, 0.001f);
-									bResult &= bCompare;
-									if (!bCompare)
-									{
-										UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Deserialized face state vertex normals does not match original face state"));
-									}
-								}
-								else
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to deserialize the face state"));
-									bResult = false;
-								}
-
-								// simple test of setting and getting gizmo scale
-								const float GizmoScale = 0.9f;
-								State->SetGizmoScale(/*InGizmoIndex*/1, GizmoScale, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true);
-								float GotGizmoScale;
-								State->GetGizmoScale(/*InGizmoIndex*/1, GotGizmoScale);
-								if (FMath::Abs(GizmoScale - GotGizmoScale) > 0.000001f)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected GizmoScale does not match actual GizmoScale"));
-									bResult = false;
-								}
-
-								// simple test of setting and getting face scale 
-								const float FaceScale = 0.9f;
-								State->SetFaceScale(FaceScale);
-								const float GotFaceScale = State->GetFaceScale();
-								if (FMath::Abs(FaceScale - GotFaceScale) > 0.000001f)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected FaceScale does not match actual FaceScale"));
-									bResult = false;
-								}
-
-								// simple test of getting global scale
-								float GotGlobalScale;
-
-								bool bGotGlobalScale = State->GetGlobalScale(GotGlobalScale);
-								const float ExpectedGlobalScale = 0.9f; // same as for face scale above in this case
-								if (!bGotGlobalScale || FMath::Abs(ExpectedGlobalScale - GotGlobalScale) > 0.000001f)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to get GlobalScale which matches expected GlobalScale"));
-									bResult = false;
-								}
-
-								// simple test of GetModelIdentifier
-								FString ModelIdentifier;
-								State->GetModelIdentifier(ModelIdentifier);
-								if (ModelIdentifier.IsEmpty())
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a non-empty ModelIdentifier"));
-									bResult = false;
-								}
-
-								// SelectFaceVertex, checking a case where we expect an intersection and one where we don't
-								const FVector3f Origin = { 0, 0, 0 };
-								FVector3f Direction = { 0, 0, 1 };
-								FVector3f Vertex;
-								FVector3f Normal;
-
-								int32 VertexID = State->SelectFaceVertex(Origin, Direction, Vertex, Normal);
-								if (VertexID == -1)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected face vertex not of -1"));
-									bResult = false;
-								}
-
-								Direction = { 0, 0, -1 };
-								VertexID = State->SelectFaceVertex(Origin, Direction, Vertex, Normal);
-								if (VertexID != -1)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected face vertex of -1"));
-									bResult = false;
-								}
-
-								// test HF variants
-								const int32 NumHFVariants = State->GetNumHighFrequencyVariants();
-								if (NumHFVariants == ExpectedNumberOfPresets)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Number of HF varients is incorrect"));
-									bResult = false;
-								}
-								State->SetHighFrequencyVariant(4);
-								if (State->GetHighFrequencyVariant() != 4)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("High Frequency variant is incorrect"));
-									bResult = false;
-								}
-
-								// test setting expressions and variants; mainly simple smoke tests as no functions to get variants in the UE side wrapper
-								const int32 NumEyelashVariants = State->GetVariantsCount("eyelashes");
-								if (NumEyelashVariants != 6)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of eyelash variants"));
-									bResult = false;
-								}
-								const int32 NumTeethVariants = State->GetVariantsCount("teeth");
-								if (NumTeethVariants != 23)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of eyelash variants"));
-									bResult = false;
-								}
-
-								TMap<FString, float> ExpressionActivations;
-								ExpressionActivations.Add("jaw_open", 0.3f);
-								ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 0.5f);
-								State->SetExpressionActivations(ExpressionActivations);
-
-								TArray<float> EyelashesVariantsWeights = { 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-								State->SetVariant("eyelashes", EyelashesVariantsWeights);
-								TArray<float> TeethVariantsWeights = { 0.0f, 0.1f, 0.2f, 0.0f, 0.5f, 1.0f, 0.1f, 0.0f, 0.1f, 0.2f, 0.0f, 0.5f, 1.0f, 0.1f, 0.0f, 0.1f, 0.2f, 0.0f, 0.5f, 1.0f, 0.1f, 0.2f, 0.5f };
-								State->SetVariant("teeth", TeethVariantsWeights);
-
-
-								// simple test of GetFaceModelCoefficients
-								TArray<float> Coefficients;
-								State->GetFaceModelCoefficients(Coefficients);
-								const int32 ExpectedNumCoefficients = 1397;
-								if (Coefficients.Num() != ExpectedNumCoefficients)
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of Coefficients"));
-									bResult = false;
-								}
-
-								// simple smoke test of blending with various options
-								TSharedPtr<FMetaHumanCharacterIdentity::FState> State1 = MetaHumanCharacterIdentity.CreateState();
-								State1->SetGizmoPosition(2 /*gizmo index*/, /*InGizmoPosition*/ { 0.5f, 1.0f, 2.0f }, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta translation
-								TSharedPtr<FMetaHumanCharacterIdentity::FState> State3 = MetaHumanCharacterIdentity.CreateState();
-								State3->SetGizmoPosition(3 /*gizmo index*/, /*InGizmoPosition*/{ 0.1f, -1.0f, -3.0f }, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta translation
-								TArray<TPair<float, const FMetaHumanCharacterIdentity::FState*>> StatesToBlend = {{ 0.1f, State1.Get() }, { 0.9f, State3.Get() }};
-								State->BlendPresets(/*InGizmoIndex*/ -1, StatesToBlend, EBlendOptions::Both, /*bInBlendSymmetrically*/ true);
-								State->BlendPresets(/*InGizmoIndex*/ -1, StatesToBlend, EBlendOptions::Features, /*bInBlendSymmetrically*/ false);
-								State->BlendPresets(/*InGizmoIndex*/ -1, StatesToBlend, EBlendOptions::Proportions, /*bInBlendSymmetrically*/ true);
-
-								// simple smoke test of ResetNeckRegion
-								State->ResetNeckRegion();
-
-								// simple smoke test of ResetNeckExclusionMask
-								State1->ResetNeckExclusionMask();
-
-								// smoke test the two versions of StateToDna
-								TSharedRef<IDNAReader> FaceDNAReader2 = State->StateToDna(FaceDNAAsset);
-								TSharedRef<IDNAReader> FaceDNAReader3 = State->StateToDna(FaceDNAReader->Unwrap());
-
-								// smoke test CopyBodyJointsToFace
-								UDNAAsset* BodyDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
-								check(BodyDNAAsset);
-								TSharedRef<IDNAReader> BodyDNAReader = BodyDNAAsset->GetDNAReader().ToSharedRef();
-								TSharedPtr<IDNAReader> FaceDNAReader4 = MetaHumanCharacterIdentity.CopyBodyJointsToFace(BodyDNAReader->Unwrap(), FaceDNAReader->Unwrap());
-
-								// simple test of Get and SetSettings
-								FMetaHumanCharacterIdentity::FSettings Settings = State->GetSettings();
-								Settings.SetBodyDeltaInEvaluation(true);
-								Settings.SetGlobalVertexDeltaScale(0.9f);
-								Settings.SetGlobalHighFrequencyScale(0.8f);
-								Settings.SetHighFrequencyIteration(5); // NB no way to get this atm
-								State->SetSettings(Settings);
-								FMetaHumanCharacterIdentity::FSettings Settings2 = State->GetSettings();
-								const float Tolerance = 0.0000001f;
-								if (FMath::Abs(Settings.GlobalVertexDeltaScale() - Settings2.GlobalVertexDeltaScale()) > Tolerance ||
-									FMath::Abs(Settings.GlobalHighFrequencyScale() - Settings2.GlobalHighFrequencyScale()) > Tolerance ||
-									Settings.UseBodyDeltaInEvaluation() != Settings2.UseBodyDeltaInEvaluation())
-								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Get/SetSettings gives unexpected result"));
-									bResult = false;
-								}
-
-								// test dump data for AR
-								FString TestDirectoryPath = FPaths::ProjectSavedDir();
-								State->WriteDebugAutoriggingData(TestDirectoryPath);
-								// check that we have created the required files:
-								// bind_pose.npy, eyeLeft_lod0_mesh.obj, eyeRight_lod0_mesh.obj, teeth_lod0_mesh.obj, head_lod0_mesh.obj, params.npy, targets.json
-								TArray<FString> RequiredFiles = {
-									"bind_pose.npy",
-									"eyeLeft_lod0_mesh.obj",
-									"eyeRight_lod0_mesh.obj",
-									"teeth_lod0_mesh.obj",
-									"head_lod0_mesh.obj",
-									"params.npy",
-									"targets.json"
-								};
-
-								for (int32 Index = 0; Index < RequiredFiles.Num(); ++Index)
-								{
-									FString FullPath = FPaths::Combine(TestDirectoryPath, RequiredFiles[Index]);
-									if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullPath))
-									{
-										UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("In WriteDebugAutoriggingData function, expected file %s does not exist"), *FullPath);
-										bResult = false;
-									}
-								}
-
-
-								// Simple smoke test of UpdateFaceSkinWeightsFromBodyAndVertexNormals
-								// create a Body API in order to get the number of vertices per lod
-								FMetaHumanCharacterBodyIdentity MetaHumanCharacterBodyIdentity;
-								FString BodyPCAModelPath = PluginDir / TEXT("Content/Body/IdentityTemplate");
-								FString LegacyBodiesPath = PluginDir / TEXT("Content/Optional/Body/FixedCompatibility");
-								bool bInitializedBodyAPI = MetaHumanCharacterBodyIdentity.Init(BodyPCAModelPath, LegacyBodiesPath);
-								check(bInitializedBodyAPI);
-								TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterBodyIdentity.CreateState();
-								TArray<int32> NumVerticesPerLod = BodyState->GetNumVerticesPerLOD();
-								FFloatTriplet Triplet1(0, 5, 1.0f);
-								FFloatTriplet Triplet2(0, 6, 1.0f);
-								FFloatTriplet Triplet3(100, 7, 1.0f);
-								TArray<TPair<int32, TArray<FFloatTriplet>>> CombinedBodySkinWeights =
-								{
-									{ NumVerticesPerLod[0], TArray<FFloatTriplet>{ Triplet1, Triplet2, Triplet3 }},
-									{ NumVerticesPerLod[1], TArray<FFloatTriplet>{ Triplet1, Triplet2, Triplet3 }},
-									{ NumVerticesPerLod[2], TArray<FFloatTriplet>{ Triplet1, Triplet2, Triplet3 }},
-									{ NumVerticesPerLod[3], TArray<FFloatTriplet>{ Triplet1, Triplet2, Triplet3 }}
-								};
-								TSharedPtr<IDNAReader> FaceDNAReader5 = MetaHumanCharacterIdentity.UpdateFaceSkinWeightsFromBodyAndVertexNormals(CombinedBodySkinWeights, FaceDNAReader->Unwrap(), *State);
-
-
-								// Simple smoke test of SetBodyVertexNormals
-								const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();
-								State->SetBodyVertexNormals(BodyVerticesAndVertexNormals.VertexNormals, NumVerticesPerLod);
-
-								// Simple smoke test of SetBodyJointsAndBodyFaceVertices (called when updating face from body)
-								TArray<FVector3f> BodyFaceVertices;
-								State->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), BodyVerticesAndVertexNormals.Vertices);
-							}
+						if (!State)
+						{
+							UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to create FMetaHumaneCharacterIdentity state"));
+							bResult = false;
 						}
 						else
 						{
-							UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to initialize MetaHumanCharacterIdentity"));
-							bResult = false;
+
+							// test / exercise the API
+							TArray<FVector3f> OrigVertices = State->Evaluate().Vertices;
+
+							TArray<FVector3f> NewLandmarks, NewVertices;
+							if (OrigVertices.Num() != ExpectedNumVertices)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of vertices in FState::Evaluate. Expected %d, got %d."), ExpectedNumVertices, OrigVertices.Num());
+								bResult = false;
+							}
+
+							TArray<FVector3f> OrigGizmoPositions = State->EvaluateGizmos(OrigVertices);
+							if (OrigGizmoPositions.Num() != ExpectedNumGizmos)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of gizmo positions in FState::EvaluateGizmos. Expected %d, got %d."), ExpectedNumGizmos, OrigGizmoPositions.Num());
+								bResult = false;
+							}
+
+							TArray<FVector3f> OrigLandmarks = State->EvaluateLandmarks(OrigVertices);
+							if (OrigLandmarks.Num() != ExpectedNumLandmarks)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks, OrigLandmarks.Num());
+								bResult = false;
+							}
+
+							check(!State->HasLandmark(2)); // check there is not a landmark there already
+							State->AddLandmark(2);
+							NewLandmarks = State->EvaluateLandmarks(OrigVertices);
+							if (NewLandmarks.Num() != ExpectedNumLandmarks + 2) // note that 2 landmarks are added due to use of symmetry
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
+								bResult = false;
+							}
+
+							// add another landmark and then take it away
+							check(!State->HasLandmark(1));
+							State->AddLandmark(1);
+							State->RemoveLandmark(State->NumLandmarks() - 1); // remove the last one we added; note that RemoveLandmark uses landmark indices and not vertex indices
+							check(!State->HasLandmark(1));
+							NewLandmarks = State->EvaluateLandmarks(OrigVertices);
+							if (NewLandmarks.Num() != ExpectedNumLandmarks + 2)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
+								bResult = false;
+							}
+
+							State->Reset();
+							NewVertices = State->Evaluate().Vertices;
+							bResult &= CheckValues(NewVertices, OrigVertices, FString(TEXT("vertices")), 0.000001f, 0.000001f);
+
+							TArray<FVector3f> NewGizmoPositions = State->EvaluateGizmos(NewVertices);
+							bResult &= CheckValues(NewGizmoPositions, OrigGizmoPositions, FString(TEXT("gizmos")), 0.000001f, 0.000001f);
+
+							// at the moment we don't expect landmarks to be reset in terms of number, so should still be the same number as before the reset
+							NewLandmarks = State->EvaluateLandmarks(OrigVertices);
+							if (NewLandmarks.Num() != ExpectedNumLandmarks + 2)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
+								bResult = false;
+							}
+
+							State->Randomize(/*magnitude*/ 0.5f);
+							bResult &= CheckNumVertices(State, ExpectedNumVertices);
+
+							FVector3f GizmoPosition;
+							State->GetGizmoPosition(1, GizmoPosition);
+							GizmoPosition += FVector3f{ 1.0f, 1.0f, 11.0f };
+							State->SetGizmoPosition(1 /*gizmo index*/, GizmoPosition, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta translation
+							bResult &= CheckNumVertices(State, ExpectedNumVertices);
+
+							FVector3f GizmoRotation;
+							State->GetGizmoRotation(2, GizmoRotation);
+							GizmoRotation += FVector3f{ 5.0f, -10.0f, 0.0f };
+							State->SetGizmoRotation(2 /*gizmo index*/, GizmoRotation, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta eulers
+							bResult &= CheckNumVertices(State, ExpectedNumVertices);
+
+							State->TranslateLandmark(10 /*landmark index*/, { 0.5f, -0.1f, 1.0f }, /*bInSymmetric*/ true); // delta translation
+							bResult &= CheckNumVertices(State, ExpectedNumVertices);
+
+							// reset the neck exclusion mask so fitting to target should give the same result for the head mesh vertices
+							State->ResetNeckExclusionMask();
+
+							// test FitToTarget to the original vertices to check that this is still giving correct results
+							FFitToTargetOptions FitToTargetOptions;
+							FitToTargetOptions.AlignmentOptions = EAlignmentOptions::None;
+							FitToTargetOptions.bDisableHighFrequencyDelta = true;
+							State->FitToTarget(TMap<int, TArray<FVector3f>>{ { 0, OrigHeadMeshVertices } }, FitToTargetOptions);
+							NewVertices = State->Evaluate().Vertices;
+
+							// use GetVertex to extract the head mesh vertices from the state and check that they are the same as originally
+							TArray<FVector3f> NewHeadMeshVertices = OrigHeadMeshVertices; // just take a copy of the correct size
+							for (int32 I = 0; I < NewHeadMeshVertices.Num(); ++I)
+							{
+								NewHeadMeshVertices[I] = State->GetVertex(NewVertices, /*DNAMeshIndex*/ 0, /*DNAVertexIndex*/ I);
+							}
+
+							bResult &= CheckValues(NewHeadMeshVertices, OrigHeadMeshVertices, FString(TEXT("head mesh vertices extracted from state after FitToTarget")), 0.001f, 0.001f);
+
+							// test FitToTarget from DNA
+							UDNA* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
+							check(FaceDNAAsset);
+							TSharedRef<IDNAReader> FaceDNAReader = FaceDNAAsset->GetDNAReader().ToSharedRef();
+
+							bResult &= State->FitToFaceDna(FaceDNAReader, FitToTargetOptions);
+
+							// again compare against the original vertices
+							for (int32 I = 0; I < NewHeadMeshVertices.Num(); ++I)
+							{
+								NewHeadMeshVertices[I] = State->GetVertex(NewVertices, /*DNAMeshIndex*/ 0, /*DNAVertexIndex*/ I);
+							}
+							bResult &= CheckValues(NewHeadMeshVertices, OrigHeadMeshVertices, FString(TEXT("head mesh vertices extracted from state after FitToTarget from DNA")), 0.001f, 0.001f);
+
+
+							// test serialization and deserialization
+							// IMPORTANT: variants, expressions, HF variant, face scale and global scale are not currently serialized
+							// we may address this in future. For now, we test before we have changed any of these things
+							FSharedBuffer Buffer;
+							State->Serialize(Buffer);
+							TSharedPtr<FMetaHumanCharacterIdentity::FState> State2 = MetaHumanCharacterIdentity.CreateState();
+							bool bDeserialized = State2->Deserialize(Buffer);
+							if (bDeserialized)
+							{
+								// compare the results of evaluating the state
+								OrigVertices = State->Evaluate().Vertices;
+								TArray<FVector3f> NewVertices2 = State2->Evaluate().Vertices;
+								bool bCompare = CheckValues(OrigVertices, NewVertices2, FString(TEXT("state vertices")), 0.001f, 0.001f);
+								bResult &= bCompare;
+								if (!bCompare)
+								{
+									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Deserialized face state vertices does not match original face state"));
+								}
+
+								TArray<FVector3f> OrigVertexNormals = State->Evaluate().VertexNormals;
+								TArray<FVector3f> NewVertexNormals2 = State2->Evaluate().VertexNormals;
+								bCompare = CheckValues(OrigVertexNormals, NewVertexNormals2, FString(TEXT("state vertex normals")), 0.001f, 0.001f);
+								bResult &= bCompare;
+								if (!bCompare)
+								{
+									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Deserialized face state vertex normals does not match original face state"));
+								}
+							}
+							else
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to deserialize the face state"));
+								bResult = false;
+							}
+
+							// simple test of setting and getting gizmo scale
+							const float GizmoScale = 0.9f;
+							State->SetGizmoScale(/*InGizmoIndex*/1, GizmoScale, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true);
+							float GotGizmoScale;
+							State->GetGizmoScale(/*InGizmoIndex*/1, GotGizmoScale);
+							if (FMath::Abs(GizmoScale - GotGizmoScale) > 0.000001f)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected GizmoScale does not match actual GizmoScale"));
+								bResult = false;
+							}
+
+							// simple test of setting and getting face scale 
+							const float FaceScale = 0.9f;
+							State->SetFaceScale(FaceScale);
+							const float GotFaceScale = State->GetFaceScale();
+							if (FMath::Abs(FaceScale - GotFaceScale) > 0.000001f)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected FaceScale does not match actual FaceScale"));
+								bResult = false;
+							}
+
+							// simple test of getting global scale
+							float GotGlobalScale;
+
+							bool bGotGlobalScale = State->GetGlobalScale(GotGlobalScale);
+							const float ExpectedGlobalScale = 0.9f; // same as for face scale above in this case
+							if (!bGotGlobalScale || FMath::Abs(ExpectedGlobalScale - GotGlobalScale) > 0.000001f)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to get GlobalScale which matches expected GlobalScale"));
+								bResult = false;
+							}
+
+							// simple test of GetModelIdentifier
+							FString ModelIdentifier;
+							State->GetModelIdentifier(ModelIdentifier);
+							if (ModelIdentifier.IsEmpty())
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a non-empty ModelIdentifier"));
+								bResult = false;
+							}
+
+							// SelectFaceVertex, checking a case where we expect an intersection and one where we don't
+							const FVector3f Origin = { 0, 0, 0 };
+							FVector3f Direction = { 0, 0, 1 };
+							FVector3f Vertex;
+							FVector3f Normal;
+
+							int32 VertexID = State->SelectFaceVertex(Origin, Direction, Vertex, Normal);
+							if (VertexID == -1)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected face vertex not of -1"));
+								bResult = false;
+							}
+
+							Direction = { 0, 0, -1 };
+							VertexID = State->SelectFaceVertex(Origin, Direction, Vertex, Normal);
+							if (VertexID != -1)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected face vertex of -1"));
+								bResult = false;
+							}
+
+							// test HF variants
+							const int32 NumHFVariants = State->GetNumHighFrequencyVariants();
+							if (NumHFVariants == ExpectedNumberOfPresets)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Number of HF varients is incorrect"));
+								bResult = false;
+							}
+							State->SetHighFrequencyVariant(4);
+							if (State->GetHighFrequencyVariant() != 4)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("High Frequency variant is incorrect"));
+								bResult = false;
+							}
+
+							// test setting expressions and variants; mainly simple smoke tests as no functions to get variants in the UE side wrapper
+							const int32 NumEyelashVariants = State->GetVariantsCount("eyelashes");
+							if (NumEyelashVariants != 6)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of eyelash variants"));
+								bResult = false;
+							}
+							const int32 NumTeethVariants = State->GetVariantsCount("teeth");
+							if (NumTeethVariants != 23)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of eyelash variants"));
+								bResult = false;
+							}
+
+							TMap<FString, float> ExpressionActivations;
+							ExpressionActivations.Add("jaw_open", 0.3f);
+							ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 0.5f);
+							State->SetExpressionActivations(ExpressionActivations);
+
+							TArray<float> EyelashesVariantsWeights = { 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+							State->SetVariant("eyelashes", EyelashesVariantsWeights);
+							TArray<float> TeethVariantsWeights = { 0.0f, 0.1f, 0.2f, 0.0f, 0.5f, 1.0f, 0.1f, 0.0f, 0.1f, 0.2f, 0.0f, 0.5f, 1.0f, 0.1f, 0.0f, 0.1f, 0.2f, 0.0f, 0.5f, 1.0f, 0.1f, 0.2f, 0.5f };
+							State->SetVariant("teeth", TeethVariantsWeights);
+
+
+							// simple test of GetFaceModelCoefficients
+							TArray<float> Coefficients;
+							State->GetFaceModelCoefficients(Coefficients);
+							const int32 ExpectedNumCoefficients = 1397;
+							if (Coefficients.Num() != ExpectedNumCoefficients)
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of Coefficients"));
+								bResult = false;
+							}
+
+							// simple smoke test of blending with various options
+							TSharedPtr<FMetaHumanCharacterIdentity::FState> State1 = MetaHumanCharacterIdentity.CreateState();
+							State1->SetGizmoPosition(2 /*gizmo index*/, /*InGizmoPosition*/{ 0.5f, 1.0f, 2.0f }, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta translation
+							TSharedPtr<FMetaHumanCharacterIdentity::FState> State3 = MetaHumanCharacterIdentity.CreateState();
+							State3->SetGizmoPosition(3 /*gizmo index*/, /*InGizmoPosition*/{ 0.1f, -1.0f, -3.0f }, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta translation
+							TArray<TPair<float, const FMetaHumanCharacterIdentity::FState*>> StatesToBlend = { { 0.1f, State1.Get() }, { 0.9f, State3.Get() } };
+							State->BlendPresets(/*InGizmoIndex*/ -1, StatesToBlend, EBlendOptions::Both, /*bInBlendSymmetrically*/ true);
+							State->BlendPresets(/*InGizmoIndex*/ -1, StatesToBlend, EBlendOptions::Features, /*bInBlendSymmetrically*/ false);
+							State->BlendPresets(/*InGizmoIndex*/ -1, StatesToBlend, EBlendOptions::Proportions, /*bInBlendSymmetrically*/ true);
+
+							// simple smoke test of ResetNeckRegion
+							State->ResetNeckRegion();
+
+							// simple smoke test of ResetNeckExclusionMask
+							State1->ResetNeckExclusionMask();
+
+							// smoke test of StateToDna
+							TSharedRef<IDNAReader> FaceDNAReader3 = State->StateToDna(FaceDNAReader->Unwrap());
+
+							// smoke test CopyBodyJointsToFace
+							UDNA* BodyDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage());
+							check(BodyDNAAsset);
+							TSharedRef<IDNAReader> BodyDNAReader = BodyDNAAsset->GetDNAReader().ToSharedRef();
+							TSharedPtr<IDNAReader> FaceDNAReader4 = MetaHumanCharacterIdentity.CopyBodyJointsToFace(BodyDNAReader->Unwrap(), FaceDNAReader->Unwrap());
+
+							// simple test of Get and SetSettings
+							FMetaHumanCharacterIdentity::FSettings Settings = State->GetSettings();
+							Settings.SetBodyDeltaInEvaluation(true);
+							Settings.SetGlobalVertexDeltaScale(0.9f);
+							Settings.SetGlobalHighFrequencyScale(0.8f);
+							Settings.SetHighFrequencyIteration(5); // NB no way to get this atm
+							State->SetSettings(Settings);
+							FMetaHumanCharacterIdentity::FSettings Settings2 = State->GetSettings();
+							const float Tolerance = 0.0000001f;
+							if (FMath::Abs(Settings.GlobalVertexDeltaScale() - Settings2.GlobalVertexDeltaScale()) > Tolerance ||
+								FMath::Abs(Settings.GlobalHighFrequencyScale() - Settings2.GlobalHighFrequencyScale()) > Tolerance ||
+								Settings.UseBodyDeltaInEvaluation() != Settings2.UseBodyDeltaInEvaluation())
+							{
+								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Get/SetSettings gives unexpected result"));
+								bResult = false;
+							}
+
+							// test dump data for AR
+							FString TestDirectoryPath = FPaths::ProjectSavedDir();
+							State->WriteDebugAutoriggingData(TestDirectoryPath);
+							// check that we have created the required files:
+							// bind_pose.npy, eyeLeft_lod0_mesh.obj, eyeRight_lod0_mesh.obj, teeth_lod0_mesh.obj, head_lod0_mesh.obj, params.npy, targets.json
+							TArray<FString> RequiredFiles = {
+								"bind_pose.npy",
+								"eyeLeft_lod0_mesh.obj",
+								"eyeRight_lod0_mesh.obj",
+								"teeth_lod0_mesh.obj",
+								"head_lod0_mesh.obj",
+								"params.npy",
+								"targets.json"
+							};
+
+							for (int32 Index = 0; Index < RequiredFiles.Num(); ++Index)
+							{
+								FString FullPath = FPaths::Combine(TestDirectoryPath, RequiredFiles[Index]);
+								if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullPath))
+								{
+									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("In WriteDebugAutoriggingData function, expected file %s does not exist"), *FullPath);
+									bResult = false;
+								}
+							}
+
+
+							// Simple smoke test of UpdateFaceSkinWeightsFromBodyAndVertexNormals
+							// create a Body API in order to get the number of vertices per lod
+							FMetaHumanCharacterBodyIdentity MetaHumanCharacterBodyIdentity;
+							FString BodyPCAModelPath = PluginDir / TEXT("Content/Body/IdentityTemplate");
+							FString LegacyBodiesPath = PluginDir / TEXT("Content/Optional/Body/FixedCompatibility");
+							bool bInitializedBodyAPI = MetaHumanCharacterBodyIdentity.Init(BodyPCAModelPath, LegacyBodiesPath);
+							check(bInitializedBodyAPI);
+							TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterBodyIdentity.CreateState();
+							TArray<int32> NumVerticesPerLod = BodyState->GetNumVerticesPerLOD();
+							FFloatTriplet Triplet1(0, 5, 1.0f);
+							FFloatTriplet Triplet2(0, 6, 1.0f);
+							FFloatTriplet Triplet3(100, 7, 1.0f);
+							TArray<TPair<int32, TArray<FFloatTriplet>>> CombinedBodySkinWeights =
+							{
+								{ NumVerticesPerLod[0], TArray<FFloatTriplet>{ Triplet1, Triplet2, Triplet3 }},
+								{ NumVerticesPerLod[1], TArray<FFloatTriplet>{ Triplet1, Triplet2, Triplet3 }},
+								{ NumVerticesPerLod[2], TArray<FFloatTriplet>{ Triplet1, Triplet2, Triplet3 }},
+								{ NumVerticesPerLod[3], TArray<FFloatTriplet>{ Triplet1, Triplet2, Triplet3 }}
+							};
+							TSharedPtr<IDNAReader> FaceDNAReader5 = MetaHumanCharacterIdentity.UpdateFaceSkinWeightsFromBodyAndVertexNormals(CombinedBodySkinWeights, FaceDNAReader->Unwrap(), *State);
+
+
+							// Simple smoke test of SetBodyVertexNormals
+							const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();
+							State->SetBodyVertexNormals(BodyVerticesAndVertexNormals.VertexNormals, NumVerticesPerLod);
+
+							// Simple smoke test of SetBodyJointsAndBodyFaceVertices (called when updating face from body)
+							TArray<FVector3f> BodyFaceVertices;
+							State->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), BodyVerticesAndVertexNormals.Vertices);
 						}
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to find plugin directory"));
+						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to initialize MetaHumanCharacterIdentity"));
 						bResult = false;
 					}
 				}
+				else
+				{
+					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to find plugin directory"));
+					bResult = false;
+				}
+			}
+			else
+			{
+				UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to extract UDNAAsset data from SkeletalMesh asset from path: %s"), *ExampleSkelMeshPath);
+				bResult = false;
 			}
 		}
 	}
@@ -575,7 +569,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 	{
 		FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
 
-		UDNAAsset* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
+		UDNA* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
 		if (!PluginDir.IsEmpty() && FaceDNAAsset)
 		{
 			FMetaHumanCharacterBodyIdentity MetaHumanCharacterBodyIdentity;
@@ -584,7 +578,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 			FString FaceMHCDataPath = PluginDir / TEXT("Content/Face/IdentityTemplate/");;
 
 			TSharedPtr<FMetaHumanCharacterIdentity> MetaHumanCharacterIdentity = MakeShared<FMetaHumanCharacterIdentity>();
-			bool bInitializedFaceAPI = MetaHumanCharacterIdentity->Init(FaceMHCDataPath, BodyPCAModelPath, FaceDNAAsset, EMetaHumanCharacterOrientation::Y_UP);
+			bool bInitializedFaceAPI = MetaHumanCharacterIdentity->Init(FaceMHCDataPath, BodyPCAModelPath, FaceDNAAsset->GetDNAReader()->Unwrap(), EMetaHumanCharacterOrientation::Y_UP);
 
 			bool bInitializedAPI = MetaHumanCharacterBodyIdentity.Init(BodyPCAModelPath, LegacyBodiesPath, MetaHumanCharacterIdentity);
 
@@ -926,7 +920,9 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				}
 
 				// test various methods to do with wrangling DNA
-				UDNAAsset* BodyDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
+				UDNA* BodyDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage());
+
+
 
 				if (BodyDNAAsset && FaceDNAAsset)
 				{

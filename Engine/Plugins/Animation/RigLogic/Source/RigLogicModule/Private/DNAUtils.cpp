@@ -7,6 +7,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "DNACommon.h"
 #include "DNAAsset.h"
+#include "DNA.h"
 #include "DNAReaderAdapter.h"
 #include "FMemoryResource.h"
 #include "RigLogicMemoryStream.h"
@@ -98,6 +99,22 @@ TObjectPtr<class UDNAAsset> GetDNAAssetFromFile(const FString& InFilePath, UObje
 		if (TSharedPtr<IDNAReader> DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer, InLayer))
 		{
 			DNAAsset = NewObject<UDNAAsset>(InOuter);
+			DNAAsset->SetDNAReader(DNAReader);
+		}
+	}
+
+	return DNAAsset;
+}
+
+TObjectPtr<class UDNA> ReadDNAAssetFromFile(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer)
+{
+	UDNA* DNAAsset = nullptr;
+	TArray<uint8> DNADataAsBuffer;
+	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *InFilePath))
+	{
+		if (TSharedPtr<IDNAReader> DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer, InLayer))
+		{
+			DNAAsset = NewObject<UDNA>(InOuter);
 			DNAAsset->SetDNAReader(DNAReader);
 		}
 	}

@@ -1311,9 +1311,9 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceStateToDNA()
 	{
 		// Otherwise, use the dna from the preview skeletal mesh
 		const USkeletalMesh* ConstFaceSkeletalMesh = MetaHumanCharacterSubsystem->Debug_GetFaceEditMesh(MetaHumanCharacter);
-		if (UDNAAsset* FaceDNA = const_cast<USkeletalMesh*>(ConstFaceSkeletalMesh)->GetAssetUserData<UDNAAsset>())
+		if (TSharedPtr<IDNAReader> FaceDNAReader = USkelMeshDNAUtils::GetDNAReader(const_cast<USkeletalMesh*>(ConstFaceSkeletalMesh)))
 		{
-			OutFaceStateDNAReader = MetaHumanCharacterSubsystem->GetFaceState(MetaHumanCharacter)->StateToDna(FaceDNA);
+			OutFaceStateDNAReader = MetaHumanCharacterSubsystem->GetFaceState(MetaHumanCharacter)->StateToDna(FaceDNAReader->Unwrap());
 		}
 	}
 
@@ -1381,9 +1381,9 @@ void FMetaHumanCharacterEditorToolkit::SaveBodyDNA()
 	const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->Debug_GetBodyEditMesh(MetaHumanCharacter);
 	// Cast away const-ness for GetAssetUserData. The mesh will not be modified.
 	USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
-	if (UDNAAsset* BodyDNA = BodySkeletalMesh->GetAssetUserData<UDNAAsset>())
+	if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
 	{
-		TSharedRef<IDNAReader> BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter)->StateToDna(BodyDNA);
+		TSharedRef<IDNAReader> BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter)->StateToDna(DNAReader->Unwrap());
 
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
 		TArray<FString> DNAFilenames;

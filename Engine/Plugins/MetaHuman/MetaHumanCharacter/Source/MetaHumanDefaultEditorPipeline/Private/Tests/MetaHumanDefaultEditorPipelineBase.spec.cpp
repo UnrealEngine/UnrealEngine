@@ -18,6 +18,7 @@
 #include "DNAUtils.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "ImageCore.h"
+#include "DNA.h"
 
 #if WITH_AUTOMATION_TESTS
 
@@ -74,7 +75,7 @@ void FMetaHumanDefaultEditorPipelineBaseTest::Define()
 				MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character.Get());
 				TestTrue(TEXT("Add Character to Editor Subsystem"), MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character.Get()));
 
-				UDNAAsset* FaceArchetypeDNA = GetDNAAssetFromFile(FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath(), GetTransientPackage());
+				UDNA* FaceArchetypeDNA = ReadDNAAssetFromFile(FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath(), GetTransientPackage());
 				TSharedPtr<IDNAReader> ArchetypeDNAReader = FaceArchetypeDNA->GetDNAReader();
 				FImportFromDNAParams ImportDNAParams
 				{

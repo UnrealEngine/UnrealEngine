@@ -10,7 +10,7 @@
 #include "Animation/PoseAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "ControlRigBlueprintFactory.h"
-#include "DNAAsset.h"
+#include "SkelMeshDNAUtils.h"
 #include "DNACommon.h"
 #include "DNAReader.h"
 #include "DNAReaderAdapter.h"
@@ -32,15 +32,11 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 	TArray<FMetaHumanBodyRigLogicGeneratedAsset>& OutGeneratedAssets
 )
 {
-	UAssetUserData* UserData = SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	if (!UserData)
+	const TSharedPtr<IDNAReader> BehaviorReader = USkelMeshDNAUtils::GetDNAReader(SkeletalMesh);
+	if (!BehaviorReader.IsValid())
 	{
 		return false;
 	}
-	
-	// Get the dna asset from the user asset data
-	UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-	const TSharedPtr<IDNAReader> BehaviorReader = DNAAsset->GetDNAReader();
 
 	// Convert from the dna coordinate space (right-handed Y-Up) to UE coordinate space (left-handed Z-Up) with the UESpaceWrapper
 	RigLogicDNAReader BehaviorReaderInUESpace{BehaviorReader->Unwrap()};
@@ -388,8 +384,8 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 		bControlRigCreated = true;
 	}
 	// Grab the dna user data
-	UAssetUserData* UserData = SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	if (!UserData)
+	TSharedPtr<IDNAReader> BehaviorReader = USkelMeshDNAUtils::GetDNAReader(SkeletalMesh);
+	if (!BehaviorReader.IsValid())
 	{
 		if (bControlRigCreated || IsValid(ControlRig))
 		{
@@ -397,9 +393,7 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 		}
 		return nullptr;
 	}
-
-	UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-	TSharedPtr<IDNAReader> BehaviorReader = DNAAsset->GetDNAReader();
+	
 
 	RigLogicDNAReader BehaviorReaderInUESpace{BehaviorReader->Unwrap()};
 	FDNAReader BehaviorReaderInUESpaceWrapper{&BehaviorReaderInUESpace};

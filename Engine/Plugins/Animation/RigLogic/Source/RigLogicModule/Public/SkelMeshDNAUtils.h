@@ -13,6 +13,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogDNAUtils, Log, All);
 
 class IDNAReader;
 class FDNAToSkelMeshMap;
+class UDNA;
 
 UENUM()
 enum class ELodUpdateOption : uint8
@@ -56,8 +57,19 @@ public:
 	/** Update joint behavior **/
 	/*  NOTE: DNAAsset->SetBehaviorReader needs to be called before this */
 	static UE_API void UpdateJointBehavior(USkeletalMeshComponent* InSkelMeshComponent);
+
 	/** Gets the DNA asset embedded in the mesh */
+	//UE_DEPRECATED(5.8, "Use GetMeshDNAAsset instead which returns the new UDNA asset type")
 	static UE_API UDNAAsset* GetMeshDNA(USkeletalMesh* InSkelMesh);
+
+	/** Gets the DNA asset embedded in the mesh */
+	static UE_API UDNA* GetMeshDNAAsset(USkeletalMesh* InSkelMesh);
+
+	/** Gets DNA Reader either from old version of UDNAAsset or new UDNA, because the reader is widely used so having that in function can be useful*/
+	static UE_API TSharedPtr<IDNAReader> GetDNAReader(USkeletalMesh* InSkelMesh);
+
+	/** Sets DNA Reader either from old version of UDNAAsset or new UDNA, because the reader is widely used so having that in function can be useful*/
+	static UE_API void SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAReader> InDNAReader);
 
 #endif // WITH_EDITORONLY_DATA
 	/** Converts DNA vertex coordinates to UE4 coordinate system **/

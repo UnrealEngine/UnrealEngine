@@ -85,14 +85,21 @@ const coretechlib::titan::api::MetaHumanCreatorAPI* FMetaHumanCharacterIdentity:
 bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 
+	dna::Reader* BinaryDnaReader = InDNAAsset->GetDNAReader()->Unwrap();
+	
+	return Init(InMHCDataPath, InBodyMHCDataPath, BinaryDnaReader, InDNAAssetOrient);
+}
+
+bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient)
+{
+
 #if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
 	Impl = MakePimpl<FImpl>();
 
 	// define which conversion is needed to render properly in UE
 	Impl->InputDatabaseOrient = InDNAAssetOrient;
 
-	dna::Reader* BinaryDnaReader = InDNAAsset->GetDNAReader()->Unwrap();
-	Impl->InternalDnaReader = BinaryDnaReader;	
+	Impl->InternalDnaReader = InDNAReader;	
 
 	// Load combined head and body dna
 	const FString CombinedDnaPath = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
@@ -106,7 +113,7 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FStri
 	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::Geometry);
 
 	int MaxThreads = -1;
-	Impl->MHCAPI = TITAN_API_NAMESPACE::MetaHumanCreatorAPI::CreateMHCApi(BinaryDnaReader, TCHAR_TO_UTF8(*InMHCDataPath), MaxThreads, (CombinedDnaReader != nullptr) ? CombinedDnaReader->Unwrap() : nullptr);
+	Impl->MHCAPI = TITAN_API_NAMESPACE::MetaHumanCreatorAPI::CreateMHCApi(InDNAReader, TCHAR_TO_UTF8(*InMHCDataPath), MaxThreads, (CombinedDnaReader != nullptr) ? CombinedDnaReader->Unwrap() : nullptr);
 	if (!Impl->MHCAPI)
 	{
 		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to initialize MHC API");
@@ -1147,7 +1154,7 @@ int32 FMetaHumanCharacterIdentity::FState::GetInternalSerializationVersion() con
 	return Impl->MHCState->GetSerializationVersion();
 }
 
-TSharedRef<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(dna::Reader* InDnaReader) const
+TSharedRef<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(TNotNull<dna::Reader*> InDnaReader) const
 {
 	check(Impl->MHCState);
 

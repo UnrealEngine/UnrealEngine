@@ -12,6 +12,7 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 
 class IDNAReader;
+class UDNA;
 class USkeletalMesh;
 enum class EMetaHumanImportDNAType : uint8;
 enum class EMetaHumanCharacterTemplateType : uint8;
@@ -193,7 +194,7 @@ struct FMetaHumanCharacterSkelMeshUtils
 
 	static USkeletalMesh* CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader);
 
-	static UDNAAsset* GetArchetypeDNAAseet(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter);
+	static UDNA* GetArchetypeDNAAsset(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter);
 	
 	static FString GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType);
 

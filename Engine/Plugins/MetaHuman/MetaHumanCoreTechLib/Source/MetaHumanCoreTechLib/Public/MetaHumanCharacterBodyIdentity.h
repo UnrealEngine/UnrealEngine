@@ -238,6 +238,8 @@ public:
 	/** Create updated dna from state */
 	UE_API TSharedRef<IDNAReader> StateToDna(dna::Reader* InDnaReader, bool bIsCombined = false) const;
 
+	// This function is also deprecated since it seems quite useless since we can get DNA Reader directly from DNA and here we do unnecessary writing and reading from DNA
+	UE_DEPRECATED(5.8, "Use StateToDna with reader as argument instead because old DNAAsset stored as asset user data is deprecated")
 	UE_API TSharedRef<IDNAReader> StateToDna(UDNAAsset* InBodyDna) const;
 
 	/* Get the list of physics volumes for a joint */

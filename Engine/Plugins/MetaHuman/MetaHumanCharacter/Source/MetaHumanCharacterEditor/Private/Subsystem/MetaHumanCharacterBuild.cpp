@@ -1619,7 +1619,7 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 		FSkeletalMeshUpdateContext UpdateContext;
 		UpdateContext.SkeletalMesh = InSkeletalMesh;
 
-		if (UDNAAsset* DNAAsset = InSkeletalMesh->GetAssetUserData<UDNAAsset>())
+		if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InSkeletalMesh))
 		{
 			// Remove LDOs from the attached DNA using DNACalib SetLODs command
 
@@ -1630,9 +1630,9 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 							});
 			FDNACalibSetLODsCommand SetLODsCommand{ LODsToSet };
 
-			TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAAsset->GetDNAReader().Get());
+			TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAReader.Get());
 			SetLODsCommand.Run(OutputDNAReader.Get());
-			DNAAsset->SetDNAReader(OutputDNAReader);
+			USkelMeshDNAUtils::SetDNAReader(InSkeletalMesh, OutputDNAReader);
 		}
 
 		// Finally remove the LODs from the skeletal mesh

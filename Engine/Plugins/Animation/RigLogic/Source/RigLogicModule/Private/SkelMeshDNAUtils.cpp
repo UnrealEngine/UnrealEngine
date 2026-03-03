@@ -2,6 +2,7 @@
 #include "SkelMeshDNAUtils.h"
 #include "DNAToSkelMeshMap.h"
 #include "DNAAssetUserData.h"
+#include "DNA.h"
 
 #include "RenderResource.h"
 #include "RHI.h"
@@ -477,6 +478,53 @@ UDNAAsset* USkelMeshDNAUtils::GetMeshDNA(USkeletalMesh* InSkelMesh)
 	}
 
 	return nullptr;
+}
+
+UDNA* USkelMeshDNAUtils::GetMeshDNAAsset(USkeletalMesh* InSkelMesh)
+{
+	if (InSkelMesh)
+	{
+		if (UDNAAssetUserData* DNAUserData = InSkelMesh->GetAssetUserData<UDNAAssetUserData>())
+		{
+			return DNAUserData->DNAAsset;
+		}
+	}
+	return nullptr;
+}
+
+TSharedPtr<IDNAReader> USkelMeshDNAUtils::GetDNAReader(USkeletalMesh* InSkelMesh)
+{
+	if (InSkelMesh)
+	{
+		if (UDNA* DNAAsset = GetMeshDNAAsset(InSkelMesh))
+		{
+			return DNAAsset->GetDNAReader();
+		}
+
+		// Fallback to old DNA Asset
+		if (UDNAAsset* OldDNAAsset = GetMeshDNA(InSkelMesh))
+		{
+			return OldDNAAsset->GetDNAReader();
+		}
+	}
+	return nullptr;
+}
+
+void USkelMeshDNAUtils::SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAReader> InDNAReader)
+{
+	if (InSkelMesh)
+	{
+		if (UDNA* DNAAsset = GetMeshDNAAsset(InSkelMesh))
+		{
+			DNAAsset->SetDNAReader(InDNAReader);
+		}
+
+		// Fallback to old DNA Asset
+		if (UDNAAsset* OldDNAAsset = InSkelMesh->GetAssetUserData<UDNAAsset>())
+		{
+			OldDNAAsset->SetDNAReader(InDNAReader);
+		}
+	}
 }
 
 #endif // WITH_EDITORONLY_DATA

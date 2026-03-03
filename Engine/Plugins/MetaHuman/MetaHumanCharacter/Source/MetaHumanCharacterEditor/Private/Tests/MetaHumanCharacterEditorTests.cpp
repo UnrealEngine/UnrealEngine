@@ -19,6 +19,7 @@
 #include "HttpManager.h"
 #include "ImageUtils.h"
 #include "SkelMeshDNAUtils.h"
+#include "DNA.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
@@ -1002,9 +1003,7 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(FaceArchetypeMesh);
 
-	UAssetUserData* UserData = FaceArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
+	UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(FaceArchetypeMesh);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
 	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Archetype DNA is valid", DNAReader);
@@ -1056,9 +1055,7 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	}
 
 	// Fetch updated DNA.
-	UserData = CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset()->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	DNAAsset = Cast<UDNAAsset>(UserData);
+	DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset());
 	UTEST_NOT_NULL_EXPR(DNAAsset);
 	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);
@@ -1139,9 +1136,7 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
 	
-	UAssetUserData* UserData = BodyArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
+	UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(BodyArchetypeMesh);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
 	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Archetype DNA is valid", DNAReader);
@@ -1194,9 +1189,7 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	UTEST_EQUAL_TOLERANCE("Body constraint applied", ActualHeight, 170, 1.0f);
 
 	// Fetch updated DNA.
-	UserData = CharacterActor->GetBodyComponent()->GetSkeletalMeshAsset()->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	DNAAsset = Cast<UDNAAsset>(UserData);
+	DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterActor->GetBodyComponent()->GetSkeletalMeshAsset());
 	UTEST_NOT_NULL_EXPR(DNAAsset);
 	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);

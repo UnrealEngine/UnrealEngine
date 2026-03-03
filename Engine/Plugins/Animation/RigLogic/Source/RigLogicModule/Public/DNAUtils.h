@@ -24,4 +24,8 @@ RIGLOGICMODULE_API void WriteDNAToFile(const IDNAReader* Reader, EDNADataLayer L
 RIGLOGICMODULE_API dna::DataLayer CalculateDNADataLayerBitmask(EDNADataLayer Layer);
 
 /** Creates a new DNA asset with behavior/geometry data set. FileHelper is used to load dna data from specified file */
+//UE_DEPRECATED(5.8, "Use GetDNAFromFile instead.")
 RIGLOGICMODULE_API TObjectPtr<class UDNAAsset> GetDNAAssetFromFile(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer = EDNADataLayer::All);
+
+/** Creates a new DNA asset with behavior/geometry data set. FileHelper is used to load dna data from specified file */
+RIGLOGICMODULE_API TObjectPtr<class UDNA> ReadDNAAssetFromFile(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer = EDNADataLayer::All);

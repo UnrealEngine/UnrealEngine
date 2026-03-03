@@ -75,6 +75,7 @@
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanRigLogicUnpackLibrary.h"
 #include "MetaHumanCommonDataUtils.h"
+#include "DNA.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -767,14 +768,25 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						}
 					}
 					// Update the body DNA user asset data to enable/disable rbf and swing twist evaluation
-					if (UAssetUserData* UserData = GeneratedAssets.BodyMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()))
+					if (UDNA* DNA = USkelMeshDNAUtils::GetMeshDNAAsset(GeneratedAssets.BodyMesh))
 					{
-						UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
 						if (IsValid(BodyProperties.PostProcessAnimBp.Get()))
 						{
-							DNAAsset->RigLogicConfiguration.LoadRBFBehavior = !BodyProperties.BodyRigLogicUnpackProperties.bUnpackRbfToPoseAssets;
+							DNA->RigLogicConfiguration.LoadRBFBehavior = !BodyProperties.BodyRigLogicUnpackProperties.bUnpackRbfToPoseAssets;
 						}
-						DNAAsset->RigLogicConfiguration.LoadTwistSwingBehavior = !BodyProperties.BodyRigLogicUnpackProperties.bUnpackSwingTwistToControlRig;
+						DNA->RigLogicConfiguration.LoadTwistSwingBehavior = !BodyProperties.BodyRigLogicUnpackProperties.bUnpackSwingTwistToControlRig;
+					}
+					else
+					{
+						// fallback
+						if(UDNAAsset* DNAAsset = USkelMeshDNAUtils::GetMeshDNA(GeneratedAssets.BodyMesh))
+						{
+							if (IsValid(BodyProperties.PostProcessAnimBp.Get()))
+							{
+								DNAAsset->RigLogicConfiguration.LoadRBFBehavior = !BodyProperties.BodyRigLogicUnpackProperties.bUnpackRbfToPoseAssets;
+							}
+							DNAAsset->RigLogicConfiguration.LoadTwistSwingBehavior = !BodyProperties.BodyRigLogicUnpackProperties.bUnpackSwingTwistToControlRig;
+						}
 					}
 				}
 

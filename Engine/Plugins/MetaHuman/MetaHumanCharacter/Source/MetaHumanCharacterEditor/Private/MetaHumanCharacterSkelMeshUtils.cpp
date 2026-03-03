@@ -4,8 +4,9 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "SkelMeshDNAUtils.h"
-#include "DNAAsset.h"
 #include "DNAUtils.h"
+#include "DNA.h"
+#include "DNAAsset.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "AnimationRuntime.h"
@@ -716,11 +717,7 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNARead
 	if (EnumHasAnyFlags(InUpdateFlags, EUpdateFlags::DNA))
 	{
 		// Set the Reader of DNA in skeletal mesh AssetUserData
-		if (UAssetUserData* UserData = OutSkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()))
-		{
-			UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-			DNAAsset->SetDNAReader(InDNAReader);
-		}
+		USkelMeshDNAUtils::SetDNAReader(OutSkeletalMesh, InDNAReader);
 	}
 
 	// Skeletal mesh has changed, so mark it as dirty
@@ -1564,10 +1561,10 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(
 	return SkelMeshAsset;
 }
 
-UDNAAsset* FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter)
+UDNA* FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter)
 {
 	const FString DNAPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(InImportDNAType);
-	return GetDNAAssetFromFile(DNAPath, InOuter);
+	return ReadDNAAssetFromFile(DNAPath, InOuter);
 }
 
 FString FMetaHumanCharacterSkelMeshUtils::GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType)
