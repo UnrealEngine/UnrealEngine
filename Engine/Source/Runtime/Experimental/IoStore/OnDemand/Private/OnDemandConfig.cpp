@@ -403,31 +403,33 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 
 	FOnDemandInstallCacheConfig OutConfig;
 
-	const int64 DiskQuota = [CommandLine]
+	OutConfig.RootDirectory = Config::GetInstallCacheDirectory(CommandLine);
+
+	const FString ICSName = [CommandLine]
 	{
-		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.DiskQuota="), ParamValue))
+		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.IndexedCacheStorage.IndexName="), ParamValue))
 		{
-			return Config::ParseSizeParam(ParamValue);
+			return ParamValue;
 		}
-		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.DiskQuota"), ValueStr, GEngineIni))
+		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("IndexedCacheStorage.IndexName"), ValueStr, GEngineIni))
 		{
-			return Config::ParseSizeParam(ValueStr);
+			return ValueStr;
 		}
-		return int64(-1);
+		return FString();
 	}();
 
-	if (DiskQuota > 0)
+	if (ICSName.IsEmpty() == false)
 	{
-		OutConfig.DiskQuota = DiskQuota;
+		OutConfig.IndexedCacheStorageName = ICSName;
 	}
 
 	const int64 JournalMaxSize = [CommandLine]
 	{
-		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.JournalMaxSize="), ParamValue))
+		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.Journal.MaxSize="), ParamValue))
 		{
 			return Config::ParseSizeParam(ParamValue);
 		}
-		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.JournalMaxSize"), ValueStr, GEngineIni))
+		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("Journal.MaxSize"), ValueStr, GEngineIni))
 		{
 			return Config::ParseSizeParam(ValueStr);
 		}
@@ -439,64 +441,121 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		OutConfig.JournalMaxSize = JournalMaxSize;
 	}
 
-	const int64 MinBlockSize = [CommandLine]
-	{
-		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.MinBlockSize="), ParamValue))
-		{
-			return Config::ParseSizeParam(ParamValue);
-		}
-		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.MinBlockSize"), ValueStr, GEngineIni))
-		{
-			return Config::ParseSizeParam(ValueStr);
-		}
-		return int64(-1);
-	}();
-
-	if (MinBlockSize > 0)
-	{
-		OutConfig.MinBlockSize = MinBlockSize;
-	}
-
-	const int64 MaxBlockSize = [CommandLine]
-	{
-		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.MaxBlockSize="), ParamValue))
-		{
-			return Config::ParseSizeParam(ParamValue);
-		}
-		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.MaxBlockSize"), ValueStr, GEngineIni))
-		{
-			return Config::ParseSizeParam(ValueStr);
-		}
-		return int64(-1);
-	}();
-
-	if (MaxBlockSize > 0)
-	{
-		OutConfig.MaxBlockSize = MaxBlockSize;
-	}
-
-	const double LastAccessGranularitySeconds = [CommandLine]
-	{
-		if (double ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.LastAccessGranularitySeconds="), ParamValue))
-		{
-			return ParamValue;
-		}
-		else if (GConfig->GetDouble(TEXT("OnDemandInstall"), TEXT("FileCache.LastAccessGranularitySeconds"), ParamValue, GEngineIni))
-		{
-			return ParamValue;
-		}
-		return double(-1.0);
-	}();
-
-	if (LastAccessGranularitySeconds >= 0)
-	{
-		OutConfig.LastAccessGranularitySeconds = LastAccessGranularitySeconds;
-	}
-
-	OutConfig.RootDirectory = Config::GetInstallCacheDirectory(CommandLine);
 #if !UE_BUILD_SHIPPING
 	OutConfig.bDropCache = FParse::Param(CommandLine, TEXT("Iad.DropCache"));
 #endif
+
+	const TCHAR* ConfigPrefixByType[EOnDemandInstallCasType::Count];
+	ConfigPrefixByType[EOnDemandInstallCasType::General] = TEXT("FileCache");
+	ConfigPrefixByType[EOnDemandInstallCasType::MMap] = TEXT("MMapCache");
+	
+	auto TryParseCasConfig = [&ConfigPrefixByType, CommandLine](FOnDemandInstallCasConfig& OutConfig, EOnDemandInstallCasType CasType)
+	{
+		const TCHAR* ConfigPrefix = ConfigPrefixByType[CasType];
+
+		const int64 DiskQuota = [ConfigPrefix, CommandLine]
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.DiskQuota="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.DiskQuota"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				return Config::ParseSizeParam(ParamValue);
+			}
+			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), *ConfigKey, ValueStr, GEngineIni))
+			{
+				return Config::ParseSizeParam(ValueStr);
+			}
+			return int64(-1);
+		}();
+
+		if (DiskQuota > 0)
+		{
+			OutConfig.DiskQuota = DiskQuota;
+		}
+
+		const int64 MinBlockSize = [ConfigPrefix, CommandLine]
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.MinBlockSize="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.MinBlockSize"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				return Config::ParseSizeParam(ParamValue);
+			}
+			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), *ConfigKey, ValueStr, GEngineIni))
+			{
+				return Config::ParseSizeParam(ValueStr);
+			}
+			return int64(-1);
+		}();
+
+		if (MinBlockSize > 0)
+		{
+			OutConfig.MinBlockSize = MinBlockSize;
+		}
+
+		const int64 MaxBlockSize = [ConfigPrefix, CommandLine]
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.MaxBlockSize="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.MaxBlockSize"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				return Config::ParseSizeParam(ParamValue);
+			}
+			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), *ConfigKey, ValueStr, GEngineIni))
+			{
+				return Config::ParseSizeParam(ValueStr);
+			}
+			return int64(-1);
+		}();
+
+		if (MaxBlockSize > 0)
+		{
+			OutConfig.MaxBlockSize = MaxBlockSize;
+		}
+
+		const double LastAccessGranularitySeconds = [ConfigPrefix, CommandLine]
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.LastAccessGranularitySeconds="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.LastAccessGranularitySeconds"), ConfigPrefix);
+
+			if (double ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				return ParamValue;
+			}
+			else if (GConfig->GetDouble(TEXT("OnDemandInstall"), *ConfigKey, ParamValue, GEngineIni))
+			{
+				return ParamValue;
+			}
+			return double(-1.0);
+		}();
+
+		if (LastAccessGranularitySeconds >= 0)
+		{
+			OutConfig.LastAccessGranularitySeconds = LastAccessGranularitySeconds;
+		}
+	};
+
+	// Always make the general CAS
+	FOnDemandInstallCasConfig& GeneralCasConfig = OutConfig.CasConfig.Emplace_GetRef();
+	GeneralCasConfig.Type = EOnDemandInstallCasType::General;
+	GeneralCasConfig.CasSubdirectory = TEXT("blocks");
+
+	TryParseCasConfig(GeneralCasConfig, GeneralCasConfig.Type);
+
+	// Conditionally make MMap CAS
+	bool bUseMMapCache = false;
+	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("MMapCache.Enabled"), bUseMMapCache, GEngineIni);
+	if (bUseMMapCache)
+	{
+		FOnDemandInstallCasConfig& CasConfig = OutConfig.CasConfig.Emplace_GetRef();
+		CasConfig.Type = EOnDemandInstallCasType::MMap;
+		CasConfig.CasSubdirectory = TEXT("mmap");
+
+		TryParseCasConfig(CasConfig, CasConfig.Type);
+	}
 
 	return OutConfig;
 }

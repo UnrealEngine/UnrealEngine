@@ -577,6 +577,7 @@ void FIndexedCacheStorageManager::Initialize()
 					FString IniKey;
 					if (GetIniParameters(IniName, IniSection, IniKey, EarlyStartupIniPath))
 					{
+						// Fetch the value directly from EarlyStartupIniPath
 						FString EarlyStartupSizeStr = GConfig->GetStr(*IniSection, *IniKey, *IniName);
 						EarlyStartupSize = ParseSizeParam(EarlyStartupSizeStr);
 						if (EarlyStartupSize == 0)
@@ -585,7 +586,36 @@ void FIndexedCacheStorageManager::Initialize()
 								   TEXT("%s%s specified, but no %s:%s exists in the %s ini file"), PropertyEarlyStartup, *EarlyStartupIniPath, *IniSection, *IniKey, *IniName);
 						}
 					}
-				}			
+					else if(TArray<FString> EarlyStartupIniPathArray; 
+							GConfig->GetArray(TEXT("IndexedCacheStorage"), *EarlyStartupIniPath, EarlyStartupIniPathArray, GEngineIni))
+					{
+						// EarlyStartupIniPath is the key for an array, sum all the sections in the array
+						for (const FString& IniPath : EarlyStartupIniPathArray)
+						{
+							if (GetIniParameters(IniName, IniSection, IniKey, IniPath))
+							{
+								FString EarlyStartupSizeStr = GConfig->GetStr(*IniSection, *IniKey, *IniName);
+								const uint64 ParsedSize = ParseSizeParam(EarlyStartupSizeStr);
+								if (ParsedSize == 0)
+								{
+									UE_LOG(LogIndexedCacheStorageManager, Error,
+										TEXT("%s%s specified, but no %s:%s exists in the %s ini file"), PropertyEarlyStartup, *IniPath, *IniSection, *IniKey, *IniName);
+								}
+								EarlyStartupSize += ParsedSize;
+							}
+							else
+							{
+								const uint64 ParsedSize = ParseSizeParam(IniPath);
+								if (ParsedSize == 0)
+								{
+									UE_LOG(LogIndexedCacheStorageManager, Error,
+										TEXT("%s%s specified, but no does not specify a usable value"), PropertyEarlyStartup, *IniPath);
+								}
+								EarlyStartupSize += ParsedSize;
+							}
+						}
+					}
+				}
 			}
 
 			if (IndexedCacheEntriesMetaData[StorageIndex] == nullptr)

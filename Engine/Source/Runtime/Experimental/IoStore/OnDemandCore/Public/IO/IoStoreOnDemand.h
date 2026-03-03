@@ -12,6 +12,7 @@
 #include "IO/PackageId.h"
 #include "Misc/EnumClassFlags.h"
 #include "Features/IModularFeature.h"
+#include "Misc/EnumRange.h"
 #include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
@@ -149,7 +150,7 @@ struct FOnDemandRegisterHostGroupResult
 };
 
 /** Options for controlling the behavior of mounted container(s). */
-enum class EOnDemandMountOptions
+enum class EOnDemandMountOptions : uint8
 {
 	/** No additional options. */
 	None					= 0,
@@ -215,6 +216,19 @@ struct FOnDemandMountResult
 
 /** Mount completion callback. */
 using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
+
+/** Specifies a particular CAS Type when relevant */
+struct EOnDemandInstallCasTypeNS
+{
+	enum Enum : uint8
+	{
+		None = 0xff,
+		General = 0,
+		MMap,
+		Count // Count does not include 'None'
+	};
+};
+using EOnDemandInstallCasType = EOnDemandInstallCasTypeNS::Enum;
 
 /** Options for controlling the behavior of the install request. */
 enum class EOnDemandInstallOptions : uint16
@@ -361,7 +375,7 @@ private:
 };
 
 /** Options for controlling the behavior of the purge request. */
-enum class EOnDemandPurgeOptions
+enum class EOnDemandPurgeOptions : uint8
 {
 	/** No additional options. */
 	None = 0,
@@ -375,6 +389,8 @@ ENUM_CLASS_FLAGS(EOnDemandPurgeOptions)
 /** Arguments for purging on-demand content. */
 struct FOnDemandPurgeArgs
 {
+	/** Cas to purge */
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
 	/** Purge options. */
 	EOnDemandPurgeOptions Options = EOnDemandPurgeOptions::None;
 	/** Optional Size to purge. If not set will purge all unreferenced blocks. */
@@ -396,7 +412,7 @@ struct FOnDemandPurgeResult
 using FOnDemandPurgeCompleted = TUniqueFunction<void(FOnDemandPurgeResult)>;
 
 /** Options for controlling the behavior of the defrag request. */
-enum class EOnDemandDefragOptions
+enum class EOnDemandDefragOptions : uint8
 {
 	/** No additional options. */
 	None = 0,
@@ -408,6 +424,8 @@ ENUM_CLASS_FLAGS(EOnDemandDefragOptions)
 /** Arguments for defragmenting on-demand content. */
 struct FOnDemandDefragArgs
 {
+	/** Cas to defrag */
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
 	/** Defrag options. */
 	EOnDemandDefragOptions Options = EOnDemandDefragOptions::None;
 	/** Optional Size to free. If not set, will defrag all blocks and free all unreferenced chunks. */
@@ -429,7 +447,7 @@ struct FOnDemandDefragResult
 using FOnDemandDefragCompleted = TUniqueFunction<void(FOnDemandDefragResult)>;
 
 /** Options for controlling the behavior of the install size request. */
-enum class EOnDemandGetInstallSizeOptions
+enum class EOnDemandGetInstallSizeOptions : uint8
 {
 	/** No additional options. */
 	None					= 0,
@@ -461,7 +479,7 @@ struct FOnDemandInstallSizeResult
 };
 
 /** Options for controlling the behavior of the GetIsOnDemand request. */
-enum class EOnDemandIsOnDemandOptions
+enum class EOnDemandIsOnDemandOptions : uint8
 {
 	/** No additional options. */
 	None = 0,
@@ -486,7 +504,7 @@ struct FOnDemandIsOnDemandResult
 };
 
 /** Options for controlling the behavior of the install size request. */
-enum class EOnDemandGetCacheUsageOptions
+enum class EOnDemandGetCacheUsageOptions : uint8
 {
 	/** No additional options. */
 	None = 0,
@@ -500,6 +518,7 @@ ENUM_CLASS_FLAGS(EOnDemandGetCacheUsageOptions);
 /** Arguments for getting the install cache usage. */
 struct FOnDemandGetCacheUsageArgs
 {
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
 	EOnDemandGetCacheUsageOptions Options = EOnDemandGetCacheUsageOptions::None;
 };
 
@@ -598,7 +617,7 @@ struct FOnDemandImmediateAnalyticHandler
 };
 
 /** Streaming options (IAS). */
-enum class EOnDemandStreamingOptions
+enum class EOnDemandStreamingOptions : uint8
 {
 	/** No special options enabled. */
 	Default						= 0,
@@ -748,5 +767,9 @@ UE_API IOnDemandIoStore* TryGetOnDemandIoStore();
 UE_API IOnDemandIoStore& GetOnDemandIoStore();
 
 } // namespace UE::IoStore
+
+UE_API const TCHAR* LexToString(UE::IoStore::EOnDemandInstallCasType CacheType);
+UE_API void LexFromString(UE::IoStore::EOnDemandInstallCasType& CacheType, FStringView String);
+ENUM_RANGE_BY_COUNT(UE::IoStore::EOnDemandInstallCasType, UE::IoStore::EOnDemandInstallCasType::Count);
 
 #undef UE_API

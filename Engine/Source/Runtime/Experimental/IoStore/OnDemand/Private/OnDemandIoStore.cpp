@@ -972,52 +972,48 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 
 	// Check if we use ICS for IAD and update the RootDirectory accordingly
 	int32 SelectedCacheIndex = 0;
+	if (OnDemandInstallCacheConfig.IndexedCacheStorageName.IsEmpty() == false)
 	{
 		// OnDemandInstallCacheConfig.DiskQuota is the quota to store the data, but we also need some room for metadata, see GetJournalFilename/GetSnapshotFilename
-		uint64 MetaDataSize = 2 * OnDemandInstallCacheConfig.JournalMaxSize + 2 * 32;
-		uint64 OnDemandInstallRequestedSize = OnDemandInstallCacheConfig.DiskQuota + MetaDataSize;
+		const uint64 MetaDataSize = 2 * OnDemandInstallCacheConfig.JournalMaxSize + (2 << 20);
+		uint64 OnDemandInstallRequestedSize = 
+			MetaDataSize + 
+			Algo::TransformAccumulate(OnDemandInstallCacheConfig.CasConfig, &FOnDemandInstallCasConfig::DiskQuota, uint64(0));
 
-		if (OnDemandInstallRequestedSize > 0)
+		FModuleManager::Get().LoadModule(TEXT("IndexedCacheStorage"));
+
+		SelectedCacheIndex = Experimental::FIndexedCacheStorageManager::Get().GetStorageIndex(OnDemandInstallCacheConfig.IndexedCacheStorageName);
+		if (SelectedCacheIndex > 0)
 		{
-			FModuleManager::Get().LoadModule(TEXT("IndexedCacheStorage"));
-
-			const FString IADStorageName("IAD");
-			SelectedCacheIndex = Experimental::FIndexedCacheStorageManager::Get().GetStorageIndex(IADStorageName);
-
-			if (SelectedCacheIndex > 0)
+			// ICS will allocate space for all early indices in one combined operation.
+			// In this case, it should be configured to read the early size from the IAD config, for example Engine:[OnDemandInstall]:FileCache.DiskQuota
+			// See Engine:[IndexedCacheStorage]:Storage
+			const uint64 EarlyStartupSize = Experimental::FIndexedCacheStorageManager::Get().GetCacheEarlyStartupSize(SelectedCacheIndex);
+			if (EarlyStartupSize > 0)
 			{
-				uint64 EarlyStartupSize = Experimental::FIndexedCacheStorageManager::Get().GetCacheEarlyStartupSize(SelectedCacheIndex);
-				if (EarlyStartupSize > 0)
+				UE_CLOGF(EarlyStartupSize < OnDemandInstallRequestedSize, LogIoStoreOnDemand, Fatal, "EarlyStartupSize must be >= %" UINT64_FMT, OnDemandInstallRequestedSize);
+				OnDemandInstallRequestedSize = EarlyStartupSize;
+			}
+
+			// When IAD is assigned to an indexed cache, we *have* to get enough disk space.
+			while (true)
+			{
+				if (!Experimental::FIndexedCacheStorageManager::Get().CreateCacheStorage(OnDemandInstallRequestedSize, SelectedCacheIndex))
 				{
-					OnDemandInstallRequestedSize = EarlyStartupSize;
-
-					uint64 MinimumDiskQuota = 4 << 20;
-					check(EarlyStartupSize > MetaDataSize + MinimumDiskQuota);
-
-					// Update DiskQuota so that EarlyStartupSize can contain the whole request;
-					OnDemandInstallCacheConfig.DiskQuota = EarlyStartupSize - MetaDataSize;
+					continue;
 				}
 
-				// When IAD is assigned to an indexed cache, we *have* to get enough disk space.
-				while (true)
+				FString MountPath = Experimental::FIndexedCacheStorageManager::Get().MountCacheStorage(SelectedCacheIndex);
+				if (MountPath.IsEmpty())
 				{
-					if (!Experimental::FIndexedCacheStorageManager::Get().CreateCacheStorage(OnDemandInstallRequestedSize, SelectedCacheIndex))
-					{
-						continue;
-					}
-
-					FString MountPath = Experimental::FIndexedCacheStorageManager::Get().MountCacheStorage(SelectedCacheIndex);
-					if (MountPath.IsEmpty())
-					{
-						UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to mount indexed cache storage %d (%s) even though it was created"), SelectedCacheIndex, *IADStorageName);
-						Experimental::FIndexedCacheStorageManager::Get().DestroyCacheStorage(SelectedCacheIndex);
-						continue;
-					}
-
-					FString RelativeDir(MountPath / OnDemandInstallCacheConfig.RootDirectory.Replace(*FPaths::ProjectPersistentDownloadDir(), TEXT("")));
-					OnDemandInstallCacheConfig.RootDirectory = RelativeDir;
-					break;
+					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to mount indexed cache storage %d (%s) even though it was created"), SelectedCacheIndex, *OnDemandInstallCacheConfig.IndexedCacheStorageName);
+					Experimental::FIndexedCacheStorageManager::Get().DestroyCacheStorage(SelectedCacheIndex);
+					continue;
 				}
+
+				FString RelativeDir(MountPath / OnDemandInstallCacheConfig.RootDirectory.Replace(*FPaths::ProjectPersistentDownloadDir(), TEXT("")));
+				OnDemandInstallCacheConfig.RootDirectory = RelativeDir;
+				break;
 			}
 		}
 	}
@@ -1084,7 +1080,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 				}
 
 				const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk.GetView());
-				TResult<bool> PutResult = InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+				TResult<bool> PutResult = InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkHash);
 				if (PutResult.HasError())
 				{
 					Result = MakeError(PutResult.StealError());
@@ -1100,7 +1096,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 
 			if (Result.HasError() == false)
 			{
-				Result = InstallCache->Flush();
+				Result = InstallCache->Flush(EOnDemandInstallCasType::General);
 			}
 
 			UE_CLOG(Result.HasError(), LogIoStoreOnDemand, Warning, TEXT("Failed to fill install cache with dummy data, reason '%s'"), *LexToString(Result.GetError()));
@@ -1862,7 +1858,7 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 
 	if (InstallCache.IsValid())
 	{
-		CacheUsage.InstallCache = InstallCache->GetCacheUsage();
+		CacheUsage.InstallCache = InstallCache->GetCacheUsage(Args.CasType);
 
 		if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog | EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
 		{

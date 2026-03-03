@@ -20,6 +20,38 @@
 DEFINE_LOG_CATEGORY(LogIoStoreOnDemand);
 DEFINE_LOG_CATEGORY(LogIas);
 
+///////////////////////////////////////////////////////////////////////////////
+const TCHAR* LexToString(UE::IoStore::EOnDemandInstallCasType CacheType)
+{
+	using namespace UE::IoStore;
+
+	switch (CacheType)
+	{
+	case EOnDemandInstallCasType::General:
+		return TEXT("General");
+	case EOnDemandInstallCasType::MMap:
+		return TEXT("MMap");
+	}
+
+	return TEXT("None");
+	static_assert(EOnDemandInstallCasType::Count == 2); // Does not include 'None'
+}
+
+void LexFromString(UE::IoStore::EOnDemandInstallCasType& CacheType, FStringView String)
+{
+	using namespace UE::IoStore;
+
+	CacheType = EOnDemandInstallCasType::None;
+	for (EOnDemandInstallCasType Val : TEnumRange<EOnDemandInstallCasType>())
+	{
+		if (String == LexToString(Val))
+		{
+			CacheType = Val;
+			return;
+		}
+	}
+}
+
 namespace UE::IoStore
 {
 
@@ -64,9 +96,15 @@ static void PurgeInstallCache(const TArray<FString>& Args)
 		FOnDemandPurgeArgs PurgeArgs;
 		for (const FString& Arg : Args)
 		{
+			EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+
 			if (Arg == TEXTVIEW("defrag"))
 			{
 				PurgeArgs.Options |= EOnDemandPurgeOptions::Defrag;
+			}
+			else if (LexFromString(CasType, Arg); CasType != EOnDemandInstallCasType::None)
+			{
+				PurgeArgs.CasType = CasType;
 			}
 			else if (!PurgeArgs.BytesToPurge && UE::String::IsNumericOnlyDigits(Arg))
 			{
@@ -78,7 +116,7 @@ static void PurgeInstallCache(const TArray<FString>& Args)
 			}
 		}
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purging on demand install cache"));
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purging on demand install cache %s"), LexToString(PurgeArgs.CasType));
 		IoStore->Purge(MoveTemp(PurgeArgs), [](const FOnDemandPurgeResult& Result)
 		{
 			if (Result.IsOk())
@@ -105,7 +143,12 @@ static void DefragInstallCache(const TArray<FString>& Args)
 		FOnDemandDefragArgs DefragArgs;
 		for (const FString& Arg : Args)
 		{
-			if (UE::String::IsNumericOnlyDigits(Arg))
+			EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+			if (LexFromString(CasType, Arg); CasType != EOnDemandInstallCasType::None)
+			{
+				DefragArgs.CasType = CasType;
+			}
+			else if (UE::String::IsNumericOnlyDigits(Arg))
 			{
 				uint64 BytesToFree = 0;
 				if (LexTryParseString(BytesToFree, *Arg))
@@ -116,7 +159,7 @@ static void DefragInstallCache(const TArray<FString>& Args)
 			}
 		}
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragging on demand install cache"));
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragging on demand install cache %s"), LexToString(DefragArgs.CasType));
 		IoStore->Defrag(MoveTemp(DefragArgs), [](const FOnDemandDefragResult& Result)
 		{
 			if (Result.IsOk())
@@ -136,14 +179,22 @@ static void DefragInstallCache(const TArray<FString>& Args)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void PrintCacheUsage()
+static void PrintCacheUsage(const TArray<FString>& InArgs)
 {
 	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 	{
-		FOnDemandGetCacheUsageArgs Args;
-		Args.Options = EOnDemandGetCacheUsageOptions::DumpHandlesToLog;
+		FOnDemandGetCacheUsageArgs UsageArgs;
+		UsageArgs.Options = EOnDemandGetCacheUsageOptions::DumpHandlesToLog;
+		for (const FString& Arg : InArgs)
+		{
+			EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+			if (LexFromString(CasType, Arg); CasType != EOnDemandInstallCasType::None)
+			{
+				UsageArgs.CasType = CasType;
+			}
+		}
 
-		TIoStatusOr<FOnDemandCacheUsage> MaybeUsage = IoStore->GetCacheUsage(Args);
+		TIoStatusOr<FOnDemandCacheUsage> MaybeUsage = IoStore->GetCacheUsage(UsageArgs);
 		if (!MaybeUsage.IsOk())
 		{
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("iostore.CacheUsage failed: %s"), *MaybeUsage.Status().ToString());
@@ -153,7 +204,8 @@ static void PrintCacheUsage()
 		const FOnDemandCacheUsage CacheUsage = MaybeUsage.ConsumeValueOrDie();
 		UE_LOG(LogIoStoreOnDemand, Display, TEXT("iostore.CacheUsage"));
 		TStringBuilder<512> Sb;
-		Sb << TEXTVIEW("InstallCache: ") << CacheUsage.InstallCache << TEXTVIEW(", StreamingCache: ") << CacheUsage.StreamingCache;
+		Sb	<< TEXTVIEW("InstallCache ") << LexToString(UsageArgs.CasType) << TEXTVIEW(": ") << CacheUsage.InstallCache 
+			<< TEXTVIEW(", StreamingCache: ") << CacheUsage.StreamingCache;
 		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%s"), Sb.ToString());
 
 		IoStore->DumpMountedContainersToLog();
@@ -386,7 +438,7 @@ static FAutoConsoleCommand DefragCacheCommand(
 static FAutoConsoleCommand PrintCacheUsageCommand(
 	TEXT("iostore.CacheUsage"),
 	TEXT("print cache usage"),
-	FConsoleCommandDelegate::CreateStatic(PrintCacheUsage),
+	FConsoleCommandWithArgsDelegate::CreateStatic(PrintCacheUsage),
 	ECVF_Cheat);
 
 static FAutoConsoleCommand MountUrlCommand(

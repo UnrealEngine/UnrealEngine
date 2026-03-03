@@ -195,6 +195,7 @@ struct FChunkHashMismatchErrorContext
 struct FInstallCacheErrorContext
 {
 	FIoStatus		IoError = FIoStatus(EIoErrorCode::Unknown);
+	const TCHAR*	CasType = nullptr;
 	uint64			MaxCacheSize = 0;
 	uint64			CacheSize = 0;
 	uint64			RequestedSize = 0;
@@ -260,6 +261,7 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 	Writer.BeginObject();
 	Writer.AddString(UTF8TEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext>::GetErrorContextTypeNameAsString());
 	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({ErrorMessage})"));
+	Writer.AddString(UTF8TEXTVIEW("CasType"), Ctx.CasType);
 	Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), int32(Ctx.IoError.GetErrorCode()));
 	Writer.AddString(UTF8TEXTVIEW("ErrorMessage"), Ctx.IoError.ToString());
 	Writer.AddInteger(UTF8TEXTVIEW("SystemErrorCode"), int32(Ctx.IoError.GetSystemErrorCode()));

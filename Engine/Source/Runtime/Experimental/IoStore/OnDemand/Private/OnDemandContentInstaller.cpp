@@ -3,6 +3,7 @@
 #include "OnDemandContentInstaller.h"
 
 #include "Algo/Accumulate.h"
+#include "Algo/AnyOf.h"
 #include "Async/UniqueLock.h"
 #include "Containers/RingBuffer.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
@@ -272,7 +273,7 @@ void ResolveChunksToInstall(
 		OnDemandPackageStore,
 		PackageIds,
 		bIncludeSoftReferences,
-		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing, &OnDemandPackageStore](
+		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing](
 			FPackageId PackageId,
 			EPackageStoreEntryStatus EntryStatus,
 			const FPackageStoreEntry& PackageStoreEntry,
@@ -726,7 +727,8 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 
 					if (bExecuteFlush)
 					{
-						FResult Result = IoStore.InstallCache->Flush();
+						// TODO: IadMultiCAS: content installer needs to determine which chunks go to which CAS
+						FResult Result = IoStore.InstallCache->Flush(EOnDemandInstallCasType::General);
 						if (Result.HasError())
 						{
 							UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to flush pending chunks, Reason %s"), *LexToString(Result.GetError()));
@@ -1099,7 +1101,8 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 			}
 		}
 
-		if (Request.Result = IoStore.InstallCache->Purge(BytesToInstall); Request.Result.HasError())
+		// TODO: IadMultiCAS: content installer needs to determine which chunks go to which CAS
+		if (Request.Result = IoStore.InstallCache->Purge(EOnDemandInstallCasType::General, BytesToInstall); Request.Result.HasError())
 		{
 			return CompleteInstallRequest(Request);
 		}
@@ -1187,16 +1190,17 @@ void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
 	check(Request.IsPurge());
 	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
-	FRequest::FPurge& PurgeRequest	= Request.AsPurge();
-	const bool bDefrag				= EnumHasAnyFlags(PurgeRequest.Args.Options, EOnDemandPurgeOptions::Defrag);
-	const uint64* BytesToPurge		= PurgeRequest.Args.BytesToPurge.GetPtrOrNull();
+	FRequest::FPurge& PurgeRequest			= Request.AsPurge();
+	const bool bDefrag						= EnumHasAnyFlags(PurgeRequest.Args.Options, EOnDemandPurgeOptions::Defrag);
+	const uint64* BytesToPurge				= PurgeRequest.Args.BytesToPurge.GetPtrOrNull();
+	const EOnDemandInstallCasType CasType	= PurgeRequest.Args.CasType;
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing purge request, BytesToPurge=%llu, Defrag='%s'"),
-		BytesToPurge != nullptr ? *BytesToPurge : -1, bDefrag ? TEXT("True") : TEXT("False"));
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing purge request, CasType=%s, BytesToPurge=%llu, Defrag='%s'"),
+		LexToString(CasType), BytesToPurge != nullptr ? *BytesToPurge : -1, bDefrag ? TEXT("True") : TEXT("False"));
 
 	if (Request.IsCancelled() == false)
 	{
-		Request.Result = IoStore.InstallCache->PurgeAllUnreferenced(bDefrag, BytesToPurge);
+		Request.Result = IoStore.InstallCache->PurgeAllUnreferenced(CasType, bDefrag, BytesToPurge);
 	}
 
 	CompletePurgeRequest(Request);
@@ -1207,15 +1211,16 @@ void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 	check(Request.IsDefrag());
 	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
-	FRequest::FDefrag& DefragRequest	= Request.AsDefrag();
-	const uint64* BytesToFree			= DefragRequest.Args.BytesToFree.GetPtrOrNull();
+	FRequest::FDefrag& DefragRequest		= Request.AsDefrag();
+	const uint64* BytesToFree				= DefragRequest.Args.BytesToFree.GetPtrOrNull();
+	const EOnDemandInstallCasType CasType	= DefragRequest.Args.CasType;
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing defrag request, BytesToFree=%llu"),
-		BytesToFree != nullptr ? *BytesToFree : -1); 
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing defrag request, CasType=%s, BytesToFree=%llu"),
+		LexToString(CasType), BytesToFree != nullptr ? *BytesToFree : -1);
 
 	if (Request.IsCancelled() == false)
 	{
-		Request.Result = IoStore.InstallCache->DefragAll(BytesToFree);
+		Request.Result = IoStore.InstallCache->DefragAll(CasType, BytesToFree);
 	}
 
 	CompleteDefragRequest(Request);
@@ -1269,14 +1274,17 @@ void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request
 		}
 	}
 
-	bool bLastAccessDirty = false;
+	TStaticArray<bool, EOnDemandInstallCasType::Count> bLastAccessDirty(EInPlace::InPlace, false);
 	IoStore.InstallCache->UpdateLastAccess(TouchedChunks, bLastAccessDirty);
-	bLastAccessDirty = bLastAccessDirty || FlushLastAccessReqest.Args.bForceLastAccessDirty;
-
-	if (bLastAccessDirty)
+	for (bool& bCasLastAccessDirty : bLastAccessDirty)
+	{
+		bCasLastAccessDirty = bCasLastAccessDirty || FlushLastAccessReqest.Args.bForceLastAccessDirty;
+	}
+	
+	if (Algo::AnyOf(bLastAccessDirty))
 	{
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Flushing last access to journal"));
-		Request.Result = IoStore.InstallCache->FlushLastAccess();
+		Request.Result = IoStore.InstallCache->FlushLastAccess(bLastAccessDirty);
 	}
 
 	CompleteFlushLastAccessRequest(Request);
@@ -1334,7 +1342,8 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		{
 			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsSuccess);
 
-			TResult<bool> PutResult = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+			// TODO: IadMultiCAS: content installer needs to determine which chunks go to which CAS
+			TResult<bool> PutResult = IoStore.InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkHash);
 			if (PutResult.HasError())
 			{
 				Result = MakeError(PutResult.StealError());
@@ -1368,10 +1377,11 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 						PendingDownloadSize += ChunkEntry.GetDiskSize();
 					}
 
-					Result = IoStore.InstallCache->Purge(PendingDownloadSize);
+					// TODO: IadMultiCAS: content installer needs to determine which chunks go to which CAS
+					Result = IoStore.InstallCache->Purge(EOnDemandInstallCasType::General, PendingDownloadSize);
 					if (Result.HasValue())
 					{
-						PutResult = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+						PutResult = IoStore.InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkHash);
 						if (PutResult.HasError())
 						{
 							Result = MakeError(PutResult.StealError());

@@ -3,9 +3,9 @@
 #pragma once
 
 #include "IO/IoDispatcherBackend.h"
+#include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandError.h"
 #include "Templates/SharedPointer.h"
-#include "Containers/StringFwd.h"
 
 struct FIoContainerHeader; 
 
@@ -30,25 +30,34 @@ class IOnDemandInstallCache
 public:
 	virtual										~IOnDemandInstallCache() = default;
 	virtual bool								IsChunkCached(const FIoHash& ChunkHash) = 0;
-	virtual TResult<bool>						PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
-	virtual FResult								Purge(uint64 BytesToInstall) = 0;
-	virtual FResult								PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
-	virtual FResult								DefragAll(const uint64* BytesToFree = nullptr) = 0;
+	virtual TResult<bool>						PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
+	virtual FResult								Purge(EOnDemandInstallCasType CasType, uint64 BytesToInstall) = 0;
+	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
+	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) = 0;
 	virtual FResult								Verify() = 0;
-	virtual FResult								Flush() = 0;
-	virtual FResult								FlushLastAccess() = 0;
-	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes, bool& bInOutLastAccessDirty) = 0;
-	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
+	virtual FResult								Flush(EOnDemandInstallCasType CasType) = 0;
+	virtual FResult								FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess) = 0;
+	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes, TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) = 0;
+	virtual FOnDemandInstallCacheUsage			GetCacheUsage(EOnDemandInstallCasType CasType) = 0;
+};
+
+struct FOnDemandInstallCasConfig
+{
+	EOnDemandInstallCasType Type = EOnDemandInstallCasType::None;
+	FString CasSubdirectory;
+	uint64	DiskQuota = 1ull << 30;
+	uint64	MinBlockSize = 32 << 19;
+	uint64	MaxBlockSize = 32 << 20;
+	double	LastAccessGranularitySeconds = 60 * 60;
 };
 
 struct FOnDemandInstallCacheConfig
 {
+	TArray<FOnDemandInstallCasConfig> CasConfig;
+
 	FString RootDirectory;
-	uint64	DiskQuota		= 1ull << 30;
+	FString IndexedCacheStorageName;
 	uint64	JournalMaxSize	= 2ull << 20;
-	uint64	MinBlockSize	= 32 << 19;
-	uint64	MaxBlockSize	= 32 << 20;
-	double	LastAccessGranularitySeconds = 60 * 60;
 	bool	bDropCache		= false;
 };
 
