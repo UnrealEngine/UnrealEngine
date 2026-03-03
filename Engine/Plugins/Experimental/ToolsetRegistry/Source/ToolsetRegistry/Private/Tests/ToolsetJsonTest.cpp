@@ -242,6 +242,47 @@ void FToolsetJsonSpec::Define()
 		TestEqual("RefCheck", TestIn.TestObject, TestOut.TestObject);
 	});
 
+	It("Ensures refs can be set from all forms of null", [this]()
+	{
+		FToolsetJsonTest Test;
+		TObjectPtr<UToolsetJsonTestObject> TestOther = NewObject<UToolsetJsonTestObject>();
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestObject");
+		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
+
+		// Null Json type.
+		Test.TestObject = TestOther;
+		TestEqual("RefCheck", Test.TestObject, TestOther);
+		JsonRef->SetField(FString(TEXT("refPath")), MakeShared<FJsonValueNull>());
+		TestTrue("Output", JsonDataToProperty(
+			MakeShared<FJsonValueObject>(JsonRef), Property, &Test.TestObject));
+		TestEqual("RefCheck", Test.TestObject, TObjectPtr<UToolsetJsonTestObject>());
+
+		// None is the UE standard.
+		Test.TestObject = TestOther;
+		TestEqual("RefCheck", Test.TestObject, TestOther);
+		JsonRef->SetStringField(FString(TEXT("refPath")), FString(TEXT("None")));
+		TestTrue("Output", JsonDataToProperty(
+			MakeShared<FJsonValueObject>(JsonRef), Property, &Test.TestObject));
+		TestEqual("RefCheck", Test.TestObject, TObjectPtr<UToolsetJsonTestObject>());
+
+		// Empty string also means null.
+		Test.TestObject = TestOther;
+		TestEqual("RefCheck", Test.TestObject, TestOther);
+		JsonRef->SetStringField(FString(TEXT("refPath")), FString(TEXT("")));
+		TestTrue("Output", JsonDataToProperty(
+			MakeShared<FJsonValueObject>(JsonRef), Property, &Test.TestObject));
+		TestEqual("RefCheck", Test.TestObject, TObjectPtr<UToolsetJsonTestObject>());
+
+		// And we also support null just in case.
+		Test.TestObject = TestOther;
+		TestEqual("RefCheck", Test.TestObject, TestOther);
+		JsonRef->SetStringField(FString(TEXT("refPath")), FString(TEXT("null")));
+		TestTrue("Output", JsonDataToProperty(
+			MakeShared<FJsonValueObject>(JsonRef), Property, &Test.TestObject));
+		TestEqual("RefCheck", Test.TestObject, TObjectPtr<UToolsetJsonTestObject>());
+	});
+
 	It("Converts SoftPath property to reference schema", [this]()
 	{
 		UStruct* Struct = FToolsetJsonTest::StaticStruct();

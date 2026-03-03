@@ -9,6 +9,7 @@
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetJsonConverter.h"
 
 #define UE_API TOOLSETREGISTRY_API
 
@@ -69,9 +70,22 @@ namespace UE::ToolsetRegistry
 			return OnToolsetRegistryChanged;
 		}
 
+		// Register a custom JSON converter. Returns true if registration was successful.
+		UE_API bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter);
+
+		// Unregister a custom JSON converter. Returns true if unregistration was successful.
+		UE_API bool UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter);
+
+		// Returns the converter that can handle the specified property, if any.
+		UE_API TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(
+			TNotNull<const FProperty*> Property);
+
 	private:
 		// The set of registered toolset handlers.
 		TMap<FString, TSharedPtr<FToolset>> ToolsetHandlers;
+
+		// The set of registered converters.
+		TMap<FString, TSharedPtr<FToolsetJsonConverter>> JsonConverters;
 
 		// Callbacks to be called when the toolset registry changes.
 		FOnToolsetRegistryChanged OnToolsetRegistryChanged;

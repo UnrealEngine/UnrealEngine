@@ -5,21 +5,9 @@
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetJson.generated.h"
-
 class FJsonObject;
 class FJsonValue;
 
-/// Represents a reference to a UObject or UClass.
-USTRUCT(BlueprintType)
-struct FToolsetReference
-{
-	GENERATED_BODY()
-public:
-	/// The reference stored as a soft path string.
-	UPROPERTY(BlueprintReadWrite, Category="Toolset")
-	FString RefPath;
-};
 
 /// Contains ToolsetRegistry specific wrappers for JSON schema and data generation.
 /// These wrappers perform custom transformations on specific property types, like

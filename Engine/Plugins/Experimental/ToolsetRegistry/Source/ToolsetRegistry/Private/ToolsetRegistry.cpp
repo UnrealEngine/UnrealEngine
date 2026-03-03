@@ -12,11 +12,21 @@
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistryModule.h"
+#include "ToolsetRegistry/ColorConverter.h"
+#include "ToolsetRegistry/ReferenceConverter.h"
 #include "ToolsetRegistry/Toolset.h"
 
 namespace UE::ToolsetRegistry
 {
-	FToolsetRegistry::FToolsetRegistry() = default;
+	FToolsetRegistry::FToolsetRegistry()
+	{
+		TSharedPtr<FToolsetColorConverter> ColorConverter = MakeShared<FToolsetColorConverter>();
+		RegisterConverter(ColorConverter);
+
+		TSharedPtr<FToolsetReferenceConverter> ReferenceConverter = MakeShared<FToolsetReferenceConverter>();
+		RegisterConverter(ReferenceConverter);
+	}
+
 	FToolsetRegistry::~FToolsetRegistry() = default;
 
 	TValueOrError<FToolDescriptor, FString> FToolDescriptor::FromString(
@@ -148,5 +158,33 @@ namespace UE::ToolsetRegistry
 		}
 		Result += TEXT("]");
 		return Result;
+	}
+
+	bool FToolsetRegistry::RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter)
+	{
+		verify(JsonConverter.IsValid());
+		verify(!JsonConverters.Contains(JsonConverter->GetName()));
+		JsonConverters.Add(JsonConverter->GetName(), JsonConverter);
+		return true;
+	}
+
+	bool FToolsetRegistry::UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter)
+	{
+		verify(JsonConverter.IsValid());
+		verify(JsonConverters.Remove(JsonConverter->GetName()));
+		return true;
+	}
+
+	TSharedPtr<FToolsetJsonConverter> FToolsetRegistry::GetConverterForProperty(
+		TNotNull<const FProperty*> Property)
+	{
+		for (const auto& Converter : JsonConverters)
+		{
+			if (Converter.Value->CanConvertProperty(Property))
+			{
+				return Converter.Value;
+			}
+		}
+		return nullptr;
 	}
 }

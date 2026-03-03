@@ -9,6 +9,7 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/AssertionMacros.h"
 
+#include "ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 
@@ -45,46 +46,6 @@ namespace
 		}
 		return CheckFlags;
 	}
-
-	bool IsReferenceLikeProperty(TNotNull<const FProperty*> Property)
-	{
-		if (CastField<FObjectProperty>(Property) &&
-			!Property->HasAnyPropertyFlags(CPF_PersistentInstance))
-		{
-			return true;
-		}
-		else if (
-			CastField<FSoftObjectProperty>(Property) ||
-			CastField<FWeakObjectProperty>(Property))
-		{
-			return true;
-		}
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-		{
-			const UScriptStruct* ScriptStruct = StructProperty->Struct;
-			if (ScriptStruct == FSoftObjectPath::StaticStruct() ||
-				ScriptStruct == FSoftClassPath::StaticStruct())
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	const FStructProperty* AsColorProperty(
-		TNotNull<const FProperty*> Property, bool AllowLinearColor = false)
-	{
-		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-		{
-			const FName StructName = StructProperty->Struct->GetFName();
-			if (StructName == NAME_Color || (AllowLinearColor && StructName == NAME_LinearColor))
-			{
-				return StructProperty;
-			}
-		}
-		return nullptr;
-	}
 }
 
 namespace UE::ToolsetRegistry::Internal::ToolsetJson
@@ -97,99 +58,33 @@ bool CustomJsonSchema(
 	const FProperty* Property, const FString& ParameterDefaultString, const TSharedRef<FJsonObject>& OutputSchema)
 {
 	RequiredModules::EnsureLoaded();
+
 	if (UClass* Class = UToolCallAsyncResult::MatchesProperty(Property))
 	{
 		FJsonObject::Duplicate(UToolCallAsyncResult::GetValueJsonSchema(Class), OutputSchema);
 		return true;
 	}
-	else if (IsReferenceLikeProperty(Property))
+
+	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("CustomJsonSchema"));
+	if (ToolsetRegistrySubsystem.HasValue())
 	{
-		if (ParameterDefaultString.IsEmpty())
+		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
+		if (Converter)
 		{
-			FJsonObject::Duplicate(
-				FJsonSchemaGenerator::UStructToJsonSchemaObject<FToolsetReference>(), OutputSchema);
-			UClass* ClassType = nullptr;
-			bool IsClass = false;
-			if (const FClassProperty* ClassProperty = CastField<FClassProperty>(Property))
+			if (ParameterDefaultString.IsEmpty())
 			{
-				ClassType = ClassProperty->MetaClass;
-				IsClass = true;
-			}
-			else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-			{
-				ClassType = ObjectProperty->PropertyClass;
-			}
-			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-			{
-				const UScriptStruct* ScriptStruct = StructProperty->Struct;
-				if (ScriptStruct == FSoftObjectPath::StaticStruct())
-				{
-					ClassType = UObject::StaticClass();
-				}
-				else if (ScriptStruct == FSoftClassPath::StaticStruct())
-				{
-					ClassType = UObject::StaticClass();
-					IsClass = true;
-				}
-			}
-			check(ClassType);
-			FString TypeInfo = IsClass ? FString(TEXT("Class@")) : FString();
-			TypeInfo += ClassType->GetPathName();
-			OutputSchema->SetStringField(TEXT("title"), TypeInfo);
-		}
-		else
-		{
-			if (ParameterDefaultString == FString(TEXT("None")))
-			{
-				OutputSchema->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
+				TSharedPtr<FJsonObject> PropertyJson = Converter->PropertyToJsonSchema(Property);
+				FJsonObject::Duplicate(PropertyJson, OutputSchema);
 			}
 			else
 			{
-				FToolsetReference Reference;
-				Reference.RefPath = ParameterDefaultString;
-				OutputSchema->SetObjectField(
-					TEXT("default"),
-					FJsonObjectConverter::UStructToJsonObject(Reference));
+				OutputSchema->SetField(
+					TEXT("default"), Converter->PropertyToDefault(Property, ParameterDefaultString));
 			}
-		}
-		return true;
-	}
-	else if (const FStructProperty* ColorProperty = AsColorProperty(Property, true))
-	{
-		bool IsLinear = ColorProperty->Struct->GetFName() == NAME_LinearColor;
-		if (ParameterDefaultString.IsEmpty())
-		{
-			TSharedPtr Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(
-				TBaseStructure<FLinearColor>::Get());
-			TSharedPtr<FJsonObject> Properties = Schema->GetObjectField(TEXT("properties"));
-			TArray<FString> PropertyNames({ "r", "g", "b", "a" });
-			for (const auto& Name : PropertyNames)
-			{
-				TSharedPtr<FJsonObject> Component = Properties->GetObjectField(Name);
-				Component->SetNumberField(FString(TEXT("minimum")), 0.f);
-				if (!IsLinear)
-				{
-					Component->SetNumberField(FString(TEXT("maximum")), 1.f);
-				}
-			}
-			// The default description isn't very useful and includes a source code reference,
-			// so we just remove it to save some tokens.
-			Schema->RemoveField(FString(TEXT("description")));
-			FJsonObject::Duplicate(Schema, OutputSchema);
-			return true;
-		}
-		else if (!IsLinear)
-		{
-			FColor DefaultColor = FColor::Black;
-			Property->ImportText_Direct(*ParameterDefaultString, &DefaultColor, nullptr, PPF_None);
-			FLinearColor DefaultLinearColor = DefaultColor.ReinterpretAsLinear();
-			TSharedPtr<FJsonObject> OutJson = MakeShared<FJsonObject>();
-			FJsonObjectConverter::UStructToJsonObject(
-				TBaseStructure<FLinearColor>::Get(), &DefaultLinearColor, OutJson.ToSharedRef());
-			OutputSchema->SetObjectField(TEXT("default"), OutJson);
 			return true;
 		}
 	}
+
 	return false;
 }
 
@@ -199,35 +94,14 @@ bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, 
 {
 	ensureAlways(JsonValue.IsValid());
 	RequiredModules::EnsureLoaded();
-	if (IsReferenceLikeProperty(Property))
+
+	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("CustomJsonImport"));
+	if (ToolsetRegistrySubsystem.HasValue())
 	{
-		FString RefPath;
-		if (JsonValue->Type == EJson::Object)
-		{						
-			JsonValue->AsObject()->TryGetStringField(TEXT("refPath"), RefPath);
-		}
-		else if (JsonValue->Type == EJson::String)
+		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
+		if (Converter)
 		{
-			RefPath = JsonValue->AsString();
-		}
-		if (!RefPath.IsEmpty() && Property->ImportText_Direct(*RefPath, Value, nullptr, 0))
-		{
-			return true;
-		}
-	}
-	else if (AsColorProperty(Property))
-	{
-		TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
-		if (JsonObject.IsValid())
-		{
-			FLinearColor LinearColor;
-			if (FJsonObjectConverter::JsonObjectToUStruct(
-				JsonObject.ToSharedRef(), TBaseStructure<FLinearColor>::Get(), &LinearColor))
-			{
-				FColor& ColorOut = *(static_cast<FColor*>(Value));
-				ColorOut = LinearColor.ToFColor(false);
-				return true;
-			}
+			return Converter->JsonDataToProperty(JsonValue, Property, Value);
 		}
 	}
 	return false;
@@ -238,58 +112,21 @@ bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, 
 TSharedPtr<FJsonValue> CustomExport(FProperty* Property, const void* Value)
 {
 	RequiredModules::EnsureLoaded();
+
 	if (auto Result = PropertyValueAsObject<UToolCallAsyncResult>(Property, Value);
 		Result.IsSet())
 	{
 		return *Result ? (*Result)->GetValueAsJson() : nullptr;
 	}
-	else if (IsReferenceLikeProperty(Property))
+
+	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("CustomJsonExport"));
+	if (ToolsetRegistrySubsystem.HasValue())
 	{
-		FToolsetReference Reference;
-		if (auto MaybeObject = PropertyValueAsObject<UObject>(Property, Value);
-			MaybeObject.IsSet())
+		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
+		if (Converter)
 		{
-			if (*MaybeObject)
-			{
-				Reference.RefPath = (*MaybeObject)->GetPathName();
-			}
-			else
-			{
-				return nullptr;
-			}
-		}		
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-		{
-			const UScriptStruct* ScriptStruct = StructProperty->Struct;
-			if (ScriptStruct == FSoftObjectPath::StaticStruct())
-			{
-				const FSoftObjectPath* SoftObjectPath = reinterpret_cast<const FSoftObjectPath*>(Value);
-				Reference.RefPath = SoftObjectPath->ToString();
-			}
-			else if (ScriptStruct == FSoftClassPath::StaticStruct())
-			{
-				const FSoftClassPath* SoftClassPath = reinterpret_cast<const FSoftClassPath*>(Value);
-				Reference.RefPath = SoftClassPath->ToString();
-			}
-			else
-			{
-				check(false);
-			}
+			return Converter->PropertyToJsonData(Property, Value);
 		}
-		else
-		{
-			check(false);
-		}
-		return MakeShared<FJsonValueObject>(FJsonObjectConverter::UStructToJsonObject(Reference));
-	}
-	else if (AsColorProperty(Property))
-	{
-		const FColor& InColor = *(static_cast<const FColor*>(Value));
-		FLinearColor OutColor = InColor.ReinterpretAsLinear();
-		TSharedPtr<FJsonObject> OutJson = MakeShared<FJsonObject>();
-		FJsonObjectConverter::UStructToJsonObject(
-			TBaseStructure<FLinearColor>::Get(), &OutColor, OutJson.ToSharedRef());
-		return MakeShared<FJsonValueObject>(OutJson);
 	}
 	
 	return nullptr;

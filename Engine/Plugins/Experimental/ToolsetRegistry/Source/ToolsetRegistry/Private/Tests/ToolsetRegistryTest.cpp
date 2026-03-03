@@ -9,6 +9,7 @@
 #include "ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/Tests/FakeToolset.h"
+#include "ToolsetRegistry/Tests/FakeConverter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -533,6 +534,93 @@ namespace UE::ToolsetRegistry
 			TEXT("GetToolsetJsonSchemas_Fake_SomeTool"),
 			Registry->GetToolsetJsonSchemas().Contains(
 				TEXT(R"json("AnotherFake.AnotherTool")json")));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestConverterRegistrationSuccess,
+		"AI.ToolsetRegistry.ToolsetConverter.Registration.Success",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestConverterRegistrationSuccess::RunTest(
+		const FString& UnusedParameters)
+	{
+		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
+
+		// Test whether a valid toolset converter is accepted.
+		TSharedPtr<FFakeConverter> ValidConverter = MakeShared<FFakeConverter>();
+		(void)TestTrue(
+			TEXT("RegisterConverter_Valid"),
+			Registry->RegisterConverter(ValidConverter));
+
+		return true;
+	}
+	
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestConverterUnregistrationSuccess,
+		"AI.ToolsetRegistry.ToolsetConverter.Unregistration.Success",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestConverterUnregistrationSuccess::RunTest(
+		const FString& UnusedParameters)
+	{
+		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
+		TSharedPtr<FFakeConverter> ValidConverter = MakeShared<FFakeConverter>();
+		Registry->RegisterConverter(ValidConverter);
+
+		// Test whether unregistration of a registered toolset handler is accepted.
+		(void)TestTrue(
+			TEXT("UnregisterConverter_Valid"),
+			Registry->UnregisterConverter(ValidConverter));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestConverterGetConverterSuccess,
+		"AI.ToolsetRegistry.ToolsetConverter.GetConverter.Success",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestConverterGetConverterSuccess::RunTest(
+		const FString& UnusedParameters)
+	{
+		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
+
+		// Test whether converter lookup succeeds.
+		TSharedPtr<FToolsetJsonConverter> ValidConverter = MakeShared<FFakeConverter>();
+		Registry->RegisterConverter(ValidConverter);
+
+		UStruct* Struct = FFakeConverterTest::StaticStruct();
+		FProperty* Prop = Struct->FindPropertyByName("TestFloat");
+
+		(void)TestEqual(
+			TEXT("GetConverter_Success"),
+			Registry->GetConverterForProperty(Prop), ValidConverter);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestConverterGetConverterFailure,
+		"AI.ToolsetRegistry.ToolsetConverter.GetConverter.Failure",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestConverterGetConverterFailure::RunTest(
+		const FString& UnusedParameters)
+	{
+		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
+
+		// Test whether converter lookup fails.
+		TSharedPtr<FToolsetJsonConverter> ValidConverter = MakeShared<FFakeConverter>();
+		Registry->RegisterConverter(ValidConverter);
+
+		UStruct* Struct = FFakeConverterTest::StaticStruct();
+		FProperty* Prop = Struct->FindPropertyByName("TestString");
+
+		(void)TestEqual(
+			TEXT("GetConverter_Failed"),
+			Registry->GetConverterForProperty(Prop), TSharedPtr<FToolsetJsonConverter>());
+
 		return true;
 	}
 

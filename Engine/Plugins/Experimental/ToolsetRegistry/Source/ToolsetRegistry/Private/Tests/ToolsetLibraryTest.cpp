@@ -62,7 +62,7 @@ void FToolsetLibrarySpec::Define()
 		TestTrue("SetProp", TestObject->VisibleProperty);
 	});
 
-	It("Returns false when setting values on non-existant properties.", [this]()
+	It("Returns false when setting values on non-existent properties.", [this]()
 	{
 		UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
 		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
