@@ -5254,7 +5254,7 @@ void CollectOptionalReference(FReferenceCollector& Collector, FOptionalProperty&
 }
 
 
-// Process FObjectProperty or FObjectPtrProperty reference
+// Process FObjectProperty reference
 template<EPropertyCollectFlags CollectFlags>
 FORCEINLINE_DEBUGGABLE void CollectObjectReference(FReferenceCollector& Collector, FProperty& Property, void* Value, const UObject* Referencer)
 {

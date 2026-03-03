@@ -2860,7 +2860,7 @@ public:
 	 */
 	UE_API static FString GetExportPath(FTopLevelAssetPath ClassPathName, const FString& ObjectPathName);
 
-	// Helper method for sharing code with FObjectPtrProperty even though one doesn't inherit from the other
+	// Helper method for deep comparing objects
 	UE_API static bool StaticIdentical(UObject* A, UObject* B, uint32 PortFlags);
 
 	virtual UObject* LoadObjectPropertyValue(const void* PropertyValueAddress) const
@@ -3233,8 +3233,6 @@ public:
 	UE_API virtual void EmitIntrusiveOptionalReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
 };
 
-using FObjectPtrProperty UE_DEPRECATED(5.4, "FObjectPtrProperty is deprecated using FObjectProperty instead.")  = FObjectProperty;
-
 //
 // Describes a reference variable to another object which may be nil, and may turn nil at any point
 //
@@ -3529,7 +3527,7 @@ public:
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 };
 
-using FClassPtrProperty UE_DEPRECATED(5.4, "FClassPtrProperty is deprecated use FClassProperty instead.") = FClassProperty;
+
 /*-----------------------------------------------------------------------------
 	FSoftClassProperty.
 -----------------------------------------------------------------------------*/
@@ -4714,12 +4712,6 @@ struct TScriptContainerIterator
 	int32 GetLogicalIndex() const
 	{
 		return LogicalIndex;
-	}
-
-	UE_DEPRECATED(5.4, "Use Iterator directly, GetInternalIndex or GetLogicalIndex instead.")
-	int32 operator*() const
-	{
-		return InternalIndex;
 	}
 
 private:

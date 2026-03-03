@@ -282,13 +282,9 @@ static void TestSerializeItem(FName ObjectName)
 	}
 }
 
-TEST_CASE("UE::CoreUObject::FObjectPtrProperty::StaticSerializeItem")
-{
-	TestSerializeItem<UObjectPtrTestClassWithRef>(TEXT("Object1"));
-}
-
 TEST_CASE("UE::CoreUObject::FObjectProperty::StaticSerializeItem")
 {
+	TestSerializeItem<UObjectPtrTestClassWithRef>(TEXT("Object1"));
 	TestSerializeItem<UObjectWithRawProperty>(TEXT("Object2"));
 }
 
