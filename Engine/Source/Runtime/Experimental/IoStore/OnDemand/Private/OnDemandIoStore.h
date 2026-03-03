@@ -373,6 +373,7 @@ public:
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const override;
 	virtual void						OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler) override;
 	virtual void						SetDevelopmentExtension(FSharedOnDemandDevelopmentExtension Ext) override;
+	virtual bool						IsDevelopmentModeEnabled() const override;
 	virtual void						CancelInstallRequest(FSharedInternalInstallRequest InstallRequest) override;
 	virtual void						UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority) override;
 	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;

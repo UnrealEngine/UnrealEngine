@@ -28,6 +28,8 @@ LLM_DEFINE_TAG(Ias);
 namespace UE::IoStore
 {
 
+bool IsDevModeEnabled();
+
 extern int32 GHttpIoDispatcherMaxRangeKiB;
 
 int32 CalculateRequestQueueLengthMax();
@@ -880,6 +882,9 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			{
 				BackendStatusText.Appendf(TEXT("%d KiB"), MaxRange);
 			}
+			
+			BackendStatusText.Append(" | DevMode: ");
+			BackendStatusText.Append(IsDevModeEnabled() ? TEXT("Enabled") : TEXT("Disabled"));
 		}
 
 		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(BackendStatusText.ToView()));

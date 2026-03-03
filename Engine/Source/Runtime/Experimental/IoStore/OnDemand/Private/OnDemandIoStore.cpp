@@ -50,6 +50,10 @@
 #include "String/LexFromString.h"
 #endif
 
+#ifndef UE_IOSTORE_ONDEMAND_DEVMODE_ENABLED
+#define UE_IOSTORE_ONDEMAND_DEVMODE_ENABLED 0
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 namespace UE::IoStore
 {
@@ -68,14 +72,23 @@ static FAutoConsoleVariableRef CVar_IaxMemoryMappedTocEnabled(
 	TEXT("Whether container TOC memory-mapping is enabled.")
 );
 
+bool GIaxDevModeEnabled = UE_IOSTORE_ONDEMAND_DEVMODE_ENABLED;
+static FAutoConsoleVariableRef CVar_IaxDevModeEnabled (
+	TEXT("iax.DevModeEnabled"),
+	GIaxDevModeEnabled,
+	TEXT("Whether IAX development mode is enabled or not.")
+);
+
 ///////////////////////////////////////////////////////////////////////////////
 bool IsDevModeEnabled()
 {
 #if UE_BUILD_SHIPPING
 	return false;
 #else
-	static bool bIsDevModeEnabled = FParse::Param(FCommandLine::Get(), TEXT("iax.DevMode"));
-	return bIsDevModeEnabled;
+	static bool bDevModeEnabled = FParse::Param(FCommandLine::Get(), TEXT("iax.DevMode"));
+	static bool bDevModeDisabled = FParse::Param(FCommandLine::Get(), TEXT("iax.DisableDevMode"));
+
+	return !bDevModeDisabled && (GIaxDevModeEnabled || bDevModeEnabled);
 #endif
 }
 
@@ -2015,6 +2028,11 @@ void FOnDemandIoStore::OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler Eve
 void FOnDemandIoStore::SetDevelopmentExtension(TSharedPtr<IOnDemandDevelopmentExtension> Ext)
 {
 	DevExt = Ext;
+}
+
+bool FOnDemandIoStore::IsDevelopmentModeEnabled() const
+{
+	return IsDevModeEnabled();
 }
 
 } // namespace UE::IoStore

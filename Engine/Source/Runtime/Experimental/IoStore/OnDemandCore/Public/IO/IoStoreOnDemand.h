@@ -711,6 +711,8 @@ public:
 	virtual void OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler) = 0;
 	/** Set the development extension. */
 	virtual void SetDevelopmentExtension(FSharedOnDemandDevelopmentExtension Ctx) { }
+	/** Whether development mode is enabled or not. */
+	virtual bool IsDevelopmentModeEnabled() const { return false; }
 
 private:
 	/** Initialize the I/O store. Called after the I/O store factory module feature has been registered. */
