@@ -127,13 +127,13 @@ Name | Description
 ---- | -----------
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
 `exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
-`compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
-`storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
-`tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
-`experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
+`experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
+`compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
+`tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
 `symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
+`storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
 
 ## AnalyticsServerConfig
 
@@ -169,48 +169,6 @@ Name | Description
 Name | Description
 ---- | -----------
 `enabled` | `boolean`<br>
-
-## ComputeServerConfig
-
-Name | Description
----- | -----------
-`enableUpgradeTasks` | `boolean`<br>
-`withAws` | `boolean`<br>
-`awsRegions` | `string[]`<br>
-`awsAutoScalingQueueUrls` | `string[]`<br>
-`fleetManagerV2` | [FleetManagerType](#fleetmanagertype-enum)<br>
-`fleetManagerV2Config` | `object`<br>
-`autoEnrollAgents` | `boolean`<br>
-`defaultAgentPoolSizeStrategy` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>
-`agentPoolScaleOutCooldownSeconds` | `integer`<br>
-`agentPoolScaleInCooldownSeconds` | `integer`<br>
-`sessionConflictEnabled` | `boolean`<br>
-`sessionConflictThreshold` | `integer`<br>
-`sessionConflictWindowSeconds` | `integer`<br>
-`computeTunnelPort` | `integer`<br>
-`computeTunnelAddress` | `string`<br>
-`enabled` | `boolean`<br>
-
-## FleetManagerType (Enum)
-
-Name | Description
----- | -----------
-`Default` | 
-`NoOp` | 
-`Aws` | 
-`AwsReuse` | 
-`AwsRecycle` | 
-`AwsAsg` | 
-
-## PoolSizeStrategy (Enum)
-
-Name | Description
----- | -----------
-`LeaseUtilization` | 
-`JobQueue` | 
-`NoOp` | 
-`ComputeQueueAwsMetric` | 
-`LeaseUtilizationAwsMetric` | 
 
 ## BuildServerConfig
 
@@ -348,56 +306,60 @@ Name | Description
 `maxChildCount` | `integer`<br>Maximum number of children in each node
 `sliceThreshold` | `integer`<br>Threshold hash value for splitting interior nodes
 
-## StorageServerConfig
+## SecretsServerConfig
 
 Name | Description
 ---- | -----------
-`bundleCacheDir` | `string`<br>
-`bundleCacheSize` | `string`<br>
-`bundleCacheSizeBytes` | `integer`<br>
-`backends` | [BackendConfig](#backendconfig)`[]`<br>
+`withAws` | `boolean`<br>
 `enabled` | `boolean`<br>
 
-## BackendConfig
+## ExperimentalServerConfig
 
 Name | Description
 ---- | -----------
-`id` | `string`<br>
-`base` | `string`<br>
-`secondary` | `string`<br>
-`type` | [StorageBackendType](#storagebackendtype-enum)<br>
-`baseDir` | `string`<br>
-`awsBucketName` | `string`<br>
-`awsBucketPath` | `string`<br>
-`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>
-`awsRole` | `string`<br>
-`awsProfile` | `string`<br>
-`awsRegion` | `string`<br>
-`azureConnectionString` | `string`<br>
-`azureContainerName` | `string`<br>
-`relayServer` | `string`<br>
-`relayToken` | `string`<br>
-`gcsBucketName` | `string`<br>
-`gcsBucketPath` | `string`<br>
+`enabled` | `boolean`<br>
 
-## StorageBackendType (Enum)
+## ComputeServerConfig
 
 Name | Description
 ---- | -----------
-`FileSystem` | 
-`Aws` | 
-`Azure` | 
-`Gcs` | 
-`Memory` | 
+`enableUpgradeTasks` | `boolean`<br>
+`withAws` | `boolean`<br>
+`awsRegions` | `string[]`<br>
+`awsAutoScalingQueueUrls` | `string[]`<br>
+`fleetManagerV2` | [FleetManagerType](#fleetmanagertype-enum)<br>
+`fleetManagerV2Config` | `object`<br>
+`autoEnrollAgents` | `boolean`<br>
+`defaultAgentPoolSizeStrategy` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>
+`agentPoolScaleOutCooldownSeconds` | `integer`<br>
+`agentPoolScaleInCooldownSeconds` | `integer`<br>
+`sessionConflictEnabled` | `boolean`<br>
+`sessionConflictThreshold` | `integer`<br>
+`sessionConflictWindowSeconds` | `integer`<br>
+`computeTunnelPort` | `integer`<br>
+`computeTunnelAddress` | `string`<br>
+`enabled` | `boolean`<br>
 
-## AwsCredentialsType (Enum)
+## FleetManagerType (Enum)
 
 Name | Description
 ---- | -----------
 `Default` | 
-`Profile` | 
-`AssumeRole` | 
-`AssumeRoleWebIdentity` | 
+`NoOp` | 
+`Aws` | 
+`AwsReuse` | 
+`AwsRecycle` | 
+`AwsAsg` | 
+
+## PoolSizeStrategy (Enum)
+
+Name | Description
+---- | -----------
+`LeaseUtilization` | 
+`JobQueue` | 
+`NoOp` | 
+`ComputeQueueAwsMetric` | 
+`LeaseUtilizationAwsMetric` | 
 
 ## ToolsServerConfig
 
@@ -460,21 +422,59 @@ Name | Description
 `excludeActions` | `string[]`<br>
 `extends` | `string[]`<br>
 
-## ExperimentalServerConfig
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>
-
-## SecretsServerConfig
-
-Name | Description
----- | -----------
-`withAws` | `boolean`<br>
-`enabled` | `boolean`<br>
-
 ## PluginServerConfig
 
 Name | Description
 ---- | -----------
 `enabled` | `boolean`<br>
+
+## StorageServerConfig
+
+Name | Description
+---- | -----------
+`bundleCacheDir` | `string`<br>
+`bundleCacheSize` | `string`<br>
+`bundleCacheSizeBytes` | `integer`<br>
+`backends` | [BackendConfig](#backendconfig)`[]`<br>
+`enabled` | `boolean`<br>
+
+## BackendConfig
+
+Name | Description
+---- | -----------
+`id` | `string`<br>
+`base` | `string`<br>
+`secondary` | `string`<br>
+`type` | [StorageBackendType](#storagebackendtype-enum)<br>
+`baseDir` | `string`<br>
+`awsBucketName` | `string`<br>
+`awsBucketPath` | `string`<br>
+`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>
+`awsRole` | `string`<br>
+`awsProfile` | `string`<br>
+`awsRegion` | `string`<br>
+`azureConnectionString` | `string`<br>
+`azureContainerName` | `string`<br>
+`relayServer` | `string`<br>
+`relayToken` | `string`<br>
+`gcsBucketName` | `string`<br>
+`gcsBucketPath` | `string`<br>
+
+## StorageBackendType (Enum)
+
+Name | Description
+---- | -----------
+`FileSystem` | 
+`Aws` | 
+`Azure` | 
+`Gcs` | 
+`Memory` | 
+
+## AwsCredentialsType (Enum)
+
+Name | Description
+---- | -----------
+`Default` | 
+`Profile` | 
+`AssumeRole` | 
+`AssumeRoleWebIdentity` | 
