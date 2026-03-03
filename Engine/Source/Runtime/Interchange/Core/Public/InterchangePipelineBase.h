@@ -578,13 +578,25 @@ public:
 
 	UE_API UInterchangePipelineBase* GetMostPipelineOuter() const;
 
-	UE_API virtual bool CanAddPropertyToAnalytics(FProperty* Property) const;
+	UE_DEPRECATED(5.8, "Use the version with PropertyValueIterator instead.")
+	virtual bool CanAddPropertyToAnalytics(FProperty* Property) const
+	{
+		return false;
+	}
 
-	UE_API virtual void AddPropertyAnalytics(FProperty* Property, TArray<FAnalyticsEventAttribute>& PipelineAttributes);
+	UE_API virtual bool CanAddPropertyToAnalytics(TPropertyValueIterator<FProperty>& PropertyValueIterator) const;
+
+	UE_DEPRECATED(5.8, "Use the version with PropertyValueIterator instead.")
+	virtual void AddPropertyAnalytics(FProperty* Property, TArray<FAnalyticsEventAttribute>& PipelineAttributes)
+	{
+	}
+
+	UE_API virtual void AddPropertyAnalytics(TPropertyValueIterator<FProperty>& PropertyValueIterator, TArray<FAnalyticsEventAttribute>& PipelineAttributes);
+
 
 protected:
 
-	UE_API virtual FString GetCategoryNameForAnalytics(const FProperty& Property) const;
+	UE_API virtual FString GetCategoryNameForAnalytics(const TArray<const FProperty*>& PropertyChain) const;
 
 	UE_API virtual FString GetPipelineDisplayName() const;
 

@@ -215,15 +215,25 @@ void UInterchangeAnalyticsHandlerDefault::SendPipelineAnalytics(UInterchangePipe
 	PipelineAttribs.Add(FAnalyticsEventAttribute(TEXT("Name"), PipelineChainName));
 	PipelineAttribs.Add(FAnalyticsEventAttribute(TEXT("Class"), Class->GetName()));
 
-	for (FProperty* Property = Class->PropertyLink; Property; Property = Property->PropertyLinkNext)
+	for (TPropertyValueIterator<FProperty> It(
+			Pipeline.GetClass(),
+			&Pipeline, 
+			EPropertyValueIteratorFlags::FullRecursion, 
+			EFieldIteratorFlags::ExcludeDeprecated); 
+			It; 
+			++It)
 	{
-		if (!Pipeline.CanAddPropertyToAnalytics(Property))
+		if (!Pipeline.CanAddPropertyToAnalytics(It))
 		{
+			It.SkipRecursiveProperty();
 			continue;
 		}
 
-		FObjectProperty* SubObject = CastField<FObjectProperty>(Property);
-		UInterchangePipelineBase* SubPipeline = SubObject ? Cast<UInterchangePipelineBase>(SubObject->GetObjectPropertyValue_InContainer(&Pipeline)) : nullptr;
+		const FProperty* Property = It.Key();
+		const void* PropertyValue = It.Value();
+
+		const FObjectProperty* SubObject = CastField<FObjectProperty>(Property);
+		UInterchangePipelineBase* SubPipeline = SubObject ? Cast<UInterchangePipelineBase>(SubObject->GetObjectPropertyValue(PropertyValue)) : nullptr;
 
 		if (SubPipeline)
 		{
@@ -236,7 +246,7 @@ void UInterchangeAnalyticsHandlerDefault::SendPipelineAnalytics(UInterchangePipe
 		}
 		else
 		{
-			Pipeline.AddPropertyAnalytics(Property, PipelineAttribs);
+			Pipeline.AddPropertyAnalytics(It, PipelineAttribs);
 		}
 	}
 
