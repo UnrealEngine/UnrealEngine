@@ -12,7 +12,7 @@ public class FreeType2 : ModuleRules
 		{
 			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
 			{
-				return "FreeType2-2.10.4";
+				return "FreeType2-2.14.1";
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
