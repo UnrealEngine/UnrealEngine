@@ -106,7 +106,7 @@ public:
 	virtual FBox GetOriginalBounds() const { return GetBounds(); }
 
 	/** Returns the ExecutionState's local bounds if this ExecutionState is a spatial one. */
-	virtual FBox GetLocalSpaceBounds() const { return GetBounds(); }
+	virtual FBox GetLocalSpaceBounds() const { return GetBounds().InverseTransformBy(GetTransform()); }
 
 	/** Returns the ExecutionState's original source local space bounds if this ExecutionState is a local source. */
 	virtual FBox GetOriginalLocalSpaceBounds() const { return GetLocalSpaceBounds(); }
