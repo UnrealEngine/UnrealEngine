@@ -27,7 +27,7 @@
 
 FGLTFJsonNode* FGLTFActorConverter::Convert(const AActor* Actor)
 {
-	if (!Actor || !Actor->IsValidLowLevel() || Actor->IsEditorOnly() || !Builder.IsSelectedActor(Actor))
+	if (!Actor || !Actor->IsValidLowLevel() || Actor->HasAnyFlags(RF_Transient) || Actor->IsEditorOnly() || !Builder.IsSelectedActor(Actor))
 	{
 		return nullptr;
 	}
