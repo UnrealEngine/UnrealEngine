@@ -89,6 +89,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					includesToAdd.Add("VerseVM/VBPVMDynamicProperty.h");  // Only needed when WITH_VERSE_BPVM
 					includesToAdd.Add("UObject/VerseValueProperty.h");
 				}
+				if (HeaderFile.Children.Any(x => x is UhtStruct structObj && x.Children.Any(y => y is UhtVerseClassProperty)))
+				{
+					includesToAdd.Add("UObject/VerseClassProperty.h");
+				}
 
 				foreach (UhtType type in HeaderFile.Children)
 				{
@@ -1566,17 +1570,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendInstances(properties, (builder, property) =>
 					{
 						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						if (property.CodeGenWrapInRestValue)
 						{
 							builder.AppendLine("#if WITH_VERSE_VM");
-							context.IncludeMetaData = false;
+							context.IsLegacy = false;
 							builder.AppendConstInitDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
-							context.IncludeMetaData = true;
-							UhtProperty.AppendConstInitDecl(builder, property, identifier, tabs, "RestValueProperty");
+							context.IsLegacy = true;
+							UhtProperty.AppendConstInitDecl(builder, property, identifier, tabs, "VRestValueProperty");
 							builder.AppendLine("#else");
 						}
 						builder.AppendConstInitDecl(property, context, identifier, tabs);
-						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						if (property.CodeGenWrapInRestValue)
 						{
 							builder.AppendLine("#endif");
 						}
@@ -1600,15 +1604,20 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					(builder, property) =>
 					{
 						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						if (property.CodeGenWrapInRestValue)
 						{
 							builder.AppendLine("#if WITH_VERSE_VM");
-							context.IncludeMetaData = false;
+							context.IsLegacy = false;
 							builder.AppendParamsDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
-							context.IncludeMetaData = true;
-							builder.AppendLine("#endif");
+							context.IsLegacy = true;
+							UhtProperty.AppendParamsDecl(builder, identifier, tabs, "FVerseValuePropertyParams");
+							builder.AppendLine("#else");
 						}
 						builder.AppendParamsDecl(property, context, identifier, tabs);
+						if (property.CodeGenWrapInRestValue)
+						{
+							builder.AppendLine("#endif");
+						}
 					},
 					builder => builder.AppendTabs(tabs).Append("static const UECodeGen_Private::FPropertyParamsBase* const PropPointers[];\r\n")
 					);
@@ -1631,21 +1640,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.AppendInstances(properties, (builder, property) =>
 				{
 					UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-					if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+					if (property.CodeGenWrapInRestValue)
 					{
 						builder.AppendLine("#if WITH_VERSE_VM");
-						context.IncludeMetaData = false;
+						context.IsLegacy = false;
 						builder.AppendConstInitDef(property, context, identifier.AppendSuffix("_Legacy"), (builder) => property.AppendConstInitPtr(builder, identifier, tabs, ""), "0", tabs);
-						context.IncludeMetaData = true;
-						UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "RestValueProperty");
-						context.IncludeMetaData = false;
+						context.IsLegacy = true;
+						UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "VRestValueProperty");
+						context.IsLegacy = false;
 						property.AppendConstInitPtr(builder, identifier.AppendSuffix("_Legacy"), 0, ", ");
-						context.IncludeMetaData = true;
+						context.IsLegacy = true;
 						UhtProperty.AppendConstInitDefEnd(builder, property, context);
 						builder.AppendLine("#else");
 					}
 					builder.AppendConstInitDef(property, context, identifier, null, null, tabs);
-					if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+					if (property.CodeGenWrapInRestValue)
 					{
 						builder.AppendLine("#endif");
 					}
@@ -1663,18 +1672,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					(builder, property) =>
 					{
 						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						if (property.CodeGenWrapInRestValue)
 						{
 							builder.AppendLine("#if WITH_VERSE_VM");
-							context.IncludeMetaData = false;
+							context.IsLegacy = false;
 							builder.AppendParamsDef(property, context, identifier.AppendSuffix("_Legacy"), "0", tabs);
-							context.IncludeMetaData = true;
+							context.IsLegacy = true;
 							UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseLegacyValue", true);
 							UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
 							builder.AppendLine("#else");
 						}
 						builder.AppendParamsDef(property, context, identifier, null, tabs);
-						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						if (property.CodeGenWrapInRestValue)
 						{
 							builder.AppendLine("#endif");
 						}
@@ -1685,17 +1694,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					(builder, property) =>
 					{
 						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						if (property.CodeGenWrapInRestValue)
 						{
 							builder.AppendLine("#if WITH_VERSE_VM");
-							context.IncludeMetaData = false;
+							context.IsLegacy = false;
 							builder.AppendParamsPtr(property, context, identifier.AppendSuffix("_Legacy"), tabs + 1);
-							context.IncludeMetaData = true;
+							context.IsLegacy = true;
 							builder.AppendParamsPtr(property, context, identifier, tabs + 1);
 							builder.AppendLine("#else");
 						}
 						builder.AppendParamsPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1);
-						if (property.PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly))
+						if (property.CodeGenWrapInRestValue)
 						{
 							builder.AppendLine("#endif");
 						}
@@ -3013,7 +3022,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append($"\t\t.PropertiesSize = sizeof({classObj.Namespace.FullSourceName}{classObj.SourceName}),\r\n")
 						.Append($"\t\t.MinAlignment = alignof({classObj.Namespace.FullSourceName}{classObj.SourceName}),\r\n")
 						.Append("\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(classObj.MetaData, UhtNames.StaticsTypeId, 0, ",)\r\n")
-						.Append("},\r\n")
+						.Append("\t},\r\n")
 						.Append("\tUE::CodeGen::ConstInit::FClassParams{\r\n")
 						.Append($"\t\t.ConfigName = {classObj.Namespace.FullSourceName}{classObj.SourceName}::StaticConfigName(),\r\n")
 						.Append($"\t\t.ClassConstructor = InternalConstructor<{classObj.Namespace.FullSourceName}{classObj.SourceName}>,\r\n")
@@ -3024,7 +3033,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append("\t\t.CppClassTypeInfo = &UHT_STATICS::StaticCppClassTypeInfo,\r\n");
 					if (hasNativeFunctions)
 					{
-						builder.Append("\t\t.NativeFunctions = ").AppendArrayView(nativeFunctions, UhtNames.StaticsFuncsId, 2, ",\r\n");
+						builder.Append("\t\t.NativeFunctions = ").AppendArrayView(nativeFunctions, UhtNames.StaticsFuncsId, 0, ",\r\n");
 					}
 					if (classObj.ClassWithin is not null && classObj != Session.UObject)
 					{
@@ -3041,15 +3050,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\t},\r\n");
 					if (classObj.IsVerseField)
 					{
+						EVerseClassFlags verseClassFlags = classObj.ClassType == UhtClassType.VModule ? EVerseClassFlags.Module : EVerseClassFlags.None;
 						builder.Append("\tUE::CodeGen::ConstInit::FVerseClassParams{\r\n")
 							.Append("\t\t.PackageRelativeVersePath = UTF8TEXT(\"").AppendVerseScopeAndName(classObj, UhtVerseNameMode.PackageRelative).Append("\"),\r\n")
 							.Append("\t\t.MangledPackageVersePath = UTF8TEXT(\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\"),\r\n")
-							.Append("\t\t&.NativeTypeDesc = UHT_STATICS::NativeTypeDesc,\r\n");
+							.Append("\t\t.NativeTypeDesc = &UHT_STATICS::NativeTypeDesc,\r\n");
 						if (hasVerseCallableFunctions)
 						{
-							builder.Append("\t\tIF_WITH_VERSE_VM(.VerseCallableThunks = ").AppendArrayView(UhtNames.StaticsVerseFuncsId, 0, ",)\r\n");
+							builder.Append("\t\tIF_WITH_VERSE_VM((.VerseCallableThunks = ").AppendArrayView(UhtNames.StaticsVerseFuncsId, 0, ",)").Append(",)\r\n");
 						}
-						builder.Append("},\r\n");
+						builder
+							.Append($"\t\t.VerseClassFlags = 0x{(uint)verseClassFlags:X8}u,\r\n")
+							.Append("\t},\r\n");
 					}
 					builder.Append("};\r\n");
 				}
@@ -3449,7 +3461,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			public UhtCppIdentifier OuterIdentifier => _outerIdentifier;
 
-			public bool IncludeMetaData { get; set; } = true;
+			public bool IsLegacy { get; set; } = true;
 
 			public string GetSingletonName(UhtObject? obj, UhtSingletonType type)
 			{

@@ -161,7 +161,7 @@ public:
 		UE::CodeGen::ConstInit::FVerseClassParams InVerseParams)
 		: Super(ObjectParams, UFieldParams, StructParams, ClassParams)
 		, CompiledInMangledPackageVersePath(InVerseParams.MangledPackageVersePath)
-		, SolClassFlags(VCLASS_UHTNative)
+		, SolClassFlags(VCLASS_UHTNative | InVerseParams.VerseClassFlags)
 		, TaskClasses(ConstEval)
 		, PersistentVars(ConstEval)
 		, SessionVars(ConstEval)

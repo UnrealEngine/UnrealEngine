@@ -40,7 +40,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="cppForm">Form of the object property</param>
 		/// <param name="referencedClass">UCLASS being referenced</param>
 		protected UhtSoftObjectProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass)
-			: base(propertySettings, cppForm, referencedClass)
+			: base(new UhtNoValidateConstruct { }, propertySettings, cppForm, referencedClass)
 		{
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.CanExposeOnSpawn |
 				UhtPropertyCaps.CanHaveConfig | UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint;

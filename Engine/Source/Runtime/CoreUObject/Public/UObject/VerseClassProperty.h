@@ -28,6 +28,21 @@ public:
 	 **/
 	UE_API FVerseClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FVerseClassProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> InPropertyClass,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> InMetaClass,
+		bool bInRequiresConcrete,
+		bool bInRequiresCastable
+	)
+		: Super(InBaseParams, InPropertyClass, InMetaClass)
+		, bRequiresConcrete(bInRequiresConcrete)
+		, bRequiresCastable(bInRequiresCastable)
+	{
+	}
+#endif
+
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End of UObject interface

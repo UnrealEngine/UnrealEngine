@@ -29,12 +29,25 @@ namespace EpicGames.UHT.Types
 		/// <param name="referencedClass">Referenced class</param>
 		/// <param name="extraFlags">Extra flags to apply to the property.</param>
 		public UhtClassProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags = EPropertyFlags.None)
-			: base(propertySettings, cppForm, referencedClass, extraFlags, 0)
+			: this(new UhtNoValidateConstruct { }, propertySettings, cppForm, referencedClass, extraFlags)
 		{
 			if (!cppForm.IsValidForClassProperty())
 			{
 				throw new UhtIceException($"Improper UhtObjectCppForm.{cppForm} for an UhtClassProperty");
 			}
+		}
+
+		/// <summary>
+		/// Construct a new property
+		/// </summary>
+		/// <param name="_">Avoid validation</param>
+		/// <param name="propertySettings">Property settings</param>
+		/// <param name="cppForm">Source code form of the property</param>
+		/// <param name="referencedClass">Referenced class</param>
+		/// <param name="extraFlags">Extra flags to apply to the property.</param>
+		protected UhtClassProperty(UhtNoValidateConstruct _, UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags)
+			: base(_, propertySettings, cppForm, referencedClass, extraFlags)
+		{
 			PropertyCaps |= UhtPropertyCaps.CanHaveConfig;
 			PropertyCaps &= ~(UhtPropertyCaps.CanBeInstanced);
 		}
@@ -141,42 +154,13 @@ namespace EpicGames.UHT.Types
 		{
 			AppendParamsDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
 			AppendParamsDefRef(builder, context, MetaClass, Exporters.CodeGen.UhtSingletonType.Unregistered);
-
-			if (IsVerseClassType(CppForm))
-			{
-				string requiresConcreteValue =
-					CppForm == UhtObjectCppForm.VerseConcreteType || CppForm == UhtObjectCppForm.VerseConcreteSubtype ||
-					CppForm == UhtObjectCppForm.VerseCastableConcreteType || CppForm == UhtObjectCppForm.VerseCastableConcreteSubtype ?
-						"true" :
-						"false";
-				string requiresCastableValue =
-					CppForm == UhtObjectCppForm.VerseCastableType || CppForm == UhtObjectCppForm.VerseCastableSubtype ||
-					CppForm == UhtObjectCppForm.VerseCastableConcreteType || CppForm == UhtObjectCppForm.VerseCastableConcreteSubtype ?
-						"true" :
-						"false";
-				builder.Append($"{requiresConcreteValue}, ");
-				builder.Append($"{requiresCastableValue}, ");
-			}
 			return builder;
 		}
 
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			//ETSTODO - This needs to support verse
 			return builder.Append($"{ConstInitSingletonRef(context, Class, true)}, {ConstInitSingletonRef(context, MetaClass, true)}, ");
-		}
-
-		private static bool IsVerseClassType(UhtObjectCppForm cppForm)
-		{
-			return cppForm == UhtObjectCppForm.VerseConcreteType
-				|| cppForm == UhtObjectCppForm.VerseConcreteSubtype
-				|| cppForm == UhtObjectCppForm.VerseCastableType
-				|| cppForm == UhtObjectCppForm.VerseCastableSubtype
-				|| cppForm == UhtObjectCppForm.VerseCastableConcreteType
-				|| cppForm == UhtObjectCppForm.VerseCastableConcreteSubtype
-				|| cppForm == UhtObjectCppForm.VerseType
-				|| cppForm == UhtObjectCppForm.VerseSubtype;
 		}
 
 		/// <inheritdoc/>

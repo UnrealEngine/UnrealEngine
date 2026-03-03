@@ -186,7 +186,6 @@ public:
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
-	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	explicit consteval FVRestValueProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
@@ -207,6 +206,8 @@ public:
 	COREUOBJECT_API virtual ~FVRestValueProperty();
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property) override;
+	COREUOBJECT_API virtual FField* GetInnerFieldByName(const FName& InName) override;
+	COREUOBJECT_API virtual void GetInnerFields(TArray<FField*>& OutFields) override;
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 	AUTORTFM_DISABLE void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
 

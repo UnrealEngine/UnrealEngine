@@ -27,7 +27,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="referencedClass">Referenced class</param>
 		/// <param name="extraFlags">Extra flags to add to the property</param>
 		public UhtObjectProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags = EPropertyFlags.None)
-			: this(propertySettings, cppForm, referencedClass, extraFlags, 0)
+			: this(new UhtNoValidateConstruct { }, propertySettings, cppForm, referencedClass, extraFlags)
 		{
 			if (!cppForm.IsValidForObjectProperty())
 			{
@@ -38,14 +38,13 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
+		/// <param name="_">Avoid validation</param>
 		/// <param name="propertySettings">Property settings</param>
 		/// <param name="cppForm">Source code form of the property</param>
 		/// <param name="referencedClass">Referenced class</param>
 		/// <param name="extraFlags">Extra flags to add to the property</param>
-		/// <param name="dummyArg">Extra argument that the UhtClassProperty uses to invoke the right constructor</param>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
-		protected UhtObjectProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags, int dummyArg)
-			: base(propertySettings, cppForm, referencedClass, extraFlags)
+		protected UhtObjectProperty(UhtNoValidateConstruct _, UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags)
+			: base(_, propertySettings, cppForm, referencedClass, extraFlags)
 		{
 			PropertyCaps |= UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.CanBeInstanced | UhtPropertyCaps.CanExposeOnSpawn |
 				UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;

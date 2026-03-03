@@ -54,11 +54,6 @@ FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_
 {
 }
 
-FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop)
-	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
-{
-}
-
 FVRestValueProperty::~FVRestValueProperty()
 {
 	if (LegacyProperty)
@@ -81,6 +76,24 @@ void FVRestValueProperty::AddCppProperty(FProperty* Property)
 #if WITH_EDITORONLY_DATA
 	bNativeRepresentation = false;
 #endif
+}
+
+FField* FVRestValueProperty::GetInnerFieldByName(const FName& InName)
+{
+	if (LegacyProperty && LegacyProperty->GetFName() == InName)
+	{
+		return LegacyProperty;
+	}
+	return nullptr;
+}
+
+void FVRestValueProperty::GetInnerFields(TArray<FField*>& OutFields)
+{
+	if (LegacyProperty)
+	{
+		OutFields.Add(LegacyProperty);
+		LegacyProperty->GetInnerFields(OutFields);
+	}
 }
 
 FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationContext Context)

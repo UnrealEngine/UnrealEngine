@@ -4058,9 +4058,9 @@ namespace UECodeGen_Private
 
 // IF_WITH_VERSE_VM(x, y) expands to x if WITH_VERSE_VM is set, otherwise expands to y
 #if WITH_VERSE_VM
-	#define IF_WITH_VERSE_VM(x, y) x
+#define IF_WITH_VERSE_VM(x, y) UE_REMOVE_OPTIONAL_PARENS(x)
 #else
-	#define IF_WITH_VERSE_VM(x, y) y
+#define IF_WITH_VERSE_VM(x, y) UE_REMOVE_OPTIONAL_PARENS(y)
 #endif
 
 /** Enum used by DataValidation plugin to see if an asset has been validated for correctness */
@@ -4316,6 +4316,7 @@ namespace UE::CodeGen::ConstInit
 #if WITH_VERSE_VM
 		TConstArrayView<FVerseCallableThunk> VerseCallableThunks;
 #endif
+		uint32 VerseClassFlags;
 	};
 
 	struct FVerseStructParams

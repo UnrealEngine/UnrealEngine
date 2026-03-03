@@ -157,6 +157,13 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.NativeClass:
 				case UhtObjectCppForm.TObjectPtrClass:
 				case UhtObjectCppForm.TSoftClassPtr:
+				case UhtObjectCppForm.TSubclassOf:
+					return true;
+
+				case UhtObjectCppForm.NativeObject:
+				case UhtObjectCppForm.TObjectPtrObject:
+				case UhtObjectCppForm.TSoftObjectPtr:
+				case UhtObjectCppForm.TInterfaceInstance:
 				case UhtObjectCppForm.VerseType:
 				case UhtObjectCppForm.VerseSubtype:
 				case UhtObjectCppForm.VerseCastableType:
@@ -165,9 +172,37 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.VerseConcreteSubtype:
 				case UhtObjectCppForm.VerseCastableConcreteType:
 				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-				case UhtObjectCppForm.TSubclassOf:
+					return false;
+
+				default:
+					throw new NotImplementedException();
+			}
+		}
+
+		/// <summary>
+		/// Check to see if the given CPP form is valid for a verse class property
+		/// </summary>
+		/// <param name="cppForm">The form in question</param>
+		/// <returns>Is valid if true</returns>
+		/// <exception cref="NotImplementedException"></exception>
+		public static bool IsValidForVerseClassProperty(this UhtObjectCppForm cppForm)
+		{
+			switch (cppForm)
+			{
+				case UhtObjectCppForm.VerseType:
+				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
+				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
+				case UhtObjectCppForm.VerseCastableConcreteType:
+				case UhtObjectCppForm.VerseCastableConcreteSubtype:
 					return true;
 
+				case UhtObjectCppForm.NativeClass:
+				case UhtObjectCppForm.TObjectPtrClass:
+				case UhtObjectCppForm.TSoftClassPtr:
+				case UhtObjectCppForm.TSubclassOf:
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.TObjectPtrObject:
 				case UhtObjectCppForm.TSoftObjectPtr:
@@ -529,6 +564,11 @@ namespace EpicGames.UHT.Types
 	#endregion
 
 	/// <summary>
+	/// Helper struct used to create a unique argument list that performs no type specific validation
+	/// </summary>
+	public record struct UhtNoValidateConstruct() { }
+
+	/// <summary>
 	/// FObjectPropertyBase
 	/// </summary>
 	[UnrealHeaderTool]
@@ -583,11 +623,12 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Construct a property
 		/// </summary>
+		/// <param name="_">Avoid validation</param>
 		/// <param name="propertySettings">Property settings</param>
 		/// <param name="cppForm">Source code form of the property</param>
 		/// <param name="referencedClass">Referenced UCLASS</param>
 		/// <param name="extraFlags">Extra flags to apply to the property.</param>
-		protected UhtObjectPropertyBase(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags = EPropertyFlags.None) : base(propertySettings)
+		protected UhtObjectPropertyBase(UhtNoValidateConstruct _, UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags = EPropertyFlags.None) : base(propertySettings)
 		{
 			CppForm = cppForm;
 			ReferencedClass = referencedClass;
@@ -913,7 +954,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtClassProperty? VerseTypeProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseType, args.Session.UObject);
+			return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseType, args.Session.UObject);
 		}
 
 		[UhtPropertyType(Keyword = "verse::subtype")]
@@ -923,7 +964,7 @@ namespace EpicGames.UHT.Types
 		{
 			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
 			{
-				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseSubtype, referencedClass);
+				return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseSubtype, referencedClass);
 			});
 		}
 
@@ -932,7 +973,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtClassProperty? VerseCastableTypeProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableType, args.Session.UObject);
+			return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableType, args.Session.UObject);
 		}
 
 		[UhtPropertyType(Keyword = "verse::castable_subtype")]
@@ -942,7 +983,7 @@ namespace EpicGames.UHT.Types
 		{
 			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
 			{
-				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableSubtype, referencedClass);
+				return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableSubtype, referencedClass);
 			});
 		}
 
@@ -951,7 +992,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtClassProperty? VerseConcreteTypeProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteType, args.Session.UObject);
+			return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteType, args.Session.UObject);
 		}
 
 		[UhtPropertyType(Keyword = "verse::concrete_subtype")]
@@ -961,7 +1002,7 @@ namespace EpicGames.UHT.Types
 		{
 			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
 			{
-				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteSubtype, referencedClass);
+				return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteSubtype, referencedClass);
 			});
 		}
 
@@ -970,7 +1011,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtClassProperty? VerseCastableConcreteTypeProperty(UhtPropertyResolveArgs args)
 		{
-			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableConcreteType, args.Session.UObject);
+			return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableConcreteType, args.Session.UObject);
 		}
 
 		[UhtPropertyType(Keyword = "verse::castable_concrete_subtype")]
@@ -980,7 +1021,7 @@ namespace EpicGames.UHT.Types
 		{
 			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) =>
 			{
-				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableConcreteSubtype, referencedClass);
+				return new UhtVerseClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableConcreteSubtype, referencedClass);
 			});
 		}
 

@@ -665,9 +665,9 @@ namespace EpicGames.UHT.Types
 		public UhtCppIdentifier OuterIdentifier { get; }
 
 		/// <summary>
-		/// If true, output the metadata for this property
+		/// If true, we are generating the legacy version of the property
 		/// </summary>
-		public bool IncludeMetaData { get; }
+		public bool IsLegacy { get; }
 
 		/// <summary>
 		/// Return the hash code for a given object
@@ -1029,6 +1029,11 @@ namespace EpicGames.UHT.Types
 		/// Type of the PGet argument if one is required
 		/// </summary>
 		protected virtual UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.None;
+
+		/// <summary>
+		/// If true, then with the new VM, wrap the type in a rest value
+		/// </summary>
+		public virtual bool CodeGenWrapInRestValue => PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly);
 
 		/// <summary>
 		/// Name of the code generation structure used when doing params code gen
@@ -1516,7 +1521,6 @@ namespace EpicGames.UHT.Types
 
 		#region Params code gen support
 
-
 		/// <summary>
 		/// Append any code common to all code gen styles into the statics declaration
 		/// </summary>
@@ -1569,7 +1573,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <param name="paramsStructName">Structure name</param>
 		/// <returns>Output builder</returns>
-		protected static StringBuilder AppendParamsDecl(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string paramsStructName)
+		public static StringBuilder AppendParamsDecl(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string paramsStructName)
 		{
 			builder.AppendTabs(tabs).Append($"static const UECodeGen_Private::{paramsStructName} {identifier};\r\n");
 			return builder;
@@ -1692,7 +1696,7 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendParamsDefEnd(StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
 			return builder
-				.AppendMetaDataParams(context.IncludeMetaData ? property.MetaData : null, identifier)
+				.AppendMetaDataParams(context.IsLegacy ? property.MetaData : null, identifier)
 				.Append(" };")
 				.AppendObjectHashes(property, context)
 				.Append("\r\n");
@@ -1929,7 +1933,7 @@ namespace EpicGames.UHT.Types
 			}
 			builder.Append(".ElementSize = 0, "); // At present this is overridden by properties with reference to cpp type info. In future this can be used to provide size for e.g. optional properties by referencing inner property type.
 
-			if (!context.IncludeMetaData || property.MetaData.IsEmpty())
+			if (!context.IsLegacy || property.MetaData.IsEmpty())
 			{
 				builder.Append("IF_WITH_METADATA(.MetaData = {},)");
 			}

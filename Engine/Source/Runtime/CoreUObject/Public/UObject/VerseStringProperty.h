@@ -46,6 +46,8 @@ public:
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void PostDuplicate(const FField& InField) override;
 	UE_API virtual void AddCppProperty(FProperty* Property) override;
+	UE_API virtual FField* GetInnerFieldByName(const FName& InName) override;
+	UE_API virtual void GetInnerFields(TArray<FField*>& OutFields) override;
 	// End of FField interface
 
 	// FProperty interface

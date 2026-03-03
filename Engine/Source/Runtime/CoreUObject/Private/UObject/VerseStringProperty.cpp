@@ -17,6 +17,24 @@ uint32 FVerseStringProperty::GetValueTypeHashInternal(const void* Src) const
 	return GetTypeHash(*(const Verse::FNativeString*)Src);
 }
 
+FField* FVerseStringProperty::GetInnerFieldByName(const FName& InName)
+{
+	if (Inner && Inner->GetFName() == InName)
+	{
+		return Inner;
+	}
+	return nullptr;
+}
+
+void FVerseStringProperty::GetInnerFields(TArray<FField*>& OutFields)
+{
+	if (Inner)
+	{
+		OutFields.Add(Inner);
+		Inner->GetInnerFields(OutFields);
+	}
+}
+
 void FVerseStringProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	Verse::FNativeString VerseString;

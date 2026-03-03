@@ -6207,14 +6207,6 @@ namespace UECodeGen_Private
 			}
 			break;
 
-#if WITH_VERSE_BPVM
-			case EPropertyGenFlags::VerseType:
-			{
-				NewProp = NewFProperty<FVerseClassProperty, FVerseClassPropertyParams>(Outer, *PropBase);
-			}
-			break;
-#endif
-
 			case EPropertyGenFlags::SoftClass:
 			{
 				NewProp = NewFProperty<FSoftClassProperty, FSoftClassPropertyParams>(Outer, *PropBase);
@@ -6320,6 +6312,12 @@ namespace UECodeGen_Private
 			}
 			break;
 
+			case EPropertyGenFlags::VerseType:
+			{
+				NewProp = NewFProperty<FVerseClassProperty, FVerseClassPropertyParams>(Outer, *PropBase);
+			}
+			break;
+
 			case EPropertyGenFlags::VerseValue:
 			{
 #if WITH_VERSE_BPVM
@@ -6338,14 +6336,6 @@ namespace UECodeGen_Private
 			case EPropertyGenFlags::VerseCell:
 			{
 				NewProp = NewFProperty<FVCellProperty, FVerseCellValuePropertyParams>(Outer, *PropBase);
-			}
-			break;
-#endif
-
-#if !WITH_VERSE_BPVM
-			case EPropertyGenFlags::VerseType:
-			{
-				NewProp = NewFProperty<FVRestValueProperty, FVerseClassPropertyParams>(Outer, *PropBase);
 			}
 			break;
 #endif
