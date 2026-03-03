@@ -674,6 +674,9 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 			}),
 		ECVF_Default));
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
+#if CSV_PROFILER_STATS
+	CSVProfileEndRequestedHandle = FCsvProfiler::Get()->OnCSVProfileEndRequested().AddRaw(this, &FOnDemandIoBackendStats::OnCSVProfileEndRequested);
+#endif
 }
 
 FOnDemandIoBackendStats::~FOnDemandIoBackendStats()
@@ -681,6 +684,9 @@ FOnDemandIoBackendStats::~FOnDemandIoBackendStats()
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(OnApplicationResumeHandle);
 	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
 	FCoreDelegates::OnGetOnScreenMessages.Remove(OnScreenDelegateHandle);
+#if CSV_PROFILER_STATS
+	FCsvProfiler::Get()->OnCSVProfileEndRequested().Remove(CSVProfileEndRequestedHandle);
+#endif
 
 	GStatistics = nullptr;
 }
@@ -1554,6 +1560,13 @@ void FOnDemandIoBackendStats::OnHttpUnpaused(EHttpRequestType Type)
 void FOnDemandIoBackendStats::OnApplicationResume()
 {
 	++GAppResumeCount;
+}
+
+void FOnDemandIoBackendStats::OnCSVProfileEndRequested()
+{
+#if CSV_PROFILER_STATS
+	CSV_METADATA(TEXT("IaxDevMode"), IsDevModeEnabled() ? TEXT("1") : TEXT("0"));
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -112,6 +112,7 @@ private:
 #if IAS_WITH_STATISTICS
 
 	void OnApplicationResume();
+	void OnCSVProfileEndRequested();
 
 	void UpdateCSVValues();
 	void PrintPeriodicLogging();
@@ -122,6 +123,7 @@ private:
 	FDelegateHandle OnApplicationResumeHandle;
 	FDelegateHandle EndFrameDelegateHandle;
 	FDelegateHandle OnScreenDelegateHandle;
+	FDelegateHandle CSVProfileEndRequestedHandle;
 
 #if UE_ENABLE_ONSCREEN_STATISTICS
 	FConsoleCommandPtr ResetStatisticsCommand;
