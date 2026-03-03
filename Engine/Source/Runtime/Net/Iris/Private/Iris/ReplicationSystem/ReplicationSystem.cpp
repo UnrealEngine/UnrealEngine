@@ -8,6 +8,8 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Core/NetObjectReference.h"
 
+#include "Iris/ReplicationSystem/ObjectReplicationBridgeConfig.h"
+
 #include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Misc/NetConditionGroupManager.h"
 #include "Net/Core/NetToken/NetToken.h"
@@ -296,8 +298,20 @@ public:
 		{
 			FObjectReferenceCacheParams InitParams;
 			InitParams.bAuthority = ReplicationSystem->IsServer();
-			InitParams.ObjectToNetRefHandleSerial = Params.ObjectToNetRefHandleSerial;
-			InitParams.NetRefHandleSerialToObject = Params.NetRefHandleSerialToObject;
+
+			const bool bIsUsingSharedObjectReferenceCache = &ReplicationSystemInternal.GetObjectReferenceCache() == FReplicationSystemFactory::GetSharedObjectReferenceCache().Get();
+			if (!bIsUsingSharedObjectReferenceCache)
+			{
+				InitParams.ObjectToNetRefHandleSerial = Params.ObjectToNetRefHandleSerial;
+				InitParams.NetRefHandleSerialToObject = Params.NetRefHandleSerialToObject;
+			}
+			else
+			{
+				const bool bDelegatesAreBound = Params.ObjectToNetRefHandleSerial.IsBound() || Params.NetRefHandleSerialToObject.IsBound();
+				check(!bDelegatesAreBound);
+				UE_CLOG(bDelegatesAreBound, LogIris, Error, TEXT("Cannot bind FNetRefHandle mapping delegates when using a shared object reference cache."));
+			}
+
 			ReplicationSystemInternal.GetObjectReferenceCache().Init(InitParams);
 		}
 
@@ -923,8 +937,20 @@ void UReplicationSystem::Init(uint32 InId, const FReplicationSystemParams& Param
 
 	ReplicationBridge = Params.ReplicationBridge;
 
-	Impl = MakePimpl<UE::Net::Private::FReplicationSystemImpl>(this, Params);
-	Impl->Init(Params);
+	FReplicationSystemParams LocalParams = Params;
+
+	if (bIsServer)
+	{
+		InitializeNetRefHandleGenerator(LocalParams);
+	}
+	else
+	{
+		LocalParams.ObjectToNetRefHandleSerial.Unbind();
+		LocalParams.NetRefHandleSerialToObject.Unbind();
+	}
+
+	Impl = MakePimpl<UE::Net::Private::FReplicationSystemImpl>(this, LocalParams);
+	Impl->Init(LocalParams);
 
 	PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UReplicationSystem::PostGarbageCollection);
 }
@@ -1247,6 +1273,45 @@ void UReplicationSystem::PostSeamlessTravelGarbageCollect()
 	UE_LOG(LogIris, Verbose, TEXT("UReplicationSystem::PostSeamlessTravelGarbageCollect IsServer: %d"), IsServer());
 	CollectGarbage();
 	Impl->ReplicationSystemInternal.PostSeamlessTravelGarbageCollect();
+}
+
+void UReplicationSystem::InitializeNetRefHandleGenerator(UReplicationSystem::FReplicationSystemParams& Params)
+{	
+	using namespace UE::Net;
+
+	if (Params.ProxyType != UE::Net::EProxyType::None)
+	{
+		return;
+	}
+
+	const UClass* GeneratorClass = UObjectReplicationBridgeConfig::GetConfig()->GetNetRefHandleGeneratorClass();
+	if (!GeneratorClass)
+	{
+		return;
+	}
+
+	if (!GeneratorClass->IsChildOf<UNetRefHandleGenerator>())
+	{
+		return;
+	}
+
+	NetRefHandleGenerator = NewObject<UNetRefHandleGenerator>(this, GeneratorClass);
+	if (!NetRefHandleGenerator)
+	{
+		UE_LOG(LogIris, Error, TEXT("UReplicationSystem::InitializeNetRefHandleGenerator: Unable to instantiate class %s"), *GeneratorClass->GetName());
+		return;
+	}
+
+	UE_LOG(LogIris, Log, TEXT("UReplicationSystem::InitializeNetRefHandleGenerator: Using generator %s"), *GeneratorClass->GetName());
+
+	UE::Net::FNetRefHandleGeneratorBindParams BindParams;
+	BindParams.ObjectToNetRefHandleSerial = &Params.ObjectToNetRefHandleSerial;
+	BindParams.NetRefHandleSerialToObject = &Params.NetRefHandleSerialToObject;
+
+	UE_CLOG(BindParams.ObjectToNetRefHandleSerial->IsBound(), LogIris, Warning, TEXT("UReplicationSystem::InitializeNetRefHandleGenerator: ObjectToNetRefHandleSerial is already set and will be overwritten."));
+	UE_CLOG(BindParams.NetRefHandleSerialToObject->IsBound(), LogIris, Warning, TEXT("UReplicationSystem::InitializeNetRefHandleGenerator: NetRefHandleSerialToObject is already set and will be overwritten."));
+
+	NetRefHandleGenerator->Bind(BindParams);
 }
 
 void UReplicationSystem::AddConnection(uint32 ConnectionId)

@@ -7669,32 +7669,6 @@ void UNetDriver::CreateReplicationSystem(bool bInitAsClient)
 			Params.InitialNetRefHandleIndex = GInitialNetworkId;
 		}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		if (ProxyType == UE::Net::EProxyType::None)
-		{
-			Params.ObjectToNetRefHandleSerial.BindLambda([](const TObjectPtr<const UObject>& ObjectPtr)
-			{
-				const FRemoteObjectId RemoteObjectId = ObjectPtr.GetRemoteId();
-				const uint64 RemoteObjectIdValue = RemoteObjectId.GetIdNumber();
-
-				// Shift away the reserved bits in FRemoteObjectId so we're just left with the server id and serial number
-				// which will be embedded in the NetRefHandle serial.
-				const uint64 Serial = (RemoteObjectIdValue >> REMOTE_OBJECT_RESERVED_BIT_SIZE);
-
-				return Serial;
-			});
-
-			Params.NetRefHandleSerialToObject.BindLambda([this](const uint64 Serial)
-			{
-				// Shift left to made room for the reserved bits on FRemoteObjectId.
-				const uint64 RemoteObjectIdValue = (Serial << REMOTE_OBJECT_RESERVED_BIT_SIZE);
-				const FRemoteObjectId RemoteObjectId = FRemoteObjectId::CreateFromInt(RemoteObjectIdValue).GetLocalized();
-
-				return TObjectPtr<UObject>(FObjectPtr(RemoteObjectId));
-			});
-		}
-#endif
-
 		SetReplicationSystem(UE::Net::FReplicationSystemFactory::CreateReplicationSystem(Params));
 	}
 	else

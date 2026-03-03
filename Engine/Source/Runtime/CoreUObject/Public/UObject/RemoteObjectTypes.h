@@ -369,7 +369,7 @@ public:
 	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
 	friend struct FUObjectItem;
 	friend class FNetGUIDCache;
-	friend class UNetDriver;
+	friend class URemoteObjectNetRefHandleGenerator;
 private:
 	
 	static bool IsAssetInternal(UObjectBase* InObject, EInternalObjectFlags InInitialFlags);

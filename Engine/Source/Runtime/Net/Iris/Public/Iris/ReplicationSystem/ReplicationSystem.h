@@ -10,6 +10,7 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetObjectGroupHandle.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+#include "Iris/ReplicationSystem/NetRefHandleGenerator.h"
 #include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/NetHandle/NetHandle.h"
@@ -31,6 +32,7 @@ class UNetObjectFilter;
 class UNetObjectPrioritizer;
 class UObjectReplicationBridge;
 class UReplicationSystem;
+class UNetRefHandleGenerator;
 
 struct FNetObjectFilterDefinition;
 
@@ -875,6 +877,8 @@ private:
 
 	void SetPIEInstanceID(int32 InPIEInstanceID) { PIEInstanceID = InPIEInstanceID; }
 
+	void InitializeNetRefHandleGenerator(UReplicationSystem::FReplicationSystemParams& Params);
+
 private:
 
 	void PostGarbageCollection();
@@ -899,6 +903,9 @@ private:
 	uint32 bReplicateTransactionally : 1;
 
 	UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
+
+	UPROPERTY()
+	TObjectPtr<UNetRefHandleGenerator> NetRefHandleGenerator;
 };
 
 namespace UE::Net

@@ -4,8 +4,10 @@
 
 #include "Containers/ContainersFwd.h"
 #include "UObject/ObjectMacros.h"
+#include "Templates/SubclassOf.h"
 
 #include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
+#include "Iris/ReplicationSystem/NetRefHandleGenerator.h"
 
 #include "ObjectReplicationBridgeConfig.generated.h"
 
@@ -153,6 +155,8 @@ public:
 	IRISCORE_API TConstArrayView<FObjectReplicationBridgeTypeStatsConfig> GetTypeStatsConfigs() const;
 	IRISCORE_API TConstArrayView<FObjectReplicationBridgeAsyncLoadingClassConfig> GetAsyncLoadingClassConfigs() const;
 
+	UClass* GetNetRefHandleGeneratorClass() const { return NetRefHandleGeneratorClass; }
+
 	FName GetDefaultSpatialFilterName() const;
 	FName GetRequiredNetDriverChannelClassName() const;
 
@@ -224,6 +228,14 @@ private:
 	/** Classes that must be instantiated otherwise we need to disconnect from the session entirely.  */
 	UPROPERTY(Config)
 	TArray<FName> CriticalActorClasses;
+	
+	/** 
+	 * An optional configuration property defines how a NetRefHandle is generated.
+	 *
+	 * If not set, the NetRefHandle will be generated as an incremental value starting with 1.
+	 */
+	UPROPERTY(Config)
+	TSubclassOf<UNetRefHandleGenerator> NetRefHandleGeneratorClass;
 };
 
 inline FName UObjectReplicationBridgeConfig::GetDefaultSpatialFilterName() const
