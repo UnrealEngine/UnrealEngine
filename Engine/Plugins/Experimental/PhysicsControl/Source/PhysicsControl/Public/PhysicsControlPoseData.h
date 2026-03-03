@@ -35,6 +35,9 @@ struct FPosQuat
 	FVector GetTranslation() const { return Translation; }
 	FQuat GetRotation() const { return Rotation; }
 
+	void SetTranslation(const FVector& T) { Translation = T; }
+	void SetRotation(const FQuat& Q) { Rotation = Q; }
+
 	FTransform ToTransform() const
 	{
 		return FTransform(Rotation, Translation);

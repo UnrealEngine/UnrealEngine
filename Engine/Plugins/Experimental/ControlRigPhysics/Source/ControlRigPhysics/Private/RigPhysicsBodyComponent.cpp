@@ -72,13 +72,13 @@ const FSlateIcon& FRigPhysicsBodyComponent::GetIconForUI() const
 	static const FSlateIcon BodyMultipleDefaultIcon = FSlateIcon(
 		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleDefault");
 	static const FSlateIcon BodyMultipleKinematicIcon = FSlateIcon(
-FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleKinematic");
+		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleKinematic");
 	static const FSlateIcon BodyMultipleSimulatedIcon = FSlateIcon(
 		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleSimulated");
 	static const FSlateIcon BodySingleDefaultIcon = FSlateIcon(
 		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleDefault");
 	static const FSlateIcon BodySingleKinematicIcon = FSlateIcon(
-FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleKinematic");
+		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleKinematic");
 	static const FSlateIcon BodySingleSimulatedIcon = FSlateIcon(
 		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleSimulated");
 
@@ -109,10 +109,11 @@ void FRigPhysicsBodyComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, UR
 
 //======================================================================================================================
 void FRigPhysicsBodyComponent::AutoCalculateCollision(
-	URigHierarchy* InHierarchy, float MinAspectRatio, float MinSize)
+	URigHierarchy* InHierarchy, float MinAspectRatio, float InMinSize)
 {
 	// Start clean
 	Collision = FRigPhysicsCollision();
+	const float MinSize = FMath::Max(InMinSize, UE_KINDA_SMALL_NUMBER);
 
 	TArray<FVector> Points{ FVector::ZeroVector };
 	FVector MidPoint = FVector::ZeroVector;
@@ -135,21 +136,29 @@ void FRigPhysicsBodyComponent::AutoCalculateCollision(
 		FTransform TM = InHierarchy->GetLocalTransform(GetElementKey(), true);
 		if (TM.GetTranslation().SquaredLength() < UE_SMALL_NUMBER)
 		{
-			// We have no children, and are co-located with our parent. Make a single, arbitrarily
-			// sized, shape.
-			float Size = FMath::Max(MinSize, 10.0f);
-			Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, FVector(Size)));
+			// We have no children, and are co-located with our parent. Make a single, minimally
+			// sized, sphere.
+			Collision.Spheres.Add(FRigPhysicsCollisionSphere(TM, 0.5f * MinSize));
 		}
 		else
 		{
 			TM.SetTranslation(TM.GetTranslation() * 0.5);
-			// We're going to make a box that goes along the X axis
-			TM.SetRotation(FQuat::FindBetweenVectors(FVector(1, 0, 0), TM.GetTranslation()));
-			FVector Extents;
-			Extents.X = FMath::Max(MinSize, TM.GetTranslation().Length() * 2.0);
-			Extents.Y = FMath::Max(MinSize, Extents.X * MinAspectRatio);
-			Extents.Z = Extents.Y;
-			Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, Extents));
+			// We're going to make a capsule, and they are defined as extending along the Z axis
+			TM.SetRotation(FQuat::FindBetweenVectors(FVector(0, 0, 1), TM.GetTranslation()));
+
+			float Length = TM.GetTranslation().Length() * 2.0f;
+			const float Radius = 0.5f * FMath::Max(MinSize, Length * MinAspectRatio);
+			Length -= 2.0f * Radius;
+			Length = FMath::Max(0.0f, Length);
+			if (Length > UE_KINDA_SMALL_NUMBER)
+			{
+				Collision.Capsules.Add(FRigPhysicsCollisionCapsule(TM, Radius, Length));
+			}
+			else
+			{
+				Collision.Spheres.Add(FRigPhysicsCollisionSphere(TM, Radius));
+			}
+
 		}
 	}
 	else if (Points.Num() == 2)
@@ -161,23 +170,29 @@ void FRigPhysicsBodyComponent::AutoCalculateCollision(
 		TM.SetRotation(FQuat::FindBetweenVectors(FVector(0, 0, 1), Points[1]));
 
 		float Length = TM.GetTranslation().Length() * 2.0f;
-		float Radius = FMath::Max(MinSize, Length * MinAspectRatio);
+		const float Radius = 0.5f * FMath::Max(MinSize, Length * MinAspectRatio);
 		Length -= 2.0f * Radius;
-		Length = FMath::Max(0.0f, Length);
-		Collision.Capsules.Add(FRigPhysicsCollisionCapsule(TM, Radius, Length));
+		if (Length > UE_KINDA_SMALL_NUMBER)
+		{
+			Collision.Capsules.Add(FRigPhysicsCollisionCapsule(TM, Radius, Length));
+		}
+		else
+		{
+			Collision.Spheres.Add(FRigPhysicsCollisionSphere(TM, Radius));
+		}
 	}
 	else
 	{
 		// We could calculate the ideal orientation of a box by calculating the eigenvectors of the
 		// covariance matrix that represents all the joint positions relative to the centroid.
-		// However, for now just use a box orientated with the current join - it is simpler, and
+		// However, for now just use a box orientated with the current joint - it is simpler, and
 		// also avoids generating "messy" orientations.
 		UE::Geometry::FAxisAlignedBox3d Box;
 		Box.Contain(Points);
 
-		FTransform TM(Box.Center());
+		const FTransform TM(Box.Center());
 		FVector Extents = Box.Extents() * 2.0; // The returned extents are half the extents!
-		double MaxExtent = Extents.GetAbsMax();
+		const double MaxExtent = Extents.GetAbsMax();
 		Extents.X = FMath::Max(MinSize, FMath::Max(Extents.X, MaxExtent * MinAspectRatio));
 		Extents.Y = FMath::Max(MinSize, FMath::Max(Extents.Y, MaxExtent * MinAspectRatio));
 		Extents.Z = FMath::Max(MinSize, FMath::Max(Extents.Z, MaxExtent * MinAspectRatio));

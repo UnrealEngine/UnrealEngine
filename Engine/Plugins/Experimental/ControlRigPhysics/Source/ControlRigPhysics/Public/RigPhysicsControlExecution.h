@@ -147,6 +147,30 @@ struct FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsBaseMutable
 	FPhysicsControlData ControlData;
 };
 
+// Gets the control data for a physics control
+USTRUCT(meta = (DisplayName = "Get Physics Control Data", Varying))
+struct FRigUnit_HierarchyGetControlData : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetControlData()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+		UE_API virtual void Execute() override;
+
+	// The Physics Control component from which to retrieve data
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	// The current control data (strengths etc) 
+	UPROPERTY(meta = (Output))
+	FPhysicsControlData ControlData;
+};
+
 // Sets the Linear Strength of a Physics Control
 USTRUCT(meta = (DisplayName = "Set Physics Control Linear Strength", Varying))
 struct FRigUnit_HierarchySetControlLinearStrength : public FRigUnit_PhysicsBaseMutable
@@ -283,30 +307,6 @@ struct FRigUnit_HierarchySetControlTargetVelocityMultipliers : public FRigUnit_P
 	// it to one to track the targets more closely.
 	UPROPERTY(meta = (Input))
 	float AngularTargetVelocityMultiplier = 1.0f;
-};
-
-// Gets the control data for a physics control
-USTRUCT(meta = (DisplayName = "Get Physics Control Data", Varying))
-struct FRigUnit_HierarchyGetControlData : public FRigUnit_PhysicsBase
-{
-	GENERATED_BODY()
-
-	FRigUnit_HierarchyGetControlData()
-	{
-		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
-		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
-	}
-
-	RIGVM_METHOD()
-	UE_API virtual void Execute() override;
-
-	// The Physics Control component from which to retrieve data
-	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsControlComponentKey;
-
-	// The current control data (strengths etc) 
-	UPROPERTY(meta = (Output))
-	FPhysicsControlData ControlData;
 };
 
 // Sets the multipliers for a physics control

@@ -24,15 +24,22 @@ public:
 	GENERATED_BODY()
 	DECLARE_RIG_COMPONENT_METHODS(FRigPhysicsBodyComponent)
 
+	// Simulation/solver properties that should only be set during the control rig construction
+	// event, before the body is instantiated
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsBodySolverSettings BodySolverSettings;
 
+	// Dynamics properties that should only be set during the control rig construction event, before
+	// the body is instantiated
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsDynamics Dynamics;
 
+	// Collision properties that should only be set during the control rig construction event,
+	// before the body is instantiated
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsCollision Collision;
 
+	// Properties that can and will likely be modified at runtime
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	FPhysicsControlModifierData BodyData;
 
@@ -40,14 +47,20 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	FTransform KinematicTarget;
 
-	// A list of body components with which we should not collide. The solver component can also be included.
+	// A list of body components with which we should not collide. The solver component can also be
+	// included to prevent collisions against its shapes. This is typically/must only be set during
+	// the control rig construction event, before the body is instantiated
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	TArray<FRigComponentKey> NoCollisionBodies;
 
 	// Removes any existing collision, and replaces it with a shape calculated from the joint
-	// positions (if possible). The shape will be a single box.
-	// @param MinAspectRatio the minimum box extent, as a proportion of the maximum box extent.
-	UE_API void AutoCalculateCollision(URigHierarchy* InHierarchy, float MinAspectRatio = 0.25f, float MinSize = 0.0f);
+	// positions (if possible). The shape will be a single box when there are enough joints, but
+	// when there are only a few joints it may be a sphere or capsule, depending on what is most appropriate.
+	//
+	// @param Hierarchy The hierarchy - the joint positions will be used to calculate the shape.
+	// @param MinAspectRatio The minimum box extent, as a proportion of the maximum box extent.
+	// @param MinSize The minimum size (in each dimension) of the created shape.
+	UE_API void AutoCalculateCollision(URigHierarchy* Hierarchy, float MinAspectRatio = 0.25f, float MinSize = 0.0f);
 
 	UE_API virtual void Save(FArchive& Ar) override;
 	UE_API virtual void Load(FArchive& Ar) override;

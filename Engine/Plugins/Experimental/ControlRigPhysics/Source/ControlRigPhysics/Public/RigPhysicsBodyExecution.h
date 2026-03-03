@@ -58,7 +58,7 @@ struct FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
 	FPhysicsControlModifierData BodyData;
 };
 
-// Discards any existing collision data and replaces it with a box based on the joint positions.
+// Discards any existing collision data and replaces it with a shape based on the joint positions.
 // Note that this must be called before the physics solver is instantiated/stepped.
 USTRUCT(meta = (DisplayName = "Calculate Physics Collision", Varying))
 struct FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMutable
@@ -88,6 +88,31 @@ struct FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMut
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float MinSize = 0.0f;
 };
+
+// Sets the body solver settings etc for a physics component body
+USTRUCT(meta = (DisplayName = "Set Physics Body Solver Settings", Varying))
+struct FRigUnit_HierarchySetBodySolverSettings : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetBodySolverSettings()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// Sets the body solver settings of the Physics Body
+	UPROPERTY(meta = (Input))
+	FRigPhysicsBodySolverSettings BodySolverSettings;
+};
+
 
 // Sets the mass etc for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Body Dynamics Properties", Varying))

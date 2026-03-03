@@ -48,15 +48,17 @@ PHYSICSCONTROL_API FBodyInstance* GetBodyInstance(UPrimitiveComponent* Component
  */
 PHYSICSCONTROL_API FName GetPhysicalParentBone(USkeletalMeshComponent* SkeletalComponent, FName BoneName);
 
-inline FVector CalculateAngularVelocity(const FQuat& PrevQ, const FQuat& CurrentQ, float Dt)
+// Calculates the angular velocity that would go from PrevQ to CurrentQ in Dt. Returns zero if Dt is invalid.
+FORCEINLINE FVector CalculateAngularVelocity(const FQuat& PrevQ, const FQuat& CurrentQ, float Dt)
 {
 	const FQuat DeltaQ = (CurrentQ * PrevQ.Inverse()).GetShortestArcWith(FQuat::Identity);
-	return DeltaQ.ToRotationVector() / Dt;
+	return (Dt > UE_SMALL_NUMBER) ? DeltaQ.ToRotationVector() / Dt : FVector::ZeroVector;
 }
 
-inline FVector CalculateLinearVelocity(const FVector& PrevP, const FVector& CurrentP, float Dt)
+// Calculates the linear velocity that would go from PrevP to CurrentP in Dt. Returns zero if Dt is invalid.
+FORCEINLINE FVector CalculateLinearVelocity(const FVector& PrevP, const FVector& CurrentP, float Dt)
 {
-	return (CurrentP - PrevP) / Dt;
+	return (Dt > UE_SMALL_NUMBER) ? (CurrentP - PrevP) / Dt : FVector::ZeroVector;
 }
 
 /**

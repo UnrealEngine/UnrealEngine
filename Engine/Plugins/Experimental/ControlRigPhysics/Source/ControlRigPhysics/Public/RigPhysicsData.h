@@ -32,7 +32,7 @@ struct FRigPhysicsVisualizationSettings
 	GENERATED_BODY()
 
 	// Enable visualization (includes enabling low-level chaos debug draw). Note that this can be
-	// overridden using CVar ControlRig.Physics.VisualizationOveride
+	// overridden using CVar ControlRig.Physics.VisualizationOverride
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bEnableVisualization = true;
 
@@ -65,12 +65,12 @@ struct FRigPhysicsVisualizationSettings
 	bool bShowWorldOverlapBox = false;
 
 	// If visualization is enabled, show active contacts. Note that this can be overridden using
-	// CVar ControlRig.Physics.DrawActiveContactsOveride
+	// CVar ControlRig.Physics.DrawActiveContactsOverride
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bShowActiveContacts = true;
 
 	// If visualization is enabled, show inactive contacts. Note that this can be overridden using
-	// CVar ControlRig.Physics.DrawInactiveContactsOveride
+	// CVar ControlRig.Physics.DrawInactiveContactsOverride
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bShowInactiveContacts = false;
 };

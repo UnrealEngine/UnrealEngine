@@ -287,7 +287,9 @@ struct FPhysicsControlModifierData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::QueryAndPhysics;
 
-	// The space in which kinematic targets should operate
+	// The space in which kinematic targets should operate. Note that some target spaces are more
+	// expensive than others due to the calculations: IgnoreTarget is the cheapest,
+	// OffsetInBoneSpace and OffsetInComponentSpace are cheap, but OffsetInWorldSpace is relatively expensive.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	EPhysicsControlKinematicTargetSpace KinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace;
 

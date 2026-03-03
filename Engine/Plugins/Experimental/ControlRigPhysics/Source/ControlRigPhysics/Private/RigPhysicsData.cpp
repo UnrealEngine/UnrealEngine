@@ -344,9 +344,9 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsDriveData& Data)
 			Data.LinearDriveConstraint.YDrive.Damping = LinearDamping;
 			Data.LinearDriveConstraint.ZDrive.Damping = LinearDamping;
 
-			Data.LinearDriveConstraint.XDrive.MaxForce = MaxTorque;
-			Data.LinearDriveConstraint.YDrive.MaxForce = MaxTorque;
-			Data.LinearDriveConstraint.ZDrive.MaxForce = MaxTorque;
+			Data.LinearDriveConstraint.XDrive.MaxForce = MaxForce;
+			Data.LinearDriveConstraint.YDrive.MaxForce = MaxForce;
+			Data.LinearDriveConstraint.ZDrive.MaxForce = MaxForce;
 
 			Data.AngularDriveConstraint.SlerpDrive.Stiffness = AngularSpring;
 			Data.AngularDriveConstraint.SwingDrive.Stiffness = AngularSpring;

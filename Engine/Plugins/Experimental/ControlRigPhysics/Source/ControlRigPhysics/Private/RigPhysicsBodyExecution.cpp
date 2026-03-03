@@ -31,6 +31,7 @@ FRigUnit_AddPhysicsBody_Execute()
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsBody can only be used during Setup"));
+		return;
 	}
 
 	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
@@ -67,8 +68,8 @@ FRigUnit_HierarchyAutoCalculateCollision_Execute()
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AutoCalculateCollision can only be used during Setup"));
+		return;
 	}
-
 	if (FRigPhysicsBodyComponent* Component = GetBody(ExecuteContext.Hierarchy, PhysicsBodyComponentKey))
 	{
 		Component->AutoCalculateCollision(ExecuteContext.Hierarchy, MinAspectRatio, MinSize);
@@ -76,11 +77,36 @@ FRigUnit_HierarchyAutoCalculateCollision_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetBodySolverSettings_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SetBodySolverSettings can only be used during Setup"));
+		return;
+	}
+	if (FRigPhysicsBodyComponent* Component = GetBody(ExecuteContext.Hierarchy, PhysicsBodyComponentKey))
+	{
+		Component->BodySolverSettings = BodySolverSettings;
+	}
+}
+
+
+//======================================================================================================================
 FRigUnit_HierarchySetDynamics_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (!ExecuteContext.Hierarchy)
 	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SetDynamics can only be used during Setup"));
 		return;
 	}
 	if (FRigPhysicsBodyComponent* Component = GetBody(ExecuteContext.Hierarchy, PhysicsBodyComponentKey))
@@ -97,6 +123,11 @@ FRigUnit_HierarchySetCollision_Execute()
 	{
 		return;
 	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SetCollision can only be used during Setup"));
+		return;
+	}
 	if (FRigPhysicsBodyComponent* Component = GetBody(ExecuteContext.Hierarchy, PhysicsBodyComponentKey))
 	{
 		Component->Collision = Collision;
@@ -109,6 +140,11 @@ FRigUnit_HierarchyDisableCollisionBetween_Execute()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (!ExecuteContext.Hierarchy)
 	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("DisableCollisionBetween can only be used during Setup"));
 		return;
 	}
 	if (FRigPhysicsBodyComponent* Component1 = GetBody(ExecuteContext.Hierarchy, PhysicsBodyComponentKey1))
@@ -244,6 +280,7 @@ FRigUnit_HierarchySetPhysicsBodyMaterial_Execute()
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SetPhysicsBodyMaterial can only be used during Setup"));
+		return;
 	}
 
 	if (FRigPhysicsBodyComponent* Component = GetBody(ExecuteContext.Hierarchy, PhysicsBodyComponentKey))
