@@ -70,8 +70,11 @@ void FMessageLogModule::StartupModule()
 	});
 #endif
 
-	// Bind us so message log output is routed via this module
-	FMessageLog::OnGetLog().BindStatic(&GetLog);
+	if (!IsRunningCommandlet()) // Commandlets can just use FBasicMessageLog from Core
+	{
+		// Bind us so message log output is routed via this module
+		FMessageLog::OnGetLog().BindStatic(&GetLog);
+	}
 }
 
 void FMessageLogModule::ShutdownModule()
@@ -84,7 +87,10 @@ void FMessageLogModule::ShutdownModule()
 	FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
 #endif
 
-	FMessageLog::OnGetLog().Unbind();
+	if (!IsRunningCommandlet()) // Commandlets can just use FBasicMessageLog from Core
+	{
+		FMessageLog::OnGetLog().Unbind();
+	}
 }
 
 TSharedRef<IMessageLogListing> FMessageLogModule::GetLogListing(const FName& LogName)
