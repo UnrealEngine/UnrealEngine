@@ -78,7 +78,8 @@ public:
 		
 	void DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI);
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
-	void SetManipulatorsVisibility(bool bVisible);
+	void SetCharacterManipulatorsVisibility(bool bVisible);
+	void SetTargetManipulatorsVisibility(bool bVisible);
 	void SetManipulatorsScale(float Scale);
 
 	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit);	
@@ -148,5 +149,6 @@ protected:
 	FTransform TargetBodyComponentTransform;
 	FTransform TargetHeadComponentTransform;
 	
-	bool bManipulatorsVisible = true;
+	bool bCharacterManipulatorsVisible = true;
+	bool bTargetManipulatorsVisible = true;
  };

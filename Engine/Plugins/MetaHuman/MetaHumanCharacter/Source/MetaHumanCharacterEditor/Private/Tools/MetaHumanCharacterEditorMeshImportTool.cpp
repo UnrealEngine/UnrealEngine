@@ -283,13 +283,7 @@ bool UMetaHumanCharacterEditorMeshImportToolProperties::CanTrackFace() const
 	{
 		return false;
 	}
-	
-	if (UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>())
-	{
-		const bool bIsViewportOrtho = OwnerTool->MetaHumanCharacter->ViewportSettings.CameraMode == EMetaHumanCharacterProjectionMode::Orthographic;
-		return bIsViewportOrtho;
-	}
-	return false;
+	return true;
 }
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBodyAndHead()
@@ -381,7 +375,9 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 		TargetBodyVertexIndices = UE::MetaHuman::GetMeshVertexIndices(MeshDescription);
 	}
 	
+	ETargetPartsType TargetPartsType = ETargetPartsType::Combined;
 	TArray<FVector3f> TargetHeadVertices;
+	TArray<int32> TargetHeadVertexIndices;
 	if (bUseCharacterParts)
 	{
 		FImportFromTemplateParams ImportHeadParams;
@@ -393,19 +389,38 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 		if (FMeshDescription* MeshDescription = UE::MetaHuman::GetMeshDescription(HeadMeshObjectPtr))
 		{
 			TargetHeadVertices = UE::MetaHuman::GetMeshVertexPositions(MeshDescription);
+			TargetHeadVertexIndices = UE::MetaHuman::GetMeshVertexIndices(MeshDescription);
+		}
+		
+		if (BodyMesh.IsValid() && !HeadMesh.IsValid())
+		{
+			TargetPartsType = ETargetPartsType::BodyOnly;
+		}
+		else if (!BodyMesh.IsValid() && HeadMesh.IsValid())
+		{
+			TargetPartsType = ETargetPartsType::HeadOnly;
+		}
+		else
+		{
+			TargetPartsType = ETargetPartsType::HeadAndBody;
 		}
 	}
 	
 	constexpr bool bEstimateJointsFromMesh = false;
+	TArray<float> StartingHeadModelCoefficients;
+	UMetaHumanCharacterEditorSubsystem::Get()->GetFaceModelCoefficients(MetaHumanCharacter, StartingHeadModelCoefficients);
 		
 	TMap<int32, FVector3f> KeyPointCorrespondences = GetKeyPointCorrespondencesFromCharacter();
 	FConformTargetParams ConformTargetParams{
+		.TargetPartsType = TargetPartsType,
 		.BodyVertices = TargetBodyVertices,
 		.BodyVertexIndices = TargetBodyVertexIndices,
 		.BodyJointRotations = TargetBodyJointRotations,
 		.KeyPointTargets = KeyPointCorrespondences,
 		.bEstimateBodyJointsFromMesh = bEstimateJointsFromMesh,
 		.HeadVertices = TargetHeadVertices,
+		.HeadVertexIndices = TargetHeadVertexIndices,
+		.StartingHeadModelCoefficients = StartingHeadModelCoefficients,
 		.bAutoSolve = bIsAutoSolve,
 		.BodyConformSolveSettings = BodySolveSettings
 	};
@@ -420,26 +435,34 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 		ConformTargetParams.BodyConformSolveSettings.FaceIterations = 0;
 	}
 	
-	if (bIsAutoSolve && ConformTargetParams.BodyConformSolveSettings.PipelineName.IsEmpty())
+	// Set default pipeline names if empty
+	if (bIsAutoSolve)
 	{
-		if (bUseCharacterParts)
+		if (ConformTargetParams.BodyConformSolveSettings.PipelineName.IsEmpty())
 		{
-			if (BodyMesh.IsValid() && HeadMesh.IsValid())
+			if (TargetPartsType == ETargetPartsType::Combined)
 			{
-				ConformTargetParams.BodyConformSolveSettings.PipelineName = "headbodyparts";
+				ConformTargetParams.BodyConformSolveSettings.PipelineName = "combined";
 			}
-			else if (BodyMesh.IsValid() && !HeadMesh.IsValid())
+			else if (TargetPartsType == ETargetPartsType::BodyOnly)
 			{
 				ConformTargetParams.BodyConformSolveSettings.PipelineName = "bodypart";
 			}
-			else if (!BodyMesh.IsValid() && HeadMesh.IsValid())
+			else if (TargetPartsType == ETargetPartsType::HeadAndBody)
 			{
-				ConformTargetParams.BodyConformSolveSettings.PipelineName = "headpart";
+				ConformTargetParams.BodyConformSolveSettings.PipelineName = "combined_body";
 			}
 		}
-		else
+		if (ConformTargetParams.BodyConformSolveSettings.HeadPipelineName.IsEmpty())
 		{
-			ConformTargetParams.BodyConformSolveSettings.PipelineName = "combined";
+			if (TargetPartsType == ETargetPartsType::HeadOnly)
+			{
+				ConformTargetParams.BodyConformSolveSettings.HeadPipelineName = "headpart";
+			}
+			else if (TargetPartsType == ETargetPartsType::HeadAndBody)
+			{
+				ConformTargetParams.BodyConformSolveSettings.HeadPipelineName = "combined_head";
+			}
 		}
 	}
 
@@ -478,7 +501,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	
 	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
 	KeyPointsMechanic3D->Setup(this);
-	KeyPointsMechanic3D->SetManipulatorsVisibility(MeshImportProperties->bShowKeyPoints);
+	KeyPointsMechanic3D->SetCharacterManipulatorsVisibility(MeshImportProperties->bShowMHKeyPoints);
+	KeyPointsMechanic3D->SetTargetManipulatorsVisibility(MeshImportProperties->bShowCustomKeyPoints);
 	KeyPointsMechanic3D->SetManipulatorsScale(MeshImportProperties->KeyPointsScale);
 
 	ContourMechanic = NewObject<UMeshTargetContourMechanic>(this);
@@ -770,9 +794,13 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter);
 		MeshTargetScene->BuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices, MeshImportProperties->bShowBodyModelMesh);	
 	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowKeyPoints))
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMHKeyPoints))
 	{
-		KeyPointsMechanic3D->SetManipulatorsVisibility(MeshImportProperties->bShowKeyPoints);
+		KeyPointsMechanic3D->SetCharacterManipulatorsVisibility(MeshImportProperties->bShowMHKeyPoints);
+	}
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowCustomKeyPoints))
+	{
+		KeyPointsMechanic3D->SetTargetManipulatorsVisibility(MeshImportProperties->bShowCustomKeyPoints);
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMetaHumanAPose))
 	{
@@ -806,17 +834,17 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)
 void UMetaHumanCharacterEditorMeshImportTool::Render(IToolsContextRenderAPI* InRenderAPI)
 {
 	Super::Render(InRenderAPI);
+	if (MeshImportProperties->bShowFacialTracking)
+	{
+		ContourMechanic->Render(InRenderAPI);
+	}
+	
 	if (!MeshImportProperties->bShowKeyPoints)
 	{
 		return;
 	}
 	
 	KeyPointsMechanic3D->Render(InRenderAPI);
-
-	if (MetaHumanCharacter->ViewportSettings.CameraMode == EMetaHumanCharacterProjectionMode::Orthographic)
-	{
-		ContourMechanic->Render(InRenderAPI);
-	}
 
 	if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
 	{

@@ -271,6 +271,7 @@ public:
     TITAN_API int SelectVertex(const State& State, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const;
 
     TITAN_API void SetFacePatchBlendModel(std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> facePatchModel);
+	TITAN_API bool SetFacePatchBlendModelParameters(State& state, const Eigen::VectorXf& parameters) const;
 
 private:
     MetaHumanCreatorBodyAPI();

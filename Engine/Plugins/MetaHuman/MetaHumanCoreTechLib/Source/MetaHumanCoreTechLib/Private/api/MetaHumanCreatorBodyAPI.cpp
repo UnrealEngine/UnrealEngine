@@ -485,6 +485,22 @@ void MetaHumanCreatorBodyAPI::SetFacePatchBlendModel(std::shared_ptr<PatchBlendM
     m->ptr.SetFacePatchBlendModel(facePatchModel);
 }
 
+bool MetaHumanCreatorBodyAPI::SetFacePatchBlendModelParameters(State& state, const Eigen::VectorXf& parameters) const
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		PatchBlendModel<float>::State* pbmState = state.m->ptr->GetFaceState();
+		pbmState->DeserializeFromVector(parameters);
+		m->ptr.EvaluateState(*state.m->ptr);
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to set state parameters: {}", e.what());
+	}
+}
+
 void MetaHumanCreatorBodyAPI::GetVertexInfluenceWeights(const State& State, std::vector<TITAN_NAMESPACE::SparseMatrix<float>>& vertexInfluenceWeights) const
 {
     m->ptr.GetVertexInfluenceWeights(*State.m->ptr, vertexInfluenceWeights);

@@ -46,47 +46,17 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
     {   
 		if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = WeakTaskRunnerPtr.Pin())
 		{
-			if (!InConformTargetParams.BodyVertices.IsEmpty())
-			{
-				ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->ConformTarget(InConformTargetParams);
+			ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->ConformTarget(InConformTargetParams);
 
-				if (ThisTaskRunner->bSuccess)
-				{
-					const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();			
-					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
-					ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
-					
-					FFitToTargetOptions Options;
-					Options.AlignmentOptions = EAlignmentOptions::None;
-					ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
-				}
-			}
-
-			if (!InConformTargetParams.HeadVertices.IsEmpty())
+			if (ThisTaskRunner->bSuccess)
 			{
-				constexpr int32 HeadMeshIndex = 0;
-				constexpr int32 LeftEyeMeshIndex = 3;
-				constexpr int32 RightEyeMeshIndex = 4;
-				constexpr int32 TeethMeshIndex = 1;
+				const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();			
+				ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
+				ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
 				
-				TMap<int32, TArray<FVector3f>> HeadParts;
-				HeadParts.Add(HeadMeshIndex, InConformTargetParams.HeadVertices);
-
-				if (!InConformTargetParams.LeftEyeVertices.IsEmpty())
-				{
-					HeadParts.Add(LeftEyeMeshIndex, InConformTargetParams.LeftEyeVertices);
-				}
-				if (!InConformTargetParams.RightEyeVertices.IsEmpty())
-				{
-					HeadParts.Add(RightEyeMeshIndex, InConformTargetParams.RightEyeVertices);
-				}
-				if (!InConformTargetParams.TeethVertices.IsEmpty())
-				{
-					HeadParts.Add(TeethMeshIndex, InConformTargetParams.TeethVertices);
-				}
-
-				FFitToTargetOptions HeadFitToTargetOptions;
-				ThisTaskRunner->bSuccess &= ThisTaskRunner->FaceState->FitToTarget(HeadParts, HeadFitToTargetOptions);
+				FFitToTargetOptions Options;
+				Options.AlignmentOptions = EAlignmentOptions::None;
+				ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
 			}
 		}
     },

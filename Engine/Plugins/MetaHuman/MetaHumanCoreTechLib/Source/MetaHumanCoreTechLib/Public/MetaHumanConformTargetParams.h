@@ -10,6 +10,15 @@
 
 #include "MetaHumanConformTargetParams.generated.h"
 
+UENUM()
+enum class ETargetPartsType
+{
+	Combined,
+	BodyOnly,
+	HeadOnly,
+	HeadAndBody
+};
+
 /**
 * Struct to contain parameters used to conform to a target
 */
@@ -17,6 +26,9 @@ USTRUCT()
 struct FConformTargetParams
 {
 	GENERATED_BODY();
+	
+	UPROPERTY()
+	ETargetPartsType TargetPartsType = ETargetPartsType::Combined;
 
 	UPROPERTY()
 	TArray<FVector3f> BodyVertices;
@@ -35,6 +47,12 @@ struct FConformTargetParams
 	
 	UPROPERTY()
 	TArray<FVector3f> HeadVertices;
+	
+	UPROPERTY()
+	TArray<int32> HeadVertexIndices;
+	
+	UPROPERTY()
+	TArray<float> StartingHeadModelCoefficients;
 	
 	UPROPERTY()
 	TArray<FVector3f> LeftEyeVertices;

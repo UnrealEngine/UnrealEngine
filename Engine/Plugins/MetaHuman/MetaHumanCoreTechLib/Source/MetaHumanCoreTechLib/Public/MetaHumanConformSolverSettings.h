@@ -13,6 +13,9 @@ struct FBodyConformSolveSettings
 	
 	UPROPERTY(EditAnywhere, Category = "Pipeline Solve")
 	FString PipelineName;
+	
+	UPROPERTY(EditAnywhere, Category = "Pipeline Solve")
+	FString HeadPipelineName;
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
 	bool bSolvePose = true;

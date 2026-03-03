@@ -7141,12 +7141,6 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 		return false;
 	}
 	
-	if (InConformTargetParams.BodyVertices.IsEmpty())
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Input body vertices is empty");
-		return false;
-	}
-	
 	FMetaHumanCharacterEditorMeshImportContext& MeshImportContext = CharacterMeshImportContexts.FindOrAdd(InMetaHumanCharacter);
 	if (!MeshImportContext.MeshImportTaskRunner)
 	{

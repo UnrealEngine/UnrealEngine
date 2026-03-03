@@ -540,14 +540,33 @@ void UMeshTarget3DKeyPointMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 	}
 }
 
-void UMeshTarget3DKeyPointMechanic::SetManipulatorsVisibility(bool bVisible)
+void UMeshTarget3DKeyPointMechanic::SetCharacterManipulatorsVisibility(bool bVisible)
 {
-	bManipulatorsVisible = bVisible;
+	bCharacterManipulatorsVisible = bVisible;
 	
 	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
 	{
-		UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
-		ManipulatorComponent->SetVisibility(bVisible);
+		EHitMeshType HitType = KeyPointData.ManipulatorIDHitType[ManipulatorIndex];
+		if (HitType == EHitMeshType::CharacterBody || HitType == EHitMeshType::CharacterHead)
+		{
+			UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
+			ManipulatorComponent->SetVisibility(bVisible);
+		}
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::SetTargetManipulatorsVisibility(bool bVisible)
+{
+	bTargetManipulatorsVisible = bVisible;
+	
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		EHitMeshType HitType = KeyPointData.ManipulatorIDHitType[ManipulatorIndex];
+		if (HitType == EHitMeshType::TargetBody || HitType == EHitMeshType::TargetHead)
+		{
+			UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
+			ManipulatorComponent->SetVisibility(bVisible);
+		}
 	}
 }
 
@@ -903,8 +922,9 @@ void UMeshTarget3DKeyPointMechanic::CreateManipulator(const FVector& InPosition,
 	ManipulatorComponent->SetupAttachment(ManipulatorsActor->GetRootComponent());
 	ManipulatorComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, ManipulatorMaterial);
 	ManipulatorComponent->RegisterComponent();
-	
-	ManipulatorComponent->SetVisibility(bManipulatorsVisible);
+
+	bool bIsVisible = bInIsCharacter ? bCharacterManipulatorsVisible : bTargetManipulatorsVisible;
+	ManipulatorComponent->SetVisibility(bIsVisible);
 
 	ManipulatorComponents.Add(ManipulatorComponent);
 }

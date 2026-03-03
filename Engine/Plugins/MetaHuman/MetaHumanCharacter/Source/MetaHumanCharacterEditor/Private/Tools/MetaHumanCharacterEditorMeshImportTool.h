@@ -77,7 +77,7 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "Visualization")
 	bool bShowKeyPoints = true;
-
+	
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	FVector MeshOffset = {0.0, 0.0, 0.0};
 
