@@ -863,7 +863,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 							float3 Ro = PathState.Ray.Origin;
 							float3 Rd = PathState.Ray.Direction;
 							float3 TranslatedWorldPos = Ro + Interval.VolumeTMin * Rd;
-							FVolumeShadedResult Result = VolumeGetDensity(TranslatedWorldPos, Interval.VolumeMask, PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA);
+							FVolumeShadedResult Result = VolumeGetDensity(TranslatedWorldPos, TrackingResult.HeterogeneousVolumesIndex, Interval.VolumeMask, PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA);
 
 							// clamp to make sure we never exceed the majorant (should not be the case, but need to avoid any possible numerical issues)
 							float3 SigmaT = min(Result.SigmaT, TrackingResult.SigmaBar);

@@ -33,6 +33,7 @@ RENDERER_API FRHIRayTracingShader* GetGPULightmassDefaultHiddenHitShader(const F
 
 void PreparePathTracingRTPSO();
 void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, TArrayView<FViewInfo> Views);
+void PreparePathTracingHeterogeneousVolumes(FRDGBuilder& GraphBuilder, FScene* Scene, const TArrayView<FViewInfo>& Views);
 
 namespace PathTracing
 {

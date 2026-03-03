@@ -35,14 +35,17 @@ class FHeterogeneousVolumesBakeMaterialCS : public FMeshMaterialShader
 
 		// Sample data
 		SHADER_PARAMETER(int, bJitter)
+		SHADER_PARAMETER(int, bEvaluateAlbedo)
+		SHADER_PARAMETER(int, bEvaluateEmission)
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 
 		// Dispatch data
 		SHADER_PARAMETER(FIntVector, GroupCount)
 
 		// Output
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWExtinctionTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWEmissionTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWAlbedoTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float3>, RWExtinctionTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float3>, RWEmissionTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float3>, RWAlbedoTexture)
 		//SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<Volumes::FDebugOutput>, RWDebugOutputBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -108,14 +111,19 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
+	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
 	const FBoxSphereBounds LocalBoxSphereBounds,
+	// Sample data
+	bool bJitter,
+	bool bLooseBounds,
+	bool bEvaluateAlbedo,
+	bool bEvaluateEmission,
 	// Volume data
 	FIntVector VolumeResolution,
 	// Output
-	FRDGTextureRef& HeterogeneousVolumeExtinctionTexture,
-	FRDGTextureRef& HeterogeneousVolumeEmissionTexture,
-	FRDGTextureRef& HeterogeneousVolumeAlbedoTexture
+	FRDGTextureRef HeterogeneousVolumeExtinctionTexture,
+	FRDGTextureRef HeterogeneousVolumeEmissionTexture,
+	FRDGTextureRef HeterogeneousVolumeAlbedoTexture
 )
 {
 	const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialRenderProxy);
@@ -158,7 +166,11 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 		PassParameters->VolumeResolution = VolumeResolution;
 
 		// Sample data
-		PassParameters->bJitter = HeterogeneousVolumes::ShouldJitter();
+		PassParameters->bJitter = bJitter;
+		FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
+		PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+		PassParameters->bEvaluateAlbedo = bEvaluateAlbedo;
+		PassParameters->bEvaluateEmission = bEvaluateEmission;
 
 		// Dispatch data
 		PassParameters->GroupCount = GroupCount;
@@ -167,6 +179,103 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 		PassParameters->RWEmissionTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeEmissionTexture);
 		PassParameters->RWAlbedoTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeAlbedoTexture);
 		//PassParameters->RWDebugOutputBuffer = GraphBuilder.CreateUAV(DebugOutputBuffer);
+	}
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("HeterogeneousVolumesBakedMaterialCS"),
+		PassParameters,
+		ERDGPassFlags::Compute,
+		[PassParameters, Scene, &View, MaterialRenderProxy, &Material, GroupCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		{
+			FHeterogeneousVolumesBakeMaterialCS::FPermutationDomain PermutationVector;
+			TShaderRef<FHeterogeneousVolumesBakeMaterialCS> ComputeShader = Material.GetShader<FHeterogeneousVolumesBakeMaterialCS>(&FLocalVertexFactory::StaticType, PermutationVector, false);
+
+			if (!ComputeShader.IsNull())
+			{
+				FMeshDrawShaderBindings ShaderBindings;
+				UE::MeshPassUtils::SetupComputeBindings(ComputeShader, Scene, Scene->GetFeatureLevel(), nullptr, *MaterialRenderProxy, Material, ShaderBindings);
+
+				UE::MeshPassUtils::Dispatch(RHICmdList, ComputeShader, ShaderBindings, *PassParameters, GroupCount);
+			}
+		}
+	);
+}
+
+void ComputeHeterogeneousVolumeBakeMaterial(
+	FRDGBuilder& GraphBuilder,
+	// Scene data
+	const FScene* Scene,
+	const FViewInfo& View,
+	// Object data
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
+	const FBoxSphereBounds LocalBoxSphereBounds,
+	// Sample data
+	bool bJitter,
+	bool bLooseBounds,
+	bool bEvaluateAlbedo,
+	bool bEvaluateEmission,
+	// Volume data
+	FIntVector VolumeResolution,
+	// Output
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeExtinctionTexture,
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeEmissionTexture,
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeAlbedoTexture
+)
+{
+	const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialRenderProxy);
+	check(Material.GetMaterialDomain() == MD_Volume);
+
+	// FMath::DivideAndRoundUp() is not compatible with FIntVector?
+	FIntVector GroupSize = FIntVector(FHeterogeneousVolumesBakeMaterialCS::GetThreadGroupSize3D());
+	FIntVector GroupCount = (VolumeResolution + GroupSize - FIntVector(1)) / FHeterogeneousVolumesBakeMaterialCS::GetThreadGroupSize3D();
+
+#if 0
+	FRDGBufferRef DebugOutputBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(Volumes::FDebugOutput), GetVoxelCount(VolumeResolution)),
+		TEXT("HeterogeneousVolumes.DebugOutputBuffer"));
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DebugOutputBuffer), 0);
+#endif
+
+	FHeterogeneousVolumesBakeMaterialCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FHeterogeneousVolumesBakeMaterialCS::FParameters>();
+	{
+		// Scene data
+		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+		PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
+
+		// Object data
+		// TODO: Convert to relative-local space
+		//FVector3f ViewOriginHigh = FDFVector3(View.ViewMatrices.GetViewOrigin()).High;
+		//FMatrix44f RelativeLocalToWorld = FDFMatrix::MakeToRelativeWorldMatrix(ViewOriginHigh, HeterogeneousVolumeInterface->GetLocalToWorld()).M;
+		FMatrix InstanceToLocal = HeterogeneousVolumeInterface->GetInstanceToLocal();
+		FMatrix LocalToWorld = HeterogeneousVolumeInterface->GetLocalToWorld();
+		PassParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
+		PassParameters->WorldToLocal = PassParameters->LocalToWorld.Inverse();
+
+		FMatrix LocalToInstance = InstanceToLocal.Inverse();
+		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
+		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
+		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
+
+		// Volume data
+		PassParameters->VolumeResolution = VolumeResolution;
+
+		// Sample data
+		PassParameters->bJitter = bJitter;
+		FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
+		PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+		PassParameters->bEvaluateAlbedo = bEvaluateAlbedo;
+		PassParameters->bEvaluateEmission = bEvaluateEmission;
+
+		// Dispatch data
+		PassParameters->GroupCount = GroupCount;
+
+		PassParameters->RWExtinctionTexture = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(HeterogeneousVolumeExtinctionTexture));
+		PassParameters->RWEmissionTexture = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(HeterogeneousVolumeEmissionTexture));
+		PassParameters->RWAlbedoTexture = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(HeterogeneousVolumeAlbedoTexture));
 	}
 
 	GraphBuilder.AddPass(

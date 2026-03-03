@@ -539,7 +539,6 @@ void DownsampleMajorantVoxelGridCS(
 	if (LinearThreadIndex == 0)
 	{
 		FMajorantData MajorantData;
-		MajorantData.Minorant = 0;
 		MajorantData.Majorant = GSMajorant[0];
 		SetMajorantData(RWOutputBuffer[LinearOuputIndex], MajorantData);
 	}

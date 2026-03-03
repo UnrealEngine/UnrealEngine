@@ -518,6 +518,16 @@ TAutoConsoleVariable<bool> CVarPathTracingHeterogeneousVolumesRebuildEveryFrame(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<int32> CVarPathTracingHeterogeneousVolumesPipeline(
+	TEXT("r.PathTracing.HeterogeneousVolumes.Pipeline"),
+	0,
+	TEXT("Determines which pipeline to invoke when rendering Heterogeneous Volumes. The first method resamples the volume into a global voxel buffer. The second method isolates each volume, and invokes an individual callable shader to perform rendering options.\n")
+	TEXT("0: Global voxel buffers (default)\n")
+	TEXT("1: Callable shading\n")
+	TEXT("Requires r.PathTracing.Experimental=true to modify.\n"),
+	ECVF_RenderThreadSafe
+);
+
 TAutoConsoleVariable<bool> CVarPathTracingCameraMediumTracking(
 	TEXT("r.PathTracing.CameraMediumTracking"),
 	true,
@@ -806,6 +816,9 @@ struct FPathTracingState
 	// Volume acceleration structures
 	FAdaptiveOrthoGridParameterCache AdaptiveOrthoGridParameterCache;
 	FAdaptiveFrustumGridParameterCache AdaptiveFrustumGridParameterCache;
+
+	TMap<FHeterogeneousVolumesPrimitiveInstanceKey, TRefCountPtr<IPooledRenderTarget> > HeterogeneousVolumesPersistentMajorantRT;
+	TArray<FPathTracingHeterogeneousVolumesCallableInfo> HeterogeneousVolumesCallableInfo;
 
 	// Texture holding onto the precomputed atmosphere data
 	TRefCountPtr<IPooledRenderTarget> AtmosphereOpticalDepthLUT;
@@ -1261,7 +1274,8 @@ class FPathTracingRG : public FGlobalShader
 	class FSubstrateComplexSpecialMaterial : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SUBSTRATE_SPECIAL_COMPLEX_MATERIAL");
 	class FUseSER : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SER");
 	class FNeedTMinWorkaround : SHADER_PERMUTATION_BOOL("NEED_TMIN_WORKAROUND");
-	using FPermutationDomain = TShaderPermutationDomain<FKernelType, FAdaptiveSampling, FCloudShader, FSubstrateComplexSpecialMaterial, FUseSER, FNeedTMinWorkaround>;
+	class FHeterogeneousVolumesPipeline : SHADER_PERMUTATION_INT("PATH_TRACER_HETEROGENEOUS_VOLUMES_PIPELINE", 2);
+	using FPermutationDomain = TShaderPermutationDomain<FKernelType, FAdaptiveSampling, FCloudShader, FSubstrateComplexSpecialMaterial, FUseSER, FNeedTMinWorkaround, FHeterogeneousVolumesPipeline>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1271,6 +1285,11 @@ class FPathTracingRG : public FGlobalShader
 		{
 			// default case: experimental features and rarely used modes are not compiled
 			if (PermutationVector.Get<FAdaptiveSampling>())
+			{
+				return false;
+			}
+
+			if (PermutationVector.Get<FHeterogeneousVolumesPipeline>())
 			{
 				return false;
 			}
@@ -1370,6 +1389,16 @@ class FPathTracingRG : public FGlobalShader
 		// Heterogeneous volumes adaptive voxel grid
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FOrthoVoxelGridUniformBufferParameters, OrthoGridUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFrustumVoxelGridUniformBufferParameters, FrustumGridUniformBuffer)
+		// NOTE: Remove in separate submission
+		//SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FPreshadingUniformBufferParameters, PreshadingUniformBuffer)
+
+        // Heterogeneous volumes callable interface
+		SHADER_PARAMETER(int32, HeterogeneousVolumesNum)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdIntersect)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdGetDensityBounds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdGetDensity)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdSampleDistance)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdGetTransmittance)
 
 		// scene decals
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
@@ -1798,6 +1827,108 @@ private:
 };
 IMPLEMENT_SHADER_TYPE(, FPathTracingVolumetricCloudMaterial, TEXT("/Engine/Private/PathTracing/PathTracingVolumetricCloudMaterialShader.usf"), TEXT("PathTracingVolumetricCloudMaterialShader"), SF_RayCallable);
 
+enum class ECallableType
+{
+	Intersect,
+	GetDensityBounds,
+	GetDensity,
+	SampleDistance,
+	GetTransmittance
+};
+
+template <enum ECallableType>
+class FPathTracingHeterogeneousVolumesMaterial : public FGlobalShader
+//class FPathTracingHeterogeneousVolumesMaterial : public FMaterialShader
+{
+	//DECLARE_SHADER_TYPE(FPathTracingHeterogeneousVolumesMaterial, Material);
+	DECLARE_GLOBAL_SHADER(FPathTracingHeterogeneousVolumesMaterial)
+public:
+	FPathTracingHeterogeneousVolumesMaterial() = default;
+
+	FPathTracingHeterogeneousVolumesMaterial(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		//: FMaterialShader(Initializer)
+		: FGlobalShader(Initializer)
+	{
+		PreshadingUniformBuffer.Bind(Initializer.ParameterMap, TEXT("PreshadingUniformBuffer"));
+	}
+
+	//static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
+			ShouldCompileRayTracingCallableShadersForProject(Parameters.Platform)
+			//Parameters.MaterialParameters.bIsUsedWithHeterogeneousVolumes &&
+			//Parameters.MaterialParameters.MaterialDomain == MD_Volume
+			;
+	}
+
+	//static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		//FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		//check(Parameters.MaterialParameters.MaterialDomain == MD_Volume);
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+
+	static bool ValidateCompiledResult(EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutError)
+	{
+		if (ParameterMap.ContainsParameterAllocation(FSceneTextureUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
+		{
+			OutError.Add(TEXT("Ray tracing callable shaders cannot read from the SceneTexturesStruct."));
+			return false;
+		}
+
+		for (const auto& It : ParameterMap.GetParameterMap())
+		{
+			const FParameterAllocation& ParamAllocation = It.Value;
+			if (ParamAllocation.Type != EShaderParameterType::UniformBuffer
+				&& ParamAllocation.Type != EShaderParameterType::LooseData)
+			{
+				OutError.Add(FString::Printf(TEXT("Invalid ray tracing shader parameter '%s'. Only uniform buffers and loose data parameters are supported."), *(It.Key)));
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
+	{
+		// TODO: This isn't the payload we use, but the logic in RayTracingMaterialHitShaders.cpp needs to assume a consistent payload ID for all callable shaders
+		// The simplest solution is probably to remove FDecalShaderPayload and use the PT payload everywhere
+		return ERayTracingPayloadType::Decals;
+	}
+
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
+
+	void GetShaderBindings(
+		const FViewInfo& View,
+		const TUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBufferParameters,
+		FMeshDrawSingleShaderBindings& ShaderBindings) const
+	{
+		//FMaterialShader::GetShaderBindings(Scene, FeatureLevel, MaterialRenderProxy, Material, ShaderBindings);
+
+		ShaderBindings.Add(GetUniformBufferParameter<FViewUniformShaderParameters>(), View.ViewUniformBuffer);
+		ShaderBindings.Add(GetUniformBufferParameter<FPreshadingUniformBufferParameters>(), PreshadingUniformBufferParameters);
+	}
+
+private:
+	LAYOUT_FIELD(FShaderUniformBufferParameter, PreshadingUniformBuffer);
+};
+
+using FPathTracingHeterogeneousVolumesIntersectCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::Intersect>;
+using FPathTracingHeterogeneousVolumesGetDensityBoundsCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::GetDensityBounds>;
+using FPathTracingHeterogeneousVolumesGetDensityCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::GetDensity>;
+using FPathTracingHeterogeneousVolumesSampleDistanceCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::SampleDistance>;
+using FPathTracingHeterogeneousVolumesGetTransmittanceCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::GetTransmittance>;
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesIntersectCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesIntersectCS"), SF_RayCallable);
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesGetDensityBoundsCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesGetDensityBoundsCS"), SF_RayCallable);
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesGetDensityCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesGetDensityCS"), SF_RayCallable);
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesSampleDistanceCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesSampleDistanceCS"), SF_RayCallable);
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesGetTransmittanceCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesGetTransmittanceCS"), SF_RayCallable);
 
 class FPathTracingVolumetricCloudMaterialVisualize : public FGlobalShader
 {
@@ -2013,6 +2144,258 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 	}
 }
 
+template <class CallableShaderType>
+void BindCallableShader(
+	FScene* Scene,
+	const FViewInfo& View,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	const FMaterial* MaterialResource,
+	const FMaterialShaderMap* MaterialShaderMap,
+	TUniformBufferRef<FPreshadingUniformBufferParameters> PreshadingUniformBuffer,
+	int32& CallableShaderIndex
+)
+{
+	//auto CallableShader = MaterialShaderMap->GetShader<CallableShaderType>();
+	auto CallableShader = GetGlobalShaderMap(Scene->GetFeatureLevel())->GetShader<CallableShaderType>();
+	if (!CallableShader.IsValid())
+	{
+		return;
+	}
+
+	CallableShaderIndex = Scene->RayTracingSBT.NumCallableShaderSlots++;
+
+	FRayTracingShaderCommand& Command = Scene->RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
+	Command.SetShader(CallableShader);
+	Command.SlotInScene = CallableShaderIndex;
+
+	// Bind resource to shader
+	FMeshDrawSingleShaderBindings SingleShaderBindings = Command.ShaderBindings.GetSingleShaderBindings(SF_RayCallable);
+	CallableShader->GetShaderBindings(View, PreshadingUniformBuffer, SingleShaderBindings);
+}
+
+void PreparePathTracingHeterogeneousVolumeMaterial(
+	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
+	const FViewInfo& View,
+	FVolumetricMeshBatch& VolumetricMeshBatch,
+	int32 VolumeInstanceIndex,
+	const FPreshadingUniformBufferParameters& PreshadingUniformBufferParameters,
+	FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo
+)
+{
+	check(View.ViewState);
+
+	if (!ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
+	{
+		return;
+	}
+
+	if (!ShouldRenderHeterogeneousVolumes(Scene))
+	{
+		return;
+	}
+
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy = VolumetricMeshBatch.Proxy;
+	if (!PrimitiveSceneProxy->IsHeterogeneousVolume())
+	{
+		return;
+	}
+
+	const FMaterialRenderProxy* MaterialRenderProxy = VolumetricMeshBatch.Mesh->MaterialRenderProxy;
+	if (MaterialRenderProxy == nullptr)
+	{
+		return;
+	}
+
+	const FMaterial* MaterialResource = &MaterialRenderProxy->GetMaterialWithFallback(Scene->GetFeatureLevel(), MaterialRenderProxy);
+	if (MaterialResource->GetMaterialDomain() != MD_Volume)
+	{
+		return;
+	}
+
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface = (IHeterogeneousVolumeInterface*)VolumetricMeshBatch.Mesh->Elements[VolumeInstanceIndex].UserData;
+	if (HeterogeneousVolumeInterface == nullptr)
+	{
+		return;
+	}
+
+	// Add preshading uniform buffer resource to SBT
+	TUniformBufferRef<FPreshadingUniformBufferParameters> PreshadingUniformBuffer = CreateUniformBufferImmediate(PreshadingUniformBufferParameters, EUniformBufferUsage::UniformBuffer_SingleFrame);
+	Scene->RayTracingSBT.TransientUniformBuffers.Add(PreshadingUniformBuffer);
+
+	const FMaterialShaderMap* MaterialShaderMap = MaterialResource->GetRenderingThreadShaderMap();
+	BindCallableShader<FPathTracingHeterogeneousVolumesIntersectCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.IntersectShaderId
+	);
+
+	BindCallableShader<FPathTracingHeterogeneousVolumesGetDensityBoundsCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.GetDensityBoundsShaderId
+	);
+
+	BindCallableShader<FPathTracingHeterogeneousVolumesGetDensityCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.GetDensityShaderId
+	);
+
+	BindCallableShader<FPathTracingHeterogeneousVolumesSampleDistanceCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.SampleDistanceShaderId
+	);
+
+	BindCallableShader<FPathTracingHeterogeneousVolumesGetTransmittanceCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.GetTransmittanceShaderId
+	);
+
+	// TODO: check that callable shader id index corresponds to volume id
+}
+
+enum class EPathTracingHeterogeneousVolumesPipeline
+{
+	Megavoxel,
+	Callable
+};
+
+EPathTracingHeterogeneousVolumesPipeline GetPathTracingHeterogeneousVolumesPipeline()
+{
+	EPathTracingHeterogeneousVolumesPipeline Pipeline = EPathTracingHeterogeneousVolumesPipeline::Megavoxel;
+
+	const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
+	if (bUseExperimental &&
+		CVarPathTracingHeterogeneousVolumesPipeline.GetValueOnRenderThread() == 1)
+	{
+		Pipeline = EPathTracingHeterogeneousVolumesPipeline::Callable;
+	}
+	return Pipeline;
+}
+
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesMajorantFlush(
+	TEXT("r.HeterogeneousVolumes.Majorant.Flush"),
+	0,
+	TEXT("Flushes the majorant cache (Default = 0)"),
+	ECVF_RenderThreadSafe
+);
+
+void PreparePathTracingHeterogeneousVolumes(
+	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
+	const TArrayView<FViewInfo>& Views
+)
+{
+	if (!ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
+	{
+		return;
+	}
+
+	if (GetPathTracingHeterogeneousVolumesPipeline() == EPathTracingHeterogeneousVolumesPipeline::Megavoxel)
+	{
+		return;
+	}
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		FViewInfo& View = Views[ViewIndex];
+		if (View.ViewState == nullptr)
+		{
+			continue;
+		}
+
+		FPathTracingState* PathTracingState = GetPathTracingStateFromView(View);
+
+		// Empty shader ids
+		PathTracingState->HeterogeneousVolumesCallableInfo.Empty();
+
+		if (CVarHeterogeneousVolumesMajorantFlush.GetValueOnAnyThread())
+		{
+			PathTracingState->HeterogeneousVolumesPersistentMajorantRT.Empty();
+		}
+
+		if (ShouldRenderHeterogeneousVolumesForView(View))
+		{
+			int32 VolumeId = 0;
+			for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.HeterogeneousVolumesMeshBatches.Num(); ++MeshBatchIndex)
+			{
+				FVolumetricMeshBatch VolumetricMeshBatch = View.HeterogeneousVolumesMeshBatches[MeshBatchIndex];
+				const FMeshBatch* Mesh = VolumetricMeshBatch.Mesh;
+				const FPrimitiveSceneProxy* PrimitiveSceneProxy = VolumetricMeshBatch.Proxy;
+				const FMaterialRenderProxy* MaterialRenderProxy = Mesh->MaterialRenderProxy;
+				if (!ShouldRenderMeshBatchWithHeterogeneousVolumes(Mesh, PrimitiveSceneProxy, View.GetFeatureLevel()))
+				{
+					continue;
+				}
+
+				for (int32 VolumeInstanceIndex = 0; VolumeInstanceIndex < Mesh->Elements.Num(); ++VolumeInstanceIndex)
+				{
+					const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface = (IHeterogeneousVolumeInterface*)Mesh->Elements[VolumeInstanceIndex].UserData;
+					//check(HeterogeneousVolumeInterface != nullptr);
+					if (HeterogeneousVolumeInterface == nullptr)
+					{
+						continue;
+					}
+
+					FHeterogeneousVolumesPrimitiveInstanceKey Key;
+					Key.PersistentPrimitiveIndex = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex().Index;
+					Key.InstanceIndex = VolumeInstanceIndex;
+
+					TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT = PathTracingState->HeterogeneousVolumesPersistentMajorantRT.FindOrAdd(Key);
+					FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo = PathTracingState->HeterogeneousVolumesCallableInfo.AddDefaulted_GetRef();
+
+					FPreshadingUniformBufferParameters PreshadingUniformBufferParameters;
+					BuildPreshadingGrid(GraphBuilder, Scene, View, HeterogeneousVolumeInterface, MaterialRenderProxy,
+						PersistentMajorantRT,
+						CallableInfo,
+						PreshadingUniformBufferParameters);
+					PreparePathTracingHeterogeneousVolumeMaterial(
+						GraphBuilder,
+						Scene,
+						View,
+						VolumetricMeshBatch,
+						VolumeInstanceIndex,
+						PreshadingUniformBufferParameters,
+						CallableInfo);
+				}
+			}
+		}
+
+		// Initialize shader ids if there are no volumes..
+		if (PathTracingState->HeterogeneousVolumesCallableInfo.IsEmpty())
+		{
+			FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo = PathTracingState->HeterogeneousVolumesCallableInfo.AddDefaulted_GetRef();
+			CallableInfo.IntersectShaderId = -1;
+			CallableInfo.GetDensityBoundsShaderId = -1;
+			CallableInfo.GetDensityShaderId = -1;
+			CallableInfo.SampleDistanceShaderId = -1;
+			CallableInfo.GetTransmittanceShaderId = -1;
+		}
+	}
+}
 
 class FPathTracingBuildAdaptiveErrorTextureCS : public FGlobalShader
 {
@@ -3296,6 +3679,7 @@ static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FVie
 	Out.Set<FPathTracingRG::FSubstrateComplexSpecialMaterial>(bHasComplexSpecialRenderPath);
 	Out.Set<FPathTracingRG::FUseSER>(bUseSER);
 	Out.Set<FPathTracingRG::FNeedTMinWorkaround>(GPUNeedsTMinWorkaround());
+	Out.Set<FPathTracingRG::FHeterogeneousVolumesPipeline>(static_cast<int32>(GetPathTracingHeterogeneousVolumesPipeline()));
 	return Out;
 }
 
@@ -3502,6 +3886,21 @@ DECLARE_GPU_STAT_NAMED(PathTracingPost, TEXT("Path Tracing Post"));
 #if WITH_MGPU
 DECLARE_GPU_STAT_NAMED(PathTracingCopy, TEXT("Path Tracing Copy"));
 #endif
+
+TAutoConsoleVariable<int32> CVarPathTracingVolumeIndex(
+	TEXT("r.PathTracing.VolumeIndex"),
+	0,
+	TEXT("Heterogeneous volume index for rendering"),
+	ECVF_RenderThreadSafe
+);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FHeterogeneousVolumesCallableShadersParameters, )
+	RDG_BUFFER_ACCESS(IntersectShaderIds, ERHIAccess::CopyDest)
+	RDG_BUFFER_ACCESS(GetDensityBoundsShaderIds, ERHIAccess::CopyDest)
+	RDG_BUFFER_ACCESS(GetDensityShaderIds, ERHIAccess::CopyDest)
+	RDG_BUFFER_ACCESS(SampleDistanceShaderIds, ERHIAccess::CopyDest)
+	RDG_BUFFER_ACCESS(GetTransmittanceShaderIds, ERHIAccess::CopyDest)
+END_SHADER_PARAMETER_STRUCT()
 
 void FDeferredShadingSceneRenderer::RenderPathTracing(
 	FRDGBuilder& GraphBuilder,
@@ -3930,7 +4329,119 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	// Declare heterogeneous volume buffers
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> OrthoGridUniformBuffer;
 	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> FrustumGridUniformBuffer;
+	// NOTE: Remove in separate submission
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters> PreshadingUniformBuffer = nullptr;
 	bool bCreateVolumeGrids = false;
+
+	// Upload heterogeneous volume callable interface
+	bool bCallableShaderHeterogeneousVolumesPipeline = GetPathTracingHeterogeneousVolumesPipeline() == EPathTracingHeterogeneousVolumesPipeline::Callable;
+	int32 ElementCount = bCallableShaderHeterogeneousVolumesPipeline ? FMath::Max(PathTracingState->HeterogeneousVolumesCallableInfo.Num(), 1) : 1;
+	FRDGBufferDesc ShaderIdsDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(int32), ElementCount);
+	FRDGBufferRef IntersectShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("IntersectShaderId"));
+	FRDGBufferRef GetDensityBoundsShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("GetDensityBoundsShaderId"));
+	FRDGBufferRef GetDensityShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("GetDensityShaderId"));
+	FRDGBufferRef SampleDistanceShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("SampleDistanceShaderId"));
+	FRDGBufferRef GetTransmittanceShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("GetTransmittanceShaderId"));
+	if (bCallableShaderHeterogeneousVolumesPipeline)
+	{
+		FHeterogeneousVolumesCallableShadersParameters* HeterogeneousVolumesCallableShadersParameters = GraphBuilder.AllocParameters<FHeterogeneousVolumesCallableShadersParameters>();
+		{
+			HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds = IntersectShaderIdsBuffer;
+			HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds = GetDensityBoundsShaderIdsBuffer;
+			HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds = GetDensityShaderIdsBuffer;
+			HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds = SampleDistanceShaderIdsBuffer;
+			HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds = GetTransmittanceShaderIdsBuffer;
+		}
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("UploadShaderIds"),
+			HeterogeneousVolumesCallableShadersParameters,
+			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
+			[
+				ShaderIdsDesc,
+				HeterogeneousVolumesCallableShadersParameters,
+				PathTracingState
+			](FRHICommandList& RHICmdList)
+			{
+				int32 SizeInBytes = ShaderIdsDesc.NumElements * ShaderIdsDesc.BytesPerElement;
+
+				// Intersect
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> IntersectShaderIds;
+					IntersectShaderIds.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						IntersectShaderIds.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].IntersectShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, IntersectShaderIds.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds->GetRHI());
+				}
+
+				// GetDensityBounds
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> GetDensityBoundsShaderId;
+					GetDensityBoundsShaderId.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						GetDensityBoundsShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetDensityBoundsShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, GetDensityBoundsShaderId.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds->GetRHI());
+				}
+
+				// GetDensity
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> GetDensityShaderId;
+					GetDensityShaderId.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						GetDensityShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetDensityShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, GetDensityShaderId.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds->GetRHI());
+				}
+
+				// SampleDistance
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> SampleDistanceShaderId;
+					SampleDistanceShaderId.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						SampleDistanceShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].SampleDistanceShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, SampleDistanceShaderId.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds->GetRHI());
+				}
+
+				//  GetTransmittance
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> GetTransmittanceShaderId;
+					GetTransmittanceShaderId.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						GetTransmittanceShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetTransmittanceShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, GetTransmittanceShaderId.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds->GetRHI());
+				}
+			}
+		);
+	}
 
 	// Prepare radiance buffer (will be shared with display pass)
 	FRDGTexture* RadianceTexture = nullptr;
@@ -4036,13 +4547,18 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		if (bNeedsMoreRays)
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Path Tracing Compute (%d x %d)", DispatchResX, DispatchResY);
+			// Combined interface
 			const bool bForceRebuild = CVarPathTracingHeterogeneousVolumesRebuildEveryFrame.GetValueOnRenderThread();
 			bCreateVolumeGrids = bForceRebuild ||
 				!PathTracingState->AdaptiveFrustumGridParameterCache.TopLevelGridBuffer ||
 				!PathTracingState->AdaptiveOrthoGridParameterCache.TopLevelGridBuffer;
 			if (bCreateVolumeGrids)
 			{
+				bool bMegavoxelPipeline = GetPathTracingHeterogeneousVolumesPipeline() == EPathTracingHeterogeneousVolumesPipeline::Megavoxel;
+
 				FVoxelGridBuildOptions BuildOptions;
+				BuildOptions.bBuildFrustumGrid &= bMegavoxelPipeline;
+				BuildOptions.bBuildOrthoGrid &= bMegavoxelPipeline;
 				BuildOrthoVoxelGrid(GraphBuilder, Scene, Views, VisibleLightInfos, BuildOptions, OrthoGridUniformBuffer);
 				BuildFrustumVoxelGrid(GraphBuilder, Scene, Views[0], BuildOptions, FrustumGridUniformBuffer);
 			}
@@ -4057,6 +4573,45 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					PathTracingState->AdaptiveFrustumGridParameterCache,
 					FrustumGridUniformBuffer
 				);
+			}
+
+			// Preshading interface
+			// NOTE: Removing in separate submission
+			if (false)
+			{
+				RDG_EVENT_SCOPE(GraphBuilder, "Heterogeneous Volumes: Preshading Pipeline");
+
+				TArray<const IHeterogeneousVolumeInterface*> HeterogeneousVolumeInterfaces;
+				TArray<const FMaterialRenderProxy*> MaterialRenderProxies;
+				CollectRenderableHeterogeneousVolumes(
+					GraphBuilder,
+					Scene,
+					View,
+					HeterogeneousVolumeInterfaces,
+					MaterialRenderProxies
+				);
+
+				if (!HeterogeneousVolumeInterfaces.IsEmpty())
+				{
+					FHeterogeneousVolumesPrimitiveInstanceKey Key;
+					Key.PersistentPrimitiveIndex = 0;
+					Key.InstanceIndex = 0;
+
+					TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT = PathTracingState->HeterogeneousVolumesPersistentMajorantRT.FindOrAdd(Key);
+					BuildPreshadingGrid(
+						GraphBuilder,
+						Scene,
+						View,
+						HeterogeneousVolumeInterfaces[0],
+						MaterialRenderProxies[0],
+						PersistentMajorantRT,
+						PreshadingUniformBuffer
+					);
+				}
+				else
+				{
+					BuildEmptyPreshadingUniformBuffer(GraphBuilder, PreshadingUniformBuffer);
+				}
 			}
 
 			FRDGTexture* CloudAccelerationMap = PathTracingState->CloudAccelerationMap.IsValid() ? GraphBuilder.RegisterExternalTexture(PathTracingState->CloudAccelerationMap, TEXT("PathTracer.CloudAccelerationMap")) : nullptr;
@@ -4303,6 +4858,19 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							// Heterogeneous volume bindings
 							PassParameters->OrthoGridUniformBuffer = OrthoGridUniformBuffer;
 							PassParameters->FrustumGridUniformBuffer = FrustumGridUniformBuffer;
+							// NOTE: Remove in separate submission
+							//PassParameters->PreshadingUniformBuffer = PreshadingUniformBuffer;
+
+							// Heterogeneous volume callable interface
+							if (bCallableShaderHeterogeneousVolumesPipeline)
+							{
+								PassParameters->HeterogeneousVolumesNum = PathTracingState->HeterogeneousVolumesCallableInfo.Num();
+								PassParameters->HeterogeneousVolumesCallableShaderIdIntersect = GraphBuilder.CreateSRV(IntersectShaderIdsBuffer, PF_R32_SINT);
+								PassParameters->HeterogeneousVolumesCallableShaderIdGetDensityBounds = GraphBuilder.CreateSRV(GetDensityBoundsShaderIdsBuffer, PF_R32_SINT);
+								PassParameters->HeterogeneousVolumesCallableShaderIdGetDensity = GraphBuilder.CreateSRV(GetDensityShaderIdsBuffer, PF_R32_SINT);
+								PassParameters->HeterogeneousVolumesCallableShaderIdSampleDistance = GraphBuilder.CreateSRV(SampleDistanceShaderIdsBuffer, PF_R32_SINT);
+								PassParameters->HeterogeneousVolumesCallableShaderIdGetTransmittance = GraphBuilder.CreateSRV(GetTransmittanceShaderIdsBuffer, PF_R32_SINT);
+							}
 
 							PassParameters->TilePixelOffset.X = TileX;
 							PassParameters->TilePixelOffset.Y = TileY + CurrentGPU;

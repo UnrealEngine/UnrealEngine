@@ -49,6 +49,29 @@ void CopyTexture3D(
 	}
 }
 
+Texture3D InputTextureLHS;
+Texture3D InputTextureRHS;
+
+[numthreads(THREADGROUP_SIZE_3D, THREADGROUP_SIZE_3D, THREADGROUP_SIZE_3D)]
+void MaxTexture3D(
+	uint3 DispatchThreadId : SV_DispatchThreadID
+)
+{
+	uint3 Index = DispatchThreadId;
+	if (all(Index < TextureResolution))
+	{
+		float3 ValueLHS = InputTextureLHS[Index];
+		float3 ValueRHS = InputTextureRHS[Index];
+#if 0
+		if (any(ValueRHS > 0.0))
+		{
+			ValueRHS = 1.0;
+		}
+#endif
+		RWOutputTexture[Index] = max(ValueLHS, ValueRHS);
+	}
+}
+
 SamplerState TextureSampler;
 
 [numthreads(THREADGROUP_SIZE_3D, THREADGROUP_SIZE_3D, THREADGROUP_SIZE_3D)]

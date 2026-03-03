@@ -280,6 +280,10 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FPreshadingUniformBufferParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, EmissionTexture)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, AlbedoTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
+
+	SHADER_PARAMETER(FIntVector, MajorantResolution)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, MajorantTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, PointTextureSampler)
 END_UNIFORM_BUFFER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLightingCacheParameters, )
@@ -287,6 +291,43 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLightingCacheParameters, )
 	SHADER_PARAMETER(float, LightingCacheVoxelBias)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, LightingCacheTexture)
 END_SHADER_PARAMETER_STRUCT()
+
+// Path tracing structures
+
+struct FHeterogeneousVolumesPrimitiveInstanceKey
+{
+	uint32 PersistentPrimitiveIndex;
+	uint32 InstanceIndex;
+
+	friend FORCEINLINE bool operator == (
+		const FHeterogeneousVolumesPrimitiveInstanceKey& A,
+		const FHeterogeneousVolumesPrimitiveInstanceKey& B
+	)
+	{
+		return A.PersistentPrimitiveIndex == B.PersistentPrimitiveIndex && A.InstanceIndex == B.InstanceIndex;
+	}
+
+	friend FORCEINLINE uint32 GetTypeHash(const FHeterogeneousVolumesPrimitiveInstanceKey& Key)
+	{
+		return HashCombine(GetTypeHash(Key.PersistentPrimitiveIndex), GetTypeHash(Key.InstanceIndex));
+	}
+};
+
+struct FPathTracingHeterogeneousVolumesCallableInfo
+{
+	// Preshading data
+	TRefCountPtr<IPooledRenderTarget> MajorantRT;
+	TRefCountPtr<IPooledRenderTarget> ExtinctionRT;
+	TRefCountPtr<IPooledRenderTarget> EmissionRT;
+	TRefCountPtr<IPooledRenderTarget> AlbedoRT;
+
+	// Callable interface
+	int32 IntersectShaderId;
+	int32 GetDensityBoundsShaderId;
+	int32 GetDensityShaderId;
+	int32 SampleDistanceShaderId;
+	int32 GetTransmittanceShaderId;
+};
 
 // Adaptive Voxel Grid structures
 
@@ -399,6 +440,40 @@ void BuildFrustumVoxelGrid(
 	const FViewInfo& View,
 	const FVoxelGridBuildOptions& BuildOptions,
 	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters>& FrustumVoxelGridUniformBuffer
+);
+
+void CollectRenderableHeterogeneousVolumes(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	TArray<const IHeterogeneousVolumeInterface*>& HeterogeneousVolumeInterfaces,
+	TArray<const FMaterialRenderProxy*>& MaterialRenderProxies
+);
+
+void BuildPreshadingGrid(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT,
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBuffer
+);
+
+void BuildPreshadingGrid(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT,
+	FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo,
+	FPreshadingUniformBufferParameters& PreshadingUniformBufferParameters
+);
+
+void BuildEmptyPreshadingUniformBuffer(
+	FRDGBuilder& GraphBuilder,
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBuffer
 );
 
 struct FAdaptiveFrustumGridParameterCache
@@ -891,12 +966,40 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
 	const FBoxSphereBounds LocalBoxSphereBounds,
+	// Sample data
+	bool bJitter,
+	bool bLooseBounds,
+	bool bEvaluateAlbedo,
+	bool bEvaluateEmission,
 	// Volume data
 	FIntVector VolumeResolution,
 	// Output
-	FRDGTextureRef& HeterogeneousVolumeExtinctionTexture,
-	FRDGTextureRef& HeterogeneousVolumeEmissionTexture,
-	FRDGTextureRef& HeterogeneousVolumeAlbedoTexture
+	FRDGTextureRef HeterogeneousVolumeExtinctionTexture,
+	FRDGTextureRef HeterogeneousVolumeEmissionTexture,
+	FRDGTextureRef HeterogeneousVolumeAlbedoTexture
+);
+
+void ComputeHeterogeneousVolumeBakeMaterial(
+	FRDGBuilder& GraphBuilder,
+	// Scene data
+	const FScene* Scene,
+	const FViewInfo& View,
+	// Object data
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
+	const FBoxSphereBounds LocalBoxSphereBounds,
+	// Sample data
+	bool bJitter,
+	bool bLooseBounds,
+	bool bEvaluateAlbedo,
+	bool bEvaluateEmission,
+	// Volume data
+	FIntVector VolumeResolution,
+	// Output
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeExtinctionTexture,
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeEmissionTexture,
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeAlbedoTexture
 );
 
 // Sparse Voxel Pipeline
