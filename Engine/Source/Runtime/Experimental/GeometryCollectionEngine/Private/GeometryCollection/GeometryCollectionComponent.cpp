@@ -1214,6 +1214,20 @@ void UGeometryCollectionComponent::SetNotifyCrumblings(bool bNewNotifyCrumblings
 	}
 }
 
+void UGeometryCollectionComponent::SetNotifyTrailings(bool bNewNotifyTrailings)
+{
+	if (bNotifyTrailing != bNewNotifyTrailings)
+	{
+		if (PhysicsProxy)
+		{
+			PhysicsProxy->SetNotifyTrailings_External(bNewNotifyTrailings);
+		}
+		bNotifyTrailing = bNewNotifyTrailings;
+		RegisterForEvents();
+	}
+}
+
+
 void UGeometryCollectionComponent::SetNotifyGlobalBreaks(bool bNewNotifyGlobalBreaks)
 {
 	if (bNotifyGlobalBreaks != bNewNotifyGlobalBreaks)

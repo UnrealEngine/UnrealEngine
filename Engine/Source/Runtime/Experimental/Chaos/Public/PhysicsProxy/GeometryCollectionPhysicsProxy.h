@@ -508,6 +508,7 @@ public:
 	CHAOS_API void SetNotifyBreakings_External(bool bNotify);
 	CHAOS_API void SetNotifyRemovals_External(bool bNotify);
 	CHAOS_API void SetNotifyCrumblings_External(bool bNotify, bool bIncludeChildren);
+	CHAOS_API void SetNotifyTrailings_External(bool bNotify);
 
 	CHAOS_API void SetNotifyGlobalBreakings_External(bool bNotify);
 	CHAOS_API void SetNotifyGlobalRemovals_External(bool bNotify);

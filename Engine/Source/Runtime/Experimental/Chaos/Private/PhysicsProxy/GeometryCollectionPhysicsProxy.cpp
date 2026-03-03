@@ -3032,6 +3032,15 @@ void FGeometryCollectionPhysicsProxy::SetNotifyBreakings_External(bool bNotify)
 		});
 }
 
+void FGeometryCollectionPhysicsProxy::SetNotifyTrailings_External(bool bNotify)
+{
+	ExecuteOnPhysicsThread(*this,
+		[this, bNotify]()
+		{
+			Parameters.bGenerateTrailingData = bNotify;
+		});
+}
+
 void FGeometryCollectionPhysicsProxy::SetNotifyRemovals_External(bool bNotify)
 {
 	// nothing to do : there's no removal flag to set on the proxy game thread or physics thread side
