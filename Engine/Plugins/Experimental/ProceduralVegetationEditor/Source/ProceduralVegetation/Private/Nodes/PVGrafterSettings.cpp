@@ -11,7 +11,6 @@
 
 #define LOCTEXT_NAMESPACE "PVGrafterSettings"
 
-#if WITH_EDITOR
 UPVGrafterSettings::UPVGrafterSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
@@ -59,6 +58,7 @@ UPVGrafterSettings::UPVGrafterSettings()
 		RichCurve->SetKeyInterpMode(Handle11, RCIM_Linear);
 	}
 }
+#if WITH_EDITOR
 
 FText UPVGrafterSettings::GetDefaultNodeTitle() const
 {
