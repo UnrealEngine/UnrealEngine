@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SWidgetReflectorTreeWidgetItem.h"
-#include "Blueprint/UserWidget.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/SInvalidationPanel.h"
 #include "Widgets/Input/SCheckBox.h"
+
+#if WITH_EDITOR
+#include "Blueprint/UserWidget.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "SWidgetReflector"
 

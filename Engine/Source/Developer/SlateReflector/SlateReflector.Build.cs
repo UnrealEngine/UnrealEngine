@@ -27,7 +27,6 @@ public class SlateReflector : ModuleRules
 				"DesktopPlatform",
 				"ImageCore",
 				"ImageWrapper",
-				"UMG"
             }
 		);
 
@@ -53,7 +52,8 @@ public class SlateReflector : ModuleRules
 				new string[] {
 					"PropertyEditor",
 					"UnrealEd",
-                }
+					"UMG",
+				}
 			);
 
             PrivateIncludePathModuleNames.AddRange(
