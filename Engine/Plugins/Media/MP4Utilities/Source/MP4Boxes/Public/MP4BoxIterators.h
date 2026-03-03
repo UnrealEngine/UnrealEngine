@@ -929,7 +929,7 @@ namespace MP4Boxes
 
 	struct FSENCBoxIterator
 	{
-		void SetBox(const TSharedPtr<FMP4BoxSENC, ESPMode::ThreadSafe>& InSencBox, uint32 InMaxSamples)
+		void SetBox(const TSharedPtr<FMP4BoxTENC, ESPMode::ThreadSafe>& InTencBox, const TSharedPtr<FMP4BoxSENC, ESPMode::ThreadSafe>& InSencBox, uint32 InMaxSamples)
 		{
 			NumTotalSamples = InMaxSamples;
 			CurrentSampleNum = 0;
@@ -937,6 +937,10 @@ namespace MP4Boxes
 			if (SencBox.IsValid())
 			{
 				NumBoxSamples = SencBox->GetEntries().Num();
+			}
+			if (InTencBox.IsValid())
+			{
+				DefaultEntry.IV = InTencBox->GetDefaultConstantIV();
 			}
 		}
 
@@ -973,12 +977,12 @@ namespace MP4Boxes
 
 		const FMP4BoxSENC::FEntry& GetCurrentEntry() const
 		{
-			return CurrentSampleNum < NumBoxSamples ? SencBox->GetEntries()[CurrentSampleNum] : EmptyEntry;
+			return CurrentSampleNum < NumBoxSamples ? SencBox->GetEntries()[CurrentSampleNum] : DefaultEntry;
 		}
 
 	private:
 		TSharedPtr<FMP4BoxSENC, ESPMode::ThreadSafe> SencBox;
-		FMP4BoxSENC::FEntry EmptyEntry;
+		FMP4BoxSENC::FEntry DefaultEntry;
 		uint32 NumTotalSamples = 0;
 		uint32 NumBoxSamples = 0;
 		uint32 CurrentSampleNum = 0;

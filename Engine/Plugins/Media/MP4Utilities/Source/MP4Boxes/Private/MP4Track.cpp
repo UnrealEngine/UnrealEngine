@@ -586,7 +586,7 @@ namespace MP4Boxes
 			// Are there subsample boxes? If yes, we use the first one only in the iterator for now.
 			It->subsIt.SetBox(SubsBoxes.Num() ? SubsBoxes[0] : nullptr, Convs.NumMoovSamples);
 			// Encryption?
-			It->sencIt.SetBox(SencBox, Convs.NumMoovSamples);
+			It->sencIt.SetBox(TencBox, SencBox, Convs.NumMoovSamples);
 			// Do we have a `rap ` group?
 			TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>* rapSGPD = SgpdBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>& e){ return e->GetGroupingType() == MP4Utilities::MakeBoxAtom('r','a','p',' ');});
 			TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>* rapSBGP = SbgpBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>& e){ return e->GetGroupingType() == MP4Utilities::MakeBoxAtom('r','a','p',' ');});
@@ -1051,7 +1051,7 @@ namespace MP4Boxes
 				subsIt.SetToSampleNumber(SampleNumber);
 
 				// Likewise there can only be a single `senc` box.
-				sencIt.SetBox(Traf->SencBox, Traf->NumSamples);
+				sencIt.SetBox(FragmentInfo->TencBox, Traf->SencBox, Traf->NumSamples);
 				sencIt.SetToSampleNumber(SampleNumber);
 			}
 		}
@@ -1242,7 +1242,7 @@ namespace MP4Boxes
 			subsIt.SetToSampleNumber(SampleNumber);
 
 			// Encryption?
-			sencIt.SetBox(Traf->SencBox, Traf->NumSamples);
+			sencIt.SetBox(FragmentInfo->TencBox, Traf->SencBox, Traf->NumSamples);
 			sencIt.SetToSampleNumber(SampleNumber);
 
 			Update(Trun);
@@ -1310,7 +1310,7 @@ namespace MP4Boxes
 			subsIt.SetToSampleNumber(SampleNumber);
 
 			// Encryption?
-			sencIt.SetBox(Traf->SencBox, Traf->NumSamples);
+			sencIt.SetBox(FragmentInfo->TencBox, Traf->SencBox, Traf->NumSamples);
 			sencIt.SetToSampleNumber(SampleNumber);
 
 			Update(Trun);

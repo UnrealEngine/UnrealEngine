@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MP4Utilities.h"
-
+#include "MP4UtilitiesModule.h"
 
 namespace MP4Utilities
 {
@@ -126,7 +126,8 @@ namespace MP4Utilities
 		Buf.AddUninitialized(InNumBytes);
 		if (ReadBytes(Buf.GetData(), InNumBytes))
 		{
-			check(!"TODO");
+		// TODO
+			unimplemented();
 	/*
 			FUTF8ToTCHAR cnv((const ANSICHAR*)Buf.GetData(), InNumBytes);
 			OutString = FString(cnv.Length(), cnv.Get());
@@ -304,11 +305,36 @@ namespace MP4Utilities
 
 	bool FMP4BoxLocator::LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, bool bStopWithMDAT, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate)
 	{
+		static const TArray<uint32> kWellKnownRootBoxes {
+			MakeBoxAtom('f','t','y','p'), MakeBoxAtom('o','t','y','p'), MakeBoxAtom('p','d','i','n'),
+			MakeBoxAtom('m','o','o','v'), MakeBoxAtom('m','o','o','f'), MakeBoxAtom('m','f','r','a'),
+			MakeBoxAtom('m','d','a','t'), MakeBoxAtom('f','r','e','e'), MakeBoxAtom('s','k','i','p'),
+			MakeBoxAtom('i','m','d','a'), MakeBoxAtom('m','e','t','a'), MakeBoxAtom('s','t','y','p'),
+			MakeBoxAtom('s','i','d','x'), MakeBoxAtom('s','s','i','x'), MakeBoxAtom('p','r','f','t'),
+			MakeBoxAtom('u','u','i','d')
+		};
+
 		// We NEVER want to read the `mdat` box here!
 		if (!InDataReader.IsValid() || InReadDataOfBoxes.Contains(MakeBoxAtom('m','d','a','t')))
 		{
 			return false;
 		}
+#if !UE_BUILD_SHIPPING
+		auto WarnNotWellKnown = [&](const TArray<uint32>& InBoxes) -> void
+		{
+			for(int32 i=0; i<InBoxes.Num(); ++i)
+			{
+				if (!kWellKnownRootBoxes.Contains(InBoxes[i]))
+				{
+					UE_LOG(LogMP4Utilities, Warning, TEXT("Box `%s` is not a well-known root box"), *GetPrintableBoxAtom(InBoxes[i]));
+				}
+			}
+		};
+		WarnNotWellKnown(InFirstBoxes);
+		WarnNotWellKnown(InStopAfterBoxes);
+		WarnNotWellKnown(InReadDataOfBoxes);
+#endif
+
 		CurrentOffset = InDataReader->GetCurrentFileOffset();
 
 		#define CHECK_READ(NumReq) \
@@ -343,6 +369,7 @@ namespace MP4Utilities
 	#if !UE_BUILD_SHIPPING
 			bi->Name[0] = BoxSizeAndType.As8[4]; bi->Name[1] = BoxSizeAndType.As8[5]; bi->Name[2] = BoxSizeAndType.As8[6]; bi->Name[3] = BoxSizeAndType.As8[7]; bi->Name[4] = 0;
 	#endif
+			//UE_LOG(LogMP4Utilities, Warning, TEXT("[%p]: box `%s` (%8x); %lld @ %lld"), this, *GetPrintableBoxAtom(bi->Type), bi->Type, (long long int) bi->Size, (long long int) bi->Offset);
 
 			// After having read the first few bytes we should now know the overall filesize.
 			if (BoxNum == 0)
@@ -382,14 +409,32 @@ namespace MP4Utilities
 			// Shall we read this box?
 			if (bi->Type != MakeBoxAtom('m','d','a','t'))
 			{
-				if (InReadDataOfBoxes.IsEmpty() || InReadDataOfBoxes.Contains(bi->Type))
+				if (kWellKnownRootBoxes.Contains(bi->Type))
 				{
-					bi->DataBuffer.SetNumUninitialized(bi->Size-BoxInternalOffset);
-					bi->Data = MakeConstArrayView(bi->DataBuffer);
-					NumRead = InDataReader->ReadData(bi->DataBuffer.GetData(), bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+					if (InReadDataOfBoxes.IsEmpty() || InReadDataOfBoxes.Contains(bi->Type))
+					{
+						// Size safety check.
+						const uint64 kMaxSafeBoxSize = 1024 * 1024 * 128;
+						if ((uint64)bi->Size <= kMaxSafeBoxSize)
+						{
+							bi->DataBuffer.SetNumUninitialized(bi->Size-BoxInternalOffset);
+							bi->Data = MakeConstArrayView(bi->DataBuffer);
+							NumRead = InDataReader->ReadData(bi->DataBuffer.GetData(), bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+						}
+						else
+						{
+							UE_LOG(LogMP4Utilities, Warning, TEXT("Skipping over box `%s` because it is suspiciously large (%lld bytes)"), *GetPrintableBoxAtom(bi->Type), (long long int) bi->Size);
+							NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+						}
+					}
+					else
+					{
+						NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
+					}
 				}
 				else
 				{
+					UE_LOG(LogMP4Utilities, Log, TEXT("Skipping over box `%s` because it is not well known"), *GetPrintableBoxAtom(bi->Type));
 					NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
 				}
 			}
