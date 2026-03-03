@@ -1785,7 +1785,7 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 		Context.RecordAndEmit("ExternalCodeReferencesHash", ExternalCodeReferencesHash);
 	}
 
-	Context.Record("bUsingNewHLSLGenerator", bUsingNewHLSLGenerator);
+	Context.RecordAndEmit("bUsingNewHLSLGenerator", bUsingNewHLSLGenerator);
 
 	if (PreferredShaderCodeFormat != NAME_None)
 	{
