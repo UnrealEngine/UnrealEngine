@@ -255,5 +255,10 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 			break;
 	}
 
+	if (Shader)
+	{
+		Shader->SetHash(SerializedShaders.GetShaderHashes()[Index]);
+	}
+
 	return Shader;
 }
