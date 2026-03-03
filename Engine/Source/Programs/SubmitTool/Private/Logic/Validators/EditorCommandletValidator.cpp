@@ -44,6 +44,8 @@ bool FEditorCommandletValidator::Activate()
 	ModifiableDefinition->EditorRecordsFile = FConfiguration::Substitute(ModifiableDefinition->EditorRecordsFile);
 	ModifiableDefinition->bValidateExecutableExists = false;
 
+	BuiltRegexProcessing = MakeShared<FRegexPattern>(RegexMessageProcessing, ERegexPatternFlags::CaseInsensitive);
+
 	return FValidatorRunExecutable::Activate();
 }
 
@@ -85,6 +87,15 @@ FString FEditorCommandletValidator::MakeTemporaryUserDirectory() const
 	}
 
 	return FString();
+}
+
+void FEditorCommandletValidator::ProcessSingleMessageForTelemetry(FString& InOutMessage) const
+{
+	FValidatorRunExecutable::ProcessSingleMessageForTelemetry(InOutMessage);
+
+	// Regex used for clearing the editor log timestamp, looks for "]Log******:" and removes everything before it
+	FRegexMatcher Matcher = FRegexMatcher(*BuiltRegexProcessing, InOutMessage);
+	InOutMessage = Matcher.ReplaceFirst(TEXT(""));
 }
 
 void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSCFileRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const

@@ -49,6 +49,13 @@ struct FValidatorDefinition
 	UPROPERTY()
 	FString Type;
 
+	/// <summary>
+	/// This is a mode that will make the validator not report any errors or warnings to the program/user but still log them to telemetry
+	/// It doesn't matter if it fails, it will always report as succeed and never block submission.
+	/// </summary>
+	UPROPERTY()
+	bool bIsStealthMode = false;
+
 	///
 	///	If true, this validator will be disabled
 	/// 
@@ -169,6 +176,18 @@ struct FValidatorDefinition
 	///
 	UPROPERTY()
 	bool bSkipWhenCalledFromEditor = false;
+
+	/// <summary>
+	/// This validator will only be applicable when running from editor (-from-editor is present)
+	/// </summary>
+	UPROPERTY()
+	bool bRequiresSTLaunchedFromEditor = false;
+
+	/// <summary>
+	/// This validator will only be applicable when NOT running from editor (-from-editor is not present)
+	/// </summary>
+	UPROPERTY()
+	bool bRequiresSTLaunchedStandalone = false;
 
 	///
 	///	Skip is forbidden when this text if found in the CL description

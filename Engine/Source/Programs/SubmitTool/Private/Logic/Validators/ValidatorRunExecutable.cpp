@@ -390,6 +390,15 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 				if (!Data.bSuccess.IsSet())
 				{
 					bool bSuccess = Def->AllowedExitCodes.Contains(Process.ExitCode) && (Def->bOnlyLookAtExitCode || Data.ErrorList.IsEmpty());
+					if (!Def->AllowedExitCodes.Contains(Process.ExitCode))
+					{
+						FailureReason = EFailureReason::InvalidExitCode;
+					}
+					else
+					{
+						FailureReason = EFailureReason::Errors;
+					}
+
 					Data.bSuccess.Emplace(bSuccess);
 					TRACE_END_REGION(*Process.GetProcessName());
 				}

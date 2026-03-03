@@ -126,7 +126,7 @@ bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, 
 		return false;
 	}
 
-	if ((!InTask->IsRelevantToCL() && !InbForceRun))
+	if (!InTask->IsRelevantToCL())
 	{
 		InTask->SetNotApplicable();
 		return false;
@@ -168,7 +168,14 @@ bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, 
 
 void FTasksService::OnTaskFinishedCallback(const FValidatorBase& InTask)
 {
-	FTelemetryService::Get()->CustomEvent(TelemetryBaseId + TEXT(".Finished"), InTask.GetTelemetryAttributes());
+	if (InTask.GetFailureReason() != EFailureReason::Cancelled)
+	{
+		FTelemetryService::Get()->CustomEvent(TelemetryBaseId + TEXT(".Finished"), InTask.GetTelemetryAttributes());
+	}
+	else
+	{
+		FTelemetryService::Get()->CustomEvent(TelemetryBaseId + TEXT(".Cancelled"), InTask.GetTelemetryAttributes());
+	}
 
 	if(OnSingleTaskFinished.IsBound())
 	{

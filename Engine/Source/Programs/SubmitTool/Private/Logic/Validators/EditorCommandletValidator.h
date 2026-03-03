@@ -21,6 +21,7 @@ public:
 	virtual bool Activate() override;
 
 protected:
+	virtual void ProcessSingleMessageForTelemetry(FString& InOutMessage) const override;
 	void GetEditorsForPaths(const TArray<FSCFileRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const;
 	void SortFilesByProjects(const TArray<FSCFileRef>& InFiles, TMap<FString, TArray<FSCFileRef>>& OutProjects, TMap<FString, TArray<FSCFileRef>>& OutSubProjects) const;
 	TMap<FString, TSet<FString>> GetEnableDisablePluginArguments(const TArray<FSCFileRef>& InFilesInCL) const;
@@ -31,4 +32,8 @@ protected:
 
 private:
 	FString MakeTemporaryUserDirectory() const;
+
+	// Regex used for clearing the editor log timestamp, looks for "]Log******:" and removes everything before it
+	FString RegexMessageProcessing = TEXT(".*](?=Log\\w+:)");
+	TSharedPtr<FRegexPattern> BuiltRegexProcessing;
 };

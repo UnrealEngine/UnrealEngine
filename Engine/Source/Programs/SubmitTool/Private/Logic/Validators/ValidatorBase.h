@@ -49,6 +49,21 @@ enum class EValidationStates : uint8
 	Disabled
 };
 
+
+UENUM()
+enum class EFailureReason : uint8
+{
+	None,
+	InvalidSetup,
+	OutOfMemory,
+	SkippedOOM,
+	Cancelled,
+	InvalidExitCode,
+	Errors,
+	UnspecifiedFailure
+};
+
+
 template<class T>
 concept DerivedFromDefinition = std::is_base_of<FValidatorDefinition, T>::value;
 
@@ -124,28 +139,19 @@ public:
 		return RunTime;
 	}
 
-	const EValidationStates& GetState() const
+	EValidationStates GetState() const
 	{
 		return State;
 	}
 
+	EFailureReason GetFailureReason() const
+	{
+		return FailureReason;
+	}
+
 	virtual void Tick(float InDeltaTime);
 
-	virtual void CancelValidation(bool InbAsFailed = false)
-	{
-		if (State == EValidationStates::Disabled)
-		{
-			return;
-		}
-
-		if(State == EValidationStates::Running)
-		{
-			StopInternalValidations();
-		}
-
-		State = InbAsFailed ? EValidationStates::Failed : EValidationStates::Not_Run;
-		SetValidationFinished(State);
-	}
+	virtual void CancelValidation(const bool bInAsFailed = false);
 
 	virtual void SetQueued(bool InbForceRun = false)
 	{
@@ -230,7 +236,7 @@ public:
 protected:
 	FName ValidatorNameID;
 	FString ValidatorName;
-	FString FailureReason;
+	EFailureReason FailureReason;
 	FValidatorOptionsProvider OptionsProvider;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	TArray<FSCFileRef> FilteredFiles;
@@ -241,7 +247,8 @@ protected:
 	TSet<FString> LockdownIds;
 	bool bForceRun = false;
 	const FSubmitToolParameters& SubmitToolParameters;
-
+	bool bStealthFailure = false;
+	EValidationStates StealthState;
 	FDateTime Start;
 	float RunTime = 0;
 
@@ -258,28 +265,13 @@ protected:
 	{};
 	virtual void ValidationFinished(const bool bHasPassed);
 
-	virtual void LogFailure(const FString& FormattedMsg) const
-	{
-		if (Definition->IsRequired)
-		{
-			UE_LOG(LogValidators, Error, TEXT("%s"), *FormattedMsg);
-			UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
-
-			FScopeLock Lock(&ErrorLogsMutex);
-			ErrorListCache.Add(FormattedMsg);
-		}
-		else
-		{
-			UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMsg);
-			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMsg);
-
-			FScopeLock Lock(&ErrorLogsMutex);
-			WarningListCache.Add(FormattedMsg);
-		}
-
-	}
+	virtual void LogFailure(const FString& FormattedMsg) const;
 
 	virtual void Skip();
+	virtual TArray<FString> ProcessMessagesForTelemetry(const TArray<FString>& InMessages) const;
+	virtual void ProcessSingleMessageForTelemetry(FString& InOutMessage) const;
+	virtual TArray<FAnalyticsEventAttribute> GetSingleMessageTelemetryAttributes(const FString& InMessage) const;
+
 
 	EValidationStates State = EValidationStates::Not_Run;
 
