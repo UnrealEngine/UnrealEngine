@@ -54,10 +54,10 @@ struct FOpenExrWrapperTmvEncoderOptions : public FTmvMediaEncoderOptions
 	bool bRemoveAlphaChannel = false;
 
 	/** Tint each mip level a different colour to help with debugging. */
-	UPROPERTY(EditAnywhere, Transient, Category = Debug)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	bool bEnableMipLevelTint = false;
 
 	/** Color to tint each mip level. */
-	UPROPERTY(EditAnywhere, Transient, Category = Debug)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	TArray<FLinearColor> MipLevelTints;
 };
