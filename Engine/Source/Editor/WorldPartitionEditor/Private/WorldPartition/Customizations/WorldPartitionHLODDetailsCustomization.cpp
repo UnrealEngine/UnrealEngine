@@ -230,9 +230,6 @@ bool FWorldPartitionHLODDetailsCustomization::CanExportAssets() const
 
 static EAppReturnType::Type EditExportHLODAssetsParams(FExportHLODAssetsParams& InOutParams, const TArray<AWorldPartitionHLOD*>& InHLODActorsToExport)
 {
-	// Work on a copy; commit only if user accepts.
-	FExportHLODAssetsParams WorkingCopy = InOutParams;
-
 	// Setup property editor for a struct
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -249,10 +246,9 @@ static EAppReturnType::Type EditExportHLODAssetsParams(FExportHLODAssetsParams& 
 	TSharedRef<IStructureDetailsView> StructDetails =
 		PropertyEditorModule.CreateStructureDetailView(DetailsArgs, StructArgs, nullptr);
 
-	TSharedRef<FStructOnScope> StructData = MakeShared<FStructOnScope>(
-		FExportHLODAssetsParams::StaticStruct(),
-		reinterpret_cast<uint8*>(&WorkingCopy) // valid: modal window blocks until closed
-	);
+	TSharedRef<FStructOnScope> StructData = MakeShared<FStructOnScope>(FExportHLODAssetsParams::StaticStruct());
+	FExportHLODAssetsParams& WorkingCopy = *reinterpret_cast<FExportHLODAssetsParams*>(StructData->GetStructMemory());
+	FExportHLODAssetsParams::StaticStruct()->CopyScriptStruct(&WorkingCopy, &InOutParams);
 	StructDetails->SetStructureData(StructData);
 	
 	auto CanExport = [&WorkingCopy, &InHLODActorsToExport](FText& OutExportErrorMessage) -> bool
