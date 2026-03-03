@@ -14,10 +14,10 @@
 #include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
 
-#include "ToolsetRegistryDelegateHandle.h"
-#include "ToolsetRegistryModule.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"

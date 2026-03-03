@@ -3,8 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "BPToolsetRegistry.h"
 #include "Engine/DataAsset.h"
+
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "AgentSkill.generated.h"
 

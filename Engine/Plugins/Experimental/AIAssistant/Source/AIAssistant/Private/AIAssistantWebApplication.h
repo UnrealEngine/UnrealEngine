@@ -19,8 +19,8 @@
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 
-#include "ToolsetRegistry.h"
 class UTransBuffer;
 
 namespace UE::AIAssistant

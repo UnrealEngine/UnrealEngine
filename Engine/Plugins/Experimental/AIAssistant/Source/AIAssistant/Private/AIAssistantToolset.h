@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
-#include "ToolsetRegistry/Public/BPToolsetRegistry.h"
 
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "AIAssistantToolset.generated.h"
 

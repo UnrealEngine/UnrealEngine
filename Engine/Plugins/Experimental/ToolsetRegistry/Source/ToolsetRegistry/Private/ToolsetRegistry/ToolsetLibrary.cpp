@@ -12,8 +12,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 
-#include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)

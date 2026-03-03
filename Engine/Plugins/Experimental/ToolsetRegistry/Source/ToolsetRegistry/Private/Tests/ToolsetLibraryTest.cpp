@@ -5,9 +5,9 @@
 #include "Misc/AutomationTest.h"
 
 #include "Tests/BlueprintLibraryToolsetTest.h"
-#include "ToolsetLibrary.h"
 #include "ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 

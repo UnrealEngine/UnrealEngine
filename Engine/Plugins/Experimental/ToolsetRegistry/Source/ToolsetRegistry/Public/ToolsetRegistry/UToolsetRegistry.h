@@ -6,7 +6,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/SubclassOf.h"
 
-#include "BPToolsetRegistry.generated.h"
+#include "UToolsetRegistry.generated.h"
 
 // This is the common base class for Toolsets defined as UObjects.
 // UFunctions that define tools in this class should be static functions.

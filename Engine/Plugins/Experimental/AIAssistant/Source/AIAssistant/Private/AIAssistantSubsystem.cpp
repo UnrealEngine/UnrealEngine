@@ -7,13 +7,13 @@
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
-#include "ToolsetRegistry/Public/BPToolsetRegistry.h"
 #include "UObject/ObjectPtr.h"
 
 #include "AIAssistant.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantToolset.h"
 #include "AIAssistantWebBrowser.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIAssistantSubsystem)
 

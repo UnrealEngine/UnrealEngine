@@ -13,11 +13,11 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 
-#include "BPToolsetRegistry.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "ToolCallAsyncResultTest.generated.h"
 

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -11,8 +11,8 @@
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/ColorConverter.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ReferenceConverter.h"
 #include "ToolsetRegistry/Toolset.h"
 

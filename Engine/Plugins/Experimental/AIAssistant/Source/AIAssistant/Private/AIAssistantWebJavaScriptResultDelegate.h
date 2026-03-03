@@ -12,7 +12,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 
-#include "ToolsetRegistryDelegateHandle.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 
 #include "AIAssistantWebJavaScriptResultDelegate.generated.h"

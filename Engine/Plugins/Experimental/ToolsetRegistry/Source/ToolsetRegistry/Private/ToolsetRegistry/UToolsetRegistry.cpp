@@ -1,17 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "BPToolsetRegistry.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "Async/Future.h"
 #include "Editor.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistry.h"
-#include "ToolsetRegistryModule.h"
-#include "ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {

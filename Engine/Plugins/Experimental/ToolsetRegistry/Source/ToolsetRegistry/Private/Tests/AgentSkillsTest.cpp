@@ -1,15 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AgentSkillsTest.h"
+
 #include "CoreMinimal.h"
-
-#include "Misc/AutomationTest.h"
-
-#include "AgentSkill.h"
 #include "EditorAssetLibrary.h"
+#include "Engine/Engine.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -18,8 +17,9 @@
 #include "UObject/SavePackage.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
-#include "Engine/Engine.h"
+
 #include "Tests/ToolsetRegistryTestFlags.h"
+#include "ToolsetRegistry/AgentSkill.h"
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 
 

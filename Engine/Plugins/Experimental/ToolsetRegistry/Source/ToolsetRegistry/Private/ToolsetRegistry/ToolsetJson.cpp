@@ -9,9 +9,9 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/AssertionMacros.h"
 
-#include "ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 namespace
 {

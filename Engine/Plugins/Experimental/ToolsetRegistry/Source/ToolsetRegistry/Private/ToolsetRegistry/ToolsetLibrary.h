@@ -4,7 +4,7 @@
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 
-#include "ToolsetImage.h"
+#include "ToolsetRegistry/ToolsetImage.h"
 
 #include "ToolsetLibrary.generated.h"
 

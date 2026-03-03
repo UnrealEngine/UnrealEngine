@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AgentSkill.h"
+#include "ToolsetRegistry/AgentSkill.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "Interfaces/ITargetPlatform.h"

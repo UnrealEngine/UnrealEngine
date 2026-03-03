@@ -9,8 +9,8 @@
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 
-#include "ToolsetRegistryModule.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/RunOnMainThread.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetJson.h"

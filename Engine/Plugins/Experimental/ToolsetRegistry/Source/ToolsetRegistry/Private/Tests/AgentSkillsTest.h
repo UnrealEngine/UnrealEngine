@@ -3,7 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AgentSkill.h"
+
+#include "ToolsetRegistry/AgentSkill.h"
 
 #include "AgentSkillsTest.generated.h"
 

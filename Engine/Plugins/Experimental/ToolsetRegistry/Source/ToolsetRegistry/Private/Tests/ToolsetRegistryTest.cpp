@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include "ToolsetRegistryDelegateHandle.h"
 #include "ToolsetRegistryTestFlags.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "FakeToolset.h"
 #include "FakeConverter.h"

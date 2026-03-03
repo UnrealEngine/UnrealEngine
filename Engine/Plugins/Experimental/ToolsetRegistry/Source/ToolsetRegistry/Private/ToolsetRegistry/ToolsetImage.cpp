@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetImage.h"
+#include "ToolsetRegistry/ToolsetImage.h"
 
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"

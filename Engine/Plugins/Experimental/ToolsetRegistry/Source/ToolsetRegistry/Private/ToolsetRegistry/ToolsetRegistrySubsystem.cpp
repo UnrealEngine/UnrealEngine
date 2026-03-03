@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistrySubsystem.h"
-#include "Editor.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
-#include "AgentSkill.h"
-#include "BPToolsetRegistry.h"
+#include "Editor.h"
 #include "Subsystems/SubsystemCollection.h"
-#include "ToolsetRegistryModule.h"
+
+#include "ToolsetRegistry/AgentSkill.h"
+#include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> UToolsetRegistrySubsystem::Get(
 	const FString& WarningMessage)

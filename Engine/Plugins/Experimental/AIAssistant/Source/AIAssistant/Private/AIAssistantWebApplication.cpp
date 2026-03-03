@@ -17,7 +17,7 @@
 #include "AIAssistantToolResponse.h"
 #include "AIAssistantTransactionBufferManager.h"
 
-#include "ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 namespace UE::AIAssistant
 {
@@ -605,7 +605,6 @@ namespace UE::AIAssistant
 		Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
 		Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
 		Descriptor.DevOptionsRawJson = DevOptionsRawJson.IsEmpty() ? TEXT("{}") : DevOptionsRawJson;
-
 		auto& Schema = AgentEnvironment->Schema.Emplace();
 		Schema.ToolsetsRawJson = GetToolsetRegistry().GetToolsetJsonSchemas();
 		return AgentEnvironment;

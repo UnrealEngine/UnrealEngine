@@ -7,7 +7,7 @@
 #include "Dom/JsonObject.h"
 #include "Kismet/KismetSystemLibrary.h"
 
-#include "BPToolsetRegistry.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "BlueprintLibraryToolsetTest.generated.h"
 

@@ -11,7 +11,7 @@
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "Tests/ToolCallAsyncResultTest.h"
 #include "Tests/UntilFutureCommand.h"
-#include "ToolsetRegistryModule.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"

@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "ToolsetRegistryModule.h"
+#include "ToolsetRegistry/Module.h"
+
 #include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "FToolsetRegistryModule"

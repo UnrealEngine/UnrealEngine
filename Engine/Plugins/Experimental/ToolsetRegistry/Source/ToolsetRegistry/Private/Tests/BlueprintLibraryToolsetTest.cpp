@@ -15,11 +15,11 @@
 #include "Serialization/JsonSerializer.h"
 #include "Templates/SharedPointer.h"
 
-#include "BPToolsetRegistry.h"
-#include "ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Tests/ToolsetRegistryTestSchemaBuilder.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "Tests/UntilFutureCommand.h"

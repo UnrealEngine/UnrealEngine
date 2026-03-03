@@ -7,7 +7,7 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
-#include "ToolsetRegistryDelegateHandle.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistryTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

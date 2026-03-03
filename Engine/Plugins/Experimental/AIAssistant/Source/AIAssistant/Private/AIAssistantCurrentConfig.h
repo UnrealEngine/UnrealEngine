@@ -8,7 +8,7 @@
 #include "Misc/CoreDelegates.h"
 
 #include "AIAssistantConfig.h"
-#include "ToolsetRegistryDelegateHandle.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 
 namespace UE::AIAssistant
 {
