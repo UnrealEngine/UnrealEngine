@@ -29,6 +29,7 @@ public:
 	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
 	virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
 	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
+	virtual FReply OnDrop(const FDragDropEvent& DragDropEvent, const FSequencerDragDropParams& DragDropParams) override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	//~ End ISequencerTrackEditor interface
@@ -68,9 +69,15 @@ private:
 	/** Creates and adds a new sequence to the input Track, then finds the newly created SubAssemblySection and assigns the input TemplateObject to it */
 	void AddNewSequenceToTrack(UMovieSceneSubAssemblyTrack* Track, UObject* TemplateObject);
 
+	/** Adds the input Asset onto the input Track (or a new Track if that is null) at the input FrameNumber */
+	bool AddDroppedAsset(UObject* Asset, UMovieSceneSubAssemblyTrack* Track, FFrameNumber FrameNumber);
+
 	/** Callback when an asset is dropped and handled by this track editor to be added as a template for a new sequence */
-	void OnDroppedAsTemplate(UObject* Asset);
+	void OnDroppedAsTemplate(UObject* Asset, UMovieSceneSubAssemblyTrack* Track, FFrameNumber FrameNumber);
 
 	/** Callback when an asset is dropped and handled by this track editor to be added as a reference */
-	void OnDroppedAsReference(UMovieSceneSequence* Sequence);
+	void OnDroppedAsReference(UMovieSceneSequence* Sequence, UMovieSceneSubAssemblyTrack* Track, FFrameNumber FrameNumber);
+
+	/** Return the appropriate track type for the input asset */
+	ESubAssemblyTrackType GetTrackTypeForAsset(UObject* Asset);
 };

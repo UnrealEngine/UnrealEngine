@@ -5,6 +5,7 @@
 #include "CineAssembly.h"
 #include "CineAssemblySchema.h"
 #include "ContentBrowserModule.h"
+#include "DragAndDrop/AssetDragDropOp.h"
 #include "IContentBrowserSingleton.h"
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
@@ -57,10 +58,53 @@ bool FSubAssemblyTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) 
 
 bool FSubAssemblyTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)
 {
-	// If the dropped asset is a Schema, it can only be added as a template
-	if (Asset->IsA(UCineAssemblySchema::StaticClass()))
+	if (UMovieScene* FocusedMovieScene = GetFocusedMovieScene())
 	{
-		OnDroppedAsTemplate(Asset);
+		const FFrameNumber FrameNumber = GetSequencer()->GetLocalTime().Time.FrameNumber;
+		
+		// If the drop is successful, a new track will be created and the dropped asset will be added to it
+		UMovieSceneSubAssemblyTrack* NullTrack = nullptr;
+		return AddDroppedAsset(Asset, NullTrack, FrameNumber);
+	}
+	return false;
+}
+
+FReply FSubAssemblyTrackEditor::OnDrop(const FDragDropEvent& DragDropEvent, const FSequencerDragDropParams& DragDropParams)
+{
+	if (!DragDropParams.Track.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	if (!DragDropParams.Track.Get()->IsA(GetSubTrackClass()))
+	{
+		return FReply::Unhandled();
+	}
+
+	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
+
+	if (!Operation.IsValid() || !Operation->IsOfType<FAssetDragDropOp>())
+	{
+		return FReply::Unhandled();
+	}
+
+	TSharedPtr<FAssetDragDropOp> DragDropOp = StaticCastSharedPtr<FAssetDragDropOp>(Operation);
+
+	bool bAnyDropped = false;
+	for (const FAssetData& AssetData : DragDropOp->GetAssets())
+	{
+		bAnyDropped |= AddDroppedAsset(AssetData.GetAsset(), Cast<UMovieSceneSubAssemblyTrack>(DragDropParams.Track), DragDropParams.FrameNumber);
+	}
+
+	return bAnyDropped ? FReply::Handled() : FReply::Unhandled();
+}
+
+bool FSubAssemblyTrackEditor::AddDroppedAsset(UObject* Asset, UMovieSceneSubAssemblyTrack* Track, FFrameNumber FrameNumber)
+{
+	// If the dropped asset is a Schema, it can only be added as a template
+	if (Asset && Asset->IsA(UCineAssemblySchema::StaticClass()))
+	{
+		OnDroppedAsTemplate(Asset, Track, FrameNumber);
 		return true;
 	}
 
@@ -89,14 +133,14 @@ bool FSubAssemblyTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& Targ
 		LOCTEXT("OnDroppedNewSequence", "Add New Sequence"),
 		LOCTEXT("OnDroppedNewSequenceTooltip", "Add a new Subsequence using the dropped Sequence as the base"),
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateRaw(this, &FSubAssemblyTrackEditor::OnDroppedAsTemplate, Asset))
+		FUIAction(FExecuteAction::CreateRaw(this, &FSubAssemblyTrackEditor::OnDroppedAsTemplate, Asset, Track, FrameNumber))
 	);
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("OnDroppedReference", "Add Reference to Sequence"),
 		LOCTEXT("OnDroppedReferenceTooltip", "Add a reference to the dropped Sequence"),
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateRaw(this, &FSubAssemblyTrackEditor::OnDroppedAsReference, Sequence))
+		FUIAction(FExecuteAction::CreateRaw(this, &FSubAssemblyTrackEditor::OnDroppedAsReference, Sequence, Track, FrameNumber))
 	);
 
 	// Open the menu where at the user's current mouse position
@@ -356,7 +400,7 @@ void FSubAssemblyTrackEditor::AddNewSequenceToTrack(UMovieSceneSubAssemblyTrack*
 		return;
 	}
 
-	const FFrameNumber StartFrame = FocusedMovieScene->GetPlaybackRange().GetLowerBoundValue();
+	const FFrameNumber StartFrame = GetTimeForKey();
 	int32 Duration = FocusedMovieScene->GetPlaybackRange().Size<FFrameNumber>().Value;
 
 	// If the template object is a valid sequence, use its duration instead of the default duration
@@ -402,26 +446,50 @@ void FSubAssemblyTrackEditor::OnAssetEnterPressedAsReference(const TArray<FAsset
 	}
 }
 
-void FSubAssemblyTrackEditor::OnDroppedAsTemplate(UObject* Asset)
+void FSubAssemblyTrackEditor::OnDroppedAsTemplate(UObject* Asset, UMovieSceneSubAssemblyTrack* Track, FFrameNumber FrameNumber)
 {
-	// Determine the appropriate track type for the dropped asset
-	ESubAssemblyTrackType TrackType = ESubAssemblyTrackType::SubsequenceTrack;
-	if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(Asset))
+	// If the input track was null, create a new one
+	if (!Track)
 	{
-		TrackType = (Sequence->GetMovieScene()->GetCameraCutTrack()) ? ESubAssemblyTrackType::CinematicShotTrack : ESubAssemblyTrackType::SubsequenceTrack;
+		const ESubAssemblyTrackType TrackType = GetTrackTypeForAsset(Asset);
+		Track = AddSubAssemblyTrack(TrackType);
 	}
 
-	UMovieSceneSubAssemblyTrack* NewTrack = AddSubAssemblyTrack(TrackType);
-	AddNewSequenceToTrack(NewTrack, Asset);
+	// Initiate keying at the input frame number to ensure that this is where the dropped sequence will be placed
+	FMovieSceneTrackEditor::BeginKeying(FrameNumber);
+	AddNewSequenceToTrack(Track, Asset);
+	FMovieSceneTrackEditor::EndKeying();
 }
 
-void FSubAssemblyTrackEditor::OnDroppedAsReference(UMovieSceneSequence* Sequence)
+void FSubAssemblyTrackEditor::OnDroppedAsReference(UMovieSceneSequence* Sequence, UMovieSceneSubAssemblyTrack* Track, FFrameNumber FrameNumber)
 {
-	// Determine the appropriate track type for the dropped sequence
-	ESubAssemblyTrackType TrackType = (Sequence->GetMovieScene()->GetCameraCutTrack()) ? ESubAssemblyTrackType::CinematicShotTrack : ESubAssemblyTrackType::SubsequenceTrack;
+	// If the input track was null, create a new one
+	if (!Track)
+	{
+		const ESubAssemblyTrackType TrackType = GetTrackTypeForAsset(Sequence);
+		Track = AddSubAssemblyTrack(TrackType);
+	}
 
-	UMovieSceneSubAssemblyTrack* NewTrack = AddSubAssemblyTrack(TrackType);
-	FSubTrackEditor::AddSequenceToTrack(Sequence, NewTrack);
+	// Initiate keying at the input frame number to ensure that this is where the dropped sequence will be placed
+	FMovieSceneTrackEditor::BeginKeying(FrameNumber);
+	FSubTrackEditor::AddSequenceToTrack(Sequence, Track);
+	FMovieSceneTrackEditor::EndKeying();
+}
+
+ESubAssemblyTrackType FSubAssemblyTrackEditor::GetTrackTypeForAsset(UObject* Asset)
+{
+	if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(Asset))
+	{
+		if (UMovieScene* MovieScene = Sequence->GetMovieScene())
+		{
+			if (MovieScene->GetCameraCutTrack())
+			{
+				return ESubAssemblyTrackType::CinematicShotTrack;
+			}
+		}
+	}
+
+	return ESubAssemblyTrackType::SubsequenceTrack;
 }
 
 #undef LOCTEXT_NAMESPACE
